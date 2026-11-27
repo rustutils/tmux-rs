@@ -227,25 +227,24 @@ fn client_bytes(bin: &Path, case: &ByteCase) -> Vec<u8> {
     }
     let mut client = PtyClient::attach(&h, case.size.0, case.size.1);
     read_until_quiet(&mut client, Duration::from_millis(300));
+    let mut popup = None;
     if case.popup {
         let name = h
             .cmd()
             .args(["list-clients", "-F", "#{client_name}"])
             .run()
             .stdout_trimmed();
-        h.cmd()
-            .args([
-                "display-popup",
-                "-c",
-                &name,
-                "-w",
-                "50",
-                "-h",
-                "16",
-                &command,
-            ])
-            .run()
-            .assert_success();
+        // display-popup waits until the popup closes, so it runs on.
+        popup = Some(
+            std::process::Command::new(bin)
+                .args(["-S", h.socket_path(), "display-popup", "-c", &name])
+                .args(["-w", "50", "-h", "16", &command])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .expect("display-popup"),
+        );
         read_until_quiet(&mut client, Duration::from_millis(300));
     }
 
@@ -253,6 +252,10 @@ fn client_bytes(bin: &Path, case: &ByteCase) -> Vec<u8> {
     let out = read_until_quiet(&mut client, Duration::from_millis(500));
     assert!(!out.is_empty(), "no output for the input");
     h.kill_server();
+    if let Some(mut popup) = popup {
+        let _ = popup.kill();
+        let _ = popup.wait();
+    }
     out
 }
 
@@ -292,6 +295,13 @@ fn byte_cases() -> Vec<ByteCase> {
         .collect::<Vec<_>>()
         .join("\r\n")
         .into_bytes();
+    // Small enough to arrive in one read: a popup that scrolls is
+    // redrawn whole, so a split read would show a different state.
+    let short: Vec<u8> = (0..20)
+        .map(|i| format!("short {i}"))
+        .collect::<Vec<_>>()
+        .join("\r\n")
+        .into_bytes();
     let wide = "\u{4e2d}\u{6587}".repeat(50)
         + "e\u{301}x\u{2764}\u{fe0f}y\u{1f1e9}\u{1f1ea}z\u{1f468}\u{200d}\u{1f469}";
     let moves = concat!(
@@ -328,7 +338,7 @@ fn byte_cases() -> Vec<ByteCase> {
         case("bigger", vec![], &numbered, (60, 15), false),
         case("bigger-moves", vec![], &moves, (60, 15), false),
         case("popup", vec![], &moves, (80, 24), true),
-        case("popup-text", vec![], &numbered, (80, 24), true),
+        case("popup-text", vec![], &short, (80, 24), true),
     ]
 }
 
