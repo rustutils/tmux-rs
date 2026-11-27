@@ -1754,7 +1754,11 @@ pub unsafe fn screen_write_clearstartofscreen(ctx: *mut screen_write_ctx, bg: u3
 
         #[cfg(feature = "sixel")]
         {
-            if crate::image_::image_check_line(s, 0, (*s).cy - 1) && ctx_wp(ctx).is_null() {
+            // C passes cy - 1 unsigned, so on the first row the check
+            // covers every line.
+            if crate::image_::image_check_line(s, 0, (*s).cy.wrapping_sub(1))
+                && !ctx_wp(ctx).is_null()
+            {
                 (*ctx_wp(ctx)).flags |= window_pane_flags::PANE_REDRAW;
             }
         }

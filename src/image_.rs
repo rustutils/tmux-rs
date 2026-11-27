@@ -113,7 +113,8 @@ pub unsafe fn image_check_line(s: *mut screen, py: u32, ny: u32) -> bool {
     unsafe {
         let mut redraw = false;
         (*s).images.retain(|&im| {
-            if py + ny > (*im).py && py < (*im).py + (*im).sy {
+            // Unsigned as in C: a count of u32::MAX wraps.
+            if py.wrapping_add(ny) > (*im).py && py < (*im).py + (*im).sy {
                 image_free_one(im);
                 redraw = true;
                 false

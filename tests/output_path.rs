@@ -25,7 +25,7 @@ const T: Duration = Duration::from_secs(5);
 
 /// A file that a pane can cat, removed with the test.
 struct Payload {
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
     paths: Vec<PathBuf>,
 }
 
@@ -41,7 +41,7 @@ impl Payload {
                 path
             })
             .collect();
-        Self { _dir: dir, paths }
+        Self { dir, paths }
     }
 
     /// A pane command that cats each part, pausing between them, then
@@ -366,4 +366,55 @@ fn bytes_match_base_build() {
         }
     }
     assert!(failed.is_empty(), "differ: {failed:?}");
+}
+
+/// Starts a server whose pane cats `first`, waits for the returned file
+/// to exist, then cats `second`.
+fn pane_with_go(first: &[u8], second: &[u8]) -> (TmuxTestHarness, Payload, PathBuf) {
+    let payload = Payload::new(&[first, second]);
+    let go = payload.dir.path().join("go");
+    let command = format!(
+        "sh -c 'cat {}; while [ ! -e {} ]; do sleep 0.02; done; cat {}; exec sleep 1000'",
+        payload.paths[0].display(),
+        go.display(),
+        payload.paths[1].display()
+    );
+    let mut h = TmuxTestHarness::new();
+    h.new_session()
+        .args(["-x", "40", "-y", "12", &command])
+        .run()
+        .assert_success();
+    h.wait_ready(T);
+    (h, payload, go)
+}
+
+#[test]
+fn erase_above_on_the_top_row() {
+    // ED 1 with the cursor on the first row clears it up to the cursor.
+    let (h, _p, go) = pane_with_go(b"abcdef\x1b[1;3H", b"\x1b[1J");
+    h.wait_for("#{cursor_x}", |v| v == "2", T);
+    std::fs::write(&go, b"").expect("write go");
+    let start = Instant::now();
+    loop {
+        let captured = h.capture_pane();
+        if captured.lines().next() == Some("   def") {
+            break;
+        }
+        assert!(start.elapsed() < T, "pane is {captured:?}");
+        std::thread::sleep(Duration::from_millis(30));
+    }
+}
+
+#[test]
+fn erase_above_in_copy_mode_with_a_sixel_image() {
+    // A pane in copy mode is written without the pane (nothing is drawn),
+    // and erasing an image above the cursor must not need it.
+    let (h, _p, go) = pane_with_go(b"\x1bPq#0;2;100;0;0#0~~~~\x1b\\\r\n\r\n\r\nx", b"\x1b[1J");
+    h.wait_for("#{cursor_y}", |v| v != "0", T);
+    std::thread::sleep(Duration::from_millis(100));
+    h.cmd().args(["copy-mode"]).run().assert_success();
+    h.wait_for("#{pane_in_mode}", |v| v == "1", T);
+    std::fs::write(&go, b"").expect("write go");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(h.query("#{pane_in_mode}"), "1", "the server is gone");
 }

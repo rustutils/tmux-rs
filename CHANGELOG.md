@@ -38,6 +38,8 @@
 
 ### Fixes
 
+- Erasing the screen above the cursor (`ESC [ 1 J`) in a pane in copy
+  mode that had a sixel image made the server crash.
 - A line feed at the bottom of a scroll region that is not the whole
   pane, once the pane had history, made the server crash or moved the
   wrong lines into the history.
