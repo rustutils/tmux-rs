@@ -796,17 +796,18 @@ impl Grid {
     }
 
     /// Scroll the rows in `[upper, lower]` upward by one line, promoting the
-    /// top row into the history. Used when a DECSTBM scroll region is
-    /// anchored at the top of the screen so scroll-off content is still
-    /// captured in scrollback. `upper` and `lower` are in absolute Grid
-    /// coordinates. `bg` is the background-color used to paint the new
-    /// bottom row. `now` timestamps the new history line (see
+    /// top row into the history, so a scroll region that is not the whole
+    /// screen still keeps what scrolls off. `upper` and `lower` are
+    /// absolute Grid lines (history included), as from `hsize + row`.
+    /// `bg` is the background-color used to paint the new bottom row.
+    /// `now` timestamps the new history line (see
     /// [`scroll_history`](Self::scroll_history)).
     pub fn scroll_history_region(&mut self, upper: u32, lower: u32, bg: u32, now: libc::time_t) {
-        // Indices are relative to the visible screen, so adjust for hsize.
         let hsize = self.hsize as usize;
-        let upper_abs = hsize + upper as usize;
-        let lower_abs = hsize + lower as usize;
+        let upper_abs = upper as usize;
+        let lower_abs = lower as usize;
+        debug_assert!(hsize <= upper_abs && upper_abs < lower_abs);
+        debug_assert!(lower_abs < self.linedata.len());
 
         // Remove the upper line from its position (this shifts everything above down).
         let upper_line = self.linedata.remove(upper_abs);
@@ -2720,6 +2721,33 @@ mod tests {
     }
 
     #[test]
+    fn grid_view_scroll_region_up_with_history() {
+        // A scroll region scrolling in a grid that already has history
+        // (it panicked, adding hsize to absolute positions twice).
+        let mut gd = Grid::new(5, 4, 100);
+        gd.flags |= GridFlags::HISTORY;
+        for _ in 0..3 {
+            gd.scroll_history(8, 0);
+        }
+        assert_eq!(gd.hsize, 3);
+        for y in 0..4u32 {
+            gd.view_set_cell(0, y, &make_cell(b'A' + y as u8, 8, 8));
+        }
+
+        // Rows 1 to 2 scroll: B goes to the history, C moves up, row 2 is
+        // new, A and D stay.
+        gd.view_scroll_region_up(1, 2, 8, 0);
+        assert_eq!(gd.hsize, 4);
+        assert_eq!(gd.get_cell(0, 3).data.data[0], b'B');
+        let row = |gd: &Grid, y| gd.view_get_cell(0, y).data.data[0];
+        assert_eq!(row(&gd, 0), b'A');
+        assert_eq!(row(&gd, 1), b'C');
+        assert_eq!(row(&gd, 2), b' ');
+        assert_eq!(row(&gd, 3), b'D');
+        assert_eq!(gd.linedata.len(), 8);
+    }
+
+    #[test]
     fn grid_clear_history_removes_all_history() {
         let mut gd = Grid::new(80, 3, 1000);
         let cell = make_cell(b'H', 8, 8);
@@ -2741,7 +2769,7 @@ mod tests {
         for _ in 0..10 {
             gd.scroll_history(8, 0);
         }
-        gd.scroll_history_region(0, 2, 8, 0);
+        gd.scroll_history_region(10, 12, 8, 0);
         assert_eq!(gd.scroll_added, 11);
         assert_eq!(gd.scroll_collected, 0);
         gd.collect_history();

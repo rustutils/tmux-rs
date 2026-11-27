@@ -38,6 +38,9 @@
 
 ### Fixes
 
+- A line feed at the bottom of a scroll region that is not the whole
+  pane, once the pane had history, made the server crash or moved the
+  wrong lines into the history.
 - A click on the column after a window in the status line selected that
   window. Ranges now end where their text ends, as in tmux 3.8.
 - `#[list=focus]` or a list marker outside a list stopped the rest of the

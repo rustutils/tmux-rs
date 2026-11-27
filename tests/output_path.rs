@@ -1,0 +1,359 @@
+//! Pane output on its way to an attached client: the text, wide and
+//! combined characters, cursor moves, erases, line feeds and scrolling
+//! that the screen writer handles.
+//!
+//! The tests named `*_like_3_8` check what a client shows, against tmux
+//! 3.8, with the nested harness of `prompt_draw.rs`: the client under test
+//! runs in a pane of an outer 3.8 server, and capture-pane of the outer
+//! pane is the client's screen. The pane under test prints a first part,
+//! waits, then prints a second part, so the second part reaches an
+//! attached client through the writer and not a full redraw.
+//!
+//! `bytes_match_base_build` compares the bytes a client receives with
+//! those of another build of tmux-rs (`TMUX_OUTPUT_BASE_BIN`), for
+//! changes to the output path that must not change a byte.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use harness::{PtyClient, TmuxTestHarness};
+
+use super::harness;
+use super::prompt_draw::Nested;
+
+const T: Duration = Duration::from_secs(5);
+
+/// A file that a pane can cat, removed with the test.
+struct Payload {
+    _dir: tempfile::TempDir,
+    paths: Vec<PathBuf>,
+}
+
+impl Payload {
+    fn new(parts: &[&[u8]]) -> Self {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let paths = parts
+            .iter()
+            .enumerate()
+            .map(|(i, data)| {
+                let path = dir.path().join(format!("part{i}"));
+                std::fs::write(&path, data).expect("write payload");
+                path
+            })
+            .collect();
+        Self { _dir: dir, paths }
+    }
+
+    /// A pane command that cats each part, pausing between them, then
+    /// sleeps.
+    fn command(&self) -> String {
+        let cats: Vec<String> = self
+            .paths
+            .iter()
+            .map(|p| format!("cat {}", p.display()))
+            .collect();
+        format!("sh -c '{}; exec sleep 1000'", cats.join("; sleep 0.3; "))
+    }
+}
+
+/// Runs `parts` in the inner pane of a nested client (40x12 with a
+/// status line) and waits until row `y` of the client is `last`.
+fn nested_output(setup: &[&[&str]], parts: &[&[u8]], y: u16, last: &str) -> (Nested, Payload) {
+    let n = Nested::new(setup);
+    let payload = Payload::new(parts);
+    n.run(&["respawn-pane", "-k", "-t", "0.0", &payload.command()]);
+    n.wait_line(y, |l| l == last);
+    (n, payload)
+}
+
+/// The client's rows `0..rows`, trailing spaces trimmed by capture-pane.
+fn rows(n: &Nested, rows: usize) -> Vec<String> {
+    let mut screen = n.screen();
+    screen.resize(rows, String::new());
+    screen
+}
+
+#[test]
+fn text_wraps_with_wide_and_combined_like_3_8() {
+    // 38 columns of text, then a wide character that does not fit in the
+    // two columns left before the edge after one more, so it wraps.
+    // Then combining marks, an emoji with VS16 and a regional indicator
+    // pair, written after a pause.
+    let first = "a".repeat(39) + "\u{4e2d}\u{6587}x";
+    let second = "\r\ne\u{301}e\u{301}\u{2764}\u{fe0f}|\u{1f1e9}\u{1f1ea}|end";
+    let last = "e\u{301}e\u{301}\u{2764}\u{fe0f}|\u{1f1e9}\u{1f1ea}|end";
+    let (n, _p) = nested_output(&[], &[first.as_bytes(), second.as_bytes()], 2, last);
+    assert_eq!(
+        rows(&n, 3),
+        [
+            "a".repeat(39),
+            "\u{4e2d}\u{6587}x".to_string(),
+            last.to_string(),
+        ]
+    );
+}
+
+#[test]
+fn overwriting_wide_characters_like_3_8() {
+    // A narrow character over the second half of a wide one, and a wide
+    // one over two narrow ones.
+    let first = "\u{4e2d}\u{6587}\u{5b57}abcd";
+    let second = "\x1b[1;4Hx\x1b[1;8H\u{97f3}";
+    let (n, _p) = nested_output(&[], &[first.as_bytes(), second.as_bytes()], 0, "中 x字a音d");
+    assert_eq!(rows(&n, 1), ["中 x字a音d"]);
+}
+
+#[test]
+fn cursor_moves_and_erases_like_3_8() {
+    // Ten rows of 30 digits, then: EL 0, 1 and 2, cursor moves relative
+    // and absolute, a tab, backspace, and ED 1 and 0 with a background.
+    let mut first = Vec::new();
+    for y in 0..10 {
+        let digit = char::from(b'0' + y as u8);
+        first.extend(std::iter::repeat_n(digit as u8, 30));
+        if y != 9 {
+            first.extend_from_slice(b"\r\n");
+        }
+    }
+    let second = concat!(
+        "\x1b[41m\x1b[2;3H\x1b[1J\x1b[0m", // ED 1 with a red background
+        "\x1b[3;5H\x1b[K",                 // row 2 from column 4
+        "\x1b[4;5H\x1b[1K",                // row 3 up to column 4
+        "\x1b[5;5H\x1b[2K",                // all of row 4
+        "\x1b[6;1HA\x1b[2CB",              // A, two right, B
+        "\x1b[3BC\x1b[2AD",                // three down, C, two up, D
+        "\x1b[7;10H\x1b[3DE",              // three left, E
+        "\x1b[8;1H\tF\x08G",               // tab, F, backspace over it with G
+        "\x1b[10;20H\x1b[J",               // ED 0
+        "\x1b[10;1Hend",
+    );
+    let (n, _p) = nested_output(&[], &[&first, second.as_bytes()], 9, "end9999999999999999");
+    let digits = |d: &str, n: usize| d.repeat(n);
+    assert_eq!(
+        rows(&n, 10),
+        [
+            String::new(),
+            format!("   {}", digits("1", 27)),
+            digits("2", 4),
+            format!("     {}", digits("3", 25)),
+            String::new(),
+            format!("A55B{}", digits("5", 26)),
+            format!("66666DE{}", digits("6", 23)),
+            format!("77777777G{}", digits("7", 21)),
+            format!("8888C{}", digits("8", 25)),
+            format!("end{}", digits("9", 16)),
+        ]
+    );
+}
+
+#[test]
+fn line_feeds_scroll_like_3_8() {
+    // Thirty numbered lines in an eleven row pane, then a scroll region
+    // of rows 3 to 6 with line feeds at its bottom.
+    let first: Vec<u8> = (0..30)
+        .map(|i| format!("line {i}"))
+        .collect::<Vec<_>>()
+        .join("\r\n")
+        .into_bytes();
+    let second = "\x1b[3;6r\x1b[6;1H\nA\nB\x1b[r\x1b[11;1Hend";
+    let (n, _p) = nested_output(&[], &[&first, second.as_bytes()], 10, "ende 29");
+    assert_eq!(
+        rows(&n, 11),
+        [
+            "line 19", "line 20", "line 23", "line 24", "A", "B", "line 25", "line 26", "line 27",
+            "line 28", "ende 29",
+        ]
+        .map(str::to_string)
+    );
+}
+
+#[test]
+fn scrolling_a_narrow_pane_like_3_8() {
+    // Two panes side by side: scrolling the left one cannot use the
+    // terminal's scroll region, so its lines are redrawn.
+    let first: Vec<u8> = (0..15)
+        .map(|i| format!("row {i}"))
+        .collect::<Vec<_>>()
+        .join("\r\n")
+        .into_bytes();
+    let second = "\r\nmore\r\nlast";
+    let (n, _p) = nested_output(
+        &[&["split-window", "-h", "-d", "-l", "19", "sleep 1000"]],
+        &[&first, second.as_bytes()],
+        10,
+        "last                │",
+    );
+    let left: Vec<String> = rows(&n, 11)
+        .iter()
+        .map(|l| l.split('│').next().unwrap_or("").trim_end().to_string())
+        .collect();
+    assert_eq!(
+        left,
+        [
+            "row 6", "row 7", "row 8", "row 9", "row 10", "row 11", "row 12", "row 13", "row 14",
+            "more", "last",
+        ]
+        .map(str::to_string)
+    );
+}
+
+/// What a client attached to a server running `bin` receives while a
+/// pane prints `input`, after the first full draw. `setup` runs before
+/// the client attaches.
+fn client_bytes(bin: &Path, case: &ByteCase) -> Vec<u8> {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let go = dir.path().join("go");
+    let file = dir.path().join("input");
+    std::fs::write(&file, &case.input).expect("write input");
+    let command = format!(
+        "sh -c 'while [ ! -e {} ]; do sleep 0.01; done; cat {}; exec sleep 1000'",
+        go.display(),
+        file.display()
+    );
+
+    let mut h = TmuxTestHarness::with_bin(bin);
+    let pane = if case.popup { "sleep 1000" } else { &command };
+    h.new_session()
+        .args(["-x", "80", "-y", "24", pane])
+        .run()
+        .assert_success();
+    h.wait_ready(T);
+    h.cmd()
+        .args(["set", "-g", "status", "off"])
+        .run()
+        .assert_success();
+    for args in &case.setup {
+        h.cmd().args(args).run().assert_success();
+    }
+    let mut client = PtyClient::attach(&h, case.size.0, case.size.1);
+    read_until_quiet(&mut client, Duration::from_millis(300));
+    if case.popup {
+        let name = h
+            .cmd()
+            .args(["list-clients", "-F", "#{client_name}"])
+            .run()
+            .stdout_trimmed();
+        h.cmd()
+            .args([
+                "display-popup",
+                "-c",
+                &name,
+                "-w",
+                "50",
+                "-h",
+                "16",
+                &command,
+            ])
+            .run()
+            .assert_success();
+        read_until_quiet(&mut client, Duration::from_millis(300));
+    }
+
+    std::fs::write(&go, b"").expect("write go");
+    let out = read_until_quiet(&mut client, Duration::from_millis(500));
+    assert!(!out.is_empty(), "no output for the input");
+    h.kill_server();
+    out
+}
+
+/// Reads the client's output until none arrives for `quiet`.
+fn read_until_quiet(client: &mut PtyClient, quiet: Duration) -> Vec<u8> {
+    let start = Instant::now();
+    let mut last = Instant::now();
+    let mut out = Vec::new();
+    while last.elapsed() < quiet {
+        let chunk = client.read_raw();
+        if !chunk.is_empty() {
+            out.extend_from_slice(&chunk);
+            last = Instant::now();
+        }
+        assert!(start.elapsed() < T * 2, "output does not stop");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    out
+}
+
+/// One case of the byte comparison.
+struct ByteCase {
+    name: &'static str,
+    /// Commands run before the client attaches.
+    setup: Vec<Vec<&'static str>>,
+    /// What the pane prints.
+    input: Vec<u8>,
+    /// The client's size.
+    size: (u16, u16),
+    /// Print in a popup instead of the pane.
+    popup: bool,
+}
+
+fn byte_cases() -> Vec<ByteCase> {
+    let numbered: Vec<u8> = (0..60)
+        .map(|i| format!("line {i} {}", "x".repeat(i % 70)))
+        .collect::<Vec<_>>()
+        .join("\r\n")
+        .into_bytes();
+    let wide = "\u{4e2d}\u{6587}".repeat(50)
+        + "e\u{301}x\u{2764}\u{fe0f}y\u{1f1e9}\u{1f1ea}z\u{1f468}\u{200d}\u{1f469}";
+    let moves = concat!(
+        "\x1b[2J\x1b[H0123456789\r\n0123456789\r\n0123456789",
+        "\x1b[1;5H\x1b[K\x1b[2;5H\x1b[1K\x1b[3;5H\x1b[2K",
+        "\x1b[10;10Habc\x1b[3Aup\x1b[2Bdn\x1b[5Crt\x1b[4Dlf\x08\x08bs\tTAB",
+        "\x1b[44m\x1b[12;40H\x1b[J\x1b[0m\x1b[42m\x1b[5;5H\x1b[1J\x1b[0mtext",
+        "\x1b[43m\x1b[20;1H\x1b[K\r\n\r\n\x1b[0mafter",
+    )
+    .as_bytes()
+    .to_vec();
+    let region = concat!(
+        "\x1b[2J\x1b[Htop\x1b[5;10r\x1b[10;1H",
+        "a\nb\nc\nd\ne\nf\ng\x1b[41m\nh\ni\x1b[0m\x1b[r\x1b[24;1Hbottom\n\n\nend",
+    )
+    .as_bytes()
+    .to_vec();
+    let split = || vec![vec!["split-window", "-h", "-d", "-l", "30", "sleep 1000"]];
+    let case = |name, setup, input: &Vec<u8>, size, popup| ByteCase {
+        name,
+        setup,
+        input: input.clone(),
+        size,
+        popup,
+    };
+    vec![
+        case("text", vec![], &numbered, (80, 24), false),
+        case("wide", vec![], &wide.into_bytes(), (80, 24), false),
+        case("moves", vec![], &moves, (80, 24), false),
+        case("region", vec![], &region, (80, 24), false),
+        case("split", split(), &numbered, (80, 24), false),
+        case("split-moves", split(), &moves, (80, 24), false),
+        case("split-region", split(), &region, (80, 24), false),
+        case("bigger", vec![], &numbered, (60, 15), false),
+        case("bigger-moves", vec![], &moves, (60, 15), false),
+        case("popup", vec![], &moves, (80, 24), true),
+        case("popup-text", vec![], &numbered, (80, 24), true),
+    ]
+}
+
+#[test]
+#[ignore = "compares with another build, set TMUX_OUTPUT_BASE_BIN"]
+fn bytes_match_base_build() {
+    let base = PathBuf::from(
+        std::env::var_os("TMUX_OUTPUT_BASE_BIN").expect("TMUX_OUTPUT_BASE_BIN is not set"),
+    );
+    let bin = harness::server_bin();
+    let mut failed = Vec::new();
+    for case in byte_cases() {
+        let name = case.name;
+        let want = client_bytes(&base, &case);
+        let got = client_bytes(&bin, &case);
+        if want != got {
+            eprintln!(
+                "{name}: differs\nbase: {}\nthis: {}",
+                want.escape_ascii(),
+                got.escape_ascii()
+            );
+            failed.push(name);
+        } else {
+            eprintln!("{name}: {} bytes match", got.len());
+        }
+    }
+    assert!(failed.is_empty(), "differ: {failed:?}");
+}
