@@ -1125,7 +1125,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
             unreachable!("combined without a cell")
         };
 
-        // Combining; flush any pending output.
+        // Combining, so flush any pending output.
         self.collect_flush(false, "screen_write_combine");
 
         // Set the new cell, two columns wide when forced.
