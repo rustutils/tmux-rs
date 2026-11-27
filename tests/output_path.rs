@@ -418,3 +418,106 @@ fn erase_above_in_copy_mode_with_a_sixel_image() {
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(h.query("#{pane_in_mode}"), "1", "the server is gone");
 }
+
+/// The server's CPU time so far (user and system), from /proc.
+fn cpu_time(pid: &str) -> Duration {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("read stat");
+    // The fields after the command name, which is in parentheses.
+    let rest = &stat[stat.rfind(')').expect("stat format") + 2..];
+    let fields: Vec<&str> = rest.split(' ').collect();
+    let ticks: u64 = fields[11].parse::<u64>().unwrap() + fields[12].parse::<u64>().unwrap();
+    // SAFETY: sysconf has no preconditions.
+    let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as u64;
+    Duration::from_millis(ticks * 1000 / hz)
+}
+
+/// About 20 MB of text: plain lines of varying length, some coloured,
+/// some with wide characters.
+fn bench_input() -> Vec<u8> {
+    let mut out = Vec::new();
+    for i in 0..250_000u32 {
+        let fill = "lorem ipsum dolor ".repeat((i % 7) as usize);
+        match i % 10 {
+            3 => out.extend_from_slice(format!("\x1b[3{}m{i} {fill}\x1b[0m\r\n", i % 8).as_bytes()),
+            7 => out.extend_from_slice(format!("{i} \u{4e2d}\u{6587} {fill}\r\n").as_bytes()),
+            _ => out.extend_from_slice(format!("{i} {fill}\r\n").as_bytes()),
+        }
+    }
+    out
+}
+
+#[test]
+#[ignore = "benchmark: run with --no-capture and release binaries in TMUX_SERVER_BIN and TMUX_CLIENT_BIN"]
+fn bench_large_file() {
+    let input = bench_input();
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = dir.path().join("input");
+    let go = dir.path().join("go");
+    std::fs::write(&file, &input).expect("write input");
+    let marker = "BENCH-END";
+    for (name, split) in [("full", false), ("split", true)] {
+        let mut runs = Vec::new();
+        for _ in 0..5 {
+            let mut h = TmuxTestHarness::new();
+            let command = format!(
+                "sh -c 'while [ ! -e {} ]; do sleep 0.01; done; cat {}; echo {marker}; exec sleep 1000'",
+                go.display(),
+                file.display()
+            );
+            h.new_session()
+                .args(["-x", "120", "-y", "40", &command])
+                .run()
+                .assert_success();
+            h.wait_ready(T);
+            h.cmd()
+                .args(["set", "-g", "status", "off"])
+                .run()
+                .assert_success();
+            if split {
+                h.cmd()
+                    .args(["split-window", "-h", "-d", "-t", "0.0", "sleep 1000"])
+                    .run()
+                    .assert_success();
+            }
+            let server = h.query("#{pid}");
+            let mut client = PtyClient::attach(&h, 120, 40);
+            read_until_quiet(&mut client, Duration::from_millis(200));
+
+            let cpu = cpu_time(&server);
+            let start = Instant::now();
+            std::fs::write(&go, b"").expect("write go");
+            let mut tail = Vec::new();
+            let mut bytes = 0;
+            loop {
+                let chunk = client.read_raw();
+                bytes += chunk.len();
+                tail.extend_from_slice(&chunk);
+                if tail.windows(marker.len()).any(|w| w == marker.as_bytes()) {
+                    break;
+                }
+                let keep = tail.len().saturating_sub(marker.len());
+                tail.drain(..keep);
+                assert!(start.elapsed() < Duration::from_secs(120), "no end marker");
+                if chunk.is_empty() {
+                    std::thread::sleep(Duration::from_micros(200));
+                }
+            }
+            let wall = start.elapsed();
+            let cpu = cpu_time(&server) - cpu;
+            h.kill_server();
+            std::fs::remove_file(&go).expect("remove go");
+            runs.push((wall, cpu, bytes));
+        }
+        runs.sort();
+        let (wall, cpu, bytes) = runs[runs.len() / 2];
+        eprintln!(
+            "{name}: {} MB in, median of {}: wall {:.2?} server cpu {:.2?}, {} KB to the client; all walls {:?}",
+            input.len() / 1_000_000,
+            runs.len(),
+            wall,
+            cpu,
+            bytes / 1000,
+            runs.iter().map(|r| r.0).collect::<Vec<_>>()
+        );
+    }
+}
