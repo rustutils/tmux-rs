@@ -21,6 +21,7 @@
 18 event/src/backend/mod.rs
 6 event/src/buf.rs
 7 event/src/lib.rs
+1 grid/src/cell.rs
 48 grid/src/lib.rs
 4 log/src/lib.rs
 5 protocol/src/compat.rs
@@ -128,9 +129,9 @@
 32 src/prompt_draw.rs
 12 src/prompt_history/mod.rs
 21 src/resize.rs
-75 src/screen_.rs
+73 src/screen_.rs
 38 src/screen_redraw.rs
-138 src/screen_write.rs
+145 src/screen_write.rs
 38 src/server.rs
 19 src/server_acl/mod.rs
 130 src/server_client.rs

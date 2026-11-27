@@ -101,6 +101,7 @@ cfg_pub_mods! {
     mod screen_;
     mod screen_redraw;
     mod screen_write;
+    mod screen_writer;
     mod server;
     mod server_acl;
     mod server_client;
@@ -912,29 +913,30 @@ struct screen {
     #[cfg(feature = "sixel")]
     images: images,
 
-    write_list: Option<Vec<screen_write_cline>>,
+    /// What the writer collected and has not written yet, one line per
+    /// row (`screen_writer.rs`).
+    write_list: Option<Vec<screen_writer::CollectLine>>,
 
     hyperlinks: Option<*mut hyperlinks>,
 }
 
-const SCREEN_WRITE_SYNC: i32 = 0x1;
+/// Fills a `tty_ctx` for a screen without a pane (popups, copy mode), with
+/// the `arg` given to `screen_write_start_callback`.
+type screen_write_init_ctx_cb = Option<unsafe fn(*mut c_void, *mut tty_ctx)>;
 
-// Screen write context.
-type screen_write_init_ctx_cb = Option<unsafe fn(*mut screen_write_ctx, *mut tty_ctx)>;
-
+/// Screen write context: what the C-shaped callers keep for a
+/// [`screen_writer::ScreenWriter`] between calls. All zero is valid
+/// until `screen_write_start` sets it up.
 struct screen_write_ctx {
     wp: Option<PaneId>,
     s: *mut screen,
-
-    flags: i32,
 
     init_ctx_cb: screen_write_init_ctx_cb,
 
     arg: *mut c_void,
 
-    item: *mut screen_write_citem,
-    scrolled: u32,
-    bg: u32,
+    /// The writer's state between operations.
+    state: screen_writer::WriterState,
 }
 
 /// Box border lines option.

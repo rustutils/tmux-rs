@@ -488,7 +488,7 @@ macro_rules! window_copy_add {
 }
 pub(crate) use window_copy_add;
 
-pub unsafe fn window_copy_init_ctx_cb(_ctx: *mut screen_write_ctx, ttyctx: *mut tty_ctx) {
+pub unsafe fn window_copy_init_ctx_cb(_arg: *mut c_void, ttyctx: *mut tty_ctx) {
     unsafe {
         memcpy__(&raw mut (*ttyctx).defaults, &raw const GRID_DEFAULT_CELL);
         (*ttyctx).palette = null_mut();

@@ -147,9 +147,9 @@ pub unsafe fn popup_set_client_cb(ttyctx: *mut tty_ctx, c: *mut client) -> i32 {
     }
 }
 
-pub unsafe fn popup_init_ctx_cb(ctx: *mut screen_write_ctx, ttyctx: *mut tty_ctx) {
+pub unsafe fn popup_init_ctx_cb(arg: *mut c_void, ttyctx: *mut tty_ctx) {
     unsafe {
-        let pd = (*ctx).arg.cast::<popup_data>();
+        let pd = arg.cast::<popup_data>();
 
         memcpy__(&raw mut (*ttyctx).defaults, &raw const (*pd).defaults);
         (*ttyctx).palette = &raw const (*pd).palette;

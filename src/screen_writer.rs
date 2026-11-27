@@ -1,0 +1,1563 @@
+//! The safe screen writer (proof D): the part of screen-write.c that
+//! changes a screen for text, wide and combined characters, cursor
+//! moves, erases, line feeds and scrolling, and says what a terminal
+//! must do to show each change.
+//!
+//! A [`ScreenWriter`] is a view of split borrows: the screen it changes
+//! (`&mut screen`), the writer's own state between operations
+//! ([`WriterState`], kept in `screen_write_ctx` by the C-shaped callers),
+//! and a [`WriterSink`] that does what the writer cannot: draw on the
+//! clients' terminals, mark the pane for a redraw, arm the window's
+//! offset timer, read options and the time, and look after sixel
+//! images. Each operation changes the screen first and then hands the
+//! sink a [`TtyCmd`] with the screen lent read-only, because the
+//! terminal side may redraw lines from the screen as it is after the
+//! change (`tty_draw_pane`). That is C's order, so the terminal sees the
+//! same bytes.
+//!
+//! Plain ASCII is collected per line ([`CollectLine`]) and written in
+//! runs when something flushes it, as `screen_write_collect_*` does.
+//! `screen_write.rs` is the adapter: its functions keep their C names and
+//! signatures and build a writer for one call (`with_writer`), with a
+//! sink (`CtxSink`) that fills a `tty_ctx` and calls `tty_write`.
+
+#![forbid(unsafe_code)]
+
+use tmux_utf8::Utf8Data;
+use tmux_utf8::combined::{Combine, utf8_combine};
+
+use crate::{
+    COLOUR_DEFAULT, GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag, GridLineFlag, GridFlags,
+    grid_cells_equal, mode_flag, screen, screen_selected, screen_selected_cell,
+};
+
+/// A cell with every field zero, as C's memset leaves one.
+const ZERO_CELL: GridCell = GridCell::new(
+    Utf8Data::new([], 0, 0, 0),
+    GridAttr::empty(),
+    GridFlag::empty(),
+    0,
+    0,
+    0,
+    0,
+);
+
+/// What a collected item draws.
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub enum CItemKind {
+    /// Characters from the line's buffer, in the item's cell style.
+    #[default]
+    Text,
+    /// A clear to the item's background.
+    Clear,
+}
+
+/// One collected run on a line (`screen_write_citem`).
+#[derive(Copy, Clone)]
+pub struct CItem {
+    /// First column.
+    pub x: u32,
+    /// Number of columns.
+    pub used: u32,
+    /// Whether the run continues a wrapped line (the terminal can wrap
+    /// to it instead of moving the cursor).
+    pub wrapped: bool,
+    /// Text or clear.
+    pub kind: CItemKind,
+    /// The background of a clear.
+    pub bg: u32,
+    /// The style of the text.
+    pub gc: GridCell,
+}
+
+impl Default for CItem {
+    fn default() -> Self {
+        Self {
+            x: 0,
+            used: 0,
+            wrapped: false,
+            kind: CItemKind::Text,
+            bg: 0,
+            gc: ZERO_CELL,
+        }
+    }
+}
+
+/// The collected runs of one screen line (`screen_write_cline`): the
+/// characters, in a buffer as wide as the screen, and the runs sorted by
+/// column without overlaps.
+#[derive(Clone, Default)]
+pub struct CollectLine {
+    /// The characters of text runs, by column.
+    pub data: Vec<u8>,
+    /// The runs, by column.
+    pub items: Vec<CItem>,
+}
+
+/// A screen's collect lists, one per row.
+pub fn make_collect_list(sy: u32) -> Vec<CollectLine> {
+    vec![CollectLine::default(); sy as usize]
+}
+
+/// What a writer keeps between operations: the run being collected,
+/// scrolled lines not yet written and their background, and whether the
+/// terminal's synchronized update was started. All zero is a valid
+/// state, so C-shaped code can keep it in a zeroed struct.
+#[derive(Copy, Clone, Default)]
+pub struct WriterState {
+    /// The run being collected.
+    pub item: CItem,
+    /// Lines scrolled at the bottom of the region and not yet written.
+    pub scrolled: u32,
+    /// The background of those lines.
+    pub bg: u32,
+    /// Whether the sink was asked to start a synchronized update
+    /// (`SCREEN_WRITE_SYNC`).
+    pub synced: bool,
+}
+
+impl WriterState {
+    /// The state of a new writer (`screen_write_init`).
+    pub fn new() -> Self {
+        Self {
+            bg: 8,
+            ..Self::default()
+        }
+    }
+}
+
+/// Where a terminal command applies: the cursor and scroll region from
+/// before the screen changed, and the screen's size (`tty_ctx`'s ocx, ocy,
+/// orupper, orlower, sx and sy).
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct TtyPos {
+    /// Cursor column.
+    pub ocx: u32,
+    /// Cursor row.
+    pub ocy: u32,
+    /// Top of the scroll region.
+    pub orupper: u32,
+    /// Bottom of the scroll region.
+    pub orlower: u32,
+    /// Screen width.
+    pub sx: u32,
+    /// Screen height.
+    pub sy: u32,
+    /// What starting the synchronized update left in `tty_ctx.num` when
+    /// this command started it, 0 otherwise. `tty_cmd_cell` reads it and
+    /// takes 1 to mean the terminal's cursor is unknown after the cell.
+    /// That is tmux 3.5a's behaviour, 3.8 has a separate flag.
+    pub num: u32,
+}
+
+/// What a terminal must do to show a change (the `tty_cmd_*` functions and
+/// the `tty_ctx` fields each uses).
+#[derive(Copy, Clone)]
+pub enum TtyCmd<'a> {
+    /// Draw one cell at the cursor (`tty_cmd_cell`). `num` is 1 when a
+    /// combined character was made wide, so the terminal's cursor is not
+    /// trusted after it.
+    Cell { cell: &'a GridCell, num: u32 },
+    /// Draw a run of ASCII characters in one style (`tty_cmd_cells`).
+    Cells {
+        cell: &'a GridCell,
+        wrapped: bool,
+        data: &'a [u8],
+    },
+    /// Clear `n` cells from the cursor (`tty_cmd_clearcharacter`).
+    ClearCharacter { bg: u32, n: u32 },
+    /// Scroll the region up `n` lines (`tty_cmd_scrollup`).
+    ScrollUp { bg: u32, n: u32 },
+    /// Clear from the cursor to the end of the screen.
+    ClearEndOfScreen { bg: u32 },
+    /// Clear from the start of the screen to the cursor.
+    ClearStartOfScreen { bg: u32 },
+    /// Clear the screen.
+    ClearScreen { bg: u32 },
+    /// Insert `n` blank cells at the cursor (insert mode).
+    InsertCharacter { n: u32 },
+}
+
+/// A sixel image check (image.c), which may free images.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum ImageOp {
+    /// Images on rows `py` to `py + ny`.
+    CheckLine { py: u32, ny: u32 },
+    /// Images over an area.
+    CheckArea { px: u32, py: u32, nx: u32, ny: u32 },
+    /// The screen scrolled up `lines`.
+    ScrollUp { lines: u32 },
+    /// Every image.
+    FreeAll,
+}
+
+/// What a writer needs from outside the screen. The adapter implements it
+/// for a pane, a popup or a screen with no terminal.
+pub trait WriterSink {
+    /// Start a synchronized update on the terminals that show this screen
+    /// (the first `screen_write_initctx` of a writer). `sync` is whether
+    /// the command moves the cursor. Returns what it left in
+    /// `tty_ctx.num` ([`TtyPos::num`]).
+    fn sync_start(&mut self, pos: &TtyPos, sync: bool, s: &screen) -> u32;
+    /// Show a change on the terminals. `s` is the screen after it.
+    fn write(&mut self, pos: &TtyPos, cmd: TtyCmd<'_>, s: &screen);
+    /// The cursor moved (a pane arms its window's offset timer).
+    fn cursor_moved(&mut self);
+    /// The pane must be redrawn (nothing without a pane).
+    fn redraw(&mut self);
+    /// Checks the screen's images, returning whether any changed.
+    fn image(&mut self, s: &mut screen, op: ImageOp) -> bool;
+    /// The pane's scroll-on-clear option (false without a pane).
+    fn scroll_on_clear(&mut self) -> bool;
+    /// The time for history lines.
+    fn now(&self) -> i64;
+}
+
+/// A writer for one screen: the screen, the state kept between
+/// operations, and the sink.
+pub struct ScreenWriter<'a, S: WriterSink> {
+    s: &'a mut screen,
+    st: &'a mut WriterState,
+    sink: &'a mut S,
+}
+
+impl<'a, S: WriterSink> ScreenWriter<'a, S> {
+    /// A writer over `s`. The screen must have its collect list.
+    pub fn new(s: &'a mut screen, st: &'a mut WriterState, sink: &'a mut S) -> Self {
+        debug_assert!(s.write_list.is_some());
+        Self { s, st, sink }
+    }
+
+    fn sx(&self) -> u32 {
+        self.s.grid.sx
+    }
+
+    fn sy(&self) -> u32 {
+        self.s.grid.sy
+    }
+
+    fn mode(&self, m: mode_flag) -> bool {
+        self.s.mode.intersects(m)
+    }
+
+    fn lines(&mut self) -> &mut Vec<CollectLine> {
+        self.s
+            .write_list
+            .as_mut()
+            .expect("a writer's screen has a collect list")
+    }
+
+    /// Checks images and marks the pane for a redraw if any changed.
+    #[cfg(feature = "sixel")]
+    fn image(&mut self, op: ImageOp) {
+        if self.sink.image(self.s, op) {
+            self.sink.redraw();
+        }
+    }
+
+    /// The position for a terminal command, from the screen as it is now
+    /// (`screen_write_initctx`). The first one starts a synchronized
+    /// update.
+    pub fn init_ctx(&mut self, sync: bool) -> TtyPos {
+        let mut pos = self.position();
+        if !self.st.synced {
+            pos.num = self.sink.sync_start(&pos, sync, self.s);
+            self.st.synced = true;
+        }
+        pos
+    }
+
+    /// The position for a terminal command, without starting the
+    /// synchronized update.
+    pub fn position(&self) -> TtyPos {
+        TtyPos {
+            ocx: self.s.cx,
+            ocy: self.s.cy,
+            orupper: self.s.rupper,
+            orlower: self.s.rlower,
+            sx: self.sx(),
+            sy: self.sy(),
+            num: 0,
+        }
+    }
+
+    /// Hands a command to the sink with the screen as it is now.
+    fn write(&mut self, pos: &TtyPos, cmd: TtyCmd<'_>) {
+        self.sink.write(pos, cmd, self.s);
+    }
+
+    /// Moves the cursor (`screen_write_set_cursor`). None keeps a
+    /// coordinate. The column may be one past the last (a pending wrap).
+    pub fn set_cursor(&mut self, cx: Option<u32>, cy: Option<u32>) {
+        if cx == Some(self.s.cx) && cy == Some(self.s.cy) {
+            return;
+        }
+        if let Some(mut cx) = cx {
+            if cx > self.sx() {
+                cx = self.sx() - 1;
+            }
+            self.s.cx = cx;
+        }
+        if let Some(mut cy) = cy {
+            if cy > self.sy() - 1 {
+                cy = self.sy() - 1;
+            }
+            self.s.cy = cy;
+        }
+        self.sink.cursor_moved();
+    }
+
+    /// Cursor up by `ny`, stopping at the top of the region (CUU).
+    pub fn cursor_up(&mut self, mut ny: u32) {
+        let mut cx = self.s.cx;
+        let mut cy = self.s.cy;
+        if ny == 0 {
+            ny = 1;
+        }
+        if cy < self.s.rupper {
+            // Above region.
+            if ny > cy {
+                ny = cy;
+            }
+        } else if ny > cy - self.s.rupper {
+            // Below region.
+            ny = cy - self.s.rupper;
+        }
+        if cx == self.sx() {
+            cx -= 1;
+        }
+        cy -= ny;
+        self.set_cursor(Some(cx), Some(cy));
+    }
+
+    /// Cursor down by `ny`, stopping at the bottom of the region (CUD).
+    pub fn cursor_down(&mut self, mut ny: u32) {
+        let mut cx = self.s.cx;
+        let mut cy = self.s.cy;
+        if ny == 0 {
+            ny = 1;
+        }
+        if cy > self.s.rlower {
+            // Below region.
+            if ny > self.sy() - 1 - cy {
+                ny = self.sy() - 1 - cy;
+            }
+        } else if ny > self.s.rlower - cy {
+            // Above region.
+            ny = self.s.rlower - cy;
+        }
+        if cx == self.sx() {
+            cx -= 1;
+        } else if ny == 0 {
+            return;
+        }
+        cy += ny;
+        self.set_cursor(Some(cx), Some(cy));
+    }
+
+    /// Cursor right by `nx` (CUF).
+    pub fn cursor_right(&mut self, mut nx: u32) {
+        let mut cx = self.s.cx;
+        let cy = self.s.cy;
+        if nx == 0 {
+            nx = 1;
+        }
+        if nx > self.sx() - 1 - cx {
+            nx = self.sx() - 1 - cx;
+        }
+        if nx == 0 {
+            return;
+        }
+        cx += nx;
+        self.set_cursor(Some(cx), Some(cy));
+    }
+
+    /// Cursor left by `nx` (CUB).
+    pub fn cursor_left(&mut self, mut nx: u32) {
+        let mut cx = self.s.cx;
+        let cy = self.s.cy;
+        if nx == 0 {
+            nx = 1;
+        }
+        if nx > cx {
+            nx = cx;
+        }
+        if nx == 0 {
+            return;
+        }
+        cx -= nx;
+        self.set_cursor(Some(cx), Some(cy));
+    }
+
+    /// Backspace: left one, or to the end of the line above when this
+    /// line continues it.
+    pub fn backspace(&mut self) {
+        let mut cx = self.s.cx;
+        let mut cy = self.s.cy;
+        if cx == 0 {
+            if cy == 0 {
+                return;
+            }
+            let gl = self.s.grid.line(self.s.grid.hsize + cy - 1);
+            if gl.flags.intersects(GridLineFlag::WRAPPED) {
+                cy -= 1;
+                cx = self.sx() - 1;
+            }
+        } else {
+            cx -= 1;
+        }
+        self.set_cursor(Some(cx), Some(cy));
+    }
+
+    /// Carriage return.
+    pub fn carriage_return(&mut self) {
+        self.set_cursor(Some(0), None);
+    }
+
+    /// Moves the cursor to `px`, `py` (CUP), in the region when `origin`
+    /// and origin mode is on. None keeps a coordinate.
+    pub fn cursor_move(&mut self, mut px: Option<u32>, mut py: Option<u32>, origin: bool) {
+        if origin
+            && self.mode(mode_flag::MODE_ORIGIN)
+            && let Some(y) = py
+        {
+            py = Some(if y > self.s.rlower - self.s.rupper {
+                self.s.rlower
+            } else {
+                y + self.s.rupper
+            });
+        }
+        if let Some(x) = px
+            && x > self.sx() - 1
+        {
+            px = Some(self.sx() - 1);
+        }
+        if let Some(y) = py
+            && y > self.sy() - 1
+        {
+            py = Some(self.sy() - 1);
+        }
+        self.set_cursor(px, py);
+    }
+
+    /// Takes the run being collected for a clear of `used` columns from
+    /// `x` and puts a fresh one in its place.
+    fn clear_item(&mut self, x: u32, used: u32, bg: u32) -> CItem {
+        let mut ci = std::mem::take(&mut self.st.item);
+        ci.x = x;
+        ci.used = used;
+        ci.kind = CItemKind::Clear;
+        ci.bg = bg;
+        ci
+    }
+
+    /// Puts `ci` in row `y`'s list before index `before`, or last.
+    fn insert_item(&mut self, y: u32, before: Option<usize>, ci: CItem) {
+        let items = &mut self.lines()[y as usize].items;
+        match before {
+            Some(i) => items.insert(i, ci),
+            None => items.push(ci),
+        }
+    }
+
+    /// Clears the cursor's line (EL 2).
+    pub fn clear_line(&mut self, bg: u32) {
+        let sx = self.sx();
+        let cy = self.s.cy;
+        let gl = self.s.grid.line(self.s.grid.hsize + cy);
+        if gl.celldata.is_empty() && COLOUR_DEFAULT(bg as i32) {
+            return;
+        }
+        #[cfg(feature = "sixel")]
+        self.image(ImageOp::CheckLine { py: cy, ny: 1 });
+
+        self.s.grid.view_clear(0, cy, sx, 1, bg);
+
+        self.collect_clear(cy, 1);
+        let ci = self.clear_item(0, sx, bg);
+        self.insert_item(cy, None, ci);
+    }
+
+    /// Clears from the cursor to the end of the line (EL 0).
+    pub fn clear_end_of_line(&mut self, bg: u32) {
+        let sx = self.sx();
+        let (cx, cy) = (self.s.cx, self.s.cy);
+        if cx == 0 {
+            self.clear_line(bg);
+            return;
+        }
+        let gl = self.s.grid.line(self.s.grid.hsize + cy);
+        if cx > sx - 1 || (cx as usize >= gl.celldata.len() && COLOUR_DEFAULT(bg as i32)) {
+            return;
+        }
+        #[cfg(feature = "sixel")]
+        self.image(ImageOp::CheckLine { py: cy, ny: 1 });
+
+        self.s.grid.view_clear(cx, cy, sx - cx, 1, bg);
+
+        let before = self.collect_trim(cy, cx, sx - cx, &mut false);
+        let ci = self.clear_item(cx, sx - cx, bg);
+        self.insert_item(cy, before, ci);
+    }
+
+    /// Clears from the start of the line to the cursor (EL 1).
+    pub fn clear_start_of_line(&mut self, bg: u32) {
+        let sx = self.sx();
+        let (cx, cy) = (self.s.cx, self.s.cy);
+        if cx >= sx - 1 {
+            self.clear_line(bg);
+            return;
+        }
+        #[cfg(feature = "sixel")]
+        self.image(ImageOp::CheckLine { py: cy, ny: 1 });
+
+        if cx > sx - 1 {
+            self.s.grid.view_clear(0, cy, sx, 1, bg);
+        } else {
+            self.s.grid.view_clear(0, cy, cx + 1, 1, bg);
+        }
+
+        let before = self.collect_trim(cy, 0, cx + 1, &mut false);
+        let ci = self.clear_item(0, cx + 1, bg);
+        self.insert_item(cy, before, ci);
+    }
+
+    /// Line feed: down one, scrolling the region at its bottom. Scrolls
+    /// are counted and written by the next flush.
+    pub fn linefeed(&mut self, wrapped: bool, bg: u32) {
+        let hsize = self.s.grid.hsize;
+        let (rupper, rlower) = (self.s.rupper, self.s.rlower);
+        let gl = self.s.grid.get_line(hsize + self.s.cy);
+        if wrapped {
+            gl.flags |= GridLineFlag::WRAPPED;
+        }
+
+        log_debug!(
+            "screen_write_linefeed: at {},{} (region {}-{})",
+            self.s.cx,
+            self.s.cy,
+            rupper,
+            rlower
+        );
+
+        if bg != self.st.bg {
+            self.collect_flush(true, "screen_write_linefeed");
+            self.st.bg = bg;
+        }
+
+        if self.s.cy == self.s.rlower {
+            #[cfg(feature = "sixel")]
+            {
+                let op = if rlower == self.sy() - 1 {
+                    ImageOp::ScrollUp { lines: 1 }
+                } else {
+                    ImageOp::CheckLine {
+                        py: rupper,
+                        ny: rlower - rupper,
+                    }
+                };
+                self.image(op);
+            }
+            let now = self.sink.now();
+            self.s
+                .grid
+                .view_scroll_region_up(self.s.rupper, self.s.rlower, bg, now);
+            self.collect_scroll(bg);
+            self.st.scrolled += 1;
+        } else if self.s.cy < self.sy() - 1 {
+            self.set_cursor(None, Some(self.s.cy + 1));
+        }
+    }
+
+    /// Scrolls the region up `lines` (SU).
+    pub fn scroll_up(&mut self, mut lines: u32, bg: u32) {
+        if lines == 0 {
+            lines = 1;
+        } else if lines > self.s.rlower - self.s.rupper + 1 {
+            lines = self.s.rlower - self.s.rupper + 1;
+        }
+
+        if bg != self.st.bg {
+            self.collect_flush(true, "screen_write_scrollup");
+            self.st.bg = bg;
+        }
+
+        #[cfg(feature = "sixel")]
+        self.image(ImageOp::ScrollUp { lines });
+
+        let now = self.sink.now();
+        for _ in 0..lines {
+            self.s
+                .grid
+                .view_scroll_region_up(self.s.rupper, self.s.rlower, bg, now);
+            self.collect_scroll(bg);
+        }
+        self.st.scrolled += lines;
+    }
+
+    /// Clears from the cursor to the end of the screen (ED 0), into the
+    /// history when the cursor is at the top left and scroll-on-clear is
+    /// on.
+    pub fn clear_end_of_screen(&mut self, bg: u32) {
+        let (sx, sy) = (self.sx(), self.sy());
+        let (cx, cy) = (self.s.cx, self.s.cy);
+
+        #[cfg(feature = "sixel")]
+        self.image(ImageOp::CheckLine { py: cy, ny: sy - cy });
+
+        let pos = self.init_ctx(true);
+
+        if cx == 0
+            && cy == 0
+            && self.s.grid.flags.contains(GridFlags::HISTORY)
+            && self.sink.scroll_on_clear()
+        {
+            let now = self.sink.now();
+            self.s.grid.view_clear_history(bg, now);
+        } else {
+            if cx < sx {
+                self.s.grid.view_clear(cx, cy, sx - cx, 1, bg);
+            }
+            self.s.grid.view_clear(0, cy + 1, sx, sy - (cy + 1), bg);
+        }
+
+        self.collect_clear(cy + 1, sy - (cy + 1));
+        self.collect_flush(false, "screen_write_clearendofscreen");
+        self.write(&pos, TtyCmd::ClearEndOfScreen { bg });
+    }
+
+    /// Clears from the start of the screen to the cursor (ED 1).
+    pub fn clear_start_of_screen(&mut self, bg: u32) {
+        let sx = self.sx();
+        let (cx, cy) = (self.s.cx, self.s.cy);
+
+        // C passes cy - 1 unsigned, so on the first row the check covers
+        // every line.
+        #[cfg(feature = "sixel")]
+        self.image(ImageOp::CheckLine {
+            py: 0,
+            ny: cy.wrapping_sub(1),
+        });
+
+        let pos = self.init_ctx(true);
+
+        if cy > 0 {
+            self.s.grid.view_clear(0, 0, sx, cy, bg);
+        }
+        if cx > sx - 1 {
+            self.s.grid.view_clear(0, cy, sx, 1, bg);
+        } else {
+            self.s.grid.view_clear(0, cy, cx + 1, 1, bg);
+        }
+
+        self.collect_clear(0, cy);
+        self.collect_flush(false, "screen_write_clearstartofscreen");
+        self.write(&pos, TtyCmd::ClearStartOfScreen { bg });
+    }
+
+    /// Clears the screen (ED 2), into the history when scroll-on-clear is
+    /// on.
+    pub fn clear_screen(&mut self, bg: u32) {
+        let (sx, sy) = (self.sx(), self.sy());
+
+        #[cfg(feature = "sixel")]
+        self.image(ImageOp::FreeAll);
+
+        let pos = self.init_ctx(true);
+
+        if self.s.grid.flags.contains(GridFlags::HISTORY) && self.sink.scroll_on_clear() {
+            let now = self.sink.now();
+            self.s.grid.view_clear_history(bg, now);
+        } else {
+            self.s.grid.view_clear(0, 0, sx, sy, bg);
+        }
+
+        self.collect_clear(0, sy);
+        self.write(&pos, TtyCmd::ClearScreen { bg });
+    }
+
+    /// Cuts the runs of row `y` that overlap columns `x` to `x + used`,
+    /// dropping those inside, and returns the index the new run goes
+    /// before (`screen_write_collect_trim`). `wrapped` is set when a run
+    /// that was dropped started a wrapped line.
+    pub fn collect_trim(&mut self, y: u32, x: u32, used: u32, wrapped: &mut bool) -> Option<usize> {
+        let items = &mut self.lines()[y as usize].items;
+        let sx = x;
+        let ex = x + used - 1;
+
+        let mut i = 0;
+        while i < items.len() {
+            let ci = &mut items[i];
+            let csx = ci.x;
+            let cex = ci.x + ci.used - 1;
+
+            // Item is entirely before.
+            if cex < sx {
+                i += 1;
+                continue;
+            }
+
+            // Item is entirely after.
+            if csx > ex {
+                return Some(i);
+            }
+
+            // Item is entirely inside.
+            if csx >= sx && cex <= ex {
+                let ci = items.remove(i);
+                if csx == 0 && ci.wrapped {
+                    *wrapped = true;
+                }
+                continue;
+            }
+
+            // Item under the start.
+            if csx < sx && cex >= sx && cex <= ex {
+                ci.used = sx - csx;
+                i += 1;
+                continue;
+            }
+
+            // Item covers the end.
+            if cex > ex && csx >= sx && csx <= ex {
+                ci.x = ex + 1;
+                ci.used = cex - ex;
+                return Some(i);
+            }
+
+            // Item must cover both sides.
+            let ci2 = CItem {
+                x: ex + 1,
+                used: cex - ex,
+                kind: ci.kind,
+                bg: ci.bg,
+                gc: ci.gc,
+                ..CItem::default()
+            };
+            ci.used = sx - csx;
+            items.insert(i + 1, ci2);
+            return Some(i + 1);
+        }
+        None
+    }
+
+    /// Drops the runs of `n` rows from `y`.
+    pub fn collect_clear(&mut self, y: u32, n: u32) {
+        for line in &mut self.lines()[y as usize..(y + n) as usize] {
+            line.items.clear();
+        }
+    }
+
+    /// Moves the runs of the region up a row, with a clear at its bottom
+    /// (`screen_write_collect_scroll`).
+    pub fn collect_scroll(&mut self, bg: u32) {
+        let (rupper, rlower) = (self.s.rupper as usize, self.s.rlower as usize);
+        let sx = self.sx();
+
+        // The top line, its runs dropped, becomes the bottom one, and the
+        // others move up a row with their runs and characters.
+        self.collect_clear(rupper as u32, 1);
+        let lines = self.lines();
+        lines[rupper..=rlower].rotate_left(1);
+        lines[rlower].items.push(CItem {
+            x: 0,
+            used: sx,
+            kind: CItemKind::Clear,
+            bg,
+            ..CItem::default()
+        });
+    }
+
+    /// Writes what was collected: the scrolled lines, then unless
+    /// `scroll_only` every run, row by row (`screen_write_collect_flush`).
+    pub fn collect_flush(&mut self, scroll_only: bool, from: &str) {
+        if self.st.scrolled != 0 {
+            if self.st.scrolled > self.s.rlower - self.s.rupper + 1 {
+                self.st.scrolled = self.s.rlower - self.s.rupper + 1;
+            }
+            let pos = self.init_ctx(true);
+            let cmd = TtyCmd::ScrollUp {
+                bg: self.st.bg,
+                n: self.st.scrolled,
+            };
+            self.write(&pos, cmd);
+        }
+        self.st.scrolled = 0;
+        self.st.bg = 8;
+
+        if scroll_only {
+            return;
+        }
+
+        let (cx, cy) = (self.s.cx, self.s.cy);
+        let mut written = 0;
+        for y in 0..self.sy() {
+            // The runs are taken out while they are written and the empty
+            // list put back, keeping its allocation. Writing reads only
+            // the grid.
+            let mut items = std::mem::take(&mut self.lines()[y as usize].items);
+            let mut last = None;
+            for ci in &items {
+                if let Some(last) = last
+                    && ci.x <= last
+                {
+                    panic!("collect list not in order: {} <= {last}", ci.x);
+                }
+                self.set_cursor(Some(ci.x), Some(y));
+                match ci.kind {
+                    CItemKind::Clear => {
+                        let pos = self.init_ctx(true);
+                        let cmd = TtyCmd::ClearCharacter {
+                            bg: ci.bg,
+                            n: ci.used,
+                        };
+                        self.write(&pos, cmd);
+                    }
+                    CItemKind::Text => {
+                        let pos = self.init_ctx(false);
+                        let s: &screen = self.s;
+                        let line = &s.write_list.as_ref().expect("collect list")[y as usize];
+                        let data = &line.data[ci.x as usize..(ci.x + ci.used) as usize];
+                        let cmd = TtyCmd::Cells {
+                            cell: &ci.gc,
+                            wrapped: ci.wrapped,
+                            data,
+                        };
+                        self.sink.write(&pos, cmd, s);
+                    }
+                }
+                written += 1;
+                last = Some(ci.x);
+            }
+            items.clear();
+            self.lines()[y as usize].items = items;
+        }
+        self.s.cx = cx;
+        self.s.cy = cy;
+
+        log_debug!("screen_write_collect_flush: flushed {written} items ({from})");
+    }
+
+    /// Ends the run being collected: puts it in its line's list and sets
+    /// its cells in the grid, clearing wide characters it cut
+    /// (`screen_write_collect_end`).
+    pub fn collect_end(&mut self) {
+        if self.st.item.used == 0 {
+            return;
+        }
+        let (cx, cy) = (self.s.cx, self.s.cy);
+        let sx = self.sx();
+
+        let mut wrapped = self.st.item.wrapped;
+        let before = self.collect_trim(cy, cx, self.st.item.used, &mut wrapped);
+        let mut ci = std::mem::take(&mut self.st.item);
+        ci.x = cx;
+        ci.wrapped = wrapped;
+        self.insert_item(cy, before, ci);
+
+        if cx != 0 {
+            let mut xx = cx;
+            let mut gc;
+            loop {
+                gc = self.s.grid.view_get_cell(xx, cy);
+                if !gc.flags.intersects(GridFlag::PADDING) {
+                    break;
+                }
+                self.s.grid.view_set_cell(xx, cy, &GRID_DEFAULT_CELL);
+                xx -= 1;
+                if xx == 0 {
+                    break;
+                }
+            }
+            if gc.data.width > 1 {
+                self.s.grid.view_set_cell(xx, cy, &GRID_DEFAULT_CELL);
+            }
+        }
+
+        #[cfg(feature = "sixel")]
+        self.image(ImageOp::CheckArea {
+            px: cx,
+            py: cy,
+            nx: ci.used,
+            ny: 1,
+        });
+
+        let s = &mut *self.s;
+        let line = &s.write_list.as_ref().expect("collect list")[cy as usize];
+        s.grid.view_set_cells(
+            cx,
+            cy,
+            &ci.gc,
+            &line.data[ci.x as usize..(ci.x + ci.used) as usize],
+        );
+        self.set_cursor(Some(cx + ci.used), None);
+
+        for xx in self.s.cx..sx {
+            let gc = self.s.grid.view_get_cell(xx, cy);
+            if !gc.flags.intersects(GridFlag::PADDING) {
+                break;
+            }
+            self.s.grid.view_set_cell(xx, cy, &GRID_DEFAULT_CELL);
+        }
+    }
+
+    /// Adds a character to the run being collected, or writes it as a
+    /// cell when it cannot be collected (`screen_write_collect_add`). Only
+    /// printable ASCII is collected, with wrap on, insert mode off and no
+    /// selection.
+    pub fn collect_add(&mut self, gc: &GridCell) {
+        let sx = self.sx();
+
+        // The attributes are not checked: input_parse ends the run when
+        // anything but a plain character arrives.
+        if gc.data.width != 1
+            || gc.data.size != 1
+            || gc.data.data[0] >= 0x7f
+            || gc.attr.intersects(GridAttr::GRID_ATTR_CHARSET)
+            || !self.mode(mode_flag::MODE_WRAP)
+            || self.mode(mode_flag::MODE_INSERT)
+            || self.s.sel.is_some()
+        {
+            self.collect_end();
+            self.collect_flush(false, "screen_write_collect_add");
+            self.cell(gc);
+            return;
+        }
+
+        if self.s.cx > sx - 1 || self.st.item.used > sx - 1 - self.s.cx {
+            self.collect_end();
+        }
+
+        if self.s.cx > sx - 1 {
+            self.st.item.wrapped = true;
+            self.linefeed(true, 8);
+            self.set_cursor(Some(0), None);
+        }
+
+        if self.st.item.used == 0 {
+            self.st.item.gc = *gc;
+        }
+        let at = (self.s.cx + self.st.item.used) as usize;
+        let cy = self.s.cy as usize;
+        let line = &mut self.lines()[cy];
+        if line.data.len() < sx as usize {
+            line.data.resize(sx as usize, 0);
+        }
+        line.data[at] = gc.data.data[0];
+        self.st.item.used += 1;
+    }
+
+    /// Writes one cell at the cursor and moves it on (`screen_write_cell`):
+    /// combines with the cell before when it should, wraps, pads wide
+    /// characters, clears what it cuts, keeps the selection's style, and
+    /// skips drawing when the cell is unchanged.
+    pub fn cell(&mut self, gc: &GridCell) {
+        let (sx, sy) = (self.sx(), self.sy());
+        let width = u32::from(gc.data.width);
+        let mut skip = true;
+
+        // Ignore padding cells.
+        if gc.flags.intersects(GridFlag::PADDING) {
+            return;
+        }
+
+        // Get the previous cell to check for combining.
+        if self.combine(gc) {
+            return;
+        }
+
+        // Flush any existing scrolling.
+        self.collect_flush(true, "screen_write_cell");
+
+        // If this character doesn't fit, ignore it. C's unsigned
+        // arithmetic wraps when the character is wider than the screen.
+        let wrap = self.mode(mode_flag::MODE_WRAP);
+        if !wrap
+            && width > 1
+            && (width > sx || (self.s.cx != sx && self.s.cx > sx.wrapping_sub(width)))
+        {
+            return;
+        }
+
+        // If in insert mode, make space for the cells.
+        if self.mode(mode_flag::MODE_INSERT) {
+            self.s.grid.view_insert_cells(self.s.cx, self.s.cy, width, 8);
+            skip = false;
+        }
+
+        // Check this will fit on the current line and wrap if not.
+        if wrap && self.s.cx > sx.wrapping_sub(width) {
+            self.linefeed(true, 8);
+            self.set_cursor(Some(0), None);
+            self.collect_flush(true, "screen_write_cell");
+        }
+
+        // Sanity check cursor position.
+        if self.s.cx > sx.wrapping_sub(width) || self.s.cy > sy - 1 {
+            return;
+        }
+        let pos = self.init_ctx(false);
+        let (cx, cy) = (self.s.cx, self.s.cy);
+        let line = self.s.grid.hsize + cy;
+
+        // Handle overwriting of UTF-8 characters.
+        if self.s.grid.line(line).flags.intersects(GridLineFlag::EXTENDED) {
+            let now_gc = self.s.grid.view_get_cell(cx, cy);
+            if self.overwrite(&now_gc, width) {
+                skip = false;
+            }
+        }
+
+        // If the new character is UTF-8 wide, fill in padding cells. Have
+        // already ensured there is enough room.
+        for xx in (cx + 1)..(cx + width) {
+            self.s.grid.view_set_padding(xx, cy);
+            skip = false;
+        }
+
+        // If no change, do not draw.
+        if skip {
+            let gl = self.s.grid.line(line);
+            match gl.celldata.get(cx as usize) {
+                None => skip = grid_cells_equal(gc, &GRID_DEFAULT_CELL),
+                Some(gce) => match gce.packed() {
+                    None => skip = false,
+                    Some(d) => {
+                        if gc.flags != gce.flags
+                            || gc.attr.bits() != u16::from(d.attr)
+                            || gc.fg != i32::from(d.fg)
+                            || gc.bg != i32::from(d.bg)
+                            || gc.data.width != 1
+                            || gc.data.size != 1
+                            || d.data != gc.data.data[0]
+                        {
+                            skip = false;
+                        }
+                    }
+                },
+            }
+        }
+
+        // Update the selected flag and set the cell.
+        let selected = screen_selected(self.s, cx, cy);
+        let mut tmp_gc = *gc;
+        if selected && !gc.flags.intersects(GridFlag::SELECTED) {
+            tmp_gc.flags |= GridFlag::SELECTED;
+            self.s.grid.view_set_cell(cx, cy, &tmp_gc);
+        } else if !selected && gc.flags.intersects(GridFlag::SELECTED) {
+            tmp_gc.flags &= !GridFlag::SELECTED;
+            self.s.grid.view_set_cell(cx, cy, &tmp_gc);
+        } else if !skip {
+            self.s.grid.view_set_cell(cx, cy, gc);
+        }
+        if selected {
+            skip = false;
+        }
+
+        // Move the cursor. If not wrapping, stick at the last character and
+        // replace it.
+        let not_wrap = i32::from(!wrap);
+        if cx <= (sx as i32 - not_wrap - width as i32) as u32 {
+            self.set_cursor(Some(cx + width), None);
+        } else {
+            self.set_cursor(Some((sx as i32 - not_wrap) as u32), None);
+        }
+
+        // Create space for character in insert mode.
+        if self.mode(mode_flag::MODE_INSERT) {
+            self.collect_flush(false, "screen_write_cell");
+            self.write(&pos, TtyCmd::InsertCharacter { n: width });
+        }
+
+        // Write to the screen.
+        if !skip {
+            if selected {
+                screen_selected_cell(self.s, &mut tmp_gc, gc);
+                self.write(
+                    &pos,
+                    TtyCmd::Cell {
+                        cell: &tmp_gc,
+                        num: pos.num,
+                    },
+                );
+            } else {
+                self.write(
+                    &pos,
+                    TtyCmd::Cell {
+                        cell: gc,
+                        num: pos.num,
+                    },
+                );
+            }
+        }
+    }
+
+    /// Joins a zero width or combining character to the cell before when
+    /// it should (`screen_write_combine`). Returns true when the character
+    /// was combined or dropped, false when it goes in a cell of its own.
+    /// The decision is [`utf8_combine`].
+    pub fn combine(&mut self, gc: &GridCell) -> bool {
+        let mut cx = self.s.cx;
+        let cy = self.s.cy;
+
+        // Find the cell to combine with: the one before the cursor, or the
+        // one before that when the cell before is padding. It must start
+        // that far back.
+        let mut n = 1;
+        let mut last: Option<GridCell> = None;
+        if cx != 0 {
+            let mut cell = self.s.grid.view_get_cell(cx - n, cy);
+            if cx != 1 && cell.flags.intersects(GridFlag::PADDING) {
+                n = 2;
+                cell = self.s.grid.view_get_cell(cx - n, cy);
+            }
+            if n == u32::from(cell.data.width) && !cell.flags.intersects(GridFlag::PADDING) {
+                last = Some(cell);
+            }
+        }
+
+        let (data, widen) = match utf8_combine(last.as_ref().map(|l| &l.data), &gc.data) {
+            Combine::Discard => return true,
+            Combine::Separate => return false,
+            Combine::Combined { data, widen } => (data, widen),
+        };
+        let Some(mut last) = last else {
+            unreachable!("combined without a cell")
+        };
+
+        // Combining; flush any pending output.
+        self.collect_flush(false, "screen_write_combine");
+
+        // Set the new cell, two columns wide when forced.
+        last.data = data;
+        if widen {
+            n = 2;
+            cx += 1;
+        }
+        self.s.grid.view_set_cell(cx - n, cy, &last);
+        if widen {
+            self.s.grid.view_set_padding(cx - 1, cy);
+        }
+
+        // Redraw the combined cell. If forcing the cell to width 2, reset the
+        // cached cursor position in the tty, since we don't really know
+        // whether the terminal thought the character was width 1 or width 2
+        // and what it is going to do now.
+        self.set_cursor(Some(cx - n), Some(cy));
+        let pos = self.init_ctx(false);
+        self.write(
+            &pos,
+            TtyCmd::Cell {
+                cell: &last,
+                num: u32::from(widen),
+            },
+        );
+        self.set_cursor(Some(cx), Some(cy));
+
+        true
+    }
+
+    /// Clears the rest of wide characters that a cell of `width` at the
+    /// cursor cuts (`screen_write_overwrite`). `gc` is the cell there now.
+    /// Returns whether anything was cleared.
+    pub fn overwrite(&mut self, gc: &GridCell, width: u32) -> bool {
+        let (cx, cy) = (self.s.cx, self.s.cy);
+        let mut done = false;
+
+        if gc.flags.intersects(GridFlag::PADDING) {
+            // A padding cell, so clear any following and leading padding
+            // cells back to the character. Don't overwrite the current
+            // cell as that happens later anyway.
+            let mut xx = cx + 1;
+            loop {
+                xx -= 1;
+                if xx == 0 {
+                    break;
+                }
+                let tmp_gc = self.s.grid.view_get_cell(xx, cy);
+                if !tmp_gc.flags.intersects(GridFlag::PADDING) {
+                    break;
+                }
+                self.s.grid.view_set_cell(xx, cy, &GRID_DEFAULT_CELL);
+            }
+
+            // Overwrite the character at the start of this padding.
+            self.s.grid.view_set_cell(xx, cy, &GRID_DEFAULT_CELL);
+            done = true;
+        }
+
+        // Overwrite any padding cells that belong to any UTF-8 characters
+        // we'll be overwriting with the current character.
+        if width != 1 || gc.data.width != 1 || gc.flags.intersects(GridFlag::PADDING) {
+            let mut xx = cx + width - 1;
+            loop {
+                xx += 1;
+                if xx >= self.sx() {
+                    break;
+                }
+                let tmp_gc = self.s.grid.view_get_cell(xx, cy);
+                if !tmp_gc.flags.intersects(GridFlag::PADDING) {
+                    break;
+                }
+                self.s.grid.view_set_cell(xx, cy, &GRID_DEFAULT_CELL);
+                done = true;
+            }
+        }
+
+        done
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Grid, screen_placeholder};
+
+    /// A command as the recording sink keeps it.
+    #[derive(Debug, PartialEq, Eq)]
+    enum Rec {
+        Sync { sync: bool },
+        Cell { at: (u32, u32), text: Vec<u8>, num: u32 },
+        Cells { at: (u32, u32), text: Vec<u8>, wrapped: bool },
+        Clear { at: (u32, u32), n: u32, bg: u32 },
+        ScrollUp { n: u32 },
+        ClearScreen,
+        ClearEndOfScreen { at: (u32, u32) },
+    }
+
+    /// A sink that records what reaches it.
+    #[derive(Default)]
+    struct Recorder {
+        recs: Vec<Rec>,
+        moves: usize,
+    }
+
+    impl WriterSink for Recorder {
+        fn sync_start(&mut self, _pos: &TtyPos, sync: bool, _s: &screen) -> u32 {
+            self.recs.push(Rec::Sync { sync });
+            7
+        }
+
+        fn write(&mut self, pos: &TtyPos, cmd: TtyCmd<'_>, _s: &screen) {
+            let at = (pos.ocx, pos.ocy);
+            self.recs.push(match cmd {
+                TtyCmd::Cell { cell, num } => Rec::Cell {
+                    at,
+                    text: cell.data.data[..cell.data.size as usize].to_vec(),
+                    num,
+                },
+                TtyCmd::Cells {
+                    data, wrapped, ..
+                } => Rec::Cells {
+                    at,
+                    text: data.to_vec(),
+                    wrapped,
+                },
+                TtyCmd::ClearCharacter { bg, n } => Rec::Clear { at, n, bg },
+                TtyCmd::ScrollUp { n, .. } => Rec::ScrollUp { n },
+                TtyCmd::ClearScreen { .. } => Rec::ClearScreen,
+                TtyCmd::ClearEndOfScreen { .. } => Rec::ClearEndOfScreen { at },
+                other => panic!("unexpected command {:?}", std::mem::discriminant(&other)),
+            });
+        }
+
+        fn cursor_moved(&mut self) {
+            self.moves += 1;
+        }
+
+        fn redraw(&mut self) {}
+
+        fn image(&mut self, _s: &mut screen, _op: ImageOp) -> bool {
+            false
+        }
+
+        fn scroll_on_clear(&mut self) -> bool {
+            false
+        }
+
+        fn now(&self) -> i64 {
+            0
+        }
+    }
+
+    /// A screen of `sx` by `sy` in wrap mode, with its collect list.
+    fn screen(sx: u32, sy: u32) -> screen {
+        let mut s = screen_placeholder();
+        s.grid = Box::new(Grid::new(sx, sy, 0));
+        s.rlower = sy - 1;
+        s.mode = mode_flag::MODE_CURSOR | mode_flag::MODE_WRAP;
+        s.write_list = Some(make_collect_list(sy));
+        s
+    }
+
+    fn cell(bytes: &[u8], width: u8) -> GridCell {
+        let mut gc = GRID_DEFAULT_CELL;
+        let mut data = [0u8; 4];
+        data[..bytes.len()].copy_from_slice(bytes);
+        gc.data = Utf8Data::new(data, bytes.len() as u8, bytes.len() as u8, width);
+        gc
+    }
+
+    /// Writes `text` as `input_parse` does: ASCII collected, line feeds
+    /// and carriage returns ending the run.
+    fn type_text<S: WriterSink>(w: &mut ScreenWriter<'_, S>, text: &[u8]) {
+        for &b in text {
+            match b {
+                b'\n' => {
+                    w.collect_end();
+                    w.linefeed(false, 8);
+                }
+                b'\r' => {
+                    w.collect_end();
+                    w.carriage_return();
+                }
+                _ => w.collect_add(&cell(&[b], 1)),
+            }
+        }
+        w.collect_end();
+    }
+
+    fn row(s: &screen, y: u32) -> String {
+        (0..s.grid.sx)
+            .map(|x| {
+                let gc = s.grid.view_get_cell(x, y);
+                if gc.flags.intersects(GridFlag::PADDING) {
+                    String::new()
+                } else {
+                    String::from_utf8_lossy(&gc.data.data[..gc.data.size as usize]).into_owned()
+                }
+            })
+            .collect::<String>()
+            .trim_end()
+            .to_string()
+    }
+
+    #[test]
+    fn text_is_collected_and_written_in_runs() {
+        let mut s = screen(10, 3);
+        let (mut st, mut sink) = (WriterState::new(), Recorder::default());
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        type_text(&mut w, b"abc");
+        assert!(w.sink.recs.is_empty(), "nothing is written before a flush");
+        w.collect_flush(false, "test");
+        assert_eq!(
+            sink.recs,
+            [
+                Rec::Sync { sync: false },
+                Rec::Cells {
+                    at: (0, 0),
+                    text: b"abc".to_vec(),
+                    wrapped: false
+                }
+            ]
+        );
+        assert_eq!(row(&s, 0), "abc");
+        assert_eq!((s.cx, s.cy), (3, 0));
+    }
+
+    #[test]
+    fn text_wraps_into_a_wrapped_run() {
+        let mut s = screen(5, 3);
+        let (mut st, mut sink) = (WriterState::new(), Recorder::default());
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        type_text(&mut w, b"abcdefg");
+        w.collect_flush(false, "test");
+        assert_eq!(
+            sink.recs[1..],
+            [
+                Rec::Cells {
+                    at: (0, 0),
+                    text: b"abcde".to_vec(),
+                    wrapped: false
+                },
+                Rec::Cells {
+                    at: (0, 1),
+                    text: b"fg".to_vec(),
+                    wrapped: true
+                }
+            ]
+        );
+        assert!(s.grid.line(0).flags.intersects(GridLineFlag::WRAPPED));
+        assert_eq!((row(&s, 0), row(&s, 1)), ("abcde".into(), "fg".into()));
+    }
+
+    #[test]
+    fn line_feeds_at_the_bottom_are_counted_then_scrolled() {
+        let mut s = screen(5, 2);
+        let (mut st, mut sink) = (WriterState::new(), Recorder::default());
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        type_text(&mut w, b"1\r\n2\r\n3\r\n4");
+        w.collect_flush(false, "test");
+        // Two scrolls in one command, then what is left on the screen:
+        // each line's text and the rest of the clear that scrolling in
+        // the line added.
+        assert_eq!(sink.recs[1], Rec::ScrollUp { n: 2 });
+        let line = |y, text: &[u8]| {
+            [
+                Rec::Cells {
+                    at: (0, y),
+                    text: text.to_vec(),
+                    wrapped: false,
+                },
+                Rec::Clear {
+                    at: (1, y),
+                    n: 4,
+                    bg: 8,
+                },
+            ]
+        };
+        assert_eq!(sink.recs[2..4], line(0, b"3"));
+        assert_eq!(sink.recs[4..], line(1, b"4"));
+        assert_eq!((row(&s, 0), row(&s, 1)), ("3".into(), "4".into()));
+    }
+
+    #[test]
+    fn wide_and_combined_characters_are_cells() {
+        let mut s = screen(10, 2);
+        let (mut st, mut sink) = (WriterState::new(), Recorder::default());
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        // U+4E2D is wide, U+0301 combines with the e before it.
+        w.collect_add(&cell("\u{4e2d}".as_bytes(), 2));
+        w.collect_add(&cell(b"e", 1));
+        w.collect_add(&cell("\u{301}".as_bytes(), 0));
+        w.collect_end();
+        assert_eq!(
+            sink.recs,
+            [
+                Rec::Sync { sync: false },
+                Rec::Cell {
+                    at: (0, 0),
+                    text: "\u{4e2d}".as_bytes().to_vec(),
+                    num: 7
+                },
+                Rec::Cells {
+                    at: (2, 0),
+                    text: b"e".to_vec(),
+                    wrapped: false
+                },
+                Rec::Cell {
+                    at: (2, 0),
+                    text: "e\u{301}".as_bytes().to_vec(),
+                    num: 0
+                },
+            ]
+        );
+        assert_eq!(row(&s, 0), "\u{4e2d}e\u{301}");
+        assert_eq!(s.cx, 3);
+    }
+
+    #[test]
+    fn an_unchanged_cell_is_not_drawn() {
+        let mut s = screen(10, 2);
+        let (mut st, mut sink) = (WriterState::new(), Recorder::default());
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        let x = cell("\u{e9}".as_bytes(), 1);
+        w.cell(&x);
+        w.cursor_move(Some(0), Some(0), false);
+        w.cell(&x);
+        let cells = sink
+            .recs
+            .iter()
+            .filter(|r| matches!(r, Rec::Cell { .. }))
+            .count();
+        // A cell that is not ASCII is extended, which is always drawn.
+        assert_eq!(cells, 2);
+
+        let mut s = screen(10, 2);
+        let (mut st, mut sink) = (WriterState::new(), Recorder::default());
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        let a = cell(b"a", 1);
+        w.cell(&a);
+        w.cursor_move(Some(0), Some(0), false);
+        w.cell(&a);
+        let cells = sink
+            .recs
+            .iter()
+            .filter(|r| matches!(r, Rec::Cell { .. }))
+            .count();
+        assert_eq!(cells, 1);
+    }
+
+    #[test]
+    fn clears_cut_collected_runs() {
+        let mut s = screen(10, 2);
+        let (mut st, mut sink) = (WriterState::new(), Recorder::default());
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        type_text(&mut w, b"abcdefgh");
+        w.cursor_move(Some(3), Some(0), false);
+        w.clear_end_of_line(8);
+        w.cursor_move(Some(1), Some(0), false);
+        w.clear_start_of_line(8);
+        w.collect_flush(false, "test");
+        assert_eq!(
+            sink.recs[1..],
+            [
+                Rec::Clear {
+                    at: (0, 0),
+                    n: 2,
+                    bg: 8
+                },
+                Rec::Cells {
+                    at: (2, 0),
+                    text: b"c".to_vec(),
+                    wrapped: false
+                },
+                Rec::Clear {
+                    at: (3, 0),
+                    n: 7,
+                    bg: 8
+                },
+            ]
+        );
+        assert_eq!(row(&s, 0), "  c");
+    }
+
+    #[test]
+    fn erasing_the_screen_flushes_first() {
+        let mut s = screen(10, 3);
+        let (mut st, mut sink) = (WriterState::new(), Recorder::default());
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        type_text(&mut w, b"ab\r\ncd");
+        w.cursor_move(Some(1), Some(0), false);
+        w.clear_end_of_screen(8);
+        w.clear_screen(8);
+        assert_eq!(sink.recs[0], Rec::Sync { sync: true });
+        assert_eq!(
+            sink.recs[1..],
+            [
+                Rec::Cells {
+                    at: (0, 0),
+                    text: b"ab".to_vec(),
+                    wrapped: false
+                },
+                Rec::ClearEndOfScreen { at: (1, 0) },
+                Rec::ClearScreen,
+            ]
+        );
+        assert_eq!(row(&s, 0), "");
+    }
+
+    #[test]
+    fn cursor_moves_stop_at_the_region_and_edges() {
+        let mut s = screen(10, 6);
+        s.rupper = 1;
+        s.rlower = 4;
+        let (mut st, mut sink) = (WriterState::new(), Recorder::default());
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        w.cursor_move(Some(3), Some(2), false);
+        w.cursor_up(10);
+        assert_eq!((w.s.cx, w.s.cy), (3, 1));
+        w.cursor_down(10);
+        assert_eq!((w.s.cx, w.s.cy), (3, 4));
+        w.cursor_right(100);
+        assert_eq!(w.s.cx, 9);
+        w.cursor_left(100);
+        assert_eq!(w.s.cx, 0);
+        w.cursor_move(Some(50), Some(50), false);
+        assert_eq!((w.s.cx, w.s.cy), (9, 5));
+        w.backspace();
+        assert_eq!(w.s.cx, 8);
+        assert!(sink.recs.is_empty());
+        assert_eq!(sink.moves, 7);
+    }
+}

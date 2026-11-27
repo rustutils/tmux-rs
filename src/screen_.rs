@@ -505,10 +505,16 @@ pub unsafe fn screen_hide_selection(s: *mut screen) {
     }
 }
 
-/// Check if cell in selection.
-pub unsafe fn screen_check_selection(s: *mut screen, px: u32, py: u32) -> c_int {
-    unsafe {
-        let sel = match (*s).sel.as_ref() {
+/// Whether the cell at `px`, `py` is in the screen's selection (not when
+/// the selection is hidden).
+pub fn screen_selected(s: &screen, px: u32, py: u32) -> bool {
+    screen_check_selection(s, px, py) != 0
+}
+
+/// `screen_check_selection`: 1 when the cell is selected.
+fn screen_check_selection(s: &screen, px: u32, py: u32) -> c_int {
+    {
+        let sel = match s.sel.as_ref() {
             Some(sel) if sel.hidden == 0 => sel,
             _ => return 0,
         };
@@ -638,19 +644,25 @@ pub unsafe fn screen_check_selection(s: *mut screen, px: u32, py: u32) -> c_int 
 
 /// Get selected Grid cell.
 pub unsafe fn screen_select_cell(s: *mut screen, dst: *mut GridCell, src: *const GridCell) {
-    unsafe {
-        let sel = match (*s).sel.as_ref() {
-            Some(sel) if sel.hidden == 0 => sel,
-            _ => return,
-        };
+    // SAFETY: the caller passes valid pointers, `dst` not overlapping the
+    // others.
+    unsafe { screen_selected_cell(&*s, &mut *dst, &*src) }
+}
 
-        *dst = sel.cell;
+/// Sets `dst` to `src` drawn in the selection's style, when the screen has
+/// a visible selection.
+pub fn screen_selected_cell(s: &screen, dst: &mut GridCell, src: &GridCell) {
+    let sel = match s.sel.as_ref() {
+        Some(sel) if sel.hidden == 0 => sel,
+        _ => return,
+    };
 
-        (*dst).data = (*src).data;
-        (*dst).attr &= !GridAttr::GRID_ATTR_CHARSET;
-        (*dst).attr |= (*src).attr & GridAttr::GRID_ATTR_CHARSET;
-        (*dst).flags = (*src).flags;
-    }
+    *dst = sel.cell;
+
+    dst.data = src.data;
+    dst.attr &= !GridAttr::GRID_ATTR_CHARSET;
+    dst.attr |= src.attr & GridAttr::GRID_ATTR_CHARSET;
+    dst.flags = src.flags;
 }
 
 /// Reflow wrapped lines.
@@ -1093,16 +1105,16 @@ pub(crate) mod tests {
             screen_set_selection(s, 2, 1, 5, 3, 1, modekey::MODEKEY_EMACS, &mut gc);
 
             // Inside selection.
-            assert_ne!(screen_check_selection(s, 3, 2), 0);
+            assert_ne!(screen_check_selection(&*s, 3, 2), 0);
             // On boundary.
-            assert_ne!(screen_check_selection(s, 2, 1), 0);
-            assert_ne!(screen_check_selection(s, 5, 3), 0);
+            assert_ne!(screen_check_selection(&*s, 2, 1), 0);
+            assert_ne!(screen_check_selection(&*s, 5, 3), 0);
             // Outside: wrong column.
-            assert_eq!(screen_check_selection(s, 1, 2), 0);
-            assert_eq!(screen_check_selection(s, 6, 2), 0);
+            assert_eq!(screen_check_selection(&*s, 1, 2), 0);
+            assert_eq!(screen_check_selection(&*s, 6, 2), 0);
             // Outside: wrong row.
-            assert_eq!(screen_check_selection(s, 3, 0), 0);
-            assert_eq!(screen_check_selection(s, 3, 4), 0);
+            assert_eq!(screen_check_selection(&*s, 3, 0), 0);
+            assert_eq!(screen_check_selection(&*s, 3, 4), 0);
 
             destroy_screen(s);
         }
@@ -1115,10 +1127,10 @@ pub(crate) mod tests {
             let mut gc: GridCell = zeroed();
 
             screen_set_selection(s, 0, 0, 10, 10, 1, modekey::MODEKEY_EMACS, &mut gc);
-            assert_ne!(screen_check_selection(s, 5, 5), 0);
+            assert_ne!(screen_check_selection(&*s, 5, 5), 0);
 
             screen_clear_selection(s);
-            assert_eq!(screen_check_selection(s, 5, 5), 0);
+            assert_eq!(screen_check_selection(&*s, 5, 5), 0);
 
             destroy_screen(s);
         }
@@ -1131,10 +1143,10 @@ pub(crate) mod tests {
             let mut gc: GridCell = zeroed();
 
             screen_set_selection(s, 0, 0, 10, 10, 1, modekey::MODEKEY_EMACS, &mut gc);
-            assert_ne!(screen_check_selection(s, 5, 5), 0);
+            assert_ne!(screen_check_selection(&*s, 5, 5), 0);
 
             screen_hide_selection(s);
-            assert_eq!(screen_check_selection(s, 5, 5), 0);
+            assert_eq!(screen_check_selection(&*s, 5, 5), 0);
 
             destroy_screen(s);
         }
@@ -1150,19 +1162,19 @@ pub(crate) mod tests {
             screen_set_selection(s, 5, 2, 10, 4, 0, modekey::MODEKEY_VI, &mut gc);
 
             // Start line, before sx.
-            assert_eq!(screen_check_selection(s, 4, 2), 0);
+            assert_eq!(screen_check_selection(&*s, 4, 2), 0);
             // Start line, at sx.
-            assert_ne!(screen_check_selection(s, 5, 2), 0);
+            assert_ne!(screen_check_selection(&*s, 5, 2), 0);
             // Middle line: any column should be in selection.
-            assert_ne!(screen_check_selection(s, 0, 3), 0);
-            assert_ne!(screen_check_selection(s, 79, 3), 0);
+            assert_ne!(screen_check_selection(&*s, 0, 3), 0);
+            assert_ne!(screen_check_selection(&*s, 79, 3), 0);
             // End line, at ex.
-            assert_ne!(screen_check_selection(s, 10, 4), 0);
+            assert_ne!(screen_check_selection(&*s, 10, 4), 0);
             // End line, past ex.
-            assert_eq!(screen_check_selection(s, 11, 4), 0);
+            assert_eq!(screen_check_selection(&*s, 11, 4), 0);
             // Outside rows.
-            assert_eq!(screen_check_selection(s, 5, 1), 0);
-            assert_eq!(screen_check_selection(s, 5, 5), 0);
+            assert_eq!(screen_check_selection(&*s, 5, 1), 0);
+            assert_eq!(screen_check_selection(&*s, 5, 5), 0);
 
             destroy_screen(s);
         }
