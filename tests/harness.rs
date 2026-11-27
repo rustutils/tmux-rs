@@ -541,20 +541,38 @@ impl PtyClient {
     /// The client is spawned as `tmux -L<socket> attach`, connected to a PTY
     /// with the given dimensions.
     pub fn attach(harness: &TmuxTestHarness, cols: u16, rows: u16) -> Self {
-        Self::spawn_with_args(harness, &["attach"], cols, rows)
+        Self::spawn_with_args(harness, &["attach"], cols, rows, &[])
     }
 
     /// Attach to the session given by `target`.
     pub fn attach_to(harness: &TmuxTestHarness, target: &str, cols: u16, rows: u16) -> Self {
-        Self::spawn_with_args(harness, &["attach", "-t", target], cols, rows)
+        Self::spawn_with_args(harness, &["attach", "-t", target], cols, rows, &[])
+    }
+
+    /// Like [`PtyClient::attach_to`], with extra environment variables for
+    /// the client (COLORTERM, for example, which is otherwise removed).
+    pub fn attach_to_with_env(
+        harness: &TmuxTestHarness,
+        target: &str,
+        cols: u16,
+        rows: u16,
+        env: &[(&str, &str)],
+    ) -> Self {
+        Self::spawn_with_args(harness, &["attach", "-t", target], cols, rows, env)
     }
 
     /// Create a new session and attach to it.
     pub fn new_session(harness: &TmuxTestHarness, cols: u16, rows: u16) -> Self {
-        Self::spawn_with_args(harness, &["-f/dev/null", "new-session"], cols, rows)
+        Self::spawn_with_args(harness, &["-f/dev/null", "new-session"], cols, rows, &[])
     }
 
-    fn spawn_with_args(harness: &TmuxTestHarness, args: &[&str], cols: u16, rows: u16) -> Self {
+    fn spawn_with_args(
+        harness: &TmuxTestHarness,
+        args: &[&str],
+        cols: u16,
+        rows: u16,
+        extra_env: &[(&str, &str)],
+    ) -> Self {
         let winsize = nix::pty::Winsize {
             ws_row: rows,
             ws_col: cols,
@@ -596,6 +614,10 @@ impl PtyClient {
             .env_remove("LC_CTYPE")
             .env_remove("TMUX_CONF")
             .env_remove("TMUX_TMPDIR")
+            // COLORTERM adds terminal features (3.8), so the developer's
+            // would make results differ from CI. Tests that want it pass it.
+            .env_remove("COLORTERM")
+            .envs(extra_env.iter().copied())
             .stdin(Stdio::from(slave_stdin))
             .stdout(Stdio::from(slave_stdout))
             .stderr(Stdio::from(slave_stderr))

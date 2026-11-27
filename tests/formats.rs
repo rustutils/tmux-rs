@@ -912,12 +912,13 @@ fn attached_client() {
 /// 3.8's client modifiers, with an attached client as in
 /// `attached_client`: `I/e` reads the client's environment, `I/f` its
 /// terminal features and `I/c` its terminfo capabilities, `c/f` and `c/b`
-/// give escape sequences for its terminal. RGB is left out because
-/// COLORTERM from the environment the tests run in turns it on.
+/// give escape sequences for its terminal, here with RGB colours from
+/// COLORTERM.
 #[test]
 fn attached_client_3_8() {
     let tmux = server();
-    let _client = PtyClient::attach_to(&tmux, "alpha", 80, 24);
+    let _client =
+        PtyClient::attach_to_with_env(&tmux, "alpha", 80, 24, &[("COLORTERM", "truecolor")]);
     let name = tmux.wait_for(
         "#{L:#{client_name}}",
         |name| !name.is_empty(),
