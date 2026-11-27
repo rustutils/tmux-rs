@@ -39,14 +39,8 @@ use crate::libc::{strchr, strpbrk, strtol};
 use crate::*;
 use crate::options_::{options_get_number_, options_get_only, options_remove_or_default, options_set_number};
 
-// Input parser cell.
-#[derive(Copy, Clone)]
-struct input_cell {
-    cell: GridCell,
-    set: i32,
-    g0set: i32, // 1 if ACS
-    g1set: i32, // 1 if ACS
-}
+/// The cell the parser writes with (`input_parser.rs`).
+type input_cell = crate::input_parser::InputCell;
 
 /// One CSI, DCS or OSC parameter parsed by [`input_split`].
 ///
@@ -319,7 +313,8 @@ impl input_transition {
         Self {
             first,
             last,
-            handler: Some(input_print),
+            // input_parse prints these itself, in runs.
+            handler: None,
             handler_is_input_print: true,
             state,
         }
@@ -1051,11 +1046,12 @@ unsafe fn input_parse(ictx: &mut input_ctx, buf: *const u8, len: usize) {
     let mut state: *const input_state = std::ptr::null();
     let mut itr: Option<&input_transition> = None;
     let mut off = 0usize;
+    // SAFETY: caller ensures `buf` is valid for `len` bytes.
+    let bytes = unsafe { std::slice::from_raw_parts(buf, len) };
 
     // Parse the input.
     while off < len {
-        // SAFETY: caller ensures `buf` is valid for `len` bytes.
-        ictx.ch = unsafe { *buf.add(off) } as i32;
+        ictx.ch = i32::from(bytes[off]);
         off += 1;
 
         // Find the transition.
@@ -1078,6 +1074,23 @@ unsafe fn input_parse(ictx: &mut input_ctx, buf: *const u8, len: usize) {
             }
         }
         state = ictx.state as *const _;
+
+        // A run of printable ASCII (only the ground state prints) is
+        // printed in one call, with one writer, each byte as
+        // input_parser::print does. The ground state saves no input.
+        if itr.as_ref().unwrap().handler_is_input_print {
+            debug_assert!(std::ptr::eq(ictx.state, &INPUT_STATE_GROUND));
+            let start = off - 1;
+            let mut end = off;
+            while end < len && (0x20..=0x7e).contains(&bytes[end]) {
+                end += 1;
+            }
+            // SAFETY: the writer was started for this parse.
+            unsafe { input_print_run(ictx, &bytes[start..end]) };
+            ictx.ch = i32::from(bytes[end - 1]);
+            off = end;
+            continue;
+        }
 
         // Any state except print stops the current collection. This is
         // an optimization to avoid checking if the attributes have
@@ -1307,44 +1320,14 @@ fn input_ground(ictx: &mut input_ctx) {
     }
 }
 
-/// End an unfinished UTF-8 character. Like most terminals and tmux 3.8,
-/// the invalid bytes show as the replacement character U+FFFD instead of
-/// being dropped.
-unsafe fn input_stop_utf8(ictx: &mut input_ctx) {
-    if ictx.utf8started != 0 {
-        ictx.cell.cell.data = Utf8Data::new(*b"\xef\xbf\xbd", 3, 3, 1);
-        unsafe { screen_write_collect_add(&raw mut ictx.ctx, &raw mut ictx.cell.cell) };
-    }
-    ictx.utf8started = 0;
-}
-
-/// Output this character to the screen.
-unsafe fn input_print(ictx: &mut input_ctx) -> i32 {
-    unsafe { input_stop_utf8(ictx) }; // can't be valid UTF-8
-
-    let set = if ictx.cell.set == 0 {
-        ictx.cell.g0set
-    } else {
-        ictx.cell.g1set
+/// Output a run of printable ASCII to the screen.
+unsafe fn input_print_run(ictx: &mut input_ctx, run: &[u8]) {
+    let (cell, started) = (&mut ictx.cell, &mut ictx.utf8started);
+    // SAFETY: the writer was started for this parse.
+    ictx.last = unsafe {
+        with_writer(&raw mut ictx.ctx, |w| input_parser::print_run(cell, started, run, w))
     };
-    if set == 1 {
-        ictx.cell.cell.attr |= GridAttr::GRID_ATTR_CHARSET;
-    } else {
-        ictx.cell.cell.attr &= !GridAttr::GRID_ATTR_CHARSET;
-    }
-
-    ictx.cell.cell.data = Utf8Data::single(ictx.ch as u8);
-    let cell = ictx.cell.cell;
-    let sctx: *mut screen_write_ctx = &raw mut ictx.ctx;
-    // SAFETY: `sctx` points into `ictx`, valid for this call.
-    unsafe { screen_write_collect_add(sctx, &cell) };
-
-    ictx.last = ictx.cell.cell.data;
     ictx.flags |= input_flags::INPUT_LAST;
-
-    ictx.cell.cell.attr &= !GridAttr::GRID_ATTR_CHARSET;
-
-    0
 }
 
 /// Collect intermediate string.
@@ -1396,59 +1379,18 @@ fn input_input(ictx: &mut input_ctx) -> i32 {
 
 /// Execute C0 control sequence.
 unsafe fn input_c0_dispatch(ictx: &mut input_ctx) -> i32 {
-    let func = "input_c0_dispatch";
-    unsafe { input_stop_utf8(ictx) }; // can't be valid UTF-8
-
-    log_debug!("{}: '{}'", "input_c0_dispatch", ictx.ch as u8 as char);
-
-    const NUL: u8 = 0o00;
-    const BEL: u8 = 0o07;
-    const BS: u8 = 0o10;
-    const HT: u8 = 0o11;
-    const LF: u8 = 0o12;
-    const VT: u8 = 0o13;
-    const FF: u8 = 0o14;
-    const CR: u8 = 0o15;
-    const SO: u8 = 0o16;
-    const SI: u8 = 0o17;
-
-    let sctx: *mut screen_write_ctx = &raw mut ictx.ctx;
-    // SAFETY: `wp`, `s`, and screen_write_* calls operate on registry-
-    // owned and screen_write_start-initialised pointers valid for the
-    // lifetime of the parse.
-    unsafe {
-        let wp = pane_ptr_from_id(ictx.wp);
-        let s = (*sctx).s;
-
-        match ictx.ch as u8 {
-            NUL => {}
-            BEL => {
-                if !wp.is_null() {
-                    events_fire_pane("pane-bell", wp);
-                    alerts_queue(NonNull::new(window_pane_window(wp)).unwrap(), window_flag::BELL);
-                }
+    let (cell, started, ch) = (&mut ictx.cell, &mut ictx.utf8started, ictx.ch as u8);
+    // SAFETY: the writer was started for this parse.
+    let effect =
+        unsafe { with_writer(&raw mut ictx.ctx, |w| input_parser::c0(cell, started, ch, w)) };
+    if effect == Some(input_parser::InputEffect::Bell) {
+        // SAFETY: a registry lookup, checked for null.
+        unsafe {
+            let wp = pane_ptr_from_id(ictx.wp);
+            if !wp.is_null() {
+                events_fire_pane("pane-bell", wp);
+                alerts_queue(NonNull::new(window_pane_window(wp)).unwrap(), window_flag::BELL);
             }
-            BS => screen_write_backspace(sctx),
-            HT => {
-                while (*s).cx < screen_size_x(s) - 1 {
-                    // Don't tab beyond the end of the line.
-                    // Find the next tab point, or use the last column if none.
-                    (*s).cx += 1;
-                    if (*s).tabs.as_ref().unwrap().borrow().bit_test((*s).cx) {
-                        break;
-                    }
-                }
-            }
-            LF | VT | FF => {
-                screen_write_linefeed(sctx, false, ictx.cell.cell.bg as u32);
-                if (*s).mode.intersects(mode_flag::MODE_CRLF) {
-                    screen_write_carriagereturn(sctx);
-                }
-            }
-            CR => screen_write_carriagereturn(sctx),
-            SO => ictx.cell.set = 1,
-            SI => ictx.cell.set = 0,
-            _ => log_debug!("{}: unknown '{}'", func, ictx.ch),
         }
     }
 
@@ -1563,6 +1505,29 @@ unsafe fn input_csi_dispatch(ictx: &mut input_ctx) -> i32 {
             return 0;
         };
 
+        // The cursor moves and erases go through the safe handlers.
+        let slice = match input_csi_type::try_from(INPUT_CSI_TABLE[entry].type_) {
+            Ok(input_csi_type::INPUT_CSI_CUB) => Some(input_parser::CsiSlice::Cub),
+            Ok(input_csi_type::INPUT_CSI_CUD) => Some(input_parser::CsiSlice::Cud),
+            Ok(input_csi_type::INPUT_CSI_CUF) => Some(input_parser::CsiSlice::Cuf),
+            Ok(input_csi_type::INPUT_CSI_CUP) => Some(input_parser::CsiSlice::Cup),
+            Ok(input_csi_type::INPUT_CSI_CUU) => Some(input_parser::CsiSlice::Cuu),
+            Ok(input_csi_type::INPUT_CSI_CNL) => Some(input_parser::CsiSlice::Cnl),
+            Ok(input_csi_type::INPUT_CSI_CPL) => Some(input_parser::CsiSlice::Cpl),
+            Ok(input_csi_type::INPUT_CSI_ED) => Some(input_parser::CsiSlice::Ed),
+            Ok(input_csi_type::INPUT_CSI_EL) => Some(input_parser::CsiSlice::El),
+            Ok(input_csi_type::INPUT_CSI_HPA) => Some(input_parser::CsiSlice::Hpa),
+            Ok(input_csi_type::INPUT_CSI_VPA) => Some(input_parser::CsiSlice::Vpa),
+            _ => None,
+        };
+        if let Some(kind) = slice {
+            let ictx_ref: &input_ctx = ictx;
+            let param = |i, min, def| input_get(ictx_ref, i, min, def);
+            with_writer(sctx, |w| input_parser::csi(kind, param, bg, w));
+            ictx.flags &= !input_flags::INPUT_LAST;
+            return 0;
+        }
+
         match input_csi_type::try_from(INPUT_CSI_TABLE[entry].type_) {
             Ok(input_csi_type::INPUT_CSI_CBT) => {
                 // Find the previous tab point, n times.
@@ -1582,31 +1547,6 @@ unsafe fn input_csi_dispatch(ictx: &mut input_ctx) -> i32 {
                         }
                     }
                     (*s).cx = cx;
-                }
-            }
-            Ok(input_csi_type::INPUT_CSI_CUB) => {
-                let n = input_get(ictx, 0, 1, 1);
-                if n != -1 {
-                    screen_write_cursorleft(sctx, n as u32);
-                }
-            }
-            Ok(input_csi_type::INPUT_CSI_CUD) => {
-                let n = input_get(ictx, 0, 1, 1);
-                if n != -1 {
-                    screen_write_cursordown(sctx, n as u32);
-                }
-            }
-            Ok(input_csi_type::INPUT_CSI_CUF) => {
-                let n = input_get(ictx, 0, 1, 1);
-                if n != -1 {
-                    screen_write_cursorright(sctx, n as u32);
-                }
-            }
-            Ok(input_csi_type::INPUT_CSI_CUP) => {
-                let n = input_get(ictx, 0, 1, 1);
-                let m = input_get(ictx, 1, 1, 1);
-                if n != -1 && m != -1 {
-                    screen_write_cursormove(sctx, m - 1, n - 1, 1);
                 }
             }
             Ok(input_csi_type::INPUT_CSI_MODSET) => {
@@ -1642,26 +1582,6 @@ unsafe fn input_csi_dispatch(ictx: &mut input_ctx) -> i32 {
                 }
             }
             Ok(input_csi_type::INPUT_CSI_WINOPS) => input_csi_dispatch_winops(ictx),
-            Ok(input_csi_type::INPUT_CSI_CUU) => {
-                let n = input_get(ictx, 0, 1, 1);
-                if n != -1 {
-                    screen_write_cursorup(sctx, n as u32);
-                }
-            }
-            Ok(input_csi_type::INPUT_CSI_CNL) => {
-                let n = input_get(ictx, 0, 1, 1);
-                if n != -1 {
-                    screen_write_carriagereturn(sctx);
-                    screen_write_cursordown(sctx, n as u32);
-                }
-            }
-            Ok(input_csi_type::INPUT_CSI_CPL) => {
-                let n = input_get(ictx, 0, 1, 1);
-                if n != -1 {
-                    screen_write_carriagereturn(sctx);
-                    screen_write_cursorup(sctx, n as u32);
-                }
-            }
             Ok(input_csi_type::INPUT_CSI_DA) => match input_get(ictx, 0, 0, 0) {
                 -1 => (),
                 0 => {
@@ -1712,35 +1632,6 @@ unsafe fn input_csi_dispatch(ictx: &mut input_ctx) -> i32 {
                 6 => input_reply!(ictx, "\x1b[{};{}R", (*s).cy + 1, (*s).cx + 1),
                 _ => log_debug!("{}: unknown '{}'", __func__, ictx.ch as u8 as char),
             },
-            Ok(input_csi_type::INPUT_CSI_ED) => {
-                match input_get(ictx, 0, 0, 0) {
-                    -1 => (),
-                    0 => screen_write_clearendofscreen(sctx, bg),
-                    1 => screen_write_clearstartofscreen(sctx, bg),
-                    2 => screen_write_clearscreen(sctx, bg),
-                    3 => {
-                        if input_get(ictx, 1, 0, 0) == 0 {
-                            // Linux console extension to clear history
-                            // (for example before locking the screen).
-                            screen_write_clearhistory(sctx);
-                        }
-                    }
-                    _ => log_debug!("{}: unknown '{}'", __func__, ictx.ch as u8 as char),
-                }
-            }
-            Ok(input_csi_type::INPUT_CSI_EL) => match input_get(ictx, 0, 0, 0) {
-                -1 => (),
-                0 => screen_write_clearendofline(sctx, bg),
-                1 => screen_write_clearstartofline(sctx, bg),
-                2 => screen_write_clearline(sctx, bg),
-                _ => log_debug!("{}: unknown '{}'", __func__, ictx.ch as u8 as char),
-            },
-            Ok(input_csi_type::INPUT_CSI_HPA) => {
-                let n = input_get(ictx, 0, 1, 1);
-                if n != -1 {
-                    screen_write_cursormove(sctx, n - 1, -1, 1);
-                }
-            }
             Ok(input_csi_type::INPUT_CSI_ICH) => {
                 let n = input_get(ictx, 0, 1, 1);
                 if n != -1 {
@@ -1799,12 +1690,6 @@ unsafe fn input_csi_dispatch(ictx: &mut input_ctx) -> i32 {
                 3 => (*s).tabs.as_ref().unwrap().borrow_mut().bit_nclear(0, screen_size_x(s) - 1),
                 _ => log_debug!("{}: unknown '{}'", __func__, ictx.ch as u8 as char),
             },
-            Ok(input_csi_type::INPUT_CSI_VPA) => {
-                let n = input_get(ictx, 0, 1, 1);
-                if n != -1 {
-                    screen_write_cursormove(sctx, -1, n - 1, 1);
-                }
-            }
             Ok(input_csi_type::INPUT_CSI_DECSCUSR) => {
                 let n = input_get(ictx, 0, 0, 0);
                 if n != -1 {
@@ -1816,6 +1701,7 @@ unsafe fn input_csi_dispatch(ictx: &mut input_ctx) -> i32 {
                     input_reply!(ictx, "\x1bP>|tmux {}\x1b\\", getversion());
                 }
             }
+            Ok(input_csi_type::INPUT_CSI_CUB | input_csi_type::INPUT_CSI_CUD | input_csi_type::INPUT_CSI_CUF | input_csi_type::INPUT_CSI_CUP | input_csi_type::INPUT_CSI_CUU | input_csi_type::INPUT_CSI_CNL | input_csi_type::INPUT_CSI_CPL | input_csi_type::INPUT_CSI_ED | input_csi_type::INPUT_CSI_EL | input_csi_type::INPUT_CSI_HPA | input_csi_type::INPUT_CSI_VPA) => unreachable!("handled by input_parser::csi"),
             Err(_) => (),
         }
 
@@ -2559,38 +2445,20 @@ unsafe fn input_exit_rename(ictx: &mut input_ctx) {
 
 /// Open UTF-8 character.
 unsafe fn input_top_bit_set(ictx: &mut input_ctx) -> i32 {
-    unsafe {
-        let sctx = &raw mut ictx.ctx;
-        let ud = &mut ictx.utf8data;
-
-        ictx.flags &= !input_flags::INPUT_LAST;
-
-        if ictx.utf8started == 0 {
-            ictx.utf8started = 1;
-            if ud.open(ictx.ch as u8) != Utf8State::More {
-                input_stop_utf8(ictx);
-            }
-            return 0;
-        }
-
-        match ud.append(ictx.ch as u8) {
-            Utf8State::More => return 0,
-            Utf8State::Error => {
-                input_stop_utf8(ictx);
-                return 0;
-            }
-            Utf8State::Done => (),
-        }
-        ictx.utf8started = 0;
-
-        ictx.cell.cell.data = ictx.utf8data;
-        screen_write_collect_add(sctx, &raw mut ictx.cell.cell);
-
-        ictx.last = ictx.cell.cell.data;
+    ictx.flags &= !input_flags::INPUT_LAST;
+    let (cell, ud, started) = (&mut ictx.cell, &mut ictx.utf8data, &mut ictx.utf8started);
+    let ch = ictx.ch as u8;
+    // SAFETY: the writer was started for this parse.
+    let printed = unsafe {
+        with_writer(&raw mut ictx.ctx, |w| {
+            input_parser::top_bit_set(cell, ud, started, ch, w)
+        })
+    };
+    if let Some(last) = printed {
+        ictx.last = last;
         ictx.flags |= input_flags::INPUT_LAST;
-
-        0
     }
+    0
 }
 
 /// Reply to a colour request.

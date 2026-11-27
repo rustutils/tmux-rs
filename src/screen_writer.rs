@@ -236,10 +236,13 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         self.s.grid.sy
     }
 
-    fn mode(&self, m: mode_flag) -> bool {
+    /// Whether any of the modes `m` is set on the screen.
+#[inline]
+    pub fn mode(&self, m: mode_flag) -> bool {
         self.s.mode.intersects(m)
     }
 
+#[inline]
     fn lines(&mut self) -> &mut Vec<CollectLine> {
         self.s
             .write_list
@@ -412,6 +415,28 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
     /// Carriage return.
     pub fn carriage_return(&mut self) {
         self.set_cursor(Some(0), None);
+    }
+
+    /// Horizontal tab: to the next tab stop, or the last column. Moves
+    /// the cursor without the offset timer, as input.c does.
+    pub fn tab(&mut self) {
+        let sx = self.sx();
+        while self.s.cx < sx - 1 {
+            self.s.cx += 1;
+            let stop = self
+                .s
+                .tabs
+                .as_ref()
+                .is_some_and(|tabs| tabs.borrow().bit_test(self.s.cx));
+            if stop {
+                break;
+            }
+        }
+    }
+
+    /// Drops the history (ED 3).
+    pub fn clear_history(&mut self) {
+        self.s.grid.clear_history();
     }
 
     /// Moves the cursor to `px`, `py` (CUP), in the region when `origin`
@@ -905,6 +930,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
     /// cell when it cannot be collected (`screen_write_collect_add`). Only
     /// printable ASCII is collected, with wrap on, insert mode off and no
     /// selection.
+#[inline]
     pub fn collect_add(&mut self, gc: &GridCell) {
         let sx = self.sx();
 
@@ -1208,14 +1234,15 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
     }
 }
 
+/// A recording sink and screens for tests of the writer and its callers.
 #[cfg(test)]
-mod tests {
+pub(crate) mod testing {
     use super::*;
     use crate::{Grid, screen_placeholder};
 
     /// A command as the recording sink keeps it.
     #[derive(Debug, PartialEq, Eq)]
-    enum Rec {
+    pub(crate) enum Rec {
         Sync { sync: bool },
         Cell { at: (u32, u32), text: Vec<u8>, num: u32 },
         Cells { at: (u32, u32), text: Vec<u8>, wrapped: bool },
@@ -1227,9 +1254,9 @@ mod tests {
 
     /// A sink that records what reaches it.
     #[derive(Default)]
-    struct Recorder {
-        recs: Vec<Rec>,
-        moves: usize,
+    pub(crate) struct Recorder {
+        pub(crate) recs: Vec<Rec>,
+        pub(crate) moves: usize,
     }
 
     impl WriterSink for Recorder {
@@ -1281,7 +1308,7 @@ mod tests {
     }
 
     /// A screen of `sx` by `sy` in wrap mode, with its collect list.
-    fn screen(sx: u32, sy: u32) -> screen {
+    pub(crate) fn screen(sx: u32, sy: u32) -> screen {
         let mut s = screen_placeholder();
         s.grid = Box::new(Grid::new(sx, sy, 0));
         s.rlower = sy - 1;
@@ -1290,13 +1317,20 @@ mod tests {
         s
     }
 
-    fn cell(bytes: &[u8], width: u8) -> GridCell {
+    pub(crate) fn cell(bytes: &[u8], width: u8) -> GridCell {
         let mut gc = GRID_DEFAULT_CELL;
         let mut data = [0u8; 4];
         data[..bytes.len()].copy_from_slice(bytes);
         gc.data = Utf8Data::new(data, bytes.len() as u8, bytes.len() as u8, width);
         gc
     }
+
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::*;
+    use super::*;
 
     /// Writes `text` as `input_parse` does: ASCII collected, line feeds
     /// and carriage returns ending the run.

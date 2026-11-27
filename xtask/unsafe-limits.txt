@@ -103,7 +103,7 @@
 14 src/hyperlinks_.rs
 12 src/image_.rs
 32 src/image_sixel.rs
-166 src/input.rs
+164 src/input.rs
 17 src/input_keys.rs
 29 src/job_/mod.rs
 10 src/key_bindings/mod.rs
@@ -131,7 +131,7 @@
 21 src/resize.rs
 73 src/screen_.rs
 38 src/screen_redraw.rs
-145 src/screen_write.rs
+125 src/screen_write.rs
 38 src/server.rs
 19 src/server_acl/mod.rs
 130 src/server_client.rs

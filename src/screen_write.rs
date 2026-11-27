@@ -38,7 +38,7 @@ unsafe fn screen_write_offset_timer_fire(wid: WindowId) {
 /// It holds IDs and the callback, never the screen, which it gets
 /// read-only with each command.
 #[derive(Copy, Clone)]
-struct CtxSink {
+pub(crate) struct CtxSink {
     wp: Option<PaneId>,
     init_ctx_cb: screen_write_init_ctx_cb,
     arg: *mut c_void,
@@ -271,7 +271,8 @@ impl WriterSink for CtxSink {
 ///
 /// `ctx` must be set up by a `screen_write_start` function, and its screen
 /// valid and not used through another pointer while `f` runs.
-unsafe fn with_writer<R>(
+#[inline]
+pub(crate) unsafe fn with_writer<R>(
     ctx: *mut screen_write_ctx,
     f: impl FnOnce(&mut ScreenWriter<'_, CtxSink>) -> R,
 ) -> R {
@@ -1455,13 +1456,6 @@ pub unsafe fn screen_write_scrolldown(ctx: *mut screen_write_ctx, mut lines: u32
 
 
 
-/// Clear entire history.
-pub unsafe fn screen_write_clearhistory(ctx: *mut screen_write_ctx) {
-    unsafe {
-        (*(*ctx).s).grid.clear_history();
-    }
-}
-
 /// Force a full redraw.
 pub unsafe fn screen_write_fullredraw(ctx: *mut screen_write_ctx) {
     unsafe {
@@ -1652,48 +1646,9 @@ pub unsafe fn screen_write_alternateoff(
 // The operations of the safe writer (screen_writer.rs), under their C
 // names for the C-shaped callers. Each builds a writer for the call.
 
-/// Cursor up by ny.
-pub unsafe fn screen_write_cursorup(ctx: *mut screen_write_ctx, ny: u32) {
-    unsafe { with_writer(ctx, |w| w.cursor_up(ny)) }
-}
-
-/// Cursor down by ny.
-pub unsafe fn screen_write_cursordown(ctx: *mut screen_write_ctx, ny: u32) {
-    unsafe { with_writer(ctx, |w| w.cursor_down(ny)) }
-}
-
-/// Cursor right by nx.
-pub unsafe fn screen_write_cursorright(ctx: *mut screen_write_ctx, nx: u32) {
-    unsafe { with_writer(ctx, |w| w.cursor_right(nx)) }
-}
-
-/// Cursor left by nx.
-pub unsafe fn screen_write_cursorleft(ctx: *mut screen_write_ctx, nx: u32) {
-    unsafe { with_writer(ctx, |w| w.cursor_left(nx)) }
-}
-
-/// Backspace; cursor left unless at start of wrapped line when can move up.
-#[expect(
-    clippy::redundant_closure_for_method_calls,
-    reason = "the method needs one writer lifetime, the closure takes any"
-)]
-pub unsafe fn screen_write_backspace(ctx: *mut screen_write_ctx) {
-    unsafe { with_writer(ctx, |w| w.backspace()) }
-}
-
-/// Clear line at cursor.
-pub unsafe fn screen_write_clearline(ctx: *mut screen_write_ctx, bg: u32) {
-    unsafe { with_writer(ctx, |w| w.clear_line(bg)) }
-}
-
 /// Clear to end of line from cursor.
 pub unsafe fn screen_write_clearendofline(ctx: *mut screen_write_ctx, bg: u32) {
     unsafe { with_writer(ctx, |w| w.clear_end_of_line(bg)) }
-}
-
-/// Clear to start of line from cursor.
-pub unsafe fn screen_write_clearstartofline(ctx: *mut screen_write_ctx, bg: u32) {
-    unsafe { with_writer(ctx, |w| w.clear_start_of_line(bg)) }
 }
 
 /// Move cursor to px,py. -1 keeps a coordinate.
@@ -1719,16 +1674,6 @@ pub unsafe fn screen_write_scrollup(ctx: *mut screen_write_ctx, lines: u32, bg: 
 )]
 pub unsafe fn screen_write_carriagereturn(ctx: *mut screen_write_ctx) {
     unsafe { with_writer(ctx, |w| w.carriage_return()) }
-}
-
-/// Clear to end of screen from cursor.
-pub unsafe fn screen_write_clearendofscreen(ctx: *mut screen_write_ctx, bg: u32) {
-    unsafe { with_writer(ctx, |w| w.clear_end_of_screen(bg)) }
-}
-
-/// Clear to start of screen.
-pub unsafe fn screen_write_clearstartofscreen(ctx: *mut screen_write_ctx, bg: u32) {
-    unsafe { with_writer(ctx, |w| w.clear_start_of_screen(bg)) }
 }
 
 /// Clear entire screen.

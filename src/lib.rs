@@ -75,6 +75,7 @@ cfg_pub_mods! {
     mod global;
     mod hyperlinks_;
     mod input;
+    mod input_parser;
     mod input_keys;
     mod job_;
     mod key_bindings;
