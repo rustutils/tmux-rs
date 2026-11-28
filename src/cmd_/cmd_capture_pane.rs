@@ -69,7 +69,7 @@ unsafe fn cmd_capture_pane_pending(
     let mut tmp: [u8; 5] = [0; 5];
 
     unsafe {
-        let pending = input_pending((*wp).ictx);
+        let pending = input_pending((*wp).term.ictx);
         if pending.is_null() {
             return xstrdup(c!("")).as_ptr();
         }

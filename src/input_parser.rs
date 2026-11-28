@@ -65,6 +65,59 @@ pub enum CsiSlice {
     Vpa,
 }
 
+/// The parser state the slice's handlers keep: the cell and character
+/// sets, the UTF-8 character being decoded, and the last character
+/// printed (for REP). `input_ctx` holds one, the rest of its state follows
+/// in F6c.
+#[derive(Copy, Clone)]
+pub struct InputParser {
+    /// The cell the parser writes with.
+    pub cell: InputCell,
+    /// The UTF-8 character being decoded.
+    pub utf8data: Utf8Data,
+    /// Whether a UTF-8 character is being decoded (1) or not (0).
+    pub utf8started: i32,
+    /// The last character printed.
+    pub last: Utf8Data,
+}
+
+impl InputParser {
+    /// Prints a run of ASCII ([`print_run`]) and keeps the last
+    /// character.
+    #[inline]
+    pub fn print_run<S: WriterSink>(&mut self, run: &[u8], w: &mut ScreenWriter<'_, S>) {
+        self.last = print_run(&mut self.cell, &mut self.utf8started, run, w);
+    }
+
+    /// A byte with the top bit set ([`top_bit_set`]). Returns whether a
+    /// character was printed, which is then the last one.
+    pub fn top_bit_set<S: WriterSink>(&mut self, ch: u8, w: &mut ScreenWriter<'_, S>) -> bool {
+        match top_bit_set(&mut self.cell, &mut self.utf8data, &mut self.utf8started, ch, w) {
+            Some(last) => {
+                self.last = last;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// A C0 control character ([`c0`]).
+    pub fn c0<S: WriterSink>(&mut self, ch: u8, w: &mut ScreenWriter<'_, S>) -> Option<InputEffect> {
+        c0(&mut self.cell, &mut self.utf8started, ch, w)
+    }
+
+    /// A CSI sequence of the slice ([`csi`]), erasing with the cell's
+    /// background.
+    pub fn csi<S: WriterSink>(
+        &self,
+        kind: CsiSlice,
+        param: impl Fn(u32, i32, i32) -> i32,
+        w: &mut ScreenWriter<'_, S>,
+    ) {
+        csi(kind, param, self.cell.cell.bg as u32, w);
+    }
+}
+
 /// Ends an unfinished UTF-8 character. Like most terminals and tmux 3.8,
 /// the bytes show as U+FFFD instead of being dropped.
 #[inline]

@@ -1437,8 +1437,8 @@ unsafe fn window_pane_destroy(wp: *mut window_pane) {
             (*wp).event_write = None;
             close((*wp).fd);
         }
-        if !(*wp).ictx.is_null() {
-            input_free((*wp).ictx);
+        if !(*wp).term.ictx.is_null() {
+            input_free((*wp).term.ictx);
         }
 
         screen_free(&raw mut (*wp).status_screen);
@@ -1599,7 +1599,7 @@ pub unsafe fn window_pane_set_event(wp: *mut window_pane) {
     unsafe {
         setblocking((*wp).fd, 0);
 
-        (*wp).ictx = input_init(wp, &raw mut (*wp).event_output, &raw mut (*wp).term.palette);
+        (*wp).term.ictx = input_init(wp, &raw mut (*wp).event_output, &raw mut (*wp).term.palette);
 
         // Arm read. Write is armed on demand.
         window_pane_arm_read(wp);

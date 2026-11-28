@@ -4,16 +4,18 @@
 //! and sets the flags.
 //!
 //! [`PaneTerminal`] is the state the pane's program changes through the
-//! parser and the writer: the base screen and the palette (OSC 4, 10,
-//! 11). The parser's state and the writer's state join it when the parser
-//! becomes a safe object (F6c). [`PaneView`] is the split borrow of one
+//! parser and the writer: the base screen, the palette (OSC 4, 10, 11)
+//! and the parser, which holds the writer's state between writes. The
+//! parser is still the C-shaped `input_ctx` behind a pointer, with the
+//! safe [`crate::input_parser::InputParser`] inside it, until F6c makes it
+//! a safe object owned here by value. [`PaneView`] is the split borrow of one
 //! pane: the terminal mutably, the geometry as a value, the flags
 //! mutably. It is built from `&mut window_pane` by destructuring, so the
 //! compiler checks that the parts do not overlap.
 
 #![forbid(unsafe_code)]
 
-use crate::{colour_palette, screen, window_pane, window_pane_flags};
+use crate::{colour_palette, input_ctx, screen, window_pane, window_pane_flags};
 
 /// What the pane's program changes.
 pub struct PaneTerminal {
@@ -21,6 +23,10 @@ pub struct PaneTerminal {
     pub base: screen,
     /// The colours the program set.
     pub palette: colour_palette,
+    /// The pane's input parser (`input_init`, freed with `input_free`), and
+    /// with it the writer state of the pane's output. Null before the
+    /// pane's program starts.
+    pub ictx: *mut input_ctx,
 }
 
 /// Where a pane is in its window.

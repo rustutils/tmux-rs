@@ -1189,7 +1189,6 @@ struct window_pane {
     resize_queue: window_pane_resizes,
     resize_timer: Option<TimerHandle>,
 
-    ictx: *mut input_ctx,
     /// Counts the reads of the pane's output that reached the parser
     /// (`pane_output_generation`).
     output_generation: u64,
