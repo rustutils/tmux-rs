@@ -55,6 +55,122 @@ pub unsafe fn format_engine_expand(ft: *mut format_tree, fmt: &[u8], time: bool)
     with_format_engine(|engine| engine.expand(&ServerHost, &env, fmt, ExpandFlags { time }))
 }
 
+/// The conversions glibc's and musl's strftime both have, with the same
+/// meaning.
+const STRFTIME_COMMON: &[u8] = b"aAbBcCdDeFgGhHIjmMnprRsStTuUVwWxXyYzZ%";
+
+/// Rewrites a strftime format so that musl's strftime gives what glibc's
+/// does, as tmux 3.8 on glibc shows it. musl fails the whole call on a
+/// conversion it does not know (a lone `%`, or `%|` from the `%%`
+/// operator of `#{e|...}` once a level of time expansion has turned it
+/// into `%`), where glibc copies the conversion as it is, padded to its
+/// width. Those are escaped here. musl also lacks `%k`, `%l` and `%P`,
+/// which become `%_H`, `%_I` and the lowercase of `%p` (from
+/// `lower_ampm`). glibc gives the same for the rewritten format. Not
+/// rewritten: glibc's `^` and `#` flags and widths on the conversions
+/// both have, which musl rejects or ignores.
+fn portable_strftime_format(fmt: &[u8], mut lower_ampm: impl FnMut() -> Vec<u8>) -> Vec<u8> {
+    let mut out = Vec::with_capacity(fmt.len() + 4);
+    let mut i = 0;
+    while i < fmt.len() {
+        if fmt[i] != b'%' {
+            out.push(fmt[i]);
+            i += 1;
+            continue;
+        }
+        // %, flags, width, an E or O modifier, the conversion.
+        let mut j = i + 1;
+        let flags_start = j;
+        while j < fmt.len() && b"_-0^#".contains(&fmt[j]) {
+            j += 1;
+        }
+        let flags = &fmt[flags_start..j];
+        let width_start = j;
+        while j < fmt.len() && fmt[j].is_ascii_digit() {
+            j += 1;
+        }
+        let width: usize = std::str::from_utf8(&fmt[width_start..j])
+            .ok()
+            .and_then(|w| w.parse().ok())
+            .unwrap_or(0);
+        let modifier = fmt.get(j).copied().filter(|&m| m == b'E' || m == b'O');
+        if modifier.is_some() {
+            j += 1;
+        }
+        // glibc pads to the width with zeros under the 0 flag, otherwise
+        // with spaces.
+        let pad = |out: &mut Vec<u8>, len: usize| {
+            let fill = if flags.contains(&b'0') { b'0' } else { b' ' };
+            out.extend(std::iter::repeat_n(fill, width.saturating_sub(len)));
+        };
+        let Some(&c) = fmt.get(j) else {
+            // The format ends inside the conversion: glibc copies it.
+            out.extend_from_slice(b"%%");
+            out.extend_from_slice(&fmt[i + 1..]);
+            break;
+        };
+        let spec = &fmt[i..=j];
+        match c {
+            // A conversion both have, with no modifier or one POSIX gives
+            // it, which both take.
+            _ if STRFTIME_COMMON.contains(&c)
+                && match modifier {
+                    Some(b'E') => b"cCxXyY".contains(&c),
+                    Some(_) => b"deHImMSuUVwWy".contains(&c),
+                    None => true,
+                } =>
+            {
+                out.extend_from_slice(spec);
+            }
+            // A modifier glibc takes but musl does not: the conversion
+            // without it. (Only %OB and the like differ, in locales with
+            // other month name forms.)
+            _ if STRFTIME_COMMON.contains(&c)
+                && match modifier {
+                    Some(b'E') => b"%CRTXYZcnprstuxyz".contains(&c),
+                    Some(_) => b"%BCGHIMRSTUVWZbdeghjmnprstuwyz".contains(&c),
+                    None => false,
+                } =>
+            {
+                out.extend_from_slice(&fmt[i..j - 1]);
+                out.push(c);
+            }
+            b'k' | b'l' if modifier != Some(b'E') => {
+                // The hour, padded with spaces unless a flag says otherwise.
+                out.push(b'%');
+                if flags.is_empty() {
+                    out.push(b'_');
+                }
+                out.extend_from_slice(&fmt[i + 1..j]);
+                out.push(if c == b'k' { b'H' } else { b'I' });
+            }
+            b'P' => {
+                let ampm = lower_ampm();
+                pad(&mut out, ampm.len());
+                for b in ampm {
+                    if b == b'%' {
+                        out.push(b'%');
+                    }
+                    out.push(b);
+                }
+            }
+            _ => {
+                // Unknown: glibc copies it, padded to its width, in
+                // uppercase under the ^ flag.
+                pad(&mut out, spec.len());
+                out.extend_from_slice(b"%%");
+                if flags.contains(&b'^') {
+                    out.extend(spec[1..].iter().map(u8::to_ascii_uppercase));
+                } else {
+                    out.extend_from_slice(&spec[1..]);
+                }
+            }
+        }
+        i = j + 1;
+    }
+    out
+}
+
 /// The engine's view of the server: libc's clock and strftime, tmux-regsub
 /// for regular expressions, colour.rs and fuzzy.rs.
 pub struct ServerHost;
@@ -94,6 +210,11 @@ impl Host for ServerHost {
     }
 
     fn strftime(&self, fmt: &[u8], tm: &Tm, max: usize) -> Option<Vec<u8>> {
+        let mut ampm = None;
+        let fmt = portable_strftime_format(fmt, || {
+            ampm.get_or_insert_with(|| self.strftime(b"%p", tm, 64).unwrap_or_default())
+                .to_ascii_lowercase()
+        });
         let fmt = CString::new(fmt).ok()?;
         // SAFETY: all zeroes is a valid struct tm.
         let mut ctm: ::libc::tm = unsafe { std::mem::zeroed() };
@@ -1101,5 +1222,42 @@ pub fn format_to_c(v: &[u8]) -> *mut u8 {
         std::ptr::copy_nonoverlapping(v.as_ptr(), p, n);
         *p.add(n) = 0;
         p
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::portable_strftime_format;
+
+    fn rewrite(fmt: &str) -> String {
+        String::from_utf8(portable_strftime_format(fmt.as_bytes(), || b"pm".to_vec())).unwrap()
+    }
+
+    #[test]
+    fn known_conversions_stay() {
+        assert_eq!(rewrite("%H:%M %d-%b-%y %%"), "%H:%M %d-%b-%y %%");
+        assert_eq!(rewrite("%-d %_H %0e %EY %Od"), "%-d %_H %0e %EY %Od");
+        // An unknown modifier makes the conversion unknown, one only
+        // glibc takes is dropped.
+        assert_eq!(rewrite("%EA %Ob"), "%%EA %b");
+    }
+
+    #[test]
+    fn unknown_conversions_are_copied() {
+        // What glibc gives for these: the text as it is.
+        assert_eq!(rewrite("e|%|:7,3"), "e|%%|:7,3");
+        assert_eq!(rewrite("50%"), "50%%");
+        assert_eq!(rewrite("%J %_!"), "%%J %%_!");
+        // glibc pads an unknown conversion to its width, and uppercases
+        // it under ^.
+        assert_eq!(rewrite("%5!"), "  %%5!");
+        assert_eq!(rewrite("%05!"), "0%%05!");
+        assert_eq!(rewrite("%^f"), "%%^F");
+    }
+
+    #[test]
+    fn glibc_only_conversions() {
+        assert_eq!(rewrite("%k %l %-k"), "%_H %_I %-H");
+        assert_eq!(rewrite("%I %P"), "%I pm");
     }
 }

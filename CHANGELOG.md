@@ -38,6 +38,11 @@
 
 ### Fixes
 
+- In builds linked against musl, such as the release packages, a format
+  with a lone `%` or another conversion musl does not know (a status line
+  showing `50%`, or the `%%` operator of `#{e|...}`) expanded to nothing
+  where it was expanded with the time. Such formats now come out as with
+  glibc, and `%k`, `%l` and `%P` work too.
 - Erasing the screen above the cursor (`ESC [ 1 J`) in a pane in copy
   mode that had a sixel image made the server crash.
 - A line feed at the bottom of a scroll region that is not the whole
