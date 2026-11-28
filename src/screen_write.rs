@@ -14,6 +14,7 @@
 use std::time::Duration;
 
 use crate::options_::options_get_number_;
+use crate::pane_terminal::PaneGeometry;
 use crate::screen_writer::{
     ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, WriterState, make_collect_list,
 };
@@ -40,6 +41,7 @@ unsafe fn screen_write_offset_timer_fire(wid: WindowId) {
 #[derive(Copy, Clone)]
 pub(crate) struct CtxSink {
     wp: Option<PaneId>,
+    geo: Option<PaneGeometry>,
     init_ctx_cb: screen_write_init_ctx_cb,
     arg: *mut c_void,
 }
@@ -55,6 +57,7 @@ impl CtxSink {
         unsafe {
             Self {
                 wp: (*ctx).wp,
+                geo: (*ctx).geo,
                 init_ctx_cb: (*ctx).init_ctx_cb,
                 arg: (*ctx).arg,
             }
@@ -103,9 +106,21 @@ impl CtxSink {
                 let wp = self.pane();
                 if !wp.is_null() {
                     tty_default_colours(&raw mut (*ttyctx).defaults, wp);
-                    (*ttyctx).palette = &raw mut (*wp).palette;
+                    (*ttyctx).palette = &raw mut (*wp).term.palette;
                     (*ttyctx).set_client_cb = Some(screen_write_set_client_cb);
                     (*ttyctx).arg = wp.cast();
+                    // The pane's offset, which screen_write_set_client_cb
+                    // uses for every client: from the view the writer
+                    // was started with, or from the pane.
+                    let geo = self.geo.unwrap_or_else(|| PaneGeometry {
+                        xoff: (*wp).xoff,
+                        yoff: (*wp).yoff,
+                        sx: (*wp).sx,
+                        sy: (*wp).sy,
+                    });
+                    debug_assert_eq!((geo.xoff, geo.yoff), ((*wp).xoff, (*wp).yoff));
+                    (*ttyctx).rxoff = geo.xoff;
+                    (*ttyctx).ryoff = geo.yoff;
                 }
             }
         }
@@ -341,11 +356,9 @@ unsafe fn screen_write_set_client_cb(ttyctx: *mut tty_ctx, c: *mut client) -> i3
             &raw mut (*ttyctx).wsy,
         );
 
-        (*ttyctx).rxoff = (*wp).xoff;
-        (*ttyctx).xoff = (*wp).xoff;
-
-        (*ttyctx).ryoff = (*wp).yoff;
-        (*ttyctx).yoff = (*wp).yoff;
+        // The pane's offset was filled in with the context.
+        (*ttyctx).xoff = (*ttyctx).rxoff;
+        (*ttyctx).yoff = (*ttyctx).ryoff;
 
         if status_at_line(c) == 0 {
             (*ttyctx).yoff += status_line_size(c);
@@ -396,6 +409,7 @@ unsafe fn screen_write_init(ctx: *mut screen_write_ctx, s: *mut screen) {
             screen_write_make_list((*ctx).s);
         }
         (*ctx).state = WriterState::new();
+        (*ctx).geo = None;
     }
 }
 

@@ -110,9 +110,9 @@ unsafe fn cmd_capture_pane_history(
         let tmp: u32;
         let mut bottom: u32;
 
-        let sx = screen_size_x(&raw mut (*wp).base);
+        let sx = screen_size_x(&raw mut (*wp).term.base);
         if args_has(args, 'a') {
-            if let Some(ref mut sg) = (*wp).base.saved_grid {
+            if let Some(ref mut sg) = (*wp).term.base.saved_grid {
                 gd = &raw mut **sg;
             } else {
                 if !args_has(args, 'q') {
@@ -122,7 +122,7 @@ unsafe fn cmd_capture_pane_history(
                 return xstrdup(c!("")).as_ptr();
             }
         } else {
-            gd = &raw mut *(*wp).base.grid;
+            gd = &raw mut *(*wp).term.base.grid;
         }
 
         let sflag: *const u8 = args_get(args, b'S');
@@ -220,7 +220,7 @@ unsafe fn cmd_capture_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_re
 
         if std::ptr::eq(cmd_get_entry(self_), &CMD_CLEAR_HISTORY_ENTRY) {
             window_pane_reset_mode_all(wp);
-            (*wp).base.grid.clear_history();
+            (*wp).term.base.grid.clear_history();
             if args_has(args, 'H') {
                 screen_reset_hyperlinks((*wp).screen);
             }

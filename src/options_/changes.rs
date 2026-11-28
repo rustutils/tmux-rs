@@ -92,7 +92,7 @@ pub unsafe fn options_push_changes(name: &str) {
 
         if name == "pane-colours" {
             for wp in all_panes() {
-                colour_palette_from_option(Some(&mut (*wp).palette), (*wp).options);
+                colour_palette_from_option(Some(&mut (*wp).term.palette), (*wp).options);
             }
         }
 

@@ -343,8 +343,8 @@ pub unsafe fn server_destroy_pane(wp: *mut window_pane, notify: i32) {
         let mut gc: MaybeUninit<GridCell> = MaybeUninit::<GridCell>::uninit();
         let gc = gc.as_mut_ptr();
 
-        let sx = screen_size_x(&raw mut (*wp).base);
-        let sy = screen_size_y(&raw mut (*wp).base);
+        let sx = screen_size_x(&raw mut (*wp).term.base);
+        let sy = screen_size_y(&raw mut (*wp).term.base);
 
         if (*wp).fd != -1 {
             #[cfg(feature = "utempter")]
@@ -383,7 +383,7 @@ pub unsafe fn server_destroy_pane(wp: *mut window_pane, notify: i32) {
 
                     let s = options_get_string_((*wp).options, "remain-on-exit-format");
                     if *s != b'\0' {
-                        screen_write_start_pane(ctx, wp, &raw mut (*wp).base);
+                        screen_write_start_pane(ctx, wp, &raw mut (*wp).term.base);
                         screen_write_scrollregion(ctx, 0, sy - 1);
                         screen_write_cursormove(ctx, 0, sy as i32 - 1, 0);
                         screen_write_linefeed(ctx, true, 8);
@@ -396,7 +396,7 @@ pub unsafe fn server_destroy_pane(wp: *mut window_pane, notify: i32) {
 
                         screen_write_stop(ctx);
                     }
-                    (*wp).base.mode &= !mode_flag::MODE_CURSOR;
+                    (*wp).term.base.mode &= !mode_flag::MODE_CURSOR;
 
                     (*wp).flags |= window_pane_flags::PANE_REDRAW;
                     return;

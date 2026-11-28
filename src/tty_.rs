@@ -3715,8 +3715,8 @@ pub unsafe fn tty_try_colour(tty: *mut tty, colour: i32, type_: *const u8) -> i3
 pub unsafe fn tty_window_default_style(gc: *mut GridCell, wp: *mut window_pane) {
     unsafe {
         memcpy__(gc, &raw const GRID_DEFAULT_CELL);
-        (*gc).fg = (*wp).palette.fg;
-        (*gc).bg = (*wp).palette.bg;
+        (*gc).fg = (*wp).term.palette.fg;
+        (*gc).bg = (*wp).term.palette.bg;
     }
 }
 

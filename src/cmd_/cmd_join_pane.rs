@@ -151,7 +151,7 @@ unsafe fn cmd_join_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retva
             (*dst_w).panes.insert(pos + 1, src_wp);
         }
         layout_assign_pane(lc, src_wp, 0);
-        colour_palette_from_option(Some(&mut (*src_wp).palette), (*src_wp).options);
+        colour_palette_from_option(Some(&mut (*src_wp).term.palette), (*src_wp).options);
 
         recalculate_sizes();
 

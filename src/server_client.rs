@@ -3049,7 +3049,7 @@ pub unsafe fn server_client_set_path(c: *mut client) {
             return;
         }
         let active = window_active_pane(winlink_window((*s).curw_id()));
-        let path_ptr = match (*active).base.path.as_ref() {
+        let path_ptr = match (*active).term.base.path.as_ref() {
             Some(p) => p.as_ptr().cast::<u8>(),
             None => c!(""),
         };

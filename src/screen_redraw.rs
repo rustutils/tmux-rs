@@ -966,7 +966,7 @@ pub unsafe fn screen_redraw_draw_pane(ctx: *mut screen_redraw_ctx, wp: *mut wind
         let w = winlink_window((*client_get_session(c)).curw_id());
         let tty = &raw mut (*c).tty;
         let s = (*wp).screen;
-        let palette = &raw mut (*wp).palette;
+        let palette = &raw mut (*wp).term.palette;
         let mut defaults: GridCell = zeroed();
 
         log_debug!(

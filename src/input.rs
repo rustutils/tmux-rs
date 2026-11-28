@@ -37,6 +37,7 @@ use std::time::Duration;
 use crate::compat::b64::{b64_ntop, b64_pton};
 use crate::libc::{strchr, strpbrk, strtol};
 use crate::*;
+use crate::pane_terminal::PaneView;
 use crate::options_::{options_get_number_, options_get_only, options_remove_or_default, options_set_number};
 
 /// The cell the parser writes with (`input_parser.rs`).
@@ -999,9 +1000,9 @@ pub unsafe fn input_reset(ictx_ptr: *mut input_ctx, clear: i32) {
         // SAFETY: `wp` is non-null, points to a registered window_pane.
         unsafe {
             if (*wp).modes.is_empty() {
-                screen_write_start_pane(sctx, wp, &raw mut (*wp).base);
+                screen_write_start_pane(sctx, wp, &raw mut (*wp).term.base);
             } else {
-                screen_write_start(sctx, &raw mut (*wp).base);
+                screen_write_start(sctx, &raw mut (*wp).term.base);
             }
             screen_write_reset(sctx);
             screen_write_stop(sctx);
@@ -1147,22 +1148,35 @@ pub unsafe fn input_parse_buffer(wp: *mut window_pane, buf: *mut u8, len: usize)
 
         (*wp).output_generation = (*wp).output_generation.wrapping_add(1);
         window_update_activity(NonNull::new(window_pane_window(wp)).unwrap());
-        if !(*wp).flags.intersects(window_pane_flags::PANE_ACTIVITY) {
-            (*wp).flags |= window_pane_flags::PANE_ACTIVITY;
+        let in_mode = !(*wp).modes.is_empty();
+
+        // The pane is reached through views (pane_terminal.rs), each used
+        // only until the next call into code that may reach the pane.
+        let first_activity = {
+            let view = PaneView::of(&mut *wp);
+            let first = !view.flags.intersects(window_pane_flags::PANE_ACTIVITY);
+            *view.flags |= window_pane_flags::PANE_ACTIVITY;
+            first
+        };
+        if first_activity {
             events_fire_pane("pane-activity", wp);
         }
-        (*wp).flags |= window_pane_flags::PANE_CHANGED;
+        let (s, geo) = {
+            let view = PaneView::of(&mut *wp);
+            *view.flags |= window_pane_flags::PANE_CHANGED;
+            // Flag new input while in a mode.
+            if in_mode {
+                *view.flags |= window_pane_flags::PANE_UNSEENCHANGES;
+            }
+            (&raw mut view.term.base, view.geo)
+        };
 
-        // Flag new input while in a mode.
-        if !(*wp).modes.is_empty() {
-            (*wp).flags |= window_pane_flags::PANE_UNSEENCHANGES;
-        }
-
-        // NULL wp if there is a mode set as don't want to update the tty.
-        if (*wp).modes.is_empty() {
-            screen_write_start_pane(sctx, wp, &raw mut (*wp).base);
+        // No pane if there is a mode set as don't want to update the tty.
+        if in_mode {
+            screen_write_start(sctx, s);
         } else {
-            screen_write_start(sctx, &raw mut (*wp).base);
+            screen_write_start_pane(sctx, wp, s);
+            (*sctx).geo = Some(geo);
         }
 
         input_parse(ictx, buf, len);

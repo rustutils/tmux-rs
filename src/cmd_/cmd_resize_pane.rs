@@ -41,18 +41,18 @@ unsafe fn cmd_resize_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
         let mut adjust;
         let x: i32;
         let mut y: i32;
-        let gd: *mut Grid = &raw mut *(*wp).base.grid;
+        let gd: *mut Grid = &raw mut *(*wp).term.base.grid;
 
         if args_has(args, 'T') {
             if !(*wp).modes.is_empty() {
                 return cmd_retval::CMD_RETURN_NORMAL;
             }
-            adjust = screen_size_y(&raw mut (*wp).base) - 1 - (*wp).base.cy;
+            adjust = screen_size_y(&raw mut (*wp).term.base) - 1 - (*wp).term.base.cy;
             if adjust > (*gd).hsize {
                 adjust = (*gd).hsize;
             }
             (*gd).remove_history(adjust);
-            (*wp).base.cy += adjust;
+            (*wp).term.base.cy += adjust;
             (*wp).flags |= window_pane_flags::PANE_REDRAW;
             return cmd_retval::CMD_RETURN_NORMAL;
         }

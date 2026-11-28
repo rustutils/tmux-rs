@@ -335,7 +335,7 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
                     close((*wp0).fd);
                 }
                 window_pane_reset_mode_all(wp0);
-                screen_reinit(&raw mut (*wp0).base);
+                screen_reinit(&raw mut (*wp0).term.base);
                 input_free((*wp0).ictx);
                 (*wp0).ictx = null_mut();
                 new_wp = wp0;
@@ -446,8 +446,8 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
 
             // Initialize the window size.
             memset0(&raw mut ws);
-            ws.ws_col = screen_size_x(&raw mut (*new_wp).base) as u16;
-            ws.ws_row = screen_size_y(&raw mut (*new_wp).base) as u16;
+            ws.ws_col = screen_size_x(&raw mut (*new_wp).term.base) as u16;
+            ws.ws_row = screen_size_y(&raw mut (*new_wp).term.base) as u16;
             ws.ws_xpixel = ((*w).xpixel * ws.ws_col as u32) as u16;
             ws.ws_ypixel = ((*w).ypixel * ws.ws_row as u32) as u16;
 
@@ -458,8 +458,8 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
             // If the command is empty, don't fork a child process.
             if (*sc).flags.intersects(SPAWN_EMPTY) {
                 (*new_wp).flags |= window_pane_flags::PANE_EMPTY;
-                (*new_wp).base.mode &= !mode_flag::MODE_CURSOR;
-                (*new_wp).base.mode |= mode_flag::MODE_CRLF;
+                (*new_wp).term.base.mode &= !mode_flag::MODE_CURSOR;
+                (*new_wp).term.base.mode |= mode_flag::MODE_CRLF;
                 break 'complete;
             }
 

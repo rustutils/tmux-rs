@@ -717,7 +717,7 @@ unsafe fn window_tree_draw_session(
             }
 
             screen_write_cursormove(ctx, (cx + offset) as i32, cy as i32, 0);
-            screen_write_preview(ctx, &raw mut (*window_active_pane(w)).base, width, sy);
+            screen_write_preview(ctx, &raw mut (*window_active_pane(w)).term.base, width, sy);
 
             label = format_nul!(" {}:{} ", wl.idx, (*w).name.as_deref().unwrap_or(""));
             if strlen(label) > width as usize {
@@ -869,7 +869,7 @@ unsafe fn window_tree_draw_window(
             };
 
             screen_write_cursormove(ctx, (cx + offset) as i32, cy as i32, 0);
-            screen_write_preview(ctx, &raw mut (*wp).base, width, sy);
+            screen_write_preview(ctx, &raw mut (*wp).term.base, width, sy);
 
             let mut pane_idx: u32 = 0;
 
@@ -923,7 +923,7 @@ unsafe fn window_tree_draw(
                 sy,
             ),
             window_tree_type::WINDOW_TREE_PANE => {
-                screen_write_preview(ctx, &raw mut (*wp.as_ptr()).base, sx, sy);
+                screen_write_preview(ctx, &raw mut (*wp.as_ptr()).term.base, sx, sy);
             }
         }
     }

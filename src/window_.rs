@@ -878,7 +878,7 @@ pub unsafe fn window_pane_update_focus(wp: *mut window_pane) {
             }
             if !focused && (*wp).flags.intersects(window_pane_flags::PANE_FOCUSED) {
                 log_debug!("{}: %%{} focus out", "window_pane_update_focus", (*wp).id);
-                if (*wp).base.mode.intersects(mode_flag::MODE_FOCUSON) {
+                if (*wp).term.base.mode.intersects(mode_flag::MODE_FOCUSON) {
                     (*wp).event_output.add(b"\x1b[O");
                     window_pane_arm_write(wp);
                 }
@@ -886,7 +886,7 @@ pub unsafe fn window_pane_update_focus(wp: *mut window_pane) {
                 (*wp).flags &= !window_pane_flags::PANE_FOCUSED;
             } else if focused && !(*wp).flags.intersects(window_pane_flags::PANE_FOCUSED) {
                 log_debug!("{}: %%{} focus in", "window_pane_update_focus", (*wp).id);
-                if (*wp).base.mode.intersects(mode_flag::MODE_FOCUSON) {
+                if (*wp).term.base.mode.intersects(mode_flag::MODE_FOCUSON) {
                     (*wp).event_output.add(b"\x1b[I");
                     window_pane_arm_write(wp);
                 }
@@ -938,7 +938,7 @@ pub unsafe fn window_set_active_pane(w: *mut window, wp: *mut window_pane, notif
 
 fn window_pane_get_palette(wp: Option<&window_pane>, c: i32) -> i32 {
     if let Some(wp) = wp {
-        colour_palette_get(Some(&wp.palette), c)
+        colour_palette_get(Some(&wp.term.palette), c)
     } else {
         -1
     }
@@ -1404,17 +1404,17 @@ pub unsafe fn window_pane_create(
         (*wp).control_bg = -1;
         (*wp).control_fg = -1;
 
-        (*wp).palette = colour_palette_init();
-        colour_palette_from_option(Some(&mut (*wp).palette), (*wp).options);
+        (*wp).term.palette = colour_palette_init();
+        colour_palette_from_option(Some(&mut (*wp).term.palette), (*wp).options);
 
-        screen_init(&raw mut (*wp).base, sx, sy, hlimit);
-        (*wp).screen = &raw mut (*wp).base;
+        screen_init(&raw mut (*wp).term.base, sx, sy, hlimit);
+        (*wp).screen = &raw mut (*wp).term.base;
         window_pane_default_cursor(wp);
 
         screen_init(&raw mut (*wp).status_screen, 1, 1, 0);
 
         if gethostname(host.as_mut_ptr(), size_of_val(&host)) == 0 {
-            screen_set_title(&raw mut (*wp).base, host.as_ptr());
+            screen_set_title(&raw mut (*wp).term.base, host.as_ptr());
         }
 
         wp
@@ -1443,7 +1443,7 @@ unsafe fn window_pane_destroy(wp: *mut window_pane) {
 
         screen_free(&raw mut (*wp).status_screen);
 
-        screen_free(&raw mut (*wp).base);
+        screen_free(&raw mut (*wp).term.base);
 
         if (*wp).pipe_fd != -1 {
             (*wp).pipe_read = None;
@@ -1460,7 +1460,7 @@ unsafe fn window_pane_destroy(wp: *mut window_pane) {
         // `cwd` and `shell` are `Option<PathBuf>` and are dropped automatically
         // by Box drop when we remove from PANE_REGISTRY below.
         cmd_free_argv((*wp).argc, (*wp).argv);
-        colour_palette_free(Some(&mut (*wp).palette));
+        colour_palette_free(Some(&mut (*wp).term.palette));
 
         // Drop the Box from the registry. This deallocates the pane.
         let _ = (*(&raw mut PANE_REGISTRY)).remove(&PaneId((*wp).id));
@@ -1599,7 +1599,7 @@ pub unsafe fn window_pane_set_event(wp: *mut window_pane) {
     unsafe {
         setblocking((*wp).fd, 0);
 
-        (*wp).ictx = input_init(wp, &raw mut (*wp).event_output, &raw mut (*wp).palette);
+        (*wp).ictx = input_init(wp, &raw mut (*wp).event_output, &raw mut (*wp).term.palette);
 
         // Arm read. Write is armed on demand.
         window_pane_arm_read(wp);
@@ -1630,10 +1630,10 @@ pub unsafe fn window_pane_resize(wp: *mut window_pane, sx: u32, sy: u32) {
             sy,
         );
         screen_resize(
-            &raw mut (*wp).base,
+            &raw mut (*wp).term.base,
             sx,
             sy,
-            (*wp).base.saved_grid.is_none() as i32,
+            (*wp).term.base.saved_grid.is_none() as i32,
         );
 
         if let Some(&wme) = (*wp).modes.first()
@@ -1747,7 +1747,7 @@ pub unsafe fn window_pane_reset_mode(wp: *mut window_pane) {
         } else {
             (*wp).flags &= !window_pane_flags::PANE_UNSEENCHANGES;
             log_debug!("{}: no next mode", func);
-            (*wp).screen = &raw mut (*wp).base;
+            (*wp).screen = &raw mut (*wp).term.base;
         }
         (*wp).flags |= window_pane_flags::PANE_REDRAW | window_pane_flags::PANE_CHANGED;
 
@@ -1886,7 +1886,7 @@ pub unsafe fn window_pane_search(
     ignore: i32,
 ) -> u32 {
     unsafe {
-        let s: *mut screen = &raw mut (*wp).base;
+        let s: *mut screen = &raw mut (*wp).term.base;
         let mut r: regex_t = zeroed();
         let mut new: *mut u8 = null_mut();
         let mut flags = 0;

@@ -442,10 +442,10 @@ pub unsafe fn popup_make_pane(pd: *mut popup_data, type_: layout_type) {
             (*pd).job = None;
         }
 
-        screen_set_title(&raw mut (*pd).s, (*new_wp).base.title.as_ptr().cast());
-        screen_free(&raw mut (*new_wp).base);
-        memcpy__(&raw mut (*new_wp).base, &raw const (*pd).s);
-        screen_resize(&raw mut (*new_wp).base, (*new_wp).sx, (*new_wp).sy, 1);
+        screen_set_title(&raw mut (*pd).s, (*new_wp).term.base.title.as_ptr().cast());
+        screen_free(&raw mut (*new_wp).term.base);
+        memcpy__(&raw mut (*new_wp).term.base, &raw const (*pd).s);
+        screen_resize(&raw mut (*new_wp).term.base, (*new_wp).sx, (*new_wp).sy, 1);
         screen_init(&raw mut (*pd).s, 1, 1, 0);
 
         let mut shell = options_get_string_((*s).options, "default-shell");

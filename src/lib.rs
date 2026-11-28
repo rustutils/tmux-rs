@@ -92,6 +92,7 @@ cfg_pub_mods! {
     mod options_table;
     mod osdep;
     mod pane_prompt;
+    mod pane_terminal;
     mod paste;
     mod prompt;
     mod prompt_draw;
@@ -938,6 +939,11 @@ struct screen_write_ctx {
 
     /// The writer's state between operations.
     state: screen_writer::WriterState,
+
+    /// The pane's geometry when the writer was started from a
+    /// `pane_terminal::PaneView`, so drawing does not read it from the pane.
+    /// Only a writer started for the pane's own output sets it.
+    geo: Option<pane_terminal::PaneGeometry>,
 }
 
 /// Box border lines option.
@@ -1193,7 +1199,6 @@ struct window_pane {
 
     cached_gc: GridCell,
     cached_active_gc: GridCell,
-    palette: colour_palette,
 
     pipe_fd: i32,
     /// The process pipe-pane started, valid while `pipe_fd` is not -1
@@ -1210,7 +1215,9 @@ struct window_pane {
     pipe_offset: window_pane_offset,
 
     screen: *mut screen,
-    base: screen,
+    /// What the pane's program changes: its screen and palette
+    /// (`pane_terminal.rs`).
+    term: pane_terminal::PaneTerminal,
 
     status_screen: screen,
     status_size: usize,

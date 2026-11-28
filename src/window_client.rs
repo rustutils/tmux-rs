@@ -217,7 +217,7 @@ pub unsafe fn window_client_draw(
         let at = if status_at_line(c) == 0 { lines } else { 0 };
 
         screen_write_cursormove(ctx, cx as i32, (cy + at) as i32, 0);
-        screen_write_preview(ctx, &raw mut (*wp).base, sx, sy - 2 - lines);
+        screen_write_preview(ctx, &raw mut (*wp).term.base, sx, sy - 2 - lines);
 
         if at != 0 {
             screen_write_cursormove(ctx, cx as i32, (cy + 2) as i32, 0);

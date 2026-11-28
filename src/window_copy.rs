@@ -321,7 +321,7 @@ pub unsafe fn window_copy_clone_screen(
 pub unsafe fn window_copy_common_init(wme: *mut window_mode_entry) -> *mut window_copy_mode_data {
     unsafe {
         let wp = pane_ptr_from_id((*wme).wp);
-        let base = &raw mut (*wp).base;
+        let base = &raw mut (*wp).term.base;
 
         let data: *mut window_copy_mode_data = xcalloc1::<window_copy_mode_data>();
         (*wme).data = data.cast();
@@ -374,7 +374,7 @@ pub unsafe fn window_copy_init(
     let wme = wme.as_ptr();
     unsafe {
         let wp = pane_ptr_from_id((*wme).swp);
-        let base = &raw mut (*wp).base;
+        let base = &raw mut (*wp).term.base;
         let mut ctx: screen_write_ctx = zeroed();
         let mut cx = 0;
         let mut cy = 0;
@@ -433,7 +433,7 @@ pub unsafe fn window_copy_view_init(
     unsafe {
         let wp = pane_ptr_from_id((*wme).wp);
         // struct window_copy_mode_data *data;
-        let base: *mut screen = &raw mut (*wp).base;
+        let base: *mut screen = &raw mut (*wp).term.base;
         let sx = screen_size_x(base);
 
         let data = window_copy_common_init(wme);
@@ -2805,7 +2805,7 @@ pub unsafe fn window_copy_cmd_refresh_from_pane(
         screen_free((*data).backing);
         free_((*data).backing);
         (*data).backing = window_copy_clone_screen(
-            &raw mut (*wp).base,
+            &raw mut (*wp).term.base,
             &raw mut (*data).screen,
             null_mut(),
             null_mut(),

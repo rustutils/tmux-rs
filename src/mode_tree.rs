@@ -529,8 +529,8 @@ pub unsafe fn mode_tree_start(
         *s = &raw mut mtd.screen;
         screen_init(
             *s,
-            screen_size_x(&raw mut (*wp).base),
-            screen_size_y(&raw mut (*wp).base),
+            screen_size_x(&raw mut (*wp).term.base),
+            screen_size_y(&raw mut (*wp).term.base),
             0,
         );
         (*(*s)).mode &= !mode_flag::MODE_CURSOR;

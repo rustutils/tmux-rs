@@ -712,7 +712,7 @@ pub unsafe fn session_update_history(s: *mut session) {
         for wl in (*s).windows() {
             let w = winlink_window(wl);
             for &wp in &(*w).panes {
-                let gd = &mut (*wp).base.grid;
+                let gd = &mut (*wp).term.base.grid;
                 let osize = gd.hsize;
                 gd.hlimit = limit;
                 gd.collect_history_all();
