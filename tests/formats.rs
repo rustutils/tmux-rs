@@ -875,10 +875,17 @@ fn time_relative() {
         .parse()
         .expect("t/d is a number");
     assert!((3725..3735).contains(&seconds), "t/d gave {seconds}");
+    // Days, then hours unless there are none: for one hour a day the
+    // fixed @time is a whole number of days ago.
     let days = expand(&tmux, "#{t/r:@time}");
+    let (d, h) = days.split_once('d').unwrap_or_default();
     assert!(
-        days.ends_with('h') && days.contains('d'),
-        "t/r of a time years ago is days and hours: {days:?}"
+        !d.is_empty()
+            && d.bytes().all(|b| b.is_ascii_digit())
+            && (h.is_empty()
+                || h.strip_suffix('h')
+                    .is_some_and(|h| h.parse::<u32>().is_ok())),
+        "t/r of a time years ago is days and maybe hours: {days:?}"
     );
 }
 
