@@ -23,6 +23,8 @@
 
 #![forbid(unsafe_code)]
 
+mod edit;
+
 use tmux_utf8::Utf8Data;
 use tmux_utf8::combined::{Combine, utf8_combine};
 
@@ -174,8 +176,32 @@ pub enum TtyCmd<'a> {
     ClearStartOfScreen { bg: u32 },
     /// Clear the screen.
     ClearScreen { bg: u32 },
-    /// Insert `n` blank cells at the cursor (insert mode).
-    InsertCharacter { n: u32 },
+    /// Insert `n` blank cells at the cursor (`tty_cmd_insertcharacter`).
+    InsertCharacter { bg: u32, n: u32 },
+    /// Delete `n` cells at the cursor (`tty_cmd_deletecharacter`).
+    DeleteCharacter { bg: u32, n: u32 },
+    /// Insert `n` lines at the cursor (`tty_cmd_insertline`).
+    InsertLine { bg: u32, n: u32 },
+    /// Delete `n` lines at the cursor (`tty_cmd_deleteline`).
+    DeleteLine { bg: u32, n: u32 },
+    /// Scroll the region down one line with the cursor at its top
+    /// (`tty_cmd_reverseindex`).
+    ReverseIndex { bg: u32 },
+    /// Scroll the region down `n` lines (`tty_cmd_scrolldown`).
+    ScrollDown { bg: u32, n: u32 },
+    /// Fill the screen with E (`tty_cmd_alignmenttest`).
+    AlignmentTest,
+    /// Set the clipboard `flags` names to `data` (`tty_cmd_setselection`).
+    SetSelection {
+        flags: &'a std::ffi::CStr,
+        data: &'a [u8],
+    },
+    /// Write bytes as they are (`tty_cmd_rawstring`), also to clients
+    /// that do not show the pane with `allow_invisible_panes`.
+    RawString {
+        data: &'a [u8],
+        allow_invisible_panes: bool,
+    },
 }
 
 /// A sixel image check (image.c), which may free images.
@@ -205,6 +231,15 @@ pub trait WriterSink {
     fn cursor_moved(&mut self);
     /// The pane must be redrawn (nothing without a pane).
     fn redraw(&mut self);
+    /// Everything that shows the screen must be drawn again: the pane, or
+    /// what a popup or mode asks for (`tty_ctx`'s redraw callback).
+    fn full_redraw(&mut self, pos: &TtyPos, s: &screen);
+    /// Whether the alternate screen may be used (the pane's
+    /// alternate-screen option, true without a pane).
+    fn alternate_screen(&mut self) -> bool;
+    /// Switches the screen to its alternate grid or back
+    /// (`screen_alternate_on` and `_off`, which resize the screen).
+    fn alternate(&mut self, s: &mut screen, on: bool, gc: Option<&mut GridCell>, cursor: bool);
     /// Checks the screen's images, returning whether any changed.
     fn image(&mut self, s: &mut screen, op: ImageOp) -> bool;
     /// The pane's scroll-on-clear option (false without a pane).
@@ -1092,7 +1127,8 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         // Create space for character in insert mode.
         if self.mode(mode_flag::MODE_INSERT) {
             self.collect_flush(false, "screen_write_cell");
-            self.write(&pos, TtyCmd::InsertCharacter { n: width });
+            // C leaves the background 0 here.
+            self.write(&pos, TtyCmd::InsertCharacter { bg: 0, n: width });
         }
 
         // Write to the screen.
@@ -1250,6 +1286,18 @@ pub(crate) mod testing {
         ScrollUp { n: u32 },
         ClearScreen,
         ClearEndOfScreen { at: (u32, u32) },
+        ClearStartOfScreen { at: (u32, u32) },
+        InsertCharacter { at: (u32, u32), n: u32 },
+        DeleteCharacter { at: (u32, u32), n: u32 },
+        InsertLine { at: (u32, u32), n: u32 },
+        DeleteLine { at: (u32, u32), n: u32 },
+        ReverseIndex,
+        ScrollDown { n: u32 },
+        AlignmentTest,
+        SetSelection { flags: Vec<u8>, data: Vec<u8> },
+        RawString { data: Vec<u8>, invisible: bool },
+        FullRedraw,
+        Alternate { on: bool },
     }
 
     /// A sink that records what reaches it.
@@ -1284,7 +1332,25 @@ pub(crate) mod testing {
                 TtyCmd::ScrollUp { n, .. } => Rec::ScrollUp { n },
                 TtyCmd::ClearScreen { .. } => Rec::ClearScreen,
                 TtyCmd::ClearEndOfScreen { .. } => Rec::ClearEndOfScreen { at },
-                other => panic!("unexpected command {:?}", std::mem::discriminant(&other)),
+                TtyCmd::ClearStartOfScreen { .. } => Rec::ClearStartOfScreen { at },
+                TtyCmd::InsertCharacter { n, .. } => Rec::InsertCharacter { at, n },
+                TtyCmd::DeleteCharacter { n, .. } => Rec::DeleteCharacter { at, n },
+                TtyCmd::InsertLine { n, .. } => Rec::InsertLine { at, n },
+                TtyCmd::DeleteLine { n, .. } => Rec::DeleteLine { at, n },
+                TtyCmd::ReverseIndex { .. } => Rec::ReverseIndex,
+                TtyCmd::ScrollDown { n, .. } => Rec::ScrollDown { n },
+                TtyCmd::AlignmentTest => Rec::AlignmentTest,
+                TtyCmd::SetSelection { flags, data } => Rec::SetSelection {
+                    flags: flags.to_bytes().to_vec(),
+                    data: data.to_vec(),
+                },
+                TtyCmd::RawString {
+                    data,
+                    allow_invisible_panes,
+                } => Rec::RawString {
+                    data: data.to_vec(),
+                    invisible: allow_invisible_panes,
+                },
             });
         }
 
@@ -1293,6 +1359,24 @@ pub(crate) mod testing {
         }
 
         fn redraw(&mut self) {}
+
+        fn full_redraw(&mut self, _pos: &TtyPos, _s: &screen) {
+            self.recs.push(Rec::FullRedraw);
+        }
+
+        fn alternate_screen(&mut self) -> bool {
+            true
+        }
+
+        fn alternate(
+            &mut self,
+            _s: &mut screen,
+            on: bool,
+            _gc: Option<&mut GridCell>,
+            _cursor: bool,
+        ) {
+            self.recs.push(Rec::Alternate { on });
+        }
 
         fn image(&mut self, _s: &mut screen, _op: ImageOp) -> bool {
             false

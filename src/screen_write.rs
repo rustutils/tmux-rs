@@ -70,6 +70,13 @@ impl CtxSink {
         unsafe { pane_ptr_from_id(self.wp) }
     }
 
+    /// A number option of the pane, None without a pane.
+    fn pane_option(&self, name: &str) -> Option<i64> {
+        let wp = self.pane();
+        // SAFETY: the pane is registered, so its options are valid.
+        (!wp.is_null()).then(|| unsafe { options_get_number_((*wp).options, name) })
+    }
+
     /// Fills `ttyctx` for a command at `pos` on `s`, as
     /// `screen_write_initctx` did, without the synchronized update.
     ///
@@ -212,9 +219,50 @@ impl WriterSink for CtxSink {
                     (*t).bg = bg;
                     tty_cmd_clearscreen
                 }
-                TtyCmd::InsertCharacter { n } => {
+                TtyCmd::InsertCharacter { bg, n } => {
+                    (*t).bg = bg;
                     (*t).num = n;
                     tty_cmd_insertcharacter
+                }
+                TtyCmd::DeleteCharacter { bg, n } => {
+                    (*t).bg = bg;
+                    (*t).num = n;
+                    tty_cmd_deletecharacter
+                }
+                TtyCmd::InsertLine { bg, n } => {
+                    (*t).bg = bg;
+                    (*t).num = n;
+                    tty_cmd_insertline
+                }
+                TtyCmd::DeleteLine { bg, n } => {
+                    (*t).bg = bg;
+                    (*t).num = n;
+                    tty_cmd_deleteline
+                }
+                TtyCmd::ReverseIndex { bg } => {
+                    (*t).bg = bg;
+                    tty_cmd_reverseindex
+                }
+                TtyCmd::ScrollDown { bg, n } => {
+                    (*t).bg = bg;
+                    (*t).num = n;
+                    tty_cmd_scrolldown
+                }
+                TtyCmd::AlignmentTest => tty_cmd_alignmenttest,
+                TtyCmd::SetSelection { flags, data } => {
+                    (*t).ptr = data.as_ptr().cast_mut().cast();
+                    (*t).ptr2 = flags.as_ptr().cast_mut().cast();
+                    (*t).num = data.len() as u32;
+                    tty_cmd_setselection
+                }
+                TtyCmd::RawString {
+                    data,
+                    allow_invisible_panes,
+                } => {
+                    (*t).ptr = data.as_ptr().cast_mut().cast();
+                    (*t).num = data.len() as u32;
+                    (*t).allow_invisible_panes = i32::from(allow_invisible_panes);
+                    tty_cmd_rawstring
                 }
             };
             tty_write(cmdfn, t);
@@ -248,6 +296,35 @@ impl WriterSink for CtxSink {
         }
     }
 
+    fn full_redraw(&mut self, pos: &TtyPos, s: &screen) {
+        // SAFETY: as in sync_start. The callback is the pane's or the one
+        // the popup or mode set with its argument.
+        unsafe {
+            let mut ttyctx: tty_ctx = zeroed();
+            self.fill(pos, &raw mut ttyctx, s);
+            if let Some(redraw_cb) = ttyctx.redraw_cb {
+                redraw_cb(&raw const ttyctx);
+            }
+        }
+    }
+
+    fn alternate_screen(&mut self) -> bool {
+        self.pane_option("alternate-screen").is_none_or(|v| v != 0)
+    }
+
+    fn alternate(&mut self, s: &mut screen, on: bool, gc: Option<&mut GridCell>, cursor: bool) {
+        let gc: *mut GridCell = gc.map_or(null_mut(), std::ptr::from_mut);
+        // SAFETY: the screen is borrowed mutably for the call and the
+        // cell is null or valid.
+        unsafe {
+            if on {
+                screen_alternate_on(s, gc, i32::from(cursor));
+            } else {
+                screen_alternate_off(s, gc, i32::from(cursor));
+            }
+        }
+    }
+
     #[cfg_attr(not(feature = "sixel"), expect(unused_variables))]
     fn image(&mut self, s: &mut screen, op: ImageOp) -> bool {
         #[cfg(feature = "sixel")]
@@ -268,9 +345,7 @@ impl WriterSink for CtxSink {
     }
 
     fn scroll_on_clear(&mut self) -> bool {
-        let wp = self.pane();
-        // SAFETY: the pane is registered, so its options are valid.
-        !wp.is_null() && unsafe { options_get_number_((*wp).options, "scroll-on-clear") != 0 }
+        self.pane_option("scroll-on-clear").is_some_and(|v| v != 0)
     }
 
     fn now(&self) -> i64 {
@@ -460,24 +535,6 @@ pub unsafe fn screen_write_stop(ctx: *mut screen_write_ctx) {
     }
 }
 
-/// Reset screen state.
-pub unsafe fn screen_write_reset(ctx: *mut screen_write_ctx) {
-    unsafe {
-        let s = (*ctx).s;
-
-        screen_reset_tabs(s);
-        screen_write_scrollregion(ctx, 0, screen_size_y(s) - 1);
-
-        (*s).mode = mode_flag::MODE_CURSOR | mode_flag::MODE_WRAP;
-
-        if options_get_number_(GLOBAL_OPTIONS, "extended-keys") == 2 {
-            (*s).mode = ((*s).mode & !EXTENDED_KEY_MODES) | mode_flag::MODE_KEYS_EXTENDED;
-        }
-
-        screen_write_clearscreen(ctx, 8);
-        screen_write_set_cursor(ctx, 0, 0);
-    }
-}
 
 /// Write character.
 pub unsafe fn screen_write_putc(ctx: *mut screen_write_ctx, gcp: *const GridCell, ch: u8) {
@@ -1067,469 +1124,43 @@ pub unsafe fn screen_write_preview(ctx: *mut screen_write_ctx, src: *mut screen,
     }
 }
 
-/// Set a mode.
-pub unsafe fn screen_write_mode_set(ctx: *mut screen_write_ctx, mode: mode_flag) {
-    unsafe {
-        let s = (*ctx).s;
 
-        (*s).mode |= mode;
 
-        if log_get_level() != 0 {
-            // log_debug("%s: %s", __func__, screen_mode_to_string(mode));
-        }
-    }
-}
 
-/// Clear a mode.
-pub unsafe fn screen_write_mode_clear(ctx: *mut screen_write_ctx, mode: mode_flag) {
-    unsafe {
-        let s = (*ctx).s;
-
-        (*s).mode &= !mode;
-
-        if log_get_level() != 0 {
-            // log_debug("%s: %s", __func__, screen_mode_to_string(mode));
-        }
-    }
-}
-
-
-
-
-
-
-/// VT100 alignment test.
-pub unsafe fn screen_write_alignmenttest(ctx: *mut screen_write_ctx) {
-    unsafe {
-        let s = (*ctx).s;
-        let mut ttyctx: tty_ctx = zeroed();
-        let mut gc: GridCell = zeroed();
-
-        memcpy__(&raw mut gc, &raw const GRID_DEFAULT_CELL);
-        gc.data = Utf8Data::single(b'E');
-
-        #[cfg(feature = "sixel")]
-        {
-            if crate::image_::image_free_all(s) && !ctx_wp(ctx).is_null() {
-                (*ctx_wp(ctx)).flags |= window_pane_flags::PANE_REDRAW;
-            }
-        }
-
-        for yy in 0..screen_size_y(s) {
-            for xx in 0..screen_size_x(s) {
-                (*s).grid.view_set_cell(xx, yy, &gc);
-            }
-        }
-
-        screen_write_set_cursor(ctx, 0, 0);
-
-        (*s).rupper = 0;
-        (*s).rlower = screen_size_y(s) - 1;
-
-        screen_write_initctx(ctx, &raw mut ttyctx, 1);
-
-        screen_write_collect_clear(ctx, 0, screen_size_y(s) - 1);
-        tty_write(tty_cmd_alignmenttest, &raw mut ttyctx);
-    }
-}
-
-/// Insert nx characters.
-pub unsafe fn screen_write_insertcharacter(ctx: *mut screen_write_ctx, mut nx: u32, bg: u32) {
-    unsafe {
-        let s = (*ctx).s;
-        let mut ttyctx: tty_ctx = zeroed();
-
-        if nx == 0 {
-            nx = 1;
-        }
-
-        if nx > screen_size_x(s) - (*s).cx {
-            nx = screen_size_x(s) - (*s).cx;
-        }
-        if nx == 0 {
-            return;
-        }
-
-        if (*s).cx > screen_size_x(s) - 1 {
-            return;
-        }
-
-        #[cfg(feature = "sixel")]
-        {
-            if crate::image_::image_check_line(s, (*s).cy, 1) && !ctx_wp(ctx).is_null() {
-                (*ctx_wp(ctx)).flags |= window_pane_flags::PANE_REDRAW;
-            }
-        }
-
-        screen_write_initctx(ctx, &raw mut ttyctx, 0);
-        ttyctx.bg = bg;
-
-        (*s).grid.view_insert_cells((*s).cx, (*s).cy, nx, bg);
-
-        screen_write_collect_flush(ctx, 0, "screen_write_insertcharacter");
-        ttyctx.num = nx;
-        tty_write(tty_cmd_insertcharacter, &raw mut ttyctx);
-    }
-}
-
-/// Delete nx characters.
-pub unsafe fn screen_write_deletecharacter(ctx: *mut screen_write_ctx, mut nx: u32, bg: u32) {
-    unsafe {
-        let s = (*ctx).s;
-        let mut ttyctx: tty_ctx = zeroed();
-
-        if nx == 0 {
-            nx = 1;
-        }
-
-        if nx > screen_size_x(s) - (*s).cx {
-            nx = screen_size_x(s) - (*s).cx;
-        }
-        if nx == 0 {
-            return;
-        }
-
-        if (*s).cx > screen_size_x(s) - 1 {
-            return;
-        }
-
-        #[cfg(feature = "sixel")]
-        {
-            if crate::image_::image_check_line(s, (*s).cy, 1) && !ctx_wp(ctx).is_null() {
-                (*ctx_wp(ctx)).flags |= window_pane_flags::PANE_REDRAW;
-            }
-        }
-
-        screen_write_initctx(ctx, &raw mut ttyctx, 0);
-        ttyctx.bg = bg;
-
-        (*s).grid.view_delete_cells((*s).cx, (*s).cy, nx, bg);
-
-        screen_write_collect_flush(ctx, 0, "screen_write_deletecharacter");
-        ttyctx.num = nx;
-        tty_write(tty_cmd_deletecharacter, &raw mut ttyctx);
-    }
-}
-
-/// Clear nx characters.
-pub unsafe fn screen_write_clearcharacter(ctx: *mut screen_write_ctx, mut nx: u32, bg: u32) {
-    unsafe {
-        let s = (*ctx).s;
-        let mut ttyctx: tty_ctx = zeroed();
-
-        if nx == 0 {
-            nx = 1;
-        }
-
-        if nx > screen_size_x(s) - (*s).cx {
-            nx = screen_size_x(s) - (*s).cx;
-        }
-        if nx == 0 {
-            return;
-        }
-
-        if (*s).cx > screen_size_x(s) - 1 {
-            return;
-        }
-
-        #[cfg(feature = "sixel")]
-        {
-            if crate::image_::image_check_line(s, (*s).cy, 1) && !ctx_wp(ctx).is_null() {
-                (*ctx_wp(ctx)).flags |= window_pane_flags::PANE_REDRAW;
-            }
-        }
-
-        screen_write_initctx(ctx, &raw mut ttyctx, 0);
-        ttyctx.bg = bg;
-
-        (*s).grid.view_clear((*s).cx, (*s).cy, nx, 1, bg);
-
-        screen_write_collect_flush(ctx, 0, "screen_write_clearcharacter");
-        ttyctx.num = nx;
-        tty_write(tty_cmd_clearcharacter, &raw mut ttyctx);
-    }
-}
-
-/// Insert ny lines.
-pub unsafe fn screen_write_insertline(ctx: *mut screen_write_ctx, mut ny: u32, bg: u32) {
-    unsafe {
-        let s = (*ctx).s;
-        let gd: *mut Grid = &raw mut *(*s).grid;
-        let mut ttyctx: tty_ctx = zeroed();
-
-        if ny == 0 {
-            ny = 1;
-        }
-
-        #[cfg(feature = "sixel")]
-        {
-            let sy = screen_size_y(s);
-            if crate::image_::image_check_line(s, (*s).cy, sy - (*s).cy) && !ctx_wp(ctx).is_null() {
-                (*ctx_wp(ctx)).flags |= window_pane_flags::PANE_REDRAW;
-            }
-        }
-
-        if (*s).cy < (*s).rupper || (*s).cy > (*s).rlower {
-            if ny > screen_size_y(s) - (*s).cy {
-                ny = screen_size_y(s) - (*s).cy;
-            }
-            if ny == 0 {
-                return;
-            }
-
-            screen_write_initctx(ctx, &raw mut ttyctx, 1);
-            ttyctx.bg = bg;
-
-            (*gd).view_insert_lines((*s).cy, ny, bg);
-
-            screen_write_collect_flush(ctx, 0, "screen_write_insertline");
-            ttyctx.num = ny;
-            tty_write(tty_cmd_insertline, &raw mut ttyctx);
-            return;
-        }
-
-        if ny > (*s).rlower + 1 - (*s).cy {
-            ny = (*s).rlower + 1 - (*s).cy;
-        }
-        if ny == 0 {
-            return;
-        }
-
-        screen_write_initctx(ctx, &raw mut ttyctx, 1);
-        ttyctx.bg = bg;
-
-        if (*s).cy < (*s).rupper || (*s).cy > (*s).rlower {
-            (*gd).view_insert_lines((*s).cy, ny, bg);
-        } else {
-            (*gd).view_insert_lines_region((*s).rlower, (*s).cy, ny, bg);
-        }
-
-        screen_write_collect_flush(ctx, 0, "screen_write_insertline");
-
-        ttyctx.num = ny;
-        tty_write(tty_cmd_insertline, &raw mut ttyctx);
-    }
-}
-
-/// Delete ny lines.
-pub unsafe fn screen_write_deleteline(ctx: *mut screen_write_ctx, mut ny: u32, bg: u32) {
-    unsafe {
-        let s = (*ctx).s;
-        let gd: *mut Grid = &raw mut *(*s).grid;
-        let mut ttyctx: tty_ctx = zeroed();
-        let sy = screen_size_y(s);
-
-        if ny == 0 {
-            ny = 1;
-        }
-
-        #[cfg(feature = "sixel")]
-        {
-            if crate::image_::image_check_line(s, (*s).cy, sy - (*s).cy) && !ctx_wp(ctx).is_null() {
-                (*ctx_wp(ctx)).flags |= window_pane_flags::PANE_REDRAW;
-            }
-        }
-
-        if (*s).cy < (*s).rupper || (*s).cy > (*s).rlower {
-            if ny > sy - (*s).cy {
-                ny = sy - (*s).cy;
-            }
-            if ny == 0 {
-                return;
-            }
-
-            screen_write_initctx(ctx, &raw mut ttyctx, 1);
-            ttyctx.bg = bg;
-
-            (*gd).view_delete_lines((*s).cy, ny, bg);
-
-            screen_write_collect_flush(ctx, 0, "screen_write_deleteline");
-            ttyctx.num = ny;
-            tty_write(tty_cmd_deleteline, &raw mut ttyctx);
-            return;
-        }
-
-        if ny > (*s).rlower + 1 - (*s).cy {
-            ny = (*s).rlower + 1 - (*s).cy;
-        }
-        if ny == 0 {
-            return;
-        }
-
-        screen_write_initctx(ctx, &raw mut ttyctx, 1);
-        ttyctx.bg = bg;
-
-        if (*s).cy < (*s).rupper || (*s).cy > (*s).rlower {
-            (*gd).view_delete_lines((*s).cy, ny, bg);
-        } else {
-            (*gd).view_delete_lines_region((*s).rlower, (*s).cy, ny, bg);
-        }
-
-        screen_write_collect_flush(ctx, 0, "screen_write_deleteline");
-        ttyctx.num = ny;
-        tty_write(tty_cmd_deleteline, &raw mut ttyctx);
-    }
-}
-
-
-
-
-
-/// Reverse index (up with scroll).
-pub unsafe fn screen_write_reverseindex(ctx: *mut screen_write_ctx, bg: u32) {
-    unsafe {
-        let s = (*ctx).s;
-        let mut ttyctx: tty_ctx = zeroed();
-
-        if (*s).cy == (*s).rupper {
-            #[cfg(feature = "sixel")]
-            {
-                if crate::image_::image_free_all(s) && !ctx_wp(ctx).is_null() {
-                    (*ctx_wp(ctx)).flags |= window_pane_flags::PANE_REDRAW;
-                }
-            }
-
-            (*s).grid.view_scroll_region_down((*s).rupper, (*s).rlower, bg);
-            screen_write_collect_flush(ctx, 0, "screen_write_reverseindex");
-
-            screen_write_initctx(ctx, &raw mut ttyctx, 1);
-            ttyctx.bg = bg;
-
-            tty_write(tty_cmd_reverseindex, &raw mut ttyctx);
-        } else if (*s).cy > 0 {
-            screen_write_set_cursor(ctx, -1, (*s).cy as i32 - 1);
-        }
-    }
-}
-
-/// Set scroll region.
-pub unsafe fn screen_write_scrollregion(
-    ctx: *mut screen_write_ctx,
-    mut rupper: u32,
-    mut rlower: u32,
-) {
-    unsafe {
-        let s = (*ctx).s;
-
-        if rupper > screen_size_y(s) - 1 {
-            rupper = screen_size_y(s) - 1;
-        }
-        if rlower > screen_size_y(s) - 1 {
-            rlower = screen_size_y(s) - 1;
-        }
-        if rupper >= rlower {
-            return;
-        } // cannot be one line
-
-        screen_write_collect_flush(ctx, 0, "screen_write_scrollregion");
-
-        // Cursor moves to top-left.
-        screen_write_set_cursor(ctx, 0, 0);
-
-        (*s).rupper = rupper;
-        (*s).rlower = rlower;
-    }
-}
-
-
-
-/// Scroll down.
-pub unsafe fn screen_write_scrolldown(ctx: *mut screen_write_ctx, mut lines: u32, bg: u32) {
-    unsafe {
-        let s = (*ctx).s;
-        let gd: *mut Grid = &raw mut *(*s).grid;
-        let mut ttyctx: tty_ctx = zeroed();
-
-        screen_write_initctx(ctx, &raw mut ttyctx, 1);
-        ttyctx.bg = bg;
-
-        if lines == 0 {
-            lines = 1;
-        } else if lines > (*s).rlower - (*s).rupper + 1 {
-            lines = (*s).rlower - (*s).rupper + 1;
-        }
-
-        #[cfg(feature = "sixel")]
-        {
-            if crate::image_::image_free_all(s) && !ctx_wp(ctx).is_null() {
-                (*ctx_wp(ctx)).flags |= window_pane_flags::PANE_REDRAW;
-            }
-        }
-
-        for _ in 0..lines {
-            (*gd).view_scroll_region_down((*s).rupper, (*s).rlower, bg);
-        }
-
-        screen_write_collect_flush(ctx, 0, "screen_write_scrolldown");
-        ttyctx.num = lines;
-        tty_write(tty_cmd_scrolldown, &raw mut ttyctx);
-    }
-}
-
-
-
-
-
-/// Force a full redraw.
-pub unsafe fn screen_write_fullredraw(ctx: *mut screen_write_ctx) {
-    unsafe {
-        let mut ttyctx: tty_ctx = zeroed();
-
-        screen_write_collect_flush(ctx, 0, "screen_write_fullredraw");
-
-        screen_write_initctx(ctx, &raw mut ttyctx, 1);
-        if let Some(redraw_cb) = ttyctx.redraw_cb {
-            redraw_cb(&raw const ttyctx);
-        }
-    }
-}
-
-
-
-
-
-
-
-
-
-
-/// Set external clipboard.
-pub unsafe fn screen_write_setselection(
-    ctx: *mut screen_write_ctx,
-    flags: *const u8,
-    str: *mut u8,
-    len: u32,
-) {
-    unsafe {
-        let mut ttyctx: tty_ctx = zeroed();
-
-        screen_write_initctx(ctx, &raw mut ttyctx, 0);
-        ttyctx.ptr = str.cast();
-        ttyctx.ptr2 = flags as *mut c_void; // TODO casting away const
-        ttyctx.num = len;
-
-        tty_write(tty_cmd_setselection, &raw mut ttyctx);
-    }
-}
-
-/// Write unmodified string.
-pub unsafe fn screen_write_rawstring(
-    ctx: *mut screen_write_ctx,
-    str: *mut u8,
-    len: u32,
-    allow_invisible_panes: i32,
-) {
-    unsafe {
-        let mut ttyctx: tty_ctx = zeroed();
-
-        screen_write_initctx(ctx, &raw mut ttyctx, 0);
-        ttyctx.ptr = str.cast();
-        ttyctx.num = len;
-        ttyctx.allow_invisible_panes = allow_invisible_panes;
-
-        tty_write(tty_cmd_rawstring, &raw mut ttyctx);
-    }
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /// Write a SIXEL image.
 #[cfg(feature = "sixel")]
@@ -1610,52 +1241,7 @@ pub(crate) unsafe fn screen_write_sixelimage(
     }
 }
 
-/// Turn alternate screen on.
-pub unsafe fn screen_write_alternateon(
-    ctx: *mut screen_write_ctx,
-    gc: *mut GridCell,
-    cursor: i32,
-) {
-    unsafe {
-        let mut ttyctx: tty_ctx = zeroed();
-        let wp = ctx_wp(ctx);
 
-        if !wp.is_null() && options_get_number_((*wp).options, "alternate-screen") == 0 {
-            return;
-        }
-
-        screen_write_collect_flush(ctx, 0, "screen_write_alternateon");
-        screen_alternate_on((*ctx).s, gc, cursor);
-
-        screen_write_initctx(ctx, &raw mut ttyctx, 1);
-        if let Some(redraw_cb) = ttyctx.redraw_cb {
-            redraw_cb(&raw const ttyctx);
-        }
-    }
-}
-
-/// Turn alternate screen off.
-pub unsafe fn screen_write_alternateoff(
-    ctx: *mut screen_write_ctx,
-    gc: *mut GridCell,
-    cursor: i32,
-) {
-    unsafe {
-        let mut ttyctx: tty_ctx = zeroed();
-        let wp = ctx_wp(ctx);
-        if !wp.is_null() && options_get_number_((*wp).options, "alternate-screen") == 0 {
-            return;
-        }
-
-        screen_write_collect_flush(ctx, 0, "screen_write_alternateoff");
-        screen_alternate_off((*ctx).s, gc, cursor);
-
-        screen_write_initctx(ctx, &raw mut ttyctx, 1);
-        if let Some(redraw_cb) = ttyctx.redraw_cb {
-            redraw_cb(&raw mut ttyctx);
-        }
-    }
-}
 
 // The operations of the safe writer (screen_writer.rs), under their C
 // names for the C-shaped callers. Each builds a writer for the call.
@@ -1695,10 +1281,6 @@ pub unsafe fn screen_write_clearscreen(ctx: *mut screen_write_ctx, bg: u32) {
     unsafe { with_writer(ctx, |w| w.clear_screen(bg)) }
 }
 
-/// Clear collected lines.
-pub unsafe fn screen_write_collect_clear(ctx: *mut screen_write_ctx, y: u32, n: u32) {
-    unsafe { with_writer(ctx, |w| w.collect_clear(y, n)) }
-}
 
 /// Scroll collected lines up.
 pub unsafe fn screen_write_collect_scroll(ctx: *mut screen_write_ctx, bg: u32) {
@@ -1727,4 +1309,117 @@ pub unsafe fn screen_write_collect_add(ctx: *mut screen_write_ctx, gc: *const Gr
 /// Write cell data.
 pub unsafe fn screen_write_cell(ctx: *mut screen_write_ctx, gc: *const GridCell) {
     unsafe { with_writer(ctx, |w| w.cell(&*gc)) }
+}
+
+/// VT100 alignment test.
+#[expect(
+    clippy::redundant_closure_for_method_calls,
+    reason = "the method needs one writer lifetime, the closure takes any"
+)]
+pub unsafe fn screen_write_alignmenttest(ctx: *mut screen_write_ctx) {
+    unsafe { with_writer(ctx, |w| w.alignment_test()) }
+}
+
+/// Insert nx characters.
+pub unsafe fn screen_write_insertcharacter(ctx: *mut screen_write_ctx, nx: u32, bg: u32) {
+    unsafe { with_writer(ctx, |w| w.insert_character(nx, bg)) }
+}
+
+/// Delete nx characters.
+pub unsafe fn screen_write_deletecharacter(ctx: *mut screen_write_ctx, nx: u32, bg: u32) {
+    unsafe { with_writer(ctx, |w| w.delete_character(nx, bg)) }
+}
+
+/// Clear nx characters.
+pub unsafe fn screen_write_clearcharacter(ctx: *mut screen_write_ctx, nx: u32, bg: u32) {
+    unsafe { with_writer(ctx, |w| w.clear_character(nx, bg)) }
+}
+
+/// Insert ny lines.
+pub unsafe fn screen_write_insertline(ctx: *mut screen_write_ctx, ny: u32, bg: u32) {
+    unsafe { with_writer(ctx, |w| w.insert_line(ny, bg)) }
+}
+
+/// Delete ny lines.
+pub unsafe fn screen_write_deleteline(ctx: *mut screen_write_ctx, ny: u32, bg: u32) {
+    unsafe { with_writer(ctx, |w| w.delete_line(ny, bg)) }
+}
+
+/// Reverse index (up with scroll).
+pub unsafe fn screen_write_reverseindex(ctx: *mut screen_write_ctx, bg: u32) {
+    unsafe { with_writer(ctx, |w| w.reverse_index(bg)) }
+}
+
+/// Set scroll region.
+pub unsafe fn screen_write_scrollregion(ctx: *mut screen_write_ctx, rupper: u32, rlower: u32) {
+    unsafe { with_writer(ctx, |w| w.scroll_region(rupper, rlower)) }
+}
+
+/// Scroll down.
+pub unsafe fn screen_write_scrolldown(ctx: *mut screen_write_ctx, lines: u32, bg: u32) {
+    unsafe { with_writer(ctx, |w| w.scroll_down(lines, bg)) }
+}
+
+/// Force a full redraw.
+#[expect(
+    clippy::redundant_closure_for_method_calls,
+    reason = "the method needs one writer lifetime, the closure takes any"
+)]
+pub unsafe fn screen_write_fullredraw(ctx: *mut screen_write_ctx) {
+    unsafe { with_writer(ctx, |w| w.full_redraw()) }
+}
+
+/// Set a mode.
+pub unsafe fn screen_write_mode_set(ctx: *mut screen_write_ctx, mode: mode_flag) {
+    unsafe { with_writer(ctx, |w| w.mode_set(mode)) }
+}
+
+/// Clear a mode.
+pub unsafe fn screen_write_mode_clear(ctx: *mut screen_write_ctx, mode: mode_flag) {
+    unsafe { with_writer(ctx, |w| w.mode_clear(mode)) }
+}
+
+/// Turn alternate screen on. `gc` may be null.
+pub unsafe fn screen_write_alternateon(ctx: *mut screen_write_ctx, gc: *mut GridCell, cursor: i32) {
+    unsafe { with_writer(ctx, |w| w.alternate(true, gc.as_mut(), cursor != 0)) }
+}
+
+/// Turn alternate screen off. `gc` may be null.
+pub unsafe fn screen_write_alternateoff(ctx: *mut screen_write_ctx, gc: *mut GridCell, cursor: i32) {
+    unsafe { with_writer(ctx, |w| w.alternate(false, gc.as_mut(), cursor != 0)) }
+}
+
+/// Reset screen state.
+pub unsafe fn screen_write_reset(ctx: *mut screen_write_ctx) {
+    unsafe {
+        let extended_keys = options_get_number_(GLOBAL_OPTIONS, "extended-keys") == 2;
+        with_writer(ctx, |w| w.reset(extended_keys));
+    }
+}
+
+/// Set external clipboard. `flags` is a C string naming the clipboard.
+pub unsafe fn screen_write_setselection(
+    ctx: *mut screen_write_ctx,
+    flags: *const u8,
+    str: *mut u8,
+    len: u32,
+) {
+    unsafe {
+        let flags = CStr::from_ptr(flags.cast());
+        let data = std::slice::from_raw_parts(str, len as usize);
+        with_writer(ctx, |w| w.set_selection(flags, data));
+    }
+}
+
+/// Write unmodified string.
+pub unsafe fn screen_write_rawstring(
+    ctx: *mut screen_write_ctx,
+    str: *mut u8,
+    len: u32,
+    allow_invisible_panes: i32,
+) {
+    unsafe {
+        let data = std::slice::from_raw_parts(str, len as usize);
+        with_writer(ctx, |w| w.raw_string(data, allow_invisible_panes != 0));
+    }
 }

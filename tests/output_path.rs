@@ -341,6 +341,12 @@ fn byte_cases() -> Vec<ByteCase> {
         .collect::<Vec<_>>()
         .join("\r\n")
         .into_bytes();
+    // Enough for some history, and still one read.
+    let rows: Vec<u8> = (0..45)
+        .map(|i| format!("row {i}"))
+        .collect::<Vec<_>>()
+        .join("\r\n")
+        .into_bytes();
     let wide = "\u{4e2d}\u{6587}".repeat(50)
         + "e\u{301}x\u{2764}\u{fe0f}y\u{1f1e9}\u{1f1ea}z\u{1f468}\u{200d}\u{1f469}";
     let moves = concat!(
@@ -477,7 +483,7 @@ fn byte_cases() -> Vec<ByteCase> {
         vec!["send-keys", "-X", "begin-selection"],
         vec!["send-keys", "-X", "-N", "3", "cursor-down"],
         vec!["send-keys", "-X", "end-of-line"],
-        vec!["send-keys", "-X", "search-forward", "line 4"],
+        vec!["send-keys", "-X", "search-forward", "row 4"],
         vec!["send-keys", "-X", "-N", "30", "scroll-down"],
         vec!["send-keys", "-X", "history-bottom"],
         vec!["send-keys", "-X", "page-up"],
@@ -525,8 +531,8 @@ fn byte_cases() -> Vec<ByteCase> {
         ),
         after("menu", vec![], &short, menu),
         after("tree", split(), &short, tree),
-        after("copy", vec![], &numbered, copy.clone()),
-        after("split-copy", split(), &numbered, copy),
+        after("copy", vec![], &rows, copy.clone()),
+        after("split-copy", split(), &rows, copy),
         after("message", vec![], &short, message),
         case("text", vec![], &numbered, (80, 24), false),
         case("wide", vec![], &wide.into_bytes(), (80, 24), false),

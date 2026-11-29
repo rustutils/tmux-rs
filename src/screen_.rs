@@ -201,14 +201,18 @@ pub unsafe fn screen_free(s: *mut screen) {
 
 /// Reset tabs to default, eight spaces apart.
 pub unsafe fn screen_reset_tabs(s: *mut screen) {
-    unsafe {
-        (*s).tabs = Some(Rc::new(RefCell::new(BitStr::new(screen_size_x(s)))));
+    unsafe { (*s).reset_tabs() }
+}
 
-        let mut i = 8;
-        while i < screen_size_x(s) {
-            (*s).tabs.as_ref().unwrap().borrow_mut().bit_set(i);
-            i += 8;
+impl screen {
+    /// Sets a tab stop every eight columns, as a new screen has them.
+    pub fn reset_tabs(&mut self) {
+        let sx = self.grid.sx;
+        let mut tabs = BitStr::new(sx);
+        for i in (8..sx).step_by(8) {
+            tabs.bit_set(i);
         }
+        self.tabs = Some(Rc::new(RefCell::new(tabs)));
     }
 }
 
