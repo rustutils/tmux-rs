@@ -1,22 +1,31 @@
-//! The safe screen writer (proof D): the part of screen-write.c that
-//! changes a screen for text, wide and combined characters, cursor
-//! moves, erases, line feeds and scrolling, and says what a terminal
-//! must do to show each change.
+//! The safe screen writer: what screen-write.c does to a screen, and
+//! what a terminal must do to show each change.
 //!
 //! A [`ScreenWriter`] is a view of split borrows: the screen it changes
 //! (`&mut screen`), the writer's own state between operations
 //! ([`WriterState`], kept in `screen_write_ctx` by the C-shaped callers),
 //! and a [`WriterSink`] that does what the writer cannot: draw on the
 //! clients' terminals, mark the pane for a redraw, arm the window's
-//! offset timer, read options and the time, and look after sixel
-//! images. Each operation changes the screen first and then hands the
-//! sink a [`TtyCmd`] with the screen lent read-only, because the
-//! terminal side may redraw lines from the screen as it is after the
-//! change (`tty_draw_pane`). That is C's order, so the terminal sees the
-//! same bytes.
+//! offset timer, switch to the alternate screen, read options and the
+//! time, and look after sixel images. Each operation changes the screen
+//! first and then hands the sink a [`TtyCmd`] with the screen lent
+//! read-only, because the terminal side may redraw lines from the
+//! screen as it is after the change (`tty_draw_pane`). That is C's
+//! order, so the terminal sees the same bytes.
 //!
-//! Plain ASCII is collected per line ([`CollectLine`]) and written in
-//! runs when something flushes it, as `screen_write_collect_*` does.
+//! This file has text, wide and combined characters, cursor moves,
+//! erases, line feeds, scrolling up and the collect lists: plain ASCII
+//! is collected per line ([`CollectLine`]) and written in runs when
+//! something flushes it, as `screen_write_collect_*` does. `edit.rs` has
+//! the operations that edit in place (insert, delete, scroll down, the
+//! region, modes, the alternate screen, images) and `draw.rs` what tmux
+//! draws on its own screens (strings, boxes, menus, copies).
+//!
+//! Before an operation draws it asks [`ScreenWriter::should_draw_lines`]
+//! (tmux 3.8): nothing is drawn while the pane waits for a redraw
+//! anyway, and during synchronized output (`MODE_SYNC`, DECSET 2026) the
+//! rows are marked dirty and drawn when the mode ends.
+//!
 //! `screen_write.rs` is the adapter: its functions keep their C names and
 //! signatures and build a writer for one call (`with_writer`), with a
 //! sink (`CtxSink`) that fills a `tty_ctx` and calls `tty_write`.
