@@ -148,12 +148,6 @@ pub struct TtyPos {
     pub sx: u32,
     /// Screen height.
     pub sy: u32,
-    /// Whether a cell drawn with this position leaves the terminal's
-    /// cursor unknown: when this command started the synchronized update
-    /// for a pane that is not the active one. That is tmux 3.5a's
-    /// behaviour (it read the number the start left behind), 3.8 does
-    /// not have it.
-    pub invalidate: bool,
 }
 
 /// What a terminal must do to show a change (the `tty_cmd_*` functions and
@@ -226,8 +220,8 @@ pub enum ImageOp {
 pub trait WriterSink {
     /// Start a synchronized update on the terminals that show this screen
     /// (the first `screen_write_initctx` of a writer). `sync` is whether
-    /// the command moves the cursor. Returns [`TtyPos::invalidate`].
-    fn sync_start(&mut self, pos: &TtyPos, sync: bool, s: &screen) -> bool;
+    /// the command moves the cursor.
+    fn sync_start(&mut self, pos: &TtyPos, sync: bool, s: &screen);
     /// Show a change on the terminals. `s` is the screen after it.
     fn write(&mut self, pos: &TtyPos, cmd: TtyCmd<'_>, s: &screen);
     /// The cursor moved (a pane arms its window's offset timer).
@@ -313,9 +307,9 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
     /// (`screen_write_initctx`). The first one starts a synchronized
     /// update.
     pub fn init_ctx(&mut self, sync: bool) -> TtyPos {
-        let mut pos = self.position();
+        let pos = self.position();
         if !self.st.synced {
-            pos.invalidate = self.sink.sync_start(&pos, sync, self.s);
+            self.sink.sync_start(&pos, sync, self.s);
             self.st.synced = true;
         }
         pos
@@ -331,7 +325,6 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
             orlower: self.s.rlower,
             sx: self.sx(),
             sy: self.sy(),
-            invalidate: false,
         }
     }
 
@@ -1155,7 +1148,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
                     &pos,
                     TtyCmd::Cell {
                         cell: &tmp_gc,
-                        invalidate: pos.invalidate,
+                        invalidate: false,
                     },
                 );
             } else {
@@ -1163,7 +1156,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
                     &pos,
                     TtyCmd::Cell {
                         cell: gc,
-                        invalidate: pos.invalidate,
+                        invalidate: false,
                     },
                 );
             }
@@ -1328,9 +1321,8 @@ pub(crate) mod testing {
     }
 
     impl WriterSink for Recorder {
-        fn sync_start(&mut self, _pos: &TtyPos, sync: bool, _s: &screen) -> bool {
+        fn sync_start(&mut self, _pos: &TtyPos, sync: bool, _s: &screen) {
             self.recs.push(Rec::Sync { sync });
-            true
         }
 
         fn write(&mut self, pos: &TtyPos, cmd: TtyCmd<'_>, _s: &screen) {
@@ -1585,7 +1577,7 @@ mod tests {
                 Rec::Cell {
                     at: (0, 0),
                     text: "\u{4e2d}".as_bytes().to_vec(),
-                    invalidate: true
+                    invalidate: false
                 },
                 Rec::Cells {
                     at: (2, 0),

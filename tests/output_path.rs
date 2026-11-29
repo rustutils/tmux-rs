@@ -502,7 +502,14 @@ fn byte_cases() -> Vec<ByteCase> {
             "typed",
         ],
     ];
+    // The printing pane is not the active one.
+    let inactive = || vec![vec!["split-window", "-h", "-l", "30", "sleep 1000"]];
+    let wide_short = "a\u{4e2d}b\u{6587}c e\u{301}x\u{1f1e9}\u{1f1ea}z\r\nnext"
+        .as_bytes()
+        .to_vec();
     vec![
+        case("inactive-wide", inactive(), &wide_short, (80, 24), false),
+        case("inactive-moves", inactive(), &moves, (80, 24), false),
         case("edit", vec![], &edit, (80, 24), false),
         case("split-edit", split(), &edit, (80, 24), false),
         case("bigger-edit", vec![], &edit, (60, 15), false),
@@ -595,6 +602,51 @@ fn bytes_match_base_build() {
         }
     }
     assert!(failed.is_empty(), "differ: {failed:?}");
+}
+
+/// Runs one case of the byte comparison on tmux 3.8 and on this build
+/// and wants the same bytes at the client. Only cases where tmux-rs
+/// writes exactly what 3.8 writes can be listed below. The others
+/// differ in ways not ported yet (3.8's redraw of split panes, its
+/// insert and delete, modes and popups).
+fn bytes_like_3_8(name: &str) {
+    let case = byte_cases()
+        .into_iter()
+        .find(|case| case.name == name)
+        .expect("a case of this name");
+    let want = without_times(client_bytes(Path::new("/usr/bin/tmux"), &case));
+    let got = without_times(client_bytes(&harness::server_bin(), &case));
+    assert!(
+        want == got,
+        "{name} differs\n3.8:  {}\nthis: {}",
+        want.escape_ascii(),
+        got.escape_ascii()
+    );
+}
+
+macro_rules! like_3_8 {
+    ($($test:ident => $case:literal,)*) => {
+        $(
+            #[test]
+            fn $test() {
+                bytes_like_3_8($case);
+            }
+        )*
+    };
+}
+
+like_3_8! {
+    bytes_of_text_like_3_8 => "text",
+    bytes_of_wide_characters_like_3_8 => "wide",
+    bytes_of_moves_like_3_8 => "moves",
+    bytes_of_a_region_like_3_8 => "region",
+    bytes_of_scrolling_like_3_8 => "scroll",
+    bytes_of_the_alternate_screen_like_3_8 => "alternate",
+    bytes_of_the_status_line_like_3_8 => "status",
+    bytes_of_moves_in_a_split_like_3_8 => "split-moves",
+    bytes_of_moves_in_a_bigger_window_like_3_8 => "bigger-moves",
+    bytes_of_wide_characters_in_an_inactive_pane_like_3_8 => "inactive-wide",
+    bytes_of_moves_in_an_inactive_pane_like_3_8 => "inactive-moves",
 }
 
 /// Starts a server whose pane cats `first`, waits for the returned file

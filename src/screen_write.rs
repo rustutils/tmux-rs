@@ -135,15 +135,12 @@ impl CtxSink {
         }
     }
 
-    /// Starts the synchronized update in a filled `ttyctx` and returns
-    /// whether a cell drawn with this command leaves the terminal's
-    /// cursor unknown (tmux 3.5a: for a pane that is not the active one,
-    /// and for the active one when the command moves the cursor).
+    /// Starts the synchronized update in a filled `ttyctx`.
     ///
     /// # Safety
     ///
     /// As for [`CtxSink::fill`], and `ttyctx` must have been filled.
-    unsafe fn sync(&self, ttyctx: *mut tty_ctx, sync: bool) -> bool {
+    unsafe fn sync(&self, ttyctx: *mut tty_ctx, sync: bool) {
         unsafe {
             // For the active pane or for an overlay (no pane), we want to
             // only use synchronized updates if requested (commands that
@@ -154,26 +151,28 @@ impl CtxSink {
                 let mut flags = tty_ctx_flags::OVERLAY_SYNC;
                 flags.set(tty_ctx_flags::SYNC, sync);
                 flags
-            } else if sync || wp != window_active_pane(window_pane_window(wp)) {
+            } else if sync
+                || wp != window_active_pane(window_pane_window(wp))
+                || !std::ptr::eq((*wp).screen, &raw const (*wp).term.base)
+            {
                 tty_ctx_flags::SYNC
             } else {
                 tty_ctx_flags::empty()
             };
             (*ttyctx).flags |= flags;
             tty_write(tty_cmd_syncstart, ttyctx);
-            flags == tty_ctx_flags::SYNC
         }
     }
 }
 
 impl WriterSink for CtxSink {
-    fn sync_start(&mut self, pos: &TtyPos, sync: bool, s: &screen) -> bool {
+    fn sync_start(&mut self, pos: &TtyPos, sync: bool, s: &screen) {
         // SAFETY: tty_ctx is plain data that C memsets. The context is local, the screen borrowed for the call,
         // and the pane and callback argument valid as `CtxSink::of` asks.
         unsafe {
             let mut ttyctx: tty_ctx = zeroed();
             self.fill(pos, &raw mut ttyctx, s);
-            self.sync(&raw mut ttyctx, sync)
+            self.sync(&raw mut ttyctx, sync);
         }
     }
 

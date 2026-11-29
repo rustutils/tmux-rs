@@ -35,6 +35,10 @@
 - Styles accept 3.8's `range=control|N` (N from 0 to 9). Clicks on such a
   range do nothing yet, 3.8's `Control0` to `Control9` mouse keys are not
   ported.
+- A combining character that makes the one before it wide is drawn as in
+  tmux 3.8: the terminal's cursor is placed again before and after it.
+  The first character drawn in a pane that is not the active one no longer
+  does that. A pane in a mode always draws in a synchronized update.
 
 ### Fixes
 
