@@ -1404,3 +1404,32 @@ fn search_forward_emacs_with_history() {
         "6 4 37"
     );
 }
+
+/// A pane that printed `text` (for printf) in copy mode after
+/// `previous-prompt`: the line the cursor is on.
+fn line_after_previous_prompt(text: &str) -> String {
+    let mut tmux = TmuxTestHarness::new();
+    let command = format!("sh -c 'printf \"{text}\"; exec sleep 1000'");
+    tmux.new_session()
+        .args(["-x", "40", "-y", "10", &command])
+        .run()
+        .assert_success();
+    tmux.wait_for("#{cursor_y}", |v| v.trim() == "4", Duration::from_secs(5));
+    for args in [&["copy-mode"][..], &["send-keys", "-X", "previous-prompt"]] {
+        tmux.cmd().args(args).run().assert_success();
+    }
+    tmux.query("#{copy_cursor_y} #{copy_cursor_line}")
+        .trim()
+        .to_string()
+}
+
+/// previous-prompt moves to the line a shell marked as a prompt (OSC
+/// 133 A). Going up was an addition that wraps in C and stopped debug
+/// builds.
+#[test]
+fn previous_prompt_finds_the_marked_line() {
+    assert_eq!(
+        line_after_previous_prompt(r"one\ntwo\n\033]133;A\007prompt\nthree\n"),
+        "2 prompt"
+    );
+}
