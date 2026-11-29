@@ -667,8 +667,10 @@ impl Grid {
     /// Mark the cell at `(px, py)` as padding, the continuation half of a
     /// wide (double-width) character. Padding cells are skipped by cursor
     /// movement, selection, and string extraction.
-    pub fn set_padding(&mut self, px: u32, py: u32) {
-        self.set_cell(px, py, &GRID_PADDING_CELL)
+    pub fn set_padding(&mut self, px: u32, py: u32, bg: i32) {
+        let mut gc = GRID_PADDING_CELL;
+        gc.bg = bg;
+        self.set_cell(px, py, &gc);
     }
 
     /// Write a run of ASCII bytes starting at `(px, py)`, each with style
@@ -1290,8 +1292,8 @@ impl Grid {
     }
 
     /// Mark a cell in the visible area as padding (following a wide char).
-    pub fn view_set_padding(&mut self, px: u32, py: u32) {
-        self.set_padding(px, self.hsize + py);
+    pub fn view_set_padding(&mut self, px: u32, py: u32, bg: i32) {
+        self.set_padding(px, self.hsize + py, bg);
     }
 
     /// Set a run of cells in the visible area starting at (px, py).
@@ -2547,7 +2549,7 @@ mod tests {
         let mut gd = Grid::new(80, 24, 0);
         let wide = make_wide_cell();
         gd.set_cell(0, 0, &wide);
-        gd.set_padding(1, 0);
+        gd.set_padding(1, 0, 8);
 
         let gc: GridCell = gd.get_cell(1, 0);
         assert!(gc.flags.intersects(GridFlag::PADDING));
@@ -3035,7 +3037,7 @@ mod tests {
         let mut gd = Grid::new(80, 24, 0);
         let wide = make_wide_cell();
         gd.set_cell(0, 0, &wide);
-        gd.set_padding(1, 0);
+        gd.set_padding(1, 0, 8);
         let ascii = make_cell(b'!', 8, 8);
         gd.set_cell(2, 0, &ascii);
 

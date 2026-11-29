@@ -556,7 +556,44 @@ fn byte_cases() -> Vec<ByteCase> {
     )
     .as_bytes()
     .to_vec();
+    // Wide characters with a background, broken up by text written
+    // over part of them: a run that starts inside one, a run that ends
+    // inside one, single cells and a wide character over two halves.
+    let overwrite = concat!(
+        "\x1b[2J\x1b[H\x1b[44m\u{4e2d}\u{6587}\u{4e2d}\u{6587}\x1b[0m abc\x1b[1;2Hxy\x1b[1;6H\x1b[41mZ\x1b[0m",
+        "\r\n\x1b[42m\u{4e2d}\u{6587}\u{5b57}\x1b[0m\x1b[2;2H\x1b[45m\u{97f3}\x1b[0m",
+        "\r\n\x1b[43m\u{4e2d}\u{6587}\x1b[0m\x1b[3;1Habc",
+        "\r\n\x1b[46m\u{4e2d}\u{6587}\u{5b57}\x1b[0m\x1b[4;4He\u{301}\x1b[4;2H \r\nend",
+    )
+    .as_bytes()
+    .to_vec();
+    // Only runs of text over wide characters, which are not followed by
+    // a redraw of the line (3.8 draws a line differently).
+    let overwrite_runs = concat!(
+        "\x1b[2J\x1b[H\x1b[44m\u{4e2d}\u{6587}\u{4e2d}\u{6587}\x1b[0m abc\x1b[1;2Hxy\x1b[1;6H\x1b[41mZZ\x1b[0m",
+        "\r\n\x1b[43m\u{4e2d}\u{6587}\x1b[42m\u{5b57}\x1b[0m\x1b[2;1Habc\x1b[2;6H!",
+        "\r\n\x1b[45m\u{4e2d}\x1b[46m\u{6587}\x1b[0m\x1b[3;2Hmid\r\nend",
+    )
+    .as_bytes()
+    .to_vec();
     vec![
+        case("overwrite-runs", vec![], &overwrite_runs, (80, 24), false),
+        case(
+            "inactive-overwrite-runs",
+            inactive(),
+            &overwrite_runs,
+            (80, 24),
+            false,
+        ),
+        case("overwrite", vec![], &overwrite, (80, 24), false),
+        case("split-overwrite", split(), &overwrite, (80, 24), false),
+        case(
+            "inactive-overwrite",
+            inactive(),
+            &overwrite,
+            (80, 24),
+            false,
+        ),
         case("sync", vec![], &sync, (80, 24), false),
         case("split-sync", split(), &sync, (80, 24), false),
         case("inactive-sync", inactive(), &sync, (80, 24), false),
@@ -700,6 +737,8 @@ like_3_8! {
     bytes_of_moves_in_a_bigger_window_like_3_8 => "bigger-moves",
     bytes_of_wide_characters_in_an_inactive_pane_like_3_8 => "inactive-wide",
     bytes_of_moves_in_an_inactive_pane_like_3_8 => "inactive-moves",
+    bytes_of_text_over_wide_characters_like_3_8 => "overwrite-runs",
+    bytes_of_text_over_wide_characters_in_an_inactive_pane_like_3_8 => "inactive-overwrite-runs",
 }
 
 /// Starts a server whose pane cats `first`, waits for the returned file

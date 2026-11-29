@@ -243,6 +243,8 @@ pub trait WriterSink {
     fn cursor_moved(&mut self);
     /// The pane must be redrawn (nothing without a pane).
     fn redraw(&mut self);
+    /// Whether the screen is a pane's.
+    fn has_pane(&self) -> bool;
     /// Whether drawing is off for the pane: it waits for a redraw or its
     /// output is dropped (`PANE_REDRAW`, `PANE_DROP`). False without a
     /// pane.
@@ -1053,22 +1055,30 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         ci.wrapped = wrapped;
         self.insert_item(cy, before, ci);
 
+        // A wide character the run starts inside is broken up: its cells
+        // become blanks that keep their background, and are cleared on
+        // the terminal too.
+        let (mut bx, mut bnx) = (0, 0);
         if cx != 0 {
             let mut xx = cx;
-            let mut gc;
-            loop {
+            let mut gc = ZERO_CELL;
+            while xx > 0 {
                 gc = self.s.grid.view_get_cell(xx, cy);
                 if !gc.flags.intersects(GridFlag::PADDING) {
                     break;
                 }
-                self.s.grid.view_set_cell(xx, cy, &GRID_DEFAULT_CELL);
+                self.clear_cell(xx, cy);
                 xx -= 1;
-                if xx == 0 {
-                    break;
-                }
             }
-            if gc.data.width > 1 {
-                self.s.grid.view_set_cell(xx, cy, &GRID_DEFAULT_CELL);
+            if xx != cx {
+                if xx == 0 {
+                    gc = self.s.grid.view_get_cell(0, cy);
+                }
+                if gc.data.width > 1 || gc.flags.intersects(GridFlag::PADDING) {
+                    self.clear_cell(xx, cy);
+                }
+                bx = xx;
+                bnx = cx - xx;
             }
         }
 
@@ -1088,15 +1098,64 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
             &ci.gc,
             &line.data[ci.x as usize..(ci.x + ci.used) as usize],
         );
+        if bnx != 0 {
+            self.insert_clears(bx, bnx);
+        }
         self.set_cursor(Some(cx + ci.used), None);
 
-        for xx in self.s.cx..sx {
+        // The same for a wide character the run ends inside.
+        let start = self.s.cx;
+        let mut xx = start;
+        while xx < sx {
             let gc = self.s.grid.view_get_cell(xx, cy);
             if !gc.flags.intersects(GridFlag::PADDING) {
                 break;
             }
-            self.s.grid.view_set_cell(xx, cy, &GRID_DEFAULT_CELL);
+            self.clear_cell(xx, cy);
+            xx += 1;
         }
+        if xx != start {
+            self.insert_clears(start, xx - start);
+        }
+    }
+
+    /// Makes a cell of a wide character that is being broken up a blank
+    /// that keeps its background (`screen_write_clear_cell`).
+    fn clear_cell(&mut self, px: u32, py: u32) {
+        let mut gc = GRID_DEFAULT_CELL;
+        gc.bg = self.s.grid.view_get_cell(px, py).bg;
+        self.s.grid.view_set_cell(px, py, &gc);
+    }
+
+    /// Collects a clear of `nx` cells from `px` on the cursor's row
+    /// (`screen_write_collect_insert_clear`).
+    fn collect_insert_clear(&mut self, px: u32, nx: u32, bg: u32) {
+        if nx != 0 {
+            let cy = self.s.cy;
+            let before = self.collect_trim(cy, px, nx, &mut false);
+            let ci = self.clear_item(px, nx, bg);
+            self.insert_item(cy, before, ci);
+        }
+    }
+
+    /// Collects clears for `nx` cells from `px` on the cursor's row that
+    /// are already blank in the grid, one per run of the same background
+    /// (`screen_write_insert_clears`).
+    fn insert_clears(&mut self, px: u32, nx: u32) {
+        let cy = self.s.cy;
+        let mut start = px;
+        let mut bg = 8;
+        for xx in px..px + nx {
+            let cell_bg = self.s.grid.view_get_cell(xx, cy).bg;
+            if xx == start {
+                bg = cell_bg;
+            } else if cell_bg != bg {
+                self.collect_insert_clear(start, xx - start, bg as u32);
+                start = xx;
+                bg = cell_bg;
+            }
+        }
+        self.collect_insert_clear(start, px + nx - start, bg as u32);
     }
 
     /// Adds a character to the run being collected, or writes it as a
@@ -1154,6 +1213,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         let (sx, sy) = (self.sx(), self.sy());
         let width = u32::from(gc.data.width);
         let mut skip = true;
+        let mut redraw = false;
 
         // Ignore padding cells.
         if gc.flags.intersects(GridFlag::PADDING) {
@@ -1188,7 +1248,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         if wrap && self.s.cx > sx.wrapping_sub(width) {
             self.linefeed(true, 8);
             self.set_cursor(Some(0), None);
-            self.collect_flush(true, "screen_write_cell");
+            self.collect_flush(false, "screen_write_cell");
         }
 
         // Sanity check cursor position.
@@ -1203,6 +1263,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         if self.s.grid.line(line).flags.intersects(GridLineFlag::EXTENDED) {
             let now_gc = self.s.grid.view_get_cell(cx, cy);
             if self.overwrite(&now_gc, width) {
+                redraw = true;
                 skip = false;
             }
         }
@@ -1210,7 +1271,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         // If the new character is UTF-8 wide, fill in padding cells. Have
         // already ensured there is enough room.
         for xx in (cx + 1)..(cx + width) {
-            self.s.grid.view_set_padding(xx, cy);
+            self.s.grid.view_set_padding(xx, cy, gc.bg);
             skip = false;
         }
 
@@ -1271,8 +1332,19 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
             }
         }
 
+        // If not writing, done now.
+        if skip || !self.should_draw_line(self.s.cy) {
+            return;
+        }
+
+        // A wide character was broken up: draw the whole line again.
+        if redraw && self.sink.has_pane() {
+            self.redraw_line(&pos, self.s.cy);
+            return;
+        }
+
         // Write to the screen.
-        if !skip && self.should_draw_line(self.s.cy) {
+        {
             if selected {
                 screen_selected_cell(self.s, &mut tmp_gc, gc);
                 self.write(
@@ -1338,7 +1410,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         }
         self.s.grid.view_set_cell(cx - n, cy, &last);
         if widen {
-            self.s.grid.view_set_padding(cx - 1, cy);
+            self.s.grid.view_set_padding(cx - 1, cy, last.bg);
         }
 
         // Redraw the combined cell. If forcing the cell to width 2, reset the
@@ -1382,11 +1454,11 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
                 if !tmp_gc.flags.intersects(GridFlag::PADDING) {
                     break;
                 }
-                self.s.grid.view_set_cell(xx, cy, &GRID_DEFAULT_CELL);
+                self.clear_cell(xx, cy);
             }
 
             // Overwrite the character at the start of this padding.
-            self.s.grid.view_set_cell(xx, cy, &GRID_DEFAULT_CELL);
+            self.clear_cell(xx, cy);
             done = true;
         }
 
@@ -1403,7 +1475,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
                 if !tmp_gc.flags.intersects(GridFlag::PADDING) {
                     break;
                 }
-                self.s.grid.view_set_cell(xx, cy, &GRID_DEFAULT_CELL);
+                self.clear_cell(xx, cy);
                 done = true;
             }
         }
@@ -1452,6 +1524,8 @@ pub(crate) mod testing {
         pub(crate) moves: usize,
         /// The size in cells of the image being written.
         pub(crate) image: Option<(u32, u32)>,
+        /// Whether the screen is a pane's.
+        pub(crate) pane: bool,
         /// Whether drawing is off (a pane waiting for a redraw).
         pub(crate) stopped: bool,
         /// The rows marked during synchronized output.
@@ -1510,6 +1584,10 @@ pub(crate) mod testing {
         }
 
         fn redraw(&mut self) {}
+
+        fn has_pane(&self) -> bool {
+            self.pane
+        }
 
         fn draw_stopped(&mut self) -> bool {
             self.stopped
@@ -1740,6 +1818,53 @@ mod tests {
         );
         assert_eq!(row(&s, 0), "\u{4e2d}e\u{301}");
         assert_eq!(s.cx, 3);
+    }
+
+    #[test]
+    fn a_run_over_wide_characters_clears_their_halves_in_their_colours() {
+        let mut s = screen(10, 1);
+        let mut st = WriterState::new();
+        let mut sink = Recorder::default();
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+
+        // Two wide characters with different backgrounds, then "x" over
+        // the second half of the first and the first half of the second.
+        let mut a = cell("\u{4e2d}".as_bytes(), 2);
+        a.bg = 4;
+        let mut b = cell("\u{6587}".as_bytes(), 2);
+        b.bg = 2;
+        w.cell(&a);
+        w.cell(&b);
+        w.set_cursor(Some(1), Some(0));
+        w.collect_add(&cell(b"x", 1));
+        w.collect_add(&cell(b"y", 1));
+        w.collect_end();
+        w.collect_flush(false, "test");
+
+        // The halves left over are blanks in their old colours.
+        let bg = |x| s.grid.view_get_cell(x, 0).bg;
+        assert_eq!(row(&s, 0), " xy");
+        assert_eq!((bg(0), bg(1), bg(2), bg(3)), (4, 8, 8, 2));
+        assert_eq!(
+            sink.recs[3..],
+            [
+                Rec::Clear {
+                    at: (0, 0),
+                    n: 1,
+                    bg: 4
+                },
+                Rec::Cells {
+                    at: (1, 0),
+                    text: b"xy".to_vec(),
+                    wrapped: false
+                },
+                Rec::Clear {
+                    at: (3, 0),
+                    n: 1,
+                    bg: 2
+                },
+            ]
+        );
     }
 
     #[test]

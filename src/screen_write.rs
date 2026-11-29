@@ -308,6 +308,10 @@ impl WriterSink for CtxSink {
         }
     }
 
+    fn has_pane(&self) -> bool {
+        !self.pane().is_null()
+    }
+
     fn draw_stopped(&mut self) -> bool {
         let wp = self.pane();
         if wp.is_null() {
