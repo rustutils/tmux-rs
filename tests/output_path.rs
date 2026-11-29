@@ -658,7 +658,9 @@ fn bytes_match_base_build() {
 
 /// Runs one case of the byte comparison on tmux 3.8 and on this build
 /// and wants the same bytes at the client. Only cases where tmux-rs
-/// writes exactly what 3.8 writes can be listed below. The others
+/// writes exactly what 3.8 writes can be listed below, and only cases
+/// whose input arrives in one read (the long text case does not, and
+/// 3.8 does not even agree with itself there). The others
 /// differ in ways not ported yet (3.8's redraw of lines and split
 /// panes, its insert and delete, modes and popups).
 fn bytes_like_3_8(name: &str) {
@@ -688,7 +690,6 @@ macro_rules! like_3_8 {
 }
 
 like_3_8! {
-    bytes_of_text_like_3_8 => "text",
     bytes_of_wide_characters_like_3_8 => "wide",
     bytes_of_moves_like_3_8 => "moves",
     bytes_of_a_region_like_3_8 => "region",
