@@ -646,7 +646,13 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         #[cfg(feature = "sixel")]
         self.image(ImageOp::CheckLine { py: cy, ny: 1 });
 
+        // The line stays the start of a prompt or of a command's output
+        // (OSC 133): a shell clears its prompt line to draw it again.
+        let line = self.s.grid.hsize + cy;
+        let marks = self.s.grid.line(line).flags
+            & (GridLineFlag::START_PROMPT | GridLineFlag::START_OUTPUT);
         self.s.grid.view_clear(0, cy, sx, 1, bg);
+        self.s.grid.get_line(line).flags |= marks;
 
         self.collect_clear(cy, 1);
         let ci = self.clear_item(0, sx, bg);

@@ -1433,3 +1433,13 @@ fn previous_prompt_finds_the_marked_line() {
         "2 prompt"
     );
 }
+
+/// A shell that clears its prompt line and draws it again (EL 2) does
+/// not lose the prompt mark, as in tmux 3.8.
+#[test]
+fn a_cleared_line_stays_a_prompt() {
+    assert_eq!(
+        line_after_previous_prompt(r"one\ntwo\n\033]133;A\007prompt\033[2K\rredrawn\nthree\n"),
+        "2 redrawn"
+    );
+}

@@ -47,6 +47,9 @@
 - The `variation-selector-always-wide` server option of tmux 3.8, on by
   default. Turned off, variation selector 16 no longer makes the character
   before it two columns wide.
+- A line a shell marked as a prompt or as the start of output (OSC 133)
+  keeps the mark when the line is cleared, so `previous-prompt` and
+  `next-prompt` still find a prompt the shell drew again.
 - A combining character that makes the one before it wide is drawn as in
   tmux 3.8: the terminal's cursor is placed again before and after it.
   The first character drawn in a pane that is not the active one no longer
