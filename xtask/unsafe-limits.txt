@@ -96,7 +96,7 @@
 36 src/events/mod.rs
 60 src/file.rs
 432 src/format.rs
-7 src/format_draw_.rs
+8 src/format_draw_.rs
 58 src/format_env.rs
 22 src/hook_monitor.rs
 12 src/hooks.rs
@@ -131,7 +131,7 @@
 21 src/resize.rs
 73 src/screen_.rs
 38 src/screen_redraw.rs
-125 src/screen_write.rs
+122 src/screen_write.rs
 38 src/server.rs
 19 src/server_acl/mod.rs
 130 src/server_client.rs

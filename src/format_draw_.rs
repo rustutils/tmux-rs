@@ -19,7 +19,9 @@
 //! screen, and writes what it returns with `screen_write`: the fill, the
 //! runs of cells at their columns, and the ranges.
 
-use tmux_format::draw::{self, Align, DefaultType, DrawHost, List, RangeType, Style};
+use tmux_format::draw::{self, Align, DefaultType, DrawHost, Drawn, List, RangeType, Style};
+
+use crate::screen_write::with_writer;
 
 use crate::*;
 
@@ -193,10 +195,8 @@ pub unsafe fn format_draw(
     // SAFETY: the caller passes a started context with a valid screen,
     // a valid base cell and null or valid ranges.
     unsafe {
-        let os = (*octx).s;
-        let (ocx, ocy) = ((*os).cx, (*os).cy);
         let mut host = ScreenHost {
-            hyperlinks: (*os).hyperlinks,
+            hyperlinks: (*(*octx).s).hyperlinks,
             logging: log_get_level() != 0,
         };
         let drawn = draw::draw(
@@ -208,25 +208,9 @@ pub unsafe fn format_draw(
             default_colours != 0,
         );
 
-        // Clear the available area.
-        if let Some(fill) = drawn.fill {
-            let mut gc = GRID_DEFAULT_CELL;
-            gc.bg = fill;
-            for _ in 0..available {
-                screen_write_putc(octx, &gc, b' ');
-            }
-        }
-
-        // Write each run where it goes, as screen_write_fast_copy writes
-        // cells: into the grid, from the cursor, without moving it. The
-        // column wraps as C's unsigned sum does and the move clamps it.
-        for put in &drawn.puts {
-            screen_write_cursormove(octx, ocx.wrapping_add(put.x) as i32, ocy as i32, 0);
-            let (cx, cy) = ((*os).cx, (*os).cy);
-            for (x, gc) in (cx..).zip(&put.cells) {
-                (*os).grid.view_set_cell(x, cy, gc);
-            }
-        }
+        // The fill, each run at its column, and the cursor back where it
+        // was.
+        with_writer(octx, |w| w.drawn(&drawn, available));
 
         if !srs.is_null() {
             (*srs).extend(drawn.ranges.iter().map(|r| style_range {
@@ -237,9 +221,25 @@ pub unsafe fn format_draw(
                 end: r.end,
             }));
         }
+    }
+}
 
-        // Restore the original cursor position.
-        screen_write_cursormove(octx, ocx as i32, ocy as i32, 0);
+/// The layout of `format_draw` without ranges, as a function of the base
+/// cell, the width and the expanded format, for a screen with these
+/// `hyperlinks`. The screen writer draws box titles and menu items with
+/// it.
+///
+/// # Safety
+/// The hyperlinks must stay valid while the returned function is used.
+pub(crate) unsafe fn format_drawer(
+    hyperlinks: Option<*mut hyperlinks>,
+) -> impl FnMut(&GridCell, u32, &str) -> Drawn {
+    let mut host = ScreenHost {
+        hyperlinks,
+        logging: log_get_level() != 0,
+    };
+    move |base, available, expanded| {
+        draw::draw(&mut host, base, available, expanded.as_bytes(), false, false)
     }
 }
 

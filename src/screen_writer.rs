@@ -23,7 +23,10 @@
 
 #![forbid(unsafe_code)]
 
+mod draw;
 mod edit;
+
+pub use draw::text_width;
 
 use tmux_utf8::Utf8Data;
 use tmux_utf8::combined::{Combine, utf8_combine};

@@ -15,8 +15,9 @@ use std::time::Duration;
 
 use crate::options_::options_get_number_;
 use crate::pane_terminal::PaneGeometry;
+use crate::format_draw_::format_drawer;
 use crate::screen_writer::{
-    ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, WriterState, make_collect_list,
+    ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, WriterState, make_collect_list, text_width,
 };
 use crate::*;
 
@@ -355,6 +356,21 @@ impl WriterSink for CtxSink {
     }
 }
 
+/// Puts the test process in a UTF-8 locale, which decoding characters
+/// (mbtowc) needs. The server does this when it starts.
+#[cfg(test)]
+pub(crate) fn test_utf8_locale() {
+    use crate::libc::{LC_CTYPE, setlocale};
+    // SAFETY: setlocale is called with valid C strings. Each test runs
+    // in its own process under nextest, and setting the same locale
+    // again from another thread changes nothing.
+    unsafe {
+        if setlocale(LC_CTYPE, c!("C.UTF-8")).is_null() {
+            setlocale(LC_CTYPE, c!("en_US.UTF-8"));
+        }
+    }
+}
+
 /// Runs `f` with a writer for `ctx`, for one call from C-shaped code.
 ///
 /// # Safety
@@ -373,11 +389,6 @@ pub(crate) unsafe fn with_writer<R>(
     }
 }
 
-/// Set cursor position. -1 keeps a coordinate.
-unsafe fn screen_write_set_cursor(ctx: *mut screen_write_ctx, cx: i32, cy: i32) {
-    let opt = |v: i32| (v != -1).then_some(v as u32);
-    unsafe { with_writer(ctx, |w| w.set_cursor(opt(cx), opt(cy))) }
-}
 
 /// Do a full redraw.
 unsafe fn screen_write_redraw_cb(ttyctx: *const tty_ctx) {
@@ -536,16 +547,6 @@ pub unsafe fn screen_write_stop(ctx: *mut screen_write_ctx) {
 }
 
 
-/// Write character.
-pub unsafe fn screen_write_putc(ctx: *mut screen_write_ctx, gcp: *const GridCell, ch: u8) {
-    unsafe {
-        let mut gc: GridCell = zeroed();
-        memcpy__(&raw mut gc, gcp);
-
-        gc.data = Utf8Data::single(ch);
-        screen_write_cell(ctx, &raw mut gc);
-    }
-}
 
 macro_rules! screen_write_strlen {
    ($fmt:literal $(, $args:expr)* $(,)?) => {
@@ -553,48 +554,6 @@ macro_rules! screen_write_strlen {
     };
 }
 pub(crate) use screen_write_strlen;
-/// Calculate string length.
-pub unsafe fn screen_write_strlen_(args: std::fmt::Arguments) -> usize {
-    unsafe {
-        let mut ud: Utf8Data = zeroed();
-
-        let mut size = 0;
-
-        let mut msg = args.to_string();
-        msg.push('\0');
-        let mut ptr: *mut u8 = msg.as_mut_ptr();
-
-        while *ptr != b'\0' {
-            if *ptr > 0x7f && ud.open(*ptr) == Utf8State::More {
-                ptr = ptr.add(1);
-
-                let left = strlen(ptr.cast());
-                if left < ud.size as usize - 1 {
-                    break;
-                }
-                let mut more: Utf8State;
-                while {
-                    more = ud.append(*ptr);
-                    more == Utf8State::More
-                } {
-                    ptr = ptr.add(1);
-                }
-                ptr = ptr.add(1);
-
-                if more == Utf8State::Done {
-                    size += ud.width;
-                }
-            } else {
-                if *ptr > 0x1f && *ptr < 0x7f {
-                    size += 1;
-                }
-                ptr = ptr.add(1);
-            }
-        }
-
-        size as usize
-    }
-}
 
 macro_rules! screen_write_text {
    ($ctx:expr, $cx:expr, $width: expr, $lines: expr, $more: expr, $gcp: expr, $fmt:literal $(, $args:expr)* $(,)?) => {
@@ -603,104 +562,6 @@ macro_rules! screen_write_text {
 }
 pub(crate) use screen_write_text;
 
-/// Write string wrapped over lines.
-pub unsafe fn screen_write_text_(
-    ctx: *mut screen_write_ctx,
-    cx: u32,
-    width: u32,
-    lines: u32,
-    more: i32,
-    gcp: *const GridCell,
-    args: std::fmt::Arguments,
-) -> bool {
-    unsafe {
-        let more = more != 0;
-        let s = (*ctx).s;
-        let cy = (*s).cy;
-        let mut idx = 0;
-
-        let mut gc: GridCell = zeroed();
-        memcpy__(&raw mut gc, gcp);
-
-        let mut tmp = args.to_string();
-        tmp.push('\0');
-        let tmp = tmp.as_mut_ptr().cast();
-        let text = utf8_fromcstr(tmp);
-
-        let mut left = (cx + width) - (*s).cx;
-        loop {
-            // Find the end of what can fit on the line.
-            let mut at = 0;
-            let mut end = idx;
-            while (*text.add(end)).size != 0 {
-                if (*text.add(end)).size == 1 && (*text.add(end)).data[0] == b'\n' {
-                    break;
-                }
-                if at + (*text.add(end)).width as u32 > left {
-                    break;
-                }
-                at += (*text.add(end)).width as u32;
-                end += 1;
-            }
-
-            // If we're on a space, that's the end. If not, walk back to
-            // try and find one.
-            let next = if (*text.add(end)).size == 0 {
-                end
-            } else if ((*text.add(end)).size == 1 && (*text.add(end)).data[0] == b'\n')
-                || ((*text.add(end)).size == 1 && (*text.add(end)).data[0] == b' ')
-            {
-                end + 1
-            } else {
-                let mut i = end;
-                while i > idx {
-                    if (*text.add(i)).size == 1 && (*text.add(i)).data[0] == b' ' {
-                        break;
-                    }
-                    i -= 1;
-                }
-                if i != idx {
-                    end = i;
-                    i + 1
-                } else {
-                    end
-                }
-            };
-
-            // Print the line.
-            for i in idx..end {
-                gc.data = *text.add(i);
-                screen_write_cell(ctx, &gc);
-            }
-
-            // If at the bottom, stop.
-            idx = next;
-            if (*s).cy == cy + lines - 1 || (*text.add(idx)).size == 0 {
-                break;
-            }
-
-            screen_write_cursormove(ctx, cx as i32, (*s).cy as i32 + 1, 0);
-            left = width;
-        }
-
-        // Fail if on the last line and there is more to come or at the end, or
-        // if the text was not entirely consumed.
-        if ((*s).cy == cy + lines - 1 && (!more || (*s).cx == cx + width))
-            || (*text.add(idx)).size != 0
-        {
-            free_(text);
-            return false;
-        }
-        free_(text);
-
-        // If no more to come, move to the next line. Otherwise, leave on
-        // the same line (except if at the end).
-        if !more || (*s).cx == cx + width {
-            screen_write_cursormove(ctx, cx as i32, (*s).cy as i32 + 1, 0);
-        }
-        true
-    }
-}
 
 /// Write simple string (no maximum length).
 macro_rules! screen_write_puts {
@@ -725,404 +586,13 @@ macro_rules! screen_write_vnputs {
 }
 pub(crate) use screen_write_vnputs;
 
-pub(crate) unsafe fn screen_write_vnputs_(
-    ctx: *mut screen_write_ctx,
-    maxlen: isize,
-    gcp: *const GridCell,
-    args: std::fmt::Arguments,
-) {
-    unsafe {
-        let mut gc: GridCell = zeroed();
-        let mut size: usize = 0;
 
-        memcpy__(&raw mut gc, gcp);
-        let mut msg = args.to_string();
-        msg.push('\0');
 
-        let mut ptr: *mut u8 = msg.as_mut_ptr();
-        while *ptr != b'\0' {
-            if *ptr > 0x7f && gc.data.open(*ptr) == Utf8State::More {
-                ptr = ptr.add(1);
 
-                let left = strlen(ptr.cast());
-                if left < gc.data.size as usize - 1 {
-                    break;
-                }
-                let mut more: Utf8State;
-                while {
-                    more = gc.data.append(*ptr);
-                    more == Utf8State::More
-                } {
-                    ptr = ptr.add(1);
-                }
-                ptr = ptr.add(1);
 
-                if more != Utf8State::Done {
-                    continue;
-                }
-                if maxlen > 0 && size + gc.data.width as usize > maxlen as usize {
-                    while size < maxlen as usize {
-                        screen_write_putc(ctx, &raw const gc, b' ');
-                        size += 1;
-                    }
-                    break;
-                }
-                size += gc.data.width as usize;
-                screen_write_cell(ctx, &raw const gc);
-            } else {
-                if maxlen > 0 && size + 1 > maxlen as usize {
-                    break;
-                }
 
-                if *ptr == b'\x01' {
-                    gc.attr ^= GridAttr::GRID_ATTR_CHARSET;
-                } else if *ptr == b'\n' {
-                    screen_write_linefeed(ctx, false, 8);
-                    screen_write_carriagereturn(ctx);
-                } else if *ptr > 0x1f && *ptr < 0x7f {
-                    size += 1;
-                    screen_write_putc(ctx, &gc, *ptr);
-                }
-                ptr = ptr.add(1);
-            }
-        }
-    }
-}
 
-/// Copy from another screen but without the selection stuff. Assumes the target
-/// region is already big enough.
-pub unsafe fn screen_write_fast_copy(
-    ctx: *mut screen_write_ctx,
-    src: *mut screen,
-    px: u32,
-    py: u32,
-    nx: u32,
-    ny: u32,
-) {
-    unsafe {
-        let s = (*ctx).s;
-        let gd: *mut Grid = &raw mut *(*src).grid;
-        let mut gc: GridCell;
 
-        if nx == 0 || ny == 0 {
-            return;
-        }
-
-        for (cy, yy) in ((*s).cy..).zip(py..(py + ny)) {
-            if yy >= (*gd).hsize + (*gd).sy {
-                break;
-            }
-            for (cx, xx) in ((*s).cx..).zip(px..(px + nx)) {
-                if xx as usize >= (*gd).get_line(yy).celldata.len() {
-                    break;
-                }
-                gc = (*gd).get_cell(xx, yy);
-                if xx + gc.data.width as u32 > px + nx {
-                    break;
-                }
-                (*(*ctx).s).grid.view_set_cell(cx, cy, &gc);
-            }
-        }
-    }
-}
-
-/// Select character set for drawing border lines.
-unsafe fn screen_write_box_border_set(lines: box_lines, cell_type: cell_type, gc: *mut GridCell) {
-    unsafe {
-        match lines {
-            box_lines::BOX_LINES_NONE => (),
-            box_lines::BOX_LINES_DOUBLE => {
-                (*gc).attr &= !GridAttr::GRID_ATTR_CHARSET;
-                (*gc).data = *tty_acs_double_borders(cell_type);
-            }
-            box_lines::BOX_LINES_HEAVY => {
-                (*gc).attr &= !GridAttr::GRID_ATTR_CHARSET;
-                (*gc).data = *tty_acs_heavy_borders(cell_type);
-            }
-            box_lines::BOX_LINES_ROUNDED => {
-                (*gc).attr &= !GridAttr::GRID_ATTR_CHARSET;
-                (*gc).data = *tty_acs_rounded_borders(cell_type);
-            }
-            box_lines::BOX_LINES_SIMPLE => {
-                (*gc).attr &= !GridAttr::GRID_ATTR_CHARSET;
-                (*gc).data = Utf8Data::single(SIMPLE_BORDERS[cell_type as usize]);
-            }
-            box_lines::BOX_LINES_PADDED => {
-                (*gc).attr &= !GridAttr::GRID_ATTR_CHARSET;
-                (*gc).data = Utf8Data::single(PADDED_BORDERS[cell_type as usize]);
-            }
-            box_lines::BOX_LINES_SINGLE | box_lines::BOX_LINES_DEFAULT => {
-                (*gc).attr |= GridAttr::GRID_ATTR_CHARSET;
-                (*gc).data = Utf8Data::single(CELL_BORDERS[cell_type as usize]);
-            }
-        }
-    }
-}
-
-/// Draw a horizontal line on screen.
-pub unsafe fn screen_write_hline(
-    ctx: *mut screen_write_ctx,
-    nx: u32,
-    left: i32,
-    right: i32,
-    lines: box_lines,
-    border_gc: *const GridCell,
-) {
-    unsafe {
-        let s: *mut screen = (*ctx).s;
-        let mut gc: GridCell = zeroed();
-        // u_int cx, cy, i;
-
-        let cx = (*s).cx;
-        let cy = (*s).cy;
-
-        if !border_gc.is_null() {
-            memcpy__(&raw mut gc, border_gc);
-        } else {
-            memcpy__(&raw mut gc, &raw const GRID_DEFAULT_CELL);
-        }
-        gc.attr |= GridAttr::GRID_ATTR_CHARSET;
-
-        if left != 0 {
-            screen_write_box_border_set(lines, cell_type::CELL_LEFTJOIN, &raw mut gc);
-        } else {
-            screen_write_box_border_set(lines, cell_type::CELL_LEFTRIGHT, &raw mut gc);
-        }
-        screen_write_cell(ctx, &gc);
-
-        screen_write_box_border_set(lines, cell_type::CELL_LEFTRIGHT, &raw mut gc);
-        for _ in 1..(nx - 1) {
-            screen_write_cell(ctx, &raw mut gc);
-        }
-
-        if right != 0 {
-            screen_write_box_border_set(lines, cell_type::CELL_RIGHTJOIN, &raw mut gc);
-        } else {
-            screen_write_box_border_set(lines, cell_type::CELL_LEFTRIGHT, &raw mut gc);
-        }
-        screen_write_cell(ctx, &raw const gc);
-
-        screen_write_set_cursor(ctx, cx as i32, cy as i32);
-    }
-}
-
-/// Draw a vertical line on screen.
-pub unsafe fn screen_write_vline(ctx: *mut screen_write_ctx, ny: u32, top: i32, bottom: i32) {
-    unsafe {
-        let s = (*ctx).s;
-        let mut gc: GridCell = zeroed();
-
-        let cx = (*s).cx;
-        let cy = (*s).cy;
-
-        memcpy__(&raw mut gc, &raw const GRID_DEFAULT_CELL);
-        gc.attr |= GridAttr::GRID_ATTR_CHARSET;
-
-        screen_write_putc(ctx, &raw const gc, if top != 0 { b'w' } else { b'x' });
-
-        for i in 1..(ny - 1) {
-            screen_write_set_cursor(ctx, cx as i32, (cy + i) as i32);
-            screen_write_putc(ctx, &raw const gc, b'x');
-        }
-        screen_write_set_cursor(ctx, cx as i32, (cy + ny - 1) as i32);
-        screen_write_putc(ctx, &raw const gc, if bottom != 0 { b'v' } else { b'x' });
-
-        screen_write_set_cursor(ctx, cx as i32, cy as i32);
-    }
-}
-
-/// Draw a menu on screen.
-pub unsafe fn screen_write_menu(
-    ctx: *mut screen_write_ctx,
-    menu: *mut menu,
-    choice: i32,
-    lines: box_lines,
-    menu_gc: *const GridCell,
-    border_gc: *const GridCell,
-    choice_gc: *const GridCell,
-) {
-    unsafe {
-        let s = (*ctx).s;
-        let mut default_gc: GridCell = zeroed();
-        let mut gc = &raw const default_gc;
-
-        // u_int cx, cy, i, j;
-        let width = (*menu).width;
-
-        let cx = (*s).cx;
-        let cy = (*s).cy;
-
-        memcpy__(&raw mut default_gc, menu_gc);
-
-        screen_write_box(
-            ctx,
-            (*menu).width + 4,
-            (*menu).items.len() as u32 + 2,
-            lines,
-            border_gc,
-            Some(&(*menu).title),
-        );
-
-        for (i, item) in (*menu).items.iter_mut().enumerate() {
-            let name: &str = &item.name;
-            // TODO double check this name.is_empty() was previously name.is_null()
-            if name.is_empty() {
-                screen_write_cursormove(ctx, cx as i32, (cy + 1 + i as u32) as i32, 0);
-                screen_write_hline(ctx, width + 4, 1, 1, lines, border_gc);
-                continue;
-            }
-
-            if choice >= 0 && i as u32 == choice as u32 && !name.starts_with('-') {
-                gc = choice_gc;
-            }
-
-            screen_write_cursormove(ctx, cx as i32 + 1, (cy + 1 + i as u32) as i32, 0);
-            for _ in 0..(width + 2) {
-                screen_write_putc(ctx, gc, b' ');
-            }
-
-            screen_write_cursormove(ctx, cx as i32 + 2, (cy + 1 + i as u32) as i32, 0);
-            if let Some(stripped) = name.strip_prefix('-') {
-                default_gc.attr |= GridAttr::GRID_ATTR_DIM;
-                format_draw(ctx, gc, width, stripped, null_mut(), 0);
-                default_gc.attr &= !GridAttr::GRID_ATTR_DIM;
-                continue;
-            }
-
-            format_draw(ctx, gc, width, name, null_mut(), 0);
-            gc = &raw mut default_gc;
-        }
-
-        screen_write_set_cursor(ctx, cx as i32, cy as i32);
-    }
-}
-
-/// Draw a box on screen.
-pub unsafe fn screen_write_box(
-    ctx: *mut screen_write_ctx,
-    nx: u32,
-    ny: u32,
-    lines: box_lines,
-    gcp: *const GridCell,
-    title: Option<&str>,
-) {
-    unsafe {
-        let s = (*ctx).s;
-        let mut gc: GridCell = zeroed();
-
-        let cx = (*s).cx;
-        let cy = (*s).cy;
-
-        if !gcp.is_null() {
-            memcpy__(&raw mut gc, gcp);
-        } else {
-            memcpy__(&raw mut gc, &raw const GRID_DEFAULT_CELL);
-        }
-
-        gc.attr |= GridAttr::GRID_ATTR_CHARSET;
-        gc.flags |= GridFlag::NOPALETTE;
-
-        // Draw top border
-        screen_write_box_border_set(lines, cell_type::CELL_TOPLEFT, &raw mut gc);
-        screen_write_cell(ctx, &raw const gc);
-        screen_write_box_border_set(lines, cell_type::CELL_LEFTRIGHT, &raw mut gc);
-        for _ in 1..(nx - 1) {
-            screen_write_cell(ctx, &raw const gc);
-        }
-        screen_write_box_border_set(lines, cell_type::CELL_TOPRIGHT, &raw mut gc);
-        screen_write_cell(ctx, &raw const gc);
-
-        // Draw bottom border
-        screen_write_set_cursor(ctx, cx as i32, (cy + ny - 1) as i32);
-        screen_write_box_border_set(lines, cell_type::CELL_BOTTOMLEFT, &raw mut gc);
-        screen_write_cell(ctx, &gc);
-        screen_write_box_border_set(lines, cell_type::CELL_LEFTRIGHT, &raw mut gc);
-        for _ in 1..(nx - 1) {
-            screen_write_cell(ctx, &raw const gc);
-        }
-        screen_write_box_border_set(lines, cell_type::CELL_BOTTOMRIGHT, &raw mut gc);
-        screen_write_cell(ctx, &raw const gc);
-
-        // Draw sides
-        screen_write_box_border_set(lines, cell_type::CELL_TOPBOTTOM, &raw mut gc);
-        for i in 1..(ny - 1) {
-            // left side
-            screen_write_set_cursor(ctx, cx as i32, (cy + i) as i32);
-            screen_write_cell(ctx, &raw const gc);
-            // right side
-            screen_write_set_cursor(ctx, (cx + nx - 1) as i32, (cy + i) as i32);
-            screen_write_cell(ctx, &raw const gc);
-        }
-
-        if let Some(title) = title {
-            gc.attr &= !GridAttr::GRID_ATTR_CHARSET;
-            screen_write_cursormove(ctx, (cx + 2) as i32, cy as i32, 0);
-            format_draw(ctx, &raw const gc, nx - 4, title, null_mut(), 0);
-        }
-
-        screen_write_set_cursor(ctx, cx as i32, cy as i32);
-    }
-}
-
-/// Write a preview version of a window. Assumes target area is big enough and already cleared.
-pub unsafe fn screen_write_preview(ctx: *mut screen_write_ctx, src: *mut screen, nx: u32, ny: u32) {
-    unsafe {
-        let s = (*ctx).s;
-        let mut gc: GridCell;
-
-        let cx = (*s).cx;
-        let cy = (*s).cy;
-
-        // If the cursor is on, pick the area around the cursor, otherwise use
-        // the top left.
-        let mut px: u32;
-        let mut py: u32;
-        if (*src).mode.intersects(mode_flag::MODE_CURSOR) {
-            px = (*src).cx;
-            if px < nx / 3 {
-                px = 0;
-            } else {
-                px -= nx / 3;
-            }
-            if px + nx > screen_size_x(src) {
-                if nx > screen_size_x(src) {
-                    px = 0;
-                } else {
-                    px = screen_size_x(src) - nx;
-                }
-            }
-            py = (*src).cy;
-            if py < ny / 3 {
-                py = 0;
-            } else {
-                py -= ny / 3;
-            }
-            if py + ny > screen_size_y(src) {
-                if ny > screen_size_y(src) {
-                    py = 0;
-                } else {
-                    py = screen_size_y(src) - ny;
-                }
-            }
-        } else {
-            px = 0;
-            py = 0;
-        }
-
-        screen_write_fast_copy(ctx, src, px, (*src).grid.hsize + py, nx, ny);
-
-        if (*src).mode.intersects(mode_flag::MODE_CURSOR) {
-            gc = (*src).grid.view_get_cell((*src).cx, (*src).cy);
-            gc.attr |= GridAttr::GRID_ATTR_REVERSE;
-            screen_write_set_cursor(
-                ctx,
-                cx as i32 + ((*src).cx - px) as i32,
-                cy as i32 + ((*src).cy - py) as i32,
-            );
-            screen_write_cell(ctx, &raw const gc);
-        }
-    }
-}
 
 
 
@@ -1421,5 +891,136 @@ pub unsafe fn screen_write_rawstring(
     unsafe {
         let data = std::slice::from_raw_parts(str, len as usize);
         with_writer(ctx, |w| w.raw_string(data, allow_invisible_panes != 0));
+    }
+}
+
+/// A reference to an optional cell from C-shaped code.
+///
+/// # Safety
+///
+/// `gc` must be null or valid for `'a`.
+unsafe fn cell_ref<'a>(gc: *const GridCell) -> Option<&'a GridCell> {
+    unsafe { gc.as_ref() }
+}
+
+/// Write character.
+pub unsafe fn screen_write_putc(ctx: *mut screen_write_ctx, gcp: *const GridCell, ch: u8) {
+    unsafe { with_writer(ctx, |w| w.putc(&*gcp, ch)) }
+}
+
+/// Calculate string length.
+pub fn screen_write_strlen_(args: std::fmt::Arguments) -> usize {
+    text_width(args.to_string().as_bytes())
+}
+
+/// Write string wrapped over lines.
+pub unsafe fn screen_write_text_(
+    ctx: *mut screen_write_ctx,
+    cx: u32,
+    width: u32,
+    lines: u32,
+    more: i32,
+    gcp: *const GridCell,
+    args: std::fmt::Arguments,
+) -> bool {
+    let text = args.to_string();
+    unsafe {
+        with_writer(ctx, |w| {
+            w.text(cx, width, lines, more != 0, &*gcp, text.as_bytes())
+        })
+    }
+}
+
+/// Write string with length limit (-1 for unlimited).
+pub(crate) unsafe fn screen_write_vnputs_(
+    ctx: *mut screen_write_ctx,
+    maxlen: isize,
+    gcp: *const GridCell,
+    args: std::fmt::Arguments,
+) {
+    let text = args.to_string();
+    unsafe { with_writer(ctx, |w| w.nputs(maxlen, &*gcp, text.as_bytes())) }
+}
+
+/// Copy from another screen but without the selection stuff. Assumes the
+/// target region is already big enough. `src` must not be the screen
+/// written to.
+pub unsafe fn screen_write_fast_copy(
+    ctx: *mut screen_write_ctx,
+    src: *mut screen,
+    px: u32,
+    py: u32,
+    nx: u32,
+    ny: u32,
+) {
+    unsafe {
+        debug_assert!(!std::ptr::eq(src, (*ctx).s));
+        with_writer(ctx, |w| w.fast_copy(&*src, px, py, nx, ny));
+    }
+}
+
+/// Write a preview version of a window. Assumes target area is big enough
+/// and already cleared. `src` must not be the screen written to.
+pub unsafe fn screen_write_preview(ctx: *mut screen_write_ctx, src: *mut screen, nx: u32, ny: u32) {
+    unsafe {
+        debug_assert!(!std::ptr::eq(src, (*ctx).s));
+        with_writer(ctx, |w| w.preview(&*src, nx, ny));
+    }
+}
+
+/// Draw a horizontal line on screen. `border_gc` may be null.
+pub unsafe fn screen_write_hline(
+    ctx: *mut screen_write_ctx,
+    nx: u32,
+    left: i32,
+    right: i32,
+    lines: box_lines,
+    border_gc: *const GridCell,
+) {
+    unsafe {
+        let border_gc = cell_ref(border_gc);
+        with_writer(ctx, |w| w.hline(nx, left != 0, right != 0, lines, border_gc));
+    }
+}
+
+/// Draw a vertical line on screen.
+pub unsafe fn screen_write_vline(ctx: *mut screen_write_ctx, ny: u32, top: i32, bottom: i32) {
+    unsafe { with_writer(ctx, |w| w.vline(ny, top != 0, bottom != 0)) }
+}
+
+/// Draw a menu on screen. `border_gc` may be null.
+pub unsafe fn screen_write_menu(
+    ctx: *mut screen_write_ctx,
+    menu: *mut menu,
+    choice: i32,
+    lines: box_lines,
+    menu_gc: *const GridCell,
+    border_gc: *const GridCell,
+    choice_gc: *const GridCell,
+) {
+    unsafe {
+        let mut draw = format_drawer((*(*ctx).s).hyperlinks);
+        let border_gc = cell_ref(border_gc);
+        with_writer(ctx, |w| {
+            w.menu(
+                &*menu, choice, lines, &*menu_gc, border_gc, &*choice_gc, &mut draw,
+            );
+        });
+    }
+}
+
+/// Draw a box on screen. `gcp` may be null.
+pub unsafe fn screen_write_box(
+    ctx: *mut screen_write_ctx,
+    nx: u32,
+    ny: u32,
+    lines: box_lines,
+    gcp: *const GridCell,
+    title: Option<&str>,
+) {
+    unsafe {
+        let mut draw = format_drawer((*(*ctx).s).hyperlinks);
+        let gcp = cell_ref(gcp);
+        with_writer(ctx, |w| w.draw_box(nx, ny, lines, gcp, title, &mut draw));
     }
 }
