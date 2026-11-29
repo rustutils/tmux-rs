@@ -44,6 +44,9 @@
   in the character's background colour, as in tmux 3.8, where it became
   the default colour. The padding cell of a wide character has its
   background too.
+- The `variation-selector-always-wide` server option of tmux 3.8, on by
+  default. Turned off, variation selector 16 no longer makes the character
+  before it two columns wide.
 - A combining character that makes the one before it wide is drawn as in
   tmux 3.8: the terminal's cursor is placed again before and after it.
   The first character drawn in a pane that is not the active one no longer

@@ -261,7 +261,14 @@ pub trait WriterSink {
     fn alternate_screen(&mut self) -> bool;
     /// Switches the screen to its alternate grid or back
     /// (`screen_alternate_on` and `_off`, which resize the screen).
-    fn alternate(&mut self, s: &mut screen, on: bool, gc: Option<&mut GridCell>, cursor: bool);
+    /// Returns whether it switched: false when it already was there.
+    fn alternate(
+        &mut self,
+        s: &mut screen,
+        on: bool,
+        gc: Option<&mut GridCell>,
+        cursor: bool,
+    ) -> bool;
     /// Checks the screen's images, returning whether any changed.
     fn image(&mut self, s: &mut screen, op: ImageOp) -> bool;
     /// The size in cells of the sixel image being written, None without
@@ -277,6 +284,9 @@ pub trait WriterSink {
     /// draws it on the terminals (`image_store`, `tty_cmd_sixelimage`).
     #[cfg(feature = "sixel")]
     fn write_image(&mut self, pos: &TtyPos, s: &mut screen);
+    /// The variation-selector-always-wide option: whether variation
+    /// selector 16 makes the character before it two columns wide.
+    fn vs_always_wide(&mut self) -> bool;
     /// The pane's scroll-on-clear option (false without a pane).
     fn scroll_on_clear(&mut self) -> bool;
     /// The time for history lines.
@@ -1390,7 +1400,8 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
             }
         }
 
-        let (data, widen) = match utf8_combine(last.as_ref().map(|l| &l.data), &gc.data) {
+        let vs_wide = self.sink.vs_always_wide();
+        let (data, widen) = match utf8_combine(last.as_ref().map(|l| &l.data), &gc.data, vs_wide) {
             Combine::Discard => return true,
             Combine::Separate => return false,
             Combine::Combined { data, widen } => (data, widen),
@@ -1524,6 +1535,10 @@ pub(crate) mod testing {
         pub(crate) moves: usize,
         /// The size in cells of the image being written.
         pub(crate) image: Option<(u32, u32)>,
+        /// Whether the screen is the alternate one.
+        pub(crate) alternate: bool,
+        /// The variation-selector-always-wide option turned off.
+        pub(crate) vs_narrow: bool,
         /// Whether the screen is a pane's.
         pub(crate) pane: bool,
         /// Whether drawing is off (a pane waiting for a redraw).
@@ -1611,8 +1626,11 @@ pub(crate) mod testing {
             on: bool,
             _gc: Option<&mut GridCell>,
             _cursor: bool,
-        ) {
+        ) -> bool {
             self.recs.push(Rec::Alternate { on });
+            let switched = self.alternate != on;
+            self.alternate = on;
+            switched
         }
 
         fn image(&mut self, _s: &mut screen, _op: ImageOp) -> bool {
@@ -1636,6 +1654,10 @@ pub(crate) mod testing {
             self.recs.push(Rec::Image {
                 at: (pos.ocx, pos.ocy),
             });
+        }
+
+        fn vs_always_wide(&mut self) -> bool {
+            !self.vs_narrow
         }
 
         fn scroll_on_clear(&mut self) -> bool {

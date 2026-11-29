@@ -348,15 +348,21 @@ impl WriterSink for CtxSink {
         self.pane_option("alternate-screen").is_none_or(|v| v != 0)
     }
 
-    fn alternate(&mut self, s: &mut screen, on: bool, gc: Option<&mut GridCell>, cursor: bool) {
+    fn alternate(
+        &mut self,
+        s: &mut screen,
+        on: bool,
+        gc: Option<&mut GridCell>,
+        cursor: bool,
+    ) -> bool {
         let gc: *mut GridCell = gc.map_or(null_mut(), std::ptr::from_mut);
         // SAFETY: the screen is borrowed mutably for the call and the
         // cell is null or valid.
         unsafe {
             if on {
-                screen_alternate_on(s, gc, i32::from(cursor));
+                screen_alternate_on(s, gc, i32::from(cursor))
             } else {
-                screen_alternate_off(s, gc, i32::from(cursor));
+                screen_alternate_off(s, gc, i32::from(cursor))
             }
         }
     }
@@ -416,6 +422,10 @@ impl WriterSink for CtxSink {
             self.image = null_mut();
             tty_write(crate::tty_::tty_cmd_sixelimage, &raw mut ttyctx);
         }
+    }
+
+    fn vs_always_wide(&mut self) -> bool {
+        crate::format_draw_::variation_selector_always_wide()
     }
 
     fn scroll_on_clear(&mut self) -> bool {
@@ -1011,6 +1021,10 @@ pub(crate) unsafe fn screen_write_sixelimage(
         let mut sink = CtxSink::of(ctx);
         sink.image = si;
         ScreenWriter::new(&mut *(*ctx).s, &mut (*ctx).state, &mut sink).sixel_image(bg);
+        // Not written (a screen of one row): the image is still ours.
+        if !sink.image.is_null() {
+            crate::image_sixel::sixel_free(sink.image);
+        }
     }
 }
 

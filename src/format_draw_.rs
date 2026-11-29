@@ -116,6 +116,11 @@ fn range_type_to_c(kind: RangeType) -> style_range_type {
     }
 }
 
+/// The variation-selector-always-wide server option.
+pub(crate) fn variation_selector_always_wide() -> bool {
+    crate::options_::global_option_number("variation-selector-always-wide") != 0
+}
+
 /// What the layout asks of tmux-rs: style.c's parser, the hyperlinks of
 /// the screen drawn to and the server log.
 struct ScreenHost {
@@ -147,6 +152,10 @@ impl DrawHost for ScreenHost {
         }
         *sy = style_from_c(&c);
         true
+    }
+
+    fn vs_always_wide(&self) -> bool {
+        variation_selector_always_wide()
     }
 
     fn link(&mut self, link: u32) -> u32 {

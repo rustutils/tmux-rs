@@ -177,7 +177,7 @@ macro_rules! options_table_window_hook {
     };
 }
 
-pub static OPTIONS_TABLE: [options_table_entry; 218] = [
+pub static OPTIONS_TABLE: [options_table_entry; 219] = [
     options_table_entry {
         name: "backspace",
         type_: OptionType::Key,
@@ -475,6 +475,14 @@ pub static OPTIONS_TABLE: [options_table_entry; 218] = [
         text: Some(
             "User key assignments. Each sequence in the list is translated into a key: 'User0', 'User1' and so on."
         ),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "variation-selector-always-wide",
+        type_: OptionType::Flag,
+        scope: OPTIONS_TABLE_SERVER,
+        default_num: 1,
+        text: Some("If the Unicode VS16 codepoint should always be treated as a wide character."),
         ..options_table_entry::const_default()
     },
     // Session options.

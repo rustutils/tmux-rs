@@ -376,6 +376,22 @@ pub unsafe fn options_get_string_(oo: *const options, name: &str) -> *const u8 {
     }
 }
 
+/// A number option of the server's global options, for safe code that
+/// has no option tree at hand. 0 before the global options exist (a
+/// client, or a unit test without them).
+pub fn global_option_number(name: &str) -> i64 {
+    // SAFETY: GLOBAL_OPTIONS is null until the options are created at
+    // startup and valid from then on, and only one thread uses it.
+    unsafe {
+        let oo = GLOBAL_OPTIONS;
+        if oo.is_null() {
+            0
+        } else {
+            options_get_number_(oo, name)
+        }
+    }
+}
+
 pub unsafe fn options_get_number_(oo: *const options, name: &str) -> i64 {
     unsafe {
         let Some(o) = options_get_const(oo, name) else {

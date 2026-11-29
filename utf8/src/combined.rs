@@ -177,9 +177,10 @@ pub enum Combine {
 /// caller looks one cell back, or two when the cell before is padding
 /// and not in the first column).
 ///
-/// The variation selector always widens, as 3.8 does with its
-/// variation-selector-always-wide option on (the default).
-pub fn utf8_combine(last: Option<&Utf8Data>, ud: &Utf8Data) -> Combine {
+/// `vs_wide` is the variation-selector-always-wide option: whether
+/// variation selector 16 makes the character before it two columns
+/// wide.
+pub fn utf8_combine(last: Option<&Utf8Data>, ud: &Utf8Data, vs_wide: bool) -> Combine {
     // Ignore U+3164 HANGUL FILLER entirely.
     if utf8_is_hangul_filler(ud) {
         return Combine::Discard;
@@ -191,7 +192,7 @@ pub fn utf8_combine(last: Option<&Utf8Data>, ud: &Utf8Data) -> Combine {
     let zero_width = if utf8_is_zwj(ud) {
         true
     } else if utf8_is_vs(ud) {
-        force_wide = true;
+        force_wide = vs_wide;
         true
     } else {
         ud.width == 0
@@ -315,8 +316,8 @@ mod tests {
         let mut acute = ud("\u{301}");
         acute.width = 0;
         // A zero width character joins the cell before, or is dropped.
-        assert!(matches!(utf8_combine(None, &acute), Combine::Discard));
-        match utf8_combine(Some(&ud("e")), &acute) {
+        assert!(matches!(utf8_combine(None, &acute, true), Combine::Discard));
+        match utf8_combine(Some(&ud("e")), &acute, true) {
             Combine::Combined { data, widen } => {
                 assert_eq!(data.initialized_slice(), "e\u{301}".as_bytes());
                 assert_eq!(data.width, 1);
@@ -328,41 +329,41 @@ mod tests {
         let mut vs = ud("\u{fe0f}");
         vs.width = 0;
         assert!(matches!(
-            utf8_combine(Some(&ud("a")), &vs),
+            utf8_combine(Some(&ud("a")), &vs, true),
             Combine::Combined { widen: true, .. }
         ));
         // Plain characters stay separate, the filler is dropped.
         assert!(matches!(
-            utf8_combine(Some(&ud("a")), &ud("b")),
+            utf8_combine(Some(&ud("a")), &ud("b"), true),
             Combine::Separate
         ));
         assert!(matches!(
-            utf8_combine(Some(&ud("a")), &ud("\u{3164}")),
+            utf8_combine(Some(&ud("a")), &ud("\u{3164}"), true),
             Combine::Discard
         ));
         // A vowel that cannot join is dropped, an initial consonant not.
         assert!(matches!(
-            utf8_combine(Some(&ud("a")), &ud("\u{1161}")),
+            utf8_combine(Some(&ud("a")), &ud("\u{1161}"), true),
             Combine::Discard
         ));
         assert!(matches!(
-            utf8_combine(Some(&ud("a")), &ud("\u{1100}")),
+            utf8_combine(Some(&ud("a")), &ud("\u{1100}"), true),
             Combine::Separate
         ));
         // After a joiner anything joins.
         assert!(matches!(
-            utf8_combine(Some(&ud("a\u{200d}")), &ud("\u{1f600}")),
+            utf8_combine(Some(&ud("a\u{200d}")), &ud("\u{1f600}"), true),
             Combine::Combined { .. }
         ));
         // Too long to join: kept apart, or dropped when zero width.
         let long = ud("\u{1f600}\u{200d}\u{1f600}\u{200d}\u{1f600}\u{301}");
         assert_eq!(long.size, 20);
         assert!(matches!(
-            utf8_combine(Some(&long), &ud("\u{1f600}")),
+            utf8_combine(Some(&long), &ud("\u{1f600}"), true),
             Combine::Separate
         ));
         assert!(matches!(
-            utf8_combine(Some(&long), &acute),
+            utf8_combine(Some(&long), &acute, true),
             Combine::Discard
         ));
     }

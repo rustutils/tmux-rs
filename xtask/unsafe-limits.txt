@@ -120,7 +120,7 @@
 6 src/monitor/mod.rs
 11 src/names.rs
 4 src/options_/changes.rs
-87 src/options_/mod.rs
+88 src/options_/mod.rs
 13 src/osdep.rs
 26 src/pane_prompt.rs
 14 src/paste/mod.rs

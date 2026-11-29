@@ -192,6 +192,13 @@ pub trait DrawHost {
         0
     }
 
+    /// The variation-selector-always-wide option: whether variation
+    /// selector 16 makes the character before it two columns wide.
+    /// Asked once per draw.
+    fn vs_always_wide(&self) -> bool {
+        true
+    }
+
     /// Whether to build the lines C logs. Asked once per draw.
     fn logging(&self) -> bool {
         false
@@ -286,6 +293,8 @@ impl Section {
 #[derive(Default)]
 struct Line {
     cells: Vec<GridCell>,
+    /// The variation-selector-always-wide option.
+    vs_wide: bool,
 }
 
 impl Line {
@@ -310,7 +319,7 @@ impl Line {
                 last = Some(cx - n);
             }
         }
-        match utf8_combine(last.map(|i| &self.cells[i].data), &gc.data) {
+        match utf8_combine(last.map(|i| &self.cells[i].data), &gc.data, self.vs_wide) {
             Combine::Discard => {}
             Combine::Combined { data, widen } => {
                 let Some(i) = last else {
@@ -848,6 +857,10 @@ pub fn draw<H: DrawHost + ?Sized>(
     let mut sy = Style::new(&current_default);
 
     let mut lines: [Line; 8] = Default::default();
+    let vs_wide = host.vs_always_wide();
+    for line in &mut lines {
+        line.vs_wide = vs_wide;
+    }
     let mut current = Section::Left;
     let mut last = Section::Left;
     let mut map = [

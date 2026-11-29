@@ -576,7 +576,12 @@ fn byte_cases() -> Vec<ByteCase> {
     )
     .as_bytes()
     .to_vec();
+    // Leaving the alternate screen without being on it, and entering
+    // it twice, draws nothing again.
+    let alternate_twice =
+        b"one\x1b[?1049ltwo\x1b[?1049h\x1b[Halt\x1b[?1049hmore\x1b[?1049l\x1b[?47lend".to_vec();
     vec![
+        case("alternate-twice", vec![], &alternate_twice, (80, 24), false),
         case("overwrite-runs", vec![], &overwrite_runs, (80, 24), false),
         case(
             "inactive-overwrite-runs",
@@ -732,6 +737,7 @@ like_3_8! {
     bytes_of_a_region_like_3_8 => "region",
     bytes_of_scrolling_like_3_8 => "scroll",
     bytes_of_the_alternate_screen_like_3_8 => "alternate",
+    bytes_of_the_alternate_screen_twice_like_3_8 => "alternate-twice",
     bytes_of_the_status_line_like_3_8 => "status",
     bytes_of_moves_in_a_split_like_3_8 => "split-moves",
     bytes_of_moves_in_a_bigger_window_like_3_8 => "bigger-moves",
@@ -893,4 +899,37 @@ fn bench_large_file() {
             runs.iter().map(|r| r.0).collect::<Vec<_>>()
         );
     }
+}
+
+/// Where the cursor of a pane is after it printed `text`, with the
+/// variation-selector-always-wide option as given.
+fn cursor_after(vs_wide: &str, text: &str) -> String {
+    let payload = Payload::new(&[text.as_bytes()]);
+    let mut h = TmuxTestHarness::new();
+    h.new_session()
+        .args(["-x", "40", "-y", "10", "sleep 1000"])
+        .run()
+        .assert_success();
+    h.wait_ready(T);
+    h.cmd()
+        .args(["set", "-s", "variation-selector-always-wide", vs_wide])
+        .run()
+        .assert_success();
+    h.cmd()
+        .args(["respawn-pane", "-k", &payload.command()])
+        .run()
+        .assert_success();
+    h.wait_for("#{cursor_x}", |v| v.trim() != "0", T)
+        .trim()
+        .to_string()
+}
+
+/// Variation selector 16 makes the character before it two columns wide
+/// only with the variation-selector-always-wide option, which is on by
+/// default.
+#[test]
+fn variation_selector_widens_with_the_option_like_3_8() {
+    // A heart is one column wide on its own.
+    assert_eq!(cursor_after("on", "\u{2764}\u{fe0f}|"), "3");
+    assert_eq!(cursor_after("off", "\u{2764}\u{fe0f}|"), "2");
 }

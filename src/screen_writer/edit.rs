@@ -276,7 +276,8 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
     /// Switches to the alternate screen, saving the cursor too with
     /// `cursor`, or back. `gc` is the parser's cell, saved or restored
     /// with the cursor. Nothing happens when the pane's
-    /// alternate-screen option is off.
+    /// alternate-screen option is off, and nothing is drawn again when
+    /// the screen already was the one asked for.
     pub fn alternate(&mut self, on: bool, gc: Option<&mut GridCell>, cursor: bool) {
         if !self.sink.alternate_screen() {
             return;
@@ -290,7 +291,9 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
                 "screen_write_alternateoff"
             },
         );
-        self.sink.alternate(self.s, on, gc, cursor);
+        if !self.sink.alternate(self.s, on, gc, cursor) {
+            return;
+        }
 
         let pos = self.init_ctx(true);
         self.sink.full_redraw(&pos, self.s);
@@ -342,10 +345,15 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
         let (sx, sy) = (self.sx(), self.sy());
         let (cx, cy) = (self.s.cx, self.s.cy);
 
+        // The cursor goes below the image, so one row is not enough.
+        if sy == 1 {
+            return;
+        }
+
         let Some((mut x, mut y)) = self.sink.image_size() else {
             return;
         };
-        if x > sx || y > sy {
+        if x > sx || y > sy - 1 {
             let nx = x.min(sx - cx);
             let ny = y.min(sy - 1);
             // Bail out if the image cannot be scaled.
@@ -357,7 +365,7 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
         let _ = x;
 
         let rows = sy - cy;
-        if rows < y {
+        if rows <= y {
             let lines = y - rows + 1;
             self.image(ImageOp::ScrollUp { lines });
             let now = self.sink.now();
@@ -515,6 +523,8 @@ mod tests {
         assert!(!w.mode(mode_flag::MODE_INSERT));
         assert!(w.mode(mode_flag::MODE_KEYS_EXTENDED));
         w.alternate(true, None, true);
+        // Already there: nothing is drawn again.
+        w.alternate(true, None, true);
         w.set_selection(c"c", b"data");
         w.raw_string(b"raw", true);
 
@@ -528,6 +538,7 @@ mod tests {
                 Rec::ClearScreen,
                 Rec::Alternate { on: true },
                 Rec::FullRedraw,
+                Rec::Alternate { on: true },
                 Rec::SetSelection {
                     flags: b"c".to_vec(),
                     data: b"data".to_vec()
@@ -556,6 +567,11 @@ mod tests {
         w.set_cursor(Some(2), Some(3));
         w.sixel_image(8);
         assert_eq!((w.position().ocx, w.position().ocy), (0, 4));
+
+        // On a screen of one row nothing is written.
+        let mut one = screen(10, 1);
+        let mut st1 = WriterState::new();
+        ScreenWriter::new(&mut one, &mut st1, &mut sink).sixel_image(8);
 
         // Taller than the screen: cut to the screen less one row.
         sink.image = Some((4, 9));
