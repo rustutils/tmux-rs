@@ -47,6 +47,18 @@ const ZERO_CELL: GridCell = GridCell::new(
     0,
 );
 
+/// Whether a cell is one plain ASCII character
+/// (`screen_write_cell_is_single`).
+fn cell_is_single(gc: &GridCell) -> bool {
+    gc.data.width == 1
+        && gc.data.size == 1
+        && gc.data.data[0] >= 0x20
+        && gc.data.data[0] != 0x7f
+        && !gc
+            .flags
+            .intersects(GridFlag::CLEARED | GridFlag::PADDING)
+}
+
 /// What a collected item draws.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub enum CItemKind {
@@ -194,6 +206,9 @@ pub enum TtyCmd<'a> {
         flags: &'a std::ffi::CStr,
         data: &'a [u8],
     },
+    /// Draw `n` cells of the cursor's row again from the screen
+    /// (`tty_cmd_redrawline`).
+    RedrawLine { n: u32 },
     /// Write bytes as they are (`tty_cmd_rawstring`), also to clients
     /// that do not show the pane with `allow_invisible_panes`.
     RawString {
@@ -228,6 +243,14 @@ pub trait WriterSink {
     fn cursor_moved(&mut self);
     /// The pane must be redrawn (nothing without a pane).
     fn redraw(&mut self);
+    /// Whether drawing is off for the pane: it waits for a redraw or its
+    /// output is dropped (`PANE_REDRAW`, `PANE_DROP`). False without a
+    /// pane.
+    fn draw_stopped(&mut self) -> bool;
+    /// Rows `y` to `y + ny` of a screen of `sy` rows changed while
+    /// synchronized output held drawing back. A pane keeps them for the
+    /// end of the mode, without a pane nothing is kept.
+    fn mark_dirty(&mut self, y: u32, ny: u32, sy: u32);
     /// Everything that shows the screen must be drawn again: the pane, or
     /// what a popup or mode asks for (`tty_ctx`'s redraw callback).
     fn full_redraw(&mut self, pos: &TtyPos, s: &screen);
@@ -313,6 +336,77 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
             self.st.synced = true;
         }
         pos
+    }
+
+    /// Whether a change to rows `y` to `y + ny` is drawn now
+    /// (`screen_write_should_draw_lines`). It is not when the pane waits
+    /// for a redraw anyway, and not during synchronized output, which
+    /// marks the rows dirty for the end of the mode.
+    pub fn should_draw_lines(&mut self, y: u32, ny: u32) -> bool {
+        if self.sink.draw_stopped() {
+            return false;
+        }
+        if self.mode(mode_flag::MODE_SYNC) {
+            self.sink.mark_dirty(y, ny, self.sy());
+            return false;
+        }
+        true
+    }
+
+    /// Whether a change to row `y` is drawn now.
+    pub fn should_draw_line(&mut self, y: u32) -> bool {
+        self.should_draw_lines(y, 1)
+    }
+
+    /// Draws row `yy` again from the screen (`screen_write_redraw_line`),
+    /// with the position of a command already set up.
+    fn redraw_line(&mut self, pos: &TtyPos, yy: u32) {
+        let sx = self.sx();
+        let at = TtyPos {
+            ocx: 0,
+            ocy: yy,
+            ..*pos
+        };
+        if sx != 1 {
+            self.write(&at, TtyCmd::RedrawLine { n: sx });
+            return;
+        }
+
+        // One column: a plain character is drawn as a cell.
+        let gc = self.s.grid.view_get_cell(0, yy);
+        if !cell_is_single(&gc) {
+            self.write(&at, TtyCmd::RedrawLine { n: 1 });
+        } else if gc.flags.intersects(GridFlag::SELECTED) {
+            let mut ngc = ZERO_CELL;
+            screen_selected_cell(self.s, &mut ngc, &gc);
+            self.write(
+                &at,
+                TtyCmd::Cell {
+                    cell: &ngc,
+                    invalidate: false,
+                },
+            );
+        } else {
+            self.write(
+                &at,
+                TtyCmd::Cell {
+                    cell: &gc,
+                    invalidate: false,
+                },
+            );
+        }
+    }
+
+    /// Draws the rows `lines` again from the screen, as the end of
+    /// synchronized output does for the rows that changed
+    /// (`screen_write_flush_dirty`).
+    pub fn redraw_lines(&mut self, lines: &[u32]) {
+        let pos = self.init_ctx(true);
+        for &y in lines {
+            if y < self.sy() {
+                self.redraw_line(&pos, y);
+            }
+        }
     }
 
     /// The position for a terminal command, without starting the
@@ -692,7 +786,9 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
 
         self.collect_clear(cy + 1, sy - (cy + 1));
         self.collect_flush(false, "screen_write_clearendofscreen");
-        self.write(&pos, TtyCmd::ClearEndOfScreen { bg });
+        if self.should_draw_lines(cy, sy - cy) {
+            self.write(&pos, TtyCmd::ClearEndOfScreen { bg });
+        }
     }
 
     /// Clears from the start of the screen to the cursor (ED 1).
@@ -721,7 +817,9 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
 
         self.collect_clear(0, cy);
         self.collect_flush(false, "screen_write_clearstartofscreen");
-        self.write(&pos, TtyCmd::ClearStartOfScreen { bg });
+        if self.should_draw_lines(0, cy + 1) {
+            self.write(&pos, TtyCmd::ClearStartOfScreen { bg });
+        }
     }
 
     /// Clears the screen (ED 2), into the history when scroll-on-clear is
@@ -742,7 +840,9 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         }
 
         self.collect_clear(0, sy);
-        self.write(&pos, TtyCmd::ClearScreen { bg });
+        if self.should_draw_lines(0, sy) {
+            self.write(&pos, TtyCmd::ClearScreen { bg });
+        }
     }
 
     /// Cuts the runs of row `y` that overlap columns `x` to `x + used`,
@@ -840,6 +940,26 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
     /// Writes what was collected: the scrolled lines, then unless
     /// `scroll_only` every run, row by row (`screen_write_collect_flush`).
     pub fn collect_flush(&mut self, scroll_only: bool, from: &str) {
+        // Nothing is drawn while the pane waits for a redraw or during
+        // synchronized output, which marks what was collected dirty.
+        if self.sink.draw_stopped() {
+            self.collect_discard();
+            return;
+        }
+        if self.mode(mode_flag::MODE_SYNC) {
+            if self.st.scrolled != 0 {
+                let (rupper, rlower) = (self.s.rupper, self.s.rlower);
+                self.should_draw_lines(rupper, rlower + 1 - rupper);
+            }
+            for y in 0..self.sy() {
+                if !self.lines()[y as usize].items.is_empty() {
+                    self.should_draw_line(y);
+                }
+            }
+            self.collect_discard();
+            return;
+        }
+
         if self.st.scrolled != 0 {
             if self.st.scrolled > self.s.rlower - self.s.rupper + 1 {
                 self.st.scrolled = self.s.rlower - self.s.rupper + 1;
@@ -905,6 +1025,15 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         self.s.cy = cy;
 
         log_debug!("screen_write_collect_flush: flushed {written} items ({from})");
+    }
+
+    /// Drops everything collected and the scrolled lines.
+    fn collect_discard(&mut self) {
+        for line in self.lines() {
+            line.items.clear();
+        }
+        self.st.scrolled = 0;
+        self.st.bg = 8;
     }
 
     /// Ends the run being collected: puts it in its line's list and sets
@@ -1137,11 +1266,13 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         if self.mode(mode_flag::MODE_INSERT) {
             self.collect_flush(false, "screen_write_cell");
             // C leaves the background 0 here.
-            self.write(&pos, TtyCmd::InsertCharacter { bg: 0, n: width });
+            if self.should_draw_line(self.s.cy) {
+                self.write(&pos, TtyCmd::InsertCharacter { bg: 0, n: width });
+            }
         }
 
         // Write to the screen.
-        if !skip {
+        if !skip && self.should_draw_line(self.s.cy) {
             if selected {
                 screen_selected_cell(self.s, &mut tmp_gc, gc);
                 self.write(
@@ -1216,13 +1347,15 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         // and what it is going to do now.
         self.set_cursor(Some(cx - n), Some(cy));
         let pos = self.init_ctx(false);
-        self.write(
-            &pos,
-            TtyCmd::Cell {
-                cell: &last,
-                invalidate: widen,
-            },
-        );
+        if self.should_draw_line(cy) {
+            self.write(
+                &pos,
+                TtyCmd::Cell {
+                    cell: &last,
+                    invalidate: widen,
+                },
+            );
+        }
         self.set_cursor(Some(cx), Some(cy));
 
         true
@@ -1305,6 +1438,7 @@ pub(crate) mod testing {
         AlignmentTest,
         SetSelection { flags: Vec<u8>, data: Vec<u8> },
         RawString { data: Vec<u8>, invisible: bool },
+        RedrawLine { at: (u32, u32), n: u32 },
         FullRedraw,
         Alternate { on: bool },
         ImageCrop { oy: u32, sx: u32, sy: u32 },
@@ -1318,6 +1452,10 @@ pub(crate) mod testing {
         pub(crate) moves: usize,
         /// The size in cells of the image being written.
         pub(crate) image: Option<(u32, u32)>,
+        /// Whether drawing is off (a pane waiting for a redraw).
+        pub(crate) stopped: bool,
+        /// The rows marked during synchronized output.
+        pub(crate) dirty: crate::pane_terminal::SyncDirty,
     }
 
     impl WriterSink for Recorder {
@@ -1356,6 +1494,7 @@ pub(crate) mod testing {
                     flags: flags.to_bytes().to_vec(),
                     data: data.to_vec(),
                 },
+                TtyCmd::RedrawLine { n } => Rec::RedrawLine { at, n },
                 TtyCmd::RawString {
                     data,
                     allow_invisible_panes,
@@ -1371,6 +1510,14 @@ pub(crate) mod testing {
         }
 
         fn redraw(&mut self) {}
+
+        fn draw_stopped(&mut self) -> bool {
+            self.stopped
+        }
+
+        fn mark_dirty(&mut self, y: u32, ny: u32, sy: u32) {
+            self.dirty.mark(y, ny, sy);
+        }
 
         fn full_redraw(&mut self, _pos: &TtyPos, _s: &screen) {
             self.recs.push(Rec::FullRedraw);

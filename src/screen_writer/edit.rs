@@ -39,7 +39,9 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
         self.s.grid.view_insert_cells(self.s.cx, self.s.cy, nx, bg);
 
         self.collect_flush(false, "screen_write_insertcharacter");
-        self.write(&pos, TtyCmd::InsertCharacter { bg, n: nx });
+        if self.should_draw_line(self.s.cy) {
+            self.write(&pos, TtyCmd::InsertCharacter { bg, n: nx });
+        }
     }
 
     /// Deletes `nx` cells at the cursor (DCH).
@@ -58,7 +60,9 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
         self.s.grid.view_delete_cells(self.s.cx, self.s.cy, nx, bg);
 
         self.collect_flush(false, "screen_write_deletecharacter");
-        self.write(&pos, TtyCmd::DeleteCharacter { bg, n: nx });
+        if self.should_draw_line(self.s.cy) {
+            self.write(&pos, TtyCmd::DeleteCharacter { bg, n: nx });
+        }
     }
 
     /// Clears `nx` cells at the cursor (ECH).
@@ -77,7 +81,9 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
         self.s.grid.view_clear(self.s.cx, self.s.cy, nx, 1, bg);
 
         self.collect_flush(false, "screen_write_clearcharacter");
-        self.write(&pos, TtyCmd::ClearCharacter { bg, n: nx });
+        if self.should_draw_line(self.s.cy) {
+            self.write(&pos, TtyCmd::ClearCharacter { bg, n: nx });
+        }
     }
 
     /// Limits a count of lines from the cursor: to the end of the region
@@ -117,7 +123,15 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
         }
 
         self.collect_flush(false, "screen_write_insertline");
-        self.write(&pos, TtyCmd::InsertLine { bg, n: ny });
+        // The rows that moved: to the end of the region or the screen.
+        let moved = if in_region {
+            rlower + 1 - cy
+        } else {
+            self.sy() - cy
+        };
+        if self.should_draw_lines(cy, moved) {
+            self.write(&pos, TtyCmd::InsertLine { bg, n: ny });
+        }
     }
 
     /// Deletes `ny` lines at the cursor (DL).
@@ -142,7 +156,15 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
         }
 
         self.collect_flush(false, "screen_write_deleteline");
-        self.write(&pos, TtyCmd::DeleteLine { bg, n: ny });
+        // The rows that moved. Outside the region 3.8 marks the region.
+        let (from, moved) = if in_region {
+            (cy, rlower + 1 - cy)
+        } else {
+            (self.s.rupper, rlower + 1 - self.s.rupper)
+        };
+        if self.should_draw_lines(from, moved) {
+            self.write(&pos, TtyCmd::DeleteLine { bg, n: ny });
+        }
     }
 
     /// Moves the cursor up, scrolling the region down at its top (RI).
@@ -156,7 +178,9 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
             self.collect_flush(false, "screen_write_reverseindex");
 
             let pos = self.init_ctx(true);
-            self.write(&pos, TtyCmd::ReverseIndex { bg });
+            if self.should_draw_lines(rupper, rlower + 1 - rupper) {
+                self.write(&pos, TtyCmd::ReverseIndex { bg });
+            }
         } else if self.s.cy > 0 {
             self.set_cursor(None, Some(self.s.cy - 1));
         }
@@ -198,7 +222,9 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
         }
 
         self.collect_flush(false, "screen_write_scrolldown");
-        self.write(&pos, TtyCmd::ScrollDown { bg, n: lines });
+        if self.should_draw_lines(rupper, rlower + 1 - rupper) {
+            self.write(&pos, TtyCmd::ScrollDown { bg, n: lines });
+        }
     }
 
     /// Fills the screen with E and resets the region (DECALN).
@@ -221,11 +247,13 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
         self.s.rupper = 0;
         self.s.rlower = sy - 1;
 
-        let pos = self.init_ctx(true);
-
         // One line less than the screen, as C has it.
         self.collect_clear(0, sy - 1);
-        self.write(&pos, TtyCmd::AlignmentTest);
+
+        let pos = self.init_ctx(true);
+        if self.should_draw_lines(0, sy) {
+            self.write(&pos, TtyCmd::AlignmentTest);
+        }
     }
 
     /// Asks for the whole screen to be drawn again.
@@ -561,5 +589,67 @@ mod tests {
                 Rec::Image { at: (0, 0) },
             ]
         );
+    }
+
+    #[test]
+    fn synchronized_output_marks_lines_and_draws_nothing() {
+        let mut s = screen(10, 6);
+        fill(&mut s, 1, "abc");
+        let mut st = WriterState::new();
+        let mut sink = Recorder::default();
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+
+        w.mode_set(mode_flag::MODE_SYNC);
+        // Collected text, an erase, an edit in a region and a scroll.
+        w.collect_add(&cell(b"x", 1));
+        w.collect_end();
+        w.set_cursor(Some(1), Some(1));
+        w.clear_character(1, 8);
+        w.scroll_region(3, 5);
+        w.set_cursor(Some(0), Some(4));
+        w.insert_line(1, 8);
+        w.collect_flush(false, "test");
+        assert_eq!(
+            sink.recs,
+            [Rec::Sync { sync: false }],
+            "nothing reaches the terminal"
+        );
+        assert_eq!(sink.dirty.take(6), Some(vec![0, 1, 4, 5]));
+
+        // When the mode ends the dirty lines are drawn from the screen.
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        w.mode_clear(mode_flag::MODE_SYNC);
+        w.redraw_lines(&[0, 1, 9]);
+        assert_eq!(
+            sink.recs[1..],
+            [
+                Rec::RedrawLine { at: (0, 0), n: 10 },
+                Rec::RedrawLine { at: (0, 1), n: 10 },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_pane_waiting_for_a_redraw_draws_nothing_and_drops_what_was_collected() {
+        let mut s = screen(10, 3);
+        let mut st = WriterState::new();
+        let mut sink = Recorder {
+            stopped: true,
+            ..Recorder::default()
+        };
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+
+        w.collect_add(&cell(b"x", 1));
+        w.collect_end();
+        w.linefeed(false, 8);
+        w.linefeed(false, 8);
+        w.linefeed(false, 8);
+        w.clear_screen(8);
+        w.collect_flush(false, "test");
+
+        assert_eq!(sink.recs, [Rec::Sync { sync: true }]);
+        assert_eq!(sink.dirty.take(3), None);
+        assert!(s.write_list.as_ref().unwrap().iter().all(|l| l.items.is_empty()));
+        assert_eq!(st.scrolled, 0);
     }
 }

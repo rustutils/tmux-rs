@@ -685,6 +685,20 @@ pub unsafe fn screen_redraw_screen(c: *mut client) {
             return;
         }
 
+        if flags.intersects(client_flag::REDRAWWINDOW) {
+            // A full redraw ends synchronized output: every line is
+            // drawn anyway.
+            let panes: Vec<_> = (*winlink_window((*client_get_session(c)).curw_id()))
+                .panes
+                .clone();
+            for wp in panes {
+                if window_pane_visible(wp) {
+                    screen_write_stop_sync(wp);
+                    (*wp).term.sync_dirty.clear();
+                }
+            }
+        }
+
         screen_redraw_set_context(c, ctx);
         tty_sync_start(&raw mut (*c).tty);
         tty_update_mode(&raw mut (*c).tty, (*c).tty.mode, null_mut());
@@ -725,6 +739,11 @@ pub unsafe fn screen_redraw_pane(c: *mut client, wp: *mut window_pane) {
         if !window_pane_visible(wp) {
             return;
         }
+
+        // The whole pane is drawn, so synchronized output ends and its
+        // dirty lines are forgotten.
+        screen_write_stop_sync(wp);
+        (*wp).term.sync_dirty.clear();
 
         screen_redraw_set_context(c, ctx.as_mut_ptr());
         tty_sync_start(&raw mut (*c).tty);

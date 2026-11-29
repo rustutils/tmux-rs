@@ -702,6 +702,9 @@ bitflags::bitflags! {
         const MODE_CURSOR_VERY_VISIBLE = 0x10000;
         const MODE_CURSOR_BLINKING_SET = 0x20000;
         const MODE_KEYS_EXTENDED_2 = 0x40000;
+        /// Synchronized output (DECSET 2026): the pane's changes are
+        /// held back until the mode ends.
+        const MODE_SYNC = 0x100000;
     }
 }
 
@@ -1188,6 +1191,9 @@ struct window_pane {
 
     resize_queue: window_pane_resizes,
     resize_timer: Option<TimerHandle>,
+    /// Ends synchronized output (`MODE_SYNC`) a second after the
+    /// program turned it on.
+    sync_timer: Option<TimerHandle>,
 
     /// Counts the reads of the pane's output that reached the parser
     /// (`pane_output_generation`).

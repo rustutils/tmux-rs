@@ -1663,6 +1663,42 @@ pub unsafe fn tty_draw_pane(tty: *mut tty, ctx: *const tty_ctx, py: u32) {
     }
 }
 
+/// Draws part of a line of the screen again: `num` cells from the
+/// command's position.
+pub unsafe fn tty_cmd_redrawline(tty: *mut tty, ctx: *const tty_ctx) {
+    unsafe {
+        let mut i: u32 = 0;
+        let mut x: u32 = 0;
+        let mut rx: u32 = 0;
+        let mut ry: u32 = 0;
+
+        if tty_clamp_line(
+            tty,
+            ctx,
+            (*ctx).ocx,
+            (*ctx).ocy,
+            (*ctx).num,
+            &raw mut i,
+            &raw mut x,
+            &raw mut rx,
+            &raw mut ry,
+        ) {
+            // tty_draw_line leaves out what an overlay covers.
+            tty_draw_line(
+                tty,
+                (*ctx).s,
+                (*ctx).ocx + i,
+                (*ctx).ocy,
+                rx,
+                x,
+                ry,
+                &raw const (*ctx).defaults,
+                (*ctx).palette,
+            );
+        }
+    }
+}
+
 /// The cell to draw for `gc` on this terminal: the cell itself if the
 /// terminal can show it, otherwise an ACS character or underscores.
 ///

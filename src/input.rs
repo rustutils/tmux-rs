@@ -979,7 +979,10 @@ pub unsafe fn input_free(ictx: *mut input_ctx) {
     // Reclaim the Box. Drops `input_buf` (Vec<u8>), `since_ground`
     // (Evbuffer), `param_list` (Vec<InputParam>, including any owned
     // String payloads) and `timer` (Option<TimerHandle>) automatically.
-    unsafe { drop(Box::from_raw(ictx)) }
+    unsafe {
+        screen_write_stop_sync(pane_ptr_from_id((*ictx).wp));
+        drop(Box::from_raw(ictx));
+    }
 }
 
 // Reset input state and clear screen.
@@ -1773,6 +1776,7 @@ unsafe fn input_csi_dispatch_rm_private(ictx: &mut input_ctx) {
                 47 | 1047 => screen_write_alternateoff(sctx, gc, 0),
                 1049 => screen_write_alternateoff(sctx, gc, 1),
                 2004 => screen_write_mode_clear(sctx, mode_flag::MODE_BRACKETPASTE),
+                2026 => screen_write_end_sync(sctx), // synchronized output
                 _ => log_debug!(
                     "{}: unknown '{}'",
                     "input_csi_dispatch_rm_private",
@@ -1847,6 +1851,7 @@ unsafe fn input_csi_dispatch_sm_private(ictx: &mut input_ctx) {
                 47 | 1047 => screen_write_alternateon(sctx, gc, 0),
                 1049 => screen_write_alternateon(sctx, gc, 1),
                 2004 => screen_write_mode_set(sctx, mode_flag::MODE_BRACKETPASTE),
+                2026 => screen_write_start_sync(pane_ptr_from_id(ictx.wp)), // synchronized output
                 _ => log_debug!(
                     "{}: unknown '{}'",
                     "input_csi_dispatch_sm_private",

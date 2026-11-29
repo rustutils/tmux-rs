@@ -1395,6 +1395,11 @@ pub unsafe fn window_pane_create(
 
         (*wp).resize_queue = Vec::new();
         std::ptr::write(&raw mut (*wp).resize_timer, None);
+        std::ptr::write(&raw mut (*wp).sync_timer, None);
+        std::ptr::write(
+            &raw mut (*wp).term.sync_dirty,
+            crate::pane_terminal::SyncDirty::default(),
+        );
 
         (*wp).sx = sx;
         (*wp).sy = sy;
@@ -1426,6 +1431,7 @@ unsafe fn window_pane_destroy(wp: *mut window_pane) {
         // Closed without pane-prompt-closed, the pane is going.
         pane_prompt::window_pane_remove_prompt(wp, false);
         window_pane_reset_mode_all(wp);
+        (*wp).term.sync_dirty.clear();
         // `searchstr` is `Option<String>`, dropped automatically by Box drop.
 
         if (*wp).fd != -1 {
@@ -1452,6 +1458,7 @@ unsafe fn window_pane_destroy(wp: *mut window_pane) {
         }
 
         (*wp).resize_timer = None;
+        (*wp).sync_timer = None;
         (*wp).resize_queue.clear();
 
         (*(&raw mut ALL_WINDOW_PANES)).remove(&(*wp).id);
@@ -1611,6 +1618,8 @@ pub unsafe fn window_pane_resize(wp: *mut window_pane, sx: u32, sy: u32) {
         if sx == (*wp).sx && sy == (*wp).sy {
             return;
         }
+
+        screen_write_stop_sync(wp);
 
         (*wp).resize_queue.push(window_pane_resize {
             sx,

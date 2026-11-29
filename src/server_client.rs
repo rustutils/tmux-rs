@@ -2617,6 +2617,7 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
         let mut s = null_mut();
         let oo = (*client_get_session(c)).options;
         let mut mode = mode_flag::empty();
+        let mut pane_mode = mode_flag::empty();
         let mut cursor;
 
 
@@ -2676,6 +2677,7 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
             }
         } else if (*c).overlay_draw.is_none() {
             cursor = 0;
+            pane_mode = (*s).mode;
             tty_window_offset(tty, &raw mut ox, &raw mut oy, &raw mut sx, &raw mut sy);
             if (*wp).xoff + (*s).cx >= ox
                 && (*wp).xoff + (*s).cx <= ox + sx
@@ -2695,8 +2697,16 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
                 mode &= !mode_flag::MODE_CURSOR;
             }
         }
-        // log_debug!("%s: cursor to %u,%u", __func__, cx, cy);
-        tty_cursor(tty, cx, cy);
+        if pane_mode.intersects(mode_flag::MODE_SYNC) {
+            // The pane holds its output back (synchronized output):
+            // leave the cursor where and how the terminal has it.
+            mode &= !CURSOR_MODES;
+            mode |= (*tty).mode & CURSOR_MODES;
+            s = null_mut();
+        } else {
+            // log_debug!("%s: cursor to %u,%u", __func__, cx, cy);
+            tty_cursor(tty, cx, cy);
+        }
 
         // Set mouse mode if requested. To support dragging, always use button
         // mode.

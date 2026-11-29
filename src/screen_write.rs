@@ -261,6 +261,10 @@ impl WriterSink for CtxSink {
                     (*t).num = data.len() as u32;
                     tty_cmd_setselection
                 }
+                TtyCmd::RedrawLine { n } => {
+                    (*t).num = n;
+                    tty_cmd_redrawline
+                }
                 TtyCmd::RawString {
                     data,
                     allow_invisible_panes,
@@ -301,6 +305,26 @@ impl WriterSink for CtxSink {
             // SAFETY: the pane is registered. Its flags are not part of
             // the screen the writer holds.
             unsafe { (*wp).flags |= window_pane_flags::PANE_REDRAW };
+        }
+    }
+
+    fn draw_stopped(&mut self) -> bool {
+        let wp = self.pane();
+        if wp.is_null() {
+            return false;
+        }
+        // SAFETY: the pane is registered. Its flags are not part of the
+        // screen the writer holds.
+        let flags = unsafe { (*wp).flags };
+        flags.intersects(window_pane_flags::PANE_REDRAW | window_pane_flags::PANE_DROP)
+    }
+
+    fn mark_dirty(&mut self, y: u32, ny: u32, sy: u32) {
+        let wp = self.pane();
+        if !wp.is_null() {
+            // SAFETY: the pane is registered. Its dirty lines are next
+            // to the screen the writer holds, not part of it.
+            unsafe { (*wp).term.sync_dirty.mark(y, ny, sy) };
         }
     }
 
@@ -983,5 +1007,64 @@ pub(crate) unsafe fn screen_write_sixelimage(
         let mut sink = CtxSink::of(ctx);
         sink.image = si;
         ScreenWriter::new(&mut *(*ctx).s, &mut (*ctx).state, &mut sink).sixel_image(bg);
+    }
+}
+
+/// Starts synchronized output for a pane (DECSET 2026): its changes are
+/// not drawn until the program ends the mode or a second has passed.
+/// `wp` may be null.
+pub unsafe fn screen_write_start_sync(wp: *mut window_pane) {
+    unsafe {
+        let Some(id) = pane_id_from_ptr(wp) else {
+            return;
+        };
+        (*wp).term.start_sync();
+        (*wp).sync_timer = timer_add(
+            Duration::from_secs(1),
+            // The pane is looked up by its ID when the timer fires, and
+            // nothing is done when it is gone.
+            Box::new(move || screen_write_stop_sync(pane_ptr_from_id(Some(id)))),
+        );
+        log_debug!("screen_write_start_sync: %{} started sync mode", (*wp).id);
+    }
+}
+
+/// Ends synchronized output for a pane, if it is on, and draws the lines
+/// that changed. Also what the timer does after a second. `wp` may be
+/// null.
+pub unsafe fn screen_write_stop_sync(wp: *mut window_pane) {
+    unsafe {
+        if wp.is_null() {
+            return;
+        }
+        (*wp).sync_timer = None;
+        let Some(lines) = (*wp).term.stop_sync() else {
+            return;
+        };
+        log_debug!(
+            "screen_write_stop_sync: %{} stopped sync mode, {} dirty lines",
+            (*wp).id,
+            lines.len()
+        );
+
+        let mut ctx: screen_write_ctx = zeroed();
+        screen_write_start_pane(&raw mut ctx, wp, &raw mut (*wp).term.base);
+        with_writer(&raw mut ctx, |w| w.redraw_lines(&lines));
+        screen_write_stop(&raw mut ctx);
+    }
+}
+
+/// Ends synchronized output from the pane's own writer (DECRST 2026):
+/// what is collected is marked dirty first.
+pub unsafe fn screen_write_end_sync(ctx: *mut screen_write_ctx) {
+    unsafe {
+        let wp = pane_ptr_from_id((*ctx).wp);
+        if wp.is_null() {
+            return;
+        }
+        if (*wp).term.base.mode.intersects(mode_flag::MODE_SYNC) {
+            with_writer(ctx, |w| w.collect_flush(false, "screen_write_end_sync"));
+        }
+        screen_write_stop_sync(wp);
     }
 }

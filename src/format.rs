@@ -2464,6 +2464,20 @@ pub unsafe fn format_cb_bracket_paste_flag(ft: &format_tree) -> format_table_typ
     unsafe { format_screen_mode(ft, mode_flag::MODE_BRACKETPASTE) }
 }
 
+/// Callback for `synchronized_output_flag`: whether the pane's program
+/// has synchronized output on (DECSET 2026).
+pub unsafe fn format_cb_synchronized_output_flag(ft: &format_tree) -> format_table_type {
+    unsafe {
+        format_pane(ft).map_or(format_table_type::None, |wp| {
+            if wp.term.base.mode.intersects(mode_flag::MODE_SYNC) {
+                "1".into()
+            } else {
+                "0".into()
+            }
+        })
+    }
+}
+
 /// Callback for `cursor_blinking`.
 pub unsafe fn format_cb_cursor_blinking(ft: &format_tree) -> format_table_type {
     unsafe { format_screen_mode(ft, mode_flag::MODE_CURSOR_BLINKING) }
@@ -2617,8 +2631,8 @@ pub unsafe fn format_cb_pane_pipe_pid(ft: &format_tree) -> format_table_type {
 }
 
 /// The private modes `pane_private_modes` reports, with their DECSET
-/// numbers. 3.8 also has 2026 (synchronized output) and 2031 (theme
-/// updates), modes tmux-rs does not have yet.
+/// numbers. 3.8 also has 2031 (theme updates), a mode tmux-rs does not
+/// have yet.
 const FORMAT_PRIVATE_MODES: &[(mode_flag, u32)] = &[
     (mode_flag::MODE_KCURSOR, 1),
     (mode_flag::MODE_ORIGIN, 6),
@@ -2632,6 +2646,7 @@ const FORMAT_PRIVATE_MODES: &[(mode_flag, u32)] = &[
     (mode_flag::MODE_MOUSE_UTF8, 1005),
     (mode_flag::MODE_MOUSE_SGR, 1006),
     (mode_flag::MODE_BRACKETPASTE, 2004),
+    (mode_flag::MODE_SYNC, 2026),
 ];
 
 /// The DECSET numbers of the private modes set in `mode`, joined with
@@ -3017,6 +3032,10 @@ pub(crate) static FORMAT_TABLE: &[format_table_entry] = &[
     format_table_entry::new("sixel_support", format_cb_sixel_support),
     format_table_entry::new("socket_path", format_cb_socket_path),
     format_table_entry::new("start_time", format_cb_start_time),
+    format_table_entry::new(
+        "synchronized_output_flag",
+        format_cb_synchronized_output_flag,
+    ),
     format_table_entry::new("tree_mode_format", format_cb_tree_mode_format),
     format_table_entry::new("uid", format_cb_uid),
     format_table_entry::new("user", format_cb_user),

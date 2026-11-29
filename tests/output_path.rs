@@ -73,6 +73,46 @@ fn rows(n: &Nested, rows: usize) -> Vec<String> {
     screen
 }
 
+/// Synchronized output (DECSET 2026) holds a pane's changes back until
+/// the program ends the mode, then draws the lines that changed.
+#[test]
+fn synchronized_output_is_drawn_when_it_ends_like_3_8() {
+    let first = "top\r\nsecond\r\nthird\x1b[?2026h";
+    let second = concat!(
+        "\x1b[1;1HTOP\x1b[2;3H\x1b[K\x1b[5;4Hfar",
+        "\x1b[3;1H\x1b[L\x1b[?2026l\x1b[8;1Hdone",
+    );
+    let (n, _p) = nested_output(&[], &[first.as_bytes(), second.as_bytes()], 7, "done");
+    assert_eq!(
+        rows(&n, 8),
+        ["TOP", "se", "", "third", "", "   far", "", "done"]
+    );
+    assert_eq!(n.inner.query("#{synchronized_output_flag}").trim(), "0");
+}
+
+/// A program that leaves synchronized output on gets it ended after a
+/// second, so the pane does not stay frozen.
+#[test]
+fn synchronized_output_ends_after_a_second_like_3_8() {
+    // The mode starts in a second part, when the pane's first redraw is
+    // done: a redraw of the pane ends the mode.
+    let (n, _p) = nested_output(&[], &[b"shown\r\n", b"\x1b[?2026hheld"], 0, "shown");
+    n.inner
+        .wait_for("#{synchronized_output_flag}", |v| v.trim() == "1", T);
+    let start = Instant::now();
+    // The text after the mode started is on the pane's screen and not on
+    // the client's.
+    let pane = n.inner.cmd().args(["capture-pane", "-p"]).run();
+    assert!(pane.stdout_str().contains("held"));
+    let shown = rows(&n, 2);
+    if start.elapsed() < Duration::from_millis(500) {
+        assert_eq!(shown, ["shown", ""]);
+    }
+    n.wait_line(1, |l| l == "held");
+    assert!(start.elapsed() >= Duration::from_millis(500));
+    assert_eq!(n.inner.query("#{synchronized_output_flag}").trim(), "0");
+}
+
 #[test]
 fn text_wraps_with_wide_and_combined_like_3_8() {
     // 38 columns of text, then a wide character that does not fit in the
@@ -507,7 +547,19 @@ fn byte_cases() -> Vec<ByteCase> {
     let wide_short = "a\u{4e2d}b\u{6587}c e\u{301}x\u{1f1e9}\u{1f1ea}z\r\nnext"
         .as_bytes()
         .to_vec();
+    // Synchronized output: what changes between DECSET and DECRST 2026
+    // is drawn when the mode ends, as whole lines.
+    let sync = concat!(
+        "\x1b[2J\x1b[Hone\r\ntwo\r\nthree\r\nfour\x1b[?2026h",
+        "\x1b[1;1HONE\x1b[3;2H\x1b[K\x1b[41mred\x1b[0m\x1b[10;5Hfar\x1b[2;1H\x1b[L\x1b[?2026l",
+        "\x1b[12;1Hafter\x1b[?2026h\r\nheld \u{4e2d}\u{6587}\x1b[5;9r\x1b[9;1H\n\n\x1b[r\x1b[?2026l\x1b[20;1Hend",
+    )
+    .as_bytes()
+    .to_vec();
     vec![
+        case("sync", vec![], &sync, (80, 24), false),
+        case("split-sync", split(), &sync, (80, 24), false),
+        case("inactive-sync", inactive(), &sync, (80, 24), false),
         case("inactive-wide", inactive(), &wide_short, (80, 24), false),
         case("inactive-moves", inactive(), &moves, (80, 24), false),
         case("edit", vec![], &edit, (80, 24), false),
@@ -607,8 +659,8 @@ fn bytes_match_base_build() {
 /// Runs one case of the byte comparison on tmux 3.8 and on this build
 /// and wants the same bytes at the client. Only cases where tmux-rs
 /// writes exactly what 3.8 writes can be listed below. The others
-/// differ in ways not ported yet (3.8's redraw of split panes, its
-/// insert and delete, modes and popups).
+/// differ in ways not ported yet (3.8's redraw of lines and split
+/// panes, its insert and delete, modes and popups).
 fn bytes_like_3_8(name: &str) {
     let case = byte_cases()
         .into_iter()

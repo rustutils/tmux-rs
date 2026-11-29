@@ -35,6 +35,11 @@
 - Styles accept 3.8's `range=control|N` (N from 0 to 9). Clicks on such a
   range do nothing yet, 3.8's `Control0` to `Control9` mouse keys are not
   ported.
+- Synchronized output (`DECSET 2026`), as in tmux 3.8: while a program has
+  the mode on, its changes to the pane are not drawn. When it turns the
+  mode off, or after a second, the lines that changed are drawn at once.
+  Programs that use it no longer flicker. `synchronized_output_flag` and
+  `pane_private_modes` report the mode.
 - A combining character that makes the one before it wide is drawn as in
   tmux 3.8: the terminal's cursor is placed again before and after it.
   The first character drawn in a pane that is not the active one no longer
