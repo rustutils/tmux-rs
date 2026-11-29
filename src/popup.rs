@@ -125,7 +125,7 @@ pub unsafe fn popup_set_client_cb(ttyctx: *mut tty_ctx, c: *mut client) -> i32 {
             return 0;
         }
 
-        (*ttyctx).bigger = 0;
+        (*ttyctx).flags.remove(tty_ctx_flags::WINDOW_BIGGER);
         (*ttyctx).wox = 0;
         (*ttyctx).woy = 0;
         (*ttyctx).wsx = (*c).tty.sx;

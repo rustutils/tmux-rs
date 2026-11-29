@@ -135,36 +135,39 @@ impl CtxSink {
         }
     }
 
-    /// Starts the synchronized update in a filled `ttyctx` and returns the
-    /// number it left in ttyctx.num.
+    /// Starts the synchronized update in a filled `ttyctx` and returns
+    /// whether a cell drawn with this command leaves the terminal's
+    /// cursor unknown (tmux 3.5a: for a pane that is not the active one,
+    /// and for the active one when the command moves the cursor).
     ///
     /// # Safety
     ///
     /// As for [`CtxSink::fill`], and `ttyctx` must have been filled.
-    unsafe fn sync(&self, ttyctx: *mut tty_ctx, sync: bool) -> u32 {
+    unsafe fn sync(&self, ttyctx: *mut tty_ctx, sync: bool) -> bool {
         unsafe {
             // For the active pane or for an overlay (no pane), we want to
             // only use synchronized updates if requested (commands that
             // move the cursor); for other panes, always use it, since the
             // cursor will have to move.
             let wp = self.pane();
-            if !wp.is_null() {
-                if wp != window_active_pane(window_pane_window(wp)) {
-                    (*ttyctx).num = 1;
-                } else {
-                    (*ttyctx).num = u32::from(sync);
-                }
+            let flags = if wp.is_null() {
+                let mut flags = tty_ctx_flags::OVERLAY_SYNC;
+                flags.set(tty_ctx_flags::SYNC, sync);
+                flags
+            } else if sync || wp != window_active_pane(window_pane_window(wp)) {
+                tty_ctx_flags::SYNC
             } else {
-                (*ttyctx).num = 0x10 | u32::from(sync);
-            }
+                tty_ctx_flags::empty()
+            };
+            (*ttyctx).flags |= flags;
             tty_write(tty_cmd_syncstart, ttyctx);
-            (*ttyctx).num
+            flags == tty_ctx_flags::SYNC
         }
     }
 }
 
 impl WriterSink for CtxSink {
-    fn sync_start(&mut self, pos: &TtyPos, sync: bool, s: &screen) -> u32 {
+    fn sync_start(&mut self, pos: &TtyPos, sync: bool, s: &screen) -> bool {
         // SAFETY: tty_ctx is plain data that C memsets. The context is local, the screen borrowed for the call,
         // and the pane and callback argument valid as `CtxSink::of` asks.
         unsafe {
@@ -183,9 +186,11 @@ impl WriterSink for CtxSink {
             let t = &raw mut ttyctx;
             self.fill(pos, t, s);
             let cmdfn: unsafe fn(*mut tty, *const tty_ctx) = match cmd {
-                TtyCmd::Cell { cell, num } => {
+                TtyCmd::Cell { cell, invalidate } => {
                     (*t).cell = cell;
-                    (*t).num = num;
+                    (*t)
+                        .flags
+                        .set(tty_ctx_flags::CELL_INVALIDATE, invalidate);
                     tty_cmd_cell
                 }
                 TtyCmd::Cells {
@@ -194,7 +199,7 @@ impl WriterSink for CtxSink {
                     data,
                 } => {
                     (*t).cell = cell;
-                    (*t).wrapped = wrapped;
+                    (*t).flags.set(tty_ctx_flags::WRAPPED, wrapped);
                     (*t).ptr = data.as_ptr().cast_mut().cast();
                     (*t).num = data.len() as u32;
                     tty_cmd_cells
@@ -263,7 +268,9 @@ impl WriterSink for CtxSink {
                 } => {
                     (*t).ptr = data.as_ptr().cast_mut().cast();
                     (*t).num = data.len() as u32;
-                    (*t).allow_invisible_panes = i32::from(allow_invisible_panes);
+                    (*t)
+                        .flags
+                        .set(tty_ctx_flags::INVISIBLE_PANES, allow_invisible_panes);
                     tty_cmd_rawstring
                 }
             };
@@ -445,7 +452,7 @@ unsafe fn screen_write_set_client_cb(ttyctx: *mut tty_ctx, c: *mut client) -> i3
     unsafe {
         let wp: *mut window_pane = (*ttyctx).arg.cast();
 
-        if (*ttyctx).allow_invisible_panes != 0 {
+        if (*ttyctx).flags.contains(tty_ctx_flags::INVISIBLE_PANES) {
             if session_has(client_get_session(c), &*window_pane_window(wp)) {
                 return 1;
             }
@@ -473,13 +480,16 @@ unsafe fn screen_write_set_client_cb(ttyctx: *mut tty_ctx, c: *mut client) -> i3
             return -1;
         }
 
-        (*ttyctx).bigger = tty_window_offset(
+        let bigger = tty_window_offset(
             &raw mut (*c).tty,
             &raw mut (*ttyctx).wox,
             &raw mut (*ttyctx).woy,
             &raw mut (*ttyctx).wsx,
             &raw mut (*ttyctx).wsy,
         );
+        (*ttyctx)
+            .flags
+            .set(tty_ctx_flags::WINDOW_BIGGER, bigger != 0);
 
         // The pane's offset was filled in with the context.
         (*ttyctx).xoff = (*ttyctx).rxoff;

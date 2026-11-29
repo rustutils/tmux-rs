@@ -1883,6 +1883,28 @@ struct tty {
     key_tree: *mut tty_key,
 }
 
+bitflags::bitflags! {
+    /// Flags of a terminal command (`TTY_CTX_*` in tmux 3.8).
+    #[derive(Copy, Clone, Debug, Eq, PartialEq)]
+    struct tty_ctx_flags: u32 {
+        /// The run continues a wrapped line.
+        const WRAPPED = 0x1;
+        /// Also for clients that do not show the pane.
+        const INVISIBLE_PANES = 0x2;
+        /// The window is bigger than the client, which shows part of it.
+        const WINDOW_BIGGER = 0x4;
+        /// Start a synchronized update: the command moves the cursor,
+        /// or the pane is not the active one.
+        const SYNC = 0x8;
+        /// The command is for an overlay, not a pane.
+        const OVERLAY_SYNC = 0x10;
+        /// Do not trust the terminal's cursor after the cell.
+        const CELL_INVALIDATE = 0x20;
+        /// Another pane covers part of this one (floating panes).
+        const PANE_OBSCURED = 0x40;
+    }
+}
+
 type tty_ctx_redraw_cb = Option<unsafe fn(*const tty_ctx)>;
 type tty_ctx_set_client_cb = Option<unsafe fn(*mut tty_ctx, *mut client) -> i32>;
 
@@ -1894,13 +1916,13 @@ struct tty_ctx {
     arg: *mut c_void,
 
     cell: *const GridCell,
-    wrapped: bool,
+
+    /// What 3.8 keeps in `flags` (`TTY_CTX_*`).
+    flags: tty_ctx_flags,
 
     num: u32,
     ptr: *mut c_void,
     ptr2: *mut c_void,
-
-    allow_invisible_panes: i32,
 
     // Cursor and region position before the screen was updated - this is
     // where the command should be applied; the values in the screen have
@@ -1927,7 +1949,6 @@ struct tty_ctx {
     palette: *const colour_palette,
 
     // Containing region (usually window) offset and size.
-    bigger: i32,
     wox: u32,
     woy: u32,
     wsx: u32,

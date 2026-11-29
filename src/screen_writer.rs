@@ -148,21 +148,22 @@ pub struct TtyPos {
     pub sx: u32,
     /// Screen height.
     pub sy: u32,
-    /// What starting the synchronized update left in `tty_ctx.num` when
-    /// this command started it, 0 otherwise. `tty_cmd_cell` reads it and
-    /// takes 1 to mean the terminal's cursor is unknown after the cell.
-    /// That is tmux 3.5a's behaviour, 3.8 has a separate flag.
-    pub num: u32,
+    /// Whether a cell drawn with this position leaves the terminal's
+    /// cursor unknown: when this command started the synchronized update
+    /// for a pane that is not the active one. That is tmux 3.5a's
+    /// behaviour (it read the number the start left behind), 3.8 does
+    /// not have it.
+    pub invalidate: bool,
 }
 
 /// What a terminal must do to show a change (the `tty_cmd_*` functions and
 /// the `tty_ctx` fields each uses).
 #[derive(Copy, Clone)]
 pub enum TtyCmd<'a> {
-    /// Draw one cell at the cursor (`tty_cmd_cell`). `num` is 1 when a
-    /// combined character was made wide, so the terminal's cursor is not
-    /// trusted after it.
-    Cell { cell: &'a GridCell, num: u32 },
+    /// Draw one cell at the cursor (`tty_cmd_cell`). With `invalidate`
+    /// the terminal's cursor is not trusted after it (a combined
+    /// character was made wide).
+    Cell { cell: &'a GridCell, invalidate: bool },
     /// Draw a run of ASCII characters in one style (`tty_cmd_cells`).
     Cells {
         cell: &'a GridCell,
@@ -225,9 +226,8 @@ pub enum ImageOp {
 pub trait WriterSink {
     /// Start a synchronized update on the terminals that show this screen
     /// (the first `screen_write_initctx` of a writer). `sync` is whether
-    /// the command moves the cursor. Returns what it left in
-    /// `tty_ctx.num` ([`TtyPos::num`]).
-    fn sync_start(&mut self, pos: &TtyPos, sync: bool, s: &screen) -> u32;
+    /// the command moves the cursor. Returns [`TtyPos::invalidate`].
+    fn sync_start(&mut self, pos: &TtyPos, sync: bool, s: &screen) -> bool;
     /// Show a change on the terminals. `s` is the screen after it.
     fn write(&mut self, pos: &TtyPos, cmd: TtyCmd<'_>, s: &screen);
     /// The cursor moved (a pane arms its window's offset timer).
@@ -315,7 +315,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
     pub fn init_ctx(&mut self, sync: bool) -> TtyPos {
         let mut pos = self.position();
         if !self.st.synced {
-            pos.num = self.sink.sync_start(&pos, sync, self.s);
+            pos.invalidate = self.sink.sync_start(&pos, sync, self.s);
             self.st.synced = true;
         }
         pos
@@ -331,7 +331,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
             orlower: self.s.rlower,
             sx: self.sx(),
             sy: self.sy(),
-            num: 0,
+            invalidate: false,
         }
     }
 
@@ -1155,7 +1155,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
                     &pos,
                     TtyCmd::Cell {
                         cell: &tmp_gc,
-                        num: pos.num,
+                        invalidate: pos.invalidate,
                     },
                 );
             } else {
@@ -1163,7 +1163,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
                     &pos,
                     TtyCmd::Cell {
                         cell: gc,
-                        num: pos.num,
+                        invalidate: pos.invalidate,
                     },
                 );
             }
@@ -1227,7 +1227,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
             &pos,
             TtyCmd::Cell {
                 cell: &last,
-                num: u32::from(widen),
+                invalidate: widen,
             },
         );
         self.set_cursor(Some(cx), Some(cy));
@@ -1296,7 +1296,7 @@ pub(crate) mod testing {
     #[derive(Debug, PartialEq, Eq)]
     pub(crate) enum Rec {
         Sync { sync: bool },
-        Cell { at: (u32, u32), text: Vec<u8>, num: u32 },
+        Cell { at: (u32, u32), text: Vec<u8>, invalidate: bool },
         Cells { at: (u32, u32), text: Vec<u8>, wrapped: bool },
         Clear { at: (u32, u32), n: u32, bg: u32 },
         ScrollUp { n: u32 },
@@ -1328,18 +1328,18 @@ pub(crate) mod testing {
     }
 
     impl WriterSink for Recorder {
-        fn sync_start(&mut self, _pos: &TtyPos, sync: bool, _s: &screen) -> u32 {
+        fn sync_start(&mut self, _pos: &TtyPos, sync: bool, _s: &screen) -> bool {
             self.recs.push(Rec::Sync { sync });
-            7
+            true
         }
 
         fn write(&mut self, pos: &TtyPos, cmd: TtyCmd<'_>, _s: &screen) {
             let at = (pos.ocx, pos.ocy);
             self.recs.push(match cmd {
-                TtyCmd::Cell { cell, num } => Rec::Cell {
+                TtyCmd::Cell { cell, invalidate } => Rec::Cell {
                     at,
                     text: cell.data.data[..cell.data.size as usize].to_vec(),
-                    num,
+                    invalidate,
                 },
                 TtyCmd::Cells {
                     data, wrapped, ..
@@ -1585,7 +1585,7 @@ mod tests {
                 Rec::Cell {
                     at: (0, 0),
                     text: "\u{4e2d}".as_bytes().to_vec(),
-                    num: 7
+                    invalidate: true
                 },
                 Rec::Cells {
                     at: (2, 0),
@@ -1595,7 +1595,7 @@ mod tests {
                 Rec::Cell {
                     at: (2, 0),
                     text: "e\u{301}".as_bytes().to_vec(),
-                    num: 0
+                    invalidate: false
                 },
             ]
         );
