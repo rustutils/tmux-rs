@@ -145,3 +145,32 @@ fn show_messages_lists_terminals() {
         .stdout_lines();
     assert_eq!(only, lines);
 }
+
+/// A message is shown on the bottom line when the status line is off.
+/// The status screen is first made with no rows there, and working out
+/// its scroll region wrapped below zero, which stopped debug builds.
+#[test]
+fn message_with_the_status_line_off() {
+    let tmux = server();
+    tmux.cmd()
+        .args(["set", "-g", "status", "off"])
+        .run()
+        .assert_success();
+    let mut client = harness::PtyClient::attach(&tmux, 80, 24);
+    let name = tmux.wait_for(
+        "#{client_name}",
+        |v| !v.trim().is_empty(),
+        Duration::from_secs(5),
+    );
+    tmux.cmd()
+        .args([
+            "display-message",
+            "-c",
+            name.trim(),
+            "shown without a status line",
+        ])
+        .run()
+        .assert_success();
+    client.wait_for_text("shown without a status line", Duration::from_secs(5));
+    assert_eq!(tmux.query("#{status}").trim(), "off");
+}

@@ -46,6 +46,8 @@
 - A forward search in copy mode with emacs keys left the cursor one cell
   into the match. It is now after the match, as in tmux 3.8. With history
   above the screen the same search stopped debug builds.
+- `display-message` to a client whose status line is off stopped debug
+  builds of the server.
 - Erasing the screen above the cursor (`ESC [ 1 J`) in a pane in copy
   mode that had a sixel image made the server crash.
 - A line feed at the bottom of a scroll region that is not the whole

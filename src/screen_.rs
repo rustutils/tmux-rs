@@ -133,7 +133,9 @@ pub unsafe fn screen_reinit(s: *mut screen) {
         (*s).cy = 0;
 
         (*s).rupper = 0;
-        (*s).rlower = screen_size_y(s) - 1;
+        // A screen may have no rows (the status screen while the status
+        // line is off). C's unsigned value wraps then.
+        (*s).rlower = screen_size_y(s).wrapping_sub(1);
 
         (*s).mode =
             mode_flag::MODE_CURSOR | mode_flag::MODE_WRAP | ((*s).mode & mode_flag::MODE_CRLF);
