@@ -304,6 +304,49 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
             },
         );
     }
+
+    /// Writes the sixel image the sink holds at the cursor
+    /// (`screen_write_sixelimage`): an image larger than the screen is
+    /// cut to it, the screen scrolls to make room below the cursor, and
+    /// the cursor ends below the image.
+    #[cfg(feature = "sixel")]
+    pub fn sixel_image(&mut self, bg: u32) {
+        let (sx, sy) = (self.sx(), self.sy());
+        let (cx, cy) = (self.s.cx, self.s.cy);
+
+        let Some((mut x, mut y)) = self.sink.image_size() else {
+            return;
+        };
+        if x > sx || y > sy {
+            let nx = x.min(sx - cx);
+            let ny = y.min(sy - 1);
+            // Bail out if the image cannot be scaled.
+            let Some(size) = self.sink.image_crop(y - ny, nx, ny) else {
+                return;
+            };
+            (x, y) = size;
+        }
+        let _ = x;
+
+        let rows = sy - cy;
+        if rows < y {
+            let lines = y - rows + 1;
+            self.image(ImageOp::ScrollUp { lines });
+            let now = self.sink.now();
+            for _ in 0..lines {
+                self.s.grid.view_scroll_region_up(0, sy - 1, bg, now);
+                self.collect_scroll(bg);
+            }
+            self.st.scrolled += lines;
+            self.cursor_move(None, Some(cy.saturating_sub(lines)), false);
+        }
+        self.collect_flush(false, "screen_write_sixelimage");
+
+        let pos = self.init_ctx(false);
+        self.sink.write_image(&pos, self.s);
+
+        self.cursor_move(Some(0), Some(cy + y), false);
+    }
 }
 
 #[cfg(test)]
@@ -465,6 +508,57 @@ mod tests {
                     data: b"raw".to_vec(),
                     invisible: true
                 },
+            ]
+        );
+    }
+
+    #[cfg(feature = "sixel")]
+    #[test]
+    fn an_image_scrolls_the_screen_to_fit_and_is_cut_to_it() {
+        let mut s = screen(10, 5);
+        let mut st = WriterState::new();
+        let mut sink = Recorder {
+            image: Some((4, 3)),
+            ..Recorder::default()
+        };
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+
+        // Three rows from row 3 of 5: two lines scroll, and the cursor
+        // ends below the image.
+        w.set_cursor(Some(2), Some(3));
+        w.sixel_image(8);
+        assert_eq!((w.position().ocx, w.position().ocy), (0, 4));
+
+        // Taller than the screen: cut to the screen less one row.
+        sink.image = Some((4, 9));
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        w.set_cursor(Some(0), Some(0));
+        w.sixel_image(8);
+
+        assert_eq!(
+            sink.recs,
+            [
+                // The scrolled lines are written first, with the clears
+                // collected for the new rows.
+                Rec::Sync { sync: true },
+                Rec::ScrollUp { n: 2 },
+                Rec::Clear {
+                    at: (0, 3),
+                    n: 10,
+                    bg: 8
+                },
+                Rec::Clear {
+                    at: (0, 4),
+                    n: 10,
+                    bg: 8
+                },
+                Rec::Image { at: (2, 1) },
+                Rec::ImageCrop {
+                    oy: 5,
+                    sx: 4,
+                    sy: 4
+                },
+                Rec::Image { at: (0, 0) },
             ]
         );
     }

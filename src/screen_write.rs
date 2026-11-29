@@ -21,11 +21,6 @@ use crate::screen_writer::{
 };
 use crate::*;
 
-/// Resolve a `screen_write_ctx`'s pane field through the pane registry.
-#[inline]
-unsafe fn ctx_wp(ctx: *mut screen_write_ctx) -> *mut window_pane {
-    unsafe { pane_ptr_from_id((*ctx).wp) }
-}
 
 /// Offset timer callback: updates window scroll offset for all TTYs.
 unsafe fn screen_write_offset_timer_fire(wid: WindowId) {
@@ -45,6 +40,10 @@ pub(crate) struct CtxSink {
     geo: Option<PaneGeometry>,
     init_ctx_cb: screen_write_init_ctx_cb,
     arg: *mut c_void,
+    /// The image `screen_write_sixelimage` is writing, which the sink
+    /// owns until it is stored in the screen. Null otherwise.
+    #[cfg(feature = "sixel")]
+    image: *mut sixel_image,
 }
 
 impl CtxSink {
@@ -61,6 +60,8 @@ impl CtxSink {
                 geo: (*ctx).geo,
                 init_ctx_cb: (*ctx).init_ctx_cb,
                 arg: (*ctx).arg,
+                #[cfg(feature = "sixel")]
+                image: null_mut(),
             }
         }
     }
@@ -345,6 +346,44 @@ impl WriterSink for CtxSink {
         false
     }
 
+    #[cfg(feature = "sixel")]
+    fn image_size(&mut self) -> Option<(u32, u32)> {
+        // SAFETY: the image is null or the valid one the sink owns.
+        unsafe { self.image.as_ref() }.map(crate::image_sixel::sixel_size_in_cells)
+    }
+
+    #[cfg(feature = "sixel")]
+    fn image_crop(&mut self, oy: u32, sx: u32, sy: u32) -> Option<(u32, u32)> {
+        use crate::image_sixel::{sixel_free, sixel_scale};
+        if self.image.is_null() {
+            return None;
+        }
+        // SAFETY: the sink owns the image. The scaled copy replaces it,
+        // and may be null when the image cannot be scaled.
+        unsafe {
+            let new = sixel_scale(self.image, 0, 0, 0, oy, sx, sy, 1);
+            sixel_free(self.image);
+            self.image = new;
+        }
+        self.image_size()
+    }
+
+    #[cfg(feature = "sixel")]
+    fn write_image(&mut self, pos: &TtyPos, s: &mut screen) {
+        if self.image.is_null() {
+            return;
+        }
+        // SAFETY: as in write. The screen takes the image over, and the
+        // tty side reads the stored image during the call.
+        unsafe {
+            let mut ttyctx: tty_ctx = zeroed();
+            self.fill(pos, &raw mut ttyctx, s);
+            ttyctx.ptr = crate::image_::image_store(s, self.image).cast();
+            self.image = null_mut();
+            tty_write(crate::tty_::tty_cmd_sixelimage, &raw mut ttyctx);
+        }
+    }
+
     fn scroll_on_clear(&mut self) -> bool {
         self.pane_option("scroll-on-clear").is_some_and(|v| v != 0)
     }
@@ -454,21 +493,6 @@ unsafe fn screen_write_set_client_cb(ttyctx: *mut tty_ctx, c: *mut client) -> i3
     }
 }
 
-/// Set up context for TTY command: the position from the screen as it
-/// is now, the pane or callback, and the synchronized update on the
-/// first call of a writer.
-unsafe fn screen_write_initctx(ctx: *mut screen_write_ctx, ttyctx: *mut tty_ctx, sync: i32) {
-    unsafe {
-        let sink = CtxSink::of(ctx);
-        let synced = (*ctx).state.synced;
-        let pos = with_writer(ctx, |w| w.position());
-        sink.fill(&pos, ttyctx, (*ctx).s);
-        if !synced {
-            sink.sync(ttyctx, sync != 0);
-            (*ctx).state.synced = true;
-        }
-    }
-}
 
 /// Make write list.
 pub unsafe fn screen_write_make_list(s: *mut screen) {
@@ -632,84 +656,6 @@ pub(crate) use screen_write_vnputs;
 
 
 
-/// Write a SIXEL image.
-#[cfg(feature = "sixel")]
-pub(crate) unsafe fn screen_write_sixelimage(
-    ctx: *mut screen_write_ctx,
-    mut si: *mut sixel_image,
-    bg: u32,
-) {
-    use crate::image_::{image_scroll_up, image_store};
-    use crate::image_sixel::{sixel_free, sixel_scale, sixel_size_in_cells};
-
-    unsafe {
-        let s = (*ctx).s;
-        let gd: *mut Grid = &raw mut *(*s).grid;
-        let mut ttyctx: tty_ctx = zeroed();
-
-        let sx: u32;
-        let mut sy: u32;
-        let cx: u32 = (*s).cx;
-        let cy: u32 = (*s).cy;
-        let new: *mut sixel_image;
-
-        let (mut x, mut y) = sixel_size_in_cells(&*si);
-        if x > screen_size_x(s) || y > screen_size_y(s) {
-            if x > screen_size_x(s) - cx {
-                sx = screen_size_x(s) - cx;
-            } else {
-                sx = x;
-            }
-            if y > screen_size_y(s) - 1 {
-                sy = screen_size_y(s) - 1;
-            } else {
-                sy = y;
-            }
-            new = sixel_scale(si, 0, 0, 0, y - sy, sx, sy, 1);
-            sixel_free(si);
-            si = new;
-
-            // Bail out if the image cannot be scaled.
-            if si.is_null() {
-                return;
-            }
-            #[expect(unused_assignments)]
-            {
-                (x, y) = sixel_size_in_cells(&*si);
-            }
-        }
-
-        sy = screen_size_y(s) - cy;
-        if sy < y {
-            let lines = y - sy + 1;
-            if image_scroll_up(s, lines) && !ctx_wp(ctx).is_null() {
-                (*ctx_wp(ctx)).flags |= window_pane_flags::PANE_REDRAW;
-            }
-            for _ in 0..lines {
-                (*gd).view_scroll_region_up(0, screen_size_y(s) - 1, bg, CURRENT_TIME);
-                screen_write_collect_scroll(ctx, bg);
-            }
-            (*ctx).state.scrolled += lines;
-            if lines > cy {
-                screen_write_cursormove(ctx, -1, 0, 0);
-            } else {
-                screen_write_cursormove(ctx, -1, cy as i32 - lines as i32, 0);
-            }
-        }
-        screen_write_collect_flush(ctx, 0, "screen_write_sixelimage");
-
-        log_debug!("before screen_write_initctx");
-        screen_write_initctx(ctx, &raw mut ttyctx, 0);
-        log_debug!("before image_store");
-        ttyctx.ptr = image_store(s, si).cast();
-
-        log_debug!("before tty_write");
-        tty_write(crate::tty_::tty_cmd_sixelimage, &raw mut ttyctx);
-
-        log_debug!("before screen_write_cursormove");
-        screen_write_cursormove(ctx, 0, (cy + y) as i32, 0);
-    }
-}
 
 
 
@@ -752,15 +698,7 @@ pub unsafe fn screen_write_clearscreen(ctx: *mut screen_write_ctx, bg: u32) {
 }
 
 
-/// Scroll collected lines up.
-pub unsafe fn screen_write_collect_scroll(ctx: *mut screen_write_ctx, bg: u32) {
-    unsafe { with_writer(ctx, |w| w.collect_scroll(bg)) }
-}
 
-/// Flush collected lines.
-pub unsafe fn screen_write_collect_flush(ctx: *mut screen_write_ctx, scroll_only: u32, from: &str) {
-    unsafe { with_writer(ctx, |w| w.collect_flush(scroll_only != 0, from)) }
-}
 
 /// Finish and store collected cells.
 #[expect(
@@ -1022,5 +960,19 @@ pub unsafe fn screen_write_box(
         let mut draw = format_drawer((*(*ctx).s).hyperlinks);
         let gcp = cell_ref(gcp);
         with_writer(ctx, |w| w.draw_box(nx, ny, lines, gcp, title, &mut draw));
+    }
+}
+
+/// Write a SIXEL image. The image is consumed.
+#[cfg(feature = "sixel")]
+pub(crate) unsafe fn screen_write_sixelimage(
+    ctx: *mut screen_write_ctx,
+    si: *mut sixel_image,
+    bg: u32,
+) {
+    unsafe {
+        let mut sink = CtxSink::of(ctx);
+        sink.image = si;
+        ScreenWriter::new(&mut *(*ctx).s, &mut (*ctx).state, &mut sink).sixel_image(bg);
     }
 }

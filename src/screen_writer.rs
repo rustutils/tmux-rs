@@ -245,6 +245,19 @@ pub trait WriterSink {
     fn alternate(&mut self, s: &mut screen, on: bool, gc: Option<&mut GridCell>, cursor: bool);
     /// Checks the screen's images, returning whether any changed.
     fn image(&mut self, s: &mut screen, op: ImageOp) -> bool;
+    /// The size in cells of the sixel image being written, None without
+    /// one.
+    #[cfg(feature = "sixel")]
+    fn image_size(&mut self) -> Option<(u32, u32)>;
+    /// Cuts the image being written to `sx` by `sy` cells, leaving out
+    /// its top `oy` rows of cells, and returns its new size. None when
+    /// it cannot be scaled, and the image is gone then.
+    #[cfg(feature = "sixel")]
+    fn image_crop(&mut self, oy: u32, sx: u32, sy: u32) -> Option<(u32, u32)>;
+    /// Stores the image being written in the screen at its cursor and
+    /// draws it on the terminals (`image_store`, `tty_cmd_sixelimage`).
+    #[cfg(feature = "sixel")]
+    fn write_image(&mut self, pos: &TtyPos, s: &mut screen);
     /// The pane's scroll-on-clear option (false without a pane).
     fn scroll_on_clear(&mut self) -> bool;
     /// The time for history lines.
@@ -1301,6 +1314,8 @@ pub(crate) mod testing {
         RawString { data: Vec<u8>, invisible: bool },
         FullRedraw,
         Alternate { on: bool },
+        ImageCrop { oy: u32, sx: u32, sy: u32 },
+        Image { at: (u32, u32) },
     }
 
     /// A sink that records what reaches it.
@@ -1308,6 +1323,8 @@ pub(crate) mod testing {
     pub(crate) struct Recorder {
         pub(crate) recs: Vec<Rec>,
         pub(crate) moves: usize,
+        /// The size in cells of the image being written.
+        pub(crate) image: Option<(u32, u32)>,
     }
 
     impl WriterSink for Recorder {
@@ -1383,6 +1400,25 @@ pub(crate) mod testing {
 
         fn image(&mut self, _s: &mut screen, _op: ImageOp) -> bool {
             false
+        }
+
+        #[cfg(feature = "sixel")]
+        fn image_size(&mut self) -> Option<(u32, u32)> {
+            self.image
+        }
+
+        #[cfg(feature = "sixel")]
+        fn image_crop(&mut self, oy: u32, sx: u32, sy: u32) -> Option<(u32, u32)> {
+            self.recs.push(Rec::ImageCrop { oy, sx, sy });
+            self.image = Some((sx, sy));
+            self.image
+        }
+
+        #[cfg(feature = "sixel")]
+        fn write_image(&mut self, pos: &TtyPos, _s: &mut screen) {
+            self.recs.push(Rec::Image {
+                at: (pos.ocx, pos.ocy),
+            });
         }
 
         fn scroll_on_clear(&mut self) -> bool {
