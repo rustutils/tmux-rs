@@ -249,9 +249,45 @@ fn client_bytes(bin: &Path, case: &ByteCase) -> Vec<u8> {
     }
 
     std::fs::write(&go, b"").expect("write go");
-    let out = read_until_quiet(&mut client, Duration::from_millis(500));
+    let mut out = read_until_quiet(&mut client, Duration::from_millis(500));
     assert!(!out.is_empty(), "no output for the input");
+    let mut waiting = Vec::new();
+    if !case.after.is_empty() {
+        let name = h
+            .cmd()
+            .args(["list-clients", "-F", "#{client_name}"])
+            .run()
+            .stdout_trimmed();
+        for args in &case.after {
+            let args: Vec<String> = args.iter().map(|a| a.replace("{client}", &name)).collect();
+            // Some commands (display-menu) wait until what they show
+            // closes, so do not wait for those.
+            let mut child = std::process::Command::new(bin)
+                .args(["-S", h.socket_path(), "-f/dev/null"])
+                .args(&args)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .expect("after command");
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_secs(1) {
+                if let Some(status) = child.try_wait().expect("wait") {
+                    assert!(status.success(), "{args:?} failed");
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            waiting.push(child);
+            out.extend_from_slice(b"\n--\n");
+            out.extend(read_until_quiet(&mut client, Duration::from_millis(300)));
+        }
+    }
     h.kill_server();
+    for mut child in waiting {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
     if let Some(mut popup) = popup {
         let _ = popup.kill();
         let _ = popup.wait();
@@ -287,6 +323,9 @@ struct ByteCase {
     size: (u16, u16),
     /// Print in a popup instead of the pane.
     popup: bool,
+    /// Commands run one by one after the pane has printed, with what
+    /// each makes the client receive. `{client}` is the client's name.
+    after: Vec<Vec<&'static str>>,
 }
 
 fn byte_cases() -> Vec<ByteCase> {
@@ -326,8 +365,169 @@ fn byte_cases() -> Vec<ByteCase> {
         input: input.clone(),
         size,
         popup,
+        after: vec![],
     };
+    let after = |name, setup, input: &Vec<u8>, after| ByteCase {
+        name,
+        setup,
+        input: input.clone(),
+        size: (80, 24),
+        popup: false,
+        after,
+    };
+    // Insert and delete of characters and lines, with colours and over
+    // wide characters.
+    let edit = concat!(
+        "\x1b[2J\x1b[H0123456789abcdefghij\r\n\u{4e2d}\u{6587}\u{4e2d}\u{6587}xyz\r\nthird\r\nfourth\r\nfifth",
+        "\x1b[1;5H\x1b[3@\x1b[1;12H\x1b[41m\x1b[2P\x1b[0m\x1b[1;16H\x1b[42m\x1b[3X\x1b[0m",
+        "\x1b[2;2H\x1b[@\x1b[2;6H\x1b[P\x1b[2;4H\x1b[2X",
+        "\x1b[3;1H\x1b[2L\x1b[44mnew\x1b[0m\x1b[6;1H\x1b[M\x1b[43m\x1b[L\x1b[0m",
+        "\x1b[10;1Hx\x1b[5;12r\x1b[7;1H\x1b[3L\x1b[2M\x1b[r\x1b[20;1Hdone\x1b[100@\x1b[100P",
+    )
+    .as_bytes()
+    .to_vec();
+    // Reverse index, scroll up and down, with and without a region.
+    let scroll = concat!(
+        "\x1b[2J\x1b[Hone\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\neight",
+        "\x1b[H\x1bM\x1bMtop\x1b[45m\x1bM\x1b[0m\x1b[2T\x1b[S\x1b[46m\x1b[3T\x1b[0m",
+        "\x1b[4;9r\x1b[4;1H\x1bM\x1bMin\x1b[2S\x1b[T\x1b[41m\x1b[2T\x1b[S\x1b[0m",
+        "\x1b[9;1H\x1bD\x1bDdown\x1bE\x1bMup\x1b[r\x1b[24;1Hend\x1bD\x1b[100T\x1b[Hlast",
+    )
+    .as_bytes()
+    .to_vec();
+    // The alternate screen and the alignment test.
+    let alternate = concat!(
+        "main one\r\nmain two\x1b[31m\x1b[?1049h\x1b[2J\x1b[Halt one\r\nalt two",
+        "\x1b#8\x1b[5;5Hmid\x1b[?1049l back\x1b[?47hold alt\x1b[?47l\x1b[0m end",
+        "\x1b[?1047h\x1b[2Jx\x1b[?1047l\x1b#8\x1b[2;2Hy",
+    )
+    .as_bytes()
+    .to_vec();
+    // Modes the writer sets and clears, and what they do to text.
+    let modes = concat!(
+        "\x1b[2J\x1b[H\x1b[?25l0123456789\x1b[1;3H\x1b[4hins\u{4e2d}\x1b[4l",
+        "\x1b[?7l\x1b[2;70Hno wrapping at the margin here\x1b[?7h\x1b[3;70Hwrapping at the margin here",
+        "\x1b[5;10r\x1b[?6h\x1b[Horigin\x1b[20;1Hlow\x1b[?6l\x1b[r",
+        "\x1b[?1h\x1b=\x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b[?1004h\x1b[3 q\x1b[12;1Hmodes on",
+        "\x1b[?1l\x1b>\x1b[?1000l\x1b[?1006l\x1b[?2004l\x1b[?1004l\x1b[0 q\x1b[?25h\x1b[13;1Hmodes off",
+        "\x1b[?12h\x1b[?12l\x1bc\x1b[5;5Hreset",
+    )
+    .as_bytes()
+    .to_vec();
+    // A title for the status line, which is drawn with text and putc.
+    let title = b"\x1b]2;a new title\x07with a title\r\n".to_vec();
+    let status = || {
+        vec![
+            vec!["set", "-g", "status", "on"],
+            // A fixed name, the automatic one depends on timing.
+            vec!["rename-window", "w"],
+            vec![
+                "set",
+                "-g",
+                "status-left",
+                "#[fg=red]left #[bg=blue]\u{4e2d}\u{6587} ",
+            ],
+            vec![
+                "set",
+                "-g",
+                "status-right",
+                "#[align=right]#{pane_title} #[reverse]r",
+            ],
+        ]
+    };
+    let sixel = concat!(
+        "before\r\n\x1bPq\"1;1;12;12#0;2;0;0;0#1;2;100;100;0",
+        "#1~~@@vv@@~~@@~~$-#1??}}GG}}??}}??-\x1b\\after\r\n\x1b[2J\x1b[Hgone",
+    )
+    .as_bytes()
+    .to_vec();
+    let clipboard = b"copy\x1b]52;c;aGVsbG8gd29ybGQ=\x07done".to_vec();
+    let raw = b"raw\x1bPtmux;\x1b\x1b[31m\x1b\\red\x1b[0m".to_vec();
+    let menu = vec![vec![
+        "display-menu",
+        "-c",
+        "{client}",
+        "-x",
+        "5",
+        "-y",
+        "3",
+        "-T",
+        "#[fg=green]title",
+        "first",
+        "a",
+        "",
+        "",
+        "#[fg=red]second",
+        "b",
+        "",
+        "-disabled",
+        "",
+        "",
+    ]];
+    let tree = vec![
+        vec!["choose-tree", "-Z"],
+        vec!["send-keys", "Down"],
+        vec!["send-keys", "q"],
+        vec!["choose-buffer"],
+        vec!["send-keys", "q"],
+    ];
+    let copy = vec![
+        vec!["copy-mode"],
+        vec!["send-keys", "-X", "history-top"],
+        vec!["send-keys", "-X", "begin-selection"],
+        vec!["send-keys", "-X", "-N", "3", "cursor-down"],
+        vec!["send-keys", "-X", "end-of-line"],
+        vec!["send-keys", "-X", "search-forward", "line 4"],
+        vec!["send-keys", "-X", "-N", "30", "scroll-down"],
+        vec!["send-keys", "-X", "history-bottom"],
+        vec!["send-keys", "-X", "page-up"],
+        vec!["send-keys", "-X", "cancel"],
+    ];
+    let message = vec![
+        vec!["display-message", "-c", "{client}", "a #[fg=red]message"],
+        vec![
+            "command-prompt",
+            "-b",
+            "-t",
+            "{client}",
+            "-p",
+            "ask",
+            "-I",
+            "typed",
+        ],
+    ];
     vec![
+        case("edit", vec![], &edit, (80, 24), false),
+        case("split-edit", split(), &edit, (80, 24), false),
+        case("bigger-edit", vec![], &edit, (60, 15), false),
+        case("scroll", vec![], &scroll, (80, 24), false),
+        case("split-scroll", split(), &scroll, (80, 24), false),
+        case("alternate", vec![], &alternate, (80, 24), false),
+        case("split-alternate", split(), &alternate, (80, 24), false),
+        case("modes", vec![], &modes, (80, 24), false),
+        case("split-modes", split(), &modes, (80, 24), false),
+        case("popup-edit", vec![], &edit, (80, 24), true),
+        case("status", status(), &title, (80, 24), false),
+        case("sixel", vec![], &sixel, (80, 24), false),
+        case(
+            "clipboard",
+            vec![vec!["set", "-g", "set-clipboard", "on"]],
+            &clipboard,
+            (80, 24),
+            false,
+        ),
+        case(
+            "passthrough",
+            vec![vec!["set", "-g", "allow-passthrough", "on"]],
+            &raw,
+            (80, 24),
+            false,
+        ),
+        after("menu", vec![], &short, menu),
+        after("tree", split(), &short, tree),
+        after("copy", vec![], &numbered, copy.clone()),
+        after("split-copy", split(), &numbered, copy),
+        after("message", vec![], &short, message),
         case("text", vec![], &numbered, (80, 24), false),
         case("wide", vec![], &wide.into_bytes(), (80, 24), false),
         case("moves", vec![], &moves, (80, 24), false),
@@ -342,6 +542,29 @@ fn byte_cases() -> Vec<ByteCase> {
     ]
 }
 
+/// Replaces times of day (`12:34:56`) with a fixed text. Copy mode
+/// shows the time its top line was written.
+fn without_times(mut bytes: Vec<u8>) -> Vec<u8> {
+    let digit = |b: u8| b.is_ascii_digit();
+    let mut i = 0;
+    while i + 8 <= bytes.len() {
+        let w = &bytes[i..i + 8];
+        if digit(w[0])
+            && digit(w[1])
+            && w[2] == b':'
+            && digit(w[3])
+            && digit(w[4])
+            && w[5] == b':'
+            && digit(w[6])
+            && digit(w[7])
+        {
+            bytes[i..i + 8].copy_from_slice(b"HH:MM:SS");
+        }
+        i += 1;
+    }
+    bytes
+}
+
 #[test]
 #[ignore = "compares with another build, set TMUX_OUTPUT_BASE_BIN"]
 fn bytes_match_base_build() {
@@ -352,8 +575,8 @@ fn bytes_match_base_build() {
     let mut failed = Vec::new();
     for case in byte_cases() {
         let name = case.name;
-        let want = client_bytes(&base, &case);
-        let got = client_bytes(&bin, &case);
+        let want = without_times(client_bytes(&base, &case));
+        let got = without_times(client_bytes(&bin, &case));
         if want != got {
             eprintln!(
                 "{name}: differs\nbase: {}\nthis: {}",
