@@ -43,6 +43,9 @@
   showing `50%`, or the `%%` operator of `#{e|...}`) expanded to nothing
   where it was expanded with the time. Such formats now come out as with
   glibc, and `%k`, `%l` and `%P` work too.
+- A forward search in copy mode with emacs keys left the cursor one cell
+  into the match. It is now after the match, as in tmux 3.8. With history
+  above the screen the same search stopped debug builds.
 - Erasing the screen above the cursor (`ESC [ 1 J`) in a pane in copy
   mode that had a sixel image made the server crash.
 - A line feed at the bottom of a scroll region that is not the whole

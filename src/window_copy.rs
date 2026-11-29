@@ -4309,7 +4309,7 @@ pub unsafe fn window_copy_move_after_search_mark(
             && *(*data).searchmark.add(start as usize) != 0
         {
             while let Ok(at) = window_copy_search_mark_at(data, *fx, *fy) {
-                if (*data).searchmark.add(at as usize) != (*data).searchmark.add(start as usize) {
+                if *(*data).searchmark.add(at as usize) != *(*data).searchmark.add(start as usize) {
                     break;
                 }
                 // Stop if not wrapping and at the end of the Grid.
@@ -4447,7 +4447,9 @@ pub unsafe fn window_copy_search(
                 if keys == Ok(modekey::MODEKEY_EMACS) {
                     window_copy_move_after_search_mark(data, &raw mut fx, &raw mut fy, wrapflag);
                     (*data).cx = fx;
-                    (*data).cy = fy - screen_hsize((*data).backing) + (*data).oy;
+                    // C's unsigned arithmetic: fy is below the history size
+                    // while the view is scrolled back.
+                    (*data).cy = (fy + (*data).oy).wrapping_sub(screen_hsize((*data).backing));
                 }
             } else {
                 // When searching backward, position the cursor at the
@@ -4459,7 +4461,9 @@ pub unsafe fn window_copy_search(
                             == *(*data).searchmark.add(start as usize)
                     {
                         (*data).cx = fx;
-                        (*data).cy = fy - screen_hsize((*data).backing) + (*data).oy;
+                        // C's unsigned arithmetic: fy is below the history size
+                    // while the view is scrolled back.
+                    (*data).cy = (fy + (*data).oy).wrapping_sub(screen_hsize((*data).backing));
                         if at == 0 {
                             break;
                         }

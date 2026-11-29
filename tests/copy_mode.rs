@@ -1364,3 +1364,43 @@ fn selection_follows_mode_style() {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+/// A forward search with emacs keys puts the cursor after the match.
+/// With history above the screen the row is worked out from the
+/// absolute line, which wrapped below zero on the way (C's unsigned
+/// arithmetic) and stopped debug builds.
+#[test]
+fn search_forward_emacs_with_history() {
+    let mut tmux = TmuxTestHarness::new();
+    tmux.new_session()
+        .args([
+            "-x",
+            "80",
+            "-y",
+            "24",
+            "sh -c 'i=0; while [ $i -lt 60 ]; do echo line $i; i=$((i+1)); done; exec sleep 1000'",
+        ])
+        .run()
+        .assert_success();
+    tmux.wait_for(
+        "#{history_size}",
+        |v| v.trim() == "37",
+        Duration::from_secs(5),
+    );
+    tmux.cmd()
+        .args(["set", "-g", "mode-keys", "emacs"])
+        .run()
+        .assert_success();
+    for args in [
+        &["copy-mode"][..],
+        &["send-keys", "-X", "history-top"],
+        &["send-keys", "-X", "search-forward", "line 4"],
+    ] {
+        tmux.cmd().args(args).run().assert_success();
+    }
+    assert_eq!(
+        tmux.query("#{copy_cursor_x} #{copy_cursor_y} #{scroll_position}")
+            .trim(),
+        "6 4 37"
+    );
+}
