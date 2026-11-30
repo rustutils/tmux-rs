@@ -57,6 +57,9 @@
 
 ### Fixes
 
+- Output from a pane reaches the client about 20% faster. Every read
+  from a pane and every command ran all format callbacks for a log that
+  was switched off, among them a lookup of the user in /etc/passwd.
 - In builds linked against musl, such as the release packages, a format
   with a lone `%` or another conversion musl does not know (a status line
   showing `50%`, or the `%%` operator of `#{e|...}`) expanded to nothing
