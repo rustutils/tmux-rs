@@ -2647,6 +2647,7 @@ const FORMAT_PRIVATE_MODES: &[(mode_flag, u32)] = &[
     (mode_flag::MODE_MOUSE_SGR, 1006),
     (mode_flag::MODE_BRACKETPASTE, 2004),
     (mode_flag::MODE_SYNC, 2026),
+    (mode_flag::MODE_THEME_UPDATES, 2031),
 ];
 
 /// The DECSET numbers of the private modes set in `mode`, joined with

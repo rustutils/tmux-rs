@@ -235,6 +235,54 @@ like_3_8! {
     moves_with_origin_mode_like_3_8 => b"\x1b[3;6r\x1b[?6h\x1b[1;1HA\x1b[9;1HB\x1b[2dC\x1b[?6lD",
 }
 
+/// A program asks whether a mode is set (DECRQM) and gets 1 for set, 2
+/// for reset, 4 for column mode, 0 for a mode tmux does not know.
+#[test]
+fn modes_are_reported_like_3_8() {
+    let ask = |modes: &[u32]| {
+        modes
+            .iter()
+            .map(|m| format!("\x1b[?{m}$p"))
+            .collect::<String>()
+            .into_bytes()
+    };
+    let all = [
+        1, 3, 6, 7, 12, 25, 47, 1047, 1049, 1000, 1002, 1003, 1004, 1005, 1006, 2004, 2026, 2031,
+        9999,
+    ];
+    like_3_8(&[], &ask(&all));
+
+    let mut set = b"\x1b[?1;6;12;1000;1004;1005;1006;2004h\x1b[?7;25l\x1b[?1049h".to_vec();
+    set.extend(ask(&all));
+    like_3_8(&[], &set);
+    let mut mouse = b"\x1b[?1002h".to_vec();
+    mouse.extend(ask(&[1000, 1002, 1003]));
+    mouse.extend(b"\x1b[?1003h");
+    mouse.extend(ask(&[1000, 1002, 1003]));
+    like_3_8(&[], &mouse);
+
+    // The ANSI modes: only insert mode is known.
+    like_3_8(
+        &[],
+        b"\x1b[4$p\x1b[4h\x1b[4$p\x1b[20$p\x1b[$p\x1b[0$p\x1b[?$p\x1b[4;20$p",
+    );
+}
+
+/// Cursor blinking is reported from what the program set, and before
+/// that from the cursor-style option.
+#[test]
+fn cursor_blinking_is_reported_like_3_8() {
+    like_3_8(
+        &[&["set", "-g", "cursor-style", "blinking-bar"]],
+        b"\x1b[?12$p",
+    );
+    like_3_8(&[&["set", "-g", "cursor-style", "bar"]], b"\x1b[?12$p");
+    like_3_8(
+        &[&["set", "-g", "cursor-style", "blinking-bar"]],
+        b"\x1b[2 q\x1b[?12$p\x1b[1 q\x1b[?12$p\x1b[?12l\x1b[?12$p",
+    );
+}
+
 /// With set-titles style options off, a title is not taken.
 #[test]
 fn a_title_that_is_not_allowed_like_3_8() {

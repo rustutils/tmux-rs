@@ -118,6 +118,7 @@ impl Term {
             allow_rename: true,
             set_clipboard: 2,
             pixels: Some((8, 16)),
+            ..InputConfig::default()
         };
         t
     }
@@ -836,6 +837,29 @@ fn queries_are_answered() {
     assert!(p.replies(b"\x1b[>q").starts_with("\x1bP>|tmux "));
     // Parameters that mean something else get no answer.
     assert_eq!(p.replies(b"\x1b[1c\x1b[>1c\x1b[7n\x1b[>1q"), "");
+}
+
+#[test]
+fn modes_are_reported() {
+    let mut p = Term::new(20, 5);
+    assert_eq!(p.replies(b"\x1b[?25$p\x1b[?7$p"), "\x1b[?25;1$y\x1b[?7;1$y");
+    assert_eq!(
+        p.replies(b"\x1b[?25;7l\x1b[?25$p\x1b[?7$p"),
+        "\x1b[?25;2$y\x1b[?7;2$y"
+    );
+    assert_eq!(
+        p.replies(b"\x1b[?3$p\x1b[?9999$p\x1b[?$p"),
+        "\x1b[?3;4$y\x1b[?9999;0$y"
+    );
+    assert_eq!(
+        p.replies(b"\x1b[4$p\x1b[4h\x1b[4$p\x1b[20$p\x1b[$p"),
+        "\x1b[4;2$y\x1b[4;1$y\x1b[20;0$y"
+    );
+    // Blinking comes from the option until the program sets it.
+    assert_eq!(p.replies(b"\x1b[?12$p"), "\x1b[?12;2$y");
+    p.cfg.cursor_style = 5;
+    assert_eq!(p.replies(b"\x1b[?12$p"), "\x1b[?12;1$y");
+    assert_eq!(p.replies(b"\x1b[?12l\x1b[?12$p"), "\x1b[?12;2$y");
 }
 
 #[test]

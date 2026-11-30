@@ -95,6 +95,8 @@ enum Csi {
     Il,
     Modoff,
     Modset,
+    Query,
+    QueryPrivate,
     Rcp,
     Rep,
     Rm,
@@ -109,6 +111,11 @@ enum Csi {
     Tbc,
     Winops,
     Xda,
+}
+
+/// The DECRQM answer for a mode that is known: 1 when set, 2 when reset.
+fn set(on: bool) -> i32 {
+    if on { 1 } else { 2 }
 }
 
 fn csi_kind(ch: u8, interm: &[u8]) -> Option<Csi> {
@@ -147,6 +154,8 @@ fn csi_kind(ch: u8, interm: &[u8]) -> Option<Csi> {
         (b'm', b">") => Csi::Modset,
         (b'n', b"") => Csi::Dsr,
         (b'n', b">") => Csi::Modoff,
+        (b'p', b"$") => Csi::Query,
+        (b'p', b"?$") => Csi::QueryPrivate,
         (b'q', b" ") => Csi::Decscusr,
         (b'q', b">") => Csi::Xda,
         (b'r', b"") => Csi::Decstbm,
@@ -344,6 +353,23 @@ impl InputParser {
                 }
                 _ => log_debug!("input_csi_dispatch: unknown '{}'", self.ch as char),
             },
+            Csi::Query => {
+                let m = self.get(0, 0, 0);
+                let n = match m {
+                    4 => set(w.mode(mode_flag::MODE_INSERT)), // IRM
+                    _ => 0,
+                };
+                if m > 0 {
+                    self.reply(format!("\x1b[{m};{n}$y"));
+                }
+            }
+            Csi::QueryPrivate => {
+                let m = self.get(0, 0, 0);
+                let n = self.private_mode(m, cfg, w);
+                if m > 0 {
+                    self.reply(format!("\x1b[?{m};{n}$y"));
+                }
+            }
             Csi::Ich => {
                 if count != -1 {
                     w.insert_character(count as u32, bg);
@@ -421,6 +447,49 @@ impl InputParser {
         }
 
         self.last_valid = false;
+    }
+
+    /// The state of private mode `m` for DECRQM: 1 set, 2 reset, 4
+    /// always reset, 0 not known.
+    fn private_mode<S: WriterSink>(
+        &self,
+        m: i32,
+        cfg: &InputConfig,
+        w: &ScreenWriter<'_, S>,
+    ) -> i32 {
+        let s = w.screen();
+        let mode = |flag: mode_flag| set(s.mode.intersects(flag));
+        match m {
+            1 => mode(mode_flag::MODE_KCURSOR), // DECCKM
+            3 => 4,                             // DECCOLM: always reset
+            6 => mode(mode_flag::MODE_ORIGIN),  // DECOM
+            7 => mode(mode_flag::MODE_WRAP),    // DECAWM
+            12 => {
+                // Cursor blink: what the program set, or else what the
+                // cursor-style option says.
+                if s.cstyle != crate::screen_cursor_style::SCREEN_CURSOR_DEFAULT
+                    || s.mode.intersects(mode_flag::MODE_CURSOR_BLINKING_SET)
+                {
+                    mode(mode_flag::MODE_CURSOR_BLINKING)
+                } else {
+                    // Blink for 1, 3 and 5, steady for 0, 2, 4 and 6.
+                    set(matches!(cfg.cursor_style, 1 | 3 | 5))
+                }
+            }
+            25 => mode(mode_flag::MODE_CURSOR), // DECTCEM
+            // The alternate screen.
+            47 | 1047 | 1049 => set(s.saved_grid.is_some()),
+            1000 => mode(mode_flag::MODE_MOUSE_STANDARD),
+            1002 => mode(mode_flag::MODE_MOUSE_BUTTON),
+            1003 => mode(mode_flag::MODE_MOUSE_ALL),
+            1004 => mode(mode_flag::MODE_FOCUSON),
+            1005 => mode(mode_flag::MODE_MOUSE_UTF8),
+            1006 => mode(mode_flag::MODE_MOUSE_SGR),
+            2004 => mode(mode_flag::MODE_BRACKETPASTE),
+            2026 => mode(mode_flag::MODE_SYNC),
+            2031 => mode(mode_flag::MODE_THEME_UPDATES),
+            _ => 0,
+        }
     }
 
     /// Reset mode (RM).

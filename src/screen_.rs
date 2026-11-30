@@ -823,6 +823,7 @@ pub fn screen_mode_to_string(mode: mode_flag) -> String {
         (mode_flag::MODE_CRLF, "CRLF"),
         (mode_flag::MODE_KEYS_EXTENDED, "KEYS_EXTENDED"),
         (mode_flag::MODE_KEYS_EXTENDED_2, "KEYS_EXTENDED_2"),
+        (mode_flag::MODE_THEME_UPDATES, "THEME_UPDATES"),
         (mode_flag::MODE_SYNC, "SYNC"),
     ]
     .into_iter()

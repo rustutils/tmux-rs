@@ -14,6 +14,10 @@
   escaping braces, tab and newline, and 3.8's limits. Times that cannot be
   converted print nothing. Formats are expanded as bytes, and parsed
   formats are cached, which makes status lines cheaper to draw.
+- A program can ask whether a mode is set (DECRQM, `CSI ? Ps $ p` and
+  `CSI Ps $ p`): cursor keys, origin, wrap, cursor blinking and
+  visibility, the alternate screen, the mouse modes, focus events,
+  bracketed paste, synchronized output, theme updates and insert mode.
 - A client whose `COLORTERM` is `truecolor` or `24bit` gets the RGB
   terminal feature, one with `256` in it the 256 colour feature.
 - tmux 3.8's format variables bracket_paste_flag, buffer_full,

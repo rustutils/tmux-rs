@@ -108,6 +108,9 @@ pub struct InputConfig {
     /// The size of a cell of the pane's window in pixels, width then
     /// height. None without a pane.
     pub pixels: Option<(u32, u32)>,
+    /// The cursor-style option of the pane, or of new windows without a
+    /// pane: a DECSCUSR number from 0 to 6.
+    pub cursor_style: i32,
 }
 
 /// What a handler cannot do itself. The caller carries each out before

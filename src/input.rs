@@ -243,6 +243,12 @@ unsafe fn input_config(wp: *mut window_pane) -> InputConfig {
             set_clipboard: options_get_number_(GLOBAL_OPTIONS, "set-clipboard") as i32,
             ..InputConfig::default()
         };
+        let oo = if wp.is_null() {
+            GLOBAL_W_OPTIONS
+        } else {
+            (*wp).options
+        };
+        cfg.cursor_style = options_get_number_(oo, "cursor-style") as i32;
         if !wp.is_null() {
             let w = window_pane_window(wp);
             cfg.has_pane = true;
