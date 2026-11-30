@@ -360,7 +360,10 @@ impl TmuxTestHarness {
 
 impl Drop for TmuxTestHarness {
     fn drop(&mut self) {
-        if self.server_started {
+        // A test may start its server with `cmd()` and not `new_session()`,
+        // so the socket decides. Without one there is nothing to kill, and
+        // kill-server would only start a server.
+        if self.server_started || std::path::Path::new(&self.socket_path).exists() {
             self.kill_server();
         }
         // Clean up the socket file
