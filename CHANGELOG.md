@@ -73,6 +73,8 @@
   into the match. It is now after the match, as in tmux 3.8. With history
   above the screen the same search stopped debug builds.
 - `previous-prompt` in copy mode stopped debug builds of the server.
+- Cursor right (`CSI C`) after a line filled to its last column stopped
+  debug builds of the server.
 - `display-message` to a client whose status line is off stopped debug
   builds of the server.
 - Erasing the screen above the cursor (`ESC [ 1 J`) in a pane in copy

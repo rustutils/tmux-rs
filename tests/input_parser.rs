@@ -222,6 +222,9 @@ like_3_8! {
     erase_with_history_like_3_8 => b"1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n8\r\n9\r\n10\r\n11\r\n12\x1b[3J\x1b[3;1Jx",
     moves_like_3_8 =>
         b"\x1b[5;5HA\x1b[2AB\x1b[3BC\x1b[10CD\x1b[4DE\x1b[2EF\x1b[1FG\x1b[20GH\x1b[3dI\x1b[2;2fJ\x1b[`K\x1b[5aL\x1b[2eM\x1b[99;99HN",
+    // After a full line the cursor waits past the last column.
+    moves_after_a_full_line_like_3_8 =>
+        b"0123456789012345678901234567890123456789\x1b[CA\r\n0123456789012345678901234567890123456789\x1b[DB\r\n0123456789012345678901234567890123456789\x1b[AC\r\n\n0123456789012345678901234567890123456789\x1b[BD\x1b[6n",
     moves_with_origin_mode_like_3_8 => b"\x1b[3;6r\x1b[?6h\x1b[1;1HA\x1b[9;1HB\x1b[2dC\x1b[?6lD",
 }
 

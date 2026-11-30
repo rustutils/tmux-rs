@@ -524,13 +524,17 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         if nx == 0 {
             nx = 1;
         }
-        if nx > self.sx() - 1 - cx {
-            nx = self.sx() - 1 - cx;
+        // After a full line the cursor is one past the last column. C's
+        // unsigned subtraction wraps there, so nothing is cut and
+        // set_cursor brings the cursor back to the last column.
+        let room = (self.sx() - 1).wrapping_sub(cx);
+        if nx > room {
+            nx = room;
         }
         if nx == 0 {
             return;
         }
-        cx += nx;
+        cx = cx.wrapping_add(nx);
         self.set_cursor(Some(cx), Some(cy));
     }
 
