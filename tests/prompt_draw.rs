@@ -79,6 +79,11 @@ impl Nested {
         n
     }
 
+    /// The name of the client under test.
+    pub(crate) fn client_name(&self) -> &str {
+        &self.name
+    }
+
     /// Runs a command on the inner server.
     pub(crate) fn run(&self, args: &[&str]) {
         self.inner.cmd().args(args).run().assert_success();

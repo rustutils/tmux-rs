@@ -73,6 +73,113 @@ fn rows(n: &Nested, rows: usize) -> Vec<String> {
     screen
 }
 
+/// A rectangle of the client as (left, top, right, bottom).
+type Rect = (usize, usize, usize, usize);
+
+/// What the client shows after the pane printed `input`, with a popup
+/// in the middle of the client or without. With the popup also the
+/// rectangle it covers, as (left, top, right, bottom).
+fn screen_after(input: &[u8], popup: bool) -> (Vec<String>, Option<Rect>) {
+    let n = Nested::new(&[]);
+    let mut child = None;
+    let mut rect = None;
+    if popup {
+        child = Some(
+            std::process::Command::new(harness::client_bin())
+                .args(["-S", n.inner.socket_path(), "-f/dev/null", "display-popup"])
+                .args(["-c", n.client_name(), "-w", "16", "-h", "5", "sleep 1000"])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .expect("display-popup"),
+        );
+        // The pane is empty, so what shows above the status line is
+        // the popup.
+        let start = Instant::now();
+        loop {
+            let screen = rows(&n, 11);
+            let cells: Vec<(usize, usize)> = screen
+                .iter()
+                .enumerate()
+                .flat_map(|(y, row)| {
+                    row.chars()
+                        .enumerate()
+                        .filter(|(_, c)| *c != ' ')
+                        .map(move |(x, _)| (x, y))
+                })
+                .collect();
+            if cells.len() >= 2 * 16 + 2 * 3 {
+                let xs = cells.iter().map(|c| c.0);
+                let ys = cells.iter().map(|c| c.1);
+                rect = Some((
+                    xs.clone().min().unwrap(),
+                    ys.clone().min().unwrap(),
+                    xs.max().unwrap(),
+                    ys.max().unwrap(),
+                ));
+                break;
+            }
+            assert!(start.elapsed() < T, "no popup: {screen:#?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    let payload = Payload::new(&[input]);
+    n.run(&["respawn-pane", "-k", "-t", "0.0", &payload.command()]);
+    n.wait_line(10, |l| l.starts_with("last"));
+    // Let what follows the last text arrive too.
+    std::thread::sleep(Duration::from_millis(200));
+    let screen = rows(&n, 11);
+    if let Some(mut child) = child {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    (screen, rect)
+}
+
+/// A pane that prints under a popup is drawn around it: outside the
+/// popup the client shows what it shows without one, and the popup stays
+/// whole. Text, erases, inserts and deletes of characters and lines, and
+/// scrolling in a region.
+#[test]
+fn output_under_a_popup_is_drawn_around_it() {
+    let mut input = b"\x1b[2J\x1b[H".to_vec();
+    for i in 0..11 {
+        input.extend(format!("row {i:2} abcdefghijklmnopqrstuvwxyz012345\r\n").into_bytes());
+    }
+    input.extend_from_slice(
+        b"\x1b[3;1H\x1b[2L\x1b[44mnew\x1b[m\x1b[5;5H\x1b[3P\x1b[6;10H\x1b[4@\x1b[7;20H\x1b[K\x1b[8;12H\x1b[1K          \x1b[2;9r\x1b[9;1H\n\n\x1b[2;1H\x1bM\x1b[r\x1b[10;3H\x1b[2X\x1b[4;1H\x1b[M\x1b[11;1Hlast",
+    );
+
+    let (plain, _) = screen_after(&input, false);
+    let (covered, rect) = screen_after(&input, true);
+    let (left, top, right, bottom) = rect.unwrap();
+    assert!(right - left == 15 && bottom - top == 4, "{rect:?}");
+
+    let cell = |screen: &[String], x: usize, y: usize| screen[y].chars().nth(x).unwrap_or(' ');
+    for y in 0..11 {
+        for x in 0..40 {
+            let inside = (left..=right).contains(&x) && (top..=bottom).contains(&y);
+            if inside {
+                // The popup's border and its empty inside.
+                let border = x == left || x == right || y == top || y == bottom;
+                assert_eq!(
+                    cell(&covered, x, y) != ' ',
+                    border,
+                    "popup at {x},{y}:\n{covered:#?}"
+                );
+            } else {
+                assert_eq!(
+                    cell(&covered, x, y),
+                    cell(&plain, x, y),
+                    "at {x},{y}\nwith popup: {covered:#?}\nwithout: {plain:#?}"
+                );
+            }
+        }
+    }
+}
+
 /// Synchronized output (DECSET 2026) holds a pane's changes back until
 /// the program ends the mode, then draws the lines that changed.
 #[test]
@@ -253,8 +360,10 @@ fn client_bytes(bin: &Path, case: &ByteCase) -> Vec<u8> {
 
     let mut h = TmuxTestHarness::with_bin(bin);
     let pane = if case.popup { "sleep 1000" } else { &command };
+    // A fixed window name: the automatic one depends on timing and
+    // shows in the tree mode case.
     h.new_session()
-        .args(["-x", "80", "-y", "24", pane])
+        .args(["-n", "main", "-x", "80", "-y", "24", pane])
         .run()
         .assert_success();
     h.wait_ready(T);
@@ -291,6 +400,31 @@ fn client_bytes(bin: &Path, case: &ByteCase) -> Vec<u8> {
                 .stderr(std::process::Stdio::null())
                 .spawn()
                 .expect("display-popup"),
+        );
+        read_until_quiet(&mut client, Duration::from_millis(300));
+    }
+
+    let mut overlay = None;
+    if !case.overlay.is_empty() {
+        let name = h
+            .cmd()
+            .args(["list-clients", "-F", "#{client_name}"])
+            .run()
+            .stdout_trimmed();
+        let args: Vec<String> = case
+            .overlay
+            .iter()
+            .map(|a| a.replace("{client}", &name))
+            .collect();
+        overlay = Some(
+            std::process::Command::new(bin)
+                .args(["-S", h.socket_path(), "-f/dev/null"])
+                .args(&args)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .expect("overlay command"),
         );
         read_until_quiet(&mut client, Duration::from_millis(300));
     }
@@ -335,9 +469,9 @@ fn client_bytes(bin: &Path, case: &ByteCase) -> Vec<u8> {
         let _ = child.kill();
         let _ = child.wait();
     }
-    if let Some(mut popup) = popup {
-        let _ = popup.kill();
-        let _ = popup.wait();
+    for mut child in popup.into_iter().chain(overlay) {
+        let _ = child.kill();
+        let _ = child.wait();
     }
     out
 }
@@ -373,6 +507,10 @@ struct ByteCase {
     /// Commands run one by one after the pane has printed, with what
     /// each makes the client receive. `{client}` is the client's name.
     after: Vec<Vec<&'static str>>,
+    /// A command that puts an overlay (a popup, a menu) on the client
+    /// before the pane prints, so the pane draws under it. It may run
+    /// until the overlay closes.
+    overlay: Vec<&'static str>,
 }
 
 fn byte_cases() -> Vec<ByteCase> {
@@ -445,6 +583,7 @@ fn byte_cases() -> Vec<ByteCase> {
         size,
         popup,
         after: vec![],
+        overlay: vec![],
     };
     let after = |name, setup, input: &Vec<u8>, after| ByteCase {
         name,
@@ -453,6 +592,35 @@ fn byte_cases() -> Vec<ByteCase> {
         size: (80, 24),
         popup: false,
         after,
+        overlay: vec![],
+    };
+    // The pane prints under a popup in the middle of the client, which
+    // covers parts of lines. (Under a menu nothing is drawn until the
+    // menu closes, so there is nothing to compare.)
+    let under = |name, setup, input: &Vec<u8>, overlay| ByteCase {
+        name,
+        setup,
+        input: input.clone(),
+        size: (80, 24),
+        popup: false,
+        after: vec![],
+        overlay,
+    };
+    let over_popup = || {
+        vec![
+            "display-popup",
+            "-c",
+            "{client}",
+            "-x",
+            "20",
+            "-y",
+            "14",
+            "-w",
+            "30",
+            "-h",
+            "8",
+            "sleep 1000",
+        ]
     };
     // Insert and delete of characters and lines, with colours and over
     // wide characters.
@@ -663,6 +831,14 @@ fn byte_cases() -> Vec<ByteCase> {
             (80, 24),
             false,
         ),
+        under("under-popup-moves", vec![], &moves, over_popup()),
+        under("under-popup-edit", vec![], &edit, over_popup()),
+        under("under-popup-scroll", vec![], &scroll, over_popup()),
+        under("under-popup-region", vec![], &region, over_popup()),
+        under("under-popup-wide", vec![], &wide_short, over_popup()),
+        under("split-under-popup-moves", split(), &moves, over_popup()),
+        under("split-under-popup-edit", split(), &edit, over_popup()),
+        under("split-under-popup-scroll", split(), &scroll, over_popup()),
         case("parser", vec![], &parser, (80, 24), false),
         case("split-parser", split(), &parser, (80, 24), false),
         case("popup-parser", vec![], &parser, (80, 24), true),
@@ -789,6 +965,9 @@ like_3_8! {
     bytes_of_moves_in_an_inactive_pane_like_3_8 => "inactive-moves",
     bytes_of_text_over_wide_characters_like_3_8 => "overwrite-runs",
     bytes_of_text_over_wide_characters_in_an_inactive_pane_like_3_8 => "inactive-overwrite-runs",
+    bytes_of_moves_under_a_popup_like_3_8 => "under-popup-moves",
+    bytes_of_wide_characters_under_a_popup_like_3_8 => "under-popup-wide",
+    bytes_of_moves_in_a_split_under_a_popup_like_3_8 => "split-under-popup-moves",
 }
 
 /// Starts a server whose pane cats `first`, waits for the returned file
