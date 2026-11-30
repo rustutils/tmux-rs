@@ -44,6 +44,8 @@ const FORMATS: &[&str] = &[
     "colour=#{cursor_colour}",
     "keys=#{pane_key_mode}",
     "progress=#{pane_pb_state},#{pane_pb_progress}",
+    // The times themselves differ from run to run.
+    "command=#{pane_command_running},#{pane_command_status},#{?pane_last_prompt_time,prompt,},#{?pane_command_start_time,start,},#{?pane_command_end_time,end,}",
 ];
 
 /// What an input left behind.
@@ -441,6 +443,28 @@ fn the_progress_bar_like_3_8() {
         &[],
         b"\x1b]9;4\x07\x1b]9;4;\x07\x1b]9;4;5;1\x07\x1b]9;4;1;101\x07\x1b]9;4;1;5x\x07\x1b]9;5;1;1\x07\x1b]9;41;1\x07\x1b]9;4;1x\x07\x1b]9;4;1;1000\x07x",
     );
+}
+
+/// A shell's marks (OSC 133): a prompt, the start of a command's output
+/// and its end with the exit status.
+#[test]
+fn shell_marks_like_3_8() {
+    for input in [
+        &b"\x1b]133;A\x07$ "[..],
+        b"\x1b]133;N\x07$ \x1b]133;B\x07ls\r\n\x1b]133;C\x07out",
+        b"\x1b]133;A\x07$ ls\r\n\x1b]133;C\x07out\r\n\x1b]133;D;3\x07",
+        b"\x1b]133;C\x07\x1b]133;D\x07",
+        b"\x1b]133;C\x07\x1b]133;D;\x07",
+        b"\x1b]133;C\x07\x1b]133;D;0;aid=5\x07",
+        b"\x1b]133;C\x07\x1b]133;D;err=2\x07",
+        b"\x1b]133;C\x07\x1b]133;D;300\x07",
+        b"\x1b]133;C\x07\x1b]133;D;x\x07",
+        b"\x1b]133;C\x07\x1b]133;D;255;k=v\x1b\\",
+        b"\x1b]133;D;7\x07\x1b]133;C\x07",
+        b"\x1b]133;P;k=s\x07> \x1b]133;I\x07\x1b]133;P;k=i\x07\x1b]133;Z\x07\x1b]133\x07x",
+    ] {
+        like_3_8(&[], input);
+    }
 }
 
 /// The title stack keeps ten titles.

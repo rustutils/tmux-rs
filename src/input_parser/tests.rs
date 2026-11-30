@@ -1220,12 +1220,53 @@ fn a_hyperlink_marks_the_cells_until_it_ends() {
 }
 
 #[test]
-fn prompt_marks_flag_the_line() {
+fn shell_marks_flag_the_line_and_tell_the_pane() {
+    let mut p = Term::pane(20, 6);
+    let flags = |p: &mut Term, y: u32| p.screen.grid.get_line(y).flags & GridLineFlag::OSC133;
+    assert_eq!(
+        p.feed(b"\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n"),
+        [InputEffect::Shell(ShellMark::Prompt)]
+    );
+    assert!(flags(&mut p, 0) == GridLineFlag::START_PROMPT | GridLineFlag::START_COMMAND);
+    assert_eq!(
+        p.feed(b"\x1b]133;C\x07out\r\n"),
+        [InputEffect::Shell(ShellMark::CommandStarted)]
+    );
+    assert!(flags(&mut p, 1) == GridLineFlag::START_OUTPUT);
+    assert_eq!(
+        p.feed(b"\x1b]133;D;3\x07\r\n"),
+        [InputEffect::Shell(ShellMark::CommandFinished(3))]
+    );
+    assert!(flags(&mut p, 2) == GridLineFlag::END_OUTPUT);
+    // A continuation prompt, and a prompt of another kind.
+    assert_eq!(p.feed(b"\x1b]133;P;k=s\x07\r\n\x1b]133;P;k=i\x07\r\n"), []);
+    assert!(flags(&mut p, 3) == GridLineFlag::SECOND_PROMPT);
+    assert!(flags(&mut p, 4) == GridLineFlag::START_PROMPT);
+    assert_eq!(
+        p.feed(b"\x1b]133;N\x07"),
+        [InputEffect::Shell(ShellMark::Prompt)]
+    );
+
+    // Without a pane only the lines are flagged.
     let mut p = Term::new(20, 5);
-    p.feed(b"\x1b]133;A\x07$ ls\r\n\x1b]133;C\x07out");
-    assert!(p.screen.grid.get_line(0).flags.intersects(GridLineFlag::START_PROMPT));
-    assert!(p.screen.grid.get_line(1).flags.intersects(GridLineFlag::START_OUTPUT));
-    assert!(!p.screen.grid.get_line(1).flags.intersects(GridLineFlag::START_PROMPT));
+    assert_eq!(p.feed(b"\x1b]133;A\x07$ \x1b]133;C\x07\x1b]133;D\x07"), []);
+    assert!(flags(&mut p, 0).contains(GridLineFlag::START_PROMPT | GridLineFlag::END_OUTPUT));
+}
+
+#[test]
+fn the_exit_status_of_a_command_is_read() {
+    let status = |bytes: &[u8]| match Term::pane(20, 5).feed(bytes).as_slice() {
+        [InputEffect::Shell(ShellMark::CommandFinished(status))] => *status,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(status(b"\x1b]133;D\x07"), 0);
+    assert_eq!(status(b"\x1b]133;D;\x07"), 0);
+    assert_eq!(status(b"\x1b]133;D;7\x07"), 7);
+    assert_eq!(status(b"\x1b]133;D;255;aid=1\x07"), 255);
+    assert_eq!(status(b"\x1b]133;D;err=2\x07"), 0);
+    assert_eq!(status(b"\x1b]133;D;256\x07"), 255);
+    assert_eq!(status(b"\x1b]133;D;x\x07"), 255);
+    assert_eq!(status(b"\x1b]133;D;;1\x07"), 0);
 }
 
 #[test]

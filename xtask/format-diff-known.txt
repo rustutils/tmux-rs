@@ -9,7 +9,6 @@ group	variable pane_modal_flag missing in tmux-rs	Track 3: modal panes
 group	variable pane_z missing in tmux-rs	Track 3: floating panes (z-index)
 group	variable pane_unzoomed_width missing in tmux-rs	Track 3: scrollbars and floating panes
 group	variable pane_unzoomed_height missing in tmux-rs	Track 3: scrollbars and floating panes
-group	variable pane_command_running missing in tmux-rs	Track 3: OSC 133 command times
 group	variable window_layout	3.8 layout strings are JSON
 group	variable window_visible_layout	3.8 layout strings are JSON
 group	modifier O	O/v lists the server options, 3.8 has options tmux-rs does not have yet (Track 3, see tests/parity_known.rs)

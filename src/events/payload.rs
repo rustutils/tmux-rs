@@ -45,6 +45,8 @@ pub enum PayloadValue {
     String(String),
     Int(i32),
     Uint(u32),
+    /// A time in seconds, printed as its number.
+    Time(i64),
     Client { id: ClientId, name: String },
     Session { id: SessionId, name: String },
     Window { id: WindowId, name: String },
@@ -59,6 +61,7 @@ impl fmt::Display for PayloadValue {
             Self::String(s) => f.write_str(s),
             Self::Int(n) => write!(f, "{n}"),
             Self::Uint(n) => write!(f, "{n}"),
+            Self::Time(t) => write!(f, "{t}"),
             Self::Client { name, .. } => f.write_str(name),
             Self::Session { id, .. } => write!(f, "${}", id.0),
             Self::Window { id, .. } => write!(f, "@{}", id.0),
@@ -120,6 +123,11 @@ impl Payload {
     /// Sets an unsigned number item.
     pub fn set_uint(&mut self, name: &str, value: u32) {
         self.set(name, PayloadValue::Uint(value));
+    }
+
+    /// Sets a time item, in seconds.
+    pub fn set_time(&mut self, name: &str, value: i64) {
+        self.set(name, PayloadValue::Time(value));
     }
 
     /// The item called `name`.

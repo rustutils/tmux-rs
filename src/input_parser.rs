@@ -199,6 +199,21 @@ pub enum InputEffect {
     /// The program turned theme updates on or off (mode 2031) or asked
     /// for the theme (DSR 996). Only for a pane.
     Theme(ThemeRequest),
+    /// A pane's shell told where it is (OSC 133).
+    Shell(ShellMark),
+}
+
+/// What a shell tells with OSC 133, as far as the pane keeps it. The
+/// line marks are set by the parser itself.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum ShellMark {
+    /// A prompt is shown (A or N): the pane-shell-prompt event.
+    Prompt,
+    /// A command's output starts (C): the pane-command-started event.
+    CommandStarted,
+    /// A command ended with this exit status (D): the
+    /// pane-command-finished event.
+    CommandFinished(i32),
 }
 
 /// What a program wants to know about the theme, dark or light.

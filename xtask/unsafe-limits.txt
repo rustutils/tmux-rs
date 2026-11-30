@@ -95,7 +95,7 @@
 8 src/environ/mod.rs
 36 src/events/mod.rs
 60 src/file.rs
-438 src/format.rs
+450 src/format.rs
 8 src/format_draw_.rs
 58 src/format_env.rs
 22 src/hook_monitor.rs
@@ -103,7 +103,7 @@
 14 src/hyperlinks_.rs
 12 src/image_.rs
 32 src/image_sixel.rs
-70 src/input.rs
+72 src/input.rs
 17 src/input_keys.rs
 29 src/job_/mod.rs
 10 src/key_bindings/mod.rs

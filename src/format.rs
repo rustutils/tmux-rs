@@ -2612,6 +2612,96 @@ pub unsafe fn format_cb_pane_output_generation(ft: &format_tree) -> format_table
     }
 }
 
+/// A time of a pane as a format value, nothing when it is 0 (not set).
+fn format_pane_time(t: time_t) -> format_table_type {
+    if t == 0 {
+        return format_table_type::None;
+    }
+    format_table_type::Time(timeval {
+        tv_sec: t,
+        tv_usec: 0,
+    })
+}
+
+/// Callback for `pane_last_prompt_time`: when the pane's shell last
+/// showed a prompt (OSC 133 A).
+pub unsafe fn format_cb_pane_last_prompt_time(ft: &format_tree) -> format_table_type {
+    unsafe {
+        match format_pane(ft) {
+            Some(wp) => format_pane_time(wp.last_prompt_time),
+            None => format_table_type::None,
+        }
+    }
+}
+
+/// Callback for `pane_command_start_time`: when the last command of the
+/// pane's shell started (OSC 133 C).
+pub unsafe fn format_cb_pane_command_start_time(ft: &format_tree) -> format_table_type {
+    unsafe {
+        match format_pane(ft) {
+            Some(wp) => format_pane_time(wp.cmd_start_time),
+            None => format_table_type::None,
+        }
+    }
+}
+
+/// Callback for `pane_command_end_time`: when the last command of the
+/// pane's shell ended (OSC 133 D).
+pub unsafe fn format_cb_pane_command_end_time(ft: &format_tree) -> format_table_type {
+    unsafe {
+        match format_pane(ft) {
+            Some(wp) => format_pane_time(wp.cmd_end_time),
+            None => format_table_type::None,
+        }
+    }
+}
+
+/// Callback for `pane_command_running`: 1 while a command of the pane's
+/// shell runs (between OSC 133 C and D).
+pub unsafe fn format_cb_pane_command_running(ft: &format_tree) -> format_table_type {
+    unsafe {
+        match format_pane(ft) {
+            Some(wp) => {
+                if wp.flags.intersects(window_pane_flags::PANE_CMDRUNNING) {
+                    "1".into()
+                } else {
+                    "0".into()
+                }
+            }
+            None => format_table_type::None,
+        }
+    }
+}
+
+/// Callback for `pane_command_duration`: the seconds the last command of
+/// the pane's shell took, or has taken so far.
+pub unsafe fn format_cb_pane_command_duration(ft: &format_tree) -> format_table_type {
+    unsafe {
+        let Some(wp) = format_pane(ft).filter(|wp| wp.cmd_start_time != 0) else {
+            return format_table_type::None;
+        };
+        let end = if wp.flags.intersects(window_pane_flags::PANE_CMDRUNNING) {
+            libc::time(null_mut())
+        } else {
+            wp.cmd_end_time
+        };
+        (end.max(wp.cmd_start_time) - wp.cmd_start_time)
+            .to_string()
+            .into()
+    }
+}
+
+/// Callback for `pane_command_status`: the exit status of the last
+/// command of the pane's shell (OSC 133 D).
+pub unsafe fn format_cb_pane_command_status(ft: &format_tree) -> format_table_type {
+    unsafe {
+        match format_pane(ft) {
+            Some(wp) if wp.cmd_status != -1 => wp.cmd_status.to_string().into(),
+            _ => format_table_type::None,
+        }
+    }
+}
+
 /// Callback for `pane_last_output_time`: when the pane's program last
 /// wrote, not set before it has.
 pub unsafe fn format_cb_pane_last_output_time(ft: &format_tree) -> format_table_type {
@@ -2987,6 +3077,11 @@ pub(crate) static FORMAT_TABLE: &[format_table_entry] = &[
     format_table_entry::new("pane_at_top", format_cb_pane_at_top),
     format_table_entry::new("pane_bg", format_cb_pane_bg),
     format_table_entry::new("pane_bottom", format_cb_pane_bottom),
+    format_table_entry::new("pane_command_duration", format_cb_pane_command_duration),
+    format_table_entry::new("pane_command_end_time", format_cb_pane_command_end_time),
+    format_table_entry::new("pane_command_running", format_cb_pane_command_running),
+    format_table_entry::new("pane_command_start_time", format_cb_pane_command_start_time),
+    format_table_entry::new("pane_command_status", format_cb_pane_command_status),
     format_table_entry::new("pane_current_command", format_cb_current_command),
     format_table_entry::new("pane_current_path", format_cb_current_path),
     format_table_entry::new("pane_dead", format_cb_pane_dead),
@@ -3004,6 +3099,7 @@ pub(crate) static FORMAT_TABLE: &[format_table_entry] = &[
     format_table_entry::new("pane_key_mode", format_cb_pane_key_mode),
     format_table_entry::new("pane_last", format_cb_pane_last),
     format_table_entry::new("pane_last_output_time", format_cb_pane_last_output_time),
+    format_table_entry::new("pane_last_prompt_time", format_cb_pane_last_prompt_time),
     format_table_entry::new("pane_left", format_cb_pane_left),
     format_table_entry::new("pane_marked", format_cb_pane_marked),
     format_table_entry::new("pane_marked_set", format_cb_pane_marked_set),

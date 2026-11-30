@@ -1403,6 +1403,7 @@ pub unsafe fn window_pane_create(
         std::ptr::write(&raw mut (*wp).sync_timer, None);
         std::ptr::write(&raw mut (*wp).input_timer, None);
         std::ptr::write(&raw mut (*wp).request_timer, None);
+        (*wp).cmd_status = -1;
         std::ptr::write(
             &raw mut (*wp).term.parser,
             crate::input_parser::InputParser::new(),

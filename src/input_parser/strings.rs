@@ -5,7 +5,9 @@
 
 use tmux_utf8::utf8_is_valid;
 
-use super::{InputConfig, InputEffect, InputHost, InputParser, RequestKind, osc_colour_reply};
+use super::{
+    InputConfig, InputEffect, InputHost, InputParser, RequestKind, ShellMark, osc_colour_reply,
+};
 use crate::GridLineFlag;
 use crate::compat::b64::b64_decode;
 use crate::screen_writer::{ScreenWriter, WriterSink};
@@ -208,7 +210,7 @@ impl InputParser {
                     w.screen_mut().ccolour = -1;
                 }
             }
-            133 => self.osc_133(p, w),
+            133 => self.osc_133(p, cfg, w),
             _ => log_debug!("input_exit_osc: unknown '{option}'"),
         }
         self.input = input;
@@ -570,19 +572,72 @@ impl InputParser {
         }
     }
 
-    /// OSC 133: marks the line of the cursor as the start of a prompt
-    /// (A) or of a command's output (C).
-    fn osc_133<S: WriterSink>(&self, p: &[u8], w: &mut ScreenWriter<'_, S>) {
+    /// OSC 133, a shell's marks: where a prompt starts (A or N, and P
+    /// with k=s for a continuation prompt), where the typed command
+    /// starts (B or I), where its output starts (C) and that it ended
+    /// (D with the exit status). The line of the cursor is flagged, and
+    /// a pane hears of prompts and commands.
+    fn osc_133<S: WriterSink>(&mut self, p: &[u8], cfg: &InputConfig, w: &mut ScreenWriter<'_, S>) {
         let s = w.screen_mut();
         let line = s.cy + s.grid.hsize;
-        if line > s.grid.hsize + s.grid.sy - 1 {
-            return;
+        let mut flag = |flag: GridLineFlag| {
+            if line < s.grid.hsize + s.grid.sy {
+                s.grid.get_line(line).flags |= flag;
+            }
+        };
+        let mark = match p.first() {
+            Some(b'A' | b'N') => {
+                flag(GridLineFlag::START_PROMPT);
+                Some(ShellMark::Prompt)
+            }
+            Some(b'P') => {
+                // Only the first k=s counts, and only as a whole value.
+                let second = p
+                    .windows(4)
+                    .position(|w| w == b";k=s")
+                    .is_some_and(|i| matches!(p.get(i + 4), None | Some(b';')));
+                flag(if second {
+                    GridLineFlag::SECOND_PROMPT
+                } else {
+                    GridLineFlag::START_PROMPT
+                });
+                None
+            }
+            Some(b'B' | b'I') => {
+                flag(GridLineFlag::START_COMMAND);
+                None
+            }
+            Some(b'C') => {
+                flag(GridLineFlag::START_OUTPUT);
+                Some(ShellMark::CommandStarted)
+            }
+            Some(b'D') => {
+                flag(GridLineFlag::END_OUTPUT);
+                Some(ShellMark::CommandFinished(osc_133_exit_status(p)))
+            }
+            _ => None,
+        };
+        if let Some(mark) = mark
+            && cfg.has_pane
+        {
+            self.effects.push(InputEffect::Shell(mark));
         }
-        let gl = s.grid.get_line(line);
-        match p.first() {
-            Some(b'A') => gl.flags |= GridLineFlag::START_PROMPT,
-            Some(b'C') => gl.flags |= GridLineFlag::START_OUTPUT,
-            _ => (),
-        }
+    }
+}
+
+/// The exit status of OSC 133 D: the number after the first semicolon.
+/// 0 when there is none or an option (`name=value`) stands there, 255
+/// when it is no number from 0 to 255.
+fn osc_133_exit_status(p: &[u8]) -> i32 {
+    let Some(rest) = p.get(1..).and_then(|rest| rest.strip_prefix(b";")) else {
+        return 0;
+    };
+    let status = rest.split(|&b| b == b';').next().unwrap_or(rest);
+    if status.is_empty() || status.contains(&b'=') {
+        return 0;
+    }
+    match super::number(status) {
+        Some(n) if n <= 255 => n,
+        _ => 255,
     }
 }

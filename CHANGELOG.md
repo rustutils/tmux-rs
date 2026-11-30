@@ -55,6 +55,15 @@
 - A program's progress bar (OSC 9;4) is kept for its pane and shown by
   the new format variables `pane_pb_state` and `pane_pb_progress`. It
   is not yet passed on to the terminal.
+- Shell integration marks (OSC 133) beyond the prompt and output
+  starts: N, P (with `k=s` for a continuation prompt), B, I and D with
+  the exit status. A pane knows when its shell last showed a prompt and
+  when its last command started and ended, with the format variables
+  `pane_last_prompt_time`, `pane_command_start_time`,
+  `pane_command_end_time`, `pane_command_running`,
+  `pane_command_duration` and `pane_command_status`, and the hooks
+  `pane-shell-prompt`, `pane-command-started` and
+  `pane-command-finished` fire.
 - A client whose `COLORTERM` is `truecolor` or `24bit` gets the RGB
   terminal feature, one with `256` in it the 256 colour feature.
 - tmux 3.8's format variables bracket_paste_flag, buffer_full,

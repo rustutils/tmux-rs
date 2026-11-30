@@ -46,7 +46,7 @@ use std::time::Duration;
 
 use crate::compat::b64::b64_ntop;
 use crate::input_parser::{
-    InputConfig, InputEffect, InputEnd, InputHost, InputParser, Released, RequestKind,
+    InputConfig, InputEffect, InputEnd, InputHost, InputParser, Released, RequestKind, ShellMark,
     ThemeRequest, osc_colour_reply,
 };
 use crate::options_::{
@@ -473,6 +473,31 @@ unsafe fn input_effect(
                 let _ = (data, bg);
             }
             InputEffect::SyncStart => screen_write_start_sync(wp),
+            InputEffect::Shell(mark) => {
+                if wp.is_null() {
+                    return;
+                }
+                let now = libc::time(null_mut());
+                match mark {
+                    ShellMark::Prompt => {
+                        (*wp).last_prompt_time = now;
+                        events_fire_pane("pane-shell-prompt", wp);
+                    }
+                    ShellMark::CommandStarted => {
+                        (*wp).cmd_start_time = now;
+                        (*wp).cmd_end_time = 0;
+                        (*wp).flags |= window_pane_flags::PANE_CMDRUNNING;
+                        (*wp).cmd_status = -1;
+                        input_fire_command_event(wp, "pane-command-started");
+                    }
+                    ShellMark::CommandFinished(status) => {
+                        (*wp).cmd_end_time = now;
+                        (*wp).flags &= !window_pane_flags::PANE_CMDRUNNING;
+                        (*wp).cmd_status = status;
+                        input_fire_command_event(wp, "pane-command-finished");
+                    }
+                }
+            }
             InputEffect::Theme(request) => {
                 if wp.is_null() {
                     return;
@@ -490,6 +515,44 @@ unsafe fn input_effect(
                 }
             }
         }
+    }
+}
+
+/// Fires an event for a command of the pane's shell (OSC 133), with the
+/// command's status, times and duration as far as they are known.
+unsafe fn input_fire_command_event(wp: *mut window_pane, name: &str) {
+    unsafe {
+        let (tstart, tend) = ((*wp).cmd_start_time, (*wp).cmd_end_time);
+
+        let mut fs: cmd_find_state = zeroed();
+        cmd_find_from_pane(&raw mut fs, wp, cmd_find_flags::empty());
+        let mut payload = crate::events::payload_for_pane(wp);
+        if let Some(s) = fs.s.and_then(|id| session_from_id(id)) {
+            payload.set("session", crate::events::payload_session(s));
+        }
+        if let Some(wl) = fs.wl.and_then(winlink_get) {
+            payload.set_int("window_index", wl.idx);
+        }
+
+        if (*wp).cmd_status != -1 {
+            payload.set_int("command_status", (*wp).cmd_status);
+        }
+        if tstart != 0 {
+            payload.set_time("command_start_time", tstart);
+        }
+        if tend != 0 {
+            payload.set_time("command_end_time", tend);
+        }
+        if tstart != 0 {
+            let end = if (*wp).flags.intersects(window_pane_flags::PANE_CMDRUNNING) {
+                libc::time(null_mut())
+            } else {
+                tend
+            };
+            payload.set_uint("command_duration", (end.max(tstart) - tstart) as u32);
+        }
+
+        crate::events::events_fire(name, payload, null_mut());
     }
 }
 

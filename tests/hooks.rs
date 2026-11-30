@@ -285,6 +285,49 @@ fn window_zoomed_and_unzoomed() {
     tmux.wait_for("#{@zoom}", |v| v == "zu", T);
 }
 
+/// What `hook` records with `format` when a new pane prints `marks`.
+fn shell_hook(hook: &str, format: &str, marks: &str) -> String {
+    let tmux = server();
+    record(&tmux, hook, format);
+    run(
+        &tmux,
+        &[
+            "split-window",
+            "-d",
+            &format!("printf '{marks}'; sleep 999"),
+        ],
+    );
+    seen(&tmux)
+}
+
+/// A shell's OSC 133 marks fire hooks: a prompt, and a command's start
+/// and end with its status.
+#[test]
+fn shell_marks_fire_hooks() {
+    assert_eq!(
+        shell_hook(
+            "pane-shell-prompt",
+            "prompt #{hook_pane}",
+            "\\033]133;A\\007"
+        ),
+        "prompt %1"
+    );
+    assert_eq!(
+        shell_hook(
+            "pane-command-started",
+            "started #{hook_command_status}|#{?hook_command_start_time,t,}|#{hook_command_end_time}|#{hook_command_duration}",
+            "\\033]133;C\\007",
+        ),
+        "started |t||0"
+    );
+    let finished = shell_hook(
+        "pane-command-finished",
+        "finished #{hook_command_status}|#{?hook_command_start_time,t,}|#{?hook_command_end_time,t,}|#{hook_command_duration}|#{hook_window_index}|#{hook_session_name}",
+        "\\033]133;C\\007\\033]133;D;4\\007",
+    );
+    assert_eq!(finished, "finished 4|t|t|0|0|main");
+}
+
 #[test]
 fn pane_created_has_the_command() {
     let tmux = server();

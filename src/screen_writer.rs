@@ -697,7 +697,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         // (OSC 133): a shell clears its prompt line to draw it again.
         let line = self.s.grid.hsize + cy;
         let marks = self.s.grid.line(line).flags
-            & (GridLineFlag::START_PROMPT | GridLineFlag::START_OUTPUT);
+            & GridLineFlag::OSC133;
         self.s.grid.view_clear(0, cy, sx, 1, bg);
         self.s.grid.get_line(line).flags |= marks;
 

@@ -1170,6 +1170,9 @@ bitflags::bitflags! {
         /// The colours behind the pane may have changed, so a program
         /// that asked for theme updates (mode 2031) may need one.
         const PANE_THEMECHANGED = 0x80000;
+        /// A command runs in the pane's shell: OSC 133 C came and D has
+        /// not yet.
+        const PANE_CMDRUNNING = 0x100000;
         /// pane-activity fired since the last redraw loop.
         const PANE_ACTIVITY = 0x40000;
     }
@@ -1231,6 +1234,15 @@ struct window_pane {
     sync_timer: Option<TimerHandle>,
     /// The theme the pane's program was last told (mode 2031, DSR 996).
     last_theme: colour::ClientTheme,
+    /// When the shell last showed a prompt (OSC 133 A), 0 before.
+    last_prompt_time: time_t,
+    /// When the last command started (OSC 133 C) and ended (D), 0 when
+    /// it has not.
+    cmd_start_time: time_t,
+    cmd_end_time: time_t,
+    /// The exit status of the last command (OSC 133 D), -1 when none
+    /// is known.
+    cmd_status: i32,
     /// Gives up on a string (OSC, DCS, APC) the program has not ended
     /// after five seconds, and resets the parser.
     input_timer: Option<TimerHandle>,
