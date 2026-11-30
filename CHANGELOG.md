@@ -31,6 +31,13 @@
 - The answer to a palette query (OSC 4) names the entry
   (`OSC 4 ; index ; rgb:... ST`), a sequence may ask for several
   entries, and entries above the first eight are answered too.
+- Titles, paths and window names set by a program in a pane are cleaned
+  as tmux 3.8 cleans names: a backslash is doubled and `#(` cannot
+  start a shell command when the text is expanded as a format. An APC
+  string is a title only for a pane with allow-set-title on, OSC 7
+  sets a path only for a pane, and the title stack keeps ten titles.
+  `rename-window` refuses a name with control characters ("invalid
+  window name").
 - A client whose `COLORTERM` is `truecolor` or `24bit` gets the RGB
   terminal feature, one with `256` in it the 256 colour feature.
 - tmux 3.8's format variables bracket_paste_flag, buffer_full,

@@ -39,6 +39,29 @@ fn rename_window() {
     );
 }
 
+/// A name with a control character is refused, and a backslash in a
+/// name is doubled as tmux 3.8 stores it.
+#[test]
+fn rename_window_checks_and_cleans_the_name() {
+    let mut tmux = TmuxTestHarness::new();
+    tmux.new_session()
+        .args(["-n", "first", "-x", "80", "-y", "24"])
+        .run()
+        .assert_success();
+    tmux.wait_ready(Duration::from_secs(5));
+
+    let bad = tmux.cmd().args(["rename-window", "a\tb"]).run();
+    bad.assert_failure();
+    assert_eq!(bad.stderr_str().trim(), "invalid window name: a\tb");
+    assert_eq!(tmux.query("#{window_name}"), "first");
+
+    tmux.cmd()
+        .args(["rename-window", "a\\b"])
+        .run()
+        .assert_success();
+    assert_eq!(tmux.query("#{window_name}"), "a\\\\b");
+}
+
 #[test]
 fn rename_window_with_target() {
     let mut tmux = TmuxTestHarness::new();

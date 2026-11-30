@@ -78,7 +78,7 @@ pub unsafe fn cmd_break_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_
                 return cmd_retval::CMD_RETURN_ERROR;
             }
             if args_has(args, 'n') {
-                window_set_name(w, args_get(args, b'n'));
+                window_set_name(w, args_get(args, b'n'), false);
                 options_set_number((*w).options, "automatic-rename", 0);
             }
             server_unlink_window(src_s, src_wl.id);
@@ -112,10 +112,10 @@ pub unsafe fn cmd_break_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_
                 .unwrap()
                 .into_raw()
                 .cast();
-            window_set_name(w, name);
+            window_set_name(w, name, false);
             free_(name);
         } else {
-            window_set_name(w, args_get(args, b'n'));
+            window_set_name(w, args_get(args, b'n'), false);
             options_set_number((*w).options, "automatic-rename", 0);
         }
 

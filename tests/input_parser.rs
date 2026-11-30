@@ -375,6 +375,45 @@ fn a_title_that_is_not_allowed_like_3_8() {
     );
 }
 
+/// Titles, paths and names from a program are cleaned: a backslash is
+/// doubled, `#(` cannot start a command, and text with control
+/// characters or broken UTF-8 is not taken.
+#[test]
+fn titles_and_names_are_cleaned_like_3_8() {
+    like_3_8(&[], b"\x1b]2;back\\slash\x07x");
+    like_3_8(&[], b"\x1b]2;a#(date)b ##( #[fg=red]\x07x");
+    like_3_8(&[], b"\x1b]2;good\x07\x1b]2;with\x7fdel\x07x");
+    like_3_8(&[], b"\x1b_apc #(date) \\\x1b\\x");
+    like_3_8(
+        &[],
+        b"\x1b]7;/a\\b#(date)\x07\x1b]7;/b\xffad\x07\x1b]7;\x07x",
+    );
+    let on: &[&[&str]] = &[&["set", "-g", "allow-rename", "on"]];
+    like_3_8(on, b"\x1bkna\\me #(date)\x1b\\x");
+}
+
+/// An APC string is a title only when titles are allowed.
+#[test]
+fn an_apc_title_that_is_not_allowed_like_3_8() {
+    like_3_8(
+        &[&["set", "-g", "allow-set-title", "off"]],
+        b"\x1b_apc title\x1b\\x",
+    );
+}
+
+/// The title stack keeps ten titles.
+#[test]
+fn the_title_stack_is_limited_like_3_8() {
+    let mut input = Vec::new();
+    for i in 0..12 {
+        input.extend(format!("\x1b]2;title {i}\x07\x1b[22;0t").into_bytes());
+    }
+    for _ in 0..11 {
+        input.extend(b"\x1b[23;0t");
+    }
+    like_3_8(&[], &input);
+}
+
 /// allow-rename is off by default, so the screen rename sequence is
 /// ignored.
 #[test]

@@ -183,17 +183,14 @@ impl InputParser {
 
         match option {
             0 | 2 => {
-                if cfg.has_pane && cfg.allow_set_title && w.screen_mut().set_title(p) {
+                if cfg.has_pane && cfg.allow_set_title && w.screen_mut().set_title(p, true) {
                     self.effects.push(InputEffect::TitleChanged(p.to_vec()));
                 }
             }
             4 => self.osc_4(p, w, host),
             7 => {
-                if utf8_is_valid(p) {
-                    w.screen_mut().set_path(p);
-                    if cfg.has_pane {
-                        self.effects.push(InputEffect::Redraw);
-                    }
+                if cfg.has_pane && w.screen_mut().set_path(p, true) {
+                    self.effects.push(InputEffect::Redraw);
                 }
             }
             8 => self.osc_8(p),
@@ -216,7 +213,7 @@ impl InputParser {
         self.input = input;
     }
 
-    /// The end of an APC string, which is taken as a title.
+    /// The end of an APC string, which is taken as a title as OSC 2 is.
     pub(super) fn exit_apc<S: WriterSink>(
         &mut self,
         cfg: &InputConfig,
@@ -230,7 +227,7 @@ impl InputParser {
             String::from_utf8_lossy(&self.input)
         );
 
-        if w.screen_mut().set_title(&self.input) && cfg.has_pane {
+        if cfg.has_pane && cfg.allow_set_title && w.screen_mut().set_title(&self.input, true) {
             self.effects
                 .push(InputEffect::TitleChanged(self.input.clone()));
         }

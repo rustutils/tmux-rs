@@ -105,7 +105,7 @@ pub unsafe fn check_window_name(w: *mut window) {
         let cur = (*w).name.as_deref().unwrap_or("");
         if name_str != cur {
             log_debug!("@{} name {} (was {})", (*w).id, name_str, cur);
-            window_set_name(w, name);
+            window_set_name(w, name, true);
             server_redraw_window_borders(w);
             server_status_window(w);
         } else {

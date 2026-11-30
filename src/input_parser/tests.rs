@@ -939,21 +939,47 @@ fn titles_are_set_when_allowed() {
     assert_eq!(p.feed(b"\x1b]2;b\xffd\x07"), []);
     assert_eq!(p.screen.title.as_bytes(), b"two");
 
-    p.cfg.allow_set_title = false;
-    assert_eq!(p.feed(b"\x1b]2;three\x07"), []);
-    assert_eq!(p.screen.title.as_bytes(), b"two");
-    // APC is a title too, whatever the option says.
+    // APC is a title too.
     assert_eq!(
-        p.feed(b"\x1b_four\x1b\\"),
-        [InputEffect::TitleChanged(b"four".to_vec())]
+        p.feed(b"\x1b_three\x1b\\"),
+        [InputEffect::TitleChanged(b"three".to_vec())]
     );
+    p.cfg.allow_set_title = false;
+    assert_eq!(p.feed(b"\x1b]2;four\x07\x1b_five\x1b\\"), []);
+    assert_eq!(p.screen.title.as_bytes(), b"three");
 
-    // Without a pane OSC sets no title, and APC sets it silently.
+    // Without a pane there is no title.
     let mut p = Term::new(20, 5);
-    assert_eq!(p.feed(b"\x1b]2;one\x07"), []);
+    assert_eq!(p.feed(b"\x1b]2;one\x07\x1b_two\x1b\\"), []);
     assert_eq!(p.screen.title.as_bytes(), b"");
-    assert_eq!(p.feed(b"\x1b_two\x1b\\"), []);
-    assert_eq!(p.screen.title.as_bytes(), b"two");
+}
+
+#[test]
+fn a_title_from_a_program_is_cleaned() {
+    let mut p = Term::pane(40, 5);
+    // The event has the title as the program sent it.
+    assert_eq!(
+        p.feed(b"\x1b]2;a\\b #(date)\x07"),
+        [InputEffect::TitleChanged(b"a\\b #(date)".to_vec())]
+    );
+    assert_eq!(p.screen.title.as_bytes(), b"a\\\\b _(date)");
+    assert_eq!(p.feed(b"\x1b]2;del\x7f\x07"), []);
+}
+
+#[test]
+fn the_title_stack_keeps_ten_titles() {
+    let mut p = Term::pane(20, 5);
+    for i in 0..12 {
+        p.feed(format!("\x1b]2;t{i}\x07\x1b[22;0t").as_bytes());
+    }
+    assert_eq!(p.screen.titles.len(), 10);
+    for _ in 0..10 {
+        p.feed(b"\x1b[23;0t");
+    }
+    // The two oldest titles were dropped.
+    assert_eq!(p.screen.title.as_bytes(), b"t2");
+    p.feed(b"\x1b[23;0t");
+    assert_eq!(p.screen.title.as_bytes(), b"t2");
 }
 
 #[test]
@@ -988,17 +1014,23 @@ fn a_rename_needs_the_option_and_valid_text() {
 }
 
 #[test]
-fn a_path_is_stored_with_control_characters_visible() {
+fn a_path_is_stored_for_a_pane() {
     let mut p = Term::pane(20, 5);
     assert_eq!(p.feed(b"\x1b]7;file:///tmp/a b\x07"), [InputEffect::Redraw]);
     assert_eq!(
         p.screen.path.as_ref().unwrap().as_bytes(),
         b"file:///tmp/a b"
     );
-    // Without a pane the path is kept and nothing is drawn again.
+    // Not valid UTF-8: the path stays.
+    assert_eq!(p.feed(b"\x1b]7;/b\xffd\x07"), []);
+    assert_eq!(
+        p.screen.path.as_ref().unwrap().as_bytes(),
+        b"file:///tmp/a b"
+    );
+    // Without a pane there is no path.
     let mut p = Term::new(20, 5);
     assert_eq!(p.feed(b"\x1b]7;/x\x07"), []);
-    assert_eq!(p.screen.path.as_ref().unwrap().as_bytes(), b"/x");
+    assert!(p.screen.path.is_none());
 }
 
 #[test]

@@ -760,13 +760,18 @@ pub unsafe fn window_fire_pane_moved(
     }
 }
 
-pub unsafe fn window_set_name(w: *mut window, new_name: *const u8) {
+/// Names a window and fires window-renamed. The name is cleaned as
+/// names are (`clean_name`), and one that is not printable UTF-8 is not
+/// taken. `untrusted` is for a name that comes from a program in a
+/// pane.
+pub unsafe fn window_set_name(w: *mut window, new_name: *const u8, untrusted: bool) {
     unsafe {
-        let visited = utf8_stravis_(
-            CStr::from_ptr(new_name.cast()).to_bytes(),
-            vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE | vis_flags::VIS_TAB | vis_flags::VIS_NL,
-        );
-        let last = (*w).name.replace(String::from_utf8_lossy(&visited).into_owned());
+        let Some(name) =
+            clean_name::clean_name(CStr::from_ptr(new_name.cast()).to_bytes(), untrusted)
+        else {
+            return;
+        };
+        let last = (*w).name.replace(name);
         let mut payload = crate::events::payload_for_window(w);
         payload.set_string("old_name", last.unwrap_or_default());
         payload.set_string("new_name", (*w).name.as_deref().unwrap_or(""));

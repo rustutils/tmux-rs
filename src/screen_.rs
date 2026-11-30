@@ -223,29 +223,34 @@ impl screen {
         cursor_style(style, &mut self.cstyle, &mut self.mode);
     }
 
-    /// Sets the title. Returns false, leaving it as it is, when `title`
-    /// is not printable UTF-8.
-    pub fn set_title(&mut self, title: &[u8]) -> bool {
-        if !tmux_utf8::utf8_is_valid(title) {
+    /// Sets the title, cleaned as a name is (`clean_name`). Returns
+    /// false, leaving it as it is, when `title` is not printable UTF-8.
+    /// `untrusted` is for a title from a program in a pane, which must
+    /// not be able to run a command when the title is expanded as a
+    /// format.
+    pub fn set_title(&mut self, title: &[u8], untrusted: bool) -> bool {
+        let Some(title) = crate::clean_name::clean_name(title, untrusted) else {
             return false;
-        }
+        };
         // Valid titles have no control characters, so no NUL.
         self.title = CString::new(title).unwrap_or_default();
         true
     }
 
-    /// Sets the path, with control characters made visible.
-    pub fn set_path(&mut self, path: &[u8]) {
-        let vis = utf8_stravis_(
-            path,
-            vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE | vis_flags::VIS_TAB | vis_flags::VIS_NL,
-        );
-        self.path = Some(CString::new(vis).unwrap_or_default());
+    /// Sets the path, checked and cleaned as [`screen::set_title`] does.
+    pub fn set_path(&mut self, path: &[u8], untrusted: bool) -> bool {
+        let Some(path) = crate::clean_name::clean_name(path, untrusted) else {
+            return false;
+        };
+        self.path = Some(CString::new(path).unwrap_or_default());
+        true
     }
 
-    /// Pushes the title onto the title stack.
+    /// Pushes the title onto the title stack, which keeps the ten
+    /// newest titles.
     pub fn push_title(&mut self) {
         // The front is the top of the stack.
+        self.titles.truncate(9);
         self.titles.insert(0, self.title.clone());
     }
 
@@ -253,8 +258,7 @@ impl screen {
     /// when the stack is empty.
     pub fn pop_title(&mut self) {
         if !self.titles.is_empty() {
-            let text = self.titles.remove(0);
-            self.set_title(text.as_bytes());
+            self.title = self.titles.remove(0);
         }
     }
 }
@@ -302,7 +306,7 @@ pub unsafe fn screen_set_cursor_style(
 
 /// Set screen title.
 pub unsafe fn screen_set_title(s: *mut screen, title: *const u8) -> c_int {
-    unsafe { (*s).set_title(CStr::from_ptr(title.cast()).to_bytes()) as c_int }
+    unsafe { (*s).set_title(CStr::from_ptr(title.cast()).to_bytes(), false) as c_int }
 }
 
 /// Resize screen with options.

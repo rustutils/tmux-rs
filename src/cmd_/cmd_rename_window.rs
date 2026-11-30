@@ -39,7 +39,13 @@ unsafe fn cmd_rename_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
         let wl = (*target).wl;
 
         let newname = format_single_from_target(item, args_string(args, 0));
-        window_set_name(winlink_window(wl), newname);
+        if !clean_name::check_name(CStr::from_ptr(newname.cast()).to_bytes()) {
+            cmdq_error!(item, "invalid window name: {}", _s(newname));
+            free_(newname);
+            return cmd_retval::CMD_RETURN_ERROR;
+        }
+
+        window_set_name(winlink_window(wl), newname, false);
         options_set_number((*winlink_window(wl)).options, "automatic-rename", 0);
 
         server_redraw_window_borders(winlink_window(wl));

@@ -448,12 +448,12 @@ unsafe fn input_rename(wp: *mut window_pane, name: &[u8]) {
                 _ = options_remove_or_default(o.as_ptr(), None);
             }
             if options_get_number_((*w).options, "automatic-rename") == 0 {
-                window_set_name(w, c!(""));
+                window_set_name(w, c!(""), true);
             }
         } else {
             options_set_number((*w).options, "automatic-rename", 0);
             let name = CString::new(name).unwrap_or_default();
-            window_set_name(w, name.as_ptr().cast());
+            window_set_name(w, name.as_ptr().cast(), true);
         }
         server_redraw_window_borders(w);
         server_status_window(w);
