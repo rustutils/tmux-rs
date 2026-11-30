@@ -262,6 +262,13 @@ fn client_bytes(bin: &Path, case: &ByteCase) -> Vec<u8> {
         .args(["set", "-g", "status", "off"])
         .run()
         .assert_success();
+    // The window's name follows the pane's command, and a new name
+    // redraws the borders up to half a second after the output. On a
+    // slow build that redraw lands in the bytes compared.
+    h.cmd()
+        .args(["set", "-g", "automatic-rename", "off"])
+        .run()
+        .assert_success();
     for args in &case.setup {
         h.cmd().args(args).run().assert_success();
     }
