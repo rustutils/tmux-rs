@@ -1324,6 +1324,32 @@ fn theme_requests_are_effects_for_a_pane() {
     assert!(p.mode().intersects(mode_flag::MODE_THEME_UPDATES));
 }
 
+#[test]
+fn the_progress_bar_is_set_with_its_state_and_percentage() {
+    use crate::progress_bar_state::{Error, Hidden, Indeterminate, Normal};
+    let mut p = Term::pane(20, 5);
+    let bar = |p: &Term| (p.screen.progress_bar.state, p.screen.progress_bar.progress);
+    assert_eq!(p.feed(b"\x1b]9;4;1;50\x07"), [InputEffect::Redraw]);
+    assert_eq!(bar(&p), (Normal, 50));
+    // Without a percentage, and when busy, the percentage stays.
+    p.feed(b"\x1b]9;4;2\x07");
+    assert_eq!(bar(&p), (Error, 50));
+    p.feed(b"\x1b]9;4;3;70\x07");
+    assert_eq!(bar(&p), (Indeterminate, 50));
+    p.feed(b"\x1b]9;4;0;0\x07");
+    assert_eq!(bar(&p), (Hidden, 0));
+    // What is not a progress bar changes nothing.
+    assert_eq!(
+        p.feed(b"\x1b]9;4\x07\x1b]9;4;5;1\x07\x1b]9;4;1;101\x07\x1b]9;4;1;5x\x07\x1b]9;1;1\x07"),
+        []
+    );
+    assert_eq!(bar(&p), (Hidden, 0));
+    // Without a pane the bar is kept and nothing is drawn again.
+    let mut p = Term::new(20, 5);
+    assert_eq!(p.feed(b"\x1b]9;4;1;5\x07"), []);
+    assert_eq!(bar(&p), (Normal, 5));
+}
+
 // ---- Requests to the outside terminal ----
 
 /// The request among the effects.

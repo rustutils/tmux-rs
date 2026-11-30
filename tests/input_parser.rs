@@ -43,6 +43,7 @@ const FORMATS: &[&str] = &[
     "shape=#{cursor_shape},#{cursor_blinking},#{cursor_very_visible}",
     "colour=#{cursor_colour}",
     "keys=#{pane_key_mode}",
+    "progress=#{pane_pb_state},#{pane_pb_progress}",
 ];
 
 /// What an input left behind.
@@ -418,6 +419,28 @@ fn the_input_buffer_size_limits_a_string_like_3_8() {
     };
     assert!(state(&[]) < 100);
     assert!(state(&[&["set", "-s", "input-buffer-size", "2097152"]]) > 1_048_600);
+}
+
+/// A program reports its progress with OSC 9;4, as a state and a
+/// percentage.
+#[test]
+fn the_progress_bar_like_3_8() {
+    for input in [
+        &b"\x1b]9;4;1;50\x07x"[..],
+        b"\x1b]9;4;1;50\x07\x1b]9;4;2\x07x",
+        b"\x1b]9;4;1;50\x07\x1b]9;4;3;70\x07x",
+        b"\x1b]9;4;4;100\x1b\\x",
+        b"\x1b]9;4;1;50\x07\x1b]9;4;0\x07x",
+        b"\x1b]9;4;1;50\x07\x1b]9;4;2;\x07x",
+        b"\x1b]9;4;1;50\x07\x1bcx",
+    ] {
+        like_3_8(&[], input);
+    }
+    // Forms that are not taken.
+    like_3_8(
+        &[],
+        b"\x1b]9;4\x07\x1b]9;4;\x07\x1b]9;4;5;1\x07\x1b]9;4;1;101\x07\x1b]9;4;1;5x\x07\x1b]9;5;1;1\x07\x1b]9;41;1\x07\x1b]9;4;1x\x07\x1b]9;4;1;1000\x07x",
+    );
 }
 
 /// The title stack keeps ten titles.

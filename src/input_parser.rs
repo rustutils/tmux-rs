@@ -135,7 +135,8 @@ pub enum InputEffect {
     /// The screen has this new title: the pane-title-changed event, and
     /// borders and status lines are drawn again.
     TitleChanged(Vec<u8>),
-    /// The path changed: borders and status lines are drawn again.
+    /// The path or the progress bar changed: borders and status lines
+    /// are drawn again.
     Redraw,
     /// The rename sequence with this name, which is valid UTF-8. An
     /// empty name gives the window back to automatic-rename.

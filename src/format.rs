@@ -1680,6 +1680,35 @@ pub unsafe fn format_cb_pane_path(ft: &format_tree) -> format_table_type {
     }
 }
 
+/// Callback for `pane_pb_progress`: the progress a program reported
+/// with OSC 9;4, in percent.
+pub unsafe fn format_cb_pane_pb_progress(ft: &format_tree) -> format_table_type {
+    unsafe {
+        match ft.wp.and_then(|id| pane_from_id(id)) {
+            Some(wp) => (*wp).term.base.progress_bar.progress.to_string().into(),
+            None => format_table_type::None,
+        }
+    }
+}
+
+/// Callback for `pane_pb_state`: the state of the progress bar a program
+/// set with OSC 9;4.
+pub unsafe fn format_cb_pane_pb_state(ft: &format_tree) -> format_table_type {
+    unsafe {
+        let Some(wp) = ft.wp.and_then(|id| pane_from_id(id)) else {
+            return format_table_type::None;
+        };
+        match (*wp).term.base.progress_bar.state {
+            progress_bar_state::Hidden => "hidden",
+            progress_bar_state::Normal => "normal",
+            progress_bar_state::Error => "error",
+            progress_bar_state::Indeterminate => "indeterminate",
+            progress_bar_state::Paused => "paused",
+        }
+        .into()
+    }
+}
+
 /// Callback for `pane_pid`.
 pub unsafe fn format_cb_pane_pid(ft: &format_tree) -> format_table_type {
     unsafe {
@@ -2981,6 +3010,8 @@ pub(crate) static FORMAT_TABLE: &[format_table_entry] = &[
     format_table_entry::new("pane_mode", format_cb_pane_mode),
     format_table_entry::new("pane_output_generation", format_cb_pane_output_generation),
     format_table_entry::new("pane_path", format_cb_pane_path),
+    format_table_entry::new("pane_pb_progress", format_cb_pane_pb_progress),
+    format_table_entry::new("pane_pb_state", format_cb_pane_pb_state),
     format_table_entry::new("pane_pid", format_cb_pane_pid),
     format_table_entry::new("pane_pipe", format_cb_pane_pipe),
     format_table_entry::new("pane_pipe_pid", format_cb_pane_pipe_pid),

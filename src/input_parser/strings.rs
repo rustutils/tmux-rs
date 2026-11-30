@@ -194,6 +194,7 @@ impl InputParser {
                 }
             }
             8 => self.osc_8(p),
+            9 => self.osc_9(p, cfg, w),
             10 => self.osc_default_colour(true, p, cfg, w, host),
             11 => self.osc_default_colour(false, p, cfg, w, host),
             12 => self.osc_12(p, cfg, w, host),
@@ -340,6 +341,59 @@ impl InputParser {
             uri: uri.to_vec(),
             id: id.map(<[u8]>::to_vec),
         });
+    }
+
+    /// OSC 9;4: a progress bar, as `4;state;progress` with a state from
+    /// 0 to 4 and a progress from 0 to 100. The progress may be left
+    /// out, and stays as it was then.
+    fn osc_9<S: WriterSink>(&mut self, p: &[u8], cfg: &InputConfig, w: &mut ScreenWriter<'_, S>) {
+        let Some(rest) = p.strip_prefix(b"4") else {
+            return;
+        };
+        if rest.is_empty() || rest == b";" {
+            return;
+        }
+        let Some(rest) = rest.strip_prefix(b";") else {
+            return;
+        };
+        let bad = || log_debug!("bad OSC 9;4 {}", String::from_utf8_lossy(p));
+
+        let Some(state) = rest
+            .first()
+            .and_then(|b| b.checked_sub(b'0'))
+            .and_then(crate::progress_bar_state::from_number)
+        else {
+            bad();
+            return;
+        };
+        let rest = &rest[1..];
+
+        let progress = if rest.is_empty() || rest == b";" {
+            -1
+        } else {
+            let Some(digits) = rest.strip_prefix(b";") else {
+                bad();
+                return;
+            };
+            let mut progress: i32 = 0;
+            for &d in digits {
+                if !d.is_ascii_digit() || progress > 100 {
+                    bad();
+                    return;
+                }
+                progress = progress * 10 + i32::from(d - b'0');
+            }
+            if progress > 100 {
+                bad();
+                return;
+            }
+            progress
+        };
+
+        w.screen_mut().set_progress_bar(state, progress);
+        if cfg.has_pane {
+            self.effects.push(InputEffect::Redraw);
+        }
     }
 
     /// OSC 10 and 11: sets the default foreground (`fg`) or background

@@ -52,6 +52,9 @@
   terminal of the client used last. While such a question is open,
   later answers to the program wait, so they arrive in the order asked.
   A terminal that does not answer is given up after half a second.
+- A program's progress bar (OSC 9;4) is kept for its pane and shown by
+  the new format variables `pane_pb_state` and `pane_pb_progress`. It
+  is not yet passed on to the terminal.
 - A client whose `COLORTERM` is `truecolor` or `24bit` gets the RGB
   terminal feature, one with `256` in it the 256 colour feature.
 - tmux 3.8's format variables bracket_paste_flag, buffer_full,

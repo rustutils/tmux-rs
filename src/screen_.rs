@@ -72,6 +72,7 @@ pub fn screen_placeholder() -> screen {
         images: Vec::new(),
         write_list: None,
         hyperlinks: None,
+        progress_bar: progress_bar::default(),
     }
 }
 
@@ -119,6 +120,7 @@ pub unsafe fn screen_init(s: *mut screen, sx: u32, sy: u32, hlimit: u32) {
 
                 write_list: None,
                 hyperlinks: None,
+                progress_bar: progress_bar::default(),
             },
         );
 
@@ -153,6 +155,8 @@ pub unsafe fn screen_reinit(s: *mut screen) {
         screen_reset_tabs(s);
 
         (*s).grid.clear_lines((*s).grid.hsize, (*s).grid.sy, 8);
+
+        (*s).set_progress_bar(progress_bar_state::Hidden, 0);
 
         screen_clear_selection(s);
         screen_free_titles(s);
@@ -217,6 +221,15 @@ impl screen {
 }
 
 impl screen {
+    /// Sets the progress bar's state, and its progress unless `p` is
+    /// negative or the state is indeterminate.
+    pub fn set_progress_bar(&mut self, state: progress_bar_state, p: i32) {
+        self.progress_bar.state = state;
+        if p >= 0 && state != progress_bar_state::Indeterminate {
+            self.progress_bar.progress = p;
+        }
+    }
+
     /// Sets the cursor style from a DECSCUSR parameter (0 to 6), with
     /// the blinking mode that belongs to it. Other values do nothing.
     pub fn set_cursor_style(&mut self, style: u32) {

@@ -915,6 +915,46 @@ struct screen {
     write_list: Option<Vec<screen_writer::CollectLine>>,
 
     hyperlinks: Option<*mut hyperlinks>,
+
+    /// The progress a program reports with OSC 9;4.
+    progress_bar: progress_bar,
+}
+
+/// What a progress bar shows (OSC 9;4).
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+enum progress_bar_state {
+    /// No progress bar.
+    #[default]
+    Hidden,
+    /// Progress.
+    Normal,
+    /// An error.
+    Error,
+    /// Busy, without a known amount.
+    Indeterminate,
+    /// Paused.
+    Paused,
+}
+
+impl progress_bar_state {
+    /// The state of an OSC 9;4 state number, from 0 to 4.
+    fn from_number(n: u8) -> Option<Self> {
+        Some(match n {
+            0 => Self::Hidden,
+            1 => Self::Normal,
+            2 => Self::Error,
+            3 => Self::Indeterminate,
+            4 => Self::Paused,
+            _ => return None,
+        })
+    }
+}
+
+/// A progress bar: its state and the progress in percent.
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+struct progress_bar {
+    state: progress_bar_state,
+    progress: i32,
 }
 
 /// Fills a `tty_ctx` for a screen without a pane (popups, copy mode), with
