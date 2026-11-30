@@ -40,7 +40,7 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
 
         self.collect_flush(false, "screen_write_insertcharacter");
         if self.should_draw_line(self.s.cy) {
-            self.write(&pos, TtyCmd::InsertCharacter { bg, n: nx });
+            self.write_or_redraw(&pos, TtyCmd::InsertCharacter { bg, n: nx }, Some(self.s.cy));
         }
     }
 
@@ -61,7 +61,7 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
 
         self.collect_flush(false, "screen_write_deletecharacter");
         if self.should_draw_line(self.s.cy) {
-            self.write(&pos, TtyCmd::DeleteCharacter { bg, n: nx });
+            self.write_or_redraw(&pos, TtyCmd::DeleteCharacter { bg, n: nx }, Some(self.s.cy));
         }
     }
 
@@ -82,7 +82,7 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
 
         self.collect_flush(false, "screen_write_clearcharacter");
         if self.should_draw_line(self.s.cy) {
-            self.write(&pos, TtyCmd::ClearCharacter { bg, n: nx });
+            self.write_or_redraw(&pos, TtyCmd::ClearCharacter { bg, n: nx }, Some(self.s.cy));
         }
     }
 
@@ -130,7 +130,7 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
             self.sy() - cy
         };
         if self.should_draw_lines(cy, moved) {
-            self.write(&pos, TtyCmd::InsertLine { bg, n: ny });
+            self.write_or_redraw(&pos, TtyCmd::InsertLine { bg, n: ny }, None);
         }
     }
 
@@ -163,7 +163,7 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
             (self.s.rupper, rlower + 1 - self.s.rupper)
         };
         if self.should_draw_lines(from, moved) {
-            self.write(&pos, TtyCmd::DeleteLine { bg, n: ny });
+            self.write_or_redraw(&pos, TtyCmd::DeleteLine { bg, n: ny }, None);
         }
     }
 
@@ -179,7 +179,7 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
 
             let pos = self.init_ctx(true);
             if self.should_draw_lines(rupper, rlower + 1 - rupper) {
-                self.write(&pos, TtyCmd::ReverseIndex { bg });
+                self.write_or_redraw(&pos, TtyCmd::ReverseIndex { bg }, None);
             }
         } else if self.s.cy > 0 {
             self.set_cursor(None, Some(self.s.cy - 1));
@@ -223,7 +223,7 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
 
         self.collect_flush(false, "screen_write_scrolldown");
         if self.should_draw_lines(rupper, rlower + 1 - rupper) {
-            self.write(&pos, TtyCmd::ScrollDown { bg, n: lines });
+            self.write_or_redraw(&pos, TtyCmd::ScrollDown { bg, n: lines }, None);
         }
     }
 
@@ -252,7 +252,7 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
 
         let pos = self.init_ctx(true);
         if self.should_draw_lines(0, sy) {
-            self.write(&pos, TtyCmd::AlignmentTest);
+            self.write_or_redraw(&pos, TtyCmd::AlignmentTest, None);
         }
     }
 

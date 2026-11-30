@@ -453,6 +453,21 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         }
     }
 
+    /// Shows a change that the terminal can do with one operation on a
+    /// line or a region. An obscured pane cannot use it, because the
+    /// operation would move or erase what covers the pane, so its line
+    /// `line` or, with None, all of it is drawn again from the screen.
+    pub(crate) fn write_or_redraw(&mut self, pos: &TtyPos, cmd: TtyCmd<'_>, line: Option<u32>) {
+        if !self.sink.has_pane() || !self.obscured() {
+            self.write(pos, cmd);
+            return;
+        }
+        match line {
+            Some(y) => self.redraw_line(pos, y),
+            None => self.redraw_pane(pos),
+        }
+    }
+
     /// Draws every row again from the screen, each cut to what can be
     /// seen (`screen_write_redraw_pane`). An obscured pane does this
     /// where another would use one terminal operation.
@@ -909,8 +924,41 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
 
         self.collect_clear(cy + 1, sy - (cy + 1));
         self.collect_flush(false, "screen_write_clearendofscreen");
-        if self.should_draw_lines(cy, sy - cy) {
+        if !self.should_draw_lines(cy, sy - cy) {
+            return;
+        }
+        if !self.sink.has_pane() || !self.obscured() {
             self.write(&pos, TtyCmd::ClearEndOfScreen { bg });
+            return;
+        }
+
+        // Can't just clear the screen, must avoid what covers the pane.
+        // First the line with the cursor, then those below it.
+        if cx < sx {
+            self.clear_visible(cx, cy, sx - cx, bg);
+        }
+        for y in cy + 1..sy {
+            self.set_cursor(Some(0), Some(y));
+            self.clear_visible(0, y, sx, bg);
+        }
+        self.set_cursor(Some(cx), Some(cy));
+    }
+
+    /// Collects clears for the parts that can be seen of the `nx`
+    /// columns from `px` on row `y`, on the row of the cursor. An
+    /// obscured pane clears with these where another would clear a
+    /// region of the terminal.
+    fn clear_visible(&mut self, px: u32, y: u32, nx: u32, bg: u32) {
+        let (xoff, yoff) = self.offset();
+        let mut r = VisibleRanges::new();
+        self.sink.visible_ranges(
+            xoff.wrapping_add(px as i32),
+            yoff.wrapping_add(y as i32),
+            nx,
+            &mut r,
+        );
+        for ri in r.iter() {
+            self.collect_insert_clear((ri.px as i32).wrapping_sub(xoff) as u32, ri.nx, bg);
         }
     }
 
@@ -940,9 +988,35 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
 
         self.collect_clear(0, cy);
         self.collect_flush(false, "screen_write_clearstartofscreen");
-        if self.should_draw_lines(0, cy + 1) {
-            self.write(&pos, TtyCmd::ClearStartOfScreen { bg });
+        if !self.should_draw_lines(0, cy + 1) {
+            return;
         }
+        if !self.sink.has_pane() || !self.obscured() {
+            self.write(&pos, TtyCmd::ClearStartOfScreen { bg });
+            return;
+        }
+
+        // Can't just clear the screen, must avoid what covers the pane.
+        // The lines above the cursor first.
+        for y in 0..cy {
+            self.set_cursor(Some(0), Some(y));
+            self.clear_visible(0, y, sx, bg);
+        }
+        // Then the line with the cursor. As tmux 3.8 has it, the cursor
+        // was moved by the loop above, so this clears one column on the
+        // row the loop ended on and not the line up to the cursor
+        // (question 2 of run 24).
+        let row = self.s.cy;
+        self.set_cursor(Some(0), Some(row));
+        let nx = self.s.cx + 1;
+        let (xoff, yoff) = self.offset();
+        let mut r = VisibleRanges::new();
+        self.sink
+            .visible_ranges(xoff, yoff.wrapping_add(cy as i32), nx, &mut r);
+        for ri in r.iter() {
+            self.collect_insert_clear((ri.px as i32).wrapping_sub(xoff) as u32, ri.nx, bg);
+        }
+        self.set_cursor(Some(cx), Some(cy));
     }
 
     /// Clears the screen (ED 2), into the history when scroll-on-clear is
@@ -963,9 +1037,22 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         }
 
         self.collect_clear(0, sy);
-        if self.should_draw_lines(0, sy) {
-            self.write(&pos, TtyCmd::ClearScreen { bg });
+        if !self.should_draw_lines(0, sy) {
+            return;
         }
+        if !self.sink.has_pane() || !self.obscured() {
+            self.write(&pos, TtyCmd::ClearScreen { bg });
+            return;
+        }
+
+        // Can't just clear the screen, must avoid what covers the pane:
+        // every line in the parts that can be seen.
+        let (cx, cy) = (self.s.cx, self.s.cy);
+        for y in 0..sy {
+            self.set_cursor(Some(0), Some(y));
+            self.clear_visible(0, y, sx, bg);
+        }
+        self.set_cursor(Some(cx), Some(cy));
     }
 
     /// Cuts the runs of row `y` that overlap columns `x` to `x + used`,
@@ -2100,6 +2187,134 @@ mod tests {
         type_text(&mut w, b"last\nnext");
         w.collect_flush(false, "test");
         assert!(drawn(&sink).iter().any(|r| matches!(r, Rec::ScrollUp { n: 1 })));
+    }
+
+    /// The clears among what was drawn, as (column, row, columns).
+    fn clears(sink: &Recorder) -> Vec<(u32, u32, u32)> {
+        sink.recs
+            .iter()
+            .filter_map(|r| match r {
+                Rec::Clear { at, n, .. } => Some((at.0, at.1, *n)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_obscured_pane_redraws_where_it_would_insert_or_delete() {
+        let mut s = screen(20, 6);
+        let (mut st, mut sink) = (WriterState::new(), covered(&[floating(8, 1, 4, 2)]));
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        // Characters: the line with the cursor, in its visible parts.
+        w.set_cursor(Some(2), Some(1));
+        w.insert_character(2, 8);
+        w.delete_character(1, 8);
+        w.clear_character(3, 8);
+        assert_eq!(
+            drawn(w.sink),
+            [
+                &Rec::RedrawLine { at: (0, 1), n: 7 },
+                &Rec::RedrawLine { at: (13, 1), n: 7 },
+                &Rec::RedrawLine { at: (0, 1), n: 7 },
+                &Rec::RedrawLine { at: (13, 1), n: 7 },
+                &Rec::RedrawLine { at: (0, 1), n: 7 },
+                &Rec::RedrawLine { at: (13, 1), n: 7 },
+            ]
+        );
+
+        // Lines and scrolls: every row, each in its visible parts (rows
+        // 0 to 3 in two parts, rows 4 and 5 whole).
+        for op in 0..5 {
+            w.sink.recs.clear();
+            w.set_cursor(Some(0), Some(0));
+            match op {
+                0 => w.insert_line(1, 8),
+                1 => w.delete_line(1, 8),
+                2 => w.reverse_index(8),
+                3 => w.scroll_down(1, 8),
+                _ => w.alignment_test(),
+            }
+            let recs = drawn(w.sink);
+            assert_eq!(recs.len(), 10, "operation {op}: {recs:?}");
+            assert!(recs.iter().all(|r| matches!(r, Rec::RedrawLine { .. })));
+        }
+
+        // A pane nothing covers uses the terminal's operations.
+        let (mut st, mut sink) = (WriterState::new(), covered(&[]));
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        w.set_cursor(Some(2), Some(1));
+        w.insert_character(2, 8);
+        w.insert_line(1, 8);
+        assert_eq!(
+            drawn(&sink),
+            [
+                &Rec::InsertCharacter { at: (2, 1), n: 2 },
+                &Rec::InsertLine { at: (2, 1), n: 1 },
+            ]
+        );
+    }
+
+    #[test]
+    fn an_obscured_pane_clears_around_what_covers_it() {
+        // The floating pane with its border covers columns 7 to 12 of
+        // rows 0 to 3.
+        let mut s = screen(20, 6);
+        let (mut st, mut sink) = (WriterState::new(), covered(&[floating(8, 1, 4, 2)]));
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        w.set_cursor(Some(3), Some(2));
+        w.clear_screen(8);
+        assert_eq!((w.s.cx, w.s.cy), (3, 2), "the cursor stays");
+        w.collect_flush(false, "test");
+        assert!(!sink.recs.contains(&Rec::ClearScreen));
+        assert_eq!(
+            clears(&sink),
+            [
+                (0, 0, 7),
+                (13, 0, 7),
+                (0, 1, 7),
+                (13, 1, 7),
+                (0, 2, 7),
+                (13, 2, 7),
+                (0, 3, 7),
+                (13, 3, 7),
+                (0, 4, 20),
+                (0, 5, 20),
+            ]
+        );
+
+        // From the cursor to the end of the screen.
+        let (mut st, mut sink) = (WriterState::new(), covered(&[floating(8, 1, 4, 2)]));
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        w.set_cursor(Some(3), Some(2));
+        w.clear_end_of_screen(8);
+        w.collect_flush(false, "test");
+        assert_eq!(
+            clears(&sink),
+            [(3, 2, 4), (13, 2, 7), (0, 3, 7), (13, 3, 7), (0, 4, 20), (0, 5, 20)]
+        );
+
+        // From the start of the screen to the cursor: the rows above
+        // it. The row of the cursor is not cleared on the terminal, as
+        // in tmux 3.8.
+        let (mut st, mut sink) = (WriterState::new(), covered(&[floating(8, 1, 4, 2)]));
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        w.set_cursor(Some(15), Some(2));
+        w.clear_start_of_screen(8);
+        assert_eq!((w.s.cx, w.s.cy), (15, 2));
+        w.collect_flush(false, "test");
+        // (The one column that 3.8 clears again on the last of those
+        // rows shows as a cut in that row's first clear.)
+        assert_eq!(
+            clears(&sink),
+            [(0, 0, 7), (13, 0, 7), (0, 1, 1), (1, 1, 6), (13, 1, 7)]
+        );
+
+        // A pane nothing covers clears with one operation.
+        let (mut st, mut sink) = (WriterState::new(), covered(&[]));
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        w.clear_screen(8);
+        assert!(sink.recs.contains(&Rec::ClearScreen));
+        assert!(clears(&sink).is_empty());
     }
 
     #[test]
