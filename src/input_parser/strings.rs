@@ -279,14 +279,12 @@ impl InputParser {
 
             let (colour, next) = strsep(&cur[used + 1..]);
             if colour == b"?" {
-                let c = host.palette_get(idx);
-                if let Some(reply) = osc_colour_reply(4, c, self.input_end) {
+                let c = host.palette_get(idx | crate::COLOUR_FLAG_256);
+                if let Some(reply) = osc_colour_reply(4, idx, c, self.input_end) {
                     self.effects.push(InputEffect::Reply(reply));
                 }
-                // C goes on from the question mark here, which is no
-                // index, so a query ends the sequence.
-                bad = true;
-                break;
+                s = next;
+                continue;
             }
             let c = host.parse_colour(colour);
             if c == -1 {
@@ -407,7 +405,7 @@ impl InputParser {
                 } else {
                     s.ccolour
                 };
-                if let Some(reply) = osc_colour_reply(12, c, self.input_end) {
+                if let Some(reply) = osc_colour_reply(12, 0, c, self.input_end) {
                     self.effects.push(InputEffect::Reply(reply));
                 }
             }

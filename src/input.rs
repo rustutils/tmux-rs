@@ -376,7 +376,7 @@ unsafe fn input_effect(
                 } else {
                     window_pane_get_bg(wp)
                 };
-                if let Some(reply) = osc_colour_reply(if fg { 10 } else { 11 }, c, end) {
+                if let Some(reply) = osc_colour_reply(if fg { 10 } else { 11 }, 0, c, end) {
                     log_debug!("input_reply: {}", String::from_utf8_lossy(&reply));
                     (*target.event).add(&reply);
                 }
@@ -807,10 +807,10 @@ mod tests {
             assert_eq!((*p.palette).fg, colour_join_rgb(0xff, 0, 0));
             assert_eq!((*p.palette).bg, colour_join_rgb(0, 0, 0xff));
         }
-        assert_eq!(p.answers(), b"\x1b]4;rgb:1010/2020/3030\x07");
+        assert_eq!(p.answers(), b"\x1b]4;1;rgb:1010/2020/3030\x07");
         // A full reset forgets them.
         p.feed(b"\x1bc\x1b]4;1;?\x07");
-        assert_eq!(p.answers(), b"\x1b]4;rgb:1010/2020/3030\x07");
+        assert_eq!(p.answers(), b"\x1b]4;1;rgb:1010/2020/3030\x07");
     }
 
     #[test]

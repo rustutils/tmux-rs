@@ -964,8 +964,9 @@ fn number(digits: &[u8]) -> Option<i32> {
 }
 
 /// The answer to a colour query: OSC `n` with colour `c`, ended as the
-/// query was. None when `c` is no colour.
-pub fn osc_colour_reply(n: u32, c: i32, end: InputEnd) -> Option<Vec<u8>> {
+/// query was. For a palette entry (OSC 4) `idx` is its number. None when
+/// `c` is no colour.
+pub fn osc_colour_reply(n: u32, idx: i32, c: i32, end: InputEnd) -> Option<Vec<u8>> {
     if c == -1 {
         return None;
     }
@@ -974,8 +975,12 @@ pub fn osc_colour_reply(n: u32, c: i32, end: InputEnd) -> Option<Vec<u8>> {
         return None;
     }
     let (r, g, b) = crate::colour_split_rgb(c);
-    let mut reply =
-        format!("\x1b]{n};rgb:{r:02x}{r:02x}/{g:02x}{g:02x}/{b:02x}{b:02x}").into_bytes();
+    let colour = format!("rgb:{r:02x}{r:02x}/{g:02x}{g:02x}/{b:02x}{b:02x}");
+    let mut reply = if n == 4 {
+        format!("\x1b]{n};{idx};{colour}").into_bytes()
+    } else {
+        format!("\x1b]{n};{colour}").into_bytes()
+    };
     reply.extend_from_slice(end.bytes());
     Some(reply)
 }

@@ -28,6 +28,9 @@
   from the pane's background colour: the window style, a colour the
   program set with OSC 11, or the terminal's background. It does not
   yet use a theme the terminal itself reports.
+- The answer to a palette query (OSC 4) names the entry
+  (`OSC 4 ; index ; rgb:... ST`), a sequence may ask for several
+  entries, and entries above the first eight are answered too.
 - A client whose `COLORTERM` is `truecolor` or `24bit` gets the RGB
   terminal feature, one with `256` in it the 256 colour feature.
 - tmux 3.8's format variables bracket_paste_flag, buffer_full,

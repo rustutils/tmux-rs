@@ -23,7 +23,14 @@ struct Host {
 
 impl InputHost for Host {
     fn palette_get(&mut self, n: i32) -> i32 {
-        self.palette.get(&n).copied().unwrap_or(-1)
+        // As the real palette: a bare number above 7 is no entry.
+        if n & COLOUR_FLAG_256 == 0 && n >= 8 {
+            return -1;
+        }
+        self.palette
+            .get(&(n & !COLOUR_FLAG_256))
+            .copied()
+            .unwrap_or(-1)
     }
 
     fn palette_set(&mut self, n: i32, c: i32) -> bool {
@@ -1004,19 +1011,24 @@ fn the_palette_is_set_asked_for_and_reset() {
 
     assert_eq!(
         p.replies(b"\x1b]4;1;?\x07"),
-        "\x1b]4;rgb:1010/2020/3030\x07"
+        "\x1b]4;1;rgb:1010/2020/3030\x07"
     );
     assert_eq!(
         p.replies(b"\x1b]4;2;?\x1b\\"),
-        "\x1b]4;rgb:ffff/0000/0000\x1b\\"
+        "\x1b]4;2;rgb:ffff/0000/0000\x1b\\"
+    );
+    // Several in one sequence, with an entry above the first eight.
+    assert_eq!(
+        p.replies(b"\x1b]4;1;?;200;#010203;200;?;2;?\x07"),
+        "\x1b]4;1;rgb:1010/2020/3030\x07\x1b]4;200;rgb:0101/0202/0303\x07\x1b]4;2;rgb:ffff/0000/0000\x07"
     );
     // An entry that is not set has no answer, and a bad index or colour
     // changes nothing.
     assert_eq!(p.replies(b"\x1b]4;3;?\x07"), "");
     p.feed(b"\x1b]4;256;#000000\x07\x1b]4;5;nonsense\x07\x1b]4;x;#000000\x07");
-    assert_eq!(p.host.palette.len(), 2);
+    assert_eq!(p.host.palette.len(), 3);
 
-    p.feed(b"\x1b]104;1\x07");
+    p.feed(b"\x1b]104;1;200\x07");
     assert_eq!(p.host.palette.len(), 1);
     p.feed(b"\x1b]104\x07");
     assert!(p.host.palette.is_empty());
@@ -1091,15 +1103,15 @@ fn the_cursor_colour_is_set_asked_for_and_reset() {
 
 #[test]
 fn a_colour_answer_scales_to_sixteen_bits_and_ends_as_asked() {
-    assert_eq!(osc_colour_reply(10, -1, InputEnd::Bel), None);
+    assert_eq!(osc_colour_reply(10, 0, -1, InputEnd::Bel), None);
     assert_eq!(
-        osc_colour_reply(11, colour_join_rgb(1, 0x80, 0xff), InputEnd::St).unwrap(),
+        osc_colour_reply(11, 0, colour_join_rgb(1, 0x80, 0xff), InputEnd::St).unwrap(),
         b"\x1b]11;rgb:0101/8080/ffff\x1b\\"
     );
     // A colour of the 256 colour palette is answered as RGB.
     assert_eq!(
-        osc_colour_reply(4, 196 | COLOUR_FLAG_256, InputEnd::Bel).unwrap(),
-        b"\x1b]4;rgb:ffff/0000/0000\x07"
+        osc_colour_reply(4, 9, 196 | COLOUR_FLAG_256, InputEnd::Bel).unwrap(),
+        b"\x1b]4;9;rgb:ffff/0000/0000\x07"
     );
 }
 

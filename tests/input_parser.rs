@@ -424,6 +424,18 @@ fn the_palette_like_3_8() {
     like_3_8(&[], b"\x1b]4;1;#102030\x07\x1bc\x1b[31mA");
 }
 
+/// A palette entry that was set is answered with its number, several in
+/// one sequence, also above the first eight.
+#[test]
+fn palette_entries_are_reported_like_3_8() {
+    like_3_8(&[], b"\x1b]4;1;#102030\x07\x1b]4;1;?\x07\x1b]4;1;?\x1b\\");
+    like_3_8(&[], b"\x1b]4;1;#102030;200;rgb:01/02/03;1;?;200;?;7;?\x07x");
+    like_3_8(
+        &[],
+        b"\x1b]4;1;?;x;?\x07\x1b]4;1;#102030;1;?;1;#000000\x07\x1b[31mA",
+    );
+}
+
 /// The default colours are set, asked for and reset.
 #[test]
 fn the_default_colours_like_3_8() {
