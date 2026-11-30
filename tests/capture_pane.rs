@@ -73,3 +73,28 @@ fn capture_pane_hyperlink_without_id() {
     let expected = "\u{1b}]8;;https://github.com/tmux/tmux\u{1b}\\test1\u{1b}]8;;\u{1b}\\\n\n";
     assert_eq!(captured, expected);
 }
+
+/// capture-pane -P prints the bytes of a sequence the pane has not
+/// finished, as they are, and with -C as octal escapes.
+#[test]
+fn capture_pane_pending_input() {
+    let mut tmux = TmuxTestHarness::new();
+    tmux.new_session()
+        .args(["printf 'done\\033]2;a title that has not ended'; sleep 1000"])
+        .run()
+        .assert_success();
+    tmux.wait_ready(Duration::from_secs(5));
+
+    let pending = |flags: &str| {
+        tmux.cmd()
+            .args(["capture-pane", "-p", "-P", flags])
+            .run()
+            .stdout_str()
+    };
+    let start = std::time::Instant::now();
+    while !pending("-q").ends_with("ended\n") && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(pending("-q"), "\u{1b}]2;a title that has not ended\n");
+    assert_eq!(pending("-C"), "\\033]2;a title that has not ended\n");
+}

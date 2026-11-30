@@ -57,6 +57,8 @@
 
 ### Fixes
 
+- `capture-pane -P` without `-C` printed memory of the server instead
+  of the pane's pending input.
 - An escape sequence with exactly 24 parameters is ignored, as tmux
   does. tmux-rs applied it.
 - Output from a pane reaches the client about 20% faster. Every read

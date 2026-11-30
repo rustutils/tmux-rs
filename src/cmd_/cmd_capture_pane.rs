@@ -74,7 +74,7 @@ unsafe fn cmd_capture_pane_pending(
             return xstrdup(c!("")).as_ptr();
         }
 
-        let mut line = EVBUFFER_DATA(pending);
+        let line = EVBUFFER_DATA(pending);
         let linelen = EVBUFFER_LENGTH(pending);
 
         let mut buf = xstrdup(c!("")).as_ptr();
@@ -90,7 +90,7 @@ unsafe fn cmd_capture_pane_pending(
                     cmd_capture_pane_append(buf, len, &raw mut tmp as _, strlen(&raw mut tmp as _));
             }
         } else {
-            buf = cmd_capture_pane_append(buf, len, &raw mut line as _, linelen);
+            buf = cmd_capture_pane_append(buf, len, line, linelen);
         }
         buf
     }
