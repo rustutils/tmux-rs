@@ -412,6 +412,32 @@ fn byte_cases() -> Vec<ByteCase> {
     .as_bytes()
     .to_vec();
     let split = || vec![vec!["split-window", "-h", "-d", "-l", "30", "sleep 1000"]];
+    // What the parser's own handlers draw: repeats, character sets,
+    // tabs, the saved cursor, colon forms of SGR, a title, a bell,
+    // origin, column, insert and wrap modes, the alignment test and
+    // bytes that are not UTF-8.
+    let parser = concat!(
+        "\x1b[2J\x1b[Hab\x1b[5b\x1b(0lqk\x1b(B\x0e\x1b)0x\x0f\tT\x1b[ZZ\x1bH\x1b[3g\r\n",
+        "\x1b[4:3;38:2::10:20:30mcurly\x1b[58;5;3mline\x1b[m \x1b[1;31;44;53mstyle\x1b[0m\r\n",
+        "\x1b7\x1b[10;10H\x1b[32msaved\x1b8back\x1b[s\x1b[12;1Hx\x1b[uy\r\n",
+        "\x1b]2;a title\x07\x07title\r\n",
+        "\x1b[?6h\x1b[2;5r\x1b[1;1Horigin\x1b[?6l\x1b[r\x1b[8;1H\x1b[?3lcolumns",
+        "\x1b[4hins\x1b[4l\x1b[?7l\x1b[1;78Hnowrap\x1b[?7h\x1b[9;1Hmid\x1b#8\x1b[5;5Hend",
+    )
+    .as_bytes()
+    .iter()
+    .copied()
+    .chain(*b"\xff\xe2\x82!")
+    .collect::<Vec<u8>>();
+    // What makes the parser ask for a redraw: the palette, the default
+    // colours and a full reset.
+    let parser_redraw = concat!(
+        "\x1b[2J\x1b[Hone\x1b]4;1;#102030\x07\x1b[31mred\x1b[m\x1b]104\x07\r\n",
+        "\x1b]10;#aabbcc\x07fg\x1b]11;#001122\x1b\\bg\x1b]110\x07\x1b]111\x07\r\n",
+        "\x1b[2;5r\x1b[4hmid\x1bcreset",
+    )
+    .as_bytes()
+    .to_vec();
     let case = |name, setup, input: &Vec<u8>, size, popup| ByteCase {
         name,
         setup,
@@ -637,6 +663,11 @@ fn byte_cases() -> Vec<ByteCase> {
             (80, 24),
             false,
         ),
+        case("parser", vec![], &parser, (80, 24), false),
+        case("split-parser", split(), &parser, (80, 24), false),
+        case("popup-parser", vec![], &parser, (80, 24), true),
+        case("parser-redraw", vec![], &parser_redraw, (80, 24), false),
+        case("popup-parser-redraw", vec![], &parser_redraw, (80, 24), true),
         after("menu", vec![], &short, menu),
         after("tree", split(), &short, tree),
         after("copy", vec![], &rows, copy.clone()),
