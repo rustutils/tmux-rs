@@ -863,6 +863,36 @@ fn modes_are_reported() {
 }
 
 #[test]
+fn the_cursor_style_is_reported() {
+    let mut p = Term::new(20, 5);
+    assert_eq!(p.replies(b"\x1bP$q q\x1b\\"), "\x1bP1$r q0 q\x1b\\");
+    p.cfg.cursor_style = 3;
+    assert_eq!(p.replies(b"\x1bP$q q\x1b\\"), "\x1bP1$r q3 q\x1b\\");
+    assert_eq!(
+        p.replies(b"\x1b[6 q\x1bP$q q\x1b\\"),
+        "\x1bP1$r q6 q\x1b\\"
+    );
+    assert_eq!(
+        p.replies(b"\x1b[?12h\x1bP$q q\x1b\\"),
+        "\x1bP1$r q5 q\x1b\\"
+    );
+    // Other settings are not known.
+    assert_eq!(p.replies(b"\x1bP$qm\x1b\\"), "\x1bP0$r\x1b\\");
+    assert_eq!(p.replies(b"\x1bP$q\x1b\\"), "\x1bP0$r\x1b\\");
+    // Without the intermediate it is no query.
+    assert_eq!(p.replies(b"\x1bPq q\x1b\\"), "");
+}
+
+#[test]
+fn the_default_cursor_style_gives_blinking_back_to_the_option() {
+    let mut p = Term::new(20, 5);
+    p.feed(b"\x1b[?12h");
+    assert!(p.mode().intersects(mode_flag::MODE_CURSOR_BLINKING_SET));
+    p.feed(b"\x1b[0 q");
+    assert!(!p.mode().intersects(mode_flag::MODE_CURSOR_BLINKING_SET));
+}
+
+#[test]
 fn pixel_sizes_are_not_reported_without_a_pane() {
     let mut p = Term::new(20, 5);
     assert_eq!(p.replies(b"\x1b[14t\x1b[15t\x1b[16t\x1b[18t"), "\x1b[8;5;20t");
@@ -1162,16 +1192,17 @@ fn passthrough_goes_to_the_terminals_when_allowed() {
         }]
     );
     p.sink.recs.clear();
-    // Not with the option off, another prefix, or no pane.
+    // Not with the option off or another prefix.
     p.cfg.allow_passthrough = 0;
     p.feed(b"\x1bPtmux;x\x1b\\");
     p.cfg.allow_passthrough = 1;
     p.feed(b"\x1bPother;x\x1b\\");
     assert!(p.drawn().is_empty());
+    // A screen without a pane (a popup) passes on too.
     let mut p = Term::new(20, 5);
     p.cfg.allow_passthrough = 1;
     p.feed(b"\x1bPtmux;x\x1b\\");
-    assert!(p.drawn().is_empty());
+    assert_eq!(p.drawn().len(), 1);
 }
 
 #[cfg(feature = "sixel")]
@@ -1304,6 +1335,14 @@ fn repeat_prints_the_last_character_again() {
     // No further than the end of the line.
     p.feed(b"\r\nz\x1b[100b");
     assert_eq!(p.line(2), "zzzzzzzzzz");
+}
+
+#[test]
+fn repeat_uses_the_character_set_that_is_shifted_in() {
+    let mut p = Term::new(10, 3);
+    p.feed(b"\x1b(0q\x1b[b\x1b(B\x1b[b");
+    let charset = |x| p.cell(x, 0).attr.intersects(GridAttr::GRID_ATTR_CHARSET);
+    assert_eq!([charset(0), charset(1), charset(2)], [true, true, false]);
 }
 
 #[test]

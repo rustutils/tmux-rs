@@ -387,6 +387,17 @@ impl InputParser {
                     let room = s.grid.sx.wrapping_sub(s.cx);
                     let n = (count as u32).min(room);
                     if self.last_valid {
+                        // In the character set that is shifted in.
+                        let set = if self.cell.set == 0 {
+                            self.cell.g0set
+                        } else {
+                            self.cell.g1set
+                        };
+                        if set == 1 {
+                            self.cell.cell.attr |= GridAttr::GRID_ATTR_CHARSET;
+                        } else {
+                            self.cell.cell.attr &= !GridAttr::GRID_ATTR_CHARSET;
+                        }
                         self.cell.cell.data = self.last;
                         let gc = self.cell.cell;
                         for _ in 0..n {
@@ -437,6 +448,10 @@ impl InputParser {
                 let n = self.get(0, 0, 0);
                 if n != -1 {
                     w.screen_mut().set_cursor_style(n as u32);
+                    if n == 0 {
+                        // Go back to default blinking state.
+                        w.mode_clear(mode_flag::MODE_CURSOR_BLINKING_SET);
+                    }
                 }
             }
             Csi::Xda => {

@@ -197,6 +197,7 @@ like_3_8! {
         b"abcdef\x1b[3G\x1b[2@\x1b[6G\x1b[P\r\nabcdef\x1b[2G\x1b[2X\r\n1\r\n2\r\n3\x1b[4;1H\x1b[L\x1b[5;1H\x1b[2M",
     insert_mode_like_3_8 => b"abcdef\x1b[3G\x1b[4hXY\x1b[4lZ",
     repeat_like_3_8 => b"x\x1b[3b\r\ny\x1b[C\x1b[2b\r\nz\x1b[100b",
+    repeat_in_the_line_drawing_set_like_3_8 => b"\x1b(0q\x1b[2b\x1b(Bq\x1b[2b \x1b)0\x0eq\x0f\x1b[2b",
     the_alignment_test_like_3_8 => b"abc\x1b[2;3r\x1b[5;5H\x1b#8",
     a_full_reset_like_3_8 => b"abc\x1b[31m\x1b[4h\x1b[?6h\x1b[2;3r\x1b[3g\x1b(0\x1bcxq\r\n\t\x1b[6n\x1b[2K",
     line_drawing_like_3_8 => b"\x1b(0lqk\x1b(B lqk \x1b)0\x0elqk\x0flqk \x1b)B\x0eq\x0f",
@@ -280,6 +281,39 @@ fn cursor_blinking_is_reported_like_3_8() {
     like_3_8(
         &[&["set", "-g", "cursor-style", "blinking-bar"]],
         b"\x1b[2 q\x1b[?12$p\x1b[1 q\x1b[?12$p\x1b[?12l\x1b[?12$p",
+    );
+}
+
+/// A program asks for the cursor style (DECRQSS) and gets the DECSCUSR
+/// number: what it set, or else the cursor-style option. Other settings
+/// get the answer for a query that is not recognised.
+#[test]
+fn the_cursor_style_is_reported_like_3_8() {
+    like_3_8(&[], b"\x1bP$q q\x1b\\");
+    like_3_8(
+        &[],
+        b"\x1b[3 q\x1bP$q q\x1b\\\x1b[4 q\x1bP$q q\x1b\\\x1b[1 q\x1bP$q q\x1b\\",
+    );
+    like_3_8(
+        &[],
+        b"\x1b[6 q\x1b[?12h\x1bP$q q\x1b\\\x1b[0 q\x1bP$q q\x1b\\",
+    );
+    like_3_8(
+        &[&["set", "-g", "cursor-style", "blinking-underline"]],
+        b"\x1bP$q q\x1b\\",
+    );
+    like_3_8(
+        &[],
+        b"\x1bP$qm\x1b\\\x1bP$q\x1b\\\x1bP$q qx\x1b\\\x1bP$x\x1b\\\x1bP1$q q\x1b\\",
+    );
+}
+
+/// The default cursor style also gives blinking back to the option.
+#[test]
+fn the_default_cursor_style_forgets_blinking_like_3_8() {
+    like_3_8(
+        &[&["set", "-g", "cursor-style", "blinking-bar"]],
+        b"\x1b[?12l\x1b[?12$p\x1b[0 q\x1b[?12$p",
     );
 }
 

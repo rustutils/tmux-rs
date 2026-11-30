@@ -51,26 +51,38 @@ fn strsep(s: &[u8]) -> (&[u8], Option<&[u8]>) {
 }
 
 impl InputParser {
-    /// The end of a DCS string: a sixel image, or data for the
-    /// terminals when the pane allows passthrough.
+    /// The end of a DCS string: a sixel image, a query for a setting
+    /// (DECRQSS), or data for the terminals when passthrough is allowed.
     pub(super) fn dcs_dispatch<S: WriterSink>(
         &mut self,
         cfg: &InputConfig,
         w: &mut ScreenWriter<'_, S>,
     ) {
-        if !cfg.has_pane {
-            return;
-        }
         if self.discard {
             log_debug!("input_dcs_dispatch: {} bytes (discard)", self.input.len());
             return;
         }
 
-        if cfg!(feature = "sixel") && self.input.first() == Some(&b'q') {
+        // Sixel has no intermediate byte, which tells it from DECRQSS.
+        if cfg!(feature = "sixel")
+            && cfg.has_pane
+            && self.input.first() == Some(&b'q')
+            && self.interm_len == 0
+        {
+            if !self.split() {
+                return;
+            }
             self.effects.push(InputEffect::Sixel {
                 data: self.input.clone(),
                 bg: self.cell.cell.bg as u32,
             });
+        }
+
+        // DCS with the intermediate byte $ and a string that starts with
+        // q is DECRQSS.
+        if self.interm() == b"$" && self.input.first() == Some(&b'q') {
+            self.decrqss(cfg, w);
+            return;
         }
 
         if cfg.allow_passthrough == 0 {
@@ -83,6 +95,51 @@ impl InputParser {
         if let Some(data) = self.input.strip_prefix(b"tmux;") {
             w.raw_string(data, cfg.allow_passthrough == 2);
         }
+    }
+
+    /// DECRQSS, a query for a setting. Only the cursor style is known
+    /// (`DCS $ q SP q ST`), answered with its DECSCUSR number. Anything
+    /// else gets the answer for a query that is not recognised.
+    fn decrqss<S: WriterSink>(&mut self, cfg: &InputConfig, w: &ScreenWriter<'_, S>) {
+        use crate::screen_cursor_style::{
+            SCREEN_CURSOR_BAR, SCREEN_CURSOR_BLOCK, SCREEN_CURSOR_UNDERLINE,
+        };
+
+        if self.input.len() < 3 || self.input[1] != b' ' || self.input[2] != b'q' {
+            self.reply("\x1bP0$r\x1b\\".to_string());
+            return;
+        }
+
+        let s = w.screen();
+        let blinking = s.mode.intersects(crate::mode_flag::MODE_CURSOR_BLINKING);
+        let ps = match s.cstyle {
+            SCREEN_CURSOR_BLOCK => {
+                if blinking {
+                    1
+                } else {
+                    2
+                }
+            }
+            SCREEN_CURSOR_UNDERLINE => {
+                if blinking {
+                    3
+                } else {
+                    4
+                }
+            }
+            SCREEN_CURSOR_BAR => {
+                if blinking {
+                    5
+                } else {
+                    6
+                }
+            }
+            // The program set no style: the cursor-style option says.
+            _ if (0..=6).contains(&cfg.cursor_style) => cfg.cursor_style,
+            _ => 0,
+        };
+        log_debug!("input_handle_decrqss: DECRQSS cursor -> Ps={ps}");
+        self.reply(format!("\x1bP1$r q{ps} q\x1b\\"));
     }
 
     /// The end of an OSC string: a number, then what it says.

@@ -249,10 +249,10 @@ unsafe fn input_config(wp: *mut window_pane) -> InputConfig {
             (*wp).options
         };
         cfg.cursor_style = options_get_number_(oo, "cursor-style") as i32;
+        cfg.allow_passthrough = options_get_number_(oo, "allow-passthrough") as i32;
         if !wp.is_null() {
             let w = window_pane_window(wp);
             cfg.has_pane = true;
-            cfg.allow_passthrough = options_get_number_((*wp).options, "allow-passthrough") as i32;
             cfg.allow_set_title = options_get_number_((*wp).options, "allow-set-title") != 0;
             cfg.allow_rename = options_get_number_((*wp).options, "allow-rename") != 0;
             cfg.pixels = Some(((*w).xpixel, (*w).ypixel));

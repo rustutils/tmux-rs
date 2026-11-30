@@ -18,6 +18,11 @@
   `CSI Ps $ p`): cursor keys, origin, wrap, cursor blinking and
   visibility, the alternate screen, the mouse modes, focus events,
   bracketed paste, synchronized output, theme updates and insert mode.
+- A program can ask for the cursor style (DECRQSS, `DCS $ q SP q ST`).
+  The default cursor style (`CSI 0 SP q`) also gives blinking back to
+  the cursor-style option, repeat (`CSI b`) repeats a line drawing
+  character as one, and a popup's program can use passthrough when
+  allow-passthrough is on for new windows.
 - A client whose `COLORTERM` is `truecolor` or `24bit` gets the RGB
   terminal feature, one with `256` in it the 256 colour feature.
 - tmux 3.8's format variables bracket_paste_flag, buffer_full,

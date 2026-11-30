@@ -97,7 +97,8 @@ pub struct InputConfig {
     pub has_pane: bool,
     /// The extended-keys option: 0 off, 1 on, 2 always.
     pub extended_keys: i32,
-    /// The pane's allow-passthrough option: 0 off, 1 on, 2 all.
+    /// The allow-passthrough option of the pane, or of new windows
+    /// without a pane: 0 off, 1 on, 2 all.
     pub allow_passthrough: i32,
     /// The pane's allow-set-title option.
     pub allow_set_title: bool,
