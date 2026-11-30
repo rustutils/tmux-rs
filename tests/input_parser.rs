@@ -401,6 +401,25 @@ fn an_apc_title_that_is_not_allowed_like_3_8() {
     );
 }
 
+/// A string longer than input-buffer-size is dropped, and a larger
+/// limit lets it through.
+#[test]
+fn the_input_buffer_size_limits_a_string_like_3_8() {
+    let mut title = b"\x1b]2;".to_vec();
+    title.extend(std::iter::repeat_n(b'x', 1_048_600));
+    title.extend(b"\x07x");
+    let state = |setup: &[&[&str]]| {
+        parts_like_3_8(setup, &[&title])
+            .state
+            .into_iter()
+            .find(|l| l.starts_with("title="))
+            .unwrap()
+            .len()
+    };
+    assert!(state(&[]) < 100);
+    assert!(state(&[&["set", "-s", "input-buffer-size", "2097152"]]) > 1_048_600);
+}
+
 /// The title stack keeps ten titles.
 #[test]
 fn the_title_stack_is_limited_like_3_8() {

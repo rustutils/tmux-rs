@@ -38,6 +38,9 @@
   sets a path only for a pane, and the title stack keeps ten titles.
   `rename-window` refuses a name with control characters ("invalid
   window name").
+- The `input-buffer-size` option: how large a string from a program
+  (an OSC title, a sixel image) may grow before it is dropped. The
+  default is 1 MiB as before.
 - A client whose `COLORTERM` is `truecolor` or `24bit` gets the RGB
   terminal feature, one with `256` in it the 256 colour feature.
 - tmux 3.8's format variables bracket_paste_flag, buffer_full,

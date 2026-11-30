@@ -247,6 +247,7 @@ unsafe fn input_config(wp: *mut window_pane) -> InputConfig {
         let mut cfg = InputConfig {
             extended_keys: options_get_number_(GLOBAL_OPTIONS, "extended-keys") as i32,
             set_clipboard: options_get_number_(GLOBAL_OPTIONS, "set-clipboard") as i32,
+            buffer_size: options_get_number_(GLOBAL_OPTIONS, "input-buffer-size") as usize,
             ..InputConfig::default()
         };
         let oo = if wp.is_null() {

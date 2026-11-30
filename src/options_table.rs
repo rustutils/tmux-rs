@@ -177,7 +177,7 @@ macro_rules! options_table_window_hook {
     };
 }
 
-pub static OPTIONS_TABLE: [options_table_entry; 219] = [
+pub static OPTIONS_TABLE: [options_table_entry; 220] = [
     options_table_entry {
         name: "backspace",
         type_: OptionType::Key,
@@ -316,6 +316,16 @@ pub static OPTIONS_TABLE: [options_table_entry; 219] = [
         text: Some(
             "Location of the command prompt history file. Empty does not write a history file."
         ),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "input-buffer-size",
+        type_: OptionType::Number,
+        scope: OPTIONS_TABLE_SERVER,
+        minimum: crate::input_parser::INPUT_BUF_DEFAULT_SIZE as u32,
+        maximum: u32::MAX,
+        default_num: crate::input_parser::INPUT_BUF_DEFAULT_SIZE as i64,
+        text: Some("Number of bytes accepted in a single input before dropping."),
         ..options_table_entry::const_default()
     },
     options_table_entry {

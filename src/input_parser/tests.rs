@@ -108,6 +108,7 @@ impl Term {
             cfg: InputConfig {
                 extended_keys: 1,
                 set_clipboard: 2,
+                buffer_size: INPUT_BUF_DEFAULT_SIZE,
                 ..InputConfig::default()
             },
         }
@@ -125,6 +126,7 @@ impl Term {
             allow_rename: true,
             set_clipboard: 2,
             pixels: Some((8, 16)),
+            buffer_size: INPUT_BUF_DEFAULT_SIZE,
             ..InputConfig::default()
         };
         t
@@ -817,11 +819,24 @@ fn a_string_starts_the_timer_and_the_ground_state_stops_it() {
 #[test]
 fn a_string_that_is_too_long_is_discarded() {
     let mut p = Term::pane(20, 5);
-    let mut osc = b"\x1b]2;".to_vec();
-    osc.extend(std::iter::repeat_n(b'x', INPUT_BUF_LIMIT));
-    osc.push(0x07);
-    assert_eq!(p.feed(&osc), []);
+    let title = |len: usize| {
+        let mut osc = b"\x1b]2;".to_vec();
+        osc.extend(std::iter::repeat_n(b'x', len));
+        osc.push(0x07);
+        osc
+    };
+    assert_eq!(p.feed(&title(INPUT_BUF_DEFAULT_SIZE)), []);
     assert_eq!(p.screen.title.as_bytes(), b"");
+    // The string ("2;" and the title) and C's NUL must fit in the
+    // buffer.
+    assert_eq!(p.feed(&title(INPUT_BUF_DEFAULT_SIZE - 2)), []);
+    assert_eq!(p.feed(&title(INPUT_BUF_DEFAULT_SIZE - 3)).len(), 1);
+    // The buffer doubles, so a limit between two powers of two counts
+    // as the lower one.
+    p.cfg.buffer_size = INPUT_BUF_DEFAULT_SIZE * 2 - 1;
+    assert_eq!(p.feed(&title(INPUT_BUF_DEFAULT_SIZE)), []);
+    p.cfg.buffer_size = INPUT_BUF_DEFAULT_SIZE * 2;
+    assert_eq!(p.feed(&title(INPUT_BUF_DEFAULT_SIZE)).len(), 1);
     assert_eq!(p.feed(b"\x1b]2;ok\x07"), [InputEffect::TitleChanged(b"ok".to_vec())]);
 }
 

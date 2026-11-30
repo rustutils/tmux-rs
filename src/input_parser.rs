@@ -112,6 +112,8 @@ pub struct InputConfig {
     /// The cursor-style option of the pane, or of new windows without a
     /// pane: a DECSCUSR number from 0 to 6.
     pub cursor_style: i32,
+    /// The input-buffer-size option: how large a string may grow.
+    pub buffer_size: usize,
 }
 
 /// What a handler cannot do itself. The caller carries each out before
@@ -520,10 +522,12 @@ enum Param {
     String(Vec<u8>),
 }
 
-/// A string is collected up to this size, and thrown away when it would
-/// grow larger.
-const INPUT_BUF_LIMIT: usize = 1048576;
-/// The capacity the string buffer goes back to in the ground state.
+/// The default of the input-buffer-size option: a string (an OSC title,
+/// a DCS image) is collected up to this size and thrown away when it
+/// would grow larger.
+pub const INPUT_BUF_DEFAULT_SIZE: usize = 1048576;
+/// The size the string buffer starts with and goes back to in the
+/// ground state.
 const INPUT_BUF_START: usize = 32;
 /// With this many parameters or more a sequence is ignored.
 const PARAM_LIST_LIMIT: usize = 24;
@@ -546,6 +550,9 @@ pub struct InputParser {
     param_len: usize,
     /// The string of an OSC, DCS, APC or rename sequence.
     input: Vec<u8>,
+    /// The size C's buffer for the string would have: it doubles when
+    /// full, and the string is thrown away when it would pass the limit.
+    input_space: usize,
     /// How the string ended.
     input_end: InputEnd,
     /// The parameters split from `param`.
@@ -598,6 +605,7 @@ impl InputParser {
             param: [0; 63],
             param_len: 0,
             input: Vec::with_capacity(INPUT_BUF_START),
+            input_space: INPUT_BUF_START,
             input_end: InputEnd::St,
             params: Vec::new(),
             utf8data: empty,
@@ -748,7 +756,7 @@ impl InputParser {
             }
             Action::Intermediate => self.intermediate(),
             Action::Parameter => self.parameter(),
-            Action::Input => self.input(),
+            Action::Input => self.input(cfg),
             Action::EscDispatch => self.esc_dispatch(cfg, w, host),
             Action::CsiDispatch => self.csi_dispatch(cfg, w),
             Action::DcsDispatch => self.dcs_dispatch(cfg, w),
@@ -850,7 +858,8 @@ impl InputParser {
     fn ground(&mut self) {
         self.timer = Some(false);
         self.since_ground.clear();
-        if self.input.capacity() > INPUT_BUF_START {
+        if self.input_space > INPUT_BUF_START {
+            self.input_space = INPUT_BUF_START;
             self.input.shrink_to(INPUT_BUF_START);
         }
     }
@@ -881,15 +890,23 @@ impl InputParser {
         }
     }
 
-    /// Collects a byte of a string. A string that reaches the limit is
-    /// ignored.
-    fn input(&mut self) {
-        // C keeps a NUL after the string in a buffer of at most the
-        // limit, so one byte less than the limit fits.
-        if self.input.len() + 2 > INPUT_BUF_LIMIT {
-            self.discard = true;
+    /// Collects a byte of a string. C keeps the string and a NUL in a
+    /// buffer that doubles when it is full, and ignores the string once
+    /// the buffer would be larger than the input-buffer-size option. The
+    /// sizes are kept the same here, so the same strings are ignored.
+    fn input(&mut self, cfg: &InputConfig) {
+        if self.discard {
             return;
         }
+        let mut available = self.input_space;
+        while self.input.len() + 1 >= available {
+            available *= 2;
+            if available > cfg.buffer_size {
+                self.discard = true;
+                return;
+            }
+        }
+        self.input_space = available;
         self.input.push(self.ch);
     }
 
