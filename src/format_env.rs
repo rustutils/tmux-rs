@@ -182,8 +182,7 @@ impl Host for ServerHost {
     }
 
     fn timer_ms(&self) -> u64 {
-        // SAFETY: get_timer only reads the clocks into a local.
-        unsafe { get_timer() }
+        get_timer()
     }
 
     fn local_time(&self, t: i64) -> Option<Tm> {

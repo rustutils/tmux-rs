@@ -6,7 +6,8 @@
 use tmux_utf8::utf8_is_valid;
 
 use super::{
-    InputConfig, InputEffect, InputHost, InputParser, RequestKind, ShellMark, osc_colour_reply,
+    InputConfig, InputEffect, InputHost, InputOption, InputParser, RequestKind, ShellMark,
+    osc_colour_reply,
 };
 use crate::GridLineFlag;
 use crate::compat::b64::b64_decode;
@@ -55,10 +56,11 @@ fn strsep(s: &[u8]) -> (&[u8], Option<&[u8]>) {
 impl InputParser {
     /// The end of a DCS string: a sixel image, a query for a setting
     /// (DECRQSS), or data for the terminals when passthrough is allowed.
-    pub(super) fn dcs_dispatch<S: WriterSink>(
+    pub(super) fn dcs_dispatch<S: WriterSink, H: InputHost>(
         &mut self,
         cfg: &InputConfig,
         w: &mut ScreenWriter<'_, S>,
+        host: &mut H,
     ) {
         if self.discard {
             log_debug!("input_dcs_dispatch: {} bytes (discard)", self.input.len());
@@ -83,11 +85,12 @@ impl InputParser {
         // DCS with the intermediate byte $ and a string that starts with
         // q is DECRQSS.
         if self.interm() == b"$" && self.input.first() == Some(&b'q') {
-            self.decrqss(cfg, w);
+            self.decrqss(w, host);
             return;
         }
 
-        if cfg.allow_passthrough == 0 {
+        let allow_passthrough = host.option(InputOption::AllowPassthrough);
+        if allow_passthrough == 0 {
             return;
         }
         log_debug!(
@@ -95,20 +98,20 @@ impl InputParser {
             String::from_utf8_lossy(&self.input)
         );
         if let Some(data) = self.input.strip_prefix(b"tmux;") {
-            w.raw_string(data, cfg.allow_passthrough == 2);
+            w.raw_string(data, allow_passthrough == 2);
         }
     }
 
     /// DECRQSS, a query for a setting. Only the cursor style is known
     /// (`DCS $ q SP q ST`), answered with its DECSCUSR number. Anything
     /// else gets the answer for a query that is not recognised.
-    fn decrqss<S: WriterSink>(&mut self, cfg: &InputConfig, w: &ScreenWriter<'_, S>) {
+    fn decrqss<S: WriterSink, H: InputHost>(&mut self, w: &ScreenWriter<'_, S>, host: &mut H) {
         use crate::screen_cursor_style::{
             SCREEN_CURSOR_BAR, SCREEN_CURSOR_BLOCK, SCREEN_CURSOR_UNDERLINE,
         };
 
         if self.input.len() < 3 || self.input[1] != b' ' || self.input[2] != b'q' {
-            self.reply(cfg, "\x1bP0$r\x1b\\".to_string());
+            self.reply(host, "\x1bP0$r\x1b\\".to_string());
             return;
         }
 
@@ -137,11 +140,13 @@ impl InputParser {
                 }
             }
             // The program set no style: the cursor-style option says.
-            _ if (0..=6).contains(&cfg.cursor_style) => cfg.cursor_style,
-            _ => 0,
+            _ => match host.option(InputOption::CursorStyle) {
+                style @ 0..=6 => style as i32,
+                _ => 0,
+            },
         };
         log_debug!("input_handle_decrqss: DECRQSS cursor -> Ps={ps}");
-        self.reply(cfg, format!("\x1bP1$r q{ps} q\x1b\\"));
+        self.reply(host, format!("\x1bP1$r q{ps} q\x1b\\"));
     }
 
     /// The end of an OSC string: a number, then what it says.
@@ -185,7 +190,10 @@ impl InputParser {
 
         match option {
             0 | 2 => {
-                if cfg.has_pane && cfg.allow_set_title && w.screen_mut().set_title(p, true) {
+                if cfg.has_pane
+                    && host.option(InputOption::AllowSetTitle) != 0
+                    && w.screen_mut().set_title(p, true)
+                {
                     self.effects.push(InputEffect::TitleChanged(p.to_vec()));
                 }
             }
@@ -200,7 +208,7 @@ impl InputParser {
             10 => self.osc_default_colour(true, p, cfg, w, host),
             11 => self.osc_default_colour(false, p, cfg, w, host),
             12 => self.osc_12(p, cfg, w, host),
-            52 => self.osc_52(p, cfg),
+            52 => self.osc_52(p, cfg, host),
             104 => self.osc_104(p, w, host),
             110 => self.osc_reset_default_colour(true, p, w, host),
             111 => self.osc_reset_default_colour(false, p, w, host),
@@ -217,10 +225,11 @@ impl InputParser {
     }
 
     /// The end of an APC string, which is taken as a title as OSC 2 is.
-    pub(super) fn exit_apc<S: WriterSink>(
+    pub(super) fn exit_apc<S: WriterSink, H: InputHost>(
         &mut self,
         cfg: &InputConfig,
         w: &mut ScreenWriter<'_, S>,
+        host: &mut H,
     ) {
         if self.discard {
             return;
@@ -230,15 +239,18 @@ impl InputParser {
             String::from_utf8_lossy(&self.input)
         );
 
-        if cfg.has_pane && cfg.allow_set_title && w.screen_mut().set_title(&self.input, true) {
+        if cfg.has_pane
+            && host.option(InputOption::AllowSetTitle) != 0
+            && w.screen_mut().set_title(&self.input, true)
+        {
             self.effects
                 .push(InputEffect::TitleChanged(self.input.clone()));
         }
     }
 
     /// The end of screen's rename sequence (ESC k name ST).
-    pub(super) fn exit_rename(&mut self, cfg: &InputConfig) {
-        if !cfg.has_pane || self.discard || !cfg.allow_rename {
+    pub(super) fn exit_rename<H: InputHost>(&mut self, cfg: &InputConfig, host: &mut H) {
+        if !cfg.has_pane || self.discard || host.option(InputOption::AllowRename) == 0 {
             return;
         }
         log_debug!(
@@ -283,9 +295,9 @@ impl InputParser {
             if colour == b"?" {
                 let c = host.palette_get(idx | crate::COLOUR_FLAG_256);
                 match osc_colour_reply(4, idx, c, self.input_end) {
-                    Some(reply) => self.reply_bytes(cfg, reply),
+                    Some(reply) => self.reply_bytes(host, reply),
                     // Not set by the program: the terminal knows.
-                    None => self.request(RequestKind::Palette, idx, cfg),
+                    None => self.request(RequestKind::Palette, idx, cfg, host),
                 }
                 s = next;
                 continue;
@@ -463,7 +475,7 @@ impl InputParser {
                     s.ccolour
                 };
                 if let Some(reply) = osc_colour_reply(12, 0, c, self.input_end) {
-                    self.reply_bytes(cfg, reply);
+                    self.reply_bytes(host, reply);
                 }
             }
             return;
@@ -478,8 +490,8 @@ impl InputParser {
     }
 
     /// OSC 52: sets the clipboard from base64 data or asks for it.
-    fn osc_52(&mut self, p: &[u8], cfg: &InputConfig) {
-        if cfg.set_clipboard != 2 {
+    fn osc_52<H: InputHost>(&mut self, p: &[u8], cfg: &InputConfig, host: &mut H) {
+        if host.option(InputOption::SetClipboard) != 2 {
             return;
         }
 
@@ -501,7 +513,7 @@ impl InputParser {
         }
 
         if end == b"?" {
-            self.osc_52_query(clip.first().copied().unwrap_or(0), cfg);
+            self.osc_52_query(clip.first().copied().unwrap_or(0), cfg, host);
             return;
         }
 
@@ -520,14 +532,14 @@ impl InputParser {
     /// The program asked for the clipboard. The get-clipboard option
     /// says whether it gets nothing, the newest paste buffer, or what
     /// the outside terminal has.
-    fn osc_52_query(&mut self, clip: u8, cfg: &InputConfig) {
-        match cfg.get_clipboard {
+    fn osc_52_query<H: InputHost>(&mut self, clip: u8, cfg: &InputConfig, host: &mut H) {
+        match host.option(InputOption::GetClipboard) {
             0 => (),
             1 => self.effects.push(InputEffect::ClipboardQuery {
                 end: self.input_end,
                 clip,
             }),
-            _ => self.request(RequestKind::Clipboard, 0, cfg),
+            _ => self.request(RequestKind::Clipboard, 0, cfg, host),
         }
     }
 

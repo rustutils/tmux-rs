@@ -92,36 +92,41 @@ impl InputEnd {
     }
 }
 
-/// What the handlers read from outside the screen. The caller fills it
-/// before a parse. None of it changes while bytes are parsed.
+/// What the parser knows about its screen's owner without asking. The
+/// caller fills it before a parse.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct InputConfig {
     /// Whether the screen is a pane's (not a popup's or a mode's).
     pub has_pane: bool,
-    /// The extended-keys option: 0 off, 1 on, 2 always.
-    pub extended_keys: i32,
-    /// The allow-passthrough option of the pane, or of new windows
-    /// without a pane: 0 off, 1 on, 2 all.
-    pub allow_passthrough: i32,
-    /// The pane's allow-set-title option.
-    pub allow_set_title: bool,
-    /// The pane's allow-rename option.
-    pub allow_rename: bool,
-    /// The set-clipboard option: 0 off, 1 external, 2 on.
-    pub set_clipboard: i32,
     /// The size of a cell of the pane's window in pixels, width then
     /// height. None without a pane.
     pub pixels: Option<(u32, u32)>,
-    /// The cursor-style option of the pane, or of new windows without a
-    /// pane: a DECSCUSR number from 0 to 6.
-    pub cursor_style: i32,
-    /// The input-buffer-size option: how large a string may grow.
-    pub buffer_size: usize,
-    /// The get-clipboard option: 0 off, 1 the newest buffer, 2 ask the
-    /// terminal, 3 ask the terminal and make a buffer.
-    pub get_clipboard: i32,
-    /// The time of the parse in milliseconds, for requests.
-    pub now: u64,
+}
+
+/// An option a handler reads through [`InputHost::option`]. Options are
+/// asked for when a sequence needs one, not before every parse: a pane
+/// is parsed thousands of times a second and most input needs none.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum InputOption {
+    /// extended-keys: 0 off, 1 on, 2 always.
+    ExtendedKeys,
+    /// allow-passthrough of the pane, or of new windows without a pane:
+    /// 0 off, 1 on, 2 all.
+    AllowPassthrough,
+    /// allow-set-title of the pane.
+    AllowSetTitle,
+    /// allow-rename of the pane.
+    AllowRename,
+    /// set-clipboard: 0 off, 1 external, 2 on.
+    SetClipboard,
+    /// get-clipboard: 0 off, 1 the newest buffer, 2 ask the terminal, 3
+    /// ask the terminal and make a buffer.
+    GetClipboard,
+    /// cursor-style of the pane, or of new windows without a pane: a
+    /// DECSCUSR number from 0 to 6.
+    CursorStyle,
+    /// input-buffer-size: how large a string may grow.
+    BufferSize,
 }
 
 /// What a handler cannot do itself. The caller carries each out before
@@ -228,10 +233,15 @@ pub enum ThemeRequest {
     Report,
 }
 
-/// What the parser must read back at once: the colours the program set.
-/// The palette is not part of the screen, and the code that draws reads
-/// it too, so the parser reaches it through its owner.
+/// What the parser asks its owner while it parses: the options a
+/// sequence needs, the time, and the colours the program set. The
+/// palette is not part of the screen, and the code that draws reads it
+/// too, so the parser reaches it through its owner.
 pub trait InputHost {
+    /// The value of an option.
+    fn option(&mut self, option: InputOption) -> i64;
+    /// The time in milliseconds, for requests to an outside terminal.
+    fn now(&mut self) -> u64;
     /// The colour of palette entry `n`, -1 when it is not set.
     fn palette_get(&mut self, n: i32) -> i32;
     /// Sets palette entry `n` (-1 to forget it). Returns whether the
@@ -592,6 +602,8 @@ pub struct InputParser {
     /// The size C's buffer for the string would have: it doubles when
     /// full, and the string is thrown away when it would pass the limit.
     input_space: usize,
+    /// The input-buffer-size option, read when a string starts.
+    buffer_size: usize,
     /// How the string ended.
     input_end: InputEnd,
     /// The parameters split from `param`.
@@ -650,6 +662,7 @@ impl InputParser {
             param_len: 0,
             input: Vec::with_capacity(INPUT_BUF_START),
             input_space: INPUT_BUF_START,
+            buffer_size: INPUT_BUF_DEFAULT_SIZE,
             input_end: InputEnd::St,
             params: Vec::new(),
             utf8data: empty,
@@ -802,10 +815,10 @@ impl InputParser {
             }
             Action::Intermediate => self.intermediate(),
             Action::Parameter => self.parameter(),
-            Action::Input => self.input(cfg),
-            Action::EscDispatch => self.esc_dispatch(cfg, w, host),
-            Action::CsiDispatch => self.csi_dispatch(cfg, w),
-            Action::DcsDispatch => self.dcs_dispatch(cfg, w),
+            Action::Input => self.input(),
+            Action::EscDispatch => self.esc_dispatch(w, host),
+            Action::CsiDispatch => self.csi_dispatch(cfg, w, host),
+            Action::DcsDispatch => self.dcs_dispatch(cfg, w, host),
             Action::EndBel => {
                 log_debug!("input_end_bel");
                 self.input_end = InputEnd::Bel;
@@ -838,8 +851,8 @@ impl InputParser {
     ) {
         match self.state {
             State::OscString => self.exit_osc(cfg, w, host),
-            State::ApcString => self.exit_apc(cfg, w),
-            State::RenameString => self.exit_rename(cfg),
+            State::ApcString => self.exit_apc(cfg, w, host),
+            State::RenameString => self.exit_rename(cfg, host),
             _ => (),
         }
 
@@ -855,6 +868,7 @@ impl InputParser {
             | State::ConsumeSt => {
                 log_debug!("input_enter_{}", next.name());
                 self.clear();
+                self.buffer_size = host.option(InputOption::BufferSize) as usize;
                 self.timer = Some(true);
                 self.last_valid = false;
             }
@@ -940,14 +954,14 @@ impl InputParser {
     /// buffer that doubles when it is full, and ignores the string once
     /// the buffer would be larger than the input-buffer-size option. The
     /// sizes are kept the same here, so the same strings are ignored.
-    fn input(&mut self, cfg: &InputConfig) {
+    fn input(&mut self) {
         if self.discard {
             return;
         }
         let mut available = self.input_space;
         while self.input.len() + 1 >= available {
             available *= 2;
-            if available > cfg.buffer_size {
+            if available > self.buffer_size {
                 self.discard = true;
                 return;
             }
@@ -1008,8 +1022,8 @@ impl InputParser {
 
     /// Leaves an answer for the pane's program, behind the requests
     /// that are waiting.
-    fn reply(&mut self, cfg: &InputConfig, reply: String) {
-        self.reply_bytes(cfg, reply.into_bytes());
+    fn reply<H: InputHost>(&mut self, host: &mut H, reply: String) {
+        self.reply_bytes(host, reply.into_bytes());
     }
 }
 
@@ -1089,6 +1103,11 @@ pub fn print<S: WriterSink>(
 
 /// Prints a run of ASCII characters, each as [`print`] does. Returns the
 /// last one for REP. The run must not be empty.
+///
+/// This loop is where a pane's output spends its time, and it must stay
+/// a function of its own: inlined into the large `parse` it ran about
+/// 15% slower (measured in run 23), with fewer instructions.
+#[inline(never)]
 pub fn print_run<S: WriterSink>(
     cell: &mut InputCell,
     started: &mut i32,

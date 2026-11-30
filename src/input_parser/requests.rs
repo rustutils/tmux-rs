@@ -14,7 +14,7 @@
 //! terminal's answer becomes the answer for the program, is the owner's
 //! business.
 
-use super::{InputConfig, InputEffect, InputEnd, InputParser};
+use super::{InputConfig, InputEffect, InputEnd, InputHost, InputParser};
 
 /// How long a request waits for the terminal's answer, in milliseconds.
 pub const REQUEST_TIMEOUT: u64 = 500;
@@ -84,10 +84,12 @@ impl InputParser {
 
     /// An answer for the program: sent now, or held back when requests
     /// are waiting (`input_reply` with its add argument).
-    pub(super) fn reply_bytes(&mut self, cfg: &InputConfig, reply: Vec<u8>) {
+    pub(super) fn reply_bytes<H: InputHost>(&mut self, host: &mut H, reply: Vec<u8>) {
         log_debug!("input_reply: {}", String::from_utf8_lossy(&reply));
-        if let Some(reply) = self.hold_reply(reply, cfg.now) {
+        if self.requests.is_empty() {
             self.effects.push(InputEffect::Reply(reply));
+        } else {
+            self.push_request(Entry::Held(reply), 0, host.now());
         }
     }
 
@@ -107,11 +109,17 @@ impl InputParser {
     /// after it wait, and the owner hears of it as an effect. It either
     /// sends the question to a terminal or, when there is none to ask,
     /// calls [`InputParser::cancel_request`].
-    pub(super) fn request(&mut self, kind: RequestKind, idx: i32, cfg: &InputConfig) {
+    pub(super) fn request<H: InputHost>(
+        &mut self,
+        kind: RequestKind,
+        idx: i32,
+        cfg: &InputConfig,
+        host: &mut H,
+    ) {
         if !cfg.has_pane {
             return;
         }
-        let id = self.push_request(Entry::Outside(kind), idx, cfg.now);
+        let id = self.push_request(Entry::Outside(kind), idx, host.now());
         self.effects.push(InputEffect::Request { id, kind, idx });
     }
 

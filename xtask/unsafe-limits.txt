@@ -97,13 +97,13 @@
 60 src/file.rs
 450 src/format.rs
 8 src/format_draw_.rs
-58 src/format_env.rs
+57 src/format_env.rs
 22 src/hook_monitor.rs
 12 src/hooks.rs
 14 src/hyperlinks_.rs
 12 src/image_.rs
 32 src/image_sixel.rs
-72 src/input.rs
+73 src/input.rs
 17 src/input_keys.rs
 29 src/job_/mod.rs
 10 src/key_bindings/mod.rs
@@ -141,7 +141,7 @@
 8 src/spawn.rs
 56 src/status.rs
 24 src/style_.rs
-24 src/tmux.rs
+23 src/tmux.rs
 240 src/tty_.rs
 16 src/tty_acs.rs
 9 src/tty_features.rs

@@ -305,7 +305,11 @@ pub unsafe fn setblocking(fd: c_int, state: c_int) {
     }
 }
 
-pub unsafe fn get_timer() -> u64 {
+/// The time in milliseconds for measuring intervals, from the monotonic
+/// clock.
+pub fn get_timer() -> u64 {
+    // SAFETY: clock_gettime writes a timespec that lives on the stack
+    // here, and a zeroed timespec is valid.
     unsafe {
         let mut ts: timespec = zeroed();
         // We want a timestamp in milliseconds suitable for time measurement,

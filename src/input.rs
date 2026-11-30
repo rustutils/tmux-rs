@@ -46,8 +46,8 @@ use std::time::Duration;
 
 use crate::compat::b64::b64_ntop;
 use crate::input_parser::{
-    InputConfig, InputEffect, InputEnd, InputHost, InputParser, Released, RequestKind, ShellMark,
-    ThemeRequest, osc_colour_reply,
+    InputConfig, InputEffect, InputEnd, InputHost, InputOption, InputParser, Released, RequestKind,
+    ShellMark, ThemeRequest, osc_colour_reply,
 };
 use crate::options_::{
     options_get_number_, options_get_only, options_remove_or_default, options_set_number,
@@ -83,7 +83,8 @@ struct Target {
     client: Option<ClientId>,
 }
 
-/// The parser's view of the palette and of the colour parser.
+/// What the parser asks while it parses: options, the time, the palette
+/// and the colour parser.
 struct PaletteHost {
     target: Target,
 }
@@ -102,6 +103,36 @@ impl PaletteHost {
 }
 
 impl InputHost for PaletteHost {
+    fn option(&mut self, option: InputOption) -> i64 {
+        let wp = self.target.wp;
+        // SAFETY: the pane is valid or null, as `new` asks, and the
+        // option trees exist while the server runs.
+        unsafe {
+            // A pane's options, or those of new windows without a pane.
+            let pane = if wp.is_null() {
+                GLOBAL_W_OPTIONS
+            } else {
+                (*wp).options
+            };
+            match option {
+                InputOption::ExtendedKeys => options_get_number_(GLOBAL_OPTIONS, "extended-keys"),
+                InputOption::SetClipboard => options_get_number_(GLOBAL_OPTIONS, "set-clipboard"),
+                InputOption::GetClipboard => options_get_number_(GLOBAL_OPTIONS, "get-clipboard"),
+                InputOption::BufferSize => {
+                    options_get_number_(GLOBAL_OPTIONS, "input-buffer-size")
+                }
+                InputOption::AllowPassthrough => options_get_number_(pane, "allow-passthrough"),
+                InputOption::CursorStyle => options_get_number_(pane, "cursor-style"),
+                InputOption::AllowSetTitle => options_get_number_(pane, "allow-set-title"),
+                InputOption::AllowRename => options_get_number_(pane, "allow-rename"),
+            }
+        }
+    }
+
+    fn now(&mut self) -> u64 {
+        get_timer()
+    }
+
     fn palette_get(&mut self, n: i32) -> i32 {
         // SAFETY: the palette is valid or null, as `new` asks.
         colour_palette_get(unsafe { self.target.palette.as_ref() }, n)
@@ -274,33 +305,18 @@ pub unsafe fn input_pending(wp: *const window_pane) -> Vec<u8> {
     unsafe { (*wp).term.parser.pending().to_vec() }
 }
 
-/// What the handlers read from the options, for a pane or (null) for a
+/// What the parser knows without asking, for a pane or (null) for a
 /// screen without one.
 unsafe fn input_config(wp: *mut window_pane) -> InputConfig {
     unsafe {
-        let mut cfg = InputConfig {
-            extended_keys: options_get_number_(GLOBAL_OPTIONS, "extended-keys") as i32,
-            set_clipboard: options_get_number_(GLOBAL_OPTIONS, "set-clipboard") as i32,
-            buffer_size: options_get_number_(GLOBAL_OPTIONS, "input-buffer-size") as usize,
-            get_clipboard: options_get_number_(GLOBAL_OPTIONS, "get-clipboard") as i32,
-            now: get_timer(),
-            ..InputConfig::default()
-        };
-        let oo = if wp.is_null() {
-            GLOBAL_W_OPTIONS
-        } else {
-            (*wp).options
-        };
-        cfg.cursor_style = options_get_number_(oo, "cursor-style") as i32;
-        cfg.allow_passthrough = options_get_number_(oo, "allow-passthrough") as i32;
-        if !wp.is_null() {
-            let w = window_pane_window(wp);
-            cfg.has_pane = true;
-            cfg.allow_set_title = options_get_number_((*wp).options, "allow-set-title") != 0;
-            cfg.allow_rename = options_get_number_((*wp).options, "allow-rename") != 0;
-            cfg.pixels = Some(((*w).xpixel, (*w).ypixel));
+        if wp.is_null() {
+            return InputConfig::default();
         }
-        cfg
+        let w = window_pane_window(wp);
+        InputConfig {
+            has_pane: true,
+            pixels: Some(((*w).xpixel, (*w).ypixel)),
+        }
     }
 }
 

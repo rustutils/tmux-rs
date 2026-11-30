@@ -12,16 +12,64 @@ use crate::{
 
 /// A host with a palette of its own and a parser for `#rrggbb` and
 /// `rgb:rr/gg/bb` colours.
-#[derive(Default)]
 struct Host {
     palette: std::collections::BTreeMap<i32, i32>,
     fg: Option<i32>,
     bg: Option<i32>,
     /// Without a palette the default colours cannot be set.
     no_palette: bool,
+    // The options, as `InputOption` names them.
+    extended_keys: i32,
+    allow_passthrough: i32,
+    allow_set_title: bool,
+    allow_rename: bool,
+    set_clipboard: i32,
+    get_clipboard: i32,
+    cursor_style: i32,
+    buffer_size: usize,
+    /// The time in milliseconds.
+    now: u64,
+}
+
+impl Default for Host {
+    /// The options a popup's screen sees: no pane options are on.
+    fn default() -> Self {
+        Self {
+            palette: std::collections::BTreeMap::new(),
+            fg: None,
+            bg: None,
+            no_palette: false,
+            extended_keys: 1,
+            allow_passthrough: 0,
+            allow_set_title: false,
+            allow_rename: false,
+            set_clipboard: 2,
+            get_clipboard: 1,
+            cursor_style: 0,
+            buffer_size: INPUT_BUF_DEFAULT_SIZE,
+            now: 0,
+        }
+    }
 }
 
 impl InputHost for Host {
+    fn option(&mut self, option: InputOption) -> i64 {
+        match option {
+            InputOption::ExtendedKeys => self.extended_keys.into(),
+            InputOption::AllowPassthrough => self.allow_passthrough.into(),
+            InputOption::AllowSetTitle => self.allow_set_title.into(),
+            InputOption::AllowRename => self.allow_rename.into(),
+            InputOption::SetClipboard => self.set_clipboard.into(),
+            InputOption::GetClipboard => self.get_clipboard.into(),
+            InputOption::CursorStyle => self.cursor_style.into(),
+            InputOption::BufferSize => self.buffer_size as i64,
+        }
+    }
+
+    fn now(&mut self) -> u64 {
+        self.now
+    }
+
     fn palette_get(&mut self, n: i32) -> i32 {
         // As the real palette: a bare number above 7 is no entry.
         if n & COLOUR_FLAG_256 == 0 && n >= 8 {
@@ -105,12 +153,7 @@ impl Term {
             state: WriterState::new(),
             sink: Recorder::default(),
             host: Host::default(),
-            cfg: InputConfig {
-                extended_keys: 1,
-                set_clipboard: 2,
-                buffer_size: INPUT_BUF_DEFAULT_SIZE,
-                ..InputConfig::default()
-            },
+            cfg: InputConfig::default(),
         }
     }
 
@@ -120,16 +163,11 @@ impl Term {
         t.sink.pane = true;
         t.cfg = InputConfig {
             has_pane: true,
-            extended_keys: 1,
-            allow_passthrough: 1,
-            allow_set_title: true,
-            allow_rename: true,
-            set_clipboard: 2,
             pixels: Some((8, 16)),
-            buffer_size: INPUT_BUF_DEFAULT_SIZE,
-            get_clipboard: 1,
-            ..InputConfig::default()
         };
+        t.host.allow_passthrough = 1;
+        t.host.allow_set_title = true;
+        t.host.allow_rename = true;
         t
     }
 
@@ -834,9 +872,9 @@ fn a_string_that_is_too_long_is_discarded() {
     assert_eq!(p.feed(&title(INPUT_BUF_DEFAULT_SIZE - 3)).len(), 1);
     // The buffer doubles, so a limit between two powers of two counts
     // as the lower one.
-    p.cfg.buffer_size = INPUT_BUF_DEFAULT_SIZE * 2 - 1;
+    p.host.buffer_size = INPUT_BUF_DEFAULT_SIZE * 2 - 1;
     assert_eq!(p.feed(&title(INPUT_BUF_DEFAULT_SIZE)), []);
-    p.cfg.buffer_size = INPUT_BUF_DEFAULT_SIZE * 2;
+    p.host.buffer_size = INPUT_BUF_DEFAULT_SIZE * 2;
     assert_eq!(p.feed(&title(INPUT_BUF_DEFAULT_SIZE)).len(), 1);
     assert_eq!(p.feed(b"\x1b]2;ok\x07"), [InputEffect::TitleChanged(b"ok".to_vec())]);
 }
@@ -880,7 +918,7 @@ fn modes_are_reported() {
     );
     // Blinking comes from the option until the program sets it.
     assert_eq!(p.replies(b"\x1b[?12$p"), "\x1b[?12;2$y");
-    p.cfg.cursor_style = 5;
+    p.host.cursor_style = 5;
     assert_eq!(p.replies(b"\x1b[?12$p"), "\x1b[?12;1$y");
     assert_eq!(p.replies(b"\x1b[?12l\x1b[?12$p"), "\x1b[?12;2$y");
 }
@@ -889,7 +927,7 @@ fn modes_are_reported() {
 fn the_cursor_style_is_reported() {
     let mut p = Term::new(20, 5);
     assert_eq!(p.replies(b"\x1bP$q q\x1b\\"), "\x1bP1$r q0 q\x1b\\");
-    p.cfg.cursor_style = 3;
+    p.host.cursor_style = 3;
     assert_eq!(p.replies(b"\x1bP$q q\x1b\\"), "\x1bP1$r q3 q\x1b\\");
     assert_eq!(
         p.replies(b"\x1b[6 q\x1bP$q q\x1b\\"),
@@ -960,7 +998,7 @@ fn titles_are_set_when_allowed() {
         p.feed(b"\x1b_three\x1b\\"),
         [InputEffect::TitleChanged(b"three".to_vec())]
     );
-    p.cfg.allow_set_title = false;
+    p.host.allow_set_title = false;
     assert_eq!(p.feed(b"\x1b]2;four\x07\x1b_five\x1b\\"), []);
     assert_eq!(p.screen.title.as_bytes(), b"three");
 
@@ -1024,7 +1062,7 @@ fn a_rename_needs_the_option_and_valid_text() {
     );
     assert_eq!(p.feed(b"\x1bk\x1b\\"), [InputEffect::Rename(Vec::new())]);
     assert_eq!(p.feed(b"\x1bkb\xffd\x1b\\"), []);
-    p.cfg.allow_rename = false;
+    p.host.allow_rename = false;
     assert_eq!(p.feed(b"\x1bkname\x1b\\"), []);
     assert_eq!(Term::new(20, 5).feed(b"\x1bkname\x1b\\"), []);
 }
@@ -1185,7 +1223,7 @@ fn the_clipboard_is_set() {
     // missing) or with the option not on.
     assert_eq!(p.feed(b"\x1b]52;c;aGk\x07"), []);
     assert_eq!(p.feed(b"\x1b]52;c;\x07\x1b]52;c\x07\x1b]52;c;!!!!\x07"), []);
-    p.cfg.set_clipboard = 1;
+    p.host.set_clipboard = 1;
     assert_eq!(p.feed(b"\x1b]52;c;aGk=\x07"), []);
     // A popup's program sets the clipboard too.
     assert_eq!(Term::new(20, 5).feed(b"\x1b]52;c;aGk=\x07").len(), 1);
@@ -1281,7 +1319,7 @@ fn passthrough_goes_to_the_terminals_when_allowed() {
         }]
     );
     p.sink.recs.clear();
-    p.cfg.allow_passthrough = 2;
+    p.host.allow_passthrough = 2;
     p.feed(b"\x1bPtmux;x\x1b\\");
     assert_eq!(
         p.drawn(),
@@ -1292,14 +1330,14 @@ fn passthrough_goes_to_the_terminals_when_allowed() {
     );
     p.sink.recs.clear();
     // Not with the option off or another prefix.
-    p.cfg.allow_passthrough = 0;
+    p.host.allow_passthrough = 0;
     p.feed(b"\x1bPtmux;x\x1b\\");
-    p.cfg.allow_passthrough = 1;
+    p.host.allow_passthrough = 1;
     p.feed(b"\x1bPother;x\x1b\\");
     assert!(p.drawn().is_empty());
     // A screen without a pane (a popup) passes on too.
     let mut p = Term::new(20, 5);
-    p.cfg.allow_passthrough = 1;
+    p.host.allow_passthrough = 1;
     p.feed(b"\x1bPtmux;x\x1b\\");
     assert_eq!(p.drawn().len(), 1);
 }
@@ -1435,7 +1473,7 @@ fn a_palette_entry_that_is_not_set_is_asked_from_the_terminal() {
 #[test]
 fn a_request_without_a_pane_is_not_made() {
     let mut p = Term::new(20, 5);
-    p.cfg.get_clipboard = 2;
+    p.host.get_clipboard = 2;
     assert_eq!(p.feed(b"\x1b]4;5;?\x07\x1b]52;c;?\x07"), []);
     assert!(!p.parser.has_requests());
 }
@@ -1507,9 +1545,9 @@ fn a_request_nobody_can_answer_is_taken_back() {
 #[test]
 fn requests_are_given_up_after_half_a_second() {
     let mut p = Term::pane(20, 5);
-    p.cfg.now = 1000;
+    p.host.now = 1000;
     let id = request_of(&p.feed(b"\x1b]4;1;?\x07")).0;
-    p.cfg.now = 1300;
+    p.host.now = 1300;
     p.feed(b"\x1b[5n");
 
     assert_eq!(p.parser.expire_requests(1500), []);
@@ -1542,9 +1580,9 @@ fn a_request_whose_client_is_gone_is_removed() {
 #[test]
 fn the_clipboard_is_asked_for_as_the_option_says() {
     let mut p = Term::pane(20, 5);
-    p.cfg.get_clipboard = 0;
+    p.host.get_clipboard = 0;
     assert_eq!(p.feed(b"\x1b]52;c;?\x07"), []);
-    p.cfg.get_clipboard = 1;
+    p.host.get_clipboard = 1;
     assert_eq!(
         p.feed(b"\x1b]52;pc;?\x07"),
         [InputEffect::ClipboardQuery {
@@ -1560,7 +1598,7 @@ fn the_clipboard_is_asked_for_as_the_option_says() {
         }]
     );
     for state in [2, 3] {
-        p.cfg.get_clipboard = state;
+        p.host.get_clipboard = state;
         let effects = p.feed(b"\x1b]52;c;?\x1b\\");
         let (id, kind, _) = request_of(&effects);
         assert_eq!(kind, RequestKind::Clipboard);
@@ -1612,7 +1650,7 @@ fn mouse_modes_replace_each_other() {
 fn extended_keys_follow_the_option() {
     let keys = |ek: i32, bytes: &[u8]| {
         let mut p = Term::new(20, 5);
-        p.cfg.extended_keys = ek;
+        p.host.extended_keys = ek;
         p.feed(bytes);
         (
             p.mode().intersects(mode_flag::MODE_KEYS_EXTENDED),
@@ -1807,7 +1845,7 @@ fn arbitrary_input_keeps_the_screen_in_order() {
             Term::new(sx, sy)
         };
         // Images and the alternate screen need the real sink.
-        p.cfg.allow_passthrough = (seed % 3) as i32;
+        p.host.allow_passthrough = (seed % 3) as i32;
         let input = random_input(&mut rng, 400);
         // In pieces, as a pane's output arrives.
         for piece in input.chunks(1 + rng.below(64) as usize) {

@@ -2,7 +2,7 @@
 //! inserts and deletes, modes, colours and attributes (SGR), window
 //! operations and the queries a program may send.
 
-use super::{InputConfig, InputEffect, InputHost, InputParser, Param, ThemeRequest};
+use super::{InputConfig, InputEffect, InputHost, InputOption, InputParser, Param, ThemeRequest};
 use crate::screen_writer::{ScreenWriter, WriterSink};
 use crate::{
     ALL_MOUSE_MODES, COLOUR_FLAG_256, EXTENDED_KEY_MODES, GRID_ATTR_ALL_UNDERSCORE,
@@ -172,7 +172,6 @@ impl InputParser {
     /// The last byte of an escape sequence.
     pub(super) fn esc_dispatch<S: WriterSink, H: InputHost>(
         &mut self,
-        cfg: &InputConfig,
         w: &mut ScreenWriter<'_, S>,
         host: &mut H,
     ) {
@@ -195,7 +194,7 @@ impl InputParser {
             Esc::Ris => {
                 host.palette_clear();
                 self.reset_cell();
-                w.reset(cfg.extended_keys == 2);
+                w.reset(host.option(InputOption::ExtendedKeys) == 2);
                 w.full_redraw();
             }
             Esc::Ind => w.linefeed(false, bg),
@@ -229,10 +228,11 @@ impl InputParser {
     }
 
     /// The last byte of a control sequence.
-    pub(super) fn csi_dispatch<S: WriterSink>(
+    pub(super) fn csi_dispatch<S: WriterSink, H: InputHost>(
         &mut self,
         cfg: &InputConfig,
         w: &mut ScreenWriter<'_, S>,
+        host: &mut H,
     ) {
         if self.discard {
             return;
@@ -285,7 +285,7 @@ impl InputParser {
                     // Set the extended key reporting mode as per the
                     // client request, unless "extended-keys" is set to
                     // "off".
-                    let ek = cfg.extended_keys;
+                    let ek = host.option(InputOption::ExtendedKeys);
                     if ek != 0 {
                         w.mode_clear(EXTENDED_KEY_MODES);
                         if m == 2 {
@@ -302,12 +302,12 @@ impl InputParser {
                     // client request, unless "extended-keys always"
                     // forces into mode 1.
                     w.mode_clear(mode_flag::MODE_KEYS_EXTENDED | mode_flag::MODE_KEYS_EXTENDED_2);
-                    if cfg.extended_keys == 2 {
+                    if host.option(InputOption::ExtendedKeys) == 2 {
                         w.mode_set(mode_flag::MODE_KEYS_EXTENDED);
                     }
                 }
             }
-            Csi::Winops => self.winops(cfg, w),
+            Csi::Winops => self.winops(cfg, w, host),
             Csi::Da => match self.get(0, 0, 0) {
                 -1 => (),
                 0 => {
@@ -316,13 +316,13 @@ impl InputParser {
                     } else {
                         "\x1b[?1;2c"
                     };
-                    self.reply(cfg, reply.to_string());
+                    self.reply(host, reply.to_string());
                 }
                 _ => log_debug!("input_csi_dispatch: unknown '{}'", self.ch as char),
             },
             Csi::DaTwo => match self.get(0, 0, 0) {
                 -1 => (),
-                0 => self.reply(cfg, "\x1b[>84;0;0c".to_string()),
+                0 => self.reply(host, "\x1b[>84;0;0c".to_string()),
                 _ => log_debug!("input_csi_dispatch: unknown '{}'", self.ch as char),
             },
             Csi::Ech => {
@@ -348,10 +348,10 @@ impl InputParser {
             }
             Csi::Dsr => match self.get(0, 0, 0) {
                 -1 => (),
-                5 => self.reply(cfg, "\x1b[0n".to_string()),
+                5 => self.reply(host, "\x1b[0n".to_string()),
                 6 => {
                     let s = w.screen();
-                    self.reply(cfg, format!("\x1b[{};{}R", s.cy + 1, s.cx + 1));
+                    self.reply(host, format!("\x1b[{};{}R", s.cy + 1, s.cx + 1));
                 }
                 _ => log_debug!("input_csi_dispatch: unknown '{}'", self.ch as char),
             },
@@ -367,14 +367,14 @@ impl InputParser {
                     _ => 0,
                 };
                 if m > 0 {
-                    self.reply(cfg, format!("\x1b[{m};{n}$y"));
+                    self.reply(host, format!("\x1b[{m};{n}$y"));
                 }
             }
             Csi::QueryPrivate => {
                 let m = self.get(0, 0, 0);
-                let n = self.private_mode(m, cfg, w);
+                let n = self.private_mode(m, w, host);
                 if m > 0 {
-                    self.reply(cfg, format!("\x1b[?{m};{n}$y"));
+                    self.reply(host, format!("\x1b[?{m};{n}$y"));
                 }
             }
             Csi::Ich => {
@@ -420,7 +420,7 @@ impl InputParser {
             Csi::Sgr => self.sgr(),
             Csi::Sm => self.sm(w),
             Csi::SmPrivate => self.sm_private(cfg, w),
-            Csi::SmGraphics => self.sm_graphics(cfg),
+            Csi::SmGraphics => self.sm_graphics(host),
             Csi::Su => {
                 if count != -1 {
                     w.scroll_up(count as u32, bg);
@@ -463,7 +463,7 @@ impl InputParser {
             }
             Csi::Xda => {
                 if self.get(0, 0, 0) == 0 {
-                    self.reply(cfg, format!("\x1bP>|tmux {}\x1b\\", crate::getversion()));
+                    self.reply(host, format!("\x1bP>|tmux {}\x1b\\", crate::getversion()));
                 }
             }
         }
@@ -473,11 +473,11 @@ impl InputParser {
 
     /// The state of private mode `m` for DECRQM: 1 set, 2 reset, 4
     /// always reset, 0 not known.
-    fn private_mode<S: WriterSink>(
+    fn private_mode<S: WriterSink, H: InputHost>(
         &self,
         m: i32,
-        cfg: &InputConfig,
         w: &ScreenWriter<'_, S>,
+        host: &mut H,
     ) -> i32 {
         let s = w.screen();
         let mode = |flag: mode_flag| set(s.mode.intersects(flag));
@@ -495,7 +495,7 @@ impl InputParser {
                     mode(mode_flag::MODE_CURSOR_BLINKING)
                 } else {
                     // Blink for 1, 3 and 5, steady for 0, 2, 4 and 6.
-                    set(matches!(cfg.cursor_style, 1 | 3 | 5))
+                    set(matches!(host.option(InputOption::CursorStyle), 1 | 3 | 5))
                 }
             }
             25 => mode(mode_flag::MODE_CURSOR), // DECTCEM
@@ -640,8 +640,8 @@ impl InputParser {
     }
 
     /// The graphics queries of XTSMGRAPHICS.
-    fn sm_graphics(&mut self, cfg: &InputConfig) {
-        let _ = cfg;
+    fn sm_graphics<H: InputHost>(&mut self, host: &mut H) {
+        let _ = &host;
         #[cfg(feature = "sixel")]
         {
             use crate::image_sixel::SIXEL_COLOUR_REGISTERS;
@@ -654,16 +654,21 @@ impl InputParser {
             let o = self.get(2, 0, 0);
 
             if n == 1 && (m == 1 || m == 2 || m == 4) {
-                self.reply(cfg, format!("\x1b[?{n};0;{SIXEL_COLOUR_REGISTERS}S"));
+                self.reply(host, format!("\x1b[?{n};0;{SIXEL_COLOUR_REGISTERS}S"));
             } else {
-                self.reply(cfg, format!("\x1b[?{n};3;{o}S"));
+                self.reply(host, format!("\x1b[?{n};3;{o}S"));
             }
         }
     }
 
     /// Window operations (XTWINOPS): the size reports and the title
     /// stack. The others are skipped with their arguments.
-    fn winops<S: WriterSink>(&mut self, cfg: &InputConfig, w: &mut ScreenWriter<'_, S>) {
+    fn winops<S: WriterSink, H: InputHost>(
+        &mut self,
+        cfg: &InputConfig,
+        w: &mut ScreenWriter<'_, S>,
+        host: &mut H,
+    ) {
         let (x, y) = (w.screen().grid.sx, w.screen().grid.sy);
 
         let mut m: u32 = 0;
@@ -693,7 +698,7 @@ impl InputParser {
                 }
                 14 => {
                     if let Some((xpixel, ypixel)) = cfg.pixels {
-                        self.reply(cfg, format!(
+                        self.reply(host, format!(
                             "\x1b[4;{};{}t",
                             y.wrapping_mul(ypixel),
                             x.wrapping_mul(xpixel)
@@ -702,7 +707,7 @@ impl InputParser {
                 }
                 15 => {
                     if let Some((xpixel, ypixel)) = cfg.pixels {
-                        self.reply(cfg, format!(
+                        self.reply(host, format!(
                             "\x1b[5;{};{}t",
                             y.wrapping_mul(ypixel),
                             x.wrapping_mul(xpixel)
@@ -711,11 +716,11 @@ impl InputParser {
                 }
                 16 => {
                     if let Some((xpixel, ypixel)) = cfg.pixels {
-                        self.reply(cfg, format!("\x1b[6;{ypixel};{xpixel}t"));
+                        self.reply(host, format!("\x1b[6;{ypixel};{xpixel}t"));
                     }
                 }
-                18 => self.reply(cfg, format!("\x1b[8;{y};{x}t")),
-                19 => self.reply(cfg, format!("\x1b[9;{y};{x}t")),
+                18 => self.reply(host, format!("\x1b[8;{y};{x}t")),
+                19 => self.reply(host, format!("\x1b[9;{y};{x}t")),
                 22 => {
                     m += 1;
                     match self.get(m, 0, -1) {
