@@ -3156,7 +3156,12 @@ pub unsafe fn format_log_debug_cb(key: &[u8], value: &[u8], prefix: *mut u8) {
     }
 }
 
+/// Logs every variable of a format tree. Does nothing when logging is
+/// off, because walking the tree runs every format callback.
 pub unsafe fn format_log_debug(ft: *mut format_tree, prefix: *const u8) {
+    if log_get_level() == 0 {
+        return;
+    }
     unsafe {
         format_each(ft, format_log_debug_cb, prefix.cast_mut());
     }
