@@ -316,13 +316,13 @@ impl InputParser {
                     } else {
                         "\x1b[?1;2c"
                     };
-                    self.reply(reply.to_string());
+                    self.reply(cfg, reply.to_string());
                 }
                 _ => log_debug!("input_csi_dispatch: unknown '{}'", self.ch as char),
             },
             Csi::DaTwo => match self.get(0, 0, 0) {
                 -1 => (),
-                0 => self.reply("\x1b[>84;0;0c".to_string()),
+                0 => self.reply(cfg, "\x1b[>84;0;0c".to_string()),
                 _ => log_debug!("input_csi_dispatch: unknown '{}'", self.ch as char),
             },
             Csi::Ech => {
@@ -348,10 +348,10 @@ impl InputParser {
             }
             Csi::Dsr => match self.get(0, 0, 0) {
                 -1 => (),
-                5 => self.reply("\x1b[0n".to_string()),
+                5 => self.reply(cfg, "\x1b[0n".to_string()),
                 6 => {
                     let s = w.screen();
-                    self.reply(format!("\x1b[{};{}R", s.cy + 1, s.cx + 1));
+                    self.reply(cfg, format!("\x1b[{};{}R", s.cy + 1, s.cx + 1));
                 }
                 _ => log_debug!("input_csi_dispatch: unknown '{}'", self.ch as char),
             },
@@ -367,14 +367,14 @@ impl InputParser {
                     _ => 0,
                 };
                 if m > 0 {
-                    self.reply(format!("\x1b[{m};{n}$y"));
+                    self.reply(cfg, format!("\x1b[{m};{n}$y"));
                 }
             }
             Csi::QueryPrivate => {
                 let m = self.get(0, 0, 0);
                 let n = self.private_mode(m, cfg, w);
                 if m > 0 {
-                    self.reply(format!("\x1b[?{m};{n}$y"));
+                    self.reply(cfg, format!("\x1b[?{m};{n}$y"));
                 }
             }
             Csi::Ich => {
@@ -420,7 +420,7 @@ impl InputParser {
             Csi::Sgr => self.sgr(),
             Csi::Sm => self.sm(w),
             Csi::SmPrivate => self.sm_private(cfg, w),
-            Csi::SmGraphics => self.sm_graphics(),
+            Csi::SmGraphics => self.sm_graphics(cfg),
             Csi::Su => {
                 if count != -1 {
                     w.scroll_up(count as u32, bg);
@@ -463,7 +463,7 @@ impl InputParser {
             }
             Csi::Xda => {
                 if self.get(0, 0, 0) == 0 {
-                    self.reply(format!("\x1bP>|tmux {}\x1b\\", crate::getversion()));
+                    self.reply(cfg, format!("\x1bP>|tmux {}\x1b\\", crate::getversion()));
                 }
             }
         }
@@ -640,7 +640,8 @@ impl InputParser {
     }
 
     /// The graphics queries of XTSMGRAPHICS.
-    fn sm_graphics(&mut self) {
+    fn sm_graphics(&mut self, cfg: &InputConfig) {
+        let _ = cfg;
         #[cfg(feature = "sixel")]
         {
             use crate::image_sixel::SIXEL_COLOUR_REGISTERS;
@@ -653,9 +654,9 @@ impl InputParser {
             let o = self.get(2, 0, 0);
 
             if n == 1 && (m == 1 || m == 2 || m == 4) {
-                self.reply(format!("\x1b[?{n};0;{SIXEL_COLOUR_REGISTERS}S"));
+                self.reply(cfg, format!("\x1b[?{n};0;{SIXEL_COLOUR_REGISTERS}S"));
             } else {
-                self.reply(format!("\x1b[?{n};3;{o}S"));
+                self.reply(cfg, format!("\x1b[?{n};3;{o}S"));
             }
         }
     }
@@ -692,7 +693,7 @@ impl InputParser {
                 }
                 14 => {
                     if let Some((xpixel, ypixel)) = cfg.pixels {
-                        self.reply(format!(
+                        self.reply(cfg, format!(
                             "\x1b[4;{};{}t",
                             y.wrapping_mul(ypixel),
                             x.wrapping_mul(xpixel)
@@ -701,7 +702,7 @@ impl InputParser {
                 }
                 15 => {
                     if let Some((xpixel, ypixel)) = cfg.pixels {
-                        self.reply(format!(
+                        self.reply(cfg, format!(
                             "\x1b[5;{};{}t",
                             y.wrapping_mul(ypixel),
                             x.wrapping_mul(xpixel)
@@ -710,11 +711,11 @@ impl InputParser {
                 }
                 16 => {
                     if let Some((xpixel, ypixel)) = cfg.pixels {
-                        self.reply(format!("\x1b[6;{ypixel};{xpixel}t"));
+                        self.reply(cfg, format!("\x1b[6;{ypixel};{xpixel}t"));
                     }
                 }
-                18 => self.reply(format!("\x1b[8;{y};{x}t")),
-                19 => self.reply(format!("\x1b[9;{y};{x}t")),
+                18 => self.reply(cfg, format!("\x1b[8;{y};{x}t")),
+                19 => self.reply(cfg, format!("\x1b[9;{y};{x}t")),
                 22 => {
                     m += 1;
                     match self.get(m, 0, -1) {

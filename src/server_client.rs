@@ -258,6 +258,7 @@ pub unsafe fn server_client_create(fd: i32) -> *mut client {
         // memory, but `Option<String>::None` is not guaranteed to be the
         // all-zeros bit pattern unless the compiler decides to apply niche
         // optimization through Vec → RawVec → NonNull. Belt-and-suspenders.
+        std::ptr::write(&raw mut (*c).input_requests, Vec::new());
         std::ptr::write(&raw mut (*c).ttyname, None);
         std::ptr::write(&raw mut (*c).title, None);
         std::ptr::write(&raw mut (*c).path, None);
@@ -512,6 +513,7 @@ pub unsafe fn server_client_lost(c: *mut client) {
         (*c).term_caps.clear();
 
         status_free(c);
+        input_cancel_requests(c);
 
         // `cwd` is `Option<PathBuf>`, dropped automatically by Box drop.
 

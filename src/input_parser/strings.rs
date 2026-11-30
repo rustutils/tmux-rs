@@ -5,7 +5,7 @@
 
 use tmux_utf8::utf8_is_valid;
 
-use super::{InputConfig, InputEffect, InputHost, InputParser, osc_colour_reply};
+use super::{InputConfig, InputEffect, InputHost, InputParser, RequestKind, osc_colour_reply};
 use crate::GridLineFlag;
 use crate::compat::b64::b64_decode;
 use crate::screen_writer::{ScreenWriter, WriterSink};
@@ -106,7 +106,7 @@ impl InputParser {
         };
 
         if self.input.len() < 3 || self.input[1] != b' ' || self.input[2] != b'q' {
-            self.reply("\x1bP0$r\x1b\\".to_string());
+            self.reply(cfg, "\x1bP0$r\x1b\\".to_string());
             return;
         }
 
@@ -139,7 +139,7 @@ impl InputParser {
             _ => 0,
         };
         log_debug!("input_handle_decrqss: DECRQSS cursor -> Ps={ps}");
-        self.reply(format!("\x1bP1$r q{ps} q\x1b\\"));
+        self.reply(cfg, format!("\x1bP1$r q{ps} q\x1b\\"));
     }
 
     /// The end of an OSC string: a number, then what it says.
@@ -187,7 +187,7 @@ impl InputParser {
                     self.effects.push(InputEffect::TitleChanged(p.to_vec()));
                 }
             }
-            4 => self.osc_4(p, w, host),
+            4 => self.osc_4(p, cfg, w, host),
             7 => {
                 if cfg.has_pane && w.screen_mut().set_path(p, true) {
                     self.effects.push(InputEffect::Redraw);
@@ -250,10 +250,12 @@ impl InputParser {
     }
 
     /// OSC 4: sets palette entries and asks for them, as `index;colour`
-    /// pairs.
+    /// pairs. An entry the program did not set is asked from the
+    /// outside terminal.
     fn osc_4<S: WriterSink, H: InputHost>(
         &mut self,
         p: &[u8],
+        cfg: &InputConfig,
         w: &mut ScreenWriter<'_, S>,
         host: &mut H,
     ) {
@@ -277,8 +279,10 @@ impl InputParser {
             let (colour, next) = strsep(&cur[used + 1..]);
             if colour == b"?" {
                 let c = host.palette_get(idx | crate::COLOUR_FLAG_256);
-                if let Some(reply) = osc_colour_reply(4, idx, c, self.input_end) {
-                    self.effects.push(InputEffect::Reply(reply));
+                match osc_colour_reply(4, idx, c, self.input_end) {
+                    Some(reply) => self.reply_bytes(cfg, reply),
+                    // Not set by the program: the terminal knows.
+                    None => self.request(RequestKind::Palette, idx, cfg),
                 }
                 s = next;
                 continue;
@@ -403,7 +407,7 @@ impl InputParser {
                     s.ccolour
                 };
                 if let Some(reply) = osc_colour_reply(12, 0, c, self.input_end) {
-                    self.effects.push(InputEffect::Reply(reply));
+                    self.reply_bytes(cfg, reply);
                 }
             }
             return;
@@ -419,7 +423,7 @@ impl InputParser {
 
     /// OSC 52: sets the clipboard from base64 data or asks for it.
     fn osc_52(&mut self, p: &[u8], cfg: &InputConfig) {
-        if !cfg.has_pane || cfg.set_clipboard != 2 {
+        if cfg.set_clipboard != 2 {
             return;
         }
 
@@ -441,13 +445,11 @@ impl InputParser {
         }
 
         if end == b"?" {
-            self.effects.push(InputEffect::ClipboardQuery {
-                end: self.input_end,
-            });
+            self.osc_52_query(clip.first().copied().unwrap_or(0), cfg);
             return;
         }
 
-        let len = (end.len() / 4) * 3;
+        let len = end.len().div_ceil(4) * 3;
         if len == 0 {
             return;
         }
@@ -457,6 +459,20 @@ impl InputParser {
         };
         data.truncate(outlen);
         self.effects.push(InputEffect::SetClipboard { clip, data });
+    }
+
+    /// The program asked for the clipboard. The get-clipboard option
+    /// says whether it gets nothing, the newest paste buffer, or what
+    /// the outside terminal has.
+    fn osc_52_query(&mut self, clip: u8, cfg: &InputConfig) {
+        match cfg.get_clipboard {
+            0 => (),
+            1 => self.effects.push(InputEffect::ClipboardQuery {
+                end: self.input_end,
+                clip,
+            }),
+            _ => self.request(RequestKind::Clipboard, 0, cfg),
+        }
     }
 
     /// OSC 104: forgets palette entries, all of them without arguments.

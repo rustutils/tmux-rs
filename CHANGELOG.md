@@ -41,6 +41,17 @@
 - The `input-buffer-size` option: how large a string from a program
   (an OSC title, a sixel image) may grow before it is dropped. The
   default is 1 MiB as before.
+- The `get-clipboard` option. A program that asks for the clipboard
+  (OSC 52 with `?`) gets nothing (`off`), the newest paste buffer
+  (`buffer`, the default), or what the terminal of the client used last
+  answers (`request`, and with `both` a paste buffer is made of it
+  too). The answer names the clipboard that was asked for. A popup's
+  program can set the clipboard.
+- A program that asks for a palette entry it did not set (OSC 4 with
+  `?`) gets the terminal's colour: the question is passed to the
+  terminal of the client used last. While such a question is open,
+  later answers to the program wait, so they arrive in the order asked.
+  A terminal that does not answer is given up after half a second.
 - A client whose `COLORTERM` is `truecolor` or `24bit` gets the RGB
   terminal feature, one with `256` in it the 256 colour feature.
 - tmux 3.8's format variables bracket_paste_flag, buffer_full,

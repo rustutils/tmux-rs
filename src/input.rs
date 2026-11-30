@@ -46,7 +46,8 @@ use std::time::Duration;
 
 use crate::compat::b64::b64_ntop;
 use crate::input_parser::{
-    InputConfig, InputEffect, InputHost, InputParser, ThemeRequest, osc_colour_reply,
+    InputConfig, InputEffect, InputEnd, InputHost, InputParser, Released, RequestKind,
+    ThemeRequest, osc_colour_reply,
 };
 use crate::options_::{
     options_get_number_, options_get_only, options_remove_or_default, options_set_number,
@@ -63,6 +64,9 @@ pub struct input_ctx {
     event: *mut evbuffer,
     /// The colours the program sets, or null.
     palette: *mut colour_palette,
+    /// The client a popup is shown on, whose terminal gets the
+    /// clipboard the popup's program sets.
+    client: Option<ClientId>,
 }
 
 /// What the parser's effects act on: the pane, or for a screen without
@@ -75,6 +79,8 @@ struct Target {
     event: *mut evbuffer,
     /// The palette, or null.
     palette: *mut colour_palette,
+    /// The client of a popup.
+    client: Option<ClientId>,
 }
 
 /// The parser's view of the palette and of the colour parser.
@@ -183,11 +189,21 @@ unsafe fn input_apply_timer(wp: *mut window_pane) {
 
 /// Makes a parser for a screen without a pane (a popup, copy mode).
 /// Answers go to `evb` and colours to `palette`, either may be null.
-pub unsafe fn input_init(evb: *mut evbuffer, palette: *mut colour_palette) -> *mut input_ctx {
+/// `c` is the client a popup is shown on, or null.
+pub unsafe fn input_init(
+    evb: *mut evbuffer,
+    palette: *mut colour_palette,
+    c: *mut client,
+) -> *mut input_ctx {
     Box::into_raw(Box::new(input_ctx {
         parser: InputParser::new(),
         event: evb,
         palette,
+        client: if c.is_null() {
+            None
+        } else {
+            Some(unsafe { (*c).id })
+        },
     }))
 }
 
@@ -201,17 +217,35 @@ pub unsafe fn input_free(ictx: *mut input_ctx) {
 /// Gives a pane a new parser, when its program starts.
 pub unsafe fn input_init_pane(wp: *mut window_pane) {
     unsafe {
+        input_forget_requests(wp);
         (*wp).term.parser = InputParser::new();
         (*wp).input_timer = None;
     }
 }
 
 /// Ends a pane's parsing, when its program is replaced or the pane
-/// goes: synchronized output ends and the timer stops.
+/// goes: its requests are forgotten, synchronized output ends and the
+/// timers stop.
 pub unsafe fn input_free_pane(wp: *mut window_pane) {
     unsafe {
+        input_forget_requests(wp);
         screen_write_stop_sync(wp);
         (*wp).input_timer = None;
+    }
+}
+
+/// Forgets every request of a pane's parser, also at the clients whose
+/// terminals were asked.
+unsafe fn input_forget_requests(wp: *mut window_pane) {
+    unsafe {
+        let Some(id) = pane_id_from_ptr(wp) else {
+            return;
+        };
+        (*wp).term.parser.clear_requests();
+        (*wp).request_timer = None;
+        for c in clients_iter() {
+            (*c).input_requests.retain(|r| r.pane != id);
+        }
     }
 }
 
@@ -248,6 +282,8 @@ unsafe fn input_config(wp: *mut window_pane) -> InputConfig {
             extended_keys: options_get_number_(GLOBAL_OPTIONS, "extended-keys") as i32,
             set_clipboard: options_get_number_(GLOBAL_OPTIONS, "set-clipboard") as i32,
             buffer_size: options_get_number_(GLOBAL_OPTIONS, "input-buffer-size") as usize,
+            get_clipboard: options_get_number_(GLOBAL_OPTIONS, "get-clipboard") as i32,
+            now: get_timer(),
             ..InputConfig::default()
         };
         let oo = if wp.is_null() {
@@ -343,10 +379,21 @@ unsafe fn input_effect(
                 }
             }
             InputEffect::SetClipboard { clip, data } => {
+                let clip = CString::new(clip).unwrap_or_default();
                 if wp.is_null() {
+                    // A popup: the clipboard of the client that shows it.
+                    let Some(c) = target.client.and_then(|id| client_from_id(id)) else {
+                        return;
+                    };
+                    tty_set_selection(
+                        &raw mut (*c).tty,
+                        clip.as_ptr().cast(),
+                        data.as_ptr(),
+                        data.len(),
+                    );
+                    paste_add(None, data);
                     return;
                 }
-                let clip = CString::new(clip).unwrap_or_default();
                 let mut ctx: screen_write_ctx = zeroed();
                 screen_write_start_pane(&raw mut ctx, wp, null_mut());
                 screen_write_setselection(
@@ -360,13 +407,18 @@ unsafe fn input_effect(
 
                 paste_add(None, data);
             }
-            InputEffect::ClipboardQuery { end } => {
+            InputEffect::ClipboardQuery { end, clip } => {
                 if target.event.is_null() {
                     return;
                 }
-                let pb = paste_get_top();
-                let data = pb.as_ref().map_or(&[][..], |pb| pb.data());
-                input_reply_clipboard(target.event, data.as_ptr(), data.len(), end.bytes());
+                // The newest paste buffer, nothing without one.
+                let Some(pb) = paste_get_top() else {
+                    return;
+                };
+                input_reply_clipboard(target.event, pb.data(), end, clip);
+            }
+            InputEffect::Request { id, kind, idx } => {
+                input_add_request(wp, parser, id, kind, idx);
             }
             InputEffect::DefaultColourQuery { fg, end } => {
                 if wp.is_null() || target.event.is_null() {
@@ -377,7 +429,10 @@ unsafe fn input_effect(
                 } else {
                     window_pane_get_bg(wp)
                 };
-                if let Some(reply) = osc_colour_reply(if fg { 10 } else { 11 }, 0, c, end) {
+                // Behind the requests that are waiting, as every answer.
+                if let Some(reply) = osc_colour_reply(if fg { 10 } else { 11 }, 0, c, end)
+                    && let Some(reply) = (*parser).hold_reply(reply, get_timer())
+                {
                     log_debug!("input_reply: {}", String::from_utf8_lossy(&reply));
                     (*target.event).add(&reply);
                 }
@@ -520,6 +575,7 @@ pub unsafe fn input_parse_buffer(wp: *mut window_pane, buf: *mut u8, len: usize)
             wp,
             event: &raw mut (*wp).event_output,
             palette: &raw mut (*wp).term.palette,
+            client: None,
         };
         input_run(
             &raw mut (*wp).term.parser,
@@ -529,6 +585,7 @@ pub unsafe fn input_parse_buffer(wp: *mut window_pane, buf: *mut u8, len: usize)
         );
         screen_write_stop(sctx);
         input_apply_timer(wp);
+        input_start_request_timer(wp);
     }
 }
 
@@ -553,6 +610,7 @@ pub unsafe fn input_parse_screen(
             wp: null_mut(),
             event: (*ictx).event,
             palette: (*ictx).palette,
+            client: (*ictx).client,
         };
         input_run(
             &raw mut (*ictx).parser,
@@ -598,34 +656,261 @@ unsafe fn input_default_fg(wp: *mut window_pane) -> i32 {
     }
 }
 
-/// Writes the answer to a clipboard query (OSC 52) to `evb`: the data in
-/// base64, ended with `end`.
-pub unsafe fn input_reply_clipboard(evb: *mut evbuffer, buf: *const u8, len: usize, end: &[u8]) {
+/// Writes the answer to a clipboard query (OSC 52) to `evb`: the
+/// clipboard's letter when one is known (`clip`, 0 for none), the data in
+/// base64, and the terminator the query had.
+pub unsafe fn input_reply_clipboard(evb: *mut evbuffer, data: &[u8], end: InputEnd, clip: u8) {
     unsafe {
         let mut out: *mut u8 = null_mut();
         let mut outlen: i32 = 0;
 
-        if !buf.is_null() && len != 0 {
-            if len >= (i32::MAX as usize * 3 / 4) - 1 {
+        if !data.is_empty() {
+            if data.len() >= (i32::MAX as usize * 3 / 4) - 1 {
                 return;
             }
-            outlen = 4 * ((len as i32 + 2) / 3) + 1;
+            outlen = 4 * ((data.len() as i32 + 2) / 3) + 1;
             out = xmalloc(outlen as usize).as_ptr().cast();
 
-            outlen = b64_ntop(buf.cast(), len, out, outlen as usize);
+            outlen = b64_ntop(data.as_ptr(), data.len(), out, outlen as usize);
             if outlen == -1 {
                 free_(out);
                 return;
             }
         }
 
-        (*evb).add(b"\x1b]52;;");
-        if outlen != 0 {
-            let data = std::slice::from_raw_parts(out, outlen as usize);
-            (*evb).add(data);
+        (*evb).add(b"\x1b]52;");
+        if clip != 0 {
+            (*evb).add(&[clip]);
         }
-        (*evb).add(end);
+        (*evb).add(b";");
+        if outlen != 0 {
+            (*evb).add(std::slice::from_raw_parts(out, outlen as usize));
+        }
+        (*evb).add(end.bytes());
         free_(out);
+    }
+}
+
+/// What an outside terminal answered to a request.
+pub enum InputRequestData<'a> {
+    /// The colour `c` of palette entry `idx`.
+    Palette {
+        /// The entry.
+        idx: i32,
+        /// Its colour.
+        c: i32,
+    },
+    /// The clipboard's data, and the clipboard's letter or 0.
+    Clipboard {
+        /// The data.
+        buf: &'a [u8],
+        /// Which clipboard.
+        clip: u8,
+    },
+}
+
+/// Sends a request of a pane's parser to the terminal of the client
+/// that showed the pane's window and was used last. When there is no
+/// such client the request is taken back.
+unsafe fn input_add_request(
+    wp: *mut window_pane,
+    parser: *mut InputParser,
+    id: u64,
+    kind: RequestKind,
+    idx: i32,
+) {
+    unsafe {
+        let mut c: *mut client = null_mut();
+        if !wp.is_null() {
+            let w = window_pane_window(wp);
+            for loop_ in clients_iter() {
+                if (*loop_).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
+                    continue;
+                }
+                if client_get_session(loop_).is_null()
+                    || !session_has(client_get_session(loop_), &*w)
+                {
+                    continue;
+                }
+                if !(*loop_).tty.flags.intersects(tty_flags::TTY_STARTED) {
+                    continue;
+                }
+                if c.is_null() || timer_after(&(*loop_).activity_time, &(*c).activity_time) {
+                    c = loop_;
+                }
+            }
+        }
+        let Some(pane) = pane_id_from_ptr(wp).filter(|_| !c.is_null()) else {
+            // Nobody to ask. What waited only for this is sent.
+            for reply in (*parser).cancel_request(id) {
+                input_write_reply(wp, &reply);
+            }
+            return;
+        };
+
+        (*c).input_requests.push(client_input_request {
+            pane,
+            id,
+            kind,
+            idx,
+        });
+        match kind {
+            RequestKind::Palette => {
+                tty_puts_(&raw mut (*c).tty, format!("\x1b]4;{idx};?\x1b\\").as_bytes());
+            }
+            RequestKind::Clipboard => {
+                tty_putcode_ss(
+                    &raw mut (*c).tty,
+                    tty_code_code::TTYC_MS,
+                    c!(""),
+                    c!("?"),
+                );
+            }
+        }
+    }
+}
+
+/// Whether time `a` is after `b`.
+fn timer_after(a: &timeval, b: &timeval) -> bool {
+    (a.tv_sec, a.tv_usec) > (b.tv_sec, b.tv_usec)
+}
+
+/// Writes an answer to a pane's program, outside a parse.
+unsafe fn input_write_reply(wp: *mut window_pane, reply: &[u8]) {
+    unsafe {
+        if wp.is_null() {
+            return;
+        }
+        log_debug!("input_send_reply: {}", String::from_utf8_lossy(reply));
+        (*wp).event_output.add(reply);
+        window_pane_arm_write(wp);
+    }
+}
+
+/// Carries out what left a pane's request queue: held answers are
+/// written, and requests that were given up are forgotten at their
+/// clients. `answer` is what the terminal said to the request that was
+/// answered.
+unsafe fn input_release(
+    wp: *mut window_pane,
+    released: Vec<Released>,
+    answer: Option<&InputRequestData>,
+) {
+    unsafe {
+        let Some(pane) = pane_id_from_ptr(wp) else {
+            return;
+        };
+        for item in released {
+            match item {
+                Released::Reply(reply) => input_write_reply(wp, &reply),
+                Released::Dropped { id } => {
+                    for c in clients_iter() {
+                        (*c).input_requests.retain(|r| r.pane != pane || r.id != id);
+                    }
+                }
+                Released::Answered { idx, end, .. } => match answer {
+                    Some(InputRequestData::Palette { c, .. }) => {
+                        if let Some(reply) = osc_colour_reply(4, idx, *c, end) {
+                            input_write_reply(wp, &reply);
+                        }
+                    }
+                    Some(InputRequestData::Clipboard { buf, clip }) => {
+                        let state = options_get_number_(GLOBAL_OPTIONS, "get-clipboard");
+                        if state == 0 || state == 1 {
+                            continue;
+                        }
+                        if state == 3 {
+                            paste_add(None, buf.to_vec());
+                        }
+                        input_reply_clipboard(&raw mut (*wp).event_output, buf, end, *clip);
+                        window_pane_arm_write(wp);
+                    }
+                    None => (),
+                },
+            }
+        }
+    }
+}
+
+/// A client's terminal answered a request: the oldest request of this
+/// kind (and for a palette entry of this index) is the one. Requests
+/// before it at this client get no answer any more.
+pub unsafe fn input_request_reply(c: *mut client, data: &InputRequestData) {
+    unsafe {
+        let mut found: Option<client_input_request> = None;
+        while !(*c).input_requests.is_empty() {
+            let r = (*c).input_requests.remove(0);
+            let matches = match data {
+                InputRequestData::Palette { idx, .. } => {
+                    r.kind == RequestKind::Palette && r.idx == *idx
+                }
+                InputRequestData::Clipboard { .. } => r.kind == RequestKind::Clipboard,
+            };
+            if matches {
+                found = Some(r);
+                break;
+            }
+            // Not what was asked first: that request is over.
+            let wp = pane_ptr_from_id(Some(r.pane));
+            if !wp.is_null() {
+                (*wp).term.parser.remove_request(r.id);
+            }
+        }
+        let Some(found) = found else {
+            return;
+        };
+
+        let wp = pane_ptr_from_id(Some(found.pane));
+        if wp.is_null() {
+            return;
+        }
+        let released = (*wp).term.parser.answer_request(found.id);
+        input_release(wp, released, Some(data));
+    }
+}
+
+/// Forgets the requests a client's terminal has not answered, when the
+/// client goes.
+pub unsafe fn input_cancel_requests(c: *mut client) {
+    unsafe {
+        for r in std::mem::take(&mut (*c).input_requests) {
+            let wp = pane_ptr_from_id(Some(r.pane));
+            if !wp.is_null() {
+                (*wp).term.parser.remove_request(r.id);
+            }
+        }
+    }
+}
+
+/// Starts the pane's request timer when its parser has requests and the
+/// timer is not running.
+unsafe fn input_start_request_timer(wp: *mut window_pane) {
+    unsafe {
+        if (*wp).request_timer.is_some() || !(*wp).term.parser.has_requests() {
+            return;
+        }
+        let Some(id) = pane_id_from_ptr(wp) else {
+            return;
+        };
+        (*wp).request_timer = timer_add(
+            Duration::from_millis(100),
+            Box::new(move || input_request_timer_fire(id)),
+        );
+    }
+}
+
+/// Request timer: gives up the requests that are too old and sends what
+/// waited behind them.
+unsafe fn input_request_timer_fire(pane_id: PaneId) {
+    unsafe {
+        let wp = pane_ptr_from_id(Some(pane_id));
+        if wp.is_null() {
+            return;
+        }
+        (*wp).request_timer = None;
+        let released = (*wp).term.parser.expire_requests(get_timer());
+        input_release(wp, released, None);
+        input_start_request_timer(wp);
     }
 }
 
@@ -665,7 +950,7 @@ pub fn fuzz_input_parse(data: &[u8]) {
         }
 
         let palette = Box::leak(Box::new(crate::colour::colour_palette_init()));
-        ICTX = input_init(null_mut(), &raw mut *palette);
+        ICTX = input_init(null_mut(), &raw mut *palette, null_mut());
 
         SCREEN = xcalloc1::<screen>() as *mut screen;
         crate::screen_::screen_init(SCREEN, 80, 24, 1000);
@@ -750,7 +1035,7 @@ mod tests {
                 let screen = Box::into_raw(Box::new(screen_placeholder()));
                 screen_init(screen, cols, rows, 0);
                 Popup {
-                    ictx: input_init(answers, palette),
+                    ictx: input_init(answers, palette, null_mut()),
                     screen,
                     palette,
                     answers,

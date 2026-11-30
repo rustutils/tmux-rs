@@ -1134,6 +1134,18 @@ pub unsafe fn tty_keys_next(tty: *mut tty) -> i32 {
                                 _ => (),
                             }
 
+                            // Is this a palette response?
+                            match tty_keys_palette(tty, buf.cast(), len, &raw mut size) {
+                                0 => {
+                                    // yes
+                                    key = KEYC_UNKNOWN;
+                                    break 'complete_key;
+                                }
+                                -1 => (), // no, or not valid
+                                1 => break 'partial_key,
+                                _ => (),
+                            }
+
                             // Is this a mouse key press?
                             match tty_keys_mouse(tty, buf.cast(), len, &raw mut size, &raw mut m) {
                                 0 => {
@@ -1275,6 +1287,12 @@ pub unsafe fn tty_keys_next(tty: *mut tty) -> i32 {
                     let mut delay = options_get_number___(&*GLOBAL_OPTIONS, "escape-time");
                     if delay == 0 {
                         delay = 1;
+                    }
+                    // While a pane waits for this terminal's answer, give
+                    // an answer that arrives in pieces time to end.
+                    if !(*c).input_requests.is_empty() && delay < 500 {
+                        log_debug!("{}: increasing delay (active query)", _s((*c).name));
+                        delay = 500;
                     }
                     // Start the timer.
                     (*tty).key_timer = None;
@@ -1762,7 +1780,14 @@ unsafe fn tty_keys_clipboard(
         // Adjust end so that it points to the start of the terminator.
         end -= terminator - 1;
 
-        // Get the second argument.
+        // Save which clipboard was used from the second argument. If more
+        // than one is specified (should not happen), ignore the argument.
+        let mut clip: u8 = 0;
+        if end >= 2 && *buf != b';' && *buf.add(1) == b';' {
+            clip = *buf;
+        }
+
+        // Skip the second argument.
         while end != 0 && *buf != b';' {
             buf = buf.add(1);
             end -= 1;
@@ -1772,13 +1797,6 @@ unsafe fn tty_keys_clipboard(
         }
         buf = buf.add(1);
         end -= 1;
-
-        // Only a reply to refresh-client -l is used, to create a paste
-        // buffer. tmux 3.8 can also pass replies on to panes (the
-        // get-clipboard option), which is not ported yet.
-        if !(*tty).flags.intersects(tty_flags::TTY_OSC52QUERY) {
-            return 0;
-        }
 
         // It has to be a string so copy it.
         let copy: *mut u8 = xmalloc(end + 1).as_ptr().cast();
@@ -1801,11 +1819,94 @@ unsafe fn tty_keys_clipboard(
             return 0;
         }
 
-        // Create a paste buffer with a copy of the data.
-        paste_add(None, std::slice::from_raw_parts(out.cast::<u8>(), outlen as usize));
+        let data = std::slice::from_raw_parts(out.cast::<u8>(), outlen as usize);
+
+        // Set reply if any: a pane's program may have asked.
+        input_request_reply((*tty).client, &InputRequestData::Clipboard { buf: data, clip });
+
+        // Create a buffer if requested (refresh-client -l).
+        if (*tty).flags.intersects(tty_flags::TTY_OSC52QUERY) {
+            paste_add(None, data);
+            (*tty).clipboard_timer = None;
+            (*tty).flags &= !tty_flags::TTY_OSC52QUERY;
+        }
         free_(out);
-        (*tty).clipboard_timer = None;
-        (*tty).flags &= !tty_flags::TTY_OSC52QUERY;
+
+        0
+    }
+}
+
+/// Handles an OSC 4 palette colour answer from the terminal, which a
+/// pane's program asked for. Returns 0 for success, -1 for failure, 1
+/// for partial.
+unsafe fn tty_keys_palette(tty: *mut tty, buf: *const u8, len: usize, size: *mut usize) -> i32 {
+    unsafe {
+        let buf = std::slice::from_raw_parts(buf, len);
+        *size = 0;
+
+        // First four bytes are always \x1b]4;.
+        for (i, &want) in b"\x1b]4;".iter().enumerate() {
+            if buf[i] != want {
+                return -1;
+            }
+            if len == i + 1 {
+                return 1;
+            }
+        }
+
+        // Copy the rest up to \x1b\ or \x07.
+        const TMP: usize = 128;
+        let mut i = 0;
+        while i < TMP - 1 {
+            if 4 + i == len {
+                return 1;
+            }
+            if buf[4 + i - 1] == b'\x1b' && buf[4 + i] == b'\\' {
+                break;
+            }
+            if buf[4 + i] == b'\x07' {
+                break;
+            }
+            i += 1;
+        }
+        if i == TMP - 1 {
+            return -1;
+        }
+        *size = 5 + i;
+        if i == 0 {
+            return 0;
+        }
+        let mut text = &buf[4..4 + i];
+        if text.last() == Some(&b'\x1b') {
+            text = &text[..text.len() - 1];
+        }
+
+        // Parse index.
+        let digits = text.iter().take_while(|b| b.is_ascii_digit()).count();
+        if text.get(digits) != Some(&b';') {
+            return -1;
+        }
+        // Without digits strtol gives 0.
+        let idx = if digits == 0 {
+            Some(0)
+        } else {
+            std::str::from_utf8(&text[..digits])
+                .ok()
+                .and_then(|s| s.parse::<i32>().ok())
+        };
+        let Some(idx) = idx.filter(|idx| (0..=255).contains(idx)) else {
+            return -1;
+        };
+
+        // Work out the colour.
+        let Ok(colour) = CString::new(&text[digits + 1..]) else {
+            return 0;
+        };
+        let c = colour_parse_x11(colour.as_ptr().cast());
+        if c == -1 {
+            return 0;
+        }
+        input_request_reply((*tty).client, &InputRequestData::Palette { idx, c });
 
         0
     }

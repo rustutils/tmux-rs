@@ -27,6 +27,7 @@
 #![forbid(unsafe_code)]
 
 mod csi;
+mod requests;
 mod strings;
 #[cfg(test)]
 mod tests;
@@ -35,6 +36,8 @@ use tmux_utf8::{Utf8Data, Utf8State};
 
 use crate::screen_writer::{ScreenWriter, WriterSink};
 use crate::{GRID_DEFAULT_CELL, GridAttr, GridCell, mode_flag};
+
+pub use requests::{Released, RequestKind};
 
 
 /// The cell the parser writes with and the character sets
@@ -114,6 +117,11 @@ pub struct InputConfig {
     pub cursor_style: i32,
     /// The input-buffer-size option: how large a string may grow.
     pub buffer_size: usize,
+    /// The get-clipboard option: 0 off, 1 the newest buffer, 2 ask the
+    /// terminal, 3 ask the terminal and make a buffer.
+    pub get_clipboard: i32,
+    /// The time of the parse in milliseconds, for requests.
+    pub now: u64,
 }
 
 /// What a handler cannot do itself. The caller carries each out before
@@ -140,10 +148,25 @@ pub enum InputEffect {
         /// The decoded data.
         data: Vec<u8>,
     },
-    /// OSC 52 asked for the clipboard.
+    /// OSC 52 asked for the clipboard and the get-clipboard option
+    /// says to answer with the newest paste buffer.
     ClipboardQuery {
         /// How the answer ends.
         end: InputEnd,
+        /// The clipboard asked for, a letter from "cpqs01234567", or 0
+        /// when none was named.
+        clip: u8,
+    },
+    /// The parser put a request for the outside terminal in its queue.
+    /// The caller sends it to a terminal, or calls
+    /// [`InputParser::cancel_request`] when there is none to ask.
+    Request {
+        /// The request's number.
+        id: u64,
+        /// What is asked for.
+        kind: RequestKind,
+        /// The palette entry.
+        idx: i32,
     },
     /// OSC 10 or 11 asked for the default foreground (`fg`) or
     /// background colour. The answer is [`osc_colour_reply`] of 10 or 11.
@@ -577,6 +600,11 @@ pub struct InputParser {
     /// attach in the middle of a sequence and for capture-pane -P.
     since_ground: Vec<u8>,
 
+    /// Requests to an outside terminal and the answers held back behind
+    /// them, oldest first.
+    requests: Vec<requests::Request>,
+    next_request: u64,
+
     /// What the handlers left for the caller.
     effects: Vec<InputEffect>,
     /// What the timer that gives up on an unfinished string must do:
@@ -616,6 +644,8 @@ impl InputParser {
             discard: false,
             state: State::Ground,
             since_ground: Vec::new(),
+            requests: Vec::new(),
+            next_request: 1,
             effects: Vec::new(),
             timer: None,
         }
@@ -960,10 +990,10 @@ impl InputParser {
         }
     }
 
-    /// Leaves an answer for the pane's program.
-    fn reply(&mut self, reply: String) {
-        log_debug!("input_reply: {reply}");
-        self.effects.push(InputEffect::Reply(reply.into_bytes()));
+    /// Leaves an answer for the pane's program, behind the requests
+    /// that are waiting.
+    fn reply(&mut self, cfg: &InputConfig, reply: String) {
+        self.reply_bytes(cfg, reply.into_bytes());
     }
 }
 

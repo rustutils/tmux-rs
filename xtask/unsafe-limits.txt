@@ -103,7 +103,7 @@
 14 src/hyperlinks_.rs
 12 src/image_.rs
 32 src/image_sixel.rs
-53 src/input.rs
+70 src/input.rs
 17 src/input_keys.rs
 29 src/job_/mod.rs
 10 src/key_bindings/mod.rs
@@ -145,7 +145,7 @@
 240 src/tty_.rs
 16 src/tty_acs.rs
 9 src/tty_features.rs
-36 src/tty_keys.rs
+38 src/tty_keys.rs
 41 src/tty_term_.rs
 5 src/utempter.rs
 11 src/utf8.rs

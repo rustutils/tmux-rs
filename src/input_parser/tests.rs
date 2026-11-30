@@ -127,6 +127,7 @@ impl Term {
             set_clipboard: 2,
             pixels: Some((8, 16)),
             buffer_size: INPUT_BUF_DEFAULT_SIZE,
+            get_clipboard: 1,
             ..InputConfig::default()
         };
         t
@@ -1163,7 +1164,7 @@ fn a_colour_answer_scales_to_sixteen_bits_and_ends_as_asked() {
 }
 
 #[test]
-fn the_clipboard_is_set_and_asked_for() {
+fn the_clipboard_is_set() {
     let mut p = Term::pane(20, 5);
     assert_eq!(
         p.feed(b"\x1b]52;c;aGVsbG8=\x07"),
@@ -1180,16 +1181,14 @@ fn the_clipboard_is_set_and_asked_for() {
             data: b"hi".to_vec()
         }]
     );
-    assert_eq!(
-        p.feed(b"\x1b]52;;?\x1b\\"),
-        [InputEffect::ClipboardQuery { end: InputEnd::St }]
-    );
-    // Nothing without data, with bad base64, with the option not on, or
-    // without a pane.
+    // Nothing without data, with bad base64 (also when its padding is
+    // missing) or with the option not on.
+    assert_eq!(p.feed(b"\x1b]52;c;aGk\x07"), []);
     assert_eq!(p.feed(b"\x1b]52;c;\x07\x1b]52;c\x07\x1b]52;c;!!!!\x07"), []);
     p.cfg.set_clipboard = 1;
     assert_eq!(p.feed(b"\x1b]52;c;aGk=\x07"), []);
-    assert_eq!(Term::new(20, 5).feed(b"\x1b]52;c;aGk=\x07"), []);
+    // A popup's program sets the clipboard too.
+    assert_eq!(Term::new(20, 5).feed(b"\x1b]52;c;aGk=\x07").len(), 1);
 }
 
 #[test]
@@ -1323,6 +1322,190 @@ fn theme_requests_are_effects_for_a_pane() {
     let mut p = Term::new(20, 5);
     assert_eq!(p.feed(b"\x1b[?2031h\x1b[?996n"), []);
     assert!(p.mode().intersects(mode_flag::MODE_THEME_UPDATES));
+}
+
+// ---- Requests to the outside terminal ----
+
+/// The request among the effects.
+fn request_of(effects: &[InputEffect]) -> (u64, RequestKind, i32) {
+    effects
+        .iter()
+        .find_map(|e| match e {
+            InputEffect::Request { id, kind, idx } => Some((*id, *kind, *idx)),
+            _ => None,
+        })
+        .expect("a request")
+}
+
+#[test]
+fn a_palette_entry_that_is_not_set_is_asked_from_the_terminal() {
+    let mut p = Term::pane(20, 5);
+    let effects = p.feed(b"\x1b]4;5;?\x1b\\");
+    let (id, kind, idx) = request_of(&effects);
+    assert_eq!((kind, idx), (RequestKind::Palette, 5));
+    assert!(p.parser.has_requests());
+
+    // Answers after it wait for it, in order.
+    assert_eq!(p.feed(b"\x1b[5n\x1b[6n"), []);
+    assert_eq!(
+        p.parser.answer_request(id),
+        [
+            Released::Answered {
+                id,
+                kind: RequestKind::Palette,
+                idx: 5,
+                end: InputEnd::St
+            },
+            Released::Reply(b"\x1b[0n".to_vec()),
+            Released::Reply(b"\x1b[1;1R".to_vec()),
+        ]
+    );
+    assert!(!p.parser.has_requests());
+    // With nothing waiting an answer is sent at once again.
+    assert_eq!(p.replies(b"\x1b[5n"), "\x1b[0n");
+}
+
+#[test]
+fn a_request_without_a_pane_is_not_made() {
+    let mut p = Term::new(20, 5);
+    p.cfg.get_clipboard = 2;
+    assert_eq!(p.feed(b"\x1b]4;5;?\x07\x1b]52;c;?\x07"), []);
+    assert!(!p.parser.has_requests());
+}
+
+#[test]
+fn an_answer_stops_at_the_next_request() {
+    let mut p = Term::pane(20, 5);
+    let first = request_of(&p.feed(b"\x1b]4;1;?\x07")).0;
+    p.feed(b"\x1b[5n");
+    let second = request_of(&p.feed(b"\x1b]4;2;?\x07")).0;
+    p.feed(b"\x1b[6n");
+
+    let released = p.parser.answer_request(first);
+    assert_eq!(released.len(), 2);
+    assert!(matches!(released[0], Released::Answered { idx: 1, .. }));
+    assert_eq!(released[1], Released::Reply(b"\x1b[0n".to_vec()));
+    assert!(p.parser.has_requests());
+
+    let released = p.parser.answer_request(second);
+    assert!(matches!(
+        released[0],
+        Released::Answered {
+            idx: 2,
+            end: InputEnd::Bel,
+            ..
+        }
+    ));
+    assert_eq!(released[1], Released::Reply(b"\x1b[1;1R".to_vec()));
+    assert!(!p.parser.has_requests());
+}
+
+#[test]
+fn an_answer_to_a_later_request_gives_up_the_earlier_ones() {
+    let mut p = Term::pane(20, 5);
+    let first = request_of(&p.feed(b"\x1b]4;1;?\x07")).0;
+    p.feed(b"\x1b[5n");
+    let second = request_of(&p.feed(b"\x1b]4;2;?\x07")).0;
+    let released = p.parser.answer_request(second);
+    assert_eq!(released[0], Released::Dropped { id: first });
+    assert_eq!(released[1], Released::Reply(b"\x1b[0n".to_vec()));
+    assert!(matches!(released[2], Released::Answered { idx: 2, .. }));
+    // An answer for a request that is gone does nothing.
+    assert_eq!(p.parser.answer_request(first), []);
+}
+
+#[test]
+fn a_request_nobody_can_answer_is_taken_back() {
+    let mut p = Term::pane(20, 5);
+    // The answers of the same sequence that waited for it are sent.
+    p.host.palette.insert(2, colour_join_rgb(1, 2, 3));
+    let effects = p.feed(b"\x1b]4;1;?;2;?\x07");
+    let id = request_of(&effects).0;
+    assert_eq!(
+        p.parser.cancel_request(id),
+        [b"\x1b]4;2;rgb:0101/0202/0303\x07".to_vec()]
+    );
+    assert!(!p.parser.has_requests());
+
+    // Not when something older still waits before it.
+    let first = request_of(&p.feed(b"\x1b]4;1;?\x07")).0;
+    let second = request_of(&p.feed(b"\x1b]4;3;?\x07")).0;
+    p.feed(b"\x1b[5n");
+    assert_eq!(p.parser.cancel_request(second), Vec::<Vec<u8>>::new());
+    let released = p.parser.answer_request(first);
+    assert_eq!(released.len(), 2);
+    assert_eq!(released[1], Released::Reply(b"\x1b[0n".to_vec()));
+}
+
+#[test]
+fn requests_are_given_up_after_half_a_second() {
+    let mut p = Term::pane(20, 5);
+    p.cfg.now = 1000;
+    let id = request_of(&p.feed(b"\x1b]4;1;?\x07")).0;
+    p.cfg.now = 1300;
+    p.feed(b"\x1b[5n");
+
+    assert_eq!(p.parser.expire_requests(1500), []);
+    assert_eq!(
+        p.parser.expire_requests(1501),
+        [Released::Dropped { id }]
+    );
+    // The answer behind it waits for its own half second.
+    assert!(p.parser.has_requests());
+    assert_eq!(p.parser.expire_requests(1800), []);
+    assert_eq!(
+        p.parser.expire_requests(1801),
+        [Released::Reply(b"\x1b[0n".to_vec())]
+    );
+    assert!(!p.parser.has_requests());
+}
+
+#[test]
+fn a_request_whose_client_is_gone_is_removed() {
+    let mut p = Term::pane(20, 5);
+    let id = request_of(&p.feed(b"\x1b]4;1;?\x07")).0;
+    p.feed(b"\x1b[5n");
+    p.parser.remove_request(id);
+    // What waited behind it stays until it is too old.
+    assert!(p.parser.has_requests());
+    p.parser.clear_requests();
+    assert!(!p.parser.has_requests());
+}
+
+#[test]
+fn the_clipboard_is_asked_for_as_the_option_says() {
+    let mut p = Term::pane(20, 5);
+    p.cfg.get_clipboard = 0;
+    assert_eq!(p.feed(b"\x1b]52;c;?\x07"), []);
+    p.cfg.get_clipboard = 1;
+    assert_eq!(
+        p.feed(b"\x1b]52;pc;?\x07"),
+        [InputEffect::ClipboardQuery {
+            end: InputEnd::Bel,
+            clip: b'p'
+        }]
+    );
+    assert_eq!(
+        p.feed(b"\x1b]52;;?\x1b\\"),
+        [InputEffect::ClipboardQuery {
+            end: InputEnd::St,
+            clip: 0
+        }]
+    );
+    for state in [2, 3] {
+        p.cfg.get_clipboard = state;
+        let effects = p.feed(b"\x1b]52;c;?\x1b\\");
+        let (id, kind, _) = request_of(&effects);
+        assert_eq!(kind, RequestKind::Clipboard);
+        assert!(matches!(
+            p.parser.answer_request(id)[0],
+            Released::Answered {
+                kind: RequestKind::Clipboard,
+                end: InputEnd::St,
+                ..
+            }
+        ));
+    }
 }
 
 // ---- Handlers the old tests did not reach ----

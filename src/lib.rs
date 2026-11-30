@@ -1194,6 +1194,9 @@ struct window_pane {
     /// Gives up on a string (OSC, DCS, APC) the program has not ended
     /// after five seconds, and resets the parser.
     input_timer: Option<TimerHandle>,
+    /// Runs ten times a second while the parser has requests to an
+    /// outside terminal, and gives up those that are too old.
+    request_timer: Option<TimerHandle>,
 
     /// Counts the reads of the pane's output that reached the parser
     /// (`pane_output_generation`).
@@ -2424,9 +2427,27 @@ bitflags::bitflags! {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ClientId(pub u64);
 
+/// A request a pane's parser sent to a client's terminal (input.rs):
+/// a palette entry or the clipboard. The terminal's answer finds the
+/// pane and the request in its parser through this.
+#[derive(Copy, Clone)]
+struct client_input_request {
+    /// The pane whose program asked.
+    pane: PaneId,
+    /// The request's number in the pane's parser.
+    id: u64,
+    /// What was asked for.
+    kind: input_parser::RequestKind,
+    /// The palette entry.
+    idx: i32,
+}
+
 struct client {
     /// Unique identifier for this client in the global registry.
     id: ClientId,
+    /// The requests of panes this client's terminal has not answered,
+    /// oldest first.
+    input_requests: Vec<client_input_request>,
     name: *const u8,
     peer: *mut tmuxpeer,
     queue: *mut cmdq_list,

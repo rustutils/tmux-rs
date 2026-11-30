@@ -505,6 +505,152 @@ fn the_default_colours_like_3_8() {
     like_3_8(&[], b"\x1b]10;nonsense\x07\x1b]110;x\x07x");
 }
 
+/// The clipboard is answered from the newest paste buffer when
+/// get-clipboard says so (the default), and not at all when it is off
+/// or there is no buffer.
+#[test]
+fn the_clipboard_is_answered_from_a_buffer_like_3_8() {
+    let on: &[&str] = &["set", "-s", "set-clipboard", "on"];
+    let buffer: &[&str] = &["set-buffer", "inner"];
+    let input = b"\x1b]52;c;?\x07\x1b]52;;?\x1b\\\x1b]52;pq;?\x07";
+    let got = parts_like_3_8(&[on, buffer], &[input]);
+    assert_eq!(
+        got.replies,
+        "\\x1b]52;c;aW5uZXI=\\x07\\x1b]52;;aW5uZXI=\\x1b\\\\\\x1b]52;p;aW5uZXI=\\x07"
+    );
+    assert_eq!(parts_like_3_8(&[on], &[input]).replies, "");
+    let off: &[&str] = &["set", "-s", "get-clipboard", "off"];
+    assert_eq!(parts_like_3_8(&[on, buffer, off], &[input]).replies, "");
+    // set-clipboard must be on for a program to use OSC 52 at all.
+    assert_eq!(parts_like_3_8(&[buffer], &[input]).replies, "");
+}
+
+/// What a pane's program gets back when its server has a client whose
+/// terminal is a tmux 3.8 pane: the server under test (`bin`) is attached
+/// from a pane of an outer 3.8 server, which answers what the inner
+/// server asks its terminal. Returns the answers and the inner server's
+/// newest buffer.
+fn nested_replies(
+    bin: &Path,
+    inner: &[&[&str]],
+    outer: &[&[&str]],
+    input: &[u8],
+) -> (String, String) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (file, out, go) = (
+        dir.path().join("input"),
+        dir.path().join("out"),
+        dir.path().join("go"),
+    );
+    let mut data = input.to_vec();
+    data.extend_from_slice(b"\x1b[5n");
+    std::fs::write(&file, &data).expect("write input");
+    let command = format!(
+        "sh -c 'stty raw -echo; while [ ! -e {} ]; do sleep 0.01; done; cat {}; exec dd bs=1 of={} 2>/dev/null'",
+        go.display(),
+        file.display(),
+        out.display()
+    );
+
+    let mut h = TmuxTestHarness::with_bin(bin);
+    h.new_session()
+        .args(["-n", "main", "-x", "40", "-y", "10", &command])
+        .run()
+        .assert_success();
+    h.wait_ready(T);
+    for args in [&["set", "-g", "automatic-rename", "off"][..]]
+        .iter()
+        .chain(inner)
+    {
+        h.cmd().args(*args).run().assert_success();
+    }
+
+    let mut terminal = TmuxTestHarness::with_bin(harness::reference_bin());
+    let attach = format!(
+        "env TERM=tmux-256color {} -S {} attach",
+        bin.display(),
+        h.socket_path()
+    );
+    terminal
+        .new_session()
+        .args(["-x", "60", "-y", "20", &attach])
+        .run()
+        .assert_success();
+    for args in outer {
+        terminal.cmd().args(*args).run().assert_success();
+    }
+    h.wait_for("#{session_attached}", |v| v == "1", T);
+    // The client's own questions to its terminal are answered first.
+    std::thread::sleep(Duration::from_millis(500));
+    std::fs::write(&go, b"").expect("write go");
+
+    let start = Instant::now();
+    let replies = loop {
+        let got = std::fs::read(&out).unwrap_or_default();
+        if got.ends_with(DONE) {
+            break got[..got.len() - DONE.len()].to_vec();
+        }
+        assert!(
+            start.elapsed() < T,
+            "no answer to the last query, got {:?}",
+            got.escape_ascii().to_string()
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let buffer = h.cmd().args(["show-buffer"]).run().stdout_str();
+    terminal.kill_server();
+    h.kill_server();
+    (replies.escape_ascii().to_string(), buffer)
+}
+
+/// Wants the same answers and buffer from tmux 3.8 and from this build,
+/// both attached to a 3.8 terminal.
+fn nested_like_3_8(inner: &[&[&str]], outer: &[&[&str]], input: &[u8]) -> (String, String) {
+    let want = nested_replies(Path::new("/usr/bin/tmux"), inner, outer, input);
+    let got = nested_replies(&harness::server_bin(), inner, outer, input);
+    assert!(want == got, "differs\n3.8:  {want:?}\nthis: {got:?}");
+    got
+}
+
+/// A palette entry the program did not set is asked from the terminal,
+/// and the answers after it wait for it.
+#[test]
+fn a_palette_entry_is_asked_from_the_terminal_like_3_8() {
+    let outer: &[&[&str]] = &[&["set", "-g", "pane-colours[5]", "#102030"]];
+    let (replies, _) = nested_like_3_8(&[], outer, b"\x1b]4;5;?\x07\x1b[6n\x1b]4;5;?\x1b\\");
+    assert_eq!(
+        replies,
+        "\\x1b]4;5;rgb:1010/2020/3030\\x07\\x1b[1;1R\\x1b]4;5;rgb:1010/2020/3030\\x1b\\\\"
+    );
+}
+
+/// A terminal that does not answer is given up after half a second, and
+/// what waited is sent then.
+#[test]
+fn a_request_without_an_answer_is_given_up_like_3_8() {
+    let (replies, _) = nested_like_3_8(&[], &[], b"\x1b]4;6;?\x07\x1b[6n");
+    assert_eq!(replies, "\\x1b[1;1R");
+}
+
+/// With get-clipboard on request the terminal is asked for its
+/// clipboard, and with both a buffer is made of the answer too.
+#[test]
+fn the_clipboard_is_asked_from_the_terminal_like_3_8() {
+    let on: &[&str] = &["set", "-s", "set-clipboard", "on"];
+    let outer: &[&[&str]] = &[on, &["set-buffer", "outer"]];
+    let input = b"\x1b]52;c;?\x07\x1b[6n";
+
+    let request: &[&str] = &["set", "-s", "get-clipboard", "request"];
+    let (replies, buffer) = nested_like_3_8(&[on, request], outer, input);
+    assert_eq!(replies, "\\x1b]52;;b3V0ZXI=\\x07\\x1b[1;1R");
+    assert_eq!(buffer, "");
+
+    let both: &[&str] = &["set", "-s", "get-clipboard", "both"];
+    let (replies, buffer) = nested_like_3_8(&[on, both], outer, input);
+    assert_eq!(replies, "\\x1b]52;;b3V0ZXI=\\x07\\x1b[1;1R");
+    assert_eq!(buffer, "outer");
+}
+
 /// A control client for the order tests, read on a thread.
 struct Control {
     child: Child,
