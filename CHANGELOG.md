@@ -1,154 +1,158 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-11-30)
+
+This release brings formats, pane output and the input parser to tmux 3.8.
+Formats are expanded by a new engine with 3.8's modifiers, loops and variables.
+Programs in panes get synchronized output (mode 2026), answers to mode, cursor
+style and theme queries, shell integration marks (OSC 133) with new format
+variables and hooks, a progress bar (OSC 9;4), and palette and clipboard
+questions that are passed on to the terminal, with the new `get-clipboard`
+option. Titles and window names set by programs are now cleaned as 3.8 cleans
+them, so a title with a backslash shows it doubled. Output from a pane reaches
+the client about 20% faster and is as fast as tmux 3.8 in a full width pane.
+Among the fixes are `capture-pane -P` printing memory of the server and
+several crashes of debug builds.
 
 ### Compatibility with tmux 3.8
 
-- Formats are expanded by a new engine written at tmux 3.8's semantics. It
-  adds else-if chains and the implied empty else in `#{?}`, `&&` and `||`
-  with any number of arguments, `!` and `!!`, the `R` (repeat), `A`
-  (animation in status lines), `c/f` and `c/b` (colour escapes) and `I`
-  (client terminal and environment) modifiers, the `O:` (options) and `V:`
-  (environment) loops, `t/r` and `t/d`, the `window_before_active`,
-  `window_after_active`, `next_` and `prev_` variables in `W:` loops, `q`
-  escaping braces, tab and newline, and 3.8's limits. Times that cannot be
-  converted print nothing. Formats are expanded as bytes, and parsed
-  formats are cached, which makes status lines cheaper to draw.
-- A program can ask whether a mode is set (DECRQM, `CSI ? Ps $ p` and
-  `CSI Ps $ p`): cursor keys, origin, wrap, cursor blinking and
-  visibility, the alternate screen, the mouse modes, focus events,
-  bracketed paste, synchronized output, theme updates and insert mode.
-- A program can ask for the cursor style (DECRQSS, `DCS $ q SP q ST`).
-  The default cursor style (`CSI 0 SP q`) also gives blinking back to
-  the cursor-style option, repeat (`CSI b`) repeats a line drawing
-  character as one, and a popup's program can use passthrough when
-  allow-passthrough is on for new windows.
-- A program can ask whether colours are dark or light (`CSI ? 996 n`)
-  and ask to be told when that changes (mode 2031). tmux-rs answers
-  from the pane's background colour: the window style, a colour the
-  program set with OSC 11, or the terminal's background. It does not
-  yet use a theme the terminal itself reports.
-- The answer to a palette query (OSC 4) names the entry
-  (`OSC 4 ; index ; rgb:... ST`), a sequence may ask for several
-  entries, and entries above the first eight are answered too.
-- Titles, paths and window names set by a program in a pane are cleaned
-  as tmux 3.8 cleans names: a backslash is doubled and `#(` cannot
-  start a shell command when the text is expanded as a format. An APC
-  string is a title only for a pane with allow-set-title on, OSC 7
-  sets a path only for a pane, and the title stack keeps ten titles.
-  `rename-window` refuses a name with control characters ("invalid
-  window name").
-- The `input-buffer-size` option: how large a string from a program
-  (an OSC title, a sixel image) may grow before it is dropped. The
-  default is 1 MiB as before.
-- The `get-clipboard` option. A program that asks for the clipboard
-  (OSC 52 with `?`) gets nothing (`off`), the newest paste buffer
-  (`buffer`, the default), or what the terminal of the client used last
-  answers (`request`, and with `both` a paste buffer is made of it
-  too). The answer names the clipboard that was asked for. A popup's
-  program can set the clipboard.
-- A program that asks for a palette entry it did not set (OSC 4 with
-  `?`) gets the terminal's colour: the question is passed to the
-  terminal of the client used last. While such a question is open,
-  later answers to the program wait, so they arrive in the order asked.
-  A terminal that does not answer is given up after half a second.
-- A program's progress bar (OSC 9;4) is kept for its pane and shown by
-  the new format variables `pane_pb_state` and `pane_pb_progress`. It
-  is not yet passed on to the terminal.
-- Shell integration marks (OSC 133) beyond the prompt and output
-  starts: N, P (with `k=s` for a continuation prompt), B, I and D with
-  the exit status. A pane knows when its shell last showed a prompt and
-  when its last command started and ended, with the format variables
-  `pane_last_prompt_time`, `pane_command_start_time`,
-  `pane_command_end_time`, `pane_command_running`,
+- Formats are expanded by a new engine written at tmux 3.8's semantics. It adds
+  else-if chains and the implied empty else in `#{?}`, `&&` and `||` with any
+  number of arguments, `!` and `!!`, the `R` (repeat), `A` (animation in status
+  lines), `c/f` and `c/b` (colour escapes) and `I` (client terminal and
+  environment) modifiers, the `O:` (options) and `V:` (environment) loops,
+  `t/r` and `t/d`, the `window_before_active`, `window_after_active`, `next_`
+  and `prev_` variables in `W:` loops, `q` escaping braces, tab and newline,
+  and 3.8's limits. Times that cannot be converted print nothing. Formats are
+  expanded as bytes, and parsed formats are cached, which makes status lines
+  cheaper to draw.
+- A program can ask whether a mode is set (DECRQM, `CSI ? Ps $ p` and `CSI Ps $
+  p`): cursor keys, origin, wrap, cursor blinking and visibility, the alternate
+  screen, the mouse modes, focus events, bracketed paste, synchronized output,
+  theme updates and insert mode.
+- A program can ask for the cursor style (DECRQSS, `DCS $ q SP q ST`).  The
+  default cursor style (`CSI 0 SP q`) also gives blinking back to the
+  cursor-style option, repeat (`CSI b`) repeats a line drawing character as
+  one, and a popup's program can use passthrough when allow-passthrough is on
+  for new windows.
+- A program can ask whether colours are dark or light (`CSI ? 996 n`) and ask
+  to be told when that changes (mode 2031). tmux-rs answers from the pane's
+  background colour: the window style, a colour the program set with OSC 11, or
+  the terminal's background. It does not yet use a theme the terminal itself
+  reports.
+- The answer to a palette query (OSC 4) names the entry (`OSC 4 ; index ;
+  rgb:... ST`), a sequence may ask for several entries, and entries above the
+  first eight are answered too.
+- Titles, paths and window names set by a program in a pane are cleaned as tmux
+  3.8 cleans names: a backslash is doubled and `#(` cannot start a shell
+  command when the text is expanded as a format. An APC string is a title only
+  for a pane with allow-set-title on, OSC 7 sets a path only for a pane, and
+  the title stack keeps ten titles.  `rename-window` refuses a name with
+  control characters ("invalid window name").
+- The `input-buffer-size` option: how large a string from a program (an OSC
+  title, a sixel image) may grow before it is dropped. The default is 1 MiB as
+  before.
+- The `get-clipboard` option. A program that asks for the clipboard (OSC 52
+  with `?`) gets nothing (`off`), the newest paste buffer (`buffer`, the
+  default), or what the terminal of the client used last answers (`request`,
+  and with `both` a paste buffer is made of it too). The answer names the
+  clipboard that was asked for. A popup's program can set the clipboard.
+- A program that asks for a palette entry it did not set (OSC 4 with `?`) gets
+  the terminal's colour: the question is passed to the terminal of the client
+  used last. While such a question is open, later answers to the program wait,
+  so they arrive in the order asked.  A terminal that does not answer is given
+  up after half a second.
+- A program's progress bar (OSC 9;4) is kept for its pane and shown by the new
+  format variables `pane_pb_state` and `pane_pb_progress`. It is not yet passed
+  on to the terminal.
+- Shell integration marks (OSC 133) beyond the prompt and output starts: N, P
+  (with `k=s` for a continuation prompt), B, I and D with the exit status. A
+  pane knows when its shell last showed a prompt and when its last command
+  started and ended, with the format variables `pane_last_prompt_time`,
+  `pane_command_start_time`, `pane_command_end_time`, `pane_command_running`,
   `pane_command_duration` and `pane_command_status`, and the hooks
-  `pane-shell-prompt`, `pane-command-started` and
-  `pane-command-finished` fire.
-- A client whose `COLORTERM` is `truecolor` or `24bit` gets the RGB
-  terminal feature, one with `256` in it the 256 colour feature.
-- tmux 3.8's format variables bracket_paste_flag, buffer_full,
-  client_colours, cursor_blinking, cursor_colour, cursor_shape,
-  cursor_very_visible, history_added, history_collected,
-  history_generation, pane_flags, pane_last_output_time,
-  pane_output_generation, pane_pipe_pid, pane_private_modes,
-  pane_start_command_list, pane_x, pane_y, pane_zoomed_flag,
-  session_active, session_activity_flag, session_alert, session_bell_flag,
-  session_silence_flag, sixel_support, window_manual_width and
-  window_manual_height.
-- Option values, pane titles and other values that are not UTF-8 keep
-  their bytes in formats and in what commands print, as in tmux 3.8.
-  Before, they became U+FFFD or the whole line was replaced by an error
-  marker.
-- The `set-default` style replaces the default colours and attributes for
-  the rest of a status line, and `link=` and `nolink` make text a hyperlink
-  (sent to the terminal in builds with the `hyperlinks` feature).
-- Styles accept 3.8's `range=control|N` (N from 0 to 9). Clicks on such a
-  range do nothing yet, 3.8's `Control0` to `Control9` mouse keys are not
-  ported.
-- Synchronized output (`DECSET 2026`), as in tmux 3.8: while a program has
-  the mode on, its changes to the pane are not drawn. When it turns the
-  mode off, or after a second, the lines that changed are drawn at once.
-  Programs that use it no longer flicker. `synchronized_output_flag` and
-  `pane_private_modes` report the mode.
-- Text written over half of a wide character leaves the other half blank
-  in the character's background colour, as in tmux 3.8, where it became
-  the default colour. The padding cell of a wide character has its
-  background too.
+  `pane-shell-prompt`, `pane-command-started` and `pane-command-finished` fire.
+- A client whose `COLORTERM` is `truecolor` or `24bit` gets the RGB terminal
+  feature, one with `256` in it the 256 colour feature.
+- tmux 3.8's format variables bracket_paste_flag, buffer_full, client_colours,
+  cursor_blinking, cursor_colour, cursor_shape, cursor_very_visible,
+  history_added, history_collected, history_generation, pane_flags,
+  pane_last_output_time, pane_output_generation, pane_pipe_pid,
+  pane_private_modes, pane_start_command_list, pane_x, pane_y,
+  pane_zoomed_flag, session_active, session_activity_flag, session_alert,
+  session_bell_flag, session_silence_flag, sixel_support, window_manual_width
+  and window_manual_height.
+- Option values, pane titles and other values that are not UTF-8 keep their
+  bytes in formats and in what commands print, as in tmux 3.8.  Before, they
+  became U+FFFD or the whole line was replaced by an error marker.
+- The `set-default` style replaces the default colours and attributes for the
+  rest of a status line, and `link=` and `nolink` make text a hyperlink (sent
+  to the terminal in builds with the `hyperlinks` feature).
+- Styles accept 3.8's `range=control|N` (N from 0 to 9). Clicks on such a range
+  do nothing yet, 3.8's `Control0` to `Control9` mouse keys are not ported.
+- Synchronized output (`DECSET 2026`), as in tmux 3.8: while a program has the
+  mode on, its changes to the pane are not drawn. When it turns the mode off,
+  or after a second, the lines that changed are drawn at once.  Programs that
+  use it no longer flicker. `synchronized_output_flag` and `pane_private_modes`
+  report the mode.
+- Text written over half of a wide character leaves the other half blank in the
+  character's background colour, as in tmux 3.8, where it became the default
+  colour. The padding cell of a wide character has its background too.
 - The `variation-selector-always-wide` server option of tmux 3.8, on by
   default. Turned off, variation selector 16 no longer makes the character
   before it two columns wide.
-- A line a shell marked as a prompt or as the start of output (OSC 133)
-  keeps the mark when the line is cleared, so `previous-prompt` and
-  `next-prompt` still find a prompt the shell drew again.
-- A combining character that makes the one before it wide is drawn as in
-  tmux 3.8: the terminal's cursor is placed again before and after it.
-  The first character drawn in a pane that is not the active one no longer
-  does that. A pane in a mode always draws in a synchronized update.
+- A line a shell marked as a prompt or as the start of output (OSC 133) keeps
+  the mark when the line is cleared, so `previous-prompt` and `next-prompt`
+  still find a prompt the shell drew again.
+- A combining character that makes the one before it wide is drawn as in tmux
+  3.8: the terminal's cursor is placed again before and after it.  The first
+  character drawn in a pane that is not the active one no longer does that. A
+  pane in a mode always draws in a synchronized update.
 
 ### Fixes
 
-- `capture-pane -P` without `-C` printed memory of the server instead
-  of the pane's pending input.
-- An escape sequence with exactly 24 parameters is ignored, as tmux
-  does. tmux-rs applied it.
-- Output from a pane reaches the client about 20% faster. Every read
-  from a pane and every command ran all format callbacks for a log that
-  was switched off, among them a lookup of the user in /etc/passwd.
-- In builds linked against musl, such as the release packages, a format
-  with a lone `%` or another conversion musl does not know (a status line
-  showing `50%`, or the `%%` operator of `#{e|...}`) expanded to nothing
-  where it was expanded with the time. Such formats now come out as with
-  glibc, and `%k`, `%l` and `%P` work too.
-- A forward search in copy mode with emacs keys left the cursor one cell
-  into the match. It is now after the match, as in tmux 3.8. With history
-  above the screen the same search stopped debug builds.
+- `capture-pane -P` without `-C` printed memory of the server instead of the
+  pane's pending input.
+- An escape sequence with exactly 24 parameters is ignored, as tmux does.
+  tmux-rs applied it.
+- Output from a pane reaches the client about 20% faster. Every read from a
+  pane and every command ran all format callbacks for a log that was switched
+  off, among them a lookup of the user in /etc/passwd.
+- In builds linked against musl, such as the release packages, a format with a
+  lone `%` or another conversion musl does not know (a status line showing
+  `50%`, or the `%%` operator of `#{e|...}`) expanded to nothing where it was
+  expanded with the time. Such formats now come out as with glibc, and `%k`,
+  `%l` and `%P` work too.
+- A forward search in copy mode with emacs keys left the cursor one cell into
+  the match. It is now after the match, as in tmux 3.8. With history above the
+  screen the same search stopped debug builds.
 - `previous-prompt` in copy mode stopped debug builds of the server.
-- Cursor right (`CSI C`) after a line filled to its last column stopped
-  debug builds of the server.
-- `display-message` to a client whose status line is off stopped debug
+- Cursor right (`CSI C`) after a line filled to its last column stopped debug
   builds of the server.
-- Erasing the screen above the cursor (`ESC [ 1 J`) in a pane in copy
-  mode that had a sixel image made the server crash.
-- A line feed at the bottom of a scroll region that is not the whole
-  pane, once the pane had history, made the server crash or moved the
-  wrong lines into the history.
-- A click on the column after a window in the status line selected that
-  window. Ranges now end where their text ends, as in tmux 3.8.
-- `#[list=focus]` or a list marker outside a list stopped the rest of the
-  line from being drawn.
+- `display-message` to a client whose status line is off stopped debug builds
+  of the server.
+- Erasing the screen above the cursor (`ESC [ 1 J`) in a pane in copy mode that
+  had a sixel image made the server crash.
+- A line feed at the bottom of a scroll region that is not the whole pane, once
+  the pane had history, made the server crash or moved the wrong lines into the
+  history.
+- A click on the column after a window in the status line selected that window.
+  Ranges now end where their text ends, as in tmux 3.8.
+- `#[list=focus]` or a list marker outside a list stopped the rest of the line
+  from being drawn.
 - A `NAME=value` line in a configuration file made the server crash when it
   started the first pane. This came with 0.3.0 and broke configurations and
   themes that set variables this way.
 - A negative or very large precision in the `e` format modifier, as in
-  `#{e|+|f|-3:1,2}`, made the server crash. The precision is now limited to
-  100 either way as in tmux 3.8, and a negative one prints six digits.
-- A very large or very negative width in the `=` and `p` format modifiers
-  made the server crash or hang building a huge string. Widths beyond 10000
-  either way are now ignored, as in tmux 3.8.
+  `#{e|+|f|-3:1,2}`, made the server crash. The precision is now limited to 100
+  either way as in tmux 3.8, and a negative one prints six digits.
+- A very large or very negative width in the `=` and `p` format modifiers made
+  the server crash or hang building a huge string. Widths beyond 10000 either
+  way are now ignored, as in tmux 3.8.
 - The `b` format modifier (basename) made the server crash on an empty value,
   on `/` and on a path ending in `..`. It now gives what POSIX basename gives.
-- A negative width in the `p` format modifier wrote past the end of its
-  buffer and padded by the whole width. It now pads up to the width.
+- A negative width in the `p` format modifier wrote past the end of its buffer
+  and padded by the whole width. It now pads up to the width.
 - `#{s/^/x/:...}` dropped the first character of the value, and an empty
   pattern in `s` inserted the replacement between every character. Both now
   behave as in tmux 3.8, as does a backslash at the end of the replacement.
@@ -156,8 +160,8 @@
   `config_files` no longer ends with a comma, `history_bytes` and
   `history_all_bytes` give the sizes tmux 3.8 gives, and `#{C:...}` gives 0
   instead of the pane height when nothing matches.
-- `pane_tabs` and other format variables built from a list could print
-  bytes from after the value.
+- `pane_tabs` and other format variables built from a list could print bytes
+  from after the value.
 
 ## 0.3.0 (2026-11-26)
 
