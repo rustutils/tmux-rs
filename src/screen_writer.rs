@@ -262,6 +262,10 @@ pub trait WriterSink {
     /// synchronized output held drawing back. A pane keeps them for the
     /// end of the mode, without a pane nothing is kept.
     fn mark_dirty(&mut self, y: u32, ny: u32, sy: u32);
+    /// The pane's program ended synchronized output: stops the pane's
+    /// timer and, when the mode was on (`on`), returns the rows marked
+    /// dirty, in order. None when there are none or without a pane.
+    fn sync_end(&mut self, on: bool, sy: u32) -> Option<Vec<u32>>;
     /// Everything that shows the screen must be drawn again: the pane, or
     /// what a popup or mode asks for (`tty_ctx`'s redraw callback).
     fn full_redraw(&mut self, pos: &TtyPos, s: &screen);
@@ -428,6 +432,36 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
                 self.redraw_line(&pos, y);
             }
         }
+    }
+
+    /// Ends synchronized output from the pane's own program (DECRST
+    /// 2026): what is collected is marked dirty first, then the mode
+    /// ends and the rows that changed are drawn. Nothing without a pane.
+    pub fn end_sync(&mut self) {
+        if !self.sink.has_pane() {
+            return;
+        }
+        let on = self.s.mode.intersects(mode_flag::MODE_SYNC);
+        if on {
+            self.collect_flush(false, "screen_write_end_sync");
+        }
+        self.s.mode.remove(mode_flag::MODE_SYNC);
+        if let Some(lines) = self.sink.sync_end(on, self.sy()) {
+            self.redraw_lines(&lines);
+            self.collect_end();
+            self.collect_flush(false, "screen_write_stop");
+        }
+    }
+
+    /// The screen.
+    pub fn screen(&self) -> &screen {
+        self.s
+    }
+
+    /// The screen, for what has no writer operation: tab stops, the
+    /// title and path, the cursor's style and colour, line flags.
+    pub fn screen_mut(&mut self) -> &mut screen {
+        self.s
     }
 
     /// The position for a terminal command, without starting the
@@ -1629,6 +1663,10 @@ pub(crate) mod testing {
 
         fn mark_dirty(&mut self, y: u32, ny: u32, sy: u32) {
             self.dirty.mark(y, ny, sy);
+        }
+
+        fn sync_end(&mut self, on: bool, sy: u32) -> Option<Vec<u32>> {
+            if on { self.dirty.take(sy) } else { None }
         }
 
         fn full_redraw(&mut self, _pos: &TtyPos, _s: &screen) {

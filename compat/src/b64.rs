@@ -33,6 +33,13 @@ pub unsafe fn b64_pton(src: *const u8, target: *mut u8, targsize: usize) -> i32 
     }
 }
 
+/// Decodes base64 from `src` into `dst` as [`b64_pton`] does, without the
+/// pointers. Returns the number of bytes stored, None when the input is
+/// not valid base64 or does not fit.
+pub fn b64_decode(src: &[u8], dst: &mut [u8]) -> Option<usize> {
+    pton(src, dst).ok()
+}
+
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const PAD: u8 = b'=';
 

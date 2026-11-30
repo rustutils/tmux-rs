@@ -1,0 +1,466 @@
+//! The string sequences: device control strings (DCS, for sixel images
+//! and passthrough), operating system commands (OSC, for titles, colours,
+//! hyperlinks and the clipboard), application program commands (APC,
+//! which some programs use for the title) and screen's rename sequence.
+
+use tmux_utf8::utf8_is_valid;
+
+use super::{InputConfig, InputEffect, InputHost, InputParser, osc_colour_reply};
+use crate::GridLineFlag;
+use crate::compat::b64::b64_decode;
+use crate::screen_writer::{ScreenWriter, WriterSink};
+
+/// C's strtol in base 10 at the start of `s`: spaces, an optional sign,
+/// then digits. Returns the number (0 without digits, and then nothing
+/// is consumed) and how many bytes it took.
+fn strtol(s: &[u8]) -> (i64, usize) {
+    let mut i = 0;
+    while i < s.len() && matches!(s[i], b' ' | b'\t'..=b'\r') {
+        i += 1;
+    }
+    let negative = match s.get(i) {
+        Some(b'-') => {
+            i += 1;
+            true
+        }
+        Some(b'+') => {
+            i += 1;
+            false
+        }
+        _ => false,
+    };
+    let start = i;
+    let mut n: i64 = 0;
+    while i < s.len() && s[i].is_ascii_digit() {
+        n = n.saturating_mul(10).saturating_add(i64::from(s[i] - b'0'));
+        i += 1;
+    }
+    if i == start {
+        return (0, 0);
+    }
+    (if negative { -n } else { n }, i)
+}
+
+/// C's strsep at a semicolon: the text up to the first semicolon, and
+/// what follows it (None when there is no semicolon).
+fn strsep(s: &[u8]) -> (&[u8], Option<&[u8]>) {
+    match s.iter().position(|&b| b == b';') {
+        Some(i) => (&s[..i], Some(&s[i + 1..])),
+        None => (s, None),
+    }
+}
+
+impl InputParser {
+    /// The end of a DCS string: a sixel image, or data for the
+    /// terminals when the pane allows passthrough.
+    pub(super) fn dcs_dispatch<S: WriterSink>(
+        &mut self,
+        cfg: &InputConfig,
+        w: &mut ScreenWriter<'_, S>,
+    ) {
+        if !cfg.has_pane {
+            return;
+        }
+        if self.discard {
+            log_debug!("input_dcs_dispatch: {} bytes (discard)", self.input.len());
+            return;
+        }
+
+        if cfg!(feature = "sixel") && self.input.first() == Some(&b'q') {
+            self.effects.push(InputEffect::Sixel {
+                data: self.input.clone(),
+                bg: self.cell.cell.bg as u32,
+            });
+        }
+
+        if cfg.allow_passthrough == 0 {
+            return;
+        }
+        log_debug!(
+            "input_dcs_dispatch: \"{}\"",
+            String::from_utf8_lossy(&self.input)
+        );
+        if let Some(data) = self.input.strip_prefix(b"tmux;") {
+            w.raw_string(data, cfg.allow_passthrough == 2);
+        }
+    }
+
+    /// The end of an OSC string: a number, then what it says.
+    pub(super) fn exit_osc<S: WriterSink, H: InputHost>(
+        &mut self,
+        cfg: &InputConfig,
+        w: &mut ScreenWriter<'_, S>,
+        host: &mut H,
+    ) {
+        if self.discard {
+            return;
+        }
+        if !self.input.first().is_some_and(u8::is_ascii_digit) {
+            return;
+        }
+        log_debug!(
+            "input_exit_osc: \"{}\" (end {})",
+            String::from_utf8_lossy(&self.input),
+            if self.input_end == super::InputEnd::St {
+                "ST"
+            } else {
+                "BEL"
+            }
+        );
+
+        // The handlers change the parser, so the string leaves it while
+        // they run.
+        let input = std::mem::take(&mut self.input);
+        let digits = input.iter().take_while(|b| b.is_ascii_digit()).count();
+        let option = input[..digits].iter().fold(0u32, |n, &d| {
+            n.saturating_mul(10).saturating_add(u32::from(d - b'0'))
+        });
+        let p = match input.get(digits) {
+            None => &input[digits..],
+            Some(b';') => &input[digits + 1..],
+            Some(_) => {
+                self.input = input;
+                return;
+            }
+        };
+
+        match option {
+            0 | 2 => {
+                if cfg.has_pane && cfg.allow_set_title && w.screen_mut().set_title(p) {
+                    self.effects.push(InputEffect::TitleChanged(p.to_vec()));
+                }
+            }
+            4 => self.osc_4(p, w, host),
+            7 => {
+                if utf8_is_valid(p) {
+                    w.screen_mut().set_path(p);
+                    if cfg.has_pane {
+                        self.effects.push(InputEffect::Redraw);
+                    }
+                }
+            }
+            8 => self.osc_8(p),
+            10 => self.osc_default_colour(true, p, cfg, w, host),
+            11 => self.osc_default_colour(false, p, cfg, w, host),
+            12 => self.osc_12(p, cfg, w, host),
+            52 => self.osc_52(p, cfg),
+            104 => self.osc_104(p, w, host),
+            110 => self.osc_reset_default_colour(true, p, w, host),
+            111 => self.osc_reset_default_colour(false, p, w, host),
+            112 => {
+                // No arguments allowed.
+                if p.is_empty() {
+                    w.screen_mut().ccolour = -1;
+                }
+            }
+            133 => self.osc_133(p, w),
+            _ => log_debug!("input_exit_osc: unknown '{option}'"),
+        }
+        self.input = input;
+    }
+
+    /// The end of an APC string, which is taken as a title.
+    pub(super) fn exit_apc<S: WriterSink>(
+        &mut self,
+        cfg: &InputConfig,
+        w: &mut ScreenWriter<'_, S>,
+    ) {
+        if self.discard {
+            return;
+        }
+        log_debug!(
+            "input_exit_apc: \"{}\"",
+            String::from_utf8_lossy(&self.input)
+        );
+
+        if w.screen_mut().set_title(&self.input) && cfg.has_pane {
+            self.effects
+                .push(InputEffect::TitleChanged(self.input.clone()));
+        }
+    }
+
+    /// The end of screen's rename sequence (ESC k name ST).
+    pub(super) fn exit_rename(&mut self, cfg: &InputConfig) {
+        if !cfg.has_pane || self.discard || !cfg.allow_rename {
+            return;
+        }
+        log_debug!(
+            "input_exit_rename: \"{}\"",
+            String::from_utf8_lossy(&self.input)
+        );
+
+        if !utf8_is_valid(&self.input) {
+            return;
+        }
+        self.effects.push(InputEffect::Rename(self.input.clone()));
+    }
+
+    /// OSC 4: sets palette entries and asks for them, as `index;colour`
+    /// pairs.
+    fn osc_4<S: WriterSink, H: InputHost>(
+        &mut self,
+        p: &[u8],
+        w: &mut ScreenWriter<'_, S>,
+        host: &mut H,
+    ) {
+        let (mut bad, mut redraw) = (false, false);
+
+        let mut s = Some(p);
+        while let Some(cur) = s
+            && !cur.is_empty()
+        {
+            let (idx, used) = strtol(cur);
+            if cur.get(used) != Some(&b';') {
+                bad = true;
+                break;
+            }
+            if !(0..256).contains(&idx) {
+                bad = true;
+                break;
+            }
+            let idx = idx as i32;
+
+            let (colour, next) = strsep(&cur[used + 1..]);
+            if colour == b"?" {
+                let c = host.palette_get(idx);
+                if let Some(reply) = osc_colour_reply(4, c, self.input_end) {
+                    self.effects.push(InputEffect::Reply(reply));
+                }
+                // C goes on from the question mark here, which is no
+                // index, so a query ends the sequence.
+                bad = true;
+                break;
+            }
+            let c = host.parse_colour(colour);
+            if c == -1 {
+                s = next;
+                continue;
+            }
+            if host.palette_set(idx, c) {
+                redraw = true;
+            }
+            s = next;
+        }
+        if bad {
+            log_debug!("bad OSC 4: {}", String::from_utf8_lossy(p));
+        }
+        if redraw {
+            w.full_redraw();
+        }
+    }
+
+    /// OSC 8: a hyperlink for the cells that follow, or its end.
+    fn osc_8(&mut self, p: &[u8]) {
+        let mut id: Option<&[u8]> = None;
+
+        // Parameters up to the first semicolon, separated by colons.
+        let mut start = 0;
+        let uri = loop {
+            let Some(len) = p[start..].iter().position(|&b| b == b':' || b == b';') else {
+                log_debug!("bad OSC 8 {}", String::from_utf8_lossy(p));
+                return;
+            };
+            let end = start + len;
+            if len >= 4 && p[start..].starts_with(b"id=") {
+                if id.is_some() {
+                    log_debug!("bad OSC 8 {}", String::from_utf8_lossy(p));
+                    return;
+                }
+                id = Some(&p[start + 3..end]);
+            }
+
+            // The first ; is the end of parameters and start of the URI.
+            if p[end] == b';' {
+                break &p[end + 1..];
+            }
+            start = end + 1;
+        };
+
+        if uri.is_empty() {
+            self.cell.cell.link = 0;
+            return;
+        }
+        self.effects.push(InputEffect::Hyperlink {
+            uri: uri.to_vec(),
+            id: id.map(<[u8]>::to_vec),
+        });
+    }
+
+    /// OSC 10 and 11: sets the default foreground (`fg`) or background
+    /// colour, or asks for it.
+    fn osc_default_colour<S: WriterSink, H: InputHost>(
+        &mut self,
+        fg: bool,
+        p: &[u8],
+        cfg: &InputConfig,
+        w: &mut ScreenWriter<'_, S>,
+        host: &mut H,
+    ) {
+        if p == b"?" {
+            if cfg.has_pane {
+                self.effects.push(InputEffect::DefaultColourQuery {
+                    fg,
+                    end: self.input_end,
+                });
+            }
+            return;
+        }
+
+        let c = host.parse_colour(p);
+        if c == -1 {
+            log_debug!(
+                "bad OSC {}: {}",
+                if fg { 10 } else { 11 },
+                String::from_utf8_lossy(p)
+            );
+            return;
+        }
+        if host.set_default_colour(fg, c) {
+            w.full_redraw();
+        }
+    }
+
+    /// OSC 110 and 111: the default foreground (`fg`) or background
+    /// colour is the terminal's own again. No arguments allowed.
+    fn osc_reset_default_colour<S: WriterSink, H: InputHost>(
+        &self,
+        fg: bool,
+        p: &[u8],
+        w: &mut ScreenWriter<'_, S>,
+        host: &mut H,
+    ) {
+        if p.is_empty() && host.set_default_colour(fg, 8) {
+            w.full_redraw();
+        }
+    }
+
+    /// OSC 12: sets the cursor colour or asks for it.
+    fn osc_12<S: WriterSink, H: InputHost>(
+        &mut self,
+        p: &[u8],
+        cfg: &InputConfig,
+        w: &mut ScreenWriter<'_, S>,
+        host: &mut H,
+    ) {
+        if p == b"?" {
+            if cfg.has_pane {
+                let s = w.screen();
+                let c = if s.ccolour == -1 {
+                    s.default_ccolour
+                } else {
+                    s.ccolour
+                };
+                if let Some(reply) = osc_colour_reply(12, c, self.input_end) {
+                    self.effects.push(InputEffect::Reply(reply));
+                }
+            }
+            return;
+        }
+
+        let c = host.parse_colour(p);
+        if c == -1 {
+            log_debug!("bad OSC 12: {}", String::from_utf8_lossy(p));
+            return;
+        }
+        w.screen_mut().ccolour = c;
+    }
+
+    /// OSC 52: sets the clipboard from base64 data or asks for it.
+    fn osc_52(&mut self, p: &[u8], cfg: &InputConfig) {
+        if !cfg.has_pane || cfg.set_clipboard != 2 {
+            return;
+        }
+
+        let Some(semicolon) = p.iter().position(|&b| b == b';') else {
+            return;
+        };
+        let end = &p[semicolon + 1..];
+        if end.is_empty() {
+            return;
+        }
+        log_debug!("input_osc_52: {}", String::from_utf8_lossy(end));
+
+        // Which clipboards: each known letter once.
+        let mut clip = Vec::new();
+        for &b in &p[..semicolon] {
+            if b"cpqs01234567".contains(&b) && !clip.contains(&b) {
+                clip.push(b);
+            }
+        }
+
+        if end == b"?" {
+            self.effects.push(InputEffect::ClipboardQuery {
+                end: self.input_end,
+            });
+            return;
+        }
+
+        let len = (end.len() / 4) * 3;
+        if len == 0 {
+            return;
+        }
+        let mut data = vec![0; len];
+        let Some(outlen) = b64_decode(end, &mut data) else {
+            return;
+        };
+        data.truncate(outlen);
+        self.effects.push(InputEffect::SetClipboard { clip, data });
+    }
+
+    /// OSC 104: forgets palette entries, all of them without arguments.
+    fn osc_104<S: WriterSink, H: InputHost>(
+        &self,
+        p: &[u8],
+        w: &mut ScreenWriter<'_, S>,
+        host: &mut H,
+    ) {
+        if p.is_empty() {
+            host.palette_clear();
+            w.full_redraw();
+            return;
+        }
+
+        let (mut bad, mut redraw) = (false, false);
+        let mut s = p;
+        while !s.is_empty() {
+            let (idx, used) = strtol(s);
+            s = &s[used..];
+            if !s.is_empty() && s[0] != b';' {
+                bad = true;
+                break;
+            }
+            if !(0..256).contains(&idx) {
+                bad = true;
+                break;
+            }
+            if host.palette_set(idx as i32, -1) {
+                redraw = true;
+            }
+            if s.first() == Some(&b';') {
+                s = &s[1..];
+            }
+        }
+        if bad {
+            log_debug!("bad OSC 104: {}", String::from_utf8_lossy(p));
+        }
+        if redraw {
+            w.full_redraw();
+        }
+    }
+
+    /// OSC 133: marks the line of the cursor as the start of a prompt
+    /// (A) or of a command's output (C).
+    fn osc_133<S: WriterSink>(&self, p: &[u8], w: &mut ScreenWriter<'_, S>) {
+        let s = w.screen_mut();
+        let line = s.cy + s.grid.hsize;
+        if line > s.grid.hsize + s.grid.sy - 1 {
+            return;
+        }
+        let gl = s.grid.get_line(line);
+        match p.first() {
+            Some(b'A') => gl.flags |= GridLineFlag::START_PROMPT,
+            Some(b'C') => gl.flags |= GridLineFlag::START_OUTPUT,
+            _ => (),
+        }
+    }
+}

@@ -336,8 +336,7 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
                 }
                 window_pane_reset_mode_all(wp0);
                 screen_reinit(&raw mut (*wp0).term.base);
-                input_free((*wp0).term.ictx);
-                (*wp0).term.ictx = null_mut();
+                input_free_pane(wp0);
                 new_wp = wp0;
                 (*new_wp).flags &=
                     !(window_pane_flags::PANE_STATUSREADY | window_pane_flags::PANE_STATUSDRAWN);

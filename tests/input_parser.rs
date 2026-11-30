@@ -60,7 +60,11 @@ struct Outcome {
 /// `setup` commands.
 fn outcome(bin: &Path, setup: &[&[&str]], input: &[u8]) -> Outcome {
     let dir = tempfile::tempdir().expect("temp dir");
-    let (file, out, go) = (dir.path().join("input"), dir.path().join("out"), dir.path().join("go"));
+    let (file, out, go) = (
+        dir.path().join("input"),
+        dir.path().join("out"),
+        dir.path().join("go"),
+    );
     let mut data = input.to_vec();
     data.extend_from_slice(b"\x1b[5n");
     std::fs::write(&file, &data).expect("write input");
@@ -78,9 +82,12 @@ fn outcome(bin: &Path, setup: &[&[&str]], input: &[u8]) -> Outcome {
         .assert_success();
     h.wait_ready(T);
     // A fixed name, because the automatic one depends on timing.
-    for args in [&["set", "-g", "automatic-rename", "off"][..], &["set", "-g", "status", "off"]]
-        .iter()
-        .chain(setup)
+    for args in [
+        &["set", "-g", "automatic-rename", "off"][..],
+        &["set", "-g", "status", "off"],
+    ]
+    .iter()
+    .chain(setup)
     {
         h.cmd().args(*args).run().assert_success();
     }
@@ -289,7 +296,10 @@ fn the_palette_like_3_8() {
 /// The default colours are set, asked for and reset.
 #[test]
 fn the_default_colours_like_3_8() {
-    like_3_8(&[], b"\x1b]10;#112233\x07\x1b]11;#445566\x1b\\\x1b]10;?\x07\x1b]11;?\x1b\\x");
+    like_3_8(
+        &[],
+        b"\x1b]10;#112233\x07\x1b]11;#445566\x1b\\\x1b]10;?\x07\x1b]11;?\x1b\\x",
+    );
     like_3_8(&[], b"\x1b]10;#112233\x07\x1b]11;#445566\x07\x1b]110\x07\x1b]111\x07\x1b]10;?\x07\x1b]11;?\x07x");
     like_3_8(&[], b"\x1b]10;nonsense\x07\x1b]110;x\x07x");
 }
@@ -382,7 +392,10 @@ fn control_lines(bin: &Path, input: &[u8]) -> Vec<String> {
         .run()
         .assert_success();
     h.wait_ready(T);
-    for args in [["set", "-g", "automatic-rename", "off"], ["set", "-g", "allow-rename", "on"]] {
+    for args in [
+        ["set", "-g", "automatic-rename", "off"],
+        ["set", "-g", "allow-rename", "on"],
+    ] {
         h.cmd().args(args).run().assert_success();
     }
     let control = Control::attach(bin, &h);

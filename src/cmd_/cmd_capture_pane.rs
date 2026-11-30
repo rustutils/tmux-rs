@@ -69,13 +69,9 @@ unsafe fn cmd_capture_pane_pending(
     let mut tmp: [u8; 5] = [0; 5];
 
     unsafe {
-        let pending = input_pending((*wp).term.ictx);
-        if pending.is_null() {
-            return xstrdup(c!("")).as_ptr();
-        }
-
-        let line = EVBUFFER_DATA(pending);
-        let linelen = EVBUFFER_LENGTH(pending);
+        let pending = input_pending(wp);
+        let line = pending.as_ptr();
+        let linelen = pending.len();
 
         let mut buf = xstrdup(c!("")).as_ptr();
         if args_has(args, 'C') {

@@ -1396,6 +1396,11 @@ pub unsafe fn window_pane_create(
         (*wp).resize_queue = Vec::new();
         std::ptr::write(&raw mut (*wp).resize_timer, None);
         std::ptr::write(&raw mut (*wp).sync_timer, None);
+        std::ptr::write(&raw mut (*wp).input_timer, None);
+        std::ptr::write(
+            &raw mut (*wp).term.parser,
+            crate::input_parser::InputParser::new(),
+        );
         std::ptr::write(
             &raw mut (*wp).term.sync_dirty,
             crate::pane_terminal::SyncDirty::default(),
@@ -1443,9 +1448,7 @@ unsafe fn window_pane_destroy(wp: *mut window_pane) {
             (*wp).event_write = None;
             close((*wp).fd);
         }
-        if !(*wp).term.ictx.is_null() {
-            input_free((*wp).term.ictx);
-        }
+        input_free_pane(wp);
 
         screen_free(&raw mut (*wp).status_screen);
 
@@ -1459,6 +1462,7 @@ unsafe fn window_pane_destroy(wp: *mut window_pane) {
 
         (*wp).resize_timer = None;
         (*wp).sync_timer = None;
+        (*wp).input_timer = None;
         (*wp).resize_queue.clear();
 
         (*(&raw mut ALL_WINDOW_PANES)).remove(&(*wp).id);
@@ -1607,7 +1611,7 @@ pub unsafe fn window_pane_set_event(wp: *mut window_pane) {
     unsafe {
         setblocking((*wp).fd, 0);
 
-        (*wp).term.ictx = input_init(wp, &raw mut (*wp).event_output, &raw mut (*wp).term.palette);
+        input_init_pane(wp);
 
         // Arm read. Write is armed on demand.
         window_pane_arm_read(wp);

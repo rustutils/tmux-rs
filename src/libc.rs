@@ -79,10 +79,6 @@ pub unsafe fn strspn(cs: *const u8, ct: *const u8) -> usize {
     unsafe { ::libc::strspn(cs.cast(), ct.cast()) }
 }
 
-pub unsafe fn strpbrk(cs: *const u8, ct: *const u8) -> *mut u8 {
-    unsafe { ::libc::strpbrk(cs.cast(), ct.cast()).cast() }
-}
-
 pub unsafe fn strcspn(cs: *const u8, ct: *const u8) -> usize {
     unsafe { ::libc::strcspn(cs.cast(), ct.cast()) }
 }

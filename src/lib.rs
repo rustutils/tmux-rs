@@ -293,17 +293,6 @@ const unsafe fn ptr_to_ref<'a, T>(value: *const T) -> Option<&'a T> {
     unsafe { if value.is_null() { None } else { Some(&*value) } }
 }
 
-#[inline]
-const unsafe fn ptr_to_mut_ref<'a, T>(value: *mut T) -> Option<&'a mut T> {
-    unsafe {
-        if value.is_null() {
-            None
-        } else {
-            Some(&mut *value)
-        }
-    }
-}
-
 // discriminant structs
 
 /// Minimum layout cell size, NOT including border lines.
@@ -1194,6 +1183,9 @@ struct window_pane {
     /// Ends synchronized output (`MODE_SYNC`) a second after the
     /// program turned it on.
     sync_timer: Option<TimerHandle>,
+    /// Gives up on a string (OSC, DCS, APC) the program has not ended
+    /// after five seconds, and resets the parser.
+    input_timer: Option<TimerHandle>,
 
     /// Counts the reads of the pane's output that reached the parser
     /// (`pane_output_generation`).
@@ -2717,31 +2709,6 @@ macro_rules! function_name {
     }};
 }
 pub(crate) use function_name;
-
-const fn concat_array<const N: usize, const M: usize, const O: usize, T: Copy>(
-    a1: [T; N],
-    a2: [T; M],
-) -> [T; O] {
-    let mut out: [MaybeUninit<T>; O] = [MaybeUninit::uninit(); O];
-
-    let mut i: usize = 0;
-    while i < a1.len() {
-        out[i].write(a1[i]);
-        i += 1;
-    }
-    while i < a1.len() + a2.len() {
-        out[i].write(a2[i - a1.len()]);
-        i += 1;
-    }
-
-    assert!(a1.len() + a2.len() == out.len());
-    assert!(i == out.len());
-
-    // SAFETY: the asserts above show that all O elements were written.
-    unsafe { std::mem::transmute_copy(&out) }
-    // TODO once stabilized switch to:
-    // unsafe { MaybeUninit::array_assume_init(out) }
-}
 
 pub(crate) fn i32_to_ordering(value: i32) -> std::cmp::Ordering {
     match value {

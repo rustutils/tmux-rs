@@ -216,89 +216,93 @@ impl screen {
     }
 }
 
+impl screen {
+    /// Sets the cursor style from a DECSCUSR parameter (0 to 6), with
+    /// the blinking mode that belongs to it. Other values do nothing.
+    pub fn set_cursor_style(&mut self, style: u32) {
+        cursor_style(style, &mut self.cstyle, &mut self.mode);
+    }
+
+    /// Sets the title. Returns false, leaving it as it is, when `title`
+    /// is not printable UTF-8.
+    pub fn set_title(&mut self, title: &[u8]) -> bool {
+        if !tmux_utf8::utf8_is_valid(title) {
+            return false;
+        }
+        // Valid titles have no control characters, so no NUL.
+        self.title = CString::new(title).unwrap_or_default();
+        true
+    }
+
+    /// Sets the path, with control characters made visible.
+    pub fn set_path(&mut self, path: &[u8]) {
+        let vis = utf8_stravis_(
+            path,
+            vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE | vis_flags::VIS_TAB | vis_flags::VIS_NL,
+        );
+        self.path = Some(CString::new(vis).unwrap_or_default());
+    }
+
+    /// Pushes the title onto the title stack.
+    pub fn push_title(&mut self) {
+        // The front is the top of the stack.
+        self.titles.insert(0, self.title.clone());
+    }
+
+    /// Pops the top of the title stack into the title. Nothing happens
+    /// when the stack is empty.
+    pub fn pop_title(&mut self) {
+        if !self.titles.is_empty() {
+            let text = self.titles.remove(0);
+            self.set_title(text.as_bytes());
+        }
+    }
+}
+
+/// The cursor style and blinking mode of a DECSCUSR parameter.
+pub fn cursor_style(style: u32, cstyle: &mut screen_cursor_style, mode: &mut mode_flag) {
+    match style {
+        0 => *cstyle = screen_cursor_style::SCREEN_CURSOR_DEFAULT,
+        1 => {
+            *cstyle = screen_cursor_style::SCREEN_CURSOR_BLOCK;
+            *mode |= mode_flag::MODE_CURSOR_BLINKING;
+        }
+        2 => {
+            *cstyle = screen_cursor_style::SCREEN_CURSOR_BLOCK;
+            *mode &= !mode_flag::MODE_CURSOR_BLINKING;
+        }
+        3 => {
+            *cstyle = screen_cursor_style::SCREEN_CURSOR_UNDERLINE;
+            *mode |= mode_flag::MODE_CURSOR_BLINKING;
+        }
+        4 => {
+            *cstyle = screen_cursor_style::SCREEN_CURSOR_UNDERLINE;
+            *mode &= !mode_flag::MODE_CURSOR_BLINKING;
+        }
+        5 => {
+            *cstyle = screen_cursor_style::SCREEN_CURSOR_BAR;
+            *mode |= mode_flag::MODE_CURSOR_BLINKING;
+        }
+        6 => {
+            *cstyle = screen_cursor_style::SCREEN_CURSOR_BAR;
+            *mode &= !mode_flag::MODE_CURSOR_BLINKING;
+        }
+        _ => (),
+    }
+}
+
 /// Set screen cursor style and mode.
 pub unsafe fn screen_set_cursor_style(
     style: u32,
     cstyle: *mut screen_cursor_style,
     mode: *mut mode_flag,
 ) {
-    unsafe {
-        match style {
-            0 => *cstyle = screen_cursor_style::SCREEN_CURSOR_DEFAULT,
-            1 => {
-                *cstyle = screen_cursor_style::SCREEN_CURSOR_BLOCK;
-                *mode |= mode_flag::MODE_CURSOR_BLINKING;
-            }
-            2 => {
-                *cstyle = screen_cursor_style::SCREEN_CURSOR_BLOCK;
-                *mode &= !mode_flag::MODE_CURSOR_BLINKING;
-            }
-            3 => {
-                *cstyle = screen_cursor_style::SCREEN_CURSOR_UNDERLINE;
-                *mode |= mode_flag::MODE_CURSOR_BLINKING;
-            }
-            4 => {
-                *cstyle = screen_cursor_style::SCREEN_CURSOR_UNDERLINE;
-                *mode &= !mode_flag::MODE_CURSOR_BLINKING;
-            }
-            5 => {
-                *cstyle = screen_cursor_style::SCREEN_CURSOR_BAR;
-                *mode |= mode_flag::MODE_CURSOR_BLINKING;
-            }
-            6 => {
-                *cstyle = screen_cursor_style::SCREEN_CURSOR_BAR;
-                *mode &= !mode_flag::MODE_CURSOR_BLINKING;
-            }
-            _ => (),
-        }
-    }
-}
-
-/// Set screen cursor colour.
-pub unsafe fn screen_set_cursor_colour(s: *mut screen, colour: c_int) {
-    unsafe {
-        (*s).ccolour = colour;
-    }
+    unsafe { cursor_style(style, &mut *cstyle, &mut *mode) }
 }
 
 /// Set screen title.
 pub unsafe fn screen_set_title(s: *mut screen, title: *const u8) -> c_int {
-    unsafe {
-        if !utf8_isvalid(title) {
-            return 0;
-        }
-        CStr::from_ptr(title.cast()).clone_into(&mut (*s).title);
-        1
-    }
-}
-
-/// Set screen path.
-pub unsafe fn screen_set_path(s: *mut screen, path: *const u8) {
-    unsafe {
-        let vis = utf8_stravis_(
-            CStr::from_ptr(path.cast()).to_bytes(),
-            vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE | vis_flags::VIS_TAB | vis_flags::VIS_NL,
-        );
-        (*s).path = Some(CString::new(vis).unwrap_or_default());
-    }
-}
-
-/// Push the current title onto the stack.
-pub unsafe fn screen_push_title(s: *mut screen) {
-    unsafe {
-        // Push to front (index 0 = top of stack)
-        (*s).titles.insert(0, (*s).title.clone());
-    }
-}
-
-/// Pop a title from the stack and set it as the screen title. If the stack is empty, do nothing.
-pub unsafe fn screen_pop_title(s: *mut screen) {
-    unsafe {
-        if !(*s).titles.is_empty() {
-            let text = (*s).titles.remove(0);
-            screen_set_title(s, text.as_ptr().cast::<u8>());
-        }
-    }
+    unsafe { (*s).set_title(CStr::from_ptr(title.cast()).to_bytes()) as c_int }
 }
 
 /// Resize screen with options.
@@ -997,7 +1001,7 @@ pub(crate) mod tests {
             let s = make_screen(80, 24);
 
             screen_set_title(s, c"base".as_ptr().cast());
-            screen_push_title(s);
+            (*s).push_title();
             screen_set_title(s, c"overlay".as_ptr().cast());
 
             // Current title is "overlay".
@@ -1005,7 +1009,7 @@ pub(crate) mod tests {
             assert_eq!(title.to_str().unwrap(), "overlay");
 
             // Pop restores "base".
-            screen_pop_title(s);
+            (*s).pop_title();
             let title = &(*s).title;
             assert_eq!(title.to_str().unwrap(), "base");
 
@@ -1018,7 +1022,7 @@ pub(crate) mod tests {
         unsafe {
             let s = make_screen(80, 24);
             screen_set_title(s, c"keep".as_ptr().cast());
-            screen_pop_title(s); // No stack, so this should be a no-op.
+            (*s).pop_title(); // No stack, so this should be a no-op.
             let title = &(*s).title;
             assert_eq!(title.to_str().unwrap(), "keep");
             destroy_screen(s);
@@ -1031,18 +1035,18 @@ pub(crate) mod tests {
             let s = make_screen(80, 24);
 
             screen_set_title(s, c"A".as_ptr().cast());
-            screen_push_title(s);
+            (*s).push_title();
             screen_set_title(s, c"B".as_ptr().cast());
-            screen_push_title(s);
+            (*s).push_title();
             screen_set_title(s, c"C".as_ptr().cast());
 
             // Pop C → B
-            screen_pop_title(s);
+            (*s).pop_title();
             let title = &(*s).title;
             assert_eq!(title.to_str().unwrap(), "B");
 
             // Pop B → A
-            screen_pop_title(s);
+            (*s).pop_title();
             let title = &(*s).title;
             assert_eq!(title.to_str().unwrap(), "A");
 

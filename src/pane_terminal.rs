@@ -5,17 +5,16 @@
 //!
 //! [`PaneTerminal`] is the state the pane's program changes through the
 //! parser and the writer: the base screen, the palette (OSC 4, 10, 11)
-//! and the parser, which holds the writer's state between writes. The
-//! parser is still the C-shaped `input_ctx` behind a pointer, with the
-//! safe [`crate::input_parser::InputParser`] inside it, until F6c makes it
-//! a safe object owned here by value. [`PaneView`] is the split borrow of one
+//! and the parser ([`InputParser`]), which it owns. [`PaneView`] is the
+//! split borrow of one
 //! pane: the terminal mutably, the geometry as a value, the flags
 //! mutably. It is built from `&mut window_pane` by destructuring, so the
 //! compiler checks that the parts do not overlap.
 
 #![forbid(unsafe_code)]
 
-use crate::{colour_palette, input_ctx, mode_flag, screen, window_pane, window_pane_flags};
+use crate::input_parser::InputParser;
+use crate::{colour_palette, mode_flag, screen, window_pane, window_pane_flags};
 
 /// What the pane's program changes.
 pub struct PaneTerminal {
@@ -23,10 +22,9 @@ pub struct PaneTerminal {
     pub base: screen,
     /// The colours the program set.
     pub palette: colour_palette,
-    /// The pane's input parser (`input_init`, freed with `input_free`), and
-    /// with it the writer state of the pane's output. Null before the
-    /// pane's program starts.
-    pub ictx: *mut input_ctx,
+    /// The parser of the program's output. A new one when a program
+    /// starts (`input_init_pane`).
+    pub parser: InputParser,
     /// The lines changed while synchronized output (`MODE_SYNC`) held
     /// drawing back.
     pub sync_dirty: SyncDirty,

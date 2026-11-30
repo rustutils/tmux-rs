@@ -103,7 +103,7 @@
 14 src/hyperlinks_.rs
 12 src/image_.rs
 32 src/image_sixel.rs
-164 src/input.rs
+63 src/input.rs
 17 src/input_keys.rs
 29 src/job_/mod.rs
 10 src/key_bindings/mod.rs
@@ -111,8 +111,8 @@
 78 src/layout.rs
 16 src/layout_custom.rs
 26 src/layout_set.rs
-60 src/lib.rs
-82 src/libc.rs
+57 src/lib.rs
+80 src/libc.rs
 11 src/main.rs
 23 src/menu_.rs
 2 src/message_log/mod.rs
@@ -129,9 +129,9 @@
 32 src/prompt_draw.rs
 12 src/prompt_history/mod.rs
 21 src/resize.rs
-73 src/screen_.rs
+65 src/screen_.rs
 38 src/screen_redraw.rs
-125 src/screen_write.rs
+96 src/screen_write.rs
 38 src/server.rs
 19 src/server_acl/mod.rs
 130 src/server_client.rs

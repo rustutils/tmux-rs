@@ -21,7 +21,6 @@ use crate::screen_writer::{
 };
 use crate::*;
 
-
 /// Offset timer callback: updates window scroll offset for all TTYs.
 unsafe fn screen_write_offset_timer_fire(wid: WindowId) {
     unsafe {
@@ -332,6 +331,28 @@ impl WriterSink for CtxSink {
         }
     }
 
+    fn sync_end(&mut self, on: bool, sy: u32) -> Option<Vec<u32>> {
+        let wp = self.pane();
+        if wp.is_null() {
+            return None;
+        }
+        // SAFETY: the pane is registered. Its timer and dirty lines are
+        // next to the screen the writer holds, not part of it.
+        unsafe {
+            (*wp).sync_timer = None;
+            if !on {
+                return None;
+            }
+            let lines = (*wp).term.sync_dirty.take(sy);
+            log_debug!(
+                "screen_write_stop_sync: %{} stopped sync mode, {} dirty lines",
+                (*wp).id,
+                lines.as_ref().map_or(0, Vec::len)
+            );
+            lines
+        }
+    }
+
     fn full_redraw(&mut self, pos: &TtyPos, s: &screen) {
         // SAFETY: as in sync_start. The callback is the pane's or the one
         // the popup or mode set with its argument.
@@ -472,7 +493,6 @@ pub(crate) unsafe fn with_writer<R>(
     }
 }
 
-
 /// Do a full redraw.
 unsafe fn screen_write_redraw_cb(ttyctx: *const tty_ctx) {
     unsafe {
@@ -539,7 +559,6 @@ unsafe fn screen_write_set_client_cb(ttyctx: *mut tty_ctx, c: *mut client) -> i3
         1
     }
 }
-
 
 /// Make write list.
 pub unsafe fn screen_write_make_list(s: *mut screen) {
@@ -617,8 +636,6 @@ pub unsafe fn screen_write_stop(ctx: *mut screen_write_ctx) {
     }
 }
 
-
-
 macro_rules! screen_write_strlen {
    ($fmt:literal $(, $args:expr)* $(,)?) => {
         crate::screen_write::screen_write_strlen_(format_args!($fmt $(, $args)*))
@@ -632,7 +649,6 @@ macro_rules! screen_write_text {
     };
 }
 pub(crate) use screen_write_text;
-
 
 /// Write simple string (no maximum length).
 macro_rules! screen_write_puts {
@@ -657,55 +673,6 @@ macro_rules! screen_write_vnputs {
 }
 pub(crate) use screen_write_vnputs;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 // The operations of the safe writer (screen_writer.rs), under their C
 // names for the C-shaped callers. Each builds a writer for the call.
 
@@ -725,11 +692,6 @@ pub unsafe fn screen_write_linefeed(ctx: *mut screen_write_ctx, wrapped: bool, b
     unsafe { with_writer(ctx, |w| w.linefeed(wrapped, bg)) }
 }
 
-/// Scroll up.
-pub unsafe fn screen_write_scrollup(ctx: *mut screen_write_ctx, lines: u32, bg: u32) {
-    unsafe { with_writer(ctx, |w| w.scroll_up(lines, bg)) }
-}
-
 /// Carriage return (cursor to start of line).
 #[expect(
     clippy::redundant_closure_for_method_calls,
@@ -744,45 +706,9 @@ pub unsafe fn screen_write_clearscreen(ctx: *mut screen_write_ctx, bg: u32) {
     unsafe { with_writer(ctx, |w| w.clear_screen(bg)) }
 }
 
-
-
-
-/// Finish and store collected cells.
-#[expect(
-    clippy::redundant_closure_for_method_calls,
-    reason = "the method needs one writer lifetime, the closure takes any"
-)]
-pub unsafe fn screen_write_collect_end(ctx: *mut screen_write_ctx) {
-    unsafe { with_writer(ctx, |w| w.collect_end()) }
-}
-
-/// Write cell data, collecting if necessary.
-pub unsafe fn screen_write_collect_add(ctx: *mut screen_write_ctx, gc: *const GridCell) {
-    unsafe { with_writer(ctx, |w| w.collect_add(&*gc)) }
-}
-
 /// Write cell data.
 pub unsafe fn screen_write_cell(ctx: *mut screen_write_ctx, gc: *const GridCell) {
     unsafe { with_writer(ctx, |w| w.cell(&*gc)) }
-}
-
-/// VT100 alignment test.
-#[expect(
-    clippy::redundant_closure_for_method_calls,
-    reason = "the method needs one writer lifetime, the closure takes any"
-)]
-pub unsafe fn screen_write_alignmenttest(ctx: *mut screen_write_ctx) {
-    unsafe { with_writer(ctx, |w| w.alignment_test()) }
-}
-
-/// Insert nx characters.
-pub unsafe fn screen_write_insertcharacter(ctx: *mut screen_write_ctx, nx: u32, bg: u32) {
-    unsafe { with_writer(ctx, |w| w.insert_character(nx, bg)) }
-}
-
-/// Delete nx characters.
-pub unsafe fn screen_write_deletecharacter(ctx: *mut screen_write_ctx, nx: u32, bg: u32) {
-    unsafe { with_writer(ctx, |w| w.delete_character(nx, bg)) }
 }
 
 /// Clear nx characters.
@@ -800,48 +726,9 @@ pub unsafe fn screen_write_deleteline(ctx: *mut screen_write_ctx, ny: u32, bg: u
     unsafe { with_writer(ctx, |w| w.delete_line(ny, bg)) }
 }
 
-/// Reverse index (up with scroll).
-pub unsafe fn screen_write_reverseindex(ctx: *mut screen_write_ctx, bg: u32) {
-    unsafe { with_writer(ctx, |w| w.reverse_index(bg)) }
-}
-
 /// Set scroll region.
 pub unsafe fn screen_write_scrollregion(ctx: *mut screen_write_ctx, rupper: u32, rlower: u32) {
     unsafe { with_writer(ctx, |w| w.scroll_region(rupper, rlower)) }
-}
-
-/// Scroll down.
-pub unsafe fn screen_write_scrolldown(ctx: *mut screen_write_ctx, lines: u32, bg: u32) {
-    unsafe { with_writer(ctx, |w| w.scroll_down(lines, bg)) }
-}
-
-/// Force a full redraw.
-#[expect(
-    clippy::redundant_closure_for_method_calls,
-    reason = "the method needs one writer lifetime, the closure takes any"
-)]
-pub unsafe fn screen_write_fullredraw(ctx: *mut screen_write_ctx) {
-    unsafe { with_writer(ctx, |w| w.full_redraw()) }
-}
-
-/// Set a mode.
-pub unsafe fn screen_write_mode_set(ctx: *mut screen_write_ctx, mode: mode_flag) {
-    unsafe { with_writer(ctx, |w| w.mode_set(mode)) }
-}
-
-/// Clear a mode.
-pub unsafe fn screen_write_mode_clear(ctx: *mut screen_write_ctx, mode: mode_flag) {
-    unsafe { with_writer(ctx, |w| w.mode_clear(mode)) }
-}
-
-/// Turn alternate screen on. `gc` may be null.
-pub unsafe fn screen_write_alternateon(ctx: *mut screen_write_ctx, gc: *mut GridCell, cursor: i32) {
-    unsafe { with_writer(ctx, |w| w.alternate(true, gc.as_mut(), cursor != 0)) }
-}
-
-/// Turn alternate screen off. `gc` may be null.
-pub unsafe fn screen_write_alternateoff(ctx: *mut screen_write_ctx, gc: *mut GridCell, cursor: i32) {
-    unsafe { with_writer(ctx, |w| w.alternate(false, gc.as_mut(), cursor != 0)) }
 }
 
 /// Reset screen state.
@@ -863,19 +750,6 @@ pub unsafe fn screen_write_setselection(
         let flags = CStr::from_ptr(flags.cast());
         let data = std::slice::from_raw_parts(str, len as usize);
         with_writer(ctx, |w| w.set_selection(flags, data));
-    }
-}
-
-/// Write unmodified string.
-pub unsafe fn screen_write_rawstring(
-    ctx: *mut screen_write_ctx,
-    str: *mut u8,
-    len: u32,
-    allow_invisible_panes: i32,
-) {
-    unsafe {
-        let data = std::slice::from_raw_parts(str, len as usize);
-        with_writer(ctx, |w| w.raw_string(data, allow_invisible_panes != 0));
     }
 }
 
@@ -1072,17 +946,3 @@ pub unsafe fn screen_write_stop_sync(wp: *mut window_pane) {
     }
 }
 
-/// Ends synchronized output from the pane's own writer (DECRST 2026):
-/// what is collected is marked dirty first.
-pub unsafe fn screen_write_end_sync(ctx: *mut screen_write_ctx) {
-    unsafe {
-        let wp = pane_ptr_from_id((*ctx).wp);
-        if wp.is_null() {
-            return;
-        }
-        if (*wp).term.base.mode.intersects(mode_flag::MODE_SYNC) {
-            with_writer(ctx, |w| w.collect_flush(false, "screen_write_end_sync"));
-        }
-        screen_write_stop_sync(wp);
-    }
-}

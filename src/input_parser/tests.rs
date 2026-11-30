@@ -1,0 +1,1427 @@
+//! Tests of the parser with a recording sink and host: bytes in, the
+//! screen and the effects out. They need no server and no globals.
+
+use super::csi::{CsiSlice, csi};
+use super::*;
+use crate::screen_writer::testing::{Rec, Recorder, cell, screen};
+use crate::screen_writer::{ScreenWriter, WriterState};
+use crate::{
+    COLOUR_FLAG_256, COLOUR_FLAG_RGB, GRID_ATTR_ALL_UNDERSCORE, GridLineFlag, colour_join_rgb,
+    screen as Screen,
+};
+
+/// A host with a palette of its own and a parser for `#rrggbb` and
+/// `rgb:rr/gg/bb` colours.
+#[derive(Default)]
+struct Host {
+    palette: std::collections::BTreeMap<i32, i32>,
+    fg: Option<i32>,
+    bg: Option<i32>,
+    /// Without a palette the default colours cannot be set.
+    no_palette: bool,
+}
+
+impl InputHost for Host {
+    fn palette_get(&mut self, n: i32) -> i32 {
+        self.palette.get(&n).copied().unwrap_or(-1)
+    }
+
+    fn palette_set(&mut self, n: i32, c: i32) -> bool {
+        if c == -1 {
+            self.palette.remove(&n).is_some()
+        } else {
+            self.palette.insert(n, c) != Some(c)
+        }
+    }
+
+    fn palette_clear(&mut self) {
+        self.palette.clear();
+        self.fg = None;
+        self.bg = None;
+    }
+
+    fn set_default_colour(&mut self, fg: bool, c: i32) -> bool {
+        if self.no_palette {
+            return false;
+        }
+        if fg {
+            self.fg = Some(c);
+        } else {
+            self.bg = Some(c);
+        }
+        true
+    }
+
+    fn parse_colour(&mut self, s: &[u8]) -> i32 {
+        let hex = |s: &[u8]| {
+            std::str::from_utf8(s)
+                .ok()
+                .and_then(|s| u8::from_str_radix(s, 16).ok())
+        };
+        let parts: Option<Vec<u8>> = if let Some(rest) = s.strip_prefix(b"#")
+            && rest.len() == 6
+        {
+            rest.chunks(2).map(hex).collect()
+        } else if let Some(rest) = s.strip_prefix(b"rgb:")
+            && rest.len() == 8
+        {
+            rest.split(|&b| b == b'/').map(hex).collect()
+        } else {
+            None
+        };
+        match parts.as_deref() {
+            Some(&[r, g, b]) => colour_join_rgb(r, g, b),
+            _ => -1,
+        }
+    }
+}
+
+/// A parser with a screen to write on, a recording sink and a host.
+struct Term {
+    parser: InputParser,
+    screen: Screen,
+    state: WriterState,
+    sink: Recorder,
+    host: Host,
+    cfg: InputConfig,
+}
+
+impl Term {
+    /// A screen without a pane, as a popup has.
+    fn new(cols: u32, rows: u32) -> Self {
+        crate::screen_write::test_utf8_locale();
+        let mut s = screen(cols, rows);
+        s.reset_tabs();
+        Self {
+            parser: InputParser::new(),
+            screen: s,
+            state: WriterState::new(),
+            sink: Recorder::default(),
+            host: Host::default(),
+            cfg: InputConfig {
+                extended_keys: 1,
+                set_clipboard: 2,
+                ..InputConfig::default()
+            },
+        }
+    }
+
+    /// A pane's screen, with every option on.
+    fn pane(cols: u32, rows: u32) -> Self {
+        let mut t = Self::new(cols, rows);
+        t.sink.pane = true;
+        t.cfg = InputConfig {
+            has_pane: true,
+            extended_keys: 1,
+            allow_passthrough: 1,
+            allow_set_title: true,
+            allow_rename: true,
+            set_clipboard: 2,
+            pixels: Some((8, 16)),
+        };
+        t
+    }
+
+    /// Parses `bytes` to their end and returns the effects, in order.
+    /// A hyperlink gets the number 7.
+    fn feed(&mut self, bytes: &[u8]) -> Vec<InputEffect> {
+        let mut effects = Vec::new();
+        let mut off = 0;
+        while off < bytes.len() {
+            let mut w = ScreenWriter::new(&mut self.screen, &mut self.state, &mut self.sink);
+            off += self.parser.parse(&self.cfg, &bytes[off..], &mut w, &mut self.host);
+            for effect in self.parser.take_effects() {
+                if matches!(effect, InputEffect::Hyperlink { .. }) {
+                    self.parser.set_link(7);
+                }
+                effects.push(effect);
+            }
+        }
+        let mut w = ScreenWriter::new(&mut self.screen, &mut self.state, &mut self.sink);
+        w.collect_end();
+        w.collect_flush(false, "test");
+        effects
+    }
+
+    /// The answers among the effects of `bytes`, joined.
+    fn replies(&mut self, bytes: &[u8]) -> String {
+        let mut out = Vec::new();
+        for effect in self.feed(bytes) {
+            if let InputEffect::Reply(reply) = effect {
+                out.extend(reply);
+            }
+        }
+        String::from_utf8(out).unwrap()
+    }
+
+    fn cursor(&self) -> (u32, u32) {
+        (self.screen.cx, self.screen.cy)
+    }
+
+    fn cell(&self, x: u32, y: u32) -> GridCell {
+        self.screen.grid.view_get_cell(x, y)
+    }
+
+    /// A row's text. Padding cells show as a space.
+    fn line(&self, y: u32) -> String {
+        let g = &self.screen.grid;
+        let mut out: Vec<u8> = Vec::new();
+        for x in 0..g.line_length(y) {
+            let c = g.view_get_cell(x, y);
+            let n = c.data.size as usize;
+            if n == 0 {
+                out.push(b' ');
+            } else {
+                out.extend_from_slice(&c.data.data[..n]);
+            }
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    }
+
+    fn mode(&self) -> mode_flag {
+        self.screen.mode
+    }
+
+    /// What reached the sink, without the starts of synchronized
+    /// updates.
+    fn drawn(&self) -> Vec<&Rec> {
+        self.sink
+            .recs
+            .iter()
+            .filter(|r| !matches!(r, Rec::Sync { .. }))
+            .collect()
+    }
+}
+
+// ---- The free handler functions ----
+
+fn input_cell() -> InputCell {
+    InputCell {
+        cell: GRID_DEFAULT_CELL,
+        set: 0,
+        g0set: 0,
+        g1set: 0,
+    }
+}
+
+#[test]
+fn invalid_utf8_prints_the_replacement_character() {
+    // Valid UTF-8 depends on the locale in unit tests (mbtowc), so
+    // only the invalid case is tested here: a lone continuation
+    // byte shows as U+FFFD before the next character.
+    let mut s = screen(10, 2);
+    let (mut st, mut sink) = (WriterState::new(), Recorder::default());
+    let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+    let (mut ic, mut ud, mut started) = (input_cell(), cell(b"", 0).data, 0);
+    assert!(top_bit_set(&mut ic, &mut ud, &mut started, 0x80, &mut w).is_none());
+    print(&mut ic, &mut started, b'x', &mut w);
+    w.collect_end();
+    assert_eq!(started, 0);
+    assert_eq!(&s.grid.view_get_cell(0, 0).data.data[..3], "\u{fffd}".as_bytes());
+    assert_eq!(s.grid.view_get_cell(1, 0).data.data[0], b'x');
+}
+
+#[test]
+fn line_drawing_set_marks_the_cell() {
+    let mut s = screen(10, 2);
+    let (mut st, mut sink) = (WriterState::new(), Recorder::default());
+    let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+    let (mut ic, mut started) = (input_cell(), 0);
+    ic.g1set = 1;
+    assert_eq!(c0(&mut ic, &mut started, 0o16, &mut w), None); // SO
+    print(&mut ic, &mut started, b'q', &mut w);
+    c0(&mut ic, &mut started, 0o17, &mut w); // SI
+    print(&mut ic, &mut started, b'q', &mut w);
+    w.collect_end();
+    let attr = |x| s.grid.view_get_cell(x, 0).attr;
+    assert!(attr(0).intersects(GridAttr::GRID_ATTR_CHARSET));
+    assert!(!attr(1).intersects(GridAttr::GRID_ATTR_CHARSET));
+}
+
+#[test]
+fn bell_is_an_effect_and_controls_move() {
+    let mut s = screen(20, 3);
+    let (mut st, mut sink) = (WriterState::new(), Recorder::default());
+    let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+    let (mut ic, mut started) = (input_cell(), 0);
+    assert_eq!(c0(&mut ic, &mut started, 0o07, &mut w), Some(InputEffect::Bell));
+    print(&mut ic, &mut started, b'a', &mut w);
+    w.collect_end();
+    c0(&mut ic, &mut started, 0o11, &mut w); // HT, no tab stops: last column
+    assert_eq!(w.position().ocx, 19);
+    c0(&mut ic, &mut started, 0o15, &mut w); // CR
+    c0(&mut ic, &mut started, 0o12, &mut w); // LF
+    assert_eq!((w.position().ocx, w.position().ocy), (0, 1));
+}
+
+#[test]
+fn csi_moves_and_erases() {
+    let mut s = screen(10, 4);
+    let (mut st, mut sink) = (WriterState::new(), Recorder::default());
+    let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+    let params = |list: &'static [i32]| {
+        move |i: u32, min: i32, def: i32| list.get(i as usize).map_or(def, |&n| n.max(min))
+    };
+    csi(CsiSlice::Cup, params(&[3, 5]), 8, &mut w);
+    assert_eq!((w.position().ocx, w.position().ocy), (4, 2));
+    csi(CsiSlice::Cuu, params(&[]), 8, &mut w);
+    csi(CsiSlice::Cuf, params(&[2]), 8, &mut w);
+    assert_eq!((w.position().ocx, w.position().ocy), (6, 1));
+    csi(CsiSlice::Hpa, params(&[1]), 8, &mut w);
+    csi(CsiSlice::Vpa, params(&[4]), 8, &mut w);
+    assert_eq!((w.position().ocx, w.position().ocy), (0, 3));
+    // A parameter that is not a number does nothing.
+    csi(CsiSlice::Cuu, params(&[-1]), 8, &mut w);
+    csi(CsiSlice::Ed, params(&[2]), 8, &mut w);
+    assert!(sink.recs.contains(&Rec::ClearScreen));
+}
+
+// ---- Bytes in, screen out ----
+
+
+#[test]
+fn plain_ascii_advances_cursor() {
+    let mut p = Term::new(80, 24);
+    p.feed(b"hello");
+    assert_eq!(p.cursor(), (5, 0));
+    assert_eq!(&p.line(0)[..5], "hello");
+}
+
+#[test]
+fn cr_returns_to_column_zero() {
+    let mut p = Term::new(80, 24);
+    p.feed(b"abc\rX");
+    assert_eq!(p.cursor(), (1, 0));
+    // CR moves cursor to col 0; 'X' overwrites 'a'.
+    assert_eq!(&p.line(0)[..3], "Xbc");
+}
+
+#[test]
+fn lf_moves_to_next_row() {
+    let mut p = Term::new(80, 24);
+    p.feed(b"a\nb");
+    // LF advances row but does not reset column (no CR).
+    assert_eq!(p.cursor(), (2, 1));
+    assert_eq!(&p.line(0)[..1], "a");
+    assert_eq!(p.line(1).chars().nth(1), Some('b'));
+}
+
+#[test]
+fn crlf_starts_new_line_at_col_zero() {
+    let mut p = Term::new(80, 24);
+    p.feed(b"a\r\nb");
+    assert_eq!(p.cursor(), (1, 1));
+    assert_eq!(&p.line(0)[..1], "a");
+    assert_eq!(&p.line(1)[..1], "b");
+}
+
+#[test]
+fn backspace_moves_left() {
+    let mut p = Term::new(80, 24);
+    p.feed(b"abc\x08X");
+    assert_eq!(p.cursor(), (3, 0));
+    // BS leaves the existing 'c' visible until overwritten by 'X'.
+    assert_eq!(&p.line(0)[..3], "abX");
+}
+
+#[test]
+fn tab_moves_to_next_stop() {
+    let mut p = Term::new(80, 24);
+    p.feed(b"a\tb");
+    // Default tab stops are every 8 columns.
+    assert_eq!(p.cursor(), (9, 0));
+}
+
+// ---- CSI cursor movement ----
+
+#[test]
+fn cup_sets_absolute_position() {
+    let mut p = Term::new(80, 24);
+    // CSI 3;5 H -> 1-based row 3, col 5 -> 0-based (4, 2).
+    p.feed(b"\x1b[3;5H");
+    assert_eq!(p.cursor(), (4, 2));
+}
+
+#[test]
+fn cup_no_args_homes_cursor() {
+    let mut p = Term::new(80, 24);
+    p.feed(b"abc\x1b[H");
+    assert_eq!(p.cursor(), (0, 0));
+}
+
+#[test]
+fn cuf_moves_right() {
+    let mut p = Term::new(80, 24);
+    p.feed(b"\x1b[10C");
+    assert_eq!(p.cursor(), (10, 0));
+}
+
+#[test]
+fn cub_moves_left() {
+    let mut p = Term::new(80, 24);
+    p.feed(b"\x1b[20C\x1b[5D");
+    assert_eq!(p.cursor(), (15, 0));
+}
+
+#[test]
+fn cuu_cud_move_vertically() {
+    let mut p = Term::new(80, 24);
+    p.feed(b"\x1b[10;1H\x1b[3A");
+    assert_eq!(p.cursor(), (0, 6));
+    p.feed(b"\x1b[5B");
+    assert_eq!(p.cursor(), (0, 11));
+}
+
+#[test]
+fn hpa_sets_column() {
+    let mut p = Term::new(80, 24);
+    p.feed(b"\x1b[5;5H\x1b[20G");
+    assert_eq!(p.cursor(), (19, 4));
+}
+
+#[test]
+fn vpa_sets_row() {
+    let mut p = Term::new(80, 24);
+    p.feed(b"\x1b[5;5H\x1b[10d");
+    assert_eq!(p.cursor(), (4, 9));
+}
+
+// ---- CSI erase ----
+
+#[test]
+fn ed_2_clears_screen() {
+    let mut p = Term::new(20, 5);
+    p.feed(b"hello\nworld");
+    p.feed(b"\x1b[2J");
+    assert_eq!(p.line(0).trim_end(), "");
+    assert_eq!(p.line(1).trim_end(), "");
+}
+
+#[test]
+fn el_0_clears_to_eol() {
+    let mut p = Term::new(20, 5);
+    p.feed(b"hello world");
+    p.feed(b"\x1b[6G\x1b[K");
+    assert_eq!(p.line(0).trim_end(), "hello");
+}
+
+// ---- CSI insert and delete ----
+
+#[test]
+fn ich_inserts_blanks() {
+    let mut p = Term::new(20, 5);
+    p.feed(b"abc\x1b[1G\x1b[2@");
+    // Two blanks inserted before "abc".
+    assert_eq!(&p.line(0)[..5], "  abc");
+}
+
+#[test]
+fn dch_deletes_chars() {
+    let mut p = Term::new(20, 5);
+    p.feed(b"abcdef\x1b[1G\x1b[2P");
+    // Delete first two chars; "cdef" shifts left.
+    assert_eq!(&p.line(0)[..4], "cdef");
+}
+
+// ---- SGR ----
+
+#[test]
+fn sgr_bold_sets_attribute() {
+    let mut p = Term::new(20, 5);
+    p.feed(b"\x1b[1mA");
+    let c = p.cell(0, 0);
+    assert!(c.attr.contains(GridAttr::GRID_ATTR_BRIGHT));
+}
+
+#[test]
+fn sgr_basic_color_sets_fg() {
+    let mut p = Term::new(20, 5);
+    p.feed(b"\x1b[31mR");
+    let c = p.cell(0, 0);
+    // Basic 8 colors land as 0..=7 (with the BASIC flag bit when stored).
+    assert_eq!(c.fg & 0xff, 1, "expected red index 1, got fg=0x{:x}", c.fg);
+}
+
+#[test]
+fn sgr_reset_clears_attributes() {
+    let mut p = Term::new(20, 5);
+    p.feed(b"\x1b[1;31mA\x1b[0mB");
+    let a = p.cell(0, 0);
+    let b = p.cell(1, 0);
+    assert!(a.attr.contains(GridAttr::GRID_ATTR_BRIGHT));
+    assert!(!b.attr.contains(GridAttr::GRID_ATTR_BRIGHT));
+}
+
+#[test]
+fn sgr_256_color() {
+    let mut p = Term::new(20, 5);
+    p.feed(b"\x1b[38;5;208mX");
+    let c = p.cell(0, 0);
+    // 256-color uses the 0x100000000 flag.
+    assert!(c.fg & COLOUR_FLAG_256 != 0);
+    assert_eq!(c.fg & 0xff, 208);
+}
+
+#[test]
+fn sgr_rgb_color() {
+    let mut p = Term::new(20, 5);
+    p.feed(b"\x1b[38;2;100;150;200mX");
+    let c = p.cell(0, 0);
+    assert!(c.fg & COLOUR_FLAG_RGB != 0);
+}
+
+// ---- OSC ----
+//
+// Note: OSC 2 (set title) requires a window_pane with the
+// `allow-set-title` option enabled. The parser is wp-gated for
+// those paths, so they aren't testable through this harness.
+// OSC sequences that don't need wp can still be exercised, mainly
+// to confirm the parser stays in ground state after the dispatch
+// and doesn't corrupt subsequent input.
+
+#[test]
+fn osc_st_returns_to_ground() {
+    let mut p = Term::new(20, 5);
+    // OSC 0 (set title) is a no-op without wp, but the parser must
+    // still consume the entire sequence and accept text after.
+    p.feed(b"\x1b]0;ignored\x1b\\");
+    p.feed(b"hi");
+    assert_eq!(p.cursor(), (2, 0));
+    assert_eq!(&p.line(0)[..2], "hi");
+}
+
+#[test]
+fn osc_bel_returns_to_ground() {
+    let mut p = Term::new(20, 5);
+    p.feed(b"\x1b]0;ignored\x07");
+    p.feed(b"hi");
+    assert_eq!(p.cursor(), (2, 0));
+    assert_eq!(&p.line(0)[..2], "hi");
+}
+
+/// OSC 10 and 11 set the default colours in the palette, also
+/// without a pane.
+#[test]
+fn osc_10_and_11_set_palette_without_pane() {
+    let mut p = Term::new(20, 5);
+    p.feed(b"]10;rgb:ff/00/00");
+    p.feed(b"]11;rgb:00/00/ff");
+    assert_eq!(p.host.fg, Some(colour_join_rgb(0xff, 0, 0)));
+    assert_eq!(p.host.bg, Some(colour_join_rgb(0, 0, 0xff)));
+    assert!(p.sink.recs.contains(&Rec::FullRedraw));
+}
+
+// ---- Save and restore cursor ----
+
+#[test]
+fn decsc_decrc_round_trip() {
+    let mut p = Term::new(80, 24);
+    p.feed(b"\x1b[5;7H\x1b7"); // move and DECSC
+    p.feed(b"\x1b[1;1H"); // move away
+    assert_eq!(p.cursor(), (0, 0));
+    p.feed(b"\x1b8"); // DECRC
+    assert_eq!(p.cursor(), (6, 4));
+}
+
+// ---- DECSET and DECRST modes ----
+
+#[test]
+fn decset_25_toggles_cursor_visibility() {
+    let mut p = Term::new(20, 5);
+    // Cursor mode starts on by default.
+    assert!(p.mode().contains(mode_flag::MODE_CURSOR));
+    p.feed(b"\x1b[?25l");
+    assert!(!p.mode().contains(mode_flag::MODE_CURSOR));
+    p.feed(b"\x1b[?25h");
+    assert!(p.mode().contains(mode_flag::MODE_CURSOR));
+}
+
+// ---- UTF-8 ----
+
+#[test]
+fn utf8_two_byte_char() {
+    let mut p = Term::new(20, 5);
+    p.feed("é".as_bytes());
+    assert_eq!(p.cursor(), (1, 0));
+    let c = p.cell(0, 0);
+    assert_eq!(&c.data.data[..c.data.size as usize], "é".as_bytes());
+}
+
+#[test]
+fn utf8_three_byte_char() {
+    let mut p = Term::new(20, 5);
+    p.feed("€".as_bytes());
+    assert_eq!(p.cursor(), (1, 0));
+    let c = p.cell(0, 0);
+    assert_eq!(&c.data.data[..c.data.size as usize], "€".as_bytes());
+}
+
+#[test]
+fn utf8_wide_char_advances_two_columns() {
+    let mut p = Term::new(20, 5);
+    // "中" is East Asian Wide.
+    p.feed("中".as_bytes());
+    assert_eq!(p.cursor(), (2, 0));
+    let c = p.cell(0, 0);
+    assert_eq!(c.data.width, 2);
+}
+
+#[test]
+fn utf8_split_across_feeds() {
+    // A multibyte char delivered in two feed() calls (simulating a
+    // PTY byte split). The parser must accumulate bytes and emit one
+    // cell once the codepoint is complete.
+    let mut p = Term::new(20, 5);
+    let bytes = "é".as_bytes(); // 0xC3 0xA9
+    p.feed(&bytes[..1]);
+    assert_eq!(p.cursor(), (0, 0)); // not yet emitted
+    p.feed(&bytes[1..]);
+    assert_eq!(p.cursor(), (1, 0));
+    let c = p.cell(0, 0);
+    assert_eq!(&c.data.data[..c.data.size as usize], "é".as_bytes());
+}
+
+// ---- Edge cases ----
+
+#[test]
+fn unknown_csi_intermediate_is_ignored() {
+    let mut p = Term::new(20, 5);
+    // Garbage CSI with private intermediates that don't dispatch.
+    // Should leave the parser in ground state, cursor unchanged.
+    p.feed(b"\x1b[?99;99x");
+    p.feed(b"hello");
+    assert_eq!(p.cursor(), (5, 0));
+    assert_eq!(&p.line(0)[..5], "hello");
+}
+
+#[test]
+fn partial_csi_then_complete() {
+    let mut p = Term::new(20, 5);
+    p.feed(b"\x1b[3");
+    p.feed(b";5H");
+    assert_eq!(p.cursor(), (4, 2));
+}
+
+/// Two regional indicators make one flag cell, a skin tone joins
+/// the emoji before it, and a third indicator starts a
+/// cell of its own (one column wide).
+/// The decision needs the UTF-8 locale the parser sets up.
+#[test]
+fn flags_and_skin_tones_combine() {
+    use tmux_utf8::combined::utf8_should_combine;
+    let mut p = Term::new(20, 1);
+    let ud = |s: &str| {
+        let mut ud = Utf8Data::new([0u8; 0], 0, 0, 0);
+        ud.data[..s.len()].copy_from_slice(s.as_bytes());
+        ud.size = s.len() as u8;
+        ud
+    };
+    assert!(utf8_should_combine(&ud("\u{1f1ec}"), &ud("\u{1f1e7}")));
+    assert!(!utf8_should_combine(&ud("\u{1f1ec}\u{1f1e7}"), &ud("\u{1f1eb}")));
+    assert!(utf8_should_combine(&ud("\u{1f3fb}"), &ud("\u{1f44d}")));
+    assert!(!utf8_should_combine(&ud("\u{1f3fb}"), &ud("\u{1f600}")));
+
+    p.feed("\u{1f1ec}\u{1f1e7}\u{1f1eb}|\u{1f44d}\u{1f3fb}|".as_bytes());
+    assert_eq!(p.cell(0, 0).data.initialized_slice(), "\u{1f1ec}\u{1f1e7}".as_bytes());
+    assert_eq!(p.cell(2, 0).data.initialized_slice(), "\u{1f1eb}".as_bytes());
+    assert_eq!(p.cell(4, 0).data.initialized_slice(), "\u{1f44d}\u{1f3fb}".as_bytes());
+    assert_eq!(p.cursor(), (7, 0));
+}
+
+// ---- The state table and the parameters ----
+
+#[test]
+fn every_state_has_a_transition_for_every_byte() {
+    let states = [
+        State::Ground,
+        State::EscEnter,
+        State::EscIntermediate,
+        State::CsiEnter,
+        State::CsiParameter,
+        State::CsiIntermediate,
+        State::CsiIgnore,
+        State::DcsEnter,
+        State::DcsParameter,
+        State::DcsIntermediate,
+        State::DcsHandler,
+        State::DcsEscape,
+        State::DcsIgnore,
+        State::OscString,
+        State::ApcString,
+        State::RenameString,
+        State::ConsumeSt,
+    ];
+    for state in states {
+        for ch in 0..=255u8 {
+            let found = state
+                .transitions()
+                .iter()
+                .filter(|tr| ch >= tr.first && ch <= tr.last)
+                .count();
+            assert_eq!(found, 1, "{} byte {ch:#x}", state.name());
+        }
+    }
+}
+
+/// The state after `bytes` from the ground state.
+fn state_after(bytes: &[u8]) -> &'static str {
+    let mut p = Term::new(20, 5);
+    p.feed(bytes);
+    p.parser.state_name()
+}
+
+#[test]
+fn sequences_move_through_the_states() {
+    assert_eq!(state_after(b"abc"), "ground");
+    assert_eq!(state_after(b"\x1b"), "esc_enter");
+    assert_eq!(state_after(b"\x1b("), "esc_intermediate");
+    assert_eq!(state_after(b"\x1b["), "csi_enter");
+    assert_eq!(state_after(b"\x1b[1"), "csi_parameter");
+    assert_eq!(state_after(b"\x1b[1 "), "csi_intermediate");
+    assert_eq!(state_after(b"\x1b[1<"), "csi_ignore");
+    assert_eq!(state_after(b"\x1b[1m"), "ground");
+    assert_eq!(state_after(b"\x1b]"), "osc_string");
+    assert_eq!(state_after(b"\x1bP"), "dcs_enter");
+    assert_eq!(state_after(b"\x1bP1"), "dcs_parameter");
+    assert_eq!(state_after(b"\x1bPq"), "dcs_handler");
+    assert_eq!(state_after(b"\x1bPq\x1b"), "dcs_escape");
+    assert_eq!(state_after(b"\x1bPq\x1b\\"), "ground");
+    assert_eq!(state_after(b"\x1bP:"), "dcs_ignore");
+    assert_eq!(state_after(b"\x1b_"), "apc_string");
+    assert_eq!(state_after(b"\x1bk"), "rename_string");
+    assert_eq!(state_after(b"\x1bX"), "consume_st");
+    assert_eq!(state_after(b"\x1b^"), "consume_st");
+    // CAN and SUB leave any sequence but a DCS string.
+    assert_eq!(state_after(b"\x1b[1\x18"), "ground");
+    assert_eq!(state_after(b"\x1b]2;x\x1a"), "ground");
+    assert_eq!(state_after(b"\x1bPq\x18"), "dcs_handler");
+}
+
+/// The parser after the parameter bytes `params` were split.
+fn split(params: &[u8]) -> (InputParser, bool) {
+    let mut p = InputParser::new();
+    p.param[..params.len()].copy_from_slice(params);
+    p.param_len = params.len();
+    let ok = p.split();
+    (p, ok)
+}
+
+#[test]
+fn parameters_are_split_at_semicolons() {
+    let (p, ok) = split(b"");
+    assert!(ok && p.params.is_empty());
+
+    let (p, ok) = split(b"42");
+    assert!(ok);
+    assert_eq!(p.params, [Param::Number(42)]);
+
+    let (p, ok) = split(b"1;;0;38:2::1:2:3;");
+    assert!(ok);
+    assert_eq!(
+        p.params,
+        [
+            Param::Number(1),
+            Param::Missing,
+            Param::Number(0),
+            Param::String(b"38:2::1:2:3".to_vec()),
+            Param::Missing,
+        ]
+    );
+}
+
+#[test]
+fn a_parameter_that_does_not_fit_fails_the_split() {
+    assert!(split(b"2147483647").1);
+    assert!(!split(b"2147483648").1);
+    assert!(!split(b"1;99999999999").1);
+}
+
+#[test]
+fn twenty_three_parameters_are_the_most() {
+    let params = |n: usize| vec!["1"; n].join(";").into_bytes();
+    assert!(split(&params(23)).1);
+    assert!(!split(&params(24)).1);
+}
+
+#[test]
+fn a_split_forgets_the_parameters_before() {
+    let (mut p, _) = split(b"4:3;5");
+    p.param[..1].copy_from_slice(b"7");
+    p.param_len = 1;
+    assert!(p.split());
+    assert_eq!(p.params, [Param::Number(7)]);
+}
+
+#[test]
+fn get_gives_the_default_the_minimum_or_minus_one() {
+    let (p, _) = split(b"0;;5;4:3");
+    assert_eq!(p.get(0, 1, 9), 1, "below the minimum");
+    assert_eq!(p.get(0, 0, 9), 0);
+    assert_eq!(p.get(1, 1, 9), 9, "missing");
+    assert_eq!(p.get(2, 1, 9), 5);
+    assert_eq!(p.get(3, 1, 9), -1, "text with colons");
+    assert_eq!(p.get(4, 1, 9), 9, "out of range");
+}
+
+#[test]
+fn too_many_intermediates_or_parameter_bytes_discard_the_sequence() {
+    let mut p = Term::new(20, 5);
+    p.feed(b"\x1b[    mA");
+    assert!(!p.cell(0, 0).attr.intersects(GridAttr::GRID_ATTR_BRIGHT));
+    let long = format!("\x1b[{}1mB", "0;".repeat(32));
+    assert!(long.len() - 4 > 63);
+    p.feed(long.as_bytes());
+    assert!(!p.cell(1, 0).attr.intersects(GridAttr::GRID_ATTR_BRIGHT));
+    // The next sequence is taken again.
+    p.feed(b"\x1b[1mC");
+    assert!(p.cell(2, 0).attr.intersects(GridAttr::GRID_ATTR_BRIGHT));
+}
+
+#[test]
+fn pending_input_is_kept_until_the_ground_state() {
+    let mut p = Term::new(20, 5);
+    p.feed(b"ab\x1b]2;tit");
+    assert_eq!(p.parser.pending(), b"\x1b]2;tit");
+    p.feed(b"le\x07");
+    assert_eq!(p.parser.pending(), b"");
+}
+
+#[test]
+fn a_string_starts_the_timer_and_the_ground_state_stops_it() {
+    let mut p = Term::new(20, 5);
+    p.feed(b"abc");
+    assert_eq!(p.parser.take_timer(), None);
+    p.feed(b"\x1b]2;x");
+    assert_eq!(p.parser.take_timer(), Some(true));
+    p.feed(b"y");
+    assert_eq!(p.parser.take_timer(), None);
+    p.feed(b"\x07");
+    assert_eq!(p.parser.take_timer(), Some(false));
+    // The timer's reset goes back to ground with the default cell.
+    p.feed(b"\x1b[31m\x1b_title");
+    p.parser.reset();
+    assert_eq!(p.parser.state_name(), "ground");
+    assert_eq!(p.parser.take_timer(), Some(false));
+    p.feed(b"x");
+    assert_eq!(p.cell(0, 0).fg, 8);
+}
+
+#[test]
+fn a_string_that_is_too_long_is_discarded() {
+    let mut p = Term::pane(20, 5);
+    let mut osc = b"\x1b]2;".to_vec();
+    osc.extend(std::iter::repeat_n(b'x', INPUT_BUF_LIMIT));
+    osc.push(0x07);
+    assert_eq!(p.feed(&osc), []);
+    assert_eq!(p.screen.title.as_bytes(), b"");
+    assert_eq!(p.feed(b"\x1b]2;ok\x07"), [InputEffect::TitleChanged(b"ok".to_vec())]);
+}
+
+// ---- Effects ----
+
+#[test]
+fn queries_are_answered() {
+    let mut p = Term::pane(20, 5);
+    let da = if cfg!(feature = "sixel") {
+        "\x1b[?1;2;4c"
+    } else {
+        "\x1b[?1;2c"
+    };
+    assert_eq!(p.replies(b"\x1b[c"), da);
+    assert_eq!(p.replies(b"\x1b[>c"), "\x1b[>84;0;0c");
+    assert_eq!(p.replies(b"\x1b[5n"), "\x1b[0n");
+    assert_eq!(p.replies(b"\x1b[3;7H\x1b[6n"), "\x1b[3;7R");
+    assert_eq!(p.replies(b"\x1b[18t\x1b[19t"), "\x1b[8;5;20t\x1b[9;5;20t");
+    assert_eq!(p.replies(b"\x1b[14t\x1b[16t"), "\x1b[4;80;160t\x1b[6;16;8t");
+    assert!(p.replies(b"\x1b[>q").starts_with("\x1bP>|tmux "));
+    // Parameters that mean something else get no answer.
+    assert_eq!(p.replies(b"\x1b[1c\x1b[>1c\x1b[7n\x1b[>1q"), "");
+}
+
+#[test]
+fn pixel_sizes_are_not_reported_without_a_pane() {
+    let mut p = Term::new(20, 5);
+    assert_eq!(p.replies(b"\x1b[14t\x1b[15t\x1b[16t\x1b[18t"), "\x1b[8;5;20t");
+}
+
+#[test]
+fn parsing_stops_at_an_effect_and_goes_on_after_it() {
+    let mut p = Term::pane(20, 5);
+    let mut w = ScreenWriter::new(&mut p.screen, &mut p.state, &mut p.sink);
+    let bytes = b"ab\x07cd";
+    let taken = p.parser.parse(&p.cfg, bytes, &mut w, &mut p.host);
+    assert_eq!(taken, 3);
+    assert_eq!(p.parser.take_effects(), [InputEffect::Bell]);
+    let taken = p.parser.parse(&p.cfg, &bytes[3..], &mut w, &mut p.host);
+    assert_eq!(taken, 2);
+    assert_eq!(p.parser.take_effects(), []);
+}
+
+#[test]
+fn a_bell_rings_only_for_a_pane() {
+    assert_eq!(Term::pane(20, 5).feed(b"a\x07b"), [InputEffect::Bell]);
+    assert_eq!(Term::new(20, 5).feed(b"a\x07b"), []);
+}
+
+#[test]
+fn titles_are_set_when_allowed() {
+    let mut p = Term::pane(20, 5);
+    assert_eq!(
+        p.feed(b"\x1b]0;one\x07\x1b]2;two\x1b\\"),
+        [
+            InputEffect::TitleChanged(b"one".to_vec()),
+            InputEffect::TitleChanged(b"two".to_vec())
+        ]
+    );
+    assert_eq!(p.screen.title.as_bytes(), b"two");
+    // Not valid UTF-8: the title stays.
+    assert_eq!(p.feed(b"\x1b]2;b\xffd\x07"), []);
+    assert_eq!(p.screen.title.as_bytes(), b"two");
+
+    p.cfg.allow_set_title = false;
+    assert_eq!(p.feed(b"\x1b]2;three\x07"), []);
+    assert_eq!(p.screen.title.as_bytes(), b"two");
+    // APC is a title too, whatever the option says.
+    assert_eq!(
+        p.feed(b"\x1b_four\x1b\\"),
+        [InputEffect::TitleChanged(b"four".to_vec())]
+    );
+
+    // Without a pane OSC sets no title, and APC sets it silently.
+    let mut p = Term::new(20, 5);
+    assert_eq!(p.feed(b"\x1b]2;one\x07"), []);
+    assert_eq!(p.screen.title.as_bytes(), b"");
+    assert_eq!(p.feed(b"\x1b_two\x1b\\"), []);
+    assert_eq!(p.screen.title.as_bytes(), b"two");
+}
+
+#[test]
+fn the_title_stack_pushes_and_pops() {
+    let mut p = Term::pane(20, 5);
+    p.feed(b"\x1b]2;one\x07\x1b[22;0t\x1b]2;two\x07");
+    assert_eq!(
+        p.feed(b"\x1b[23;0t"),
+        [InputEffect::TitleChanged(b"one".to_vec())]
+    );
+    // An empty stack leaves the title, the event still fires.
+    assert_eq!(
+        p.feed(b"\x1b[23;2t"),
+        [InputEffect::TitleChanged(b"one".to_vec())]
+    );
+    // Icon titles (1) are not kept.
+    assert_eq!(p.feed(b"\x1b[22;1t\x1b[23;1t"), []);
+}
+
+#[test]
+fn a_rename_needs_the_option_and_valid_text() {
+    let mut p = Term::pane(20, 5);
+    assert_eq!(
+        p.feed(b"\x1bkname\x1b\\"),
+        [InputEffect::Rename(b"name".to_vec())]
+    );
+    assert_eq!(p.feed(b"\x1bk\x1b\\"), [InputEffect::Rename(Vec::new())]);
+    assert_eq!(p.feed(b"\x1bkb\xffd\x1b\\"), []);
+    p.cfg.allow_rename = false;
+    assert_eq!(p.feed(b"\x1bkname\x1b\\"), []);
+    assert_eq!(Term::new(20, 5).feed(b"\x1bkname\x1b\\"), []);
+}
+
+#[test]
+fn a_path_is_stored_with_control_characters_visible() {
+    let mut p = Term::pane(20, 5);
+    assert_eq!(p.feed(b"\x1b]7;file:///tmp/a b\x07"), [InputEffect::Redraw]);
+    assert_eq!(
+        p.screen.path.as_ref().unwrap().as_bytes(),
+        b"file:///tmp/a b"
+    );
+    // Without a pane the path is kept and nothing is drawn again.
+    let mut p = Term::new(20, 5);
+    assert_eq!(p.feed(b"\x1b]7;/x\x07"), []);
+    assert_eq!(p.screen.path.as_ref().unwrap().as_bytes(), b"/x");
+}
+
+#[test]
+fn the_palette_is_set_asked_for_and_reset() {
+    let mut p = Term::pane(20, 5);
+    assert_eq!(p.feed(b"\x1b]4;1;#102030;2;rgb:ff/00/00\x07"), []);
+    assert_eq!(p.host.palette[&1], colour_join_rgb(0x10, 0x20, 0x30));
+    assert_eq!(p.host.palette[&2], colour_join_rgb(0xff, 0, 0));
+    assert_eq!(p.drawn(), [&Rec::FullRedraw]);
+
+    assert_eq!(
+        p.replies(b"\x1b]4;1;?\x07"),
+        "\x1b]4;rgb:1010/2020/3030\x07"
+    );
+    assert_eq!(
+        p.replies(b"\x1b]4;2;?\x1b\\"),
+        "\x1b]4;rgb:ffff/0000/0000\x1b\\"
+    );
+    // An entry that is not set has no answer, and a bad index or colour
+    // changes nothing.
+    assert_eq!(p.replies(b"\x1b]4;3;?\x07"), "");
+    p.feed(b"\x1b]4;256;#000000\x07\x1b]4;5;nonsense\x07\x1b]4;x;#000000\x07");
+    assert_eq!(p.host.palette.len(), 2);
+
+    p.feed(b"\x1b]104;1\x07");
+    assert_eq!(p.host.palette.len(), 1);
+    p.feed(b"\x1b]104\x07");
+    assert!(p.host.palette.is_empty());
+}
+
+#[test]
+fn a_full_reset_forgets_the_palette_and_the_cell() {
+    let mut p = Term::pane(20, 5);
+    p.feed(b"\x1b]4;1;#102030\x07\x1b[31;4m\x1b(0\x1b[2;3r\x1b[4habc");
+    p.sink.recs.clear();
+    p.feed(b"\x1bcx");
+    assert!(p.host.palette.is_empty());
+    assert!(p.sink.recs.contains(&Rec::FullRedraw));
+    assert_eq!(p.line(0), "x");
+    assert_eq!(p.cell(0, 0).fg, 8);
+    assert!(!p.cell(0, 0).attr.intersects(GridAttr::GRID_ATTR_CHARSET));
+    assert_eq!((p.screen.rupper, p.screen.rlower), (0, 4));
+    assert!(!p.mode().intersects(mode_flag::MODE_INSERT));
+}
+
+#[test]
+fn default_colours_are_set_asked_for_and_reset() {
+    let mut p = Term::pane(20, 5);
+    p.feed(b"\x1b]10;#112233\x07\x1b]11;#445566\x07");
+    assert_eq!(p.host.fg, Some(colour_join_rgb(0x11, 0x22, 0x33)));
+    assert_eq!(p.host.bg, Some(colour_join_rgb(0x44, 0x55, 0x66)));
+    assert_eq!(
+        p.feed(b"\x1b]10;?\x07\x1b]11;?\x1b\\"),
+        [
+            InputEffect::DefaultColourQuery {
+                fg: true,
+                end: InputEnd::Bel
+            },
+            InputEffect::DefaultColourQuery {
+                fg: false,
+                end: InputEnd::St
+            },
+        ]
+    );
+    p.feed(b"\x1b]110\x07\x1b]111\x07");
+    assert_eq!((p.host.fg, p.host.bg), (Some(8), Some(8)));
+    // With an argument the reset is ignored, and so is a bad colour.
+    p.feed(b"\x1b]10;#112233\x07\x1b]110;x\x07\x1b]10;nonsense\x07");
+    assert_eq!(p.host.fg, Some(colour_join_rgb(0x11, 0x22, 0x33)));
+
+    // Without a palette nothing is drawn again.
+    let mut p = Term::new(20, 5);
+    p.host.no_palette = true;
+    p.feed(b"\x1b]10;#112233\x07\x1b]111\x07");
+    assert!(p.drawn().is_empty());
+    // Without a pane a query has no answer.
+    assert_eq!(p.feed(b"\x1b]10;?\x07\x1b]12;?\x07"), []);
+}
+
+#[test]
+fn the_cursor_colour_is_set_asked_for_and_reset() {
+    let mut p = Term::pane(20, 5);
+    p.screen.ccolour = -1;
+    p.screen.default_ccolour = -1;
+    assert_eq!(p.replies(b"\x1b]12;?\x07"), "");
+    p.feed(b"\x1b]12;#102030\x07");
+    assert_eq!(p.screen.ccolour, colour_join_rgb(0x10, 0x20, 0x30));
+    assert_eq!(
+        p.replies(b"\x1b]12;?\x1b\\"),
+        "\x1b]12;rgb:1010/2020/3030\x1b\\"
+    );
+    p.feed(b"\x1b]112;x\x07");
+    assert_ne!(p.screen.ccolour, -1);
+    p.feed(b"\x1b]112\x07");
+    assert_eq!(p.screen.ccolour, -1);
+}
+
+#[test]
+fn a_colour_answer_scales_to_sixteen_bits_and_ends_as_asked() {
+    assert_eq!(osc_colour_reply(10, -1, InputEnd::Bel), None);
+    assert_eq!(
+        osc_colour_reply(11, colour_join_rgb(1, 0x80, 0xff), InputEnd::St).unwrap(),
+        b"\x1b]11;rgb:0101/8080/ffff\x1b\\"
+    );
+    // A colour of the 256 colour palette is answered as RGB.
+    assert_eq!(
+        osc_colour_reply(4, 196 | COLOUR_FLAG_256, InputEnd::Bel).unwrap(),
+        b"\x1b]4;rgb:ffff/0000/0000\x07"
+    );
+}
+
+#[test]
+fn the_clipboard_is_set_and_asked_for() {
+    let mut p = Term::pane(20, 5);
+    assert_eq!(
+        p.feed(b"\x1b]52;c;aGVsbG8=\x07"),
+        [InputEffect::SetClipboard {
+            clip: b"c".to_vec(),
+            data: b"hello".to_vec()
+        }]
+    );
+    // Each known clipboard once, unknown ones dropped.
+    assert_eq!(
+        p.feed(b"\x1b]52;cxpc0;aGk=\x07"),
+        [InputEffect::SetClipboard {
+            clip: b"cp0".to_vec(),
+            data: b"hi".to_vec()
+        }]
+    );
+    assert_eq!(
+        p.feed(b"\x1b]52;;?\x1b\\"),
+        [InputEffect::ClipboardQuery { end: InputEnd::St }]
+    );
+    // Nothing without data, with bad base64, with the option not on, or
+    // without a pane.
+    assert_eq!(p.feed(b"\x1b]52;c;\x07\x1b]52;c\x07\x1b]52;c;!!!!\x07"), []);
+    p.cfg.set_clipboard = 1;
+    assert_eq!(p.feed(b"\x1b]52;c;aGk=\x07"), []);
+    assert_eq!(Term::new(20, 5).feed(b"\x1b]52;c;aGk=\x07"), []);
+}
+
+#[test]
+fn a_hyperlink_marks_the_cells_until_it_ends() {
+    let mut p = Term::new(20, 5);
+    assert_eq!(
+        p.feed(b"\x1b]8;id=a;http://x\x1b\\AB\x1b]8;;\x1b\\C"),
+        [InputEffect::Hyperlink {
+            uri: b"http://x".to_vec(),
+            id: Some(b"a".to_vec())
+        }]
+    );
+    assert_eq!(p.cell(0, 0).link, 7);
+    assert_eq!(p.cell(1, 0).link, 7);
+    assert_eq!(p.cell(2, 0).link, 0);
+    // Other parameters are skipped, an empty id is none.
+    assert_eq!(
+        p.feed(b"\x1b]8;foo=bar:id=;u\x07"),
+        [InputEffect::Hyperlink {
+            uri: b"u".to_vec(),
+            id: None
+        }]
+    );
+    // SGR 0 keeps the link.
+    p.feed(b"\x1b[0mD");
+    assert_eq!(p.cell(3, 0).link, 7);
+    // Two ids or no semicolon are ignored.
+    assert_eq!(p.feed(b"\x1b]8;id=a:id=b;u\x07\x1b]8;id=a\x07"), []);
+}
+
+#[test]
+fn prompt_marks_flag_the_line() {
+    let mut p = Term::new(20, 5);
+    p.feed(b"\x1b]133;A\x07$ ls\r\n\x1b]133;C\x07out");
+    assert!(p.screen.grid.get_line(0).flags.intersects(GridLineFlag::START_PROMPT));
+    assert!(p.screen.grid.get_line(1).flags.intersects(GridLineFlag::START_OUTPUT));
+    assert!(!p.screen.grid.get_line(1).flags.intersects(GridLineFlag::START_PROMPT));
+}
+
+#[test]
+fn passthrough_goes_to_the_terminals_when_allowed() {
+    let mut p = Term::pane(20, 5);
+    p.feed(b"\x1bPtmux;\x1b\x1b[31m\x1b\\");
+    assert_eq!(
+        p.drawn(),
+        [&Rec::RawString {
+            data: b"\x1b[31m".to_vec(),
+            invisible: false
+        }]
+    );
+    p.sink.recs.clear();
+    p.cfg.allow_passthrough = 2;
+    p.feed(b"\x1bPtmux;x\x1b\\");
+    assert_eq!(
+        p.drawn(),
+        [&Rec::RawString {
+            data: b"x".to_vec(),
+            invisible: true
+        }]
+    );
+    p.sink.recs.clear();
+    // Not with the option off, another prefix, or no pane.
+    p.cfg.allow_passthrough = 0;
+    p.feed(b"\x1bPtmux;x\x1b\\");
+    p.cfg.allow_passthrough = 1;
+    p.feed(b"\x1bPother;x\x1b\\");
+    assert!(p.drawn().is_empty());
+    let mut p = Term::new(20, 5);
+    p.cfg.allow_passthrough = 1;
+    p.feed(b"\x1bPtmux;x\x1b\\");
+    assert!(p.drawn().is_empty());
+}
+
+#[cfg(feature = "sixel")]
+#[test]
+fn a_string_that_may_be_sixel_is_handed_on() {
+    let mut p = Term::pane(20, 5);
+    assert_eq!(
+        p.feed(b"\x1b[44m\x1bPq#0;2;0;0;0#0~\x1b\\"),
+        [InputEffect::Sixel {
+            data: b"q#0;2;0;0;0#0~".to_vec(),
+            bg: 4
+        }]
+    );
+    assert_eq!(Term::new(20, 5).feed(b"\x1bPq#0~\x1b\\"), []);
+}
+
+#[test]
+fn synchronized_output_starts_at_once_and_ends_with_the_dirty_rows() {
+    let mut p = Term::pane(20, 5);
+    assert_eq!(p.feed(b"\x1b[?2026h"), [InputEffect::SyncStart]);
+    assert!(p.mode().intersects(mode_flag::MODE_SYNC));
+    p.sink.recs.clear();
+    p.feed(b"held");
+    assert!(p.drawn().is_empty(), "nothing is drawn in the mode");
+    p.feed(b"\x1b[?2026l");
+    assert!(!p.mode().intersects(mode_flag::MODE_SYNC));
+    assert!(
+        p.sink.recs.iter().any(|r| matches!(r, Rec::RedrawLine { at: (0, 0), .. })),
+        "{:?}",
+        p.sink.recs
+    );
+    // Not without a pane.
+    let mut p = Term::new(20, 5);
+    assert_eq!(p.feed(b"\x1b[?2026h"), []);
+    assert!(!p.mode().intersects(mode_flag::MODE_SYNC));
+}
+
+// ---- Handlers the old tests did not reach ----
+
+#[test]
+fn modes_are_set_and_reset() {
+    let mut p = Term::new(20, 5);
+    p.feed(b"\x1b[4h\x1b[?1;6;1000;1006;1004;2004h\x1b=\x1b[?7;25l\x1b[34l");
+    let on = mode_flag::MODE_INSERT
+        | mode_flag::MODE_KCURSOR
+        | mode_flag::MODE_ORIGIN
+        | mode_flag::MODE_MOUSE_STANDARD
+        | mode_flag::MODE_MOUSE_SGR
+        | mode_flag::MODE_FOCUSON
+        | mode_flag::MODE_BRACKETPASTE
+        | mode_flag::MODE_KKEYPAD
+        | mode_flag::MODE_CURSOR_VERY_VISIBLE;
+    assert!(p.mode().contains(on), "{:#x}", p.mode().bits());
+    assert!(!p.mode().intersects(mode_flag::MODE_WRAP | mode_flag::MODE_CURSOR));
+
+    p.feed(b"\x1b[4l\x1b[?1;6;1000;1006;1004;2004l\x1b>\x1b[?7;25h\x1b[34h");
+    assert!(!p.mode().intersects(on), "{:#x}", p.mode().bits());
+    assert!(p.mode().contains(mode_flag::MODE_WRAP | mode_flag::MODE_CURSOR));
+}
+
+#[test]
+fn mouse_modes_replace_each_other() {
+    let mut p = Term::new(20, 5);
+    p.feed(b"\x1b[?1000h\x1b[?1002h");
+    assert!(p.mode().intersects(mode_flag::MODE_MOUSE_BUTTON));
+    assert!(!p.mode().intersects(mode_flag::MODE_MOUSE_STANDARD));
+    p.feed(b"\x1b[?1003h\x1b[?1001l");
+    assert!(!p.mode().intersects(crate::ALL_MOUSE_MODES));
+}
+
+#[test]
+fn extended_keys_follow_the_option() {
+    let keys = |ek: i32, bytes: &[u8]| {
+        let mut p = Term::new(20, 5);
+        p.cfg.extended_keys = ek;
+        p.feed(bytes);
+        (
+            p.mode().intersects(mode_flag::MODE_KEYS_EXTENDED),
+            p.mode().intersects(mode_flag::MODE_KEYS_EXTENDED_2),
+        )
+    };
+    assert_eq!(keys(1, b"\x1b[>4;1m"), (true, false));
+    assert_eq!(keys(1, b"\x1b[>4;2m"), (false, true));
+    assert_eq!(keys(1, b"\x1b[>4;2m\x1b[>4n"), (false, false));
+    assert_eq!(keys(1, b"\x1b[>4;2m\x1b[>4;0m"), (false, false));
+    assert_eq!(keys(0, b"\x1b[>4;2m"), (false, false));
+    assert_eq!(keys(2, b"\x1b[>4;0m"), (true, false));
+    assert_eq!(keys(2, b"\x1b[>4;2m\x1b[>4n"), (true, false));
+}
+
+#[test]
+fn the_cursor_style_sets_shape_and_blinking() {
+    use crate::screen_cursor_style::*;
+    let mut p = Term::new(20, 5);
+    p.feed(b"\x1b[3 q");
+    assert!(p.screen.cstyle == SCREEN_CURSOR_UNDERLINE);
+    assert!(p.mode().intersects(mode_flag::MODE_CURSOR_BLINKING));
+    p.feed(b"\x1b[6 q");
+    assert!(p.screen.cstyle == SCREEN_CURSOR_BAR);
+    assert!(!p.mode().intersects(mode_flag::MODE_CURSOR_BLINKING));
+    p.feed(b"\x1b[0 q");
+    assert!(p.screen.cstyle == SCREEN_CURSOR_DEFAULT);
+}
+
+#[test]
+fn tab_stops_are_set_cleared_and_walked_back() {
+    let mut p = Term::new(40, 5);
+    p.feed(b"\x1b[3g\x1b[5G\x1bH\x1b[12G\x1bH\r\t");
+    assert_eq!(p.cursor().0, 4);
+    p.feed(b"\t");
+    assert_eq!(p.cursor().0, 11);
+    p.feed(b"\t");
+    assert_eq!(p.cursor().0, 39, "no stop left: the last column");
+    p.feed(b"\x1b[Z");
+    assert_eq!(p.cursor().0, 11);
+    p.feed(b"\x1b[5Z");
+    assert_eq!(p.cursor().0, 0);
+    p.feed(b"\x1b[5G\x1b[g\r\t");
+    assert_eq!(p.cursor().0, 11);
+}
+
+#[test]
+fn repeat_prints_the_last_character_again() {
+    let mut p = Term::new(10, 3);
+    p.feed(b"x\x1b[3b");
+    assert_eq!(p.line(0), "xxxx");
+    // Not after anything but a printed character.
+    p.feed(b"\r\ny\x1b[C\x1b[2b");
+    assert_eq!(p.line(1), "y");
+    // No further than the end of the line.
+    p.feed(b"\r\nz\x1b[100b");
+    assert_eq!(p.line(2), "zzzzzzzzzz");
+}
+
+#[test]
+fn the_scroll_region_and_scrolling() {
+    let mut p = Term::new(10, 5);
+    p.feed(b"1\r\n2\r\n3\r\n4\r\n5\x1b[2;4r");
+    assert_eq!((p.screen.rupper, p.screen.rlower), (1, 3));
+    p.feed(b"\x1b[S");
+    assert_eq!(
+        (0..5).map(|y| p.line(y)).collect::<Vec<_>>(),
+        ["1", "3", "4", "", "5"]
+    );
+    p.feed(b"\x1b[2T");
+    assert_eq!(
+        (0..5).map(|y| p.line(y)).collect::<Vec<_>>(),
+        ["1", "", "", "3", "5"]
+    );
+    p.feed(b"\x1b[2;1H\x1bM\x1b[4;1H\x1bD\x1bEx");
+    assert_eq!(p.cursor(), (1, 3));
+    // A region that is upside down is not taken.
+    p.feed(b"\x1b[4;2r");
+    assert_eq!((p.screen.rupper, p.screen.rlower), (1, 3));
+}
+
+#[test]
+fn line_drawing_sets_and_shifts() {
+    let mut p = Term::new(20, 5);
+    p.feed(b"\x1b(0q\x1b(Bq\x1b)0\x0eq\x0fq");
+    let charset = |x| p.cell(x, 0).attr.intersects(GridAttr::GRID_ATTR_CHARSET);
+    assert_eq!([charset(0), charset(1), charset(2), charset(3)], [true, false, true, false]);
+}
+
+#[test]
+fn sgr_forms_with_colons_and_their_broken_ones() {
+    let mut p = Term::new(40, 5);
+    p.feed(b"\x1b[4:3mA\x1b[4:0mB\x1b[38:2::10:20:30mC\x1b[48:2:1:2:3mD\x1b[38:5:99mE\x1b[58:5:3mF");
+    assert!(p.cell(0, 0).attr.intersects(GridAttr::GRID_ATTR_UNDERSCORE_3));
+    assert!(!p.cell(1, 0).attr.intersects(GRID_ATTR_ALL_UNDERSCORE));
+    assert_eq!(p.cell(2, 0).fg, colour_join_rgb(10, 20, 30));
+    assert_eq!(p.cell(3, 0).bg, colour_join_rgb(1, 2, 3));
+    assert_eq!(p.cell(4, 0).fg, 99 | COLOUR_FLAG_256);
+    assert_eq!(p.cell(5, 0).us, 3 | COLOUR_FLAG_256);
+
+    p.feed(b"\x1b[m\x1b[4:mG\x1b[38:2mH\x1b[38:2:1:2mI\x1b[38:5mJ\x1b[4:1:1mK\x1b[38:2:1:2:3:4:5:6:7mL");
+    for x in 6..12 {
+        let c = p.cell(x, 0);
+        assert_eq!((c.fg, c.attr), (8, GridAttr::empty()), "column {x}");
+    }
+    // A colour that is out of range gives the default for 256 colours
+    // and changes nothing for RGB.
+    p.feed(b"\x1b[31m\x1b[38;5;999mM\x1b[31m\x1b[38;2;300;1;1mN");
+    assert_eq!(p.cell(12, 0).fg, 8);
+    assert_eq!(p.cell(13, 0).fg, 1);
+}
+
+#[test]
+fn the_alternate_screen_is_switched_through_the_sink() {
+    let mut p = Term::new(20, 5);
+    p.feed(b"\x1b[?1049h");
+    assert!(p.sink.recs.contains(&Rec::Alternate { on: true }), "{:?}", p.sink.recs);
+    p.feed(b"\x1b[?1049l");
+    assert!(p.sink.recs.contains(&Rec::Alternate { on: false }));
+}
+
+// ---- Arbitrary input ----
+
+/// A small generator of numbers that repeats for a seed (xorshift).
+struct Random(u64);
+
+impl Random {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+}
+
+/// Bytes a program might send: text, any byte, and often the start of
+/// a sequence followed by its usual bytes.
+fn random_input(rng: &mut Random, len: usize) -> Vec<u8> {
+    const STARTS: &[&[u8]] = &[
+        b"\x1b[", b"\x1b]", b"\x1bP", b"\x1b_", b"\x1bk", b"\x1b", b"\x1b[?", b"\x1b[>", b"\x1b(",
+        b"\x1b]52;c;", b"\x1b]4;", b"\x1b]8;", b"\x1b[38;", b"\x1b[4:", b"\x1bPtmux;", b"\x1bPq",
+    ];
+    const ENDS: &[u8] = b"\x07\x18\x1a\x1b\\mhlHJKrtnqcbgABCDLMPSTXZ@`dfsu78=>DEHMc";
+    let mut out = Vec::with_capacity(len);
+    while out.len() < len {
+        match rng.below(10) {
+            0..=2 => out.push(0x20 + rng.below(0x5f) as u8),
+            3 => out.push(rng.below(256) as u8),
+            4 => out.extend_from_slice(STARTS[rng.below(STARTS.len() as u64) as usize]),
+            5 | 6 => {
+                // A parameter.
+                let n = [0, 1, 2, 4, 5, 6, 7, 12, 22, 23, 25, 38, 47, 48, 52, 104, 1049, 2026, 99999]
+                    [rng.below(19) as usize];
+                out.extend_from_slice(n.to_string().as_bytes());
+                out.push(b";:?"[rng.below(3).min(rng.below(3)) as usize]);
+            }
+            7 => out.push(ENDS[rng.below(ENDS.len() as u64) as usize]),
+            8 => out.push(rng.below(0x20) as u8),
+            _ => out.extend_from_slice("\u{e9}\u{4e2d}\u{1f600}\u{301}".as_bytes()),
+        }
+    }
+    out
+}
+
+/// Whatever a program writes, the parser neither panics nor leaves the
+/// cursor or the region outside the screen. `INPUT_PARSER_SEEDS` runs more
+/// inputs than the 300 of a normal run.
+#[test]
+fn arbitrary_input_keeps_the_screen_in_order() {
+    let seeds = std::env::var("INPUT_PARSER_SEEDS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(300u64);
+    for seed in 1..=seeds {
+        let mut rng = Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let (sx, sy) = (1 + rng.below(40) as u32, 1 + rng.below(12) as u32);
+        let mut p = if seed % 2 == 0 {
+            Term::pane(sx, sy)
+        } else {
+            Term::new(sx, sy)
+        };
+        // Images and the alternate screen need the real sink.
+        p.cfg.allow_passthrough = (seed % 3) as i32;
+        let input = random_input(&mut rng, 400);
+        // In pieces, as a pane's output arrives.
+        for piece in input.chunks(1 + rng.below(64) as usize) {
+            p.feed(piece);
+            let s = &p.screen;
+            assert!(s.cx <= sx && s.cy < sy, "seed {seed}: cursor {},{}", s.cx, s.cy);
+            assert!(
+                s.rupper <= s.rlower && s.rlower < sy,
+                "seed {seed}: region {} to {}",
+                s.rupper,
+                s.rlower
+            );
+        }
+    }
+}
