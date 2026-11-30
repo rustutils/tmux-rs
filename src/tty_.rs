@@ -1320,9 +1320,6 @@ pub unsafe fn tty_clear_line(
 ) {
     unsafe {
         let c = (*tty).client;
-        let mut r: overlay_ranges = zeroed();
-        // struct overlay_ranges r;
-        // u_int i;
 
         // log_debug("%s: %s, %u at %u,%u", __func__, (*c).name, nx, px, py);
 
@@ -1357,13 +1354,11 @@ pub unsafe fn tty_clear_line(
 
         // Couldn't use an escape sequence, use spaces. Clear only the visible
         // bit if there is an overlay.
-        tty_check_overlay_range(tty, px, py, nx, &raw mut r);
-        for i in 0..OVERLAY_MAX_RANGES {
-            if r.nx[i] == 0 {
-                continue;
-            }
-            tty_cursor(tty, r.px[i], py);
-            tty_repeat_space(tty, r.nx[i]);
+        let mut r = VisibleRanges::new();
+        tty_check_overlay_range(tty, px, py, nx, &mut r);
+        for ri in r.iter() {
+            tty_cursor(tty, ri.px, py);
+            tty_repeat_space(tty, ri.nx);
         }
     }
 }
@@ -1732,16 +1727,62 @@ pub unsafe fn tty_check_codeset(tty: *mut tty, gc: *const GridCell) -> GridCell 
     }
 }
 
+/// How many of the `nx` columns from `px` on row `py` an overlay leaves
+/// visible.
+#[inline(never)]
+unsafe fn tty_overlay_columns(tty: *mut tty, px: u32, py: u32, nx: u32) -> u32 {
+    unsafe {
+        let mut r = VisibleRanges::new();
+        tty_check_overlay_range(tty, px, py, nx, &mut r);
+        r.columns()
+    }
+}
+
+/// Draws spaces for a character of `width` columns at column `ux` of a
+/// line drawn at `atx`, `aty` that cannot be drawn itself (an overlay
+/// covers part of it, or it does not fit in the `nx` columns of the
+/// line): in the columns that are visible. Returns the column drawn up
+/// to.
+#[inline(never)]
+unsafe fn tty_draw_line_spaces(
+    tty: *mut tty,
+    atx: u32,
+    aty: u32,
+    mut ux: u32,
+    width: u32,
+    nx: u32,
+) -> u32 {
+    unsafe {
+        let mut r = VisibleRanges::new();
+        tty_check_overlay_range(tty, atx + ux, aty, width, &mut r);
+        for ri in r.iter() {
+            // Effective width drawn so far.
+            let eux = ri.px - atx;
+            if eux < nx {
+                tty_cursor(tty, ri.px, aty);
+                let n = ri.nx.min(nx - eux);
+                tty_repeat_space(tty, n);
+                ux = eux + n;
+            }
+        }
+        ux
+    }
+}
+
 /// Check if a single character is obstructed by the overlay and return a boolean.
+///
+/// This is asked for every cell that is drawn, so the common case of no
+/// overlay is decided here and inlined, and the ranges are left to
+/// `tty_overlay_columns`.
+#[inline]
 pub unsafe fn tty_check_overlay(tty: *mut tty, px: u32, py: u32) -> bool {
     unsafe {
-        let mut r: overlay_ranges = zeroed();
-
-        // A unit width range will always return nx[2] == 0 from a check, even
-        // with multiple overlays, so it's sufficient to check just the first
-        // two entries.
-        tty_check_overlay_range(tty, px, py, 1, &raw mut r);
-        r.nx[0] + r.nx[1] != 0
+        if (*(*tty).client).overlay_check.is_none() {
+            return true;
+        }
+        // With a single character, if there is anything visible (that is,
+        // the range is not empty), it must be that character.
+        tty_overlay_columns(tty, px, py, 1) != 0
     }
 }
 
@@ -1751,7 +1792,7 @@ pub unsafe fn tty_check_overlay_range(
     px: u32,
     py: u32,
     nx: u32,
-    r: *mut overlay_ranges,
+    r: &mut VisibleRanges,
 ) {
     unsafe {
         let c = (*tty).client;
@@ -1759,12 +1800,7 @@ pub unsafe fn tty_check_overlay_range(
         if let Some(overlay_check) = (*c).overlay_check {
             overlay_check(c, (*c).overlay_data, px, py, nx, r);
         } else {
-            (*r).px[0] = px;
-            (*r).nx[0] = nx;
-            (*r).px[1] = 0;
-            (*r).nx[1] = 0;
-            (*r).px[2] = 0;
-            (*r).nx[2] = 0;
+            r.set_whole(px, nx);
         }
     }
 }
@@ -1786,7 +1822,6 @@ pub unsafe fn tty_draw_line(
         let mut last: GridCell = zeroed();
         let c = (*tty).client;
 
-        let mut r: overlay_ranges = zeroed();
         let mut cleared = 0;
         let mut wrapped = false;
         const SIZEOF_BUF: usize = 512;
@@ -1896,8 +1931,14 @@ pub unsafe fn tty_draw_line(
                 memcpy__(&raw mut last, gcp);
             }
 
-            tty_check_overlay_range(tty, atx + ux, aty, (*gcp).data.width as u32, &raw mut r);
-            let visible: u32 = r.nx.iter().sum();
+            // Asked for every cell: without an overlay all of it is
+            // visible. The ranges stay out of this loop, which is where
+            // a pane that is not full width spends its time.
+            let visible: u32 = if (*c).overlay_check.is_some() {
+                tty_overlay_columns(tty, atx + ux, aty, (*gcp).data.width as u32)
+            } else {
+                (*gcp).data.width as u32
+            };
             let hidden = (*gcp).data.width as u32 - visible;
             if hidden != 0 && hidden == (*gcp).data.width as u32 {
                 if !(*gcp).flags.intersects(GridFlag::PADDING) {
@@ -1906,22 +1947,7 @@ pub unsafe fn tty_draw_line(
             } else if hidden != 0 || ux + (*gcp).data.width as u32 > nx {
                 if !(*gcp).flags.intersects(GridFlag::PADDING) {
                     tty_attributes(tty, &raw mut last, defaults, palette, (*s).hyperlinks.unwrap_or(null_mut()));
-                    for j in 0..OVERLAY_MAX_RANGES {
-                        if r.nx[j] == 0 {
-                            continue;
-                        }
-                        // Effective width drawn so far.
-                        let eux = r.px[j] - atx;
-                        if eux < nx {
-                            tty_cursor(tty, r.px[j], aty);
-                            let nxx = nx - eux;
-                            if r.nx[j] > nxx {
-                                r.nx[j] = nxx;
-                            }
-                            tty_repeat_space(tty, r.nx[j]);
-                            ux = eux + r.nx[j];
-                        }
-                    }
+                    ux = tty_draw_line_spaces(tty, atx, aty, ux, (*gcp).data.width as u32, nx);
                 }
             } else if (*gcp).attr.intersects(GridAttr::GRID_ATTR_CHARSET) {
                 tty_attributes(tty, &raw mut last, defaults, palette, (*s).hyperlinks.unwrap_or(null_mut()));
@@ -2623,8 +2649,6 @@ pub unsafe fn tty_cmd_cell(tty: *mut tty, ctx: *const tty_ctx) {
     unsafe {
         let gcp = (*ctx).cell;
         let s = (*ctx).s;
-        let mut r: overlay_ranges = zeroed();
-        let mut vis: u32 = 0;
 
         let px = (*ctx).xoff + (*ctx).ocx - (*ctx).wox;
         let py = (*ctx).yoff + (*ctx).ocy - (*ctx).woy;
@@ -2635,23 +2659,22 @@ pub unsafe fn tty_cmd_cell(tty: *mut tty, ctx: *const tty_ctx) {
         }
 
         // Handle partially obstructed wide characters.
-        if (*gcp).data.width > 1 {
-            tty_check_overlay_range(tty, px, py, (*gcp).data.width as u32, &raw mut r);
-            vis += r.nx.iter().sum::<u32>();
-            if vis < (*gcp).data.width as u32 {
-                tty_draw_line(
-                    tty,
-                    s,
-                    (*s).cx,
-                    (*s).cy,
-                    (*gcp).data.width as u32,
-                    px,
-                    py,
-                    &raw const (*ctx).defaults,
-                    (*ctx).palette,
-                );
-                return;
-            }
+        if (*gcp).data.width > 1
+            && tty_overlay_columns(tty, px, py, (*gcp).data.width as u32)
+                < (*gcp).data.width as u32
+        {
+            tty_draw_line(
+                tty,
+                s,
+                (*s).cx,
+                (*s).cy,
+                (*gcp).data.width as u32,
+                px,
+                py,
+                &raw const (*ctx).defaults,
+                (*ctx).palette,
+            );
+            return;
         }
 
         if (*ctx).xoff + (*ctx).ocx - (*ctx).wox > (*tty).sx - 1
@@ -2683,7 +2706,6 @@ pub unsafe fn tty_cmd_cell(tty: *mut tty, ctx: *const tty_ctx) {
 
 pub unsafe fn tty_cmd_cells(tty: *mut tty, ctx: *const tty_ctx) {
     unsafe {
-        let mut r: overlay_ranges = zeroed();
         let cp: *mut u8 = (*ctx).ptr.cast();
 
         if !tty_is_visible(tty, ctx, (*ctx).ocx, (*ctx).ocy, (*ctx).num, 1) {
@@ -2723,19 +2745,25 @@ pub unsafe fn tty_cmd_cells(tty: *mut tty, ctx: *const tty_ctx) {
         let px = (*ctx).xoff + (*ctx).ocx - (*ctx).wox;
         let py = (*ctx).yoff + (*ctx).ocy - (*ctx).woy;
 
-        tty_check_overlay_range(tty, px, py, (*ctx).num, &raw mut r);
-        for i in 0..OVERLAY_MAX_RANGES {
-            if r.nx[i] == 0 {
-                continue;
-            }
+        // This runs for every run of text. Without an overlay the run
+        // is written whole.
+        if (*(*tty).client).overlay_check.is_none() {
+            tty_cursor_pane_unless_wrap(tty, ctx, (*ctx).ocx, (*ctx).ocy);
+            tty_putn(tty, cp.cast(), (*ctx).num as usize, (*ctx).num);
+            return;
+        }
+
+        let mut r = VisibleRanges::new();
+        tty_check_overlay_range(tty, px, py, (*ctx).num, &mut r);
+        for ri in r.iter() {
             // Convert back to pane position for printing.
-            let cx = r.px[i] - (*ctx).xoff + (*ctx).wox;
+            let cx = ri.px - (*ctx).xoff + (*ctx).wox;
             tty_cursor_pane_unless_wrap(tty, ctx, cx, (*ctx).ocy);
             tty_putn(
                 tty,
-                cp.add(r.px[i] as usize - px as usize).cast(),
-                r.nx[i] as usize,
-                r.nx[i],
+                cp.add(ri.px as usize - px as usize).cast(),
+                ri.nx as usize,
+                ri.nx,
             );
         }
     }

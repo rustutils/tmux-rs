@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use crate::options_::options_get_number_;
 use crate::pane_terminal::PaneGeometry;
+use crate::window_visible::{PaneFrame, WindowGeometry};
 use crate::format_draw_::format_drawer;
 use crate::screen_writer::{
     ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, WriterState, make_collect_list, text_width,
@@ -33,10 +34,12 @@ unsafe fn screen_write_offset_timer_fire(wid: WindowId) {
 /// `tty_write` did, for a pane, a callback (popups, copy mode) or neither.
 /// It holds IDs and the callback, never the screen, which it gets
 /// read-only with each command.
-#[derive(Copy, Clone)]
 pub(crate) struct CtxSink {
     wp: Option<PaneId>,
     geo: Option<PaneGeometry>,
+    /// The geometry of the pane's window, read when the writer first
+    /// asks what the pane may draw on.
+    window: Option<WindowGeometry>,
     init_ctx_cb: screen_write_init_ctx_cb,
     arg: *mut c_void,
     /// The image `screen_write_sixelimage` is writing, which the sink
@@ -57,6 +60,7 @@ impl CtxSink {
             Self {
                 wp: (*ctx).wp,
                 geo: (*ctx).geo,
+                window: None,
                 init_ctx_cb: (*ctx).init_ctx_cb,
                 arg: (*ctx).arg,
                 #[cfg(feature = "sixel")]
@@ -69,6 +73,20 @@ impl CtxSink {
     fn pane(&self) -> *mut window_pane {
         // SAFETY: a lookup in the pane registry, null when gone.
         unsafe { pane_ptr_from_id(self.wp) }
+    }
+
+    /// The geometry of the pane's window, None without a pane.
+    fn window(&mut self) -> Option<&WindowGeometry> {
+        if self.window.is_none() {
+            let wp = self.pane();
+            if wp.is_null() {
+                return None;
+            }
+            // SAFETY: the pane is registered and so is its window. Their
+            // geometry is not part of the screen the writer holds.
+            self.window = Some(unsafe { window_geometry(window_pane_window(wp)) });
+        }
+        self.window.as_ref()
     }
 
     /// A number option of the pane, None without a pane.
@@ -309,6 +327,26 @@ impl WriterSink for CtxSink {
 
     fn has_pane(&self) -> bool {
         !self.pane().is_null()
+    }
+
+    fn frame(&mut self) -> Option<PaneFrame> {
+        let id = self.wp?;
+        self.window()?.frame(id.0)
+    }
+
+    fn visible_ranges(&mut self, px: i32, py: i32, width: u32, r: &mut VisibleRanges) {
+        let id = self.wp.map(|id| id.0);
+        match self.window() {
+            Some(window) => window.visible_ranges(id, px, py, width, r),
+            None => WindowGeometry::default().visible_ranges(None, px, py, width, r),
+        }
+    }
+
+    fn obscured(&mut self) -> bool {
+        let Some(id) = self.wp else {
+            return false;
+        };
+        self.window().is_some_and(|w| w.pane_is_obscured(id.0))
     }
 
     fn draw_stopped(&mut self) -> bool {

@@ -2041,6 +2041,35 @@ pub unsafe fn window_pane_send_theme_update(wp: *mut window_pane) {
     }
 }
 
+/// A window's size and the rectangle of each of its panes, for the
+/// visible ranges (`window_visible.rs`). tmux-rs has no floating panes
+/// and no scrollbars yet, so every pane is tiled and their order does
+/// not matter.
+pub unsafe fn window_geometry(w: *mut window) -> window_visible::WindowGeometry {
+    unsafe {
+        let panes = (*w)
+            .panes
+            .iter()
+            .map(|&wp| window_visible::PaneRect {
+                visible: window_pane_visible(wp),
+                ..window_visible::PaneRect::tiled(
+                    (*wp).id,
+                    (*wp).xoff,
+                    (*wp).yoff,
+                    (*wp).sx,
+                    (*wp).sy,
+                )
+            })
+            .collect();
+        window_visible::WindowGeometry {
+            sx: (*w).sx,
+            sy: (*w).sy,
+            scrollbars_left: false,
+            panes,
+        }
+    }
+}
+
 pub unsafe fn window_pane_exited(wp: *mut window_pane) -> bool {
     unsafe { (*wp).fd == -1 || (*wp).flags.intersects(window_pane_flags::PANE_EXITED) }
 }

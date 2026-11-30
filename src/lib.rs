@@ -31,6 +31,7 @@ pub(crate) use crate::libc::errno;
 pub(crate) use crate::libc::*;
 pub(crate) use crate::libc::{free_, memcpy_, memcpy__, streq_};
 pub(crate) use crate::prompt_history::PromptType;
+pub(crate) use crate::window_visible::VisibleRanges;
 
 #[macro_use] // evbuffer_add_printf!
 extern crate tmux_event;
@@ -132,6 +133,7 @@ cfg_pub_mods! {
     mod window_copy;
     mod window_customize;
     mod window_tree;
+    mod window_visible;
     mod xmalloc;
 }
 
@@ -2368,20 +2370,15 @@ struct client_window {
 }
 type client_windows = BTreeMap<u32, client_window>;
 
-// Visible areas not obstructed by overlays.
-const OVERLAY_MAX_RANGES: usize = 3;
-
-struct overlay_ranges {
-    px: [u32; OVERLAY_MAX_RANGES],
-    nx: [u32; OVERLAY_MAX_RANGES],
-}
-
 type prompt_input_cb =
     Option<unsafe fn(*mut client, NonNull<c_void>, *const u8, prompt::KeyResult) -> i32>;
 type prompt_free_cb = Option<unsafe fn(NonNull<c_void>)>;
 
+/// Asks an overlay which parts of a stretch of a client's line it leaves
+/// to be seen: `nx` columns from `px` on row `py`. The overlay fills the
+/// ranges.
 type overlay_check_cb =
-    Option<unsafe fn(*mut client, *mut c_void, u32, u32, u32, *mut overlay_ranges)>;
+    Option<unsafe fn(*mut client, *mut c_void, u32, u32, u32, &mut VisibleRanges)>;
 type overlay_mode_cb =
     Option<unsafe fn(*mut client, *mut c_void, *mut u32, *mut u32) -> *mut screen>;
 type overlay_draw_cb = Option<unsafe fn(*mut client, *mut c_void, *mut screen_redraw_ctx)>;

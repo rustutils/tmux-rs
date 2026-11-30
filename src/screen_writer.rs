@@ -40,6 +40,7 @@ pub use draw::text_width;
 use tmux_utf8::Utf8Data;
 use tmux_utf8::combined::{Combine, utf8_combine};
 
+use crate::window_visible::{PaneFrame, VisibleRanges};
 use crate::{
     COLOUR_DEFAULT, GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag, GridLineFlag, GridFlags,
     grid_cells_equal, mode_flag, screen, screen_selected, screen_selected_cell,
@@ -140,6 +141,9 @@ pub struct WriterState {
     /// Whether the sink was asked to start a synchronized update
     /// (`SCREEN_WRITE_SYNC`).
     pub synced: bool,
+    /// Whether the pane is obscured, once the sink was asked
+    /// (`SCREEN_WRITE_CHECKED_IF_OBSCURED`).
+    pub obscured: Option<bool>,
 }
 
 impl WriterState {
@@ -254,6 +258,17 @@ pub trait WriterSink {
     fn redraw(&mut self);
     /// Whether the screen is a pane's.
     fn has_pane(&self) -> bool;
+    /// Where the screen's pane is in its window, None without a pane.
+    fn frame(&mut self) -> Option<PaneFrame>;
+    /// Fills `r` with the parts of the line of `width` columns from
+    /// `px`, `py` (window coordinates) that the screen's pane can draw
+    /// on: what lies in its window and no pane above it covers
+    /// (`window_visible_ranges`). Without a pane the whole stretch.
+    fn visible_ranges(&mut self, px: i32, py: i32, width: u32, r: &mut VisibleRanges);
+    /// Whether the pane cannot use terminal operations that work on a
+    /// whole region, because a floating pane covers part of it or it
+    /// reaches outside its window. False without a pane.
+    fn obscured(&mut self) -> bool;
     /// Whether drawing is off for the pane: it waits for a redraw or its
     /// output is dropped (`PANE_REDRAW`, `PANE_DROP`). False without a
     /// pane.
@@ -387,39 +402,82 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
     /// with the position of a command already set up.
     fn redraw_line(&mut self, pos: &TtyPos, yy: u32) {
         let sx = self.sx();
-        let at = TtyPos {
-            ocx: 0,
-            ocy: yy,
-            ..*pos
-        };
-        if sx != 1 {
-            self.write(&at, TtyCmd::RedrawLine { n: sx });
-            return;
-        }
+        let (xoff, yoff) = self.offset();
+        let mut r = VisibleRanges::new();
+        self.sink
+            .visible_ranges(xoff, yoff.wrapping_add(yy as i32), sx, &mut r);
 
-        // One column: a plain character is drawn as a cell.
-        let gc = self.s.grid.view_get_cell(0, yy);
-        if !cell_is_single(&gc) {
-            self.write(&at, TtyCmd::RedrawLine { n: 1 });
-        } else if gc.flags.intersects(GridFlag::SELECTED) {
-            let mut ngc = ZERO_CELL;
-            screen_selected_cell(self.s, &mut ngc, &gc);
-            self.write(
-                &at,
-                TtyCmd::Cell {
-                    cell: &ngc,
-                    invalidate: false,
-                },
-            );
-        } else {
-            self.write(
-                &at,
-                TtyCmd::Cell {
-                    cell: &gc,
-                    invalidate: false,
-                },
-            );
+        for ri in r.iter() {
+            // From the window's columns back to the pane's.
+            let cx = (ri.px as i32).wrapping_sub(xoff) as u32;
+            if cx >= sx {
+                continue;
+            }
+            let n = ri.nx.min(sx - cx);
+            if n == 0 {
+                continue;
+            }
+            let at = TtyPos {
+                ocx: cx,
+                ocy: yy,
+                ..*pos
+            };
+            if n != 1 {
+                self.write(&at, TtyCmd::RedrawLine { n });
+                continue;
+            }
+
+            // One column: a plain character is drawn as a cell.
+            let gc = self.s.grid.view_get_cell(cx, yy);
+            if !cell_is_single(&gc) {
+                self.write(&at, TtyCmd::RedrawLine { n: 1 });
+            } else if gc.flags.intersects(GridFlag::SELECTED) {
+                let mut ngc = ZERO_CELL;
+                screen_selected_cell(self.s, &mut ngc, &gc);
+                self.write(
+                    &at,
+                    TtyCmd::Cell {
+                        cell: &ngc,
+                        invalidate: false,
+                    },
+                );
+            } else {
+                self.write(
+                    &at,
+                    TtyCmd::Cell {
+                        cell: &gc,
+                        invalidate: false,
+                    },
+                );
+            }
         }
+    }
+
+    /// Draws every row again from the screen, each cut to what can be
+    /// seen (`screen_write_redraw_pane`). An obscured pane does this
+    /// where another would use one terminal operation.
+    fn redraw_pane(&mut self, pos: &TtyPos) {
+        for yy in 0..self.sy() {
+            self.redraw_line(pos, yy);
+        }
+    }
+
+    /// The pane's left column and top row in its window, 0 without a
+    /// pane.
+    fn offset(&mut self) -> (i32, i32) {
+        self.sink.frame().map_or((0, 0), |f| (f.xoff, f.yoff))
+    }
+
+    /// Whether the pane is obscured: a floating pane covers part of it
+    /// or it reaches outside its window, so terminal operations on a
+    /// region would touch what is not the pane's. Asked once per writer.
+    fn obscured(&mut self) -> bool {
+        if let Some(obscured) = self.st.obscured {
+            return obscured;
+        }
+        let obscured = self.sink.obscured();
+        self.st.obscured = Some(obscured);
+        obscured
     }
 
     /// Draws the rows `lines` again from the screen, as the end of
@@ -1025,16 +1083,9 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
             return;
         }
 
-        if self.st.scrolled != 0 {
-            if self.st.scrolled > self.s.rlower - self.s.rupper + 1 {
-                self.st.scrolled = self.s.rlower - self.s.rupper + 1;
-            }
-            let pos = self.init_ctx(true);
-            let cmd = TtyCmd::ScrollUp {
-                bg: self.st.bg,
-                n: self.st.scrolled,
-            };
-            self.write(&pos, cmd);
+        if self.st.scrolled != 0 && !self.collect_flush_scrolled() {
+            self.collect_discard();
+            return;
         }
         self.st.scrolled = 0;
         self.st.bg = 8;
@@ -1046,24 +1097,104 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         let (cx, cy) = (self.s.cx, self.s.cy);
         let mut written = 0;
         for y in 0..self.sy() {
-            // The runs are taken out while they are written and the empty
-            // list put back, keeping its allocation. Writing reads only
-            // the grid.
-            let mut items = std::mem::take(&mut self.lines()[y as usize].items);
-            let mut last = None;
-            for ci in &items {
-                if let Some(last) = last
-                    && ci.x <= last
-                {
-                    panic!("collect list not in order: {} <= {last}", ci.x);
+            written += self.collect_flush_line(y);
+        }
+        self.s.cx = cx;
+        self.s.cy = cy;
+
+        log_debug!("screen_write_collect_flush: flushed {written} items ({from})");
+    }
+
+    /// Writes the lines scrolled at the bottom of the region as one
+    /// scroll. Returns false when the pane is obscured: a scroll would
+    /// move what covers it, so the whole pane was drawn again and what
+    /// was collected is to be dropped.
+    fn collect_flush_scrolled(&mut self) -> bool {
+        let mut pos = self.init_ctx(true);
+        if self.sink.has_pane() && self.obscured() {
+            self.redraw_pane(&pos);
+            return false;
+        }
+
+        if self.st.scrolled > self.s.rlower - self.s.rupper + 1 {
+            self.st.scrolled = self.s.rlower - self.s.rupper + 1;
+        }
+        // A pane that ends below its window scrolls only what is in it.
+        if let Some(frame) = self.sink.frame() {
+            let below = i64::from(frame.yoff) + i64::from(self.sy()) - i64::from(frame.wsy);
+            if below > 0 {
+                pos.orlower = pos.orlower.wrapping_sub(below as u32);
+            }
+        }
+        let cmd = TtyCmd::ScrollUp {
+            bg: self.st.bg,
+            n: self.st.scrolled,
+        };
+        self.write(&pos, cmd);
+        true
+    }
+
+    /// Writes the runs collected for row `y`, each cut to the parts of
+    /// the row that can be seen, and returns how many pieces were
+    /// written. A run of which nothing can be seen stays collected.
+    fn collect_flush_line(&mut self, y: u32) -> u32 {
+        if self.lines()[y as usize].items.is_empty() {
+            return 0;
+        }
+        // A pane that nothing covers and that lies in its window, or a
+        // screen without a pane, is written whole: this runs for every
+        // line of output, so it does not ask for ranges then. The answer
+        // would be the whole row.
+        let mut r = VisibleRanges::new();
+        let mut xoff = 0;
+        if self.sink.has_pane() && self.obscured() {
+            let Some(frame) = self.sink.frame() else {
+                return 0;
+            };
+            if i64::from(y) + i64::from(frame.yoff) >= i64::from(frame.wsy) {
+                return 0;
+            }
+            xoff = frame.xoff;
+            self.sink
+                .visible_ranges(0, y as i32 + frame.yoff, frame.wsx, &mut r);
+        } else {
+            r.set_whole(0, self.sx());
+        }
+
+        // The runs are taken out while they are written and the list put
+        // back, keeping its allocation. Writing reads only the grid.
+        let mut items = std::mem::take(&mut self.lines()[y as usize].items);
+        let mut count = 0;
+        let mut last = None;
+        items.retain(|ci| {
+            if let Some(last) = last
+                && ci.x <= last
+            {
+                panic!("collect list not in order: {} <= {last}", ci.x);
+            }
+
+            let (c_start, c_end) = (i64::from(ci.x), i64::from(ci.x) + i64::from(ci.used));
+            let xoff = i64::from(xoff);
+            let mut written = false;
+            for ri in r.iter() {
+                let (r_start, r_end) = (i64::from(ri.px), i64::from(ri.px) + i64::from(ri.nx));
+                if c_start + xoff >= r_end || c_end + xoff <= r_start {
+                    continue;
                 }
-                self.set_cursor(Some(ci.x), Some(y));
+                let w_start = c_start.max(r_start - xoff);
+                let w_end = c_end.min(r_end - xoff);
+                if w_end <= w_start {
+                    continue;
+                }
+                let (w_start, w_length) = (w_start as u32, (w_end - w_start) as u32);
+
+                self.set_cursor(Some(w_start), Some(y));
                 match ci.kind {
                     CItemKind::Clear => {
                         let pos = self.init_ctx(true);
                         let cmd = TtyCmd::ClearCharacter {
                             bg: ci.bg,
-                            n: ci.used,
+                            n: w_length,
                         };
                         self.write(&pos, cmd);
                     }
@@ -1071,7 +1202,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
                         let pos = self.init_ctx(false);
                         let s: &screen = self.s;
                         let line = &s.write_list.as_ref().expect("collect list")[y as usize];
-                        let data = &line.data[ci.x as usize..(ci.x + ci.used) as usize];
+                        let data = &line.data[w_start as usize..(w_start + w_length) as usize];
                         let cmd = TtyCmd::Cells {
                             cell: &ci.gc,
                             wrapped: ci.wrapped,
@@ -1080,16 +1211,16 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
                         self.sink.write(&pos, cmd, s);
                     }
                 }
-                written += 1;
+                count += 1;
+                written = true;
+            }
+            if written {
                 last = Some(ci.x);
             }
-            items.clear();
-            self.lines()[y as usize].items = items;
-        }
-        self.s.cx = cx;
-        self.s.cy = cy;
-
-        log_debug!("screen_write_collect_flush: flushed {written} items ({from})");
+            !written
+        });
+        self.lines()[y as usize].items = items;
+        count
     }
 
     /// Drops everything collected and the scrolled lines.
@@ -1552,6 +1683,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
 #[cfg(test)]
 pub(crate) mod testing {
     use super::*;
+    use crate::window_visible::WindowGeometry;
     use crate::{Grid, screen_placeholder};
 
     /// A command as the recording sink keeps it.
@@ -1594,6 +1726,9 @@ pub(crate) mod testing {
         pub(crate) vs_narrow: bool,
         /// Whether the screen is a pane's.
         pub(crate) pane: bool,
+        /// The pane's window, in which the pane has the number 0. None
+        /// for a window the size of the screen with only this pane.
+        pub(crate) window: Option<WindowGeometry>,
         /// Whether drawing is off (a pane waiting for a redraw).
         pub(crate) stopped: bool,
         /// The rows marked during synchronized output.
@@ -1655,6 +1790,24 @@ pub(crate) mod testing {
 
         fn has_pane(&self) -> bool {
             self.pane
+        }
+
+        fn frame(&mut self) -> Option<PaneFrame> {
+            if !self.pane {
+                return None;
+            }
+            self.window.as_ref().and_then(|w| w.frame(0))
+        }
+
+        fn visible_ranges(&mut self, px: i32, py: i32, width: u32, r: &mut VisibleRanges) {
+            match &self.window {
+                Some(window) if self.pane => window.visible_ranges(Some(0), px, py, width, r),
+                _ => WindowGeometry::default().visible_ranges(None, px, py, width, r),
+            }
+        }
+
+        fn obscured(&mut self) -> bool {
+            self.pane && self.window.as_ref().is_some_and(|w| w.pane_is_obscured(0))
         }
 
         fn draw_stopped(&mut self) -> bool {
@@ -1750,6 +1903,7 @@ pub(crate) mod testing {
 mod tests {
     use super::testing::*;
     use super::*;
+    use crate::window_visible::{PaneRect, WindowGeometry};
 
     /// Writes `text` as `input_parse` does: ASCII collected, line feeds
     /// and carriage returns ending the run.
@@ -1783,6 +1937,213 @@ mod tests {
             .collect::<String>()
             .trim_end()
             .to_string()
+    }
+
+    /// A window of 20 by 6 with the writer's pane (number 0) over all
+    /// of it and `above` on top of it.
+    fn covered(above: &[PaneRect]) -> Recorder {
+        let mut panes = above.to_vec();
+        panes.push(PaneRect::tiled(0, 0, 0, 20, 6));
+        Recorder {
+            pane: true,
+            window: Some(WindowGeometry {
+                sx: 20,
+                sy: 6,
+                scrollbars_left: false,
+                panes,
+            }),
+            ..Recorder::default()
+        }
+    }
+
+    /// A floating pane with a border.
+    fn floating(xoff: i32, yoff: i32, sx: u32, sy: u32) -> PaneRect {
+        PaneRect {
+            floating: true,
+            xoff,
+            yoff,
+            ..PaneRect::tiled(1, 0, 0, sx, sy)
+        }
+    }
+
+    /// What reached the sink, without the starts of synchronized updates.
+    fn drawn(sink: &Recorder) -> Vec<&Rec> {
+        sink.recs
+            .iter()
+            .filter(|r| !matches!(r, Rec::Sync { .. }))
+            .collect()
+    }
+
+    #[test]
+    fn collected_runs_are_cut_to_what_can_be_seen() {
+        // A floating pane at columns 8 to 11 of rows 1 and 2, with its
+        // border one cell around that: columns 7 to 12, rows 0 to 3.
+        let mut s = screen(20, 6);
+        let (mut st, mut sink) = (WriterState::new(), covered(&[floating(8, 1, 4, 2)]));
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        type_text(&mut w, b"0123456789abcdefghij");
+        w.set_cursor(Some(0), Some(4));
+        type_text(&mut w, b"below");
+        w.set_cursor(Some(0), Some(2));
+        type_text(&mut w, b"abcdefghijklmnop");
+        w.set_cursor(Some(5), Some(2));
+        w.clear_end_of_line(8);
+        w.collect_flush(false, "test");
+        assert_eq!(
+            drawn(&sink),
+            [
+                // Row 0: left and right of the border.
+                &Rec::Cells {
+                    at: (0, 0),
+                    text: b"0123456".to_vec(),
+                    wrapped: false
+                },
+                &Rec::Cells {
+                    at: (13, 0),
+                    text: b"defghij".to_vec(),
+                    wrapped: false
+                },
+                // Row 2: the clear from column 5 is cut in two as well.
+                &Rec::Cells {
+                    at: (0, 2),
+                    text: b"abcde".to_vec(),
+                    wrapped: false
+                },
+                &Rec::Clear {
+                    at: (5, 2),
+                    n: 2,
+                    bg: 8
+                },
+                &Rec::Clear {
+                    at: (13, 2),
+                    n: 7,
+                    bg: 8
+                },
+                // Row 4 is below the floating pane.
+                &Rec::Cells {
+                    at: (0, 4),
+                    text: b"below".to_vec(),
+                    wrapped: false
+                },
+            ]
+        );
+        // The screen has all of it, also what could not be drawn.
+        assert_eq!(row(&s, 0), "0123456789abcdefghij");
+    }
+
+    #[test]
+    fn a_run_nothing_of_which_can_be_seen_stays_collected() {
+        let mut s = screen(20, 6);
+        let (mut st, mut sink) = (WriterState::new(), covered(&[floating(8, 1, 4, 2)]));
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        w.set_cursor(Some(8), Some(1));
+        type_text(&mut w, b"xy");
+        w.collect_flush(false, "test");
+        assert!(drawn(&sink).is_empty());
+        assert_eq!(s.write_list.as_ref().unwrap()[1].items.len(), 1);
+    }
+
+    #[test]
+    fn a_line_is_redrawn_in_the_parts_that_can_be_seen() {
+        let mut s = screen(20, 6);
+        let (mut st, mut sink) = (WriterState::new(), covered(&[floating(8, 1, 4, 2)]));
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        w.redraw_lines(&[1, 5]);
+        assert_eq!(
+            drawn(&sink),
+            [
+                &Rec::RedrawLine { at: (0, 1), n: 7 },
+                &Rec::RedrawLine { at: (13, 1), n: 7 },
+                &Rec::RedrawLine { at: (0, 5), n: 20 },
+            ]
+        );
+
+        // A part of one column is drawn as a cell.
+        let (mut st, mut sink) = (WriterState::new(), covered(&[floating(2, 1, 17, 2)]));
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        w.redraw_lines(&[1]);
+        assert!(
+            matches!(drawn(&sink)[..], [&Rec::Cell { at: (0, 1), .. }]),
+            "{:?}",
+            sink.recs
+        );
+    }
+
+    #[test]
+    fn an_obscured_pane_is_redrawn_where_it_would_scroll() {
+        let mut s = screen(20, 6);
+        let (mut st, mut sink) = (WriterState::new(), covered(&[floating(8, 1, 4, 2)]));
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        w.set_cursor(Some(0), Some(5));
+        type_text(&mut w, b"last\nnext");
+        w.collect_flush(false, "test");
+        // No scroll, which would move the floating pane's cells: every
+        // row is drawn again around it, and the text collected is
+        // dropped because the redraw has it.
+        let recs = drawn(&sink);
+        assert!(!recs.iter().any(|r| matches!(r, Rec::ScrollUp { .. })));
+        assert!(!recs.iter().any(|r| matches!(r, Rec::Cells { .. })));
+        assert_eq!(
+            recs.iter()
+                .filter(|r| matches!(r, Rec::RedrawLine { .. }))
+                .count(),
+            // Rows 0 to 3 in two parts, rows 4 and 5 whole.
+            10
+        );
+        assert!(s.write_list.as_ref().unwrap().iter().all(|l| l.items.is_empty()));
+
+        // A pane nothing covers scrolls.
+        let mut s = screen(20, 6);
+        let (mut st, mut sink) = (WriterState::new(), covered(&[]));
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        w.set_cursor(Some(0), Some(5));
+        type_text(&mut w, b"last\nnext");
+        w.collect_flush(false, "test");
+        assert!(drawn(&sink).iter().any(|r| matches!(r, Rec::ScrollUp { n: 1 })));
+    }
+
+    #[test]
+    fn a_pane_that_ends_below_its_window_is_redrawn_inside_it() {
+        // The pane starts at row 2 of a window of 6 rows, so its last
+        // two rows are outside. That makes it obscured: a scroll would
+        // reach outside the window, so its rows are drawn again, and
+        // only those in the window.
+        let mut s = screen(20, 6);
+        let mut sink = Recorder {
+            pane: true,
+            window: Some(WindowGeometry {
+                sx: 20,
+                sy: 6,
+                scrollbars_left: false,
+                panes: vec![PaneRect::tiled(0, 0, 2, 20, 6)],
+            }),
+            ..Recorder::default()
+        };
+        let mut st = WriterState::new();
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        w.set_cursor(Some(0), Some(5));
+        type_text(&mut w, b"a\nb");
+        w.collect_flush(false, "test");
+        let recs = drawn(&sink);
+        assert!(!recs.iter().any(|r| matches!(r, Rec::ScrollUp { .. })));
+        let rows: Vec<u32> = recs
+            .iter()
+            .filter_map(|r| match r {
+                Rec::RedrawLine { at, n: 20 } => Some(at.1),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(rows, [0, 1, 2, 3]);
+
+        // Text on a row below the window is not written and stays
+        // collected.
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        w.set_cursor(Some(0), Some(5));
+        type_text(&mut w, b"x");
+        w.sink.recs.clear();
+        w.collect_flush(false, "test");
+        assert!(drawn(&sink).is_empty());
+        assert_eq!(s.write_list.as_ref().unwrap()[5].items.len(), 1);
     }
 
     #[test]

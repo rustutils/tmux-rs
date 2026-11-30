@@ -210,21 +210,22 @@ pub unsafe fn menu_check_cb(
     px: u32,
     py: u32,
     nx: u32,
-    r: *mut overlay_ranges,
+    r: &mut VisibleRanges,
 ) {
     unsafe {
         let md = data as *mut menu_data;
         let menu = (*md).menu;
 
-        server_client_overlay_range(
-            (*md).px,
-            (*md).py,
-            (*menu).width + 4,
-            (*menu).items.len() as u32 + 2,
+        r.set_around_overlay(
+            (
+                (*md).px,
+                (*md).py,
+                (*menu).width + 4,
+                (*menu).items.len() as u32 + 2,
+            ),
             px,
             py,
             nx,
-            r,
         );
     }
 }

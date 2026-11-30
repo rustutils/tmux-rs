@@ -190,55 +190,21 @@ pub unsafe fn popup_check_cb(
     px: u32,
     py: u32,
     nx: u32,
-    r: *mut overlay_ranges,
+    r: &mut VisibleRanges,
 ) {
     unsafe {
         let pd = data.cast::<popup_data>();
-        let mut or = MaybeUninit::<[overlay_ranges; 2]>::uninit();
-        let or: *mut overlay_ranges = or.as_mut_ptr().cast();
-
-        let mut k = 0;
+        let popup = ((*pd).px, (*pd).py, (*pd).sx, (*pd).sy);
 
         if !(*pd).md.is_null() {
-            // Check each returned range for the menu against the popup
+            // What the popup's menu leaves, and of that what the popup
+            // leaves.
             menu_check_cb(c, (*pd).md.cast(), px, py, nx, r);
-
-            for i in 0..2 {
-                server_client_overlay_range(
-                    (*pd).px,
-                    (*pd).py,
-                    (*pd).sx,
-                    (*pd).sy,
-                    (*r).px[i],
-                    py,
-                    (*r).nx[i],
-                    or.add(i),
-                );
-            }
-
-            // or has up to OVERLAY_MAX_RANGES non-overlapping ranges,
-            // ordered from left to right. Collect them in the output.
-            for i in 0..2 {
-                // Each or[i] only has 2 ranges
-                for j in 0..2 {
-                    if (*or.add(i)).nx[j] > 0 {
-                        (*r).px[k] = (*or.add(i)).px[j];
-                        (*r).nx[k] = (*or.add(i)).nx[j];
-                        k += 1;
-                    }
-                }
-            }
-
-            // Zero remaining ranges if any
-            for i in k..OVERLAY_MAX_RANGES {
-                (*r).px[i] = 0;
-                (*r).nx[i] = 0;
-            }
-
+            r.cut_overlay(popup, py);
             return;
         }
 
-        server_client_overlay_range((*pd).px, (*pd).py, (*pd).sx, (*pd).sy, px, py, nx, r);
+        r.set_around_overlay(popup, px, py, nx);
     }
 }
 
