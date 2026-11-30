@@ -2379,6 +2379,13 @@ pub unsafe fn server_client_loop() {
             }
             check_window_name(w);
         }
+
+        // Send theme updates.
+        for w in windows_iter() {
+            for &wp in &(*w).panes.clone() {
+                window_pane_send_theme_update(wp);
+            }
+        }
     }
 }
 

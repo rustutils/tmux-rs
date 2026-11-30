@@ -1127,6 +1127,9 @@ bitflags::bitflags! {
         const PANE_EMPTY = 0x800;
         const PANE_STYLECHANGED = 0x1000;
         const PANE_UNSEENCHANGES = 0x2000;
+        /// The colours behind the pane may have changed, so a program
+        /// that asked for theme updates (mode 2031) may need one.
+        const PANE_THEMECHANGED = 0x80000;
         /// pane-activity fired since the last redraw loop.
         const PANE_ACTIVITY = 0x40000;
     }
@@ -1186,6 +1189,8 @@ struct window_pane {
     /// Ends synchronized output (`MODE_SYNC`) a second after the
     /// program turned it on.
     sync_timer: Option<TimerHandle>,
+    /// The theme the pane's program was last told (mode 2031, DSR 996).
+    last_theme: colour::ClientTheme,
     /// Gives up on a string (OSC, DCS, APC) the program has not ended
     /// after five seconds, and resets the parser.
     input_timer: Option<TimerHandle>,

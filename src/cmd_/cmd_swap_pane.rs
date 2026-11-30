@@ -105,10 +105,12 @@ unsafe fn cmd_swap_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retva
             // so the temporarily-stale layout_cell field is unobserved.
             window_pane_set_window(src_wp, dst_w);
             options_set_parent(&mut *(*src_wp).options, (*dst_w).options);
-            (*src_wp).flags |= window_pane_flags::PANE_STYLECHANGED;
+            (*src_wp).flags |=
+                window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
             window_pane_set_window(dst_wp, src_w);
             options_set_parent(&mut *(*dst_wp).options, (*src_w).options);
-            (*dst_wp).flags |= window_pane_flags::PANE_STYLECHANGED;
+            (*dst_wp).flags |=
+                window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
 
             // Now both panes are in their new windows, so write the swapped
             // layout_cell fields. Each pane gets the layout_cell that lives

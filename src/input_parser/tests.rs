@@ -1240,6 +1240,32 @@ fn synchronized_output_starts_at_once_and_ends_with_the_dirty_rows() {
     assert!(!p.mode().intersects(mode_flag::MODE_SYNC));
 }
 
+#[test]
+fn theme_requests_are_effects_for_a_pane() {
+    let mut p = Term::pane(20, 5);
+    assert_eq!(
+        p.feed(b"\x1b[?2031h"),
+        [InputEffect::Theme(ThemeRequest::Updates)]
+    );
+    assert!(p.mode().intersects(mode_flag::MODE_THEME_UPDATES));
+    assert_eq!(p.replies(b"\x1b[?2031$p"), "\x1b[?2031;1$y");
+    assert_eq!(
+        p.feed(b"\x1b[?996n"),
+        [InputEffect::Theme(ThemeRequest::Report)]
+    );
+    assert_eq!(
+        p.feed(b"\x1b[?2031l"),
+        [InputEffect::Theme(ThemeRequest::NoUpdates)]
+    );
+    assert!(!p.mode().intersects(mode_flag::MODE_THEME_UPDATES));
+    assert_eq!(p.feed(b"\x1b[?997n\x1b[996n"), []);
+
+    // Without a pane the mode is kept and nobody is told.
+    let mut p = Term::new(20, 5);
+    assert_eq!(p.feed(b"\x1b[?2031h\x1b[?996n"), []);
+    assert!(p.mode().intersects(mode_flag::MODE_THEME_UPDATES));
+}
+
 // ---- Handlers the old tests did not reach ----
 
 #[test]

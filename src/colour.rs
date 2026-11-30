@@ -211,6 +211,49 @@ pub fn colour_fromstring(s: &str) -> i32 {
     colour_byname(s)
 }
 
+/// Whether colours are dark or light: what a terminal reports about
+/// itself, and what tmux tells a pane's program (`client_theme`).
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub enum ClientTheme {
+    /// Not known.
+    #[default]
+    Unknown,
+    /// Dark text on a light background.
+    Light,
+    /// Light text on a dark background.
+    Dark,
+}
+
+/// The theme a background colour stands for: light when it is bright,
+/// dark otherwise, unknown for no colour or the terminal's default.
+pub fn colour_totheme(c: i32) -> ClientTheme {
+    if c == -1 {
+        return ClientTheme::Unknown;
+    }
+
+    if c & COLOUR_FLAG_RGB != 0 {
+        let (r, g, b) = colour_split_rgb(c);
+        let brightness = i32::from(r) + i32::from(g) + i32::from(b);
+        return if brightness > 382 {
+            ClientTheme::Light
+        } else {
+            ClientTheme::Dark
+        };
+    }
+
+    if c & COLOUR_FLAG_256 != 0 {
+        return colour_totheme(colour_256_to_rgb(c));
+    }
+
+    match c {
+        0 | 90 => ClientTheme::Dark,
+        7 | 97 => ClientTheme::Light,
+        1..=6 => colour_totheme(colour_256_to_rgb(c)),
+        91..=96 => colour_totheme(colour_256_to_rgb(8 + c - 90)),
+        _ => ClientTheme::Unknown,
+    }
+}
+
 /// Convert 256 colour to RGB colour.
 fn colour_256_to_rgb(c: i32) -> i32 {
     const TABLE: [i32; 256] = [
@@ -1693,6 +1736,22 @@ pub fn colour_toescape(mut colour: i32, bg: bool, flags: term_flags) -> Option<S
 #[cfg(test)]
 mod toescape_tests {
     use super::*;
+
+    #[test]
+    fn a_background_colour_is_a_theme() {
+        use ClientTheme::{Dark, Light, Unknown};
+        assert_eq!(colour_totheme(-1), Unknown);
+        assert_eq!(colour_totheme(8), Unknown, "the terminal's default");
+        assert_eq!(colour_totheme(colour_join_rgb(0, 0, 0)), Dark);
+        assert_eq!(colour_totheme(colour_join_rgb(127, 127, 128)), Dark);
+        assert_eq!(colour_totheme(colour_join_rgb(127, 128, 128)), Light);
+        assert_eq!(colour_totheme(17 | COLOUR_FLAG_256), Dark);
+        assert_eq!(colour_totheme(231 | COLOUR_FLAG_256), Light);
+        assert_eq!((colour_totheme(0), colour_totheme(90)), (Dark, Dark));
+        assert_eq!((colour_totheme(7), colour_totheme(97)), (Light, Light));
+        assert_eq!(colour_totheme(4), Dark, "blue");
+        assert_eq!(colour_totheme(93), Light, "bright yellow");
+    }
 
     #[test]
     fn escapes() {

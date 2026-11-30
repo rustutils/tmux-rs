@@ -45,7 +45,9 @@
 use std::time::Duration;
 
 use crate::compat::b64::b64_ntop;
-use crate::input_parser::{InputConfig, InputEffect, InputHost, InputParser, osc_colour_reply};
+use crate::input_parser::{
+    InputConfig, InputEffect, InputHost, InputParser, ThemeRequest, osc_colour_reply,
+};
 use crate::options_::{
     options_get_number_, options_get_only, options_remove_or_default, options_set_number,
 };
@@ -123,6 +125,10 @@ impl InputHost for PaletteHost {
             }
             if !self.target.wp.is_null() {
                 (*self.target.wp).flags |= window_pane_flags::PANE_STYLECHANGED;
+                // A new background may be a new theme.
+                if !fg {
+                    (*self.target.wp).flags |= window_pane_flags::PANE_THEMECHANGED;
+                }
             }
             true
         }
@@ -368,7 +374,7 @@ unsafe fn input_effect(
                 let c = if fg {
                     input_default_fg(wp)
                 } else {
-                    input_default_bg(wp)
+                    window_pane_get_bg(wp)
                 };
                 if let Some(reply) = osc_colour_reply(if fg { 10 } else { 11 }, c, end) {
                     log_debug!("input_reply: {}", String::from_utf8_lossy(&reply));
@@ -411,6 +417,22 @@ unsafe fn input_effect(
                 let _ = (data, bg);
             }
             InputEffect::SyncStart => screen_write_start_sync(wp),
+            InputEffect::Theme(request) => {
+                if wp.is_null() {
+                    return;
+                }
+                if request != ThemeRequest::NoUpdates {
+                    (*wp).last_theme = window_pane_get_theme(wp);
+                }
+                (*wp).flags &= !window_pane_flags::PANE_THEMECHANGED;
+                if request == ThemeRequest::Report && !target.event.is_null() {
+                    match (*wp).last_theme {
+                        colour::ClientTheme::Dark => (*target.event).add(b"\x1b[?997;1n"),
+                        colour::ClientTheme::Light => (*target.event).add(b"\x1b[?997;2n"),
+                        colour::ClientTheme::Unknown => (),
+                    }
+                }
+            }
         }
     }
 }
@@ -556,111 +578,19 @@ pub unsafe fn input_fire_pane_title_changed(wp: *mut window_pane, title: &str) {
     }
 }
 
-/// Get a client with a foreground for the pane.
-/// There isn't much to choose between them so just use the first.
-unsafe fn input_get_fg_client(wp: *mut window_pane) -> i32 {
-    unsafe {
-        let w = window_pane_window(wp);
-        for loop_ in clients_iter() {
-            if (*loop_).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
-                continue;
-            }
-            if client_get_session(loop_).is_null() || !session_has(client_get_session(loop_), &*w) {
-                continue;
-            }
-            if (*loop_).tty.fg == -1 {
-                continue;
-            }
-            return (*loop_).tty.fg;
-        }
-
-        -1
-    }
-}
-
-/// Get a client with a background for the pane.
-unsafe fn input_get_bg_client(wp: *mut window_pane) -> i32 {
-    unsafe {
-        let w = window_pane_window(wp);
-
-        for loop_ in clients_iter() {
-            if (*loop_).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
-                continue;
-            }
-            if client_get_session(loop_).is_null() || !session_has(client_get_session(loop_), &*w) {
-                continue;
-            }
-            if (*loop_).tty.bg == -1 {
-                continue;
-            }
-            return (*loop_).tty.bg;
-        }
-        -1
-    }
-}
-
-/// If any control mode client exists that has provided a bg color, return it.
-/// Otherwise, return -1.
-unsafe fn input_get_bg_control_client(wp: *mut window_pane) -> i32 {
-    unsafe {
-        if (*wp).control_bg == -1 {
-            return -1;
-        }
-
-        if clients_iter().any(|c| (*c).flags.intersects(client_flag::CONTROL)) {
-            return (*wp).control_bg;
-        }
-    }
-
-    -1
-}
-
-/// If any control mode client exists that has provided a fg color, return it.
-/// Otherwise, return -1.
-unsafe fn input_get_fg_control_client(wp: *mut window_pane) -> i32 {
-    unsafe {
-        if (*wp).control_fg == -1 {
-            return -1;
-        }
-
-        if clients_iter().any(|c| (*c).flags.intersects(client_flag::CONTROL)) {
-            return (*wp).control_fg;
-        }
-    }
-    -1
-}
-
 /// The foreground colour a pane's program is told when it asks (OSC
 /// 10): what a control client gave, the pane's style, or the terminal's
 /// own colour of an attached client. -1 when none is known.
 unsafe fn input_default_fg(wp: *mut window_pane) -> i32 {
     unsafe {
-        let mut c = input_get_fg_control_client(wp);
+        let mut c = window_pane_get_fg_control_client(wp);
         if c == -1 {
             let mut defaults: GridCell = zeroed();
             tty_default_colours(&raw mut defaults, wp);
             if COLOUR_DEFAULT(defaults.fg) {
-                c = input_get_fg_client(wp);
+                c = window_pane_get_fg(wp);
             } else {
                 c = defaults.fg;
-            }
-        }
-        c
-    }
-}
-
-/// The background colour a pane's program is told when it asks (OSC
-/// 11), found as the foreground is.
-unsafe fn input_default_bg(wp: *mut window_pane) -> i32 {
-    unsafe {
-        let mut c = input_get_bg_control_client(wp);
-        if c == -1 {
-            let mut defaults: GridCell = zeroed();
-            tty_default_colours(&raw mut defaults, wp);
-            if COLOUR_DEFAULT(defaults.bg) {
-                c = input_get_bg_client(wp);
-            } else {
-                c = defaults.bg;
             }
         }
         c

@@ -23,6 +23,11 @@
   the cursor-style option, repeat (`CSI b`) repeats a line drawing
   character as one, and a popup's program can use passthrough when
   allow-passthrough is on for new windows.
+- A program can ask whether colours are dark or light (`CSI ? 996 n`)
+  and ask to be told when that changes (mode 2031). tmux-rs answers
+  from the pane's background colour: the window style, a colour the
+  program set with OSC 11, or the terminal's background. It does not
+  yet use a theme the terminal itself reports.
 - A client whose `COLORTERM` is `truecolor` or `24bit` gets the RGB
   terminal feature, one with `256` in it the 256 colour feature.
 - tmux 3.8's format variables bracket_paste_flag, buffer_full,

@@ -1,7 +1,7 @@
 //! The input parser against tmux 3.8: what a pane's program writes, what
 //! tmux answers, and the state it leaves.
 //!
-//! `outcome` runs a pane whose program switches its terminal to raw mode,
+//! `outcome_parts` runs a pane whose program switches its terminal to raw mode,
 //! writes the input and a device status query, and then stores what
 //! comes back in a file. The answer to that last query shows that all
 //! of the input was parsed. The outcome is what the program got back,
@@ -56,22 +56,27 @@ struct Outcome {
     screen: String,
 }
 
-/// Runs `input` in a pane of a server started from `bin`, after the
-/// `setup` commands.
-fn outcome(bin: &Path, setup: &[&[&str]], input: &[u8]) -> Outcome {
+/// Runs the input in a pane of a server started from `bin`, after the
+/// `setup` commands. The input is written in parts with a pause after
+/// each but the last, so that what the server does between reads (a
+/// theme update) is part of the outcome.
+fn outcome_parts(bin: &Path, setup: &[&[&str]], parts: &[&[u8]]) -> Outcome {
     let dir = tempfile::tempdir().expect("temp dir");
-    let (file, out, go) = (
-        dir.path().join("input"),
-        dir.path().join("out"),
-        dir.path().join("go"),
-    );
-    let mut data = input.to_vec();
-    data.extend_from_slice(b"\x1b[5n");
-    std::fs::write(&file, &data).expect("write input");
+    let (out, go) = (dir.path().join("out"), dir.path().join("go"));
+    let mut cats = Vec::new();
+    for (i, part) in parts.iter().enumerate() {
+        let file = dir.path().join(format!("input{i}"));
+        let mut data = part.to_vec();
+        if i == parts.len() - 1 {
+            data.extend_from_slice(b"\x1b[5n");
+        }
+        std::fs::write(&file, &data).expect("write input");
+        cats.push(format!("cat {}", file.display()));
+    }
     let command = format!(
-        "sh -c 'stty raw -echo; while [ ! -e {} ]; do sleep 0.01; done; cat {}; exec dd bs=1 of={} 2>/dev/null'",
+        "sh -c 'stty raw -echo; while [ ! -e {} ]; do sleep 0.01; done; {}; exec dd bs=1 of={} 2>/dev/null'",
         go.display(),
-        file.display(),
+        cats.join("; sleep 0.3; "),
         out.display()
     );
 
@@ -129,9 +134,15 @@ fn outcome(bin: &Path, setup: &[&[&str]], input: &[u8]) -> Outcome {
 
 /// Wants the same outcome from tmux 3.8 and from this build.
 fn like_3_8(setup: &[&[&str]], input: &[u8]) {
-    let want = outcome(Path::new("/usr/bin/tmux"), setup, input);
-    let got = outcome(&harness::server_bin(), setup, input);
+    parts_like_3_8(setup, &[input]);
+}
+
+/// As `like_3_8` for input written in parts with pauses.
+fn parts_like_3_8(setup: &[&[&str]], parts: &[&[u8]]) -> Outcome {
+    let want = outcome_parts(Path::new("/usr/bin/tmux"), setup, parts);
+    let got = outcome_parts(&harness::server_bin(), setup, parts);
     assert!(want == got, "differs\n3.8:  {want:#?}\nthis: {got:#?}");
+    got
 }
 
 macro_rules! like_3_8 {
@@ -314,6 +325,44 @@ fn the_default_cursor_style_forgets_blinking_like_3_8() {
     like_3_8(
         &[&["set", "-g", "cursor-style", "blinking-bar"]],
         b"\x1b[?12l\x1b[?12$p\x1b[0 q\x1b[?12$p",
+    );
+}
+
+/// A program asks whether colours are dark or light (`CSI ? 996 n`) and
+/// is told from the pane's background colour, when one is known.
+#[test]
+fn the_theme_is_reported_like_3_8() {
+    assert_eq!(parts_like_3_8(&[], &[b"\x1b[?996n"]).replies, "");
+    let dark = parts_like_3_8(&[], &[b"\x1b]11;#000000\x07\x1b[?996n"]);
+    assert_eq!(dark.replies, "\\x1b[?997;1n");
+    let light = parts_like_3_8(&[], &[b"\x1b]11;#ffffff\x07\x1b[?996n\x1b[?997n\x1b[996n"]);
+    assert_eq!(light.replies, "\\x1b[?997;2n");
+    like_3_8(&[&["set", "-g", "window-style", "bg=white"]], b"\x1b[?996n");
+    like_3_8(
+        &[&["set", "-g", "window-style", "bg=colour17"]],
+        b"\x1b[?996n",
+    );
+}
+
+/// With mode 2031 a program is told when the theme changes, and only
+/// then.
+#[test]
+fn theme_updates_are_sent_like_3_8() {
+    let got = parts_like_3_8(
+        &[],
+        &[
+            b"\x1b[?2031h\x1b[?2031$p\x1b]11;#ffffff\x07",
+            b"a\x1b]11;#fffffe\x07",
+            b"b\x1b]11;#000000\x07",
+            b"c\x1b[?2031l\x1b]11;#ffffff\x07",
+            b"d",
+        ],
+    );
+    assert_eq!(got.replies, "\\x1b[?2031;1$y\\x1b[?997;2n\\x1b[?997;1n");
+    // A change of the window's style is one too.
+    parts_like_3_8(
+        &[&["set", "-g", "window-style", "bg=black"]],
+        &[b"\x1b[?2031h", b"a"],
     );
 }
 

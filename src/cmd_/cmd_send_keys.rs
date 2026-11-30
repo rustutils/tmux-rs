@@ -223,7 +223,9 @@ pub unsafe fn cmd_send_keys_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
         if args_has(args, 'R') {
             colour_palette_clear(Some(&mut (*wp).term.palette));
             input_reset_pane(wp, true);
-            (*wp).flags |= window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_REDRAW;
+            (*wp).flags |= window_pane_flags::PANE_STYLECHANGED
+                | window_pane_flags::PANE_THEMECHANGED
+                | window_pane_flags::PANE_REDRAW;
         }
 
         if count == 0 {

@@ -1889,6 +1889,151 @@ pub unsafe fn window_pane_visible(wp: *const window_pane) -> bool {
     }
 }
 
+/// The background colour behind a pane: what a control client gave, the
+/// pane's style, or the terminal's own colour of an attached client. -1
+/// when none is known.
+pub unsafe fn window_pane_get_bg(wp: *mut window_pane) -> i32 {
+    unsafe {
+        let mut c = window_pane_get_bg_control_client(wp);
+        if c == -1 {
+            let mut defaults: GridCell = zeroed();
+            tty_default_colours(&raw mut defaults, wp);
+            if COLOUR_DEFAULT(defaults.bg) {
+                c = window_get_bg_client(wp);
+            } else {
+                c = defaults.bg;
+            }
+        }
+        c
+    }
+}
+
+/// Get a client with a background for the pane.
+pub unsafe fn window_get_bg_client(wp: *mut window_pane) -> i32 {
+    unsafe {
+        let w = window_pane_window(wp);
+
+        for loop_ in clients_iter() {
+            if (*loop_).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
+                continue;
+            }
+            if client_get_session(loop_).is_null() || !session_has(client_get_session(loop_), &*w) {
+                continue;
+            }
+            if (*loop_).tty.bg == -1 {
+                continue;
+            }
+            return (*loop_).tty.bg;
+        }
+        -1
+    }
+}
+
+/// If any control mode client exists that has provided a bg color, return it.
+/// Otherwise, return -1.
+pub unsafe fn window_pane_get_bg_control_client(wp: *mut window_pane) -> i32 {
+    unsafe {
+        if (*wp).control_bg == -1 {
+            return -1;
+        }
+
+        if clients_iter().any(|c| (*c).flags.intersects(client_flag::CONTROL)) {
+            return (*wp).control_bg;
+        }
+    }
+
+    -1
+}
+
+/// Get a client with a foreground for the pane. There isn't much to choose
+/// between them so just use the first.
+pub unsafe fn window_pane_get_fg(wp: *mut window_pane) -> i32 {
+    unsafe {
+        let w = window_pane_window(wp);
+        for loop_ in clients_iter() {
+            if (*loop_).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
+                continue;
+            }
+            if client_get_session(loop_).is_null() || !session_has(client_get_session(loop_), &*w) {
+                continue;
+            }
+            if (*loop_).tty.fg == -1 {
+                continue;
+            }
+            return (*loop_).tty.fg;
+        }
+
+        -1
+    }
+}
+
+/// If any control mode client exists that has provided a fg color, return it.
+/// Otherwise, return -1.
+pub unsafe fn window_pane_get_fg_control_client(wp: *mut window_pane) -> i32 {
+    unsafe {
+        if (*wp).control_fg == -1 {
+            return -1;
+        }
+
+        if clients_iter().any(|c| (*c).flags.intersects(client_flag::CONTROL)) {
+            return (*wp).control_fg;
+        }
+    }
+    -1
+}
+
+/// Whether the colours behind a pane are dark or light, guessed from
+/// its background colour. tmux 3.8 asks the attached terminals first,
+/// which report their own theme. tmux-rs does not read those reports
+/// yet (Track 3, themes).
+pub unsafe fn window_pane_get_theme(wp: *mut window_pane) -> colour::ClientTheme {
+    unsafe {
+        if wp.is_null() {
+            return colour::ClientTheme::Unknown;
+        }
+        colour::colour_totheme(window_pane_get_bg(wp))
+    }
+}
+
+/// Tells a pane's program the theme when it asked for updates (mode
+/// 2031) and the theme is not the one it was told last.
+pub unsafe fn window_pane_send_theme_update(wp: *mut window_pane) {
+    unsafe {
+        if wp.is_null() || window_pane_exited(wp) {
+            return;
+        }
+        if !(*wp).flags.intersects(window_pane_flags::PANE_THEMECHANGED) {
+            return;
+        }
+        if !(*(*wp).screen).mode.intersects(mode_flag::MODE_THEME_UPDATES) {
+            return;
+        }
+
+        let theme = window_pane_get_theme(wp);
+        if theme == (*wp).last_theme {
+            return;
+        }
+        (*wp).last_theme = theme;
+        (*wp).flags &= !window_pane_flags::PANE_THEMECHANGED;
+
+        match theme {
+            colour::ClientTheme::Light => {
+                log_debug!("window_pane_send_theme_update: %{} light theme", (*wp).id);
+                (*wp).event_output.add(b"\x1b[?997;2n");
+                window_pane_arm_write(wp);
+            }
+            colour::ClientTheme::Dark => {
+                log_debug!("window_pane_send_theme_update: %{} dark theme", (*wp).id);
+                (*wp).event_output.add(b"\x1b[?997;1n");
+                window_pane_arm_write(wp);
+            }
+            colour::ClientTheme::Unknown => {
+                log_debug!("window_pane_send_theme_update: %{} unknown theme", (*wp).id);
+            }
+        }
+    }
+}
+
 pub unsafe fn window_pane_exited(wp: *mut window_pane) -> bool {
     unsafe { (*wp).fd == -1 || (*wp).flags.intersects(window_pane_flags::PANE_EXITED) }
 }

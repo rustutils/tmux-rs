@@ -2,7 +2,7 @@
 //! inserts and deletes, modes, colours and attributes (SGR), window
 //! operations and the queries a program may send.
 
-use super::{InputConfig, InputEffect, InputHost, InputParser, Param};
+use super::{InputConfig, InputEffect, InputHost, InputParser, Param, ThemeRequest};
 use crate::screen_writer::{ScreenWriter, WriterSink};
 use crate::{
     ALL_MOUSE_MODES, COLOUR_FLAG_256, EXTENDED_KEY_MODES, GRID_ATTR_ALL_UNDERSCORE,
@@ -90,6 +90,7 @@ enum Csi {
     Decstbm,
     Dl,
     Dsr,
+    DsrPrivate,
     Ech,
     Ich,
     Il,
@@ -154,6 +155,7 @@ fn csi_kind(ch: u8, interm: &[u8]) -> Option<Csi> {
         (b'm', b">") => Csi::Modset,
         (b'n', b"") => Csi::Dsr,
         (b'n', b">") => Csi::Modoff,
+        (b'n', b"?") => Csi::DsrPrivate,
         (b'p', b"$") => Csi::Query,
         (b'p', b"?$") => Csi::QueryPrivate,
         (b'q', b" ") => Csi::Decscusr,
@@ -353,6 +355,11 @@ impl InputParser {
                 }
                 _ => log_debug!("input_csi_dispatch: unknown '{}'", self.ch as char),
             },
+            Csi::DsrPrivate => {
+                if self.get(0, 0, 0) == 996 && cfg.has_pane {
+                    self.effects.push(InputEffect::Theme(ThemeRequest::Report));
+                }
+            }
             Csi::Query => {
                 let m = self.get(0, 0, 0);
                 let n = match m {
@@ -408,7 +415,7 @@ impl InputParser {
             }
             Csi::Rcp => self.restore_state(w),
             Csi::Rm => self.rm(w),
-            Csi::RmPrivate => self.rm_private(w),
+            Csi::RmPrivate => self.rm_private(cfg, w),
             Csi::Scp => self.save_state(w),
             Csi::Sgr => self.sgr(),
             Csi::Sm => self.sm(w),
@@ -520,7 +527,7 @@ impl InputParser {
     }
 
     /// Reset a private mode (DECRST).
-    fn rm_private<S: WriterSink>(&mut self, w: &mut ScreenWriter<'_, S>) {
+    fn rm_private<S: WriterSink>(&mut self, cfg: &InputConfig, w: &mut ScreenWriter<'_, S>) {
         for i in 0..self.params.len() as u32 {
             match self.get(i, 0, -1) {
                 -1 => (),
@@ -549,6 +556,12 @@ impl InputParser {
                 1049 => w.alternate(false, Some(&mut self.cell.cell), true),
                 2004 => w.mode_clear(mode_flag::MODE_BRACKETPASTE),
                 2026 => w.end_sync(), // synchronized output
+                2031 => {
+                    w.mode_clear(mode_flag::MODE_THEME_UPDATES);
+                    if cfg.has_pane {
+                        self.effects.push(InputEffect::Theme(ThemeRequest::NoUpdates));
+                    }
+                }
                 _ => log_debug!("input_csi_dispatch_rm_private: unknown '{}'", self.ch as char),
             }
         }
@@ -606,6 +619,12 @@ impl InputParser {
                 47 | 1047 => w.alternate(true, Some(&mut self.cell.cell), false),
                 1049 => w.alternate(true, Some(&mut self.cell.cell), true),
                 2004 => w.mode_set(mode_flag::MODE_BRACKETPASTE),
+                2031 => {
+                    w.mode_set(mode_flag::MODE_THEME_UPDATES);
+                    if cfg.has_pane {
+                        self.effects.push(InputEffect::Theme(ThemeRequest::Updates));
+                    }
+                }
                 2026 => {
                     // Synchronized output, only for a pane. The mode is
                     // set at once, because the modes after it in the

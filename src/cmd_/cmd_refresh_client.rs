@@ -200,14 +200,24 @@ pub unsafe fn cmd_refresh_report(tty: *mut tty, value: *const u8) {
                 break 'out;
             }
 
-            tty_keys_colours(
+            let mut fg = (*wp).control_fg;
+            let mut bg = (*wp).control_bg;
+            if tty_keys_colours(
                 tty,
                 split,
                 strlen(split),
                 &raw mut size,
-                &raw mut (*wp).control_fg,
-                &raw mut (*wp).control_bg,
-            );
+                &raw mut fg,
+                &raw mut bg,
+            ) == 0
+            {
+                // A new background may be a new theme for the pane.
+                if bg != (*wp).control_bg {
+                    (*wp).flags |= window_pane_flags::PANE_THEMECHANGED;
+                }
+                (*wp).control_fg = fg;
+                (*wp).control_bg = bg;
+            }
         }
         // out:
         free_(copy);

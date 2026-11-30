@@ -170,6 +170,21 @@ pub enum InputEffect {
     /// Synchronized output was turned on (the mode is already set): the
     /// pane's timer that ends it after a second starts.
     SyncStart,
+    /// The program turned theme updates on or off (mode 2031) or asked
+    /// for the theme (DSR 996). Only for a pane.
+    Theme(ThemeRequest),
+}
+
+/// What a program wants to know about the theme, dark or light.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum ThemeRequest {
+    /// Updates from now on: the theme of this moment counts as told.
+    Updates,
+    /// No more updates.
+    NoUpdates,
+    /// The theme now, as `CSI ? 997 ; 1 n` (dark) or `2 n` (light).
+    /// Nothing when it is not known.
+    Report,
 }
 
 /// What the parser must read back at once: the colours the program set.

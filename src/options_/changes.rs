@@ -78,7 +78,8 @@ pub unsafe fn options_push_changes(name: &str) {
 
         if name == "window-style" || name == "window-active-style" {
             for wp in all_panes() {
-                (*wp).flags |= window_pane_flags::PANE_STYLECHANGED;
+                (*wp).flags |=
+                    window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
             }
         }
 
