@@ -57,6 +57,8 @@
 
 ### Fixes
 
+- An escape sequence with exactly 24 parameters is ignored, as tmux
+  does. tmux-rs applied it.
 - Output from a pane reaches the client about 20% faster. Every read
   from a pane and every command ran all format callbacks for a log that
   was switched off, among them a lookup of the user in /etc/passwd.

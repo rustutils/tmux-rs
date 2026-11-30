@@ -106,9 +106,9 @@ pub struct input_ctx {
     input_len: usize,
     input_end: input_end_type,
 
-    /// Parsed CSI, DCS and OSC parameters. Capped at 24 entries. Further
-    /// parameters cause `input_split` to return -1 so the dispatch
-    /// handler will skip the malformed sequence.
+    /// Parsed CSI, DCS and OSC parameters. At most 23: with 24 or more
+    /// `input_split` returns -1 and the dispatch handler skips the
+    /// sequence.
     param_list: Vec<InputParam>,
 
 
@@ -1219,8 +1219,8 @@ pub unsafe fn input_parse_screen(
 /// - contains a `:` (sub-parameter list) → [`InputParam::String`]
 /// - otherwise a decimal integer → [`InputParam::Number`]
 ///
-/// Returns 0 on success, -1 on a number that doesn't parse or when more
-/// than 24 parameters are present.
+/// Returns 0 on success, -1 on a number that doesn't parse or when 24 or
+/// more parameters are present.
 const PARAM_LIST_LIMIT: usize = 24;
 
 fn input_split(ictx: &mut input_ctx) -> i32 {
@@ -1234,9 +1234,6 @@ fn input_split(ictx: &mut input_ctx) -> i32 {
     // NUL-terminated at index `param_len`. Operate on the bytes directly.
     let buf = &ictx.param_buf[..ictx.param_len];
     for part in buf.split(|&b| b == b';') {
-        if ictx.param_list.len() >= PARAM_LIST_LIMIT {
-            return -1;
-        }
         let param = if part.is_empty() {
             InputParam::Missing
         } else if part.contains(&b':') {
@@ -1251,6 +1248,10 @@ fn input_split(ictx: &mut input_ctx) -> i32 {
             }
         };
         ictx.param_list.push(param);
+        // C gives up when its array of 24 is full, so 23 is the most.
+        if ictx.param_list.len() == PARAM_LIST_LIMIT {
+            return -1;
+        }
     }
 
     for (i, ip) in ictx.param_list.iter().enumerate() {
