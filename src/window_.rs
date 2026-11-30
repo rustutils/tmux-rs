@@ -1476,8 +1476,8 @@ unsafe fn window_pane_destroy(wp: *mut window_pane) {
 
 /// Read callback: reads PTY data into `event_input`, forwards to pipe and
 /// control clients, then parses via the input state machine.
-/// Drops the read `IoHandle` after each read to implement backpressure.
-/// `server_client_check_pane_buffer` re-arms it when ready.
+/// The read `IoHandle` stays registered. `server_client_check_pane_buffer`
+/// drops it when no client can take more data and arms it again later.
 unsafe fn window_pane_read_fire(pid: PaneId) {
     unsafe {
         let Some(wp) = pane_from_id(pid) else { return };
@@ -1532,9 +1532,10 @@ unsafe fn window_pane_read_fire(pid: PaneId) {
         if !(*wp).event_output.is_empty() {
             window_pane_arm_write(wp);
         }
-        // Drop the read IoHandle to apply backpressure.
-        // server_client_check_pane_buffer will re-arm when ready.
-        (*wp).event_read = None;
+        // The read event stays registered, as C's bufferevent stays
+        // enabled. server_client_check_pane_buffer runs before the next
+        // turn of the event loop and drops it when no client can take
+        // more data. Dropping it here cost five system calls per read.
     }
 }
 
