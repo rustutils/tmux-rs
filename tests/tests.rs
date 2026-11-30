@@ -12,6 +12,7 @@ pub mod harness;
 mod hook_monitors;
 mod hooks;
 mod input_keys;
+mod input_parser;
 mod jobs;
 mod key_bindings;
 mod layout;
