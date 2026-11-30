@@ -7,9 +7,10 @@
 //! table, the intermediate, parameter and string buffers, the cell it
 //! writes with and the saved one, the UTF-8 character being decoded. It
 //! never sees the pane. [`InputParser::parse`] takes the bytes, a
-//! [`ScreenWriter`] for everything the screen does, the options the
-//! handlers read as an [`InputConfig`], and an [`InputHost`] for the
-//! palette, which it must read back at once.
+//! [`ScreenWriter`] for everything the screen does, an [`InputConfig`]
+//! with what the parser knows about its owner for free, and an
+//! [`InputHost`] for what a handler asks while it runs: an option, the
+//! time, the palette.
 //!
 //! What a handler cannot do itself goes out as an [`InputEffect`]: an
 //! answer for the program, a bell, a new title, a rename, the clipboard.

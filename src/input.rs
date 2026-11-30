@@ -35,8 +35,9 @@
 //!
 //! The parser itself is `input_parser.rs`, safe code that never sees a
 //! pane. This file is its adapter with input.c's names: it starts the
-//! writer, reads the options the handlers want into an `InputConfig`,
-//! runs the parser, and carries out what the parser leaves as
+//! writer, answers the parser's questions (options, the time, the
+//! palette) as its `InputHost`, runs the parser, and carries out what
+//! the parser leaves as
 //! `InputEffect` values (answers to the program, events, redraws, the
 //! clipboard). The parser stops after each handler that left effects, so
 //! they happen where C does them and never while the writer holds the
