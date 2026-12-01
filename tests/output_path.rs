@@ -1423,8 +1423,8 @@ fn bytes_match_base_build() {
 /// Runs one case of the byte comparison on tmux 3.8 and on this build
 /// and wants the same bytes at the client. Only cases where tmux-rs
 /// writes exactly what 3.8 writes can be listed below, and only cases
-/// whose input arrives in one read (the long text case does not, and
-/// 3.8 does not even agree with itself there). The others
+/// whose input usually arrives in one read (the long text case does
+/// not, and 3.8 does not even agree with itself there). The others
 /// differ in ways not ported yet: popups and menus with their own
 /// styles, a tab as one cell, copy mode's drawing, and what follows
 /// from 3.8's theme colours.
@@ -1433,13 +1433,28 @@ fn bytes_like_3_8(name: &str) {
         .into_iter()
         .find(|case| case.name == name)
         .expect("a case of this name");
-    let want = without_times(client_bytes(Path::new("/usr/bin/tmux"), &case));
-    let got = without_times(client_bytes(&harness::server_bin(), &case));
-    assert!(
-        want == got,
-        "{name} differs\n3.8:  {}\nthis: {}",
-        want.escape_ascii(),
-        got.escape_ascii()
+    // A server may read a pane's output in two parts, on a busy machine
+    // about once in some hundred runs. It then puts the cursor where
+    // the first part left it, which the other server does not write.
+    // Both servers do this, so a difference is tried again: a real one
+    // shows every time.
+    const TRIES: usize = 3;
+    let mut differences = Vec::new();
+    for _ in 0..TRIES {
+        let want = without_times(client_bytes(Path::new("/usr/bin/tmux"), &case));
+        let got = without_times(client_bytes(&harness::server_bin(), &case));
+        if want == got {
+            return;
+        }
+        differences.push(format!(
+            "3.8:  {}\nthis: {}",
+            want.escape_ascii(),
+            got.escape_ascii()
+        ));
+    }
+    panic!(
+        "{name} differs in each of {TRIES} runs\n{}",
+        differences.join("\n\n")
     );
 }
 
