@@ -1016,8 +1016,9 @@ fn bytes_match_base_build() {
 /// writes exactly what 3.8 writes can be listed below, and only cases
 /// whose input arrives in one read (the long text case does not, and
 /// 3.8 does not even agree with itself there). The others
-/// differ in ways not ported yet (3.8's redraw of lines and split
-/// panes, its insert and delete, modes and popups).
+/// differ in ways not ported yet: 3.8 draws a split window's borders
+/// with each line (the redraw scene), popups and menus with their own
+/// styles, and a tab as one cell.
 fn bytes_like_3_8(name: &str) {
     let case = byte_cases()
         .into_iter()
@@ -1061,6 +1062,17 @@ like_3_8! {
     bytes_of_moves_under_a_popup_like_3_8 => "under-popup-moves",
     bytes_of_wide_characters_under_a_popup_like_3_8 => "under-popup-wide",
     bytes_of_moves_in_a_split_under_a_popup_like_3_8 => "split-under-popup-moves",
+    bytes_of_a_redraw_like_3_8 => "redraw",
+    bytes_of_a_redraw_in_a_bigger_window_like_3_8 => "bigger-redraw",
+    bytes_of_broken_wide_characters_like_3_8 => "overwrite",
+    bytes_of_broken_wide_characters_in_a_split_like_3_8 => "split-overwrite",
+    bytes_of_broken_wide_characters_in_an_inactive_pane_like_3_8 => "inactive-overwrite",
+    bytes_of_synchronized_output_like_3_8 => "sync",
+    bytes_of_synchronized_output_in_a_split_like_3_8 => "split-sync",
+    bytes_of_synchronized_output_in_an_inactive_pane_like_3_8 => "inactive-sync",
+    bytes_of_inserts_and_deletes_like_3_8 => "edit",
+    bytes_of_inserts_and_deletes_in_a_bigger_window_like_3_8 => "bigger-edit",
+    bytes_of_modes_like_3_8 => "modes",
 }
 
 /// Starts a server whose pane cats `first`, waits for the returned file

@@ -1607,6 +1607,17 @@ pub unsafe fn tty_clear_pane_area(
     }
 }
 
+/// The style context of a tty command: the defaults and palette of what
+/// it draws and the hyperlinks of its screen.
+///
+/// # Safety
+/// `ctx` and its screen must be valid.
+pub unsafe fn tty_ctx_style(ctx: *const tty_ctx) -> tty_style_ctx {
+    unsafe { tty_style_ctx::of((*ctx).s, &raw const (*ctx).defaults, (*ctx).palette) }
+}
+
+/// Redraws row `py` of the command's screen, in the parts that are in
+/// the client's view and that no overlay covers.
 pub unsafe fn tty_draw_pane(tty: *mut tty, ctx: *const tty_ctx, py: u32) {
     unsafe {
         let s = (*ctx).s;
@@ -1619,17 +1630,7 @@ pub unsafe fn tty_draw_pane(tty: *mut tty, ctx: *const tty_ctx, py: u32) {
         // log_debug("%s: %s %u %d", __func__, (*(*tty).client).name, py, (*ctx).bigger);
 
         if !(*ctx).flags.contains(tty_ctx_flags::WINDOW_BIGGER) {
-            tty_draw_line(
-                tty,
-                s,
-                0,
-                py,
-                nx,
-                (*ctx).xoff,
-                (*ctx).yoff + py,
-                &raw const (*ctx).defaults,
-                (*ctx).palette,
-            );
+            tty_draw_line_visible(tty, s, 0, py, nx, (*ctx).xoff, (*ctx).yoff + py, &tty_ctx_style(ctx));
             return;
         }
         if tty_clamp_line(
@@ -1643,17 +1644,7 @@ pub unsafe fn tty_draw_pane(tty: *mut tty, ctx: *const tty_ctx, py: u32) {
             &raw mut rx,
             &raw mut ry,
         ) {
-            tty_draw_line(
-                tty,
-                s,
-                i,
-                py,
-                rx,
-                x,
-                ry,
-                &raw const (*ctx).defaults,
-                (*ctx).palette,
-            );
+            tty_draw_line_visible(tty, s, i, py, rx, x, ry, &tty_ctx_style(ctx));
         }
     }
 }
@@ -1678,8 +1669,7 @@ pub unsafe fn tty_cmd_redrawline(tty: *mut tty, ctx: *const tty_ctx) {
             &raw mut rx,
             &raw mut ry,
         ) {
-            // tty_draw_line leaves out what an overlay covers.
-            tty_draw_line(
+            tty_draw_line_visible(
                 tty,
                 (*ctx).s,
                 (*ctx).ocx + i,
@@ -1687,8 +1677,7 @@ pub unsafe fn tty_cmd_redrawline(tty: *mut tty, ctx: *const tty_ctx) {
                 rx,
                 x,
                 ry,
-                &raw const (*ctx).defaults,
-                (*ctx).palette,
+                &tty_ctx_style(ctx),
             );
         }
     }
@@ -2446,6 +2435,7 @@ pub unsafe fn tty_cmd_cell(tty: *mut tty, ctx: *const tty_ctx) {
             && tty_overlay_columns(tty, px, py, (*gcp).data.width as u32)
                 < (*gcp).data.width as u32
         {
+            // As tmux 3.8: the cells at the screen's cursor, drawn whole.
             tty_draw_line(
                 tty,
                 s,
@@ -2454,8 +2444,7 @@ pub unsafe fn tty_cmd_cell(tty: *mut tty, ctx: *const tty_ctx) {
                 (*gcp).data.width as u32,
                 px,
                 py,
-                &raw const (*ctx).defaults,
-                (*ctx).palette,
+                &tty_ctx_style(ctx),
             );
             return;
         }

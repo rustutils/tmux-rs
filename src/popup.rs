@@ -264,7 +264,7 @@ pub unsafe fn popup_draw_cb(c: *mut client, data: *mut c_void, rctx: *mut screen
         }
 
         for i in 0..(*pd).sy {
-            tty_draw_line(
+            tty_draw_line_visible(
                 tty,
                 s.as_mut_ptr(),
                 0,
@@ -272,8 +272,7 @@ pub unsafe fn popup_draw_cb(c: *mut client, data: *mut c_void, rctx: *mut screen
                 (*pd).sx,
                 px,
                 py + i,
-                defaults,
-                palette,
+                &tty_style_ctx::of(s.as_ptr(), defaults, palette),
             );
         }
 

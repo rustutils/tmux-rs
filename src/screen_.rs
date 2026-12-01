@@ -669,13 +669,6 @@ fn screen_check_selection(s: &screen, px: u32, py: u32) -> c_int {
     }
 }
 
-/// Get selected Grid cell.
-pub unsafe fn screen_select_cell(s: *mut screen, dst: *mut GridCell, src: *const GridCell) {
-    // SAFETY: the caller passes valid pointers, `dst` not overlapping the
-    // others.
-    unsafe { screen_selected_cell(&*s, &mut *dst, &*src) }
-}
-
 /// Sets `dst` to `src` drawn in the selection's style, when the screen has
 /// a visible selection.
 pub fn screen_selected_cell(s: &screen, dst: &mut GridCell, src: &GridCell) {

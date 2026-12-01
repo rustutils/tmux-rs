@@ -309,7 +309,7 @@ pub unsafe fn screen_redraw_draw_pane_prompt(ctx: *mut screen_redraw_ctx, wp: *m
         (*wp).prompt_cx = prompt_draw(pr, window_pane_prompt_state(wp), &raw mut sctx, 0, (*wp).sx, 0);
         screen_write_stop(&raw mut sctx);
 
-        tty_draw_line(
+        tty_draw_line_visible(
             &raw mut (*c).tty,
             &raw mut screen,
             offset,
@@ -317,8 +317,7 @@ pub unsafe fn screen_redraw_draw_pane_prompt(ctx: *mut screen_redraw_ctx, wp: *m
             width,
             px,
             cy,
-            &GRID_DEFAULT_CELL,
-            null(),
+            &tty_style_ctx::plain(&raw const screen),
         );
         screen_free(&raw mut screen);
     }

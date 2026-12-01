@@ -268,7 +268,7 @@ pub unsafe fn menu_draw_cb(c: *mut client, data: *mut c_void, _rctx: *mut screen
         screen_write_stop(ctx);
 
         for i in 0..screen_size_y(&raw mut (*md).s) {
-            tty_draw_line(
+            tty_draw_line_visible(
                 tty,
                 s,
                 0,
@@ -276,8 +276,7 @@ pub unsafe fn menu_draw_cb(c: *mut client, data: *mut c_void, _rctx: *mut screen
                 (*menu).width + 4,
                 px,
                 py + i,
-                &raw const GRID_DEFAULT_CELL,
-                null_mut(),
+                &tty_style_ctx::plain(s),
             );
         }
     }

@@ -129,7 +129,7 @@
 32 src/prompt_draw.rs
 12 src/prompt_history/mod.rs
 21 src/resize.rs
-65 src/screen_.rs
+63 src/screen_.rs
 38 src/screen_redraw.rs
 97 src/screen_write.rs
 38 src/server.rs
@@ -142,9 +142,9 @@
 56 src/status.rs
 24 src/style_.rs
 23 src/tmux.rs
-240 src/tty_.rs
+242 src/tty_.rs
 16 src/tty_acs.rs
-4 src/tty_draw.rs
+16 src/tty_draw.rs
 9 src/tty_features.rs
 38 src/tty_keys.rs
 41 src/tty_term_.rs

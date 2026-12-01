@@ -553,7 +553,7 @@ pub unsafe fn screen_redraw_draw_pane_status(ctx: *mut screen_redraw_ctx) {
             if (*ctx).statustop != 0 {
                 yoff += (*ctx).statuslines;
             }
-            tty_draw_line(
+            tty_draw_line_visible(
                 tty,
                 s,
                 i,
@@ -561,8 +561,7 @@ pub unsafe fn screen_redraw_draw_pane_status(ctx: *mut screen_redraw_ctx) {
                 width,
                 x,
                 yoff - (*ctx).oy,
-                &raw const GRID_DEFAULT_CELL,
-                null_mut(),
+                &tty_style_ctx::plain(s),
             );
         }
         tty_cursor(tty, 0, 0);
@@ -960,17 +959,7 @@ pub unsafe fn screen_redraw_draw_status(ctx: *mut screen_redraw_ctx) {
         };
 
         for i in 0..(*ctx).statuslines {
-            tty_draw_line(
-                tty,
-                s,
-                0,
-                i,
-                u32::MAX,
-                0,
-                y + i,
-                &GRID_DEFAULT_CELL,
-                null_mut(),
-            );
+            tty_draw_line_visible(tty, s, 0, i, (*tty).sx, 0, y + i, &tty_style_ctx::plain(s));
         }
     }
 }
@@ -1039,7 +1028,16 @@ pub unsafe fn screen_redraw_draw_pane(ctx: *mut screen_redraw_ctx, wp: *mut wind
             );
 
             tty_default_colours(&raw mut defaults, wp);
-            tty_draw_line(tty, s, i, j, width, x, y, &raw mut defaults, palette);
+            tty_draw_line_visible(
+                tty,
+                s,
+                i,
+                j,
+                width,
+                x,
+                y,
+                &tty_style_ctx::of(s, &raw const defaults, palette),
+            );
         }
 
         pane_prompt::screen_redraw_draw_pane_prompt(ctx, wp);

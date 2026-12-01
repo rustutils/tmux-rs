@@ -1,40 +1,193 @@
-//! Drawing a line of a screen on a terminal (tmux's tty-draw.c).
+//! Drawing a line of a screen on a terminal (tmux 3.8's tty-draw.c).
+//!
+//! `line.rs` decides what to write: runs of text in one style and
+//! stretches to clear. This file writes them to a tty and has the entry
+//! points the rest of the server calls.
 
+pub mod line;
+
+use self::line::{LineSink, Span};
 use crate::*;
 
-/// Draws spaces for a character of `width` columns at column `ux` of a
-/// line drawn at `atx`, `aty` that cannot be drawn itself (an overlay
-/// covers part of it, or it does not fit in the `nx` columns of the
-/// line): in the columns that are visible. Returns the column drawn up
-/// to.
-#[inline(never)]
-unsafe fn tty_draw_line_spaces(
+/// What styles are drawn against: the default colours of what is drawn
+/// (a pane's own, or the terminal's), its palette and its hyperlinks
+/// (`struct tty_style_ctx`). tmux 3.8 also has how much to dim colours
+/// here, which comes with the dim style.
+#[derive(Clone, Copy)]
+pub struct tty_style_ctx {
+    /// The cell whose colours stand for "default".
+    pub defaults: *const GridCell,
+    /// The palette that maps colours, or null.
+    pub palette: *const colour_palette,
+    /// The hyperlinks that cells refer to, or null.
+    pub hyperlinks: *mut hyperlinks,
+}
+
+impl tty_style_ctx {
+    /// The style context for screen `s` drawn with `defaults` and
+    /// `palette`.
+    ///
+    /// # Safety
+    /// `s` must point to a valid screen.
+    pub unsafe fn of(s: *const screen, defaults: *const GridCell, palette: *const colour_palette) -> Self {
+        Self {
+            defaults,
+            palette,
+            // SAFETY: the caller passes a valid screen.
+            hyperlinks: unsafe { (*s).hyperlinks.unwrap_or(null_mut()) },
+        }
+    }
+
+    /// The style context tmux uses when a caller passes none: the
+    /// default cell, no palette and the screen's hyperlinks.
+    ///
+    /// # Safety
+    /// `s` must point to a valid screen.
+    pub unsafe fn plain(s: *const screen) -> Self {
+        // SAFETY: the caller passes a valid screen.
+        unsafe { Self::of(s, &raw const GRID_DEFAULT_CELL, null()) }
+    }
+}
+
+/// Clears `nx` columns at `px`, `py` of the terminal with background
+/// `bg`: with an escape sequence where the terminal has a real
+/// background colour erase, otherwise with spaces. With `wrapped` the
+/// cursor already waits at the start of the line.
+///
+/// # Safety
+/// `tty` (with its client and terminal) and `defaults` must be valid.
+unsafe fn tty_draw_line_clear(
     tty: *mut tty,
-    atx: u32,
-    aty: u32,
-    mut ux: u32,
-    width: u32,
+    px: u32,
+    py: u32,
     nx: u32,
-) -> u32 {
+    defaults: *const GridCell,
+    bg: u32,
+    wrapped: bool,
+) {
     unsafe {
-        let mut r = VisibleRanges::new();
-        tty_check_overlay_range(tty, atx + ux, aty, width, &mut r);
-        for ri in r.iter() {
-            // Effective width drawn so far.
-            let eux = ri.px - atx;
-            if eux < nx {
-                tty_cursor(tty, ri.px, aty);
-                let n = ri.nx.min(nx - eux);
-                tty_repeat_space(tty, n);
-                ux = eux + n;
+        // Nothing to clear.
+        if nx == 0 {
+            return;
+        }
+
+        // If genuine BCE is available, can try escape sequences.
+        if (*(*tty).client).overlay_check.is_none() && !wrapped && nx >= 10 && !tty_fake_bce(tty, defaults, bg) {
+            // Off the end of the line, use EL if available.
+            if px + nx >= (*tty).sx && tty_term_has((*tty).term, tty_code_code::TTYC_EL) {
+                tty_cursor(tty, px, py);
+                tty_putcode(tty, tty_code_code::TTYC_EL);
+                return;
+            }
+
+            // At the start of the line. Use EL1.
+            if px == 0 && tty_term_has((*tty).term, tty_code_code::TTYC_EL1) {
+                tty_cursor(tty, px + nx - 1, py);
+                tty_putcode(tty, tty_code_code::TTYC_EL1);
+                return;
+            }
+
+            // Section of line. Use ECH if possible.
+            if tty_term_has((*tty).term, tty_code_code::TTYC_ECH) {
+                tty_cursor(tty, px, py);
+                tty_putcode_i(tty, tty_code_code::TTYC_ECH, nx as i32);
+                return;
             }
         }
-        ux
+
+        // Couldn't use an escape sequence, use spaces.
+        if px != 0 || !wrapped {
+            tty_cursor(tty, px, py);
+        }
+        match nx {
+            1 => tty_putc(tty, b' '),
+            2 => tty_putn(tty, c"  ".as_ptr().cast(), 2, 2),
+            _ => tty_repeat_space(tty, nx),
+        }
+    }
+}
+
+/// Writes the runs of one line to a tty.
+struct TtySink {
+    tty: *mut tty,
+    /// The terminal row the line is drawn on.
+    aty: u32,
+    style: tty_style_ctx,
+}
+
+impl TtySink {
+    /// # Safety
+    /// `tty` (with its client and terminal) and the pointers in `style`
+    /// must be valid for as long as the sink is used.
+    unsafe fn new(tty: *mut tty, aty: u32, style: tty_style_ctx) -> Self {
+        Self { tty, aty, style }
+    }
+
+    /// Sets the attributes of `gc` on the terminal.
+    fn attributes(&mut self, gc: &GridCell) {
+        // SAFETY: the tty and the style's pointers are valid as
+        // `TtySink::new` asks.
+        unsafe {
+            tty_attributes(
+                self.tty,
+                gc,
+                self.style.defaults,
+                self.style.palette,
+                self.style.hyperlinks,
+            );
+        }
+    }
+}
+
+impl LineSink for TtySink {
+    fn map(&mut self, gc: &GridCell) -> GridCell {
+        // SAFETY: the tty is valid as `TtySink::new` asks.
+        unsafe { tty_check_codeset(self.tty, gc) }
+    }
+
+    fn at_wrap(&self, _atx: u32, nx: u32) -> bool {
+        // SAFETY: the tty is valid as `TtySink::new` asks.
+        unsafe {
+            let tty = self.tty;
+            (*tty).cx >= (*tty).sx && (*tty).cy != u32::MAX && (*tty).cy + 1 == self.aty && nx == (*tty).sx
+        }
+    }
+
+    fn clear(&mut self, style: &GridCell, x: u32, n: u32, bg: i32, wrapped: bool) {
+        self.attributes(style);
+        // SAFETY: the tty and the style's pointers are valid as
+        // `TtySink::new` asks.
+        unsafe {
+            tty_draw_line_clear(self.tty, x, self.aty, n, self.style.defaults, bg as u32, wrapped);
+        }
+    }
+
+    fn text(&mut self, style: &GridCell, x: u32, cursor: bool, text: &[u8], width: u32) {
+        self.attributes(style);
+        // SAFETY: the tty is valid as `TtySink::new` asks, and the text
+        // is a slice.
+        unsafe {
+            if cursor {
+                tty_cursor(self.tty, x, self.aty);
+            }
+            if line::is_charset(style) {
+                for &b in text {
+                    tty_putc(self.tty, b);
+                }
+            } else {
+                tty_putn(self.tty, text.as_ptr().cast(), text.len(), width);
+            }
+        }
     }
 }
 
 /// Draws `nx` cells of row `py` of screen `s` from column `px` on the
-/// terminal at `atx`, `aty`, leaving out what an overlay covers.
+/// terminal at `atx`, `aty`. It draws all of them: a caller that may be
+/// under an overlay uses [`tty_draw_line_visible`].
+///
+/// # Safety
+/// `tty` (with its client and terminal), `s` and the pointers in `style`
+/// must be valid.
 pub unsafe fn tty_draw_line(
     tty: *mut tty,
     s: *mut screen,
@@ -43,180 +196,69 @@ pub unsafe fn tty_draw_line(
     mut nx: u32,
     atx: u32,
     aty: u32,
-    defaults: *const GridCell,
-    palette: *const colour_palette,
+    style: &tty_style_ctx,
 ) {
     unsafe {
-        let gd: *mut Grid = &raw mut *(*s).grid;
-        let mut gc: GridCell;
-        let mut last: GridCell = zeroed();
-        let c = (*tty).client;
+        // There is no point in drawing more than the end of the terminal.
+        if atx >= (*tty).sx {
+            return;
+        }
+        if nx >= (*tty).sx - atx {
+            nx = (*tty).sx - atx;
+        }
+        if nx == 0 {
+            return;
+        }
 
-        let mut cleared = 0;
-        let mut wrapped = false;
-        const SIZEOF_BUF: usize = 512;
-        let mut buf: [u8; SIZEOF_BUF] = [0; SIZEOF_BUF];
-
-        // log_debug("%s: px=%u py=%u nx=%u atx=%u aty=%u", __func__, px, py, nx, atx, aty);
-        // log_debug("%s: defaults: fg=%d, bg=%d", __func__, (*defaults).fg, (*defaults).bg);
-
-        // py is the line in the screen to draw.
-        // px is the start x and nx is the width to draw.
-        // atx,aty is the line on the terminal to draw it.
-
+        // Turn off cursor while redrawing and reset region and margins.
         let flags = (*tty).flags & tty_flags::TTY_NOCURSOR;
         (*tty).flags |= tty_flags::TTY_NOCURSOR;
         tty_update_mode(tty, (*tty).mode, s);
-
         tty_region_off(tty);
         tty_margin_off(tty);
 
-        // Clamp the width to cellsize - note this is not cellused, because
-        // there may be empty background cells after it (from BCE).
-        let mut sx = screen_size_x(s);
-        if nx > sx {
-            nx = sx;
-        }
+        tty_default_attributes(tty, style.defaults, style.palette, 8, style.hyperlinks);
 
-        let cellsize = (*gd).get_line((*gd).hsize + py).celldata.len() as u32;
-        if sx > cellsize {
-            sx = cellsize;
-        }
-        if sx > (*tty).sx {
-            sx = (*tty).sx;
-        }
-        if sx > nx {
-            sx = nx;
-        }
-        let mut ux = 0;
-
-        let gl = if py == 0 {
-            null_mut()
-        } else {
-            (*gd).get_line((*gd).hsize + py - 1)
+        let span = Span {
+            px,
+            py,
+            nx,
+            atx,
+            default_bg: (*style.defaults).bg,
+            utf8: (*(*tty).client).flags.intersects(client_flag::UTF8),
         };
-        if gl.is_null()
-            || !(*gl).flags.intersects(GridLineFlag::WRAPPED)
-            || atx != 0
-            || (*tty).cx < (*tty).sx
-            || nx < (*tty).sx
-        {
-            if nx < (*tty).sx
-                && atx == 0
-                && px + sx != nx
-                && tty_term_has((*tty).term, tty_code_code::TTYC_EL1)
-                && !tty_fake_bce(tty, defaults, 8)
-                && (*c).overlay_check.is_none()
-            {
-                tty_default_attributes(tty, defaults, palette, 8, (*s).hyperlinks.unwrap_or(null_mut()));
-                tty_cursor(tty, nx - 1, aty);
-                tty_putcode(tty, tty_code_code::TTYC_EL1);
-                cleared = 1;
-            }
-        } else {
-            // log_debug("%s: wrapped line %u", __func__, aty);
-            wrapped = true;
-        }
-
-        memcpy__(&raw mut last, &raw const GRID_DEFAULT_CELL);
-        let mut len = 0;
-        let mut width = 0;
-
-        for i in 0..sx {
-            gc = (*gd).view_get_cell(px + i, py);
-            let cell = tty_check_codeset(tty, &gc);
-            let gcp: *const GridCell = &raw const cell;
-            if len != 0
-                && (!tty_check_overlay(tty, atx + ux + width, aty)
-                    || (*gcp).attr.intersects(GridAttr::GRID_ATTR_CHARSET)
-                    || (*gcp).flags != last.flags
-                    || (*gcp).attr != last.attr
-                    || (*gcp).fg != last.fg
-                    || (*gcp).bg != last.bg
-                    || (*gcp).us != last.us
-                    || (*gcp).link != last.link
-                    || ux + width + (*gcp).data.width as u32 > nx
-                    || (SIZEOF_BUF) - len < (*gcp).data.size as usize)
-            {
-                tty_attributes(tty, &last, defaults, palette, (*s).hyperlinks.unwrap_or(null_mut()));
-                if last.flags.intersects(GridFlag::CLEARED) {
-                    // log_debug("%s: %zu cleared", __func__, len);
-                    tty_clear_line(tty, defaults, aty, atx + ux, width, last.bg as u32);
-                } else {
-                    if !wrapped || atx != 0 || ux != 0 {
-                        tty_cursor(tty, atx + ux, aty);
-                    }
-                    tty_putn(tty, (&raw const buf).cast(), len, width);
-                }
-                ux += width;
-
-                len = 0;
-                width = 0;
-                wrapped = false;
-            }
-
-            if (*gcp).flags.intersects(GridFlag::SELECTED) {
-                screen_select_cell(s, &raw mut last, gcp);
-            } else {
-                memcpy__(&raw mut last, gcp);
-            }
-
-            // Asked for every cell: without an overlay all of it is
-            // visible. The ranges stay out of this loop, which is where
-            // a pane that is not full width spends its time.
-            let visible: u32 = if (*c).overlay_check.is_some() {
-                tty_overlay_columns(tty, atx + ux, aty, (*gcp).data.width as u32)
-            } else {
-                (*gcp).data.width as u32
-            };
-            let hidden = (*gcp).data.width as u32 - visible;
-            if hidden != 0 && hidden == (*gcp).data.width as u32 {
-                if !(*gcp).flags.intersects(GridFlag::PADDING) {
-                    ux += (*gcp).data.width as u32;
-                }
-            } else if hidden != 0 || ux + (*gcp).data.width as u32 > nx {
-                if !(*gcp).flags.intersects(GridFlag::PADDING) {
-                    tty_attributes(tty, &raw mut last, defaults, palette, (*s).hyperlinks.unwrap_or(null_mut()));
-                    ux = tty_draw_line_spaces(tty, atx, aty, ux, (*gcp).data.width as u32, nx);
-                }
-            } else if (*gcp).attr.intersects(GridAttr::GRID_ATTR_CHARSET) {
-                tty_attributes(tty, &raw mut last, defaults, palette, (*s).hyperlinks.unwrap_or(null_mut()));
-                tty_cursor(tty, atx + ux, aty);
-                for j in 0..(*gcp).data.size {
-                    tty_putc(tty, (*gcp).data.data[j as usize]);
-                }
-                ux += (*gcp).data.width as u32;
-            } else if !(*gcp).flags.intersects(GridFlag::PADDING) {
-                libc::memcpy(
-                    (&raw mut buf as *mut i8).add(len).cast(),
-                    (&raw const (*gcp).data.data).cast(),
-                    (*gcp).data.size as usize,
-                );
-                len += (*gcp).data.size as usize;
-                width += (*gcp).data.width as u32;
-            }
-        }
-        if len != 0 && ((!last.flags.intersects(GridFlag::CLEARED)) || last.bg != 8) {
-            tty_attributes(tty, &raw mut last, defaults, palette, (*s).hyperlinks.unwrap_or(null_mut()));
-            if last.flags.intersects(GridFlag::CLEARED) {
-                // log_debug("%s: %zu cleared (end)", __func__, len);
-                tty_clear_line(tty, defaults, aty, atx + ux, width, last.bg as u32);
-            } else {
-                if !wrapped || atx != 0 || ux != 0 {
-                    tty_cursor(tty, atx + ux, aty);
-                }
-                tty_putn(tty, (&raw const buf).cast(), len, width);
-            }
-            ux += width;
-        }
-
-        if cleared == 0 && ux < nx {
-            // log_debug( "%s: %u to end of line (%zu cleared)", __func__, nx - ux, len,);
-            tty_default_attributes(tty, defaults, palette, 8, (*s).hyperlinks.unwrap_or(null_mut()));
-            tty_clear_line(tty, defaults, aty, atx + ux, nx - ux, 8);
-        }
+        let mut sink = TtySink::new(tty, aty, *style);
+        line::draw_line(&*s, span, &mut sink);
 
         (*tty).flags = ((*tty).flags & !tty_flags::TTY_NOCURSOR) | flags;
         tty_update_mode(tty, (*tty).mode, s);
+    }
+}
+
+/// Draws a line as [`tty_draw_line`] does, in the parts that an overlay
+/// (a popup, a menu) leaves visible.
+///
+/// # Safety
+/// As [`tty_draw_line`].
+pub unsafe fn tty_draw_line_visible(
+    tty: *mut tty,
+    s: *mut screen,
+    px: u32,
+    py: u32,
+    nx: u32,
+    atx: u32,
+    aty: u32,
+    style: &tty_style_ctx,
+) {
+    unsafe {
+        if (*(*tty).client).overlay_check.is_none() {
+            tty_draw_line(tty, s, px, py, nx, atx, aty, style);
+            return;
+        }
+        let mut r = VisibleRanges::new();
+        tty_check_overlay_range(tty, atx, aty, nx, &mut r);
+        for ri in r.iter() {
+            tty_draw_line(tty, s, px + (ri.px - atx), py, ri.nx, ri.px, aty, style);
+        }
     }
 }
