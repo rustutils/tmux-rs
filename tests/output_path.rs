@@ -268,6 +268,195 @@ fn the_space_outside_a_window_is_filled_like_3_8() {
     });
 }
 
+/// What a 40x12 client of `bin` shows, with styles, after `setup` ran
+/// on its server: the screen of the pane of a tmux 3.8 server that the
+/// client is attached in. The status line is off and the borders have
+/// colours of our own (3.8's defaults are theme colours).
+fn nested_screen(bin: &Path, setup: &[&[&str]]) -> Vec<String> {
+    let mut inner = TmuxTestHarness::with_bin(bin);
+    inner
+        .new_session()
+        .args(["-n", "main", "-x", "40", "-y", "12"])
+        .args(["sh -c 'printf zero; exec sleep 1000'"])
+        .run()
+        .assert_success();
+    inner.wait_ready(T);
+    let base: [&[&str]; 4] = [
+        &["set", "-g", "status", "off"],
+        &["set", "-g", "automatic-rename", "off"],
+        &["set", "-g", "pane-border-style", "fg=blue"],
+        &["set", "-g", "pane-active-border-style", "fg=green"],
+    ];
+    for args in base.iter().chain(setup) {
+        inner.cmd().args(*args).run().assert_success();
+    }
+    let mut outer = TmuxTestHarness::with_bin(harness::reference_bin());
+    let attach = format!(
+        "env TERM=tmux-256color {} -S {} attach",
+        bin.display(),
+        inner.socket_path()
+    );
+    outer
+        .new_session()
+        .args([
+            "-x", "40", "-y", "12", &attach, ";", "set", "-g", "status", "off",
+        ])
+        .run()
+        .assert_success();
+    inner.wait_for("#{session_attached}", |v| v == "1", T);
+    // Wait until the screen stays the same.
+    let capture = || outer.cmd().args(["capture-pane", "-pe"]).run().stdout_str();
+    let start = Instant::now();
+    let mut last = capture();
+    let mut same = 0;
+    while same < 5 {
+        std::thread::sleep(Duration::from_millis(40));
+        let now = capture();
+        if now == last && !now.trim().is_empty() {
+            same += 1;
+        } else {
+            same = 0;
+            last = now;
+        }
+        assert!(start.elapsed() < T, "the screen does not settle:\n{last}");
+    }
+    inner.kill_server();
+    outer.kill_server();
+    last.lines().map(str::to_string).collect()
+}
+
+/// Checks that this build shows what tmux 3.8 shows after `setup`.
+fn screen_like_3_8(name: &str, setup: &[&[&str]]) {
+    let want = nested_screen(Path::new("/usr/bin/tmux"), setup);
+    let got = nested_screen(&harness::server_bin(), setup);
+    let row = want
+        .iter()
+        .zip(&got)
+        .position(|(a, b)| a != b)
+        .unwrap_or(want.len().min(got.len()));
+    assert!(
+        want == got,
+        "{name} differs in row {row}\n3.8:  {}\nthis: {}",
+        want.get(row)
+            .map_or(String::new(), |r| r.escape_debug().to_string()),
+        got.get(row)
+            .map_or(String::new(), |r| r.escape_debug().to_string()),
+    );
+}
+
+const SPLIT_H: &[&str] = &["split-window", "-h", "-d", "-l", "15", "sleep 1000"];
+const SPLIT_V: &[&str] = &["split-window", "-v", "-d", "-l", "4", "sleep 1000"];
+const SPLIT_V2: &[&str] = &[
+    "split-window",
+    "-v",
+    "-d",
+    "-t",
+    ":.2",
+    "-l",
+    "3",
+    "sleep 1000",
+];
+
+macro_rules! screens_like_3_8 {
+    ($($test:ident => $setup:expr,)*) => {
+        $(
+            #[test]
+            fn $test() {
+                screen_like_3_8(stringify!($test), $setup);
+            }
+        )*
+    };
+}
+
+screens_like_3_8! {
+    borders_of_two_panes_side_by_side_like_3_8 => &[SPLIT_H],
+    borders_of_two_panes_side_by_side_other_active_like_3_8 =>
+        &[SPLIT_H, &["select-pane", "-t", ":.1"]],
+    borders_of_two_panes_above_each_other_like_3_8 => &[SPLIT_V],
+    borders_of_two_panes_above_each_other_other_active_like_3_8 =>
+        &[SPLIT_V, &["select-pane", "-t", ":.1"]],
+    borders_of_three_panes_like_3_8 => &[SPLIT_H, SPLIT_V],
+    borders_of_three_panes_second_active_like_3_8 =>
+        &[SPLIT_H, SPLIT_V, &["select-pane", "-t", ":.1"]],
+    borders_of_three_panes_third_active_like_3_8 =>
+        &[SPLIT_H, SPLIT_V, &["select-pane", "-t", ":.2"]],
+    borders_of_four_panes_like_3_8 => &[SPLIT_H, SPLIT_V, SPLIT_V2, &["select-pane", "-t", ":.3"]],
+    borders_with_double_lines_like_3_8 =>
+        &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-lines", "double"]],
+    borders_with_heavy_lines_like_3_8 =>
+        &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-lines", "heavy"]],
+    borders_with_simple_lines_like_3_8 =>
+        &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-lines", "simple"]],
+    borders_with_numbers_like_3_8 =>
+        &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-lines", "number"]],
+    borders_of_spaces_like_3_8 =>
+        &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-lines", "spaces"],
+          &["set", "-g", "pane-border-style", "bg=blue"],
+          &["set", "-g", "pane-active-border-style", "bg=green"]],
+    pane_status_at_the_top_like_3_8 =>
+        &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-status", "top"],
+          &["set", "-g", "pane-border-format", "#[fg=red]#{pane_index}#[default] #{?pane_active,#[bold]act,oth} "]],
+    pane_status_at_the_bottom_like_3_8 =>
+        &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-status", "bottom"],
+          &["set", "-g", "pane-border-format", "#[fg=red]#{pane_index}#[default] #{?pane_active,#[bold]act,oth} "],
+          &["select-pane", "-t", ":.2"]],
+    pane_status_of_one_pane_like_3_8 =>
+        &[&["set", "-g", "pane-border-status", "top"],
+          &["set", "-g", "pane-border-format", " #{pane_index} #[fg=red]one "]],
+    border_indicators_off_like_3_8 =>
+        &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-indicators", "off"]],
+    border_indicators_arrows_like_3_8 =>
+        &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-indicators", "arrows"]],
+    border_indicators_both_like_3_8 =>
+        &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-indicators", "both"], &["select-pane", "-t", ":.1"]],
+    the_marked_pane_has_reversed_borders_like_3_8 =>
+        &[SPLIT_H, SPLIT_V, &["select-pane", "-m", "-t", ":.1"]],
+    a_zoomed_pane_has_no_borders_like_3_8 =>
+        &[SPLIT_H, SPLIT_V, &["resize-pane", "-Z", "-t", ":.0"]],
+    a_window_smaller_than_the_client_like_3_8 =>
+        &[SPLIT_H, SPLIT_V, &["set", "-g", "fill-character", "x"], &["set", "-g", "window-size", "manual"],
+          &["resize-window", "-x", "30", "-y", "8"]],
+    a_window_larger_than_the_client_like_3_8 =>
+        &[SPLIT_H, SPLIT_V, &["set", "-g", "window-size", "manual"],
+          &["resize-window", "-x", "60", "-y", "20"]],
+    a_window_larger_than_the_client_with_pane_status_like_3_8 =>
+        &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-status", "top"],
+            &["set", "-g", "pane-border-format", " #{pane_index} #[fg=red]p "], &["set", "-g", "window-size", "manual"],
+          &["resize-window", "-x", "60", "-y", "20"], &["select-pane", "-t", ":.2"]],
+}
+
+/// With arrows as indicators and the third pane active, 3.8 draws an
+/// arrow on the border below the first pane too.
+#[test]
+#[ignore = "3.8 behaviour not ported yet: the redraw scene decides where arrows go"]
+fn border_indicators_arrows_third_active_like_3_8() {
+    screen_like_3_8(
+        "arrows",
+        &[
+            SPLIT_H,
+            SPLIT_V,
+            &["set", "-g", "pane-border-indicators", "arrows"],
+            &["select-pane", "-t", ":.2"],
+        ],
+    );
+}
+
+/// With numbered border lines, the border of a single pane in a window
+/// smaller than the client shows the pane's number in 3.8.
+#[test]
+#[ignore = "3.8 behaviour not ported yet: the redraw scene knows the pane of a border cell"]
+fn numbered_border_of_a_single_pane_like_3_8() {
+    screen_like_3_8(
+        "numbers",
+        &[
+            &["set", "-g", "pane-border-lines", "number"],
+            &["set", "-g", "fill-character", "x"],
+            &["set", "-g", "window-size", "manual"],
+            &["resize-window", "-x", "20", "-y", "6"],
+        ],
+    );
+}
+
 /// Synchronized output (DECSET 2026) holds a pane's changes back until
 /// the program ends the mode, then draws the lines that changed.
 #[test]
@@ -466,6 +655,17 @@ fn client_bytes(bin: &Path, case: &ByteCase) -> Vec<u8> {
         .args(["set", "-g", "automatic-rename", "off"])
         .run()
         .assert_success();
+    // Border colours of our own: 3.8's defaults are theme colours,
+    // which tmux-rs does not have.
+    for (option, value) in [
+        ("pane-border-style", "fg=blue"),
+        ("pane-active-border-style", "fg=green"),
+    ] {
+        h.cmd()
+            .args(["set", "-g", option, value])
+            .run()
+            .assert_success();
+    }
     for args in &case.setup {
         h.cmd().args(args).run().assert_success();
     }
@@ -903,7 +1103,173 @@ fn byte_cases() -> Vec<ByteCase> {
         after: refresh(),
         overlay,
     };
-    vec![
+    // Borders. A pane prints a little, then the client is redrawn and
+    // the commands of the case run, each of which redraws borders.
+    let small = b"\x1b[2J\x1b[Hpane \x1b[31mzero\x1b[0m\r\nsecond".to_vec();
+    let hsplit = || vec!["split-window", "-h", "-d", "-l", "30", "sleep 1000"];
+    let vsplit = || vec!["split-window", "-v", "-d", "-l", "8", "sleep 1000"];
+    let three = || vec![hsplit(), vsplit()];
+    let four = || {
+        vec![
+            hsplit(),
+            vsplit(),
+            vec![
+                "split-window",
+                "-v",
+                "-d",
+                "-t",
+                ":.2",
+                "-l",
+                "5",
+                "sleep 1000",
+            ],
+        ]
+    };
+    let with = |mut setup: Vec<Vec<&'static str>>, more: Vec<Vec<&'static str>>| {
+        setup.extend(more);
+        setup
+    };
+    let border = |name, setup, size, mut after: Vec<Vec<&'static str>>| {
+        after.insert(0, vec!["refresh-client", "-t", "{client}"]);
+        ByteCase {
+            name,
+            setup,
+            input: small.clone(),
+            size,
+            popup: false,
+            after,
+            overlay: vec![],
+        }
+    };
+    let lines = |name, value: &'static str| {
+        border(
+            name,
+            with(three(), vec![vec!["set", "-g", "pane-border-lines", value]]),
+            (80, 24),
+            vec![vec!["select-pane", "-t", ":.2"]],
+        )
+    };
+    let indicators = |name, value: &'static str| {
+        border(
+            name,
+            with(
+                three(),
+                vec![vec!["set", "-g", "pane-border-indicators", value]],
+            ),
+            (80, 24),
+            vec![
+                vec!["select-pane", "-t", ":.1"],
+                vec!["select-pane", "-t", ":.2"],
+            ],
+        )
+    };
+    let pane_status = |name, value: &'static str| {
+        border(
+            name,
+            with(
+                three(),
+                vec![
+                    vec!["set", "-g", "pane-border-status", value],
+                    vec![
+                        "set",
+                        "-g",
+                        "pane-border-format",
+                        "#[fg=red]#{pane_index}#[default] #{?pane_active,#[bold]active,other} ",
+                    ],
+                ],
+            ),
+            (80, 24),
+            vec![vec!["select-pane", "-t", ":.1"]],
+        )
+    };
+    let borders = vec![
+        border("border-h", vec![hsplit()], (80, 24), vec![]),
+        border("border-v", vec![vsplit()], (80, 24), vec![]),
+        border("border-three", three(), (80, 24), vec![]),
+        border("border-four", four(), (80, 24), vec![]),
+        lines("border-lines-double", "double"),
+        lines("border-lines-heavy", "heavy"),
+        lines("border-lines-simple", "simple"),
+        lines("border-lines-number", "number"),
+        lines("border-lines-spaces", "spaces"),
+        pane_status("border-status-top", "top"),
+        pane_status("border-status-bottom", "bottom"),
+        indicators("border-indicators-off", "off"),
+        indicators("border-indicators-colour", "colour"),
+        indicators("border-indicators-arrows", "arrows"),
+        indicators("border-indicators-both", "both"),
+        border(
+            "border-marked",
+            three(),
+            (80, 24),
+            vec![
+                vec!["select-pane", "-m", "-t", ":.1"],
+                vec!["select-pane", "-M"],
+            ],
+        ),
+        border(
+            "border-zoom",
+            three(),
+            (80, 24),
+            vec![
+                vec!["resize-pane", "-Z", "-t", ":.0"],
+                vec!["resize-pane", "-Z", "-t", ":.0"],
+            ],
+        ),
+        border(
+            "border-active",
+            four(),
+            (80, 24),
+            vec![
+                vec!["select-pane", "-t", ":.1"],
+                vec!["select-pane", "-t", ":.3"],
+                vec!["select-pane", "-t", ":.0"],
+            ],
+        ),
+        border(
+            "border-resize",
+            three(),
+            (80, 24),
+            vec![
+                vec!["resize-pane", "-t", ":.0", "-x", "30"],
+                vec!["resize-pane", "-t", ":.2", "-y", "3"],
+            ],
+        ),
+        border(
+            "border-smaller",
+            with(
+                three(),
+                vec![
+                    vec!["set", "-g", "window-size", "manual"],
+                    vec!["resize-window", "-x", "60", "-y", "16"],
+                ],
+            ),
+            (80, 24),
+            vec![vec!["select-pane", "-t", ":.1"]],
+        ),
+        border(
+            "border-bigger",
+            three(),
+            (60, 15),
+            vec![vec!["select-pane", "-t", ":.2"]],
+        ),
+        border(
+            "border-offset",
+            three(),
+            (60, 15),
+            vec![
+                vec!["refresh-client", "-t", "{client}", "-R", "10"],
+                vec!["refresh-client", "-t", "{client}", "-D", "5"],
+            ],
+        ),
+        border(
+            "border-two-colours",
+            vec![hsplit()],
+            (80, 24),
+            vec![vec!["select-pane", "-t", ":.1"]],
+        ),
+    ];
+    let mut cases = vec![
         redraw("redraw", vec![], (80, 24), vec![]),
         redraw("split-redraw", split(), (80, 24), vec![]),
         redraw("inactive-redraw", inactive(), (80, 24), vec![]),
@@ -994,7 +1360,9 @@ fn byte_cases() -> Vec<ByteCase> {
         case("bigger-moves", vec![], &moves, (60, 15), false),
         case("popup", vec![], &moves, (80, 24), true),
         case("popup-text", vec![], &short, (80, 24), true),
-    ]
+    ];
+    cases.extend(borders);
+    cases
 }
 
 /// Replaces times of day (`12:34:56`) with a fixed text. Copy mode
