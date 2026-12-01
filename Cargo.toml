@@ -112,6 +112,12 @@ assets = [
 [package.metadata.generate-rpm.recommends]
 ncurses-base = "*"
 
+# One codegen unit, so that the speed of a release build does not depend
+# on where the compiler cuts the crate. With the default of 16 the pane
+# output benchmark moved by 5% between commits that ran the same code.
+[profile.release]
+codegen-units = 1
+
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }
 
