@@ -35,7 +35,14 @@ fn utf8_capture_matches_reference() {
             "new",
             "-d",
             "--",
-            "cat",
+            "sh",
+            "-c",
+            // The program stays after cat. A 3.8 server sometimes drops
+            // output it has not read yet when the pane's program exits
+            // (about one run in twenty under load), and the capture
+            // then stops half way.
+            "cat \"$1\"; exec sleep 1000",
+            "sh",
             input.to_str().unwrap(),
         ])
         .run()
