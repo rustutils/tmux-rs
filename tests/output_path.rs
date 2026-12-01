@@ -1302,3 +1302,32 @@ fn variation_selector_widens_with_the_option_like_3_8() {
     assert_eq!(cursor_after("on", "\u{2764}\u{fe0f}|"), "3");
     assert_eq!(cursor_after("off", "\u{2764}\u{fe0f}|"), "2");
 }
+
+/// A pane status line that starts further right in the client's view
+/// than it is long. The width to draw is worked out with a subtraction
+/// that wraps in C, which crashed the server in debug builds.
+#[test]
+fn a_pane_status_line_cut_at_the_right_does_not_crash() {
+    let mut h = TmuxTestHarness::new();
+    h.new_session()
+        .args(["-x", "40", "-y", "12", "sleep 1000"])
+        .run()
+        .assert_success();
+    h.wait_ready(T);
+    for args in [
+        &["split-window", "-h", "-d", "-l", "15", "sleep 1000"][..],
+        &["set", "-g", "pane-border-status", "top"],
+        &["set", "-g", "window-size", "manual"],
+        &["resize-window", "-x", "60", "-y", "20"],
+        &["select-pane", "-t", ":.1"],
+    ] {
+        h.cmd().args(args).run().assert_success();
+    }
+    let mut client = PtyClient::attach(&h, 40, 12);
+    read_until_quiet(&mut client, Duration::from_millis(300));
+    // The view follows the active pane to the right, where the status
+    // line of the left pane is cut.
+    h.cmd().args(["refresh-client", "-R", "5"]).run();
+    read_until_quiet(&mut client, Duration::from_millis(300));
+    assert_eq!(h.query("#{window_width}").trim(), "60");
+}

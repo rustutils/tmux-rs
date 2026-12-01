@@ -512,8 +512,11 @@ pub unsafe fn screen_redraw_draw_pane_status(ctx: *mut screen_redraw_ctx) {
                 // Left not visible
                 ((*ctx).ox - xoff, 0, size - ((*ctx).ox - xoff))
             } else {
-                // Right not visible
-                (0, xoff - (*ctx).ox, size - (xoff - (*ctx).ox))
+                // Right not visible. C subtracts unsigned here, and when
+                // the status line starts further right than it is long
+                // the width wraps to a huge one, which drawing then cuts
+                // at the edge of the terminal.
+                (0, xoff - (*ctx).ox, size.wrapping_sub(xoff - (*ctx).ox))
             };
 
             if (*ctx).statustop != 0 {

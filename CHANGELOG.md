@@ -16,6 +16,12 @@
   sets theme colours, which tmux-rs does not have yet).
 - `pane-border-lines` has the value `spaces`.
 
+### Fixed
+
+- A debug build crashed when a client showed part of a window larger than
+  itself with pane status lines on and the status line of a pane was cut at
+  the right edge.
+
 ### Changed
 
 - Release builds use one codegen unit. The binary is about 15% smaller.
