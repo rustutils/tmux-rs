@@ -122,6 +122,7 @@ cfg_pub_mods! {
     mod tmux_protocol;
     mod tty_;
     mod tty_acs;
+    mod tty_draw;
     mod tty_features;
     mod tty_keys;
     mod tty_term_;
@@ -231,6 +232,7 @@ use crate::{
     tmux_protocol::*,
     tty_::*,
     tty_acs::*,
+    tty_draw::*,
     tty_features::*,
     tty_keys::*,
     tty_term_::*,
