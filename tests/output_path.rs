@@ -180,6 +180,53 @@ fn output_under_a_popup_is_drawn_around_it() {
     }
 }
 
+/// A redraw of the client draws every line from the screen. The outer
+/// terminal is cleared first, so what it shows afterwards is what the
+/// redraw drew: a wide character in the last columns, a line that wraps,
+/// combining characters, cleared cells with a background, line drawing
+/// characters, styles, wide characters in the middle of a line and
+/// empty lines.
+#[test]
+fn a_redraw_draws_each_line_like_3_8() {
+    let input = format!(
+        concat!(
+            "\x1b[2J\x1b[H{}\u{4e2d}\r\n{}\r\n",
+            "e\u{301}\u{301}x\r\n",
+            "\x1b[44m\x1b[K\x1b[0mdef  \x1b[41m  \x1b[0m  \x1b[42m\x1b[3X\x1b[0m|\r\n",
+            "\x1b(0lqk\x1b(B p \x1b[1mb\x1b[0;4mu\x1b[0;7mr\x1b[0;31;46mc\x1b[0m e\r\n",
+            "\r\n\x1b[7;11H\u{4e2d}\u{6587}\x1b[8;5H\x1b[46m\x1b[1K\x1b[0mmid\x1b[9;1Hdone",
+        ),
+        "x".repeat(38),
+        "wrapped ".repeat(6),
+    );
+    let (n, _p) = nested_output(&[], &[input.as_bytes()], 8, "done");
+    let want = [
+        format!("{}\u{4e2d}", "x".repeat(38)),
+        "wrapped wrapped wrapped wrapped wrapped".to_string(),
+        "wrapped".to_string(),
+        "e\u{301}\u{301}x".to_string(),
+        "def      |".to_string(),
+        "\u{250c}\u{2500}\u{2510} p burc e".to_string(),
+        "          \u{4e2d}\u{6587}".to_string(),
+        "    mid".to_string(),
+        "done".to_string(),
+    ];
+    let before = rows(&n, 10);
+    n.outer
+        .cmd()
+        .args(["send-keys", "-R"])
+        .run()
+        .assert_success();
+    n.outer.cmd().args(["clear-history"]).run().assert_success();
+    n.wait_line(0, str::is_empty);
+    n.run(&["refresh-client"]);
+    n.wait_line(0, |l| l.starts_with("xxx"));
+    std::thread::sleep(Duration::from_millis(200));
+    let after = rows(&n, 10);
+    assert_eq!(after, before);
+    assert_eq!(&after[..9], &want[..]);
+}
+
 /// Synchronized output (DECSET 2026) holds a pane's changes back until
 /// the program ends the mode, then draws the lines that changed.
 #[test]
@@ -781,7 +828,47 @@ fn byte_cases() -> Vec<ByteCase> {
     // it twice, draws nothing again.
     let alternate_twice =
         b"one\x1b[?1049ltwo\x1b[?1049h\x1b[Halt\x1b[?1049hmore\x1b[?1049l\x1b[?47lend".to_vec();
+    // Lines for a redraw of the whole pane, which draws each line from
+    // the screen: a wide character in the last two columns, a line that
+    // wraps, a run of combining characters, cleared cells with a
+    // background next to default ones and to spaces with a background,
+    // line drawing characters, styles that change in a run, a wide
+    // character where a popup's edge falls, and empty lines between.
+    let lines = format!(
+        concat!(
+            "\x1b[2J\x1b[H{}中\r\n{}\r\n",
+            "e{}x\r\n",
+            "\x1b[44m\x1b[K\x1b[0mdefault   \x1b[41m   \x1b[0m   \x1b[42m\x1b[5X\x1b[0m\x1b[4;40H\x1b[43m\x1b[K\x1b[0m\r\n",
+            "\x1b(0lqqk\x1b(B plain \x1b[1mbold\x1b[0;4munder\x1b[0;7mrev\x1b[0;31;46mcol\x1b[0m end\r\n",
+            "\r\n",
+            "\x1b[15;17H中文中\x1b[15;47H中文中",
+            "\x1b[16;1H\x1b[45m{}\x1b[0m\x1b[17;10H\x1b[46m\x1b[1K\x1b[0mmid",
+            "\x1b[24;1H\x1b[41mlast\x1b[K\x1b[0m\x1b[20;5H",
+        ),
+        "x".repeat(78),
+        "wrapped ".repeat(14),
+        // Six, because a cell holds 32 bytes in 3.8 and 21 here.
+        "\u{301}".repeat(6),
+        " ".repeat(60),
+    )
+    .into_bytes();
+    let refresh = || vec![vec!["refresh-client", "-t", "{client}"]];
+    let redraw = |name, setup, size, overlay| ByteCase {
+        name,
+        setup,
+        input: lines.clone(),
+        size,
+        popup: false,
+        after: refresh(),
+        overlay,
+    };
     vec![
+        redraw("redraw", vec![], (80, 24), vec![]),
+        redraw("split-redraw", split(), (80, 24), vec![]),
+        redraw("inactive-redraw", inactive(), (80, 24), vec![]),
+        redraw("bigger-redraw", vec![], (60, 15), vec![]),
+        redraw("under-popup-redraw", vec![], (80, 24), over_popup()),
+        redraw("split-under-popup-redraw", split(), (80, 24), over_popup()),
         case("alternate-twice", vec![], &alternate_twice, (80, 24), false),
         case("overwrite-runs", vec![], &overwrite_runs, (80, 24), false),
         case(
@@ -899,9 +986,15 @@ fn bytes_match_base_build() {
         std::env::var_os("TMUX_OUTPUT_BASE_BIN").expect("TMUX_OUTPUT_BASE_BIN is not set"),
     );
     let bin = harness::server_bin();
+    // TMUX_OUTPUT_CASES picks cases by a part of their name (several
+    // with commas between).
+    let only = std::env::var("TMUX_OUTPUT_CASES").unwrap_or_default();
     let mut failed = Vec::new();
     for case in byte_cases() {
         let name = case.name;
+        if !only.is_empty() && !only.split(',').any(|part| name.contains(part)) {
+            continue;
+        }
         let want = without_times(client_bytes(&base, &case));
         let got = without_times(client_bytes(&bin, &case));
         if want != got {
