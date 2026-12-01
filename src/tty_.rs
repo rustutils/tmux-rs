@@ -1363,7 +1363,8 @@ pub unsafe fn tty_clear_line(
     }
 }
 
-/// Clear a line, adjusting to visible part of pane.
+/// Clears `nx` columns from `px` of row `py` of a pane, in the part
+/// that is in the client's view and that no overlay covers.
 pub unsafe fn tty_clear_pane_line(
     tty: *mut tty,
     ctx: *const tty_ctx,
@@ -1399,7 +1400,16 @@ pub unsafe fn tty_clear_pane_line(
             &raw mut rx,
             &raw mut ry,
         ) {
-            tty_clear_line(tty, &raw const (*ctx).defaults, ry, x, rx, bg);
+            // Without an overlay all of it is visible.
+            if (*c).overlay_check.is_none() {
+                tty_clear_line(tty, &raw const (*ctx).defaults, ry, x, rx, bg);
+                return;
+            }
+            let mut r = VisibleRanges::new();
+            tty_check_overlay_range(tty, x, ry, rx, &mut r);
+            for ri in r.iter() {
+                tty_clear_line(tty, &raw const (*ctx).defaults, ry, ri.px, ri.nx, bg);
+            }
         }
     }
 }
