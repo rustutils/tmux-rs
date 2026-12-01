@@ -4,7 +4,8 @@
 
 use tmux_format::draw::Drawn;
 
-use super::{ScreenWriter, WriterSink};
+use super::{ScreenWriter, TtyCmd, TtyPos, WriterSink};
+use crate::VisibleRanges;
 use crate::prompt::utf8_decode;
 use crate::tty_acs::{tty_acs_double_borders, tty_acs_heavy_borders, tty_acs_rounded_borders};
 use crate::{
@@ -234,31 +235,72 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
         true
     }
 
-    /// Copies `nx` by `ny` cells of `src` from column `px` of its
-    /// absolute line `py` to the cursor, without the selection and
-    /// without drawing (`screen_write_fast_copy`). The target must be
-    /// big enough.
+    /// Copies `nx` by `ny` cells of `src` from `px`, `py` (an absolute
+    /// line) to the cursor and draws each cell, as far as it can be
+    /// seen (`screen_write_fast_copy`). Cells past the end of a source
+    /// line are copied as long as the target line has cells there, so
+    /// what was on the target is replaced. The cursor stays. The target
+    /// must be large enough.
     pub fn fast_copy(&mut self, src: &screen, px: u32, py: u32, nx: u32, ny: u32) {
         let gd = &src.grid;
         if nx == 0 || ny == 0 {
             return;
         }
+        let (cx, cy) = (self.s.cx, self.s.cy);
+        // A pane nothing covers, or a screen without one, shows every
+        // cell.
+        let covered = self.sink.has_pane() && self.obscured();
+        let (xoff, yoff) = if covered { self.offset() } else { (0, 0) };
+        let mut r = VisibleRanges::new();
 
-        for (cy, yy) in (self.s.cy..).zip(py..py + ny) {
+        for yy in py..py + ny {
             if yy >= gd.hsize + gd.sy {
                 break;
             }
-            for (cx, xx) in (self.s.cx..).zip(px..px + nx) {
-                if xx as usize >= gd.line(yy).celldata.len() {
+            self.s.cx = cx;
+            let pos = self.init_ctx(false);
+            if covered {
+                self.sink.visible_ranges(
+                    xoff.wrapping_add(cx as i32),
+                    yoff.wrapping_add(self.s.cy as i32),
+                    nx,
+                    &mut r,
+                );
+            }
+            for (ocx, xx) in (pos.ocx..).zip(px..px + nx) {
+                // C looks at the target's line by the cursor's row, also
+                // when the target has history.
+                let target = self.s.grid.line(self.s.cy).celldata.len();
+                if xx as usize >= gd.line(yy).celldata.len() && self.s.cx as usize >= target {
                     break;
                 }
+
                 let gc = gd.get_cell(xx, yy);
                 if xx + u32::from(gc.data.width) > px + nx {
                     break;
                 }
-                self.s.grid.view_set_cell(cx, cy, &gc);
+                let (tx, ty) = (self.s.cx, self.s.cy);
+                self.s.grid.view_set_cell(tx, ty, &gc);
+
+                if covered && !r.contains(xoff.wrapping_add(tx as i32) as u32) {
+                    break;
+                }
+                let at = TtyPos { ocx, ..pos };
+                self.write(
+                    &at,
+                    TtyCmd::Cell {
+                        cell: &gc,
+                        invalidate: false,
+                    },
+                );
+
+                self.s.cx += 1;
             }
+            self.s.cy += 1;
         }
+
+        self.s.cx = cx;
+        self.s.cy = cy;
     }
 
     /// Writes a small view of `src` in `nx` by `ny` cells at the cursor:
@@ -473,8 +515,10 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
 
     /// Writes a laid out format (`format_draw`) at the cursor: the fill
     /// over `available` columns, then each run at its column, set in
-    /// the grid without drawing as [`ScreenWriter::fast_copy`] does. The
-    /// cursor stays.
+    /// the grid without drawing. The cursor stays. tmux 3.8 copies the
+    /// runs with `screen_write_fast_copy`, which also draws each cell
+    /// when the writer has a pane. Only copy mode's position line has
+    /// one, and that comes with the port of its drawing.
     pub fn drawn(&mut self, drawn: &Drawn, available: u32) {
         let (ocx, ocy) = (self.s.cx, self.s.cy);
 

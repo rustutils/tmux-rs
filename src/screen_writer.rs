@@ -1595,6 +1595,20 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
             skip = false;
         }
 
+        // Which columns of the character can be seen, before the cursor
+        // moves. A pane nothing covers shows all of it.
+        let covered = self.sink.has_pane() && self.obscured();
+        let mut r = VisibleRanges::new();
+        let (xoff, yoff) = if covered { self.offset() } else { (0, 0) };
+        if covered {
+            self.sink.visible_ranges(
+                xoff.wrapping_add(cx as i32),
+                yoff.wrapping_add(cy as i32),
+                width,
+                &mut r,
+            );
+        }
+
         // Move the cursor. If not wrapping, stick at the last character and
         // replace it.
         let not_wrap = i32::from(!wrap);
@@ -1624,22 +1638,38 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
             return;
         }
 
-        // Write to the screen.
-        {
-            if selected {
-                screen_selected_cell(self.s, &mut tmp_gc, gc);
+        // Work out the cell attributes.
+        if selected {
+            screen_selected_cell(self.s, &mut tmp_gc, gc);
+        } else {
+            tmp_gc = *gc;
+        }
+
+        // If the cell is fully visible, it can be written entirely.
+        if !covered || r.columns() >= width {
+            self.write(
+                &pos,
+                TtyCmd::Cell {
+                    cell: &tmp_gc,
+                    invalidate: false,
+                },
+            );
+            return;
+        }
+
+        // Otherwise this is a wide character partly obscured. Write
+        // spaces in the columns that can be seen.
+        tmp_gc.data = Utf8Data::single(b' ');
+        for ri in r.iter() {
+            for n in 0..ri.nx {
+                let at = TtyPos {
+                    ocx: (ri.px as i32).wrapping_sub(xoff) as u32 + n,
+                    ..pos
+                };
                 self.write(
-                    &pos,
+                    &at,
                     TtyCmd::Cell {
                         cell: &tmp_gc,
-                        invalidate: false,
-                    },
-                );
-            } else {
-                self.write(
-                    &pos,
-                    TtyCmd::Cell {
-                        cell: gc,
                         invalidate: false,
                     },
                 );
@@ -1693,6 +1723,22 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         self.s.grid.view_set_cell(cx - n, cy, &last);
         if widen {
             self.s.grid.view_set_padding(cx - 1, cy, last.bg);
+        }
+
+        // Check if all of this character is visible. When part of it is
+        // obscured it is not drawn, as in tmux 3.8.
+        if self.sink.has_pane() && self.obscured() {
+            let (xoff, yoff) = self.offset();
+            let mut r = VisibleRanges::new();
+            self.sink.visible_ranges(
+                xoff.wrapping_add((cx - n) as i32),
+                yoff.wrapping_add(cy as i32),
+                n,
+                &mut r,
+            );
+            if r.columns() < n {
+                return true;
+            }
         }
 
         // Redraw the combined cell. If forcing the cell to width 2, reset the
@@ -2315,6 +2361,94 @@ mod tests {
         w.clear_screen(8);
         assert!(sink.recs.contains(&Rec::ClearScreen));
         assert!(clears(&sink).is_empty());
+    }
+
+    #[test]
+    fn a_copy_from_another_screen_draws_the_cells_that_can_be_seen() {
+        // The source has "abcdefghij" on its first row.
+        let mut src = screen(20, 2);
+        {
+            let (mut st, mut sink) = (WriterState::new(), Recorder::default());
+            let mut w = ScreenWriter::new(&mut src, &mut st, &mut sink);
+            type_text(&mut w, b"abcdefghij");
+            w.collect_end();
+        }
+        let cells = |sink: &Recorder| -> Vec<((u32, u32), Vec<u8>)> {
+            sink.recs
+                .iter()
+                .filter_map(|r| match r {
+                    Rec::Cell { at, text, .. } => Some((*at, text.clone())),
+                    _ => None,
+                })
+                .collect()
+        };
+
+        // A pane nothing covers draws every copied cell and keeps its
+        // cursor.
+        let mut s = screen(20, 6);
+        let (mut st, mut sink) = (WriterState::new(), covered(&[]));
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        w.set_cursor(Some(2), Some(1));
+        w.fast_copy(&src, 0, 0, 10, 1);
+        assert_eq!((w.s.cx, w.s.cy), (2, 1));
+        let got = cells(&sink);
+        assert_eq!(got.len(), 10);
+        assert_eq!(got[0], ((2, 1), b"a".to_vec()));
+        assert_eq!(got[9], ((11, 1), b"j".to_vec()));
+        assert_eq!(row(&s, 1), "  abcdefghij");
+
+        // Under a floating pane that covers columns 7 to 12 the row
+        // stops at the first cell that cannot be seen, as in tmux 3.8,
+        // which also stops copying there.
+        let mut s = screen(20, 6);
+        let (mut st, mut sink) = (WriterState::new(), covered(&[floating(8, 1, 4, 2)]));
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        w.set_cursor(Some(2), Some(1));
+        w.fast_copy(&src, 0, 0, 10, 1);
+        let got = cells(&sink);
+        assert_eq!(got.len(), 5);
+        assert_eq!(got[4], ((6, 1), b"e".to_vec()));
+        assert_eq!(row(&s, 1), "  abcdef");
+    }
+
+    #[test]
+    fn a_wide_character_that_is_partly_covered_is_drawn_as_spaces() {
+        // The floating pane with its border covers columns 7 to 12, so
+        // a wide character at column 6 shows only its first half.
+        let wide = cell("\u{3042}".as_bytes(), 2);
+        let mut s = screen(20, 6);
+        let (mut st, mut sink) = (WriterState::new(), covered(&[floating(8, 1, 4, 2)]));
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        w.set_cursor(Some(6), Some(1));
+        w.cell(&wide);
+        assert_eq!(w.s.cx, 8);
+        assert_eq!(
+            drawn(&sink),
+            [&Rec::Cell {
+                at: (6, 1),
+                text: b" ".to_vec(),
+                invalidate: false
+            }]
+        );
+        // The screen keeps the character.
+        assert_eq!(row(&s, 1), "      \u{3042}");
+
+        // Where all of it can be seen it is written as it is, and where
+        // none of it can be seen nothing is written.
+        let (mut st, mut sink) = (WriterState::new(), covered(&[floating(8, 1, 4, 2)]));
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        w.set_cursor(Some(2), Some(1));
+        w.cell(&wide);
+        w.set_cursor(Some(8), Some(1));
+        w.cell(&wide);
+        assert_eq!(
+            drawn(&sink),
+            [&Rec::Cell {
+                at: (2, 1),
+                text: "\u{3042}".as_bytes().to_vec(),
+                invalidate: false
+            }]
+        );
     }
 
     #[test]

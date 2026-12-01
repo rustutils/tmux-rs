@@ -126,6 +126,13 @@ impl VisibleRanges {
         self.as_slice().iter().map(|r| r.nx).sum()
     }
 
+    /// Whether column `px` can be seen (`window_position_is_visible`).
+    pub fn contains(&self, px: u32) -> bool {
+        self.as_slice()
+            .iter()
+            .any(|r| r.nx != 0 && px >= r.px && px - r.px < r.nx)
+    }
+
     /// The parts of the stretch of `nx` columns from `px` on row `py`
     /// that an overlay of `sx` by `sy` at `x`, `y` leaves to be seen
     /// (`server_client_overlay_range`): all of it on a row the overlay
@@ -704,6 +711,18 @@ mod tests {
         r.set_around_overlay((20, 5, 30, 8), 0, 10, 80);
         r.cut_overlay((45, 4, 20, 4), 10);
         assert_eq!(r.iter().map(|r| (r.px, r.nx)).collect::<Vec<_>>(), [(0, 20), (50, 30)]);
+    }
+
+    #[test]
+    fn a_position_is_visible_inside_a_range_that_has_columns() {
+        let w = window(&[floating(1, 10, 5, 20, 5)]);
+        let mut r = VisibleRanges::new();
+        w.visible_ranges(Some(0), 0, 7, 80, &mut r);
+        assert!(r.contains(0) && r.contains(8) && r.contains(31) && r.contains(79));
+        assert!(!r.contains(9) && !r.contains(30) && !r.contains(80));
+        assert_ne!(r.columns(), 0);
+        w.visible_ranges(Some(0), 12, 7, 10, &mut r);
+        assert!(r.columns() == 0 && !r.contains(12));
     }
 
     #[test]
