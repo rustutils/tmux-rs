@@ -36,19 +36,18 @@ unsafe fn cmd_display_panes_args_parse(_: *mut args, _: u32) -> args_parse_type 
     args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING
 }
 
-unsafe fn cmd_display_panes_draw_pane(ctx: *mut screen_redraw_ctx, wp: *mut window_pane) {
+unsafe fn cmd_display_panes_draw_pane(c: *mut client, ctx: &screen_redraw::RedrawView, wp: *mut window_pane) {
     unsafe {
-        let c = (*ctx).c;
         let tty = &raw mut (*c).tty;
         let s = client_get_session(c);
         let oo = &*(*s).options;
         let w = window_pane_window(wp);
 
         'out: {
-            if (*wp).xoff + (*wp).sx <= (*ctx).ox
-                || (*wp).xoff >= (*ctx).ox + (*ctx).sx
-                || (*wp).yoff + (*wp).sy <= (*ctx).oy
-                || (*wp).yoff >= (*ctx).oy + (*ctx).sy
+            if (*wp).xoff + (*wp).sx <= ctx.ox
+                || (*wp).xoff >= ctx.ox + ctx.sx
+                || (*wp).yoff + (*wp).sy <= ctx.oy
+                || (*wp).yoff >= ctx.oy + ctx.sy
             {
                 return;
             }
@@ -58,43 +57,43 @@ unsafe fn cmd_display_panes_draw_pane(ctx: *mut screen_redraw_ctx, wp: *mut wind
 
             let xoff: u32;
             let sx: u32;
-            if (*wp).xoff >= (*ctx).ox && (*wp).xoff + (*wp).sx <= (*ctx).ox + (*ctx).sx {
+            if (*wp).xoff >= ctx.ox && (*wp).xoff + (*wp).sx <= ctx.ox + ctx.sx {
                 // All visible.
-                xoff = (*wp).xoff - (*ctx).ox;
+                xoff = (*wp).xoff - ctx.ox;
                 sx = (*wp).sx;
-            } else if (*wp).xoff < (*ctx).ox && (*wp).xoff + (*wp).sx > (*ctx).ox + (*ctx).sx {
+            } else if (*wp).xoff < ctx.ox && (*wp).xoff + (*wp).sx > ctx.ox + ctx.sx {
                 // Both left and right not visible.
                 xoff = 0;
-                sx = (*ctx).sx;
-            } else if (*wp).xoff < (*ctx).ox {
+                sx = ctx.sx;
+            } else if (*wp).xoff < ctx.ox {
                 // Left not visible.
                 xoff = 0;
-                sx = (*wp).sx - ((*ctx).ox - (*wp).xoff);
+                sx = (*wp).sx - (ctx.ox - (*wp).xoff);
             } else {
                 // Right not visible.
-                xoff = (*wp).xoff - (*ctx).ox;
+                xoff = (*wp).xoff - ctx.ox;
                 sx = (*wp).sx - xoff;
             }
-            if (*wp).yoff >= (*ctx).oy && (*wp).yoff + (*wp).sy <= (*ctx).oy + (*ctx).sy {
+            if (*wp).yoff >= ctx.oy && (*wp).yoff + (*wp).sy <= ctx.oy + ctx.sy {
                 // All visible.
-                yoff = (*wp).yoff - (*ctx).oy;
+                yoff = (*wp).yoff - ctx.oy;
                 sy = (*wp).sy;
-            } else if (*wp).yoff < (*ctx).oy && (*wp).yoff + (*wp).sy > (*ctx).oy + (*ctx).sy {
+            } else if (*wp).yoff < ctx.oy && (*wp).yoff + (*wp).sy > ctx.oy + ctx.sy {
                 // Both top and bottom not visible.
                 yoff = 0;
-                sy = (*ctx).sy;
-            } else if (*wp).yoff < (*ctx).oy {
+                sy = ctx.sy;
+            } else if (*wp).yoff < ctx.oy {
                 // Top not visible.
                 yoff = 0;
-                sy = (*wp).sy - ((*ctx).oy - (*wp).yoff);
+                sy = (*wp).sy - (ctx.oy - (*wp).yoff);
             } else {
                 // Bottom not visible.
-                yoff = (*wp).yoff - (*ctx).oy;
+                yoff = (*wp).yoff - ctx.oy;
                 sy = (*wp).sy - yoff;
             }
 
-            if (*ctx).statustop != 0 {
-                yoff += (*ctx).statuslines;
+            if ctx.status_top {
+                yoff += ctx.status_lines;
             }
             let mut px = sx / 2;
             let mut py = sy / 2;
@@ -223,7 +222,7 @@ unsafe fn cmd_display_panes_draw_pane(ctx: *mut screen_redraw_ctx, wp: *mut wind
     }
 }
 
-unsafe fn cmd_display_panes_draw(c: *mut client, _data: *mut c_void, ctx: *mut screen_redraw_ctx) {
+unsafe fn cmd_display_panes_draw(c: *mut client, _data: *mut c_void) {
     unsafe {
         let w: *mut window = winlink_window((*client_get_session(c)).curw_id());
 
@@ -234,9 +233,10 @@ unsafe fn cmd_display_panes_draw(c: *mut client, _data: *mut c_void, ctx: *mut s
             (*w).id
         );
 
+        let ctx = screen_redraw::redraw_view(c);
         for &wp in &(*w).panes {
             if window_pane_visible(wp) {
-                cmd_display_panes_draw_pane(ctx, wp);
+                cmd_display_panes_draw_pane(c, &ctx, wp);
             }
         }
     }

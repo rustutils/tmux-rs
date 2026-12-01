@@ -2950,7 +2950,7 @@ pub unsafe fn server_client_check_redraw(c: *mut client) {
         if !(*c).flags.intersects(client_flag::REDRAWWINDOW) {
             for &wp in &(*w).panes {
                 if (*wp).flags.intersects(window_pane_flags::PANE_REDRAW) {
-                    screen_redraw_pane(c, wp);
+                    redraw_pane(c, wp);
                 }
             }
         }
@@ -2962,7 +2962,7 @@ pub unsafe fn server_client_check_redraw(c: *mut client) {
                 server_client_set_title(c);
                 server_client_set_path(c);
             }
-            screen_redraw_screen(c);
+            redraw_screen(c);
         }
 
         // Put the tty back how it was.

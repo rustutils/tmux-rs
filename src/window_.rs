@@ -978,9 +978,10 @@ pub unsafe fn window_redraw_active_switch(w: *mut window, mut wp: *mut window_pa
             if wp == window_active_pane(w) {
                 break;
             }
+            // 3.8 moves a floating pane to the front here and marks the
+            // window's redraw scenes out of date.
             wp = window_active_pane(w);
         }
-        redraw_invalidate_scene(&*w);
     }
 }
 

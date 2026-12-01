@@ -735,7 +735,6 @@ impl Scene {
     }
 
     /// The line of the scene that shows row `wy` of the window.
-    #[cfg_attr(not(test), expect(dead_code, reason = "drawing uses this from the next commit"))]
     pub fn line_of(&self, wy: i32) -> Option<usize> {
         let y = i64::from(wy) - i64::from(self.oy);
         (y >= 0 && y < i64::from(self.sy)).then_some(y as usize)
@@ -744,7 +743,6 @@ impl Scene {
     /// How many columns of pane `pane`'s status line show on line `y`,
     /// counted from the line's start: the end of its last status span
     /// (`redraw_pane_status_width`).
-    #[cfg_attr(not(test), expect(dead_code, reason = "drawing uses this from the next commit"))]
     pub fn status_width(&self, y: usize, pane: u32) -> u32 {
         self.status_spans(y, pane)
             .map(|(offset, span)| offset + span.width)
@@ -755,7 +753,6 @@ impl Scene {
     /// The border character under column `x` of pane `pane`'s status
     /// line on line `y`. Where the status line has no cell the line is
     /// a plain horizontal one (`redraw_get_status_border_cell_type`).
-    #[cfg_attr(not(test), expect(dead_code, reason = "drawing uses this from the next commit"))]
     pub fn status_cell_type(&self, y: usize, pane: u32, x: u32) -> cell_type {
         self.status_spans(y, pane)
             .find(|(offset, span)| x >= *offset && x < offset + span.width)
@@ -767,7 +764,6 @@ impl Scene {
 
     /// The status spans of one pane on a line, each with its offset in
     /// the status line.
-    #[cfg_attr(not(test), expect(dead_code, reason = "drawing uses this from the next commit"))]
     fn status_spans(&self, y: usize, pane: u32) -> impl Iterator<Item = (u32, &Span)> {
         self.lines
             .get(y)

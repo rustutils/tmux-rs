@@ -15,6 +15,14 @@
   `#{?is_inside, ,#[acs]~}` and draws what it drew before (3.8's default also
   sets theme colours, which tmux-rs does not have yet).
 - `pane-border-lines` has the value `spaces`.
+- What a client shows of a window is drawn from a scene, as in 3.8: the
+  panes, borders and pane status lines of each line are worked out once and
+  kept until the layout changes, and a line is drawn with its borders. With
+  split panes the terminal now gets the same bytes as from 3.8 for redraws,
+  inserts and deletes, scrolling and the alternate screen. With arrows as
+  `pane-border-indicators` every border next to the active pane has one, and
+  numbered border lines show the pane's number on the border of a single
+  pane. Borders follow the window's active pane.
 
 ### Fixed
 

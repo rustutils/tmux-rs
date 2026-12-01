@@ -130,7 +130,7 @@
 12 src/prompt_history/mod.rs
 21 src/resize.rs
 63 src/screen_.rs
-50 src/screen_redraw.rs
+42 src/screen_redraw.rs
 97 src/screen_write.rs
 38 src/server.rs
 19 src/server_acl/mod.rs
@@ -151,7 +151,7 @@
 5 src/utempter.rs
 11 src/utf8.rs
 202 src/window_.rs
-6 src/window_border.rs
+12 src/window_border.rs
 34 src/window_buffer.rs
 24 src/window_client.rs
 14 src/window_clock.rs

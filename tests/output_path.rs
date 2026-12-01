@@ -428,7 +428,6 @@ screens_like_3_8! {
 /// With arrows as indicators and the third pane active, 3.8 draws an
 /// arrow on the border below the first pane too.
 #[test]
-#[ignore = "3.8 behaviour not ported yet: the redraw scene decides where arrows go"]
 fn border_indicators_arrows_third_active_like_3_8() {
     screen_like_3_8(
         "arrows",
@@ -444,7 +443,6 @@ fn border_indicators_arrows_third_active_like_3_8() {
 /// With numbered border lines, the border of a single pane in a window
 /// smaller than the client shows the pane's number in 3.8.
 #[test]
-#[ignore = "3.8 behaviour not ported yet: the redraw scene knows the pane of a border cell"]
 fn numbered_border_of_a_single_pane_like_3_8() {
     screen_like_3_8(
         "numbers",
@@ -1240,6 +1238,8 @@ fn byte_cases() -> Vec<ByteCase> {
             with(
                 three(),
                 vec![
+                    // 3.8's default has a theme colour.
+                    vec!["set", "-g", "fill-character", "x"],
                     vec!["set", "-g", "window-size", "manual"],
                     vec!["resize-window", "-x", "60", "-y", "16"],
                 ],
@@ -1425,9 +1425,9 @@ fn bytes_match_base_build() {
 /// writes exactly what 3.8 writes can be listed below, and only cases
 /// whose input arrives in one read (the long text case does not, and
 /// 3.8 does not even agree with itself there). The others
-/// differ in ways not ported yet: 3.8 draws a split window's borders
-/// with each line (the redraw scene), popups and menus with their own
-/// styles, and a tab as one cell.
+/// differ in ways not ported yet: popups and menus with their own
+/// styles, a tab as one cell, copy mode's drawing, and what follows
+/// from 3.8's theme colours.
 fn bytes_like_3_8(name: &str) {
     let case = byte_cases()
         .into_iter()
@@ -1482,6 +1482,25 @@ like_3_8! {
     bytes_of_inserts_and_deletes_like_3_8 => "edit",
     bytes_of_inserts_and_deletes_in_a_bigger_window_like_3_8 => "bigger-edit",
     bytes_of_modes_like_3_8 => "modes",
+    bytes_of_a_redraw_in_a_split_like_3_8 => "split-redraw",
+    bytes_of_a_redraw_in_an_inactive_pane_like_3_8 => "inactive-redraw",
+    bytes_of_inserts_and_deletes_in_a_split_like_3_8 => "split-edit",
+    bytes_of_scrolling_in_a_split_like_3_8 => "split-scroll",
+    bytes_of_the_alternate_screen_in_a_split_like_3_8 => "split-alternate",
+    bytes_of_modes_in_a_split_like_3_8 => "split-modes",
+    bytes_of_a_region_in_a_split_like_3_8 => "split-region",
+    bytes_of_inserts_and_deletes_under_a_popup_like_3_8 => "under-popup-edit",
+    bytes_of_scrolling_under_a_popup_like_3_8 => "under-popup-scroll",
+    bytes_of_inserts_and_deletes_in_a_split_under_a_popup_like_3_8 => "split-under-popup-edit",
+    bytes_of_scrolling_in_a_split_under_a_popup_like_3_8 => "split-under-popup-scroll",
+    bytes_of_borders_side_by_side_like_3_8 => "border-h",
+    bytes_of_borders_above_each_other_like_3_8 => "border-v",
+    bytes_of_borders_of_three_panes_like_3_8 => "border-three",
+    bytes_of_borders_of_four_panes_like_3_8 => "border-four",
+    bytes_of_borders_with_a_marked_pane_like_3_8 => "border-marked",
+    bytes_of_borders_with_zoom_like_3_8 => "border-zoom",
+    bytes_of_borders_after_a_resize_like_3_8 => "border-resize",
+    bytes_of_borders_in_an_offset_view_like_3_8 => "border-offset",
 }
 
 /// Starts a server whose pane cats `first`, waits for the returned file

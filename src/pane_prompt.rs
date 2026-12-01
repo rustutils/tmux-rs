@@ -272,13 +272,13 @@ unsafe fn window_pane_prompt_state(wp: *mut window_pane) -> *mut cmd_find_state 
     }
 }
 
-/// Draws the prompt of `wp` over its line for the client of `ctx`
-/// (3.8's `redraw_draw_pane_prompt`), and remembers its cursor column.
+/// Draws the prompt of `wp` over its line for client `c`, which shows
+/// `view` of the window (3.8's `redraw_draw_pane_prompt`), and remembers
+/// its cursor column.
 ///
 /// # Safety
-/// `ctx` must be a set up redraw context and `wp` a visible pane of its
-/// client's window.
-pub unsafe fn screen_redraw_draw_pane_prompt(ctx: *mut screen_redraw_ctx, wp: *mut window_pane) {
+/// `c` must be a valid client and `wp` a visible pane of its window.
+pub unsafe fn redraw_draw_pane_prompt(c: *mut client, view: &screen_redraw::RedrawView, wp: *mut window_pane) {
     unsafe {
         let Some(pr) = (*wp).prompt.as_ref().map(|pp| &raw const pp.prompt) else {
             return;
@@ -286,15 +286,14 @@ pub unsafe fn screen_redraw_draw_pane_prompt(ctx: *mut screen_redraw_ctx, wp: *m
         if (*wp).sx == 0 || (*wp).sy == 0 {
             return;
         }
-        let c = (*ctx).c;
-        let (ox, oy, sx, sy) = ((*ctx).ox, (*ctx).oy, (*ctx).sx, (*ctx).sy);
+        let (ox, oy, sx, sy) = (view.ox, view.oy, view.sx, view.sy);
 
         let wy = (*wp).yoff + window_pane_prompt_line(wp, c);
         if wy < oy || wy >= oy + sy {
             return;
         }
         let line = wy - oy;
-        let cy = if (*ctx).statustop != 0 { (*ctx).statuslines + line } else { line };
+        let cy = if view.status_top { view.status_lines + line } else { line };
         if (*wp).xoff + (*wp).sx <= ox || (*wp).xoff >= ox + sx {
             return;
         }

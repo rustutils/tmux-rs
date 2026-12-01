@@ -738,6 +738,9 @@ pub use tmux_types::{
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 enum cell_type {
+    /// Inside a pane. Nothing asks for this one since the redraw scene
+    /// knows what is a pane, it keeps the numbers of the others.
+    #[expect(dead_code, reason = "keeps the numbers of the other variants")]
     CELL_INSIDE = 0,
     CELL_TOPBOTTOM = 1,
     CELL_LEFTRIGHT = 2,
@@ -1032,24 +1035,6 @@ const WINDOW_PANE_VIEW_MODE: i32 = 2;
 
 // Screen redraw context.
 
-struct screen_redraw_ctx {
-    c: *mut client,
-
-    statuslines: u32,
-    statustop: i32,
-
-    pane_status: pane_status,
-    pane_lines: pane_lines,
-
-    no_pane_gc: GridCell,
-    no_pane_gc_set: i32,
-
-    sx: u32,
-    sy: u32,
-    ox: u32,
-    oy: u32,
-}
-
 unsafe fn screen_size_x(s: *const screen) -> u32 {
     unsafe { (*s).grid.sx }
 }
@@ -1166,7 +1151,8 @@ bitflags::bitflags! {
         const PANE_VISITED = 0x8;
         /// The pane its window is zoomed on (`pane_zoomed_flag`).
         const PANE_ZOOMED = 0x10;
-        /* 0x20 unused */
+        /// The pane's status line changed and has to be drawn.
+        const PANE_NEWSTATUS = 0x20;
         const PANE_INPUTOFF = 0x40;
         const PANE_CHANGED = 0x80;
         const PANE_EXITED = 0x100;
@@ -1296,6 +1282,10 @@ struct window_pane {
     searchregex: i32,
 
     border_gc_set: i32,
+    /// The border style of the pane while it is the active one, kept
+    /// for one redraw (`active_border_gc_set` says whether it is set).
+    active_border_gc: GridCell,
+    active_border_gc_set: i32,
     border_gc: GridCell,
 
     control_bg: i32,
@@ -2394,7 +2384,7 @@ type overlay_check_cb =
     Option<unsafe fn(*mut client, *mut c_void, u32, u32, u32, &mut VisibleRanges)>;
 type overlay_mode_cb =
     Option<unsafe fn(*mut client, *mut c_void, *mut u32, *mut u32) -> *mut screen>;
-type overlay_draw_cb = Option<unsafe fn(*mut client, *mut c_void, *mut screen_redraw_ctx)>;
+type overlay_draw_cb = Option<unsafe fn(*mut client, *mut c_void)>;
 type overlay_key_cb = Option<unsafe fn(*mut client, *mut c_void, *mut key_event) -> i32>;
 type overlay_free_cb = Option<unsafe fn(*mut client, *mut c_void)>;
 type overlay_resize_cb = Option<unsafe fn(*mut client, *mut c_void)>;
