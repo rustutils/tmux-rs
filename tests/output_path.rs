@@ -227,6 +227,47 @@ fn a_redraw_draws_each_line_like_3_8() {
     assert_eq!(&after[..9], &want[..]);
 }
 
+/// fill-character is a format in 3.8: it is expanded with `is_outside`
+/// set for what a client shows outside the window, and its first cell
+/// fills that space when it is one column wide. An empty value and a
+/// wide character give a space. pane-border-lines has the value spaces.
+#[test]
+fn the_space_outside_a_window_is_filled_like_3_8() {
+    let n = Nested::new(&[]);
+    n.run(&["set", "-g", "status", "off"]);
+    n.run(&["set", "-g", "window-size", "manual"]);
+    n.run(&["resize-window", "-x", "10", "-y", "3"]);
+    // Row 0 has the pane, its right border and the fill. Row 5 is
+    // below the window.
+    let dots = "\u{b7}".repeat(40);
+    n.wait_line(5, |l| l == dots);
+    for (value, fill) in [
+        ("x", "x"),
+        ("", ""),
+        ("#[fg=red]#{?is_outside,o,i}", "o"),
+        ("ab", "a"),
+        ("\u{4e2d}", ""),
+        ("#[acs]a", "\u{2592}"),
+        ("#{?is_inside,i,#[acs]~}", "\u{b7}"),
+    ] {
+        n.run(&["set", "-gw", "fill-character", value]);
+        let want = fill.repeat(40);
+        n.wait_line(5, |l| l == want);
+        let top = n.wait_line(0, |l| {
+            l.chars().count() == if fill.is_empty() { 11 } else { 40 }
+        });
+        assert_eq!(
+            top,
+            format!("{}\u{2502}{}", " ".repeat(10), fill.repeat(29)),
+            "{value:?}"
+        );
+    }
+    n.run(&["set", "-gw", "pane-border-lines", "spaces"]);
+    n.wait_line(0, |l| {
+        l == format!("{}{}", " ".repeat(11), "\u{b7}".repeat(29))
+    });
+}
+
 /// Synchronized output (DECSET 2026) holds a pane's changes back until
 /// the program ends the mode, then draws the lines that changed.
 #[test]

@@ -210,6 +210,7 @@ pub unsafe fn spawn_window(sc: *mut spawn_context) -> Result<WinlinkId, String> 
             } else {
                 (*w).name = Some(default_window_name(w));
             }
+            window_set_fill_cells(w);
         }
 
         // Switch to the new window if required.

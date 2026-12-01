@@ -30,7 +30,8 @@ pub enum screen_redraw_border_type {
 }
 const BORDER_MARKERS: [u8; 6] = *b"  +,.-";
 
-/// Get cell border character.
+/// Sets in `gc` the character of a border cell: the window's fill cell
+/// outside the window, otherwise the border character for `pane_lines`.
 pub unsafe fn screen_redraw_border_set(
     w: &window,
     wp: *mut window_pane,
@@ -39,46 +40,11 @@ pub unsafe fn screen_redraw_border_set(
     gc: *mut GridCell,
 ) {
     unsafe {
-        let mut idx: u32 = 0;
-
-        if cell_type == cell_type::CELL_OUTSIDE && !w.fill_character.is_null() {
-            (*gc).data = *w.fill_character;
+        if cell_type == cell_type::CELL_OUTSIDE {
+            window_get_fill_cell(w, false, &mut *gc);
             return;
         }
-
-        match pane_lines {
-            pane_lines::PANE_LINES_NUMBER => {
-                if cell_type == cell_type::CELL_OUTSIDE {
-                    (*gc).attr |= GridAttr::GRID_ATTR_CHARSET;
-                    (*gc).data = Utf8Data::single(
-                        CELL_BORDERS[cell_type::CELL_OUTSIDE as usize],
-                    );
-                    return;
-                }
-                (*gc).attr &= !GridAttr::GRID_ATTR_CHARSET;
-                if !wp.is_null() && window_pane_index(wp, &raw mut idx) == 0 {
-                    (*gc).data = Utf8Data::single(b'0' + ((idx % 10) as u8));
-                } else {
-                    (*gc).data = Utf8Data::single(b'*');
-                }
-            }
-            pane_lines::PANE_LINES_DOUBLE => {
-                (*gc).attr &= !GridAttr::GRID_ATTR_CHARSET;
-                (*gc).data = *tty_acs_double_borders(cell_type);
-            }
-            pane_lines::PANE_LINES_HEAVY => {
-                (*gc).attr &= !GridAttr::GRID_ATTR_CHARSET;
-                (*gc).data = *tty_acs_heavy_borders(cell_type);
-            }
-            pane_lines::PANE_LINES_SIMPLE => {
-                (*gc).attr &= !GridAttr::GRID_ATTR_CHARSET;
-                (*gc).data = Utf8Data::single(SIMPLE_BORDERS[cell_type as usize]);
-            }
-            _ => {
-                (*gc).attr |= GridAttr::GRID_ATTR_CHARSET;
-                (*gc).data = Utf8Data::single(CELL_BORDERS[cell_type as usize]);
-            }
-        }
+        window_get_border_cell(wp, pane_lines, cell_type, &mut *gc);
     }
 }
 

@@ -150,7 +150,8 @@
 41 src/tty_term_.rs
 5 src/utempter.rs
 11 src/utf8.rs
-204 src/window_.rs
+202 src/window_.rs
+6 src/window_border.rs
 34 src/window_buffer.rs
 24 src/window_client.rs
 14 src/window_clock.rs

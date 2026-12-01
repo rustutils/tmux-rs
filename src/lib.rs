@@ -123,6 +123,7 @@ cfg_pub_mods! {
     mod tty_;
     mod tty_acs;
     mod tty_draw;
+    mod window_border;
     mod tty_features;
     mod tty_keys;
     mod tty_term_;
@@ -239,6 +240,7 @@ use crate::{
     utf8::*,
 
     window_::*,
+    window_border::*,
     window_buffer::WINDOW_BUFFER_MODE,
     window_client::WINDOW_CLIENT_MODE,
     window_clock::{WINDOW_CLOCK_MODE, WINDOW_CLOCK_TABLE},
@@ -1010,6 +1012,7 @@ enum pane_lines {
     PANE_LINES_HEAVY,
     PANE_LINES_SIMPLE,
     PANE_LINES_NUMBER,
+    PANE_LINES_SPACES,
 }
 
 #[repr(i32)]
@@ -1362,7 +1365,11 @@ struct window {
     new_xpixel: u32,
     new_ypixel: u32,
 
-    fill_character: *mut Utf8Data,
+    /// The cell that fills unused space inside the window, from
+    /// fill-character.
+    inside_cell: GridCell,
+    /// The cell that fills what a client shows outside the window.
+    outside_cell: GridCell,
     flags: window_flag,
 
     alerts_queued: i32,

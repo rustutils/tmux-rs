@@ -50,7 +50,7 @@ pub unsafe fn options_push_changes(name: &str) {
 
         if name == "fill-character" {
             for w in windows_iter() {
-                window_set_fill_character(NonNull::new(w).unwrap());
+                window_set_fill_cells(w);
             }
         }
 

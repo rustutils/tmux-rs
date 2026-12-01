@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Compatibility with tmux 3.8
+
+- A line of a pane is drawn as tmux 3.8 draws it: text in the same style goes
+  out in one piece, empty stretches are cleared at once, and a wide character
+  cut by the edge of what is drawn is cleared with its own background. A
+  redraw of a pane, synchronized output, text over wide characters, inserts
+  and deletes now put the same bytes on the terminal as 3.8.
+- `fill-character` is a format, as in 3.8. It is expanded with `is_inside` and
+  `is_outside`, and its first cell, with its style, fills what a client shows
+  outside the window. An empty value now gives spaces. The default is
+  `#{?is_inside, ,#[acs]~}` and draws what it drew before (3.8's default also
+  sets theme colours, which tmux-rs does not have yet).
+- `pane-border-lines` has the value `spaces`.
+
+### Changed
+
+- Release builds use one codegen unit. The binary is about 15% smaller.
+
 ## 0.4.0 (2026-11-30)
 
 This release brings formats, pane output and the input parser to tmux 3.8.

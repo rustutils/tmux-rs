@@ -118,6 +118,7 @@ pub unsafe fn cmd_break_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_
             window_set_name(w, args_get(args, b'n'), false);
             options_set_number((*w).options, "automatic-rename", 0);
         }
+        window_set_fill_cells(w);
 
         layout_init(w, wp);
         (*wp).flags |= window_pane_flags::PANE_CHANGED;

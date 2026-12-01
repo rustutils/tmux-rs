@@ -20,7 +20,7 @@ use crate::libc::{
 use crate::utempter::utempter_remove_record;
 use crate::*;
 use crate::global::with_links;
-use crate::options_::{options_create, options_free, options_get_number___, options_get_string_};
+use crate::options_::{options_create, options_free, options_get_number___};
 
 /// Default pixel cell sizes.
 pub const DEFAULT_XPIXEL: u32 = 16;
@@ -599,7 +599,7 @@ pub unsafe fn window_create(sx: u32, sy: u32, mut xpixel: u32, mut ypixel: u32) 
         let w_stable: *mut window = &mut **entry;
         (*(&raw mut WINDOWS)).insert((*w_stable).id, w_stable);
 
-        window_set_fill_character(NonNull::new_unchecked(w_stable));
+        window_set_fill_cells(w_stable);
         gettimeofday(&raw mut (*w_stable).creation_time, null_mut());
         window_update_activity(NonNull::new_unchecked(w_stable));
 
@@ -650,7 +650,6 @@ unsafe fn window_destroy(w: *mut window) {
         (*w).offset_timer = None;
 
         options_free((*w).options);
-        free((*w).fill_character as _);
 
         // `name` is `Option<String>` and is dropped automatically by `Box`'s drop
         // when we remove the entry from `WINDOW_REGISTRY` below. Don't manually
@@ -2516,22 +2515,6 @@ pub unsafe fn window_pane_update_used_data(
             size = (*wp).event_input.len() - used;
         }
         (*wpo).used += size;
-    }
-}
-
-pub unsafe fn window_set_fill_character(w: NonNull<window>) {
-    let w = w.as_ptr();
-    unsafe {
-        free((*w).fill_character as _);
-        (*w).fill_character = null_mut();
-
-        let value = options_get_string_((*w).options, "fill-character");
-        if *value != b'\0' && utf8_isvalid(value) {
-            let ud = utf8_fromcstr(value);
-            if !ud.is_null() && (*ud).width == 1 {
-                (*w).fill_character = ud;
-            }
-        }
     }
 }
 

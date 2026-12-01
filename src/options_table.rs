@@ -42,8 +42,10 @@ static OPTIONS_TABLE_CURSOR_STYLE_LIST: [&str; 7] = [
 ];
 static OPTIONS_TABLE_PANE_STATUS_LIST: [&str; 3] = ["off", "top", "bottom"];
 static OPTIONS_TABLE_PANE_BORDER_INDICATORS_LIST: [&str; 4] = ["off", "colour", "arrows", "both"];
-static OPTIONS_TABLE_PANE_BORDER_LINES_LIST: [&str; 5] =
-    ["single", "double", "heavy", "simple", "number"];
+// tmux 3.8 also has "none", which changes the layout: panes then have
+// no border between them. That comes with floating panes.
+static OPTIONS_TABLE_PANE_BORDER_LINES_LIST: [&str; 6] =
+    ["single", "double", "heavy", "simple", "number", "spaces"];
 static OPTIONS_TABLE_POPUP_BORDER_LINES_LIST: [&str; 7] = [
     "single", "double", "heavy", "simple", "rounded", "padded", "none",
 ];
@@ -1110,8 +1112,10 @@ pub static OPTIONS_TABLE: [options_table_entry; 221] = [
         name: "fill-character",
         type_: OptionType::String,
         scope: OPTIONS_TABLE_WINDOW,
-        default_str: Some(""),
-        text: Some("Character used to fill unused parts of window."),
+        // tmux 3.8 adds theme colours: a dark grey background inside
+        // and a light grey character outside.
+        default_str: Some("#{?is_inside, ,#[acs]~}"),
+        text: Some("Format used to fill unused parts of window."),
         ..options_table_entry::const_default()
     },
     options_table_entry {
