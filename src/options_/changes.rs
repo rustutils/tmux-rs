@@ -17,7 +17,7 @@
 //!
 //! This reaches into many subsystems, which is why it is apart from the
 //! store. 3.8 has more cases for features tmux-rs does not have yet
-//! (themes, pane scrollbars, the redraw scene, codepoint-widths and
+//! (themes, pane scrollbars, codepoint-widths and
 //! input-buffer-size). They are added with those features.
 
 use crate::options_::options_get_number_;
@@ -70,6 +70,14 @@ pub unsafe fn options_push_changes(name: &str) {
 
         if name == "status" || name == "status-interval" {
             status_timer_start_all();
+        }
+
+        // 3.8 lists the scrollbar options here too.
+        if matches!(
+            name,
+            "status" | "status-position" | "pane-border-indicators" | "pane-border-lines" | "pane-border-status"
+        ) {
+            redraw_invalidate_all_scenes();
         }
 
         if name == "monitor-silence" {

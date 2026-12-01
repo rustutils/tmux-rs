@@ -122,6 +122,7 @@ cfg_pub_mods! {
     mod tmux_protocol;
     mod tty_;
     mod tty_acs;
+    mod redraw_scene;
     mod tty_draw;
     mod window_border;
     mod tty_features;
@@ -735,7 +736,7 @@ pub use tmux_types::{
 
 /// Cell positions.
 #[repr(i32)]
-#[derive(Copy, Clone, Eq, PartialEq)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
 enum cell_type {
     CELL_INSIDE = 0,
     CELL_TOPBOTTOM = 1,
@@ -1004,7 +1005,7 @@ enum box_lines {
 
 /// Pane border lines option.
 #[repr(i32)]
-#[derive(Copy, Clone, Default, Eq, PartialEq, num_enum::TryFromPrimitive)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, num_enum::TryFromPrimitive)]
 enum pane_lines {
     #[default]
     PANE_LINES_SINGLE,
@@ -1016,7 +1017,7 @@ enum pane_lines {
 }
 
 #[repr(i32)]
-#[derive(Copy, Clone, num_enum::TryFromPrimitive)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, num_enum::TryFromPrimitive)]
 enum pane_border_indicator {
     PANE_BORDER_OFF,
     PANE_BORDER_COLOUR,
@@ -1365,6 +1366,9 @@ struct window {
     new_xpixel: u32,
     new_ypixel: u32,
 
+    /// Raised when the layout changes in a way a client's redraw scene
+    /// depends on. A scene built for another number is out of date.
+    redraw_scene_generation: std::cell::Cell<u64>,
     /// The cell that fills unused space inside the window, from
     /// fill-character.
     inside_cell: GridCell,
@@ -1409,7 +1413,7 @@ enum window_size_option {
 
 /// Pane border status option.
 #[repr(i32)]
-#[derive(Copy, Clone, Eq, PartialEq, num_enum::TryFromPrimitive)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, num_enum::TryFromPrimitive)]
 enum pane_status {
     PANE_STATUS_OFF,
     PANE_STATUS_TOP,
@@ -1418,7 +1422,7 @@ enum pane_status {
 
 /// Layout direction.
 #[repr(i32)]
-#[derive(Copy, Clone, Eq, PartialEq, num_enum::TryFromPrimitive)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, num_enum::TryFromPrimitive)]
 enum layout_type {
     LAYOUT_LEFTRIGHT,
     LAYOUT_TOPBOTTOM,
@@ -2506,6 +2510,9 @@ struct client {
     /// The requests of panes this client's terminal has not answered,
     /// oldest first.
     input_requests: Vec<client_input_request>,
+    /// The redraw scene of what this client shows, kept until the
+    /// window, its layout or the visible part changes.
+    redraw_scene: Option<std::rc::Rc<screen_redraw::ClientScene>>,
     name: *const u8,
     peer: *mut tmuxpeer,
     queue: *mut cmdq_list,

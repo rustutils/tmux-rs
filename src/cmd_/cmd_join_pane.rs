@@ -156,6 +156,8 @@ unsafe fn cmd_join_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retva
 
         recalculate_sizes();
 
+        redraw_invalidate_scene(&*src_w);
+        redraw_invalidate_scene(&*dst_w);
         server_redraw_window(src_w);
         server_redraw_window(dst_w);
 

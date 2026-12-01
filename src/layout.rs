@@ -371,6 +371,9 @@ pub unsafe fn layout_fix_panes(w: &window, skip: *mut window_pane) {
                 window_pane_resize(wp, (*lc).sx, (*lc).sy);
             }
         }
+        // 3.8 does this only when a pane moved or changed size. A scene
+        // is cheap to build, so no change is tracked here.
+        redraw_invalidate_scene(w);
     }
 }
 

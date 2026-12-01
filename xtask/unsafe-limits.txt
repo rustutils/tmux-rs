@@ -130,7 +130,7 @@
 12 src/prompt_history/mod.rs
 21 src/resize.rs
 63 src/screen_.rs
-38 src/screen_redraw.rs
+50 src/screen_redraw.rs
 97 src/screen_write.rs
 38 src/server.rs
 19 src/server_acl/mod.rs

@@ -813,6 +813,7 @@ pub unsafe fn window_resize(w: *mut window, sx: u32, sy: u32, mut xpixel: i32, m
         if ypixel != -1 {
             (*w).ypixel = ypixel as u32;
         }
+        redraw_invalidate_scene(&*w);
     }
 }
 
@@ -979,6 +980,7 @@ pub unsafe fn window_redraw_active_switch(w: *mut window, mut wp: *mut window_pa
             }
             wp = window_active_pane(w);
         }
+        redraw_invalidate_scene(&*w);
     }
 }
 
@@ -1071,6 +1073,7 @@ pub unsafe fn window_zoom(wp: *mut window_pane) -> i32 {
         (*w).flags |= window_flag::ZOOMED;
         events_fire_window("window-zoomed", w);
         events_fire_window("window-layout-changed", w);
+        redraw_invalidate_scene(&*w);
 
         0
     }
@@ -1098,6 +1101,7 @@ pub unsafe fn window_unzoom(w: *mut window, notify: i32) -> i32 {
             events_fire_window("window-unzoomed", w);
             events_fire_window("window-layout-changed", w);
         }
+        redraw_invalidate_scene(&*w);
 
         0
     }
@@ -1170,6 +1174,7 @@ pub unsafe fn window_add_pane(
                 (*w).panes.insert(pos + 1, wp);
             }
         }
+        redraw_invalidate_scene(&*w);
 
         wp
     }
@@ -1200,6 +1205,7 @@ pub unsafe fn window_lost_pane(w: *mut window, wp: *mut window_pane) {
                 window_update_focus(w);
             }
         }
+        redraw_invalidate_scene(&*w);
     }
 }
 
@@ -1208,6 +1214,7 @@ pub unsafe fn window_remove_pane(w: *mut window, wp: *mut window_pane) {
         window_lost_pane(w, wp);
 
         (*w).panes.retain(|&p| p != wp);
+        redraw_invalidate_scene(&*w);
         window_pane_destroy(wp);
     }
 }

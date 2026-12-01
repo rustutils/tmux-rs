@@ -11,8 +11,9 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::*;
 use crate::options_::*;
+use crate::redraw_scene::{Scene, SceneInput, ScenePane, SpanData, SpanType};
+use crate::*;
 
 const START_ISOLATE: *const u8 = c"\xe2\x81\xa6".as_ptr().cast();
 const END_ISOLATE: *const u8 = c"\xe2\x81\xa9".as_ptr().cast();
@@ -781,6 +782,8 @@ pub unsafe fn screen_redraw_draw_borders_cell(ctx: *mut screen_redraw_ctx, i: u3
 
         let mut wp = null_mut();
         let cell_type = screen_redraw_check_cell(ctx, x, y, &raw mut wp);
+        #[cfg(debug_assertions)]
+        redraw_check_scene(c, i, j, cell_type);
         if cell_type == cell_type::CELL_INSIDE {
             return;
         }
@@ -1013,5 +1016,175 @@ pub unsafe fn screen_redraw_draw_pane(ctx: *mut screen_redraw_ctx, wp: *mut wind
 
         #[cfg(feature = "sixel")]
         crate::tty_::tty_draw_images(c, wp, s);
+    }
+}
+
+/// A client's redraw scene with what it was built for.
+pub struct ClientScene {
+    /// The spans.
+    pub scene: Scene,
+    /// The window it shows.
+    pub window: u32,
+    /// The window's generation number when it was built.
+    pub generation: u64,
+}
+
+/// Marks a window's cached redraw scenes as out of date. Called where
+/// panes move, change size, come or go.
+pub fn redraw_invalidate_scene(w: &window) {
+    w.redraw_scene_generation.set(w.redraw_scene_generation.get() + 1);
+}
+
+/// Marks all cached redraw scenes as out of date.
+pub unsafe fn redraw_invalidate_all_scenes() {
+    unsafe {
+        for w in windows_iter() {
+            redraw_invalidate_scene(&*w);
+        }
+    }
+}
+
+/// The part of the window a client shows as offset and size, with the
+/// size made as large as the client where the window is smaller, so
+/// that what is outside the window is covered too
+/// (`redraw_get_window_offset`).
+unsafe fn redraw_get_window_offset(c: *mut client) -> (u32, u32, u32, u32) {
+    unsafe {
+        let (mut ox, mut oy, mut sx, mut sy) = (0, 0, 0, 0);
+        tty_window_offset(&raw mut (*c).tty, &raw mut ox, &raw mut oy, &raw mut sx, &raw mut sy);
+        let tty_sx = (*c).tty.sx;
+        let tty_sy = (*c).tty.sy.saturating_sub(status_line_size(c));
+        (ox, oy, sx.max(tty_sx), sy.max(tty_sy))
+    }
+}
+
+/// When the window has exactly two tiled panes: how their parent lays
+/// them out (`redraw_check_two_pane_colours`).
+unsafe fn redraw_check_two_pane_colours(w: *mut window) -> Option<layout_type> {
+    unsafe {
+        let mut count = 0;
+        let mut kind = None;
+        for &wp in &(*w).panes {
+            let lc = pane_layout_cell(wp);
+            if lc.is_null() {
+                continue;
+            }
+            count += 1;
+            let parent = layout::lc_parent(w, lc);
+            if count > 2 || parent.is_null() {
+                return None;
+            }
+            kind = Some((*parent).type_);
+        }
+        if count == 2 { kind } else { None }
+    }
+}
+
+/// Collects what a scene of window `w` for client `c` is built from.
+unsafe fn redraw_scene_input(c: *mut client, w: *mut window) -> SceneInput {
+    unsafe {
+        let wo = (*w).options;
+        let (ox, oy, sx, sy) = redraw_get_window_offset(c);
+        let lines = pane_lines::try_from(options_get_number_(wo, "pane-border-lines") as i32).unwrap_or_default();
+        let status = pane_status::try_from(options_get_number_(wo, "pane-border-status") as i32)
+            .unwrap_or(pane_status::PANE_STATUS_OFF);
+        let indicators = pane_border_indicator::try_from(options_get_number_(wo, "pane-border-indicators") as i32)
+            .unwrap_or(pane_border_indicator::PANE_BORDER_OFF);
+        let geometry = window_geometry(w);
+        SceneInput {
+            wsx: geometry.sx,
+            wsy: geometry.sy,
+            ox,
+            oy,
+            sx,
+            sy,
+            indicators,
+            scrollbars_left: geometry.scrollbars_left,
+            // The geometry has the top pane first, the scene is built
+            // from the bottom up.
+            panes: geometry
+                .panes
+                .iter()
+                .rev()
+                .map(|&rect| ScenePane {
+                    rect,
+                    lines,
+                    status,
+                    scrollbar_overlay: false,
+                })
+                .collect(),
+            two_panes: redraw_check_two_pane_colours(w),
+            menu: None,
+        }
+    }
+}
+
+/// The client's cached redraw scene, built again when it is missing or
+/// out of date: for another window, another generation of the window's
+/// layout, or another offset or size (`redraw_get_scene`).
+pub unsafe fn redraw_get_scene(c: *mut client) -> std::rc::Rc<ClientScene> {
+    unsafe {
+        let w = winlink_window((*client_get_session(c)).curw_id());
+        let (ox, oy, sx, sy) = redraw_get_window_offset(c);
+        if let Some(cs) = &(*c).redraw_scene
+            && cs.window == (*w).id
+            && cs.generation == (*w).redraw_scene_generation.get()
+            && cs.scene.fits(ox, oy, sx, sy)
+        {
+            return cs.clone();
+        }
+        log_debug!(
+            "{}: building @{} scene ({}x{} {},{}, generation {})",
+            _s((*c).name),
+            (*w).id,
+            sx,
+            sy,
+            ox,
+            oy,
+            (*w).redraw_scene_generation.get()
+        );
+        let cs = std::rc::Rc::new(ClientScene {
+            scene: Scene::build(&redraw_scene_input(c, w)),
+            window: (*w).id,
+            generation: (*w).redraw_scene_generation.get(),
+        });
+        (*c).redraw_scene = Some(cs.clone());
+        cs
+    }
+}
+
+/// Checks, in debug builds, that the scene says about a cell what the
+/// walk over the panes says: `cell_type` is what that walk found at
+/// column `i` and line `j` of the window's part of the client.
+#[cfg(debug_assertions)]
+unsafe fn redraw_check_scene(c: *mut client, i: u32, j: u32, cell_type: cell_type) {
+    unsafe {
+        let cs = redraw_get_scene(c);
+        let Some(line) = cs.scene.lines().get(j as usize) else {
+            panic!("the scene has no line {j}");
+        };
+        let found = SpanType::ALL
+            .iter()
+            .flat_map(|&kind| line.spans(kind))
+            .find(|span| i >= span.x && i < span.x + span.width);
+        let scene_type = match found.map(|span| span.data) {
+            Some(SpanData::Border(b)) => b.cell_type,
+            // The walk calls a status line's cells inside, except its
+            // last two, which 3.8 gives to the status line too.
+            Some(SpanData::Status { cell_type: under, .. }) => {
+                if cell_type == cell_type::CELL_INSIDE {
+                    cell_type::CELL_INSIDE
+                } else {
+                    under
+                }
+            }
+            Some(SpanData::Outside | SpanData::Empty) => cell_type::CELL_OUTSIDE,
+            Some(_) => cell_type::CELL_INSIDE,
+            None => panic!("the scene has no cell {i},{j}"),
+        };
+        assert!(
+            scene_type == cell_type,
+            "the scene has {scene_type:?} at {i},{j}, the panes say {cell_type:?}\nline: {line:?}"
+        );
     }
 }
