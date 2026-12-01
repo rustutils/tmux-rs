@@ -933,6 +933,8 @@ pub unsafe fn window_set_active_pane(w: *mut window, wp: *mut window_pane, notif
         }
 
         tty_update_window_offset(w);
+        // As 3.8: the whole window is drawn again, not only its borders.
+        server_redraw_window(w);
 
         if notify != 0 {
             window_fire_pane_changed(w, wp, lastwp);

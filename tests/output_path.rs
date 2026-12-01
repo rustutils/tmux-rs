@@ -1501,6 +1501,21 @@ like_3_8! {
     bytes_of_borders_with_zoom_like_3_8 => "border-zoom",
     bytes_of_borders_after_a_resize_like_3_8 => "border-resize",
     bytes_of_borders_in_an_offset_view_like_3_8 => "border-offset",
+    bytes_of_double_borders_like_3_8 => "border-lines-double",
+    bytes_of_heavy_borders_like_3_8 => "border-lines-heavy",
+    bytes_of_simple_borders_like_3_8 => "border-lines-simple",
+    bytes_of_numbered_borders_like_3_8 => "border-lines-number",
+    bytes_of_borders_of_spaces_like_3_8 => "border-lines-spaces",
+    bytes_of_pane_status_at_the_top_like_3_8 => "border-status-top",
+    bytes_of_pane_status_at_the_bottom_like_3_8 => "border-status-bottom",
+    bytes_of_borders_without_indicators_like_3_8 => "border-indicators-off",
+    bytes_of_borders_with_colour_indicators_like_3_8 => "border-indicators-colour",
+    bytes_of_borders_with_arrows_like_3_8 => "border-indicators-arrows",
+    bytes_of_borders_with_both_indicators_like_3_8 => "border-indicators-both",
+    bytes_of_borders_when_the_active_pane_changes_like_3_8 => "border-active",
+    bytes_of_borders_of_a_smaller_window_like_3_8 => "border-smaller",
+    bytes_of_borders_of_a_bigger_window_like_3_8 => "border-bigger",
+    bytes_of_borders_of_two_panes_with_colours_like_3_8 => "border-two-colours",
 }
 
 /// Starts a server whose pane cats `first`, waits for the returned file
