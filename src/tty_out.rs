@@ -271,6 +271,8 @@ impl TtyCtx {
         }
         let (i, x, rx) = self.clamp_columns(px, nx);
 
+        // yoff is in window coordinates. self.yoff - self.ryoff is the
+        // number of status lines above the window on the terminal.
         let (j, y, ry);
         if yoff >= self.woy && yoff + ny <= self.woy + self.wsy {
             // All visible.
@@ -279,19 +281,19 @@ impl TtyCtx {
             ry = ny;
         } else if yoff < self.woy && yoff + ny > self.woy + self.wsy {
             // Both top and bottom not visible.
-            j = self.woy;
-            y = 0;
+            j = self.woy - yoff;
+            y = self.yoff - self.ryoff;
             ry = self.wsy;
         } else if yoff < self.woy {
             // Top not visible.
-            j = self.woy - (self.yoff + py);
-            y = 0;
+            j = self.woy - yoff;
+            y = self.yoff - self.ryoff;
             ry = ny - j;
         } else {
             // Bottom not visible.
             j = 0;
             y = (self.yoff + py) - self.woy;
-            ry = self.wsy - y;
+            ry = self.woy + self.wsy - yoff;
         }
         assert!(ry <= ny, "tty_clamp_area: y too big, {ry} > {ny}");
         Some(AreaClamp { i, j, x, y, rx, ry })
@@ -2166,7 +2168,8 @@ pub(crate) mod tests {
     #[test]
     fn an_area_is_cut_at_every_edge() {
         let ctx = shifted();
-        // Rows 0 to 4 of the pane show, at terminal rows 4 to 8.
+        // Rows 0 to 4 of the pane show, at terminal rows 4 to 8: the
+        // status line is row 0 and window row 2 is row 1.
         assert_eq!(
             ctx.clamp_area(0, 0, 40, 10),
             Some(AreaClamp {
@@ -2175,20 +2178,21 @@ pub(crate) mod tests {
                 x: 10,
                 y: 4,
                 rx: 40,
-                ry: 4
+                ry: 5
             })
         );
-        // The view moved down: the top rows are cut.
+        // The view moved down: the pane's first three rows are cut, and
+        // the rest starts under the status line.
         let down = TtyCtx { woy: 8, ..ctx };
         assert_eq!(
             down.clamp_area(0, 0, 40, 10),
             Some(AreaClamp {
                 i: 0,
-                j: 2,
+                j: 3,
                 x: 10,
-                y: 0,
+                y: 1,
                 rx: 40,
-                ry: 8
+                ry: 7
             })
         );
         // A short view in the middle of the pane cuts top and bottom.
@@ -2197,9 +2201,9 @@ pub(crate) mod tests {
             short.clamp_area(0, 0, 40, 10),
             Some(AreaClamp {
                 i: 0,
-                j: 7,
+                j: 2,
                 x: 10,
-                y: 0,
+                y: 1,
                 rx: 40,
                 ry: 3
             })

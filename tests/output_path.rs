@@ -456,6 +456,28 @@ fn a_bigger_window_scrolls_with_the_cursor_at_the_edge_like_3_8() {
     screen_after_like_3_8("offset", &BIGGER, &[later.as_bytes()]);
 }
 
+/// Clearing in a window bigger than the client, under a status line at
+/// the top, clears the rows the client shows and leaves the status
+/// line alone.
+#[test]
+fn clearing_a_bigger_window_under_a_status_line_like_3_8() {
+    let setup: [&[&str]; 6] = [
+        BIGGER[0],
+        BIGGER[1],
+        &["set", "-g", "status", "on"],
+        &["set", "-g", "status-position", "top"],
+        &["set", "-g", "status-style", "bg=green,fg=black"],
+        &["set", "-g", "status-right", ""],
+    ];
+    // Fill the rows the client shows. Then clear from the middle of
+    // them to the end of the screen. The cursor stays in the view, so
+    // nothing but the clear draws.
+    let rows: String = (1..=11)
+        .map(|i| format!("\x1b[{i};1Hrow {i} of the window"))
+        .collect();
+    screen_after_like_3_8("clear", &setup, &[rows.as_bytes(), b"\x1b[6;5H\x1b[J"]);
+}
+
 /// Checks that this build shows what tmux 3.8 shows after `setup`.
 fn screen_like_3_8(name: &str, setup: &[&[&str]]) {
     screen_of_like_3_8(name, "printf zero", setup);

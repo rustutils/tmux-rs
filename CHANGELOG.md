@@ -41,6 +41,11 @@
   the cursor's row is the last one it shows, as in 3.8. Before, the cursor's
   row was kept in the middle.
 
+- Clearing part of the screen and drawing an image in a window bigger than
+  the client use the right rows under a status line at the top, as in 3.8.
+  Before, the last row the client shows was left out, and with the window
+  scrolled the status line's row was cleared.
+
 - A curly, double, dotted or dashed underline is no longer drawn as a plain
   underline on a terminal without styled underlines (no `Smulx`). Nothing is
   drawn, as 3.8 does and as the program would get from that terminal itself.
