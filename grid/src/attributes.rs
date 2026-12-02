@@ -25,40 +25,105 @@ use std::borrow::Cow;
 
 use crate::GridAttr;
 
-/// Fuzz-friendly wrapper: parse attributes from a string.
-/// Exercises the parsing logic without asserting round-trip stability.
+struct TableEntry {
+    name: &'static str,
+    attr: GridAttr,
+}
+
+/// Maps `GridAttr` to attribute names.
+///
+/// May contain duplicates (aliases). When converting to string, the first one is used. When
+/// parsing, either one is accepted.
+const TABLE: [TableEntry; 15] = [
+    TableEntry {
+        name: "acs",
+        attr: GridAttr::GRID_ATTR_CHARSET,
+    },
+    TableEntry {
+        name: "bright",
+        attr: GridAttr::GRID_ATTR_BRIGHT,
+    },
+    TableEntry {
+        name: "bold",
+        attr: GridAttr::GRID_ATTR_BRIGHT,
+    },
+    TableEntry {
+        name: "dim",
+        attr: GridAttr::GRID_ATTR_DIM,
+    },
+    TableEntry {
+        name: "underscore",
+        attr: GridAttr::GRID_ATTR_UNDERSCORE,
+    },
+    TableEntry {
+        name: "blink",
+        attr: GridAttr::GRID_ATTR_BLINK,
+    },
+    TableEntry {
+        name: "reverse",
+        attr: GridAttr::GRID_ATTR_REVERSE,
+    },
+    TableEntry {
+        name: "hidden",
+        attr: GridAttr::GRID_ATTR_HIDDEN,
+    },
+    TableEntry {
+        name: "italics",
+        attr: GridAttr::GRID_ATTR_ITALICS,
+    },
+    TableEntry {
+        name: "strikethrough",
+        attr: GridAttr::GRID_ATTR_STRIKETHROUGH,
+    },
+    TableEntry {
+        name: "double-underscore",
+        attr: GridAttr::GRID_ATTR_UNDERSCORE_2,
+    },
+    TableEntry {
+        name: "curly-underscore",
+        attr: GridAttr::GRID_ATTR_UNDERSCORE_3,
+    },
+    TableEntry {
+        name: "dotted-underscore",
+        attr: GridAttr::GRID_ATTR_UNDERSCORE_4,
+    },
+    TableEntry {
+        name: "dashed-underscore",
+        attr: GridAttr::GRID_ATTR_UNDERSCORE_5,
+    },
+    TableEntry {
+        name: "overline",
+        attr: GridAttr::GRID_ATTR_OVERLINE,
+    },
+];
+
+/// Parse attributes from a string, fuzz-friendly wrapper.
 #[cfg(fuzzing)]
 pub fn fuzz_attributes(input: &str) {
     let _ = attributes_fromstring(input);
 }
 
-/// Converts a [`GridAttr`] bitflag set into a comma-separated string.
-/// Returns `"none"` for empty attributes.
-#[rustfmt::skip]
-pub fn attributes_tostring(attr: GridAttr) -> Cow<'static, str> {
+/// Converts a [`GridAttr`] bitflag set into a comma-separated string.  Returns `"none"` for empty
+/// attributes.
+pub fn attributes_tostring(mut attr: GridAttr) -> Cow<'static, str> {
     if attr.is_empty() {
         return Cow::Borrowed("none");
     }
 
-    let mut s = format!(
-        "{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
-        if attr.intersects(GridAttr::GRID_ATTR_CHARSET) { "acs," } else { "" },
-        if attr.intersects(GridAttr::GRID_ATTR_BRIGHT) { "bright," } else { "" },
-        if attr.intersects(GridAttr::GRID_ATTR_DIM ) { "dim," } else { "" },
-        if attr.intersects(GridAttr::GRID_ATTR_UNDERSCORE) { "underscore," } else { "" },
-        if attr.intersects(GridAttr::GRID_ATTR_BLINK) { "blink," } else { "" },
-        if attr.intersects(GridAttr::GRID_ATTR_REVERSE ) { "reverse," } else { "" },
-        if attr.intersects(GridAttr::GRID_ATTR_HIDDEN) { "hidden," } else { "" },
-        if attr.intersects(GridAttr::GRID_ATTR_ITALICS ) { "italics," } else { "" },
-        if attr.intersects(GridAttr::GRID_ATTR_STRIKETHROUGH) { "strikethrough," } else { "" },
-        if attr.intersects(GridAttr::GRID_ATTR_UNDERSCORE_2) { "double-underscore," } else { "" },
-        if attr.intersects(GridAttr::GRID_ATTR_UNDERSCORE_3) { "curly-underscore," } else { "" },
-        if attr.intersects(GridAttr::GRID_ATTR_UNDERSCORE_4) { "dotted-underscore," } else { "" },
-        if attr.intersects(GridAttr::GRID_ATTR_UNDERSCORE_5) { "dashed-underscore," } else { "" },
-        if attr.intersects(GridAttr::GRID_ATTR_OVERLINE) { "overline," } else { "" },
-    );
-    // Every name ends with a comma, C removes the last one.
-    s.pop();
+    let mut s = String::new();
+
+    for entry in TABLE.iter() {
+        if attr.intersects(entry.attr) {
+            // strip seen attributes, so we don't emit both versions in case of duplicates.
+            attr -= entry.attr;
+            if !s.is_empty() {
+                s.push(',');
+            }
+
+            s.push_str(entry.name);
+        }
+    }
+
     Cow::Owned(s)
 }
 
@@ -73,30 +138,6 @@ pub fn attributes_tostring(attr: GridAttr) -> Cow<'static, str> {
     reason = "callers only need to know that parsing failed, like the -1 return in C"
 )]
 pub fn attributes_fromstring(str: &str) -> Result<GridAttr, ()> {
-    struct TableEntry {
-        name: &'static str,
-        attr: GridAttr,
-    }
-
-    #[rustfmt::skip]
-    const TABLE: [TableEntry; 15] = [
-        TableEntry { name: "acs", attr: GridAttr::GRID_ATTR_CHARSET, },
-        TableEntry { name: "bright", attr: GridAttr::GRID_ATTR_BRIGHT, },
-        TableEntry { name: "bold", attr: GridAttr::GRID_ATTR_BRIGHT, },
-        TableEntry { name: "dim", attr: GridAttr::GRID_ATTR_DIM, },
-        TableEntry { name: "underscore", attr: GridAttr::GRID_ATTR_UNDERSCORE, },
-        TableEntry { name: "blink", attr: GridAttr::GRID_ATTR_BLINK, },
-        TableEntry { name: "reverse", attr: GridAttr::GRID_ATTR_REVERSE, },
-        TableEntry { name: "hidden", attr: GridAttr::GRID_ATTR_HIDDEN, },
-        TableEntry { name: "italics", attr: GridAttr::GRID_ATTR_ITALICS, },
-        TableEntry { name: "strikethrough", attr: GridAttr::GRID_ATTR_STRIKETHROUGH, },
-        TableEntry { name: "double-underscore", attr: GridAttr::GRID_ATTR_UNDERSCORE_2, },
-        TableEntry { name: "curly-underscore", attr: GridAttr::GRID_ATTR_UNDERSCORE_3, },
-        TableEntry { name: "dotted-underscore", attr: GridAttr::GRID_ATTR_UNDERSCORE_4, },
-        TableEntry { name: "dashed-underscore", attr: GridAttr::GRID_ATTR_UNDERSCORE_5, },
-        TableEntry { name: "overline", attr: GridAttr::GRID_ATTR_OVERLINE, },
-    ];
-
     let delimiters = &[' ', ',', '|'];
 
     if str.is_empty() || str.find(delimiters) == Some(0) {
