@@ -461,6 +461,8 @@ enum tty_code_code {
     TTYC_DL1,
     TTYC_DSBP,
     TTYC_DSEKS,
+    /// Leave the application escape key mode (3.8).
+    TTYC_DSESC,
     TTYC_DSFCS,
     TTYC_DSMG,
     TTYC_E3,
@@ -471,6 +473,8 @@ enum tty_code_code {
     TTYC_ENACS,
     TTYC_ENBP,
     TTYC_ENEKS,
+    /// Enter the application escape key mode (3.8).
+    TTYC_ENESC,
     TTYC_ENFCS,
     TTYC_ENMG,
     TTYC_FSL,
@@ -481,6 +485,8 @@ enum tty_code_code {
     TTYC_ICH1,
     TTYC_IL,
     TTYC_IL1,
+    /// Scroll up one line (3.8, for clear-on-attach).
+    TTYC_IND,
     TTYC_INDN,
     TTYC_INVIS,
     TTYC_KCBT,
@@ -650,6 +656,8 @@ enum tty_code_code {
     TTYC_SMUL,
     TTYC_SMULX,
     TTYC_SMXX,
+    /// Set the progress bar (3.8).
+    TTYC_SPB,
     TTYC_SXL,
     TTYC_SS,
     TTYC_SWD,

@@ -110,8 +110,6 @@ fn described(bin: &Path, setup: Setup<'_>) -> Result<Described, String> {
 /// Capabilities that are left out of the comparison, with the reason.
 /// An entry goes when its difference does.
 const NOT_COMPARED: &[&str] = &[
-    // New capabilities of 3.8.
-    "Dsesc", "Enesc", "Spb", "ind",
     // The hyperlinks feature has its capability only in a build with
     // the hyperlinks cargo feature, which is off by default.
     "Hls",

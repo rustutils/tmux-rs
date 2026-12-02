@@ -47,7 +47,7 @@ impl CodeEntry {
 }
 
 /// How many capabilities tmux knows.
-pub const NCODES: usize = 232;
+pub const NCODES: usize = 236;
 
 /// Every capability tmux knows, at the place of its `tty_code_code`.
 #[rustfmt::skip]
@@ -87,6 +87,7 @@ pub static CODES: [CodeEntry; NCODES] = const {
     tmp[tty_code_code::TTYC_DL1 as usize] = CodeEntry::new(CodeKind::String, "dl1");
     tmp[tty_code_code::TTYC_DL as usize] = CodeEntry::new(CodeKind::String, "dl");
     tmp[tty_code_code::TTYC_DSEKS as usize] = CodeEntry::new(CodeKind::String, "Dseks");
+    tmp[tty_code_code::TTYC_DSESC as usize] = CodeEntry::new(CodeKind::String, "Dsesc");
     tmp[tty_code_code::TTYC_DSFCS as usize] = CodeEntry::new(CodeKind::String, "Dsfcs");
     tmp[tty_code_code::TTYC_DSBP as usize] = CodeEntry::new(CodeKind::String, "Dsbp");
     tmp[tty_code_code::TTYC_DSMG as usize] = CodeEntry::new(CodeKind::String, "Dsmg");
@@ -98,6 +99,7 @@ pub static CODES: [CodeEntry; NCODES] = const {
     tmp[tty_code_code::TTYC_ENACS as usize] = CodeEntry::new(CodeKind::String, "enacs");
     tmp[tty_code_code::TTYC_ENBP as usize] = CodeEntry::new(CodeKind::String, "Enbp");
     tmp[tty_code_code::TTYC_ENEKS as usize] = CodeEntry::new(CodeKind::String, "Eneks");
+    tmp[tty_code_code::TTYC_ENESC as usize] = CodeEntry::new(CodeKind::String, "Enesc");
     tmp[tty_code_code::TTYC_ENFCS as usize] = CodeEntry::new(CodeKind::String, "Enfcs");
     tmp[tty_code_code::TTYC_ENMG as usize] = CodeEntry::new(CodeKind::String, "Enmg");
     tmp[tty_code_code::TTYC_FSL as usize] = CodeEntry::new(CodeKind::String, "fsl");
@@ -108,6 +110,7 @@ pub static CODES: [CodeEntry; NCODES] = const {
     tmp[tty_code_code::TTYC_ICH as usize] = CodeEntry::new(CodeKind::String, "ich");
     tmp[tty_code_code::TTYC_IL1 as usize] = CodeEntry::new(CodeKind::String, "il1");
     tmp[tty_code_code::TTYC_IL as usize] = CodeEntry::new(CodeKind::String, "il");
+    tmp[tty_code_code::TTYC_IND as usize] = CodeEntry::new(CodeKind::String, "ind");
     tmp[tty_code_code::TTYC_INDN as usize] = CodeEntry::new(CodeKind::String, "indn");
     tmp[tty_code_code::TTYC_INVIS as usize] = CodeEntry::new(CodeKind::String, "invis");
     tmp[tty_code_code::TTYC_KCBT as usize] = CodeEntry::new(CodeKind::String, "kcbt");
@@ -278,6 +281,7 @@ pub static CODES: [CodeEntry; NCODES] = const {
     tmp[tty_code_code::TTYC_SMULX as usize] = CodeEntry::new(CodeKind::String, "Smulx");
     tmp[tty_code_code::TTYC_SMUL as usize] = CodeEntry::new(CodeKind::String, "smul");
     tmp[tty_code_code::TTYC_SMXX as usize] = CodeEntry::new(CodeKind::String, "smxx");
+    tmp[tty_code_code::TTYC_SPB as usize] = CodeEntry::new(CodeKind::String, "Spb");
     tmp[tty_code_code::TTYC_SS as usize] = CodeEntry::new(CodeKind::String, "Ss");
     tmp[tty_code_code::TTYC_SWD as usize] = CodeEntry::new(CodeKind::String, "Swd");
     tmp[tty_code_code::TTYC_SYNC as usize] = CodeEntry::new(CodeKind::String, "Sync");
