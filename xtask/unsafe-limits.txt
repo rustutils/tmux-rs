@@ -122,7 +122,7 @@
 4 src/options_/changes.rs
 88 src/options_/mod.rs
 13 src/osdep.rs
-19 src/overlay.rs
+21 src/overlay.rs
 26 src/pane_prompt.rs
 14 src/paste/mod.rs
 38 src/popup.rs

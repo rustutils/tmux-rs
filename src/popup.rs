@@ -675,7 +675,7 @@ pub unsafe fn popup_job_update_cb(job: JobId) {
         input_parse_screen(
             (*pd).ictx,
             s,
-            WriteTarget::Popup(pd),
+            WriteTarget::Popup((*(*pd).c).id),
             data,
             size,
         );

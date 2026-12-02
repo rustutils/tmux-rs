@@ -991,10 +991,9 @@ enum WriteTarget {
     None = 0,
     /// A pane, shown by every client whose current window has it.
     Pane(PaneId),
-    /// A popup on its client. A popup belongs to its client's overlay
-    /// and has no ID until overlays are ported, so this is a pointer.
-    /// It must be valid for as long as the writer is used.
-    Popup(*mut popup::popup_data),
+    /// The popup of a client, which is its overlay. When the client has
+    /// gone or holds no popup any more, no terminal shows the target.
+    Popup(ClientId),
 }
 
 impl WriteTarget {

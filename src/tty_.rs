@@ -803,7 +803,7 @@ enum Shown {
 /// None for a target that no terminal shows.
 ///
 /// # Safety
-/// A popup that is the target must be valid.
+/// The panes and clients in the registries must be valid.
 unsafe fn tty_target_style(target: WriteTarget) -> Option<(GridCell, *const colour_palette)> {
     unsafe {
         match target {
@@ -817,7 +817,8 @@ unsafe fn tty_target_style(target: WriteTarget) -> Option<(GridCell, *const colo
                 tty_default_colours(&raw mut defaults, wp);
                 Some((defaults, &raw const (*wp).term.palette))
             }
-            WriteTarget::Popup(pd) => {
+            WriteTarget::Popup(cid) => {
+                let pd = crate::overlay::client_popup(cid)?;
                 let mut defaults = (*pd).defaults;
                 let palette = &raw const (*pd).palette;
                 if defaults.fg == 8 {
@@ -836,7 +837,7 @@ unsafe fn tty_target_style(target: WriteTarget) -> Option<(GridCell, *const colo
 /// a redraw, a popup's client redraws its overlay.
 ///
 /// # Safety
-/// A popup that is the target must be valid.
+/// The panes and clients in the registries must be valid.
 pub(crate) unsafe fn tty_target_redraw(target: WriteTarget) {
     unsafe {
         match target {
@@ -847,7 +848,11 @@ pub(crate) unsafe fn tty_target_redraw(target: WriteTarget) {
                     (*wp).flags |= window_pane_flags::PANE_REDRAW;
                 }
             }
-            WriteTarget::Popup(pd) => popup_redraw(pd),
+            WriteTarget::Popup(cid) => {
+                if let Some(pd) = crate::overlay::client_popup(cid) {
+                    popup_redraw(pd);
+                }
+            }
         }
     }
 }
@@ -860,8 +865,8 @@ pub(crate) unsafe fn tty_target_redraw(target: WriteTarget) {
 /// redraw.
 ///
 /// # Safety
-/// `c` must be a valid client with a session, and a popup that is the
-/// target valid.
+/// `c` must be a valid client with a session, and the panes and
+/// clients in the registries valid.
 unsafe fn tty_target_shown(
     target: WriteTarget,
     geo: Option<PaneGeometry>,
@@ -935,7 +940,13 @@ unsafe fn tty_target_shown(
                 }
                 Shown::Draw(ctx)
             }
-            WriteTarget::Popup(pd) => {
+            WriteTarget::Popup(cid) => {
+                if (*c).id != cid {
+                    return Shown::Skip;
+                }
+                let Some(pd) = crate::overlay::client_popup(cid) else {
+                    return Shown::Stop;
+                };
                 let Some((x, y)) = popup_place(pd, c) else {
                     return Shown::Skip;
                 };
@@ -984,7 +995,8 @@ pub unsafe fn tty_client_ready(c: *mut client, invisible: bool) -> bool {
 /// shows it at (the loop of `tty_write`).
 ///
 /// # Safety
-/// A popup that is the target must be valid. `f` gets valid clients.
+/// The panes and clients in the registries must be valid. `f` gets
+/// valid clients.
 unsafe fn tty_each_shown(
     target: WriteTarget,
     geo: Option<PaneGeometry>,
@@ -1014,7 +1026,7 @@ unsafe fn tty_each_shown(
 /// and `pos` its cursor and region before it.
 ///
 /// # Safety
-/// A popup that is the target must be valid.
+/// The panes and clients in the registries must be valid.
 pub(crate) unsafe fn tty_write(
     target: WriteTarget,
     geo: Option<PaneGeometry>,
@@ -1038,7 +1050,9 @@ pub(crate) unsafe fn tty_write(
             // A popup is drawn under only its own menu, anything else
             // under what lies over the client.
             let overlay = match target {
-                WriteTarget::Popup(pd) => crate::overlay::popup_own_cut(pd),
+                WriteTarget::Popup(cid) => {
+                    crate::overlay::client_popup(cid).and_then(|pd| crate::overlay::popup_own_cut(pd))
+                }
                 _ => overlay_cut(c),
             };
             let draw = Draw {
@@ -1060,7 +1074,7 @@ pub(crate) unsafe fn tty_write(
 /// cursor, or a pane that is not the active one).
 ///
 /// # Safety
-/// A popup that is the target must be valid.
+/// The panes and clients in the registries must be valid.
 pub(crate) unsafe fn tty_write_sync(
     target: WriteTarget,
     geo: Option<PaneGeometry>,
@@ -1083,7 +1097,8 @@ pub(crate) unsafe fn tty_write_sync(
 /// clients that show `target`.
 ///
 /// # Safety
-/// `im` must be a valid image, and a popup that is the target valid.
+/// `im` must be a valid image, and the panes and clients in the
+/// registries valid.
 #[cfg(feature = "sixel")]
 pub(crate) unsafe fn tty_write_image(
     target: WriteTarget,

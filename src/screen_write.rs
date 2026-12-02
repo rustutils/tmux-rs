@@ -54,8 +54,7 @@ impl CtxSink {
     ///
     /// # Safety
     ///
-    /// `ctx` must be valid. A popup that is its target must be valid
-    /// while the sink is used.
+    /// `ctx` must be valid.
     unsafe fn of(ctx: *const screen_write_ctx) -> Self {
         unsafe {
             Self {

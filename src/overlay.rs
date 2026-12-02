@@ -75,6 +75,20 @@ unsafe fn overlay_of(c: *mut client) -> Option<ClientOverlay> {
     unsafe { (*c).overlay }
 }
 
+/// The popup that client `cid` has open, None when the client has gone
+/// or its overlay is not a popup.
+///
+/// # Safety
+/// The clients in the registry must be valid.
+pub(crate) unsafe fn client_popup(cid: ClientId) -> Option<*mut popup_data> {
+    unsafe {
+        match overlay_of(client_from_id(cid)?)? {
+            ClientOverlay::Popup(pd) => Some(pd.as_ptr()),
+            _ => None,
+        }
+    }
+}
+
 /// What client `c`'s overlay leaves visible, as the drawing code asks
 /// for it: None when nothing on the client cuts what is drawn.
 ///
