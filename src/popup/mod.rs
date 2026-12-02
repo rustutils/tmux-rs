@@ -11,8 +11,15 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+//! Popups (popup.c): the adapter. geometry.rs has the popup's place and
+//! size and what the mouse does to them. This file runs the program,
+//! keeps its screen, draws it and passes keys on.
+
 use crate::*;
 use crate::options_::*;
+
+pub mod geometry;
+use geometry::{Border, DragOutcome, Dragging, PopupGeometry};
 use crate::overlay::popup_own_cut;
 use crate::tty_cmd::Overlay;
 
@@ -28,14 +35,6 @@ bitflags::bitflags! {
 
 pub type popup_close_cb = Option<unsafe fn(_: i32, _: *mut c_void)>;
 pub type popup_finish_edit_cb = Option<unsafe fn(_: *mut u8, _: usize, _: *mut c_void)>;
-
-#[repr(i32)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum dragging_state {
-    Off,
-    Move,
-    Size,
-}
 
 pub struct popup_data {
     pub c: *mut client,
@@ -60,22 +59,10 @@ pub struct popup_data {
     pub md: *mut menu_data,
     pub close: i32,
 
-    // Current position and size
-    pub px: u32,
-    pub py: u32,
-    pub sx: u32,
-    pub sy: u32,
+    /// The place and size, wanted and now, and the drag.
+    pub geo: PopupGeometry,
 
-    // Preferred position and size
-    pub ppx: u32,
-    pub ppy: u32,
-    pub psx: u32,
-    pub psy: u32,
-
-    pub dragging: dragging_state,
-    pub dx: u32,
-    pub dy: u32,
-
+    /// The last mouse event, for a drag that starts with the next.
     pub lx: u32,
     pub ly: u32,
     pub lb: u32,
@@ -133,11 +120,7 @@ pub unsafe fn popup_place(pd: *mut popup_data, c: *mut client) -> Option<(u32, u
             return None;
         }
 
-        if (*pd).border_lines == box_lines::BOX_LINES_NONE {
-            Some(((*pd).px, (*pd).py))
-        } else {
-            Some(((*pd).px + 1, (*pd).py + 1))
-        }
+        Some((*pd).geo.origin())
     }
 }
 
@@ -153,13 +136,9 @@ pub unsafe fn popup_mode_cb(pd: *mut popup_data, cx: *mut u32, cy: *mut u32) -> 
             return menu_mode_cb((*pd).md, cx, cy);
         }
 
-        if (*pd).border_lines == box_lines::BOX_LINES_NONE {
-            *cx = (*pd).px + (*pd).s.cx;
-            *cy = (*pd).py + (*pd).s.cy;
-        } else {
-            *cx = (*pd).px + 1 + (*pd).s.cx;
-            *cy = (*pd).py + 1 + (*pd).s.cy;
-        }
+        let (x, y) = (*pd).geo.origin();
+        *cx = x + (*pd).s.cx;
+        *cy = y + (*pd).s.cy;
         &raw mut (*pd).s
     }
 }
@@ -171,17 +150,15 @@ pub unsafe fn popup_mode_cb(pd: *mut popup_data, cx: *mut u32, cy: *mut u32) -> 
 /// `pd` must be a valid popup.
 pub unsafe fn popup_check_cb(pd: *mut popup_data, px: u32, py: u32, nx: u32, r: &mut VisibleRanges) {
     unsafe {
-        let popup = ((*pd).px, (*pd).py, (*pd).sx, (*pd).sy);
-
         if !(*pd).md.is_null() {
             // What the popup's menu leaves, and of that what the popup
             // leaves.
             menu_check_cb((*pd).md, px, py, nx, r);
-            r.cut_overlay(popup, py);
+            r.cut_overlay((*pd).geo.rect(), py);
             return;
         }
 
-        r.set_around_overlay(popup, px, py, nx);
+        (*pd).geo.visible(px, py, nx, r);
     }
 }
 
@@ -194,23 +171,23 @@ pub unsafe fn popup_draw_cb(c: *mut client, pd: *mut popup_data) {
     unsafe {
         let mut s = MaybeUninit::<screen>::uninit();
         let mut ctx = MaybeUninit::<screen_write_ctx>::uninit();
-        let (px, py) = ((*pd).px, (*pd).py);
+        let (px, py, sx, sy) = (*pd).geo.rect();
         let palette = &raw mut (*pd).palette;
         let mut defaults = MaybeUninit::<GridCell>::uninit();
         let defaults = defaults.as_mut_ptr();
 
-        screen_init(s.as_mut_ptr(), (*pd).sx, (*pd).sy, 0);
+        screen_init(s.as_mut_ptr(), sx, sy, 0);
         screen_write_start(ctx.as_mut_ptr(), s.as_mut_ptr());
         screen_write_clearscreen(ctx.as_mut_ptr(), 8);
 
         if (*pd).border_lines == box_lines::BOX_LINES_NONE {
             screen_write_cursormove(ctx.as_mut_ptr(), 0, 0, 0);
-            screen_write_fast_copy(ctx.as_mut_ptr(), &raw mut (*pd).s, 0, 0, (*pd).sx, (*pd).sy);
-        } else if (*pd).sx > 2 && (*pd).sy > 2 {
+            screen_write_fast_copy(ctx.as_mut_ptr(), &raw mut (*pd).s, 0, 0, sx, sy);
+        } else if sx > 2 && sy > 2 {
             screen_write_box(
                 ctx.as_mut_ptr(),
-                (*pd).sx,
-                (*pd).sy,
+                sx,
+                sy,
                 (*pd).border_lines,
                 &(*pd).border_cell,
                 cstr_to_str_((*pd).title),
@@ -221,8 +198,8 @@ pub unsafe fn popup_draw_cb(c: *mut client, pd: *mut popup_data) {
                 &raw mut (*pd).s,
                 0,
                 0,
-                (*pd).sx - 2,
-                (*pd).sy - 2,
+                sx - 2,
+                sy - 2,
             );
         }
         screen_write_stop(ctx.as_mut_ptr());
@@ -236,14 +213,14 @@ pub unsafe fn popup_draw_cb(c: *mut client, pd: *mut popup_data) {
         }
 
         let cut = popup_own_cut(pd);
-        for i in 0..(*pd).sy {
+        for i in 0..sy {
             tty_draw_line_cut(
                 c,
                 cut.as_ref().map(|m| m as &dyn Overlay),
                 s.as_mut_ptr(),
                 0,
                 i,
-                (*pd).sx,
+                sx,
                 px,
                 py + i,
                 &tty_style_of(s.as_ptr(), defaults, palette),
@@ -320,32 +297,22 @@ pub unsafe fn popup_resize_cb(pd: *mut popup_data) {
             menu_free_cb((*pd).md);
         }
 
-        // Adjust position and size
-        (*pd).sy = (*pd).psy.min((*tty).state.sy);
-        (*pd).sx = (*pd).psx.min((*tty).state.sx);
+        (*pd).geo.fit((*tty).state.sx, (*tty).state.sy);
+        popup_resize_screen(pd);
+    }
+}
 
-        (*pd).py = if (*pd).ppy + (*pd).sy > (*tty).state.sy {
-            (*tty).state.sy - (*pd).sy
-        } else {
-            (*pd).ppy
-        };
-
-        (*pd).px = if (*pd).ppx + (*pd).sx > (*tty).state.sx {
-            (*tty).state.sx - (*pd).sx
-        } else {
-            (*pd).ppx
-        };
-
-        // Avoid zero size screens
-        if (*pd).border_lines == box_lines::BOX_LINES_NONE {
-            screen_resize(&mut (*pd).s, (*pd).sx, (*pd).sy, 0);
+/// Gives the popup's screen and program the size inside the border,
+/// unless the border leaves no room.
+///
+/// # Safety
+/// `pd` must be a valid popup.
+unsafe fn popup_resize_screen(pd: *mut popup_data) {
+    unsafe {
+        if let Some((sx, sy)) = (*pd).geo.inside() {
+            screen_resize(&mut (*pd).s, sx, sy, 0);
             if let Some(job) = (*pd).job {
-                job_resize(job, (*pd).sx, (*pd).sy);
-            }
-        } else if (*pd).sx > 2 && (*pd).sy > 2 {
-            screen_resize(&mut (*pd).s, (*pd).sx - 2, (*pd).sy - 2, 0);
-            if let Some(job) = (*pd).job {
-                job_resize(job, (*pd).sx - 2, (*pd).sy - 2);
+                job_resize(job, sx, sy);
             }
         }
     }
@@ -421,15 +388,11 @@ pub unsafe fn popup_menu_done(_choice: u32, key: key_code, data: *mut c_void) {
                 }
             }
             b'F' => {
-                (*pd).sx = (*c).tty.state.sx;
-                (*pd).sy = (*c).tty.state.sy;
-                (*pd).px = 0;
-                (*pd).py = 0;
+                (*pd).geo.fill((*c).tty.state.sx, (*c).tty.state.sy);
                 server_redraw_client(c);
             }
             b'C' => {
-                (*pd).px = (*c).tty.state.sx / 2 - (*pd).sx / 2;
-                (*pd).py = (*c).tty.state.sy / 2 - (*pd).sy / 2;
+                (*pd).geo.centre((*c).tty.state.sx, (*c).tty.state.sy);
                 server_redraw_client(c);
             }
             b'h' => popup_make_pane(pd, layout_type::LAYOUT_LEFTRIGHT),
@@ -440,68 +403,22 @@ pub unsafe fn popup_menu_done(_choice: u32, key: key_code, data: *mut c_void) {
     }
 }
 
+/// Moves or sizes the popup while a drag is on, or ends the drag when
+/// the button is up.
+///
+/// # Safety
+/// `c` must be a valid client, `pd` a valid popup on it and `m` a valid
+/// mouse event.
 pub unsafe fn popup_handle_drag(c: *mut client, pd: *mut popup_data, m: *mut mouse_event) {
     unsafe {
-        let px: u32;
-        let py: u32;
-
-        if !MOUSE_DRAG((*m).b) {
-            (*pd).dragging = dragging_state::Off;
-        } else if (*pd).dragging == dragging_state::Move {
-            if (*m).x < (*pd).dx {
-                px = 0;
-            } else if (*m).x - (*pd).dx + (*pd).sx > (*c).tty.state.sx {
-                px = (*c).tty.state.sx - (*pd).sx;
-            } else {
-                px = (*m).x - (*pd).dx;
+        let (tsx, tsy) = ((*c).tty.state.sx, (*c).tty.state.sy);
+        match (*pd).geo.drag((*m).x, (*m).y, MOUSE_DRAG((*m).b), tsx, tsy) {
+            DragOutcome::Nothing | DragOutcome::Stopped => (),
+            DragOutcome::Moved => server_redraw_client(c),
+            DragOutcome::Resized => {
+                popup_resize_screen(pd);
+                server_redraw_client(c);
             }
-            if (*m).y < (*pd).dy {
-                py = 0;
-            } else if (*m).y - (*pd).dy + (*pd).sy > (*c).tty.state.sy {
-                py = (*c).tty.state.sy - (*pd).sy;
-            } else {
-                py = (*m).y - (*pd).dy;
-            }
-            (*pd).px = px;
-            (*pd).py = py;
-            (*pd).dx = (*m).x - (*pd).px;
-            (*pd).dy = (*m).y - (*pd).py;
-            (*pd).ppx = px;
-            (*pd).ppy = py;
-            server_redraw_client(c);
-        } else if (*pd).dragging == dragging_state::Size {
-            if (*pd).border_lines == box_lines::BOX_LINES_NONE {
-                if (*m).x < (*pd).px + 1 {
-                    return;
-                }
-                if (*m).y < (*pd).py + 1 {
-                    return;
-                }
-            } else {
-                if (*m).x < (*pd).px + 3 {
-                    return;
-                }
-                if (*m).y < (*pd).py + 3 {
-                    return;
-                }
-            }
-            (*pd).sx = (*m).x - (*pd).px;
-            (*pd).sy = (*m).y - (*pd).py;
-            (*pd).psx = (*pd).sx;
-            (*pd).psy = (*pd).sy;
-
-            if (*pd).border_lines == box_lines::BOX_LINES_NONE {
-                screen_resize(&raw mut (*pd).s, (*pd).sx, (*pd).sy, 0);
-                if let Some(job) = (*pd).job {
-                    job_resize(job, (*pd).sx, (*pd).sy);
-                }
-            } else {
-                screen_resize(&raw mut (*pd).s, (*pd).sx - 2, (*pd).sy - 2, 0);
-                if let Some(job) = (*pd).job {
-                    job_resize(job, (*pd).sx - 2, (*pd).sy - 2);
-                }
-            }
-            server_redraw_client(c);
         }
     }
 }
@@ -521,16 +438,6 @@ pub unsafe fn popup_key_cb(c: *mut client, pd: *mut popup_data, event: *mut key_
         // runs the menu code.
         'out: {
             'menu: {
-                #[repr(i32)]
-                #[derive(Copy, Clone, Eq, PartialEq)]
-                enum Border {
-                    None,
-                    Left,
-                    Right,
-                    Top,
-                    Bottom,
-                }
-                let mut border = Border::None;
 
                 if !(*pd).md.is_null() {
                     if menu_key_cb(c, (*pd).md, event) == 1 {
@@ -544,31 +451,17 @@ pub unsafe fn popup_key_cb(c: *mut client, pd: *mut popup_data, event: *mut key_
                     return 0;
                 }
                 if KEYC_IS_MOUSE((*event).key) {
-                    if (*pd).dragging != dragging_state::Off {
+                    if (*pd).geo.dragging != Dragging::Off {
                         popup_handle_drag(c, pd, m);
                         break 'out;
                     }
-                    if (*m).x < (*pd).px
-                        || (*m).x > (*pd).px + (*pd).sx - 1
-                        || (*m).y < (*pd).py
-                        || (*m).y > (*pd).py + (*pd).sy - 1
-                    {
+                    if !(*pd).geo.contains((*m).x, (*m).y) {
                         if MOUSE_BUTTONS((*m).b) == MOUSE_BUTTON_3 {
                             break 'menu;
                         }
                         return 0;
                     }
-                    if (*pd).border_lines != box_lines::BOX_LINES_NONE {
-                        if (*m).x == (*pd).px {
-                            border = Border::Left;
-                        } else if (*m).x == (*pd).px + (*pd).sx - 1 {
-                            border = Border::Right;
-                        } else if (*m).y == (*pd).py {
-                            border = Border::Top;
-                        } else if (*m).y == (*pd).py + (*pd).sy - 1 {
-                            border = Border::Bottom;
-                        }
-                    }
+                    let border = (*pd).geo.border_at((*m).x, (*m).y);
                     if ((*m).b & MOUSE_MASK_MODIFIERS) == 0
                         && MOUSE_BUTTONS((*m).b) == MOUSE_BUTTON_3
                         && (border == Border::Left || border == Border::Top)
@@ -581,13 +474,12 @@ pub unsafe fn popup_key_cb(c: *mut client, pd: *mut popup_data, event: *mut key_
                         if !MOUSE_DRAG((*m).b) {
                             break 'out;
                         }
-                        if MOUSE_BUTTONS((*m).lb) == MOUSE_BUTTON_1 {
-                            (*pd).dragging = dragging_state::Move;
-                        } else if MOUSE_BUTTONS((*m).lb) == MOUSE_BUTTON_3 {
-                            (*pd).dragging = dragging_state::Size;
-                        }
-                        (*pd).dx = (*m).lx - (*pd).px;
-                        (*pd).dy = (*m).ly - (*pd).py;
+                        let kind = match MOUSE_BUTTONS((*m).lb) {
+                            MOUSE_BUTTON_1 => Dragging::Move,
+                            MOUSE_BUTTON_3 => Dragging::Size,
+                            _ => (*pd).geo.dragging,
+                        };
+                        (*pd).geo.start_drag(kind, (*m).lx, (*m).ly);
                         break 'out;
                     }
                 }
@@ -602,11 +494,8 @@ pub unsafe fn popup_key_cb(c: *mut client, pd: *mut popup_data, event: *mut key_
                 if let Some(job) = (*pd).job {
                     if KEYC_IS_MOUSE((*event).key) {
                         // Must be inside, checked already.
-                        let (px, py) = if (*pd).border_lines == box_lines::BOX_LINES_NONE {
-                            ((*m).x - (*pd).px, (*m).y - (*pd).py)
-                        } else {
-                            ((*m).x - (*pd).px - 1, (*m).y - (*pd).py - 1)
-                        };
+                        let (ox, oy) = (*pd).geo.origin();
+                        let (px, py) = ((*m).x - ox, (*m).y - oy);
                         let Some(buf) = input_key_get_mouse(&raw mut (*pd).s, m, px, py) else {
                             return 0;
                         };
@@ -812,15 +701,7 @@ pub unsafe fn popup_display(
         }
         (*pd).defaults.attr = GridAttr::empty();
 
-        (*pd).px = px;
-        (*pd).py = py;
-        (*pd).sx = sx;
-        (*pd).sy = sy;
-
-        (*pd).ppx = px;
-        (*pd).ppy = py;
-        (*pd).psx = sx;
-        (*pd).psy = sy;
+        (*pd).geo = PopupGeometry::new(px, py, sx, sy, lines != box_lines::BOX_LINES_NONE);
 
         (*pd).job = job_run(
             shellcmd,
