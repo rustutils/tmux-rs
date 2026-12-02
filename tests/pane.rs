@@ -466,9 +466,10 @@ fn output_of_exited_pane_is_read_to_the_end() {
         std::thread::sleep(Duration::from_millis(50));
     }
     // tmux 3.8 loses the end of the output now and then under load: it
-    // checks for unread data with FIONREAD on the pty, but output that
-    // libevent already read and has not handled yet is freed with the
-    // pane's bufferevent. tmux-rs reads to the end, so only check it.
+    // checks for unread data with FIONREAD on the pty, which does not
+    // count what the kernel has not delivered to the pty's other end
+    // yet. tmux-rs polls first, which delivers it, so only check it.
+    // (Without the poll this failed 6 times in 600 runs, 48 at once.)
     if !harness::server_is_tmux_rs() {
         return;
     }

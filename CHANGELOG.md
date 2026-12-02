@@ -107,6 +107,10 @@
 
 ### Fixed
 
+- The end of a program's output could be lost when it exited on a busy
+  machine: the server asked how much output was waiting before the kernel
+  had delivered all of it, and closed the pane. It now makes the kernel
+  deliver it first.
 - An empty colour answer from the terminal that ends in a BEL (`ESC ] 10 ;
   BEL`) stopped the server with a panic.
 - An empty `user-keys` entry (`set -s user-keys[0] ''`) stopped the server

@@ -670,6 +670,18 @@ pub unsafe fn window_pane_destroy_ready(wp: &window_pane) -> bool {
         if wp.pipe_fd != -1 && !wp.pipe_output.is_empty() {
             return false;
         }
+        // What the program wrote last may still be on its way through
+        // the kernel to our end of the pty, and FIONREAD does not count
+        // it then. A poll makes the kernel deliver it first (as a read
+        // does), so ask that way before trusting the count.
+        let mut pfd = libc::pollfd {
+            fd: wp.fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        if libc::poll(&raw mut pfd, 1, 0) > 0 && (pfd.revents & libc::POLLIN) != 0 {
+            return false;
+        }
         if ioctl(wp.fd, FIONREAD, &raw mut n) != -1 && n > 0 {
             return false;
         }
