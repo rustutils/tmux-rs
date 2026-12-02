@@ -451,9 +451,7 @@ macro_rules! tab_screens_like_3_8 {
 
 tab_screens_like_3_8! {
     tabs_after_a_redraw_like_3_8 => &[],
-    #[ignore = "tabs as cells (run 27)"]
     tabs_in_a_split_like_3_8 => &[SPLIT_H],
-    #[ignore = "tabs as cells (run 27)"]
     tabs_under_a_selection_like_3_8 => &[
         &["set", "-g", "mode-style", "bg=yellow,fg=black"],
         &["copy-mode"],
@@ -1507,8 +1505,8 @@ fn bytes_match_base_build() {
 /// whose input usually arrives in one read (the long text case does
 /// not, and 3.8 does not even agree with itself there). The others
 /// differ in ways not ported yet: popups and menus with their own
-/// styles, a tab as one cell, copy mode's drawing, and what follows
-/// from 3.8's theme colours.
+/// styles, copy mode's drawing, and what follows from 3.8's theme
+/// colours.
 fn bytes_like_3_8(name: &str) {
     let case = byte_cases()
         .into_iter()
@@ -1567,6 +1565,13 @@ like_3_8! {
     bytes_of_moves_under_a_popup_like_3_8 => "under-popup-moves",
     bytes_of_wide_characters_under_a_popup_like_3_8 => "under-popup-wide",
     bytes_of_moves_in_a_split_under_a_popup_like_3_8 => "split-under-popup-moves",
+    bytes_of_tabs_like_3_8 => "tabs",
+    bytes_of_tabs_in_a_split_like_3_8 => "split-tabs",
+    bytes_of_tabs_in_an_inactive_pane_like_3_8 => "inactive-tabs",
+    bytes_of_tabs_in_a_bigger_window_like_3_8 => "bigger-tabs",
+    bytes_of_tabs_under_synchronized_output_like_3_8 => "tabs-sync",
+    bytes_of_a_redraw_with_tabs_like_3_8 => "tabs-redraw",
+    bytes_of_a_redraw_with_tabs_in_a_split_like_3_8 => "split-tabs-redraw",
     bytes_of_a_redraw_like_3_8 => "redraw",
     bytes_of_a_redraw_in_a_bigger_window_like_3_8 => "bigger-redraw",
     bytes_of_broken_wide_characters_like_3_8 => "overwrite",

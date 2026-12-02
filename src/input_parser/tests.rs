@@ -381,6 +381,91 @@ fn tab_moves_to_next_stop() {
     assert_eq!(p.cursor(), (9, 0));
 }
 
+#[test]
+fn a_tab_over_empty_cells_is_one_cell() {
+    let mut p = Term::new(80, 24);
+    p.feed(b"a\tb");
+    let tab = p.cell(1, 0);
+    assert!(tab.is_tab());
+    assert_eq!((tab.data.width, tab.data.size), (7, 7));
+    for x in 2..8 {
+        assert!(p.cell(x, 0).flags.intersects(tmux_grid::GridFlag::PADDING), "column {x}");
+    }
+    assert_eq!(p.cell(8, 0).data.data[0], b'b');
+    assert!(!p.cell(0, 0).is_tab());
+}
+
+#[test]
+fn a_tab_over_text_moves_the_cursor() {
+    let mut p = Term::new(80, 24);
+    p.feed(b"abcdefghijkl\r\tX");
+    assert_eq!(p.cursor(), (9, 0));
+    assert_eq!(p.line(0), "abcdefghXjkl");
+    assert!(!p.cell(0, 0).is_tab());
+    // Over spaces of two kinds too.
+    p.feed(b"\r\n\x1b[41m    \x1b[0m\r\tY");
+    assert!(!p.cell(0, 1).is_tab());
+    assert_eq!(p.cursor(), (9, 1));
+    // And over a tab that is already there.
+    p.feed(b"\r\n\tZ\r\tW");
+    assert!(p.cell(0, 2).is_tab());
+    assert_eq!(p.cell(8, 2).data.data[0], b'W');
+}
+
+#[test]
+fn a_tab_takes_the_style_of_the_cells_it_covers() {
+    let mut p = Term::new(80, 24);
+    // Cleared with a red background, then a tab in bold: the cell is
+    // red and not bold.
+    p.feed(b"\x1b[41m\x1b[K\x1b[0;1m\t");
+    let tab = p.cell(0, 0);
+    assert!(tab.is_tab());
+    assert_eq!(tab.bg, 1);
+    assert!(tab.attr.is_empty());
+    assert_eq!(p.cursor(), (8, 0));
+}
+
+#[test]
+fn a_tab_too_wide_for_a_cell_moves_the_cursor() {
+    let mut p = Term::new(80, 24);
+    // No tab stops: the tab goes to the last column.
+    p.feed(b"\x1b[3g\t");
+    assert!(!p.cell(0, 0).is_tab());
+    assert_eq!(p.cursor(), (79, 0));
+    // A stop 21 columns away is the widest tab that is a cell here.
+    p.feed(b"\r\n\x1b[22G\x1bH\r\t");
+    assert!(p.cell(0, 1).is_tab());
+    assert_eq!(p.cell(0, 1).data.width, 21);
+    p.feed(b"\r\n\x1b[3g\x1b[23G\x1bH\r\t");
+    assert!(!p.cell(0, 2).is_tab());
+    assert_eq!(p.cursor(), (22, 2));
+}
+
+#[test]
+fn text_over_a_tab_leaves_spaces() {
+    let mut p = Term::new(80, 24);
+    p.feed(b"\tZ\x1b[4GA");
+    assert!(!p.cell(0, 0).is_tab());
+    for x in [0, 1, 2, 4, 5, 6, 7] {
+        let gc = p.cell(x, 0);
+        assert!(!gc.flags.intersects(tmux_grid::GridFlag::PADDING), "column {x}");
+        assert_eq!(gc.data.data[0], b' ', "column {x}");
+    }
+    assert_eq!(p.line(0), "   A    Z");
+}
+
+#[test]
+fn a_tab_at_the_last_column_does_nothing() {
+    let mut p = Term::new(20, 2);
+    p.feed(b"\x1b[20G\t");
+    assert_eq!(p.cursor(), (19, 0));
+    // One before it, the tab is one column wide and still a tab.
+    p.feed(b"\r\x1b[19G\t");
+    assert_eq!(p.cursor(), (19, 0));
+    assert!(p.cell(18, 0).is_tab());
+    assert_eq!(p.cell(18, 0).data.width, 1);
+}
+
 // ---- CSI cursor movement ----
 
 #[test]

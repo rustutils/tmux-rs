@@ -544,9 +544,7 @@ fn copy_mode_emacs_word_navigation() {
     );
 
     // next-word-end wraps around indented line breaks. The line is
-    // indented with a tab. tmux 3.8 copies it as a tab, older tmux and
-    // tmux-rs as spaces. This test is about navigation, so compare with
-    // tabs expanded. copy_mode_keeps_tabs checks the tab itself.
+    // indented with a tab, which is copied as a tab.
     x("next-word");
     x("next-word");
     x("next-word");
@@ -554,7 +552,7 @@ fn copy_mode_emacs_word_navigation() {
     x("next-word-end");
     x("next-word-end");
     x("copy-selection");
-    assert_eq!(buf().replace('\t', "        "), "words\n        Indented");
+    assert_eq!(buf(), "words\n\tIndented");
 
     // next-word wraps around un-indented line breaks.
     x("next-word");
@@ -1250,7 +1248,6 @@ fn search_backward_positions_cursor_vi() {
 /// tmux 3.8 keeps tabs in the grid, so copying a line with a tab gives the
 /// tab back instead of spaces.
 #[test]
-#[ignore = "tabs kept as tabs is a 3.8 copy mode addition (upstream fdbc6cde and follow-ups, Track 3: copy mode additions)"]
 fn copy_mode_keeps_tabs() {
     let mut tmux = TmuxTestHarness::new();
     tmux.new_session()

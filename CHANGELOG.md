@@ -24,6 +24,19 @@
   numbered border lines show the pane's number on the border of a single
   pane. Borders follow the window's active pane.
 
+- A tab that a program writes over empty cells is kept as a tab, as in 3.8.
+  Copy mode copies it as a tab and no longer as spaces, `capture-pane` prints
+  a tab, a search for a tab in copy mode finds it, and `#{mouse_line}` and
+  `#{copy_cursor_line}` have it. A tab over text still only moves the cursor.
+  Tabs wider than 21 columns, which only happen with tab stops cleared, are
+  still spaces (3.8 keeps them up to 32 columns).
+- Word motions in copy mode treat tabs and Unicode whitespace (a no-break
+  space, an ideographic space and others) as blank, and step over a tab as
+  one character.
+- `#{copy_cursor_word}` and `#{copy_cursor_line}` are read from the pane's
+  contents. They no longer contain the position text copy mode draws at the
+  top right.
+
 ### Fixed
 
 - `select-line` in copy mode selected two lines: the line the cursor is on

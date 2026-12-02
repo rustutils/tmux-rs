@@ -687,20 +687,52 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         self.set_cursor(Some(0), None);
     }
 
-    /// Horizontal tab: to the next tab stop, or the last column. Moves
-    /// the cursor without the offset timer, as input.c does.
+    /// A tab (HT): to the next tab stop, or the last column when there
+    /// is none. When every cell on the way is a space that looks like
+    /// the first, the tab is written as one cell that knows its width
+    /// (and padding after it), so that it can be copied as a tab. Over
+    /// anything else, and when the tab is wider than a cell's data, only
+    /// the cursor moves. This is 3.8's handler in input.c.
     pub fn tab(&mut self) {
         let sx = self.sx();
-        while self.s.cx < sx - 1 {
-            self.s.cx += 1;
+        // Don't tab beyond the end of the line.
+        let start = self.s.cx;
+        if start >= sx - 1 {
+            return;
+        }
+
+        let cy = self.s.cy;
+        let first = self.s.grid.view_get_cell(start, cy);
+        let mut has_content = false;
+        let mut cx = start;
+        loop {
+            if !has_content {
+                let gc = self.s.grid.view_get_cell(cx, cy);
+                if gc.data.size != 1
+                    || gc.data.data[0] != b' '
+                    || !tmux_grid::grid_cells_look_equal(&gc, &first)
+                {
+                    has_content = true;
+                }
+            }
+            cx += 1;
             let stop = self
                 .s
                 .tabs
                 .as_ref()
-                .is_some_and(|tabs| tabs.borrow().bit_test(self.s.cx));
-            if stop {
+                .is_some_and(|tabs| tabs.borrow().bit_test(cx));
+            if stop || cx >= sx - 1 {
                 break;
             }
+        }
+
+        let width = cx - start;
+        if has_content || width as usize > first.data.data.len() {
+            self.s.cx = cx;
+        } else {
+            let mut gc = first;
+            gc.set_tab(width);
+            self.collect_add(&gc);
         }
     }
 
@@ -1452,6 +1484,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         if gc.data.width != 1
             || gc.data.size != 1
             || gc.data.data[0] >= 0x7f
+            || gc.flags.intersects(GridFlag::TAB)
             || gc.attr.intersects(GridAttr::GRID_ATTR_CHARSET)
             || !self.mode(mode_flag::MODE_WRAP)
             || self.mode(mode_flag::MODE_INSERT)
