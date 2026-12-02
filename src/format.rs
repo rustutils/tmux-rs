@@ -964,7 +964,7 @@ pub unsafe fn format_cb_client_flags(ft: &format_tree) -> format_table_type {
 pub unsafe fn format_cb_client_height(ft: &format_tree) -> format_table_type {
     unsafe {
         if !ft.c.is_null() && (*ft.c).tty.flags.intersects(tty_flags::TTY_STARTED) {
-            return format!("{}", (*ft.c).tty.sy).into();
+            return format!("{}", (*ft.c).tty.state.sy).into();
         }
         format_table_type::None
     }
@@ -1123,7 +1123,7 @@ pub unsafe fn format_cb_client_utf8(ft: &format_tree) -> format_table_type {
 pub unsafe fn format_cb_client_width(ft: &format_tree) -> format_table_type {
     unsafe {
         if !ft.c.is_null() {
-            return format!("{}", (*ft.c).tty.sx).into();
+            return format!("{}", (*ft.c).tty.state.sx).into();
         }
         format_table_type::None
     }

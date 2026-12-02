@@ -239,8 +239,8 @@ pub unsafe fn server_client_create(fd: i32) -> *mut client {
         (*c).windows = BTreeMap::new();
         (*c).files = BTreeMap::new();
 
-        (*c).tty.sx = 80;
-        (*c).tty.sy = 24;
+        (*c).tty.state.sx = 80;
+        (*c).tty.state.sy = 24;
 
         status_init(c);
         (*c).flags |= client_flag::FOCUSED;
@@ -408,8 +408,8 @@ unsafe fn server_client_fire_session_changed(c: *mut client, old: *mut session) 
 unsafe fn server_client_fire_resized(c: *mut client, old_sx: u32, old_sy: u32) {
     unsafe {
         let mut payload = crate::events::payload_for_client(c);
-        payload.set_uint("width", (*c).tty.sx);
-        payload.set_uint("height", (*c).tty.sy);
+        payload.set_uint("width", (*c).tty.state.sx);
+        payload.set_uint("height", (*c).tty.state.sy);
         payload.set_uint("old_width", old_sx);
         payload.set_uint("old_height", old_sy);
         crate::events::events_fire("client-resized", payload, null_mut());
@@ -2658,7 +2658,7 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
             // The pane holds its output back (synchronized output):
             // leave the cursor where and how the terminal has it.
             mode &= !CURSOR_MODES;
-            mode |= (*tty).mode & CURSOR_MODES;
+            mode |= (*tty).state.mode & CURSOR_MODES;
             s = null_mut();
         } else {
             // log_debug!("%s: cursor to %u,%u", __func__, cx, cy);
@@ -2896,7 +2896,7 @@ pub unsafe fn server_client_check_redraw(c: *mut client) {
         let tty = &raw mut (*c).tty;
         let w = winlink_window((*client_get_session(c)).curw_id());
 
-        let mode = (*tty).mode;
+        let mode = (*tty).state.mode;
         let mut client_flags: client_flag = client_flag::empty();
 
         if (*c)
@@ -3085,7 +3085,7 @@ unsafe fn server_client_dispatch_message(c: *mut client, imsg: *mut imsg) -> i32
                 }
 
                 if !(*c).flags.intersects(client_flag::CONTROL) {
-                    let (old_sx, old_sy) = ((*c).tty.sx, (*c).tty.sy);
+                    let (old_sx, old_sy) = ((*c).tty.state.sx, (*c).tty.state.sy);
                     server_client_update_latest(c);
                     tty_resize(&raw mut (*c).tty);
                     tty_repeat_requests(&raw mut (*c).tty);

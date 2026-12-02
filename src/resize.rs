@@ -205,8 +205,8 @@ pub unsafe fn clients_calculate_size(
                     cx = (*cw).sx;
                     cy = (*cw).sy;
                 } else {
-                    cx = (*loop_).tty.sx;
-                    cy = (*loop_).tty.sy - status_line_size(loop_);
+                    cx = (*loop_).tty.state.sx;
+                    cy = (*loop_).tty.state.sy - status_line_size(loop_);
                 }
 
                 // If it is larger or smaller than the best so far, update the
@@ -364,8 +364,8 @@ pub unsafe fn default_window_size(
                 && !c.is_null()
                 && ignore_client_size(c) == 0
             {
-                *sx = (*c).tty.sx;
-                *sy = (*c).tty.sy - status_line_size(c);
+                *sx = (*c).tty.state.sx;
+                *sy = (*c).tty.state.sy - status_line_size(c);
                 *xpixel = (*c).tty.xpixel;
                 *ypixel = (*c).tty.ypixel;
                 log_debug!("{}: using {}x{} from {}", __func__, *sx, *sy, _s((*c).name));
@@ -535,7 +535,7 @@ pub unsafe fn recalculate_sizes_now(now: i32) {
             if ignore_client_size(c) != 0 {
                 continue;
             }
-            if (*c).tty.sy <= (*s).statuslines || ((*c).flags.intersects(client_flag::CONTROL)) {
+            if (*c).tty.state.sy <= (*s).statuslines || ((*c).flags.intersects(client_flag::CONTROL)) {
                 (*c).flags |= client_flag::STATUSOFF;
             } else {
                 (*c).flags &= !client_flag::STATUSOFF;

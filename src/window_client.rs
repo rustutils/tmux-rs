@@ -124,9 +124,9 @@ pub unsafe fn window_client_build(
 
                     (*cb)
                         .tty
-                        .sx
-                        .cmp(&(*ca).tty.sx)
-                        .then_with(|| (*cb).tty.sy.cmp(&(*ca).tty.sy))
+                        .state.sx
+                        .cmp(&(*ca).tty.state.sx)
+                        .then_with(|| (*cb).tty.state.sy.cmp(&(*ca).tty.state.sy))
                         .then_with(|| i32_to_ordering(strcmp((*ca).name, (*cb).name)))
                         .maybe_reverse((*sort_crit).reversed)
                 });

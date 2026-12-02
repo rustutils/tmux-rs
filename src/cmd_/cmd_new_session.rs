@@ -237,7 +237,7 @@ unsafe fn cmd_new_session_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
             dsx = if args_has(args, 'x') {
                 tmp = args_get_(args, 'x');
                 if streq_(tmp, "-") {
-                    if !c.is_null() { (*c).tty.sx } else { 80 }
+                    if !c.is_null() { (*c).tty.state.sx } else { 80 }
                 } else {
                     let Ok(dsx_) = strtonum(tmp, 1, u16::MAX) else {
                         cmdq_error!(item, "width {}", _s(errstr));
@@ -252,7 +252,7 @@ unsafe fn cmd_new_session_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
             dsy = if args_has(args, 'y') {
                 tmp = args_get_(args, 'y');
                 if streq_(tmp, "-") {
-                    if !c.is_null() { (*c).tty.sy } else { 24 }
+                    if !c.is_null() { (*c).tty.state.sy } else { 24 }
                 } else {
                     let Ok(dsy_) = strtonum(tmp, 1, u16::MAX) else {
                         cmdq_error!(item, "height {}", _s(errstr));
@@ -268,8 +268,8 @@ unsafe fn cmd_new_session_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
             // sy = 0;
             // Find new session size.
             if !detached && !is_control {
-                sx = (*c).tty.sx;
-                sy = (*c).tty.sy;
+                sx = (*c).tty.state.sx;
+                sy = (*c).tty.state.sy;
                 if sy > 0 && options_get_number___::<i64>(&*GLOBAL_S_OPTIONS, "status") != 0 {
                     sy -= 1;
                 }

@@ -106,7 +106,7 @@ unsafe fn cmd_display_menu_get_position(
         // bottom-left position.
 
         // If the popup is too big, stop now.
-        if w > (*tty).sx || h > (*tty).sy {
+        if w > (*tty).state.sx || h > (*tty).state.sy {
             return 0;
         }
 
@@ -155,7 +155,7 @@ unsafe fn cmd_display_menu_get_position(
                         ft,
                         "popup_window_status_line_y",
                         "{}",
-                        (*tty).sy - lines + line,
+                        (*tty).state.sy - lines + line,
                     );
                 }
             }
@@ -163,7 +163,7 @@ unsafe fn cmd_display_menu_get_position(
             if position == 0 {
                 format_add!(ft, "popup_status_line_y", "{}", lines + h,);
             } else {
-                format_add!(ft, "popup_status_line_y", "{}", (*tty).sy - lines,);
+                format_add!(ft, "popup_status_line_y", "{}", (*tty).state.sy - lines,);
             }
         } else {
             top = 0;
@@ -174,15 +174,15 @@ unsafe fn cmd_display_menu_get_position(
         format_add!(ft, "popup_height", "{h}");
 
         // Position so popup is in the centre.
-        let mut n: c_long = ((*tty).sx - 1) as c_long / 2 - w as c_long / 2;
+        let mut n: c_long = ((*tty).state.sx - 1) as c_long / 2 - w as c_long / 2;
         if n < 0 {
             format_add!(ft, "popup_centre_x", "0");
         } else {
             format_add!(ft, "popup_centre_x", "{n}");
         }
-        n = (((*tty).sy - 1) / 2 + h / 2) as i64;
-        if n >= (*tty).sy as i64 {
-            format_add!(ft, "popup_centre_y", "{}", (*tty).sy - h,);
+        n = (((*tty).state.sy - 1) / 2 + h / 2) as i64;
+        if n >= (*tty).state.sy as i64 {
+            format_add!(ft, "popup_centre_y", "{}", (*tty).state.sy - h,);
         } else {
             format_add!(ft, "popup_centre_y", "{n}");
         }
@@ -196,14 +196,14 @@ unsafe fn cmd_display_menu_get_position(
                 format_add!(ft, "popup_mouse_centre_x", "{n}");
             }
             n = ((*event).m.y - h / 2) as i64;
-            if n + h as c_long >= (*tty).sy as i64 {
-                format_add!(ft, "popup_mouse_centre_y", "{}", (*tty).sy - h,);
+            if n + h as c_long >= (*tty).state.sy as i64 {
+                format_add!(ft, "popup_mouse_centre_y", "{}", (*tty).state.sy - h,);
             } else {
                 format_add!(ft, "popup_mouse_centre_y", "{n}");
             }
             n = (*event).m.y as c_long + h as c_long;
-            if n >= (*tty).sy as c_long {
-                format_add!(ft, "popup_mouse_top", "{}", (*tty).sy - 1,);
+            if n >= (*tty).state.sy as c_long {
+                format_add!(ft, "popup_mouse_top", "{}", (*tty).state.sy - 1,);
             } else {
                 format_add!(ft, "popup_mouse_top", "{n}");
             }
@@ -224,8 +224,8 @@ unsafe fn cmd_display_menu_get_position(
             &raw mut sy,
         );
         n = top as i64 + (*wp).yoff as i64 - oy as i64 + h as i64;
-        if n >= (*tty).sy as i64 {
-            format_add!(ft, "popup_pane_top", "{}", (*tty).sy - h,);
+        if n >= (*tty).state.sy as i64 {
+            format_add!(ft, "popup_pane_top", "{}", (*tty).state.sy - h,);
         } else {
             format_add!(ft, "popup_pane_top", "{n}");
         }
@@ -258,8 +258,8 @@ unsafe fn cmd_display_menu_get_position(
         }
         let p = format_expand(ft, xp);
         n = strtol(p, null_mut(), 10);
-        if n + w as i64 >= (*tty).sx as i64 {
-            n = (*tty).sx as i64 - w as i64;
+        if n + w as i64 >= (*tty).state.sx as i64 {
+            n = (*tty).state.sx as i64 - w as i64;
         } else if n < 0 {
             n = 0;
         }
@@ -294,8 +294,8 @@ unsafe fn cmd_display_menu_get_position(
         } else {
             n -= h as i64;
         }
-        if n + h as i64 >= (*tty).sy as i64 {
-            n = (*tty).sy as i64 - h as i64;
+        if n + h as i64 >= (*tty).state.sy as i64 {
+            n = (*tty).state.sy as i64 - h as i64;
         } else if n < 0 {
             n = 0;
         }
@@ -480,9 +480,9 @@ unsafe fn cmd_display_popup_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
             return cmd_retval::CMD_RETURN_NORMAL;
         }
 
-        let mut h: u32 = (*tty).sy / 2;
+        let mut h: u32 = (*tty).state.sy / 2;
         if args_has(args, 'h') {
-            h = match args_percentage(args, b'h', 1, (*tty).sy as i64, (*tty).sy as i64) {
+            h = match args_percentage(args, b'h', 1, (*tty).state.sy as i64, (*tty).state.sy as i64) {
                 Ok(v) => v as u32,
                 Err(cause) => {
                     cmdq_error!(item, "height {}", cause);
@@ -491,9 +491,9 @@ unsafe fn cmd_display_popup_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
             };
         }
 
-        let mut w = (*tty).sx / 2;
+        let mut w = (*tty).state.sx / 2;
         if args_has(args, 'w') {
-            w = match args_percentage(args, b'w', 1, (*tty).sx as i64, (*tty).sx as i64) {
+            w = match args_percentage(args, b'w', 1, (*tty).state.sx as i64, (*tty).state.sx as i64) {
                 Ok(v) => v as u32,
                 Err(cause) => {
                     cmdq_error!(item, "width {}", cause);
@@ -502,11 +502,11 @@ unsafe fn cmd_display_popup_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
             };
         }
 
-        if w > (*tty).sx {
-            w = (*tty).sx;
+        if w > (*tty).state.sx {
+            w = (*tty).state.sx;
         }
-        if h > (*tty).sy {
-            h = (*tty).sy;
+        if h > (*tty).state.sy {
+            h = (*tty).state.sy;
         }
         if cmd_display_menu_get_position(tc, item, args, &raw mut px, &raw mut py, w, h) == 0 {
             return cmd_retval::CMD_RETURN_NORMAL;

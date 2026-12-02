@@ -1936,10 +1936,10 @@ pub unsafe fn window_get_bg_client(wp: *mut window_pane) -> i32 {
             if client_get_session(loop_).is_null() || !session_has(client_get_session(loop_), &*w) {
                 continue;
             }
-            if (*loop_).tty.bg == -1 {
+            if (*loop_).tty.state.bg == -1 {
                 continue;
             }
-            return (*loop_).tty.bg;
+            return (*loop_).tty.state.bg;
         }
         -1
     }
@@ -1973,10 +1973,10 @@ pub unsafe fn window_pane_get_fg(wp: *mut window_pane) -> i32 {
             if client_get_session(loop_).is_null() || !session_has(client_get_session(loop_), &*w) {
                 continue;
             }
-            if (*loop_).tty.fg == -1 {
+            if (*loop_).tty.state.fg == -1 {
                 continue;
             }
-            return (*loop_).tty.fg;
+            return (*loop_).tty.state.fg;
         }
 
         -1

@@ -101,7 +101,7 @@ pub unsafe fn status_at_line(c: *mut client) -> i32 {
         if (*s).statusat != 1 {
             return (*s).statusat;
         }
-        (*c).tty.sy as i32 - status_line_size(c) as i32
+        (*c).tty.state.sy as i32 - status_line_size(c) as i32
     }
 }
 
@@ -143,7 +143,7 @@ unsafe fn status_prompt_line_at(c: *mut client) -> u32 {
 /// `c` must be a valid client with a session.
 pub unsafe fn status_prompt_screen_line(c: *mut client) -> u32 {
     unsafe {
-        let sy = (*c).tty.sy;
+        let sy = (*c).tty.state.sy;
         if options_get_number_((*client_get_session(c)).options, "status-position") == 0 {
             return status_prompt_line_at(c);
         }
@@ -176,7 +176,7 @@ unsafe fn status_push_screen(c: *mut client) {
 
         if (*sl).active == &raw mut (*sl).screen {
             (*sl).active = Box::into_raw(Box::<screen>::new_uninit()).cast::<screen>();
-            screen_init((*sl).active, (*c).tty.sx, status_line_size(c), 0);
+            screen_init((*sl).active, (*c).tty.state.sx, status_line_size(c), 0);
         }
         (*sl).references += 1;
     }
@@ -206,7 +206,7 @@ pub unsafe fn status_init(c: *mut client) {
             std::ptr::write(&raw mut (*sl).entries[i].ranges, Vec::new());
         }
 
-        screen_init(&raw mut (*sl).screen, (*c).tty.sx, 1, 0);
+        screen_init(&raw mut (*sl).screen, (*c).tty.state.sx, 1, 0);
         (*sl).active = &raw mut (*sl).screen;
     }
 }
@@ -243,7 +243,7 @@ pub unsafe fn status_redraw(c: *mut client) -> i32 {
 
         // u_int lines, i, n;
 
-        let width = (*c).tty.sx;
+        let width = (*c).tty.state.sx;
 
         let mut force = false;
         let mut changed = false;
@@ -264,7 +264,7 @@ pub unsafe fn status_redraw(c: *mut client) -> i32 {
 
         // No status line?
         let lines = status_line_size(c);
-        if (*c).tty.sy == 0 || lines == 0 {
+        if (*c).tty.state.sy == 0 || lines == 0 {
             return 1;
         }
 
@@ -451,7 +451,7 @@ pub unsafe fn status_message_redraw(c: *mut client) -> i32 {
         let mut gc: GridCell = zeroed();
         // struct format_tree *ft;
 
-        if (*c).tty.sx == 0 || (*c).tty.sy == 0 {
+        if (*c).tty.state.sx == 0 || (*c).tty.state.sy == 0 {
             return 0;
         }
         // Snapshot the old Grid before reinit overwrites it.
@@ -461,7 +461,7 @@ pub unsafe fn status_message_redraw(c: *mut client) -> i32 {
         if lines <= 1 {
             lines = 1;
         }
-        screen_init((*sl).active, (*c).tty.sx, lines, 0);
+        screen_init((*sl).active, (*c).tty.state.sx, lines, 0);
 
         let mut messageline = status_prompt_line_at(c);
         if messageline > lines - 1 {
@@ -493,7 +493,7 @@ pub unsafe fn status_message_redraw(c: *mut client) -> i32 {
             &raw mut (*sl).screen,
             0,
             0,
-            (*c).tty.sx,
+            (*c).tty.state.sx,
             lines,
         );
         screen_write_cursormove(&raw mut ctx, ax as i32, messageline as i32, 0);
@@ -680,7 +680,7 @@ pub unsafe fn status_prompt_redraw(c: *mut client) -> i32 {
         let Some(pr) = (*c).prompt.as_deref().map(|p| p as *const Prompt) else {
             return 0;
         };
-        if (*c).tty.sx == 0 || (*c).tty.sy == 0 {
+        if (*c).tty.state.sx == 0 || (*c).tty.state.sy == 0 {
             return 0;
         }
         // Snapshot the old Grid before reinit overwrites it.
@@ -690,7 +690,7 @@ pub unsafe fn status_prompt_redraw(c: *mut client) -> i32 {
         if lines <= 1 {
             lines = 1;
         }
-        screen_init((*sl).active, (*c).tty.sx, lines, 0);
+        screen_init((*sl).active, (*c).tty.state.sx, lines, 0);
 
         let mut promptline = status_prompt_line_at(c);
         if promptline > lines - 1 {
@@ -704,7 +704,7 @@ pub unsafe fn status_prompt_redraw(c: *mut client) -> i32 {
             &raw mut (*sl).screen,
             0,
             0,
-            (*c).tty.sx,
+            (*c).tty.state.sx,
             lines,
         );
         // The prompt is not changed while it is drawn.
@@ -728,14 +728,14 @@ pub unsafe fn status_prompt_redraw(c: *mut client) -> i32 {
 unsafe fn status_message_area(c: *mut client) -> (u32, u32) {
     unsafe {
         let s = client_get_session(c);
-        let w = (*c).tty.sx;
+        let w = (*c).tty.state.sx;
         let sy = options_string_to_style((*s).options, "message-style", null_mut());
         let ax = if sy.is_null() {
             0
         } else {
             match (*sy).align {
-                style_align::STYLE_ALIGN_CENTRE | style_align::STYLE_ALIGN_ABSOLUTE_CENTRE => ((*c).tty.sx - w) / 2,
-                style_align::STYLE_ALIGN_RIGHT => (*c).tty.sx - w,
+                style_align::STYLE_ALIGN_CENTRE | style_align::STYLE_ALIGN_ABSOLUTE_CENTRE => ((*c).tty.state.sx - w) / 2,
+                style_align::STYLE_ALIGN_RIGHT => (*c).tty.state.sx - w,
                 _ => 0,
             }
         };

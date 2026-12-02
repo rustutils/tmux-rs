@@ -135,8 +135,8 @@ unsafe fn redraw_get_window_offset(c: *mut client) -> (u32, u32, u32, u32) {
     unsafe {
         let (mut ox, mut oy, mut sx, mut sy) = (0, 0, 0, 0);
         tty_window_offset(&raw mut (*c).tty, &raw mut ox, &raw mut oy, &raw mut sx, &raw mut sy);
-        let tty_sx = (*c).tty.sx;
-        let tty_sy = (*c).tty.sy.saturating_sub(status_line_size(c));
+        let tty_sx = (*c).tty.state.sx;
+        let tty_sy = (*c).tty.state.sy.saturating_sub(status_line_size(c));
         (ox, oy, sx.max(tty_sx), sy.max(tty_sy))
     }
 }
@@ -627,7 +627,7 @@ unsafe fn redraw_draw(c: *mut client, wp: *mut window_pane, mut flags: RedrawFla
 
         // The synchronized update ends in server_client_reset_state.
         tty_sync_start(tty);
-        tty_update_mode(tty, (*tty).mode & !CURSOR_MODES, null_mut());
+        tty_update_mode(tty, (*tty).state.mode & !CURSOR_MODES, null_mut());
 
         if wp.is_null() {
             redraw_draw_lines(&mut d);
@@ -656,10 +656,10 @@ unsafe fn redraw_draw(c: *mut client, wp: *mut window_pane, mut flags: RedrawFla
             if (*c).message_string.is_some() || (*c).prompt.is_some() {
                 lines = lines.max(1);
             }
-            let y = if d.status_top { 0 } else { (*tty).sy.saturating_sub(lines) };
+            let y = if d.status_top { 0 } else { (*tty).state.sy.saturating_sub(lines) };
             let sl = (*c).status.active;
             for i in 0..lines {
-                tty_draw_line_visible(tty, sl, 0, i, (*tty).sx, 0, y + i, &tty_style_ctx::plain(sl));
+                tty_draw_line_visible(tty, sl, 0, i, (*tty).state.sx, 0, y + i, &tty_style_ctx::plain(sl));
             }
         }
         if let Some(overlay_draw) = (*c).overlay_draw

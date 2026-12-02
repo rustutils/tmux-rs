@@ -121,6 +121,7 @@ cfg_pub_mods! {
     mod tmux_protocol;
     mod tty_;
     mod tty_acs;
+    mod tty_out;
     mod redraw_scene;
     mod tty_draw;
     mod window_border;
@@ -1891,32 +1892,18 @@ struct tty {
     clipboard_timer: Option<TimerHandle>,
     last_requests: time_t,
 
-    sx: u32,
-    sy: u32,
+    /// What tmux believes about the terminal: its size, where the
+    /// cursor is, the style and modes that are on, the scroll region.
+    state: tty_out::TtyState,
 
     xpixel: u32,
     ypixel: u32,
-
-    cx: u32,
-    cy: u32,
-    cstyle: screen_cursor_style,
-    ccolour: i32,
 
     oflag: i32,
     oox: u32,
     ooy: u32,
     osx: u32,
     osy: u32,
-
-    mode: mode_flag,
-    fg: i32,
-    bg: i32,
-
-    rlower: u32,
-    rupper: u32,
-
-    rleft: u32,
-    rright: u32,
 
     event_in: Option<IoHandle>,
     in_: evbuffer,
@@ -1926,9 +1913,6 @@ struct tty {
     discarded: usize,
 
     tio: termios,
-
-    cell: GridCell,
-    last_cell: GridCell,
 
     flags: tty_flags,
 

@@ -128,8 +128,8 @@ pub unsafe fn popup_set_client_cb(ttyctx: *mut tty_ctx, c: *mut client) -> i32 {
         (*ttyctx).flags.remove(tty_ctx_flags::WINDOW_BIGGER);
         (*ttyctx).wox = 0;
         (*ttyctx).woy = 0;
-        (*ttyctx).wsx = (*c).tty.sx;
-        (*ttyctx).wsy = (*c).tty.sy;
+        (*ttyctx).wsx = (*c).tty.state.sx;
+        (*ttyctx).wsy = (*c).tty.state.sy;
 
         if (*pd).border_lines == box_lines::BOX_LINES_NONE {
             (*ttyctx).xoff = (*pd).px;
@@ -348,17 +348,17 @@ pub unsafe fn popup_resize_cb(c: *mut client, data: *mut c_void) {
         }
 
         // Adjust position and size
-        (*pd).sy = (*pd).psy.min((*tty).sy);
-        (*pd).sx = (*pd).psx.min((*tty).sx);
+        (*pd).sy = (*pd).psy.min((*tty).state.sy);
+        (*pd).sx = (*pd).psx.min((*tty).state.sx);
 
-        (*pd).py = if (*pd).ppy + (*pd).sy > (*tty).sy {
-            (*tty).sy - (*pd).sy
+        (*pd).py = if (*pd).ppy + (*pd).sy > (*tty).state.sy {
+            (*tty).state.sy - (*pd).sy
         } else {
             (*pd).ppy
         };
 
-        (*pd).px = if (*pd).ppx + (*pd).sx > (*tty).sx {
-            (*tty).sx - (*pd).sx
+        (*pd).px = if (*pd).ppx + (*pd).sx > (*tty).state.sx {
+            (*tty).state.sx - (*pd).sx
         } else {
             (*pd).ppx
         };
@@ -449,15 +449,15 @@ pub unsafe fn popup_menu_done(_menu: *mut menu, _choice: u32, key: key_code, dat
                 }
             }
             b'F' => {
-                (*pd).sx = (*c).tty.sx;
-                (*pd).sy = (*c).tty.sy;
+                (*pd).sx = (*c).tty.state.sx;
+                (*pd).sy = (*c).tty.state.sy;
                 (*pd).px = 0;
                 (*pd).py = 0;
                 server_redraw_client(c);
             }
             b'C' => {
-                (*pd).px = (*c).tty.sx / 2 - (*pd).sx / 2;
-                (*pd).py = (*c).tty.sy / 2 - (*pd).sy / 2;
+                (*pd).px = (*c).tty.state.sx / 2 - (*pd).sx / 2;
+                (*pd).py = (*c).tty.state.sy / 2 - (*pd).sy / 2;
                 server_redraw_client(c);
             }
             b'h' => popup_make_pane(pd, layout_type::LAYOUT_LEFTRIGHT),
@@ -478,15 +478,15 @@ pub unsafe fn popup_handle_drag(c: *mut client, pd: *mut popup_data, m: *mut mou
         } else if (*pd).dragging == dragging_state::Move {
             if (*m).x < (*pd).dx {
                 px = 0;
-            } else if (*m).x - (*pd).dx + (*pd).sx > (*c).tty.sx {
-                px = (*c).tty.sx - (*pd).sx;
+            } else if (*m).x - (*pd).dx + (*pd).sx > (*c).tty.state.sx {
+                px = (*c).tty.state.sx - (*pd).sx;
             } else {
                 px = (*m).x - (*pd).dx;
             }
             if (*m).y < (*pd).dy {
                 py = 0;
-            } else if (*m).y - (*pd).dy + (*pd).sy > (*c).tty.sy {
-                py = (*c).tty.sy - (*pd).sy;
+            } else if (*m).y - (*pd).dy + (*pd).sy > (*c).tty.state.sy {
+                py = (*c).tty.state.sy - (*pd).sy;
             } else {
                 py = (*m).y - (*pd).dy;
             }
@@ -785,7 +785,7 @@ pub unsafe fn popup_display(
             (sx - 2, sy - 2)
         };
 
-        if (*c).tty.sx < sx || (*c).tty.sy < sy {
+        if (*c).tty.state.sx < sx || (*c).tty.state.sy < sy {
             return -1;
         }
 
@@ -986,10 +986,10 @@ pub unsafe fn popup_editor(
             arg,
         }));
 
-        let sx = (*c).tty.sx * 9 / 10;
-        let sy = (*c).tty.sy * 9 / 10;
-        let px = ((*c).tty.sx / 2).wrapping_sub(sx / 2);
-        let py = ((*c).tty.sy / 2).wrapping_sub(sy / 2);
+        let sx = (*c).tty.state.sx * 9 / 10;
+        let sy = (*c).tty.state.sy * 9 / 10;
+        let px = ((*c).tty.state.sx / 2).wrapping_sub(sx / 2);
+        let py = ((*c).tty.state.sy / 2).wrapping_sub(sy / 2);
 
         let cmd = format_nul!("{} {}", _s(editor), path.display());
         if popup_display(

@@ -30,7 +30,7 @@ unsafe fn tty_use_margin(tty: *const tty) -> bool {
 
 #[inline]
 unsafe fn tty_full_width(tty: *const tty, ctx: *const tty_ctx) -> bool {
-    unsafe { (*ctx).xoff == 0 && (*ctx).sx >= (*tty).sx }
+    unsafe { (*ctx).xoff == 0 && (*ctx).sx >= (*tty).state.sx }
 }
 
 const TTY_BLOCK_INTERVAL: libc::suseconds_t = 100_000; // 100 millis
@@ -40,13 +40,13 @@ const TTY_REQUEST_LIMIT: i32 = 30;
 #[expect(non_snake_case)]
 #[inline]
 unsafe fn TTY_BLOCK_START(tty: *const tty) -> u32 {
-    unsafe { 1 + ((*tty).sx * (*tty).sy) * 8 }
+    unsafe { 1 + ((*tty).state.sx * (*tty).state.sy) * 8 }
 }
 
 #[expect(non_snake_case)]
 #[inline]
 unsafe fn TTY_BLOCK_STOP(tty: *const tty) -> u32 {
-    unsafe { 1 + ((*tty).sx * (*tty).sy) / 8 }
+    unsafe { 1 + ((*tty).state.sx * (*tty).state.sy) / 8 }
 }
 
 /// Open tmux-out-PID.log and copy all terminal output to it from now on.
@@ -82,10 +82,10 @@ pub unsafe fn tty_init(tty: *mut tty, c: *mut client) -> i32 {
         std::ptr::write(&raw mut (*tty).timer, None);
         std::ptr::write(&raw mut (*tty).key_timer, None);
 
-        (*tty).cstyle = screen_cursor_style::SCREEN_CURSOR_DEFAULT;
-        (*tty).ccolour = -1;
-        (*tty).fg = -1;
-        (*tty).bg = -1;
+        (*tty).state.cstyle = screen_cursor_style::SCREEN_CURSOR_DEFAULT;
+        (*tty).state.ccolour = -1;
+        (*tty).state.fg = -1;
+        (*tty).state.bg = -1;
 
         if libc::tcgetattr((*c).fd, &raw mut (*tty).tio) != 0 {
             return -1;
@@ -131,8 +131,8 @@ pub unsafe fn tty_resize(tty: *mut tty) {
 
 pub unsafe fn tty_set_size(tty: *mut tty, sx: u32, sy: u32, xpixel: u32, ypixel: u32) {
     unsafe {
-        (*tty).sx = sx;
-        (*tty).sy = sy;
+        (*tty).state.sx = sx;
+        (*tty).state.sy = sy;
         (*tty).xpixel = xpixel;
         (*tty).ypixel = ypixel;
     }
@@ -398,7 +398,7 @@ pub unsafe fn tty_start_tty(tty: *mut tty) {
         (*tty).flags |= tty_flags::TTY_STARTED;
         tty_invalidate(tty);
 
-        if (*tty).ccolour != -1 {
+        if (*tty).state.ccolour != -1 {
             tty_force_cursor_colour(tty, -1);
         }
 
@@ -497,7 +497,7 @@ pub unsafe fn tty_stop_tty(tty: *mut tty) {
         tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_SGR0));
         tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_RMKX));
         tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_CLEAR));
-        if (*tty).cstyle != screen_cursor_style::SCREEN_CURSOR_DEFAULT {
+        if (*tty).state.cstyle != screen_cursor_style::SCREEN_CURSOR_DEFAULT {
             if tty_term_has((*tty).term(), tty_code_code::TTYC_SE) {
                 tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_SE));
             } else if tty_term_has((*tty).term(), tty_code_code::TTYC_SS) {
@@ -507,7 +507,7 @@ pub unsafe fn tty_stop_tty(tty: *mut tty) {
                 );
             }
         }
-        if (*tty).ccolour != -1 {
+        if (*tty).state.ccolour != -1 {
             tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_CR));
         }
 
@@ -704,13 +704,13 @@ pub unsafe fn tty_putc(tty: *mut tty, ch: u8) {
         if (*tty).term().flags.intersects(term_flags::TERM_NOAM)
             && ch >= 0x20
             && ch != 0x7f
-            && (*tty).cy == (*tty).sy - 1
-            && (*tty).cx + 1 >= (*tty).sx
+            && (*tty).state.cy == (*tty).state.sy - 1
+            && (*tty).state.cx + 1 >= (*tty).state.sx
         {
             return;
         }
 
-        if (*tty).cell.attr.intersects(GridAttr::GRID_ATTR_CHARSET) {
+        if (*tty).state.cell.attr.intersects(GridAttr::GRID_ATTR_CHARSET) {
             if let Some(acs) = tty_acs_get(tty, ch) {
                 let acs = acs.as_bytes();
                 tty_add(tty, acs.as_ptr(), acs.len());
@@ -722,10 +722,10 @@ pub unsafe fn tty_putc(tty: *mut tty, ch: u8) {
         }
 
         if ch >= 0x20 && ch != 0x7f {
-            if (*tty).cx >= (*tty).sx {
-                (*tty).cx = 1;
-                if (*tty).cy != (*tty).rlower {
-                    (*tty).cy += 1;
+            if (*tty).state.cx >= (*tty).state.sx {
+                (*tty).state.cx = 1;
+                if (*tty).state.cy != (*tty).state.rlower {
+                    (*tty).state.cy += 1;
                 }
 
                 // On !am terminals, force the cursor position to where
@@ -735,12 +735,12 @@ pub unsafe fn tty_putc(tty: *mut tty, ch: u8) {
                     tty_putcode_ii(
                         tty,
                         tty_code_code::TTYC_CUP,
-                        (*tty).cy as i32,
-                        (*tty).cx as i32,
+                        (*tty).state.cy as i32,
+                        (*tty).state.cx as i32,
                     );
                 }
             } else {
-                (*tty).cx += 1;
+                (*tty).state.cx += 1;
             }
         }
     }
@@ -749,23 +749,23 @@ pub unsafe fn tty_putc(tty: *mut tty, ch: u8) {
 pub unsafe fn tty_putn(tty: *mut tty, buf: *const c_void, mut len: usize, width: u32) {
     unsafe {
         if (*tty).term().flags.intersects(term_flags::TERM_NOAM)
-            && (*tty).cy == (*tty).sy - 1
-            && (*tty).cx as usize + len >= (*tty).sx as usize
+            && (*tty).state.cy == (*tty).state.sy - 1
+            && (*tty).state.cx as usize + len >= (*tty).state.sx as usize
         {
-            len = ((*tty).sx - (*tty).cx - 1) as usize;
+            len = ((*tty).state.sx - (*tty).state.cx - 1) as usize;
         }
 
         tty_add(tty, buf.cast(), len);
-        if (*tty).cx + width > (*tty).sx {
-            (*tty).cx = ((*tty).cx + width) - (*tty).sx;
-            if (*tty).cx <= (*tty).sx {
-                (*tty).cy += 1;
+        if (*tty).state.cx + width > (*tty).state.sx {
+            (*tty).state.cx = ((*tty).state.cx + width) - (*tty).state.sx;
+            if (*tty).state.cx <= (*tty).state.sx {
+                (*tty).state.cy += 1;
             } else {
-                (*tty).cx = u32::MAX;
-                (*tty).cy = u32::MAX;
+                (*tty).state.cx = u32::MAX;
+                (*tty).state.cy = u32::MAX;
             }
         } else {
-            (*tty).cx += width;
+            (*tty).state.cx += width;
         }
     }
 }
@@ -818,7 +818,7 @@ pub unsafe fn tty_force_cursor_colour(tty: *mut tty, mut c: i32) {
         if c != -1 {
             c = colour_force_rgb(c);
         }
-        if c == (*tty).ccolour {
+        if c == (*tty).state.ccolour {
             return;
         }
         if c == -1 {
@@ -828,7 +828,7 @@ pub unsafe fn tty_force_cursor_colour(tty: *mut tty, mut c: i32) {
             _ = xsnprintf_!((&raw mut s).cast(), 13, "rgb:{:02x}/{:02x}/{:02x}", r, g, b,);
             tty_putcode_s(tty, tty_code_code::TTYC_CS, (&raw const s).cast::<u8>());
         }
-        (*tty).ccolour = c;
+        (*tty).state.ccolour = c;
     }
 }
 
@@ -849,7 +849,7 @@ pub unsafe fn tty_update_cursor(tty: *mut tty, mode: mode_flag, s: *mut screen) 
 
         // If cursor is off, set as invisible.
         if !cmode.intersects(mode_flag::MODE_CURSOR) {
-            if (*tty).mode.intersects(mode_flag::MODE_CURSOR) {
+            if (*tty).state.mode.intersects(mode_flag::MODE_CURSOR) {
                 tty_putcode(tty, tty_code_code::TTYC_CIVIS);
             }
             return cmode;
@@ -857,7 +857,7 @@ pub unsafe fn tty_update_cursor(tty: *mut tty, mode: mode_flag, s: *mut screen) 
 
         // Check if blinking or very visible flag changed or style changed.
         if s.is_null() {
-            cstyle = (*tty).cstyle;
+            cstyle = (*tty).state.cstyle;
         } else {
             cstyle = (*s).cstyle;
             if cstyle == screen_cursor_style::SCREEN_CURSOR_DEFAULT {
@@ -876,8 +876,8 @@ pub unsafe fn tty_update_cursor(tty: *mut tty, mode: mode_flag, s: *mut screen) 
         }
 
         // If nothing changed, do nothing.
-        let changed = cmode ^ (*tty).mode;
-        if !changed.intersects(CURSOR_MODES) && cstyle == (*tty).cstyle {
+        let changed = cmode ^ (*tty).state.mode;
+        if !changed.intersects(CURSOR_MODES) && cstyle == (*tty).state.cstyle {
             return cmode;
         }
 
@@ -889,7 +889,7 @@ pub unsafe fn tty_update_cursor(tty: *mut tty, mode: mode_flag, s: *mut screen) 
         tty_putcode(tty, tty_code_code::TTYC_CNORM);
         match cstyle {
             screen_cursor_style::SCREEN_CURSOR_DEFAULT => {
-                if (*tty).cstyle != screen_cursor_style::SCREEN_CURSOR_DEFAULT {
+                if (*tty).state.cstyle != screen_cursor_style::SCREEN_CURSOR_DEFAULT {
                     if tty_term_has((*tty).term(), tty_code_code::TTYC_SE) {
                         tty_putcode(tty, tty_code_code::TTYC_SE);
                     } else {
@@ -936,7 +936,7 @@ pub unsafe fn tty_update_cursor(tty: *mut tty, mode: mode_flag, s: *mut screen) 
                 }
             }
         }
-        (*tty).cstyle = cstyle;
+        (*tty).state.cstyle = cstyle;
         cmode
     }
 }
@@ -956,12 +956,12 @@ pub unsafe fn tty_update_mode(tty: *mut tty, mut mode: mode_flag, s: *mut screen
             mode &= !mode_flag::MODE_CURSOR_BLINKING;
         }
 
-        let changed = mode ^ (*tty).mode;
+        let changed = mode ^ (*tty).state.mode;
         if log_get_level() != 0 && changed.bits() != 0 {
             log_debug!(
                 "{}: current mode {}",
                 _s((*c).name),
-                screen_mode_to_string((*tty).mode),
+                screen_mode_to_string((*tty).state.mode),
             );
             log_debug!(
                 "{}: setting mode {}",
@@ -986,7 +986,7 @@ pub unsafe fn tty_update_mode(tty: *mut tty, mut mode: mode_flag, s: *mut screen
                 tty_puts(tty, c!("\x1b[?1000h"));
             }
         }
-        (*tty).mode = mode;
+        (*tty).state.mode = mode;
     }
 }
 
@@ -1035,7 +1035,7 @@ pub unsafe fn tty_window_bigger(tty: *mut tty) -> bool {
         let c = (*tty).client;
         let w = winlink_window((*client_get_session(c)).curw_id());
 
-        (*tty).sx < (*w).sx || (*tty).sy - status_line_size(c) < (*w).sy
+        (*tty).state.sx < (*w).sx || (*tty).state.sy - status_line_size(c) < (*w).sy
     }
 }
 
@@ -1074,7 +1074,7 @@ pub unsafe fn tty_window_offset1(
 
         let lines: u32 = status_line_size(c);
 
-        if (*tty).sx >= (*w).sx && (*tty).sy - lines >= (*w).sy {
+        if (*tty).state.sx >= (*w).sx && (*tty).state.sy - lines >= (*w).sy {
             *ox = 0;
             *oy = 0;
             *sx = (*w).sx;
@@ -1084,8 +1084,8 @@ pub unsafe fn tty_window_offset1(
             return 0;
         }
 
-        *sx = (*tty).sx;
-        *sy = (*tty).sy - lines;
+        *sx = (*tty).state.sx;
+        *sy = (*tty).state.sy - lines;
 
         if (*c).pan_window.cast() == w {
             if *sx >= (*w).sx {
@@ -1331,7 +1331,7 @@ pub unsafe fn tty_clear_line(
         // If genuine BCE is available, can try escape sequences.
         if (*c).overlay_check.is_none() && !tty_fake_bce(tty, defaults, bg) {
             // Off the end of the line, use EL if available.
-            if px + nx >= (*tty).sx && tty_term_has((*tty).term(), tty_code_code::TTYC_EL) {
+            if px + nx >= (*tty).state.sx && tty_term_has((*tty).term(), tty_code_code::TTYC_EL) {
                 tty_cursor(tty, px, py);
                 tty_putcode(tty, tty_code_code::TTYC_EL);
                 return;
@@ -1517,8 +1517,8 @@ pub unsafe fn tty_clear_area(
         if (*c).overlay_check.is_none() && !tty_fake_bce(tty, defaults, bg) {
             // Use ED if clearing off the bottom of the terminal.
             if px == 0
-                && px + nx >= (*tty).sx
-                && py + ny >= (*tty).sy
+                && px + nx >= (*tty).state.sx
+                && py + ny >= (*tty).state.sy
                 && tty_term_has((*tty).term(), tty_code_code::TTYC_ED)
             {
                 tty_cursor(tty, 0, py);
@@ -1547,7 +1547,7 @@ pub unsafe fn tty_clear_area(
 
             // Full lines can be scrolled away to clear them.
             if px == 0
-                && px + nx >= (*tty).sx
+                && px + nx >= (*tty).state.sx
                 && ny > 2
                 && tty_term_has((*tty).term(), tty_code_code::TTYC_CSR)
                 && tty_term_has((*tty).term(), tty_code_code::TTYC_INDN)
@@ -2054,8 +2054,8 @@ pub unsafe fn tty_cmd_insertline(tty: *mut tty, ctx: *const tty_ctx) {
             tty_code_code::TTYC_IL1,
             (*ctx).num,
         );
-        (*tty).cx = u32::MAX;
-        (*tty).cy = u32::MAX;
+        (*tty).state.cx = u32::MAX;
+        (*tty).state.cy = u32::MAX;
     }
 }
 
@@ -2094,8 +2094,8 @@ pub unsafe fn tty_cmd_deleteline(tty: *mut tty, ctx: *const tty_ctx) {
             tty_code_code::TTYC_DL1,
             (*ctx).num,
         );
-        (*tty).cx = u32::MAX;
-        (*tty).cy = u32::MAX;
+        (*tty).state.cx = u32::MAX;
+        (*tty).state.cy = u32::MAX;
     }
 }
 
@@ -2225,11 +2225,11 @@ unsafe fn tty_cmd_linefeed(tty: *mut tty, ctx: *const tty_ctx) {
         // the edge - move it back to the right. Some terminals are funny about
         // this and insert extra spaces, so only use the right if margins are
         // enabled.
-        if (*ctx).xoff + (*ctx).ocx > (*tty).rright {
+        if (*ctx).xoff + (*ctx).ocx > (*tty).state.rright {
             if !tty_use_margin(tty) {
                 tty_cursor(tty, 0, (*ctx).yoff + (*ctx).ocy);
             } else {
-                tty_cursor(tty, (*tty).rright, (*ctx).yoff + (*ctx).ocy);
+                tty_cursor(tty, (*tty).state.rright, (*ctx).yoff + (*ctx).ocy);
             }
         } else {
             tty_cursor_pane(tty, ctx, (*ctx).ocx, (*ctx).ocy);
@@ -2268,18 +2268,18 @@ pub unsafe fn tty_cmd_scrollup(tty: *mut tty, ctx: *const tty_ctx) {
 
         if (*ctx).num == 1 || !tty_term_has((*tty).term(), tty_code_code::TTYC_INDN) {
             if !tty_use_margin(tty) {
-                tty_cursor(tty, 0, (*tty).rlower);
+                tty_cursor(tty, 0, (*tty).state.rlower);
             } else {
-                tty_cursor(tty, (*tty).rright, (*tty).rlower);
+                tty_cursor(tty, (*tty).state.rright, (*tty).state.rlower);
             }
             for _ in 0..(*ctx).num {
                 tty_putc(tty, b'\n');
             }
         } else {
-            if (*tty).cy == u32::MAX {
+            if (*tty).state.cy == u32::MAX {
                 tty_cursor(tty, 0, 0);
             } else {
-                tty_cursor(tty, 0, (*tty).cy);
+                tty_cursor(tty, 0, (*tty).state.cy);
             }
             tty_putcode_i(tty, tty_code_code::TTYC_INDN, (*ctx).num as i32);
         }
@@ -2463,7 +2463,7 @@ pub unsafe fn tty_cmd_cell(tty: *mut tty, ctx: *const tty_ctx) {
             return;
         }
 
-        if (*ctx).xoff + (*ctx).ocx - (*ctx).wox > (*tty).sx - 1
+        if (*ctx).xoff + (*ctx).ocx - (*ctx).wox > (*tty).state.sx - 1
             && (*ctx).ocy == (*ctx).orlower
             && tty_full_width(tty, ctx)
         {
@@ -2506,9 +2506,9 @@ pub unsafe fn tty_cmd_cells(tty: *mut tty, ctx: *const tty_ctx) {
                 || !tty_full_width(tty, ctx)
                 || ((*tty).term().flags.intersects(term_flags::TERM_NOAM))
                 || (*ctx).xoff + (*ctx).ocx != 0
-                || (*ctx).yoff + (*ctx).ocy != (*tty).cy + 1
-                || (*tty).cx < (*tty).sx
-                || (*tty).cy == (*tty).rlower
+                || (*ctx).yoff + (*ctx).ocy != (*tty).state.cy + 1
+                || (*tty).state.cx < (*tty).state.sx
+                || (*tty).state.cy == (*tty).state.rlower
             {
                 tty_draw_pane(tty, ctx, (*ctx).ocy);
             } else {
@@ -2700,8 +2700,8 @@ pub unsafe fn tty_cell(
     unsafe {
         // Skip last character if terminal is stupid.
         if ((*tty).term().flags.intersects(term_flags::TERM_NOAM))
-            && (*tty).cy == (*tty).sy - 1
-            && (*tty).cx == (*tty).sx - 1
+            && (*tty).state.cy == (*tty).state.sy - 1
+            && (*tty).state.cx == (*tty).state.sx - 1
         {
             return;
         }
@@ -2738,7 +2738,7 @@ pub unsafe fn tty_cell(
 
 pub unsafe fn tty_reset(tty: *mut tty) {
     unsafe {
-        let gc = &raw mut (*tty).cell;
+        let gc = &raw mut (*tty).state.cell;
 
         if !grid_cells_equal(&*gc, &GRID_DEFAULT_CELL) {
             if (*gc).link != 0 {
@@ -2750,21 +2750,21 @@ pub unsafe fn tty_reset(tty: *mut tty) {
             tty_putcode(tty, tty_code_code::TTYC_SGR0);
             memcpy__(gc, &raw const GRID_DEFAULT_CELL);
         }
-        memcpy__(&raw mut (*tty).last_cell, &raw const GRID_DEFAULT_CELL);
+        memcpy__(&raw mut (*tty).state.last_cell, &raw const GRID_DEFAULT_CELL);
     }
 }
 
 pub unsafe fn tty_invalidate(tty: *mut tty) {
     unsafe {
-        memcpy__(&raw mut (*tty).cell, &raw const GRID_DEFAULT_CELL);
-        memcpy__(&raw mut (*tty).last_cell, &raw const GRID_DEFAULT_CELL);
+        memcpy__(&raw mut (*tty).state.cell, &raw const GRID_DEFAULT_CELL);
+        memcpy__(&raw mut (*tty).state.last_cell, &raw const GRID_DEFAULT_CELL);
 
-        (*tty).cx = u32::MAX;
-        (*tty).cy = u32::MAX;
-        (*tty).rupper = u32::MAX;
-        (*tty).rlower = u32::MAX;
-        (*tty).rright = u32::MAX;
-        (*tty).rleft = u32::MAX;
+        (*tty).state.cx = u32::MAX;
+        (*tty).state.cy = u32::MAX;
+        (*tty).state.rupper = u32::MAX;
+        (*tty).state.rlower = u32::MAX;
+        (*tty).state.rright = u32::MAX;
+        (*tty).state.rleft = u32::MAX;
 
         if (*tty).flags.intersects(tty_flags::TTY_STARTED) {
             if tty_use_margin(tty) {
@@ -2772,14 +2772,14 @@ pub unsafe fn tty_invalidate(tty: *mut tty) {
             }
             tty_putcode(tty, tty_code_code::TTYC_SGR0);
 
-            (*tty).mode = mode_flag::all();
+            (*tty).state.mode = mode_flag::all();
             tty_update_mode(tty, mode_flag::MODE_CURSOR, null_mut());
 
             tty_cursor(tty, 0, 0);
             tty_region_off(tty);
             tty_margin_off(tty);
         } else {
-            (*tty).mode = mode_flag::MODE_CURSOR;
+            (*tty).state.mode = mode_flag::MODE_CURSOR;
         }
     }
 }
@@ -2787,7 +2787,7 @@ pub unsafe fn tty_invalidate(tty: *mut tty) {
 /// Turn off margin.
 pub unsafe fn tty_region_off(tty: *mut tty) {
     unsafe {
-        tty_region(tty, 0, (*tty).sy - 1);
+        tty_region(tty, 0, (*tty).state.sy - 1);
     }
 }
 
@@ -2805,43 +2805,43 @@ pub unsafe fn tty_region_pane(tty: *mut tty, ctx: *const tty_ctx, rupper: u32, r
 /// Set region at absolute position.
 pub unsafe fn tty_region(tty: *mut tty, rupper: u32, rlower: u32) {
     unsafe {
-        if (*tty).rlower == rlower && (*tty).rupper == rupper {
+        if (*tty).state.rlower == rlower && (*tty).state.rupper == rupper {
             return;
         }
         if !tty_term_has((*tty).term(), tty_code_code::TTYC_CSR) {
             return;
         }
 
-        (*tty).rupper = rupper;
-        (*tty).rlower = rlower;
+        (*tty).state.rupper = rupper;
+        (*tty).state.rlower = rlower;
 
         // Some terminals (such as PuTTY) do not correctly reset the cursor to
         // 0,0 if it is beyond the last column (they do not reset their wrap
         // flag so further output causes a line feed). As a workaround, do an
         // explicit move to 0 first.
-        if (*tty).cx >= (*tty).sx {
-            if (*tty).cy == u32::MAX {
+        if (*tty).state.cx >= (*tty).state.sx {
+            if (*tty).state.cy == u32::MAX {
                 tty_cursor(tty, 0, 0);
             } else {
-                tty_cursor(tty, 0, (*tty).cy);
+                tty_cursor(tty, 0, (*tty).state.cy);
             }
         }
 
         tty_putcode_ii(
             tty,
             tty_code_code::TTYC_CSR,
-            (*tty).rupper as i32,
-            (*tty).rlower as i32,
+            (*tty).state.rupper as i32,
+            (*tty).state.rlower as i32,
         );
-        (*tty).cx = u32::MAX;
-        (*tty).cy = u32::MAX;
+        (*tty).state.cx = u32::MAX;
+        (*tty).state.cy = u32::MAX;
     }
 }
 
 /// Turn off margin.
 pub unsafe fn tty_margin_off(tty: *mut tty) {
     unsafe {
-        tty_margin(tty, 0, (*tty).sx - 1);
+        tty_margin(tty, 0, (*tty).state.sx - 1);
     }
 }
 
@@ -2863,27 +2863,27 @@ pub unsafe fn tty_margin(tty: *mut tty, rleft: u32, rright: u32) {
         if !tty_use_margin(tty) {
             return;
         }
-        if (*tty).rleft == rleft && (*tty).rright == rright {
+        if (*tty).state.rleft == rleft && (*tty).state.rright == rright {
             return;
         }
 
         tty_putcode_ii(
             tty,
             tty_code_code::TTYC_CSR,
-            (*tty).rupper as i32,
-            (*tty).rlower as i32,
+            (*tty).state.rupper as i32,
+            (*tty).state.rlower as i32,
         );
 
-        (*tty).rleft = rleft;
-        (*tty).rright = rright;
+        (*tty).state.rleft = rleft;
+        (*tty).state.rright = rright;
 
-        if rleft == 0 && rright == (*tty).sx - 1 {
+        if rleft == 0 && rright == (*tty).state.sx - 1 {
             tty_putcode(tty, tty_code_code::TTYC_CLMG);
         } else {
             tty_putcode_ii(tty, tty_code_code::TTYC_CMG, rleft as i32, rright as i32);
         }
-        (*tty).cx = u32::MAX;
-        (*tty).cy = u32::MAX;
+        (*tty).state.cx = u32::MAX;
+        (*tty).state.cy = u32::MAX;
     }
 }
 
@@ -2896,13 +2896,13 @@ pub unsafe fn tty_cursor_pane_unless_wrap(tty: *mut tty, ctx: *const tty_ctx, cx
             || !tty_full_width(tty, ctx)
             || (*tty).term().flags.intersects(term_flags::TERM_NOAM)
             || (*ctx).xoff + cx != 0
-            || (*ctx).yoff + cy != (*tty).cy + 1
-            || (*tty).cx < (*tty).sx
-            || (*tty).cy == (*tty).rlower
+            || (*ctx).yoff + cy != (*tty).state.cy + 1
+            || (*tty).state.cx < (*tty).state.sx
+            || (*tty).state.cy == (*tty).state.rlower
         {
             tty_cursor_pane(tty, ctx, cx, cy);
         } else {
-            // log_debug("%s: will wrap at %u,%u", __func__, (*tty).cx, (*tty).cy);
+            // log_debug("%s: will wrap at %u,%u", __func__, (*tty).state.cx, (*tty).state.cy);
         }
     }
 }
@@ -2929,19 +2929,19 @@ pub unsafe fn tty_cursor(tty: *mut tty, mut cx: u32, cy: u32) {
             return;
         }
 
-        let thisx = (*tty).cx;
-        let thisy = (*tty).cy;
+        let thisx = (*tty).state.cx;
+        let thisy = (*tty).state.cy;
 
         'out: {
             'absolute: {
                 // If in the automargin space, and want to be there, do not move.
                 // Otherwise, force the cursor to be in range (and complain).
-                if cx == thisx && cy == thisy && cx == (*tty).sx {
+                if cx == thisx && cy == thisy && cx == (*tty).state.sx {
                     return;
                 }
-                if cx > (*tty).sx - 1 {
-                    cx = (*tty).sx - 1;
-                } // log_debug("%s: x too big %u > %u", __func__, cx, (*tty).sx - 1);
+                if cx > (*tty).state.sx - 1 {
+                    cx = (*tty).state.sx - 1;
+                } // log_debug("%s: x too big %u > %u", __func__, cx, (*tty).state.sx - 1);
 
                 // No change.
                 if cx == thisx && cy == thisy {
@@ -2949,7 +2949,7 @@ pub unsafe fn tty_cursor(tty: *mut tty, mut cx: u32, cy: u32) {
                 }
 
                 // Currently at the very end of the line - use absolute movement.
-                if thisx > (*tty).sx - 1 {
+                if thisx > (*tty).state.sx - 1 {
                     break 'absolute;
                 }
 
@@ -2962,8 +2962,8 @@ pub unsafe fn tty_cursor(tty: *mut tty, mut cx: u32, cy: u32) {
                 // Zero on the next line.
                 if cx == 0
                     && cy == thisy + 1
-                    && thisy != (*tty).rlower
-                    && (!tty_use_margin(tty) || (*tty).rleft == 0)
+                    && thisy != (*tty).state.rlower
+                    && (!tty_use_margin(tty) || (*tty).state.rleft == 0)
                 {
                     tty_putc(tty, b'\r');
                     tty_putc(tty, b'\n');
@@ -2975,7 +2975,7 @@ pub unsafe fn tty_cursor(tty: *mut tty, mut cx: u32, cy: u32) {
                     // Moving column only, row staying the same.
 
                     // To left edge.
-                    if cx == 0 && (!tty_use_margin(tty) || (*tty).rleft == 0) {
+                    if cx == 0 && (!tty_use_margin(tty) || (*tty).state.rleft == 0) {
                         tty_putc(tty, b'\r');
                         break 'out;
                     }
@@ -3023,7 +3023,7 @@ pub unsafe fn tty_cursor(tty: *mut tty, mut cx: u32, cy: u32) {
                     // Moving row only, column staying the same.
 
                     // One above.
-                    if thisy != (*tty).rupper
+                    if thisy != (*tty).state.rupper
                         && cy + 1 == thisy // note avoids underflow in dev
                         && tty_term_has(term, tty_code_code::TTYC_CUU1)
                     {
@@ -3032,7 +3032,7 @@ pub unsafe fn tty_cursor(tty: *mut tty, mut cx: u32, cy: u32) {
                     }
 
                     // One below.
-                    if thisy != (*tty).rlower
+                    if thisy != (*tty).state.rlower
                         && cy == thisy + 1
                         && tty_term_has(term, tty_code_code::TTYC_CUD1)
                     {
@@ -3046,8 +3046,8 @@ pub unsafe fn tty_cursor(tty: *mut tty, mut cx: u32, cy: u32) {
                     // Try to use VPA if change is larger than absolute or if this
                     // change would cross the scroll region, otherwise use CUU/CUD.
                     if change.unsigned_abs() > cy
-                        || (change < 0 && cy as i32 - change > (*tty).rlower as i32)
-                        || (change > 0 && cy as i32 - change < (*tty).rupper as i32)
+                        || (change < 0 && cy as i32 - change > (*tty).state.rlower as i32)
+                        || (change > 0 && cy as i32 - change < (*tty).state.rupper as i32)
                     {
                         if tty_term_has(term, tty_code_code::TTYC_VPA) {
                             tty_putcode_i(tty, tty_code_code::TTYC_VPA, cy as i32);
@@ -3066,17 +3066,17 @@ pub unsafe fn tty_cursor(tty: *mut tty, mut cx: u32, cy: u32) {
             // Absolute movement.
             tty_putcode_ii(tty, tty_code_code::TTYC_CUP, cy as i32, cx as i32);
         } // out:
-        (*tty).cx = cx;
-        (*tty).cy = cy;
+        (*tty).state.cx = cx;
+        (*tty).state.cy = cy;
     }
 }
 
 pub unsafe fn tty_hyperlink(tty: *mut tty, gc: *const GridCell, hl: *mut hyperlinks) {
     unsafe {
-        if (*gc).link == (*tty).cell.link {
+        if (*gc).link == (*tty).state.cell.link {
             return;
         }
-        (*tty).cell.link = (*gc).link;
+        (*tty).state.cell.link = (*gc).link;
 
         if hl.is_null() {
             return;
@@ -3101,7 +3101,7 @@ pub unsafe fn tty_attributes(
     hl: *mut hyperlinks,
 ) {
     unsafe {
-        let tc = &raw mut (*tty).cell;
+        let tc = &raw mut (*tty).state.cell;
         let mut gc2: GridCell = zeroed();
 
         // Copy cell and update default colours.
@@ -3116,11 +3116,11 @@ pub unsafe fn tty_attributes(
         }
 
         // Ignore cell if it is the same as the last one.
-        if gc2.attr == (*tty).last_cell.attr
-            && gc2.fg == (*tty).last_cell.fg
-            && gc2.bg == (*tty).last_cell.bg
-            && gc2.us == (*tty).last_cell.us
-            && gc2.link == (*tty).last_cell.link
+        if gc2.attr == (*tty).state.last_cell.attr
+            && gc2.fg == (*tty).state.last_cell.fg
+            && gc2.bg == (*tty).state.last_cell.bg
+            && gc2.us == (*tty).state.last_cell.us
+            && gc2.link == (*tty).state.last_cell.link
         {
             return;
         }
@@ -3209,13 +3209,13 @@ pub unsafe fn tty_attributes(
         // Set hyperlink if any.
         tty_hyperlink(tty, gc, hl);
 
-        memcpy__(&raw mut (*tty).last_cell, &raw const gc2);
+        memcpy__(&raw mut (*tty).state.last_cell, &raw const gc2);
     }
 }
 
 pub unsafe fn tty_colours(tty: *mut tty, gc: *const GridCell) {
     unsafe {
-        let tc = &raw mut (*tty).cell;
+        let tc = &raw mut (*tty).state.cell;
 
         /* No changes? Nothing is necessary. */
         if (*gc).fg == (*tc).fg && (*gc).bg == (*tc).bg && (*gc).us == (*tc).us {
@@ -3406,14 +3406,14 @@ pub unsafe fn tty_check_us(tty: *const tty, palette: *const colour_palette, gc: 
 
 pub unsafe fn tty_colours_fg(tty: *mut tty, gc: *const GridCell) {
     unsafe {
-        let tc = &raw mut (*tty).cell;
+        let tc = &raw mut (*tty).state.cell;
         let sizeof_s: usize = 32;
         let mut s: [u8; 32] = [0; 32];
 
         'save: {
             // If the current colour is an aixterm bright colour and the new is not,
             // reset because some terminals do not clear bright correctly.
-            if (*tty).cell.fg >= 90 && (*tty).cell.bg <= 97 && ((*gc).fg < 90 || (*gc).fg > 97) {
+            if (*tty).state.cell.fg >= 90 && (*tty).state.cell.bg <= 97 && ((*gc).fg < 90 || (*gc).fg > 97) {
                 tty_reset(tty);
             }
 
@@ -3448,7 +3448,7 @@ pub unsafe fn tty_colours_fg(tty: *mut tty, gc: *const GridCell) {
 
 pub unsafe fn tty_colours_bg(tty: *mut tty, gc: *const GridCell) {
     unsafe {
-        let tc = &raw mut (*tty).cell;
+        let tc = &raw mut (*tty).state.cell;
         let sizeof_s: usize = 32;
         let mut s: [u8; 32] = [0; 32];
 
@@ -3484,7 +3484,7 @@ pub unsafe fn tty_colours_bg(tty: *mut tty, gc: *const GridCell) {
 
 pub unsafe fn tty_colours_us(tty: *mut tty, gc: *const GridCell) {
     unsafe {
-        let tc = &raw mut (*tty).cell;
+        let tc = &raw mut (*tty).state.cell;
         let mut c: u32;
 
         'save: {

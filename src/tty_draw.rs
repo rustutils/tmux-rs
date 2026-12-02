@@ -74,7 +74,7 @@ unsafe fn tty_draw_line_clear(
         // If genuine BCE is available, can try escape sequences.
         if (*(*tty).client).overlay_check.is_none() && !wrapped && nx >= 10 && !tty_fake_bce(tty, defaults, bg) {
             // Off the end of the line, use EL if available.
-            if px + nx >= (*tty).sx && tty_term_has((*tty).term(), tty_code_code::TTYC_EL) {
+            if px + nx >= (*tty).state.sx && tty_term_has((*tty).term(), tty_code_code::TTYC_EL) {
                 tty_cursor(tty, px, py);
                 tty_putcode(tty, tty_code_code::TTYC_EL);
                 return;
@@ -149,7 +149,7 @@ impl LineSink for TtySink {
         // SAFETY: the tty is valid as `TtySink::new` asks.
         unsafe {
             let tty = self.tty;
-            (*tty).cx >= (*tty).sx && (*tty).cy != u32::MAX && (*tty).cy + 1 == self.aty && nx == (*tty).sx
+            (*tty).state.cx >= (*tty).state.sx && (*tty).state.cy != u32::MAX && (*tty).state.cy + 1 == self.aty && nx == (*tty).state.sx
         }
     }
 
@@ -200,11 +200,11 @@ pub unsafe fn tty_draw_line(
 ) {
     unsafe {
         // There is no point in drawing more than the end of the terminal.
-        if atx >= (*tty).sx {
+        if atx >= (*tty).state.sx {
             return;
         }
-        if nx >= (*tty).sx - atx {
-            nx = (*tty).sx - atx;
+        if nx >= (*tty).state.sx - atx {
+            nx = (*tty).state.sx - atx;
         }
         if nx == 0 {
             return;
@@ -213,7 +213,7 @@ pub unsafe fn tty_draw_line(
         // Turn off cursor while redrawing and reset region and margins.
         let flags = (*tty).flags & tty_flags::TTY_NOCURSOR;
         (*tty).flags |= tty_flags::TTY_NOCURSOR;
-        tty_update_mode(tty, (*tty).mode, s);
+        tty_update_mode(tty, (*tty).state.mode, s);
         tty_region_off(tty);
         tty_margin_off(tty);
 
@@ -231,7 +231,7 @@ pub unsafe fn tty_draw_line(
         line::draw_line(&*s, span, &mut sink);
 
         (*tty).flags = ((*tty).flags & !tty_flags::TTY_NOCURSOR) | flags;
-        tty_update_mode(tty, (*tty).mode, s);
+        tty_update_mode(tty, (*tty).state.mode, s);
     }
 }
 

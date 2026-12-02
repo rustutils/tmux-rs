@@ -100,7 +100,7 @@ pub unsafe fn menu_add_item(
             (*menu).items.pop();
             return;
         }
-        let mut max_width = (*c).tty.sx - 4;
+        let mut max_width = (*c).tty.state.sx - 4;
 
         let mut key = null();
         let keystring;
@@ -594,14 +594,14 @@ pub unsafe fn menu_prepare(
 
         let o = (*winlink_window((*client_get_session(c)).curw_id())).options;
 
-        if (*c).tty.sx < (*menu).width + 4 || (*c).tty.sy < (*menu).items.len() as u32 + 2 {
+        if (*c).tty.state.sx < (*menu).width + 4 || (*c).tty.state.sy < (*menu).items.len() as u32 + 2 {
             return null_mut();
         }
-        if px + (*menu).width + 4 > (*c).tty.sx {
-            px = (*c).tty.sx - (*menu).width - 4;
+        if px + (*menu).width + 4 > (*c).tty.state.sx {
+            px = (*c).tty.state.sx - (*menu).width - 4;
         }
-        if py + (*menu).items.len() as u32 + 2 > (*c).tty.sy {
-            py = (*c).tty.sy - (*menu).items.len() as u32 - 2;
+        if py + (*menu).items.len() as u32 + 2 > (*c).tty.state.sy {
+            py = (*c).tty.state.sy - (*menu).items.len() as u32 - 2;
         }
 
         if lines == box_lines::BOX_LINES_DEFAULT {

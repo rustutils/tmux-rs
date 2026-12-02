@@ -1121,8 +1121,8 @@ pub unsafe fn tty_keys_next(tty: *mut tty) -> i32 {
                                 buf.cast(),
                                 len,
                                 &raw mut size,
-                                &raw mut (*tty).fg,
-                                &raw mut (*tty).bg,
+                                &raw mut (*tty).state.fg,
+                                &raw mut (*tty).state.bg,
                             ) {
                                 0 => {
                                     // yes
