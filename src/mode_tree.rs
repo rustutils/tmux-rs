@@ -1353,7 +1353,6 @@ pub unsafe fn mode_tree_filter_free(data: NonNull<mode_tree_data>) {
 }
 
 pub unsafe fn mode_tree_menu_callback(
-    _menu: *mut menu,
     _idx: u32,
     key: key_code,
     data: *mut c_void,
@@ -1402,8 +1401,8 @@ pub unsafe fn mode_tree_display_menu(
         } else {
             (MODE_TREE_MENU_ITEMS.as_slice(), String::new())
         };
-        let menu = Box::leak(menu_create(&title));
-        menu_add_items(menu, items, null_mut(), c, null_mut());
+        let mut menu = menu_create(&title);
+        menu_add_items(&mut menu, items, null_mut(), c, null_mut());
 
         let mtm = Box::leak(Box::new(mode_tree_menu {
             data: mtd,
@@ -1418,7 +1417,9 @@ pub unsafe fn mode_tree_display_menu(
         } else {
             x = 0;
         }
-        if menu_display(
+        // When the client is too small the callback is never called, so
+        // mtm and its reference stay (as in 3.5a, 3.8 gives them back).
+        menu_display(
             menu,
             menu_flags::empty(),
             0,
@@ -1433,10 +1434,7 @@ pub unsafe fn mode_tree_display_menu(
             null_mut(),
             Some(mode_tree_menu_callback),
             mtm.cast(),
-        ) != 0
-        {
-            menu_free(menu);
-        }
+        );
     }
 }
 

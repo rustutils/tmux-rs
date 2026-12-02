@@ -642,7 +642,7 @@ pub unsafe fn screen_write_vline(ctx: *mut screen_write_ctx, ny: u32, top: i32, 
 /// Draw a menu on screen. `border_gc` may be null.
 pub unsafe fn screen_write_menu(
     ctx: *mut screen_write_ctx,
-    menu: *mut menu,
+    menu: &Menu,
     choice: i32,
     lines: box_lines,
     menu_gc: *const GridCell,
@@ -654,7 +654,7 @@ pub unsafe fn screen_write_menu(
         let border_gc = cell_ref(border_gc);
         with_writer(ctx, |w| {
             w.menu(
-                &*menu, choice, lines, &*menu_gc, border_gc, &*choice_gc, &mut draw,
+                menu, choice, lines, &*menu_gc, border_gc, &*choice_gc, &mut draw,
             );
         });
     }

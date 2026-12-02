@@ -1098,12 +1098,9 @@ impl menu_item {
     }
 }
 
-struct menu {
-    title: String,
-    items: Vec<menu_item>,
-    width: u32,
-}
-type menu_choice_cb = Option<unsafe fn(*mut menu, u32, key_code, *mut c_void)>;
+/// Called with the number and key of the item chosen in a menu, or
+/// `u32::MAX` when it closed without a choice, and the owner's data.
+type menu_choice_cb = Option<unsafe fn(u32, key_code, *mut c_void)>;
 
 #[expect(clippy::type_complexity)]
 /// Window mode. Windows can be in several modes and this is used to call the

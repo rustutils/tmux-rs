@@ -56,7 +56,7 @@ pub struct popup_data {
     pub cb: popup_close_cb,
     pub arg: *mut c_void,
 
-    pub menu: *mut menu,
+    /// The popup's own menu, open or null.
     pub md: *mut menu_data,
     pub close: i32,
 
@@ -404,13 +404,12 @@ pub unsafe fn popup_make_pane(pd: *mut popup_data, type_: layout_type) {
     }
 }
 
-pub unsafe fn popup_menu_done(_menu: *mut menu, _choice: u32, key: key_code, data: *mut c_void) {
+pub unsafe fn popup_menu_done(_choice: u32, key: key_code, data: *mut c_void) {
     unsafe {
         let pd = data as *mut popup_data;
         let c = (*pd).c;
 
         (*pd).md = null_mut();
-        (*pd).menu = null_mut();
         server_redraw_client((*pd).c);
 
         match key as u8 {
@@ -536,7 +535,6 @@ pub unsafe fn popup_key_cb(c: *mut client, pd: *mut popup_data, event: *mut key_
                 if !(*pd).md.is_null() {
                     if menu_key_cb(c, (*pd).md, event) == 1 {
                         (*pd).md = null_mut();
-                        (*pd).menu = null_mut();
                         if (*pd).close != 0 {
                             server_client_clear_overlay(c);
                         } else {
@@ -620,22 +618,22 @@ pub unsafe fn popup_key_cb(c: *mut client, pd: *mut popup_data, event: *mut key_
                 return 0;
             }
             // menu:
-            (*pd).menu = Box::leak(menu_create(""));
+            let mut menu = menu_create("");
             if (*pd).flags.intersects(popup_flag::POPUP_INTERNAL) {
                 menu_add_items(
-                    (*pd).menu,
+                    &mut menu,
                     POPUP_INTERNAL_MENU_ITEMS.as_slice(),
                     null_mut(),
                     c,
                     null_mut(),
                 );
             } else {
-                menu_add_items((*pd).menu, &POPUP_MENU_ITEMS, null_mut(), c, null_mut());
+                menu_add_items(&mut menu, &POPUP_MENU_ITEMS, null_mut(), c, null_mut());
             }
             #[expect(clippy::manual_midpoint, reason = "not really being used as midpoint calculation")]
-            let x = (*m).x.saturating_sub(((*(*pd).menu).width + 4) / 2);
+            let x = (*m).x.saturating_sub((menu.width + 4) / 2);
             (*pd).md = menu_prepare(
-                (*pd).menu,
+                menu,
                 menu_flags::empty(),
                 0,
                 null_mut(),

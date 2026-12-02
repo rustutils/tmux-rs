@@ -361,7 +361,7 @@ unsafe fn cmd_display_menu_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_re
         } else {
             xstrdup__("")
         };
-        let menu = Box::leak(menu_create(cstr_to_str(title)));
+        let mut menu = menu_create(cstr_to_str(title));
         free_(title);
 
         let mut i: u32 = 0;
@@ -369,14 +369,13 @@ unsafe fn cmd_display_menu_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_re
             let name = args_string(args, i);
             i += 1;
             if *name == b'\0' {
-                menu_add_item(menu, None, item, tc, target);
+                menu_add_item(&mut menu, None, item, tc, target);
                 continue;
             }
 
             if count - i < 2 {
                 cmdq_error!(item, "not enough arguments");
-                menu_free(menu);
-                return cmd_retval::CMD_RETURN_ERROR;
+                    return cmd_retval::CMD_RETURN_ERROR;
             }
             let key = args_string(args, i);
             i += 1;
@@ -388,14 +387,9 @@ unsafe fn cmd_display_menu_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_re
             };
             i += 1;
 
-            menu_add_item(menu, Some(&menu_item), item, tc, target);
+            menu_add_item(&mut menu, Some(&menu_item), item, tc, target);
         }
-        // if menu.is_null() {
-        //     cmdq_error!(item, "invalid menu arguments");
-        //     return cmd_retval::CMD_RETURN_ERROR;
-        // }
         if menu.items.is_empty() {
-            menu_free(menu);
             return cmd_retval::CMD_RETURN_NORMAL;
         }
         if cmd_display_menu_get_position(
@@ -408,7 +402,6 @@ unsafe fn cmd_display_menu_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_re
             menu.items.len() as u32 + 2,
         ) == 0
         {
-            menu_free(menu);
             return cmd_retval::CMD_RETURN_NORMAL;
         }
 
@@ -421,8 +414,7 @@ unsafe fn cmd_display_menu_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_re
                 Err(cause) => {
                     cmdq_error!(item, "menu-border-lines {}", cause.to_str().unwrap());
                     // Free the menu on an invalid value (upstream 8c7278b5).
-                    menu_free(menu);
-                    return cmd_retval::CMD_RETURN_ERROR;
+                            return cmd_retval::CMD_RETURN_ERROR;
                 }
             }
         }
@@ -450,9 +442,6 @@ unsafe fn cmd_display_menu_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_re
             null_mut(),
         ) != 0
         {
-            // menu_display does not take the menu when it fails, for example
-            // when the client is too small (upstream 91b5108e).
-            menu_free(menu);
             return cmd_retval::CMD_RETURN_NORMAL;
         }
         cmd_retval::CMD_RETURN_WAIT

@@ -8,9 +8,10 @@ use super::{ScreenWriter, TtyCmd, TtyPos, WriterSink};
 use crate::VisibleRanges;
 use crate::prompt::utf8_decode;
 use crate::tty_acs::{tty_acs_double_borders, tty_acs_heavy_borders, tty_acs_rounded_borders};
+use crate::menu_::Menu;
 use crate::{
     CELL_BORDERS, GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag, PADDED_BORDERS, SIMPLE_BORDERS,
-    Utf8Data, Utf8State, box_lines, cell_type, menu, mode_flag, screen,
+    Utf8Data, Utf8State, box_lines, cell_type, mode_flag, screen,
 };
 
 /// A coordinate C passes as an int: -1, which an unsigned sum reaches
@@ -461,7 +462,7 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
     #[expect(clippy::too_many_arguments, reason = "as screen_write_menu")]
     pub fn menu(
         &mut self,
-        menu: &menu,
+        menu: &Menu,
         choice: i32,
         lines: box_lines,
         menu_gc: &GridCell,
@@ -686,13 +687,13 @@ mod tests {
         let mut st = WriterState::new();
         let mut sink = Recorder::default();
         let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
-        let m = menu {
+        let item = |name: &str| crate::menu_::MenuItem {
+            name: name.into(),
+            ..Default::default()
+        };
+        let m = Menu {
             title: "t".to_string(),
-            items: vec![
-                crate::menu_item::new("one", 0, std::ptr::null()),
-                crate::menu_item::new("", 0, std::ptr::null()),
-                crate::menu_item::new("-off", 0, std::ptr::null()),
-            ],
+            items: vec![item("one"), item(""), item("-off")],
             width: 4,
         };
         let mut chosen = GRID_DEFAULT_CELL;
