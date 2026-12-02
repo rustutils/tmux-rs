@@ -34,10 +34,12 @@ static INPUT_KEY_TREE: std::sync::LazyLock<BTreeMap<key_code, CString>> =
 
 /// The keys tmux sends sequences for. Keys with `KEYC_BUILD_MODIFIERS` stand
 /// for each modifier combination, with the `_` replaced by its number.
-static INPUT_KEY_DEFAULTS: [input_key_entry; 83] = [
+static INPUT_KEY_DEFAULTS: [input_key_entry; 85] = [
     // Paste keys.
     input_key_entry::new(keyc::KEYC_PASTE_START as u64, c"\x1b[200~"),
+    input_key_entry::new(keyc::KEYC_PASTE_START as u64 | KEYC_IMPLIED_META, c"\x1b[200~"),
     input_key_entry::new(keyc::KEYC_PASTE_END as u64, c"\x1b[201~"),
+    input_key_entry::new(keyc::KEYC_PASTE_END as u64 | KEYC_IMPLIED_META, c"\x1b[201~"),
     // Function keys.
     input_key_entry::new(keyc::KEYC_F1 as u64, c"\x1bOP"),
     input_key_entry::new(keyc::KEYC_F2 as u64, c"\x1bOQ"),
@@ -477,7 +479,8 @@ pub unsafe fn input_key(s: *mut screen, bev: *mut evbuffer, mut key: key_code) -
                 key,
                 data.to_string_lossy()
             );
-            if (key == keyc::KEYC_PASTE_START as u64 || key == keyc::KEYC_PASTE_END as u64)
+            let k = key & KEYC_MASK_KEY;
+            if (k == keyc::KEYC_PASTE_START as u64 || k == keyc::KEYC_PASTE_END as u64)
                 && !(*s).mode.intersects(mode_flag::MODE_BRACKETPASTE)
             {
                 return 0;

@@ -342,6 +342,14 @@ fn bracketed_paste_like_3_8() {
     );
 }
 
+/// An escape before a paste marker is a key of its own, not meta.
+#[test]
+fn an_escape_before_a_paste_marker_like_3_8() {
+    for modes in [&b"\x1b[?2004h"[..], b""] {
+        keys_like_3_8(Case { modes, ..PLAIN }, b"a\x1b\x1b[200~text\x1b\x1b[201~b");
+    }
+}
+
 #[test]
 #[ignore = "3.8 waits longer for the rest of a paste end"]
 fn paste_end_in_parts_like_3_8() {

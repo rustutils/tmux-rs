@@ -171,8 +171,8 @@ static TTY_DEFAULT_RAW_KEYS: [tty_default_key_raw; 100] = [
     tty_default_key_raw::new(b"\x1b[I", keyc::KEYC_FOCUS_IN as u64),
     tty_default_key_raw::new(b"\x1b[O", keyc::KEYC_FOCUS_OUT as u64),
     // Paste keys.
-    tty_default_key_raw::new(b"\x1b[200~", keyc::KEYC_PASTE_START as u64),
-    tty_default_key_raw::new(b"\x1b[201~", keyc::KEYC_PASTE_END as u64),
+    tty_default_key_raw::new(b"\x1b[200~", keyc::KEYC_PASTE_START as u64 | KEYC_IMPLIED_META),
+    tty_default_key_raw::new(b"\x1b[201~", keyc::KEYC_PASTE_END as u64 | KEYC_IMPLIED_META),
     // Extended keys.
     tty_default_key_raw::new(b"\x1b[1;5Z", '\x09' as u64 | KEYC_CTRL | KEYC_SHIFT),
 ];
@@ -980,7 +980,12 @@ mod tests {
             t.lookup(b"\x1b[1;5D"),
             key(keyc::KEYC_LEFT as key_code | KEYC_CTRL, 6, false)
         );
-        assert_eq!(t.lookup(b"\x1b[200~"), key(keyc::KEYC_PASTE_START as key_code, 6, false));
+        // The paste markers have meta by themselves, so an escape
+        // before one stays a key of its own.
+        assert_eq!(
+            t.lookup(b"\x1b[200~"),
+            key(keyc::KEYC_PASTE_START as key_code | KEYC_IMPLIED_META, 6, false)
+        );
         // xterm's keys with a modifier, whatever the description says.
         assert_eq!(
             t.lookup(b"\x1b[1;2P"),

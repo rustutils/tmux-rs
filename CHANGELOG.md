@@ -4,6 +4,9 @@
 
 ### Compatibility with tmux 3.8
 
+- An escape before a paste marker from the terminal is a key of its own, as
+  in 3.8. It used to make a meta paste marker, which reached the pane as the
+  raw bytes also when the pane had not asked for bracketed paste.
 - A line of a pane is drawn as tmux 3.8 draws it: text in the same style goes
   out in one piece, empty stretches are cleared at once, and a wide character
   cut by the edge of what is drawn is cleared with its own background. A
