@@ -20,8 +20,8 @@ fn c_int(v: u32) -> Option<u32> {
 }
 
 /// The columns `text` takes when written with [`ScreenWriter::nputs`]:
-/// printable ASCII and complete UTF-8 characters
-/// (`screen_write_strlen`). The text ends at a NUL.
+/// printable ASCII, tabs (one column each) and complete UTF-8
+/// characters (`screen_write_strlen`). The text ends at a NUL.
 pub fn text_width(text: &[u8]) -> usize {
     let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
     let text = &text[..end];
@@ -43,7 +43,9 @@ pub fn text_width(text: &[u8]) -> usize {
                 size += ud.width as usize;
             }
         } else {
-            if text[i] > 0x1f && text[i] < 0x7f {
+            // A tab is one column: it is written as a cell that
+            // holds a tab (see nputs).
+            if text[i] == b'\t' || (text[i] > 0x1f && text[i] < 0x7f) {
                 size += 1;
             }
             i += 1;
@@ -142,7 +144,10 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
                 } else if text[i] == b'\n' {
                     self.linefeed(false, 8);
                     self.carriage_return();
-                } else if text[i] > 0x1f && text[i] < 0x7f {
+                } else if text[i] == b'\t' || (text[i] > 0x1f && text[i] < 0x7f) {
+                    // A tab becomes a cell that holds the tab byte.
+                    // Copy mode's search text is written this way and
+                    // compares that cell with a tab in the pane.
                     size += 1;
                     self.putc(&gc, text[i]);
                 }
@@ -597,6 +602,8 @@ mod tests {
         // A character cut short ends the text, a NUL too.
         assert_eq!(text_width(b"ab\xe4\xb8"), 2);
         assert_eq!(text_width(b"ab\0cd"), 2);
+        // A tab is a column, other control characters are none.
+        assert_eq!(text_width(b"a\tb\x08"), 3);
     }
 
     #[test]
@@ -615,6 +622,22 @@ mod tests {
 
         assert_eq!(rows(&s), ["abc", "xqy"]);
         assert!(q.attr.intersects(GridAttr::GRID_ATTR_CHARSET));
+    }
+
+    #[test]
+    fn nputs_writes_a_tab_as_a_cell_that_holds_it() {
+        let mut s = screen(10, 1);
+        let mut st = WriterState::new();
+        let mut sink = Recorder::default();
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+
+        w.nputs(-1, &GRID_DEFAULT_CELL, b"a\tb\x08c");
+        assert_eq!(w.position().ocx, 4);
+        let tab = s.grid.view_get_cell(1, 0);
+
+        assert_eq!((tab.data.size, tab.data.data[0]), (1, b'\t'));
+        assert_eq!(s.grid.view_get_cell(2, 0).data.data[0], b'b');
+        assert_eq!(s.grid.view_get_cell(3, 0).data.data[0], b'c');
     }
 
     #[test]

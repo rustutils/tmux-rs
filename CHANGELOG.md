@@ -26,6 +26,9 @@
 
 ### Fixed
 
+- A search for a tab in copy mode (`send-keys -X search-forward-text` with a
+  tab) could hang the server. A tab in the text to search for now counts as
+  one column, as in tmux 3.8.
 - A debug build crashed when a client showed part of a window larger than
   itself with pane status lines on and the status line of a pane was cut at
   the right edge.
