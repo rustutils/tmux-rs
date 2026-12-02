@@ -77,6 +77,16 @@ pub unsafe fn tty_keys_next(c: *mut client) -> i32 {
             String::from_utf8_lossy((*tty).in_.as_slice())
         );
 
+        // If the client has no session, there is nowhere to send input.
+        if client_get_session(c).is_null() {
+            log_debug!("{}: discard keys with no session", _s((*c).name));
+            (*tty).key_timer = None;
+            (*tty).flags &= !tty_flags::TTY_TIMER;
+            let len = (*tty).in_.len();
+            (*tty).in_.drain(len);
+            return 1;
+        }
+
         // The backspace key comes from termios VERASE. The terminfo kbs
         // entry is extremely unreliable, so cannot be safely used.
         let bspace: libc::cc_t = (*tty).tio.c_cc[libc::VERASE];

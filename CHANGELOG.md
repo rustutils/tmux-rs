@@ -4,6 +4,9 @@
 
 ### Compatibility with tmux 3.8
 
+- What a terminal sends while its client has no session (in the moment
+  between the end of its session and its exit) is dropped, as in 3.8. A focus
+  report in that moment could stop the server.
 - While the terminal owes an answer (device attributes, the synchronized
   output report, its colours, its size, the clipboard), the server waits 500
   ms on an escape instead of `escape-time`, as 3.8, so that an answer that
