@@ -593,6 +593,20 @@ impl PtyClient {
         rows: u16,
         extra_env: &[(&str, &str)],
     ) -> (Self, Vec<u8>) {
+        Self::spawn_bin_erase(harness, bin, args, cols, rows, extra_env, None)
+    }
+
+    /// As [`PtyClient::spawn_bin`], on a terminal whose erase character
+    /// (termios VERASE) is `erase` when one is given.
+    pub fn spawn_bin_erase(
+        harness: &TmuxTestHarness,
+        bin: &std::path::Path,
+        args: &[&str],
+        cols: u16,
+        rows: u16,
+        extra_env: &[(&str, &str)],
+        erase: Option<u8>,
+    ) -> (Self, Vec<u8>) {
         let winsize = nix::pty::Winsize {
             ws_row: rows,
             ws_col: cols,
@@ -603,6 +617,12 @@ impl PtyClient {
         let pty = open_pty(&winsize);
 
         let slave_fd = pty.slave;
+        if let Some(erase) = erase {
+            let mut tio = nix::sys::termios::tcgetattr(&slave_fd).expect("tcgetattr");
+            tio.control_chars[nix::sys::termios::SpecialCharacterIndices::VERASE as usize] = erase;
+            nix::sys::termios::tcsetattr(&slave_fd, nix::sys::termios::SetArg::TCSANOW, &tio)
+                .expect("tcsetattr");
+        }
 
         // Make the master non-blocking so reads don't hang
         let master_raw = pty.master.as_raw_fd();

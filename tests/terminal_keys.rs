@@ -37,6 +37,8 @@ struct Case<'a> {
     setup: &'a [&'a [&'a str]],
     modes: &'a [u8],
     steps: &'a [Step<'a>],
+    /// The terminal's erase character, when it is not the default.
+    erase: Option<u8>,
 }
 
 /// A case on xterm-256color with nothing set up.
@@ -45,6 +47,7 @@ const PLAIN: Case<'static> = Case {
     setup: &[],
     modes: b"",
     steps: &[],
+    erase: None,
 };
 
 /// The answers of a VT220 without extras to the three questions tmux
@@ -103,8 +106,15 @@ fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
         h.cmd().args(*args).run().assert_success();
     }
 
-    let (mut client, _) =
-        PtyClient::spawn_bin(&h, bin, &["attach"], 80, 24, &[("TERM", case.term)]);
+    let (mut client, _) = PtyClient::spawn_bin_erase(
+        &h,
+        bin,
+        &["attach"],
+        80,
+        24,
+        &[("TERM", case.term)],
+        case.erase,
+    );
     let start = Instant::now();
     while h.query("#{session_attached}") != "1" {
         assert!(
@@ -189,6 +199,22 @@ fn printable_and_control_bytes_like_3_8() {
 #[test]
 fn backspace_and_delete_like_3_8() {
     keys_like_3_8(PLAIN, b"x\x7fy\x08z");
+}
+
+/// A terminal whose erase character is ^H: that byte is the backspace
+/// key, with an escape before it too, and DEL is a key like others.
+#[test]
+fn another_erase_character_like_3_8() {
+    for setup in [&[][..], EXTENDED] {
+        keys_like_3_8(
+            Case {
+                erase: Some(0x08),
+                setup,
+                ..PLAIN
+            },
+            b"a\x08b\x7fc\x1b\x08d\x1b\x7fe\x1b[8;5uf\x1b[127;5ug",
+        );
+    }
 }
 
 #[test]

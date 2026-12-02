@@ -4,6 +4,10 @@
 
 ### Compatibility with tmux 3.8
 
+- On a terminal whose erase character is `^H` that byte is the backspace
+  key, and with an escape before it `M-BSpace`, as in 3.8. It used to be
+  `C-h`, because the erase character was looked for after control bytes had
+  become Ctrl keys.
 - Inside a bracketed paste the server waits up to 500 ms for the rest of a
   paste end marker that arrives in pieces, as 3.8, where it waited only the
   escape time and then passed the pieces on as keys.

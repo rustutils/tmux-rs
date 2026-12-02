@@ -296,7 +296,7 @@ impl KeyParser {
             }
 
             match Self::extended_key(buf, cfg) {
-                Seen::Yes(key, size) => return Self::complete(key, size, cfg),
+                Seen::Yes(key, size) => return Found::Key { key, size },
                 Seen::Partial => return Found::Partial,
                 Seen::No => (),
             }
@@ -304,7 +304,7 @@ impl KeyParser {
 
         // Try to look up a complete key.
         match self.key(buf, expired) {
-            Seen::Yes(key, size) => return Self::complete(key, size, cfg),
+            Seen::Yes(key, size) => return Found::Key { key, size },
             Seen::Partial => return Found::Partial,
             Seen::No => (),
         }
@@ -320,9 +320,9 @@ impl KeyParser {
                         // includes the escape (so if we see
                         // \x1b\x1b[1;3D we know it is an Escape followed
                         // by M-Left, not just M-Left).
-                        return Self::complete(u64::from(b'\x1b'), 1, cfg);
+                        return Found::Key { key: u64::from(b'\x1b'), size: 1 };
                     }
-                    return Self::complete(key | KEYC_META, size + 1, cfg);
+                    return Found::Key { key: key | KEYC_META, size: size + 1 };
                 }
                 Seen::Partial => return Found::Partial,
                 Seen::No => (),
@@ -342,6 +342,20 @@ impl KeyParser {
             key = u64::from(b' ') | KEYC_CTRL | (key & KEYC_META);
         }
 
+        // Check for the backspace key using termios VERASE. The
+        // terminfo kbs entry is extremely unreliable, so it cannot be
+        // used. termios should have a better idea. This comes before
+        // the control codes become Ctrl keys, so that an erase
+        // character of ^H is found.
+        if let Some(erase) = cfg.erase {
+            if key == u64::from(erase) {
+                key = keyc::KEYC_BSPACE as u64;
+            }
+            if key == u64::from(erase) | KEYC_META {
+                key = keyc::KEYC_BSPACE as u64 | KEYC_META;
+            }
+        }
+
         // Fix up all C0 control codes that don't have a dedicated key
         // into corresponding Ctrl keys. Convert characters in the A-Z
         // range into lowercase, so ^A becomes a|CTRL.
@@ -358,18 +372,6 @@ impl KeyParser {
             key = onlykey | KEYC_CTRL | (key & KEYC_META);
         }
 
-        Self::complete(key, size, cfg)
-    }
-
-    /// A key that was found: the terminal's erase character is `BSpace`.
-    /// The terminfo kbs entry is extremely unreliable, so it cannot be
-    /// used. termios should have a better idea.
-    fn complete(mut key: key_code, size: usize, cfg: KeyConfig) -> Found {
-        if let Some(erase) = cfg.erase
-            && (key & KEYC_MASK_KEY) == u64::from(erase)
-        {
-            key = (key & KEYC_MASK_MODIFIERS) | keyc::KEYC_BSPACE as u64;
-        }
         Found::Key { key, size }
     }
 
@@ -985,12 +987,16 @@ mod tests {
     fn the_erase_character_is_backspace() {
         assert_eq!(next(b"\x7f"), key(keyc::KEYC_BSPACE as u64, 1));
         assert_eq!(next(b"\x1b\x7f"), key(keyc::KEYC_BSPACE as u64 | KEYC_META, 2));
-        // The check comes after a control byte became a Ctrl key, so an
-        // erase character of ^H is not found. (3.8 checks before.)
+        // The check comes before a control byte becomes a Ctrl key, so
+        // an erase character of ^H is found.
         let other = KeyConfig { erase: Some(0x08) };
         assert_eq!(
             parser().next(b"\x08", false, other, ASKED),
-            key(u64::from(b'h') | KEYC_CTRL, 1)
+            key(keyc::KEYC_BSPACE as u64, 1)
+        );
+        assert_eq!(
+            parser().next(b"\x1b\x08", false, other, ASKED),
+            key(keyc::KEYC_BSPACE as u64 | KEYC_META, 2)
         );
         assert_eq!(parser().next(b"\x7f", false, other, ASKED), key(0x7f, 1));
         let off = KeyConfig { erase: None };
