@@ -5722,11 +5722,7 @@ pub unsafe fn window_copy_in_set(
     unsafe {
         let data: *mut window_copy_mode_data = (*wme).data.cast();
 
-        let gc = (*(*data).backing).grid.get_cell(px, py);
-        if gc.flags.intersects(GridFlag::PADDING) {
-            return false;
-        }
-        gc.data.in_cstr(set)
+        (*(*data).backing).grid.in_set(px, py, set) != 0
     }
 }
 

@@ -57,6 +57,26 @@ impl GridCell {
             link,
         }
     }
+
+    /// Makes the cell a tab `width` columns wide (`grid_set_tab`): its
+    /// data is `width` spaces, and its style stays. `width` must fit a
+    /// cell's data.
+    pub fn set_tab(&mut self, width: u32) {
+        debug_assert!(width as usize <= self.data.data.len());
+        let width = (width as usize).min(self.data.data.len());
+        self.flags |= GridFlag::TAB;
+        self.flags &= !GridFlag::PADDING;
+        self.data.data = [0; tmux_utf8::UTF8_SIZE];
+        self.data.data[..width].fill(b' ');
+        self.data.width = width as u8;
+        self.data.size = width as u8;
+        self.data.have = width as u8;
+    }
+
+    /// Whether the cell is a tab.
+    pub fn is_tab(&self) -> bool {
+        self.flags.intersects(GridFlag::TAB)
+    }
 }
 
 /// Side-table entry for cells whose style overflows the packed form

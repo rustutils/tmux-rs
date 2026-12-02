@@ -85,7 +85,7 @@ pub use line::*;
 /// `cursor_next_word` and friends call `reader.in_set(WHITESPACE)` to
 /// classify cells. Kept here rather than in tmux-types because it's
 /// specifically a reader input.
-pub const WHITESPACE: &std::ffi::CStr = c" ";
+pub const WHITESPACE: &std::ffi::CStr = c"\t ";
 
 use std::mem::zeroed;
 use std::ptr::null_mut;
@@ -252,7 +252,7 @@ unsafe fn grid_need_extended_cell(gce: *const GridCellEntry, gc: *const GridCell
         if (*gc).attr.bits() > 0xff {
             return true;
         }
-        if (*gc).data.size != 1 || (*gc).data.width != 1 {
+        if (*gc).data.size > 1 || (*gc).data.width > 1 {
             return true;
         }
         if ((*gc).fg & COLOUR_FLAG_RGB != 0) || ((*gc).bg & COLOUR_FLAG_RGB != 0) {
@@ -263,6 +263,10 @@ unsafe fn grid_need_extended_cell(gce: *const GridCellEntry, gc: *const GridCell
             return true;
         }
         if (*gc).link != 0 {
+            return true;
+        }
+        // A tab of one column would otherwise look like a space.
+        if (*gc).flags.intersects(GridFlag::TAB) {
             return true;
         }
         false
@@ -307,7 +311,12 @@ unsafe fn grid_extended_cell(
 
         // Encode via the safe method API. Interning failures fall back
         // to a substitute char (see `utf8_from_data`).
-        let uc = (*gc).data.encode().unwrap_or(0);
+        // A tab stores its width in place of a character.
+        let uc = if (*gc).flags.intersects(GridFlag::TAB) {
+            tmux_utf8::Utf8Char::from((*gc).data.width)
+        } else {
+            (*gc).data.encode().unwrap_or(0)
+        };
 
         let gee = &mut (*gl).extddata.as_mut_slice()[(*gce).union_.offset as usize];
         gee.data = uc;
@@ -395,10 +404,11 @@ fn grid_check_y(gd: &Grid, from: &str, py: u32) -> i32 {
 /// that. Used by the renderer to detect when a terminal attribute change can
 /// be skipped between adjacent cells.
 pub fn grid_cells_look_equal(gc1: &GridCell, gc2: &GridCell) -> bool {
+    // Whether a cell was cleared or written does not show (3.8).
     gc1.fg == gc2.fg
         && gc1.bg == gc2.bg
         && gc1.attr == gc2.attr
-        && gc1.flags == gc2.flags
+        && (gc1.flags & !GridFlag::CLEARED) == (gc2.flags & !GridFlag::CLEARED)
         && gc1.link == gc2.link
 }
 
@@ -537,7 +547,11 @@ unsafe fn grid_get_cell1(gl: &GridLine, px: u32, gc: *mut GridCell) {
                 (*gc).bg = gee.bg;
                 (*gc).us = gee.us;
                 (*gc).link = gee.link;
-                (*gc).data = utf8_to_data(gee.data);
+                if (*gc).flags.intersects(GridFlag::TAB) {
+                    (*gc).set_tab(gee.data);
+                } else {
+                    (*gc).data = utf8_to_data(gee.data);
+                }
             }
             return;
         }
@@ -611,6 +625,64 @@ impl Grid {
             px -= 1;
         }
         px
+    }
+
+    /// The last column of line `py` that holds a character: the line's
+    /// length less one, and before the padding of a wide character or
+    /// tab that ends the line (`grid_line_limit`).
+    pub fn line_limit(&self, py: u32) -> u32 {
+        let mut px = self.line_length(py);
+        if px == 0 {
+            return 0;
+        }
+        px -= 1;
+        while px > 0 {
+            if !self.get_cell(px, py).flags.intersects(GridFlag::PADDING) {
+                break;
+            }
+            px -= 1;
+        }
+        px
+    }
+
+    /// Whether the character at `(px, py)` is in `set`, as the number
+    /// of columns from there to the end of the character, and 0 when
+    /// it is not (`grid_in_set`). A set with a space or a tab takes in
+    /// tabs, and one with a space every Unicode whitespace character.
+    /// Inside a tab or a wide space the columns left of it are counted,
+    /// so a caller can step over it from anywhere.
+    pub fn in_set(&self, px: u32, py: u32, set: &std::ffi::CStr) -> u32 {
+        let bytes = set.to_bytes();
+        let has_tab = bytes.contains(&b'\t');
+        let has_space = bytes.contains(&b' ');
+
+        let gc = self.get_cell(px, py);
+        if gc.flags.intersects(GridFlag::PADDING) {
+            if (!has_tab && !has_space) || px == 0 {
+                return 0;
+            }
+            // Back to the character this padding belongs to.
+            let mut pxx = px;
+            let mut first;
+            loop {
+                pxx -= 1;
+                first = self.get_cell(pxx, py);
+                if pxx == 0 || !first.flags.intersects(GridFlag::PADDING) {
+                    break;
+                }
+            }
+            if first.flags.intersects(GridFlag::TAB) || (has_space && first.data.has_whitespace()) {
+                return u32::from(first.data.width).saturating_sub(px - pxx);
+            }
+            return 0;
+        }
+        if (has_tab || has_space) && gc.flags.intersects(GridFlag::TAB) {
+            return u32::from(gc.data.width);
+        }
+        if has_space && gc.data.has_whitespace() {
+            return u32::from(gc.data.width).max(1);
+        }
+        u32::from(gc.data.in_cstr(set))
     }
 
     /// Get cell at position `(px, py)`. Returns `GRID_DEFAULT_CELL` if the
@@ -1068,7 +1140,10 @@ impl Grid {
             // output can be safely re-parsed.
             let size = gc.data.size as usize;
             let bytes = &gc.data.data[..size];
-            if flags.intersects(GridStringFlags::GRID_STRING_ESCAPE_SEQUENCES)
+            if gc.flags.intersects(GridFlag::TAB) {
+                // A tab cell is printed as a tab, not as its spaces.
+                buf.push(b'\t');
+            } else if flags.intersects(GridStringFlags::GRID_STRING_ESCAPE_SEQUENCES)
                 && size == 1
                 && bytes[0] == b'\\'
             {
@@ -3031,6 +3106,139 @@ mod tests {
     // ---------------------------------------------------------------
     // Grid string conversion with extended cells
     // ---------------------------------------------------------------
+
+    /// Puts a tab `width` columns wide at `px` on line 0, with its
+    /// padding.
+    fn put_tab(gd: &mut Grid, px: u32, width: u32) {
+        let mut tab = GRID_DEFAULT_CELL;
+        tab.set_tab(width);
+        gd.set_cell(px, 0, &tab);
+        for xx in px + 1..px + width {
+            gd.set_padding(xx, 0, 8);
+        }
+    }
+
+    #[test]
+    fn a_tab_cell_keeps_its_width_and_style() {
+        let mut gd = Grid::new(80, 2, 0);
+        gd.set_cell(0, 0, &make_cell(b'a', 8, 8));
+        let mut tab = make_cell(b' ', 8, 1);
+        tab.set_tab(7);
+        gd.set_cell(1, 0, &tab);
+        for xx in 2..8 {
+            gd.set_padding(xx, 0, 1);
+        }
+        // One column wide, which would fit a packed cell.
+        put_tab(&mut gd, 8, 1);
+
+        let got = gd.get_cell(1, 0);
+        assert!(got.is_tab());
+        assert_eq!((got.data.width, got.data.size, got.data.have), (7, 7, 7));
+        assert_eq!(&got.data.data[..8], b"       \0");
+        assert_eq!(got.bg, 1);
+        assert!(gd.get_cell(2, 0).flags.intersects(GridFlag::PADDING));
+        assert!(!gd.get_cell(2, 0).is_tab());
+        let one = gd.get_cell(8, 0);
+        assert!(one.is_tab());
+        assert_eq!(one.data.width, 1);
+        assert!(!gd.get_cell(0, 0).is_tab());
+    }
+
+    #[test]
+    fn a_tab_cell_replaced_by_text_is_no_tab() {
+        let mut gd = Grid::new(80, 1, 0);
+        put_tab(&mut gd, 0, 4);
+        gd.set_cell(0, 0, &make_cell(b'x', 8, 8));
+
+        let got = gd.get_cell(0, 0);
+        assert!(!got.is_tab());
+        assert_eq!((got.data.size, got.data.data[0]), (1, b'x'));
+    }
+
+    #[test]
+    fn grid_string_cells_prints_a_tab_for_a_tab_cell() {
+        let mut gd = Grid::new(80, 1, 0);
+        gd.set_cell(0, 0, &make_cell(b'a', 8, 8));
+        put_tab(&mut gd, 1, 7);
+        gd.set_cell(8, 0, &make_cell(b'b', 8, 8));
+        put_tab(&mut gd, 9, 7);
+
+        let mut lastgc = None;
+        let plain = gd.string_cells(0, 0, 80, &mut lastgc, GridStringFlags::empty(), None);
+        assert_eq!(plain, b"a\tb\t");
+        // A tab at the end is not a trailing space.
+        let mut lastgc = None;
+        let trimmed = gd.string_cells(
+            0,
+            0,
+            80,
+            &mut lastgc,
+            GridStringFlags::GRID_STRING_TRIM_SPACES,
+            None,
+        );
+        assert_eq!(trimmed, b"a\tb\t");
+        assert_eq!(gd.line_length(0), 16);
+        assert_eq!(gd.line_limit(0), 9);
+    }
+
+    #[test]
+    fn line_limit_is_the_last_column_with_a_character() {
+        let mut gd = Grid::new(80, 3, 0);
+        gd.set_cell(0, 0, &make_cell(b'a', 8, 8));
+        gd.set_cell(1, 0, &make_cell(b'b', 8, 8));
+        gd.set_cell(0, 1, &make_wide_cell());
+        gd.set_padding(1, 1, 8);
+
+        assert_eq!(gd.line_limit(0), 1);
+        assert_eq!(gd.line_limit(1), 0);
+        assert_eq!(gd.line_limit(2), 0);
+    }
+
+    #[test]
+    fn in_set_gives_the_columns_left_of_whitespace() {
+        let mut gd = Grid::new(80, 1, 0);
+        gd.set_cell(0, 0, &make_cell(b'a', 8, 8));
+        put_tab(&mut gd, 1, 7);
+        gd.set_cell(8, 0, &make_cell(b' ', 8, 8));
+        gd.set_cell(9, 0, &make_cell(b'.', 8, 8));
+        gd.set_cell(10, 0, &make_wide_cell());
+        gd.set_padding(11, 0, 8);
+        // An ideographic space, two columns wide.
+        let mut wide_space = GRID_DEFAULT_CELL;
+        wide_space.data = Utf8Data::new([0xe3, 0x80, 0x80], 3, 3, 2);
+        gd.set_cell(12, 0, &wide_space);
+        gd.set_padding(13, 0, 8);
+
+        assert_eq!(gd.in_set(0, 0, WHITESPACE), 0);
+        // The tab from its start and from inside it.
+        assert_eq!(gd.in_set(1, 0, WHITESPACE), 7);
+        assert_eq!(gd.in_set(2, 0, WHITESPACE), 6);
+        assert_eq!(gd.in_set(7, 0, WHITESPACE), 1);
+        assert_eq!(gd.in_set(8, 0, WHITESPACE), 1);
+        assert_eq!(gd.in_set(9, 0, WHITESPACE), 0);
+        assert_eq!(gd.in_set(9, 0, c"."), 1);
+        // A set with only a tab takes tabs, not spaces.
+        assert_eq!(gd.in_set(1, 0, c"\t"), 7);
+        assert_eq!(gd.in_set(8, 0, c"\t"), 0);
+        // A set without either takes neither a tab nor its padding.
+        assert_eq!(gd.in_set(1, 0, c"."), 0);
+        assert_eq!(gd.in_set(3, 0, c"."), 0);
+        // A wide character and its padding are no whitespace, a wide
+        // space and its padding are.
+        assert_eq!(gd.in_set(10, 0, WHITESPACE), 0);
+        assert_eq!(gd.in_set(11, 0, WHITESPACE), 0);
+        assert_eq!(gd.in_set(12, 0, WHITESPACE), 2);
+        assert_eq!(gd.in_set(13, 0, WHITESPACE), 1);
+    }
+
+    #[test]
+    fn cells_look_equal_whether_cleared_or_written() {
+        let space = make_cell(b' ', 8, 8);
+        assert!(grid_cells_look_equal(&space, &GRID_CLEARED_CELL));
+        let mut tab = space;
+        tab.set_tab(4);
+        assert!(!grid_cells_look_equal(&space, &tab));
+    }
 
     #[test]
     fn grid_string_cells_with_wide_chars() {

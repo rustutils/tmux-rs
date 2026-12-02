@@ -1692,10 +1692,32 @@ fn bench_input() -> Vec<u8> {
     out
 }
 
+/// About 16 MB of lines with tabs, as a listing or source code has
+/// them: fields of varying length with a tab between, and some lines
+/// indented with tabs.
+fn bench_input_tabs() -> Vec<u8> {
+    let mut out = Vec::new();
+    for i in 0..400_000u32 {
+        let word = &"lorem ipsum dolor sit amet"[..(i % 23) as usize + 3];
+        match i % 5 {
+            0 => out.extend_from_slice(format!("\t\t{word} = {i};\r\n").as_bytes()),
+            1 => out.extend_from_slice(format!("\t{word}\t{i}\t{word}\r\n").as_bytes()),
+            _ => out
+                .extend_from_slice(format!("{i}\t{word}\t{}\t{word}\tend\r\n", i % 97).as_bytes()),
+        }
+    }
+    out
+}
+
 #[test]
 #[ignore = "benchmark: run with --no-capture and release binaries in TMUX_SERVER_BIN and TMUX_CLIENT_BIN"]
 fn bench_large_file() {
-    let input = bench_input();
+    // TMUX_BENCH_INPUT=tabs picks the input with tabs.
+    let input = if std::env::var("TMUX_BENCH_INPUT").as_deref() == Ok("tabs") {
+        bench_input_tabs()
+    } else {
+        bench_input()
+    };
     let dir = tempfile::tempdir().expect("temp dir");
     let file = dir.path().join("input");
     let go = dir.path().join("go");

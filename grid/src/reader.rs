@@ -43,6 +43,20 @@ use tmux_utf8::Utf8Data;
 
 use crate::{Grid, GridFlag, GridLineFlag, GridReader, WHITESPACE};
 
+/// Whether a cell holds the character `ud`
+/// (`grid_reader_cell_equals_data`). Padding holds nothing, and a tab
+/// cell is equal to a tab character.
+fn cell_equals_data(gc: &crate::GridCell, ud: &Utf8Data) -> bool {
+    if gc.flags.intersects(GridFlag::PADDING) {
+        return false;
+    }
+    if gc.flags.intersects(GridFlag::TAB) && ud.size == 1 && ud.data[0] == b'\t' {
+        return true;
+    }
+    let size = gc.data.size as usize;
+    gc.data.size == ud.size && gc.data.data[..size] == ud.data[..size]
+}
+
 impl<'a> GridReader<'a> {
     /// Create a Grid reader at the given position over the given Grid.
     ///
@@ -214,11 +228,14 @@ impl<'a> GridReader<'a> {
     /// character set. Returns false for PADDING cells. Used to classify characters
     /// as whitespace, separators, or word characters during word movement.
     pub fn in_set(&self, set: &CStr) -> bool {
-        let gc = self.gd.get_cell(self.cx, self.cy);
-        if gc.flags.intersects(GridFlag::PADDING) {
-            return false;
-        }
-        gc.data.in_cstr(set)
+        self.in_set_width(set) != 0
+    }
+
+    /// As [`in_set`](Self::in_set), with the columns to the end of the
+    /// character at the cursor, 0 when it is not in the set
+    /// ([`Grid::in_set`]). A tab is several columns wide.
+    pub fn in_set_width(&self, set: &CStr) -> u32 {
+        self.gd.in_set(self.cx, self.cy, set)
     }
 
     /// Move cursor forward to the start of the next word (vi `w` behavior).
@@ -267,8 +284,14 @@ impl<'a> GridReader<'a> {
                 }
             }
         }
-        while self.handle_wrap(&mut xx, &mut yy) != 0 && self.in_set(WHITESPACE) {
-            self.cx += 1;
+        // Whitespace is stepped over by its width, so the cursor does
+        // not stop inside a tab.
+        while self.handle_wrap(&mut xx, &mut yy) != 0 {
+            let width = self.in_set_width(WHITESPACE);
+            if width == 0 {
+                break;
+            }
+            self.cx += width;
         }
     }
 
@@ -400,18 +423,12 @@ impl<'a> GridReader<'a> {
         let mut px = self.cx;
         let yy = self.gd.hsize + self.gd.sy - 1;
 
-        let target_size = jc.size as usize;
-        let target = &jc.data[..target_size];
-
         let mut py = self.cy;
         while py <= yy {
             let xx = self.gd.line_length(py);
             while px < xx {
                 let gc = self.gd.get_cell(px, py);
-                if !gc.flags.intersects(GridFlag::PADDING)
-                    && gc.data.size as usize == target_size
-                    && &gc.data.data[..target_size] == target
-                {
+                if cell_equals_data(&gc, jc) {
                     self.cx = px;
                     self.cy = py;
                     return true;
@@ -434,19 +451,13 @@ impl<'a> GridReader<'a> {
     pub fn cursor_jump_back(&mut self, jc: &Utf8Data) -> bool {
         let mut xx = self.cx + 1;
 
-        let target_size = jc.size as usize;
-        let target = &jc.data[..target_size];
-
         let mut py = self.cy + 1;
         let mut px;
         while py > 0 {
             px = xx;
             while px > 0 {
                 let gc = self.gd.get_cell(px - 1, py - 1);
-                if !gc.flags.intersects(GridFlag::PADDING)
-                    && gc.data.size as usize == target_size
-                    && &gc.data.data[..target_size] == target
-                {
+                if cell_equals_data(&gc, jc) {
                     self.cx = px - 1;
                     self.cy = py - 1;
                     return true;
@@ -474,7 +485,11 @@ impl<'a> GridReader<'a> {
             let xx = self.gd.line_length(py);
             for px in 0..xx {
                 let gc = self.gd.get_cell(px, py);
-                if gc.data.size != 1 || gc.data.data[0] != b' ' {
+                // A tab and what follows a tab or wide character are
+                // blank too.
+                if (gc.data.size != 1 || gc.data.data[0] != b' ')
+                    && !gc.flags.intersects(GridFlag::TAB | GridFlag::PADDING)
+                {
                     self.cx = px;
                     self.cy = py;
                     return;
@@ -787,6 +802,67 @@ mod tests {
     // ---------------------------------------------------------------
     // Back to indentation
     // ---------------------------------------------------------------
+
+    /// A line of text where a tab in `line` becomes a tab cell up to
+    /// the next multiple of eight.
+    fn make_grid_with_tabs(line: &str, width: u32) -> Grid {
+        let mut gd = Grid::new(width, 1, 0);
+        let mut x = 0;
+        for &ch in line.as_bytes() {
+            if ch == b'\t' {
+                let w = 8 - x % 8;
+                let mut tab = crate::GRID_DEFAULT_CELL;
+                tab.set_tab(w);
+                gd.set_cell(x, 0, &tab);
+                for xx in x + 1..x + w {
+                    gd.set_padding(xx, 0, 8);
+                }
+                x += w;
+            } else {
+                let mut cell = crate::GRID_DEFAULT_CELL;
+                cell.data = Utf8Data::new([ch], 0, 1, 1);
+                gd.set_cell(x, 0, &cell);
+                x += 1;
+            }
+        }
+        gd
+    }
+
+    #[test]
+    fn back_to_indentation_skips_tabs() {
+        let mut gd = make_grid_with_tabs("\t \tword", 80);
+        let mut gr = GridReader::new(&mut gd, 20, 0);
+        gr.cursor_back_to_indentation();
+        assert_eq!(gr.cx, 16);
+    }
+
+    #[test]
+    fn next_word_steps_over_a_tab_by_its_width() {
+        let mut gd = make_grid_with_tabs("one\ttwo \tthree", 80);
+        let mut gr = GridReader::new(&mut gd, 0, 0);
+        gr.cursor_next_word(c"");
+        assert_eq!(gr.cx, 8);
+        gr.cursor_next_word(c"");
+        assert_eq!(gr.cx, 16);
+        // From inside a tab to the word after it.
+        gr.cx = 5;
+        gr.cursor_next_word(c"");
+        assert_eq!(gr.cx, 8);
+    }
+
+    #[test]
+    fn a_jump_to_a_tab_finds_a_tab_cell() {
+        let mut gd = make_grid_with_tabs("ab\tcd\te", 80);
+        let mut gr = GridReader::new(&mut gd, 0, 0);
+        assert!(gr.cursor_jump(&make_utf8_char(b'\t')));
+        assert_eq!(gr.cx, 2);
+        gr.cx = 20;
+        assert!(gr.cursor_jump_back(&make_utf8_char(b'\t')));
+        assert_eq!(gr.cx, 10);
+        // Padding is no space.
+        gr.cx = 0;
+        assert!(!gr.cursor_jump(&make_utf8_char(b' ')));
+    }
 
     #[test]
     fn back_to_indentation_skips_spaces() {

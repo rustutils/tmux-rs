@@ -51,6 +51,9 @@ bitflags::bitflags! {
         const SELECTED = 0x10;
         const NOPALETTE = 0x20;
         const CLEARED = 0x40;
+        /// The cell is a tab. Its data is as many spaces as the tab is
+        /// wide, and the cells after it are padding.
+        const TAB = 0x80;
     }
 }
 

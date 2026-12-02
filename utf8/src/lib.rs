@@ -867,6 +867,33 @@ impl Utf8Data {
         unsafe { utf8_cstrhas(set, self as *const Utf8Data) }
     }
 
+    /// Whether any character of the cell is Unicode whitespace
+    /// (`utf8_has_whitespace`, the list of 3.8). Bytes that are not
+    /// UTF-8 end the check.
+    pub fn has_whitespace(&self) -> bool {
+        let bytes = &self.data[..(self.size as usize).min(self.data.len())];
+        let valid = match std::str::from_utf8(bytes) {
+            Ok(s) => s,
+            Err(e) => std::str::from_utf8(&bytes[..e.valid_up_to()]).unwrap_or(""),
+        };
+        valid.chars().any(|c| {
+            matches!(
+                c as u32,
+                0x09..=0x0d
+                    | 0x20
+                    | 0x85
+                    | 0xa0
+                    | 0x1680
+                    | 0x2000..=0x200a
+                    | 0x2028
+                    | 0x2029
+                    | 0x202f
+                    | 0x205f
+                    | 0x3000
+            )
+        })
+    }
+
     /// Safe variant of [`Utf8Data::in_set`] taking a `&CStr`. Preferred
     /// entry point for code that already holds Rust-owned strings.
     pub fn in_cstr(&self, set: &std::ffi::CStr) -> bool {
@@ -940,6 +967,21 @@ mod tests {
     // ---------------------------------------------------------------
     // utf8_build_one
     // ---------------------------------------------------------------
+
+    #[test]
+    fn has_whitespace_knows_unicode_spaces() {
+        assert!(Utf8Data::new(*b" ", 1, 1, 1).has_whitespace());
+        assert!(Utf8Data::new(*b"\t", 1, 1, 1).has_whitespace());
+        assert!(!Utf8Data::new(*b"a", 1, 1, 1).has_whitespace());
+        // A no-break space and an ideographic space.
+        assert!(Utf8Data::new([0xc2, 0xa0], 2, 2, 1).has_whitespace());
+        assert!(Utf8Data::new([0xe3, 0x80, 0x80], 3, 3, 2).has_whitespace());
+        // A letter with a combining mark, and bytes that are not UTF-8.
+        assert!(!Utf8Data::new([b'e', 0xcc, 0x81], 3, 3, 1).has_whitespace());
+        assert!(!Utf8Data::new([0xff, b' '], 2, 2, 1).has_whitespace());
+        // A tab cell's data is spaces.
+        assert!(Utf8Data::new(*b"   ", 3, 3, 3).has_whitespace());
+    }
 
     #[test]
     fn build_one_ascii_nul() {
