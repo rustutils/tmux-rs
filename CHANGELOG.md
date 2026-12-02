@@ -26,6 +26,8 @@
 
 ### Fixed
 
+- `select-line` in copy mode selected two lines: the line the cursor is on
+  and the next. It selects one line again, and as many as its prefix says.
 - A search for a tab in copy mode (`send-keys -X search-forward-text` with a
   tab) could hang the server. A tab in the text to search for now counts as
   one column, as in tmux 3.8.

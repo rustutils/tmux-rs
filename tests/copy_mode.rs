@@ -1443,3 +1443,41 @@ fn a_cleared_line_stays_a_prompt() {
         "2 redrawn"
     );
 }
+
+/// select-line selects the line the cursor is on, and with a prefix of
+/// two that line and the next. The loop over the prefix once ran one
+/// time too many, so a plain select-line took two lines.
+#[test]
+fn select_line_selects_one_line() {
+    let mut tmux = TmuxTestHarness::new();
+    tmux.new_session()
+        .args([
+            "-x",
+            "40",
+            "-y",
+            "10",
+            "printf 'one\\ntwo\\nthree\\nfour\\n'; exec sleep 1000",
+        ])
+        .run()
+        .assert_success();
+    tmux.wait_ready(Duration::from_secs(5));
+    tmux.wait_for("#{cursor_y}", |y| y == "4", Duration::from_secs(5));
+
+    tmux.cmd().args(["copy-mode"]).run().assert_success();
+    for cmd in [
+        "history-top",
+        "cursor-down",
+        "select-line",
+        "copy-selection",
+    ] {
+        send_copy_cmd(&tmux, cmd);
+    }
+    assert_eq!(show_buffer(&tmux), "two");
+
+    send_copy_cmd(&tmux, "clear-selection");
+    send_copy_cmd(&tmux, "history-top");
+    tmux.send_keys(&["-X", "-N", "2", "select-line"])
+        .assert_success();
+    send_copy_cmd(&tmux, "copy-selection");
+    assert_eq!(show_buffer(&tmux), "one\ntwo");
+}

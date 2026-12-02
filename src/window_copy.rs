@@ -2246,7 +2246,8 @@ pub unsafe fn window_copy_cmd_select_line(
         window_copy_cursor_end_of_line(wme);
         (*data).endselry = screen_hsize((*data).backing) + (*data).cy - (*data).oy;
         (*data).endselrx = window_copy_find_length(wme, (*data).endselry);
-        while np != 0 {
+        // The line itself counts as the first of the prefix.
+        while np > 1 {
             window_copy_cursor_down(wme, 0);
             window_copy_cursor_end_of_line(wme);
             np -= 1;
