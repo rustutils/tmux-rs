@@ -316,7 +316,7 @@ pub unsafe fn redraw_draw_pane_prompt(c: *mut client, view: &screen_redraw::Redr
             width,
             px,
             cy,
-            &tty_style_ctx::plain(&raw const screen),
+            &tty_style_plain(&raw const screen),
         );
         screen_free(&raw mut screen);
     }

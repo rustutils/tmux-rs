@@ -488,16 +488,6 @@ macro_rules! window_copy_add {
 }
 pub(crate) use window_copy_add;
 
-pub unsafe fn window_copy_init_ctx_cb(_arg: *mut c_void, ttyctx: *mut tty_ctx) {
-    unsafe {
-        memcpy__(&raw mut (*ttyctx).defaults, &raw const GRID_DEFAULT_CELL);
-        (*ttyctx).palette = null_mut();
-        (*ttyctx).redraw_cb = None;
-        (*ttyctx).set_client_cb = None;
-        (*ttyctx).arg = null_mut();
-    }
-}
-
 pub unsafe fn window_copy_vadd(wp: *mut window_pane, parse: i32, args: std::fmt::Arguments) {
     unsafe {
         let wme: *mut window_mode_entry = (*wp).modes.first().copied().unwrap_or(null_mut());
@@ -520,8 +510,7 @@ pub unsafe fn window_copy_vadd(wp: *mut window_pane, parse: i32, args: std::fmt:
             input_parse_screen(
                 (*data).ictx,
                 writing,
-                Some(window_copy_init_ctx_cb),
-                data.cast(),
+                WriteTarget::None,
                 text.as_mut_ptr(),
                 text.len(),
             );

@@ -31,17 +31,18 @@ unsafe fn screen_write_offset_timer_fire(wid: WindowId) {
 }
 
 /// The sink of a `screen_write_ctx`: what `screen_write_initctx` and
-/// `tty_write` did, for a pane, a callback (popups, copy mode) or neither.
-/// It holds IDs and the callback, never the screen, which it gets
+/// `tty_write` did, for a pane, a popup or a screen that no terminal
+/// shows. It holds the target, never the screen, which it gets
 /// read-only with each command.
 pub(crate) struct CtxSink {
+    /// What the screen is drawn on.
+    target: WriteTarget,
+    /// The target's pane, if it is one.
     wp: Option<PaneId>,
     geo: Option<PaneGeometry>,
     /// The geometry of the pane's window, read when the writer first
     /// asks what the pane may draw on.
     window: Option<WindowGeometry>,
-    init_ctx_cb: screen_write_init_ctx_cb,
-    arg: *mut c_void,
     /// The image `screen_write_sixelimage` is writing, which the sink
     /// owns until it is stored in the screen. Null otherwise.
     #[cfg(feature = "sixel")]
@@ -53,16 +54,15 @@ impl CtxSink {
     ///
     /// # Safety
     ///
-    /// `ctx` must be valid. Its callback and argument must be valid while
-    /// the sink is used.
+    /// `ctx` must be valid. A popup that is its target must be valid
+    /// while the sink is used.
     unsafe fn of(ctx: *const screen_write_ctx) -> Self {
         unsafe {
             Self {
-                wp: (*ctx).wp,
+                target: (*ctx).target,
+                wp: (*ctx).target.pane(),
                 geo: (*ctx).geo,
                 window: None,
-                init_ctx_cb: (*ctx).init_ctx_cb,
-                arg: (*ctx).arg,
                 #[cfg(feature = "sixel")]
                 image: null_mut(),
             }
@@ -96,206 +96,44 @@ impl CtxSink {
         (!wp.is_null()).then(|| unsafe { options_get_number_((*wp).options, name) })
     }
 
-    /// Fills `ttyctx` for a command at `pos` on `s`, as
-    /// `screen_write_initctx` did, without the synchronized update.
+    /// Starts a synchronized update on the clients that show the
+    /// target, where 3.8 does.
     ///
     /// # Safety
     ///
-    /// `ttyctx` must be valid for writes. `s` must stay valid and
-    /// unchanged while `ttyctx` is used (the tty side reads it).
-    unsafe fn fill(&self, pos: &TtyPos, ttyctx: *mut tty_ctx, s: *const screen) {
-        unsafe {
-            memset0(ttyctx);
-
-            (*ttyctx).s = s.cast_mut();
-            (*ttyctx).sx = pos.sx;
-            (*ttyctx).sy = pos.sy;
-
-            (*ttyctx).ocx = pos.ocx;
-            (*ttyctx).ocy = pos.ocy;
-            (*ttyctx).orlower = pos.orlower;
-            (*ttyctx).orupper = pos.orupper;
-
-            memcpy__(&raw mut (*ttyctx).defaults, &raw const GRID_DEFAULT_CELL);
-            if let Some(init_ctx_cb) = self.init_ctx_cb {
-                init_ctx_cb(self.arg, ttyctx);
-                if !(*ttyctx).palette.is_null() {
-                    if (*ttyctx).defaults.fg == 8 {
-                        (*ttyctx).defaults.fg = (*(*ttyctx).palette).fg;
-                    }
-                    if (*ttyctx).defaults.bg == 8 {
-                        (*ttyctx).defaults.bg = (*(*ttyctx).palette).bg;
-                    }
-                }
-            } else {
-                (*ttyctx).redraw_cb = Some(screen_write_redraw_cb);
-                let wp = self.pane();
-                if !wp.is_null() {
-                    tty_default_colours(&raw mut (*ttyctx).defaults, wp);
-                    (*ttyctx).palette = &raw mut (*wp).term.palette;
-                    (*ttyctx).set_client_cb = Some(screen_write_set_client_cb);
-                    (*ttyctx).arg = wp.cast();
-                    // The pane's offset, which screen_write_set_client_cb
-                    // uses for every client: from the view the writer
-                    // was started with, or from the pane.
-                    let geo = self.geo.unwrap_or_else(|| PaneGeometry {
-                        xoff: (*wp).xoff,
-                        yoff: (*wp).yoff,
-                        sx: (*wp).sx,
-                        sy: (*wp).sy,
-                    });
-                    debug_assert_eq!((geo.xoff, geo.yoff), ((*wp).xoff, (*wp).yoff));
-                    (*ttyctx).rxoff = geo.xoff;
-                    (*ttyctx).ryoff = geo.yoff;
-                }
-            }
-        }
-    }
-
-    /// Starts the synchronized update in a filled `ttyctx`.
-    ///
-    /// # Safety
-    ///
-    /// As for [`CtxSink::fill`], and `ttyctx` must have been filled.
-    unsafe fn sync(&self, ttyctx: *mut tty_ctx, sync: bool) {
+    /// The target must be valid, as [`CtxSink::of`] asks.
+    unsafe fn sync(&self, pos: &TtyPos, sync: bool) {
         unsafe {
             // For the active pane or for an overlay (no pane), we want to
             // only use synchronized updates if requested (commands that
             // move the cursor); for other panes, always use it, since the
             // cursor will have to move.
             let wp = self.pane();
-            let flags = if wp.is_null() {
-                let mut flags = tty_ctx_flags::OVERLAY_SYNC;
-                flags.set(tty_ctx_flags::SYNC, sync);
-                flags
-            } else if sync
-                || wp != window_active_pane(window_pane_window(wp))
-                || !std::ptr::eq((*wp).screen, &raw const (*wp).term.base)
-            {
-                tty_ctx_flags::SYNC
+            let (overlay, sync) = if wp.is_null() {
+                (true, sync)
             } else {
-                tty_ctx_flags::empty()
+                (
+                    false,
+                    sync
+                        || wp != window_active_pane(window_pane_window(wp))
+                        || !std::ptr::eq((*wp).screen, &raw const (*wp).term.base),
+                )
             };
-            (*ttyctx).flags |= flags;
-            tty_write(tty_cmd_syncstart, ttyctx);
+            tty_write_sync(self.target, self.geo, pos, overlay, sync);
         }
     }
 }
 
 impl WriterSink for CtxSink {
-    fn sync_start(&mut self, pos: &TtyPos, sync: bool, s: &screen) {
-        // SAFETY: tty_ctx is plain data that C memsets. The context is local, the screen borrowed for the call,
-        // and the pane and callback argument valid as `CtxSink::of` asks.
-        unsafe {
-            let mut ttyctx: tty_ctx = zeroed();
-            self.fill(pos, &raw mut ttyctx, s);
-            self.sync(&raw mut ttyctx, sync);
-        }
+    fn sync_start(&mut self, pos: &TtyPos, sync: bool, _s: &screen) {
+        // SAFETY: the target is valid as `CtxSink::of` asks.
+        unsafe { self.sync(pos, sync) }
     }
 
     fn write(&mut self, pos: &TtyPos, cmd: TtyCmd<'_>, s: &screen) {
-        // SAFETY: as in sync_start. The cell and data pointers point into
-        // `cmd`, which outlives the call. The tty side only reads the
-        // screen, and only through ttyctx.s.
-        unsafe {
-            let mut ttyctx: tty_ctx = zeroed();
-            let t = &raw mut ttyctx;
-            self.fill(pos, t, s);
-            let cmdfn: unsafe fn(*mut tty, *const tty_ctx) = match cmd {
-                TtyCmd::Cell { cell, invalidate } => {
-                    (*t).cell = cell;
-                    (*t)
-                        .flags
-                        .set(tty_ctx_flags::CELL_INVALIDATE, invalidate);
-                    tty_cmd_cell
-                }
-                TtyCmd::Cells {
-                    cell,
-                    wrapped,
-                    data,
-                } => {
-                    (*t).cell = cell;
-                    (*t).flags.set(tty_ctx_flags::WRAPPED, wrapped);
-                    (*t).ptr = data.as_ptr().cast_mut().cast();
-                    (*t).num = data.len() as u32;
-                    tty_cmd_cells
-                }
-                TtyCmd::ClearCharacter { bg, n } => {
-                    (*t).bg = bg;
-                    (*t).num = n;
-                    tty_cmd_clearcharacter
-                }
-                TtyCmd::ScrollUp { bg, n } => {
-                    (*t).bg = bg;
-                    (*t).num = n;
-                    tty_cmd_scrollup
-                }
-                TtyCmd::ClearEndOfScreen { bg } => {
-                    (*t).bg = bg;
-                    tty_cmd_clearendofscreen
-                }
-                TtyCmd::ClearStartOfScreen { bg } => {
-                    (*t).bg = bg;
-                    tty_cmd_clearstartofscreen
-                }
-                TtyCmd::ClearScreen { bg } => {
-                    (*t).bg = bg;
-                    tty_cmd_clearscreen
-                }
-                TtyCmd::InsertCharacter { bg, n } => {
-                    (*t).bg = bg;
-                    (*t).num = n;
-                    tty_cmd_insertcharacter
-                }
-                TtyCmd::DeleteCharacter { bg, n } => {
-                    (*t).bg = bg;
-                    (*t).num = n;
-                    tty_cmd_deletecharacter
-                }
-                TtyCmd::InsertLine { bg, n } => {
-                    (*t).bg = bg;
-                    (*t).num = n;
-                    tty_cmd_insertline
-                }
-                TtyCmd::DeleteLine { bg, n } => {
-                    (*t).bg = bg;
-                    (*t).num = n;
-                    tty_cmd_deleteline
-                }
-                TtyCmd::ReverseIndex { bg } => {
-                    (*t).bg = bg;
-                    tty_cmd_reverseindex
-                }
-                TtyCmd::ScrollDown { bg, n } => {
-                    (*t).bg = bg;
-                    (*t).num = n;
-                    tty_cmd_scrolldown
-                }
-                TtyCmd::AlignmentTest => tty_cmd_alignmenttest,
-                TtyCmd::SetSelection { flags, data } => {
-                    (*t).ptr = data.as_ptr().cast_mut().cast();
-                    (*t).ptr2 = flags.as_ptr().cast_mut().cast();
-                    (*t).num = data.len() as u32;
-                    tty_cmd_setselection
-                }
-                TtyCmd::RedrawLine { n } => {
-                    (*t).num = n;
-                    tty_cmd_redrawline
-                }
-                TtyCmd::RawString {
-                    data,
-                    allow_invisible_panes,
-                } => {
-                    (*t).ptr = data.as_ptr().cast_mut().cast();
-                    (*t).num = data.len() as u32;
-                    (*t)
-                        .flags
-                        .set(tty_ctx_flags::INVISIBLE_PANES, allow_invisible_panes);
-                    tty_cmd_rawstring
-                }
-            };
-            tty_write_cmd(&cmd, cmdfn, t);
-        }
+        // SAFETY: the target is valid as `CtxSink::of` asks. The tty
+        // side only reads the screen.
+        unsafe { tty_write(self.target, self.geo, pos, &cmd, s) }
     }
 
     fn cursor_moved(&mut self) {
@@ -391,16 +229,9 @@ impl WriterSink for CtxSink {
         }
     }
 
-    fn full_redraw(&mut self, pos: &TtyPos, s: &screen) {
-        // SAFETY: as in sync_start. The callback is the pane's or the one
-        // the popup or mode set with its argument.
-        unsafe {
-            let mut ttyctx: tty_ctx = zeroed();
-            self.fill(pos, &raw mut ttyctx, s);
-            if let Some(redraw_cb) = ttyctx.redraw_cb {
-                redraw_cb(&raw const ttyctx);
-            }
-        }
+    fn full_redraw(&mut self, _pos: &TtyPos, _s: &screen) {
+        // SAFETY: the target is valid as `CtxSink::of` asks.
+        unsafe { tty_target_redraw(self.target) }
     }
 
     fn alternate_screen(&mut self) -> bool {
@@ -475,11 +306,9 @@ impl WriterSink for CtxSink {
         // SAFETY: as in write. The screen takes the image over, and the
         // tty side reads the stored image during the call.
         unsafe {
-            let mut ttyctx: tty_ctx = zeroed();
-            self.fill(pos, &raw mut ttyctx, s);
-            ttyctx.ptr = crate::image_::image_store(s, self.image).cast();
+            let im = crate::image_::image_store(s, self.image);
             self.image = null_mut();
-            tty_write(crate::tty_::tty_cmd_sixelimage, &raw mut ttyctx);
+            crate::tty_::tty_write_image(self.target, self.geo, pos, im);
         }
     }
 
@@ -531,73 +360,6 @@ pub(crate) unsafe fn with_writer<R>(
     }
 }
 
-/// Do a full redraw.
-unsafe fn screen_write_redraw_cb(ttyctx: *const tty_ctx) {
-    unsafe {
-        let wp: *mut window_pane = (*ttyctx).arg.cast();
-
-        if !wp.is_null() {
-            (*wp).flags |= window_pane_flags::PANE_REDRAW;
-        }
-    }
-}
-
-/// Update context for client.
-unsafe fn screen_write_set_client_cb(ttyctx: *mut tty_ctx, c: *mut client) -> i32 {
-    unsafe {
-        let wp: *mut window_pane = (*ttyctx).arg.cast();
-
-        if (*ttyctx).flags.contains(tty_ctx_flags::INVISIBLE_PANES) {
-            if session_has(client_get_session(c), &*window_pane_window(wp)) {
-                return 1;
-            }
-            return 0;
-        }
-
-        if winlink_window((*client_get_session(c)).curw_id()) != window_pane_window(wp) {
-            return 0;
-        }
-        if pane_layout_cell(wp).is_null() {
-            return 0;
-        }
-
-        if (*wp)
-            .flags
-            .intersects(window_pane_flags::PANE_REDRAW | window_pane_flags::PANE_DROP)
-        {
-            return -1;
-        }
-        if (*c).flags.intersects(client_flag::REDRAWWINDOW) {
-            // Redraw is already deferred to redraw the window, which will
-            // redraw this pane too.
-            // log_debug("%s: adding %%%u to deferred redraw", __func__, (*wp).id);
-            (*wp).flags |= window_pane_flags::PANE_REDRAW;
-            return -1;
-        }
-
-        let bigger = tty_window_offset(
-            &raw mut (*c).tty,
-            &raw mut (*ttyctx).wox,
-            &raw mut (*ttyctx).woy,
-            &raw mut (*ttyctx).wsx,
-            &raw mut (*ttyctx).wsy,
-        );
-        (*ttyctx)
-            .flags
-            .set(tty_ctx_flags::WINDOW_BIGGER, bigger != 0);
-
-        // The pane's offset was filled in with the context.
-        (*ttyctx).xoff = (*ttyctx).rxoff;
-        (*ttyctx).yoff = (*ttyctx).ryoff;
-
-        if status_at_line(c) == 0 {
-            (*ttyctx).yoff += status_line_size(c);
-        }
-
-        1
-    }
-}
-
 /// Make write list.
 pub unsafe fn screen_write_make_list(s: *mut screen) {
     unsafe {
@@ -638,22 +400,15 @@ pub unsafe fn screen_write_start_pane(
             s = (*wp).screen;
         }
         screen_write_init(ctx, s);
-        (*ctx).wp = pane_id_from_ptr(wp);
+        (*ctx).target = pane_id_from_ptr(wp).map_or(WriteTarget::None, WriteTarget::Pane);
     }
 }
 
-/// Initialize writing with a callback.
-pub unsafe fn screen_write_start_callback(
-    ctx: *mut screen_write_ctx,
-    s: *mut screen,
-    cb: screen_write_init_ctx_cb,
-    arg: *mut c_void,
-) {
+/// Initialize writing on a target that is not a pane.
+pub unsafe fn screen_write_start_target(ctx: *mut screen_write_ctx, s: *mut screen, target: WriteTarget) {
     unsafe {
         screen_write_init(ctx, s);
-
-        (*ctx).init_ctx_cb = cb;
-        (*ctx).arg = arg;
+        (*ctx).target = target;
     }
 }
 

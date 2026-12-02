@@ -107,55 +107,35 @@ static POPUP_INTERNAL_MENU_ITEMS: [menu_item; 4] = [
     menu_item::new("Centre", 'C' as u64, null_mut()),
 ];
 
-pub unsafe fn popup_redraw_cb(ttyctx: *const tty_ctx) {
+/// Asks for the popup to be drawn again.
+///
+/// # Safety
+/// `pd` must be a valid popup.
+pub unsafe fn popup_redraw(pd: *mut popup_data) {
     unsafe {
-        let pd = (*ttyctx).arg.cast::<popup_data>();
         (*(*pd).c).flags |= client_flag::REDRAWOVERLAY;
     }
 }
 
-pub unsafe fn popup_set_client_cb(ttyctx: *mut tty_ctx, c: *mut client) -> i32 {
+/// Where the popup's screen is on the terminal of client `c`: None
+/// when the popup is not on that client or waits for a redraw.
+///
+/// # Safety
+/// `pd` must be a valid popup and `c` a valid client.
+pub unsafe fn popup_place(pd: *mut popup_data, c: *mut client) -> Option<(u32, u32)> {
     unsafe {
-        let pd = (*ttyctx).arg.cast::<popup_data>();
-
         if c != (*pd).c {
-            return 0;
+            return None;
         }
         if (*(*pd).c).flags.intersects(client_flag::REDRAWOVERLAY) {
-            return 0;
+            return None;
         }
-
-        (*ttyctx).flags.remove(tty_ctx_flags::WINDOW_BIGGER);
-        (*ttyctx).wox = 0;
-        (*ttyctx).woy = 0;
-        (*ttyctx).wsx = (*c).tty.state.sx;
-        (*ttyctx).wsy = (*c).tty.state.sy;
 
         if (*pd).border_lines == box_lines::BOX_LINES_NONE {
-            (*ttyctx).xoff = (*pd).px;
-            (*ttyctx).rxoff = (*pd).px;
-            (*ttyctx).yoff = (*pd).py;
-            (*ttyctx).ryoff = (*pd).py;
+            Some(((*pd).px, (*pd).py))
         } else {
-            (*ttyctx).xoff = (*pd).px + 1;
-            (*ttyctx).rxoff = (*pd).px + 1;
-            (*ttyctx).yoff = (*pd).py + 1;
-            (*ttyctx).ryoff = (*pd).py + 1;
+            Some(((*pd).px + 1, (*pd).py + 1))
         }
-
-        1
-    }
-}
-
-pub unsafe fn popup_init_ctx_cb(arg: *mut c_void, ttyctx: *mut tty_ctx) {
-    unsafe {
-        let pd = arg.cast::<popup_data>();
-
-        memcpy__(&raw mut (*ttyctx).defaults, &raw const (*pd).defaults);
-        (*ttyctx).palette = &raw const (*pd).palette;
-        (*ttyctx).redraw_cb = Some(popup_redraw_cb);
-        (*ttyctx).set_client_cb = Some(popup_set_client_cb);
-        (*ttyctx).arg = pd.cast();
     }
 }
 
@@ -272,7 +252,7 @@ pub unsafe fn popup_draw_cb(c: *mut client, data: *mut c_void) {
                 (*pd).sx,
                 px,
                 py + i,
-                &tty_style_ctx::of(s.as_ptr(), defaults, palette),
+                &tty_style_of(s.as_ptr(), defaults, palette),
             );
         }
 
@@ -703,8 +683,7 @@ pub unsafe fn popup_job_update_cb(job: JobId) {
         input_parse_screen(
             (*pd).ictx,
             s,
-            Some(popup_init_ctx_cb),
-            pd.cast(),
+            WriteTarget::Popup(pd),
             data,
             size,
         );

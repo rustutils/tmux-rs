@@ -38,7 +38,7 @@ use crate::*;
 // The freestanding underscore-prefix fns are kept only for use inside
 // this file's own vis and cstring helpers.
 pub(crate) use tmux_utf8::{
-    UTF8_SIZE, Utf8Data, Utf8State, utf8_append, utf8_open,
+    Utf8Data, Utf8State, utf8_append, utf8_open,
     utf8_set,
 };
 
@@ -318,7 +318,7 @@ mod tests {
     fn to_string_sentinel_stops() {
         let a = Utf8Data::new(*b"A", 1, 1, 1);
         let sentinel = Utf8Data {
-            data: [0; UTF8_SIZE],
+            data: [0; tmux_utf8::UTF8_SIZE],
             have: 0,
             size: 0,
             width: 0,

@@ -6,122 +6,32 @@
 
 pub mod line;
 
-use self::line::{LineSink, Span};
+use crate::tty_::{ClientOverlay, tty_out, tty_out_style};
+use crate::tty_cmd::Overlay;
+use crate::tty_out::OutStyle;
 use crate::*;
 
-/// What styles are drawn against: the default colours of what is drawn
-/// (a pane's own, or the terminal's), its palette and its hyperlinks
-/// (`struct tty_style_ctx`). tmux 3.8 also has how much to dim colours
-/// here, which comes with the dim style.
-#[derive(Clone, Copy)]
-pub struct tty_style_ctx {
-    /// The cell whose colours stand for "default".
-    pub defaults: *const GridCell,
-    /// The palette that maps colours, or null.
-    pub palette: *const colour_palette,
-    /// The hyperlinks that cells refer to, or null.
-    pub hyperlinks: *mut hyperlinks,
+/// What screen `s` is drawn against: `defaults` for its default
+/// colours, `palette` (or null) and the screen's hyperlinks.
+///
+/// # Safety
+/// `s` must be a valid screen and `defaults` a valid cell, `palette`
+/// null or valid, all for as long as the result is used.
+pub unsafe fn tty_style_of<'a>(
+    s: *const screen,
+    defaults: *const GridCell,
+    palette: *const colour_palette,
+) -> OutStyle<'a> {
+    unsafe { tty_out_style(defaults, palette, (*s).hyperlinks.unwrap_or(null_mut())) }
 }
 
-impl tty_style_ctx {
-    /// The style context for screen `s` drawn with `defaults` and
-    /// `palette`.
-    ///
-    /// # Safety
-    /// `s` must point to a valid screen.
-    pub unsafe fn of(s: *const screen, defaults: *const GridCell, palette: *const colour_palette) -> Self {
-        Self {
-            defaults,
-            palette,
-            // SAFETY: the caller passes a valid screen.
-            hyperlinks: unsafe { (*s).hyperlinks.unwrap_or(null_mut()) },
-        }
-    }
-
-    /// The style context tmux uses when a caller passes none: the
-    /// default cell, no palette and the screen's hyperlinks.
-    ///
-    /// # Safety
-    /// `s` must point to a valid screen.
-    pub unsafe fn plain(s: *const screen) -> Self {
-        // SAFETY: the caller passes a valid screen.
-        unsafe { Self::of(s, &raw const GRID_DEFAULT_CELL, null()) }
-    }
-}
-
-/// Writes the runs of one line to a tty.
-struct TtySink {
-    tty: *mut tty,
-    /// The terminal row the line is drawn on.
-    aty: u32,
-    style: tty_style_ctx,
-}
-
-impl TtySink {
-    /// # Safety
-    /// `tty` (with its client and terminal) and the pointers in `style`
-    /// must be valid for as long as the sink is used.
-    unsafe fn new(tty: *mut tty, aty: u32, style: tty_style_ctx) -> Self {
-        Self { tty, aty, style }
-    }
-}
-
-impl LineSink for TtySink {
-    fn map(&mut self, gc: &GridCell) -> GridCell {
-        // SAFETY: the tty is valid as `TtySink::new` asks.
-        unsafe { tty_check_codeset(self.tty, gc) }
-    }
-
-    fn at_wrap(&self, _atx: u32, nx: u32) -> bool {
-        // SAFETY: the tty is valid as `TtySink::new` asks.
-        unsafe {
-            let tty = self.tty;
-            (*tty).state.cx >= (*tty).state.sx && (*tty).state.cy != u32::MAX && (*tty).state.cy + 1 == self.aty && nx == (*tty).state.sx
-        }
-    }
-
-    fn clear(&mut self, style: &GridCell, x: u32, n: u32, bg: i32, wrapped: bool) {
-        // SAFETY: the tty and the style's pointers are valid as
-        // `TtySink::new` asks. One writer does the style and the clear.
-        unsafe {
-            let overlay = (*(*self.tty).client).overlay_check.is_some();
-            let out_style = tty_out_style(
-                self.style.defaults,
-                self.style.palette,
-                self.style.hyperlinks,
-            );
-            let aty = self.aty;
-            tty_out(self.tty, |o| {
-                o.attributes(style, &out_style);
-                o.line_clear(x, aty, n, out_style.defaults, bg as u32, wrapped, overlay);
-            });
-        }
-    }
-
-    fn text(&mut self, style: &GridCell, x: u32, cursor: bool, text: &[u8], width: u32) {
-        // SAFETY: as in `clear`.
-        unsafe {
-            let out_style = tty_out_style(
-                self.style.defaults,
-                self.style.palette,
-                self.style.hyperlinks,
-            );
-            let aty = self.aty;
-            tty_out(self.tty, |o| {
-                o.attributes(style, &out_style);
-                if cursor {
-                    o.cursor(x, aty);
-                }
-                if line::is_charset(style) {
-                    for &b in text {
-                        o.putc(b);
-                    }
-                } else {
-                    o.putn(text, width);
-                }
-            });
-        }
-    }
+/// The style tmux uses when a caller has none: the default cell, no
+/// palette and the screen's hyperlinks.
+///
+/// # Safety
+/// `s` must be a valid screen for as long as the result is used.
+pub unsafe fn tty_style_plain<'a>(s: *const screen) -> OutStyle<'a> {
+    unsafe { tty_style_of(s, &raw const GRID_DEFAULT_CELL, null()) }
 }
 
 /// Draws `nx` cells of row `py` of screen `s` from column `px` on the
@@ -129,52 +39,20 @@ impl LineSink for TtySink {
 /// under an overlay uses [`tty_draw_line_visible`].
 ///
 /// # Safety
-/// `tty` (with its client and terminal), `s` and the pointers in `style`
-/// must be valid.
+/// `tty` (with its client and terminal) and `s` must be valid.
 pub unsafe fn tty_draw_line(
     tty: *mut tty,
     s: *mut screen,
     px: u32,
     py: u32,
-    mut nx: u32,
+    nx: u32,
     atx: u32,
     aty: u32,
-    style: &tty_style_ctx,
+    style: &OutStyle<'_>,
 ) {
     unsafe {
-        // There is no point in drawing more than the end of the terminal.
-        if atx >= (*tty).state.sx {
-            return;
-        }
-        if nx >= (*tty).state.sx - atx {
-            nx = (*tty).state.sx - atx;
-        }
-        if nx == 0 {
-            return;
-        }
-
-        // Turn off cursor while redrawing and reset region and margins.
-        let flags = (*tty).flags & tty_flags::TTY_NOCURSOR;
-        (*tty).flags |= tty_flags::TTY_NOCURSOR;
-        tty_update_mode(tty, (*tty).state.mode, s);
-        tty_region_off(tty);
-        tty_margin_off(tty);
-
-        tty_default_attributes(tty, style.defaults, style.palette, 8, style.hyperlinks);
-
-        let span = Span {
-            px,
-            py,
-            nx,
-            atx,
-            default_bg: (*style.defaults).bg,
-            utf8: (*(*tty).client).flags.intersects(client_flag::UTF8),
-        };
-        let mut sink = TtySink::new(tty, aty, *style);
-        line::draw_line(&*s, span, &mut sink);
-
-        (*tty).flags = ((*tty).flags & !tty_flags::TTY_NOCURSOR) | flags;
-        tty_update_mode(tty, (*tty).state.mode, s);
+        let overlay = (*(*tty).client).overlay_check.is_some();
+        tty_out(tty, |o| o.draw_line(&*s, px, py, nx, atx, aty, style, overlay));
     }
 }
 
@@ -191,17 +69,11 @@ pub unsafe fn tty_draw_line_visible(
     nx: u32,
     atx: u32,
     aty: u32,
-    style: &tty_style_ctx,
+    style: &OutStyle<'_>,
 ) {
     unsafe {
-        if (*(*tty).client).overlay_check.is_none() {
-            tty_draw_line(tty, s, px, py, nx, atx, aty, style);
-            return;
-        }
-        let mut r = VisibleRanges::new();
-        tty_check_overlay_range(tty, atx, aty, nx, &mut r);
-        for ri in r.iter() {
-            tty_draw_line(tty, s, px + (ri.px - atx), py, ri.nx, ri.px, aty, style);
-        }
+        let overlay = ClientOverlay::of((*tty).client);
+        let overlay = overlay.as_ref().map(|o| o as &dyn Overlay);
+        tty_out(tty, |o| o.draw_line_visible(&*s, px, py, nx, atx, aty, style, overlay));
     }
 }

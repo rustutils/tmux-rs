@@ -974,20 +974,44 @@ struct progress_bar {
     progress: i32,
 }
 
-/// Fills a `tty_ctx` for a screen without a pane (popups, copy mode), with
-/// the `arg` given to `screen_write_start_callback`.
-type screen_write_init_ctx_cb = Option<unsafe fn(*mut c_void, *mut tty_ctx)>;
+/// What a screen writer draws on: whose terminals show the screen as
+/// it is written, and where. This is what tmux's `tty_ctx` had as two
+/// callbacks and a pointer.
+///
+/// A `screen_write_ctx` starts as zeroed memory, so the enum has a
+/// fixed layout in which all zero is `None`.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+enum WriteTarget {
+    /// No terminal shows the screen as it is written: a status line, a
+    /// mode's screen, copy mode's backing screen. Whoever owns it
+    /// draws it afterwards.
+    None = 0,
+    /// A pane, shown by every client whose current window has it.
+    Pane(PaneId),
+    /// A popup on its client. A popup belongs to its client's overlay
+    /// and has no ID until overlays are ported, so this is a pointer.
+    /// It must be valid for as long as the writer is used.
+    Popup(*mut popup::popup_data),
+}
+
+impl WriteTarget {
+    /// The pane, if the target is one.
+    fn pane(self) -> Option<PaneId> {
+        match self {
+            WriteTarget::Pane(id) => Some(id),
+            _ => None,
+        }
+    }
+}
 
 /// Screen write context: what the C-shaped callers keep for a
 /// [`screen_writer::ScreenWriter`] between calls. All zero is valid
 /// until `screen_write_start` sets it up.
 struct screen_write_ctx {
-    wp: Option<PaneId>,
+    /// What the screen is drawn on.
+    target: WriteTarget,
     s: *mut screen,
-
-    init_ctx_cb: screen_write_init_ctx_cb,
-
-    arg: *mut c_void,
 
     /// The writer's state between operations.
     state: screen_writer::WriterState,
@@ -1929,78 +1953,6 @@ struct tty {
 
     key_timer: Option<TimerHandle>,
     key_tree: *mut tty_key,
-}
-
-bitflags::bitflags! {
-    /// Flags of a terminal command (`TTY_CTX_*` in tmux 3.8).
-    #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-    struct tty_ctx_flags: u32 {
-        /// The run continues a wrapped line.
-        const WRAPPED = 0x1;
-        /// Also for clients that do not show the pane.
-        const INVISIBLE_PANES = 0x2;
-        /// The window is bigger than the client, which shows part of it.
-        const WINDOW_BIGGER = 0x4;
-        /// Start a synchronized update: the command moves the cursor,
-        /// or the pane is not the active one.
-        const SYNC = 0x8;
-        /// The command is for an overlay, not a pane.
-        const OVERLAY_SYNC = 0x10;
-        /// Do not trust the terminal's cursor after the cell.
-        const CELL_INVALIDATE = 0x20;
-        /// Another pane covers part of this one (floating panes).
-        const PANE_OBSCURED = 0x40;
-    }
-}
-
-type tty_ctx_redraw_cb = Option<unsafe fn(*const tty_ctx)>;
-type tty_ctx_set_client_cb = Option<unsafe fn(*mut tty_ctx, *mut client) -> i32>;
-
-struct tty_ctx {
-    s: *mut screen,
-
-    redraw_cb: tty_ctx_redraw_cb,
-    set_client_cb: tty_ctx_set_client_cb,
-    arg: *mut c_void,
-
-    cell: *const GridCell,
-
-    /// What 3.8 keeps in `flags` (`TTY_CTX_*`).
-    flags: tty_ctx_flags,
-
-    num: u32,
-    ptr: *mut c_void,
-    ptr2: *mut c_void,
-
-    // Cursor and region position before the screen was updated - this is
-    // where the command should be applied; the values in the screen have
-    // already been updated.
-    ocx: u32,
-    ocy: u32,
-
-    orupper: u32,
-    orlower: u32,
-
-    // Target region (usually pane) offset and size.
-    xoff: u32,
-    yoff: u32,
-    rxoff: u32,
-    ryoff: u32,
-    sx: u32,
-    sy: u32,
-
-    // The background colour used for clearing (erasing).
-    bg: u32,
-
-    // The default colours and palette.
-    defaults: GridCell,
-    palette: *const colour_palette,
-
-    // Containing region (usually window) offset and size.
-    wox: u32,
-    woy: u32,
-    wsx: u32,
-    wsy: u32,
 }
 
 /// Argument value (tagged union as Rust enum).

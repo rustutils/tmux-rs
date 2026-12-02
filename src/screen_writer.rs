@@ -28,7 +28,8 @@
 //!
 //! `screen_write.rs` is the adapter: its functions keep their C names and
 //! signatures and build a writer for one call (`with_writer`), with a
-//! sink (`CtxSink`) that fills a `tty_ctx` and calls `tty_write`.
+//! sink (`CtxSink`) that passes each command with the writer's target to
+//! `tty_write`.
 
 #![forbid(unsafe_code)]
 
@@ -157,8 +158,8 @@ impl WriterState {
 }
 
 /// Where a terminal command applies: the cursor and scroll region from
-/// before the screen changed, and the screen's size (`tty_ctx`'s ocx, ocy,
-/// orupper, orlower, sx and sy).
+/// before the screen changed, and the screen's size. The tty side adds
+/// the place on each client and makes a `TtyCtx` of it.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct TtyPos {
     /// Cursor column.
@@ -175,8 +176,8 @@ pub struct TtyPos {
     pub sy: u32,
 }
 
-/// What a terminal must do to show a change (the `tty_cmd_*` functions and
-/// the `tty_ctx` fields each uses).
+/// What a terminal must do to show a change (tmux's `tty_cmd_*` functions, each
+/// with the arguments it uses). `TtyOut::command` runs one.
 #[derive(Copy, Clone)]
 pub enum TtyCmd<'a> {
     /// Draw one cell at the cursor (`tty_cmd_cell`). With `invalidate`
@@ -282,7 +283,7 @@ pub trait WriterSink {
     /// dirty, in order. None when there are none or without a pane.
     fn sync_end(&mut self, on: bool, sy: u32) -> Option<Vec<u32>>;
     /// Everything that shows the screen must be drawn again: the pane, or
-    /// what a popup or mode asks for (`tty_ctx`'s redraw callback).
+    /// the popup.
     fn full_redraw(&mut self, pos: &TtyPos, s: &screen);
     /// Whether the alternate screen may be used (the pane's
     /// alternate-screen option, true without a pane).

@@ -673,8 +673,7 @@ pub unsafe fn input_parse_buffer(wp: *mut window_pane, buf: *mut u8, len: usize)
 pub unsafe fn input_parse_screen(
     ictx: *mut input_ctx,
     s: *mut screen,
-    cb: screen_write_init_ctx_cb,
-    arg: *mut c_void,
+    write_target: WriteTarget,
     buf: *mut u8,
     len: usize,
 ) {
@@ -685,7 +684,7 @@ pub unsafe fn input_parse_screen(
         let mut ctx: screen_write_ctx = zeroed();
         let sctx: *mut screen_write_ctx = &raw mut ctx;
 
-        screen_write_start_callback(sctx, s, cb, arg);
+        screen_write_start_target(sctx, s, write_target);
         let target = Target {
             wp: null_mut(),
             event: (*ictx).event,
@@ -1047,8 +1046,7 @@ pub fn fuzz_input_parse(data: &[u8]) {
         input_parse_screen(
             ICTX,
             SCREEN,
-            None,
-            null_mut(),
+            WriteTarget::None,
             data.as_ptr() as *mut u8,
             data.len(),
         );
@@ -1129,8 +1127,7 @@ mod tests {
                 input_parse_screen(
                     self.ictx,
                     self.screen,
-                    None,
-                    null_mut(),
+                    WriteTarget::None,
                     bytes.as_ptr().cast_mut(),
                     bytes.len(),
                 );

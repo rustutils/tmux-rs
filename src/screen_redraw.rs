@@ -309,7 +309,7 @@ unsafe fn redraw_draw_pane_span(d: &DrawCtx, span: &Span, x: u32, y: u32, n: u32
         let s = (*wp).screen;
         let mut defaults: GridCell = zeroed();
         tty_default_colours(&raw mut defaults, wp);
-        let style = tty_style_ctx::of(s, &raw const defaults, &raw const (*wp).term.palette);
+        let style = tty_style_of(s, &raw const defaults, &raw const (*wp).term.palette);
         tty_draw_line(&raw mut (*d.c).tty, s, px + (x - span.x), py, n, x, y, &style);
     }
 }
@@ -443,7 +443,7 @@ unsafe fn redraw_draw_status_span(d: &DrawCtx, span: &Span, x: u32, y: u32, mut 
         let px = offset + (x - span.x);
         if px < sx {
             n = n.min(sx - px);
-            tty_draw_line(&raw mut (*d.c).tty, s, px, 0, n, x, y, &tty_style_ctx::plain(s));
+            tty_draw_line(&raw mut (*d.c).tty, s, px, 0, n, x, y, &tty_style_plain(s));
         }
     }
 }
@@ -659,7 +659,7 @@ unsafe fn redraw_draw(c: *mut client, wp: *mut window_pane, mut flags: RedrawFla
             let y = if d.status_top { 0 } else { (*tty).state.sy.saturating_sub(lines) };
             let sl = (*c).status.active;
             for i in 0..lines {
-                tty_draw_line_visible(tty, sl, 0, i, (*tty).state.sx, 0, y + i, &tty_style_ctx::plain(sl));
+                tty_draw_line_visible(tty, sl, 0, i, (*tty).state.sx, 0, y + i, &tty_style_plain(sl));
             }
         }
         if let Some(overlay_draw) = (*c).overlay_draw

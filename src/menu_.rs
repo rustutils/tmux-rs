@@ -276,7 +276,7 @@ pub unsafe fn menu_draw_cb(c: *mut client, data: *mut c_void) {
                 (*menu).width + 4,
                 px,
                 py + i,
-                &tty_style_ctx::plain(s),
+                &tty_style_plain(s),
             );
         }
     }
