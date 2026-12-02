@@ -487,3 +487,32 @@ fn a_search_for_a_tab_in_copy_mode_ends() {
         assert_eq!(answer.as_deref(), Ok("1"), "the search does not end");
     });
 }
+
+/// Word motions take Unicode whitespace as blank: a no-break space and
+/// an ideographic space, which is two columns wide.
+#[test]
+fn copy_mode_moves_over_unicode_whitespace_like_3_8() {
+    let mut list: Vec<&[&str]> = vec![&["copy-mode"], x!("history-top"), x!("start-of-line")];
+    for _ in 0..3 {
+        list.push(x!("next-word"));
+        list.push(WHERE);
+    }
+    for _ in 0..3 {
+        list.push(x!("previous-word"));
+        list.push(WHERE);
+    }
+    for _ in 0..3 {
+        list.push(x!("next-word-end"));
+        list.push(WHERE);
+    }
+    list.push(x!("start-of-line"));
+    for _ in 0..2 {
+        list.push(x!("next-space"));
+        list.push(WHERE);
+    }
+    steps_like_3_8(
+        (40, 10),
+        "one\u{a0}two\u{3000}three four\r\n".as_bytes(),
+        &list,
+    );
+}
