@@ -310,7 +310,7 @@ unsafe fn redraw_draw_pane_span(d: &DrawCtx, span: &Span, x: u32, y: u32, n: u32
         let mut defaults: GridCell = zeroed();
         tty_default_colours(&raw mut defaults, wp);
         let style = tty_style_of(s, &raw const defaults, &raw const (*wp).term.palette);
-        tty_draw_line(&raw mut (*d.c).tty, s, px + (x - span.x), py, n, x, y, &style);
+        tty_draw_line(d.c, s, px + (x - span.x), py, n, x, y, &style);
     }
 }
 
@@ -451,7 +451,7 @@ unsafe fn redraw_draw_status_span(d: &DrawCtx, span: &Span, x: u32, y: u32, mut 
         let px = offset + (x - span.x);
         if px < sx {
             n = n.min(sx - px);
-            tty_draw_line(&raw mut (*d.c).tty, s, px, 0, n, x, y, &tty_style_plain(s));
+            tty_draw_line(d.c, s, px, 0, n, x, y, &tty_style_plain(s));
         }
     }
 }
@@ -460,7 +460,6 @@ unsafe fn redraw_draw_status_span(d: &DrawCtx, span: &Span, x: u32, y: u32, mut 
 /// visible (`redraw_draw_span`).
 unsafe fn redraw_draw_span(d: &mut DrawCtx, span: &Span, y: u32) {
     unsafe {
-        let tty = &raw mut (*d.c).tty;
         if let SpanData::Status { pane, .. } = span.data {
             // A status line that has not changed is left as it is.
             match redraw_pane_of(d.w, pane) {
@@ -470,7 +469,7 @@ unsafe fn redraw_draw_span(d: &mut DrawCtx, span: &Span, y: u32) {
         }
 
         let mut r = VisibleRanges::new();
-        tty_check_overlay_range(tty, span.x, y, span.width, &mut r);
+        tty_check_overlay_range(d.c, span.x, y, span.width, &mut r);
         for ri in r.iter() {
             let (x, n) = (ri.px, ri.nx);
             match span.data {
@@ -667,7 +666,7 @@ unsafe fn redraw_draw(c: *mut client, wp: *mut window_pane, mut flags: RedrawFla
             let y = if d.status_top { 0 } else { (*tty).state.sy.saturating_sub(lines) };
             let sl = (*c).status.active;
             for i in 0..lines {
-                tty_draw_line_visible(tty, sl, 0, i, (*tty).state.sx, 0, y + i, &tty_style_plain(sl));
+                tty_draw_line_visible(c, sl, 0, i, (*tty).state.sx, 0, y + i, &tty_style_plain(sl));
             }
         }
         if let Some(overlay_draw) = (*c).overlay_draw

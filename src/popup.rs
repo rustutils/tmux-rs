@@ -191,7 +191,6 @@ pub unsafe fn popup_check_cb(
 pub unsafe fn popup_draw_cb(c: *mut client, data: *mut c_void) {
     unsafe {
         let pd = data.cast::<popup_data>();
-        let tty = &mut (*c).tty;
         let mut s = MaybeUninit::<screen>::uninit();
         let mut ctx = MaybeUninit::<screen_write_ctx>::uninit();
         let (px, py) = ((*pd).px, (*pd).py);
@@ -245,7 +244,7 @@ pub unsafe fn popup_draw_cb(c: *mut client, data: *mut c_void) {
 
         for i in 0..(*pd).sy {
             tty_draw_line_visible(
-                tty,
+                c,
                 s.as_mut_ptr(),
                 0,
                 i,

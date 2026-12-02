@@ -1904,7 +1904,11 @@ bitflags::bitflags! {
 }
 /// Client terminal.
 struct tty {
-    client: *mut client,
+    /// The client this tty is a field of. Code that has only the tty
+    /// finds its client through `tty_client`.
+    client: ClientId,
+    /// How many bytes have been written to the terminal.
+    written: usize,
     start_timer: Option<TimerHandle>,
     clipboard_timer: Option<TimerHandle>,
     last_requests: time_t,
@@ -2474,7 +2478,6 @@ struct client {
     ttyname: Option<String>,
     tty: tty,
 
-    written: usize,
     discarded: usize,
     redraw: usize,
 

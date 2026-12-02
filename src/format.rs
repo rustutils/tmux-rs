@@ -1132,7 +1132,7 @@ pub unsafe fn format_cb_client_width(ft: &format_tree) -> format_table_type {
 pub unsafe fn format_cb_client_written(ft: &format_tree) -> format_table_type {
     unsafe {
         if !ft.c.is_null() {
-            return format!("{}", (*ft.c).written).into();
+            return format!("{}", (*ft.c).tty.written).into();
         }
         format_table_type::None
     }

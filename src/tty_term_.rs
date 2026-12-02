@@ -359,13 +359,13 @@ pub unsafe fn tty_feature_present(c: *mut client, name: &[u8]) -> bool {
 ///
 /// # Safety
 /// `tty` must be NULL or a valid tty with its client.
-pub unsafe fn tty_acs_needed(tty: *const tty) -> bool {
+pub unsafe fn tty_acs_needed(c: *const client) -> bool {
     unsafe {
-        if tty.is_null() {
+        if c.is_null() {
             return false;
         }
-        let utf8 = (*(*tty).client).flags.intersects(client_flag::UTF8);
-        (*tty).term.as_deref().is_some_and(|term| acs_needed(term, utf8))
+        let utf8 = (*c).flags.intersects(client_flag::UTF8);
+        (*c).tty.term.as_deref().is_some_and(|term| acs_needed(term, utf8))
     }
 }
 

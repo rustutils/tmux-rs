@@ -41,7 +41,7 @@ pub unsafe fn tty_style_plain<'a>(s: *const screen) -> OutStyle<'a> {
 /// # Safety
 /// `tty` (with its client and terminal) and `s` must be valid.
 pub unsafe fn tty_draw_line(
-    tty: *mut tty,
+    c: *mut client,
     s: *mut screen,
     px: u32,
     py: u32,
@@ -51,7 +51,8 @@ pub unsafe fn tty_draw_line(
     style: &OutStyle<'_>,
 ) {
     unsafe {
-        let overlay = (*(*tty).client).overlay_check.is_some();
+        let overlay = (*c).overlay_check.is_some();
+        let tty = &raw mut (*c).tty;
         tty_out(tty, |o| o.draw_line(&*s, px, py, nx, atx, aty, style, overlay));
     }
 }
@@ -62,7 +63,7 @@ pub unsafe fn tty_draw_line(
 /// # Safety
 /// As [`tty_draw_line`].
 pub unsafe fn tty_draw_line_visible(
-    tty: *mut tty,
+    c: *mut client,
     s: *mut screen,
     px: u32,
     py: u32,
@@ -72,7 +73,8 @@ pub unsafe fn tty_draw_line_visible(
     style: &OutStyle<'_>,
 ) {
     unsafe {
-        let overlay = ClientOverlay::of((*tty).client);
+        let overlay = ClientOverlay::of(c);
+        let tty = &raw mut (*c).tty;
         let overlay = overlay.as_ref().map(|o| o as &dyn Overlay);
         tty_out(tty, |o| o.draw_line_visible(&*s, px, py, nx, atx, aty, style, overlay));
     }

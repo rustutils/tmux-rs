@@ -233,7 +233,6 @@ pub unsafe fn menu_check_cb(
 pub unsafe fn menu_draw_cb(c: *mut client, data: *mut c_void) {
     unsafe {
         let md = data as *mut menu_data;
-        let tty = &raw mut (*c).tty;
         let s = &raw mut (*md).s;
         let menu = (*md).menu;
         let mut ctx = MaybeUninit::<screen_write_ctx>::uninit();
@@ -269,7 +268,7 @@ pub unsafe fn menu_draw_cb(c: *mut client, data: *mut c_void) {
 
         for i in 0..screen_size_y(&raw mut (*md).s) {
             tty_draw_line_visible(
-                tty,
+                c,
                 s,
                 0,
                 i,

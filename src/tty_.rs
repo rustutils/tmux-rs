@@ -62,6 +62,23 @@ pub fn tty_create_log() {
     TTY_LOG.set(file);
 }
 
+/// The client that holds a tty. A tty is a field of its client and
+/// knows it by ID, so this is a lookup: code that has the client passes
+/// it on instead.
+///
+/// # Safety
+/// `tty` must be a tty that `tty_init` has set up, of a client that has
+/// not been freed.
+pub unsafe fn tty_client(tty: *const tty) -> *mut client {
+    unsafe {
+        let id = (*tty).client;
+        match client_from_id(id) {
+            Some(c) => c,
+            None => fatalx_!("tty of a client that is gone: {}", id.0),
+        }
+    }
+}
+
 pub unsafe fn tty_init(tty: *mut tty, c: *mut client) -> i32 {
     unsafe {
         if libc::isatty((*c).fd) == 0 {
@@ -69,7 +86,7 @@ pub unsafe fn tty_init(tty: *mut tty, c: *mut client) -> i32 {
         }
 
         memset0(tty);
-        (*tty).client = c;
+        (*tty).client = (*c).id;
 
         std::ptr::write(&raw mut (*tty).event_in, None);
         std::ptr::write(&raw mut (*tty).in_, evbuffer::new());
@@ -96,7 +113,7 @@ pub unsafe fn tty_init(tty: *mut tty, c: *mut client) -> i32 {
 
 pub unsafe fn tty_resize(tty: *mut tty) {
     unsafe {
-        let c = (*tty).client;
+        let c = tty_client(tty);
         let mut ws: libc::winsize = zeroed();
         let mut sx: u32;
         let mut sy: u32;
@@ -158,7 +175,7 @@ unsafe fn tty_read_callback_fire(cid: ClientId) {
         }
         log_debug!("{}: read {} bytes (already {})", _s(name), nread, size);
 
-        while tty_keys_next(tty) != 0 {}
+        while tty_keys_next(c) != 0 {}
     }
 }
 
@@ -190,7 +207,7 @@ unsafe fn tty_timer_fire(cid: ClientId) {
 
 pub unsafe fn tty_block_maybe(tty: *mut tty) -> i32 {
     unsafe {
-        let c = (*tty).client;
+        let c = tty_client(tty);
         let size = (*tty).out.len();
 
         if size == 0 {
@@ -261,8 +278,8 @@ unsafe fn tty_write_callback_fire(cid: ClientId) {
 /// Arm the one-shot write event for the tty.
 unsafe fn tty_arm_write(tty: *mut tty, cid: ClientId) {
     unsafe {
-        let c = (*tty).client;
         if (*tty).event_out.is_none() {
+            let c = tty_client(tty);
             (*tty).event_out = io_register(
                 (*c).fd,
                 EV_WRITE,
@@ -274,7 +291,7 @@ unsafe fn tty_arm_write(tty: *mut tty, cid: ClientId) {
 
 pub unsafe fn tty_open(tty: *mut tty) -> Result<(), String> {
     unsafe {
-        let c = (*tty).client;
+        let c = tty_client(tty);
 
         match tty_term_create(c) {
             Ok(term) => {
@@ -333,7 +350,7 @@ unsafe fn tty_start_timer_fire(cid: ClientId) {
 
 pub unsafe fn tty_start_tty(tty: *mut tty) {
     unsafe {
-        let c = (*tty).client;
+        let c = tty_client(tty);
         let mut tio: libc::termios = zeroed();
 
         setblocking((*c).fd, 0);
@@ -387,7 +404,7 @@ pub unsafe fn tty_start_tty(tty: *mut tty) {
         }
         tty_putcode(tty, tty_code_code::TTYC_SMKX);
 
-        if tty_acs_needed(tty) {
+        if tty_acs_needed(c) {
             // log_debug("%s: using capabilities for ACS", (*c).name);
             tty_putcode(tty, tty_code_code::TTYC_ENACS);
         } else {
@@ -470,7 +487,7 @@ pub unsafe fn tty_repeat_requests(tty: *mut tty) {
 
 pub unsafe fn tty_stop_tty(tty: *mut tty) {
     unsafe {
-        let c = (*tty).client;
+        let c = tty_client(tty);
         let ws: libc::winsize = zeroed();
 
         if !(*tty).flags.intersects(tty_flags::TTY_STARTED) {
@@ -505,7 +522,7 @@ pub unsafe fn tty_stop_tty(tty: *mut tty) {
                 ws.ws_row as i32 - 1,
             ),
         );
-        if tty_acs_needed(tty) {
+        if tty_acs_needed(c) {
             tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_RMACS));
         }
         tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_SGR0));
@@ -585,7 +602,7 @@ pub unsafe fn tty_free(tty: *mut tty) {
 
 pub unsafe fn tty_update_features(tty: *mut tty) {
     unsafe {
-        let c = (*tty).client;
+        let c = tty_client(tty);
 
         tty_term_apply_client_features(c);
 
@@ -610,7 +627,7 @@ pub unsafe fn tty_update_features(tty: *mut tty) {
 
 pub unsafe fn tty_raw(tty: *mut tty, mut s: &[u8]) {
     unsafe {
-        let c = (*tty).client;
+        let c = tty_client(tty);
 
         for _ in 0..5 {
             let n = libc::write((*c).fd, s.as_ptr().cast(), s.len());
@@ -654,7 +671,7 @@ impl TtySink for TtyBuffer {
 
     fn utf8(&self) -> bool {
         // SAFETY: the tty and its client are valid, as `new` asks.
-        unsafe { (*(*self.tty).client).flags.intersects(client_flag::UTF8) }
+        unsafe { (*tty_client(self.tty)).flags.intersects(client_flag::UTF8) }
     }
 
     fn must_arrive(&mut self) {
@@ -1187,16 +1204,13 @@ pub unsafe fn tty_set_selection(tty: *mut tty, flags: *const u8, buf: *const u8,
 
 pub unsafe fn tty_add(tty: *mut tty, buf: *const u8, len: usize) {
     unsafe {
-        let c = (*tty).client;
-
         if (*tty).flags.intersects(tty_flags::TTY_BLOCK) {
             (*tty).discarded += len;
             return;
         }
 
         (*tty).out.add(std::slice::from_raw_parts(buf, len));
-        // log_debug("%s: %.*s", (*c).name, (int)len, buf);
-        (*c).written += len;
+        (*tty).written += len;
 
         TTY_LOG.with_borrow_mut(|log| {
             if let Some(log) = log {
@@ -1204,7 +1218,7 @@ pub unsafe fn tty_add(tty: *mut tty, buf: *const u8, len: usize) {
             }
         });
         if (*tty).flags.intersects(tty_flags::TTY_STARTED) {
-            tty_arm_write(tty, (*c).id);
+            tty_arm_write(tty, (*tty).client);
         }
     }
 }
@@ -1290,9 +1304,9 @@ pub unsafe fn tty_update_mode(tty: *mut tty, mode: mode_flag, s: *mut screen) {
 
 
 /// Is this window bigger than the terminal?
-pub unsafe fn tty_window_bigger(tty: *mut tty) -> bool {
+pub unsafe fn tty_window_bigger(c: *mut client) -> bool {
     unsafe {
-        let c = (*tty).client;
+        let tty = &raw mut (*c).tty;
         let w = winlink_window((*client_get_session(c)).curw_id());
 
         (*tty).state.sx < (*w).sx || (*tty).state.sy - status_line_size(c) < (*w).sy
@@ -1319,14 +1333,14 @@ pub unsafe fn tty_window_offset(
 
 /// What offset should this window be drawn at?
 pub unsafe fn tty_window_offset1(
-    tty: *mut tty,
+    c: *mut client,
     ox: *mut u32,
     oy: *mut u32,
     sx: *mut u32,
     sy: *mut u32,
 ) -> i32 {
     unsafe {
-        let c = (*tty).client;
+        let tty = &raw mut (*c).tty;
         let w = winlink_window((*client_get_session(c)).curw_id());
         let wp = server_client_get_pane(c);
         let cx: u32;
@@ -1420,7 +1434,7 @@ pub unsafe fn tty_update_client_offset(c: *mut client) {
         }
 
         (*c).tty.oflag = tty_window_offset1(
-            &raw mut (*c).tty,
+            c,
             &raw mut ox,
             &raw mut oy,
             &raw mut sx,
@@ -1455,16 +1469,8 @@ pub unsafe fn tty_update_client_offset(c: *mut client) {
 
 
 /// Return parts of the input range which are visible.
-pub unsafe fn tty_check_overlay_range(
-    tty: *mut tty,
-    px: u32,
-    py: u32,
-    nx: u32,
-    r: &mut VisibleRanges,
-) {
+pub unsafe fn tty_check_overlay_range(c: *mut client, px: u32, py: u32, nx: u32, r: &mut VisibleRanges) {
     unsafe {
-        let c = (*tty).client;
-
         if let Some(overlay_check) = (*c).overlay_check {
             overlay_check(c, (*c).overlay_data, px, py, nx, r);
         } else {
@@ -1485,7 +1491,7 @@ pub unsafe fn tty_sync_start(tty: *mut tty) {
         (*tty).flags |= tty_flags::TTY_SYNCING;
 
         if tty_term_has((*tty).term(), tty_code_code::TTYC_SYNC) {
-            // log_debug("%s sync start", (*(*tty).client).name);
+            
             tty_putcode_i(tty, tty_code_code::TTYC_SYNC, 1);
         }
     }
@@ -1502,7 +1508,7 @@ pub unsafe fn tty_sync_end(tty: *mut tty) {
         (*tty).flags &= !tty_flags::TTY_SYNCING;
 
         if tty_term_has((*tty).term(), tty_code_code::TTYC_SYNC) {
-            // log_debug("%s sync end", (*(*tty).client).name);
+            
             tty_putcode_i(tty, tty_code_code::TTYC_SYNC, 2);
         }
     }
@@ -1681,7 +1687,7 @@ pub unsafe fn tty_clipboard_query(tty: *mut tty) {
         }
         tty_putcode_ss(tty, tty_code_code::TTYC_MS, c!(""), c!("?"));
 
-        let cid = (*(*tty).client).id;
+        let cid = (*tty).client;
         (*tty).queries.clipboard = true;
         (*tty).clipboard_timer = timer_add(
             Duration::from_secs(TTY_QUERY_TIMEOUT as u64),

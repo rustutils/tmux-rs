@@ -62,9 +62,9 @@ pub unsafe fn tty_keys_free(tty: *mut tty) {
 /// The parser says what stands at the start of the input. This
 /// function does the rest: the timer, what an answer changes, focus,
 /// and passing the key on.
-pub unsafe fn tty_keys_next(tty: *mut tty) -> i32 {
+pub unsafe fn tty_keys_next(c: *mut client) -> i32 {
     unsafe {
-        let c = (*tty).client;
+        let tty = &raw mut (*c).tty;
 
         // Get key buffer.
         if (*tty).in_.as_slice().is_empty() {
@@ -153,7 +153,7 @@ pub unsafe fn tty_keys_next(tty: *mut tty) -> i32 {
                 (keyc::KEYC_MOUSE as key_code, size)
             }
             Found::Answer { answer, size } => {
-                tty_keys_answer(tty, answer);
+                tty_keys_answer(c, answer);
                 (KEYC_UNKNOWN, size)
             }
         };
@@ -207,7 +207,7 @@ unsafe fn tty_keys_timer_fire(cid: ClientId) {
         // Clear the handle so the "expired" check (`key_timer.is_none()`) works.
         (*tty).key_timer = None;
         if (*tty).flags.intersects(tty_flags::TTY_TIMER) {
-            while tty_keys_next(tty) != 0 {}
+            while tty_keys_next(c) != 0 {}
         }
     }
 }
@@ -232,9 +232,9 @@ pub fn tty_keys_colours(buf: &[u8]) -> Option<(bool, i32)> {
 }
 
 /// Carries out what an answer of the terminal changes.
-unsafe fn tty_keys_answer(tty: *mut tty, answer: Answer) {
+unsafe fn tty_keys_answer(c: *mut client, answer: Answer) {
     unsafe {
-        let c = (*tty).client;
+        let tty = &raw mut (*c).tty;
         match answer {
             Answer::Nothing => (),
             Answer::Clipboard { clip, base64 } => {

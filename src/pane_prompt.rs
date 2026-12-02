@@ -309,7 +309,7 @@ pub unsafe fn redraw_draw_pane_prompt(c: *mut client, view: &screen_redraw::Redr
         screen_write_stop(&raw mut sctx);
 
         tty_draw_line_visible(
-            &raw mut (*c).tty,
+            c,
             &raw mut screen,
             offset,
             0,
