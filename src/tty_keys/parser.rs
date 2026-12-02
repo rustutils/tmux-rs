@@ -51,6 +51,11 @@ pub struct Queries {
     /// pixels, and the size in pixels has not arrived
     /// (`TTY_WINSIZEQUERY`).
     pub window_size: bool,
+    /// The size was asked for and did not arrive in time. A late
+    /// answer is still taken and the question is not asked again, but
+    /// an escape is no longer waited on for it. tmux 3.8 has no such
+    /// state: there the wait lasts as long as the client.
+    pub window_size_given_up: bool,
 }
 
 impl Queries {
@@ -66,7 +71,7 @@ impl Queries {
         self.wait_fg
             || self.wait_bg
             || self.clipboard
-            || self.window_size
+            || (self.window_size && !self.window_size_given_up)
             || !(self.have_da && self.have_da2 && self.have_xda && self.have_sync)
     }
 
@@ -1066,6 +1071,7 @@ mod tests {
         wait_bg: false,
         clipboard: false,
         window_size: false,
+        window_size_given_up: false,
     };
     const ANSWERED: Queries = Queries {
         have_da: true,
@@ -1076,6 +1082,7 @@ mod tests {
         wait_bg: false,
         clipboard: false,
         window_size: false,
+        window_size_given_up: false,
     };
 
     /// A parser for a small terminal. Decoding a character needs a
@@ -1462,9 +1469,31 @@ mod tests {
             }
             .open()
         );
+        // A size that did not come in time is not waited for.
+        assert!(
+            !Queries {
+                window_size: true,
+                window_size_given_up: true,
+                ..ANSWERED
+            }
+            .open()
+        );
         let mut q = ASKED;
         q.answer_all();
         assert!(!q.open());
+    }
+
+    #[test]
+    fn a_size_that_was_given_up_is_still_taken() {
+        let late = Queries {
+            window_size: true,
+            window_size_given_up: true,
+            ..ANSWERED
+        };
+        assert_eq!(
+            parser().next(b"\x1b[4;480;800t", false, ERASE, late),
+            answer(Answer::SizeInPixels { xpixel: 800, ypixel: 480 }, 12)
+        );
     }
 
     #[test]

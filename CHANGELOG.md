@@ -10,10 +10,11 @@
 - While the terminal owes an answer (device attributes, the synchronized
   output report, its colours, its size, the clipboard), the server waits 500
   ms on an escape instead of `escape-time`, as 3.8, so that an answer that
-  arrives in pieces is not taken for keys. Most questions are given up after
-  five seconds. The question about the size in pixels is not (3.8 does not
-  either), so on a terminal that has no pixel size and does not answer it an
-  escape is waited on for 500 ms for good.
+  arrives in pieces is not taken for keys. Every question is given up after
+  five seconds. tmux 3.8 never gives up the question about the size in
+  pixels, so there an escape is slow for good on a terminal that has no
+  pixel size and does not answer (the Linux console). tmux-rs differs on
+  purpose.
 - A terminal that reports no size in pixels (some on Windows) is asked for
   its size with `CSI 18 t` and `CSI 14 t`, and the answers set the size of
   the client and of a cell, as in 3.8. Images and `#{client_cell_width}`

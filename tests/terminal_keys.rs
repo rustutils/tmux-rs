@@ -280,6 +280,38 @@ fn an_escape_waits_longer_while_answers_are_open_like_3_8() {
     }
 }
 
+/// A terminal that never says its size in pixels: tmux 3.8 waits 500
+/// ms on every escape for as long as the client lives. tmux-rs gives
+/// the question up after five seconds, as both do for the others.
+/// This is a deliberate difference (agreed 2026-12-02).
+#[test]
+fn the_size_question_is_given_up() {
+    let case = Case {
+        setup: &[&["bind", "-n", "M-a", "send-keys", "-l", "<M-a>"]],
+        steps: &[
+            // Everything but the size, answered.
+            Send(
+                b"\x1b[?62;1c\x1b[>1;10;0c\x1bP>|test 1.0\x1b\\\x1b[?2026;0$y\
+                  \x1b]10;rgb:ffff/ffff/ffff\x1b\\\x1b]11;rgb:0000/0000/0000\x1b\\",
+            ),
+            Pause(5600),
+            Send(b"\x1b"),
+            Pause(300),
+            Send(b"a"),
+        ],
+        ..PLAIN
+    };
+    let old = outcome(Path::new("/usr/bin/tmux"), &case);
+    assert!(
+        old.pane.contains("<M-a>"),
+        "3.8 gave the question up: {old:?}"
+    );
+    if harness::server_is_tmux_rs() {
+        let got = outcome(&harness::server_bin(), &case);
+        assert!(!got.pane.contains("<M-a>"), "{got:?}");
+    }
+}
+
 /// Cursor and function keys, to a pane in its normal modes and to one
 /// with application cursor keys and keypad.
 #[test]

@@ -1910,6 +1910,9 @@ struct tty {
     /// How many bytes have been written to the terminal.
     written: usize,
     start_timer: Option<TimerHandle>,
+    /// Runs while the terminal is asked for its size, and gives the
+    /// question up.
+    size_timer: Option<TimerHandle>,
     clipboard_timer: Option<TimerHandle>,
     last_requests: time_t,
 

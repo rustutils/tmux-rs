@@ -318,6 +318,8 @@ unsafe fn tty_keys_answer(c: *mut client, answer: Answer) {
                 tty_set_size(tty, sx, sy, char_x, char_y);
                 tty_invalidate(tty);
                 (*tty).queries.window_size = false;
+                (*tty).queries.window_size_given_up = false;
+                (*tty).size_timer = None;
             }
             Answer::Colour { foreground, text } => {
                 if let Some(colour) = tty_keys_colour(&text) {

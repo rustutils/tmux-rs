@@ -93,6 +93,7 @@ pub unsafe fn tty_init(tty: *mut tty, c: *mut client) -> i32 {
         std::ptr::write(&raw mut (*tty).event_out, None);
         std::ptr::write(&raw mut (*tty).out, evbuffer::new());
         std::ptr::write(&raw mut (*tty).start_timer, None);
+        std::ptr::write(&raw mut (*tty).size_timer, None);
         std::ptr::write(&raw mut (*tty).clipboard_timer, None);
         std::ptr::write(&raw mut (*tty).timer, None);
         std::ptr::write(&raw mut (*tty).key_timer, None);
@@ -145,6 +146,14 @@ pub unsafe fn tty_resize(tty: *mut tty) {
             {
                 tty_puts(tty, c!("\x1b[18t\x1b[14t"));
                 (*tty).queries.window_size = true;
+                // 3.8 waits for this answer as long as the client
+                // lives, and waits 500 ms on every escape meanwhile.
+                // Here the question is given up like the others.
+                let cid = (*c).id;
+                (*tty).size_timer = timer_add(
+                    Duration::from_secs(TTY_QUERY_TIMEOUT as u64),
+                    Box::new(move || tty_size_timer_fire(cid)),
+                );
             }
         } else {
             sx = 80;
@@ -347,6 +356,19 @@ pub unsafe fn tty_open(tty: *mut tty) -> Result<(), String> {
     }
 }
 
+/// The terminal did not say its size in time: an escape is no longer
+/// waited on for the answer. A late answer is still taken.
+fn tty_size_timer_fire(cid: ClientId) {
+    // SAFETY: the client is looked up by ID in this turn of the loop,
+    // and only plain fields of its tty are written.
+    unsafe {
+        if let Some(c) = client_from_id(cid) {
+            (*c).tty.queries.window_size_given_up = true;
+            (*c).tty.size_timer = None;
+        }
+    }
+}
+
 /// Start-timer callback: fires once after terminal setup to finalize feature detection.
 unsafe fn tty_start_timer_fire(cid: ClientId) {
     unsafe {
@@ -519,6 +541,7 @@ pub unsafe fn tty_stop_tty(tty: *mut tty) {
         (*tty).flags &= !tty_flags::TTY_STARTED;
 
         (*tty).start_timer = None;
+        (*tty).size_timer = None;
 
         (*tty).timer = None;
         (*tty).flags &= !tty_flags::TTY_BLOCK;
