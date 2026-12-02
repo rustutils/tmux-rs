@@ -4,6 +4,8 @@
 
 ### Compatibility with tmux 3.8
 
+- foot, WezTerm, Ghostty and Rio are known by the name they answer with
+  (XTVERSION) and get their default features, as in 3.8.
 - tmux-rs asks the terminal whether it has synchronized output (DECRQM for
   mode 2026) when a client attaches, and turns the `sync` feature on from the
   answer, as 3.8. Terminals that have the mode and are not known by name now

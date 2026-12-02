@@ -856,6 +856,15 @@ impl KeyParser {
             Some("XTerm")
         } else if name.starts_with(b"mintty ") {
             Some("mintty")
+        } else if name.starts_with(b"foot(") {
+            Some("foot")
+        } else if name.starts_with(b"WezTerm") {
+            // C compares seven bytes of "WezTerm ", so not the space.
+            Some("WezTerm")
+        } else if name.starts_with(b"ghostty ") {
+            Some("ghostty")
+        } else if name.starts_with(b"Rio ") {
+            Some("Rio")
         } else {
             None
         };
@@ -1410,6 +1419,30 @@ mod tests {
                 13
             )
         );
+        for (text, terminal) in [
+            (&b"foot(1.16.2)"[..], Some("foot")),
+            (b"WezTerm 2024", Some("WezTerm")),
+            (b"WezTermX", Some("WezTerm")),
+            (b"ghostty 1.0.1", Some("ghostty")),
+            (b"Rio 0.2", Some("Rio")),
+            (b"foot 1", None),
+            (b"iTerm2 3.4", Some("iTerm2")),
+            (b"mintty 3.6", Some("mintty")),
+        ] {
+            let mut input = b"\x1bP>|".to_vec();
+            input.extend_from_slice(text);
+            input.extend_from_slice(b"\x1b\\");
+            assert_eq!(
+                next(&input),
+                answer(
+                    Answer::ExtendedDeviceAttributes {
+                        name: text.to_vec(),
+                        terminal
+                    },
+                    input.len()
+                )
+            );
+        }
         assert_eq!(next(b"\x1bP>|tmux"), Found::Partial);
     }
 

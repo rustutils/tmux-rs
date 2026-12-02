@@ -593,6 +593,22 @@ fn extended_device_attributes_name_a_terminal_like_3_8() {
     }
 }
 
+/// Terminals 3.8 knows by the name they give themselves.
+#[test]
+fn more_terminals_by_name_like_3_8() {
+    for answer in [
+        &b"\x1bP>|foot(1.16.2)\x1b\\"[..],
+        b"\x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\",
+        b"\x1bP>|ghostty 1.0.1\x1b\\",
+        b"\x1bP>|Rio 0.2.2\x1b\\",
+        // 3.8 compares seven bytes of "WezTerm ".
+        b"\x1bP>|WezTermX\x1b\\",
+        b"\x1bP>|foot 1\x1b\\",
+    ] {
+        answers_like_3_8("screen", answer);
+    }
+}
+
 /// Answers nobody asked for twice: the second of each kind is keys.
 #[test]
 fn a_second_answer_is_keys_like_3_8() {
