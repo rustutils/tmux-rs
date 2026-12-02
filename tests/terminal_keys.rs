@@ -593,6 +593,27 @@ fn extended_device_attributes_name_a_terminal_like_3_8() {
     }
 }
 
+/// A terminal without a pixel size (the test's) is asked for its size
+/// in cells and in pixels. The first answer in pixels ends the wait.
+#[test]
+fn window_size_answers_like_3_8() {
+    let got = answers_like_3_8("xterm-256color", b"\x1b[4;480;800t");
+    assert!(got.client.contains("cell=10x20"), "{got:?}");
+    let got = answers_like_3_8("xterm-256color", b"\x1b[8;30;100t");
+    assert!(got.client.contains("size=100x30"), "{got:?}");
+    for answer in [
+        &b"\x1b[8;30;100t\x1b[4;600;1000t\x1b[8;40;120t"[..],
+        b"\x1b[4;480;800t\x1b[4;960;1600t",
+        b"\x1b[4;0;0t",
+        b"\x1b[5;1;1t",
+        b"\x1b[4;480t",
+        b"\x1b[4;480;800;1t",
+        b"\x1b[4;480;800x",
+    ] {
+        answers_like_3_8("xterm-256color", answer);
+    }
+}
+
 /// Terminals 3.8 knows by the name they give themselves.
 #[test]
 fn more_terminals_by_name_like_3_8() {

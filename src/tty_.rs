@@ -133,6 +133,19 @@ pub unsafe fn tty_resize(tty: *mut tty) {
             if sy == 0 {
                 sy = 24;
             }
+            // A terminal that gives no size in pixels (some on Windows)
+            // is asked for its size in cells and in pixels, once.
+            if (xpixel == 0 || ypixel == 0)
+                && (*tty).flags.intersects(tty_flags::TTY_OPENED)
+                && !(*tty).queries.window_size
+                && (*tty)
+                    .term
+                    .as_deref()
+                    .is_some_and(|term| term.flags.intersects(term_flags::TERM_VT100LIKE))
+            {
+                tty_puts(tty, c!("\x1b[18t\x1b[14t"));
+                (*tty).queries.window_size = true;
+            }
         } else {
             sx = 80;
             sy = 24;

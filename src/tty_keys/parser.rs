@@ -41,6 +41,10 @@ pub struct Queries {
     pub have_sync: bool,
     /// refresh-client -l asked for the clipboard and waits for it.
     pub clipboard: bool,
+    /// The terminal was asked for its size, because it gave no size in
+    /// pixels, and the size in pixels has not arrived
+    /// (`TTY_WINSIZEQUERY`).
+    pub window_size: bool,
 }
 
 impl Queries {
@@ -96,6 +100,10 @@ pub enum Answer {
         name: Vec<u8>,
         terminal: Option<&'static str>,
     },
+    /// The size of the terminal in cells (`CSI 8 ; rows ; columns t`).
+    SizeInCells { sx: u32, sy: u32 },
+    /// The size of the terminal in pixels (`CSI 4 ; height ; width t`).
+    SizeInPixels { xpixel: u32, ypixel: u32 },
     /// The foreground (OSC 10) or background (OSC 11) colour as the
     /// terminal wrote it.
     Colour { foreground: bool, text: Vec<u8> },
@@ -308,6 +316,8 @@ impl KeyParser {
                 Seen::Partial => return Found::Partial,
                 Seen::No => (),
             }
+
+            answer!(Self::window_size(buf, queries));
         }
 
         // Try to look up a complete key.
@@ -535,6 +545,53 @@ impl KeyParser {
         }
 
         Seen::Yes(nkey, size)
+    }
+
+    /// The answer to the question about the terminal's size
+    /// (`tty_keys_winsz`), only while it is waited for.
+    fn window_size(buf: &[u8], queries: Queries) -> Seen<Answer> {
+        const TMP: usize = 64;
+        let len = buf.len();
+
+        // If we did not request this, ignore it.
+        if !queries.window_size {
+            return Seen::No;
+        }
+
+        // First two bytes are always \x1b[.
+        match prefix(buf, b"\x1b[") {
+            Seen::Yes(..) => (),
+            Seen::Partial => return Seen::Partial,
+            Seen::No => return Seen::No,
+        }
+
+        // Stop at either 't' or anything that isn't a number or ';'.
+        let mut end = 2;
+        while end < len && end != TMP {
+            if buf[end] == b't' {
+                break;
+            }
+            if !buf[end].is_ascii_digit() && buf[end] != b';' {
+                break;
+            }
+            end += 1;
+        }
+        if end == len {
+            return Seen::Partial;
+        }
+        if end == TMP || buf[end] != b't' {
+            return Seen::No;
+        }
+        let text = &buf[2..end];
+
+        // Try to parse the window size sequence.
+        if let Some((sy, sx)) = text.strip_prefix(b"8;").and_then(scan_pair) {
+            return Seen::Yes(Answer::SizeInCells { sx, sy }, end + 1);
+        }
+        if let Some((ypixel, xpixel)) = text.strip_prefix(b"4;").and_then(scan_pair) {
+            return Seen::Yes(Answer::SizeInPixels { xpixel, ypixel }, end + 1);
+        }
+        Seen::No
     }
 
     /// Mouse input (`tty_keys_mouse`). `Yes(None, size)` is a report
@@ -989,6 +1046,7 @@ mod tests {
         have_xda: false,
         have_sync: false,
         clipboard: false,
+        window_size: false,
     };
     const ANSWERED: Queries = Queries {
         have_da: true,
@@ -996,6 +1054,7 @@ mod tests {
         have_xda: true,
         have_sync: true,
         clipboard: false,
+        window_size: false,
     };
 
     /// A parser for a small terminal. Decoding a character needs a
@@ -1357,6 +1416,50 @@ mod tests {
         // The answer has arrived already.
         assert_eq!(
             parser().next(b"\x1b[?2026;1$y", false, ERASE, ANSWERED),
+            key(u64::from(b'[') | KEYC_META, 2)
+        );
+    }
+
+    #[test]
+    fn the_terminals_size_while_it_is_waited_for() {
+        let waiting = Queries {
+            window_size: true,
+            ..ANSWERED
+        };
+        let next = |buf: &[u8]| parser().next(buf, false, ERASE, waiting);
+        assert_eq!(
+            next(b"\x1b[8;30;100tk"),
+            answer(Answer::SizeInCells { sx: 100, sy: 30 }, 11)
+        );
+        assert_eq!(
+            next(b"\x1b[4;480;800t"),
+            answer(
+                Answer::SizeInPixels {
+                    xpixel: 800,
+                    ypixel: 480
+                },
+                12
+            )
+        );
+        // More numbers after the two are not looked at.
+        assert_eq!(
+            next(b"\x1b[4;480;800;1t"),
+            answer(
+                Answer::SizeInPixels {
+                    xpixel: 800,
+                    ypixel: 480
+                },
+                14
+            )
+        );
+        assert_eq!(next(b"\x1b[4;480"), Found::Partial);
+        // Other reports are keys.
+        assert_eq!(next(b"\x1b[5;1;1t"), key(u64::from(b'[') | KEYC_META, 2));
+        assert_eq!(next(b"\x1b[4;480t"), key(u64::from(b'[') | KEYC_META, 2));
+        assert_eq!(next(b"\x1b[4;480;800x"), key(u64::from(b'[') | KEYC_META, 2));
+        // And so is a size nobody waits for.
+        assert_eq!(
+            parser().next(b"\x1b[4;480;800t", false, ERASE, ANSWERED),
             key(u64::from(b'[') | KEYC_META, 2)
         );
     }

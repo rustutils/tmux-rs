@@ -4,6 +4,10 @@
 
 ### Compatibility with tmux 3.8
 
+- A terminal that reports no size in pixels (some on Windows) is asked for
+  its size with `CSI 18 t` and `CSI 14 t`, and the answers set the size of
+  the client and of a cell, as in 3.8. Images and `#{client_cell_width}`
+  work on such terminals now.
 - foot, WezTerm, Ghostty and Rio are known by the name they answer with
   (XTVERSION) and get their default features, as in 3.8.
 - tmux-rs asks the terminal whether it has synchronized output (DECRQM for

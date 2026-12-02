@@ -295,6 +295,19 @@ unsafe fn tty_keys_answer(c: *mut client, answer: Answer) {
                 tty_update_features(tty);
                 (*tty).queries.have_xda = true;
             }
+            Answer::SizeInCells { sx, sy } => {
+                tty_set_size(tty, sx, sy, (*tty).xpixel, (*tty).ypixel);
+            }
+            Answer::SizeInPixels { xpixel, ypixel } => {
+                // The size of a cell. C's test for zero is kept, a
+                // terminal without columns has no cell size.
+                let (sx, sy) = ((*tty).state.sx, (*tty).state.sy);
+                let char_x = if xpixel != 0 { xpixel.checked_div(sx).unwrap_or(0) } else { 0 };
+                let char_y = if ypixel != 0 { ypixel.checked_div(sy).unwrap_or(0) } else { 0 };
+                tty_set_size(tty, sx, sy, char_x, char_y);
+                tty_invalidate(tty);
+                (*tty).queries.window_size = false;
+            }
             Answer::Colour { foreground, text } => {
                 if let Some(colour) = tty_keys_colour(&text) {
                     if foreground {
