@@ -122,6 +122,8 @@
 
 ### Fixed
 
+- The server no longer stops when a menu is opened with the mouse near the
+  top of the window, as the default menu of a pane is with the right button.
 - Typed input and pastes reach a pane faster: a megabyte typed at a client
   took 5.4 s and now takes about 4 s (tmux 3.8: 2.7 s). The server converted
   the waiting input to text for a debug message after every key, also with

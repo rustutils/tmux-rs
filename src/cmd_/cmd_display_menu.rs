@@ -195,7 +195,10 @@ unsafe fn cmd_display_menu_get_position(
             } else {
                 format_add!(ft, "popup_mouse_centre_x", "{n}");
             }
-            n = ((*event).m.y - h / 2) as i64;
+            // C subtracts in unsigned arithmetic, which wraps when the
+            // mouse is nearer the top than half the menu, and the result
+            // then counts as past the bottom.
+            n = i64::from((*event).m.y.wrapping_sub(h / 2));
             if n + h as c_long >= (*tty).state.sy as i64 {
                 format_add!(ft, "popup_mouse_centre_y", "{}", (*tty).state.sy - h,);
             } else {
@@ -207,7 +210,8 @@ unsafe fn cmd_display_menu_get_position(
             } else {
                 format_add!(ft, "popup_mouse_top", "{n}");
             }
-            n = ((*event).m.y - h) as c_long;
+            // As above: wraps in C, and is printed as it is.
+            n = c_long::from((*event).m.y.wrapping_sub(h));
             if n < 0 {
                 format_add!(ft, "popup_mouse_bottom", "0");
             } else {
@@ -235,7 +239,7 @@ unsafe fn cmd_display_menu_get_position(
             "{}",
             top + (*wp).yoff as i32 + (*wp).sy as i32 - oy as i32,
         );
-        format_add!(ft, "popup_pane_left", "{}", (*wp).xoff - ox,);
+        format_add!(ft, "popup_pane_left", "{}", (*wp).xoff.wrapping_sub(ox));
         n = (*wp).xoff as c_long + (*wp).sx as i64 - ox as i64 - w as i64;
         if n < 0 {
             format_add!(ft, "popup_pane_right", "0");

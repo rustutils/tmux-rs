@@ -448,7 +448,6 @@ fn a_menu_that_stays_open_like_3_8() {
 /// The pane's menu opened with the mouse nearer the top than half the
 /// menu's height. The server panicked on a subtraction there.
 #[test]
-#[ignore = "a server panic, fixed in the next commit"]
 fn the_menu_of_a_pane_near_the_top() {
     let got = outcome(
         &harness::server_bin(),
@@ -470,7 +469,6 @@ fn the_menu_of_a_pane_near_the_top() {
 /// The default binding of the third button in a pane opens the pane's
 /// menu where the mouse is.
 #[test]
-#[ignore = "a server panic, fixed in the next commit"]
 fn the_menu_of_a_pane_like_3_8() {
     like_3_8(Case {
         setup: &[&["set", "-g", "mouse", "on"]],
