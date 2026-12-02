@@ -37,6 +37,10 @@
   contents. They no longer contain the position text copy mode draws at the
   top right.
 
+- A curly, double, dotted or dashed underline is no longer drawn as a plain
+  underline on a terminal without styled underlines (no `Smulx`). Nothing is
+  drawn, as 3.8 does and as the program would get from that terminal itself.
+
 ### Fixed
 
 - `select-line` in copy mode selected two lines: the line the cursor is on

@@ -1416,7 +1416,13 @@ fn byte_cases() -> Vec<ByteCase> {
     )
     .as_bytes()
     .to_vec();
+    // Underlines with a style on a terminal that has none (the test
+    // terminal is "screen"): only the plain one is drawn.
+    let underlines =
+        b"\x1b[2J\x1b[H\x1b[4:3mcurly\x1b[4:2mdouble\x1b[4:4mdotted\x1b[4mplain\x1b[0m end\r\n\x1b[4:5;58:5:1mdashed\x1b[0m"
+            .to_vec();
     cases.extend([
+        case("underlines", vec![], &underlines, (80, 24), false),
         case("tabs", vec![], &tabs, (80, 24), false),
         case("split-tabs", split(), &tabs, (80, 24), false),
         case("inactive-tabs", inactive(), &tabs, (80, 24), false),
@@ -1565,6 +1571,7 @@ like_3_8! {
     bytes_of_moves_under_a_popup_like_3_8 => "under-popup-moves",
     bytes_of_wide_characters_under_a_popup_like_3_8 => "under-popup-wide",
     bytes_of_moves_in_a_split_under_a_popup_like_3_8 => "split-under-popup-moves",
+    bytes_of_styled_underlines_like_3_8 => "underlines",
     bytes_of_tabs_like_3_8 => "tabs",
     bytes_of_tabs_in_a_split_like_3_8 => "split-tabs",
     bytes_of_tabs_in_an_inactive_pane_like_3_8 => "inactive-tabs",
