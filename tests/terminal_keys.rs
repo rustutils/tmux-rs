@@ -74,8 +74,9 @@ fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
         dir.path().join("go"),
     );
     std::fs::write(&modes, case.modes).expect("write modes");
-    // The modes are written after the set up, because options decide
-    // what some of them do.
+    // The modes are written after the set up and after the client has
+    // attached: options decide what some of them do, and a pane that
+    // is focused when it asks for focus reports is not told.
     let command = format!(
         "sh -c 'stty raw -echo; while [ ! -e {} ]; do sleep 0.01; done; cat {}; exec dd bs=1 of={} 2>/dev/null'",
         go.display(),
@@ -102,8 +103,6 @@ fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
         h.cmd().args(*args).run().assert_success();
     }
 
-    std::fs::write(&go, b"").expect("write go");
-
     let (mut client, _) =
         PtyClient::spawn_bin(&h, bin, &["attach"], 80, 24, &[("TERM", case.term)]);
     let start = Instant::now();
@@ -114,6 +113,7 @@ fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+    std::fs::write(&go, b"").expect("write go");
     // The pane's program has set its modes when the file exists.
     while !out.exists() {
         assert!(start.elapsed() < T, "the pane's program does not start");
@@ -363,7 +363,7 @@ const MOUSE: &[&[&str]] = &[&["set", "-g", "mouse", "on"]];
 /// Mouse reports in both forms, passed on to a pane that asked for the
 /// mouse in the SGR form and in the old one.
 #[test]
-#[ignore = "3.8 passes a move without a button on to a pane in the any mode"]
+#[ignore = "3.8 passes a drag without a press before it on to a pane, with its mouse key structure (Track 3)"]
 fn mouse_reports_like_3_8() {
     let input = b"\x1b[<0;5;3M\x1b[<0;5;3m\x1b[<2;80;24M\x1b[<2;80;24m\x1b[<32;6;4M\x1b[<64;1;1M\x1b[<65;1;1M\x1b[<4;2;2M\x1b[<8;2;2M\x1b[<16;2;2M\
                   \x1b[M !!\x1b[M#!!\x1b[M`!!\x1b[Ma!!";
@@ -411,7 +411,6 @@ fn a_mouse_report_in_parts_like_3_8() {
 
 /// Focus reports change the client's flags and reach a pane that asked.
 #[test]
-#[ignore = "a focus report reaches a pane that 3.8 does not tell"]
 fn focus_reports_like_3_8() {
     let case = Case {
         setup: &[&["set", "-g", "focus-events", "on"]],
@@ -436,6 +435,23 @@ fn user_keys_like_3_8() {
             ..PLAIN
         },
         b"a\x1b[5;30012~b\x1bXYc\x1bXZd",
+    );
+}
+
+/// An empty user key is no key. (3.8 reads past the empty string when
+/// it adds it to its tree. tmux-rs stopped with a panic.)
+#[test]
+fn an_empty_user_key_like_3_8() {
+    keys_like_3_8(
+        Case {
+            setup: &[
+                &["set", "-s", "user-keys[0]", ""],
+                &["set", "-s", "user-keys[1]", "\x1bXY"],
+                &["bind", "-n", "User1", "send-keys", "-l", "<user1>"],
+            ],
+            ..PLAIN
+        },
+        b"a\x1bXYb\x00c",
     );
 }
 

@@ -881,8 +881,11 @@ pub unsafe fn tty_keys_build(tty: *mut tty) {
         if !o.is_null() {
             // Only numeric keys up to KEYC_NUSER map to user keys.
             for (key, value) in options_array_strings(o) {
+                // An empty value is no key. C reads past the empty
+                // string here.
                 if let ArrayKey::Number(i) = key
                     && u64::from(i) <= KEYC_NUSER
+                    && !value.as_bytes().is_empty()
                 {
                     tty_keys_add_(tty, value.as_ptr().cast(), KEYC_USER + u64::from(i));
                 }

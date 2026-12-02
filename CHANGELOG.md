@@ -87,6 +87,8 @@
 
 ### Fixed
 
+- An empty `user-keys` entry (`set -s user-keys[0] ''`) stopped the server
+  with a panic as soon as a client was attached.
 - Extended keys from the terminal (`ESC [ 27 ; 5 ; 97 ~` and `ESC [ 97 ; 5
   u`) are recognised. No such key was: with `extended-keys` on, keys like
   `C-S-a`, `C-Tab` or `C-Enter` arrived at the pane as the raw sequence and
