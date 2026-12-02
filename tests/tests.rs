@@ -37,6 +37,7 @@ mod style;
 mod subscriptions;
 mod tabs;
 mod terminal;
+mod terminal_description;
 mod timers;
 mod utf8;
 mod wait_for;

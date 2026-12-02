@@ -576,6 +576,23 @@ impl PtyClient {
         rows: u16,
         extra_env: &[(&str, &str)],
     ) -> Self {
+        Self::spawn_bin(harness, &client_bin(), args, cols, rows, extra_env).0
+    }
+
+    /// A client run from `bin`, whatever `TMUX_CLIENT_BIN` says, with
+    /// `args` after the socket (options of the client such as `-2`,
+    /// then the command). `extra_env` is set after the fixed
+    /// environment, so it can replace TERM. Returns the client and the
+    /// first output it wrote, which is an error message when the
+    /// server refuses the terminal.
+    pub fn spawn_bin(
+        harness: &TmuxTestHarness,
+        bin: &std::path::Path,
+        args: &[&str],
+        cols: u16,
+        rows: u16,
+        extra_env: &[(&str, &str)],
+    ) -> (Self, Vec<u8>) {
         let winsize = nix::pty::Winsize {
             ws_row: rows,
             ws_col: cols,
@@ -600,8 +617,7 @@ impl PtyClient {
         let slave_stderr = slave_fd.try_clone().expect("dup slave for stderr");
         drop(slave_fd); // close original in parent
 
-        let bin = client_bin();
-        let child = Command::new(&bin)
+        let child = Command::new(bin)
             .args(["-S", harness.socket_path(), "-f/dev/null"])
             .args(env::var_os("TMUX_TEST_VERBOSE").map(|_| "-vv"))
             .args(args)
@@ -633,9 +649,9 @@ impl PtyClient {
         };
 
         // Wait for the client to connect and render initial output
-        client.wait_for_content(Duration::from_secs(5));
+        let first = client.wait_for_content(Duration::from_secs(5));
 
-        client
+        (client, first)
     }
 
     /// Write raw bytes to the client's terminal input.
@@ -708,6 +724,9 @@ impl PtyClient {
                 Ok(0) => break,
                 Ok(n) => output.extend_from_slice(&buf[..n]),
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                // The client is gone and its side of the PTY closed. What
+                // it wrote before has been read.
+                Err(e) if e.raw_os_error() == Some(libc::EIO) => break,
                 Err(e) => panic!("read from PTY master failed: {e}"),
             }
         }
@@ -756,12 +775,12 @@ impl PtyClient {
     }
 
     /// Wait until any content appears on the PTY.
-    fn wait_for_content(&mut self, timeout: Duration) {
+    fn wait_for_content(&mut self, timeout: Duration) -> Vec<u8> {
         let start = Instant::now();
         loop {
             let raw = self.read_raw();
             if !raw.is_empty() {
-                return;
+                return raw;
             }
             if start.elapsed() > timeout {
                 panic!("timed out waiting for initial PTY output");

@@ -1,0 +1,254 @@
+//! What a terminal is taken for, against tmux 3.8.
+//!
+//! A client is attached on a plain PTY (which answers no queries) with
+//! a given TERM, options and environment. `show-messages -T` then
+//! lists every capability the server holds for the terminal, and
+//! `client_termfeatures` its features. `described_like_3_8` wants the
+//! same from /usr/bin/tmux and from this build, with the server and
+//! the client from the same binary, because the client reads terminfo
+//! and the server makes the description from what it sends.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::time::Duration;
+
+use super::harness::{self, PtyClient, TmuxTestHarness};
+
+const T: Duration = Duration::from_secs(5);
+
+/// How a client is attached.
+#[derive(Clone, Copy, Default)]
+struct Setup<'a> {
+    /// TERM of the client.
+    term: &'a str,
+    /// More environment for the client.
+    env: &'a [(&'a str, &'a str)],
+    /// Options of the client before its command (`-2`, `-T`).
+    client_args: &'a [&'a str],
+    /// Commands run on the server before the client attaches.
+    commands: &'a [&'a [&'a str]],
+}
+
+/// What a server holds for a terminal.
+#[derive(Debug, PartialEq, Eq)]
+struct Described {
+    /// The terminal's name and flags, from the first line of the list.
+    terminal: String,
+    /// `client_termname` and `client_termfeatures`.
+    features: String,
+    /// Every capability by name with its value as the list prints it.
+    codes: BTreeMap<String, String>,
+}
+
+/// Attaches a client of `bin` to a server of `bin` and asks the server
+/// what it holds. An error is what the client printed when it could
+/// not attach.
+fn described(bin: &Path, setup: Setup<'_>) -> Result<Described, String> {
+    let mut h = TmuxTestHarness::with_bin(bin);
+    h.new_session()
+        .args(["-x", "80", "-y", "24", "sleep 1000"])
+        .run()
+        .assert_success();
+    h.wait_ready(T);
+    for args in setup.commands {
+        h.cmd().args(*args).run().assert_success();
+    }
+    let mut env = vec![("TERM", setup.term)];
+    env.extend_from_slice(setup.env);
+    let mut args = setup.client_args.to_vec();
+    args.push("attach");
+    let (mut client, first) = PtyClient::spawn_bin(&h, bin, &args, 80, 24, &env);
+
+    let start = std::time::Instant::now();
+    while h.query("#{session_attached}") != "1" {
+        if !client.is_alive() || start.elapsed() > T {
+            let mut text = first;
+            text.extend(client.read_raw());
+            h.kill_server();
+            return Err(String::from_utf8_lossy(&text).trim().to_string());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    let features = h
+        .cmd()
+        .args([
+            "list-clients",
+            "-F",
+            "#{client_termname} #{client_termfeatures}",
+        ])
+        .run()
+        .stdout_trimmed();
+    let list = h.cmd().args(["show-messages", "-T"]).run().stdout_str();
+    h.kill_server();
+
+    let mut lines = list.lines();
+    // "Terminal 0: screen for /dev/pts/3, flags=0x0:"
+    let first = lines.next().unwrap_or_default();
+    let name = first
+        .split(": ")
+        .nth(1)
+        .and_then(|rest| rest.split(" for ").next())
+        .unwrap_or_default();
+    let flags = first.rsplit("flags=").next().unwrap_or_default();
+    let mut codes = BTreeMap::new();
+    for line in lines {
+        // " 12: bel: (string) \a"
+        let mut parts = line.trim_start().splitn(3, ": ");
+        let (_number, name, value) = (parts.next(), parts.next(), parts.next());
+        if let (Some(name), Some(value)) = (name, value) {
+            codes.insert(name.to_string(), value.to_string());
+        }
+    }
+    Ok(Described {
+        terminal: format!("{name} flags={flags}"),
+        features,
+        codes,
+    })
+}
+
+/// Capabilities that are left out of the comparison, with the reason.
+/// An entry goes when its difference does.
+const NOT_COMPARED: &[&str] = &[
+    // New capabilities of 3.8.
+    "Dsesc", "Enesc", "Spb", "ind",
+    // 3.8's client sends a standard flag that the terminal lacks as
+    // false, ours leaves it out.
+    "bce",
+    // The hyperlinks feature has its capability only in a build with
+    // the hyperlinks cargo feature, which is off by default.
+    "Hls",
+];
+
+/// Wants the same description from tmux 3.8 and from this build.
+fn described_like_3_8(setup: Setup<'_>) {
+    let want = described(Path::new("/usr/bin/tmux"), setup);
+    let got = described(&harness::server_bin(), setup);
+    let (want, got) = match (want, got) {
+        (Ok(want), Ok(got)) => (want, got),
+        (want, got) => {
+            assert!(want == got, "differs\n3.8:  {want:?}\nthis: {got:?}");
+            return;
+        }
+    };
+    let mut differences = Vec::new();
+    if want.terminal != got.terminal {
+        differences.push(format!(
+            "terminal: 3.8 {:?}, this {:?}",
+            want.terminal, got.terminal
+        ));
+    }
+    if want.features != got.features {
+        differences.push(format!(
+            "features: 3.8 {:?}, this {:?}",
+            want.features, got.features
+        ));
+    }
+    let names: std::collections::BTreeSet<&String> =
+        want.codes.keys().chain(got.codes.keys()).collect();
+    for name in names {
+        let (a, b) = (want.codes.get(name), got.codes.get(name));
+        if a != b && !NOT_COMPARED.contains(&name.as_str()) {
+            differences.push(format!("{name}: 3.8 {a:?}, this {b:?}"));
+        }
+    }
+    assert!(
+        differences.is_empty(),
+        "differs:\n{}",
+        differences.join("\n")
+    );
+}
+
+macro_rules! described_like_3_8 {
+    ($($(#[$attr:meta])* $test:ident => $setup:expr,)*) => {
+        $(
+            #[test]
+            $(#[$attr])*
+            fn $test() {
+                described_like_3_8($setup);
+            }
+        )*
+    };
+}
+
+const DEFAULT: Setup<'static> = Setup {
+    term: "screen",
+    env: &[],
+    client_args: &[],
+    commands: &[],
+};
+
+described_like_3_8! {
+    screen_like_3_8 => DEFAULT,
+    xterm_256color_like_3_8 => Setup { term: "xterm-256color", ..DEFAULT },
+    tmux_256color_like_3_8 => Setup { term: "tmux-256color", ..DEFAULT },
+    linux_like_3_8 => Setup { term: "linux", ..DEFAULT },
+    a_terminal_without_clear_like_3_8 => Setup { term: "dumb", ..DEFAULT },
+    #[ignore = "3.8 says missing or unsuitable terminal"]
+    a_terminal_that_is_not_known_like_3_8 => Setup { term: "no-such-terminal", ..DEFAULT },
+    features_from_the_option_like_3_8 => Setup {
+        commands: &[&["set", "-as", "terminal-features", ",screen*:RGB:usstyle:sync"]],
+        ..DEFAULT
+    },
+    features_for_another_terminal_like_3_8 => Setup {
+        commands: &[&["set", "-as", "terminal-features", ",xterm*:RGB:usstyle"]],
+        ..DEFAULT
+    },
+    every_feature_like_3_8 => Setup {
+        commands: &[&[
+            "set", "-as", "terminal-features",
+            ",screen:256:bpaste:ccolour:clipboard:cstyle:extkeys:focus:hyperlinks:ignorefkeys:margins:mouse:osc7:overline:rectfill:RGB:sixel:strikethrough:sync:title:usstyle",
+        ]],
+        ..DEFAULT
+    },
+    features_that_do_not_exist_like_3_8 => Setup {
+        commands: &[&["set", "-as", "terminal-features", ",screen:nothing:RGB::256"]],
+        ..DEFAULT
+    },
+    an_override_of_a_string_like_3_8 => Setup {
+        commands: &[&["set", "-as", "terminal-overrides", ",screen:Ss=\\E[%p1%d q:Se=\\E[2 q:bel=X::Y"]],
+        ..DEFAULT
+    },
+    an_override_of_a_number_like_3_8 => Setup {
+        commands: &[&["set", "-as", "terminal-overrides", ",screen:colors=88:U8=0:it=x"]],
+        ..DEFAULT
+    },
+    an_override_that_removes_like_3_8 => Setup {
+        commands: &[&["set", "-as", "terminal-overrides", ",*:am@:smcup@:rmcup@:colors@:nothing@"]],
+        ..DEFAULT
+    },
+    an_override_of_a_flag_like_3_8 => Setup {
+        commands: &[&["set", "-as", "terminal-overrides", ",screen*:Tc:XT:am=0:bce"]],
+        ..DEFAULT
+    },
+    overrides_for_another_terminal_like_3_8 => Setup {
+        commands: &[&["set", "-as", "terminal-overrides", ",xterm*:Tc:colors=3"]],
+        ..DEFAULT
+    },
+    an_override_of_the_line_drawing_set_like_3_8 => Setup {
+        commands: &[&["set", "-as", "terminal-overrides", ",screen:acsc=qXxY:setrgbf=F%p1%d:setrgbb=B%p1%d"]],
+        ..DEFAULT
+    },
+    several_overrides_in_order_like_3_8 => Setup {
+        commands: &[
+            &["set", "-as", "terminal-overrides", ",screen:colors=16:Tc"],
+            &["set", "-as", "terminal-overrides", ",scr*:colors=32:Tc@"],
+        ],
+        ..DEFAULT
+    },
+    colorterm_truecolor_like_3_8 => Setup { env: &[("COLORTERM", "truecolor")], ..DEFAULT },
+    colorterm_24bit_like_3_8 => Setup { env: &[("COLORTERM", "24BIT")], ..DEFAULT },
+    colorterm_with_256_like_3_8 => Setup { env: &[("COLORTERM", "xterm-256color")], ..DEFAULT },
+    colorterm_of_something_else_like_3_8 => Setup { env: &[("COLORTERM", "yes")], ..DEFAULT },
+    the_256_colour_flag_like_3_8 => Setup { client_args: &["-2"], ..DEFAULT },
+    features_on_the_command_line_like_3_8 => Setup { client_args: &["-T", "RGB,usstyle:sync"], ..DEFAULT },
+    features_everywhere_like_3_8 => Setup {
+        term: "xterm-256color",
+        env: &[("COLORTERM", "truecolor")],
+        client_args: &["-T", "margins"],
+        commands: &[
+            &["set", "-as", "terminal-features", ",xterm*:rectfill"],
+            &["set", "-as", "terminal-overrides", ",xterm*:Rect@:Smulx=\\E[4::%p1%dm"],
+        ],
+    },
+}
