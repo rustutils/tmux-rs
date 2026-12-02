@@ -236,6 +236,50 @@ fn an_escape_alone_like_3_8() {
     });
 }
 
+/// While the terminal owes an answer, an escape is waited on for 500
+/// ms and not for the escape time: an answer may come in pieces. With
+/// a binding for M-a the pane shows which it was.
+#[test]
+fn an_escape_waits_longer_while_answers_are_open_like_3_8() {
+    const BOUND: &[&[&str]] = &[&["bind", "-n", "M-a", "send-keys", "-l", "<M-a>"]];
+    // Everything tmux asks at attach, answered.
+    let answers: [&[u8]; 7] = [
+        b"\x1b[?62;1c",
+        b"\x1b[>1;10;0c",
+        b"\x1bP>|test 1.0\x1b\\",
+        b"\x1b[?2026;0$y",
+        b"\x1b]10;rgb:ffff/ffff/ffff\x1b\\",
+        b"\x1b]11;rgb:0000/0000/0000\x1b\\",
+        b"\x1b[4;480;800t",
+    ];
+    let run = |answers: &[u8]| {
+        like_3_8(&Case {
+            setup: BOUND,
+            steps: &[
+                Send(answers),
+                Pause(300),
+                Send(b"\x1b"),
+                Pause(300),
+                Send(b"a"),
+            ],
+            ..PLAIN
+        })
+    };
+    let got = run(&answers.concat());
+    assert!(!got.pane.contains("<M-a>"), "{got:?}");
+    let got = run(b"");
+    assert!(got.pane.contains("<M-a>"), "{got:?}");
+    for missing in 0..answers.len() {
+        let mut some = answers.to_vec();
+        some.remove(missing);
+        let got = run(&some.concat());
+        assert!(
+            got.pane.contains("<M-a>"),
+            "without answer {missing}: {got:?}"
+        );
+    }
+}
+
 /// Cursor and function keys, to a pane in its normal modes and to one
 /// with application cursor keys and keypad.
 #[test]

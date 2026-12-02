@@ -39,6 +39,12 @@ pub struct Queries {
     pub have_xda: bool,
     /// The answer about synchronized output (mode 2026) has arrived.
     pub have_sync: bool,
+    /// The foreground colour was asked for and has not arrived
+    /// (`TTY_WAITFG`).
+    pub wait_fg: bool,
+    /// The background colour was asked for and has not arrived
+    /// (`TTY_WAITBG`).
+    pub wait_bg: bool,
     /// refresh-client -l asked for the clipboard and waits for it.
     pub clipboard: bool,
     /// The terminal was asked for its size, because it gave no size in
@@ -51,6 +57,17 @@ impl Queries {
     /// Whether no device attributes of any kind have arrived.
     pub fn none_answered(self) -> bool {
         !(self.have_da || self.have_da2 || self.have_xda)
+    }
+
+    /// Whether the terminal owes an answer to any question. While it
+    /// does, the owner waits longer on an escape, because an answer
+    /// may arrive in pieces.
+    pub fn open(self) -> bool {
+        self.wait_fg
+            || self.wait_bg
+            || self.clipboard
+            || self.window_size
+            || !(self.have_da && self.have_da2 && self.have_xda && self.have_sync)
     }
 
     /// Stops waiting for the answers to the questions asked at the
@@ -1045,6 +1062,8 @@ mod tests {
         have_da2: false,
         have_xda: false,
         have_sync: false,
+        wait_fg: false,
+        wait_bg: false,
         clipboard: false,
         window_size: false,
     };
@@ -1053,6 +1072,8 @@ mod tests {
         have_da2: true,
         have_xda: true,
         have_sync: true,
+        wait_fg: false,
+        wait_bg: false,
         clipboard: false,
         window_size: false,
     };
@@ -1418,6 +1439,32 @@ mod tests {
             parser().next(b"\x1b[?2026;1$y", false, ERASE, ANSWERED),
             key(u64::from(b'[') | KEYC_META, 2)
         );
+    }
+
+    #[test]
+    fn any_open_question_counts() {
+        assert!(ASKED.open());
+        assert!(!ANSWERED.open());
+        assert!(
+            Queries {
+                have_sync: false,
+                ..ANSWERED
+            }
+            .open()
+        );
+        assert!(Queries { wait_fg: true, ..ANSWERED }.open());
+        assert!(Queries { wait_bg: true, ..ANSWERED }.open());
+        assert!(Queries { clipboard: true, ..ANSWERED }.open());
+        assert!(
+            Queries {
+                window_size: true,
+                ..ANSWERED
+            }
+            .open()
+        );
+        let mut q = ASKED;
+        q.answer_all();
+        assert!(!q.open());
     }
 
     #[test]

@@ -360,6 +360,8 @@ unsafe fn tty_start_timer_fire(cid: ClientId) {
             tty_update_features(tty);
         }
         (*tty).queries.answer_all();
+        (*tty).queries.wait_fg = false;
+        (*tty).queries.wait_bg = false;
     }
 }
 
@@ -475,6 +477,8 @@ pub unsafe fn tty_send_requests(tty: *mut tty) {
             }
             tty_puts(tty, c!("\x1b]10;?\x1b\\"));
             tty_puts(tty, c!("\x1b]11;?\x1b\\"));
+            (*tty).queries.wait_fg = true;
+            (*tty).queries.wait_bg = true;
         } else {
             (*tty).queries.answer_all();
         }
@@ -498,6 +502,8 @@ pub unsafe fn tty_repeat_requests(tty: *mut tty) {
         if (*tty).term().flags.intersects(term_flags::TERM_VT100LIKE) {
             tty_puts(tty, c!("\x1b]10;?\x1b\\"));
             tty_puts(tty, c!("\x1b]11;?\x1b\\"));
+            (*tty).queries.wait_fg = true;
+            (*tty).queries.wait_bg = true;
         }
     }
 }

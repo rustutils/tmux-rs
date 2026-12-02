@@ -115,9 +115,10 @@ pub unsafe fn tty_keys_next(c: *mut client) -> i32 {
                     log_debug!("{}: increasing delay (partial paste end)", _s((*c).name));
                     delay = 500;
                 }
-                // While a pane waits for this terminal's answer, give
-                // an answer that arrives in pieces time to end.
-                if !(*c).input_requests.is_empty() && delay < 500 {
+                // While the terminal owes an answer to tmux or to a
+                // pane, give an answer that arrives in pieces time to
+                // end.
+                if ((*tty).queries.open() || !(*c).input_requests.is_empty()) && delay < 500 {
                     log_debug!("{}: increasing delay (active query)", _s((*c).name));
                     delay = 500;
                 }
@@ -312,8 +313,10 @@ unsafe fn tty_keys_answer(c: *mut client, answer: Answer) {
                 if let Some(colour) = tty_keys_colour(&text) {
                     if foreground {
                         (*tty).state.fg = colour;
+                        (*tty).queries.wait_fg = false;
                     } else {
                         (*tty).state.bg = colour;
+                        (*tty).queries.wait_bg = false;
                     }
                 }
             }
