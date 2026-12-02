@@ -43,7 +43,14 @@ use tmux_compat::vis::{stravis, vis_flags};
 /// Writes nothing if no log file is currently open.
 #[macro_export]
 macro_rules! log_debug {
-    ($($arg:tt)*) => {$crate::log_debug_rs(format_args!($($arg)*))};
+    // The arguments are only looked at when a log is open: many call
+    // sites convert bytes to text for the message, and that showed as
+    // a third of the server's work when input was typed at it.
+    ($($arg:tt)*) => {
+        if $crate::log_get_level() != 0 {
+            $crate::log_debug_rs(format_args!($($arg)*))
+        }
+    };
 }
 
 /// Emit a fatal message (prefixed `fatal:`) and `exit(1)`. `fatalx_!` takes
@@ -358,14 +365,20 @@ mod tests {
         LOG_LEVEL.store(0, DEFAULT_ORDERING);
         log_debug!("should not appear");
         ::log::debug!("also should not appear");
-        let contents = cap.read_contents();
-        // Note: log_debug_rs early-returns on empty LOG_FILE but not on
-        // LOG_LEVEL. The adapter checks LOG_LEVEL explicitly. So the
-        // log_debug! call DOES write (legacy behavior preserved) while
-        // ::log::debug! does not. This test documents that fact.
+        // The macro does not look at its arguments at level 0.
+        let mut looked = false;
+        log_debug!("{}", {
+            looked = true;
+            "nor this"
+        });
         assert!(
-            contents.contains("should not appear"),
-            "log_debug! legacy: writes regardless of LOG_LEVEL when file is open"
+            !looked,
+            "log_debug! evaluates its arguments only when a log is open"
+        );
+        let contents = cap.read_contents();
+        assert!(
+            !contents.contains("should not appear"),
+            "log_debug! respects LOG_LEVEL"
         );
         assert!(
             !contents.contains("also should not appear"),
