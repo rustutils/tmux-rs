@@ -155,7 +155,7 @@
 34 src/window_buffer.rs
 24 src/window_client.rs
 14 src/window_clock.rs
-390 src/window_copy.rs
+392 src/window_copy.rs
 75 src/window_customize.rs
 64 src/window_tree.rs
 23 src/xmalloc.rs

@@ -3552,6 +3552,12 @@ pub unsafe fn window_copy_search_compare(
         let sgc: GridCell = (*sgd).get_cell(spx, 0);
         let sud = &raw const sgc.data;
 
+        // A tab in the text to search for is a cell that holds the tab
+        // byte. It matches a tab cell, whatever its width.
+        if (*sud).data[0] == b'\t' && (*sud).size == 1 && gc.flags.intersects(GridFlag::TAB) {
+            return true;
+        }
+
         if (*ud).size != (*sud).size || (*ud).width != (*sud).width {
             return false;
         }
@@ -3584,8 +3590,11 @@ pub unsafe fn window_copy_search_lr(
         for ax in first..last {
             // C-style: bx ends at sgd.sx on full match, otherwise stops early.
             let mut bx: u32 = 0;
+            // The columns of tabs matched so far beyond one each: a tab
+            // is one cell of the text to search for and several here.
+            let mut padding: u32 = 0;
             while bx < (*sgd).sx {
-                let mut px = ax + bx;
+                let mut px = ax + bx + padding;
                 let mut pywrap = py;
                 // Wrap line.
                 while px >= (*gd).sx && pywrap < endline {
@@ -3597,8 +3606,12 @@ pub unsafe fn window_copy_search_lr(
                     pywrap += 1;
                 }
                 // We have run off the end of the Grid.
-                if px >= (*gd).sx {
+                if px.wrapping_sub(padding) >= (*gd).sx {
                     break;
+                }
+                let gc = (*gd).get_cell(px, pywrap);
+                if gc.flags.intersects(GridFlag::TAB) {
+                    padding += u32::from(gc.data.width).saturating_sub(1);
                 }
                 if !window_copy_search_compare(gd, px, pywrap, sgd, bx, cis) {
                     break;
@@ -3631,8 +3644,11 @@ pub unsafe fn window_copy_search_rl(
         while ax > first {
             // C-style: bx ends at sgd.sx on full match, otherwise stops early.
             let mut bx: u32 = 0;
+            // The columns of tabs matched so far beyond one each: a tab
+            // is one cell of the text to search for and several here.
+            let mut padding: u32 = 0;
             while bx < (*sgd).sx {
-                let mut px = ax - 1 + bx;
+                let mut px = ax - 1 + bx + padding;
                 let mut pywrap = py;
                 // Wrap line.
                 while px >= (*gd).sx && pywrap < endline {
@@ -3644,8 +3660,12 @@ pub unsafe fn window_copy_search_rl(
                     pywrap += 1;
                 }
                 // We have run off the end of the Grid.
-                if px >= (*gd).sx {
+                if px.wrapping_sub(padding) >= (*gd).sx {
                     break;
+                }
+                let gc = (*gd).get_cell(px, pywrap);
+                if gc.flags.intersects(GridFlag::TAB) {
+                    padding += u32::from(gc.data.width).saturating_sub(1);
                 }
                 if !window_copy_search_compare(gd, px, pywrap, sgd, bx, cis) {
                     break;
@@ -3818,6 +3838,12 @@ pub unsafe fn window_copy_cellstring(
             *size = 1;
             *allocated = 0;
             return (&raw const gce.union_.data.data).cast::<u8>() as *mut u8;
+        }
+        // A tab cell is a tab in the text a regex runs over.
+        if gce.flags.intersects(GridFlag::TAB) {
+            *size = 1;
+            *allocated = 0;
+            return c!("\t") as *mut u8;
         }
 
         let ud = Utf8Data::from_char(gl.extddata[gce.union_.offset as usize].data);
@@ -4522,6 +4548,61 @@ pub unsafe fn window_copy_search_mark_at(
     }
 }
 
+/// `width` cut so that a mark of that width from `b` stays on the
+/// screen of `sx` by `sy` cells (`window_copy_clip_width`).
+fn window_copy_clip_width(width: u32, b: u32, sx: u32, sy: u32) -> u32 {
+    if b + width > sx * sy {
+        (sx * sy).saturating_sub(b)
+    } else {
+        width
+    }
+}
+
+/// Marks a match of `width` cells at `px`, `py` and returns how many
+/// columns it takes (`window_copy_search_mark_match`). A plain search
+/// counts cells of the text searched for, so every tab in the match
+/// adds its other columns.
+///
+/// # Safety
+/// `data` must be a valid copy mode with search marks for its screen.
+unsafe fn window_copy_search_mark_match(
+    data: *mut window_copy_mode_data,
+    px: u32,
+    py: u32,
+    width: u32,
+    regex: i32,
+) -> u32 {
+    unsafe {
+        let gd: *mut Grid = &raw mut *(*(*data).backing).grid;
+        let (sx, sy) = ((*gd).sx, (*gd).sy);
+        let mut w = width;
+
+        if let Ok(b) = window_copy_search_mark_at(data, px, py) {
+            w = window_copy_clip_width(width, b, sx, sy);
+            let mut i = b;
+            while i < b + w {
+                if regex == 0 {
+                    let gc = (*gd).get_cell(px + (i - b), py);
+                    if gc.flags.intersects(GridFlag::TAB) {
+                        w += u32::from(gc.data.width).saturating_sub(1);
+                    }
+                    w = window_copy_clip_width(w, b, sx, sy);
+                }
+                if *(*data).searchmark.add(i as usize) == 0 {
+                    *(*data).searchmark.add(i as usize) = (*data).searchgen;
+                }
+                i += 1;
+            }
+            if (*data).searchgen == u8::MAX {
+                (*data).searchgen = 1;
+            } else {
+                (*data).searchgen += 1;
+            }
+        }
+        w
+    }
+}
+
 pub unsafe fn window_copy_search_marks(
     wme: *mut window_mode_entry,
     mut ssp: *mut screen,
@@ -4623,6 +4704,13 @@ pub unsafe fn window_copy_search_marks(
                             if !found {
                                 break;
                             }
+                            // A match that ends in a tab takes in the
+                            // tab's columns (3.8 asks for a cell wider
+                            // than two).
+                            let last = (*gd).get_cell((px + width).wrapping_sub(1), py);
+                            if last.data.width > 2 {
+                                width += u32::from(last.data.width) - 1;
+                            }
                         } else {
                             found = window_copy_search_lr(
                                 gd,
@@ -4638,24 +4726,7 @@ pub unsafe fn window_copy_search_marks(
                             }
                         }
                         nfound += 1;
-
-                        if let Ok(b) = window_copy_search_mark_at(data, px, py) {
-                            if b + width > (*gd).sx * (*gd).sy {
-                                width = ((*gd).sx * (*gd).sy) - b;
-                            }
-                            for i in b..(b + width) {
-                                if *(*data).searchmark.add(i as usize) != 0 {
-                                    continue;
-                                }
-                                *(*data).searchmark.add(i as usize) = (*data).searchgen;
-                            }
-                            if (*data).searchgen == u8::MAX {
-                                (*data).searchgen = 1;
-                            } else {
-                                (*data).searchgen += 1;
-                            }
-                        }
-                        px += width;
+                        px += window_copy_search_mark_match(data, px, py, width, regex);
                     }
 
                     let t = get_timer();
@@ -4809,7 +4880,12 @@ pub unsafe fn window_copy_match_at_cursor(data: *mut window_copy_mode_data) -> O
             let px = at - (py * sx);
 
             let gc = (*gd).get_cell(px, (*gd).hsize + py - (*data).oy);
-            buf.extend(gc.data.initialized_slice());
+            if gc.flags.intersects(GridFlag::TAB) {
+                // A tab, not the spaces it is drawn as.
+                buf.push(b'\t');
+            } else if !gc.flags.intersects(GridFlag::PADDING) {
+                buf.extend(gc.data.initialized_slice());
+            }
         }
         Some(String::from_utf8(buf).unwrap())
     }
@@ -4917,7 +4993,29 @@ pub unsafe fn window_copy_write_one(
             let mut gc = (*gd).get_cell(fx, fy);
             if fx + gc.data.width as u32 <= nx {
                 window_copy_update_style(wme, fx, fy, &raw mut gc, mgc, cgc, mkgc);
-                screen_write_cell(ctx, &raw mut gc);
+                if gc.flags.intersects(GridFlag::PADDING) {
+                    // Padding whose character was not written here (the
+                    // cursor has not passed it) is drawn as a space.
+                    let s = (*ctx).s;
+                    if (*s).cy == py && (*s).cx <= fx {
+                        gc.flags &= !GridFlag::PADDING;
+                        screen_write_cursormove(ctx, fx as i32, py as i32, 0);
+                        screen_write_putc(ctx, &raw const gc, b' ');
+                    }
+                } else if gc.flags.intersects(GridFlag::TAB) {
+                    // The mode's screen shows a tab as spaces. Copying
+                    // and searching read the tab from the pane's screen.
+                    let width = gc.data.width;
+                    gc.flags &= !GridFlag::TAB;
+                    for _ in 0..width {
+                        screen_write_putc(ctx, &raw const gc, b' ');
+                    }
+                } else {
+                    screen_write_cell(ctx, &raw mut gc);
+                }
+            } else {
+                // A wide character or tab that does not fit.
+                screen_write_putc(ctx, &raw const GRID_DEFAULT_CELL, b' ');
             }
         }
     }
@@ -5665,7 +5763,12 @@ pub unsafe fn window_copy_copy_line(
                 if gc.flags.intersects(GridFlag::PADDING) {
                     continue;
                 }
-                ud = gc.data;
+                // A tab cell is copied as a tab.
+                ud = if gc.flags.intersects(GridFlag::TAB) {
+                    Utf8Data::single(b'\t')
+                } else {
+                    gc.data
+                };
                 if ud.size == 1 && gc.attr.intersects(GridAttr::GRID_ATTR_CHARSET) {
                     let s = tty_acs_get(null_mut(), ud.data[0]);
                     if !s.is_null() && strlen(s) <= UTF8_SIZE {
