@@ -149,9 +149,10 @@ fn parts_like_3_8(setup: &[&[&str]], parts: &[&[u8]]) -> Outcome {
 }
 
 macro_rules! like_3_8 {
-    ($($test:ident => $input:expr,)*) => {
+    ($($(#[$attr:meta])* $test:ident => $input:expr,)*) => {
         $(
             #[test]
+            $(#[$attr])*
             fn $test() {
                 like_3_8(&[], $input);
             }
@@ -204,6 +205,64 @@ like_3_8! {
     tabs_at_the_edge_like_3_8 =>
         b"\x1b[39G\t\x1b[6n\r\x1b[Z\x1b[6n\x1b[100Z\x1b[6n\x1b[40G\x1bH\x1b[6n\x1b[2K",
     tabs_over_text_like_3_8 => b"abcdefghijkl\r\tX\x1b[4G\x1b[ZY",
+    // Tabs as cells. A tab over cells that look empty is one cell.
+    #[ignore = "tabs as cells (run 27)"]
+    a_tab_over_empty_cells_like_3_8 => b"a\tb\tc",
+    #[ignore = "tabs as cells (run 27)"]
+    a_tab_first_in_a_line_like_3_8 => b"\tx\r\n\t\ty",
+    #[ignore = "tabs as cells (run 27)"]
+    a_tab_over_spaces_with_a_background_like_3_8 => b"\x1b[41m        \x1b[0m\r\tX",
+    #[ignore = "tabs as cells (run 27)"]
+    a_tab_over_cleared_cells_with_a_background_like_3_8 => b"\x1b[41m\x1b[K\x1b[0m\tX\ty",
+    a_tab_over_spaces_of_two_kinds_like_3_8 => b"\x1b[41m    \x1b[0m\r\tX\r\n  \x1b[1m  \x1b[0m\r\tY",
+    #[ignore = "tabs as cells (run 27)"]
+    a_tab_after_styled_text_like_3_8 => b"\x1b[1;31;44ma\tb\x1b[0m\tc",
+    #[ignore = "tabs as cells (run 27)"]
+    a_tab_over_a_tab_like_3_8 => b"\tZ\r\tY\r\n\t\tZ\r\ta",
+    #[ignore = "tabs as cells (run 27)"]
+    a_tab_at_the_last_columns_like_3_8 => b"\x1b[38G\ta\r\n\x1b[39G\tb\r\n\x1b[40G\tc\r\n\x1b[33G\td",
+    #[ignore = "tabs as cells (run 27)"]
+    a_tab_of_twenty_columns_like_3_8 => b"\x1b[3g\x1b[21G\x1bH\r\tX\ty",
+    #[ignore = "tabs as cells (run 27)"]
+    a_tab_of_thirty_two_columns_like_3_8 => b"\x1b[3g\x1b[33G\x1bH\r\tX",
+    a_tab_wider_than_a_cell_holds_like_3_8 => b"\x1b[3g\tX",
+    text_over_the_start_of_a_tab_like_3_8 => b"\tZ\rA",
+    text_over_the_middle_of_a_tab_like_3_8 => b"\tZ\x1b[4GA",
+    text_over_the_end_of_a_tab_like_3_8 => b"\tZ\x1b[8GA",
+    text_over_two_tabs_like_3_8 => b"\t\tZ\x1b[6Gabcdef",
+    a_wide_character_into_a_tab_like_3_8 => "\tZ\x1b[4G\u{4e2d}\r\n\tZ\r\u{4e2d}\r\n\tZ\x1b[7G\u{4e2d}".as_bytes(),
+    a_tab_over_wide_characters_like_3_8 => "\u{4e2d}\u{4e2d}\u{4e2d}\u{4e2d}\u{4e2d}\r\tX".as_bytes(),
+    #[ignore = "tabs as cells (run 27)"]
+    a_combining_character_after_a_tab_like_3_8 => "\t\u{301}a\te\u{301}\tx".as_bytes(),
+    #[ignore = "tabs as cells (run 27)"]
+    characters_inserted_in_a_tab_like_3_8 => b"\tZ\x1b[3G\x1b[2@\r\n\tZ\r\x1b[@\r\n\tZ\x1b[8G\x1b[3@",
+    #[ignore = "tabs as cells (run 27)"]
+    characters_deleted_in_a_tab_like_3_8 => b"\tZ\x1b[3G\x1b[2P\r\n\tZ\r\x1b[P\r\n\t\tZ\x1b[8G\x1b[3P",
+    #[ignore = "tabs as cells (run 27)"]
+    characters_erased_in_a_tab_like_3_8 => b"\tZ\x1b[3G\x1b[2X\r\n\tZ\r\x1b[X\r\n\t\tZ\x1b[7G\x1b[4X",
+    #[ignore = "tabs as cells (run 27)"]
+    a_line_erased_inside_a_tab_like_3_8 => b"\tZ\x1b[4G\x1b[K\r\n\tZ\x1b[4G\x1b[1K\r\n\t\tZ\x1b[12G\x1b[41m\x1b[K",
+    #[ignore = "tabs as cells (run 27)"]
+    the_screen_erased_inside_a_tab_like_3_8 => b"\tA\r\n\tB\r\n\tC\x1b[2;4H\x1b[J\x1b[1;4H\x1b[1J",
+    #[ignore = "tabs as cells (run 27)"]
+    tabs_that_reach_the_edge_like_3_8 => b"\t\t\t\t\tX\tY\tZ",
+    #[ignore = "tabs as cells (run 27)"]
+    tabs_in_a_line_that_wraps_like_3_8 => b"0123456789012345678901234567890123456\tX\tYZ\tW",
+    a_tab_in_insert_mode_like_3_8 => b"abc\r\x1b[4h\tX\r\tY\x1b[4l",
+    #[ignore = "tabs as cells (run 27)"]
+    a_tab_with_wrap_off_like_3_8 => b"\x1b[?7l\x1b[36G\tX\tYZ",
+    #[ignore = "tabs as cells (run 27)"]
+    a_repeat_after_a_tab_like_3_8 => b"\t\x1b[3bx\r\na\t\x1b[2b",
+    #[ignore = "tabs as cells (run 27)"]
+    a_tab_on_the_alternate_screen_like_3_8 => b"main\t1\x1b[?1049h\talt\tX\x1b[?1049l\t2",
+    #[ignore = "tabs as cells (run 27)"]
+    a_backspace_into_a_tab_like_3_8 => b"\t\x08X\r\n\t\x08\x08\x08Y\tZ",
+    #[ignore = "tabs as cells (run 27)"]
+    a_tab_after_a_reverse_tab_like_3_8 => b"\t\t\x1b[Z\tX\x1b[2Z\tY",
+    #[ignore = "tabs as cells (run 27)"]
+    lines_inserted_and_deleted_with_tabs_like_3_8 => b"\tA\r\n\tB\r\n\tC\x1b[2;1H\x1b[L\x1b[3;1H\x1b[M\x1b[S\x1b[2T",
+    #[ignore = "tabs as cells (run 27)"]
+    a_tab_in_a_scroll_region_like_3_8 => b"\x1b[2;4r\x1b[4;1H\ta\n\tb\n\tc\n\td\x1b[r",
     a_scroll_region_like_3_8 =>
         b"1\r\n2\r\n3\r\n4\r\n5\x1b[2;4r\x1b[2;1H\x1bM\x1b[4;1H\nx\x1b[S\x1b[2T\x1b[4;1H\x1bDy\x1bEz",
     a_region_out_of_range_like_3_8 => b"\x1b[5;2r\x1b[3;99rx\x1b[r",

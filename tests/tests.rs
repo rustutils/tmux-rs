@@ -35,6 +35,7 @@ mod status_and_style;
 mod status_draw;
 mod style;
 mod subscriptions;
+mod tabs;
 mod terminal;
 mod timers;
 mod utf8;

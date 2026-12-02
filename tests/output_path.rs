@@ -271,16 +271,19 @@ fn the_space_outside_a_window_is_filled_like_3_8() {
 /// What a 40x12 client of `bin` shows, with styles, after `setup` ran
 /// on its server: the screen of the pane of a tmux 3.8 server that the
 /// client is attached in. The status line is off and the borders have
-/// colours of our own (3.8's defaults are theme colours).
-fn nested_screen(bin: &Path, setup: &[&[&str]]) -> Vec<String> {
+/// colours of our own (3.8's defaults are theme colours). The pane's
+/// program runs `print` first.
+fn nested_screen_of(bin: &Path, print: &str, setup: &[&[&str]]) -> Vec<String> {
     let mut inner = TmuxTestHarness::with_bin(bin);
     inner
         .new_session()
         .args(["-n", "main", "-x", "40", "-y", "12"])
-        .args(["sh -c 'printf zero; exec sleep 1000'"])
+        .args([format!("sh -c '{print}; exec sleep 1000'")])
         .run()
         .assert_success();
     inner.wait_ready(T);
+    // The setup may enter a mode, which shows the pane as it is then.
+    inner.wait_for("#{cursor_x},#{cursor_y}", |v| v != "0,0", T);
     let base: [&[&str]; 4] = [
         &["set", "-g", "status", "off"],
         &["set", "-g", "automatic-rename", "off"],
@@ -327,8 +330,13 @@ fn nested_screen(bin: &Path, setup: &[&[&str]]) -> Vec<String> {
 
 /// Checks that this build shows what tmux 3.8 shows after `setup`.
 fn screen_like_3_8(name: &str, setup: &[&[&str]]) {
-    let want = nested_screen(Path::new("/usr/bin/tmux"), setup);
-    let got = nested_screen(&harness::server_bin(), setup);
+    screen_of_like_3_8(name, "printf zero", setup);
+}
+
+/// As `screen_like_3_8`, for a pane whose program runs `print` first.
+fn screen_of_like_3_8(name: &str, print: &str, setup: &[&[&str]]) {
+    let want = nested_screen_of(Path::new("/usr/bin/tmux"), print, setup);
+    let got = nested_screen_of(&harness::server_bin(), print, setup);
     let row = want
         .iter()
         .zip(&got)
@@ -423,6 +431,38 @@ screens_like_3_8! {
         &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-status", "top"],
             &["set", "-g", "pane-border-format", " #{pane_index} #[fg=red]p "], &["set", "-g", "window-size", "manual"],
           &["resize-window", "-x", "60", "-y", "20"], &["select-pane", "-t", ":.2"]],
+}
+
+/// Lines with tabs: between words, first in a line, over cells with a
+/// background and after a cell with one.
+const TABS: &str = r#"printf "one\ttwo\tthree\n\tindented word\n\033[41m\033[K\ta\tb\033[0m\nx\033[44m \033[0m\ty\tz\nlast\t\n""#;
+
+macro_rules! tab_screens_like_3_8 {
+    ($($(#[$attr:meta])* $test:ident => $setup:expr,)*) => {
+        $(
+            #[test]
+            $(#[$attr])*
+            fn $test() {
+                screen_of_like_3_8(stringify!($test), TABS, $setup);
+            }
+        )*
+    };
+}
+
+tab_screens_like_3_8! {
+    tabs_after_a_redraw_like_3_8 => &[],
+    #[ignore = "tabs as cells (run 27)"]
+    tabs_in_a_split_like_3_8 => &[SPLIT_H],
+    #[ignore = "tabs as cells (run 27)"]
+    tabs_under_a_selection_like_3_8 => &[
+        &["set", "-g", "mode-style", "bg=yellow,fg=black"],
+        &["copy-mode"],
+        &["send-keys", "-X", "history-top"],
+        &["send-keys", "-X", "-N", "5", "cursor-right"],
+        &["send-keys", "-X", "begin-selection"],
+        &["send-keys", "-X", "-N", "2", "cursor-down"],
+        &["send-keys", "-X", "-N", "6", "cursor-right"],
+    ],
 }
 
 /// With arrows as indicators and the third pane active, 3.8 draws an
@@ -1362,6 +1402,47 @@ fn byte_cases() -> Vec<ByteCase> {
         case("popup-text", vec![], &short, (80, 24), true),
     ];
     cases.extend(borders);
+    // Tabs: between words, first in a line, over cells with a
+    // background, after one, at the edge, over text and text over one.
+    let tabs = concat!(
+        "\x1b[2J\x1b[Hone\ttwo\tthree\r\n\tindented word\r\n",
+        "\x1b[41m\x1b[K\ta\tb\x1b[0m\r\nx\x1b[44m \x1b[0m\ty\tz\r\n",
+        "\x1b[1mbold\ttab\x1b[0m\tplain\x1b[5;70H\tedge\r\n",
+        "text here\r\tover\r\n\t\tZ\x1b[7;4HA\x1b[7;12H\x1b[2P\r\nlast\t",
+    )
+    .as_bytes()
+    .to_vec();
+    let tabs_sync = concat!(
+        "\x1b[2J\x1b[Hone\r\ntwo\x1b[?2026h\x1b[1;1Ha\tb\tc\r\n\tx\x1b[41m\ty\x1b[0m",
+        "\x1b[?2026l\r\nend\t",
+    )
+    .as_bytes()
+    .to_vec();
+    cases.extend([
+        case("tabs", vec![], &tabs, (80, 24), false),
+        case("split-tabs", split(), &tabs, (80, 24), false),
+        case("inactive-tabs", inactive(), &tabs, (80, 24), false),
+        case("bigger-tabs", vec![], &tabs, (60, 15), false),
+        case("tabs-sync", vec![], &tabs_sync, (80, 24), false),
+        ByteCase {
+            name: "tabs-redraw",
+            setup: vec![],
+            input: tabs.clone(),
+            size: (80, 24),
+            popup: false,
+            after: refresh(),
+            overlay: vec![],
+        },
+        ByteCase {
+            name: "split-tabs-redraw",
+            setup: split(),
+            input: tabs,
+            size: (80, 24),
+            popup: false,
+            after: refresh(),
+            overlay: vec![],
+        },
+    ]);
     cases
 }
 
