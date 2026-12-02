@@ -1012,6 +1012,7 @@ fn byte_cases() -> Vec<ByteCase> {
     )
     .as_bytes()
     .to_vec();
+    let panes = || vec![vec!["display-panes", "-b", "-d", "0", "-t", "{client}"]];
     let clipboard = b"copy\x1b]52;c;aGVsbG8gd29ybGQ=\x07done".to_vec();
     let raw = b"raw\x1bPtmux;\x1b\x1b[31m\x1b\\red\x1b[0m".to_vec();
     let menu = vec![vec![
@@ -1383,6 +1384,15 @@ fn byte_cases() -> Vec<ByteCase> {
             true,
         ),
         after("menu", vec![], &short, menu),
+        // display-panes draws big digits, and plain ones in a pane too
+        // small for them.
+        after("panes", split(), &short, panes()),
+        after(
+            "panes-small",
+            vec![vec!["split-window", "-d", "-l", "3", "sleep 1000"]],
+            &short,
+            panes(),
+        ),
         after("tree", split(), &short, tree),
         after("copy", vec![], &rows, copy.clone()),
         after("split-copy", split(), &rows, copy),

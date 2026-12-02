@@ -13,6 +13,8 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use crate::*;
 use crate::options_::options_get_number___;
+use crate::tty_::tty_out;
+use crate::tty_out::OutStyle;
 
 pub static CMD_DISPLAY_PANES_ENTRY: cmd_entry = cmd_entry {
     name: "display-panes",
@@ -43,7 +45,7 @@ unsafe fn cmd_display_panes_draw_pane(c: *mut client, ctx: &screen_redraw::Redra
         let oo = &*(*s).options;
         let w = window_pane_window(wp);
 
-        'out: {
+        {
             if (*wp).xoff + (*wp).sx <= ctx.ox
                 || (*wp).xoff >= ctx.ox + ctx.sx
                 || (*wp).yoff + (*wp).sy <= ctx.oy
@@ -102,9 +104,12 @@ unsafe fn cmd_display_panes_draw_pane(c: *mut client, ctx: &screen_redraw::Redra
             if window_pane_index(wp, &raw mut pane) != 0 {
                 fatalx("index not found");
             }
-            let mut buf = [0i8; 16];
-            let bufsize = 16;
-            let mut len: usize = xsnprintf_!(&raw mut buf as _, bufsize, "{}", pane).unwrap() as _;
+            // The number in a buffer of 16 bytes, as in C, which writes
+            // more of the buffer than the number in one case below.
+            let number = pane.to_string();
+            let mut buf = [0u8; 16];
+            buf[..number.len()].copy_from_slice(number.as_bytes());
+            let mut len = number.len();
 
             if (sx as usize) < len {
                 return;
@@ -123,101 +128,76 @@ unsafe fn cmd_display_panes_draw_pane(c: *mut client, ctx: &screen_redraw::Redra
                 bgc.bg = colour;
             }
 
-            let mut rbuf = [0i8; 16];
-            let mut lbuf = [0i8; 16];
-            let rlen: usize =
-                xsnprintf_!(&raw mut rbuf as _, bufsize, "{}x{}", (*wp).sx, (*wp).sy).unwrap() as _;
-            let llen: usize = if pane > 9 && pane < 35 {
-                xsnprintf_!(
-                    &raw mut lbuf as _,
-                    bufsize,
-                    "{}",
-                    (b'a' as u32 + (pane - 10)) as u8 as char,
-                )
-                .unwrap() as _
+            // The pane's size for the top right corner, and the letter
+            // that also selects panes 10 to 34.
+            let rbuf = format!("{}x{}", (*wp).sx, (*wp).sy);
+            let lbuf = if pane > 9 && pane < 35 {
+                ((b'a' as u32 + (pane - 10)) as u8 as char).to_string()
             } else {
-                0
+                String::new()
+            };
+            let (rlen, llen) = (rbuf.len(), lbuf.len());
+            let plain = OutStyle {
+                defaults: &GRID_DEFAULT_CELL,
+                palette: None,
+                links: None,
             };
 
-            if (sx as usize) < len * 6 || sy < 5 {
-                tty_attributes(
-                    tty,
-                    &raw mut fgc,
-                    &raw const GRID_DEFAULT_CELL,
-                    null_mut(),
-                    null_mut(),
-                );
-                #[expect(clippy::int_plus_one)]
-                if (sx as usize) >= len + llen + 1 {
-                    len += llen + 1;
-                    tty_cursor(tty, xoff + px - (len / 2) as u32, yoff + py);
-                    tty_putn(tty, &raw mut buf as _, len, len as _);
-                    tty_putn(tty, c!(" ").cast(), 1, 1);
-                    tty_putn(tty, &raw mut lbuf as _, llen, llen as _);
-                } else {
-                    tty_cursor(tty, xoff + px - (len / 2) as u32, yoff + py);
-                    tty_putn(tty, &raw mut buf as _, len, len as _);
-                }
-                break 'out;
-            }
-
-            px -= (len * 3) as u32;
-            py -= 2;
-
-            tty_attributes(
-                tty,
-                &raw mut bgc,
-                &raw const GRID_DEFAULT_CELL,
-                null_mut(),
-                null_mut(),
-            );
-            let mut ptr = &raw mut buf as *mut u8;
-            while *ptr != b'\0' {
-                if *ptr < b'0' || *ptr > b'9' {
-                    ptr = ptr.add(1);
-                    continue;
-                }
-                let idx = *ptr - b'0';
-
-                for j in 0..5 {
-                    let mut i = px;
-                    while i < px + 5 {
-                        tty_cursor(tty, xoff + i, yoff + py + j);
-                        if WINDOW_CLOCK_TABLE[idx as usize][j as usize][(i - px) as usize] != 0 {
-                            tty_putc(tty, b' ');
-                        }
-                        i += 1;
+            // One writer draws all of it.
+            tty_out(tty, |o| {
+                if (sx as usize) < len * 6 || sy < 5 {
+                    // Too small for big digits: the number as text.
+                    o.attributes(&fgc, &plain);
+                    #[expect(clippy::int_plus_one)]
+                    if (sx as usize) >= len + llen + 1 {
+                        len += llen + 1;
+                        o.cursor(xoff + px - (len / 2) as u32, yoff + py);
+                        o.putn(&buf[..len], len as u32);
+                        o.putn(b" ", 1);
+                        o.putn(lbuf.as_bytes(), llen as u32);
+                    } else {
+                        o.cursor(xoff + px - (len / 2) as u32, yoff + py);
+                        o.putn(&buf[..len], len as u32);
                     }
+                    return;
                 }
-                px += 6;
-                ptr = ptr.add(1);
-            }
 
-            if sy <= 6 {
-                break 'out;
-            }
-            tty_attributes(
-                tty,
-                &raw mut fgc,
-                &raw const GRID_DEFAULT_CELL,
-                null_mut(),
-                null_mut(),
-            );
-            if rlen != 0 && sx as usize >= rlen {
-                tty_cursor(tty, xoff + sx - rlen as u32, yoff);
-                tty_putn(tty, &raw mut rbuf as _, rlen, rlen as _);
-            }
-            if llen != 0 {
-                tty_cursor(
-                    tty,
-                    xoff + sx / 2 + len as u32 * 3 - llen as u32 - 1,
-                    yoff + py + 5,
-                );
-                tty_putn(tty, &raw mut lbuf as _, llen, llen as _);
-            }
+                px -= (len * 3) as u32;
+                py -= 2;
+
+                o.attributes(&bgc, &plain);
+                for &digit in number.as_bytes() {
+                    if !digit.is_ascii_digit() {
+                        continue;
+                    }
+                    let idx = digit - b'0';
+
+                    for j in 0..5 {
+                        for i in px..px + 5 {
+                            o.cursor(xoff + i, yoff + py + j);
+                            if WINDOW_CLOCK_TABLE[idx as usize][j as usize][(i - px) as usize] != 0 {
+                                o.putc(b' ');
+                            }
+                        }
+                    }
+                    px += 6;
+                }
+
+                if sy <= 6 {
+                    return;
+                }
+                o.attributes(&fgc, &plain);
+                if rlen != 0 && sx as usize >= rlen {
+                    o.cursor(xoff + sx - rlen as u32, yoff);
+                    o.putn(rbuf.as_bytes(), rlen as u32);
+                }
+                if llen != 0 {
+                    o.cursor(xoff + sx / 2 + len as u32 * 3 - llen as u32 - 1, yoff + py + 5);
+                    o.putn(lbuf.as_bytes(), llen as u32);
+                }
+            });
         }
 
-        // out:
         tty_cursor(tty, 0, 0);
     }
 }

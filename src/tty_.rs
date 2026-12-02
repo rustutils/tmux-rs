@@ -1165,23 +1165,6 @@ pub unsafe fn tty_set_selection(tty: *mut tty, flags: *const u8, buf: *const u8,
     }
 }
 
-/// Writes cell `gc` at the cursor (`tty_cell`).
-///
-/// # Safety
-/// `tty` must be a valid, open tty, `gc` and `defaults` valid cells,
-/// and `palette` and `hl` NULL or valid.
-pub unsafe fn tty_cell(
-    tty: *mut tty,
-    gc: *const GridCell,
-    defaults: *const GridCell,
-    palette: *const colour_palette,
-    hl: *mut hyperlinks,
-) {
-    unsafe {
-        let style = tty_out_style(defaults, palette, hl);
-        tty_out(tty, |o| o.cell(&*gc, &style));
-    }
-}
 
 pub unsafe fn tty_add(tty: *mut tty, buf: *const u8, len: usize) {
     unsafe {
@@ -1220,25 +1203,6 @@ pub unsafe fn tty_puts_(tty: *mut tty, s: &[u8]) {
         if !s.is_empty() {
             tty_add(tty, s.as_ptr(), s.len());
         }
-    }
-}
-
-/// Writes one character at the cursor (`tty_putc`).
-///
-/// # Safety
-/// `tty` must be a valid, open tty.
-pub unsafe fn tty_putc(tty: *mut tty, ch: u8) {
-    unsafe { tty_out(tty, |o| o.putc(ch)) }
-}
-
-/// Writes `len` bytes of text that take `width` columns (`tty_putn`).
-///
-/// # Safety
-/// `tty` must be a valid, open tty and `buf` readable for `len` bytes.
-pub unsafe fn tty_putn(tty: *mut tty, buf: *const c_void, len: usize, width: u32) {
-    unsafe {
-        let buf = std::slice::from_raw_parts(buf.cast::<u8>(), len);
-        tty_out(tty, |o| o.putn(buf, width));
     }
 }
 
@@ -1604,24 +1568,6 @@ pub(crate) unsafe fn tty_out_style<'a>(
             palette: ptr_to_ref(palette),
             links: ptr_to_ref(hl.cast_const()).map(|hl| hl as &dyn tty_out::TtyLinks),
         }
-    }
-}
-
-/// Sets the style of cell `gc` (`tty_attributes`).
-///
-/// # Safety
-/// `tty` must be a valid, open tty, `gc` and `defaults` valid cells, and
-/// `palette` and `hl` NULL or valid.
-pub unsafe fn tty_attributes(
-    tty: *mut tty,
-    gc: *const GridCell,
-    defaults: *const GridCell,
-    palette: *const colour_palette,
-    hl: *mut hyperlinks,
-) {
-    unsafe {
-        let style = tty_out_style(defaults, palette, hl);
-        tty_out(tty, |o| o.attributes(&*gc, &style));
     }
 }
 

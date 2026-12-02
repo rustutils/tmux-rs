@@ -32,9 +32,9 @@ use crate::*;
 
 /// Set before a border character that could be taken for part of
 /// right to left text.
-const START_ISOLATE: *const u8 = c"\xe2\x81\xa6".as_ptr().cast();
+const START_ISOLATE: &[u8] = b"\xe2\x81\xa6";
 /// Ends what [`START_ISOLATE`] started.
-const END_ISOLATE: *const u8 = c"\xe2\x81\xa9".as_ptr().cast();
+const END_ISOLATE: &[u8] = b"\xe2\x81\xa9";
 
 bitflags::bitflags! {
     /// What a redraw draws.
@@ -415,16 +415,24 @@ unsafe fn redraw_draw_border_span(d: &mut DrawCtx, span: &Span, x: u32, y: u32, 
         }
 
         let isolates = cell_type == cell_type::CELL_TOPBOTTOM && d.isolates;
-        tty_cursor(tty, x, y);
-        if isolates {
-            tty_puts(tty, END_ISOLATE);
-        }
-        for _ in 0..n {
-            tty_cell(tty, &raw const gc, &raw const GRID_DEFAULT_CELL, null_mut(), null_mut());
-        }
-        if isolates {
-            tty_puts(tty, START_ISOLATE);
-        }
+        let plain = tty_out::OutStyle {
+            defaults: &GRID_DEFAULT_CELL,
+            palette: None,
+            links: None,
+        };
+        // One writer draws the span.
+        tty_::tty_out(tty, |o| {
+            o.cursor(x, y);
+            if isolates {
+                o.puts(END_ISOLATE);
+            }
+            for _ in 0..n {
+                o.cell(&gc, &plain);
+            }
+            if isolates {
+                o.puts(START_ISOLATE);
+            }
+        });
     }
 }
 
