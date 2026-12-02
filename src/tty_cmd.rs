@@ -736,3 +736,505 @@ impl<S: TtySink> TtyOut<'_, S> {
         self.putcode_ss(tty_code_code::TTYC_MS, flags, &encoded);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::screen_writer::testing::screen;
+    use crate::tty_out::tests::{Bytes, plain, state, term};
+    use crate::tty_out::{TtyEnv, TtyState};
+    use crate::tty_term_::desc::Term;
+
+    /// A terminal with what the commands prefer: the test terminal of
+    /// the writer with inserts, deletes and reverse scrolls.
+    fn full(without: &[&str]) -> Term {
+        let more = [
+            "ich=\\E[%p1%d@",
+            "ich1=\\E[@",
+            "il=\\E[%p1%dL",
+            "il1=\\E[L",
+            "dl=\\E[%p1%dM",
+            "dl1=\\E[M",
+            "ri=\\EM",
+            "rin=\\E[%p1%dT",
+            "Ms=\\E]52;%p1%s;%p2%s\\a",
+        ];
+        let more: Vec<&str> = more
+            .into_iter()
+            .filter(|cap| !without.contains(&cap.split('=').next().unwrap_or("")))
+            .collect();
+        term(without, &more.join(":"))
+    }
+
+    /// The same with left and right margins.
+    fn margins() -> Term {
+        term(
+            &[],
+            "ri=\\EM:rin=\\E[%p1%dT:Cmg=\\E[%i%p1%d;%p2%ds:Clmg=\\E[s:Enmg=\\E[?69h:Dsmg=\\E[?69l",
+        )
+    }
+
+    /// An overlay of 10 by 3 cells at column 5, row 1.
+    struct Box10;
+
+    impl Overlay for Box10 {
+        fn visible(&self, px: u32, py: u32, nx: u32, r: &mut VisibleRanges) {
+            r.set_around_overlay((5, 1, 10, 3), px, py, nx);
+        }
+    }
+
+    /// A screen of 80 by 24 as wide as the terminal, under no status
+    /// line, with the cursor at `ocx`, `ocy`.
+    fn whole(ocx: u32, ocy: u32) -> TtyCtx {
+        TtyCtx {
+            ocx,
+            ocy,
+            orlower: 23,
+            sx: 80,
+            sy: 24,
+            wsx: 80,
+            wsy: 24,
+            ..TtyCtx::default()
+        }
+    }
+
+    /// The right pane of a split: 39 by 24 at column 41.
+    fn right(ocx: u32, ocy: u32) -> TtyCtx {
+        TtyCtx {
+            sx: 39,
+            xoff: 41,
+            rxoff: 41,
+            ..whole(ocx, ocy)
+        }
+    }
+
+    /// A screen with a line of text on every row: row 3 is "row 3...".
+    fn rows(sx: u32, sy: u32) -> screen {
+        let mut s = screen(sx, sy);
+        (s.ccolour, s.default_ccolour) = (-1, -1);
+        for y in 0..sy {
+            for (x, &b) in format!("row {y}").as_bytes().iter().enumerate() {
+                let mut gc = GRID_DEFAULT_CELL;
+                gc.data = Utf8Data::single(b);
+                s.grid.view_set_cell(x as u32, y, &gc);
+            }
+        }
+        s
+    }
+
+    /// Runs `cmd` and returns what was written, readable, and the
+    /// outcome.
+    fn run_on(
+        st: &mut TtyState,
+        term: &Term,
+        s: &screen,
+        ctx: TtyCtx,
+        overlay: Option<&dyn Overlay>,
+        cmd: TtyCmd<'_>,
+    ) -> (String, Outcome) {
+        let mut sink = Bytes::default();
+        let draw = Draw {
+            ctx,
+            style: plain(),
+            screen: s,
+            overlay,
+        };
+        let env = TtyEnv {
+            started: true,
+            ..TtyEnv::default()
+        };
+        let outcome = TtyOut {
+            st,
+            term,
+            env,
+            sink: &mut sink,
+        }
+        .command(&cmd, &draw);
+        let text = String::from_utf8_lossy(&sink.out)
+            .replace('\x1b', "^[")
+            .replace('\r', "\\r")
+            .replace('\n', "\\n")
+            .replace('\x08', "\\b")
+            .replace('\x07', "\\a");
+        (text, outcome)
+    }
+
+    /// Runs `cmd` on a fresh terminal state over a screen of rows.
+    fn run(term: &Term, ctx: TtyCtx, overlay: Option<&dyn Overlay>, cmd: TtyCmd<'_>) -> (String, Outcome) {
+        run_on(&mut state(), term, &rows(ctx.sx, ctx.sy), ctx, overlay, cmd)
+    }
+
+    const SCROLL_UP: TtyCmd<'static> = TtyCmd::ScrollUp { bg: 8, n: 1 };
+    /// What redrawing rows 1 to 4 of the right pane writes.
+    const RIGHT_ROWS: &str =
+        "^[[?25l^[[2;42Hrow 1^[[K^[[3;42Hrow 2^[[K^[[4;42Hrow 3^[[K^[[5;42Hrow 4^[[K";
+
+    /// What puts a terminal into a known state (`TtyOut::invalidate`):
+    /// styles and mouse modes off, the cursor shown and at home, no
+    /// region.
+    const KNOWN: &str = "^[[m^[[?25h^[[?1006l^[[?1000l^[[?1002l^[[?1003l^[[1;1H^[[1;24r";
+
+    /// A region of rows 1 to 4, small enough to be drawn line by line.
+    fn small(ctx: TtyCtx) -> TtyCtx {
+        TtyCtx {
+            orupper: 1,
+            orlower: 4,
+            ..ctx
+        }
+    }
+
+    #[test]
+    fn text_goes_to_its_place_on_the_terminal() {
+        let t = full(&[]);
+        let gc = GRID_DEFAULT_CELL;
+        let cells = TtyCmd::Cells {
+            cell: &gc,
+            wrapped: false,
+            data: b"hello world",
+        };
+        assert_eq!(run(&t, whole(3, 2), None, cells).0, "^[[3;4Hhello world");
+        assert_eq!(run(&t, right(3, 2), None, cells).0, "^[[3;45Hhello world");
+        // Under a status line at the top the pane is a row lower.
+        let under = TtyCtx { yoff: 1, ..whole(3, 2) };
+        assert_eq!(run(&t, under, None, cells).0, "^[[4;4Hhello world");
+        // Only what an overlay leaves is written: columns 0 to 4.
+        assert_eq!(run(&t, whole(0, 2), Some(&Box10), cells).0, "^[[2Bhello");
+        // And both sides of it.
+        let long = TtyCmd::Cells {
+            cell: &gc,
+            wrapped: false,
+            data: b"0123456789abcdefgh",
+        };
+        assert_eq!(run(&t, whole(0, 2), Some(&Box10), long).0, "^[[2B01234^[[10Cfgh");
+    }
+
+    #[test]
+    fn text_that_continues_a_wrapped_line_needs_no_move() {
+        let t = full(&[]);
+        let gc = GRID_DEFAULT_CELL;
+        let s = rows(80, 24);
+        let mut st = state();
+        (st.cx, st.cy) = (80, 1);
+        let wrapped = TtyCmd::Cells {
+            cell: &gc,
+            wrapped: true,
+            data: b"more",
+        };
+        assert_eq!(run_on(&mut st, &t, &s, whole(0, 2), None, wrapped).0, "more");
+        (st.cx, st.cy) = (80, 1);
+        let plain = TtyCmd::Cells {
+            cell: &gc,
+            wrapped: false,
+            data: b"more",
+        };
+        assert_eq!(run_on(&mut st, &t, &s, whole(0, 2), None, plain).0, "^[[3;1Hmore");
+    }
+
+    #[test]
+    fn text_in_a_bigger_window_is_cut_to_the_view() {
+        let t = full(&[]);
+        let gc = GRID_DEFAULT_CELL;
+        let cells = TtyCmd::Cells {
+            cell: &gc,
+            wrapped: false,
+            data: b"hello world",
+        };
+        // The client shows window columns 5 to 44.
+        let view = TtyCtx {
+            bigger: true,
+            wox: 5,
+            wsx: 40,
+            ..whole(10, 2)
+        };
+        // All of the run is in the view.
+        assert_eq!(run(&t, view, None, cells).0, "^[[3;6Hhello world");
+        // None of it is.
+        assert_eq!(run(&t, TtyCtx { wox: 40, ..view }, None, cells), (String::new(), Outcome::Done));
+        // A part of it is: the row is drawn again from the screen.
+        let (text, outcome) = run(&t, TtyCtx { ocx: 0, ..view }, None, cells);
+        assert_eq!(outcome, Outcome::Done);
+        assert_eq!(text, "^[[?25l^[[3;40H^[[1K");
+        // A wrapped run that the terminal would have wrapped by itself
+        // cannot be drawn like that: everything is drawn again.
+        let s = rows(80, 24);
+        let mut st = state();
+        (st.cx, st.cy) = (80, 1);
+        let wrapped = TtyCmd::Cells {
+            cell: &gc,
+            wrapped: true,
+            data: b"hello world",
+        };
+        let wide = TtyCtx {
+            bigger: true,
+            wsx: 5,
+            ..whole(0, 2)
+        };
+        assert_eq!(
+            run_on(&mut st, &t, &s, wide, None, wrapped),
+            (String::new(), Outcome::Redraw)
+        );
+    }
+
+    #[test]
+    fn one_cell_is_written_or_hidden() {
+        let t = full(&[]);
+        let mut gc = GRID_DEFAULT_CELL;
+        gc.data = Utf8Data::single(b'x');
+        let cell = TtyCmd::Cell {
+            cell: &gc,
+            invalidate: false,
+        };
+        assert_eq!(run(&t, whole(3, 2), None, cell).0, "^[[3;4Hx");
+        // Under the overlay nothing is written.
+        assert_eq!(run(&t, whole(6, 2), Some(&Box10), cell).0, "");
+        // Outside the client's view neither.
+        let view = TtyCtx {
+            bigger: true,
+            wox: 5,
+            wsx: 40,
+            ..whole(3, 2)
+        };
+        assert_eq!(run(&t, view, None, cell).0, "");
+        // A wide character that the overlay covers half of is drawn
+        // from the screen, as far as it shows.
+        let mut wide = GRID_DEFAULT_CELL;
+        wide.data = Utf8Data::new(*b"\xe4\xb8\x80\0", 3, 3, 2);
+        let cell = TtyCmd::Cell {
+            cell: &wide,
+            invalidate: false,
+        };
+        assert_eq!(run(&t, whole(40, 2), None, cell).0, "^[[3;41H\u{4e00}");
+        let (text, _) = run(&t, whole(4, 2), Some(&Box10), cell);
+        assert!(text.starts_with("^[[?25l"), "{text}");
+        assert!(!text.contains('\u{4e00}'), "{text}");
+    }
+
+    #[test]
+    fn a_cell_that_changed_width_resets_the_terminal_around_it() {
+        let t = full(&[]);
+        let mut gc = GRID_DEFAULT_CELL;
+        gc.data = Utf8Data::single(b'x');
+        let cell = TtyCmd::Cell {
+            cell: &gc,
+            invalidate: true,
+        };
+        assert_eq!(run(&t, whole(3, 2), None, cell).0, format!("{KNOWN}^[[3;4Hx{KNOWN}"));
+    }
+
+    #[test]
+    fn clearing_uses_the_shortest_sequence_the_terminal_has() {
+        let t = full(&[]);
+        let clear = TtyCmd::ClearCharacter { bg: 8, n: 5 };
+        assert_eq!(run(&t, whole(3, 2), None, clear).0, "^[[3;4H^[[5X");
+        assert_eq!(run(&t, right(3, 2), None, clear).0, "^[[3;45H^[[5X");
+        // Without the capability, or under an overlay, spaces. The
+        // overlay covers columns 5 to 14.
+        assert_eq!(run(&full(&["ech"]), whole(3, 2), None, clear).0, "^[[3;4H     ");
+        assert_eq!(run(&t, whole(3, 2), Some(&Box10), clear).0, "^[[3;4H  ");
+
+        let screen = TtyCmd::ClearScreen { bg: 8 };
+        assert_eq!(run(&t, whole(3, 2), None, screen).0, "^[[J");
+        // A pane's rows are scrolled away where the terminal has
+        // margins, and cleared one by one where it has not.
+        assert_eq!(run(&margins(), right(3, 2), None, screen).0, "^[[1;24r^[[42;80s^[[24S");
+        let (text, _) = run(&t, right(3, 2), None, screen);
+        assert_eq!(text, format!("^[[41C^[[K{}", "\\n^[[K".repeat(23)));
+
+        let end = TtyCmd::ClearEndOfScreen { bg: 8 };
+        assert_eq!(run(&t, whole(3, 2), None, end).0, "^[[3B^[[J^[[3;4H^[[K");
+        let start = TtyCmd::ClearStartOfScreen { bg: 8 };
+        assert_eq!(run(&t, whole(3, 2), None, start).0, "^[[K\\r\\n^[[K^[[3;4H^[[1K");
+        // On the first row there is nothing above to clear.
+        assert_eq!(run(&t, whole(3, 0), None, start).0, "^[[3C^[[1K");
+    }
+
+    #[test]
+    fn clearing_with_a_colour_needs_bce() {
+        let clear = TtyCmd::ClearCharacter { bg: 1, n: 3 };
+        assert_eq!(run(&full(&[]), whole(3, 2), None, clear).0, "^[[41m^[[3;4H^[[3X");
+        assert_eq!(run(&full(&["bce"]), whole(3, 2), None, clear).0, "^[[41m^[[3;4H   ");
+    }
+
+    #[test]
+    fn cells_are_inserted_and_deleted_only_in_a_full_width_pane() {
+        let t = full(&[]);
+        let insert = TtyCmd::InsertCharacter { bg: 8, n: 2 };
+        let delete = TtyCmd::DeleteCharacter { bg: 8, n: 1 };
+        assert_eq!(run(&t, whole(3, 2), None, insert).0, "^[[3;4H^[[2@");
+        assert_eq!(run(&t, whole(3, 2), None, delete).0, "^[[3;4H^[[1P");
+        // The single form is repeated where there is no count.
+        assert_eq!(run(&full(&["ich"]), whole(3, 2), None, insert).0, "^[[3;4H^[[@^[[@");
+        // Otherwise the row is drawn again: in a split, without the
+        // capability, under an overlay.
+        let row = "^[[?25l^[[3;42Hrow 2^[[K";
+        assert_eq!(run(&t, right(3, 2), None, insert).0, row);
+        assert_eq!(run(&t, right(3, 2), None, delete).0, row);
+        assert_eq!(
+            run(&full(&["dch", "dch1"]), whole(3, 2), None, delete).0,
+            "^[[?25l^[[2Brow 2^[[K"
+        );
+        let (text, _) = run(&t, whole(3, 2), Some(&Box10), insert);
+        assert!(text.starts_with("^[[?25l^[[2Brow 2^[[10C "), "{text}");
+    }
+
+    #[test]
+    fn lines_are_inserted_and_deleted_in_the_region() {
+        let t = full(&[]);
+        let insert = TtyCmd::InsertLine { bg: 8, n: 2 };
+        let delete = TtyCmd::DeleteLine { bg: 8, n: 1 };
+        let mut st = state();
+        let s = rows(80, 24);
+        assert_eq!(
+            run_on(&mut st, &t, &s, small(whole(3, 2)), None, insert).0,
+            "^[[2;5r^[[3;4H^[[2L"
+        );
+        // Where the cursor is after it is not known.
+        assert_eq!((st.cx, st.cy), (u32::MAX, u32::MAX));
+        assert_eq!(run(&t, small(whole(3, 2)), None, delete).0, "^[[2;5r^[[3;4H^[[1M");
+        // A small region is drawn again where the terminal cannot do
+        // it: in a split, without csr or the capability.
+        assert_eq!(run(&t, small(right(3, 2)), None, insert), (RIGHT_ROWS.into(), Outcome::Done));
+        for without in ["csr", "il1"] {
+            let (text, outcome) = run(&full(&[without]), small(whole(3, 2)), None, insert);
+            assert!(text.starts_with("^[[?25l\\r\\nrow 1"), "{without}: {text}");
+            assert_eq!(outcome, Outcome::Done);
+        }
+        // A large one is left to a redraw of everything.
+        assert_eq!(run(&t, right(3, 2), None, insert), (String::new(), Outcome::Redraw));
+        assert_eq!(run(&t, whole(3, 2), Some(&Box10), delete), (String::new(), Outcome::Redraw));
+    }
+
+    #[test]
+    fn a_region_scrolls_up_with_line_feeds_or_a_count() {
+        let t = full(&[]);
+        assert_eq!(run(&t, whole(3, 2), None, SCROLL_UP).0, "^[[24d\\n");
+        assert_eq!(run(&t, small(whole(3, 2)), None, SCROLL_UP).0, "^[[2;5r^[[5;1H\\n");
+        let three = TtyCmd::ScrollUp { bg: 8, n: 3 };
+        assert_eq!(run(&t, whole(3, 2), None, three).0, "^[[3S");
+        assert_eq!(run(&full(&["indn"]), whole(3, 2), None, three).0, "^[[24d\\n\\n\\n");
+    }
+
+    #[test]
+    fn a_pane_scrolls_with_margins_or_is_drawn_again() {
+        let t = full(&[]);
+        // With margins the terminal scrolls just the pane's columns,
+        // from the right end of the region's last row.
+        assert_eq!(
+            run(&margins(), right(3, 2), None, SCROLL_UP).0,
+            "^[[1;24r^[[42;80s^[[24;80H\\n"
+        );
+        // Without them a small region is drawn again line by line, and
+        // a large one left to a redraw.
+        assert_eq!(run(&t, small(right(3, 2)), None, SCROLL_UP), (RIGHT_ROWS.into(), Outcome::Done));
+        assert_eq!(run(&t, right(3, 2), None, SCROLL_UP), (String::new(), Outcome::Redraw));
+        // The same without csr, under an overlay, and for a screen of
+        // one column or one row.
+        assert_eq!(run(&full(&["csr"]), whole(3, 2), None, SCROLL_UP).1, Outcome::Redraw);
+        assert_eq!(run(&t, whole(3, 2), Some(&Box10), SCROLL_UP).1, Outcome::Redraw);
+        let column = TtyCtx { sx: 1, ..whole(0, 2) };
+        assert_eq!(run(&t, column, None, SCROLL_UP).1, Outcome::Redraw);
+        // In a window bigger than the client too.
+        let view = TtyCtx {
+            bigger: true,
+            ..whole(3, 2)
+        };
+        assert_eq!(run(&t, view, None, SCROLL_UP).1, Outcome::Redraw);
+    }
+
+    #[test]
+    fn a_region_scrolls_down_with_the_cursor_at_its_top() {
+        let t = full(&[]);
+        let down = TtyCmd::ScrollDown { bg: 8, n: 2 };
+        assert_eq!(run(&t, small(whole(3, 2)), None, down).0, "^[[2;5r^[[2;4H^[[2T");
+        assert_eq!(run(&full(&["rin"]), small(whole(3, 2)), None, down).0, "^[[2;5r^[[2;4H^[M^[M");
+        assert_eq!(
+            run(&margins(), right(3, 2), None, down).0,
+            "^[[1;24r^[[42;80s^[[1;45H^[[2T"
+        );
+        assert_eq!(run(&full(&["ri", "rin"]), whole(3, 2), None, down).1, Outcome::Redraw);
+
+        // A reverse index scrolls only on the region's first row.
+        let index = TtyCmd::ReverseIndex { bg: 8 };
+        assert_eq!(run(&t, whole(3, 2), None, index), (String::new(), Outcome::Done));
+        assert_eq!(run(&t, whole(3, 0), None, index).0, "^[[3C^[M");
+        assert_eq!(run(&full(&["ri"]), whole(3, 0), None, index).0, "^[[3C^[[1T");
+        assert_eq!(run(&t, right(3, 0), None, index).1, Outcome::Redraw);
+    }
+
+    #[test]
+    fn part_of_a_row_is_drawn_again_from_the_screen() {
+        let t = full(&[]);
+        let redraw = TtyCmd::RedrawLine { n: 5 };
+        // Columns 3 to 7 of "row 2".
+        assert_eq!(run(&t, whole(3, 2), None, redraw).0, "^[[?25l^[[3;4H 2   ");
+        assert_eq!(run(&t, right(3, 2), None, redraw).0, "^[[?25l^[[3;45H 2   ");
+        // The overlay starts at column 5.
+        assert_eq!(run(&t, whole(3, 2), Some(&Box10), redraw).0, "^[[?25l^[[3;4H 2");
+    }
+
+    #[test]
+    fn the_alignment_test_fills_the_screen() {
+        let t = full(&[]);
+        let ctx = TtyCtx {
+            sx: 3,
+            sy: 2,
+            orlower: 1,
+            xoff: 10,
+            rxoff: 10,
+            ..whole(0, 0)
+        };
+        assert_eq!(
+            run(&t, ctx, None, TtyCmd::AlignmentTest).0,
+            "^[[1;2r^[[1;11HEEE^[[2;11HEEE"
+        );
+        let view = TtyCtx { bigger: true, ..ctx };
+        assert_eq!(
+            run(&t, view, None, TtyCmd::AlignmentTest),
+            (String::new(), Outcome::Redraw)
+        );
+    }
+
+    #[test]
+    fn the_clipboard_and_raw_strings_must_arrive() {
+        let t = full(&[]);
+        let s = rows(80, 24);
+        let draw = Draw {
+            ctx: whole(0, 0),
+            style: plain(),
+            screen: &s,
+            overlay: None,
+        };
+        let run = |term: &Term, started: bool, cmd: TtyCmd<'_>| {
+            let mut sink = Bytes::default();
+            let mut st = state();
+            let env = TtyEnv {
+                started,
+                ..TtyEnv::default()
+            };
+            let _ = TtyOut {
+                st: &mut st,
+                term,
+                env,
+                sink: &mut sink,
+            }
+            .command(&cmd, &draw);
+            (String::from_utf8_lossy(&sink.out).replace('\x1b', "^[").replace('\x07', "\\a"), sink.must_arrive)
+        };
+        let set = TtyCmd::SetSelection {
+            flags: c"c",
+            data: b"Ma",
+        };
+        assert_eq!(run(&t, true, set), ("^[]52;c;TWE=\\a".to_string(), true));
+        // Not on a terminal that is not in use or has no clipboard.
+        assert_eq!(run(&t, false, set), (String::new(), false));
+        assert_eq!(run(&full(&["Ms"]), true, set), (String::new(), false));
+
+        // A raw string goes out as it is, and after it nothing is
+        // known about the terminal: it is put into a known state.
+        let raw = TtyCmd::RawString {
+            data: b"\x1b]0;title\x07",
+            allow_invisible_panes: false,
+        };
+        assert_eq!(run(&t, true, raw), (format!("^[]0;title\\a{KNOWN}"), true));
+    }
+}
