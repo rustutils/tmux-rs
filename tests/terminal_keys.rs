@@ -238,7 +238,6 @@ fn utf8_keys_like_3_8() {
 }
 
 #[test]
-#[ignore = "crashes: a key that is an invalid byte"]
 fn invalid_utf8_like_3_8() {
     keys_like_3_8(PLAIN, b"a\xffb\xc3(c\xe6\x97d\x80e");
 }
@@ -246,7 +245,6 @@ fn invalid_utf8_like_3_8() {
 /// A character whose bytes arrive in two parts, and one that never
 /// ends.
 #[test]
-#[ignore = "crashes: a key that is an invalid byte"]
 fn utf8_in_parts_like_3_8() {
     like_3_8(&Case {
         steps: &[

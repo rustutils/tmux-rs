@@ -87,6 +87,9 @@
 
 ### Fixed
 
+- A byte from the terminal that is not valid UTF-8, or a character cut
+  short, is dropped as in tmux. A debug build of the server stopped with a
+  panic when such a byte was passed on to a pane.
 - On a terminal without the forms of delete character, delete line and insert
   line that take a count (`dch`, `dl`, `il`), one sequence too few was
   written, so deleting three characters deleted two and deleting one did

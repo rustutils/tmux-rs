@@ -108,8 +108,12 @@ impl Utf8State {
 fn utf8_get_size(uc: Utf8Char) -> u8 {
     (((uc) >> 24) & 0x1f) as u8
 }
+/// The width stored in a character, which is one more than the width.
+/// A value that is not a packed character (a key that is one invalid
+/// byte) has nothing stored. C's unsigned arithmetic wraps there and
+/// the size of such a value is 0, so the width is never used.
 fn utf8_get_width(uc: Utf8Char) -> u8 {
-    (((uc) >> 29) - 1) as u8
+    ((uc) >> 29).wrapping_sub(1) as u8
 }
 fn utf8_set_size(size: u8) -> Utf8Char {
     (size as Utf8Char) << 24
@@ -1042,6 +1046,15 @@ mod tests {
     // ---------------------------------------------------------------
     // utf8_from_data and utf8_to_data round-trip for small (<=3 byte)
     // ---------------------------------------------------------------
+
+    /// A key that is one invalid byte is not a packed character. It
+    /// unpacks to nothing, as in C, and does not panic.
+    #[test]
+    fn a_value_that_is_no_character_unpacks_to_nothing() {
+        for value in [0xff, 0xe6, 0x80] {
+            assert_eq!(utf8_to_data(value).size, 0);
+        }
+    }
 
     #[test]
     fn from_data_to_data_roundtrip_ascii() {
