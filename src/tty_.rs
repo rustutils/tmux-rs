@@ -13,7 +13,9 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::time::Duration;
 
-use crate::tty_out::{CursorLook, OutStyle, PaneAt, TtyEnv, TtyOut, TtySink};
+use crate::screen_writer::TtyCmd;
+use crate::tty_cmd::{Draw, Outcome, Overlay};
+use crate::tty_out::{CursorLook, OutStyle, TtyCtx, TtyEnv, TtyOut, TtySink};
 use crate::*;
 use crate::compat::b64::b64_ntop;
 use crate::options_::*;
@@ -640,6 +642,12 @@ impl TtySink for TtyBuffer {
         unsafe { (*(*self.tty).client).flags.intersects(client_flag::UTF8) }
     }
 
+    fn must_arrive(&mut self) {
+        // SAFETY: the tty is valid, as `new` asks. Its flags are not
+        // part of the state that the writer holds.
+        unsafe { (*self.tty).flags |= tty_flags::TTY_NOBLOCK };
+    }
+
     fn italics_as_standout(&self) -> bool {
         // SAFETY: the global options live as long as the server.
         unsafe {
@@ -661,6 +669,7 @@ pub(crate) unsafe fn tty_out<R>(tty: *mut tty, f: impl FnOnce(&mut TtyOut<'_, Tt
         let env = TtyEnv {
             blocked: (*tty).flags.intersects(tty_flags::TTY_BLOCK),
             nocursor: (*tty).flags.intersects(tty_flags::TTY_NOCURSOR),
+            started: (*tty).flags.intersects(tty_flags::TTY_STARTED),
         };
         let mut sink = TtyBuffer::new(tty);
         let mut out = TtyOut {
@@ -702,12 +711,140 @@ pub unsafe fn tty_putcode_ss(tty: *mut tty, code: tty_code_code, a: *const u8, b
     }
 }
 
+#[cfg(debug_assertions)]
+thread_local! {
+    /// While set, what is written to any tty is kept here and not
+    /// sent: debug builds run a command the old and the new way and
+    /// compare.
+    static TTY_CAPTURE: std::cell::RefCell<Option<Vec<u8>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The overlay of a client, as a command asks for it.
+struct ClientOverlay {
+    c: *mut client,
+}
+
+impl Overlay for ClientOverlay {
+    fn visible(&self, px: u32, py: u32, nx: u32, r: &mut VisibleRanges) {
+        // SAFETY: the client is valid while its command runs, and the
+        // overlay's check reads only the overlay's own place and size.
+        unsafe {
+            let c = self.c;
+            match (*c).overlay_check {
+                Some(check) => check(c, (*c).overlay_data, px, py, nx, r),
+                None => r.set_whole(px, nx),
+            }
+        }
+    }
+}
+
+/// Runs command `cmd` on the clients that show what `ctx` describes.
+/// Debug builds also run the old function `cmdfn` on a copy of the
+/// terminal's state and compare what it writes and leaves.
+///
+/// # Safety
+/// `ctx` must be a filled command context whose screen and pointers
+/// are valid.
+pub unsafe fn tty_write_cmd(cmd: &TtyCmd<'_>, cmdfn: unsafe fn(*mut tty, *const tty_ctx), ctx: *mut tty_ctx) {
+    unsafe {
+        let Some(set_client_cb) = (*ctx).set_client_cb else {
+            return;
+        };
+
+        for c in clients_iter() {
+            if !tty_client_ready(ctx, c) {
+                continue;
+            }
+            let state = set_client_cb(ctx, c);
+            if state == -1 {
+                break;
+            }
+            if state == 0 {
+                continue;
+            }
+            let tty = &raw mut (*c).tty;
+
+            #[cfg(debug_assertions)]
+            let old = {
+                let (state, flags, discarded) = ((*tty).state, (*tty).flags, (*tty).discarded);
+                TTY_CAPTURE.set(Some(Vec::new()));
+                cmdfn(tty, ctx);
+                let bytes = TTY_CAPTURE.take().unwrap();
+                let old = (bytes, (*tty).state, (*tty).flags);
+                ((*tty).state, (*tty).flags, (*tty).discarded) = (state, flags, discarded);
+                TTY_CAPTURE.set(Some(Vec::new()));
+                old
+            };
+            #[cfg(not(debug_assertions))]
+            let _ = cmdfn;
+
+            let overlay = ClientOverlay { c };
+            let draw = Draw {
+                ctx: tty_pane_at(ctx),
+                style: tty_out_style(
+                    &raw const (*ctx).defaults,
+                    (*ctx).palette,
+                    (*(*ctx).s).hyperlinks.unwrap_or(null_mut()),
+                ),
+                screen: &*(*ctx).s,
+                overlay: (*c).overlay_check.is_some().then_some(&overlay as &dyn Overlay),
+            };
+            let outcome = tty_out(tty, |o| o.command(cmd, &draw));
+
+            #[cfg(debug_assertions)]
+            {
+                let bytes = TTY_CAPTURE.take().unwrap();
+                tty_add(tty, bytes.as_ptr(), bytes.len());
+                let s = |b: &[u8]| String::from_utf8_lossy(b).replace('\x1b', "^[");
+                assert!(
+                    old.0 == bytes,
+                    "command bytes differ:\n old {}\n new {}",
+                    s(&old.0),
+                    s(&bytes)
+                );
+                assert!(tty_state_bytes(&old.1) == tty_state_bytes(&(*tty).state), "command state differs");
+                assert!(old.2.bits() == (*tty).flags.bits(), "command flags differ");
+            }
+
+            if outcome == Outcome::Redraw
+                && let Some(redraw_cb) = (*ctx).redraw_cb
+            {
+                redraw_cb(ctx);
+            }
+        }
+    }
+}
+
+/// A terminal's state as bytes, to compare two of them.
+#[cfg(debug_assertions)]
+fn tty_state_bytes(st: &tty_out::TtyState) -> String {
+    format!(
+        "{:?}",
+        (
+            (st.sx, st.sy, st.cx, st.cy, st.cstyle as i32, st.ccolour, st.mode.bits()),
+            (st.fg, st.bg, st.rlower, st.rupper, st.rleft, st.rright),
+            (st.cell.attr.bits(), st.cell.fg, st.cell.bg, st.cell.us, st.cell.link, st.cell.flags.bits()),
+            (st.last_cell.attr.bits(), st.last_cell.fg, st.last_cell.bg, st.last_cell.us, st.last_cell.link),
+        )
+    )
+}
+
 pub unsafe fn tty_add(tty: *mut tty, buf: *const u8, len: usize) {
     unsafe {
         let c = (*tty).client;
 
         if (*tty).flags.intersects(tty_flags::TTY_BLOCK) {
             (*tty).discarded += len;
+            return;
+        }
+
+        #[cfg(debug_assertions)]
+        if TTY_CAPTURE.with_borrow_mut(|capture| {
+            capture
+                .as_mut()
+                .map(|bytes| bytes.extend_from_slice(std::slice::from_raw_parts(buf, len)))
+                .is_some()
+        }) {
             return;
         }
 
@@ -2244,11 +2381,12 @@ pub unsafe fn tty_cmd_cells(tty: *mut tty, ctx: *const tty_ctx) {
             let (ocx, ocy, num) = ((*ctx).ocx, (*ctx).ocy, (*ctx).num);
             let text = std::slice::from_raw_parts(cp.cast_const(), num as usize);
             let cell = &*(*ctx).cell;
+            let wrapped = (*ctx).flags.contains(tty_ctx_flags::WRAPPED);
             tty_out(tty, |o| {
                 o.margin_off();
-                o.cursor_pane_unless_wrap(&at, ocx, ocy);
+                o.cursor_pane_unless_wrap(&at, ocx, ocy, wrapped);
                 o.attributes(cell, &style);
-                o.cursor_pane_unless_wrap(&at, ocx, ocy);
+                o.cursor_pane_unless_wrap(&at, ocx, ocy, wrapped);
                 o.putn(text, num);
             });
             return;
@@ -2509,19 +2647,28 @@ pub unsafe fn tty_region_off(tty: *mut tty) {
 }
 
 
-/// Where the pane of a command is, as the writer takes it.
+/// The command context as the value that the writer takes.
 ///
 /// # Safety
 /// `ctx` must be a valid command context.
-pub(crate) unsafe fn tty_pane_at(ctx: *const tty_ctx) -> PaneAt {
+pub(crate) unsafe fn tty_pane_at(ctx: *const tty_ctx) -> TtyCtx {
     unsafe {
-        PaneAt {
+        TtyCtx {
+            ocx: (*ctx).ocx,
+            ocy: (*ctx).ocy,
+            orupper: (*ctx).orupper,
+            orlower: (*ctx).orlower,
+            sx: (*ctx).sx,
+            sy: (*ctx).sy,
             xoff: (*ctx).xoff,
             yoff: (*ctx).yoff,
-            sx: (*ctx).sx,
+            rxoff: (*ctx).rxoff,
+            ryoff: (*ctx).ryoff,
             wox: (*ctx).wox,
             woy: (*ctx).woy,
-            wrapped: (*ctx).flags.contains(tty_ctx_flags::WRAPPED),
+            wsx: (*ctx).wsx,
+            wsy: (*ctx).wsy,
+            bigger: (*ctx).flags.contains(tty_ctx_flags::WINDOW_BIGGER),
         }
     }
 }
@@ -2576,7 +2723,8 @@ pub unsafe fn tty_margin_pane(tty: *mut tty, ctx: *const tty_ctx) {
 pub unsafe fn tty_cursor_pane_unless_wrap(tty: *mut tty, ctx: *const tty_ctx, cx: u32, cy: u32) {
     unsafe {
         let at = tty_pane_at(ctx);
-        tty_out(tty, |o| o.cursor_pane_unless_wrap(&at, cx, cy));
+        let wrapped = (*ctx).flags.contains(tty_ctx_flags::WRAPPED);
+        tty_out(tty, |o| o.cursor_pane_unless_wrap(&at, cx, cy, wrapped));
     }
 }
 

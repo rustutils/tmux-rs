@@ -294,7 +294,7 @@ impl WriterSink for CtxSink {
                     tty_cmd_rawstring
                 }
             };
-            tty_write(cmdfn, t);
+            tty_write_cmd(&cmd, cmdfn, t);
         }
     }
 

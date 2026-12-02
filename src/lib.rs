@@ -121,6 +121,7 @@ cfg_pub_mods! {
     mod tmux_protocol;
     mod tty_;
     mod tty_acs;
+    mod tty_cmd;
     mod tty_out;
     mod redraw_scene;
     mod tty_draw;

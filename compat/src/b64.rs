@@ -40,6 +40,32 @@ pub fn b64_decode(src: &[u8], dst: &mut [u8]) -> Option<usize> {
     pton(src, dst).ok()
 }
 
+/// Encodes `src` as base64 with padding, as [`b64_ntop`] does, without
+/// the pointers.
+pub fn b64_encode(src: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(4 * src.len().div_ceil(3));
+    for chunk in src.chunks(3) {
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        out.push(ALPHABET[usize::from(b[0] >> 2)]);
+        out.push(ALPHABET[usize::from((b[0] & 0x03) << 4 | b[1] >> 4)]);
+        if chunk.len() > 1 {
+            out.push(ALPHABET[usize::from((b[1] & 0x0f) << 2 | b[2] >> 6)]);
+        } else {
+            out.push(PAD);
+        }
+        if chunk.len() > 2 {
+            out.push(ALPHABET[usize::from(b[2] & 0x3f)]);
+        } else {
+            out.push(PAD);
+        }
+    }
+    out
+}
+
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const PAD: u8 = b'=';
 
@@ -195,6 +221,23 @@ mod tests {
             out.truncate(n as usize);
             out
         })
+    }
+
+    #[test]
+    fn encode_pads_as_ntop_does() {
+        for input in [
+            &b""[..],
+            b"M",
+            b"Ma",
+            b"Man",
+            b"hello world!",
+            &[0xfb, 0xff, 0xbf, 0x00],
+        ] {
+            let mut out = vec![0u8; 4 * input.len().div_ceil(3) + 1];
+            let n = unsafe { b64_ntop(input.as_ptr(), input.len(), out.as_mut_ptr(), out.len()) };
+            assert_eq!(b64_encode(input), &out[..n as usize]);
+        }
+        assert_eq!(b64_encode(b"Ma"), b"TWE=");
     }
 
     #[test]
