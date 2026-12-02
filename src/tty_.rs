@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::time::Duration;
 
-use crate::tty_out::{CursorLook, OutStyle, TtyEnv, TtyOut, TtySink};
+use crate::tty_out::{CursorLook, OutStyle, PaneAt, TtyEnv, TtyOut, TtySink};
 use crate::*;
 use crate::compat::b64::b64_ntop;
 use crate::options_::*;
@@ -1919,33 +1919,38 @@ unsafe fn tty_cmd_linefeed(tty: *mut tty, ctx: *const tty_ctx) {
             return;
         }
 
-        tty_default_attributes(
-            tty,
-            &(*ctx).defaults,
+        // This runs for every line of output: one writer for all of it.
+        let at = tty_pane_at(ctx);
+        let style = tty_out_style(
+            &raw const (*ctx).defaults,
             (*ctx).palette,
-            (*ctx).bg,
             (*(*ctx).s).hyperlinks.unwrap_or(null_mut()),
         );
+        let (ocx, ocy, bg) = ((*ctx).ocx, (*ctx).ocy, (*ctx).bg);
+        let (orupper, orlower) = ((*ctx).orupper, (*ctx).orlower);
+        tty_out(tty, |o| {
+            o.default_attributes(&style, bg);
 
-        tty_region_pane(tty, ctx, (*ctx).orupper, (*ctx).orlower);
-        tty_margin_pane(tty, ctx);
+            o.region_pane(&at, orupper, orlower);
+            o.margin_pane(&at);
 
-        // If we want to wrap a pane while using margins, the cursor needs to
-        // be exactly on the right of the region. If the cursor is entirely off
-        // the edge - move it back to the right. Some terminals are funny about
-        // this and insert extra spaces, so only use the right if margins are
-        // enabled.
-        if (*ctx).xoff + (*ctx).ocx > (*tty).state.rright {
-            if !tty_use_margin(tty) {
-                tty_cursor(tty, 0, (*ctx).yoff + (*ctx).ocy);
+            // If we want to wrap a pane while using margins, the cursor needs to
+            // be exactly on the right of the region. If the cursor is entirely off
+            // the edge - move it back to the right. Some terminals are funny about
+            // this and insert extra spaces, so only use the right if margins are
+            // enabled.
+            if at.xoff + ocx > o.st.rright {
+                if !o.use_margin() {
+                    o.cursor(0, at.yoff + ocy);
+                } else {
+                    o.cursor(o.st.rright, at.yoff + ocy);
+                }
             } else {
-                tty_cursor(tty, (*tty).state.rright, (*ctx).yoff + (*ctx).ocy);
+                o.cursor_pane(&at, ocx, ocy);
             }
-        } else {
-            tty_cursor_pane(tty, ctx, (*ctx).ocx, (*ctx).ocy);
-        }
 
-        tty_putc(tty, b'\n');
+            o.putc(b'\n');
+        });
     }
 }
 
@@ -2227,6 +2232,28 @@ pub unsafe fn tty_cmd_cells(tty: *mut tty, ctx: *const tty_ctx) {
             return;
         }
 
+        // This runs for every run of text. Without an overlay the run
+        // is written whole, by one writer.
+        if (*(*tty).client).overlay_check.is_none() {
+            let at = tty_pane_at(ctx);
+            let style = tty_out_style(
+                &raw const (*ctx).defaults,
+                (*ctx).palette,
+                (*(*ctx).s).hyperlinks.unwrap_or(null_mut()),
+            );
+            let (ocx, ocy, num) = ((*ctx).ocx, (*ctx).ocy, (*ctx).num);
+            let text = std::slice::from_raw_parts(cp.cast_const(), num as usize);
+            let cell = &*(*ctx).cell;
+            tty_out(tty, |o| {
+                o.margin_off();
+                o.cursor_pane_unless_wrap(&at, ocx, ocy);
+                o.attributes(cell, &style);
+                o.cursor_pane_unless_wrap(&at, ocx, ocy);
+                o.putn(text, num);
+            });
+            return;
+        }
+
         tty_margin_off(tty);
         tty_cursor_pane_unless_wrap(tty, ctx, (*ctx).ocx, (*ctx).ocy);
         tty_attributes(
@@ -2240,14 +2267,6 @@ pub unsafe fn tty_cmd_cells(tty: *mut tty, ctx: *const tty_ctx) {
         // Get tty position from pane position for overlay check.
         let px = (*ctx).xoff + (*ctx).ocx - (*ctx).wox;
         let py = (*ctx).yoff + (*ctx).ocy - (*ctx).woy;
-
-        // This runs for every run of text. Without an overlay the run
-        // is written whole.
-        if (*(*tty).client).overlay_check.is_none() {
-            tty_cursor_pane_unless_wrap(tty, ctx, (*ctx).ocx, (*ctx).ocy);
-            tty_putn(tty, cp.cast(), (*ctx).num as usize, (*ctx).num);
-            return;
-        }
 
         let mut r = VisibleRanges::new();
         tty_check_overlay_range(tty, px, py, (*ctx).num, &mut r);
@@ -2490,23 +2509,32 @@ pub unsafe fn tty_region_off(tty: *mut tty) {
 }
 
 
-/// Set region inside pane.
-pub unsafe fn tty_region_pane(tty: *mut tty, ctx: *const tty_ctx, rupper: u32, rlower: u32) {
+/// Where the pane of a command is, as the writer takes it.
+///
+/// # Safety
+/// `ctx` must be a valid command context.
+pub(crate) unsafe fn tty_pane_at(ctx: *const tty_ctx) -> PaneAt {
     unsafe {
-        tty_region(
-            tty,
-            (*ctx).yoff + rupper - (*ctx).woy,
-            (*ctx).yoff + rlower - (*ctx).woy,
-        );
+        PaneAt {
+            xoff: (*ctx).xoff,
+            yoff: (*ctx).yoff,
+            sx: (*ctx).sx,
+            wox: (*ctx).wox,
+            woy: (*ctx).woy,
+            wrapped: (*ctx).flags.contains(tty_ctx_flags::WRAPPED),
+        }
     }
 }
 
-/// Set region at absolute position.
+/// Set region inside pane.
 ///
 /// # Safety
-/// `tty` must be a valid, open tty.
-pub unsafe fn tty_region(tty: *mut tty, rupper: u32, rlower: u32) {
-    unsafe { tty_out(tty, |o| o.region(rupper, rlower)) }
+/// `tty` must be a valid, open tty and `ctx` a valid command context.
+pub unsafe fn tty_region_pane(tty: *mut tty, ctx: *const tty_ctx, rupper: u32, rlower: u32) {
+    unsafe {
+        let at = tty_pane_at(ctx);
+        tty_out(tty, |o| o.region_pane(&at, rupper, rlower));
+    }
 }
 
 
@@ -2524,56 +2552,44 @@ pub unsafe fn tty_margin_off(tty: *mut tty) {
 
 
 /// Set margin inside pane.
+///
+/// # Safety
+/// `tty` must be a valid, open tty and `ctx` a valid command context.
 pub unsafe fn tty_margin_pane(tty: *mut tty, ctx: *const tty_ctx) {
     unsafe {
-        tty_margin(
-            tty,
-            (*ctx).xoff - (*ctx).wox,
-            (*ctx).xoff + (*ctx).sx - 1 - (*ctx).wox,
-        );
+        let at = tty_pane_at(ctx);
+        tty_out(tty, |o| o.margin_pane(&at));
     }
 }
 
 // Set margin at absolute position.
 
-/// Set margin at absolute position.
-///
-/// # Safety
-/// `tty` must be a valid, open tty.
-pub unsafe fn tty_margin(tty: *mut tty, rleft: u32, rright: u32) {
-    unsafe { tty_out(tty, |o| o.margin(rleft, rright)) }
-}
-
 
 // Move the cursor, unless it would wrap itself when the next character is
 // printed.
 
+/// Move the cursor, unless it would wrap itself when the next character
+/// is printed.
+///
+/// # Safety
+/// `tty` must be a valid, open tty and `ctx` a valid command context.
 pub unsafe fn tty_cursor_pane_unless_wrap(tty: *mut tty, ctx: *const tty_ctx, cx: u32, cy: u32) {
     unsafe {
-        if !(*ctx).flags.contains(tty_ctx_flags::WRAPPED)
-            || !tty_full_width(tty, ctx)
-            || (*tty).term().flags.intersects(term_flags::TERM_NOAM)
-            || (*ctx).xoff + cx != 0
-            || (*ctx).yoff + cy != (*tty).state.cy + 1
-            || (*tty).state.cx < (*tty).state.sx
-            || (*tty).state.cy == (*tty).state.rlower
-        {
-            tty_cursor_pane(tty, ctx, cx, cy);
-        } else {
-            // log_debug("%s: will wrap at %u,%u", __func__, (*tty).state.cx, (*tty).state.cy);
-        }
+        let at = tty_pane_at(ctx);
+        tty_out(tty, |o| o.cursor_pane_unless_wrap(&at, cx, cy));
     }
 }
 
 // Move cursor inside pane.
 
+/// Move cursor inside pane.
+///
+/// # Safety
+/// `tty` must be a valid, open tty and `ctx` a valid command context.
 pub unsafe fn tty_cursor_pane(tty: *mut tty, ctx: *const tty_ctx, cx: u32, cy: u32) {
     unsafe {
-        tty_cursor(
-            tty,
-            (*ctx).xoff + cx - (*ctx).wox,
-            (*ctx).yoff + cy - (*ctx).woy,
-        );
+        let at = tty_pane_at(ctx);
+        tty_out(tty, |o| o.cursor_pane(&at, cx, cy));
     }
 }
 

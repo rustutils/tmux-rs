@@ -117,6 +117,24 @@ pub struct OutStyle<'a> {
     pub links: Option<&'a dyn TtyLinks>,
 }
 
+/// Where a pane (or whatever a command draws on) is: its place in its
+/// window, and the part of the window that the client shows.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PaneAt {
+    /// The pane's column in the window.
+    pub xoff: u32,
+    /// The pane's row in the window.
+    pub yoff: u32,
+    /// The pane's width.
+    pub sx: u32,
+    /// The window column at the client's left edge.
+    pub wox: u32,
+    /// The window row at the client's top edge.
+    pub woy: u32,
+    /// The text to write continues a line that wrapped.
+    pub wrapped: bool,
+}
+
 /// How a screen wants the cursor to look, for [`TtyOut::update_mode`].
 #[derive(Clone, Copy)]
 pub struct CursorLook {
@@ -922,6 +940,46 @@ impl<S: TtySink> TtyOut<'_, S> {
             }
         }
         false
+    }
+
+    /// Whether the pane is as wide as the terminal and starts at its
+    /// left edge (`tty_full_width`).
+    pub fn full_width(&self, at: &PaneAt) -> bool {
+        at.xoff == 0 && at.sx >= self.st.sx
+    }
+
+    /// Moves the cursor to column `cx` of row `cy` of a pane
+    /// (`tty_cursor_pane`).
+    pub fn cursor_pane(&mut self, at: &PaneAt, cx: u32, cy: u32) {
+        self.cursor(at.xoff + cx - at.wox, at.yoff + cy - at.woy);
+    }
+
+    /// Moves the cursor to a place in a pane, unless the text to come
+    /// continues a wrapped line and the terminal will wrap there by
+    /// itself (`tty_cursor_pane_unless_wrap`): the cursor waits past
+    /// the last column of the row above, in a pane as wide as the
+    /// terminal, and the terminal has auto margins.
+    pub fn cursor_pane_unless_wrap(&mut self, at: &PaneAt, cx: u32, cy: u32) {
+        if !at.wrapped
+            || !self.full_width(at)
+            || self.term.flags.intersects(term_flags::TERM_NOAM)
+            || at.xoff + cx != 0
+            || at.yoff + cy != self.st.cy.wrapping_add(1)
+            || self.st.cx < self.st.sx
+            || self.st.cy == self.st.rlower
+        {
+            self.cursor_pane(at, cx, cy);
+        }
+    }
+
+    /// Sets the scroll region to rows of a pane (`tty_region_pane`).
+    pub fn region_pane(&mut self, at: &PaneAt, rupper: u32, rlower: u32) {
+        self.region(at.yoff + rupper - at.woy, at.yoff + rlower - at.woy);
+    }
+
+    /// Sets the margins to a pane's columns (`tty_margin_pane`).
+    pub fn margin_pane(&mut self, at: &PaneAt) {
+        self.margin(at.xoff - at.wox, at.xoff + at.sx - 1 - at.wox);
     }
 
     /// Tells the terminal the link of cell `gc` when it differs from
@@ -1822,6 +1880,71 @@ mod tests {
         st.rleft = 0;
         (st.cx, st.cy) = (15, 5);
         assert_eq!(written(&mut st, &term, |o| o.cursor(0, 5)), "\\r");
+    }
+
+    #[test]
+    fn places_in_a_pane_are_places_on_the_terminal() {
+        let term = term(&[], "Cmg=\\E[%i%p1%d;%p2%ds:Clmg=\\E[s");
+        // A pane at 20,3 of a window whose column 10 and row 1 are the
+        // client's top left.
+        let at = PaneAt {
+            xoff: 20,
+            yoff: 3,
+            sx: 30,
+            wox: 10,
+            woy: 1,
+            wrapped: false,
+        };
+        let mut st = state();
+        assert_eq!(written(&mut st, &term, |o| o.cursor_pane(&at, 5, 4)), "^[[7;16H");
+        assert_eq!((st.cx, st.cy), (15, 6));
+        assert_eq!(written(&mut st, &term, |o| o.region_pane(&at, 0, 9)), "^[[3;12r");
+        assert_eq!(written(&mut st, &term, |o| o.margin_pane(&at)), "^[[3;12r^[[11;40s");
+        assert!(!TtyOut { st: &mut st, term: &term, env: TtyEnv::default(), sink: &mut Bytes::default() }
+            .full_width(&at));
+    }
+
+    #[test]
+    fn a_wrapped_line_is_left_to_the_terminal() {
+        let term = term(&[], "");
+        let at = PaneAt {
+            sx: 80,
+            wrapped: true,
+            ..PaneAt::default()
+        };
+        // The cursor waits past the last column of the row above.
+        let mut st = state();
+        (st.cx, st.cy) = (80, 4);
+        assert_eq!(written(&mut st, &term, |o| o.cursor_pane_unless_wrap(&at, 0, 5)), "");
+        assert_eq!((st.cx, st.cy), (80, 4));
+        // Not when the text does not continue a wrapped line.
+        let plain = PaneAt { wrapped: false, ..at };
+        assert_eq!(
+            written(&mut st, &term, |o| o.cursor_pane_unless_wrap(&plain, 0, 5)),
+            "^[[6;1H"
+        );
+        // Not in a pane narrower than the terminal, at another column,
+        // from another row, or on the last row of the region.
+        let narrow = PaneAt { sx: 40, ..at };
+        (st.cx, st.cy) = (80, 4);
+        assert_eq!(
+            written(&mut st, &term, |o| o.cursor_pane_unless_wrap(&narrow, 0, 5)),
+            "^[[6;1H"
+        );
+        (st.cx, st.cy) = (80, 4);
+        assert_eq!(written(&mut st, &term, |o| o.cursor_pane_unless_wrap(&at, 3, 5)), "^[[6;4H");
+        (st.cx, st.cy) = (80, 4);
+        assert_eq!(written(&mut st, &term, |o| o.cursor_pane_unless_wrap(&at, 0, 7)), "^[[8;1H");
+        (st.cx, st.cy, st.rlower) = (80, 4, 4);
+        assert_eq!(written(&mut st, &term, |o| o.cursor_pane_unless_wrap(&at, 0, 5)), "^[[6;1H");
+        // Not on a terminal without auto margins.
+        let noam = self::term(&["am"], "");
+        let mut st = state();
+        (st.cx, st.cy) = (80, 4);
+        assert_eq!(
+            written(&mut st, &noam, |o| o.cursor_pane_unless_wrap(&at, 0, 5)),
+            "^[[6;1H"
+        );
     }
 
     #[test]
