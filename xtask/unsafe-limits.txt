@@ -134,7 +134,7 @@
 90 src/screen_write.rs
 38 src/server.rs
 19 src/server_acl/mod.rs
-128 src/server_client.rs
+130 src/server_client.rs
 55 src/server_fn.rs
 72 src/session_.rs
 18 src/sort_get.rs
@@ -142,7 +142,7 @@
 56 src/status.rs
 24 src/style_.rs
 23 src/tmux.rs
-128 src/tty_.rs
+130 src/tty_.rs
 8 src/tty_draw.rs
 38 src/tty_keys.rs
 22 src/tty_term_.rs

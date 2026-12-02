@@ -2465,6 +2465,8 @@ struct client {
 
     title: Option<String>,
     path: Option<String>,
+    /// The progress bar the client's terminal was sent last (3.8).
+    progress_bar: progress_bar,
     cwd: Option<PathBuf>,
 
     term_name: Option<String>,

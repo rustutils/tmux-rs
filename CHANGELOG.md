@@ -54,6 +54,10 @@
   enter the alternate screen when a client attaches. It scrolls what the
   terminal shows away, so that it stays in the terminal's scrollback.
 
+- A progress bar that a program sets (`OSC 9;4`) is passed on to the
+  terminal of a client whose current window has that pane active, when the
+  terminal has the `progressbar` feature (3.8).
+
 - A curly, double, dotted or dashed underline is no longer drawn as a plain
   underline on a terminal without styled underlines (no `Smulx`). Nothing is
   drawn, as 3.8 does and as the program would get from that terminal itself.

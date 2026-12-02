@@ -210,6 +210,7 @@ pub unsafe fn server_client_create(fd: i32) -> *mut client {
         std::ptr::write(&raw mut (*c).ttyname, None);
         std::ptr::write(&raw mut (*c).title, None);
         std::ptr::write(&raw mut (*c).path, None);
+        (*c).progress_bar = progress_bar::default();
         std::ptr::write(&raw mut (*c).term_name, None);
         std::ptr::write(&raw mut (*c).term_type, None);
         std::ptr::write(&raw mut (*c).message_string, None);
@@ -2962,6 +2963,7 @@ pub unsafe fn server_client_check_redraw(c: *mut client) {
                 server_client_set_title(c);
                 server_client_set_path(c);
             }
+            server_client_set_progress_bar(c);
             redraw_screen(c);
         }
 
@@ -3028,6 +3030,31 @@ pub unsafe fn server_client_set_path(c: *mut client) {
             std::ptr::drop_in_place(&raw mut (*c).path);
             std::ptr::write(&raw mut (*c).path, Some(new_path));
         }
+    }
+}
+
+/// Passes the progress bar of the active pane of the client's current
+/// window on to the client's terminal, when it changed since the
+/// terminal was told (`server_client_set_progress_bar`).
+///
+/// # Safety
+/// `c` must be a valid client with a session and an open tty.
+pub unsafe fn server_client_set_progress_bar(c: *mut client) {
+    unsafe {
+        let s = client_get_session(c);
+        if (*s).curw().is_none() {
+            return;
+        }
+        let active = window_active_pane(winlink_window((*s).curw_id()));
+        if active.is_null() {
+            return;
+        }
+        let bar = (*active).term.base.progress_bar;
+        if bar == (*c).progress_bar {
+            return;
+        }
+        (*c).progress_bar = bar;
+        tty_set_progress_bar(&raw mut (*c).tty, bar);
     }
 }
 

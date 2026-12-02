@@ -1242,6 +1242,21 @@ pub unsafe fn tty_set_title(tty: *mut tty, title: *const u8) {
     }
 }
 
+/// Tells the terminal a progress bar's state and progress, when it has
+/// the Spb capability (`tty_set_progress_bar`).
+///
+/// # Safety
+/// `tty` must be a valid, open tty.
+pub unsafe fn tty_set_progress_bar(tty: *mut tty, bar: progress_bar) {
+    unsafe {
+        tty_out(tty, |o| {
+            if o.term.has(tty_code_code::TTYC_SPB) {
+                o.putcode_ii(tty_code_code::TTYC_SPB, bar.state as i32, bar.progress);
+            }
+        });
+    }
+}
+
 pub unsafe fn tty_set_path(tty: *mut tty, title: *const u8) {
     unsafe {
         if !tty_term_has((*tty).term(), tty_code_code::TTYC_SWD)

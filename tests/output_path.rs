@@ -333,7 +333,7 @@ fn nested_screen_of(bin: &Path, print: &str, setup: &[&[&str]]) -> Vec<String> {
 /// drawn everything: the screen of the pane of a
 /// tmux 3.8 server that the client is attached in. `setup` runs before
 /// the client attaches, on a window of 40 by 12.
-fn nested_screen_after(bin: &Path, setup: &[&[&str]], later: &[&[u8]]) -> Vec<String> {
+fn nested_screen_after(bin: &Path, setup: &[&[&str]], later: &[&[u8]], ask: &str) -> Vec<String> {
     let dir = tempfile::tempdir().expect("temp dir");
     let go = dir.path().join("go");
     let mut print = String::new();
@@ -409,16 +409,39 @@ fn nested_screen_after(bin: &Path, setup: &[&[&str]], later: &[&[u8]]) -> Vec<St
     inner.wait_for("#{cursor_x},#{cursor_y}", |v| v != before, T);
     std::thread::sleep(Duration::from_millis(500 * later.len() as u64));
     let last = settle("after");
+    let mut lines: Vec<String> = last.lines().map(str::to_string).collect();
+    if !ask.is_empty() {
+        lines.push(
+            outer
+                .cmd()
+                .args(["display", "-p", ask])
+                .run()
+                .stdout_trimmed(),
+        );
+    }
     inner.kill_server();
     outer.kill_server();
-    last.lines().map(str::to_string).collect()
+    lines
 }
 
 /// Checks that this build shows what tmux 3.8 shows when a pane prints
 /// the parts of `later` on an attached client, after `setup`.
 fn screen_after_like_3_8(name: &str, setup: &[&[&str]], later: &[&[u8]]) {
-    let want = nested_screen_after(Path::new("/usr/bin/tmux"), setup, later);
-    let got = nested_screen_after(&harness::server_bin(), setup, later);
+    terminal_after_like_3_8(name, setup, later, "");
+}
+
+/// As `screen_after_like_3_8`, and the terminal's answer to the format
+/// `ask` must be the same too, as the last line of what is returned.
+/// The terminal is a pane of a 3.8 server, so its formats tell what it
+/// was sent besides text.
+fn terminal_after_like_3_8(
+    name: &str,
+    setup: &[&[&str]],
+    later: &[&[u8]],
+    ask: &str,
+) -> Vec<String> {
+    let want = nested_screen_after(Path::new("/usr/bin/tmux"), setup, later, ask);
+    let got = nested_screen_after(&harness::server_bin(), setup, later, ask);
     assert!(
         want == got,
         "{name} differs\n3.8:\n{}\nthis:\n{}",
@@ -431,6 +454,21 @@ fn screen_after_like_3_8(name: &str, setup: &[&[&str]], later: &[&[u8]]) {
             .to_string()
             .replace("\\n", "\n"),
     );
+    want
+}
+
+/// A pane's progress bar (OSC 9;4) is passed on to the terminal of a
+/// client that shows the pane as its active one (3.8), when the
+/// terminal has the progressbar feature.
+#[test]
+fn a_progress_bar_reaches_the_terminal_like_3_8() {
+    let seen = terminal_after_like_3_8(
+        "progress",
+        &[],
+        &[b"\x1b]9;4;1;42\x1b\\working"],
+        "#{pane_pb_state} #{pane_pb_progress}",
+    );
+    assert_eq!(seen.last().map(String::as_str), Some("normal 42"));
 }
 
 /// A window of 60 by 30 on a client of 40 by 12: the client shows a
