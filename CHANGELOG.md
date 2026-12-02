@@ -4,6 +4,10 @@
 
 ### Compatibility with tmux 3.8
 
+- Device attributes from the terminal are taken as 3.8 takes them: an answer
+  ends at its `c`, another letter ends something else (a mode report is no
+  longer waited on as the start of device attributes), and attribute 52 turns
+  on the `clipboard` feature.
 - On a terminal whose erase character is `^H` that byte is the backspace
   key, and with an escape before it `M-BSpace`, as in 3.8. It used to be
   `C-h`, because the erase character was looked for after control bytes had

@@ -712,12 +712,17 @@ impl KeyParser {
             Seen::Partial => return Seen::Partial,
             Seen::No => return Seen::No,
         }
-        // Copy the rest up to a c.
+        // Copy the rest up to a c. Another lower case letter ends
+        // something that is no device attributes answer (a mode report
+        // ends in y).
         for i in 0..128 {
             if 3 + i == buf.len() {
                 return Seen::Partial;
             }
-            if buf[3 + i] == b'c' {
+            if buf[3 + i].is_ascii_lowercase() {
+                if buf[3 + i] != b'c' {
+                    return Seen::No;
+                }
                 return Seen::Yes(&buf[3..3 + i], 4 + i);
             }
         }
@@ -746,6 +751,7 @@ impl KeyParser {
                     4 => features.push("sixel"),
                     21 => features.push("margins"),
                     28 => features.push("rectfill"),
+                    52 => features.push("clipboard"),
                     _ => (),
                 }
             }
@@ -1248,7 +1254,29 @@ mod tests {
             next(b"\x1b[?1;4c"),
             answer(Answer::DeviceAttributes { features: vec![] }, 7)
         );
+        assert_eq!(
+            next(b"\x1b[?62;52c"),
+            answer(
+                Answer::DeviceAttributes {
+                    features: vec!["clipboard"]
+                },
+                9
+            )
+        );
         assert_eq!(next(b"\x1b[?62;4"), Found::Partial);
+        // Another letter than c ends something else.
+        assert_eq!(next(b"\x1b[?2026;2$y"), key(u64::from(b'[') | KEYC_META, 2));
+        assert_eq!(next(b"\x1b[>1;2x"), key(u64::from(b'[') | KEYC_META, 2));
+        // What is no number counts as 0.
+        assert_eq!(
+            next(b"\x1b[?65;X;21c"),
+            answer(
+                Answer::DeviceAttributes {
+                    features: vec!["margins"]
+                },
+                11
+            )
+        );
         assert_eq!(
             next(b"\x1b[?c"),
             answer(Answer::DeviceAttributes { features: vec![] }, 4)

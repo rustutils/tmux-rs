@@ -527,7 +527,6 @@ fn answers_like_3_8(term: &str, answers: &[u8]) -> Outcome {
 }
 
 #[test]
-#[ignore = "3.8 takes only device attributes that are numbers"]
 fn device_attributes_add_features_like_3_8() {
     let got = answers_like_3_8("xterm-256color", b"\x1b[?64;4;21;28c");
     assert!(
@@ -538,6 +537,12 @@ fn device_attributes_add_features_like_3_8() {
     answers_like_3_8("xterm-256color", b"\x1b[?1;2c");
     answers_like_3_8("xterm-256color", b"\x1b[?65;x;21;;28c");
     answers_like_3_8("screen", b"\x1b[?63;28c");
+    // 52 says the terminal has OSC 52.
+    let got = answers_like_3_8("screen", b"\x1b[?62;52c");
+    assert!(got.client.contains("clipboard"), "{got:?}");
+    answers_like_3_8("screen", b"\x1b[?1;52c");
+    // A mode report is no device attributes answer.
+    answers_like_3_8("xterm-256color", b"\x1b[?2027;2$y\x1b[?62;21c");
 }
 
 #[test]
