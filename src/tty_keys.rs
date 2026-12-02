@@ -2283,12 +2283,16 @@ pub unsafe fn tty_keys_colours(
         if !found {
             return -1;
         }
+        *size = 6 + i;
+        // An answer with nothing in it is taken and changes nothing.
+        if i == 0 {
+            return 0;
+        }
         if tmp[i - 1] == b'\x1b' {
             tmp[i - 1] = b'\0';
         } else {
             tmp[i] = b'\0';
         }
-        *size = 6 + i;
 
         let n: i32 = colour_parse_x11(tmp.as_ptr());
         if n != -1 && *buf.add(3) == b'0' {

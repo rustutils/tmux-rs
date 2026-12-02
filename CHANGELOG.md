@@ -87,6 +87,8 @@
 
 ### Fixed
 
+- An empty colour answer from the terminal that ends in a BEL (`ESC ] 10 ;
+  BEL`) stopped the server with a panic.
 - An empty `user-keys` entry (`set -s user-keys[0] ''`) stopped the server
   with a panic as soon as a client was attached.
 - Extended keys from the terminal (`ESC [ 27 ; 5 ; 97 ~` and `ESC [ 97 ; 5

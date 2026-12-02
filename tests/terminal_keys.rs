@@ -565,6 +565,16 @@ fn unasked_colour_answers_like_3_8() {
     );
 }
 
+/// Colour answers with nothing in them. (The one that ends in a BEL
+/// stopped tmux-rs with a panic.)
+#[test]
+fn empty_colour_answers_like_3_8() {
+    keys_like_3_8(
+        PLAIN,
+        b"a\x1b]10;\x07b\x1b]11;\x1b\\c\x1b]4;\x1b\\d\x1b]52;\x07e",
+    );
+}
+
 #[test]
 fn a_colour_answer_that_never_ends_like_3_8() {
     like_3_8(&Case {
@@ -580,19 +590,20 @@ fn a_colour_answer_that_never_ends_like_3_8() {
 }
 
 /// A pane's program asks for a palette colour and the clipboard. The
-/// test is the terminal and answers.
+/// test is the terminal and answers. The answers come first and soon:
+/// a request is given up after 500 ms.
 #[test]
 fn a_pane_gets_the_terminals_answers_like_3_8() {
     like_3_8(&Case {
         setup: &[&["set", "-s", "get-clipboard", "request"]],
         modes: b"\x1b]4;5;?\x1b\\\x1b]52;c;?\x1b\\",
         steps: &[
+            Send(b"\x1b]4;5;rgb:1111/2222/3333\x1b\\"),
+            Pause(50),
+            Send(b"\x1b]52;c;aGVsbG8=\x1b\\"),
+            Pause(50),
             Send(ANSWERS),
             Pause(300),
-            Send(b"\x1b]4;5;rgb:1111/2222/3333\x1b\\"),
-            Pause(100),
-            Send(b"\x1b]52;c;aGVsbG8=\x1b\\"),
-            Pause(100),
             Send(b"k"),
         ],
         ..PLAIN
