@@ -1683,6 +1683,71 @@ mod tests {
         assert_eq!(expired(b"\x1b[<0;5;"), key(u64::from(b'[') | KEYC_META, 2));
     }
 
+    /// Every sequence that starts with an escape and a bracket-like
+    /// byte is waited for at every place it can be cut, and is taken
+    /// whole when it is complete.
+    #[test]
+    fn a_sequence_cut_anywhere_is_waited_for() {
+        let waiting = Queries {
+            window_size: true,
+            ..ASKED
+        };
+        for sequence in [
+            &b"\x1b]52;c;aGVsbG8=\x1b\\"[..],
+            b"\x1b]52;c;aGVsbG8=\x07",
+            b"\x1b[?2026;2$y",
+            b"\x1b[?62;4;21c",
+            b"\x1b[>84;0;0c",
+            b"\x1bP>|tmux 3.8\x1b\\",
+            b"\x1b]10;rgb:1111/2222/3333\x1b\\",
+            b"\x1b]11;rgb:1111/2222/3333\x07",
+            b"\x1b]4;5;rgb:1111/2222/3333\x1b\\",
+            b"\x1b[M\x20\x25\x26",
+            b"\x1b[<0;5;6M",
+            b"\x1b[<0;5;6m",
+            b"\x1b[27;5;97~",
+            b"\x1b[97;5u",
+            b"\x1b[8;30;100t",
+            b"\x1b[4;480;800t",
+        ] {
+            for cut in 1..sequence.len() {
+                assert_eq!(
+                    parser().next(&sequence[..cut], false, ERASE, waiting),
+                    Found::Partial,
+                    "{:?} cut at {cut}",
+                    String::from_utf8_lossy(sequence)
+                );
+            }
+            let size = match parser().next(sequence, false, ERASE, waiting) {
+                Found::Key { size, .. } | Found::Mouse { size, .. } | Found::Answer { size, .. } => size,
+                other => panic!("{:?} is {other:?}", String::from_utf8_lossy(sequence)),
+            };
+            assert_eq!(size, sequence.len(), "{:?}", String::from_utf8_lossy(sequence));
+        }
+    }
+
+    #[test]
+    fn utf8_characters_of_every_length() {
+        for character in ["é", "€", "😀"] {
+            let bytes = character.as_bytes();
+            let Found::Key { key: k, size } = next(bytes) else {
+                panic!("{character} is not a key");
+            };
+            assert_eq!(size, bytes.len());
+            assert!(KEYC_IS_UNICODE(k));
+            for cut in 1..bytes.len() {
+                assert_eq!(next(&bytes[..cut]), Found::Partial, "{character} cut at {cut}");
+                // The timer ran out: the first byte is passed on.
+                assert_eq!(expired(&bytes[..cut]), key(u64::from(bytes[0]), 1));
+            }
+        }
+        // Bytes that are no character: too long a form, a lone
+        // continuation byte, a surrogate.
+        assert_eq!(next(b"\xc0\x80"), key(0xc0, 1));
+        assert_eq!(next(b"\x80"), key(0x80, 1));
+        assert_eq!(next(b"\xed\xa0\x80"), key(0xed, 1));
+    }
+
     /// A small generator of the same numbers on every machine.
     struct Seeded(u64);
 
