@@ -144,7 +144,7 @@
 23 src/tmux.rs
 130 src/tty_.rs
 8 src/tty_draw.rs
-26 src/tty_keys.rs
+11 src/tty_keys.rs
 22 src/tty_term_.rs
 5 src/utempter.rs
 11 src/utf8.rs

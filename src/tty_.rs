@@ -324,13 +324,10 @@ unsafe fn tty_start_timer_fire(cid: ClientId) {
         let tty = &raw mut (*c).tty;
 
         log_debug!("{}: start timer fired", _s((*c).name));
-        if (*tty)
-            .flags
-            .intersects(tty_flags::TTY_HAVEDA | tty_flags::TTY_HAVEDA2 | tty_flags::TTY_HAVEXDA)
-        {
+        if (*tty).queries.any_answered() {
             tty_update_features(tty);
         }
-        (*tty).flags |= TTY_ALL_REQUEST_FLAGS;
+        (*tty).queries.answer_all();
     }
 }
 
@@ -433,19 +430,19 @@ pub unsafe fn tty_send_requests(tty: *mut tty) {
 
         if (*tty).term().flags.intersects(term_flags::TERM_VT100LIKE) {
             // TODO I think the original C code has a bug and it should be as follows, double check
-            if !(*tty).flags.intersects(tty_flags::TTY_HAVEDA) {
+            if !(*tty).queries.have_da {
                 tty_puts(tty, c!("\x1b[c"));
             }
-            if !(*tty).flags.intersects(tty_flags::TTY_HAVEDA2) {
+            if !(*tty).queries.have_da2 {
                 tty_puts(tty, c!("\x1b[>c"));
             }
-            if !(*tty).flags.intersects(tty_flags::TTY_HAVEXDA) {
+            if !(*tty).queries.have_xda {
                 tty_puts(tty, c!("\x1b[>q"));
             }
             tty_puts(tty, c!("\x1b]10;?\x1b\\"));
             tty_puts(tty, c!("\x1b]11;?\x1b\\"));
         } else {
-            (*tty).flags |= TTY_ALL_REQUEST_FLAGS;
+            (*tty).queries.answer_all();
         }
         (*tty).last_requests = libc::time(null_mut());
     }
@@ -1671,21 +1668,21 @@ unsafe fn tty_clipboard_query_fire(cid: ClientId) {
     unsafe {
         let Some(c) = client_from_id(cid) else { return };
 
-        (*c).tty.flags &= !tty_flags::TTY_OSC52QUERY;
+        (*c).tty.queries.clipboard = false;
     }
 }
 
 pub unsafe fn tty_clipboard_query(tty: *mut tty) {
     unsafe {
         if (!(*tty).flags.intersects(tty_flags::TTY_STARTED))
-            || ((*tty).flags.intersects(tty_flags::TTY_OSC52QUERY))
+            || (*tty).queries.clipboard
         {
             return;
         }
         tty_putcode_ss(tty, tty_code_code::TTYC_MS, c!(""), c!("?"));
 
         let cid = (*(*tty).client).id;
-        (*tty).flags |= tty_flags::TTY_OSC52QUERY;
+        (*tty).queries.clipboard = true;
         (*tty).clipboard_timer = timer_add(
             Duration::from_secs(TTY_QUERY_TIMEOUT as u64),
             Box::new(move || tty_clipboard_query_fire(cid)),

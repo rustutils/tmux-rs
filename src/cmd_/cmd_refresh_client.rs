@@ -175,11 +175,11 @@ pub unsafe fn cmd_refresh_client_clipboard(_self: *mut cmd, item: *mut cmdq_item
     cmd_retval::CMD_RETURN_NORMAL
 }
 
-pub unsafe fn cmd_refresh_report(tty: *mut tty, value: *const u8) {
+/// refresh-client -r: a control client passes on a colour answer of
+/// its terminal for one pane (`%pane:answer`).
+pub unsafe fn cmd_refresh_report(value: *const u8) {
     unsafe {
         let pane: u32 = 0;
-        let mut size: usize = 0;
-
         if *value != b'%' {
             return;
         }
@@ -200,23 +200,17 @@ pub unsafe fn cmd_refresh_report(tty: *mut tty, value: *const u8) {
                 break 'out;
             }
 
-            let mut fg = (*wp).control_fg;
-            let mut bg = (*wp).control_bg;
-            if tty_keys_colours(
-                tty,
-                split,
-                strlen(split),
-                &raw mut size,
-                &raw mut fg,
-                &raw mut bg,
-            ) == 0
-            {
-                // A new background may be a new theme for the pane.
-                if bg != (*wp).control_bg {
-                    (*wp).flags |= window_pane_flags::PANE_THEMECHANGED;
+            let answer = std::slice::from_raw_parts(split, strlen(split));
+            match tty_keys_colours(answer) {
+                Some((true, fg)) => (*wp).control_fg = fg,
+                Some((false, bg)) => {
+                    // A new background may be a new theme for the pane.
+                    if bg != (*wp).control_bg {
+                        (*wp).flags |= window_pane_flags::PANE_THEMECHANGED;
+                    }
+                    (*wp).control_bg = bg;
                 }
-                (*wp).control_fg = fg;
-                (*wp).control_bg = bg;
+                None => (),
             }
         }
         // out:
@@ -298,7 +292,7 @@ pub unsafe fn cmd_refresh_client_exec(self_: *mut cmd, item: *mut cmdq_item) -> 
                 server_client_set_flags(tc, args_get(args, b'f'));
             }
             if args_has(args, 'r') {
-                cmd_refresh_report(tty, args_get(args, b'r'));
+                cmd_refresh_report(args_get(args, b'r'));
             }
 
             if args_has(args, 'A') {

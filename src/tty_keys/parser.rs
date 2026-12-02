@@ -41,6 +41,20 @@ pub struct Queries {
     pub clipboard: bool,
 }
 
+impl Queries {
+    /// Whether device attributes of any kind have arrived.
+    pub fn any_answered(self) -> bool {
+        self.have_da || self.have_da2 || self.have_xda
+    }
+
+    /// Stops waiting for device attributes of every kind.
+    pub fn answer_all(&mut self) {
+        self.have_da = true;
+        self.have_da2 = true;
+        self.have_xda = true;
+    }
+}
+
 /// A mouse report: where and which buttons, and the same for the report
 /// before it.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -214,6 +228,19 @@ fn scan_pair(text: &[u8]) -> Option<(u32, u32)> {
     Some((first, second))
 }
 
+/// The foreground flag and the text of a complete colour answer at
+/// the start of `buf`, for a caller that has such an answer from
+/// somewhere else than a terminal's input.
+pub fn colour_answer(buf: &[u8]) -> Option<(bool, Vec<u8>)> {
+    if buf.is_empty() {
+        return None;
+    }
+    match KeyParser::colours(buf) {
+        Seen::Yes(Answer::Colour { foreground, text }, _) => Some((foreground, text)),
+        _ => None,
+    }
+}
+
 impl KeyParser {
     /// A parser without keys.
     pub fn new() -> Self {
@@ -223,11 +250,6 @@ impl KeyParser {
     /// Replaces the terminal's keys.
     pub fn set_table(&mut self, table: KeyTable) {
         self.table = table;
-    }
-
-    /// The terminal's keys.
-    pub fn table(&self) -> &KeyTable {
-        &self.table
     }
 
     /// Says what stands at the start of `buf`, which is not empty.
@@ -864,10 +886,12 @@ impl KeyParser {
         let Some(index) = index.filter(|index| (0..=255).contains(index)) else {
             return Seen::No;
         };
+        // C's string ends at a NUL byte.
+        let text = &text[digits + 1..];
         Seen::Yes(
             Answer::Palette {
                 index,
-                text: text[digits + 1..].to_vec(),
+                text: text.split(|&b| b == 0).next().unwrap_or_default().to_vec(),
             },
             size,
         )

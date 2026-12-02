@@ -1898,18 +1898,10 @@ bitflags::bitflags! {
         const TTY_NOBLOCK = 0x8;
         const TTY_STARTED = 0x10;
         const TTY_OPENED = 0x20;
-        const TTY_OSC52QUERY = 0x40;
         const TTY_BLOCK = 0x80;
-        const TTY_HAVEDA = 0x100; // Primary DA.
-        const TTY_HAVEXDA = 0x200;
         const TTY_SYNCING = 0x400;
-        const TTY_HAVEDA2 = 0x800; // Secondary DA.
     }
 }
-const TTY_ALL_REQUEST_FLAGS: tty_flags = tty_flags::TTY_HAVEDA
-    .union(tty_flags::TTY_HAVEDA2)
-    .union(tty_flags::TTY_HAVEXDA);
-
 /// Client terminal.
 struct tty {
     client: *mut client,
@@ -1944,9 +1936,6 @@ struct tty {
     /// The terminal's description, while the tty is open.
     term: Option<Box<tty_term_::Term>>,
 
-    mouse_last_x: u32,
-    mouse_last_y: u32,
-    mouse_last_b: u32,
     mouse_drag_flag: i32,
     mouse_drag_update: Option<unsafe fn(*mut client, *mut mouse_event)>,
     mouse_drag_release: Option<unsafe fn(*mut client, *mut mouse_event)>,
@@ -1955,6 +1944,9 @@ struct tty {
     /// The parser of what the terminal sends. It has the keys the
     /// terminal can send while the tty is open.
     key_parser: tty_keys::parser::KeyParser,
+    /// Which answers of the terminal have arrived and which are waited
+    /// for. These were bits of the flags.
+    queries: tty_keys::parser::Queries,
 }
 
 /// Argument value (tagged union as Rust enum).
