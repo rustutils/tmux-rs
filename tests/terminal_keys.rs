@@ -1,0 +1,628 @@
+//! What a terminal sends, against tmux 3.8: keys, mouse reports, paste
+//! markers and the terminal's answers to tmux's questions.
+//!
+//! `outcome` attaches a client on a PTY, which the test then is the
+//! terminal of. The pane's program switches its own terminal to raw
+//! mode, turns on the modes a case asks for and stores every byte it
+//! receives. The test writes bytes to the client's PTY in steps, with
+//! pauses and commands between them. The outcome is what the pane's
+//! program received and a list of client formats (features, terminal
+//! type, flags, size). `like_3_8` wants the same outcome from
+//! /usr/bin/tmux and from this build.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use super::harness::{self, PtyClient, TmuxTestHarness};
+
+const T: Duration = Duration::from_secs(5);
+
+/// One thing a case does after the client has attached.
+#[derive(Clone, Copy, Debug)]
+enum Step<'a> {
+    /// The terminal sends these bytes.
+    Send(&'a [u8]),
+    /// Nothing happens for so many milliseconds.
+    Pause(u64),
+    /// A tmux command runs.
+    Run(&'a [&'a str]),
+}
+use Step::{Pause, Run, Send};
+
+/// A case: a server set up with commands, a terminal, a pane whose
+/// program first writes `modes`, and the steps.
+#[derive(Clone, Copy, Debug)]
+struct Case<'a> {
+    term: &'a str,
+    setup: &'a [&'a [&'a str]],
+    modes: &'a [u8],
+    steps: &'a [Step<'a>],
+}
+
+/// A case on xterm-256color with nothing set up.
+const PLAIN: Case<'static> = Case {
+    term: "xterm-256color",
+    setup: &[],
+    modes: b"",
+    steps: &[],
+};
+
+/// The answers of a VT220 without extras to the three questions tmux
+/// asks at attach. With them answered tmux has nothing open, and waits
+/// only escape-time after an escape.
+const ANSWERS: &[u8] = b"\x1b[?62;1c\x1b[>1;10;0c\x1bP>|test 1.0\x1b\\";
+
+/// The formats of the client an outcome holds.
+const FORMATS: &str = "features=#{client_termfeatures} type=#{client_termtype} flags=#{client_flags} \
+                       size=#{client_width}x#{client_height} cell=#{client_cell_width}x#{client_cell_height}";
+
+/// What a case left behind.
+#[derive(Debug, Eq, PartialEq)]
+struct Outcome {
+    /// The bytes the pane's program received.
+    pane: String,
+    /// The formats in `FORMATS`.
+    client: String,
+}
+
+/// Runs a case on a server and client started from `bin`.
+fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (out, modes) = (dir.path().join("out"), dir.path().join("modes"));
+    std::fs::write(&modes, case.modes).expect("write modes");
+    let command = format!(
+        "sh -c 'stty raw -echo; cat {}; exec dd bs=1 of={} 2>/dev/null'",
+        modes.display(),
+        out.display()
+    );
+
+    let mut h = TmuxTestHarness::with_bin(bin);
+    h.new_session()
+        .args(["-n", "main", "-x", "80", "-y", "24", &command])
+        .run()
+        .assert_success();
+    h.wait_ready(T);
+    for args in [
+        &["set", "-g", "automatic-rename", "off"][..],
+        &["set", "-g", "status", "off"],
+        // Short, so that a case with an escape does not take long. A
+        // case that tests the delay sets its own.
+        &["set", "-s", "escape-time", "50"],
+    ]
+    .iter()
+    .chain(case.setup)
+    {
+        h.cmd().args(*args).run().assert_success();
+    }
+
+    let (mut client, _) =
+        PtyClient::spawn_bin(&h, bin, &["attach"], 80, 24, &[("TERM", case.term)]);
+    let start = Instant::now();
+    while h.query("#{session_attached}") != "1" {
+        assert!(
+            client.is_alive() && start.elapsed() < T,
+            "the client does not attach"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // The pane's program has set its modes when the file exists.
+    while !out.exists() {
+        assert!(start.elapsed() < T, "the pane's program does not start");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+
+    for step in case.steps {
+        match step {
+            Send(bytes) => client.write(bytes),
+            Pause(ms) => std::thread::sleep(Duration::from_millis(*ms)),
+            Run(args) => h.cmd().args(*args).run().assert_success(),
+        }
+        // Keep the terminal's side of the PTY from filling up.
+        client.read_raw();
+    }
+
+    // Done when nothing more arrives for long enough that every timer
+    // has fired (an escape waits up to 500 ms).
+    let mut got = std::fs::read(&out).unwrap_or_default();
+    let mut last = Instant::now();
+    while last.elapsed() < Duration::from_millis(800) {
+        std::thread::sleep(Duration::from_millis(20));
+        client.read_raw();
+        let now = std::fs::read(&out).unwrap_or_default();
+        if now != got {
+            got = now;
+            last = Instant::now();
+        }
+    }
+    let client_formats = h
+        .cmd()
+        .args(["list-clients", "-F", FORMATS])
+        .run()
+        .stdout_trimmed();
+    h.kill_server();
+    Outcome {
+        pane: got.escape_ascii().to_string(),
+        client: client_formats,
+    }
+}
+
+/// Wants the same outcome from tmux 3.8 and from this build, and
+/// returns it.
+fn like_3_8(case: &Case<'_>) -> Outcome {
+    let want = outcome(Path::new("/usr/bin/tmux"), case);
+    let got = outcome(&harness::server_bin(), case);
+    assert!(want == got, "differs\n3.8:  {want:?}\nthis: {got:?}");
+    want
+}
+
+/// Sends `input` in one piece after the terminal's answers.
+fn keys_like_3_8(case: Case<'_>, input: &[u8]) -> Outcome {
+    like_3_8(&Case {
+        steps: &[Send(ANSWERS), Pause(300), Send(input)],
+        ..case
+    })
+}
+
+/// The net itself: the 3.8 server ran and the pane got the keys.
+#[test]
+fn the_net_sees_keys() {
+    let got = keys_like_3_8(PLAIN, b"abc");
+    assert_eq!(got.pane, "abc");
+    assert!(got.client.contains("type=test 1.0"), "{got:?}");
+}
+
+#[test]
+fn printable_and_control_bytes_like_3_8() {
+    keys_like_3_8(PLAIN, b"a Z~!\x01\x02\x1a\x1c\x1d\x1e\x1f\t\r\n\x00");
+}
+
+#[test]
+fn backspace_and_delete_like_3_8() {
+    keys_like_3_8(PLAIN, b"x\x7fy\x08z");
+}
+
+#[test]
+fn meta_keys_like_3_8() {
+    keys_like_3_8(PLAIN, b"\x1ba\x1bZ\x1b\x01\x1b\x7f\x1b\x1ba\x1b ");
+}
+
+#[test]
+fn an_escape_alone_like_3_8() {
+    like_3_8(&Case {
+        steps: &[
+            Send(ANSWERS),
+            Pause(300),
+            Send(b"\x1b"),
+            Pause(300),
+            Send(b"a"),
+        ],
+        ..PLAIN
+    });
+}
+
+/// Cursor and function keys, to a pane in its normal modes and to one
+/// with application cursor keys and keypad.
+#[test]
+fn cursor_and_function_keys_like_3_8() {
+    let input = b"\x1b[A\x1b[B\x1b[C\x1b[D\x1bOA\x1bOD\x1b[H\x1b[F\x1b[1~\x1b[4~\x1b[2~\x1b[3~\x1b[5~\x1b[6~\x1bOP\x1bOS\x1b[15~\x1b[24~\x1b[Z";
+    keys_like_3_8(PLAIN, input);
+    keys_like_3_8(
+        Case {
+            modes: b"\x1b[?1h\x1b=",
+            ..PLAIN
+        },
+        input,
+    );
+}
+
+#[test]
+fn keys_with_xterm_modifiers_like_3_8() {
+    let input = b"\x1b[1;2A\x1b[1;3B\x1b[1;5C\x1b[1;6D\x1b[1;7H\x1b[1;8F\x1b[3;5~\x1b[5;3~\x1b[15;2~\x1b[1;5P\x1b\x1b[1;3D";
+    keys_like_3_8(PLAIN, input);
+    keys_like_3_8(
+        Case {
+            modes: b"\x1b[?1h",
+            ..PLAIN
+        },
+        input,
+    );
+}
+
+#[test]
+fn utf8_keys_like_3_8() {
+    keys_like_3_8(
+        PLAIN,
+        "\u{e9}\u{65e5}\u{1f600}\u{1b}\u{e9}e\u{301}".as_bytes(),
+    );
+}
+
+#[test]
+#[ignore = "crashes: a key that is an invalid byte"]
+fn invalid_utf8_like_3_8() {
+    keys_like_3_8(PLAIN, b"a\xffb\xc3(c\xe6\x97d\x80e");
+}
+
+/// A character whose bytes arrive in two parts, and one that never
+/// ends.
+#[test]
+#[ignore = "crashes: a key that is an invalid byte"]
+fn utf8_in_parts_like_3_8() {
+    like_3_8(&Case {
+        steps: &[
+            Send(ANSWERS),
+            Pause(300),
+            Send(b"\xe6\x97"),
+            Pause(10),
+            Send(b"\xa5x"),
+            Pause(300),
+            Send(b"\xe6\x97"),
+            Pause(300),
+            Send(b"y"),
+        ],
+        ..PLAIN
+    });
+}
+
+/// A key cut at every place, sent within the escape time and after it.
+#[test]
+fn a_key_in_parts_like_3_8() {
+    let key = b"\x1b[1;5D";
+    for cut in 1..key.len() {
+        for pause in [5, 300] {
+            like_3_8(&Case {
+                steps: &[
+                    Send(ANSWERS),
+                    Pause(300),
+                    Send(&key[..cut]),
+                    Pause(pause),
+                    Send(&key[cut..]),
+                ],
+                ..PLAIN
+            });
+        }
+    }
+}
+
+const EXTENDED: &[&[&str]] = &[&["set", "-s", "extended-keys", "always"]];
+const EXTENDED_CSI_U: &[&[&str]] = &[
+    &["set", "-s", "extended-keys", "always"],
+    &["set", "-s", "extended-keys-format", "csi-u"],
+];
+
+/// Extended keys in both forms a terminal sends, passed on to a pane in
+/// both forms tmux writes.
+#[test]
+#[ignore = "extended keys are not recognised"]
+fn extended_keys_like_3_8() {
+    let input = b"\x1b[27;5;97~\x1b[27;2;65~\x1b[27;6;97~\x1b[27;3;120~\x1b[27;5;9~\x1b[27;2;9~\x1b[27;5;13~\x1b[27;5;127~\x1b[27;2;233~\x1b[27;5;233~\
+                  \x1b[97;5u\x1b[65;2u\x1b[97;6u\x1b[120;3u\x1b[9;5u\x1b[9;2u\x1b[13;5u\x1b[127;5u\x1b[233;2u\x1b[233;5u\x1b[32;5u\x1b[27;5u\x1b[97;9u\x1b[97;1u";
+    for setup in [EXTENDED, EXTENDED_CSI_U] {
+        keys_like_3_8(Case { setup, ..PLAIN }, input);
+        keys_like_3_8(
+            Case {
+                setup,
+                modes: b"\x1b[>4;2m",
+                ..PLAIN
+            },
+            input,
+        );
+    }
+    keys_like_3_8(PLAIN, input);
+}
+
+#[test]
+#[ignore = "extended keys are not recognised"]
+fn malformed_extended_keys_like_3_8() {
+    keys_like_3_8(
+        Case {
+            setup: EXTENDED,
+            ..PLAIN
+        },
+        b"\x1b[27;5~a\x1b[97u b\x1b[27;;97~c\x1b[97;5;3u d\x1b[4294967296;5u e\x1b[1114112;5u f",
+    );
+}
+
+/// Paste markers, to a pane with bracketed paste and to one without.
+#[test]
+fn bracketed_paste_like_3_8() {
+    let input = b"a\x1b[200~one\x1b[A\x01\xc3\xa9\rtwo\x1b[201~b\x1b[201~c";
+    keys_like_3_8(PLAIN, input);
+    keys_like_3_8(
+        Case {
+            modes: b"\x1b[?2004h",
+            ..PLAIN
+        },
+        input,
+    );
+}
+
+#[test]
+#[ignore = "3.8 waits longer for the rest of a paste end"]
+fn paste_end_in_parts_like_3_8() {
+    like_3_8(&Case {
+        modes: b"\x1b[?2004h",
+        steps: &[
+            Send(ANSWERS),
+            Pause(300),
+            Send(b"\x1b[200~text\x1b[20"),
+            Pause(200),
+            Send(b"1~after"),
+        ],
+        ..PLAIN
+    });
+}
+
+const MOUSE: &[&[&str]] = &[&["set", "-g", "mouse", "on"]];
+
+/// Mouse reports in both forms, passed on to a pane that asked for the
+/// mouse in the SGR form and in the old one.
+#[test]
+#[ignore = "3.8 passes a move without a button on to a pane in the any mode"]
+fn mouse_reports_like_3_8() {
+    let input = b"\x1b[<0;5;3M\x1b[<0;5;3m\x1b[<2;80;24M\x1b[<2;80;24m\x1b[<32;6;4M\x1b[<64;1;1M\x1b[<65;1;1M\x1b[<4;2;2M\x1b[<8;2;2M\x1b[<16;2;2M\
+                  \x1b[M !!\x1b[M#!!\x1b[M`!!\x1b[Ma!!";
+    for modes in [
+        &b"\x1b[?1000h\x1b[?1006h"[..],
+        b"\x1b[?1003h",
+        b"\x1b[?1002h\x1b[?1006h",
+    ] {
+        keys_like_3_8(
+            Case {
+                setup: MOUSE,
+                modes,
+                ..PLAIN
+            },
+            input,
+        );
+    }
+}
+
+#[test]
+#[ignore = "crashes: a mouse report with a number that is too long"]
+fn malformed_mouse_reports_like_3_8() {
+    keys_like_3_8(
+        Case { setup: MOUSE, modes: b"\x1b[?1000h\x1b[?1006h", ..PLAIN },
+        b"\x1b[<0;0;3Ma\x1b[<0;5;0Mb\x1b[<64;1;1mc\x1b[<x;1;1Md\x1b[<0;5Me\x1b[M\x1f!!f\x1b[M !\x1fg\x1b[<99999999999;1;1Mh",
+    );
+}
+
+#[test]
+fn a_mouse_report_in_parts_like_3_8() {
+    like_3_8(&Case {
+        setup: MOUSE,
+        modes: b"\x1b[?1000h\x1b[?1006h",
+        steps: &[
+            Send(ANSWERS),
+            Pause(300),
+            Send(b"\x1b[<0;5"),
+            Pause(5),
+            Send(b";3M\x1b[M "),
+            Pause(300),
+            Send(b"!!"),
+        ],
+        ..PLAIN
+    });
+}
+
+/// Focus reports change the client's flags and reach a pane that asked.
+#[test]
+#[ignore = "a focus report reaches a pane that 3.8 does not tell"]
+fn focus_reports_like_3_8() {
+    let case = Case {
+        setup: &[&["set", "-g", "focus-events", "on"]],
+        modes: b"\x1b[?1004h",
+        ..PLAIN
+    };
+    keys_like_3_8(case, b"\x1b[Oa");
+    keys_like_3_8(case, b"\x1b[O\x1b[Ib");
+}
+
+/// A user key, bound to a command that sends other keys.
+#[test]
+fn user_keys_like_3_8() {
+    keys_like_3_8(
+        Case {
+            setup: &[
+                &["set", "-s", "user-keys[0]", "\x1b[5;30012~"],
+                &["set", "-s", "user-keys[3]", "\x1bXY"],
+                &["bind", "-n", "User0", "send-keys", "-l", "<user0>"],
+                &["bind", "-n", "User3", "send-keys", "-l", "<user3>"],
+            ],
+            ..PLAIN
+        },
+        b"a\x1b[5;30012~b\x1bXYc\x1bXZd",
+    );
+}
+
+/// A user key set while the client is attached is a key at once.
+#[test]
+fn a_user_key_set_later_like_3_8() {
+    like_3_8(&Case {
+        setup: &[&["bind", "-n", "User1", "send-keys", "-l", "<user1>"]],
+        steps: &[
+            Send(ANSWERS),
+            Pause(300),
+            Send(b"a\x1bXYb"),
+            Pause(300),
+            Run(&["set", "-s", "user-keys[1]", "\x1bXY"]),
+            Send(b"c\x1bXYd"),
+        ],
+        ..PLAIN
+    });
+}
+
+/// Sends `answers` at attach and wants the same client from both.
+fn answers_like_3_8(term: &str, answers: &[u8]) -> Outcome {
+    like_3_8(&Case {
+        term,
+        steps: &[Send(answers), Pause(300), Send(b"k")],
+        ..PLAIN
+    })
+}
+
+#[test]
+#[ignore = "3.8 takes only device attributes that are numbers"]
+fn device_attributes_add_features_like_3_8() {
+    let got = answers_like_3_8("xterm-256color", b"\x1b[?64;4;21;28c");
+    assert!(
+        got.client.contains("sixel") || !cfg!(feature = "sixel"),
+        "{got:?}"
+    );
+    answers_like_3_8("xterm-256color", b"\x1b[?62;21c");
+    answers_like_3_8("xterm-256color", b"\x1b[?1;2c");
+    answers_like_3_8("xterm-256color", b"\x1b[?65;x;21;;28c");
+    answers_like_3_8("screen", b"\x1b[?63;28c");
+}
+
+#[test]
+fn secondary_device_attributes_name_a_terminal_like_3_8() {
+    for answer in [
+        &b"\x1b[>77;30600;0c"[..],
+        b"\x1b[>84;0;0c",
+        b"\x1b[>85;95;0c",
+        b"\x1b[>1;10;0c",
+        b"\x1b[>c",
+    ] {
+        answers_like_3_8("xterm-256color", answer);
+    }
+}
+
+#[test]
+fn extended_device_attributes_name_a_terminal_like_3_8() {
+    for answer in [
+        &b"\x1bP>|iTerm2 3.4.19\x1b\\"[..],
+        b"\x1bP>|tmux 3.4\x1b\\",
+        b"\x1bP>|XTerm(370)\x1b\\",
+        b"\x1bP>|mintty 3.6.1\x1b\\",
+        b"\x1bP>|unknown 1\x1b\\",
+        b"\x1bP>|\x1b\\",
+    ] {
+        answers_like_3_8("xterm-256color", answer);
+    }
+}
+
+/// Answers nobody asked for twice: the second of each kind is keys.
+#[test]
+fn a_second_answer_is_keys_like_3_8() {
+    like_3_8(&Case {
+        steps: &[
+            Send(ANSWERS),
+            Pause(300),
+            Send(ANSWERS),
+            Pause(300),
+            Send(b"k"),
+        ],
+        ..PLAIN
+    });
+}
+
+#[test]
+fn answers_in_parts_like_3_8() {
+    like_3_8(&Case {
+        steps: &[
+            Send(b"\x1b[?64;2"),
+            Pause(20),
+            Send(b"1c\x1b[>84;"),
+            Pause(700),
+            Send(b"0;0c\x1bP>|tm"),
+            Pause(20),
+            Send(b"ux 3.4\x1b"),
+            Pause(20),
+            Send(b"\\k"),
+        ],
+        ..PLAIN
+    });
+}
+
+/// Colour, palette and clipboard answers that no pane asked for are
+/// taken and dropped, whole or cut short.
+#[test]
+fn unasked_colour_answers_like_3_8() {
+    keys_like_3_8(
+        PLAIN,
+        b"a\x1b]10;rgb:ffff/ffff/ffff\x1b\\b\x1b]11;rgb:0000/0000/0000\x07c\x1b]4;1;rgb:8080/0000/0000\x1b\\d\x1b]52;c;aGVsbG8=\x07e\x1b]52;;\x1b\\f\x1b]4;\x07g\x1b]10;bogus\x07h",
+    );
+}
+
+#[test]
+fn a_colour_answer_that_never_ends_like_3_8() {
+    like_3_8(&Case {
+        steps: &[
+            Send(ANSWERS),
+            Pause(300),
+            Send(b"a\x1b]11;rgb:00"),
+            Pause(900),
+            Send(b"b"),
+        ],
+        ..PLAIN
+    });
+}
+
+/// A pane's program asks for a palette colour and the clipboard. The
+/// test is the terminal and answers.
+#[test]
+fn a_pane_gets_the_terminals_answers_like_3_8() {
+    like_3_8(&Case {
+        setup: &[&["set", "-s", "get-clipboard", "request"]],
+        modes: b"\x1b]4;5;?\x1b\\\x1b]52;c;?\x1b\\",
+        steps: &[
+            Send(ANSWERS),
+            Pause(300),
+            Send(b"\x1b]4;5;rgb:1111/2222/3333\x1b\\"),
+            Pause(100),
+            Send(b"\x1b]52;c;aGVsbG8=\x1b\\"),
+            Pause(100),
+            Send(b"k"),
+        ],
+        ..PLAIN
+    });
+}
+
+/// With escape-time 0 a key still arrives whole, and a lone escape at
+/// once.
+#[test]
+fn escape_time_zero_like_3_8() {
+    like_3_8(&Case {
+        setup: &[&["set", "-s", "escape-time", "0"]],
+        steps: &[
+            Send(ANSWERS),
+            Pause(300),
+            Send(b"\x1b[A\x1b"),
+            Pause(100),
+            Send(b"[B"),
+        ],
+        ..PLAIN
+    });
+}
+
+/// A terminal without the keys of xterm: only what its terminfo entry
+/// has is a key.
+#[test]
+fn keys_of_other_terminals_like_3_8() {
+    let input = b"\x1b[A\x1bOA\x1b[1~\x1b[H\x1b[1;5C\x1b[11~\x1bOP\x1b[[A\x7f\x08";
+    for term in ["vt100", "linux", "screen", "rxvt", "ansi"] {
+        keys_like_3_8(Case { term, ..PLAIN }, input);
+    }
+}
+
+/// Keys as bindings see them: each binding sends its own name.
+#[test]
+fn keys_bound_in_a_table_like_3_8() {
+    keys_like_3_8(
+        Case {
+            setup: &[
+                &["bind", "-n", "C-Left", "send-keys", "-l", "<C-Left>"],
+                &["bind", "-n", "M-x", "send-keys", "-l", "<M-x>"],
+                &["bind", "-n", "S-F5", "send-keys", "-l", "<S-F5>"],
+                &["bind", "-n", "BSpace", "send-keys", "-l", "<BSpace>"],
+                &["bind", "-n", "M-BSpace", "send-keys", "-l", "<M-BSpace>"],
+                &["bind", "-n", "C-Space", "send-keys", "-l", "<C-Space>"],
+                &["bind", "-n", "BTab", "send-keys", "-l", "<BTab>"],
+                &["bind", "-n", "Escape", "send-keys", "-l", "<Escape>"],
+            ],
+            ..PLAIN
+        },
+        b"\x1b[1;5D\x1bx\x1b[15;2~\x7f\x1b\x7f\x00\x1b[Z\x08",
+    );
+}
