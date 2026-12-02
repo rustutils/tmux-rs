@@ -2780,8 +2780,7 @@ pub(crate) mod tests {
         (st.cx, st.cy) = (0, 5);
         // Columns 0 to 9 without 3 to 5.
         let mut visible = VisibleRanges::new();
-        visible.set_whole(0, 10);
-        visible.cut_overlay((3, 5, 3, 1), 5);
+        visible.set_around_overlay((3, 5, 3, 1), 0, 5, 10);
         assert_eq!(
             written(&mut st, &term, |o| o.clear_line(d, 5, 0, 10, 8, Some(&visible))),
             "   ^[[3C    "

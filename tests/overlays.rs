@@ -1073,6 +1073,23 @@ fn a_popup_while_the_client_shrinks_like_3_8() {
     });
 }
 
+/// The third button on a popup's top or left border, and outside it:
+/// 3.8 has no popup menu any more, so nothing opens.
+#[test]
+fn the_third_button_on_a_popup_like_3_8() {
+    let mouse = &[&["set", "-g", "mouse", "on"][..]];
+    // Only the press: a menu that opened would close again on the
+    // release, which is on its border.
+    for at in ["\x1b[<2;10;4M", "\x1b[<2;5;6M", "\x1b[<2;40;2M"] {
+        let got = like_3_8(Case {
+            setup: mouse,
+            steps: &[Open(POPUP), Type(at), Pause(700)],
+            ..PLAIN
+        });
+        assert!(got.screen.iter().all(|l| !l.contains("Close")), "{got:?}");
+    }
+}
+
 /// A popup is moved by its border with the first button, and made
 /// larger by its corner with the third.
 #[test]

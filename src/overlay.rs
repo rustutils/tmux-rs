@@ -103,35 +103,22 @@ pub(crate) unsafe fn overlay_cut(c: *mut client) -> Option<OverlayCut> {
     }
 }
 
-/// What lies over the lines of popup `pd` itself: its menu, if one is
-/// open. A popup does not cut its own lines.
-///
-/// # Safety
-/// `pd` must be a valid popup.
-pub(crate) unsafe fn popup_own_cut(pd: *mut popup_data) -> Option<OverlayCut> {
-    unsafe { NonNull::new((*pd).md).map(OverlayCut::Menu) }
-}
-
 /// Something that cuts what is drawn under it, as an [`Overlay`] for
 /// the terminal writer. It is made for one drawing step and must not be
 /// kept across a call that may close what it points to.
 #[derive(Clone, Copy)]
 pub(crate) enum OverlayCut {
-    /// A popup and the menu it may have open.
+    /// A popup.
     Popup(NonNull<popup_data>),
-    /// A popup's menu, over the popup's own lines.
-    Menu(NonNull<menu_data>),
 }
 
 impl Overlay for OverlayCut {
     fn visible(&self, px: u32, py: u32, nx: u32, r: &mut VisibleRanges) {
         // SAFETY: a cut is made for one drawing step, while the popup
-        // or menu is open, and the checks read only their place and
-        // size.
+        // is open, and the check reads only its place and size.
         unsafe {
             match *self {
                 Self::Popup(pd) => popup_check_cb(pd.as_ptr(), px, py, nx, r),
-                Self::Menu(md) => menu_check_cb(md.as_ptr(), px, py, nx, r),
             }
         }
     }

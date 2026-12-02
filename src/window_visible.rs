@@ -175,20 +175,6 @@ impl VisibleRanges {
         });
     }
 
-    /// Takes what an overlay of `sx` by `sy` at `x`, `y` covers on row
-    /// `py` out of the ranges, for an overlay on top of another (a menu
-    /// that a popup opened).
-    pub fn cut_overlay(&mut self, overlay: (u32, u32, u32, u32), py: u32) {
-        let mut out = VisibleRanges::new();
-        let mut part = VisibleRanges::new();
-        for range in self.iter() {
-            part.set_around_overlay(overlay, range.px, py, range.nx);
-            for range in part.iter() {
-                out.push(range);
-            }
-        }
-        *self = out;
-    }
 }
 
 /// A pane as the visible ranges see it: where it is in its window and
@@ -699,18 +685,6 @@ mod tests {
         w.visible_ranges(Some(0), 0, 0, 80, &mut a);
         assert_eq!(a.iter().collect::<Vec<_>>(), [VisibleRange { px: 0, nx: 80 }]);
         assert_ne!(a, b);
-    }
-
-    #[test]
-    fn an_overlay_on_an_overlay_cuts_what_the_first_left() {
-        let mut r = VisibleRanges::new();
-        r.set_around_overlay((20, 5, 30, 8), 0, 6, 80);
-        r.cut_overlay((45, 4, 20, 4), 6);
-        assert_eq!(r.iter().map(|r| (r.px, r.nx)).collect::<Vec<_>>(), [(0, 20), (65, 15)]);
-        // On a row the second does not reach nothing changes.
-        r.set_around_overlay((20, 5, 30, 8), 0, 10, 80);
-        r.cut_overlay((45, 4, 20, 4), 10);
-        assert_eq!(r.iter().map(|r| (r.px, r.nx)).collect::<Vec<_>>(), [(0, 20), (50, 30)]);
     }
 
     #[test]

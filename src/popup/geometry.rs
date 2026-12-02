@@ -161,19 +161,6 @@ impl PopupGeometry {
         self.py = if self.ppy + self.sy > tsy { tsy - self.sy } else { self.ppy };
     }
 
-    /// Fills a client of `tsx` by `tsy`, for now (the menu's Fill
-    /// Space). The wanted place and size stay.
-    pub fn fill(&mut self, tsx: u32, tsy: u32) {
-        (self.px, self.py, self.sx, self.sy) = (0, 0, tsx, tsy);
-    }
-
-    /// Moves to the middle of a client of `tsx` by `tsy`, for now (the
-    /// menu's Centre).
-    pub fn centre(&mut self, tsx: u32, tsy: u32) {
-        self.px = tsx / 2 - self.sx / 2;
-        self.py = tsy / 2 - self.sy / 2;
-    }
-
     /// Starts a drag of kind `d`, holding the popup where the mouse was
     /// last (`lx`, `ly`). The last place may be off the popup, then the
     /// offset wraps as in C.
@@ -268,17 +255,6 @@ mod tests {
         assert_eq!(g.rect(), (0, 0, 15, 6));
         g.fit(80, 24);
         assert_eq!(g.rect(), (30, 10, 20, 8));
-    }
-
-    #[test]
-    fn fill_and_centre_do_not_change_what_is_wanted() {
-        let mut g = PopupGeometry::new(1, 1, 10, 4, true);
-        g.fill(80, 24);
-        assert_eq!(g.rect(), (0, 0, 80, 24));
-        g.fit(80, 24);
-        assert_eq!(g.rect(), (1, 1, 10, 4));
-        g.centre(80, 24);
-        assert_eq!(g.rect(), (35, 10, 10, 4));
     }
 
     #[test]

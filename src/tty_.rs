@@ -1047,12 +1047,10 @@ pub(crate) unsafe fn tty_write(
         );
         let style = tty_out_style(&raw const defaults, palette, s.hyperlinks.unwrap_or(null_mut()));
         tty_each_shown(target, geo, pos, invisible, |c, ctx| {
-            // A popup is drawn under only its own menu, anything else
-            // under what lies over the client.
+            // Nothing lies over a popup, anything else is drawn under
+            // what lies over the client.
             let overlay = match target {
-                WriteTarget::Popup(cid) => {
-                    crate::overlay::client_popup(cid).and_then(|pd| crate::overlay::popup_own_cut(pd))
-                }
+                WriteTarget::Popup(_) => None,
                 _ => overlay_cut(c),
             };
             let draw = Draw {

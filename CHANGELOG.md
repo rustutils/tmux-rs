@@ -4,6 +4,9 @@
 
 ### Compatibility with tmux 3.8
 
+- A popup has no menu any more, as in tmux 3.8: the right mouse button on
+  its top or left border, or outside it, does nothing. The menu offered
+  Close, Paste, Fill Space, Centre and To Horizontal or Vertical Pane.
 - What a terminal sends while its client has no session (in the moment
   between the end of its session and its exit) is dropped, as in 3.8. A focus
   report in that moment could stop the server.

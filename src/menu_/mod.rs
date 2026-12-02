@@ -193,19 +193,6 @@ pub unsafe fn menu_mode_cb(md: *mut menu_data, cx: *mut u32, cy: *mut u32) -> *m
     }
 }
 
-/// The parts of `nx` cells from `px` on row `py` that the menu leaves
-/// visible (`menu_check_cb`).
-///
-/// # Safety
-/// `md` must be a valid menu.
-pub unsafe fn menu_check_cb(md: *mut menu_data, px: u32, py: u32, nx: u32, r: &mut VisibleRanges) {
-    unsafe {
-        let st = &(*md).state;
-        let (sx, sy) = st.size();
-        r.set_around_overlay((st.px, st.py, sx, sy), px, py, nx);
-    }
-}
-
 /// Draws the menu on client `c` (`menu_draw_cb`). Nothing lies over a
 /// menu, so it is drawn whole.
 ///

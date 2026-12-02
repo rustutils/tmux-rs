@@ -316,29 +316,6 @@ pub unsafe fn job_run(
     }
 }
 
-/// Lets go of job `id` without killing it: its pid and tty go to the
-/// caller, which also gets its descriptor (`job_transfer`).
-pub unsafe fn job_transfer(id: JobId, pid: *mut pid_t, tty: *mut u8, ttylen: usize) -> c_int {
-    unsafe {
-        let Some(mut job) = job_take(id) else {
-            return -1;
-        };
-        log_debug!("transfer job {}: {}", id.0, String::from_utf8_lossy(&job.info.cmd));
-        if !pid.is_null() {
-            *pid = job.info.pid;
-        }
-        if !tty.is_null() {
-            strlcpy(tty, job.tty.as_mut_ptr(), ttylen);
-        }
-        if let Some(freecb) = job.freecb
-            && !job.data.is_null()
-        {
-            freecb(job.data);
-        }
-        job.info.fd
-    }
-}
-
 /// Frees job `id`: its owner's data, the process (SIGTERM) and the
 /// descriptor. A job already gone is ignored.
 pub unsafe fn job_free(id: JobId) {
