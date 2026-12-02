@@ -1046,7 +1046,6 @@ fn a_popup_while_the_client_shrinks_like_3_8() {
 /// A popup is moved by its border with the first button, and made
 /// larger by its corner with the third.
 #[test]
-#[ignore = "a fault of ours, fixed in the next commit"]
 fn dragging_a_popup_like_3_8() {
     let mouse = &[&["set", "-g", "mouse", "on"][..]];
     // The popup's top border is row 3 (from 0), its left border column

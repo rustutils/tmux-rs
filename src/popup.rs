@@ -518,8 +518,11 @@ pub unsafe fn popup_key_cb(c: *mut client, data: *mut c_void, event: *mut key_ev
         let pd = data as *mut popup_data;
         let m = &raw mut (*event).m;
 
-        'menu: {
-            'out: {
+        // C's goto menu runs the menu code and then out's, goto out
+        // only out's. So the inner block is menu: breaking out of it
+        // runs the menu code.
+        'out: {
+            'menu: {
                 #[repr(i32)]
                 #[derive(Copy, Clone, Eq, PartialEq)]
                 enum Border {
@@ -543,7 +546,6 @@ pub unsafe fn popup_key_cb(c: *mut client, data: *mut c_void, event: *mut key_ev
                     }
                     return 0;
                 }
-
                 if KEYC_IS_MOUSE((*event).key) {
                     if (*pd).dragging != dragging_state::Off {
                         popup_handle_drag(c, pd, m);

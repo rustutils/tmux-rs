@@ -122,6 +122,9 @@
 
 ### Fixed
 
+- A popup can be moved by its border with the left mouse button again. A
+  press on the border opened the popup's menu instead, and the right button
+  on the top or left border, which should open it, did nothing.
 - The server no longer stops when a menu is opened with the mouse near the
   top of the window, as the default menu of a pane is with the right button.
 - Typed input and pastes reach a pane faster: a megabyte typed at a client
