@@ -610,12 +610,6 @@ pub unsafe fn tty_raw(tty: *mut tty, mut s: &[u8]) {
     }
 }
 
-#[cfg(debug_assertions)]
-thread_local! {
-    /// While set, bytes for a terminal are kept here and not written.
-    static TTY_CAPTURE: std::cell::RefCell<Option<Vec<u8>>> = const { std::cell::RefCell::new(None) };
-}
-
 /// The sink of a tty's writer: what `tty_add` does with bytes, and the
 /// option the writer asks for.
 struct TtyBuffer {
@@ -691,14 +685,6 @@ pub unsafe fn tty_putcode_i(tty: *mut tty, code: tty_code_code, a: i32) {
     unsafe { tty_out(tty, |o| o.putcode_i(code, a)) }
 }
 
-/// Writes a capability with two numbers.
-///
-/// # Safety
-/// `tty` must be a valid, open tty.
-pub unsafe fn tty_putcode_ii(tty: *mut tty, code: tty_code_code, a: i32, b: i32) {
-    unsafe { tty_out(tty, |o| o.putcode_ii(code, a, b)) }
-}
-
 /// Writes a capability with two strings, nothing when one is NULL.
 ///
 /// # Safety
@@ -715,19 +701,6 @@ pub unsafe fn tty_putcode_ss(tty: *mut tty, code: tty_code_code, a: *const u8, b
 pub unsafe fn tty_add(tty: *mut tty, buf: *const u8, len: usize) {
     unsafe {
         let c = (*tty).client;
-
-        // The comparison of the old cursor move with the new one (debug
-        // builds) takes the bytes of both here.
-        #[cfg(debug_assertions)]
-        if TTY_CAPTURE.with_borrow_mut(|capture| match capture {
-            Some(bytes) => {
-                bytes.extend_from_slice(std::slice::from_raw_parts(buf, len));
-                true
-            }
-            None => false,
-        }) {
-            return;
-        }
 
         if (*tty).flags.intersects(tty_flags::TTY_BLOCK) {
             (*tty).discarded += len;
@@ -2615,195 +2588,7 @@ pub unsafe fn tty_cursor_pane(tty: *mut tty, ctx: *const tty_ctx, cx: u32, cy: u
 /// # Safety
 /// `tty` must be a valid, open tty.
 pub unsafe fn tty_cursor(tty: *mut tty, cx: u32, cy: u32) {
-    unsafe {
-        #[cfg(debug_assertions)]
-        let expected = {
-            let before = (*tty).state;
-            TTY_CAPTURE.with_borrow_mut(|capture| *capture = Some(Vec::new()));
-            tty_cursor_old(tty, cx, cy);
-            let bytes = TTY_CAPTURE.with_borrow_mut(Option::take).unwrap_or_default();
-            let after = (*tty).state;
-            (*tty).state = before;
-            (bytes, after.cx, after.cy)
-        };
-        #[cfg(debug_assertions)]
-        TTY_CAPTURE.with_borrow_mut(|capture| *capture = Some(Vec::new()));
-
-        tty_out(tty, |o| o.cursor(cx, cy));
-
-        #[cfg(debug_assertions)]
-        {
-            let bytes = TTY_CAPTURE.with_borrow_mut(Option::take).unwrap_or_default();
-            assert!(
-                expected == (bytes.clone(), (*tty).state.cx, (*tty).state.cy),
-                "cursor to {cx},{cy}: old {:?} to {},{}, new {:?} to {},{}",
-                expected.0.escape_ascii().to_string(),
-                expected.1,
-                expected.2,
-                bytes.escape_ascii().to_string(),
-                (*tty).state.cx,
-                (*tty).state.cy,
-            );
-            // Captured, not written yet.
-            if !bytes.is_empty() {
-                tty_add(tty, bytes.as_ptr(), bytes.len());
-            }
-        }
-    }
-}
-
-/// The cursor move as it was before the writer, kept for one commit:
-/// debug builds run it on a copy of the state with its bytes captured
-/// and compare both with what the writer does.
-#[cfg(debug_assertions)]
-unsafe fn tty_cursor_old(tty: *mut tty, mut cx: u32, cy: u32) {
-    unsafe {
-        let term = (*tty).term();
-
-        if (*tty).flags.intersects(tty_flags::TTY_BLOCK) {
-            return;
-        }
-
-        let thisx = (*tty).state.cx;
-        let thisy = (*tty).state.cy;
-
-        'out: {
-            'absolute: {
-                // If in the automargin space, and want to be there, do not move.
-                // Otherwise, force the cursor to be in range (and complain).
-                if cx == thisx && cy == thisy && cx == (*tty).state.sx {
-                    return;
-                }
-                if cx > (*tty).state.sx - 1 {
-                    cx = (*tty).state.sx - 1;
-                } // log_debug("%s: x too big %u > %u", __func__, cx, (*tty).state.sx - 1);
-
-                // No change.
-                if cx == thisx && cy == thisy {
-                    return;
-                }
-
-                // Currently at the very end of the line - use absolute movement.
-                if thisx > (*tty).state.sx - 1 {
-                    break 'absolute;
-                }
-
-                // Move to home position (0, 0).
-                if cx == 0 && cy == 0 && tty_term_has(term, tty_code_code::TTYC_HOME) {
-                    tty_putcode(tty, tty_code_code::TTYC_HOME);
-                    break 'out;
-                }
-
-                // Zero on the next line.
-                if cx == 0
-                    && cy == thisy + 1
-                    && thisy != (*tty).state.rlower
-                    && (!tty_use_margin(tty) || (*tty).state.rleft == 0)
-                {
-                    tty_putc(tty, b'\r');
-                    tty_putc(tty, b'\n');
-                    break 'out;
-                }
-
-                // Moving column or row.
-                if cy == thisy {
-                    // Moving column only, row staying the same.
-
-                    // To left edge.
-                    if cx == 0 && (!tty_use_margin(tty) || (*tty).state.rleft == 0) {
-                        tty_putc(tty, b'\r');
-                        break 'out;
-                    }
-
-                    // One to the left.
-                    // TODO underflows on debug rust
-                    if cx == thisx.wrapping_sub(1) && tty_term_has(term, tty_code_code::TTYC_CUB1) {
-                        tty_putcode(tty, tty_code_code::TTYC_CUB1);
-                        break 'out;
-                    }
-
-                    // One to the right.
-                    if cx == thisx + 1 && tty_term_has(term, tty_code_code::TTYC_CUF1) {
-                        tty_putcode(tty, tty_code_code::TTYC_CUF1);
-                        break 'out;
-                    }
-
-                    // Calculate difference.
-                    let change: i32 = thisx as i32 - cx as i32; /* +ve left, -ve right */
-
-                    // Use HPA if change is larger than absolute, otherwise move
-                    // the cursor with CUB/CUF.
-                    if change.unsigned_abs() > cx && tty_term_has(term, tty_code_code::TTYC_HPA) {
-                        tty_putcode_i(tty, tty_code_code::TTYC_HPA, cx as i32);
-                        break 'out;
-                    } else if change > 0
-                        && tty_term_has(term, tty_code_code::TTYC_CUB)
-                        && !tty_use_margin(tty)
-                    {
-                        if change == 2 && tty_term_has(term, tty_code_code::TTYC_CUB1) {
-                            tty_putcode(tty, tty_code_code::TTYC_CUB1);
-                            tty_putcode(tty, tty_code_code::TTYC_CUB1);
-                            break 'out;
-                        }
-                        tty_putcode_i(tty, tty_code_code::TTYC_CUB, change);
-                        break 'out;
-                    } else if change < 0
-                        && tty_term_has(term, tty_code_code::TTYC_CUF)
-                        && !tty_use_margin(tty)
-                    {
-                        tty_putcode_i(tty, tty_code_code::TTYC_CUF, -change);
-                        break 'out;
-                    }
-                } else if cx == thisx {
-                    // Moving row only, column staying the same.
-
-                    // One above.
-                    if thisy != (*tty).state.rupper
-                        && cy + 1 == thisy // note avoids underflow in dev
-                        && tty_term_has(term, tty_code_code::TTYC_CUU1)
-                    {
-                        tty_putcode(tty, tty_code_code::TTYC_CUU1);
-                        break 'out;
-                    }
-
-                    // One below.
-                    if thisy != (*tty).state.rlower
-                        && cy == thisy + 1
-                        && tty_term_has(term, tty_code_code::TTYC_CUD1)
-                    {
-                        tty_putcode(tty, tty_code_code::TTYC_CUD1);
-                        break 'out;
-                    }
-
-                    // Calculate difference.
-                    let change: i32 = thisy as i32 - cy as i32; /* +ve up, -ve down */
-
-                    // Try to use VPA if change is larger than absolute or if this
-                    // change would cross the scroll region, otherwise use CUU/CUD.
-                    if change.unsigned_abs() > cy
-                        || (change < 0 && cy as i32 - change > (*tty).state.rlower as i32)
-                        || (change > 0 && cy as i32 - change < (*tty).state.rupper as i32)
-                    {
-                        if tty_term_has(term, tty_code_code::TTYC_VPA) {
-                            tty_putcode_i(tty, tty_code_code::TTYC_VPA, cy as i32);
-                            break 'out;
-                        }
-                    } else if change > 0 && tty_term_has(term, tty_code_code::TTYC_CUU) {
-                        tty_putcode_i(tty, tty_code_code::TTYC_CUU, change);
-                        break 'out;
-                    } else if change < 0 && tty_term_has(term, tty_code_code::TTYC_CUD) {
-                        tty_putcode_i(tty, tty_code_code::TTYC_CUD, -change);
-                        break 'out;
-                    }
-                }
-            } // absolute:
-
-            // Absolute movement.
-            tty_putcode_ii(tty, tty_code_code::TTYC_CUP, cy as i32, cx as i32);
-        } // out:
-        (*tty).state.cx = cx;
-        (*tty).state.cy = cy;
-    }
+    unsafe { tty_out(tty, |o| o.cursor(cx, cy)) }
 }
 
 
