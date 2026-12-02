@@ -341,7 +341,9 @@ unsafe fn tty_start_timer_fire(cid: ClientId) {
         let tty = &raw mut (*c).tty;
 
         log_debug!("{}: start timer fired", _s((*c).name));
-        if (*tty).queries.any_answered() {
+        // Answers update the features when they arrive. Without any
+        // the features are settled now.
+        if (*tty).queries.none_answered() {
             tty_update_features(tty);
         }
         (*tty).queries.answer_all();
@@ -446,7 +448,6 @@ pub unsafe fn tty_send_requests(tty: *mut tty) {
         }
 
         if (*tty).term().flags.intersects(term_flags::TERM_VT100LIKE) {
-            // TODO I think the original C code has a bug and it should be as follows, double check
             if !(*tty).queries.have_da {
                 tty_puts(tty, c!("\x1b[c"));
             }
@@ -455,6 +456,9 @@ pub unsafe fn tty_send_requests(tty: *mut tty) {
             }
             if !(*tty).queries.have_xda {
                 tty_puts(tty, c!("\x1b[>q"));
+            }
+            if !(*tty).queries.have_sync {
+                tty_puts(tty, c!("\x1b[?2026$p"));
             }
             tty_puts(tty, c!("\x1b]10;?\x1b\\"));
             tty_puts(tty, c!("\x1b]11;?\x1b\\"));

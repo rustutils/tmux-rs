@@ -266,6 +266,13 @@ unsafe fn tty_keys_answer(c: *mut client, answer: Answer) {
                     (*tty).queries.clipboard = false;
                 }
             }
+            Answer::Sync { supported } => {
+                if supported {
+                    tty_parse_client_features(c, "sync", b",");
+                    tty_update_features(tty);
+                }
+                (*tty).queries.have_sync = true;
+            }
             Answer::DeviceAttributes { features } => {
                 for feature in features {
                     tty_parse_client_features(c, feature, b",");

@@ -545,6 +545,27 @@ fn device_attributes_add_features_like_3_8() {
     answers_like_3_8("xterm-256color", b"\x1b[?2027;2$y\x1b[?62;21c");
 }
 
+/// The answer to the question about synchronized output (DECRQM for
+/// mode 2026) adds the sync feature when the terminal has the mode.
+#[test]
+fn a_mode_report_adds_sync_like_3_8() {
+    let got = answers_like_3_8("xterm-256color", b"\x1b[?2026;2$y");
+    assert!(got.client.contains("sync"), "{got:?}");
+    let got = answers_like_3_8("xterm-256color", b"\x1b[?2026;0$y");
+    assert!(!got.client.contains("sync"), "{got:?}");
+    for answer in [
+        &b"\x1b[?2026;1$y"[..],
+        b"\x1b[?2026;3$y",
+        b"\x1b[?2026;4$y",
+        b"\x1b[?2026;5$y",
+        b"\x1b[?2026;$y",
+        b"\x1b[?2026;1$z",
+        b"\x1b[?2026;1$y\x1b[?2026;2$y",
+    ] {
+        answers_like_3_8("xterm-256color", answer);
+    }
+}
+
 #[test]
 fn secondary_device_attributes_name_a_terminal_like_3_8() {
     for answer in [

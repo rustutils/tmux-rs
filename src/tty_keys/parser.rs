@@ -37,21 +37,25 @@ pub struct Queries {
     pub have_da2: bool,
     /// The extended device attributes (XTVERSION) have arrived.
     pub have_xda: bool,
+    /// The answer about synchronized output (mode 2026) has arrived.
+    pub have_sync: bool,
     /// refresh-client -l asked for the clipboard and waits for it.
     pub clipboard: bool,
 }
 
 impl Queries {
-    /// Whether device attributes of any kind have arrived.
-    pub fn any_answered(self) -> bool {
-        self.have_da || self.have_da2 || self.have_xda
+    /// Whether no device attributes of any kind have arrived.
+    pub fn none_answered(self) -> bool {
+        !(self.have_da || self.have_da2 || self.have_xda)
     }
 
-    /// Stops waiting for device attributes of every kind.
+    /// Stops waiting for the answers to the questions asked at the
+    /// start.
     pub fn answer_all(&mut self) {
         self.have_da = true;
         self.have_da2 = true;
         self.have_xda = true;
+        self.have_sync = true;
     }
 }
 
@@ -79,6 +83,9 @@ pub enum Answer {
     /// The clipboard (OSC 52): which one, when the answer names exactly
     /// one, and its contents still in base64.
     Clipboard { clip: u8, base64: Vec<u8> },
+    /// The mode report for synchronized output (DECRPM for 2026), and
+    /// whether the terminal has the mode.
+    Sync { supported: bool },
     /// Primary device attributes, with the features they stand for.
     DeviceAttributes { features: Vec<&'static str> },
     /// Secondary device attributes, with the terminal they name.
@@ -282,6 +289,7 @@ impl KeyParser {
                 };
             }
             answer!(Self::clipboard(buf));
+            answer!(Self::sync(buf, queries));
             answer!(Self::device_attributes(buf, queries));
             answer!(Self::device_attributes2(buf, queries));
             answer!(Self::extended_device_attributes(buf, queries));
@@ -704,6 +712,43 @@ impl KeyParser {
         )
     }
 
+    /// The answer about synchronized output (`tty_keys_sync`), which is
+    /// always \x1b[?2026;Ps$y.
+    fn sync(buf: &[u8], queries: Queries) -> Seen<Answer> {
+        const PREFIX: &[u8] = b"\x1b[?2026;";
+        if queries.have_sync {
+            return Seen::No;
+        }
+        for (i, &want) in PREFIX.iter().enumerate() {
+            if i == buf.len() {
+                return Seen::Partial;
+            }
+            if buf[i] != want {
+                return Seen::No;
+            }
+        }
+        let rest = &buf[PREFIX.len()..];
+        let Some(&status) = rest.first() else {
+            return Seen::Partial;
+        };
+        if !(b'0'..=b'4').contains(&status) {
+            return Seen::No;
+        }
+        for (i, &want) in b"$y".iter().enumerate() {
+            match rest.get(1 + i) {
+                None => return Seen::Partial,
+                Some(&byte) if byte != want => return Seen::No,
+                Some(_) => (),
+            }
+        }
+        Seen::Yes(
+            Answer::Sync {
+                supported: matches!(status, b'1'..=b'3'),
+            },
+            PREFIX.len() + 3,
+        )
+    }
+
     /// The text of a device attributes answer after its three byte
     /// `start`, up to the `c` that ends it.
     fn attributes_text<'a>(buf: &'a [u8], start: &[u8]) -> Seen<&'a [u8]> {
@@ -933,12 +978,14 @@ mod tests {
         have_da: false,
         have_da2: false,
         have_xda: false,
+        have_sync: false,
         clipboard: false,
     };
     const ANSWERED: Queries = Queries {
         have_da: true,
         have_da2: true,
         have_xda: true,
+        have_sync: true,
         clipboard: false,
     };
 
@@ -1265,7 +1312,7 @@ mod tests {
         );
         assert_eq!(next(b"\x1b[?62;4"), Found::Partial);
         // Another letter than c ends something else.
-        assert_eq!(next(b"\x1b[?2026;2$y"), key(u64::from(b'[') | KEYC_META, 2));
+        assert_eq!(next(b"\x1b[?2027;2$y"), key(u64::from(b'[') | KEYC_META, 2));
         assert_eq!(next(b"\x1b[>1;2x"), key(u64::from(b'[') | KEYC_META, 2));
         // What is no number counts as 0.
         assert_eq!(
@@ -1280,6 +1327,28 @@ mod tests {
         assert_eq!(
             next(b"\x1b[?c"),
             answer(Answer::DeviceAttributes { features: vec![] }, 4)
+        );
+    }
+
+    #[test]
+    fn the_mode_report_for_synchronized_output() {
+        for (status, supported) in [(b'0', false), (b'1', true), (b'2', true), (b'3', true), (b'4', false)] {
+            let mut report = b"\x1b[?2026;".to_vec();
+            report.extend_from_slice(&[status, b'$', b'y', b'k']);
+            assert_eq!(next(&report), answer(Answer::Sync { supported }, 11));
+        }
+        assert_eq!(next(b"\x1b[?2026;"), Found::Partial);
+        assert_eq!(next(b"\x1b[?2026;1"), Found::Partial);
+        assert_eq!(next(b"\x1b[?2026;1$"), Found::Partial);
+        assert_eq!(next(b"\x1b[?20"), Found::Partial);
+        // Not this report: the bytes are keys.
+        assert_eq!(next(b"\x1b[?2026;5$y"), key(u64::from(b'[') | KEYC_META, 2));
+        assert_eq!(next(b"\x1b[?2026;1$z"), key(u64::from(b'[') | KEYC_META, 2));
+        assert_eq!(next(b"\x1b[?2027;1$y"), key(u64::from(b'[') | KEYC_META, 2));
+        // The answer has arrived already.
+        assert_eq!(
+            parser().next(b"\x1b[?2026;1$y", false, ERASE, ANSWERED),
+            key(u64::from(b'[') | KEYC_META, 2)
         );
     }
 

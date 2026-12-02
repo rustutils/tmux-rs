@@ -4,6 +4,10 @@
 
 ### Compatibility with tmux 3.8
 
+- tmux-rs asks the terminal whether it has synchronized output (DECRQM for
+  mode 2026) when a client attaches, and turns the `sync` feature on from the
+  answer, as 3.8. Terminals that have the mode and are not known by name now
+  get synchronized updates.
 - Device attributes from the terminal are taken as 3.8 takes them: an answer
   ends at its `c`, another letter ends something else (a mode report is no
   longer waited on as the start of device attributes), and attribute 52 turns
