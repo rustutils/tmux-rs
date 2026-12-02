@@ -377,7 +377,6 @@ fn mouse_reports_like_3_8() {
 }
 
 #[test]
-#[ignore = "crashes: a mouse report with a number that is too long"]
 fn malformed_mouse_reports_like_3_8() {
     keys_like_3_8(
         Case { setup: MOUSE, modes: b"\x1b[?1000h\x1b[?1006h", ..PLAIN },

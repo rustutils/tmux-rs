@@ -87,6 +87,8 @@
 
 ### Fixed
 
+- A mouse report from the terminal with a number too long for 32 bits no
+  longer stops a debug build of the server with a panic.
 - A byte from the terminal that is not valid UTF-8, or a character cut
   short, is dropped as in tmux. A debug build of the server stopped with a
   panic when such a byte was passed on to a pane.
