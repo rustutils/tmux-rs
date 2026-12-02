@@ -13,8 +13,8 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::time::Duration;
 
+use crate::tty_out::{CursorLook, OutStyle, TtyEnv, TtyOut, TtySink};
 use crate::*;
-use crate::colour_split_rgb;
 use crate::compat::b64::b64_ntop;
 use crate::options_::*;
 
@@ -399,7 +399,7 @@ pub unsafe fn tty_start_tty(tty: *mut tty) {
         tty_invalidate(tty);
 
         if (*tty).state.ccolour != -1 {
-            tty_force_cursor_colour(tty, -1);
+            tty_out(tty, |o| o.force_cursor_colour(-1));
         }
 
         (*tty).mouse_drag_flag = 0;
@@ -610,51 +610,104 @@ pub unsafe fn tty_raw(tty: *mut tty, mut s: &[u8]) {
     }
 }
 
+#[cfg(debug_assertions)]
+thread_local! {
+    /// While set, bytes for a terminal are kept here and not written.
+    static TTY_CAPTURE: std::cell::RefCell<Option<Vec<u8>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The sink of a tty's writer: what `tty_add` does with bytes, and the
+/// option the writer asks for.
+struct TtyBuffer {
+    tty: *mut tty,
+}
+
+impl TtyBuffer {
+    /// A sink that writes to `tty`.
+    ///
+    /// # Safety
+    /// `tty` must be a valid tty with its client for as long as the sink
+    /// is used.
+    unsafe fn new(tty: *mut tty) -> Self {
+        Self { tty }
+    }
+}
+
+impl TtySink for TtyBuffer {
+    fn write(&mut self, bytes: &[u8]) {
+        // SAFETY: the tty is valid, as `new` asks. tty_add touches the
+        // output buffer, the counters and the write event, and never the
+        // state that the writer holds.
+        unsafe { tty_add(self.tty, bytes.as_ptr(), bytes.len()) }
+    }
+
+    fn italics_as_standout(&self) -> bool {
+        // SAFETY: the global options live as long as the server.
+        unsafe {
+            let s = options_get_string_(GLOBAL_OPTIONS, "default-terminal");
+            streq_(s, "screen") || libc::strncmp(s, c!("screen-"), 7) == 0
+        }
+    }
+}
+
+/// Runs `f` with a writer over `tty`: its state, its description and
+/// what the client is like.
+///
+/// # Safety
+/// `tty` must be a valid, open tty with its client. `f` must not reach
+/// the tty's state by another way.
+#[inline]
+unsafe fn tty_out<R>(tty: *mut tty, f: impl FnOnce(&mut TtyOut<'_, TtyBuffer>) -> R) -> R {
+    unsafe {
+        let env = TtyEnv {
+            utf8: (*(*tty).client).flags.intersects(client_flag::UTF8),
+            blocked: (*tty).flags.intersects(tty_flags::TTY_BLOCK),
+            nocursor: (*tty).flags.intersects(tty_flags::TTY_NOCURSOR),
+        };
+        let mut sink = TtyBuffer::new(tty);
+        let mut out = TtyOut {
+            st: &mut (*tty).state,
+            term: (*tty).term(),
+            env,
+            sink: &mut sink,
+        };
+        f(&mut out)
+    }
+}
+
+/// Writes a capability (`tty_putcode`).
+///
+/// # Safety
+/// `tty` must be a valid, open tty.
 pub unsafe fn tty_putcode(tty: *mut tty, code: tty_code_code) {
-    unsafe {
-        tty_puts_(tty, tty_term_string((*tty).term(), code));
-    }
+    unsafe { tty_out(tty, |o| o.putcode(code)) }
 }
 
+/// Writes a capability with one number.
+///
+/// # Safety
+/// `tty` must be a valid, open tty.
 pub unsafe fn tty_putcode_i(tty: *mut tty, code: tty_code_code, a: i32) {
-    unsafe {
-        if a < 0 {
-            return;
-        }
-        tty_puts_(tty, &tty_term_string_i((*tty).term(), code, a));
-    }
+    unsafe { tty_out(tty, |o| o.putcode_i(code, a)) }
 }
 
+/// Writes a capability with two numbers.
+///
+/// # Safety
+/// `tty` must be a valid, open tty.
 pub unsafe fn tty_putcode_ii(tty: *mut tty, code: tty_code_code, a: i32, b: i32) {
-    unsafe {
-        if a < 0 || b < 0 {
-            return;
-        }
-        tty_puts_(tty, &tty_term_string_ii((*tty).term(), code, a, b));
-    }
+    unsafe { tty_out(tty, |o| o.putcode_ii(code, a, b)) }
 }
 
-pub unsafe fn tty_putcode_iii(tty: *mut tty, code: tty_code_code, a: i32, b: i32, c: i32) {
-    unsafe {
-        if a < 0 || b < 0 || c < 0 {
-            return;
-        }
-        tty_puts_(tty, &tty_term_string_iii((*tty).term(), code, a, b, c));
-    }
-}
-
-pub unsafe fn tty_putcode_s(tty: *mut tty, code: tty_code_code, a: *const u8) {
-    unsafe {
-        if !a.is_null() {
-            tty_puts_(tty, &tty_term_string_s((*tty).term(), code, a));
-        }
-    }
-}
-
+/// Writes a capability with two strings, nothing when one is NULL.
+///
+/// # Safety
+/// `tty` must be a valid, open tty and `a` and `b` NULL or C strings.
 pub unsafe fn tty_putcode_ss(tty: *mut tty, code: tty_code_code, a: *const u8, b: *const u8) {
     unsafe {
         if !a.is_null() && !b.is_null() {
-            tty_puts_(tty, &tty_term_string_ss((*tty).term(), code, a, b));
+            let (a, b) = (CStr::from_ptr(a.cast()).to_bytes(), CStr::from_ptr(b.cast()).to_bytes());
+            tty_out(tty, |o| o.putcode_ss(code, a, b));
         }
     }
 }
@@ -662,6 +715,19 @@ pub unsafe fn tty_putcode_ss(tty: *mut tty, code: tty_code_code, a: *const u8, b
 pub unsafe fn tty_add(tty: *mut tty, buf: *const u8, len: usize) {
     unsafe {
         let c = (*tty).client;
+
+        // The comparison of the old cursor move with the new one (debug
+        // builds) takes the bytes of both here.
+        #[cfg(debug_assertions)]
+        if TTY_CAPTURE.with_borrow_mut(|capture| match capture {
+            Some(bytes) => {
+                bytes.extend_from_slice(std::slice::from_raw_parts(buf, len));
+                true
+            }
+            None => false,
+        }) {
+            return;
+        }
 
         if (*tty).flags.intersects(tty_flags::TTY_BLOCK) {
             (*tty).discarded += len;
@@ -699,89 +765,25 @@ pub unsafe fn tty_puts_(tty: *mut tty, s: &[u8]) {
     }
 }
 
+/// Writes one character at the cursor (`tty_putc`).
+///
+/// # Safety
+/// `tty` must be a valid, open tty.
 pub unsafe fn tty_putc(tty: *mut tty, ch: u8) {
+    unsafe { tty_out(tty, |o| o.putc(ch)) }
+}
+
+/// Writes `len` bytes of text that take `width` columns (`tty_putn`).
+///
+/// # Safety
+/// `tty` must be a valid, open tty and `buf` readable for `len` bytes.
+pub unsafe fn tty_putn(tty: *mut tty, buf: *const c_void, len: usize, width: u32) {
     unsafe {
-        if (*tty).term().flags.intersects(term_flags::TERM_NOAM)
-            && ch >= 0x20
-            && ch != 0x7f
-            && (*tty).state.cy == (*tty).state.sy - 1
-            && (*tty).state.cx + 1 >= (*tty).state.sx
-        {
-            return;
-        }
-
-        if (*tty).state.cell.attr.intersects(GridAttr::GRID_ATTR_CHARSET) {
-            if let Some(acs) = tty_acs_get(tty, ch) {
-                let acs = acs.as_bytes();
-                tty_add(tty, acs.as_ptr(), acs.len());
-            } else {
-                tty_add(tty, (&raw const ch).cast(), 1);
-            }
-        } else {
-            tty_add(tty, (&raw const ch).cast(), 1);
-        }
-
-        if ch >= 0x20 && ch != 0x7f {
-            if (*tty).state.cx >= (*tty).state.sx {
-                (*tty).state.cx = 1;
-                if (*tty).state.cy != (*tty).state.rlower {
-                    (*tty).state.cy += 1;
-                }
-
-                // On !am terminals, force the cursor position to where
-                // we think it should be after a line wrap - this means
-                // it works on sensible terminals as well.
-                if (*tty).term().flags.intersects(term_flags::TERM_NOAM) {
-                    tty_putcode_ii(
-                        tty,
-                        tty_code_code::TTYC_CUP,
-                        (*tty).state.cy as i32,
-                        (*tty).state.cx as i32,
-                    );
-                }
-            } else {
-                (*tty).state.cx += 1;
-            }
-        }
+        let buf = std::slice::from_raw_parts(buf.cast::<u8>(), len);
+        tty_out(tty, |o| o.putn(buf, width));
     }
 }
 
-pub unsafe fn tty_putn(tty: *mut tty, buf: *const c_void, mut len: usize, width: u32) {
-    unsafe {
-        if (*tty).term().flags.intersects(term_flags::TERM_NOAM)
-            && (*tty).state.cy == (*tty).state.sy - 1
-            && (*tty).state.cx as usize + len >= (*tty).state.sx as usize
-        {
-            len = ((*tty).state.sx - (*tty).state.cx - 1) as usize;
-        }
-
-        tty_add(tty, buf.cast(), len);
-        if (*tty).state.cx + width > (*tty).state.sx {
-            (*tty).state.cx = ((*tty).state.cx + width) - (*tty).state.sx;
-            if (*tty).state.cx <= (*tty).state.sx {
-                (*tty).state.cy += 1;
-            } else {
-                (*tty).state.cx = u32::MAX;
-                (*tty).state.cy = u32::MAX;
-            }
-        } else {
-            (*tty).state.cx += width;
-        }
-    }
-}
-
-pub unsafe fn tty_set_italics(tty: *mut tty) {
-    unsafe {
-        if tty_term_has((*tty).term(), tty_code_code::TTYC_SITM) {
-            let s = options_get_string_(GLOBAL_OPTIONS, "default-terminal");
-            if !streq_(s, "screen") && libc::strncmp(s, c!("screen-"), 7) != 0 {
-                tty_putcode(tty, tty_code_code::TTYC_SITM);
-                return;
-            }
-        }
-        tty_putcode(tty, tty_code_code::TTYC_SMSO);
-    }
-}
 
 pub unsafe fn tty_set_title(tty: *mut tty, title: *const u8) {
     unsafe {
@@ -811,221 +813,42 @@ pub unsafe fn tty_set_path(tty: *mut tty, title: *const u8) {
     }
 }
 
-pub unsafe fn tty_force_cursor_colour(tty: *mut tty, mut c: i32) {
-    unsafe {
-        let mut s: [u8; 13] = [0; 13];
 
-        if c != -1 {
-            c = colour_force_rgb(c);
-        }
-        if c == (*tty).state.ccolour {
-            return;
-        }
-        if c == -1 {
-            tty_putcode(tty, tty_code_code::TTYC_CR);
-        } else {
-            let (r, g, b) = colour_split_rgb(c);
-            _ = xsnprintf_!((&raw mut s).cast(), 13, "rgb:{:02x}/{:02x}/{:02x}", r, g, b,);
-            tty_putcode_s(tty, tty_code_code::TTYC_CS, (&raw const s).cast::<u8>());
-        }
-        (*tty).state.ccolour = c;
+
+/// Sets the terminal's modes to `mode`, with the cursor as screen `s`
+/// asks when it is not NULL (`tty_update_mode`).
+///
+/// # Safety
+/// `tty` must be a valid, open tty and `s` NULL or a valid screen.
+pub unsafe fn tty_update_mode(tty: *mut tty, mode: mode_flag, s: *mut screen) {
+    unsafe {
+        let look = (!s.is_null()).then(|| CursorLook {
+            ccolour: (*s).ccolour,
+            default_ccolour: (*s).default_ccolour,
+            cstyle: (*s).cstyle,
+            default_cstyle: (*s).default_cstyle,
+            default_mode: (*s).default_mode,
+        });
+        tty_out(tty, |o| o.update_mode(mode, look.as_ref()));
     }
 }
 
-pub unsafe fn tty_update_cursor(tty: *mut tty, mode: mode_flag, s: *mut screen) -> mode_flag {
-    unsafe {
-        let mut cstyle: screen_cursor_style;
-        let mut ccolour: i32;
-        let mut cmode: mode_flag = mode;
 
-        // Set cursor colour if changed.
-        if !s.is_null() {
-            ccolour = (*s).ccolour;
-            if (*s).ccolour == -1 {
-                ccolour = (*s).default_ccolour;
-            }
-            tty_force_cursor_colour(tty, ccolour);
-        }
-
-        // If cursor is off, set as invisible.
-        if !cmode.intersects(mode_flag::MODE_CURSOR) {
-            if (*tty).state.mode.intersects(mode_flag::MODE_CURSOR) {
-                tty_putcode(tty, tty_code_code::TTYC_CIVIS);
-            }
-            return cmode;
-        }
-
-        // Check if blinking or very visible flag changed or style changed.
-        if s.is_null() {
-            cstyle = (*tty).state.cstyle;
-        } else {
-            cstyle = (*s).cstyle;
-            if cstyle == screen_cursor_style::SCREEN_CURSOR_DEFAULT {
-                if !cmode.intersects(mode_flag::MODE_CURSOR_BLINKING_SET) {
-                    if (*s)
-                        .default_mode
-                        .intersects(mode_flag::MODE_CURSOR_BLINKING)
-                    {
-                        cmode |= mode_flag::MODE_CURSOR_BLINKING;
-                    } else {
-                        cmode &= !mode_flag::MODE_CURSOR_BLINKING;
-                    }
-                }
-                cstyle = (*s).default_cstyle;
-            }
-        }
-
-        // If nothing changed, do nothing.
-        let changed = cmode ^ (*tty).state.mode;
-        if !changed.intersects(CURSOR_MODES) && cstyle == (*tty).state.cstyle {
-            return cmode;
-        }
-
-        // Set cursor style. If an explicit style has been set with DECSCUSR,
-        // set it if supported, otherwise send cvvis for blinking styles.
-        //
-        // If no style, has been set (SCREEN_CURSOR_DEFAULT), then send cvvis
-        // if either the blinking or very visible flags are set.
-        tty_putcode(tty, tty_code_code::TTYC_CNORM);
-        match cstyle {
-            screen_cursor_style::SCREEN_CURSOR_DEFAULT => {
-                if (*tty).state.cstyle != screen_cursor_style::SCREEN_CURSOR_DEFAULT {
-                    if tty_term_has((*tty).term(), tty_code_code::TTYC_SE) {
-                        tty_putcode(tty, tty_code_code::TTYC_SE);
-                    } else {
-                        tty_putcode_i(tty, tty_code_code::TTYC_SS, 0);
-                    }
-                }
-                if cmode.intersects(
-                    mode_flag::MODE_CURSOR_BLINKING | mode_flag::MODE_CURSOR_VERY_VISIBLE,
-                ) {
-                    tty_putcode(tty, tty_code_code::TTYC_CVVIS);
-                }
-            }
-            screen_cursor_style::SCREEN_CURSOR_BLOCK => {
-                if tty_term_has((*tty).term(), tty_code_code::TTYC_SS) {
-                    if cmode.intersects(mode_flag::MODE_CURSOR_BLINKING) {
-                        tty_putcode_i(tty, tty_code_code::TTYC_SS, 1);
-                    } else {
-                        tty_putcode_i(tty, tty_code_code::TTYC_SS, 2);
-                    }
-                } else if cmode.intersects(mode_flag::MODE_CURSOR_BLINKING) {
-                    tty_putcode(tty, tty_code_code::TTYC_CVVIS);
-                }
-            }
-            screen_cursor_style::SCREEN_CURSOR_UNDERLINE => {
-                if tty_term_has((*tty).term(), tty_code_code::TTYC_SS) {
-                    if cmode.intersects(mode_flag::MODE_CURSOR_BLINKING) {
-                        tty_putcode_i(tty, tty_code_code::TTYC_SS, 3);
-                    } else {
-                        tty_putcode_i(tty, tty_code_code::TTYC_SS, 4);
-                    }
-                } else if cmode.intersects(mode_flag::MODE_CURSOR_BLINKING) {
-                    tty_putcode(tty, tty_code_code::TTYC_CVVIS);
-                }
-            }
-            screen_cursor_style::SCREEN_CURSOR_BAR => {
-                if tty_term_has((*tty).term(), tty_code_code::TTYC_SS) {
-                    if cmode.intersects(mode_flag::MODE_CURSOR_BLINKING) {
-                        tty_putcode_i(tty, tty_code_code::TTYC_SS, 5);
-                    } else {
-                        tty_putcode_i(tty, tty_code_code::TTYC_SS, 6);
-                    }
-                } else if cmode.intersects(mode_flag::MODE_CURSOR_BLINKING) {
-                    tty_putcode(tty, tty_code_code::TTYC_CVVIS);
-                }
-            }
-        }
-        (*tty).state.cstyle = cstyle;
-        cmode
-    }
-}
-
-pub unsafe fn tty_update_mode(tty: *mut tty, mut mode: mode_flag, s: *mut screen) {
-    unsafe {
-        let term = (*tty).term();
-        let c = (*tty).client;
-
-        if (*tty).flags.intersects(tty_flags::TTY_NOCURSOR) {
-            mode &= !mode_flag::MODE_CURSOR;
-        }
-
-        if tty_update_cursor(tty, mode, s).intersects(mode_flag::MODE_CURSOR_BLINKING) {
-            mode |= mode_flag::MODE_CURSOR_BLINKING;
-        } else {
-            mode &= !mode_flag::MODE_CURSOR_BLINKING;
-        }
-
-        let changed = mode ^ (*tty).state.mode;
-        if log_get_level() != 0 && changed.bits() != 0 {
-            log_debug!(
-                "{}: current mode {}",
-                _s((*c).name),
-                screen_mode_to_string((*tty).state.mode),
-            );
-            log_debug!(
-                "{}: setting mode {}",
-                _s((*c).name),
-                screen_mode_to_string(mode),
-            );
-        }
-
-        if changed.intersects(ALL_MOUSE_MODES) && tty_term_has(term, tty_code_code::TTYC_KMOUS) {
-            // If the mouse modes have changed, clear then all and apply
-            // again. There are differences in how terminals track the
-            // various bits.
-            tty_puts(tty, c!("\x1b[?1006l\x1b[?1000l\x1b[?1002l\x1b[?1003l"));
-            if mode.intersects(ALL_MOUSE_MODES) {
-                tty_puts(tty, c!("\x1b[?1006h"));
-            }
-            if mode.intersects(mode_flag::MODE_MOUSE_ALL) {
-                tty_puts(tty, c!("\x1b[?1000h\x1b[?1002h\x1b[?1003h"));
-            } else if mode.intersects(mode_flag::MODE_MOUSE_BUTTON) {
-                tty_puts(tty, c!("\x1b[?1000h\x1b[?1002h"));
-            } else if mode.intersects(mode_flag::MODE_MOUSE_STANDARD) {
-                tty_puts(tty, c!("\x1b[?1000h"));
-            }
-        }
-        (*tty).state.mode = mode;
-    }
-}
-
-pub unsafe fn tty_emulate_repeat(
-    tty: *mut tty,
-    code: tty_code_code,
-    code1: tty_code_code,
-    mut n: u32,
-) {
-    unsafe {
-        if tty_term_has((*tty).term(), code) {
-            tty_putcode_i(tty, code, n as i32);
-        } else {
-            // The single form n times (C: while (n-- > 0)).
-            while n > 0 {
-                n -= 1;
-                tty_putcode(tty, code1);
-            }
-        }
-    }
+/// Writes `code` with the count `n`, or `code1` that often
+/// (`tty_emulate_repeat`).
+///
+/// # Safety
+/// `tty` must be a valid, open tty.
+pub unsafe fn tty_emulate_repeat(tty: *mut tty, code: tty_code_code, code1: tty_code_code, n: u32) {
+    unsafe { tty_out(tty, |o| o.emulate_repeat(code, code1, n)) }
 }
 
 /// Write `n` spaces.
 ///
 /// # Safety
-/// `tty` must be a valid tty.
-pub unsafe fn tty_repeat_space(tty: *mut tty, mut n: u32) {
-    const SIZEOF_S: usize = 500;
-    static S: [u8; SIZEOF_S] = [b' '; SIZEOF_S];
-
-    unsafe {
-        while n > SIZEOF_S as u32 {
-            tty_putn(tty, S.as_ptr().cast(), SIZEOF_S, SIZEOF_S as u32);
-            n -= SIZEOF_S as u32;
-        }
-        if n != 0 {
-            tty_putn(tty, S.as_ptr().cast(), n as usize, n);
-        }
-    }
+/// `tty` must be a valid, open tty.
+pub unsafe fn tty_repeat_space(tty: *mut tty, n: u32) {
+    unsafe { tty_out(tty, |o| o.repeat_space(n)) }
 }
 
 /// Is this window bigger than the terminal?
@@ -1199,15 +1022,13 @@ pub unsafe fn tty_large_region(_tty: *mut tty, ctx: *const tty_ctx) -> bool {
 }
 
 /// Return if BCE is needed but the terminal doesn't have it - it'll need to be emulated.
+///
+/// # Safety
+/// `tty` must be a valid, open tty and `gc` a valid cell.
 pub unsafe fn tty_fake_bce(tty: *const tty, gc: *const GridCell, bg: u32) -> bool {
-    unsafe {
-        if tty_term_flag((*tty).term(), tty_code_code::TTYC_BCE) != 0 {
-            false
-        } else {
-            !COLOUR_DEFAULT(bg as i32) || !COLOUR_DEFAULT((*gc).bg)
-        }
-    }
+    unsafe { tty_out::fake_bce((*tty).term(), &*gc, bg) }
 }
+
 
 /// Redraw scroll region using data from screen (already updated).
 ///
@@ -1308,7 +1129,11 @@ pub unsafe fn tty_clamp_line(
     }
 }
 
-/// Clear a line.
+/// Clear a line: `nx` columns from `px` of row `py`, where no overlay
+/// covers them (`tty_clear_line`).
+///
+/// # Safety
+/// `tty` must be a valid, open tty and `defaults` a valid cell.
 pub unsafe fn tty_clear_line(
     tty: *mut tty,
     defaults: *const GridCell,
@@ -1318,49 +1143,22 @@ pub unsafe fn tty_clear_line(
     bg: u32,
 ) {
     unsafe {
-        let c = (*tty).client;
-
-        // log_debug("%s: %s, %u at %u,%u", __func__, (*c).name, nx, px, py);
-
         // Nothing to clear.
         if nx == 0 {
             return;
         }
 
-        // If genuine BCE is available, can try escape sequences.
-        if (*c).overlay_check.is_none() && !tty_fake_bce(tty, defaults, bg) {
-            // Off the end of the line, use EL if available.
-            if px + nx >= (*tty).state.sx && tty_term_has((*tty).term(), tty_code_code::TTYC_EL) {
-                tty_cursor(tty, px, py);
-                tty_putcode(tty, tty_code_code::TTYC_EL);
-                return;
-            }
-
-            // At the start of the line. Use EL1.
-            if px == 0 && tty_term_has((*tty).term(), tty_code_code::TTYC_EL1) {
-                tty_cursor(tty, px + nx - 1, py);
-                tty_putcode(tty, tty_code_code::TTYC_EL1);
-                return;
-            }
-
-            // Section of line. Use ECH if possible.
-            if tty_term_has((*tty).term(), tty_code_code::TTYC_ECH) {
-                tty_cursor(tty, px, py);
-                tty_putcode_i(tty, tty_code_code::TTYC_ECH, nx as i32);
-                return;
-            }
-        }
-
-        // Couldn't use an escape sequence, use spaces. Clear only the visible
-        // bit if there is an overlay.
-        let mut r = VisibleRanges::new();
-        tty_check_overlay_range(tty, px, py, nx, &mut r);
-        for ri in r.iter() {
-            tty_cursor(tty, ri.px, py);
-            tty_repeat_space(tty, ri.nx);
-        }
+        // What an overlay leaves of the columns is asked before the
+        // writer borrows the tty's state.
+        let visible = (*(*tty).client).overlay_check.is_some().then(|| {
+            let mut r = VisibleRanges::new();
+            tty_check_overlay_range(tty, px, py, nx, &mut r);
+            r
+        });
+        tty_out(tty, |o| o.clear_line(&*defaults, py, px, nx, bg, visible.as_ref()));
     }
 }
+
 
 /// Clears `nx` columns from `px` of row `py` of a pane, in the part
 /// that is in the client's view and that no overlay covers.
@@ -1490,7 +1288,11 @@ pub unsafe fn tty_clamp_area(
     }
 }
 
-/// Clear an area, adjusting to visible part of pane.
+/// Clear an area: `nx` columns from `px` in `ny` rows from `py`
+/// (`tty_clear_area`).
+///
+/// # Safety
+/// `tty` must be a valid, open tty and `defaults` a valid cell.
 pub unsafe fn tty_clear_area(
     tty: *mut tty,
     defaults: *const GridCell,
@@ -1501,83 +1303,23 @@ pub unsafe fn tty_clear_area(
     bg: u32,
 ) {
     unsafe {
-        let c = (*tty).client;
-        const SIZEOF_TMP: usize = 64;
-        let mut tmp: [u8; SIZEOF_TMP] = [0; SIZEOF_TMP];
-
-        // log_debug("%s: %s, %u,%u at %u,%u", __func__, (*c).name, nx, ny, px, py);
-
         // Nothing to clear.
         if nx == 0 || ny == 0 {
             return;
         }
 
-        // If genuine BCE is available, can try escape sequences.
-        if (*c).overlay_check.is_none() && !tty_fake_bce(tty, defaults, bg) {
-            // Use ED if clearing off the bottom of the terminal.
-            if px == 0
-                && px + nx >= (*tty).state.sx
-                && py + ny >= (*tty).state.sy
-                && tty_term_has((*tty).term(), tty_code_code::TTYC_ED)
-            {
-                tty_cursor(tty, 0, py);
-                tty_putcode(tty, tty_code_code::TTYC_ED);
-                return;
+        // Under an overlay no escape sequence is used, and every line
+        // has its own visible parts.
+        if (*(*tty).client).overlay_check.is_some() {
+            for yy in py..(py + ny) {
+                tty_clear_line(tty, defaults, yy, px, nx, bg);
             }
-
-            // On VT420 compatible terminals we can use DECFRA if the
-            // background colour isn't default (because it doesn't work
-            // after SGR 0).
-            if (*tty).term().flags.intersects(term_flags::TERM_DECFRA)
-                && !COLOUR_DEFAULT(bg as i32)
-            {
-                _ = xsnprintf_!(
-                    (&raw mut tmp).cast(),
-                    SIZEOF_TMP,
-                    "\x1b[32;{};{};{};{}$x",
-                    py + 1,
-                    px + 1,
-                    py + ny,
-                    px + nx,
-                );
-                tty_puts(tty, (&raw const tmp).cast());
-                return;
-            }
-
-            // Full lines can be scrolled away to clear them.
-            if px == 0
-                && px + nx >= (*tty).state.sx
-                && ny > 2
-                && tty_term_has((*tty).term(), tty_code_code::TTYC_CSR)
-                && tty_term_has((*tty).term(), tty_code_code::TTYC_INDN)
-            {
-                tty_region(tty, py, py + ny - 1);
-                tty_margin_off(tty);
-                tty_putcode_i(tty, tty_code_code::TTYC_INDN, ny as i32);
-                return;
-            }
-
-            // If margins are supported, can just scroll the area off to
-            // clear it.
-            if nx > 2
-                && ny > 2
-                && tty_term_has((*tty).term(), tty_code_code::TTYC_CSR)
-                && tty_use_margin(tty)
-                && tty_term_has((*tty).term(), tty_code_code::TTYC_INDN)
-            {
-                tty_region(tty, py, py + ny - 1);
-                tty_margin(tty, px, px + nx - 1);
-                tty_putcode_i(tty, tty_code_code::TTYC_INDN, ny as i32);
-                return;
-            }
+            return;
         }
-
-        // Couldn't use an escape sequence, loop over the lines.
-        for yy in py..(py + ny) {
-            tty_clear_line(tty, defaults, yy, px, nx, bg);
-        }
+        tty_out(tty, |o| o.clear_area(&*defaults, py, ny, px, nx, bg));
     }
 }
+
 
 /// Clear an area in a pane.
 pub unsafe fn tty_clear_pane_area(
@@ -2735,60 +2477,49 @@ pub unsafe fn tty_cell(
     }
 }
 
+/// Turns every style off (`tty_reset`).
+///
+/// # Safety
+/// `tty` must be a valid, open tty.
 pub unsafe fn tty_reset(tty: *mut tty) {
     unsafe {
-        let gc = &raw mut (*tty).state.cell;
-
-        if !grid_cells_equal(&*gc, &GRID_DEFAULT_CELL) {
-            if (*gc).link != 0 {
-                tty_putcode_ss(tty, tty_code_code::TTYC_HLS, c!(""), c!(""));
-            }
-            if (*gc).attr.intersects(GridAttr::GRID_ATTR_CHARSET) && tty_acs_needed(tty) {
-                tty_putcode(tty, tty_code_code::TTYC_RMACS);
-            }
-            tty_putcode(tty, tty_code_code::TTYC_SGR0);
-            memcpy__(gc, &raw const GRID_DEFAULT_CELL);
-        }
-        memcpy__(&raw mut (*tty).state.last_cell, &raw const GRID_DEFAULT_CELL);
+        tty_out(tty, |o| {
+            o.reset();
+        });
     }
 }
 
+
+/// Forgets what tmux believes about the terminal and puts a started
+/// terminal into a known state (`tty_invalidate`).
+///
+/// # Safety
+/// `tty` must be a valid tty, open when it is started.
 pub unsafe fn tty_invalidate(tty: *mut tty) {
     unsafe {
-        memcpy__(&raw mut (*tty).state.cell, &raw const GRID_DEFAULT_CELL);
-        memcpy__(&raw mut (*tty).state.last_cell, &raw const GRID_DEFAULT_CELL);
-
-        (*tty).state.cx = u32::MAX;
-        (*tty).state.cy = u32::MAX;
-        (*tty).state.rupper = u32::MAX;
-        (*tty).state.rlower = u32::MAX;
-        (*tty).state.rright = u32::MAX;
-        (*tty).state.rleft = u32::MAX;
-
         if (*tty).flags.intersects(tty_flags::TTY_STARTED) {
-            if tty_use_margin(tty) {
-                tty_putcode(tty, tty_code_code::TTYC_ENMG);
-            }
-            tty_putcode(tty, tty_code_code::TTYC_SGR0);
-
-            (*tty).state.mode = mode_flag::all();
-            tty_update_mode(tty, mode_flag::MODE_CURSOR, null_mut());
-
-            tty_cursor(tty, 0, 0);
-            tty_region_off(tty);
-            tty_margin_off(tty);
+            tty_out(tty, |o| o.invalidate(true));
         } else {
+            // A tty that is not started may have no description.
+            (*tty).state.forget();
             (*tty).state.mode = mode_flag::MODE_CURSOR;
         }
     }
 }
 
-/// Turn off margin.
+
+/// Turn off the scroll region.
+///
+/// # Safety
+/// `tty` must be a valid, open tty.
 pub unsafe fn tty_region_off(tty: *mut tty) {
     unsafe {
-        tty_region(tty, 0, (*tty).state.sy - 1);
+        tty_out(tty, |o| {
+            o.region_off();
+        });
     }
 }
+
 
 /// Set region inside pane.
 pub unsafe fn tty_region_pane(tty: *mut tty, ctx: *const tty_ctx, rupper: u32, rlower: u32) {
@@ -2802,47 +2533,26 @@ pub unsafe fn tty_region_pane(tty: *mut tty, ctx: *const tty_ctx, rupper: u32, r
 }
 
 /// Set region at absolute position.
+///
+/// # Safety
+/// `tty` must be a valid, open tty.
 pub unsafe fn tty_region(tty: *mut tty, rupper: u32, rlower: u32) {
-    unsafe {
-        if (*tty).state.rlower == rlower && (*tty).state.rupper == rupper {
-            return;
-        }
-        if !tty_term_has((*tty).term(), tty_code_code::TTYC_CSR) {
-            return;
-        }
-
-        (*tty).state.rupper = rupper;
-        (*tty).state.rlower = rlower;
-
-        // Some terminals (such as PuTTY) do not correctly reset the cursor to
-        // 0,0 if it is beyond the last column (they do not reset their wrap
-        // flag so further output causes a line feed). As a workaround, do an
-        // explicit move to 0 first.
-        if (*tty).state.cx >= (*tty).state.sx {
-            if (*tty).state.cy == u32::MAX {
-                tty_cursor(tty, 0, 0);
-            } else {
-                tty_cursor(tty, 0, (*tty).state.cy);
-            }
-        }
-
-        tty_putcode_ii(
-            tty,
-            tty_code_code::TTYC_CSR,
-            (*tty).state.rupper as i32,
-            (*tty).state.rlower as i32,
-        );
-        (*tty).state.cx = u32::MAX;
-        (*tty).state.cy = u32::MAX;
-    }
+    unsafe { tty_out(tty, |o| o.region(rupper, rlower)) }
 }
+
 
 /// Turn off margin.
+///
+/// # Safety
+/// `tty` must be a valid, open tty.
 pub unsafe fn tty_margin_off(tty: *mut tty) {
     unsafe {
-        tty_margin(tty, 0, (*tty).state.sx - 1);
+        tty_out(tty, |o| {
+            o.margin_off();
+        });
     }
 }
+
 
 /// Set margin inside pane.
 pub unsafe fn tty_margin_pane(tty: *mut tty, ctx: *const tty_ctx) {
@@ -2857,34 +2567,14 @@ pub unsafe fn tty_margin_pane(tty: *mut tty, ctx: *const tty_ctx) {
 
 // Set margin at absolute position.
 
+/// Set margin at absolute position.
+///
+/// # Safety
+/// `tty` must be a valid, open tty.
 pub unsafe fn tty_margin(tty: *mut tty, rleft: u32, rright: u32) {
-    unsafe {
-        if !tty_use_margin(tty) {
-            return;
-        }
-        if (*tty).state.rleft == rleft && (*tty).state.rright == rright {
-            return;
-        }
-
-        tty_putcode_ii(
-            tty,
-            tty_code_code::TTYC_CSR,
-            (*tty).state.rupper as i32,
-            (*tty).state.rlower as i32,
-        );
-
-        (*tty).state.rleft = rleft;
-        (*tty).state.rright = rright;
-
-        if rleft == 0 && rright == (*tty).state.sx - 1 {
-            tty_putcode(tty, tty_code_code::TTYC_CLMG);
-        } else {
-            tty_putcode_ii(tty, tty_code_code::TTYC_CMG, rleft as i32, rright as i32);
-        }
-        (*tty).state.cx = u32::MAX;
-        (*tty).state.cy = u32::MAX;
-    }
+    unsafe { tty_out(tty, |o| o.margin(rleft, rright)) }
 }
+
 
 // Move the cursor, unless it would wrap itself when the next character is
 // printed.
@@ -2920,7 +2610,53 @@ pub unsafe fn tty_cursor_pane(tty: *mut tty, ctx: *const tty_ctx, cx: u32, cy: u
 
 // Move cursor to absolute position.
 
-pub unsafe fn tty_cursor(tty: *mut tty, mut cx: u32, cy: u32) {
+/// Moves the cursor to column `cx` of row `cy` (`tty_cursor`).
+///
+/// # Safety
+/// `tty` must be a valid, open tty.
+pub unsafe fn tty_cursor(tty: *mut tty, cx: u32, cy: u32) {
+    unsafe {
+        #[cfg(debug_assertions)]
+        let expected = {
+            let before = (*tty).state;
+            TTY_CAPTURE.with_borrow_mut(|capture| *capture = Some(Vec::new()));
+            tty_cursor_old(tty, cx, cy);
+            let bytes = TTY_CAPTURE.with_borrow_mut(Option::take).unwrap_or_default();
+            let after = (*tty).state;
+            (*tty).state = before;
+            (bytes, after.cx, after.cy)
+        };
+        #[cfg(debug_assertions)]
+        TTY_CAPTURE.with_borrow_mut(|capture| *capture = Some(Vec::new()));
+
+        tty_out(tty, |o| o.cursor(cx, cy));
+
+        #[cfg(debug_assertions)]
+        {
+            let bytes = TTY_CAPTURE.with_borrow_mut(Option::take).unwrap_or_default();
+            assert!(
+                expected == (bytes.clone(), (*tty).state.cx, (*tty).state.cy),
+                "cursor to {cx},{cy}: old {:?} to {},{}, new {:?} to {},{}",
+                expected.0.escape_ascii().to_string(),
+                expected.1,
+                expected.2,
+                bytes.escape_ascii().to_string(),
+                (*tty).state.cx,
+                (*tty).state.cy,
+            );
+            // Captured, not written yet.
+            if !bytes.is_empty() {
+                tty_add(tty, bytes.as_ptr(), bytes.len());
+            }
+        }
+    }
+}
+
+/// The cursor move as it was before the writer, kept for one commit:
+/// debug builds run it on a copy of the state with its bytes captured
+/// and compare both with what the writer does.
+#[cfg(debug_assertions)]
+unsafe fn tty_cursor_old(tty: *mut tty, mut cx: u32, cy: u32) {
     unsafe {
         let term = (*tty).term();
 
@@ -3070,28 +2806,31 @@ pub unsafe fn tty_cursor(tty: *mut tty, mut cx: u32, cy: u32) {
     }
 }
 
-pub unsafe fn tty_hyperlink(tty: *mut tty, gc: *const GridCell, hl: *mut hyperlinks) {
+
+/// The style context as the writer takes it.
+///
+/// # Safety
+/// `defaults` must be a valid cell, and `palette` and `hl` NULL or
+/// valid, all for the lifetime of the result.
+unsafe fn tty_out_style<'a>(
+    defaults: *const GridCell,
+    palette: *const colour_palette,
+    hl: *mut hyperlinks,
+) -> OutStyle<'a> {
     unsafe {
-        if (*gc).link == (*tty).state.cell.link {
-            return;
-        }
-        (*tty).state.cell.link = (*gc).link;
-
-        if hl.is_null() {
-            return;
-        }
-
-        let mut id = null();
-        let mut uri = null();
-        if (*gc).link == 0 || !hyperlinks_get(hl, (*gc).link, &raw mut uri, null_mut(), &raw mut id)
-        {
-            tty_putcode_ss(tty, tty_code_code::TTYC_HLS, c!(""), c!(""));
-        } else {
-            tty_putcode_ss(tty, tty_code_code::TTYC_HLS, id, uri);
+        OutStyle {
+            defaults: &*defaults,
+            palette: ptr_to_ref(palette),
+            links: ptr_to_ref(hl.cast_const()).map(|hl| hl as &dyn tty_out::TtyLinks),
         }
     }
 }
 
+/// Sets the style of cell `gc` (`tty_attributes`).
+///
+/// # Safety
+/// `tty` must be a valid, open tty, `gc` and `defaults` valid cells, and
+/// `palette` and `hl` NULL or valid.
 pub unsafe fn tty_attributes(
     tty: *mut tty,
     gc: *const GridCell,
@@ -3100,471 +2839,19 @@ pub unsafe fn tty_attributes(
     hl: *mut hyperlinks,
 ) {
     unsafe {
-        let tc = &raw mut (*tty).state.cell;
-        let mut gc2: GridCell = zeroed();
-
-        // Copy cell and update default colours.
-        memcpy__(&raw mut gc2, gc);
-        if !(*gc).flags.intersects(GridFlag::NOPALETTE) {
-            if gc2.fg == 8 {
-                gc2.fg = (*defaults).fg;
-            }
-            if gc2.bg == 8 {
-                gc2.bg = (*defaults).bg;
-            }
-        }
-
-        // Ignore cell if it is the same as the last one.
-        if gc2.attr == (*tty).state.last_cell.attr
-            && gc2.fg == (*tty).state.last_cell.fg
-            && gc2.bg == (*tty).state.last_cell.bg
-            && gc2.us == (*tty).state.last_cell.us
-            && gc2.link == (*tty).state.last_cell.link
-        {
-            return;
-        }
-
-        // If no setab, try to use the reverse attribute as a best-effort for a
-        // non-default background. This is a bit of a hack but it doesn't do
-        // any serious harm and makes a couple of applications happier.
-        if !tty_term_has((*tty).term(), tty_code_code::TTYC_SETAB) {
-            if gc2.attr.intersects(GridAttr::GRID_ATTR_REVERSE) {
-                if gc2.fg != 7 && !COLOUR_DEFAULT(gc2.fg) {
-                    gc2.attr &= !GridAttr::GRID_ATTR_REVERSE;
-                }
-            } else if gc2.bg != 0 && !COLOUR_DEFAULT(gc2.bg) {
-                gc2.attr |= GridAttr::GRID_ATTR_REVERSE;
-            }
-        }
-
-        // Fix up the colours if necessary.
-        tty_check_fg(tty, palette, &raw mut gc2);
-        tty_check_bg(tty, palette, &raw mut gc2);
-        tty_check_us(tty, palette, &raw mut gc2);
-
-        // If any bits are being cleared or the underline colour is now default,
-        // reset everything.
-        if (*tc).attr.intersects(!gc2.attr) || (*tc).us != gc2.us && gc2.us == 0 {
-            tty_reset(tty);
-        }
-
-        // Set the colours. This may call tty_reset() (so it comes next) and
-        // may add to (NOT remove) the desired attributes.
-        tty_colours(tty, &raw mut gc2);
-
-        // Filter out attribute bits already set.
-        let changed = gc2.attr & !(*tc).attr;
-        (*tc).attr = gc2.attr;
-
-        // Set the attributes.
-        if changed.intersects(GridAttr::GRID_ATTR_BRIGHT) {
-            tty_putcode(tty, tty_code_code::TTYC_BOLD);
-        }
-        if changed.intersects(GridAttr::GRID_ATTR_DIM) {
-            tty_putcode(tty, tty_code_code::TTYC_DIM);
-        }
-        if changed.intersects(GridAttr::GRID_ATTR_ITALICS) {
-            tty_set_italics(tty);
-        }
-        if changed.intersects(GRID_ATTR_ALL_UNDERSCORE) {
-            // A styled underline is not turned into a plain one on a
-            // terminal without Smulx: nothing is written, which is what
-            // the program would get from that terminal itself (3.8).
-            if changed.intersects(GridAttr::GRID_ATTR_UNDERSCORE) {
-                tty_putcode(tty, tty_code_code::TTYC_SMUL);
-            } else if changed.intersects(GridAttr::GRID_ATTR_UNDERSCORE_2) {
-                tty_putcode_i(tty, tty_code_code::TTYC_SMULX, 2);
-            } else if changed.intersects(GridAttr::GRID_ATTR_UNDERSCORE_3) {
-                tty_putcode_i(tty, tty_code_code::TTYC_SMULX, 3);
-            } else if changed.intersects(GridAttr::GRID_ATTR_UNDERSCORE_4) {
-                tty_putcode_i(tty, tty_code_code::TTYC_SMULX, 4);
-            } else if changed.intersects(GridAttr::GRID_ATTR_UNDERSCORE_5) {
-                tty_putcode_i(tty, tty_code_code::TTYC_SMULX, 5);
-            }
-        }
-        if changed.intersects(GridAttr::GRID_ATTR_BLINK) {
-            tty_putcode(tty, tty_code_code::TTYC_BLINK);
-        }
-        if changed.intersects(GridAttr::GRID_ATTR_REVERSE) {
-            if tty_term_has((*tty).term(), tty_code_code::TTYC_REV) {
-                tty_putcode(tty, tty_code_code::TTYC_REV);
-            } else if tty_term_has((*tty).term(), tty_code_code::TTYC_SMSO) {
-                tty_putcode(tty, tty_code_code::TTYC_SMSO);
-            }
-        }
-        if changed.intersects(GridAttr::GRID_ATTR_HIDDEN) {
-            tty_putcode(tty, tty_code_code::TTYC_INVIS);
-        }
-        if changed.intersects(GridAttr::GRID_ATTR_STRIKETHROUGH) {
-            tty_putcode(tty, tty_code_code::TTYC_SMXX);
-        }
-        if changed.intersects(GridAttr::GRID_ATTR_OVERLINE) {
-            tty_putcode(tty, tty_code_code::TTYC_SMOL);
-        }
-        if changed.intersects(GridAttr::GRID_ATTR_CHARSET) && tty_acs_needed(tty) {
-            tty_putcode(tty, tty_code_code::TTYC_SMACS);
-        }
-
-        // Set hyperlink if any.
-        tty_hyperlink(tty, gc, hl);
-
-        memcpy__(&raw mut (*tty).state.last_cell, &raw const gc2);
+        let style = tty_out_style(defaults, palette, hl);
+        tty_out(tty, |o| o.attributes(&*gc, &style));
     }
 }
 
-pub unsafe fn tty_colours(tty: *mut tty, gc: *const GridCell) {
-    unsafe {
-        let tc = &raw mut (*tty).state.cell;
 
-        /* No changes? Nothing is necessary. */
-        if (*gc).fg == (*tc).fg && (*gc).bg == (*tc).bg && (*gc).us == (*tc).us {
-            return;
-        }
 
-        /*
-         * Is either the default colour? This is handled specially because the
-         * best solution might be to reset both colours to default, in which
-         * case if only one is default need to fall onward to set the other
-         * colour.
-         */
-        if COLOUR_DEFAULT((*gc).fg) || COLOUR_DEFAULT((*gc).bg) {
-            if tty_term_flag((*tty).term(), tty_code_code::TTYC_AX) == 0 {
-                tty_reset(tty);
-            } else {
-                if COLOUR_DEFAULT((*gc).fg) && !COLOUR_DEFAULT((*tc).fg) {
-                    tty_puts(tty, c!("\x1b[39m"));
-                    (*tc).fg = (*gc).fg;
-                }
-                if COLOUR_DEFAULT((*gc).bg) && !COLOUR_DEFAULT((*tc).bg) {
-                    tty_puts(tty, c!("\x1b[49m"));
-                    (*tc).bg = (*gc).bg;
-                }
-            }
-        } /*
-         * If don't have AX, send sgr0. This resets both colours to default.
-         * Otherwise, try to set the default colour only as needed.
-         */
 
-        /* Set the foreground colour. */
-        if !COLOUR_DEFAULT((*gc).fg) && (*gc).fg != (*tc).fg {
-            tty_colours_fg(tty, gc);
-        }
 
-        /*
-         * Set the background colour. This must come after the foreground as
-         * tty_colours_fg() can call tty_reset().
-         */
-        if !COLOUR_DEFAULT((*gc).bg) && (*gc).bg != (*tc).bg {
-            tty_colours_bg(tty, gc);
-        }
 
-        /* Set the underscore colour. */
-        if (*gc).us != (*tc).us {
-            tty_colours_us(tty, gc);
-        }
-    }
-}
 
-pub unsafe fn tty_check_fg(tty: *const tty, palette: *const colour_palette, gc: *mut GridCell) {
-    unsafe {
-        let mut c: i32;
 
-        // Perform substitution if this pane has a palette. If the bright
-        // attribute is set and Nobr is not present, use the bright entry in
-        // the palette by changing to the aixterm colour
-        if !(*gc).flags.intersects(GridFlag::NOPALETTE) {
-            c = (*gc).fg;
-            if c < 8
-                && (*gc).attr.intersects(GridAttr::GRID_ATTR_BRIGHT)
-                && !tty_term_has((*tty).term(), tty_code_code::TTYC_NOBR)
-            {
-                c += 90;
-            }
-            c = colour_palette_get(ptr_to_ref(palette), c);
-            if c != -1 {
-                (*gc).fg = c;
-            }
-        }
 
-        // Is this a 24-bit colour?
-        if (*gc).fg & COLOUR_FLAG_RGB != 0 {
-            // Not a 24-bit terminal? Translate to 256-colour palette.
-            if (*tty).term().flags.intersects(term_flags::TERM_RGBCOLOURS) {
-                return;
-            }
-            let (r, g, b) = colour_split_rgb((*gc).fg);
-            (*gc).fg = colour_find_rgb(r, g, b);
-        }
-
-        // How many colours does this terminal have?
-        let colours = if (*tty).term().flags.intersects(term_flags::TERM_256COLOURS) {
-            256
-        } else {
-            tty_term_number((*tty).term(), tty_code_code::TTYC_COLORS) as u32
-        };
-
-        // Is this a 256-colour colour?
-        if (*gc).fg & COLOUR_FLAG_256 != 0 {
-            // And not a 256 colour mode?
-            if colours < 256 {
-                (*gc).fg = colour_256to16((*gc).fg);
-                if ((*gc).fg & 8) != 0 {
-                    (*gc).fg &= 7;
-                    if colours >= 16 {
-                        (*gc).fg += 90;
-                    }
-                }
-            }
-            return;
-        }
-
-        // Is this an aixterm colour?
-        if (*gc).fg >= 90 && (*gc).fg <= 97 && colours < 16 {
-            (*gc).fg -= 90;
-            (*gc).attr |= GridAttr::GRID_ATTR_BRIGHT;
-        }
-    }
-}
-
-pub unsafe fn tty_check_bg(tty: *const tty, palette: *const colour_palette, gc: *mut GridCell) {
-    unsafe {
-        let c: i32;
-
-        // Perform substitution if this pane has a palette.
-        if !(*gc).flags.intersects(GridFlag::NOPALETTE) {
-            c = colour_palette_get(ptr_to_ref(palette), (*gc).bg);
-            if c != -1 {
-                (*gc).bg = c;
-            }
-        }
-
-        // Is this a 24-bit colour?
-        if (*gc).bg & COLOUR_FLAG_RGB != 0 {
-            // Not a 24-bit terminal? Translate to 256-colour palette.
-            if (*tty).term().flags.intersects(term_flags::TERM_RGBCOLOURS) {
-                return;
-            }
-            let (r, g, b) = colour_split_rgb((*gc).bg);
-            (*gc).bg = colour_find_rgb(r, g, b);
-        }
-
-        // How many colours does this terminal have?
-        let colours = if (*tty).term().flags.intersects(term_flags::TERM_256COLOURS) {
-            256
-        } else {
-            tty_term_number((*tty).term(), tty_code_code::TTYC_COLORS) as u32
-        };
-
-        // Is this a 256-colour colour?
-        if (*gc).bg & COLOUR_FLAG_256 != 0 {
-            // And not a 256 colour mode? Translate to 16-colour
-            // palette. Bold background doesn't exist portably, so just
-            // discard the bold bit if set.
-            if colours < 256 {
-                (*gc).bg = colour_256to16((*gc).bg);
-                if (*gc).bg & 8 != 0 {
-                    (*gc).bg &= 7;
-                    if colours >= 16 {
-                        (*gc).bg += 90;
-                    }
-                }
-            }
-            return;
-        }
-
-        // Is this an aixterm colour?
-        if (*gc).bg >= 90 && (*gc).bg <= 97 && colours < 16 {
-            (*gc).bg -= 90;
-        }
-    }
-}
-
-pub unsafe fn tty_check_us(tty: *const tty, palette: *const colour_palette, gc: *mut GridCell) {
-    unsafe {
-        let mut c;
-
-        // Perform substitution if this pane has a palette.
-        if !(*gc).flags.intersects(GridFlag::NOPALETTE) {
-            c = colour_palette_get(ptr_to_ref(palette), (*gc).us);
-            if c != -1 {
-                (*gc).us = c;
-            }
-        }
-
-        // Convert underscore colour if only RGB can be supported.
-        if !tty_term_has((*tty).term(), tty_code_code::TTYC_SETULC1) {
-            c = colour_force_rgb((*gc).us);
-            if c == -1 {
-                (*gc).us = 8;
-            } else {
-                (*gc).us = c;
-            }
-        }
-    }
-}
-
-pub unsafe fn tty_colours_fg(tty: *mut tty, gc: *const GridCell) {
-    unsafe {
-        let tc = &raw mut (*tty).state.cell;
-        let sizeof_s: usize = 32;
-        let mut s: [u8; 32] = [0; 32];
-
-        'save: {
-            // If the current colour is an aixterm bright colour and the new is not,
-            // reset because some terminals do not clear bright correctly.
-            if (*tty).state.cell.fg >= 90 && (*tty).state.cell.bg <= 97 && ((*gc).fg < 90 || (*gc).fg > 97) {
-                tty_reset(tty);
-            }
-
-            // Is this a 24-bit or 256-colour colour?
-            if (*gc).fg & COLOUR_FLAG_RGB != 0 || (*gc).fg & COLOUR_FLAG_256 != 0 {
-                if tty_try_colour(tty, (*gc).fg, c!("38")) == 0 {
-                    break 'save;
-                }
-                // Should not get here, already converted in tty_check_fg.
-                return;
-            }
-
-            // Is this an aixterm bright colour?
-            if (*gc).fg >= 90 && (*gc).fg <= 97 {
-                if (*tty).term().flags.intersects(term_flags::TERM_256COLOURS) {
-                    _ = xsnprintf_!((&raw mut s).cast(), sizeof_s, "\x1b[{}m", (*gc).fg,);
-                    tty_puts(tty, (&raw const s).cast());
-                } else {
-                    tty_putcode_i(tty, tty_code_code::TTYC_SETAF, (*gc).fg - 90 + 8);
-                }
-                break 'save;
-            }
-
-            // Otherwise set the foreground colour.
-            tty_putcode_i(tty, tty_code_code::TTYC_SETAF, (*gc).fg);
-        } // save:
-
-        // Save the new values in the terminal current cell.
-        (*tc).fg = (*gc).fg;
-    }
-}
-
-pub unsafe fn tty_colours_bg(tty: *mut tty, gc: *const GridCell) {
-    unsafe {
-        let tc = &raw mut (*tty).state.cell;
-        let sizeof_s: usize = 32;
-        let mut s: [u8; 32] = [0; 32];
-
-        'save: {
-            // Is this a 24-bit or 256-colour colour?
-            if (*gc).bg & COLOUR_FLAG_RGB != 0 || (*gc).bg & COLOUR_FLAG_256 != 0 {
-                if tty_try_colour(tty, (*gc).bg, c!("48")) == 0 {
-                    break 'save;
-                }
-                // Should not get here, already converted in tty_check_bg.
-                return;
-            }
-
-            // Is this an aixterm bright colour?
-            if (*gc).bg >= 90 && (*gc).bg <= 97 {
-                if (*tty).term().flags.intersects(term_flags::TERM_256COLOURS) {
-                    _ = xsnprintf_!((&raw mut s).cast(), sizeof_s, "\x1b[{}m", (*gc).bg + 10,);
-                    tty_puts(tty, (&raw const s).cast());
-                } else {
-                    tty_putcode_i(tty, tty_code_code::TTYC_SETAB, (*gc).bg - 90 + 8);
-                }
-                break 'save;
-            }
-
-            // Otherwise set the background colour.
-            tty_putcode_i(tty, tty_code_code::TTYC_SETAB, (*gc).bg);
-        } //save:
-
-        // Save the new values in the terminal current cell.
-        (*tc).bg = (*gc).bg;
-    }
-}
-
-pub unsafe fn tty_colours_us(tty: *mut tty, gc: *const GridCell) {
-    unsafe {
-        let tc = &raw mut (*tty).state.cell;
-        let mut c: u32;
-
-        'save: {
-            // Clear underline colour.
-            if COLOUR_DEFAULT((*gc).us) {
-                tty_putcode(tty, tty_code_code::TTYC_OL);
-                break 'save;
-            }
-
-            // If this is not an RGB colour, use Setulc1 if it exists, otherwise
-            // convert.
-            if !(*gc).us & COLOUR_FLAG_RGB != 0 {
-                c = (*gc).us as u32;
-                if (!c & COLOUR_FLAG_256 as u32 != 0) && (90..=97).contains(&c) {
-                    c -= 82;
-                }
-                tty_putcode_i(
-                    tty,
-                    tty_code_code::TTYC_SETULC1,
-                    c as i32 & !COLOUR_FLAG_256,
-                );
-                return;
-            }
-
-            // Setulc and setal follows the ncurses(3) one argument "direct colour"
-            // capability format. Calculate the colour value.
-            let (r, g, b) = colour_split_rgb((*gc).us);
-            c = (65536 * r as u32) + (256 * g as u32) + b as u32;
-
-            // Write the colour. Only use setal if the RGB flag is set because the
-            // non-RGB version may be wrong.
-            if tty_term_has((*tty).term(), tty_code_code::TTYC_SETULC) {
-                tty_putcode_i(tty, tty_code_code::TTYC_SETULC, c as i32);
-            } else if tty_term_has((*tty).term(), tty_code_code::TTYC_SETAL)
-                && tty_term_has((*tty).term(), tty_code_code::TTYC_RGB)
-            {
-                tty_putcode_i(tty, tty_code_code::TTYC_SETAL, c as i32);
-            }
-        } // save:
-
-        // Save the new values in the terminal current cell.
-        (*tc).us = (*gc).us;
-    }
-}
-
-pub unsafe fn tty_try_colour(tty: *mut tty, colour: i32, type_: *const u8) -> i32 {
-    unsafe {
-        if colour & COLOUR_FLAG_256 != 0 {
-            if *type_ == b'3' && tty_term_has((*tty).term(), tty_code_code::TTYC_SETAF) {
-                tty_putcode_i(tty, tty_code_code::TTYC_SETAF, colour & 0xff);
-            } else if tty_term_has((*tty).term(), tty_code_code::TTYC_SETAB) {
-                tty_putcode_i(tty, tty_code_code::TTYC_SETAB, colour & 0xff);
-            }
-            return 0;
-        }
-
-        if colour & COLOUR_FLAG_RGB != 0 {
-            let (r, g, b) = colour_split_rgb(colour & 0xffffff);
-            if *type_ == b'3' && tty_term_has((*tty).term(), tty_code_code::TTYC_SETRGBF) {
-                tty_putcode_iii(
-                    tty,
-                    tty_code_code::TTYC_SETRGBF,
-                    r as i32,
-                    g as i32,
-                    b as i32,
-                );
-            } else if tty_term_has((*tty).term(), tty_code_code::TTYC_SETRGBB) {
-                tty_putcode_iii(
-                    tty,
-                    tty_code_code::TTYC_SETRGBB,
-                    r as i32,
-                    g as i32,
-                    b as i32,
-                );
-            }
-            return 0;
-        }
-
-        -1
-    }
-}
 
 pub unsafe fn tty_window_default_style(gc: *mut GridCell, wp: *mut window_pane) {
     unsafe {
@@ -3621,6 +2908,11 @@ pub unsafe fn tty_default_colours(gc: *mut GridCell, wp: *mut window_pane) {
     }
 }
 
+/// Sets the style for clearing with background `bg`
+/// (`tty_default_attributes`).
+///
+/// # Safety
+/// As [`tty_attributes`].
 pub unsafe fn tty_default_attributes(
     tty: *mut tty,
     defaults: *const GridCell,
@@ -3629,12 +2921,11 @@ pub unsafe fn tty_default_attributes(
     hl: *mut hyperlinks,
 ) {
     unsafe {
-        let mut gc: GridCell = zeroed();
-        memcpy__(&raw mut gc, &raw const GRID_DEFAULT_CELL);
-        gc.bg = bg as i32;
-        tty_attributes(tty, &gc, defaults, palette, hl);
+        let style = tty_out_style(defaults, palette, hl);
+        tty_out(tty, |o| o.default_attributes(&style, bg));
     }
 }
+
 
 /// Clipboard query timeout callback: clears OSC 52 query state.
 unsafe fn tty_clipboard_query_fire(cid: ClientId) {

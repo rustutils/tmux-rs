@@ -23,7 +23,7 @@ use terminfo_lean::parse::parse;
 
 use crate::libc::fnmatch;
 use crate::options_::*;
-use crate::tty_acs::{AcsText, acs_get, acs_needed};
+use crate::tty_acs::acs_needed;
 use crate::*;
 
 pub mod desc;
@@ -292,43 +292,9 @@ pub fn tty_term_string_ii(term: &Term, code: tty_code_code, a: i32, b: i32) -> V
     term.string_ii(code, a, b)
 }
 
-/// A string with three numbers (`tty_term_string_iii`).
-pub fn tty_term_string_iii(term: &Term, code: tty_code_code, a: i32, b: i32, c: i32) -> Vec<u8> {
-    term.string_iii(code, a, b, c)
-}
-
-/// A string with a C string (`tty_term_string_s`).
-///
-/// # Safety
-/// `a` must be a valid C string.
-pub unsafe fn tty_term_string_s(term: &Term, code: tty_code_code, a: *const u8) -> Vec<u8> {
-    // SAFETY: the caller passes a valid C string.
-    term.string_s(code, unsafe { CStr::from_ptr(a.cast()) }.to_bytes())
-}
-
-/// A string with two C strings (`tty_term_string_ss`).
-///
-/// # Safety
-/// `a` and `b` must be valid C strings.
-pub unsafe fn tty_term_string_ss(
-    term: &Term,
-    code: tty_code_code,
-    a: *const u8,
-    b: *const u8,
-) -> Vec<u8> {
-    // SAFETY: the caller passes valid C strings.
-    let (a, b) = unsafe { (CStr::from_ptr(a.cast()), CStr::from_ptr(b.cast())) };
-    term.string_ss(code, a.to_bytes(), b.to_bytes())
-}
-
 /// A number capability, 0 when missing (`tty_term_number`).
 pub fn tty_term_number(term: &Term, code: tty_code_code) -> i32 {
     term.number(code)
-}
-
-/// A flag capability as 0 or 1 (`tty_term_flag`).
-pub fn tty_term_flag(term: &Term, code: tty_code_code) -> i32 {
-    i32::from(term.flag(code))
 }
 
 /// Prints a description of each terminal in use (show-messages -T): a
@@ -403,17 +369,3 @@ pub unsafe fn tty_acs_needed(tty: *const tty) -> bool {
     }
 }
 
-/// What to write for character `ch` of the alternate character set on
-/// `tty`, or for UTF-8 when `tty` is NULL (`tty_acs_get`).
-///
-/// # Safety
-/// `tty` must be NULL or a valid tty with its client.
-pub unsafe fn tty_acs_get(tty: *const tty, ch: u8) -> Option<AcsText> {
-    unsafe {
-        if tty_acs_needed(tty) {
-            acs_get((*tty).term.as_deref(), ch)
-        } else {
-            acs_get(None, ch)
-        }
-    }
-}

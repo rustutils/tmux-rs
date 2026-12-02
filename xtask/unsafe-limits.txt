@@ -100,7 +100,7 @@
 57 src/format_env.rs
 22 src/hook_monitor.rs
 12 src/hooks.rs
-14 src/hyperlinks_.rs
+15 src/hyperlinks_.rs
 12 src/image_.rs
 32 src/image_sixel.rs
 73 src/input.rs
@@ -142,10 +142,10 @@
 56 src/status.rs
 24 src/style_.rs
 23 src/tmux.rs
-242 src/tty_.rs
+223 src/tty_.rs
 16 src/tty_draw.rs
 38 src/tty_keys.rs
-28 src/tty_term_.rs
+22 src/tty_term_.rs
 5 src/utempter.rs
 11 src/utf8.rs
 202 src/window_.rs

@@ -62,6 +62,20 @@ impl HyperlinkLookup for hyperlinks {
     }
 }
 
+impl crate::tty_out::TtyLinks for hyperlinks {
+    fn link(&self, id: u32) -> Option<(&[u8], &[u8])> {
+        let hlu = self.by_inner.get(&id)?;
+        // SAFETY: as in `hyperlink` above: the id and the address are C
+        // strings owned by the entry, which lives as long as `self`.
+        unsafe {
+            Some((
+                std::ffi::CStr::from_ptr(hlu.external_id.cast()).to_bytes(),
+                std::ffi::CStr::from_ptr(hlu.uri.cast()).to_bytes(),
+            ))
+        }
+    }
+}
+
 unsafe fn hyperlinks_remove_inner(hl: *mut hyperlinks, inner: u32) {
     unsafe {
         // Remove from primary store and get the owned Box back
