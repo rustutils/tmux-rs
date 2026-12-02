@@ -1766,6 +1766,8 @@ macro_rules! like_3_8 {
 
 like_3_8! {
     bytes_of_wide_characters_like_3_8 => "wide",
+    bytes_of_the_parser_like_3_8 => "parser",
+    bytes_of_the_parser_in_a_split_like_3_8 => "split-parser",
     bytes_of_moves_like_3_8 => "moves",
     bytes_of_a_region_like_3_8 => "region",
     bytes_of_scrolling_like_3_8 => "scroll",

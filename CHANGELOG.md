@@ -58,6 +58,11 @@
   terminal of a client whose current window has that pane active, when the
   terminal has the `progressbar` feature (3.8).
 
+- A bell reaches the terminal before the cursor is put back after the
+  output that rang it, as from 3.8. Alerts, and the other work tmux puts off
+  until its current step is done, now run in the same turn of the event
+  loop and no longer in the next one.
+
 - A curly, double, dotted or dashed underline is no longer drawn as a plain
   underline on a terminal without styled underlines (no `Smulx`). Nothing is
   drawn, as 3.8 does and as the program would get from that terminal itself.

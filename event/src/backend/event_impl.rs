@@ -4,7 +4,7 @@
 //! `defer`) and the core `event_init` and `event_loop` dispatch.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::{c_int, c_short};
 use std::io;
 use std::os::fd::{FromRawFd, OwnedFd};
@@ -148,38 +148,35 @@ fn is_regular_file(fd: c_int) -> bool {
 // Safe deferred callback API
 // ---------------------------------------------------------------------------
 
-/// Defer a callback to fire on the next event loop iteration.
+/// Defers a callback until the callbacks that are ready now have run.
 ///
-/// Used for resource cleanup where the callback needs to run *after* the
-/// current call stack unwinds. For example, `server_client_free` must not run
-/// while we're still inside a callback that references the client.
+/// Used for work that must run after the current call stack unwinds.
+/// For example, `server_client_free` must not run while we are still
+/// inside a callback that references the client.
+///
+/// This is libevent 2's `event_once` with no time, which tmux uses for
+/// these: the callback becomes active at once and runs in the same pass
+/// of the loop, after the events that were ready before it. Called
+/// while no pass runs, it runs first in the next one, which then does
+/// not wait. So what a deferred callback writes (an alert's bell) is
+/// out before the server's own work after the pass (the redraw and the
+/// cursor state of each client).
 ///
 /// The callback is `FnOnce`: it fires exactly once, then is dropped.
 /// Unlike `timer_add`, this returns no handle: the caller cannot cancel
-/// the deferred work.
+/// the deferred work. Without a loop the callback is dropped.
 pub fn defer(callback: Box<dyn FnOnce()>) {
-    // If the loop is not initialised the callback is dropped, after the
-    // registry borrow has ended.
-    let _ = with_registry(move |base| {
-        let id = base.alloc_id();
+    if with_registry(|_| ()).is_none() {
+        return;
+    }
+    DEFERRED.with(|queue| queue.borrow_mut().push_back(callback));
+}
 
-        let timer = Timer::immediate();
-        let res = base.handle.insert_source(timer, move |_, (), data| {
-            data.ready.push(ReadyEvent {
-                id,
-                fd: -1,
-                events: super::super::EV_TIMEOUT,
-            });
-            TimeoutAction::Drop
-        });
-        if let Ok(token) = res {
-            base.registrations.insert(id, Registration { token });
-            base.deferred_callbacks.insert(id, Some(callback));
-            None
-        } else {
-            Some(callback)
-        }
-    });
+/// Takes the deferred callback that waits longest, if there is one. The
+/// borrow of the queue ends before the caller runs it, so the callback
+/// may defer more work.
+fn next_deferred() -> Option<Box<dyn FnOnce()>> {
+    DEFERRED.with(|queue| queue.borrow_mut().pop_front())
 }
 
 // ---------------------------------------------------------------------------
@@ -355,9 +352,6 @@ struct Registry {
     /// Closures for safe I/O API (`io_register`).  Keyed by event id.
     /// Takes `(fd, fired_events)`.
     io_callbacks: HashMap<u64, Box<dyn Fn(c_int, c_short)>>,
-    /// One-shot closures for `defer()`.  Option so dispatch can `.take()`
-    /// and move out the `FnOnce`.  Keyed by event id.
-    deferred_callbacks: HashMap<u64, Option<Box<dyn FnOnce()>>>,
     next_id: u64,
 }
 
@@ -369,7 +363,6 @@ impl Registry {
             fallback_io: HashMap::new(),
             timer_callbacks: HashMap::new(),
             io_callbacks: HashMap::new(),
-            deferred_callbacks: HashMap::new(),
             next_id: 1,
         }
     }
@@ -385,7 +378,6 @@ impl Registry {
 enum Removed {
     Timer(Box<dyn Fn()>),
     Io(Box<dyn Fn(c_int, c_short)>),
-    Deferred(Box<dyn FnOnce()>),
 }
 
 thread_local! {
@@ -398,6 +390,10 @@ thread_local! {
     /// borrow. Dropping a callback can drop the handles it captured, and
     /// their Drop borrows the registry again.
     static REGISTRY: RefCell<Option<Registry>> = const { RefCell::new(None) };
+
+    /// Work that `defer` queued, oldest first. Borrowed only to push or
+    /// pop one callback, never while one runs.
+    static DEFERRED: RefCell<VecDeque<Box<dyn FnOnce()>>> = const { RefCell::new(VecDeque::new()) };
 
     /// Event IDs deleted during a dispatch cycle. Checked before firing each
     /// callback so we skip events whose underlying resource was freed by an
@@ -437,12 +433,7 @@ fn deregister(id: u64) {
         base.fallback_io.remove(&id);
         let timer = base.timer_callbacks.remove(&id).map(Removed::Timer);
         let io = base.io_callbacks.remove(&id).map(Removed::Io);
-        let deferred = base
-            .deferred_callbacks
-            .remove(&id)
-            .flatten()
-            .map(Removed::Deferred);
-        (timer, io, deferred)
+        (timer, io)
     });
     // Mark cancelled so any already-queued ReadyEvent for this id is
     // skipped in the current dispatch cycle.
@@ -462,6 +453,9 @@ fn install_loop() -> io::Result<()> {
     let old_registry = REGISTRY.with(|cell| cell.borrow_mut().replace(registry));
     std::mem::forget(old_loop);
     std::mem::forget(old_registry);
+    // Deferred work belongs to the old loop. It is not run and not
+    // dropped, as the old loop's callbacks are not.
+    std::mem::forget(DEFERRED.with(RefCell::take));
     Ok(())
 }
 
@@ -555,7 +549,11 @@ pub unsafe fn event_loop(flags: c_int) -> c_int {
         return -1;
     };
 
-    let timeout = if (flags & EVLOOP_NONBLOCK) != 0 {
+    // Deferred callbacks from outside a pass are active already: they run
+    // first, and the pass does not wait for anything else.
+    let waiting = DEFERRED.with(|queue| queue.borrow().len());
+
+    let timeout = if (flags & EVLOOP_NONBLOCK) != 0 || waiting != 0 {
         Some(Duration::ZERO)
     } else if has_fallback {
         // data.ready is never empty when fallback events exist. Still poll
@@ -574,6 +572,12 @@ pub unsafe fn event_loop(flags: c_int) -> c_int {
     // Clear the cancelled set before dispatching.
     CANCELLED.with(|cell| cell.borrow_mut().clear());
 
+    for _ in 0..waiting {
+        if let Some(callback) = next_deferred() {
+            callback();
+        }
+    }
+
     // Dispatch all ready events, skipping any that were cancelled by an
     // earlier callback in this cycle (e.g. SIGCHLD handler destroying a
     // pane whose read event is also in the ready list).
@@ -587,14 +591,8 @@ pub unsafe fn event_loop(flags: c_int) -> c_int {
         let Some(cb) = with_registry(|base| {
             if let Some(cb) = base.io_callbacks.remove(&ready.id) {
                 Some(Removed::Io(cb))
-            } else if let Some(cb) = base.timer_callbacks.remove(&ready.id) {
-                Some(Removed::Timer(cb))
-            } else if let Some(cb) = base.deferred_callbacks.remove(&ready.id).flatten() {
-                // One-shot: the registration goes with it.
-                base.registrations.remove(&ready.id);
-                Some(Removed::Deferred(cb))
             } else {
-                None
+                base.timer_callbacks.remove(&ready.id).map(Removed::Timer)
             }
         })
         .flatten() else {
@@ -610,10 +608,6 @@ pub unsafe fn event_loop(flags: c_int) -> c_int {
                 cb();
                 Removed::Timer(cb)
             }
-            Removed::Deferred(cb) => {
-                cb();
-                continue;
-            }
         };
         if is_cancelled(ready.id) {
             // Dropped here, outside the registry borrow.
@@ -627,8 +621,13 @@ pub unsafe fn event_loop(flags: c_int) -> c_int {
             Removed::Timer(cb) => {
                 base.timer_callbacks.insert(ready.id, cb);
             }
-            Removed::Deferred(_) => unreachable!(),
         });
+    }
+
+    // What the callbacks deferred runs in this pass, and what that
+    // defers too.
+    while let Some(callback) = next_deferred() {
+        callback();
     }
 
     0
@@ -805,8 +804,43 @@ mod tests {
         }
         let order = order.borrow();
         assert_eq!(order[0], "deferred");
+        assert_eq!(order[1], "deferred again");
         assert!(order.contains(&"timer"));
-        assert!(order.contains(&"deferred again"));
+    }
+
+    /// Deferred work runs in the pass that deferred it, after the events
+    /// that were ready, and a pass with deferred work does not wait.
+    #[test]
+    fn deferred_work_runs_in_the_same_pass() {
+        unsafe { event_init() };
+        let order: Rc<RefCell<Vec<&str>>> = Rc::new(RefCell::new(Vec::new()));
+
+        let o = order.clone();
+        let first = timer_add(
+            Duration::ZERO,
+            Box::new(move || {
+                o.borrow_mut().push("first timer");
+                let o2 = o.clone();
+                defer(Box::new(move || o2.borrow_mut().push("deferred")));
+            }),
+        );
+        let o = order.clone();
+        let second = timer_add(
+            Duration::ZERO,
+            Box::new(move || o.borrow_mut().push("second timer")),
+        );
+        std::thread::sleep(Duration::from_millis(5));
+        unsafe { event_loop(crate::EVLOOP_ONCE) };
+        assert_eq!(order.borrow().len(), 3, "{:?}", order.borrow());
+        assert_eq!(order.borrow()[2], "deferred");
+        drop((first, second));
+
+        // Deferred outside a pass: the next pass runs it without waiting,
+        // though nothing else is registered.
+        let o = order.clone();
+        defer(Box::new(move || o.borrow_mut().push("outside")));
+        unsafe { event_loop(crate::EVLOOP_ONCE) };
+        assert_eq!(order.borrow().last(), Some(&"outside"));
     }
 
     /// A temporary regular file with some content, removed on drop.
