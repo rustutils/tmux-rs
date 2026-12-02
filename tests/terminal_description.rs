@@ -478,3 +478,72 @@ fn the_features_of_a_client_inside_tmux_like_3_8() {
         "3.8 knows tmux has extended keys: {want}"
     );
 }
+
+/// What a client's terminal receives while it attaches and after it
+/// answered the server's first query, and then while it detaches, with
+/// `commands` run on the server first.
+fn attach_and_detach_bytes(
+    bin: &Path,
+    term: &str,
+    client_args: &[&str],
+    commands: &[&[&str]],
+) -> (String, String) {
+    let mut h = TmuxTestHarness::with_bin(bin);
+    h.new_session()
+        .args(["-x", "80", "-y", "24", "sleep 1000"])
+        .run()
+        .assert_success();
+    h.wait_ready(T);
+    for args in commands {
+        h.cmd().args(*args).run().assert_success();
+    }
+    let mut args = client_args.to_vec();
+    args.push("attach");
+    let (mut client, mut start) = PtyClient::spawn_bin(&h, bin, &args, 80, 24, &[("TERM", term)]);
+    let begin = std::time::Instant::now();
+    while h.query("#{session_attached}") != "1" {
+        assert!(begin.elapsed() < T, "the client does not attach");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let quiet = |client: &mut PtyClient| {
+        let mut out = Vec::new();
+        let mut last = std::time::Instant::now();
+        while last.elapsed() < Duration::from_millis(400) {
+            let chunk = client.read_raw();
+            if !chunk.is_empty() {
+                out.extend_from_slice(&chunk);
+                last = std::time::Instant::now();
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        out
+    };
+    start.extend(quiet(&mut client));
+    // The terminal answers the device attributes query, as a VT220.
+    // After that the server turns on what the features ask for.
+    client.write(b"\x1b[?62;1;2c");
+    start.extend(quiet(&mut client));
+    h.cmd().args(["detach-client"]).run().assert_success();
+    let stop = quiet(&mut client);
+    h.kill_server();
+    (
+        String::from_utf8_lossy(&start).into_owned(),
+        String::from_utf8_lossy(&stop).into_owned(),
+    )
+}
+
+/// The application escape mode (mintty's DECSET 7727) is turned on and
+/// off only for a terminal with the appesc feature, with the Enesc and
+/// Dsesc capabilities. Before 3.8 every VT100 like terminal got it.
+#[test]
+fn application_escape_mode_needs_its_feature_like_3_8() {
+    for (args, wanted) in [(&[][..], false), (&["-T", "appesc"][..], true)] {
+        let mut seen = Vec::new();
+        for bin in [Path::new("/usr/bin/tmux"), &harness::server_bin()] {
+            let (start, stop) = attach_and_detach_bytes(bin, "xterm-256color", args, &[]);
+            seen.push((start.contains("\x1b[?7727h"), stop.contains("\x1b[?7727l")));
+        }
+        assert_eq!(seen[0], (wanted, wanted), "3.8 with {args:?}");
+        assert_eq!(seen[1], seen[0], "this build with {args:?}");
+    }
+}

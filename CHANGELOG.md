@@ -46,6 +46,10 @@
   Before, the last row the client shows was left out, and with the window
   scrolled the status line's row was cleared.
 
+- The application escape mode (mintty's `ESC [ ? 7727 h`) is turned on only
+  for a terminal with the `appesc` feature, through the `Enesc` and `Dsesc`
+  capabilities, as in 3.8. Before, every VT100 like terminal was sent it.
+
 - A curly, double, dotted or dashed underline is no longer drawn as a plain
   underline on a terminal without styled underlines (no `Smulx`). Nothing is
   drawn, as 3.8 does and as the program would get from that terminal itself.

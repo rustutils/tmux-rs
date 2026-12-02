@@ -518,9 +518,7 @@ pub unsafe fn tty_stop_tty(tty: *mut tty) {
             tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_DSBP));
         }
 
-        if (*tty).term().flags.intersects(term_flags::TERM_VT100LIKE) {
-            tty_raw(tty, b"\x1b[?7727l");
-        }
+        tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_DSESC));
         tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_DSFCS));
         tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_DSEKS));
 
@@ -577,9 +575,7 @@ pub unsafe fn tty_update_features(tty: *mut tty) {
         if options_get_number_(GLOBAL_OPTIONS, "focus-events") != 0 {
             tty_puts_(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_ENFCS));
         }
-        if (*tty).term().flags.intersects(term_flags::TERM_VT100LIKE) {
-            tty_puts(tty, c!("\x1b[?7727h"));
-        }
+        tty_puts_(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_ENESC));
 
         // Features might have changed since the first draw during attach. For
         // example, this happens when DA responses are received.
