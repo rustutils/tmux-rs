@@ -87,6 +87,10 @@
 
 ### Fixed
 
+- Extended keys from the terminal (`ESC [ 27 ; 5 ; 97 ~` and `ESC [ 97 ; 5
+  u`) are recognised. No such key was: with `extended-keys` on, keys like
+  `C-S-a`, `C-Tab` or `C-Enter` arrived at the pane as the raw sequence and
+  matched no binding.
 - With `extended-keys-format csi-u` an extended key was written to a pane
   without its final `u` (`ESC [ 97 ; 6` for `C-S-a`), so the program saw a
   sequence that never ended.

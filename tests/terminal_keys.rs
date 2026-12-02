@@ -68,10 +68,17 @@ struct Outcome {
 /// Runs a case on a server and client started from `bin`.
 fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
     let dir = tempfile::tempdir().expect("temp dir");
-    let (out, modes) = (dir.path().join("out"), dir.path().join("modes"));
+    let (out, modes, go) = (
+        dir.path().join("out"),
+        dir.path().join("modes"),
+        dir.path().join("go"),
+    );
     std::fs::write(&modes, case.modes).expect("write modes");
+    // The modes are written after the set up, because options decide
+    // what some of them do.
     let command = format!(
-        "sh -c 'stty raw -echo; cat {}; exec dd bs=1 of={} 2>/dev/null'",
+        "sh -c 'stty raw -echo; while [ ! -e {} ]; do sleep 0.01; done; cat {}; exec dd bs=1 of={} 2>/dev/null'",
+        go.display(),
         modes.display(),
         out.display()
     );
@@ -94,6 +101,8 @@ fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
     {
         h.cmd().args(*args).run().assert_success();
     }
+
+    std::fs::write(&go, b"").expect("write go");
 
     let (mut client, _) =
         PtyClient::spawn_bin(&h, bin, &["attach"], 80, 24, &[("TERM", case.term)]);
@@ -291,7 +300,6 @@ const EXTENDED_CSI_U: &[&[&str]] = &[
 /// Extended keys in both forms a terminal sends, passed on to a pane in
 /// both forms tmux writes.
 #[test]
-#[ignore = "extended keys are not recognised"]
 fn extended_keys_like_3_8() {
     let input = b"\x1b[27;5;97~\x1b[27;2;65~\x1b[27;6;97~\x1b[27;3;120~\x1b[27;5;9~\x1b[27;2;9~\x1b[27;5;13~\x1b[27;5;127~\x1b[27;2;233~\x1b[27;5;233~\
                   \x1b[97;5u\x1b[65;2u\x1b[97;6u\x1b[120;3u\x1b[9;5u\x1b[9;2u\x1b[13;5u\x1b[127;5u\x1b[233;2u\x1b[233;5u\x1b[32;5u\x1b[27;5u\x1b[97;9u\x1b[97;1u";
@@ -310,7 +318,6 @@ fn extended_keys_like_3_8() {
 }
 
 #[test]
-#[ignore = "extended keys are not recognised"]
 fn malformed_extended_keys_like_3_8() {
     keys_like_3_8(
         Case {
