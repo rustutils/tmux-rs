@@ -275,7 +275,7 @@ pub unsafe fn input_key_extended(bev: *mut evbuffer, mut key: key_code) -> i32 {
             _ = xsnprintf_!(
                 tmp.as_mut_ptr().cast(),
                 sizeof_tmp,
-                "\x1b[{};{}",
+                "\x1b[{};{}u",
                 key,
                 modifier as char,
             );

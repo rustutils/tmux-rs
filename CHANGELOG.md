@@ -87,6 +87,9 @@
 
 ### Fixed
 
+- With `extended-keys-format csi-u` an extended key was written to a pane
+  without its final `u` (`ESC [ 97 ; 6` for `C-S-a`), so the program saw a
+  sequence that never ended.
 - A mouse report from the terminal with a number too long for 32 bits no
   longer stops a debug build of the server with a panic.
 - A byte from the terminal that is not valid UTF-8, or a character cut

@@ -380,3 +380,68 @@ fn bracketed_paste_is_written_unchanged() {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+/// What a pane's program receives for `keys` from send-keys, when it
+/// asked for extended keys (modifyOtherKeys 2) and the server has
+/// `format` as extended-keys-format.
+fn extended_keys_received(bin: &std::path::Path, format: &str, keys: &[&str]) -> String {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let out = dir.path().join("out");
+    let mut tmux = TmuxTestHarness::with_bin(bin);
+    tmux.new_session()
+        .args(["-x", "80", "-y", "24", "sleep 1000"])
+        .run()
+        .assert_success();
+    tmux.wait_ready(Duration::from_secs(5));
+    for args in [
+        &["set", "-s", "extended-keys", "always"][..],
+        &["set", "-s", "extended-keys-format", format],
+    ] {
+        tmux.cmd().args(args).run().assert_success();
+    }
+    let command = format!(
+        "stty raw -echo; printf '\\033[>4;2m'; exec dd bs=1 of={} 2>/dev/null",
+        out.display()
+    );
+    tmux.cmd()
+        .args(["new-window", "--", "sh", "-c", &command])
+        .run()
+        .assert_success();
+    tmux.wait_for(
+        "#{pane_key_mode}",
+        |mode| mode == "Ext 2",
+        Duration::from_secs(5),
+    );
+    let mut args = vec!["send-keys"];
+    args.extend_from_slice(keys);
+    // A plain key that marks the end.
+    args.push("q");
+    tmux.cmd().args(args).run().assert_success();
+    let start = std::time::Instant::now();
+    let got = loop {
+        let got = std::fs::read(&out).unwrap_or_default();
+        if got.ends_with(b"q") || start.elapsed() > Duration::from_secs(5) {
+            break got;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    tmux.kill_server();
+    got.escape_ascii().to_string()
+}
+
+/// Extended keys are written to a pane in both formats as 3.8 writes
+/// them. The csi-u form ends in `u`.
+#[test]
+fn extended_keys_are_written_like_3_8() {
+    let keys = [
+        "C-S-a", "C-Tab", "M-x", "C-S-M-b", "S-Tab", "C-Enter", "C-é",
+    ];
+    for format in ["xterm", "csi-u"] {
+        let want = extended_keys_received(std::path::Path::new("/usr/bin/tmux"), format, &keys);
+        let got = extended_keys_received(&harness::server_bin(), format, &keys);
+        assert_eq!(got, want, "{format}");
+        assert!(want.ends_with('q'), "{want}");
+    }
+    let csi_u = extended_keys_received(&harness::server_bin(), "csi-u", &["C-S-a"]);
+    assert_eq!(csi_u, "\\x1b[97;6uq");
+}
