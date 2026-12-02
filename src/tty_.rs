@@ -79,7 +79,7 @@ pub unsafe fn tty_init(tty: *mut tty, c: *mut client) -> i32 {
         std::ptr::write(&raw mut (*tty).clipboard_timer, None);
         std::ptr::write(&raw mut (*tty).timer, None);
         std::ptr::write(&raw mut (*tty).key_timer, None);
-        std::ptr::write(&raw mut (*tty).keys, tty_keys::table::KeyTable::new());
+        std::ptr::write(&raw mut (*tty).key_parser, tty_keys::parser::KeyParser::new());
 
         (*tty).state.cstyle = screen_cursor_style::SCREEN_CURSOR_DEFAULT;
         (*tty).state.ccolour = -1;

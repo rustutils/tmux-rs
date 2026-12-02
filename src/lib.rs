@@ -1952,8 +1952,9 @@ struct tty {
     mouse_drag_release: Option<unsafe fn(*mut client, *mut mouse_event)>,
 
     key_timer: Option<TimerHandle>,
-    /// The keys the terminal can send, while the tty is open.
-    keys: tty_keys::table::KeyTable,
+    /// The parser of what the terminal sends. It has the keys the
+    /// terminal can send while the tty is open.
+    key_parser: tty_keys::parser::KeyParser,
 }
 
 /// Argument value (tagged union as Rust enum).

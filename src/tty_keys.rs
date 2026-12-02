@@ -17,6 +17,7 @@ use crate::compat::b64::b64_pton;
 use crate::*;
 use crate::options_::*;
 
+pub mod parser;
 pub mod table;
 
 use table::{KeyTable, Lookup};
@@ -39,14 +40,16 @@ pub unsafe fn tty_keys_build(tty: *mut tty) {
                 }
             }
         }
-        (*tty).keys = KeyTable::build((*tty).term(), &user_keys);
+        (*tty)
+            .key_parser
+            .set_table(KeyTable::build((*tty).term(), &user_keys));
     }
 }
 
 /// Drops a terminal's key table (`tty_keys_free`).
 pub unsafe fn tty_keys_free(tty: *mut tty) {
     unsafe {
-        (*tty).keys = KeyTable::new();
+        (*tty).key_parser.set_table(KeyTable::new());
     }
 }
 
@@ -70,7 +73,10 @@ unsafe fn tty_keys_next1(
             key: found,
             size: found_size,
             longer,
-        } = (*tty).keys.lookup(std::slice::from_raw_parts(buf, len))
+        } = (*tty)
+            .key_parser
+            .table()
+            .lookup(std::slice::from_raw_parts(buf, len))
         {
             *size = found_size;
             if longer && expired == 0 {
@@ -130,6 +136,31 @@ pub unsafe fn tty_keys_next(tty: *mut tty) -> i32 {
             len,
             String::from_utf8_lossy(std::slice::from_raw_parts(buf, len))
         );
+
+        // For one commit debug builds ask the new parser first and
+        // compare what it says with what the old code does.
+        #[cfg(debug_assertions)]
+        let said = {
+            let input = (*tty).in_.as_slice().to_vec();
+            let bspace = (*tty).tio.c_cc[libc::VERASE];
+            let cfg = parser::KeyConfig {
+                erase: (bspace != libc::_POSIX_VDISABLE).then_some(bspace),
+            };
+            let queries = parser::Queries {
+                have_da: (*tty).flags.intersects(tty_flags::TTY_HAVEDA),
+                have_da2: (*tty).flags.intersects(tty_flags::TTY_HAVEDA2),
+                have_xda: (*tty).flags.intersects(tty_flags::TTY_HAVEXDA),
+                clipboard: (*tty).flags.intersects(tty_flags::TTY_OSC52QUERY),
+            };
+            let mut said = (*tty).key_parser.next(&input, false, cfg, queries);
+            if said == parser::Found::Partial
+                && (*tty).flags.intersects(tty_flags::TTY_TIMER)
+                && (*tty).key_timer.is_none()
+            {
+                said = (*tty).key_parser.next(&input, true, cfg, queries);
+            }
+            (said, input)
+        };
 
         let mut start = true;
         'first_key: loop {
@@ -352,6 +383,10 @@ pub unsafe fn tty_keys_next(tty: *mut tty) -> i32 {
 
                     // If timer is going, check for expiration.
                     if (*tty).flags.intersects(tty_flags::TTY_TIMER) {
+                        #[cfg(debug_assertions)]
+                        if (*tty).key_timer.is_some() {
+                            assert!(said.0 == parser::Found::Partial, "{said:?}: old code waits");
+                        }
                         if (*tty).key_timer.is_none() {
                             // Timer was armed but has already fired (handle cleared
                             // in the callback), so treat it as expired.
@@ -360,6 +395,9 @@ pub unsafe fn tty_keys_next(tty: *mut tty) -> i32 {
                         }
                         return 0;
                     }
+
+                    #[cfg(debug_assertions)]
+                    assert!(said.0 == parser::Found::Partial, "{said:?}: old code waits");
 
                     // Get the time period.
                     let mut delay = options_get_number___(&*GLOBAL_OPTIONS, "escape-time");
@@ -399,6 +437,22 @@ pub unsafe fn tty_keys_next(tty: *mut tty) -> i32 {
                 if bspace != libc::_POSIX_VDISABLE && (key & KEYC_MASK_KEY) as libc::cc_t == bspace
                 {
                     key = (key & KEYC_MASK_MODIFIERS) | keyc::KEYC_BSPACE as u64;
+                }
+
+                #[cfg(debug_assertions)]
+                {
+                    let same = match &said.0 {
+                        parser::Found::Answer { size: s, .. } => key == KEYC_UNKNOWN && *s == size,
+                        parser::Found::Mouse { report: r, size: s } => {
+                            key == keyc::KEYC_MOUSE as u64
+                                && *s == size
+                                && (r.x, r.y, r.b, r.lx, r.ly, r.lb) == (m.x, m.y, m.b, m.lx, m.ly, m.lb)
+                                && (u32::from(r.sgr_type), r.sgr_b) == (m.sgr_type, m.sgr_b)
+                        }
+                        parser::Found::Key { key: k, size: s } => *k == key && *s == size,
+                        _ => false,
+                    };
+                    assert!(same, "{said:?}: old code has key {key:#x} of {size} bytes");
                 }
 
                 // Remove key timer.
@@ -441,6 +495,12 @@ pub unsafe fn tty_keys_next(tty: *mut tty) -> i32 {
                 _s((*c).name),
                 String::from_utf8_lossy(std::slice::from_raw_parts(buf, size)),
                 key
+            );
+
+            #[cfg(debug_assertions)]
+            assert!(
+                said.0 == parser::Found::Discard { size },
+                "{said:?}: old code drops {size} bytes"
             );
 
             // Remove data from buffer.
