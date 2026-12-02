@@ -724,6 +724,16 @@ pub unsafe fn tty_term_free(term: *mut tty_term) {
     }
 }
 
+/// The flags in the table that terminfo itself defines. The others are
+/// extensions (XT, Tc and so on), known only when an entry has them.
+const STANDARD_FLAGS: [&str; 3] = ["am", "bce", "xenl"];
+
+/// Reads the capabilities of terminal `name` from terminfo, on the
+/// client, as the `name=value` strings sent to the server
+/// (`tty_term_read_list`).
+///
+/// # Safety
+/// `name` must be a valid C string and `caps` and `ncaps` writable.
 pub unsafe fn tty_term_read_list(
     name: *const u8,
     _fd: i32,
@@ -733,11 +743,11 @@ pub unsafe fn tty_term_read_list(
     unsafe {
         let mut tmp = [0u8; 11];
 
+        // setupterm's errors, as tty-term.c words them: no entry for the
+        // name is "missing or unsuitable", and a hardcopy terminal is
+        // refused by name.
         let Ok(terminfo_path) = locate(cstr_to_str(name)) else {
-            return Err(format!(
-                "can't find terminfo database for terminal: {}",
-                _s(name)
-            ));
+            return Err(format!("missing or unsuitable terminal: {}", _s(name)));
         };
 
         let Ok(terminfo_buffer) = std::fs::read(terminfo_path) else {
@@ -753,6 +763,12 @@ pub unsafe fn tty_term_read_list(
                 _s(name)
             ));
         };
+
+        // With 3.8 and ncurses a generic terminal (gn) gets the hardcopy
+        // message too, which the test pins.
+        if terminfo.booleans.contains("hc") || terminfo.booleans.contains("gn") {
+            return Err(format!("can't use hardcopy terminal: {}", _s(name)));
+        }
 
         *ncaps = 0;
         *caps = null_mut();
@@ -777,10 +793,17 @@ pub unsafe fn tty_term_read_list(
                     &raw mut tmp as *const u8
                 }
                 tty_code_type::Flag => {
-                    if !terminfo.booleans.contains(cstr_to_str(ent.name.as_ptr())) {
+                    let flag = cstr_to_str(ent.name.as_ptr());
+                    if terminfo.booleans.contains(flag) {
+                        c!("1")
+                    } else if STANDARD_FLAGS.contains(&flag) {
+                        // tigetflag gives 0 for a flag of terminfo's own
+                        // that the terminal lacks, and tmux sends that.
+                        // A flag terminfo does not know is left out.
+                        c!("0")
+                    } else {
                         continue;
                     }
-                    c!("1")
                 }
             };
             *caps = xreallocarray((*caps).cast(), (*ncaps) as usize + 1, size_of::<*mut u8>())

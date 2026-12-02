@@ -43,6 +43,11 @@
 
 ### Fixed
 
+- A terminal that terminfo does not know is refused with tmux's message
+  (`missing or unsuitable terminal: NAME`), and a hardcopy terminal with
+  `can't use hardcopy terminal: NAME`, which was not refused before.
+- The client tells the server that a terminal lacks `am`, `bce` or `xenl`,
+  as tmux does, where it left the flag out.
 - `select-line` in copy mode selected two lines: the line the cursor is on
   and the next. It selects one line again, and as many as its prefix says.
 - A search for a tab in copy mode (`send-keys -X search-forward-text` with a

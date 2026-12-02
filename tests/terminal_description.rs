@@ -112,9 +112,6 @@ fn described(bin: &Path, setup: Setup<'_>) -> Result<Described, String> {
 const NOT_COMPARED: &[&str] = &[
     // New capabilities of 3.8.
     "Dsesc", "Enesc", "Spb", "ind",
-    // 3.8's client sends a standard flag that the terminal lacks as
-    // false, ours leaves it out.
-    "bce",
     // The hyperlinks feature has its capability only in a build with
     // the hyperlinks cargo feature, which is off by default.
     "Hls",
@@ -184,7 +181,6 @@ described_like_3_8! {
     tmux_256color_like_3_8 => Setup { term: "tmux-256color", ..DEFAULT },
     linux_like_3_8 => Setup { term: "linux", ..DEFAULT },
     a_terminal_without_clear_like_3_8 => Setup { term: "dumb", ..DEFAULT },
-    #[ignore = "3.8 says missing or unsuitable terminal"]
     a_terminal_that_is_not_known_like_3_8 => Setup { term: "no-such-terminal", ..DEFAULT },
     features_from_the_option_like_3_8 => Setup {
         commands: &[&["set", "-as", "terminal-features", ",screen*:RGB:usstyle:sync"]],
@@ -251,4 +247,44 @@ described_like_3_8! {
             &["set", "-as", "terminal-overrides", ",xterm*:Rect@:Smulx=\\E[4::%p1%dm"],
         ],
     },
+}
+
+/// Compiles terminfo entries of our own with tic and returns the
+/// directory, to be passed as TERMINFO. None without tic.
+fn compiled(source: &str) -> Option<tempfile::TempDir> {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = dir.path().join("entries.ti");
+    std::fs::write(&file, source).expect("write entries");
+    let status = std::process::Command::new("tic")
+        .arg("-x")
+        .arg("-o")
+        .arg(dir.path())
+        .arg(&file)
+        .stderr(std::process::Stdio::null())
+        .status()
+        .ok()?;
+    status.success().then_some(dir)
+}
+
+/// A hardcopy and a generic terminal are refused with setupterm's
+/// messages. No such entry is installed everywhere, so the test
+/// compiles its own.
+#[test]
+fn hardcopy_and_generic_terminals_like_3_8() {
+    let Some(dir) = compiled(concat!(
+        "tmuxtest-hc|a hardcopy terminal,\n\thc, cols#80, clear=\\E[H\\E[J, cup=\\E[%i%p1%d;%p2%dH,\n",
+        "tmuxtest-gn|a generic terminal,\n\tgn, cols#80, clear=\\E[H\\E[J, cup=\\E[%i%p1%d;%p2%dH,\n",
+        "tmuxtest-ok|a terminal of our own,\n\tam, cols#80, clear=\\E[H\\E[J, cup=\\E[%i%p1%d;%p2%dH,\n",
+    )) else {
+        eprintln!("no tic, nothing compared");
+        return;
+    };
+    let path = dir.path().to_str().expect("a path that is text");
+    for term in ["tmuxtest-hc", "tmuxtest-gn", "tmuxtest-ok"] {
+        described_like_3_8(Setup {
+            term,
+            env: &[("TERMINFO", path)],
+            ..DEFAULT
+        });
+    }
 }
