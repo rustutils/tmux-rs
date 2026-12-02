@@ -394,7 +394,24 @@ fn malformed_extended_keys_like_3_8() {
             setup: EXTENDED,
             ..PLAIN
         },
-        b"\x1b[27;5~a\x1b[97u b\x1b[27;;97~c\x1b[97;5;3u d\x1b[4294967296;5u e\x1b[1114112;5u f",
+        b"\x1b[27;5~a\x1b[97u b\x1b[27;;97~c\x1b[97;5;3u d\x1b[4294967296;5u e",
+    );
+}
+
+/// A key number past the last Unicode character. What becomes of it
+/// is the C library's choice: glibc's wctomb makes four bytes of it
+/// that are no character, musl's refuses and the key goes on as a
+/// number. 3.8 here is built with glibc, so only a glibc build is
+/// compared.
+#[cfg(not(target_env = "musl"))]
+#[test]
+fn a_key_number_past_unicode_like_3_8() {
+    keys_like_3_8(
+        Case {
+            setup: EXTENDED,
+            ..PLAIN
+        },
+        b"\x1b[1114112;5u f",
     );
 }
 
