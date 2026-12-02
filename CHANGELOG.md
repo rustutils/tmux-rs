@@ -50,6 +50,8 @@
 - A feature can be taken out in `terminal-features` with `@` after its name
   (`xterm*:title@`), as in 3.8. It then stays off for that terminal even when
   tmux would turn it on by itself.
+- The `cstyle` feature no longer replaces the cursor style sequences (`Ss`,
+  `Se`) that a terminal has from terminfo.
 
 ### Fixed
 

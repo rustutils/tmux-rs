@@ -573,8 +573,10 @@ impl Term {
     /// capability, and a bare `name` sets a flag or an empty string.
     /// A value is vis text (`\E` for an escape) and is decoded, and
     /// taken as it is when it is not valid. Names that tmux does not
-    /// know are passed over.
-    pub fn apply(&mut self, capabilities: &[u8], quiet: bool) {
+    /// know are passed over. With `noreplace` a capability that the
+    /// terminal has already is left as it is (3.8, for the cursor style
+    /// feature).
+    pub fn apply(&mut self, capabilities: &[u8], quiet: bool, noreplace: bool) {
         let mut offset = 0usize;
         let name = String::from_utf8_lossy(&self.name).into_owned();
 
@@ -609,6 +611,9 @@ impl Term {
                 if ent.name.as_bytes() != cap {
                     continue;
                 }
+                if noreplace && !matches!(self.codes[i], Code::None) {
+                    continue;
+                }
                 if remove {
                     self.codes[i] = Code::None;
                     continue;
@@ -641,7 +646,7 @@ impl Term {
     pub fn apply_overrides(&mut self, overrides: &[&str]) {
         // Update capabilities from the option.
         for list in overrides {
-            self.apply(list.as_bytes(), false);
+            self.apply(list.as_bytes(), false, false);
         }
 
         // Log the SIXEL flag.
@@ -910,7 +915,7 @@ mod tests {
     #[test]
     fn apply_sets_and_removes() {
         let mut term = Term::from_caps(b"test", CAPS);
-        term.apply(b"Ss=\\E[%p1%d q:colors=88:XT:bel@:nothing=1:Se", false);
+        term.apply(b"Ss=\\E[%p1%d q:colors=88:XT:bel@:nothing=1:Se", false, false);
         assert_eq!(term.string(TTYC_SS), b"\x1b[%p1%d q");
         assert_eq!(term.number(TTYC_COLORS), 88);
         assert!(term.flag(TTYC_XT));
@@ -920,12 +925,12 @@ mod tests {
         assert_eq!(term.string(TTYC_SE), b"");
         // A number that is none leaves the old one, a flag with any
         // value is on, and removing what is not there does nothing.
-        term.apply(b"colors=many:am=0:kmous@", true);
+        term.apply(b"colors=many:am=0:kmous@", true, false);
         assert_eq!(term.number(TTYC_COLORS), 88);
         assert!(term.flag(TTYC_AM));
         assert!(!term.has(TTYC_KMOUS));
         // A doubled colon is a colon in the value.
-        term.apply(b"bel=a::b", true);
+        term.apply(b"bel=a::b", true, false);
         assert_eq!(term.string(TTYC_BEL), b"a:b");
     }
 

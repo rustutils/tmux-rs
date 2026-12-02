@@ -219,6 +219,20 @@ described_like_3_8! {
         commands: &[&["set", "-as", "terminal-features", ",screen:256@"]],
         ..DEFAULT
     },
+    // The cursor style feature does not replace Ss and Se that the
+    // terminal has, from terminfo or from an override.
+    cstyle_on_a_terminal_with_a_cursor_style_like_3_8 => Setup {
+        term: "tmux-256color",
+        commands: &[&["set", "-as", "terminal-features", ",tmux*:cstyle"]],
+        ..DEFAULT
+    },
+    cstyle_after_an_override_like_3_8 => Setup {
+        commands: &[
+            &["set", "-as", "terminal-features", ",screen:cstyle"],
+            &["set", "-as", "terminal-overrides", ",screen:Ss=mine"],
+        ],
+        ..DEFAULT
+    },
     features_that_do_not_exist_like_3_8 => Setup {
         commands: &[&["set", "-as", "terminal-features", ",screen:nothing:RGB::256"]],
         ..DEFAULT
@@ -364,4 +378,24 @@ fn features_cross_between_3_8_and_this_build() {
         h.kill_server();
         assert_eq!(got, want, "server {server:?}, client {client:?}");
     }
+}
+
+/// The cursor style feature leaves the Ss that terminfo has and adds
+/// the Se that it lacks. The entry is compiled here, because the
+/// installed ones have the same Ss as the feature.
+#[test]
+fn cstyle_keeps_what_terminfo_has_like_3_8() {
+    let Some(dir) = compiled(
+        "tmuxtest-ss|a terminal with a cursor style of its own,\n\tam, cols#80, clear=\\E[H\\E[J, cup=\\E[%i%p1%d;%p2%dH, Ss=\\E[%p1%d;9 q,\n",
+    ) else {
+        eprintln!("no tic, nothing compared");
+        return;
+    };
+    let path = dir.path().to_str().expect("a path that is text");
+    described_like_3_8(Setup {
+        term: "tmuxtest-ss",
+        env: &[("TERMINFO", path)],
+        commands: &[&["set", "-as", "terminal-features", ",tmuxtest*:cstyle"]],
+        ..DEFAULT
+    });
 }

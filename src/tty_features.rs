@@ -149,7 +149,7 @@ static TTY_FEATURE_CSTYLE_CAPABILITIES: &[&str] = &["Ss=\\E[%p1%d q", "Se=\\E[2 
 static TTY_FEATURE_CSTYLE: tty_feature = tty_feature::new(
     "cstyle",
     TTY_FEATURE_CSTYLE_CAPABILITIES,
-    term_flags::empty(),
+    term_flags::TERM_NOREPLACE,
 );
 
 /// Terminal supports cursor colours.
@@ -451,9 +451,13 @@ pub fn apply(term: &mut Term, feat: Features) -> bool {
         log_debug!("applying terminal feature: {}", tf.name);
         for capability in tf.capabilities {
             log_debug!("adding capability: {}", capability);
-            term.apply(capability.as_bytes(), true);
+            term.apply(
+                capability.as_bytes(),
+                true,
+                tf.flags.contains(term_flags::TERM_NOREPLACE),
+            );
         }
-        term.flags |= tf.flags;
+        term.flags |= tf.flags - term_flags::TERM_NOREPLACE;
     }
     if (term.features() | feat) == term.features() {
         return false;
@@ -586,12 +590,30 @@ mod tests {
         assert!(term.has(TTYC_SXL));
         // Nothing new the second time, and a capability changed since
         // is not set again.
-        term.apply(b"Ss@", true);
+        term.apply(b"Ss@", true, false);
         assert!(!apply(&mut term, feat));
         assert!(!term.has(TTYC_SS));
         assert!(apply(&mut term, features("256,title")));
         assert!(!term.has(TTYC_SS));
         assert!(term.has(TTYC_TSL));
+    }
+
+    #[test]
+    fn cstyle_keeps_the_cursor_style_the_terminal_has() {
+        let mut term = term();
+        term.apply(b"Ss=mine", true, false);
+        assert!(apply(&mut term, features("cstyle")));
+        // Ss was there and stays, Se was not and is added.
+        assert_eq!(term.string(TTYC_SS), b"mine");
+        assert_eq!(term.string(TTYC_SE), b"\x1b[2 q");
+        // The flag that says so is the feature's, not the terminal's.
+        assert_eq!(term.flags, term_flags::empty());
+        // 3.8 asks for a feature's flags on the terminal when the
+        // feature was not applied, so cstyle is never found that way.
+        let mut other = Term::from_caps(b"test", &[b"Ss=a", b"Se=b"]);
+        assert!(!present(&other, b"cstyle", false));
+        apply(&mut other, features("cstyle"));
+        assert!(present(&other, b"cstyle", false));
     }
 
     #[test]
@@ -603,10 +625,10 @@ mod tests {
         assert!(present(&term, b"cstyle", false));
         // All capabilities of a feature that was never applied.
         assert!(!present(&term, b"bpaste", false));
-        term.apply(b"Enbp=a:Dsbp=b", true);
+        term.apply(b"Enbp=a:Dsbp=b", true, false);
         assert!(present(&term, b"bpaste", false));
         // A feature with a flag needs the flag too.
-        term.apply(b"Sxl", true);
+        term.apply(b"Sxl", true, false);
         assert!(!present(&term, b"sixel", false));
         // utf8 asks the client.
         assert!(present(&term, b"utf8", true));

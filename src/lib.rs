@@ -1854,6 +1854,11 @@ bitflags::bitflags! {
         const TERM_RGBCOLOURS = 0x10;
         const TERM_VT100LIKE = 0x20;
         const TERM_SIXEL = 0x40;
+        /// The terminal's Ms capability was no use and was removed (3.8).
+        const TERM_INVALIDMS = 0x80;
+        /// Only on a feature, never on a terminal: its capabilities
+        /// do not replace ones the terminal already has (3.8).
+        const TERM_NOREPLACE = 0x100;
     }
 }
 
