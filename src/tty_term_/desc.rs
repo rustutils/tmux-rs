@@ -701,6 +701,26 @@ impl Term {
             acs[usize::from(pair[0])] = pair[1];
         }
         self.acs = acs;
+
+        self.validate();
+    }
+
+    /// Removes an Ms capability (set the clipboard) that expands to
+    /// nothing for a clipboard and a question mark, and flags the
+    /// terminal for it (`tty_term_validate`, 3.8). Such an Ms would
+    /// write nothing where tmux asks the terminal for its clipboard.
+    fn validate(&mut self) {
+        if !matches!(self.codes[tty_code_code::TTYC_MS as usize], Code::String(_)) {
+            return;
+        }
+        if !self.string_ss(tty_code_code::TTYC_MS, b"c", b"?").is_empty() {
+            self.flags.remove(term_flags::TERM_INVALIDMS);
+            return;
+        }
+
+        log_debug!("removing invalid Ms capability");
+        self.flags.insert(term_flags::TERM_INVALIDMS);
+        self.codes[tty_code_code::TTYC_MS as usize] = Code::None;
     }
 
     /// Whether the terminal has the capability (`tty_term_has`). A flag
@@ -964,6 +984,24 @@ mod tests {
         // The flags follow the capabilities both ways.
         term.apply_overrides(&["setrgbf@:Cmg@:Rect@:am"]);
         assert_eq!(term.flags, term_flags::empty());
+    }
+
+    #[test]
+    fn an_ms_that_writes_nothing_is_removed() {
+        let mut term = Term::from_caps(b"test", CAPS);
+        term.apply_overrides(&["Ms=\\E]52;%p1%s;%p2%s\\a"]);
+        assert!(term.has(TTYC_MS));
+        assert!(!term.flags.contains(term_flags::TERM_INVALIDMS));
+        // Named without a value it is empty.
+        term.apply_overrides(&["Ms"]);
+        assert!(!term.has(TTYC_MS));
+        assert!(term.flags.contains(term_flags::TERM_INVALIDMS));
+        // The flag stays while there is no Ms, and goes with a good one.
+        term.apply_overrides(&[]);
+        assert!(term.flags.contains(term_flags::TERM_INVALIDMS));
+        term.apply_overrides(&["Ms=x%p1%s"]);
+        assert!(term.has(TTYC_MS));
+        assert!(!term.flags.contains(term_flags::TERM_INVALIDMS));
     }
 
     #[test]

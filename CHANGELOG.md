@@ -54,6 +54,8 @@
   itself has `extkeys` and `progressbar`, mintty `appesc`, iTerm2
   `progressbar`, and foot, WezTerm, Ghostty and Rio have entries (they are
   not recognized by their answers yet).
+- An `Ms` capability (set the clipboard) that writes nothing is removed from
+  a terminal's description, as 3.8 does.
 - The `cstyle` feature no longer replaces the cursor style sequences (`Ss`,
   `Se`) that a terminal has from terminfo.
 

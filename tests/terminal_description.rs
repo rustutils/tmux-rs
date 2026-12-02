@@ -233,6 +233,16 @@ described_like_3_8! {
         ],
         ..DEFAULT
     },
+    // An Ms that writes nothing is removed and the terminal flagged.
+    an_ms_that_writes_nothing_like_3_8 => Setup {
+        term: "xterm-256color",
+        commands: &[&["set", "-as", "terminal-overrides", ",xterm*:Ms"]],
+        ..DEFAULT
+    },
+    an_ms_of_our_own_like_3_8 => Setup {
+        commands: &[&["set", "-as", "terminal-overrides", ",screen:Ms=\\E]52;%p1%s;%p2%s\\a"]],
+        ..DEFAULT
+    },
     features_that_do_not_exist_like_3_8 => Setup {
         commands: &[&["set", "-as", "terminal-features", ",screen:nothing:RGB::256"]],
         ..DEFAULT
