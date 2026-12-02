@@ -700,6 +700,8 @@ fn pages_of_a_menu_like_3_8() {
 }
 
 /// A menu with every item disabled: moving must find nothing and stop.
+/// Home, End and the page down key walked off the list here and the
+/// server panicked.
 #[test]
 fn a_menu_without_an_item_to_choose_like_3_8() {
     let menu = [
@@ -710,6 +712,8 @@ fn a_menu_without_an_item_to_choose_like_3_8() {
         "3",
         "-y",
         "9",
+        // The first item starts with a minus, so the flags end first.
+        "--",
         "-one",
         "",
         "",

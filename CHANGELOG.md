@@ -122,6 +122,8 @@
 
 ### Fixed
 
+- The server no longer stops on Home, End or Page Down in a menu whose items
+  are all disabled.
 - A popup can be moved by its border with the left mouse button again. A
   press on the border opened the popup's menu instead, and the right button
   on the top or left border, which should open it, did nothing.
