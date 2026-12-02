@@ -41,6 +41,13 @@
   underline on a terminal without styled underlines (no `Smulx`). Nothing is
   drawn, as 3.8 does and as the program would get from that terminal itself.
 
+- Terminal features follow 3.8: the new features `appesc`, `progressbar` and
+  `utf8` (which makes the client one with UTF-8), and the capabilities
+  `Dsesc`, `Enesc`, `ind` and `Spb` in `terminal-overrides`. Features named
+  with `-T` or `-2` now mean the same to a tmux 3.8 server or from a 3.8
+  client: the two disagreed about which feature a bit stands for, so `-T RGB`
+  across the two turned on other features.
+
 ### Fixed
 
 - `show-messages -T` wrote past a buffer for a terminal capability longer

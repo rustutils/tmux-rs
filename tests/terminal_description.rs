@@ -34,7 +34,7 @@ struct Setup<'a> {
 struct Described {
     /// The terminal's name and flags, from the first line of the list.
     terminal: String,
-    /// `client_termname` and `client_termfeatures`.
+    /// `client_termname`, `client_termfeatures` and `client_utf8`.
     features: String,
     /// Every capability by name with its value as the list prints it.
     codes: BTreeMap<String, String>,
@@ -75,7 +75,7 @@ fn described(bin: &Path, setup: Setup<'_>) -> Result<Described, String> {
         .args([
             "list-clients",
             "-F",
-            "#{client_termname} #{client_termfeatures}",
+            "#{client_termname} #{client_termfeatures} utf8=#{client_utf8}",
         ])
         .run()
         .stdout_trimmed();
@@ -191,8 +191,17 @@ described_like_3_8! {
     every_feature_like_3_8 => Setup {
         commands: &[&[
             "set", "-as", "terminal-features",
-            ",screen:256:bpaste:ccolour:clipboard:cstyle:extkeys:focus:hyperlinks:ignorefkeys:margins:mouse:osc7:overline:rectfill:RGB:sixel:strikethrough:sync:title:usstyle",
+            ",screen:256:bpaste:ccolour:clipboard:cstyle:extkeys:focus:hyperlinks:ignorefkeys:margins:mouse:osc7:overline:rectfill:RGB:sixel:strikethrough:sync:title:usstyle:appesc:progressbar",
         ]],
+        ..DEFAULT
+    },
+    the_utf8_feature_like_3_8 => Setup {
+        env: &[("LANG", "C"), ("LC_ALL", "C")],
+        commands: &[&["set", "-as", "terminal-features", ",screen:utf8"]],
+        ..DEFAULT
+    },
+    no_utf8_without_the_feature_like_3_8 => Setup {
+        env: &[("LANG", "C"), ("LC_ALL", "C")],
         ..DEFAULT
     },
     features_that_do_not_exist_like_3_8 => Setup {
@@ -293,5 +302,51 @@ fn hardcopy_and_generic_terminals_like_3_8() {
             env: &[("TERMINFO", path)],
             ..DEFAULT
         });
+    }
+}
+
+/// The features a client names on its command line reach the server as
+/// bits, one for each place in the table of features. Both binaries
+/// must mean the same feature by a bit, in both directions.
+#[test]
+fn features_cross_between_3_8_and_this_build() {
+    let reference = Path::new("/usr/bin/tmux");
+    let ours = harness::server_bin();
+    let want = described(
+        reference,
+        Setup {
+            client_args: &["-T", "RGB,usstyle,sync,title"],
+            ..DEFAULT
+        },
+    )
+    .expect("3.8 attaches")
+    .features;
+    for (server, client) in [(reference, ours.as_path()), (ours.as_path(), reference)] {
+        let mut h = TmuxTestHarness::with_bin(server);
+        h.new_session()
+            .args(["-x", "80", "-y", "24", "sleep 1000"])
+            .run()
+            .assert_success();
+        h.wait_ready(T);
+        let (_client, _) = PtyClient::spawn_bin(
+            &h,
+            client,
+            &["-T", "RGB,usstyle,sync,title", "attach"],
+            80,
+            24,
+            &[],
+        );
+        h.wait_for("#{session_attached}", |v| v == "1", T);
+        let got = h
+            .cmd()
+            .args([
+                "list-clients",
+                "-F",
+                "#{client_termname} #{client_termfeatures} utf8=#{client_utf8}",
+            ])
+            .run()
+            .stdout_trimmed();
+        h.kill_server();
+        assert_eq!(got, want, "server {server:?}, client {client:?}");
     }
 }

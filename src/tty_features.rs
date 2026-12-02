@@ -73,7 +73,7 @@ static TTY_FEATURE_CLIPBOARD: tty_feature = tty_feature::new(
 /// Terminal supports OSC 8 hyperlinks.
 #[cfg(feature = "hyperlinks")]
 static TTY_FEATURE_HYPERLINKS_CAPABILITIES: &[&str] =
-    &["*:Hls=\\E]8;%?%p1%l%tid=%p1%s%;;%p2%s\\E\\\\"];
+    &["Hls=\\E]8;%?%p1%l%tid=%p1%s%;;%p2%s\\E\\\\"];
 #[cfg(not(feature = "hyperlinks"))]
 static TTY_FEATURE_HYPERLINKS_CAPABILITIES: &[&str] = &[];
 static TTY_FEATURE_HYPERLINKS: tty_feature = tty_feature::new(
@@ -227,9 +227,32 @@ static TTY_FEATURE_SIXEL: tty_feature = tty_feature::new(
     term_flags::TERM_SIXEL,
 );
 
-/// Available terminal features.
-static TTY_FEATURES: [&tty_feature; 20] = [
+/// Terminal supports application escape key mode (3.8).
+static TTY_FEATURE_APPESC_CAPABILITIES: &[&str] = &["Enesc=\\E[?7727h", "Dsesc=\\E[?7727l"];
+static TTY_FEATURE_APPESC: tty_feature = tty_feature::new(
+    "appesc",
+    TTY_FEATURE_APPESC_CAPABILITIES,
+    term_flags::empty(),
+);
+
+/// Terminal supports the OSC 9;4 progress bar (3.8).
+static TTY_FEATURE_PROGRESSBAR_CAPABILITIES: &[&str] = &["Spb=\\E]9;4;%p1%d;%p2%d\\E\\\\"];
+static TTY_FEATURE_PROGRESSBAR: tty_feature = tty_feature::new(
+    "progressbar",
+    TTY_FEATURE_PROGRESSBAR_CAPABILITIES,
+    term_flags::empty(),
+);
+
+/// Terminal supports UTF-8 (3.8). It has no capabilities: applying it
+/// turns the client's UTF-8 flag on.
+static TTY_FEATURE_UTF8: tty_feature = tty_feature::new("utf8", &[], term_flags::empty());
+
+/// Available terminal features, in 3.8's order. A feature's place is
+/// its bit in a [`Features`] set, and a client sends that set to the
+/// server, so the order is part of the protocol.
+static TTY_FEATURES: [&tty_feature; 23] = [
     &TTY_FEATURE_256,
+    &TTY_FEATURE_APPESC,
     &TTY_FEATURE_BPASTE,
     &TTY_FEATURE_CCOLOUR,
     &TTY_FEATURE_CLIPBOARD,
@@ -242,6 +265,7 @@ static TTY_FEATURES: [&tty_feature; 20] = [
     &TTY_FEATURE_MOUSE,
     &TTY_FEATURE_OSC7,
     &TTY_FEATURE_OVERLINE,
+    &TTY_FEATURE_PROGRESSBAR,
     &TTY_FEATURE_RECTFILL,
     &TTY_FEATURE_RGB,
     &TTY_FEATURE_SIXEL,
@@ -249,6 +273,7 @@ static TTY_FEATURES: [&tty_feature; 20] = [
     &TTY_FEATURE_SYNC,
     &TTY_FEATURE_TITLE,
     &TTY_FEATURE_USSTYLE,
+    &TTY_FEATURE_UTF8,
 ];
 
 /// A set of features, one bit for each place in the table. The bits
@@ -294,6 +319,15 @@ impl Features {
     /// Whether the feature at place `i` of the table is in the set.
     fn has(self, i: usize) -> bool {
         self.0 & (1 << i) != 0
+    }
+
+    /// Whether the utf8 feature is in the set. When it was applied to
+    /// a terminal, its client counts as one with UTF-8.
+    pub fn has_utf8(self) -> bool {
+        TTY_FEATURES
+            .iter()
+            .position(|tf| tf.name == TTY_FEATURE_UTF8.name)
+            .is_some_and(|i| self.has(i))
     }
 
     /// Adds the features named in `s`, with any byte of `separators`
@@ -470,9 +504,13 @@ mod tests {
         // The bits go over the wire, so the order of the table is part
         // of the protocol.
         assert_eq!(features("256").bits(), 1);
-        assert_eq!(features("bpaste").bits(), 2);
-        assert_eq!(Features::from_bits(3).names(), "256,bpaste");
-        assert_eq!(features("256") | features("bpaste"), Features::from_bits(3));
+        assert_eq!(features("appesc").bits(), 2);
+        assert_eq!(features("bpaste").bits(), 4);
+        assert_eq!(features("utf8").bits(), 1 << 22);
+        assert_eq!(Features::from_bits(5).names(), "256,bpaste");
+        assert_eq!(features("256") | features("bpaste"), Features::from_bits(5));
+        assert!(features("utf8").has_utf8());
+        assert!(!features("RGB").has_utf8());
     }
 
     #[test]

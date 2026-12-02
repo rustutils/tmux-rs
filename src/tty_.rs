@@ -279,6 +279,10 @@ pub unsafe fn tty_open(tty: *mut tty) -> Result<(), String> {
 
         match tty_term_create(c) {
             Ok((term, features)) => {
+                // The utf8 feature makes the client one with UTF-8.
+                if term.features().has_utf8() {
+                    (*c).flags |= client_flag::UTF8;
+                }
                 (*tty).term = Some(term);
                 (*c).term_features = features;
             }
@@ -569,6 +573,9 @@ pub unsafe fn tty_update_features(tty: *mut tty) {
             && tty_features::apply(term, (*c).term_features)
         {
             tty_term_apply_overrides(term);
+        }
+        if (*tty).term().features().has_utf8() {
+            (*c).flags |= client_flag::UTF8;
         }
 
         if tty_use_margin(tty) {
