@@ -121,6 +121,10 @@
 
 ### Fixed
 
+- Typed input and pastes reach a pane faster: a megabyte typed at a client
+  took 5.4 s and now takes about 4 s (tmux 3.8: 2.7 s). The server converted
+  the waiting input to text for a debug message after every key, also with
+  no log open, and every finished key moved the whole queue of waiting keys.
 - The end of a program's output could be lost when it exited on a busy
   machine: the server asked how much output was waiting before the kernel
   had delivered all of it, and closed the pane. It now makes the kernel

@@ -81,7 +81,10 @@ pub struct cmdq_state {
 
 pub struct cmdq_list {
     pub item: *mut cmdq_item,
-    pub list: Vec<*mut cmdq_item>,
+    /// The items in the order they run. Items leave at the front, so
+    /// this is a deque: with a Vec every finished item moved all the
+    /// others, and a paste queues an item for every key.
+    pub list: std::collections::VecDeque<*mut cmdq_item>,
 }
 
 /// Name of a command queue for logs: the client name in angle brackets,
@@ -119,7 +122,7 @@ pub unsafe fn cmdq_get(c: *mut client) -> *mut cmdq_list {
 pub fn cmdq_new() -> NonNull<cmdq_list> {
     let queue = Box::new(cmdq_list {
         item: null_mut(),
-        list: Vec::new(),
+        list: std::collections::VecDeque::new(),
     });
     NonNull::new(Box::leak(queue)).unwrap()
 }
@@ -302,7 +305,7 @@ pub unsafe fn cmdq_append(c: *mut client, mut item: *mut cmdq_item) -> *mut cmdq
             (*item).client = client_to_id(c);
 
             (*item).queue = queue;
-            (*queue).list.push(item);
+            (*queue).list.push_back(item);
             log_debug!("{} {}: {}", __func__, cmdq_name(c.as_ref()), _s((*item).name));
 
             item = next;
@@ -310,7 +313,7 @@ pub unsafe fn cmdq_append(c: *mut client, mut item: *mut cmdq_item) -> *mut cmdq
                 break;
             }
         }
-        *(*queue).list.last().unwrap()
+        *(*queue).list.back().unwrap()
     }
 }
 
@@ -430,7 +433,11 @@ pub unsafe fn cmdq_remove(item: *mut cmdq_item) {
         }
         cmdq_free_state((*item).state);
 
-        (*(*item).queue).list.retain(|&p| p != item);
+        // The item is nearly always the first one.
+        let list = &mut (*(*item).queue).list;
+        if let Some(pos) = list.iter().position(|&p| p == item) {
+            list.remove(pos);
+        }
 
         free_((*item).name);
         free_(item);
@@ -444,8 +451,9 @@ pub unsafe fn cmdq_remove_group(item: *mut cmdq_item) {
         }
         let list = &(*(*item).queue).list;
         let pos = list.iter().position(|&p| p == item).unwrap_or(list.len());
-        let to_remove: Vec<*mut cmdq_item> = list[pos + 1..]
+        let to_remove: Vec<*mut cmdq_item> = list
             .iter()
+            .skip(pos + 1)
             .copied()
             .filter(|&p| (*p).group == (*item).group)
             .collect();
@@ -755,7 +763,7 @@ pub unsafe fn cmdq_next(c: *mut client) -> u32 {
             }
 
             log_debug!("{} {}: enter", __func__, name);
-            while let Some(&first) = (*queue).list.first() {
+            while let Some(&first) = (*queue).list.front() {
                 (*queue).item = first;
                 let item = (*queue).item;
                 if item.is_null() {
