@@ -78,6 +78,11 @@ pub trait TtySink {
     /// Takes bytes for the terminal (`tty_add`).
     fn write(&mut self, bytes: &[u8]);
 
+    /// Whether the client has UTF-8, so that line drawing can be
+    /// written as UTF-8. Asked only when line drawing is written or
+    /// turned on or off.
+    fn utf8(&self) -> bool;
+
     /// Whether italics are written as standout although the terminal
     /// has italics: when default-terminal is screen, whose programs
     /// expect standout there. Asked only when italics turn on.
@@ -94,8 +99,6 @@ pub trait TtyLinks {
 /// What a writer knows about its client, read once before it starts.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TtyEnv {
-    /// The client has UTF-8, so line drawing can be written as UTF-8.
-    pub utf8: bool,
     /// Output to the terminal is held back (the terminal is too slow),
     /// so the cursor is not moved.
     pub blocked: bool,
@@ -166,7 +169,7 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// Whether line drawing goes through the terminal's alternate
     /// character set (`tty_acs_needed`).
     pub fn acs_needed(&self) -> bool {
-        acs_needed(self.term, self.env.utf8)
+        acs_needed(self.term, self.sink.utf8())
     }
 
     /// Writes bytes that do not move the cursor (`tty_puts`).
@@ -544,6 +547,63 @@ impl<S: TtySink> TtyOut<'_, S> {
         for ri in visible.iter() {
             self.cursor(ri.px, py);
             self.repeat_space(ri.nx);
+        }
+    }
+
+    /// Clears `nx` columns at `px`, `py` while a line is drawn
+    /// (`tty_draw_line_clear` of tty-draw.c): with an escape sequence
+    /// where the terminal clears with the background colour, nothing
+    /// lies over it (`overlay`) and the stretch is ten columns or
+    /// more, otherwise with spaces. With `wrapped` the cursor already
+    /// waits at the start of the line. The style must be set.
+    #[expect(clippy::too_many_arguments, reason = "the arguments of the C function")]
+    pub fn line_clear(
+        &mut self,
+        px: u32,
+        py: u32,
+        nx: u32,
+        defaults: &GridCell,
+        bg: u32,
+        wrapped: bool,
+        overlay: bool,
+    ) {
+        // Nothing to clear.
+        if nx == 0 {
+            return;
+        }
+
+        // If genuine BCE is available, can try escape sequences.
+        if !overlay && !wrapped && nx >= 10 && !self.fake_bce(defaults, bg) {
+            // Off the end of the line, use EL if available.
+            if px + nx >= self.st.sx && self.term.has(tty_code_code::TTYC_EL) {
+                self.cursor(px, py);
+                self.putcode(tty_code_code::TTYC_EL);
+                return;
+            }
+
+            // At the start of the line. Use EL1.
+            if px == 0 && self.term.has(tty_code_code::TTYC_EL1) {
+                self.cursor(px + nx - 1, py);
+                self.putcode(tty_code_code::TTYC_EL1);
+                return;
+            }
+
+            // Section of line. Use ECH if possible.
+            if self.term.has(tty_code_code::TTYC_ECH) {
+                self.cursor(px, py);
+                self.putcode_i(tty_code_code::TTYC_ECH, nx as i32);
+                return;
+            }
+        }
+
+        // Couldn't use an escape sequence, use spaces.
+        if px != 0 || !wrapped {
+            self.cursor(px, py);
+        }
+        match nx {
+            1 => self.putc(b' '),
+            2 => self.putn(b"  ", 2),
+            _ => self.repeat_space(nx),
         }
     }
 
@@ -1332,6 +1392,7 @@ mod tests {
     struct Bytes {
         out: Vec<u8>,
         standout: bool,
+        no_utf8: bool,
     }
 
     impl TtySink for Bytes {
@@ -1341,6 +1402,10 @@ mod tests {
 
         fn italics_as_standout(&self) -> bool {
             self.standout
+        }
+
+        fn utf8(&self) -> bool {
+            !self.no_utf8
         }
     }
 
@@ -1445,14 +1510,33 @@ mod tests {
     where
         F: FnOnce(&mut TtyOut<'_, Bytes>),
     {
-        written_env(st, term, TtyEnv { utf8: true, ..TtyEnv::default() }, f)
+        written_with(st, term, TtyEnv::default(), true, f)
     }
 
+    /// As `written`, for a client without UTF-8.
+    fn written_ascii<F>(st: &mut TtyState, term: &Term, f: F) -> String
+    where
+        F: FnOnce(&mut TtyOut<'_, Bytes>),
+    {
+        written_with(st, term, TtyEnv::default(), false, f)
+    }
+
+    /// As `written`, with what the writer knows about its client.
     fn written_env<F>(st: &mut TtyState, term: &Term, env: TtyEnv, f: F) -> String
     where
         F: FnOnce(&mut TtyOut<'_, Bytes>),
     {
-        let mut sink = Bytes::default();
+        written_with(st, term, env, true, f)
+    }
+
+    fn written_with<F>(st: &mut TtyState, term: &Term, env: TtyEnv, utf8: bool, f: F) -> String
+    where
+        F: FnOnce(&mut TtyOut<'_, Bytes>),
+    {
+        let mut sink = Bytes {
+            no_utf8: !utf8,
+            ..Bytes::default()
+        };
         let mut out = TtyOut {
             st,
             term,
@@ -1541,9 +1625,8 @@ mod tests {
         assert_eq!(written(&mut st, &term, |o| o.putc(b'A')), "A");
         // Without UTF-8, the terminal's own set.
         let term = self::term(&[], "acsc=qQ");
-        let env = TtyEnv::default();
-        assert_eq!(written_env(&mut st, &term, env, |o| o.putc(b'q')), "Q");
-        assert_eq!(written_env(&mut st, &term, env, |o| o.putc(b'x')), "x");
+        assert_eq!(written_ascii(&mut st, &term, |o| o.putc(b'q')), "Q");
+        assert_eq!(written_ascii(&mut st, &term, |o| o.putc(b'x')), "x");
         // And with UTF-8 when the terminal says U8=0.
         let term = self::term(&[], "U8=0:acsc=qQ");
         assert_eq!(written(&mut st, &term, |o| o.putc(b'q')), "Q");
@@ -1986,13 +2069,13 @@ mod tests {
         let mut st = state();
         let gc = styled(GridAttr::GRID_ATTR_CHARSET, 8, 8);
         assert_eq!(
-            written_env(&mut st, &term, TtyEnv::default(), |o| o.attributes(&gc, &plain())),
+            written_ascii(&mut st, &term, |o| o.attributes(&gc, &plain())),
             "^[(0"
         );
         // A reset leaves it too.
-        assert_eq!(written_env(&mut st, &term, TtyEnv::default(), |o| {
-        o.reset();
-    }), "^[(B^[[m");
+        assert_eq!(written_ascii(&mut st, &term, |o| {
+                o.reset();
+            }), "^[(B^[[m");
 
         // A styled underline without Smulx writes nothing, and reverse
         // without rev is standout.
@@ -2263,6 +2346,28 @@ mod tests {
             written(&mut st, &term, |o| o.clear_line(d, 5, 0, 10, 8, Some(&visible))),
             "   ^[[3C    "
         );
+    }
+
+    #[test]
+    fn a_stretch_of_a_drawn_line_is_cleared_with_a_sequence_from_ten_columns() {
+        let term = term(&[], "");
+        let d = &GRID_DEFAULT_CELL;
+        let clear = |px: u32, nx: u32, wrapped: bool, overlay: bool| {
+            let mut st = state();
+            (st.cx, st.cy) = (px, 5);
+            written(&mut st, &term, |o| o.line_clear(px, 5, nx, d, 8, wrapped, overlay))
+        };
+        assert_eq!(clear(20, 60, false, false), "^[[K");
+        assert_eq!(clear(0, 20, false, false), "^[[19C^[[1K");
+        assert_eq!(clear(20, 10, false, false), "^[[10X");
+        // Short stretches are spaces.
+        assert_eq!(clear(20, 9, false, false), "         ");
+        assert_eq!(clear(20, 1, false, false), " ");
+        assert_eq!(clear(20, 2, false, false), "  ");
+        assert_eq!(clear(20, 0, false, false), "");
+        // Under an overlay and after a wrap too.
+        assert_eq!(clear(20, 12, false, true), " ".repeat(12));
+        assert_eq!(clear(0, 12, true, false), " ".repeat(12));
     }
 
     #[test]

@@ -612,7 +612,7 @@ pub unsafe fn tty_raw(tty: *mut tty, mut s: &[u8]) {
 
 /// The sink of a tty's writer: what `tty_add` does with bytes, and the
 /// option the writer asks for.
-struct TtyBuffer {
+pub(crate) struct TtyBuffer {
     tty: *mut tty,
 }
 
@@ -635,6 +635,11 @@ impl TtySink for TtyBuffer {
         unsafe { tty_add(self.tty, bytes.as_ptr(), bytes.len()) }
     }
 
+    fn utf8(&self) -> bool {
+        // SAFETY: the tty and its client are valid, as `new` asks.
+        unsafe { (*(*self.tty).client).flags.intersects(client_flag::UTF8) }
+    }
+
     fn italics_as_standout(&self) -> bool {
         // SAFETY: the global options live as long as the server.
         unsafe {
@@ -651,10 +656,9 @@ impl TtySink for TtyBuffer {
 /// `tty` must be a valid, open tty with its client. `f` must not reach
 /// the tty's state by another way.
 #[inline]
-unsafe fn tty_out<R>(tty: *mut tty, f: impl FnOnce(&mut TtyOut<'_, TtyBuffer>) -> R) -> R {
+pub(crate) unsafe fn tty_out<R>(tty: *mut tty, f: impl FnOnce(&mut TtyOut<'_, TtyBuffer>) -> R) -> R {
     unsafe {
         let env = TtyEnv {
-            utf8: (*(*tty).client).flags.intersects(client_flag::UTF8),
             blocked: (*tty).flags.intersects(tty_flags::TTY_BLOCK),
             nocursor: (*tty).flags.intersects(tty_flags::TTY_NOCURSOR),
         };
@@ -814,14 +818,6 @@ pub unsafe fn tty_update_mode(tty: *mut tty, mode: mode_flag, s: *mut screen) {
 /// `tty` must be a valid, open tty.
 pub unsafe fn tty_emulate_repeat(tty: *mut tty, code: tty_code_code, code1: tty_code_code, n: u32) {
     unsafe { tty_out(tty, |o| o.emulate_repeat(code, code1, n)) }
-}
-
-/// Write `n` spaces.
-///
-/// # Safety
-/// `tty` must be a valid, open tty.
-pub unsafe fn tty_repeat_space(tty: *mut tty, n: u32) {
-    unsafe { tty_out(tty, |o| o.repeat_space(n)) }
 }
 
 /// Is this window bigger than the terminal?
@@ -2597,7 +2593,7 @@ pub unsafe fn tty_cursor(tty: *mut tty, cx: u32, cy: u32) {
 /// # Safety
 /// `defaults` must be a valid cell, and `palette` and `hl` NULL or
 /// valid, all for the lifetime of the result.
-unsafe fn tty_out_style<'a>(
+pub(crate) unsafe fn tty_out_style<'a>(
     defaults: *const GridCell,
     palette: *const colour_palette,
     hl: *mut hyperlinks,

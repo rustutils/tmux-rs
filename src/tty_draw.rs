@@ -49,64 +49,6 @@ impl tty_style_ctx {
     }
 }
 
-/// Clears `nx` columns at `px`, `py` of the terminal with background
-/// `bg`: with an escape sequence where the terminal has a real
-/// background colour erase, otherwise with spaces. With `wrapped` the
-/// cursor already waits at the start of the line.
-///
-/// # Safety
-/// `tty` (with its client and terminal) and `defaults` must be valid.
-unsafe fn tty_draw_line_clear(
-    tty: *mut tty,
-    px: u32,
-    py: u32,
-    nx: u32,
-    defaults: *const GridCell,
-    bg: u32,
-    wrapped: bool,
-) {
-    unsafe {
-        // Nothing to clear.
-        if nx == 0 {
-            return;
-        }
-
-        // If genuine BCE is available, can try escape sequences.
-        if (*(*tty).client).overlay_check.is_none() && !wrapped && nx >= 10 && !tty_fake_bce(tty, defaults, bg) {
-            // Off the end of the line, use EL if available.
-            if px + nx >= (*tty).state.sx && tty_term_has((*tty).term(), tty_code_code::TTYC_EL) {
-                tty_cursor(tty, px, py);
-                tty_putcode(tty, tty_code_code::TTYC_EL);
-                return;
-            }
-
-            // At the start of the line. Use EL1.
-            if px == 0 && tty_term_has((*tty).term(), tty_code_code::TTYC_EL1) {
-                tty_cursor(tty, px + nx - 1, py);
-                tty_putcode(tty, tty_code_code::TTYC_EL1);
-                return;
-            }
-
-            // Section of line. Use ECH if possible.
-            if tty_term_has((*tty).term(), tty_code_code::TTYC_ECH) {
-                tty_cursor(tty, px, py);
-                tty_putcode_i(tty, tty_code_code::TTYC_ECH, nx as i32);
-                return;
-            }
-        }
-
-        // Couldn't use an escape sequence, use spaces.
-        if px != 0 || !wrapped {
-            tty_cursor(tty, px, py);
-        }
-        match nx {
-            1 => tty_putc(tty, b' '),
-            2 => tty_putn(tty, c"  ".as_ptr().cast(), 2, 2),
-            _ => tty_repeat_space(tty, nx),
-        }
-    }
-}
-
 /// Writes the runs of one line to a tty.
 struct TtySink {
     tty: *mut tty,
@@ -121,21 +63,6 @@ impl TtySink {
     /// must be valid for as long as the sink is used.
     unsafe fn new(tty: *mut tty, aty: u32, style: tty_style_ctx) -> Self {
         Self { tty, aty, style }
-    }
-
-    /// Sets the attributes of `gc` on the terminal.
-    fn attributes(&mut self, gc: &GridCell) {
-        // SAFETY: the tty and the style's pointers are valid as
-        // `TtySink::new` asks.
-        unsafe {
-            tty_attributes(
-                self.tty,
-                gc,
-                self.style.defaults,
-                self.style.palette,
-                self.style.hyperlinks,
-            );
-        }
     }
 }
 
@@ -154,29 +81,45 @@ impl LineSink for TtySink {
     }
 
     fn clear(&mut self, style: &GridCell, x: u32, n: u32, bg: i32, wrapped: bool) {
-        self.attributes(style);
         // SAFETY: the tty and the style's pointers are valid as
-        // `TtySink::new` asks.
+        // `TtySink::new` asks. One writer does the style and the clear.
         unsafe {
-            tty_draw_line_clear(self.tty, x, self.aty, n, self.style.defaults, bg as u32, wrapped);
+            let overlay = (*(*self.tty).client).overlay_check.is_some();
+            let out_style = tty_out_style(
+                self.style.defaults,
+                self.style.palette,
+                self.style.hyperlinks,
+            );
+            let aty = self.aty;
+            tty_out(self.tty, |o| {
+                o.attributes(style, &out_style);
+                o.line_clear(x, aty, n, out_style.defaults, bg as u32, wrapped, overlay);
+            });
         }
     }
 
     fn text(&mut self, style: &GridCell, x: u32, cursor: bool, text: &[u8], width: u32) {
-        self.attributes(style);
-        // SAFETY: the tty is valid as `TtySink::new` asks, and the text
-        // is a slice.
+        // SAFETY: as in `clear`.
         unsafe {
-            if cursor {
-                tty_cursor(self.tty, x, self.aty);
-            }
-            if line::is_charset(style) {
-                for &b in text {
-                    tty_putc(self.tty, b);
+            let out_style = tty_out_style(
+                self.style.defaults,
+                self.style.palette,
+                self.style.hyperlinks,
+            );
+            let aty = self.aty;
+            tty_out(self.tty, |o| {
+                o.attributes(style, &out_style);
+                if cursor {
+                    o.cursor(x, aty);
                 }
-            } else {
-                tty_putn(self.tty, text.as_ptr().cast(), text.len(), width);
-            }
+                if line::is_charset(style) {
+                    for &b in text {
+                        o.putc(b);
+                    }
+                } else {
+                    o.putn(text, width);
+                }
+            });
         }
     }
 }
