@@ -180,7 +180,7 @@ macro_rules! options_table_window_hook {
     };
 }
 
-pub static OPTIONS_TABLE: [options_table_entry; 221] = [
+pub static OPTIONS_TABLE: [options_table_entry; 222] = [
     options_table_entry {
         name: "backspace",
         type_: OptionType::Key,
@@ -201,6 +201,19 @@ pub static OPTIONS_TABLE: [options_table_entry; 221] = [
             "The maximum number of automatic buffers. When this is reached, the oldest buffer is deleted."
         ),
         choices: &[],
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "clear-on-attach",
+        type_: OptionType::Flag,
+        scope: OPTIONS_TABLE_SERVER,
+        default_num: 1,
+        text: Some(
+            "Whether to use the alternate screen and clear it when \
+             a client is attached. When disabled, tmux does not \
+             enter the alternate screen on attach so terminal \
+             content before tmux remains in scrollback.",
+        ),
         ..options_table_entry::const_default()
     },
     options_table_entry {

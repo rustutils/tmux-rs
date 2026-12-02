@@ -50,6 +50,10 @@
   for a terminal with the `appesc` feature, through the `Enesc` and `Dsesc`
   capabilities, as in 3.8. Before, every VT100 like terminal was sent it.
 
+- The server option `clear-on-attach` (3.8). When it is off, tmux does not
+  enter the alternate screen when a client attaches. It scrolls what the
+  terminal shows away, so that it stays in the terminal's scrollback.
+
 - A curly, double, dotted or dashed underline is no longer drawn as a plain
   underline on a terminal without styled underlines (no `Smulx`). Nothing is
   drawn, as 3.8 does and as the program would get from that terminal itself.

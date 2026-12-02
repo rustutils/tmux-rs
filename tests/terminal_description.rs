@@ -547,3 +547,42 @@ fn application_escape_mode_needs_its_feature_like_3_8() {
         assert_eq!(seen[1], seen[0], "this build with {args:?}");
     }
 }
+
+/// With clear-on-attach off (3.8) tmux stays on the terminal's own
+/// screen and scrolls what it shows away. With it on, the alternate
+/// screen is entered, cleared, and left again at the end.
+#[test]
+fn clear_on_attach_like_3_8() {
+    let off: &[&[&str]] = &[&["set", "-s", "clear-on-attach", "off"]];
+    for (commands, wanted) in [(&[][..], (true, false, true)), (off, (false, true, false))] {
+        let mut seen = Vec::new();
+        for bin in [Path::new("/usr/bin/tmux"), &harness::server_bin()] {
+            let (start, stop) = attach_and_detach_bytes(bin, "xterm-256color", &[], commands);
+            seen.push((
+                start.contains("\x1b[?1049h"),
+                // The region, the cursor and a scroll of one more row
+                // than the terminal has. 3.8 gives cup the row and the
+                // column the wrong way round, so the cursor goes to
+                // column 24 of the first row. The scroll does not
+                // depend on it.
+                start.starts_with("\x1b[1;24r\x1b[1;24H\x1b[25S"),
+                stop.contains("\x1b[?1049l"),
+            ));
+            // The alternate screen is cleared before the keypad mode.
+            if wanted.0 {
+                let at = |what: &str| {
+                    start
+                        .find(what)
+                        .unwrap_or_else(|| panic!("no {what:?} in {start:?}"))
+                };
+                assert!(
+                    at("\x1b[H\x1b[2J") < at("\x1b[?1h\x1b="),
+                    "{}: {start:?}",
+                    bin.display()
+                );
+            }
+        }
+        assert_eq!(seen[0], wanted, "3.8 with {commands:?}");
+        assert_eq!(seen[1], seen[0], "this build with {commands:?}");
+    }
+}

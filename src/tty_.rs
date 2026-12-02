@@ -366,10 +366,28 @@ pub unsafe fn tty_start_tty(tty: *mut tty) {
             libc::tcflush((*c).fd, libc::TCOFLUSH);
         }
 
-        tty_putcode(tty, tty_code_code::TTYC_SMCUP);
-
+        if options_get_number_(GLOBAL_OPTIONS, "clear-on-attach") != 0 {
+            tty_putcode(tty, tty_code_code::TTYC_SMCUP);
+            tty_putcode(tty, tty_code_code::TTYC_CLEAR);
+        } else {
+            // Stay on the terminal's own screen and scroll what it shows
+            // away, so that it is kept in the terminal's scrollback.
+            let sy = (*tty).state.sy as i32;
+            tty_out(tty, |o| {
+                o.putcode_ii(tty_code_code::TTYC_CSR, 0, sy - 1);
+                o.putcode_ii(tty_code_code::TTYC_CUP, 0, sy - 1);
+                if o.term.has(tty_code_code::TTYC_INDN) {
+                    o.putcode_i(tty_code_code::TTYC_INDN, sy + 1);
+                } else if o.term.has(tty_code_code::TTYC_IND) {
+                    for _ in 0..sy + 1 {
+                        o.putcode(tty_code_code::TTYC_IND);
+                    }
+                } else {
+                    o.putcode(tty_code_code::TTYC_CLEAR);
+                }
+            });
+        }
         tty_putcode(tty, tty_code_code::TTYC_SMKX);
-        tty_putcode(tty, tty_code_code::TTYC_CLEAR);
 
         if tty_acs_needed(tty) {
             // log_debug("%s: using capabilities for ACS", (*c).name);
@@ -494,7 +512,10 @@ pub unsafe fn tty_stop_tty(tty: *mut tty) {
         }
         tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_SGR0));
         tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_RMKX));
-        tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_CLEAR));
+        let clear_on_attach = options_get_number_(GLOBAL_OPTIONS, "clear-on-attach") != 0;
+        if clear_on_attach {
+            tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_CLEAR));
+        }
         if (*tty).state.cstyle != screen_cursor_style::SCREEN_CURSOR_DEFAULT {
             if tty_term_has((*tty).term(), tty_code_code::TTYC_SE) {
                 tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_SE));
@@ -525,7 +546,11 @@ pub unsafe fn tty_stop_tty(tty: *mut tty) {
         if tty_use_margin(tty) {
             tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_DSMG));
         }
-        tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_RMCUP));
+        if clear_on_attach {
+            tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_RMCUP));
+        } else {
+            tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_CLEAR));
+        }
 
         setblocking((*c).fd, 1);
     }

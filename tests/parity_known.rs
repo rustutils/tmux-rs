@@ -144,7 +144,6 @@ pub const OPTIONS: &[(&str, &str)] = &[
         "missing:-gw window-pane-status-format",
         "Track 3: switch-mode and status lines",
     ),
-    ("missing:-s clear-on-attach", "Track 3: new options"),
     ("missing:-s codepoint-widths", "Track 3: new options"),
     ("missing:-s dark-theme-black", "Track 3: themes"),
     ("missing:-s dark-theme-blue", "Track 3: themes"),
