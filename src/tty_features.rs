@@ -415,16 +415,80 @@ pub fn defaults(name: &str, version: u32) -> Option<&'static str> {
         };
     }
 
-    #[rustfmt::skip]
+    // 3.8's table.
     static TABLE: &[Entry] = &[
-        Entry { name: "mintty", features: concat!( TTY_FEATURES_BASE_MODERN_XTERM!(), ",ccolour,cstyle,extkeys,margins,overline,usstyle"), version: 0, },
-        Entry { name: "tmux", features: concat!( TTY_FEATURES_BASE_MODERN_XTERM!(), ",ccolour,cstyle,focus,overline,usstyle,hyperlinks"), version: 0, },
-        Entry { name: "rxvt-unicode", features: "256,bpaste,ccolour,cstyle,mouse,title,ignorefkeys", version: 0, },
-        Entry { name: "iTerm2", features: concat!( TTY_FEATURES_BASE_MODERN_XTERM!(), ",cstyle,extkeys,margins,usstyle,sync,osc7,hyperlinks"), version: 0, },
+        Entry {
+            name: "mintty",
+            features: concat!(
+                TTY_FEATURES_BASE_MODERN_XTERM!(),
+                ",appesc,ccolour,cstyle,extkeys,margins,overline,usstyle"
+            ),
+            version: 0,
+        },
+        Entry {
+            name: "tmux",
+            features: concat!(
+                TTY_FEATURES_BASE_MODERN_XTERM!(),
+                ",ccolour,cstyle,extkeys,focus,overline,usstyle,hyperlinks,progressbar"
+            ),
+            version: 0,
+        },
+        Entry {
+            name: "rxvt-unicode",
+            features: "256,bpaste,ccolour,cstyle,mouse,title,ignorefkeys",
+            version: 0,
+        },
+        Entry {
+            name: "iTerm2",
+            features: concat!(
+                TTY_FEATURES_BASE_MODERN_XTERM!(),
+                ",cstyle,extkeys,margins,usstyle,sync,osc7,hyperlinks,progressbar"
+            ),
+            version: 0,
+        },
+        Entry {
+            name: "foot",
+            features: concat!(
+                TTY_FEATURES_BASE_MODERN_XTERM!(),
+                ",ccolour,cstyle,extkeys,usstyle,sync,osc7,hyperlinks"
+            ),
+            version: 0,
+        },
+        Entry {
+            name: "WezTerm",
+            features: concat!(
+                TTY_FEATURES_BASE_MODERN_XTERM!(),
+                ",ccolour,cstyle,extkeys,focus,hyperlinks,margins,usstyle"
+            ),
+            version: 0,
+        },
+        Entry {
+            name: "ghostty",
+            features: concat!(
+                TTY_FEATURES_BASE_MODERN_XTERM!(),
+                ",ccolour,cstyle,extkeys,focus,margins,overline,hyperlinks,osc7,sync,usstyle,progressbar"
+            ),
+            version: 0,
+        },
+        Entry {
+            name: "Rio",
+            features: concat!(
+                TTY_FEATURES_BASE_MODERN_XTERM!(),
+                ",ccolour,cstyle,focus,overline,hyperlinks,osc7,sync,usstyle,progressbar"
+            ),
+            version: 0,
+        },
         // xterm also supports DECSLRM and DECFRA, but they can be
         // disabled so not set it here - they will be added if
         // secondary DA shows VT420.
-        Entry { name: "XTerm", features: concat!(TTY_FEATURES_BASE_MODERN_XTERM!(), ",ccolour,cstyle,extkeys,focus"), version: 0, },
+        Entry {
+            name: "XTerm",
+            features: concat!(
+                TTY_FEATURES_BASE_MODERN_XTERM!(),
+                ",ccolour,cstyle,extkeys,focus"
+            ),
+            version: 0,
+        },
     ];
 
     TABLE
@@ -576,6 +640,19 @@ mod tests {
         assert_eq!(features(list).names(), "256,bpaste,ccolour,cstyle,ignorefkeys,mouse,title");
         assert_eq!(defaults("xterm", 0), None, "the name is matched with its case");
         assert!(defaults("XTerm", 0).is_some_and(|list| list.contains("extkeys")));
+        // Every name in the table is a feature, so no list ends early.
+        for name in [
+            "mintty", "tmux", "rxvt-unicode", "iTerm2", "foot", "WezTerm", "ghostty", "Rio", "XTerm",
+        ] {
+            let list = defaults(name, 0).expect("in the table");
+            assert_eq!(
+                features(list).names().split(',').count(),
+                list.split(',').count(),
+                "{name}"
+            );
+        }
+        let tmux = features(defaults("tmux", 0).unwrap_or(""));
+        assert!(tmux.names().contains("extkeys") && tmux.names().contains("progressbar"));
     }
 
     #[test]

@@ -399,3 +399,70 @@ fn cstyle_keeps_what_terminfo_has_like_3_8() {
         ..DEFAULT
     });
 }
+
+/// What a client attached in a pane of a tmux 3.8 server gets as
+/// features: the outer tmux answers the queries, the inner server
+/// takes it for tmux and adds the features tmux is known to have.
+fn features_inside_tmux(bin: &Path) -> String {
+    let mut inner = TmuxTestHarness::with_bin(bin);
+    inner
+        .new_session()
+        .args(["-x", "80", "-y", "24", "sleep 1000"])
+        .run()
+        .assert_success();
+    inner.wait_ready(T);
+    let mut outer = TmuxTestHarness::with_bin(harness::reference_bin());
+    let attach = format!(
+        "env TERM=tmux-256color {} -S {} attach",
+        bin.display(),
+        inner.socket_path()
+    );
+    outer
+        .new_session()
+        .args(["-x", "80", "-y", "24", &attach])
+        .run()
+        .assert_success();
+    inner.wait_for("#{session_attached}", |v| v == "1", T);
+    // The answers come after the client attached.
+    let ask = || {
+        inner
+            .cmd()
+            .args([
+                "list-clients",
+                "-F",
+                "#{client_termtype}: #{client_termfeatures}",
+            ])
+            .run()
+            .stdout_trimmed()
+    };
+    let start = std::time::Instant::now();
+    let mut last = ask();
+    let mut same = 0;
+    while same < 10 && start.elapsed() < T {
+        std::thread::sleep(Duration::from_millis(50));
+        let now = ask();
+        if now == last && now.starts_with("tmux") {
+            same += 1;
+        } else {
+            same = 0;
+            last = now;
+        }
+    }
+    inner.kill_server();
+    outer.kill_server();
+    last
+}
+
+#[test]
+fn the_features_of_a_client_inside_tmux_like_3_8() {
+    // 3.8 also asks the terminal whether it has synchronized output
+    // and adds sync from the answer. That question is not ported (the
+    // key parser's part, F7c), so sync is left out here.
+    let want = features_inside_tmux(Path::new("/usr/bin/tmux")).replace(",sync,", ",");
+    let got = features_inside_tmux(&harness::server_bin());
+    assert_eq!(got, want);
+    assert!(
+        want.contains("extkeys"),
+        "3.8 knows tmux has extended keys: {want}"
+    );
+}
