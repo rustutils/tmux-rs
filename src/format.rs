@@ -1049,7 +1049,7 @@ pub unsafe fn format_cb_client_session(ft: &format_tree) -> format_table_type {
 pub unsafe fn format_cb_client_termfeatures(ft: &format_tree) -> format_table_type {
     unsafe {
         if !ft.c.is_null() {
-            return tty_get_features((*ft.c).term_features).into();
+            return (*ft.c).term_features.names().into();
         }
         format_table_type::None
     }
@@ -2557,10 +2557,10 @@ pub unsafe fn format_cb_client_colours(ft: &format_tree) -> format_table_type {
         if ft.c.is_null() || !(*ft.c).tty.flags.intersects(tty_flags::TTY_STARTED) {
             return format_table_type::None;
         }
-        let term = (*ft.c).tty.term;
-        let colours = if (*term).flags.intersects(term_flags::TERM_RGBCOLOURS) {
+        let term = (*ft.c).tty.term();
+        let colours = if term.flags.intersects(term_flags::TERM_RGBCOLOURS) {
             16777216
-        } else if (*term).flags.intersects(term_flags::TERM_256COLOURS) {
+        } else if term.flags.intersects(term_flags::TERM_256COLOURS) {
             256
         } else {
             match tty_term_number(term, tty_code_code::TTYC_COLORS) {

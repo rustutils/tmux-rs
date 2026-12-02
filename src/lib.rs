@@ -35,7 +35,6 @@ pub(crate) use crate::window_visible::VisibleRanges;
 
 #[macro_use] // evbuffer_add_printf!
 extern crate tmux_event;
-use terminfo_lean::expand::ExpandContext;
 use tmux_event::*;
 
 macro_rules! cfg_pub_mods {
@@ -233,9 +232,7 @@ use crate::{
     tmux::*,
     tmux_protocol::*,
     tty_::*,
-    tty_acs::*,
     tty_draw::*,
-    tty_features::*,
     tty_keys::*,
     tty_term_::*,
     utf8::*,
@@ -1840,7 +1837,7 @@ struct key_event {
 
 bitflags::bitflags! {
     #[repr(transparent)]
-    #[derive(Copy, Clone)]
+    #[derive(Copy, Clone, Debug, Eq, PartialEq)]
     struct term_flags: i32 {
         const TERM_256COLOURS = 0x1;
         const TERM_NOAM = 0x2;
@@ -1851,20 +1848,6 @@ bitflags::bitflags! {
         const TERM_SIXEL = 0x40;
     }
 }
-
-/// Terminal definition.
-struct tty_term {
-    name: CString,
-    tty: *mut tty,
-    features: i32,
-
-    acs: [[u8; 2]; c_uchar::MAX as usize + 1],
-
-    codes: Vec<tty_code>,
-    expand_context: ExpandContext,
-    flags: term_flags,
-}
-type tty_terms = Vec<Box<tty_term>>;
 
 bitflags::bitflags! {
     #[repr(transparent)]
@@ -1936,7 +1919,8 @@ struct tty {
 
     flags: tty_flags,
 
-    term: *mut tty_term,
+    /// The terminal's description, while the tty is open.
+    term: Option<Box<tty_term_::Term>>,
 
     mouse_last_x: u32,
     mouse_last_y: u32,
@@ -2534,7 +2518,7 @@ struct client {
     cwd: Option<PathBuf>,
 
     term_name: Option<String>,
-    term_features: c_int,
+    term_features: tty_features::Features,
     term_type: Option<String>,
     term_caps: Vec<*mut u8>,
 

@@ -871,7 +871,7 @@ pub unsafe fn tty_keys_build(tty: *mut tty) {
         }
 
         for tdkc in &TTY_DEFAULT_CODE_KEYS {
-            let s = tty_term_string((*tty).term, tdkc.code);
+            let s = tty_term_string((*tty).term(), tdkc.code);
             if !s.is_empty() {
                 tty_keys_add(tty, s, tdkc.key);
             }
@@ -1997,13 +1997,13 @@ unsafe fn tty_keys_device_attributes(
             for i in 1..n {
                 // log_debug( c!("%s: DA feature: %d\0"), (*c).name, p[i as usize]);
                 if p[i as usize] == 4 {
-                    tty_add_features(features, "sixel", c!(","));
+                    (*features).add("sixel", b",");
                 }
                 if p[i as usize] == 21 {
-                    tty_add_features(features, "margins", c!(","));
+                    (*features).add("margins", b",");
                 }
                 if p[i as usize] == 28 {
-                    tty_add_features(features, "rectfill", c!(","));
+                    (*features).add("rectfill", b",");
                 }
             }
         }
@@ -2099,15 +2099,15 @@ unsafe fn tty_keys_device_attributes2(
         match p[0] as u8 {
             b'M' => {
                 // mintty
-                tty_default_features(features, c!("mintty"), 0);
+                (*features).add_defaults("mintty", 0);
             }
             b'T' => {
                 // tmux
-                tty_default_features(features, c!("tmux"), 0);
+                (*features).add_defaults("tmux", 0);
             }
             b'U' => {
                 // rxvt-unicode
-                tty_default_features(features, c!("rxvt-unicode"), 0);
+                (*features).add_defaults("rxvt-unicode", 0);
             }
             _ => {}
         }
@@ -2187,13 +2187,13 @@ unsafe fn tty_keys_extended_device_attributes(
 
         // Add terminal features.
         if libc::strncmp(tmp.as_ptr(), c!("iTerm2 "), 7) == 0 {
-            tty_default_features(features, c!("iTerm2"), 0);
+            (*features).add_defaults("iTerm2", 0);
         } else if libc::strncmp(tmp.as_ptr(), c!("tmux "), 5) == 0 {
-            tty_default_features(features, c!("tmux"), 0);
+            (*features).add_defaults("tmux", 0);
         } else if libc::strncmp(tmp.as_ptr(), c!("XTerm("), 6) == 0 {
-            tty_default_features(features, c!("XTerm"), 0);
+            (*features).add_defaults("XTerm", 0);
         } else if libc::strncmp(tmp.as_ptr(), c!("mintty "), 7) == 0 {
-            tty_default_features(features, c!("mintty"), 0);
+            (*features).add_defaults("mintty", 0);
         }
         // log_debug( c!("%s: received extended DA %.*s\0"), (*c).name, *size as i32, buf);
 

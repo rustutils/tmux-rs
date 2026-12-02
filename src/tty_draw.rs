@@ -74,21 +74,21 @@ unsafe fn tty_draw_line_clear(
         // If genuine BCE is available, can try escape sequences.
         if (*(*tty).client).overlay_check.is_none() && !wrapped && nx >= 10 && !tty_fake_bce(tty, defaults, bg) {
             // Off the end of the line, use EL if available.
-            if px + nx >= (*tty).sx && tty_term_has((*tty).term, tty_code_code::TTYC_EL) {
+            if px + nx >= (*tty).sx && tty_term_has((*tty).term(), tty_code_code::TTYC_EL) {
                 tty_cursor(tty, px, py);
                 tty_putcode(tty, tty_code_code::TTYC_EL);
                 return;
             }
 
             // At the start of the line. Use EL1.
-            if px == 0 && tty_term_has((*tty).term, tty_code_code::TTYC_EL1) {
+            if px == 0 && tty_term_has((*tty).term(), tty_code_code::TTYC_EL1) {
                 tty_cursor(tty, px + nx - 1, py);
                 tty_putcode(tty, tty_code_code::TTYC_EL1);
                 return;
             }
 
             // Section of line. Use ECH if possible.
-            if tty_term_has((*tty).term, tty_code_code::TTYC_ECH) {
+            if tty_term_has((*tty).term(), tty_code_code::TTYC_ECH) {
                 tty_cursor(tty, px, py);
                 tty_putcode_i(tty, tty_code_code::TTYC_ECH, nx as i32);
                 return;

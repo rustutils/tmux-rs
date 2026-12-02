@@ -11,9 +11,19 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::*;
+//! Terminal features (tty-features.c): named groups of capabilities
+//! and flags that a terminal is known to have beyond what terminfo
+//! says about it, such as RGB colours or a clipboard. They come from
+//! the terminal-features option, the command line, COLORTERM and the
+//! terminal's answers to queries, and are applied to its description.
 
-unsafe impl Sync for tty_feature {}
+#![forbid(unsafe_code)]
+
+use crate::term_flags;
+use crate::tty_term_::desc::Term;
+
+/// One feature: its name, the capabilities it adds (in the form of
+/// terminal-overrides) and the flags it sets.
 struct tty_feature {
     name: &'static str,
     capabilities: &'static [&'static str],
@@ -241,141 +251,278 @@ static TTY_FEATURES: [&tty_feature; 20] = [
     &TTY_FEATURE_USSTYLE,
 ];
 
-pub unsafe fn tty_add_features(feat: *mut i32, s: &str, separators: *const u8) {
-    unsafe {
+/// A set of features, one bit for each place in the table. The bits
+/// cross the wire: a client sends the features of its command line to
+/// the server.
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct Features(i32);
+
+impl std::ops::BitOr for Features {
+    type Output = Features;
+    fn bitor(self, rhs: Features) -> Features {
+        Features(self.0 | rhs.0)
+    }
+}
+
+impl std::ops::BitOrAssign for Features {
+    fn bitor_assign(&mut self, rhs: Features) {
+        self.0 |= rhs.0;
+    }
+}
+
+impl Features {
+    /// No features.
+    pub const fn empty() -> Self {
+        Features(0)
+    }
+
+    /// The set with the bits `bits`, as they come over the wire.
+    pub const fn from_bits(bits: i32) -> Self {
+        Features(bits)
+    }
+
+    /// The bits, as they go over the wire.
+    pub const fn bits(self) -> i32 {
+        self.0
+    }
+
+    /// Whether the set is empty.
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// Whether the feature at place `i` of the table is in the set.
+    fn has(self, i: usize) -> bool {
+        self.0 & (1 << i) != 0
+    }
+
+    /// Adds the features named in `s`, with any byte of `separators`
+    /// between the names (`tty_add_features`). Names are matched
+    /// without case. A name that is no feature ends the list, also an
+    /// empty one between two separators.
+    pub fn add(&mut self, s: &str, separators: &[u8]) {
         log_debug!("adding terminal features {}", s);
 
-        let copy = xstrdup__(s);
-        let mut loop_ = copy;
-        let mut next;
-
-        while {
-            next = strsep(&raw mut loop_, separators);
-            !next.is_null()
-        } {
+        for next in s.as_bytes().split(|b| separators.contains(b)) {
             let Some(i) = TTY_FEATURES
                 .iter()
-                .position(|tf| libc::strcaseeq_(next, tf.name))
+                .position(|tf| tf.name.as_bytes().eq_ignore_ascii_case(next))
             else {
-                log_debug!("unknown terminal feature: {}", _s(next));
+                log_debug!("unknown terminal feature: {}", String::from_utf8_lossy(next));
                 break;
             };
 
-            let tf = TTY_FEATURES[i];
-            if !(*feat) & (1 << i) != 0 {
-                log_debug!("adding terminal feature: {}", tf.name);
-                (*feat) |= 1 << i;
+            if !self.has(i) {
+                log_debug!("adding terminal feature: {}", TTY_FEATURES[i].name);
+                self.0 |= 1 << i;
             }
         }
-        free_(copy);
-    }
-}
-
-/// The names of the features in the bit set `feat`, comma separated.
-pub fn tty_get_features(feat: i32) -> String {
-    TTY_FEATURES
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| feat & (1 << i) != 0)
-        .map(|(_, tf)| tf.name)
-        .collect::<Vec<_>>()
-        .join(",")
-}
-
-pub unsafe fn tty_apply_features(term: *mut tty_term, feat: i32) -> bool {
-    if feat == 0 {
-        return false;
     }
 
-    unsafe {
-        log_debug!("applying terminal features: {}", tty_get_features(feat));
+    /// The names of the features with commas between
+    /// (`tty_get_features`).
+    pub fn names(self) -> String {
+        TTY_FEATURES
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| self.has(*i))
+            .map(|(_, tf)| tf.name)
+            .collect::<Vec<_>>()
+            .join(",")
+    }
 
-        for (i, tf) in TTY_FEATURES.iter().copied().enumerate() {
-            if ((*term).features & (1 << i) != 0) || (!feat & (1 << i)) != 0 {
-                continue;
-            }
-
-            log_debug!("applying terminal feature: {}", tf.name);
-            for capability in tf.capabilities {
-                log_debug!("adding capability: {}", capability);
-                tty_term_apply(term, capability, 1);
-            }
-            (*term).flags |= tf.flags;
+    /// Adds the features a terminal is known to have by the name and
+    /// version it reports (`tty_default_features`).
+    pub fn add_defaults(&mut self, name: &str, version: u32) {
+        struct Entry {
+            name: &'static str,
+            version: u32,
+            features: &'static str,
         }
-        if ((*term).features | feat) == (*term).features {
-            return false;
+        macro_rules! TTY_FEATURES_BASE_MODERN_XTERM {
+            () => {
+                "256,RGB,bpaste,clipboard,mouse,strikethrough,title"
+            };
         }
-        (*term).features |= feat;
-    }
 
-    true
-}
+        #[rustfmt::skip]
+        static TABLE: &[Entry] = &[
+            Entry { name: "mintty", features: concat!( TTY_FEATURES_BASE_MODERN_XTERM!(), ",ccolour,cstyle,extkeys,margins,overline,usstyle"), version: 0, },
+            Entry { name: "tmux", features: concat!( TTY_FEATURES_BASE_MODERN_XTERM!(), ",ccolour,cstyle,focus,overline,usstyle,hyperlinks"), version: 0, },
+            Entry { name: "rxvt-unicode", features: "256,bpaste,ccolour,cstyle,mouse,title,ignorefkeys", version: 0, },
+            Entry { name: "iTerm2", features: concat!( TTY_FEATURES_BASE_MODERN_XTERM!(), ",cstyle,extkeys,margins,usstyle,sync,osc7,hyperlinks"), version: 0, },
+            // xterm also supports DECSLRM and DECFRA, but they can be
+            // disabled so not set it here - they will be added if
+            // secondary DA shows VT420.
+            Entry { name: "XTerm", features: concat!(TTY_FEATURES_BASE_MODERN_XTERM!(), ",ccolour,cstyle,extkeys,focus"), version: 0, },
+        ];
 
-pub unsafe fn tty_default_features(feat: *mut i32, name: *const u8, version: u32) {
-    struct entry {
-        name: &'static CStr,
-        version: u32,
-        features: &'static str,
-    }
-    macro_rules! TTY_FEATURES_BASE_MODERN_XTERM {
-        () => {
-            "256,RGB,bpaste,clipboard,mouse,strikethrough,title"
-        };
-    }
-
-    // TODO note version isn't init in the C code
-    #[rustfmt::skip]
-    static TABLE: &[entry] = &[
-        entry { name: c"mintty", features: concat!( TTY_FEATURES_BASE_MODERN_XTERM!(), ",ccolour,cstyle,extkeys,margins,overline,usstyle"), version: 0, },
-        entry { name: c"tmux", features: concat!( TTY_FEATURES_BASE_MODERN_XTERM!(), ",ccolour,cstyle,focus,overline,usstyle,hyperlinks"), version: 0, },
-        entry { name: c"rxvt-unicode", features: "256,bpaste,ccolour,cstyle,mouse,title,ignorefkeys", version: 0, },
-        entry { name: c"iTerm2", features: concat!( TTY_FEATURES_BASE_MODERN_XTERM!(), ",cstyle,extkeys,margins,usstyle,sync,osc7,hyperlinks"), version: 0, },
-        // xterm also supports DECSLRM and DECFRA, but they can be
-        // disabled so not set it here - they will be added if
-        // secondary DA shows VT420.
-        entry { name: c"XTerm", features: concat!(TTY_FEATURES_BASE_MODERN_XTERM!(), ",ccolour,cstyle,extkeys,focus"), version: 0, },
-    ];
-
-    unsafe {
         for e in TABLE {
-            if libc::strcmp(e.name.as_ptr().cast(), name) != 0 {
+            if e.name != name {
                 continue;
             }
             if version != 0 && version < e.version {
                 continue;
             }
-            tty_add_features(feat, e.features, c!(","));
+            self.add(e.features, b",");
         }
     }
 }
 
-/// `tty_feature_present`: whether the terminal has the feature called
-/// `name` (`I/f` in formats). A feature counts when it was applied, or
+/// Applies the features of `feat` that `term` does not have yet: their
+/// capabilities and flags (`tty_apply_features`). Returns whether
+/// anything was new, after which the overrides are applied again.
+pub fn apply(term: &mut Term, feat: Features) -> bool {
+    if feat.is_empty() {
+        return false;
+    }
+
+    log_debug!("applying terminal features: {}", feat.names());
+
+    for (i, tf) in TTY_FEATURES.iter().copied().enumerate() {
+        if term.features().has(i) || !feat.has(i) {
+            continue;
+        }
+
+        log_debug!("applying terminal feature: {}", tf.name);
+        for capability in tf.capabilities {
+            log_debug!("adding capability: {}", capability);
+            term.apply(capability.as_bytes(), true);
+        }
+        term.flags |= tf.flags;
+    }
+    if (term.features() | feat) == term.features() {
+        return false;
+    }
+    term.add_features(feat);
+
+    true
+}
+
+/// Whether `term` has the feature called `name` (`tty_feature_present`,
+/// the `I/f` format modifier). A feature counts when it was applied, or
 /// when the terminal has its flags and all of its capabilities anyway.
-/// `utf8` asks the client.
-///
-/// # Safety
-/// `term` must be a valid terminal whose tty and client are valid.
-pub unsafe fn tty_feature_present(term: *mut tty_term, name: &[u8]) -> bool {
-    unsafe {
-        if name == b"utf8" {
-            return (*(*(*term).tty).client).flags.intersects(client_flag::UTF8);
-        }
-        let Some((i, tf)) = TTY_FEATURES.iter().enumerate().find(|(_, tf)| tf.name.as_bytes() == name) else {
-            return false;
-        };
-        if (*term).features & (1 << i) != 0 {
-            return true;
-        }
-        if tf.capabilities.is_empty() || name == b"ignorefkeys" {
-            return false;
-        }
-        if !tf.flags.is_empty() && !(*term).flags.contains(tf.flags) {
-            return false;
-        }
-        tf.capabilities.iter().all(|capability| {
-            let cap = capability.split('=').next().unwrap_or("");
-            tty_term_has_name(term, cap.as_bytes())
-        })
+/// `utf8` is a question about the client and is answered with `utf8`.
+pub fn present(term: &Term, name: &[u8], utf8: bool) -> bool {
+    if name == b"utf8" {
+        return utf8;
+    }
+    let Some((i, tf)) = TTY_FEATURES
+        .iter()
+        .enumerate()
+        .find(|(_, tf)| tf.name.as_bytes() == name)
+    else {
+        return false;
+    };
+    if term.features().has(i) {
+        return true;
+    }
+    if tf.capabilities.is_empty() || name == b"ignorefkeys" {
+        return false;
+    }
+    if !tf.flags.is_empty() && !term.flags.contains(tf.flags) {
+        return false;
+    }
+    tf.capabilities.iter().all(|capability| {
+        let cap = capability.split('=').next().unwrap_or("");
+        term.has_name(cap.as_bytes())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tty_code_code::*;
+
+    fn features(s: &str) -> Features {
+        let mut feat = Features::empty();
+        feat.add(s, b":,");
+        feat
+    }
+
+    fn term() -> Term {
+        Term::from_caps(b"test", &[b"clear=\x1b[H\x1b[J", b"cup=x"])
+    }
+
+    #[test]
+    fn features_are_named_without_case_and_listed_in_table_order() {
+        assert_eq!(features("rgb,TITLE:256").names(), "256,RGB,title");
+        assert!(features("").is_empty());
+        assert_eq!(Features::empty().names(), "");
+        // Only the separators given split.
+        let mut feat = Features::empty();
+        feat.add("RGB:256", b",");
+        assert!(feat.is_empty());
+        feat.add("RGB,256", b",");
+        assert_eq!(feat.names(), "256,RGB");
+    }
+
+    #[test]
+    fn a_name_that_is_no_feature_ends_the_list() {
+        assert_eq!(features("sync,nothing,RGB").names(), "sync");
+        // An empty name between two separators too.
+        assert_eq!(features("sync,,RGB").names(), "sync");
+        assert_eq!(features(",sync").names(), "");
+    }
+
+    #[test]
+    fn the_bits_are_the_places_in_the_table() {
+        // The bits go over the wire, so the order of the table is part
+        // of the protocol.
+        assert_eq!(features("256").bits(), 1);
+        assert_eq!(features("bpaste").bits(), 2);
+        assert_eq!(Features::from_bits(3).names(), "256,bpaste");
+        assert_eq!(features("256") | features("bpaste"), Features::from_bits(3));
+    }
+
+    #[test]
+    fn default_features_go_by_the_terminal_that_answered() {
+        let mut feat = Features::empty();
+        feat.add_defaults("rxvt-unicode", 0);
+        assert_eq!(feat.names(), "256,bpaste,ccolour,cstyle,ignorefkeys,mouse,title");
+        let mut feat = Features::empty();
+        feat.add_defaults("xterm", 0);
+        assert!(feat.is_empty(), "the name is matched with its case");
+        feat.add_defaults("XTerm", 0);
+        assert!(feat.names().contains("extkeys"));
+    }
+
+    #[test]
+    fn applying_adds_capabilities_and_flags_once() {
+        let mut term = term();
+        assert!(!apply(&mut term, Features::empty()));
+        let feat = features("256,sixel,cstyle");
+        assert!(apply(&mut term, feat));
+        assert_eq!(term.features(), feat);
+        assert!(term.flags.contains(term_flags::TERM_256COLOURS | term_flags::TERM_SIXEL));
+        assert_eq!(term.string(TTYC_SS), b"\x1b[%p1%d q");
+        assert!(term.has(TTYC_SXL));
+        // Nothing new the second time, and a capability changed since
+        // is not set again.
+        term.apply(b"Ss@", true);
+        assert!(!apply(&mut term, feat));
+        assert!(!term.has(TTYC_SS));
+        assert!(apply(&mut term, features("256,title")));
+        assert!(!term.has(TTYC_SS));
+        assert!(term.has(TTYC_TSL));
+    }
+
+    #[test]
+    fn a_feature_is_present_when_applied_or_when_the_terminal_has_it_anyway() {
+        let mut term = term();
+        assert!(!present(&term, b"cstyle", false));
+        assert!(!present(&term, b"nothing", false));
+        apply(&mut term, features("cstyle"));
+        assert!(present(&term, b"cstyle", false));
+        // All capabilities of a feature that was never applied.
+        assert!(!present(&term, b"bpaste", false));
+        term.apply(b"Enbp=a:Dsbp=b", true);
+        assert!(present(&term, b"bpaste", false));
+        // A feature with a flag needs the flag too.
+        term.apply(b"Sxl", true);
+        assert!(!present(&term, b"sixel", false));
+        // utf8 asks the client.
+        assert!(present(&term, b"utf8", true));
+        assert!(!present(&term, b"utf8", false));
     }
 }

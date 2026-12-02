@@ -1839,7 +1839,7 @@ pub unsafe fn server_client_is_assume_paste(c: *mut client) -> bool {
         if t == 0 {
             return false;
         }
-        if tty_term_has((*c).tty.term, tty_code_code::TTYC_ENBP) {
+        if tty_term_has((*c).tty.term(), tty_code_code::TTYC_ENBP) {
             return false;
         }
 
@@ -3286,7 +3286,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut client, imsg: *mut imsg) -
                     return -1;
                 }
                 memcpy__(&raw mut feat, data.cast());
-                (*c).term_features |= feat;
+                (*c).term_features |= tty_features::Features::from_bits(feat);
                 // log_debug("client %p IDENTIFY_FEATURES %s", c, tty_get_features(feat));
             }
             msgtype::MSG_IDENTIFY_FLAGS => {

@@ -26,7 +26,7 @@ pub use tmux_compat::{
     strlcat::strlcat,
     strlcpy::strlcpy,
     strtonum::{strtonum, strtonum_},
-    unvis::strunvis,
+    unvis::strunvis_bytes,
     vis::*,
 };
 

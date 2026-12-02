@@ -157,15 +157,15 @@ pub unsafe fn server_lock_client(c: *mut client) {
         tty_stop_tty(&raw mut (*c).tty);
         tty_raw(
             &raw mut (*c).tty,
-            tty_term_string((*c).tty.term, tty_code_code::TTYC_SMCUP),
+            tty_term_string((*c).tty.term(), tty_code_code::TTYC_SMCUP),
         );
         tty_raw(
             &raw mut (*c).tty,
-            tty_term_string((*c).tty.term, tty_code_code::TTYC_CLEAR),
+            tty_term_string((*c).tty.term(), tty_code_code::TTYC_CLEAR),
         );
         tty_raw(
             &raw mut (*c).tty,
-            tty_term_string((*c).tty.term, tty_code_code::TTYC_E3),
+            tty_term_string((*c).tty.term(), tty_code_code::TTYC_E3),
         );
 
         (*c).flags |= client_flag::SUSPENDED;

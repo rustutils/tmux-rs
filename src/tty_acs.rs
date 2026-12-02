@@ -17,15 +17,20 @@
 //! Used for rendering box-drawing borders in terminals. Three border styles
 //! are supported: **double** (═║╔), **heavy** (━┃┏), and **rounded** (─│╭).
 //!
-//! Forward lookup (`tty_acs_get`): ACS key byte → UTF-8 string via binary
-//! search on `TTY_ACS_TABLE`. Falls back to the terminal's own ACS set if
-//! the client doesn't support UTF-8.
+//! Forward lookup ([`acs_get`], C's `tty_acs_get`): ACS key byte → UTF-8
+//! string via binary search on `TTY_ACS_TABLE`, or the terminal's own
+//! ACS set when it has to be used ([`acs_needed`]).
 //!
-//! Reverse lookup (`tty_acs_reverse_get`): UTF-8 byte sequence → ACS key,
+//! Reverse lookup ([`acs_reverse_get`]): UTF-8 byte sequence → ACS key,
 //! split into 2-byte (`TTY_ACS_REVERSE2`) and 3-byte (`TTY_ACS_REVERSE3`)
 //! tables for efficient binary search.
 
-use crate::*;
+#![forbid(unsafe_code)]
+
+use tmux_utf8::Utf8Data;
+
+use crate::tty_term_::desc::Term;
+use crate::{cell_type, tty_code_code};
 
 /// Forward ACS table entry: maps an ACS key byte to a NUL-terminated UTF-8 sequence.
 pub struct tty_acs_entry {
@@ -201,70 +206,84 @@ pub fn tty_acs_cmp(test: u8, entry: &tty_acs_entry) -> std::cmp::Ordering {
     test.cmp(&entry.key)
 }
 
-/// Compare a UTF-8 byte sequence against a reverse table entry (for binary search).
-pub unsafe fn tty_acs_reverse_cmp(
-    key: *const u8,
-    entry: *const tty_acs_reverse_entry,
-) -> std::cmp::Ordering {
-    unsafe { i32_to_ordering(libc::strcmp(key, (*entry).string.as_ptr().cast())) }
+/// The UTF-8 text of an entry, without the NUL that pads it.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "the text is a part of the static table entry"
+)]
+fn entry_text(string: &'static [u8; 4]) -> &'static [u8] {
+    let len = string.iter().position(|&b| b == 0).unwrap_or(string.len());
+    &string[..len]
 }
 
-/// Should this terminal use ACS instead of UTF-8 line drawing?
-pub unsafe fn tty_acs_needed(tty: *const tty) -> bool {
-    unsafe {
-        if tty.is_null() {
-            return false;
-        }
+/// Whether line drawing on a terminal goes through its alternate
+/// character set and not through UTF-8 (`tty_acs_needed`): when the
+/// terminal says so with U8=0, or when the client has no UTF-8.
+pub fn acs_needed(term: &Term, utf8: bool) -> bool {
+    if term.has(tty_code_code::TTYC_U8) && term.number(tty_code_code::TTYC_U8) == 0 {
+        return true;
+    }
+    !utf8
+}
 
-        if tty_term_has((*tty).term, tty_code_code::TTYC_U8)
-            && tty_term_number((*tty).term, tty_code_code::TTYC_U8) == 0
-        {
-            return true;
-        }
+/// What is written for a character of the alternate character set: at
+/// most four bytes.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct AcsText {
+    bytes: [u8; 4],
+    len: u8,
+}
 
-        if (*(*tty).client).flags.intersects(client_flag::UTF8) {
-            return false;
+impl AcsText {
+    fn new(text: &[u8]) -> Self {
+        let mut bytes = [0; 4];
+        bytes[..text.len()].copy_from_slice(text);
+        AcsText {
+            bytes,
+            len: text.len() as u8,
         }
-        true
+    }
+
+    /// The bytes to write.
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes[..usize::from(self.len)]
     }
 }
 
-/// Retrieve ACS to output as UTF-8.
-pub unsafe fn tty_acs_get(tty: *mut tty, ch: u8) -> *const u8 {
-    unsafe {
+/// The UTF-8 text of character `ch` of the alternate character set,
+/// None when it is not a line drawing character.
+pub fn acs_utf8(ch: u8) -> Option<&'static [u8]> {
+    let entry = TTY_ACS_TABLE
+        .binary_search_by(|e| tty_acs_cmp(ch, e).reverse())
+        .ok()?;
+    Some(entry_text(TTY_ACS_TABLE[entry].string))
+}
+
+/// What to write for character `ch` of the alternate character set
+/// (`tty_acs_get`). `term` is the terminal's description when its own
+/// set has to be used (see [`acs_needed`]), and None for UTF-8. None
+/// when there is nothing for the character, and it is written as it is.
+pub fn acs_get(term: Option<&Term>, ch: u8) -> Option<AcsText> {
+    match term {
         // Use the ACS set instead of UTF-8 if needed.
-        if tty_acs_needed(tty) {
-            if (*(*tty).term).acs[ch as usize][0] == b'\0' {
-                return null();
-            }
-            return &raw const (*(*tty).term).acs[ch as usize][0];
-        }
-
-        let Ok(entry) = TTY_ACS_TABLE.binary_search_by(|e| tty_acs_cmp(ch, e).reverse()) else {
-            return null_mut();
-        };
-
-        TTY_ACS_TABLE[entry].string.as_ptr().cast()
+        Some(term) => term.acs(ch).map(|c| AcsText::new(&[c])),
+        None => acs_utf8(ch).map(AcsText::new),
     }
 }
 
-/// Reverse UTF-8 into ACS.
-/// Looks up a UTF-8 byte sequence and returns the corresponding ACS key byte,
-/// or -1 if not found. The `_tty` parameter is currently unused.
-pub unsafe fn tty_acs_reverse_get(_tty: *const tty, s: *const u8, slen: usize) -> i32 {
-    unsafe {
-        let table = if slen == 2 {
-            TTY_ACS_REVERSE2.as_slice()
-        } else if slen == 3 {
-            TTY_ACS_REVERSE3.as_slice()
-        } else {
-            return -1;
-        };
-        let Ok(entry) = table.binary_search_by(|e| tty_acs_reverse_cmp(s, e).reverse()) else {
-            return -1;
-        };
-        table[entry].key as _
-    }
+/// The character of the alternate character set that stands for the
+/// UTF-8 text `s` (`tty_acs_reverse_get`), for a terminal without
+/// UTF-8. None when there is none.
+pub fn acs_reverse_get(s: &[u8]) -> Option<u8> {
+    let table = match s.len() {
+        2 => TTY_ACS_REVERSE2.as_slice(),
+        3 => TTY_ACS_REVERSE3.as_slice(),
+        _ => return None,
+    };
+    let entry = table
+        .binary_search_by(|e| entry_text(e.string).cmp(s))
+        .ok()?;
+    Some(table[entry].key)
 }
 
 #[cfg(test)]
@@ -382,38 +401,38 @@ mod tests {
 
     #[test]
     fn reverse_lookup_3byte() {
-        unsafe {
+        {
             // horizontal line "─" = [0o342, 0o224, 0o200] → 'q'
             let s: [u8; 4] = [0o342, 0o224, 0o200, 0];
-            let result = tty_acs_reverse_get(null(), s.as_ptr(), 3);
-            assert_eq!(result, b'q' as i32);
+            let result = acs_reverse_get(&s[..3]);
+            assert_eq!(result, Some(b'q'));
         }
     }
 
     #[test]
     fn reverse_lookup_2byte() {
-        unsafe {
+        {
             // bullet "·" = [0o302, 0o267] → '~'
             let s: [u8; 3] = [0o302, 0o267, 0];
-            let result = tty_acs_reverse_get(null(), s.as_ptr(), 2);
-            assert_eq!(result, b'~' as i32);
+            let result = acs_reverse_get(&s[..2]);
+            assert_eq!(result, Some(b'~'));
         }
     }
 
     #[test]
     fn reverse_lookup_not_found() {
-        unsafe {
+        {
             let s: [u8; 4] = [0xFF, 0xFF, 0xFF, 0];
-            assert_eq!(tty_acs_reverse_get(null(), s.as_ptr(), 3), -1);
+            assert_eq!(acs_reverse_get(&s[..3]), None);
         }
     }
 
     #[test]
     fn reverse_lookup_bad_length() {
-        unsafe {
+        {
             let s: [u8; 2] = [0o342, 0];
-            assert_eq!(tty_acs_reverse_get(null(), s.as_ptr(), 1), -1);
-            assert_eq!(tty_acs_reverse_get(null(), s.as_ptr(), 4), -1);
+            assert_eq!(acs_reverse_get(&s[..1]), None);
+            assert_eq!(acs_reverse_get(&[0o342, 0, 0, 0]), None);
         }
     }
 
@@ -423,16 +442,16 @@ mod tests {
 
     #[test]
     fn round_trip_forward_then_reverse() {
-        unsafe {
+        {
             // For each entry in the forward table, look it up in reverse.
             for entry in &TTY_ACS_TABLE {
                 let len = entry.string.iter().position(|&b| b == 0).unwrap_or(4);
-                let result = tty_acs_reverse_get(null(), entry.string.as_ptr(), len);
+                let result = acs_reverse_get(&entry.string[..len]);
                 // Not all forward entries have reverse mappings (the reverse tables
                 // are subsets). If found, it should map back to the same key.
-                if result != -1 {
+                if let Some(result) = result {
                     assert_eq!(
-                        result as u8, entry.key,
+                        result, entry.key,
                         "round-trip mismatch for ACS key '{}'",
                         entry.key as char
                     );
@@ -445,45 +464,21 @@ mod tests {
     // Border style lookups
     // ---------------------------------------------------------------
 
+    /// Every list has nothing at its first place (inside a pane) and a
+    /// character at each of the twelve others.
     #[test]
-    fn double_borders_all_cell_types() {
-        // Verify all cell types return valid entries (no panics from out-of-bounds).
-        for i in 0..13u8 {
-            let ct: cell_type = unsafe { std::mem::transmute(i as u32) };
-            let ud = tty_acs_double_borders(ct);
-            // CELL_INSIDE has size 0 (empty), all others should have content.
-            if i == 0 {
-                assert_eq!(ud.size, 0);
-            } else {
-                assert!(ud.size > 0, "double border empty for cell_type {i}");
+    fn border_lists_have_every_cell_type() {
+        for (name, list) in [
+            ("double", &TTY_ACS_DOUBLE_BORDERS_LIST),
+            ("heavy", &TTY_ACS_HEAVY_BORDERS_LIST),
+            ("rounded", &TTY_ACS_ROUNDED_BORDERS_LIST),
+        ] {
+            assert_eq!(list[0].size, 0);
+            for (i, ud) in list.iter().enumerate().skip(1) {
+                assert!(ud.size > 0, "{name} border empty for cell type {i}");
             }
         }
-    }
-
-    #[test]
-    fn heavy_borders_all_cell_types() {
-        for i in 0..13u8 {
-            let ct: cell_type = unsafe { std::mem::transmute(i as u32) };
-            let ud = tty_acs_heavy_borders(ct);
-            if i == 0 {
-                assert_eq!(ud.size, 0);
-            } else {
-                assert!(ud.size > 0, "heavy border empty for cell_type {i}");
-            }
-        }
-    }
-
-    #[test]
-    fn rounded_borders_all_cell_types() {
-        for i in 0..13u8 {
-            let ct: cell_type = unsafe { std::mem::transmute(i as u32) };
-            let ud = tty_acs_rounded_borders(ct);
-            if i == 0 {
-                assert_eq!(ud.size, 0);
-            } else {
-                assert!(ud.size > 0, "rounded border empty for cell_type {i}");
-            }
-        }
+        assert_eq!(cell_type::CELL_OUTSIDE as usize, 12);
     }
 
     #[test]

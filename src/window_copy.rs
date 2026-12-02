@@ -5773,10 +5773,10 @@ pub unsafe fn window_copy_copy_line(
                     gc.data
                 };
                 if ud.size == 1 && gc.attr.intersects(GridAttr::GRID_ATTR_CHARSET) {
-                    let s = tty_acs_get(null_mut(), ud.data[0]);
-                    if !s.is_null() && strlen(s) <= UTF8_SIZE {
-                        ud.size = strlen(s) as u8;
-                        libc::memcpy((&raw mut ud.data).cast(), s.cast(), ud.size as usize);
+                    // The line drawing character as UTF-8.
+                    if let Some(s) = tty_acs::acs_utf8(ud.data[0]) {
+                        ud.size = s.len() as u8;
+                        ud.data[..s.len()].copy_from_slice(s);
                     }
                 }
 

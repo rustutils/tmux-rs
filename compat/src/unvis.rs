@@ -214,3 +214,41 @@ pub unsafe fn strunvis(mut dst: *mut u8, mut src: *const u8) -> i32 {
         dst.offset_from(start) as i32
     }
 }
+
+/// Decodes vis text (`strunvis`): `\\E` is an escape, `\\033` an octal
+/// byte, `^C` a control character and so on. None when the text is not
+/// valid. `src` ends at a NUL if it has one.
+pub fn strunvis_bytes(src: &[u8]) -> Option<Vec<u8>> {
+    let end = src.iter().position(|&b| b == 0).unwrap_or(src.len());
+    let mut text = src[..end].to_vec();
+    text.push(0);
+    // The decoded text is never longer than the encoded one.
+    let mut out = vec![0u8; text.len() + 1];
+    // SAFETY: text is NUL terminated and out has room for every byte of
+    // it and a NUL, which is the most strunvis writes.
+    let n = unsafe { strunvis(out.as_mut_ptr(), text.as_ptr()) };
+    if n < 0 {
+        return None;
+    }
+    out.truncate(n as usize);
+    Some(out)
+}
+
+#[cfg(test)]
+mod strunvis_tests {
+    use super::*;
+
+    #[test]
+    fn strunvis_bytes_decodes_vis_text() {
+        assert_eq!(
+            strunvis_bytes(b"\\E[2 q").as_deref(),
+            Some(&b"\x1b[2 q"[..])
+        );
+        assert_eq!(
+            strunvis_bytes(b"\\033]7;\\a").as_deref(),
+            Some(&b"\x1b]7;\x07"[..])
+        );
+        assert_eq!(strunvis_bytes(b"plain").as_deref(), Some(&b"plain"[..]));
+        assert_eq!(strunvis_bytes(b"").as_deref(), Some(&b""[..]));
+    }
+}

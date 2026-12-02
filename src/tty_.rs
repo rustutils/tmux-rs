@@ -25,7 +25,7 @@ thread_local! {
 
 #[inline]
 unsafe fn tty_use_margin(tty: *const tty) -> bool {
-    unsafe { (*(*tty).term).flags.intersects(term_flags::TERM_DECSLRM) }
+    unsafe { (*tty).term().flags.intersects(term_flags::TERM_DECSLRM) }
 }
 
 #[inline]
@@ -277,18 +277,13 @@ pub unsafe fn tty_open(tty: *mut tty) -> Result<(), String> {
     unsafe {
         let c = (*tty).client;
 
-        let term_name_c = std::ffi::CString::new((*c).term_name.as_deref().unwrap_or(""))
-            .expect("term_name contains NUL");
-        match tty_term_create(
-            tty,
-            term_name_c.as_ptr() as *mut u8,
-            (*c).term_caps.as_mut_ptr(),
-            (*c).term_caps.len() as u32,
-            &raw mut (*c).term_features,
-        ) {
-            Ok(term) => (*tty).term = term,
+        match tty_term_create(c) {
+            Ok((term, features)) => {
+                (*tty).term = Some(term);
+                (*c).term_features = features;
+            }
             Err(cause) => {
-                (*tty).term = null_mut();
+                (*tty).term = None;
                 tty_close(tty);
                 return Err(cause);
             }
@@ -383,11 +378,11 @@ pub unsafe fn tty_start_tty(tty: *mut tty) {
         }
 
         tty_putcode(tty, tty_code_code::TTYC_CNORM);
-        if tty_term_has((*tty).term, tty_code_code::TTYC_KMOUS) {
+        if tty_term_has((*tty).term(), tty_code_code::TTYC_KMOUS) {
             tty_puts(tty, c!("\x1b[?1000l\x1b[?1002l\x1b[?1003l"));
             tty_puts(tty, c!("\x1b[?1006l\x1b[?1005l"));
         }
-        if tty_term_has((*tty).term, tty_code_code::TTYC_ENBP) {
+        if tty_term_has((*tty).term(), tty_code_code::TTYC_ENBP) {
             tty_putcode(tty, tty_code_code::TTYC_ENBP);
         }
 
@@ -416,7 +411,7 @@ pub unsafe fn tty_send_requests(tty: *mut tty) {
             return;
         }
 
-        if (*(*tty).term).flags.intersects(term_flags::TERM_VT100LIKE) {
+        if (*tty).term().flags.intersects(term_flags::TERM_VT100LIKE) {
             // TODO I think the original C code has a bug and it should be as follows, double check
             if !(*tty).flags.intersects(tty_flags::TTY_HAVEDA) {
                 tty_puts(tty, c!("\x1b[c"));
@@ -449,7 +444,7 @@ pub unsafe fn tty_repeat_requests(tty: *mut tty) {
         }
         (*tty).last_requests = t;
 
-        if (*(*tty).term).flags.intersects(term_flags::TERM_VT100LIKE) {
+        if (*tty).term().flags.intersects(term_flags::TERM_VT100LIKE) {
             tty_puts(tty, c!("\x1b]10;?\x1b\\"));
             tty_puts(tty, c!("\x1b]11;?\x1b\\"));
         }
@@ -487,51 +482,51 @@ pub unsafe fn tty_stop_tty(tty: *mut tty) {
         tty_raw(
             tty,
             &tty_term_string_ii(
-                (*tty).term,
+                (*tty).term(),
                 tty_code_code::TTYC_CSR,
                 0,
                 ws.ws_row as i32 - 1,
             ),
         );
         if tty_acs_needed(tty) {
-            tty_raw(tty, tty_term_string((*tty).term, tty_code_code::TTYC_RMACS));
+            tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_RMACS));
         }
-        tty_raw(tty, tty_term_string((*tty).term, tty_code_code::TTYC_SGR0));
-        tty_raw(tty, tty_term_string((*tty).term, tty_code_code::TTYC_RMKX));
-        tty_raw(tty, tty_term_string((*tty).term, tty_code_code::TTYC_CLEAR));
+        tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_SGR0));
+        tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_RMKX));
+        tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_CLEAR));
         if (*tty).cstyle != screen_cursor_style::SCREEN_CURSOR_DEFAULT {
-            if tty_term_has((*tty).term, tty_code_code::TTYC_SE) {
-                tty_raw(tty, tty_term_string((*tty).term, tty_code_code::TTYC_SE));
-            } else if tty_term_has((*tty).term, tty_code_code::TTYC_SS) {
+            if tty_term_has((*tty).term(), tty_code_code::TTYC_SE) {
+                tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_SE));
+            } else if tty_term_has((*tty).term(), tty_code_code::TTYC_SS) {
                 tty_raw(
                     tty,
-                    &tty_term_string_i((*tty).term, tty_code_code::TTYC_SS, 0),
+                    &tty_term_string_i((*tty).term(), tty_code_code::TTYC_SS, 0),
                 );
             }
         }
         if (*tty).ccolour != -1 {
-            tty_raw(tty, tty_term_string((*tty).term, tty_code_code::TTYC_CR));
+            tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_CR));
         }
 
-        tty_raw(tty, tty_term_string((*tty).term, tty_code_code::TTYC_CNORM));
-        if tty_term_has((*tty).term, tty_code_code::TTYC_KMOUS) {
+        tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_CNORM));
+        if tty_term_has((*tty).term(), tty_code_code::TTYC_KMOUS) {
             tty_raw(tty, b"\x1b[?1000l\x1b[?1002l\x1b[?1003l");
             tty_raw(tty, b"\x1b[?1006l\x1b[?1005l");
         }
-        if tty_term_has((*tty).term, tty_code_code::TTYC_DSBP) {
-            tty_raw(tty, tty_term_string((*tty).term, tty_code_code::TTYC_DSBP));
+        if tty_term_has((*tty).term(), tty_code_code::TTYC_DSBP) {
+            tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_DSBP));
         }
 
-        if (*(*tty).term).flags.intersects(term_flags::TERM_VT100LIKE) {
+        if (*tty).term().flags.intersects(term_flags::TERM_VT100LIKE) {
             tty_raw(tty, b"\x1b[?7727l");
         }
-        tty_raw(tty, tty_term_string((*tty).term, tty_code_code::TTYC_DSFCS));
-        tty_raw(tty, tty_term_string((*tty).term, tty_code_code::TTYC_DSEKS));
+        tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_DSFCS));
+        tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_DSEKS));
 
         if tty_use_margin(tty) {
-            tty_raw(tty, tty_term_string((*tty).term, tty_code_code::TTYC_DSMG));
+            tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_DSMG));
         }
-        tty_raw(tty, tty_term_string((*tty).term, tty_code_code::TTYC_RMCUP));
+        tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_RMCUP));
 
         setblocking((*c).fd, 1);
     }
@@ -548,7 +543,11 @@ pub unsafe fn tty_close(tty: *mut tty) {
             (*tty).out = evbuffer::new(); // drop and reset
             (*tty).event_out = None;
 
-            tty_term_free((*tty).term);
+            log_debug!(
+                "removing term {}",
+                String::from_utf8_lossy((*tty).term().name())
+            );
+            (*tty).term = None;
             tty_keys_free(tty);
 
             (*tty).flags &= !tty_flags::TTY_OPENED;
@@ -566,20 +565,22 @@ pub unsafe fn tty_update_features(tty: *mut tty) {
     unsafe {
         let c = (*tty).client;
 
-        if tty_apply_features((*tty).term, (*c).term_features) {
-            tty_term_apply_overrides((*tty).term);
+        if let Some(term) = (*tty).term.as_deref_mut()
+            && tty_features::apply(term, (*c).term_features)
+        {
+            tty_term_apply_overrides(term);
         }
 
         if tty_use_margin(tty) {
             tty_putcode(tty, tty_code_code::TTYC_ENMG);
         }
         if options_get_number_(GLOBAL_OPTIONS, "extended-keys") != 0 {
-            tty_puts_(tty, tty_term_string((*tty).term, tty_code_code::TTYC_ENEKS));
+            tty_puts_(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_ENEKS));
         }
         if options_get_number_(GLOBAL_OPTIONS, "focus-events") != 0 {
-            tty_puts_(tty, tty_term_string((*tty).term, tty_code_code::TTYC_ENFCS));
+            tty_puts_(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_ENFCS));
         }
-        if (*(*tty).term).flags.intersects(term_flags::TERM_VT100LIKE) {
+        if (*tty).term().flags.intersects(term_flags::TERM_VT100LIKE) {
             tty_puts(tty, c!("\x1b[?7727h"));
         }
 
@@ -612,7 +613,7 @@ pub unsafe fn tty_raw(tty: *mut tty, mut s: &[u8]) {
 
 pub unsafe fn tty_putcode(tty: *mut tty, code: tty_code_code) {
     unsafe {
-        tty_puts_(tty, tty_term_string((*tty).term, code));
+        tty_puts_(tty, tty_term_string((*tty).term(), code));
     }
 }
 
@@ -621,7 +622,7 @@ pub unsafe fn tty_putcode_i(tty: *mut tty, code: tty_code_code, a: i32) {
         if a < 0 {
             return;
         }
-        tty_puts_(tty, &tty_term_string_i((*tty).term, code, a));
+        tty_puts_(tty, &tty_term_string_i((*tty).term(), code, a));
     }
 }
 
@@ -630,7 +631,7 @@ pub unsafe fn tty_putcode_ii(tty: *mut tty, code: tty_code_code, a: i32, b: i32)
         if a < 0 || b < 0 {
             return;
         }
-        tty_puts_(tty, &tty_term_string_ii((*tty).term, code, a, b));
+        tty_puts_(tty, &tty_term_string_ii((*tty).term(), code, a, b));
     }
 }
 
@@ -639,14 +640,14 @@ pub unsafe fn tty_putcode_iii(tty: *mut tty, code: tty_code_code, a: i32, b: i32
         if a < 0 || b < 0 || c < 0 {
             return;
         }
-        tty_puts_(tty, &tty_term_string_iii((*tty).term, code, a, b, c));
+        tty_puts_(tty, &tty_term_string_iii((*tty).term(), code, a, b, c));
     }
 }
 
 pub unsafe fn tty_putcode_s(tty: *mut tty, code: tty_code_code, a: *const u8) {
     unsafe {
         if !a.is_null() {
-            tty_puts_(tty, &tty_term_string_s((*tty).term, code, a));
+            tty_puts_(tty, &tty_term_string_s((*tty).term(), code, a));
         }
     }
 }
@@ -654,7 +655,7 @@ pub unsafe fn tty_putcode_s(tty: *mut tty, code: tty_code_code, a: *const u8) {
 pub unsafe fn tty_putcode_ss(tty: *mut tty, code: tty_code_code, a: *const u8, b: *const u8) {
     unsafe {
         if !a.is_null() && !b.is_null() {
-            tty_puts_(tty, &tty_term_string_ss((*tty).term, code, a, b));
+            tty_puts_(tty, &tty_term_string_ss((*tty).term(), code, a, b));
         }
     }
 }
@@ -701,7 +702,7 @@ pub unsafe fn tty_puts_(tty: *mut tty, s: &[u8]) {
 
 pub unsafe fn tty_putc(tty: *mut tty, ch: u8) {
     unsafe {
-        if (*(*tty).term).flags.intersects(term_flags::TERM_NOAM)
+        if (*tty).term().flags.intersects(term_flags::TERM_NOAM)
             && ch >= 0x20
             && ch != 0x7f
             && (*tty).cy == (*tty).sy - 1
@@ -711,9 +712,9 @@ pub unsafe fn tty_putc(tty: *mut tty, ch: u8) {
         }
 
         if (*tty).cell.attr.intersects(GridAttr::GRID_ATTR_CHARSET) {
-            let acs = tty_acs_get(tty, ch);
-            if !acs.is_null() {
-                tty_add(tty, acs, strlen(acs));
+            if let Some(acs) = tty_acs_get(tty, ch) {
+                let acs = acs.as_bytes();
+                tty_add(tty, acs.as_ptr(), acs.len());
             } else {
                 tty_add(tty, (&raw const ch).cast(), 1);
             }
@@ -731,7 +732,7 @@ pub unsafe fn tty_putc(tty: *mut tty, ch: u8) {
                 // On !am terminals, force the cursor position to where
                 // we think it should be after a line wrap - this means
                 // it works on sensible terminals as well.
-                if (*(*tty).term).flags.intersects(term_flags::TERM_NOAM) {
+                if (*tty).term().flags.intersects(term_flags::TERM_NOAM) {
                     tty_putcode_ii(
                         tty,
                         tty_code_code::TTYC_CUP,
@@ -748,7 +749,7 @@ pub unsafe fn tty_putc(tty: *mut tty, ch: u8) {
 
 pub unsafe fn tty_putn(tty: *mut tty, buf: *const c_void, mut len: usize, width: u32) {
     unsafe {
-        if (*(*tty).term).flags.intersects(term_flags::TERM_NOAM)
+        if (*tty).term().flags.intersects(term_flags::TERM_NOAM)
             && (*tty).cy == (*tty).sy - 1
             && (*tty).cx as usize + len >= (*tty).sx as usize
         {
@@ -772,7 +773,7 @@ pub unsafe fn tty_putn(tty: *mut tty, buf: *const c_void, mut len: usize, width:
 
 pub unsafe fn tty_set_italics(tty: *mut tty) {
     unsafe {
-        if tty_term_has((*tty).term, tty_code_code::TTYC_SITM) {
+        if tty_term_has((*tty).term(), tty_code_code::TTYC_SITM) {
             let s = options_get_string_(GLOBAL_OPTIONS, "default-terminal");
             if !streq_(s, "screen") && libc::strncmp(s, c!("screen-"), 7) != 0 {
                 tty_putcode(tty, tty_code_code::TTYC_SITM);
@@ -785,8 +786,8 @@ pub unsafe fn tty_set_italics(tty: *mut tty) {
 
 pub unsafe fn tty_set_title(tty: *mut tty, title: *const u8) {
     unsafe {
-        if !tty_term_has((*tty).term, tty_code_code::TTYC_TSL)
-            || !tty_term_has((*tty).term, tty_code_code::TTYC_FSL)
+        if !tty_term_has((*tty).term(), tty_code_code::TTYC_TSL)
+            || !tty_term_has((*tty).term(), tty_code_code::TTYC_FSL)
         {
             return;
         }
@@ -799,8 +800,8 @@ pub unsafe fn tty_set_title(tty: *mut tty, title: *const u8) {
 
 pub unsafe fn tty_set_path(tty: *mut tty, title: *const u8) {
     unsafe {
-        if !tty_term_has((*tty).term, tty_code_code::TTYC_SWD)
-            || !tty_term_has((*tty).term, tty_code_code::TTYC_FSL)
+        if !tty_term_has((*tty).term(), tty_code_code::TTYC_SWD)
+            || !tty_term_has((*tty).term(), tty_code_code::TTYC_FSL)
         {
             return;
         }
@@ -890,7 +891,7 @@ pub unsafe fn tty_update_cursor(tty: *mut tty, mode: mode_flag, s: *mut screen) 
         match cstyle {
             screen_cursor_style::SCREEN_CURSOR_DEFAULT => {
                 if (*tty).cstyle != screen_cursor_style::SCREEN_CURSOR_DEFAULT {
-                    if tty_term_has((*tty).term, tty_code_code::TTYC_SE) {
+                    if tty_term_has((*tty).term(), tty_code_code::TTYC_SE) {
                         tty_putcode(tty, tty_code_code::TTYC_SE);
                     } else {
                         tty_putcode_i(tty, tty_code_code::TTYC_SS, 0);
@@ -903,7 +904,7 @@ pub unsafe fn tty_update_cursor(tty: *mut tty, mode: mode_flag, s: *mut screen) 
                 }
             }
             screen_cursor_style::SCREEN_CURSOR_BLOCK => {
-                if tty_term_has((*tty).term, tty_code_code::TTYC_SS) {
+                if tty_term_has((*tty).term(), tty_code_code::TTYC_SS) {
                     if cmode.intersects(mode_flag::MODE_CURSOR_BLINKING) {
                         tty_putcode_i(tty, tty_code_code::TTYC_SS, 1);
                     } else {
@@ -914,7 +915,7 @@ pub unsafe fn tty_update_cursor(tty: *mut tty, mode: mode_flag, s: *mut screen) 
                 }
             }
             screen_cursor_style::SCREEN_CURSOR_UNDERLINE => {
-                if tty_term_has((*tty).term, tty_code_code::TTYC_SS) {
+                if tty_term_has((*tty).term(), tty_code_code::TTYC_SS) {
                     if cmode.intersects(mode_flag::MODE_CURSOR_BLINKING) {
                         tty_putcode_i(tty, tty_code_code::TTYC_SS, 3);
                     } else {
@@ -925,7 +926,7 @@ pub unsafe fn tty_update_cursor(tty: *mut tty, mode: mode_flag, s: *mut screen) 
                 }
             }
             screen_cursor_style::SCREEN_CURSOR_BAR => {
-                if tty_term_has((*tty).term, tty_code_code::TTYC_SS) {
+                if tty_term_has((*tty).term(), tty_code_code::TTYC_SS) {
                     if cmode.intersects(mode_flag::MODE_CURSOR_BLINKING) {
                         tty_putcode_i(tty, tty_code_code::TTYC_SS, 5);
                     } else {
@@ -943,7 +944,7 @@ pub unsafe fn tty_update_cursor(tty: *mut tty, mode: mode_flag, s: *mut screen) 
 
 pub unsafe fn tty_update_mode(tty: *mut tty, mut mode: mode_flag, s: *mut screen) {
     unsafe {
-        let term = (*tty).term;
+        let term = (*tty).term();
         let c = (*tty).client;
 
         if (*tty).flags.intersects(tty_flags::TTY_NOCURSOR) {
@@ -997,7 +998,7 @@ pub unsafe fn tty_emulate_repeat(
     mut n: u32,
 ) {
     unsafe {
-        if tty_term_has((*tty).term, code) {
+        if tty_term_has((*tty).term(), code) {
             tty_putcode_i(tty, code, n as i32);
         } else {
             while {
@@ -1202,7 +1203,7 @@ pub unsafe fn tty_large_region(_tty: *mut tty, ctx: *const tty_ctx) -> bool {
 /// Return if BCE is needed but the terminal doesn't have it - it'll need to be emulated.
 pub unsafe fn tty_fake_bce(tty: *const tty, gc: *const GridCell, bg: u32) -> bool {
     unsafe {
-        if tty_term_flag((*tty).term, tty_code_code::TTYC_BCE) != 0 {
+        if tty_term_flag((*tty).term(), tty_code_code::TTYC_BCE) != 0 {
             false
         } else {
             !COLOUR_DEFAULT(bg as i32) || !COLOUR_DEFAULT((*gc).bg)
@@ -1331,21 +1332,21 @@ pub unsafe fn tty_clear_line(
         // If genuine BCE is available, can try escape sequences.
         if (*c).overlay_check.is_none() && !tty_fake_bce(tty, defaults, bg) {
             // Off the end of the line, use EL if available.
-            if px + nx >= (*tty).sx && tty_term_has((*tty).term, tty_code_code::TTYC_EL) {
+            if px + nx >= (*tty).sx && tty_term_has((*tty).term(), tty_code_code::TTYC_EL) {
                 tty_cursor(tty, px, py);
                 tty_putcode(tty, tty_code_code::TTYC_EL);
                 return;
             }
 
             // At the start of the line. Use EL1.
-            if px == 0 && tty_term_has((*tty).term, tty_code_code::TTYC_EL1) {
+            if px == 0 && tty_term_has((*tty).term(), tty_code_code::TTYC_EL1) {
                 tty_cursor(tty, px + nx - 1, py);
                 tty_putcode(tty, tty_code_code::TTYC_EL1);
                 return;
             }
 
             // Section of line. Use ECH if possible.
-            if tty_term_has((*tty).term, tty_code_code::TTYC_ECH) {
+            if tty_term_has((*tty).term(), tty_code_code::TTYC_ECH) {
                 tty_cursor(tty, px, py);
                 tty_putcode_i(tty, tty_code_code::TTYC_ECH, nx as i32);
                 return;
@@ -1519,7 +1520,7 @@ pub unsafe fn tty_clear_area(
             if px == 0
                 && px + nx >= (*tty).sx
                 && py + ny >= (*tty).sy
-                && tty_term_has((*tty).term, tty_code_code::TTYC_ED)
+                && tty_term_has((*tty).term(), tty_code_code::TTYC_ED)
             {
                 tty_cursor(tty, 0, py);
                 tty_putcode(tty, tty_code_code::TTYC_ED);
@@ -1529,7 +1530,7 @@ pub unsafe fn tty_clear_area(
             // On VT420 compatible terminals we can use DECFRA if the
             // background colour isn't default (because it doesn't work
             // after SGR 0).
-            if (*(*tty).term).flags.intersects(term_flags::TERM_DECFRA)
+            if (*tty).term().flags.intersects(term_flags::TERM_DECFRA)
                 && !COLOUR_DEFAULT(bg as i32)
             {
                 _ = xsnprintf_!(
@@ -1549,8 +1550,8 @@ pub unsafe fn tty_clear_area(
             if px == 0
                 && px + nx >= (*tty).sx
                 && ny > 2
-                && tty_term_has((*tty).term, tty_code_code::TTYC_CSR)
-                && tty_term_has((*tty).term, tty_code_code::TTYC_INDN)
+                && tty_term_has((*tty).term(), tty_code_code::TTYC_CSR)
+                && tty_term_has((*tty).term(), tty_code_code::TTYC_INDN)
             {
                 tty_region(tty, py, py + ny - 1);
                 tty_margin_off(tty);
@@ -1562,9 +1563,9 @@ pub unsafe fn tty_clear_area(
             // clear it.
             if nx > 2
                 && ny > 2
-                && tty_term_has((*tty).term, tty_code_code::TTYC_CSR)
+                && tty_term_has((*tty).term(), tty_code_code::TTYC_CSR)
                 && tty_use_margin(tty)
-                && tty_term_has((*tty).term, tty_code_code::TTYC_INDN)
+                && tty_term_has((*tty).term(), tty_code_code::TTYC_INDN)
             {
                 tty_region(tty, py, py + ny - 1);
                 tty_margin(tty, px, px + nx - 1);
@@ -1716,9 +1717,9 @@ pub unsafe fn tty_check_codeset(tty: *mut tty, gc: *const GridCell) -> GridCell 
         let mut new = *gc;
 
         // See if this can be mapped to an ACS character.
-        let c = tty_acs_reverse_get(tty, (&raw const (*gc).data.data).cast(), (*gc).data.size as usize);
-        if c != -1 {
-            new.data = Utf8Data::single(c as u8);
+        let size = ((*gc).data.size as usize).min((*gc).data.data.len());
+        if let Some(c) = tty_acs::acs_reverse_get(&(&(*gc).data.data)[..size]) {
+            new.data = Utf8Data::single(c);
             new.attr |= GridAttr::GRID_ATTR_CHARSET;
             return new;
         }
@@ -1850,7 +1851,7 @@ pub unsafe fn tty_sync_start(tty: *mut tty) {
         }
         (*tty).flags |= tty_flags::TTY_SYNCING;
 
-        if tty_term_has((*tty).term, tty_code_code::TTYC_SYNC) {
+        if tty_term_has((*tty).term(), tty_code_code::TTYC_SYNC) {
             // log_debug("%s sync start", (*(*tty).client).name);
             tty_putcode_i(tty, tty_code_code::TTYC_SYNC, 1);
         }
@@ -1867,7 +1868,7 @@ pub unsafe fn tty_sync_end(tty: *mut tty) {
         }
         (*tty).flags &= !tty_flags::TTY_SYNCING;
 
-        if tty_term_has((*tty).term, tty_code_code::TTYC_SYNC) {
+        if tty_term_has((*tty).term(), tty_code_code::TTYC_SYNC) {
             // log_debug("%s sync end", (*(*tty).client).name);
             tty_putcode_i(tty, tty_code_code::TTYC_SYNC, 2);
         }
@@ -1876,7 +1877,7 @@ pub unsafe fn tty_sync_end(tty: *mut tty) {
 
 pub unsafe fn tty_client_ready(ctx: *const tty_ctx, c: *mut client) -> bool {
     unsafe {
-        if client_get_session(c).is_null() || (*c).tty.term.is_null() {
+        if client_get_session(c).is_null() || (*c).tty.term.is_none() {
             return false;
         }
         if (*c).flags.intersects(client_flag::SUSPENDED) {
@@ -1944,8 +1945,8 @@ pub unsafe fn tty_cmd_insertcharacter(tty: *mut tty, ctx: *const tty_ctx) {
         if (*ctx).flags.contains(tty_ctx_flags::WINDOW_BIGGER)
             || !tty_full_width(tty, ctx)
             || tty_fake_bce(tty, &(*ctx).defaults, (*ctx).bg)
-            || (!tty_term_has((*tty).term, tty_code_code::TTYC_ICH)
-                && !tty_term_has((*tty).term, tty_code_code::TTYC_ICH1))
+            || (!tty_term_has((*tty).term(), tty_code_code::TTYC_ICH)
+                && !tty_term_has((*tty).term(), tty_code_code::TTYC_ICH1))
             || (*c).overlay_check.is_some()
         {
             tty_draw_pane(tty, ctx, (*ctx).ocy);
@@ -1978,8 +1979,8 @@ pub unsafe fn tty_cmd_deletecharacter(tty: *mut tty, ctx: *const tty_ctx) {
         if (*ctx).flags.contains(tty_ctx_flags::WINDOW_BIGGER)
             || !tty_full_width(tty, ctx)
             || tty_fake_bce(tty, &raw const (*ctx).defaults, (*ctx).bg)
-            || (!tty_term_has((*tty).term, tty_code_code::TTYC_DCH)
-                && !tty_term_has((*tty).term, tty_code_code::TTYC_DCH1))
+            || (!tty_term_has((*tty).term(), tty_code_code::TTYC_DCH)
+                && !tty_term_has((*tty).term(), tty_code_code::TTYC_DCH1))
             || (*c).overlay_check.is_some()
         {
             tty_draw_pane(tty, ctx, (*ctx).ocy);
@@ -2026,8 +2027,8 @@ pub unsafe fn tty_cmd_insertline(tty: *mut tty, ctx: *const tty_ctx) {
         if (*ctx).flags.contains(tty_ctx_flags::WINDOW_BIGGER)
             || !tty_full_width(tty, ctx)
             || tty_fake_bce(tty, &raw const (*ctx).defaults, (*ctx).bg)
-            || !tty_term_has((*tty).term, tty_code_code::TTYC_CSR)
-            || !tty_term_has((*tty).term, tty_code_code::TTYC_IL1)
+            || !tty_term_has((*tty).term(), tty_code_code::TTYC_CSR)
+            || !tty_term_has((*tty).term(), tty_code_code::TTYC_IL1)
             || (*ctx).sx == 1
             || (*ctx).sy == 1
             || (*c).overlay_check.is_some()
@@ -2066,8 +2067,8 @@ pub unsafe fn tty_cmd_deleteline(tty: *mut tty, ctx: *const tty_ctx) {
         if (*ctx).flags.contains(tty_ctx_flags::WINDOW_BIGGER)
             || !tty_full_width(tty, ctx)
             || tty_fake_bce(tty, &raw const (*ctx).defaults, (*ctx).bg)
-            || !tty_term_has((*tty).term, tty_code_code::TTYC_CSR)
-            || !tty_term_has((*tty).term, tty_code_code::TTYC_DL1)
+            || !tty_term_has((*tty).term(), tty_code_code::TTYC_CSR)
+            || !tty_term_has((*tty).term(), tty_code_code::TTYC_DL1)
             || (*ctx).sx == 1
             || (*ctx).sy == 1
             || (*c).overlay_check.is_some()
@@ -2157,9 +2158,9 @@ pub unsafe fn tty_cmd_reverseindex(tty: *mut tty, ctx: *const tty_ctx) {
         if (*ctx).flags.contains(tty_ctx_flags::WINDOW_BIGGER)
             || (!tty_full_width(tty, ctx) && !tty_use_margin(tty))
             || tty_fake_bce(tty, &raw const (*ctx).defaults, 8)
-            || !tty_term_has((*tty).term, tty_code_code::TTYC_CSR)
-            || (!tty_term_has((*tty).term, tty_code_code::TTYC_RI)
-                && !tty_term_has((*tty).term, tty_code_code::TTYC_RIN))
+            || !tty_term_has((*tty).term(), tty_code_code::TTYC_CSR)
+            || (!tty_term_has((*tty).term(), tty_code_code::TTYC_RI)
+                && !tty_term_has((*tty).term(), tty_code_code::TTYC_RIN))
             || (*ctx).sx == 1
             || (*ctx).sy == 1
             || (*c).overlay_check.is_some()
@@ -2180,7 +2181,7 @@ pub unsafe fn tty_cmd_reverseindex(tty: *mut tty, ctx: *const tty_ctx) {
         tty_margin_pane(tty, ctx);
         tty_cursor_pane(tty, ctx, (*ctx).ocx, (*ctx).orupper);
 
-        if tty_term_has((*tty).term, tty_code_code::TTYC_RI) {
+        if tty_term_has((*tty).term(), tty_code_code::TTYC_RI) {
             tty_putcode(tty, tty_code_code::TTYC_RI);
         } else {
             tty_putcode_i(tty, tty_code_code::TTYC_RIN, 1);
@@ -2200,7 +2201,7 @@ unsafe fn tty_cmd_linefeed(tty: *mut tty, ctx: *const tty_ctx) {
         if (*ctx).flags.contains(tty_ctx_flags::WINDOW_BIGGER)
             || (!tty_full_width(tty, ctx) && !tty_use_margin(tty))
             || tty_fake_bce(tty, &raw const (*ctx).defaults, 8)
-            || !tty_term_has((*tty).term, tty_code_code::TTYC_CSR)
+            || !tty_term_has((*tty).term(), tty_code_code::TTYC_CSR)
             || (*ctx).sx == 1
             || (*ctx).sy == 1
             || (*c).overlay_check.is_some()
@@ -2246,7 +2247,7 @@ pub unsafe fn tty_cmd_scrollup(tty: *mut tty, ctx: *const tty_ctx) {
         if (*ctx).flags.contains(tty_ctx_flags::WINDOW_BIGGER)
             || (!tty_full_width(tty, ctx) && !tty_use_margin(tty))
             || tty_fake_bce(tty, &raw const (*ctx).defaults, 8)
-            || !tty_term_has((*tty).term, tty_code_code::TTYC_CSR)
+            || !tty_term_has((*tty).term(), tty_code_code::TTYC_CSR)
             || (*ctx).sx == 1
             || (*ctx).sy == 1
             || (*c).overlay_check.is_some()
@@ -2266,7 +2267,7 @@ pub unsafe fn tty_cmd_scrollup(tty: *mut tty, ctx: *const tty_ctx) {
         tty_region_pane(tty, ctx, (*ctx).orupper, (*ctx).orlower);
         tty_margin_pane(tty, ctx);
 
-        if (*ctx).num == 1 || !tty_term_has((*tty).term, tty_code_code::TTYC_INDN) {
+        if (*ctx).num == 1 || !tty_term_has((*tty).term(), tty_code_code::TTYC_INDN) {
             if !tty_use_margin(tty) {
                 tty_cursor(tty, 0, (*tty).rlower);
             } else {
@@ -2293,9 +2294,9 @@ pub unsafe fn tty_cmd_scrolldown(tty: *mut tty, ctx: *const tty_ctx) {
         if (*ctx).flags.contains(tty_ctx_flags::WINDOW_BIGGER)
             || (!tty_full_width(tty, ctx) && !tty_use_margin(tty))
             || tty_fake_bce(tty, &raw const (*ctx).defaults, 8)
-            || !tty_term_has((*tty).term, tty_code_code::TTYC_CSR)
-            || (!tty_term_has((*tty).term, tty_code_code::TTYC_RI)
-                && !tty_term_has((*tty).term, tty_code_code::TTYC_RIN))
+            || !tty_term_has((*tty).term(), tty_code_code::TTYC_CSR)
+            || (!tty_term_has((*tty).term(), tty_code_code::TTYC_RI)
+                && !tty_term_has((*tty).term(), tty_code_code::TTYC_RIN))
             || (*ctx).sx == 1
             || (*ctx).sy == 1
             || (*c).overlay_check.is_some()
@@ -2316,7 +2317,7 @@ pub unsafe fn tty_cmd_scrolldown(tty: *mut tty, ctx: *const tty_ctx) {
         tty_margin_pane(tty, ctx);
         tty_cursor_pane(tty, ctx, (*ctx).ocx, (*ctx).orupper);
 
-        if tty_term_has((*tty).term, tty_code_code::TTYC_RIN) {
+        if tty_term_has((*tty).term(), tty_code_code::TTYC_RIN) {
             tty_putcode_i(tty, tty_code_code::TTYC_RIN, (*ctx).num as i32);
         } else {
             for _ in 0..(*ctx).num {
@@ -2504,7 +2505,7 @@ pub unsafe fn tty_cmd_cells(tty: *mut tty, ctx: *const tty_ctx) {
         {
             if !(*ctx).flags.contains(tty_ctx_flags::WRAPPED)
                 || !tty_full_width(tty, ctx)
-                || ((*(*tty).term).flags.intersects(term_flags::TERM_NOAM))
+                || ((*tty).term().flags.intersects(term_flags::TERM_NOAM))
                 || (*ctx).xoff + (*ctx).ocx != 0
                 || (*ctx).yoff + (*ctx).ocy != (*tty).cy + 1
                 || (*tty).cx < (*tty).sx
@@ -2571,7 +2572,7 @@ pub unsafe fn tty_set_selection(tty: *mut tty, flags: *const u8, buf: *const u8,
         if !(*tty).flags.intersects(tty_flags::TTY_STARTED) {
             return;
         }
-        if !tty_term_has((*tty).term, tty_code_code::TTYC_MS) {
+        if !tty_term_has((*tty).term(), tty_code_code::TTYC_MS) {
             return;
         }
 
@@ -2615,8 +2616,8 @@ pub unsafe fn tty_cmd_sixelimage(tty: *mut tty, ctx: *const tty_ctx) {
         let mut ry: u32 = 0;
         let mut fallback = 0;
 
-        if !(*(*tty).term).flags.intersects(term_flags::TERM_SIXEL)
-            && !tty_term_has((*tty).term, tty_code_code::TTYC_SXL)
+        if !(*tty).term().flags.intersects(term_flags::TERM_SIXEL)
+            && !tty_term_has((*tty).term(), tty_code_code::TTYC_SXL)
         {
             fallback = 1;
         }
@@ -2699,7 +2700,7 @@ pub unsafe fn tty_cell(
 ) {
     unsafe {
         // Skip last character if terminal is stupid.
-        if ((*(*tty).term).flags.intersects(term_flags::TERM_NOAM))
+        if ((*tty).term().flags.intersects(term_flags::TERM_NOAM))
             && (*tty).cy == (*tty).sy - 1
             && (*tty).cx == (*tty).sx - 1
         {
@@ -2808,7 +2809,7 @@ pub unsafe fn tty_region(tty: *mut tty, rupper: u32, rlower: u32) {
         if (*tty).rlower == rlower && (*tty).rupper == rupper {
             return;
         }
-        if !tty_term_has((*tty).term, tty_code_code::TTYC_CSR) {
+        if !tty_term_has((*tty).term(), tty_code_code::TTYC_CSR) {
             return;
         }
 
@@ -2894,7 +2895,7 @@ pub unsafe fn tty_cursor_pane_unless_wrap(tty: *mut tty, ctx: *const tty_ctx, cx
     unsafe {
         if !(*ctx).flags.contains(tty_ctx_flags::WRAPPED)
             || !tty_full_width(tty, ctx)
-            || (*(*tty).term).flags.intersects(term_flags::TERM_NOAM)
+            || (*tty).term().flags.intersects(term_flags::TERM_NOAM)
             || (*ctx).xoff + cx != 0
             || (*ctx).yoff + cy != (*tty).cy + 1
             || (*tty).cx < (*tty).sx
@@ -2923,7 +2924,7 @@ pub unsafe fn tty_cursor_pane(tty: *mut tty, ctx: *const tty_ctx, cx: u32, cy: u
 
 pub unsafe fn tty_cursor(tty: *mut tty, mut cx: u32, cy: u32) {
     unsafe {
-        let term = (*tty).term;
+        let term = (*tty).term();
 
         if (*tty).flags.intersects(tty_flags::TTY_BLOCK) {
             return;
@@ -3128,7 +3129,7 @@ pub unsafe fn tty_attributes(
         // If no setab, try to use the reverse attribute as a best-effort for a
         // non-default background. This is a bit of a hack but it doesn't do
         // any serious harm and makes a couple of applications happier.
-        if !tty_term_has((*tty).term, tty_code_code::TTYC_SETAB) {
+        if !tty_term_has((*tty).term(), tty_code_code::TTYC_SETAB) {
             if gc2.attr.intersects(GridAttr::GRID_ATTR_REVERSE) {
                 if gc2.fg != 7 && !COLOUR_DEFAULT(gc2.fg) {
                     gc2.attr &= !GridAttr::GRID_ATTR_REVERSE;
@@ -3187,9 +3188,9 @@ pub unsafe fn tty_attributes(
             tty_putcode(tty, tty_code_code::TTYC_BLINK);
         }
         if changed.intersects(GridAttr::GRID_ATTR_REVERSE) {
-            if tty_term_has((*tty).term, tty_code_code::TTYC_REV) {
+            if tty_term_has((*tty).term(), tty_code_code::TTYC_REV) {
                 tty_putcode(tty, tty_code_code::TTYC_REV);
-            } else if tty_term_has((*tty).term, tty_code_code::TTYC_SMSO) {
+            } else if tty_term_has((*tty).term(), tty_code_code::TTYC_SMSO) {
                 tty_putcode(tty, tty_code_code::TTYC_SMSO);
             }
         }
@@ -3229,7 +3230,7 @@ pub unsafe fn tty_colours(tty: *mut tty, gc: *const GridCell) {
          * colour.
          */
         if COLOUR_DEFAULT((*gc).fg) || COLOUR_DEFAULT((*gc).bg) {
-            if tty_term_flag((*tty).term, tty_code_code::TTYC_AX) == 0 {
+            if tty_term_flag((*tty).term(), tty_code_code::TTYC_AX) == 0 {
                 tty_reset(tty);
             } else {
                 if COLOUR_DEFAULT((*gc).fg) && !COLOUR_DEFAULT((*tc).fg) {
@@ -3277,7 +3278,7 @@ pub unsafe fn tty_check_fg(tty: *const tty, palette: *const colour_palette, gc: 
             c = (*gc).fg;
             if c < 8
                 && (*gc).attr.intersects(GridAttr::GRID_ATTR_BRIGHT)
-                && !tty_term_has((*tty).term, tty_code_code::TTYC_NOBR)
+                && !tty_term_has((*tty).term(), tty_code_code::TTYC_NOBR)
             {
                 c += 90;
             }
@@ -3290,7 +3291,7 @@ pub unsafe fn tty_check_fg(tty: *const tty, palette: *const colour_palette, gc: 
         // Is this a 24-bit colour?
         if (*gc).fg & COLOUR_FLAG_RGB != 0 {
             // Not a 24-bit terminal? Translate to 256-colour palette.
-            if (*(*tty).term).flags.intersects(term_flags::TERM_RGBCOLOURS) {
+            if (*tty).term().flags.intersects(term_flags::TERM_RGBCOLOURS) {
                 return;
             }
             let (r, g, b) = colour_split_rgb((*gc).fg);
@@ -3298,10 +3299,10 @@ pub unsafe fn tty_check_fg(tty: *const tty, palette: *const colour_palette, gc: 
         }
 
         // How many colours does this terminal have?
-        let colours = if (*(*tty).term).flags.intersects(term_flags::TERM_256COLOURS) {
+        let colours = if (*tty).term().flags.intersects(term_flags::TERM_256COLOURS) {
             256
         } else {
-            tty_term_number((*tty).term, tty_code_code::TTYC_COLORS) as u32
+            tty_term_number((*tty).term(), tty_code_code::TTYC_COLORS) as u32
         };
 
         // Is this a 256-colour colour?
@@ -3342,7 +3343,7 @@ pub unsafe fn tty_check_bg(tty: *const tty, palette: *const colour_palette, gc: 
         // Is this a 24-bit colour?
         if (*gc).bg & COLOUR_FLAG_RGB != 0 {
             // Not a 24-bit terminal? Translate to 256-colour palette.
-            if (*(*tty).term).flags.intersects(term_flags::TERM_RGBCOLOURS) {
+            if (*tty).term().flags.intersects(term_flags::TERM_RGBCOLOURS) {
                 return;
             }
             let (r, g, b) = colour_split_rgb((*gc).bg);
@@ -3350,10 +3351,10 @@ pub unsafe fn tty_check_bg(tty: *const tty, palette: *const colour_palette, gc: 
         }
 
         // How many colours does this terminal have?
-        let colours = if (*(*tty).term).flags.intersects(term_flags::TERM_256COLOURS) {
+        let colours = if (*tty).term().flags.intersects(term_flags::TERM_256COLOURS) {
             256
         } else {
-            tty_term_number((*tty).term, tty_code_code::TTYC_COLORS) as u32
+            tty_term_number((*tty).term(), tty_code_code::TTYC_COLORS) as u32
         };
 
         // Is this a 256-colour colour?
@@ -3393,7 +3394,7 @@ pub unsafe fn tty_check_us(tty: *const tty, palette: *const colour_palette, gc: 
         }
 
         // Convert underscore colour if only RGB can be supported.
-        if !tty_term_has((*tty).term, tty_code_code::TTYC_SETULC1) {
+        if !tty_term_has((*tty).term(), tty_code_code::TTYC_SETULC1) {
             c = colour_force_rgb((*gc).us);
             if c == -1 {
                 (*gc).us = 8;
@@ -3428,7 +3429,7 @@ pub unsafe fn tty_colours_fg(tty: *mut tty, gc: *const GridCell) {
 
             // Is this an aixterm bright colour?
             if (*gc).fg >= 90 && (*gc).fg <= 97 {
-                if (*(*tty).term).flags.intersects(term_flags::TERM_256COLOURS) {
+                if (*tty).term().flags.intersects(term_flags::TERM_256COLOURS) {
                     _ = xsnprintf_!((&raw mut s).cast(), sizeof_s, "\x1b[{}m", (*gc).fg,);
                     tty_puts(tty, (&raw const s).cast());
                 } else {
@@ -3464,7 +3465,7 @@ pub unsafe fn tty_colours_bg(tty: *mut tty, gc: *const GridCell) {
 
             // Is this an aixterm bright colour?
             if (*gc).bg >= 90 && (*gc).bg <= 97 {
-                if (*(*tty).term).flags.intersects(term_flags::TERM_256COLOURS) {
+                if (*tty).term().flags.intersects(term_flags::TERM_256COLOURS) {
                     _ = xsnprintf_!((&raw mut s).cast(), sizeof_s, "\x1b[{}m", (*gc).bg + 10,);
                     tty_puts(tty, (&raw const s).cast());
                 } else {
@@ -3516,10 +3517,10 @@ pub unsafe fn tty_colours_us(tty: *mut tty, gc: *const GridCell) {
 
             // Write the colour. Only use setal if the RGB flag is set because the
             // non-RGB version may be wrong.
-            if tty_term_has((*tty).term, tty_code_code::TTYC_SETULC) {
+            if tty_term_has((*tty).term(), tty_code_code::TTYC_SETULC) {
                 tty_putcode_i(tty, tty_code_code::TTYC_SETULC, c as i32);
-            } else if tty_term_has((*tty).term, tty_code_code::TTYC_SETAL)
-                && tty_term_has((*tty).term, tty_code_code::TTYC_RGB)
+            } else if tty_term_has((*tty).term(), tty_code_code::TTYC_SETAL)
+                && tty_term_has((*tty).term(), tty_code_code::TTYC_RGB)
             {
                 tty_putcode_i(tty, tty_code_code::TTYC_SETAL, c as i32);
             }
@@ -3533,9 +3534,9 @@ pub unsafe fn tty_colours_us(tty: *mut tty, gc: *const GridCell) {
 pub unsafe fn tty_try_colour(tty: *mut tty, colour: i32, type_: *const u8) -> i32 {
     unsafe {
         if colour & COLOUR_FLAG_256 != 0 {
-            if *type_ == b'3' && tty_term_has((*tty).term, tty_code_code::TTYC_SETAF) {
+            if *type_ == b'3' && tty_term_has((*tty).term(), tty_code_code::TTYC_SETAF) {
                 tty_putcode_i(tty, tty_code_code::TTYC_SETAF, colour & 0xff);
-            } else if tty_term_has((*tty).term, tty_code_code::TTYC_SETAB) {
+            } else if tty_term_has((*tty).term(), tty_code_code::TTYC_SETAB) {
                 tty_putcode_i(tty, tty_code_code::TTYC_SETAB, colour & 0xff);
             }
             return 0;
@@ -3543,7 +3544,7 @@ pub unsafe fn tty_try_colour(tty: *mut tty, colour: i32, type_: *const u8) -> i3
 
         if colour & COLOUR_FLAG_RGB != 0 {
             let (r, g, b) = colour_split_rgb(colour & 0xffffff);
-            if *type_ == b'3' && tty_term_has((*tty).term, tty_code_code::TTYC_SETRGBF) {
+            if *type_ == b'3' && tty_term_has((*tty).term(), tty_code_code::TTYC_SETRGBF) {
                 tty_putcode_iii(
                     tty,
                     tty_code_code::TTYC_SETRGBF,
@@ -3551,7 +3552,7 @@ pub unsafe fn tty_try_colour(tty: *mut tty, colour: i32, type_: *const u8) -> i3
                     g as i32,
                     b as i32,
                 );
-            } else if tty_term_has((*tty).term, tty_code_code::TTYC_SETRGBB) {
+            } else if tty_term_has((*tty).term(), tty_code_code::TTYC_SETRGBB) {
                 tty_putcode_iii(
                     tty,
                     tty_code_code::TTYC_SETRGBB,

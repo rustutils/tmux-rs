@@ -390,7 +390,7 @@ pub unsafe fn tmux_main(mut argc: i32, mut argv: *mut *mut u8, _env: *mut *mut u
         let mut path: *const u8 = null_mut();
         let mut label: *mut u8 = null_mut();
         let mut shell_command: Option<CString> = None;
-        let mut feat: i32 = 0;
+        let mut feat = tty_features::Features::empty();
         let mut fflag: i32 = 0;
         let mut flags: client_flag = client_flag::empty();
 
@@ -433,7 +433,7 @@ pub unsafe fn tmux_main(mut argc: i32, mut argv: *mut *mut u8, _env: *mut *mut u
 
         while let Some(opt) = getopt(argc, argv.cast(), c!("2c:CDdf:lL:NqS:T:uUvV")) {
             match opt {
-                b'2' => tty_add_features(&raw mut feat, "256", c!(":,")),
+                b'2' => feat.add("256", b":,"),
                 b'c' => shell_command = Some(CStr::from_ptr(OPTARG.cast()).to_owned()),
                 b'D' => flags |= client_flag::NOFORK,
                 b'C' => {
@@ -469,7 +469,7 @@ pub unsafe fn tmux_main(mut argc: i32, mut argv: *mut *mut u8, _env: *mut *mut u
                     free(path as _);
                     path = xstrdup(OPTARG.cast()).cast().as_ptr();
                 }
-                b'T' => tty_add_features(&raw mut feat, cstr_to_str(OPTARG.cast()), c!(":,")),
+                b'T' => feat.add(cstr_to_str(OPTARG.cast()), b":,"),
                 b'u' => flags |= client_flag::UTF8,
                 b'v' => log_add_level(),
                 _ => usage(),
@@ -592,6 +592,6 @@ pub unsafe fn tmux_main(mut argc: i32, mut argv: *mut *mut u8, _env: *mut *mut u
         free_(label);
 
         // Pass control to the client.
-        std::process::exit(client_main(osdep_event_init(), argc, argv, flags, feat))
+        std::process::exit(client_main(osdep_event_init(), argc, argv, flags, feat.bits()))
     }
 }

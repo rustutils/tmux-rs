@@ -15,8 +15,8 @@
 2 compat/src/strlcpy.rs
 2 compat/src/strtonum.rs
 3 compat/src/systemd.rs
-4 compat/src/unvis.rs
-17 compat/src/vis.rs
+5 compat/src/unvis.rs
+15 compat/src/vis.rs
 25 event/src/backend/event_impl.rs
 18 event/src/backend/mod.rs
 6 event/src/buf.rs
@@ -143,11 +143,9 @@
 24 src/style_.rs
 23 src/tmux.rs
 242 src/tty_.rs
-16 src/tty_acs.rs
 16 src/tty_draw.rs
-9 src/tty_features.rs
 38 src/tty_keys.rs
-41 src/tty_term_.rs
+22 src/tty_term_.rs
 5 src/utempter.rs
 11 src/utf8.rs
 202 src/window_.rs
