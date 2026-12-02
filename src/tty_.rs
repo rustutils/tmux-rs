@@ -1349,7 +1349,8 @@ pub unsafe fn tty_window_offset1(
             } else if cy > (*w).sy - *sy {
                 *oy = (*w).sy - *sy;
             } else {
-                *oy = cy - *sy / 2;
+                // The cursor's row is the last one shown (3.8).
+                *oy = cy - *sy + 1;
             }
         }
 

@@ -328,6 +328,134 @@ fn nested_screen_of(bin: &Path, print: &str, setup: &[&[&str]]) -> Vec<String> {
     last.lines().map(str::to_string).collect()
 }
 
+/// What a client shows after a pane printed the parts of `later`, with
+/// half a second between them, while the client was attached and had
+/// drawn everything: the screen of the pane of a
+/// tmux 3.8 server that the client is attached in. `setup` runs before
+/// the client attaches, on a window of 40 by 12.
+fn nested_screen_after(bin: &Path, setup: &[&[&str]], later: &[&[u8]]) -> Vec<String> {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let go = dir.path().join("go");
+    let mut print = String::new();
+    for (i, part) in later.iter().enumerate() {
+        let data = dir.path().join(format!("data{i}"));
+        std::fs::write(&data, part).expect("write");
+        if i > 0 {
+            print.push_str("sleep 0.5; ");
+        }
+        print.push_str(&format!("cat {}; ", data.display()));
+    }
+    let mut inner = TmuxTestHarness::with_bin(bin);
+    inner
+        .new_session()
+        .args(["-n", "main", "-x", "40", "-y", "12"])
+        .args([format!(
+            "sh -c 'printf zero; while [ ! -e {} ]; do sleep 0.05; done; {print}exec sleep 1000'",
+            go.display(),
+        )])
+        .run()
+        .assert_success();
+    inner.wait_ready(T);
+    inner.wait_for("#{cursor_x},#{cursor_y}", |v| v != "0,0", T);
+    let base: [&[&str]; 2] = [
+        &["set", "-g", "status", "off"],
+        &["set", "-g", "automatic-rename", "off"],
+    ];
+    for args in base.iter().chain(setup) {
+        inner.cmd().args(*args).run().assert_success();
+    }
+    let mut outer = TmuxTestHarness::with_bin(harness::reference_bin());
+    let attach = format!(
+        "env TERM=tmux-256color {} -S {} attach",
+        bin.display(),
+        inner.socket_path()
+    );
+    outer
+        .new_session()
+        .args([
+            "-x", "40", "-y", "12", &attach, ";", "set", "-g", "status", "off",
+        ])
+        .run()
+        .assert_success();
+    inner.wait_for("#{session_attached}", |v| v == "1", T);
+    let capture = || outer.cmd().args(["capture-pane", "-pe"]).run().stdout_str();
+    let settle = |what: &str| {
+        let start = Instant::now();
+        let mut last = capture();
+        let mut same = 0;
+        while same < 5 {
+            std::thread::sleep(Duration::from_millis(40));
+            let now = capture();
+            if now == last && !now.trim().is_empty() {
+                same += 1;
+            } else {
+                same = 0;
+                last = now;
+            }
+            assert!(
+                start.elapsed() < T,
+                "the screen does not settle {what}:\n{last}"
+            );
+        }
+        last
+    };
+    settle("before");
+    let before = inner
+        .cmd()
+        .args(["display", "-p", "#{cursor_x},#{cursor_y}"])
+        .run()
+        .stdout_trimmed();
+    std::fs::write(&go, b"").expect("write");
+    inner.wait_for("#{cursor_x},#{cursor_y}", |v| v != before, T);
+    std::thread::sleep(Duration::from_millis(500 * later.len() as u64));
+    let last = settle("after");
+    inner.kill_server();
+    outer.kill_server();
+    last.lines().map(str::to_string).collect()
+}
+
+/// Checks that this build shows what tmux 3.8 shows when a pane prints
+/// the parts of `later` on an attached client, after `setup`.
+fn screen_after_like_3_8(name: &str, setup: &[&[&str]], later: &[&[u8]]) {
+    let want = nested_screen_after(Path::new("/usr/bin/tmux"), setup, later);
+    let got = nested_screen_after(&harness::server_bin(), setup, later);
+    assert!(
+        want == got,
+        "{name} differs\n3.8:\n{}\nthis:\n{}",
+        want.join("\n")
+            .escape_debug()
+            .to_string()
+            .replace("\\n", "\n"),
+        got.join("\n")
+            .escape_debug()
+            .to_string()
+            .replace("\\n", "\n"),
+    );
+}
+
+/// A window of 60 by 30 on a client of 40 by 12: the client shows a
+/// part of it.
+const BIGGER: [&[&str]; 2] = [
+    &["set", "-g", "window-size", "manual"],
+    &["resize-window", "-x", "60", "-y", "30"],
+];
+
+/// The lines of a window of 30 rows, numbered, without scrolling.
+fn numbered_rows() -> String {
+    (1..=30)
+        .map(|i| format!("\x1b[{i};1Hrow {i} of the window"))
+        .collect()
+}
+
+/// A client that shows part of a bigger window follows the cursor so
+/// that the cursor's row is the last one it shows (3.8). Before, the
+/// cursor's row was in the middle.
+#[test]
+fn a_bigger_window_scrolls_with_the_cursor_at_the_edge_like_3_8() {
+    let later = numbered_rows() + "\x1b[16;1H";
+    screen_after_like_3_8("offset", &BIGGER, &[later.as_bytes()]);
+}
+
 /// Checks that this build shows what tmux 3.8 shows after `setup`.
 fn screen_like_3_8(name: &str, setup: &[&[&str]]) {
     screen_of_like_3_8(name, "printf zero", setup);

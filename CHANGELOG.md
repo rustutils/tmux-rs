@@ -37,6 +37,10 @@
   contents. They no longer contain the position text copy mode draws at the
   top right.
 
+- A client that shows part of a bigger window follows the cursor so that
+  the cursor's row is the last one it shows, as in 3.8. Before, the cursor's
+  row was kept in the middle.
+
 - A curly, double, dotted or dashed underline is no longer drawn as a plain
   underline on a terminal without styled underlines (no `Smulx`). Nothing is
   drawn, as 3.8 does and as the program would get from that terminal itself.
