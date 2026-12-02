@@ -13,6 +13,8 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use crate::*;
 use crate::options_::*;
+use crate::overlay::popup_own_cut;
+use crate::tty_cmd::Overlay;
 
 bitflags::bitflags! {
     #[repr(transparent)]
@@ -139,17 +141,16 @@ pub unsafe fn popup_place(pd: *mut popup_data, c: *mut client) -> Option<(u32, u
     }
 }
 
-pub unsafe fn popup_mode_cb(
-    c: *mut client,
-    data: *mut c_void,
-    cx: *mut u32,
-    cy: *mut u32,
-) -> *mut screen {
+/// The screen whose mode the terminal takes while the popup is open,
+/// its menu's if it has one open, with the cursor's place on the
+/// terminal (`popup_mode_cb`).
+///
+/// # Safety
+/// `pd` must be a valid popup.
+pub unsafe fn popup_mode_cb(pd: *mut popup_data, cx: *mut u32, cy: *mut u32) -> *mut screen {
     unsafe {
-        let pd = data.cast::<popup_data>();
-
         if !(*pd).md.is_null() {
-            return menu_mode_cb(c, (*pd).md.cast(), cx, cy);
+            return menu_mode_cb((*pd).md, cx, cy);
         }
 
         if (*pd).border_lines == box_lines::BOX_LINES_NONE {
@@ -163,23 +164,19 @@ pub unsafe fn popup_mode_cb(
     }
 }
 
-/// Return parts of the input range which are not obstructed by the popup.
-pub unsafe fn popup_check_cb(
-    c: *mut client,
-    data: *mut c_void,
-    px: u32,
-    py: u32,
-    nx: u32,
-    r: &mut VisibleRanges,
-) {
+/// The parts of `nx` cells from `px` on row `py` that the popup and its
+/// menu leave visible (`popup_check_cb`).
+///
+/// # Safety
+/// `pd` must be a valid popup.
+pub unsafe fn popup_check_cb(pd: *mut popup_data, px: u32, py: u32, nx: u32, r: &mut VisibleRanges) {
     unsafe {
-        let pd = data.cast::<popup_data>();
         let popup = ((*pd).px, (*pd).py, (*pd).sx, (*pd).sy);
 
         if !(*pd).md.is_null() {
             // What the popup's menu leaves, and of that what the popup
             // leaves.
-            menu_check_cb(c, (*pd).md.cast(), px, py, nx, r);
+            menu_check_cb((*pd).md, px, py, nx, r);
             r.cut_overlay(popup, py);
             return;
         }
@@ -188,9 +185,13 @@ pub unsafe fn popup_check_cb(
     }
 }
 
-pub unsafe fn popup_draw_cb(c: *mut client, data: *mut c_void) {
+/// Draws the popup on client `c`, and its menu over it
+/// (`popup_draw_cb`). Only the menu cuts the popup's lines.
+///
+/// # Safety
+/// `c` must be a valid client and `pd` a valid popup on it.
+pub unsafe fn popup_draw_cb(c: *mut client, pd: *mut popup_data) {
     unsafe {
-        let pd = data.cast::<popup_data>();
         let mut s = MaybeUninit::<screen>::uninit();
         let mut ctx = MaybeUninit::<screen_write_ctx>::uninit();
         let (px, py) = ((*pd).px, (*pd).py);
@@ -234,17 +235,11 @@ pub unsafe fn popup_draw_cb(c: *mut client, data: *mut c_void) {
             (*defaults).bg = (*palette).bg;
         }
 
-        if !(*pd).md.is_null() {
-            (*c).overlay_check = Some(menu_check_cb);
-            (*c).overlay_data = (*pd).md.cast();
-        } else {
-            (*c).overlay_check = None;
-            (*c).overlay_data = null_mut();
-        }
-
+        let cut = popup_own_cut(pd);
         for i in 0..(*pd).sy {
-            tty_draw_line_visible(
+            tty_draw_line_cut(
                 c,
+                cut.as_ref().map(|m| m as &dyn Overlay),
                 s.as_mut_ptr(),
                 0,
                 i,
@@ -258,23 +253,22 @@ pub unsafe fn popup_draw_cb(c: *mut client, data: *mut c_void) {
         screen_free(s.as_mut_ptr());
 
         if !(*pd).md.is_null() {
-            (*c).overlay_check = None;
-            (*c).overlay_data = null_mut();
-            menu_draw_cb(c, (*pd).md.cast());
+            menu_draw_cb(c, (*pd).md);
         }
-
-        (*c).overlay_check = Some(popup_check_cb);
-        (*c).overlay_data = pd.cast();
     }
 }
 
-pub unsafe fn popup_free_cb(c: *mut client, data: *mut c_void) {
+/// Closes the popup: its menu is freed, its owner told the status and a
+/// waiting command continued (`popup_free_cb`).
+///
+/// # Safety
+/// `pd` must be a valid popup, which is gone afterwards.
+pub unsafe fn popup_free_cb(pd: *mut popup_data) {
     unsafe {
-        let pd = data as *mut popup_data;
         let item = (*pd).item;
 
         if !(*pd).md.is_null() {
-            menu_free_cb(c, (*pd).md.cast());
+            menu_free_cb((*pd).md);
         }
 
         if let Some(cb) = (*pd).cb {
@@ -313,17 +307,17 @@ unsafe fn popup_free(pd: *mut popup_data) {
     }
 }
 
-pub unsafe fn popup_resize_cb(c: *mut client, data: *mut c_void) {
+/// Fits the popup to its client's new size (`popup_resize_cb`): it
+/// keeps its size and place where it can, and its menu closes.
+///
+/// # Safety
+/// `pd` must be a valid popup.
+pub unsafe fn popup_resize_cb(pd: *mut popup_data) {
     unsafe {
-        let pd = data as *mut popup_data;
-        if pd.is_null() {
-            return;
-        }
-
         let tty = &raw mut (*(*pd).c).tty;
 
         if !(*pd).md.is_null() {
-            menu_free_cb(c, (*pd).md.cast());
+            menu_free_cb((*pd).md);
         }
 
         // Adjust position and size
@@ -513,9 +507,14 @@ pub unsafe fn popup_handle_drag(c: *mut client, pd: *mut popup_data, m: *mut mou
     }
 }
 
-pub unsafe fn popup_key_cb(c: *mut client, data: *mut c_void, event: *mut key_event) -> i32 {
+/// Handles a key or a mouse event in the popup (`popup_key_cb`): 0 when
+/// the popup stays, 1 when it is to close.
+///
+/// # Safety
+/// `c` must be a valid client, `pd` a valid popup on it and `event` a
+/// valid event.
+pub unsafe fn popup_key_cb(c: *mut client, pd: *mut popup_data, event: *mut key_event) -> i32 {
     unsafe {
-        let pd = data as *mut popup_data;
         let m = &raw mut (*event).m;
 
         // C's goto menu runs the menu code and then out's, goto out
@@ -535,7 +534,7 @@ pub unsafe fn popup_key_cb(c: *mut client, data: *mut c_void, event: *mut key_ev
                 let mut border = Border::None;
 
                 if !(*pd).md.is_null() {
-                    if menu_key_cb(c, (*pd).md.cast(), event) == 1 {
+                    if menu_key_cb(c, (*pd).md, event) == 1 {
                         (*pd).md = null_mut();
                         (*pd).menu = null_mut();
                         if (*pd).close != 0 {
@@ -665,7 +664,6 @@ pub unsafe fn popup_job_update_cb(job: JobId) {
     unsafe {
         let pd = job_get_data(job) as *mut popup_data;
         let evb = job_get_input(job);
-        let c = (*pd).c;
         let s = &raw mut (*pd).s;
         let data = EVBUFFER_DATA(evb);
         let size = EVBUFFER_LENGTH(evb);
@@ -674,13 +672,6 @@ pub unsafe fn popup_job_update_cb(job: JobId) {
             return;
         }
 
-        if !(*pd).md.is_null() {
-            (*c).overlay_check = Some(menu_check_cb);
-            (*c).overlay_data = (*pd).md.cast();
-        } else {
-            (*c).overlay_check = None;
-            (*c).overlay_data = null_mut();
-        }
         input_parse_screen(
             (*pd).ictx,
             s,
@@ -688,8 +679,6 @@ pub unsafe fn popup_job_update_cb(job: JobId) {
             data,
             size,
         );
-        (*c).overlay_check = Some(popup_check_cb);
-        (*c).overlay_data = pd.cast();
 
         evbuffer_drain(evb, size);
     }
@@ -861,17 +850,7 @@ pub unsafe fn popup_display(
         };
         (*pd).ictx = input_init(job_get_output(job), &raw mut (*pd).palette, c);
 
-        server_client_set_overlay(
-            c,
-            0,
-            Some(popup_check_cb),
-            Some(popup_mode_cb),
-            Some(popup_draw_cb),
-            Some(popup_key_cb),
-            Some(popup_free_cb),
-            Some(popup_resize_cb),
-            pd.cast(),
-        );
+        server_client_set_overlay(c, 0, ClientOverlay::Popup(NonNull::new_unchecked(pd)));
         0
     }
 }

@@ -338,7 +338,7 @@ unsafe fn cmd_display_menu_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_re
         let count = args_count(args);
         let o = (*winlink_window(session_curw_id((*target).s))).options;
 
-        if (*tc).overlay_draw.is_some() {
+        if (*tc).overlay.is_some() {
             return cmd_retval::CMD_RETURN_NORMAL;
         }
 
@@ -480,7 +480,7 @@ unsafe fn cmd_display_popup_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
             server_client_clear_overlay(tc);
             return cmd_retval::CMD_RETURN_NORMAL;
         }
-        if (*tc).overlay_draw.is_some() {
+        if (*tc).overlay.is_some() {
             return cmd_retval::CMD_RETURN_NORMAL;
         }
 

@@ -202,7 +202,11 @@ unsafe fn cmd_display_panes_draw_pane(c: *mut client, ctx: &screen_redraw::Redra
     }
 }
 
-unsafe fn cmd_display_panes_draw(c: *mut client, _data: *mut c_void) {
+/// Draws the number of every visible pane of the client's window.
+///
+/// # Safety
+/// `c` must be a valid client with a session.
+pub(crate) unsafe fn cmd_display_panes_draw(c: *mut client) {
     unsafe {
         let w: *mut window = winlink_window((*client_get_session(c)).curw_id());
 
@@ -222,9 +226,13 @@ unsafe fn cmd_display_panes_draw(c: *mut client, _data: *mut c_void) {
     }
 }
 
-unsafe fn cmd_display_panes_free(_c: *mut client, data: *mut c_void) {
+/// Frees the data of display-panes and continues the command that
+/// waited for it.
+///
+/// # Safety
+/// `cdata` must have come from `Box::into_raw`, and is gone afterwards.
+pub(crate) unsafe fn cmd_display_panes_free(cdata: *mut cmd_display_panes_data) {
     unsafe {
-        let cdata = data as *mut cmd_display_panes_data;
 
         if !(*cdata).item.is_null() {
             cmdq_continue((*cdata).item);
@@ -234,9 +242,19 @@ unsafe fn cmd_display_panes_free(_c: *mut client, data: *mut c_void) {
     }
 }
 
-unsafe fn cmd_display_panes_key(c: *mut client, data: *mut c_void, event: *mut key_event) -> i32 {
+/// Handles a key while the pane numbers are shown: a number runs the
+/// command on that pane. Returns 1 to close, -1 for a key that is not a
+/// number (which closes and goes on).
+///
+/// # Safety
+/// `c` must be a valid client with a session, `cdata` its display-panes
+/// data and `event` a valid event.
+pub(crate) unsafe fn cmd_display_panes_key(
+    c: *mut client,
+    cdata: *mut cmd_display_panes_data,
+    event: *mut key_event,
+) -> i32 {
     unsafe {
-        let cdata = data as *mut cmd_display_panes_data;
         let item = (*cdata).item;
         let w = winlink_window((*client_get_session(c)).curw_id());
 
@@ -291,7 +309,7 @@ unsafe fn cmd_display_panes_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
         
         let wait = !args_has(args, 'b');
 
-        if (*tc).overlay_draw.is_some() {
+        if (*tc).overlay.is_some() {
             return cmd_retval::CMD_RETURN_NORMAL;
         }
 
@@ -312,31 +330,9 @@ unsafe fn cmd_display_panes_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
             state: args_make_commands_prepare(self_, item, 0, c!("select-pane -t \"%%%\""), wait, false),
         }));
 
-        if args_has(args, 'N') {
-            server_client_set_overlay(
-                tc,
-                delay,
-                None,
-                None,
-                Some(cmd_display_panes_draw),
-                None,
-                Some(cmd_display_panes_free),
-                None,
-                cdata as _,
-            );
-        } else {
-            server_client_set_overlay(
-                tc,
-                delay,
-                None,
-                None,
-                Some(cmd_display_panes_draw),
-                Some(cmd_display_panes_key),
-                Some(cmd_display_panes_free),
-                None,
-                cdata as _,
-            );
-        }
+        let data = NonNull::new_unchecked(cdata);
+        let keys = !args_has(args, 'N');
+        server_client_set_overlay(tc, delay, ClientOverlay::DisplayPanes { data, keys });
 
         if !wait {
             return cmd_retval::CMD_RETURN_NORMAL;

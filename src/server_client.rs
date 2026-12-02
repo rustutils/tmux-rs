@@ -41,20 +41,14 @@ unsafe fn server_client_overlay_timer_fire(cid: ClientId) {
     }
 }
 
-/// Set an overlay on client.
-pub unsafe fn server_client_set_overlay(
-    c: *mut client,
-    delay: u32,
-    checkcb: overlay_check_cb,
-    modecb: overlay_mode_cb,
-    drawcb: overlay_draw_cb,
-    keycb: overlay_key_cb,
-    freecb: overlay_free_cb,
-    resizecb: overlay_resize_cb,
-    data: *mut c_void,
-) {
+/// Puts `overlay` over the windows of client `c`, which owns it from
+/// now on. With a `delay` in milliseconds it is cleared after that time.
+///
+/// # Safety
+/// `c` must be a valid client and the overlay's data valid.
+pub unsafe fn server_client_set_overlay(c: *mut client, delay: u32, overlay: ClientOverlay) {
     unsafe {
-        if (*c).overlay_draw.is_some() {
+        if (*c).overlay.is_some() {
             server_client_clear_overlay(c);
         }
 
@@ -67,43 +61,33 @@ pub unsafe fn server_client_set_overlay(
             );
         }
 
-        (*c).overlay_check = checkcb;
-        (*c).overlay_mode = modecb;
-        (*c).overlay_draw = drawcb;
-        (*c).overlay_key = keycb;
-        (*c).overlay_free = freecb;
-        (*c).overlay_resize = resizecb;
-        (*c).overlay_data = data;
+        (*c).overlay = Some(overlay);
 
-        if (*c).overlay_check.is_none() {
+        if !overlay.cuts() {
             (*c).tty.flags |= tty_flags::TTY_FREEZE;
         }
-        if (*c).overlay_mode.is_none() {
+        if !overlay.has_cursor() {
             (*c).tty.flags |= tty_flags::TTY_NOCURSOR;
         }
         server_redraw_client(c);
     }
 }
 
-/// Clear overlay mode on client.
+/// Takes the overlay off client `c` and frees it. The client no longer
+/// has it while it is freed, so what the overlay's owner is told then
+/// may open a new one.
+///
+/// # Safety
+/// `c` must be a valid client.
 pub unsafe fn server_client_clear_overlay(c: *mut client) {
     unsafe {
-        if (*c).overlay_draw.is_none() {
+        let Some(overlay) = (*c).overlay.take() else {
             return;
-        }
+        };
 
         (*c).overlay_timer = None;
 
-        if let Some(overlay_free) = (*c).overlay_free {
-            overlay_free(c, (*c).overlay_data);
-        }
-
-        (*c).overlay_check = None;
-        (*c).overlay_mode = None;
-        (*c).overlay_draw = None;
-        (*c).overlay_key = None;
-        (*c).overlay_free = None;
-        (*c).overlay_data = null_mut();
+        crate::overlay::overlay_free(overlay);
 
         (*c).tty.flags &= !(tty_flags::TTY_FREEZE | tty_flags::TTY_NOCURSOR);
         server_redraw_client(c);
@@ -253,6 +237,7 @@ pub unsafe fn server_client_create(fd: i32) -> *mut client {
         (*c).click_wp = -1;
         std::ptr::write(&raw mut (*c).exit_timer, None);
         std::ptr::write(&raw mut (*c).message_timer, None);
+        std::ptr::write(&raw mut (*c).overlay, None);
         std::ptr::write(&raw mut (*c).overlay_timer, None);
 
         log_debug!("new client {:p} ({:?})", c, (*c).id);
@@ -2233,8 +2218,8 @@ unsafe fn server_client_handle_key0(
                 }
                 status_message_clear(NonNull::new_unchecked(c));
             }
-            if let Some(overlay_key) = (*c).overlay_key {
-                match overlay_key(c, (*c).overlay_data, event) {
+            if let Some(done) = crate::overlay::overlay_key(c, event) {
+                match done {
                     0 => return None,
                     1 => {
                         server_client_clear_overlay(c);
@@ -2598,9 +2583,9 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
         (*tty).flags &= !tty_flags::TTY_BLOCK;
 
         // Get mode from overlay if any, else from screen.
-        if (*c).overlay_draw.is_some() {
-            if let Some(overlay_mode) = (*c).overlay_mode {
-                s = overlay_mode(c, (*c).overlay_data, &raw mut cx, &raw mut cy);
+        if (*c).overlay.is_some() {
+            if let Some((os, ox_, oy_)) = crate::overlay::overlay_mode(c) {
+                (s, cx, cy) = (os, ox_, oy_);
             }
         } else if (*c).prompt.is_none() {
             s = (*wp).screen;
@@ -2623,7 +2608,7 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
         if (*c).prompt.is_some() {
             cy = status_prompt_screen_line(c);
             cx = (*c).status.prompt_cx;
-        } else if (*c).overlay_draw.is_none()
+        } else if (*c).overlay.is_none()
             && let Some((px, py, shown)) = pane_prompt::server_client_prompt_cursor(c, wp)
         {
             // The cursor of a pane prompt, in its style.
@@ -2633,7 +2618,7 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
             if shown {
                 mode |= mode_flag::MODE_CURSOR;
             }
-        } else if (*c).overlay_draw.is_none() {
+        } else if (*c).overlay.is_none() {
             cursor = 0;
             pane_mode = (*s).mode;
             tty_window_offset(tty, &raw mut ox, &raw mut oy, &raw mut sx, &raw mut sy);
@@ -2669,7 +2654,7 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
         // Set mouse mode if requested. To support dragging, always use button
         // mode.
         if options_get_number_(oo, "mouse") != 0 {
-            if (*c).overlay_draw.is_none() {
+            if (*c).overlay.is_none() {
                 mode &= !ALL_MOUSE_MODES;
                 for &loop_ in &(*w).panes {
                     if (*(*loop_).screen)
@@ -2686,7 +2671,7 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
         }
 
         // Clear bracketed paste mode if at the prompt.
-        if (*c).overlay_draw.is_none() && (*c).prompt.is_some() {
+        if (*c).overlay.is_none() && (*c).prompt.is_some() {
             mode &= !mode_flag::MODE_BRACKETPASTE;
         }
 
@@ -3117,9 +3102,7 @@ unsafe fn server_client_dispatch_message(c: *mut client, imsg: *mut imsg) -> i32
                     tty_resize(&raw mut (*c).tty);
                     tty_repeat_requests(&raw mut (*c).tty);
                     recalculate_sizes();
-                    if let Some(overlay_resize) = (*c).overlay_resize {
-                        overlay_resize(c, (*c).overlay_data);
-                    } else {
+                    if !crate::overlay::overlay_resize(c) {
                         server_client_clear_overlay(c);
                     }
                     server_redraw_client(c);

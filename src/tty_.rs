@@ -789,37 +789,6 @@ pub unsafe fn tty_putcode_ss(tty: *mut tty, code: tty_code_code, a: *const u8, b
     }
 }
 
-/// The overlay of a client, as a command asks for it.
-pub(crate) struct ClientOverlay {
-    c: *mut client,
-}
-
-impl ClientOverlay {
-    /// The overlay of `c`, None when nothing lies over its terminal.
-    ///
-    /// # Safety
-    /// `c` must be a valid client for as long as the result is used,
-    /// and its overlay must not change in that time.
-    pub(crate) unsafe fn of(c: *mut client) -> Option<Self> {
-        unsafe { (*c).overlay_check.is_some().then_some(Self { c }) }
-    }
-}
-
-impl Overlay for ClientOverlay {
-    fn visible(&self, px: u32, py: u32, nx: u32, r: &mut VisibleRanges) {
-        // SAFETY: the client is valid while its command runs, and the
-        // overlay's check reads only the overlay's own place and size.
-        unsafe {
-            let c = self.c;
-            match (*c).overlay_check {
-                Some(check) => check(c, (*c).overlay_data, px, py, nx, r),
-                None => r.set_whole(px, nx),
-            }
-        }
-    }
-}
-
-
 /// What a client shows of a writer's target.
 enum Shown {
     /// The client shows it, at this place.
@@ -1066,7 +1035,12 @@ pub(crate) unsafe fn tty_write(
         );
         let style = tty_out_style(&raw const defaults, palette, s.hyperlinks.unwrap_or(null_mut()));
         tty_each_shown(target, geo, pos, invisible, |c, ctx| {
-            let overlay = ClientOverlay::of(c);
+            // A popup is drawn under only its own menu, anything else
+            // under what lies over the client.
+            let overlay = match target {
+                WriteTarget::Popup(pd) => crate::overlay::popup_own_cut(pd),
+                _ => overlay_cut(c),
+            };
             let draw = Draw {
                 ctx,
                 style,
@@ -1098,7 +1072,7 @@ pub(crate) unsafe fn tty_write_sync(
         tty_each_shown(target, geo, pos, false, |c, _| {
             // An overlay starts only if requested. A pane always starts
             // when an overlay lies over it.
-            if sync || (!overlay && (*c).overlay_draw.is_some()) {
+            if sync || (!overlay && (*c).overlay.is_some()) {
                 tty_sync_start(&raw mut (*c).tty);
             }
         });
@@ -1514,15 +1488,13 @@ pub unsafe fn tty_update_client_offset(c: *mut client) {
 }
 
 
-/// Return parts of the input range which are visible.
+/// The parts of `nx` cells from `px` on row `py` of client `c` that its
+/// overlay leaves visible.
+///
+/// # Safety
+/// `c` must be a valid client.
 pub unsafe fn tty_check_overlay_range(c: *mut client, px: u32, py: u32, nx: u32, r: &mut VisibleRanges) {
-    unsafe {
-        if let Some(overlay_check) = (*c).overlay_check {
-            overlay_check(c, (*c).overlay_data, px, py, nx, r);
-        } else {
-            r.set_whole(px, nx);
-        }
-    }
+    unsafe { crate::overlay::overlay_visible(c, px, py, nx, r) }
 }
 
 

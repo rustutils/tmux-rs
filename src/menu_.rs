@@ -184,14 +184,13 @@ pub unsafe fn menu_free(menu: *mut menu) {
     }
 }
 
-pub unsafe fn menu_mode_cb(
-    _c: *mut client,
-    data: *mut c_void,
-    cx: *mut u32,
-    cy: *mut u32,
-) -> *mut screen {
+/// The menu's screen, whose mode the terminal takes, with the cursor at
+/// the chosen item (`menu_mode_cb`).
+///
+/// # Safety
+/// `md` must be a valid menu.
+pub unsafe fn menu_mode_cb(md: *mut menu_data, cx: *mut u32, cy: *mut u32) -> *mut screen {
     unsafe {
-        let md = data as *mut menu_data;
 
         *cx = (*md).px + 2;
         if (*md).choice == -1 {
@@ -204,16 +203,13 @@ pub unsafe fn menu_mode_cb(
     }
 }
 
-pub unsafe fn menu_check_cb(
-    _c: *mut client,
-    data: *mut c_void,
-    px: u32,
-    py: u32,
-    nx: u32,
-    r: &mut VisibleRanges,
-) {
+/// The parts of `nx` cells from `px` on row `py` that the menu leaves
+/// visible (`menu_check_cb`).
+///
+/// # Safety
+/// `md` must be a valid menu.
+pub unsafe fn menu_check_cb(md: *mut menu_data, px: u32, py: u32, nx: u32, r: &mut VisibleRanges) {
     unsafe {
-        let md = data as *mut menu_data;
         let menu = (*md).menu;
 
         r.set_around_overlay(
@@ -230,9 +226,13 @@ pub unsafe fn menu_check_cb(
     }
 }
 
-pub unsafe fn menu_draw_cb(c: *mut client, data: *mut c_void) {
+/// Draws the menu on client `c` (`menu_draw_cb`). Nothing lies over a
+/// menu, so it is drawn whole.
+///
+/// # Safety
+/// `c` must be a valid client and `md` a valid menu on it.
+pub unsafe fn menu_draw_cb(c: *mut client, md: *mut menu_data) {
     unsafe {
-        let md = data as *mut menu_data;
         let s = &raw mut (*md).s;
         let menu = (*md).menu;
         let mut ctx = MaybeUninit::<screen_write_ctx>::uninit();
@@ -267,8 +267,9 @@ pub unsafe fn menu_draw_cb(c: *mut client, data: *mut c_void) {
         screen_write_stop(ctx);
 
         for i in 0..screen_size_y(&raw mut (*md).s) {
-            tty_draw_line_visible(
+            tty_draw_line_cut(
                 c,
+                None,
                 s,
                 0,
                 i,
@@ -281,9 +282,13 @@ pub unsafe fn menu_draw_cb(c: *mut client, data: *mut c_void) {
     }
 }
 
-pub unsafe fn menu_free_cb(_c: *mut client, data: *mut c_void) {
+/// Frees the menu, after telling its owner that nothing was chosen if
+/// it was not told yet (`menu_free_cb`).
+///
+/// # Safety
+/// `md` must be a valid menu, which is gone afterwards.
+pub unsafe fn menu_free_cb(md: *mut menu_data) {
     unsafe {
-        let md = data as *mut menu_data;
 
         if !(*md).item.is_null() {
             cmdq_continue((*md).item);
@@ -299,9 +304,14 @@ pub unsafe fn menu_free_cb(_c: *mut client, data: *mut c_void) {
     }
 }
 
-pub unsafe fn menu_key_cb(c: *mut client, data: *mut c_void, mut event: *mut key_event) -> i32 {
+/// Handles a key or a mouse event in the menu (`menu_key_cb`): 0 when
+/// the menu stays, 1 when it is to close.
+///
+/// # Safety
+/// `c` must be a valid client, `md` a valid menu on it and `event` a
+/// valid event.
+pub unsafe fn menu_key_cb(c: *mut client, md: *mut menu_data, mut event: *mut key_event) -> i32 {
     unsafe {
-        let md = data as *mut menu_data;
         let menu = (*md).menu;
         let m = &raw mut (*event).m;
         let count = (*menu).items.len();
@@ -731,17 +741,7 @@ pub unsafe fn menu_display(
         if md.is_null() {
             return -1;
         }
-        server_client_set_overlay(
-            c,
-            0,
-            None,
-            Some(menu_mode_cb),
-            Some(menu_draw_cb),
-            Some(menu_key_cb),
-            Some(menu_free_cb),
-            None,
-            md.cast(),
-        );
+        server_client_set_overlay(c, 0, ClientOverlay::Menu(NonNull::new_unchecked(md)));
     }
     0
 }

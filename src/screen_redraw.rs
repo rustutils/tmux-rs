@@ -669,10 +669,8 @@ unsafe fn redraw_draw(c: *mut client, wp: *mut window_pane, mut flags: RedrawFla
                 tty_draw_line_visible(c, sl, 0, i, (*tty).state.sx, 0, y + i, &tty_style_plain(sl));
             }
         }
-        if let Some(overlay_draw) = (*c).overlay_draw
-            && flags.intersects(RedrawFlags::OVERLAY)
-        {
-            overlay_draw(c, (*c).overlay_data);
+        if flags.intersects(RedrawFlags::OVERLAY) {
+            crate::overlay::overlay_draw(c);
         }
 
         tty_reset(tty);
