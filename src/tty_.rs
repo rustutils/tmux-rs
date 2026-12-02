@@ -278,13 +278,12 @@ pub unsafe fn tty_open(tty: *mut tty) -> Result<(), String> {
         let c = (*tty).client;
 
         match tty_term_create(c) {
-            Ok((term, features)) => {
+            Ok(term) => {
                 // The utf8 feature makes the client one with UTF-8.
                 if term.features().has_utf8() {
                     (*c).flags |= client_flag::UTF8;
                 }
                 (*tty).term = Some(term);
-                (*c).term_features = features;
             }
             Err(cause) => {
                 (*tty).term = None;
@@ -569,14 +568,7 @@ pub unsafe fn tty_update_features(tty: *mut tty) {
     unsafe {
         let c = (*tty).client;
 
-        if let Some(term) = (*tty).term.as_deref_mut()
-            && tty_features::apply(term, (*c).term_features)
-        {
-            tty_term_apply_overrides(term);
-        }
-        if (*tty).term().features().has_utf8() {
-            (*c).flags |= client_flag::UTF8;
-        }
+        tty_term_apply_client_features(c);
 
         if tty_use_margin(tty) {
             tty_putcode(tty, tty_code_code::TTYC_ENMG);

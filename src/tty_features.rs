@@ -331,26 +331,15 @@ impl Features {
     }
 
     /// Adds the features named in `s`, with any byte of `separators`
-    /// between the names (`tty_add_features`). Names are matched
-    /// without case. A name that is no feature ends the list, also an
-    /// empty one between two separators.
+    /// between the names (`tty_parse_features` without a set of
+    /// disabled features, as for the command line). See [`parse`].
     pub fn add(&mut self, s: &str, separators: &[u8]) {
-        log_debug!("adding terminal features {}", s);
+        parse(s, separators, self, None);
+    }
 
-        for next in s.as_bytes().split(|b| separators.contains(b)) {
-            let Some(i) = TTY_FEATURES
-                .iter()
-                .position(|tf| tf.name.as_bytes().eq_ignore_ascii_case(next))
-            else {
-                log_debug!("unknown terminal feature: {}", String::from_utf8_lossy(next));
-                break;
-            };
-
-            if !self.has(i) {
-                log_debug!("adding terminal feature: {}", TTY_FEATURES[i].name);
-                self.0 |= 1 << i;
-            }
-        }
+    /// The set without the features of `other`.
+    pub fn without(self, other: Features) -> Features {
+        Features(self.0 & !other.0)
     }
 
     /// The names of the features with commas between
@@ -364,43 +353,84 @@ impl Features {
             .collect::<Vec<_>>()
             .join(",")
     }
+}
 
-    /// Adds the features a terminal is known to have by the name and
-    /// version it reports (`tty_default_features`).
-    pub fn add_defaults(&mut self, name: &str, version: u32) {
-        struct Entry {
-            name: &'static str,
-            version: u32,
-            features: &'static str,
-        }
-        macro_rules! TTY_FEATURES_BASE_MODERN_XTERM {
-            () => {
-                "256,RGB,bpaste,clipboard,mouse,strikethrough,title"
-            };
-        }
+/// Reads a list of feature names into `enabled`, with any byte of
+/// `separators` between the names (`tty_parse_features`). Names are
+/// matched without case. A name with `@` after it takes the feature
+/// out of `enabled` and puts it into `disabled`, and a feature in
+/// `disabled` is not enabled again by a later name. A name that is no
+/// feature ends the list, also an empty one between two separators.
+pub fn parse(
+    s: &str,
+    separators: &[u8],
+    enabled: &mut Features,
+    mut disabled: Option<&mut Features>,
+) {
+    log_debug!("adding terminal features {}", s);
 
-        #[rustfmt::skip]
-        static TABLE: &[Entry] = &[
-            Entry { name: "mintty", features: concat!( TTY_FEATURES_BASE_MODERN_XTERM!(), ",ccolour,cstyle,extkeys,margins,overline,usstyle"), version: 0, },
-            Entry { name: "tmux", features: concat!( TTY_FEATURES_BASE_MODERN_XTERM!(), ",ccolour,cstyle,focus,overline,usstyle,hyperlinks"), version: 0, },
-            Entry { name: "rxvt-unicode", features: "256,bpaste,ccolour,cstyle,mouse,title,ignorefkeys", version: 0, },
-            Entry { name: "iTerm2", features: concat!( TTY_FEATURES_BASE_MODERN_XTERM!(), ",cstyle,extkeys,margins,usstyle,sync,osc7,hyperlinks"), version: 0, },
-            // xterm also supports DECSLRM and DECFRA, but they can be
-            // disabled so not set it here - they will be added if
-            // secondary DA shows VT420.
-            Entry { name: "XTerm", features: concat!(TTY_FEATURES_BASE_MODERN_XTERM!(), ",ccolour,cstyle,extkeys,focus"), version: 0, },
-        ];
+    for next in s.as_bytes().split(|b| separators.contains(b)) {
+        let (next, remove) = match next.split_last() {
+            Some((b'@', name)) => (name, true),
+            _ => (next, false),
+        };
+        let Some(i) = TTY_FEATURES
+            .iter()
+            .position(|tf| tf.name.as_bytes().eq_ignore_ascii_case(next))
+        else {
+            log_debug!("unknown terminal feature: {}", String::from_utf8_lossy(next));
+            break;
+        };
 
-        for e in TABLE {
-            if e.name != name {
-                continue;
+        if remove {
+            log_debug!("removing terminal feature: {}", TTY_FEATURES[i].name);
+            enabled.0 &= !(1 << i);
+            if let Some(disabled) = disabled.as_deref_mut() {
+                disabled.0 |= 1 << i;
             }
-            if version != 0 && version < e.version {
-                continue;
-            }
-            self.add(e.features, b",");
+            continue;
+        }
+        if disabled.as_deref().is_some_and(|d| d.has(i)) {
+            continue;
+        }
+        if !enabled.has(i) {
+            log_debug!("adding terminal feature: {}", TTY_FEATURES[i].name);
+            enabled.0 |= 1 << i;
         }
     }
+}
+
+/// The features a terminal is known to have by the name and version
+/// it reports, as a list for [`parse`] (`tty_default_features`). None
+/// for a name that is not in the table.
+pub fn defaults(name: &str, version: u32) -> Option<&'static str> {
+    struct Entry {
+        name: &'static str,
+        version: u32,
+        features: &'static str,
+    }
+    macro_rules! TTY_FEATURES_BASE_MODERN_XTERM {
+        () => {
+            "256,RGB,bpaste,clipboard,mouse,strikethrough,title"
+        };
+    }
+
+    #[rustfmt::skip]
+    static TABLE: &[Entry] = &[
+        Entry { name: "mintty", features: concat!( TTY_FEATURES_BASE_MODERN_XTERM!(), ",ccolour,cstyle,extkeys,margins,overline,usstyle"), version: 0, },
+        Entry { name: "tmux", features: concat!( TTY_FEATURES_BASE_MODERN_XTERM!(), ",ccolour,cstyle,focus,overline,usstyle,hyperlinks"), version: 0, },
+        Entry { name: "rxvt-unicode", features: "256,bpaste,ccolour,cstyle,mouse,title,ignorefkeys", version: 0, },
+        Entry { name: "iTerm2", features: concat!( TTY_FEATURES_BASE_MODERN_XTERM!(), ",cstyle,extkeys,margins,usstyle,sync,osc7,hyperlinks"), version: 0, },
+        // xterm also supports DECSLRM and DECFRA, but they can be
+        // disabled so not set it here - they will be added if
+        // secondary DA shows VT420.
+        Entry { name: "XTerm", features: concat!(TTY_FEATURES_BASE_MODERN_XTERM!(), ",ccolour,cstyle,extkeys,focus"), version: 0, },
+    ];
+
+    TABLE
+        .iter()
+        .find(|e| e.name == name && !(version != 0 && version < e.version))
+        .map(|e| e.features)
 }
 
 /// Applies the features of `feat` that `term` does not have yet: their
@@ -500,6 +530,29 @@ mod tests {
     }
 
     #[test]
+    fn a_name_with_an_at_sign_takes_the_feature_out() {
+        let mut enabled = features("RGB,sync,title");
+        let mut disabled = Features::empty();
+        parse("sync@,256,TITLE@,nothing@,RGB@", b",", &mut enabled, Some(&mut disabled));
+        // The unknown name ends the list before RGB@.
+        assert_eq!(enabled.names(), "256,RGB");
+        assert_eq!(disabled.names(), "sync,title");
+        // What is disabled is not enabled again.
+        parse("sync,osc7", b",", &mut enabled, Some(&mut disabled));
+        assert_eq!(enabled.names(), "256,osc7,RGB");
+        // Without a disabled set a feature is only taken out, and can
+        // come back.
+        let mut enabled = features("RGB,sync");
+        parse("sync@", b",", &mut enabled, None);
+        assert_eq!(enabled.names(), "RGB");
+        parse("sync", b",", &mut enabled, None);
+        assert_eq!(enabled.names(), "RGB,sync");
+        assert_eq!(features("RGB,sync").without(features("sync,title")).names(), "RGB");
+        // An at sign alone is no feature.
+        assert!(features("@,RGB").is_empty());
+    }
+
+    #[test]
     fn the_bits_are_the_places_in_the_table() {
         // The bits go over the wire, so the order of the table is part
         // of the protocol.
@@ -515,14 +568,10 @@ mod tests {
 
     #[test]
     fn default_features_go_by_the_terminal_that_answered() {
-        let mut feat = Features::empty();
-        feat.add_defaults("rxvt-unicode", 0);
-        assert_eq!(feat.names(), "256,bpaste,ccolour,cstyle,ignorefkeys,mouse,title");
-        let mut feat = Features::empty();
-        feat.add_defaults("xterm", 0);
-        assert!(feat.is_empty(), "the name is matched with its case");
-        feat.add_defaults("XTerm", 0);
-        assert!(feat.names().contains("extkeys"));
+        let list = defaults("rxvt-unicode", 0).expect("in the table");
+        assert_eq!(features(list).names(), "256,bpaste,ccolour,cstyle,ignorefkeys,mouse,title");
+        assert_eq!(defaults("xterm", 0), None, "the name is matched with its case");
+        assert!(defaults("XTerm", 0).is_some_and(|list| list.contains("extkeys")));
     }
 
     #[test]

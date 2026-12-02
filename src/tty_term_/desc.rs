@@ -321,6 +321,9 @@ pub struct TermInput<'a> {
     /// The features known so far: from the command line (`-2`, `-T`)
     /// and from the terminal's answers.
     pub features: Features,
+    /// The features taken out so far (a name with `@` in
+    /// terminal-features).
+    pub disabled: Features,
     /// The entries of terminal-features whose pattern matches the
     /// name, each without the pattern.
     pub feature_lists: &'a [&'a str],
@@ -464,25 +467,29 @@ impl Term {
     /// Builds the description of a terminal (`tty_term_create`): its
     /// capabilities, then the features that the options, COLORTERM and
     /// the capabilities themselves give it, then the overrides. Returns
-    /// it with all features found, or the reason the terminal cannot be
-    /// used.
-    pub fn create(input: &TermInput<'_>) -> Result<(Self, Features), String> {
+    /// it with the features found and those taken out, or the reason
+    /// the terminal cannot be used.
+    pub fn create(input: &TermInput<'_>) -> Result<(Self, Features, Features), String> {
         log_debug!("adding term {}", String::from_utf8_lossy(input.name));
         let mut term = Term::from_caps(input.name, input.caps);
         let mut feat = input.features;
+        let mut disabled = input.disabled;
+        let mut add = |s: &str, separators: &[u8]| {
+            tty_features::parse(s, separators, &mut feat, Some(&mut disabled));
+        };
 
         // Apply terminal features.
         for list in input.feature_lists {
-            feat.add(list, b":");
+            add(list, b":");
         }
 
         // COLORTERM (3.8): truecolor or 24bit adds the RGB feature, a
         // value with 256 in it the 256 colour one.
         if let Some(value) = input.colorterm {
             if value.eq_ignore_ascii_case(b"truecolor") || value.eq_ignore_ascii_case(b"24bit") {
-                feat.add("RGB", b",");
+                add("RGB", b",");
             } else if value.windows(3).any(|w| w == b"256") {
-                feat.add("256", b",");
+                add("256", b",");
             }
         }
 
@@ -514,18 +521,18 @@ impl Term {
             || term.string(tty_code_code::TTYC_CLEAR).starts_with(b"\x1b[")
         {
             term.flags |= term_flags::TERM_VT100LIKE;
-            feat.add("bpaste,focus,title", b",");
+            add("bpaste,focus,title", b",");
         }
 
         // Add RGB feature if terminal has RGB colours.
         if (term.flag(tty_code_code::TTYC_TC) || term.has(tty_code_code::TTYC_RGB))
             && (!term.has(tty_code_code::TTYC_SETRGBF) || !term.has(tty_code_code::TTYC_SETRGBB))
         {
-            feat.add("RGB", b",");
+            add("RGB", b",");
         }
 
         // Apply the features and overrides again.
-        if tty_features::apply(&mut term, feat) {
+        if tty_features::apply(&mut term, feat.without(disabled)) {
             term.apply_overrides(input.overrides);
         }
 
@@ -534,7 +541,7 @@ impl Term {
             log_debug!("{}{}", String::from_utf8_lossy(input.name), term.describe_index(i));
         }
 
-        Ok((term, feat))
+        Ok((term, feat, disabled))
     }
 
     /// The terminal's name.
@@ -830,7 +837,8 @@ mod tests {
     }
 
     fn created(input: &TermInput<'_>) -> (Term, Features) {
-        Term::create(input).unwrap_or_else(|e| panic!("{e}"))
+        let (term, feat, _) = Term::create(input).unwrap_or_else(|e| panic!("{e}"));
+        (term, feat)
     }
 
     #[test]

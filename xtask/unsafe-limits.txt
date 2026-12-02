@@ -145,7 +145,7 @@
 242 src/tty_.rs
 16 src/tty_draw.rs
 38 src/tty_keys.rs
-22 src/tty_term_.rs
+28 src/tty_term_.rs
 5 src/utempter.rs
 11 src/utf8.rs
 202 src/window_.rs

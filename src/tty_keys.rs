@@ -1923,7 +1923,6 @@ unsafe fn tty_keys_device_attributes(
 ) -> i32 {
     unsafe {
         let c = (*tty).client;
-        let features = &raw mut (*c).term_features;
         let mut n: u32 = 0;
         let mut tmp: [u8; 128] = [0; 128];
         let mut endptr: *mut u8 = null_mut();
@@ -1997,13 +1996,13 @@ unsafe fn tty_keys_device_attributes(
             for i in 1..n {
                 // log_debug( c!("%s: DA feature: %d\0"), (*c).name, p[i as usize]);
                 if p[i as usize] == 4 {
-                    (*features).add("sixel", b",");
+                    tty_parse_client_features(c, "sixel", b",");
                 }
                 if p[i as usize] == 21 {
-                    (*features).add("margins", b",");
+                    tty_parse_client_features(c, "margins", b",");
                 }
                 if p[i as usize] == 28 {
-                    (*features).add("rectfill", b",");
+                    tty_parse_client_features(c, "rectfill", b",");
                 }
             }
         }
@@ -2025,7 +2024,6 @@ unsafe fn tty_keys_device_attributes2(
 ) -> i32 {
     unsafe {
         let c = (*tty).client;
-        let features = &raw mut (*c).term_features;
         let mut n: u32 = 0;
         let mut tmp: [u8; 128] = [0; 128];
         let mut endptr: *mut u8 = null_mut();
@@ -2099,15 +2097,15 @@ unsafe fn tty_keys_device_attributes2(
         match p[0] as u8 {
             b'M' => {
                 // mintty
-                (*features).add_defaults("mintty", 0);
+                tty_default_features(c, "mintty", 0);
             }
             b'T' => {
                 // tmux
-                (*features).add_defaults("tmux", 0);
+                tty_default_features(c, "tmux", 0);
             }
             b'U' => {
                 // rxvt-unicode
-                (*features).add_defaults("rxvt-unicode", 0);
+                tty_default_features(c, "rxvt-unicode", 0);
             }
             _ => {}
         }
@@ -2131,7 +2129,6 @@ unsafe fn tty_keys_extended_device_attributes(
 ) -> i32 {
     unsafe {
         let c = (*tty).client;
-        let features = &raw mut (*c).term_features;
         let mut i: usize = 0;
         let mut tmp: [u8; 128] = [0; 128];
 
@@ -2187,13 +2184,13 @@ unsafe fn tty_keys_extended_device_attributes(
 
         // Add terminal features.
         if libc::strncmp(tmp.as_ptr(), c!("iTerm2 "), 7) == 0 {
-            (*features).add_defaults("iTerm2", 0);
+            tty_default_features(c, "iTerm2", 0);
         } else if libc::strncmp(tmp.as_ptr(), c!("tmux "), 5) == 0 {
-            (*features).add_defaults("tmux", 0);
+            tty_default_features(c, "tmux", 0);
         } else if libc::strncmp(tmp.as_ptr(), c!("XTerm("), 6) == 0 {
-            (*features).add_defaults("XTerm", 0);
+            tty_default_features(c, "XTerm", 0);
         } else if libc::strncmp(tmp.as_ptr(), c!("mintty "), 7) == 0 {
-            (*features).add_defaults("mintty", 0);
+            tty_default_features(c, "mintty", 0);
         }
         // log_debug( c!("%s: received extended DA %.*s\0"), (*c).name, *size as i32, buf);
 

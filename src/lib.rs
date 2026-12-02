@@ -2527,6 +2527,9 @@ struct client {
 
     term_name: Option<String>,
     term_features: tty_features::Features,
+    /// The features that a name with `@` in terminal-features took out
+    /// for this client (3.8).
+    term_nofeatures: tty_features::Features,
     term_type: Option<String>,
     term_caps: Vec<*mut u8>,
 

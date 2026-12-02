@@ -204,6 +204,21 @@ described_like_3_8! {
         env: &[("LANG", "C"), ("LC_ALL", "C")],
         ..DEFAULT
     },
+    // A name with an at sign takes a feature out, also one that the
+    // terminal would get by itself (title, from being like a VT100),
+    // and it stays out when a later entry names it again.
+    features_taken_out_like_3_8 => Setup {
+        commands: &[
+            &["set", "-as", "terminal-features", ",screen:RGB:title@:sync"],
+            &["set", "-as", "terminal-features", ",scr*:title:sync@:usstyle"],
+        ],
+        ..DEFAULT
+    },
+    a_feature_taken_out_of_the_command_line_like_3_8 => Setup {
+        client_args: &["-T", "RGB,sync,RGB@,256"],
+        commands: &[&["set", "-as", "terminal-features", ",screen:256@"]],
+        ..DEFAULT
+    },
     features_that_do_not_exist_like_3_8 => Setup {
         commands: &[&["set", "-as", "terminal-features", ",screen:nothing:RGB::256"]],
         ..DEFAULT

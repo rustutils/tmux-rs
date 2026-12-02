@@ -24,7 +24,6 @@ use terminfo_lean::parse::parse;
 use crate::libc::fnmatch;
 use crate::options_::*;
 use crate::tty_acs::{AcsText, acs_get, acs_needed};
-use crate::tty_features::Features;
 use crate::*;
 
 pub mod desc;
@@ -86,12 +85,13 @@ pub unsafe fn tty_term_apply_overrides(term: &mut Term) {
 }
 
 /// Builds the description for the terminal of client `c` from the
-/// capabilities and features it sent (`tty_term_create`). Returns it
-/// with all the features found, or why the terminal cannot be used.
+/// capabilities and features it sent (`tty_term_create`), or says why
+/// the terminal cannot be used. The features found on the way are
+/// added to the client's.
 ///
 /// # Safety
 /// `c` must be a valid client and the global options set up.
-pub unsafe fn tty_term_create(c: *mut client) -> Result<(Box<Term>, Features), String> {
+pub unsafe fn tty_term_create(c: *mut client) -> Result<Box<Term>, String> {
     unsafe {
         let name = (*c).term_name.as_deref().unwrap_or("").as_bytes().to_vec();
         let caps: Vec<&[u8]> = (*c)
@@ -108,15 +108,68 @@ pub unsafe fn tty_term_create(c: *mut client) -> Result<(Box<Term>, Features), S
 
         let feature_lists: Vec<&str> = feature_lists.iter().map(String::as_str).collect();
         let overrides: Vec<&str> = overrides.iter().map(String::as_str).collect();
-        let (term, feat) = Term::create(&TermInput {
+        let (term, feat, disabled) = Term::create(&TermInput {
             name: &name,
             caps: &caps,
             features: (*c).term_features,
+            disabled: (*c).term_nofeatures,
             feature_lists: &feature_lists,
             overrides: &overrides,
             colorterm: colorterm.as_deref(),
         })?;
-        Ok((Box::new(term), feat))
+        (*c).term_features = feat;
+        (*c).term_nofeatures = disabled;
+        Ok(Box::new(term))
+    }
+}
+
+/// Reads a list of feature names for client `c`
+/// (`tty_parse_client_features`): a feature that a name with `@` took
+/// out stays out for this client.
+///
+/// # Safety
+/// `c` must be a valid client.
+pub unsafe fn tty_parse_client_features(c: *mut client, s: &str, separators: &[u8]) {
+    unsafe {
+        tty_features::parse(
+            s,
+            separators,
+            &mut (*c).term_features,
+            Some(&mut (*c).term_nofeatures),
+        );
+    }
+}
+
+/// Adds the features a terminal is known to have by the name and
+/// version it reports to client `c` (`tty_default_features`).
+///
+/// # Safety
+/// `c` must be a valid client.
+pub unsafe fn tty_default_features(c: *mut client, name: &str, version: u32) {
+    if let Some(list) = tty_features::defaults(name, version) {
+        // SAFETY: the caller passes a valid client.
+        unsafe { tty_parse_client_features(c, list, b",") };
+    }
+}
+
+/// Applies the client's features, without those taken out, to its
+/// terminal and then the overrides again when anything was new
+/// (`tty_apply_features` with its caller's `tty_term_apply_overrides`).
+/// The utf8 feature makes the client one with UTF-8.
+///
+/// # Safety
+/// `c` must be a valid client with an open terminal.
+pub unsafe fn tty_term_apply_client_features(c: *mut client) {
+    unsafe {
+        let feat = (*c).term_features.without((*c).term_nofeatures);
+        if let Some(term) = (*c).tty.term.as_deref_mut() {
+            if tty_features::apply(term, feat) {
+                tty_term_apply_overrides(term);
+            }
+            if term.features().has_utf8() {
+                (*c).flags |= client_flag::UTF8;
+            }
+        }
     }
 }
 
