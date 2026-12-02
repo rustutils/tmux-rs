@@ -468,8 +468,10 @@ fn the_features_of_a_client_inside_tmux_like_3_8() {
     // 3.8 also asks the terminal whether it has synchronized output
     // and adds sync from the answer. That question is not ported (the
     // key parser's part, F7c), so sync is left out here.
+    // It is taken out of both sides: with TMUX_SERVER_BIN the server
+    // under test is 3.8 itself.
     let want = features_inside_tmux(Path::new("/usr/bin/tmux")).replace(",sync,", ",");
-    let got = features_inside_tmux(&harness::server_bin());
+    let got = features_inside_tmux(&harness::server_bin()).replace(",sync,", ",");
     assert_eq!(got, want);
     assert!(
         want.contains("extkeys"),
