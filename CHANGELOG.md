@@ -61,6 +61,10 @@
 
 ### Fixed
 
+- On a terminal without the forms of delete character, delete line and insert
+  line that take a count (`dch`, `dl`, `il`), one sequence too few was
+  written, so deleting three characters deleted two and deleting one did
+  nothing until the next redraw.
 - `show-messages -T` wrote past a buffer for a terminal capability longer
   than 127 bytes in its printed form (a long `terminal-overrides` value, for
   example) and printed garbage for it. The value is cut at 127 bytes, as tmux

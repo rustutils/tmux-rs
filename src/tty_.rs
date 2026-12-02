@@ -1000,10 +1000,9 @@ pub unsafe fn tty_emulate_repeat(
         if tty_term_has((*tty).term(), code) {
             tty_putcode_i(tty, code, n as i32);
         } else {
-            while {
+            // The single form n times (C: while (n-- > 0)).
+            while n > 0 {
                 n -= 1;
-                n > 0
-            } {
                 tty_putcode(tty, code1);
             }
         }

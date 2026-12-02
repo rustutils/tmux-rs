@@ -1421,7 +1421,19 @@ fn byte_cases() -> Vec<ByteCase> {
     let underlines =
         b"\x1b[2J\x1b[H\x1b[4:3mcurly\x1b[4:2mdouble\x1b[4:4mdotted\x1b[4mplain\x1b[0m end\r\n\x1b[4:5;58:5:1mdashed\x1b[0m"
             .to_vec();
+    // A terminal without the forms of delete and insert that take a
+    // count: the single forms are written as often as asked.
+    let repeats =
+        b"\x1b[2J\x1b[Habcdefgh\r\x1b[3P\r\n1\r\n2\r\n3\r\n4\r\n5\x1b[3;1H\x1b[2M\x1b[3L\x1b[1;1H\x1b[P"
+            .to_vec();
     cases.extend([
+        case(
+            "repeats",
+            vec![vec!["set", "-as", "terminal-overrides", ",*:dch@:dl@:il@"]],
+            &repeats,
+            (80, 24),
+            false,
+        ),
         case("underlines", vec![], &underlines, (80, 24), false),
         case("tabs", vec![], &tabs, (80, 24), false),
         case("split-tabs", split(), &tabs, (80, 24), false),
@@ -1571,6 +1583,7 @@ like_3_8! {
     bytes_of_moves_under_a_popup_like_3_8 => "under-popup-moves",
     bytes_of_wide_characters_under_a_popup_like_3_8 => "under-popup-wide",
     bytes_of_moves_in_a_split_under_a_popup_like_3_8 => "split-under-popup-moves",
+    bytes_of_emulated_repeats_like_3_8 => "repeats",
     bytes_of_styled_underlines_like_3_8 => "underlines",
     bytes_of_tabs_like_3_8 => "tabs",
     bytes_of_tabs_in_a_split_like_3_8 => "split-tabs",
