@@ -21,10 +21,12 @@
 //! Delimiters can be commas, spaces, or pipes. Parsing is case-insensitive.
 //! `"none"` and `"default"` both map to empty attributes.
 
-use std::borrow::Cow;
+use std::fmt;
+use std::str::FromStr;
 
 use crate::GridAttr;
 
+/// One attribute name and the attribute it stands for.
 struct TableEntry {
     name: &'static str,
     attr: GridAttr,
@@ -100,80 +102,95 @@ const TABLE: [TableEntry; 15] = [
 /// Parse attributes from a string, fuzz-friendly wrapper.
 #[cfg(fuzzing)]
 pub fn fuzz_attributes(input: &str) {
-    let _ = attributes_fromstring(input);
+    let _ = input.parse::<GridAttr>();
 }
 
-/// Converts a [`GridAttr`] bitflag set into a comma-separated string.  Returns `"none"` for empty
-/// attributes.
-pub fn attributes_tostring(mut attr: GridAttr) -> Cow<'static, str> {
-    if attr.is_empty() {
-        return Cow::Borrowed("none");
-    }
-
-    let mut s = String::new();
-
-    for entry in TABLE.iter() {
-        if attr.intersects(entry.attr) {
-            // strip seen attributes, so we don't emit both versions in case of duplicates.
-            attr -= entry.attr;
-            if !s.is_empty() {
-                s.push(',');
-            }
-
-            s.push_str(entry.name);
+/// The attribute names with commas between, and `none` for no
+/// attributes (`attributes_tostring` in tmux's attributes.c). This is
+/// the form style strings use, and [`FromStr`] reads it back.
+impl fmt::Display for GridAttr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.is_empty() {
+            return f.write_str("none");
         }
-    }
 
-    Cow::Owned(s)
+        let mut left = *self;
+        let mut first = true;
+        for entry in &TABLE {
+            if left.intersects(entry.attr) {
+                // Strip what was printed, so that an alias for the same
+                // attribute is not printed again.
+                left -= entry.attr;
+                if !first {
+                    f.write_str(",")?;
+                }
+                first = false;
+                f.write_str(entry.name)?;
+            }
+        }
+        Ok(())
+    }
 }
 
-/// Parses a delimiter-separated attribute string into [`GridAttr`] bitflags.
-/// Accepts commas, spaces, or pipes as delimiters. Case-insensitive.
-/// `"none"` and `"default"` return empty attributes.
-/// Returns `Err(())` if the string is empty, starts or ends with a delimiter,
-/// or contains an unrecognized attribute name.
-/// Note: `"bold"` is an alias for `"bright"`.
-#[expect(
-    clippy::result_unit_err,
-    reason = "callers only need to know that parsing failed, like the -1 return in C"
-)]
-pub fn attributes_fromstring(str: &str) -> Result<GridAttr, ()> {
-    let delimiters = &[' ', ',', '|'];
+/// A string that is not a list of attribute names.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct ParseAttrError;
 
-    if str.is_empty() || str.find(delimiters) == Some(0) {
-        return Err(());
+impl fmt::Display for ParseAttrError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("invalid attributes")
     }
+}
 
-    if matches!(str.chars().next_back().unwrap(), ' ' | ',' | '|') {
-        return Err(());
+impl std::error::Error for ParseAttrError {}
+
+/// Attribute names with commas, spaces or pipes between, in any case
+/// (`attributes_fromstring` in tmux's attributes.c). `none` and
+/// `default` give no attributes, and `bold` is another name for
+/// `bright`. An empty string, one that starts or ends with a delimiter
+/// and one with an unknown name are errors.
+impl FromStr for GridAttr {
+    type Err = ParseAttrError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let delimiters = &[' ', ',', '|'];
+
+        if s.is_empty() || s.starts_with(delimiters) || s.ends_with(delimiters) {
+            return Err(ParseAttrError);
+        }
+
+        if s.eq_ignore_ascii_case("default") || s.eq_ignore_ascii_case("none") {
+            return Ok(GridAttr::empty());
+        }
+
+        let mut attr = GridAttr::empty();
+        for name in s.split(delimiters) {
+            let Some(entry) = TABLE.iter().find(|t| name.eq_ignore_ascii_case(t.name)) else {
+                return Err(ParseAttrError);
+            };
+            attr |= entry.attr;
+        }
+
+        Ok(attr)
     }
-
-    if str.eq_ignore_ascii_case("default") || str.eq_ignore_ascii_case("none") {
-        return Ok(GridAttr::empty());
-    }
-
-    let mut attr = GridAttr::empty();
-    for str in str.split(delimiters) {
-        let Some(i) = TABLE.iter().position(|t| str.eq_ignore_ascii_case(t.name)) else {
-            return Err(());
-        };
-        attr |= TABLE[i].attr;
-    }
-
-    Ok(attr)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Parses attribute names.
+    fn parse(s: &str) -> Result<GridAttr, ParseAttrError> {
+        s.parse()
+    }
+
     // ---------------------------------------------------------------
-    // attributes_tostring
+    // Display
     // ---------------------------------------------------------------
 
     #[test]
     fn tostring_empty_is_none() {
-        assert_eq!(attributes_tostring(GridAttr::empty()).as_ref(), "none");
+        assert_eq!(GridAttr::empty().to_string(), "none");
     }
 
     #[test]
@@ -196,36 +213,32 @@ mod tests {
             (GridAttr::GRID_ATTR_OVERLINE, "overline"),
         ];
         for (attr, expected) in &cases {
-            assert_eq!(
-                attributes_tostring(*attr).as_ref(),
-                *expected,
-                "failed for {expected}"
-            );
+            assert_eq!(attr.to_string(), *expected, "failed for {expected}");
         }
     }
 
     #[test]
     fn tostring_multiple_attributes() {
         let attr = GridAttr::GRID_ATTR_BRIGHT | GridAttr::GRID_ATTR_ITALICS;
-        let s = attributes_tostring(attr);
+        let s = attr.to_string();
         assert_eq!(s, "bright,italics");
     }
 
     // ---------------------------------------------------------------
-    // attributes_fromstring: valid inputs
+    // FromStr: valid inputs
     // ---------------------------------------------------------------
 
     #[test]
     fn fromstring_none() {
-        assert_eq!(attributes_fromstring("none"), Ok(GridAttr::empty()));
-        assert_eq!(attributes_fromstring("None"), Ok(GridAttr::empty()));
-        assert_eq!(attributes_fromstring("NONE"), Ok(GridAttr::empty()));
+        assert_eq!(parse("none"), Ok(GridAttr::empty()));
+        assert_eq!(parse("None"), Ok(GridAttr::empty()));
+        assert_eq!(parse("NONE"), Ok(GridAttr::empty()));
     }
 
     #[test]
     fn fromstring_default() {
-        assert_eq!(attributes_fromstring("default"), Ok(GridAttr::empty()));
-        assert_eq!(attributes_fromstring("Default"), Ok(GridAttr::empty()));
+        assert_eq!(parse("default"), Ok(GridAttr::empty()));
+        assert_eq!(parse("Default"), Ok(GridAttr::empty()));
     }
 
     #[test]
@@ -248,82 +261,72 @@ mod tests {
             ("overline", GridAttr::GRID_ATTR_OVERLINE),
         ];
         for (name, expected) in &cases {
-            assert_eq!(
-                attributes_fromstring(name),
-                Ok(*expected),
-                "failed for {name}"
-            );
+            assert_eq!(parse(name), Ok(*expected), "failed for {name}");
         }
     }
 
     #[test]
     fn fromstring_case_insensitive() {
-        assert_eq!(
-            attributes_fromstring("BOLD"),
-            Ok(GridAttr::GRID_ATTR_BRIGHT)
-        );
-        assert_eq!(
-            attributes_fromstring("Italics"),
-            Ok(GridAttr::GRID_ATTR_ITALICS)
-        );
+        assert_eq!(parse("BOLD"), Ok(GridAttr::GRID_ATTR_BRIGHT));
+        assert_eq!(parse("Italics"), Ok(GridAttr::GRID_ATTR_ITALICS));
     }
 
     #[test]
     fn fromstring_comma_delimiter() {
-        let result = attributes_fromstring("bold,italics").unwrap();
+        let result = parse("bold,italics").unwrap();
         assert!(result.intersects(GridAttr::GRID_ATTR_BRIGHT));
         assert!(result.intersects(GridAttr::GRID_ATTR_ITALICS));
     }
 
     #[test]
     fn fromstring_space_delimiter() {
-        let result = attributes_fromstring("bold italics").unwrap();
+        let result = parse("bold italics").unwrap();
         assert!(result.intersects(GridAttr::GRID_ATTR_BRIGHT));
         assert!(result.intersects(GridAttr::GRID_ATTR_ITALICS));
     }
 
     #[test]
     fn fromstring_pipe_delimiter() {
-        let result = attributes_fromstring("bold|italics").unwrap();
+        let result = parse("bold|italics").unwrap();
         assert!(result.intersects(GridAttr::GRID_ATTR_BRIGHT));
         assert!(result.intersects(GridAttr::GRID_ATTR_ITALICS));
     }
 
     #[test]
     fn fromstring_three_attributes() {
-        let result = attributes_fromstring("bold,dim,blink").unwrap();
+        let result = parse("bold,dim,blink").unwrap();
         assert!(result.intersects(GridAttr::GRID_ATTR_BRIGHT));
         assert!(result.intersects(GridAttr::GRID_ATTR_DIM));
         assert!(result.intersects(GridAttr::GRID_ATTR_BLINK));
     }
 
     // ---------------------------------------------------------------
-    // attributes_fromstring: invalid inputs
+    // FromStr: invalid inputs
     // ---------------------------------------------------------------
 
     #[test]
     fn fromstring_empty_is_error() {
-        assert_eq!(attributes_fromstring(""), Err(()));
+        assert_eq!(parse(""), Err(ParseAttrError));
     }
 
     #[test]
     fn fromstring_leading_delimiter_is_error() {
-        assert_eq!(attributes_fromstring(",bold"), Err(()));
-        assert_eq!(attributes_fromstring(" bold"), Err(()));
-        assert_eq!(attributes_fromstring("|bold"), Err(()));
+        assert_eq!(parse(",bold"), Err(ParseAttrError));
+        assert_eq!(parse(" bold"), Err(ParseAttrError));
+        assert_eq!(parse("|bold"), Err(ParseAttrError));
     }
 
     #[test]
     fn fromstring_trailing_delimiter_is_error() {
-        assert_eq!(attributes_fromstring("bold,"), Err(()));
-        assert_eq!(attributes_fromstring("bold "), Err(()));
-        assert_eq!(attributes_fromstring("bold|"), Err(()));
+        assert_eq!(parse("bold,"), Err(ParseAttrError));
+        assert_eq!(parse("bold "), Err(ParseAttrError));
+        assert_eq!(parse("bold|"), Err(ParseAttrError));
     }
 
     #[test]
     fn fromstring_unknown_attribute_is_error() {
-        assert_eq!(attributes_fromstring("foobar"), Err(()));
-        assert_eq!(attributes_fromstring("bold,foobar"), Err(()));
+        assert_eq!(parse("foobar"), Err(ParseAttrError));
+        assert_eq!(parse("bold,foobar"), Err(ParseAttrError));
     }
 
     // ---------------------------------------------------------------
@@ -351,8 +354,8 @@ mod tests {
             "overline",
         ];
         for name in &names {
-            let attr = attributes_fromstring(name).unwrap();
-            let s = attributes_tostring(attr);
+            let attr = parse(name).unwrap();
+            let s = attr.to_string();
             assert_eq!(s, *name, "round-trip failed for {name}");
         }
     }

@@ -297,7 +297,7 @@ pub unsafe fn style_parse(sy: *mut style, base: *const GridCell, mut in_: *const
                         (*sy).link = 0;
                     } else {
                         let Some(s) = cstr_to_str_(tmp.add(2)) else { break 'error };
-                        let Ok(value) = attributes_fromstring(s) else {
+                        let Ok(value) = s.parse::<GridAttr>() else {
                             break 'error;
                         };
                         (*sy).gc.attr &= !value;
@@ -311,7 +311,7 @@ pub unsafe fn style_parse(sy: *mut style, base: *const GridCell, mut in_: *const
                     };
                 } else {
                     let Some(s) = cstr_to_str_(tmp) else { break 'error };
-                    let Ok(value) = attributes_fromstring(s) else {
+                    let Ok(value) = s.parse::<GridAttr>() else {
                         break 'error;
                     };
                     (*sy).gc.attr |= value;
@@ -414,7 +414,7 @@ pub fn style_tostring(sy: &style) -> String {
         parts.push(format!("us={}", colour_tostring(gc.us)));
     }
     if !gc.attr.is_empty() {
-        parts.push(attributes_tostring(gc.attr).into_owned());
+        parts.push(gc.attr.to_string());
     }
     if let Some(uri) = style_link(sy) {
         parts.push(format!("link={}", String::from_utf8_lossy(&uri)));
