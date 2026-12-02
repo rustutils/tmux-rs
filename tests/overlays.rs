@@ -419,6 +419,32 @@ fn a_menu_with_the_mouse_like_3_8() {
     mouse(&[Type("\x1b[<0;30;2M"), Type("\x1b[<0;30;2m"), Pause(700)]);
 }
 
+/// A press on an item, a drag onto the separator and a release there:
+/// the separator is chosen, which closes the menu and runs nothing. The
+/// server read a command that a separator does not have here.
+#[test]
+fn releasing_on_a_separator_like_3_8() {
+    let all = steps(
+        &[Open(MENU_MOUSE)],
+        &[
+            Type("\x1b[<0;6;5M"),
+            Type("\x1b[<32;6;6M"),
+            Type("\x1b[<0;6;6m"),
+            Pause(700),
+        ],
+    );
+    let got = like_3_8(Case {
+        steps: &all,
+        ask: "#{@chosen}",
+        ..PLAIN
+    });
+    assert_eq!(got.answer, "", "{got:?}");
+    assert!(
+        got.screen.iter().all(|l| !l.contains("title")),
+        "the menu closed: {got:?}"
+    );
+}
+
 /// -O: the menu stays open when the mouse is released outside it or on
 /// a separator, and a press outside closes it.
 #[test]

@@ -122,6 +122,8 @@
 
 ### Fixed
 
+- The server no longer crashes when the mouse button is released over a
+  separator line of a menu.
 - The server no longer stops on Home, End or Page Down in a menu whose items
   are all disabled.
 - A popup can be moved by its border with the left mouse button again. A
