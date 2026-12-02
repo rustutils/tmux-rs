@@ -230,20 +230,27 @@ pub unsafe fn strvis(mut dst: *mut u8, mut src: *const u8, flag: vis_flags) -> i
     }
 }
 
-pub unsafe fn strnvis(mut dst: *mut u8, mut src: *const u8, dlen: usize, flag: vis_flags) -> i32 {
-    unsafe {
-        let mut i = 0;
-
-        while *src != 0 && i < dlen {
-            let tmp = vis_(dst, *src as i32, flag, *src.add(1) as i32);
-            i += dst.offset_from_unsigned(dst);
-            dst = tmp;
-            src = src.add(1);
+/// `src` with its characters encoded as [`vis__`] does, cut so that the
+/// result with a NUL would fit a buffer of `dlen` bytes (OpenBSD's
+/// `strnvis`). A character whose encoding does not fit any more ends
+/// the result, so an encoding is never cut in two. `src` ends at a NUL
+/// if it has one.
+pub fn strnvis_bytes(src: &[u8], dlen: usize, flag: vis_flags) -> Vec<u8> {
+    let end = src.iter().position(|&b| b == 0).unwrap_or(src.len());
+    let src = &src[..end];
+    let room = dlen.saturating_sub(1);
+    let mut out = Vec::new();
+    let mut one = Vec::new();
+    for (i, &c) in src.iter().enumerate() {
+        one.clear();
+        let next = src.get(i + 1).copied().unwrap_or(0);
+        vis__(&mut one, c_int::from(c), flag, c_int::from(next));
+        if out.len() + one.len() > room {
+            break;
         }
-        *dst = 0;
-
-        i as i32
+        out.extend_from_slice(&one);
     }
+    out
 }
 
 pub unsafe fn stravis(outp: *mut *mut u8, src: *const u8, flag: vis_flags) -> i32 {
@@ -358,5 +365,23 @@ mod test {
             vis(b'\t', vis_flags::VIS_TAB | vis_flags::VIS_NOSLASH),
             b"^I"
         );
+    }
+}
+
+#[cfg(test)]
+mod strnvis_tests {
+    use super::*;
+
+    #[test]
+    fn strnvis_bytes_cuts_at_a_whole_character() {
+        let flag = vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE;
+        // An escape is four bytes encoded.
+        assert_eq!(strnvis_bytes(b"\x1b[m", 128, flag), b"\\033[m");
+        assert_eq!(strnvis_bytes(b"ab\x1b[m", 7, flag), b"ab\\033");
+        assert_eq!(strnvis_bytes(b"ab\x1b[m", 6, flag), b"ab");
+        assert_eq!(strnvis_bytes(b"abc", 3, flag), b"ab");
+        assert_eq!(strnvis_bytes(b"abc", 1, flag), b"");
+        assert_eq!(strnvis_bytes(b"abc", 0, flag), b"");
+        assert_eq!(strnvis_bytes(b"ab\0cd", 10, flag), b"ab");
     }
 }

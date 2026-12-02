@@ -205,6 +205,15 @@ described_like_3_8! {
         commands: &[&["set", "-as", "terminal-overrides", ",screen:Ss=\\E[%p1%d q:Se=\\E[2 q:bel=X::Y"]],
         ..DEFAULT
     },
+    // The list shows at most 127 bytes of a string, with control
+    // characters in their escaped form.
+    an_override_of_a_long_string_like_3_8 => Setup {
+        commands: &[&[
+            "set", "-as", "terminal-overrides",
+            ",screen:bel=\\E[1m\\E[2m\\E[3m\\E[4m\\E[5m\\E[6m\\E[7m\\E[8m\\E[9m\\E[10m\\E[11m\\E[12m\\E[13m\\E[14m\\E[15m\\E[16m\\E[17m\\E[18m\\E[19m\\E[20m\\E[21m\\E[22m\\E[23m\\E[24m\\E[25m\\E[26m\\E[27m\\E[28m\\E[29m\\E[30m",
+        ]],
+        ..DEFAULT
+    },
     an_override_of_a_number_like_3_8 => Setup {
         commands: &[&["set", "-as", "terminal-overrides", ",screen:colors=88:U8=0:it=x"]],
         ..DEFAULT

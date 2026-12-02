@@ -43,6 +43,10 @@
 
 ### Fixed
 
+- `show-messages -T` wrote past a buffer for a terminal capability longer
+  than 127 bytes in its printed form (a long `terminal-overrides` value, for
+  example) and printed garbage for it. The value is cut at 127 bytes, as tmux
+  does.
 - A terminal that terminfo does not know is refused with tmux's message
   (`missing or unsuitable terminal: NAME`), and a hardcopy terminal with
   `can't use hardcopy terminal: NAME`, which was not refused before.

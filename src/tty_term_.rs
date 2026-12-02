@@ -15,7 +15,7 @@ use terminfo_lean::expand::Parameter;
 use terminfo_lean::locate::locate;
 use terminfo_lean::parse::parse;
 
-use crate::compat::{strnvis, strunvis};
+use crate::compat::{strnvis_bytes, strunvis};
 use crate::libc::{fnmatch, memset, strchr, strcmp, strcspn, strncmp};
 use crate::options_::*;
 use crate::*;
@@ -979,15 +979,13 @@ pub unsafe fn tty_term_describe(term: *mut tty_term, code: tty_code_code) -> Str
         match &(&(*term).codes)[code as usize] {
             tty_code::None => format!("{code_n:4}: {name}: [missing]"),
             tty_code::String(s) => {
-                let sizeof_out = 128;
-                let mut out: [u8; 128] = [0; 128];
-                strnvis(
-                    &raw mut out as *mut u8,
-                    *s,
-                    sizeof_out,
+                // At most 127 bytes, as C's buffer holds.
+                let out = strnvis_bytes(
+                    CStr::from_ptr((*s).cast()).to_bytes(),
+                    128,
                     vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE | vis_flags::VIS_TAB | vis_flags::VIS_NL,
                 );
-                format!("{code_n:4}: {name}: (string) {}", _s(out.as_ptr()))
+                format!("{code_n:4}: {name}: (string) {}", String::from_utf8_lossy(&out))
             }
             tty_code::Number(n) => format!("{code_n:4}: {name}: (number) {n}"),
             tty_code::Flag(f) => format!("{code_n:4}: {name}: (flag) {f}"),
