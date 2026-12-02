@@ -351,7 +351,6 @@ fn an_escape_before_a_paste_marker_like_3_8() {
 }
 
 #[test]
-#[ignore = "3.8 waits longer for the rest of a paste end"]
 fn paste_end_in_parts_like_3_8() {
     like_3_8(&Case {
         modes: b"\x1b[?2004h",
@@ -359,6 +358,18 @@ fn paste_end_in_parts_like_3_8() {
             Send(ANSWERS),
             Pause(300),
             Send(b"\x1b[200~text\x1b[20"),
+            Pause(200),
+            Send(b"1~after"),
+        ],
+        ..PLAIN
+    });
+    // Outside a paste the escape time decides.
+    like_3_8(&Case {
+        modes: b"\x1b[?2004h",
+        steps: &[
+            Send(ANSWERS),
+            Pause(300),
+            Send(b"text\x1b[20"),
             Pause(200),
             Send(b"1~after"),
         ],

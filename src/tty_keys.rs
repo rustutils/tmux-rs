@@ -110,6 +110,11 @@ pub unsafe fn tty_keys_next(c: *mut client) -> i32 {
                 if delay == 0 {
                     delay = 1;
                 }
+                // Inside a paste, give the rest of the end marker time.
+                if delay < 500 && (*tty).key_parser.waits_for_paste_end((*tty).in_.as_slice()) {
+                    log_debug!("{}: increasing delay (partial paste end)", _s((*c).name));
+                    delay = 500;
+                }
                 // While a pane waits for this terminal's answer, give
                 // an answer that arrives in pieces time to end.
                 if !(*c).input_requests.is_empty() && delay < 500 {

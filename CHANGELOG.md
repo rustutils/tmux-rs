@@ -4,6 +4,9 @@
 
 ### Compatibility with tmux 3.8
 
+- Inside a bracketed paste the server waits up to 500 ms for the rest of a
+  paste end marker that arrives in pieces, as 3.8, where it waited only the
+  escape time and then passed the pieces on as keys.
 - An escape before a paste marker from the terminal is a key of its own, as
   in 3.8. It used to make a meta paste marker, which reached the pane as the
   raw bytes also when the pane had not asked for bracketed paste.

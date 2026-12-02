@@ -128,6 +128,9 @@ pub struct KeyParser {
     table: KeyTable,
     /// Where the last mouse report was, and its buttons.
     mouse_last: (u32, u32, u32),
+    /// A paste start marker was seen and its end not yet
+    /// (`TTY_BRACKETPASTE`).
+    pasting: bool,
 }
 
 /// Whether `buf` starts with `prefix`, as far as it goes. The C code
@@ -252,6 +255,14 @@ impl KeyParser {
         self.table = table;
     }
 
+    /// Whether `buf` is the start of a paste end marker inside a paste.
+    /// The owner then waits longer than the escape time for the rest:
+    /// a terminal may send a long paste in pieces.
+    pub fn waits_for_paste_end(&self, buf: &[u8]) -> bool {
+        const PASTE_END: &[u8] = b"\x1b[201~";
+        self.pasting && !buf.is_empty() && buf.len() < PASTE_END.len() && PASTE_END.starts_with(buf)
+    }
+
     /// Says what stands at the start of `buf`, which is not empty.
     ///
     /// `expired` is true when the escape timer ran out on these bytes:
@@ -363,11 +374,16 @@ impl KeyParser {
     }
 
     /// A key of the table, or one UTF-8 character (`tty_keys_next1`).
-    fn key(&self, buf: &[u8], expired: bool) -> Seen<key_code> {
+    fn key(&mut self, buf: &[u8], expired: bool) -> Seen<key_code> {
         // Is this a known key?
         if let Lookup::Key { key, size, longer } = self.table.lookup(buf) {
             if longer && !expired {
                 return Seen::Partial;
+            }
+            if (key & KEYC_MASK_KEY) == keyc::KEYC_PASTE_START as key_code {
+                self.pasting = true;
+            } else if (key & KEYC_MASK_KEY) == keyc::KEYC_PASTE_END as key_code {
+                self.pasting = false;
             }
             return Seen::Yes(key, size);
         }
@@ -1147,6 +1163,28 @@ mod tests {
         };
         assert_eq!((report.lx, report.ly, report.lb), (4, 5, 0));
         assert_eq!((report.x, report.y, report.b), (7, 8, 32));
+    }
+
+    #[test]
+    fn the_start_of_a_paste_end_is_waited_for_inside_a_paste() {
+        let mut p = parser();
+        assert!(!p.waits_for_paste_end(b"\x1b[20"));
+        assert_eq!(
+            p.next(b"\x1b[200~text", false, ERASE, ASKED),
+            key(keyc::KEYC_PASTE_START as u64 | KEYC_IMPLIED_META, 6)
+        );
+        assert!(p.waits_for_paste_end(b"\x1b"));
+        assert!(p.waits_for_paste_end(b"\x1b[20"));
+        assert!(p.waits_for_paste_end(b"\x1b[201"));
+        // The whole marker is not a start, and other bytes are none.
+        assert!(!p.waits_for_paste_end(b"\x1b[201~"));
+        assert!(!p.waits_for_paste_end(b"\x1b[21"));
+        assert!(!p.waits_for_paste_end(b""));
+        assert_eq!(
+            p.next(b"\x1b[201~", false, ERASE, ASKED),
+            key(keyc::KEYC_PASTE_END as u64 | KEYC_IMPLIED_META, 6)
+        );
+        assert!(!p.waits_for_paste_end(b"\x1b[20"));
     }
 
     #[test]
