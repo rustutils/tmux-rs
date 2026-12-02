@@ -95,9 +95,14 @@ fn empty_columns(gc: &GridCell, last: &GridCell, nx: u32) -> u32 {
     } else if gc.flags.intersects(GridFlag::SELECTED) {
         0
     } else if gc.bg == last.bg && gc.attr.is_empty() && gc.link == 0 {
-        // tmux 3.8 also counts a tab here, as wide as it is. tmux-rs
-        // keeps tabs as spaces (tabs as cells are not ported).
-        u32::from(gc.flags.intersects(GridFlag::CLEARED) || (gc.data.size == 1 && gc.data.data[0] == b' '))
+        if gc.flags.intersects(GridFlag::CLEARED) {
+            1
+        } else if gc.flags.intersects(GridFlag::TAB) {
+            // A tab is empty for as many columns as it is wide.
+            u32::from(gc.data.width)
+        } else {
+            u32::from(gc.data.size == 1 && gc.data.data[0] == b' ')
+        }
     } else {
         0
     }
@@ -391,6 +396,68 @@ mod tests {
         );
         assert_eq!(sink.styles[1].fg, 1);
         assert_eq!(sink.styles[2].fg, 8);
+    }
+
+    /// Sets a tab `width` columns wide at `x` with its padding.
+    fn put_tab(s: &mut screen, x: u32, width: u32, style: &GridCell) {
+        let mut gc = *style;
+        gc.set_tab(width);
+        s.grid.view_set_cell(x, 0, &gc);
+        for xx in x + 1..x + width {
+            s.grid.view_set_padding(xx, 0, style.bg);
+        }
+    }
+
+    #[test]
+    fn a_tab_is_empty_for_its_width() {
+        let mut s = screen(20, 2);
+        put(&mut s, 0, 0, b"a", &GRID_DEFAULT_CELL);
+        put_tab(&mut s, 1, 7, &GRID_DEFAULT_CELL);
+        put(&mut s, 8, 0, b"b", &GRID_DEFAULT_CELL);
+        assert_eq!(
+            draw(&s, span(0, 9, 0)),
+            [
+                Run::Text(0, true, b"a".to_vec(), 1),
+                Run::Clear(1, 7, 8, false),
+                Run::Text(8, true, b"b".to_vec(), 1),
+            ]
+        );
+        // From inside the tab its padding is cleared.
+        assert_eq!(
+            draw(&s, span(4, 5, 4)),
+            [Run::Clear(4, 4, 8, false), Run::Text(8, true, b"b".to_vec(), 1)]
+        );
+        // A tab that does not fit what is drawn is cleared as far as
+        // that goes.
+        assert_eq!(
+            draw(&s, span(0, 4, 0)),
+            [Run::Text(0, true, b"a".to_vec(), 1), Run::Clear(1, 3, 8, false)]
+        );
+    }
+
+    #[test]
+    fn a_tab_with_a_style_is_written_as_spaces() {
+        // On another background than the cell before, and underlined.
+        let mut s = screen(20, 2);
+        let mut blue = GRID_DEFAULT_CELL;
+        blue.bg = 4;
+        put(&mut s, 0, 0, b"a", &GRID_DEFAULT_CELL);
+        put_tab(&mut s, 1, 3, &blue);
+        put(&mut s, 4, 0, b"b", &GRID_DEFAULT_CELL);
+        assert_eq!(
+            draw(&s, span(0, 5, 0)),
+            [
+                Run::Text(0, true, b"a".to_vec(), 1),
+                Run::Text(1, true, b"   ".to_vec(), 3),
+                Run::Text(4, true, b"b".to_vec(), 1),
+            ]
+        );
+
+        let mut s = screen(20, 2);
+        let mut under = GRID_DEFAULT_CELL;
+        under.attr = GridAttr::GRID_ATTR_UNDERSCORE;
+        put_tab(&mut s, 0, 4, &under);
+        assert_eq!(draw(&s, span(0, 4, 0)), [Run::Text(0, true, b"    ".to_vec(), 4)]);
     }
 
     #[test]

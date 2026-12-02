@@ -1704,6 +1704,10 @@ pub unsafe fn tty_check_codeset(tty: *mut tty, gc: *const GridCell) -> GridCell 
         if (*gc).data.size == 1 && (*gc).data.data[0] < 0x7f {
             return *gc;
         }
+        // A tab is spaces.
+        if (*gc).flags.intersects(GridFlag::TAB) {
+            return *gc;
+        }
 
         // UTF-8 terminal and a UTF-8 character - fine.
         if (*(*tty).client).flags.intersects(client_flag::UTF8) {

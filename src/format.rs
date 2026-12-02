@@ -3682,7 +3682,21 @@ pub unsafe fn format_defaults_paste_buffer(ft: *mut format_tree, pb: PasteBuffer
     }
 }
 
-/// Return word at given coordinates. Caller frees.
+/// Whether a cell ends a word: a character of `ws` (word-separators),
+/// a tab or a space (`format_is_word_separator`).
+fn format_is_word_separator(ws: &std::ffi::CStr, gc: &GridCell) -> bool {
+    gc.data.in_cstr(ws)
+        || gc.flags.intersects(GridFlag::TAB)
+        || (gc.data.size == 1 && gc.data.data[0] == b' ')
+}
+
+/// The word at `x`, `y` of a grid, for `mouse_word` and
+/// `copy_cursor_word` (`format_grid_word`): back to the separator
+/// before it, also over wrapped lines, then forward to the next one.
+/// The padding of a wide character or tab is stepped over.
+///
+/// # Safety
+/// `gd` must be a valid grid and `y` one of its lines.
 pub unsafe fn format_grid_word(gd: *mut Grid, mut x: u32, mut y: u32) -> String {
     unsafe {
         let mut ud: Vec<Utf8Data> = Vec::new();
@@ -3694,12 +3708,7 @@ pub unsafe fn format_grid_word(gd: *mut Grid, mut x: u32, mut y: u32) -> String 
 
         loop {
             gc = (*gd).get_cell(x, y);
-            if gc.flags.intersects(GridFlag::PADDING) {
-                break;
-            }
-            if gc.data.in_cstr(ws)
-                || (gc.data.size == 1 && gc.data.data[0] == b' ')
-            {
+            if !gc.flags.intersects(GridFlag::PADDING) && format_is_word_separator(ws, &gc) {
                 found = true;
                 break;
             }
@@ -3745,11 +3754,9 @@ pub unsafe fn format_grid_word(gd: *mut Grid, mut x: u32, mut y: u32) -> String 
 
             gc = (*gd).get_cell(x, y);
             if gc.flags.intersects(GridFlag::PADDING) {
-                break;
+                continue;
             }
-            if gc.data.in_cstr(ws)
-                || (gc.data.size == 1 && gc.data.data[0] == b' ')
-            {
+            if format_is_word_separator(ws, &gc) {
                 break;
             }
 
@@ -3760,17 +3767,24 @@ pub unsafe fn format_grid_word(gd: *mut Grid, mut x: u32, mut y: u32) -> String 
     }
 }
 
-/// Return line at given coordinates. Caller frees.
+/// The text of line `y` of a grid, for `mouse_line` and
+/// `copy_cursor_line` (`format_grid_line`). A tab cell gives a tab.
+///
+/// # Safety
+/// `gd` must be a valid grid and `y` one of its lines.
 pub unsafe fn format_grid_line(gd: *mut Grid, y: u32) -> String {
     unsafe {
         let mut ud: Vec<Utf8Data> = Vec::new();
         for x in 0..(*gd).line_length(y) {
             let gc = (*gd).get_cell(x, y);
             if gc.flags.intersects(GridFlag::PADDING) {
-                break;
+                continue;
             }
-
-            ud.push(gc.data);
+            if gc.flags.intersects(GridFlag::TAB) {
+                ud.push(Utf8Data::single(b'\t'));
+            } else {
+                ud.push(gc.data);
+            }
         }
         utf8_to_string(&ud)
     }

@@ -66,7 +66,7 @@ fn cell_is_single(gc: &GridCell) -> bool {
         && gc.data.data[0] != 0x7f
         && !gc
             .flags
-            .intersects(GridFlag::CLEARED | GridFlag::PADDING)
+            .intersects(GridFlag::CLEARED | GridFlag::PADDING | GridFlag::TAB)
 }
 
 /// What a collected item draws.
