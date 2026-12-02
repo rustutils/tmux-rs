@@ -1,0 +1,1096 @@
+//! Menus, popups and display-panes, checked against tmux 3.8.
+//!
+//! Every case starts a server of 3.8 and one of this build with the same
+//! setup, attaches a client of the same binary from a pane of an outer
+//! 3.8 server (the terminal), and then runs the same steps on both:
+//! commands, commands that wait while their menu or popup is open, keys
+//! and mouse reports typed at the client, pauses and a resize of the
+//! terminal. The screen of the outer pane with its styles, its cursor and
+//! a format of the inner server are what must be the same.
+//!
+//! Every style an overlay draws with is set here, because 3.8's defaults
+//! are theme colours. Panes and popups run explicit commands, never a
+//! shell.
+
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use super::harness::{self, TmuxTestHarness};
+
+const T: Duration = Duration::from_secs(5);
+
+/// One thing done to the client under test.
+#[derive(Clone, Copy)]
+enum Step<'a> {
+    /// A command on the inner server, `CLIENT` replaced by the client's
+    /// name. The step waits for it to finish.
+    Run(&'a [&'a str]),
+    /// A command that may wait while its menu or popup is open (as
+    /// display-menu and display-popup do). It runs on, and is killed at
+    /// the end.
+    Open(&'a [&'a str]),
+    /// Keys typed at the client, as tmux key names.
+    Keys(&'a [&'a str]),
+    /// Bytes typed at the client as they are (mouse reports).
+    Type(&'a str),
+    /// A pause in milliseconds.
+    Pause(u64),
+    /// The terminal changes its size to columns and rows.
+    Resize(u16, u16),
+}
+
+use Step::{Keys, Open, Pause, Resize, Run, Type};
+
+/// A setup, the steps on an attached client, and what to ask at the end.
+#[derive(Clone, Copy)]
+struct Case<'a> {
+    /// Commands run before the client attaches.
+    setup: &'a [&'a [&'a str]],
+    /// What the window's first pane runs.
+    pane: &'a str,
+    /// Steps on the attached client.
+    steps: &'a [Step<'a>],
+    /// A format expanded on the inner server at the end, empty for none.
+    ask: &'a str,
+    /// Whether the commands started with Open have finished by the end.
+    finished: bool,
+}
+
+const PLAIN: Case<'static> = Case {
+    setup: &[],
+    pane: "printf 'the pane'; exec sleep 1000",
+    steps: &[],
+    ask: "",
+    finished: false,
+};
+
+/// What a case left behind.
+#[derive(PartialEq, Debug)]
+struct Outcome {
+    screen: Vec<String>,
+    cursor: String,
+    answer: String,
+    finished: Vec<bool>,
+}
+
+/// Styles of our own for everything that is drawn.
+const STYLES: &[&[&str]] = &[
+    &["set", "-g", "status", "off"],
+    &["set", "-g", "automatic-rename", "off"],
+    &["set", "-s", "escape-time", "10"],
+    &["set", "-g", "pane-border-style", "fg=blue"],
+    &["set", "-g", "pane-active-border-style", "fg=green"],
+    &["set", "-g", "menu-style", "fg=white,bg=blue"],
+    &["set", "-g", "menu-selected-style", "fg=black,bg=yellow"],
+    &["set", "-g", "menu-border-style", "fg=cyan,bg=blue"],
+    &["set", "-g", "popup-style", "fg=white,bg=black"],
+    &["set", "-g", "popup-border-style", "fg=magenta"],
+    &["set", "-g", "display-panes-colour", "red"],
+    &["set", "-g", "display-panes-active-colour", "yellow"],
+];
+
+/// Replaces CLIENT in `args` with the client's name.
+fn with_client(args: &[&str], client: &str) -> Vec<String> {
+    args.iter().map(|a| a.replace("CLIENT", client)).collect()
+}
+
+/// Waits until the outer pane's screen stays the same and returns it.
+fn settle(outer: &TmuxTestHarness, target: &str) -> String {
+    let capture = || {
+        outer
+            .cmd()
+            .args(["capture-pane", "-pe", "-t", target])
+            .run()
+            .stdout_str()
+    };
+    let start = Instant::now();
+    let mut last = capture();
+    let mut same = 0;
+    while same < 5 {
+        std::thread::sleep(Duration::from_millis(40));
+        let now = capture();
+        if now == last && !now.trim().is_empty() {
+            same += 1;
+        } else {
+            same = 0;
+            last = now;
+        }
+        assert!(start.elapsed() < T, "the screen does not settle:\n{last}");
+    }
+    last
+}
+
+/// Runs `case` with a server and client of `bin`.
+fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
+    let mut inner = TmuxTestHarness::with_bin(bin);
+    inner
+        .new_session()
+        .args(["-n", "main", "-x", "40", "-y", "12", case.pane])
+        .run()
+        .assert_success();
+    inner.wait_ready(T);
+    for args in STYLES.iter().chain(case.setup) {
+        inner.cmd().args(*args).run().assert_success();
+    }
+    let mut outer = TmuxTestHarness::with_bin(harness::reference_bin());
+    let attach = format!(
+        "env TERM=tmux-256color {} -S {} attach",
+        bin.display(),
+        inner.socket_path()
+    );
+    outer
+        .new_session()
+        .args([
+            "-s", "one", "-x", "40", "-y", "12", &attach, ";", "set", "-g", "status", "off",
+        ])
+        .run()
+        .assert_success();
+    inner.wait_for("#{session_attached}", |v| v == "1", T);
+    let client = inner
+        .cmd()
+        .args(["list-clients", "-F", "#{client_name}"])
+        .run()
+        .stdout_trimmed();
+    settle(&outer, "one");
+
+    let mut opened: Vec<Child> = Vec::new();
+    for step in case.steps {
+        match *step {
+            Run(args) => {
+                inner
+                    .cmd()
+                    .args(with_client(args, &client))
+                    .run()
+                    .assert_success();
+            }
+            Open(args) => {
+                let child = Command::new(bin)
+                    .args(["-S", inner.socket_path(), "-f/dev/null"])
+                    .args(with_client(args, &client))
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .expect("spawn");
+                opened.push(child);
+                // Let it open before the next step.
+                std::thread::sleep(Duration::from_millis(300));
+            }
+            Keys(keys) => {
+                for key in keys {
+                    outer
+                        .cmd()
+                        .args(["send-keys", "-t", "one", key])
+                        .run()
+                        .assert_success();
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+            Type(text) => {
+                outer
+                    .cmd()
+                    .args(["send-keys", "-t", "one", "-l", text])
+                    .run()
+                    .assert_success();
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Pause(ms) => std::thread::sleep(Duration::from_millis(ms)),
+            Resize(x, y) => {
+                outer
+                    .cmd()
+                    .args([
+                        "resize-window",
+                        "-t",
+                        "one",
+                        "-x",
+                        &x.to_string(),
+                        "-y",
+                        &y.to_string(),
+                    ])
+                    .run()
+                    .assert_success();
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        }
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    let screen = settle(&outer, "one");
+    let cursor = outer
+        .cmd()
+        .args([
+            "display",
+            "-p",
+            "-t",
+            "one",
+            "#{cursor_x},#{cursor_y},#{cursor_flag}",
+        ])
+        .run()
+        .stdout_trimmed();
+    let answer = if case.ask.is_empty() {
+        String::new()
+    } else {
+        inner
+            .cmd()
+            .args(["display", "-p", case.ask])
+            .run()
+            .stdout_trimmed()
+    };
+    let finished = opened
+        .iter_mut()
+        .map(|child| child.try_wait().ok().flatten().is_some())
+        .collect();
+    for mut child in opened {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    inner.kill_server();
+    outer.kill_server();
+    Outcome {
+        screen: screen.lines().map(str::to_string).collect(),
+        cursor,
+        answer,
+        finished: if case.finished { finished } else { Vec::new() },
+    }
+}
+
+/// Wants the same outcome from 3.8 and from this build, and returns it.
+fn like_3_8(case: Case<'_>) -> Outcome {
+    let want = outcome(Path::new("/usr/bin/tmux"), &case);
+    let got = outcome(&harness::server_bin(), &case);
+    if want != got {
+        let row = want
+            .screen
+            .iter()
+            .zip(&got.screen)
+            .position(|(a, b)| a != b);
+        panic!(
+            "differs{}\n3.8:\n{}\ncursor {} answer {:?} finished {:?}\nthis:\n{}\ncursor {} answer {:?} finished {:?}",
+            row.map_or(String::new(), |r| format!(" in row {r}")),
+            want.screen
+                .join("\n")
+                .escape_debug()
+                .to_string()
+                .replace("\\n", "\n"),
+            want.cursor,
+            want.answer,
+            want.finished,
+            got.screen
+                .join("\n")
+                .escape_debug()
+                .to_string()
+                .replace("\\n", "\n"),
+            got.cursor,
+            got.answer,
+            got.finished,
+        );
+    }
+    want
+}
+
+/// Steps followed by `more`.
+fn steps<'a>(first: &[Step<'a>], more: &[Step<'a>]) -> Vec<Step<'a>> {
+    first.iter().chain(more).copied().collect()
+}
+
+// Menus.
+
+/// A menu with a title, keys, a separator and a disabled item, whose
+/// items set @chosen.
+const MENU: &[&str] = &[
+    "display-menu",
+    "-c",
+    "CLIENT",
+    "-x",
+    "3",
+    "-y",
+    "9",
+    "-T",
+    "title",
+    "first",
+    "a",
+    "set -g @chosen first",
+    "second item",
+    "b",
+    "set -g @chosen second",
+    "",
+    "-disabled",
+    "d",
+    "set -g @chosen disabled",
+    "#[fg=red]fourth",
+    "f",
+    "set -g @chosen fourth",
+];
+
+/// The same menu with the mouse (-M).
+const MENU_MOUSE: &[&str] = &[
+    "display-menu",
+    "-M",
+    "-c",
+    "CLIENT",
+    "-x",
+    "3",
+    "-y",
+    "9",
+    "-T",
+    "title",
+    "first",
+    "a",
+    "set -g @chosen first",
+    "second item",
+    "b",
+    "set -g @chosen second",
+    "",
+    "-disabled",
+    "d",
+    "set -g @chosen disabled",
+    "#[fg=red]fourth",
+    "f",
+    "set -g @chosen fourth",
+];
+
+/// A menu case: `more` steps after the menu opened, @chosen asked.
+fn menu_like_3_8(more: &[Step<'_>]) -> Outcome {
+    let all = steps(&[Open(MENU)], more);
+    like_3_8(Case {
+        steps: &all,
+        ask: "#{@chosen}",
+        ..PLAIN
+    })
+}
+
+#[test]
+fn a_menu_like_3_8() {
+    menu_like_3_8(&[]);
+}
+
+#[test]
+fn moving_in_a_menu_like_3_8() {
+    menu_like_3_8(&[Keys(&["Down"])]);
+    menu_like_3_8(&[Keys(&["Down", "Down", "Down"])]);
+    menu_like_3_8(&[Keys(&["Up"])]);
+    menu_like_3_8(&[Keys(&["j", "j", "k"])]);
+    menu_like_3_8(&[Keys(&["End"])]);
+    menu_like_3_8(&[Keys(&["G", "g"])]);
+    menu_like_3_8(&[Keys(&["BTab"])]);
+}
+
+#[test]
+fn choosing_in_a_menu_like_3_8() {
+    let got = menu_like_3_8(&[Keys(&["Down", "Enter"])]);
+    assert_eq!(got.answer, "second", "{got:?}");
+    // The separator and the disabled item are stepped over.
+    let got = menu_like_3_8(&[Keys(&["Down", "Down", "Enter"])]);
+    assert_eq!(got.answer, "fourth", "{got:?}");
+    menu_like_3_8(&[Keys(&["f"])]);
+    menu_like_3_8(&[Keys(&["d"])]);
+    menu_like_3_8(&[Keys(&["Enter"])]);
+}
+
+#[test]
+fn closing_a_menu_like_3_8() {
+    for key in ["q", "C-c", "C-g", "Escape"] {
+        let got = menu_like_3_8(&[Keys(&[key]), Pause(700)]);
+        assert!(!got.screen.join("\n").contains("title"), "{key}: {got:?}");
+    }
+}
+
+#[test]
+#[ignore = "3.8 menus: a move with no button held only highlights, task 6"]
+fn a_menu_with_the_mouse_like_3_8() {
+    let mouse = |more: &[Step<'_>]| {
+        let all = steps(&[Open(MENU_MOUSE)], more);
+        like_3_8(Case {
+            steps: &all,
+            ask: "#{@chosen}",
+            ..PLAIN
+        })
+    };
+    // The title is on row 2 (from 0) and the items below it, from
+    // column 3. SGR reports count from 1. A move with no button held
+    // over the second item highlights it.
+    mouse(&[Type("\x1b[<35;6;5M")]);
+    // A press and release on the second item.
+    let got = mouse(&[Type("\x1b[<0;6;5M"), Type("\x1b[<0;6;5m"), Pause(700)]);
+    assert_eq!(got.answer, "second", "{got:?}");
+    // A press on the separator and a release on it.
+    mouse(&[Type("\x1b[<0;6;6M"), Type("\x1b[<0;6;6m"), Pause(700)]);
+    // A release outside closes it.
+    mouse(&[Type("\x1b[<0;30;2M"), Type("\x1b[<0;30;2m"), Pause(700)]);
+}
+
+/// -O: the menu stays open when the mouse is released outside it or on
+/// a separator, and a press outside closes it.
+#[test]
+fn a_menu_that_stays_open_like_3_8() {
+    let stay = |more: &[Step<'_>]| {
+        let menu: Vec<&str> = ["display-menu", "-O"]
+            .into_iter()
+            .chain(MENU_MOUSE[1..].iter().copied())
+            .collect();
+        let all = steps(&[Open(&menu)], more);
+        like_3_8(Case {
+            steps: &all,
+            ask: "#{@chosen}",
+            ..PLAIN
+        })
+    };
+    stay(&[Type("\x1b[<0;6;6M"), Type("\x1b[<0;6;6m"), Pause(700)]);
+    stay(&[Type("\x1b[<32;30;2M"), Type("\x1b[<0;30;2m"), Pause(700)]);
+    stay(&[Type("\x1b[<0;30;2M"), Pause(700)]);
+    // A press with nothing highlighted closes it, after a move over an
+    // item it chooses that item.
+    stay(&[Type("\x1b[<0;6;5M"), Pause(700)]);
+    let got = stay(&[Type("\x1b[<35;6;5M"), Type("\x1b[<0;6;5M"), Pause(700)]);
+    assert_eq!(got.answer, "second", "{got:?}");
+}
+
+/// The pane's menu opened with the mouse nearer the top than half the
+/// menu's height. The server panicked on a subtraction there.
+#[test]
+#[ignore = "a server panic, fixed in the next commit"]
+fn the_menu_of_a_pane_near_the_top() {
+    let got = outcome(
+        &harness::server_bin(),
+        &Case {
+            setup: &[&["set", "-g", "mouse", "on"]],
+            steps: &[
+                Resize(80, 24),
+                Type("\x1b[<2;10;2M"),
+                Type("\x1b[<2;10;2m"),
+                Pause(300),
+            ],
+            ask: "#{session_name}",
+            ..PLAIN
+        },
+    );
+    assert_eq!(got.answer, "0", "{got:?}");
+}
+
+/// The default binding of the third button in a pane opens the pane's
+/// menu where the mouse is.
+#[test]
+#[ignore = "a server panic, fixed in the next commit"]
+fn the_menu_of_a_pane_like_3_8() {
+    like_3_8(Case {
+        setup: &[&["set", "-g", "mouse", "on"]],
+        steps: &[
+            Resize(80, 24),
+            Type("\x1b[<2;10;5M"),
+            Type("\x1b[<2;10;5m"),
+            Pause(700),
+        ],
+        ..PLAIN
+    });
+}
+
+#[test]
+fn border_lines_of_a_menu_like_3_8() {
+    for lines in [
+        "single", "double", "heavy", "simple", "rounded", "padded", "none",
+    ] {
+        let menu = [
+            "display-menu",
+            "-b",
+            lines,
+            "-c",
+            "CLIENT",
+            "-x",
+            "3",
+            "-y",
+            "9",
+            "-T",
+            "title",
+            "first",
+            "a",
+            "",
+            "",
+            "second",
+            "b",
+            "",
+        ];
+        like_3_8(Case {
+            steps: &[Open(&menu), Keys(&["Down"])],
+            ..PLAIN
+        });
+    }
+}
+
+#[test]
+fn styles_of_a_menu_like_3_8() {
+    let menu = [
+        "display-menu",
+        "-s",
+        "fg=red,bg=white",
+        "-S",
+        "fg=green,bg=white",
+        "-H",
+        "fg=white,bg=red",
+        "-c",
+        "CLIENT",
+        "-x",
+        "3",
+        "-y",
+        "9",
+        "-T",
+        "#[fg=yellow]title",
+        "first",
+        "a",
+        "",
+        "second",
+        "b",
+        "",
+    ];
+    like_3_8(Case {
+        steps: &[Open(&menu), Keys(&["Down"])],
+        ..PLAIN
+    });
+}
+
+#[test]
+fn a_menu_at_the_edges_like_3_8() {
+    for (x, y) in [("35", "12"), ("0", "0"), ("100", "100")] {
+        let menu = [
+            "display-menu",
+            "-c",
+            "CLIENT",
+            "-x",
+            x,
+            "-y",
+            y,
+            "-T",
+            "title",
+            "first",
+            "a",
+            "",
+            "second",
+            "b",
+            "",
+        ];
+        like_3_8(Case {
+            steps: &[Open(&menu)],
+            ..PLAIN
+        });
+    }
+}
+
+/// Separators next to each other are one (3.8).
+#[test]
+#[ignore = "3.8 menus: separators next to each other are one, task 6"]
+fn repeated_separators_in_a_menu_like_3_8() {
+    let menu = [
+        "display-menu",
+        "-c",
+        "CLIENT",
+        "-x",
+        "3",
+        "-y",
+        "9",
+        "",
+        "first",
+        "a",
+        "",
+        "",
+        "",
+        "",
+        "second",
+        "b",
+        "",
+        "",
+    ];
+    like_3_8(Case {
+        steps: &[Open(&menu)],
+        ..PLAIN
+    });
+}
+
+#[test]
+fn a_long_item_in_a_menu_like_3_8() {
+    let menu = [
+        "display-menu",
+        "-c",
+        "CLIENT",
+        "-x",
+        "0",
+        "-y",
+        "9",
+        "an item with a name much too long for the forty columns",
+        "a",
+        "",
+        "short",
+        "b",
+        "",
+    ];
+    like_3_8(Case {
+        steps: &[Open(&menu)],
+        ..PLAIN
+    });
+}
+
+/// -C picks the item the menu starts at. It applies only without the
+/// mouse.
+#[test]
+fn a_starting_choice_like_3_8() {
+    for choice in ["0", "1", "3", "9"] {
+        let menu: Vec<&str> = ["display-menu", "-C", choice]
+            .into_iter()
+            .chain(MENU[1..].iter().copied())
+            .collect();
+        like_3_8(Case {
+            steps: &[Open(&menu)],
+            ..PLAIN
+        });
+    }
+}
+
+/// Twelve items, for the page keys.
+const LONG_MENU: &[&str] = &[
+    "display-menu",
+    "-c",
+    "CLIENT",
+    "-x",
+    "3",
+    "-y",
+    "0",
+    "one",
+    "",
+    "",
+    "two",
+    "",
+    "",
+    "three",
+    "",
+    "",
+    "-four",
+    "",
+    "",
+    "five",
+    "",
+    "",
+    "",
+    "six",
+    "",
+    "",
+    "seven",
+    "",
+    "",
+    "eight",
+    "",
+    "",
+    "nine",
+    "",
+    "",
+    "-ten",
+    "",
+    "",
+    "",
+];
+
+#[test]
+fn pages_of_a_menu_like_3_8() {
+    let long = |keys: &[&str]| {
+        like_3_8(Case {
+            steps: &[Resize(40, 20), Open(LONG_MENU), Keys(keys)],
+            ..PLAIN
+        })
+    };
+    long(&["NPage"]);
+    long(&["NPage", "NPage"]);
+    long(&["End", "PPage"]);
+    long(&["End", "C-b"]);
+    long(&["Down", "PPage"]);
+}
+
+/// A menu with every item disabled: moving must find nothing and stop.
+#[test]
+fn a_menu_without_an_item_to_choose_like_3_8() {
+    let menu = [
+        "display-menu",
+        "-c",
+        "CLIENT",
+        "-x",
+        "3",
+        "-y",
+        "9",
+        "-one",
+        "",
+        "",
+        "",
+        "-two",
+        "",
+        "",
+    ];
+    for key in ["Down", "Up", "Home", "End", "NPage", "PPage", "Enter"] {
+        like_3_8(Case {
+            steps: &[Open(&menu), Keys(&[key])],
+            ..PLAIN
+        });
+    }
+}
+
+#[test]
+#[ignore = "3.8 menus: one larger than the window is placed at its edge, task 6"]
+fn a_menu_larger_than_the_client_like_3_8() {
+    like_3_8(Case {
+        steps: &[Open(LONG_MENU)],
+        ..PLAIN
+    });
+}
+
+#[test]
+#[ignore = "3.8 menus: moved when the window shrinks, task 6"]
+fn a_menu_while_the_client_shrinks_like_3_8() {
+    like_3_8(Case {
+        steps: &[Open(MENU), Resize(20, 8)],
+        ..PLAIN
+    });
+}
+
+/// display-menu returns at once in 3.8, the menu stays with the window.
+#[test]
+#[ignore = "3.8 menus: the menu belongs to the window, task 6"]
+fn display_menu_returns_at_once_like_3_8() {
+    like_3_8(Case {
+        steps: &[Open(MENU)],
+        finished: true,
+        ..PLAIN
+    });
+}
+
+/// A menu belongs to its window in 3.8: a second client of the window
+/// sees it too, and one of another window does not.
+#[test]
+#[ignore = "3.8 menus: the menu belongs to the window, task 6"]
+fn a_menu_in_a_second_window_like_3_8() {
+    like_3_8(Case {
+        steps: &[
+            Open(MENU),
+            Run(&["new-window", "-d", "sleep 1000"]),
+            Run(&["select-window", "-t", ":1"]),
+        ],
+        ..PLAIN
+    });
+}
+
+// Popups.
+
+const POPUP: &[&str] = &[
+    "display-popup",
+    "-c",
+    "CLIENT",
+    "-x",
+    "4",
+    "-y",
+    "9",
+    "-w",
+    "24",
+    "-h",
+    "6",
+    "printf 'in the popup'; exec sleep 1000",
+];
+
+#[test]
+fn a_popup_like_3_8() {
+    like_3_8(Case {
+        steps: &[Open(POPUP)],
+        ..PLAIN
+    });
+}
+
+#[test]
+fn border_lines_of_a_popup_like_3_8() {
+    for lines in [
+        "single", "double", "heavy", "simple", "rounded", "padded", "none",
+    ] {
+        let popup = [
+            "display-popup",
+            "-b",
+            lines,
+            "-T",
+            "title",
+            "-c",
+            "CLIENT",
+            "-x",
+            "4",
+            "-y",
+            "9",
+            "-w",
+            "24",
+            "-h",
+            "6",
+            "printf 'in the popup'; exec sleep 1000",
+        ];
+        like_3_8(Case {
+            steps: &[Open(&popup)],
+            ..PLAIN
+        });
+    }
+}
+
+#[test]
+fn a_popup_without_a_border_like_3_8() {
+    let popup = [
+        "display-popup",
+        "-B",
+        "-c",
+        "CLIENT",
+        "-x",
+        "4",
+        "-y",
+        "9",
+        "-w",
+        "24",
+        "-h",
+        "6",
+        "printf 'in the popup'; exec sleep 1000",
+    ];
+    like_3_8(Case {
+        steps: &[Open(&popup)],
+        ..PLAIN
+    });
+}
+
+#[test]
+fn styles_of_a_popup_like_3_8() {
+    let popup = [
+        "display-popup",
+        "-s",
+        "fg=red,bg=white",
+        "-S",
+        "fg=green,bg=yellow",
+        "-c",
+        "CLIENT",
+        "-x",
+        "4",
+        "-y",
+        "9",
+        "-w",
+        "24",
+        "-h",
+        "6",
+        "printf 'in the popup'; exec sleep 1000",
+    ];
+    like_3_8(Case {
+        steps: &[Open(&popup)],
+        ..PLAIN
+    });
+}
+
+#[test]
+fn a_popup_in_the_middle_and_at_the_edges_like_3_8() {
+    for (x, y, w, h) in [
+        ("C", "C", "20", "5"),
+        ("30", "12", "20", "5"),
+        ("0", "0", "100%", "50%"),
+        ("C", "C", "50%", "50%"),
+    ] {
+        let popup = [
+            "display-popup",
+            "-c",
+            "CLIENT",
+            "-x",
+            x,
+            "-y",
+            y,
+            "-w",
+            w,
+            "-h",
+            h,
+            "printf 'in the popup'; exec sleep 1000",
+        ];
+        like_3_8(Case {
+            steps: &[Open(&popup)],
+            ..PLAIN
+        });
+    }
+}
+
+/// A popup's program gets the keys typed at the client.
+#[test]
+fn keys_into_a_popup_like_3_8() {
+    let popup = [
+        "display-popup",
+        "-c",
+        "CLIENT",
+        "-x",
+        "4",
+        "-y",
+        "9",
+        "-w",
+        "24",
+        "-h",
+        "6",
+        "exec cat",
+    ];
+    like_3_8(Case {
+        steps: &[Open(&popup), Keys(&["a", "b", "Enter", "c"])],
+        ..PLAIN
+    });
+}
+
+#[test]
+fn closing_a_popup_like_3_8() {
+    for key in ["Escape", "C-c"] {
+        let got = like_3_8(Case {
+            steps: &[Open(POPUP), Keys(&[key]), Pause(700)],
+            finished: true,
+            ..PLAIN
+        });
+        assert!(!got.screen.join("\n").contains("in the popup"), "{got:?}");
+    }
+    like_3_8(Case {
+        steps: &[Open(POPUP), Run(&["display-popup", "-C", "-c", "CLIENT"])],
+        finished: true,
+        ..PLAIN
+    });
+}
+
+/// -E closes a popup when its program exits, -EE only when it exits
+/// with 0.
+#[test]
+fn a_popup_that_closes_when_its_program_exits_like_3_8() {
+    for (flag, code) in [("-E", "0"), ("-E", "1"), ("-EE", "0"), ("-EE", "1")] {
+        let command = format!("printf done; sleep 0.3; exit {code}");
+        let popup = [
+            "display-popup",
+            flag,
+            "-c",
+            "CLIENT",
+            "-w",
+            "20",
+            "-h",
+            "5",
+            &command,
+        ];
+        like_3_8(Case {
+            steps: &[Open(&popup), Pause(600)],
+            finished: true,
+            ..PLAIN
+        });
+    }
+}
+
+/// A popup's program that has exited: a key closes the popup with -k
+/// (3.8), Escape always.
+#[test]
+fn a_finished_popup_and_a_key_like_3_8() {
+    let popup = [
+        "display-popup",
+        "-c",
+        "CLIENT",
+        "-w",
+        "20",
+        "-h",
+        "5",
+        "printf done",
+    ];
+    like_3_8(Case {
+        steps: &[Open(&popup), Pause(300), Keys(&["a"])],
+        finished: true,
+        ..PLAIN
+    });
+}
+
+#[test]
+#[ignore = "3.8 popups: display-popup -k, task 7"]
+fn display_popup_k_like_3_8() {
+    let popup = [
+        "display-popup",
+        "-k",
+        "-c",
+        "CLIENT",
+        "-w",
+        "20",
+        "-h",
+        "5",
+        "printf done",
+    ];
+    like_3_8(Case {
+        steps: &[Open(&popup), Pause(300), Keys(&["a"])],
+        finished: true,
+        ..PLAIN
+    });
+}
+
+/// display-popup while a popup is open changes that popup (3.8).
+#[test]
+#[ignore = "3.8 popups: display-popup changes an open popup, task 7"]
+fn display_popup_on_an_open_popup_like_3_8() {
+    like_3_8(Case {
+        steps: &[
+            Open(POPUP),
+            Run(&[
+                "display-popup",
+                "-c",
+                "CLIENT",
+                "-T",
+                "changed",
+                "-b",
+                "double",
+            ]),
+        ],
+        ..PLAIN
+    });
+}
+
+#[test]
+fn a_popup_while_the_client_shrinks_like_3_8() {
+    like_3_8(Case {
+        steps: &[Open(POPUP), Resize(20, 8)],
+        ..PLAIN
+    });
+    like_3_8(Case {
+        steps: &[Open(POPUP), Resize(20, 8), Resize(40, 12)],
+        ..PLAIN
+    });
+}
+
+/// A popup is moved by its border with the first button, and made
+/// larger by its corner with the third.
+#[test]
+#[ignore = "a fault of ours, fixed in the next commit"]
+fn dragging_a_popup_like_3_8() {
+    let mouse = &[&["set", "-g", "mouse", "on"][..]];
+    // The popup's top border is row 3 (from 0), its left border column
+    // 4, SGR reports count from 1. A drag starts when the first motion
+    // with the button held is on the border.
+    like_3_8(Case {
+        setup: mouse,
+        steps: &[
+            Open(POPUP),
+            Type("\x1b[<0;10;4M"),
+            Type("\x1b[<32;10;4M"),
+            Type("\x1b[<32;14;6M"),
+            Type("\x1b[<32;16;7M"),
+            Type("\x1b[<0;16;7m"),
+            Pause(700),
+        ],
+        ..PLAIN
+    });
+    like_3_8(Case {
+        setup: mouse,
+        steps: &[
+            Open(POPUP),
+            Type("\x1b[<2;28;9M"),
+            Type("\x1b[<34;28;9M"),
+            Type("\x1b[<34;32;10M"),
+            Type("\x1b[<34;34;11M"),
+            Type("\x1b[<2;34;11m"),
+            Pause(700),
+        ],
+        ..PLAIN
+    });
+}
+
+/// A pane that prints under a popup is drawn around it.
+#[test]
+fn a_pane_under_a_popup_like_3_8() {
+    like_3_8(Case {
+        pane: "printf 'the pane'; sleep 1; printf '\\033[H\\033[2Jline one\\nline two\\nline three'; exec sleep 1000",
+        steps: &[Open(POPUP), Pause(1500)],
+        ..PLAIN
+    });
+}
+
+// display-panes is a mode in 3.8 (window-panes.c), not an overlay,
+// so it cannot be compared here. The byte cases cover ours.

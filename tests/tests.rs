@@ -22,6 +22,7 @@ mod mouse;
 mod options;
 mod options_3_8;
 mod output_path;
+mod overlays;
 mod pane;
 mod parity;
 mod prompt;
