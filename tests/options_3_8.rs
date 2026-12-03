@@ -300,3 +300,42 @@ fn lowering_history_limit_drops_lines() {
     ok(&tmux, &["set", "-g", "history-limit", "10"]);
     assert_eq!(tmux.query("#{history_size}"), "10");
 }
+
+/// tmux run without a command runs default-client-command (3.8): its
+/// output, errors and exit status, against 3.8. The default is
+/// new-session, which the other tests use all the time.
+#[test]
+fn default_client_command_like_3_8() {
+    let outcome = |bin: &std::path::Path| {
+        let mut tmux = TmuxTestHarness::with_bin(bin);
+        tmux.new_session()
+            .args(["-d", "-s", "main", "sleep 1000"])
+            .run()
+            .assert_success();
+        let mut seen = vec![lines(&tmux, &["show", "-s", "default-client-command"]).join("|")];
+        for command in [
+            "display -p hello ; display -p there",
+            "bogus-command",
+            "new -d -s made",
+        ] {
+            let set = run(&tmux, &["set", "-s", "default-client-command", command]);
+            seen.push(format!("set {} {}", set.success(), set.stderr_str().trim()));
+            let r = run(&tmux, &[]);
+            seen.push(format!(
+                "ran {} [{}] [{}]",
+                r.success(),
+                r.stdout_str().trim(),
+                r.stderr_str().trim()
+            ));
+        }
+        seen.push(lines(&tmux, &["ls", "-F", "#{session_name}"]).join(" "));
+        seen
+    };
+    let want = outcome(std::path::Path::new("/usr/bin/tmux"));
+    assert_eq!(outcome(&harness::server_bin()), want);
+    assert!(
+        want.contains(&"ran true [hello\nthere] []".to_string()),
+        "{want:?}"
+    );
+    assert!(want.contains(&"made main".to_string()), "{want:?}");
+}

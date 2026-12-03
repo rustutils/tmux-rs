@@ -180,7 +180,7 @@ macro_rules! options_table_window_hook {
     };
 }
 
-pub static OPTIONS_TABLE: [options_table_entry; 224] = [
+pub static OPTIONS_TABLE: [options_table_entry; 225] = [
     options_table_entry {
         name: "backspace",
         type_: OptionType::Key,
@@ -253,6 +253,14 @@ pub static OPTIONS_TABLE: [options_table_entry; 224] = [
         choices: &OPTIONS_TABLE_CURSOR_STYLE_LIST,
         default_num: 0,
         text: Some("Style of the cursor."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "default-client-command",
+        type_: OptionType::Command,
+        scope: OPTIONS_TABLE_SERVER,
+        default_str: Some("new-session"),
+        text: Some("Default command to run when tmux is run without a command."),
         ..options_table_entry::const_default()
     },
     options_table_entry {

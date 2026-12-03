@@ -3339,6 +3339,25 @@ pub unsafe fn server_client_read_only(item: *mut cmdq_item, _data: *mut c_void) 
     }
 }
 
+/// Runs default-client-command for a client that was started without a
+/// command: its list goes into the queue after this item, unless the
+/// client is read-only and a command in it is not allowed for that.
+unsafe fn server_client_default_command(item: *mut cmdq_item, _data: *mut c_void) -> cmd_retval {
+    unsafe {
+        let c = cmdq_get_client(item);
+        let cmdlist = options_get_command(GLOBAL_OPTIONS, "default-client-command");
+        let new_item = if (*c).flags.intersects(client_flag::READONLY)
+            && !cmd_list_all_have(cmdlist.as_ptr(), cmd_flag::CMD_READONLY)
+        {
+            cmdq_get_callback!(server_client_read_only, null_mut()).as_ptr()
+        } else {
+            cmdq_get_command(cmdlist.as_ptr(), null_mut())
+        };
+        cmdq_insert_after(item, new_item);
+        cmd_retval::CMD_RETURN_NORMAL
+    }
+}
+
 /// Callback when command is done.
 pub unsafe fn server_client_command_done(item: *mut cmdq_item, _data: *mut c_void) -> cmd_retval {
     unsafe {
@@ -3395,9 +3414,13 @@ pub unsafe fn server_client_dispatch_command(c: *mut client, imsg: *mut imsg) ->
             argc = data.argc;
 
             if argc == 0 {
-                argc = 1;
-                argv = xcalloc1();
-                *argv = xstrdup(c!("new-session")).as_ptr();
+                // default-client-command, read when the item runs.
+                cmdq_append(c, cmdq_get_callback!(server_client_default_command, null_mut()).as_ptr());
+                cmdq_append(
+                    c,
+                    cmdq_get_callback!(server_client_command_done, null_mut()).as_ptr(),
+                );
+                return 0;
             }
 
             values = args_from_vector(argc, argv);

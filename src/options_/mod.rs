@@ -404,6 +404,23 @@ pub unsafe fn options_get_number_(oo: *const options, name: &str) -> i64 {
     }
 }
 
+/// A command option's list, as a new reference. Panics if the option is
+/// missing or not a command, as C's `options_get_command` asserts.
+///
+/// # Safety
+/// `oo` must be a valid options tree.
+pub unsafe fn options_get_command(oo: *const options, name: &str) -> CmdList {
+    unsafe {
+        let Some(o) = options_get_const(oo, name) else {
+            fatalx_!("missing option {name}");
+        };
+        match o.value().and_then(|v| v.as_command()) {
+            Some(cmds) if o.is_command() => cmds.clone(),
+            _ => fatalx_!("option {name} is not a command"),
+        }
+    }
+}
+
 /// A number option converted to `T`. Panics if missing, not a number or
 /// out of range for `T`.
 #[track_caller]

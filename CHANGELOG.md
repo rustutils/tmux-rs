@@ -4,6 +4,8 @@
 
 ### Compatibility with tmux 3.8
 
+- The `default-client-command` option (tmux 3.8): the commands tmux
+  runs when it is started without one, `new-session` by default.
 - The `focus-follows-mouse` option (tmux 3.8): with the mouse on,
   moving the mouse into a pane selects it.
 - The `initial-repeat-time` option (tmux 3.8): when it is not 0, a key

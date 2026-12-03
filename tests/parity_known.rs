@@ -153,7 +153,6 @@ pub const OPTIONS: &[(&str, &str)] = &[
     ("missing:-s dark-theme-red", "Track 3: themes"),
     ("missing:-s dark-theme-white", "Track 3: themes"),
     ("missing:-s dark-theme-yellow", "Track 3: themes"),
-    ("missing:-s default-client-command", "Track 3: new options"),
     ("missing:-s light-theme-black", "Track 3: themes"),
     ("missing:-s light-theme-blue", "Track 3: themes"),
     ("missing:-s light-theme-cyan", "Track 3: themes"),
