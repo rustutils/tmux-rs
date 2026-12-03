@@ -161,6 +161,8 @@
 
 ### Fixed
 
+- `new-session -x` and `-y` (and the default size) apply when another
+  client is attached elsewhere with `window-size latest`, as in tmux 3.8.
 - A double click that the click timer fires while the mouse is dragging
   no longer ends the drag, as in tmux 3.8.
 - A focus event from the terminal between the prefix and the next key no

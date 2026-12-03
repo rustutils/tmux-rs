@@ -393,3 +393,62 @@ fn window_size_latest_in_a_session_group_like_3_8() {
     assert_eq!(outcome(&harness::server_bin()), want);
     assert_eq!(want, ["60x19", "100x29", "60x19", "100x29"]);
 }
+
+/// new-session -d -x -y with another client attached (window-size
+/// latest, the default): the new session's window takes the given size
+/// (3.8, where a client attached elsewhere no longer counts).
+#[test]
+fn new_session_size_with_another_client_like_3_8() {
+    use harness::PtyClient;
+    let outcome = |bin: &std::path::Path| {
+        let mut h = TmuxTestHarness::with_bin(bin);
+        h.new_session()
+            .args(["-d", "-s", "a", "-x", "80", "-y", "24", "sleep 1000"])
+            .run()
+            .assert_success();
+        h.wait_ready(Duration::from_secs(5));
+        let (_client, _) = PtyClient::spawn_bin(
+            &h,
+            bin,
+            &["attach", "-t", "a"],
+            100,
+            30,
+            &[("TERM", "screen")],
+        );
+        std::thread::sleep(Duration::from_millis(500));
+        let mut seen = Vec::new();
+        for args in [
+            &[
+                "new-session",
+                "-d",
+                "-s",
+                "n",
+                "-x",
+                "120",
+                "-y",
+                "40",
+                "sleep 1000",
+            ][..],
+            &["new-session", "-d", "-s", "m", "sleep 1000"],
+        ] {
+            h.cmd().args(args).run().assert_success();
+            let name = args[3];
+            seen.push(
+                h.cmd()
+                    .args([
+                        "display",
+                        "-p",
+                        "-t",
+                        name,
+                        "#{session_name} #{window_width}x#{window_height}",
+                    ])
+                    .run()
+                    .stdout_trimmed(),
+            );
+        }
+        h.kill_server();
+        seen
+    };
+    let want = outcome(std::path::Path::new("/usr/bin/tmux"));
+    assert_eq!(outcome(&harness::server_bin()), want);
+}

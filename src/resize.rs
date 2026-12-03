@@ -310,20 +310,18 @@ pub unsafe fn clients_calculate_size(
     }
 }
 
+/// Whether `loop_` does not count for a new window's size: only clients
+/// whose session has the window, or that are in the given session when
+/// there is no window yet, count. For window-size latest too (3.8), so
+/// a client attached elsewhere does not size a new session.
 pub unsafe fn default_window_size_skip_client(
     loop_: *mut client,
-    type_: window_size_option,
+    _type: window_size_option,
     _current: bool,
     s: *mut session,
     w: *mut window,
 ) -> bool {
     unsafe {
-        // Latest checks separately, so do not check here. Otherwise only
-        // include clients where the session contains the window or where the
-        // session is the given session.
-        if type_ == window_size_option::WINDOW_SIZE_LATEST {
-            return false;
-        }
         if !w.is_null() && !session_has(client_get_session(loop_), &*w) {
             return true;
         }
