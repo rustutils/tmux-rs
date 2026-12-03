@@ -9,6 +9,12 @@
   the window's edge) and moves in when the window shrinks. `display-menu`
   returns at once, and `-x L` and `-y L` place a menu where the window's
   last one was. The panes of the window lose focus while it is open.
+- Menus take keys and the mouse as in tmux 3.8: moving the mouse with no
+  button held only highlights an item (a menu opened from another one no
+  longer closes when the mouse moves over it), an item's key matches
+  without the key's flags (a key from the keypad), and `C-[` closes the
+  menu. Separators next to each other are shown as one, and the menu
+  styles keep their attributes (bold, italics and so on).
 - A popup has no menu any more, as in tmux 3.8: the right mouse button on
   its top or left border, or outside it, does nothing. The menu offered
   Close, Paste, Fill Space, Centre and To Horizontal or Vertical Pane.

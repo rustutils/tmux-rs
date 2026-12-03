@@ -396,7 +396,6 @@ fn closing_a_menu_like_3_8() {
 }
 
 #[test]
-#[ignore = "3.8 menus: a move with no button held only highlights, task 6"]
 fn a_menu_with_the_mouse_like_3_8() {
     let mouse = |more: &[Step<'_>]| {
         let all = steps(&[Open(MENU_MOUSE)], more);
@@ -571,6 +570,33 @@ fn styles_of_a_menu_like_3_8() {
     });
 }
 
+/// The menu options keep their attributes in 3.8, where 3.5a dropped
+/// them.
+#[test]
+fn attributes_in_the_menu_styles_like_3_8() {
+    let o = like_3_8(Case {
+        setup: &[
+            &["set", "-g", "menu-style", "fg=red,bg=white,bold"],
+            &[
+                "set",
+                "-g",
+                "menu-selected-style",
+                "fg=white,bg=red,underscore",
+            ],
+            &[
+                "set",
+                "-g",
+                "menu-border-style",
+                "fg=green,bg=white,italics",
+            ],
+        ],
+        steps: &[Open(MENU), Keys(&["Down"])],
+        ..PLAIN
+    });
+    // The setup took: something is bold.
+    assert!(o.screen.iter().any(|l| l.contains(";1m")), "{:?}", o.screen);
+}
+
 #[test]
 fn a_menu_at_the_edges_like_3_8() {
     for (x, y) in [("35", "12"), ("0", "0"), ("100", "100")] {
@@ -600,7 +626,6 @@ fn a_menu_at_the_edges_like_3_8() {
 
 /// Separators next to each other are one (3.8).
 #[test]
-#[ignore = "3.8 menus: separators next to each other are one, task 6"]
 fn repeated_separators_in_a_menu_like_3_8() {
     let menu = [
         "display-menu",

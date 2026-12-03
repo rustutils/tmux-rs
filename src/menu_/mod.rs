@@ -239,7 +239,6 @@ unsafe fn menu_apply_style(
                 (*gc).bg = (*sytmp).gc.bg;
             }
         }
-        (*gc).attr = GridAttr::empty();
     }
 }
 

@@ -69,9 +69,10 @@ impl Menu {
         }
     }
 
-    /// Adds a separator line, unless the menu has no item yet.
+    /// Adds a separator line, unless the menu has no item yet or ends
+    /// with a separator (3.8).
     pub fn add_line(&mut self) {
-        if !self.items.is_empty() {
+        if self.items.last().is_some_and(|item| !item.name.is_empty()) {
             self.items.push(MenuItem::default());
         }
     }
@@ -241,8 +242,9 @@ impl MenuState {
             return self.mouse(mouse);
         }
 
+        // Keys are compared without their modifier flags (3.8).
         for (i, item) in self.menu.items.iter().enumerate() {
-            if item.enabled() && key == item.key {
+            if item.enabled() && key & !KEYC_MASK_FLAGS == item.key & !KEYC_MASK_FLAGS {
                 self.choice = Some(i);
                 return self.chosen();
             }
@@ -261,6 +263,7 @@ impl MenuState {
         const RETURN: key_code = b'\r' as key_code;
         const CTRL_B: key_code = b'b' as key_code | KEYC_CTRL;
         const CTRL_C: key_code = b'c' as key_code | KEYC_CTRL;
+        const CTRL_LBRACKET: key_code = b'[' as key_code | KEYC_CTRL;
         const CTRL_F: key_code = b'f' as key_code | KEYC_CTRL;
         const CTRL_G: key_code = b'g' as key_code | KEYC_CTRL;
         const G: key_code = b'g' as key_code;
@@ -306,7 +309,7 @@ impl MenuState {
                 MenuAction::Redraw
             }
             RETURN => self.chosen(),
-            ESCAPE | CTRL_C | CTRL_G | Q => MenuAction::Close,
+            ESCAPE | CTRL_LBRACKET | CTRL_C | CTRL_G | Q => MenuAction::Close,
             // C-f is taken and does nothing, as is any other key.
             CTRL_F => MenuAction::Stay,
             _ => MenuAction::Stay,
@@ -410,9 +413,12 @@ impl MenuState {
     /// Handles a mouse event: a release over an item chooses it (with
     /// `MENU_STAYOPEN` a press), a release outside closes the menu (with
     /// `MENU_STAYOPEN` a press), anything else over an item moves the
-    /// choice there.
+    /// choice there. A move with no button held reports as a release
+    /// and only moves the choice (3.8), so a menu opened without a
+    /// button down does not go away when the mouse moves over it.
     fn mouse(&mut self, m: MenuMouse) -> MenuAction {
         let stay_open = self.flags.intersects(menu_flags::MENU_STAYOPEN);
+        let release = MOUSE_RELEASE(m.b) && !MOUSE_DRAG(m.b);
         if self.flags.intersects(menu_flags::MENU_NOMOUSE) {
             if MOUSE_BUTTONS(m.b) != MOUSE_BUTTON_1 {
                 return MenuAction::Close;
@@ -422,7 +428,7 @@ impl MenuState {
         let n = self.menu.items.len() as u32;
         if m.x < self.px || m.x > self.px + 4 + self.menu.width || m.y < self.py + 1 || m.y > self.py + n {
             if !stay_open {
-                if MOUSE_RELEASE(m.b) {
+                if release {
                     return MenuAction::Close;
                 }
             } else if !MOUSE_RELEASE(m.b) && !MOUSE_WHEEL(m.b) && !MOUSE_DRAG(m.b) {
@@ -434,7 +440,7 @@ impl MenuState {
             return MenuAction::Stay;
         }
         if !stay_open {
-            if MOUSE_RELEASE(m.b) {
+            if release {
                 return self.chosen();
             }
         } else if !MOUSE_WHEEL(m.b) && !MOUSE_DRAG(m.b) {
@@ -469,6 +475,7 @@ impl MenuState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{KEYC_IMPLIED_META, KEYC_KEYPAD, KEYC_META};
 
     const MOUSE: key_code = keyc::KEYC_MOUSE as key_code;
     const UP: key_code = keyc::KEYC_UP as key_code;
@@ -520,6 +527,33 @@ mod tests {
         let names: Vec<_> = m.items.iter().map(|i| i.name.as_str()).collect();
         assert_eq!(names, ["one", "", "two"]);
         assert_eq!(m.size(), (9, 5));
+    }
+
+    #[test]
+    fn separators_next_to_each_other_are_one() {
+        let m = menu(&["one", "", "", "", "-two", "", "", "three", "", ""]);
+        let names: Vec<_> = m.items.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["one", "", "-two", "", "three", ""]);
+    }
+
+    #[test]
+    fn keys_are_compared_without_their_flags() {
+        let mut st = open(&["one", "two"], menu_flags::empty());
+        assert_eq!(key(&mut st, b't' as key_code | KEYC_KEYPAD), MenuAction::Choose(1));
+        // An item's key with a flag is chosen by the key without it.
+        let mut m = menu(&["one"]);
+        m.items[0].key |= KEYC_IMPLIED_META;
+        let mut st = MenuState::new(m, menu_flags::empty(), 3, 2, 80, 24);
+        assert_eq!(key(&mut st, b'o' as key_code), MenuAction::Choose(0));
+        // A modifier is part of the key.
+        let mut st = open(&["one"], menu_flags::empty());
+        assert_eq!(key(&mut st, b'o' as key_code | KEYC_META), MenuAction::Stay);
+    }
+
+    #[test]
+    fn ctrl_left_bracket_closes() {
+        let mut st = open(&["one"], menu_flags::empty());
+        assert_eq!(key(&mut st, b'[' as key_code | KEYC_CTRL), MenuAction::Close);
     }
 
     #[test]
@@ -674,6 +708,16 @@ mod tests {
         // A release on the separator after a drag there closes.
         mouse(&mut st, 5, 4, PRESS | DRAG);
         assert_eq!(mouse(&mut st, 5, 4, RELEASE), MenuAction::Close);
+    }
+
+    #[test]
+    fn a_move_with_no_button_held_only_highlights() {
+        let mut st = open(&["one", "", "three"], menu_flags::empty());
+        assert_eq!(mouse(&mut st, 5, 5, RELEASE | DRAG), MenuAction::Redraw);
+        assert_eq!(st.choice, Some(2));
+        assert_eq!(mouse(&mut st, 40, 3, RELEASE | DRAG), MenuAction::Redraw);
+        assert_eq!(st.choice, None);
+        assert_eq!(mouse(&mut st, 40, 3, RELEASE | DRAG), MenuAction::Stay);
     }
 
     #[test]
