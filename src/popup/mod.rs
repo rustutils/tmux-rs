@@ -23,7 +23,7 @@ use geometry::{Border, DragOutcome, Dragging, PopupGeometry};
 
 bitflags::bitflags! {
     #[repr(transparent)]
-    #[derive(Copy, Clone, Eq, PartialEq)]
+    #[derive(Copy, Clone, Default, Eq, PartialEq)]
     pub struct popup_flag : i32 {
         const POPUP_CLOSEEXIT = 0x1;
         const POPUP_CLOSEEXITZERO = 0x2;
@@ -480,6 +480,88 @@ pub unsafe fn popup_job_complete_cb(job: JobId) {
         {
             server_client_clear_overlay((*pd).c);
         }
+    }
+}
+
+/// Whether client `c` has a popup open (`popup_present`).
+///
+/// # Safety
+/// `c` must be a valid client.
+pub unsafe fn popup_present(c: *mut client) -> bool {
+    unsafe { matches!((*c).overlay, Some(ClientOverlay::Popup(_))) }
+}
+
+/// Changes the popup open on client `c` (`popup_modify`, display-popup
+/// on an open popup in 3.8): the title, the styles and the border lines
+/// where given, and the flags if Some. A border that comes or goes
+/// changes the size of the screen and the program inside.
+///
+/// # Safety
+/// `c` must be a valid client with a popup open, the strings valid or
+/// null.
+pub unsafe fn popup_modify(
+    c: *mut client,
+    title: *const u8,
+    style: *const u8,
+    border_style: *const u8,
+    lines: box_lines,
+    flags: Option<popup_flag>,
+) {
+    unsafe {
+        let Some(ClientOverlay::Popup(pd)) = (*c).overlay else {
+            debug_assert!(false, "popup_modify without a popup");
+            return;
+        };
+        let pd = pd.as_ptr();
+
+        if !title.is_null() {
+            free_((*pd).title);
+            (*pd).title = xstrdup(title).as_ptr();
+        }
+        // Applied now as C does, and again at the next draw.
+        let apply = |gc: *mut GridCell, style: *const u8| {
+            let mut sytmp = MaybeUninit::<style>::uninit();
+            let sytmp = sytmp.as_mut_ptr();
+            style_set(sytmp, gc);
+            if style_parse(sytmp, gc, style) == 0 {
+                (*gc).fg = (*sytmp).gc.fg;
+                (*gc).bg = (*sytmp).gc.bg;
+            }
+        };
+        if !border_style.is_null() {
+            (*pd).border_style = Some(CStr::from_ptr(border_style.cast()).to_owned());
+            apply(&raw mut (*pd).border_cell, border_style);
+        }
+        if !style.is_null() {
+            (*pd).style = Some(CStr::from_ptr(style.cast()).to_owned());
+            apply(&raw mut (*pd).defaults, style);
+        }
+        if lines != box_lines::BOX_LINES_DEFAULT {
+            let (sx, sy) = ((*pd).geo.sx, (*pd).geo.sy);
+            let inside = if lines == box_lines::BOX_LINES_NONE && (*pd).border_lines != lines {
+                Some((sx, sy))
+            } else if (*pd).border_lines == box_lines::BOX_LINES_NONE && (*pd).border_lines != lines {
+                // C subtracts without a check, a popup this small cannot
+                // have a border.
+                (sx > 2 && sy > 2).then(|| (sx - 2, sy - 2))
+            } else {
+                None
+            };
+            if let Some((jx, jy)) = inside {
+                screen_resize(&raw mut (*pd).s, jx, jy, 1);
+                if let Some(job) = (*pd).job {
+                    job_resize(job, jx, jy);
+                }
+            }
+            (*pd).border_lines = lines;
+            (*pd).geo.border = lines != box_lines::BOX_LINES_NONE;
+            tty_resize(&raw mut (*c).tty);
+        }
+        if let Some(flags) = flags {
+            (*pd).flags = flags;
+        }
+
+        server_redraw_client(c);
     }
 }
 

@@ -19,6 +19,9 @@
   time it is drawn, so a change shows while it is open, and its program
   starts with the global `cursor-style` and `cursor-colour`, as in
   tmux 3.8.
+- `display-popup` on a client with a popup open changes that popup: its
+  title, border lines, styles and, with `-E`, `-k` or `-N`, its flags,
+  as in tmux 3.8. It does nothing for a control client.
 - `display-popup -k` (tmux 3.8): any key closes the popup once its
   program has exited.
 - A drag that starts inside a popup no longer moves the popup when it

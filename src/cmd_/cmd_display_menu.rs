@@ -37,8 +37,8 @@ pub static CMD_DISPLAY_POPUP_ENTRY: cmd_entry = cmd_entry {
     name: "display-popup",
     alias: Some("popup"),
 
-    args: args_parse::new("Bb:Cc:d:e:Eh:ks:S:t:T:w:x:y:", 0, -1, None),
-    usage: "[-BCEk] [-b border-lines] [-c target-client] [-d start-directory] [-e environment] [-h height] [-s style] [-S border-style] [-t target-pane][-T title] [-w width] [-x position] [-y position] [shell-command]",
+    args: args_parse::new("Bb:Cc:d:e:Eh:kNs:S:t:T:w:x:y:", 0, -1, None),
+    usage: "[-BCEkN] [-b border-lines] [-c target-client] [-d start-directory] [-e environment] [-h height] [-s style] [-S border-style] [-t target-pane] [-T title] [-w width] [-x position] [-y position] [shell-command [argument ...]]",
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::CMD_AFTERHOOK.union(cmd_flag::CMD_CLIENT_CFLAG),
@@ -572,6 +572,8 @@ unsafe fn cmd_display_menu_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_re
     }
 }
 
+/// display-popup: opens a popup with a program on the target client, or
+/// changes the popup open there (3.8).
 unsafe fn cmd_display_popup_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
     unsafe {
         let args = cmd_get_args(self_);
@@ -581,55 +583,99 @@ unsafe fn cmd_display_popup_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
         let tty = &raw mut (*tc).tty;
         let style = args_get(args, b's');
         let border_style = args_get(args, b'S');
+        let modify = popup_present(tc);
         let mut argc = 0;
+        let mut argv = null_mut();
         let mut lines = box_lines::BOX_LINES_DEFAULT as i32;
-        let mut px = 0;
-        let mut py = 0;
+        let (mut px, mut py, mut w, mut h) = (0, 0, 0, 0);
         let count = args_count(args);
         let mut env: Option<Environ> = None;
+        let mut cwd = null_mut();
+        let mut shellcmd = null();
         let o = (*winlink_window((*s).curw_id())).options;
 
         if args_has(args, 'C') {
             server_client_clear_overlay(tc);
             return cmd_retval::CMD_RETURN_NORMAL;
         }
-        if (*tc).overlay.is_some() {
+        if (*tc).flags.intersects(client_flag::CONTROL) {
+            return cmd_retval::CMD_RETURN_NORMAL;
+        }
+        if !modify && (*tc).overlay.is_some() {
             return cmd_retval::CMD_RETURN_NORMAL;
         }
 
-        let mut h: u32 = (*tty).state.sy / 2;
-        if args_has(args, 'h') {
-            h = match args_percentage(args, b'h', 1, (*tty).state.sy as i64, (*tty).state.sy as i64) {
-                Ok(v) => v as u32,
-                Err(cause) => {
-                    cmdq_error!(item, "height {}", cause);
-                    return cmd_retval::CMD_RETURN_ERROR;
-                }
+        if !modify {
+            h = (*tty).state.sy / 2;
+            if args_has(args, 'h') {
+                h = match args_percentage(args, b'h', 1, (*tty).state.sy as i64, (*tty).state.sy as i64) {
+                    Ok(v) => v as u32,
+                    Err(cause) => {
+                        cmdq_error!(item, "height {}", cause);
+                        return cmd_retval::CMD_RETURN_ERROR;
+                    }
+                };
+            }
+
+            w = (*tty).state.sx / 2;
+            if args_has(args, 'w') {
+                w = match args_percentage(args, b'w', 1, (*tty).state.sx as i64, (*tty).state.sx as i64) {
+                    Ok(v) => v as u32,
+                    Err(cause) => {
+                        cmdq_error!(item, "width {}", cause);
+                        return cmd_retval::CMD_RETURN_ERROR;
+                    }
+                };
+            }
+
+            w = w.min((*tty).state.sx);
+            h = h.min((*tty).state.sy);
+            if cmd_display_menu_get_position(tc, item, args, &raw mut px, &raw mut py, w, h) == 0 {
+                return cmd_retval::CMD_RETURN_NORMAL;
+            }
+
+            let value = args_get(args, b'd');
+            cwd = if !value.is_null() {
+                format_single_from_target(item, value)
+            } else {
+                let p = server_client_get_cwd(tc, s);
+                let pc = std::ffi::CString::new(p.to_string_lossy().as_bytes()).unwrap_or_default();
+                xstrdup(pc.as_ptr().cast()).as_ptr()
             };
-        }
-
-        let mut w = (*tty).state.sx / 2;
-        if args_has(args, 'w') {
-            w = match args_percentage(args, b'w', 1, (*tty).state.sx as i64, (*tty).state.sx as i64) {
-                Ok(v) => v as u32,
-                Err(cause) => {
-                    cmdq_error!(item, "width {}", cause);
-                    return cmd_retval::CMD_RETURN_ERROR;
+            if count == 0 {
+                shellcmd = options_get_string_((*s).options, "default-command");
+            } else if count == 1 {
+                shellcmd = args_string(args, 0);
+            }
+            if count <= 1 && (shellcmd.is_null() || *shellcmd == b'\0') {
+                shellcmd = null_mut();
+                let mut shell = options_get_string_((*s).options, "default-shell");
+                if !checkshell_(shell) {
+                    shell = _PATH_BSHELL;
                 }
-            };
+                cmd_append_argv(&raw mut argc, &raw mut argv, shell);
+            } else {
+                args_to_vector(args, &raw mut argc, &raw mut argv);
+            }
+
+            if args_has(args, 'e') {
+                let mut e = Environ::new();
+                for av in args_flag_values(args, b'e') {
+                    if let args_value::String { string } = av {
+                        e.put(string.as_bytes(), EnvironFlags::empty());
+                    }
+                }
+                env = Some(e);
+            }
         }
 
-        if w > (*tty).state.sx {
-            w = (*tty).state.sx;
-        }
-        if h > (*tty).state.sy {
-            h = (*tty).state.sy;
-        }
-        if cmd_display_menu_get_position(tc, item, args, &raw mut px, &raw mut py, w, h) == 0 {
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
+        let free_all = |argc, argv, cwd, title| {
+            cmd_free_argv(argc, argv);
+            free_(cwd);
+            free_(title);
+        };
 
-        let mut value = args_get(args, b'b');
+        let value = args_get(args, b'b');
         if args_has(args, 'B') {
             lines = box_lines::BOX_LINES_NONE as i32;
         } else if !value.is_null() {
@@ -638,68 +684,40 @@ unsafe fn cmd_display_popup_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
                 Ok(ok) => ok,
                 Err(cause) => {
                     cmdq_error!(item, "popup-border-lines {}", cause.to_str().unwrap());
+                    free_all(argc, argv, cwd, null_mut::<u8>());
                     return cmd_retval::CMD_RETURN_ERROR;
                 }
             };
         }
+        let lines = box_lines::try_from(lines).unwrap();
 
-        value = args_get(args, b'd');
-        let cwd = if !value.is_null() {
-            format_single_from_target(item, value)
-        } else {
-            {
-                let p = server_client_get_cwd(tc, s);
-                let pc = std::ffi::CString::new(p.to_string_lossy().as_bytes()).unwrap_or_default();
-                xstrdup(pc.as_ptr().cast()).as_ptr()
-            }
-        };
-        let mut shellcmd = null();
-        if count == 0 {
-            shellcmd = options_get_string_((*s).options, "default-command");
-        } else if count == 1 {
-            shellcmd = args_string(args, 0);
-        }
-
-        let mut argv = null_mut();
-
-        if count <= 1 && (shellcmd.is_null() || *shellcmd == b'\0') {
-            shellcmd = null_mut();
-            let mut shell = options_get_string_((*s).options, "default-shell");
-            if !checkshell_(shell) {
-                shell = _PATH_BSHELL;
-            }
-            cmd_append_argv(&raw mut argc, &raw mut argv, shell);
-        } else {
-            args_to_vector(args, &raw mut argc, &raw mut argv);
-        }
-
-        if args_has(args, 'e') {
-            let mut e = Environ::new();
-            for av in args_flag_values(args, b'e') {
-                if let args_value::String { string } = av {
-                    e.put(string.as_bytes(), EnvironFlags::empty());
-                }
-            }
-            env = Some(e);
-        }
-
+        // Without -T an open popup's title is cleared, as in 3.8.
         let title = if args_has(args, 'T') {
             format_single_from_target(item, args_get(args, b'T'))
         } else {
             xstrdup_(c"").as_ptr()
         };
-        let mut flags = popup_flag::empty();
+
+        // A new popup starts with no flags, an open one keeps its own
+        // unless -N or a flag is given.
+        let mut flags = (args_has(args, 'N') || !modify).then(popup_flag::empty);
         if args_has_count(args, b'E') > 1 {
-            flags |= popup_flag::POPUP_CLOSEEXITZERO;
+            flags = Some(flags.unwrap_or_default() | popup_flag::POPUP_CLOSEEXITZERO);
         } else if args_has(args, 'E') {
-            flags |= popup_flag::POPUP_CLOSEEXIT;
+            flags = Some(flags.unwrap_or_default() | popup_flag::POPUP_CLOSEEXIT);
         }
         if args_has(args, 'k') {
-            flags |= popup_flag::POPUP_CLOSEANYKEY;
+            flags = Some(flags.unwrap_or_default() | popup_flag::POPUP_CLOSEANYKEY);
         }
-        if popup_display(
-            flags,
-            box_lines::try_from(lines).unwrap(),
+
+        if modify {
+            popup_modify(tc, title, style, border_style, lines, flags);
+            free_all(argc, argv, cwd, title);
+            return cmd_retval::CMD_RETURN_NORMAL;
+        }
+        let failed = popup_display(
+            flags.unwrap_or_default(),
+            lines,
             item,
             px,
             py,
@@ -717,17 +735,11 @@ unsafe fn cmd_display_popup_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
             border_style,
             None,
             null_mut(),
-        ) != 0
-        {
-            cmd_free_argv(argc, argv);
-            free_(cwd);
-            free_(title);
+        ) != 0;
+        free_all(argc, argv, cwd, title);
+        if failed {
             return cmd_retval::CMD_RETURN_NORMAL;
         }
-        free_(cwd);
-        free_(title);
-        cmd_free_argv(argc, argv);
-
         cmd_retval::CMD_RETURN_WAIT
     }
 }

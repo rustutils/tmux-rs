@@ -1171,25 +1171,61 @@ fn display_popup_k_like_3_8() {
     assert_eq!(o.finished, [false]);
 }
 
-/// display-popup while a popup is open changes that popup (3.8).
+/// display-popup while a popup is open changes that popup (3.8): the
+/// title (cleared without -T), the border lines, the styles and the
+/// flags. It returns at once.
 #[test]
-#[ignore = "3.8 popups: display-popup changes an open popup, task 7"]
 fn display_popup_on_an_open_popup_like_3_8() {
-    like_3_8(Case {
+    let change = |args: &'static [&'static str]| {
+        like_3_8(Case {
+            steps: &[Open(POPUP), Run(args)],
+            ..PLAIN
+        })
+    };
+    let o = change(&[
+        "display-popup",
+        "-c",
+        "CLIENT",
+        "-T",
+        "changed",
+        "-b",
+        "double",
+    ]);
+    assert!(
+        o.screen
+            .iter()
+            .any(|l| l.contains("changed") && l.contains('═')),
+        "{:?}",
+        o.screen
+    );
+    // The border goes, the program gets the whole popup.
+    let o = change(&["display-popup", "-c", "CLIENT", "-B"]);
+    assert!(!o.screen.iter().any(|l| l.contains('│')), "{:?}", o.screen);
+    change(&[
+        "display-popup",
+        "-c",
+        "CLIENT",
+        "-s",
+        "bg=green",
+        "-S",
+        "fg=red",
+    ]);
+    // -E on an open popup whose program then exits closes it.
+    let popup: Vec<&str> = POPUP[..POPUP.len() - 1]
+        .iter()
+        .copied()
+        .chain(["sleep 1"])
+        .collect();
+    let o = like_3_8(Case {
         steps: &[
-            Open(POPUP),
-            Run(&[
-                "display-popup",
-                "-c",
-                "CLIENT",
-                "-T",
-                "changed",
-                "-b",
-                "double",
-            ]),
+            Open(&popup),
+            Run(&["display-popup", "-c", "CLIENT", "-E"]),
+            Pause(1500),
         ],
+        finished: true,
         ..PLAIN
     });
+    assert_eq!(o.finished, [true]);
 }
 
 #[test]
