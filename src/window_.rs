@@ -2547,14 +2547,25 @@ pub unsafe fn window_pane_update_used_data(
     }
 }
 
+/// Sets the pane screen's cursor colour and style from the pane's
+/// options.
 pub unsafe fn window_pane_default_cursor(wp: *mut window_pane) {
     unsafe {
-        let s = (*wp).screen;
+        screen_set_default_cursor((*wp).screen, (*wp).options);
+    }
+}
 
-        let c: i32 = options_get_number___::<i32>(&*(*wp).options, "cursor-colour");
-        (*s).default_ccolour = c;
+/// Sets the cursor colour and style that screen `s` starts with and goes
+/// back to, from cursor-colour and cursor-style in `oo`
+/// (`screen_set_default_cursor`).
+///
+/// # Safety
+/// `s` must be a valid screen and `oo` valid options.
+pub unsafe fn screen_set_default_cursor(s: *mut screen, oo: *mut options) {
+    unsafe {
+        (*s).default_ccolour = options_get_number___::<i32>(&*oo, "cursor-colour");
 
-        let c: i32 = options_get_number___::<i32>(&*(*wp).options, "cursor-style");
+        let c: i32 = options_get_number___::<i32>(&*oo, "cursor-style");
         (*s).default_mode = mode_flag::empty();
         screen_set_cursor_style(
             c as u32,

@@ -42,6 +42,11 @@ pub struct popup_data {
     pub flags: popup_flag,
     pub title: *mut u8,
 
+    /// The styles given to display-popup, applied over popup-style and
+    /// popup-border-style at every draw (3.8).
+    pub style: Option<CString>,
+    pub border_style: Option<CString>,
+
     pub border_cell: GridCell,
     pub border_lines: box_lines,
 
@@ -125,6 +130,62 @@ pub unsafe fn popup_check_cb(pd: *mut popup_data, px: u32, py: u32, nx: u32, r: 
     }
 }
 
+/// Applies `option` of `o` expanded with `ft` to `gc` and the colours of
+/// `style` over it, without attributes.
+///
+/// # Safety
+/// `gc` must be valid, `o` and `ft` valid options and format tree.
+unsafe fn popup_apply_style(
+    gc: *mut GridCell,
+    o: *mut options,
+    option: &CStr,
+    ft: *mut format_tree,
+    style: Option<&CStr>,
+) {
+    unsafe {
+        *gc = GRID_DEFAULT_CELL;
+        style_apply(gc, o, option.as_ptr().cast(), ft);
+        if let Some(style) = style {
+            let mut sytmp = MaybeUninit::<style>::uninit();
+            let sytmp = sytmp.as_mut_ptr();
+            style_set(sytmp, &raw const GRID_DEFAULT_CELL);
+            if style_parse(sytmp, gc, style.as_ptr().cast()) == 0 {
+                (*gc).fg = (*sytmp).gc.fg;
+                (*gc).bg = (*sytmp).gc.bg;
+            }
+        }
+        (*gc).attr = GridAttr::empty();
+    }
+}
+
+/// Looks at the popup's styles again, from the options of the client's
+/// current window expanded for the client (`popup_reapply_styles`).
+///
+/// # Safety
+/// `pd` must be a valid popup.
+unsafe fn popup_reapply_styles(pd: *mut popup_data) {
+    unsafe {
+        let c = (*pd).c;
+        let s = client_get_session(c);
+        if s.is_null() {
+            return;
+        }
+        let o = (*winlink_window((*s).curw_id())).options;
+        let ft = format_create_defaults(null_mut(), c, s, (*s).curw_id(), null_mut());
+
+        popup_apply_style(&raw mut (*pd).defaults, o, c"popup-style", ft, (*pd).style.as_deref());
+        popup_apply_style(
+            &raw mut (*pd).border_cell,
+            o,
+            c"popup-border-style",
+            ft,
+            (*pd).border_style.as_deref(),
+        );
+
+        format_free(ft);
+    }
+}
+
 /// Draws the popup on client `c` (`popup_draw_cb`). Nothing lies over
 /// it, so it is drawn whole.
 ///
@@ -139,6 +200,7 @@ pub unsafe fn popup_draw_cb(c: *mut client, pd: *mut popup_data) {
         let mut defaults = MaybeUninit::<GridCell>::uninit();
         let defaults = defaults.as_mut_ptr();
 
+        popup_reapply_styles(pd);
         screen_init(s.as_mut_ptr(), sx, sy, 0);
         screen_write_start(ctx.as_mut_ptr(), s.as_mut_ptr());
         screen_write_clearscreen(ctx.as_mut_ptr(), 8);
@@ -235,6 +297,8 @@ unsafe fn popup_free(pd: *mut popup_data) {
         colour_palette_free(Some(&mut (*pd).palette));
 
         free_((*pd).title);
+        (*pd).style = None;
+        (*pd).border_style = None;
         free_(pd);
     }
 }
@@ -477,6 +541,9 @@ pub unsafe fn popup_display(
         if !title.is_null() {
             (*pd).title = xstrdup(title).as_ptr();
         }
+        let copy = |s: *const u8| (!s.is_null()).then(|| CStr::from_ptr(s.cast()).to_owned());
+        std::ptr::write(&raw mut (*pd).style, copy(style));
+        std::ptr::write(&raw mut (*pd).border_style, copy(border_style));
 
         (*pd).c = c;
         (*(*pd).c).references += 1;
@@ -505,6 +572,7 @@ pub unsafe fn popup_display(
         (*pd).border_cell.attr = GridAttr::empty();
 
         screen_init(&raw mut (*pd).s, jx, jy, 0);
+        screen_set_default_cursor(&raw mut (*pd).s, GLOBAL_W_OPTIONS);
         // Use ptr::write to avoid dropping the zeroed colour_palette
         // (Option<Box<[i32]>> fields are safe when zeroed, but be explicit).
         std::ptr::write(&raw mut (*pd).palette, colour_palette_init());

@@ -253,7 +253,7 @@ fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
             "-p",
             "-t",
             "one",
-            "#{cursor_x},#{cursor_y},#{cursor_flag}",
+            "#{cursor_x},#{cursor_y},#{cursor_flag},#{cursor_shape}",
         ])
         .run()
         .stdout_trimmed();
@@ -1320,6 +1320,34 @@ fn a_drag_onto_the_border_to_a_program_like_3_8() {
             );
         }
     }
+}
+
+/// The popup's styles are looked at again at every draw (3.8): an
+/// option changed while it is open shows at the next redraw.
+#[test]
+fn a_popup_style_changed_while_open_like_3_8() {
+    let o = like_3_8(Case {
+        steps: &[
+            Open(POPUP),
+            Run(&["set", "-g", "popup-style", "fg=red,bg=green"]),
+            Run(&["set", "-g", "popup-border-style", "fg=yellow"]),
+            Run(&["refresh-client", "-t", "CLIENT"]),
+        ],
+        ..PLAIN
+    });
+    assert!(o.screen.iter().any(|l| l.contains("42m")), "{:?}", o.screen);
+}
+
+/// The program in a popup starts with the cursor style of the global
+/// window options (3.8).
+#[test]
+fn the_cursor_style_in_a_popup_like_3_8() {
+    let o = like_3_8(Case {
+        setup: &[&["set", "-g", "cursor-style", "bar"]],
+        steps: &[Open(POPUP)],
+        ..PLAIN
+    });
+    assert!(o.cursor.ends_with("bar"), "{}", o.cursor);
 }
 
 /// A pane that prints under a popup is drawn around it.

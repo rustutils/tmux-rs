@@ -15,6 +15,10 @@
   without the key's flags (a key from the keypad), and `C-[` closes the
   menu. Separators next to each other are shown as one, and the menu
   styles keep their attributes (bold, italics and so on).
+- A popup looks at `popup-style` and `popup-border-style` again each
+  time it is drawn, so a change shows while it is open, and its program
+  starts with the global `cursor-style` and `cursor-colour`, as in
+  tmux 3.8.
 - `display-popup -k` (tmux 3.8): any key closes the popup once its
   program has exited.
 - A drag that starts inside a popup no longer moves the popup when it
