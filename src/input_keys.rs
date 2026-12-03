@@ -13,8 +13,8 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::collections::BTreeMap;
 
+use crate::options_::{option_id, options_get_number_id};
 use crate::*;
-use crate::options_::options_get_number_;
 
 // Entry in the key tree.
 pub struct input_key_entry {
@@ -265,7 +265,7 @@ pub unsafe fn input_key_extended(bev: *mut evbuffer, mut key: key_code) -> i32 {
             key &= KEYC_MASK_KEY;
         }
 
-        if options_get_number_(GLOBAL_OPTIONS, "extended-keys-format") == 1 {
+        if options_get_number_id(GLOBAL_OPTIONS, option_id!("extended-keys-format")) == 1 {
             _ = xsnprintf_!(
                 tmp.as_mut_ptr().cast(),
                 sizeof_tmp,
@@ -414,7 +414,7 @@ pub unsafe fn input_key(s: *mut screen, bev: *mut evbuffer, mut key: key_code) -
 
         // Is this backspace?
         if (key & KEYC_MASK_KEY) == keyc::KEYC_BSPACE as u64 {
-            let mut newkey = options_get_number_(GLOBAL_OPTIONS, "backspace") as key_code;
+            let mut newkey = options_get_number_id(GLOBAL_OPTIONS, option_id!("backspace")) as key_code;
             if newkey >= 0x7f {
                 newkey = '\x7f' as u64;
             }

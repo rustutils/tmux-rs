@@ -13,6 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::time::Duration;
 
+use crate::options_::option_id;
 use crate::compat::b64::b64_pton;
 use crate::*;
 use crate::key_bytes::KeyBytes;
@@ -117,7 +118,7 @@ pub unsafe fn tty_keys_next(c: *mut client) -> i32 {
                     .next((*tty).in_.as_slice(), true, cfg, queries);
             } else {
                 // Get the time period.
-                let mut delay = options_get_number___(&*GLOBAL_OPTIONS, "escape-time");
+                let mut delay = options_get_number_id(GLOBAL_OPTIONS, option_id!("escape-time"));
                 if delay == 0 {
                     delay = 1;
                 }

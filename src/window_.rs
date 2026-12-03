@@ -11,6 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use crate::options_::option_id;
 use crate::compat::HOST_NAME_MAX;
 use crate::libc::{
     FIONREAD, FNM_CASEFOLD, TIOCSWINSZ, close, fnmatch, free, gethostname, gettimeofday, ioctl,
@@ -20,7 +21,7 @@ use crate::libc::{
 use crate::utempter::utempter_remove_record;
 use crate::*;
 use crate::global::with_links;
-use crate::options_::{options_create, options_free, options_get_number___};
+use crate::options_::{options_create, options_free, options_get_number___, options_get_number_id};
 
 /// Default pixel cell sizes.
 pub const DEFAULT_XPIXEL: u32 = 16;
@@ -1828,7 +1829,7 @@ unsafe fn window_pane_copy_key(wp: *mut window_pane, key: key_code) {
                 && (*loop_).fd != -1
                 && !(*loop_).flags.intersects(window_pane_flags::PANE_INPUTOFF)
                 && window_pane_visible(loop_)
-                && options_get_number___::<i64>(&*(*loop_).options, "synchronize-panes") != 0
+                && options_get_number_id((*loop_).options, option_id!("synchronize-panes")) != 0
             {
                 input_key_pane(loop_, key, null_mut());
             }
@@ -1845,7 +1846,7 @@ unsafe fn window_pane_copy_paste(wp: *mut window_pane, buf: &[u8]) {
                 && (*loop_).fd != -1
                 && !(*loop_).flags.intersects(window_pane_flags::PANE_INPUTOFF)
                 && window_pane_visible(loop_)
-                && options_get_number___::<i64>(&*(*loop_).options, "synchronize-panes") != 0
+                && options_get_number_id((*loop_).options, option_id!("synchronize-panes")) != 0
             {
                 (*loop_).event_output.add(buf);
             }
@@ -1872,7 +1873,7 @@ pub unsafe fn window_pane_paste(wp: *mut window_pane, key: key_code, buf: &[u8])
             return;
         }
         (*wp).event_output.add(buf);
-        if options_get_number___::<i64>(&*(*wp).options, "synchronize-panes") != 0 {
+        if options_get_number_id((*wp).options, option_id!("synchronize-panes")) != 0 {
             window_pane_copy_paste(wp, buf);
         }
     }
@@ -1911,7 +1912,7 @@ pub unsafe fn window_pane_key(
         if KEYC_IS_MOUSE(key) {
             return 0;
         }
-        if options_get_number___::<i64>(&*(*wp).options, "synchronize-panes") != 0 {
+        if options_get_number_id((*wp).options, option_id!("synchronize-panes")) != 0 {
             window_pane_copy_key(wp, key);
         }
     }

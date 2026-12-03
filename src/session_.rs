@@ -13,6 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::time::Duration;
 
+use crate::options_::option_id;
 use crate::*;
 use crate::sort::SortCriteria;
 use crate::options_::*;
@@ -292,7 +293,7 @@ pub unsafe fn session_update_activity(s: *mut session, from: *mut timeval) {
         (*s).lock_timer = None;
 
         if (*s).attached != 0 {
-            let lock_after = options_get_number_((*s).options, "lock-after-time");
+            let lock_after = options_get_number_id((*s).options, option_id!("lock-after-time"));
             if lock_after != 0 {
                 let sid = SessionId((*s).id);
                 (*s).lock_timer = timer_add(

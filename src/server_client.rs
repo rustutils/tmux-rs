@@ -1922,7 +1922,7 @@ pub unsafe fn server_client_is_assume_paste(c: *mut client) -> bool {
         if (*c).flags.intersects(client_flag::BRACKETPASTING) {
             return false;
         }
-        let t = options_get_number_((*s).options, "assume-paste-time");
+        let t = options_get_number_id((*s).options, option_id!("assume-paste-time"));
         if t == 0 {
             return false;
         }
