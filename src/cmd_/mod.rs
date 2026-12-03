@@ -266,6 +266,9 @@ pub struct cmd {
     pub group: u32,
     pub file: *mut u8,
     pub line: u32,
+    /// The flags of the parse that made the command (empty for a copy),
+    /// so source-file -v reaches the files a verbose file sources.
+    pub parse_flags: cmd_parse_input_flags,
 }
 
 /// Next group number for new command list.
@@ -514,6 +517,7 @@ pub unsafe fn cmd_parse(
     values: &[args_value],
     file: Option<&str>,
     line: c_uint,
+    parse_flags: cmd_parse_input_flags,
 ) -> Result<*mut cmd, String> {
     unsafe {
         if values.is_empty() || !matches!(&values[0], args_value::String { .. }) {
@@ -538,6 +542,7 @@ pub unsafe fn cmd_parse(
             group: 0,
             file: null_mut(),
             line: 0,
+            parse_flags: cmd_parse_input_flags::empty(),
         }));
 
         if let Some(file) = file {
@@ -546,6 +551,7 @@ pub unsafe fn cmd_parse(
             (*cmd).file = file.leak().as_mut_ptr().cast();
         }
         (*cmd).line = line;
+        (*cmd).parse_flags = parse_flags;
 
         Ok(cmd)
     }
@@ -568,6 +574,7 @@ pub unsafe fn cmd_copy(cmd: *mut cmd, argc: c_int, argv: *mut *mut u8) -> *mut c
             group: 0,
             file: null_mut(),
             line: 0,
+            parse_flags: cmd_parse_input_flags::empty(),
         }));
 
         if !(*cmd).file.is_null() {

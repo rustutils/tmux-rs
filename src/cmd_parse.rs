@@ -412,6 +412,7 @@ pub unsafe fn cmd_parse_build_command(
                 &values,
                 pi.file,
                 pi.line.load(atomic::Ordering::SeqCst),
+                pi.flags.get(),
             ) {
                 Ok(add) => {
                     let cmdlist = cmd_list_new();

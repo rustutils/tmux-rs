@@ -2170,6 +2170,11 @@ impl From<cmd_parse_input_flags> for AtomicCmdParseInputFlags {
     }
 }
 impl AtomicCmdParseInputFlags {
+    /// The flags as they are now.
+    fn get(&self) -> cmd_parse_input_flags {
+        cmd_parse_input_flags::from_bits_retain(self.0.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
     fn intersects(&self, rhs: cmd_parse_input_flags) -> bool {
         cmd_parse_input_flags::from_bits(self.0.load(std::sync::atomic::Ordering::SeqCst))
             .unwrap()
@@ -2453,6 +2458,8 @@ struct client {
     /// The requests of panes this client's terminal has not answered,
     /// oldest first.
     input_requests: Vec<client_input_request>,
+    /// How deep the client's source-file commands are nested.
+    source_file_depth: u32,
     /// The redraw scene of what this client shows, kept until the
     /// window, its layout or the visible part changes.
     redraw_scene: Option<std::rc::Rc<screen_redraw::ClientScene>>,

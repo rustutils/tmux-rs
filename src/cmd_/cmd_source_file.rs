@@ -14,6 +14,33 @@
 use crate::libc::{EINVAL, ENOENT, ENOMEM, GLOB_NOMATCH, GLOB_NOSPACE, glob, glob_t, globfree};
 use crate::*;
 
+/// How deep source-file commands may nest, for a client or for the
+/// commands without one.
+const CMD_SOURCE_FILE_DEPTH_LIMIT: u32 = 50;
+
+thread_local! {
+    /// How deep the source-file commands without a client are nested.
+    static CMD_SOURCE_FILE_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Raises the nesting depth of a source-file command's client (or of the
+/// commands without one), or returns false when it is at the limit.
+fn cmd_source_file_enter(c: Option<&mut client>) -> bool {
+    let depth = match &c {
+        None => CMD_SOURCE_FILE_DEPTH.get(),
+        Some(c) => c.source_file_depth,
+    };
+    if depth >= CMD_SOURCE_FILE_DEPTH_LIMIT {
+        return false;
+    }
+    match c {
+        None => CMD_SOURCE_FILE_DEPTH.set(depth + 1),
+        Some(c) => c.source_file_depth = depth + 1,
+    }
+    log_debug!("cmd_source_file_exec: depth now {}", depth + 1);
+    true
+}
+
 pub static CMD_SOURCE_FILE_ENTRY: cmd_entry = cmd_entry {
     name: "source-file",
     alias: Some("source"),
@@ -35,6 +62,9 @@ pub static CMD_SOURCE_FILE_ENTRY: cmd_entry = cmd_entry {
 pub struct cmd_source_file_data {
     /// The waiting item, continued when every file is read.
     pub item: Option<ItemId>,
+    /// The client whose depth the command raised, None for the commands
+    /// without one.
+    pub client: Option<ClientId>,
     pub flags: cmd_parse_input_flags,
 
     /// The item the next file's commands go after: the waiting item, then
@@ -47,13 +77,34 @@ pub struct cmd_source_file_data {
     pub nfiles: u32,
 }
 
-unsafe fn cmd_source_file_complete_cb(item: *mut cmdq_item, _data: *mut c_void) -> cmd_retval {
+/// Runs after the commands of every file: lowers the depth the command
+/// raised and prints the configuration's errors. `data` is the boxed
+/// client ID from `cmd_source_file_complete`.
+unsafe fn cmd_source_file_complete_cb(item: *mut cmdq_item, data: *mut c_void) -> cmd_retval {
     unsafe {
+        let client = *Box::from_raw(data.cast::<Option<ClientId>>());
+        match client {
+            None => {
+                CMD_SOURCE_FILE_DEPTH.set(CMD_SOURCE_FILE_DEPTH.get().saturating_sub(1));
+                log_debug!("cmd_source_file_complete_cb: depth now {}", CMD_SOURCE_FILE_DEPTH.get());
+            }
+            Some(id) => {
+                // A client that is gone has no depth to lower.
+                if let Some(c) = client_from_id(id) {
+                    (*c).source_file_depth = (*c).source_file_depth.saturating_sub(1);
+                    log_debug!("cmd_source_file_complete_cb: depth now {}", (*c).source_file_depth);
+                }
+            }
+        }
         cfg_print_causes(item);
         cmd_retval::CMD_RETURN_NORMAL
     }
 }
 
+/// Queues the callback that ends the command after the last file's
+/// commands. While the configuration loads it frees the data without
+/// the callback, so the depth stays raised, as in 3.8 (a configuration
+/// that sources more than 50 files fails from the 51st on there).
 unsafe fn cmd_source_file_complete(c: *mut client, cdata: *mut cmd_source_file_data) {
     unsafe {
         if CFG_FINISHED.load(atomic::Ordering::Acquire) {
@@ -65,7 +116,8 @@ unsafe fn cmd_source_file_complete(c: *mut client, cdata: *mut cmd_source_file_d
             }
             let after = waiter_item((*cdata).after);
             if !after.is_null() {
-                let new_item = cmdq_get_callback!(cmd_source_file_complete_cb, null_mut());
+                let client = Box::into_raw(Box::new((*cdata).client));
+                let new_item = cmdq_get_callback!(cmd_source_file_complete_cb, client.cast());
                 cmdq_insert_after(after, new_item);
             }
         }
@@ -181,8 +233,14 @@ unsafe fn cmd_source_file_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
         let mut g = MaybeUninit::<glob_t>::uninit();
         let mut result;
 
+        if !cmd_source_file_enter(c.as_mut()) {
+            cmdq_error!(item, "too many nested files");
+            return cmd_retval::CMD_RETURN_ERROR;
+        }
+
         let cdata = xcalloc_::<cmd_source_file_data>(1).as_ptr();
         (*cdata).item = Some((*item).id);
+        (*cdata).client = client_to_id(c);
 
         if args_has(args, 'q') {
             (*cdata).flags |= cmd_parse_input_flags::CMD_PARSE_QUIET;
@@ -190,7 +248,12 @@ unsafe fn cmd_source_file_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
         if args_has(args, 'n') {
             (*cdata).flags |= cmd_parse_input_flags::CMD_PARSE_PARSEONLY;
         }
-        if args_has(args, 'v') {
+        // Verbose reaches the files a verbose file sources, but not for a
+        // control client.
+        if (c.is_null() || !(*c).flags.intersects(client_flag::CONTROL))
+            && (args_has(args, 'v')
+                || (*self_).parse_flags.intersects(cmd_parse_input_flags::CMD_PARSE_VERBOSE))
+        {
             (*cdata).flags |= cmd_parse_input_flags::CMD_PARSE_VERBOSE;
         }
 

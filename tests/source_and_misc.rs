@@ -63,6 +63,126 @@ fn source_file_nonexistent_fails() {
     result.assert_failure();
 }
 
+/// A directory of configuration files for the nesting tests: inc.conf
+/// adds one to @n, seq<N>.conf sources it N times, self.conf sources
+/// itself and verbose.conf sources inner.conf.
+fn nesting_files() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("failed to create temp dir");
+    let path = |name: &str| dir.path().join(name).display().to_string();
+    std::fs::write(path("inc.conf"), "set -gF @n '#{e|+:#{@n},1}'\n").unwrap();
+    for n in [10, 60] {
+        let line = format!("source-file {}\n", path("inc.conf"));
+        std::fs::write(path(&format!("seq{n}.conf")), line.repeat(n)).unwrap();
+    }
+    std::fs::write(
+        path("self.conf"),
+        format!("source-file {}\n", path("self.conf")),
+    )
+    .unwrap();
+    std::fs::write(path("inner.conf"), "display -p inner\n").unwrap();
+    std::fs::write(
+        path("verbose.conf"),
+        format!("source-file {}\ndisplay -p outer\n", path("inner.conf")),
+    )
+    .unwrap();
+    dir
+}
+
+/// source-file nests at most 50 deep (3.8). Files sourced one after
+/// another do not count against it.
+#[test]
+fn source_file_nesting_limit() {
+    let mut tmux = TmuxTestHarness::new();
+    tmux.new_session()
+        .args(["sleep 1000"])
+        .run()
+        .assert_success();
+    tmux.wait_ready(Duration::from_secs(5));
+    let dir = nesting_files();
+    let path = |name: &str| dir.path().join(name).display().to_string();
+
+    let r = tmux.cmd().args(["source-file", &path("self.conf")]).run();
+    assert_eq!(r.stderr_str().trim(), "too many nested files");
+
+    tmux.cmd()
+        .args(["set", "-g", "@n", "0"])
+        .run()
+        .assert_success();
+    tmux.cmd()
+        .args(["source-file", &path("seq60.conf")])
+        .run()
+        .assert_success();
+    assert_eq!(tmux.query("#{@n}"), "60");
+}
+
+/// While the configuration loads, 3.8 never lowers source-file's depth,
+/// so a configuration that sources 60 files one after another stops at
+/// the 50th. This build copies that.
+#[test]
+fn source_file_depth_during_startup_like_3_8() {
+    let tmux = TmuxTestHarness::new();
+    let dir = nesting_files();
+    let path = |name: &str| dir.path().join(name).display().to_string();
+    let start = format!(
+        "set -g @n 0\n{}",
+        std::fs::read_to_string(path("seq60.conf")).unwrap()
+    );
+    std::fs::write(path("start.conf"), start).unwrap();
+    tmux.cmd()
+        .args([
+            &format!("-f{}", path("start.conf")),
+            "new-session",
+            "-d",
+            "sleep 1000",
+        ])
+        .run()
+        .assert_success();
+    tmux.wait_ready(Duration::from_secs(5));
+    assert_eq!(tmux.query("#{@n}"), "50");
+
+    // Later the client's own depth counts, and the startup errors come
+    // out with the next source-file.
+    tmux.cmd()
+        .args(["set", "-g", "@n", "0"])
+        .run()
+        .assert_success();
+    let r = tmux.cmd().args(["source-file", &path("seq10.conf")]).run();
+    r.assert_success();
+    let printed = r.stdout_trimmed();
+    assert!(
+        printed.starts_with(&format!("{}:52: too many nested files", path("start.conf"))),
+        "{printed}"
+    );
+    assert_eq!(printed.lines().count(), 10, "{printed}");
+    assert_eq!(tmux.query("#{@n}"), "10");
+}
+
+/// source-file -v also prints the commands of the files that a verbose
+/// file sources (3.8).
+#[test]
+fn source_file_verbose_reaches_nested_files() {
+    let mut tmux = TmuxTestHarness::new();
+    tmux.new_session()
+        .args(["sleep 1000"])
+        .run()
+        .assert_success();
+    tmux.wait_ready(Duration::from_secs(5));
+    let dir = nesting_files();
+    let path = |name: &str| dir.path().join(name).display().to_string();
+
+    let r = tmux
+        .cmd()
+        .args(["source-file", "-v", &path("verbose.conf")])
+        .run();
+    r.assert_success();
+    let expected = format!(
+        "{0}:1: source-file {1}\n{0}:2: display-message -p outer\n{1}:1: display-message -p inner\ninner\nouter",
+        path("verbose.conf"),
+        path("inner.conf")
+    );
+    assert_eq!(r.stdout_trimmed(), expected);
+}
+
 // ---------------------------------------------------------------------------
 // pipe-pane
 // ---------------------------------------------------------------------------
