@@ -51,7 +51,6 @@ pub const OPTIONS: &[(&str, &str)] = &[
         "Track 3: display-panes as a mode",
     ),
     ("missing:-g focus-follows-mouse", "Track 3: new options"),
-    ("missing:-g initial-repeat-time", "Track 3: new options"),
     (
         "missing:-g status-format[2]",
         "Track 3: switch-mode and status lines",

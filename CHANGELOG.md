@@ -4,6 +4,9 @@
 
 ### Compatibility with tmux 3.8
 
+- The `initial-repeat-time` option (tmux 3.8): when it is not 0, a key
+  bound with `-r` waits that long for the first repeat, and then
+  `repeat-time` for the ones after it.
 - A menu belongs to its window, as in tmux 3.8: every client that shows
   the window sees it, it is placed in the window (a larger menu starts at
   the window's edge) and moves in when the window shrinks. `display-menu`

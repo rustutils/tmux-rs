@@ -2500,6 +2500,9 @@ struct client {
     redraw: usize,
 
     repeat_timer: Option<TimerHandle>,
+    /// The repeating binding's key that started the repeat timer, so
+    /// initial-repeat-time applies when a different key starts again.
+    last_key: key_code,
 
     click_timer: Option<TimerHandle>,
     /// Where the last click of a double or triple click sequence was (the

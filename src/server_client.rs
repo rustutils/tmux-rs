@@ -2119,9 +2119,17 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, data: *mut c_void
                              * If this is a repeating key, start the timer. Otherwise reset
                              * the client back to the root table.
                              */
-                            xtimeout = options_get_number_((*s).options, "repeat-time") as i32;
-                            if xtimeout != 0 && bd.repeat {
+                            xtimeout = server_client_repeat_time(
+                                bd.repeat,
+                                bd.key,
+                                options_get_number_((*s).options, "repeat-time") as u32,
+                                options_get_number_((*s).options, "initial-repeat-time") as u32,
+                                (*c).flags.intersects(client_flag::REPEAT),
+                                (*c).last_key,
+                            ) as i32;
+                            if xtimeout != 0 {
                                 (*c).flags |= client_flag::REPEAT;
+                                (*c).last_key = bd.key;
 
                                 (*c).repeat_timer = None;
                                 let cid = (*c).id;
@@ -2806,6 +2814,28 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
 }
 
 /// Repeat time callback.
+/// How long the binding of `key` waits for a repeat, in milliseconds, or
+/// 0 when it does not repeat (`bound_repeat` is bind-key -r). `initial`
+/// (initial-repeat-time), when not 0, replaces `repeat` (repeat-time) for
+/// the first press: when the client is not repeating or the key differs
+/// from `last_key`, the one that started the repeat.
+fn server_client_repeat_time(
+    bound_repeat: bool,
+    key: key_code,
+    repeat: u32,
+    initial: u32,
+    repeating: bool,
+    last_key: key_code,
+) -> u32 {
+    if !bound_repeat || repeat == 0 {
+        return 0;
+    }
+    if (!repeating || key != last_key) && initial != 0 {
+        return initial;
+    }
+    repeat
+}
+
 unsafe fn server_client_repeat_timer_fire(cid: ClientId) {
     unsafe {
         let Some(c) = client_from_id(cid) else { return };
@@ -3850,5 +3880,30 @@ pub unsafe fn server_client_print(c: *mut client, parse: i32, evb: *mut evbuffer
         if parse == 0 {
             free_(msg);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const X: key_code = b'x' as key_code;
+    const Y: key_code = b'y' as key_code;
+
+    #[test]
+    fn repeat_time_uses_the_initial_time_for_a_first_press() {
+        // Not repeating yet: the initial time, or repeat-time without one.
+        assert_eq!(server_client_repeat_time(true, X, 300, 1500, false, 0), 1500);
+        assert_eq!(server_client_repeat_time(true, X, 300, 0, false, 0), 300);
+        // Repeating with the same key: repeat-time.
+        assert_eq!(server_client_repeat_time(true, X, 300, 1500, true, X), 300);
+        // Repeating, but another key started it: the initial time again.
+        assert_eq!(server_client_repeat_time(true, X, 300, 1500, true, Y), 1500);
+    }
+
+    #[test]
+    fn repeat_time_is_zero_without_a_repeat() {
+        assert_eq!(server_client_repeat_time(true, X, 0, 1500, false, 0), 0);
+        assert_eq!(server_client_repeat_time(false, X, 300, 1500, false, 0), 0);
     }
 }

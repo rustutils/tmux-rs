@@ -858,3 +858,33 @@ fn keys_bound_in_a_table_like_3_8() {
         b"\x1b[1;5D\x1bx\x1b[15;2~\x7f\x1b\x7f\x00\x1b[Z\x08",
     );
 }
+
+/// initial-repeat-time replaces repeat-time for the first press of a
+/// repeating key: after the prefix, and when a different repeating key
+/// comes while repeating. The next press of the same key uses
+/// repeat-time again, so the last y arrives too late and goes to the
+/// pane as it is.
+#[test]
+fn initial_repeat_time_like_3_8() {
+    let got = like_3_8(&Case {
+        setup: &[
+            &["bind", "-r", "x", "send-keys", "-l", "<x>"],
+            &["bind", "-r", "y", "send-keys", "-l", "<y>"],
+            &["set", "-g", "repeat-time", "300"],
+            &["set", "-g", "initial-repeat-time", "1500"],
+        ],
+        steps: &[
+            Send(ANSWERS),
+            Pause(300),
+            Send(b"\x02x"),
+            Pause(800),
+            Send(b"y"),
+            Pause(800),
+            Send(b"y"),
+            Pause(800),
+            Send(b"y"),
+        ],
+        ..PLAIN
+    });
+    assert!(got.pane.contains("<x><y><y>y"), "{got:?}");
+}
