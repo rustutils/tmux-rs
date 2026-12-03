@@ -301,9 +301,6 @@ pub unsafe fn popup_free_cb(pd: *mut popup_data) {
 /// creating the popup fails, so the input context may not exist yet.
 unsafe fn popup_free(pd: *mut popup_data) {
     unsafe {
-        if let Some(c) = client_from_id((*pd).c) {
-            server_client_unref(c);
-        }
 
         if let Some(job) = (*pd).job {
             job_free(job);
@@ -647,7 +644,6 @@ pub unsafe fn popup_display(
         std::ptr::write(&raw mut (*pd).border_style, copy(border_style));
 
         (*pd).c = (*c).id;
-        (*c).references += 1;
 
         (*pd).cb = cb;
         (*pd).arg = arg;

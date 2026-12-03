@@ -294,9 +294,6 @@ pub unsafe fn cmdq_append(c: *mut client, mut item: *mut cmdq_item) -> *mut cmdq
             next = (*item).next;
             (*item).next = null_mut();
 
-            if !c.is_null() {
-                (*c).references += 1;
-            }
             (*item).client = client_to_id(c);
 
             (*item).queue = queue;
@@ -328,9 +325,6 @@ pub unsafe fn cmdq_insert_after(
             (*item).next = (*after).next;
             (*after).next = item;
 
-            if !c.is_null() {
-                (*c).references += 1;
-            }
             (*item).client = client_id;
 
             (*item).queue = queue;
@@ -420,9 +414,6 @@ pub unsafe fn cmdq_continue(item: *mut cmdq_item) {
 
 pub unsafe fn cmdq_remove(item: *mut cmdq_item) {
     unsafe {
-        if let Some(c) = (*item).client.and_then(|id| client_from_id(id)) {
-            server_client_unref(c);
-        }
         if !(*item).cmdlist.is_null() {
             cmd_list_free((*item).cmdlist);
         }

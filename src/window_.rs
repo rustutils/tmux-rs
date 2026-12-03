@@ -2486,7 +2486,6 @@ unsafe fn window_pane_input_callback(
             // client.
             if !c.is_null() {
                 cmdq_continue((*cdata).item);
-                server_client_unref(c);
             }
             free(cdata as _);
         } else {
@@ -2522,7 +2521,6 @@ pub unsafe fn window_pane_start_input(
             file: null_mut(),
         })) as *mut window_pane_input_data;
         (*cdata).file = file_read(c, c!("-"), Some(window_pane_input_callback), cdata as _);
-        (*c).references += 1;
 
         Ok(0)
     }

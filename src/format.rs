@@ -3271,7 +3271,6 @@ pub unsafe fn format_create(
 
         if !c.is_null() {
             (*ft).client = Some((*c).id);
-            (*c).references += 1;
         }
         (*ft).item = item;
         (*ft).tag = tag as u32;
@@ -3291,9 +3290,6 @@ pub unsafe fn format_free(ft: *mut format_tree) {
         std::ptr::drop_in_place(&raw mut (*ft).tree);
         std::ptr::drop_in_place(&raw mut (*ft).pb);
 
-        if let Some(c) = (*ft).client.and_then(|id| client_from_id(id)) {
-            server_client_unref(c);
-        }
         free(ft as *mut c_void);
     }
 }

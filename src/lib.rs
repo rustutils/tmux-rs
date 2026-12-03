@@ -2542,8 +2542,6 @@ struct client {
     session: Option<SessionId>,
     last_session: Option<SessionId>,
 
-    references: c_int,
-
     pan_window: *mut c_void,
     pan_ox: c_uint,
     pan_oy: c_uint,

@@ -93,9 +93,6 @@ unsafe fn cmd_if_shell_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval
             },
             item: if wait { item } else { null_mut() },
         }));
-        if let Some(c) = (*cdata).client.and_then(|id| client_from_id(id)) {
-            (*c).references += 1;
-        }
 
         let cwd_path = server_client_get_cwd(cmdq_get_client(item), s);
         let cwd_c = std::ffi::CString::new(cwd_path.to_string_lossy().as_bytes()).unwrap_or_default();
@@ -182,9 +179,6 @@ unsafe fn cmd_if_shell_free(data: *mut c_void) {
     unsafe {
         let cdata = data as *mut cmd_if_shell_data;
 
-        if let Some(c) = (*cdata).client.and_then(|id| client_from_id(id)) {
-            server_client_unref(c);
-        }
 
         if !(*cdata).cmd_else.is_null() {
             args_make_commands_free((*cdata).cmd_else);

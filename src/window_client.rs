@@ -89,7 +89,6 @@ pub struct window_client_modedata {
 /// `data` must be the mode's data and `c` a live client.
 pub unsafe fn window_client_add_item(data: *mut window_client_modedata, c: *mut client) {
     unsafe {
-        (*c).references += 1;
         let item = Box::new(window_client_itemdata {
             c: (*c).id,
             ttyname: (*c).ttyname.clone(),
@@ -106,10 +105,7 @@ pub unsafe fn window_client_add_item(data: *mut window_client_modedata, c: *mut 
 /// after.
 pub unsafe fn window_client_free_item(item: *mut window_client_itemdata) {
     unsafe {
-        let item = Box::from_raw(item);
-        if let Some(c) = client_from_id(item.c) {
-            server_client_unref(c);
-        }
+        drop(Box::from_raw(item));
     }
 }
 

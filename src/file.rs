@@ -109,18 +109,14 @@ pub unsafe fn file_create_with_client(
             closed: 0,
         });
 
-        let cf_ptr: *mut client_file;
-        if !c.is_null() {
-            (*c).files.insert(stream, cf);
-            cf_ptr = &mut **(*c).files.get_mut(&stream).unwrap() as *mut client_file;
-            (*c).references += 1;
-        } else {
+        if c.is_null() {
             // No tree to insert into, so leak the Box and return a raw pointer.
             // The caller must ensure cleanup.
-            cf_ptr = Box::into_raw(cf);
+            Box::into_raw(cf)
+        } else {
+            (*c).files.insert(stream, cf);
+            &mut **(*c).files.get_mut(&stream).unwrap() as *mut client_file
         }
-
-        cf_ptr
     }
 }
 
@@ -166,8 +162,9 @@ pub unsafe fn file_free(cf: *mut client_file) {
             // Not in a tree, was allocated with Box::into_raw
             drop(Box::from_raw(cf));
         }
+        // A lost client may have waited for its last file.
         if !c.is_null() {
-            server_client_unref(c);
+            server_client_free_when_done(c);
         }
     }
 }

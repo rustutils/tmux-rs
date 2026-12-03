@@ -215,7 +215,6 @@ pub unsafe fn server_client_create(fd: i32) -> *mut client {
         // c remains valid. Box::from_raw moved ownership to the registry,
         // but the heap address is stable.
 
-        (*c).references = 1;
         (*c).peer = proc_add_peer(SERVER_PROC, fd, Some(server_client_dispatch), c.cast());
 
         if libc::gettimeofday(&raw mut (*c).creation_time, null_mut()) != 0 {
@@ -486,7 +485,7 @@ pub unsafe fn server_client_lost(c: *mut client) {
             libc::close((*c).fd);
             (*c).fd = -1;
         }
-        server_client_unref(c);
+        server_client_free_when_done(c);
 
         server_add_accept(0); /* may be more file descriptors now */
 
@@ -538,36 +537,58 @@ pub unsafe fn client_ref(id: ClientId) -> Option<&'static client> {
     }
 }
 
-/// Remove reference from a client.
-pub unsafe fn server_client_unref(c: *mut client) {
+/// Frees a lost client in the event loop's deferred work, once nothing
+/// can run on it any more: its queue and its files are empty.
+///
+/// This is what C's reference count came to. `server_client_lost` runs the
+/// client's queue one last time, and nothing runs a dead client's queue
+/// after that, so a command left waiting there (run-shell, if-shell, a
+/// file read, display-popup -E) keeps the client and its queue for good,
+/// as in 3.8. A file's callbacks hold the file, which lives in the
+/// client, so the last file to go calls this again. Everything else that
+/// remembers the client holds its ID and finds nothing once it is freed.
+///
+/// # Safety
+/// `c` must be a valid client.
+pub unsafe fn server_client_free_when_done(c: *mut client) {
     unsafe {
-        log_debug!("unref client {:p} ({} references)", c, (*c).references);
-
-        (*c).references -= 1;
-        if (*c).references == 0 {
-            let cid = (*c).id;
-            defer(Box::new(move || server_client_free_deferred(cid)));
+        if !server_client_can_free(c) {
+            return;
         }
+        let cid = (*c).id;
+        defer(Box::new(move || server_client_free_deferred(cid)));
     }
 }
 
-/// Free dead client.
+/// Whether a client is lost and nothing waits on it.
 ///
-/// Removes the client from `CLIENT_REGISTRY`, which drops the `Box<client>`
-/// and deallocates the memory.
+/// # Safety
+/// `c` must be a valid client.
+unsafe fn server_client_can_free(c: *const client) -> bool {
+    unsafe {
+        (*c).flags.intersects(client_flag::DEAD)
+            && (*(*c).queue).list.is_empty()
+            && (*c).files.is_empty()
+    }
+}
+
+/// Frees a lost client: removes it from `CLIENT_REGISTRY`, which drops the
+/// `Box<client>`. A client that got work again since it was deferred (a
+/// command appended to its queue) stays.
 unsafe fn server_client_free_deferred(cid: ClientId) {
     unsafe {
         let Some(c) = client_from_id(cid) else { return };
-        log_debug!("free client {:p} ({} references)", c, (*c).references);
+        if !server_client_can_free(c) {
+            log_debug!("not freeing client {:p}, it has work", c);
+            return;
+        }
+        log_debug!("free client {:p}", c);
 
         cmdq_free((*c).queue);
-
-        if (*c).references == 0 {
-            free_((*c).name.cast_mut());
-            // Remove from the registry. The Box drop deallocates the client.
-            let removed = (*(&raw mut CLIENT_REGISTRY)).remove(&cid);
-            debug_assert!(removed.is_some(), "client {cid:?} not found in registry");
-        }
+        free_((*c).name.cast_mut());
+        // Remove from the registry. The Box drop deallocates the client.
+        let removed = (*(&raw mut CLIENT_REGISTRY)).remove(&cid);
+        debug_assert!(removed.is_some(), "client {cid:?} not found in registry");
     }
 }
 
@@ -2193,9 +2214,6 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, data: *mut c_void
         if !s.is_null() && key != keyc::KEYC_FOCUS_OUT as u64 {
             server_client_update_latest(c);
         }
-        if !ec.is_null() {
-            server_client_unref(ec);
-        }
         key_event_free(event);
         cmd_retval::CMD_RETURN_NORMAL
     }
@@ -2351,7 +2369,6 @@ unsafe fn server_client_handle_key0(
         let item = cmdq_get_callback!(server_client_key_callback, event.cast());
         if !after.is_null() {
             (*event).client = Some((*c).id);
-            (*c).references += 1;
             return Some(cmdq_insert_after(after, item.as_ptr()));
         }
         cmdq_append(c, item.as_ptr());

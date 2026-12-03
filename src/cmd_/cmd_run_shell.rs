@@ -149,9 +149,6 @@ pub unsafe fn cmd_run_shell_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
         if args_has(args, 'E') {
             (*cdata).flags |= job_flag::JOB_SHOWSTDERR;
         }
-        if let Some(c) = (*cdata).client.and_then(|id| client_from_id(id)) {
-            (*c).references += 1;
-        }
         if args_has(args, 'c') {
             (*cdata).cwd = xstrdup(args_get_(args, 'c')).as_ptr();
         } else {
@@ -324,9 +321,6 @@ pub unsafe fn cmd_run_shell_free(data: *mut c_void) {
         let cdata = data as *mut cmd_run_shell_data;
 
         std::ptr::drop_in_place(&raw mut (*cdata).timer);
-        if let Some(c) = (*cdata).client.and_then(|id| client_from_id(id)) {
-            server_client_unref(c);
-        }
         if !(*cdata).state.is_null() {
             args_make_commands_free((*cdata).state);
         }

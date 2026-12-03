@@ -23,16 +23,26 @@ use crate::libc::{
 use crate::*;
 use crate::options_::*;
 
-/// Central registry owning all client allocations. `Box<client>` provides a stable
-/// heap address, so `*mut client` pointers derived from it remain valid for the
-/// lifetime of the registry entry.
+/// The registry owns every client, by ID. `Box<client>` gives a stable
+/// heap address, so a `*mut client` from it is valid while the entry is
+/// there.
+///
+/// The lifecycle: `server_client_create` adds a client.
+/// `server_client_lost` marks it dead (`clients_iter` skips it from then
+/// on), ends its files, runs its queue a last time and calls
+/// `server_client_free_when_done`, which removes it in the event loop's
+/// deferred work once its queue and its files are empty. A command left
+/// waiting in a dead client's queue keeps it for good, as in 3.8.
+/// Nothing else holds a client: whatever remembers one keeps its
+/// `ClientId` and finds nothing after the free, so never keep a
+/// `*mut client` across a turn of the event loop.
 pub static mut CLIENT_REGISTRY: BTreeMap<ClientId, Box<client>> = BTreeMap::new();
 /// Monotonically increasing counter for generating unique `ClientId` values.
 pub static mut NEXT_CLIENT_ID: u64 = 1;
 
 /// Iterate over all live clients as `*mut client` pointers.
 ///
-/// A lost client stays in `CLIENT_REGISTRY` until its last reference goes,
+/// A lost client stays in `CLIENT_REGISTRY` until nothing waits on it,
 /// but C takes it off the client list at once, so dead clients are
 /// skipped. The pointers are collected first, so the loop body may add or
 /// free clients.
