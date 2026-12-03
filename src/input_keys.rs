@@ -413,10 +413,31 @@ pub unsafe fn input_key(s: *mut screen, bev: *mut evbuffer, mut key: key_code) -
         }
 
         // Is this backspace?
+        // Backspace without modifiers is one byte, the backspace option
+        // as it is or its Ctrl form as a C0 byte (C-? is DEL). With
+        // modifiers, the option's key takes them and goes on as a key.
         if (key & KEYC_MASK_KEY) == keyc::KEYC_BSPACE as u64 {
             let mut newkey = options_get_number_id(GLOBAL_OPTIONS, option_id!("backspace")) as key_code;
-            if newkey >= 0x7f {
-                newkey = '\x7f' as u64;
+            if key & KEYC_MASK_MODIFIERS == 0 {
+                // 255 is "nothing to write", as in 3.8 (a key of 255 or
+                // with other modifiers writes nothing).
+                let mut byte: u8 = 255;
+                if newkey & KEYC_MASK_MODIFIERS == 0 {
+                    byte = newkey as u8;
+                } else if newkey & KEYC_MASK_MODIFIERS == KEYC_CTRL {
+                    newkey &= KEYC_MASK_KEY;
+                    if newkey == u64::from(b'?') {
+                        byte = 0x7f;
+                    } else if (u64::from(b'@')..=u64::from(b'_')).contains(&newkey) {
+                        byte = (newkey - 0x40) as u8;
+                    } else if (u64::from(b'a')..=u64::from(b'z')).contains(&newkey) {
+                        byte = (newkey - 0x60) as u8;
+                    }
+                }
+                if byte != 255 {
+                    input_key_write(__func__, bev, (&raw const byte).cast(), 1);
+                }
+                return 0;
             }
             key = newkey | (key & (KEYC_MASK_MODIFIERS | KEYC_MASK_FLAGS));
         }

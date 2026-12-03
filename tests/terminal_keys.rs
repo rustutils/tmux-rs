@@ -1206,3 +1206,49 @@ fn remain_on_exit_key_like_3_8() {
         assert_eq!(got.pane, want, "{remain} after exit {exit}: {got:?}");
     }
 }
+
+/// Keys whose output changed in 3.8: Ctrl with Meta in mode 1 (sent
+/// as a C0 byte after an escape where there is one), backtab (S-Tab in
+/// mode 2 only) and backspace with modifiers, in the standard mode,
+/// mode 1 and mode 2.
+#[test]
+fn modified_keys_in_each_mode_like_3_8() {
+    let input = b"\x1b[97;7u\x1b[120;7u\x1b[50;7u\x1b[65;8u\x1b[Z\x1b[9;2u\x1b[9;6u\x7f\x1b\x7f\x1b[127;5u\x1b[127;3u\x1b[127;2u";
+    for setup in [EXTENDED, EXTENDED_CSI_U] {
+        for modes in [&b""[..], b"\x1b[>4;2m"] {
+            keys_like_3_8(
+                Case {
+                    setup,
+                    modes,
+                    ..PLAIN
+                },
+                input,
+            );
+        }
+    }
+    keys_like_3_8(PLAIN, input);
+}
+
+/// The backspace option, a byte or a Ctrl key, with and without
+/// modifiers on the key. A special key (DC) is left out: without
+/// modifiers 3.8 writes the low byte of its key code, which is a
+/// different byte here (an upstream-report issue).
+#[test]
+fn the_backspace_option_like_3_8() {
+    let input = b"a\x7fb\x1b\x7fc\x1b[127;5ud";
+    for value in ["C-h", "C-?", "^H", "a", "C-u"] {
+        for setup in [&[][..], EXTENDED] {
+            let set = ["set", "-s", "backspace", value];
+            let mut commands = vec![&set[..]];
+            commands.extend_from_slice(setup);
+            let got = keys_like_3_8(
+                Case {
+                    setup: &commands,
+                    ..PLAIN
+                },
+                input,
+            );
+            assert!(got.pane.starts_with('a'), "{value}: {got:?}");
+        }
+    }
+}
