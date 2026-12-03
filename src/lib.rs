@@ -2494,6 +2494,9 @@ struct client {
     term_caps: Vec<*mut u8>,
 
     ttyname: Option<String>,
+    /// The name of the client's user, looked up once (getpwuid can be
+    /// slow), for `#{client_user}`.
+    user: Option<Vec<u8>>,
     tty: tty,
 
     discarded: usize,

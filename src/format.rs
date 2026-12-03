@@ -1119,14 +1119,22 @@ pub unsafe fn format_cb_client_uid(ft: &format_tree) -> format_table_type {
     }
 }
 
+/// Callback for `client_user`. The name is looked up once and kept in the
+/// client, because getpwuid can be slow (3.8).
 pub unsafe fn format_cb_client_user(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c_ptr().is_null() {
-            let uid = proc_get_peer_uid((*ft.c_ptr()).peer);
+        let c = ft.c_ptr();
+        if !c.is_null() {
+            if let Some(user) = &(*c).user {
+                return user.clone().into();
+            }
+            let uid = proc_get_peer_uid((*c).peer);
             if uid != -1_i32 as uid_t
                 && let Some(pw) = NonNull::new(libc::getpwuid(uid))
             {
-                return CStr::from_ptr((*pw.as_ptr()).pw_name.cast()).to_bytes().to_vec().into();
+                let user = CStr::from_ptr((*pw.as_ptr()).pw_name.cast()).to_bytes().to_vec();
+                (*c).user = Some(user.clone());
+                return user.into();
             }
         }
         format_table_type::None
@@ -2472,15 +2480,22 @@ pub unsafe fn format_cb_uid(_ft: &format_tree) -> format_table_type {
     unsafe { format!("{}", getuid() as i64).into() }
 }
 
-/// Callback for user.
+/// Callback for user. The server's user is looked up once, because
+/// getpwuid can be slow (3.8). A failed lookup is tried again next time.
 pub unsafe fn format_cb_user(_ft: &format_tree) -> format_table_type {
-    unsafe {
-        if let Some(pw) = NonNull::new(getpwuid(getuid())) {
-            CStr::from_ptr((*pw.as_ptr()).pw_name.cast()).to_bytes().to_vec().into()
-        } else {
-            format_table_type::None
-        }
+    static USER: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    if let Some(user) = USER.get() {
+        return user.clone().into();
     }
+    // SAFETY: getpwuid returns null or an entry whose name stays valid
+    // until the next getpwuid call, and the name is copied at once.
+    let user = unsafe {
+        let Some(pw) = NonNull::new(getpwuid(getuid())) else {
+            return format_table_type::None;
+        };
+        CStr::from_ptr((*pw.as_ptr()).pw_name.cast()).to_bytes().to_vec()
+    };
+    USER.get_or_init(|| user).clone().into()
 }
 
 /// The pane of a tree, if it has one that still exists.
