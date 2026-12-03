@@ -297,7 +297,7 @@ pub unsafe fn server_client_attached_lost(c: *mut client) {
         // By this point the session in the client has been cleared so walk all
         // windows to find any with this client as the latest.
         for w in windows_iter() {
-            if (*w).latest.cast() != c {
+            if (*w).latest != Some((*c).id) {
                 continue;
             }
 
@@ -365,7 +365,7 @@ pub unsafe fn server_client_set_session(c: *mut client, s: *mut session) {
             session_update_activity(s, null_mut());
             libc::gettimeofday(&raw mut (*s).last_attached_time, null_mut());
             winlink_remove_flags((*s).curw_id().expect("current window"), WINLINK_ALERTFLAGS);
-            (*winlink_window((*s).curw_id())).latest = c.cast();
+            (*winlink_window((*s).curw_id())).latest = client_to_id(c);
             alerts_check_session(&*s);
             tty_update_client_offset(c);
             status_timer_start(NonNull::new_unchecked(c));
@@ -1871,10 +1871,10 @@ pub unsafe fn server_client_update_latest(c: *mut client) {
         }
         let w = winlink_window((*client_get_session(c)).curw_id());
 
-        if (*w).latest == c.cast() {
+        if (*w).latest == Some((*c).id) {
             return;
         }
-        (*w).latest = c.cast();
+        (*w).latest = Some((*c).id);
 
         if window_size_option::try_from(options_get_number_((*w).options, "window-size") as i32)
             == Ok(window_size_option::WINDOW_SIZE_LATEST)
@@ -1890,7 +1890,18 @@ pub unsafe fn server_client_update_latest(c: *mut client) {
 pub unsafe fn server_client_key_callback(item: *mut cmdq_item, data: *mut c_void) -> cmd_retval {
     unsafe {
         let event = data as *mut key_event;
-        let ec = (*event).client;
+        // A client named by the event that is gone does nothing, as C's
+        // dead client (unattached) did.
+        let ec = match (*event).client {
+            Some(id) => match client_from_id(id) {
+                Some(ec) => ec,
+                None => {
+                    key_event_free(event);
+                    return cmd_retval::CMD_RETURN_NORMAL;
+                }
+            },
+            None => null_mut(),
+        };
         let c = if ec.is_null() { cmdq_get_client(item) } else { ec };
         let mut key = (*event).key;
         let m = &raw mut (*event).m;
@@ -2334,7 +2345,7 @@ unsafe fn server_client_handle_key0(
         // Add the key to the queue so it happens after any commands queued by previous keys.
         let item = cmdq_get_callback!(server_client_key_callback, event.cast());
         if !after.is_null() {
-            (*event).client = c;
+            (*event).client = Some((*c).id);
             (*c).references += 1;
             return Some(cmdq_insert_after(after, item.as_ptr()));
         }
@@ -2792,7 +2803,7 @@ unsafe fn server_client_click_timer_fire(cid: ClientId) {
 
         if (*c).flags.intersects(client_flag::TRIPLECLICK) {
             let event = Box::leak(Box::new(key_event {
-                client: null_mut(),
+                client: None,
                 key: keyc::KEYC_DOUBLECLICK as u64,
                 m: (*c).click_event,
                 buf: null_mut(),

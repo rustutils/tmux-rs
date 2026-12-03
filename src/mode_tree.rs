@@ -127,9 +127,12 @@ struct mode_tree_line {
     flat: i32,
 }
 
+/// An open menu of a tree mode: the tree, the client that opened it (by
+/// ID: a menu belongs to its window and can outlive the client) and the
+/// line it was opened on.
 struct mode_tree_menu {
     data: *mut mode_tree_data,
-    c: *mut client,
+    c: Option<ClientId>,
     line: u32,
 }
 
@@ -1370,7 +1373,10 @@ pub unsafe fn mode_tree_menu_callback(
                 break 'out;
             }
             (*mtd).current = (*mtm).line;
-            (*mtd).menucb.unwrap()(NonNull::new((*mtd).modedata).unwrap(), (*mtm).c, key);
+            // A client that is gone is no client, where 3.8 passes its
+            // freed pointer.
+            let c = (*mtm).c.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+            (*mtd).menucb.unwrap()(NonNull::new((*mtd).modedata).unwrap(), c, key);
         }
         // out:
         mode_tree_remove_ref(mtd);
@@ -1406,7 +1412,7 @@ pub unsafe fn mode_tree_display_menu(
 
         let mtm = Box::leak(Box::new(mode_tree_menu {
             data: mtd,
-            c,
+            c: client_to_id(c),
             line,
         })) as *mut mode_tree_menu;
         (*mtd).references += 1;

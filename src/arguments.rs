@@ -726,9 +726,9 @@ pub unsafe fn args_make_commands_prepare<'a>(
         if !file.is_null() {
             (*state).pi.file = Some(cstr_to_str(xstrdup(file).as_ptr()));
         }
-        (*state).pi.c = tc;
-        if !(*state).pi.c.is_null() {
-            (*(*state).pi.c).references += 1;
+        (*state).pi.c = client_to_id(tc);
+        if !tc.is_null() {
+            (*tc).references += 1;
         }
         cmd_find_copy_state(&raw mut (*state).pi.fs, target);
 
@@ -794,8 +794,8 @@ pub unsafe fn args_make_commands_free(state: *mut args_command_state) {
         if !(*state).cmdlist.is_null() {
             cmd_list_free((*state).cmdlist);
         }
-        if !(*state).pi.c.is_null() {
-            server_client_unref((*state).pi.c);
+        if let Some(c) = (*state).pi.c.and_then(|id| client_from_id(id)) {
+            server_client_unref(c);
         }
         free_(
             (*state)

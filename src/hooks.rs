@@ -44,8 +44,8 @@ struct HookData<'a> {
     formats: *mut format_tree,
     /// The tree the hook is in, or null to look for it from the target.
     oo: *mut options,
-    /// The client the event came from, or null.
-    client: *mut client,
+    /// The client the event came from, by ID.
+    client: Option<ClientId>,
     /// Whether a user hook's command is expanded as a format before it is
     /// parsed (monitor hooks).
     expand: bool,
@@ -56,7 +56,7 @@ struct HookData<'a> {
 ///
 /// # Safety
 /// The target in `fs` must name live entities or be empty, `hd.formats`
-/// and `hd.client` valid or null.
+/// valid or null.
 unsafe fn hooks_parse(hd: &HookData, fs: &cmd_find_state, value: &str) -> cmd_parse_result {
     unsafe {
         if !hd.expand {
@@ -64,7 +64,8 @@ unsafe fn hooks_parse(hd: &HookData, fs: &cmd_find_state, value: &str) -> cmd_pa
         }
         let s = fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-        let ft = format_create_defaults(null_mut(), hd.client, s, fs.wl, wp);
+        let c = hd.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+        let ft = format_create_defaults(null_mut(), c, s, fs.wl, wp);
         if !hd.formats.is_null() {
             format_merge(ft, hd.formats);
         }
@@ -221,7 +222,7 @@ pub(crate) unsafe fn hooks_insert_event(
             fs: zeroed(),
             formats: ft,
             oo,
-            client: c,
+            client: client_to_id(c),
             expand,
         };
         cmd_find_clear_state(&raw mut hd.fs, cmd_find_flags::empty());
@@ -300,7 +301,7 @@ pub unsafe fn hooks_run(item: *mut cmdq_item, name: &str) {
             fs: zeroed(),
             formats: format_create(null_mut(), null_mut(), 0, format_flags::FORMAT_NOJOBS),
             oo: null_mut(),
-            client: cmdq_get_client(item),
+            client: client_to_id(cmdq_get_client(item)),
             expand: false,
         };
         cmd_find_copy_state(&raw mut hd.fs, cmdq_get_target(item));

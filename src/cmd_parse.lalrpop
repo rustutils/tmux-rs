@@ -43,7 +43,7 @@ pub Format: Vec<u8> = {
 pub Expanded: Vec<u8> = {
     <arg1:Format> => unsafe {
       let pi = (*ps.as_ptr()).input.as_mut().map(|e|&raw mut *e).unwrap_or_default();
-      let c = (*pi).c;
+      let c = (*pi).c.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
       let flags = format_flags::FORMAT_NOJOBS;
 
       let mut fs = MaybeUninit::<cmd_find_state>::uninit();

@@ -149,7 +149,7 @@ unsafe fn cmd_select_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
             cmdq_insert_hook!(s, item, current, "after-select-window");
         }
         if !c.is_null() && !client_get_session(c).is_null() {
-            (*winlink_window((*s).curw_id())).latest = c as _;
+            (*winlink_window((*s).curw_id())).latest = client_to_id(c);
         }
         recalculate_sizes();
 

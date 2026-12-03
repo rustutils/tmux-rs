@@ -105,7 +105,7 @@ pub unsafe fn cmd_break_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_
         (*wp).flags |= window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
         (*w).panes.insert(0, wp);
         window_set_active_pane_field(w, wp);
-        (*w).latest = tc as *mut c_void;
+        (*w).latest = client_to_id(tc);
 
         if !args_has(args, 'n') {
             name = CString::new(default_window_name(w))

@@ -1354,7 +1354,8 @@ const WINDOW_ALERTFLAGS: window_flag = window_flag::BELL
 /// Window structure.
 struct window {
     id: u32,
-    latest: *mut c_void,
+    /// The client that used the window last, for window-size latest.
+    latest: Option<ClientId>,
 
     name: Option<String>,
     name_event: Option<TimerHandle>,
@@ -1869,10 +1870,10 @@ struct mouse_event {
 
 /// Key event.
 struct key_event {
-    /// The client to handle the key for, holding a reference, when the
-    /// key was queued after another item instead of on the client's own
-    /// queue (send-keys -K). Null otherwise.
-    client: *mut client,
+    /// The client to handle the key for, by ID with a reference held,
+    /// when the key was queued after another item instead of on the
+    /// client's own queue (send-keys -K). None otherwise.
+    client: Option<ClientId>,
     key: key_code,
     m: mouse_event,
     /// The bytes the key was read from, so a paste can be written to the
@@ -2186,7 +2187,8 @@ struct cmd_parse_input<'a> {
     line: AtomicU32, // work around borrow checker
 
     item: *mut cmdq_item,
-    c: *mut client,
+    /// The client the commands come from, by ID.
+    c: Option<ClientId>,
     fs: cmd_find_state,
 }
 
@@ -2576,7 +2578,8 @@ struct spawn_context {
 
     s: Option<SessionId>,
     wl: Option<WinlinkId>,
-    tc: *mut client,
+    /// The client the command came from, by ID.
+    tc: Option<ClientId>,
 
     wp0: Option<PaneId>,
     lc: *mut layout_cell,

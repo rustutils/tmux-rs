@@ -74,7 +74,7 @@ unsafe fn cmd_new_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retv
                     server_redraw_session(s);
                 }
                 if !c.is_null() && !client_get_session(c).is_null() {
-                    (*winlink_window((*s).curw_id())).latest = c as _;
+                    (*winlink_window((*s).curw_id())).latest = client_to_id(c);
                 }
                 recalculate_sizes();
                 return cmd_retval::CMD_RETURN_NORMAL;
@@ -91,7 +91,7 @@ unsafe fn cmd_new_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retv
 
         sc.item = item;
         sc.s = if s.is_null() { None } else { Some(SessionId((*s).id)) };
-        sc.tc = tc;
+        sc.tc = client_to_id(tc);
 
         sc.name = args_get(args, b'n');
         args_to_vector(args, &raw mut sc.argc, &raw mut sc.argv);

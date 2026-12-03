@@ -186,7 +186,7 @@ pub unsafe fn clients_calculate_size(
                 // for smallest.
                 if type_ == window_size_option::WINDOW_SIZE_LATEST
                     && n > 1
-                    && loop_ != (*w).latest.cast()
+                    && Some((*loop_).id) != (*w).latest
                 {
                     log_debug!("{}: {} is not latest", __func__, _s((*loop_).name));
                     continue;

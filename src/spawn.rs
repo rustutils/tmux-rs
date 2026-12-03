@@ -162,7 +162,7 @@ pub unsafe fn spawn_window(sc: *mut spawn_context) -> Result<WinlinkId, String> 
             let mut xpixel = 0u32;
             let mut ypixel = 0u32;
             default_window_size(
-                (*sc).tc,
+                (*sc).tc.and_then(|id| client_from_id(id)).unwrap_or(null_mut()),
                 s,
                 null_mut(),
                 &raw mut sx,
@@ -175,7 +175,7 @@ pub unsafe fn spawn_window(sc: *mut spawn_context) -> Result<WinlinkId, String> 
             if w.is_null() {
                 return Err(format!("couldn't create window {idx}"));
             }
-            (*w).latest = (*sc).tc.cast();
+            (*w).latest = (*sc).tc;
             let wl = winlink_add((*s).sid(), idx, w).expect("free index");
             (*sc).wl = Some(wl.id);
             if (*s).curw().is_none() {

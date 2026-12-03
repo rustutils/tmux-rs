@@ -64,7 +64,7 @@ pub unsafe fn cmd_send_keys_inject_key(
                 return item;
             }
             let event = Box::leak(Box::new(key_event {
-                client: null_mut(),
+                client: None,
                 key: key | KEYC_SENT,
                 m: zeroed(),
                 buf: null_mut(),

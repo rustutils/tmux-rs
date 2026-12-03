@@ -127,7 +127,7 @@ pub unsafe fn load_cfg(
         pi.file = Some(path);
         pi.line = AtomicU32::new(1);
         pi.item = item;
-        pi.c = c;
+        pi.c = client_to_id(c);
 
         let pr = cmd_parse_from_file(&mut f, Some(&pi));
         drop(f);
@@ -188,7 +188,7 @@ pub unsafe fn load_cfg_from_buffer(
         pi.file = Some(path);
         pi.line = AtomicU32::new(1);
         pi.item = item;
-        pi.c = c;
+        pi.c = client_to_id(c);
 
         let cmdlist = match cmd_parse_from_buffer(buf, Some(&pi)) {
             Err(error) => {

@@ -202,7 +202,7 @@ pub unsafe fn tty_keys_next(c: *mut client) -> i32 {
             let buf = xmalloc(size).as_ptr().cast::<u8>();
             std::ptr::copy_nonoverlapping((*tty).in_.as_slice().as_ptr(), buf, size);
             let event =
-                Box::leak(Box::new(key_event { client: null_mut(), key, m, buf, len: size })) as *mut key_event;
+                Box::leak(Box::new(key_event { client: None, key, m, buf, len: size })) as *mut key_event;
             if server_client_handle_key(c, event) == 0 {
                 key_event_free(event);
             }

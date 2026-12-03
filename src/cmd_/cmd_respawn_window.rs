@@ -43,7 +43,7 @@ unsafe fn cmd_respawn_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_
         sc.item = item;
         sc.s = if s.is_null() { None } else { Some(SessionId((*s).id)) };
         sc.wl = wl;
-        sc.tc = tc;
+        sc.tc = client_to_id(tc);
 
         args_to_vector(args, &raw mut sc.argc, &raw mut sc.argv);
         let mut extra = Environ::new();

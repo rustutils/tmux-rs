@@ -406,7 +406,7 @@ pub unsafe fn menu_key(c: *mut client, md: *mut menu_data, event: *const key_eve
 
         // The command runs with the event that opened the menu.
         let saved = key_event {
-            client: null_mut(),
+            client: None,
             key: (*md).key,
             m: (*md).m,
             buf: null_mut(),
