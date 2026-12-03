@@ -1,6 +1,7 @@
 mod buffers;
 mod capture_pane;
 mod client;
+mod client_lifetime;
 mod config;
 mod control_mode;
 mod copy_mode;

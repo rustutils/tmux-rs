@@ -816,6 +816,26 @@ impl PtyClient {
             .expect("failed to check child status")
             .is_none()
     }
+
+    /// Kill the client's process (SIGKILL), so the server loses it
+    /// without a word from the client. The terminal stays open.
+    pub fn kill(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+
+    /// Close the terminal under the client, as a terminal emulator
+    /// that quits does: the master side is replaced by /dev/null, so
+    /// the client reads end of file and gets a hangup.
+    pub fn close_terminal(&mut self) {
+        let null = std::fs::File::open("/dev/null").expect("open /dev/null");
+        // SAFETY: both descriptors are open and owned by this process.
+        // dup2 closes the master and puts /dev/null in its place, so the
+        // OwnedFd stays valid until Drop.
+        unsafe {
+            libc::dup2(null.as_raw_fd(), self.master.as_raw_fd());
+        }
+    }
 }
 
 impl Drop for PtyClient {

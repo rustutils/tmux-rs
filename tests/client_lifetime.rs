@@ -1,0 +1,580 @@
+//! Clients that go away while something waits on them, checked against
+//! tmux 3.8.
+//!
+//! In C a client that something waits on (a queue item, a file, a job,
+//! a popup) holds a reference that keeps its memory, and the code that
+//! runs later checks whether the client is dead. tmux-rs is replacing
+//! those references with client IDs. Every case here runs the same steps
+//! on a server of 3.8 and on one of this build: start something that
+//! waits on a client, take the client away (detach, kill its process,
+//! close its terminal), wait, and then look at the server. What it
+//! answers must be the same, and the server must still be there.
+//!
+//! Panes run `sleep`, never a shell.
+
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::Duration;
+
+use super::harness::{self, PtyClient, TmuxTestHarness};
+
+const T: Duration = Duration::from_secs(5);
+
+fn pause(ms: u64) {
+    std::thread::sleep(Duration::from_millis(ms));
+}
+
+/// A server of one binary, with a session `main` whose pane sleeps.
+struct Server {
+    h: TmuxTestHarness,
+    bin: PathBuf,
+}
+
+impl Server {
+    fn start(bin: &Path) -> Self {
+        let mut h = TmuxTestHarness::with_bin(bin);
+        h.new_session()
+            .args(["-s", "main", "-x", "80", "-y", "24", "exec sleep 1000"])
+            .run()
+            .assert_success();
+        h.wait_ready(T);
+        Self {
+            h,
+            bin: bin.to_path_buf(),
+        }
+    }
+
+    /// Runs a command and returns its exit status, output and errors
+    /// as one line.
+    fn run(&self, args: &[&str]) -> String {
+        let r = self.h.cmd().args(args).run();
+        format!(
+            "{} [{}] [{}]",
+            if r.success() { "ok" } else { "failed" },
+            r.stdout_trimmed(),
+            r.stderr_str().trim()
+        )
+    }
+
+    /// A command that may wait, run on with the given stdin and
+    /// stdout.
+    fn spawn(&self, args: &[&str], stdin: Stdio, stdout: Stdio) -> Child {
+        Command::new(&self.bin)
+            .args(["-S", self.h.socket_path(), "-f/dev/null"])
+            .args(args)
+            .env_remove("TMUX")
+            .stdin(stdin)
+            .stdout(stdout)
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn a client")
+    }
+
+    fn names(&self) -> Vec<String> {
+        let r = self
+            .h
+            .cmd()
+            .args(["list-clients", "-F", "#{client_name}"])
+            .run();
+        r.stdout_lines()
+    }
+
+    /// Attaches a client on a terminal to `target` and returns it with
+    /// its name.
+    fn attach(&self, target: &str) -> (PtyClient, String) {
+        let before = self.names();
+        let (client, _) =
+            PtyClient::spawn_bin(&self.h, &self.bin, &["attach", "-t", target], 80, 24, &[]);
+        let mut name = None;
+        for _ in 0..50 {
+            name = self.names().into_iter().find(|n| !before.contains(n));
+            if name.is_some() {
+                break;
+            }
+            pause(50);
+        }
+        (client, name.expect("the client attached"))
+    }
+
+    /// What every case looks at in the end: whether the server answers,
+    /// the sessions of the clients left and the control clients among
+    /// them.
+    fn state(&self) -> Vec<String> {
+        let mut clients = self
+            .h
+            .cmd()
+            .args([
+                "list-clients",
+                "-F",
+                "#{client_session} control=#{client_control_mode}",
+            ])
+            .run()
+            .stdout_lines();
+        clients.sort();
+        let mut out = vec![self.run(&["list-sessions", "-F", "#{session_name}"])];
+        out.extend(clients.into_iter().map(|c| format!("client {c}")));
+        out
+    }
+
+    /// A global user option, or "unset".
+    fn option(&self, name: &str) -> String {
+        let r = self.h.cmd().args(["show", "-gv", name]).run();
+        if r.success() {
+            r.stdout_trimmed()
+        } else {
+            "unset".into()
+        }
+    }
+}
+
+/// Kills a waiting command's process and says how it had ended, if it
+/// had.
+fn finish(mut child: Child) -> String {
+    match child.try_wait().expect("try_wait") {
+        Some(status) => format!("exited {:?}", status.code()),
+        None => {
+            let _ = child.kill();
+            let _ = child.wait();
+            "still waiting".into()
+        }
+    }
+}
+
+/// Runs `case` on 3.8 and on the server under test, wants the same
+/// answers from both, and returns them.
+fn like_3_8(case: fn(&Server) -> Vec<String>) -> Vec<String> {
+    let want = case(&Server::start(&harness::reference_bin()));
+    let got = case(&Server::start(&harness::server_bin()));
+    eprintln!("outcome: {want:?}");
+    assert_eq!(got, want, "this build (left) and 3.8 (right) differ");
+    assert!(
+        got.iter().any(|l| l.starts_with("ok [main")),
+        "the server is gone: {got:?}"
+    );
+    got
+}
+
+/// source-file - waits for the client's stdin. The client is killed
+/// with half a command list sent: nothing of it runs.
+#[test]
+fn source_file_from_stdin_client_killed() {
+    let got = like_3_8(|s| {
+        let mut c = s.spawn(&["source-file", "-"], Stdio::piped(), Stdio::null());
+        c.stdin
+            .as_mut()
+            .unwrap()
+            .write_all(b"set -g @a 1\n")
+            .unwrap();
+        pause(300);
+        let ended = finish(c);
+        pause(300);
+        let mut out = s.state();
+        out.push(ended);
+        out.push(s.option("@a"));
+        out
+    });
+    assert!(got.contains(&"still waiting".to_string()), "{got:?}");
+}
+
+/// load-buffer - waits for stdin, the client is killed first.
+#[test]
+fn load_buffer_from_stdin_client_killed() {
+    let got = like_3_8(|s| {
+        let mut c = s.spawn(
+            &["load-buffer", "-b", "lost", "-"],
+            Stdio::piped(),
+            Stdio::null(),
+        );
+        c.stdin.as_mut().unwrap().write_all(b"partial").unwrap();
+        pause(300);
+        let ended = finish(c);
+        pause(300);
+        let mut out = s.state();
+        out.push(ended);
+        out.push(s.run(&["list-buffers", "-F", "#{buffer_name}"]));
+        out
+    });
+    assert!(got.contains(&"still waiting".to_string()), "{got:?}");
+}
+
+/// save-buffer - writes more than a pipe holds to a client that never
+/// reads, and the client is killed during the write.
+#[test]
+fn save_buffer_to_stdout_client_killed() {
+    let got = like_3_8(|s| {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("big");
+        std::fs::write(&file, vec![b'x'; 2 << 20]).unwrap();
+        s.run(&["load-buffer", "-b", "big", file.to_str().unwrap()]);
+        let c = s.spawn(
+            &["save-buffer", "-b", "big", "-"],
+            Stdio::null(),
+            Stdio::piped(),
+        );
+        pause(500);
+        let ended = finish(c);
+        pause(300);
+        let mut out = s.state();
+        out.push(ended);
+        out.push(s.run(&["list-buffers", "-F", "#{buffer_name} #{buffer_size}"]));
+        out
+    });
+    assert!(got.contains(&"still waiting".to_string()), "{got:?}");
+}
+
+/// run-shell without -b waits for its job. The client is killed while
+/// it runs: does the rest of its command list run?
+#[test]
+fn run_shell_client_killed() {
+    like_3_8(|s| {
+        let c = s.spawn(
+            &["run-shell", "sleep 1", ";", "set", "-g", "@after", "yes"],
+            Stdio::null(),
+            Stdio::null(),
+        );
+        pause(300);
+        let ended = finish(c);
+        pause(1500);
+        let mut out = s.state();
+        out.push(ended);
+        out.push(s.option("@after"));
+        out
+    });
+}
+
+/// if-shell without -b, the client killed before the condition ends.
+#[test]
+fn if_shell_client_killed() {
+    like_3_8(|s| {
+        let c = s.spawn(
+            &["if-shell", "sleep 1", "set -g @if yes", "set -g @if no"],
+            Stdio::null(),
+            Stdio::null(),
+        );
+        pause(300);
+        let ended = finish(c);
+        pause(1500);
+        let mut out = s.state();
+        out.push(ended);
+        out.push(s.option("@if"));
+        out
+    });
+}
+
+/// A command bound to a key waits on run-shell, and the client that
+/// pressed the key is killed.
+#[test]
+fn key_command_client_killed() {
+    like_3_8(|s| {
+        s.run(&[
+            "bind",
+            "x",
+            "run-shell",
+            "sleep 1",
+            ";",
+            "set",
+            "-g",
+            "@key",
+            "yes",
+        ]);
+        let (mut c, _) = s.attach("main");
+        c.write(b"\x02x");
+        pause(300);
+        c.kill();
+        pause(1500);
+        let mut out = s.state();
+        out.push(s.option("@key"));
+        out
+    });
+}
+
+/// display-popup -E waits while its popup is open, and the popup's
+/// client is detached.
+#[test]
+fn popup_client_detached() {
+    let got = like_3_8(|s| {
+        let (_c, name) = s.attach("main");
+        let p = s.spawn(
+            &["display-popup", "-E", "-c", &name, "sleep 1000"],
+            Stdio::null(),
+            Stdio::null(),
+        );
+        pause(500);
+        let mut out = vec![s.run(&["detach-client", "-t", &name])];
+        pause(500);
+        out.extend(s.state());
+        out.push(finish(p));
+        out
+    });
+    assert!(got[0].starts_with("ok"), "{got:?}");
+}
+
+/// The same with the popup's client killed.
+#[test]
+fn popup_client_killed() {
+    like_3_8(|s| {
+        let (mut c, name) = s.attach("main");
+        let p = s.spawn(
+            &["display-popup", "-E", "-c", &name, "sleep 1000"],
+            Stdio::null(),
+            Stdio::null(),
+        );
+        pause(500);
+        c.kill();
+        pause(500);
+        let mut out = s.state();
+        out.push(finish(p));
+        out
+    });
+}
+
+/// The same with the popup's client's terminal closed.
+#[test]
+fn popup_client_terminal_closed() {
+    like_3_8(|s| {
+        let (mut c, name) = s.attach("main");
+        let p = s.spawn(
+            &["display-popup", "-E", "-c", &name, "sleep 1000"],
+            Stdio::null(),
+            Stdio::null(),
+        );
+        pause(500);
+        c.close_terminal();
+        pause(800);
+        let mut out = s.state();
+        out.push(finish(p));
+        out
+    });
+}
+
+/// A menu opened by a client that then detaches. In 3.8 the menu
+/// belongs to the window: a client that attaches later still has it,
+/// and its key runs the item's command.
+#[test]
+fn menu_client_detached() {
+    like_3_8(|s| {
+        let (_a, name) = s.attach("main");
+        let m = s.spawn(
+            &[
+                "display-menu",
+                "-c",
+                &name,
+                "-x",
+                "0",
+                "-y",
+                "0",
+                "item",
+                "a",
+                "set -g @menu a",
+            ],
+            Stdio::null(),
+            Stdio::null(),
+        );
+        pause(500);
+        let mut out = vec![s.run(&["detach-client", "-t", &name])];
+        pause(300);
+        let (mut b, _) = s.attach("main");
+        pause(300);
+        b.write(b"a");
+        pause(500);
+        out.extend(s.state());
+        out.push(finish(m));
+        out.push(s.option("@menu"));
+        out
+    });
+}
+
+/// command-prompt -b on a client that is killed while the prompt is
+/// open.
+#[test]
+fn prompt_client_killed() {
+    like_3_8(|s| {
+        let (mut c, name) = s.attach("main");
+        let mut out = vec![s.run(&["command-prompt", "-b", "-t", &name, "set -g @prompt '%%'"])];
+        pause(300);
+        c.write(b"typed");
+        pause(200);
+        c.kill();
+        pause(500);
+        out.extend(s.state());
+        out.push(s.option("@prompt"));
+        out
+    });
+}
+
+/// choose-client showing only the second client (a filter, because
+/// the choose modes do not sort as 3.8 yet, F1b), the second client
+/// killed before Enter. Losing a client redraws the status line, which
+/// rebuilds the tree without the line, and Enter then detaches the
+/// client the tree is on (3.8 does the same).
+#[test]
+fn choose_client_chosen_client_killed() {
+    let got = like_3_8(|s| {
+        let (mut a, _) = s.attach("main");
+        let (mut b, name) = s.attach("main");
+        pause(300);
+        let filter = format!("#{{==:#{{client_name}},{name}}}");
+        s.run(&["choose-client", "-t", "main", "-f", &filter]);
+        pause(500);
+        b.kill();
+        pause(500);
+        a.write(b"\r");
+        pause(500);
+        let mut out = s.state();
+        out.push(format!("first alive {}", a.is_alive()));
+        out
+    });
+    assert!(got.contains(&"first alive false".to_string()), "{got:?}");
+}
+
+/// The same with the second client detached by detach-client -a from
+/// the first one. Nothing redraws the status line, so the tree keeps
+/// the line, Enter finds no such client and the first one stays.
+#[test]
+fn choose_client_after_detach_all() {
+    let got = like_3_8(|s| {
+        let (mut a, first) = s.attach("main");
+        let (_b, name) = s.attach("main");
+        pause(300);
+        let filter = format!("#{{==:#{{client_name}},{name}}}");
+        s.run(&["choose-client", "-t", "main", "-f", &filter]);
+        pause(500);
+        let mut out = vec![s.run(&["detach-client", "-a", "-t", &first])];
+        pause(500);
+        a.write(b"\r");
+        pause(500);
+        out.extend(s.state());
+        out.push(format!("first alive {}", a.is_alive()));
+        out
+    });
+    assert!(got.contains(&"first alive true".to_string()), "{got:?}");
+}
+
+/// A #() job started for a client's status line, the client killed
+/// before the job ends.
+#[test]
+fn format_job_client_killed() {
+    like_3_8(|s| {
+        s.run(&["set", "-g", "status-right", "#(sleep 1; echo job)"]);
+        s.run(&["set", "-g", "status-interval", "1"]);
+        let (mut c, _) = s.attach("main");
+        pause(200);
+        c.kill();
+        pause(1500);
+        s.state()
+    });
+}
+
+/// wait-for from a client that is killed while it waits, then the
+/// channel is signalled.
+#[test]
+fn wait_for_client_killed() {
+    like_3_8(|s| {
+        let c = s.spawn(&["wait-for", "chan"], Stdio::null(), Stdio::null());
+        pause(300);
+        let ended = finish(c);
+        pause(300);
+        let mut out = s.state();
+        out.push(ended);
+        out.push(s.run(&["wait-for", "-S", "chan"]));
+        out.push(s.run(&["wait-for", "-L", "chan"]));
+        out.push(s.run(&["wait-for", "-U", "chan"]));
+        out
+    });
+}
+
+/// A control client whose input ends with a command still running:
+/// the queued command after it.
+#[test]
+fn control_client_input_ends_with_queue() {
+    like_3_8(|s| {
+        let mut c = s.spawn(
+            &["-C", "attach", "-t", "main"],
+            Stdio::piped(),
+            Stdio::null(),
+        );
+        c.stdin
+            .take()
+            .unwrap()
+            .write_all(b"run-shell 'sleep 1'\nset -g @control yes\n")
+            .unwrap();
+        pause(1800);
+        let ended = finish(c);
+        let mut out = s.state();
+        out.push(ended);
+        out.push(s.option("@control"));
+        out
+    });
+}
+
+/// A control client killed inside a %begin block.
+#[test]
+fn control_client_killed_in_block() {
+    like_3_8(|s| {
+        let mut c = s.spawn(
+            &["-C", "attach", "-t", "main"],
+            Stdio::piped(),
+            Stdio::null(),
+        );
+        c.stdin
+            .as_mut()
+            .unwrap()
+            .write_all(b"run-shell 'sleep 1'\nset -g @block yes\n")
+            .unwrap();
+        pause(300);
+        let ended = finish(c);
+        pause(1500);
+        let mut out = s.state();
+        out.push(ended);
+        out.push(s.option("@block"));
+        out
+    });
+}
+
+/// One command list detaches a client and then switches another.
+#[test]
+fn switch_client_after_detach_in_one_list() {
+    like_3_8(|s| {
+        s.run(&["new-session", "-d", "-s", "other", "exec sleep 1000"]);
+        let (_a, a) = s.attach("main");
+        let (_b, b) = s.attach("main");
+        let mut out = vec![s.run(&[
+            "detach-client",
+            "-t",
+            &a,
+            ";",
+            "switch-client",
+            "-c",
+            &b,
+            "-t",
+            "other",
+        ])];
+        pause(300);
+        out.extend(s.state());
+        out
+    });
+}
+
+/// One command list detaches a client and then switches the same one.
+#[test]
+fn switch_client_detached_in_the_same_list() {
+    like_3_8(|s| {
+        s.run(&["new-session", "-d", "-s", "other", "exec sleep 1000"]);
+        let (_a, a) = s.attach("main");
+        let mut out = vec![s.run(&[
+            "detach-client",
+            "-t",
+            &a,
+            ";",
+            "switch-client",
+            "-c",
+            &a,
+            "-t",
+            "other",
+        ])];
+        pause(300);
+        out.extend(s.state());
+        out
+    });
+}
