@@ -136,7 +136,7 @@ unsafe fn cmd_set_hook_monitor_exec(self_: *mut cmd, item: *mut cmdq_item) -> cm
             let o = options_get_only(oo, &name);
             if !args_has(args, 'o') || o.is_null() {
                 if args_has(args, 'a') && !o.is_null() {
-                    let old = CStr::from_ptr(options_get_string(oo, &name).cast());
+                    let old = CStr::from_ptr(options_get_string_(oo, &name).cast());
                     value = [old.to_bytes(), &value].concat();
                 }
                 options_set_string_bytes(oo, &name, &value, false);

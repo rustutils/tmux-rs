@@ -71,7 +71,7 @@ unsafe fn cmd_switch_client_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
                 return cmd_retval::CMD_RETURN_ERROR;
             }
             // As C, the table's activity time is not touched.
-            (*tc).keytable = KeyTableRef::get_or_create(name);
+            (*tc).keys.table = KeyTableRef::get_or_create(name);
             return cmd_retval::CMD_RETURN_NORMAL;
         }
 

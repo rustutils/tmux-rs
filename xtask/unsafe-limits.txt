@@ -120,7 +120,7 @@
 6 src/monitor/mod.rs
 11 src/names.rs
 4 src/options_/changes.rs
-90 src/options_/mod.rs
+92 src/options_/mod.rs
 13 src/osdep.rs
 19 src/overlay.rs
 26 src/pane_prompt.rs
@@ -135,7 +135,7 @@
 90 src/screen_write.rs
 38 src/server.rs
 19 src/server_acl/mod.rs
-136 src/server_client.rs
+132 src/server_client.rs
 57 src/server_fn.rs
 72 src/session_.rs
 18 src/sort_get.rs

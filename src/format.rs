@@ -995,7 +995,7 @@ pub unsafe fn format_cb_client_height(ft: &format_tree) -> format_table_type {
 pub unsafe fn format_cb_client_key_table(ft: &format_tree) -> format_table_type {
     unsafe {
         if !ft.c_ptr().is_null() {
-            return (*ft.c_ptr()).keytable.name.clone().into();
+            return (*ft.c_ptr()).keys.table.name.clone().into();
         }
         format_table_type::None
     }
@@ -1035,7 +1035,7 @@ pub unsafe fn format_cb_client_pid(ft: &format_tree) -> format_table_type {
 pub unsafe fn format_cb_client_prefix(ft: &format_tree) -> format_table_type {
     unsafe {
         if !ft.c_ptr().is_null() {
-            if server_client_is_default_key_table(ft.c_ptr(), &(*ft.c_ptr()).keytable) {
+            if server_client_is_default_key_table(ft.c_ptr(), &(*ft.c_ptr()).keys.table) {
                 return "0".into();
             }
             return "1".into();

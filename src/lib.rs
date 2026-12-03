@@ -128,6 +128,7 @@ cfg_pub_mods! {
     mod tty_draw;
     mod window_border;
     mod tty_features;
+    mod client_keys;
     mod key_bytes;
     mod tty_keys;
     mod tty_term_;
@@ -2371,6 +2372,8 @@ bitflags::bitflags! {
         const EXIT               = 0x0000000004u64;
         const REDRAWWINDOW       = 0x0000000008u64;
         const REDRAWSTATUS       = 0x0000000010u64;
+        /// C's CLIENT_REPEAT. Kept for the bit, the repeat is
+        /// ClientKeys::repeating now.
         const REPEAT             = 0x0000000020u64;
         const SUSPENDED          = 0x0000000040u64;
         const ATTACHED           = 0x0000000080u64;
@@ -2529,9 +2532,6 @@ struct client {
     redraw: usize,
 
     repeat_timer: Option<TimerHandle>,
-    /// The repeating binding's key that started the repeat timer, so
-    /// initial-repeat-time applies when a different key starts again.
-    last_key: key_code,
 
     click_timer: Option<TimerHandle>,
     /// Where the last click of a double or triple click sequence was (the
@@ -2554,8 +2554,8 @@ struct client {
     exit_session: Option<String>,
     exit_message: Option<String>,
 
-    /// The key table the next key is looked up in.
-    keytable: KeyTableRef,
+    /// The key table the next key is looked up in, and the repeat.
+    keys: client_keys::ClientKeys,
 
     message_ignore_keys: c_int,
     message_ignore_styles: c_int,

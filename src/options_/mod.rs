@@ -31,13 +31,29 @@ pub mod store;
 
 pub use self::changes::options_push_changes;
 pub use self::store::{
-    ArrayKey, MatchError, OptionEntry, OptionKey, OptionTable, OptionTableEntry,
+    ArrayKey, MatchError, OptionEntry, OptionId, OptionKey, OptionTable, OptionTableEntry,
     Options, OptionsError, OptionsExt, Value,
 };
 
-/// The option table with its names in order, shared by every tree.
+/// The option table with its map from names to IDs, shared by every tree.
 pub static OPTION_TABLE: std::sync::LazyLock<OptionTable> =
     std::sync::LazyLock::new(|| OptionTable::new(&OPTIONS_TABLE));
+
+/// The ID of a table option, found the first time this line runs.
+/// Code that reads an option for every key or every redraw reads it by
+/// ID ([`options_get_number_id`]), which compares no names.
+macro_rules! option_id {
+    ($name:literal) => {{
+        static ID: std::sync::LazyLock<$crate::options_::OptionId> =
+            std::sync::LazyLock::new(|| {
+                $crate::options_::OPTION_TABLE
+                    .id($name)
+                    .expect(concat!("no option ", $name))
+            });
+        *ID
+    }};
+}
+pub(crate) use option_id;
 
 
 use crate::libc::fnmatch;
@@ -377,11 +393,6 @@ pub fn options_match(s: &str) -> Result<(String, Option<ArrayKey>), MatchError> 
     store::match_option_name(&OPTIONS_TABLE, s)
 }
 
-/// A string option, from the tree or its parents. The pointer stays
-/// valid until the option changes. Panics if missing or not a string.
-pub unsafe fn options_get_string(oo: *mut options, name: &str) -> *const u8 {
-    unsafe { options_get_string_(oo, name) }
-}
 
 pub unsafe fn options_get_string_(oo: *const options, name: &str) -> *const u8 {
     unsafe {
@@ -407,6 +418,38 @@ pub fn global_option_number(name: &str) -> i64 {
             0
         } else {
             options_get_number_(oo, name)
+        }
+    }
+}
+
+/// A number option by ID, from the tree or the nearest parent. Panics
+/// if it is missing or not a number, as `options_get_number_`.
+///
+/// # Safety
+/// `oo` and its parents must be valid.
+pub unsafe fn options_get_number_id(oo: *const options, id: OptionId) -> i64 {
+    unsafe {
+        let o = options_get_key(oo, OptionKey::Table(id));
+        match o.and_then(|o| o.number().filter(|_| o.is_number())) {
+            Some(n) => n,
+            None => fatalx_!("option {} is missing or not a number", OPTION_TABLE.entry(id).name),
+        }
+    }
+}
+
+/// A string option by ID, from the tree or the nearest parent, as
+/// bytes without the NUL. Panics if it is missing or not a string, as
+/// `options_get_string_`.
+///
+/// # Safety
+/// `oo` and its parents must be valid, and the bytes must not be used
+/// after the option changes.
+pub unsafe fn options_get_string_id<'a>(oo: *const options, id: OptionId) -> &'a [u8] {
+    unsafe {
+        let o = options_get_key(oo, OptionKey::Table(id));
+        match o.filter(|o| o.is_string()) {
+            Some(o) => o.string().map_or(&b""[..], |s| s.to_bytes()),
+            None => fatalx_!("option {} is missing or not a string", OPTION_TABLE.entry(id).name),
         }
     }
 }

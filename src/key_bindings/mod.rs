@@ -49,11 +49,6 @@ impl KeyTableRef {
     pub fn is(&self, name: &[u8]) -> bool {
         self.name == name
     }
-
-    /// The name, for logs and formats.
-    pub fn name_lossy(&self) -> String {
-        String::from_utf8_lossy(&self.name).into_owned()
-    }
 }
 
 /// The binding of `key` (flags masked off) in table `table`.
@@ -182,7 +177,7 @@ pub unsafe fn key_bindings_remove_table(name: &[u8]) {
             return;
         };
         for c in clients_iter() {
-            if (*c).keytable.id == id {
+            if (*c).keys.table.id == id {
                 server_client_set_key_table(c, None);
             }
         }

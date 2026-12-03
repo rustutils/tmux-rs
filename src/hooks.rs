@@ -163,7 +163,7 @@ unsafe fn hooks_insert(mut item: *mut cmdq_item, hd: &mut HookData) {
         cmdq_add_formats(&state, hd.formats);
 
         if hd.name.starts_with('@') {
-            let value = cstr_to_string_lossy(options_get_string(oo, hd.name));
+            let value = cstr_to_string_lossy(options_get_string_(oo, hd.name));
             match hooks_parse(hd, &fs, &value) {
                 Err(error) => {
                     log_debug!(
