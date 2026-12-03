@@ -215,7 +215,7 @@ pub unsafe fn server_client_create(fd: i32) -> *mut client {
         // c remains valid. Box::from_raw moved ownership to the registry,
         // but the heap address is stable.
 
-        (*c).peer = proc_add_peer(SERVER_PROC, fd, Some(server_client_dispatch), c.cast());
+        (*c).peer = proc_add_peer(SERVER_PROC, fd, PeerHandler::Server(id));
 
         if libc::gettimeofday(&raw mut (*c).creation_time, null_mut()) != 0 {
             fatal("gettimeofday failed");
@@ -3165,10 +3165,12 @@ pub unsafe fn server_client_set_progress_bar(c: *mut client) {
 
 /// Dispatch message from client. A malformed message drops that client
 /// (like C tmux 3.8) instead of taking the whole server down.
-pub unsafe fn server_client_dispatch(imsg: *mut imsg, arg: *mut c_void) {
+/// Handles a message from client `c`, or its loss when `imsg` is null.
+///
+/// # Safety
+/// `c` must be a valid client and `imsg` null or a valid message.
+pub unsafe fn server_client_dispatch(imsg: *mut imsg, c: *mut client) {
     unsafe {
-        let c: *mut client = arg.cast();
-
         if (*c).flags.intersects(client_flag::DEAD) {
             return;
         }

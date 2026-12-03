@@ -292,7 +292,7 @@ pub unsafe extern "C-unwind" fn client_main(
             }
             return 1;
         }
-        CLIENT_PEER = proc_add_peer(CLIENT_PROC, fd, Some(client_dispatch), null_mut());
+        CLIENT_PEER = proc_add_peer(CLIENT_PROC, fd, PeerHandler::Client);
 
         let cwd =
             find_cwd().map(|e| CString::new(e.into_os_string().into_string().unwrap()).unwrap());
@@ -722,7 +722,11 @@ unsafe fn client_file_check_cb(
     }
 }
 
-unsafe fn client_dispatch(imsg: *mut imsg, _arg: *mut c_void) {
+/// Handles a message from the server, or its loss when `imsg` is null.
+///
+/// # Safety
+/// `imsg` must be null or a valid message.
+pub(crate) unsafe fn client_dispatch(imsg: *mut imsg) {
     unsafe {
         if imsg.is_null() {
             if CLIENT_EXITFLAG == 0 {

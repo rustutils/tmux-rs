@@ -47,6 +47,16 @@ pub struct tmuxproc {
 
 pub const PEER_BAD: i32 = 0x1;
 
+/// Who handles the messages a peer receives. A message of None means the
+/// peer is gone or broken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeerHandler {
+    /// A client connected to the server: `server_client_dispatch`.
+    Server(ClientId),
+    /// The server, seen from the client process: `client_dispatch`.
+    Client,
+}
+
 pub struct tmuxpeer {
     pub parent: *mut tmuxproc,
 
@@ -57,8 +67,26 @@ pub struct tmuxpeer {
 
     pub flags: i32,
 
-    pub dispatchcb: Option<unsafe fn(*mut imsg, *mut c_void)>,
-    pub arg: *mut c_void,
+    pub handler: PeerHandler,
+}
+
+/// Hands a message (or None for a lost peer) to the peer's handler.
+///
+/// # Safety
+/// `peer` must be a valid peer and `imsg` null or a valid message.
+unsafe fn proc_dispatch(peer: *mut tmuxpeer, imsg: *mut imsg) {
+    unsafe {
+        match (*peer).handler {
+            PeerHandler::Server(id) => {
+                // The peer is removed when its client is lost, so the
+                // client is there.
+                if let Some(c) = client_from_id(id) {
+                    server_client_dispatch(imsg, c);
+                }
+            }
+            PeerHandler::Client => client_dispatch(imsg),
+        }
+    }
 }
 
 /// Peer I/O callback, called when the peer fd is readable or writable.
@@ -70,13 +98,13 @@ pub unsafe fn proc_event_cb_fire(peer: *mut tmuxpeer, events: i16) {
         if (*peer).flags & PEER_BAD == 0 && events & EV_READ != 0 {
             let mut n = imsg_read(&raw mut (*peer).ibuf);
             if (n == -1 && errno!() != EAGAIN) || n == 0 {
-                ((*peer).dispatchcb.unwrap())(null_mut(), (*peer).arg);
+                proc_dispatch(peer, null_mut());
                 return;
             }
             loop {
                 n = imsg_get(&raw mut (*peer).ibuf, imsg);
                 if n == -1 {
-                    ((*peer).dispatchcb.unwrap())(null_mut(), (*peer).arg);
+                    proc_dispatch(peer, null_mut());
                     return;
                 }
                 if n == 0 {
@@ -94,7 +122,7 @@ pub unsafe fn proc_event_cb_fire(peer: *mut tmuxpeer, events: i16) {
                     break;
                 }
 
-                ((*peer).dispatchcb.unwrap())(imsg, (*peer).arg);
+                proc_dispatch(peer, imsg);
                 imsg_free(imsg);
             }
         }
@@ -103,12 +131,12 @@ pub unsafe fn proc_event_cb_fire(peer: *mut tmuxpeer, events: i16) {
             && msgbuf_write((&raw mut (*peer).ibuf.w).cast()) <= 0
             && errno!() != EAGAIN
         {
-            ((*peer).dispatchcb.unwrap())(null_mut(), (*peer).arg);
+            proc_dispatch(peer, null_mut());
             return;
         }
 
         if ((*peer).flags & PEER_BAD != 0) && (*peer).ibuf.w.queued == 0 {
-            ((*peer).dispatchcb.unwrap())(null_mut(), (*peer).arg);
+            proc_dispatch(peer, null_mut());
             return;
         }
 
@@ -381,15 +409,13 @@ pub unsafe fn proc_unblock_signals() {
 pub unsafe fn proc_add_peer(
     tp: *mut tmuxproc,
     fd: i32,
-    dispatchcb: Option<unsafe fn(*mut imsg, *mut c_void)>,
-    arg: *mut c_void,
+    handler: PeerHandler,
 ) -> *mut tmuxpeer {
     unsafe {
         let peer = xcalloc1::<tmuxpeer>() as *mut tmuxpeer;
         (*peer).parent = tp;
 
-        (*peer).dispatchcb = dispatchcb;
-        (*peer).arg = arg;
+        std::ptr::write(&raw mut (*peer).handler, handler);
 
         imsg_init(&raw mut (*peer).ibuf, fd);
         std::ptr::write(&raw mut (*peer).event, None);
@@ -399,7 +425,7 @@ pub unsafe fn proc_add_peer(
             (*peer).gid = gid_t::MAX;
         }
 
-        log_debug!("add peer {:p}: {} ({:p})", peer, fd, arg);
+        log_debug!("add peer {:p}: {} ({:?})", peer, fd, handler);
         (*tp).peers.push(peer);
 
         proc_update_event(peer);
