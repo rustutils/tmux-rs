@@ -998,3 +998,45 @@ fn a_double_click_does_not_end_a_drag_like_3_8() {
         "{got:?}"
     );
 }
+
+/// Dragging the border between a pane and the one below it resizes
+/// them, with the pane border status off, at the top and at the
+/// bottom. F5 types the first pane's height into it before and after.
+#[test]
+#[ignore = "3.8 finds borders with server_client_check_mouse_in_pane, built around scrollbars and floating panes (Track 3): with pane-border-status top the drag goes the other way"]
+fn a_horizontal_border_drag_like_3_8() {
+    for status in ["off", "top", "bottom"] {
+        let got = like_3_8(&Case {
+            setup: &[
+                &["set", "-g", "mouse", "on"],
+                &["set", "-g", "pane-border-status", status],
+                &["split-window", "-d", "-v", "-l", "11", "exec sleep 1000"],
+                &[
+                    "bind",
+                    "-n",
+                    "F5",
+                    "run",
+                    "-C",
+                    "send-keys -t %0 -l H#{pane_height}",
+                ],
+            ],
+            steps: &[
+                Send(ANSWERS),
+                Pause(300),
+                Send(b"\x1b[15~"),
+                Pause(200),
+                Send(b"\x1b[<0;10;13M"),
+                Pause(50),
+                Send(b"\x1b[<32;10;14M"),
+                Pause(50),
+                Send(b"\x1b[<32;10;16M"),
+                Pause(50),
+                Send(b"\x1b[<0;10;16m"),
+                Pause(300),
+                Send(b"\x1b[15~"),
+            ],
+            ..PLAIN
+        });
+        assert_ne!(got.pane, "H11H11", "{status}: nothing was resized");
+    }
+}
