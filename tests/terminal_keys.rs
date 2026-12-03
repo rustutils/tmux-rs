@@ -949,3 +949,52 @@ fn a_focus_event_after_the_prefix_like_3_8() {
         assert!(got.pane.contains("<x>"), "{got:?}");
     }
 }
+
+/// A double click does not end a drag (3.8): the bindings type what
+/// fires into the first pane, and `MouseDragEnd1Pane` comes only with
+/// the release, not when the click timer fires the double click of a
+/// second press that went on to drag.
+#[test]
+fn a_double_click_does_not_end_a_drag_like_3_8() {
+    fn send(key: &str) -> [&str; 8] {
+        ["bind", "-n", key, "send-keys", "-t", "%0", "-l", key]
+    }
+    let keys = [
+        "MouseDown1Pane",
+        "MouseDrag1Pane",
+        "MouseDragEnd1Pane",
+        "MouseUp1Pane",
+        "SecondClick1Pane",
+        "DoubleClick1Pane",
+        "TripleClick1Pane",
+    ];
+    let binds: Vec<[&str; 8]> = keys.iter().copied().map(send).collect();
+    let mut setup: Vec<&[&str]> = vec![&["set", "-g", "mouse", "on"]];
+    setup.extend(binds.iter().map(|b| &b[..]));
+    let got = like_3_8(&Case {
+        setup: &setup,
+        steps: &[
+            Send(ANSWERS),
+            Pause(300),
+            // A click, then a second press that starts a drag.
+            Send(b"\x1b[<0;5;3M"),
+            Pause(50),
+            Send(b"\x1b[<0;5;3m"),
+            Pause(50),
+            Send(b"\x1b[<0;5;3M"),
+            Pause(50),
+            Send(b"\x1b[<32;6;3M"),
+            // The click timer fires the double click during the drag.
+            Pause(600),
+            Send(b"\x1b[<32;7;3M"),
+            Pause(50),
+            Send(b"\x1b[<0;7;3m"),
+        ],
+        ..PLAIN
+    });
+    assert!(
+        got.pane
+            .ends_with("DoubleClick1PaneMouseDrag1PaneMouseDragEnd1Pane"),
+        "{got:?}"
+    );
+}

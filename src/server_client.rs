@@ -983,8 +983,12 @@ pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -
                 }
             }
 
-            // Stop dragging if needed.
-            if !matches!(type_, type_::Drag | type_::Wheel) && (*c).tty.mouse_drag_flag != 0 {
+            // Stop dragging if needed. A double or triple click does not
+            // stop it: the click timer fires the double click of a second
+            // press that went on to drag.
+            if !matches!(type_, type_::Drag | type_::Wheel | type_::Double | type_::Triple)
+                && (*c).tty.mouse_drag_flag != 0
+            {
                 if (*c).tty.mouse_drag == Some(MouseDrag::CopySelection) {
                     window_copy_drag_release(c, m);
                 }
