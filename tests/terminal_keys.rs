@@ -924,3 +924,28 @@ fn focus_follows_mouse_like_3_8() {
         assert_eq!(got.pane, want, "{follows}: {got:?}");
     }
 }
+
+/// A focus event between the prefix and the key does not end the
+/// prefix (3.8): focus events are not keys and skip the key tables.
+#[test]
+fn a_focus_event_after_the_prefix_like_3_8() {
+    for focus in [&b"\x1b[I"[..], b"\x1b[O"] {
+        let got = like_3_8(&Case {
+            setup: &[
+                &["set", "-g", "focus-events", "on"],
+                &["bind", "x", "send-keys", "-l", "<x>"],
+            ],
+            steps: &[
+                Send(ANSWERS),
+                Pause(300),
+                Send(b"\x02"),
+                Pause(100),
+                Send(focus),
+                Pause(100),
+                Send(b"x"),
+            ],
+            ..PLAIN
+        });
+        assert!(got.pane.contains("<x>"), "{got:?}");
+    }
+}

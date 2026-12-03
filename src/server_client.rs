@@ -2030,6 +2030,12 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, data: *mut c_void
                     break 'forward_key;
                 }
 
+                // Focus events are not keys and cannot be bound, so they
+                // go to the pane without ending a prefix or a repeat.
+                if key == keyc::KEYC_FOCUS_IN as u64 || key == keyc::KEYC_FOCUS_OUT as u64 {
+                    break 'forward_key;
+                }
+
                 // Work out the current key table. If the pane is in a mode, use
                 // the mode table instead of the default key table.
                 table = if server_client_is_default_key_table(c, &(*c).keytable)

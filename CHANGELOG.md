@@ -161,6 +161,8 @@
 
 ### Fixed
 
+- A focus event from the terminal between the prefix and the next key no
+  longer ends the prefix, as in tmux 3.8.
 - The output of `run-shell -b` without `-t` goes to the active pane of
   the session of the client that ran it, as in tmux 3.8, instead of
   the pane of the most recent session.
