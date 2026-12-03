@@ -14,7 +14,7 @@
 use crate::cfg_::cfg_add_cause;
 use crate::*;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 // #define cmdq_get_callback(cb, data) cmdq_get_callback1(#cb, cb, data)
 macro_rules! cmdq_get_callback {
@@ -63,8 +63,8 @@ pub enum QueueRef {
 
 pub struct cmdq_item {
     pub id: ItemId,
-    /// The command or callback name and the ID, for the log.
-    pub name: String,
+    /// The command or callback name, for the log (see `name`).
+    pub kind: &'static str,
     /// The queue the item is in, None until it is appended or inserted.
     pub queue: Option<QueueRef>,
 
@@ -142,7 +142,7 @@ thread_local! {
     /// client (as in 3.8). Boxed, so a pointer to an item stays valid
     /// while the map grows: code that runs an item takes such a pointer
     /// for the length of one call and never keeps it.
-    static ITEMS: RefCell<HashMap<ItemId, Box<cmdq_item>>> = RefCell::new(HashMap::new());
+    static ITEMS: RefCell<BTreeMap<ItemId, Box<cmdq_item>>> = const { RefCell::new(BTreeMap::new()) };
     /// The next item ID.
     static NEXT_ITEM: Cell<u64> = const { Cell::new(1) };
 }
@@ -171,15 +171,22 @@ fn item_unregister(id: ItemId) -> Option<Box<cmdq_item>> {
 #[must_use = "new items must be queued"]
 pub struct NewItems(Vec<ItemId>);
 
-/// A new item with the fields every item starts with and a new ID. Its
-/// name for the logs has the ID, as C's has the address.
-fn item_new(name: &str, type_: cmdq_type, state: CmdqState) -> cmdq_item {
+impl cmdq_item {
+    /// The item's name for the log, "[name/id]", as C's has the
+    /// address. Made only when asked: an item is made for every key.
+    pub fn name(&self) -> String {
+        format!("[{}/{}]", self.kind, self.id)
+    }
+}
+
+/// A new item with the fields every item starts with and a new ID.
+fn item_new(kind: &'static str, type_: cmdq_type, state: CmdqState) -> cmdq_item {
     let next = NEXT_ITEM.get();
     NEXT_ITEM.set(next + 1);
     let id = ItemId(std::num::NonZeroU64::new(next).expect("item IDs start at 1"));
     cmdq_item {
         id,
-        name: format!("[{name}/{id}]"),
+        kind,
         queue: None,
         client: None,
         target_client: None,
@@ -257,7 +264,7 @@ pub unsafe fn cmdq_name(c: Option<&client>) -> String {
 /// # Safety
 /// `item` must be valid.
 pub unsafe fn cmdq_get_name(item: *mut cmdq_item) -> String {
-    unsafe { (*item).name.clone() }
+    unsafe { (*item).name() }
 }
 
 /// The client the item runs for: its queue's client, or the client a
@@ -429,7 +436,7 @@ pub unsafe fn cmdq_append(c: *mut client, items: NewItems) -> *mut cmdq_item {
             (*item).client = client_to_id(c);
             (*item).queue = Some(queue);
             with_queue(queue, |q| q.list.push_back(id));
-            log_debug!("{} {}: {}", __func__, cmdq_name(c.as_ref()), (*item).name);
+            log_debug!("{} {}: {}", __func__, cmdq_name(c.as_ref()), (*item).name());
             last = item;
         }
         debug_assert!(!last.is_null(), "no items appended");
@@ -465,8 +472,8 @@ pub unsafe fn cmdq_insert_after(mut after: *mut cmdq_item, items: NewItems) -> *
                 "{} {}: {} after {}",
                 "cmdq_insert_after",
                 cmdq_name(c.as_ref()),
-                (*item).name,
-                (*after).name,
+                (*item).name(),
+                (*after).name(),
             );
 
             after = item;
@@ -852,7 +859,7 @@ pub unsafe fn cmdq_fire_command(item: *mut cmdq_item) -> cmd_retval {
 ///
 /// # Safety
 /// `data` must be what `cb` expects when the item runs.
-pub unsafe fn cmdq_get_callback1(name: &str, cb: cmdq_cb, data: *mut u8) -> NewItems {
+pub unsafe fn cmdq_get_callback1(name: &'static str, cb: cmdq_cb, data: *mut u8) -> NewItems {
     unsafe {
         let state = cmdq_new_state(null_mut(), null_mut(), cmdq_state_flags::empty());
         let mut item = item_new(name, cmdq_type::CMDQ_CALLBACK, state);
@@ -924,7 +931,7 @@ pub unsafe fn cmdq_next(c: *mut client) -> u32 {
                     "{} {}: {} ({}), flags {}",
                     __func__,
                     name,
-                    (*item).name,
+                    (*item).name(),
                     (*item).type_ as i32,
                     (*item).flags
                 );
