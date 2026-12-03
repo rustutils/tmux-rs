@@ -798,11 +798,16 @@ pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -
                         if x == (*m).lx && y == (*m).ly {
                             return KEYC_UNKNOWN;
                         }
+                        if (*c).tty.mouse_drag_status {
+                            x = (*c).tty.mouse_drag_x;
+                            y = (*c).tty.mouse_drag_y;
+                        }
                         log_debug!("drag update at {x},{y}");
                     } else {
                         x = (*m).lx;
                         y = (*m).ly;
                         b = (*m).lb;
+                        (*c).tty.mouse_drag_status = false;
                         log_debug!("drag start at {x},{y}");
                     }
                 } else if MOUSE_WHEEL((*m).b) {
@@ -873,6 +878,9 @@ pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -
                 && y >= (*m).statusat as u32
                 && y < (*m).statusat as u32 + (*m).statuslines
             {
+                if type_ == type_::Drag && (*c).tty.mouse_drag_flag == 0 {
+                    (*c).tty.mouse_drag_status = true;
+                }
                 sr = status_get_range(c, x, y - (*m).statusat as u32);
                 if sr.is_null() {
                     where_ = where_::StatusDefault;
@@ -1327,7 +1335,12 @@ pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -
                     }
 
                     // Begin a drag by setting the flag to a non-zero value that
-                    // corresponds to the mouse button in use.
+                    // corresponds to the mouse button in use. A drag from
+                    // the status line keeps where it started.
+                    if (*c).tty.mouse_drag_flag == 0 && (*c).tty.mouse_drag_status {
+                        (*c).tty.mouse_drag_x = x;
+                        (*c).tty.mouse_drag_y = y;
+                    }
                     (*c).tty.mouse_drag_flag = MOUSE_BUTTONS(b) as i32 + 1;
                 }
                 type_::Wheel => {

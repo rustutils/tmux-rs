@@ -1252,3 +1252,122 @@ fn the_backspace_option_like_3_8() {
         }
     }
 }
+
+/// A drag that starts on the status line stays a status line drag when
+/// it moves into a pane, and one that starts in a pane stays a pane
+/// drag on the status line.
+#[test]
+fn a_drag_keeps_where_it_started_like_3_8() {
+    let got = like_3_8(&Case {
+        setup: &[
+            &["set", "-g", "status", "on"],
+            &["set", "-g", "mouse", "on"],
+            &[
+                "bind",
+                "-n",
+                "MouseDown1Pane",
+                "send-keys",
+                "-t",
+                "%0",
+                "-l",
+                "<dp>",
+            ],
+            &[
+                "bind",
+                "-n",
+                "MouseDown1Status",
+                "send-keys",
+                "-t",
+                "%0",
+                "-l",
+                "<ds>",
+            ],
+            &[
+                "bind",
+                "-n",
+                "MouseDrag1Pane",
+                "send-keys",
+                "-t",
+                "%0",
+                "-l",
+                "<p>",
+            ],
+            &[
+                "bind",
+                "-n",
+                "MouseDrag1Status",
+                "send-keys",
+                "-t",
+                "%0",
+                "-l",
+                "<s>",
+            ],
+            &[
+                "bind",
+                "-n",
+                "MouseDragEnd1Pane",
+                "send-keys",
+                "-t",
+                "%0",
+                "-l",
+                "<ep>",
+            ],
+            &[
+                "bind",
+                "-n",
+                "MouseDragEnd1Status",
+                "send-keys",
+                "-t",
+                "%0",
+                "-l",
+                "<es>",
+            ],
+            &[
+                "bind",
+                "-n",
+                "MouseDown1StatusDefault",
+                "send-keys",
+                "-t",
+                "%0",
+                "-l",
+                "<dd>",
+            ],
+            &[
+                "bind",
+                "-n",
+                "MouseDrag1StatusDefault",
+                "send-keys",
+                "-t",
+                "%0",
+                "-l",
+                "<sd>",
+            ],
+            &["unbind", "-n", "MouseUp1Pane"],
+            &["unbind", "-n", "MouseUp1Status"],
+        ],
+        steps: &[
+            Send(ANSWERS),
+            Pause(300),
+            Send(b"\x1b[<0;30;24M"),
+            Pause(50),
+            Send(b"\x1b[<32;30;20M"),
+            Pause(50),
+            Send(b"\x1b[<32;31;10M"),
+            Pause(50),
+            Send(b"\x1b[<0;31;10m"),
+            Pause(300),
+            Send(b"\x1b[<0;5;5M"),
+            Pause(50),
+            Send(b"\x1b[<32;6;24M"),
+            Pause(50),
+            Send(b"\x1b[<32;7;24M"),
+            Pause(50),
+            Send(b"\x1b[<0;7;24m"),
+        ],
+        ..PLAIN
+    });
+    // The first drag is on the status line's empty part (column 30),
+    // its update over the pane stays there, and it ends where it was
+    // let go, as 3.8 does.
+    assert_eq!(got.pane, "<dd><sd><sd><ep><dp><p><s><es>", "{got:?}");
+}

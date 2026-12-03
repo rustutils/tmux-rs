@@ -1980,6 +1980,12 @@ struct tty {
     term: Option<Box<tty_term_::Term>>,
 
     mouse_drag_flag: i32,
+    /// The drag in progress started on the status line. Its updates are
+    /// then placed where it started (`mouse_drag_x`, `mouse_drag_y`), so a
+    /// drag from the status line never runs a pane's bindings (3.8).
+    mouse_drag_status: bool,
+    mouse_drag_x: u32,
+    mouse_drag_y: u32,
     /// What a mouse drag in progress does, if a command took it over.
     mouse_drag: Option<MouseDrag>,
 
