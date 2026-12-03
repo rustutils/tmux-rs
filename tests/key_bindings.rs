@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use harness::TmuxTestHarness;
+use harness::{PtyClient, TmuxTestHarness};
 
 use super::harness;
 
@@ -607,4 +607,45 @@ fn send_keys_uses_the_mode_table() {
     run(&["copy-mode"]);
     run(&["send-keys", "F5"]);
     assert_eq!(run(&["show", "-gv", "@m"]), "1");
+}
+
+/// What a read-only client may do, on a server and client from `bin`:
+/// the formats after each step, and the error of a send-keys to it.
+fn read_only_steps(bin: &std::path::Path) -> Vec<String> {
+    let mut h = TmuxTestHarness::with_bin(bin);
+    h.new_session()
+        .args(["-x", "80", "-y", "24", "sh -c 'seq 1 50; exec sleep 1000'"])
+        .run();
+    let (mut client, _) = PtyClient::spawn_bin(&h, bin, &["attach", "-r"], 80, 24, &[]);
+    h.wait_for("#{session_attached}", |v| v == "1", Duration::from_secs(5));
+    let name = h
+        .cmd()
+        .args(["list-clients", "-F", "#{client_name}"])
+        .run()
+        .stdout_trimmed();
+    let state = "mode=#{pane_in_mode} y=#{copy_cursor_y} sel=#{selection_present}";
+    let mut seen = Vec::new();
+    // Enter copy mode, Up twice, C-Space (begin-selection, refused)
+    // and Up, then q.
+    for keys in [&b"\x02["[..], b"\x1b[A\x1b[A", b"\x00\x1b[A", b"q"] {
+        client.write(keys);
+        std::thread::sleep(Duration::from_millis(400));
+        seen.push(h.query(state));
+    }
+    // From the command line: only copy mode commands for the client.
+    for args in [&["-c", &name, "a"][..], &["-c", &name, "-X", "cancel"]] {
+        let r = h.send_keys(args);
+        seen.push(format!("{} {}", r.success(), r.stderr_str().trim()));
+    }
+    seen
+}
+
+/// A read-only client may enter copy mode and move in it, but not
+/// select or copy, and send-keys to it runs only copy mode commands.
+#[test]
+fn read_only_copy_mode_like_3_8() {
+    let want = read_only_steps(std::path::Path::new("/usr/bin/tmux"));
+    let got = read_only_steps(&harness::server_bin());
+    assert_eq!(got, want);
+    assert_eq!(want[2], "mode=1 y=19 sel=0", "{want:?}");
 }

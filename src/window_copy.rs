@@ -2811,6 +2811,9 @@ pub unsafe fn window_copy_cmd_refresh_from_pane(
 
 struct window_copy_cmd_table_entry {
     command: &'static str,
+    /// A read-only client may run it: it moves, scrolls or leaves, and
+    /// copies nothing (3.8's `WINDOW_COPY_CMD_FLAG_READONLY`).
+    readonly: bool,
     minargs: u32,
     maxargs: u32,
     clear: window_copy_cmd_clear,
@@ -2820,6 +2823,7 @@ struct window_copy_cmd_table_entry {
 static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     window_copy_cmd_table_entry {
         command: "append-selection",
+        readonly: false,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -2827,6 +2831,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "append-selection-and-cancel",
+        readonly: false,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -2834,6 +2839,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "back-to-indentation",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -2841,6 +2847,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "begin-selection",
+        readonly: false,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -2848,6 +2855,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "bottom-line",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -2855,6 +2863,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "cancel",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -2862,6 +2871,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "clear-selection",
+        readonly: false,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -2869,6 +2879,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "copy-end-of-line",
+        readonly: false,
         minargs: 0,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -2876,6 +2887,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "copy-end-of-line-and-cancel",
+        readonly: false,
         minargs: 0,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -2883,6 +2895,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "copy-pipe-end-of-line",
+        readonly: false,
         minargs: 0,
         maxargs: 2,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -2890,6 +2903,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "copy-pipe-end-of-line-and-cancel",
+        readonly: false,
         minargs: 0,
         maxargs: 2,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -2897,6 +2911,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "copy-line",
+        readonly: false,
         minargs: 0,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -2904,6 +2919,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "copy-line-and-cancel",
+        readonly: false,
         minargs: 0,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -2911,6 +2927,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "copy-pipe-line",
+        readonly: false,
         minargs: 0,
         maxargs: 2,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -2918,6 +2935,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "copy-pipe-line-and-cancel",
+        readonly: false,
         minargs: 0,
         maxargs: 2,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -2925,6 +2943,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "copy-pipe-no-clear",
+        readonly: false,
         minargs: 0,
         maxargs: 2,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_NEVER,
@@ -2932,6 +2951,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "copy-pipe",
+        readonly: false,
         minargs: 0,
         maxargs: 2,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -2939,6 +2959,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "copy-pipe-and-cancel",
+        readonly: false,
         minargs: 0,
         maxargs: 2,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -2946,6 +2967,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "copy-selection-no-clear",
+        readonly: false,
         minargs: 0,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_NEVER,
@@ -2953,6 +2975,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "copy-selection",
+        readonly: false,
         minargs: 0,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -2960,6 +2983,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "copy-selection-and-cancel",
+        readonly: false,
         minargs: 0,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -2967,6 +2991,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "cursor-down",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -2974,6 +2999,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "cursor-down-and-cancel",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -2981,6 +3007,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "cursor-left",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -2988,6 +3015,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "cursor-right",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -2995,6 +3023,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "cursor-up",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3002,6 +3031,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "end-of-line",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3009,6 +3039,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "goto-line",
+        readonly: true,
         minargs: 1,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3016,6 +3047,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "halfpage-down",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3023,6 +3055,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "halfpage-down-and-cancel",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3030,6 +3063,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "halfpage-up",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3037,6 +3071,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "history-bottom",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3044,6 +3079,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "history-top",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3051,6 +3087,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "jump-again",
+        readonly: false,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3058,6 +3095,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "jump-backward",
+        readonly: false,
         minargs: 1,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3065,6 +3103,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "jump-forward",
+        readonly: false,
         minargs: 1,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3072,6 +3111,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "jump-reverse",
+        readonly: false,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3079,6 +3119,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "jump-to-backward",
+        readonly: false,
         minargs: 1,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3086,6 +3127,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "jump-to-forward",
+        readonly: false,
         minargs: 1,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3093,6 +3135,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "jump-to-mark",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3100,6 +3143,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "next-prompt",
+        readonly: true,
         minargs: 0,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3107,6 +3151,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "previous-prompt",
+        readonly: true,
         minargs: 0,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3114,6 +3159,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "middle-line",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3121,6 +3167,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "next-matching-bracket",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3128,6 +3175,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "next-paragraph",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3135,6 +3183,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "next-space",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3142,6 +3191,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "next-space-end",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3149,6 +3199,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "next-word",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3156,6 +3207,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "next-word-end",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3163,6 +3215,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "other-end",
+        readonly: false,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3170,6 +3223,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "page-down",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3177,6 +3231,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "page-down-and-cancel",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3184,6 +3239,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "page-up",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3191,6 +3247,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "pipe-no-clear",
+        readonly: false,
         minargs: 0,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_NEVER,
@@ -3198,6 +3255,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "pipe",
+        readonly: false,
         minargs: 0,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3205,6 +3263,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "pipe-and-cancel",
+        readonly: false,
         minargs: 0,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3212,6 +3271,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "previous-matching-bracket",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3219,6 +3279,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "previous-paragraph",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3226,6 +3287,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "previous-space",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3233,6 +3295,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "previous-word",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3240,6 +3303,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "rectangle-on",
+        readonly: false,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3247,6 +3311,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "rectangle-off",
+        readonly: false,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3254,6 +3319,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "rectangle-toggle",
+        readonly: false,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3261,6 +3327,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "refresh-from-pane",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3268,6 +3335,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "scroll-bottom",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3275,6 +3343,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "scroll-down",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3282,6 +3351,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "scroll-down-and-cancel",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3289,6 +3359,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "scroll-middle",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3296,6 +3367,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "scroll-top",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3303,6 +3375,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "scroll-up",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3310,6 +3383,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "search-again",
+        readonly: false,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3317,6 +3391,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "search-backward",
+        readonly: false,
         minargs: 0,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3324,6 +3399,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "search-backward-text",
+        readonly: false,
         minargs: 0,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3331,6 +3407,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "search-backward-incremental",
+        readonly: false,
         minargs: 1,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3338,6 +3415,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "search-forward",
+        readonly: false,
         minargs: 0,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3345,6 +3423,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "search-forward-text",
+        readonly: false,
         minargs: 0,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3352,6 +3431,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "search-forward-incremental",
+        readonly: false,
         minargs: 1,
         maxargs: 1,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3359,6 +3439,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "search-reverse",
+        readonly: false,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3366,6 +3447,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "select-line",
+        readonly: false,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3373,6 +3455,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "select-word",
+        readonly: false,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3380,6 +3463,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "set-mark",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3387,6 +3471,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "start-of-line",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3394,6 +3479,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "stop-selection",
+        readonly: false,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_ALWAYS,
@@ -3401,6 +3487,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "toggle-position",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_NEVER,
@@ -3408,6 +3495,7 @@ static WINDOW_COPY_CMD_TABLE: [window_copy_cmd_table_entry; 85] = [
     },
     window_copy_cmd_table_entry {
         command: "top-line",
+        readonly: true,
         minargs: 0,
         maxargs: 0,
         clear: window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
@@ -3450,6 +3538,13 @@ pub unsafe fn window_copy_command(
         let mut action = window_copy_cmd_action::WINDOW_COPY_CMD_NOTHING;
         for window_copy_cmd_table_i in &WINDOW_COPY_CMD_TABLE {
             if libc::streq_(command, window_copy_cmd_table_i.command) {
+                if !c.is_null()
+                    && (*c).flags.intersects(client_flag::READONLY)
+                    && !window_copy_cmd_table_i.readonly
+                {
+                    status_message_set!(c, -1, 1, false, "client is read-only");
+                    return;
+                }
                 if count - 1 < window_copy_cmd_table_i.minargs
                     || count - 1 > window_copy_cmd_table_i.maxargs
                 {
