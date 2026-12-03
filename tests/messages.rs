@@ -174,3 +174,33 @@ fn message_with_the_status_line_off() {
     client.wait_for_text("shown without a status line", Duration::from_secs(5));
     assert_eq!(tmux.query("#{status}").trim(), "off");
 }
+
+/// An error of a command without a client once the configuration has
+/// loaded (a hook fired by a pane that died) goes to the message log,
+/// and is not kept for the next source-file to print.
+#[test]
+fn late_error_without_a_client_goes_to_the_log() {
+    let tmux = server();
+    for args in [
+        &["set", "-g", "remain-on-exit", "on"][..],
+        &["set-hook", "-g", "pane-died", "kill-session -t nosuch"],
+        &["split-window", "-d", "true"],
+    ] {
+        tmux.cmd().args(args).run().assert_success();
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !messages(&tmux)
+        .iter()
+        .any(|m| m == "message: can't find session: nosuch")
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{:?}",
+            messages(&tmux)
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let r = tmux.cmd().args(["source-file", "/dev/null"]).run();
+    r.assert_success();
+    assert_eq!(r.stdout_trimmed(), "");
+}

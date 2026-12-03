@@ -1031,8 +1031,20 @@ pub unsafe fn cmdq_error_(item: *mut cmdq_item, args: std::fmt::Arguments) {
         log_debug!("cmdq_error: {}", _s(msg));
 
         if c.is_null() {
-            cmd_get_source(cmd, &raw mut file, &line);
-            cfg_add_cause!("{}:{}: {}", _s(file), line.into_inner(), _s(msg));
+            // While the configuration loads the error is a cause, shown
+            // when it is done. Later it goes to the message log. A
+            // callback item has no command and so no source.
+            if !cmd.is_null() {
+                cmd_get_source(cmd, &raw mut file, &line);
+            }
+            let line = line.into_inner();
+            let finished = CFG_FINISHED.load(atomic::Ordering::Acquire);
+            match (finished, file.is_null()) {
+                (false, false) => cfg_add_cause!("{}:{}: {}", _s(file), line, _s(msg)),
+                (false, true) => cfg_add_cause!("{}", _s(msg)),
+                (true, false) => server_add_message!("message: {}:{}: {}", _s(file), line, _s(msg)),
+                (true, true) => server_add_message!("message: {}", _s(msg)),
+            }
         } else if client_get_session(c).is_null() || (*c).flags.intersects(client_flag::CONTROL) {
             server_add_message!("{} message: {}", _s((*c).name), _s(msg));
             if !(*c).flags.intersects(client_flag::UTF8) {
