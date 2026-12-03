@@ -894,6 +894,9 @@ pub unsafe fn window_pane_update_focus(wp: *mut window_pane) {
                         && (*c).flags.intersects(client_flag::FOCUSED)
                         && winlink_window((*client_get_session(c)).curw_id()) == window_pane_window(wp)
                         && (*window_pane_window(wp)).menu.is_none()
+                        // A popup takes the focus (3.8). display-panes
+                        // is a mode there, not an overlay, and does not.
+                        && !matches!((*c).overlay, Some(ClientOverlay::Popup(_)))
                     {
                         focused = true;
                         break;

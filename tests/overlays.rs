@@ -1386,6 +1386,31 @@ fn the_cursor_style_in_a_popup_like_3_8() {
     assert!(o.cursor.ends_with("bar"), "{}", o.cursor);
 }
 
+/// The active pane loses focus while a popup is open and gets it back
+/// when it closes (3.8).
+#[test]
+fn focus_while_a_popup_is_open_like_3_8() {
+    let setup: &[&[&str]] = &[
+        &["set", "-g", "focus-events", "on"],
+        &["set-hook", "-g", "pane-focus-out", "set -ga @focus out"],
+        &["set-hook", "-g", "pane-focus-in", "set -ga @focus in"],
+    ];
+    let o = like_3_8(Case {
+        setup,
+        steps: &[Open(POPUP), Pause(300)],
+        ask: "#{@focus}",
+        ..PLAIN
+    });
+    assert!(o.answer.ends_with("out"), "{:?}", o.answer);
+    let o = like_3_8(Case {
+        setup,
+        steps: &[Open(POPUP), Pause(300), Keys(&["Escape"]), Pause(700)],
+        ask: "#{@focus}",
+        ..PLAIN
+    });
+    assert!(o.answer.ends_with("outin"), "{:?}", o.answer);
+}
+
 /// A pane that prints under a popup is drawn around it.
 #[test]
 fn a_pane_under_a_popup_like_3_8() {

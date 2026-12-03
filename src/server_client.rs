@@ -69,6 +69,10 @@ pub unsafe fn server_client_set_overlay(c: *mut client, delay: u32, overlay: Cli
         if !overlay.has_cursor() {
             (*c).tty.flags |= tty_flags::TTY_NOCURSOR;
         }
+        let s = client_get_session(c);
+        if !s.is_null() {
+            window_update_focus(winlink_window((*s).curw_id()));
+        }
         server_redraw_client(c);
     }
 }
@@ -90,6 +94,10 @@ pub unsafe fn server_client_clear_overlay(c: *mut client) {
         crate::overlay::overlay_free(overlay);
 
         (*c).tty.flags &= !(tty_flags::TTY_FREEZE | tty_flags::TTY_NOCURSOR);
+        let s = client_get_session(c);
+        if !s.is_null() {
+            window_update_focus(winlink_window((*s).curw_id()));
+        }
         server_redraw_client(c);
     }
 }

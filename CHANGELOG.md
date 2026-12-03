@@ -19,6 +19,9 @@
   time it is drawn, so a change shows while it is open, and its program
   starts with the global `cursor-style` and `cursor-colour`, as in
   tmux 3.8.
+- The active pane loses focus while a popup is open on its client and
+  gets it back when the popup closes, as in tmux 3.8 (focus events and
+  the pane-focus-in and pane-focus-out hooks).
 - `display-popup` on a client with a popup open changes that popup: its
   title, border lines, styles and, with `-E`, `-k` or `-N`, its flags,
   as in tmux 3.8. It does nothing for a control client.
