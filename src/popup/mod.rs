@@ -27,6 +27,9 @@ bitflags::bitflags! {
     pub struct popup_flag : i32 {
         const POPUP_CLOSEEXIT = 0x1;
         const POPUP_CLOSEEXITZERO = 0x2;
+        /// Any key closes the popup once its program has exited
+        /// (display-popup -k, 3.8).
+        const POPUP_CLOSEANYKEY = 0x4;
     }
 }
 
@@ -334,6 +337,13 @@ pub unsafe fn popup_key_cb(c: *mut client, pd: *mut popup_data, event: *mut key_
                 .intersects(popup_flag::POPUP_CLOSEEXIT | popup_flag::POPUP_CLOSEEXITZERO))
                 || (*pd).job.is_none())
                 && ((*event).key == b'\x1b' as u64 || (*event).key == (b'c' as u64 | KEYC_CTRL))
+            {
+                return 1;
+            }
+            if (*pd).job.is_none()
+                && (*pd).flags.intersects(popup_flag::POPUP_CLOSEANYKEY)
+                && !KEYC_IS_MOUSE((*event).key)
+                && !KEYC_IS_PASTE((*event).key)
             {
                 return 1;
             }

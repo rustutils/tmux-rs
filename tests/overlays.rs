@@ -1141,8 +1141,9 @@ fn a_finished_popup_and_a_key_like_3_8() {
     });
 }
 
+/// -k: any key closes the popup once its program has exited. Without
+/// -k a key other than Escape and C-c leaves it open.
 #[test]
-#[ignore = "3.8 popups: display-popup -k, task 7"]
 fn display_popup_k_like_3_8() {
     let popup = [
         "display-popup",
@@ -1155,11 +1156,19 @@ fn display_popup_k_like_3_8() {
         "5",
         "printf done",
     ];
-    like_3_8(Case {
+    let o = like_3_8(Case {
         steps: &[Open(&popup), Pause(300), Keys(&["a"])],
         finished: true,
         ..PLAIN
     });
+    assert_eq!(o.finished, [true]);
+    let without: Vec<&str> = popup.iter().copied().filter(|&a| a != "-k").collect();
+    let o = like_3_8(Case {
+        steps: &[Open(&without), Pause(300), Keys(&["a"])],
+        finished: true,
+        ..PLAIN
+    });
+    assert_eq!(o.finished, [false]);
 }
 
 /// display-popup while a popup is open changes that popup (3.8).

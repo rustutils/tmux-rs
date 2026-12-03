@@ -349,6 +349,14 @@ const KEYC_MASK_KEY: c_ulonglong = 0x000fffffffffff;
 
 const KEYC_NUSER: c_ulonglong = 1000;
 
+/// Whether `key` is the start or the end of a bracketed paste.
+#[expect(non_snake_case)]
+#[inline]
+fn KEYC_IS_PASTE(key: key_code) -> bool {
+    let key = key & KEYC_MASK_KEY;
+    key == keyc::KEYC_PASTE_START as key_code || key == keyc::KEYC_PASTE_END as key_code
+}
+
 #[expect(non_snake_case)]
 #[inline]
 fn KEYC_IS_MOUSE(key: key_code) -> bool {

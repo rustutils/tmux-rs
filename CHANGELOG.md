@@ -15,6 +15,8 @@
   without the key's flags (a key from the keypad), and `C-[` closes the
   menu. Separators next to each other are shown as one, and the menu
   styles keep their attributes (bold, italics and so on).
+- `display-popup -k` (tmux 3.8): any key closes the popup once its
+  program has exited.
 - A drag that starts inside a popup no longer moves the popup when it
   reaches the border, as in tmux 3.8. Only a button pressed on the
   border (or with the meta key) moves or sizes it, and the rest of the
