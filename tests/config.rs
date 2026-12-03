@@ -95,11 +95,9 @@ fn if_shell_unknown_command_in_config() {
 }
 
 // Ported from regress/if-shell-error.sh (second case)
-// `source` of a file containing an unknown command should report the error
-// in control mode and not crash. Note: the original regress script grep'd
-// for a `%config-error` prefix, but C tmux 3.5a actually emits the bare
-// error here (the prefix is only used when -f config is loaded at startup),
-// so we just check the error text appears.
+/// `source` of a file containing an unknown command reports the error to
+/// a control client as %config-error (3.8), after the %end of the
+/// source command's block.
 #[test]
 fn source_unknown_command_reports_error() {
     let tmux = TmuxTestHarness::new();
@@ -112,11 +110,18 @@ fn source_unknown_command_reports_error() {
     let input = format!("source {tmp_path}\n");
     let result = tmux.cmd().args(["-C", "new"]).stdin(&input).run();
     let stdout = result.stdout_str();
-    let needle = format!("{tmp_path}:1: unknown command: wibble");
+    let lines: Vec<&str> = stdout
+        .lines()
+        .filter(|l| !l.starts_with("%output"))
+        .collect();
+    let needle = format!("%config-error {tmp_path}:1: unknown command: wibble");
+    let at = lines.iter().position(|l| *l == needle);
     assert!(
-        stdout.contains(&needle),
-        "expected {needle:?} in control output, got: {stdout:?}"
+        at.is_some(),
+        "expected {needle:?} in control output, got: {lines:?}"
     );
+    let at = at.unwrap();
+    assert!(lines[at - 1].starts_with("%end "), "{lines:?}");
 }
 
 // Ported from regress/if-shell-TERM.sh

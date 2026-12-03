@@ -246,10 +246,20 @@ pub fn cfg_add_cause_(args: std::fmt::Arguments) {
         .push(CString::new(args.to_string()).unwrap());
 }
 
+/// Prints the configuration's errors and forgets them. A control client
+/// gets them as %config-error notifications, held while a %begin block
+/// is open.
 pub unsafe fn cfg_print_causes(item: *mut cmdq_item) {
-    for cause in CFG_CAUSES.lock().unwrap().drain(..) {
-        unsafe {
-            cmdq_print!(item, "{}", cause.to_string_lossy());
+    let causes: Vec<_> = CFG_CAUSES.lock().unwrap().drain(..).collect();
+    unsafe {
+        let c = cmdq_get_client(item);
+        let control = !c.is_null() && (*c).flags.intersects(client_flag::CONTROL);
+        for cause in causes {
+            if control {
+                control_notify_write!(c, "%config-error {}", cause.to_string_lossy());
+            } else {
+                cmdq_print!(item, "{}", cause.to_string_lossy());
+            }
         }
     }
 }
@@ -263,8 +273,9 @@ pub unsafe fn cfg_show_causes(mut s: *mut session) {
         }
 
         if !c.is_null() && (*c).flags.intersects(client_flag::CONTROL) {
-            for cause in CFG_CAUSES.lock().unwrap().drain(..) {
-                control_write!(c, "%config-error {}", cause.to_string_lossy());
+            let causes: Vec<_> = CFG_CAUSES.lock().unwrap().drain(..).collect();
+            for cause in causes {
+                control_notify_write!(c, "%config-error {}", cause.to_string_lossy());
             }
             return;
         }
