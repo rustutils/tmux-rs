@@ -10,6 +10,11 @@
 //! close its terminal), wait, and then look at the server. What it
 //! answers must be the same, and the server must still be there.
 //!
+//! The second part is about commands that wait on their queue item
+//! (run-shell, if-shell, source-file, display-popup -E, the prompts,
+//! display-panes, wait-for): run to their end, and with what they wait
+//! on taken away.
+//!
 //! Panes run `sleep`, never a shell.
 
 use std::io::Write as _;
@@ -710,4 +715,414 @@ fn config_client_killed_while_loading() {
         seen.push(want);
     }
     assert_eq!(seen, ["DIR/first loaded=", "DIR/second loaded=yes"]);
+}
+
+// Waiting commands. A command that waits (run-shell, if-shell,
+// source-file, display-popup -E, the prompts, display-panes, wait-for)
+// keeps its queue item and continues it later. These cases run each
+// kind of waiter to its end, and take away what it waits on: the
+// client that sent it, the pane it runs in, the popup.
+
+/// run-shell, if-shell and run-shell -d in one list from a plain
+/// client, each waiting in turn: the list runs to its end.
+#[test]
+fn waiting_commands_continue() {
+    let got = like_3_8(|s| {
+        let mut out = vec![s.run(&[
+            "run-shell",
+            "sleep 0.3",
+            ";",
+            "if-shell",
+            "sleep 0.3",
+            "set -g @if yes",
+            ";",
+            "run-shell",
+            "-d",
+            "0.3",
+            "true",
+            ";",
+            "set",
+            "-g",
+            "@all",
+            "yes",
+        ])];
+        out.extend(s.state());
+        out.push(s.option("@if"));
+        out.push(s.option("@all"));
+        out
+    });
+    assert!(got.contains(&"yes".to_string()), "{got:?}");
+}
+
+/// run-shell -t runs in a pane that is killed while it waits.
+#[test]
+fn run_shell_pane_killed() {
+    like_3_8(|s| {
+        s.run(&["new-window", "-d", "-t", "main:5", "exec sleep 1000"]);
+        let c = s.spawn(
+            &[
+                "run-shell",
+                "-t",
+                "main:5",
+                "sleep 1; echo out",
+                ";",
+                "set",
+                "-g",
+                "@after",
+                "yes",
+            ],
+            Stdio::null(),
+            Stdio::null(),
+        );
+        pause(300);
+        let mut out = vec![s.run(&["kill-window", "-t", "main:5"])];
+        pause(1500);
+        out.extend(s.state());
+        out.push(finish(c));
+        out.push(s.option("@after"));
+        out
+    });
+}
+
+/// display-popup -E whose command ends by itself: the list goes on.
+#[test]
+fn popup_command_ends() {
+    let got = like_3_8(|s| {
+        let (_c, name) = s.attach("main");
+        let p = s.spawn(
+            &[
+                "display-popup",
+                "-E",
+                "-c",
+                &name,
+                "sleep 0.5",
+                ";",
+                "set",
+                "-g",
+                "@after",
+                "yes",
+            ],
+            Stdio::null(),
+            Stdio::null(),
+        );
+        pause(1500);
+        let mut out = s.state();
+        out.push(finish(p));
+        out.push(s.option("@after"));
+        out
+    });
+    assert!(got.contains(&"yes".to_string()), "{got:?}");
+}
+
+/// display-popup -E closed by display-popup -C while it waits.
+#[test]
+fn popup_closed_while_waiting() {
+    like_3_8(|s| {
+        let (_c, name) = s.attach("main");
+        let p = s.spawn(
+            &[
+                "display-popup",
+                "-E",
+                "-c",
+                &name,
+                "sleep 1000",
+                ";",
+                "set",
+                "-g",
+                "@after",
+                "yes",
+            ],
+            Stdio::null(),
+            Stdio::null(),
+        );
+        pause(500);
+        let mut out = vec![s.run(&["display-popup", "-C", "-c", &name])];
+        pause(500);
+        out.extend(s.state());
+        out.push(finish(p));
+        out.push(s.option("@after"));
+        out
+    });
+}
+
+/// confirm-before without -b waits for the answer. `kill` says
+/// whether the client that sent it is killed before the answer.
+fn confirm_before(kill: bool) -> Vec<String> {
+    let case = if kill {
+        |s: &Server| confirm_case(s, true)
+    } else {
+        |s: &Server| confirm_case(s, false)
+    };
+    like_3_8(case)
+}
+
+fn confirm_case(s: &Server, kill: bool) -> Vec<String> {
+    let (mut c, name) = s.attach("main");
+    let p = s.spawn(
+        &[
+            "confirm-before",
+            "-t",
+            &name,
+            "set -g @confirmed yes",
+            ";",
+            "set",
+            "-g",
+            "@after",
+            "yes",
+        ],
+        Stdio::null(),
+        Stdio::null(),
+    );
+    pause(500);
+    let mut waiting = Some(p);
+    let ended = if kill {
+        finish(waiting.take().unwrap())
+    } else {
+        String::new()
+    };
+    pause(200);
+    c.write(b"y");
+    pause(500);
+    let mut out = s.state();
+    out.push(waiting.map_or(ended, finish));
+    out.push(s.option("@confirmed"));
+    out.push(s.option("@after"));
+    out
+}
+
+#[test]
+fn confirm_before_answered() {
+    let got = confirm_before(false);
+    assert!(got.contains(&"yes".to_string()), "{got:?}");
+}
+
+/// The answer's commands go after the sender's waiting item, in a
+/// queue that never runs again, so neither option is set.
+#[test]
+fn confirm_before_sender_killed() {
+    let got = confirm_before(true);
+    assert!(got.contains(&"still waiting".to_string()), "{got:?}");
+}
+
+/// command-prompt without -b waits for the prompt to close, and the
+/// client that sent it is killed first. As with confirm-before, the
+/// commands go to the dead client's queue and never run.
+#[test]
+fn command_prompt_sender_killed() {
+    let got = like_3_8(|s| {
+        let (mut c, name) = s.attach("main");
+        let p = s.spawn(
+            &[
+                "command-prompt",
+                "-t",
+                &name,
+                "set -g @prompt '%%'",
+                ";",
+                "set",
+                "-g",
+                "@after",
+                "yes",
+            ],
+            Stdio::null(),
+            Stdio::null(),
+        );
+        pause(500);
+        let ended = finish(p);
+        pause(200);
+        c.write(b"typed\r");
+        pause(500);
+        let mut out = s.state();
+        out.push(ended);
+        out.push(s.option("@prompt"));
+        out.push(s.option("@after"));
+        out
+    });
+    assert!(got.contains(&"still waiting".to_string()), "{got:?}");
+}
+
+/// display-panes without -b, and the client that sent it is killed
+/// before a pane is chosen. 3.8 does not keep the sender waiting
+/// (display-panes is a mode there), and the choice runs.
+#[test]
+#[ignore = "3.8's display-panes is a mode and does not wait, ENG-173"]
+fn display_panes_sender_killed() {
+    let got = like_3_8(|s| {
+        s.run(&["set", "-g", "display-panes-time", "5000"]);
+        let (mut c, name) = s.attach("main");
+        let p = s.spawn(
+            &[
+                "display-panes",
+                "-t",
+                &name,
+                "set -g @chosen '%%'",
+                ";",
+                "set",
+                "-g",
+                "@after",
+                "yes",
+            ],
+            Stdio::null(),
+            Stdio::null(),
+        );
+        pause(500);
+        let ended = finish(p);
+        pause(200);
+        c.write(b"0");
+        pause(500);
+        let mut out = s.state();
+        out.push(ended);
+        out.push(s.option("@chosen"));
+        out.push(s.option("@after"));
+        out
+    });
+    assert!(got.iter().any(|l| l.starts_with('%')), "{got:?}");
+}
+
+/// wait-for -L waits for a locked channel, and is killed while it
+/// waits. The lock then passes on as if it had never asked.
+#[test]
+fn wait_for_locker_killed() {
+    let got = like_3_8(|s| {
+        let mut out = vec![s.run(&["wait-for", "-L", "chan"])];
+        let b = s.spawn(&["wait-for", "-L", "chan"], Stdio::null(), Stdio::null());
+        pause(300);
+        out.push(finish(b));
+        pause(300);
+        out.push(s.run(&["wait-for", "-U", "chan"]));
+        let c = s.spawn(&["wait-for", "-L", "chan"], Stdio::null(), Stdio::null());
+        pause(500);
+        out.push(finish(c));
+        out.extend(s.state());
+        out
+    });
+    assert!(got.iter().any(|l| l.starts_with("exited")), "{got:?}");
+}
+
+/// wait-for -E waits for an event and is killed. The event fires
+/// after it, and a second waiter still gets the next one.
+#[test]
+fn wait_for_event_waiter_killed() {
+    let got = like_3_8(|s| {
+        let a = s.spawn(
+            &["wait-for", "-E", "session-renamed"],
+            Stdio::null(),
+            Stdio::null(),
+        );
+        pause(300);
+        let mut out = vec![finish(a)];
+        pause(200);
+        out.push(s.run(&["rename-session", "-t", "main", "second"]));
+        let b = s.spawn(
+            &["wait-for", "-E", "session-renamed"],
+            Stdio::null(),
+            Stdio::null(),
+        );
+        pause(300);
+        out.push(s.run(&["rename-session", "-t", "second", "main"]));
+        pause(300);
+        out.push(finish(b));
+        out.extend(s.state());
+        out
+    });
+    assert!(got.iter().any(|l| l.starts_with("exited")), "{got:?}");
+}
+
+/// source-file of a file whose first command waits. `kill` says
+/// whether the client that sent it is killed while it waits.
+fn source_file_waiting(kill: bool) -> Vec<String> {
+    let case = if kill {
+        |s: &Server| source_case(s, true)
+    } else {
+        |s: &Server| source_case(s, false)
+    };
+    like_3_8(case)
+}
+
+fn source_case(s: &Server, kill: bool) -> Vec<String> {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = dir.path().join("conf");
+    std::fs::write(&file, "run-shell 'sleep 1'\nset -g @sourced yes\n").expect("write file");
+    let c = s.spawn(
+        &[
+            "source-file",
+            &file.to_string_lossy(),
+            ";",
+            "set",
+            "-g",
+            "@after",
+            "yes",
+        ],
+        Stdio::null(),
+        Stdio::null(),
+    );
+    pause(300);
+    let mut waiting = Some(c);
+    let ended = if kill {
+        finish(waiting.take().unwrap())
+    } else {
+        String::new()
+    };
+    pause(1500);
+    let mut out = s.state();
+    out.push(waiting.map_or(ended, finish));
+    out.push(s.option("@sourced"));
+    out.push(s.option("@after"));
+    out
+}
+
+#[test]
+fn source_file_with_waiting_command() {
+    let got = source_file_waiting(false);
+    assert!(got.contains(&"yes".to_string()), "{got:?}");
+}
+
+#[test]
+fn source_file_with_waiting_command_sender_killed() {
+    source_file_waiting(true);
+}
+
+/// A hook of the client's command waits, and the client is killed:
+/// the hook's commands run in the client's queue.
+#[test]
+fn hook_waits_client_killed() {
+    like_3_8(|s| {
+        s.run(&[
+            "set-hook",
+            "-g",
+            "after-new-window",
+            "run-shell 'sleep 1' ; set -g @hook yes",
+        ]);
+        let c = s.spawn(
+            &["new-window", "-d", "exec sleep 1000"],
+            Stdio::null(),
+            Stdio::null(),
+        );
+        pause(300);
+        let ended = finish(c);
+        pause(1500);
+        let mut out = s.state();
+        out.push(ended);
+        out.push(s.option("@hook"));
+        out
+    });
+}
+
+/// A hook with no client waits in the global queue: the pane-exited
+/// hook of a pane whose program ends by itself.
+#[test]
+fn global_queue_waits() {
+    let got = like_3_8(|s| {
+        s.run(&[
+            "set-hook",
+            "-g",
+            "pane-exited",
+            "run-shell 'sleep 0.5' ; set -g @global yes",
+        ]);
+        s.run(&["new-window", "-d", "sleep 0.3"]);
+        pause(1800);
+        let mut out = s.state();
+        out.push(s.option("@global"));
+        out
+    });
+    assert!(got.contains(&"yes".to_string()), "{got:?}");
 }
