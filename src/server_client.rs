@@ -964,12 +964,11 @@ pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -
 
             // Stop dragging if needed.
             if !matches!(type_, type_::Drag | type_::Wheel) && (*c).tty.mouse_drag_flag != 0 {
-                if let Some(mouse_drag_release) = (*c).tty.mouse_drag_release {
-                    mouse_drag_release(c, m);
+                if (*c).tty.mouse_drag == Some(MouseDrag::CopySelection) {
+                    window_copy_drag_release(c, m);
                 }
 
-                (*c).tty.mouse_drag_update = None;
-                (*c).tty.mouse_drag_release = None;
+                (*c).tty.mouse_drag = None;
 
                 // End a mouse drag by passing a MouseDragEnd key corresponding to the button that started the drag.
                 match ((*c).tty.mouse_drag_flag - 1) as u32 {
@@ -1098,7 +1097,7 @@ pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -
                     };
                 }
                 type_::Drag => {
-                    if (*c).tty.mouse_drag_update.is_some() {
+                    if (*c).tty.mouse_drag.is_some() {
                         key = keyc::KEYC_DRAGGING as u64;
                     } else {
                         match MOUSE_BUTTONS(b) {
@@ -1956,7 +1955,13 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, data: *mut c_void
                     // Mouse drag is in progress, so fire the callback (now that
                     // the mouse event is valid).
                     if (key & KEYC_MASK_KEY) == keyc::KEYC_DRAGGING as u64 {
-                        (*c).tty.mouse_drag_update.unwrap()(c, m);
+                        match (*c).tty.mouse_drag {
+                            Some(MouseDrag::ResizePane) => {
+                                crate::cmd_::cmd_resize_pane::cmd_resize_pane_mouse_update(c, m);
+                            }
+                            Some(MouseDrag::CopySelection) => window_copy_drag_update(c, m),
+                            None => unreachable!("a drag in progress has an update"),
+                        }
                         break 'out;
                     }
                     (*event).key = key;

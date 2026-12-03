@@ -2473,15 +2473,21 @@ unsafe fn window_pane_input_callback(
         let len: usize = EVBUFFER_LENGTH(buffer);
 
         let wp = window_pane_find_by_id((*cdata).wp);
-        if !(*cdata).file.is_null() && (wp.is_null() || (*c).flags.intersects(client_flag::DEAD)) {
-            if wp.is_null() {
+        // A client that is gone (null) counts as dead.
+        let dead = c.is_null() || (*c).flags.intersects(client_flag::DEAD);
+        if !(*cdata).file.is_null() && (wp.is_null() || dead) {
+            if wp.is_null() && !c.is_null() {
                 (*c).retval = 1;
                 (*c).flags |= client_flag::EXIT;
             }
             file_cancel((*cdata).file);
         } else if (*cdata).file.is_null() || closed != 0 || error != 0 {
-            cmdq_continue((*cdata).item);
-            server_client_unref(c);
+            // The item is in the client's queue, which goes with the
+            // client.
+            if !c.is_null() {
+                cmdq_continue((*cdata).item);
+                server_client_unref(c);
+            }
             free(cdata as _);
         } else {
             input_parse_buffer(wp, buf, len);

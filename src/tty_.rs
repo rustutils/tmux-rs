@@ -473,8 +473,7 @@ pub unsafe fn tty_start_tty(tty: *mut tty) {
         }
 
         (*tty).mouse_drag_flag = 0;
-        (*tty).mouse_drag_update = None;
-        (*tty).mouse_drag_release = None;
+        (*tty).mouse_drag = None;
     }
 }
 

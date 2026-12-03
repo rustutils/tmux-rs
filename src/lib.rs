@@ -1868,6 +1868,16 @@ struct mouse_event {
     sgr_b: u32,
 }
 
+/// What a mouse drag does once a command took it over (C's
+/// `mouse_drag_update` and `mouse_drag_release` callbacks).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MouseDrag {
+    /// resize-pane -M: moves the border under the mouse.
+    ResizePane,
+    /// Copy mode's selection follows the mouse and ends at the release.
+    CopySelection,
+}
+
 /// Key event.
 struct key_event {
     /// The client to handle the key for, by ID with a reference held,
@@ -1957,8 +1967,8 @@ struct tty {
     term: Option<Box<tty_term_::Term>>,
 
     mouse_drag_flag: i32,
-    mouse_drag_update: Option<unsafe fn(*mut client, *mut mouse_event)>,
-    mouse_drag_release: Option<unsafe fn(*mut client, *mut mouse_event)>,
+    /// What a mouse drag in progress does, if a command took it over.
+    mouse_drag: Option<MouseDrag>,
 
     key_timer: Option<TimerHandle>,
     /// The parser of what the terminal sends. It has the keys the
@@ -2291,7 +2301,9 @@ struct status_line {
 // File in client.
 type client_file_cb = Option<unsafe fn(*mut client, *mut u8, i32, i32, *mut evbuffer, *mut c_void)>;
 struct client_file {
-    c: *mut client,
+    /// The server's client the file belongs to, by ID. None in the client
+    /// process and for a file without a client.
+    c: Option<ClientId>,
     peer: *mut tmuxpeer,
     tree: *mut client_files,
 

@@ -64,7 +64,7 @@ unsafe fn cmd_resize_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
             if c.is_null() || client_get_session(c) != s {
                 return cmd_retval::CMD_RETURN_NORMAL;
             }
-            (*c).tty.mouse_drag_update = Some(cmd_resize_pane_mouse_update);
+            (*c).tty.mouse_drag = Some(MouseDrag::ResizePane);
             cmd_resize_pane_mouse_update(c, &raw mut (*event).m);
             return cmd_retval::CMD_RETURN_NORMAL;
         }
@@ -143,7 +143,7 @@ unsafe fn cmd_resize_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
     cmd_retval::CMD_RETURN_NORMAL
 }
 
-unsafe fn cmd_resize_pane_mouse_update(c: *mut client, m: *mut mouse_event) {
+pub(crate) unsafe fn cmd_resize_pane_mouse_update(c: *mut client, m: *mut mouse_event) {
     unsafe {
         let mut y: u32;
         let mut ly: u32;
@@ -154,7 +154,7 @@ unsafe fn cmd_resize_pane_mouse_update(c: *mut client, m: *mut mouse_event) {
         let mut resizes: u32 = 0;
 
         let Some(wl) = cmd_mouse_window(&*m, null_mut()) else {
-            (*c).tty.mouse_drag_update = None;
+            (*c).tty.mouse_drag = None;
             return;
         };
         let w: *mut window = winlink_window(wl);

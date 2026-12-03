@@ -94,7 +94,7 @@
 12 src/control_notify.rs
 8 src/environ/mod.rs
 36 src/events/mod.rs
-60 src/file.rs
+64 src/file.rs
 454 src/format.rs
 8 src/format_draw_.rs
 59 src/format_env.rs
@@ -111,7 +111,7 @@
 78 src/layout.rs
 16 src/layout_custom.rs
 26 src/layout_set.rs
-48 src/lib.rs
+46 src/lib.rs
 80 src/libc.rs
 11 src/main.rs
 24 src/menu_/mod.rs

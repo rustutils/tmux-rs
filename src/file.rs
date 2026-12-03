@@ -52,7 +52,7 @@ pub unsafe fn file_create_with_peer(
         }
 
         let cf = Box::new(client_file {
-            c: null_mut(),
+            c: None,
             references: 1,
             stream,
             buffer,
@@ -93,7 +93,7 @@ pub unsafe fn file_create_with_client(
         let tree = if !c.is_null() { &raw mut (*c).files } else { null_mut() };
 
         let cf = Box::new(client_file {
-            c,
+            c: client_to_id(c),
             references: 1,
             stream,
             buffer,
@@ -124,6 +124,27 @@ pub unsafe fn file_create_with_client(
     }
 }
 
+/// The file's client, or null when it has none or the client is gone.
+///
+/// # Safety
+/// `cf` must be a valid file.
+unsafe fn file_client(cf: *const client_file) -> *mut client {
+    unsafe { (*cf).c.and_then(|id| client_from_id(id)).unwrap_or(null_mut()) }
+}
+
+/// Whether the file belongs to a client that is dead or gone.
+///
+/// # Safety
+/// `cf` must be a valid file.
+unsafe fn file_client_dead(cf: *const client_file) -> bool {
+    unsafe {
+        match (*cf).c {
+            None => false,
+            Some(id) => client_from_id(id).is_none_or(|c| (*c).flags.intersects(client_flag::DEAD)),
+        }
+    }
+}
+
 pub unsafe fn file_free(cf: *mut client_file) {
     unsafe {
         (*cf).references -= 1;
@@ -134,7 +155,7 @@ pub unsafe fn file_free(cf: *mut client_file) {
         evbuffer_free((*cf).buffer);
         free_((*cf).path);
 
-        let c = (*cf).c;
+        let c = file_client(cf);
         let tree = (*cf).tree;
         let stream = (*cf).stream;
 
@@ -153,10 +174,10 @@ pub unsafe fn file_free(cf: *mut client_file) {
 
 unsafe fn file_fire_done_cb(cf: *mut client_file) {
     unsafe {
-        let c: *mut client = (*cf).c;
+        let c = file_client(cf);
 
         if let Some(cb) = (*cf).cb
-            && ((*cf).closed != 0 || c.is_null() || !(*c).flags.intersects(client_flag::DEAD))
+            && ((*cf).closed != 0 || !file_client_dead(cf))
         {
             cb(c, (*cf).path, (*cf).error, 1, (*cf).buffer, (*cf).data);
         }
@@ -172,7 +193,7 @@ pub unsafe fn file_fire_read(cf: *mut client_file) {
     unsafe {
         if let Some(cb) = (*cf).cb {
             cb(
-                (*cf).c,
+                file_client(cf),
                 (*cf).path,
                 (*cf).error,
                 0,
@@ -505,7 +526,7 @@ pub unsafe fn file_cancel(cf: *mut client_file) {
 unsafe fn file_push_cb(cf: *mut client_file) {
 
     unsafe {
-        if (*cf).c.is_null() || !(*(*cf).c).flags.intersects(client_flag::DEAD) {
+        if !file_client_dead(cf) {
             file_push(cf);
         }
         file_free(cf);
@@ -568,7 +589,8 @@ pub unsafe fn file_push(cf: *mut client_file) {
             );
             // A client with WRITE_ACK reports completion (and any write
             // error) with MSG_WRITE_DONE, see file_write_done.
-            if (*cf).c.is_null() || !(*(*cf).c).flags.intersects(client_flag::WRITE_ACK) {
+            let c = file_client(cf);
+            if c.is_null() || !(*c).flags.intersects(client_flag::WRITE_ACK) {
                 file_fire_done(cf);
             }
         }
@@ -1003,7 +1025,8 @@ pub unsafe fn file_write_done(files: *mut client_files, imsg: *mut imsg) -> i32 
             return 0;
         };
         let cf: *mut client_file = &mut **cf_box;
-        if (*cf).c.is_null() || !(*(*cf).c).flags.intersects(client_flag::WRITE_ACK) {
+        let c = file_client(cf);
+        if c.is_null() || !(*c).flags.intersects(client_flag::WRITE_ACK) {
             return 0;
         }
 
