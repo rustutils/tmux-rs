@@ -136,7 +136,7 @@ pub unsafe fn control_notify_event(name: &str, payload: &Payload) {
                         control_notify_write!(
                             c,
                             "%client-session-changed {} ${} {}",
-                            _s((*cc).name),
+                            (*cc).name,
                             (*s).id,
                             (*s).name
                         );
@@ -145,7 +145,7 @@ pub unsafe fn control_notify_event(name: &str, payload: &Payload) {
             }
             "client-detached" => {
                 if let Some(cc) = payload.get_client("client").and_then(|id| client_from_id(id)) {
-                    let line = format!("%client-detached {}", _s((*cc).name));
+                    let line = format!("%client-detached {}", (*cc).name);
                     control_notify_all(&line, false);
                 }
             }

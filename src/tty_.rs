@@ -181,21 +181,20 @@ unsafe fn tty_read_callback_fire(cid: ClientId) {
     unsafe {
         let Some(c) = client_from_id(cid) else { return };
         let tty = &raw mut (*c).tty;
-        let name = (*c).name;
         let size = (*tty).in_.len();
 
         let nread = (*tty).in_.read_from_fd((*c).fd, -1);
         if nread == 0 || nread == -1 {
             if nread == 0 {
-                log_debug!("{}: read closed", _s(name));
+                log_debug!("{}: read closed", (*c).name);
             } else {
-                log_debug!("{}: read error: {}", _s(name), strerror(errno!()));
+                log_debug!("{}: read error: {}", (*c).name, strerror(errno!()));
             }
             (*tty).event_in = None;
             server_client_lost(c);
             return;
         }
-        log_debug!("{}: read {} bytes (already {})", _s(name), nread, size);
+        log_debug!("{}: read {} bytes (already {})", (*c).name, nread, size);
 
         while tty_keys_next(c) != 0 {}
     }
@@ -284,7 +283,7 @@ unsafe fn tty_write_callback_fire(cid: ClientId) {
             }
             log_debug!(
                 "{}: waiting for redraw, {} bytes left",
-                _s((*c).name),
+                (*c).name,
                 (*c).redraw
             );
         } else if tty_block_maybe(tty) != 0 {
@@ -375,7 +374,7 @@ unsafe fn tty_start_timer_fire(cid: ClientId) {
         let Some(c) = client_from_id(cid) else { return };
         let tty = &raw mut (*c).tty;
 
-        log_debug!("{}: start timer fired", _s((*c).name));
+        log_debug!("{}: start timer fired", (*c).name);
         // Answers update the features when they arrive. Without any
         // the features are settled now.
         if (*tty).queries.none_answered() {
@@ -1479,7 +1478,7 @@ pub unsafe fn tty_update_client_offset(c: *mut client) {
         log_debug!(
             "{}: {} offset has changed ({},{} {}x{} -> {},{} {}x{})",
             "tty_update_client_offset",
-            _s((*c).name),
+            (*c).name,
             (*c).tty.oox,
             (*c).tty.ooy,
             (*c).tty.osx,

@@ -214,7 +214,7 @@ pub(crate) unsafe fn cmd_display_panes_draw(c: *mut client) {
         log_debug!(
             "{}: {} @{}",
             "cmd_display_panes_draw",
-            _s((*c).name),
+            (*c).name,
             (*w).id
         );
 

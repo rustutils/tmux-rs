@@ -72,14 +72,14 @@ pub unsafe fn tty_keys_next(c: *mut client) -> i32 {
         }
         log_debug!(
             "{}: keys are {} ({:?})",
-            _s((*c).name),
+            (*c).name,
             (*tty).in_.len(),
             String::from_utf8_lossy((*tty).in_.as_slice())
         );
 
         // If the client has no session, there is nowhere to send input.
         if client_get_session(c).is_null() {
-            log_debug!("{}: discard keys with no session", _s((*c).name));
+            log_debug!("{}: discard keys with no session", (*c).name);
             (*tty).key_timer = None;
             (*tty).flags &= !tty_flags::TTY_TIMER;
             let len = (*tty).in_.len();
@@ -101,7 +101,7 @@ pub unsafe fn tty_keys_next(c: *mut client) -> i32 {
         if found == Found::Partial {
             log_debug!(
                 "{}: partial key {:?}",
-                _s((*c).name),
+                (*c).name,
                 String::from_utf8_lossy((*tty).in_.as_slice())
             );
 
@@ -122,14 +122,14 @@ pub unsafe fn tty_keys_next(c: *mut client) -> i32 {
                 }
                 // Inside a paste, give the rest of the end marker time.
                 if delay < 500 && (*tty).key_parser.waits_for_paste_end((*tty).in_.as_slice()) {
-                    log_debug!("{}: increasing delay (partial paste end)", _s((*c).name));
+                    log_debug!("{}: increasing delay (partial paste end)", (*c).name);
                     delay = 500;
                 }
                 // While the terminal owes an answer to tmux or to a
                 // pane, give an answer that arrives in pieces time to
                 // end.
                 if ((*tty).queries.open() || !(*c).input_requests.is_empty()) && delay < 500 {
-                    log_debug!("{}: increasing delay (active query)", _s((*c).name));
+                    log_debug!("{}: increasing delay (active query)", (*c).name);
                     delay = 500;
                 }
                 // Start the timer.
@@ -152,7 +152,7 @@ pub unsafe fn tty_keys_next(c: *mut client) -> i32 {
                 return 0;
             }
             Found::Discard { size } => {
-                log_debug!("{}: discard {} bytes", _s((*c).name), size);
+                log_debug!("{}: discard {} bytes", (*c).name, size);
                 (*tty).in_.drain(size);
                 return 1;
             }
@@ -175,7 +175,7 @@ pub unsafe fn tty_keys_next(c: *mut client) -> i32 {
         };
         log_debug!(
             "{}: complete key {:?} {:#x}",
-            _s((*c).name),
+            (*c).name,
             String::from_utf8_lossy(&(*tty).in_.as_slice()[..size]),
             key
         );

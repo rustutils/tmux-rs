@@ -386,7 +386,7 @@ pub unsafe fn status_message_set_(
 
         status_message_clear(NonNull::new_unchecked(c));
         status_push_screen(c);
-        server_add_message!("{} message: {}", _s((*c).name), s);
+        server_add_message!("{} message: {}", (*c).name, s);
         (*c).message_string = Some(s);
 
         // With delay -1, the display-time option is used; zero means wait for

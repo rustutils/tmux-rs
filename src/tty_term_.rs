@@ -103,7 +103,7 @@ pub unsafe fn tty_term_create(c: *mut client) -> Result<Box<Term>, String> {
         let overrides = tty_term_matching("terminal-overrides", &name);
         let colorterm = (*c).environ.value(b"COLORTERM").map(<[u8]>::to_vec);
         if let Some(value) = &colorterm {
-            log_debug!("{} COLORTERM={}", _s((*c).name), String::from_utf8_lossy(value));
+            log_debug!("{} COLORTERM={}", (*c).name, String::from_utf8_lossy(value));
         }
 
         let feature_lists: Vec<&str> = feature_lists.iter().map(String::as_str).collect();
@@ -321,7 +321,7 @@ pub unsafe fn tty_term_print_summary(item: *mut cmdq_item, only: Option<ClientId
                 "Terminal {}: {} for {}, flags=0x{:x}:",
                 n,
                 String::from_utf8_lossy(term.name()),
-                _s((*c).name),
+                (*c).name,
                 term.flags,
             );
             n += 1;

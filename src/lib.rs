@@ -2463,7 +2463,10 @@ struct client {
     /// The redraw scene of what this client shows, kept until the
     /// window, its layout or the visible part changes.
     redraw_scene: Option<std::rc::Rc<screen_redraw::ClientScene>>,
-    name: *const u8,
+    /// The client's name: its terminal's path, or client-PID when it has
+    /// none (control clients and clients without a terminal). Empty until
+    /// the client is identified.
+    name: String,
     peer: *mut tmuxpeer,
     /// The client's command queue.
     queue: cmdq_list,

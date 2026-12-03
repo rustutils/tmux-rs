@@ -243,18 +243,14 @@ unsafe fn queue_ref(c: *mut client) -> QueueRef {
 
 /// Name of a command queue for logs: the client name in angle brackets,
 /// or `<global>`.
-///
-/// # Safety
-/// The client's name must be null or a valid string.
-pub unsafe fn cmdq_name(c: Option<&client>) -> String {
+pub fn cmdq_name(c: Option<&client>) -> String {
     let Some(c) = c else {
         return "<global>".to_string();
     };
-    if c.name.is_null() {
+    if c.name.is_empty() {
         format!("<{:p}>", c as *const client)
     } else {
-        // SAFETY: the caller guarantees the name is valid.
-        format!("<{}>", unsafe { _s(c.name) })
+        format!("<{}>", c.name)
     }
 }
 
@@ -710,9 +706,9 @@ pub unsafe fn cmdq_add_message(item: *mut cmdq_item) {
             }
             if !client_get_session(c).is_null() && (*state.as_ptr()).event.key != KEYC_NONE {
                 let key = key_string_lookup_key((*state.as_ptr()).event.key, 0);
-                server_add_message!("{}{} key {}: {}", _s((*c).name), _s(user), key, _s(tmp));
+                server_add_message!("{}{} key {}: {}", (*c).name, _s(user), key, _s(tmp));
             } else {
-                server_add_message!("{}{} command: {}", _s((*c).name), _s(user), _s(tmp));
+                server_add_message!("{}{} command: {}", (*c).name, _s(user), _s(tmp));
             }
             free_(user);
         } else {
@@ -1089,7 +1085,7 @@ pub unsafe fn cmdq_error_(item: *mut cmdq_item, args: std::fmt::Arguments) {
                 (true, true) => server_add_message!("message: {}", _s(msg)),
             }
         } else if client_get_session(c).is_null() || (*c).flags.intersects(client_flag::CONTROL) {
-            server_add_message!("{} message: {}", _s((*c).name), _s(msg));
+            server_add_message!("{} message: {}", (*c).name, _s(msg));
             if !(*c).flags.intersects(client_flag::UTF8) {
                 let tmp = msg;
                 let sanitized = utf8_sanitize(tmp);

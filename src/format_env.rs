@@ -923,7 +923,7 @@ impl LoopItem {
                         (*ft).wl.map(|wl| wl.id),
                         wp.and_then(NonNull::new),
                     );
-                    let message = if c.is_null() { String::new() } else { format!("client loop: {}", _s((*c).name)) };
+                    let message = if c.is_null() { String::new() } else { format!("client loop: {}", (*c).name) };
                     (nft, false, message)
                 }
             };

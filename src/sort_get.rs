@@ -69,7 +69,7 @@ pub unsafe fn sort_get_clients(criteria: &SortCriteria) -> Vec<*mut client> {
             })
             .map(|c| {
                 let key = ClientKey {
-                    name: cstr_to_str((*c).name).to_string(),
+                    name: (*c).name.clone(),
                     sx: (*c).tty.state.sx,
                     sy: (*c).tty.state.sy,
                     creation: timestamp(&(*c).creation_time),

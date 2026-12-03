@@ -222,7 +222,7 @@ pub unsafe fn redraw_get_scene(c: *mut client) -> std::rc::Rc<ClientScene> {
         }
         log_debug!(
             "{}: building @{} scene ({}x{} {},{}, generation {})",
-            _s((*c).name),
+            (*c).name,
             (*w).id,
             sx,
             sy,

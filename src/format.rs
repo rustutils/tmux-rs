@@ -180,10 +180,7 @@ fn format_list(items: impl Iterator<Item = Vec<u8>>) -> format_table_type {
 /// `c` must be a valid client.
 unsafe fn client_name_bytes<'a>(c: *const client) -> &'a [u8] {
     unsafe {
-        if (*c).name.is_null() {
-            return b"";
-        }
-        CStr::from_ptr((*c).name.cast()).to_bytes()
+        (*c).name.as_bytes()
     }
 }
 
@@ -670,7 +667,7 @@ pub unsafe fn format_cb_session_group_attached_list(ft: &format_tree) -> format_
                     if EVBUFFER_LENGTH(buffer) > 0 {
                         evbuffer_add(buffer, c!(",").cast(), 1);
                     }
-                    evbuffer_add_printf!(buffer, "{}", _s((*loop_).name));
+                    evbuffer_add_printf!(buffer, "{}", (*loop_).name);
                 }
             }
         }
@@ -3589,8 +3586,10 @@ pub unsafe fn format_defaults(
         let mut wl = wl.and_then(winlink_get);
         let mut wp = transmute_ptr(wp);
 
-        if !c.is_null() && !(*c).name.is_null() {
-            log_debug!("{}: c={}", function_name!(), _s((*c).name));
+        if let Some(c) = c.as_ref()
+            && !c.name.is_empty()
+        {
+            log_debug!("{}: c={}", function_name!(), c.name);
         } else {
             log_debug!("{}: c=none", function_name!());
         }

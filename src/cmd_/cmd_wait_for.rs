@@ -84,7 +84,7 @@ fn wait_events_take(f: impl Fn(&WaitEvent) -> bool) -> Vec<WaitEvent> {
 unsafe fn cmd_wait_for_client_name(client: ClientId) -> String {
     unsafe {
         match client_from_id(client) {
-            Some(c) => cstr_to_string_lossy((*c).name),
+            Some(c) => (*c).name.clone(),
             None => String::new(),
         }
     }
@@ -309,7 +309,7 @@ unsafe fn cmd_wait_for_list(item: *mut cmdq_item, name: &[u8]) -> cmd_retval {
 unsafe fn cmd_wait_for_wake(args: *mut args, name: &[u8]) -> cmd_retval {
     unsafe {
         let client_name = cstr_to_string_lossy(args_get(args, b'w'));
-        let Some(client) = clients_iter().find(|&c| cstr_to_string_lossy((*c).name) == client_name)
+        let Some(client) = clients_iter().find(|&c| (*c).name.clone() == client_name)
         else {
             return cmd_retval::CMD_RETURN_NORMAL;
         };

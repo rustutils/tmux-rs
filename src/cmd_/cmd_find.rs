@@ -1410,7 +1410,7 @@ pub unsafe fn cmd_find_client(
                 if client_get_session(c).is_null() {
                     return false;
                 }
-                if streq_((*c).name, copy) {
+                if (*c).name == copy {
                     return true;
                 }
                 let Some(tn) = (*c).ttyname.as_deref() else {

@@ -65,7 +65,7 @@ pub unsafe fn payload_client(c: *mut client) -> PayloadValue {
     unsafe {
         PayloadValue::Client {
             id: (*c).id,
-            name: cstr_to_string_lossy((*c).name),
+            name: (*c).name.clone(),
         }
     }
 }

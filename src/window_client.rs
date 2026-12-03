@@ -11,7 +11,6 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::libc::strcmp;
 use crate::*;
 
 static WINDOW_CLIENT_DEFAULT_COMMAND: &str = "detach-client -t '%%'";
@@ -144,7 +143,7 @@ pub unsafe fn window_client_build(
                         .state.sx
                         .cmp(&(*ca).tty.state.sx)
                         .then_with(|| (*cb).tty.state.sy.cmp(&(*ca).tty.state.sy))
-                        .then_with(|| i32_to_ordering(strcmp((*ca).name, (*cb).name)))
+                        .then_with(|| (*ca).name.cmp(&(*cb).name))
                         .maybe_reverse((*sort_crit).reversed)
                 });
             }
@@ -155,7 +154,7 @@ pub unsafe fn window_client_build(
 
                     timer::new(&raw const (*cb).creation_time)
                         .cmp(&timer::new(&raw const (*ca).creation_time))
-                        .then_with(|| i32_to_ordering(strcmp((*ca).name, (*cb).name)))
+                        .then_with(|| (*ca).name.cmp(&(*cb).name))
                         .maybe_reverse((*sort_crit).reversed)
                 });
             }
@@ -166,7 +165,7 @@ pub unsafe fn window_client_build(
 
                     timer::new(&raw const (*cb).activity_time)
                         .cmp(&timer::new(&raw const (*ca).activity_time))
-                        .then_with(|| i32_to_ordering(strcmp((*ca).name, (*cb).name)))
+                        .then_with(|| (*ca).name.cmp(&(*cb).name))
                         .maybe_reverse((*sort_crit).reversed)
                 });
             }
@@ -198,7 +197,7 @@ pub unsafe fn window_client_build(
                 null_mut(),
                 item.cast(),
                 c as u64,
-                cstr_to_str((*c).name),
+                (*c).name.as_str(),
                 text,
                 None,
             );

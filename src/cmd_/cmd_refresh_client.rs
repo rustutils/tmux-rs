@@ -77,7 +77,7 @@ pub unsafe fn cmd_refresh_client_control_client_size(
             log_debug!(
                 "{}: client {} window @{}: size {}x{}",
                 __func__,
-                _s((*tc).name),
+                (*tc).name,
                 w,
                 x,
                 y
@@ -95,7 +95,7 @@ pub unsafe fn cmd_refresh_client_control_client_size(
                 log_debug!(
                     "{}: client {} window @{}: no size",
                     __func__,
-                    _s((*tc).name),
+                    (*tc).name,
                     w
                 );
                 (*cw).sx = 0;

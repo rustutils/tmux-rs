@@ -173,11 +173,11 @@ pub unsafe fn clients_calculate_size(
             // loop_ over the clients and work out the size.
             for loop_ in clients_iter() {
                 if loop_ != c && ignore_client_size(loop_) != 0 {
-                    log_debug!("{}: ignoring {} (1)", __func__, _s((*loop_).name));
+                    log_debug!("{}: ignoring {} (1)", __func__, (*loop_).name);
                     continue;
                 }
                 if loop_ != c && skip_client(loop_, type_, current, s, w) {
-                    log_debug!("{}: skipping {} (1)", __func__, _s((*loop_).name));
+                    log_debug!("{}: skipping {} (1)", __func__, (*loop_).name);
                     continue;
                 }
 
@@ -188,7 +188,7 @@ pub unsafe fn clients_calculate_size(
                     && n > 1
                     && Some((*loop_).id) != (*w).latest
                 {
-                    log_debug!("{}: {} is not latest", __func__, _s((*loop_).name));
+                    log_debug!("{}: {} is not latest", __func__, (*loop_).name);
                     continue;
                 }
 
@@ -233,7 +233,7 @@ pub unsafe fn clients_calculate_size(
                 log_debug!(
                     "{}: after {} ({}x{}), size is {}x{}",
                     __func__,
-                    _s((*loop_).name),
+                    (*loop_).name,
                     cx,
                     cy,
                     *sx,
@@ -271,7 +271,7 @@ pub unsafe fn clients_calculate_size(
                 log_debug!(
                     "{}: {} size for @{} is {}x{}",
                     __func__,
-                    _s((*loop_).name),
+                    (*loop_).name,
                     (*w).id,
                     (*cw).sx,
                     (*cw).sy,
@@ -366,7 +366,7 @@ pub unsafe fn default_window_size(
                 *sy = (*c).tty.state.sy - status_line_size(c);
                 *xpixel = (*c).tty.xpixel;
                 *ypixel = (*c).tty.ypixel;
-                log_debug!("{}: using {}x{} from {}", __func__, *sx, *sy, _s((*c).name));
+                log_debug!("{}: using {}x{} from {}", __func__, *sx, *sy, (*c).name);
                 break 'done;
             }
 

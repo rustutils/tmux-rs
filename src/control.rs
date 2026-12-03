@@ -308,7 +308,7 @@ pub unsafe fn control_vwrite(c: *mut client, args: std::fmt::Arguments) {
         log_debug!(
             "{}: {}: writing line: {}",
             "control_vwrite",
-            _s((*c).name),
+            (*c).name,
             _s(s_ptr)
         );
 
@@ -383,7 +383,7 @@ pub unsafe fn control_notify_write_(c: *mut client, args: std::fmt::Arguments) {
         let line = args.to_string();
         log_debug!(
             "control_notify_write: {}: deferring notification: {}",
-            _s((*c).name),
+            (*c).name,
             line
         );
         cs.deferred.push(line);
@@ -414,7 +414,7 @@ pub unsafe fn control_write_(c: *mut client, args: std::fmt::Arguments) {
         log_debug!(
             "{}: {}: storing line: {}",
             "control_write",
-            _s((*c).name),
+            (*c).name,
             _s((*cb).line)
         );
         control_arm_write(c);
@@ -441,7 +441,7 @@ pub unsafe fn control_check_age(
         log_debug!(
             "{}: {}: %%{} is {} behind",
             __func__,
-            _s((*c).name),
+            (*c).name,
             (*wp).id,
             age as c_ulonglong,
         );
@@ -521,7 +521,7 @@ pub unsafe fn control_write_output(c: *mut client, wp: *mut window_pane) {
             log_debug!(
                 "{}: {}: new output block of {} for %%{}",
                 __func__,
-                _s((*c).name),
+                (*c).name,
                 (*cb).size,
                 (*wp).id,
             );
@@ -530,7 +530,7 @@ pub unsafe fn control_write_output(c: *mut client, wp: *mut window_pane) {
                 log_debug!(
                     "{}: {}: %%{} now pending",
                     __func__,
-                    _s((*c).name),
+                    (*c).name,
                     (*wp).id
                 );
                 (*cs).pending_list.push(cp);
@@ -544,7 +544,7 @@ pub unsafe fn control_write_output(c: *mut client, wp: *mut window_pane) {
         log_debug!(
             "{}: {}: ignoring pane %%{}",
             __func__,
-            _s((*c).name),
+            (*c).name,
             (*wp).id
         );
         window_pane_update_used_data(wp, &raw mut (*cp).offset, usize::MAX);
@@ -595,7 +595,7 @@ unsafe fn control_read_fire(cid: ClientId) {
             if line.is_null() {
                 break;
             }
-            log_debug!("{}: {}: {}", __func__, _s((*c).name), _s(line));
+            log_debug!("{}: {}: {}", __func__, (*c).name, _s(line));
             if *line == b'\0' {
                 free_(line);
                 (*c).flags |= client_flag::EXIT;
@@ -644,7 +644,7 @@ pub unsafe fn control_flush_all_blocks(c: *mut client) {
             log_debug!(
                 "{}: {}: flushing line: {}",
                 __func__,
-                _s((*c).name),
+                (*c).name,
                 _s((*cb).line)
             );
 
@@ -707,7 +707,7 @@ pub unsafe fn control_write_data(c: *mut client, message: *mut evbuffer) {
 
         log_debug!(
             "control_write_data: {}: {}",
-            _s((*c).name),
+            (*c).name,
             String::from_utf8_lossy(std::slice::from_raw_parts(
                 EVBUFFER_DATA(message),
                 EVBUFFER_LENGTH(message)
@@ -758,7 +758,7 @@ pub unsafe fn control_write_pending(c: *mut client, cp: *mut control_pane, limit
             log_debug!(
                 "{}: {}: output block {} (age {}) for %%{} (used {}/{})",
                 "control_write_pending",
-                _s((*c).name),
+                (*c).name,
                 (*cb).size,
                 age,
                 (*cp).pane,
@@ -834,7 +834,7 @@ unsafe fn control_write_fire(cid: ClientId) {
             log_debug!(
                 "{}: {}: {} bytes available, {} panes",
                 "control_write_callback",
-                _s((*c).name),
+                (*c).name,
                 space,
                 (*cs).pending_count,
             );

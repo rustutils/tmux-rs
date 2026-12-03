@@ -200,6 +200,7 @@ pub unsafe fn server_client_create(fd: i32) -> *mut client {
         std::ptr::write(&raw mut (*c).input_requests, Vec::new());
         std::ptr::write(&raw mut (*c).redraw_scene, None);
         std::ptr::write(&raw mut (*c).ttyname, None);
+        std::ptr::write(&raw mut (*c).name, String::new());
         std::ptr::write(&raw mut (*c).user, None);
         std::ptr::write(&raw mut (*c).title, None);
         std::ptr::write(&raw mut (*c).path, None);
@@ -443,7 +444,8 @@ pub unsafe fn server_client_lost(c: *mut client) {
             server_client_attached_lost(c);
             events_fire_client("client-detached", c);
         }
-        if !(*c).name.is_null() && (*c).flags.intersects(client_flag::CONTROL | client_flag::TERMINAL) {
+        let name: &str = &(*c).name;
+        if !name.is_empty() && (*c).flags.intersects(client_flag::CONTROL | client_flag::TERMINAL) {
             events_fire_client("client-closed", c);
         }
 
@@ -592,7 +594,6 @@ unsafe fn server_client_free_deferred(cid: ClientId) {
         }
         log_debug!("free client {:p}", c);
 
-        free_((*c).name.cast_mut());
         // Remove from the registry. The Box drop deallocates the client.
         let removed = (*(&raw mut CLIENT_REGISTRY)).remove(&cid);
         debug_assert!(removed.is_some(), "client {cid:?} not found in registry");
@@ -718,7 +719,7 @@ pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -
             'have_event: {
                 log_debug!(
                     "{} mouse 0x{:02x} at {},{} (last {},{}) ({})",
-                    _s((*c).name),
+                    (*c).name,
                     (*m).b,
                     (*m).x,
                     (*m).y,
@@ -1857,13 +1858,13 @@ pub unsafe fn server_client_is_bracket_paste(c: *mut client, key: key_code) -> b
     unsafe {
         if key & KEYC_MASK_KEY == keyc::KEYC_PASTE_START as u64 {
             (*c).flags |= client_flag::BRACKETPASTING;
-            log_debug!("{}: bracket paste on", _s((*c).name));
+            log_debug!("{}: bracket paste on", (*c).name);
             return false;
         }
 
         if key & KEYC_MASK_KEY == keyc::KEYC_PASTE_END as u64 {
             (*c).flags &= !client_flag::BRACKETPASTING;
-            log_debug!("{}: bracket paste off", _s((*c).name));
+            log_debug!("{}: bracket paste off", (*c).name);
             return false;
         }
 
@@ -1896,12 +1897,12 @@ pub unsafe fn server_client_is_assume_paste(c: *mut client) -> bool {
                 return true;
             }
             (*c).flags |= client_flag::ASSUMEPASTING;
-            log_debug!("{}: assume paste on", _s((*c).name));
+            log_debug!("{}: assume paste on", (*c).name);
             return false;
         }
         if (*c).flags.intersects(client_flag::ASSUMEPASTING) {
             (*c).flags &= !client_flag::ASSUMEPASTING;
-            log_debug!("{}: assume paste off", _s((*c).name));
+            log_debug!("{}: assume paste off", (*c).name);
         }
         false
     }
@@ -3610,11 +3611,10 @@ pub unsafe fn server_client_dispatch_identify(c: *mut client, imsg: *mut imsg) -
         }
         (*c).flags |= client_flag::IDENTIFIED;
 
-        let name = match (*c).ttyname.as_deref() {
-            Some(s) if !s.is_empty() => xstrdup__(s),
-            _ => format_nul!("client-{}", (*c).pid),
+        (*c).name = match (*c).ttyname.as_deref() {
+            Some(s) if !s.is_empty() => s.to_string(),
+            _ => format!("client-{}", (*c).pid),
         };
-        (*c).name = name;
         // log_debug("client %p name is %s", c, (*c).name);
 
         // #[cfg(feature = "cygwin")] // I don't think rust even works on cygwin
