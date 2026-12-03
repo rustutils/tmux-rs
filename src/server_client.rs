@@ -131,7 +131,7 @@ pub unsafe fn server_client_set_key_table(c: *mut client, name: Option<&[u8]>) {
     unsafe {
         let table = match name {
             Some(name) => KeyTableRef::get_or_create(name),
-            None => KeyTableRef::get_or_create(&server_client_default_key_table(c)),
+            None => server_client_with_default_key_table(c, KeyTableRef::get_or_create),
         };
         key_table_touch(&table);
         (*c).keys.table = table;
@@ -139,17 +139,18 @@ pub unsafe fn server_client_set_key_table(c: *mut client, name: Option<&[u8]>) {
 }
 
 
-/// The name of the client's default key table: the key-table option of
-/// its session, or root.
-pub unsafe fn server_client_default_key_table(c: *mut client) -> Vec<u8> {
+/// Calls `f` with the name of the client's default key table, the
+/// key-table option of its session or root, without copying it. `f`
+/// must not change options.
+unsafe fn server_client_with_default_key_table<R>(c: *mut client, f: impl FnOnce(&[u8]) -> R) -> R {
     unsafe {
         let s = client_get_session(c);
         if s.is_null() {
-            return b"root".to_vec();
+            return f(b"root");
         }
         match options_get_string_id((*s).options, option_id!("key-table")) {
-            b"" => b"root".to_vec(),
-            name => name.to_vec(),
+            b"" => f(b"root"),
+            name => f(name),
         }
     }
 }
@@ -208,7 +209,7 @@ impl KeyEnv for TablesEnv {
 
 /// Is this table the default key table?
 pub unsafe fn server_client_is_default_key_table(c: *mut client, table: &KeyTableRef) -> bool {
-    unsafe { table.name == server_client_default_key_table(c) }
+    unsafe { server_client_with_default_key_table(c, |name| table.name == name) }
 }
 
 /// Create a new client.
@@ -2120,7 +2121,7 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, mut ev: key_event
                         as u32,
                 };
                 let mut env = TablesEnv {
-                    default: server_client_default_key_table(c),
+                    default: server_client_with_default_key_table(c, <[u8]>::to_vec),
                     activity: timeval_duration((*c).activity_time),
                 };
                 let outcome = (*c).keys.decide(&mut env, key, mode_table, options);
@@ -2778,7 +2779,7 @@ unsafe fn server_client_repeat_timer_fire(cid: ClientId) {
     unsafe {
         let Some(c) = client_from_id(cid) else { return };
         let mut env = TablesEnv {
-            default: server_client_default_key_table(c),
+            default: server_client_with_default_key_table(c, <[u8]>::to_vec),
             activity: timeval_duration((*c).activity_time),
         };
         if (*c).keys.repeat_expired(&mut env) {

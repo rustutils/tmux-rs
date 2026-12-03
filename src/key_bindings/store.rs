@@ -60,18 +60,18 @@ pub struct KeyBinding<C> {
 /// One key table.
 #[derive(Clone, Debug)]
 struct KeyTable<C> {
-    id: KeyTableId,
     /// When a client last entered the table, since the epoch.
     activity: Duration,
     bindings: BTreeMap<KeyCode, KeyBinding<C>>,
     defaults: BTreeMap<KeyCode, KeyBinding<C>>,
 }
 
-/// All key tables, by name.
+/// All key tables. They are kept by ID, which is how a key finds its
+/// table, with a map from names to IDs for the commands that name one.
 #[derive(Clone, Debug)]
 pub struct KeyTables<C> {
-    tables: BTreeMap<Vec<u8>, KeyTable<C>>,
-    names: BTreeMap<KeyTableId, Vec<u8>>,
+    tables: BTreeMap<KeyTableId, KeyTable<C>>,
+    ids: BTreeMap<Vec<u8>, KeyTableId>,
     next_id: u32,
     next_serial: u64,
 }
@@ -80,7 +80,7 @@ impl<C> Default for KeyTables<C> {
     fn default() -> Self {
         Self {
             tables: BTreeMap::new(),
-            names: BTreeMap::new(),
+            ids: BTreeMap::new(),
             next_id: 0,
             next_serial: 0,
         }
@@ -95,7 +95,15 @@ impl<C: Clone> KeyTables<C> {
 
     /// The ID of the table called `name`, if it exists.
     pub fn id(&self, name: &[u8]) -> Option<KeyTableId> {
-        self.tables.get(name).map(|t| t.id)
+        self.ids.get(name).copied()
+    }
+
+    fn by_name(&self, name: &[u8]) -> Option<&KeyTable<C>> {
+        self.tables.get(self.ids.get(name)?)
+    }
+
+    fn by_name_mut(&mut self, name: &[u8]) -> Option<&mut KeyTable<C>> {
+        self.tables.get_mut(self.ids.get(name)?)
     }
 
     /// The ID of the table called `name`, created empty if it does not
@@ -107,25 +115,24 @@ impl<C: Clone> KeyTables<C> {
         let id = KeyTableId(self.next_id);
         self.next_id += 1;
         self.tables.insert(
-            name.to_vec(),
+            id,
             KeyTable {
-                id,
                 activity: Duration::ZERO,
                 bindings: BTreeMap::new(),
                 defaults: BTreeMap::new(),
             },
         );
-        self.names.insert(id, name.to_vec());
+        self.ids.insert(name.to_vec(), id);
         id
     }
 
     /// The table names in order.
     pub fn names(&self) -> impl Iterator<Item = &[u8]> {
-        self.tables.keys().map(Vec::as_slice)
+        self.ids.keys().map(Vec::as_slice)
     }
 
     fn table(&self, id: KeyTableId) -> Option<&KeyTable<C>> {
-        self.tables.get(self.names.get(&id)?)
+        self.tables.get(&id)
     }
 
     /// When a client last entered table `id`.
@@ -135,9 +142,7 @@ impl<C: Clone> KeyTables<C> {
 
     /// Records that a client entered table `id` at `now`.
     pub fn set_activity(&mut self, id: KeyTableId, now: Duration) {
-        if let Some(name) = self.names.get(&id)
-            && let Some(table) = self.tables.get_mut(name)
-        {
+        if let Some(table) = self.tables.get_mut(&id) {
             table.activity = now;
         }
     }
@@ -149,26 +154,24 @@ impl<C: Clone> KeyTables<C> {
 
     /// The binding of `key` in the table called `name`.
     pub fn get_by_name(&self, name: &[u8], key: KeyCode) -> Option<KeyBinding<C>> {
-        self.tables.get(name)?.bindings.get(&key).cloned()
+        self.by_name(name)?.bindings.get(&key).cloned()
     }
 
     /// The default binding of `key` in the table called `name`.
     pub fn get_default(&self, name: &[u8], key: KeyCode) -> Option<KeyBinding<C>> {
-        self.tables.get(name)?.defaults.get(&key).cloned()
+        self.by_name(name)?.defaults.get(&key).cloned()
     }
 
     /// The bindings of the table called `name`, in key order.
     pub fn bindings(&self, name: &[u8]) -> Vec<KeyBinding<C>> {
-        self.tables
-            .get(name)
+        self.by_name(name)
             .map(|t| t.bindings.values().cloned().collect())
             .unwrap_or_default()
     }
 
     /// Whether the table called `name` has bindings or defaults.
     fn is_empty(&self, name: &[u8]) -> bool {
-        self.tables
-            .get(name)
+        self.by_name(name)
             .is_none_or(|t| t.bindings.is_empty() && t.defaults.is_empty())
     }
 
@@ -177,9 +180,9 @@ impl<C: Clone> KeyTables<C> {
     /// an existing binding gets the note if one is given and the repeat
     /// flag if `repeat`, and nothing else changes.
     pub fn add(&mut self, name: &[u8], key: KeyCode, note: Option<&[u8]>, repeat: bool, cmds: Option<C>) {
-        self.get_or_create(name);
+        let id = self.get_or_create(name);
         let serial = self.next_serial;
-        let table = self.tables.get_mut(name).expect("just created");
+        let table = self.tables.get_mut(&id).expect("just created");
         match cmds {
             None => {
                 if let Some(bd) = table.bindings.get_mut(&key) {
@@ -211,7 +214,7 @@ impl<C: Clone> KeyTables<C> {
     /// it has neither bindings nor defaults left. Returns whether a
     /// binding was removed.
     pub fn remove(&mut self, name: &[u8], key: KeyCode) -> bool {
-        let Some(table) = self.tables.get_mut(name) else {
+        let Some(table) = self.by_name_mut(name) else {
             return false;
         };
         if table.bindings.remove(&key).is_none() {
@@ -226,7 +229,7 @@ impl<C: Clone> KeyTables<C> {
     /// Puts `key` in the table called `name` back to its default, or
     /// unbinds it if it has none.
     pub fn reset(&mut self, name: &[u8], key: KeyCode) {
-        let Some(table) = self.tables.get_mut(name) else {
+        let Some(table) = self.by_name_mut(name) else {
             return;
         };
         if !table.bindings.contains_key(&key) {
@@ -249,7 +252,7 @@ impl<C: Clone> KeyTables<C> {
     /// Replaces the commands of the binding of `key` in the table called
     /// `name`, in place. Returns whether there was one.
     pub fn set_commands(&mut self, name: &[u8], key: KeyCode, cmds: C) -> bool {
-        match self.tables.get_mut(name).and_then(|t| t.bindings.get_mut(&key)) {
+        match self.by_name_mut(name).and_then(|t| t.bindings.get_mut(&key)) {
             Some(bd) => {
                 bd.cmds = cmds;
                 true
@@ -261,7 +264,7 @@ impl<C: Clone> KeyTables<C> {
     /// Sets or clears the repeat flag of the binding of `key` in the table
     /// called `name`, in place.
     pub fn set_repeat(&mut self, name: &[u8], key: KeyCode, repeat: bool) {
-        if let Some(bd) = self.tables.get_mut(name).and_then(|t| t.bindings.get_mut(&key)) {
+        if let Some(bd) = self.by_name_mut(name).and_then(|t| t.bindings.get_mut(&key)) {
             bd.repeat = repeat;
         }
     }
@@ -275,8 +278,8 @@ impl<C: Clone> KeyTables<C> {
     }
 
     fn drop_table(&mut self, name: &[u8]) {
-        if let Some(table) = self.tables.remove(name) {
-            self.names.remove(&table.id);
+        if let Some(id) = self.ids.remove(name) {
+            self.tables.remove(&id);
         }
     }
 
