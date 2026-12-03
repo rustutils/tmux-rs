@@ -496,6 +496,14 @@ pub unsafe fn server_client_lost(c: *mut client) {
     }
 }
 
+/// The ID of `c`, or None for a null client.
+///
+/// # Safety
+/// `c` must be null or a valid client.
+pub unsafe fn client_to_id(c: *const client) -> Option<ClientId> {
+    if c.is_null() { None } else { unsafe { Some((*c).id) } }
+}
+
 /// Look up a client by ID in the global registry.
 ///
 /// Returns a raw pointer to the client, or `None` if the client has been freed

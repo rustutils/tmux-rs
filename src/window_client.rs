@@ -55,8 +55,20 @@ pub enum window_client_sort_type {
 }
 static WINDOW_CLIENT_SORT_LIST: [&str; 4] = ["name", "size", "creation", "activity"];
 
+/// A line of the client tree: the client by ID and its terminal's name,
+/// copied when the line is built (the Enter command names the client by
+/// it, as 3.8's item->ttyname).
 pub struct window_client_itemdata {
-    c: *mut client,
+    c: ClientId,
+    ttyname: Option<String>,
+}
+
+/// The client of a line, or null when it is gone.
+///
+/// # Safety
+/// `item` must point to a live line of the tree.
+unsafe fn window_client_item_client(item: *const window_client_itemdata) -> *mut client {
+    unsafe { client_from_id((*item).c).unwrap_or(null_mut()) }
 }
 
 pub struct window_client_modedata {
@@ -70,22 +82,34 @@ pub struct window_client_modedata {
     item_list: Vec<*mut window_client_itemdata>,
 }
 
-pub unsafe fn window_client_add_item(
-    data: *mut window_client_modedata,
-) -> *mut window_client_itemdata {
+/// Adds a line for `c` to the tree's list and takes a reference to the
+/// client.
+///
+/// # Safety
+/// `data` must be the mode's data and `c` a live client.
+pub unsafe fn window_client_add_item(data: *mut window_client_modedata, c: *mut client) {
     unsafe {
-        (*data)
-            .item_list
-            .push(xcalloc1::<window_client_itemdata>() as *mut window_client_itemdata);
-
-        (*data).item_list.last().copied().unwrap()
+        (*c).references += 1;
+        let item = Box::new(window_client_itemdata {
+            c: (*c).id,
+            ttyname: (*c).ttyname.clone(),
+        });
+        (*data).item_list.push(Box::into_raw(item));
     }
 }
 
+/// Frees a line made by [`window_client_add_item`] and gives its
+/// reference back.
+///
+/// # Safety
+/// `item` must come from [`window_client_add_item`] and not be used
+/// after.
 pub unsafe fn window_client_free_item(item: *mut window_client_itemdata) {
     unsafe {
-        server_client_unref((*item).c);
-        free_(item);
+        let item = Box::from_raw(item);
+        if let Some(c) = client_from_id(item.c) {
+            server_client_unref(c);
+        }
     }
 }
 
@@ -109,18 +133,15 @@ pub unsafe fn window_client_build(
                 continue;
             }
 
-            let item = window_client_add_item(data);
-            (*item).c = c;
-
-            (*c).references += 1;
+            window_client_add_item(data, c);
         }
 
         // TODO double check this ordering is correct
         match window_client_sort_type::try_from((*sort_crit).field) {
             Ok(window_client_sort_type::WINDOW_CLIENT_BY_SIZE) => {
                 (*data).item_list.sort_by(|itema, itemb| {
-                    let ca = (**itema).c;
-                    let cb = (**itemb).c;
+                    let ca = window_client_item_client(*itema);
+                    let cb = window_client_item_client(*itemb);
 
                     (*cb)
                         .tty
@@ -133,8 +154,8 @@ pub unsafe fn window_client_build(
             }
             Ok(window_client_sort_type::WINDOW_CLIENT_BY_CREATION_TIME) => {
                 (*data).item_list.sort_by(|itema, itemb| {
-                    let ca = (**itema).c;
-                    let cb = (**itemb).c;
+                    let ca = window_client_item_client(*itema);
+                    let cb = window_client_item_client(*itemb);
 
                     timer::new(&raw const (*cb).creation_time)
                         .cmp(&timer::new(&raw const (*ca).creation_time))
@@ -144,8 +165,8 @@ pub unsafe fn window_client_build(
             }
             Ok(window_client_sort_type::WINDOW_CLIENT_BY_ACTIVITY_TIME) => {
                 (*data).item_list.sort_by(|itema, itemb| {
-                    let ca = (**itema).c;
-                    let cb = (**itemb).c;
+                    let ca = window_client_item_client(*itema);
+                    let cb = window_client_item_client(*itemb);
 
                     timer::new(&raw const (*cb).activity_time)
                         .cmp(&timer::new(&raw const (*ca).activity_time))
@@ -157,7 +178,7 @@ pub unsafe fn window_client_build(
         }
 
         for item in (*data).item_list.iter().copied() {
-            let c = (*item).c;
+            let c = window_client_item_client(item);
 
             if !filter.is_null() {
                 let cp = format_single(null_mut(), cstr_to_str(filter), c, null_mut(), None, null_mut());
@@ -199,7 +220,10 @@ pub unsafe fn window_client_draw(
 ) {
     unsafe {
         let item: Option<NonNull<window_client_itemdata>> = itemdata.map(NonNull::cast);
-        let c = (*item.unwrap().as_ptr()).c;
+        let c = window_client_item_client(item.unwrap().as_ptr());
+        if c.is_null() {
+            return;
+        }
         let s = (*ctx).s;
 
         let cx = (*s).cx;
@@ -258,7 +282,7 @@ pub unsafe fn window_client_get_key(
         let item: NonNull<window_client_itemdata> = itemdata.cast();
 
         let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, format_flags::empty());
-        format_defaults(ft, (*item.as_ptr()).c, None, None, None);
+        format_defaults(ft, window_client_item_client(item.as_ptr()), None, None, None);
         format_add!(ft, "line", "{line}");
 
         let expanded = format_expand(ft, (*data.as_ptr()).key_format);
@@ -381,12 +405,16 @@ pub unsafe fn window_client_do_detach(
         if item == mode_tree_get_current((*data.as_ptr()).data).cast() {
             mode_tree_down((*data.as_ptr()).data, 0);
         }
+        let c = window_client_item_client(item.as_ptr());
+        if c.is_null() {
+            return;
+        }
         if key == 'd' as key_code || key == 'D' as key_code {
-            server_client_detach((*item.as_ptr()).c, msgtype::MSG_DETACH);
+            server_client_detach(c, msgtype::MSG_DETACH);
         } else if key == 'x' as key_code || key == 'X' as key_code {
-            server_client_detach((*item.as_ptr()).c, msgtype::MSG_DETACHKILL);
+            server_client_detach(c, msgtype::MSG_DETACHKILL);
         } else if key == 'z' as key_code || key == 'Z' as key_code {
-            server_client_suspend((*item.as_ptr()).c);
+            server_client_suspend(c);
         }
     }
 }
@@ -423,7 +451,7 @@ pub unsafe fn window_client_key(
                     c,
                     null_mut(),
                     (*data).command,
-                    (*(*item.as_ptr()).c).ttyname.as_deref(),
+                    (*item.as_ptr()).ttyname.as_deref(),
                 );
                 finished = true;
             }

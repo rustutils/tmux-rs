@@ -37,7 +37,7 @@ pub type popup_close_cb = Option<unsafe fn(_: i32, _: *mut c_void)>;
 pub type popup_finish_edit_cb = Option<unsafe fn(_: *mut u8, _: usize, _: *mut c_void)>;
 
 pub struct popup_data {
-    pub c: *mut client,
+    pub c: ClientId,
     pub item: *mut cmdq_item,
     pub flags: popup_flag,
     pub title: *mut u8,
@@ -82,8 +82,18 @@ pub struct popup_editor {
 /// `pd` must be a valid popup.
 pub unsafe fn popup_redraw(pd: *mut popup_data) {
     unsafe {
-        (*(*pd).c).flags |= client_flag::REDRAWOVERLAY;
+        (*popup_client(pd)).flags |= client_flag::REDRAWOVERLAY;
     }
+}
+
+/// The popup's client. A popup is its client's overlay and is freed
+/// when the overlay is taken off, which `server_client_lost` does, so the
+/// client is always there while the popup is.
+///
+/// # Safety
+/// `pd` must be a valid popup.
+pub unsafe fn popup_client(pd: *const popup_data) -> *mut client {
+    unsafe { client_from_id((*pd).c).expect("a popup's client outlives the popup") }
 }
 
 /// Where the popup's screen is on the terminal of client `c`: None
@@ -93,10 +103,10 @@ pub unsafe fn popup_redraw(pd: *mut popup_data) {
 /// `pd` must be a valid popup and `c` a valid client.
 pub unsafe fn popup_place(pd: *mut popup_data, c: *mut client) -> Option<(u32, u32)> {
     unsafe {
-        if c != (*pd).c {
+        if (*c).id != (*pd).c {
             return None;
         }
-        if (*(*pd).c).flags.intersects(client_flag::REDRAWOVERLAY) {
+        if (*c).flags.intersects(client_flag::REDRAWOVERLAY) {
             return None;
         }
 
@@ -165,7 +175,7 @@ unsafe fn popup_apply_style(
 /// `pd` must be a valid popup.
 unsafe fn popup_reapply_styles(pd: *mut popup_data) {
     unsafe {
-        let c = (*pd).c;
+        let c = popup_client(pd);
         let s = client_get_session(c);
         if s.is_null() {
             return;
@@ -291,7 +301,9 @@ pub unsafe fn popup_free_cb(pd: *mut popup_data) {
 /// creating the popup fails, so the input context may not exist yet.
 unsafe fn popup_free(pd: *mut popup_data) {
     unsafe {
-        server_client_unref((*pd).c);
+        if let Some(c) = client_from_id((*pd).c) {
+            server_client_unref(c);
+        }
 
         if let Some(job) = (*pd).job {
             job_free(job);
@@ -317,7 +329,7 @@ unsafe fn popup_free(pd: *mut popup_data) {
 /// `pd` must be a valid popup.
 pub unsafe fn popup_resize_cb(pd: *mut popup_data) {
     unsafe {
-        let tty = &raw mut (*(*pd).c).tty;
+        let tty = &raw mut (*popup_client(pd)).tty;
 
         (*pd).geo.fit((*tty).state.sx, (*tty).state.sy);
         popup_resize_screen(pd);
@@ -459,7 +471,7 @@ pub unsafe fn popup_job_update_cb(job: JobId) {
         input_parse_screen(
             (*pd).ictx,
             s,
-            WriteTarget::Popup((*(*pd).c).id),
+            WriteTarget::Popup((*pd).c),
             data,
             size,
         );
@@ -485,7 +497,7 @@ pub unsafe fn popup_job_complete_cb(job: JobId) {
         if (*pd).flags.intersects(popup_flag::POPUP_CLOSEEXIT)
             || ((*pd).flags.intersects(popup_flag::POPUP_CLOSEEXITZERO) && (*pd).status == 0)
         {
-            server_client_clear_overlay((*pd).c);
+            server_client_clear_overlay(popup_client(pd));
         }
     }
 }
@@ -634,8 +646,8 @@ pub unsafe fn popup_display(
         std::ptr::write(&raw mut (*pd).style, copy(style));
         std::ptr::write(&raw mut (*pd).border_style, copy(border_style));
 
-        (*pd).c = c;
-        (*(*pd).c).references += 1;
+        (*pd).c = (*c).id;
+        (*c).references += 1;
 
         (*pd).cb = cb;
         (*pd).arg = arg;

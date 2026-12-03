@@ -25,11 +25,6 @@ pub(crate) use cmdq_get_callback;
 
 use crate::libc::{getpwuid, getuid};
 
-/// Convert a `*mut client` to `Option<ClientId>`.
-unsafe fn client_to_id(c: *mut client) -> Option<ClientId> {
-    if c.is_null() { None } else { unsafe { Some((*c).id) } }
-}
-
 // Command queue flags.
 pub const CMDQ_FIRED: i32 = 0x1;
 pub const CMDQ_WAITING: i32 = 0x2;

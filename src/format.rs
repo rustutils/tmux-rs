@@ -63,7 +63,9 @@ pub enum format_entry {
 pub struct format_tree {
     pub type_: format_type,
 
-    pub c: *mut client,
+    /// The client `format_defaults` was given, by ID: read it with
+    /// [`format_tree::c_ptr`].
+    pub c: Option<ClientId>,
     pub s: Option<SessionId>,
     pub wl: Option<Winlink>,
     pub w: Option<WindowId>,
@@ -73,7 +75,9 @@ pub struct format_tree {
     pub pb: Option<PasteBuffer>,
 
     pub item: *mut cmdq_item,
-    pub client: *mut client,
+    /// The client the tree was created for, by ID: read it with
+    /// [`format_tree::client_ptr`]. It owns the #() jobs the tree starts.
+    pub client: Option<ClientId>,
     pub flags: format_flags,
     pub tag: u32,
 
@@ -81,6 +85,27 @@ pub struct format_tree {
 
     /// The `format_add` entries by name, in name order as C's tree.
     pub tree: BTreeMap<Vec<u8>, format_entry>,
+}
+
+impl format_tree {
+    /// The client `format_defaults` was given, or null when there was none
+    /// or it is gone.
+    ///
+    /// # Safety
+    /// The pointer is valid until the client is freed: do not keep it
+    /// across a turn of the event loop.
+    pub unsafe fn c_ptr(&self) -> *mut client {
+        unsafe { self.c.and_then(|id| client_from_id(id)).unwrap_or(null_mut()) }
+    }
+
+    /// The client the tree was created for, or null when there was none
+    /// or it is gone.
+    ///
+    /// # Safety
+    /// As [`format_tree::c_ptr`].
+    pub unsafe fn client_ptr(&self) -> *mut client {
+        unsafe { self.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut()) }
+    }
 }
 
 /// Is logging enabled?
@@ -815,7 +840,7 @@ pub unsafe fn format_cb_mouse_status_line(ft: &format_tree) -> format_table_type
         if !ft.m.valid {
             return format_table_type::None;
         }
-        if ft.c.is_null() || !(*ft.c).tty.flags.intersects(tty_flags::TTY_STARTED) {
+        if ft.c_ptr().is_null() || !(*ft.c_ptr()).tty.flags.intersects(tty_flags::TTY_STARTED) {
             return format_table_type::None;
         }
 
@@ -837,7 +862,7 @@ pub unsafe fn format_cb_mouse_status_range(ft: &format_tree) -> format_table_typ
         if !ft.m.valid {
             return format_table_type::None;
         }
-        if ft.c.is_null() || !(*ft.c).tty.flags.intersects(tty_flags::TTY_STARTED) {
+        if ft.c_ptr().is_null() || !(*ft.c_ptr()).tty.flags.intersects(tty_flags::TTY_STARTED) {
             return format_table_type::None;
         }
 
@@ -851,7 +876,7 @@ pub unsafe fn format_cb_mouse_status_range(ft: &format_tree) -> format_table_typ
             return format_table_type::None;
         };
 
-        let sr = status_get_range(ft.c, x, y);
+        let sr = status_get_range(ft.c_ptr(), x, y);
         if sr.is_null() {
             return format_table_type::None;
         }
@@ -915,8 +940,8 @@ pub fn format_cb_buffer_size(ft: &format_tree) -> format_table_type {
 
 pub unsafe fn format_cb_client_cell_height(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() && (*ft.c).tty.flags.intersects(tty_flags::TTY_STARTED) {
-            return format!("{}", (*ft.c).tty.ypixel).into();
+        if !ft.c_ptr().is_null() && (*ft.c_ptr()).tty.flags.intersects(tty_flags::TTY_STARTED) {
+            return format!("{}", (*ft.c_ptr()).tty.ypixel).into();
         }
         format_table_type::None
     }
@@ -924,8 +949,8 @@ pub unsafe fn format_cb_client_cell_height(ft: &format_tree) -> format_table_typ
 
 pub unsafe fn format_cb_client_cell_width(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() && (*ft.c).tty.flags.intersects(tty_flags::TTY_STARTED) {
-            return format!("{}", (*ft.c).tty.xpixel).into();
+        if !ft.c_ptr().is_null() && (*ft.c_ptr()).tty.flags.intersects(tty_flags::TTY_STARTED) {
+            return format!("{}", (*ft.c_ptr()).tty.xpixel).into();
         }
         format_table_type::None
     }
@@ -933,8 +958,8 @@ pub unsafe fn format_cb_client_cell_width(ft: &format_tree) -> format_table_type
 
 pub unsafe fn format_cb_client_control_mode(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
-            if (*ft.c).flags.intersects(client_flag::CONTROL) {
+        if !ft.c_ptr().is_null() {
+            if (*ft.c_ptr()).flags.intersects(client_flag::CONTROL) {
                 return "1".into();
             }
             return "0".into();
@@ -945,8 +970,8 @@ pub unsafe fn format_cb_client_control_mode(ft: &format_tree) -> format_table_ty
 
 pub unsafe fn format_cb_client_discarded(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
-            return format!("{}", (*ft.c).discarded).into();
+        if !ft.c_ptr().is_null() {
+            return format!("{}", (*ft.c_ptr()).discarded).into();
         }
         format_table_type::None
     }
@@ -954,8 +979,8 @@ pub unsafe fn format_cb_client_discarded(ft: &format_tree) -> format_table_type 
 
 pub unsafe fn format_cb_client_flags(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
-            return server_client_get_flags((*ft.c).flags, (*ft.c).pause_age).into();
+        if !ft.c_ptr().is_null() {
+            return server_client_get_flags((*ft.c_ptr()).flags, (*ft.c_ptr()).pause_age).into();
         }
         format_table_type::None
     }
@@ -963,8 +988,8 @@ pub unsafe fn format_cb_client_flags(ft: &format_tree) -> format_table_type {
 
 pub unsafe fn format_cb_client_height(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() && (*ft.c).tty.flags.intersects(tty_flags::TTY_STARTED) {
-            return format!("{}", (*ft.c).tty.state.sy).into();
+        if !ft.c_ptr().is_null() && (*ft.c_ptr()).tty.flags.intersects(tty_flags::TTY_STARTED) {
+            return format!("{}", (*ft.c_ptr()).tty.state.sy).into();
         }
         format_table_type::None
     }
@@ -972,8 +997,8 @@ pub unsafe fn format_cb_client_height(ft: &format_tree) -> format_table_type {
 
 pub unsafe fn format_cb_client_key_table(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
-            return (*ft.c).keytable.name.clone().into();
+        if !ft.c_ptr().is_null() {
+            return (*ft.c_ptr()).keytable.name.clone().into();
         }
         format_table_type::None
     }
@@ -981,8 +1006,8 @@ pub unsafe fn format_cb_client_key_table(ft: &format_tree) -> format_table_type 
 
 pub unsafe fn format_cb_client_last_session(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
-            let ls = client_get_last_session(ft.c);
+        if !ft.c_ptr().is_null() {
+            let ls = client_get_last_session(ft.c_ptr());
             if !ls.is_null() && session_alive(ls) {
                 return format!("{}", (*ls).name).into();
             }
@@ -993,8 +1018,8 @@ pub unsafe fn format_cb_client_last_session(ft: &format_tree) -> format_table_ty
 
 pub unsafe fn format_cb_client_name(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
-            return client_name_bytes(ft.c).to_vec().into();
+        if !ft.c_ptr().is_null() {
+            return client_name_bytes(ft.c_ptr()).to_vec().into();
         }
         format_table_type::None
     }
@@ -1002,8 +1027,8 @@ pub unsafe fn format_cb_client_name(ft: &format_tree) -> format_table_type {
 
 pub unsafe fn format_cb_client_pid(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
-            return format!("{}", (*ft.c).pid as c_long).into();
+        if !ft.c_ptr().is_null() {
+            return format!("{}", (*ft.c_ptr()).pid as c_long).into();
         }
         format_table_type::None
     }
@@ -1012,8 +1037,8 @@ pub unsafe fn format_cb_client_pid(ft: &format_tree) -> format_table_type {
 /// Callback for `client_prefix`.
 pub unsafe fn format_cb_client_prefix(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
-            if server_client_is_default_key_table(ft.c, &(*ft.c).keytable) {
+        if !ft.c_ptr().is_null() {
+            if server_client_is_default_key_table(ft.c_ptr(), &(*ft.c_ptr()).keytable) {
                 return "0".into();
             }
             return "1".into();
@@ -1024,8 +1049,8 @@ pub unsafe fn format_cb_client_prefix(ft: &format_tree) -> format_table_type {
 
 pub unsafe fn format_cb_client_readonly(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
-            if (*ft.c).flags.intersects(client_flag::READONLY) {
+        if !ft.c_ptr().is_null() {
+            if (*ft.c_ptr()).flags.intersects(client_flag::READONLY) {
                 return "1".into();
             }
             return "0".into();
@@ -1036,8 +1061,8 @@ pub unsafe fn format_cb_client_readonly(ft: &format_tree) -> format_table_type {
 
 pub unsafe fn format_cb_client_session(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
-            let s = client_get_session(ft.c);
+        if !ft.c_ptr().is_null() {
+            let s = client_get_session(ft.c_ptr());
             if !s.is_null() {
                 return format!("{}", (*s).name).into();
             }
@@ -1048,8 +1073,8 @@ pub unsafe fn format_cb_client_session(ft: &format_tree) -> format_table_type {
 
 pub unsafe fn format_cb_client_termfeatures(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
-            return (*ft.c).term_features.names().into();
+        if !ft.c_ptr().is_null() {
+            return (*ft.c_ptr()).term_features.names().into();
         }
         format_table_type::None
     }
@@ -1057,8 +1082,8 @@ pub unsafe fn format_cb_client_termfeatures(ft: &format_tree) -> format_table_ty
 
 pub unsafe fn format_cb_client_termname(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
-            return (*ft.c).term_name.clone().unwrap_or_default().into();
+        if !ft.c_ptr().is_null() {
+            return (*ft.c_ptr()).term_name.clone().unwrap_or_default().into();
         }
         format_table_type::None
     }
@@ -1066,8 +1091,8 @@ pub unsafe fn format_cb_client_termname(ft: &format_tree) -> format_table_type {
 
 pub unsafe fn format_cb_client_termtype(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
-            return (*ft.c).term_type.clone().unwrap_or_default().into();
+        if !ft.c_ptr().is_null() {
+            return (*ft.c_ptr()).term_type.clone().unwrap_or_default().into();
         }
         format_table_type::None
     }
@@ -1075,8 +1100,8 @@ pub unsafe fn format_cb_client_termtype(ft: &format_tree) -> format_table_type {
 
 pub unsafe fn format_cb_client_tty(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
-            return (*ft.c).ttyname.clone().unwrap_or_default().into();
+        if !ft.c_ptr().is_null() {
+            return (*ft.c_ptr()).ttyname.clone().unwrap_or_default().into();
         }
         format_table_type::None
     }
@@ -1084,8 +1109,8 @@ pub unsafe fn format_cb_client_tty(ft: &format_tree) -> format_table_type {
 
 pub unsafe fn format_cb_client_uid(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
-            let uid = proc_get_peer_uid((*ft.c).peer);
+        if !ft.c_ptr().is_null() {
+            let uid = proc_get_peer_uid((*ft.c_ptr()).peer);
             if uid != -1_i32 as uid_t {
                 return format!("{}", uid as c_long).into();
             }
@@ -1096,8 +1121,8 @@ pub unsafe fn format_cb_client_uid(ft: &format_tree) -> format_table_type {
 
 pub unsafe fn format_cb_client_user(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
-            let uid = proc_get_peer_uid((*ft.c).peer);
+        if !ft.c_ptr().is_null() {
+            let uid = proc_get_peer_uid((*ft.c_ptr()).peer);
             if uid != -1_i32 as uid_t
                 && let Some(pw) = NonNull::new(libc::getpwuid(uid))
             {
@@ -1110,8 +1135,8 @@ pub unsafe fn format_cb_client_user(ft: &format_tree) -> format_table_type {
 
 pub unsafe fn format_cb_client_utf8(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
-            if (*ft.c).flags.intersects(client_flag::UTF8) {
+        if !ft.c_ptr().is_null() {
+            if (*ft.c_ptr()).flags.intersects(client_flag::UTF8) {
                 return "1".into();
             }
             return "0".into();
@@ -1122,8 +1147,8 @@ pub unsafe fn format_cb_client_utf8(ft: &format_tree) -> format_table_type {
 
 pub unsafe fn format_cb_client_width(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
-            return format!("{}", (*ft.c).tty.state.sx).into();
+        if !ft.c_ptr().is_null() {
+            return format!("{}", (*ft.c_ptr()).tty.state.sx).into();
         }
         format_table_type::None
     }
@@ -1131,8 +1156,8 @@ pub unsafe fn format_cb_client_width(ft: &format_tree) -> format_table_type {
 
 pub unsafe fn format_cb_client_written(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
-            return format!("{}", (*ft.c).tty.written).into();
+        if !ft.c_ptr().is_null() {
+            return format!("{}", (*ft.c_ptr()).tty.written).into();
         }
         format_table_type::None
     }
@@ -1350,7 +1375,7 @@ pub unsafe fn format_cb_mouse_x(ft: &format_tree) -> format_table_type {
         {
             return format!("{x}").into();
         }
-        if !ft.c.is_null() && (*ft.c).tty.flags.intersects(tty_flags::TTY_STARTED) {
+        if !ft.c_ptr().is_null() && (*ft.c_ptr()).tty.flags.intersects(tty_flags::TTY_STARTED) {
             if ft.m.statusat == 0 && ft.m.y < ft.m.statuslines {
                 return format!("{}", ft.m.x).into();
             }
@@ -1376,7 +1401,7 @@ pub unsafe fn format_cb_mouse_y(ft: &format_tree) -> format_table_type {
         {
             return format!("{y}").into();
         }
-        if !ft.c.is_null() && (*ft.c).tty.flags.intersects(tty_flags::TTY_STARTED) {
+        if !ft.c_ptr().is_null() && (*ft.c_ptr()).tty.flags.intersects(tty_flags::TTY_STARTED) {
             if ft.m.statusat == 0 && ft.m.y < ft.m.statuslines {
                 return format!("{}", ft.m.y).into();
             }
@@ -2073,12 +2098,12 @@ pub fn format_cb_window_bell_flag(ft: &format_tree) -> format_table_type {
 /// Callback for `window_bigger`.
 pub unsafe fn format_cb_window_bigger(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
+        if !ft.c_ptr().is_null() {
             let mut ox: u32 = 0;
             let mut oy: u32 = 0;
             let mut sx: u32 = 0;
             let mut sy: u32 = 0;
-            if tty_window_offset(&raw mut (*ft.c).tty, &mut ox, &mut oy, &mut sx, &mut sy) != 0 {
+            if tty_window_offset(&raw mut (*ft.c_ptr()).tty, &mut ox, &mut oy, &mut sx, &mut sy) != 0 {
                 return "1".into();
             }
             return "0".into();
@@ -2235,12 +2260,12 @@ pub unsafe fn format_cb_window_name(ft: &format_tree) -> format_table_type {
 /// Callback for `window_offset_x`.
 pub unsafe fn format_cb_window_offset_x(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
+        if !ft.c_ptr().is_null() {
             let mut ox: u32 = 0;
             let mut oy: u32 = 0;
             let mut sx: u32 = 0;
             let mut sy: u32 = 0;
-            if tty_window_offset(&raw mut (*ft.c).tty, &mut ox, &mut oy, &mut sx, &mut sy) != 0 {
+            if tty_window_offset(&raw mut (*ft.c_ptr()).tty, &mut ox, &mut oy, &mut sx, &mut sy) != 0 {
                 return format!("{ox}").into();
             }
         }
@@ -2251,12 +2276,12 @@ pub unsafe fn format_cb_window_offset_x(ft: &format_tree) -> format_table_type {
 /// Callback for `window_offset_y`.
 pub unsafe fn format_cb_window_offset_y(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
+        if !ft.c_ptr().is_null() {
             let mut ox: u32 = 0;
             let mut oy: u32 = 0;
             let mut sx: u32 = 0;
             let mut sy: u32 = 0;
-            if tty_window_offset(&raw mut (*ft.c).tty, &mut ox, &mut oy, &mut sx, &mut sy) != 0 {
+            if tty_window_offset(&raw mut (*ft.c_ptr()).tty, &mut ox, &mut oy, &mut sx, &mut sy) != 0 {
                 return format!("{oy}").into();
             }
         }
@@ -2361,8 +2386,8 @@ pub fn format_cb_buffer_created(ft: &format_tree) -> format_table_type {
 /// Callback for `client_activity`.
 pub unsafe fn format_cb_client_activity(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
-            return format_table_type::Time((*ft.c).activity_time);
+        if !ft.c_ptr().is_null() {
+            return format_table_type::Time((*ft.c_ptr()).activity_time);
         }
         format_table_type::None
     }
@@ -2371,8 +2396,8 @@ pub unsafe fn format_cb_client_activity(ft: &format_tree) -> format_table_type {
 /// Callback for `client_created`.
 pub unsafe fn format_cb_client_created(ft: &format_tree) -> format_table_type {
     unsafe {
-        if !ft.c.is_null() {
-            return format_table_type::Time((*ft.c).creation_time);
+        if !ft.c_ptr().is_null() {
+            return format_table_type::Time((*ft.c_ptr()).creation_time);
         }
         format_table_type::None
     }
@@ -2554,10 +2579,10 @@ pub fn format_cb_buffer_full(ft: &format_tree) -> format_table_type {
 /// has, 16777216 for RGB, 256, or 16, 8 or 2 from its colors capability.
 pub unsafe fn format_cb_client_colours(ft: &format_tree) -> format_table_type {
     unsafe {
-        if ft.c.is_null() || !(*ft.c).tty.flags.intersects(tty_flags::TTY_STARTED) {
+        if ft.c_ptr().is_null() || !(*ft.c_ptr()).tty.flags.intersects(tty_flags::TTY_STARTED) {
             return format_table_type::None;
         }
-        let term = (*ft.c).tty.term();
+        let term = (*ft.c_ptr()).tty.term();
         let colours = if term.flags.intersects(term_flags::TERM_RGBCOLOURS) {
             16777216
         } else if term.flags.intersects(term_flags::TERM_256COLOURS) {
@@ -2845,10 +2870,10 @@ pub unsafe fn format_cb_session_active(ft: &format_tree) -> format_table_type {
         let Some(s) = ft.s else {
             return format_table_type::None;
         };
-        if ft.c.is_null() {
+        if ft.c_ptr().is_null() {
             return format_table_type::None;
         }
-        let client_session = client_get_session(ft.c);
+        let client_session = client_get_session(ft.c_ptr());
         if !client_session.is_null() && (*client_session).sid() == s { "1" } else { "0" }.into()
     }
 }
@@ -3245,7 +3270,7 @@ pub unsafe fn format_create(
         std::ptr::write(&raw mut (*ft).pb, None);
 
         if !c.is_null() {
-            (*ft).client = c;
+            (*ft).client = Some((*c).id);
             (*c).references += 1;
         }
         (*ft).item = item;
@@ -3266,8 +3291,8 @@ pub unsafe fn format_free(ft: *mut format_tree) {
         std::ptr::drop_in_place(&raw mut (*ft).tree);
         std::ptr::drop_in_place(&raw mut (*ft).pb);
 
-        if !(*ft).client.is_null() {
-            server_client_unref((*ft).client);
+        if let Some(c) = (*ft).client.and_then(|id| client_from_id(id)) {
+            server_client_unref(c);
         }
         free(ft as *mut c_void);
     }
@@ -3634,7 +3659,7 @@ pub unsafe fn format_defaults_client(ft: *mut format_tree, c: *mut client) {
             let s = client_get_session(c);
             (*ft).s = if s.is_null() { None } else { Some(SessionId((*s).id)) };
         }
-        (*ft).c = c;
+        (*ft).c = client_to_id(c);
     }
 }
 
