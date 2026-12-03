@@ -578,3 +578,34 @@ fn switch_client_detached_in_the_same_list() {
         out
     });
 }
+
+/// A tree mode's menu (a right click on a line) outlives the client that
+/// opened it, because a menu belongs to its window. The client is
+/// killed, another attaches and chooses an item: the item's command runs
+/// for a client that is gone.
+#[test]
+fn tree_menu_client_killed() {
+    let got = like_3_8(|s| {
+        s.run(&["set", "-g", "mouse", "on"]);
+        let (mut a, _) = s.attach("main");
+        pause(300);
+        s.run(&["choose-tree", "-t", "main"]);
+        pause(500);
+        let _ = a.read_raw();
+        a.mouse(2, 4, 0, true);
+        a.mouse(2, 4, 0, false);
+        pause(700);
+        let shown = String::from_utf8_lossy(&a.read_raw()).contains("Cancel");
+        a.kill();
+        pause(500);
+        let (mut b, _) = s.attach("main");
+        pause(500);
+        b.write(b"t");
+        pause(500);
+        let mut out = s.state();
+        out.push(format!("second alive {}", b.is_alive()));
+        out.push(format!("menu shown {shown}"));
+        out
+    });
+    assert!(got.contains(&"menu shown true".to_string()), "{got:?}");
+}
