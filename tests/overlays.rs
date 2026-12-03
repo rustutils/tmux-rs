@@ -38,9 +38,12 @@ enum Step<'a> {
     Pause(u64),
     /// The terminal changes its size to columns and rows.
     Resize(u16, u16),
+    /// A second client attaches to the session, in an outer session of
+    /// its own. Its screen is part of the outcome.
+    Second,
 }
 
-use Step::{Keys, Open, Pause, Resize, Run, Type};
+use Step::{Keys, Open, Pause, Resize, Run, Second, Type};
 
 /// A setup, the steps on an attached client, and what to ask at the end.
 #[derive(Clone, Copy)]
@@ -69,6 +72,8 @@ const PLAIN: Case<'static> = Case {
 #[derive(PartialEq, Debug)]
 struct Outcome {
     screen: Vec<String>,
+    /// The second client's screen, if one attached.
+    second: Vec<String>,
     cursor: String,
     answer: String,
     finished: Vec<bool>,
@@ -155,6 +160,7 @@ fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
     settle(&outer, "one");
 
     let mut opened: Vec<Child> = Vec::new();
+    let mut second = false;
     for step in case.steps {
         match *step {
             Run(args) => {
@@ -212,10 +218,34 @@ fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
                     .assert_success();
                 std::thread::sleep(Duration::from_millis(200));
             }
+            Second => {
+                outer
+                    .cmd()
+                    .args([
+                        "new-session",
+                        "-d",
+                        "-s",
+                        "two",
+                        "-x",
+                        "40",
+                        "-y",
+                        "12",
+                        &attach,
+                    ])
+                    .run()
+                    .assert_success();
+                inner.wait_for("#{session_attached}", |v| v == "2", T);
+                second = true;
+            }
         }
     }
     std::thread::sleep(Duration::from_millis(200));
     let screen = settle(&outer, "one");
+    let second = if second {
+        settle(&outer, "two").lines().map(str::to_string).collect()
+    } else {
+        Vec::new()
+    };
     let cursor = outer
         .cmd()
         .args([
@@ -248,6 +278,7 @@ fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
     outer.kill_server();
     Outcome {
         screen: screen.lines().map(str::to_string).collect(),
+        second,
         cursor,
         answer,
         finished: if case.finished { finished } else { Vec::new() },
@@ -805,6 +836,22 @@ fn display_menu_returns_at_once_like_3_8() {
         finished: true,
         ..PLAIN
     });
+}
+
+/// Two clients on one window: both show the window's menu (3.8), and a
+/// key typed at one moves the choice on both.
+#[test]
+fn a_menu_on_two_clients_like_3_8() {
+    let o = like_3_8(Case {
+        steps: &[Open(MENU), Second, Keys(&["Down"])],
+        ..PLAIN
+    });
+    assert!(
+        o.second.iter().any(|l| l.contains("title")),
+        "{:?}",
+        o.second
+    );
+    assert_eq!(o.screen, o.second);
 }
 
 /// -x L and -y L (3.8) place a menu where the window's last menu was,
