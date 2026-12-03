@@ -879,11 +879,16 @@ fn client_bytes(bin: &Path, case: &ByteCase) -> Vec<u8> {
         .args(["set", "-g", "automatic-rename", "off"])
         .run()
         .assert_success();
-    // Border colours of our own: 3.8's defaults are theme colours,
-    // which tmux-rs does not have.
+    // Border, menu and popup colours of our own: 3.8's defaults are
+    // theme colours, which tmux-rs does not have.
     for (option, value) in [
         ("pane-border-style", "fg=blue"),
         ("pane-active-border-style", "fg=green"),
+        ("menu-style", "fg=white,bg=blue"),
+        ("menu-selected-style", "fg=black,bg=yellow"),
+        ("menu-border-style", "fg=cyan,bg=blue"),
+        ("popup-style", "fg=white,bg=black"),
+        ("popup-border-style", "fg=magenta"),
     ] {
         h.cmd()
             .args(["set", "-g", option, value])
@@ -1720,9 +1725,10 @@ fn bytes_match_base_build() {
 /// writes exactly what 3.8 writes can be listed below, and only cases
 /// whose input usually arrives in one read (the long text case does
 /// not, and 3.8 does not even agree with itself there). The others
-/// differ in ways not ported yet: popups and menus with their own
-/// styles, copy mode's drawing, and what follows from 3.8's theme
-/// colours.
+/// differ in ways not ported yet: a region scrolled under a popup
+/// (3.8 writes the part beside the popup and a line feed), copy
+/// mode's drawing, and what follows from 3.8's theme colours (the
+/// cases set the menu and popup styles themselves).
 fn bytes_like_3_8(name: &str) {
     let case = byte_cases()
         .into_iter()
@@ -1765,6 +1771,14 @@ macro_rules! like_3_8 {
 }
 
 like_3_8! {
+    bytes_of_a_menu_like_3_8 => "menu",
+    bytes_of_a_popup_like_3_8 => "popup",
+    bytes_of_text_in_a_popup_like_3_8 => "popup-text",
+    bytes_of_edits_in_a_popup_like_3_8 => "popup-edit",
+    bytes_of_the_parser_in_a_popup_like_3_8 => "popup-parser",
+    bytes_of_a_popup_redrawn_like_3_8 => "popup-parser-redraw",
+    bytes_of_a_redraw_under_a_popup_like_3_8 => "under-popup-redraw",
+    bytes_of_a_split_redraw_under_a_popup_like_3_8 => "split-under-popup-redraw",
     bytes_of_wide_characters_like_3_8 => "wide",
     bytes_of_the_parser_like_3_8 => "parser",
     bytes_of_the_parser_in_a_split_like_3_8 => "split-parser",
