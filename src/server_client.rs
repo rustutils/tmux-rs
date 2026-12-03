@@ -412,6 +412,11 @@ unsafe fn server_client_fire_resized(c: *mut client, old_sx: u32, old_sy: u32) {
 /// Lost a client.
 pub unsafe fn server_client_lost(c: *mut client) {
     unsafe {
+        // New sessions no longer take a lost client's directory while the
+        // configuration loads (3.8).
+        if CFG_CLIENT == Some((*c).id) {
+            CFG_CLIENT = None;
+        }
         (*c).flags |= client_flag::DEAD;
 
         server_client_clear_overlay(c);
