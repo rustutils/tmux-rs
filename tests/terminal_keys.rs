@@ -888,3 +888,39 @@ fn initial_repeat_time_like_3_8() {
     });
     assert!(got.pane.contains("<x><y><y>y"), "{got:?}");
 }
+
+/// focus-follows-mouse: moving the mouse into a pane selects it. F5
+/// types the active pane's index into the first pane (%0, the one that
+/// records), before and after the mouse moves into the second pane on
+/// the right. Without the option the move selects nothing.
+#[test]
+fn focus_follows_mouse_like_3_8() {
+    for (follows, want) in [("on", "P0P1"), ("off", "P0P0")] {
+        let got = like_3_8(&Case {
+            setup: &[
+                &["set", "-g", "mouse", "on"],
+                &["set", "-g", "focus-follows-mouse", follows],
+                &["split-window", "-d", "-h", "exec sleep 1000"],
+                &[
+                    "bind",
+                    "-n",
+                    "F5",
+                    "run",
+                    "-C",
+                    "send-keys -t %0 -l P#{pane_index}",
+                ],
+            ],
+            steps: &[
+                Send(ANSWERS),
+                Pause(300),
+                Send(b"\x1b[15~"),
+                Pause(300),
+                Send(b"\x1b[<35;10;5M\x1b[<35;60;5M"),
+                Pause(300),
+                Send(b"\x1b[15~"),
+            ],
+            ..PLAIN
+        });
+        assert_eq!(got.pane, want, "{follows}: {got:?}");
+    }
+}

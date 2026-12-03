@@ -1107,6 +1107,19 @@ pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -
             match type_ {
                 type_::NoType => (),
                 type_::Move => {
+                    // focus-follows-mouse: moving into a pane selects it.
+                    if where_ == where_::Pane
+                        && options_get_number_((*s).options, "focus-follows-mouse") != 0
+                    {
+                        let w = winlink_window((*s).curw_id());
+                        let wp = window_pane_find_by_id((*m).wp as u32);
+                        if !wp.is_null() && (*w).active != Some(PaneId((*wp).id)) {
+                            window_redraw_active_switch(w, wp);
+                            window_set_active_pane(w, wp, 1);
+                            server_redraw_window_borders(w);
+                            server_status_window(w);
+                        }
+                    }
                     key = match where_ {
                         where_::Pane => keyc::KEYC_MOUSEMOVE_PANE as u64,
                         where_::Status => keyc::KEYC_MOUSEMOVE_STATUS as u64,
@@ -2780,7 +2793,7 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
         }
 
         // Set mouse mode if requested. To support dragging, always use button
-        // mode.
+        // mode. focus-follows-mouse needs all motion, to see the mouse move.
         if options_get_number_(oo, "mouse") != 0 {
             if (*c).overlay.is_none() && menu.is_none() {
                 mode &= !ALL_MOUSE_MODES;
@@ -2793,7 +2806,9 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
                     }
                 }
             }
-            if !mode.intersects(mode_flag::MODE_MOUSE_ALL) {
+            if options_get_number_(oo, "focus-follows-mouse") != 0 {
+                mode |= mode_flag::MODE_MOUSE_ALL;
+            } else if !mode.intersects(mode_flag::MODE_MOUSE_ALL) {
                 mode |= mode_flag::MODE_MOUSE_BUTTON;
             }
         }

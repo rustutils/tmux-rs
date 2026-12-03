@@ -180,7 +180,7 @@ macro_rules! options_table_window_hook {
     };
 }
 
-pub static OPTIONS_TABLE: [options_table_entry; 223] = [
+pub static OPTIONS_TABLE: [options_table_entry; 224] = [
     options_table_entry {
         name: "backspace",
         type_: OptionType::Key,
@@ -645,6 +645,14 @@ pub static OPTIONS_TABLE: [options_table_entry; 223] = [
         default_num: 750,
         unit: Some("milliseconds"),
         text: Some("Time for which status line messages should appear."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "focus-follows-mouse",
+        type_: OptionType::Flag,
+        scope: OPTIONS_TABLE_SESSION,
+        default_num: 0,
+        text: Some("Whether moving the mouse into a pane selects it."),
         ..options_table_entry::const_default()
     },
     options_table_entry {

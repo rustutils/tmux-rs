@@ -583,3 +583,32 @@ fn clear_on_attach_like_3_8() {
         assert_eq!(seen[1], seen[0], "this build with {commands:?}");
     }
 }
+
+/// With the mouse on, tmux asks the terminal for button events, or for
+/// all motion when focus-follows-mouse is on (3.8), to see the mouse
+/// move into a pane.
+#[test]
+fn focus_follows_mouse_mode_like_3_8() {
+    let mouse: &[&[&str]] = &[&["set", "-g", "mouse", "on"]];
+    let follows: &[&[&str]] = &[
+        &["set", "-g", "mouse", "on"],
+        &["set", "-g", "focus-follows-mouse", "on"],
+    ];
+    for (commands, all) in [(mouse, false), (follows, true)] {
+        for bin in [Path::new("/usr/bin/tmux"), &harness::server_bin()] {
+            let (start, _) = attach_and_detach_bytes(bin, "xterm-256color", &[], commands);
+            // All motion is asked as 1000, 1002 and 1003 together.
+            assert!(
+                start.contains("\x1b[?1002h"),
+                "{}: {start:?}",
+                bin.display()
+            );
+            assert_eq!(
+                start.contains("\x1b[?1003h"),
+                all,
+                "{}: {start:?}",
+                bin.display()
+            );
+        }
+    }
+}
