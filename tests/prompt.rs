@@ -354,6 +354,28 @@ fn confirm_before() {
     }
 }
 
+/// Enter answers yes when -y makes yes the default, and no otherwise.
+#[test]
+fn confirm_before_enter_takes_the_default() {
+    let mut p = Prompt::new(&[]);
+    for (flags, expected) in [(&["-y"][..], "yes"), (&[][..], "unset")] {
+        p.tmux
+            .cmd()
+            .args(["set", "-gu", "@r"])
+            .run()
+            .assert_success();
+        p.client.read_raw();
+        let mut args = vec!["confirm-before", "-b", "-t", &p.name, "-p", "sure?"];
+        args.extend_from_slice(flags);
+        args.push("set -g @r yes");
+        p.tmux.cmd().args(&args).run().assert_success();
+        p.client.wait_for_text("sure?", Duration::from_secs(5));
+        p.keys(&[b"\r"]);
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(p.tmux.query("#{?@r,#{@r},unset}"), expected, "{flags:?}");
+    }
+}
+
 #[test]
 fn tab_completes_commands() {
     let mut p = Prompt::new(&[]);
