@@ -404,20 +404,23 @@ fn prompt_client_killed() {
 }
 
 /// choose-client showing only the second client (a filter, because
-/// the choose modes do not sort as 3.8 yet, F1b), the second client
-/// killed before Enter. Losing a client redraws the status line, which
-/// rebuilds the tree without the line, and Enter then detaches the
-/// client the tree is on (3.8 does the same).
+/// the choose modes do not sort as 3.8 yet, F1b), then the second
+/// client is killed. The tree is rebuilt when the status line is drawn
+/// (forced here with refresh-client -S, otherwise it depends on what
+/// else redraws): the filter matches nothing, so the tree shows every
+/// client again, and Enter detaches the first one.
 #[test]
 fn choose_client_chosen_client_killed() {
     let got = like_3_8(|s| {
-        let (mut a, _) = s.attach("main");
+        let (mut a, first) = s.attach("main");
         let (mut b, name) = s.attach("main");
         pause(300);
         let filter = format!("#{{==:#{{client_name}},{name}}}");
         s.run(&["choose-client", "-t", "main", "-f", &filter]);
         pause(500);
         b.kill();
+        s.h.wait_for("#{session_attached}", |n| n == "1", T);
+        s.run(&["refresh-client", "-S", "-t", &first]);
         pause(500);
         a.write(b"\r");
         pause(500);
@@ -429,11 +432,13 @@ fn choose_client_chosen_client_killed() {
 }
 
 /// The same with the second client detached by detach-client -a from
-/// the first one. Nothing redraws the status line, so the tree keeps
-/// the line, Enter finds no such client and the first one stays.
+/// the first one, and Enter before anything rebuilds the tree: the line
+/// names a client that is gone, so Enter finds none and the first one
+/// stays. The status line is off, so nothing redraws it.
 #[test]
 fn choose_client_after_detach_all() {
     let got = like_3_8(|s| {
+        s.run(&["set", "-g", "status", "off"]);
         let (mut a, first) = s.attach("main");
         let (_b, name) = s.attach("main");
         pause(300);
