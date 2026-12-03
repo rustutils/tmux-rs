@@ -1436,6 +1436,36 @@ fn the_clipboard_from_a_popup_like_3_8() {
     assert!(o.screen[0].contains("hello"), "{:?}", o.screen);
 }
 
+/// A hyperlink printed in a popup reaches the terminal (3.8 draws the
+/// popup with its screen's links). Without the hyperlinks cargo feature
+/// tmux-rs sends no links at all (Deferred, F7).
+#[test]
+#[cfg_attr(not(feature = "hyperlinks"), ignore = "needs the hyperlinks feature")]
+fn a_hyperlink_in_a_popup_like_3_8() {
+    let popup: Vec<&str> = POPUP[..POPUP.len() - 1]
+        .iter()
+        .copied()
+        .chain([
+            "printf '\\033]8;;http://example.com/\\033\\\\link\\033]8;;\\033\\\\'; exec sleep 1000",
+        ])
+        .collect();
+    let o = like_3_8(Case {
+        // The redraw draws the popup from the copy.
+        steps: &[
+            Open(&popup),
+            Pause(300),
+            Run(&["refresh-client", "-t", "CLIENT"]),
+            Pause(300),
+        ],
+        ..PLAIN
+    });
+    assert!(
+        o.screen.iter().any(|l| l.contains("example.com")),
+        "{:?}",
+        o.screen
+    );
+}
+
 /// A pane that prints under a popup is drawn around it.
 #[test]
 fn a_pane_under_a_popup_like_3_8() {

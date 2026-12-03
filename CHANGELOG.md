@@ -19,6 +19,8 @@
   time it is drawn, so a change shows while it is open, and its program
   starts with the global `cursor-style` and `cursor-colour`, as in
   tmux 3.8.
+- Hyperlinks printed in a popup stay links when the popup is drawn
+  again, as in tmux 3.8 (in builds with the `hyperlinks` feature).
 - The active pane loses focus while a popup is open on its client and
   gets it back when the popup closes, as in tmux 3.8 (focus events and
   the pane-focus-in and pane-focus-out hooks).
