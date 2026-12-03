@@ -260,6 +260,8 @@ pub unsafe fn cmdq_get_name(item: *mut cmdq_item) -> String {
     unsafe { (*item).name.clone() }
 }
 
+/// The client the item runs for: its queue's client, or the client a
+/// global queue item took when it fired. Null when there is none.
 pub unsafe fn cmdq_get_client(item: *mut cmdq_item) -> *mut client {
     unsafe {
         (*item)
@@ -269,6 +271,7 @@ pub unsafe fn cmdq_get_client(item: *mut cmdq_item) -> *mut client {
     }
 }
 
+/// The client -t named (or the item's client), set when the item fires.
 pub unsafe fn cmdq_get_target_client(item: *mut cmdq_item) -> *mut client {
     unsafe {
         (*item)
@@ -278,26 +281,34 @@ pub unsafe fn cmdq_get_target_client(item: *mut cmdq_item) -> *mut client {
     }
 }
 
+/// A handle to the state the item shares with its command list.
 pub unsafe fn cmdq_get_state(item: *mut cmdq_item) -> CmdqState {
     unsafe { (*item).state.clone() }
 }
 
+/// The target (-t) found when the item fired.
 pub unsafe fn cmdq_get_target(item: *mut cmdq_item) -> *mut cmd_find_state {
     unsafe { &raw mut (*item).target }
 }
 
+/// The source (-s) found when the item fired.
 pub unsafe fn cmdq_get_source(item: *mut cmdq_item) -> *mut cmd_find_state {
     unsafe { &raw mut (*item).source }
 }
 
+/// The key event that queued the item. The pointer is into the shared
+/// state and valid while the item is.
 pub unsafe fn cmdq_get_event(item: *mut cmdq_item) -> *mut key_event {
     unsafe { &raw mut (*(*item).state.as_ptr()).event }
 }
 
+/// The current target of the item's command list. Commands change it
+/// for the commands after them. Valid while the item is.
 pub unsafe fn cmdq_get_current(item: *mut cmdq_item) -> *mut cmd_find_state {
     unsafe { &raw mut (*(*item).state.as_ptr()).current }
 }
 
+/// The flags of the item's state (no hooks, control client).
 pub unsafe fn cmdq_get_flags(item: *const cmdq_item) -> cmdq_state_flags {
     unsafe { (*item).state.borrow().flags }
 }
@@ -369,6 +380,7 @@ unsafe fn cmdq_state_formats(state: &CmdqState) -> *mut format_tree {
     }
 }
 
+/// Adds a format to a state, for every item that shares it.
 pub unsafe fn cmdq_add_format_(state: &CmdqState, key: *const u8, args: std::fmt::Arguments) {
     unsafe {
         let value = args.to_string();
@@ -376,12 +388,14 @@ pub unsafe fn cmdq_add_format_(state: &CmdqState, key: *const u8, args: std::fmt
     }
 }
 
+/// Merges a format tree into a state's formats.
 pub unsafe fn cmdq_add_formats(state: &CmdqState, ft: *mut format_tree) {
     unsafe {
         format_merge(cmdq_state_formats(state), ft);
     }
 }
 
+/// Merges the item's command name and its state's formats into `ft`.
 pub unsafe fn cmdq_merge_formats(item: *mut cmdq_item, ft: *mut format_tree) {
     unsafe {
         if !(*item).cmd.is_null() {
@@ -468,6 +482,9 @@ macro_rules! cmdq_insert_hook {
 }
 pub(crate) use cmdq_insert_hook;
 
+/// Fires the hook event named by `format_args` for the item's command,
+/// with its arguments and flags in the payload, unless its state says
+/// no hooks.
 pub unsafe fn cmdq_insert_hook_(
     _s: *mut session,
     item: *mut cmdq_item,
@@ -603,6 +620,7 @@ pub unsafe fn cmdq_remove_group(item: *mut cmdq_item) {
     }
 }
 
+/// The callback that stands for an empty command list.
 pub unsafe fn cmdq_empty_command(_item: *mut cmdq_item, _data: *mut c_void) -> cmd_retval {
     cmd_retval::CMD_RETURN_NORMAL
 }
@@ -641,6 +659,7 @@ pub unsafe fn cmdq_get_command(cmdlist: *mut cmd_list, state: Option<&CmdqState>
     }
 }
 
+/// Resolves a command's -t or -s into `fs`, as its entry asks.
 pub unsafe fn cmdq_find_flag(
     item: *mut cmdq_item,
     fs: *mut cmd_find_state,
@@ -662,6 +681,7 @@ pub unsafe fn cmdq_find_flag(
     }
 }
 
+/// Adds the command an item runs to the server message log.
 pub unsafe fn cmdq_add_message(item: *mut cmdq_item) {
     unsafe {
         let c = cmdq_get_client(item);
@@ -695,6 +715,8 @@ pub unsafe fn cmdq_add_message(item: *mut cmdq_item) {
     }
 }
 
+/// Runs a command item: resolves its targets, runs the exec, prints
+/// the control mode guards and fires the after- hook.
 pub unsafe fn cmdq_fire_command(item: *mut cmdq_item) -> cmd_retval {
     let __func__ = "cmdq_fire_command";
 
@@ -840,6 +862,7 @@ pub unsafe fn cmdq_get_callback1(name: &str, cb: cmdq_cb, data: *mut u8) -> NewI
     }
 }
 
+/// The callback of `cmdq_get_error`: reports its error, then frees it.
 pub unsafe fn cmdq_error_callback(item: *mut cmdq_item, data: *mut c_void) -> cmd_retval {
     let error = data as *mut u8;
 
@@ -851,14 +874,18 @@ pub unsafe fn cmdq_error_callback(item: *mut cmdq_item, data: *mut c_void) -> cm
     cmd_retval::CMD_RETURN_NORMAL
 }
 
+/// A callback item that reports `error` when it runs.
 pub unsafe fn cmdq_get_error(error: *const u8) -> NewItems {
     unsafe { cmdq_get_callback!(cmdq_error_callback, xstrdup(error).as_ptr()) }
 }
 
+/// Runs a callback item.
 pub unsafe fn cmdq_fire_callback(item: *mut cmdq_item) -> cmd_retval {
     unsafe { ((*item).cb.unwrap())(item, (*item).data) }
 }
 
+/// Runs the items of a client's queue (or the global queue when null)
+/// until it is empty or an item waits. Returns how many ran.
 pub unsafe fn cmdq_next(c: *mut client) -> u32 {
     let __func__ = "cmdq_next";
     thread_local! {
@@ -942,6 +969,8 @@ pub unsafe fn cmdq_next(c: *mut client) -> u32 {
     }
 }
 
+/// The item a queue is running now, or null when it runs nothing or the
+/// item waits.
 pub unsafe fn cmdq_running(c: *mut client) -> *mut cmdq_item {
     unsafe {
         let Some(item) = with_queue(queue_ref(c), |q| q.item).and_then(item_from_id) else {
@@ -954,6 +983,7 @@ pub unsafe fn cmdq_running(c: *mut client) -> *mut cmdq_item {
     }
 }
 
+/// Writes a %begin, %end or %error guard to a control client.
 pub unsafe fn cmdq_guard(item: *mut cmdq_item, guard: *const u8, flags: bool) {
     unsafe {
         let c = cmdq_get_client(item);
@@ -997,6 +1027,9 @@ macro_rules! cmdq_print {
     };
 }
 pub(crate) use cmdq_print;
+
+/// Prints a line of command output to the item's client (or the
+/// pane in view mode when it has a session).
 pub unsafe fn cmdq_print_(item: *mut cmdq_item, args: std::fmt::Arguments) {
     unsafe {
         let evb = evbuffer_new();
@@ -1017,6 +1050,9 @@ macro_rules! cmdq_error {
     };
 }
 pub(crate) use cmdq_error;
+/// Reports a command error where 3.8 does: a configuration cause while
+/// it loads, the message log after, the client's output, or a status
+/// message for an attached client.
 pub unsafe fn cmdq_error_(item: *mut cmdq_item, args: std::fmt::Arguments) {
     unsafe {
         let c = cmdq_get_client(item);
