@@ -62,7 +62,7 @@
 2 src/cmd_/cmd_new_session.rs
 2 src/cmd_/cmd_new_window.rs
 8 src/cmd_/cmd_pipe_pane.rs
-83 src/cmd_/cmd_queue.rs
+81 src/cmd_/cmd_queue.rs
 12 src/cmd_/cmd_refresh_client.rs
 2 src/cmd_/cmd_rename_session.rs
 2 src/cmd_/cmd_rename_window.rs

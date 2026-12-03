@@ -119,6 +119,9 @@ impl Drop for cmdq_state {
 /// `cmdq_get_current`) and never keeps them past the item.
 pub type CmdqState = Rc<RefCell<cmdq_state>>;
 
+/// A queue of items: the global one, or a client's (held by the client
+/// by value).
+#[derive(Default)]
 pub struct cmdq_list {
     /// The item running now (or waiting), while `cmdq_next` works on the
     /// queue.
@@ -195,22 +198,40 @@ fn item_new(name: &str, type_: cmdq_type, state: CmdqState) -> cmdq_item {
     }
 }
 
-/// The queue an item is in.
+thread_local! {
+    /// The global queue, for commands without a client (hooks, the
+    /// configuration before a client attaches).
+    static GLOBAL_QUEUE: RefCell<cmdq_list> = RefCell::new(cmdq_list::default());
+}
+
+/// Runs `f` on a queue. `f` only looks at the queue and calls nothing
+/// that could reach a client or another queue.
 ///
 /// # Safety
-/// The queue's client, if any, must still be in the registry, which
-/// holds while the item is in its queue (a client is freed only when its
-/// queue is empty).
-unsafe fn queue_of(queue: QueueRef) -> *mut cmdq_list {
-    unsafe {
-        match queue {
-            QueueRef::Global => cmdq_get(null_mut()),
-            QueueRef::Client(id) => match client_from_id(id) {
-                Some(c) => (*c).queue,
+/// No reference to the client's queue may be alive. A client's queue
+/// is there while its client is in the registry, and a client is freed
+/// only when its queue is empty, so a queued item's client is there.
+unsafe fn with_queue<R>(queue: QueueRef, f: impl FnOnce(&mut cmdq_list) -> R) -> R {
+    match queue {
+        QueueRef::Global => GLOBAL_QUEUE.with_borrow_mut(f),
+        QueueRef::Client(id) => {
+            // SAFETY: a client in the registry is valid, and the caller
+            // guarantees nothing else borrows its queue.
+            let queue = unsafe { client_from_id(id).map(|c| &mut (*c).queue) };
+            match queue {
+                Some(q) => f(q),
                 None => fatalx("queue of a freed client"),
-            },
+            }
         }
     }
+}
+
+/// The queue of client `c`, or the global queue when null.
+///
+/// # Safety
+/// `c` must be null or a client in the registry.
+unsafe fn queue_ref(c: *mut client) -> QueueRef {
+    unsafe { client_to_id(c).map_or(QueueRef::Global, QueueRef::Client) }
 }
 
 /// Name of a command queue for logs: the client name in angle brackets,
@@ -230,37 +251,6 @@ pub unsafe fn cmdq_name(c: Option<&client>) -> String {
     }
 }
 
-pub unsafe fn cmdq_get(c: *mut client) -> *mut cmdq_list {
-    static mut GLOBAL_QUEUE: *mut cmdq_list = null_mut();
-
-    unsafe {
-        if c.is_null() {
-            if GLOBAL_QUEUE.is_null() {
-                GLOBAL_QUEUE = cmdq_new().as_ptr();
-            }
-            return GLOBAL_QUEUE;
-        }
-
-        (*c).queue
-    }
-}
-
-pub fn cmdq_new() -> NonNull<cmdq_list> {
-    let queue = Box::new(cmdq_list {
-        item: None,
-        list: std::collections::VecDeque::new(),
-    });
-    NonNull::new(Box::leak(queue)).unwrap()
-}
-
-pub unsafe fn cmdq_free(queue: *mut cmdq_list) {
-    unsafe {
-        if !(*queue).list.is_empty() {
-            fatalx("queue not empty");
-        }
-        drop(Box::from_raw(queue));
-    }
-}
 
 /// The item's name for the log, "[name/id]".
 ///
@@ -415,8 +405,7 @@ pub unsafe fn cmdq_append(c: *mut client, items: NewItems) -> *mut cmdq_item {
     let __func__ = "cmdq_append";
 
     unsafe {
-        let queue = cmdq_get(c);
-        let queue_ref = client_to_id(c).map_or(QueueRef::Global, QueueRef::Client);
+        let queue = queue_ref(c);
 
         let mut last = null_mut();
         for id in items.0 {
@@ -424,8 +413,8 @@ pub unsafe fn cmdq_append(c: *mut client, items: NewItems) -> *mut cmdq_item {
                 continue;
             };
             (*item).client = client_to_id(c);
-            (*item).queue = Some(queue_ref);
-            (*queue).list.push_back(id);
+            (*item).queue = Some(queue);
+            with_queue(queue, |q| q.list.push_back(id));
             log_debug!("{} {}: {}", __func__, cmdq_name(c.as_ref()), (*item).name);
             last = item;
         }
@@ -446,7 +435,6 @@ pub unsafe fn cmdq_insert_after(mut after: *mut cmdq_item, items: NewItems) -> *
         let Some(queue_ref) = (*after).queue else {
             fatalx("insert after an item that is not queued");
         };
-        let queue = queue_of(queue_ref);
 
         for id in items.0 {
             let Some(item) = item_from_id(id) else {
@@ -455,8 +443,10 @@ pub unsafe fn cmdq_insert_after(mut after: *mut cmdq_item, items: NewItems) -> *
             (*item).client = client_id;
             (*item).queue = Some(queue_ref);
             let after_id = (*after).id;
-            let pos = (*queue).list.iter().position(|&p| p == after_id).unwrap();
-            (*queue).list.insert(pos + 1, id);
+            with_queue(queue_ref, |q| {
+                let pos = q.list.iter().position(|&p| p == after_id).expect("after is in its queue");
+                q.list.insert(pos + 1, id);
+            });
             log_debug!(
                 "{} {}: {} after {}",
                 "cmdq_insert_after",
@@ -572,10 +562,11 @@ pub unsafe fn cmdq_remove(item: *mut cmdq_item) {
         let id = (*item).id;
         if let Some(queue) = (*item).queue {
             // The item is nearly always the first one.
-            let list = &mut (*queue_of(queue)).list;
-            if let Some(pos) = list.iter().position(|&p| p == id) {
-                list.remove(pos);
-            }
+            with_queue(queue, |q| {
+                if let Some(pos) = q.list.iter().position(|&p| p == id) {
+                    q.list.remove(pos);
+                }
+            });
         }
 
         drop(item_unregister(id));
@@ -595,14 +586,15 @@ pub unsafe fn cmdq_remove_group(item: *mut cmdq_item) {
         let Some(queue) = (*item).queue else {
             return;
         };
-        let list = &(*queue_of(queue)).list;
         let id = (*item).id;
-        let pos = list.iter().position(|&p| p == id).unwrap_or(list.len());
+        let after: Vec<ItemId> = with_queue(queue, |q| {
+            let pos = q.list.iter().position(|&p| p == id).unwrap_or(q.list.len());
+            q.list.iter().skip(pos + 1).copied().collect()
+        });
         let group = (*item).group;
-        let to_remove: Vec<*mut cmdq_item> = list
-            .iter()
-            .skip(pos + 1)
-            .filter_map(|&p| item_from_id(p))
+        let to_remove: Vec<*mut cmdq_item> = after
+            .into_iter()
+            .filter_map(item_from_id)
             .filter(|&p| (*p).group == group)
             .collect();
         for this in to_remove {
@@ -877,28 +869,28 @@ pub unsafe fn cmdq_next(c: *mut client) -> u32 {
     let mut retval: cmd_retval;
 
     unsafe {
-        let queue = cmdq_get(c);
+        let queue = queue_ref(c);
         let name = cmdq_name(c.as_ref());
+        let front = || with_queue(queue, |q| q.list.front().copied());
 
         'waiting: {
-            if (*queue).list.is_empty() {
+            let Some(first) = front() else {
                 // log_debug!("{} {}: empty", __func__, name);
                 return 0;
-            }
-            let list = &(*queue).list;
-            if list.front().and_then(|&id| item_from_id(id)).is_some_and(|i| (*i).flags & CMDQ_WAITING != 0) {
+            };
+            if item_from_id(first).is_some_and(|i| (*i).flags & CMDQ_WAITING != 0) {
                 // Too noisy:
                 // log_debug!("{} {}: waiting", __func__, name);
                 return 0;
             }
 
             log_debug!("{} {}: enter", __func__, name);
-            while let Some(&first) = (*queue).list.front() {
-                (*queue).item = Some(first);
+            while let Some(first) = front() {
+                with_queue(queue, |q| q.item = Some(first));
                 let Some(item) = item_from_id(first) else {
                     // Not reached: an item leaves its queue before the
                     // registry.
-                    (*queue).list.pop_front();
+                    with_queue(queue, |q| q.list.pop_front());
                     continue;
                 };
                 log_debug!(
@@ -939,7 +931,7 @@ pub unsafe fn cmdq_next(c: *mut client) -> u32 {
                 }
                 cmdq_remove(item);
             }
-            (*queue).item = None;
+            with_queue(queue, |q| q.item = None);
 
             log_debug!("{} {}: exit (empty)", __func__, name);
             return items;
@@ -952,9 +944,7 @@ pub unsafe fn cmdq_next(c: *mut client) -> u32 {
 
 pub unsafe fn cmdq_running(c: *mut client) -> *mut cmdq_item {
     unsafe {
-        let queue = cmdq_get(c);
-
-        let Some(item) = (*queue).item.and_then(item_from_id) else {
+        let Some(item) = with_queue(queue_ref(c), |q| q.item).and_then(item_from_id) else {
             return null_mut();
         };
         if (*item).flags & CMDQ_WAITING != 0 {

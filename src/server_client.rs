@@ -228,7 +228,7 @@ pub unsafe fn server_client_create(fd: i32) -> *mut client {
         (*c).fd = -1;
         (*c).out_fd = -1;
 
-        (*c).queue = cmdq_new().as_ptr();
+        std::ptr::write(&raw mut (*c).queue, cmdq_list::default());
         (*c).windows = BTreeMap::new();
         (*c).files = BTreeMap::new();
 
@@ -575,7 +575,7 @@ pub unsafe fn server_client_free_when_done(c: *mut client) {
 unsafe fn server_client_can_free(c: *const client) -> bool {
     unsafe {
         (*c).flags.intersects(client_flag::DEAD)
-            && (*(*c).queue).list.is_empty()
+            && (*c).queue.list.is_empty()
             && (*c).files.is_empty()
     }
 }
@@ -592,7 +592,6 @@ unsafe fn server_client_free_deferred(cid: ClientId) {
         }
         log_debug!("free client {:p}", c);
 
-        cmdq_free((*c).queue);
         free_((*c).name.cast_mut());
         // Remove from the registry. The Box drop deallocates the client.
         let removed = (*(&raw mut CLIENT_REGISTRY)).remove(&cid);

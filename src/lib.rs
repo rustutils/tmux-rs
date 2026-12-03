@@ -2458,7 +2458,8 @@ struct client {
     redraw_scene: Option<std::rc::Rc<screen_redraw::ClientScene>>,
     name: *const u8,
     peer: *mut tmuxpeer,
-    queue: *mut cmdq_list,
+    /// The client's command queue.
+    queue: cmdq_list,
 
     windows: client_windows,
 
