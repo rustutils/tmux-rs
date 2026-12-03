@@ -284,7 +284,7 @@ pub(crate) unsafe fn cmd_display_panes_key(
         let mut error = null_mut();
         let cmdlist = args_make_commands((*cdata).state, 1, &raw mut expanded, &raw mut error);
         if cmdlist.is_null() {
-            cmdq_append(c, cmdq_get_error(error).as_ptr());
+            cmdq_append(c, cmdq_get_error(error));
             free_(error);
         } else if item.is_null() {
             let new_item = cmdq_get_command(cmdlist, null_mut());

@@ -1271,7 +1271,7 @@ unsafe fn window_tree_command_callback(
         let data = data.as_ptr();
         cmdq_append(
             c,
-            cmdq_get_callback!(window_tree_command_done, data.cast()).as_ptr(),
+            cmdq_get_callback!(window_tree_command_done, data.cast()),
         );
 
         0
@@ -1339,7 +1339,7 @@ unsafe fn window_tree_kill_current_callback(
         (*data.as_ptr()).references += 1;
         cmdq_append(
             c,
-            cmdq_get_callback!(window_tree_kill_current_done, data.as_ptr().cast()).as_ptr(),
+            cmdq_get_callback!(window_tree_kill_current_done, data.as_ptr().cast()),
         );
 
         0
@@ -1365,7 +1365,7 @@ unsafe fn window_tree_kill_tagged_callback(
         (*data.as_ptr()).references += 1;
         cmdq_append(
             c,
-            cmdq_get_callback!(window_tree_kill_tagged_done, data.as_ptr().cast()).as_ptr(),
+            cmdq_get_callback!(window_tree_kill_tagged_done, data.as_ptr().cast()),
         );
 
         0

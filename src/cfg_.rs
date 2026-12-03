@@ -69,8 +69,7 @@ pub unsafe fn start_cfg() {
         let c = clients_iter().next().unwrap_or(null_mut());
         CFG_CLIENT = client_to_id(c);
         if !c.is_null() {
-            CFG_ITEM = cmdq_get_callback!(cfg_client_done, null_mut()).as_ptr();
-            cmdq_append(c, CFG_ITEM);
+            CFG_ITEM = cmdq_append(c, cmdq_get_callback!(cfg_client_done, null_mut()));
         }
 
         let flags: cmd_parse_input_flags = if CFG_QUIET.load(atomic::Ordering::Relaxed) {
@@ -92,7 +91,7 @@ pub unsafe fn start_cfg() {
 
         cmdq_append(
             null_mut(),
-            cmdq_get_callback!(cfg_done, null_mut()).as_ptr(),
+            cmdq_get_callback!(cfg_done, null_mut()),
         );
     }
 }
@@ -152,12 +151,12 @@ pub unsafe fn load_cfg(
         };
         cmdq_add_format!(state, c!("current_file"), "{}", pi.file.as_ref().unwrap());
 
-        let mut new_item0 = cmdq_get_command(cmdlist, state);
-        if !item.is_null() {
-            new_item0 = cmdq_insert_after(item, new_item0);
+        let items = cmdq_get_command(cmdlist, state);
+        let new_item0 = if !item.is_null() {
+            cmdq_insert_after(item, items)
         } else {
-            new_item0 = cmdq_append(null_mut(), new_item0);
-        }
+            cmdq_append(null_mut(), items)
+        };
         cmd_list_free(cmdlist);
         cmdq_free_state(state);
 
@@ -212,12 +211,12 @@ pub unsafe fn load_cfg_from_buffer(
         };
         cmdq_add_format!(state, c!("current_file"), "{}", pi.file.as_ref().unwrap());
 
-        let mut new_item0 = cmdq_get_command(cmdlist, state);
-        if !item.is_null() {
-            new_item0 = cmdq_insert_after(item, new_item0);
+        let items = cmdq_get_command(cmdlist, state);
+        let new_item0 = if !item.is_null() {
+            cmdq_insert_after(item, items)
         } else {
-            new_item0 = cmdq_append(null_mut(), new_item0);
-        }
+            cmdq_append(null_mut(), items)
+        };
         cmd_list_free(cmdlist);
         cmdq_free_state(state);
 

@@ -558,7 +558,7 @@ pub unsafe fn key_bindings_init() {
         }
         cmdq_append(
             null_mut(),
-            cmdq_get_callback!(key_bindings_init_done, null_mut()).as_ptr(),
+            cmdq_get_callback!(key_bindings_init_done, null_mut()),
         );
     }
 }
@@ -586,22 +586,21 @@ pub unsafe fn key_bindings_dispatch(
             cmd_list_all_have(bd.cmds.as_ptr(), cmd_flag::CMD_READONLY)
         };
 
-        let mut new_item;
+        let new_items;
         if !readonly {
-            new_item = cmdq_get_callback!(key_bindings_read_only, null_mut()).as_ptr();
+            new_items = cmdq_get_callback!(key_bindings_read_only, null_mut());
         } else {
             if bd.repeat {
                 flags |= cmdq_state_flags::CMDQ_STATE_REPEAT;
             }
             let new_state = cmdq_new_state(fs, event, flags);
-            new_item = cmdq_get_command(bd.cmds.as_ptr(), new_state);
+            new_items = cmdq_get_command(bd.cmds.as_ptr(), new_state);
             cmdq_free_state(new_state);
         }
         if !item.is_null() {
-            new_item = cmdq_insert_after(item, new_item);
+            cmdq_insert_after(item, new_items)
         } else {
-            new_item = cmdq_append(c, new_item);
+            cmdq_append(c, new_items)
         }
-        new_item
     }
 }

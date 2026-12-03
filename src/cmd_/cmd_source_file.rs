@@ -60,7 +60,7 @@ unsafe fn cmd_source_file_complete(c: *mut client, cdata: *mut cmd_source_file_d
             {
                 (*c).retval = 1;
             }
-            let new_item = cmdq_get_callback!(cmd_source_file_complete_cb, null_mut()).as_ptr();
+            let new_item = cmdq_get_callback!(cmd_source_file_complete_cb, null_mut());
             cmdq_insert_after((*cdata).after, new_item);
         }
 

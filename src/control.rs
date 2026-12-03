@@ -606,7 +606,7 @@ unsafe fn control_read_fire(cid: ClientId) {
                 cmdq_new_state(null_mut(), null_mut(), cmdq_state_flags::CMDQ_STATE_CONTROL);
             let status = cmd_parse_and_append(cstr_to_str(line), None, c, state, &raw mut error);
             if status == cmd_parse_status::CMD_PARSE_ERROR {
-                cmdq_append(c, cmdq_get_callback!(control_error, error).as_ptr());
+                cmdq_append(c, cmdq_get_callback!(control_error, error));
             }
             cmdq_free_state(state);
 

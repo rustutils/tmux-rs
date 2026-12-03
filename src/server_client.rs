@@ -2408,10 +2408,9 @@ unsafe fn server_client_handle_key0(
         let item = cmdq_get_callback!(server_client_key_callback, event.cast());
         if !after.is_null() {
             (*event).client = Some((*c).id);
-            return Some(cmdq_insert_after(after, item.as_ptr()));
+            return Some(cmdq_insert_after(after, item));
         }
-        cmdq_append(c, item.as_ptr());
-        Some(item.as_ptr())
+        Some(cmdq_append(c, item))
     }
 }
 
@@ -3367,7 +3366,7 @@ unsafe fn server_client_default_command(item: *mut cmdq_item, _data: *mut c_void
         let new_item = if (*c).flags.intersects(client_flag::READONLY)
             && !cmd_list_all_have(cmdlist.as_ptr(), cmd_flag::CMD_READONLY)
         {
-            cmdq_get_callback!(server_client_read_only, null_mut()).as_ptr()
+            cmdq_get_callback!(server_client_read_only, null_mut())
         } else {
             cmdq_get_command(cmdlist.as_ptr(), null_mut())
         };
@@ -3433,10 +3432,10 @@ pub unsafe fn server_client_dispatch_command(c: *mut client, imsg: *mut imsg) ->
 
             if argc == 0 {
                 // default-client-command, read when the item runs.
-                cmdq_append(c, cmdq_get_callback!(server_client_default_command, null_mut()).as_ptr());
+                cmdq_append(c, cmdq_get_callback!(server_client_default_command, null_mut()));
                 cmdq_append(
                     c,
-                    cmdq_get_callback!(server_client_command_done, null_mut()).as_ptr(),
+                    cmdq_get_callback!(server_client_command_done, null_mut()),
                 );
                 return 0;
             }
@@ -3455,14 +3454,14 @@ pub unsafe fn server_client_dispatch_command(c: *mut client, imsg: *mut imsg) ->
             if (*c).flags.intersects(client_flag::READONLY)
                 && !cmd_list_all_have(cmdlist, cmd_flag::CMD_READONLY)
             {
-                new_item = cmdq_get_callback!(server_client_read_only, null_mut()).as_ptr();
+                new_item = cmdq_get_callback!(server_client_read_only, null_mut());
             } else {
                 new_item = cmdq_get_command(cmdlist, null_mut());
             }
             cmdq_append(c, new_item);
             cmdq_append(
                 c,
-                cmdq_get_callback!(server_client_command_done, null_mut()).as_ptr(),
+                cmdq_get_callback!(server_client_command_done, null_mut()),
             );
 
             cmd_list_free(cmdlist);
@@ -3471,7 +3470,7 @@ pub unsafe fn server_client_dispatch_command(c: *mut client, imsg: *mut imsg) ->
         // error:
         cmd_free_argv(argc, argv);
 
-        cmdq_append(c, cmdq_get_error(cause).as_ptr());
+        cmdq_append(c, cmdq_get_error(cause));
         free_(cause);
 
         (*c).flags |= client_flag::EXIT;
