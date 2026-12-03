@@ -1040,3 +1040,138 @@ fn a_horizontal_border_drag_like_3_8() {
         assert_ne!(got.pane, "H11H11", "{status}: nothing was resized");
     }
 }
+
+/// The prefix and prefix2 both open the prefix table, the prefix twice
+/// sends it to the pane (the default binding of send-prefix), and a
+/// key after the prefix that is bound in neither the prefix nor the
+/// root table is dropped.
+#[test]
+fn prefix_and_prefix2_like_3_8() {
+    let got = keys_like_3_8(
+        Case {
+            setup: &[
+                &["set", "-g", "prefix2", "C-a"],
+                &["bind", "x", "send-keys", "-l", "<x>"],
+            ],
+            ..PLAIN
+        },
+        b"\x02x\x01x\x02\x02x\x02z",
+    );
+    assert_eq!(got.pane, "<x><x>\\x02x", "{got:?}");
+}
+
+/// prefix-timeout ends the prefix when no key comes in time. Without
+/// it (0) the prefix waits.
+#[test]
+fn prefix_timeout_like_3_8() {
+    for (timeout, want) in [("300", "x"), ("0", "<x>")] {
+        let got = like_3_8(&Case {
+            setup: &[
+                &["set", "-g", "prefix-timeout", timeout],
+                &["bind", "x", "send-keys", "-l", "<x>"],
+            ],
+            steps: &[
+                Send(ANSWERS),
+                Pause(300),
+                Send(b"\x02"),
+                Pause(700),
+                Send(b"x"),
+            ],
+            ..PLAIN
+        });
+        assert_eq!(got.pane, want, "prefix-timeout {timeout}: {got:?}");
+    }
+}
+
+/// A repeating binding repeats without the prefix. A key bound without
+/// -r ends the repeat and is looked up in the root table, so it goes
+/// to the pane. A key after repeat-time has passed goes to the pane.
+#[test]
+fn repeat_ends_on_another_key_like_3_8() {
+    let got = like_3_8(&Case {
+        setup: &[
+            &["bind", "-r", "x", "send-keys", "-l", "<x>"],
+            &["bind", "y", "send-keys", "-l", "<y>"],
+            &["set", "-g", "repeat-time", "400"],
+        ],
+        steps: &[
+            Send(ANSWERS),
+            Pause(300),
+            Send(b"\x02xxyx"),
+            Pause(300),
+            Send(b"\x02x"),
+            Pause(800),
+            Send(b"x"),
+        ],
+        ..PLAIN
+    });
+    assert_eq!(got.pane, "<x><x>yx<x>x", "{got:?}");
+}
+
+/// switch-client -T: a key bound in the table runs its binding, one
+/// that is not falls through to the root table, and after one key the
+/// client is back in the root table.
+#[test]
+fn a_switched_key_table_like_3_8() {
+    let got = keys_like_3_8(
+        Case {
+            setup: &[
+                &["bind", "-n", "F5", "switch-client", "-T", "mine"],
+                &["bind", "-T", "mine", "x", "send-keys", "-l", "<x>"],
+                &["bind", "-n", "y", "send-keys", "-l", "<y>"],
+            ],
+            ..PLAIN
+        },
+        b"\x1b[15~x\x1b[15~yx",
+    );
+    assert_eq!(got.pane, "<x><y>x", "{got:?}");
+}
+
+/// With mouse off a click goes to a pane that asked for the mouse,
+/// with mouse on it runs the binding, and the release, bound to
+/// nothing, goes on to the pane.
+#[test]
+fn mouse_option_like_3_8() {
+    for (mouse, want) in [
+        ("off", "\\x1b[<0;5;3M\\x1b[<0;5;3m"),
+        ("on", "<m>\\x1b[<0;5;3m"),
+    ] {
+        let got = like_3_8(&Case {
+            setup: &[
+                &["set", "-g", "mouse", mouse],
+                &["bind", "-n", "MouseDown1Pane", "send-keys", "-l", "<m>"],
+                &["unbind", "-n", "MouseDrag1Pane"],
+                &["unbind", "-n", "MouseDragEnd1Pane"],
+                &["unbind", "-n", "MouseUp1Pane"],
+            ],
+            modes: b"\x1b[?1000h\x1b[?1006h",
+            steps: &[
+                Send(ANSWERS),
+                Pause(300),
+                Send(b"\x1b[<0;5;3M"),
+                Pause(50),
+                Send(b"\x1b[<0;5;3m"),
+            ],
+            ..PLAIN
+        });
+        assert_eq!(got.pane, want, "mouse {mouse}: {got:?}");
+    }
+}
+
+/// A binding that changes an option changes it for the keys after it
+/// in the same read: the keys of one read are queued before any of
+/// them runs, and each reads the options when it runs.
+#[test]
+fn an_option_set_by_a_binding_holds_for_the_next_key_like_3_8() {
+    let got = keys_like_3_8(
+        Case {
+            setup: &[
+                &["bind", "-n", "F5", "set", "-g", "prefix", "C-a"],
+                &["bind", "x", "send-keys", "-l", "<x>"],
+            ],
+            ..PLAIN
+        },
+        b"\x02x\x1b[15~\x01x\x02x",
+    );
+    assert_eq!(got.pane, "<x><x>\\x02x", "{got:?}");
+}
