@@ -3671,10 +3671,12 @@ pub unsafe fn server_client_get_cwd(c: *const client, s: *const session) -> Path
         let from_session_ptr = |sp: *const session| -> Option<PathBuf> {
             if !sp.is_null() { (*sp).cwd.clone() } else { None }
         };
-        if !CFG_FINISHED.load(atomic::Ordering::Acquire) && !CFG_CLIENT.is_null()
-            && let Some(p) = (*CFG_CLIENT).cwd.clone() {
-                return p;
-            }
+        if !CFG_FINISHED.load(atomic::Ordering::Acquire)
+            && let Some(cfg) = CFG_CLIENT.and_then(|id| client_from_id(id))
+            && let Some(p) = (*cfg).cwd.clone()
+        {
+            return p;
+        }
         if !c.is_null() && client_get_session(c).is_null()
             && let Some(p) = (*c).cwd.clone()
         {

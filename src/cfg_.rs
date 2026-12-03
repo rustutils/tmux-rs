@@ -14,7 +14,9 @@
 use crate::cmd_::cmd_queue::cmdq_get_callback;
 use crate::*;
 
-pub static mut CFG_CLIENT: *mut client = null_mut();
+/// The client that started the server, whose commands wait until the
+/// configuration is loaded. New sessions take its directory meanwhile.
+pub static mut CFG_CLIENT: Option<ClientId> = None;
 
 pub static CFG_FINISHED: AtomicBool = AtomicBool::new(false);
 
@@ -65,7 +67,7 @@ pub unsafe fn start_cfg() {
 
     unsafe {
         let c = clients_iter().next().unwrap_or(null_mut());
-        CFG_CLIENT = c;
+        CFG_CLIENT = client_to_id(c);
         if !c.is_null() {
             CFG_ITEM = cmdq_get_callback!(cfg_client_done, null_mut()).as_ptr();
             cmdq_append(c, CFG_ITEM);

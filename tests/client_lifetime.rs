@@ -644,3 +644,70 @@ fn run_shell_background_output_goes_to_the_clients_pane() {
     });
     assert!(got.iter().any(|l| l.contains("main view-mode")), "{got:?}");
 }
+
+/// While the configuration loads, new sessions take the directory of
+/// the client that started the server. When that client is killed, the
+/// next client's command waits until the configuration is done and the
+/// session takes that client's own directory.
+#[test]
+fn config_client_killed_while_loading() {
+    let outcome = |bin: &Path, kill: bool| {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (first, second) = (dir.path().join("first"), dir.path().join("second"));
+        std::fs::create_dir(&first).expect("mkdir");
+        std::fs::create_dir(&second).expect("mkdir");
+        let conf = dir.path().join("conf");
+        std::fs::write(&conf, "run-shell 'sleep 2'\nset -g @loaded yes\n").expect("write config");
+        let socket = dir.path().join("socket");
+        let client = |cwd: &Path, args: &[&str]| {
+            let mut c = Command::new(bin);
+            c.arg("-S")
+                .arg(&socket)
+                .args(args)
+                .current_dir(cwd)
+                .env_clear()
+                .env("PATH", "/usr/bin:/bin")
+                .env("HOME", dir.path())
+                .env("SHELL", "/bin/sh")
+                .env("TERM", "screen")
+                .stdin(Stdio::null());
+            c
+        };
+        let mut a = client(&first, &["-f"])
+            .arg(&conf)
+            .args(["new-session", "-d", "-s", "a", "exec sleep 1000"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn the first client");
+        pause(500);
+        if kill {
+            a.kill().expect("kill the first client");
+        }
+        let b = client(&second, &["-f/dev/null"])
+            .args([
+                "new-session",
+                "-d",
+                "-s",
+                "b",
+                "-P",
+                "-F",
+                "#{session_path} loaded=#{@loaded}",
+                "exec sleep 1000",
+            ])
+            .output()
+            .expect("run the second client");
+        let _ = a.wait();
+        let out = String::from_utf8_lossy(&b.stdout).replace(&*dir.path().to_string_lossy(), "DIR");
+        let _ = client(&second, &["-f/dev/null", "kill-server"]).output();
+        out.trim().to_string()
+    };
+    let mut seen = Vec::new();
+    for kill in [false, true] {
+        let want = outcome(&harness::reference_bin(), kill);
+        let got = outcome(&harness::server_bin(), kill);
+        assert_eq!(got, want, "kill {kill}");
+        seen.push(want);
+    }
+    assert_eq!(seen, ["DIR/first loaded=", "DIR/second loaded=yes"]);
+}
