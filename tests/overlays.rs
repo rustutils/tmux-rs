@@ -1411,6 +1411,31 @@ fn focus_while_a_popup_is_open_like_3_8() {
     assert!(o.answer.ends_with("outin"), "{:?}", o.answer);
 }
 
+/// OSC 52 from a popup's program sets the clipboard of the popup's
+/// client and adds a paste buffer (3.8). The buffer is pasted into the
+/// pane, whose terminal echoes it.
+#[test]
+fn the_clipboard_from_a_popup_like_3_8() {
+    let popup: Vec<&str> = POPUP[..POPUP.len() - 1]
+        .iter()
+        .copied()
+        .chain(["printf '\\033]52;c;aGVsbG8=\\007'; exec sleep 1000"])
+        .collect();
+    let o = like_3_8(Case {
+        setup: &[&["set", "-s", "set-clipboard", "on"]],
+        steps: &[
+            Open(&popup),
+            Pause(300),
+            Keys(&["Escape"]),
+            Pause(700),
+            Run(&["paste-buffer"]),
+            Pause(300),
+        ],
+        ..PLAIN
+    });
+    assert!(o.screen[0].contains("hello"), "{:?}", o.screen);
+}
+
 /// A pane that prints under a popup is drawn around it.
 #[test]
 fn a_pane_under_a_popup_like_3_8() {
