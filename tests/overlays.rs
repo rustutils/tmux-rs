@@ -1248,6 +1248,71 @@ fn dragging_a_popup_like_3_8() {
     });
 }
 
+/// A drag that started inside the popup does not move it when it
+/// reaches the border (3.8): only a button pressed on the border or
+/// with the meta key starts one.
+#[test]
+fn a_drag_from_inside_onto_the_border_like_3_8() {
+    let o = like_3_8(Case {
+        setup: &[&["set", "-g", "mouse", "on"]],
+        steps: &[
+            Open(POPUP),
+            Type("\x1b[<0;11;6M"),
+            Type("\x1b[<32;11;5M"),
+            Type("\x1b[<32;11;4M"),
+            Type("\x1b[<32;16;8M"),
+            Type("\x1b[<0;16;8m"),
+            Pause(700),
+        ],
+        ..PLAIN
+    });
+    // The popup's top border is still on row 3.
+    assert!(
+        o.screen[3].contains('╭') || o.screen[3].contains('┌'),
+        "{:?}",
+        o.screen
+    );
+}
+
+/// The drag above, with a program in the popup that asks for the
+/// mouse: the motion that reaches the border goes to the program, with
+/// a place before its screen that wraps in C (SGR reports it as 0, the
+/// old form as a space). The server crashed on it.
+#[test]
+fn a_drag_onto_the_border_to_a_program_like_3_8() {
+    for modes in ["\\033[?1002h\\033[?1006h", "\\033[?1002h"] {
+        let program = format!("printf '{modes}'; stty -icanon -echo; exec cat -v");
+        let popup: Vec<&str> = POPUP[..POPUP.len() - 1]
+            .iter()
+            .copied()
+            .chain([program.as_str()])
+            .collect();
+        let o = like_3_8(Case {
+            setup: &[&["set", "-g", "mouse", "on"]],
+            steps: &[
+                Open(&popup),
+                Pause(300),
+                Type("\x1b[<0;11;6M"),
+                Type("\x1b[<32;8;6M"),
+                Type("\x1b[<32;5;6M"),
+                Type("\x1b[<0;5;6m"),
+                Pause(700),
+            ],
+            ..PLAIN
+        });
+        // The program got the motions: cat -v shows their escapes, and
+        // in SGR the one on the border at column 0.
+        assert!(o.screen.iter().any(|l| l.contains("^[[")), "{:?}", o.screen);
+        if modes.contains("1006") {
+            assert!(
+                o.screen.iter().any(|l| l.contains("<32;0;2M")),
+                "{:?}",
+                o.screen
+            );
+        }
+    }
+}
+
 /// A pane that prints under a popup is drawn around it.
 #[test]
 fn a_pane_under_a_popup_like_3_8() {

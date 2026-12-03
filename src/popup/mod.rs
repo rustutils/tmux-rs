@@ -312,7 +312,11 @@ pub unsafe fn popup_key_cb(c: *mut client, pd: *mut popup_data, event: *mut key_
                 {
                     break 'out;
                 }
-                if (((*m).b & MOUSE_MASK_MODIFIERS) == MOUSE_MASK_META) || border != Border::None {
+                // A drag on the border starts only with a button pressed
+                // there, not one held since before (3.8).
+                if (((*m).b & MOUSE_MASK_MODIFIERS) == MOUSE_MASK_META)
+                    || (border != Border::None && !MOUSE_DRAG((*m).lb))
+                {
                     if !MOUSE_DRAG((*m).b) {
                         break 'out;
                     }
@@ -335,9 +339,12 @@ pub unsafe fn popup_key_cb(c: *mut client, pd: *mut popup_data, event: *mut key_
             }
             if let Some(job) = (*pd).job {
                 if KEYC_IS_MOUSE((*event).key) {
-                    // Must be inside, checked already.
+                    // On the popup, checked already, but it may be on the
+                    // border: C subtracts unsigned and the place wraps,
+                    // which input_key_get_mouse then reports or drops as
+                    // it does any place off the screen.
                     let (ox, oy) = (*pd).geo.origin();
-                    let (px, py) = ((*m).x - ox, (*m).y - oy);
+                    let (px, py) = ((*m).x.wrapping_sub(ox), (*m).y.wrapping_sub(oy));
                     let Some(buf) = input_key_get_mouse(&raw mut (*pd).s, m, px, py) else {
                         return 0;
                     };

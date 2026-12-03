@@ -15,6 +15,10 @@
   without the key's flags (a key from the keypad), and `C-[` closes the
   menu. Separators next to each other are shown as one, and the menu
   styles keep their attributes (bold, italics and so on).
+- A drag that starts inside a popup no longer moves the popup when it
+  reaches the border, as in tmux 3.8. Only a button pressed on the
+  border (or with the meta key) moves or sizes it, and the rest of the
+  drag goes to the program in the popup.
 - A popup has no menu any more, as in tmux 3.8: the right mouse button on
   its top or left border, or outside it, does nothing. The menu offered
   Close, Paste, Fill Space, Centre and To Horizontal or Vertical Pane.

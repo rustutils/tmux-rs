@@ -577,10 +577,19 @@ pub unsafe fn input_key_get_mouse(s: *mut screen, m: *mut mouse_event, x: u32, y
         // pretend that tmux doesn't speak this extension, and fall back to the
         // UTF-8 (1005) extension if the application requested, or to the
         // legacy format.
+        // A popup passes a place on its border as one before its screen,
+        // which wraps in C's unsigned arithmetic and is reported so.
         let mut buf: Vec<u8> = Vec::with_capacity(40);
         if (*m).sgr_type != ' ' as u32 && (*s).mode.intersects(mode_flag::MODE_MOUSE_SGR) {
             buf.extend_from_slice(
-                format!("\x1b[<{};{};{}{}", (*m).sgr_b, x + 1, y + 1, (*m).sgr_type as u8 as char).as_bytes(),
+                format!(
+                    "\x1b[<{};{};{}{}",
+                    (*m).sgr_b,
+                    x.wrapping_add(1),
+                    y.wrapping_add(1),
+                    (*m).sgr_type as u8 as char
+                )
+                .as_bytes(),
             );
         } else if (*s).mode.intersects(mode_flag::MODE_MOUSE_UTF8) {
             if (*m).b > (MOUSE_PARAM_UTF8_MAX - MOUSE_PARAM_BTN_OFF)
@@ -605,10 +614,11 @@ pub unsafe fn input_key_get_mouse(s: *mut screen, m: *mut mouse_event, x: u32, y
             // supported by the "normal" mouse protocol. Clamp the
             // coordinates to the supported range.
             for pos in [x, y] {
-                if pos + MOUSE_PARAM_POS_OFF > MOUSE_PARAM_MAX {
+                let pos = pos.wrapping_add(MOUSE_PARAM_POS_OFF);
+                if pos > MOUSE_PARAM_MAX {
                     buf.push(MOUSE_PARAM_MAX as u8);
                 } else {
-                    buf.push(pos as u8 + MOUSE_PARAM_POS_OFF as u8);
+                    buf.push(pos as u8);
                 }
             }
         }
