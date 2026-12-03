@@ -107,13 +107,15 @@ pub unsafe fn strtod(s: *const u8, endp: *mut *mut u8) -> f64 {
     unsafe { ::libc::strtod(s.cast(), endp.cast()) }
 }
 
+/// The time in seconds, as C's `time(NULL)`. glibc answers it from the
+/// vDSO's cached seconds, without reading a clock, so it costs almost
+/// nothing even where reading the clock is a system call (the hpet
+/// clock source). The queue stamps every item with it, an item for
+/// every typed key, and `SystemTime::now` here was a system call per key.
 pub fn time(t: *mut time_t) -> time_t {
     assert!(t.is_null());
-
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as time_t
+    // SAFETY: time with a null pointer only returns the time.
+    unsafe { ::libc::time(std::ptr::null_mut()) }
 }
 
 pub unsafe fn tzset() {
