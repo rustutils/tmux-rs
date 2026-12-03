@@ -71,11 +71,10 @@ pub unsafe fn cmd_run_shell_print(job: JobId, msg: *const u8) {
                 cmdq_print!((*cdata).item, "{}", _s(msg));
                 return;
             }
-            if !(*cdata).item.is_null() {
-                let c = (*cdata).client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-                if !c.is_null() {
-                    wp = server_client_get_pane(c);
-                }
+            // Without an item, the active pane of the client's session.
+            let c = (*cdata).client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+            if !c.is_null() && !client_get_session(c).is_null() {
+                wp = window_active_pane(winlink_window((*client_get_session(c)).curw_id()));
             }
             if wp.is_null() && cmd_find_from_nothing(&raw mut fs, cmd_find_flags::empty()) == 0 {
                 wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());

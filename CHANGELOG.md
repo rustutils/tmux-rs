@@ -154,6 +154,9 @@
 
 ### Fixed
 
+- The output of `run-shell -b` without `-t` goes to the active pane of
+  the session of the client that ran it, as in tmux 3.8, instead of
+  the pane of the most recent session.
 - The server no longer crashes when the mouse button is released over a
   separator line of a menu.
 - The server no longer stops on Home, End or Page Down in a menu whose items

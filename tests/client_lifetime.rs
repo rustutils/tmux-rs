@@ -609,3 +609,33 @@ fn tree_menu_client_killed() {
     });
     assert!(got.contains(&"menu shown true".to_string()), "{got:?}");
 }
+
+/// run-shell -b from a key, without -t: the output goes to the active
+/// pane of the client's session, even when a client of another session
+/// typed after it (so that session would be chosen without a client).
+#[test]
+fn run_shell_background_output_goes_to_the_clients_pane() {
+    let got = like_3_8(|s| {
+        s.run(&["new-session", "-d", "-s", "other", "exec sleep 1000"]);
+        s.run(&["bind", "x", "run-shell", "-b", "sleep 1; echo out"]);
+        let (mut a, _) = s.attach("main");
+        let (mut b, _) = s.attach("other");
+        pause(300);
+        a.write(b"\x02x");
+        pause(500);
+        b.write(b"z");
+        pause(1200);
+        let mut out = s.state();
+        for target in ["main", "other"] {
+            out.push(s.run(&[
+                "display",
+                "-p",
+                "-t",
+                target,
+                "#{session_name} #{pane_mode}",
+            ]));
+        }
+        out
+    });
+    assert!(got.iter().any(|l| l.contains("main view-mode")), "{got:?}");
+}
