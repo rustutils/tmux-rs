@@ -197,7 +197,11 @@ unsafe fn redraw_scene_input(c: *mut client, w: *mut window) -> SceneInput {
                 })
                 .collect(),
             two_panes: redraw_check_two_pane_colours(w),
-            menu: None,
+            menu: window_menu(w).map(|md| {
+                let st = &(*md).state;
+                let (sx, sy) = st.size();
+                (st.px as i32, st.py as i32, sx, sy)
+            }),
         }
     }
 }
@@ -456,6 +460,34 @@ unsafe fn redraw_draw_status_span(d: &DrawCtx, span: &Span, x: u32, y: u32, mut 
     }
 }
 
+/// Draws the cells of a menu span from column `x` on terminal row `y`
+/// (`redraw_draw_menu_span`).
+unsafe fn redraw_draw_menu_span(d: &DrawCtx, span: &Span, x: u32, y: u32, n: u32) {
+    unsafe {
+        let SpanData::Menu { px, py } = span.data else {
+            return;
+        };
+        let Some(md) = window_menu(d.w) else {
+            return;
+        };
+        let s = &raw mut (*md).s;
+        tty_draw_line(d.c, s, px + (x - span.x), py, n, x, y, &tty_style_plain(s));
+    }
+}
+
+/// Draws the menu spans of the scene (`redraw_draw_menu_lines`).
+unsafe fn redraw_draw_menu_lines(d: &mut DrawCtx) {
+    unsafe {
+        let cs = d.cs.clone();
+        for (y, line) in cs.scene.lines().iter().enumerate() {
+            let cy = d.row(y as u32);
+            for span in line.spans(SpanType::Menu) {
+                redraw_draw_span(d, span, cy);
+            }
+        }
+    }
+}
+
 /// Draws a span on terminal row `y`, in the parts an overlay leaves
 /// visible (`redraw_draw_span`).
 unsafe fn redraw_draw_span(d: &mut DrawCtx, span: &Span, y: u32) {
@@ -476,9 +508,10 @@ unsafe fn redraw_draw_span(d: &mut DrawCtx, span: &Span, y: u32) {
                 SpanData::Pane { .. } => redraw_draw_pane_span(d, span, x, y, n),
                 SpanData::Border(_) | SpanData::Empty | SpanData::Outside => redraw_draw_border_span(d, span, x, y, n),
                 SpanData::Status { .. } => redraw_draw_status_span(d, span, x, y, n),
-                // Scrollbars and a window's menu are not ported, and no
-                // scene has such spans yet.
-                SpanData::Scrollbar { .. } | SpanData::Menu { .. } => {}
+                SpanData::Menu { .. } => redraw_draw_menu_span(d, span, x, y, n),
+                // Scrollbars are not ported, and no scene has such spans
+                // yet.
+                SpanData::Scrollbar { .. } => {}
             }
         }
     }
@@ -581,6 +614,9 @@ unsafe fn redraw_draw(c: *mut client, wp: *mut window_pane, mut flags: RedrawFla
         let cs = redraw_get_scene(c);
         let mut d = redraw_set_draw_context(c, cs.clone(), flags);
         let panes: Vec<*mut window_pane> = (*w).panes.clone();
+        if let Some(md) = window_menu(w) {
+            menu_update(md);
+        }
 
         if flags.intersects(RedrawFlags::PANE_BORDER | RedrawFlags::PANE_STATUS) {
             for &loop_ in &panes {
@@ -657,6 +693,9 @@ unsafe fn redraw_draw(c: *mut client, wp: *mut window_pane, mut flags: RedrawFla
                 }
             }
         }
+        if (*w).menu.is_some() && flags.intersects(RedrawFlags::MENU) {
+            redraw_draw_menu_lines(&mut d);
+        }
 
         if flags.intersects(RedrawFlags::STATUS) {
             let mut lines = d.status_lines;
@@ -706,6 +745,9 @@ pub unsafe fn redraw_screen(c: *mut client) {
         if cf.intersects(client_flag::REDRAWOVERLAY) {
             flags |= RedrawFlags::OVERLAY;
         }
+        if cf.intersects(client_flag::REDRAWMENU) || client_menu(c).is_some() {
+            flags |= RedrawFlags::MENU;
+        }
         if !flags.is_empty() {
             redraw_draw(c, null_mut(), flags);
         }
@@ -716,5 +758,8 @@ pub unsafe fn redraw_screen(c: *mut client) {
 pub unsafe fn redraw_pane(c: *mut client, wp: *mut window_pane) {
     unsafe {
         redraw_draw(c, wp, RedrawFlags::PANE | RedrawFlags::PANE_SCROLLBAR);
+        if client_menu(c).is_some() {
+            redraw_draw(c, null_mut(), RedrawFlags::MENU);
+        }
     }
 }

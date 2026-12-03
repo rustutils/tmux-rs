@@ -1388,6 +1388,12 @@ struct window {
     /// Raised when the layout changes in a way a client's redraw scene
     /// depends on. A scene built for another number is out of date.
     redraw_scene_generation: std::cell::Cell<u64>,
+    /// The window's open menu (3.8): every client that shows the window
+    /// sees it.
+    menu: Option<Box<menu_data>>,
+    /// Where the last menu was placed, for display-menu -x L and -y L.
+    menu_last_px: u32,
+    menu_last_py: u32,
     /// The cell that fills unused space inside the window, from
     /// fill-character.
     inside_cell: GridCell,
@@ -2366,7 +2372,8 @@ const CLIENT_ALLREDRAWFLAGS: client_flag = client_flag::REDRAWWINDOW
     .union(client_flag::REDRAWSTATUS)
     .union(client_flag::REDRAWSTATUSALWAYS)
     .union(client_flag::REDRAWBORDERS)
-    .union(client_flag::REDRAWOVERLAY);
+    .union(client_flag::REDRAWOVERLAY)
+    .union(client_flag::REDRAWMENU);
 const CLIENT_UNATTACHEDFLAGS: client_flag = client_flag::DEAD
     .union(client_flag::SUSPENDED)
     .union(client_flag::EXIT);

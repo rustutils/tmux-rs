@@ -565,6 +565,7 @@ pub unsafe fn window_create(sx: u32, sy: u32, mut xpixel: u32, mut ypixel: u32) 
         std::ptr::write(&raw mut (*w).name_event, None);
         std::ptr::write(&raw mut (*w).alerts_timer, None);
         std::ptr::write(&raw mut (*w).offset_timer, None);
+        std::ptr::write(&raw mut (*w).menu, None);
         (*w).flags = window_flag::empty();
 
         std::ptr::write(&raw mut (*w).panes, Vec::new());
@@ -641,6 +642,7 @@ unsafe fn window_destroy(w: *mut window) {
         }
         (*w).old_layout = None;
 
+        menu_destroy(w);
         window_destroy_panes(w);
 
         // Drop timer handles to deregister from event loop.
@@ -819,6 +821,10 @@ pub unsafe fn window_resize(w: *mut window, sx: u32, sy: u32, mut xpixel: i32, m
 
         (*w).sx = sx;
         (*w).sy = sy;
+        if (*w).menu.is_some() {
+            menu_resize(&mut *w);
+            server_redraw_window(w);
+        }
         if xpixel != -1 {
             (*w).xpixel = xpixel as u32;
         }
@@ -887,6 +893,7 @@ pub unsafe fn window_pane_update_focus(wp: *mut window_pane) {
                         && (*client_get_session(c)).attached != 0
                         && (*c).flags.intersects(client_flag::FOCUSED)
                         && winlink_window((*client_get_session(c)).curw_id()) == window_pane_window(wp)
+                        && (*window_pane_window(wp)).menu.is_none()
                     {
                         focused = true;
                         break;

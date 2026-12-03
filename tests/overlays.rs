@@ -757,7 +757,6 @@ fn a_menu_without_an_item_to_choose_like_3_8() {
 }
 
 #[test]
-#[ignore = "3.8 menus: one larger than the window is placed at its edge, task 6"]
 fn a_menu_larger_than_the_client_like_3_8() {
     like_3_8(Case {
         steps: &[Open(LONG_MENU)],
@@ -766,7 +765,6 @@ fn a_menu_larger_than_the_client_like_3_8() {
 }
 
 #[test]
-#[ignore = "3.8 menus: moved when the window shrinks, task 6"]
 fn a_menu_while_the_client_shrinks_like_3_8() {
     like_3_8(Case {
         steps: &[Open(MENU), Resize(20, 8)],
@@ -776,7 +774,6 @@ fn a_menu_while_the_client_shrinks_like_3_8() {
 
 /// display-menu returns at once in 3.8, the menu stays with the window.
 #[test]
-#[ignore = "3.8 menus: the menu belongs to the window, task 6"]
 fn display_menu_returns_at_once_like_3_8() {
     like_3_8(Case {
         steps: &[Open(MENU)],
@@ -785,15 +782,68 @@ fn display_menu_returns_at_once_like_3_8() {
     });
 }
 
-/// A menu belongs to its window in 3.8: a second client of the window
-/// sees it too, and one of another window does not.
+/// -x L and -y L (3.8) place a menu where the window's last menu was,
+/// with the bottom given as for any -y.
 #[test]
-#[ignore = "3.8 menus: the menu belongs to the window, task 6"]
+fn a_menu_at_the_last_place_like_3_8() {
+    const AGAIN: &[&str] = &[
+        "display-menu",
+        "-c",
+        "CLIENT",
+        "-x",
+        "L",
+        "-y",
+        "L",
+        "again",
+        "a",
+        "",
+    ];
+    let o = like_3_8(Case {
+        steps: &[
+            Open(MENU),
+            Pause(200),
+            Keys(&["Escape"]),
+            Pause(700),
+            Open(AGAIN),
+        ],
+        ..PLAIN
+    });
+    // The first menu is gone and the second starts at its column.
+    assert!(
+        !o.screen.iter().any(|l| l.contains("first")),
+        "{:?}",
+        o.screen
+    );
+    let row = o
+        .screen
+        .iter()
+        .find(|l| l.contains("again"))
+        .expect("the second menu");
+    let mut plain = String::new();
+    let mut chars = row.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            chars.by_ref().find(|&c| c == 'm');
+        } else {
+            plain.push(ch);
+        }
+    }
+    assert_eq!(plain.find('│'), Some(3), "{plain:?}");
+}
+
+/// A menu belongs to its window in 3.8: the client does not show it
+/// on another window. The other window prints something, or the screen
+/// is empty and never counts as settled.
+#[test]
 fn a_menu_in_a_second_window_like_3_8() {
     like_3_8(Case {
         steps: &[
             Open(MENU),
-            Run(&["new-window", "-d", "sleep 1000"]),
+            Run(&[
+                "new-window",
+                "-d",
+                "printf 'second window'; exec sleep 1000",
+            ]),
             Run(&["select-window", "-t", ":1"]),
         ],
         ..PLAIN

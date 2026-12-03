@@ -12,8 +12,8 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-//! What lies over a client's windows: a popup, a menu, or the pane
-//! numbers of display-panes.
+//! What lies over a client's windows: a popup or the pane numbers of
+//! display-panes. A menu belongs to its window since 3.8 (menu_/mod.rs).
 //!
 //! C keeps six callbacks and a void pointer in the client for this
 //! (`overlay_check`, `_mode`, `_draw`, `_key`, `_free` and `_resize`). Here the
@@ -23,7 +23,6 @@
 //! | kind          | cuts what is under it | cursor | keys        | resize    |
 //! |---------------|-----------------------|--------|-------------|-----------|
 //! | popup         | yes                   | its own| yes         | follows   |
-//! | menu          | no                    | its own| yes         | closes    |
 //! | display-panes | no                    | hidden | without -N  | closes    |
 //!
 //! An overlay that cuts nothing freezes the terminal (`TTY_FREEZE`): what
@@ -43,8 +42,6 @@ use crate::*;
 pub enum ClientOverlay {
     /// A popup with a program in it (display-popup, the buffer editor).
     Popup(NonNull<popup_data>),
-    /// A menu (display-menu, the menus of the modes).
-    Menu(NonNull<menu_data>),
     /// The pane numbers of display-panes. `keys` is false with -N: then
     /// the first key closes it and goes on as usual.
     DisplayPanes {
@@ -98,7 +95,7 @@ pub(crate) unsafe fn overlay_cut(c: *mut client) -> Option<OverlayCut> {
     unsafe {
         match overlay_of(c)? {
             ClientOverlay::Popup(pd) => Some(OverlayCut::Popup(pd)),
-            ClientOverlay::Menu(_) | ClientOverlay::DisplayPanes { .. } => None,
+            ClientOverlay::DisplayPanes { .. } => None,
         }
     }
 }
@@ -150,7 +147,6 @@ pub unsafe fn overlay_mode(c: *mut client) -> Option<(*mut screen, u32, u32)> {
         let (mut cx, mut cy) = (0, 0);
         let s = match overlay_of(c)? {
             ClientOverlay::Popup(pd) => popup_mode_cb(pd.as_ptr(), &mut cx, &mut cy),
-            ClientOverlay::Menu(md) => menu_mode_cb(md.as_ptr(), &mut cx, &mut cy),
             ClientOverlay::DisplayPanes { .. } => return None,
         };
         Some((s, cx, cy))
@@ -165,7 +161,6 @@ pub unsafe fn overlay_draw(c: *mut client) {
     unsafe {
         match overlay_of(c) {
             Some(ClientOverlay::Popup(pd)) => popup_draw_cb(c, pd.as_ptr()),
-            Some(ClientOverlay::Menu(md)) => menu_draw_cb(c, md.as_ptr()),
             Some(ClientOverlay::DisplayPanes { .. }) => cmd_display_panes_draw(c),
             None => (),
         }
@@ -183,7 +178,6 @@ pub unsafe fn overlay_key(c: *mut client, event: *mut key_event) -> Option<i32> 
     unsafe {
         match overlay_of(c)? {
             ClientOverlay::Popup(pd) => Some(popup_key_cb(c, pd.as_ptr(), event)),
-            ClientOverlay::Menu(md) => Some(menu_key_cb(c, md.as_ptr(), event)),
             ClientOverlay::DisplayPanes { data, keys: true } => {
                 Some(cmd_display_panes_key(c, data.as_ptr(), event))
             }
@@ -200,7 +194,6 @@ pub unsafe fn overlay_free(overlay: ClientOverlay) {
     unsafe {
         match overlay {
             ClientOverlay::Popup(pd) => popup_free_cb(pd.as_ptr()),
-            ClientOverlay::Menu(md) => menu_free_cb(md.as_ptr()),
             ClientOverlay::DisplayPanes { data, .. } => cmd_display_panes_free(data.as_ptr()),
         }
     }

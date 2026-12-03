@@ -88,7 +88,7 @@ impl Menu {
     }
 }
 
-/// A mouse event as a menu sees it: where (on the terminal) and the
+/// A mouse event as a menu sees it: where (in the window) and the
 /// button byte.
 #[derive(Clone, Copy, Debug)]
 pub struct MenuMouse {
@@ -110,7 +110,7 @@ pub enum MenuAction {
     Choose(usize),
 }
 
-/// An open menu: the list, its place on the terminal, its flags and the
+/// An open menu: the list, its place in the window, its flags and the
 /// item that is chosen.
 #[derive(Clone, Debug)]
 pub struct MenuState {
@@ -123,22 +123,45 @@ pub struct MenuState {
     pub choice: Option<usize>,
 }
 
+/// Where a menu of `size` cells wanted at `at` goes in a window of
+/// `room` cells, in one direction: moved in so it ends in the window,
+/// or at 0 when it is not smaller than the window.
+fn fit(at: u32, size: u32, room: u32) -> u32 {
+    if size >= room {
+        0
+    } else if at + size > room {
+        room - size
+    } else {
+        at
+    }
+}
+
 impl MenuState {
-    /// Places `menu` at `px`, `py` on a terminal of `sx` by `sy`: moved
-    /// in from the right and the bottom so it fits, None when the
-    /// terminal is too small for it.
-    pub fn place(menu: Menu, flags: menu_flags, px: u32, py: u32, sx: u32, sy: u32) -> Option<Self> {
+    /// Places `menu` at `px`, `py` in a window of `wsx` by `wsy`, moved
+    /// in from the right and the bottom so it fits (`menu_display`). A
+    /// menu larger than the window starts at its edge, and the part
+    /// that does not fit is not seen.
+    pub fn new(menu: Menu, flags: menu_flags, px: u32, py: u32, wsx: u32, wsy: u32) -> Self {
         let (w, h) = menu.size();
-        if sx < w || sy < h {
-            return None;
-        }
-        Some(Self {
+        Self {
             menu,
             flags,
-            px: px.min(sx - w),
-            py: py.min(sy - h),
+            px: fit(px, w, wsx),
+            py: fit(py, h, wsy),
             choice: None,
-        })
+        }
+    }
+
+    /// Moves the menu in when its window is now `wsx` by `wsy`
+    /// (`menu_resize`).
+    pub fn resize(&mut self, wsx: u32, wsy: u32) {
+        let (w, h) = self.size();
+        if self.px + w > wsx {
+            self.px = fit(self.px, w, wsx);
+        }
+        if self.py + h > wsy {
+            self.py = fit(self.py, h, wsy);
+        }
     }
 
     /// The size with the border.
@@ -146,7 +169,7 @@ impl MenuState {
         self.menu.size()
     }
 
-    /// The place of the cursor on the terminal (`menu_mode_cb`): on the
+    /// The place of the cursor in the window (`menu_get_cursor`): on the
     /// chosen item, or on the top border.
     pub fn cursor(&self) -> (u32, u32) {
         let y = match self.choice {
@@ -207,7 +230,8 @@ impl MenuState {
         }
     }
 
-    /// Handles `key`, with `mouse` for a mouse key (`menu_key_cb`).
+    /// Handles `key`, with `mouse` in window coordinates for a mouse key
+    /// (`menu_key`).
     pub fn key(&mut self, key: key_code, mouse: MenuMouse) -> MenuAction {
         let n = self.menu.items.len();
         if n == 0 {
@@ -479,7 +503,7 @@ mod tests {
     }
 
     fn open(names: &[&str], flags: menu_flags) -> MenuState {
-        MenuState::place(menu(names), flags, 3, 2, 80, 24).unwrap()
+        MenuState::new(menu(names), flags, 3, 2, 80, 24)
     }
 
     fn key(st: &mut MenuState, key: key_code) -> MenuAction {
@@ -501,10 +525,25 @@ mod tests {
     #[test]
     fn a_menu_is_moved_in_to_fit() {
         let m = menu(&["one", "two"]);
-        let st = MenuState::place(m.clone(), menu_flags::empty(), 78, 30, 80, 24).unwrap();
+        let st = MenuState::new(m.clone(), menu_flags::empty(), 78, 30, 80, 24);
         assert_eq!((st.px, st.py), (71, 20));
-        assert!(MenuState::place(m.clone(), menu_flags::empty(), 0, 0, 8, 24).is_none());
-        assert!(MenuState::place(m, menu_flags::empty(), 0, 0, 80, 3).is_none());
+        // Not smaller than the window: at its edge.
+        let st = MenuState::new(m.clone(), menu_flags::empty(), 5, 5, 9, 24);
+        assert_eq!((st.px, st.py), (0, 5));
+        let st = MenuState::new(m, menu_flags::empty(), 5, 5, 80, 3);
+        assert_eq!((st.px, st.py), (5, 0));
+    }
+
+    #[test]
+    fn a_menu_moves_in_when_its_window_shrinks() {
+        let mut st = MenuState::new(menu(&["one", "two"]), menu_flags::empty(), 60, 15, 80, 24);
+        st.resize(65, 18);
+        assert_eq!((st.px, st.py), (56, 14));
+        // It does not move back when the window grows.
+        st.resize(80, 24);
+        assert_eq!((st.px, st.py), (56, 14));
+        st.resize(9, 4);
+        assert_eq!((st.px, st.py), (0, 0));
     }
 
     #[test]

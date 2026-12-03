@@ -4,6 +4,11 @@
 
 ### Compatibility with tmux 3.8
 
+- A menu belongs to its window, as in tmux 3.8: every client that shows
+  the window sees it, it is placed in the window (a larger menu starts at
+  the window's edge) and moves in when the window shrinks. `display-menu`
+  returns at once, and `-x L` and `-y L` place a menu where the window's
+  last one was. The panes of the window lose focus while it is open.
 - A popup has no menu any more, as in tmux 3.8: the right mouse button on
   its top or left border, or outside it, does nothing. The menu offered
   Close, Paste, Fill Space, Centre and To Horizontal or Vertical Pane.

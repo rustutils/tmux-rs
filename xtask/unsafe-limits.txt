@@ -41,7 +41,7 @@
 7 src/cmd_/cmd_confirm_before.rs
 2 src/cmd_/cmd_copy_mode.rs
 2 src/cmd_/cmd_detach_client.rs
-8 src/cmd_/cmd_display_menu.rs
+10 src/cmd_/cmd_display_menu.rs
 4 src/cmd_/cmd_display_message.rs
 11 src/cmd_/cmd_display_panes.rs
 60 src/cmd_/cmd_find.rs
@@ -114,7 +114,7 @@
 48 src/lib.rs
 80 src/libc.rs
 11 src/main.rs
-18 src/menu_/mod.rs
+24 src/menu_/mod.rs
 2 src/message_log/mod.rs
 107 src/mode_tree.rs
 6 src/monitor/mod.rs
@@ -131,12 +131,12 @@
 12 src/prompt_history/mod.rs
 21 src/resize.rs
 63 src/screen_.rs
-42 src/screen_redraw.rs
+46 src/screen_redraw.rs
 90 src/screen_write.rs
 38 src/server.rs
 19 src/server_acl/mod.rs
-130 src/server_client.rs
-55 src/server_fn.rs
+132 src/server_client.rs
+57 src/server_fn.rs
 72 src/session_.rs
 18 src/sort_get.rs
 8 src/spawn.rs

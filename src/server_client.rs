@@ -2195,6 +2195,56 @@ pub unsafe fn server_client_handle_key_after(
     unsafe { server_client_handle_key0(c, event, after) }
 }
 
+/// Passes a key to the menu of the client's window, if it has one
+/// (`server_client_handle_menu_key`). A mouse position is moved into
+/// the window: from the client's view, past the status lines, and off
+/// the window (`u32::MAX`) on a status line. Returns whether the menu
+/// took the key.
+///
+/// # Safety
+/// `c` must be a valid client with a session and `event` a valid event.
+unsafe fn server_client_handle_menu_key(c: *mut client, event: *mut key_event) -> bool {
+    unsafe {
+        let w = winlink_window((*client_get_session(c)).curw_id());
+        let Some(md) = window_menu(w) else {
+            return false;
+        };
+
+        let mut new_event = key_event {
+            client: (*event).client,
+            key: (*event).key,
+            m: (*event).m,
+            buf: null_mut(),
+            len: 0,
+        };
+        if KEYC_IS_MOUSE((*event).key) {
+            let m = &mut new_event.m;
+            m.statusat = status_at_line(c);
+            m.statuslines = status_line_size(c);
+
+            let (mut ox, mut oy, mut sx, mut sy) = (0, 0, 0, 0);
+            tty_window_offset(&raw mut (*c).tty, &mut ox, &mut oy, &mut sx, &mut sy);
+            m.x = m.x.wrapping_add(ox);
+            if m.statusat == 0 {
+                if m.y < m.statuslines {
+                    (m.x, m.y) = (u32::MAX, u32::MAX);
+                } else {
+                    m.y = m.y - m.statuslines + oy;
+                }
+            } else if m.statusat > 0 && m.y >= m.statusat as u32 {
+                (m.x, m.y) = (u32::MAX, u32::MAX);
+            } else {
+                m.y += oy;
+            }
+        }
+
+        if menu_key(c, md, &new_event) == 1 {
+            menu_close(w);
+        }
+        true
+    }
+}
+
 unsafe fn server_client_handle_key0(
     c: *mut client,
     event: *mut key_event,
@@ -2229,6 +2279,9 @@ unsafe fn server_client_handle_key0(
                 }
             }
             server_client_clear_overlay(c);
+            if server_client_handle_menu_key(c, event) {
+                return None;
+            }
             // A key the prompt did not use, or a cursor key that left an
             // incremental prompt, goes on to the key bindings.
             if (*c).prompt.is_some()
@@ -2582,11 +2635,16 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
         let flags = (*tty).flags & tty_flags::TTY_BLOCK;
         (*tty).flags &= !tty_flags::TTY_BLOCK;
 
-        // Get mode from overlay if any, else from screen.
+        // Get mode from overlay if any, then the window's menu, else from
+        // screen.
+        let menu = window_menu(w);
         if (*c).overlay.is_some() {
             if let Some((os, ox_, oy_)) = crate::overlay::overlay_mode(c) {
                 (s, cx, cy) = (os, ox_, oy_);
             }
+        } else if let Some(md) = menu {
+            (cx, cy) = (*md).state.cursor();
+            s = &raw mut (*md).s;
         } else if (*c).prompt.is_none() {
             s = (*wp).screen;
         } else {
@@ -2608,6 +2666,19 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
         if (*c).prompt.is_some() {
             cy = status_prompt_screen_line(c);
             cx = (*c).status.prompt_cx;
+        } else if (*c).overlay.is_none() && menu.is_some() {
+            // The menu's cursor is in the window: on the terminal if the
+            // client shows that part of the window.
+            tty_window_offset(tty, &raw mut ox, &raw mut oy, &raw mut sx, &raw mut sy);
+            if cx < ox || cx >= ox + sx || cy < oy || cy >= oy + sy {
+                mode &= !mode_flag::MODE_CURSOR;
+            } else {
+                cx -= ox;
+                cy -= oy;
+                if status_at_line(c) == 0 {
+                    cy += status_line_size(c);
+                }
+            }
         } else if (*c).overlay.is_none()
             && let Some((px, py, shown)) = pane_prompt::server_client_prompt_cursor(c, wp)
         {
@@ -2654,7 +2725,7 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
         // Set mouse mode if requested. To support dragging, always use button
         // mode.
         if options_get_number_(oo, "mouse") != 0 {
-            if (*c).overlay.is_none() {
+            if (*c).overlay.is_none() && menu.is_none() {
                 mode &= !ALL_MOUSE_MODES;
                 for &loop_ in &(*w).panes {
                     if (*(*loop_).screen)

@@ -1417,15 +1417,15 @@ pub unsafe fn mode_tree_display_menu(
         } else {
             x = 0;
         }
-        // When the client is too small the callback is never called, so
-        // mtm and its reference stay (as in 3.5a, 3.8 gives them back).
+        // The menu is placed in the window, the click was in the pane.
+        let (xoff, yoff) = (*mtd).wp.and_then(|id| pane_from_id(id)).map_or((0, 0), |wp| ((*wp).xoff, (*wp).yoff));
         menu_display(
             menu,
             menu_flags::empty(),
             0,
             null_mut(),
-            x,
-            y,
+            x + xoff,
+            y + yoff,
             c,
             box_lines::BOX_LINES_DEFAULT,
             null_mut(),

@@ -75,6 +75,25 @@ pub unsafe fn server_status_session_group(s: *mut session) {
     }
 }
 
+/// Asks every client that shows window `w` to draw its menu again
+/// (`server_redraw_window_menu`).
+///
+/// # Safety
+/// `w` must be a valid window.
+pub unsafe fn server_redraw_window_menu(w: *mut window) {
+    unsafe {
+        for c in clients_iter() {
+            let s = client_get_session(c);
+            if !s.is_null()
+                && let Some(curw) = (*s).curw()
+                && winlink_window(curw) == w
+            {
+                (*c).flags |= client_flag::REDRAWMENU;
+            }
+        }
+    }
+}
+
 pub unsafe fn server_redraw_window(w: *mut window) {
     unsafe {
         for c in clients_iter() {
