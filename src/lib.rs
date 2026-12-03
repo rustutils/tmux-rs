@@ -2196,7 +2196,10 @@ struct cmd_parse_input<'a> {
     file: Option<&'a str>,
     line: AtomicU32, // work around borrow checker
 
-    item: *mut cmdq_item,
+    /// The item the commands are parsed for, kept by a waiting command
+    /// (run-shell, if-shell, display-panes, command-prompt) until it
+    /// parses them, so an ID.
+    item: Option<ItemId>,
     /// The client the commands come from, by ID.
     c: Option<ClientId>,
     fs: cmd_find_state,

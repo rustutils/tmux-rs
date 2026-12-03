@@ -28,7 +28,8 @@ pub static CMD_CONFIRM_BEFORE_ENTRY: cmd_entry = cmd_entry {
 
 #[derive(Default)]
 pub struct cmd_confirm_before_data {
-    item: *mut cmdq_item,
+    /// The waiting item (without -b), continued when the prompt closes.
+    item: Option<ItemId>,
     cmdlist: *mut cmd_list,
     confirm_key: u8,
     default_yes: bool,
@@ -53,7 +54,7 @@ unsafe fn cmd_confirm_before_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_
         }
 
         if wait {
-            cdata.item = item;
+            cdata.item = Some((*item).id);
         }
 
         cdata.default_yes = args_has(args, 'y');
@@ -106,7 +107,7 @@ unsafe fn cmd_confirm_before_callback(
     _kind: crate::prompt::KeyResult,
 ) -> i32 {
     unsafe {
-        let item = (*cdata.as_ptr()).item;
+        let item = waiter_item((*cdata.as_ptr()).item);
         let mut retcode: i32 = 1;
 
         'out: {
@@ -139,7 +140,7 @@ unsafe fn cmd_confirm_before_callback(
             if !cmdq_get_client(item).is_null() && client_get_session(cmdq_get_client(item)).is_null() {
                 (*cmdq_get_client(item)).retval = retcode;
             }
-            cmdq_continue(item);
+            cmdq_continue((*item).id);
         }
         0
     }

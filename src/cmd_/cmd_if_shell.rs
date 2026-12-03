@@ -38,7 +38,8 @@ pub struct cmd_if_shell_data<'a> {
     pub cmd_else: *mut args_command_state<'a>,
 
     pub client: Option<ClientId>,
-    pub item: *mut cmdq_item,
+    /// The waiting item, continued when the condition is done.
+    pub item: Option<ItemId>,
 }
 
 unsafe fn cmd_if_shell_args_parse(_: *mut args, idx: u32) -> args_parse_type {
@@ -91,7 +92,7 @@ unsafe fn cmd_if_shell_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval
             } else {
                 if tc.is_null() { None } else { Some((*tc).id) }
             },
-            item: if wait { item } else { null_mut() },
+            item: if wait { Some((*item).id) } else { None },
         }));
 
         let cwd_path = server_client_get_cwd(cmdq_get_client(item), s);
@@ -132,7 +133,7 @@ unsafe fn cmd_if_shell_callback(job: JobId) {
     unsafe {
         let cdata = job_get_data(job) as *mut cmd_if_shell_data;
         let c = (*cdata).client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-        let item = (*cdata).item;
+        let item = waiter_item((*cdata).item);
         let mut error: *mut u8 = null_mut();
 
         let state: *mut args_command_state;
@@ -150,11 +151,11 @@ unsafe fn cmd_if_shell_callback(job: JobId) {
 
             let cmdlist = args_make_commands(state, 0, null_mut(), &raw mut error);
             if cmdlist.is_null() {
-                if (*cdata).item.is_null() {
+                if item.is_null() {
                     *error = (*error).to_ascii_uppercase();
                     status_message_set!(c, -1, 1, false, "{}", _s(error));
                 } else {
-                    cmdq_error!((*cdata).item, "{}", _s(error));
+                    cmdq_error!(item, "{}", _s(error));
                 }
                 free_(error);
             } else if item.is_null() {
@@ -169,8 +170,8 @@ unsafe fn cmd_if_shell_callback(job: JobId) {
         }
 
         // out:
-        if !(*cdata).item.is_null() {
-            cmdq_continue((*cdata).item);
+        if !item.is_null() {
+            cmdq_continue((*item).id);
         }
     }
 }

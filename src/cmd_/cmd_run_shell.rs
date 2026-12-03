@@ -40,7 +40,8 @@ pub struct cmd_run_shell_data<'a> {
     pub cmd: *mut u8,
     pub state: *mut args_command_state<'a>,
     pub cwd: *mut u8,
-    pub item: *mut cmdq_item,
+    /// The waiting item, continued when the command is done.
+    pub item: Option<ItemId>,
     pub s: Option<SessionId>,
     pub wp_id: i32,
     pub timer: Option<TimerHandle>,
@@ -67,8 +68,9 @@ pub unsafe fn cmd_run_shell_print(job: JobId, msg: *const u8) {
             wp = window_pane_find_by_id((*cdata).wp_id as u32);
         }
         if wp.is_null() {
-            if !(*cdata).item.is_null() {
-                cmdq_print!((*cdata).item, "{}", _s(msg));
+            let item = waiter_item((*cdata).item);
+            if !item.is_null() {
+                cmdq_print!(item, "{}", _s(msg));
                 return;
             }
             // Without an item, the active pane of the client's session.
@@ -141,7 +143,7 @@ pub unsafe fn cmd_run_shell_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
 
         if wait {
             (*cdata).client = if c.is_null() { None } else { Some((*c).id) };
-            (*cdata).item = item;
+            (*cdata).item = Some((*item).id);
         } else {
             (*cdata).client = if tc.is_null() { None } else { Some((*tc).id) };
             (*cdata).flags |= job_flag::JOB_NOWAIT;
@@ -184,13 +186,13 @@ unsafe fn cmd_run_shell_timer_fire(cdata: *mut cmd_run_shell_data) {
     unsafe {
         let c = (*cdata).client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
         let cmd = (*cdata).cmd;
-        let item = (*cdata).item;
+        let item = waiter_item((*cdata).item);
         let mut error = null_mut::<u8>();
 
         if (*cdata).state.is_null() {
             if cmd.is_null() {
-                if !(*cdata).item.is_null() {
-                    cmdq_continue((*cdata).item);
+                if !item.is_null() {
+                    cmdq_continue((*item).id);
                 }
                 cmd_run_shell_free(cdata.cast());
                 return;
@@ -215,11 +217,11 @@ unsafe fn cmd_run_shell_timer_fire(cdata: *mut cmd_run_shell_data) {
                 // Report the failure and let the queue go on, otherwise a
                 // waiting run-shell hangs forever (upstream ec58272b).
                 let cmd = _s(cmd);
-                if (*cdata).item.is_null() {
+                if item.is_null() {
                     status_message_set!(c, -1, 1, false, "failed to run command: {}", cmd);
                 } else {
-                    cmdq_error!((*cdata).item, "failed to run command: {}", cmd);
-                    cmdq_continue((*cdata).item);
+                    cmdq_error!(item, "failed to run command: {}", cmd);
+                    cmdq_continue((*item).id);
                 }
                 cmd_run_shell_free(cdata.cast());
             }
@@ -228,11 +230,11 @@ unsafe fn cmd_run_shell_timer_fire(cdata: *mut cmd_run_shell_data) {
 
         let cmdlist = args_make_commands((*cdata).state, 0, null_mut(), &raw mut error);
         if cmdlist.is_null() {
-            if (*cdata).item.is_null() {
+            if item.is_null() {
                 *error = (*error).to_ascii_uppercase();
                 status_message_set!(c, -1, 1, false, "{}", _s(error));
             } else {
-                cmdq_error!((*cdata).item, "{}", _s(error));
+                cmdq_error!(item, "{}", _s(error));
             }
             free_(error);
         } else if item.is_null() {
@@ -245,8 +247,8 @@ unsafe fn cmd_run_shell_timer_fire(cdata: *mut cmd_run_shell_data) {
             cmd_list_free(cmdlist);
         }
 
-        if !(*cdata).item.is_null() {
-            cmdq_continue((*cdata).item);
+        if !item.is_null() {
+            cmdq_continue((*item).id);
         }
         cmd_run_shell_free(cdata.cast());
     }
@@ -256,7 +258,7 @@ pub unsafe fn cmd_run_shell_callback(job: JobId) {
     unsafe {
         let cdata = job_get_data(job) as *mut cmd_run_shell_data;
         let evb = job_get_input(job);
-        let item = (*cdata).item;
+        let item = waiter_item((*cdata).item);
         let cmd = (*cdata).cmd;
         let mut msg = null_mut();
         let mut retcode: i32;
@@ -310,7 +312,7 @@ pub unsafe fn cmd_run_shell_callback(job: JobId) {
             if !cmdq_get_client(item).is_null() && client_get_session(cmdq_get_client(item)).is_null() {
                 (*cmdq_get_client(item)).retval = retcode;
             }
-            cmdq_continue(item);
+            cmdq_continue((*item).id);
         }
     }
 }

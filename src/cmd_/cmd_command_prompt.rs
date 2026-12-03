@@ -34,7 +34,8 @@ struct cmd_command_prompt_prompt {
 
 #[derive(Default)]
 struct cmd_command_prompt_cdata<'a> {
-    item: *mut cmdq_item,
+    /// The waiting item (without -b), continued when the prompt closes.
+    item: Option<ItemId>,
     state: *mut args_command_state<'a>,
 
     flags: prompt_flags,
@@ -85,7 +86,7 @@ unsafe fn cmd_command_prompt_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_
 
         let mut cdata: Box<cmd_command_prompt_cdata> = Box::default();
         if wait {
-            cdata.item = item;
+            cdata.item = Some((*item).id);
         }
         if pane {
             cdata.wp = Some(PaneId((*wp).id));
@@ -231,7 +232,7 @@ unsafe fn cmd_command_prompt_callback(
     unsafe {
         let cdata = cdata.as_ptr();
         let mut error: *mut u8 = null_mut();
-        let item: *mut cmdq_item = (*cdata).item;
+        let item: *mut cmdq_item = waiter_item((*cdata).item);
         let done = kind == KeyResult::Close;
 
         'out: {
@@ -295,8 +296,8 @@ unsafe fn cmd_command_prompt_callback(
         }
         // out:
         if !item.is_null() {
-            (*cdata).item = null_mut();
-            cmdq_continue(item);
+            (*cdata).item = None;
+            cmdq_continue((*item).id);
         }
         0
     }

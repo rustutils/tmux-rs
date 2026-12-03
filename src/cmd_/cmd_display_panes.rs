@@ -30,7 +30,8 @@ pub static CMD_DISPLAY_PANES_ENTRY: cmd_entry = cmd_entry {
 };
 
 pub struct cmd_display_panes_data<'a> {
-    pub item: *mut cmdq_item,
+    /// The waiting item, continued when the overlay closes.
+    pub item: Option<ItemId>,
     pub state: *mut args_command_state<'a>,
 }
 
@@ -234,8 +235,8 @@ pub(crate) unsafe fn cmd_display_panes_draw(c: *mut client) {
 pub(crate) unsafe fn cmd_display_panes_free(cdata: *mut cmd_display_panes_data) {
     unsafe {
 
-        if !(*cdata).item.is_null() {
-            cmdq_continue((*cdata).item);
+        if let Some(id) = (*cdata).item {
+            cmdq_continue(id);
         }
         args_make_commands_free((*cdata).state);
         drop(Box::from_raw(cdata));
@@ -255,7 +256,7 @@ pub(crate) unsafe fn cmd_display_panes_key(
     event: *mut key_event,
 ) -> i32 {
     unsafe {
-        let item = (*cdata).item;
+        let item = waiter_item((*cdata).item);
         let w = winlink_window((*client_get_session(c)).curw_id());
 
         let index: u32;
@@ -326,7 +327,7 @@ unsafe fn cmd_display_panes_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
         };
 
         let cdata = Box::into_raw(Box::new(cmd_display_panes_data {
-            item: if wait { item } else { null_mut() },
+            item: if wait { Some((*item).id) } else { None },
             state: args_make_commands_prepare(self_, item, 0, c!("select-pane -t \"%%%\""), wait, false),
         }));
 

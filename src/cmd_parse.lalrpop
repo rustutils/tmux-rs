@@ -53,7 +53,7 @@ pub Expanded: Vec<u8> = {
         cmd_find_from_client(fs.as_mut_ptr(), c, cmd_find_flags::empty());
         fs.as_ptr()
       };
-      let ft = format_create(c, (*pi).item, FORMAT_NONE, flags);
+      let ft = format_create(c, waiter_item((*pi).item), FORMAT_NONE, flags);
       format_defaults(ft, c, NonNull::new((*fsp).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())), (*fsp).wl, NonNull::new((*fsp).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())));
 
       let value = format_expand(ft, arg1.as_ptr());

@@ -258,7 +258,7 @@ unsafe fn cmd_change_environ(item: *mut cmdq_item, session: Option<SessionId>, c
 
 /// A command waiting for a client file.
 struct FileWait {
-    item: *mut cmdq_item,
+    item: ItemId,
     then: FileThen,
 }
 
@@ -288,7 +288,7 @@ unsafe fn cmd_finish(item: *mut cmdq_item, result: CmdResult) -> cmd_retval {
             Ok(CmdFlow::Done) => cmd_retval::CMD_RETURN_NORMAL,
             Ok(CmdFlow::ReadFile { path, then }) => {
                 let path = file_path(path);
-                let wait = Box::into_raw(Box::new(FileWait { item, then }));
+                let wait = Box::into_raw(Box::new(FileWait { item: (*item).id, then }));
                 file_read(
                     cmdq_get_client(item),
                     path.as_ptr().cast(),
@@ -304,7 +304,7 @@ unsafe fn cmd_finish(item: *mut cmdq_item, result: CmdResult) -> cmd_retval {
                 then,
             }) => {
                 let path = file_path(path);
-                let wait = Box::into_raw(Box::new(FileWait { item, then }));
+                let wait = Box::into_raw(Box::new(FileWait { item: (*item).id, then }));
                 let flags = if append { O_APPEND } else { O_TRUNC };
                 file_write(
                     cmdq_get_client(item),
@@ -339,7 +339,11 @@ unsafe fn cmd_file_done(
         return;
     }
     unsafe {
-        let FileWait { item, then } = *Box::from_raw(data.cast::<FileWait>());
+        let FileWait { item: id, then } = *Box::from_raw(data.cast::<FileWait>());
+        let item = waiter_item(Some(id));
+        if item.is_null() {
+            return;
+        }
         let done = if error != 0 {
             let path = if path.is_null() {
                 String::new()
@@ -358,7 +362,7 @@ unsafe fn cmd_file_done(
         };
         let retval = cmd_run_converted(item, |ctx| then(ctx, done));
         if retval != cmd_retval::CMD_RETURN_WAIT {
-            cmdq_continue(item);
+            cmdq_continue(id);
         }
     }
 }

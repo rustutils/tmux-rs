@@ -719,7 +719,7 @@ pub unsafe fn args_make_commands_prepare<'a>(
         log_debug!("{}: {}", __func__, _s((*state).cmd));
 
         if wait {
-            (*state).pi.item = item;
+            (*state).pi.item = Some((*item).id);
         }
         let mut file = null();
         cmd_get_source(self_, &raw mut file, &(*state).pi.line);

@@ -33,10 +33,13 @@ pub static CMD_SOURCE_FILE_ENTRY: cmd_entry = cmd_entry {
 };
 
 pub struct cmd_source_file_data {
-    pub item: *mut cmdq_item,
+    /// The waiting item, continued when every file is read.
+    pub item: Option<ItemId>,
     pub flags: cmd_parse_input_flags,
 
-    pub after: *mut cmdq_item,
+    /// The item the next file's commands go after: the waiting item, then
+    /// the last command of the file before.
+    pub after: Option<ItemId>,
     pub retval: cmd_retval,
 
     pub current: u32,
@@ -60,8 +63,11 @@ unsafe fn cmd_source_file_complete(c: *mut client, cdata: *mut cmd_source_file_d
             {
                 (*c).retval = 1;
             }
-            let new_item = cmdq_get_callback!(cmd_source_file_complete_cb, null_mut());
-            cmdq_insert_after((*cdata).after, new_item);
+            let after = waiter_item((*cdata).after);
+            if !after.is_null() {
+                let new_item = cmdq_get_callback!(cmd_source_file_complete_cb, null_mut());
+                cmdq_insert_after(after, new_item);
+            }
         }
 
         for i in 0..(*cdata).nfiles {
@@ -82,7 +88,10 @@ unsafe fn cmd_source_file_done(
 ) {
     unsafe {
         let cdata = data as *mut cmd_source_file_data;
-        let item = (*cdata).item;
+        let item = waiter_item((*cdata).item);
+        if item.is_null() {
+            return;
+        }
         let bdata = EVBUFFER_DATA(buffer);
         let bsize = EVBUFFER_LENGTH(buffer);
         let mut new_item: *mut cmdq_item = null_mut();
@@ -99,7 +108,7 @@ unsafe fn cmd_source_file_done(
                 std::slice::from_raw_parts(bdata, bsize),
                 cstr_to_str(path),
                 c,
-                (*cdata).after,
+                waiter_item((*cdata).after),
                 target,
                 (*cdata).flags,
                 &raw mut new_item,
@@ -107,7 +116,7 @@ unsafe fn cmd_source_file_done(
             {
                 (*cdata).retval = cmd_retval::CMD_RETURN_ERROR;
             } else if !new_item.is_null() {
-                (*cdata).after = new_item;
+                (*cdata).after = Some((*new_item).id);
             }
         }
 
@@ -122,7 +131,7 @@ unsafe fn cmd_source_file_done(
             );
         } else {
             cmd_source_file_complete(c, cdata);
-            cmdq_continue(item);
+            cmdq_continue((*item).id);
         }
     }
 }
@@ -173,7 +182,7 @@ unsafe fn cmd_source_file_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
         let mut result;
 
         let cdata = xcalloc_::<cmd_source_file_data>(1).as_ptr();
-        (*cdata).item = item;
+        (*cdata).item = Some((*item).id);
 
         if args_has(args, 'q') {
             (*cdata).flags |= cmd_parse_input_flags::CMD_PARSE_QUIET;
@@ -238,7 +247,7 @@ unsafe fn cmd_source_file_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
         }
         free_(expanded);
 
-        (*cdata).after = item;
+        (*cdata).after = Some((*item).id);
         (*cdata).retval = retval;
 
         if (*cdata).nfiles != 0 {

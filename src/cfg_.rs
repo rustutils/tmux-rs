@@ -22,7 +22,11 @@ pub static CFG_FINISHED: AtomicBool = AtomicBool::new(false);
 
 static CFG_CAUSES: Mutex<Vec<CString>> = Mutex::new(Vec::new());
 
-static mut CFG_ITEM: *mut cmdq_item = null_mut();
+thread_local! {
+    /// The item that holds the first client's commands back until the
+    /// configuration is loaded, continued by cfg_done.
+    static CFG_ITEM: std::cell::Cell<Option<ItemId>> = const { std::cell::Cell::new(None) };
+}
 
 pub static CFG_QUIET: AtomicBool = AtomicBool::new(true);
 
@@ -45,8 +49,8 @@ unsafe fn cfg_done(_item: *mut cmdq_item, _data: *mut c_void) -> cmd_retval {
 
         cfg_show_causes(null_mut());
 
-        if !CFG_ITEM.is_null() {
-            cmdq_continue(CFG_ITEM);
+        if let Some(id) = CFG_ITEM.get() {
+            cmdq_continue(id);
         }
 
         crate::prompt_history::prompt_history_load();
@@ -69,7 +73,8 @@ pub unsafe fn start_cfg() {
         let c = clients_iter().next().unwrap_or(null_mut());
         CFG_CLIENT = client_to_id(c);
         if !c.is_null() {
-            CFG_ITEM = cmdq_append(c, cmdq_get_callback!(cfg_client_done, null_mut()));
+            let item = cmdq_append(c, cmdq_get_callback!(cfg_client_done, null_mut()));
+            CFG_ITEM.set(Some((*item).id));
         }
 
         let flags: cmd_parse_input_flags = if CFG_QUIET.load(atomic::Ordering::Relaxed) {
@@ -127,7 +132,7 @@ pub unsafe fn load_cfg(
         pi.flags = flags.into();
         pi.file = Some(path);
         pi.line = AtomicU32::new(1);
-        pi.item = item;
+        pi.item = if item.is_null() { None } else { Some((*item).id) };
         pi.c = client_to_id(c);
 
         let pr = cmd_parse_from_file(&mut f, Some(&pi));
@@ -188,7 +193,7 @@ pub unsafe fn load_cfg_from_buffer(
         pi.flags = flags.into();
         pi.file = Some(path);
         pi.line = AtomicU32::new(1);
-        pi.item = item;
+        pi.item = if item.is_null() { None } else { Some((*item).id) };
         pi.c = client_to_id(c);
 
         let cmdlist = match cmd_parse_from_buffer(buf, Some(&pi)) {

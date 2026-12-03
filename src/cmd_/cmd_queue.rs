@@ -41,9 +41,10 @@ pub enum cmdq_type {
 
 /// A queue item's ID. Items live in the item registry (`ITEMS`) and
 /// everything that keeps one in mind past a call holds its ID. IDs are
-/// never reused, so a stale ID finds nothing.
+/// never reused, so a stale ID finds nothing. Never zero, so a zeroed
+/// `Option<ItemId>` (in structs that are still allocated zeroed) is None.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
-pub struct ItemId(u64);
+pub struct ItemId(std::num::NonZeroU64);
 
 impl std::fmt::Display for ItemId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -151,8 +152,9 @@ pub struct NewItems(Vec<ItemId>);
 /// A new item with the fields every item starts with and a new ID. Its
 /// name for the logs has the ID, as C's has the address.
 fn item_new(name: &str, type_: cmdq_type, state: *mut cmdq_state) -> cmdq_item {
-    let id = ItemId(NEXT_ITEM.get());
-    NEXT_ITEM.set(id.0 + 1);
+    let next = NEXT_ITEM.get();
+    NEXT_ITEM.set(next + 1);
+    let id = ItemId(std::num::NonZeroU64::new(next).expect("item IDs start at 1"));
     cmdq_item {
         id,
         name: format_nul!("[{}/{}]", name, id),
@@ -515,10 +517,31 @@ pub unsafe fn cmdq_insert_hook_(
     }
 }
 
-pub unsafe fn cmdq_continue(item: *mut cmdq_item) {
-    unsafe {
-        (*item).flags &= !CMDQ_WAITING;
+/// Lets a waiting item go on: the queue runs it next time round. A stale
+/// ID does nothing.
+pub fn cmdq_continue(id: ItemId) {
+    let found = ITEMS.with_borrow_mut(|items| {
+        items.get_mut(&id).map(|item| item.flags &= !CMDQ_WAITING).is_some()
+    });
+    if !found {
+        log_debug!("cmdq_continue: item {} is gone", id);
     }
+}
+
+/// The item a waiter kept, or null when it kept none. A waiting item
+/// stays in its queue until its waiter continues it, so an ID that finds
+/// nothing is a fault: it is logged (and stops debug builds), and the
+/// waiter goes on as if it had kept no item.
+pub fn waiter_item(id: Option<ItemId>) -> *mut cmdq_item {
+    let Some(id) = id else {
+        return null_mut();
+    };
+    let item = item_from_id(id);
+    debug_assert!(item.is_some(), "waiting item {id} is gone");
+    item.unwrap_or_else(|| {
+        log_debug!("waiter_item: item {} is gone", id);
+        null_mut()
+    })
 }
 
 /// Takes an item out of its queue and the registry and frees it.
@@ -1034,5 +1057,70 @@ pub unsafe fn cmdq_error_(item: *mut cmdq_item, args: std::fmt::Arguments) {
         }
 
         free_(msg);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn nothing(_item: *mut cmdq_item, _data: *mut c_void) -> cmd_retval {
+        cmd_retval::CMD_RETURN_NORMAL
+    }
+
+    /// A callback item that is in the registry but in no queue.
+    fn new_item() -> ItemId {
+        // SAFETY: the callback ignores its data.
+        let items = unsafe { cmdq_get_callback1("nothing", Some(nothing), null_mut()) };
+        assert_eq!(items.0.len(), 1);
+        items.0[0]
+    }
+
+    /// Removes an item made by `new_item`.
+    fn remove(id: ItemId) {
+        let item = item_from_id(id).expect("the item is there");
+        // SAFETY: the item is in no queue and nothing else uses it.
+        unsafe { cmdq_remove(item) };
+    }
+
+    fn flags(id: ItemId) -> i32 {
+        ITEMS.with_borrow(|items| items[&id].flags)
+    }
+
+    #[test]
+    fn ids_are_not_reused() {
+        let a = new_item();
+        let b = new_item();
+        assert!(b > a);
+        remove(a);
+        remove(b);
+        assert!(new_item() > b);
+    }
+
+    #[test]
+    fn continue_lets_a_waiting_item_go_on() {
+        let id = new_item();
+        ITEMS.with_borrow_mut(|items| items.get_mut(&id).unwrap().flags |= CMDQ_WAITING | CMDQ_FIRED);
+        cmdq_continue(id);
+        assert_eq!(flags(id), CMDQ_FIRED);
+        remove(id);
+    }
+
+    #[test]
+    fn a_stale_id_finds_nothing() {
+        let id = new_item();
+        remove(id);
+        assert!(item_from_id(id).is_none());
+        cmdq_continue(id);
+        assert!(waiter_item(None).is_null());
+    }
+
+    #[test]
+    #[should_panic(expected = "is gone")]
+    #[cfg(debug_assertions)]
+    fn a_waiter_with_a_stale_id_stops_debug_builds() {
+        let id = new_item();
+        remove(id);
+        waiter_item(Some(id));
     }
 }

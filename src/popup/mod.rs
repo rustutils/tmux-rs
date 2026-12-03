@@ -38,7 +38,9 @@ pub type popup_finish_edit_cb = Option<unsafe fn(_: *mut u8, _: usize, _: *mut c
 
 pub struct popup_data {
     pub c: ClientId,
-    pub item: *mut cmdq_item,
+    /// The waiting item of display-popup -E, continued when the popup
+    /// closes.
+    pub item: Option<ItemId>,
     pub flags: popup_flag,
     pub title: *mut u8,
 
@@ -280,7 +282,7 @@ pub unsafe fn popup_draw_cb(c: *mut client, pd: *mut popup_data) {
 /// `pd` must be a valid popup, which is gone afterwards.
 pub unsafe fn popup_free_cb(pd: *mut popup_data) {
     unsafe {
-        let item = (*pd).item;
+        let item = waiter_item((*pd).item);
 
         if let Some(cb) = (*pd).cb {
             cb((*pd).status, (*pd).arg);
@@ -291,7 +293,7 @@ pub unsafe fn popup_free_cb(pd: *mut popup_data) {
             if !client.is_null() && client_get_session(client).is_null() {
                 (*client).retval = (*pd).status;
             }
-            cmdq_continue(item);
+            cmdq_continue((*item).id);
         }
         popup_free(pd);
     }
@@ -634,7 +636,7 @@ pub unsafe fn popup_display(
         }
 
         let pd = xcalloc1::<popup_data>() as *mut popup_data;
-        (*pd).item = item;
+        (*pd).item = if item.is_null() { None } else { Some((*item).id) };
         (*pd).flags = flags;
         if !title.is_null() {
             (*pd).title = xstrdup(title).as_ptr();

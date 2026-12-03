@@ -130,7 +130,8 @@ pub unsafe fn window_ref(id: WindowId) -> Option<&'static window> {
 
 #[derive(Copy, Clone)]
 pub struct window_pane_input_data {
-    item: *mut cmdq_item,
+    /// The waiting item, continued when the input ends.
+    item: ItemId,
     wp: u32,
     file: *mut client_file,
 }
@@ -2516,7 +2517,7 @@ pub unsafe fn window_pane_start_input(
         }
 
         let cdata = Box::leak(Box::new(window_pane_input_data {
-            item,
+            item: (*item).id,
             wp: (*wp).id,
             file: null_mut(),
         })) as *mut window_pane_input_data;

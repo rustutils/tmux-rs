@@ -163,7 +163,8 @@ pub unsafe fn cmd_parse_get_error(file: Option<&str>, line: u32, error: &str) ->
 }
 
 pub unsafe fn cmd_parse_print_commands(pi: &cmd_parse_input, cmdlist: &cmd_list) {
-    if pi.item.is_null()
+    let item = waiter_item(pi.item);
+    if item.is_null()
         || !pi
             .flags
             .intersects(cmd_parse_input_flags::CMD_PARSE_VERBOSE)
@@ -175,7 +176,7 @@ pub unsafe fn cmd_parse_print_commands(pi: &cmd_parse_input, cmdlist: &cmd_list)
         let s = cmd_list_print(cmdlist, 0);
         if let Some(file) = pi.file {
             cmdq_print!(
-                pi.item,
+                item,
                 "{}:{}: {}",
                 file,
                 pi.line.load(atomic::Ordering::SeqCst),
@@ -183,7 +184,7 @@ pub unsafe fn cmd_parse_print_commands(pi: &cmd_parse_input, cmdlist: &cmd_list)
             );
         } else {
             cmdq_print!(
-                pi.item,
+                item,
                 "{}: {}",
                 pi.line.load(atomic::Ordering::SeqCst),
                 _s(s)
