@@ -232,7 +232,7 @@ pub unsafe fn key_string_search_table(string: *const u8) -> key_code {
         }
 
         let mut user = 0u32;
-        if sscanf(string.cast(), c"User%u".as_ptr(), &raw mut user) == 1 && user < KEYC_NUSER as u32
+        if sscanf(string.cast(), c"User%u".as_ptr(), &raw mut user) == 1 && user <= KEYC_NUSER as u32
         {
             return KEYC_USER + user as u64;
         }
@@ -432,7 +432,11 @@ pub fn key_string_lookup_key(mut key: key_code, with_flags: i32) -> String {
             break 'out;
         }
         if (KEYC_USER..KEYC_USER_END).contains(&key) {
-            out.push_str(&format!("User{}", (key - KEYC_USER) as u8));
+            // 3.8 writes the name into eight bytes with the NUL, so
+            // User1000 comes out as User100 (an upstream-report issue).
+            let mut name = format!("User{}", key - KEYC_USER);
+            name.truncate(7);
+            out.push_str(&name);
             break 'out;
         }
 
@@ -495,6 +499,9 @@ mod tests {
     fn lookup_single_ascii_chars() {
         unsafe {
             assert_eq!(key_string_lookup_string(c"a".as_ptr().cast()), b'a' as key_code);
+            // User keys go up to User1000, as in 3.8.
+            assert_eq!(key_string_lookup_string(c"User1000".as_ptr().cast()), KEYC_USER + 1000);
+            assert_eq!(key_string_lookup_string(c"User1001".as_ptr().cast()), KEYC_UNKNOWN);
             assert_eq!(key_string_lookup_string(c"z".as_ptr().cast()), b'z' as key_code);
             assert_eq!(key_string_lookup_string(c"0".as_ptr().cast()), b'0' as key_code);
         }
@@ -737,6 +744,9 @@ mod tests {
     #[test]
     fn lookup_key_other_forms() {
         assert_eq!(key_string_lookup_key(KEYC_USER + 3, 0), "User3");
+        assert_eq!(key_string_lookup_key(KEYC_USER + 300, 0), "User300");
+        // Cut to seven characters, as 3.8's buffer cuts it.
+        assert_eq!(key_string_lookup_key(KEYC_USER + 1000, 0), "User100");
         assert_eq!(key_string_lookup_key(127, 0), "C-?");
         // Keys above 0x7f are Unicode code points, as in C.
         assert_eq!(key_string_lookup_key(200, 0), "\u{c8}");

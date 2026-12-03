@@ -328,7 +328,9 @@ const KEYC_UNKNOWN: c_ulonglong = 0x000fe000000000;
 // signed int, so these are based in the highest Unicode PUA.
 const KEYC_BASE: c_ulonglong = 0x0000000010e000;
 const KEYC_USER: c_ulonglong = 0x0000000010f000;
-const KEYC_USER_END: c_ulonglong = KEYC_USER + KEYC_NUSER;
+/// One past the last user key. 3.8 takes User0 to User1000 (one more
+/// than `KEYC_NUSER`, its check is `<=`), so this does too.
+const KEYC_USER_END: c_ulonglong = KEYC_USER + KEYC_NUSER + 1;
 
 // Key modifier bits
 const KEYC_META: c_ulonglong = 0x00100000000000;
