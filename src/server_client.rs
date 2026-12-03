@@ -359,12 +359,14 @@ pub unsafe fn server_client_set_session(c: *mut client, s: *mut session) {
             window_update_focus(winlink_window((*old).curw_id()));
         }
         if !s.is_null() {
+            // The latest client first, so window-size latest sizes the
+            // window for it (also when only the session of a group changes).
+            (*winlink_window((*s).curw_id())).latest = client_to_id(c);
             recalculate_sizes();
             window_update_focus(winlink_window((*s).curw_id()));
             session_update_activity(s, null_mut());
             libc::gettimeofday(&raw mut (*s).last_attached_time, null_mut());
             winlink_remove_flags((*s).curw_id().expect("current window"), WINLINK_ALERTFLAGS);
-            (*winlink_window((*s).curw_id())).latest = client_to_id(c);
             alerts_check_session(&*s);
             tty_update_client_offset(c);
             status_timer_start(NonNull::new_unchecked(c));

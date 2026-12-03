@@ -321,3 +321,75 @@ fn new_window_current_path_is_set_at_once() {
         );
     }
 }
+
+/// window-size latest: a client that switches to another session of
+/// the same group becomes the window's latest client before the sizes
+/// are worked out again (3.8), so the window takes its size.
+#[test]
+fn window_size_latest_in_a_session_group_like_3_8() {
+    use harness::PtyClient;
+    let t = Duration::from_secs(5);
+    let pause = |ms| std::thread::sleep(Duration::from_millis(ms));
+    let outcome = |bin: &std::path::Path| {
+        let mut h = TmuxTestHarness::with_bin(bin);
+        h.new_session()
+            .args(["-d", "-s", "a", "-x", "80", "-y", "24", "sleep 1000"])
+            .run()
+            .assert_success();
+        h.wait_ready(t);
+        for args in [
+            &["new-session", "-d", "-s", "b", "-t", "a"][..],
+            &["set", "-g", "window-size", "latest"],
+        ] {
+            h.cmd().args(args).run().assert_success();
+        }
+        let size = |h: &TmuxTestHarness| h.query("#{window_width}x#{window_height}");
+        let (_big, _) = PtyClient::spawn_bin(
+            &h,
+            bin,
+            &["attach", "-t", "a"],
+            100,
+            30,
+            &[("TERM", "screen")],
+        );
+        pause(500);
+        let (_small, _) = PtyClient::spawn_bin(
+            &h,
+            bin,
+            &["attach", "-t", "b"],
+            60,
+            20,
+            &[("TERM", "screen")],
+        );
+        pause(500);
+        let mut seen = vec![size(&h)];
+        let names = h
+            .cmd()
+            .args(["list-clients", "-F", "#{client_width} #{client_name}"])
+            .run()
+            .stdout_lines();
+        let big = names
+            .iter()
+            .find_map(|l| l.strip_prefix("100 "))
+            .expect("the big client")
+            .to_string();
+        let small = names
+            .iter()
+            .find_map(|l| l.strip_prefix("60 "))
+            .expect("the small client")
+            .to_string();
+        for (client, target) in [(&big, "b"), (&small, "a"), (&big, "a")] {
+            h.cmd()
+                .args(["switch-client", "-c", client, "-t", target])
+                .run()
+                .assert_success();
+            seen.push(size(&h));
+            pause(300);
+        }
+        h.kill_server();
+        seen
+    };
+    let want = outcome(std::path::Path::new("/usr/bin/tmux"));
+    assert_eq!(outcome(&harness::server_bin()), want);
+    assert_eq!(want, ["60x19", "100x29", "60x19", "100x29"]);
+}
