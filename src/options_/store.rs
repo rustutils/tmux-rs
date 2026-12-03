@@ -23,9 +23,11 @@
 //! name. Numeric keys sort first, by number, then names by bytes.
 //!
 //! Trees are linked to a parent (a session's tree to the global session
-//! options and so on). The store does not follow the link: lookups that
-//! inherit take the chain of trees ([`chain_get`]) and setting a value
-//! from a string takes the parents ([`Options::set_from_string`]).
+//! options and so on). The store does not follow the link: a lookup
+//! that inherits asks each tree in turn ([`Options::get`] with an
+//! [`OptionKey`], found once from the name by the [`OptionTable`]), and
+//! setting a value from a string takes the parents
+//! ([`Options::set_from_string`]).
 //!
 //! Some of what an option needs is not converted yet: parsing command
 //! lists, keys, colours and styles, and checking shells and patterns.
@@ -358,12 +360,92 @@ pub fn match_option_name(
         .ok_or(MatchError::Invalid)
 }
 
-/// The table entry with exactly this name.
-pub fn search_table(
-    table: &'static [OptionTableEntry],
-    name: &str,
-) -> Option<&'static OptionTableEntry> {
-    table.iter().find(|oe| oe.name == name)
+/// An option's place in its table. Found once by name
+/// ([`OptionTable::id`]), it reaches the option in any tree without
+/// comparing names.
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub struct OptionId(u16);
+
+impl OptionId {
+    fn index(self) -> usize {
+        usize::from(self.0)
+    }
+}
+
+/// FNV-1a, for the short option names: much cheaper than the default
+/// hasher, and the names are our own, not chosen by an attacker.
+#[derive(Default)]
+struct NameHasher(u64);
+
+impl std::hash::Hasher for NameHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        let mut h = if self.0 == 0 { 0xcbf2_9ce4_8422_2325 } else { self.0 };
+        for &b in bytes {
+            h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+        }
+        self.0 = h;
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+/// A table of options with a map from name to ID. Made once for a table
+/// and shared by every tree of it.
+pub struct OptionTable {
+    entries: &'static [OptionTableEntry],
+    by_name: std::collections::HashMap<
+        &'static str,
+        OptionId,
+        std::hash::BuildHasherDefault<NameHasher>,
+    >,
+}
+
+impl OptionTable {
+    pub fn new(entries: &'static [OptionTableEntry]) -> Self {
+        let mut by_name = std::collections::HashMap::default();
+        for (i, oe) in entries.iter().enumerate() {
+            let id = OptionId(u16::try_from(i).expect("an option table has fewer than 65536 entries"));
+            let old = by_name.insert(oe.name, id);
+            debug_assert!(old.is_none(), "option names are unique");
+        }
+        Self { entries, by_name }
+    }
+
+    /// The ID of a table option by its name or an old name.
+    pub fn id(&self, name: &str) -> Option<OptionId> {
+        match self.by_name.get(name) {
+            Some(&id) => Some(id),
+            None => self.by_name.get(options_map_name(name)).copied(),
+        }
+    }
+
+    /// The table entry of an ID.
+    pub fn entry(&self, id: OptionId) -> &'static OptionTableEntry {
+        &self.entries[id.index()]
+    }
+
+    /// The table entry with this name or old name.
+    pub fn search(&self, name: &str) -> Option<&'static OptionTableEntry> {
+        self.id(name).map(|id| self.entry(id))
+    }
+
+    /// Where an option of this name is kept in a tree.
+    pub fn key<'a>(&self, name: &'a str) -> OptionKey<'a> {
+        match self.id(name) {
+            Some(id) => OptionKey::Table(id),
+            None => OptionKey::User(name),
+        }
+    }
+}
+
+/// Where an entry is kept in a tree: a table option by its ID, any other
+/// option (a user option, @name) by its name.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum OptionKey<'a> {
+    Table(OptionId),
+    User(&'a str),
 }
 
 /// A value: a string, a number (numbers, keys, colours, flags and
@@ -688,78 +770,121 @@ impl<X: OptionsExt> OptionEntry<X> {
 
 /// An option tree.
 ///
-/// Entries are boxed, so the address of an entry stays the same while
-/// other entries are added or removed. The adapter relies on that.
+/// Table options are kept by their ID, so a lookup by ID compares no
+/// names, and other options (user options) by name. Entries are boxed,
+/// so the address of an entry stays the same while other entries are
+/// added or removed. The adapter relies on that.
 pub struct Options<X: OptionsExt> {
-    table: &'static [OptionTableEntry],
+    table: &'static OptionTable,
     owner: X::Owner,
-    entries: BTreeMap<String, Box<OptionEntry<X>>>,
+    /// Table options by ID, empty until the first is set.
+    by_id: Vec<Option<Box<OptionEntry<X>>>>,
+    /// Options that are not in the table, by name.
+    user: BTreeMap<String, Box<OptionEntry<X>>>,
 }
 
 impl<X: OptionsExt> Options<X> {
     /// An empty tree whose options are described by `table`. Its entries
     /// are tagged with `owner`.
-    pub fn new(table: &'static [OptionTableEntry], owner: X::Owner) -> Self {
+    pub fn new(table: &'static OptionTable, owner: X::Owner) -> Self {
         Self {
             table,
             owner,
-            entries: BTreeMap::new(),
+            by_id: Vec::new(),
+            user: BTreeMap::new(),
         }
     }
 
     /// Changes the tag of the tree and its entries.
     pub fn set_owner(&mut self, owner: X::Owner) {
         self.owner = owner;
-        for e in self.entries.values_mut() {
+        for e in self.all_mut() {
             e.owner = owner;
         }
     }
 
-    /// The name an entry is stored under: the name, or its new name.
-    fn key_of(&self, name: &str) -> Option<String> {
-        if self.entries.contains_key(name) {
-            return Some(name.to_string());
+    /// Every entry in no particular order.
+    fn all_mut(&mut self) -> impl Iterator<Item = &mut OptionEntry<X>> {
+        self.by_id
+            .iter_mut()
+            .filter_map(|e| e.as_deref_mut())
+            .chain(self.user.values_mut().map(|e| &mut **e))
+    }
+
+    /// The entry kept under `key` in this tree, not looking at parents.
+    pub fn get(&self, key: OptionKey<'_>) -> Option<&OptionEntry<X>> {
+        match key {
+            OptionKey::Table(id) => self.by_id.get(id.index()).and_then(Option::as_deref),
+            OptionKey::User(name) => self.user.get(name).map(|e| &**e),
         }
-        let mapped = options_map_name(name);
-        self.entries
-            .contains_key(mapped)
-            .then(|| mapped.to_string())
+    }
+
+    /// The entry kept under `key` in this tree, to change it.
+    pub fn get_mut(&mut self, key: OptionKey<'_>) -> Option<&mut OptionEntry<X>> {
+        match key {
+            OptionKey::Table(id) => self
+                .by_id
+                .get_mut(id.index())
+                .and_then(Option::as_deref_mut),
+            OptionKey::User(name) => self.user.get_mut(name).map(|e| &mut **e),
+        }
     }
 
     /// The entry in this tree, not looking at parents.
     pub fn get_only(&self, name: &str) -> Option<&OptionEntry<X>> {
-        self.entries
-            .get(name)
-            .or_else(|| self.entries.get(options_map_name(name)))
-            .map(|e| &**e)
+        self.get(self.table.key(name))
     }
 
     pub fn get_only_mut(&mut self, name: &str) -> Option<&mut OptionEntry<X>> {
-        let key = self.key_of(name)?;
-        self.entries.get_mut(&key).map(|e| &mut **e)
+        self.get_mut(self.table.key(name))
     }
 
     /// Every entry, in name order.
     #[cfg(test)]
     pub fn entries(&self) -> impl Iterator<Item = &OptionEntry<X>> {
-        self.entries.values().map(|e| &**e)
+        let mut all: Vec<&OptionEntry<X>> = self
+            .by_id
+            .iter()
+            .filter_map(|e| e.as_deref())
+            .chain(self.user.values().map(|e| &**e))
+            .collect();
+        all.sort_by(|a, b| a.name().cmp(b.name()));
+        all.into_iter()
     }
 
+    /// Every entry, in name order.
     pub fn entries_mut(&mut self) -> impl Iterator<Item = &mut OptionEntry<X>> {
-        self.entries.values_mut().map(|e| &mut **e)
+        let mut all: Vec<&mut OptionEntry<X>> = self.all_mut().collect();
+        all.sort_by(|a, b| a.name().cmp(b.name()));
+        all.into_iter()
     }
 
     /// Adds an entry, replacing one with the same name.
     fn add(&mut self, name: &str) -> &mut OptionEntry<X> {
-        self.remove(name);
         let entry = Box::new(OptionEntry::new(name, self.owner));
-        self.entries.entry(name.to_string()).or_insert(entry)
+        match self.table.key(name) {
+            OptionKey::Table(id) => {
+                if self.by_id.len() <= id.index() {
+                    self.by_id.resize_with(self.table.entries.len(), || None);
+                }
+                self.by_id[id.index()].insert(entry)
+            }
+            OptionKey::User(name) => {
+                self.user.remove(name);
+                self.user.entry(name.to_string()).or_insert(entry)
+            }
+        }
     }
 
     /// Removes an entry.
     pub fn remove(&mut self, name: &str) {
-        if let Some(key) = self.key_of(name) {
-            self.entries.remove(&key);
+        match self.table.key(name) {
+            OptionKey::Table(id) => {
+                if let Some(e) = self.by_id.get_mut(id.index()) {
+                    *e = None;
+                }
+            }
+            OptionKey::User(name) => _ = self.user.remove(name),
         }
     }
 
@@ -808,9 +933,8 @@ impl<X: OptionsExt> Options<X> {
     /// The table entry for a table option that is not in this tree yet.
     /// Panics for an unknown name, as C's `options_parent_table_entry`.
     fn table_entry(&self, name: &str) -> &'static OptionTableEntry {
-        let name = options_map_name(name);
-        let Some(oe) = search_table(self.table, name) else {
-            panic!("{name} not in parent options");
+        let Some(oe) = self.table.search(name) else {
+            panic!("{} not in parent options", options_map_name(name));
         };
         oe
     }
@@ -1020,15 +1144,6 @@ impl<X: OptionsExt> Options<X> {
     }
 }
 
-/// The entry for `name` in the first tree of `chain` that has it. The
-/// chain is a tree followed by its parents, nearest first.
-pub fn chain_get<'a, X: OptionsExt>(
-    chain: &[&'a Options<X>],
-    name: &str,
-) -> Option<&'a OptionEntry<X>> {
-    chain.iter().find_map(|oo| oo.get_only(name))
-}
-
 /// The checks a table string option's value must pass, in C's order.
 fn check_string<X: OptionsExt>(
     oe: Option<&'static OptionTableEntry>,
@@ -1204,8 +1319,15 @@ mod tests {
         },
     ];
 
+    /// The test table with its index.
+    fn table() -> &'static OptionTable {
+        static INDEX: std::sync::LazyLock<OptionTable> =
+            std::sync::LazyLock::new(|| OptionTable::new(&TABLE));
+        &INDEX
+    }
+
     fn tree() -> Options<T> {
-        let mut oo = Options::new(&TABLE, 1);
+        let mut oo = Options::new(table(), 1);
         for oe in &TABLE {
             oo.set_default(oe);
         }
@@ -1284,9 +1406,9 @@ mod tests {
 
     #[test]
     fn search_is_exact() {
-        assert_eq!(search_table(&TABLE, "bell").unwrap().name, "bell");
-        assert!(search_table(&TABLE, "bel").is_none());
-        assert!(search_table(&TABLE, "pane-colors").is_none());
+        assert_eq!(table().search("bell").unwrap().name, "bell");
+        assert!(table().search("bel").is_none());
+        assert_eq!(table().search("pane-colors").unwrap().name, "pane-colours");
     }
 
     #[test]
@@ -1311,14 +1433,33 @@ mod tests {
 
     #[test]
     fn get_falls_through_the_chain() {
+        fn chain_get<'a>(chain: &[&'a Options<T>], key: OptionKey<'_>) -> Option<&'a OptionEntry<T>> {
+            chain.iter().find_map(|oo| oo.get(key))
+        }
         let global = tree();
-        let mut local = Options::<T>::new(&TABLE, 2);
-        assert!(local.get_only("base-index").is_none());
-        let found = chain_get(&[&local, &global], "base-index").unwrap();
+        let mut local = Options::<T>::new(table(), 2);
+        let key = table().key("base-index");
+        assert!(matches!(key, OptionKey::Table(_)));
+        assert!(local.get(key).is_none());
+        let found = chain_get(&[&local, &global], key).unwrap();
         assert_eq!(found.owner(), 1);
         local.set_number("base-index", 5);
-        let found = chain_get(&[&local, &global], "base-index").unwrap();
+        let found = chain_get(&[&local, &global], key).unwrap();
         assert_eq!((found.owner(), found.number()), (2, Some(5)));
+    }
+
+    #[test]
+    fn user_options_are_kept_by_name() {
+        let mut oo = tree();
+        assert_eq!(table().key("@mine"), OptionKey::User("@mine"));
+        oo.set_string("@mine", b"x", false);
+        assert!(oo.get(OptionKey::User("@mine")).is_some());
+        oo.remove("@mine");
+        assert!(oo.get_only("@mine").is_none());
+        // A removed table option is gone, the others stay.
+        oo.remove("base-index");
+        assert!(oo.get_only("base-index").is_none());
+        assert!(oo.get_only("bell").is_some());
     }
 
     #[test]
@@ -1353,7 +1494,7 @@ mod tests {
 
     #[test]
     fn set_string_adds_missing_option_with_default_first() {
-        let mut local = Options::<T>::new(&TABLE, 2);
+        let mut local = Options::<T>::new(table(), 2);
         // Appending to an option missing from this tree does not append.
         local.set_string("status", b"x", true);
         assert_eq!(local.get_only("status").unwrap().string().unwrap(), c"x");
@@ -1420,7 +1561,7 @@ mod tests {
     #[test]
     fn toggling_uses_the_inherited_value() {
         let global = tree();
-        let mut local = Options::<T>::new(&TABLE, 2);
+        let mut local = Options::<T>::new(table(), 2);
         local
             .set_from_string(&[&global], Some(&TABLE[4]), "flag", None, false)
             .unwrap();
@@ -1467,7 +1608,7 @@ mod tests {
     #[test]
     fn failed_string_check_restores_the_inherited_value() {
         let global = tree();
-        let mut local = Options::<T>::new(&TABLE, 2);
+        let mut local = Options::<T>::new(table(), 2);
         let err = local
             .set_from_string(&[&global], Some(&TABLE[11]), "status-style", Some(b"bad"), false)
             .unwrap_err();

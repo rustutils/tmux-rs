@@ -31,9 +31,14 @@ pub mod store;
 
 pub use self::changes::options_push_changes;
 pub use self::store::{
-    ArrayKey, MatchError, OptionEntry, OptionTableEntry, Options, OptionsError,
-    OptionsExt, Value,
+    ArrayKey, MatchError, OptionEntry, OptionKey, OptionTable, OptionTableEntry,
+    Options, OptionsError, OptionsExt, Value,
 };
+
+/// The option table with its names in order, shared by every tree.
+pub static OPTION_TABLE: std::sync::LazyLock<OptionTable> =
+    std::sync::LazyLock::new(|| OptionTable::new(&OPTIONS_TABLE));
+
 
 use crate::libc::fnmatch;
 use crate::*;
@@ -144,7 +149,7 @@ unsafe fn options_chain<'a>(mut oo: *const options) -> Vec<&'a Options<COptions>
 /// A new empty tree with a parent, or null for a global tree.
 pub unsafe fn options_create(parent: *mut options) -> *mut options {
     let oo = Box::into_raw(Box::new(options {
-        store: Options::new(&OPTIONS_TABLE, null_mut()),
+        store: Options::new(&OPTION_TABLE, null_mut()),
         parent,
     }));
     // SAFETY: oo was just allocated.
@@ -189,10 +194,10 @@ pub unsafe fn options_get_only(oo: *mut options, name: &str) -> *mut options_ent
 /// The entry in this tree or the nearest parent. Null if missing.
 pub unsafe fn options_get(oo: &mut options, name: &str) -> *mut options_entry {
     let mut tree: *mut options = oo;
+    let key = OPTION_TABLE.key(name);
     unsafe {
         while !tree.is_null() {
-            let o = options_get_only(tree, name);
-            if !o.is_null() {
+            if let Some(o) = (*tree).store.get_mut(key) {
                 return o;
             }
             tree = (*tree).parent;
@@ -201,9 +206,23 @@ pub unsafe fn options_get(oo: &mut options, name: &str) -> *mut options_entry {
     }
 }
 
-unsafe fn options_get_const<'a>(oo: *const options, name: &str) -> Option<&'a options_entry> {
-    unsafe { store::chain_get(&options_chain(oo), name) }
+/// The entry kept under `key` in the tree or the nearest parent.
+///
+/// # Safety
+/// `oo` and its parents must be valid, and the entry must not be used
+/// after its tree changes.
+unsafe fn options_get_key<'a>(mut oo: *const options, key: OptionKey<'_>) -> Option<&'a options_entry> {
+    unsafe {
+        while !oo.is_null() {
+            if let Some(o) = (*oo).store.get(key) {
+                return Some(o);
+            }
+            oo = (*oo).parent;
+        }
+        None
+    }
 }
+
 
 /// Adds an option with no value, replacing one with the same name.
 pub unsafe fn options_empty(oo: *mut options, oe: *const options_table_entry) -> *mut options_entry {
@@ -349,7 +368,7 @@ pub unsafe fn options_parse_get(
 
 /// The table entry with exactly this name.
 pub fn options_search(name: &str) -> Option<&'static OptionTableEntry> {
-    store::search_table(&OPTIONS_TABLE, name)
+    OPTION_TABLE.search(name).filter(|oe| oe.name == name)
 }
 
 /// The full name and array key an option name refers to, allowing
@@ -366,7 +385,7 @@ pub unsafe fn options_get_string(oo: *mut options, name: &str) -> *const u8 {
 
 pub unsafe fn options_get_string_(oo: *const options, name: &str) -> *const u8 {
     unsafe {
-        let Some(o) = options_get_const(oo, name) else {
+        let Some(o) = options_get_key(oo, OPTION_TABLE.key(name)) else {
             fatalx_!("missing option {name}");
         };
         if !o.is_string() {
@@ -394,7 +413,7 @@ pub fn global_option_number(name: &str) -> i64 {
 
 pub unsafe fn options_get_number_(oo: *const options, name: &str) -> i64 {
     unsafe {
-        let Some(o) = options_get_const(oo, name) else {
+        let Some(o) = options_get_key(oo, OPTION_TABLE.key(name)) else {
             fatalx_!("missing option {name}");
         };
         match o.number() {
@@ -411,7 +430,7 @@ pub unsafe fn options_get_number_(oo: *const options, name: &str) -> i64 {
 /// `oo` must be a valid options tree.
 pub unsafe fn options_get_command(oo: *const options, name: &str) -> CmdList {
     unsafe {
-        let Some(o) = options_get_const(oo, name) else {
+        let Some(o) = options_get_key(oo, OPTION_TABLE.key(name)) else {
             fatalx_!("missing option {name}");
         };
         match o.value().and_then(|v| v.as_command()) {
@@ -426,7 +445,7 @@ pub unsafe fn options_get_command(oo: *const options, name: &str) -> CmdList {
 #[track_caller]
 pub unsafe fn options_get_number___<T: TryFrom<i64>>(oo: &options, name: &str) -> T {
     unsafe {
-        let Some(o) = options_get_const(oo, name) else {
+        let Some(o) = options_get_key(oo, OPTION_TABLE.key(name)) else {
             panic!("missing option {name}");
         };
         let Some(n) = o.number().filter(|_| o.is_number()) else {
