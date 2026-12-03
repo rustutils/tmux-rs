@@ -383,8 +383,11 @@ pub unsafe fn server_destroy_pane(wp: *mut window_pane, notify: i32) {
         'out: {
             match remain_on_exit {
                 0 => (),
-                1 | 2 => {
-                    if remain_on_exit == 2
+                // on and key always stay, failed and failed-key after a
+                // failure. key and failed-key close at a key
+                // (server_client_handle_dead_key).
+                1..=4 => {
+                    if (remain_on_exit == 2 || remain_on_exit == 4)
                         && WIFEXITED((*wp).status)
                         && WEXITSTATUS((*wp).status) == 0
                     {

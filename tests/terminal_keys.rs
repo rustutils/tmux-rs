@@ -1175,3 +1175,34 @@ fn an_option_set_by_a_binding_holds_for_the_next_key_like_3_8() {
     );
     assert_eq!(got.pane, "<x><x>\\x02x", "{got:?}");
 }
+
+/// remain-on-exit key and failed-key: a dead pane stays until a key
+/// would go to it, which closes it and is used up. The next key goes to
+/// the pane of the window left. failed-key closes a pane whose program
+/// exited with 0 at once, as failed does, and on keeps a dead pane that
+/// keys do not reach.
+#[test]
+fn remain_on_exit_key_like_3_8() {
+    for (remain, exit, want) in [
+        ("key", "0", "b"),
+        ("failed-key", "3", "b"),
+        ("failed-key", "0", "ab"),
+        ("on", "3", ""),
+    ] {
+        let program = format!("exit {exit}");
+        let got = like_3_8(&Case {
+            setup: &[&["set", "-g", "remain-on-exit", remain]],
+            steps: &[
+                Send(ANSWERS),
+                Pause(300),
+                Run(&["new-window", &program]),
+                Pause(500),
+                Send(b"a"),
+                Pause(300),
+                Send(b"b"),
+            ],
+            ..PLAIN
+        });
+        assert_eq!(got.pane, want, "{remain} after exit {exit}: {got:?}");
+    }
+}

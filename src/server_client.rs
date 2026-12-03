@@ -2131,6 +2131,9 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, mut ev: key_event
                     }
                 }
             } // forward_key:
+            if !paste && server_client_handle_dead_key(wp, key) {
+                break 'out;
+            }
             if (*c).flags.intersects(client_flag::READONLY) {
                 break 'out;
             }
@@ -2149,6 +2152,31 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, mut ev: key_event
             server_client_update_latest(c);
         }
         cmd_retval::CMD_RETURN_NORMAL
+    }
+}
+
+/// Closes a dead pane whose remain-on-exit is key or failed-key when a
+/// key would go to it. Mouse and paste keys do not count. Returns whether
+/// the pane was closed and the key is used up.
+///
+/// # Safety
+/// `wp` must be null or a valid pane.
+unsafe fn server_client_handle_dead_key(wp: *mut window_pane, key: key_code) -> bool {
+    unsafe {
+        if wp.is_null()
+            || !(*wp).flags.intersects(window_pane_flags::PANE_EXITED)
+            || KEYC_IS_MOUSE(key)
+            || KEYC_IS_PASTE(key)
+        {
+            return false;
+        }
+        let remain_on_exit = options_get_number_id((*wp).options, option_id!("remain-on-exit"));
+        if remain_on_exit != 3 && remain_on_exit != 4 {
+            return false;
+        }
+        options_set_number((*wp).options, "remain-on-exit", 0);
+        server_destroy_pane(wp, 0);
+        true
     }
 }
 
