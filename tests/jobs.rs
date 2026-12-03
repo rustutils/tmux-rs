@@ -55,6 +55,42 @@ fn run_shell_shell_and_directory() {
     );
 }
 
+/// The arguments after run-shell's command are #{1}, #{2} and so on in
+/// it (3.8), and -c is expanded as a format.
+#[test]
+fn run_shell_arguments_and_directory_are_formats() {
+    let tmux = server();
+    assert_eq!(
+        out(
+            &tmux,
+            &[
+                "run-shell",
+                "echo '[#{1}] [#{2}] [#3] [#{session_name}]'",
+                "a",
+                "b c"
+            ]
+        ),
+        "[a] [b c] [#3] [s]"
+    );
+    assert_eq!(out(&tmux, &["run-shell", "echo '[#{1}]'"]), "[]");
+    assert_eq!(
+        out(
+            &tmux,
+            &[
+                "run-shell",
+                "-c",
+                "/#{?#{==:#{session_name},s},tmp,usr}",
+                "pwd"
+            ]
+        ),
+        "/tmp"
+    );
+    assert_eq!(
+        out(&tmux, &["run-shell", "-C", "display -p '#{1}'", "x"]),
+        ""
+    );
+}
+
 /// run-shell -E shows the command's standard error too.
 #[test]
 fn run_shell_shows_stderr_with_dash_e() {

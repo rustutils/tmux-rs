@@ -21,8 +21,8 @@ pub static CMD_RUN_SHELL_ENTRY: cmd_entry = cmd_entry {
     name: "run-shell",
     alias: Some("run"),
 
-    args: args_parse::new("bd:Ct:Ec:", 0, 2, Some(cmd_run_shell_args_parse)),
-    usage: "[-bCE] [-c start-directory] [-d delay] [-t target-pane] [shell-command]",
+    args: args_parse::new("bd:Ct:Ec:", 0, -1, Some(cmd_run_shell_args_parse)),
+    usage: "[-bCE] [-c start-directory] [-d delay] [-t target-pane] [shell-command [argument ...]]",
 
     target: cmd_entry_flag::new(
         b't',
@@ -127,9 +127,16 @@ pub unsafe fn cmd_run_shell_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
         let cdata = xcalloc1::<cmd_run_shell_data>() as *mut cmd_run_shell_data;
         std::ptr::write(&raw mut (*cdata).timer, None);
         if !args_has(args, 'C') {
+            // The arguments after the command are #{1}, #{2} and so on
+            // when it is expanded.
             let cmd = args_string(args, 0);
             if !cmd.is_null() {
-                (*cdata).cmd = format_single_from_target(item, cmd);
+                let ft = format_create_from_target(item);
+                for i in 1..args_count(args) {
+                    format_add_bytes(ft, i.to_string().as_bytes(), CStr::from_ptr(args_string(args, i).cast()).to_bytes());
+                }
+                (*cdata).cmd = format_expand(ft, cmd);
+                format_free(ft);
             }
         } else {
             (*cdata).state = args_make_commands_prepare(self_, item, 0, null_mut(), wait, true);
@@ -152,7 +159,7 @@ pub unsafe fn cmd_run_shell_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
             (*cdata).flags |= job_flag::JOB_SHOWSTDERR;
         }
         if args_has(args, 'c') {
-            (*cdata).cwd = xstrdup(args_get_(args, 'c')).as_ptr();
+            (*cdata).cwd = format_single_from_target(item, args_get(args, b'c'));
         } else {
             let p = server_client_get_cwd(c, s);
             let pc = std::ffi::CString::new(p.to_string_lossy().as_bytes()).unwrap_or_default();
