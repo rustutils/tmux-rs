@@ -12,6 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use crate::cfg_::cfg_add_cause;
+use crate::key_bytes::KeyBytes;
 use crate::*;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -86,8 +87,19 @@ pub struct cmdq_item {
     pub cmdlist: *mut cmd_list,
     pub cmd: *mut cmd,
 
-    pub cb: cmdq_cb,
-    pub data: *mut c_void,
+    /// What a callback item runs, taken out when it fires.
+    pub cb: ItemCallback,
+}
+
+/// What a callback item runs.
+pub enum ItemCallback {
+    /// Nothing: a command item, or a callback that has fired.
+    None,
+    /// A C-shaped callback with its data. Never None.
+    Fn(cmdq_cb, *mut c_void),
+    /// A key from a client, for `server_client_key_callback`, with the
+    /// bytes it was read from.
+    Key(key_event, KeyBytes),
 }
 
 /// What the items of one command list share: flags, the formats added
@@ -200,8 +212,7 @@ fn item_new(kind: &'static str, type_: cmdq_type, state: CmdqState) -> cmdq_item
         target: cmd_find_state::default(),
         cmdlist: null_mut(),
         cmd: null_mut(),
-        cb: None,
-        data: null_mut(),
+        cb: ItemCallback::None,
     }
 }
 
@@ -330,14 +341,9 @@ pub unsafe fn cmdq_new_state(
         let mut state = cmdq_state {
             flags,
             formats: null_mut(),
-            event: zeroed(),
+            event: event.as_ref().copied().unwrap_or(key_event::new(KEYC_NONE)),
             current: cmd_find_state::default(),
         };
-        if !event.is_null() {
-            memcpy__(&raw mut state.event, event);
-        } else {
-            state.event.key = KEYC_NONE;
-        }
         if !current.is_null() && cmd_find_valid_state(current) {
             cmd_find_copy_state(&raw mut state.current, current);
         } else {
@@ -859,8 +865,8 @@ pub unsafe fn cmdq_get_callback1(name: &'static str, cb: cmdq_cb, data: *mut u8)
     unsafe {
         let state = cmdq_new_state(null_mut(), null_mut(), cmdq_state_flags::empty());
         let mut item = item_new(name, cmdq_type::CMDQ_CALLBACK, state);
-        item.cb = cb;
-        item.data = data.cast();
+        debug_assert!(cb.is_some(), "a callback item has a callback");
+        item.cb = ItemCallback::Fn(cb, data.cast());
         NewItems(vec![item_register(item)])
     }
 }
@@ -882,9 +888,34 @@ pub unsafe fn cmdq_get_error(error: *const u8) -> NewItems {
     unsafe { cmdq_get_callback!(cmdq_error_callback, xstrdup(error).as_ptr()) }
 }
 
-/// Runs a callback item.
+/// Makes the item that handles a key read from a client (or sent with
+/// send-keys -K) when it runs, after the commands queued before it.
+pub fn cmdq_get_key(event: key_event, bytes: KeyBytes) -> NewItems {
+    let state = Rc::new(RefCell::new(cmdq_state {
+        flags: cmdq_state_flags::empty(),
+        formats: null_mut(),
+        event: key_event::new(KEYC_NONE),
+        // A cleared target, as cmd_find_clear_state leaves it.
+        current: cmd_find_state {
+            idx: -1,
+            ..cmd_find_state::default()
+        },
+    }));
+    let mut item = item_new("server_client_key_callback", cmdq_type::CMDQ_CALLBACK, state);
+    item.cb = ItemCallback::Key(event, bytes);
+    NewItems(vec![item_register(item)])
+}
+
+/// Runs a callback item. An item fires once, so its callback is taken
+/// out of it.
 pub unsafe fn cmdq_fire_callback(item: *mut cmdq_item) -> cmd_retval {
-    unsafe { ((*item).cb.unwrap())(item, (*item).data) }
+    unsafe {
+        match std::mem::replace(&mut (*item).cb, ItemCallback::None) {
+            ItemCallback::Fn(cb, data) => cb.expect("a callback item has a callback")(item, data),
+            ItemCallback::Key(event, bytes) => server_client_key_callback(item, event, &bytes),
+            ItemCallback::None => unreachable!("a callback item fires once"),
+        }
+    }
 }
 
 /// Runs the items of a client's queue (or the global queue when null)

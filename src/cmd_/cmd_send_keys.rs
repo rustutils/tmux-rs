@@ -13,6 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use crate::libc::strtol;
 use crate::*;
+use crate::key_bytes::KeyBytes;
 use crate::options_::*;
 
 pub static CMD_SEND_KEYS_ENTRY: cmd_entry = cmd_entry {
@@ -63,23 +64,14 @@ pub unsafe fn cmd_send_keys_inject_key(
             if tc.is_null() {
                 return item;
             }
-            let event = Box::leak(Box::new(key_event {
-                client: None,
-                key: key | KEYC_SENT,
-                m: zeroed(),
-                buf: null_mut(),
-                len: 0,
-            })) as *mut key_event;
+            let event = key_event::new(key | KEYC_SENT);
             // Queue the key after the previous one, so keys and the
             // commands they run happen in order (upstream b6be437b).
             if after.is_null() {
-                if server_client_handle_key(tc, event) != 0 {
-                    return item;
-                }
+                server_client_handle_key(tc, event, KeyBytes::default());
             } else if let Some(new_after) = server_client_handle_key_after(tc, event, after) {
                 return new_after;
             }
-            key_event_free(event);
             return item;
         }
 

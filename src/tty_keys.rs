@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use crate::compat::b64::b64_pton;
 use crate::*;
+use crate::key_bytes::KeyBytes;
 use crate::options_::*;
 
 pub mod parser;
@@ -199,13 +200,8 @@ pub unsafe fn tty_keys_next(c: *mut client) -> i32 {
         // The key keeps the bytes it was read from, so a paste can be
         // written to the pane as it was received.
         if key != KEYC_UNKNOWN {
-            let buf = xmalloc(size).as_ptr().cast::<u8>();
-            std::ptr::copy_nonoverlapping((*tty).in_.as_slice().as_ptr(), buf, size);
-            let event =
-                Box::leak(Box::new(key_event { client: None, key, m, buf, len: size })) as *mut key_event;
-            if server_client_handle_key(c, event) == 0 {
-                key_event_free(event);
-            }
+            let bytes = KeyBytes::new(&(*tty).in_.as_slice()[..size]);
+            server_client_handle_key(c, key_event { client: None, key, m }, bytes);
         }
 
         // Remove data from buffer.

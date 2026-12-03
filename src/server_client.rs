@@ -14,6 +14,7 @@
 use std::time::Duration;
 
 use crate::*;
+use crate::key_bytes::KeyBytes;
 use crate::prompt::KeyResult;
 use crate::{
     compat::imsg::{IMSG_HEADER_SIZE, imsg_get_fd},
@@ -1931,19 +1932,23 @@ pub unsafe fn server_client_update_latest(c: *mut client) {
     }
 }
 
-/// Handle data key input from client. This owns and can modify the key event it is given and is responsible for freeing it.
-pub unsafe fn server_client_key_callback(item: *mut cmdq_item, data: *mut c_void) -> cmd_retval {
+/// Handles a key from a client when its queue item runs: the key
+/// tables, the bindings, or the pane. `bytes` are what the key was read
+/// from, written to the pane as they are for a paste.
+///
+/// # Safety
+/// `item` must be the running key item.
+pub unsafe fn server_client_key_callback(item: *mut cmdq_item, mut ev: key_event, bytes: &KeyBytes) -> cmd_retval {
     unsafe {
-        let event = data as *mut key_event;
+        // The event changes on the way (a mouse key is worked out) and
+        // goes by pointer to code that is not converted yet.
+        let event: *mut key_event = &raw mut ev;
         // A client named by the event that is gone does nothing, as C's
         // dead client (unattached) did.
         let ec = match (*event).client {
             Some(id) => match client_from_id(id) {
                 Some(ec) => ec,
-                None => {
-                    key_event_free(event);
-                    return cmd_retval::CMD_RETURN_NORMAL;
-                }
+                None => return cmd_retval::CMD_RETURN_NORMAL,
             },
             None => null_mut(),
         };
@@ -2239,9 +2244,8 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, data: *mut c_void
                 break 'out;
             }
             if paste {
-                if !(*event).buf.is_null() && !wp.is_null() {
-                    let buf = std::slice::from_raw_parts((*event).buf, (*event).len);
-                    window_pane_paste(wp, key, buf);
+                if !bytes.is_empty() && !wp.is_null() {
+                    window_pane_paste(wp, key, bytes.as_slice());
                 }
                 key = KEYC_NONE;
                 break 'out;
@@ -2253,35 +2257,33 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, data: *mut c_void
         if !s.is_null() && key != keyc::KEYC_FOCUS_OUT as u64 {
             server_client_update_latest(c);
         }
-        key_event_free(event);
         cmd_retval::CMD_RETURN_NORMAL
     }
 }
 
-/// Free a key event and the bytes it was read from.
-pub unsafe fn key_event_free(event: *mut key_event) {
-    unsafe {
-        free_((*event).buf);
-        free_(event);
-    }
+/// Handles a key from the client's terminal: an overlay, a menu or a
+/// prompt takes it at once, otherwise it is queued. Returns whether it
+/// was queued.
+///
+/// # Safety
+/// `c` must be a valid client.
+pub unsafe fn server_client_handle_key(c: *mut client, event: key_event, bytes: KeyBytes) -> bool {
+    unsafe { server_client_handle_key0(c, event, bytes, null_mut()).is_some() }
 }
 
-/// Handle a key event. Returns 1 if the event was queued and is now owned
-/// by the queue, 0 if the caller still owns it.
-pub unsafe fn server_client_handle_key(c: *mut client, event: *mut key_event) -> i32 {
-    unsafe { server_client_handle_key0(c, event, null_mut()).is_some() as i32 }
-}
-
-/// Handle a key event like `server_client_handle_key`, but queue it after
-/// `after` instead of at the end of the client's queue, so it runs in order
-/// with the commands around it. Returns the queued item, or None if the
-/// caller still owns the event.
+/// Handles a key like `server_client_handle_key`, but queues it after
+/// `after` instead of at the end of the client's queue, so it runs in
+/// order with the commands around it. Returns the queued item, or None
+/// if the key was not queued.
+///
+/// # Safety
+/// `c` must be a valid client and `after` a valid item.
 pub unsafe fn server_client_handle_key_after(
     c: *mut client,
-    event: *mut key_event,
+    event: key_event,
     after: *mut cmdq_item,
 ) -> Option<*mut cmdq_item> {
-    unsafe { server_client_handle_key0(c, event, after) }
+    unsafe { server_client_handle_key0(c, event, KeyBytes::default(), after) }
 }
 
 /// Passes a key to the menu of the client's window, if it has one
@@ -2292,21 +2294,15 @@ pub unsafe fn server_client_handle_key_after(
 ///
 /// # Safety
 /// `c` must be a valid client with a session and `event` a valid event.
-unsafe fn server_client_handle_menu_key(c: *mut client, event: *mut key_event) -> bool {
+unsafe fn server_client_handle_menu_key(c: *mut client, event: &key_event) -> bool {
     unsafe {
         let w = winlink_window((*client_get_session(c)).curw_id());
         let Some(md) = window_menu(w) else {
             return false;
         };
 
-        let mut new_event = key_event {
-            client: (*event).client,
-            key: (*event).key,
-            m: (*event).m,
-            buf: null_mut(),
-            len: 0,
-        };
-        if KEYC_IS_MOUSE((*event).key) {
+        let mut new_event = *event;
+        if KEYC_IS_MOUSE(event.key) {
             let m = &mut new_event.m;
             m.statusat = status_at_line(c);
             m.statuslines = status_line_size(c);
@@ -2336,7 +2332,8 @@ unsafe fn server_client_handle_menu_key(c: *mut client, event: *mut key_event) -
 
 unsafe fn server_client_handle_key0(
     c: *mut client,
-    event: *mut key_event,
+    mut event: key_event,
+    bytes: KeyBytes,
     after: *mut cmdq_item,
 ) -> Option<*mut cmdq_item> {
     unsafe {
@@ -2357,7 +2354,7 @@ unsafe fn server_client_handle_key0(
                 }
                 status_message_clear(NonNull::new_unchecked(c));
             }
-            if let Some(done) = crate::overlay::overlay_key(c, event) {
+            if let Some(done) = crate::overlay::overlay_key(c, &mut event) {
                 match done {
                     0 => return None,
                     1 => {
@@ -2368,14 +2365,14 @@ unsafe fn server_client_handle_key0(
                 }
             }
             server_client_clear_overlay(c);
-            if server_client_handle_menu_key(c, event) {
+            if server_client_handle_menu_key(c, &event) {
                 return None;
             }
             // A key the prompt did not use, or a cursor key that left an
             // incremental prompt, goes on to the key bindings.
             if (*c).prompt.is_some()
                 && matches!(
-                    status_prompt_key(c, (*event).key, &raw const (*event).m),
+                    status_prompt_key(c, event.key, &raw const event.m),
                     KeyResult::Handled | KeyResult::Close
                 )
             {
@@ -2396,21 +2393,20 @@ unsafe fn server_client_handle_key0(
                     .unwrap_or(null_mut());
             }
             if !wp.is_null() && pane_prompt::window_pane_has_prompt(wp) && window_pane_visible(wp) {
-                match pane_prompt::window_pane_prompt_key(wp, c, (*event).key, &raw const (*event).m) {
+                match pane_prompt::window_pane_prompt_key(wp, c, event.key, &raw const event.m) {
                     KeyResult::Handled | KeyResult::Close | KeyResult::Move => return None,
-                    KeyResult::NotHandled if KEYC_IS_MOUSE((*event).key) => return None,
+                    KeyResult::NotHandled if KEYC_IS_MOUSE(event.key) => return None,
                     KeyResult::NotHandled => {}
                 }
             }
         }
 
         // Add the key to the queue so it happens after any commands queued by previous keys.
-        let item = cmdq_get_callback!(server_client_key_callback, event.cast());
         if !after.is_null() {
-            (*event).client = Some((*c).id);
-            return Some(cmdq_insert_after(after, item));
+            event.client = Some((*c).id);
+            return Some(cmdq_insert_after(after, cmdq_get_key(event, bytes)));
         }
-        Some(cmdq_append(c, item))
+        Some(cmdq_append(c, cmdq_get_key(event, bytes)))
     }
 }
 
@@ -2886,16 +2882,12 @@ unsafe fn server_client_click_timer_fire(cid: ClientId) {
         log_debug!("click timer expired");
 
         if (*c).flags.intersects(client_flag::TRIPLECLICK) {
-            let event = Box::leak(Box::new(key_event {
+            let event = key_event {
                 client: None,
                 key: keyc::KEYC_DOUBLECLICK as u64,
                 m: (*c).click_event,
-                buf: null_mut(),
-                len: 0,
-            })) as *mut key_event;
-            if server_client_handle_key(c, event) == 0 {
-                key_event_free(event);
-            }
+            };
+            server_client_handle_key(c, event, KeyBytes::default());
         }
         (*c).flags &= !(client_flag::DOUBLECLICK | client_flag::TRIPLECLICK);
     }

@@ -658,13 +658,14 @@ mod tests {
     fn mouse(mode: mode_flag, b: u32, sgr_type: u8, x: u32, y: u32) -> Option<Vec<u8>> {
         let mut s = screen_placeholder();
         s.mode = mode;
-        // SAFETY: mouse_event is plain integers, so all zeroes is valid,
-        // and both pointers are to locals.
+        // SAFETY: both pointers are to locals.
         unsafe {
-            let mut m: mouse_event = std::mem::zeroed();
-            m.b = b;
-            m.sgr_b = b;
-            m.sgr_type = sgr_type as u32;
+            let mut m = mouse_event {
+                b,
+                sgr_b: b,
+                sgr_type: sgr_type as u32,
+                ..mouse_event::default()
+            };
             input_key_get_mouse(&raw mut s, &raw mut m, x, y)
         }
     }

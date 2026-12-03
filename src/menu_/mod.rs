@@ -409,8 +409,6 @@ pub unsafe fn menu_key(c: *mut client, md: *mut menu_data, event: *const key_eve
             client: None,
             key: (*md).key,
             m: (*md).m,
-            buf: null_mut(),
-            len: 0,
         };
         let event: *const key_event = if (*md).key != KEYC_NONE { &saved } else { null() };
         let state = cmdq_new_state(&raw mut (*md).fs, event, cmdq_state_flags::empty());
@@ -476,7 +474,7 @@ pub unsafe fn menu_display(
         }
 
         let (key, m) = if item.is_null() {
-            (KEYC_NONE, std::mem::zeroed::<mouse_event>())
+            (KEYC_NONE, mouse_event::default())
         } else {
             let event = cmdq_get_event(item);
             ((*event).key, (*event).m)

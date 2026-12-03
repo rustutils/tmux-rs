@@ -128,6 +128,7 @@ cfg_pub_mods! {
     mod tty_draw;
     mod window_border;
     mod tty_features;
+    mod key_bytes;
     mod tty_keys;
     mod tty_term_;
     mod utf8;
@@ -1839,7 +1840,7 @@ fn MOUSE_RELEASE(b: u32) -> bool {
 
 /// Mouse input.
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Default)]
 struct mouse_event {
     valid: bool,
     ignore: i32,
@@ -1878,18 +1879,29 @@ enum MouseDrag {
     CopySelection,
 }
 
-/// Key event.
+/// A key event: the key, its mouse event and, for a key queued after
+/// another item, its client. A plain value: the key's queue item holds
+/// it with the bytes it was read from (`key_bytes::KeyBytes`), and command
+/// lists run by a binding keep a copy in their state.
+#[derive(Copy, Clone)]
 struct key_event {
-    /// The client to handle the key for, by ID with a reference held,
-    /// when the key was queued after another item instead of on the
-    /// client's own queue (send-keys -K). None otherwise.
+    /// The client to handle the key for, when the key was queued after
+    /// another item instead of on the client's own queue (send-keys -K).
+    /// None otherwise.
     client: Option<ClientId>,
     key: key_code,
     m: mouse_event,
-    /// The bytes the key was read from, so a paste can be written to the
-    /// pane unchanged. Null for keys that did not come from a terminal.
-    buf: *mut u8,
-    len: usize,
+}
+
+impl key_event {
+    /// A key with no mouse event, for no client in particular.
+    fn new(key: key_code) -> Self {
+        Self {
+            client: None,
+            key,
+            m: mouse_event::default(),
+        }
+    }
 }
 
 bitflags::bitflags! {
