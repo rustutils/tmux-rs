@@ -276,11 +276,11 @@ unsafe fn cmd_command_prompt_callback(
                 cmdq_append(c, cmdq_get_error(error));
                 free_(error);
             } else if item.is_null() {
-                let new_item = cmdq_get_command(cmdlist, null_mut());
+                let new_item = cmdq_get_command(cmdlist, None);
                 cmdq_append(c, new_item);
                 cmd_list_free(cmdlist);
             } else {
-                let new_item = cmdq_get_command(cmdlist, cmdq_get_state(item));
+                let new_item = cmdq_get_command(cmdlist, Some(&cmdq_get_state(item)));
                 cmdq_insert_after(item, new_item);
                 cmd_list_free(cmdlist);
             }

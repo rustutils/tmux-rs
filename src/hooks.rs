@@ -88,7 +88,7 @@ unsafe fn hooks_insert_one(
     item: *mut cmdq_item,
     hd: &HookData,
     cmdlist: *mut cmd_list,
-    state: *mut cmdq_state,
+    state: &CmdqState,
 ) -> *mut cmdq_item {
     unsafe {
         if cmdlist.is_null() {
@@ -99,7 +99,7 @@ unsafe fn hooks_insert_one(
             log_debug!("hooks_insert_one: hook {} is: {}", hd.name, _s(s));
             free_(s);
         }
-        let new_item = cmdq_get_command(cmdlist, state);
+        let new_item = cmdq_get_command(cmdlist, Some(state));
         if !item.is_null() {
             cmdq_insert_after(item, new_item)
         } else {
@@ -160,7 +160,7 @@ unsafe fn hooks_insert(mut item: *mut cmdq_item, hd: &mut HookData) {
             cmdq_get_event(item)
         };
         let state = cmdq_new_state(&raw mut fs, event, cmdq_state_flags::CMDQ_STATE_NOHOOKS);
-        cmdq_add_formats(state, hd.formats);
+        cmdq_add_formats(&state, hd.formats);
 
         if hd.name.starts_with('@') {
             let value = cstr_to_string_lossy(options_get_string(oo, hd.name));
@@ -174,16 +174,16 @@ unsafe fn hooks_insert(mut item: *mut cmdq_item, hd: &mut HookData) {
                     );
                 }
                 Ok(cmdlist) => {
-                    hooks_insert_one(item, hd, cmdlist, state);
+                    hooks_insert_one(item, hd, cmdlist, &state);
                 }
             }
         } else {
             for (_, cmdlist) in options_array_commands(o) {
-                item = hooks_insert_one(item, hd, cmdlist, state);
+                item = hooks_insert_one(item, hd, cmdlist, &state);
             }
         }
 
-        cmdq_free_state(state);
+        drop(state);
     }
 }
 

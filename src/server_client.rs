@@ -3368,7 +3368,7 @@ unsafe fn server_client_default_command(item: *mut cmdq_item, _data: *mut c_void
         {
             cmdq_get_callback!(server_client_read_only, null_mut())
         } else {
-            cmdq_get_command(cmdlist.as_ptr(), null_mut())
+            cmdq_get_command(cmdlist.as_ptr(), None)
         };
         cmdq_insert_after(item, new_item);
         cmd_retval::CMD_RETURN_NORMAL
@@ -3456,7 +3456,7 @@ pub unsafe fn server_client_dispatch_command(c: *mut client, imsg: *mut imsg) ->
             {
                 new_item = cmdq_get_callback!(server_client_read_only, null_mut());
             } else {
-                new_item = cmdq_get_command(cmdlist, null_mut());
+                new_item = cmdq_get_command(cmdlist, None);
             }
             cmdq_append(c, new_item);
             cmdq_append(

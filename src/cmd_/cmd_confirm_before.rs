@@ -127,10 +127,10 @@ unsafe fn cmd_confirm_before_callback(
 
             let new_item;
             if item.is_null() {
-                new_item = cmdq_get_command((*cdata.as_ptr()).cmdlist, null_mut());
+                new_item = cmdq_get_command((*cdata.as_ptr()).cmdlist, None);
                 cmdq_append(c, new_item);
             } else {
-                new_item = cmdq_get_command((*cdata.as_ptr()).cmdlist, cmdq_get_state(item));
+                new_item = cmdq_get_command((*cdata.as_ptr()).cmdlist, Some(&cmdq_get_state(item)));
                 cmdq_insert_after(item, new_item);
             }
         }

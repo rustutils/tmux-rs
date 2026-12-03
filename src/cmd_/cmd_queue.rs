@@ -12,7 +12,6 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use crate::cfg_::cfg_add_cause;
-use crate::xmalloc::xcalloc1;
 use crate::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -64,7 +63,8 @@ pub enum QueueRef {
 
 pub struct cmdq_item {
     pub id: ItemId,
-    pub name: *mut u8,
+    /// The command or callback name and the ID, for the log.
+    pub name: String,
     /// The queue the item is in, None until it is appended or inserted.
     pub queue: Option<QueueRef>,
 
@@ -79,7 +79,7 @@ pub struct cmdq_item {
 
     pub flags: i32,
 
-    pub state: *mut cmdq_state,
+    pub state: CmdqState,
     pub source: cmd_find_state,
     pub target: cmd_find_state,
 
@@ -90,8 +90,10 @@ pub struct cmdq_item {
     pub data: *mut c_void,
 }
 
+/// What the items of one command list share: flags, the formats added
+/// for them, the key event that queued them and the current target
+/// (commands change it for the commands after them).
 pub struct cmdq_state {
-    pub references: i32,
     pub flags: cmdq_state_flags,
 
     pub formats: *mut format_tree,
@@ -99,6 +101,23 @@ pub struct cmdq_state {
     pub event: key_event,
     pub current: cmd_find_state,
 }
+
+impl Drop for cmdq_state {
+    fn drop(&mut self) {
+        if !self.formats.is_null() {
+            // SAFETY: the formats were made by format_create for this
+            // state alone and nothing else frees them.
+            unsafe { format_free(self.formats) };
+        }
+    }
+}
+
+/// A handle to a shared state. Whoever makes a state holds one and every
+/// item of the list it is given to holds another, as C counted
+/// references, and the last one to go frees it. Unconverted code reaches
+/// the fields through pointers from `RefCell::as_ptr` (`cmdq_get_event`,
+/// `cmdq_get_current`) and never keeps them past the item.
+pub type CmdqState = Rc<RefCell<cmdq_state>>;
 
 pub struct cmdq_list {
     /// The item running now (or waiting), while `cmdq_next` works on the
@@ -151,13 +170,13 @@ pub struct NewItems(Vec<ItemId>);
 
 /// A new item with the fields every item starts with and a new ID. Its
 /// name for the logs has the ID, as C's has the address.
-fn item_new(name: &str, type_: cmdq_type, state: *mut cmdq_state) -> cmdq_item {
+fn item_new(name: &str, type_: cmdq_type, state: CmdqState) -> cmdq_item {
     let next = NEXT_ITEM.get();
     NEXT_ITEM.set(next + 1);
     let id = ItemId(std::num::NonZeroU64::new(next).expect("item IDs start at 1"));
     cmdq_item {
         id,
-        name: format_nul!("[{}/{}]", name, id),
+        name: format!("[{name}/{id}]"),
         queue: None,
         client: None,
         target_client: None,
@@ -243,8 +262,12 @@ pub unsafe fn cmdq_free(queue: *mut cmdq_list) {
     }
 }
 
-pub unsafe fn cmdq_get_name(item: *mut cmdq_item) -> *mut u8 {
-    unsafe { (*item).name }
+/// The item's name for the log, "[name/id]".
+///
+/// # Safety
+/// `item` must be valid.
+pub unsafe fn cmdq_get_name(item: *mut cmdq_item) -> String {
+    unsafe { (*item).name.clone() }
 }
 
 pub unsafe fn cmdq_get_client(item: *mut cmdq_item) -> *mut client {
@@ -265,8 +288,8 @@ pub unsafe fn cmdq_get_target_client(item: *mut cmdq_item) -> *mut client {
     }
 }
 
-pub unsafe fn cmdq_get_state(item: *mut cmdq_item) -> *mut cmdq_state {
-    unsafe { (*item).state }
+pub unsafe fn cmdq_get_state(item: *mut cmdq_item) -> CmdqState {
+    unsafe { (*item).state.clone() }
 }
 
 pub unsafe fn cmdq_get_target(item: *mut cmdq_item) -> *mut cmd_find_state {
@@ -278,77 +301,60 @@ pub unsafe fn cmdq_get_source(item: *mut cmdq_item) -> *mut cmd_find_state {
 }
 
 pub unsafe fn cmdq_get_event(item: *mut cmdq_item) -> *mut key_event {
-    unsafe { &raw mut (*(*item).state).event }
+    unsafe { &raw mut (*(*item).state.as_ptr()).event }
 }
 
 pub unsafe fn cmdq_get_current(item: *mut cmdq_item) -> *mut cmd_find_state {
-    unsafe { &raw mut (*(*item).state).current }
+    unsafe { &raw mut (*(*item).state.as_ptr()).current }
 }
 
 pub unsafe fn cmdq_get_flags(item: *const cmdq_item) -> cmdq_state_flags {
-    unsafe { (*(*item).state).flags }
+    unsafe { (*item).state.borrow().flags }
 }
 
+/// A new state with a copy of `event` (or no key) and of `current` when
+/// it is a valid target.
+///
+/// # Safety
+/// `current` and `event` must be null or valid.
 pub unsafe fn cmdq_new_state(
     current: *const cmd_find_state,
     event: *const key_event,
     flags: cmdq_state_flags,
-) -> *mut cmdq_state {
+) -> CmdqState {
     unsafe {
-        let state: *mut cmdq_state = xcalloc1::<cmdq_state>();
-        (*state).references = 1;
-        (*state).flags = flags;
-
+        let mut state = cmdq_state {
+            flags,
+            formats: null_mut(),
+            event: zeroed(),
+            current: cmd_find_state::default(),
+        };
         if !event.is_null() {
-            memcpy__(&raw mut (*state).event, event);
+            memcpy__(&raw mut state.event, event);
         } else {
-            (*state).event.key = KEYC_NONE;
+            state.event.key = KEYC_NONE;
         }
         if !current.is_null() && cmd_find_valid_state(current) {
-            cmd_find_copy_state(&raw mut (*state).current, current);
+            cmd_find_copy_state(&raw mut state.current, current);
         } else {
-            cmd_find_clear_state(&raw mut (*state).current, cmd_find_flags::empty());
+            cmd_find_clear_state(&raw mut state.current, cmd_find_flags::empty());
         }
-
-        state
+        Rc::new(RefCell::new(state))
     }
 }
 
-pub unsafe fn cmdq_link_state(state: *mut cmdq_state) -> *mut cmdq_state {
+/// A new state with the event and flags of `state`, and `current` as its
+/// target when not null (otherwise the target of `state`).
+///
+/// # Safety
+/// `current` must be null or valid.
+pub unsafe fn cmdq_copy_state(state: &CmdqState, current: *mut cmd_find_state) -> CmdqState {
     unsafe {
-        (*state).references += 1;
-    }
-    state
-}
-
-pub unsafe fn cmdq_copy_state(
-    state: *mut cmdq_state,
-    current: *mut cmd_find_state,
-) -> *mut cmdq_state {
-    unsafe {
+        let p = state.as_ptr();
         if !current.is_null() {
-            return cmdq_new_state(current, &raw mut (*state).event, (*state).flags);
+            return cmdq_new_state(current, &raw mut (*p).event, (*p).flags);
         }
-
-        cmdq_new_state(
-            &raw mut (*state).current,
-            &raw mut (*state).event,
-            (*state).flags,
-        )
-    }
-}
-
-pub unsafe fn cmdq_free_state(state: *mut cmdq_state) {
-    unsafe {
-        (*state).references -= 1;
-        if (*state).references != 0 {
-            return;
-        }
-
-        if !(*state).formats.is_null() {
-            format_free((*state).formats);
-        }
-        free_(state);
+        cmdq_new_state(&raw mut (*p).current, &raw mut (*p).event, (*p).flags)
     }
 }
 
@@ -359,25 +365,30 @@ macro_rules! cmdq_add_format {
 }
 pub(crate) use cmdq_add_format;
 
-pub unsafe fn cmdq_add_format_(state: *mut cmdq_state, key: *const u8, args: std::fmt::Arguments) {
+/// The state's own format tree, made when first asked for.
+///
+/// # Safety
+/// The pointer is valid while the state is.
+unsafe fn cmdq_state_formats(state: &CmdqState) -> *mut format_tree {
     unsafe {
-        let value = args.to_string();
-
-        if (*state).formats.is_null() {
-            (*state).formats =
-                format_create(null_mut(), null_mut(), FORMAT_NONE, format_flags::empty());
+        let p = state.as_ptr();
+        if (*p).formats.is_null() {
+            (*p).formats = format_create(null_mut(), null_mut(), FORMAT_NONE, format_flags::empty());
         }
-        format_add!((*state).formats, cstr_to_str(key), "{}", value);
+        (*p).formats
     }
 }
 
-pub unsafe fn cmdq_add_formats(state: *mut cmdq_state, ft: *mut format_tree) {
+pub unsafe fn cmdq_add_format_(state: &CmdqState, key: *const u8, args: std::fmt::Arguments) {
     unsafe {
-        if (*state).formats.is_null() {
-            (*state).formats =
-                format_create(null_mut(), null_mut(), FORMAT_NONE, format_flags::empty());
-        }
-        format_merge((*state).formats, ft);
+        let value = args.to_string();
+        format_add!(cmdq_state_formats(state), cstr_to_str(key), "{}", value);
+    }
+}
+
+pub unsafe fn cmdq_add_formats(state: &CmdqState, ft: *mut format_tree) {
+    unsafe {
+        format_merge(cmdq_state_formats(state), ft);
     }
 }
 
@@ -388,8 +399,9 @@ pub unsafe fn cmdq_merge_formats(item: *mut cmdq_item, ft: *mut format_tree) {
             format_add!(ft, "command", "{}", entry.name);
         }
 
-        if !(*(*item).state).formats.is_null() {
-            format_merge(ft, (*(*item).state).formats);
+        let formats = (*item).state.borrow().formats;
+        if !formats.is_null() {
+            format_merge(ft, formats);
         }
     }
 }
@@ -414,7 +426,7 @@ pub unsafe fn cmdq_append(c: *mut client, items: NewItems) -> *mut cmdq_item {
             (*item).client = client_to_id(c);
             (*item).queue = Some(queue_ref);
             (*queue).list.push_back(id);
-            log_debug!("{} {}: {}", __func__, cmdq_name(c.as_ref()), _s((*item).name));
+            log_debug!("{} {}: {}", __func__, cmdq_name(c.as_ref()), (*item).name);
             last = item;
         }
         debug_assert!(!last.is_null(), "no items appended");
@@ -449,8 +461,8 @@ pub unsafe fn cmdq_insert_after(mut after: *mut cmdq_item, items: NewItems) -> *
                 "{} {}: {} after {}",
                 "cmdq_insert_after",
                 cmdq_name(c.as_ref()),
-                _s((*item).name),
-                _s((*after).name),
+                (*item).name,
+                (*after).name,
             );
 
             after = item;
@@ -473,7 +485,9 @@ pub unsafe fn cmdq_insert_hook_(
     format_args: std::fmt::Arguments,
 ) {
     unsafe {
-        if (*(*item).state)
+        if (*item)
+            .state
+            .borrow()
             .flags
             .intersects(cmdq_state_flags::CMDQ_STATE_NOHOOKS)
         {
@@ -554,7 +568,6 @@ pub unsafe fn cmdq_remove(item: *mut cmdq_item) {
         if !(*item).cmdlist.is_null() {
             cmd_list_free((*item).cmdlist);
         }
-        cmdq_free_state((*item).state);
 
         let id = (*item).id;
         if let Some(queue) = (*item).queue {
@@ -565,7 +578,6 @@ pub unsafe fn cmdq_remove(item: *mut cmdq_item) {
             }
         }
 
-        free_((*item).name);
         drop(item_unregister(id));
     }
 }
@@ -608,35 +620,30 @@ pub unsafe fn cmdq_empty_command(_item: *mut cmdq_item, _data: *mut c_void) -> c
 ///
 /// # Safety
 /// `cmdlist` must be a valid command list and `state` null or valid.
-pub unsafe fn cmdq_get_command(cmdlist: *mut cmd_list, mut state: *mut cmdq_state) -> NewItems {
+pub unsafe fn cmdq_get_command(cmdlist: *mut cmd_list, state: Option<&CmdqState>) -> NewItems {
     unsafe {
         let mut items = Vec::new();
-        let mut created = false;
 
         let cmds = cmd_list_commands(cmdlist);
         if cmds.is_empty() {
             return cmdq_get_callback!(cmdq_empty_command, null_mut());
         }
 
-        if state.is_null() {
-            state = cmdq_new_state(null_mut(), null_mut(), cmdq_state_flags::empty());
-            created = true;
-        }
+        let state = match state {
+            Some(state) => state.clone(),
+            None => cmdq_new_state(null_mut(), null_mut(), cmdq_state_flags::empty()),
+        };
 
         for &cmd in cmds {
             let entry = cmd_get_entry(cmd);
 
-            let mut item = item_new(entry.name, cmdq_type::CMDQ_COMMAND, cmdq_link_state(state));
+            let mut item = item_new(entry.name, cmdq_type::CMDQ_COMMAND, state.clone());
             item.group = cmd_get_group(cmd);
             item.cmdlist = cmdlist;
             item.cmd = cmd;
             (*cmdlist).references += 1;
 
             items.push(item_register(item));
-        }
-
-        if created {
-            cmdq_free_state(state);
         }
         NewItems(items)
     }
@@ -666,7 +673,7 @@ pub unsafe fn cmdq_find_flag(
 pub unsafe fn cmdq_add_message(item: *mut cmdq_item) {
     unsafe {
         let c = cmdq_get_client(item);
-        let state = (*item).state;
+        let state = (*item).state.clone();
         let user;
 
         let tmp = cmd_print((*item).cmd);
@@ -682,8 +689,8 @@ pub unsafe fn cmdq_add_message(item: *mut cmdq_item) {
             } else {
                 user = xstrdup(c!("")).as_ptr();
             }
-            if !client_get_session(c).is_null() && (*state).event.key != KEYC_NONE {
-                let key = key_string_lookup_key((*state).event.key, 0);
+            if !client_get_session(c).is_null() && (*state.as_ptr()).event.key != KEYC_NONE {
+                let key = key_string_lookup_key((*state.as_ptr()).event.key, 0);
                 server_add_message!("{}{} key {}: {}", _s((*c).name), _s(user), key, _s(tmp));
             } else {
                 server_add_message!("{}{} command: {}", _s((*c).name), _s(user), _s(tmp));
@@ -701,7 +708,7 @@ pub unsafe fn cmdq_fire_command(item: *mut cmdq_item) -> cmd_retval {
 
     unsafe {
         let name = cmdq_name(cmdq_get_client(item).as_ref());
-        let state = (*item).state;
+        let state = (*item).state.clone();
         let cmd = (*item).cmd;
         let args = cmd_get_args(cmd);
         let entry = cmd_get_entry(cmd);
@@ -730,7 +737,8 @@ pub unsafe fn cmdq_fire_command(item: *mut cmdq_item) -> cmd_retval {
                 free_(tmp);
             }
 
-            flags = (*state)
+            flags = state
+                .borrow()
                 .flags
                 .intersects(cmdq_state_flags::CMDQ_STATE_CONTROL);
             cmdq_guard(item, c!("begin"), flags);
@@ -781,8 +789,8 @@ pub unsafe fn cmdq_fire_command(item: *mut cmdq_item) -> cmd_retval {
             if entry.flags.intersects(cmd_flag::CMD_AFTERHOOK) {
                 fsp = if cmd_find_valid_state(&raw mut (*item).target) {
                     &raw mut (*item).target
-                } else if cmd_find_valid_state(&raw mut (*(*item).state).current) {
-                    &raw mut (*(*item).state).current
+                } else if cmd_find_valid_state(&raw mut (*(*item).state.as_ptr()).current) {
+                    &raw mut (*(*item).state.as_ptr()).current
                 } else if cmd_find_from_client(
                     &raw mut fs,
                     cmdq_get_client(item),
@@ -802,8 +810,8 @@ pub unsafe fn cmdq_fire_command(item: *mut cmdq_item) -> cmd_retval {
             fsp = null_mut();
             if cmd_find_valid_state(&raw mut (*item).target) {
                 fsp = &raw mut (*item).target;
-            } else if cmd_find_valid_state(&raw mut (*(*item).state).current) {
-                fsp = &raw mut (*(*item).state).current;
+            } else if cmd_find_valid_state(&raw mut (*(*item).state.as_ptr()).current) {
+                fsp = &raw mut (*(*item).state.as_ptr()).current;
             } else if cmd_find_from_client(
                 &raw mut fs,
                 cmdq_get_client(item),
@@ -897,7 +905,7 @@ pub unsafe fn cmdq_next(c: *mut client) -> u32 {
                     "{} {}: {} ({}), flags {}",
                     __func__,
                     name,
-                    _s((*item).name),
+                    (*item).name,
                     (*item).type_ as i32,
                     (*item).flags
                 );
@@ -1113,6 +1121,28 @@ mod tests {
         assert!(item_from_id(id).is_none());
         cmdq_continue(id);
         assert!(waiter_item(None).is_null());
+    }
+
+    #[test]
+    fn the_items_of_a_list_share_its_state() {
+        // SAFETY: the parsed list and its items are dropped in this test,
+        // and nothing queues them.
+        unsafe {
+            crate::cmd_parse::tests::init_globals();
+            let cmdlist = cmd_parse_from_string("list-keys; list-buffers", None).unwrap();
+            let state = cmdq_new_state(null_mut(), null_mut(), cmdq_state_flags::CMDQ_STATE_NOHOOKS);
+            let items = cmdq_get_command(cmdlist, Some(&state));
+            cmd_list_free(cmdlist);
+            assert_eq!(items.0.len(), 2);
+            assert_eq!(Rc::strong_count(&state), 3);
+            drop(state);
+            let first = item_from_id(items.0[0]).unwrap();
+            assert!(cmdq_get_flags(first).intersects(cmdq_state_flags::CMDQ_STATE_NOHOOKS));
+            assert!(Rc::ptr_eq(&(*first).state, &cmdq_get_state(item_from_id(items.0[1]).unwrap())));
+            for id in items.0 {
+                cmdq_remove(item_from_id(id).unwrap());
+            }
+        }
     }
 
     #[test]

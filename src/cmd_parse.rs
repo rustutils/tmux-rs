@@ -526,7 +526,7 @@ pub unsafe fn cmd_parse_and_append(
     s: &str,
     pi: Option<&cmd_parse_input>,
     c: *mut client,
-    state: *mut cmdq_state,
+    state: Option<&CmdqState>,
     error: *mut *mut u8,
 ) -> cmd_parse_status {
     unsafe {
@@ -1386,12 +1386,12 @@ unsafe fn yylex_token_escape(ps: &mut cmd_parse_state, buf: &mut Vec<u8>) -> boo
 // <https://github.com/lalrpop/lalrpop/blob/master/README.md>
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Initialize global state needed by the parser (options, etc.).
     /// Safe to call multiple times because it uses Once internally.
-    unsafe fn init_globals() {
+    pub(crate) unsafe fn init_globals() {
         use std::sync::Once;
         static INIT: Once = Once::new();
         INIT.call_once(|| unsafe {
@@ -2080,7 +2080,7 @@ mod tests {
                 "this-does-not-exist",
                 None,
                 null_mut(),
-                null_mut(),
+                None,
                 &raw mut error,
             );
             assert!(matches!(status, cmd_parse_status::CMD_PARSE_ERROR));

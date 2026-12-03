@@ -32,7 +32,7 @@ pub unsafe fn spawn_log(from: &str, sc: *mut spawn_context) {
         type tmp_type = [u8; 128];
         let mut tmp = MaybeUninit::<tmp_type>::uninit();
 
-        log_debug!("{}: {}, flags={:#x}", from, _s(name), (*sc).flags);
+        log_debug!("{}: {}, flags={:#x}", from, name, (*sc).flags);
 
         if let (Some(wl), false) = (wl, wp0.is_null()) {
             _ = xsnprintf_!(

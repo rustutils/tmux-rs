@@ -150,20 +150,20 @@ pub unsafe fn load_cfg(
         }
 
         let state = if !item.is_null() {
-            cmdq_copy_state(cmdq_get_state(item), current)
+            cmdq_copy_state(&cmdq_get_state(item), current)
         } else {
             cmdq_new_state(null_mut(), null_mut(), cmdq_state_flags::empty())
         };
-        cmdq_add_format!(state, c!("current_file"), "{}", pi.file.as_ref().unwrap());
+        cmdq_add_format!(&state, c!("current_file"), "{}", pi.file.as_ref().unwrap());
 
-        let items = cmdq_get_command(cmdlist, state);
+        let items = cmdq_get_command(cmdlist, Some(&state));
         let new_item0 = if !item.is_null() {
             cmdq_insert_after(item, items)
         } else {
             cmdq_append(null_mut(), items)
         };
         cmd_list_free(cmdlist);
-        cmdq_free_state(state);
+        drop(state);
 
         if !new_item.is_null() {
             *new_item = new_item0;
@@ -210,20 +210,20 @@ pub unsafe fn load_cfg_from_buffer(
         }
 
         let state = if !item.is_null() {
-            cmdq_copy_state(cmdq_get_state(item), current)
+            cmdq_copy_state(&cmdq_get_state(item), current)
         } else {
             cmdq_new_state(null_mut(), null_mut(), cmdq_state_flags::empty())
         };
-        cmdq_add_format!(state, c!("current_file"), "{}", pi.file.as_ref().unwrap());
+        cmdq_add_format!(&state, c!("current_file"), "{}", pi.file.as_ref().unwrap());
 
-        let items = cmdq_get_command(cmdlist, state);
+        let items = cmdq_get_command(cmdlist, Some(&state));
         let new_item0 = if !item.is_null() {
             cmdq_insert_after(item, items)
         } else {
             cmdq_append(null_mut(), items)
         };
         cmd_list_free(cmdlist);
-        cmdq_free_state(state);
+        drop(state);
 
         if !new_item.is_null() {
             *new_item = new_item0;

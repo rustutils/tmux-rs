@@ -551,7 +551,7 @@ pub unsafe fn key_bindings_init() {
                     fatalx_!("bad default key: {}", default);
                 }
                 Ok(cmdlist) => {
-                    cmdq_append(null_mut(), cmdq_get_command(cmdlist, null_mut()));
+                    cmdq_append(null_mut(), cmdq_get_command(cmdlist, None));
                     cmd_list_free(cmdlist);
                 }
             }
@@ -594,8 +594,8 @@ pub unsafe fn key_bindings_dispatch(
                 flags |= cmdq_state_flags::CMDQ_STATE_REPEAT;
             }
             let new_state = cmdq_new_state(fs, event, flags);
-            new_items = cmdq_get_command(bd.cmds.as_ptr(), new_state);
-            cmdq_free_state(new_state);
+            new_items = cmdq_get_command(bd.cmds.as_ptr(), Some(&new_state));
+            drop(new_state);
         }
         if !item.is_null() {
             cmdq_insert_after(item, new_items)

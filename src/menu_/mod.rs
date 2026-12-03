@@ -417,12 +417,12 @@ pub unsafe fn menu_key(c: *mut client, md: *mut menu_data, event: *const key_eve
 
         let mut error = null_mut();
         let command = item.command.as_deref().unwrap_or_default();
-        let status = cmd_parse_and_append(command, None, c, state, &raw mut error);
+        let status = cmd_parse_and_append(command, None, c, Some(&state), &raw mut error);
         if status == cmd_parse_status::CMD_PARSE_ERROR {
             cmdq_append(c, cmdq_get_error(error));
             free_(error);
         }
-        cmdq_free_state(state);
+        drop(state);
         1
     }
 }
