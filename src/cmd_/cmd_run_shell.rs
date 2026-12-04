@@ -27,11 +27,10 @@
 
 use std::time::Duration;
 
-use crate::arguments::args_parse_run_shell;
-use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
+use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
 use crate::cmd_::wait::{JobDone, JobSpec, PreparedCommands, WaitOn};
 use crate::{
-    CmdExec, PaneId, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags,
+    CmdExec, PaneId, args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_find_flags,
     cmd_find_type, cmd_flag,
 };
 
@@ -39,7 +38,7 @@ pub static CMD_RUN_SHELL_ENTRY: cmd_entry = cmd_entry {
     name: "run-shell",
     alias: Some("run"),
 
-    args: args_parse::new("bd:Ct:Ec:", 0, -1, Some(args_parse_run_shell)),
+    args: args_parse::new("bd:Ct:Ec:", 0, -1, Some(cmd_run_shell_args_parse)),
     usage: "[-bCE] [-c start-directory] [-d delay] [-t target-pane] [shell-command [argument ...]]",
 
     target: cmd_entry_flag::new(
@@ -52,6 +51,15 @@ pub static CMD_RUN_SHELL_ENTRY: cmd_entry = cmd_entry {
     exec: CmdExec::Ctx(cmd_run_shell_exec),
     source: cmd_entry_flag::zeroed(),
 };
+
+/// With -C the command may be a command block, otherwise it is a string.
+fn cmd_run_shell_args_parse(args: CmdArgs<'_>, _idx: u32) -> args_parse_type {
+    if args.has('C') {
+        args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING
+    } else {
+        args_parse_type::ARGS_PARSE_STRING
+    }
+}
 
 /// run-shell's errors.
 #[derive(Debug, thiserror::Error)]
@@ -259,6 +267,20 @@ mod tests {
     use super::*;
     use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts, printed, queued};
     use crate::cmd_::context::{CmdEffect, PaneInfo};
+
+    #[test]
+    fn a_command_block_only_with_c() {
+        let t = args(&[('C', None)], &[]);
+        assert!(matches!(
+            cmd_run_shell_args_parse(CmdArgs::new(&t), 0),
+            args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING
+        ));
+        let t = args(&[('b', None)], &[]);
+        assert!(matches!(
+            cmd_run_shell_args_parse(CmdArgs::new(&t), 0),
+            args_parse_type::ARGS_PARSE_STRING
+        ));
+    }
 
     #[test]
     fn delays_as_strtod_reads_them() {

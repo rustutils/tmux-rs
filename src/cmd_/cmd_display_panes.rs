@@ -11,6 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use crate::cmd_::context::CmdArgs;
 use crate::*;
 use crate::options_::options_get_number___;
 use crate::tty_::tty_out;
@@ -35,7 +36,7 @@ pub struct cmd_display_panes_data<'a> {
     pub state: *mut args_command_state<'a>,
 }
 
-unsafe fn cmd_display_panes_args_parse(_: *mut args, _: u32) -> args_parse_type {
+fn cmd_display_panes_args_parse(_: CmdArgs<'_>, _: u32) -> args_parse_type {
     args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING
 }
 

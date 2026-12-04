@@ -22,10 +22,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::wait::{ParsedCommands, PromptAnswer, PromptReply, PromptSpec, WaitOn};
 use crate::prompt_history::PromptType;
-use crate::{CmdExec, args, args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_flag, prompt_flags};
+use crate::{CmdExec, args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_flag, prompt_flags};
 
 pub static CMD_CONFIRM_BEFORE_ENTRY: cmd_entry = cmd_entry {
     name: "confirm-before",
@@ -41,7 +41,7 @@ pub static CMD_CONFIRM_BEFORE_ENTRY: cmd_entry = cmd_entry {
 };
 
 /// The command may be a command block.
-fn cmd_confirm_before_args_parse(_: *mut args, _: u32) -> args_parse_type {
+fn cmd_confirm_before_args_parse(_: CmdArgs<'_>, _: u32) -> args_parse_type {
     args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING
 }
 

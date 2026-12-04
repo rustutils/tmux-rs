@@ -22,10 +22,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::wait::{JobDone, JobSpec, PreparedCommands, WaitOn};
 use crate::{
-    CmdExec, args, args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type,
+    CmdExec, args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type,
     cmd_flag,
 };
 
@@ -48,7 +48,7 @@ pub static CMD_IF_SHELL_ENTRY: cmd_entry = cmd_entry {
 };
 
 /// The two commands may be command blocks.
-fn cmd_if_shell_args_parse(_: *mut args, idx: u32) -> args_parse_type {
+fn cmd_if_shell_args_parse(_: CmdArgs<'_>, idx: u32) -> args_parse_type {
     if idx == 1 || idx == 2 {
         args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING
     } else {

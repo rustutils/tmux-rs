@@ -11,6 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use crate::cmd_::context::CmdArgs;
 use crate::libc::strtol;
 use crate::options_::{options_find_choice, options_get, options_get_number___, options_get_string_, options_table_entry};
 use crate::*;
@@ -46,7 +47,10 @@ pub static CMD_DISPLAY_POPUP_ENTRY: cmd_entry = cmd_entry {
     source: cmd_entry_flag::zeroed(),
 };
 
-unsafe fn cmd_display_menu_args_parse(args: *mut args, idx: u32) -> args_parse_type {
+/// The arguments are items of three: a name, a key and a command, which
+/// may be a command block. An empty name is a separator, which has no key
+/// or command.
+fn cmd_display_menu_args_parse(args: CmdArgs<'_>, idx: u32) -> args_parse_type {
     let mut i: u32 = 0;
 
     let mut type_;
@@ -56,13 +60,12 @@ unsafe fn cmd_display_menu_args_parse(args: *mut args, idx: u32) -> args_parse_t
             break;
         }
 
-        unsafe {
-            if *args_string(args, i) == b'\0' {
-                i += 1;
-                continue;
-            }
+        // Names are strings (their type is checked), never command blocks.
+        if args.string(i as usize).is_some_and(<[u8]>::is_empty) {
             i += 1;
+            continue;
         }
+        i += 1;
 
         type_ = args_parse_type::ARGS_PARSE_STRING;
         if i == idx {
@@ -734,5 +737,31 @@ unsafe fn cmd_display_popup_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
             return cmd_retval::CMD_RETURN_NORMAL;
         }
         cmd_retval::CMD_RETURN_WAIT
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::testing::args;
+
+    fn kinds(values: &[&str]) -> Vec<bool> {
+        let t = args(&[], values);
+        (0..=values.len() as u32)
+            .map(|i| {
+                matches!(
+                    cmd_display_menu_args_parse(CmdArgs::new(&t), i),
+                    args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_third_argument_is_a_command() {
+        // Name, key, command, then the next name.
+        assert_eq!(kinds(&["a", "x", "cmd"]), [false, false, true, false]);
+        // An empty name is a separator without key or command.
+        assert_eq!(kinds(&["", "a", "x"]), [false, false, false, true]);
     }
 }

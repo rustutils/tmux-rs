@@ -2001,7 +2001,10 @@ enum args_parse_type {
     ARGS_PARSE_COMMANDS,
 }
 
-type args_parse_cb = Option<unsafe fn(*mut args, u32) -> args_parse_type>;
+/// A command's argument parse callback: given the arguments parsed so far
+/// (the flags and the values before this one) and the index of the value,
+/// says what kind of value it may be.
+type args_parse_cb = Option<fn(crate::cmd_::context::CmdArgs<'_>, u32) -> args_parse_type>;
 
 struct args_parse {
     template: &'static str,

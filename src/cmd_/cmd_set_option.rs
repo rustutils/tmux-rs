@@ -11,6 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use crate::cmd_::context::CmdArgs;
 use crate::*;
 use crate::hook_monitor::{HookTree, hooks_monitor_add, hooks_monitor_remove};
 use crate::monitor::{MonitorFlags, monitor_parse};
@@ -72,9 +73,8 @@ pub static CMD_SET_HOOK_ENTRY: cmd_entry = cmd_entry {
 
 /// The value of set-option and the command of set-hook may be a command
 /// block. With set-hook -B the only argument is the command.
-pub unsafe fn cmd_set_option_args_parse(args: *mut args, idx: u32) -> args_parse_type {
-    // SAFETY: args is the arguments being parsed, flags are done.
-    if unsafe { args_has(args, 'B') } {
+fn cmd_set_option_args_parse(args: CmdArgs<'_>, idx: u32) -> args_parse_type {
+    if args.has('B') {
         return args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING;
     }
     match idx {

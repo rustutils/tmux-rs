@@ -256,7 +256,7 @@ pub unsafe fn args_parse(
                 );
 
                 if let Some(cb) = (*parse).cb {
-                    type_ = cb(args, args.values.len() as u32);
+                    type_ = cb(crate::cmd_::context::CmdArgs::new(args), args.values.len() as u32);
                     if type_ == args_parse_type::ARGS_PARSE_INVALID {
                         args_free(args);
                         return Err(None);
@@ -648,21 +648,6 @@ pub unsafe fn args_string(args: *mut args, idx: u32) -> *const u8 {
             Some(v) => args_value_as_string(v),
             None => null(),
         }
-    }
-}
-
-/// run-shell's argument parser: with -C its command may be a command
-/// block. It lives here because a converted command cannot read the raw
-/// arguments.
-///
-/// # Safety
-/// `args` must be the arguments being parsed, with the flags done.
-pub unsafe fn args_parse_run_shell(args: *mut args, _idx: u32) -> args_parse_type {
-    // SAFETY: the caller passes the arguments being parsed.
-    if unsafe { args_has(args, 'C') } {
-        args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING
-    } else {
-        args_parse_type::ARGS_PARSE_STRING
     }
 }
 

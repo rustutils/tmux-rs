@@ -12,6 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
+use crate::cmd_::context::CmdArgs;
 use crate::*;
 
 pub static CMD_CHOOSE_TREE_ENTRY: cmd_entry = cmd_entry {
@@ -70,7 +71,7 @@ pub static CMD_CUSTOMIZE_MODE_ENTRY: cmd_entry = cmd_entry {
     exec: CmdExec::Old(cmd_choose_tree_exec),
 };
 
-unsafe fn cmd_choose_tree_args_parse(_args: *mut args, _idx: u32) -> args_parse_type {
+fn cmd_choose_tree_args_parse(_args: CmdArgs<'_>, _idx: u32) -> args_parse_type {
     args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING
 }
 
