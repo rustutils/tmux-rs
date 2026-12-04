@@ -179,6 +179,8 @@
 
 ### Fixed
 
+- A key binding on a character outside ASCII (`bind é ...`) was listed by
+  `list-keys` as a replacement character.
 - A user key above `User255` was listed by `list-keys` under a wrong name
   (`User300` as `User44`).
 - `send-keys` and `send-prefix` show their target and keys as optional in

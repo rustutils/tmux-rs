@@ -446,8 +446,11 @@ pub fn key_string_lookup_key(mut key: key_code, with_flags: i32) -> String {
         }
 
         // Is this a Unicode key?
+        // Its value is the packed character (utf8_char) its bytes were
+        // read into, as in 3.8, not a code point.
         if KEYC_IS_UNICODE(key) {
-            out.push(char::from_u32(key as u32).unwrap_or(char::REPLACEMENT_CHARACTER));
+            let ud = tmux_utf8::utf8_to_data(key as tmux_utf8::Utf8Char);
+            out.push_str(&String::from_utf8_lossy(ud.initialized_slice()));
             break 'out;
         }
 
@@ -740,6 +743,25 @@ mod tests {
         }
     }
 
+    /// A Unicode key is a packed character (`utf8_char`), as in 3.8, and
+    /// prints as the character it packs.
+    #[test]
+    fn unicode_keys_print_as_their_character() {
+        crate::screen_write::test_utf8_locale();
+        for name in ["\u{e9}", "\u{20ac}", "\u{1f600}"] {
+            // What key_string_lookup_string and the terminal make of it.
+            let mut ud = Utf8Data::empty();
+            let bytes = name.as_bytes();
+            ud.open(bytes[0]);
+            for &b in &bytes[1..] {
+                ud.append(b);
+            }
+            let key = ud.encode().unwrap() as key_code;
+            assert_eq!(key_string_lookup_key(key, 0), name);
+            assert_eq!(key_string_lookup_key(key | KEYC_META, 0), format!("M-{name}"));
+        }
+    }
+
     #[test]
     fn lookup_key_other_forms() {
         assert_eq!(key_string_lookup_key(KEYC_USER + 3, 0), "User3");
@@ -747,11 +769,10 @@ mod tests {
         // Not cut to seven characters as 3.8 does: the name reads back.
         assert_eq!(key_string_lookup_key(KEYC_USER + 1000, 0), "User1000");
         assert_eq!(key_string_lookup_key(127, 0), "C-?");
-        // Keys above 0x7f are Unicode code points, as in C.
-        assert_eq!(key_string_lookup_key(200, 0), "\u{c8}");
+        // Keys above 0x7f are packed characters, not code points (see
+        // unicode_keys_print_as_their_character).
         assert_eq!(key_string_lookup_key(KEYC_LITERAL | b'x' as key_code, 0), "x");
         assert_eq!(key_string_lookup_key(KEYC_UNKNOWN, 0), "Unknown");
-        assert_eq!(key_string_lookup_key(0x1f600, 0), "\u{1f600}");
     }
 
     #[test]
