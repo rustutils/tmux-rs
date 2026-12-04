@@ -1385,14 +1385,14 @@ pub unsafe fn tty_window_offset1(
             *sx = (*w).sx;
             *sy = (*w).sy;
 
-            (*c).pan_window = null_mut();
+            (*c).pan_window = None;
             return 0;
         }
 
         *sx = (*tty).state.sx;
         *sy = (*tty).state.sy - lines;
 
-        if (*c).pan_window.cast() == w {
+        if (*c).pan_window == Some(WindowId((*w).id)) {
             if *sx >= (*w).sx {
                 (*c).pan_ox = 0;
             } else if (*c).pan_ox + *sx > (*w).sx {
@@ -1433,7 +1433,7 @@ pub unsafe fn tty_window_offset1(
             }
         }
 
-        (*c).pan_window = null_mut();
+        (*c).pan_window = None;
         1
     }
 }

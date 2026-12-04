@@ -247,6 +247,7 @@ pub unsafe fn server_client_create(fd: i32) -> *mut client {
         std::ptr::write(&raw mut (*c).term_name, None);
         std::ptr::write(&raw mut (*c).term_type, None);
         std::ptr::write(&raw mut (*c).term_caps, Vec::new());
+        (*c).pan_window = None;
         std::ptr::write(&raw mut (*c).message_string, None);
         std::ptr::write(&raw mut (*c).prompt, None);
         std::ptr::write(&raw mut (*c).exit_session, None);

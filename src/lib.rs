@@ -2500,7 +2500,10 @@ struct client {
     session: Option<SessionId>,
     last_session: Option<SessionId>,
 
-    pan_window: *mut c_void,
+    /// The window refresh-client -L, -R, -U and -D panned, with the
+    /// offset into it. Panning ends when another window is shown or the
+    /// window fits the client again.
+    pan_window: Option<WindowId>,
     pan_ox: c_uint,
     pan_oy: c_uint,
 
