@@ -962,6 +962,7 @@ name = "tmux-types"
 version = "0.4.0"
 dependencies = [
  "bitflags",
+ "tmux-compat",
  "tmux-utf8",
 ]
 
