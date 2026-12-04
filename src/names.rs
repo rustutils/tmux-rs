@@ -41,10 +41,13 @@ pub unsafe fn name_time_expired(w: *mut window, tv: *mut timeval) -> c_int {
         timersub(tv, &raw mut (*w).name_time, offset.as_mut_ptr());
         let offset = offset.assume_init_ref();
 
-        if offset.tv_sec != 0 || offset.tv_usec > NAME_INTERVAL {
+        // tv_usec is i64 on Linux and i32 on macOS. After timersub it is
+        // between 0 and 999999, so the cast keeps it on both.
+        let elapsed = Duration::from_micros(offset.tv_usec as u64);
+        if offset.tv_sec != 0 || elapsed > NAME_INTERVAL {
             0
         } else {
-            (NAME_INTERVAL - offset.tv_usec) as c_int
+            (NAME_INTERVAL - elapsed).as_micros() as c_int
         }
     }
 }
