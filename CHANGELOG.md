@@ -189,6 +189,13 @@
 - A click on a `range=control` range of the status line or of a pane's
   status line is a `Control0` to `Control9` key (`MouseDown1Control3`),
   as in tmux 3.8.
+- The targets `@`, `{active}` and `{current}` (tmux 3.8) are the
+  client's current window and its active pane. tmux 3.8 leaves the
+  session out of such a target and crashes in commands that use it
+  (`select-window -t@` from a binding), tmux-rs sets it.
+- Mouse bindings of tmux 3.8: the wheel in a pane on the alternate screen
+  is sent to the program instead of entering copy mode, and `C-` with a
+  click on the window list swaps that window with the current one.
 - The default `pane-border-format` is tmux 3.8's: with the mouse on, a
   pane's status line ends in buttons, `[z]` zooms the pane and `[x]`
   asks whether to kill it. `[f]` does nothing yet (floating panes).

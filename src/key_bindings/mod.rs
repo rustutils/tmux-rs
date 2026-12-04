@@ -253,7 +253,7 @@ macro_rules! DEFAULT_PANE_MENU {
 
 pub unsafe fn key_bindings_init() {
     #[rustfmt::skip]
-    static DEFAULTS: [&str; 266] = [
+    static DEFAULTS: [&str; 267] = [
         // Prefix keys.
         "bind -N 'Send the prefix key' C-b { send-prefix }",
         "bind -N 'Rotate through the panes' C-o { rotate-window }",
@@ -349,7 +349,7 @@ pub unsafe fn key_bindings_init() {
         /* Mouse button 1 drag on pane. */
         "bind -n MouseDrag1Pane { if -F '#{||:#{pane_in_mode},#{mouse_any_flag}}' { send -M } { copy-mode -M } }",
         /* Mouse wheel up on pane. */
-        "bind -n WheelUpPane { if -F '#{||:#{pane_in_mode},#{mouse_any_flag}}' { send -M } { copy-mode -e } }",
+        "bind -n WheelUpPane { if -F '#{||:#{alternate_on},#{pane_in_mode},#{mouse_any_flag}}' { send -M } { copy-mode -e } }",
         /* Mouse button 2 down on pane. */
         "bind -n MouseDown2Pane { select-pane -t=; if -F '#{||:#{pane_in_mode},#{mouse_any_flag}}' { send -M } { paste -p } }",
         /* Mouse button 1 double click on pane. */
@@ -362,6 +362,7 @@ pub unsafe fn key_bindings_init() {
         "bind -n MouseDrag1Border { resize-pane -M }",
         /* Mouse button 1 down on status line. */
         "bind -n MouseDown1Status { switch-client -t= }",
+        "bind -n C-MouseDown1Status { swap-window -t@ }",
         /* Mouse button 1 down on default pane-border-format. Control7
          * (break-pane -W and join-pane of a floating pane) waits for
          * floating panes (ENG-152). */

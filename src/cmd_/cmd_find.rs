@@ -1061,6 +1061,25 @@ pub unsafe fn cmd_find_target(
             current!(fs, flags);
         }
 
+        // The client's current window and its active pane (3.8): a plain
+        // @, {active} or {current}. 3.8 leaves the session unset, and a
+        // command that uses it then crashes the server (select-window
+        // -t@ from a binding). tmux-rs sets the client's session.
+        if matches!(target.as_bytes(), b"@" | b"{active}" | b"{current}") {
+            let c = cmdq_get_client(item);
+            let s = if c.is_null() { None } else { (*c).session.and_then(|id| session_from_id(id)) };
+            let Some(s) = s else {
+                cmdq_error!(item, "no current client");
+                return_error!(fs, flags);
+            };
+            (*fs).s = Some(SessionId((*s).id));
+            (*fs).wl = (*s).curw_id();
+            (*fs).w = Some(winlink_of((*fs).wl).window);
+            let w = winlink_window((*fs).wl);
+            (*fs).wp = (*w).active;
+            found!(fs);
+        }
+
         // Mouse target is a plain = or {mouse}.
         if target == "=" || target == "{mouse}" {
             m = &raw mut (*cmdq_get_event(item)).m;

@@ -275,7 +275,6 @@ pub const KEY_BINDINGS: &[(&str, &str)] = &[
         "differs:root MouseDown3StatusLeft",
         "Track 3: new format modifiers (! and loop_index in the menu)",
     ),
-    ("differs:root WheelUpPane", "Track 3: new format modifiers"),
     ("missing:copy-mode C-M-Down", "Track 3: copy mode additions"),
     ("missing:copy-mode C-M-Up", "Track 3: copy mode additions"),
     ("missing:copy-mode C-[", "Track 3: copy mode additions"),
@@ -307,10 +306,6 @@ pub const KEY_BINDINGS: &[(&str, &str)] = &[
     ("missing:prefix BTab", "Track 3: floating panes"),
     ("missing:prefix Tab", "Track 3: floating panes"),
     ("missing:prefix g", "Track 3: floating panes"),
-    (
-        "missing:root C-MouseDown1Status",
-        "Track 3: new command flags",
-    ),
     ("missing:root C-MouseDrag1Empty", "Track 3: floating panes"),
     ("missing:root C-MouseDrag1Pane", "Track 3: floating panes"),
     ("missing:root M-MouseDown3Empty", "Track 3: floating panes"),

@@ -16,7 +16,9 @@
 
 use std::fmt::Write as _;
 
-use super::terminal_keys::{ANSWERS, Case, Outcome, PLAIN, Pause, Run, Send, Step, like_3_8};
+use super::terminal_keys::{
+    ANSWERS, Case, Outcome, PLAIN, Pause, Run, Send, Step, like_3_8, outcome,
+};
 
 /// The kinds of mouse key with a button.
 const BUTTON_TYPES: &[&str] = &[
@@ -106,6 +108,17 @@ fn mouse_like_3_8(bind: bool, right: &str, steps: &[Step<'_>]) -> Outcome {
 /// `mouse_like_3_8` with `extra` lines in the setup file before the
 /// split.
 fn mouse_with_like_3_8(bind: bool, right: &str, extra: &[&str], steps: &[Step<'_>]) -> Outcome {
+    mouse_case(bind, right, extra, steps, like_3_8)
+}
+
+/// Builds the case of `mouse_with_like_3_8` and hands it to `run`.
+fn mouse_case(
+    bind: bool,
+    right: &str,
+    extra: &[&str],
+    steps: &[Step<'_>],
+    run: impl FnOnce(&Case<'_>) -> Outcome,
+) -> Outcome {
     let dir = tempfile::tempdir().expect("temp dir");
     let path = setup_file(dir.path(), bind, right, extra);
     let source = ["source-file", path.as_str()];
@@ -113,7 +126,7 @@ fn mouse_with_like_3_8(bind: bool, right: &str, extra: &[&str], steps: &[Step<'_
     let setup: [&[&str]; 2] = [&mouse, &source];
     let mut all = vec![Send(ANSWERS), Pause(300)];
     all.extend_from_slice(steps);
-    like_3_8(&Case {
+    run(&Case {
         setup: &setup,
         steps: &all,
         ..PLAIN
@@ -369,4 +382,61 @@ fn other_ranges_on_a_pane_status_line_like_3_8() {
         ],
     );
     assert!(got.pane.contains("<MouseDown1Control3 %0"), "{got:?}");
+}
+
+/// C-click on a window in the window list swaps it with the current
+/// window (3.8's C-MouseDown1Status, swap-window -t@).
+#[test]
+fn a_control_click_on_the_window_list_like_3_8() {
+    let windows = [
+        "run",
+        "-C",
+        "send-keys -t %0 -l '[#{W:#{window_index}#{window_name},}]'",
+    ];
+    let got = mouse_with_like_3_8(
+        false,
+        SLEEP,
+        &[
+            "set -g status-left ''",
+            "new-window -d -n second 'exec sleep 1000'",
+            "new-window -n third 'exec sleep 1000'",
+        ],
+        &[
+            Pause(300),
+            Run(&windows),
+            // The window list starts with window 0 at the left.
+            Send(b"\x1b[<16;2;23M\x1b[<16;2;23m"),
+            Pause(500),
+            Run(&windows),
+        ],
+    );
+    // The current window is printed by the second, empty, format.
+    assert!(
+        got.pane.ends_with("[0main1second][0third1second]"),
+        "{got:?}"
+    );
+}
+
+/// select-window -t@ from a binding selects the client's current
+/// window. 3.8 leaves the target's session unset and crashes the server
+/// (an upstream-report issue), so this runs on this build only.
+#[test]
+fn select_window_at_from_a_binding() {
+    let got = mouse_case(
+        false,
+        SLEEP,
+        &[
+            "bind -n F5 select-window -t@",
+            "bind -n F6 run -C \"send-keys -t %0 -l '[#{window_index}#{session_attached}]'\"",
+        ],
+        &[
+            Pause(300),
+            Send(b"\x1b[15~"),
+            Pause(500),
+            Send(b"\x1b[17~"),
+            Pause(300),
+        ],
+        |case| outcome(&super::harness::cargo_bin(), case),
+    );
+    assert_eq!(got.pane, "[01]", "{got:?}");
 }

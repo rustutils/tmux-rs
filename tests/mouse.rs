@@ -42,7 +42,6 @@ fn click_on_status_selects_window() {
 }
 
 #[test]
-#[ignore = "the 3.8 binding needs || with three arguments in formats (Track 3: new format modifiers)"]
 fn wheel_up_in_alternate_screen_does_not_enter_copy_mode() {
     let (tmux, mut pty) = mouse_setup();
     tmux.cmd()
