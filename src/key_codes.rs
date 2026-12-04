@@ -1,0 +1,380 @@
+// Copyright (c) 2007 Nicholas Marriott <nicholas.marriott@gmail.com>
+//
+// Permission to use, copy, modify, and distribute this software for any
+// purpose with or without fee is hereby granted, provided that the above
+// copyright notice and this permission notice appear in all copies.
+//
+// THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+// WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+// MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+// ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+// WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
+// IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
+// OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+//! The layout of a key code, as in tmux 3.8.
+//!
+//! A key code is 64 bits: flags (`KEYC_MASK_FLAGS`), modifiers
+//! (`KEYC_MASK_MODIFIERS`), a type (`KEYC_MASK_TYPE`, bits 32 to 39) and
+//! the key below it. The type says what the low 32 bits are:
+//!
+//! - [`KeyType::Unicode`] (type 0): an ASCII key, or a character outside
+//!   ASCII as the packed character (`utf8_char`) its bytes were read into.
+//! - [`KeyType::User`]: a user key, its number (User0 to User1000).
+//! - [`KeyType::Function`]: the special keys of the `keyc` enum in
+//!   lib.rs (`KEYC_NONE` and `KEYC_UNKNOWN` first, then focus, paste,
+//!   `BSpace`, F1 and on).
+//! - a mouse type (`MouseMove` to TripleClick): a mouse key, whose button
+//!   is bits 8 to 15 and whose location ([`MouseLocation`]) bits 0 to 7.
+//!
+//! Key codes never leave the server, but list-keys sorts bindings by
+//! them, so the order of the types and of the keys in `keyc` is 3.8's.
+
+#![forbid(unsafe_code)]
+
+use crate::{KEYC_MASK_TYPE, key_code};
+
+/// What the low 32 bits of a key code are (3.8's `enum key_code_type`).
+/// The order is 3.8's: list-keys sorts by it.
+#[repr(u64)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum KeyType {
+    Unicode,
+    User,
+    Function,
+    MouseMove,
+    MouseDown,
+    MouseUp,
+    MouseDrag,
+    MouseDragEnd,
+    WheelDown,
+    WheelUp,
+    SecondClick,
+    DoubleClick,
+    TripleClick,
+}
+
+impl KeyType {
+    /// The types, in order.
+    const ALL: [KeyType; 13] = [
+        KeyType::Unicode,
+        KeyType::User,
+        KeyType::Function,
+        KeyType::MouseMove,
+        KeyType::MouseDown,
+        KeyType::MouseUp,
+        KeyType::MouseDrag,
+        KeyType::MouseDragEnd,
+        KeyType::WheelDown,
+        KeyType::WheelUp,
+        KeyType::SecondClick,
+        KeyType::DoubleClick,
+        KeyType::TripleClick,
+    ];
+
+    /// The type bits of a key of this type (3.8's `KEYC_SHIFT_TYPE`).
+    pub const fn base(self) -> key_code {
+        (self as u64) << 32
+    }
+
+    /// The type of `key`, if it is one of the known types.
+    pub fn of(key: key_code) -> Option<KeyType> {
+        let n = (key & KEYC_MASK_TYPE) >> 32;
+        Self::ALL.get(usize::try_from(n).ok()?).copied()
+    }
+
+    /// Whether this is one of the mouse types.
+    pub fn is_mouse(self) -> bool {
+        self >= KeyType::MouseMove
+    }
+
+    /// The name a mouse key of this type starts with.
+    fn mouse_name(self) -> Option<&'static str> {
+        Some(match self {
+            KeyType::MouseMove => "MouseMove",
+            KeyType::MouseDown => "MouseDown",
+            KeyType::MouseUp => "MouseUp",
+            KeyType::MouseDrag => "MouseDrag",
+            KeyType::MouseDragEnd => "MouseDragEnd",
+            KeyType::WheelDown => "WheelDown",
+            KeyType::WheelUp => "WheelUp",
+            KeyType::SecondClick => "SecondClick",
+            KeyType::DoubleClick => "DoubleClick",
+            KeyType::TripleClick => "TripleClick",
+            KeyType::Unicode | KeyType::User | KeyType::Function => return None,
+        })
+    }
+
+    /// Whether a mouse key of this type names its button (`MouseDown1Pane`)
+    /// or not (`WheelUpPane`, `MouseMovePane`).
+    fn has_button(self) -> bool {
+        !matches!(self, KeyType::MouseMove | KeyType::WheelDown | KeyType::WheelUp)
+    }
+}
+
+/// Where a mouse event happened (3.8's `enum key_code_mouse_location`,
+/// in its order). 3.8's `KEYC_MOUSE_LOCATION_NOWHERE` is `None` where a
+/// location may be missing.
+#[repr(u64)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum MouseLocation {
+    Pane,
+    Status,
+    StatusLeft,
+    StatusRight,
+    StatusDefault,
+    Border,
+    ScrollbarUp,
+    ScrollbarSlider,
+    ScrollbarDown,
+    Empty,
+    Control0,
+    Control1,
+    Control2,
+    Control3,
+    Control4,
+    Control5,
+    Control6,
+    Control7,
+    Control8,
+    Control9,
+}
+
+impl MouseLocation {
+    /// The locations, in order.
+    const ALL: [MouseLocation; 20] = [
+        MouseLocation::Pane,
+        MouseLocation::Status,
+        MouseLocation::StatusLeft,
+        MouseLocation::StatusRight,
+        MouseLocation::StatusDefault,
+        MouseLocation::Border,
+        MouseLocation::ScrollbarUp,
+        MouseLocation::ScrollbarSlider,
+        MouseLocation::ScrollbarDown,
+        MouseLocation::Empty,
+        MouseLocation::Control0,
+        MouseLocation::Control1,
+        MouseLocation::Control2,
+        MouseLocation::Control3,
+        MouseLocation::Control4,
+        MouseLocation::Control5,
+        MouseLocation::Control6,
+        MouseLocation::Control7,
+        MouseLocation::Control8,
+        MouseLocation::Control9,
+    ];
+
+    /// The location's part of a key name.
+    pub fn name(self) -> &'static str {
+        match self {
+            MouseLocation::Pane => "Pane",
+            MouseLocation::Status => "Status",
+            MouseLocation::StatusLeft => "StatusLeft",
+            MouseLocation::StatusRight => "StatusRight",
+            MouseLocation::StatusDefault => "StatusDefault",
+            MouseLocation::Border => "Border",
+            MouseLocation::ScrollbarUp => "ScrollbarUp",
+            MouseLocation::ScrollbarSlider => "ScrollbarSlider",
+            MouseLocation::ScrollbarDown => "ScrollbarDown",
+            MouseLocation::Empty => "Empty",
+            MouseLocation::Control0 => "Control0",
+            MouseLocation::Control1 => "Control1",
+            MouseLocation::Control2 => "Control2",
+            MouseLocation::Control3 => "Control3",
+            MouseLocation::Control4 => "Control4",
+            MouseLocation::Control5 => "Control5",
+            MouseLocation::Control6 => "Control6",
+            MouseLocation::Control7 => "Control7",
+            MouseLocation::Control8 => "Control8",
+            MouseLocation::Control9 => "Control9",
+        }
+    }
+}
+
+/// Bit shift of the location in a mouse key.
+const LOCATION_SHIFT: u32 = 0;
+
+/// Bit shift of the button in a mouse key.
+const BUTTON_SHIFT: u32 = 8;
+
+/// The buttons that have names in a key (3.8's key-string.c table): 4
+/// and 5 are the wheel, which has its own types.
+const NAMED_BUTTONS: [u32; 9] = [1, 2, 3, 6, 7, 8, 9, 10, 11];
+
+/// The mouse key of a type, button (0 for none) and location (3.8's
+/// `KEYC_MAKE_MOUSE_KEY`).
+pub const fn mouse_key(kind: KeyType, button: u32, location: MouseLocation) -> key_code {
+    kind.base() | ((button as u64) << BUTTON_SHIFT) | ((location as u64) << LOCATION_SHIFT)
+}
+
+/// The type, button and location of a mouse key, without its modifiers
+/// and flags. None for a key that is not a mouse key of a known
+/// location.
+pub fn mouse_key_parts(key: key_code) -> Option<(KeyType, u32, MouseLocation)> {
+    let kind = KeyType::of(key)?;
+    if !kind.is_mouse() {
+        return None;
+    }
+    if key & 0xffff_0000 != 0 {
+        return None;
+    }
+    let button = ((key >> BUTTON_SHIFT) & 0xff) as u32;
+    let location = MouseLocation::ALL.get(((key >> LOCATION_SHIFT) & 0xff) as usize)?;
+    Some((kind, button, *location))
+}
+
+/// The name of a mouse key without modifiers, as 3.8's key-string.c
+/// table has it: a type with a button of 1, 2, 3 or 6 to 11 (wheel keys
+/// without one) and any location. `MouseMove` keys are not in the table,
+/// but 3.8 prints five of them by hand: Pane, Status, `StatusLeft`,
+/// `StatusRight` and Border. Any other key is None.
+pub fn mouse_key_name(key: key_code) -> Option<String> {
+    let (kind, button, location) = mouse_key_parts(key)?;
+    let prefix = kind.mouse_name()?;
+    match kind {
+        KeyType::MouseMove => {
+            let printed = matches!(
+                location,
+                MouseLocation::Pane
+                    | MouseLocation::Status
+                    | MouseLocation::StatusLeft
+                    | MouseLocation::StatusRight
+                    | MouseLocation::Border
+            );
+            (button == 0 && printed).then(|| format!("{prefix}{}", location.name()))
+        }
+        _ if kind.has_button() => NAMED_BUTTONS
+            .contains(&button)
+            .then(|| format!("{prefix}{button}{}", location.name())),
+        _ => (button == 0).then(|| format!("{prefix}{}", location.name())),
+    }
+}
+
+/// The mouse key a name stands for, case ignored as 3.8's table lookup
+/// does. `MouseMove` keys have no name to look up (3.8 cannot bind them).
+pub fn mouse_key_lookup(name: &[u8]) -> Option<key_code> {
+    for kind in KeyType::ALL {
+        if kind == KeyType::MouseMove {
+            continue;
+        }
+        let Some(prefix) = kind.mouse_name() else { continue };
+        let Some(rest) = strip_prefix_ignore_case(name, prefix.as_bytes()) else {
+            continue;
+        };
+        if kind.has_button() {
+            for button in NAMED_BUTTONS {
+                let digits = button.to_string();
+                if let Some(rest) = rest.strip_prefix(digits.as_bytes())
+                    && let Some(location) = location_lookup(rest)
+                {
+                    return Some(mouse_key(kind, button, location));
+                }
+            }
+        } else if let Some(location) = location_lookup(rest) {
+            return Some(mouse_key(kind, 0, location));
+        }
+    }
+    None
+}
+
+/// The location a whole name stands for, case ignored.
+fn location_lookup(name: &[u8]) -> Option<MouseLocation> {
+    MouseLocation::ALL
+        .into_iter()
+        .find(|location| name.eq_ignore_ascii_case(location.name().as_bytes()))
+}
+
+/// `name` without `prefix` at its start, case ignored.
+fn strip_prefix_ignore_case<'a>(name: &'a [u8], prefix: &[u8]) -> Option<&'a [u8]> {
+    let head = name.get(..prefix.len())?;
+    head.eq_ignore_ascii_case(prefix).then(|| &name[prefix.len()..])
+}
+
+// The mouse keys code asks for by name (3.8 has a constant for each).
+pub const KEYC_MOUSEMOVE_PANE: key_code = mouse_key(KeyType::MouseMove, 0, MouseLocation::Pane);
+pub const KEYC_MOUSEMOVE_STATUS: key_code = mouse_key(KeyType::MouseMove, 0, MouseLocation::Status);
+pub const KEYC_MOUSEMOVE_STATUS_LEFT: key_code = mouse_key(KeyType::MouseMove, 0, MouseLocation::StatusLeft);
+pub const KEYC_MOUSEMOVE_STATUS_RIGHT: key_code = mouse_key(KeyType::MouseMove, 0, MouseLocation::StatusRight);
+pub const KEYC_MOUSEMOVE_STATUS_DEFAULT: key_code = mouse_key(KeyType::MouseMove, 0, MouseLocation::StatusDefault);
+pub const KEYC_MOUSEMOVE_BORDER: key_code = mouse_key(KeyType::MouseMove, 0, MouseLocation::Border);
+pub const KEYC_MOUSEDOWN1_PANE: key_code = mouse_key(KeyType::MouseDown, 1, MouseLocation::Pane);
+pub const KEYC_MOUSEDOWN3_PANE: key_code = mouse_key(KeyType::MouseDown, 3, MouseLocation::Pane);
+pub const KEYC_DOUBLECLICK1_PANE: key_code = mouse_key(KeyType::DoubleClick, 1, MouseLocation::Pane);
+pub const KEYC_WHEELUP_PANE: key_code = mouse_key(KeyType::WheelUp, 0, MouseLocation::Pane);
+pub const KEYC_WHEELDOWN_PANE: key_code = mouse_key(KeyType::WheelDown, 0, MouseLocation::Pane);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mouse_keys_are_made_as_in_3_8() {
+        // KEYC_MAKE_MOUSE_KEY(KEYC_TYPE_MOUSEDOWN, 1, PANE).
+        assert_eq!(mouse_key(KeyType::MouseDown, 1, MouseLocation::Pane), 0x4_0000_0100);
+        assert_eq!(mouse_key(KeyType::WheelUp, 0, MouseLocation::Border), 0x9_0000_0005);
+        assert_eq!(
+            mouse_key_parts(mouse_key(KeyType::TripleClick, 11, MouseLocation::Control9)),
+            Some((KeyType::TripleClick, 11, MouseLocation::Control9))
+        );
+        assert_eq!(mouse_key_parts(u64::from(b'a')), None);
+        assert_eq!(mouse_key_parts(KeyType::Function.base() + 5), None);
+    }
+
+    #[test]
+    fn types_sort_as_in_3_8() {
+        assert!(KeyType::Function.base() < KeyType::MouseMove.base());
+        assert!(KeyType::WheelDown < KeyType::WheelUp);
+        assert!(
+            mouse_key(KeyType::MouseDown, 3, MouseLocation::Control9)
+                < mouse_key(KeyType::MouseUp, 1, MouseLocation::Pane)
+        );
+    }
+
+    #[test]
+    fn names_round_trip() {
+        for name in [
+            "MouseDown1Pane",
+            "MouseUp11StatusDefault",
+            "MouseDrag2Border",
+            "MouseDragEnd3StatusLeft",
+            "WheelUpPane",
+            "WheelDownStatusRight",
+            "SecondClick6ScrollbarUp",
+            "DoubleClick10Empty",
+            "TripleClick1Control7",
+        ] {
+            let key = mouse_key_lookup(name.as_bytes()).unwrap_or_else(|| panic!("{name}"));
+            assert_eq!(mouse_key_name(key).as_deref(), Some(name));
+        }
+        assert_eq!(
+            mouse_key_lookup(b"mousedown1pane"),
+            Some(mouse_key(KeyType::MouseDown, 1, MouseLocation::Pane))
+        );
+    }
+
+    #[test]
+    fn names_3_8_does_not_have() {
+        for name in [
+            "MouseDown0Pane",
+            "MouseDown4Pane",
+            "MouseDown01Pane",
+            "MouseDown12Pane",
+            "MouseDown1",
+            "MouseDown1Nowhere",
+            "WheelUp1Pane",
+            "MouseMovePane",
+            "MouseDragEndPane",
+        ] {
+            assert_eq!(mouse_key_lookup(name.as_bytes()), None, "{name}");
+        }
+        assert_eq!(mouse_key_name(mouse_key(KeyType::MouseDown, 0, MouseLocation::Pane)), None);
+        assert_eq!(mouse_key_name(mouse_key(KeyType::WheelUp, 1, MouseLocation::Pane)), None);
+        // MouseMove prints for five locations only.
+        assert_eq!(
+            mouse_key_name(mouse_key(KeyType::MouseMove, 0, MouseLocation::Border)).as_deref(),
+            Some("MouseMoveBorder")
+        );
+        assert_eq!(mouse_key_name(mouse_key(KeyType::MouseMove, 0, MouseLocation::StatusDefault)), None);
+    }
+}

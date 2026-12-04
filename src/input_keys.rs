@@ -523,9 +523,7 @@ pub unsafe fn input_key(s: *mut screen, bev: *mut evbuffer, mut key: key_code) -
         }
 
         // Ignore internal function key codes.
-        if (key >= KEYC_BASE && key < keyc::KEYC_BASE_END as u64)
-            || (KEYC_USER..KEYC_USER_END).contains(&key)
-        {
+        if KEYC_IS_USER(key) || KEYC_IS_SPECIAL(key) || KEYC_IS_MOUSE(key) {
             log_debug!("{}: ignoring key 0x{}", _s(__func__), key);
             return 0;
         }

@@ -16,6 +16,7 @@ use std::time::Duration;
 use crate::*;
 use crate::client_keys::{Bound, ClientKeys, KeyAction, KeyEnv, KeyOptions};
 use crate::key_bytes::KeyBytes;
+use crate::key_codes::{KeyType, MouseLocation, mouse_key};
 use crate::options_::option_id;
 use crate::prompt::KeyResult;
 use crate::{
@@ -707,6 +708,24 @@ pub unsafe fn server_client_exec(c: *mut client, cmd: *const u8) {
     }
 }
 
+/// The number a mouse button has in a key name (`MouseDown1Pane`), from
+/// its bits in a report: 1 to 3 and 6 to 11. The wheel (4 and 5) and
+/// anything else has none.
+fn mouse_button_number(button: u32) -> Option<u32> {
+    Some(match button {
+        MOUSE_BUTTON_1 => 1,
+        MOUSE_BUTTON_2 => 2,
+        MOUSE_BUTTON_3 => 3,
+        MOUSE_BUTTON_6 => 6,
+        MOUSE_BUTTON_7 => 7,
+        MOUSE_BUTTON_8 => 8,
+        MOUSE_BUTTON_9 => 9,
+        MOUSE_BUTTON_10 => 10,
+        MOUSE_BUTTON_11 => 11,
+        _ => return None,
+    })
+}
+
 /// Check for mouse keys.
 pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -> key_code {
     unsafe {
@@ -753,6 +772,22 @@ pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -
             StatusRight,
             StatusDefault,
             Border,
+        }
+        impl where_ {
+            /// The mouse key of a type and button at this place, None
+            /// for nowhere.
+            fn key(self, kind: KeyType, button: u32) -> Option<key_code> {
+                let location = match self {
+                    where_::Nowhere => return None,
+                    where_::Pane => MouseLocation::Pane,
+                    where_::Status => MouseLocation::Status,
+                    where_::StatusLeft => MouseLocation::StatusLeft,
+                    where_::StatusRight => MouseLocation::StatusRight,
+                    where_::StatusDefault => MouseLocation::StatusDefault,
+                    where_::Border => MouseLocation::Border,
+                };
+                Some(mouse_key(kind, button, location))
+            }
         }
         let mut where_ = where_::Nowhere;
 
@@ -1053,112 +1088,10 @@ pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -
                 (*c).tty.mouse_drag = None;
 
                 // End a mouse drag by passing a MouseDragEnd key corresponding to the button that started the drag.
-                match ((*c).tty.mouse_drag_flag - 1) as u32 {
-                    crate::MOUSE_BUTTON_1 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_MOUSEDRAGEND1_PANE as u64,
-                            where_::Status => keyc::KEYC_MOUSEDRAGEND1_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_MOUSEDRAGEND1_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_MOUSEDRAGEND1_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_MOUSEDRAGEND1_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_MOUSEDRAGEND1_BORDER as u64,
-                            where_::Nowhere => key,
-                        }
-                    }
-                    crate::MOUSE_BUTTON_2 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_MOUSEDRAGEND2_PANE as u64,
-                            where_::Status => keyc::KEYC_MOUSEDRAGEND2_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_MOUSEDRAGEND2_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_MOUSEDRAGEND2_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_MOUSEDRAGEND2_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_MOUSEDRAGEND2_BORDER as u64,
-                            where_::Nowhere => key,
-                        }
-                    }
-                    crate::MOUSE_BUTTON_3 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_MOUSEDRAGEND3_PANE as u64,
-                            where_::Status => keyc::KEYC_MOUSEDRAGEND3_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_MOUSEDRAGEND3_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_MOUSEDRAGEND3_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_MOUSEDRAGEND3_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_MOUSEDRAGEND3_BORDER as u64,
-                            where_::Nowhere => key,
-                        }
-                    }
-                    crate::MOUSE_BUTTON_6 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_MOUSEDRAGEND6_PANE as u64,
-                            where_::Status => keyc::KEYC_MOUSEDRAGEND6_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_MOUSEDRAGEND6_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_MOUSEDRAGEND6_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_MOUSEDRAGEND6_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_MOUSEDRAGEND6_BORDER as u64,
-                            where_::Nowhere => key,
-                        }
-                    }
-                    crate::MOUSE_BUTTON_7 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_MOUSEDRAGEND7_PANE as u64,
-                            where_::Status => keyc::KEYC_MOUSEDRAGEND7_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_MOUSEDRAGEND7_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_MOUSEDRAGEND7_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_MOUSEDRAGEND7_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_MOUSEDRAGEND7_BORDER as u64,
-                            where_::Nowhere => key,
-                        }
-                    }
-                    crate::MOUSE_BUTTON_8 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_MOUSEDRAGEND8_PANE as u64,
-                            where_::Status => keyc::KEYC_MOUSEDRAGEND8_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_MOUSEDRAGEND8_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_MOUSEDRAGEND8_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_MOUSEDRAGEND8_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_MOUSEDRAGEND8_BORDER as u64,
-                            where_::Nowhere => key,
-                        }
-                    }
-                    crate::MOUSE_BUTTON_9 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_MOUSEDRAGEND9_PANE as u64,
-                            where_::Status => keyc::KEYC_MOUSEDRAGEND9_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_MOUSEDRAGEND9_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_MOUSEDRAGEND9_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_MOUSEDRAGEND9_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_MOUSEDRAGEND9_BORDER as u64,
-                            where_::Nowhere => key,
-                        }
-                    }
-                    crate::MOUSE_BUTTON_10 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_MOUSEDRAGEND10_PANE as u64,
-                            where_::Status => keyc::KEYC_MOUSEDRAGEND10_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_MOUSEDRAGEND10_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_MOUSEDRAGEND10_STATUS_RIGHT as u64,
-                            where_::StatusDefault => {
-                                keyc::KEYC_MOUSEDRAGEND10_STATUS_DEFAULT as u64
-                            }
-                            where_::Border => keyc::KEYC_MOUSEDRAGEND10_BORDER as u64,
-                            where_::Nowhere => key,
-                        }
-                    }
-                    crate::MOUSE_BUTTON_11 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_MOUSEDRAGEND11_PANE as u64,
-                            where_::Status => keyc::KEYC_MOUSEDRAGEND11_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_MOUSEDRAGEND11_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_MOUSEDRAGEND11_STATUS_RIGHT as u64,
-                            where_::StatusDefault => {
-                                keyc::KEYC_MOUSEDRAGEND11_STATUS_DEFAULT as u64
-                            }
-                            where_::Border => keyc::KEYC_MOUSEDRAGEND11_BORDER as u64,
-                            where_::Nowhere => key,
-                        }
-                    }
-                    _ => key = keyc::KEYC_MOUSE as u64,
-                }
+                key = match mouse_button_number(((*c).tty.mouse_drag_flag - 1) as u32) {
+                    Some(n) => where_.key(KeyType::MouseDragEnd, n).unwrap_or(key),
+                    None => keyc::KEYC_MOUSE as u64,
+                };
                 (*c).tty.mouse_drag_flag = 0;
                 break 'out;
             }
@@ -1181,158 +1114,13 @@ pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -
                             server_status_window(w);
                         }
                     }
-                    key = match where_ {
-                        where_::Pane => keyc::KEYC_MOUSEMOVE_PANE as u64,
-                        where_::Status => keyc::KEYC_MOUSEMOVE_STATUS as u64,
-                        where_::StatusLeft => keyc::KEYC_MOUSEMOVE_STATUS_LEFT as u64,
-                        where_::StatusRight => keyc::KEYC_MOUSEMOVE_STATUS_RIGHT as u64,
-                        where_::StatusDefault => keyc::KEYC_MOUSEMOVE_STATUS_DEFAULT as u64,
-                        where_::Border => keyc::KEYC_MOUSEMOVE_BORDER as u64,
-                        where_::Nowhere => key,
-                    };
+                    key = where_.key(KeyType::MouseMove, 0).unwrap_or(key);
                 }
                 type_::Drag => {
                     if (*c).tty.mouse_drag.is_some() {
                         key = keyc::KEYC_DRAGGING as u64;
-                    } else {
-                        match MOUSE_BUTTONS(b) {
-                            crate::MOUSE_BUTTON_1 => {
-                                key = match where_ {
-                                    where_::Pane => keyc::KEYC_MOUSEDRAG1_PANE as u64,
-                                    where_::Status => keyc::KEYC_MOUSEDRAG1_STATUS as u64,
-                                    where_::StatusLeft => keyc::KEYC_MOUSEDRAG1_STATUS_LEFT as u64,
-                                    where_::StatusRight => {
-                                        keyc::KEYC_MOUSEDRAG1_STATUS_RIGHT as u64
-                                    }
-                                    where_::StatusDefault => {
-                                        keyc::KEYC_MOUSEDRAG1_STATUS_DEFAULT as u64
-                                    }
-                                    where_::Border => keyc::KEYC_MOUSEDRAG1_BORDER as u64,
-                                    where_::Nowhere => key,
-                                };
-                            }
-                            crate::MOUSE_BUTTON_2 => {
-                                key = match where_ {
-                                    where_::Pane => keyc::KEYC_MOUSEDRAG2_PANE as u64,
-                                    where_::Status => keyc::KEYC_MOUSEDRAG2_STATUS as u64,
-                                    where_::StatusLeft => keyc::KEYC_MOUSEDRAG2_STATUS_LEFT as u64,
-                                    where_::StatusRight => {
-                                        keyc::KEYC_MOUSEDRAG2_STATUS_RIGHT as u64
-                                    }
-                                    where_::StatusDefault => {
-                                        keyc::KEYC_MOUSEDRAG2_STATUS_DEFAULT as u64
-                                    }
-                                    where_::Border => keyc::KEYC_MOUSEDRAG2_BORDER as u64,
-                                    where_::Nowhere => key,
-                                };
-                            }
-                            crate::MOUSE_BUTTON_3 => {
-                                key = match where_ {
-                                    where_::Pane => keyc::KEYC_MOUSEDRAG3_PANE as u64,
-                                    where_::Status => keyc::KEYC_MOUSEDRAG3_STATUS as u64,
-                                    where_::StatusLeft => keyc::KEYC_MOUSEDRAG3_STATUS_LEFT as u64,
-                                    where_::StatusRight => {
-                                        keyc::KEYC_MOUSEDRAG3_STATUS_RIGHT as u64
-                                    }
-                                    where_::StatusDefault => {
-                                        keyc::KEYC_MOUSEDRAG3_STATUS_DEFAULT as u64
-                                    }
-                                    where_::Border => keyc::KEYC_MOUSEDRAG3_BORDER as u64,
-                                    where_::Nowhere => key,
-                                };
-                            }
-                            crate::MOUSE_BUTTON_6 => {
-                                key = match where_ {
-                                    where_::Pane => keyc::KEYC_MOUSEDRAG6_PANE as u64,
-                                    where_::Status => keyc::KEYC_MOUSEDRAG6_STATUS as u64,
-                                    where_::StatusLeft => keyc::KEYC_MOUSEDRAG6_STATUS_LEFT as u64,
-                                    where_::StatusRight => {
-                                        keyc::KEYC_MOUSEDRAG6_STATUS_RIGHT as u64
-                                    }
-                                    where_::StatusDefault => {
-                                        keyc::KEYC_MOUSEDRAG6_STATUS_DEFAULT as u64
-                                    }
-                                    where_::Border => keyc::KEYC_MOUSEDRAG6_BORDER as u64,
-                                    where_::Nowhere => key,
-                                };
-                            }
-                            crate::MOUSE_BUTTON_7 => {
-                                key = match where_ {
-                                    where_::Pane => keyc::KEYC_MOUSEDRAG7_PANE as u64,
-                                    where_::Status => keyc::KEYC_MOUSEDRAG7_STATUS as u64,
-                                    where_::StatusLeft => keyc::KEYC_MOUSEDRAG7_STATUS_LEFT as u64,
-                                    where_::StatusRight => {
-                                        keyc::KEYC_MOUSEDRAG7_STATUS_RIGHT as u64
-                                    }
-                                    where_::StatusDefault => {
-                                        keyc::KEYC_MOUSEDRAG7_STATUS_DEFAULT as u64
-                                    }
-                                    where_::Border => keyc::KEYC_MOUSEDRAG7_BORDER as u64,
-                                    where_::Nowhere => key,
-                                };
-                            }
-                            crate::MOUSE_BUTTON_8 => {
-                                key = match where_ {
-                                    where_::Pane => keyc::KEYC_MOUSEDRAG8_PANE as u64,
-                                    where_::Status => keyc::KEYC_MOUSEDRAG8_STATUS as u64,
-                                    where_::StatusLeft => keyc::KEYC_MOUSEDRAG8_STATUS_LEFT as u64,
-                                    where_::StatusRight => {
-                                        keyc::KEYC_MOUSEDRAG8_STATUS_RIGHT as u64
-                                    }
-                                    where_::StatusDefault => {
-                                        keyc::KEYC_MOUSEDRAG8_STATUS_DEFAULT as u64
-                                    }
-                                    where_::Border => keyc::KEYC_MOUSEDRAG8_BORDER as u64,
-                                    where_::Nowhere => key,
-                                };
-                            }
-                            crate::MOUSE_BUTTON_9 => {
-                                key = match where_ {
-                                    where_::Pane => keyc::KEYC_MOUSEDRAG9_PANE as u64,
-                                    where_::Status => keyc::KEYC_MOUSEDRAG9_STATUS as u64,
-                                    where_::StatusLeft => keyc::KEYC_MOUSEDRAG9_STATUS_LEFT as u64,
-                                    where_::StatusRight => {
-                                        keyc::KEYC_MOUSEDRAG9_STATUS_RIGHT as u64
-                                    }
-                                    where_::StatusDefault => {
-                                        keyc::KEYC_MOUSEDRAG9_STATUS_DEFAULT as u64
-                                    }
-                                    where_::Border => keyc::KEYC_MOUSEDRAG9_BORDER as u64,
-                                    where_::Nowhere => key,
-                                };
-                            }
-                            crate::MOUSE_BUTTON_10 => {
-                                key = match where_ {
-                                    where_::Pane => keyc::KEYC_MOUSEDRAG10_PANE as u64,
-                                    where_::Status => keyc::KEYC_MOUSEDRAG10_STATUS as u64,
-                                    where_::StatusLeft => keyc::KEYC_MOUSEDRAG10_STATUS_LEFT as u64,
-                                    where_::StatusRight => {
-                                        keyc::KEYC_MOUSEDRAG10_STATUS_RIGHT as u64
-                                    }
-                                    where_::StatusDefault => {
-                                        keyc::KEYC_MOUSEDRAG10_STATUS_DEFAULT as u64
-                                    }
-                                    where_::Border => keyc::KEYC_MOUSEDRAG10_BORDER as u64,
-                                    where_::Nowhere => key,
-                                };
-                            }
-                            crate::MOUSE_BUTTON_11 => {
-                                key = match where_ {
-                                    where_::Pane => keyc::KEYC_MOUSEDRAG11_PANE as u64,
-                                    where_::Status => keyc::KEYC_MOUSEDRAG11_STATUS as u64,
-                                    where_::StatusLeft => keyc::KEYC_MOUSEDRAG11_STATUS_LEFT as u64,
-                                    where_::StatusRight => {
-                                        keyc::KEYC_MOUSEDRAG11_STATUS_RIGHT as u64
-                                    }
-                                    where_::StatusDefault => {
-                                        keyc::KEYC_MOUSEDRAG11_STATUS_DEFAULT as u64
-                                    }
-                                    where_::Border => keyc::KEYC_MOUSEDRAG11_BORDER as u64,
-                                    where_::Nowhere => key,
-                                };
-                            }
-                            _ => (),
-                        }
+                    } else if let Some(n) = mouse_button_number(MOUSE_BUTTONS(b)) {
+                        key = where_.key(KeyType::MouseDrag, n).unwrap_or(key);
                     }
 
                     // Begin a drag by setting the flag to a non-zero value that
@@ -1345,541 +1133,30 @@ pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -
                     (*c).tty.mouse_drag_flag = MOUSE_BUTTONS(b) as i32 + 1;
                 }
                 type_::Wheel => {
-                    if MOUSE_BUTTONS(b) == MOUSE_WHEEL_UP {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_WHEELUP_PANE as u64,
-                            where_::Status => keyc::KEYC_WHEELUP_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_WHEELUP_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_WHEELUP_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_WHEELUP_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_WHEELUP_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    } else {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_WHEELDOWN_PANE as u64,
-                            where_::Status => keyc::KEYC_WHEELDOWN_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_WHEELDOWN_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_WHEELDOWN_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_WHEELDOWN_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_WHEELDOWN_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
+                    let kind = if MOUSE_BUTTONS(b) == MOUSE_WHEEL_UP { KeyType::WheelUp } else { KeyType::WheelDown };
+                    key = where_.key(kind, 0).unwrap_or(key);
                 }
                 type_::Up => {
-                    match MOUSE_BUTTONS(b) {
-                        crate::MOUSE_BUTTON_1 => {
-                            key = match where_ {
-                                where_::Pane => keyc::KEYC_MOUSEUP1_PANE as u64,
-                                where_::Status => keyc::KEYC_MOUSEUP1_STATUS as u64,
-                                where_::StatusLeft => keyc::KEYC_MOUSEUP1_STATUS_LEFT as u64,
-                                where_::StatusRight => keyc::KEYC_MOUSEUP1_STATUS_RIGHT as u64,
-                                where_::StatusDefault => keyc::KEYC_MOUSEUP1_STATUS_DEFAULT as u64,
-                                where_::Border => keyc::KEYC_MOUSEUP1_BORDER as u64,
-                                where_::Nowhere => key,
-                            };
-                        }
-                        crate::MOUSE_BUTTON_2 => {
-                            key = match where_ {
-                                where_::Pane => keyc::KEYC_MOUSEUP2_PANE as u64,
-                                where_::Status => keyc::KEYC_MOUSEUP2_STATUS as u64,
-                                where_::StatusLeft => keyc::KEYC_MOUSEUP2_STATUS_LEFT as u64,
-                                where_::StatusRight => keyc::KEYC_MOUSEUP2_STATUS_RIGHT as u64,
-                                where_::StatusDefault => keyc::KEYC_MOUSEUP2_STATUS_DEFAULT as u64,
-                                where_::Border => keyc::KEYC_MOUSEUP2_BORDER as u64,
-                                where_::Nowhere => key,
-                            };
-                        }
-                        crate::MOUSE_BUTTON_3 => {
-                            key = match where_ {
-                                where_::Pane => keyc::KEYC_MOUSEUP3_PANE as u64,
-                                where_::Status => keyc::KEYC_MOUSEUP3_STATUS as u64,
-                                where_::StatusLeft => keyc::KEYC_MOUSEUP3_STATUS_LEFT as u64,
-                                where_::StatusRight => keyc::KEYC_MOUSEUP3_STATUS_RIGHT as u64,
-                                where_::StatusDefault => keyc::KEYC_MOUSEUP3_STATUS_DEFAULT as u64,
-                                where_::Border => keyc::KEYC_MOUSEUP3_BORDER as u64,
-                                where_::Nowhere => key,
-                            };
-                        }
-                        crate::MOUSE_BUTTON_6 => {
-                            key = match where_ {
-                                where_::Pane => keyc::KEYC_MOUSEUP6_PANE as u64,
-                                where_::Status => keyc::KEYC_MOUSEUP6_STATUS as u64,
-                                where_::StatusLeft => keyc::KEYC_MOUSEUP6_STATUS_LEFT as u64,
-                                where_::StatusRight => keyc::KEYC_MOUSEUP6_STATUS_RIGHT as u64,
-                                where_::StatusDefault => keyc::KEYC_MOUSEUP6_STATUS_DEFAULT as u64,
-                                where_::Border => keyc::KEYC_MOUSEUP6_BORDER as u64,
-                                where_::Nowhere => key,
-                            };
-                        }
-                        crate::MOUSE_BUTTON_7 => {
-                            key = match where_ {
-                                where_::Pane => keyc::KEYC_MOUSEUP7_PANE as u64,
-                                where_::Status => keyc::KEYC_MOUSEUP7_STATUS as u64,
-                                where_::StatusLeft => keyc::KEYC_MOUSEUP7_STATUS_LEFT as u64,
-                                where_::StatusRight => keyc::KEYC_MOUSEUP7_STATUS_RIGHT as u64,
-                                where_::StatusDefault => keyc::KEYC_MOUSEUP7_STATUS_DEFAULT as u64,
-                                where_::Border => keyc::KEYC_MOUSEUP7_BORDER as u64,
-                                where_::Nowhere => key,
-                            };
-                        }
-                        crate::MOUSE_BUTTON_8 => {
-                            key = match where_ {
-                                where_::Pane => keyc::KEYC_MOUSEUP8_PANE as u64,
-                                where_::Status => keyc::KEYC_MOUSEUP8_STATUS as u64,
-                                where_::StatusLeft => keyc::KEYC_MOUSEUP8_STATUS_LEFT as u64,
-                                where_::StatusRight => keyc::KEYC_MOUSEUP8_STATUS_RIGHT as u64,
-                                where_::StatusDefault => keyc::KEYC_MOUSEUP8_STATUS_DEFAULT as u64,
-                                where_::Border => keyc::KEYC_MOUSEUP8_BORDER as u64,
-                                where_::Nowhere => key,
-                            };
-                        }
-                        crate::MOUSE_BUTTON_9 => {
-                            key = match where_ {
-                                where_::Pane => keyc::KEYC_MOUSEUP9_PANE as u64,
-                                where_::Status => keyc::KEYC_MOUSEUP9_STATUS as u64,
-                                where_::StatusLeft => keyc::KEYC_MOUSEUP9_STATUS_LEFT as u64,
-                                where_::StatusRight => keyc::KEYC_MOUSEUP9_STATUS_RIGHT as u64,
-                                where_::StatusDefault => keyc::KEYC_MOUSEUP9_STATUS_DEFAULT as u64,
-                                where_::Border => keyc::KEYC_MOUSEUP9_BORDER as u64,
-                                where_::Nowhere => key,
-                            };
-                        }
-                        crate::MOUSE_BUTTON_10 => {
-                            // TODO why is this mouseup1 and not mouse up 10, is that a typo?
-                            key = match where_ {
-                                where_::Pane => keyc::KEYC_MOUSEUP1_PANE as u64,
-                                where_::Status => keyc::KEYC_MOUSEUP1_STATUS as u64,
-                                where_::StatusLeft => keyc::KEYC_MOUSEUP1_STATUS_LEFT as u64,
-                                where_::StatusRight => keyc::KEYC_MOUSEUP1_STATUS_RIGHT as u64,
-                                where_::StatusDefault => keyc::KEYC_MOUSEUP1_STATUS_DEFAULT as u64,
-                                where_::Border => keyc::KEYC_MOUSEUP1_BORDER as u64,
-                                where_::Nowhere => key,
-                            };
-                        }
-                        crate::MOUSE_BUTTON_11 => {
-                            key = match where_ {
-                                where_::Pane => keyc::KEYC_MOUSEUP11_PANE as u64,
-                                where_::Status => keyc::KEYC_MOUSEUP11_STATUS as u64,
-                                where_::StatusLeft => keyc::KEYC_MOUSEUP11_STATUS_LEFT as u64,
-                                where_::StatusRight => keyc::KEYC_MOUSEUP11_STATUS_RIGHT as u64,
-                                where_::StatusDefault => keyc::KEYC_MOUSEUP11_STATUS_DEFAULT as u64,
-                                where_::Border => keyc::KEYC_MOUSEUP11_BORDER as u64,
-                                where_::Nowhere => key,
-                            };
-                        }
-                        _ => (),
+                    // 3.5a names button 10's release MouseUp1 (3.8 does not).
+                    let n = match MOUSE_BUTTONS(b) {
+                        MOUSE_BUTTON_10 => Some(1),
+                        button => mouse_button_number(button),
+                    };
+                    if let Some(n) = n {
+                        key = where_.key(KeyType::MouseUp, n).unwrap_or(key);
                     }
                 }
-                type_::Down => match MOUSE_BUTTONS(b) {
-                    crate::MOUSE_BUTTON_1 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_MOUSEDOWN1_PANE as u64,
-                            where_::Status => keyc::KEYC_MOUSEDOWN1_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_MOUSEDOWN1_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_MOUSEDOWN1_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_MOUSEDOWN1_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_MOUSEDOWN1_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
+                type_::Down | type_::Second | type_::Double | type_::Triple => {
+                    let kind = match type_ {
+                        type_::Down => KeyType::MouseDown,
+                        type_::Second => KeyType::SecondClick,
+                        type_::Double => KeyType::DoubleClick,
+                        _ => KeyType::TripleClick,
+                    };
+                    if let Some(n) = mouse_button_number(MOUSE_BUTTONS(b)) {
+                        key = where_.key(kind, n).unwrap_or(key);
                     }
-                    crate::MOUSE_BUTTON_2 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_MOUSEDOWN2_PANE as u64,
-                            where_::Status => keyc::KEYC_MOUSEDOWN2_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_MOUSEDOWN2_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_MOUSEDOWN2_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_MOUSEDOWN2_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_MOUSEDOWN2_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_3 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_MOUSEDOWN3_PANE as u64,
-                            where_::Status => keyc::KEYC_MOUSEDOWN3_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_MOUSEDOWN3_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_MOUSEDOWN3_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_MOUSEDOWN3_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_MOUSEDOWN3_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_6 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_MOUSEDOWN6_PANE as u64,
-                            where_::Status => keyc::KEYC_MOUSEDOWN6_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_MOUSEDOWN6_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_MOUSEDOWN6_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_MOUSEDOWN6_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_MOUSEDOWN6_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_7 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_MOUSEDOWN7_PANE as u64,
-                            where_::Status => keyc::KEYC_MOUSEDOWN7_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_MOUSEDOWN7_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_MOUSEDOWN7_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_MOUSEDOWN7_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_MOUSEDOWN7_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_8 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_MOUSEDOWN8_PANE as u64,
-                            where_::Status => keyc::KEYC_MOUSEDOWN8_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_MOUSEDOWN8_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_MOUSEDOWN8_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_MOUSEDOWN8_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_MOUSEDOWN8_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_9 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_MOUSEDOWN9_PANE as u64,
-                            where_::Status => keyc::KEYC_MOUSEDOWN9_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_MOUSEDOWN9_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_MOUSEDOWN9_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_MOUSEDOWN9_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_MOUSEDOWN9_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_10 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_MOUSEDOWN10_PANE as u64,
-                            where_::Status => keyc::KEYC_MOUSEDOWN10_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_MOUSEDOWN10_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_MOUSEDOWN10_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_MOUSEDOWN10_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_MOUSEDOWN10_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_11 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_MOUSEDOWN11_PANE as u64,
-                            where_::Status => keyc::KEYC_MOUSEDOWN11_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_MOUSEDOWN11_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_MOUSEDOWN11_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_MOUSEDOWN11_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_MOUSEDOWN11_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    _ => (),
-                },
-                type_::Second => match MOUSE_BUTTONS(b) {
-                    crate::MOUSE_BUTTON_1 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_SECONDCLICK1_PANE as u64,
-                            where_::Status => keyc::KEYC_SECONDCLICK1_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_SECONDCLICK1_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_SECONDCLICK1_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_SECONDCLICK1_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_SECONDCLICK1_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_2 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_SECONDCLICK2_PANE as u64,
-                            where_::Status => keyc::KEYC_SECONDCLICK2_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_SECONDCLICK2_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_SECONDCLICK2_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_SECONDCLICK2_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_SECONDCLICK2_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_3 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_SECONDCLICK3_PANE as u64,
-                            where_::Status => keyc::KEYC_SECONDCLICK3_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_SECONDCLICK3_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_SECONDCLICK3_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_SECONDCLICK3_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_SECONDCLICK3_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_6 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_SECONDCLICK6_PANE as u64,
-                            where_::Status => keyc::KEYC_SECONDCLICK6_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_SECONDCLICK6_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_SECONDCLICK6_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_SECONDCLICK6_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_SECONDCLICK6_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_7 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_SECONDCLICK7_PANE as u64,
-                            where_::Status => keyc::KEYC_SECONDCLICK7_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_SECONDCLICK7_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_SECONDCLICK7_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_SECONDCLICK7_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_SECONDCLICK7_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_8 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_SECONDCLICK8_PANE as u64,
-                            where_::Status => keyc::KEYC_SECONDCLICK8_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_SECONDCLICK8_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_SECONDCLICK8_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_SECONDCLICK8_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_SECONDCLICK8_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_9 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_SECONDCLICK9_PANE as u64,
-                            where_::Status => keyc::KEYC_SECONDCLICK9_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_SECONDCLICK9_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_SECONDCLICK9_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_SECONDCLICK9_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_SECONDCLICK9_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_10 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_SECONDCLICK10_PANE as u64,
-                            where_::Status => keyc::KEYC_SECONDCLICK10_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_SECONDCLICK10_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_SECONDCLICK10_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_SECONDCLICK10_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_SECONDCLICK10_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_11 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_SECONDCLICK11_PANE as u64,
-                            where_::Status => keyc::KEYC_SECONDCLICK11_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_SECONDCLICK11_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_SECONDCLICK11_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_SECONDCLICK11_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_SECONDCLICK11_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    _ => (),
-                },
-                type_::Double => match MOUSE_BUTTONS(b) {
-                    crate::MOUSE_BUTTON_1 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_DOUBLECLICK1_PANE as u64,
-                            where_::Status => keyc::KEYC_DOUBLECLICK1_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_DOUBLECLICK1_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_DOUBLECLICK1_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_DOUBLECLICK1_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_DOUBLECLICK1_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_2 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_DOUBLECLICK2_PANE as u64,
-                            where_::Status => keyc::KEYC_DOUBLECLICK2_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_DOUBLECLICK2_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_DOUBLECLICK2_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_DOUBLECLICK2_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_DOUBLECLICK2_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_3 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_DOUBLECLICK3_PANE as u64,
-                            where_::Status => keyc::KEYC_DOUBLECLICK3_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_DOUBLECLICK3_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_DOUBLECLICK3_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_DOUBLECLICK3_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_DOUBLECLICK3_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_6 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_DOUBLECLICK6_PANE as u64,
-                            where_::Status => keyc::KEYC_DOUBLECLICK6_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_DOUBLECLICK6_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_DOUBLECLICK6_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_DOUBLECLICK6_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_DOUBLECLICK6_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_7 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_DOUBLECLICK7_PANE as u64,
-                            where_::Status => keyc::KEYC_DOUBLECLICK7_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_DOUBLECLICK7_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_DOUBLECLICK7_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_DOUBLECLICK7_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_DOUBLECLICK7_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_8 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_DOUBLECLICK8_PANE as u64,
-                            where_::Status => keyc::KEYC_DOUBLECLICK8_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_DOUBLECLICK8_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_DOUBLECLICK8_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_DOUBLECLICK8_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_DOUBLECLICK8_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_9 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_DOUBLECLICK9_PANE as u64,
-                            where_::Status => keyc::KEYC_DOUBLECLICK9_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_DOUBLECLICK9_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_DOUBLECLICK9_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_DOUBLECLICK9_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_DOUBLECLICK9_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_10 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_DOUBLECLICK10_PANE as u64,
-                            where_::Status => keyc::KEYC_DOUBLECLICK10_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_DOUBLECLICK10_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_DOUBLECLICK10_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_DOUBLECLICK10_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_DOUBLECLICK10_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_11 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_DOUBLECLICK11_PANE as u64,
-                            where_::Status => keyc::KEYC_DOUBLECLICK11_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_DOUBLECLICK11_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_DOUBLECLICK11_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_DOUBLECLICK11_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_DOUBLECLICK11_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    _ => (),
-                },
-                type_::Triple => match MOUSE_BUTTONS(b) {
-                    crate::MOUSE_BUTTON_1 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_TRIPLECLICK1_PANE as u64,
-                            where_::Status => keyc::KEYC_TRIPLECLICK1_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_TRIPLECLICK1_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_TRIPLECLICK1_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_TRIPLECLICK1_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_TRIPLECLICK1_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_2 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_TRIPLECLICK2_PANE as u64,
-                            where_::Status => keyc::KEYC_TRIPLECLICK2_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_TRIPLECLICK2_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_TRIPLECLICK2_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_TRIPLECLICK2_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_TRIPLECLICK2_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_3 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_TRIPLECLICK3_PANE as u64,
-                            where_::Status => keyc::KEYC_TRIPLECLICK3_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_TRIPLECLICK3_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_TRIPLECLICK3_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_TRIPLECLICK3_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_TRIPLECLICK3_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_6 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_TRIPLECLICK6_PANE as u64,
-                            where_::Status => keyc::KEYC_TRIPLECLICK6_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_TRIPLECLICK6_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_TRIPLECLICK6_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_TRIPLECLICK6_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_TRIPLECLICK6_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_7 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_TRIPLECLICK7_PANE as u64,
-                            where_::Status => keyc::KEYC_TRIPLECLICK7_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_TRIPLECLICK7_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_TRIPLECLICK7_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_TRIPLECLICK7_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_TRIPLECLICK7_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_8 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_TRIPLECLICK8_PANE as u64,
-                            where_::Status => keyc::KEYC_TRIPLECLICK8_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_TRIPLECLICK8_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_TRIPLECLICK8_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_TRIPLECLICK8_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_TRIPLECLICK8_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_9 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_TRIPLECLICK9_PANE as u64,
-                            where_::Status => keyc::KEYC_TRIPLECLICK9_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_TRIPLECLICK9_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_TRIPLECLICK9_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_TRIPLECLICK9_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_TRIPLECLICK9_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_10 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_TRIPLECLICK10_PANE as u64,
-                            where_::Status => keyc::KEYC_TRIPLECLICK10_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_TRIPLECLICK10_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_TRIPLECLICK10_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_TRIPLECLICK10_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_TRIPLECLICK10_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    crate::MOUSE_BUTTON_11 => {
-                        key = match where_ {
-                            where_::Pane => keyc::KEYC_TRIPLECLICK11_PANE as u64,
-                            where_::Status => keyc::KEYC_TRIPLECLICK11_STATUS as u64,
-                            where_::StatusLeft => keyc::KEYC_TRIPLECLICK11_STATUS_LEFT as u64,
-                            where_::StatusRight => keyc::KEYC_TRIPLECLICK11_STATUS_RIGHT as u64,
-                            where_::StatusDefault => keyc::KEYC_TRIPLECLICK11_STATUS_DEFAULT as u64,
-                            where_::Border => keyc::KEYC_TRIPLECLICK11_BORDER as u64,
-                            where_::Nowhere => key,
-                        };
-                    }
-                    _ => (),
-                },
+                }
             }
 
             if key == KEYC_UNKNOWN {

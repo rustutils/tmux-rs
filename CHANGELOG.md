@@ -174,6 +174,9 @@
 - A `backspace` option that is not one byte (`DC`, `Left`, a Unicode
   character) sends that key, so `set -s backspace DC` sends what Delete
   sends. tmux 3.8 sends one meaningless byte.
+- `list-keys` lists bindings in tmux 3.8's order: special keys before mouse
+  keys, and mouse keys by kind as 3.8 has them (`WheelDown` before
+  `WheelUp`).
 - User keys go up to `User1000`, as in tmux 3.8. `list-keys` lists
   `User1000` under its own name, where tmux 3.8 cuts it to `User100`.
 

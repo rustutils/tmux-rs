@@ -649,3 +649,65 @@ fn read_only_copy_mode_like_3_8() {
     assert_eq!(got, want);
     assert_eq!(want[2], "mode=1 y=19 sel=0", "{want:?}");
 }
+
+/// list-keys sorts a table by key code, so the order shows the key
+/// code layout: 3.8 puts function keys before the mouse keys and the
+/// mouse keys by type (`MouseDown`, `MouseUp`, `MouseDrag`, `MouseDragEnd`,
+/// `WheelDown`, `WheelUp`, `SecondClick`, `DoubleClick`, `TripleClick`), then
+/// button, then location.
+#[test]
+fn list_keys_order_like_3_8() {
+    const KEYS: &[&str] = &[
+        "TripleClick1Pane",
+        "WheelUpPane",
+        "WheelDownPane",
+        "WheelDownStatus",
+        "MouseDragEnd1Pane",
+        "SecondClick1Pane",
+        "DoubleClick1Pane",
+        "MouseDrag1Border",
+        "MouseUp1Status",
+        "MouseDown3StatusLeft",
+        "MouseDown1Status",
+        "MouseDown1Pane",
+        "MouseDown2Pane",
+        "C-MouseDown1Pane",
+        "M-WheelUpPane",
+        "User0",
+        "User5",
+        "KP0",
+        "Up",
+        "BSpace",
+        "F1",
+        "F12",
+        "DC",
+        "PPage",
+        "M-a",
+        "C-b",
+        "a",
+        "\u{e9}",
+    ];
+    let order = |bin: &str| {
+        let mut tmux = TmuxTestHarness::with_bin(bin);
+        tmux.new_session()
+            .args(["sleep 1000"])
+            .run()
+            .assert_success();
+        tmux.wait_ready(Duration::from_secs(5));
+        for key in KEYS {
+            tmux.cmd()
+                .args(["bind", "-T", "t", key, "display", "x"])
+                .run()
+                .assert_success();
+        }
+        let out = tmux.cmd().args(["list-keys", "-T", "t"]).run().stdout_str();
+        tmux.kill_server();
+        out.lines()
+            .map(|l| l.split_whitespace().nth(3).unwrap_or_default().to_string())
+            .collect::<Vec<_>>()
+    };
+    let want = order("/usr/bin/tmux");
+    assert_eq!(want.len(), KEYS.len(), "{want:?}");
+    let got = order(harness::server_bin().to_str().unwrap());
+    assert_eq!(got, want);
+}

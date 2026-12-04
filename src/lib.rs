@@ -130,6 +130,7 @@ cfg_pub_mods! {
     mod tty_features;
     mod client_keys;
     mod key_bytes;
+    mod key_codes;
     mod tty_keys;
     mod tty_term_;
     mod utf8;
@@ -320,14 +321,12 @@ enum visual_option {
     VISUAL_BOTH,
 }
 
-// No key or unknown key.
-const KEYC_NONE: c_ulonglong = 0x000ff000000000;
-const KEYC_UNKNOWN: c_ulonglong = 0x000fe000000000;
+// No key or unknown key: the first two keys of the function type.
+const KEYC_NONE: c_ulonglong = key_codes::KeyType::Function.base();
+const KEYC_UNKNOWN: c_ulonglong = KEYC_NONE + 1;
 
-// Base for special (that is, not Unicode) keys. An enum must be at most a
-// signed int, so these are based in the highest Unicode PUA.
-const KEYC_BASE: c_ulonglong = 0x0000000010e000;
-const KEYC_USER: c_ulonglong = 0x0000000010f000;
+/// The first user key (User0). Its number is the rest of the key.
+const KEYC_USER: c_ulonglong = key_codes::KeyType::User.base();
 /// One past the last user key. 3.8 takes User0 to User1000 (one more
 /// than `KEYC_NUSER`, its check is `<=`), so this does too.
 const KEYC_USER_END: c_ulonglong = KEYC_USER + KEYC_NUSER + 1;
@@ -346,10 +345,11 @@ const KEYC_BUILD_MODIFIERS: c_ulonglong = 0x10000000000000;
 const KEYC_VI: c_ulonglong = 0x20000000000000;
 const KEYC_SENT: c_ulonglong = 0x40000000000000;
 
-// Masks for key bits.
-const KEYC_MASK_MODIFIERS: c_ulonglong = 0x00f00000000000;
+// Masks for key bits (3.8's layout, see key_codes.rs).
+const KEYC_MASK_TYPE: c_ulonglong = 0x0000ff00000000;
+const KEYC_MASK_MODIFIERS: c_ulonglong = 0x00ff0000000000;
 const KEYC_MASK_FLAGS: c_ulonglong = 0xff000000000000;
-const KEYC_MASK_KEY: c_ulonglong = 0x000fffffffffff;
+const KEYC_MASK_KEY: c_ulonglong = 0x0000ffffffffff;
 
 const KEYC_NUSER: c_ulonglong = 1000;
 
@@ -361,31 +361,40 @@ fn KEYC_IS_PASTE(key: key_code) -> bool {
     key == keyc::KEYC_PASTE_START as key_code || key == keyc::KEYC_PASTE_END as key_code
 }
 
+/// Whether `key` is a mouse key: the unclassified mouse event, or a key
+/// of one of the mouse types.
 #[expect(non_snake_case)]
 #[inline]
 fn KEYC_IS_MOUSE(key: key_code) -> bool {
-    const KEYC_MOUSE: c_ulonglong = keyc::KEYC_MOUSE as c_ulonglong;
-    const KEYC_BSPACE: c_ulonglong = keyc::KEYC_BSPACE as c_ulonglong;
-
-    (key & KEYC_MASK_KEY) >= KEYC_MOUSE && (key & KEYC_MASK_KEY) < KEYC_BSPACE
+    (key & KEYC_MASK_KEY) == keyc::KEYC_MOUSE as key_code
+        || key_codes::KeyType::of(key).is_some_and(key_codes::KeyType::is_mouse)
 }
 
+/// Whether `key` is a character outside ASCII (a packed `utf8_char`).
 #[expect(non_snake_case)]
 #[inline]
 fn KEYC_IS_UNICODE(key: key_code) -> bool {
-    const KEYC_BASE_END: c_ulonglong = keyc::KEYC_BASE_END as c_ulonglong;
+    (key & KEYC_MASK_TYPE) == key_codes::KeyType::Unicode.base() && (key & KEYC_MASK_KEY) > 0x7f
+}
 
-    let masked = key & KEYC_MASK_KEY;
+/// Whether `key` is a user key (User0 to User1000).
+#[expect(non_snake_case)]
+#[inline]
+fn KEYC_IS_USER(key: key_code) -> bool {
+    (key & KEYC_MASK_TYPE) == KEYC_USER
+}
 
-    masked > 0x7f
-        && !(KEYC_BASE..KEYC_BASE_END).contains(&masked)
-        && !(KEYC_USER..KEYC_USER_END).contains(&masked)
+/// Whether `key` is a special key (the function type: the keyc enum).
+#[expect(non_snake_case)]
+#[inline]
+fn KEYC_IS_SPECIAL(key: key_code) -> bool {
+    (key & KEYC_MASK_TYPE) == key_codes::KeyType::Function.base()
 }
 
 const KEYC_CLICK_TIMEOUT: i32 = 300;
 
-/// A single key. This can be ASCII or Unicode or one of the keys between
-/// `KEYC_BASE` and `KEYC_BASE_END`.
+/// A single key: a type, the key, modifiers and flags (the layout is in
+/// `key_codes.rs`).
 type key_code = core::ffi::c_ulonglong;
 
 // skipped C0 control characters
@@ -428,16 +437,7 @@ enum c0 {
     C0_US,
 }
 
-// idea write a custom top level macro
-// which allows me to annotate a variant
-// that should be converted to mouse key
-// enum mouse_keys {
-// KEYC_MOUSE,
-//
-// #[keyc_mouse_key]
-// MOUSEMOVE,
-// }
-include!("keyc_mouse_key.rs");
+include!("keyc.rs");
 
 /// Termcap codes.
 #[repr(u32)]

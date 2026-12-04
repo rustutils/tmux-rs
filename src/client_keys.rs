@@ -131,12 +131,12 @@ pub fn repeat_time(
 /// so binding them is useless and they do not leave a table.
 fn is_mouse_move(key: key_code) -> bool {
     [
-        keyc::KEYC_MOUSEMOVE_PANE as key_code,
-        keyc::KEYC_MOUSEMOVE_STATUS as key_code,
-        keyc::KEYC_MOUSEMOVE_STATUS_LEFT as key_code,
-        keyc::KEYC_MOUSEMOVE_STATUS_RIGHT as key_code,
-        keyc::KEYC_MOUSEMOVE_STATUS_DEFAULT as key_code,
-        keyc::KEYC_MOUSEMOVE_BORDER as key_code,
+        crate::key_codes::KEYC_MOUSEMOVE_PANE,
+        crate::key_codes::KEYC_MOUSEMOVE_STATUS,
+        crate::key_codes::KEYC_MOUSEMOVE_STATUS_LEFT,
+        crate::key_codes::KEYC_MOUSEMOVE_STATUS_RIGHT,
+        crate::key_codes::KEYC_MOUSEMOVE_STATUS_DEFAULT,
+        crate::key_codes::KEYC_MOUSEMOVE_BORDER,
     ]
     .contains(&key)
 }
@@ -519,7 +519,7 @@ mod tests {
     fn mouse_moves_do_not_leave_a_table() {
         let (mut env, mut keys) = setup();
         key(&mut env, &mut keys, C_B);
-        let mv = keyc::KEYC_MOUSEMOVE_PANE as key_code;
+        let mv = crate::key_codes::KEYC_MOUSEMOVE_PANE;
         assert_eq!(key(&mut env, &mut keys, mv), KeyAction::Forward);
         assert!(keys.table.is(b"prefix"));
     }

@@ -27,90 +27,10 @@ impl key_string_table_entry {
     }
 }
 
-// #define KEYC_MOUSE_KEY(name)
-// 	KEYC_ ## name ## _PANE,
-// 	KEYC_ ## name ## _STATUS,
-// 	KEYC_ ## name ## _STATUS_LEFT,
-// 	KEYC_ ## name ## _STATUS_RIGHT,
-// 	KEYC_ ## name ## _STATUS_DEFAULT,
-// 	KEYC_ ## name ## _BORDER
-// #define KEYC_MOUSE_STRING(name, s)
-// 	{ #s "Pane", KEYC_ ## name ## _PANE },
-// 	{ #s "Status", KEYC_ ## name ## _STATUS },
-// 	{ #s "StatusLeft", KEYC_ ## name ## _STATUS_LEFT },
-// 	{ #s "StatusRight", KEYC_ ## name ## _STATUS_RIGHT },
-// 	{ #s "StatusDefault", KEYC_ ## name ## _STATUS_DEFAULT },
-// 	{ #s "Border", KEYC_ ## name ## _BORDER }
-macro_rules! KEYC_MOUSE_STRING {
-    ($name:ident, $s:literal) => {
-        ::paste::paste! {
-            [
-                key_string_table_entry{string: concat!($s, "Pane"), key: keyc::[<KEYC_ $name _PANE>] as u64},
-                key_string_table_entry{string: concat!($s, "Status"), key: keyc::[<KEYC_ $name _STATUS>] as u64 },
-                key_string_table_entry{string: concat!($s, "StatusLeft"), key: keyc::[<KEYC_ $name _STATUS_LEFT>] as u64},
-                key_string_table_entry{string: concat!($s, "StatusRight"), key: keyc::[<KEYC_ $name _STATUS_RIGHT>] as u64},
-                key_string_table_entry{string: concat!($s, "StatusDefault"), key: keyc::[<KEYC_ $name _STATUS_DEFAULT>] as u64 },
-                key_string_table_entry{string: concat!($s, "Border"), key: keyc::[<KEYC_ $name _BORDER>] as u64},
-            ]
-        }
-    };
-}
-
-macro_rules! concat_array {
-    ($out:ident, $out_i: ident, $in:expr) => {
-        let tmp = $in;
-        let mut tmp_i = 0usize;
-        while tmp_i < tmp.len() {
-            $out[$out_i] = tmp[tmp_i];
-            $out_i += 1;
-            tmp_i += 1;
-        }
-    };
-}
-
-// N. B. the order of the enum variants is incremental
-// KEYC_MOUSEDOWN1_PANE,
-// KEYC_MOUSEDOWN1_STATUS,
-// KEYC_MOUSEDOWN1_STATUS_LEFT,
-// KEYC_MOUSEDOWN1_STATUS_RIGHT,
-// KEYC_MOUSEDOWN1_STATUS_DEFAULT,
-// KEYC_MOUSEDOWN1_BORDER,
-macro_rules! KEYC_MOUSE_STRING_I {
-    ($name:ident, $s:literal, $i:literal) => {
-        ::paste::paste! {
-            [
-                key_string_table_entry{string: concat!($s, $i, "Pane"), key: keyc::[<KEYC_ $name $i _PANE>] as u64},
-                key_string_table_entry{string: concat!($s, $i, "Status"), key: keyc::[<KEYC_ $name $i _STATUS>] as u64 },
-                key_string_table_entry{string: concat!($s, $i, "StatusLeft"), key: keyc::[<KEYC_ $name $i _STATUS_LEFT>] as u64},
-                key_string_table_entry{string: concat!($s, $i, "StatusRight"), key: keyc::[<KEYC_ $name $i _STATUS_RIGHT>] as u64},
-                key_string_table_entry{string: concat!($s, $i, "StatusDefault"), key: keyc::[<KEYC_ $name $i _STATUS_DEFAULT>] as u64 },
-                key_string_table_entry{string: concat!($s, $i, "Border"), key: keyc::[<KEYC_ $name $i _BORDER>] as u64},
-            ]
-        }
-    };
-}
-
-macro_rules! KEYC_MOUSE_STRING11 {
-    ($out:ident, $out_i: ident, $name:ident, $s:literal) => {
-        concat_array!($out, $out_i, KEYC_MOUSE_STRING_I!($name, $s, 1));
-        concat_array!($out, $out_i, KEYC_MOUSE_STRING_I!($name, $s, 2));
-        concat_array!($out, $out_i, KEYC_MOUSE_STRING_I!($name, $s, 3));
-        // yes, there's no 4 or 5
-        concat_array!($out, $out_i, KEYC_MOUSE_STRING_I!($name, $s, 6));
-        concat_array!($out, $out_i, KEYC_MOUSE_STRING_I!($name, $s, 7));
-        concat_array!($out, $out_i, KEYC_MOUSE_STRING_I!($name, $s, 8));
-        concat_array!($out, $out_i, KEYC_MOUSE_STRING_I!($name, $s, 9));
-        concat_array!($out, $out_i, KEYC_MOUSE_STRING_I!($name, $s, 10));
-        concat_array!($out, $out_i, KEYC_MOUSE_STRING_I!($name, $s, 11));
-    };
-}
-
-static KEY_STRING_TABLE: [key_string_table_entry; 469] = const {
-    let mut out_i: usize = 0;
-    let mut out: [key_string_table_entry; 469] =
-        [key_string_table_entry { string: "", key: 0 }; 469];
-
-    let function_keys = [
+/// The names of the keys that are not mouse keys, as 3.8's
+/// key-string.c table has them. Mouse key names are made from their
+/// parts (`key_codes::mouse_key_name` and `mouse_key_lookup`).
+static KEY_STRING_TABLE: [key_string_table_entry; 79] = [
         key_string_table_entry::new("F1", keyc::KEYC_F1 as u64 | KEYC_IMPLIED_META),
         key_string_table_entry::new("F2", keyc::KEYC_F2 as u64 | KEYC_IMPLIED_META),
         key_string_table_entry::new("F3", keyc::KEYC_F3 as u64 | KEYC_IMPLIED_META),
@@ -204,23 +124,7 @@ static KEY_STRING_TABLE: [key_string_table_entry; 469] = const {
         key_string_table_entry::new("KPEnter", keyc::KEYC_KP_ENTER as u64 | KEYC_KEYPAD),
         key_string_table_entry::new("KP0", keyc::KEYC_KP_ZERO as u64 | KEYC_KEYPAD),
         key_string_table_entry::new("KP.", keyc::KEYC_KP_PERIOD as u64 | KEYC_KEYPAD),
-    ];
-
-    concat_array!(out, out_i, function_keys);
-
-    // Mouse keys.
-    KEYC_MOUSE_STRING11!(out, out_i, MOUSEDOWN, "MouseDown");
-    KEYC_MOUSE_STRING11!(out, out_i, MOUSEUP, "MouseUp");
-    KEYC_MOUSE_STRING11!(out, out_i, MOUSEDRAG, "MouseDrag");
-    KEYC_MOUSE_STRING11!(out, out_i, MOUSEDRAGEND, "MouseDragEnd");
-    concat_array!(out, out_i, KEYC_MOUSE_STRING!(WHEELUP, "WheelUp"));
-    concat_array!(out, out_i, KEYC_MOUSE_STRING!(WHEELDOWN, "WheelDown"));
-    KEYC_MOUSE_STRING11!(out, out_i, SECONDCLICK, "SecondClick");
-    KEYC_MOUSE_STRING11!(out, out_i, DOUBLECLICK, "DoubleClick");
-    KEYC_MOUSE_STRING11!(out, out_i, TRIPLECLICK, "TripleClick");
-
-    out
-};
+];
 
 /// Find key string in table.
 pub unsafe fn key_string_search_table(string: *const u8) -> key_code {
@@ -229,6 +133,9 @@ pub unsafe fn key_string_search_table(string: *const u8) -> key_code {
             if strcaseeq_(string, key_string.string) {
                 return key_string.key;
             }
+        }
+        if let Some(key) = crate::key_codes::mouse_key_lookup(CStr::from_ptr(string.cast()).to_bytes()) {
+            return key;
         }
 
         let mut user = 0u32;
@@ -420,11 +327,6 @@ pub fn key_string_lookup_key(mut key: key_code, with_flags: i32) -> String {
             _ if key == keyc::KEYC_PASTE_END as u64 => Some("PasteEnd"),
             _ if key == keyc::KEYC_MOUSE as u64 => Some("Mouse"),
             _ if key == keyc::KEYC_DRAGGING as u64 => Some("Dragging"),
-            _ if key == keyc::KEYC_MOUSEMOVE_PANE as u64 => Some("MouseMovePane"),
-            _ if key == keyc::KEYC_MOUSEMOVE_STATUS as u64 => Some("MouseMoveStatus"),
-            _ if key == keyc::KEYC_MOUSEMOVE_STATUS_LEFT as u64 => Some("MouseMoveStatusLeft"),
-            _ if key == keyc::KEYC_MOUSEMOVE_STATUS_RIGHT as u64 => Some("MouseMoveStatusRight"),
-            _ if key == keyc::KEYC_MOUSEMOVE_BORDER as u64 => Some("MouseMoveBorder"),
             _ => None,
         };
         if let Some(special) = special {
@@ -436,6 +338,12 @@ pub fn key_string_lookup_key(mut key: key_code, with_flags: i32) -> String {
             // lists User1000 as User100 (an upstream-report issue). The
             // whole name is written here, so it reads back as the same key.
             out.push_str(&format!("User{}", key - KEYC_USER));
+            break 'out;
+        }
+
+        // Mouse keys, from their type, button and location.
+        if let Some(name) = crate::key_codes::mouse_key_name(key) {
+            out.push_str(&name);
             break 'out;
         }
 
