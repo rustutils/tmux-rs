@@ -44,7 +44,6 @@
 11 src/cmd_/cmd_display_panes.rs
 60 src/cmd_/cmd_find.rs
 2 src/cmd_/cmd_find_window.rs
-7 src/cmd_/cmd_if_shell.rs
 2 src/cmd_/cmd_join_pane.rs
 2 src/cmd_/cmd_kill_pane.rs
 2 src/cmd_/cmd_kill_server.rs
@@ -64,7 +63,6 @@
 2 src/cmd_/cmd_respawn_pane.rs
 2 src/cmd_/cmd_respawn_window.rs
 2 src/cmd_/cmd_rotate_window.rs
-12 src/cmd_/cmd_run_shell.rs
 2 src/cmd_/cmd_select_layout.rs
 4 src/cmd_/cmd_select_pane.rs
 2 src/cmd_/cmd_select_window.rs
@@ -104,7 +102,7 @@
 16 src/layout_custom.rs
 26 src/layout_set.rs
 46 src/lib.rs
-77 src/libc.rs
+75 src/libc.rs
 11 src/main.rs
 25 src/menu_/mod.rs
 2 src/message_log/mod.rs

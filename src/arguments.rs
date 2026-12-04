@@ -651,23 +651,18 @@ pub unsafe fn args_string(args: *mut args, idx: u32) -> *const u8 {
     }
 }
 
-/// Make a command now.
-pub unsafe fn args_make_commands_now(
-    self_: *mut cmd,
-    item: *mut cmdq_item,
-    idx: u32,
-    expand: bool,
-) -> *mut cmd_list {
-    unsafe {
-        let mut error = null_mut();
-        let state = args_make_commands_prepare(self_, item, idx, null_mut(), false, expand);
-        let cmdlist = args_make_commands(state, 0, null_mut(), &raw mut error);
-        if cmdlist.is_null() {
-            cmdq_error!(item, "{}", _s(error));
-            free_(error);
-        }
-        args_make_commands_free(state);
-        cmdlist
+/// run-shell's argument parser: with -C its command may be a command
+/// block. It lives here because a converted command cannot read the raw
+/// arguments.
+///
+/// # Safety
+/// `args` must be the arguments being parsed, with the flags done.
+pub unsafe fn args_parse_run_shell(args: *mut args, _idx: u32) -> args_parse_type {
+    // SAFETY: the caller passes the arguments being parsed.
+    if unsafe { args_has(args, 'C') } {
+        args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING
+    } else {
+        args_parse_type::ARGS_PARSE_STRING
     }
 }
 

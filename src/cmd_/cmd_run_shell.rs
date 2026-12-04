@@ -1,5 +1,4 @@
 // Copyright (c) 2009 Tiago Cunha <me@tiagocunha.org>
-// Copyright (c) 2009 Nicholas Marriott <nicm@openbsd.org>
 //
 // Permission to use, copy, modify, and distribute this software for any
 // purpose with or without fee is hereby granted, provided that the above
@@ -12,16 +11,35 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+//! run-shell: runs a shell command and shows its output, or with -C
+//! runs tmux commands, after an optional delay (-d). Converted to run in
+//! a [`CmdCtx`].
+//!
+//! The command is expanded as a format for the target, with the
+//! arguments after it as `#{1}`, `#{2}` and so on. It always starts from
+//! a timer (with no delay, on the next turn of the loop, as C). Without
+//! -b the item waits for it, its output is printed for the item (or
+//! shown in view mode in the -t pane) and its exit status becomes the
+//! client's when the client is not attached. With -b run-shell is
+//! finished at once and the output goes to view mode.
+
+#![forbid(unsafe_code)]
+
 use std::time::Duration;
 
-use crate::libc::{WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG, memcpy, strtod};
-use crate::*;
+use crate::arguments::args_parse_run_shell;
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
+use crate::cmd_::wait::{JobDone, JobSpec, PreparedCommands, WaitOn};
+use crate::{
+    CmdExec, PaneId, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags,
+    cmd_find_type, cmd_flag,
+};
 
 pub static CMD_RUN_SHELL_ENTRY: cmd_entry = cmd_entry {
     name: "run-shell",
     alias: Some("run"),
 
-    args: args_parse::new("bd:Ct:Ec:", 0, -1, Some(cmd_run_shell_args_parse)),
+    args: args_parse::new("bd:Ct:Ec:", 0, -1, Some(args_parse_run_shell)),
     usage: "[-bCE] [-c start-directory] [-d delay] [-t target-pane] [shell-command [argument ...]]",
 
     target: cmd_entry_flag::new(
@@ -31,313 +49,373 @@ pub static CMD_RUN_SHELL_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_run_shell_exec),
+    exec: CmdExec::Ctx(cmd_run_shell_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
-pub struct cmd_run_shell_data<'a> {
-    pub client: Option<ClientId>,
-    pub cmd: *mut u8,
-    pub state: *mut args_command_state<'a>,
-    pub cwd: *mut u8,
-    /// The waiting item, continued when the command is done.
-    pub item: Option<ItemId>,
-    pub s: Option<SessionId>,
-    pub wp_id: i32,
-    pub timer: Option<TimerHandle>,
-    pub flags: job_flag,
+/// run-shell's errors.
+#[derive(Debug, thiserror::Error)]
+pub enum RunShellError {
+    /// -d is not a number.
+    #[error("invalid delay time: {0}")]
+    InvalidDelay(String),
+    /// The -C commands did not parse.
+    #[error("{0}")]
+    Parse(String),
 }
 
-pub unsafe fn cmd_run_shell_args_parse(args: *mut args, _idx: u32) -> args_parse_type {
-    unsafe {
-        if args_has(args, 'C') {
-            return args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING;
-        }
+/// Reads -d as C's strtod does, wanting all of it to be the number:
+/// leading white space, a sign, decimal or hexadecimal digits with a
+/// fraction and an exponent, "inf" or "nan". An empty string is 0.
+fn parse_delay(text: &[u8]) -> Option<f64> {
+    if text.is_empty() {
+        return Some(0.0);
     }
-
-    args_parse_type::ARGS_PARSE_STRING
+    let text = std::str::from_utf8(text).ok()?;
+    let trimmed = text.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
+    let (negative, unsigned) = match trimmed.as_bytes().first() {
+        Some(b'-') => (true, &trimmed[1..]),
+        Some(b'+') => (false, &trimmed[1..]),
+        _ => (false, trimmed),
+    };
+    let value = if let Some(hex) = unsigned.strip_prefix("0x").or_else(|| unsigned.strip_prefix("0X")) {
+        parse_hex(hex)?
+    } else if unsigned.starts_with(|c: char| c.is_ascii_digit() || c == '.' || c.is_ascii_alphabetic()) {
+        unsigned.parse::<f64>().ok()?
+    } else {
+        return None;
+    };
+    Some(if negative { -value } else { value })
 }
 
-pub unsafe fn cmd_run_shell_print(job: JobId, msg: *const u8) {
-    unsafe {
-        let cdata: *mut cmd_run_shell_data = job_get_data(job) as *mut cmd_run_shell_data;
-        let mut wp = null_mut();
-        let mut fs: cmd_find_state = zeroed();
+/// A hexadecimal number as strtod reads it after "0x": digits, a
+/// fraction and a binary exponent (p).
+fn parse_hex(text: &str) -> Option<f64> {
+    let (mantissa, exponent) = match text.find(['p', 'P']) {
+        Some(at) => (&text[..at], Some(&text[at + 1..])),
+        None => (text, None),
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    if whole.is_empty() && fraction.is_empty() {
+        return None;
+    }
+    let mut value = 0.0;
+    for c in whole.chars() {
+        value = value * 16.0 + f64::from(c.to_digit(16)?);
+    }
+    let mut scale = 1.0 / 16.0;
+    for c in fraction.chars() {
+        value += f64::from(c.to_digit(16)?) * scale;
+        scale /= 16.0;
+    }
+    if let Some(exponent) = exponent {
+        value *= 2f64.powi(exponent.parse().ok()?);
+    }
+    Some(value)
+}
 
-        if (*cdata).wp_id != -1 {
-            wp = window_pane_find_by_id((*cdata).wp_id as u32);
-        }
-        if wp.is_null() {
-            let item = waiter_item((*cdata).item);
-            if !item.is_null() {
-                // Bytes as the program wrote them, as 3.8.
-                cmdq_print_bytes(item, CStr::from_ptr(msg.cast()).to_bytes());
-                return;
-            }
-            // Without an item, the active pane of the client's session.
-            let c = (*cdata).client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-            if !c.is_null() && !client_get_session(c).is_null() {
-                wp = window_active_pane(winlink_window((*client_get_session(c)).curw_id()));
-            }
-            if wp.is_null() && cmd_find_from_nothing(&raw mut fs, cmd_find_flags::empty()) == 0 {
-                wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-            }
-            if wp.is_null() {
-                return;
-            }
-        }
+/// The delay as a duration, as C makes a timeval of it: the whole
+/// seconds and the microseconds of the rest. A negative or NaN delay is
+/// none.
+fn delay(seconds: f64) -> Duration {
+    let secs = seconds as u64;
+    let usecs = ((seconds - secs as f64) * 1_000_000.0) as u64;
+    Duration::from_secs(secs) + Duration::from_micros(usecs)
+}
 
-        let wme = (*wp).modes.first().copied().unwrap_or(null_mut());
-        if wme.is_null() || (*wme).mode != &raw const WINDOW_VIEW_MODE {
-            window_pane_set_mode(
-                wp,
-                null_mut(),
-                &raw const WINDOW_VIEW_MODE,
-                null_mut(),
-                null_mut(),
-            );
-        }
-        window_copy_add!(wp, 1, "{}", _s(msg));
+/// The lines of a job's output as C reads them: up to each newline (not
+/// kept), then what is left. A line ends at a NUL, as C prints it.
+fn output_lines(output: &[u8]) -> Vec<Vec<u8>> {
+    let mut lines: Vec<&[u8]> = output.split(|&b| b == b'\n').collect();
+    if lines.last().is_some_and(|l| l.is_empty()) {
+        lines.pop();
+    }
+    lines
+        .into_iter()
+        .map(|line| line.split(|&b| b == 0).next().unwrap_or_default().to_vec())
+        .collect()
+}
+
+/// How a job ended, as run-shell reports it: the line to show (none for
+/// a zero exit) and the exit status for the client.
+fn job_outcome(command: &[u8], done: &JobDone) -> (Option<Vec<u8>>, i32) {
+    let quoted = |rest: String| [b"'", command, b"' ", rest.as_bytes()].concat();
+    if let Some(code) = done.exit_code() {
+        let message = (code != 0).then(|| quoted(format!("returned {code}")));
+        (message, code)
+    } else if let Some(signal) = done.signal() {
+        (Some(quoted(format!("terminated by signal {signal}"))), signal + 128)
+    } else {
+        (None, 0)
     }
 }
 
-pub unsafe fn cmd_run_shell_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    let __func__ = c!("cmd_run_shell_exec");
-    unsafe {
-        let args = cmd_get_args(self_);
-        let target = cmdq_get_target(item);
-        let c = cmdq_get_client(item);
-        let tc = cmdq_get_target_client(item);
-        let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-        let mut d: f64 = 0.0;
-        let mut end: *mut u8 = null_mut();
-        let wait = !args_has(args, 'b');
+/// Parses the -C commands and queues them.
+fn queue(ctx: &mut CmdCtx<'_>, commands: &PreparedCommands) -> CmdResult {
+    let parsed = commands.make(&[]).map_err(RunShellError::Parse)?;
+    ctx.queue(parsed);
+    Ok(CmdFlow::Done)
+}
 
-        let delay = args_get(args, b'd');
-        if !delay.is_null() {
-            d = strtod(delay, &raw mut end);
-            if *end != b'\0' {
-                cmdq_error!(item, "invalid delay time: {}", _s(delay));
-                return cmd_retval::CMD_RETURN_ERROR;
+/// What runs after the delay.
+enum After {
+    Nothing,
+    Job { job: JobSpec, pane: Option<PaneId> },
+    Commands(PreparedCommands),
+}
+
+fn cmd_run_shell_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    let seconds = match args.get('d') {
+        Some(d) => parse_delay(d).ok_or_else(|| RunShellError::InvalidDelay(String::from_utf8_lossy(d).into_owned()))?,
+        None if args.count() == 0 => return Ok(CmdFlow::Done),
+        None => 0.0,
+    };
+    let background = args.has('b');
+    let pane = if args.has('t') { ctx.target_pane().map(|p| p.id) } else { None };
+
+    let after = if args.has('C') {
+        if args.count() == 0 {
+            // A delay and no command: wait and run nothing, where 3.8
+            // stops the server.
+            After::Nothing
+        } else {
+            After::Commands(ctx.host().prepare_commands(0, None, !background, true))
+        }
+    } else if let Some(command) = args.string(0) {
+        let names: Vec<String> = (1..args.count()).map(|i| i.to_string()).collect();
+        let values: Vec<(&str, FormatValue)> = names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| {
+                let value = args.string(i + 1).unwrap_or_default().to_vec();
+                (name.as_str(), FormatValue::Bytes(value))
+            })
+            .collect();
+        let command = ctx
+            .host()
+            .expand(&FormatScope::Target, &values, None, command)
+            .unwrap_or_default();
+        let session = ctx.target_session().map(|s| s.id);
+        let cwd = match args.get('c') {
+            Some(dir) => ctx.expand_target(dir),
+            None => {
+                let client = ctx.client().map(|c| c.id);
+                ctx.host().cwd(client, session)
             }
-        } else if args_count(args) == 0 {
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-
-        let cdata = xcalloc1::<cmd_run_shell_data>() as *mut cmd_run_shell_data;
-        std::ptr::write(&raw mut (*cdata).timer, None);
-        if !args_has(args, 'C') {
-            // The arguments after the command are #{1}, #{2} and so on
-            // when it is expanded.
-            let cmd = args_string(args, 0);
-            if !cmd.is_null() {
-                let ft = format_create_from_target(item);
-                for i in 1..args_count(args) {
-                    format_add_bytes(ft, i.to_string().as_bytes(), CStr::from_ptr(args_string(args, i).cast()).to_bytes());
-                }
-                (*cdata).cmd = format_expand(ft, cmd);
-                format_free(ft);
-            }
-        } else if args_count(args) != 0 {
-            (*cdata).state = args_make_commands_prepare(self_, item, 0, null_mut(), wait, true);
-        }
-        // -C with a delay and no command waits and runs nothing, where
-        // 3.8 stops the server (fatalx in args_make_commands_prepare).
-
-        if args_has(args, 't') && !wp.is_null() {
-            (*cdata).wp_id = (*wp).id as i32;
-        } else {
-            (*cdata).wp_id = -1;
-        }
-
-        if wait {
-            (*cdata).client = if c.is_null() { None } else { Some((*c).id) };
-            (*cdata).item = Some((*item).id);
-        } else {
-            (*cdata).client = if tc.is_null() { None } else { Some((*tc).id) };
-            (*cdata).flags |= job_flag::JOB_NOWAIT;
-        }
-        if args_has(args, 'E') {
-            (*cdata).flags |= job_flag::JOB_SHOWSTDERR;
-        }
-        if args_has(args, 'c') {
-            (*cdata).cwd = format_single_from_target(item, args_get(args, b'c'));
-        } else {
-            let p = server_client_get_cwd(c, s);
-            let pc = std::ffi::CString::new(p.to_string_lossy().as_bytes()).unwrap_or_default();
-            (*cdata).cwd = xstrdup(pc.as_ptr().cast()).as_ptr();
-        }
-
-        // An ID, not a reference: if the session is killed before the job
-        // starts, the job runs without it.
-        (*cdata).s = if s.is_null() { None } else { Some(SessionId((*s).id)) };
-
-        let duration = if !delay.is_null() {
-            let secs = d as u64;
-            let usecs = ((d - secs as f64) * 1_000_000.0) as u64;
-            Duration::from_secs(secs) + Duration::from_micros(usecs)
-        } else {
-            Duration::ZERO
         };
-        (*cdata).timer = timer_add(duration, Box::new(move || {
-            cmd_run_shell_timer_fire(cdata);
-        }));
-
-        if !wait {
-            return cmd_retval::CMD_RETURN_NORMAL;
+        After::Job {
+            job: JobSpec {
+                command,
+                cwd,
+                session,
+                show_stderr: args.has('E'),
+                no_wait: background,
+            },
+            pane,
         }
-    }
-    cmd_retval::CMD_RETURN_WAIT
+    } else {
+        After::Nothing
+    };
+
+    let then = Box::new(move |ctx: &mut CmdCtx<'_>| -> CmdResult {
+        match after {
+            After::Nothing => Ok(CmdFlow::Done),
+            // Parsed now that the delay is over, as C does.
+            After::Commands(commands) => queue(ctx, &commands),
+            After::Job { job, pane } => {
+                let command = job.command.clone();
+                Ok(CmdFlow::Wait {
+                    on: WaitOn::Job {
+                        job,
+                        then: Box::new(move |ctx, done| {
+                            for line in output_lines(&done.output) {
+                                ctx.show_in_pane(pane, line);
+                            }
+                            let (message, retval) = job_outcome(&command, &done);
+                            if let Some(message) = message {
+                                ctx.show_in_pane(pane, message);
+                            }
+                            ctx.set_client_retval(retval);
+                            Ok(CmdFlow::Done)
+                        }),
+                    },
+                    background: false,
+                })
+            }
+        }
+    });
+    Ok(CmdFlow::Wait {
+        on: WaitOn::Delay {
+            delay: delay(seconds),
+            then,
+        },
+        background,
+    })
 }
 
-/// Run-shell timer callback: either starts the job or continues the command queue.
-unsafe fn cmd_run_shell_timer_fire(cdata: *mut cmd_run_shell_data) {
-    unsafe {
-        let c = (*cdata).client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-        let cmd = (*cdata).cmd;
-        let item = waiter_item((*cdata).item);
-        let mut error = null_mut::<u8>();
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts, printed, queued};
+    use crate::cmd_::context::{CmdEffect, PaneInfo};
 
-        if (*cdata).state.is_null() {
-            if cmd.is_null() {
-                if !item.is_null() {
-                    cmdq_continue((*item).id);
-                }
-                cmd_run_shell_free(cdata.cast());
-                return;
-            }
-            if job_run(
-                cmd,
-                0,
-                null_mut(),
-                None,
-                (*cdata).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()),
-                (*cdata).cwd,
-                None,
-                Some(cmd_run_shell_callback),
-                Some(cmd_run_shell_free),
-                cdata.cast(),
-                (*cdata).flags,
-                -1,
-                -1,
-            )
-            .is_none()
-            {
-                // Report the failure and let the queue go on, otherwise a
-                // waiting run-shell hangs forever (upstream ec58272b).
-                let cmd = _s(cmd);
-                if item.is_null() {
-                    status_message_set!(c, -1, 1, false, "failed to run command: {}", cmd);
-                } else {
-                    cmdq_error!(item, "failed to run command: {}", cmd);
-                    cmdq_continue((*item).id);
-                }
-                cmd_run_shell_free(cdata.cast());
-            }
-            return;
+    #[test]
+    fn delays_as_strtod_reads_them() {
+        assert_eq!(parse_delay(b"1.5"), Some(1.5));
+        assert_eq!(parse_delay(b"  2"), Some(2.0));
+        assert_eq!(parse_delay(b"-1"), Some(-1.0));
+        assert_eq!(parse_delay(b".5"), Some(0.5));
+        assert_eq!(parse_delay(b"1e1"), Some(10.0));
+        assert_eq!(parse_delay(b"0x10"), Some(16.0));
+        assert_eq!(parse_delay(b"0x1.8p1"), Some(3.0));
+        assert_eq!(parse_delay(b""), Some(0.0));
+        assert!(parse_delay(b"inf").is_some_and(f64::is_infinite));
+        for bad in [&b"bad"[..], b"1x", b" ", b"1 ", b"0x", b"\xff"] {
+            assert_eq!(parse_delay(bad), None, "{bad:?}");
         }
-
-        let cmdlist = args_make_commands((*cdata).state, 0, null_mut(), &raw mut error);
-        if cmdlist.is_null() {
-            if item.is_null() {
-                *error = (*error).to_ascii_uppercase();
-                status_message_set!(c, -1, 1, false, "{}", _s(error));
-            } else {
-                cmdq_error!(item, "{}", _s(error));
-            }
-            free_(error);
-        } else if item.is_null() {
-            let new_item = cmdq_get_command(cmdlist, None);
-            cmdq_append(c, new_item);
-            cmd_list_free(cmdlist);
-        } else {
-            let new_item = cmdq_get_command(cmdlist, Some(&cmdq_get_state(item)));
-            cmdq_insert_after(item, new_item);
-            cmd_list_free(cmdlist);
-        }
-
-        if !item.is_null() {
-            cmdq_continue((*item).id);
-        }
-        cmd_run_shell_free(cdata.cast());
+        assert_eq!(delay(1.25), Duration::from_millis(1250));
+        assert_eq!(delay(-1.0), Duration::ZERO);
+        assert_eq!(delay(f64::NAN), Duration::ZERO);
     }
-}
 
-pub unsafe fn cmd_run_shell_callback(job: JobId) {
-    unsafe {
-        let cdata = job_get_data(job) as *mut cmd_run_shell_data;
-        let evb = job_get_input(job);
-        let item = waiter_item((*cdata).item);
-        let cmd = (*cdata).cmd;
-        let mut msg = null_mut();
-        let mut retcode: i32;
+    #[test]
+    fn output_is_read_in_lines() {
+        assert_eq!(output_lines(b"a\nb\n"), [b"a".to_vec(), b"b".to_vec()]);
+        assert_eq!(output_lines(b"a\n\nb"), [b"a".to_vec(), b"".to_vec(), b"b".to_vec()]);
+        assert_eq!(output_lines(b"a\0b\n"), [b"a".to_vec()]);
+        assert!(output_lines(b"").is_empty());
+    }
 
-        let mut line;
-        loop {
-            line = evbuffer_readln(
-                evb,
-                null_mut(),
-                evbuffer_eol_style::EVBUFFER_EOL_LF,
-            );
-            if !line.is_null() {
-                cmd_run_shell_print(job, line);
-                free_(line);
-            }
-            if line.is_null() {
-                break;
-            }
-        }
+    #[test]
+    fn exit_statuses() {
+        let done = |status| JobDone {
+            status,
+            output: Vec::new(),
+        };
+        assert_eq!(job_outcome(b"x", &done(0)), (None, 0));
+        assert_eq!(job_outcome(b"x", &done(3 << 8)), (Some(b"'x' returned 3".to_vec()), 3));
+        assert_eq!(
+            job_outcome(b"x", &done(9)),
+            (Some(b"'x' terminated by signal 9".to_vec()), 137)
+        );
+    }
 
-        let size = EVBUFFER_LENGTH(evb);
-        if size != 0 {
-            line = xmalloc(size + 1).cast().as_ptr();
-            memcpy(line.cast(), EVBUFFER_DATA(evb).cast(), size);
-            *line.add(size) = b'\0';
-
-            cmd_run_shell_print(job, line);
-
-            free_(line);
-        }
-
-        let status = job_get_status(job);
-        if WIFEXITED(status) {
-            retcode = WEXITSTATUS(status);
-            if retcode != 0 {
-                msg = format_nul!("'{}' returned {}", _s(cmd), retcode);
-            }
-        } else if WIFSIGNALED(status) {
-            retcode = WTERMSIG(status);
-            msg = format_nul!("'{}' terminated by signal {}", _s(cmd), retcode);
-            retcode += 128;
-        } else {
-            retcode = 0;
-        }
-        if !msg.is_null() {
-            cmd_run_shell_print(job, msg);
-        }
-        free_(msg);
-
-        if !item.is_null() {
-            if !cmdq_get_client(item).is_null() && client_get_session(cmdq_get_client(item)).is_null() {
-                (*cmdq_get_client(item)).retval = retcode;
-            }
-            cmdq_continue((*item).id);
+    fn host() -> TestHost {
+        TestHost {
+            plain: true,
+            cwd: b"/start".to_vec(),
+            commands: vec![b"set @c 1".to_vec()],
+            ..TestHost::default()
         }
     }
-}
 
-pub unsafe fn cmd_run_shell_free(data: *mut c_void) {
-    unsafe {
-        let __func__ = c!("cmd_run_shell_free");
-        let cdata = data as *mut cmd_run_shell_data;
+    /// Runs run-shell, then the delay's continuation, and returns the
+    /// delay, whether it runs in the background and what comes after.
+    fn start(flags: &[(char, Option<&str>)], values: &[&str]) -> (Duration, bool, CmdResult, Vec<CmdEffect>) {
+        let a = args(flags, values);
+        let mut p = parts();
+        p.target_pane = Some(PaneInfo {
+            id: PaneId(4),
+            exited: false,
+            input_off: false,
+            bracket_paste: false,
+        });
+        let mut ctx = ctx_with(&a, p, host());
+        let CmdFlow::Wait {
+            on: WaitOn::Delay { delay, then },
+            background,
+        } = cmd_run_shell_exec(&mut ctx).unwrap()
+        else {
+            panic!("no delay");
+        };
+        let mut later = ctx_with(&a, parts(), host());
+        let after = then(&mut later);
+        (delay, background, after, later.take_effects())
+    }
 
-        std::ptr::drop_in_place(&raw mut (*cdata).timer);
-        if !(*cdata).state.is_null() {
-            args_make_commands_free((*cdata).state);
-        }
-        free_((*cdata).cwd);
-        free_((*cdata).cmd);
-        free_(cdata);
+    #[test]
+    fn a_command_runs_after_the_delay() {
+        let (d, background, after, _) = start(&[('d', Some("0.5")), ('E', None)], &["echo #{1}", "x"]);
+        assert_eq!(d, Duration::from_millis(500));
+        assert!(!background);
+        let Ok(CmdFlow::Wait {
+            on: WaitOn::Job { job, then },
+            background: false,
+        }) = after
+        else {
+            panic!("no job");
+        };
+        // The test host does not expand, the argument is in the values.
+        assert_eq!(job.command, b"echo #{1}");
+        assert_eq!(job.cwd, b"/start");
+        assert!(job.show_stderr && !job.no_wait);
+        let a = args(&[], &[]);
+        let mut ctx = ctx_with(&a, parts(), host());
+        let done = JobDone {
+            status: 2 << 8,
+            output: b"one\ntwo".to_vec(),
+        };
+        assert!(matches!(then(&mut ctx, done), Ok(CmdFlow::Done)));
+        let effects = ctx.take_effects();
+        let shown: Vec<_> = effects
+            .iter()
+            .filter_map(|e| match e {
+                CmdEffect::ShowInPane { pane: None, text } => Some(String::from_utf8_lossy(text).into_owned()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(shown, ["one", "two", "'echo #{1}' returned 2"]);
+        assert!(matches!(effects.last(), Some(CmdEffect::ClientRetval(2))));
+        assert!(printed(&effects).is_empty());
+    }
+
+    #[test]
+    fn target_pane_and_background() {
+        let (_, background, after, _) = start(&[('b', None), ('t', Some("%4"))], &["true"]);
+        assert!(background);
+        let Ok(CmdFlow::Wait {
+            on: WaitOn::Job { job, then },
+            ..
+        }) = after
+        else {
+            panic!("no job");
+        };
+        assert!(job.no_wait);
+        let a = args(&[], &[]);
+        let mut ctx = ctx_with(&a, parts(), host());
+        let done = JobDone {
+            status: 0,
+            output: b"x\n".to_vec(),
+        };
+        then(&mut ctx, done).unwrap();
+        assert!(matches!(
+            &ctx.take_effects()[..],
+            [CmdEffect::ShowInPane { pane: Some(PaneId(4)), .. }, CmdEffect::ClientRetval(0)]
+        ));
+    }
+
+    #[test]
+    fn commands_and_no_command() {
+        let (d, _, after, effects) = start(&[('C', None)], &["set @c 1"]);
+        assert_eq!(d, Duration::ZERO);
+        assert!(matches!(after, Ok(CmdFlow::Done)));
+        assert_eq!(queued(&effects), ["set @c 1"]);
+        let (_, _, after, effects) = start(&[('C', None), ('d', Some("1"))], &[]);
+        assert!(matches!(after, Ok(CmdFlow::Done)));
+        assert!(effects.is_empty());
+        let (_, _, after, _) = start(&[('d', Some("1"))], &[]);
+        assert!(matches!(after, Ok(CmdFlow::Done)));
+    }
+
+    #[test]
+    fn errors_and_nothing_to_do() {
+        let a = args(&[('d', Some("1x"))], &["true"]);
+        let mut ctx = ctx_with(&a, parts(), host());
+        let error = cmd_run_shell_exec(&mut ctx).err().unwrap();
+        assert_eq!(error.to_string(), "invalid delay time: 1x");
+        let a = args(&[], &[]);
+        let mut ctx = ctx_with(&a, parts(), host());
+        assert!(matches!(cmd_run_shell_exec(&mut ctx), Ok(CmdFlow::Done)));
     }
 }

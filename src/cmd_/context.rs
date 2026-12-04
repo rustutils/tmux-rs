@@ -156,7 +156,6 @@ pub enum CmdEffect {
     /// Sets the exit status of the item's client, if it is not attached.
     /// Nothing in a detached context.
     ClientRetval(i32),
-    #[expect(dead_code, reason = "used by run-shell, converted next")]
     /// Shows a line in view mode in `pane`, or without one in the
     /// active pane of the context's client or the best pane
     /// (run-shell's output without an item).
@@ -308,7 +307,6 @@ pub trait CmdHost {
     /// prompt open.
     fn has_prompt(&mut self, client: ClientId, pane: Option<PaneId>) -> bool;
 
-    #[expect(dead_code, reason = "used by if-shell and run-shell, converted next")]
     /// Where a command started for `client` and `session` runs
     /// (`server_client_get_cwd`).
     fn cwd(&mut self, client: Option<ClientId>, session: Option<SessionId>) -> Vec<u8>;
@@ -612,7 +610,6 @@ impl<'a> CmdCtx<'a> {
         self.effects.push(CmdEffect::ClientRetval(retval));
     }
 
-    #[expect(dead_code, reason = "used by run-shell, converted next")]
     /// Shows `text` as a line in view mode in `pane`, or in the active
     /// pane of the client's session (or the best pane) without one.
     pub fn show_in_pane(&mut self, pane: Option<PaneId>, text: Vec<u8>) {

@@ -51,10 +51,8 @@ pub type PromptThen = Box<dyn FnMut(&mut CmdCtx<'_>, PromptAnswer) -> PromptRepl
 
 /// What a command waits for.
 pub enum WaitOn {
-    #[expect(dead_code, reason = "used by if-shell and run-shell, converted next")]
     /// A timer (run-shell -d, and 0 without it, as C).
     Delay { delay: Duration, then: DelayThen },
-    #[expect(dead_code, reason = "used by if-shell and run-shell, converted next")]
     /// A shell command.
     Job { job: JobSpec, then: JobThen },
     /// An answer typed into a prompt.
@@ -79,7 +77,6 @@ pub struct JobSpec {
 
 /// How a job ended.
 #[derive(Clone, Debug)]
-#[expect(dead_code, reason = "used by if-shell and run-shell, converted next")]
 pub struct JobDone {
     /// The wait status, as waitpid gives it.
     pub status: i32,
@@ -87,7 +84,6 @@ pub struct JobDone {
     pub output: Vec<u8>,
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "used by if-shell and run-shell, converted next"))]
 impl JobDone {
     /// The exit code, if it exited.
     pub fn exit_code(&self) -> Option<i32> {

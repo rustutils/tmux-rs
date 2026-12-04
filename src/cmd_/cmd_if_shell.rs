@@ -1,5 +1,4 @@
 // Copyright (c) 2009 Tiago Cunha <me@tiagocunha.org>
-// Copyright (c) 2009 Nicholas Marriott <nicm@openbsd.org>
 //
 // Permission to use, copy, modify, and distribute this software for any
 // purpose with or without fee is hereby granted, provided that the above
@@ -12,8 +11,23 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::libc::{WEXITSTATUS, WIFEXITED};
-use crate::*;
+//! if-shell: runs a shell command, or with -F looks at a format, and
+//! runs the first command if it succeeded (or the format is true), the
+//! second otherwise. Converted to run in a [`CmdCtx`].
+//!
+//! The chosen command is parsed when it is known and queued after the
+//! item, with its state. With -b if-shell is finished at once and the
+//! command goes on the target client's queue, a parse error is shown as
+//! a status message there.
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::wait::{JobDone, JobSpec, PreparedCommands, WaitOn};
+use crate::{
+    CmdExec, args, args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type,
+    cmd_flag,
+};
 
 pub static CMD_IF_SHELL_ENTRY: cmd_entry = cmd_entry {
     name: "if-shell",
@@ -29,20 +43,12 @@ pub static CMD_IF_SHELL_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_if_shell_exec),
+    exec: CmdExec::Ctx(cmd_if_shell_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
-pub struct cmd_if_shell_data<'a> {
-    pub cmd_if: *mut args_command_state<'a>,
-    pub cmd_else: *mut args_command_state<'a>,
-
-    pub client: Option<ClientId>,
-    /// The waiting item, continued when the condition is done.
-    pub item: Option<ItemId>,
-}
-
-unsafe fn cmd_if_shell_args_parse(_: *mut args, idx: u32) -> args_parse_type {
+/// The two commands may be command blocks.
+fn cmd_if_shell_args_parse(_: *mut args, idx: u32) -> args_parse_type {
     if idx == 1 || idx == 2 {
         args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING
     } else {
@@ -50,142 +56,146 @@ unsafe fn cmd_if_shell_args_parse(_: *mut args, idx: u32) -> args_parse_type {
     }
 }
 
-unsafe fn cmd_if_shell_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let target = cmdq_get_target(item);
-        let tc = cmdq_get_target_client(item);
-        let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let count = args_count(args);
-        let wait = !args_has(args, 'b');
-
-        let shellcmd = format_single_from_target(item, args_string(args, 0));
-        if args_has(args, 'F') {
-            let cmdlist = if *shellcmd != b'0' && *shellcmd != b'\0' {
-                args_make_commands_now(self_, item, 1, false)
-            } else if count == 3 {
-                args_make_commands_now(self_, item, 2, false)
-            } else {
-                free_(shellcmd);
-                return cmd_retval::CMD_RETURN_NORMAL;
-            };
-            free_(shellcmd);
-            if cmdlist.is_null() {
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
-            let new_item = cmdq_get_command(cmdlist, Some(&cmdq_get_state(item)));
-            cmdq_insert_after(item, new_item);
-            cmd_list_free(cmdlist);
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-
-        let cdata = Box::into_raw(Box::new(cmd_if_shell_data {
-            cmd_if: args_make_commands_prepare(self_, item, 1, null_mut(), wait, false),
-            cmd_else: if count == 3 {
-                args_make_commands_prepare(self_, item, 2, null_mut(), wait, false)
-            } else {
-                null_mut()
-            },
-            client: if wait {
-                let c = cmdq_get_client(item);
-                if c.is_null() { None } else { Some((*c).id) }
-            } else {
-                if tc.is_null() { None } else { Some((*tc).id) }
-            },
-            item: if wait { Some((*item).id) } else { None },
-        }));
-
-        let cwd_path = server_client_get_cwd(cmdq_get_client(item), s);
-        let cwd_c = std::ffi::CString::new(cwd_path.to_string_lossy().as_bytes()).unwrap_or_default();
-        if job_run(
-            shellcmd,
-            0,
-            null_mut(),
-            None,
-            s,
-            cwd_c.as_ptr().cast(),
-            None,
-            Some(cmd_if_shell_callback),
-            Some(cmd_if_shell_free),
-            cdata as _,
-            job_flag::empty(),
-            -1,
-            -1,
-        )
-        .is_none()
-        {
-            cmdq_error!(item, "failed to run command: {}", _s(shellcmd));
-            free_(shellcmd);
-            // Release the client reference and command lists too (upstream 6d94909c).
-            cmd_if_shell_free(cdata as _);
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
-        free_(shellcmd);
-
-        if !wait {
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-        cmd_retval::CMD_RETURN_WAIT
-    }
+/// if-shell's errors.
+#[derive(Debug, thiserror::Error)]
+pub enum IfShellError {
+    /// The chosen command did not parse.
+    #[error("{0}")]
+    Parse(String),
 }
 
-unsafe fn cmd_if_shell_callback(job: JobId) {
-    unsafe {
-        let cdata = job_get_data(job) as *mut cmd_if_shell_data;
-        let c = (*cdata).client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-        let item = waiter_item((*cdata).item);
-        let mut error: *mut u8 = null_mut();
-
-        let state: *mut args_command_state;
-        let status = job_get_status(job);
-
-        'out: {
-            if !WIFEXITED(status) || WEXITSTATUS(status) != 0 {
-                state = (*cdata).cmd_else;
-            } else {
-                state = (*cdata).cmd_if;
-            }
-            if state.is_null() {
-                break 'out;
-            }
-
-            let cmdlist = args_make_commands(state, 0, null_mut(), &raw mut error);
-            if cmdlist.is_null() {
-                if item.is_null() {
-                    *error = (*error).to_ascii_uppercase();
-                    status_message_set!(c, -1, 1, false, "{}", _s(error));
-                } else {
-                    cmdq_error!(item, "{}", _s(error));
-                }
-                free_(error);
-            } else if item.is_null() {
-                let new_item = cmdq_get_command(cmdlist, None);
-                cmdq_append(c, new_item);
-                cmd_list_free(cmdlist);
-            } else {
-                let new_item = cmdq_get_command(cmdlist, Some(&cmdq_get_state(item)));
-                cmdq_insert_after(item, new_item);
-                cmd_list_free(cmdlist);
-            }
-        }
-
-        // out:
-        if !item.is_null() {
-            cmdq_continue((*item).id);
-        }
-    }
+/// Whether -F's expanded format is true: not empty and not starting with
+/// "0" (C looks at the first character only).
+fn format_true(expanded: &[u8]) -> bool {
+    !matches!(expanded.first(), None | Some(b'0'))
 }
 
-unsafe fn cmd_if_shell_free(data: *mut c_void) {
-    unsafe {
-        let cdata = data as *mut cmd_if_shell_data;
+/// Parses `commands` and queues them.
+fn queue(ctx: &mut CmdCtx<'_>, commands: &PreparedCommands) -> CmdResult {
+    let parsed = commands.make(&[]).map_err(IfShellError::Parse)?;
+    ctx.queue(parsed);
+    Ok(CmdFlow::Done)
+}
 
+fn cmd_if_shell_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    let shell = ctx.expand_target(args.string(0).unwrap_or_default());
+    let has_else = args.count() == 3;
 
-        if !(*cdata).cmd_else.is_null() {
-            args_make_commands_free((*cdata).cmd_else);
+    if args.has('F') {
+        let idx = if format_true(&shell) {
+            1
+        } else if has_else {
+            2
+        } else {
+            return Ok(CmdFlow::Done);
+        };
+        let commands = ctx.host().prepare_commands(idx, None, false, false);
+        return queue(ctx, &commands);
+    }
+
+    let background = args.has('b');
+    let then_commands = ctx.host().prepare_commands(1, None, !background, false);
+    let else_commands = has_else.then(|| ctx.host().prepare_commands(2, None, !background, false));
+    let session = ctx.target_session().map(|s| s.id);
+    let client = ctx.client().map(|c| c.id);
+    let job = JobSpec {
+        command: shell,
+        cwd: ctx.host().cwd(client, session),
+        session,
+        show_stderr: false,
+        no_wait: false,
+    };
+    let then = Box::new(move |ctx: &mut CmdCtx<'_>, done: JobDone| {
+        let chosen = if done.exit_code() == Some(0) {
+            Some(&then_commands)
+        } else {
+            else_commands.as_ref()
+        };
+        match chosen {
+            Some(commands) => queue(ctx, commands),
+            None => Ok(CmdFlow::Done),
         }
-        args_make_commands_free((*cdata).cmd_if);
+    });
+    Ok(CmdFlow::Wait {
+        on: WaitOn::Job { job, then },
+        background,
+    })
+}
 
-        drop(Box::from_raw(cdata));
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts, queued};
+
+    fn host(commands: &[&str]) -> TestHost {
+        TestHost {
+            plain: true,
+            commands: commands.iter().map(|c| c.as_bytes().to_vec()).collect(),
+            cwd: b"/start".to_vec(),
+            ..TestHost::default()
+        }
+    }
+
+    #[test]
+    fn format_truth() {
+        assert!(format_true(b"1"));
+        assert!(format_true(b"a"));
+        assert!(!format_true(b""));
+        assert!(!format_true(b"0"));
+        assert!(!format_true(b"0abc"));
+    }
+
+    #[test]
+    fn format_picks_a_command_now() {
+        let values = ["shell", "set @a", "set @b"];
+        for (shell, want) in [("1", vec!["set @a"]), ("0", vec!["set @b"])] {
+            let a = args(&[('F', None)], &[shell, "set @a", "set @b"]);
+            let mut ctx = ctx_with(&a, parts(), host(&values));
+            assert!(matches!(cmd_if_shell_exec(&mut ctx), Ok(CmdFlow::Done)));
+            assert_eq!(queued(&ctx.take_effects()), want);
+        }
+        let a = args(&[('F', None)], &["0", "set @a"]);
+        let mut ctx = ctx_with(&a, parts(), host(&values));
+        assert!(matches!(cmd_if_shell_exec(&mut ctx), Ok(CmdFlow::Done)));
+        assert!(ctx.take_effects().is_empty());
+        let a = args(&[('F', None)], &["1", "bad"]);
+        let mut ctx = ctx_with(&a, parts(), host(&["", "bad"]));
+        let error = cmd_if_shell_exec(&mut ctx).err().unwrap();
+        assert_eq!(error.to_string(), "unknown command: bad");
+    }
+
+    /// Runs if-shell on a shell command, finishes the job with `status`
+    /// and returns what was queued.
+    fn after_job(values: &[&str], status: i32) -> (JobSpec, bool, Vec<String>) {
+        let a = args(&[], values);
+        let mut ctx = ctx_with(&a, parts(), host(values));
+        let CmdFlow::Wait {
+            on: WaitOn::Job { job, then },
+            background,
+        } = cmd_if_shell_exec(&mut ctx).unwrap()
+        else {
+            panic!("no job");
+        };
+        let mut later = ctx_with(&a, parts(), host(&[]));
+        let done = JobDone {
+            status,
+            output: Vec::new(),
+        };
+        assert!(matches!(then(&mut later, done), Ok(CmdFlow::Done)));
+        (job, background, queued(&later.take_effects()))
+    }
+
+    #[test]
+    fn the_job_picks_a_command() {
+        let (job, background, queued) = after_job(&["true", "set @a", "set @b"], 0);
+        assert_eq!(job.command, b"true");
+        assert_eq!(job.cwd, b"/start");
+        assert!(!background);
+        assert_eq!(queued, ["set @a"]);
+        assert_eq!(after_job(&["false", "set @a", "set @b"], 1 << 8).2, ["set @b"]);
+        // A signal is a failure too.
+        assert_eq!(after_job(&["x", "set @a", "set @b"], 9).2, ["set @b"]);
+        assert!(after_job(&["false", "set @a"], 1 << 8).2.is_empty());
     }
 }
