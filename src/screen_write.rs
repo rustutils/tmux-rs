@@ -18,7 +18,7 @@ use crate::pane_terminal::PaneGeometry;
 use crate::window_visible::{PaneFrame, WindowGeometry};
 use crate::format_draw_::format_drawer;
 use crate::screen_writer::{
-    ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, WriterState, make_collect_list, text_width,
+    ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, make_collect_list, text_width,
 };
 use crate::*;
 
@@ -376,15 +376,14 @@ pub unsafe fn screen_write_free_list(s: *mut screen) {
 /// Set up for writing.
 unsafe fn screen_write_init(ctx: *mut screen_write_ctx, s: *mut screen) {
     unsafe {
-        memset0(ctx);
-
-        (*ctx).s = s;
-
-        if (*(*ctx).s).write_list.is_none() {
-            screen_write_make_list((*ctx).s);
+        // The target is set by the caller after this, if there is one.
+        ctx.write(screen_write_ctx {
+            s,
+            ..screen_write_ctx::new()
+        });
+        if (*s).write_list.is_none() {
+            screen_write_make_list(s);
         }
-        (*ctx).state = WriterState::new();
-        (*ctx).geo = None;
     }
 }
 
@@ -731,7 +730,7 @@ pub unsafe fn screen_write_stop_sync(wp: *mut window_pane) {
             lines.len()
         );
 
-        let mut ctx: screen_write_ctx = zeroed();
+        let mut ctx = screen_write_ctx::new();
         screen_write_start_pane(&raw mut ctx, wp, &raw mut (*wp).term.base);
         with_writer(&raw mut ctx, |w| w.redraw_lines(&lines));
         screen_write_stop(&raw mut ctx);

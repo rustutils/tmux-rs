@@ -644,7 +644,7 @@ pub(crate) unsafe fn sixel_print(
 #[expect(dead_code)]
 unsafe fn sixel_to_screen(si: *mut sixel_image) -> *mut screen {
     unsafe {
-        let mut ctx: screen_write_ctx = zeroed();
+        let mut ctx = screen_write_ctx::new();
         let mut gc: GridCell = zeroed();
 
         let (sx, sy) = sixel_size_in_cells(&*si);

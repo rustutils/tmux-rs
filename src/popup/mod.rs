@@ -198,7 +198,7 @@ unsafe fn popup_reapply_styles(pd: *mut popup_data) {
 pub unsafe fn popup_draw_cb(c: *mut client, pd: *mut popup_data) {
     unsafe {
         let mut s = MaybeUninit::<screen>::uninit();
-        let mut ctx = MaybeUninit::<screen_write_ctx>::uninit();
+        let mut ctx = screen_write_ctx::new();
         let (px, py, sx, sy) = (*pd).geo.rect();
         let palette = &raw mut (*pd).palette;
         let mut defaults = MaybeUninit::<GridCell>::uninit();
@@ -213,24 +213,24 @@ pub unsafe fn popup_draw_cb(c: *mut client, pd: *mut popup_data) {
             }
             (*s.as_mut_ptr()).hyperlinks = Some(hyperlinks_copy(hl));
         }
-        screen_write_start(ctx.as_mut_ptr(), s.as_mut_ptr());
-        screen_write_clearscreen(ctx.as_mut_ptr(), 8);
+        screen_write_start(&raw mut ctx, s.as_mut_ptr());
+        screen_write_clearscreen(&raw mut ctx, 8);
 
         if (*pd).border_lines == box_lines::BOX_LINES_NONE {
-            screen_write_cursormove(ctx.as_mut_ptr(), 0, 0, 0);
-            screen_write_fast_copy(ctx.as_mut_ptr(), &raw mut (*pd).s, 0, 0, sx, sy);
+            screen_write_cursormove(&raw mut ctx, 0, 0, 0);
+            screen_write_fast_copy(&raw mut ctx, &raw mut (*pd).s, 0, 0, sx, sy);
         } else if sx > 2 && sy > 2 {
             screen_write_box(
-                ctx.as_mut_ptr(),
+                &raw mut ctx,
                 sx,
                 sy,
                 (*pd).border_lines,
                 &(*pd).border_cell,
                 cstr_to_str_((*pd).title),
             );
-            screen_write_cursormove(ctx.as_mut_ptr(), 1, 1, 0);
+            screen_write_cursormove(&raw mut ctx, 1, 1, 0);
             screen_write_fast_copy(
-                ctx.as_mut_ptr(),
+                &raw mut ctx,
                 &raw mut (*pd).s,
                 0,
                 0,
@@ -238,7 +238,7 @@ pub unsafe fn popup_draw_cb(c: *mut client, pd: *mut popup_data) {
                 sy - 2,
             );
         }
-        screen_write_stop(ctx.as_mut_ptr());
+        screen_write_stop(&raw mut ctx);
 
         memcpy__(defaults, &raw const (*pd).defaults);
         if (*defaults).fg == 8 {

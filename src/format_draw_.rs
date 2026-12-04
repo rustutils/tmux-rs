@@ -182,7 +182,7 @@ mod tests {
         // nothing else runs in this test.
         unsafe {
             let s = crate::screen_::tests::make_screen(120, 1);
-            let mut ctx: screen_write_ctx = zeroed();
+            let mut ctx = screen_write_ctx::new();
             let mut ranges: Vec<StyleRange> = Vec::new();
             let start = std::time::Instant::now();
             for _ in 0..n {

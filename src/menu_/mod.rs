@@ -279,8 +279,8 @@ pub unsafe fn menu_update(md: *mut menu_data) {
         menu_reapply_styles(md);
 
         let s = &raw mut (*md).s;
-        let mut ctx = MaybeUninit::<screen_write_ctx>::uninit();
-        let ctx = ctx.as_mut_ptr();
+        let mut write_ctx = screen_write_ctx::new();
+        let ctx = &raw mut write_ctx;
         let (sx, sy) = (*md).state.size();
         let choice = (*md).state.choice.map_or(-1, |n| n as i32);
 

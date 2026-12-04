@@ -129,8 +129,8 @@ pub fn make_collect_list(sy: u32) -> Vec<CollectLine> {
 
 /// What a writer keeps between operations: the run being collected,
 /// scrolled lines not yet written and their background, and whether the
-/// terminal's synchronized update was started. All zero is a valid
-/// state, so C-shaped code can keep it in a zeroed struct.
+/// terminal's synchronized update was started. A new writer starts
+/// from [`WriterState::new`].
 #[derive(Copy, Clone, Default)]
 pub struct WriterState {
     /// The run being collected.

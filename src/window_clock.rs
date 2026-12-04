@@ -251,7 +251,7 @@ pub unsafe fn window_clock_draw_screen(wme: NonNull<window_mode_entry>) {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
         let data = (*wme.as_ptr()).data as *mut window_clock_mode_data;
-        let mut ctx: screen_write_ctx = zeroed();
+        let mut ctx = screen_write_ctx::new();
         let s = &raw mut (*data).screen;
         const SIZEOF_TIM: usize = 64;
         let mut tim: [u8; 64] = [0; 64];

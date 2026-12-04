@@ -288,7 +288,7 @@ pub unsafe fn input_reset_pane(wp: *mut window_pane, clear: bool) {
         input_apply_timer(wp);
 
         if clear {
-            let mut ctx: screen_write_ctx = zeroed();
+            let mut ctx = screen_write_ctx::new();
             if (*wp).modes.is_empty() {
                 screen_write_start_pane(&raw mut ctx, wp, &raw mut (*wp).term.base);
             } else {
@@ -411,7 +411,7 @@ unsafe fn input_effect(
                     paste_add(None, data);
                     return;
                 }
-                let mut ctx: screen_write_ctx = zeroed();
+                let mut ctx = screen_write_ctx::new();
                 screen_write_start_pane(&raw mut ctx, wp, null_mut());
                 screen_write_setselection(
                     &raw mut ctx,
@@ -615,7 +615,7 @@ pub unsafe fn input_parse_buffer(wp: *mut window_pane, buf: *mut u8, len: usize)
         if len == 0 {
             return;
         }
-        let mut ctx: screen_write_ctx = zeroed();
+        let mut ctx = screen_write_ctx::new();
         let sctx: *mut screen_write_ctx = &raw mut ctx;
 
         (*wp).output_generation = (*wp).output_generation.wrapping_add(1);
@@ -681,7 +681,7 @@ pub unsafe fn input_parse_screen(
         return;
     }
     unsafe {
-        let mut ctx: screen_write_ctx = zeroed();
+        let mut ctx = screen_write_ctx::new();
         let sctx: *mut screen_write_ctx = &raw mut ctx;
 
         screen_write_start_target(sctx, s, write_target);

@@ -750,7 +750,7 @@ pub unsafe fn mode_tree_draw(mtd: &mut mode_tree_data) {
         let wp = pane_ptr_from_id(mtd.wp);
         let s = &raw mut mtd.screen;
         let oo = (*window_pane_window(wp)).options;
-        let mut ctx: screen_write_ctx = zeroed();
+        let mut ctx = screen_write_ctx::new();
 
         let mut gc0: GridCell = zeroed();
         let mut gc: GridCell = zeroed();

@@ -375,7 +375,7 @@ pub unsafe fn window_copy_init(
     unsafe {
         let wp = pane_ptr_from_id((*wme).swp);
         let base = &raw mut (*wp).term.base;
-        let mut ctx: screen_write_ctx = zeroed();
+        let mut ctx = screen_write_ctx::new();
         let mut cx = 0;
         let mut cy = 0;
 
@@ -495,9 +495,9 @@ pub unsafe fn window_copy_vadd(wp: *mut window_pane, parse: i32, args: std::fmt:
         let backing: *mut screen = (*data).backing;
         let writing: *mut screen = (*data).writing;
 
-        let mut writing_ctx: screen_write_ctx = zeroed();
-        let mut backing_ctx: screen_write_ctx = zeroed();
-        let mut ctx: screen_write_ctx = zeroed();
+        let mut writing_ctx = screen_write_ctx::new();
+        let mut backing_ctx = screen_write_ctx::new();
+        let mut ctx = screen_write_ctx::new();
 
         let mut gc: GridCell = zeroed();
         let sx = screen_size_x(backing);
@@ -844,7 +844,7 @@ pub unsafe fn window_copy_size_changed(wme: *mut window_mode_entry) {
     unsafe {
         let data: *mut window_copy_mode_data = (*wme).data.cast();
         let s: *mut screen = &raw mut (*data).screen;
-        let mut ctx: screen_write_ctx = zeroed();
+        let mut ctx = screen_write_ctx::new();
         let search = !(*data).searchmark.is_null();
 
         window_copy_clear_selection(wme);
@@ -4452,7 +4452,7 @@ pub unsafe fn window_copy_search(
         let data: *mut window_copy_mode_data = (*wme).data.cast();
         let s: *mut screen = (*data).backing;
         let mut ss = MaybeUninit::<screen>::uninit();
-        let mut ctx: screen_write_ctx = zeroed();
+        let mut ctx = screen_write_ctx::new();
         let gd: *mut Grid = &raw mut *(*s).grid;
         // Build a CString of the search string for the C interop calls below
         // (strcspn, strlen via screen_write_strlen, etc).
@@ -4700,7 +4700,7 @@ pub unsafe fn window_copy_search_marks(
         let data: *mut window_copy_mode_data = (*wme).data.cast();
         let s: *mut screen = (*data).backing;
         let mut ss = MaybeUninit::<screen>::uninit();
-        let mut ctx: screen_write_ctx = zeroed();
+        let mut ctx = screen_write_ctx::new();
         let gd: *mut Grid = &raw mut *(*s).grid;
         let mut found: bool;
         let mut stopped: i32 = 0;
@@ -5263,7 +5263,7 @@ pub unsafe fn window_copy_redraw_lines(wme: *mut window_mode_entry, py: u32, ny:
     unsafe {
         let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
         let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let mut ctx: screen_write_ctx = zeroed();
+        let mut ctx = screen_write_ctx::new();
 
         screen_write_start_pane(&raw mut ctx, wp, null_mut());
         for i in py..(py + ny) {
@@ -5394,7 +5394,7 @@ pub unsafe fn window_copy_update_cursor(wme: *mut window_mode_entry, cx: u32, cy
         let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
         let data: *mut window_copy_mode_data = (*wme).data.cast();
         let s: *mut screen = &raw mut (*data).screen;
-        let mut ctx: screen_write_ctx = zeroed();
+        let mut ctx = screen_write_ctx::new();
 
         let old_cx = (*data).cx;
         let old_cy = (*data).cy;
@@ -5688,7 +5688,7 @@ pub unsafe fn window_copy_copy_buffer(
 ) {
     unsafe {
         let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
-        let mut ctx: screen_write_ctx = zeroed();
+        let mut ctx = screen_write_ctx::new();
 
         if options_get_number_(GLOBAL_OPTIONS, "set-clipboard") != 0 {
             screen_write_start_pane(&raw mut ctx, wp, null_mut());
@@ -5777,7 +5777,7 @@ pub unsafe fn window_copy_copy_selection(wme: *mut window_mode_entry, prefix: *c
 pub unsafe fn window_copy_append_selection(wme: *mut window_mode_entry) {
     unsafe {
         let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
-        let mut ctx: screen_write_ctx = zeroed();
+        let mut ctx = screen_write_ctx::new();
         let mut len: usize = 0;
         let buf = window_copy_get_selection(wme, &raw mut len);
         if buf.is_null() {
@@ -6547,7 +6547,7 @@ pub unsafe fn window_copy_scroll_up(wme: *mut window_mode_entry, mut ny: u32) {
         let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
         let data: *mut window_copy_mode_data = (*wme).data.cast();
         let s: *mut screen = &raw mut (*data).screen;
-        let mut ctx: screen_write_ctx = zeroed();
+        let mut ctx = screen_write_ctx::new();
 
         if (*data).oy < ny {
             ny = (*data).oy;
@@ -6586,7 +6586,7 @@ pub unsafe fn window_copy_scroll_down(wme: *mut window_mode_entry, mut ny: u32) 
         let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
         let data: *mut window_copy_mode_data = (*wme).data.cast();
         let s: *mut screen = &raw mut (*data).screen;
-        let mut ctx: screen_write_ctx = zeroed();
+        let mut ctx = screen_write_ctx::new();
 
         if ny > screen_hsize((*data).backing) {
             return;

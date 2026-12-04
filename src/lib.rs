@@ -911,16 +911,12 @@ struct progress_bar {
 /// What a screen writer draws on: whose terminals show the screen as
 /// it is written, and where. This is what tmux's `tty_ctx` had as two
 /// callbacks and a pointer.
-///
-/// A `screen_write_ctx` starts as zeroed memory, so the enum has a
-/// fixed layout in which all zero is `None`.
 #[derive(Clone, Copy)]
-#[repr(u8)]
 enum WriteTarget {
     /// No terminal shows the screen as it is written: a status line, a
     /// mode's screen, copy mode's backing screen. Whoever owns it
     /// draws it afterwards.
-    None = 0,
+    None,
     /// A pane, shown by every client whose current window has it.
     Pane(PaneId),
     /// The popup of a client, which is its overlay. When the client has
@@ -939,8 +935,9 @@ impl WriteTarget {
 }
 
 /// Screen write context: what the C-shaped callers keep for a
-/// [`screen_writer::ScreenWriter`] between calls. All zero is valid
-/// until `screen_write_start` sets it up.
+/// [`screen_writer::ScreenWriter`] between calls. It starts as
+/// `screen_write_ctx::new()`, and `screen_write_start` (or one of its
+/// forms) sets it up for a screen.
 struct screen_write_ctx {
     /// What the screen is drawn on.
     target: WriteTarget,
@@ -953,6 +950,18 @@ struct screen_write_ctx {
     /// `pane_terminal::PaneView`, so drawing does not read it from the pane.
     /// Only a writer started for the pane's own output sets it.
     geo: Option<pane_terminal::PaneGeometry>,
+}
+
+impl screen_write_ctx {
+    /// A context that is not started: no screen and no target.
+    fn new() -> Self {
+        Self {
+            target: WriteTarget::None,
+            s: null_mut(),
+            state: screen_writer::WriterState::new(),
+            geo: None,
+        }
+    }
 }
 
 /// Box border lines option.

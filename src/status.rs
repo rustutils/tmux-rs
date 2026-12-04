@@ -236,7 +236,7 @@ pub unsafe fn status_redraw(c: *mut client) -> i32 {
         let sl = &raw mut (*c).status;
         // status_line_entry *sle;
         let s = client_get_session(c);
-        let mut ctx: screen_write_ctx = zeroed();
+        let mut ctx = screen_write_ctx::new();
         let mut gc: GridCell = zeroed();
 
         // u_int lines, i, n;
@@ -442,7 +442,7 @@ unsafe fn status_message_timer_fire(cid: ClientId) {
 pub unsafe fn status_message_redraw(c: *mut client) -> i32 {
     unsafe {
         let sl = &raw mut (*c).status;
-        let mut ctx: screen_write_ctx = zeroed();
+        let mut ctx = screen_write_ctx::new();
         let s = client_get_session(c);
         // size_t len;
         // u_int lines, offset, messageline;
@@ -673,7 +673,7 @@ pub unsafe fn status_prompt_key(c: *mut client, key: key_code, m: *const mouse_e
 pub unsafe fn status_prompt_redraw(c: *mut client) -> i32 {
     unsafe {
         let sl = &raw mut (*c).status;
-        let mut ctx: screen_write_ctx = zeroed();
+        let mut ctx = screen_write_ctx::new();
 
         let Some(pr) = (*c).prompt.as_deref().map(|p| p as *const Prompt) else {
             return 0;

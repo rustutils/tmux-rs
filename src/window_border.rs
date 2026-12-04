@@ -35,7 +35,7 @@ unsafe fn window_set_fill_cell(w: *mut window, inside: bool) -> GridCell {
 
         let mut s = screen_placeholder();
         screen_init(&raw mut s, 1, 1, 0);
-        let mut ctx: screen_write_ctx = zeroed();
+        let mut ctx = screen_write_ctx::new();
         screen_write_start(&raw mut ctx, &raw mut s);
         format_draw(
             &raw mut ctx,
@@ -178,7 +178,7 @@ pub unsafe fn window_make_pane_status(
         screen_init(&raw mut (*wp).status_screen, width, 1, 0);
         (*wp).status_screen.mode = mode_flag::empty();
 
-        let mut ctx: screen_write_ctx = zeroed();
+        let mut ctx = screen_write_ctx::new();
         screen_write_start(&raw mut ctx, &raw mut (*wp).status_screen);
 
         let mut gc = window_pane_get_border_style(wp, c);

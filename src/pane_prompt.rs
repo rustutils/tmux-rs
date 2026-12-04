@@ -302,7 +302,7 @@ pub unsafe fn redraw_draw_pane_prompt(c: *mut client, view: &screen_redraw::Redr
 
         let mut screen = screen_placeholder();
         screen_init(&raw mut screen, (*wp).sx, 1, 0);
-        let mut sctx: screen_write_ctx = zeroed();
+        let mut sctx = screen_write_ctx::new();
         screen_write_start(&raw mut sctx, &raw mut screen);
         // The prompt is not changed while it is drawn.
         (*wp).prompt_cx = prompt_draw(pr, window_pane_prompt_state(wp), &raw mut sctx, 0, (*wp).sx, 0);
