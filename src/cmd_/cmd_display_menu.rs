@@ -95,8 +95,6 @@ unsafe fn cmd_display_menu_get_position(
         let s = client_get_session(tc);
         let wl = (*target).wl;
         let wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-        let mut sr = null_mut();
-        let mut line: u32 = 0;
         let mut ox: u32 = 0;
         let mut oy: u32 = 0;
         let mut sx: u32 = 0;
@@ -129,25 +127,19 @@ unsafe fn cmd_display_menu_get_position(
             }
             let position = options_get_number___::<i64>(&*(*s).options, "status-position");
 
-            for line_ in 0..lines {
-                line = line_;
-                let ranges = &mut (*tc).status.entries[line as usize].ranges;
-                for sr_ in ranges.iter_mut() {
-                    if sr_.kind != RangeType::Window {
-                        continue;
-                    }
-                    if sr_.argument == winlink_of(wl).idx as u32 {
-                        sr = sr_ as *mut StyleRange;
-                        break;
-                    }
-                }
-                if !sr.is_null() {
-                    break;
-                }
-            }
+            // The line and column of this window's range on the status
+            // lines, if it has one.
+            let idx = winlink_of(wl).idx as u32;
+            let found = (0..lines).find_map(|line| {
+                (*tc).status.entries[line as usize]
+                    .ranges
+                    .iter()
+                    .find(|sr| sr.kind == RangeType::Window && sr.argument == idx)
+                    .map(|sr| (line, sr.start))
+            });
 
-            if !sr.is_null() {
-                format_add!(ft, "popup_window_status_line_x", "{}", (*sr).start,);
+            if let Some((line, start)) = found {
+                format_add!(ft, "popup_window_status_line_x", "{}", start);
                 if position == 0 {
                     format_add!(ft, "popup_window_status_line_y", "{}", line + 1 + h,);
                 } else {

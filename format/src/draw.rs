@@ -43,7 +43,7 @@
 //! zero wrap (the adapter's cursor move clamps them, as in C).
 
 use tmux_grid::{GRID_PADDING_CELL, GridCell, GridFlag};
-pub use tmux_style::{Align, DefaultType, List, RangeType, Style, StyleRange as Range};
+pub use tmux_style::{Align, DefaultType, List, RangeType, Style, StyleRange};
 use tmux_utf8::Utf8Data;
 use tmux_utf8::combined::{Combine, utf8_combine};
 
@@ -104,7 +104,7 @@ pub struct Drawn {
     /// The runs of cells to write, in order.
     pub puts: Vec<Put>,
     /// The ranges, when asked for.
-    pub ranges: Vec<Range>,
+    pub ranges: Vec<StyleRange>,
 }
 
 /// The sections of the line.
@@ -966,10 +966,10 @@ pub fn draw<H: DrawHost + ?Sized>(
         Align::AbsoluteCentre => out.absolute_centre(available, focus_start, focus_end),
     }
 
-    let ranges: Vec<Range> = out
+    let ranges: Vec<StyleRange> = out
         .ranges
         .iter()
-        .map(|fr| Range {
+        .map(|fr| StyleRange {
             kind: fr.kind,
             argument: fr.argument,
             string: fr.string,

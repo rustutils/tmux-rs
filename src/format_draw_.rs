@@ -97,7 +97,7 @@ pub unsafe fn format_draw(
     base: *const GridCell,
     available: c_uint,
     expanded: &str,
-    srs: *mut style_ranges,
+    srs: *mut Vec<StyleRange>,
     default_colours: c_int,
 ) {
     // SAFETY: the caller passes a started context with a valid screen,
@@ -183,7 +183,7 @@ mod tests {
         unsafe {
             let s = crate::screen_::tests::make_screen(120, 1);
             let mut ctx: screen_write_ctx = zeroed();
-            let mut ranges: style_ranges = Vec::new();
+            let mut ranges: Vec<StyleRange> = Vec::new();
             let start = std::time::Instant::now();
             for _ in 0..n {
                 ranges.clear();

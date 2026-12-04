@@ -795,9 +795,6 @@ pub use tmux_grid::{
 };
 pub use tmux_style::{Align, DefaultType, List, RangeType, Style, StyleError, StyleRange};
 
-/// The ranges of a drawn status line or pane status line.
-type style_ranges = Vec<StyleRange>;
-
 #[cfg(feature = "sixel")]
 struct image {
     s: *mut screen,
@@ -1241,7 +1238,7 @@ struct window_pane {
     status_size: usize,
     /// The ranges of the pane's status line, from the start of its
     /// format (two cells in). The mouse finds control ranges with them.
-    status_ranges: style_ranges,
+    status_ranges: Vec<StyleRange>,
 
     modes: Vec<*mut window_mode_entry>,
 
@@ -2228,7 +2225,7 @@ const STATUS_LINES_LIMIT: usize = 5;
 
 struct status_line_entry {
     expanded: *mut u8,
-    ranges: style_ranges,
+    ranges: Vec<StyleRange>,
 }
 
 struct status_line {
