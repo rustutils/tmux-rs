@@ -341,6 +341,10 @@ fn default_pane_status_buttons_like_3_8() {
         SLEEP,
         &["set -g pane-border-status bottom"],
         &[
+            // A pane's title is the host name at first. A long one (a CI
+            // runner's) pushes the buttons off the status line.
+            Run(&["select-pane", "-t", "%0", "-T", "t"]),
+            Run(&["select-pane", "-t", "%1", "-T", "t"]),
             Pause(300),
             // [z] of %0 (its status line is cells 2 to 39, [z] 35 to 37).
             Send(b"\x1b[<0;36;22M\x1b[<0;36;22m"),
