@@ -70,7 +70,8 @@ pub unsafe fn cmd_run_shell_print(job: JobId, msg: *const u8) {
         if wp.is_null() {
             let item = waiter_item((*cdata).item);
             if !item.is_null() {
-                cmdq_print!(item, "{}", _s(msg));
+                // Bytes as the program wrote them, as 3.8.
+                cmdq_print_bytes(item, CStr::from_ptr(msg.cast()).to_bytes());
                 return;
             }
             // Without an item, the active pane of the client's session.

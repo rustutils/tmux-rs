@@ -210,6 +210,9 @@
 
 ### Fixed
 
+- `run-shell` prints its command's output as the command wrote it, as
+  tmux 3.8 does, also bytes that are not UTF-8, which it replaced with
+  a marker.
 - A file that a client cannot read (`source-file` given a directory)
   is an error again, "Input/output error" as in tmux 3.8, instead of
   an empty file.

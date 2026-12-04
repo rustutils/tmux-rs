@@ -401,6 +401,8 @@ fn run_shell_like_3_8() {
         &[
             &[Run(&["run", "echo hi; echo there"])],
             &[Run(&["run", "printf 'no newline'"])],
+            &[Run(&["run", "printf 'a\\377b\\n'"])],
+            &[Run(&["run", "printf 'a\\377b'; exit 2"])],
             &[Run(&["run", "exit 3"])],
             &[Run(&["run", "kill -9 $$"])],
             &[Run(&["run", "echo out; echo err >&2"])],
