@@ -16,7 +16,7 @@ use std::time::Duration;
 use crate::*;
 use crate::client_keys::{Bound, ClientKeys, KeyAction, KeyEnv, KeyOptions};
 use crate::key_bytes::KeyBytes;
-use crate::key_codes::{KeyType, MouseLocation, mouse_key};
+use crate::client_mouse::{ClickTimer, ClientMouse, MouseView, PaneBox, StatusHit, StatusRange};
 use crate::options_::option_id;
 use crate::prompt::KeyResult;
 use crate::{
@@ -285,7 +285,7 @@ pub unsafe fn server_client_create(fd: i32) -> *mut client {
 
         std::ptr::write(&raw mut (*c).repeat_timer, None);
         std::ptr::write(&raw mut (*c).click_timer, None);
-        (*c).click_wp = -1;
+        std::ptr::write(&raw mut (*c).mouse, ClientMouse::default());
         std::ptr::write(&raw mut (*c).exit_timer, None);
         std::ptr::write(&raw mut (*c).message_timer, None);
         std::ptr::write(&raw mut (*c).overlay, None);
@@ -708,480 +708,122 @@ pub unsafe fn server_client_exec(c: *mut client, cmd: *const u8) {
     }
 }
 
-/// The number a mouse button has in a key name (`MouseDown1Pane`), from
-/// its bits in a report: 1 to 3 and 6 to 11. The wheel (4 and 5) and
-/// anything else has none.
-fn mouse_button_number(button: u32) -> Option<u32> {
-    Some(match button {
-        MOUSE_BUTTON_1 => 1,
-        MOUSE_BUTTON_2 => 2,
-        MOUSE_BUTTON_3 => 3,
-        MOUSE_BUTTON_6 => 6,
-        MOUSE_BUTTON_7 => 7,
-        MOUSE_BUTTON_8 => 8,
-        MOUSE_BUTTON_9 => 9,
-        MOUSE_BUTTON_10 => 10,
-        MOUSE_BUTTON_11 => 11,
-        _ => return None,
-    })
-}
-
 /// Check for mouse keys.
 pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -> key_code {
     unsafe {
         let m = &raw mut (*event).m;
         let s = client_get_session(c);
-        let fs: *mut session;
+        let view = server_client_mouse_view(c, s);
+        let double_click = (*event).key == keyc::KEYC_DOUBLECLICK as u64;
+        let outcome = (*c).mouse.classify(&mut *m, double_click, &view);
 
-        let fwp: *mut window_pane;
-
-        // u_int x, y, b, sx, sy, px, py;
-        let mut x: u32 = 0;
-        let mut y: u32 = 0;
-        let mut b: u32 = 0;
-        let mut sx: u32 = 0;
-        let mut sy: u32 = 0;
-        let mut px: u32;
-        let mut py: u32;
-
-        let mut ignore = 0;
-
-        let mut key: key_code = 0;
-        let sr: *mut style_range;
-
-        #[derive(Copy, Clone, Eq, PartialEq)]
-        enum type_ {
-            NoType,
-            Move,
-            Down,
-            Up,
-            Drag,
-            Wheel,
-            Second,
-            Double,
-            Triple,
-        }
-        let mut type_ = type_::NoType;
-
-        #[derive(Copy, Clone, Eq, PartialEq)]
-        enum where_ {
-            Nowhere,
-            Pane,
-            Status,
-            StatusLeft,
-            StatusRight,
-            StatusDefault,
-            Border,
-        }
-        impl where_ {
-            /// The mouse key of a type and button at this place, None
-            /// for nowhere.
-            fn key(self, kind: KeyType, button: u32) -> Option<key_code> {
-                let location = match self {
-                    where_::Nowhere => return None,
-                    where_::Pane => MouseLocation::Pane,
-                    where_::Status => MouseLocation::Status,
-                    where_::StatusLeft => MouseLocation::StatusLeft,
-                    where_::StatusRight => MouseLocation::StatusRight,
-                    where_::StatusDefault => MouseLocation::StatusDefault,
-                    where_::Border => MouseLocation::Border,
-                };
-                Some(mouse_key(kind, button, location))
-            }
-        }
-        let mut where_ = where_::Nowhere;
-
-        'out: {
-            'have_event: {
-                log_debug!(
-                    "{} mouse 0x{:02x} at {},{} (last {},{}) ({})",
-                    (*c).name,
-                    (*m).report.b,
-                    (*m).report.x,
-                    (*m).report.y,
-                    (*m).report.lx,
-                    (*m).report.ly,
-                    (*c).tty.mouse_drag_flag
+        match outcome.timer {
+            ClickTimer::Leave => (),
+            ClickTimer::Stop => (*c).click_timer = None,
+            ClickTimer::Start => {
+                let cid = (*c).id;
+                (*c).click_timer = timer_add(
+                    Duration::from_millis(KEYC_CLICK_TIMEOUT as u64),
+                    Box::new(move || server_client_click_timer_fire(cid)),
                 );
-
-                // What type of event is this?
-                if (*event).key == keyc::KEYC_DOUBLECLICK as u64 {
-                    type_ = type_::Double;
-                    x = (*m).report.x;
-                    y = (*m).report.y;
-                    b = (*m).report.b;
-                    ignore = 1;
-                    log_debug!("double-click at {x},{y}");
-                } else if ((*m).report.sgr_type != b' '
-                    && MOUSE_DRAG((*m).report.sgr_b)
-                    && MOUSE_RELEASE((*m).report.sgr_b))
-                    || ((*m).report.sgr_type == b' '
-                        && MOUSE_DRAG((*m).report.b)
-                        && MOUSE_RELEASE((*m).report.b)
-                        && MOUSE_RELEASE((*m).report.lb))
-                {
-                    type_ = type_::Move;
-                    x = (*m).report.x;
-                    y = (*m).report.y;
-                    b = 0;
-                    log_debug!("move at {x},{y}");
-                } else if MOUSE_DRAG((*m).report.b) {
-                    type_ = type_::Drag;
-                    if (*c).tty.mouse_drag_flag != 0 {
-                        x = (*m).report.x;
-                        y = (*m).report.y;
-                        b = (*m).report.b;
-                        if x == (*m).report.lx && y == (*m).report.ly {
-                            return KEYC_UNKNOWN;
-                        }
-                        if (*c).tty.mouse_drag_status {
-                            x = (*c).tty.mouse_drag_x;
-                            y = (*c).tty.mouse_drag_y;
-                        }
-                        log_debug!("drag update at {x},{y}");
-                    } else {
-                        x = (*m).report.lx;
-                        y = (*m).report.ly;
-                        b = (*m).report.lb;
-                        (*c).tty.mouse_drag_status = false;
-                        log_debug!("drag start at {x},{y}");
-                    }
-                } else if MOUSE_WHEEL((*m).report.b) {
-                    type_ = type_::Wheel;
-                    x = (*m).report.x;
-                    y = (*m).report.y;
-                    b = (*m).report.b;
-                    log_debug!("wheel at {},{}", x, y);
-                } else if MOUSE_RELEASE((*m).report.b) {
-                    type_ = type_::Up;
-                    x = (*m).report.x;
-                    y = (*m).report.y;
-                    b = (*m).report.lb;
-                    if (*m).report.sgr_type == b'm' {
-                        b = (*m).report.sgr_b;
-                    }
-                    log_debug!("up at {},{}", x, y);
-                } else {
-                    // Whether a second or third click continues the
-                    // sequence is checked below, once it is known where
-                    // the click landed.
-                    if (*c).flags.intersects(client_flag::DOUBLECLICK) {
-                        (*c).click_timer = None;
-                        (*c).flags &= !client_flag::DOUBLECLICK;
-                        type_ = type_::Second;
-                        x = (*m).report.x;
-                        y = (*m).report.y;
-                        b = (*m).report.b;
-                        log_debug!("second-click at {},{}", x, y);
-                        (*c).flags |= client_flag::TRIPLECLICK;
-                    } else if (*c).flags.intersects(client_flag::TRIPLECLICK) {
-                        (*c).click_timer = None;
-                        (*c).flags &= !client_flag::TRIPLECLICK;
-                        type_ = type_::Triple;
-                        x = (*m).report.x;
-                        y = (*m).report.y;
-                        b = (*m).report.b;
-                        log_debug!("triple-click at {},{}", x, y);
-                        break 'have_event;
-                    }
-
-                    // DOWN is the only remaining event type.
-                    if type_ == type_::NoType {
-                        type_ = type_::Down;
-                        x = (*m).report.x;
-                        y = (*m).report.y;
-                        b = (*m).report.b;
-                        log_debug!("down at {},{}", x, y);
-                        (*c).flags |= client_flag::DOUBLECLICK;
-                    }
-
-                }
-            } // have_event:
-            if type_ == type_::NoType {
-                return KEYC_UNKNOWN;
             }
-
-            // Save the session.
-            (*m).s = (*s).id as i32;
-            (*m).w = -1;
-            (*m).wp = -1;
-            (*m).ignore = ignore;
-
-            // Is this on the status line?
-            (*m).statusat = status_at_line(c);
-            (*m).statuslines = status_line_size(c);
-            if (*m).statusat != -1
-                && y >= (*m).statusat as u32
-                && y < (*m).statusat as u32 + (*m).statuslines
-            {
-                if type_ == type_::Drag && (*c).tty.mouse_drag_flag == 0 {
-                    (*c).tty.mouse_drag_status = true;
-                }
-                sr = status_get_range(c, x, y - (*m).statusat as u32);
-                if sr.is_null() {
-                    where_ = where_::StatusDefault;
-                } else {
-                    match (*sr).type_ {
-                        style_range_type::STYLE_RANGE_NONE => return KEYC_UNKNOWN,
-                        style_range_type::STYLE_RANGE_LEFT => {
-                            log_debug!("mouse range: left");
-                            where_ = where_::StatusLeft;
-                        }
-                        style_range_type::STYLE_RANGE_RIGHT => {
-                            log_debug!("mouse range: right");
-                            where_ = where_::StatusRight;
-                        }
-                        style_range_type::STYLE_RANGE_PANE => {
-                            fwp = window_pane_find_by_id((*sr).argument);
-                            if fwp.is_null() {
-                                return KEYC_UNKNOWN;
-                            }
-                            (*m).wp = (*sr).argument as i32;
-
-                            log_debug!("mouse range: pane %%{}", (*m).wp);
-                            where_ = where_::Status;
-                        }
-                        style_range_type::STYLE_RANGE_WINDOW => {
-                            let Some(fwl) =
-                                winlink_find_by_index((*s).sid(), (*sr).argument as i32)
-                            else {
-                                return KEYC_UNKNOWN;
-                            };
-                            (*m).w = (*winlink_window(fwl)).id as i32;
-
-                            log_debug!("mouse range: window @{}", (*m).w);
-                            where_ = where_::Status;
-                        }
-                        style_range_type::STYLE_RANGE_SESSION => {
-                            fs = transmute_ptr(session_find_by_id((*sr).argument));
-                            if fs.is_null() {
-                                return KEYC_UNKNOWN;
-                            }
-                            (*m).s = (*sr).argument as i32;
-
-                            log_debug!("mouse range: session ${}", (*m).s);
-                            where_ = where_::Status;
-                        }
-                        style_range_type::STYLE_RANGE_USER => where_ = where_::Status,
-                        // 3.8 gives these their own mouse locations, Control0
-                        // to Control9, whose keys tmux-rs does not have yet
-                        // (Track 3, with 3.8's mouse locations). A click on
-                        // one is no key.
-                        style_range_type::STYLE_RANGE_CONTROL => {
-                            log_debug!("mouse range: control {}", (*sr).argument);
-                            return KEYC_UNKNOWN;
-                        }
-                    }
-                }
-            }
-
-            // Not on status line. Adjust position and check for border or pane.
-            if where_ == where_::Nowhere {
-                px = x;
-                if (*m).statusat == 0 && y >= (*m).statuslines {
-                    py = y - (*m).statuslines;
-                } else if (*m).statusat > 0 && y >= (*m).statusat as u32 {
-                    py = (*m).statusat as u32 - 1;
-                } else {
-                    py = y;
-                }
-
-                tty_window_offset(
-                    &raw mut (*c).tty,
-                    &raw mut (*m).ox,
-                    &raw mut (*m).oy,
-                    &raw mut sx,
-                    &raw mut sy,
-                );
-                log_debug!(
-                    "mouse window @{} at {},{} ({}x{})",
-                    (*winlink_window((*s).curw_id())).id,
-                    (*m).ox,
-                    (*m).oy,
-                    sx,
-                    sy
-                );
-                if px > sx || py > sy {
-                    return KEYC_UNKNOWN;
-                }
-                px += (*m).ox;
-                py += (*m).oy;
-
-                let mut wp = null_mut();
-
-                // Try the pane borders if not zoomed.
-                if !(*winlink_window((*s).curw_id())).flags.intersects(window_flag::ZOOMED)
-                    && let Some(&wp_) = (*winlink_window((*s).curw_id())).panes
-                    .iter()
-                    .find(|&&wp| {
-                        ((*wp).xoff + (*wp).sx == px
-                            && (*wp).yoff <= 1 + py
-                            && (*wp).yoff + (*wp).sy >= py)
-                            || ((*wp).yoff + (*wp).sy == py
-                                && (*wp).xoff <= 1 + px
-                                && (*wp).xoff + (*wp).sx >= px)
-                    })
-                {
-                    wp = wp_;
-                    where_ = where_::Border;
-                }
-
-                // Otherwise try inside the pane.
-                if where_ == where_::Nowhere {
-                    wp = window_get_active_at(&*winlink_window((*s).curw_id()), px, py);
-                    if !wp.is_null() {
-                        where_ = where_::Pane;
-                    } else {
-                        return KEYC_UNKNOWN;
-                    }
-                }
-                if where_ == where_::Pane {
-                    log_debug!("mouse {},{} on pane %%{}", x, y, (*wp).id);
-                } else if where_ == where_::Border {
-                    log_debug!("mouse on pane %%{} border", (*wp).id);
-                }
-                (*m).wp = (*wp).id as i32;
-                (*m).w = (*window_pane_window(wp)).id as i32;
-            }
-
-            // A second or third click with another button, somewhere else
-            // or on another pane starts a new sequence. Otherwise remember
-            // this click and start the timer for the next one.
-            if matches!(type_, type_::Down | type_::Second | type_::Triple) {
-                if type_ != type_::Down
-                    && ((*m).report.b != (*c).click_button
-                        || where_ as i32 != (*c).click_where
-                        || (*m).wp != (*c).click_wp)
-                {
-                    type_ = type_::Down;
-                    log_debug!("click sequence reset at {},{}", x, y);
-                    (*c).flags &= !client_flag::TRIPLECLICK;
-                    (*c).flags |= client_flag::DOUBLECLICK;
-                }
-
-                if type_ != type_::Triple && KEYC_CLICK_TIMEOUT != 0 {
-                    memcpy__(&raw mut (*c).click_event, m);
-                    (*c).click_button = (*m).report.b;
-                    (*c).click_where = where_ as i32;
-                    (*c).click_wp = (*m).wp;
-
-                    log_debug!("click timer started");
-                    let cid = (*c).id;
-                    let timeout_ms = KEYC_CLICK_TIMEOUT as u64;
-                    (*c).click_timer = timer_add(
-                        Duration::from_millis(timeout_ms),
-                        Box::new(move || server_client_click_timer_fire(cid)),
-                    );
-                }
-            }
-
-            // Stop dragging if needed. A double or triple click does not
-            // stop it: the click timer fires the double click of a second
-            // press that went on to drag.
-            if !matches!(type_, type_::Drag | type_::Wheel | type_::Double | type_::Triple)
-                && (*c).tty.mouse_drag_flag != 0
-            {
-                if (*c).tty.mouse_drag == Some(MouseDrag::CopySelection) {
-                    window_copy_drag_release(c, m);
-                }
-
-                (*c).tty.mouse_drag = None;
-
-                // End a mouse drag by passing a MouseDragEnd key corresponding to the button that started the drag.
-                key = match mouse_button_number(((*c).tty.mouse_drag_flag - 1) as u32) {
-                    Some(n) => where_.key(KeyType::MouseDragEnd, n).unwrap_or(key),
-                    None => keyc::KEYC_MOUSE as u64,
-                };
-                (*c).tty.mouse_drag_flag = 0;
-                break 'out;
-            }
-
-            // Convert to a key binding.
-            key = KEYC_UNKNOWN;
-            match type_ {
-                type_::NoType => (),
-                type_::Move => {
-                    // focus-follows-mouse: moving into a pane selects it.
-                    if where_ == where_::Pane
-                        && options_get_number_((*s).options, "focus-follows-mouse") != 0
-                    {
-                        let w = winlink_window((*s).curw_id());
-                        let wp = window_pane_find_by_id((*m).wp as u32);
-                        if !wp.is_null() && (*w).active != Some(PaneId((*wp).id)) {
-                            window_redraw_active_switch(w, wp);
-                            window_set_active_pane(w, wp, 1);
-                            server_redraw_window_borders(w);
-                            server_status_window(w);
-                        }
-                    }
-                    key = where_.key(KeyType::MouseMove, 0).unwrap_or(key);
-                }
-                type_::Drag => {
-                    if (*c).tty.mouse_drag.is_some() {
-                        key = keyc::KEYC_DRAGGING as u64;
-                    } else if let Some(n) = mouse_button_number(MOUSE_BUTTONS(b)) {
-                        key = where_.key(KeyType::MouseDrag, n).unwrap_or(key);
-                    }
-
-                    // Begin a drag by setting the flag to a non-zero value that
-                    // corresponds to the mouse button in use. A drag from
-                    // the status line keeps where it started.
-                    if (*c).tty.mouse_drag_flag == 0 && (*c).tty.mouse_drag_status {
-                        (*c).tty.mouse_drag_x = x;
-                        (*c).tty.mouse_drag_y = y;
-                    }
-                    (*c).tty.mouse_drag_flag = MOUSE_BUTTONS(b) as i32 + 1;
-                }
-                type_::Wheel => {
-                    let kind = if MOUSE_BUTTONS(b) == MOUSE_WHEEL_UP { KeyType::WheelUp } else { KeyType::WheelDown };
-                    key = where_.key(kind, 0).unwrap_or(key);
-                }
-                type_::Up => {
-                    // 3.5a names button 10's release MouseUp1 (3.8 does not).
-                    let n = match MOUSE_BUTTONS(b) {
-                        MOUSE_BUTTON_10 => Some(1),
-                        button => mouse_button_number(button),
-                    };
-                    if let Some(n) = n {
-                        key = where_.key(KeyType::MouseUp, n).unwrap_or(key);
-                    }
-                }
-                type_::Down | type_::Second | type_::Double | type_::Triple => {
-                    let kind = match type_ {
-                        type_::Down => KeyType::MouseDown,
-                        type_::Second => KeyType::SecondClick,
-                        type_::Double => KeyType::DoubleClick,
-                        _ => KeyType::TripleClick,
-                    };
-                    if let Some(n) = mouse_button_number(MOUSE_BUTTONS(b)) {
-                        key = where_.key(kind, n).unwrap_or(key);
-                    }
-                }
-            }
-
-            if key == KEYC_UNKNOWN {
-                return KEYC_UNKNOWN;
-            }
-        } // out:
-
-        // Apply modifiers if any.
-        if b & MOUSE_MASK_META != 0 {
-            key |= KEYC_META;
         }
-        if b & MOUSE_MASK_CTRL != 0 {
-            key |= KEYC_CTRL;
-        }
-        if b & MOUSE_MASK_SHIFT != 0 {
-            key |= KEYC_SHIFT;
+        if outcome.released == Some(MouseDrag::CopySelection) {
+            window_copy_drag_release(c, m);
         }
 
-        if log_get_level() != 0 {
-            log_debug!("mouse key is {}", key_string_lookup_key(key, 1));
+        // focus-follows-mouse: moving into a pane selects it.
+        if let Some(pane) = outcome.moved_into
+            && options_get_number_((*s).options, "focus-follows-mouse") != 0
+        {
+            let w = winlink_window((*s).curw_id());
+            let wp = window_pane_find_by_id(pane as u32);
+            if !wp.is_null() && (*w).active != Some(PaneId((*wp).id)) {
+                window_redraw_active_switch(w, wp);
+                window_set_active_pane(w, wp, 1);
+                server_redraw_window_borders(w);
+                server_status_window(w);
+            }
         }
 
+        let key = outcome.key;
+        if key != KEYC_UNKNOWN && log_get_level() != 0 {
+            log_debug!("{} mouse key is {}", (*c).name, key_string_lookup_key(key, 1));
+        }
         key
     }
 }
+
+/// Collect what a mouse report is classified against: the status line
+/// and its ranges, the part of the current window the client shows and
+/// the window's panes.
+unsafe fn server_client_mouse_view(c: *mut client, s: *mut session) -> MouseView {
+    unsafe {
+        // What a range is to the mouse, with its pane, window or session
+        // looked up.
+        let status_hit = |sr: &style_range| match sr.type_ {
+            style_range_type::STYLE_RANGE_NONE => StatusHit::Nothing,
+            style_range_type::STYLE_RANGE_LEFT => StatusHit::Left,
+            style_range_type::STYLE_RANGE_RIGHT => StatusHit::Right,
+            style_range_type::STYLE_RANGE_PANE => {
+                StatusHit::Pane((!window_pane_find_by_id(sr.argument).is_null()).then_some(sr.argument as i32))
+            }
+            style_range_type::STYLE_RANGE_WINDOW => StatusHit::Window(
+                winlink_find_by_index((*s).sid(), sr.argument as i32).map(|wl| (*winlink_window(wl)).id as i32),
+            ),
+            style_range_type::STYLE_RANGE_SESSION => {
+                StatusHit::Session(session_find_by_id(sr.argument).map(|_| sr.argument as i32))
+            }
+            style_range_type::STYLE_RANGE_USER => StatusHit::User,
+            style_range_type::STYLE_RANGE_CONTROL => StatusHit::Control(sr.argument),
+        };
+        let w = winlink_window((*s).curw_id());
+        let (mut ox, mut oy, mut sx, mut sy) = (0, 0, 0, 0);
+        tty_window_offset(&raw mut (*c).tty, &raw mut ox, &raw mut oy, &raw mut sx, &raw mut sy);
+        let status = (*c)
+            .status
+            .entries
+            .iter()
+            .map(|entry| {
+                entry
+                    .ranges
+                    .iter()
+                    .map(|sr| StatusRange {
+                        start: sr.start,
+                        end: sr.end,
+                        hit: status_hit(sr),
+                    })
+                    .collect()
+            })
+            .collect();
+        let panes = (*w)
+            .panes
+            .iter()
+            .map(|&wp| PaneBox {
+                id: (*wp).id as i32,
+                xoff: (*wp).xoff,
+                yoff: (*wp).yoff,
+                sx: (*wp).sx,
+                sy: (*wp).sy,
+                visible: window_pane_visible(wp),
+            })
+            .collect();
+        MouseView {
+            session: (*s).id as i32,
+            status_at: status_at_line(c),
+            status_lines: status_line_size(c),
+            status,
+            ox,
+            oy,
+            sx,
+            sy,
+            window: (*w).id as i32,
+            zoomed: (*w).flags.intersects(window_flag::ZOOMED),
+            panes,
+        }
+    }
+}
+
 
 /// Track bracketed paste. The start and end keys turn it on and off and
 /// are handled as ordinary keys. Returns whether `key` is inside a paste.
@@ -1325,7 +967,7 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, mut ev: key_event
                     // Mouse drag is in progress, so fire the callback (now that
                     // the mouse event is valid).
                     if (key & KEYC_MASK_KEY) == keyc::KEYC_DRAGGING as u64 {
-                        match (*c).tty.mouse_drag {
+                        match (*c).mouse.drag_handler {
                             Some(MouseDrag::ResizePane) => {
                                 crate::cmd_::cmd_resize_pane::cmd_resize_pane_mouse_update(c, m);
                             }
@@ -2065,21 +1707,21 @@ unsafe fn server_client_repeat_timer_fire(cid: ClientId) {
     }
 }
 
-/// Double-click callback.
+/// The click timer fired: send a double click if the sequence was at a
+/// second click (see `client_mouse.rs`).
 unsafe fn server_client_click_timer_fire(cid: ClientId) {
     unsafe {
         let Some(c) = client_from_id(cid) else { return };
         log_debug!("click timer expired");
-
-        if (*c).flags.intersects(client_flag::TRIPLECLICK) {
+        (*c).click_timer = None;
+        if let Some(m) = (*c).mouse.click_timer_expired() {
             let event = key_event {
                 client: None,
                 key: keyc::KEYC_DOUBLECLICK as u64,
-                m: (*c).click_event,
+                m,
             };
             server_client_handle_key(c, event, KeyBytes::default());
         }
-        (*c).flags &= !(client_flag::DOUBLECLICK | client_flag::TRIPLECLICK);
     }
 }
 

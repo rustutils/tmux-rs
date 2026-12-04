@@ -471,8 +471,7 @@ pub unsafe fn tty_start_tty(tty: *mut tty) {
             tty_out(tty, |o| o.force_cursor_colour(-1));
         }
 
-        (*tty).mouse_drag_flag = 0;
-        (*tty).mouse_drag = None;
+        (*c).mouse.reset_drag();
     }
 }
 

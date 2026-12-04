@@ -6683,7 +6683,7 @@ pub unsafe fn window_copy_start_drag(c: *mut client, m: *mut mouse_event) {
             return;
         }
 
-        (*c).tty.mouse_drag = Some(MouseDrag::CopySelection);
+        (*c).mouse.drag_handler = Some(MouseDrag::CopySelection);
 
         let data: *mut window_copy_mode_data = (*wme).data.cast();
         let yg = screen_hsize((*data).backing) + y - (*data).oy;

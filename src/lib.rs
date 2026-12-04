@@ -130,7 +130,8 @@ cfg_pub_mods! {
     mod tty_features;
     mod client_keys;
     mod key_bytes;
-    mod key_codes;
+    mod client_mouse;
+mod key_codes;
     mod tty_keys;
     mod tty_term_;
     mod utf8;
@@ -1982,16 +1983,6 @@ struct tty {
     /// The terminal's description, while the tty is open.
     term: Option<Box<tty_term_::Term>>,
 
-    mouse_drag_flag: i32,
-    /// The drag in progress started on the status line. Its updates are
-    /// then placed where it started (`mouse_drag_x`, `mouse_drag_y`), so a
-    /// drag from the status line never runs a pane's bindings (3.8).
-    mouse_drag_status: bool,
-    mouse_drag_x: u32,
-    mouse_drag_y: u32,
-    /// What a mouse drag in progress does, if a command took it over.
-    mouse_drag: Option<MouseDrag>,
-
     key_timer: Option<TimerHandle>,
     /// The parser of what the terminal sends. It has the keys the
     /// terminal can send while the tty is open.
@@ -2542,17 +2533,14 @@ struct client {
 
     repeat_timer: Option<TimerHandle>,
 
+    /// Runs while a click waits for the next one (300 ms), see
+    /// `client_mouse.rs`.
     click_timer: Option<TimerHandle>,
-    /// Where the last click of a double or triple click sequence was (the
-    /// mouse location type) and on which pane, so the sequence restarts
-    /// when the next click lands somewhere else.
-    click_where: i32,
-    click_wp: i32,
-    click_button: c_uint,
+    /// The click sequence and the drag in progress.
+    mouse: client_mouse::ClientMouse,
     /// Gives up on a client that does not finish exiting, see
     /// `server_client_check_exit`.
     exit_timer: Option<TimerHandle>,
-    click_event: mouse_event,
 
     status: status_line,
 
