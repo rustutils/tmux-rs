@@ -128,6 +128,14 @@ impl fmt::Display for GridAttr {
                 f.write_str(entry.name)?;
             }
         }
+        // Last, as attributes_tostring has it. The parser of attribute
+        // names does not know it: only a style's parser sets it.
+        if left.intersects(GridAttr::GRID_ATTR_NOATTR) {
+            if !first {
+                f.write_str(",")?;
+            }
+            f.write_str("noattr")?;
+        }
         Ok(())
     }
 }
@@ -358,5 +366,14 @@ mod tests {
             let s = attr.to_string();
             assert_eq!(s, *name, "round-trip failed for {name}");
         }
+    }
+
+    /// noattr prints last and only a style can set it.
+    #[test]
+    fn noattr_prints_but_does_not_parse() {
+        let attr = GridAttr::GRID_ATTR_BRIGHT | GridAttr::GRID_ATTR_NOATTR;
+        assert_eq!(attr.to_string(), "bright,noattr");
+        assert_eq!(GridAttr::GRID_ATTR_NOATTR.to_string(), "noattr");
+        assert!("noattr".parse::<GridAttr>().is_err());
     }
 }

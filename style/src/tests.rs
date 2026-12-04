@@ -453,3 +453,74 @@ fn add_to_keeps_what_the_style_leaves_alone() {
         GridAttr::GRID_ATTR_ITALICS | GridAttr::GRID_ATTR_BRIGHT
     );
 }
+
+/// `input` parsed over a style made from the default cell, as most
+/// callers start, None on error.
+fn over_base(input: &str) -> Option<Style> {
+    let mut links = StyleLinks::new();
+    let mut sy = Style::new(&BASE);
+    sy.parse(&BASE, input.as_bytes(), &mut links)
+        .ok()
+        .map(|()| sy)
+}
+
+/// dim takes 0 to 100 with or without a percent sign and prints with one.
+#[test]
+fn parse_dim() {
+    let sy = over_base("dim=50%").unwrap();
+    assert_eq!(sy.dim, 50);
+    assert_eq!(tostring(&sy), "dim=50%");
+    assert_eq!(over_base("dim=7").unwrap().dim, 7);
+    assert_eq!(
+        over_base("dim=0").map(|sy| tostring(&sy)).as_deref(),
+        Some("default")
+    );
+    assert!(over_base("dim=101").is_none());
+    assert!(over_base("dim=").is_none());
+    assert!(over_base("dim=x").is_none());
+}
+
+/// width is a number of columns or a percentage up to 100.
+#[test]
+fn parse_width() {
+    let sy = over_base("width=3").unwrap();
+    assert_eq!((sy.width, sy.width_percentage), (3, false));
+    assert_eq!(tostring(&sy), "width=3");
+    let sy = over_base("width=40%").unwrap();
+    assert_eq!((sy.width, sy.width_percentage), (40, true));
+    assert_eq!(tostring(&sy), "width=40%");
+    assert!(over_base("width=101%").is_none());
+    assert!(over_base("width=-1").is_none());
+    // "%" alone is too short for a percentage and is not a number.
+    assert!(over_base("width=%").is_none());
+    // C keeps it in an int, so the largest number wraps to -1, which
+    // prints as no width.
+    let sy = over_base("width=4294967295").unwrap();
+    assert_eq!(sy.width, -1);
+    assert!(over_base("width=4294967296").is_none());
+}
+
+/// pad is a number of columns.
+#[test]
+fn parse_pad() {
+    let sy = over_base("pad=2").unwrap();
+    assert_eq!(sy.pad, 2);
+    assert_eq!(tostring(&sy), "pad=2");
+    assert!(over_base("pad=-1").is_none());
+    assert!(over_base("pad=").is_none());
+}
+
+/// noattr is an attribute bit that only the style parser sets, and
+/// "none" does not clear it from a cell's other attributes.
+#[test]
+fn parse_noattr() {
+    let sy = over_base("noattr,bold").unwrap();
+    assert_eq!(
+        sy.cell.attr,
+        GridAttr::GRID_ATTR_NOATTR | GridAttr::GRID_ATTR_BRIGHT
+    );
+    assert_eq!(tostring(&sy), "bright,noattr");
+    // Matched case sensitively after "no", as in C.
+    assert!(over_base("NOATTR").is_none());
+    assert!(over_base("attr").is_none());
+}

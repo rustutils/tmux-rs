@@ -670,7 +670,9 @@ fn screen_check_selection(s: &screen, px: u32, py: u32) -> c_int {
 }
 
 /// Sets `dst` to `src` drawn in the selection's style, when the screen has
-/// a visible selection.
+/// a visible selection (`screen_select_cell`, 3.8). The text keeps its
+/// colours where the style's are default, and its attributes unless the
+/// style says noattr, which keeps only the character set.
 pub fn screen_selected_cell(s: &screen, dst: &mut GridCell, src: &GridCell) {
     let sel = match s.sel.as_ref() {
         Some(sel) if sel.hidden == 0 => sel,
@@ -678,11 +680,20 @@ pub fn screen_selected_cell(s: &screen, dst: &mut GridCell, src: &GridCell) {
     };
 
     *dst = sel.cell;
-
+    if COLOUR_DEFAULT(dst.fg) {
+        dst.fg = src.fg;
+    }
+    if COLOUR_DEFAULT(dst.bg) {
+        dst.bg = src.bg;
+    }
     dst.data = src.data;
-    dst.attr &= !GridAttr::GRID_ATTR_CHARSET;
-    dst.attr |= src.attr & GridAttr::GRID_ATTR_CHARSET;
     dst.flags = src.flags;
+
+    if dst.attr.intersects(GridAttr::GRID_ATTR_NOATTR) {
+        dst.attr |= src.attr & GridAttr::GRID_ATTR_CHARSET;
+    } else {
+        dst.attr |= src.attr;
+    }
 }
 
 /// Reflow wrapped lines.

@@ -522,7 +522,7 @@ pub(crate) fn screen_like_3_8(name: &str, setup: &[&[&str]]) {
 }
 
 /// As `screen_like_3_8`, for a pane whose program runs `print` first.
-fn screen_of_like_3_8(name: &str, print: &str, setup: &[&[&str]]) {
+pub(crate) fn screen_of_like_3_8(name: &str, print: &str, setup: &[&[&str]]) {
     let want = nested_screen_of(Path::new("/usr/bin/tmux"), print, setup);
     let got = nested_screen_of(&harness::server_bin(), print, setup);
     let row = want

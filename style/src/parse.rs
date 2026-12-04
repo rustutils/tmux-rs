@@ -94,6 +94,10 @@ impl Style {
         range_type: RangeType::None,
         range_argument: 0,
         range_string: [0; 16],
+        dim: 0,
+        width: -1,
+        width_percentage: false,
+        pad: -1,
         default_type: DefaultType::Base,
         link: 0,
     };
@@ -209,6 +213,9 @@ impl Style {
             };
         } else if end > 5 && starts_with_nocase(word, b"fill=") {
             self.fill = colour(&word[5..]).ok_or(StyleError)?;
+        } else if end > 4 && starts_with_nocase(word, b"dim=") {
+            let value = word[4..].strip_suffix(b"%").unwrap_or(&word[4..]);
+            self.dim = number(value, 0, 100).ok_or(StyleError)? as i32;
         } else if end > 3 && word[1..3].eq_ignore_ascii_case(b"g=") {
             let value = colour(&word[3..]).ok_or(StyleError)?;
             match word[0] {
@@ -224,9 +231,25 @@ impl Style {
         } else if end > 2 && starts_with_nocase(word, b"no") {
             if &word[2..] == b"link" {
                 self.link = 0;
+            } else if &word[2..] == b"attr" {
+                self.cell.attr |= GridAttr::GRID_ATTR_NOATTR;
             } else {
                 self.cell.attr &= !attributes(&word[2..]).ok_or(StyleError)?;
             }
+        } else if end > 6 && starts_with_nocase(word, b"width=") {
+            // C keeps the number in an int, so a large one wraps.
+            match word[6..].strip_suffix(b"%") {
+                Some(value) if end > 7 => {
+                    self.width = number(value, 0, 100).ok_or(StyleError)? as i32;
+                    self.width_percentage = true;
+                }
+                _ => {
+                    self.width = number(&word[6..], 0, u32::MAX).ok_or(StyleError)? as i32;
+                    self.width_percentage = false;
+                }
+            }
+        } else if end > 4 && starts_with_nocase(word, b"pad=") {
+            self.pad = number(&word[4..], 0, u32::MAX).ok_or(StyleError)? as i32;
         } else if starts_with_nocase(word, b"link=") {
             let uri = &word[5..];
             self.link = if uri.is_empty() { 0 } else { links.put(uri) };
@@ -336,6 +359,9 @@ impl Style {
         if self.fill != 8 {
             parts.push(format!("fill={}", colour_tostring(self.fill)));
         }
+        if self.dim != 0 {
+            parts.push(format!("dim={}%", self.dim));
+        }
         if gc.fg != 8 {
             parts.push(format!("fg={}", colour_tostring(gc.fg)));
         }
@@ -347,6 +373,13 @@ impl Style {
         }
         if !gc.attr.is_empty() {
             parts.push(gc.attr.to_string());
+        }
+        if self.width >= 0 {
+            let percent = if self.width_percentage { "%" } else { "" };
+            parts.push(format!("width={}{percent}", self.width));
+        }
+        if self.pad >= 0 {
+            parts.push(format!("pad={}", self.pad));
         }
         if let Some(uri) = links.get(self.link) {
             parts.push(format!("link={}", String::from_utf8_lossy(uri)));

@@ -28,6 +28,11 @@
   tmux 3.8.
 - Hyperlinks printed in a popup stay links when the popup is drawn
   again, as in tmux 3.8 (in builds with the `hyperlinks` feature).
+- Styles take the keywords of tmux 3.8: `dim=N%`, `width=N`, `pad=N`
+  and `noattr`. Only `noattr` has an effect so far.
+- A copy mode selection keeps the attributes of the text under it, and
+  its colours where `mode-style` leaves them default, as in tmux 3.8.
+  `noattr` in `mode-style` drops the attributes.
 - The active pane loses focus while a popup is open on its client and
   gets it back when the popup closes, as in tmux 3.8 (focus events and
   the pane-focus-in and pane-focus-out hooks).

@@ -11,7 +11,7 @@
 use harness::TmuxTestHarness;
 
 use super::harness;
-use super::output_path::{nested_screen_of, screen_like_3_8};
+use super::output_path::{nested_screen_of, screen_like_3_8, screen_of_like_3_8};
 
 /// The outcome of `set -g status-style <input>` for every input on a
 /// server run from `bin`: whether it was accepted and the error.
@@ -163,9 +163,8 @@ fn a_long_word_parses_like_3_8() {
     parsed_like_3_8(&[&long, &fits, &"a".repeat(255), &"a".repeat(256)]);
 }
 
-/// 3.8's keywords this build does not parse yet.
+/// The keywords 3.8 added for themes and scrollbars.
 #[test]
-#[ignore = "dim, width, pad and noattr are not ported yet (ENG-150)"]
 fn new_keywords_of_3_8_parse_like_3_8() {
     parsed_like_3_8(&[
         "dim=50%",
@@ -178,8 +177,64 @@ fn new_keywords_of_3_8_parse_like_3_8() {
         "width=%",
         "pad=2",
         "pad=-1",
+        "pad=",
+        "width=4294967295",
+        "width=4294967296",
         "noattr",
+        "NOATTR",
+        "noattr,bold",
+        "dim=50%,fg=red",
     ]);
+}
+
+/// The new keywords inside `#[]` do not spoil the rest of the style.
+/// In a status line they draw nothing themselves, in 3.8 too.
+#[test]
+fn new_keywords_draw_like_3_8() {
+    drawn_like_3_8(
+        "new keywords",
+        &[
+            "#[dim=50%,fg=red]a#[width=3 bg=blue]b#[pad=1,bold]c#[noattr]d#[none]e",
+            "#[noattr,italics]a#[dim=101,fg=green]b#[width=x]c",
+        ],
+    );
+}
+
+/// A copy mode selection over styled text with `mode_style`: 3.8 keeps
+/// the text's attributes unless the style says noattr, and its colours
+/// where the style's are default.
+fn selection_like_3_8(name: &str, mode_style: &str) {
+    screen_of_like_3_8(
+        name,
+        r#"printf "\033[1;31mbold red\033[0m plain \033[4;44munder\033[0m end""#,
+        &[
+            &["set", "-g", "mode-style", mode_style],
+            &["copy-mode"],
+            &["send", "-X", "start-of-line"],
+            &["send", "-X", "begin-selection"],
+            &["send", "-X", "end-of-line"],
+        ],
+    );
+}
+
+#[test]
+fn a_selection_keeps_attributes_like_3_8() {
+    selection_like_3_8("colours", "bg=yellow,fg=black");
+}
+
+#[test]
+fn a_selection_with_noattr_like_3_8() {
+    selection_like_3_8("noattr", "noattr,bg=yellow,fg=black");
+}
+
+#[test]
+fn a_selection_with_default_colours_like_3_8() {
+    selection_like_3_8("default colours", "bg=yellow");
+}
+
+#[test]
+fn a_selection_with_attributes_like_3_8() {
+    selection_like_3_8("attributes", "reverse");
 }
 
 #[test]

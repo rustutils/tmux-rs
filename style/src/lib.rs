@@ -138,6 +138,18 @@ pub struct Style {
     pub range_argument: u32,
     /// The text of a user range, NUL padded, at most 15 bytes.
     pub range_string: [u8; 16],
+    /// How much a pane's default colours are dimmed (`dim=N%`, 3.8),
+    /// from 0 (not at all) to 100. Only window-style and
+    /// window-active-style use it, and this build does not draw it yet
+    /// (ENG-150).
+    pub dim: i32,
+    /// The width of a scrollbar (`width=N` or `width=N%`, 3.8), -1 for
+    /// none. Scrollbars are not ported yet (ENG-118).
+    pub width: i32,
+    /// Whether `width` is a percentage.
+    pub width_percentage: bool,
+    /// The padding of a scrollbar (`pad=N`, 3.8), -1 for none.
+    pub pad: i32,
     /// How the style changes the default.
     pub default_type: DefaultType,
     /// The style's hyperlink (`link=`), a number the parser hands out, 0
@@ -157,6 +169,10 @@ impl Style {
             range_type: RangeType::None,
             range_argument: 0,
             range_string: [0; 16],
+            dim: 0,
+            width: -1,
+            width_percentage: false,
+            pad: -1,
             default_type: DefaultType::Base,
             link: 0,
         }
