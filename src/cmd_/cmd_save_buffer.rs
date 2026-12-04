@@ -15,7 +15,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FileDone, FilePath};
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FileDone};
 use crate::paste::PasteBuffer;
 use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
 
@@ -85,7 +85,7 @@ fn cmd_show_buffer_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         return Ok(CmdFlow::Done);
     }
     Ok(CmdFlow::WriteFile {
-        path: FilePath::Literal(b"-".to_vec()),
+        path: b"-".to_vec(),
         append: false,
         data: pb.data().clone(),
         then: Box::new(write_done),
@@ -97,8 +97,9 @@ fn cmd_show_buffer_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 fn cmd_save_buffer_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let pb = named_or_top(ctx)?;
     let args = ctx.args();
+    let path = ctx.expand_target(args.string(0).unwrap_or_default());
     Ok(CmdFlow::WriteFile {
-        path: FilePath::Format(args.string(0).unwrap_or_default().to_vec()),
+        path,
         append: args.has('a'),
         data: pb.data().clone(),
         then: Box::new(write_done),
@@ -140,7 +141,7 @@ mod tests {
         let a = args(&[('a', None), ('b', Some("n"))], &["#{pane_id}.txt"]);
         let mut c = ctx(&a, parts());
         let Ok(CmdFlow::WriteFile {
-            path: FilePath::Format(path),
+            path,
             append,
             data,
             then,
@@ -184,7 +185,7 @@ mod tests {
         let result = cmd_show_buffer_exec(&mut ctx(&a, parts()));
         assert!(matches!(
             result,
-            Ok(CmdFlow::WriteFile { path: FilePath::Literal(ref p), append: false, .. }) if p == b"-"
+            Ok(CmdFlow::WriteFile { path: ref p, append: false, .. }) if p == b"-"
         ));
     }
 }

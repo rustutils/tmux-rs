@@ -80,7 +80,7 @@ mod tests {
     use super::*;
     use crate::ClientId;
     use crate::cmd_::context::{ClientInfo, CmdEffect};
-    use crate::cmd_::context::testing::{args, ctx, parts, printed};
+    use crate::cmd_::context::testing::{TestHost, args, ctx, ctx_with, parts, printed};
     use crate::global::with_message_log;
 
     #[test]
@@ -112,7 +112,7 @@ mod tests {
             log.add("two".into(), std::time::UNIX_EPOCH, 10);
         });
         let a = args(&[], &[]);
-        let mut c = ctx(&a, parts());
+        let mut c = ctx_with(&a, parts(), TestHost::default());
         cmd_show_messages_exec(&mut c).unwrap();
         let template = String::from_utf8_lossy(SHOW_MESSAGES_TEMPLATE);
         let texts = printed(&c.take_effects());

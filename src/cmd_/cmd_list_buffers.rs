@@ -57,7 +57,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::cmd_::context::testing::{args, ctx, parts, printed};
+    use crate::cmd_::context::testing::{TestHost, args, ctx, ctx_with, parts, printed};
 
     #[test]
     fn lists_in_order_with_the_template() {
@@ -68,7 +68,7 @@ mod tests {
         c.take_effects();
 
         let a = args(&[], &[]);
-        let mut c = ctx(&a, parts());
+        let mut c = ctx_with(&a, parts(), TestHost::default());
         cmd_list_buffers_exec(&mut c).unwrap();
         let template = String::from_utf8_lossy(LIST_BUFFERS_TEMPLATE);
         assert_eq!(
@@ -81,7 +81,7 @@ mod tests {
             &[('O', Some("name")), ('r', None), ('F', Some("#{buffer_size}"))],
             &[],
         );
-        let mut c = ctx(&a, parts());
+        let mut c = ctx_with(&a, parts(), TestHost::default());
         cmd_list_buffers_exec(&mut c).unwrap();
         assert_eq!(
             printed(&c.take_effects()),

@@ -17,7 +17,7 @@
 
 use std::rc::Rc;
 
-use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FileDone, FilePath};
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FileDone};
 use crate::{ClientId, CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
 
 pub static CMD_LOAD_BUFFER_ENTRY: cmd_entry = cmd_entry {
@@ -46,9 +46,9 @@ fn cmd_load_buffer_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     } else {
         None
     };
-    let path = args.string(0).unwrap_or_default().to_vec();
+    let path = ctx.expand_target(args.string(0).unwrap_or_default());
     Ok(CmdFlow::ReadFile {
-        path: FilePath::Format(path),
+        path,
         then: Box::new(move |ctx, done| load_done(ctx, done, name.as_deref(), client)),
     })
 }
@@ -90,10 +90,7 @@ mod tests {
             control: false,
         });
         let mut c = ctx(&a, p);
-        let Ok(CmdFlow::ReadFile {
-            path: FilePath::Format(path),
-            then,
-        }) = cmd_load_buffer_exec(&mut c)
+        let Ok(CmdFlow::ReadFile { path, then }) = cmd_load_buffer_exec(&mut c)
         else {
             panic!("expected a read");
         };

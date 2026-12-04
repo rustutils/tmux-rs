@@ -78,24 +78,18 @@ pub enum CmdFlow {
     /// The command is finished.
     Done,
     /// Read a client file, then call `then` with its contents. The
-    /// command waits until then.
-    ReadFile { path: FilePath, then: FileThen },
+    /// command waits until then. A path of "-" is the client's standard
+    /// input.
+    ReadFile { path: Vec<u8>, then: FileThen },
     /// Write `data` to a client file, appending or truncating, then call
-    /// `then`. The command waits until then.
+    /// `then`. The command waits until then. A path of "-" is the
+    /// client's standard output.
     WriteFile {
-        path: FilePath,
+        path: Vec<u8>,
         append: bool,
         data: Rc<[u8]>,
         then: FileThen,
     },
-}
-
-/// The path of a client file.
-pub enum FilePath {
-    /// Used as it is ("-" is the client's standard input or output).
-    Literal(Vec<u8>),
-    /// A format, expanded for the command's target first.
-    Format(Vec<u8>),
 }
 
 /// The outcome of reading or writing a client file: what was read
@@ -152,12 +146,10 @@ pub enum CmdEffect {
 
 /// A change to one environment variable.
 pub enum EnvironChange {
-    /// Set `name`. With `format` the value is a format, expanded for the
-    /// command's target first (set-environment -F).
+    /// Set `name` to `value`.
     Set {
         name: Vec<u8>,
         value: Vec<u8>,
-        format: bool,
         hidden: bool,
     },
     /// Mark `name` as removed (-r).
@@ -458,6 +450,19 @@ impl<'a> CmdCtx<'a> {
     /// users and groups.
     pub fn host(&mut self) -> &mut dyn CmdHost {
         &mut *self.host
+    }
+
+    /// `text` expanded as a format for the command's target: the target
+    /// client and the target's session, winlink and pane
+    /// (`format_single_from_target`).
+    pub fn expand_target(&mut self, text: &[u8]) -> Vec<u8> {
+        let scope = FormatScope::Entities(FormatEntities {
+            client: self.target_client.map(|c| c.id),
+            session: self.target_session.as_ref().map(|s| s.id),
+            winlink: self.target_winlink,
+            pane: self.target_pane.map(|p| p.id),
+        });
+        self.host.expand(&scope, &[], None, text).unwrap_or_default()
     }
 
     /// Show `text` as a status message on `client` once the command
@@ -816,9 +821,14 @@ pub(crate) mod testing {
         }
     }
 
-    /// A context for `args` with an empty test host.
+    /// A context for `args` with an empty test host whose expansions
+    /// are the templates as they are.
     pub fn ctx(args: &args, parts: CmdCtxParts) -> CmdCtx<'_> {
-        ctx_with(args, parts, TestHost::default())
+        let host = TestHost {
+            plain: true,
+            ..TestHost::default()
+        };
+        ctx_with(args, parts, host)
     }
 
     /// A context for `args` with `host`.

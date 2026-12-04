@@ -22,7 +22,7 @@
 
 use crate::cmd_::context::{
     AclChange, ClientInfo, CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdFlow, CmdHost,
-    CmdResult, EnvironChange, FileError, FilePath, FileThen, FormatScope, FormatValue,
+    CmdResult, EnvironChange, FileError, FileThen, FormatScope, FormatValue,
     ListedBinding, PaneInfo, QuietError, SessionInfo,
 };
 use crate::libc::{O_APPEND, O_TRUNC, getgrgid, getgrnam, getpwnam, getpwuid, getuid, strerror};
@@ -367,7 +367,7 @@ unsafe fn cmd_apply_effects(item: *mut cmdq_item, effects: Vec<CmdEffect>) {
                         window_pane_write_to_pty(wp, data.as_ptr().cast(), data.len());
                     }
                 }
-                CmdEffect::Environ { session, change } => cmd_change_environ(item, session, change),
+                CmdEffect::Environ { session, change } => cmd_change_environ(session, change),
                 CmdEffect::RemoveKeyTable { name } => key_bindings_remove_table(&name),
                 CmdEffect::PrintSummaries {
                     terminals,
@@ -384,33 +384,12 @@ unsafe fn cmd_apply_effects(item: *mut cmdq_item, effects: Vec<CmdEffect>) {
     }
 }
 
-/// Changes the global environment (`session` None) or a session's,
-/// expanding a -F value for the item's target first.
+/// Changes the global environment (`session` None) or a session's.
 ///
 /// # Safety
-/// `item` must be a valid queue item.
-unsafe fn cmd_change_environ(item: *mut cmdq_item, session: Option<SessionId>, change: EnvironChange) {
+/// The session registry must hold valid sessions.
+unsafe fn cmd_change_environ(session: Option<SessionId>, change: EnvironChange) {
     unsafe {
-        let change = match change {
-            EnvironChange::Set {
-                name,
-                value,
-                format: true,
-                hidden,
-            } => {
-                let template = CString::new(value).unwrap_or_default();
-                let expanded = format_single_from_target(item, template.as_ptr().cast());
-                let value = CStr::from_ptr(expanded.cast()).to_bytes().to_vec();
-                free_(expanded);
-                EnvironChange::Set {
-                    name,
-                    value,
-                    format: false,
-                    hidden,
-                }
-            }
-            other => other,
-        };
         let apply = |env: &mut Environ| match change {
             EnvironChange::Set {
                 name, value, hidden, ..
@@ -449,16 +428,7 @@ struct FileWait {
 /// `item` must be a valid queue item.
 unsafe fn cmd_finish(item: *mut cmdq_item, result: CmdResult) -> cmd_retval {
     unsafe {
-        let file_path = |path| match path {
-            FilePath::Literal(path) => CString::new(path).unwrap_or_default(),
-            FilePath::Format(format) => {
-                let format = CString::new(format).unwrap_or_default();
-                let expanded = format_single_from_target(item, format.as_ptr().cast());
-                let path = CStr::from_ptr(expanded.cast()).to_owned();
-                free_(expanded);
-                path
-            }
-        };
+        let file_path = |path: Vec<u8>| CString::new(path).unwrap_or_default();
         match result {
             Err(error) if error.is::<QuietError>() => cmd_retval::CMD_RETURN_ERROR,
             Err(error) => {

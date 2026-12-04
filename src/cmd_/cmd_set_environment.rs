@@ -100,10 +100,15 @@ fn cmd_set_environment_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         EnvironChange::Clear { name }
     } else {
         let value = value.ok_or(EnvironError::NoValue)?;
+        // -F expands the value for the command's target.
+        let value = if args.has('F') {
+            ctx.expand_target(value)
+        } else {
+            value.to_vec()
+        };
         EnvironChange::Set {
             name,
-            value: value.to_vec(),
-            format: args.has('F'),
+            value,
             hidden: args.has('h'),
         }
     };
@@ -161,7 +166,7 @@ mod tests {
         assert_eq!(s, Some(SessionId(3)));
         assert!(matches!(
             change,
-            EnvironChange::Set { name, value, format: true, hidden: true }
+            EnvironChange::Set { name, value, hidden: true }
                 if name == b"A" && value == b"#{x}"
         ));
         let (s, change) = run(&[('g', None), ('u', None)], &["A"], parts()).unwrap();
