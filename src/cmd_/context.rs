@@ -157,6 +157,14 @@ pub enum CmdEffect {
     /// Remove a key table with its defaults, moving the clients in it to
     /// their default table.
     RemoveKeyTable { name: Vec<u8> },
+    /// Bind a key (bind-key).
+    BindKey {
+        table: Vec<u8>,
+        key: key_code,
+        note: Option<Vec<u8>>,
+        repeat: bool,
+        commands: Option<ParsedCommands>,
+    },
     /// Pushes a changed option to the sessions, windows, panes and
     /// clients that use it (`options_push_changes`).
     PushOptionChanges(String),
@@ -370,6 +378,12 @@ pub trait CmdHost {
 
     /// Whether the configuration has finished loading.
     fn config_loaded(&mut self) -> bool;
+
+    /// Parses the command's arguments from `from` on as a command list,
+    /// as bind-key takes its command: a command block alone, a string
+    /// alone (parsed as a line of a configuration file) or the arguments
+    /// as they are. The error is the parser's message.
+    fn parse_arguments(&mut self, from: usize) -> Result<ParsedCommands, String>;
 
     /// The panes of a window (set-option -U).
     fn window_panes(&mut self, window: WindowId) -> Vec<PaneId>;
@@ -712,6 +726,27 @@ impl<'a> CmdCtx<'a> {
             let old = t.get_by_name(name, key);
             t.remove(name, key);
             old
+        });
+    }
+
+    /// Binds `key` in the table called `name`, which is made if it does
+    /// not exist, replacing a binding it had, once the command returns.
+    /// Without commands only the note and repeat flag of a binding there
+    /// change.
+    pub fn bind_key(
+        &mut self,
+        name: &[u8],
+        key: u64,
+        note: Option<&[u8]>,
+        repeat: bool,
+        commands: Option<ParsedCommands>,
+    ) {
+        self.effects.push(CmdEffect::BindKey {
+            table: name.to_vec(),
+            key,
+            note: note.map(<[u8]>::to_vec),
+            repeat,
+            commands,
         });
     }
 
@@ -1115,6 +1150,11 @@ pub(crate) mod testing {
 
         fn config_loaded(&mut self) -> bool {
             self.config_loaded
+        }
+
+        fn parse_arguments(&mut self, from: usize) -> Result<ParsedCommands, String> {
+            let text = self.commands.get(from..).unwrap_or_default().join(&b' ');
+            PreparedCommands::text(&text).make(&[])
         }
 
         fn window_panes(&mut self, window: WindowId) -> Vec<PaneId> {

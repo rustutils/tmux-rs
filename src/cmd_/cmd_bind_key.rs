@@ -12,8 +12,13 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-use crate::cmd_::context::CmdArgs;
-use crate::*;
+//! bind-key, converted to run in a [`CmdCtx`].
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
+use crate::key_string::key_string_lookup_bytes;
+use crate::{CmdExec, args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_flag};
 
 pub static CMD_BIND_KEY_ENTRY: cmd_entry = cmd_entry {
     name: "bind-key",
@@ -23,73 +28,97 @@ pub static CMD_BIND_KEY_ENTRY: cmd_entry = cmd_entry {
     usage: "[-nr] [-T key-table] [-N note] key [command [arguments]]",
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Old(cmd_bind_key_exec),
+    exec: CmdExec::Ctx(cmd_bind_key_exec),
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };
 
+/// The command may be a command block.
 fn cmd_bind_key_args_parse(_args: CmdArgs<'_>, _idx: u32) -> args_parse_type {
     args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING
 }
 
-unsafe fn cmd_bind_key_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args: *mut args = cmd_get_args(self_);
-        let note = args_get(args, b'N');
+/// Errors of bind-key, with C's messages.
+#[derive(Debug, thiserror::Error)]
+pub enum BindKeyError {
+    #[error("unknown key: {0}")]
+    UnknownKey(String),
+    /// The command did not parse.
+    #[error("{0}")]
+    Parse(String),
+}
 
-        let count: u32 = args_count(args);
+/// bind-key: binds a key in a table (-T, root with -n, prefix
+/// otherwise) to a command block, a string parsed as commands or the
+/// arguments after the key. Without a command the key is bound to
+/// nothing, which keeps its note and repeat flag.
+fn cmd_bind_key_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    let keystr = args.string(0).unwrap_or_default();
+    let Some(key) = key_string_lookup_bytes(keystr) else {
+        return Err(BindKeyError::UnknownKey(String::from_utf8_lossy(keystr).into_owned()).into());
+    };
+    let table: &[u8] = match args.get('T') {
+        Some(table) => table,
+        None if args.has('n') => b"root",
+        None => b"prefix",
+    };
+    let note = args.get('N');
+    let repeat = args.has('r');
 
-        let key: key_code = key_string_lookup_string(args_string(args, 0));
-        if key == KEYC_NONE || key == KEYC_UNKNOWN {
-            cmdq_error!(item, "unknown key: {}", _s(args_string(args, 0)));
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
+    if args.count() == 1 {
+        ctx.bind_key(table, key, note, repeat, None);
+        return Ok(CmdFlow::Done);
+    }
+    let commands = ctx.host().parse_arguments(1).map_err(BindKeyError::Parse)?;
+    ctx.bind_key(table, key, note, repeat, Some(commands));
+    Ok(CmdFlow::Done)
+}
 
-        let tablename: *const u8 = if args_has(args, 'T') {
-            args_get(args, b'T')
-        } else if args_has(args, 'n') {
-            c!("root")
-        } else {
-            c!("prefix")
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::CmdEffect;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+
+    /// The binding bind-key asks for, as text, or its error.
+    fn run(flags: &[(char, Option<&str>)], values: &[&str]) -> Result<String, String> {
+        let a = args(flags, values);
+        let host = TestHost {
+            plain: true,
+            commands: values.iter().map(|v| v.as_bytes().to_vec()).collect(),
+            ..TestHost::default()
         };
-        let repeat = args_has(args, 'r');
-        let tablename = CStr::from_ptr(tablename.cast()).to_bytes();
-        let note = (!note.is_null()).then(|| CStr::from_ptr(note.cast()).to_bytes());
-
-        if count == 1 {
-            key_bindings_add(tablename, key, note, repeat, None);
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-
-        if count == 2
-            && let Some(args_value::Commands { cmdlist, .. }) = args_value(args, 1)
-        {
-            // SAFETY: the argument holds a live list. The reference taken
-            // here goes to the binding.
-            (**cmdlist).references += 1;
-            let cmds = CmdList::from_raw(NonNull::new(*cmdlist).expect("parsed commands"));
-            key_bindings_add(tablename, key, note, repeat, Some(cmds));
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-
-        let pr = if count == 2 {
-            cmd_parse_from_string(CStr::from_ptr(args_string(args, 1).cast()).to_bytes(), None)
-        } else {
-            cmd_parse_from_arguments(&args_values(args)[1..], None)
+        let mut c = ctx_with(&a, parts(), host);
+        cmd_bind_key_exec(&mut c).map_err(|e| e.to_string())?;
+        let effects = c.take_effects();
+        let [CmdEffect::BindKey { table, key, note, repeat, commands }] = &effects[..] else {
+            panic!("one binding wanted");
         };
+        Ok(format!(
+            "{} {key:#x} {} {repeat} {}",
+            String::from_utf8_lossy(table),
+            note.as_deref().map_or("-".into(), String::from_utf8_lossy),
+            commands
+                .as_ref()
+                .map_or("-".into(), |c| String::from_utf8_lossy(c.text()).into_owned()),
+        ))
+    }
 
-        match pr {
-            Err(error) => {
-                cmdq_error!(item, "{}", error.to_string_lossy());
-                cmd_retval::CMD_RETURN_ERROR
-            }
-            Ok(cmdlist) => {
-                // SAFETY: the parser returns a new list with one reference,
-                // which goes to the binding.
-                let cmds = CmdList::from_raw(NonNull::new(cmdlist).expect("parsed commands"));
-                key_bindings_add(tablename, key, note, repeat, Some(cmds));
-                cmd_retval::CMD_RETURN_NORMAL
-            }
-        }
+    #[test]
+    fn binds_in_the_table_of_the_flags() {
+        assert_eq!(run(&[], &["x", "list-keys"]).unwrap(), "prefix 0x78 - false list-keys");
+        assert_eq!(run(&[('n', None)], &["x"]).unwrap(), "root 0x78 - false -");
+        let flags = [('T', Some("t1")), ('N', Some("a note")), ('r', None), ('n', None)];
+        assert_eq!(
+            run(&flags, &["x", "display", "hi"]).unwrap(),
+            "t1 0x78 a note true display hi"
+        );
+    }
+
+    #[test]
+    fn errors() {
+        assert_eq!(run(&[], &["Bogus", "x"]).unwrap_err(), "unknown key: Bogus");
+        assert_eq!(run(&[], &["x", "bad-command"]).unwrap_err(), "unknown command: bad-command");
     }
 }

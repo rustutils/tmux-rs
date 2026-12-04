@@ -702,6 +702,37 @@ impl CmdHost for ItemHost {
         CFG_FINISHED.load(std::sync::atomic::Ordering::Acquire)
     }
 
+    fn parse_arguments(&mut self, from: usize) -> Result<ParsedCommands, String> {
+        if self.item.is_null() {
+            return Err("no arguments".into());
+        }
+        // SAFETY: the item is valid while the command runs (see
+        // ItemHost). A command block's list gets a reference of its own,
+        // a parsed list comes with one.
+        unsafe {
+            let args = cmd_get_args((*self.item).cmd);
+            let count = args_count(args) as usize;
+            if count == from + 1
+                && let Some(args_value::Commands { cmdlist, .. }) = args_value(args, from as u32)
+            {
+                (**cmdlist).references += 1;
+                let list = CmdList::from_raw(NonNull::new(*cmdlist).expect("parsed commands"));
+                return Ok(ParsedCommands::from_list(list));
+            }
+            let pr = if count == from + 1 {
+                cmd_parse_from_string(CStr::from_ptr(args_string(args, from as u32).cast()).to_bytes(), None)
+            } else {
+                cmd_parse_from_arguments(args_values(args).get(from..).unwrap_or_default(), None)
+            };
+            match pr {
+                Ok(list) => Ok(ParsedCommands::from_list(CmdList::from_raw(
+                    NonNull::new(list).expect("parsed commands"),
+                ))),
+                Err(error) => Err(error.to_string_lossy().into_owned()),
+            }
+        }
+    }
+
     fn window_panes(&mut self, window: WindowId) -> Vec<PaneId> {
         // SAFETY: the registry holds valid windows, the list is copied.
         unsafe {
@@ -783,6 +814,16 @@ unsafe fn cmd_apply_effects(item: *mut cmdq_item, place: &mut Place, effects: Ve
                 }
                 CmdEffect::Environ { session, change } => cmd_change_environ(session, change),
                 CmdEffect::RemoveKeyTable { name } => key_bindings_remove_table(&name),
+                CmdEffect::BindKey {
+                    table,
+                    key,
+                    note,
+                    repeat,
+                    commands,
+                } => {
+                    let commands = commands.as_ref().and_then(ParsedCommands::list).cloned();
+                    key_bindings_add(&table, key, note.as_deref(), repeat, commands);
+                }
                 CmdEffect::PushOptionChanges(name) => options_push_changes(&name),
                 CmdEffect::AddHookEvent(name) => hooks_add_event(&name),
                 CmdEffect::RunHook(name) => {

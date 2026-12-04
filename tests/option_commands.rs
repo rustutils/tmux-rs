@@ -327,6 +327,7 @@ fn bind_key_like_3_8() {
         &[b"bind-key", b"-T", b"t1", b"d"],
         &[b"bind-key", b"-T", b"t1", b"e", b"no-such-command"],
         &[b"bind-key", b"-T", b"t1", b"Bogus", b"display x"],
+        &[b"bind-key", b"-T", b"t1", b"\xff", b"display x"],
         &[
             b"bind-key",
             b"-T",
