@@ -1255,7 +1255,8 @@ fn the_backspace_option_like_3_8() {
 
 /// A backspace option that is not one byte sends that key, so DC sends
 /// what the Delete key sends. 3.8 writes the low byte of its key code
-/// for these (ENG-353), so this is checked on this build only.
+/// for these (ENG-353), so this is checked on this build only, also
+/// when the other tests run a 3.8 server.
 #[test]
 fn a_backspace_option_that_is_a_key() {
     for (value, want) in [
@@ -1265,7 +1266,7 @@ fn a_backspace_option_that_is_a_key() {
     ] {
         let set = ["set", "-s", "backspace", value];
         let got = outcome(
-            &harness::server_bin(),
+            &harness::cargo_bin(),
             &Case {
                 setup: &[&set],
                 steps: &[Send(ANSWERS), Pause(300), Send(b"a\x7fb")],

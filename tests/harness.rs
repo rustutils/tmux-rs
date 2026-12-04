@@ -65,7 +65,7 @@ pub fn reference_bin() -> PathBuf {
 }
 
 /// Returns the path to the cargo-built tmux-rs binary.
-fn cargo_bin() -> PathBuf {
+pub fn cargo_bin() -> PathBuf {
     // cargo sets this for integration tests
     env!("CARGO_BIN_EXE_tmux-rs").into()
 }
