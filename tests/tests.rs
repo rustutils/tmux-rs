@@ -18,6 +18,7 @@ mod jobs;
 mod key_bindings;
 mod layout;
 mod links;
+mod list_commands;
 mod messages;
 mod mouse;
 mod mouse_keys;
