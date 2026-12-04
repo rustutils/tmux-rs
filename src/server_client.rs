@@ -761,21 +761,21 @@ unsafe fn server_client_mouse_view(c: *mut client, s: *mut session) -> MouseView
     unsafe {
         // What a range is to the mouse, with its pane, window or session
         // looked up.
-        let status_hit = |sr: &style_range| match sr.type_ {
-            style_range_type::STYLE_RANGE_NONE => StatusHit::Nothing,
-            style_range_type::STYLE_RANGE_LEFT => StatusHit::Left,
-            style_range_type::STYLE_RANGE_RIGHT => StatusHit::Right,
-            style_range_type::STYLE_RANGE_PANE => {
+        let status_hit = |sr: &StyleRange| match sr.kind {
+            RangeType::None => StatusHit::Nothing,
+            RangeType::Left => StatusHit::Left,
+            RangeType::Right => StatusHit::Right,
+            RangeType::Pane => {
                 StatusHit::Pane((!window_pane_find_by_id(sr.argument).is_null()).then_some(sr.argument as i32))
             }
-            style_range_type::STYLE_RANGE_WINDOW => StatusHit::Window(
+            RangeType::Window => StatusHit::Window(
                 winlink_find_by_index((*s).sid(), sr.argument as i32).map(|wl| (*winlink_window(wl)).id as i32),
             ),
-            style_range_type::STYLE_RANGE_SESSION => {
+            RangeType::Session => {
                 StatusHit::Session(session_find_by_id(sr.argument).map(|_| sr.argument as i32))
             }
-            style_range_type::STYLE_RANGE_USER => StatusHit::User,
-            style_range_type::STYLE_RANGE_CONTROL => StatusHit::Control(sr.argument),
+            RangeType::User => StatusHit::User,
+            RangeType::Control => StatusHit::Control(sr.argument),
         };
         let w = winlink_window((*s).curw_id());
         let (mut ox, mut oy, mut sx, mut sy) = (0, 0, 0, 0);

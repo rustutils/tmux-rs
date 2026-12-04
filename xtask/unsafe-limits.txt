@@ -96,8 +96,8 @@
 36 src/events/mod.rs
 64 src/file.rs
 454 src/format.rs
-8 src/format_draw_.rs
-59 src/format_env.rs
+7 src/format_draw_.rs
+56 src/format_env.rs
 22 src/hook_monitor.rs
 12 src/hooks.rs
 15 src/hyperlinks_.rs
@@ -112,7 +112,7 @@
 16 src/layout_custom.rs
 26 src/layout_set.rs
 46 src/lib.rs
-81 src/libc.rs
+77 src/libc.rs
 11 src/main.rs
 24 src/menu_/mod.rs
 2 src/message_log/mod.rs
@@ -120,7 +120,7 @@
 6 src/monitor/mod.rs
 11 src/names.rs
 4 src/options_/changes.rs
-92 src/options_/mod.rs
+91 src/options_/mod.rs
 13 src/osdep.rs
 19 src/overlay.rs
 26 src/pane_prompt.rs
@@ -141,7 +141,7 @@
 18 src/sort_get.rs
 8 src/spawn.rs
 56 src/status.rs
-26 src/style_.rs
+4 src/style_.rs
 23 src/tmux.rs
 130 src/tty_.rs
 10 src/tty_draw.rs

@@ -221,23 +221,16 @@ pub unsafe fn client_menu(c: *mut client) -> Option<*mut menu_data> {
 /// # Safety
 /// `gc` must be valid, `o` and `ft` valid options and format tree.
 unsafe fn menu_apply_style(
-    gc: *mut GridCell,
+    gc: &mut GridCell,
     o: *mut options,
-    option: &CStr,
+    option: &str,
     ft: *mut format_tree,
     style: Option<&CStr>,
 ) {
     unsafe {
-        *gc = GRID_DEFAULT_CELL;
-        style_apply(gc, o, option.as_ptr().cast(), ft);
+        style_apply(gc, o, option, ft);
         if let Some(style) = style {
-            let mut sytmp = MaybeUninit::<style>::uninit();
-            let sytmp = sytmp.as_mut_ptr();
-            style_set(sytmp, &raw const GRID_DEFAULT_CELL);
-            if style_parse(sytmp, gc, style.as_ptr().cast()) == 0 {
-                (*gc).fg = (*sytmp).gc.fg;
-                (*gc).bg = (*sytmp).gc.bg;
-            }
+            style_take_colours(gc, &GRID_DEFAULT_CELL, style.to_bytes());
         }
     }
 }
@@ -258,18 +251,16 @@ unsafe fn menu_reapply_styles(md: *mut menu_data) {
         let wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
         let ft = format_create_defaults(null_mut(), null_mut(), s, fs.wl, wp);
 
-        menu_apply_style(&raw mut (*md).style_gc, o, c"menu-style", ft, (*md).style.as_deref());
-        menu_apply_style(
-            &raw mut (*md).selected_style_gc,
+        menu_apply_style(&mut (*md).style_gc, o, "menu-style", ft, (*md).style.as_deref());
+        menu_apply_style(&mut (*md).selected_style_gc,
             o,
-            c"menu-selected-style",
+            "menu-selected-style",
             ft,
             (*md).selected_style.as_deref(),
         );
-        menu_apply_style(
-            &raw mut (*md).border_style_gc,
+        menu_apply_style(&mut (*md).border_style_gc,
             o,
-            c"menu-border-style",
+            "menu-border-style",
             ft,
             (*md).border_style.as_deref(),
         );

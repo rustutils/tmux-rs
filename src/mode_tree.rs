@@ -762,7 +762,7 @@ pub unsafe fn mode_tree_draw(mtd: &mut mode_tree_data) {
 
             memcpy__(&raw mut gc0, &raw const GRID_DEFAULT_CELL);
             memcpy__(&raw mut gc, &raw const GRID_DEFAULT_CELL);
-            style_apply(&raw mut gc, oo, c!("mode-style"), null_mut());
+            style_apply(&mut gc, oo, "mode-style", null_mut());
 
             let w = mtd.width;
             let h = mtd.height;

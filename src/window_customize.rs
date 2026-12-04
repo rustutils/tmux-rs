@@ -1013,7 +1013,7 @@ unsafe fn window_customize_draw_option(
                 ) {
                     break 'out;
                 }
-                style_apply(&raw mut gc, (*item).oo, name, ft);
+                style_apply(&mut gc, (*item).oo, cstr_to_str(name), ft);
                 if !screen_write_text!(ctx, cx, sx, sy - ((*s).cy - cy), 0, &raw mut gc, "EXAMPLE")
                 {
                     break 'out;

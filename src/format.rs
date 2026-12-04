@@ -873,22 +873,19 @@ pub unsafe fn format_cb_mouse_status_range(ft: &format_tree) -> format_table_typ
             return format_table_type::None;
         };
 
-        let sr = status_get_range(ft.c_ptr(), x, y);
-        if sr.is_null() {
+        let Some(sr) = status_get_range(ft.c_ptr(), x, y) else {
             return format_table_type::None;
-        }
+        };
 
-        match (*sr).type_ {
-            style_range_type::STYLE_RANGE_NONE => format_table_type::None,
-            style_range_type::STYLE_RANGE_LEFT => "left".into(),
-            style_range_type::STYLE_RANGE_RIGHT => "right".into(),
-            style_range_type::STYLE_RANGE_PANE => "pane".into(),
-            style_range_type::STYLE_RANGE_WINDOW => "window".into(),
-            style_range_type::STYLE_RANGE_SESSION => "session".into(),
-            style_range_type::STYLE_RANGE_USER => {
-                CStr::from_ptr((*sr).string.as_ptr().cast()).to_bytes().to_vec().into()
-            }
-            style_range_type::STYLE_RANGE_CONTROL => "control".into(),
+        match sr.kind {
+            RangeType::None => format_table_type::None,
+            RangeType::Left => "left".into(),
+            RangeType::Right => "right".into(),
+            RangeType::Pane => "pane".into(),
+            RangeType::Window => "window".into(),
+            RangeType::Session => "session".into(),
+            RangeType::User => sr.text().to_vec().into(),
+            RangeType::Control => "control".into(),
         }
     }
 }

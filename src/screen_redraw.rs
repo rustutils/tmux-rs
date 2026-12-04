@@ -329,7 +329,7 @@ unsafe fn redraw_get_default_border_style(d: &mut DrawCtx) -> (GridCell, pane_li
         let oo = (*d.w).options;
         let ft = format_create_defaults(null_mut(), d.c, s, (*s).curw_id(), null_mut());
         let mut gc = GRID_DEFAULT_CELL;
-        style_add(&raw mut gc, oo, c!("pane-border-style"), ft);
+        style_add(&mut gc, oo, "pane-border-style", ft);
         format_free(ft);
         let lines = pane_lines::try_from(options_get_number_(oo, "pane-border-lines") as i32).unwrap_or_default();
         d.default_border = Some((gc, lines));

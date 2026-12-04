@@ -35,7 +35,7 @@
 #![forbid(unsafe_code)]
 
 use crate::bitstr::BitStr;
-use crate::style_align;
+use crate::Align;
 use crate::utf8::{Utf8Data, Utf8State};
 
 const BONUS_EXACT: i32 = 1000;
@@ -49,7 +49,7 @@ const PENALTY_LEADING_MAX: i32 = 10;
 const PENALTY_GAP: i32 = 1;
 
 /// The number of alignments, as indices of per-alignment arrays.
-const ALIGNS: usize = style_align::STYLE_ALIGN_ABSOLUTE_CENTRE as usize + 1;
+const ALIGNS: usize = Align::AbsoluteCentre as usize + 1;
 
 /// A successful match.
 pub struct FuzzyMatch {
@@ -65,7 +65,7 @@ pub struct FuzzyMatch {
 
 /// A visible character of the text.
 struct Char {
-    align: style_align,
+    align: Align,
     ud: Utf8Data,
     width: u32,
     /// Its column within its alignment.
@@ -144,9 +144,9 @@ fn skip_to_bracket(s: &[u8]) -> Option<usize> {
 }
 
 /// Maps the default alignment to left.
-fn layout_align(align: style_align) -> style_align {
-    if align == style_align::STYLE_ALIGN_DEFAULT {
-        style_align::STYLE_ALIGN_LEFT
+fn layout_align(align: Align) -> Align {
+    if align == Align::Default {
+        Align::Left
     } else {
         align
     }
@@ -157,12 +157,12 @@ fn layout_align(align: style_align) -> style_align {
 /// returns the alignment it leaves, or `None` if it is not a valid style.
 fn scan(
     text: &[u8],
-    parse_style: &mut dyn FnMut(&[u8]) -> Option<style_align>,
+    parse_style: &mut dyn FnMut(&[u8]) -> Option<Align>,
 ) -> (Vec<Char>, [u32; ALIGNS]) {
     let mut cs = Vec::new();
     let mut widths = [0u32; ALIGNS];
-    let mut current = style_align::STYLE_ALIGN_LEFT;
-    let add = |cs: &mut Vec<Char>, widths: &mut [u32; ALIGNS], a: style_align, ud: Utf8Data| {
+    let mut current = Align::Left;
+    let add = |cs: &mut Vec<Char>, widths: &mut [u32; ALIGNS], a: Align, ud: Utf8Data| {
         let width = u32::from(ud.width);
         cs.push(Char {
             align: a,
@@ -436,7 +436,7 @@ pub fn fuzzy_match(
     pattern: &[u8],
     text: &[u8],
     width: u32,
-    mut parse_style: impl FnMut(&[u8]) -> Option<style_align>,
+    mut parse_style: impl FnMut(&[u8]) -> Option<Align>,
 ) -> Option<FuzzyMatch> {
     if width == 0 {
         return None;
@@ -469,12 +469,11 @@ pub fn fuzzy_match(
 
     // The trimmed widths and start columns of each alignment, as
     // format_draw_none lays them out.
-    use style_align::*;
     let (left, centre, right, abs) = (
-        STYLE_ALIGN_LEFT as usize,
-        STYLE_ALIGN_CENTRE as usize,
-        STYLE_ALIGN_RIGHT as usize,
-        STYLE_ALIGN_ABSOLUTE_CENTRE as usize,
+        Align::Left as usize,
+        Align::Centre as usize,
+        Align::Right as usize,
+        Align::AbsoluteCentre as usize,
     );
     let (mut wl, mut wc, mut wr) = (widths[left], widths[centre], widths[right]);
     while wl + wc + wr > width {
@@ -524,13 +523,13 @@ mod tests {
     use super::*;
 
     /// Styles as tests need them: "align=..." only.
-    fn parse_style(s: &[u8]) -> Option<style_align> {
+    fn parse_style(s: &[u8]) -> Option<Align> {
         match s {
-            b"align=left" => Some(style_align::STYLE_ALIGN_LEFT),
-            b"align=centre" => Some(style_align::STYLE_ALIGN_CENTRE),
-            b"align=right" => Some(style_align::STYLE_ALIGN_RIGHT),
-            b"align=absolute-centre" => Some(style_align::STYLE_ALIGN_ABSOLUTE_CENTRE),
-            b"fg=red" => Some(style_align::STYLE_ALIGN_DEFAULT),
+            b"align=left" => Some(Align::Left),
+            b"align=centre" => Some(Align::Centre),
+            b"align=right" => Some(Align::Right),
+            b"align=absolute-centre" => Some(Align::AbsoluteCentre),
+            b"fg=red" => Some(Align::Default),
             _ => None,
         }
     }

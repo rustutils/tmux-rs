@@ -128,14 +128,14 @@ pub unsafe fn window_pane_get_border_style(wp: *mut window_pane, c: *mut client)
             (
                 &raw mut (*wp).active_border_gc_set,
                 &raw mut (*wp).active_border_gc,
-                c!("pane-active-border-style"),
+                "pane-active-border-style",
             )
         } else {
-            (&raw mut (*wp).border_gc_set, &raw mut (*wp).border_gc, c!("pane-border-style"))
+            (&raw mut (*wp).border_gc_set, &raw mut (*wp).border_gc, "pane-border-style")
         };
         if *flag == 0 {
             let ft = format_create_defaults(null_mut(), c, s, (*s).curw_id(), wp);
-            style_apply(saved, (*wp).options, option, ft);
+            style_apply(&mut *saved, (*wp).options, option, ft);
             format_free(ft);
             *flag = 1;
         }

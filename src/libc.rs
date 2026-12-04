@@ -75,10 +75,6 @@ pub unsafe fn strnlen(cs: *const u8, maxlen: usize) -> usize {
     unsafe { ::libc::strnlen(cs.cast(), maxlen) }
 }
 
-pub unsafe fn strspn(cs: *const u8, ct: *const u8) -> usize {
-    unsafe { ::libc::strspn(cs.cast(), ct.cast()) }
-}
-
 pub unsafe fn strcspn(cs: *const u8, ct: *const u8) -> usize {
     unsafe { ::libc::strcspn(cs.cast(), ct.cast()) }
 }
@@ -261,10 +257,6 @@ pub unsafe fn strcmp_(left: *const u8, right: &str) -> std::cmp::Ordering {
 
 pub unsafe fn streq_(left: *const u8, right: &str) -> bool {
     unsafe { matches!(strcmp_(left, right), std::cmp::Ordering::Equal) }
-}
-
-pub unsafe fn strncasecmp(s1: *const u8, s2: *const u8, n: usize) -> i32 {
-    unsafe { ::libc::strncasecmp(s1.cast(), s2.cast(), n) }
 }
 
 pub unsafe fn strcasecmp_(left: *const u8, right: &'static str) -> std::cmp::Ordering {

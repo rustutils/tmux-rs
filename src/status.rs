@@ -152,21 +152,19 @@ pub unsafe fn status_prompt_screen_line(c: *mut client) -> u32 {
     }
 }
 
-/// Get window at window list position.
-pub unsafe fn status_get_range(c: *mut client, x: u32, y: u32) -> *mut style_range {
-    unsafe {
-        let sl = &raw mut (*c).status;
-
-        if y >= (*sl).entries.len() as u32 {
-            return null_mut();
-        }
-        for sr in &mut (*sl).entries[y as usize].ranges {
-            if x >= sr.start && x < sr.end {
-                return sr as *mut style_range;
-            }
-        }
-        null_mut()
-    }
+/// The range of the status line at `x` on line `y`, if any.
+///
+/// # Safety
+///
+/// `c` must be a valid client.
+pub unsafe fn status_get_range(c: *mut client, x: u32, y: u32) -> Option<StyleRange> {
+    let entries = unsafe { &(*c).status.entries };
+    entries
+        .get(y as usize)?
+        .ranges
+        .iter()
+        .find(|sr| x >= sr.start && x < sr.end)
+        .copied()
 }
 
 /// Save old status line.
@@ -277,7 +275,7 @@ pub unsafe fn status_redraw(c: *mut client) -> i32 {
         format_defaults(ft, c, None, None, None);
 
         // Set up default colour.
-        style_apply(&raw mut gc, (*s).options, c!("status-style"), ft);
+        style_apply(&mut gc, (*s).options, "status-style", ft);
         let fg = options_get_number_((*s).options, "status-fg") as i32;
         if !COLOUR_DEFAULT(fg) {
             gc.fg = fg;
@@ -471,7 +469,7 @@ pub unsafe fn status_message_redraw(c: *mut client) -> i32 {
         let (ax, aw) = status_message_area(c);
 
         let ft = format_create_defaults(null_mut(), c, null_mut(), None, null_mut());
-        style_apply(&raw mut gc, (*s).options, c!("message-style"), ft);
+        style_apply(&mut gc, (*s).options, "message-style", ft);
 
         // With styles ignored, # is doubled so format_draw shows the
         // message as it is.
@@ -730,14 +728,10 @@ unsafe fn status_message_area(c: *mut client) -> (u32, u32) {
         let s = client_get_session(c);
         let w = (*c).tty.state.sx;
         let sy = options_string_to_style((*s).options, "message-style", null_mut());
-        let ax = if sy.is_null() {
-            0
-        } else {
-            match (*sy).align {
-                style_align::STYLE_ALIGN_CENTRE | style_align::STYLE_ALIGN_ABSOLUTE_CENTRE => ((*c).tty.state.sx - w) / 2,
-                style_align::STYLE_ALIGN_RIGHT => (*c).tty.state.sx - w,
-                _ => 0,
-            }
+        let ax = match sy.map(|sy| sy.align) {
+            Some(Align::Centre | Align::AbsoluteCentre) => ((*c).tty.state.sx - w) / 2,
+            Some(Align::Right) => (*c).tty.state.sx - w,
+            _ => 0,
         };
         (ax, w)
     }

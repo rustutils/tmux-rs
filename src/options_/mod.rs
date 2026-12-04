@@ -66,7 +66,7 @@ pub struct COptions;
 
 impl OptionsExt for COptions {
     type Command = CmdList;
-    type Style = style;
+    type Style = Style;
     type Owner = *mut options;
     type Monitor = crate::hook_monitor::HookMonitor;
 
@@ -129,11 +129,8 @@ impl OptionsExt for COptions {
     }
 
     fn is_valid_style(value: &CStr) -> bool {
-        // SAFETY: sy is a local style and value a valid C string.
-        unsafe {
-            let mut sy: style = zeroed();
-            style_parse(&mut sy, &GRID_DEFAULT_CELL, value.as_ptr().cast()) == 0
-        }
+        let mut sy = Style::DEFAULT;
+        style_parse(&mut sy, &GRID_DEFAULT_CELL, value.to_bytes()).is_ok()
     }
 }
 
@@ -668,36 +665,39 @@ pub unsafe fn options_scope_from_flags(
 
 /// The style in a string option, parsed and cached on the entry. A style
 /// with formats is expanded with `ft` (if given) and parsed each time.
-/// Null if the option is missing, not a string or does not parse.
-pub unsafe fn options_string_to_style(oo: *mut options, name: &str, ft: *mut format_tree) -> *mut style {
+/// None if the option is missing, not a string or does not parse.
+///
+/// # Safety
+///
+/// `oo` must be a valid option tree and `ft` null or a valid format tree.
+pub unsafe fn options_string_to_style(oo: *mut options, name: &str, ft: *mut format_tree) -> Option<Style> {
     unsafe {
         let o = options_get(&mut *oo, name);
         if o.is_null() || !(*o).is_string() {
-            return null_mut();
+            return None;
         }
         if let Some(sy) = (*o).cached_style() {
-            return sy;
+            return Some(*sy);
         }
         let s: CString = (*o).string().map(CStr::to_owned).unwrap_or_default();
         log_debug!("options_string_to_style: {} is '{}'", name, s.to_string_lossy());
 
-        let mut sy: style = zeroed();
-        style_set(&mut sy, &GRID_DEFAULT_CELL);
+        let mut sy = Style::new(&GRID_DEFAULT_CELL);
         // A style without formats can be cached, one with formats must be
         // expanded again each time. As C, the cache is kept even when the
         // style does not parse.
         let cache = !s.to_bytes().windows(2).any(|w| w == b"#{");
 
-        let failed = if !ft.is_null() && !cache {
+        let parsed = if !ft.is_null() && !cache {
             let expanded = format_expand(ft, s.as_ptr().cast());
-            let failed = style_parse(&mut sy, &GRID_DEFAULT_CELL, expanded) != 0;
+            let parsed = style_parse(&mut sy, &GRID_DEFAULT_CELL, CStr::from_ptr(expanded.cast()).to_bytes());
             free_(expanded);
-            failed
+            parsed
         } else {
-            style_parse(&mut sy, &GRID_DEFAULT_CELL, s.as_ptr().cast()) != 0
+            style_parse(&mut sy, &GRID_DEFAULT_CELL, s.to_bytes())
         };
-        let sy = (*o).store_style(sy, cache);
-        if failed { null_mut() } else { sy }
+        let sy = *(*o).store_style(sy, cache);
+        parsed.ok().map(|()| sy)
     }
 }
 

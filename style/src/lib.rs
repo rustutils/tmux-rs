@@ -179,5 +179,17 @@ pub struct StyleRange {
     pub end: u32,
 }
 
+impl StyleRange {
+    /// The text of a user range, without the padding.
+    pub fn text(&self) -> &[u8] {
+        let n = self
+            .string
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(self.string.len());
+        &self.string[..n]
+    }
+}
+
 #[cfg(test)]
 mod tests;

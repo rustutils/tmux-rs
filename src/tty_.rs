@@ -1667,14 +1667,13 @@ pub unsafe fn tty_default_colours(gc: *mut GridCell, wp: *mut window_pane) {
             );
             format_defaults(ft, null_mut(), None, None, NonNull::new(wp));
             tty_window_default_style(&raw mut (*wp).cached_active_gc, wp);
-            style_add(
-                &raw mut (*wp).cached_active_gc,
+            style_add(&mut (*wp).cached_active_gc,
                 oo,
-                c!("window-active-style"),
+                "window-active-style",
                 ft,
             );
             tty_window_default_style(&raw mut (*wp).cached_gc, wp);
-            style_add(&raw mut (*wp).cached_gc, oo, c!("window-style"), ft);
+            style_add(&mut (*wp).cached_gc, oo, "window-style", ft);
             format_free(ft);
         }
 

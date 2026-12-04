@@ -5129,18 +5129,17 @@ pub unsafe fn window_copy_write_line(
         let mut size: usize;
         let hsize = screen_hsize((*data).backing);
 
-        style_apply(&raw mut gc, oo, c!("mode-style"), null_mut());
+        style_apply(&mut gc, oo, "mode-style", null_mut());
         gc.flags |= GridFlag::NOPALETTE;
-        style_apply(&raw mut mgc, oo, c!("copy-mode-match-style"), null_mut());
+        style_apply(&mut mgc, oo, "copy-mode-match-style", null_mut());
         mgc.flags |= GridFlag::NOPALETTE;
-        style_apply(
-            &raw mut cgc,
+        style_apply(&mut cgc,
             oo,
-            c!("copy-mode-current-match-style"),
+            "copy-mode-current-match-style",
             null_mut(),
         );
         cgc.flags |= GridFlag::NOPALETTE;
-        style_apply(&raw mut mkgc, oo, c!("copy-mode-mark-style"), null_mut());
+        style_apply(&mut mkgc, oo, "copy-mode-mark-style", null_mut());
         mkgc.flags |= GridFlag::NOPALETTE;
 
         if py == 0 && (*s).rupper < (*s).rlower && !(*data).hide_position {
@@ -5516,7 +5515,7 @@ pub unsafe fn window_copy_set_selection(
         }
 
         // Set colours and selection.
-        style_apply(&raw mut gc, oo, c!("mode-style"), null_mut());
+        style_apply(&mut gc, oo, "mode-style", null_mut());
         gc.flags |= GridFlag::NOPALETTE;
         screen_set_selection(
             s,

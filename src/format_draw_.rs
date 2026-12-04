@@ -15,106 +15,15 @@
 //! Drawing an expanded format to a screen (format-draw.c).
 //!
 //! The layout is [`tmux_format::draw`]. This adapter parses styles for
-//! it with style.c's parser, gives it the hyperlinks of the target
+//! it with tmux-style's parser and the bridge's link store, gives it the hyperlinks of the target
 //! screen, and writes what it returns with `screen_write`: the fill, the
 //! runs of cells at their columns, and the ranges.
 
-use tmux_format::draw::{self, Align, DefaultType, DrawHost, Drawn, List, RangeType, Style};
+use tmux_format::draw::{self, DrawHost, Drawn};
 
 use crate::screen_write::with_writer;
 
 use crate::*;
-
-/// The style of the crate as C's struct style.
-fn style_to_c(sy: &Style) -> style {
-    style {
-        gc: sy.cell,
-        ignore: i32::from(sy.ignore),
-        fill: sy.fill,
-        align: match sy.align {
-            Align::Default => style_align::STYLE_ALIGN_DEFAULT,
-            Align::Left => style_align::STYLE_ALIGN_LEFT,
-            Align::Centre => style_align::STYLE_ALIGN_CENTRE,
-            Align::Right => style_align::STYLE_ALIGN_RIGHT,
-            Align::AbsoluteCentre => style_align::STYLE_ALIGN_ABSOLUTE_CENTRE,
-        },
-        list: match sy.list {
-            List::Off => style_list::STYLE_LIST_OFF,
-            List::On => style_list::STYLE_LIST_ON,
-            List::Focus => style_list::STYLE_LIST_FOCUS,
-            List::LeftMarker => style_list::STYLE_LIST_LEFT_MARKER,
-            List::RightMarker => style_list::STYLE_LIST_RIGHT_MARKER,
-        },
-        range_type: range_type_to_c(sy.range_type),
-        range_argument: sy.range_argument,
-        range_string: sy.range_string,
-        default_type: match sy.default_type {
-            DefaultType::Base => style_default_type::STYLE_DEFAULT_BASE,
-            DefaultType::Push => style_default_type::STYLE_DEFAULT_PUSH,
-            DefaultType::Pop => style_default_type::STYLE_DEFAULT_POP,
-            DefaultType::Set => style_default_type::STYLE_DEFAULT_SET,
-        },
-        link: sy.link,
-    }
-}
-
-/// C's struct style as the style of the crate.
-pub(crate) fn style_from_c(sy: &style) -> Style {
-    Style {
-        cell: sy.gc,
-        ignore: sy.ignore != 0,
-        fill: sy.fill,
-        align: match sy.align {
-            style_align::STYLE_ALIGN_DEFAULT => Align::Default,
-            style_align::STYLE_ALIGN_LEFT => Align::Left,
-            style_align::STYLE_ALIGN_CENTRE => Align::Centre,
-            style_align::STYLE_ALIGN_RIGHT => Align::Right,
-            style_align::STYLE_ALIGN_ABSOLUTE_CENTRE => Align::AbsoluteCentre,
-        },
-        list: match sy.list {
-            style_list::STYLE_LIST_OFF => List::Off,
-            style_list::STYLE_LIST_ON => List::On,
-            style_list::STYLE_LIST_FOCUS => List::Focus,
-            style_list::STYLE_LIST_LEFT_MARKER => List::LeftMarker,
-            style_list::STYLE_LIST_RIGHT_MARKER => List::RightMarker,
-        },
-        range_type: match sy.range_type {
-            style_range_type::STYLE_RANGE_NONE => RangeType::None,
-            style_range_type::STYLE_RANGE_LEFT => RangeType::Left,
-            style_range_type::STYLE_RANGE_RIGHT => RangeType::Right,
-            style_range_type::STYLE_RANGE_PANE => RangeType::Pane,
-            style_range_type::STYLE_RANGE_WINDOW => RangeType::Window,
-            style_range_type::STYLE_RANGE_SESSION => RangeType::Session,
-            style_range_type::STYLE_RANGE_USER => RangeType::User,
-            style_range_type::STYLE_RANGE_CONTROL => RangeType::Control,
-        },
-        range_argument: sy.range_argument,
-        range_string: sy.range_string,
-        default_type: match sy.default_type {
-            style_default_type::STYLE_DEFAULT_BASE => DefaultType::Base,
-            style_default_type::STYLE_DEFAULT_PUSH => DefaultType::Push,
-            style_default_type::STYLE_DEFAULT_POP => DefaultType::Pop,
-            style_default_type::STYLE_DEFAULT_SET => DefaultType::Set,
-        },
-        link: sy.link,
-    }
-}
-
-/// A range kind of the crate as C's. style.c does not parse control
-/// ranges yet (they wait for `STYLE_RANGE_CONTROL` in src/lib.rs), so the
-/// crate never returns one here.
-fn range_type_to_c(kind: RangeType) -> style_range_type {
-    match kind {
-        RangeType::None => style_range_type::STYLE_RANGE_NONE,
-        RangeType::Left => style_range_type::STYLE_RANGE_LEFT,
-        RangeType::Right => style_range_type::STYLE_RANGE_RIGHT,
-        RangeType::Pane => style_range_type::STYLE_RANGE_PANE,
-        RangeType::Window => style_range_type::STYLE_RANGE_WINDOW,
-        RangeType::Session => style_range_type::STYLE_RANGE_SESSION,
-        RangeType::User => style_range_type::STYLE_RANGE_USER,
-        RangeType::Control => style_range_type::STYLE_RANGE_CONTROL,
-    }
-}
 
 /// The variation-selector-always-wide server option.
 pub(crate) fn variation_selector_always_wide() -> bool {
@@ -132,25 +41,16 @@ struct ScreenHost {
 
 impl DrawHost for ScreenHost {
     fn parse_style(&mut self, sy: &mut Style, base: &GridCell, text: &[u8]) -> bool {
-        // The layout cut the text at the first NUL, so it has none.
-        let Ok(text) = CString::new(text) else {
-            return false;
-        };
-        let mut c = style_to_c(sy);
-        // SAFETY: the style and the base are references and the text a C
-        // string, all valid through the call. style_parse reads the
-        // colour table and the style links store, nothing it could free.
-        if unsafe { style_parse(&raw mut c, base, text.as_ptr().cast()) } != 0 {
+        if style_parse(sy, base, text).is_err() {
             return false;
         }
         if self.logging {
             log_debug!(
                 "format_draw: style '{}' -> '{}'",
-                text.to_string_lossy(),
-                style_tostring(&c)
+                String::from_utf8_lossy(text),
+                style_tostring(sy)
             );
         }
-        *sy = style_from_c(&c);
         true
     }
 
@@ -162,8 +62,7 @@ impl DrawHost for ScreenHost {
         let Some(hl) = self.hyperlinks else {
             return 0;
         };
-        let Some(uri) = crate::global::with_style_links(|links| links.get(link).map(<[u8]>::to_vec))
-        else {
+        let Some(uri) = crate::global::with_style_links(|links| links.get(link).map(<[u8]>::to_vec)) else {
             return 0;
         };
         let Ok(uri) = CString::new(uri) else {
@@ -222,13 +121,7 @@ pub unsafe fn format_draw(
         with_writer(octx, |w| w.drawn(&drawn, available));
 
         if !srs.is_null() {
-            (*srs).extend(drawn.ranges.iter().map(|r| style_range {
-                type_: range_type_to_c(r.kind),
-                argument: r.argument,
-                string: r.string,
-                start: r.start,
-                end: r.end,
-            }));
+            (*srs).extend_from_slice(&drawn.ranges);
         }
     }
 }

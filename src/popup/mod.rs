@@ -148,25 +148,18 @@ pub unsafe fn popup_check_cb(pd: *mut popup_data, px: u32, py: u32, nx: u32, r: 
 /// # Safety
 /// `gc` must be valid, `o` and `ft` valid options and format tree.
 unsafe fn popup_apply_style(
-    gc: *mut GridCell,
+    gc: &mut GridCell,
     o: *mut options,
-    option: &CStr,
+    option: &str,
     ft: *mut format_tree,
     style: Option<&CStr>,
 ) {
     unsafe {
-        *gc = GRID_DEFAULT_CELL;
-        style_apply(gc, o, option.as_ptr().cast(), ft);
+        style_apply(gc, o, option, ft);
         if let Some(style) = style {
-            let mut sytmp = MaybeUninit::<style>::uninit();
-            let sytmp = sytmp.as_mut_ptr();
-            style_set(sytmp, &raw const GRID_DEFAULT_CELL);
-            if style_parse(sytmp, gc, style.as_ptr().cast()) == 0 {
-                (*gc).fg = (*sytmp).gc.fg;
-                (*gc).bg = (*sytmp).gc.bg;
-            }
+            style_take_colours(gc, &GRID_DEFAULT_CELL, style.to_bytes());
         }
-        (*gc).attr = GridAttr::empty();
+        gc.attr = GridAttr::empty();
     }
 }
 
@@ -185,11 +178,10 @@ unsafe fn popup_reapply_styles(pd: *mut popup_data) {
         let o = (*winlink_window((*s).curw_id())).options;
         let ft = format_create_defaults(null_mut(), c, s, (*s).curw_id(), null_mut());
 
-        popup_apply_style(&raw mut (*pd).defaults, o, c"popup-style", ft, (*pd).style.as_deref());
-        popup_apply_style(
-            &raw mut (*pd).border_cell,
+        popup_apply_style(&mut (*pd).defaults, o, "popup-style", ft, (*pd).style.as_deref());
+        popup_apply_style(&mut (*pd).border_cell,
             o,
-            c"popup-border-style",
+            "popup-border-style",
             ft,
             (*pd).border_style.as_deref(),
         );
@@ -537,22 +529,19 @@ pub unsafe fn popup_modify(
             (*pd).title = xstrdup(title).as_ptr();
         }
         // Applied now as C does, and again at the next draw.
-        let apply = |gc: *mut GridCell, style: *const u8| {
-            let mut sytmp = MaybeUninit::<style>::uninit();
-            let sytmp = sytmp.as_mut_ptr();
-            style_set(sytmp, gc);
-            if style_parse(sytmp, gc, style) == 0 {
-                (*gc).fg = (*sytmp).gc.fg;
-                (*gc).bg = (*sytmp).gc.bg;
-            }
+        let apply = |gc: &mut GridCell, style: &CStr| {
+            let start = *gc;
+            style_take_colours(gc, &start, style.to_bytes());
         };
         if !border_style.is_null() {
-            (*pd).border_style = Some(CStr::from_ptr(border_style.cast()).to_owned());
-            apply(&raw mut (*pd).border_cell, border_style);
+            let border_style = CStr::from_ptr(border_style.cast());
+            (*pd).border_style = Some(border_style.to_owned());
+            apply(&mut (*pd).border_cell, border_style);
         }
         if !style.is_null() {
-            (*pd).style = Some(CStr::from_ptr(style.cast()).to_owned());
-            apply(&raw mut (*pd).defaults, style);
+            let style = CStr::from_ptr(style.cast());
+            (*pd).style = Some(style.to_owned());
+            apply(&mut (*pd).defaults, style);
         }
         if lines != box_lines::BOX_LINES_DEFAULT {
             let (sx, sy) = ((*pd).geo.sx, (*pd).geo.sy);
@@ -652,21 +641,10 @@ pub unsafe fn popup_display(
         (*pd).status = 128 + SIGHUP;
 
         (*pd).border_lines = lines;
-        memcpy__(&raw mut (*pd).border_cell, &raw const GRID_DEFAULT_CELL);
-        style_apply(
-            &raw mut (*pd).border_cell,
-            o,
-            c!("popup-border-style"),
-            null_mut(),
-        );
-
+        style_apply(&mut (*pd).border_cell, o, "popup-border-style", null_mut());
         if !border_style.is_null() {
-            let mut sytmp = MaybeUninit::<style>::uninit();
-            style_set(sytmp.as_mut_ptr(), &raw const GRID_DEFAULT_CELL);
-            if style_parse(sytmp.as_mut_ptr(), &raw mut (*pd).border_cell, border_style) == 0 {
-                (*pd).border_cell.fg = (*sytmp.as_ptr()).gc.fg;
-                (*pd).border_cell.bg = (*sytmp.as_ptr()).gc.bg;
-            }
+            let text = CStr::from_ptr(border_style.cast()).to_bytes();
+            style_take_colours(&mut (*pd).border_cell, &GRID_DEFAULT_CELL, text);
         }
         (*pd).border_cell.attr = GridAttr::empty();
 
@@ -677,20 +655,10 @@ pub unsafe fn popup_display(
         std::ptr::write(&raw mut (*pd).palette, colour_palette_init());
         colour_palette_from_option(Some(&mut (*pd).palette), GLOBAL_W_OPTIONS);
 
-        memcpy__(&raw mut (*pd).defaults, &raw const GRID_DEFAULT_CELL);
-        style_apply(
-            &raw mut (*pd).defaults,
-            o,
-            c!("popup-style").cast(),
-            null_mut(),
-        );
+        style_apply(&mut (*pd).defaults, o, "popup-style", null_mut());
         if !style.is_null() {
-            let mut sytmp = MaybeUninit::<style>::uninit();
-            style_set(sytmp.as_mut_ptr(), &raw const GRID_DEFAULT_CELL);
-            if style_parse(sytmp.as_mut_ptr(), &raw mut (*pd).defaults, style) == 0 {
-                (*pd).defaults.fg = (*sytmp.as_ptr()).gc.fg;
-                (*pd).defaults.bg = (*sytmp.as_ptr()).gc.bg;
-            }
+            let text = CStr::from_ptr(style.cast()).to_bytes();
+            style_take_colours(&mut (*pd).defaults, &GRID_DEFAULT_CELL, text);
         }
         (*pd).defaults.attr = GridAttr::empty();
 

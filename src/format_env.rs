@@ -277,15 +277,15 @@ impl Host for ServerHost {
 
     fn fuzzy_match(&self, pattern: &[u8], text: &[u8], width: u32) -> Option<Vec<bool>> {
         // Each style directive is parsed on top of the last, as C does.
-        // SAFETY: all zeroes is a valid style, style_set then fills it.
-        let mut sy: style = unsafe { std::mem::zeroed() };
-        // SAFETY: `sy` and the default cell are valid.
-        unsafe { style_set(&raw mut sy, &raw const GRID_DEFAULT_CELL) };
+        // A directive with a NUL in it does not parse, as C's text
+        // cannot hold one.
+        let mut sy = Style::new(&GRID_DEFAULT_CELL);
         let parse_style = |inner: &[u8]| {
-            let inner = CString::new(inner).ok()?;
-            // SAFETY: `sy` is a valid style and `inner` a C string.
-            let ok = unsafe { style_parse(&raw mut sy, &raw const GRID_DEFAULT_CELL, inner.as_ptr().cast()) } == 0;
-            ok.then_some(sy.align)
+            if inner.contains(&0) {
+                return None;
+            }
+            style_parse(&mut sy, &GRID_DEFAULT_CELL, inner).ok()?;
+            Some(sy.align)
         };
         let m = crate::fuzzy::fuzzy_match(pattern, text, width, parse_style)?;
         Some((0..width).map(|i| m.columns.bit_test(i)).collect())

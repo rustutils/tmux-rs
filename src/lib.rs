@@ -793,87 +793,10 @@ pub use tmux_grid::{
     GridStringFlags, Hyperlink, HyperlinkLookup, WHITESPACE, grid_cells_equal,
     grid_cells_look_equal,
 };
+pub use tmux_style::{Align, DefaultType, List, RangeType, Style, StyleError, StyleRange};
 
-/// Style alignment.
-#[repr(i32)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-enum style_align {
-    STYLE_ALIGN_DEFAULT,
-    STYLE_ALIGN_LEFT,
-    STYLE_ALIGN_CENTRE,
-    STYLE_ALIGN_RIGHT,
-    STYLE_ALIGN_ABSOLUTE_CENTRE,
-}
-
-/// Style list.
-#[repr(i32)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-enum style_list {
-    STYLE_LIST_OFF,
-    STYLE_LIST_ON,
-    STYLE_LIST_FOCUS,
-    STYLE_LIST_LEFT_MARKER,
-    STYLE_LIST_RIGHT_MARKER,
-}
-
-/// Style range.
-#[repr(i32)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-enum style_range_type {
-    STYLE_RANGE_NONE,
-    STYLE_RANGE_LEFT,
-    STYLE_RANGE_RIGHT,
-    STYLE_RANGE_PANE,
-    STYLE_RANGE_WINDOW,
-    STYLE_RANGE_SESSION,
-    STYLE_RANGE_USER,
-    /// `range=control|N` (3.8), N from 0 to 9 in the argument.
-    STYLE_RANGE_CONTROL,
-}
-
-#[derive(Copy, Clone)]
-struct style_range {
-    type_: style_range_type,
-    argument: u32,
-    string: [u8; 16],
-    start: u32,
-    /// not included
-    end: u32,
-}
-type style_ranges = Vec<style_range>;
-
-/// Style default.
-#[repr(i32)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-enum style_default_type {
-    STYLE_DEFAULT_BASE,
-    STYLE_DEFAULT_PUSH,
-    STYLE_DEFAULT_POP,
-    /// `set-default`: replaces the default colours and attributes (3.8).
-    STYLE_DEFAULT_SET,
-}
-
-/// Style option.
-
-#[derive(Copy, Clone)]
-pub struct style {
-    gc: GridCell,
-    ignore: i32,
-
-    fill: i32,
-    align: style_align,
-    list: style_list,
-
-    range_type: style_range_type,
-    range_argument: u32,
-    range_string: [u8; 16],
-
-    default_type: style_default_type,
-
-    /// The hyperlink of `link=`, a number in the style links store
-    /// (global.rs), 0 for none.
-    link: u32,
-}
+/// The ranges of a drawn status line or pane status line.
+type style_ranges = Vec<StyleRange>;
 
 #[cfg(feature = "sixel")]
 struct image {

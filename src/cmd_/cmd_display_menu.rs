@@ -133,11 +133,11 @@ unsafe fn cmd_display_menu_get_position(
                 line = line_;
                 let ranges = &mut (*tc).status.entries[line as usize].ranges;
                 for sr_ in ranges.iter_mut() {
-                    if sr_.type_ != style_range_type::STYLE_RANGE_WINDOW {
+                    if sr_.kind != RangeType::Window {
                         continue;
                     }
                     if sr_.argument == winlink_of(wl).idx as u32 {
-                        sr = sr_ as *mut style_range;
+                        sr = sr_ as *mut StyleRange;
                         break;
                     }
                 }
@@ -383,7 +383,7 @@ unsafe fn cmd_display_menu_get_menu_pos(
                 (*tc).status.entries[line]
                     .ranges
                     .iter()
-                    .find(|sr| sr.type_ == style_range_type::STYLE_RANGE_WINDOW && Some(sr.argument) == idx)
+                    .find(|sr| sr.kind == RangeType::Window && Some(sr.argument) == idx)
                     .map(|sr| sr.start)
             });
             if let Some(start) = start {

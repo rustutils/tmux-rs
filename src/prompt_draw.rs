@@ -105,9 +105,9 @@ pub unsafe fn prompt_look(s: *mut session) -> PromptLook {
         let oo = if s.is_null() { GLOBAL_S_OPTIONS } else { (*s).options };
         let bytes = |name: &str| CStr::from_ptr(options_get_string_(oo, name).cast()).to_bytes().to_vec();
         let mut style: GridCell = GRID_DEFAULT_CELL;
-        style_apply(&raw mut style, oo, c!("message-style"), null_mut());
+        style_apply(&mut style, oo, "message-style", null_mut());
         let mut command_style: GridCell = GRID_DEFAULT_CELL;
-        style_apply(&raw mut command_style, oo, c!("message-command-style"), null_mut());
+        style_apply(&mut command_style, oo, "message-command-style", null_mut());
         // 3.8 applies the colours as styles, so an empty or default
         // colour leaves the cursor colour alone (-1).
         let colour = |name: &str| {
@@ -220,7 +220,7 @@ unsafe fn prompt_expand_bytes(ft: *mut format_tree, s: &[u8]) -> Vec<u8> {
 /// `prompt_format_tree`, `prompt_expand1` and `prompt_effective_style`).
 struct Expanded {
     label: String,
-    style: style,
+    style: Style,
 }
 
 /// Expands the prompt's message and message-format, and its style, with
@@ -249,13 +249,11 @@ unsafe fn prompt_expand(pr: *const Prompt, fs: *mut cmd_find_state) -> Expanded 
         format_add!(ft, "prompt_type", "{ty}");
         format_add!(ft, "command_prompt", "{}", if command_mode { "1" } else { "0" });
 
-        let mut sy: style = STYLE_DEFAULT;
-        style_set(&raw mut sy, &raw const gc);
+        let mut sy = Style::new(&gc);
         if !style_str.is_empty() {
             let expanded = prompt_expand_bytes(ft, &style_str);
-            let expanded = CString::new(expanded).unwrap_or_default();
-            if style_parse(&raw mut sy, &raw const GRID_DEFAULT_CELL, expanded.as_ptr().cast()) != 0 {
-                style_set(&raw mut sy, &raw const gc);
+            if style_parse(&mut sy, &GRID_DEFAULT_CELL, &expanded).is_err() {
+                sy = Style::new(&gc);
             }
         }
 
@@ -272,10 +270,10 @@ unsafe fn prompt_expand(pr: *const Prompt, fs: *mut cmd_find_state) -> Expanded 
 }
 
 /// How the message style aligns the prompt.
-fn prompt_align(sy: &style) -> Align {
+fn prompt_align(sy: &Style) -> Align {
     match sy.align {
-        style_align::STYLE_ALIGN_CENTRE | style_align::STYLE_ALIGN_ABSOLUTE_CENTRE => Align::Centre,
-        style_align::STYLE_ALIGN_RIGHT => Align::Right,
+        tmux_style::Align::Centre | tmux_style::Align::AbsoluteCentre => Align::Centre,
+        tmux_style::Align::Right => Align::Right,
         _ => Align::Left,
     }
 }
@@ -324,7 +322,7 @@ pub unsafe fn prompt_draw(
         let pl = (*pr).layout(ax, aw, label_width, prompt_align(&e.style));
         let input = (*pr).input_cells(&pl);
         let completions = (*pr).completion_cells(&pl);
-        let mut gc = e.style.gc;
+        let mut gc = e.style.cell;
 
         screen_write_cursormove(ctx, ax as i32, py as i32, 0);
         if e.style.fill != 8 {
@@ -342,7 +340,7 @@ pub unsafe fn prompt_draw(
                 screen_write_cell(ctx, &raw const gc);
             }
             if let Some(cells) = completions {
-                let mut cgc = e.style.gc;
+                let mut cgc = e.style.cell;
                 cgc.attr |= GridAttr::GRID_ATTR_UNDERSCORE;
                 screen_write_cursormove(ctx, pl.cursor_x as i32, py as i32, 0);
                 for ud in cells {
