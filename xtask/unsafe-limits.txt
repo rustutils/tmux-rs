@@ -67,14 +67,12 @@
 4 src/cmd_/cmd_select_pane.rs
 2 src/cmd_/cmd_select_window.rs
 6 src/cmd_/cmd_send_keys.rs
-10 src/cmd_/cmd_set_option.rs
-8 src/cmd_/cmd_show_options.rs
 2 src/cmd_/cmd_split_window.rs
 2 src/cmd_/cmd_swap_pane.rs
 2 src/cmd_/cmd_swap_window.rs
 2 src/cmd_/cmd_switch_client.rs
 63 src/cmd_/mod.rs
-63 src/cmd_/run.rs
+78 src/cmd_/run.rs
 128 src/cmd_parse.rs
 4 src/colour.rs
 2 src/compat/getopt.rs
@@ -108,7 +106,7 @@
 6 src/monitor/mod.rs
 11 src/names.rs
 4 src/options_/changes.rs
-91 src/options_/mod.rs
+87 src/options_/mod.rs
 13 src/osdep.rs
 19 src/overlay.rs
 26 src/pane_prompt.rs

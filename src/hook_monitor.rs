@@ -44,31 +44,21 @@ use crate::options_::*;
 use crate::*;
 
 /// The tree a hook option is in, by IDs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HookTree {
-    Server,
-    GlobalSession,
-    GlobalWindow,
-    Session(SessionId),
-    Window(WindowId),
-    Pane(PaneId),
-}
+pub type HookTree = crate::cmd_::options_access::OptionTree;
 
-impl HookTree {
-    /// The tree, or null if its entity is gone.
-    ///
-    /// # Safety
-    /// The registries must hold valid entities.
-    unsafe fn options(self) -> *mut options {
-        unsafe {
-            match self {
-                Self::Server => GLOBAL_OPTIONS,
-                Self::GlobalSession => GLOBAL_S_OPTIONS,
-                Self::GlobalWindow => GLOBAL_W_OPTIONS,
-                Self::Session(id) => session_from_id(id).map_or(null_mut(), |s| (*s).options),
-                Self::Window(id) => window_from_id(id).map_or(null_mut(), |w| (*w).options),
-                Self::Pane(id) => pane_from_id(id).map_or(null_mut(), |wp| (*wp).options),
-            }
+/// The tree, or null if its entity is gone.
+///
+/// # Safety
+/// The registries must hold valid entities.
+pub unsafe fn option_tree_ptr(tree: HookTree) -> *mut options {
+    unsafe {
+        match tree {
+            HookTree::Server => GLOBAL_OPTIONS,
+            HookTree::GlobalSession => GLOBAL_S_OPTIONS,
+            HookTree::GlobalWindow => GLOBAL_W_OPTIONS,
+            HookTree::Session(id) => session_from_id(id).map_or(null_mut(), |s| (*s).options),
+            HookTree::Window(id) => window_from_id(id).map_or(null_mut(), |w| (*w).options),
+            HookTree::Pane(id) => pane_from_id(id).map_or(null_mut(), |wp| (*wp).options),
         }
     }
 }
@@ -104,7 +94,7 @@ impl Drop for HookMonitor {
 unsafe fn hooks_monitor_entry(id: u32) -> Option<*mut options_entry> {
     unsafe {
         let (tree, name) = MONITORS.with_borrow(|m| m.get(&id).cloned())?;
-        let oo = tree.options();
+        let oo = option_tree_ptr(tree);
         if oo.is_null() {
             return None;
         }
@@ -222,7 +212,7 @@ pub unsafe fn hooks_monitor_event(id: u32, name: &str, payload: &Payload) {
         let Some(tree) = MONITORS.with_borrow(|m| m.get(&id).map(|(tree, _)| *tree)) else {
             return;
         };
-        let oo = tree.options();
+        let oo = option_tree_ptr(tree);
         if oo.is_null() {
             return;
         }

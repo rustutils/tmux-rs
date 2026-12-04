@@ -11,11 +11,23 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::cmd_::context::CmdArgs;
-use crate::*;
-use crate::hook_monitor::{HookTree, hooks_monitor_add, hooks_monitor_remove};
+//! set-option, set-window-option and set-hook, converted to run in a
+//! [`CmdCtx`]. They change option trees through
+//! [`ctx.options()`](super::options_access), at once and in C's order of
+//! checks, and leave what a change sets off (pushing it, hooks, events,
+//! monitors) as effects.
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdArgs, CmdCtx, CmdEffect, CmdFlow, CmdResult};
+use crate::cmd_::options_access::{OptionTree, scope_from_name};
 use crate::monitor::{MonitorFlags, monitor_parse};
-use crate::options_::*;
+use crate::options_::options_match;
+use crate::options_::store::{MatchError, OPTIONS_TABLE_WINDOW};
+use crate::{
+    CmdExec, args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type,
+    cmd_flag,
+};
 
 pub static CMD_SET_OPTION_ENTRY: cmd_entry = cmd_entry {
     name: "set-option",
@@ -31,7 +43,7 @@ pub static CMD_SET_OPTION_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Old(cmd_set_option_exec),
+    exec: CmdExec::Ctx(cmd_set_option_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -49,7 +61,7 @@ pub static CMD_SET_WINDOW_OPTION_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Old(cmd_set_option_exec),
+    exec: CmdExec::Ctx(cmd_set_window_option_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -67,7 +79,7 @@ pub static CMD_SET_HOOK_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Old(cmd_set_option_exec),
+    exec: CmdExec::Ctx(cmd_set_hook_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -83,279 +95,480 @@ fn cmd_set_option_args_parse(args: CmdArgs<'_>, idx: u32) -> args_parse_type {
     }
 }
 
-/// set-hook -B: adds a monitor to hook `@name`, or removes it with -u.
-/// An argument sets the hook's command, as set-option would.
-///
-/// # Safety
-/// `self_` and `item` must be valid.
-unsafe fn cmd_set_hook_monitor_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let target = cmdq_get_target(item);
-        let error = |message: String| {
-            cmdq_error!(item, "{}", message);
-            cmd_retval::CMD_RETURN_ERROR
-        };
-        if args_count(args) > 1 {
-            return error("too many arguments".into());
-        }
+/// Errors of the set commands, with C's messages.
+#[derive(Debug, thiserror::Error)]
+pub enum SetOptionError {
+    #[error("missing argument")]
+    MissingArgument,
+    #[error("too many arguments")]
+    TooManyArguments,
+    #[error("invalid subscription: {0}")]
+    InvalidSubscription(String),
+    #[error("monitor hook name must start with @")]
+    MonitorName,
+    #[error("event name must start with @")]
+    EventName,
+    #[error("ambiguous option: {0}")]
+    Ambiguous(String),
+    #[error("invalid option: {0}")]
+    Invalid(String),
+    #[error("not an array: {0}")]
+    NotAnArray(String),
+    #[error("already set: {0}")]
+    AlreadySet(String),
+    #[error("empty value")]
+    EmptyValue,
+    /// No tree for the flags and target, an unknown option, or a value
+    /// the store refused, with its message.
+    #[error("{0}")]
+    Other(String),
+}
 
-        let value = cstr_to_string_lossy(args_get_(args, 'B'));
-        let parsed = monitor_parse(&value);
-        let name = match (&parsed, args_has(args, 'u')) {
-            (Some((name, _, _)), _) => name.clone(),
-            // With -u a value that does not parse is a name.
-            (None, true) => value.clone(),
-            (None, false) => return error(format!("invalid subscription: {value}")),
-        };
-        if !name.starts_with('@') {
-            return error("monitor hook name must start with @".into());
-        }
+/// Which of the three commands runs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Set {
+    Option,
+    WindowOption,
+    Hook,
+}
 
-        let mut oo: *mut options = null_mut();
-        let scope = match options_scope_from_name(args, 0, &name, target, &raw mut oo) {
-            Ok(scope) => scope,
-            Err(cause) => return error(cause),
-        };
+fn cmd_set_option_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    set(ctx, Set::Option)
+}
 
-        if args_has(args, 'u') {
-            hooks_monitor_remove(oo, &name);
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-        let Some((_, what, format)) = parsed else {
-            unreachable!("checked above");
-        };
+fn cmd_set_window_option_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    set(ctx, Set::WindowOption)
+}
 
-        if args_count(args) != 0 {
-            let mut value = CStr::from_ptr(args_string(args, 0).cast()).to_bytes().to_vec();
-            if args_has(args, 'F') {
-                let expanded = format_single_from_target(item, args_string(args, 0));
-                value = CStr::from_ptr(expanded.cast()).to_bytes().to_vec();
-                free_(expanded);
-            }
-            let o = options_get_only(oo, &name);
-            if !args_has(args, 'o') || o.is_null() {
-                if args_has(args, 'a') && !o.is_null() {
-                    let old = CStr::from_ptr(options_get_string_(oo, &name).cast());
-                    value = [old.to_bytes(), &value].concat();
-                }
-                options_set_string_bytes(oo, &name, &value, false);
-                options_push_changes(&name);
-            }
-        }
-
-        let global = oo == GLOBAL_OPTIONS || oo == GLOBAL_S_OPTIONS || oo == GLOBAL_W_OPTIONS;
-        let tree = if oo == GLOBAL_OPTIONS {
-            HookTree::Server
-        } else if oo == GLOBAL_S_OPTIONS {
-            HookTree::GlobalSession
-        } else if oo == GLOBAL_W_OPTIONS {
-            HookTree::GlobalWindow
-        } else if scope == OPTIONS_TABLE_PANE {
-            HookTree::Pane((*target).wp.expect("pane scope has a pane"))
-        } else if scope == OPTIONS_TABLE_WINDOW {
-            HookTree::Window(WindowId((*winlink_window((*target).wl)).id))
-        } else {
-            HookTree::Session((*target).s.expect("session scope has a session"))
-        };
-        let session = if global { None } else { (*target).s };
-        let flags = MonitorFlags {
-            initial: false,
-            only_true: args_has(args, 'T'),
-        };
-        hooks_monitor_add(oo, tree, &name, what, &format, flags, session);
-        cmd_retval::CMD_RETURN_NORMAL
+fn cmd_set_hook_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    if args.has('E') {
+        return fire_event(ctx);
     }
+    if args.has('B') {
+        return set_monitor(ctx);
+    }
+    set(ctx, Set::Hook)
 }
 
 /// set-hook -E: fires a user event, whose name starts with `@`, with the
 /// command's target as payload.
-///
-/// # Safety
-/// `self_` and `item` must be valid.
-unsafe fn cmd_set_hook_event_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        if args_count(args) == 0 {
-            cmdq_error!(item, "missing argument");
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
-        if args_count(args) != 1 {
-            cmdq_error!(item, "too many arguments");
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
-        let argument = format_single_from_target(item, args_string(args, 0));
-        let name = cstr_to_string_lossy(argument);
-        free_(argument);
-        if !name.starts_with('@') {
-            cmdq_error!(item, "event name must start with @");
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
+fn fire_event(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    let Some(argument) = args.string(0) else {
+        return Err(SetOptionError::MissingArgument.into());
+    };
+    if args.count() != 1 {
+        return Err(SetOptionError::TooManyArguments.into());
+    }
+    let name = String::from_utf8_lossy(&ctx.expand_target(argument)).into_owned();
+    if !name.starts_with('@') {
+        return Err(SetOptionError::EventName.into());
+    }
+    ctx.fire_event(&name);
+    Ok(CmdFlow::Done)
+}
 
-        let target = cmdq_get_target(item);
-        let mut payload = crate::events::Payload::new();
-        payload.set_target(crate::events::payload_target(target));
-        crate::events::payload_add_find_state(&mut payload, cmdq_get_client(item), target);
-        crate::events::events_fire(&name, payload, null_mut());
-        cmd_retval::CMD_RETURN_NORMAL
+/// set-hook -B: adds a monitor to hook `@name`, or removes it with -u.
+/// An argument sets the hook's command, as set-option would.
+fn set_monitor(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    if args.count() > 1 {
+        return Err(SetOptionError::TooManyArguments.into());
+    }
+    let value = String::from_utf8_lossy(args.get('B').unwrap_or_default()).into_owned();
+    let parsed = monitor_parse(&value);
+    let name = match (&parsed, args.has('u')) {
+        (Some((name, _, _)), _) => name.clone(),
+        // With -u a value that does not parse is a name.
+        (None, true) => value.clone(),
+        (None, false) => return Err(SetOptionError::InvalidSubscription(value).into()),
+    };
+    if !name.starts_with('@') {
+        return Err(SetOptionError::MonitorName.into());
+    }
+    let tree = scope_from_name(ctx, false, &name).map_err(SetOptionError::Other)?.1;
+
+    if args.has('u') {
+        ctx.change_hook_monitor(CmdEffect::RemoveHookMonitor { tree, name });
+        return Ok(CmdFlow::Done);
+    }
+    let Some((_, target, format)) = parsed else {
+        unreachable!("checked above");
+    };
+
+    if let Some(value) = args.string(0) {
+        let value = if args.has('F') { ctx.expand_target(value) } else { value.to_vec() };
+        let set = ctx.options().get_only(tree, &name).is_some();
+        if !args.has('o') || !set {
+            ctx.options().set_user(tree, &name, &value, args.has('a') && set);
+            ctx.push_option_changes(&name);
+        }
+    }
+
+    let session = match tree {
+        OptionTree::Server | OptionTree::GlobalSession | OptionTree::GlobalWindow => None,
+        _ => ctx.target_session().map(|s| s.id),
+    };
+    ctx.change_hook_monitor(CmdEffect::AddHookMonitor {
+        tree,
+        name,
+        target,
+        format,
+        flags: MonitorFlags {
+            initial: false,
+            only_true: args.has('T'),
+        },
+        session,
+    });
+    Ok(CmdFlow::Done)
+}
+
+/// set-option, set-window-option and set-hook without -E and -B: sets,
+/// appends to or unsets an option, or with set-hook -R runs a hook now.
+fn set(ctx: &mut CmdCtx<'_>, which: Set) -> CmdResult {
+    let args = ctx.args();
+    let Some(argument) = args.string(0) else {
+        return Err(SetOptionError::MissingArgument.into());
+    };
+    let argument = String::from_utf8_lossy(&ctx.expand_target(argument)).into_owned();
+
+    // If set-hook -R, fire the hook straight away.
+    if which == Set::Hook && args.has('R') {
+        ctx.run_hook(&argument);
+        return Ok(CmdFlow::Done);
+    }
+
+    match change(ctx, which, &argument) {
+        Ok(()) | Err(None) => Ok(CmdFlow::Done),
+        Err(Some(error)) => Err(error.into()),
     }
 }
 
-/// set-option, set-window-option and set-hook.
-pub unsafe fn cmd_set_option_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let hook = std::ptr::eq(cmd_get_entry(self_), &CMD_SET_HOOK_ENTRY);
-        if hook && args_has(args, 'E') {
-            return cmd_set_hook_event_exec(self_, item);
-        }
-        if hook && args_has(args, 'B') {
-            return cmd_set_hook_monitor_exec(self_, item);
-        }
-        if args_count(args) == 0 {
-            cmdq_error!(item, "missing argument");
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
+/// The value argument, expanded with -F.
+fn value(ctx: &mut CmdCtx<'_>, args: CmdArgs<'_>) -> Option<Vec<u8>> {
+    let value = args.string(1)?;
+    Some(if args.has('F') { ctx.expand_target(value) } else { value.to_vec() })
+}
 
-        // Expand argument.
-        let expanded = format_single_from_target(item, args_string(args, 0));
-        let argument = cstr_to_string_lossy(expanded);
-        free_(expanded);
+/// Changes option `argument` (`name` or `name[key]`). The error is None
+/// to stop quietly (-q, or -u on an option that is not set). Options are
+/// pushed only after a change.
+fn change(ctx: &mut CmdCtx<'_>, which: Set, argument: &str) -> Result<(), Option<SetOptionError>> {
+    let args = ctx.args();
+    let append = args.has('a');
+    let quietly = |error: SetOptionError| if args.has('q') { None } else { Some(error) };
 
-        // If set-hook -R, fire the hook straight away.
-        if hook && args_has(args, 'R') {
-            hooks_run(item, &argument);
-            return cmd_retval::CMD_RETURN_NORMAL;
+    // Parse option name and array key.
+    let (name, key) = options_match(argument).map_err(|e| {
+        quietly(match e {
+            MatchError::Ambiguous => SetOptionError::Ambiguous(argument.to_string()),
+            MatchError::Invalid => SetOptionError::Invalid(argument.to_string()),
+        })
+    })?;
+    let value = value(ctx, args);
+
+    // Get the scope and table for the option.
+    let (scope, tree) = scope_from_name(ctx, which == Set::WindowOption, &name)
+        .map_err(|cause| quietly(SetOptionError::Other(cause)))?;
+    let o = ctx.options().get_only(tree, &name);
+    let parent = ctx.options().get(tree, &name);
+    let parent_array = parent.as_ref().is_some_and(|p| p.array);
+
+    // Check that array options and keys match up.
+    if key.is_some() && (name.starts_with('@') || !parent_array) {
+        return Err(Some(SetOptionError::NotAnArray(argument.to_string())));
+    }
+
+    // With -o, check this option is not already set.
+    if !args.has('u') && args.has('o') {
+        let already = match (&o, &key) {
+            (None, _) => false,
+            (Some(_), None) => true,
+            (Some(o), Some(key)) => o.has_item(key),
+        };
+        if already {
+            return Err(quietly(SetOptionError::AlreadySet(argument.to_string())));
         }
+    }
 
-        match cmd_set_option_change(self_, item, &argument) {
-            Ok(()) => cmd_retval::CMD_RETURN_NORMAL,
-            Err(None) => cmd_retval::CMD_RETURN_NORMAL,
-            Err(Some(cause)) => {
-                cmdq_error!(item, "{}", cause);
-                cmd_retval::CMD_RETURN_ERROR
+    let failed = |cause: String| Some(SetOptionError::Other(cause));
+    // Change the option.
+    if args.has('U') && scope == OPTIONS_TABLE_WINDOW {
+        let panes = ctx.target_window().map(|w| ctx.window_panes(w)).unwrap_or_default();
+        for pane in panes {
+            let tree = OptionTree::Pane(pane);
+            if ctx.options().get_only(tree, &name).is_some() {
+                ctx.options().remove_or_default(tree, &name, key.as_ref()).map_err(failed)?;
             }
         }
     }
-}
-
-/// The value argument, expanded with -F, as bytes.
-unsafe fn cmd_set_option_value(args: *mut args, item: *mut cmdq_item) -> Option<Vec<u8>> {
-    unsafe {
-        if args_count(args) < 2 {
-            return None;
+    if args.has('u') || args.has('U') {
+        if o.is_none() {
+            return Err(None);
         }
-        let value = args_string(args, 1);
-        if !args_has(args, 'F') {
-            return Some(CStr::from_ptr(value.cast()).to_bytes().to_vec());
+        ctx.options().remove_or_default(tree, &name, key.as_ref()).map_err(failed)?;
+    } else if name.starts_with('@') {
+        let Some(value) = value else {
+            return Err(Some(SetOptionError::EmptyValue));
+        };
+        ctx.options().set_user(tree, &name, &value, append);
+        if which == Set::Hook {
+            ctx.add_hook_event(&name);
         }
-        let expanded = format_single_from_target(item, value);
-        let bytes = CStr::from_ptr(expanded.cast()).to_bytes().to_vec();
-        free_(expanded);
-        Some(bytes)
+    } else if key.is_none() && !parent_array {
+        ctx.options()
+            .set_from_string(tree, &name, value.as_deref(), append)
+            .map_err(failed)?;
+    } else {
+        let Some(value) = value else {
+            return Err(Some(SetOptionError::EmptyValue));
+        };
+        match &key {
+            None => ctx.options().array_assign(tree, &name, &value, !append).map_err(failed)?,
+            Some(key) => ctx.options().array_set(tree, &name, key, &value, append).map_err(failed)?,
+        }
     }
+
+    ctx.push_option_changes(&name);
+    Ok(())
 }
 
-/// Changes option `argument` (`name` or `name[key]`). Errors are the
-/// message to print, or None to stop quietly (-q, or -u on an option
-/// that is not set). Options are pushed only after a change.
-unsafe fn cmd_set_option_change(
-    self_: *mut cmd,
-    item: *mut cmdq_item,
-    argument: &str,
-) -> Result<(), Option<String>> {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let append = args_has(args, 'a');
-        let quiet = args_has(args, 'q');
-        let target = cmdq_get_target(item);
-        let window = std::ptr::eq(cmd_get_entry(self_), &CMD_SET_WINDOW_OPTION_ENTRY) as i32;
-        let quietly = |cause: String| if quiet { None } else { Some(cause) };
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::cmd_::options_access::{OptionView, TestOptions};
+    use crate::cmd_::context::SessionInfo;
+    use crate::options_::store::ArrayKey;
+    use crate::{PaneId, SessionId, WindowId};
+    use std::rc::Rc;
 
-        // Parse option name and array key.
-        let (name, key) = options_match(argument).map_err(|e| {
-            quietly(match e {
-                MatchError::Ambiguous => format!("ambiguous option: {argument}"),
-                MatchError::Invalid => format!("invalid option: {argument}"),
+    const S: OptionTree = OptionTree::Session(SessionId(1));
+    const G: OptionTree = OptionTree::GlobalSession;
+
+    fn view(name: &str, value: &str) -> OptionView {
+        OptionView {
+            name: name.into(),
+            user: name.starts_with('@'),
+            string: true,
+            value: value.as_bytes().to_vec(),
+            ..OptionView::default()
+        }
+    }
+
+    fn array(name: &str, items: &[(u32, &str)]) -> OptionView {
+        OptionView {
+            name: name.into(),
+            array: true,
+            items: items
+                .iter()
+                .map(|(k, v)| (ArrayKey::Number(*k), v.as_bytes().to_vec()))
+                .collect(),
+            ..OptionView::default()
+        }
+    }
+
+    /// Runs `exec` with a target session and window, and hands the
+    /// result, the trees and the effects to `check`.
+    fn run(
+        exec: fn(&mut CmdCtx<'_>) -> CmdResult,
+        flags: &[(char, Option<&str>)],
+        values: &[&str],
+        options: TestOptions,
+        check: impl FnOnce(Result<(), String>, &mut CmdCtx<'_>, Vec<CmdEffect>),
+    ) {
+        let a = args(flags, values);
+        let mut p = parts();
+        p.target_session = Some(SessionInfo {
+            id: SessionId(1),
+            environ: Rc::default(),
+        });
+        p.target_window = Some(WindowId(2));
+        let host = TestHost {
+            plain: true,
+            options,
+            ..TestHost::default()
+        };
+        let mut c = ctx_with(&a, p, host);
+        let result = exec(&mut c).map(drop).map_err(|e| e.to_string());
+        let effects = c.take_effects();
+        check(result, &mut c, effects);
+    }
+
+    fn pushed(effects: &[CmdEffect]) -> Vec<&str> {
+        effects
+            .iter()
+            .filter_map(|e| match e {
+                CmdEffect::PushOptionChanges(name) => Some(name.as_str()),
+                _ => None,
             })
-        })?;
-        let value = cmd_set_option_value(args, item);
+            .collect()
+    }
 
-        // Get the scope and table for the option.
-        let mut oo: *mut options = null_mut();
-        let scope = options_scope_from_name(args, window, &name, target, &raw mut oo)
-            .map_err(quietly)?;
-        let mut o = options_get_only(oo, &name);
-        let parent = options_get(&mut *oo, &name);
+    #[test]
+    fn sets_user_options_in_the_tree_of_the_flags() {
+        run(cmd_set_option_exec, &[], &["@u", "v"], TestOptions::default(), |r, c, e| {
+            assert_eq!(r, Ok(()));
+            assert_eq!(c.options().get_only(S, "@u").unwrap().value, b"v");
+            assert_eq!(pushed(&e), ["@u"]);
+        });
+        let options = TestOptions::default().with(G, view("@u", "a"));
+        run(cmd_set_option_exec, &[('g', None), ('a', None)], &["@u", "b"], options, |r, c, _| {
+            assert_eq!(r, Ok(()));
+            assert_eq!(c.options().get_only(G, "@u").unwrap().value, b"ab");
+        });
+        run(cmd_set_option_exec, &[('g', None)], &["@u"], TestOptions::default(), |r, _, e| {
+            assert_eq!(r.unwrap_err(), "empty value");
+            assert!(pushed(&e).is_empty());
+        });
+    }
 
-        // Check that array options and keys match up.
-        if key.is_some() && (name.starts_with('@') || parent.is_null() || !options_is_array(parent))
-        {
-            return Err(Some(format!("not an array: {argument}")));
-        }
+    #[test]
+    fn checks_before_it_changes() {
+        let options = || TestOptions::default().with(G, view("@u", "a"));
+        run(cmd_set_option_exec, &[('g', None), ('o', None)], &["@u", "b"], options(), |r, c, e| {
+            assert_eq!(r.unwrap_err(), "already set: @u");
+            assert_eq!(c.options().get_only(G, "@u").unwrap().value, b"a");
+            assert!(e.is_empty());
+        });
+        // -q stops quietly and the command succeeds.
+        let flags = [('g', None), ('o', None), ('q', None)];
+        run(cmd_set_option_exec, &flags, &["@u", "b"], options(), |r, _, e| {
+            assert_eq!(r, Ok(()));
+            assert!(e.is_empty());
+        });
+        run(cmd_set_option_exec, &[], &["@u[1]", "b"], options(), |r, _, _| {
+            assert_eq!(r.unwrap_err(), "not an array: @u[1]");
+        });
+        run(cmd_set_option_exec, &[('g', None)], &["status-left[1]", "x"], options(), |r, _, _| {
+            assert_eq!(r.unwrap_err(), "not an array: status-left[1]");
+        });
+        run(cmd_set_option_exec, &[], &["no-such-option", "x"], options(), |r, _, _| {
+            assert_eq!(r.unwrap_err(), "invalid option: no-such-option");
+        });
+        // Unsetting what is not set does nothing, quietly.
+        run(cmd_set_option_exec, &[('u', None)], &["@none"], options(), |r, _, e| {
+            assert_eq!(r, Ok(()));
+            assert!(e.is_empty());
+        });
+    }
 
-        // With -o, check this option is not already set.
-        if !args_has(args, 'u') && args_has(args, 'o') {
-            let already = match &key {
-                None => !o.is_null(),
-                Some(key) => !o.is_null() && options_array_has(o, key),
-            };
-            if already {
-                return Err(quietly(format!("already set: {argument}")));
-            }
-        }
+    #[test]
+    fn scopes_need_a_target() {
+        let a = args(&[('t', Some("nope"))], &["status-left", "x"]);
+        let mut c = ctx_with(&a, parts(), TestHost { plain: true, ..TestHost::default() });
+        let error = cmd_set_option_exec(&mut c).err().unwrap().to_string();
+        assert_eq!(error, "no such session: nope");
+        let a = args(&[], &["mode-keys", "vi"]);
+        let mut c = ctx_with(&a, parts(), TestHost { plain: true, ..TestHost::default() });
+        let error = cmd_set_window_option_exec(&mut c).err().unwrap().to_string();
+        assert_eq!(error, "no current window");
+    }
 
-        // Change the option.
-        if args_has(args, 'U') && scope == OPTIONS_TABLE_WINDOW {
-            let w = (*target).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
-            let panes: Vec<*mut window_pane> = if w.is_null() { Vec::new() } else { (*w).panes.clone() };
-            for loop_ in panes {
-                let po = options_get_only((*loop_).options, &name);
-                if po.is_null() {
-                    continue;
-                }
-                options_remove_or_default(po, key.as_ref()).map_err(|e| Some(e.to_string()))?;
-            }
-        }
-        if args_has(args, 'u') || args_has(args, 'U') {
-            if o.is_null() {
-                return Err(None);
-            }
-            options_remove_or_default(o, key.as_ref()).map_err(|e| Some(e.to_string()))?;
-        } else if name.starts_with('@') {
-            let Some(value) = value else {
-                return Err(Some("empty value".into()));
-            };
-            options_set_string_bytes(oo, &name, &value, append);
-            if std::ptr::eq(cmd_get_entry(self_), &CMD_SET_HOOK_ENTRY) {
-                hooks_add_event(&name);
-            }
-        } else if key.is_none() && !options_is_array(parent) {
-            let oe = options_table_entry(parent);
-            options_from_string(oo, oe, (*oe).name, value.as_deref(), append)
-                .map_err(|e| Some(e.to_string()))?;
-        } else {
-            let Some(value) = value else {
-                return Err(Some("empty value".into()));
-            };
-            if o.is_null() {
-                o = options_empty(oo, options_table_entry(parent));
-            }
-            match &key {
-                None => {
-                    if !append {
-                        options_array_clear(o);
-                    }
-                    options_array_assign(o, &value).map_err(|e| Some(e.to_string()))?;
-                }
-                Some(key) => {
-                    options_array_set(o, key, Some(&value), append)
-                        .map_err(|e| Some(e.to_string()))?;
-                }
-            }
-        }
+    #[test]
+    fn table_and_array_options() {
+        run(cmd_set_option_exec, &[], &["status-left", "x"], TestOptions::default(), |r, c, e| {
+            assert_eq!(r, Ok(()));
+            assert_eq!(c.options().get_only(S, "status-left").unwrap().value, b"x");
+            assert_eq!(pushed(&e), ["status-left"]);
+        });
+        let options = || TestOptions::default().with(G, array("update-environment", &[(0, "A"), (1, "B")]));
+        run(cmd_set_option_exec, &[('g', None)], &["update-environment", "C"], options(), |r, c, _| {
+            assert_eq!(r, Ok(()));
+            assert_eq!(c.options().get_only(G, "update-environment").unwrap().value_for(None), b"C");
+        });
+        let flags = [('g', None), ('a', None)];
+        run(cmd_set_option_exec, &flags, &["update-environment", "C"], options(), |r, c, _| {
+            assert_eq!(r, Ok(()));
+            assert_eq!(c.options().get_only(G, "update-environment").unwrap().value_for(None), b"A B C");
+        });
+        run(cmd_set_option_exec, &[('g', None)], &["update-environment[1]", "X"], options(), |r, c, _| {
+            assert_eq!(r, Ok(()));
+            assert_eq!(c.options().get_only(G, "update-environment").unwrap().value_for(None), b"A X");
+        });
+        // The store's error comes back as it is.
+        let failing = TestOptions {
+            fail: Some("bad value".into()),
+            ..TestOptions::default()
+        };
+        run(cmd_set_window_option_exec, &[('g', None)], &["mode-keys", "x"], failing, |r, _, e| {
+            assert_eq!(r.unwrap_err(), "bad value");
+            assert!(e.is_empty());
+        });
+    }
 
-        options_push_changes(&name);
-        Ok(())
+    #[test]
+    fn unset_in_panes_with_capital_u() {
+        let p1 = OptionTree::Pane(PaneId(1));
+        let mut options = TestOptions::default()
+            .with(p1, view("window-style", "bg=red"))
+            .with(OptionTree::Window(WindowId(2)), view("window-style", "bg=blue"));
+        options.pane_windows = vec![(PaneId(1), WindowId(2)), (PaneId(3), WindowId(2))];
+        run(cmd_set_option_exec, &[('U', None), ('w', None)], &["window-style"], options, |r, c, e| {
+            assert_eq!(r, Ok(()));
+            assert!(c.options().get_only(p1, "window-style").is_none());
+            assert!(c.options().get_only(OptionTree::Window(WindowId(2)), "window-style").is_none());
+            assert_eq!(pushed(&e), ["window-style"]);
+        });
+    }
+
+    #[test]
+    fn hooks() {
+        run(cmd_set_hook_exec, &[('g', None)], &["@h", "display x"], TestOptions::default(), |r, _, e| {
+            assert_eq!(r, Ok(()));
+            assert!(matches!(&e[0], CmdEffect::AddHookEvent(name) if name == "@h"));
+            assert_eq!(pushed(&e), ["@h"]);
+        });
+        run(cmd_set_hook_exec, &[('R', None)], &["@h"], TestOptions::default(), |r, _, e| {
+            assert_eq!(r, Ok(()));
+            assert!(matches!(&e[..], [CmdEffect::RunHook(name)] if name == "@h"));
+        });
+        run(cmd_set_hook_exec, &[('E', None)], &["@ev"], TestOptions::default(), |r, _, e| {
+            assert_eq!(r, Ok(()));
+            assert!(matches!(&e[..], [CmdEffect::FireEvent(name)] if name == "@ev"));
+        });
+        run(cmd_set_hook_exec, &[('E', None)], &["ev"], TestOptions::default(), |r, _, _| {
+            assert_eq!(r.unwrap_err(), "event name must start with @");
+        });
+        run(cmd_set_hook_exec, &[('E', None)], &[], TestOptions::default(), |r, _, _| {
+            assert_eq!(r.unwrap_err(), "missing argument");
+        });
+    }
+
+    #[test]
+    fn hook_monitors() {
+        let flags = [('g', None), ('B', Some("@m::#{session_name}"))];
+        run(cmd_set_hook_exec, &flags, &["display m"], TestOptions::default(), |r, c, e| {
+            assert_eq!(r, Ok(()));
+            assert_eq!(c.options().get_only(G, "@m").unwrap().value, b"display m");
+            assert!(matches!(&e[0], CmdEffect::PushOptionChanges(name) if name == "@m"));
+            assert!(matches!(
+                &e[1],
+                CmdEffect::AddHookMonitor { tree: G, name, format, session: None, .. }
+                    if name == "@m" && format == "#{session_name}"
+            ));
+        });
+        run(cmd_set_hook_exec, &[('B', Some("@m::x"))], &[], TestOptions::default(), |r, _, e| {
+            assert_eq!(r, Ok(()));
+            assert!(matches!(
+                &e[..],
+                [CmdEffect::AddHookMonitor { tree: S, session: Some(SessionId(1)), .. }]
+            ));
+        });
+        let flags = [('g', None), ('u', None), ('B', Some("@m"))];
+        run(cmd_set_hook_exec, &flags, &[], TestOptions::default(), |r, _, e| {
+            assert_eq!(r, Ok(()));
+            assert!(matches!(&e[..], [CmdEffect::RemoveHookMonitor { tree: G, .. }]));
+        });
+        run(cmd_set_hook_exec, &[('B', Some("bad"))], &[], TestOptions::default(), |r, _, _| {
+            assert_eq!(r.unwrap_err(), "invalid subscription: bad");
+        });
+        run(cmd_set_hook_exec, &[('B', Some("m::x"))], &[], TestOptions::default(), |r, _, _| {
+            assert_eq!(r.unwrap_err(), "monitor hook name must start with @");
+        });
+        run(cmd_set_hook_exec, &[('B', Some("@m::x"))], &["a", "b"], TestOptions::default(), |r, _, _| {
+            assert_eq!(r.unwrap_err(), "too many arguments");
+        });
     }
 }

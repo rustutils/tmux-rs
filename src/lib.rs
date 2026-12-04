@@ -206,8 +206,8 @@ use crate::{
         options, options_entry,
         store::{
             OPTIONS_TABLE_IS_ARRAY, OPTIONS_TABLE_IS_HOOK, OPTIONS_TABLE_IS_STYLE,
-            OPTIONS_TABLE_NONE, OPTIONS_TABLE_PANE, OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION,
-            OPTIONS_TABLE_WINDOW, OptionType,
+            OPTIONS_TABLE_PANE, OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
+            OptionType,
         },
     },
     options_table::*,

@@ -41,8 +41,6 @@ use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
 use std::fmt;
 
-/// Scope: not an option, or the scope lookup failed.
-pub const OPTIONS_TABLE_NONE: i32 = 0;
 /// Scope: server options.
 pub const OPTIONS_TABLE_SERVER: i32 = 0x1;
 /// Scope: session options.

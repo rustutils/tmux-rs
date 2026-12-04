@@ -32,6 +32,7 @@ use crate::cmd_::context::{
     CmdResult, EnvironChange, FileError, FileThen, FormatScope, FormatValue,
     GlobFailed, ListedBinding, PaneInfo, QuietError, SessionInfo,
 };
+use crate::cmd_::options_access::{MonitorView, OptionAccess, OptionTree, OptionView};
 use crate::cmd_::wait::{
     DelayThen, JobDone, JobSpec, JobThen, ParsedCommands, PreparedCommands, PromptAnswer, PromptReply,
     PromptSpec, PromptThen, WaitOn,
@@ -39,7 +40,10 @@ use crate::cmd_::wait::{
 use crate::libc::{
     EINVAL, ENOENT, ENOMEM, GLOB_NOMATCH, GLOB_NOSPACE, O_APPEND, O_TRUNC, glob_paths, getgrgid, getgrnam, getpwnam, getpwuid, getuid, strerror};
 use crate::links::Winlink;
-use crate::options_::{option_id, options_get_number_id};
+use crate::hook_monitor::{hooks_monitor_add, hooks_monitor_remove, hooks_monitor_fired, hooks_monitor_get, hooks_monitor_to_string, monitor_target_string, option_tree_ptr};
+use crate::hooks::{hooks_add_event, hooks_is_event, hooks_run};
+use crate::options_::store::ArrayKey;
+use crate::options_::*;
 use crate::server_acl::{
     server_acl_allow, server_acl_allow_write, server_acl_deny, server_acl_deny_write,
 };
@@ -190,6 +194,8 @@ unsafe fn cmd_ctx_parts(item: *mut cmdq_item) -> CmdCtxParts {
             target_client: client_info(cmdq_get_target_client(item)),
             target_pane: (*target).wp.and_then(pane_info),
             target_winlink: (*target).wl,
+            // The winlink may have gone while the item waited.
+            target_window: (*target).wl.and_then(winlink_get).map(|wl| wl.window),
             target_session: (*target).s.and_then(|id| {
                 let s = session_from_id(id)?;
                 Some(SessionInfo {
@@ -220,6 +226,7 @@ unsafe fn cmd_detached_parts(client: Option<ClientId>) -> CmdCtxParts {
             target_client: info,
             target_pane: None,
             target_winlink: None,
+            target_window: None,
             target_session: None,
             now: now(),
             buffer_limit: buffer_limit(),
@@ -286,6 +293,178 @@ impl ItemHost {
                 }
             }
             ft
+        }
+    }
+}
+
+/// A snapshot of an option entry.
+///
+/// # Safety
+/// `o` must be a valid option entry.
+unsafe fn option_view(o: *mut options_entry) -> OptionView {
+    unsafe {
+        let name = options_name(o).to_string();
+        let oe = options_table_entry(o);
+        let array = options_is_array(o);
+        let monitor = hooks_monitor_to_string(o).and_then(|text| {
+            let (target, format) = hooks_monitor_get(o)?;
+            let (fire_count, fire_time) = hooks_monitor_fired(o);
+            Some(MonitorView {
+                text,
+                target: monitor_target_string(target),
+                format,
+                fire_count,
+                fire_time,
+            })
+        });
+        OptionView {
+            event: oe.is_null() && hooks_is_event(&name),
+            user: oe.is_null(),
+            hook: !oe.is_null() && (*oe).flags & OPTIONS_TABLE_IS_HOOK != 0,
+            array,
+            string: options_is_string(o),
+            value: if array { Vec::new() } else { options_to_string(o, None, false) },
+            items: if array {
+                options_array_keys(o)
+                    .into_iter()
+                    .map(|key| {
+                        let value = options_to_string(o, Some(&key), false);
+                        (key, value)
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            fire_count: (*o).fire_count(),
+            fire_time: (*o).fire_time(),
+            monitor,
+            name,
+        }
+    }
+}
+
+/// The tree's pointer, or an error if its entity has gone (it cannot
+/// while a command runs, the target holds it).
+///
+/// # Safety
+/// The registries must hold valid entities.
+unsafe fn option_tree(tree: OptionTree) -> Result<*mut options, String> {
+    // SAFETY: the caller's promise.
+    let oo = unsafe { option_tree_ptr(tree) };
+    debug_assert!(!oo.is_null(), "option tree {tree:?} has gone");
+    if oo.is_null() { Err(format!("no such tree: {tree:?}")) } else { Ok(oo) }
+}
+
+/// The option called `name` in `oo`, made empty from the table if it is
+/// not set there.
+///
+/// # Safety
+/// `oo` must be a valid tree.
+unsafe fn option_or_empty(oo: *mut options, name: &str) -> Result<*mut options_entry, String> {
+    unsafe {
+        let o = options_get_only(oo, name);
+        if !o.is_null() {
+            return Ok(o);
+        }
+        let parent = options_get(&mut *oo, name);
+        let oe = if parent.is_null() { null() } else { options_table_entry(parent) };
+        if oe.is_null() {
+            return Err(format!("not an array: {name}"));
+        }
+        Ok(options_empty(oo, oe))
+    }
+}
+
+// SAFETY (for every method): the host lives while a command runs, when
+// the registries hold valid entities and the trees are not borrowed.
+impl OptionAccess for ItemHost {
+    fn get_only(&self, tree: OptionTree, name: &str) -> Option<OptionView> {
+        // SAFETY: see above.
+        unsafe {
+            let oo = option_tree(tree).ok()?;
+            let o = options_get_only(oo, name);
+            (!o.is_null()).then(|| option_view(o))
+        }
+    }
+
+    fn get(&self, tree: OptionTree, name: &str) -> Option<OptionView> {
+        // SAFETY: see above.
+        unsafe {
+            let oo = option_tree(tree).ok()?;
+            let o = options_get(&mut *oo, name);
+            (!o.is_null()).then(|| option_view(o))
+        }
+    }
+
+    fn entries(&self, tree: OptionTree) -> Vec<OptionView> {
+        // SAFETY: see above.
+        unsafe {
+            let Ok(oo) = option_tree(tree) else {
+                return Vec::new();
+            };
+            options_entries(oo).into_iter().map(|o| option_view(o)).collect()
+        }
+    }
+
+    fn set_user(&mut self, tree: OptionTree, name: &str, value: &[u8], append: bool) {
+        // SAFETY: see above.
+        unsafe {
+            if let Ok(oo) = option_tree(tree) {
+                options_set_string_bytes(oo, name, value, append);
+            }
+        }
+    }
+
+    fn set_from_string(
+        &mut self,
+        tree: OptionTree,
+        name: &str,
+        value: Option<&[u8]>,
+        append: bool,
+    ) -> Result<(), String> {
+        // SAFETY: see above.
+        unsafe {
+            let oo = option_tree(tree)?;
+            let oe = options_search(name).map_or(null(), |oe| oe as *const options_table_entry);
+            options_from_string(oo, oe, name, value, append).map_err(|e| e.to_string())
+        }
+    }
+
+    fn remove_or_default(&mut self, tree: OptionTree, name: &str, key: Option<&ArrayKey>) -> Result<(), String> {
+        // SAFETY: see above.
+        unsafe {
+            let oo = option_tree(tree)?;
+            let o = options_get_only(oo, name);
+            if o.is_null() {
+                return Ok(());
+            }
+            options_remove_or_default(o, key).map_err(|e| e.to_string())
+        }
+    }
+
+    fn array_assign(&mut self, tree: OptionTree, name: &str, value: &[u8], clear: bool) -> Result<(), String> {
+        // SAFETY: see above.
+        unsafe {
+            let o = option_or_empty(option_tree(tree)?, name)?;
+            if clear {
+                options_array_clear(o);
+            }
+            options_array_assign(o, value).map_err(|e| e.to_string())
+        }
+    }
+
+    fn array_set(
+        &mut self,
+        tree: OptionTree,
+        name: &str,
+        key: &ArrayKey,
+        value: &[u8],
+        append: bool,
+    ) -> Result<(), String> {
+        // SAFETY: see above.
+        unsafe {
+            let o = option_or_empty(option_tree(tree)?, name)?;
+            options_array_set(o, key, Some(value), append).map_err(|e| e.to_string())
         }
     }
 }
@@ -523,6 +702,19 @@ impl CmdHost for ItemHost {
         CFG_FINISHED.load(std::sync::atomic::Ordering::Acquire)
     }
 
+    fn window_panes(&mut self, window: WindowId) -> Vec<PaneId> {
+        // SAFETY: the registry holds valid windows, the list is copied.
+        unsafe {
+            window_from_id(window).map_or_else(Vec::new, |w| {
+                (*w).panes.iter().map(|&wp| PaneId((*wp).id)).collect()
+            })
+        }
+    }
+
+    fn options(&mut self) -> &mut dyn OptionAccess {
+        self
+    }
+
     fn parse_config(
         &mut self,
         data: &[u8],
@@ -591,6 +783,43 @@ unsafe fn cmd_apply_effects(item: *mut cmdq_item, place: &mut Place, effects: Ve
                 }
                 CmdEffect::Environ { session, change } => cmd_change_environ(session, change),
                 CmdEffect::RemoveKeyTable { name } => key_bindings_remove_table(&name),
+                CmdEffect::PushOptionChanges(name) => options_push_changes(&name),
+                CmdEffect::AddHookEvent(name) => hooks_add_event(&name),
+                CmdEffect::RunHook(name) => {
+                    debug_assert!(!item.is_null(), "a detached context runs no hook");
+                    if !item.is_null() {
+                        hooks_run(item, &name);
+                    }
+                }
+                CmdEffect::FireEvent(name) => {
+                    debug_assert!(!item.is_null(), "a detached context fires no event");
+                    if !item.is_null() {
+                        let target = cmdq_get_target(item);
+                        let mut payload = crate::events::Payload::new();
+                        payload.set_target(crate::events::payload_target(target));
+                        crate::events::payload_add_find_state(&mut payload, cmdq_get_client(item), target);
+                        crate::events::events_fire(&name, payload, null_mut());
+                    }
+                }
+                CmdEffect::AddHookMonitor {
+                    tree,
+                    name,
+                    target,
+                    format,
+                    flags,
+                    session,
+                } => {
+                    let oo = option_tree_ptr(tree);
+                    if !oo.is_null() {
+                        hooks_monitor_add(oo, tree, &name, target, &format, flags, session);
+                    }
+                }
+                CmdEffect::RemoveHookMonitor { tree, name } => {
+                    let oo = option_tree_ptr(tree);
+                    if !oo.is_null() {
+                        hooks_monitor_remove(oo, &name);
+                    }
+                }
                 CmdEffect::PrintSummaries {
                     terminals,
                     terminal_client,

@@ -59,7 +59,9 @@ use crate::server_acl::AclId;
 use crate::sort::{SortCriteria, SortError};
 use crate::sort_get::sort_buffers;
 use crate::cmd_::wait::{ParsedCommands, PreparedCommands, WaitOn};
-use crate::{ClientId, ItemId, PaneId, SessionId, WinlinkId, args, args_value, cmd_parse_input_flags, key_code};
+use crate::cmd_::options_access::{OptionAccess, OptionTree};
+use crate::monitor::store::{MonitorFlags, MonitorTarget};
+use crate::{ClientId, ItemId, PaneId, SessionId, WindowId, WinlinkId, args, args_value, cmd_parse_input_flags, key_code};
 
 /// What a converted command returns.
 pub type CmdResult = Result<CmdFlow, Box<dyn std::error::Error>>;
@@ -155,6 +157,30 @@ pub enum CmdEffect {
     /// Remove a key table with its defaults, moving the clients in it to
     /// their default table.
     RemoveKeyTable { name: Vec<u8> },
+    /// Pushes a changed option to the sessions, windows, panes and
+    /// clients that use it (`options_push_changes`).
+    PushOptionChanges(String),
+    /// Registers the hooks sink for an event, so a user option set with
+    /// set-hook runs when the event fires.
+    AddHookEvent(String),
+    /// Queues the commands of a hook after the item, with its target
+    /// (set-hook -R).
+    RunHook(String),
+    /// Fires a user event with the item's target as payload (set-hook
+    /// -E).
+    FireEvent(String),
+    /// Adds a monitor to a hook option (set-hook -B), for `session` or
+    /// for every session if None.
+    AddHookMonitor {
+        tree: OptionTree,
+        name: String,
+        target: MonitorTarget,
+        format: String,
+        flags: MonitorFlags,
+        session: Option<SessionId>,
+    },
+    /// Removes a hook option's monitor (set-hook -B -u).
+    RemoveHookMonitor { tree: OptionTree, name: String },
     /// Change a variable of the global environment (`session` None) or
     /// of a session's.
     Environ {
@@ -345,6 +371,13 @@ pub trait CmdHost {
     /// Whether the configuration has finished loading.
     fn config_loaded(&mut self) -> bool;
 
+    /// The panes of a window (set-option -U).
+    fn window_panes(&mut self, window: WindowId) -> Vec<PaneId>;
+
+    /// The option trees. A change through them is made at once (see
+    /// [`options_access`](super::options_access)).
+    fn options(&mut self) -> &mut dyn OptionAccess;
+
     /// Parses a configuration file's contents for the command's client,
     /// after the commands queued so far. None with -n (parse only).
     fn parse_config(&mut self, data: &[u8], path: &str, flags: cmd_parse_input_flags) -> Result<Option<ParsedCommands>, String>;
@@ -468,6 +501,7 @@ pub struct CmdCtx<'a> {
     target_client: Option<ClientInfo>,
     target_pane: Option<PaneInfo>,
     target_winlink: Option<WinlinkId>,
+    target_window: Option<WindowId>,
     target_session: Option<SessionInfo>,
     now: i64,
     buffer_limit: u32,
@@ -485,6 +519,8 @@ pub struct CmdCtxParts {
     pub target_pane: Option<PaneInfo>,
     /// The winlink of the command's target.
     pub target_winlink: Option<WinlinkId>,
+    /// The window of that winlink.
+    pub target_window: Option<WindowId>,
     /// The session of the command's target.
     pub target_session: Option<SessionInfo>,
     /// Seconds since the epoch.
@@ -504,6 +540,7 @@ impl<'a> CmdCtx<'a> {
             target_client: parts.target_client,
             target_pane: parts.target_pane,
             target_winlink: parts.target_winlink,
+            target_window: parts.target_window,
             target_session: parts.target_session,
             now: parts.now,
             buffer_limit: parts.buffer_limit,
@@ -609,6 +646,52 @@ impl<'a> CmdCtx<'a> {
     /// The prompt history.
     pub fn prompt_history(&self) -> PromptHistoryAccess {
         PromptHistoryAccess
+    }
+
+    /// Pushes a changed option to what uses it, once the command
+    /// returns.
+    pub fn push_option_changes(&mut self, name: &str) {
+        self.effects.push(CmdEffect::PushOptionChanges(name.to_string()));
+    }
+
+    /// Registers the hooks sink for `name`, once the command returns.
+    pub fn add_hook_event(&mut self, name: &str) {
+        self.effects.push(CmdEffect::AddHookEvent(name.to_string()));
+    }
+
+    /// Queues hook `name` after the item, once the command returns.
+    pub fn run_hook(&mut self, name: &str) {
+        self.effects.push(CmdEffect::RunHook(name.to_string()));
+    }
+
+    /// Fires user event `name` for the target, once the command returns.
+    pub fn fire_event(&mut self, name: &str) {
+        self.effects.push(CmdEffect::FireEvent(name.to_string()));
+    }
+
+    /// Records a change to hook monitors (`AddHookMonitor` or
+    /// `RemoveHookMonitor`).
+    pub fn change_hook_monitor(&mut self, effect: CmdEffect) {
+        debug_assert!(matches!(
+            effect,
+            CmdEffect::AddHookMonitor { .. } | CmdEffect::RemoveHookMonitor { .. }
+        ));
+        self.effects.push(effect);
+    }
+
+    /// The window of the command's target winlink, if it has one.
+    pub fn target_window(&self) -> Option<WindowId> {
+        self.target_window
+    }
+
+    /// The option trees (see [`options_access`](super::options_access)).
+    pub fn options(&mut self) -> &mut dyn OptionAccess {
+        self.host.options()
+    }
+
+    /// The panes of a window.
+    pub fn window_panes(&mut self, window: WindowId) -> Vec<PaneId> {
+        self.host.window_panes(window)
     }
 
     /// The session of the command's target, if it has one.
@@ -860,12 +943,13 @@ pub(crate) mod testing {
         CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdHost, FormatScope, FormatValue, GlobFailed,
         ListedBinding,
     };
+    use crate::cmd_::options_access::{OptionAccess, TestOptions};
     use crate::cmd_::wait::{ParsedCommands, PreparedCommands};
     use crate::links::Winlink;
     use crate::paste::PasteEvent;
     use crate::sort::SortCriteria;
     use crate::{
-        ClientId, PaneId, SessionId, WinlinkId, args, args_entry, args_value, cmd_parse_input_flags,
+        ClientId, PaneId, SessionId, WindowId, WinlinkId, args, args_entry, args_value, cmd_parse_input_flags,
         key_code,
     };
 
@@ -877,6 +961,9 @@ pub(crate) mod testing {
     #[derive(Default)]
     pub struct TestHost {
         pub plain: bool,
+        /// Whether expansions for entities (arguments expanded for the
+        /// target) are the template alone, when others are described.
+        pub plain_entities: bool,
         pub sessions: Vec<SessionId>,
         pub winlinks: Vec<Winlink>,
         pub panes: Vec<(WinlinkId, Vec<PaneId>)>,
@@ -897,6 +984,8 @@ pub(crate) mod testing {
         pub config_loaded: bool,
         /// Whether a prompt is open (for every client and pane).
         pub prompt_open: bool,
+        /// The option trees.
+        pub options: TestOptions,
     }
 
     /// What the test host appends to an expanded template: the scope,
@@ -935,7 +1024,8 @@ pub(crate) mod testing {
                 return None;
             }
             let mut out = template.to_vec();
-            if !self.plain {
+            let plain = self.plain || (self.plain_entities && matches!(scope, FormatScope::Entities(_)));
+            if !plain {
                 out.extend_from_slice(describe(scope, values).as_bytes());
             }
             Some(out)
@@ -1025,6 +1115,19 @@ pub(crate) mod testing {
 
         fn config_loaded(&mut self) -> bool {
             self.config_loaded
+        }
+
+        fn window_panes(&mut self, window: WindowId) -> Vec<PaneId> {
+            self.options
+                .pane_windows
+                .iter()
+                .filter(|(_, w)| *w == window)
+                .map(|(p, _)| *p)
+                .collect()
+        }
+
+        fn options(&mut self) -> &mut dyn OptionAccess {
+            &mut self.options
         }
 
         /// The file's contents as the commands' text (after "verbose: "
@@ -1124,6 +1227,7 @@ pub(crate) mod testing {
             target_client: None,
             target_pane: None,
             target_winlink: None,
+            target_window: None,
             target_session: None,
             now: 1000,
             buffer_limit: 50,
