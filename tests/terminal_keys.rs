@@ -19,7 +19,7 @@ const T: Duration = Duration::from_secs(5);
 
 /// One thing a case does after the client has attached.
 #[derive(Clone, Copy, Debug)]
-enum Step<'a> {
+pub(super) enum Step<'a> {
     /// The terminal sends these bytes.
     Send(&'a [u8]),
     /// Nothing happens for so many milliseconds.
@@ -27,22 +27,22 @@ enum Step<'a> {
     /// A tmux command runs.
     Run(&'a [&'a str]),
 }
-use Step::{Pause, Run, Send};
+pub(super) use Step::{Pause, Run, Send};
 
 /// A case: a server set up with commands, a terminal, a pane whose
 /// program first writes `modes`, and the steps.
 #[derive(Clone, Copy, Debug)]
-struct Case<'a> {
-    term: &'a str,
-    setup: &'a [&'a [&'a str]],
-    modes: &'a [u8],
-    steps: &'a [Step<'a>],
+pub(super) struct Case<'a> {
+    pub(super) term: &'a str,
+    pub(super) setup: &'a [&'a [&'a str]],
+    pub(super) modes: &'a [u8],
+    pub(super) steps: &'a [Step<'a>],
     /// The terminal's erase character, when it is not the default.
-    erase: Option<u8>,
+    pub(super) erase: Option<u8>,
 }
 
 /// A case on xterm-256color with nothing set up.
-const PLAIN: Case<'static> = Case {
+pub(super) const PLAIN: Case<'static> = Case {
     term: "xterm-256color",
     setup: &[],
     modes: b"",
@@ -53,7 +53,7 @@ const PLAIN: Case<'static> = Case {
 /// The answers of a VT220 without extras to the three questions tmux
 /// asks at attach. With them answered tmux has nothing open, and waits
 /// only escape-time after an escape.
-const ANSWERS: &[u8] = b"\x1b[?62;1c\x1b[>1;10;0c\x1bP>|test 1.0\x1b\\";
+pub(super) const ANSWERS: &[u8] = b"\x1b[?62;1c\x1b[>1;10;0c\x1bP>|test 1.0\x1b\\";
 
 /// The formats of the client an outcome holds.
 const FORMATS: &str = "features=#{client_termfeatures} type=#{client_termtype} flags=#{client_flags} \
@@ -61,15 +61,15 @@ const FORMATS: &str = "features=#{client_termfeatures} type=#{client_termtype} f
 
 /// What a case left behind.
 #[derive(Debug, Eq, PartialEq)]
-struct Outcome {
+pub(super) struct Outcome {
     /// The bytes the pane's program received.
-    pane: String,
+    pub(super) pane: String,
     /// The formats in `FORMATS`.
-    client: String,
+    pub(super) client: String,
 }
 
 /// Runs a case on a server and client started from `bin`.
-fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
+pub(super) fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
     let dir = tempfile::tempdir().expect("temp dir");
     let (out, modes, go) = (
         dir.path().join("out"),
@@ -168,7 +168,7 @@ fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
 
 /// Wants the same outcome from tmux 3.8 and from this build, and
 /// returns it.
-fn like_3_8(case: &Case<'_>) -> Outcome {
+pub(super) fn like_3_8(case: &Case<'_>) -> Outcome {
     let want = outcome(Path::new("/usr/bin/tmux"), case);
     let got = outcome(&harness::server_bin(), case);
     assert!(want == got, "differs\n3.8:  {want:?}\nthis: {got:?}");
@@ -176,7 +176,7 @@ fn like_3_8(case: &Case<'_>) -> Outcome {
 }
 
 /// Sends `input` in one piece after the terminal's answers.
-fn keys_like_3_8(case: Case<'_>, input: &[u8]) -> Outcome {
+pub(super) fn keys_like_3_8(case: Case<'_>, input: &[u8]) -> Outcome {
     like_3_8(&Case {
         steps: &[Send(ANSWERS), Pause(300), Send(input)],
         ..case

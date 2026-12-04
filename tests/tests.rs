@@ -20,6 +20,7 @@ mod layout;
 mod links;
 mod messages;
 mod mouse;
+mod mouse_keys;
 mod options;
 mod options_3_8;
 mod output_path;

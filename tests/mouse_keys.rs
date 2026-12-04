@@ -1,0 +1,273 @@
+//! The net for mouse keys, against tmux 3.8: which key a mouse report
+//! becomes (type, button, location and modifiers), the click sequence
+//! and where it resets, drags, the wheel, motion, the status line and
+//! its ranges, and what the default bindings do with a drag or a
+//! double click.
+//!
+//! The cases run on `outcome` in `tests/terminal_keys.rs`. A setup file
+//! binds every mouse key the cases can produce to a send-keys that
+//! writes the key's name and the mouse formats into pane %0, whose
+//! program stores what it receives. So the outcome lists the keys that
+//! fired, in order, with the pane and the position each one saw.
+//!
+//! The window is split in two with a border at column 41 (one based)
+//! and has a status line of two rows (23 and 24) whose second row is a
+//! fixed format with a session, a user and a window range.
+
+use std::fmt::Write as _;
+
+use super::terminal_keys::{ANSWERS, Case, Outcome, PLAIN, Pause, Run, Send, Step, like_3_8};
+
+/// The kinds of mouse key with a button.
+const BUTTON_TYPES: &[&str] = &[
+    "MouseDown",
+    "MouseUp",
+    "MouseDrag",
+    "MouseDragEnd",
+    "SecondClick",
+    "DoubleClick",
+    "TripleClick",
+];
+
+/// The kinds of mouse key without a button. 3.8 prints `MouseMove` keys
+/// but cannot bind them (their names are not in its table), so motion
+/// shows only as the keys it is not.
+const PLAIN_TYPES: &[&str] = &["WheelUp", "WheelDown"];
+
+/// The locations every build knows.
+const LOCATIONS: &[&str] = &[
+    "Pane",
+    "Status",
+    "StatusLeft",
+    "StatusRight",
+    "StatusDefault",
+    "Border",
+];
+
+/// The second status line: a session, a user and a window range, then
+/// text without a range.
+const STATUS_LINE_2: &str = "#[range=session|$0]SESS#[norange] #[range=user|hello]USER#[norange] #[range=window|0]WIN#[norange] plain";
+
+/// The names of the keys the net binds.
+fn key_names() -> Vec<String> {
+    let mut names = Vec::new();
+    for location in LOCATIONS {
+        for kind in BUTTON_TYPES {
+            for button in 1..=3 {
+                names.push(format!("{kind}{button}{location}"));
+            }
+        }
+        for kind in PLAIN_TYPES {
+            names.push(format!("{kind}{location}"));
+        }
+    }
+    for modifier in ["M-", "C-", "S-"] {
+        names.push(format!("{modifier}MouseDown1Pane"));
+        names.push(format!("{modifier}MouseUp1Pane"));
+        names.push(format!("{modifier}WheelUpPane"));
+    }
+    names
+}
+
+/// The setup file: the split, the status line and a binding for every
+/// key in `key_names` (when `bind` is set) that writes what it saw into
+/// pane %0. send-keys does not expand formats, run -C does.
+fn setup_file(dir: &std::path::Path, bind: bool, right: &str) -> String {
+    let mut text = String::new();
+    writeln!(text, "set -g status 2").unwrap();
+    writeln!(text, "set -g status-format[1] '{STATUS_LINE_2}'").unwrap();
+    writeln!(text, "split-window -h -t main {right}").unwrap();
+    if bind {
+        for name in key_names() {
+            writeln!(
+                text,
+                "bind -n {name} run -C \"send-keys -t %0 -l '<{name} #{{mouse_pane}} #{{mouse_x}},#{{mouse_y}} #{{mouse_status_range}}>'\""
+            )
+            .unwrap();
+        }
+    }
+    let path = dir.join("setup.conf");
+    std::fs::write(&path, text).expect("write setup");
+    path.to_str().expect("utf-8 path").to_string()
+}
+
+/// Runs `steps` after the answers on a client set up by `setup_file`
+/// with the mouse on, on 3.8 and on this build, and wants the same.
+fn mouse_like_3_8(bind: bool, right: &str, steps: &[Step<'_>]) -> Outcome {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = setup_file(dir.path(), bind, right);
+    let source = ["source-file", path.as_str()];
+    let mouse = ["set", "-g", "mouse", "on"];
+    let setup: [&[&str]; 2] = [&mouse, &source];
+    let mut all = vec![Send(ANSWERS), Pause(300)];
+    all.extend_from_slice(steps);
+    like_3_8(&Case {
+        setup: &setup,
+        steps: &all,
+        ..PLAIN
+    })
+}
+
+/// A pane on the right that sleeps.
+const SLEEP: &str = "'exec sleep 1000'";
+
+/// A pane on the right with text to copy.
+const TEXT: &str = "'printf \"hello world\\nsecond line\\n\"; exec sleep 1000'";
+
+/// Clicks in a pane, on the other pane and on the border: down and up,
+/// second, double and triple clicks, and the sequence reset by another
+/// button, pane or location.
+#[test]
+fn clicks_like_3_8() {
+    let got = mouse_like_3_8(
+        true,
+        SLEEP,
+        &[
+            Send(b"\x1b[<0;5;3M\x1b[<0;5;3m"),
+            Pause(500),
+            Send(b"\x1b[<0;5;3M\x1b[<0;5;3m\x1b[<0;5;3M\x1b[<0;5;3m"),
+            Pause(500),
+            Send(b"\x1b[<0;5;3M\x1b[<0;5;3m\x1b[<0;5;3M\x1b[<0;5;3m\x1b[<0;5;3M\x1b[<0;5;3m"),
+            Pause(500),
+            // Another button.
+            Send(b"\x1b[<0;5;3M\x1b[<0;5;3m\x1b[<2;5;3M\x1b[<2;5;3m"),
+            Pause(500),
+            // Another pane.
+            Send(b"\x1b[<0;5;3M\x1b[<0;5;3m\x1b[<0;50;3M\x1b[<0;50;3m"),
+            Pause(500),
+            // Another location in the same pane's reach (the border).
+            Send(b"\x1b[<0;5;3M\x1b[<0;5;3m\x1b[<0;41;3M\x1b[<0;41;3m"),
+            Pause(500),
+            // The middle button, and the old form of report.
+            Send(b"\x1b[<1;5;3M\x1b[<1;5;3m"),
+            Pause(500),
+            Send(b"\x1b[M %#\x1b[M#%#"),
+            Pause(500),
+        ],
+    );
+    assert!(got.pane.contains("<MouseDown1Pane %0 4,2"), "{got:?}");
+    assert!(got.pane.contains("<TripleClick1Pane"), "{got:?}");
+    assert!(got.pane.contains("<MouseDown1Border"), "{got:?}");
+}
+
+/// The wheel, motion, modifiers and drags on a pane and on the border.
+#[test]
+fn wheel_motion_modifiers_and_drags_like_3_8() {
+    let got = mouse_like_3_8(
+        true,
+        SLEEP,
+        &[
+            Send(b"\x1b[<64;5;3M\x1b[<65;50;3M\x1b[<64;41;3M\x1b[<72;5;3M"),
+            Pause(100),
+            Send(b"\x1b[<35;10;5M\x1b[<35;11;5M\x1b[<35;41;5M\x1b[<35;50;5M\x1b[<35;10;23M"),
+            Pause(100),
+            Send(b"\x1b[<4;5;3M\x1b[<4;5;3m"),
+            Pause(500),
+            Send(b"\x1b[<8;5;3M\x1b[<8;5;3m"),
+            Pause(500),
+            Send(b"\x1b[<16;5;3M\x1b[<16;5;3m"),
+            Pause(500),
+            // A drag in a pane.
+            Send(b"\x1b[<0;5;3M\x1b[<32;6;4M\x1b[<32;7;5M\x1b[<0;7;5m"),
+            Pause(500),
+            // A drag on the border.
+            Send(b"\x1b[<0;41;3M\x1b[<32;41;4M\x1b[<32;38;4M\x1b[<0;38;4m"),
+            Pause(500),
+            // A drag with the right button, and one that does not move.
+            Send(b"\x1b[<2;5;3M\x1b[<34;6;3M\x1b[<2;6;3m"),
+            Pause(500),
+            Send(b"\x1b[<0;5;3M\x1b[<32;5;3M\x1b[<0;5;3m"),
+            Pause(500),
+        ],
+    );
+    assert!(got.pane.contains("<WheelUpPane"), "{got:?}");
+    assert!(got.pane.contains("<M-MouseDown1Pane"), "{got:?}");
+    assert!(got.pane.contains("<MouseDrag1Border"), "{got:?}");
+    assert!(got.pane.contains("<MouseDragEnd1Pane"), "{got:?}");
+}
+
+/// Clicks, a double click and a drag on both status lines: the left
+/// and right parts, the window list, the session, user and window
+/// ranges and the text without a range.
+#[test]
+fn status_line_like_3_8() {
+    let got = mouse_like_3_8(
+        true,
+        SLEEP,
+        &[
+            Send(b"\x1b[<0;2;23M\x1b[<0;2;23m"),
+            Pause(500),
+            Send(b"\x1b[<0;12;23M\x1b[<0;12;23m"),
+            Pause(500),
+            Send(b"\x1b[<0;40;23M\x1b[<0;40;23m"),
+            Pause(500),
+            Send(b"\x1b[<0;78;23M\x1b[<0;78;23m"),
+            Pause(500),
+            Send(b"\x1b[<0;2;24M\x1b[<0;2;24m\x1b[<0;2;24M\x1b[<0;2;24m"),
+            Pause(500),
+            Send(b"\x1b[<0;7;24M\x1b[<0;7;24m"),
+            Pause(500),
+            Send(b"\x1b[<0;12;24M\x1b[<0;12;24m"),
+            Pause(500),
+            Send(b"\x1b[<0;17;24M\x1b[<0;17;24m"),
+            Pause(500),
+            Send(b"\x1b[<0;60;24M\x1b[<0;60;24m"),
+            Pause(500),
+            Send(b"\x1b[<64;12;23M\x1b[<2;12;23M\x1b[<2;12;23m"),
+            Pause(500),
+            Send(b"\x1b[<0;12;23M\x1b[<32;14;23M\x1b[<32;14;24M\x1b[<0;14;24m"),
+            Pause(500),
+        ],
+    );
+    assert!(got.pane.contains("<MouseDown1StatusLeft"), "{got:?}");
+    assert!(got.pane.contains("<MouseDown1Status "), "{got:?}");
+    assert!(got.pane.contains("<MouseDown1StatusDefault"), "{got:?}");
+}
+
+/// The default bindings: a drag in a pane copies the selection, a
+/// double click a word, a triple click a line, and a drag on the border
+/// resizes the panes.
+#[test]
+fn default_bindings_like_3_8() {
+    let show = ["run", "-C", "send-keys -t %0 -l '[#{buffer_sample}]'"];
+    let width = ["run", "-C", "send-keys -t %0 -l '[#{pane_width}]'"];
+    let got = mouse_like_3_8(
+        false,
+        TEXT,
+        &[
+            Pause(300),
+            Send(b"\x1b[<0;42;1M\x1b[<32;44;1M\x1b[<32;47;1M\x1b[<0;47;1m"),
+            Pause(800),
+            Run(&show),
+            Send(b"\x1b[<0;50;1M\x1b[<0;50;1m\x1b[<0;50;1M\x1b[<0;50;1m"),
+            Pause(1500),
+            Run(&show),
+            Send(b"\x1b[<0;45;2M\x1b[<0;45;2m\x1b[<0;45;2M\x1b[<0;45;2m\x1b[<0;45;2M\x1b[<0;45;2m"),
+            Pause(1500),
+            Run(&show),
+            Send(b"\x1b[<0;41;5M\x1b[<32;41;6M\x1b[<32;31;6M\x1b[<0;31;6m"),
+            Pause(800),
+            Run(&width),
+        ],
+    );
+    assert!(got.pane.contains("[hello"), "{got:?}");
+    assert!(got.pane.contains("[world]"), "{got:?}");
+    assert!(got.pane.contains("[second line"), "{got:?}");
+    assert!(!got.pane.ends_with("[39]"), "{got:?}");
+}
+
+/// A drag that moves from one pane into the other stays with the pane
+/// it started in (3.8 keeps `mouse_last_pane`).
+#[test]
+#[ignore = "3.8 keeps a drag with the pane it started in, ported in run 36"]
+fn a_drag_into_another_pane_like_3_8() {
+    let got = mouse_like_3_8(
+        true,
+        SLEEP,
+        &[
+            Send(b"\x1b[<0;5;3M\x1b[<32;6;4M\x1b[<32;50;5M\x1b[<32;60;6M\x1b[<32;7;5M\x1b[<0;7;5m"),
+            Pause(500),
+        ],
+    );
+    assert!(got.pane.contains("<MouseDragEnd1Pane"), "{got:?}");
+}
