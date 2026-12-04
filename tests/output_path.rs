@@ -273,7 +273,7 @@ fn the_space_outside_a_window_is_filled_like_3_8() {
 /// client is attached in. The status line is off and the borders have
 /// colours of our own (3.8's defaults are theme colours). The pane's
 /// program runs `print` first.
-fn nested_screen_of(bin: &Path, print: &str, setup: &[&[&str]]) -> Vec<String> {
+pub(crate) fn nested_screen_of(bin: &Path, print: &str, setup: &[&[&str]]) -> Vec<String> {
     let mut inner = TmuxTestHarness::with_bin(bin);
     inner
         .new_session()
@@ -517,7 +517,7 @@ fn clearing_a_bigger_window_under_a_status_line_like_3_8() {
 }
 
 /// Checks that this build shows what tmux 3.8 shows after `setup`.
-fn screen_like_3_8(name: &str, setup: &[&[&str]]) {
+pub(crate) fn screen_like_3_8(name: &str, setup: &[&[&str]]) {
     screen_of_like_3_8(name, "printf zero", setup);
 }
 
