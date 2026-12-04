@@ -167,7 +167,6 @@ impl ItemHost {
 ///
 /// # Safety
 /// `name` must be null or a C string.
-#[expect(dead_code, reason = "used by the listing commands, converted next")]
 unsafe fn entry_name(name: *const u8) -> Option<Vec<u8>> {
     // SAFETY: the caller passes null or a C string.
     (!name.is_null()).then(|| unsafe { CStr::from_ptr(name.cast()) }.to_bytes().to_vec())

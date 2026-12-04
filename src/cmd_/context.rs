@@ -125,7 +125,6 @@ pub enum CmdEffect {
     /// control client, until a key is pressed (list-keys -1).
     StatusMessage { client: ClientId, text: Vec<u8> },
     /// Change the server's access list (server-access).
-    #[expect(dead_code, reason = "used by the listing commands, converted next")]
     Acl(AclChange),
     /// Set the clipboard of a client's terminal, if the client is still
     /// attached.
@@ -170,7 +169,6 @@ pub enum EnvironChange {
 /// A change to the server's access list. The dispatcher updates the
 /// clients the entry applies to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(dead_code, reason = "used by the listing commands, converted next")]
 pub enum AclChange {
     /// Add an entry with write access, if there is none.
     Allow(AclId),
@@ -238,7 +236,6 @@ pub struct ListedBinding {
 /// runs. The dispatcher's implementation builds format trees and calls
 /// the sort functions for the queue item. A command only asks, the
 /// changes it wants are effects.
-#[expect(dead_code, reason = "used by the listing commands, converted next")]
 pub trait CmdHost {
     /// Expands `template` in a tree for `scope` with `values` added.
     /// With a `filter`, expands it first and returns None unless it is
@@ -471,13 +468,11 @@ impl<'a> CmdCtx<'a> {
 
     /// The server's access list in order (users first), with whether
     /// each entry is read only.
-    #[expect(dead_code, reason = "used by the listing commands, converted next")]
     pub fn acl(&self) -> Vec<(AclId, bool)> {
         with_acl(|acl| acl.iter().collect())
     }
 
     /// Changes the server's access list once the command returns.
-    #[expect(dead_code, reason = "used by the listing commands, converted next")]
     pub fn change_acl(&mut self, change: AclChange) {
         self.effects.push(CmdEffect::Acl(change));
     }
@@ -650,11 +645,13 @@ pub(crate) mod testing {
     };
 
     /// A host that answers from tables. An expansion is the template
-    /// followed by what it was expanded for (`describe`), and a filter
-    /// is true unless it is empty or "0". Sorted lists come in table
+    /// followed by what it was expanded for (`describe`), or only the
+    /// template if `plain`, and a filter is true unless it is empty or
+    /// "0". Sorted lists come in table
     /// order whatever the criteria, the sorting is tested elsewhere.
     #[derive(Default)]
     pub struct TestHost {
+        pub plain: bool,
         pub sessions: Vec<SessionId>,
         pub winlinks: Vec<Winlink>,
         pub panes: Vec<(WinlinkId, Vec<PaneId>)>,
@@ -702,7 +699,9 @@ pub(crate) mod testing {
                 return None;
             }
             let mut out = template.to_vec();
-            out.extend_from_slice(describe(scope, values).as_bytes());
+            if !self.plain {
+                out.extend_from_slice(describe(scope, values).as_bytes());
+            }
             Some(out)
         }
 

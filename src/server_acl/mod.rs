@@ -23,13 +23,11 @@
 
 pub mod store;
 
-use std::ffi::CStr;
-
 pub use store::{Access, AclEvent, AclId, ServerAcl};
 
 use crate::global::with_acl;
 use crate::{
-    client, client_flag, clients_iter, cmdq_item, cmdq_print, proc_get_peer_gid, proc_get_peer_uid,
+    client, client_flag, clients_iter, proc_get_peer_gid, proc_get_peer_uid,
 };
 
 /// The user and group ID of a client's peer, None where they could not
@@ -100,11 +98,6 @@ pub fn server_acl_init() {
     with_acl(|acl| *acl = ServerAcl::new(owner));
 }
 
-/// Whether there is an entry for `id`.
-pub fn server_acl_find(id: AclId) -> bool {
-    with_acl(|acl| acl.contains(id))
-}
-
 /// Adds an entry with write access, if there is none.
 pub fn server_acl_allow(id: AclId) {
     with_acl(|acl| acl.allow(id));
@@ -138,49 +131,6 @@ pub unsafe fn server_acl_deny_write(id: AclId) {
     let event = with_acl(|acl| acl.deny_write(id));
     // SAFETY: the caller guarantees the clients are valid.
     unsafe { server_acl_update(event) };
-}
-
-/// The name of a user or group, or "unknown".
-///
-/// # Safety
-/// Calls getpwuid and getgrgid, whose results are only valid until the
-/// next call. The name is copied before returning.
-unsafe fn server_acl_name(id: AclId) -> String {
-    unsafe {
-        let name = match id {
-            AclId::User(uid) => {
-                let pw = libc::getpwuid(uid);
-                if pw.is_null() { None } else { Some((*pw).pw_name) }
-            }
-            AclId::Group(gid) => {
-                let gr = libc::getgrgid(gid);
-                if gr.is_null() { None } else { Some((*gr).gr_name) }
-            }
-        };
-        match name {
-            Some(name) => CStr::from_ptr(name).to_string_lossy().into_owned(),
-            None => "unknown".to_string(),
-        }
-    }
-}
-
-/// Prints the list for server-access -l, as "name (U,W)" with U or G for
-/// user or group and R or W for the access. Root is left out.
-///
-/// # Safety
-/// `item` must be a valid command queue item.
-pub unsafe fn server_acl_display(item: *mut cmdq_item) {
-    let entries: Vec<(AclId, bool)> = with_acl(|acl| acl.iter().collect());
-    unsafe {
-        for (id, read_only) in entries {
-            if id == AclId::User(0) {
-                continue;
-            }
-            let kind = if matches!(id, AclId::User(_)) { 'U' } else { 'G' };
-            let access = if read_only { 'R' } else { 'W' };
-            cmdq_print!(item, "{} ({kind},{access})", server_acl_name(id));
-        }
-    }
 }
 
 /// Checks a new client. Returns false if it is not allowed, otherwise

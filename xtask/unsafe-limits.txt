@@ -71,7 +71,6 @@
 4 src/cmd_/cmd_select_pane.rs
 2 src/cmd_/cmd_select_window.rs
 6 src/cmd_/cmd_send_keys.rs
-4 src/cmd_/cmd_server_access.rs
 12 src/cmd_/cmd_set_option.rs
 8 src/cmd_/cmd_show_options.rs
 12 src/cmd_/cmd_source_file.rs
@@ -129,7 +128,7 @@
 46 src/screen_redraw.rs
 90 src/screen_write.rs
 38 src/server.rs
-19 src/server_acl/mod.rs
+15 src/server_acl/mod.rs
 137 src/server_client.rs
 57 src/server_fn.rs
 72 src/session_.rs
