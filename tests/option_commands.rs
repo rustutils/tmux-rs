@@ -345,6 +345,7 @@ fn bind_key_like_3_8() {
         &[b"list-keys", b"-T", b"root"],
         &[b"list-keys", b"-T", b"prefix"],
         &[b"bind-key"],
+        &[b"list-commands", b"bind-key"],
         &[
             b"bind-key",
             b"-T",
