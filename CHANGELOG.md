@@ -214,8 +214,9 @@
   open because its window had gone kept its memory and a reference on
   the mode.
 - `list-keys` printed `%s-invalid-utf8` in place of a command, a key
-  or a table name holding bytes that are not valid UTF-8. A command
-  is now printed as it is, and the errors show such bytes as U+FFFD.
+  or a table name holding bytes that are not valid UTF-8, and U+FFFD
+  in place of such bytes in a note. Commands and notes are now printed
+  as they are, and the errors show such bytes as U+FFFD.
 - `server-access` with a user or group name that is not valid UTF-8
   crashed the server. Such a name is now looked up as it is and
   reported as unknown, as in tmux.

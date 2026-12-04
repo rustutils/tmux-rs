@@ -105,10 +105,9 @@ fn cmd_list_keys_get_prefix(ctx: &mut CmdCtx<'_>) -> Vec<u8> {
 
 /// The values of one binding for the format.
 fn cmd_list_keys_binding_values(bd: &ListedBinding, prefix: &[u8]) -> [(&'static str, FormatValue); 6] {
-    let note = String::from_utf8_lossy(bd.note.as_deref().unwrap_or_default());
     [
         ("key_repeat", FormatValue::number(i32::from(bd.repeat))),
-        ("key_note", FormatValue::Bytes(note.into_owned().into_bytes())),
+        ("key_note", FormatValue::Bytes(bd.note.clone().unwrap_or_default())),
         ("key_prefix", FormatValue::Bytes(prefix.to_vec())),
         ("key_table", FormatValue::Bytes(bd.table.clone())),
         ("key_string", FormatValue::Bytes(key_string_lookup_key(bd.key, 0).into_bytes())),

@@ -134,19 +134,25 @@ impl Server {
         let args: Vec<&OsStr> = args.iter().map(|a| OsStr::from_bytes(a)).collect();
         let result = self.tmux.cmd().args(args).run();
         let out = &result.output;
-        let mut stdout = String::from_utf8_lossy(&out.stdout).into_owned();
-        if first == b"show-messages" {
+        // Output is compared byte for byte. Errors, and the message log
+        // that holds them, are compared as text: this build cannot print
+        // bytes that are not UTF-8 in an error yet and shows U+FFFD.
+        let stdout = if first == b"show-messages" {
             // Each message starts with its time.
-            stdout = stdout
+            String::from_utf8_lossy(&out.stdout)
                 .lines()
                 .map(|l| l.split_once(": ").map_or(l, |(_, text)| text))
                 .collect::<Vec<_>>()
-                .join("\n");
-        }
+                .join("\n")
+                .escape_debug()
+                .to_string()
+        } else {
+            out.stdout.escape_ascii().to_string()
+        };
         normalise(&format!(
             "status {}\nout {}\nerr {}",
             out.status.code().unwrap_or(-1),
-            stdout.escape_debug(),
+            stdout,
             String::from_utf8_lossy(&out.stderr).escape_debug(),
         ))
     }
@@ -356,6 +362,17 @@ fn list_keys_like_3_8() {
         ],
         &[b"lsk", b"-T", b"bytes"],
         &[b"lsk", b"-T", b"bytes", b"-F", b"#{key_command}"],
+        &[
+            b"bind-key",
+            b"-T",
+            b"bytes",
+            b"-N",
+            b"\xfe note",
+            b"F2",
+            b"list-keys",
+        ],
+        &[b"lsk", b"-T", b"bytes", b"-N"],
+        &[b"lsk", b"-T", b"bytes", b"-F", b"#{key_note}|"],
         &[b"lsk", b"-T", b"mytable", b"\xc3\xa9"],
         &[b"lsc", b"-t", b"\xff"],
         &[b"lsw", b"-t", b"\xff"],
