@@ -382,6 +382,10 @@ fn list_keys_like_3_8() {
         &[b"lsk", b"-1", b"-N"],
         &[b"list-commands", b"list-keys"],
         &[b"lscm", b"lsk"],
+        &[b"lscm", b"list-k"],
+        &[b"lscm", b"-F", b"#{command_list_name}", b"list"],
+        &[b"lscm", b"-F", b"#{command_list_name}", b"nosuch"],
+        &[b"lscm", b"\xff"],
         &[
             b"lscm",
             b"-F",

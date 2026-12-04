@@ -241,16 +241,23 @@ unsafe fn cmd_list_keys_commands(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
         );
         format_defaults(ft, null_mut(), None, None, None);
 
+        // A command is found as the parser finds it (3.8): an alias, a
+        // full name or a prefix of one name.
         let command = args_string(args, 0);
-
-        for entry in CMD_TABLE {
-            if !command.is_null()
-                && (!streq_(command, entry.name)
-                    && entry.alias.is_none_or(|alias| !streq_(command, alias)))
-            {
-                continue;
+        let entries: Vec<&cmd_entry> = if command.is_null() {
+            CMD_TABLE.to_vec()
+        } else {
+            match cmd_find(&cstr_to_string_lossy(command)) {
+                Ok(entry) => vec![entry],
+                Err(cause) => {
+                    cmdq_error!(item, "{cause}");
+                    format_free(ft);
+                    return cmd_retval::CMD_RETURN_ERROR;
+                }
             }
+        };
 
+        for entry in entries {
             format_add!(ft, "command_list_name", "{}", entry.name);
             format_add!(
                 ft,

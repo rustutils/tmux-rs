@@ -204,6 +204,9 @@
 - The default `pane-border-format` is tmux 3.8's: with the mouse on, a
   pane's status line ends in buttons, `[z]` zooms the pane and `[x]`
   asks whether to kill it. `[f]` does nothing yet (floating panes).
+- `list-commands` finds the command it is given as tmux 3.8 does: by
+  alias, full name or a unique prefix, with an error for a name that is
+  unknown or could be several commands.
 
 ### Fixed
 
