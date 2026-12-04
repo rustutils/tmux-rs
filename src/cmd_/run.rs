@@ -49,7 +49,7 @@ use crate::server_acl::{
 };
 use crate::sort::SortCriteria;
 use crate::paste::{buffer_limit, now, paste_notify};
-use crate::prompt::KeyResult;
+use crate::prompt::{CallbackResult, KeyResult};
 use crate::events::events_remove_sink;
 use crate::wait_channel::{WaitOutcome, Waiter, wait_channel_start, wait_event_start};
 use crate::window_copy::window_copy_add;
@@ -1331,8 +1331,9 @@ unsafe fn cmd_job_free(data: *mut c_void) {
     unsafe { drop(Box::from_raw(data.cast::<JobWait>())) }
 }
 
-/// A command waiting for a prompt: the prompt's data.
-struct PromptWait {
+/// A command waiting for a prompt: what a pane prompt holds as its
+/// data, and the client as `prompt_wait` for a status line prompt.
+pub struct PromptWait {
     place: Place,
     /// The pane of a pane prompt.
     pane: Option<PaneId>,
@@ -1350,11 +1351,11 @@ unsafe fn cmd_start_prompt(place: Place, target: *mut cmd_find_state, prompt: Pr
         };
         let message = CString::new(prompt.message).unwrap_or_default();
         let input = CString::new(prompt.input).unwrap_or_default();
-        let wait = Box::into_raw(Box::new(PromptWait {
+        let wait = Box::new(PromptWait {
             place,
             pane: prompt.pane,
             then,
-        }));
+        });
         match prompt.pane.and_then(|id| pane_from_id(id)) {
             Some(wp) => pane_prompt::window_pane_set_prompt(
                 wp,
@@ -1364,7 +1365,7 @@ unsafe fn cmd_start_prompt(place: Place, target: *mut cmd_find_state, prompt: Pr
                 input.as_ptr().cast(),
                 cmd_prompt_input,
                 cmd_prompt_free,
-                wait,
+                Box::into_raw(wait),
                 prompt.flags,
                 prompt.ty,
             ),
@@ -1373,8 +1374,6 @@ unsafe fn cmd_start_prompt(place: Place, target: *mut cmd_find_state, prompt: Pr
                 target,
                 message.as_ptr().cast(),
                 input.as_ptr().cast(),
-                cmd_prompt_input,
-                cmd_prompt_free,
                 wait,
                 prompt.flags,
                 prompt.ty,
@@ -1383,22 +1382,41 @@ unsafe fn cmd_start_prompt(place: Place, target: *mut cmd_find_state, prompt: Pr
     }
 }
 
-/// The prompt callback: runs the continuation with the answer, at the
-/// waiting item or detached for the client that answered, and does
-/// what it replies. Returns 0 to close the prompt.
+/// The callback of a pane prompt: [`cmd_prompt_answer`] for the C
+/// string `s`. Returns 0 to close the prompt.
 ///
 /// # Safety
 /// `c` must be null or a valid client, `s` null or a C string.
 unsafe fn cmd_prompt_input(c: *mut client, wait: NonNull<PromptWait>, s: *const u8, kind: KeyResult) -> i32 {
     unsafe {
-        let wait = wait.as_ptr();
+        let text = (!s.is_null()).then(|| CStr::from_ptr(s.cast()).to_bytes().to_vec());
+        match cmd_prompt_answer(c, wait.as_ptr(), text, kind) {
+            CallbackResult::Close => 0,
+            CallbackResult::Continue => 1,
+        }
+    }
+}
+
+/// The answer to a prompt: runs the continuation with it, at the
+/// waiting item or detached for the client that answered, and does
+/// what it replies.
+///
+/// # Safety
+/// `c` must be null or a valid client and `wait` valid for the call.
+pub unsafe fn cmd_prompt_answer(
+    c: *mut client,
+    wait: *mut PromptWait,
+    text: Option<Vec<u8>>,
+    kind: KeyResult,
+) -> CallbackResult {
+    unsafe {
         let client = (!c.is_null()).then(|| (*c).id);
         let mut place = (*wait).place;
         if place.item.is_none() {
             place.client = client;
         }
         let answer = PromptAnswer {
-            text: (!s.is_null()).then(|| CStr::from_ptr(s.cast()).to_bytes().to_vec()),
+            text,
             kind,
             client,
             client_dead: !c.is_null() && (*c).flags.intersects(client_flag::DEAD),
@@ -1411,9 +1429,9 @@ unsafe fn cmd_prompt_input(c: *mut client, wait: NonNull<PromptWait>, s: *const 
                 if let Some(id) = (*wait).place.item.take() {
                     cmdq_continue(id);
                 }
-                0
+                CallbackResult::Close
             }
-            PromptReply::Stay => 1,
+            PromptReply::Stay => CallbackResult::Continue,
             PromptReply::Next { message, input } => {
                 let message = CString::new(message).unwrap_or_default();
                 let input = CString::new(input).unwrap_or_default();
@@ -1425,7 +1443,7 @@ unsafe fn cmd_prompt_input(c: *mut client, wait: NonNull<PromptWait>, s: *const 
                     }
                     None => status_prompt_update(c, message.as_ptr().cast(), input.as_ptr().cast()),
                 }
-                1
+                CallbackResult::Continue
             }
         }
     }

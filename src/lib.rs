@@ -2493,9 +2493,8 @@ struct client {
     prompt: Option<Box<prompt::Prompt>>,
     /// The target the prompt was opened with, for expanding its message.
     prompt_state: cmd_find_state,
-    prompt_inputcb: prompt_input_cb,
-    prompt_freecb: prompt_free_cb,
-    prompt_data: *mut c_void,
+    /// The command waiting for the answers of the status line prompt.
+    prompt_wait: Option<Box<cmd_::run::PromptWait>>,
 
     session: Option<SessionId>,
     last_session: Option<SessionId>,

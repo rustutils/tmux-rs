@@ -250,6 +250,7 @@ pub unsafe fn server_client_create(fd: i32) -> *mut client {
         (*c).pan_window = None;
         std::ptr::write(&raw mut (*c).message_string, None);
         std::ptr::write(&raw mut (*c).prompt, None);
+        std::ptr::write(&raw mut (*c).prompt_wait, None);
         std::ptr::write(&raw mut (*c).exit_session, None);
         std::ptr::write(&raw mut (*c).exit_message, None);
         std::ptr::write(&raw mut (*c).cwd, None);
@@ -518,12 +519,10 @@ pub unsafe fn server_client_lost(c: *mut client) {
         // message_string is Option<String>, dropped automatically by Box drop.
         (*c).message_timer = None;
 
-        // As prompt_free in 3.8: the prompt goes, and its callback data.
-        if (*c).prompt.take().is_some()
-            && let (Some(freecb), Some(data)) = ((*c).prompt_freecb, NonNull::new((*c).prompt_data))
-        {
-            freecb(data);
-        }
+        // As prompt_free in 3.8: the prompt goes, and the command that
+        // waits for its answers.
+        (*c).prompt = None;
+        (*c).prompt_wait = None;
 
         format_lost_client(c);
         // environ: Box<Environ> dropped automatically by registry removal

@@ -15,7 +15,8 @@ use std::time::Duration;
 
 
 use crate::prompt::{CallbackResult, Fire, KeyResult, Prompt};
-use crate::prompt_draw::{prompt_call, prompt_draw, prompt_env, prompt_layout, prompt_setup};
+use crate::cmd_::run::{PromptWait, cmd_prompt_answer};
+use crate::prompt_draw::{prompt_draw, prompt_env, prompt_layout, prompt_setup};
 use crate::prompt_history::prompt_history_add;
 use crate::*;
 use crate::options_::*;
@@ -506,14 +507,12 @@ pub unsafe fn status_message_redraw(c: *mut client) -> i32 {
 }
 
 /// Enable status line prompt.
-pub unsafe fn status_prompt_set<T>(
+pub unsafe fn status_prompt_set(
     c: *mut client,
     fs: *mut cmd_find_state,
     msg: *const u8,
     input: *const u8,
-    inputcb: unsafe fn(*mut client, NonNull<T>, *const u8, KeyResult) -> i32,
-    freecb: unsafe fn(NonNull<T>),
-    data: *mut T,
+    wait: Box<PromptWait>,
     flags: prompt_flags,
     prompt_type: PromptType,
 ) {
@@ -528,15 +527,7 @@ pub unsafe fn status_prompt_set<T>(
         (*c).prompt = Some(Box::new(Prompt::new(setup)));
         (*c).prompt_state = if fs.is_null() { cmd_find_state::default() } else { *fs };
 
-        (*c).prompt_inputcb = Some(std::mem::transmute::<
-            unsafe fn(*mut client, NonNull<T>, *const u8, KeyResult) -> i32,
-            unsafe fn(*mut client, NonNull<c_void>, *const u8, KeyResult) -> i32,
-        >(inputcb));
-        (*c).prompt_freecb = Some(std::mem::transmute::<
-            unsafe fn(NonNull<T>),
-            unsafe fn(NonNull<c_void>),
-        >(freecb));
-        (*c).prompt_data = data.cast(); // note we know this is non null
+        (*c).prompt_wait = Some(wait);
 
         if !flags.intersects(prompt_flags::PROMPT_INCREMENTAL | prompt_flags::PROMPT_NOFREEZE) {
             (*c).tty.flags |= tty_flags::TTY_FREEZE;
@@ -556,15 +547,8 @@ pub unsafe fn status_prompt_clear(c: *mut client) {
         if (*c).prompt.take().is_none() {
             return;
         }
-
-        if let (Some(prompt_freecb), Some(prompt_data)) =
-            ((*c).prompt_freecb, NonNull::new((*c).prompt_data))
-        {
-            prompt_freecb(prompt_data);
-        }
-        (*c).prompt_inputcb = None;
-        (*c).prompt_freecb = None;
-        (*c).prompt_data = null_mut();
+        // During an answer the wait is with the caller, which drops it.
+        (*c).prompt_wait = None;
 
         (*c).tty.flags &= !(tty_flags::TTY_NOCURSOR | tty_flags::TTY_FREEZE);
         (*c).flags |= CLIENT_ALLREDRAWFLAGS; /* was frozen and may have changed */
@@ -596,14 +580,29 @@ pub unsafe fn status_prompt_update(c: *mut client, msg: *const u8, input: *const
     }
 }
 
-/// Fire the prompt's callback for `fire` and returns the key's result.
-/// The callback may update, replace or clear the prompt.
+/// Gives the waiting command the answer `fire` and returns the key's
+/// result. The command may update, replace or clear the prompt.
 ///
 /// # Safety
 /// `c` must be a valid client.
 unsafe fn status_prompt_fire(c: *mut client, fire: Fire, result: KeyResult) -> KeyResult {
     unsafe {
-        let said = prompt_call((*c).prompt_inputcb, c, (*c).prompt_data, &fire);
+        // The wait is taken out for the answer, so a command that clears
+        // the prompt does not drop it while it runs. It goes back if the
+        // prompt is still there and nothing else waits on it.
+        let said = match (*c).prompt_wait.take() {
+            Some(mut wait) => {
+                // As 3.8's callbacks get it: a C string, empty if it
+                // holds a NUL.
+                let text = fire.text.clone().map(|t| CString::new(t).map(CString::into_bytes).unwrap_or_default());
+                let said = cmd_prompt_answer(c, &raw mut *wait, text, fire.kind);
+                if (*c).prompt.is_some() && (*c).prompt_wait.is_none() {
+                    (*c).prompt_wait = Some(wait);
+                }
+                said
+            }
+            None => CallbackResult::Close,
+        };
         match (*c).prompt.as_mut() {
             Some(prompt) => {
                 let result = prompt.fired(&fire, said, result);
