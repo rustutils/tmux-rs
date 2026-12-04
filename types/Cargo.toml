@@ -6,4 +6,11 @@ authors.workspace    = true
 license.workspace    = true
 repository.workspace = true
 homepage.workspace   = true
-description  = "Shared data types for tmux-rs: grid cells, attributes, colours, utf-8 data."
+description  = "Shared data types for tmux-rs: cells, attributes, colours."
+
+[dependencies]
+bitflags  = { version = "2.9.1" }
+tmux-utf8 = { path = "../utf8" }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }

@@ -70,16 +70,15 @@
 // otherwise require wrapping every single op.
 #![allow(unsafe_op_in_unsafe_fn)]
 
-mod attributes;
-mod cell;
+mod entry;
 mod flags;
 mod line;
 pub mod reader;
 
-pub use attributes::*;
-pub use cell::*;
+pub use entry::*;
 pub use flags::*;
 pub use line::*;
+pub use tmux_types::{GRID_ATTR_ALL_UNDERSCORE, GridAttr, GridCell, GridFlag};
 
 /// Whitespace character set for the reader's word-boundary logic.
 /// `cursor_next_word` and friends call `reader.in_set(WHITESPACE)` to

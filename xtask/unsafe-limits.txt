@@ -21,7 +21,7 @@
 18 event/src/backend/mod.rs
 6 event/src/buf.rs
 7 event/src/lib.rs
-1 grid/src/cell.rs
+1 grid/src/entry.rs
 48 grid/src/lib.rs
 4 log/src/lib.rs
 5 protocol/src/compat.rs
