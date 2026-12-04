@@ -601,11 +601,12 @@ fn tree_menu_client_killed() {
         pause(300);
         s.run(&["choose-tree", "-t", "main"]);
         pause(500);
-        let _ = a.read_raw();
+        let _ = a.read_until_quiet(Duration::from_millis(200));
         a.mouse(2, 4, 0, true);
         a.mouse(2, 4, 0, false);
         pause(700);
-        let shown = String::from_utf8_lossy(&a.read_raw()).contains("Cancel");
+        let shown = String::from_utf8_lossy(&a.read_until_quiet(Duration::from_millis(200)))
+            .contains("Cancel");
         a.kill();
         pause(500);
         let (mut b, _) = s.attach("main");
@@ -703,7 +704,10 @@ fn config_client_killed_while_loading() {
             .output()
             .expect("run the second client");
         let _ = a.wait();
-        let out = String::from_utf8_lossy(&b.stdout).replace(&*dir.path().to_string_lossy(), "DIR");
+        // The temporary directory may be under a symbolic link (/var is
+        // /private/var on macOS) and the session path is the resolved one.
+        let real = dir.path().canonicalize().expect("canonicalize temp dir");
+        let out = String::from_utf8_lossy(&b.stdout).replace(&*real.to_string_lossy(), "DIR");
         let _ = client(&second, &["-f/dev/null", "kill-server"]).output();
         out.trim().to_string()
     };

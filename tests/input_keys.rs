@@ -437,7 +437,7 @@ fn extended_keys_are_written_like_3_8() {
         "C-S-a", "C-Tab", "M-x", "C-S-M-b", "S-Tab", "C-Enter", "C-é",
     ];
     for format in ["xterm", "csi-u"] {
-        let want = extended_keys_received(std::path::Path::new("/usr/bin/tmux"), format, &keys);
+        let want = extended_keys_received(&harness::reference_bin(), format, &keys);
         let got = extended_keys_received(&harness::server_bin(), format, &keys);
         assert_eq!(got, want, "{format}");
         assert!(want.ends_with('q'), "{want}");

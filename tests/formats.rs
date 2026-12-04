@@ -6,7 +6,7 @@
 //! (`#{l:...}`) returns before most other modifiers run.
 //!
 //! The expected values were checked against tmux 3.8 (`TMUX_SERVER_BIN` and
-//! `TMUX_CLIENT_BIN` set to /usr/bin/tmux). Cases that 3.8 passes and tmux-rs
+//! `TMUX_CLIENT_BIN` set to the reference tmux 3.8). Cases that 3.8 passes and tmux-rs
 //! does not are in the ignored tests at the end, grouped by what is
 //! missing, so `--ignored` shows what is left to port.
 //!

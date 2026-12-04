@@ -7,7 +7,7 @@
 //! of the input was parsed. The outcome is what the program got back,
 //! the pane's screen with its attributes, and a list of formats (cursor,
 //! modes, region, tabs, title, name, path). `like_3_8` wants the same
-//! outcome from /usr/bin/tmux and from this build.
+//! outcome from the reference tmux 3.8 and from this build.
 //!
 //! The order tests attach a control client and check where a
 //! notification shows next to the %output of the same input.
@@ -142,7 +142,7 @@ fn like_3_8(setup: &[&[&str]], input: &[u8]) {
 
 /// As `like_3_8` for input written in parts with pauses.
 fn parts_like_3_8(setup: &[&[&str]], parts: &[&[u8]]) -> Outcome {
-    let want = outcome_parts(Path::new("/usr/bin/tmux"), setup, parts);
+    let want = outcome_parts(&harness::reference_bin(), setup, parts);
     let got = outcome_parts(&harness::server_bin(), setup, parts);
     assert!(want == got, "differs\n3.8:  {want:#?}\nthis: {got:#?}");
     got
@@ -692,7 +692,7 @@ fn nested_replies(
 /// Wants the same answers and buffer from tmux 3.8 and from this build,
 /// both attached to a 3.8 terminal.
 fn nested_like_3_8(inner: &[&[&str]], outer: &[&[&str]], input: &[u8]) -> (String, String) {
-    let want = nested_replies(Path::new("/usr/bin/tmux"), inner, outer, input);
+    let want = nested_replies(&harness::reference_bin(), inner, outer, input);
     let got = nested_replies(&harness::server_bin(), inner, outer, input);
     assert!(want == got, "differs\n3.8:  {want:?}\nthis: {got:?}");
     got
@@ -845,7 +845,7 @@ fn control_lines(bin: &Path, input: &[u8]) -> Vec<String> {
 /// Where notifications show next to the output that caused them, as
 /// tmux 3.8 orders them.
 fn order_like_3_8(input: &[u8]) -> Vec<String> {
-    let want = control_lines(Path::new("/usr/bin/tmux"), input);
+    let want = control_lines(&harness::reference_bin(), input);
     let got = control_lines(&harness::server_bin(), input);
     assert!(want == got, "differs\n3.8:  {want:#?}\nthis: {got:#?}");
     got

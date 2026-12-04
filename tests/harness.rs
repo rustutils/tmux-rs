@@ -729,6 +729,31 @@ impl PtyClient {
         self.mouse(0, x, y, false);
     }
 
+    /// Read everything the client writes until its terminal stays quiet
+    /// for `quiet`. A PTY holds little (about 1 KiB on macOS), so a client
+    /// drawing a whole screen waits for us to read before it writes the
+    /// rest, and one `read_raw` gets only the start of it.
+    pub fn read_until_quiet(&mut self, quiet: Duration) -> Vec<u8> {
+        let mut output = self.read_raw();
+        loop {
+            let mut pfd = libc::pollfd {
+                fd: self.master.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            let ms = i32::try_from(quiet.as_millis()).unwrap_or(i32::MAX);
+            // SAFETY: pfd is a valid pollfd for an open descriptor.
+            if unsafe { libc::poll(&raw mut pfd, 1, ms) } <= 0 {
+                return output;
+            }
+            let more = self.read_raw();
+            if more.is_empty() {
+                return output;
+            }
+            output.extend(more);
+        }
+    }
+
     /// Read all currently available output from the terminal.
     /// Returns the raw bytes (including escape sequences).
     #[expect(

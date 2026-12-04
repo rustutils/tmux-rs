@@ -4,7 +4,7 @@
 //! a given TERM, options and environment. `show-messages -T` then
 //! lists every capability the server holds for the terminal, and
 //! `client_termfeatures` its features. `described_like_3_8` wants the
-//! same from /usr/bin/tmux and from this build, with the server and
+//! same from the reference tmux 3.8 and from this build, with the server and
 //! the client from the same binary, because the client reads terminfo
 //! and the server makes the description from what it sends.
 
@@ -117,7 +117,7 @@ const NOT_COMPARED: &[&str] = &[
 
 /// Wants the same description from tmux 3.8 and from this build.
 fn described_like_3_8(setup: Setup<'_>) {
-    let want = described(Path::new("/usr/bin/tmux"), setup);
+    let want = described(&harness::reference_bin(), setup);
     let got = described(&harness::server_bin(), setup);
     let (want, got) = match (want, got) {
         (Ok(want), Ok(got)) => (want, got),
@@ -349,7 +349,8 @@ fn hardcopy_and_generic_terminals_like_3_8() {
 /// must mean the same feature by a bit, in both directions.
 #[test]
 fn features_cross_between_3_8_and_this_build() {
-    let reference = Path::new("/usr/bin/tmux");
+    let reference = harness::reference_bin();
+    let reference = reference.as_path();
     let ours = harness::server_bin();
     let want = described(
         reference,
@@ -467,7 +468,7 @@ fn features_inside_tmux(bin: &Path) -> String {
 fn the_features_of_a_client_inside_tmux_like_3_8() {
     // tmux asks the terminal whether it has synchronized output and
     // adds sync from the answer.
-    let want = features_inside_tmux(Path::new("/usr/bin/tmux"));
+    let want = features_inside_tmux(&harness::reference_bin());
     let got = features_inside_tmux(&harness::server_bin());
     assert_eq!(got, want);
     assert!(
@@ -536,7 +537,7 @@ fn attach_and_detach_bytes(
 fn application_escape_mode_needs_its_feature_like_3_8() {
     for (args, wanted) in [(&[][..], false), (&["-T", "appesc"][..], true)] {
         let mut seen = Vec::new();
-        for bin in [Path::new("/usr/bin/tmux"), &harness::server_bin()] {
+        for bin in [&harness::reference_bin(), &harness::server_bin()] {
             let (start, stop) = attach_and_detach_bytes(bin, "xterm-256color", args, &[]);
             seen.push((start.contains("\x1b[?7727h"), stop.contains("\x1b[?7727l")));
         }
@@ -553,7 +554,7 @@ fn clear_on_attach_like_3_8() {
     let off: &[&[&str]] = &[&["set", "-s", "clear-on-attach", "off"]];
     for (commands, wanted) in [(&[][..], (true, false, true)), (off, (false, true, false))] {
         let mut seen = Vec::new();
-        for bin in [Path::new("/usr/bin/tmux"), &harness::server_bin()] {
+        for bin in [&harness::reference_bin(), &harness::server_bin()] {
             let (start, stop) = attach_and_detach_bytes(bin, "xterm-256color", &[], commands);
             seen.push((
                 start.contains("\x1b[?1049h"),
@@ -595,7 +596,7 @@ fn focus_follows_mouse_mode_like_3_8() {
         &["set", "-g", "focus-follows-mouse", "on"],
     ];
     for (commands, all) in [(mouse, false), (follows, true)] {
-        for bin in [Path::new("/usr/bin/tmux"), &harness::server_bin()] {
+        for bin in [&harness::reference_bin(), &harness::server_bin()] {
             let (start, _) = attach_and_detach_bytes(bin, "xterm-256color", &[], commands);
             // All motion is asked as 1000, 1002 and 1003 together.
             assert!(

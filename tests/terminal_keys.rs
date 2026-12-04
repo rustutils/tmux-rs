@@ -8,7 +8,7 @@
 //! pauses and commands between them. The outcome is what the pane's
 //! program received and a list of client formats (features, terminal
 //! type, flags, size). `like_3_8` wants the same outcome from
-//! /usr/bin/tmux and from this build.
+//! the reference tmux 3.8 and from this build.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -169,7 +169,7 @@ pub(super) fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
 /// Wants the same outcome from tmux 3.8 and from this build, and
 /// returns it.
 pub(super) fn like_3_8(case: &Case<'_>) -> Outcome {
-    let want = outcome(Path::new("/usr/bin/tmux"), case);
+    let want = outcome(&harness::reference_bin(), case);
     let got = outcome(&harness::server_bin(), case);
     assert!(want == got, "differs\n3.8:  {want:?}\nthis: {got:?}");
     want
@@ -301,7 +301,7 @@ fn the_size_question_is_given_up() {
         ],
         ..PLAIN
     };
-    let old = outcome(Path::new("/usr/bin/tmux"), &case);
+    let old = outcome(&harness::reference_bin(), &case);
     assert!(
         old.pane.contains("<M-a>"),
         "3.8 gave the question up: {old:?}"
@@ -575,21 +575,24 @@ fn user_keys_like_3_8() {
     );
 }
 
-/// An empty user key is no key. (3.8 reads past the empty string when
-/// it adds it to its tree. tmux-rs stopped with a panic.)
+/// An empty user key is no key. (tmux-rs stopped with a panic.) This
+/// is not compared with 3.8: it reads past the empty string when it adds
+/// it to its tree, so what the byte after it in memory happens to be
+/// decides the outcome. On macOS it makes NUL the key User0 and the NUL
+/// is lost.
 #[test]
-fn an_empty_user_key_like_3_8() {
-    keys_like_3_8(
-        Case {
-            setup: &[
-                &["set", "-s", "user-keys[0]", ""],
-                &["set", "-s", "user-keys[1]", "\x1bXY"],
-                &["bind", "-n", "User1", "send-keys", "-l", "<user1>"],
-            ],
-            ..PLAIN
-        },
-        b"a\x1bXYb\x00c",
-    );
+fn an_empty_user_key() {
+    let case = Case {
+        setup: &[
+            &["set", "-s", "user-keys[0]", ""],
+            &["set", "-s", "user-keys[1]", "\x1bXY"],
+            &["bind", "-n", "User1", "send-keys", "-l", "<user1>"],
+        ],
+        steps: &[Send(ANSWERS), Pause(300), Send(b"a\x1bXYb\x00c")],
+        ..PLAIN
+    };
+    let got = outcome(&harness::server_bin(), &case);
+    assert_eq!(got.pane, "a<user1>b\\x00c");
 }
 
 /// A user key set while the client is attached is a key at once.

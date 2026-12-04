@@ -616,6 +616,9 @@ fn read_only_steps(bin: &std::path::Path) -> Vec<String> {
     h.new_session()
         .args(["-x", "80", "-y", "24", "sh -c 'seq 1 50; exec sleep 1000'"])
         .run();
+    // Copy mode copies the screen when it starts, so the output must be
+    // there first: after 50 lines the cursor is on the last row.
+    h.wait_for("#{cursor_y}", |v| v == "23", Duration::from_secs(5));
     let (mut client, _) = PtyClient::spawn_bin(&h, bin, &["attach", "-r"], 80, 24, &[]);
     h.wait_for("#{session_attached}", |v| v == "1", Duration::from_secs(5));
     let name = h
@@ -644,7 +647,7 @@ fn read_only_steps(bin: &std::path::Path) -> Vec<String> {
 /// select or copy, and send-keys to it runs only copy mode commands.
 #[test]
 fn read_only_copy_mode_like_3_8() {
-    let want = read_only_steps(std::path::Path::new("/usr/bin/tmux"));
+    let want = read_only_steps(&harness::reference_bin());
     let got = read_only_steps(&harness::server_bin());
     assert_eq!(got, want);
     assert_eq!(want[2], "mode=1 y=19 sel=0", "{want:?}");
@@ -706,7 +709,7 @@ fn list_keys_order_like_3_8() {
             .map(|l| l.split_whitespace().nth(3).unwrap_or_default().to_string())
             .collect::<Vec<_>>()
     };
-    let want = order("/usr/bin/tmux");
+    let want = order(harness::reference_bin().to_str().unwrap());
     assert_eq!(want.len(), KEYS.len(), "{want:?}");
     let got = order(harness::server_bin().to_str().unwrap());
     assert_eq!(got, want);

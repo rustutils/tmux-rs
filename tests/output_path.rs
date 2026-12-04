@@ -440,7 +440,7 @@ fn terminal_after_like_3_8(
     later: &[&[u8]],
     ask: &str,
 ) -> Vec<String> {
-    let want = nested_screen_after(Path::new("/usr/bin/tmux"), setup, later, ask);
+    let want = nested_screen_after(&harness::reference_bin(), setup, later, ask);
     let got = nested_screen_after(&harness::server_bin(), setup, later, ask);
     assert!(
         want == got,
@@ -523,7 +523,7 @@ pub(crate) fn screen_like_3_8(name: &str, setup: &[&[&str]]) {
 
 /// As `screen_like_3_8`, for a pane whose program runs `print` first.
 pub(crate) fn screen_of_like_3_8(name: &str, print: &str, setup: &[&[&str]]) {
-    let want = nested_screen_of(Path::new("/usr/bin/tmux"), print, setup);
+    let want = nested_screen_of(&harness::reference_bin(), print, setup);
     let got = nested_screen_of(&harness::server_bin(), print, setup);
     let row = want
         .iter()
@@ -1744,7 +1744,7 @@ fn bytes_like_3_8(name: &str) {
     const TRIES: usize = 3;
     let mut differences = Vec::new();
     for _ in 0..TRIES {
-        let want = without_times(client_bytes(Path::new("/usr/bin/tmux"), &case));
+        let want = without_times(client_bytes(&harness::reference_bin(), &case));
         let got = without_times(client_bytes(&harness::server_bin(), &case));
         if want == got {
             return;

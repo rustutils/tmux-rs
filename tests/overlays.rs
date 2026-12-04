@@ -287,7 +287,7 @@ fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
 
 /// Wants the same outcome from 3.8 and from this build, and returns it.
 fn like_3_8(case: Case<'_>) -> Outcome {
-    let want = outcome(Path::new("/usr/bin/tmux"), &case);
+    let want = outcome(&harness::reference_bin(), &case);
     let got = outcome(&harness::server_bin(), &case);
     if want != got {
         let row = want

@@ -331,7 +331,7 @@ fn default_client_command_like_3_8() {
         seen.push(lines(&tmux, &["ls", "-F", "#{session_name}"]).join(" "));
         seen
     };
-    let want = outcome(std::path::Path::new("/usr/bin/tmux"));
+    let want = outcome(&harness::reference_bin());
     assert_eq!(outcome(&harness::server_bin()), want);
     assert!(
         want.contains(&"ran true [hello\nthere] []".to_string()),
