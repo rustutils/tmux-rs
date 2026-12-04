@@ -204,7 +204,7 @@ fn normalise(text: &str) -> String {
 
 /// Runs `cases` on 3.8 and on this build, in order on one server each,
 /// and wants the same outcome of each.
-fn like_3_8(cases: &[&[&[u8]]]) {
+pub(super) fn like_3_8(cases: &[&[&[u8]]]) {
     let run = |bin: &Path| {
         let server = Server::start(bin);
         cases
