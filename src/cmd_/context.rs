@@ -53,7 +53,7 @@ use crate::message_log::Message;
 use crate::paste::{PasteBuffer, PasteError, PasteEvent};
 use crate::prompt_history::PromptType;
 use crate::server_acl::AclId;
-use crate::sort::SortCriteria;
+use crate::sort::{SortCriteria, SortError};
 use crate::sort_get::sort_buffers;
 use crate::{ClientId, PaneId, SessionId, WinlinkId, args, args_value, key_code};
 
@@ -189,7 +189,6 @@ pub enum AclChange {
 pub enum FormatScope {
     /// A tree for the command's client with the values of these
     /// entities (`format_defaults`). The listing commands use it.
-    #[expect(dead_code, reason = "used by the listing commands, converted next")]
     Entities(FormatEntities),
     /// The tree of the command's target (`format_create_from_target`).
     Target,
@@ -358,6 +357,13 @@ impl<'a> CmdArgs<'a> {
     /// The number of arguments after the flags.
     pub fn count(self) -> usize {
         self.args.values.len()
+    }
+
+    /// The sort criteria of -O and -r. An order that is not UTF-8 is
+    /// not an order name.
+    pub fn sort_criteria(self) -> Result<SortCriteria, SortError> {
+        let order = self.get('O').map(|o| std::str::from_utf8(o).unwrap_or(""));
+        SortCriteria::from_args(order, self.has('r'))
     }
 
     /// Argument `idx` after the flags, as `args_string`.

@@ -17,7 +17,6 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatScope};
-use crate::sort::SortCriteria;
 use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
 
 pub static CMD_LIST_BUFFERS_ENTRY: cmd_entry = cmd_entry {
@@ -42,9 +41,7 @@ fn cmd_list_buffers_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let args = ctx.args();
     let template = args.get('F').unwrap_or(LIST_BUFFERS_TEMPLATE);
     let filter = args.get('f');
-    // An order that is not UTF-8 is not an order name.
-    let order = args.get('O').map(|o| std::str::from_utf8(o).unwrap_or(""));
-    let criteria = SortCriteria::from_args(order, args.has('r'))?;
+    let criteria = args.sort_criteria()?;
 
     for pb in ctx.paste().sorted(&criteria) {
         let scope = FormatScope::PasteBuffer(pb);

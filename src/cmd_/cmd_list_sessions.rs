@@ -11,7 +11,13 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::*;
+//! list-sessions: one line per session, sorted with -O and -r, filtered
+//! with -f.
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope, FormatValue};
+use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
 
 pub static CMD_LIST_SESSIONS_ENTRY: cmd_entry = cmd_entry {
     name: "list-sessions",
@@ -21,61 +27,85 @@ pub static CMD_LIST_SESSIONS_ENTRY: cmd_entry = cmd_entry {
     usage: "[-r] [-F format] [-f filter] [-O order]",
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Old(cmd_list_sessions_exec),
+    exec: CmdExec::Ctx(cmd_list_sessions_exec),
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };
 
-const LIST_SESSIONS_TEMPLATE: *const u8 = c!(
-    "#{session_name}: #{session_windows} windows (created #{t:session_created})#{?session_grouped, (group ,}#{session_group}#{?session_grouped,),}#{?session_attached, (attached),}"
-);
+const LIST_SESSIONS_TEMPLATE: &[u8] = b"#{session_name}: #{session_windows} windows (created #{t:session_created})#{?session_grouped, (group ,}#{session_group}#{?session_grouped,),}#{?session_attached, (attached),}";
 
-unsafe fn cmd_list_sessions_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
+/// Prints a line for each session, expanded for the command's client and
+/// the session, with #{line} the number of the line.
+fn cmd_list_sessions_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    let template = args.get('F').unwrap_or(LIST_SESSIONS_TEMPLATE);
+    let filter = args.get('f');
+    let criteria = args.sort_criteria()?;
 
-        let mut template = args_get(args, b'F');
-        if template.is_null() {
-            template = LIST_SESSIONS_TEMPLATE;
+    let client = ctx.client().map(|c| c.id);
+    for (n, session) in ctx.host().sessions(&criteria).into_iter().enumerate() {
+        let scope = FormatScope::Entities(FormatEntities {
+            client,
+            session: Some(session),
+            ..FormatEntities::default()
+        });
+        let values = [("line", FormatValue::number(n))];
+        if let Some(line) = ctx.host().expand(&scope, &values, filter, template) {
+            ctx.print(line);
         }
-        let filter = args_get(args, b'f');
+    }
+    Ok(CmdFlow::Done)
+}
 
-        let criteria = match args_sort_criteria(args) {
-            Ok(criteria) => criteria,
-            Err(e) => {
-                cmdq_error!(item, "{e}");
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
-        };
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts, printed};
+    use crate::cmd_::context::ClientInfo;
+    use crate::{ClientId, SessionId};
 
-        let c = cmdq_get_client(item);
-        for (n, s) in sort_get_sessions(&criteria).into_iter().enumerate() {
-            let ft = format_create(
-                cmdq_get_client(item),
-                item,
-                FORMAT_NONE,
-                format_flags::empty(),
-            );
-            format_add!(ft, "line", "{n}");
-            format_defaults(ft, c, NonNull::new(s), None, None);
-
-            let flag;
-            if !filter.is_null() {
-                let expanded = format_expand(ft, filter);
-                flag = format_true(expanded);
-                free_(expanded);
-            } else {
-                flag = true;
-            }
-            if flag {
-                let line = format_expand(ft, template);
-                cmdq_print_bytes(item, CStr::from_ptr(line.cast()).to_bytes());
-                free_(line);
-            }
-
-            format_free(ft);
+    fn host() -> TestHost {
+        TestHost {
+            sessions: vec![SessionId(2), SessionId(0)],
+            ..TestHost::default()
         }
+    }
 
-        cmd_retval::CMD_RETURN_NORMAL
+    #[test]
+    fn a_line_for_each_session_with_its_number() {
+        let mut p = parts();
+        p.client = Some(ClientInfo {
+            id: ClientId(7),
+            attached: false,
+            control: false,
+        });
+        let a = args(&[('F', Some("x"))], &[]);
+        let mut c = ctx_with(&a, p, host());
+        cmd_list_sessions_exec(&mut c).unwrap();
+        assert_eq!(
+            printed(&c.take_effects()),
+            ["x c7 s2 w- p- line=0", "x c7 s0 w- p- line=1"]
+        );
+    }
+
+    #[test]
+    fn the_filter_and_the_default_template() {
+        let a = args(&[('f', Some("0"))], &[]);
+        let mut c = ctx_with(&a, parts(), host());
+        cmd_list_sessions_exec(&mut c).unwrap();
+        assert!(printed(&c.take_effects()).is_empty());
+
+        let a = args(&[], &[]);
+        let mut c = ctx_with(&a, parts(), host());
+        cmd_list_sessions_exec(&mut c).unwrap();
+        let lines = printed(&c.take_effects());
+        assert!(lines[0].starts_with("#{session_name}: "), "{lines:?}");
+    }
+
+    #[test]
+    fn invalid_order() {
+        let a = args(&[('O', Some("bogus"))], &[]);
+        let result = cmd_list_sessions_exec(&mut ctx_with(&a, parts(), host()));
+        assert_eq!(result.err().map(|e| e.to_string()).as_deref(), Some("invalid sort order"));
     }
 }
