@@ -101,7 +101,7 @@ unsafe fn cmd_list_keys_format_add_key_binding(ft: *mut format_tree, tb: &TableB
         format_add!(ft, "key_string", "{}", key_string_lookup_key(bd.key, 0));
 
         let s = cmd_list_print(&*bd.cmds.as_ptr(), CMD_LIST_PRINT_ESCAPED | CMD_LIST_PRINT_NO_GROUPS);
-        format_add!(ft, "key_command", "{}", _s(s));
+        format_add_bytes(ft, b"key_command", CStr::from_ptr(s.cast()).to_bytes());
         free_(s);
     }
 }
@@ -121,7 +121,7 @@ unsafe fn cmd_list_keys_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retva
         if !keystr.is_null() {
             only = key_string_lookup_string(keystr);
             if only == KEYC_UNKNOWN {
-                cmdq_error!(item, "invalid key: {}", _s(keystr));
+                cmdq_error!(item, "invalid key: {}", cstr_to_string_lossy(keystr));
                 return cmd_retval::CMD_RETURN_ERROR;
             }
             only &= KEYC_MASK_KEY | KEYC_MASK_MODIFIERS;
@@ -140,7 +140,7 @@ unsafe fn cmd_list_keys_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retva
         if !tablename.is_null() {
             let name = CStr::from_ptr(tablename.cast()).to_bytes();
             if !key_bindings_has_table(name) {
-                cmdq_error!(item, "table {} doesn't exist", _s(tablename));
+                cmdq_error!(item, "table {} doesn't exist", cstr_to_string_lossy(tablename));
                 return cmd_retval::CMD_RETURN_ERROR;
             }
             table = Some(name);
@@ -172,7 +172,7 @@ unsafe fn cmd_list_keys_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retva
             !(filter_key && key != only) && !(filter_notes && tb.bd.note.is_none())
         });
         if filter_key && l.is_empty() {
-            cmdq_error!(item, "unknown key: {}", _s(keystr));
+            cmdq_error!(item, "unknown key: {}", cstr_to_string_lossy(keystr));
             return cmd_retval::CMD_RETURN_ERROR;
         }
         if single {

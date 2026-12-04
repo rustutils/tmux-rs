@@ -207,6 +207,9 @@
 
 ### Fixed
 
+- `list-keys` printed `%s-invalid-utf8` in place of a command, a key
+  or a table name holding bytes that are not valid UTF-8. A command
+  is now printed as it is, and the errors show such bytes as U+FFFD.
 - `server-access` with a user or group name that is not valid UTF-8
   crashed the server. Such a name is now looked up as it is and
   reported as unknown, as in tmux.
