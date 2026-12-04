@@ -22,7 +22,7 @@ const T: Duration = Duration::from_secs(5);
 
 /// One thing done to the client under test.
 #[derive(Clone, Copy)]
-enum Step<'a> {
+pub(crate) enum Step<'a> {
     /// A command on the inner server, `CLIENT` replaced by the client's
     /// name. The step waits for it to finish.
     Run(&'a [&'a str]),
@@ -43,24 +43,24 @@ enum Step<'a> {
     Second,
 }
 
-use Step::{Keys, Open, Pause, Resize, Run, Second, Type};
+pub(crate) use Step::{Keys, Open, Pause, Resize, Run, Second, Type};
 
 /// A setup, the steps on an attached client, and what to ask at the end.
 #[derive(Clone, Copy)]
-struct Case<'a> {
+pub(crate) struct Case<'a> {
     /// Commands run before the client attaches.
-    setup: &'a [&'a [&'a str]],
+    pub(crate) setup: &'a [&'a [&'a str]],
     /// What the window's first pane runs.
-    pane: &'a str,
+    pub(crate) pane: &'a str,
     /// Steps on the attached client.
-    steps: &'a [Step<'a>],
+    pub(crate) steps: &'a [Step<'a>],
     /// A format expanded on the inner server at the end, empty for none.
-    ask: &'a str,
+    pub(crate) ask: &'a str,
     /// Whether the commands started with Open have finished by the end.
-    finished: bool,
+    pub(crate) finished: bool,
 }
 
-const PLAIN: Case<'static> = Case {
+pub(crate) const PLAIN: Case<'static> = Case {
     setup: &[],
     pane: "printf 'the pane'; exec sleep 1000",
     steps: &[],
@@ -70,12 +70,12 @@ const PLAIN: Case<'static> = Case {
 
 /// What a case left behind.
 #[derive(PartialEq, Debug)]
-struct Outcome {
-    screen: Vec<String>,
+pub(crate) struct Outcome {
+    pub(crate) screen: Vec<String>,
     /// The second client's screen, if one attached.
     second: Vec<String>,
     cursor: String,
-    answer: String,
+    pub(crate) answer: String,
     finished: Vec<bool>,
 }
 
@@ -286,7 +286,7 @@ fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
 }
 
 /// Wants the same outcome from 3.8 and from this build, and returns it.
-fn like_3_8(case: Case<'_>) -> Outcome {
+pub(crate) fn like_3_8(case: Case<'_>) -> Outcome {
     let want = outcome(&harness::reference_bin(), &case);
     let got = outcome(&harness::server_bin(), &case);
     if want != got {
@@ -320,7 +320,7 @@ fn like_3_8(case: Case<'_>) -> Outcome {
 }
 
 /// Steps followed by `more`.
-fn steps<'a>(first: &[Step<'a>], more: &[Step<'a>]) -> Vec<Step<'a>> {
+pub(crate) fn steps<'a>(first: &[Step<'a>], more: &[Step<'a>]) -> Vec<Step<'a>> {
     first.iter().chain(more).copied().collect()
 }
 
