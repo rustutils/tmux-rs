@@ -72,9 +72,11 @@ unsafe fn cmd_server_access_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
             return cmd_retval::CMD_RETURN_ERROR;
         }
 
-        let arg = format_single(
+        // The argument may hold bytes that are not UTF-8, they are
+        // looked up as they are.
+        let arg = format_single_bytes(
             item,
-            cstr_to_str(args_string(args, 0)),
+            args_string(args, 0),
             c,
             null_mut(),
             None,
