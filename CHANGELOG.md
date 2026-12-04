@@ -4,313 +4,305 @@
 
 ### Compatibility with tmux 3.8
 
-- The `default-client-command` option (tmux 3.8): the commands tmux
-  runs when it is started without one, `new-session` by default.
-- The `focus-follows-mouse` option (tmux 3.8): with the mouse on,
-  moving the mouse into a pane selects it.
-- The `initial-repeat-time` option (tmux 3.8): when it is not 0, a key
-  bound with `-r` waits that long for the first repeat, and then
-  `repeat-time` for the ones after it.
-- A menu belongs to its window, as in tmux 3.8: every client that shows
-  the window sees it, it is placed in the window (a larger menu starts at
-  the window's edge) and moves in when the window shrinks. `display-menu`
-  returns at once, and `-x L` and `-y L` place a menu where the window's
-  last one was. The panes of the window lose focus while it is open.
-- Menus take keys and the mouse as in tmux 3.8: moving the mouse with no
-  button held only highlights an item (a menu opened from another one no
-  longer closes when the mouse moves over it), an item's key matches
-  without the key's flags (a key from the keypad), and `C-[` closes the
-  menu. Separators next to each other are shown as one, and the menu
-  styles keep their attributes (bold, italics and so on).
-- A popup looks at `popup-style` and `popup-border-style` again each
-  time it is drawn, so a change shows while it is open, and its program
-  starts with the global `cursor-style` and `cursor-colour`, as in
-  tmux 3.8.
-- Hyperlinks printed in a popup stay links when the popup is drawn
-  again, as in tmux 3.8 (in builds with the `hyperlinks` feature).
-- Styles take the keywords of tmux 3.8: `dim=N%`, `width=N`, `pad=N`
-  and `noattr`. Only `noattr` has an effect so far.
-- A copy mode selection keeps the attributes of the text under it, and
-  its colours where `mode-style` leaves them default, as in tmux 3.8.
-  `noattr` in `mode-style` drops the attributes.
-- The active pane loses focus while a popup is open on its client and
-  gets it back when the popup closes, as in tmux 3.8 (focus events and
-  the pane-focus-in and pane-focus-out hooks).
-- `display-popup` on a client with a popup open changes that popup: its
-  title, border lines, styles and, with `-E`, `-k` or `-N`, its flags,
-  as in tmux 3.8. It does nothing for a control client.
-- `display-popup -k` (tmux 3.8): any key closes the popup once its
-  program has exited.
-- A drag that starts inside a popup no longer moves the popup when it
-  reaches the border, as in tmux 3.8. Only a button pressed on the
-  border (or with the meta key) moves or sizes it, and the rest of the
-  drag goes to the program in the popup.
-- A popup has no menu any more, as in tmux 3.8: the right mouse button on
-  its top or left border, or outside it, does nothing. The menu offered
-  Close, Paste, Fill Space, Centre and To Horizontal or Vertical Pane.
-- What a terminal sends while its client has no session (in the moment
-  between the end of its session and its exit) is dropped, as in 3.8. A focus
-  report in that moment could stop the server.
-- While the terminal owes an answer (device attributes, the synchronized
-  output report, its colours, its size, the clipboard), the server waits 500
-  ms on an escape instead of `escape-time`, as 3.8, so that an answer that
-  arrives in pieces is not taken for keys. Every question is given up after
-  five seconds. tmux 3.8 never gives up the question about the size in
-  pixels, so there an escape is slow for good on a terminal that has no
-  pixel size and does not answer (the Linux console). tmux-rs differs on
-  purpose.
-- A terminal that reports no size in pixels (some on Windows) is asked for
-  its size with `CSI 18 t` and `CSI 14 t`, and the answers set the size of
-  the client and of a cell, as in 3.8. Images and `#{client_cell_width}`
-  work on such terminals now.
+- The `default-client-command` option (tmux 3.8): the commands tmux runs when
+  it is started without one, `new-session` by default.
+- The `focus-follows-mouse` option (tmux 3.8): with the mouse on, moving the
+  mouse into a pane selects it.
+- The `initial-repeat-time` option (tmux 3.8): when it is not 0, a key bound
+  with `-r` waits that long for the first repeat, and then `repeat-time` for
+  the ones after it.
+- A menu belongs to its window, as in tmux 3.8: every client that shows the
+  window sees it, it is placed in the window (a larger menu starts at the
+  window's edge) and moves in when the window shrinks. `display-menu` returns
+  at once, and `-x L` and `-y L` place a menu where the window's last one was.
+  The panes of the window lose focus while it is open.
+- Menus take keys and the mouse as in tmux 3.8: moving the mouse with no button
+  held only highlights an item (a menu opened from another one no longer closes
+  when the mouse moves over it), an item's key matches without the key's flags
+  (a key from the keypad), and `C-[` closes the menu. Separators next to each
+  other are shown as one, and the menu styles keep their attributes (bold,
+  italics and so on).
+- A popup looks at `popup-style` and `popup-border-style` again each time it is
+  drawn, so a change shows while it is open, and its program starts with the
+  global `cursor-style` and `cursor-colour`, as in tmux 3.8.
+- Hyperlinks printed in a popup stay links when the popup is drawn again, as in
+  tmux 3.8 (in builds with the `hyperlinks` feature).
+- Styles take the keywords of tmux 3.8: `dim=N%`, `width=N`, `pad=N` and
+  `noattr`. Only `noattr` has an effect so far.
+- A copy mode selection keeps the attributes of the text under it, and its
+  colours where `mode-style` leaves them default, as in tmux 3.8.  `noattr` in
+  `mode-style` drops the attributes.
+- The active pane loses focus while a popup is open on its client and gets it
+  back when the popup closes, as in tmux 3.8 (focus events and the
+  pane-focus-in and pane-focus-out hooks).
+- `display-popup` on a client with a popup open changes that popup: its title,
+  border lines, styles and, with `-E`, `-k` or `-N`, its flags, as in tmux 3.8.
+  It does nothing for a control client.
+- `display-popup -k` (tmux 3.8): any key closes the popup once its program has
+  exited.
+- A drag that starts inside a popup no longer moves the popup when it reaches
+  the border, as in tmux 3.8. Only a button pressed on the border (or with the
+  meta key) moves or sizes it, and the rest of the drag goes to the program in
+  the popup.
+- A popup has no menu any more, as in tmux 3.8: the right mouse button on its
+  top or left border, or outside it, does nothing. The menu offered Close,
+  Paste, Fill Space, Centre and To Horizontal or Vertical Pane.
+- What a terminal sends while its client has no session (in the moment between
+  the end of its session and its exit) is dropped, as in 3.8. A focus report in
+  that moment could stop the server.
+- While the terminal owes an answer (device attributes, the synchronized output
+  report, its colours, its size, the clipboard), the server waits 500 ms on an
+  escape instead of `escape-time`, as 3.8, so that an answer that arrives in
+  pieces is not taken for keys. Every question is given up after five seconds.
+  tmux 3.8 never gives up the question about the size in pixels, so there an
+  escape is slow for good on a terminal that has no pixel size and does not
+  answer (the Linux console). tmux-rs differs on purpose.
+- A terminal that reports no size in pixels (some on Windows) is asked for its
+  size with `CSI 18 t` and `CSI 14 t`, and the answers set the size of the
+  client and of a cell, as in 3.8. Images and `#{client_cell_width}` work on
+  such terminals now.
 - foot, WezTerm, Ghostty and Rio are known by the name they answer with
   (XTVERSION) and get their default features, as in 3.8.
-- tmux-rs asks the terminal whether it has synchronized output (DECRQM for
-  mode 2026) when a client attaches, and turns the `sync` feature on from the
+- tmux-rs asks the terminal whether it has synchronized output (DECRQM for mode
+  2026) when a client attaches, and turns the `sync` feature on from the
   answer, as 3.8. Terminals that have the mode and are not known by name now
   get synchronized updates.
 - Device attributes from the terminal are taken as 3.8 takes them: an answer
   ends at its `c`, another letter ends something else (a mode report is no
   longer waited on as the start of device attributes), and attribute 52 turns
   on the `clipboard` feature.
-- On a terminal whose erase character is `^H` that byte is the backspace
-  key, and with an escape before it `M-BSpace`, as in 3.8. It used to be
-  `C-h`, because the erase character was looked for after control bytes had
-  become Ctrl keys.
+- On a terminal whose erase character is `^H` that byte is the backspace key,
+  and with an escape before it `M-BSpace`, as in 3.8. It used to be `C-h`,
+  because the erase character was looked for after control bytes had become
+  Ctrl keys.
 - Inside a bracketed paste the server waits up to 500 ms for the rest of a
   paste end marker that arrives in pieces, as 3.8, where it waited only the
   escape time and then passed the pieces on as keys.
-- An escape before a paste marker from the terminal is a key of its own, as
-  in 3.8. It used to make a meta paste marker, which reached the pane as the
-  raw bytes also when the pane had not asked for bracketed paste.
+- An escape before a paste marker from the terminal is a key of its own, as in
+  3.8. It used to make a meta paste marker, which reached the pane as the raw
+  bytes also when the pane had not asked for bracketed paste.
 - A line of a pane is drawn as tmux 3.8 draws it: text in the same style goes
   out in one piece, empty stretches are cleared at once, and a wide character
-  cut by the edge of what is drawn is cleared with its own background. A
-  redraw of a pane, synchronized output, text over wide characters, inserts
-  and deletes now put the same bytes on the terminal as 3.8.
+  cut by the edge of what is drawn is cleared with its own background. A redraw
+  of a pane, synchronized output, text over wide characters, inserts and
+  deletes now put the same bytes on the terminal as 3.8.
 - `fill-character` is a format, as in 3.8. It is expanded with `is_inside` and
   `is_outside`, and its first cell, with its style, fills what a client shows
   outside the window. An empty value now gives spaces. The default is
   `#{?is_inside, ,#[acs]~}` and draws what it drew before (3.8's default also
   sets theme colours, which tmux-rs does not have yet).
 - `pane-border-lines` has the value `spaces`.
-- What a client shows of a window is drawn from a scene, as in 3.8: the
-  panes, borders and pane status lines of each line are worked out once and
-  kept until the layout changes, and a line is drawn with its borders. With
-  split panes the terminal now gets the same bytes as from 3.8 for redraws,
-  inserts and deletes, scrolling and the alternate screen. With arrows as
+- What a client shows of a window is drawn from a scene, as in 3.8: the panes,
+  borders and pane status lines of each line are worked out once and kept until
+  the layout changes, and a line is drawn with its borders. With split panes
+  the terminal now gets the same bytes as from 3.8 for redraws, inserts and
+  deletes, scrolling and the alternate screen. With arrows as
   `pane-border-indicators` every border next to the active pane has one, and
-  numbered border lines show the pane's number on the border of a single
-  pane. Borders follow the window's active pane.
+  numbered border lines show the pane's number on the border of a single pane.
+  Borders follow the window's active pane.
 
 - A tab that a program writes over empty cells is kept as a tab, as in 3.8.
-  Copy mode copies it as a tab and no longer as spaces, `capture-pane` prints
-  a tab, a search for a tab in copy mode finds it, and `#{mouse_line}` and
+  Copy mode copies it as a tab and no longer as spaces, `capture-pane` prints a
+  tab, a search for a tab in copy mode finds it, and `#{mouse_line}` and
   `#{copy_cursor_line}` have it. A tab over text still only moves the cursor.
   Tabs wider than 21 columns, which only happen with tab stops cleared, are
   still spaces (3.8 keeps them up to 32 columns).
 - Word motions in copy mode treat tabs and Unicode whitespace (a no-break
-  space, an ideographic space and others) as blank, and step over a tab as
-  one character.
+  space, an ideographic space and others) as blank, and step over a tab as one
+  character.
 - `#{copy_cursor_word}` and `#{copy_cursor_line}` are read from the pane's
-  contents. They no longer contain the position text copy mode draws at the
-  top right.
+  contents. They no longer contain the position text copy mode draws at the top
+  right.
 
-- A client that shows part of a bigger window follows the cursor so that
-  the cursor's row is the last one it shows, as in 3.8. Before, the cursor's
-  row was kept in the middle.
+- A client that shows part of a bigger window follows the cursor so that the
+  cursor's row is the last one it shows, as in 3.8. Before, the cursor's row
+  was kept in the middle.
 
-- Clearing part of the screen and drawing an image in a window bigger than
-  the client use the right rows under a status line at the top, as in 3.8.
-  Before, the last row the client shows was left out, and with the window
-  scrolled the status line's row was cleared.
+- Clearing part of the screen and drawing an image in a window bigger than the
+  client use the right rows under a status line at the top, as in 3.8.  Before,
+  the last row the client shows was left out, and with the window scrolled the
+  status line's row was cleared.
 
-- The application escape mode (mintty's `ESC [ ? 7727 h`) is turned on only
-  for a terminal with the `appesc` feature, through the `Enesc` and `Dsesc`
+- The application escape mode (mintty's `ESC [ ? 7727 h`) is turned on only for
+  a terminal with the `appesc` feature, through the `Enesc` and `Dsesc`
   capabilities, as in 3.8. Before, every VT100 like terminal was sent it.
 
 - The server option `clear-on-attach` (3.8). When it is off, tmux does not
   enter the alternate screen when a client attaches. It scrolls what the
   terminal shows away, so that it stays in the terminal's scrollback.
 
-- A progress bar that a program sets (`OSC 9;4`) is passed on to the
-  terminal of a client whose current window has that pane active, when the
-  terminal has the `progressbar` feature (3.8).
+- A progress bar that a program sets (`OSC 9;4`) is passed on to the terminal
+  of a client whose current window has that pane active, when the terminal has
+  the `progressbar` feature (3.8).
 
-- A bell reaches the terminal before the cursor is put back after the
-  output that rang it, as from 3.8. Alerts, and the other work tmux puts off
-  until its current step is done, now run in the same turn of the event
-  loop and no longer in the next one.
+- A bell reaches the terminal before the cursor is put back after the output
+  that rang it, as from 3.8. Alerts, and the other work tmux puts off until its
+  current step is done, now run in the same turn of the event loop and no
+  longer in the next one.
 
 - A curly, double, dotted or dashed underline is no longer drawn as a plain
   underline on a terminal without styled underlines (no `Smulx`). Nothing is
   drawn, as 3.8 does and as the program would get from that terminal itself.
 
 - Terminal features follow 3.8: the new features `appesc`, `progressbar` and
-  `utf8` (which makes the client one with UTF-8), and the capabilities
-  `Dsesc`, `Enesc`, `ind` and `Spb` in `terminal-overrides`. Features named
-  with `-T` or `-2` now mean the same to a tmux 3.8 server or from a 3.8
-  client: the two disagreed about which feature a bit stands for, so `-T RGB`
-  across the two turned on other features.
+  `utf8` (which makes the client one with UTF-8), and the capabilities `Dsesc`,
+  `Enesc`, `ind` and `Spb` in `terminal-overrides`. Features named with `-T` or
+  `-2` now mean the same to a tmux 3.8 server or from a 3.8 client: the two
+  disagreed about which feature a bit stands for, so `-T RGB` across the two
+  turned on other features.
 - A feature can be taken out in `terminal-features` with `@` after its name
   (`xterm*:title@`), as in 3.8. It then stays off for that terminal even when
   tmux would turn it on by itself.
-- The features tmux assumes for a terminal it recognizes are 3.8's: tmux
-  itself has `extkeys` and `progressbar`, mintty `appesc`, iTerm2
-  `progressbar`, and foot, WezTerm, Ghostty and Rio have entries (they are
-  not recognized by their answers yet).
-- An `Ms` capability (set the clipboard) that writes nothing is removed from
-  a terminal's description, as 3.8 does.
+- The features tmux assumes for a terminal it recognizes are 3.8's: tmux itself
+  has `extkeys` and `progressbar`, mintty `appesc`, iTerm2 `progressbar`, and
+  foot, WezTerm, Ghostty and Rio have entries (they are not recognized by their
+  answers yet).
+- An `Ms` capability (set the clipboard) that writes nothing is removed from a
+  terminal's description, as 3.8 does.
 - The `cstyle` feature no longer replaces the cursor style sequences (`Ss`,
   `Se`) that a terminal has from terminfo.
 
-- The `key` and `failed-key` values of `remain-on-exit` (tmux 3.8): the
-  pane stays after its program exits (with `failed-key`, only after a
-  failure) and closes at the next key typed into it.
-- A read-only client (`attach -r`) can use copy mode, as in tmux 3.8: it
-  can enter it, move and scroll, but not select, copy, search or jump.
-  `send-keys` to a read-only client fails unless it is `-X`.
-- A mouse drag that starts on the status line stays a status line drag
-  when it moves over a pane, as in tmux 3.8, so it no longer runs the
-  pane's drag bindings.
-- The `backspace` option is sent as in tmux 3.8: `C-h` sends `^H` (it
-  sent DEL), and with modifiers (`C-BSpace`) the option's key takes them
-  (nothing was sent).
-- A `backspace` option that is not one byte (`DC`, `Left`, a Unicode
-  character) sends that key, so `set -s backspace DC` sends what Delete
-  sends. tmux 3.8 sends one meaningless byte.
+- The `key` and `failed-key` values of `remain-on-exit` (tmux 3.8): the pane
+  stays after its program exits (with `failed-key`, only after a failure) and
+  closes at the next key typed into it.
+- A read-only client (`attach -r`) can use copy mode, as in tmux 3.8: it can
+  enter it, move and scroll, but not select, copy, search or jump.  `send-keys`
+  to a read-only client fails unless it is `-X`.
+- A mouse drag that starts on the status line stays a status line drag when it
+  moves over a pane, as in tmux 3.8, so it no longer runs the pane's drag
+  bindings.
+- The `backspace` option is sent as in tmux 3.8: `C-h` sends `^H` (it sent
+  DEL), and with modifiers (`C-BSpace`) the option's key takes them (nothing
+  was sent).
+- A `backspace` option that is not one byte (`DC`, `Left`, a Unicode character)
+  sends that key, so `set -s backspace DC` sends what Delete sends. tmux 3.8
+  sends one meaningless byte.
 - `list-keys` lists bindings in tmux 3.8's order: special keys before mouse
-  keys, and mouse keys by kind as 3.8 has them (`WheelDown` before
-  `WheelUp`).
-- User keys go up to `User1000`, as in tmux 3.8. `list-keys` lists
-  `User1000` under its own name, where tmux 3.8 cuts it to `User100`.
+  keys, and mouse keys by kind as 3.8 has them (`WheelDown` before `WheelUp`).
+- User keys go up to `User1000`, as in tmux 3.8. `list-keys` lists `User1000`
+  under its own name, where tmux 3.8 cuts it to `User100`.
 - The mouse finds panes and borders as tmux 3.8 does: a click on a pane's
-  status line (`pane-border-status`) is on that pane's border, so
-  dragging it resizes the right panes, and a drag stays with the pane
-  it started in (over another pane it runs no binding). A drag ends with
-  the button of the report that ends it, the release of button 10 is
-  `MouseUp10` (it was `MouseUp1`), and buttons without a name make keys
-  that run no binding, where nothing was made before.
-- A click on a `range=control` range of the status line or of a pane's
-  status line is a `Control0` to `Control9` key (`MouseDown1Control3`),
-  as in tmux 3.8.
-- The targets `@`, `{active}` and `{current}` (tmux 3.8) are the
-  client's current window and its active pane. tmux 3.8 leaves the
-  session out of such a target and crashes in commands that use it
-  (`select-window -t@` from a binding), tmux-rs sets it.
-- Mouse bindings of tmux 3.8: the wheel in a pane on the alternate screen
-  is sent to the program instead of entering copy mode, and `C-` with a
-  click on the window list swaps that window with the current one.
-- The default `pane-border-format` is tmux 3.8's: with the mouse on, a
-  pane's status line ends in buttons, `[z]` zooms the pane and `[x]`
-  asks whether to kill it. `[f]` does nothing yet (floating panes).
-- `list-commands` finds the command it is given as tmux 3.8 does: by
-  alias, full name or a unique prefix, with an error for a name that is
-  unknown or could be several commands.
+  status line (`pane-border-status`) is on that pane's border, so dragging it
+  resizes the right panes, and a drag stays with the pane it started in (over
+  another pane it runs no binding). A drag ends with the button of the report
+  that ends it, the release of button 10 is `MouseUp10` (it was `MouseUp1`),
+  and buttons without a name make keys that run no binding, where nothing was
+  made before.
+- A click on a `range=control` range of the status line or of a pane's status
+  line is a `Control0` to `Control9` key (`MouseDown1Control3`), as in tmux
+  3.8.
+- The targets `@`, `{active}` and `{current}` (tmux 3.8) are the client's
+  current window and its active pane. tmux 3.8 leaves the session out of such a
+  target and crashes in commands that use it (`select-window -t@` from a
+  binding), tmux-rs sets it.
+- Mouse bindings of tmux 3.8: the wheel in a pane on the alternate screen is
+  sent to the program instead of entering copy mode, and `C-` with a click on
+  the window list swaps that window with the current one.
+- The default `pane-border-format` is tmux 3.8's: with the mouse on, a pane's
+  status line ends in buttons, `[z]` zooms the pane and `[x]` asks whether to
+  kill it. `[f]` does nothing yet (floating panes).
+- `list-commands` finds the command it is given as tmux 3.8 does: by alias,
+  full name or a unique prefix, with an error for a name that is unknown or
+  could be several commands.
 
 ### Fixed
 
-- `run-shell -C -d` with no command waits and runs nothing. It stopped
-  the server, as it does in tmux 3.8.
-- `run-shell` prints its command's output as the command wrote it, as
-  tmux 3.8 does, also bytes that are not UTF-8, which it replaced with
-  a marker.
-- A file that a client cannot read (`source-file` given a directory)
-  is an error again, "Input/output error" as in tmux 3.8, instead of
-  an empty file.
-- A read-only client can no longer close a dead pane by pressing a key
-  when `remain-on-exit` is `key`, which also closed the window or the
-  session. This follows tmux after 3.8 (upstream 99e3c06d), 3.8 itself
-  still lets it.
-- A tree mode menu (choose-tree and the other tree modes) that could not
-  open because its window had gone kept its memory and a reference on
-  the mode.
-- `list-keys` printed `%s-invalid-utf8` in place of a command, a key
-  or a table name holding bytes that are not valid UTF-8, and U+FFFD
-  in place of such bytes in a note. Commands and notes are now printed
-  as they are, and the errors show such bytes as U+FFFD.
-- `server-access` with a user or group name that is not valid UTF-8
-  crashed the server. Such a name is now looked up as it is and
-  reported as unknown, as in tmux.
-- `list-keys -P` with a prefix that is not valid UTF-8 crashed the
-  server. The prefix is now printed as it was given, as in tmux.
-- Copying or appending a string that does not fit into a fixed buffer
-  no longer writes one byte past it. This happened for a user range
-  (`range=user|...`) of 16 or more characters, a socket path at the
-  limit, long command arguments and terminal names. A custom layout too
-  long for its buffer is now an error, as in tmux, instead of being cut.
+- `run-shell -C -d` with no command waits and runs nothing. It stopped the
+  server, as it does in tmux 3.8.
+- `run-shell` prints its command's output as the command wrote it, as tmux 3.8
+  does, also bytes that are not UTF-8, which it replaced with a marker.
+- A file that a client cannot read (`source-file` given a directory) is an
+  error again, "Input/output error" as in tmux 3.8, instead of an empty file.
+- A read-only client can no longer close a dead pane by pressing a key when
+  `remain-on-exit` is `key`, which also closed the window or the session. This
+  follows tmux after 3.8 (upstream 99e3c06d), 3.8 itself still lets it.
+- A tree mode menu (choose-tree and the other tree modes) that could not open
+  because its window had gone kept its memory and a reference on the mode.
+- `list-keys` printed `%s-invalid-utf8` in place of a command, a key or a table
+  name holding bytes that are not valid UTF-8, and U+FFFD in place of such
+  bytes in a note. Commands and notes are now printed as they are, and the
+  errors show such bytes as U+FFFD.
+- `server-access` with a user or group name that is not valid UTF-8 crashed the
+  server. Such a name is now looked up as it is and reported as unknown, as in
+  tmux.
+- `list-keys -P` with a prefix that is not valid UTF-8 crashed the server. The
+  prefix is now printed as it was given, as in tmux.
+- Copying or appending a string that does not fit into a fixed buffer no longer
+  writes one byte past it. This happened for a user range (`range=user|...`) of
+  16 or more characters, a socket path at the limit, long command arguments and
+  terminal names. A custom layout too long for its buffer is now an error, as
+  in tmux, instead of being cut.
 - A key binding on a character outside ASCII (`bind é ...`) was listed by
   `list-keys` as a replacement character.
 - A user key above `User255` was listed by `list-keys` under a wrong name
   (`User300` as `User44`).
 - `send-keys` and `send-prefix` show their target and keys as optional in
   `list-commands`, as tmux does.
-- `new-session -x` and `-y` (and the default size) apply when another
-  client is attached elsewhere with `window-size latest`, as in tmux 3.8.
-- A double click that the click timer fires while the mouse is dragging
-  no longer ends the drag, as in tmux 3.8.
-- A focus event from the terminal between the prefix and the next key no
-  longer ends the prefix, as in tmux 3.8.
-- The output of `run-shell -b` without `-t` goes to the active pane of
-  the session of the client that ran it, as in tmux 3.8, instead of
-  the pane of the most recent session.
+- `new-session -x` and `-y` (and the default size) apply when another client is
+  attached elsewhere with `window-size latest`, as in tmux 3.8.
+- A double click that the click timer fires while the mouse is dragging no
+  longer ends the drag, as in tmux 3.8.
+- A focus event from the terminal between the prefix and the next key no longer
+  ends the prefix, as in tmux 3.8.
+- The output of `run-shell -b` without `-t` goes to the active pane of the
+  session of the client that ran it, as in tmux 3.8, instead of the pane of the
+  most recent session.
 - The server no longer crashes when the mouse button is released over a
   separator line of a menu.
 - The server no longer stops on Home, End or Page Down in a menu whose items
   are all disabled.
-- A popup can be moved by its border with the left mouse button again. A
-  press on the border opened the popup's menu instead, and the right button
-  on the top or left border, which should open it, did nothing.
-- The server no longer stops when a menu is opened with the mouse near the
-  top of the window, as the default menu of a pane is with the right button.
-- Typed input and pastes reach a pane faster: a megabyte typed at a client
-  took 5.4 s and now takes about 2.2 s (tmux 3.8: 2.6 s). The server converted
-  the waiting input to text for a debug message after every key, also with
-  no log open, every finished key moved the whole queue of waiting keys, the
-  options were looked up by name several times for every key, and on
-  machines whose clock needs a system call (hpet) every key asked for the
-  time once more than tmux does.
-- The end of a program's output could be lost when it exited on a busy
-  machine: the server asked how much output was waiting before the kernel
-  had delivered all of it, and closed the pane. It now makes the kernel
-  deliver it first.
+- A popup can be moved by its border with the left mouse button again. A press
+  on the border opened the popup's menu instead, and the right button on the
+  top or left border, which should open it, did nothing.
+- The server no longer stops when a menu is opened with the mouse near the top
+  of the window, as the default menu of a pane is with the right button.
+- Typed input and pastes reach a pane faster: a megabyte typed at a client took
+  5.4 s and now takes about 2.2 s (tmux 3.8: 2.6 s). The server converted the
+  waiting input to text for a debug message after every key, also with no log
+  open, every finished key moved the whole queue of waiting keys, the options
+  were looked up by name several times for every key, and on machines whose
+  clock needs a system call (hpet) every key asked for the time once more than
+  tmux does.
+- The end of a program's output could be lost when it exited on a busy machine:
+  the server asked how much output was waiting before the kernel had delivered
+  all of it, and closed the pane. It now makes the kernel deliver it first.
 - An empty colour answer from the terminal that ends in a BEL (`ESC ] 10 ;
   BEL`) stopped the server with a panic.
-- An empty `user-keys` entry (`set -s user-keys[0] ''`) stopped the server
-  with a panic as soon as a client was attached.
-- Extended keys from the terminal (`ESC [ 27 ; 5 ; 97 ~` and `ESC [ 97 ; 5
-  u`) are recognised. No such key was: with `extended-keys` on, keys like
-  `C-S-a`, `C-Tab` or `C-Enter` arrived at the pane as the raw sequence and
-  matched no binding.
+- An empty `user-keys` entry (`set -s user-keys[0] ''`) stopped the server with
+  a panic as soon as a client was attached.
+- Extended keys from the terminal (`ESC [ 27 ; 5 ; 97 ~` and `ESC [ 97 ; 5 u`)
+  are recognised. No such key was: with `extended-keys` on, keys like `C-S-a`,
+  `C-Tab` or `C-Enter` arrived at the pane as the raw sequence and matched no
+  binding.
 - With `extended-keys-format csi-u` an extended key was written to a pane
   without its final `u` (`ESC [ 97 ; 6` for `C-S-a`), so the program saw a
   sequence that never ended.
-- A mouse report from the terminal with a number too long for 32 bits no
-  longer stops a debug build of the server with a panic.
-- A byte from the terminal that is not valid UTF-8, or a character cut
-  short, is dropped as in tmux. A debug build of the server stopped with a
-  panic when such a byte was passed on to a pane.
+- A mouse report from the terminal with a number too long for 32 bits no longer
+  stops a debug build of the server with a panic.
+- A byte from the terminal that is not valid UTF-8, or a character cut short,
+  is dropped as in tmux. A debug build of the server stopped with a panic when
+  such a byte was passed on to a pane.
 - On a terminal without the forms of delete character, delete line and insert
-  line that take a count (`dch`, `dl`, `il`), one sequence too few was
-  written, so deleting three characters deleted two and deleting one did
-  nothing until the next redraw.
-- `show-messages -T` wrote past a buffer for a terminal capability longer
-  than 127 bytes in its printed form (a long `terminal-overrides` value, for
+  line that take a count (`dch`, `dl`, `il`), one sequence too few was written,
+  so deleting three characters deleted two and deleting one did nothing until
+  the next redraw.
+- `show-messages -T` wrote past a buffer for a terminal capability longer than
+  127 bytes in its printed form (a long `terminal-overrides` value, for
   example) and printed garbage for it. The value is cut at 127 bytes, as tmux
   does.
 - A terminal that terminfo does not know is refused with tmux's message
-  (`missing or unsuitable terminal: NAME`), and a hardcopy terminal with
-  `can't use hardcopy terminal: NAME`, which was not refused before.
-- The client tells the server that a terminal lacks `am`, `bce` or `xenl`,
-  as tmux does, where it left the flag out.
-- `select-line` in copy mode selected two lines: the line the cursor is on
-  and the next. It selects one line again, and as many as its prefix says.
+  (`missing or unsuitable terminal: NAME`), and a hardcopy terminal with `can't
+  use hardcopy terminal: NAME`, which was not refused before.
+- The client tells the server that a terminal lacks `am`, `bce` or `xenl`, as
+  tmux does, where it left the flag out.
+- `select-line` in copy mode selected two lines: the line the cursor is on and
+  the next. It selects one line again, and as many as its prefix says.
 - A search for a tab in copy mode (`send-keys -X search-forward-text` with a
-  tab) could hang the server. A tab in the text to search for now counts as
-  one column, as in tmux 3.8.
+  tab) could hang the server. A tab in the text to search for now counts as one
+  column, as in tmux 3.8.
 - A debug build crashed when a client showed part of a window larger than
-  itself with pane status lines on and the status line of a pane was cut at
-  the right edge.
+  itself with pane status lines on and the status line of a pane was cut at the
+  right edge.
 
 ### Changed
 
