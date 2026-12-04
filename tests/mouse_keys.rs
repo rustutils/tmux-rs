@@ -440,3 +440,36 @@ fn select_window_at_from_a_binding() {
     );
     assert_eq!(got.pane, "[01]", "{got:?}");
 }
+
+/// With the status line at the top, clicks, drags and the wheel are
+/// placed below it, and a click on it is on the status line.
+#[test]
+fn status_line_at_the_top_like_3_8() {
+    let got = mouse_with_like_3_8(
+        true,
+        SLEEP,
+        &[
+            "set -g status-position top",
+            "set -g pane-border-status top",
+        ],
+        &[
+            Pause(300),
+            Send(b"\x1b[<0;5;4M\x1b[<0;5;4m"),
+            Pause(500),
+            Send(b"\x1b[<0;5;3M\x1b[<0;5;3m"),
+            Pause(500),
+            Send(b"\x1b[<0;41;5M\x1b[<0;41;5m"),
+            Pause(500),
+            Send(b"\x1b[<0;2;1M\x1b[<0;2;1m"),
+            Pause(500),
+            Send(b"\x1b[<0;2;2M\x1b[<0;2;2m"),
+            Pause(500),
+            Send(b"\x1b[<0;5;5M\x1b[<32;6;6M\x1b[<32;7;7M\x1b[<0;7;7m"),
+            Pause(500),
+            Send(b"\x1b[<64;50;10M"),
+            Pause(300),
+        ],
+    );
+    assert!(got.pane.contains("<MouseDown1Pane %0"), "{got:?}");
+    assert!(got.pane.contains("<MouseDown1StatusLeft"), "{got:?}");
+}
