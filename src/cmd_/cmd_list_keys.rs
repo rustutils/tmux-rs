@@ -55,26 +55,25 @@ pub static CMD_LIST_COMMANDS_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::zeroed(),
 };
 
-/// The prefix shown with -N: the -P argument, or the prefix key.
+/// The prefix shown with -N: the -P argument as given (bytes, it need
+/// not be UTF-8), or the name of the prefix key.
 ///
 /// # Safety
 /// `args` must be valid parsed arguments.
-unsafe fn cmd_list_keys_get_prefix(args: *mut args) -> String {
+unsafe fn cmd_list_keys_get_prefix(args: *mut args) -> Vec<u8> {
     unsafe {
         if args_has(args, 'P') {
-            return cstr_to_str(args_get(args, b'P')).to_string();
+            return CStr::from_ptr(args_get(args, b'P').cast()).to_bytes().to_vec();
         }
         let prefix: key_code = options_get_number___::<i64>(&*GLOBAL_S_OPTIONS, "prefix") as _;
         if prefix == KEYC_NONE {
-            String::new()
+            Vec::new()
         } else {
-            key_string_lookup_key(prefix, 0)
+            key_string_lookup_key(prefix, 0).into_bytes()
         }
     }
 }
 
-/// The bindings of the root and prefix tables, for -N without -T. Each
-/// table is sorted on its own.
 fn cmd_list_keys_get_root_and_prefix(criteria: &SortCriteria) -> Vec<TableBinding> {
     let mut l = Vec::new();
     for name in [b"prefix".as_slice(), b"root"] {
@@ -87,7 +86,7 @@ fn cmd_list_keys_get_root_and_prefix(criteria: &SortCriteria) -> Vec<TableBindin
 ///
 /// # Safety
 /// `ft` must be a valid format tree and `tb` a valid binding.
-unsafe fn cmd_list_keys_format_add_key_binding(ft: *mut format_tree, tb: &TableBinding, prefix: &str) {
+unsafe fn cmd_list_keys_format_add_key_binding(ft: *mut format_tree, tb: &TableBinding, prefix: &[u8]) {
     unsafe {
         let bd = &tb.bd;
         format_add!(ft, "key_repeat", "{}", i32::from(bd.repeat));
@@ -97,7 +96,7 @@ unsafe fn cmd_list_keys_format_add_key_binding(ft: *mut format_tree, tb: &TableB
             "{}",
             String::from_utf8_lossy(bd.note.as_deref().unwrap_or_default())
         );
-        format_add!(ft, "key_prefix", "{prefix}");
+        format_add_bytes(ft, b"key_prefix", prefix);
         format_add_bytes(ft, b"key_table", &tb.table);
         format_add!(ft, "key_string", "{}", key_string_lookup_key(bd.key, 0));
 

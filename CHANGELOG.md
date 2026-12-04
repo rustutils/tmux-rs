@@ -207,6 +207,8 @@
 
 ### Fixed
 
+- `list-keys -P` with a prefix that is not valid UTF-8 crashed the
+  server. The prefix is now printed as it was given, as in tmux.
 - Copying or appending a string that does not fit into a fixed buffer
   no longer writes one byte past it. This happened for a user range
   (`range=user|...`) of 16 or more characters, a socket path at the
