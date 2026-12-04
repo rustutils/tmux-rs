@@ -10,7 +10,6 @@ description  = "Grid/screen backing store for tmux-rs: cells, lines, scrollback,
 
 [dependencies]
 bitflags   = { version = "2.9.1" }
-libc       = { version = "0.2.174" }
 log        = { version = "0.4" }
 tmux-types = { path = "../types" }
 tmux-utf8  = { path = "../utf8" }

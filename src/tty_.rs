@@ -31,7 +31,8 @@ unsafe fn tty_use_margin(tty: *const tty) -> bool {
 }
 
 
-const TTY_BLOCK_INTERVAL: libc::suseconds_t = 100_000; // 100 millis
+/// How long output to a blocked terminal waits before it is tried again.
+const TTY_BLOCK_INTERVAL: Duration = Duration::from_millis(100);
 const TTY_QUERY_TIMEOUT: i32 = 5;
 const TTY_REQUEST_LIMIT: i32 = 30;
 
@@ -220,7 +221,7 @@ unsafe fn tty_timer_fire(cid: ClientId) {
         // Cancel existing handle before re-arming.
         (*tty).timer = None;
         (*tty).timer = timer_add(
-            Duration::from_micros(TTY_BLOCK_INTERVAL as u64),
+            TTY_BLOCK_INTERVAL,
             Box::new(move || tty_timer_fire(cid)),
         );
     }
@@ -254,7 +255,7 @@ pub unsafe fn tty_block_maybe(tty: *mut tty) -> i32 {
         let cid = (*c).id;
         (*tty).discarded = 0;
         (*tty).timer = timer_add(
-            Duration::from_micros(TTY_BLOCK_INTERVAL as u64),
+            TTY_BLOCK_INTERVAL,
             Box::new(move || tty_timer_fire(cid)),
         );
         1

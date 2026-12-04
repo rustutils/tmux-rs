@@ -900,7 +900,6 @@ name = "tmux-grid"
 version = "0.4.0"
 dependencies = [
  "bitflags",
- "libc",
  "log",
  "tmux-types",
  "tmux-utf8",

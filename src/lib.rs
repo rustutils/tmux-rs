@@ -303,7 +303,7 @@ const unsafe fn ptr_to_ref<'a, T>(value: *const T) -> Option<&'a T> {
 const PANE_MINIMUM: u32 = 1;
 
 /// Automatic name refresh interval, in microseconds. Must be < 1 second.
-const NAME_INTERVAL: libc::suseconds_t = 500000;
+const NAME_INTERVAL: i64 = 500000;
 
 /// Visual option values
 #[repr(i32)]

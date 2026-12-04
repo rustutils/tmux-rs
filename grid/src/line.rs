@@ -6,8 +6,6 @@
 //! `flags` and `time` carry per-line metadata used by reflow, search, and
 //! copy-mode.
 
-use libc::time_t;
-
 use crate::{GridCellEntry, GridExtdEntry, GridLineFlag};
 
 /// One row of cells. Lines are stored contiguously in
@@ -25,7 +23,7 @@ pub struct GridLine {
     pub flags: GridLineFlag,
     /// Wall-clock timestamp when this line was scrolled into history.
     /// `0` for lines that are still in the visible area.
-    pub time: time_t,
+    pub time: i64,
 }
 
 impl GridLine {

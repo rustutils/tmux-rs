@@ -124,7 +124,8 @@ const WINDOW_COPY_SEARCH_TIMEOUT: u64 = 10000;
 const WINDOW_COPY_SEARCH_ALL_TIMEOUT: u64 = 200;
 const WINDOW_COPY_SEARCH_MAX_LINE: u32 = 2000;
 
-const WINDOW_COPY_DRAG_REPEAT_TIME: libc::suseconds_t = 50000;
+/// How often a drag held past the top or bottom of the pane scrolls.
+const WINDOW_COPY_DRAG_REPEAT_TIME: Duration = Duration::from_millis(50);
 
 // Copy mode's visible screen (the "screen" field) is filled from one of two
 // sources: the original contents of the pane (used when we actually enter via
@@ -220,7 +221,7 @@ pub struct window_copy_mode_data {
 unsafe fn window_copy_drag_arm(data: *mut window_copy_mode_data, pane_id: PaneId) {
     unsafe {
         (*data).dragtimer = timer_add(
-            Duration::from_micros(WINDOW_COPY_DRAG_REPEAT_TIME as u64),
+            WINDOW_COPY_DRAG_REPEAT_TIME,
             Box::new(move || { window_copy_scroll_timer_fire(pane_id) }),
         );
     }

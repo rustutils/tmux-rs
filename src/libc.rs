@@ -3,6 +3,12 @@
 // reexport everything in libc from this module, then override things we want to change the interface for
 pub use ::libc::*;
 
+/// Seconds since the epoch. Our own, shadowing the libc crate's alias,
+/// which is deprecated on musl because its width will change there. It is
+/// 64 bits on every target tmux-rs builds for (glibc and musl on 64-bit
+/// machines, macOS), so it is passed to libc's time functions as it is.
+pub type time_t = i64;
+
 unsafe extern "C" {
     pub static mut environ: *mut *mut u8;
     pub fn strsep(_: *mut *mut u8, _delim: *const u8) -> *mut u8;

@@ -841,7 +841,7 @@ impl Grid {
     /// `now` is the wall-clock timestamp recorded on the newly-scrolled
     /// history line. Callers typically pass `CURRENT_TIME` (updated once
     /// per event-loop tick). Tests pass `0`.
-    pub fn scroll_history(&mut self, bg: u32, now: libc::time_t) {
+    pub fn scroll_history(&mut self, bg: u32, now: i64) {
         let yy = self.hsize + self.sy;
         self.linedata.push(GridLine::new());
 
@@ -875,7 +875,7 @@ impl Grid {
     /// `bg` is the background-color used to paint the new bottom row.
     /// `now` timestamps the new history line (see
     /// [`scroll_history`](Self::scroll_history)).
-    pub fn scroll_history_region(&mut self, upper: u32, lower: u32, bg: u32, now: libc::time_t) {
+    pub fn scroll_history_region(&mut self, upper: u32, lower: u32, bg: u32, now: i64) {
         let hsize = self.hsize as usize;
         let upper_abs = upper as usize;
         let lower_abs = lower as usize;
@@ -1378,7 +1378,7 @@ impl Grid {
     /// Move all visible content into history and clear the screen.
     /// Only moves lines up to the last non-empty line. `now` timestamps
     /// the newly-scrolled history lines.
-    pub fn view_clear_history(&mut self, bg: u32, now: libc::time_t) {
+    pub fn view_clear_history(&mut self, bg: u32, now: i64) {
         let mut last = 0u32;
 
         for yy in 0..self.sy {
@@ -1414,7 +1414,7 @@ impl Grid {
     /// whole visible screen, the scrolled-off line is promoted to
     /// scrollback via [`scroll_history`](Self::scroll_history) and
     /// timestamped with `now`.
-    pub fn view_scroll_region_up(&mut self, rupper: u32, rlower: u32, bg: u32, now: libc::time_t) {
+    pub fn view_scroll_region_up(&mut self, rupper: u32, rlower: u32, bg: u32, now: i64) {
         if self.flags.contains(GridFlags::HISTORY) {
             self.collect_history();
             if rupper == 0 && rlower == self.sy - 1 {
