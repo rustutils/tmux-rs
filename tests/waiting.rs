@@ -198,7 +198,8 @@ impl Server {
 }
 
 /// `text` with what differs between two servers taken out: the process
-/// IDs in client names and the numbers of terminals.
+/// IDs in client names, the numbers of terminals and musl's error
+/// texts.
 fn without_pids(text: &str) -> String {
     let mut text = text.to_string();
     for prefix in ["client-", "/dev/pts/"] {
@@ -213,7 +214,8 @@ fn without_pids(text: &str) -> String {
         out.push_str(rest);
         text = out;
     }
-    text
+    // musl's strerror differs from glibc's, where /usr/bin/tmux runs.
+    text.replace("I/O error", "Input/output error")
 }
 
 /// A directory for the files of one test, the same for both servers,
