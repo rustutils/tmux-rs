@@ -12,3 +12,8 @@ disallowed-types = [
 disallowed-methods = [
     { path = "str::as_ptr", reason = "likely an error from refactoring" },
 ]
+
+# Only Windows builds windows-sys, which tmux-rs never targets. Crates
+# between pick 0.59 or 0.61 from the same range, and the resolver keeps
+# whichever is locked already, so both appear in Cargo.lock.
+allowed-duplicate-crates = ["windows-sys"]
