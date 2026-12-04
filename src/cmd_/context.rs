@@ -19,6 +19,13 @@
 //! ([`ClientInfo`], [`PaneInfo`], [`SessionInfo`]), the paste buffers
 //! ([`PasteAccess`]) and a copy of the global environment.
 //!
+//! What a command asks of unconverted parts of tmux while it runs goes
+//! through its [`CmdHost`] (`ctx.host()`): format expansion for a
+//! [`FormatScope`], sorted lists of sessions, winlinks, panes, clients
+//! and key bindings, and the user and group database. The dispatcher's
+//! host builds format trees and calls the sort functions, a test host
+//! answers from tables.
+//!
 //! Everything a command wants done to unconverted parts of tmux (printing,
 //! writing to a pane, setting a client's clipboard, raising notifications
 //! for changed buffers) is recorded as a [`CmdEffect`]. The dispatcher in
@@ -38,14 +45,17 @@ use std::rc::Rc;
 
 use crate::environ::Environ;
 use crate::global::{
-    with_global_environ, with_key_tables, with_message_log, with_paste, with_prompt_history,
+    with_acl, with_global_environ, with_key_tables, with_message_log, with_paste,
+    with_prompt_history,
 };
+use crate::links::Winlink;
 use crate::message_log::Message;
 use crate::paste::{PasteBuffer, PasteError, PasteEvent};
 use crate::prompt_history::PromptType;
+use crate::server_acl::AclId;
 use crate::sort::SortCriteria;
 use crate::sort_get::sort_buffers;
-use crate::{ClientId, PaneId, SessionId, args, args_value};
+use crate::{ClientId, PaneId, SessionId, WinlinkId, args, args_value, key_code};
 
 /// What a converted command returns.
 pub type CmdResult = Result<CmdFlow, Box<dyn std::error::Error>>;
@@ -111,13 +121,13 @@ pub enum CmdEffect {
     Paste(PasteEvent),
     /// Output for the command's client, shown as it is.
     Print(Vec<u8>),
-    /// Expand `template` for `subject` and print it, if `filter` is
-    /// absent or expands to true.
-    PrintFormat {
-        template: Vec<u8>,
-        filter: Option<Vec<u8>>,
-        subject: FormatSubject,
-    },
+    /// Show `text` as a status message on a client that is not a
+    /// control client, until a key is pressed (list-keys -1).
+    #[expect(dead_code, reason = "used by the listing commands, converted next")]
+    StatusMessage { client: ClientId, text: Vec<u8> },
+    /// Change the server's access list (server-access).
+    #[expect(dead_code, reason = "used by the listing commands, converted next")]
+    Acl(AclChange),
     /// Set the clipboard of a client's terminal, if the client is still
     /// attached.
     SetSelection { client: ClientId, data: Rc<[u8]> },
@@ -158,13 +168,129 @@ pub enum EnvironChange {
     Unset { name: Vec<u8> },
 }
 
-/// What a format is expanded for, which decides the format variables.
-pub enum FormatSubject {
-    /// A paste buffer (the buffer_* variables).
+/// A change to the server's access list. The dispatcher updates the
+/// clients the entry applies to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(dead_code, reason = "used by the listing commands, converted next")]
+pub enum AclChange {
+    /// Add an entry with write access, if there is none.
+    Allow(AclId),
+    /// Remove an entry, detaching clients that no longer match.
+    Deny(AclId),
+    /// Give an entry write access.
+    AllowWrite(AclId),
+    /// Make an entry read only.
+    DenyWrite(AclId),
+}
+
+/// What a format is expanded for, which decides the tree it is expanded
+/// in.
+#[derive(Clone, Debug)]
+pub enum FormatScope {
+    /// A tree for the command's client with the values of these
+    /// entities (`format_defaults`). The listing commands use it.
+    #[expect(dead_code, reason = "used by the listing commands, converted next")]
+    Entities(FormatEntities),
+    /// The tree of the command's target (`format_create_from_target`).
+    Target,
+    /// A paste buffer: the buffer_* values, nothing else.
     PasteBuffer(PasteBuffer),
-    /// A logged message (the message_* variables), with the command's
-    /// target as well.
-    Message(Message),
+}
+
+/// The entities a format's values come from. A winlink needs its
+/// session, a pane its session and winlink.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FormatEntities {
+    pub client: Option<ClientId>,
+    pub session: Option<SessionId>,
+    pub winlink: Option<WinlinkId>,
+    pub pane: Option<PaneId>,
+}
+
+/// A value a command adds to a format tree before it expands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FormatValue {
+    /// Bytes, as they are.
+    Bytes(Vec<u8>),
+    /// A time in seconds since the epoch, which the t: modifier prints.
+    Time(i64),
+}
+
+impl FormatValue {
+    /// A number, printed in decimal.
+    pub fn number(n: impl std::fmt::Display) -> Self {
+        Self::Bytes(n.to_string().into_bytes())
+    }
+}
+
+/// A key binding as list-keys shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(test), expect(dead_code, reason = "used by the listing commands, converted next"))]
+pub struct ListedBinding {
+    /// The name of its table.
+    pub table: Vec<u8>,
+    pub key: key_code,
+    pub note: Option<Vec<u8>>,
+    /// Whether it repeats (bind-key -r).
+    pub repeat: bool,
+    /// Its commands, printed as list-keys prints them.
+    pub command: Vec<u8>,
+}
+
+/// What a converted command asks of unconverted parts of tmux while it
+/// runs. The dispatcher's implementation builds format trees and calls
+/// the sort functions for the queue item. A command only asks, the
+/// changes it wants are effects.
+#[expect(dead_code, reason = "used by the listing commands, converted next")]
+pub trait CmdHost {
+    /// Expands `template` in a tree for `scope` with `values` added.
+    /// With a `filter`, expands it first and returns None unless it is
+    /// true (`format_true`).
+    fn expand(
+        &mut self,
+        scope: &FormatScope,
+        values: &[(&str, FormatValue)],
+        filter: Option<&[u8]>,
+        template: &[u8],
+    ) -> Option<Vec<u8>>;
+
+    /// The sessions, by name unless sorted otherwise.
+    fn sessions(&mut self, criteria: &SortCriteria) -> Vec<SessionId>;
+
+    /// The winlinks of `session`, or of every session (sessions by
+    /// name), by index unless sorted otherwise.
+    fn winlinks(&mut self, session: Option<SessionId>, criteria: &SortCriteria) -> Vec<Winlink>;
+
+    /// The panes of the window of `winlink`, in layout order unless
+    /// sorted otherwise. Empty if the winlink has gone.
+    fn panes(&mut self, winlink: WinlinkId, criteria: &SortCriteria) -> Vec<PaneId>;
+
+    /// The attached clients with their sessions, by name unless sorted
+    /// otherwise.
+    fn clients(&mut self, criteria: &SortCriteria) -> Vec<(ClientId, Option<SessionId>)>;
+
+    /// The bindings of the table called `table`, or of every table
+    /// (tables by name), by key unless sorted otherwise.
+    fn key_bindings(&mut self, table: Option<&[u8]>, criteria: &SortCriteria) -> Vec<ListedBinding>;
+
+    /// The prefix option.
+    fn prefix_key(&mut self) -> key_code;
+
+    /// The user called `name`: its ID and name as the database spells
+    /// it.
+    fn user_by_name(&mut self, name: &[u8]) -> Option<(u32, Vec<u8>)>;
+
+    /// The group called `name`: its ID and name.
+    fn group_by_name(&mut self, name: &[u8]) -> Option<(u32, Vec<u8>)>;
+
+    /// The name of user `uid`.
+    fn user_name(&mut self, uid: u32) -> Option<Vec<u8>>;
+
+    /// The name of group `gid`.
+    fn group_name(&mut self, gid: u32) -> Option<Vec<u8>>;
+
+    /// The user running the server.
+    fn uid(&mut self) -> u32;
 }
 
 /// A client, as a command sees it.
@@ -250,6 +376,7 @@ impl<'a> CmdArgs<'a> {
 /// The context a converted command runs in.
 pub struct CmdCtx<'a> {
     args: CmdArgs<'a>,
+    host: Box<dyn CmdHost + 'a>,
     client: Option<ClientInfo>,
     target_client: Option<ClientInfo>,
     target_pane: Option<PaneInfo>,
@@ -276,9 +403,10 @@ pub struct CmdCtxParts {
 }
 
 impl<'a> CmdCtx<'a> {
-    pub fn new(args: CmdArgs<'a>, parts: CmdCtxParts) -> Self {
+    pub fn new(args: CmdArgs<'a>, parts: CmdCtxParts, host: Box<dyn CmdHost + 'a>) -> Self {
         Self {
             args,
+            host,
             client: parts.client,
             target_client: parts.target_client,
             target_pane: parts.target_pane,
@@ -315,14 +443,30 @@ impl<'a> CmdCtx<'a> {
         self.effects.push(CmdEffect::Print(data.into()));
     }
 
-    /// Show `template` expanded for `subject`, if `filter` is `None` or
-    /// expands to true.
-    pub fn print_format(&mut self, template: &[u8], filter: Option<&[u8]>, subject: FormatSubject) {
-        self.effects.push(CmdEffect::PrintFormat {
-            template: template.to_vec(),
-            filter: filter.map(<[u8]>::to_vec),
-            subject,
-        });
+    /// What the command asks of the rest of tmux: formats, sorted lists,
+    /// users and groups.
+    pub fn host(&mut self) -> &mut dyn CmdHost {
+        &mut *self.host
+    }
+
+    /// Show `text` as a status message on `client` once the command
+    /// returns.
+    #[expect(dead_code, reason = "used by the listing commands, converted next")]
+    pub fn status_message(&mut self, client: ClientId, text: Vec<u8>) {
+        self.effects.push(CmdEffect::StatusMessage { client, text });
+    }
+
+    /// The server's access list in order (users first), with whether
+    /// each entry is read only.
+    #[expect(dead_code, reason = "used by the listing commands, converted next")]
+    pub fn acl(&self) -> Vec<(AclId, bool)> {
+        with_acl(|acl| acl.iter().collect())
+    }
+
+    /// Changes the server's access list once the command returns.
+    #[expect(dead_code, reason = "used by the listing commands, converted next")]
+    pub fn change_acl(&mut self, change: AclChange) {
+        self.effects.push(CmdEffect::Acl(change));
     }
 
     /// Set the clipboard of `client`'s terminal to `data`.
@@ -482,9 +626,140 @@ pub(crate) mod testing {
     use std::collections::BTreeMap;
     use std::ffi::CString;
 
-    use super::{CmdArgs, CmdCtx, CmdCtxParts, CmdEffect};
+    use super::{
+        CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdHost, FormatScope, FormatValue, ListedBinding,
+    };
+    use crate::links::Winlink;
     use crate::paste::PasteEvent;
-    use crate::{args, args_entry, args_value};
+    use crate::sort::SortCriteria;
+    use crate::{
+        ClientId, PaneId, SessionId, WinlinkId, args, args_entry, args_value, key_code,
+    };
+
+    /// A host that answers from tables. An expansion is the template
+    /// followed by what it was expanded for (`describe`), and a filter
+    /// is true unless it is empty or "0". Sorted lists come in table
+    /// order whatever the criteria, the sorting is tested elsewhere.
+    #[derive(Default)]
+    pub struct TestHost {
+        pub sessions: Vec<SessionId>,
+        pub winlinks: Vec<Winlink>,
+        pub panes: Vec<(WinlinkId, Vec<PaneId>)>,
+        pub clients: Vec<(ClientId, Option<SessionId>)>,
+        pub bindings: Vec<ListedBinding>,
+        pub prefix: key_code,
+        pub users: Vec<(u32, Vec<u8>)>,
+        pub groups: Vec<(u32, Vec<u8>)>,
+        pub uid: u32,
+    }
+
+    /// What the test host appends to an expanded template: the scope,
+    /// then each value as name=value.
+    pub fn describe(scope: &FormatScope, values: &[(&str, FormatValue)]) -> String {
+        let id = |id: Option<u64>| id.map_or("-".to_string(), |id| id.to_string());
+        let mut out = match scope {
+            FormatScope::Entities(e) => format!(
+                " c{} s{} w{} p{}",
+                id(e.client.map(|c| c.0)),
+                id(e.session.map(|s| s.0.into())),
+                id(e.winlink.map(|w| w.0.into())),
+                id(e.pane.map(|p| p.0.into())),
+            ),
+            FormatScope::Target => " target".to_string(),
+            FormatScope::PasteBuffer(pb) => format!(" buffer {}", pb.name()),
+        };
+        for (name, value) in values {
+            match value {
+                FormatValue::Bytes(b) => out += &format!(" {name}={}", String::from_utf8_lossy(b)),
+                FormatValue::Time(t) => out += &format!(" {name}=@{t}"),
+            }
+        }
+        out
+    }
+
+    impl CmdHost for TestHost {
+        fn expand(
+            &mut self,
+            scope: &FormatScope,
+            values: &[(&str, FormatValue)],
+            filter: Option<&[u8]>,
+            template: &[u8],
+        ) -> Option<Vec<u8>> {
+            if filter.is_some_and(|f| f.is_empty() || f == b"0") {
+                return None;
+            }
+            let mut out = template.to_vec();
+            out.extend_from_slice(describe(scope, values).as_bytes());
+            Some(out)
+        }
+
+        fn sessions(&mut self, _criteria: &SortCriteria) -> Vec<SessionId> {
+            self.sessions.clone()
+        }
+
+        fn winlinks(&mut self, session: Option<SessionId>, _criteria: &SortCriteria) -> Vec<Winlink> {
+            self.winlinks
+                .iter()
+                .filter(|wl| session.is_none_or(|s| wl.session == s))
+                .copied()
+                .collect()
+        }
+
+        fn panes(&mut self, winlink: WinlinkId, _criteria: &SortCriteria) -> Vec<PaneId> {
+            self.panes
+                .iter()
+                .find(|(id, _)| *id == winlink)
+                .map(|(_, panes)| panes.clone())
+                .unwrap_or_default()
+        }
+
+        fn clients(&mut self, _criteria: &SortCriteria) -> Vec<(ClientId, Option<SessionId>)> {
+            self.clients.clone()
+        }
+
+        fn key_bindings(&mut self, table: Option<&[u8]>, _criteria: &SortCriteria) -> Vec<ListedBinding> {
+            self.bindings
+                .iter()
+                .filter(|b| table.is_none_or(|t| b.table == t))
+                .cloned()
+                .collect()
+        }
+
+        fn prefix_key(&mut self) -> key_code {
+            self.prefix
+        }
+
+        fn user_by_name(&mut self, name: &[u8]) -> Option<(u32, Vec<u8>)> {
+            self.users.iter().find(|(_, n)| n == name).cloned()
+        }
+
+        fn group_by_name(&mut self, name: &[u8]) -> Option<(u32, Vec<u8>)> {
+            self.groups.iter().find(|(_, n)| n == name).cloned()
+        }
+
+        fn user_name(&mut self, uid: u32) -> Option<Vec<u8>> {
+            self.users.iter().find(|(id, _)| *id == uid).map(|(_, n)| n.clone())
+        }
+
+        fn group_name(&mut self, gid: u32) -> Option<Vec<u8>> {
+            self.groups.iter().find(|(id, _)| *id == gid).map(|(_, n)| n.clone())
+        }
+
+        fn uid(&mut self) -> u32 {
+            self.uid
+        }
+    }
+
+    /// The lines printed among `effects`, as text.
+    pub fn printed(effects: &[CmdEffect]) -> Vec<String> {
+        effects
+            .iter()
+            .filter_map(|e| match e {
+                CmdEffect::Print(data) => Some(String::from_utf8_lossy(data).into_owned()),
+                _ => None,
+            })
+            .collect()
+    }
 
     /// Parsed arguments: `flags` are flags with an optional value, then
     /// `values` after them.
@@ -528,9 +803,14 @@ pub(crate) mod testing {
         }
     }
 
-    /// A context for `args`.
+    /// A context for `args` with an empty test host.
     pub fn ctx(args: &args, parts: CmdCtxParts) -> CmdCtx<'_> {
-        CmdCtx::new(CmdArgs::new(args), parts)
+        ctx_with(args, parts, TestHost::default())
+    }
+
+    /// A context for `args` with `host`.
+    pub fn ctx_with(args: &args, parts: CmdCtxParts, host: TestHost) -> CmdCtx<'_> {
+        CmdCtx::new(CmdArgs::new(args), parts, Box::new(host))
     }
 
     /// The paste events among `effects`.

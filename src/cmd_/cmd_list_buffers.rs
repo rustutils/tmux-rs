@@ -16,7 +16,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatSubject};
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatScope};
 use crate::sort::SortCriteria;
 use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
 
@@ -47,7 +47,10 @@ fn cmd_list_buffers_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let criteria = SortCriteria::from_args(order, args.has('r'))?;
 
     for pb in ctx.paste().sorted(&criteria) {
-        ctx.print_format(template, filter, FormatSubject::PasteBuffer(pb));
+        let scope = FormatScope::PasteBuffer(pb);
+        if let Some(line) = ctx.host().expand(&scope, &[], filter, template) {
+            ctx.print(line);
+        }
     }
     Ok(CmdFlow::Done)
 }
@@ -57,23 +60,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::cmd_::context::CmdEffect;
-    use crate::cmd_::context::testing::{args, ctx, parts};
-
-    /// The buffer names and templates printed.
-    fn printed(effects: Vec<CmdEffect>) -> Vec<(String, Vec<u8>, Option<Vec<u8>>)> {
-        effects
-            .into_iter()
-            .filter_map(|e| match e {
-                CmdEffect::PrintFormat {
-                    template,
-                    filter,
-                    subject: FormatSubject::PasteBuffer(pb),
-                } => Some((pb.name().to_string(), template, filter)),
-                _ => None,
-            })
-            .collect()
-    }
+    use crate::cmd_::context::testing::{args, ctx, parts, printed};
 
     #[test]
     fn lists_in_order_with_the_template() {
@@ -86,23 +73,35 @@ mod tests {
         let a = args(&[], &[]);
         let mut c = ctx(&a, parts());
         cmd_list_buffers_exec(&mut c).unwrap();
-        let lines = printed(c.take_effects());
-        assert_eq!(lines.len(), 2);
-        assert_eq!(lines[0].0, "a", "newest first");
-        assert_eq!(lines[0].1, LIST_BUFFERS_TEMPLATE);
-        assert_eq!(lines[0].2, None);
+        let template = String::from_utf8_lossy(LIST_BUFFERS_TEMPLATE);
+        assert_eq!(
+            printed(&c.take_effects()),
+            [format!("{template} buffer a"), format!("{template} buffer b")],
+            "newest first"
+        );
 
         let a = args(
-            &[('O', Some("name")), ('r', None), ('F', Some("#{buffer_size}")), ('f', Some("1"))],
+            &[('O', Some("name")), ('r', None), ('F', Some("#{buffer_size}"))],
             &[],
         );
         let mut c = ctx(&a, parts());
         cmd_list_buffers_exec(&mut c).unwrap();
-        let lines = printed(c.take_effects());
-        let names: Vec<_> = lines.iter().map(|l| l.0.as_str()).collect();
-        assert_eq!(names, ["b", "a"]);
-        assert_eq!(lines[0].1, b"#{buffer_size}");
-        assert_eq!(lines[0].2.as_deref(), Some(&b"1"[..]));
+        assert_eq!(
+            printed(&c.take_effects()),
+            ["#{buffer_size} buffer b", "#{buffer_size} buffer a"]
+        );
+    }
+
+    #[test]
+    fn a_false_filter_prints_nothing() {
+        let a = args(&[], &[]);
+        let mut c = ctx(&a, parts());
+        c.paste().set(Some(b"a"), Rc::from(&b"x"[..])).unwrap();
+        c.take_effects();
+        let a = args(&[('f', Some("0"))], &[]);
+        let mut c = ctx(&a, parts());
+        cmd_list_buffers_exec(&mut c).unwrap();
+        assert!(printed(&c.take_effects()).is_empty());
     }
 
     #[test]

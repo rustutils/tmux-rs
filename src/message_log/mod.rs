@@ -21,12 +21,11 @@
 
 pub mod store;
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 pub use store::{Message, MessageLog};
 
 use crate::global::with_message_log;
-use crate::libc::timeval;
 use crate::options_::options_get_number_;
 use crate::GLOBAL_OPTIONS;
 
@@ -58,18 +57,3 @@ pub fn message_log_reset() {
     with_message_log(|log| *log = MessageLog::new());
 }
 
-/// A message time as a timeval for formats.
-#[cfg_attr(
-    not(target_os = "macos"),
-    expect(
-        clippy::unnecessary_fallible_conversions,
-        reason = "tv_usec is i32 on macOS, where the conversion can fail"
-    )
-)]
-pub fn message_timeval(message: &Message) -> timeval {
-    let since = message.time().duration_since(UNIX_EPOCH).unwrap_or_default();
-    timeval {
-        tv_sec: since.as_secs().try_into().unwrap_or_default(),
-        tv_usec: since.subsec_micros().try_into().unwrap_or_default(),
-    }
-}

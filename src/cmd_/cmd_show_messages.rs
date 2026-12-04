@@ -15,7 +15,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatSubject};
+use std::time::UNIX_EPOCH;
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
 use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
 
 /// How each message is shown.
@@ -51,8 +53,24 @@ fn cmd_show_messages_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         ctx.print_summaries(terminals, terminal_client, jobs);
         return Ok(CmdFlow::Done);
     }
+    // Each message is expanded in the tree of the command's target with
+    // the message_* values added.
     for msg in ctx.messages() {
-        ctx.print_format(SHOW_MESSAGES_TEMPLATE, None, FormatSubject::Message(msg));
+        let time = msg.time().duration_since(UNIX_EPOCH).unwrap_or_default();
+        let values = [
+            ("message_text", FormatValue::Bytes(msg.text().as_bytes().to_vec())),
+            ("message_number", FormatValue::number(msg.number())),
+            (
+                "message_time",
+                FormatValue::Time(time.as_secs().try_into().unwrap_or_default()),
+            ),
+        ];
+        let line = ctx
+            .host()
+            .expand(&FormatScope::Target, &values, None, SHOW_MESSAGES_TEMPLATE);
+        if let Some(line) = line {
+            ctx.print(line);
+        }
     }
     Ok(CmdFlow::Done)
 }
@@ -62,7 +80,7 @@ mod tests {
     use super::*;
     use crate::ClientId;
     use crate::cmd_::context::{ClientInfo, CmdEffect};
-    use crate::cmd_::context::testing::{args, ctx, parts};
+    use crate::cmd_::context::testing::{args, ctx, parts, printed};
     use crate::global::with_message_log;
 
     #[test]
@@ -96,17 +114,14 @@ mod tests {
         let a = args(&[], &[]);
         let mut c = ctx(&a, parts());
         cmd_show_messages_exec(&mut c).unwrap();
-        let texts: Vec<String> = c
-            .take_effects()
-            .into_iter()
-            .map(|e| match e {
-                CmdEffect::PrintFormat {
-                    subject: FormatSubject::Message(m),
-                    ..
-                } => m.text().to_string(),
-                _ => panic!("unexpected effect"),
-            })
-            .collect();
-        assert_eq!(texts, ["two", "one"]);
+        let template = String::from_utf8_lossy(SHOW_MESSAGES_TEMPLATE);
+        let texts = printed(&c.take_effects());
+        assert_eq!(
+            texts,
+            [
+                format!("{template} target message_text=two message_number=1 message_time=@0"),
+                format!("{template} target message_text=one message_number=0 message_time=@0"),
+            ]
+        );
     }
 }

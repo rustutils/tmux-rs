@@ -86,7 +86,7 @@
 2 src/cmd_/cmd_switch_client.rs
 14 src/cmd_/cmd_wait_for.rs
 62 src/cmd_/mod.rs
-14 src/cmd_/run.rs
+28 src/cmd_/run.rs
 128 src/cmd_parse.rs
 4 src/colour.rs
 2 src/compat/getopt.rs
