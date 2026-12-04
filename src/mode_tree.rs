@@ -1384,6 +1384,13 @@ pub unsafe fn mode_tree_menu_callback(
     }
 }
 
+/// Opens the menu of a tree mode for client `c` at `x`, `y` in the pane:
+/// the mode's own menu for the line there, or with `outside` the menu of
+/// the space outside the tree. The menu holds a reference on the mode
+/// until its callback runs.
+///
+/// # Safety
+/// `mtd` must be a valid mode and `c` a valid client with a session.
 pub unsafe fn mode_tree_display_menu(
     mtd: *mut mode_tree_data,
     c: *mut client,
@@ -1425,7 +1432,7 @@ pub unsafe fn mode_tree_display_menu(
         }
         // The menu is placed in the window, the click was in the pane.
         let (xoff, yoff) = (*mtd).wp.and_then(|id| pane_from_id(id)).map_or((0, 0), |wp| ((*wp).xoff, (*wp).yoff));
-        menu_display(
+        let opened = menu_display(
             menu,
             menu_flags::empty(),
             0,
@@ -1441,6 +1448,12 @@ pub unsafe fn mode_tree_display_menu(
             Some(mode_tree_menu_callback),
             mtm.cast(),
         );
+        if !opened {
+            // The callback never runs, so its reference on the mode and
+            // its box are given back here (upstream bec6ce54).
+            mode_tree_remove_ref(mtd);
+            drop(Box::from_raw(mtm));
+        }
     }
 }
 
@@ -1487,10 +1500,13 @@ pub unsafe fn mode_tree_key(
                 *yp = y;
             }
             if x > (*mtd).width || y > (*mtd).height {
+                // Read before the menu, which may drop the last
+                // reference on the mode (upstream b88c08f8).
+                let preview = (*mtd).preview;
                 if *key == crate::key_codes::KEYC_MOUSEDOWN3_PANE {
                     mode_tree_display_menu(mtd, c, x, y, 1);
                 }
-                if !(*mtd).preview {
+                if !preview {
                     *key = KEYC_NONE;
                 }
                 return 0;

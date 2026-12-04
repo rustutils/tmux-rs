@@ -424,10 +424,15 @@ pub unsafe fn menu_key(c: *mut client, md: *mut menu_data, event: *const key_eve
 /// A menu the window had before is closed. The menu runs its command
 /// with the event of `item`, and nothing waits for it.
 ///
+/// Returns false when there is no window to open it on (the target's
+/// window has gone). The menu is dropped then and `cb` never runs, so
+/// the caller frees `data`.
+///
 /// # Safety
-/// `c` must be a valid client with a session, the styles valid or null,
-/// `item` and `fs` valid or null.
+/// `c` must be a valid client with a session unless `fs` is given, the
+/// styles valid or null, `item` and `fs` valid or null.
 #[expect(clippy::too_many_arguments, reason = "the arguments of the C function")]
+#[must_use]
 pub unsafe fn menu_display(
     menu: Menu,
     flags: menu_flags,
@@ -443,7 +448,7 @@ pub unsafe fn menu_display(
     fs: *mut cmd_find_state,
     cb: menu_choice_cb,
     data: *mut c_void,
-) {
+) -> bool {
     unsafe {
         let w = if fs.is_null() {
             winlink_window((*client_get_session(c)).curw_id())
@@ -451,7 +456,7 @@ pub unsafe fn menu_display(
             (*fs).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut())
         };
         if w.is_null() {
-            return;
+            return false;
         }
         let o = (*w).options;
 
@@ -509,5 +514,42 @@ pub unsafe fn menu_display(
         redraw_invalidate_scene(&*w);
         window_update_focus(w);
         server_redraw_window(w);
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A menu for a window that is gone does not open, and says so, so
+    /// the caller can free what it gave the menu (ENG-224).
+    #[test]
+    fn a_menu_without_a_window_does_not_open() {
+        let mut fs = cmd_find_state {
+            w: Some(WindowId(u32::MAX)),
+            ..Default::default()
+        };
+        // SAFETY: the target names a window that does not exist, so
+        // menu_display returns before it reads the client or the item.
+        let opened = unsafe {
+            menu_display(
+                menu_create(""),
+                menu_flags::empty(),
+                0,
+                null_mut(),
+                0,
+                0,
+                null_mut(),
+                box_lines::BOX_LINES_DEFAULT,
+                null(),
+                null(),
+                null(),
+                &raw mut fs,
+                None,
+                null_mut(),
+            )
+        };
+        assert!(!opened);
     }
 }

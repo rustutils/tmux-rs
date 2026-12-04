@@ -543,8 +543,9 @@ unsafe fn cmd_display_menu_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_re
             flags |= menu_flags::MENU_NOMOUSE;
         }
         // The menu belongs to the window and runs its command itself, so
-        // nothing waits for it.
-        menu_display(
+        // nothing waits for it. A menu that does not open is not an
+        // error (3.8), it has no data to free.
+        let _opened = menu_display(
             menu,
             flags,
             starting_choice,

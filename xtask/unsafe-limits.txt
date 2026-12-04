@@ -114,7 +114,7 @@
 46 src/lib.rs
 77 src/libc.rs
 11 src/main.rs
-24 src/menu_/mod.rs
+25 src/menu_/mod.rs
 2 src/message_log/mod.rs
 107 src/mode_tree.rs
 6 src/monitor/mod.rs
