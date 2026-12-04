@@ -432,11 +432,10 @@ pub fn key_string_lookup_key(mut key: key_code, with_flags: i32) -> String {
             break 'out;
         }
         if (KEYC_USER..KEYC_USER_END).contains(&key) {
-            // 3.8 writes the name into eight bytes with the NUL, so
-            // User1000 comes out as User100 (an upstream-report issue).
-            let mut name = format!("User{}", key - KEYC_USER);
-            name.truncate(7);
-            out.push_str(&name);
+            // 3.8 writes the name into eight bytes with the NUL and
+            // lists User1000 as User100 (an upstream-report issue). The
+            // whole name is written here, so it reads back as the same key.
+            out.push_str(&format!("User{}", key - KEYC_USER));
             break 'out;
         }
 
@@ -745,8 +744,8 @@ mod tests {
     fn lookup_key_other_forms() {
         assert_eq!(key_string_lookup_key(KEYC_USER + 3, 0), "User3");
         assert_eq!(key_string_lookup_key(KEYC_USER + 300, 0), "User300");
-        // Cut to seven characters, as 3.8's buffer cuts it.
-        assert_eq!(key_string_lookup_key(KEYC_USER + 1000, 0), "User100");
+        // Not cut to seven characters as 3.8 does: the name reads back.
+        assert_eq!(key_string_lookup_key(KEYC_USER + 1000, 0), "User1000");
         assert_eq!(key_string_lookup_key(127, 0), "C-?");
         // Keys above 0x7f are Unicode code points, as in C.
         assert_eq!(key_string_lookup_key(200, 0), "\u{c8}");

@@ -171,7 +171,8 @@
 - The `backspace` option is sent as in tmux 3.8: `C-h` sends `^H` (it
   sent DEL), and with modifiers (`C-BSpace`) the option's key takes them
   (nothing was sent).
-- User keys go up to `User1000`, as in tmux 3.8.
+- User keys go up to `User1000`, as in tmux 3.8. `list-keys` lists
+  `User1000` under its own name, where tmux 3.8 cuts it to `User100`.
 
 ### Fixed
 
