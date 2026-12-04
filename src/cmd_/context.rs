@@ -34,10 +34,11 @@
 //! stays done. An error is printed as `cmdq_error` prints it, so its
 //! Display text is the C message.
 //!
-//! A command that has to wait for a client file returns a [`CmdFlow`]
-//! naming the file and what to do with the result. The dispatcher starts
-//! the read or write and calls the continuation with a new context when
-//! the file is done.
+//! A command that has to wait returns a [`CmdFlow`] naming what it waits
+//! for and what to do then: a client file, a delay, a job or a prompt
+//! (see `wait.rs`), or a wait channel or event (wait-for). The
+//! dispatcher starts the wait and calls the continuation with a new
+//! context when it is over.
 
 #![forbid(unsafe_code)]
 
@@ -55,6 +56,7 @@ use crate::prompt_history::PromptType;
 use crate::server_acl::AclId;
 use crate::sort::{SortCriteria, SortError};
 use crate::sort_get::sort_buffers;
+use crate::cmd_::wait::{ParsedCommands, PreparedCommands, WaitOn};
 use crate::{ClientId, PaneId, SessionId, WinlinkId, args, args_value, key_code};
 
 /// What a converted command returns.
@@ -90,6 +92,10 @@ pub enum CmdFlow {
         data: Rc<[u8]>,
         then: FileThen,
     },
+    /// Wait for a delay, a job or a prompt, then run its continuation.
+    /// With `background` the command is finished now and the
+    /// continuation runs later in a detached context, with no item.
+    Wait { on: WaitOn, background: bool },
 }
 
 /// The outcome of reading or writing a client file: what was read
@@ -142,6 +148,19 @@ pub enum CmdEffect {
         session: Option<SessionId>,
         change: EnvironChange,
     },
+    /// Queues commands after the item (after those this command queued
+    /// before), or in a detached context on the client's queue.
+    Queue(ParsedCommands),
+    /// Queues an error for `client` (command-prompt's parse errors).
+    QueueError { client: Option<ClientId>, text: Vec<u8> },
+    /// Sets the exit status of the item's client, if it is not attached.
+    /// Nothing in a detached context.
+    ClientRetval(i32),
+    #[expect(dead_code, reason = "used by run-shell, converted next")]
+    /// Shows a line in view mode in `pane`, or without one in the
+    /// active pane of the context's client or the best pane
+    /// (run-shell's output without an item).
+    ShowInPane { pane: Option<PaneId>, text: Vec<u8> },
 }
 
 /// A change to one environment variable.
@@ -277,6 +296,22 @@ pub trait CmdHost {
 
     /// The user running the server.
     fn uid(&mut self) -> u32;
+
+    /// Argument `idx` of the command as commands to parse later
+    /// (`args_make_commands_prepare`): a command block as it is, or a
+    /// string (`default` when the argument is missing), expanded as a
+    /// format for the target if `expand`. With `wait` the commands are
+    /// parsed for the waiting item.
+    fn prepare_commands(&mut self, idx: usize, default: Option<&[u8]>, wait: bool, expand: bool) -> PreparedCommands;
+
+    /// Whether `pane`, or the status line of `client` without one, has a
+    /// prompt open.
+    fn has_prompt(&mut self, client: ClientId, pane: Option<PaneId>) -> bool;
+
+    #[expect(dead_code, reason = "used by if-shell and run-shell, converted next")]
+    /// Where a command started for `client` and `session` runs
+    /// (`server_client_get_cwd`).
+    fn cwd(&mut self, client: Option<ClientId>, session: Option<SessionId>) -> Vec<u8>;
 }
 
 /// A client, as a command sees it.
@@ -560,6 +595,30 @@ impl<'a> CmdCtx<'a> {
         });
     }
 
+    /// Queues `commands` after the command's item, after any it queued
+    /// before, once the command returns. In a detached context they go
+    /// on the client's queue.
+    pub fn queue(&mut self, commands: ParsedCommands) {
+        self.effects.push(CmdEffect::Queue(commands));
+    }
+
+    /// Queues an error for `client`, shown as a queued command's error.
+    pub fn queue_error(&mut self, client: Option<ClientId>, text: Vec<u8>) {
+        self.effects.push(CmdEffect::QueueError { client, text });
+    }
+
+    /// Sets the exit status of the item's client, if it is not attached.
+    pub fn set_client_retval(&mut self, retval: i32) {
+        self.effects.push(CmdEffect::ClientRetval(retval));
+    }
+
+    #[expect(dead_code, reason = "used by run-shell, converted next")]
+    /// Shows `text` as a line in view mode in `pane`, or in the active
+    /// pane of the client's session (or the best pane) without one.
+    pub fn show_in_pane(&mut self, pane: Option<PaneId>, text: Vec<u8>) {
+        self.effects.push(CmdEffect::ShowInPane { pane, text });
+    }
+
     /// Takes the recorded effects, oldest first.
     pub fn take_effects(&mut self) -> Vec<CmdEffect> {
         std::mem::take(&mut self.effects)
@@ -642,6 +701,7 @@ pub(crate) mod testing {
     use super::{
         CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdHost, FormatScope, FormatValue, ListedBinding,
     };
+    use crate::cmd_::wait::PreparedCommands;
     use crate::links::Winlink;
     use crate::paste::PasteEvent;
     use crate::sort::SortCriteria;
@@ -666,6 +726,11 @@ pub(crate) mod testing {
         pub users: Vec<(u32, Vec<u8>)>,
         pub groups: Vec<(u32, Vec<u8>)>,
         pub uid: u32,
+        /// The command arguments, by index, for `prepare_commands`.
+        pub commands: Vec<Vec<u8>>,
+        pub cwd: Vec<u8>,
+        /// Whether a prompt is open (for every client and pane).
+        pub prompt_open: bool,
     }
 
     /// What the test host appends to an expanded template: the scope,
@@ -765,6 +830,36 @@ pub(crate) mod testing {
         fn uid(&mut self) -> u32 {
             self.uid
         }
+
+        fn prepare_commands(
+            &mut self,
+            idx: usize,
+            default: Option<&[u8]>,
+            _wait: bool,
+            _expand: bool,
+        ) -> PreparedCommands {
+            let text = self.commands.get(idx).map(Vec::as_slice).or(default).unwrap_or_default();
+            PreparedCommands::text(text)
+        }
+
+        fn has_prompt(&mut self, _client: ClientId, _pane: Option<PaneId>) -> bool {
+            self.prompt_open
+        }
+
+        fn cwd(&mut self, _client: Option<ClientId>, _session: Option<SessionId>) -> Vec<u8> {
+            self.cwd.clone()
+        }
+    }
+
+    /// What `effects` queue, as the test host's text.
+    pub fn queued(effects: &[CmdEffect]) -> Vec<String> {
+        effects
+            .iter()
+            .filter_map(|e| match e {
+                CmdEffect::Queue(c) => Some(String::from_utf8_lossy(c.text()).into_owned()),
+                _ => None,
+            })
+            .collect()
     }
 
     /// The lines printed among `effects`, as text.

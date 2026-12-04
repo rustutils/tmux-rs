@@ -17,13 +17,24 @@
 //! [`cmd_run_converted`] collects what the command may see from the queue
 //! item into plain values, runs the command, then carries out the effects
 //! it recorded and acts on the flow it returned. Client files are read
-//! and written here, and the continuation runs from the file callback
-//! with a new context.
+//! and written here, delays, jobs and prompts started, and the
+//! continuation runs from their callbacks with a new context: for the
+//! item while it waits, or detached (no item, only a client) when the
+//! command ran in the background.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::os::unix::ffi::OsStrExt;
+
+use crate::arguments::CommandsState;
 use crate::cmd_::context::{
     AclChange, ClientInfo, CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdFlow, CmdHost,
     CmdResult, EnvironChange, FileError, FileThen, FormatScope, FormatValue,
     ListedBinding, PaneInfo, QuietError, SessionInfo,
+};
+use crate::cmd_::wait::{
+    DelayThen, JobDone, JobSpec, JobThen, PreparedCommands, PromptAnswer, PromptReply,
+    PromptSpec, PromptThen, WaitOn,
 };
 use crate::libc::{O_APPEND, O_TRUNC, getgrgid, getgrnam, getpwnam, getpwuid, getuid, strerror};
 use crate::links::Winlink;
@@ -33,11 +44,50 @@ use crate::server_acl::{
 };
 use crate::sort::SortCriteria;
 use crate::paste::{buffer_limit, now, paste_notify};
+use crate::prompt::KeyResult;
+use crate::window_copy::window_copy_add;
 use crate::*;
 
+/// Where a command or its continuation runs: for a queue item, or
+/// detached for a client (a command run in the background).
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    /// The item, while it runs or waits.
+    item: Option<ItemId>,
+    /// What the next queued commands go after: the item, then the last
+    /// of the commands queued before (C's after pointer).
+    after: Option<ItemId>,
+    /// The client of a detached context.
+    client: Option<ClientId>,
+}
+
+impl Place {
+    /// The place of a running item.
+    ///
+    /// # Safety
+    /// `item` must be a valid queue item.
+    unsafe fn item(item: *mut cmdq_item) -> Self {
+        // SAFETY: the caller passes a valid item.
+        let id = unsafe { (*item).id };
+        Self {
+            item: Some(id),
+            after: Some(id),
+            client: None,
+        }
+    }
+
+    /// A detached place for `client`.
+    fn detached(client: Option<ClientId>) -> Self {
+        Self {
+            item: None,
+            after: None,
+            client,
+        }
+    }
+}
+
 /// Runs a converted command for `item`: builds a context, calls `f` in
-/// it, carries out the effects and starts any file the result waits for.
-/// The file callback runs continuations through here too.
+/// it, carries out the effects and starts any wait the result asks for.
 ///
 /// # Safety
 /// `item` must be a valid queue item whose command is being fired.
@@ -46,26 +96,59 @@ pub unsafe fn cmd_run_converted(
     f: impl FnOnce(&mut CmdCtx<'_>) -> CmdResult,
 ) -> cmd_retval {
     unsafe {
-        let args = cmd_get_args((*item).cmd);
-        // Command blocks among the arguments are printed into their
-        // cache, so CmdArgs::string can return them.
-        for value in &(*args).values {
-            if matches!(value, args_value::Commands { .. }) {
-                args_value_as_string(value);
+        let mut place = Place::item(item);
+        let result = cmd_with_ctx(&mut place, f);
+        cmd_finish(place, result)
+    }
+}
+
+/// Builds a context for `place`, runs `f` in it and carries out the
+/// effects it recorded. A stale item cannot happen (see `waiter_item`),
+/// and the effects are dropped when it does.
+///
+/// # Safety
+/// The item of `place`, if any, must be valid or gone.
+unsafe fn cmd_with_ctx<R>(place: &mut Place, f: impl FnOnce(&mut CmdCtx<'_>) -> R) -> R {
+    unsafe {
+        let item = if place.item.is_some() { waiter_item(place.item) } else { null_mut() };
+        let empty = args {
+            tree: std::collections::BTreeMap::default(),
+            values: Vec::new(),
+        };
+        let args: *const args = if item.is_null() {
+            &raw const empty
+        } else {
+            let args = cmd_get_args((*item).cmd);
+            // Command blocks among the arguments are printed into their
+            // cache, so CmdArgs::string can return them.
+            for value in &(*args).values {
+                if matches!(value, args_value::Commands { .. }) {
+                    args_value_as_string(value);
+                }
             }
-        }
-        let parts = cmd_ctx_parts(item);
+            args
+        };
+        let parts = if item.is_null() {
+            cmd_detached_parts(place.client)
+        } else {
+            cmd_ctx_parts(item)
+        };
+        let client = if item.is_null() {
+            place.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut())
+        } else {
+            cmdq_get_client(item)
+        };
         // The arguments are borrowed only while the command runs. It is
         // safe code that reaches nothing but the context, and what its
         // host runs (format expansion, sorting) does not touch the
         // command being fired, so nothing changes them meanwhile.
         let (result, effects) = {
-            let mut ctx = CmdCtx::new(CmdArgs::new(&*args), parts, Box::new(ItemHost { item }));
+            let mut ctx = CmdCtx::new(CmdArgs::new(&*args), parts, Box::new(ItemHost { item, client }));
             let result = f(&mut ctx);
             (result, ctx.take_effects())
         };
-        cmd_apply_effects(item, effects);
-        cmd_finish(item, result)
+        cmd_apply_effects(item, place, effects);
+        result
     }
 }
 
@@ -113,11 +196,36 @@ unsafe fn cmd_ctx_parts(item: *mut cmdq_item) -> CmdCtxParts {
     }
 }
 
+/// The values of a detached context: the client and nothing else.
+///
+/// # Safety
+/// The global options must exist.
+unsafe fn cmd_detached_parts(client: Option<ClientId>) -> CmdCtxParts {
+    unsafe {
+        let info = client.and_then(|id| client_from_id(id)).map(|c| ClientInfo {
+            id: (*c).id,
+            attached: !client_get_session(c).is_null(),
+            control: (*c).flags.intersects(client_flag::CONTROL),
+        });
+        CmdCtxParts {
+            client: info,
+            target_client: info,
+            target_pane: None,
+            target_winlink: None,
+            target_session: None,
+            now: now(),
+            buffer_limit: buffer_limit(),
+        }
+    }
+}
+
 /// The host of a converted command: answers for the queue item being
-/// fired. Only [`cmd_run_converted`] makes one, from a valid item, and it
-/// is dropped before that returns.
+/// fired, or for the client of a detached context (item null). Only
+/// [`cmd_with_ctx`] makes one, from a valid item or client (or null),
+/// and it is dropped before that returns.
 struct ItemHost {
     item: *mut cmdq_item,
+    client: *mut client,
 }
 
 impl ItemHost {
@@ -129,18 +237,24 @@ impl ItemHost {
     unsafe fn tree(&self, scope: &FormatScope, values: &[(&str, FormatValue)]) -> *mut format_tree {
         unsafe {
             let item = self.item;
+            let client = self.client;
             let ft = match scope {
                 FormatScope::Entities(e) => {
-                    let ft = format_create(cmdq_get_client(item), item, FORMAT_NONE, format_flags::empty());
+                    let ft = format_create(client, item, FORMAT_NONE, format_flags::empty());
                     let c = e.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
                     let s = e.session.and_then(|id| session_from_id(id)).and_then(NonNull::new);
                     let wp = e.pane.and_then(|id| pane_from_id(id)).and_then(NonNull::new);
                     format_defaults(ft, c, s, e.winlink, wp);
                     ft
                 }
-                FormatScope::Target => format_create_from_target(item),
+                FormatScope::Target if !item.is_null() => format_create_from_target(item),
+                FormatScope::Target => {
+                    let ft = format_create(client, item, FORMAT_NONE, format_flags::empty());
+                    format_defaults(ft, client, None, None, None);
+                    ft
+                }
                 FormatScope::PasteBuffer(pb) => {
-                    let ft = format_create(cmdq_get_client(item), item, FORMAT_NONE, format_flags::empty());
+                    let ft = format_create(client, item, FORMAT_NONE, format_flags::empty());
                     format_defaults_paste_buffer(ft, pb.clone());
                     ft
                 }
@@ -331,18 +445,64 @@ impl CmdHost for ItemHost {
         // SAFETY: getuid has no preconditions and cannot fail.
         unsafe { getuid() }
     }
+
+    fn prepare_commands(&mut self, idx: usize, default: Option<&[u8]>, wait: bool, expand: bool) -> PreparedCommands {
+        assert!(!self.item.is_null(), "commands are prepared while the command runs");
+        let default = default.map(|d| CString::new(d).unwrap_or_default());
+        // SAFETY: the item is valid while the command runs (see
+        // ItemHost), and the state it returns is owned by the
+        // CommandsState.
+        unsafe {
+            let state = args_make_commands_prepare(
+                (*self.item).cmd,
+                self.item,
+                idx as u32,
+                default.as_ref().map_or(null(), |d| d.as_ptr().cast()),
+                wait,
+                expand,
+            );
+            PreparedCommands::new(CommandsState::from_raw(state))
+        }
+    }
+
+    fn has_prompt(&mut self, client: ClientId, pane: Option<PaneId>) -> bool {
+        // SAFETY: the registries hold valid clients and panes while a
+        // command runs.
+        unsafe {
+            match pane {
+                Some(id) => pane_from_id(id).is_some_and(|wp| pane_prompt::window_pane_has_prompt(wp)),
+                None => client_from_id(client).is_some_and(|c| (*c).prompt.is_some()),
+            }
+        }
+    }
+
+    fn cwd(&mut self, client: Option<ClientId>, session: Option<SessionId>) -> Vec<u8> {
+        // SAFETY: the registries hold valid clients and sessions while a
+        // command runs.
+        unsafe {
+            let c = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+            let s = session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+            server_client_get_cwd(c, s).as_os_str().as_bytes().to_vec()
+        }
+    }
 }
 
-/// Carries out the effects a command recorded, in order.
+/// Carries out the effects a command recorded, in order, for `item` (null
+/// in a detached context) at `place`.
 ///
 /// # Safety
-/// `item` must be a valid queue item.
-unsafe fn cmd_apply_effects(item: *mut cmdq_item, effects: Vec<CmdEffect>) {
+/// `item` must be null or a valid queue item.
+unsafe fn cmd_apply_effects(item: *mut cmdq_item, place: &mut Place, effects: Vec<CmdEffect>) {
     unsafe {
         for effect in effects {
             match effect {
                 CmdEffect::Paste(event) => paste_notify([event]),
-                CmdEffect::Print(data) => cmdq_print_bytes(item, &data),
+                CmdEffect::Print(data) => {
+                    debug_assert!(!item.is_null(), "a detached context prints nothing");
+                    if !item.is_null() {
+                        cmdq_print_bytes(item, &data);
+                    }
+                }
                 CmdEffect::StatusMessage { client, text } => {
                     if let Some(c) = client_from_id(client) {
                         status_message_set!(c, -1, 1, false, "{}", String::from_utf8_lossy(&text));
@@ -379,8 +539,70 @@ unsafe fn cmd_apply_effects(item: *mut cmdq_item, effects: Vec<CmdEffect>) {
                         job_print_summary(item, i32::from(blank));
                     }
                 }
+                CmdEffect::Queue(commands) => {
+                    let Some(list) = commands.list() else {
+                        continue;
+                    };
+                    let after = waiter_item(place.after);
+                    if item.is_null() || after.is_null() {
+                        let c = place.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+                        cmdq_append(c, cmdq_get_command(list.as_ptr(), None));
+                    } else {
+                        let new = cmdq_get_command(list.as_ptr(), Some(&cmdq_get_state(item)));
+                        let last = cmdq_insert_after(after, new);
+                        place.after = Some((*last).id);
+                    }
+                }
+                CmdEffect::QueueError { client, text } => {
+                    let c = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+                    let text = CString::new(text).unwrap_or_default();
+                    cmdq_append(c, cmdq_get_error(text.as_ptr().cast()));
+                }
+                CmdEffect::ClientRetval(retval) => {
+                    if !item.is_null() {
+                        let c = cmdq_get_client(item);
+                        if !c.is_null() && client_get_session(c).is_null() {
+                            (*c).retval = retval;
+                        }
+                    }
+                }
+                CmdEffect::ShowInPane { pane, text } => cmd_show_in_pane(item, place.client, pane, &text),
             }
         }
+    }
+}
+
+/// Shows a line of run-shell's output: in view mode in `pane` if it is
+/// there, else printed for `item` if there is one, else in view mode in
+/// the active pane of `client`'s session or the best pane.
+///
+/// # Safety
+/// `item` must be null or a valid queue item.
+unsafe fn cmd_show_in_pane(item: *mut cmdq_item, client: Option<ClientId>, pane: Option<PaneId>, text: &[u8]) {
+    unsafe {
+        let mut wp = pane.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
+        if wp.is_null() {
+            if !item.is_null() {
+                cmdq_print_bytes(item, text);
+                return;
+            }
+            let c = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+            if !c.is_null() && !client_get_session(c).is_null() {
+                wp = window_active_pane(winlink_window((*client_get_session(c)).curw_id()));
+            }
+            let mut fs: cmd_find_state = zeroed();
+            if wp.is_null() && cmd_find_from_nothing(&raw mut fs, cmd_find_flags::empty()) == 0 {
+                wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
+            }
+            if wp.is_null() {
+                return;
+            }
+        }
+        let wme = (*wp).modes.first().copied().unwrap_or(null_mut());
+        if wme.is_null() || (*wme).mode != &raw const WINDOW_VIEW_MODE {
+            window_pane_set_mode(wp, null_mut(), &raw const WINDOW_VIEW_MODE, null_mut(), null_mut());
+        }
+        window_copy_add!(wp, 1, "{}", String::from_utf8_lossy(text));
     }
 }
 
@@ -417,28 +639,54 @@ unsafe fn cmd_change_environ(session: Option<SessionId>, change: EnvironChange) 
 
 /// A command waiting for a client file.
 struct FileWait {
-    item: ItemId,
+    place: Place,
     then: FileThen,
 }
 
-/// Acts on a command's result: prints the error, or starts the file the
-/// command waits for.
+/// Prints a command's error: with `cmdq_error` for an item, as a status
+/// message on the client of a detached context, the first letter upper
+/// case (as if-shell and run-shell do without an item).
 ///
 /// # Safety
-/// `item` must be a valid queue item.
-unsafe fn cmd_finish(item: *mut cmdq_item, result: CmdResult) -> cmd_retval {
+/// The item of `place` must be valid or gone.
+unsafe fn cmd_report_error(place: Place, error: &str) {
     unsafe {
+        let item = waiter_item(place.item);
+        if !item.is_null() {
+            cmdq_error!(item, "{error}");
+            return;
+        }
+        let c = place.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+        let mut chars = error.chars();
+        let text: String = match chars.next() {
+            Some(first) => first.to_ascii_uppercase().to_string() + chars.as_str(),
+            None => String::new(),
+        };
+        status_message_set!(c, -1, 1, false, "{}", text);
+    }
+}
+
+/// Acts on a command's result at `place`: prints the error, or starts
+/// what the command waits for. Returns what the queue does with the
+/// item (nothing in a detached context).
+///
+/// # Safety
+/// The item of `place` must be valid or gone.
+unsafe fn cmd_finish(place: Place, result: CmdResult) -> cmd_retval {
+    unsafe {
+        let item = waiter_item(place.item);
         let file_path = |path: Vec<u8>| CString::new(path).unwrap_or_default();
         match result {
             Err(error) if error.is::<QuietError>() => cmd_retval::CMD_RETURN_ERROR,
             Err(error) => {
-                cmdq_error!(item, "{error}");
+                cmd_report_error(place, &error.to_string());
                 cmd_retval::CMD_RETURN_ERROR
             }
             Ok(CmdFlow::Done) => cmd_retval::CMD_RETURN_NORMAL,
             Ok(CmdFlow::ReadFile { path, then }) => {
+                debug_assert!(!item.is_null(), "a detached context reads no file");
                 let path = file_path(path);
-                let wait = Box::into_raw(Box::new(FileWait { item: (*item).id, then }));
+                let wait = Box::into_raw(Box::new(FileWait { place, then }));
                 file_read(
                     cmdq_get_client(item),
                     path.as_ptr().cast(),
@@ -453,8 +701,9 @@ unsafe fn cmd_finish(item: *mut cmdq_item, result: CmdResult) -> cmd_retval {
                 data,
                 then,
             }) => {
+                debug_assert!(!item.is_null(), "a detached context writes no file");
                 let path = file_path(path);
-                let wait = Box::into_raw(Box::new(FileWait { item: (*item).id, then }));
+                let wait = Box::into_raw(Box::new(FileWait { place, then }));
                 let flags = if append { O_APPEND } else { O_TRUNC };
                 file_write(
                     cmdq_get_client(item),
@@ -467,6 +716,55 @@ unsafe fn cmd_finish(item: *mut cmdq_item, result: CmdResult) -> cmd_retval {
                 );
                 cmd_retval::CMD_RETURN_WAIT
             }
+            Ok(CmdFlow::Wait { on, background }) => {
+                // In the background the continuation runs detached, for
+                // the target client (a prompt's for the client that
+                // answers).
+                let waits = !item.is_null() && !background;
+                let at = if waits {
+                    place
+                } else if !item.is_null() {
+                    let tc = cmdq_get_target_client(item);
+                    Place::detached((!tc.is_null()).then(|| (*tc).id))
+                } else {
+                    place
+                };
+                let target = if item.is_null() { null_mut() } else { cmdq_get_target(item) };
+                match cmd_start_wait(at, target, on) {
+                    Err(error) => {
+                        if item.is_null() {
+                            // As run-shell's timer: the message as it is.
+                            let c = place.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+                            status_message_set!(c, -1, 1, false, "{}", error);
+                        } else {
+                            cmdq_error!(item, "{error}");
+                        }
+                        cmd_retval::CMD_RETURN_ERROR
+                    }
+                    Ok(()) if waits => cmd_retval::CMD_RETURN_WAIT,
+                    Ok(()) => cmd_retval::CMD_RETURN_NORMAL,
+                }
+            }
+        }
+    }
+}
+
+/// Runs a continuation at `place`, then lets a waiting item go on unless
+/// it waits again. Does nothing when the item has gone.
+///
+/// # Safety
+/// The item of `place` must be valid or gone.
+unsafe fn cmd_resume(mut place: Place, f: impl FnOnce(&mut CmdCtx<'_>) -> CmdResult) {
+    unsafe {
+        if place.item.is_some() && waiter_item(place.item).is_null() {
+            return;
+        }
+        let result = cmd_with_ctx(&mut place, f);
+        let retval = cmd_finish(place, result);
+        if let Some(id) = place.item
+            && retval != cmd_retval::CMD_RETURN_WAIT
+        {
+            cmdq_continue(id);
         }
     }
 }
@@ -489,11 +787,7 @@ unsafe fn cmd_file_done(
         return;
     }
     unsafe {
-        let FileWait { item: id, then } = *Box::from_raw(data.cast::<FileWait>());
-        let item = waiter_item(Some(id));
-        if item.is_null() {
-            return;
-        }
+        let FileWait { place, then } = *Box::from_raw(data.cast::<FileWait>());
         let done = if error != 0 {
             let path = if path.is_null() {
                 String::new()
@@ -510,9 +804,250 @@ unsafe fn cmd_file_done(
             let size = EVBUFFER_LENGTH(buffer);
             Ok(std::slice::from_raw_parts(EVBUFFER_DATA(buffer).cast::<u8>(), size).to_vec())
         };
-        let retval = cmd_run_converted(item, |ctx| then(ctx, done));
-        if retval != cmd_retval::CMD_RETURN_WAIT {
-            cmdq_continue(id);
+        cmd_resume(place, |ctx| then(ctx, done));
+    }
+}
+
+thread_local! {
+    /// The timers of commands waiting for a delay, by number, and the
+    /// last number used. A timer takes its own entry out when it fires.
+    static DELAYS: RefCell<(HashMap<u64, TimerHandle>, u64)> = RefCell::new((HashMap::new(), 0));
+}
+
+/// Starts what a command waits for, with the continuation to run at
+/// `place`. `target` is the item's target (null in a detached context),
+/// for a prompt's formats. Returns the error to print when a job cannot
+/// start.
+///
+/// # Safety
+/// `target` must be null or valid.
+unsafe fn cmd_start_wait(place: Place, target: *mut cmd_find_state, on: WaitOn) -> Result<(), String> {
+    unsafe {
+        match on {
+            WaitOn::Delay { delay, then } => {
+                cmd_start_delay(place, delay, then);
+                Ok(())
+            }
+            WaitOn::Job { job, then } => cmd_start_job(place, job, then),
+            WaitOn::Prompt { prompt, then } => {
+                cmd_start_prompt(place, target, prompt, then);
+                Ok(())
+            }
         }
     }
+}
+
+/// Runs `then` at `place` after `delay`.
+fn cmd_start_delay(place: Place, delay: std::time::Duration, then: DelayThen) {
+    let key = DELAYS.with_borrow_mut(|(_, last)| {
+        *last += 1;
+        *last
+    });
+    // The timer fires once, the cell gives the continuation to it.
+    let then = std::cell::Cell::new(Some(then));
+    let handle = timer_add(
+        delay,
+        Box::new(move || {
+            let handle = DELAYS.with_borrow_mut(|(timers, _)| timers.remove(&key));
+            if let Some(then) = then.take() {
+                // SAFETY: the item of a waiting place is valid or gone.
+                unsafe { cmd_resume(place, then) };
+            }
+            drop(handle);
+        }),
+    );
+    if let Some(handle) = handle {
+        DELAYS.with_borrow_mut(|(timers, _)| timers.insert(key, handle));
+    }
+}
+
+/// A command waiting for a job: given to `job_run` as its data.
+struct JobWait {
+    place: Place,
+    then: Option<JobThen>,
+}
+
+/// Starts `job`, whose continuation runs at `place` when it is done.
+///
+/// # Safety
+/// The registries must hold valid sessions.
+unsafe fn cmd_start_job(place: Place, job: JobSpec, then: JobThen) -> Result<(), String> {
+    unsafe {
+        let command = CString::new(job.command.clone()).unwrap_or_default();
+        let cwd = CString::new(job.cwd).unwrap_or_default();
+        let s = job.session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+        let mut flags = job_flag::empty();
+        if job.show_stderr {
+            flags |= job_flag::JOB_SHOWSTDERR;
+        }
+        if job.no_wait {
+            flags |= job_flag::JOB_NOWAIT;
+        }
+        let wait = Box::into_raw(Box::new(JobWait {
+            place,
+            then: Some(then),
+        }));
+        let started = job_run(
+            command.as_ptr().cast(),
+            0,
+            null_mut(),
+            None,
+            s,
+            cwd.as_ptr().cast(),
+            None,
+            Some(cmd_job_done),
+            Some(cmd_job_free),
+            wait.cast(),
+            flags,
+            -1,
+            -1,
+        );
+        if started.is_none() {
+            drop(Box::from_raw(wait));
+            return Err(format!("failed to run command: {}", String::from_utf8_lossy(&job.command)));
+        }
+        Ok(())
+    }
+}
+
+/// The job callback: runs the continuation with how the job ended.
+///
+/// # Safety
+/// The job's data must be a [`JobWait`].
+unsafe fn cmd_job_done(job: JobId) {
+    unsafe {
+        let wait = job_get_data(job).cast::<JobWait>();
+        let Some(then) = (*wait).then.take() else {
+            return;
+        };
+        let place = (*wait).place;
+        let evb = job_get_input(job);
+        let output = if evb.is_null() || EVBUFFER_LENGTH(evb) == 0 {
+            Vec::new()
+        } else {
+            std::slice::from_raw_parts(EVBUFFER_DATA(evb).cast::<u8>(), EVBUFFER_LENGTH(evb)).to_vec()
+        };
+        let done = JobDone {
+            status: job_get_status(job),
+            output,
+        };
+        cmd_resume(place, |ctx| then(ctx, done));
+    }
+}
+
+/// Frees a job's [`JobWait`].
+///
+/// # Safety
+/// `data` must be the `JobWait` given to `job_run`.
+unsafe fn cmd_job_free(data: *mut c_void) {
+    unsafe { drop(Box::from_raw(data.cast::<JobWait>())) }
+}
+
+/// A command waiting for a prompt: the prompt's data.
+struct PromptWait {
+    place: Place,
+    /// The pane of a pane prompt.
+    pane: Option<PaneId>,
+    then: PromptThen,
+}
+
+/// Opens `prompt`, whose continuation runs for each answer.
+///
+/// # Safety
+/// `target` must be null or valid.
+unsafe fn cmd_start_prompt(place: Place, target: *mut cmd_find_state, prompt: PromptSpec, then: PromptThen) {
+    unsafe {
+        let Some(c) = client_from_id(prompt.client) else {
+            return;
+        };
+        let message = CString::new(prompt.message).unwrap_or_default();
+        let input = CString::new(prompt.input).unwrap_or_default();
+        let wait = Box::into_raw(Box::new(PromptWait {
+            place,
+            pane: prompt.pane,
+            then,
+        }));
+        match prompt.pane.and_then(|id| pane_from_id(id)) {
+            Some(wp) => pane_prompt::window_pane_set_prompt(
+                wp,
+                c,
+                target,
+                message.as_ptr().cast(),
+                input.as_ptr().cast(),
+                cmd_prompt_input,
+                cmd_prompt_free,
+                wait,
+                prompt.flags,
+                prompt.ty,
+            ),
+            None => status_prompt_set(
+                c,
+                target,
+                message.as_ptr().cast(),
+                input.as_ptr().cast(),
+                cmd_prompt_input,
+                cmd_prompt_free,
+                wait,
+                prompt.flags,
+                prompt.ty,
+            ),
+        }
+    }
+}
+
+/// The prompt callback: runs the continuation with the answer, at the
+/// waiting item or detached for the client that answered, and does
+/// what it replies. Returns 0 to close the prompt.
+///
+/// # Safety
+/// `c` must be null or a valid client, `s` null or a C string.
+unsafe fn cmd_prompt_input(c: *mut client, wait: NonNull<PromptWait>, s: *const u8, kind: KeyResult) -> i32 {
+    unsafe {
+        let wait = wait.as_ptr();
+        let client = (!c.is_null()).then(|| (*c).id);
+        let mut place = (*wait).place;
+        if place.item.is_none() {
+            place.client = client;
+        }
+        let answer = PromptAnswer {
+            text: (!s.is_null()).then(|| CStr::from_ptr(s.cast()).to_bytes().to_vec()),
+            kind,
+            client,
+            client_dead: !c.is_null() && (*c).flags.intersects(client_flag::DEAD),
+        };
+        let then = &mut (*wait).then;
+        let reply = cmd_with_ctx(&mut place, |ctx| then(ctx, answer));
+        (*wait).place.after = place.after;
+        match reply {
+            PromptReply::Close => {
+                if let Some(id) = (*wait).place.item.take() {
+                    cmdq_continue(id);
+                }
+                0
+            }
+            PromptReply::Stay => 1,
+            PromptReply::Next { message, input } => {
+                let message = CString::new(message).unwrap_or_default();
+                let input = CString::new(input).unwrap_or_default();
+                match (*wait).pane {
+                    Some(id) => {
+                        if let Some(wp) = pane_from_id(id) {
+                            pane_prompt::window_pane_update_prompt(wp, message.as_ptr().cast(), input.as_ptr().cast());
+                        }
+                    }
+                    None => status_prompt_update(c, message.as_ptr().cast(), input.as_ptr().cast()),
+                }
+                1
+            }
+        }
+    }
+}
+
+/// Frees a prompt's [`PromptWait`]. A waiting item is not continued, as
+/// in 3.8 (a prompt cleared without an answer leaves it waiting).
+///
+/// # Safety
+/// `wait` must be the `PromptWait` given to the prompt.
+unsafe fn cmd_prompt_free(wait: NonNull<PromptWait>) {
+    unsafe { drop(Box::from_raw(wait.as_ptr())) }
 }

@@ -11,7 +11,21 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::*;
+//! confirm-before: asks for a key in the status line, then runs a command
+//! if it was the confirm key. Converted to run in a [`CmdCtx`].
+//!
+//! The command is parsed when confirm-before runs, so a parse error is
+//! its error. Without -b the command's item waits for the answer and the
+//! command runs after it, with its state. With -b confirm-before is
+//! finished at once and the command goes on the queue of the client that
+//! answered.
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::wait::{ParsedCommands, PromptAnswer, PromptReply, PromptSpec, WaitOn};
+use crate::prompt_history::PromptType;
+use crate::{CmdExec, args, args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_flag, prompt_flags};
 
 pub static CMD_CONFIRM_BEFORE_ENTRY: cmd_entry = cmd_entry {
     name: "confirm-before",
@@ -21,135 +35,210 @@ pub static CMD_CONFIRM_BEFORE_ENTRY: cmd_entry = cmd_entry {
     usage: "[-by] [-c confirm-key] [-p prompt] [-t target-client] command",
 
     flags: cmd_flag::CMD_CLIENT_TFLAG,
-    exec: CmdExec::Old(cmd_confirm_before_exec),
+    exec: CmdExec::Ctx(cmd_confirm_before_exec),
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };
 
-#[derive(Default)]
-pub struct cmd_confirm_before_data {
-    /// The waiting item (without -b), continued when the prompt closes.
-    item: Option<ItemId>,
-    cmdlist: *mut cmd_list,
-    confirm_key: u8,
-    default_yes: bool,
-}
-
-unsafe fn cmd_confirm_before_args_parse(_: *mut args, _: u32) -> args_parse_type {
+/// The command may be a command block.
+fn cmd_confirm_before_args_parse(_: *mut args, _: u32) -> args_parse_type {
     args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING
 }
 
-unsafe fn cmd_confirm_before_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let tc = cmdq_get_target_client(item);
-        let target = cmdq_get_target(item);
-        let wait = !args_has(args, 'b');
+/// confirm-before's errors.
+#[derive(Debug, thiserror::Error)]
+pub enum ConfirmBeforeError {
+    /// The command did not parse.
+    #[error("{0}")]
+    Parse(String),
+    /// -c is not a single printable ASCII character.
+    #[error("invalid confirm key")]
+    InvalidKey,
+}
 
-        let mut cdata: Box<cmd_confirm_before_data> = Box::default();
-        cdata.cmdlist = args_make_commands_now(self_, item, 0, true);
-        if cdata.cmdlist.is_null() {
-            // free_(cdata);
-            return cmd_retval::CMD_RETURN_ERROR;
+/// The confirm key given with -c: one printable ASCII character.
+fn confirm_key(arg: Option<&[u8]>) -> Result<u8, ConfirmBeforeError> {
+    match arg {
+        None => Ok(b'y'),
+        Some(&[key]) if (32..127).contains(&key) => Ok(key),
+        Some(_) => Err(ConfirmBeforeError::InvalidKey),
+    }
+}
+
+/// The prompt: -p with a space, or a question naming the command.
+fn confirm_prompt(prompt: Option<&[u8]>, commands: &ParsedCommands, key: u8) -> Vec<u8> {
+    match prompt {
+        Some(prompt) => [prompt, b" "].concat(),
+        None => format!(
+            "Confirm '{}'? ({}/n) ",
+            commands.first_name().unwrap_or_default(),
+            key as char,
+        )
+        .into_bytes(),
+    }
+}
+
+/// Whether `answer` confirms: the key, or Enter with -y. A cancelled
+/// prompt or a client that has gone does not.
+fn confirmed(answer: &PromptAnswer, key: u8, default_yes: bool) -> bool {
+    if answer.client_dead {
+        return false;
+    }
+    // An empty answer is a NUL in C, which is neither.
+    answer
+        .text
+        .as_deref()
+        .and_then(<[u8]>::first)
+        .is_some_and(|&first| first == key || (first == b'\r' && default_yes))
+}
+
+fn cmd_confirm_before_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    let commands = ctx
+        .host()
+        .prepare_commands(0, None, false, true)
+        .make(&[])
+        .map_err(ConfirmBeforeError::Parse)?;
+    let key = confirm_key(args.get('c'))?;
+    let default_yes = args.has('y');
+    let Some(tc) = ctx.target_client() else {
+        return Ok(CmdFlow::Done);
+    };
+    let prompt = PromptSpec {
+        client: tc.id,
+        pane: None,
+        message: confirm_prompt(args.get('p'), &commands, key),
+        input: Vec::new(),
+        flags: prompt_flags::PROMPT_SINGLE,
+        ty: PromptType::Command,
+    };
+    let then = Box::new(move |ctx: &mut CmdCtx<'_>, answer: PromptAnswer| {
+        let yes = confirmed(&answer, key, default_yes);
+        if yes {
+            ctx.queue(commands.clone());
         }
+        ctx.set_client_retval(i32::from(!yes));
+        PromptReply::Close
+    });
+    Ok(CmdFlow::Wait {
+        on: WaitOn::Prompt { prompt, then },
+        background: args.has('b'),
+    })
+}
 
-        if wait {
-            cdata.item = Some((*item).id);
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ClientId;
+    use crate::cmd_::context::CmdEffect;
+    use crate::cmd_::context::testing::{args, ctx_with, parts, queued, TestHost};
+    use crate::cmd_::context::ClientInfo;
+    use crate::prompt::KeyResult;
+
+    fn host(command: &str) -> TestHost {
+        TestHost {
+            plain: true,
+            commands: vec![command.as_bytes().to_vec()],
+            ..TestHost::default()
         }
+    }
 
-        cdata.default_yes = args_has(args, 'y');
-        let confirm_key = args_get(args, b'c');
-        if !confirm_key.is_null() {
-            if *confirm_key.add(1) == b'\0' && *confirm_key > 31 && *confirm_key < 127 {
-                cdata.confirm_key = *confirm_key as _;
-            } else {
-                cmdq_error!(item, "invalid confirm key");
-                // Drop the command list too, cdata itself is a Box (upstream 55722a7e).
-                cmd_list_free(cdata.cmdlist);
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
-        } else {
-            cdata.confirm_key = b'y';
+    fn with_client() -> crate::cmd_::context::CmdCtxParts {
+        let mut p = parts();
+        p.target_client = Some(ClientInfo {
+            id: ClientId(7),
+            attached: true,
+            control: false,
+        });
+        p
+    }
+
+    fn answer(text: Option<&[u8]>) -> PromptAnswer {
+        PromptAnswer {
+            text: text.map(<[u8]>::to_vec),
+            kind: KeyResult::Close,
+            client: Some(ClientId(7)),
+            client_dead: false,
         }
+    }
 
-        let prompt = args_get(args, b'p');
-        let new_prompt = if !prompt.is_null() {
-            format_nul!("{} ", _s(prompt))
-        } else {
-            let cmd = cmd_get_entry(cmd_list_commands(cdata.cmdlist).first().copied().unwrap_or(null_mut())).name;
-            format_nul!("Confirm '{}'? ({}/n) ", cmd, cdata.confirm_key as char)
+    /// Runs confirm-before with `flags`, then answers `text` and returns
+    /// the prompt, the reply, what was queued and the exit status set.
+    fn run(flags: &[(char, Option<&str>)], text: Option<&[u8]>) -> (Vec<u8>, bool, Vec<String>, Vec<i32>) {
+        let a = args(flags, &["set @x 1"]);
+        let mut ctx = ctx_with(&a, with_client(), host("set @x 1"));
+        let flow = cmd_confirm_before_exec(&mut ctx).unwrap();
+        let CmdFlow::Wait {
+            on: WaitOn::Prompt { prompt, mut then },
+            background,
+        } = flow
+        else {
+            panic!("no prompt");
         };
-
-        status_prompt_set(
-            tc,
-            target,
-            new_prompt,
-            null_mut(),
-            cmd_confirm_before_callback,
-            cmd_confirm_before_free,
-            Box::into_raw(cdata),
-            prompt_flags::PROMPT_SINGLE,
-            PromptType::Command,
-        );
-        free_(new_prompt);
-
-        if !wait {
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-        cmd_retval::CMD_RETURN_WAIT
+        assert_eq!(prompt.client, ClientId(7));
+        assert!(prompt.flags == prompt_flags::PROMPT_SINGLE);
+        let mut later = ctx_with(&a, with_client(), host(""));
+        assert_eq!(then(&mut later, answer(text)), PromptReply::Close);
+        let effects = later.take_effects();
+        let retvals = effects
+            .iter()
+            .filter_map(|e| match e {
+                CmdEffect::ClientRetval(r) => Some(*r),
+                _ => None,
+            })
+            .collect();
+        (prompt.message, background, queued(&effects), retvals)
     }
-}
 
-unsafe fn cmd_confirm_before_callback(
-    c: *mut client,
-    cdata: NonNull<cmd_confirm_before_data>,
-    s: *const u8,
-    _kind: crate::prompt::KeyResult,
-) -> i32 {
-    unsafe {
-        let item = waiter_item((*cdata.as_ptr()).item);
-        let mut retcode: i32 = 1;
-
-        'out: {
-            if (*c).flags.intersects(client_flag::DEAD) {
-                break 'out;
-            }
-
-            if s.is_null() {
-                break 'out;
-            }
-            // A single key prompt gives Enter as "\r", which is yes with -y.
-            if *s != (*cdata.as_ptr()).confirm_key
-                && (*s != b'\r' || !(*cdata.as_ptr()).default_yes)
-            {
-                break 'out;
-            }
-            retcode = 0;
-
-            let new_item;
-            if item.is_null() {
-                new_item = cmdq_get_command((*cdata.as_ptr()).cmdlist, None);
-                cmdq_append(c, new_item);
-            } else {
-                new_item = cmdq_get_command((*cdata.as_ptr()).cmdlist, Some(&cmdq_get_state(item)));
-                cmdq_insert_after(item, new_item);
-            }
-        }
-
-        // out:
-        if !item.is_null() {
-            if !cmdq_get_client(item).is_null() && client_get_session(cmdq_get_client(item)).is_null() {
-                (*cmdq_get_client(item)).retval = retcode;
-            }
-            cmdq_continue((*item).id);
-        }
-        0
+    #[test]
+    fn the_confirm_key_runs_the_command() {
+        let (message, background, queued, retvals) = run(&[], Some(b"y"));
+        assert_eq!(message, b"Confirm 'set'? (y/n) ");
+        assert!(!background);
+        assert_eq!(queued, ["set @x 1"]);
+        assert_eq!(retvals, [0]);
     }
-}
 
-unsafe fn cmd_confirm_before_free(cdata: NonNull<cmd_confirm_before_data>) {
-    unsafe {
-        cmd_list_free((*cdata.as_ptr()).cmdlist);
-        free_(cdata.as_ptr());
+    #[test]
+    fn another_key_or_cancel_does_not() {
+        for text in [Some(&b"n"[..]), Some(b"\r"), Some(b""), None] {
+            let (_, _, queued, retvals) = run(&[], text);
+            assert!(queued.is_empty(), "{text:?}");
+            assert_eq!(retvals, [1]);
+        }
+    }
+
+    #[test]
+    fn enter_confirms_with_y() {
+        let (_, _, queued, _) = run(&[('y', None)], Some(b"\r"));
+        assert_eq!(queued, ["set @x 1"]);
+    }
+
+    #[test]
+    fn own_key_prompt_and_background() {
+        let (message, background, queued, _) =
+            run(&[('c', Some("x")), ('p', Some("sure?")), ('b', None)], Some(b"x"));
+        assert_eq!(message, b"sure? ");
+        assert!(background);
+        assert_eq!(queued, ["set @x 1"]);
+    }
+
+    #[test]
+    fn a_dead_client_does_not_confirm() {
+        let mut a = answer(Some(b"y"));
+        a.client_dead = true;
+        assert!(!confirmed(&a, b'y', false));
+    }
+
+    #[test]
+    fn errors() {
+        assert!(matches!(confirm_key(Some(b"xy")), Err(ConfirmBeforeError::InvalidKey)));
+        assert!(matches!(confirm_key(Some(b"\x01")), Err(ConfirmBeforeError::InvalidKey)));
+        assert!(matches!(confirm_key(Some(b"")), Err(ConfirmBeforeError::InvalidKey)));
+        assert_eq!(confirm_key(Some(b"~")).unwrap(), b'~');
+        let a = args(&[], &["bad"]);
+        let mut ctx = ctx_with(&a, with_client(), host("bad"));
+        let error = cmd_confirm_before_exec(&mut ctx).err().unwrap();
+        assert_eq!(error.to_string(), "unknown command: bad");
     }
 }

@@ -992,6 +992,76 @@ pub unsafe fn args_string_percentage_and_expand(
     }
 }
 
+/// A command argument kept to be parsed later (`args_make_commands_prepare`),
+/// owned: dropping it frees the state. Commands that wait hold one in
+/// their continuation and parse it when they go on.
+pub struct CommandsState(NonNull<args_command_state<'static>>);
+
+impl CommandsState {
+    /// Takes over `state`.
+    ///
+    /// # Safety
+    /// `state` must come from `args_make_commands_prepare` and not be
+    /// freed by anything else.
+    pub unsafe fn from_raw(state: *mut args_command_state<'static>) -> Self {
+        Self(NonNull::new(state).expect("args_make_commands_prepare returned null"))
+    }
+
+    /// Parses the command with `%1`, `%2` and so on replaced by `argv`
+    /// (a command block is copied with them instead). Returns a new
+    /// reference to the list, or the parse error.
+    pub fn make(&self, argv: &[Vec<u8>]) -> Result<CmdList, String> {
+        // SAFETY: the state is owned and valid until drop. The argv
+        // strings live until the call returns, and the error is a C
+        // string that is freed here.
+        unsafe {
+            let strings: Vec<CString> = argv
+                .iter()
+                .map(|a| CString::new(a.as_slice()).unwrap_or_default())
+                .collect();
+            let mut ptrs: Vec<*mut u8> = strings.iter().map(|s| s.as_ptr().cast_mut().cast()).collect();
+            let mut error: *mut u8 = null_mut();
+            let list = args_make_commands(
+                self.0.as_ptr(),
+                ptrs.len() as i32,
+                ptrs.as_mut_ptr(),
+                &raw mut error,
+            );
+            match NonNull::new(list) {
+                Some(list) => Ok(CmdList::from_raw(list)),
+                None => {
+                    let text = if error.is_null() {
+                        String::new()
+                    } else {
+                        String::from_utf8_lossy(CStr::from_ptr(error.cast()).to_bytes()).into_owned()
+                    };
+                    free_(error);
+                    Err(text)
+                }
+            }
+        }
+    }
+
+    /// The name of the first command, for a prompt (`args_make_commands_get_command`).
+    pub fn command_name(&self) -> Vec<u8> {
+        // SAFETY: the state is owned and valid, and the result is a C
+        // string that is freed here.
+        unsafe {
+            let name = args_make_commands_get_command(self.0.as_ptr());
+            let bytes = CStr::from_ptr(name.cast()).to_bytes().to_vec();
+            free_(name);
+            bytes
+        }
+    }
+}
+
+impl Drop for CommandsState {
+    fn drop(&mut self) {
+        // SAFETY: the state is owned, nothing else frees it.
+        unsafe { args_make_commands_free(self.0.as_ptr()) }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1317,3 +1387,4 @@ mod tests {
         }
     }
 }
+

@@ -82,6 +82,7 @@ pub mod cmd_unbind_key;
 pub mod cmd_wait_for;
 pub mod context;
 pub mod run;
+pub mod wait;
 
 use cmd_attach_session::CMD_ATTACH_SESSION_ENTRY;
 use cmd_bind_key::CMD_BIND_KEY_ENTRY;
@@ -650,6 +651,16 @@ impl CmdList {
     /// The command list, valid while this value lives.
     pub fn as_ptr(&self) -> *mut cmd_list {
         self.0.as_ptr()
+    }
+
+    /// The name of the first command, None for an empty list.
+    pub fn first_name(&self) -> Option<&'static str> {
+        // SAFETY: the list and its commands are live while this value
+        // holds its reference.
+        unsafe {
+            let first = cmd_list_commands(self.0.as_ptr()).first().copied()?;
+            Some(cmd_get_entry(first).name)
+        }
     }
 }
 

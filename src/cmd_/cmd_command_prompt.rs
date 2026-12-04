@@ -1,4 +1,4 @@
-// Copyright (c) 2008 Nicholas Marriott <nicholas.marriott@gmail.com>
+// Copyright (c) 2009 Tiago Cunha <me@tiagocunha.org>
 //
 // Permission to use, copy, modify, and distribute this software for any
 // purpose with or without fee is hereby granted, provided that the above
@@ -11,8 +11,26 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::*;
+//! command-prompt: opens a prompt in the status line (or in a pane with
+//! -P) and runs a command with what was typed. Converted to run in a
+//! [`CmdCtx`].
+//!
+//! The template is parsed for each answer, with the answers so far as
+//! `%1`, `%2` and so on. With several prompts (-p a,b) each answer opens
+//! the next prompt, and the command runs after the last. An incremental
+//! prompt (-i) runs the command on every change and stays open. Without
+//! -b (and -i) the command's item waits for the prompt to close and the
+//! commands run after it, with its state. Otherwise they go on the queue
+//! of the client that answered. A template that does not parse queues an
+//! error for that client.
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::wait::{PreparedCommands, PromptAnswer, PromptReply, PromptSpec, WaitOn};
 use crate::prompt::KeyResult;
+use crate::prompt_history::PromptType;
+use crate::{CmdExec, args, args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_flag, prompt_flags};
 
 pub static CMD_COMMAND_PROMPT_ENTRY: cmd_entry = cmd_entry {
     name: "command-prompt",
@@ -22,296 +40,338 @@ pub static CMD_COMMAND_PROMPT_ENTRY: cmd_entry = cmd_entry {
     usage: "[-1CbeFiklNP] [-I inputs] [-p prompts] [-t target-client] [-T prompt-type] [template]",
 
     flags: cmd_flag::CMD_CLIENT_TFLAG,
-    exec: CmdExec::Old(cmd_command_prompt_exec),
+    exec: CmdExec::Ctx(cmd_command_prompt_exec),
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };
 
-struct cmd_command_prompt_prompt {
-    input: *mut u8,
-    prompt: *mut u8,
-}
-
-#[derive(Default)]
-struct cmd_command_prompt_cdata<'a> {
-    /// The waiting item (without -b), continued when the prompt closes.
-    item: Option<ItemId>,
-    state: *mut args_command_state<'a>,
-
-    flags: prompt_flags,
-    prompt_type: PromptType,
-
-    /// The pane of a pane prompt (-P).
-    wp: Option<PaneId>,
-
-    prompts: *mut cmd_command_prompt_prompt,
-    count: u32,
-    current: u32,
-
-    argc: i32,
-    argv: *mut *mut u8,
-}
-
-unsafe fn cmd_command_prompt_args_parse(_args: *mut args, _idx: u32) -> args_parse_type {
+/// The template may be a command block.
+fn cmd_command_prompt_args_parse(_: *mut args, _: u32) -> args_parse_type {
     args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING
 }
 
-unsafe fn cmd_command_prompt_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let tc = cmdq_get_target_client(item);
-        let target = cmdq_get_target(item);
-        let prompts;
-        let mut prompt: *const u8;
-        let mut next_prompt;
-        let mut tmp;
-        let mut inputs = null_mut();
-        let mut next_input;
-        let count = args_count(args);
-        let mut wait = !args_has(args, 'b');
-        let mut space = 1;
+/// command-prompt's errors.
+#[derive(Debug, thiserror::Error)]
+pub enum CommandPromptError {
+    /// -T is not a prompt type.
+    #[error("unknown type: {0}")]
+    UnknownType(String),
+}
 
-        let pane = args_has(args, 'P');
-        let wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-        if pane {
-            if wp.is_null() || pane_prompt::window_pane_has_prompt(wp) {
-                return cmd_retval::CMD_RETURN_NORMAL;
+/// One prompt and the input it starts with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OnePrompt {
+    message: Vec<u8>,
+    input: Vec<u8>,
+}
+
+/// The prompts: -p split at commas, each with a space after it, and the
+/// inputs of -I in the same way (missing ones empty). With -l the whole
+/// of -p is one prompt with no space added. Without -p the prompt is the
+/// template's first command in brackets, or ":" with no template.
+fn prompts(p: Option<&[u8]>, inputs: Option<&[u8]>, one: bool, command: Option<Vec<u8>>) -> Vec<OnePrompt> {
+    let (text, space) = match (p, command) {
+        (Some(p), _) => (p.to_vec(), true),
+        (None, Some(command)) => ([&b"("[..], &command, b")"].concat(), true),
+        (None, None) => (b":".to_vec(), false),
+    };
+    if one {
+        return vec![OnePrompt {
+            message: text,
+            input: inputs.unwrap_or_default().to_vec(),
+        }];
+    }
+    let mut inputs = inputs.map(|i| i.split(|&b| b == b','));
+    text.split(|&b| b == b',')
+        .map(|prompt| {
+            let mut message = prompt.to_vec();
+            if space {
+                message.push(b' ');
             }
-        } else if (*tc).prompt.is_some() {
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-        if args_has(args, 'i') {
-            wait = false;
-        }
+            let input = inputs.as_mut().and_then(Iterator::next).unwrap_or_default().to_vec();
+            OnePrompt { message, input }
+        })
+        .collect()
+}
 
-        let mut cdata: Box<cmd_command_prompt_cdata> = Box::default();
-        if wait {
-            cdata.item = Some((*item).id);
-        }
-        if pane {
-            cdata.wp = Some(PaneId((*wp).id));
-        }
-        cdata.state =
-            args_make_commands_prepare(self_, item, 0, c!("%1"), wait, args_has(args, 'F'));
+/// The prompt's flags from -1, -N, -i, -k and -e (the first given wins,
+/// in that order), -C and -P.
+fn flags(has: impl Fn(char) -> bool) -> prompt_flags {
+    let mut flags = if has('1') {
+        prompt_flags::PROMPT_SINGLE
+    } else if has('N') {
+        prompt_flags::PROMPT_NUMERIC
+    } else if has('i') {
+        prompt_flags::PROMPT_INCREMENTAL
+    } else if has('k') {
+        prompt_flags::PROMPT_KEY
+    } else if has('e') {
+        prompt_flags::PROMPT_BSPACE_EXIT
+    } else {
+        prompt_flags::empty()
+    };
+    if has('C') {
+        flags |= prompt_flags::PROMPT_NOFREEZE;
+    }
+    if has('P') {
+        flags |= prompt_flags::PROMPT_ISPANE;
+    }
+    flags
+}
 
-        let mut s = args_get(args, b'p');
-        if s.is_null() {
-            if count != 0 {
-                let tmp = args_make_commands_get_command(cdata.state);
-                prompts = format_nul!("({})", _s(tmp));
-                free_(tmp);
-            } else {
-                prompts = xstrdup_(c":").as_ptr();
-                space = 0;
+/// What answering the prompts has collected.
+struct Answers {
+    template: PreparedCommands,
+    prompts: Vec<OnePrompt>,
+    /// The answers to the prompts before the current one.
+    argv: Vec<Vec<u8>>,
+    incremental: bool,
+}
+
+impl Answers {
+    /// Takes an answer: opens the next prompt, or runs the command.
+    fn answer(&mut self, ctx: &mut CmdCtx<'_>, answer: PromptAnswer) -> PromptReply {
+        let done = answer.kind == KeyResult::Close;
+        // A cursor key left an incremental prompt (3.8).
+        let Some(text) = answer.text.filter(|_| answer.kind != KeyResult::Move) else {
+            return PromptReply::Close;
+        };
+        let argv = if done {
+            if self.incremental {
+                return PromptReply::Close;
             }
-            next_prompt = prompts;
-        } else {
-            prompts = xstrdup(s).as_ptr();
-            next_prompt = prompts;
-        }
-        s = args_get(args, b'I');
-        if !s.is_null() {
-            inputs = xstrdup(s).as_ptr();
-            next_input = inputs;
-        } else {
-            next_input = null_mut();
-        }
-        if args_has(args, 'l') {
-            // One prompt, commas and all, and no space added.
-            cdata.prompts = xreallocarray_::<cmd_command_prompt_prompt>(cdata.prompts, 1).as_ptr();
-            (*cdata.prompts).prompt = xstrdup(prompts).as_ptr();
-            (*cdata.prompts).input = xstrdup(if inputs.is_null() { c!("") } else { inputs }).as_ptr();
-            cdata.count = 1;
-        } else {
-            while {
-                prompt = strsep(&raw mut next_prompt as _, c!(","));
-                !prompt.is_null()
-            } {
-                cdata.prompts = xreallocarray_::<cmd_command_prompt_prompt>(
-                    cdata.prompts,
-                    cdata.count as usize + 1,
-                )
-                .as_ptr();
-                tmp = if space == 0 {
-                    xstrdup(prompt).as_ptr()
-                } else {
-                    format_nul!("{} ", _s(prompt))
+            self.argv.push(text);
+            if let Some(next) = self.prompts.get(self.argv.len()) {
+                return PromptReply::Next {
+                    message: next.message.clone(),
+                    input: next.input.clone(),
                 };
-                (*cdata.prompts.add(cdata.count as usize)).prompt = tmp;
-
-                let mut input: *const u8;
-                if !next_input.is_null() {
-                    input = strsep(&raw mut next_input as _, c!(","));
-                    if input.is_null() {
-                        input = c!("");
-                    }
-                } else {
-                    input = c!("");
-                }
-                (*cdata.prompts.add(cdata.count as usize)).input = xstrdup(input).as_ptr();
-
-                cdata.count += 1;
             }
-        }
-        free_(inputs);
-        free_(prompts);
-
-        let type_ = args_get(args, b'T');
-        if !type_.is_null() {
-            let Some(ty) = PromptType::from_name(CStr::from_ptr(type_.cast()).to_bytes()) else {
-                cmdq_error!(item, "unknown type: {}", _s(type_));
-                cmd_command_prompt_free(NonNull::new_unchecked(Box::into_raw(cdata)));
-                return cmd_retval::CMD_RETURN_ERROR;
-            };
-            cdata.prompt_type = ty;
+            self.argv.clone()
         } else {
-            cdata.prompt_type = PromptType::Command;
+            let mut argv = self.argv.clone();
+            argv.push(text);
+            argv
+        };
+        match self.template.make(&argv) {
+            Ok(commands) => ctx.queue(commands),
+            Err(error) => ctx.queue_error(answer.client, error.into_bytes()),
         }
-
-        if args_has(args, '1') {
-            cdata.flags |= prompt_flags::PROMPT_SINGLE;
-        } else if args_has(args, 'N') {
-            cdata.flags |= prompt_flags::PROMPT_NUMERIC;
-        } else if args_has(args, 'i') {
-            cdata.flags |= prompt_flags::PROMPT_INCREMENTAL;
-        } else if args_has(args, 'k') {
-            cdata.flags |= prompt_flags::PROMPT_KEY;
-        } else if args_has(args, 'e') {
-            cdata.flags |= prompt_flags::PROMPT_BSPACE_EXIT;
-        }
-        if args_has(args, 'C') {
-            cdata.flags |= prompt_flags::PROMPT_NOFREEZE;
-        }
-
-        if pane {
-            cdata.flags |= prompt_flags::PROMPT_ISPANE;
-        }
-        let flags = cdata.flags;
-        let prompt_type = cdata.prompt_type;
-        let (msg, input) = ((*cdata.prompts).prompt, (*cdata.prompts).input);
-        if pane {
-            pane_prompt::window_pane_set_prompt(
-                wp,
-                tc,
-                target,
-                msg,
-                input,
-                cmd_command_prompt_callback,
-                cmd_command_prompt_free,
-                Box::into_raw(cdata),
-                flags,
-                prompt_type,
-            );
+        // An incremental prompt runs its command on every change and
+        // stays open, only closing it ends it.
+        if self.incremental {
+            PromptReply::Stay
         } else {
-            status_prompt_set(
-                tc,
-                target,
-                msg,
-                input,
-                cmd_command_prompt_callback,
-                cmd_command_prompt_free,
-                Box::into_raw(cdata),
-                flags,
-                prompt_type,
-            );
+            PromptReply::Close
         }
-
-        if !wait {
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-        cmd_retval::CMD_RETURN_WAIT
     }
 }
 
-unsafe fn cmd_command_prompt_callback(
-    c: *mut client,
-    cdata: NonNull<cmd_command_prompt_cdata>,
-    s: *const u8,
-    kind: KeyResult,
-) -> i32 {
-    unsafe {
-        let cdata = cdata.as_ptr();
-        let mut error: *mut u8 = null_mut();
-        let item: *mut cmdq_item = waiter_item((*cdata).item);
-        let done = kind == KeyResult::Close;
-
-        'out: {
-            // A cursor key left an incremental prompt (3.8).
-            if s.is_null() || kind == KeyResult::Move {
-                break 'out;
-            }
-
-            if done {
-                if (*cdata).flags.intersects(prompt_flags::PROMPT_INCREMENTAL) {
-                    break 'out;
-                }
-                cmd_append_argv(&raw mut (*cdata).argc, &raw mut (*cdata).argv, s);
-                (*cdata).current += 1;
-                if (*cdata).current != (*cdata).count {
-                    let prompt = (*cdata).prompts.add((*cdata).current as usize);
-                    match (*cdata).wp {
-                        Some(id) => {
-                            if let Some(wp) = pane_from_id(id) {
-                                pane_prompt::window_pane_update_prompt(wp, (*prompt).prompt, (*prompt).input);
-                            }
-                        }
-                        None => status_prompt_update(c, (*prompt).prompt, (*prompt).input),
-                    }
-                    return 1;
-                }
-            }
-
-            let mut argc = (*cdata).argc;
-            let mut argv = cmd_copy_argv((*cdata).argc, (*cdata).argv);
-            if !done {
-                cmd_append_argv(&raw mut argc, &raw mut argv, s);
-            } else {
-                cmd_free_argv((*cdata).argc, (*cdata).argv);
-                (*cdata).argc = argc;
-                (*cdata).argv = cmd_copy_argv(argc, argv);
-            }
-
-            let cmdlist = args_make_commands((*cdata).state, argc, argv, &raw mut error);
-            if cmdlist.is_null() {
-                cmdq_append(c, cmdq_get_error(error));
-                free_(error);
-            } else if item.is_null() {
-                let new_item = cmdq_get_command(cmdlist, None);
-                cmdq_append(c, new_item);
-                cmd_list_free(cmdlist);
-            } else {
-                let new_item = cmdq_get_command(cmdlist, Some(&cmdq_get_state(item)));
-                cmdq_insert_after(item, new_item);
-                cmd_list_free(cmdlist);
-            }
-            cmd_free_argv(argc, argv);
-
-            // An incremental prompt runs its command on every change and
-            // stays open, only closing it ends it.
-            if (*cdata).flags.intersects(prompt_flags::PROMPT_INCREMENTAL) {
-                return 1;
-            }
-
-            break 'out;
+fn cmd_command_prompt_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    let Some(tc) = ctx.target_client() else {
+        return Ok(CmdFlow::Done);
+    };
+    let pane = if args.has('P') {
+        match ctx.target_pane() {
+            Some(pane) => Some(pane.id),
+            None => return Ok(CmdFlow::Done),
         }
-        // out:
-        if !item.is_null() {
-            (*cdata).item = None;
-            cmdq_continue((*item).id);
-        }
-        0
+    } else {
+        None
+    };
+    if ctx.host().has_prompt(tc.id, pane) {
+        return Ok(CmdFlow::Done);
     }
+    let background = args.has('b') || args.has('i');
+    let template = ctx.host().prepare_commands(0, Some(b"%1"), !background, args.has('F'));
+    let command = (args.count() != 0).then(|| template.command_name());
+    let prompts = prompts(args.get('p'), args.get('I'), args.has('l'), command);
+    let ty = match args.get('T') {
+        Some(name) => PromptType::from_name(name)
+            .ok_or_else(|| CommandPromptError::UnknownType(String::from_utf8_lossy(name).into_owned()))?,
+        None => PromptType::Command,
+    };
+    let first = prompts[0].clone();
+    let mut answers = Answers {
+        template,
+        prompts,
+        argv: Vec::new(),
+        incremental: args.has('i'),
+    };
+    let prompt = PromptSpec {
+        client: tc.id,
+        pane,
+        message: first.message,
+        input: first.input,
+        flags: flags(|f| args.has(f)),
+        ty,
+    };
+    Ok(CmdFlow::Wait {
+        on: WaitOn::Prompt {
+            prompt,
+            then: Box::new(move |ctx, answer| answers.answer(ctx, answer)),
+        },
+        background,
+    })
 }
 
-unsafe fn cmd_command_prompt_free(cdata: NonNull<cmd_command_prompt_cdata>) {
-    unsafe {
-        for i in 0u32..(*cdata.as_ptr()).count {
-            free_((*(*cdata.as_ptr()).prompts.add(i as usize)).prompt);
-            free_((*(*cdata.as_ptr()).prompts.add(i as usize)).input);
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts, queued};
+    use crate::cmd_::context::{ClientInfo, CmdCtxParts, CmdEffect};
+    use crate::ClientId;
+
+    fn one(message: &str, input: &str) -> OnePrompt {
+        OnePrompt {
+            message: message.as_bytes().to_vec(),
+            input: input.as_bytes().to_vec(),
         }
-        free_((*cdata.as_ptr()).prompts);
-        cmd_free_argv((*cdata.as_ptr()).argc, (*cdata.as_ptr()).argv);
-        args_make_commands_free((*cdata.as_ptr()).state);
-        free_(cdata.as_ptr());
+    }
+
+    #[test]
+    fn prompt_texts() {
+        assert_eq!(prompts(None, None, false, None), [one(":", "")]);
+        assert_eq!(prompts(None, Some(b"x"), false, Some(b"set".to_vec())), [one("(set) ", "x")]);
+        assert_eq!(
+            prompts(Some(b"a,,b"), Some(b"1,2"), false, None),
+            [one("a ", "1"), one(" ", "2"), one("b ", "")]
+        );
+        assert_eq!(prompts(Some(b"a,b"), Some(b"1,2"), true, None), [one("a,b", "1,2")]);
+        assert_eq!(prompts(Some(b""), None, false, None), [one(" ", "")]);
+    }
+
+    #[test]
+    fn prompt_flags_take_the_first() {
+        let f = |given: &str| flags(|c| given.contains(c));
+        assert!(f("1Nik") == prompt_flags::PROMPT_SINGLE);
+        assert!(f("ik") == prompt_flags::PROMPT_INCREMENTAL);
+        assert!(f("eCP") == prompt_flags::PROMPT_BSPACE_EXIT | prompt_flags::PROMPT_NOFREEZE | prompt_flags::PROMPT_ISPANE);
+    }
+
+    fn with_client() -> CmdCtxParts {
+        let mut p = parts();
+        p.target_client = Some(ClientInfo {
+            id: ClientId(3),
+            attached: true,
+            control: false,
+        });
+        p
+    }
+
+    fn host(template: &str) -> TestHost {
+        TestHost {
+            plain: true,
+            commands: vec![template.as_bytes().to_vec()],
+            ..TestHost::default()
+        }
+    }
+
+    fn answer(text: &str, kind: KeyResult) -> PromptAnswer {
+        PromptAnswer {
+            text: Some(text.as_bytes().to_vec()),
+            kind,
+            client: Some(ClientId(3)),
+            client_dead: false,
+        }
+    }
+
+    /// Starts command-prompt and feeds it `answers`, returning each reply
+    /// and the effects of the last.
+    fn run(flags: &[(char, Option<&str>)], template: &str, answers: &[PromptAnswer]) -> (PromptSpec, bool, Vec<PromptReply>, Vec<CmdEffect>) {
+        let a = args(flags, &[template]);
+        let mut ctx = ctx_with(&a, with_client(), host(template));
+        let CmdFlow::Wait {
+            on: WaitOn::Prompt { prompt, mut then },
+            background,
+        } = cmd_command_prompt_exec(&mut ctx).unwrap()
+        else {
+            panic!("no prompt");
+        };
+        let mut replies = Vec::new();
+        let mut effects = Vec::new();
+        for answer in answers {
+            let mut later = ctx_with(&a, with_client(), host(""));
+            replies.push(then(&mut later, answer.clone()));
+            effects = later.take_effects();
+        }
+        (prompt, background, replies, effects)
+    }
+
+    #[test]
+    fn one_answer_runs_the_template() {
+        let (prompt, background, replies, effects) = run(&[], "set @x '%1'", &[answer("abc", KeyResult::Close)]);
+        assert_eq!(prompt.message, b"(set) ");
+        assert!(!background);
+        assert_eq!(replies, [PromptReply::Close]);
+        assert_eq!(queued(&effects), ["set @x 'abc'"]);
+    }
+
+    #[test]
+    fn several_prompts_ask_in_turn() {
+        let (prompt, _, replies, effects) = run(
+            &[('p', Some("one,two")), ('I', Some("x"))],
+            "set @x '%1-%2'",
+            &[answer("a", KeyResult::Close), answer("b", KeyResult::Close)],
+        );
+        assert_eq!(prompt.message, b"one ");
+        assert_eq!(prompt.input, b"x");
+        assert_eq!(
+            replies,
+            [
+                PromptReply::Next {
+                    message: b"two ".to_vec(),
+                    input: Vec::new()
+                },
+                PromptReply::Close
+            ]
+        );
+        assert_eq!(queued(&effects), ["set @x 'a-b'"]);
+    }
+
+    #[test]
+    fn incremental_runs_on_every_change() {
+        let (_, background, replies, effects) = run(
+            &[('i', None)],
+            "set @x '%1'",
+            &[answer("a", KeyResult::Handled), answer("ab", KeyResult::Handled)],
+        );
+        assert!(background);
+        assert_eq!(replies, [PromptReply::Stay, PromptReply::Stay]);
+        assert_eq!(queued(&effects), ["set @x 'ab'"]);
+        let (_, _, replies, effects) = run(&[('i', None)], "x", &[answer("a", KeyResult::Close)]);
+        assert_eq!(replies, [PromptReply::Close]);
+        assert!(effects.is_empty());
+    }
+
+    #[test]
+    fn cancel_and_move_close() {
+        let mut cancel = answer("", KeyResult::Close);
+        cancel.text = None;
+        let (_, _, replies, effects) = run(&[], "x", &[cancel, answer("a", KeyResult::Move)]);
+        assert_eq!(replies, [PromptReply::Close, PromptReply::Close]);
+        assert!(effects.is_empty());
+    }
+
+    #[test]
+    fn a_bad_template_queues_an_error() {
+        let (_, _, _, effects) = run(&[], "bad %1", &[answer("x", KeyResult::Close)]);
+        assert!(matches!(
+            &effects[..],
+            [CmdEffect::QueueError { client: Some(ClientId(3)), text }] if text == b"unknown command: bad %1"
+        ));
+    }
+
+    #[test]
+    fn errors_and_open_prompts() {
+        let a = args(&[('T', Some("bogus"))], &[]);
+        let mut ctx = ctx_with(&a, with_client(), host(""));
+        let error = cmd_command_prompt_exec(&mut ctx).err().unwrap();
+        assert_eq!(error.to_string(), "unknown type: bogus");
+        let mut open = host("");
+        open.prompt_open = true;
+        let mut ctx = ctx_with(&a, with_client(), open);
+        assert!(matches!(cmd_command_prompt_exec(&mut ctx), Ok(CmdFlow::Done)));
     }
 }
