@@ -210,6 +210,9 @@
 
 ### Fixed
 
+- A file that a client cannot read (`source-file` given a directory)
+  is an error again, "Input/output error" as in tmux 3.8, instead of
+  an empty file.
 - A read-only client can no longer close a dead pane by pressing a key
   when `remain-on-exit` is `key`, which also closed the window or the
   session. This follows tmux after 3.8 (upstream 99e3c06d), 3.8 itself

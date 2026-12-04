@@ -826,13 +826,16 @@ pub unsafe fn file_write_close(files: *mut client_files, imsg: *mut imsg) {
 }
 
 /// Read error and EOF handler: sends `MSG_READ_DONE`, cleans up the file.
-unsafe fn file_read_error_fire(cf: *mut client_file) {
+/// A read that failed (`failed`, reading a directory) is sent as EIO, as
+/// C's bufferevent error callback does, an end of file or a cancel as no
+/// error.
+unsafe fn file_read_error_fire(cf: *mut client_file, failed: bool) {
     unsafe {
         log_debug!("read error file {}", (*cf).stream);
 
         let msg: msg_read_done = msg_read_done {
             stream: (*cf).stream,
-            error: 0,
+            error: if failed { EIO } else { 0 },
         };
         proc_send(
             (*cf).peer,
@@ -860,7 +863,7 @@ unsafe fn file_read_fire(cf: *mut client_file) {
                 return;
             }
             // EOF or error.
-            file_read_error_fire(cf);
+            file_read_error_fire(cf, n < 0);
             return;
         }
 
@@ -1003,7 +1006,7 @@ pub unsafe fn file_read_cancel(files: *mut client_files, imsg: *mut imsg) {
         }
         log_debug!("cancel file {}", (*cf).stream);
 
-        file_read_error_fire(cf);
+        file_read_error_fire(cf, false);
     }
 }
 

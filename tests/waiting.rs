@@ -572,6 +572,7 @@ fn source_file_like_3_8() {
                 "@log",
                 "+after",
             ])],
+            &[Run(&["source", "$D"])],
             &[Run(&["source", "$D/a.conf", ";", "source", "$D/b.conf"])],
         ],
     );
