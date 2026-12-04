@@ -1,4 +1,4 @@
-// Copyright (c) 2009 Nicholas Marriott <nicholas.marriott@gmail.com>
+// Copyright (c) 2007 Nicholas Marriott <nicholas.marriott@gmail.com>
 //
 // Permission to use, copy, modify, and distribute this software for any
 // purpose with or without fee is hereby granted, provided that the above
@@ -11,7 +11,18 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::*;
+//! list-panes: one line per pane of the target window, of every window
+//! of the target session (-s) or of the server (-a). The panes of each
+//! window are sorted with -O and -r and filtered with -f.
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope, FormatValue};
+use crate::sort::SortCriteria;
+use crate::{
+    CmdExec, SessionId, WinlinkId, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags,
+    cmd_find_type, cmd_flag,
+};
 
 pub static CMD_LIST_PANES_ENTRY: cmd_entry = cmd_entry {
     name: "list-panes",
@@ -27,147 +38,192 @@ pub static CMD_LIST_PANES_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Old(cmd_list_panes_exec),
+    exec: CmdExec::Ctx(cmd_list_panes_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
-unsafe fn cmd_list_panes_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let target = cmdq_get_target(item);
-        let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let wl = (*target).wl;
+/// The default template for the panes of one window.
+const LIST_PANES_WINDOW_TEMPLATE: &[u8] = concat!(
+    "#{pane_index}: ",
+    "[#{pane_width}x#{pane_height}",
+    "#{?pane_floating_flag, ",
+    "#{pane_x}#,#{pane_y}#,#{pane_z}}] [history ",
+    "#{history_size}/#{history_limit}, ",
+    "#{history_bytes} bytes] #{pane_id}",
+    "#{?pane_active, (active),}#{?pane_dead, (dead),}"
+)
+.as_bytes();
 
-        if let Err(e) = args_sort_criteria(args) {
-            cmdq_error!(item, "{e}");
-            return cmd_retval::CMD_RETURN_ERROR;
+/// The default template for the panes of a session (-s).
+const LIST_PANES_SESSION_TEMPLATE: &[u8] = concat!(
+    "#{window_index}.#{pane_index}: ",
+    "[#{pane_width}x#{pane_height}",
+    "#{?pane_floating_flag, ",
+    "#{pane_x}#,#{pane_y}#,#{pane_z}}] [history ",
+    "#{history_size}/#{history_limit}, ",
+    "#{history_bytes} bytes] #{pane_id}",
+    "#{?pane_active, (active),}#{?pane_dead, (dead),}"
+)
+.as_bytes();
+
+/// The default template for every pane (-a).
+const LIST_PANES_SERVER_TEMPLATE: &[u8] = concat!(
+    "#{session_name}:#{window_index}.",
+    "#{pane_index}: [#{pane_width}x#{pane_height}",
+    "#{?pane_floating_flag, ",
+    "#{pane_x}#,#{pane_y}#,#{pane_z}}] [history ",
+    "#{history_size}/#{history_limit}, ",
+    "#{history_bytes} bytes] #{pane_id}",
+    "#{?pane_active, (active),}#{?pane_dead, (dead),}"
+)
+.as_bytes();
+
+/// Lists the panes of the target window, or with -s and -a of every
+/// window of a session, sessions by name and windows by index (-O and
+/// -r sort only the panes of each window, as in C).
+fn cmd_list_panes_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    let criteria = args.sort_criteria()?;
+    let session = ctx.target_session().map(|s| s.id);
+
+    if args.has('a') {
+        for session in ctx.host().sessions(&SortCriteria::default()) {
+            cmd_list_panes_session(ctx, session, LIST_PANES_SERVER_TEMPLATE, &criteria);
         }
-
-        if args_has(args, 'a') {
-            cmd_list_panes_server(self_, item);
-        } else if args_has(args, 's') {
-            cmd_list_panes_session(self_, s, item, 1);
-        } else {
-            cmd_list_panes_window(self_, s, wl, item, 0);
+    } else if args.has('s') {
+        if let Some(session) = session {
+            cmd_list_panes_session(ctx, session, LIST_PANES_SESSION_TEMPLATE, &criteria);
         }
-
-        cmd_retval::CMD_RETURN_NORMAL
+    } else if let Some(winlink) = ctx.target_winlink() {
+        cmd_list_panes_window(ctx, session, winlink, LIST_PANES_WINDOW_TEMPLATE, &criteria);
     }
+    Ok(CmdFlow::Done)
 }
 
-unsafe fn cmd_list_panes_server(self_: *mut cmd, item: *mut cmdq_item) {
-    unsafe {
-        for s in sessions_iter() {
-            cmd_list_panes_session(self_, s, item, 2);
-        }
-    }
-}
-
-unsafe fn cmd_list_panes_session(
-    self_: *mut cmd,
-    s: *mut session,
-    item: *mut cmdq_item,
-    type_: i32,
+/// Lists the panes of every window of `session`, by index.
+fn cmd_list_panes_session(
+    ctx: &mut CmdCtx<'_>,
+    session: SessionId,
+    default_template: &[u8],
+    criteria: &SortCriteria,
 ) {
-    unsafe {
-        for wl in (*s).windows() {
-            cmd_list_panes_window(self_, s, Some(wl.id), item, type_);
+    for wl in ctx.host().winlinks(Some(session), &SortCriteria::default()) {
+        cmd_list_panes_window(ctx, Some(session), wl.id, default_template, criteria);
+    }
+}
+
+/// Lists the panes of the window of `winlink`, expanded for the command's
+/// client, `session`, the winlink and the pane. #{line} is the number of
+/// panes in the window, not the line number, as in C.
+fn cmd_list_panes_window(
+    ctx: &mut CmdCtx<'_>,
+    session: Option<SessionId>,
+    winlink: WinlinkId,
+    default_template: &[u8],
+    criteria: &SortCriteria,
+) {
+    let args = ctx.args();
+    let template = args.get('F').unwrap_or(default_template);
+    let filter = args.get('f');
+    let client = ctx.client().map(|c| c.id);
+
+    let panes = ctx.host().panes(winlink, criteria);
+    let values = [("line", FormatValue::number(panes.len()))];
+    for pane in panes {
+        let scope = FormatScope::Entities(FormatEntities {
+            client,
+            session,
+            winlink: Some(winlink),
+            pane: Some(pane),
+        });
+        if let Some(line) = ctx.host().expand(&scope, &values, filter, template) {
+            ctx.print(line);
         }
     }
 }
 
-unsafe fn cmd_list_panes_window(
-    self_: *mut cmd,
-    s: *mut session,
-    wl: Option<WinlinkId>,
-    item: *mut cmdq_item,
-    type_: i32,
-) {
-    unsafe {
-        let args = cmd_get_args(self_);
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
 
-        let mut template = args_get_(args, 'F');
-        if template.is_null() {
-            match type_ {
-                0 => {
-                    template = cstring_concat!(
-                        "#{pane_index}: ",
-                        "[#{pane_width}x#{pane_height}",
-                        "#{?pane_floating_flag, ",
-                        "#{pane_x}#,#{pane_y}#,#{pane_z}}] [history ",
-                        "#{history_size}/#{history_limit}, ",
-                        "#{history_bytes} bytes] #{pane_id}",
-                        "#{?pane_active, (active),}#{?pane_dead, (dead),}"
-                    )
-                    .as_ptr()
-                    .cast();
-                }
-                1 => {
-                    template = cstring_concat!(
-                        "#{window_index}.#{pane_index}: ",
-                        "[#{pane_width}x#{pane_height}",
-                        "#{?pane_floating_flag, ",
-                        "#{pane_x}#,#{pane_y}#,#{pane_z}}] [history ",
-                        "#{history_size}/#{history_limit}, ",
-                        "#{history_bytes} bytes] #{pane_id}",
-                        "#{?pane_active, (active),}#{?pane_dead, (dead),}"
-                    )
-                    .as_ptr()
-                    .cast();
-                }
-                2 => {
-                    template = cstring_concat!(
-                        "#{session_name}:#{window_index}.",
-                        "#{pane_index}: [#{pane_width}x#{pane_height}",
-                        "#{?pane_floating_flag, ",
-                        "#{pane_x}#,#{pane_y}#,#{pane_z}}] [history ",
-                        "#{history_size}/#{history_limit}, ",
-                        "#{history_bytes} bytes] #{pane_id}",
-                        "#{?pane_active, (active),}#{?pane_dead, (dead),}"
-                    )
-                    .as_ptr()
-                    .cast();
-                }
-                _ => (),
-            }
+    use super::*;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts, printed};
+    use crate::cmd_::context::{CmdCtxParts, SessionInfo};
+    use crate::environ::Environ;
+    use crate::links::Winlink;
+    use crate::{PaneId, WindowId, winlink_flags};
+
+    fn winlink(id: u32, session: u32) -> Winlink {
+        Winlink {
+            id: WinlinkId(id),
+            idx: 0,
+            session: SessionId(session),
+            window: WindowId(id),
+            flags: winlink_flags::empty(),
         }
-        let filter = args_get_(args, 'f');
+    }
 
-        // The order was checked in cmd_list_panes_exec.
-        let criteria = args_sort_criteria(args).unwrap_or_default();
-        let w = winlink_window(wl);
-        if w.is_null() {
-            return;
+    /// Session 0 with windows 1 (panes 10 and 11) and 2 (pane 12),
+    /// session 3 with window 4 (pane 13).
+    fn host() -> TestHost {
+        TestHost {
+            sessions: vec![SessionId(0), SessionId(3)],
+            winlinks: vec![winlink(1, 0), winlink(2, 0), winlink(4, 3)],
+            panes: vec![
+                (WinlinkId(1), vec![PaneId(10), PaneId(11)]),
+                (WinlinkId(2), vec![PaneId(12)]),
+                (WinlinkId(4), vec![PaneId(13)]),
+            ],
+            ..TestHost::default()
         }
-        let l = sort_get_panes_window(w, &criteria);
-        let n = l.len();
-        let c = cmdq_get_client(item);
-        for wp in l {
-            let ft = format_create(
-                cmdq_get_client(item),
-                item,
-                FORMAT_NONE,
-                format_flags::empty(),
-            );
-            // C sets line to the number of panes, not the line number.
-            format_add!(ft, "line", "{n}");
-            format_defaults(ft, c, NonNull::new(s), wl, NonNull::new(wp));
+    }
 
-            let flag;
-            if !filter.is_null() {
-                let expanded = format_expand(ft, filter);
-                flag = format_true(expanded);
-                free_(expanded);
-            } else {
-                flag = true;
-            }
-            if flag {
-                let line = format_expand(ft, template);
-                cmdq_print_bytes(item, CStr::from_ptr(line.cast()).to_bytes());
-                free_(line);
-            }
+    fn target() -> CmdCtxParts {
+        let mut p = parts();
+        p.target_session = Some(SessionInfo {
+            id: SessionId(0),
+            environ: Rc::new(Environ::default()),
+        });
+        p.target_winlink = Some(WinlinkId(1));
+        p
+    }
 
-            format_free(ft);
-        }
+    fn list(flags: &[(char, Option<&str>)]) -> Vec<String> {
+        let a = args(flags, &[]);
+        let mut c = ctx_with(&a, target(), host());
+        cmd_list_panes_exec(&mut c).unwrap();
+        printed(&c.take_effects())
+    }
+
+    #[test]
+    fn the_panes_of_the_target_window() {
+        assert_eq!(
+            list(&[('F', Some("x"))]),
+            ["x c- s0 w1 p10 line=2", "x c- s0 w1 p11 line=2"]
+        );
+    }
+
+    #[test]
+    fn the_panes_of_the_session_and_the_server() {
+        assert_eq!(
+            list(&[('F', Some("x")), ('s', None)]),
+            ["x c- s0 w1 p10 line=2", "x c- s0 w1 p11 line=2", "x c- s0 w2 p12 line=1"]
+        );
+        assert_eq!(list(&[('F', Some("x")), ('a', None)]).len(), 4);
+        assert!(list(&[('a', None)])[3].starts_with("#{session_name}:#{window_index}."));
+        assert!(list(&[('s', None)])[0].starts_with("#{window_index}.#{pane_index}: "));
+        assert!(list(&[])[0].starts_with("#{pane_index}: "));
+    }
+
+    #[test]
+    fn a_false_filter_prints_nothing() {
+        assert!(list(&[('a', None), ('f', Some("0"))]).is_empty());
+    }
+
+    #[test]
+    fn invalid_order() {
+        let a = args(&[('O', Some("bogus")), ('a', None)], &[]);
+        let result = cmd_list_panes_exec(&mut ctx_with(&a, target(), host()));
+        assert_eq!(result.err().map(|e| e.to_string()).as_deref(), Some("invalid sort order"));
     }
 }

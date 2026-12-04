@@ -11,14 +11,18 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::*;
+//! list-windows: one line per window of the target session, or of every
+//! session with -a, sorted with -O and -r, filtered with -f.
 
-const LIST_WINDOWS_TEMPLATE: *const u8 = c!(
-    "#{window_index}: #{window_name}#{window_raw_flags} (#{window_panes} panes) [#{window_width}x#{window_height}] [layout #{window_layout}] #{window_id}#{?window_active, (active),}"
-);
-const LIST_WINDOWS_WITH_SESSION_TEMPLATE: *const u8 = c!(
-    "#{session_name}:#{window_index}: #{window_name}#{window_raw_flags} (#{window_panes} panes) [#{window_width}x#{window_height}] "
-);
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope, FormatValue};
+use crate::{
+    CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag,
+};
+
+const LIST_WINDOWS_TEMPLATE: &[u8] = b"#{window_index}: #{window_name}#{window_raw_flags} (#{window_panes} panes) [#{window_width}x#{window_height}] [layout #{window_layout}] #{window_id}#{?window_active, (active),}";
+const LIST_WINDOWS_WITH_SESSION_TEMPLATE: &[u8] = b"#{session_name}:#{window_index}: #{window_name}#{window_raw_flags} (#{window_panes} panes) [#{window_width}x#{window_height}] ";
 
 pub static CMD_LIST_WINDOWS_ENTRY: cmd_entry = cmd_entry {
     name: "list-windows",
@@ -34,76 +38,109 @@ pub static CMD_LIST_WINDOWS_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Old(cmd_list_windows_exec),
+    exec: CmdExec::Ctx(cmd_list_windows_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
-/// Lists the windows of the target session, or with -a of every session,
-/// sorted by -O and -r.
-unsafe fn cmd_list_windows_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let target = cmdq_get_target(item);
-        let c = cmdq_get_client(item);
+/// Prints a line for each window, expanded for the command's client, the
+/// window's session and its winlink. #{line} is the number of windows
+/// listed, not the line number, as in C.
+fn cmd_list_windows_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    let filter = args.get('f');
+    let criteria = args.sort_criteria()?;
 
-        let mut template = args_get(args, b'F');
-        let filter = args_get(args, b'f');
-
-        let criteria = match args_sort_criteria(args) {
-            Ok(criteria) => criteria,
-            Err(e) => {
-                cmdq_error!(item, "{e}");
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
+    let (winlinks, default_template) = if args.has('a') {
+        (ctx.host().winlinks(None, &criteria), LIST_WINDOWS_WITH_SESSION_TEMPLATE)
+    } else {
+        let session = ctx.target_session().map(|s| s.id);
+        debug_assert!(session.is_some(), "list-windows target has a session");
+        let Some(session) = session else {
+            return Ok(CmdFlow::Done);
         };
+        (ctx.host().winlinks(Some(session), &criteria), LIST_WINDOWS_TEMPLATE)
+    };
+    let template = args.get('F').unwrap_or(default_template);
 
-        let l = if args_has(args, 'a') {
-            if template.is_null() {
-                template = LIST_WINDOWS_WITH_SESSION_TEMPLATE;
-            }
-            sort_get_winlinks(&criteria)
-        } else {
-            if template.is_null() {
-                template = LIST_WINDOWS_TEMPLATE;
-            }
-            let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-            debug_assert!(!s.is_null(), "list-windows target has a session");
-            if s.is_null() {
-                return cmd_retval::CMD_RETURN_NORMAL;
-            }
-            sort_get_winlinks_session(s, &criteria)
-        };
-
-        let n = l.len();
-        for wl in l {
-            let s = session_from_id(wl.session);
-            let ft = format_create(
-                cmdq_get_client(item),
-                item,
-                FORMAT_NONE,
-                format_flags::empty(),
-            );
-            // C sets line to the number of windows, not the line number.
-            format_add!(ft, "line", "{n}");
-            format_defaults(ft, c, s.and_then(NonNull::new), Some(wl.id), None);
-
-            let flag;
-            if !filter.is_null() {
-                let expanded = format_expand(ft, filter);
-                flag = format_true(expanded);
-                free_(expanded);
-            } else {
-                flag = true;
-            }
-            if flag {
-                let line = format_expand(ft, template);
-                cmdq_print_bytes(item, CStr::from_ptr(line.cast()).to_bytes());
-                free_(line);
-            }
-
-            format_free(ft);
+    let client = ctx.client().map(|c| c.id);
+    let values = [("line", FormatValue::number(winlinks.len()))];
+    for wl in winlinks {
+        let scope = FormatScope::Entities(FormatEntities {
+            client,
+            session: Some(wl.session),
+            winlink: Some(wl.id),
+            pane: None,
+        });
+        if let Some(line) = ctx.host().expand(&scope, &values, filter, template) {
+            ctx.print(line);
         }
+    }
+    Ok(CmdFlow::Done)
+}
 
-        cmd_retval::CMD_RETURN_NORMAL
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use super::*;
+    use crate::cmd_::context::SessionInfo;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts, printed};
+    use crate::environ::Environ;
+    use crate::links::{Winlink, WinlinkId};
+    use crate::{SessionId, WindowId, winlink_flags};
+
+    fn winlink(id: u32, session: u32) -> Winlink {
+        Winlink {
+            id: WinlinkId(id),
+            idx: 0,
+            session: SessionId(session),
+            window: WindowId(id),
+            flags: winlink_flags::empty(),
+        }
+    }
+
+    fn host() -> TestHost {
+        TestHost {
+            winlinks: vec![winlink(1, 0), winlink(2, 3), winlink(4, 0)],
+            ..TestHost::default()
+        }
+    }
+
+    fn in_session(id: u32) -> crate::cmd_::context::CmdCtxParts {
+        let mut p = parts();
+        p.target_session = Some(SessionInfo {
+            id: SessionId(id),
+            environ: Rc::new(Environ::default()),
+        });
+        p
+    }
+
+    #[test]
+    fn the_windows_of_the_target_session_with_their_count() {
+        let a = args(&[('F', Some("x"))], &[]);
+        let mut c = ctx_with(&a, in_session(0), host());
+        cmd_list_windows_exec(&mut c).unwrap();
+        assert_eq!(
+            printed(&c.take_effects()),
+            ["x c- s0 w1 p- line=2", "x c- s0 w4 p- line=2"]
+        );
+    }
+
+    #[test]
+    fn every_window_with_a_and_its_template() {
+        let a = args(&[('a', None)], &[]);
+        let mut c = ctx_with(&a, in_session(0), host());
+        cmd_list_windows_exec(&mut c).unwrap();
+        let lines = printed(&c.take_effects());
+        assert_eq!(lines.len(), 3);
+        assert!(lines[1].starts_with("#{session_name}:#{window_index}: "), "{lines:?}");
+        assert!(lines[1].ends_with(" s3 w2 p- line=3"), "{lines:?}");
+    }
+
+    #[test]
+    fn invalid_order() {
+        let a = args(&[('O', Some("bogus"))], &[]);
+        let result = cmd_list_windows_exec(&mut ctx_with(&a, in_session(0), host()));
+        assert_eq!(result.err().map(|e| e.to_string()).as_deref(), Some("invalid sort order"));
     }
 }

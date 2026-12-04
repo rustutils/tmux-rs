@@ -99,6 +99,7 @@ unsafe fn cmd_ctx_parts(item: *mut cmdq_item) -> CmdCtxParts {
             client: client_info(cmdq_get_client(item)),
             target_client: client_info(cmdq_get_target_client(item)),
             target_pane: (*target).wp.and_then(pane_info),
+            target_winlink: (*target).wl,
             target_session: (*target).s.and_then(|id| {
                 let s = session_from_id(id)?;
                 Some(SessionInfo {

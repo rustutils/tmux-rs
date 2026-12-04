@@ -386,6 +386,7 @@ pub struct CmdCtx<'a> {
     client: Option<ClientInfo>,
     target_client: Option<ClientInfo>,
     target_pane: Option<PaneInfo>,
+    target_winlink: Option<WinlinkId>,
     target_session: Option<SessionInfo>,
     now: i64,
     buffer_limit: u32,
@@ -400,6 +401,8 @@ pub struct CmdCtxParts {
     pub target_client: Option<ClientInfo>,
     /// The pane of the command's target.
     pub target_pane: Option<PaneInfo>,
+    /// The winlink of the command's target.
+    pub target_winlink: Option<WinlinkId>,
     /// The session of the command's target.
     pub target_session: Option<SessionInfo>,
     /// Seconds since the epoch.
@@ -416,6 +419,7 @@ impl<'a> CmdCtx<'a> {
             client: parts.client,
             target_client: parts.target_client,
             target_pane: parts.target_pane,
+            target_winlink: parts.target_winlink,
             target_session: parts.target_session,
             now: parts.now,
             buffer_limit: parts.buffer_limit,
@@ -442,6 +446,12 @@ impl<'a> CmdCtx<'a> {
     /// The target pane, for commands that target one.
     pub fn target_pane(&self) -> Option<PaneInfo> {
         self.target_pane
+    }
+
+    /// The winlink of the command's target, for commands that target a
+    /// window or pane.
+    pub fn target_winlink(&self) -> Option<WinlinkId> {
+        self.target_winlink
     }
 
     /// Show `data` to the command's client.
@@ -803,6 +813,7 @@ pub(crate) mod testing {
             client: None,
             target_client: None,
             target_pane: None,
+            target_winlink: None,
             target_session: None,
             now: 1000,
             buffer_limit: 50,
