@@ -145,3 +145,21 @@ fn run_shell_keeps_shell_variable() {
     out(&tmux, &["set-environment", "-g", "SHELL", "/not/a/shell"]);
     assert_eq!(out(&tmux, &["run-shell", "echo $SHELL"]), "/not/a/shell");
 }
+
+/// run -C with a delay and no command waits and runs nothing. 3.8 stops
+/// the server there (fatalx in `args_make_commands_prepare`), so this runs
+/// on this build only.
+#[test]
+fn run_shell_commands_flag_without_a_command() {
+    let mut tmux = TmuxTestHarness::with_bin(harness::cargo_bin());
+    tmux.new_session()
+        .args(["sleep 1000"])
+        .run()
+        .assert_success();
+    tmux.wait_ready(Duration::from_secs(5));
+    tmux.cmd()
+        .args(["run", "-C", "-d", "0.1", ";", "set", "-g", "@after", "1"])
+        .run()
+        .assert_success();
+    assert_eq!(tmux.query("#{@after}"), "1");
+}

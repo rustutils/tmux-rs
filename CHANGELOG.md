@@ -210,6 +210,8 @@
 
 ### Fixed
 
+- `run-shell -C -d` with no command waits and runs nothing. It stopped
+  the server, as it does in tmux 3.8.
 - `run-shell` prints its command's output as the command wrote it, as
   tmux 3.8 does, also bytes that are not UTF-8, which it replaced with
   a marker.

@@ -139,9 +139,11 @@ pub unsafe fn cmd_run_shell_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
                 (*cdata).cmd = format_expand(ft, cmd);
                 format_free(ft);
             }
-        } else {
+        } else if args_count(args) != 0 {
             (*cdata).state = args_make_commands_prepare(self_, item, 0, null_mut(), wait, true);
         }
+        // -C with a delay and no command waits and runs nothing, where
+        // 3.8 stops the server (fatalx in args_make_commands_prepare).
 
         if args_has(args, 't') && !wp.is_null() {
             (*cdata).wp_id = (*wp).id as i32;
