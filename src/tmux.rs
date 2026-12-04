@@ -323,28 +323,22 @@ pub fn get_timer() -> u64 {
 
 pub fn find_cwd() -> Option<PathBuf> {
     let cwd = std::env::current_dir().ok()?;
+    let pwd = std::env::var("PWD").ok().map(PathBuf::from);
+    Some(choose_cwd(cwd, pwd))
+}
 
-    let pwd = match std::env::var("PWD") {
-        Ok(val) if !val.is_empty() => PathBuf::from(val),
-        _ => return Some(cwd),
+/// Chooses between the working directory and `PWD`, as `find_cwd` in C
+/// tmux does: `PWD` keeps the symbolic links of the path the user typed,
+/// so it wins, but only when it leads to the working directory. A `PWD`
+/// that is empty, missing or stale gives the working directory.
+fn choose_cwd(cwd: PathBuf, pwd: Option<PathBuf>) -> PathBuf {
+    let Some(pwd) = pwd.filter(|pwd| !pwd.as_os_str().is_empty()) else {
+        return cwd;
     };
-
-    // We want to use PWD so that symbolic links are maintained,
-    // but only if it matches the actual working directory.
-
-    let Ok(resolved1) = pwd.canonicalize() else {
-        return Some(cwd);
-    };
-
-    let Ok(resolved2) = cwd.canonicalize() else {
-        return Some(cwd);
-    };
-
-    if resolved1 == resolved2 {
-        return Some(cwd);
+    match (pwd.canonicalize(), cwd.canonicalize()) {
+        (Ok(resolved1), Ok(resolved2)) if resolved1 == resolved2 => pwd,
+        _ => cwd,
     }
-
-    Some(pwd)
 }
 
 pub fn find_home() -> Option<&'static CStr> {
@@ -593,5 +587,57 @@ pub unsafe fn tmux_main(mut argc: i32, mut argv: *mut *mut u8, _env: *mut *mut u
 
         // Pass control to the client.
         std::process::exit(client_main(osdep_event_init(), argc, argv, flags, feat.bits()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A directory `real` and a symbolic link `link` to it.
+    fn real_and_link() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        // The temporary directory may itself be under a link (/var on
+        // macOS), so start from its resolved path.
+        let base = dir.path().canonicalize().unwrap();
+        let real = base.join("real");
+        let link = base.join("link");
+        std::fs::create_dir(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        (dir, real, link)
+    }
+
+    #[test]
+    fn pwd_through_a_link_is_kept() {
+        let (_dir, real, link) = real_and_link();
+        assert_eq!(choose_cwd(real, Some(link.clone())), link);
+    }
+
+    #[test]
+    fn pwd_that_is_the_cwd_is_kept() {
+        let (_dir, real, _link) = real_and_link();
+        assert_eq!(choose_cwd(real.clone(), Some(real.clone())), real);
+    }
+
+    #[test]
+    fn stale_pwd_gives_the_cwd() {
+        let (dir, real, _link) = real_and_link();
+        let other = dir.path().canonicalize().unwrap().join("other");
+        std::fs::create_dir(&other).unwrap();
+        assert_eq!(choose_cwd(real.clone(), Some(other)), real);
+    }
+
+    #[test]
+    fn missing_pwd_gives_the_cwd() {
+        let (dir, real, _link) = real_and_link();
+        let gone = dir.path().join("gone");
+        assert_eq!(choose_cwd(real.clone(), Some(gone)), real);
+    }
+
+    #[test]
+    fn no_or_empty_pwd_gives_the_cwd() {
+        let (_dir, real, _link) = real_and_link();
+        assert_eq!(choose_cwd(real.clone(), None), real);
+        assert_eq!(choose_cwd(real.clone(), Some(PathBuf::new())), real);
     }
 }
