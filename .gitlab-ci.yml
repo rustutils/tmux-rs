@@ -57,7 +57,7 @@ variables:
   before_script:
     - dnf install -y --setopt=install_weak_deps=False
         gcc git make tar gzip xz curl which procps-ng hostname
-        util-linux ncurses-term tmux tini just
+        util-linux ncurses-term tmux tini just diffutils
     - useradd -m tester
     - curl -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path
         --profile minimal --default-toolchain stable
@@ -224,8 +224,11 @@ coverage:
     # exit codes. They only add coverage, so a hanging script must not
     # hold up the job.
     - as_tester 'source <(cargo +nightly llvm-cov show-env --sh) && cargo +nightly build && timeout 15m make -C regress' || true
-    - as_tester "cargo +nightly llvm-cov report --cobertura --output-path coverage.xml"
-    - as_tester "cargo +nightly llvm-cov report --summary-only"
+    # A process killed while it writes its profile at exit (a server the
+    # tests kill, or timeout) leaves a file with a corrupt header. Skip
+    # such files instead of failing the merge, as long as some merge.
+    - as_tester "cargo +nightly llvm-cov report --failure-mode all --cobertura --output-path coverage.xml"
+    - as_tester "cargo +nightly llvm-cov report --failure-mode all --summary-only"
   coverage: '/^TOTAL(?:\s+\S+){8}\s+(\d+\.\d+)%/'
   artifacts:
     when: always
