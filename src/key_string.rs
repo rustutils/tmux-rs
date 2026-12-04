@@ -182,10 +182,19 @@ const MB_LEN_MAX: usize = 16;
 /// The key named by `name` (`key_string_lookup_string` on bytes): None for a
 /// name that is no key or holds a NUL.
 pub fn key_string_lookup_bytes(name: &[u8]) -> Option<key_code> {
-    let name = CString::new(name).ok()?;
-    // SAFETY: `name` is a NUL terminated string that lives for the call.
-    let key = unsafe { key_string_lookup_string(name.as_ptr().cast()) };
+    let key = key_string_lookup_name(name);
     (key != KEYC_NONE && key != KEYC_UNKNOWN).then_some(key)
+}
+
+/// The key named by `name` as `key_string_lookup_string` returns it:
+/// `KEYC_UNKNOWN` for a name that is no key or holds a NUL, `KEYC_NONE` for
+/// "None".
+pub fn key_string_lookup_name(name: &[u8]) -> key_code {
+    let Ok(name) = CString::new(name) else {
+        return KEYC_UNKNOWN;
+    };
+    // SAFETY: `name` is a NUL terminated string that lives for the call.
+    unsafe { key_string_lookup_string(name.as_ptr().cast()) }
 }
 
 /// Lookup a string and convert to a key value.

@@ -11,13 +11,25 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::*;
-use crate::sort::SortCriteria;
-use crate::options_::options_get_number___;
+//! list-keys and list-commands: key bindings as bind-key commands or
+//! with their notes, and the commands with their usage.
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{
+    CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope, FormatValue, ListedBinding,
+};
+use crate::cmd_::{CMD_TABLE, cmd_find};
+use crate::key_string::{key_string_lookup_key, key_string_lookup_name};
+use crate::utf8::utf8_cstrwidth_;
+use crate::{
+    CmdExec, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_NONE, KEYC_UNKNOWN, args_parse, cmd_entry,
+    cmd_entry_flag, cmd_flag,
+};
 
 /// The default list-keys format: a bind-key command per binding, or with
 /// -N the key and its note.
-const LIST_KEYS_TEMPLATE: &str = concat!(
+const LIST_KEYS_TEMPLATE: &[u8] = concat!(
     "#{?notes_only,",
     "#{key_prefix} ",
     "#{p|#{key_string_width}:key_string} ",
@@ -27,7 +39,12 @@ const LIST_KEYS_TEMPLATE: &str = concat!(
     "-T #{p|#{key_table_width}:key_table} ",
     "#{p|#{key_string_width}:#{q|a:key_string}} ",
     "#{key_command}}"
-);
+)
+.as_bytes();
+
+/// The default list-commands format.
+const LIST_COMMANDS_TEMPLATE: &[u8] =
+    b"#{command_list_name}#{?command_list_alias, (#{command_list_alias}),} #{command_list_usage}";
 
 pub static CMD_LIST_KEYS_ENTRY: cmd_entry = cmd_entry {
     name: "list-keys",
@@ -37,7 +54,7 @@ pub static CMD_LIST_KEYS_ENTRY: cmd_entry = cmd_entry {
     usage: "[-1aNr] [-F format] [-O order] [-P prefix-string][-T key-table] [key]",
 
     flags: cmd_flag::CMD_STARTSERVER.union(cmd_flag::CMD_AFTERHOOK),
-    exec: CmdExec::Old(cmd_list_keys_exec),
+    exec: CmdExec::Ctx(cmd_list_keys_exec),
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };
@@ -50,231 +67,313 @@ pub static CMD_LIST_COMMANDS_ENTRY: cmd_entry = cmd_entry {
     usage: "[-F format] [command]",
 
     flags: cmd_flag::CMD_STARTSERVER.union(cmd_flag::CMD_AFTERHOOK),
-    exec: CmdExec::Old(cmd_list_keys_exec),
+    exec: CmdExec::Ctx(cmd_list_commands_exec),
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };
 
+/// What list-keys reports, with C's messages. Names that are not UTF-8
+/// are shown with U+FFFD.
+#[derive(Debug, thiserror::Error)]
+enum ListKeysError {
+    #[error("invalid key: {0}")]
+    InvalidKey(String),
+    #[error("unknown key: {0}")]
+    UnknownKey(String),
+    #[error("table {0} doesn't exist")]
+    NoTable(String),
+}
+
+/// A command list-commands cannot find, with `cmd_find`'s message.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+struct UnknownCommand(String);
+
 /// The prefix shown with -N: the -P argument as given (bytes, it need
 /// not be UTF-8), or the name of the prefix key.
-///
-/// # Safety
-/// `args` must be valid parsed arguments.
-unsafe fn cmd_list_keys_get_prefix(args: *mut args) -> Vec<u8> {
-    unsafe {
-        if args_has(args, 'P') {
-            return CStr::from_ptr(args_get(args, b'P').cast()).to_bytes().to_vec();
-        }
-        let prefix: key_code = options_get_number___::<i64>(&*GLOBAL_S_OPTIONS, "prefix") as _;
-        if prefix == KEYC_NONE {
-            Vec::new()
-        } else {
-            key_string_lookup_key(prefix, 0).into_bytes()
-        }
+fn cmd_list_keys_get_prefix(ctx: &mut CmdCtx<'_>) -> Vec<u8> {
+    if let Some(prefix) = ctx.args().get('P') {
+        return prefix.to_vec();
+    }
+    let prefix = ctx.host().prefix_key();
+    if prefix == KEYC_NONE {
+        Vec::new()
+    } else {
+        key_string_lookup_key(prefix, 0).into_bytes()
     }
 }
 
-fn cmd_list_keys_get_root_and_prefix(criteria: &SortCriteria) -> Vec<TableBinding> {
-    let mut l = Vec::new();
-    for name in [b"prefix".as_slice(), b"root"] {
-        l.extend(sort_get_key_bindings_table(name, criteria));
-    }
-    l
+/// The values of one binding for the format.
+fn cmd_list_keys_binding_values(bd: &ListedBinding, prefix: &[u8]) -> [(&'static str, FormatValue); 6] {
+    let note = String::from_utf8_lossy(bd.note.as_deref().unwrap_or_default());
+    [
+        ("key_repeat", FormatValue::number(i32::from(bd.repeat))),
+        ("key_note", FormatValue::Bytes(note.into_owned().into_bytes())),
+        ("key_prefix", FormatValue::Bytes(prefix.to_vec())),
+        ("key_table", FormatValue::Bytes(bd.table.clone())),
+        ("key_string", FormatValue::Bytes(key_string_lookup_key(bd.key, 0).into_bytes())),
+        ("key_command", FormatValue::Bytes(bd.command.clone())),
+    ]
 }
 
-/// Adds the variables of one binding to the format tree.
-///
-/// # Safety
-/// `ft` must be a valid format tree and `tb` a valid binding.
-unsafe fn cmd_list_keys_format_add_key_binding(ft: *mut format_tree, tb: &TableBinding, prefix: &[u8]) {
-    unsafe {
-        let bd = &tb.bd;
-        format_add!(ft, "key_repeat", "{}", i32::from(bd.repeat));
-        format_add!(
-            ft,
-            "key_note",
-            "{}",
-            String::from_utf8_lossy(bd.note.as_deref().unwrap_or_default())
-        );
-        format_add_bytes(ft, b"key_prefix", prefix);
-        format_add_bytes(ft, b"key_table", &tb.table);
-        format_add!(ft, "key_string", "{}", key_string_lookup_key(bd.key, 0));
-
-        let s = cmd_list_print(&*bd.cmds.as_ptr(), CMD_LIST_PRINT_ESCAPED | CMD_LIST_PRINT_NO_GROUPS);
-        format_add_bytes(ft, b"key_command", CStr::from_ptr(s.cast()).to_bytes());
-        free_(s);
+/// Lists key bindings: of the -T table, of the prefix and root tables
+/// with -N, or of every table. A key argument keeps only its bindings,
+/// -N only those with a note (all with -a), -1 only the first, which
+/// goes to the target client's status line unless that is a control
+/// client.
+fn cmd_list_keys_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    let keystr = args.string(0);
+    let mut only = KEYC_UNKNOWN;
+    if let Some(keystr) = keystr {
+        only = key_string_lookup_name(keystr);
+        if only == KEYC_UNKNOWN {
+            return Err(ListKeysError::InvalidKey(String::from_utf8_lossy(keystr).into_owned()).into());
+        }
+        only &= KEYC_MASK_KEY | KEYC_MASK_MODIFIERS;
     }
+
+    let criteria = args.sort_criteria()?;
+
+    let table = args.get('T');
+    if let Some(name) = table
+        && !ctx.has_key_table(name)
+    {
+        return Err(ListKeysError::NoTable(String::from_utf8_lossy(name).into_owned()).into());
+    }
+
+    let prefix = cmd_list_keys_get_prefix(ctx);
+    let single = args.has('1');
+    let notes_only = args.has('N');
+    let template = args.get('F').unwrap_or(LIST_KEYS_TEMPLATE);
+
+    let mut l = if let Some(table) = table {
+        ctx.host().key_bindings(Some(table), &criteria)
+    } else if notes_only {
+        let mut l = ctx.host().key_bindings(Some(b"prefix"), &criteria);
+        l.extend(ctx.host().key_bindings(Some(b"root"), &criteria));
+        l
+    } else {
+        ctx.host().key_bindings(None, &criteria)
+    };
+
+    let filter_notes = notes_only && !args.has('a');
+    let filter_key = only != KEYC_UNKNOWN;
+    l.retain(|bd| {
+        let key = bd.key & (KEYC_MASK_KEY | KEYC_MASK_MODIFIERS);
+        !(filter_key && key != only) && !(filter_notes && bd.note.is_none())
+    });
+    if let Some(keystr) = keystr
+        && filter_key
+        && l.is_empty()
+    {
+        return Err(ListKeysError::UnknownKey(String::from_utf8_lossy(keystr).into_owned()).into());
+    }
+    if single {
+        l.truncate(1);
+    }
+
+    let has_repeat = l.iter().any(|bd| bd.repeat);
+    let key_width = l
+        .iter()
+        .map(|bd| utf8_cstrwidth_(key_string_lookup_key(bd.key, 0).as_bytes()))
+        .max()
+        .unwrap_or(0);
+    let table_width = l.iter().map(|bd| utf8_cstrwidth_(&bd.table)).max().unwrap_or(0);
+
+    let tc = ctx.target_client();
+    let scope = FormatScope::Entities(FormatEntities {
+        client: tc.map(|c| c.id),
+        ..FormatEntities::default()
+    });
+    for bd in &l {
+        let mut values = vec![
+            ("notes_only", FormatValue::number(i32::from(notes_only))),
+            ("key_has_repeat", FormatValue::number(i32::from(has_repeat))),
+            ("key_string_width", FormatValue::number(key_width)),
+            ("key_table_width", FormatValue::number(table_width)),
+        ];
+        values.extend(cmd_list_keys_binding_values(bd, &prefix));
+        let line = ctx.host().expand(&scope, &values, None, template).unwrap_or_default();
+        match tc {
+            Some(tc) if single && !tc.control => ctx.status_message(tc.id, line),
+            _ if !line.is_empty() => ctx.print(line),
+            _ => {}
+        }
+    }
+    Ok(CmdFlow::Done)
 }
 
-/// Lists key bindings through a format, sorted by -O and -r.
-unsafe fn cmd_list_keys_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        if std::ptr::eq(cmd_get_entry(self_), &CMD_LIST_COMMANDS_ENTRY) {
-            return cmd_list_keys_commands(self_, item);
-        }
+/// Lists every command, or the one the argument names (found as the
+/// parser finds commands: an alias, a full name or a unique prefix), with
+/// its alias and usage.
+fn cmd_list_commands_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    let template = args.get('F').unwrap_or(LIST_COMMANDS_TEMPLATE);
+    let entries: Vec<&cmd_entry> = match args.string(0) {
+        None => CMD_TABLE.to_vec(),
+        Some(name) => vec![cmd_find(&String::from_utf8_lossy(name)).map_err(UnknownCommand)?],
+    };
 
-        let args = cmd_get_args(self_);
-        let tc = cmdq_get_target_client(item);
-
-        let keystr = args_string(args, 0);
-        let mut only: key_code = KEYC_UNKNOWN;
-        if !keystr.is_null() {
-            only = key_string_lookup_string(keystr);
-            if only == KEYC_UNKNOWN {
-                cmdq_error!(item, "invalid key: {}", cstr_to_string_lossy(keystr));
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
-            only &= KEYC_MASK_KEY | KEYC_MASK_MODIFIERS;
-        }
-
-        let criteria = match args_sort_criteria(args) {
-            Ok(criteria) => criteria,
-            Err(e) => {
-                cmdq_error!(item, "{e}");
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
-        };
-
-        let tablename = args_get(args, b'T');
-        let mut table: Option<&[u8]> = None;
-        if !tablename.is_null() {
-            let name = CStr::from_ptr(tablename.cast()).to_bytes();
-            if !key_bindings_has_table(name) {
-                cmdq_error!(item, "table {} doesn't exist", cstr_to_string_lossy(tablename));
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
-            table = Some(name);
-        }
-
-        let prefix = cmd_list_keys_get_prefix(args);
-        let single = args_has(args, '1');
-        let notes_only = args_has(args, 'N');
-
-        let mut template = args_get(args, b'F');
-        let default_template;
-        if template.is_null() {
-            default_template = CString::new(LIST_KEYS_TEMPLATE).unwrap();
-            template = default_template.as_ptr().cast();
-        }
-
-        let mut l = if let Some(table) = table {
-            sort_get_key_bindings_table(table, &criteria)
-        } else if notes_only {
-            cmd_list_keys_get_root_and_prefix(&criteria)
-        } else {
-            sort_get_key_bindings(&criteria)
-        };
-
-        let filter_notes = notes_only && !args_has(args, 'a');
-        let filter_key = only != KEYC_UNKNOWN;
-        l.retain(|tb| {
-            let key = tb.bd.key & (KEYC_MASK_KEY | KEYC_MASK_MODIFIERS);
-            !(filter_key && key != only) && !(filter_notes && tb.bd.note.is_none())
-        });
-        if filter_key && l.is_empty() {
-            cmdq_error!(item, "unknown key: {}", cstr_to_string_lossy(keystr));
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
-        if single {
-            l.truncate(1);
-        }
-
-        let has_repeat = l.iter().any(|tb| tb.bd.repeat);
-        let key_width = l
-            .iter()
-            .map(|tb| utf8_cstrwidth_(key_string_lookup_key(tb.bd.key, 0).as_bytes()))
-            .max()
-            .unwrap_or(0);
-        let table_width = l
-            .iter()
-            .map(|tb| utf8_cstrwidth_(&tb.table))
-            .max()
-            .unwrap_or(0);
-
-        let ft = format_create(cmdq_get_client(item), item, FORMAT_NONE, format_flags::empty());
-        format_defaults(ft, tc, None, None, None);
-        format_add!(ft, "notes_only", "{}", i32::from(notes_only));
-        format_add!(ft, "key_has_repeat", "{}", i32::from(has_repeat));
-        format_add!(ft, "key_string_width", "{key_width}");
-        format_add!(ft, "key_table_width", "{table_width}");
-        for tb in l {
-            cmd_list_keys_format_add_key_binding(ft, &tb, &prefix);
-
-            let line = format_expand(ft, template);
-            if single && !tc.is_null() && !(*tc).flags.intersects(client_flag::CONTROL) {
-                status_message_set!(tc, -1, 1, false, "{}", cstr_to_string_lossy(line));
-            } else if *line != b'\0' {
-                cmdq_print_bytes(item, CStr::from_ptr(line.cast()).to_bytes());
-            }
-            free_(line);
-
-            if single {
-                break;
-            }
-        }
-        format_free(ft);
-
-        cmd_retval::CMD_RETURN_NORMAL
-    }
-}
-
-unsafe fn cmd_list_keys_commands(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-
-        let mut template = args_get_(args, 'F');
-        if template.is_null() {
-            template = cstring_concat!(
-                "#{command_list_name}",
-                "#{?command_list_alias, (#{command_list_alias}),} ",
-                "#{command_list_usage}"
-            )
-            .as_ptr()
-            .cast();
-        }
-
-        let ft = format_create(
-            cmdq_get_client(item),
-            item,
-            FORMAT_NONE,
-            format_flags::empty(),
-        );
-        format_defaults(ft, null_mut(), None, None, None);
-
-        // A command is found as the parser finds it (3.8): an alias, a
-        // full name or a prefix of one name.
-        let command = args_string(args, 0);
-        let entries: Vec<&cmd_entry> = if command.is_null() {
-            CMD_TABLE.to_vec()
-        } else {
-            match cmd_find(&cstr_to_string_lossy(command)) {
-                Ok(entry) => vec![entry],
-                Err(cause) => {
-                    cmdq_error!(item, "{cause}");
-                    format_free(ft);
-                    return cmd_retval::CMD_RETURN_ERROR;
-                }
-            }
-        };
-
-        for entry in entries {
-            format_add!(ft, "command_list_name", "{}", entry.name);
-            format_add!(
-                ft,
+    let scope = FormatScope::Entities(FormatEntities::default());
+    for entry in entries {
+        let values = [
+            ("command_list_name", FormatValue::Bytes(entry.name.as_bytes().to_vec())),
+            (
                 "command_list_alias",
-                "{}",
-                entry.alias.unwrap_or_default()
-            );
-            format_add!(ft, "command_list_usage", "{}", entry.usage);
-
-            let line = format_expand(ft, template);
-            if *line != b'\0' {
-                cmdq_print_bytes(item, CStr::from_ptr(line.cast()).to_bytes());
-            }
-            free_(line);
+                FormatValue::Bytes(entry.alias.unwrap_or_default().as_bytes().to_vec()),
+            ),
+            ("command_list_usage", FormatValue::Bytes(entry.usage.as_bytes().to_vec())),
+        ];
+        let line = ctx.host().expand(&scope, &values, None, template).unwrap_or_default();
+        if !line.is_empty() {
+            ctx.print(line);
         }
+    }
+    Ok(CmdFlow::Done)
+}
 
-        format_free(ft);
-        cmd_retval::CMD_RETURN_NORMAL
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ClientId;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts, printed};
+    use crate::cmd_::context::{ClientInfo, CmdEffect};
+    use crate::key_string::key_string_lookup_bytes;
+    use crate::global::with_key_tables;
+
+    fn binding(table: &str, key: &str, note: Option<&str>, repeat: bool) -> ListedBinding {
+        ListedBinding {
+            table: table.as_bytes().to_vec(),
+            key: key_string_lookup_bytes(key.as_bytes()).unwrap(),
+            note: note.map(|n| n.as_bytes().to_vec()),
+            repeat,
+            command: format!("cmd-{key}").into_bytes(),
+        }
+    }
+
+    fn host() -> TestHost {
+        TestHost {
+            bindings: vec![
+                binding("prefix", "a", Some("note a"), false),
+                binding("prefix", "M-b", None, true),
+                binding("root", "F1", Some("note f1"), false),
+                binding("other", "a", None, false),
+            ],
+            prefix: key_string_lookup_bytes(b"C-b").unwrap(),
+            ..TestHost::default()
+        }
+    }
+
+    fn list(flags: &[(char, Option<&str>)], values: &[&str]) -> Result<Vec<String>, String> {
+        let a = args(flags, values);
+        let mut c = ctx_with(&a, parts(), host());
+        cmd_list_keys_exec(&mut c).map_err(|e| e.to_string())?;
+        Ok(printed(&c.take_effects()))
+    }
+
+    const F: &str = "#{key_table}";
+
+    #[test]
+    fn every_binding_with_its_values() {
+        let lines = list(&[('F', Some(F))], &[]).unwrap();
+        assert_eq!(lines.len(), 4);
+        assert!(
+            lines[1].ends_with(
+                " notes_only=0 key_has_repeat=1 key_string_width=3 key_table_width=6 \
+                 key_repeat=1 key_note= key_prefix=C-b key_table=prefix key_string=M-b \
+                 key_command=cmd-M-b"
+            ),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn notes_of_prefix_and_root() {
+        let lines = list(&[('F', Some(F)), ('N', None), ('P', Some("> "))], &[]).unwrap();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[0].contains("key_prefix=>  key_table=prefix key_string=a"), "{lines:?}");
+        assert!(lines[1].contains("key_table=root key_string=F1"), "{lines:?}");
+        assert_eq!(list(&[('F', Some(F)), ('N', None), ('a', None)], &[]).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn one_key() {
+        let lines = list(&[('F', Some(F))], &["a"]).unwrap();
+        assert_eq!(lines.len(), 2, "both tables with a");
+        assert_eq!(list(&[], &["z"]), Err("unknown key: z".into()));
+        assert_eq!(list(&[], &["Bogus-Key"]), Err("invalid key: Bogus-Key".into()));
+        assert_eq!(list(&[], &["None"]), Err("unknown key: None".into()));
+    }
+
+    #[test]
+    fn a_table_that_does_not_exist() {
+        assert_eq!(list(&[('T', Some("nosuch"))], &[]), Err("table nosuch doesn't exist".into()));
+    }
+
+    #[test]
+    fn a_table() {
+        with_key_tables(|t| t.get_or_create(b"other"));
+        let lines = list(&[('F', Some(F)), ('T', Some("other"))], &[]).unwrap();
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].contains("key_table=other"), "{lines:?}");
+    }
+
+    #[test]
+    fn single_goes_to_the_status_line_of_a_client() {
+        let mut p = parts();
+        p.target_client = Some(ClientInfo {
+            id: ClientId(3),
+            attached: true,
+            control: false,
+        });
+        let a = args(&[('1', None), ('F', Some(F))], &[]);
+        let mut c = ctx_with(&a, p, host());
+        cmd_list_keys_exec(&mut c).unwrap();
+        let effects = c.take_effects();
+        assert_eq!(effects.len(), 1);
+        assert!(
+            matches!(&effects[0], CmdEffect::StatusMessage { client: ClientId(3), text }
+                if text.starts_with(b"#{key_table} c3")),
+        );
+
+        let mut p = parts();
+        p.target_client = Some(ClientInfo {
+            id: ClientId(3),
+            attached: true,
+            control: true,
+        });
+        let mut c = ctx_with(&a, p, host());
+        cmd_list_keys_exec(&mut c).unwrap();
+        assert_eq!(printed(&c.take_effects()).len(), 1, "a control client gets output");
+    }
+
+    #[test]
+    fn an_empty_line_is_not_printed() {
+        assert_eq!(list(&[('F', Some(""))], &[]).unwrap().len(), 4, "the test host adds text");
+    }
+
+    #[test]
+    fn commands() {
+        let a = args(&[('F', Some("x"))], &["lsk"]);
+        let mut c = ctx_with(&a, parts(), host());
+        cmd_list_commands_exec(&mut c).unwrap();
+        let lines = printed(&c.take_effects());
+        assert_eq!(
+            lines,
+            ["x c- s- w- p- command_list_name=list-keys command_list_alias=lsk \
+              command_list_usage=[-1aNr] [-F format] [-O order] [-P prefix-string][-T key-table] [key]"]
+        );
+
+        let a = args(&[], &["list"]);
+        let result = cmd_list_commands_exec(&mut ctx_with(&a, parts(), host()));
+        assert!(
+            result.err().is_some_and(|e| e.to_string().starts_with("ambiguous command: list, could be: ")),
+        );
+
+        let a = args(&[], &[]);
+        let mut c = ctx_with(&a, parts(), host());
+        cmd_list_commands_exec(&mut c).unwrap();
+        assert_eq!(printed(&c.take_effects()).len(), CMD_TABLE.len());
     }
 }

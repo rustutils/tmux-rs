@@ -123,7 +123,6 @@ pub enum CmdEffect {
     Print(Vec<u8>),
     /// Show `text` as a status message on a client that is not a
     /// control client, until a key is pressed (list-keys -1).
-    #[expect(dead_code, reason = "used by the listing commands, converted next")]
     StatusMessage { client: ClientId, text: Vec<u8> },
     /// Change the server's access list (server-access).
     #[expect(dead_code, reason = "used by the listing commands, converted next")]
@@ -224,7 +223,6 @@ impl FormatValue {
 
 /// A key binding as list-keys shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(not(test), expect(dead_code, reason = "used by the listing commands, converted next"))]
 pub struct ListedBinding {
     /// The name of its table.
     pub table: Vec<u8>,
@@ -467,7 +465,6 @@ impl<'a> CmdCtx<'a> {
 
     /// Show `text` as a status message on `client` once the command
     /// returns.
-    #[expect(dead_code, reason = "used by the listing commands, converted next")]
     pub fn status_message(&mut self, client: ClientId, text: Vec<u8>) {
         self.effects.push(CmdEffect::StatusMessage { client, text });
     }

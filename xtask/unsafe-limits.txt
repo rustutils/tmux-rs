@@ -52,7 +52,6 @@
 2 src/cmd_/cmd_kill_server.rs
 2 src/cmd_/cmd_kill_session.rs
 2 src/cmd_/cmd_kill_window.rs
-8 src/cmd_/cmd_list_keys.rs
 2 src/cmd_/cmd_lock_server.rs
 2 src/cmd_/cmd_move_window.rs
 2 src/cmd_/cmd_new_session.rs
