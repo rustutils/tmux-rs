@@ -202,6 +202,11 @@
 
 ### Fixed
 
+- Copying or appending a string that does not fit into a fixed buffer
+  no longer writes one byte past it. This happened for a user range
+  (`range=user|...`) of 16 or more characters, a socket path at the
+  limit, long command arguments and terminal names. A custom layout too
+  long for its buffer is now an error, as in tmux, instead of being cut.
 - A key binding on a character outside ASCII (`bind é ...`) was listed by
   `list-keys` as a replacement character.
 - A user key above `User255` was listed by `list-keys` under a wrong name
