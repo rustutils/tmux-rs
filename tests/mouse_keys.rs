@@ -347,3 +347,26 @@ fn default_pane_status_buttons_like_3_8() {
     );
     assert_eq!(got.pane, "[1][0][0]", "{got:?}");
 }
+
+/// 3.8 takes the argument of any range on a pane status line as a
+/// control number: a window range for index 3 is Control3. tmux-rs
+/// copies it (an upstream-report issue).
+#[test]
+fn other_ranges_on_a_pane_status_line_like_3_8() {
+    let got = mouse_with_like_3_8(
+        true,
+        SLEEP,
+        &[
+            "set -g pane-border-status bottom",
+            "set -g pane-border-format '#[range=window|3]WWW#[norange]#[range=user|u]UUU#[norange]'",
+        ],
+        &[
+            Pause(300),
+            Send(b"\x1b[<0;4;22M\x1b[<0;4;22m"),
+            Pause(500),
+            Send(b"\x1b[<0;7;22M\x1b[<0;7;22m"),
+            Pause(500),
+        ],
+    );
+    assert!(got.pane.contains("<MouseDown1Control3 %0"), "{got:?}");
+}
