@@ -246,6 +246,7 @@ pub unsafe fn server_client_create(fd: i32) -> *mut client {
         (*c).progress_bar = progress_bar::default();
         std::ptr::write(&raw mut (*c).term_name, None);
         std::ptr::write(&raw mut (*c).term_type, None);
+        std::ptr::write(&raw mut (*c).term_caps, Vec::new());
         std::ptr::write(&raw mut (*c).message_string, None);
         std::ptr::write(&raw mut (*c).prompt, None);
         std::ptr::write(&raw mut (*c).exit_session, None);
@@ -502,8 +503,7 @@ pub unsafe fn server_client_lost(c: *mut client) {
         // server_client_free. Calling drop_in_place here would double-free.
 
         // term_type is Option<String>, dropped automatically by Box drop.
-        for &cap in &(*c).term_caps { free_(cap); }
-        (*c).term_caps.clear();
+        (*c).term_caps = Vec::new();
 
         status_free(c);
         input_cancel_requests(c);
@@ -2387,7 +2387,10 @@ pub unsafe fn server_client_dispatch_identify(c: *mut client, imsg: *mut imsg) -
                 if datalen == 0 || *data.cast::<u8>().add(datalen - 1) != b'\0' {
                     return -1;
                 }
-                (*c).term_caps.push(xstrdup(data.cast()).as_ptr());
+                // Up to the first NUL, as C's xstrdup copies it.
+                let cap = std::slice::from_raw_parts(data.cast::<u8>(), datalen - 1);
+                let end = cap.iter().position(|&b| b == 0).unwrap_or(cap.len());
+                (*c).term_caps.push(cap[..end].to_vec());
                 // log_debug("client %p IDENTIFY_TERMINFO %s", c, data);
             }
             msgtype::MSG_IDENTIFY_TTYNAME => {

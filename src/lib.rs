@@ -2447,7 +2447,9 @@ struct client {
     /// for this client (3.8).
     term_nofeatures: tty_features::Features,
     term_type: Option<String>,
-    term_caps: Vec<*mut u8>,
+    /// The terminfo capabilities the client sent, one
+    /// `MSG_IDENTIFY_TERMINFO` each, as name=value bytes without the NUL.
+    term_caps: Vec<Vec<u8>>,
 
     ttyname: Option<String>,
     /// The name of the client's user, looked up once (getpwuid can be

@@ -94,11 +94,7 @@ pub unsafe fn tty_term_apply_overrides(term: &mut Term) {
 pub unsafe fn tty_term_create(c: *mut client) -> Result<Box<Term>, String> {
     unsafe {
         let name = (*c).term_name.as_deref().unwrap_or("").as_bytes().to_vec();
-        let caps: Vec<&[u8]> = (*c)
-            .term_caps
-            .iter()
-            .map(|&cap| CStr::from_ptr(cap.cast()).to_bytes())
-            .collect();
+        let caps: Vec<&[u8]> = (*c).term_caps.iter().map(Vec::as_slice).collect();
         let feature_lists = tty_term_matching("terminal-features", &name);
         let overrides = tty_term_matching("terminal-overrides", &name);
         let colorterm = (*c).environ.value(b"COLORTERM").map(<[u8]>::to_vec);
