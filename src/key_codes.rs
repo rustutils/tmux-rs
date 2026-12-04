@@ -205,7 +205,13 @@ const NAMED_BUTTONS: [u32; 9] = [1, 2, 3, 6, 7, 8, 9, 10, 11];
 /// The mouse key of a type, button (0 for none) and location (3.8's
 /// `KEYC_MAKE_MOUSE_KEY`).
 pub const fn mouse_key(kind: KeyType, button: u32, location: MouseLocation) -> key_code {
-    kind.base() | ((button as u64) << BUTTON_SHIFT) | ((location as u64) << LOCATION_SHIFT)
+    mouse_key_at(kind, button, location as u64)
+}
+
+/// The mouse key of a type, button and location number, which may be
+/// past the last location (3.8 makes such keys, see `client_mouse.rs`).
+pub const fn mouse_key_at(kind: KeyType, button: u32, location: u64) -> key_code {
+    kind.base() | ((button as u64) << BUTTON_SHIFT) | (location << LOCATION_SHIFT)
 }
 
 /// The type, button and location of a mouse key, without its modifiers

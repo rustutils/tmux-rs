@@ -179,6 +179,15 @@
   `WheelUp`).
 - User keys go up to `User1000`, as in tmux 3.8. `list-keys` lists
   `User1000` under its own name, where tmux 3.8 cuts it to `User100`.
+- The mouse finds panes and borders as tmux 3.8 does: a click on a pane's
+  status line (`pane-border-status`) is on that pane's border, so
+  dragging it resizes the right panes, and a drag stays with the pane
+  it started in (over another pane it runs no binding). A drag ends with
+  the button of the report that ends it, the release of button 10 is
+  `MouseUp10` (it was `MouseUp1`), and buttons without a name make keys
+  that run no binding, where nothing was made before.
+- A click on a `range=control` range of the status line is a
+  `Control0` to `Control9` key (`MouseDown1Control3`), as in tmux 3.8.
 
 ### Fixed
 

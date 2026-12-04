@@ -501,7 +501,6 @@ const MOUSE: &[&[&str]] = &[&["set", "-g", "mouse", "on"]];
 /// Mouse reports in both forms, passed on to a pane that asked for the
 /// mouse in the SGR form and in the old one.
 #[test]
-#[ignore = "3.8 passes a drag without a press before it on to a pane, with its mouse key structure (Track 3)"]
 fn mouse_reports_like_3_8() {
     let input = b"\x1b[<0;5;3M\x1b[<0;5;3m\x1b[<2;80;24M\x1b[<2;80;24m\x1b[<32;6;4M\x1b[<64;1;1M\x1b[<65;1;1M\x1b[<4;2;2M\x1b[<8;2;2M\x1b[<16;2;2M\
                   \x1b[M !!\x1b[M#!!\x1b[M`!!\x1b[Ma!!";
@@ -1003,7 +1002,6 @@ fn a_double_click_does_not_end_a_drag_like_3_8() {
 /// them, with the pane border status off, at the top and at the
 /// bottom. F5 types the first pane's height into it before and after.
 #[test]
-#[ignore = "3.8 finds borders with server_client_check_mouse_in_pane, built around scrollbars and floating panes (Track 3): with pane-border-status top the drag goes the other way"]
 fn a_horizontal_border_drag_like_3_8() {
     for status in ["off", "top", "bottom"] {
         let got = like_3_8(&Case {

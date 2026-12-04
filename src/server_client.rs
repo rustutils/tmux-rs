@@ -796,18 +796,21 @@ unsafe fn server_client_mouse_view(c: *mut client, s: *mut session) -> MouseView
                     .collect()
             })
             .collect();
-        let panes = (*w)
-            .panes
-            .iter()
-            .map(|&wp| PaneBox {
-                id: (*wp).id as i32,
-                xoff: (*wp).xoff,
-                yoff: (*wp).yoff,
-                sx: (*wp).sx,
-                sy: (*wp).sy,
-                visible: window_pane_visible(wp),
-            })
-            .collect();
+        let pane_box = |wp: *mut window_pane| PaneBox {
+            id: (*wp).id as i32,
+            window: (*window_pane_window(wp)).id as i32,
+            xoff: (*wp).xoff,
+            yoff: (*wp).yoff,
+            sx: (*wp).sx,
+            sy: (*wp).sy,
+            visible: window_pane_visible(wp),
+            ranges: Vec::new(),
+        };
+        let panes = (*w).panes.iter().map(|&wp| pane_box(wp)).collect();
+        let last_pane = (*c).mouse.last_pane.and_then(|id| {
+            let wp = window_pane_find_by_id(id as u32);
+            (!wp.is_null()).then(|| pane_box(wp))
+        });
         MouseView {
             session: (*s).id as i32,
             status_at: status_at_line(c),
@@ -818,8 +821,10 @@ unsafe fn server_client_mouse_view(c: *mut client, s: *mut session) -> MouseView
             sx,
             sy,
             window: (*w).id as i32,
-            zoomed: (*w).flags.intersects(window_flag::ZOOMED),
+            pane_status: pane_status::try_from(options_get_number_((*w).options, "pane-border-status") as i32)
+                .unwrap_or(pane_status::PANE_STATUS_OFF),
             panes,
+            last_pane,
         }
     }
 }
@@ -967,7 +972,7 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, mut ev: key_event
                     // Mouse drag is in progress, so fire the callback (now that
                     // the mouse event is valid).
                     if (key & KEYC_MASK_KEY) == keyc::KEYC_DRAGGING as u64 {
-                        match (*c).mouse.drag_handler {
+                        match (*c).mouse.drag_update {
                             Some(MouseDrag::ResizePane) => {
                                 crate::cmd_::cmd_resize_pane::cmd_resize_pane_mouse_update(c, m);
                             }
@@ -1703,6 +1708,19 @@ unsafe fn server_client_repeat_timer_fire(cid: ClientId) {
         };
         if (*c).keys.repeat_expired(&mut env) {
             server_status_client(c);
+        }
+    }
+}
+
+/// Forget pane `id`, which goes away or moves, in every client's mouse
+/// state (3.8's `server_client_remove_pane`): a drag that stays with it
+/// stops updating.
+pub fn server_client_remove_pane(id: u32) {
+    // SAFETY: clients_iter hands out live clients, and nothing else
+    // holds a reference to their mouse state during the loop.
+    unsafe {
+        for c in clients_iter() {
+            (*c).mouse.remove_pane(id as i32);
         }
     }
 }

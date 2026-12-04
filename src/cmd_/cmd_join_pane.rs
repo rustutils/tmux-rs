@@ -133,6 +133,7 @@ unsafe fn cmd_join_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retva
 
         layout_close_pane(src_wp);
 
+        crate::server_client::server_client_remove_pane((*src_wp).id);
         // Moving a pane within its own window does not lose it, so the
         // active pane stays as it is.
         if src_w != dst_w {

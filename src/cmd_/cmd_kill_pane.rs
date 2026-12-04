@@ -43,6 +43,7 @@ unsafe fn cmd_kill_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retva
                 if loopwp == wp {
                     continue;
                 }
+                crate::server_client::server_client_remove_pane((*loopwp).id);
                 layout_close_pane(loopwp);
                 window_remove_pane(winlink_window(wl), loopwp);
             }

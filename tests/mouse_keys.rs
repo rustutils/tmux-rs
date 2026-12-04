@@ -259,7 +259,6 @@ fn default_bindings_like_3_8() {
 /// A drag that moves from one pane into the other stays with the pane
 /// it started in (3.8 keeps `mouse_last_pane`).
 #[test]
-#[ignore = "3.8 keeps a drag with the pane it started in, ported in run 36"]
 fn a_drag_into_another_pane_like_3_8() {
     let got = mouse_like_3_8(
         true,
