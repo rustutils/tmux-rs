@@ -92,7 +92,9 @@ unsafe fn cmd_list_panes_window(
                 0 => {
                     template = cstring_concat!(
                         "#{pane_index}: ",
-                        "[#{pane_width}x#{pane_height}] [history ",
+                        "[#{pane_width}x#{pane_height}",
+                        "#{?pane_floating_flag, ",
+                        "#{pane_x}#,#{pane_y}#,#{pane_z}}] [history ",
                         "#{history_size}/#{history_limit}, ",
                         "#{history_bytes} bytes] #{pane_id}",
                         "#{?pane_active, (active),}#{?pane_dead, (dead),}"
@@ -103,7 +105,9 @@ unsafe fn cmd_list_panes_window(
                 1 => {
                     template = cstring_concat!(
                         "#{window_index}.#{pane_index}: ",
-                        "[#{pane_width}x#{pane_height}] [history ",
+                        "[#{pane_width}x#{pane_height}",
+                        "#{?pane_floating_flag, ",
+                        "#{pane_x}#,#{pane_y}#,#{pane_z}}] [history ",
                         "#{history_size}/#{history_limit}, ",
                         "#{history_bytes} bytes] #{pane_id}",
                         "#{?pane_active, (active),}#{?pane_dead, (dead),}"
@@ -114,8 +118,10 @@ unsafe fn cmd_list_panes_window(
                 2 => {
                     template = cstring_concat!(
                         "#{session_name}:#{window_index}.",
-                        "#{pane_index}: [#{pane_width}x#{pane_height}] ",
-                        "[history #{history_size}/#{history_limit}, ",
+                        "#{pane_index}: [#{pane_width}x#{pane_height}",
+                        "#{?pane_floating_flag, ",
+                        "#{pane_x}#,#{pane_y}#,#{pane_z}}] [history ",
+                        "#{history_size}/#{history_limit}, ",
                         "#{history_bytes} bytes] #{pane_id}",
                         "#{?pane_active, (active),}#{?pane_dead, (dead),}"
                     )
