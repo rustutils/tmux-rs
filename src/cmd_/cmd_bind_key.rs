@@ -73,7 +73,7 @@ unsafe fn cmd_bind_key_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval
         }
 
         let pr = if count == 2 {
-            cmd_parse_from_string(cstr_to_str(args_string(args, 1)), None)
+            cmd_parse_from_string(CStr::from_ptr(args_string(args, 1).cast()).to_bytes(), None)
         } else {
             cmd_parse_from_arguments(&args_values(args)[1..], None)
         };

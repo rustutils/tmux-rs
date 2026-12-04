@@ -9,6 +9,10 @@
 //! shown: the full lists differ where this build has not ported an
 //! option yet (tests/parity.rs tracks those).
 
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
+
+use super::harness;
 use super::list_commands::like_3_8;
 
 #[test]
@@ -350,4 +354,26 @@ fn bind_key_like_3_8() {
             b"{",
         ],
     ]);
+}
+
+/// A command given as one string is parsed as bytes. bind-key, if-shell
+/// and the other commands that parse a string crashed the server on one
+/// that was not UTF-8. 3.8's lexer reads such bytes differently (an
+/// issue at hand-off of run 40), so this checks this build only.
+#[test]
+fn commands_that_are_not_utf8_do_not_crash() {
+    let mut tmux = harness::TmuxTestHarness::new();
+    tmux.new_session()
+        .args(["-d", "sleep 1000"])
+        .run()
+        .assert_success();
+    tmux.wait_ready(std::time::Duration::from_secs(5));
+    let run = |args: &[&[u8]]| {
+        let args: Vec<&OsStr> = args.iter().map(|a| OsStr::from_bytes(a)).collect();
+        tmux.cmd().args(args).run()
+    };
+    run(&[b"bind-key", b"-T", b"t1", b"g", b"display \xff"]).assert_success();
+    run(&[b"if-shell", b"true", b"set -g @x '\xffa'"]);
+    run(&[b"if-shell", b"true", b"display \xff"]);
+    run(&[b"list-sessions"]).assert_success();
 }

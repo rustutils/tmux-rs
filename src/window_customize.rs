@@ -1510,7 +1510,7 @@ pub unsafe fn window_customize_set_command_callback(
             return 0;
         };
 
-        let cmdlist = match cmd_parse_from_string(cstr_to_str(s), None) {
+        let cmdlist = match cmd_parse_from_string(CStr::from_ptr(s.cast()).to_bytes(), None) {
             Ok(cmdlist) => cmdlist,
             Err(pr_error) => {
                 let msg = pr_error.to_string_lossy().into_owned();

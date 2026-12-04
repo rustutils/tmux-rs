@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A command given as one string that is not valid UTF-8 (`bind-key`,
+  `if-shell`, `confirm-before`, the commands of the customize mode) no longer
+  crashes the server.
+
 ## 0.5.0 (2026-12-04)
 
 This release brings menus, popups, the keys and answers a terminal sends, and

@@ -748,7 +748,7 @@ pub unsafe fn args_make_commands(
         }
         log_debug!("{}: {}", __func__, _s(cmd));
 
-        let pr = cmd_parse_from_string(cstr_to_str(cmd), Some(&(*state).pi));
+        let pr = cmd_parse_from_string(CStr::from_ptr(cmd.cast()).to_bytes(), Some(&(*state).pi));
         free_(cmd);
 
         match pr {
