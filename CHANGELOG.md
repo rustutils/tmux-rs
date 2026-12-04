@@ -159,8 +159,26 @@
 - The `cstyle` feature no longer replaces the cursor style sequences (`Ss`,
   `Se`) that a terminal has from terminfo.
 
+- The `key` and `failed-key` values of `remain-on-exit` (tmux 3.8): the
+  pane stays after its program exits (with `failed-key`, only after a
+  failure) and closes at the next key typed into it.
+- A read-only client (`attach -r`) can use copy mode, as in tmux 3.8: it
+  can enter it, move and scroll, but not select, copy, search or jump.
+  `send-keys` to a read-only client fails unless it is `-X`.
+- A mouse drag that starts on the status line stays a status line drag
+  when it moves over a pane, as in tmux 3.8, so it no longer runs the
+  pane's drag bindings.
+- The `backspace` option is sent as in tmux 3.8: `C-h` sends `^H` (it
+  sent DEL), and with modifiers (`C-BSpace`) the option's key takes them
+  (nothing was sent).
+- User keys go up to `User1000`, as in tmux 3.8.
+
 ### Fixed
 
+- A user key above `User255` was listed by `list-keys` under a wrong name
+  (`User300` as `User44`).
+- `send-keys` and `send-prefix` show their target and keys as optional in
+  `list-commands`, as tmux does.
 - `new-session -x` and `-y` (and the default size) apply when another
   client is attached elsewhere with `window-size latest`, as in tmux 3.8.
 - A double click that the click timer fires while the mouse is dragging
@@ -180,9 +198,12 @@
 - The server no longer stops when a menu is opened with the mouse near the
   top of the window, as the default menu of a pane is with the right button.
 - Typed input and pastes reach a pane faster: a megabyte typed at a client
-  took 5.4 s and now takes about 4 s (tmux 3.8: 2.7 s). The server converted
+  took 5.4 s and now takes about 2.2 s (tmux 3.8: 2.6 s). The server converted
   the waiting input to text for a debug message after every key, also with
-  no log open, and every finished key moved the whole queue of waiting keys.
+  no log open, every finished key moved the whole queue of waiting keys, the
+  options were looked up by name several times for every key, and on
+  machines whose clock needs a system call (hpet) every key asked for the
+  time once more than tmux does.
 - The end of a program's output could be lost when it exited on a busy
   machine: the server asked how much output was waiting before the kernel
   had delivered all of it, and closed the pane. It now makes the kernel
