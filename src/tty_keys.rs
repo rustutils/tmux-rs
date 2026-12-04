@@ -160,14 +160,7 @@ pub unsafe fn tty_keys_next(c: *mut client) -> i32 {
             }
             Found::Key { key, size } => (key, size),
             Found::Mouse { report, size } => {
-                m.x = report.x;
-                m.y = report.y;
-                m.b = report.b;
-                m.lx = report.lx;
-                m.ly = report.ly;
-                m.lb = report.lb;
-                m.sgr_type = u32::from(report.sgr_type);
-                m.sgr_b = report.sgr_b;
+                m.report = report;
                 (keyc::KEYC_MOUSE as key_code, size)
             }
             Found::Answer { answer, size } => {

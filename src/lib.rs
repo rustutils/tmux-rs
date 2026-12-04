@@ -1841,35 +1841,36 @@ fn MOUSE_RELEASE(b: u32) -> bool {
     b & MOUSE_MASK_BUTTONS == 3
 }
 
-/// Mouse input.
-
+/// A mouse event: the report as the terminal sent it, and what the
+/// classification (`server_client_check_mouse`) worked out from it.
 #[derive(Copy, Clone, Default)]
 struct mouse_event {
+    /// Whether this event came from the mouse (a key event without one
+    /// has a default, invalid event).
     valid: bool,
+    /// A double click from the click timer, which a pane must not get
+    /// as a report.
     ignore: i32,
 
+    /// The key the event became.
     key: key_code,
 
+    /// The report: where and which buttons, and the report before it.
+    report: tty_keys::parser::MouseReport,
+
+    /// Where the status line was: its first row (-1 for none) and how
+    /// many rows it has.
     statusat: i32,
     statuslines: u32,
 
-    x: u32,
-    y: u32,
-    b: u32,
-
-    lx: u32,
-    ly: u32,
-    lb: u32,
-
+    /// The client's view of the window: its offset.
     ox: u32,
     oy: u32,
 
+    /// The session, window and pane the event is for (-1 for none).
     s: i32,
     w: i32,
     wp: i32,
-
-    sgr_type: u32,
-    sgr_b: u32,
 }
 
 /// What a mouse drag does once a command took it over (C's

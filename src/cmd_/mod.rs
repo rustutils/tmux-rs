@@ -790,11 +790,11 @@ pub unsafe fn cmd_mouse_at(
         let mut y: u32;
 
         if last != 0 {
-            x = m.lx + m.ox;
-            y = m.ly + m.oy;
+            x = m.report.lx + m.ox;
+            y = m.report.ly + m.oy;
         } else {
-            x = m.x + m.ox;
-            y = m.y + m.oy;
+            x = m.report.x + m.ox;
+            y = m.report.y + m.oy;
         }
         log_debug!(
             "{}: x={}, y={}{}",

@@ -360,7 +360,7 @@ unsafe fn popup_resize_screen(pd: *mut popup_data) {
 pub unsafe fn popup_handle_drag(c: *mut client, pd: *mut popup_data, m: *mut mouse_event) {
     unsafe {
         let (tsx, tsy) = ((*c).tty.state.sx, (*c).tty.state.sy);
-        match (*pd).geo.drag((*m).x, (*m).y, MOUSE_DRAG((*m).b), tsx, tsy) {
+        match (*pd).geo.drag((*m).report.x, (*m).report.y, MOUSE_DRAG((*m).report.b), tsx, tsy) {
             DragOutcome::Nothing | DragOutcome::Stopped => (),
             DragOutcome::Moved => server_redraw_client(c),
             DragOutcome::Resized => {
@@ -387,30 +387,30 @@ pub unsafe fn popup_key_cb(c: *mut client, pd: *mut popup_data, event: *mut key_
                     popup_handle_drag(c, pd, m);
                     break 'out;
                 }
-                if !(*pd).geo.contains((*m).x, (*m).y) {
+                if !(*pd).geo.contains((*m).report.x, (*m).report.y) {
                     return 0;
                 }
-                let border = (*pd).geo.border_at((*m).x, (*m).y);
-                if ((*m).b & MOUSE_MASK_MODIFIERS) == 0
-                    && MOUSE_BUTTONS((*m).b) == MOUSE_BUTTON_3
+                let border = (*pd).geo.border_at((*m).report.x, (*m).report.y);
+                if ((*m).report.b & MOUSE_MASK_MODIFIERS) == 0
+                    && MOUSE_BUTTONS((*m).report.b) == MOUSE_BUTTON_3
                     && (border == Border::Left || border == Border::Top)
                 {
                     break 'out;
                 }
                 // A drag on the border starts only with a button pressed
                 // there, not one held since before (3.8).
-                if (((*m).b & MOUSE_MASK_MODIFIERS) == MOUSE_MASK_META)
-                    || (border != Border::None && !MOUSE_DRAG((*m).lb))
+                if (((*m).report.b & MOUSE_MASK_MODIFIERS) == MOUSE_MASK_META)
+                    || (border != Border::None && !MOUSE_DRAG((*m).report.lb))
                 {
-                    if !MOUSE_DRAG((*m).b) {
+                    if !MOUSE_DRAG((*m).report.b) {
                         break 'out;
                     }
-                    let kind = match MOUSE_BUTTONS((*m).lb) {
+                    let kind = match MOUSE_BUTTONS((*m).report.lb) {
                         MOUSE_BUTTON_1 => Dragging::Move,
                         MOUSE_BUTTON_3 => Dragging::Size,
                         _ => (*pd).geo.dragging,
                     };
-                    (*pd).geo.start_drag(kind, (*m).lx, (*m).ly);
+                    (*pd).geo.start_drag(kind, (*m).report.lx, (*m).report.ly);
                     break 'out;
                 }
             }
@@ -436,7 +436,7 @@ pub unsafe fn popup_key_cb(c: *mut client, pd: *mut popup_data, event: *mut key_
                     // which input_key_get_mouse then reports or drops as
                     // it does any place off the screen.
                     let (ox, oy) = (*pd).geo.origin();
-                    let (px, py) = ((*m).x.wrapping_sub(ox), (*m).y.wrapping_sub(oy));
+                    let (px, py) = ((*m).report.x.wrapping_sub(ox), (*m).report.y.wrapping_sub(oy));
                     let Some(buf) = input_key_get_mouse(&raw mut (*pd).s, m, px, py) else {
                         return 0;
                     };
@@ -448,9 +448,9 @@ pub unsafe fn popup_key_cb(c: *mut client, pd: *mut popup_data, event: *mut key_
             return 0;
         }
         // out:
-        (*pd).lx = (*m).x;
-        (*pd).ly = (*m).y;
-        (*pd).lb = (*m).b;
+        (*pd).lx = (*m).report.x;
+        (*pd).ly = (*m).report.y;
+        (*pd).lb = (*m).report.b;
         0
     }
 }

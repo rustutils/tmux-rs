@@ -1101,9 +1101,9 @@ unsafe fn mode_tree_prompt_key(
             let mut x = 0;
             let mut y = 0;
             if m.is_null()
-                || MOUSE_BUTTONS((*m).b) != MOUSE_BUTTON_1
-                || MOUSE_DRAG((*m).b)
-                || MOUSE_RELEASE((*m).b)
+                || MOUSE_BUTTONS((*m).report.b) != MOUSE_BUTTON_1
+                || MOUSE_DRAG((*m).report.b)
+                || MOUSE_RELEASE((*m).report.b)
                 || cmd_mouse_at(wp, &*m, &raw mut x, &raw mut y, 0) != 0
                 || y != py
             {

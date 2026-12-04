@@ -632,10 +632,10 @@ pub unsafe fn status_prompt_key(c: *mut client, key: key_code, m: *const mouse_e
         };
         let out = if KEYC_IS_MOUSE(key) {
             if m.is_null()
-                || MOUSE_BUTTONS((*m).b) != MOUSE_BUTTON_1
-                || MOUSE_DRAG((*m).b)
-                || MOUSE_RELEASE((*m).b)
-                || (*m).y != status_prompt_screen_line(c)
+                || MOUSE_BUTTONS((*m).report.b) != MOUSE_BUTTON_1
+                || MOUSE_DRAG((*m).report.b)
+                || MOUSE_RELEASE((*m).report.b)
+                || (*m).report.y != status_prompt_screen_line(c)
             {
                 return KeyResult::NotHandled;
             }
@@ -643,7 +643,7 @@ pub unsafe fn status_prompt_key(c: *mut client, key: key_code, m: *const mouse_e
             // The prompt is not changed while it is laid out.
             let pl = prompt_layout(pr, &raw mut (*c).prompt_state, ax, aw);
             match (*c).prompt.as_mut() {
-                Some(p) => p.mouse((*m).x, &pl),
+                Some(p) => p.mouse((*m).report.x, &pl),
                 None => return KeyResult::NotHandled,
             }
         } else {

@@ -572,7 +572,7 @@ pub unsafe fn input_key(s: *mut screen, bev: *mut evbuffer, mut key: key_code) -
 pub unsafe fn input_key_get_mouse(s: *mut screen, m: *mut mouse_event, x: u32, y: u32) -> Option<Vec<u8>> {
     unsafe {
         // If this pane is not in button or all mode, discard motion events.
-        if MOUSE_DRAG((*m).b) && !(*s).mode.intersects(MOTION_MOUSE_MODES) {
+        if MOUSE_DRAG((*m).report.b) && !(*s).mode.intersects(MOTION_MOUSE_MODES) {
             return None;
         }
         if !(*s).mode.intersects(ALL_MOUSE_MODES) {
@@ -583,16 +583,16 @@ pub unsafe fn input_key_get_mouse(s: *mut screen, m: *mut mouse_event, x: u32, y
         // In SGR mode we can tell absolutely because a release is normally
         // shown by the last character. Without SGR, we check if the last
         // buttons was also a release.
-        if (*m).sgr_type != b' ' as u32 {
-            if MOUSE_DRAG((*m).sgr_b)
-                && MOUSE_RELEASE((*m).sgr_b)
+        if (*m).report.sgr_type != b' ' {
+            if MOUSE_DRAG((*m).report.sgr_b)
+                && MOUSE_RELEASE((*m).report.sgr_b)
                 && !(*s).mode.intersects(mode_flag::MODE_MOUSE_ALL)
             {
                 return None;
             }
-        } else if MOUSE_DRAG((*m).b)
-            && MOUSE_RELEASE((*m).b)
-            && MOUSE_RELEASE((*m).lb)
+        } else if MOUSE_DRAG((*m).report.b)
+            && MOUSE_RELEASE((*m).report.b)
+            && MOUSE_RELEASE((*m).report.lb)
             && !(*s).mode.intersects(mode_flag::MODE_MOUSE_ALL)
         {
             return None;
@@ -608,35 +608,35 @@ pub unsafe fn input_key_get_mouse(s: *mut screen, m: *mut mouse_event, x: u32, y
         // A popup passes a place on its border as one before its screen,
         // which wraps in C's unsigned arithmetic and is reported so.
         let mut buf: Vec<u8> = Vec::with_capacity(40);
-        if (*m).sgr_type != ' ' as u32 && (*s).mode.intersects(mode_flag::MODE_MOUSE_SGR) {
+        if (*m).report.sgr_type != b' ' && (*s).mode.intersects(mode_flag::MODE_MOUSE_SGR) {
             buf.extend_from_slice(
                 format!(
                     "\x1b[<{};{};{}{}",
-                    (*m).sgr_b,
+                    (*m).report.sgr_b,
                     x.wrapping_add(1),
                     y.wrapping_add(1),
-                    (*m).sgr_type as u8 as char
+                    (*m).report.sgr_type as char
                 )
                 .as_bytes(),
             );
         } else if (*s).mode.intersects(mode_flag::MODE_MOUSE_UTF8) {
-            if (*m).b > (MOUSE_PARAM_UTF8_MAX - MOUSE_PARAM_BTN_OFF)
+            if (*m).report.b > (MOUSE_PARAM_UTF8_MAX - MOUSE_PARAM_BTN_OFF)
                 || x > (MOUSE_PARAM_UTF8_MAX - MOUSE_PARAM_POS_OFF)
                 || y > (MOUSE_PARAM_UTF8_MAX - MOUSE_PARAM_POS_OFF)
             {
                 return None;
             }
             buf.extend_from_slice(b"\x1b[M");
-            input_key_split2((*m).b + MOUSE_PARAM_BTN_OFF, &mut buf);
+            input_key_split2((*m).report.b + MOUSE_PARAM_BTN_OFF, &mut buf);
             input_key_split2(x + MOUSE_PARAM_POS_OFF, &mut buf);
             input_key_split2(y + MOUSE_PARAM_POS_OFF, &mut buf);
         } else {
-            if (*m).b + MOUSE_PARAM_BTN_OFF > MOUSE_PARAM_MAX {
+            if (*m).report.b + MOUSE_PARAM_BTN_OFF > MOUSE_PARAM_MAX {
                 return None;
             }
 
             buf.extend_from_slice(b"\x1b[M");
-            buf.push(((*m).b + MOUSE_PARAM_BTN_OFF) as u8);
+            buf.push(((*m).report.b + MOUSE_PARAM_BTN_OFF) as u8);
 
             // The incoming x and y may be out of the range which can be
             // supported by the "normal" mouse protocol. Clamp the
@@ -689,9 +689,12 @@ mod tests {
         // SAFETY: both pointers are to locals.
         unsafe {
             let mut m = mouse_event {
-                b,
-                sgr_b: b,
-                sgr_type: sgr_type as u32,
+                report: crate::tty_keys::parser::MouseReport {
+                    b,
+                    sgr_b: b,
+                    sgr_type,
+                    ..Default::default()
+                },
                 ..mouse_event::default()
             };
             input_key_get_mouse(&raw mut s, &raw mut m, x, y)

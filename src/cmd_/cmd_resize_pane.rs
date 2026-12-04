@@ -159,15 +159,15 @@ pub(crate) unsafe fn cmd_resize_pane_mouse_update(c: *mut client, m: *mut mouse_
         };
         let w: *mut window = winlink_window(wl);
 
-        y = (*m).y + (*m).oy;
-        let x: u32 = (*m).x + (*m).ox;
+        y = (*m).report.y + (*m).oy;
+        let x: u32 = (*m).report.x + (*m).ox;
         if (*m).statusat == 0 && y >= (*m).statuslines {
             y -= (*m).statuslines;
         } else if (*m).statusat > 0 && y >= (*m).statusat as u32 {
             y = ((*m).statusat - 1) as u32;
         }
-        ly = (*m).ly + (*m).oy;
-        let lx: u32 = (*m).lx + (*m).ox;
+        ly = (*m).report.ly + (*m).oy;
+        let lx: u32 = (*m).report.lx + (*m).ox;
         if (*m).statusat == 0 && ly >= (*m).statuslines {
             ly -= (*m).statuslines;
         } else if (*m).statusat > 0 && ly >= (*m).statusat as u32 {

@@ -796,42 +796,42 @@ pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -
                 log_debug!(
                     "{} mouse 0x{:02x} at {},{} (last {},{}) ({})",
                     (*c).name,
-                    (*m).b,
-                    (*m).x,
-                    (*m).y,
-                    (*m).lx,
-                    (*m).ly,
+                    (*m).report.b,
+                    (*m).report.x,
+                    (*m).report.y,
+                    (*m).report.lx,
+                    (*m).report.ly,
                     (*c).tty.mouse_drag_flag
                 );
 
                 // What type of event is this?
                 if (*event).key == keyc::KEYC_DOUBLECLICK as u64 {
                     type_ = type_::Double;
-                    x = (*m).x;
-                    y = (*m).y;
-                    b = (*m).b;
+                    x = (*m).report.x;
+                    y = (*m).report.y;
+                    b = (*m).report.b;
                     ignore = 1;
                     log_debug!("double-click at {x},{y}");
-                } else if ((*m).sgr_type != b' ' as u32
-                    && MOUSE_DRAG((*m).sgr_b)
-                    && MOUSE_RELEASE((*m).sgr_b))
-                    || ((*m).sgr_type == b' ' as u32
-                        && MOUSE_DRAG((*m).b)
-                        && MOUSE_RELEASE((*m).b)
-                        && MOUSE_RELEASE((*m).lb))
+                } else if ((*m).report.sgr_type != b' '
+                    && MOUSE_DRAG((*m).report.sgr_b)
+                    && MOUSE_RELEASE((*m).report.sgr_b))
+                    || ((*m).report.sgr_type == b' '
+                        && MOUSE_DRAG((*m).report.b)
+                        && MOUSE_RELEASE((*m).report.b)
+                        && MOUSE_RELEASE((*m).report.lb))
                 {
                     type_ = type_::Move;
-                    x = (*m).x;
-                    y = (*m).y;
+                    x = (*m).report.x;
+                    y = (*m).report.y;
                     b = 0;
                     log_debug!("move at {x},{y}");
-                } else if MOUSE_DRAG((*m).b) {
+                } else if MOUSE_DRAG((*m).report.b) {
                     type_ = type_::Drag;
                     if (*c).tty.mouse_drag_flag != 0 {
-                        x = (*m).x;
-                        y = (*m).y;
-                        b = (*m).b;
-                        if x == (*m).lx && y == (*m).ly {
+                        x = (*m).report.x;
+                        y = (*m).report.y;
+                        b = (*m).report.b;
+                        if x == (*m).report.lx && y == (*m).report.ly {
                             return KEYC_UNKNOWN;
                         }
                         if (*c).tty.mouse_drag_status {
@@ -840,25 +840,25 @@ pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -
                         }
                         log_debug!("drag update at {x},{y}");
                     } else {
-                        x = (*m).lx;
-                        y = (*m).ly;
-                        b = (*m).lb;
+                        x = (*m).report.lx;
+                        y = (*m).report.ly;
+                        b = (*m).report.lb;
                         (*c).tty.mouse_drag_status = false;
                         log_debug!("drag start at {x},{y}");
                     }
-                } else if MOUSE_WHEEL((*m).b) {
+                } else if MOUSE_WHEEL((*m).report.b) {
                     type_ = type_::Wheel;
-                    x = (*m).x;
-                    y = (*m).y;
-                    b = (*m).b;
+                    x = (*m).report.x;
+                    y = (*m).report.y;
+                    b = (*m).report.b;
                     log_debug!("wheel at {},{}", x, y);
-                } else if MOUSE_RELEASE((*m).b) {
+                } else if MOUSE_RELEASE((*m).report.b) {
                     type_ = type_::Up;
-                    x = (*m).x;
-                    y = (*m).y;
-                    b = (*m).lb;
-                    if (*m).sgr_type == b'm' as u32 {
-                        b = (*m).sgr_b;
+                    x = (*m).report.x;
+                    y = (*m).report.y;
+                    b = (*m).report.lb;
+                    if (*m).report.sgr_type == b'm' {
+                        b = (*m).report.sgr_b;
                     }
                     log_debug!("up at {},{}", x, y);
                 } else {
@@ -869,18 +869,18 @@ pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -
                         (*c).click_timer = None;
                         (*c).flags &= !client_flag::DOUBLECLICK;
                         type_ = type_::Second;
-                        x = (*m).x;
-                        y = (*m).y;
-                        b = (*m).b;
+                        x = (*m).report.x;
+                        y = (*m).report.y;
+                        b = (*m).report.b;
                         log_debug!("second-click at {},{}", x, y);
                         (*c).flags |= client_flag::TRIPLECLICK;
                     } else if (*c).flags.intersects(client_flag::TRIPLECLICK) {
                         (*c).click_timer = None;
                         (*c).flags &= !client_flag::TRIPLECLICK;
                         type_ = type_::Triple;
-                        x = (*m).x;
-                        y = (*m).y;
-                        b = (*m).b;
+                        x = (*m).report.x;
+                        y = (*m).report.y;
+                        b = (*m).report.b;
                         log_debug!("triple-click at {},{}", x, y);
                         break 'have_event;
                     }
@@ -888,9 +888,9 @@ pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -
                     // DOWN is the only remaining event type.
                     if type_ == type_::NoType {
                         type_ = type_::Down;
-                        x = (*m).x;
-                        y = (*m).y;
-                        b = (*m).b;
+                        x = (*m).report.x;
+                        y = (*m).report.y;
+                        b = (*m).report.b;
                         log_debug!("down at {},{}", x, y);
                         (*c).flags |= client_flag::DOUBLECLICK;
                     }
@@ -1049,7 +1049,7 @@ pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -
             // this click and start the timer for the next one.
             if matches!(type_, type_::Down | type_::Second | type_::Triple) {
                 if type_ != type_::Down
-                    && ((*m).b != (*c).click_button
+                    && ((*m).report.b != (*c).click_button
                         || where_ as i32 != (*c).click_where
                         || (*m).wp != (*c).click_wp)
                 {
@@ -1061,7 +1061,7 @@ pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -
 
                 if type_ != type_::Triple && KEYC_CLICK_TIMEOUT != 0 {
                     memcpy__(&raw mut (*c).click_event, m);
-                    (*c).click_button = (*m).b;
+                    (*c).click_button = (*m).report.b;
                     (*c).click_where = where_ as i32;
                     (*c).click_wp = (*m).wp;
 
@@ -1519,17 +1519,17 @@ unsafe fn server_client_handle_menu_key(c: *mut client, event: &key_event) -> bo
 
             let (mut ox, mut oy, mut sx, mut sy) = (0, 0, 0, 0);
             tty_window_offset(&raw mut (*c).tty, &mut ox, &mut oy, &mut sx, &mut sy);
-            m.x = m.x.wrapping_add(ox);
+            m.report.x = m.report.x.wrapping_add(ox);
             if m.statusat == 0 {
-                if m.y < m.statuslines {
-                    (m.x, m.y) = (u32::MAX, u32::MAX);
+                if m.report.y < m.statuslines {
+                    (m.report.x, m.report.y) = (u32::MAX, u32::MAX);
                 } else {
-                    m.y = m.y - m.statuslines + oy;
+                    m.report.y = m.report.y - m.statuslines + oy;
                 }
-            } else if m.statusat > 0 && m.y >= m.statusat as u32 {
-                (m.x, m.y) = (u32::MAX, u32::MAX);
+            } else if m.statusat > 0 && m.report.y >= m.statusat as u32 {
+                (m.report.x, m.report.y) = (u32::MAX, u32::MAX);
             } else {
-                m.y += oy;
+                m.report.y += oy;
             }
         }
 

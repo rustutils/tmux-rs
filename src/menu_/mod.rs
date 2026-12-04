@@ -383,7 +383,7 @@ pub fn menu_resize(w: &mut window) {
 pub unsafe fn menu_key(c: *mut client, md: *mut menu_data, event: *const key_event) -> i32 {
     unsafe {
         let m = &(*event).m;
-        let mouse = MenuMouse { x: m.x, y: m.y, b: m.b };
+        let mouse = MenuMouse { x: m.report.x, y: m.report.y, b: m.report.b };
         let n = match (*md).state.key((*event).key, mouse) {
             MenuAction::Stay => return 0,
             MenuAction::Redraw => {

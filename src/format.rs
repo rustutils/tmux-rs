@@ -841,10 +841,10 @@ pub unsafe fn format_cb_mouse_status_line(ft: &format_tree) -> format_table_type
             return format_table_type::None;
         }
 
-        let y = if ft.m.statusat == 0 && ft.m.y < ft.m.statuslines {
-            ft.m.y
-        } else if ft.m.statusat > 0 && ft.m.y >= ft.m.statusat as u32 {
-            ft.m.y - ft.m.statusat as u32
+        let y = if ft.m.statusat == 0 && ft.m.report.y < ft.m.statuslines {
+            ft.m.report.y
+        } else if ft.m.statusat > 0 && ft.m.report.y >= ft.m.statusat as u32 {
+            ft.m.report.y - ft.m.statusat as u32
         } else {
             return format_table_type::None;
         };
@@ -865,10 +865,10 @@ pub unsafe fn format_cb_mouse_status_range(ft: &format_tree) -> format_table_typ
 
         
         
-        let (x, y) = if ft.m.statusat == 0 && ft.m.y < ft.m.statuslines {
-            (ft.m.x, ft.m.y)
-        } else if ft.m.statusat > 0 && ft.m.y >= ft.m.statusat as u32 {
-            (ft.m.x, ft.m.y - ft.m.statusat as u32)
+        let (x, y) = if ft.m.statusat == 0 && ft.m.report.y < ft.m.statuslines {
+            (ft.m.report.x, ft.m.report.y)
+        } else if ft.m.statusat > 0 && ft.m.report.y >= ft.m.statusat as u32 {
+            (ft.m.report.x, ft.m.report.y - ft.m.statusat as u32)
         } else {
             return format_table_type::None;
         };
@@ -1381,11 +1381,11 @@ pub unsafe fn format_cb_mouse_x(ft: &format_tree) -> format_table_type {
             return format!("{x}").into();
         }
         if !ft.c_ptr().is_null() && (*ft.c_ptr()).tty.flags.intersects(tty_flags::TTY_STARTED) {
-            if ft.m.statusat == 0 && ft.m.y < ft.m.statuslines {
-                return format!("{}", ft.m.x).into();
+            if ft.m.statusat == 0 && ft.m.report.y < ft.m.statuslines {
+                return format!("{}", ft.m.report.x).into();
             }
-            if ft.m.statusat > 0 && ft.m.y >= ft.m.statusat as u32 {
-                return format!("{}", ft.m.x).into();
+            if ft.m.statusat > 0 && ft.m.report.y >= ft.m.statusat as u32 {
+                return format!("{}", ft.m.report.x).into();
             }
         }
         format_table_type::None
@@ -1407,11 +1407,11 @@ pub unsafe fn format_cb_mouse_y(ft: &format_tree) -> format_table_type {
             return format!("{y}").into();
         }
         if !ft.c_ptr().is_null() && (*ft.c_ptr()).tty.flags.intersects(tty_flags::TTY_STARTED) {
-            if ft.m.statusat == 0 && ft.m.y < ft.m.statuslines {
-                return format!("{}", ft.m.y).into();
+            if ft.m.statusat == 0 && ft.m.report.y < ft.m.statuslines {
+                return format!("{}", ft.m.report.y).into();
             }
-            if ft.m.statusat > 0 && ft.m.y >= ft.m.statusat as u32 {
-                return format!("{}", ft.m.y - ft.m.statusat as u32).into();
+            if ft.m.statusat > 0 && ft.m.report.y >= ft.m.statusat as u32 {
+                return format!("{}", ft.m.report.y - ft.m.statusat as u32).into();
             }
         }
         format_table_type::None

@@ -113,8 +113,8 @@ unsafe fn cmd_display_menu_get_position(
         // Create format with mouse position if any.
         let ft = format_create_from_target(item);
         if (*event).m.valid {
-            format_add!(ft, "popup_mouse_x", "{}", (*event).m.x);
-            format_add!(ft, "popup_mouse_y", "{}", (*event).m.y);
+            format_add!(ft, "popup_mouse_x", "{}", (*event).m.report.x);
+            format_add!(ft, "popup_mouse_y", "{}", (*event).m.report.y);
         }
 
         // If there are any status lines, add this window position and the
@@ -189,7 +189,7 @@ unsafe fn cmd_display_menu_get_position(
 
         // Position of popup relative to mouse.
         if (*event).m.valid {
-            n = (*event).m.x as c_long - w as c_long / 2;
+            n = (*event).m.report.x as c_long - w as c_long / 2;
             if n < 0 {
                 format_add!(ft, "popup_mouse_centre_x", "0");
             } else {
@@ -198,20 +198,20 @@ unsafe fn cmd_display_menu_get_position(
             // C subtracts in unsigned arithmetic, which wraps when the
             // mouse is nearer the top than half the menu, and the result
             // then counts as past the bottom.
-            n = i64::from((*event).m.y.wrapping_sub(h / 2));
+            n = i64::from((*event).m.report.y.wrapping_sub(h / 2));
             if n + h as c_long >= (*tty).state.sy as i64 {
                 format_add!(ft, "popup_mouse_centre_y", "{}", (*tty).state.sy - h,);
             } else {
                 format_add!(ft, "popup_mouse_centre_y", "{n}");
             }
-            n = (*event).m.y as c_long + h as c_long;
+            n = (*event).m.report.y as c_long + h as c_long;
             if n >= (*tty).state.sy as c_long {
                 format_add!(ft, "popup_mouse_top", "{}", (*tty).state.sy - 1,);
             } else {
                 format_add!(ft, "popup_mouse_top", "{n}");
             }
             // As above: wraps in C, and is printed as it is.
-            n = c_long::from((*event).m.y.wrapping_sub(h));
+            n = c_long::from((*event).m.report.y.wrapping_sub(h));
             if n < 0 {
                 format_add!(ft, "popup_mouse_bottom", "0");
             } else {
@@ -356,17 +356,17 @@ unsafe fn cmd_display_menu_get_menu_pos(
         let m = &(*event).m;
         let (mut mouse_x, mut mouse_y) = (0i64, 0i64);
         if m.valid {
-            mouse_x = i64::from(m.x) + ox;
+            mouse_x = i64::from(m.report.x) + ox;
             mouse_y = if m.statusat == 0 {
-                if m.y >= m.statuslines {
-                    i64::from(m.y - m.statuslines) + oy
+                if m.report.y >= m.statuslines {
+                    i64::from(m.report.y - m.statuslines) + oy
                 } else {
                     oy
                 }
-            } else if m.statusat > 0 && m.y >= m.statusat as u32 {
+            } else if m.statusat > 0 && m.report.y >= m.statusat as u32 {
                 oy + sy - 1
             } else {
-                i64::from(m.y) + oy
+                i64::from(m.report.y) + oy
             };
             format_add!(ft, "popup_mouse_x", "{mouse_x}");
             format_add!(ft, "popup_mouse_y", "{mouse_y}");
