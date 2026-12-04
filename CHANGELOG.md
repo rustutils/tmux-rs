@@ -210,6 +210,10 @@
 
 ### Fixed
 
+- A read-only client can no longer close a dead pane by pressing a key
+  when `remain-on-exit` is `key`, which also closed the window or the
+  session. This follows tmux after 3.8 (upstream 99e3c06d), 3.8 itself
+  still lets it.
 - A tree mode menu (choose-tree and the other tree modes) that could not
   open because its window had gone kept its memory and a reference on
   the mode.

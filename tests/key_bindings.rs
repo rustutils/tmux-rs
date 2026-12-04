@@ -714,3 +714,35 @@ fn list_keys_order_like_3_8() {
     let got = order(harness::server_bin().to_str().unwrap());
     assert_eq!(got, want);
 }
+
+/// A read-only client's key does not close a dead pane under
+/// remain-on-exit key (upstream 99e3c06d, after 3.8, which closes it).
+/// This build only: it follows master here, not 3.8.
+#[test]
+fn read_only_client_keeps_dead_pane() {
+    let bin = harness::cargo_bin();
+    let mut h = TmuxTestHarness::with_bin(&bin);
+    h.new_session()
+        .args(["-x", "80", "-y", "24", "sleep 1000"])
+        .run()
+        .assert_success();
+    h.wait_ready(Duration::from_secs(5));
+    h.cmd()
+        .args(["set", "-g", "remain-on-exit", "key"])
+        .run()
+        .assert_success();
+    h.cmd()
+        .args(["split-window", "-d", "true"])
+        .run()
+        .assert_success();
+    h.wait_for("#{P:#{pane_dead}}", |v| v == "01", Duration::from_secs(5));
+    h.cmd()
+        .args(["select-pane", "-t", ":.1"])
+        .run()
+        .assert_success();
+    let (mut client, _) = PtyClient::spawn_bin(&h, &bin, &["attach", "-r"], 80, 24, &[]);
+    h.wait_for("#{session_attached}", |v| v == "1", Duration::from_secs(5));
+    client.write(b"x");
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(h.query("#{window_panes}"), "2");
+}

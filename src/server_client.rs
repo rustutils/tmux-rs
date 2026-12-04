@@ -1073,10 +1073,12 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, mut ev: key_event
                     }
                 }
             } // forward_key:
-            if !paste && server_client_handle_dead_key(wp, key) {
+            // A read-only client's key goes nowhere, not even to a dead
+            // pane it would close (upstream 99e3c06d, after 3.8).
+            if (*c).flags.intersects(client_flag::READONLY) {
                 break 'out;
             }
-            if (*c).flags.intersects(client_flag::READONLY) {
+            if !paste && server_client_handle_dead_key(wp, key) {
                 break 'out;
             }
             if paste {
