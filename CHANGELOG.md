@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-04)
+
+This release brings menus, popups, the keys and answers a terminal sends, and
+the way a window is drawn closer to tmux 3.8, along with the new options and
+targets of 3.8. Typed input reaches a pane more than twice as fast. Among the
+fixes are several crashes of the server.
 
 ### Compatibility with tmux 3.8
 
