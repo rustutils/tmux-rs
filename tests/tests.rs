@@ -47,5 +47,6 @@ mod terminal_keys;
 mod timers;
 mod utf8;
 mod wait_for;
+mod waiting;
 mod window;
 mod window_management;
