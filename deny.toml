@@ -1,0 +1,37 @@
+# Checked in CI with `cargo deny check`: advisories, licenses and sources
+# of the dependencies. None of the crates is published (the tmux-rs name
+# on crates.io is another project's), so the internal path dependencies
+# are fine without versions.
+
+[graph]
+all-features = true
+
+[advisories]
+# Unmaintained crates fail the check only when we depend on them directly.
+# For the others we would have to wait for a release of the crate between.
+unmaintained = "workspace"
+yanked = "deny"
+
+[licenses]
+# Licenses that are compatible with shipping the binary under ISC.
+allow = [
+    "Apache-2.0",
+    "MIT",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.9
+
+[licenses.private]
+# Our own crates are not published, and their license is the workspace's.
+ignore = true
+
+[bans]
+# Duplicates only cost build time, and most come from crates between.
+multiple-versions = "warn"
+wildcards = "deny"
+# Internal crates depend on each other by path, through the workspace.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

@@ -46,6 +46,11 @@ variables:
   # installed binaries, which is keyed on this file.
   CARGO_DEB_VERSION: "3.8.0"
   CARGO_GENERATE_RPM_VERSION: "0.21.1"
+  # cargo-deny's release, with the checksums of its musl archives as the
+  # release publishes them.
+  CARGO_DENY_VERSION: "0.22.1"
+  CARGO_DENY_SHA256_X86_64: "13f7e825e9cb811c2f8de63f29b0f45851dfb53004029f0f2501af524728364d"
+  CARGO_DENY_SHA256_AARCH64: "0bac0838a1653ce693e4602b8634d15ca179edd2198e438af9c35ab1c551d509"
 
 .fedora:
   cache:
@@ -103,6 +108,25 @@ check:
     - rustup component add clippy
     - *hand-over
     - as_tester "just check"
+
+# Advisories, licenses and sources of the dependencies, per deny.toml. It
+# needs only cargo, for the metadata, so it skips the toolchain setup.
+deny:
+  stage: check
+  cache:
+    key: $CI_JOB_NAME_SLUG
+    paths:
+      - .cargo/registry/index
+      - .cargo/registry/cache
+  script:
+    - dnf install -y --setopt=install_weak_deps=False cargo git tar gzip
+    - arch=$(uname -m)
+    - sha=$(test "$arch" = aarch64 && echo "$CARGO_DENY_SHA256_AARCH64" || echo "$CARGO_DENY_SHA256_X86_64")
+    - name=cargo-deny-$CARGO_DENY_VERSION-$arch-unknown-linux-musl
+    - curl -sSfLO "https://github.com/EmbarkStudios/cargo-deny/releases/download/$CARGO_DENY_VERSION/$name.tar.gz"
+    - echo "$sha  $name.tar.gz" | sha256sum -c
+    - tar xzf "$name.tar.gz" -C /usr/local/bin --strip-components=1 "$name/cargo-deny"
+    - cargo deny --locked check
 
 # Unit and integration tests of every crate, with the Rust binaries on both
 # sides. The parity tests compare with the packaged tmux 3.8.
