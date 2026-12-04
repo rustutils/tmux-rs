@@ -171,6 +171,9 @@
 - The `backspace` option is sent as in tmux 3.8: `C-h` sends `^H` (it
   sent DEL), and with modifiers (`C-BSpace`) the option's key takes them
   (nothing was sent).
+- A `backspace` option that is not one byte (`DC`, `Left`, a Unicode
+  character) sends that key, so `set -s backspace DC` sends what Delete
+  sends. tmux 3.8 sends one meaningless byte.
 - User keys go up to `User1000`, as in tmux 3.8. `list-keys` lists
   `User1000` under its own name, where tmux 3.8 cuts it to `User100`.
 

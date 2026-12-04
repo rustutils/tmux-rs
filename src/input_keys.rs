@@ -393,6 +393,26 @@ pub unsafe fn input_key_mode1(bev: *mut evbuffer, key: key_code) -> i32 {
     -1
 }
 
+/// The one byte a pane gets for backspace without modifiers, from the
+/// key in the backspace option: an ASCII key as it is, a Ctrl form as its
+/// C0 byte (C-? is DEL). None for any other key, which goes on as a key.
+fn backspace_byte(newkey: key_code) -> Option<u8> {
+    let modifiers = newkey & KEYC_MASK_MODIFIERS;
+    let base = newkey & KEYC_MASK_KEY;
+    if modifiers == 0 && newkey & !KEYC_MASK_KEY == 0 && base < 0x80 {
+        return Some(base as u8);
+    }
+    if modifiers == KEYC_CTRL {
+        return match base {
+            0x3f => Some(0x7f),
+            0x40..=0x5f => Some((base - 0x40) as u8),
+            0x61..=0x7a => Some((base - 0x60) as u8),
+            _ => None,
+        };
+    }
+    None
+}
+
 /// Translate a key code into an output key sequence.
 pub unsafe fn input_key(s: *mut screen, bev: *mut evbuffer, mut key: key_code) -> i32 {
     let __func__ = c!("input_key");
@@ -413,30 +433,19 @@ pub unsafe fn input_key(s: *mut screen, bev: *mut evbuffer, mut key: key_code) -
         }
 
         // Is this backspace?
-        // Backspace without modifiers is one byte, the backspace option
-        // as it is or its Ctrl form as a C0 byte (C-? is DEL). With
-        // modifiers, the option's key takes them and goes on as a key.
+        // Backspace without modifiers is one byte when the backspace
+        // option is one: an ASCII key as it is, or a Ctrl form with a C0
+        // byte (C-? is DEL). Any other key goes on as that key, so DC
+        // sends what the Delete key sends. 3.8 writes the low byte of its
+        // key code for those, or nothing (ENG-353), a deliberate
+        // difference. With modifiers, the option's key takes them and
+        // goes on as a key, as in 3.8.
         if (key & KEYC_MASK_KEY) == keyc::KEYC_BSPACE as u64 {
-            let mut newkey = options_get_number_id(GLOBAL_OPTIONS, option_id!("backspace")) as key_code;
-            if key & KEYC_MASK_MODIFIERS == 0 {
-                // 255 is "nothing to write", as in 3.8 (a key of 255 or
-                // with other modifiers writes nothing).
-                let mut byte: u8 = 255;
-                if newkey & KEYC_MASK_MODIFIERS == 0 {
-                    byte = newkey as u8;
-                } else if newkey & KEYC_MASK_MODIFIERS == KEYC_CTRL {
-                    newkey &= KEYC_MASK_KEY;
-                    if newkey == u64::from(b'?') {
-                        byte = 0x7f;
-                    } else if (u64::from(b'@')..=u64::from(b'_')).contains(&newkey) {
-                        byte = (newkey - 0x40) as u8;
-                    } else if (u64::from(b'a')..=u64::from(b'z')).contains(&newkey) {
-                        byte = (newkey - 0x60) as u8;
-                    }
-                }
-                if byte != 255 {
-                    input_key_write(__func__, bev, (&raw const byte).cast(), 1);
-                }
+            let newkey = options_get_number_id(GLOBAL_OPTIONS, option_id!("backspace")) as key_code;
+            if key & KEYC_MASK_MODIFIERS == 0
+                && let Some(byte) = backspace_byte(newkey)
+            {
+                input_key_write(__func__, bev, (&raw const byte).cast(), 1);
                 return 0;
             }
             key = newkey | (key & (KEYC_MASK_MODIFIERS | KEYC_MASK_FLAGS));
@@ -689,6 +698,20 @@ mod tests {
             };
             input_key_get_mouse(&raw mut s, &raw mut m, x, y)
         }
+    }
+
+    #[test]
+    fn backspace_byte_is_one_byte_only_for_one_byte_keys() {
+        assert_eq!(backspace_byte(u64::from(b'a')), Some(b'a'));
+        assert_eq!(backspace_byte(0x7f), Some(0x7f));
+        assert_eq!(backspace_byte(u64::from(b'?') | KEYC_CTRL), Some(0x7f));
+        assert_eq!(backspace_byte(u64::from(b'h') | KEYC_CTRL), Some(0x08));
+        assert_eq!(backspace_byte(u64::from(b'H') | KEYC_CTRL), Some(0x08));
+        // Special keys, Unicode and other modified keys go on as keys.
+        assert_eq!(backspace_byte(keyc::KEYC_DC as u64), None);
+        assert_eq!(backspace_byte(0xe9), None);
+        assert_eq!(backspace_byte(u64::from(b'1') | KEYC_CTRL), None);
+        assert_eq!(backspace_byte(u64::from(b'a') | KEYC_META), None);
     }
 
     #[test]
