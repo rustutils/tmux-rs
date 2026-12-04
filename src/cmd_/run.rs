@@ -30,13 +30,14 @@ use crate::arguments::CommandsState;
 use crate::cmd_::context::{
     AclChange, ClientInfo, CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdFlow, CmdHost,
     CmdResult, EnvironChange, FileError, FileThen, FormatScope, FormatValue,
-    ListedBinding, PaneInfo, QuietError, SessionInfo,
+    GlobFailed, ListedBinding, PaneInfo, QuietError, SessionInfo,
 };
 use crate::cmd_::wait::{
-    DelayThen, JobDone, JobSpec, JobThen, PreparedCommands, PromptAnswer, PromptReply,
+    DelayThen, JobDone, JobSpec, JobThen, ParsedCommands, PreparedCommands, PromptAnswer, PromptReply,
     PromptSpec, PromptThen, WaitOn,
 };
-use crate::libc::{O_APPEND, O_TRUNC, getgrgid, getgrnam, getpwnam, getpwuid, getuid, strerror};
+use crate::libc::{
+    EINVAL, ENOENT, ENOMEM, GLOB_NOMATCH, GLOB_NOSPACE, O_APPEND, O_TRUNC, glob_paths, getgrgid, getgrnam, getpwnam, getpwuid, getuid, strerror};
 use crate::links::Winlink;
 use crate::options_::{option_id, options_get_number_id};
 use crate::server_acl::{
@@ -145,7 +146,11 @@ unsafe fn cmd_with_ctx<R>(place: &mut Place, f: impl FnOnce(&mut CmdCtx<'_>) -> 
         // host runs (format expansion, sorting) does not touch the
         // command being fired, so nothing changes them meanwhile.
         let (result, effects) = {
-            let mut ctx = CmdCtx::new(CmdArgs::new(&*args), parts, Box::new(ItemHost { item, client }));
+            let mut ctx = CmdCtx::new(CmdArgs::new(&*args), parts, Box::new(ItemHost {
+                item,
+                client,
+                after: place.after,
+            }));
             let result = f(&mut ctx);
             (result, ctx.take_effects())
         };
@@ -194,6 +199,7 @@ unsafe fn cmd_ctx_parts(item: *mut cmdq_item) -> CmdCtxParts {
             }),
             now: now(),
             buffer_limit: buffer_limit(),
+            parse_flags: (*(*item).cmd).parse_flags,
         }
     }
 }
@@ -217,6 +223,7 @@ unsafe fn cmd_detached_parts(client: Option<ClientId>) -> CmdCtxParts {
             target_session: None,
             now: now(),
             buffer_limit: buffer_limit(),
+            parse_flags: cmd_parse_input_flags::empty(),
         }
     }
 }
@@ -228,6 +235,10 @@ unsafe fn cmd_detached_parts(client: Option<ClientId>) -> CmdCtxParts {
 struct ItemHost {
     item: *mut cmdq_item,
     client: *mut client,
+    /// The queue cursor (`Place::after`): where a configuration file's
+    /// commands go, and the item they are parsed for, as C's after
+    /// pointer.
+    after: Option<ItemId>,
 }
 
 impl ItemHost {
@@ -488,6 +499,45 @@ impl CmdHost for ItemHost {
         }
     }
 
+    fn glob(&mut self, pattern: &[u8]) -> Result<Vec<Vec<u8>>, GlobFailed> {
+        glob_paths(pattern).map_err(|result| {
+            let errno = match result {
+                GLOB_NOMATCH => ENOENT,
+                GLOB_NOSPACE => ENOMEM,
+                _ => EINVAL,
+            };
+            GlobFailed {
+                no_match: result == GLOB_NOMATCH,
+                // SAFETY: strerror of a known errno is a static string.
+                message: unsafe { strerror(errno) }.to_string(),
+            }
+        })
+    }
+
+    fn source_depth(&mut self, client: Option<ClientId>) -> u32 {
+        // SAFETY: the registry holds valid clients while a command runs.
+        unsafe { source_file_depth(client) }
+    }
+
+    fn config_loaded(&mut self) -> bool {
+        CFG_FINISHED.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    fn parse_config(
+        &mut self,
+        data: &[u8],
+        path: &str,
+        flags: cmd_parse_input_flags,
+    ) -> Result<Option<ParsedCommands>, String> {
+        // SAFETY: the item and client are valid while the command runs,
+        // and the cursor is a live item or gone.
+        unsafe {
+            let after = if self.item.is_null() { null_mut() } else { waiter_item(self.after) };
+            let list = cfg_parse_buffer(data, path, self.client, after, flags)?;
+            Ok(list.map(ParsedCommands::from_list))
+        }
+    }
+
     fn cwd(&mut self, client: Option<ClientId>, session: Option<SessionId>) -> Vec<u8> {
         // SAFETY: the registries hold valid clients and sessions while a
         // command runs.
@@ -580,6 +630,32 @@ unsafe fn cmd_apply_effects(item: *mut cmdq_item, place: &mut Place, effects: Ve
                 }
                 CmdEffect::ShowInPane { pane, text } => cmd_show_in_pane(item, place.client, pane, &text),
                 CmdEffect::Continue(id) => cmdq_continue(id),
+                CmdEffect::Error(text) => {
+                    if !item.is_null() {
+                        cmdq_error!(item, "{text}");
+                    }
+                }
+                CmdEffect::ConfigCause(text) => cfg_add_cause!("{text}"),
+                CmdEffect::QueueConfig { commands, path } => {
+                    let Some(list) = commands.list() else {
+                        continue;
+                    };
+                    let after = waiter_item(place.after);
+                    if item.is_null() || after.is_null() {
+                        continue;
+                    }
+                    let last = cfg_queue(list, &path, after, cmdq_get_target(item));
+                    if !last.is_null() {
+                        place.after = Some((*last).id);
+                    }
+                }
+                CmdEffect::EnterSource(client) => source_file_enter(client),
+                CmdEffect::SourceFileDone(client) => {
+                    let after = waiter_item(place.after);
+                    if !after.is_null() {
+                        cmdq_insert_after(after, source_file_done_item(client));
+                    }
+                }
                 CmdEffect::RemoveSink(sink) => events_remove_sink(sink),
             }
         }

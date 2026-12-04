@@ -11,35 +11,28 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::libc::{EINVAL, ENOENT, ENOMEM, GLOB_NOMATCH, GLOB_NOSPACE, glob, glob_t, globfree};
-use crate::*;
+//! source-file: read files and run the commands in them. Converted to run
+//! in a [`CmdCtx`].
+//!
+//! Each path is a glob pattern, relative to the client's working
+//! directory (with -F a format first), or "-" for the client's standard
+//! input. The files are read one after the other through the client.
+//! Each file's commands are parsed with the command's target and queued
+//! after those of the file before, so they run in order before anything
+//! queued after source-file. Parse errors are collected as the
+//! configuration's causes and printed by an item queued after the last
+//! file's commands, which also lowers the nesting depth again. While the
+//! configuration loads that item is not queued, so the depth stays raised
+//! and the causes are printed with the configuration's (as 3.8).
 
-/// How deep source-file commands may nest, for a client or for the
-/// commands without one.
-const CMD_SOURCE_FILE_DEPTH_LIMIT: u32 = 50;
+#![forbid(unsafe_code)]
 
-thread_local! {
-    /// How deep the source-file commands without a client are nested.
-    static CMD_SOURCE_FILE_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-}
-
-/// Raises the nesting depth of a source-file command's client (or of the
-/// commands without one), or returns false when it is at the limit.
-fn cmd_source_file_enter(c: Option<&mut client>) -> bool {
-    let depth = match &c {
-        None => CMD_SOURCE_FILE_DEPTH.get(),
-        Some(c) => c.source_file_depth,
-    };
-    if depth >= CMD_SOURCE_FILE_DEPTH_LIMIT {
-        return false;
-    }
-    match c {
-        None => CMD_SOURCE_FILE_DEPTH.set(depth + 1),
-        Some(c) => c.source_file_depth = depth + 1,
-    }
-    log_debug!("cmd_source_file_exec: depth now {}", depth + 1);
-    true
-}
+use crate::cfg_::SOURCE_FILE_DEPTH_LIMIT;
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FileDone, QuietError};
+use crate::{
+    ClientId, CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type,
+    cmd_flag, cmd_parse_input_flags,
+};
 
 pub static CMD_SOURCE_FILE_ENTRY: cmd_entry = cmd_entry {
     name: "source-file",
@@ -55,272 +48,335 @@ pub static CMD_SOURCE_FILE_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_source_file_exec),
+    exec: CmdExec::Ctx(cmd_source_file_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
-pub struct cmd_source_file_data {
-    /// The waiting item, continued when every file is read.
-    pub item: Option<ItemId>,
+/// source-file's errors.
+#[derive(Debug, thiserror::Error)]
+pub enum SourceFileError {
+    /// The client (or the commands without one) is already
+    /// `SOURCE_FILE_DEPTH_LIMIT` files deep.
+    #[error("too many nested files")]
+    TooManyNested,
+}
+
+/// What a source-file command carries from one file to the next.
+struct Sourcing {
     /// The client whose depth the command raised, None for the commands
     /// without one.
-    pub client: Option<ClientId>,
-    pub flags: cmd_parse_input_flags,
-
-    /// The item the next file's commands go after: the waiting item, then
-    /// the last command of the file before.
-    pub after: Option<ItemId>,
-    pub retval: cmd_retval,
-
-    pub current: u32,
-    pub files: *mut *mut u8,
-    pub nfiles: u32,
+    client: Option<ClientId>,
+    flags: cmd_parse_input_flags,
+    /// The files to read, in order.
+    files: Vec<Vec<u8>>,
+    /// The file being read.
+    current: usize,
+    /// Whether a pattern or a file failed.
+    failed: bool,
 }
 
-/// Runs after the commands of every file: lowers the depth the command
-/// raised and prints the configuration's errors. `data` is the boxed
-/// client ID from `cmd_source_file_complete`.
-unsafe fn cmd_source_file_complete_cb(item: *mut cmdq_item, data: *mut c_void) -> cmd_retval {
-    unsafe {
-        let client = *Box::from_raw(data.cast::<Option<ClientId>>());
-        match client {
-            None => {
-                CMD_SOURCE_FILE_DEPTH.set(CMD_SOURCE_FILE_DEPTH.get().saturating_sub(1));
-                log_debug!("cmd_source_file_complete_cb: depth now {}", CMD_SOURCE_FILE_DEPTH.get());
-            }
-            Some(id) => {
-                // A client that is gone has no depth to lower.
-                if let Some(c) = client_from_id(id) {
-                    (*c).source_file_depth = (*c).source_file_depth.saturating_sub(1);
-                    log_debug!("cmd_source_file_complete_cb: depth now {}", (*c).source_file_depth);
+/// Escapes what glob would take as special in a directory name: every
+/// ASCII byte that is not a letter, a digit or '/'.
+fn quote_for_glob(path: &[u8]) -> Vec<u8> {
+    let mut quoted = Vec::with_capacity(2 * path.len());
+    for &c in path {
+        if c < 128 && !c.is_ascii_alphanumeric() && c != b'/' {
+            quoted.push(b'\\');
+        }
+        quoted.push(c);
+    }
+    quoted
+}
+
+fn cmd_source_file_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    let client = ctx.client();
+    let client_id = client.map(|c| c.id);
+
+    if ctx.host().source_depth(client_id) >= SOURCE_FILE_DEPTH_LIMIT {
+        return Err(SourceFileError::TooManyNested.into());
+    }
+    ctx.enter_source(client_id);
+
+    let mut flags = cmd_parse_input_flags::empty();
+    if args.has('q') {
+        flags |= cmd_parse_input_flags::CMD_PARSE_QUIET;
+    }
+    if args.has('n') {
+        flags |= cmd_parse_input_flags::CMD_PARSE_PARSEONLY;
+    }
+    // Verbose reaches the files a verbose file sources, but not for a
+    // control client.
+    if !client.is_some_and(|c| c.control)
+        && (args.has('v') || ctx.parse_flags().intersects(cmd_parse_input_flags::CMD_PARSE_VERBOSE))
+    {
+        flags |= cmd_parse_input_flags::CMD_PARSE_VERBOSE;
+    }
+
+    let cwd = quote_for_glob(&ctx.host().cwd(client_id, None));
+    let mut files = Vec::new();
+    let mut failed = false;
+    for i in 0..args.count() {
+        let mut path = args.string(i).unwrap_or_default().to_vec();
+        if args.has('F') {
+            path = ctx.expand_target(&path);
+        }
+        if path == b"-" {
+            files.push(path);
+            continue;
+        }
+
+        let pattern = if path.starts_with(b"/") {
+            path.clone()
+        } else {
+            [&cwd[..], b"/", &path[..]].concat()
+        };
+        match ctx.host().glob(&pattern) {
+            Ok(paths) => files.extend(paths),
+            Err(error) => {
+                if !error.no_match || !flags.intersects(cmd_parse_input_flags::CMD_PARSE_QUIET) {
+                    ctx.error(format!("{}: {}", error.message, String::from_utf8_lossy(&path)));
+                    failed = true;
                 }
             }
         }
-        cfg_print_causes(item);
-        cmd_retval::CMD_RETURN_NORMAL
+    }
+
+    let state = Sourcing {
+        client: client_id,
+        flags,
+        files,
+        current: 0,
+        failed,
+    };
+    if state.files.is_empty() {
+        complete(ctx, &state);
+        if state.failed {
+            return Err(QuietError.into());
+        }
+        return Ok(CmdFlow::Done);
+    }
+    Ok(read_current(state))
+}
+
+/// Reads the current file.
+fn read_current(state: Sourcing) -> CmdFlow {
+    CmdFlow::ReadFile {
+        path: state.files[state.current].clone(),
+        then: Box::new(move |ctx, done| file_done(ctx, state, done)),
     }
 }
 
-/// Queues the callback that ends the command after the last file's
-/// commands. While the configuration loads it frees the data without
-/// the callback, so the depth stays raised, as in 3.8 (a configuration
-/// that sources more than 50 files fails from the 51st on there).
-unsafe fn cmd_source_file_complete(c: *mut client, cdata: *mut cmd_source_file_data) {
-    unsafe {
-        if CFG_FINISHED.load(atomic::Ordering::Acquire) {
-            if (*cdata).retval == cmd_retval::CMD_RETURN_ERROR
-                && !c.is_null()
-                && client_get_session(c).is_null()
-            {
-                (*c).retval = 1;
-            }
-            let after = waiter_item((*cdata).after);
-            if !after.is_null() {
-                let client = Box::into_raw(Box::new((*cdata).client));
-                let new_item = cmdq_get_callback!(cmd_source_file_complete_cb, client.cast());
-                cmdq_insert_after(after, new_item);
-            }
-        }
-
-        for i in 0..(*cdata).nfiles {
-            free_(*(*cdata).files.add(i as usize));
-        }
-        free_((*cdata).files);
-        free_(cdata);
-    }
-}
-
-unsafe fn cmd_source_file_done(
-    c: *mut client,
-    path: *mut u8,
-    error: i32,
-    closed: i32,
-    buffer: *mut evbuffer,
-    data: *mut c_void,
-) {
-    unsafe {
-        let cdata = data as *mut cmd_source_file_data;
-        let item = waiter_item((*cdata).item);
-        if item.is_null() {
-            return;
-        }
-        let bdata = EVBUFFER_DATA(buffer);
-        let bsize = EVBUFFER_LENGTH(buffer);
-        let mut new_item: *mut cmdq_item = null_mut();
-        let target = cmdq_get_target(item);
-
-        if closed == 0 {
-            return;
-        }
-
-        if error != 0 {
-            cmdq_error!(item, "{}: {}", strerror(error), _s(path));
-        } else if bsize != 0 {
-            if load_cfg_from_buffer(
-                std::slice::from_raw_parts(bdata, bsize),
-                cstr_to_str(path),
-                c,
-                waiter_item((*cdata).after),
-                target,
-                (*cdata).flags,
-                &raw mut new_item,
-            ) < 0
-            {
-                (*cdata).retval = cmd_retval::CMD_RETURN_ERROR;
-            } else if !new_item.is_null() {
-                (*cdata).after = Some((*new_item).id);
-            }
-        }
-
-        (*cdata).current += 1;
-        let n = (*cdata).current;
-        if n < (*cdata).nfiles {
-            file_read(
-                c,
-                *(*cdata).files.add(n as usize),
-                Some(cmd_source_file_done),
-                cdata.cast(),
-            );
-        } else {
-            cmd_source_file_complete(c, cdata);
-            cmdq_continue((*item).id);
-        }
-    }
-}
-
-unsafe fn cmd_source_file_add(cdata: *mut cmd_source_file_data, path: *const u8) {
-    unsafe {
-        log_debug!("cmd_source_file_add: {}", _s(path));
-        (*cdata).files = xreallocarray_((*cdata).files, ((*cdata).nfiles + 1) as usize).as_ptr();
-        *(*cdata).files.add((*cdata).nfiles as usize) = xstrdup(path).as_ptr();
-        (*cdata).nfiles += 1;
-    }
-}
-
-unsafe fn cmd_source_file_quote_for_glob(path: *const u8) -> *mut u8 {
-    unsafe {
-        let quoted: *mut u8 = xmalloc(2 * strlen(path) + 1).as_ptr().cast();
-        let mut q = quoted;
-        let mut p = path;
-
-        let mut c;
-        while {
-            c = *p;
-            c != b'\0'
-        } {
-            if c < 128 && libc::isalnum(c.into()) == 0 && c != b'/' {
-                q.write(b'\\');
-                q = q.add(1);
-            }
-            q.write(c);
-            q = q.add(1);
-            p = p.add(1);
-        }
-        q.write(b'\0');
-        quoted
-    }
-}
-
-unsafe fn cmd_source_file_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    let __func__ = "cmd_source_file_exec";
-
-    unsafe {
-        let args = cmd_get_args(self_);
-        let c = cmdq_get_client(item);
-        let mut retval = cmd_retval::CMD_RETURN_NORMAL;
-        let mut pattern: *mut u8;
-        let mut expanded: *mut u8 = null_mut();
-        let mut g = MaybeUninit::<glob_t>::uninit();
-        let mut result;
-
-        if !cmd_source_file_enter(c.as_mut()) {
-            cmdq_error!(item, "too many nested files");
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
-
-        let cdata = xcalloc_::<cmd_source_file_data>(1).as_ptr();
-        (*cdata).item = Some((*item).id);
-        (*cdata).client = client_to_id(c);
-
-        if args_has(args, 'q') {
-            (*cdata).flags |= cmd_parse_input_flags::CMD_PARSE_QUIET;
-        }
-        if args_has(args, 'n') {
-            (*cdata).flags |= cmd_parse_input_flags::CMD_PARSE_PARSEONLY;
-        }
-        // Verbose reaches the files a verbose file sources, but not for a
-        // control client.
-        if (c.is_null() || !(*c).flags.intersects(client_flag::CONTROL))
-            && (args_has(args, 'v')
-                || (*self_).parse_flags.intersects(cmd_parse_input_flags::CMD_PARSE_VERBOSE))
-        {
-            (*cdata).flags |= cmd_parse_input_flags::CMD_PARSE_VERBOSE;
-        }
-
-        let cwd_path = server_client_get_cwd(c, null_mut());
-        let cwd_c = std::ffi::CString::new(cwd_path.to_string_lossy().as_bytes()).unwrap_or_default();
-        let cwd = cmd_source_file_quote_for_glob(cwd_c.as_ptr().cast());
-
-        for i in 0..args_count(args) {
-            let mut path = args_string(args, i);
-            if args_has(args, 'F') {
-                free_(expanded);
-                expanded = format_single_from_target(item, path);
-                path = expanded;
-            }
-            if streq_(path, "-") {
-                cmd_source_file_add(cdata, c!("-"));
-                continue;
-            }
-
-            if *path == b'/' {
-                pattern = xstrdup(path).as_ptr();
-            } else {
-                pattern = format_nul!("{}/{}", _s(cwd), _s(path));
-            }
-            log_debug!("{}: {}", __func__, _s(pattern));
-
-            result = glob(pattern, 0, None, g.as_mut_ptr());
-            if result != 0 {
-                if result != GLOB_NOMATCH
-                    || !(*cdata)
-                        .flags
-                        .intersects(cmd_parse_input_flags::CMD_PARSE_QUIET)
-                {
-                    let error = if result == GLOB_NOMATCH {
-                        strerror(ENOENT)
-                    } else if result == GLOB_NOSPACE {
-                        strerror(ENOMEM)
-                    } else {
-                        strerror(EINVAL)
-                    };
-                    cmdq_error!(item, "{}: {}", error, _s(path));
-                    retval = cmd_retval::CMD_RETURN_ERROR;
+/// A file has been read: parses and queues its commands, then reads the
+/// next file or ends the command.
+fn file_done(ctx: &mut CmdCtx<'_>, mut state: Sourcing, done: FileDone) -> CmdResult {
+    match done {
+        // As 3.8, a file that cannot be read is an error message but does
+        // not fail the command.
+        Err(error) => ctx.error(error.to_string()),
+        Ok(data) if data.is_empty() => {}
+        Ok(data) => {
+            let path = String::from_utf8_lossy(&state.files[state.current]).into_owned();
+            match ctx.host().parse_config(&data, &path, state.flags) {
+                Err(error) => {
+                    ctx.config_cause(error);
+                    state.failed = true;
                 }
-                globfree(g.as_mut_ptr());
-                free_(pattern);
-                continue;
+                Ok(None) => {}
+                Ok(Some(commands)) => ctx.queue_config(commands, path),
             }
-            free_(pattern);
-
-            for j in 0..(*g.as_ptr()).gl_pathc {
-                cmd_source_file_add(cdata, *(*g.as_ptr()).gl_pathv.add(j).cast());
-            }
-            globfree(g.as_mut_ptr());
         }
-        free_(expanded);
+    }
 
-        (*cdata).after = Some((*item).id);
-        (*cdata).retval = retval;
+    state.current += 1;
+    if state.current < state.files.len() {
+        return Ok(read_current(state));
+    }
+    complete(ctx, &state);
+    Ok(CmdFlow::Done)
+}
 
-        if (*cdata).nfiles != 0 {
-            file_read(c, *(*cdata).files, Some(cmd_source_file_done), cdata as _);
-            retval = cmd_retval::CMD_RETURN_WAIT;
-        } else {
-            cmd_source_file_complete(c, cdata);
+/// Ends the command once the configuration has loaded: a failure is the
+/// exit status of a client without a session, and the item that prints
+/// the causes and lowers the depth goes after the last file's commands.
+fn complete(ctx: &mut CmdCtx<'_>, state: &Sourcing) {
+    if !ctx.host().config_loaded() {
+        return;
+    }
+    if state.failed {
+        ctx.set_client_retval(1);
+    }
+    ctx.source_file_done(state.client);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::cmd_::context::{ClientInfo, CmdCtxParts, CmdEffect, FileError};
+
+    fn host() -> TestHost {
+        TestHost {
+            plain: true,
+            cwd: b"/home/a b".to_vec(),
+            config_loaded: true,
+            globs: vec![
+                (b"/home/a\\ b/x.conf".to_vec(), vec![b"/home/a b/x.conf".to_vec()]),
+                (b"/etc/*.conf".to_vec(), vec![b"/etc/1.conf".to_vec(), b"/etc/2.conf".to_vec()]),
+            ],
+            ..TestHost::default()
         }
+    }
 
-        free_(cwd);
-        retval
+    fn with_client(control: bool) -> CmdCtxParts {
+        let mut p = parts();
+        p.client = Some(ClientInfo {
+            id: ClientId(1),
+            attached: false,
+            control,
+        });
+        p
+    }
+
+    /// Describes effects as text, for comparing.
+    fn describe(effects: &[CmdEffect]) -> Vec<String> {
+        effects
+            .iter()
+            .map(|e| match e {
+                CmdEffect::Error(text) => format!("error {text}"),
+                CmdEffect::ConfigCause(text) => format!("cause {text}"),
+                CmdEffect::QueueConfig { commands, path } => {
+                    format!("queue {path}: {}", String::from_utf8_lossy(commands.text()))
+                }
+                CmdEffect::EnterSource(c) => format!("enter {c:?}"),
+                CmdEffect::SourceFileDone(c) => format!("done {c:?}"),
+                CmdEffect::ClientRetval(r) => format!("retval {r}"),
+                _ => "other".to_string(),
+            })
+            .collect()
+    }
+
+    /// Runs source-file with `flags` and `paths`, then answers each file
+    /// read from `reads` in turn. Returns the effects and the last result.
+    fn run(
+        flags: &[(char, Option<&str>)],
+        paths: &[&str],
+        parts: CmdCtxParts,
+        host: TestHost,
+        reads: Vec<FileDone>,
+    ) -> (Vec<String>, Vec<Vec<u8>>, CmdResult) {
+        let a = args(flags, paths);
+        let mut ctx = ctx_with(&a, parts, host);
+        let mut result = cmd_source_file_exec(&mut ctx);
+        let mut read = Vec::new();
+        let mut reads = reads.into_iter();
+        while let Ok(CmdFlow::ReadFile { path, then }) = result {
+            read.push(path);
+            let done = reads.next().expect("an answer for each read");
+            result = then(&mut ctx, done);
+        }
+        (describe(&ctx.take_effects()), read, result)
+    }
+
+    #[test]
+    fn quotes_for_glob() {
+        assert_eq!(quote_for_glob(b"/a b/c-d/\xc3\xa9"), b"/a\\ b/c\\-d/\xc3\xa9");
+    }
+
+    #[test]
+    fn reads_files_in_order_and_queues_them() {
+        let (effects, read, result) = run(
+            &[],
+            &["x.conf", "/etc/*.conf"],
+            with_client(false),
+            host(),
+            vec![Ok(b"set @a 1".to_vec()), Ok(Vec::new()), Ok(b"set @b 2".to_vec())],
+        );
+        assert_eq!(read, [&b"/home/a b/x.conf"[..], b"/etc/1.conf", b"/etc/2.conf"]);
+        assert_eq!(
+            effects,
+            [
+                "enter Some(ClientId(1))",
+                "queue /home/a b/x.conf: set @a 1",
+                "queue /etc/2.conf: set @b 2",
+                "done Some(ClientId(1))",
+            ]
+        );
+        assert!(matches!(result, Ok(CmdFlow::Done)));
+    }
+
+    #[test]
+    fn errors() {
+        // A pattern that matches nothing, quiet or not.
+        let (effects, read, result) = run(&[], &["none"], parts(), host(), Vec::new());
+        assert!(read.is_empty());
+        assert_eq!(
+            effects,
+            ["enter None", "error No such file or directory: none", "retval 1", "done None"]
+        );
+        assert!(result.err().unwrap().is::<QuietError>());
+        let (effects, _, result) = run(&[('q', None)], &["none"], parts(), host(), Vec::new());
+        assert_eq!(effects, ["enter None", "done None"]);
+        assert!(matches!(result, Ok(CmdFlow::Done)));
+
+        // A file that cannot be read, and one that does not parse.
+        let (effects, _, result) = run(
+            &[],
+            &["/etc/*.conf"],
+            parts(),
+            host(),
+            vec![
+                Err(FileError {
+                    message: "Is a directory".to_string(),
+                    path: "/etc/1.conf".to_string(),
+                }),
+                Ok(b"bad".to_vec()),
+            ],
+        );
+        assert_eq!(
+            effects,
+            [
+                "enter None",
+                "error Is a directory: /etc/1.conf",
+                "cause /etc/2.conf:1: bad",
+                "retval 1",
+                "done None",
+            ]
+        );
+        assert!(matches!(result, Ok(CmdFlow::Done)));
+
+        let mut deep = host();
+        deep.source_depth = SOURCE_FILE_DEPTH_LIMIT;
+        let (effects, _, result) = run(&[], &["x.conf"], parts(), deep, Vec::new());
+        assert!(effects.is_empty());
+        assert_eq!(result.err().unwrap().to_string(), "too many nested files");
+    }
+
+    #[test]
+    fn while_the_configuration_loads_the_end_is_not_queued() {
+        let mut loading = host();
+        loading.config_loaded = false;
+        let (effects, _, _) = run(&[], &["x.conf"], parts(), loading, vec![Ok(b"bad".to_vec())]);
+        assert_eq!(effects, ["enter None", "cause /home/a b/x.conf:1: bad"]);
+    }
+
+    #[test]
+    fn stdin_and_parse_only() {
+        let (effects, read, _) = run(&[('n', None)], &["-"], parts(), host(), vec![Ok(b"set @a 1".to_vec())]);
+        assert_eq!(read, [b"-"]);
+        assert_eq!(effects, ["enter None", "done None"]);
+    }
+
+    #[test]
+    fn verbose_reaches_nested_files_but_not_control_clients() {
+        let read = || vec![Ok(b"set @a 1".to_vec())];
+        let (effects, _, _) = run(&[('v', None)], &["-"], parts(), host(), read());
+        assert_eq!(effects[1], "queue -: verbose: set @a 1");
+        let mut nested = parts();
+        nested.parse_flags = cmd_parse_input_flags::CMD_PARSE_VERBOSE;
+        let (effects, _, _) = run(&[], &["-"], nested, host(), read());
+        assert_eq!(effects[1], "queue -: verbose: set @a 1");
+        let (effects, _, _) = run(&[('v', None)], &["-"], with_client(true), host(), read());
+        assert_eq!(effects[1], "queue -: set @a 1");
     }
 }

@@ -59,7 +59,7 @@ use crate::server_acl::AclId;
 use crate::sort::{SortCriteria, SortError};
 use crate::sort_get::sort_buffers;
 use crate::cmd_::wait::{ParsedCommands, PreparedCommands, WaitOn};
-use crate::{ClientId, ItemId, PaneId, SessionId, WinlinkId, args, args_value, key_code};
+use crate::{ClientId, ItemId, PaneId, SessionId, WinlinkId, args, args_value, cmd_parse_input_flags, key_code};
 
 /// What a converted command returns.
 pub type CmdResult = Result<CmdFlow, Box<dyn std::error::Error>>;
@@ -161,6 +161,21 @@ pub enum CmdEffect {
         session: Option<SessionId>,
         change: EnvironChange,
     },
+    /// Prints an error for the item without failing the command
+    /// (source-file goes on after a file it cannot read).
+    Error(String),
+    /// Adds an error to the configuration's causes, printed when
+    /// source-file ends.
+    ConfigCause(String),
+    /// Queues a configuration file's commands after the item (after the
+    /// file before), with `current_file` set to `path`.
+    QueueConfig { commands: ParsedCommands, path: String },
+    /// Raises the source-file nesting depth of a client (or of the
+    /// commands without one).
+    EnterSource(Option<ClientId>),
+    /// Queues the item that ends a source-file command after its files'
+    /// commands: it lowers the depth again and prints the causes.
+    SourceFileDone(Option<ClientId>),
     /// Lets a waiting item go on (wait-for -S, -U, -w).
     Continue(ItemId),
     /// Removes an event sink (a wait-for -E that is over).
@@ -320,6 +335,20 @@ pub trait CmdHost {
     /// parsed for the waiting item.
     fn prepare_commands(&mut self, idx: usize, default: Option<&[u8]>, wait: bool, expand: bool) -> PreparedCommands;
 
+    /// The paths matching a glob pattern, sorted (glob(3) with no flags).
+    fn glob(&mut self, pattern: &[u8]) -> Result<Vec<Vec<u8>>, GlobFailed>;
+
+    /// How deep source-file commands are nested for `client`, or for the
+    /// commands without one.
+    fn source_depth(&mut self, client: Option<ClientId>) -> u32;
+
+    /// Whether the configuration has finished loading.
+    fn config_loaded(&mut self) -> bool;
+
+    /// Parses a configuration file's contents for the command's client,
+    /// after the commands queued so far. None with -n (parse only).
+    fn parse_config(&mut self, data: &[u8], path: &str, flags: cmd_parse_input_flags) -> Result<Option<ParsedCommands>, String>;
+
     /// The name of a client, None when it has gone.
     fn client_name(&mut self, client: ClientId) -> Option<Vec<u8>>;
 
@@ -333,6 +362,15 @@ pub trait CmdHost {
     /// Where a command started for `client` and `session` runs
     /// (`server_client_get_cwd`).
     fn cwd(&mut self, client: Option<ClientId>, session: Option<SessionId>) -> Vec<u8>;
+}
+
+/// A glob pattern that matched nothing or failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GlobFailed {
+    /// Whether it matched nothing (`GLOB_NOMATCH`).
+    pub no_match: bool,
+    /// The error as C prints it (strerror of ENOENT, ENOMEM or EINVAL).
+    pub message: String,
 }
 
 /// A client, as a command sees it.
@@ -433,6 +471,7 @@ pub struct CmdCtx<'a> {
     target_session: Option<SessionInfo>,
     now: i64,
     buffer_limit: u32,
+    parse_flags: cmd_parse_input_flags,
     effects: Vec<CmdEffect>,
 }
 
@@ -452,6 +491,8 @@ pub struct CmdCtxParts {
     pub now: i64,
     /// The buffer-limit option.
     pub buffer_limit: u32,
+    /// The flags the command was parsed with.
+    pub parse_flags: cmd_parse_input_flags,
 }
 
 impl<'a> CmdCtx<'a> {
@@ -466,6 +507,7 @@ impl<'a> CmdCtx<'a> {
             target_session: parts.target_session,
             now: parts.now,
             buffer_limit: parts.buffer_limit,
+            parse_flags: parts.parse_flags,
             effects: Vec::new(),
         }
     }
@@ -621,6 +663,39 @@ impl<'a> CmdCtx<'a> {
             terminal_client,
             jobs,
         });
+    }
+
+    /// The flags the command was parsed with (source-file's verbose
+    /// reaches the files a verbose file sources).
+    pub fn parse_flags(&self) -> cmd_parse_input_flags {
+        self.parse_flags
+    }
+
+    /// Prints `text` as an error once the command returns, without
+    /// failing it.
+    pub fn error(&mut self, text: String) {
+        self.effects.push(CmdEffect::Error(text));
+    }
+
+    /// Adds `text` to the configuration's causes.
+    pub fn config_cause(&mut self, text: String) {
+        self.effects.push(CmdEffect::ConfigCause(text));
+    }
+
+    /// Queues a configuration file's commands after those of the file
+    /// before.
+    pub fn queue_config(&mut self, commands: ParsedCommands, path: String) {
+        self.effects.push(CmdEffect::QueueConfig { commands, path });
+    }
+
+    /// Raises the source-file nesting depth of `client`.
+    pub fn enter_source(&mut self, client: Option<ClientId>) {
+        self.effects.push(CmdEffect::EnterSource(client));
+    }
+
+    /// Queues the end of a source-file command after its files' commands.
+    pub fn source_file_done(&mut self, client: Option<ClientId>) {
+        self.effects.push(CmdEffect::SourceFileDone(client));
     }
 
     /// Queues `commands` after the command's item, after any it queued
@@ -782,14 +857,16 @@ pub(crate) mod testing {
     use std::ffi::CString;
 
     use super::{
-        CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdHost, FormatScope, FormatValue, ListedBinding,
+        CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdHost, FormatScope, FormatValue, GlobFailed,
+        ListedBinding,
     };
-    use crate::cmd_::wait::PreparedCommands;
+    use crate::cmd_::wait::{ParsedCommands, PreparedCommands};
     use crate::links::Winlink;
     use crate::paste::PasteEvent;
     use crate::sort::SortCriteria;
     use crate::{
-        ClientId, PaneId, SessionId, WinlinkId, args, args_entry, args_value, key_code,
+        ClientId, PaneId, SessionId, WinlinkId, args, args_entry, args_value, cmd_parse_input_flags,
+        key_code,
     };
 
     /// A host that answers from tables. An expansion is the template
@@ -814,6 +891,10 @@ pub(crate) mod testing {
         pub cwd: Vec<u8>,
         /// Client names.
         pub client_names: Vec<(ClientId, Vec<u8>)>,
+        /// Glob patterns and what they match (no entry: no match).
+        pub globs: Vec<(Vec<u8>, Vec<Vec<u8>>)>,
+        pub source_depth: u32,
+        pub config_loaded: bool,
         /// Whether a prompt is open (for every client and pane).
         pub prompt_open: bool,
     }
@@ -927,6 +1008,46 @@ pub(crate) mod testing {
             PreparedCommands::text(text)
         }
 
+        fn glob(&mut self, pattern: &[u8]) -> Result<Vec<Vec<u8>>, GlobFailed> {
+            self.globs
+                .iter()
+                .find(|(p, _)| p == pattern)
+                .map(|(_, paths)| paths.clone())
+                .ok_or(GlobFailed {
+                    no_match: true,
+                    message: "No such file or directory".to_string(),
+                })
+        }
+
+        fn source_depth(&mut self, _client: Option<ClientId>) -> u32 {
+            self.source_depth
+        }
+
+        fn config_loaded(&mut self) -> bool {
+            self.config_loaded
+        }
+
+        /// The file's contents as the commands' text (after "verbose: "
+        /// with -v), or the error when they start with "bad".
+        fn parse_config(
+            &mut self,
+            data: &[u8],
+            path: &str,
+            flags: cmd_parse_input_flags,
+        ) -> Result<Option<ParsedCommands>, String> {
+            if data.starts_with(b"bad") {
+                return Err(format!("{path}:1: {}", String::from_utf8_lossy(data).trim_end()));
+            }
+            if flags.intersects(cmd_parse_input_flags::CMD_PARSE_PARSEONLY) {
+                return Ok(None);
+            }
+            if flags.intersects(cmd_parse_input_flags::CMD_PARSE_VERBOSE) {
+                let text = [&b"verbose: "[..], data].concat();
+                return PreparedCommands::text(&text).make(&[]).map(Some);
+            }
+            PreparedCommands::text(data).make(&[]).map(Some)
+        }
+
         fn client_name(&mut self, client: ClientId) -> Option<Vec<u8>> {
             self.client_names.iter().find(|(id, _)| *id == client).map(|(_, n)| n.clone())
         }
@@ -1006,6 +1127,7 @@ pub(crate) mod testing {
             target_session: None,
             now: 1000,
             buffer_limit: 50,
+            parse_flags: cmd_parse_input_flags::empty(),
         }
     }
 

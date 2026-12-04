@@ -173,20 +173,19 @@ pub unsafe fn load_cfg(
     }
 }
 
-pub unsafe fn load_cfg_from_buffer(
+/// Parses a configuration file's contents for `item` and client `c`.
+/// Returns the commands, None with -n (parse only), or the error.
+///
+/// # Safety
+/// `c` and `item` must be null or valid.
+pub unsafe fn cfg_parse_buffer(
     buf: &[u8],
     path: &str,
     c: *mut client,
     item: *mut cmdq_item,
-    current: *mut cmd_find_state,
     flags: cmd_parse_input_flags,
-    new_item: *mut *mut cmdq_item,
-) -> c_int {
+) -> Result<Option<CmdList>, String> {
     unsafe {
-        if !new_item.is_null() {
-            *new_item = null_mut();
-        }
-
         log_debug!("loading {}", path);
 
         let mut pi: cmd_parse_input = zeroed();
@@ -196,39 +195,120 @@ pub unsafe fn load_cfg_from_buffer(
         pi.item = if item.is_null() { None } else { Some((*item).id) };
         pi.c = client_to_id(c);
 
-        let cmdlist = match cmd_parse_from_buffer(buf, Some(&pi)) {
-            Err(error) => {
-                cfg_add_cause!("{}", error.to_string_lossy());
-                return -1;
-            }
-            Ok(cmdlist) => cmdlist,
-        };
-
+        let cmdlist = cmd_parse_from_buffer(buf, Some(&pi)).map_err(|e| e.to_string_lossy().into_owned())?;
+        let list = CmdList::from_raw(NonNull::new(cmdlist).expect("a parsed list"));
         if flags.intersects(cmd_parse_input_flags::CMD_PARSE_PARSEONLY) {
-            cmd_list_free(cmdlist);
-            return 0;
+            return Ok(None);
         }
+        Ok(Some(list))
+    }
+}
 
+/// Queues a configuration file's commands after `item`, with its state
+/// copied for target `current` and `current_file` set, or on the global
+/// queue without an item. Returns the last new item.
+///
+/// # Safety
+/// `item` and `current` must be null or valid.
+pub unsafe fn cfg_queue(
+    list: &CmdList,
+    path: &str,
+    item: *mut cmdq_item,
+    current: *mut cmd_find_state,
+) -> *mut cmdq_item {
+    unsafe {
         let state = if !item.is_null() {
             cmdq_copy_state(&cmdq_get_state(item), current)
         } else {
             cmdq_new_state(null_mut(), null_mut(), cmdq_state_flags::empty())
         };
-        cmdq_add_format!(&state, c!("current_file"), "{}", pi.file.as_ref().unwrap());
+        cmdq_add_format!(&state, c!("current_file"), "{}", path);
 
-        let items = cmdq_get_command(cmdlist, Some(&state));
-        let new_item0 = if !item.is_null() {
+        let items = cmdq_get_command(list.as_ptr(), Some(&state));
+        if !item.is_null() {
             cmdq_insert_after(item, items)
         } else {
             cmdq_append(null_mut(), items)
-        };
-        cmd_list_free(cmdlist);
-        drop(state);
-
-        if !new_item.is_null() {
-            *new_item = new_item0;
         }
-        0
+    }
+}
+
+/// How deep source-file commands may nest, for a client or for the
+/// commands without one.
+pub const SOURCE_FILE_DEPTH_LIMIT: u32 = 50;
+
+thread_local! {
+    /// How deep the source-file commands without a client are nested.
+    static SOURCE_FILE_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// How deep source-file commands are nested for `client` (or for the
+/// commands without one).
+///
+/// # Safety
+/// The client registry must hold valid clients.
+pub unsafe fn source_file_depth(client: Option<ClientId>) -> u32 {
+    unsafe {
+        match client {
+            None => SOURCE_FILE_DEPTH.get(),
+            Some(id) => client_from_id(id).map_or(0, |c| (*c).source_file_depth),
+        }
+    }
+}
+
+/// Raises the nesting depth of `client` (or of the commands without one).
+///
+/// # Safety
+/// The client registry must hold valid clients.
+pub unsafe fn source_file_enter(client: Option<ClientId>) {
+    unsafe {
+        let depth = match client {
+            None => {
+                SOURCE_FILE_DEPTH.set(SOURCE_FILE_DEPTH.get() + 1);
+                SOURCE_FILE_DEPTH.get()
+            }
+            Some(id) => match client_from_id(id) {
+                Some(c) => {
+                    (*c).source_file_depth += 1;
+                    (*c).source_file_depth
+                }
+                None => return,
+            },
+        };
+        log_debug!("source_file_enter: depth now {}", depth);
+    }
+}
+
+/// The item that ends a source-file command after the last file's
+/// commands: it lowers the depth the command raised and prints the
+/// configuration's errors.
+pub fn source_file_done_item(client: Option<ClientId>) -> NewItems {
+    let data = Box::into_raw(Box::new(client));
+    // SAFETY: the callback gets the boxed client ID it frees.
+    unsafe { cmdq_get_callback!(source_file_done_cb, data.cast()) }
+}
+
+/// Runs after the commands of every file: lowers the depth the command
+/// raised and prints the configuration's errors. `data` is the boxed
+/// client ID from `source_file_done_item`.
+unsafe fn source_file_done_cb(item: *mut cmdq_item, data: *mut c_void) -> cmd_retval {
+    unsafe {
+        let client = *Box::from_raw(data.cast::<Option<ClientId>>());
+        match client {
+            None => {
+                SOURCE_FILE_DEPTH.set(SOURCE_FILE_DEPTH.get().saturating_sub(1));
+                log_debug!("source_file_done_cb: depth now {}", SOURCE_FILE_DEPTH.get());
+            }
+            Some(id) => {
+                // A client that is gone has no depth to lower.
+                if let Some(c) = client_from_id(id) {
+                    (*c).source_file_depth = (*c).source_file_depth.saturating_sub(1);
+                    log_debug!("source_file_done_cb: depth now {}", (*c).source_file_depth);
+                }
+            }
+        }
+        cfg_print_causes(item);
+        cmd_retval::CMD_RETURN_NORMAL
     }
 }
 

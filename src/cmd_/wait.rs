@@ -207,6 +207,11 @@ enum Parsed {
 }
 
 impl ParsedCommands {
+    /// Wraps a parsed list (a configuration file's commands).
+    pub fn from_list(list: CmdList) -> Self {
+        Self(Parsed::List(list))
+    }
+
     /// The command list. None only for the test host's lists.
     pub fn list(&self) -> Option<&CmdList> {
         match &self.0 {

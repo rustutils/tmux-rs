@@ -152,13 +152,35 @@ pub unsafe fn regcomp(preg: *mut regex_t, pattern: *const u8, cflags: i32) -> i3
     unsafe { ::libc::regcomp(preg, pattern.cast(), cflags) }
 }
 
-pub unsafe fn glob(
-    pattern: *const u8,
-    flags: i32,
-    errfunc: Option<extern "C" fn(epath: *const c_char, errno: c_int) -> c_int>,
-    pglob: *mut glob_t,
-) -> i32 {
-    unsafe { ::libc::glob(pattern.cast(), flags, errfunc, pglob) }
+/// glob(3) with no flags: the paths matching `pattern`, sorted. On
+/// failure, glob's return value (`GLOB_NOMATCH`, `GLOB_NOSPACE` or
+/// another). A pattern with a NUL byte matches nothing.
+pub fn glob_paths(pattern: &[u8]) -> Result<Vec<Vec<u8>>, i32> {
+    let Ok(pattern) = std::ffi::CString::new(pattern) else {
+        return Err(::libc::GLOB_NOMATCH);
+    };
+    let mut g = std::mem::MaybeUninit::<::libc::glob_t>::zeroed();
+    // SAFETY: the pattern is NUL terminated, and glob fills `g`, which
+    // is zeroed so globfree is sound after a failure too.
+    let result = unsafe { ::libc::glob(pattern.as_ptr(), 0, None, g.as_mut_ptr()) };
+    // SAFETY: after glob, gl_pathv holds gl_pathc NUL terminated strings
+    // (on success), and globfree frees them once.
+    unsafe {
+        let g = g.as_mut_ptr();
+        let paths = if result == 0 {
+            (0..(*g).gl_pathc)
+                .map(|i| {
+                    std::ffi::CStr::from_ptr(*(*g).gl_pathv.add(i))
+                        .to_bytes()
+                        .to_vec()
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        ::libc::globfree(g);
+        if result == 0 { Ok(paths) } else { Err(result) }
+    }
 }
 
 pub unsafe fn regexec(

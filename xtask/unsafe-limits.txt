@@ -30,7 +30,7 @@
 9 regsub/src/lib.rs
 26 src/alerts.rs
 102 src/arguments.rs
-12 src/cfg_.rs
+21 src/cfg_.rs
 34 src/client_.rs
 4 src/cmd_/cmd_attach_session.rs
 3 src/cmd_/cmd_bind_key.rs
@@ -69,13 +69,12 @@
 6 src/cmd_/cmd_send_keys.rs
 12 src/cmd_/cmd_set_option.rs
 8 src/cmd_/cmd_show_options.rs
-12 src/cmd_/cmd_source_file.rs
 2 src/cmd_/cmd_split_window.rs
 2 src/cmd_/cmd_swap_pane.rs
 2 src/cmd_/cmd_swap_window.rs
 2 src/cmd_/cmd_switch_client.rs
 63 src/cmd_/mod.rs
-60 src/cmd_/run.rs
+63 src/cmd_/run.rs
 128 src/cmd_parse.rs
 4 src/colour.rs
 2 src/compat/getopt.rs
