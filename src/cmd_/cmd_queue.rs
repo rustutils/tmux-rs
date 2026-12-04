@@ -46,6 +46,14 @@ pub enum cmdq_type {
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub struct ItemId(std::num::NonZeroU64);
 
+impl ItemId {
+    /// An ID for unit tests that need one without a queue.
+    #[cfg(test)]
+    pub fn for_test(n: u64) -> Self {
+        Self(std::num::NonZeroU64::new(n).expect("an ID is never zero"))
+    }
+}
+
 impl std::fmt::Display for ItemId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.0)

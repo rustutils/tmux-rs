@@ -43,10 +43,9 @@ use crate::format_jobs::FormatJobs;
 use crate::sort::LoopLists;
 use crate::{ClientId, PaneId, SessionId, WinlinkId};
 use crate::job_::JobId;
-use crate::cmd_::cmd_wait_for::Waiter;
 use crate::key_bindings::KeyTables;
 use crate::links::Links;
-use crate::wait_channel::WaitChannels;
+use crate::wait_channel::{EventWaiters, WaitChannels, Waiter};
 use crate::message_log::MessageLog;
 use crate::paste::PasteStore;
 use crate::prompt_history::PromptHistory;
@@ -71,6 +70,8 @@ thread_local! {
     static KEY_TABLES: RefCell<KeyTables<CmdList>> = RefCell::new(KeyTables::new());
     /// The wait-for channels.
     static WAIT_CHANNELS: RefCell<WaitChannels<Waiter>> = RefCell::new(WaitChannels::new());
+    /// The commands waiting for events (wait-for -E).
+    static EVENT_WAITERS: RefCell<EventWaiters> = RefCell::new(EventWaiters::default());
     /// The links between sessions and windows, and the session groups.
     static LINKS: RefCell<Links> = RefCell::new(Links::new());
     /// The lists the format loops last sorted (3.8's sort_get statics).
@@ -114,6 +115,14 @@ pub fn with_loop_lists<R>(f: impl FnOnce(&mut LoopLists<SessionId, WinlinkId, Pa
 /// references.
 pub fn with_format_engine<R>(f: impl FnOnce(&tmux_format::Engine) -> R) -> R {
     FORMAT_ENGINE.with(f)
+}
+
+/// Run `f` with the commands waiting for events.
+///
+/// # Panics
+/// If `f` reaches them again (see the module rules).
+pub fn with_event_waiters<R>(f: impl FnOnce(&mut EventWaiters) -> R) -> R {
+    EVENT_WAITERS.with_borrow_mut(f)
 }
 
 /// Run `f` with the wait channels.

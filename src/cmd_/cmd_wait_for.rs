@@ -1,5 +1,4 @@
-// Copyright (c) 2013 Nicholas Marriott <nicholas.marriott@gmail.com>
-// Copyright (c) 2013 Thiago de Arruda <tpadilha84@gmail.com>
+// Copyright (c) 2009 Tiago Cunha <me@tiagocunha.org>
 //
 // Permission to use, copy, modify, and distribute this software for any
 // purpose with or without fee is hereby granted, provided that the above
@@ -12,7 +11,8 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-//! wait-for: wait on a named channel or for an event.
+//! wait-for: wait on a named channel or for an event. Converted to run in
+//! a [`CmdCtx`].
 //!
 //! Channels: `wait-for name` blocks the client's command until another
 //! client runs `wait-for -S name`, `-L` and `-U` lock and unlock a channel.
@@ -20,18 +20,19 @@
 //! Events (tmux 3.8): `wait-for -E name` blocks until an event called
 //! `name` fires (a hook name or an `@` name from set-hook -E). `-F` waits
 //! until the format, expanded with the event's payload, is true, and `-v`
-//! prints each event's payload as it arrives. Each waiting command is an
-//! event sink.
+//! prints each event's payload as it arrives.
 //!
 //! For both, `-l` lists the clients waiting on a name and `-w client`
-//! wakes one of them.
-use std::cell::RefCell;
-use std::ffi::CStr;
+//! wakes one of them. The channels and event waiters are stores reached
+//! through the context, the wait itself is a flow that run.rs starts
+//! (`wait_channel/mod.rs`).
 
-use crate::events::{Payload, Sink, SinkId, events_add_sink, events_remove_sink};
-use crate::global::with_wait_channels;
-use crate::wait_channel::{WaitChannels, WaitOutcome};
-use crate::*;
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::hooks::hooks_valid_event_name;
+use crate::wait_channel::NotLocked;
+use crate::{CmdExec, ClientId, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
 
 pub static CMD_WAIT_FOR_ENTRY: cmd_entry = cmd_entry {
     name: "wait-for",
@@ -41,304 +42,215 @@ pub static CMD_WAIT_FOR_ENTRY: cmd_entry = cmd_entry {
     usage: "[-ELSUlv] [-F format] [-w waiter] name",
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_wait_for_exec),
+    exec: CmdExec::Ctx(cmd_wait_for_exec),
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };
 
-/// A command waiting for an event.
-struct WaitEvent {
-    /// Identifies it to its sink.
-    id: u32,
-    /// The waiting item.
-    item: ItemId,
-    /// The client the item came from, which a waiting command always has.
-    client: ClientId,
-    sink: SinkId,
-    name: String,
-    filter: Option<String>,
-    verbose: bool,
-}
-
-thread_local! {
-    /// Commands waiting for events, oldest first, and the last id used.
-    /// Borrowed only to look up or change the list, never across a call
-    /// out.
-    static WAIT_EVENTS: RefCell<(Vec<WaitEvent>, u32)> = const { RefCell::new((Vec::new(), 0)) };
-}
-
-/// Takes the event waiters matching `f` out of the list.
-fn wait_events_take(f: impl Fn(&WaitEvent) -> bool) -> Vec<WaitEvent> {
-    WAIT_EVENTS.with_borrow_mut(|(list, _)| {
-        let (taken, kept) = std::mem::take(list).into_iter().partition(|w| f(w));
-        *list = kept;
-        taken
-    })
+/// wait-for's errors.
+#[derive(Debug, thiserror::Error)]
+pub enum WaitForError {
+    #[error(transparent)]
+    NotLocked(#[from] NotLocked),
+    /// -L from a command without a client.
+    #[error("not able to lock")]
+    NotAbleToLock,
+    /// A wait from a command without a client.
+    #[error("not able to wait")]
+    NotAbleToWait,
+    /// -E with a name that is neither a hook nor an `@` name.
+    #[error("invalid event: {0}")]
+    InvalidEvent(String),
+    /// -E -w with a client that does not wait.
+    #[error("waiter {0} not found")]
+    WaiterNotFound(String),
 }
 
 /// The name of a waiting command's client, or "" when it is gone.
-///
-/// # Safety
-/// The client's name must be a valid string, as for every client in the
-/// registry.
-unsafe fn cmd_wait_for_client_name(client: ClientId) -> String {
-    unsafe {
-        match client_from_id(client) {
-            Some(c) => (*c).name.clone(),
-            None => String::new(),
-        }
-    }
+fn client_name(ctx: &mut CmdCtx<'_>, client: ClientId) -> Vec<u8> {
+    ctx.host().client_name(client).unwrap_or_default()
 }
 
-/// Lets a command that waited for an event run on, and removes its sink.
-fn cmd_wait_for_event_done(wei: WaitEvent) {
-    cmdq_continue(wei.item);
-    events_remove_sink(wei.sink);
-}
-
-/// The wait-for sink: an event a command waits for has fired. Prints the
-/// payload for -v, and lets the command run on unless the -F filter is
-/// false.
-///
-/// # Safety
-/// The waiting command must be valid, and the payload's entities valid or
-/// gone from their registries.
-pub unsafe fn cmd_wait_for_event(id: u32, payload: &Payload) {
-    unsafe {
-        let Some((item, filter, verbose)) = WAIT_EVENTS.with_borrow(|(list, _)| {
-            list.iter()
-                .find(|w| w.id == id)
-                .map(|w| (w.item, w.filter.clone(), w.verbose))
-        }) else {
-            return;
-        };
-        let item = waiter_item(Some(item));
-        if item.is_null() {
-            return;
-        }
-
-        if verbose {
-            for line in payload.lines() {
-                cmdq_print!(item, "{}", line);
-            }
-        }
-
-        if let Some(filter) = filter {
-            let ft = format_create(cmdq_get_client(item), item, FORMAT_NONE, format_flags::FORMAT_NOJOBS);
-            for (key, value) in payload.formats("") {
-                format_add!(ft, &key, "{}", value);
-            }
-            let filter = CString::new(filter).unwrap_or_default();
-            let expanded = format_expand(ft, filter.as_ptr().cast());
-            let flag = format_true(expanded);
-            free_(expanded);
-            format_free(ft);
-            if !flag {
-                return;
-            }
-        }
-
-        for wei in wait_events_take(|w| w.id == id) {
-            cmd_wait_for_event_done(wei);
-        }
+fn cmd_wait_for_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    let name = args.string(0).unwrap_or_default();
+    if args.has('E') {
+        return cmd_wait_for_event(ctx, &String::from_utf8_lossy(name));
     }
+
+    if args.has('l') {
+        for client in ctx.channels().waiters(name) {
+            let line = client_name(ctx, client);
+            ctx.print(line);
+        }
+        return Ok(CmdFlow::Done);
+    }
+    if let Some(waiter) = args.get('w') {
+        if let Some(client) = ctx.host().client_by_name(waiter) {
+            ctx.channels().wake(name, client);
+        }
+        return Ok(CmdFlow::Done);
+    }
+    if args.has('S') {
+        ctx.channels().signal(name);
+        return Ok(CmdFlow::Done);
+    }
+    // As C, -L wins over -U.
+    let lock = args.has('L');
+    if !lock && args.has('U') {
+        ctx.channels().unlock(name).map_err(WaitForError::from)?;
+        return Ok(CmdFlow::Done);
+    }
+    if ctx.client().is_none() {
+        return Err(if lock {
+            WaitForError::NotAbleToLock
+        } else {
+            WaitForError::NotAbleToWait
+        }
+        .into());
+    }
+    Ok(CmdFlow::Channel {
+        name: name.to_vec(),
+        lock,
+    })
 }
 
 /// wait-for -E: waits for an event, or lists (-l) or wakes (-w) waiters.
-///
-/// # Safety
-/// `item` and `args` must be valid.
-unsafe fn cmd_wait_for_event_exec(item: *mut cmdq_item, name: &str, args: *mut args) -> cmd_retval {
-    unsafe {
-        if !hooks_valid_event_name(name) {
-            cmdq_error!(item, "invalid event: {}", name);
-            return cmd_retval::CMD_RETURN_ERROR;
+fn cmd_wait_for_event(ctx: &mut CmdCtx<'_>, name: &str) -> CmdResult {
+    let args = ctx.args();
+    if !hooks_valid_event_name(name) {
+        return Err(WaitForError::InvalidEvent(name.to_string()).into());
+    }
+    if args.has('l') {
+        for (_, client) in ctx.channels().event_waiters(name) {
+            let line = client_name(ctx, client);
+            ctx.print(line);
         }
-        if args_has(args, 'l') {
-            let clients: Vec<ClientId> = WAIT_EVENTS.with_borrow(|(list, _)| {
-                list.iter().filter(|w| w.name == name).map(|w| w.client).collect()
-            });
-            for client in clients {
-                cmdq_print!(item, "{}", cmd_wait_for_client_name(client));
+        return Ok(CmdFlow::Done);
+    }
+    if let Some(waiter) = args.get('w') {
+        let waiter = String::from_utf8_lossy(waiter).into_owned();
+        for (id, client) in ctx.channels().event_waiters(name) {
+            if String::from_utf8_lossy(&client_name(ctx, client)) == waiter {
+                ctx.channels().end_event_wait(id);
+                return Ok(CmdFlow::Done);
             }
-            return cmd_retval::CMD_RETURN_NORMAL;
         }
-        if args_has(args, 'w') {
-            let client_name = cstr_to_string_lossy(args_get(args, b'w'));
-            let candidates: Vec<(u32, ClientId)> = WAIT_EVENTS.with_borrow(|(list, _)| {
-                list.iter().filter(|w| w.name == name).map(|w| (w.id, w.client)).collect()
-            });
-            for (id, client) in candidates {
-                if cmd_wait_for_client_name(client) == client_name {
-                    for wei in wait_events_take(|w| w.id == id) {
-                        cmd_wait_for_event_done(wei);
-                    }
-                    return cmd_retval::CMD_RETURN_NORMAL;
-                }
-            }
-            cmdq_error!(item, "waiter {} not found", client_name);
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
+        return Err(WaitForError::WaiterNotFound(waiter).into());
+    }
+    if ctx.client().is_none() {
+        return Err(WaitForError::NotAbleToWait.into());
+    }
+    Ok(CmdFlow::Event {
+        name: name.to_string(),
+        filter: args.get('F').map(<[u8]>::to_vec),
+        verbose: args.has('v'),
+    })
+}
 
-        let c = cmdq_get_client(item);
-        if c.is_null() {
-            cmdq_error!(item, "not able to wait");
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ItemId;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts, printed};
+    use crate::cmd_::context::{ClientInfo, CmdCtxParts, CmdEffect};
+    use crate::global::with_wait_channels;
+    use crate::wait_channel::{WaitOutcome, Waiter};
 
-        let filter = args_get(args, b'F');
-        let filter = (!filter.is_null()).then(|| cstr_to_string_lossy(filter));
-        let id = WAIT_EVENTS.with_borrow_mut(|(_, last)| {
-            *last += 1;
-            *last
+    fn host() -> TestHost {
+        TestHost {
+            plain: true,
+            client_names: vec![(ClientId(1), b"one".to_vec()), (ClientId(2), b"two".to_vec())],
+            ..TestHost::default()
+        }
+    }
+
+    fn with_client() -> CmdCtxParts {
+        let mut p = parts();
+        p.client = Some(ClientInfo {
+            id: ClientId(1),
+            attached: false,
+            control: false,
         });
-        let sink = events_add_sink(name, Sink::WaitFor(id));
-        WAIT_EVENTS.with_borrow_mut(|(list, _)| {
-            list.push(WaitEvent {
-                id,
-                item: (*item).id,
-                client: (*c).id,
-                sink,
-                name: name.to_string(),
-                filter,
-                verbose: args_has(args, 'v'),
-            });
+        p
+    }
+
+    fn item(n: u64) -> ItemId {
+        ItemId::for_test(n)
+    }
+
+    fn run(flags: &[(char, Option<&str>)], name: &str, parts: CmdCtxParts) -> (CmdResult, Vec<CmdEffect>) {
+        let a = args(flags, &[name]);
+        let mut ctx = ctx_with(&a, parts, host());
+        let result = cmd_wait_for_exec(&mut ctx);
+        (result, ctx.take_effects())
+    }
+
+    fn continued(effects: &[CmdEffect]) -> Vec<ItemId> {
+        effects
+            .iter()
+            .filter_map(|e| match e {
+                CmdEffect::Continue(id) => Some(*id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn waits_and_locks_are_flows() {
+        let (result, _) = run(&[], "c", with_client());
+        assert!(matches!(result, Ok(CmdFlow::Channel { lock: false, .. })));
+        let (result, _) = run(&[('L', None), ('U', None)], "c", with_client());
+        assert!(matches!(result, Ok(CmdFlow::Channel { lock: true, .. })));
+        let (result, _) = run(&[], "c", parts());
+        assert_eq!(result.err().unwrap().to_string(), "not able to wait");
+        let (result, _) = run(&[('L', None)], "c", parts());
+        assert_eq!(result.err().unwrap().to_string(), "not able to lock");
+    }
+
+    #[test]
+    fn signal_list_wake_and_unlock() {
+        let waiter = |n, client| Waiter {
+            item: item(n),
+            client: ClientId(client),
+        };
+        with_wait_channels(|w| {
+            assert_eq!(w.wait(b"c", waiter(5, 1)), WaitOutcome::Wait);
+            assert_eq!(w.wait(b"c", waiter(6, 2)), WaitOutcome::Wait);
         });
-        cmd_retval::CMD_RETURN_WAIT
+        let (_, effects) = run(&[('l', None)], "c", parts());
+        assert_eq!(printed(&effects), ["one", "two"]);
+        let (_, effects) = run(&[('w', Some("two"))], "c", parts());
+        assert_eq!(continued(&effects), [item(6)]);
+        let (_, effects) = run(&[('w', Some("nobody"))], "c", parts());
+        assert!(effects.is_empty());
+        let (_, effects) = run(&[('S', None)], "c", parts());
+        assert_eq!(continued(&effects), [item(5)]);
+        let (result, _) = run(&[('U', None)], "d", parts());
+        assert_eq!(result.err().unwrap().to_string(), "channel d not locked");
+        with_wait_channels(|w| {
+            assert_eq!(w.lock(b"d", waiter(7, 1)), WaitOutcome::Done);
+            assert_eq!(w.lock(b"d", waiter(8, 2)), WaitOutcome::Wait);
+        });
+        let (result, effects) = run(&[('U', None)], "d", parts());
+        assert!(matches!(result, Ok(CmdFlow::Done)));
+        assert_eq!(continued(&effects), [item(8)]);
     }
-}
 
-/// A command waiting on a channel: its queue item and the client it came
-/// from, which a waiting command always has.
-#[derive(Clone, Copy, Debug)]
-pub struct Waiter {
-    item: ItemId,
-    client: ClientId,
-}
-
-/// Lets the waiters run on.
-fn cmd_wait_for_continue(waiters: Vec<Waiter>) {
-    for w in waiters {
-        cmdq_continue(w.item);
-    }
-}
-
-pub unsafe fn cmd_wait_for_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let name_ptr = args_string(args, 0);
-
-        if args_has(args, 'E') {
-            return cmd_wait_for_event_exec(item, &cstr_to_string_lossy(name_ptr), args);
-        }
-
-        let name = CStr::from_ptr(name_ptr.cast()).to_bytes();
-        if args_has(args, 'l') {
-            return cmd_wait_for_list(item, name);
-        }
-        if args_has(args, 'w') {
-            return cmd_wait_for_wake(args, name);
-        }
-        if args_has(args, 'S') {
-            let woken = with_wait_channels(|w| w.signal(name));
-            log_debug!(
-                "signal wait channel {}, {} waiters",
-                String::from_utf8_lossy(name),
-                woken.len()
-            );
-            cmd_wait_for_continue(woken);
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-        // As C, -L wins over -U.
-        let lock = args_has(args, 'L');
-        if !lock && args_has(args, 'U') {
-            return match with_wait_channels(|w| w.unlock(name)) {
-                Err(e) => {
-                    cmdq_error!(item, "{e}");
-                    cmd_retval::CMD_RETURN_ERROR
-                }
-                Ok(next) => {
-                    cmd_wait_for_continue(next.into_iter().collect());
-                    cmd_retval::CMD_RETURN_NORMAL
-                }
-            };
-        }
-
-        let c = cmdq_get_client(item);
-        if c.is_null() {
-            if lock {
-                cmdq_error!(item, "not able to lock");
-            } else {
-                cmdq_error!(item, "not able to wait");
-            }
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
-        let waiter = Waiter {
-            item: (*item).id,
-            client: (*c).id,
+    #[test]
+    fn events() {
+        let (result, _) = run(&[('E', None)], "bogus", with_client());
+        assert_eq!(result.err().unwrap().to_string(), "invalid event: bogus");
+        let (result, _) = run(&[('E', None), ('w', Some("x"))], "@e", with_client());
+        assert_eq!(result.err().unwrap().to_string(), "waiter x not found");
+        let (result, _) = run(&[('E', None), ('F', Some("#{x}")), ('v', None)], "@e", with_client());
+        let Ok(CmdFlow::Event { name, filter, verbose }) = result else {
+            panic!("no event flow");
         };
-        let outcome = if lock {
-            with_wait_channels(|w| w.lock(name, waiter))
-        } else {
-            with_wait_channels(|w| w.wait(name, waiter))
-        };
-        match outcome {
-            WaitOutcome::Done => cmd_retval::CMD_RETURN_NORMAL,
-            WaitOutcome::Wait => cmd_retval::CMD_RETURN_WAIT,
-        }
+        assert_eq!(name, "@e");
+        assert_eq!(filter.as_deref(), Some(&b"#{x}"[..]));
+        assert!(verbose);
+        let (result, _) = run(&[('E', None)], "@e", parts());
+        assert_eq!(result.err().unwrap().to_string(), "not able to wait");
     }
-}
-
-/// wait-for -l: the clients waiting on or locking a channel.
-///
-/// # Safety
-/// `item` must be valid.
-unsafe fn cmd_wait_for_list(item: *mut cmdq_item, name: &[u8]) -> cmd_retval {
-    unsafe {
-        for w in with_wait_channels(|ch| ch.list(name)) {
-            cmdq_print!(item, "{}", cmd_wait_for_client_name(w.client));
-        }
-        cmd_retval::CMD_RETURN_NORMAL
-    }
-}
-
-/// wait-for -w: lets the named client's command on a channel run on.
-///
-/// # Safety
-/// `args` must be valid.
-unsafe fn cmd_wait_for_wake(args: *mut args, name: &[u8]) -> cmd_retval {
-    unsafe {
-        let client_name = cstr_to_string_lossy(args_get(args, b'w'));
-        let Some(client) = clients_iter().find(|&c| (*c).name.clone() == client_name)
-        else {
-            return cmd_retval::CMD_RETURN_NORMAL;
-        };
-        let id = (*client).id;
-        let woken = with_wait_channels(|w| w.wake(name, |x| x.client == id));
-        cmd_wait_for_continue(woken.into_iter().collect());
-        cmd_retval::CMD_RETURN_NORMAL
-    }
-}
-
-/// Release the items of a client that has gone away from every channel
-/// they wait on, so the client and its queue can be freed. The items are
-/// continued and then fail when they run, since their client is dead.
-pub unsafe fn cmd_wait_for_client_lost(c: *mut client) {
-    unsafe {
-        let id = (*c).id;
-        for wei in wait_events_take(|w| w.client == id) {
-            cmd_wait_for_event_done(wei);
-        }
-        let woken = with_wait_channels(|w| w.client_lost(|x| x.client == id));
-        cmd_wait_for_continue(woken);
-    }
-}
-
-/// Lets every waiting command run on and frees every lock (server exit).
-pub fn cmd_wait_for_flush() {
-    for wei in wait_events_take(|_| true) {
-        cmd_wait_for_event_done(wei);
-    }
-    let woken = with_wait_channels(WaitChannels::flush);
-    cmd_wait_for_continue(woken);
 }

@@ -45,10 +45,12 @@
 use std::rc::Rc;
 
 use crate::environ::Environ;
+use crate::events::SinkId;
 use crate::global::{
-    with_acl, with_global_environ, with_key_tables, with_message_log, with_paste,
-    with_prompt_history,
+    with_acl, with_event_waiters, with_global_environ, with_key_tables, with_message_log, with_paste,
+    with_prompt_history, with_wait_channels,
 };
+use crate::wait_channel::{NotLocked, Waiter};
 use crate::links::Winlink;
 use crate::message_log::Message;
 use crate::paste::{PasteBuffer, PasteError, PasteEvent};
@@ -57,7 +59,7 @@ use crate::server_acl::AclId;
 use crate::sort::{SortCriteria, SortError};
 use crate::sort_get::sort_buffers;
 use crate::cmd_::wait::{ParsedCommands, PreparedCommands, WaitOn};
-use crate::{ClientId, PaneId, SessionId, WinlinkId, args, args_value, key_code};
+use crate::{ClientId, ItemId, PaneId, SessionId, WinlinkId, args, args_value, key_code};
 
 /// What a converted command returns.
 pub type CmdResult = Result<CmdFlow, Box<dyn std::error::Error>>;
@@ -96,6 +98,17 @@ pub enum CmdFlow {
     /// With `background` the command is finished now and the
     /// continuation runs later in a detached context, with no item.
     Wait { on: WaitOn, background: bool },
+    /// Wait on a channel (`lock` false) or lock it (wait-for). The
+    /// command needs a client. Another command lets it go on.
+    Channel { name: Vec<u8>, lock: bool },
+    /// Wait for an event (wait-for -E): until the filter, expanded with
+    /// the event's payload, is true. With `verbose` each event's
+    /// payload is printed. The command needs a client.
+    Event {
+        name: String,
+        filter: Option<Vec<u8>>,
+        verbose: bool,
+    },
 }
 
 /// The outcome of reading or writing a client file: what was read
@@ -148,6 +161,10 @@ pub enum CmdEffect {
         session: Option<SessionId>,
         change: EnvironChange,
     },
+    /// Lets a waiting item go on (wait-for -S, -U, -w).
+    Continue(ItemId),
+    /// Removes an event sink (a wait-for -E that is over).
+    RemoveSink(SinkId),
     /// Queues commands after the item (after those this command queued
     /// before), or in a detached context on the client's queue.
     Queue(ParsedCommands),
@@ -302,6 +319,12 @@ pub trait CmdHost {
     /// format for the target if `expand`. With `wait` the commands are
     /// parsed for the waiting item.
     fn prepare_commands(&mut self, idx: usize, default: Option<&[u8]>, wait: bool, expand: bool) -> PreparedCommands;
+
+    /// The name of a client, None when it has gone.
+    fn client_name(&mut self, client: ClientId) -> Option<Vec<u8>>;
+
+    /// The client called `name`, if one is there.
+    fn client_by_name(&mut self, name: &[u8]) -> Option<ClientId>;
 
     /// Whether `pane`, or the status line of `client` without one, has a
     /// prompt open.
@@ -534,6 +557,13 @@ impl<'a> CmdCtx<'a> {
         }
     }
 
+    /// The wait channels and the commands waiting for events.
+    pub fn channels(&mut self) -> ChannelAccess<'_> {
+        ChannelAccess {
+            effects: &mut self.effects,
+        }
+    }
+
     /// The prompt history.
     pub fn prompt_history(&self) -> PromptHistoryAccess {
         PromptHistoryAccess
@@ -619,6 +649,62 @@ impl<'a> CmdCtx<'a> {
     /// Takes the recorded effects, oldest first.
     pub fn take_effects(&mut self) -> Vec<CmdEffect> {
         std::mem::take(&mut self.effects)
+    }
+}
+
+/// The wait channels and event waiters, for wait-for. Changes happen at
+/// once, the items they let go on are continued once the command
+/// returns.
+pub struct ChannelAccess<'c> {
+    effects: &'c mut Vec<CmdEffect>,
+}
+
+impl ChannelAccess<'_> {
+    fn continue_all(&mut self, waiters: impl IntoIterator<Item = Waiter>) {
+        for w in waiters {
+            self.effects.push(CmdEffect::Continue(w.item));
+        }
+    }
+
+    /// wait-for -S: lets the waiters on `name` go on, or keeps the signal.
+    pub fn signal(&mut self, name: &[u8]) {
+        let woken = with_wait_channels(|w| w.signal(name));
+        self.continue_all(woken);
+    }
+
+    /// wait-for -U: unlocks `name`, the next locker gets it.
+    pub fn unlock(&mut self, name: &[u8]) -> Result<(), NotLocked> {
+        let next = with_wait_channels(|w| w.unlock(name))?;
+        self.continue_all(next);
+        Ok(())
+    }
+
+    /// The clients waiting on or locking `name`.
+    pub fn waiters(&self, name: &[u8]) -> Vec<ClientId> {
+        with_wait_channels(|w| w.list(name)).into_iter().map(|w| w.client).collect()
+    }
+
+    /// wait-for -w: lets `client`'s command on `name` go on.
+    pub fn wake(&mut self, name: &[u8], client: ClientId) {
+        let woken = with_wait_channels(|w| w.wake(name, |x| x.client == client));
+        self.continue_all(woken);
+    }
+
+    /// The commands waiting for event `name`, oldest first: their
+    /// numbers and clients.
+    pub fn event_waiters(&self, name: &str) -> Vec<(u32, ClientId)> {
+        with_event_waiters(|list| list.waiting_for(name))
+            .into_iter()
+            .map(|w| (w.id, w.client))
+            .collect()
+    }
+
+    /// Lets the command waiting for an event numbered `id` go on.
+    pub fn end_event_wait(&mut self, id: u32) {
+        for w in with_event_waiters(|list| list.take(|w| w.id == id)) {
+            self.effects.push(CmdEffect::Continue(w.item));
+            self.effects.push(CmdEffect::RemoveSink(w.sink));
+        }
     }
 }
 
@@ -726,6 +812,8 @@ pub(crate) mod testing {
         /// The command arguments, by index, for `prepare_commands`.
         pub commands: Vec<Vec<u8>>,
         pub cwd: Vec<u8>,
+        /// Client names.
+        pub client_names: Vec<(ClientId, Vec<u8>)>,
         /// Whether a prompt is open (for every client and pane).
         pub prompt_open: bool,
     }
@@ -837,6 +925,14 @@ pub(crate) mod testing {
         ) -> PreparedCommands {
             let text = self.commands.get(idx).map(Vec::as_slice).or(default).unwrap_or_default();
             PreparedCommands::text(text)
+        }
+
+        fn client_name(&mut self, client: ClientId) -> Option<Vec<u8>> {
+            self.client_names.iter().find(|(id, _)| *id == client).map(|(_, n)| n.clone())
+        }
+
+        fn client_by_name(&mut self, name: &[u8]) -> Option<ClientId> {
+            self.client_names.iter().find(|(_, n)| n == name).map(|(id, _)| *id)
         }
 
         fn has_prompt(&mut self, _client: ClientId, _pane: Option<PaneId>) -> bool {

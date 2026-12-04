@@ -74,9 +74,8 @@
 2 src/cmd_/cmd_swap_pane.rs
 2 src/cmd_/cmd_swap_window.rs
 2 src/cmd_/cmd_switch_client.rs
-14 src/cmd_/cmd_wait_for.rs
 63 src/cmd_/mod.rs
-58 src/cmd_/run.rs
+60 src/cmd_/run.rs
 128 src/cmd_parse.rs
 4 src/colour.rs
 2 src/compat/getopt.rs
@@ -139,6 +138,7 @@
 22 src/tty_term_.rs
 5 src/utempter.rs
 11 src/utf8.rs
+2 src/wait_channel/mod.rs
 204 src/window_.rs
 12 src/window_border.rs
 34 src/window_buffer.rs

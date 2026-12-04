@@ -45,6 +45,8 @@ use crate::server_acl::{
 use crate::sort::SortCriteria;
 use crate::paste::{buffer_limit, now, paste_notify};
 use crate::prompt::KeyResult;
+use crate::events::events_remove_sink;
+use crate::wait_channel::{WaitOutcome, Waiter, wait_channel_start, wait_event_start};
 use crate::window_copy::window_copy_add;
 use crate::*;
 
@@ -465,6 +467,16 @@ impl CmdHost for ItemHost {
         }
     }
 
+    fn client_name(&mut self, client: ClientId) -> Option<Vec<u8>> {
+        // SAFETY: the registry holds valid clients while a command runs.
+        unsafe { client_from_id(client).map(|c| (*c).name.as_bytes().to_vec()) }
+    }
+
+    fn client_by_name(&mut self, name: &[u8]) -> Option<ClientId> {
+        // SAFETY: the registry holds valid clients while a command runs.
+        unsafe { clients_iter().find(|&c| (*c).name.as_bytes() == name).map(|c| (*c).id) }
+    }
+
     fn has_prompt(&mut self, client: ClientId, pane: Option<PaneId>) -> bool {
         // SAFETY: the registries hold valid clients and panes while a
         // command runs.
@@ -567,6 +579,8 @@ unsafe fn cmd_apply_effects(item: *mut cmdq_item, place: &mut Place, effects: Ve
                     }
                 }
                 CmdEffect::ShowInPane { pane, text } => cmd_show_in_pane(item, place.client, pane, &text),
+                CmdEffect::Continue(id) => cmdq_continue(id),
+                CmdEffect::RemoveSink(sink) => events_remove_sink(sink),
             }
         }
     }
@@ -744,6 +758,34 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> cmd_retval {
                     Ok(()) if waits => cmd_retval::CMD_RETURN_WAIT,
                     Ok(()) => cmd_retval::CMD_RETURN_NORMAL,
                 }
+            }
+            Ok(CmdFlow::Channel { name, lock }) => {
+                let c = if item.is_null() { null_mut() } else { cmdq_get_client(item) };
+                debug_assert!(!c.is_null(), "wait-for checks for a client");
+                if c.is_null() {
+                    return cmd_retval::CMD_RETURN_ERROR;
+                }
+                let waiter = Waiter {
+                    item: (*item).id,
+                    client: (*c).id,
+                };
+                match wait_channel_start(waiter, &name, lock) {
+                    WaitOutcome::Done => cmd_retval::CMD_RETURN_NORMAL,
+                    WaitOutcome::Wait => cmd_retval::CMD_RETURN_WAIT,
+                }
+            }
+            Ok(CmdFlow::Event {
+                name,
+                filter,
+                verbose,
+            }) => {
+                let c = if item.is_null() { null_mut() } else { cmdq_get_client(item) };
+                debug_assert!(!c.is_null(), "wait-for checks for a client");
+                if c.is_null() {
+                    return cmd_retval::CMD_RETURN_ERROR;
+                }
+                wait_event_start((*item).id, (*c).id, &name, filter, verbose);
+                cmd_retval::CMD_RETURN_WAIT
             }
         }
     }

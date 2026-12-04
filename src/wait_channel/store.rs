@@ -27,9 +27,75 @@
 //! run on, and the caller continues them. A waiter is whatever handle the
 //! caller uses (a queue item and its client); the store only keeps and
 //! compares them. Names are bytes.
+//!
+//! Commands waiting for events (wait-for -E) are kept here too, as
+//! [`EventWaiters`]: each with the sink that tells it about its event.
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
+
+use crate::events::SinkId;
+use crate::{ClientId, ItemId};
+
+/// A command waiting on a channel: its queue item and the client it came
+/// from, which a waiting command always has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Waiter {
+    pub item: ItemId,
+    pub client: ClientId,
+}
+
+/// A command waiting for an event (wait-for -E).
+#[derive(Clone, Debug)]
+pub struct EventWaiter {
+    /// Identifies it to its sink.
+    pub id: u32,
+    pub item: ItemId,
+    /// The client the item came from.
+    pub client: ClientId,
+    pub sink: SinkId,
+    pub name: String,
+    /// -F: the format that must be true.
+    pub filter: Option<Vec<u8>>,
+    /// -v: print each event's payload.
+    pub verbose: bool,
+}
+
+/// The commands waiting for events, oldest first.
+#[derive(Debug, Default)]
+pub struct EventWaiters {
+    list: Vec<EventWaiter>,
+    last: u32,
+}
+
+impl EventWaiters {
+    /// A new number for a waiter.
+    pub fn next_id(&mut self) -> u32 {
+        self.last += 1;
+        self.last
+    }
+
+    pub fn add(&mut self, waiter: EventWaiter) {
+        self.list.push(waiter);
+    }
+
+    /// The waiter numbered `id`.
+    pub fn get(&self, id: u32) -> Option<&EventWaiter> {
+        self.list.iter().find(|w| w.id == id)
+    }
+
+    /// The waiters for event `name`, oldest first.
+    pub fn waiting_for(&self, name: &str) -> Vec<EventWaiter> {
+        self.list.iter().filter(|w| w.name == name).cloned().collect()
+    }
+
+    /// Takes the waiters matching `f` out of the list.
+    pub fn take(&mut self, f: impl Fn(&EventWaiter) -> bool) -> Vec<EventWaiter> {
+        let (taken, kept) = std::mem::take(&mut self.list).into_iter().partition(|w| f(w));
+        self.list = kept;
+        taken
+    }
+}
 
 /// One channel.
 #[derive(Debug)]

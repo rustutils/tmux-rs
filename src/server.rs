@@ -383,7 +383,7 @@ pub unsafe fn server_loop() -> i32 {
 
         // No attached clients therefore want to exit - flush any waiting
         // clients but don't actually exit until they've gone.
-        cmd_wait_for_flush();
+        crate::wait_channel::wait_for_flush();
         if clients_count() > 0 {
             return 0;
         }
@@ -398,7 +398,7 @@ pub unsafe fn server_loop() -> i32 {
 
 unsafe fn server_send_exit() {
     unsafe {
-        cmd_wait_for_flush();
+        crate::wait_channel::wait_for_flush();
 
         for c in clients_iter() {
             if (*c).flags.intersects(client_flag::SUSPENDED) {
