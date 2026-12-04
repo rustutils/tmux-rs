@@ -32,9 +32,8 @@
 //! The adapter in tmux-rs writes it with screen_write.
 //!
 //! Styles are parsed by the caller ([`DrawHost::parse_style`], style.c's
-//! style_parse) into [`Style`], the part of C's struct style that
-//! drawing reads. The parser stays with the rest of style.c, which
-//! options and every other style user share.
+//! style_parse) into [`Style`]. The style types and the parser are
+//! tmux-style's, re-exported here.
 //!
 //! Some of C's quirks are kept on purpose, as they decide what is drawn:
 //! a range still open at the end is dropped, a range ends at the column
@@ -44,138 +43,12 @@
 //! zero wrap (the adapter's cursor move clamps them, as in C).
 
 use tmux_grid::{GRID_PADDING_CELL, GridCell, GridFlag};
+pub use tmux_style::{Align, DefaultType, List, RangeType, Style, StyleRange as Range};
 use tmux_utf8::Utf8Data;
 use tmux_utf8::combined::{Combine, utf8_combine};
 
 use crate::parse::skip;
 use crate::text::{Char, printable, read_char};
-
-/// Where a style aligns what follows (`align=`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Align {
-    /// No alignment given, which is left.
-    #[default]
-    Default,
-    /// `align=left`.
-    Left,
-    /// `align=centre`.
-    Centre,
-    /// `align=right`.
-    Right,
-    /// `align=absolute-centre`.
-    AbsoluteCentre,
-}
-
-impl Align {
-    /// The index in C's map of alignments to sections.
-    fn index(self) -> usize {
-        match self {
-            Align::Default => 0,
-            Align::Left => 1,
-            Align::Centre => 2,
-            Align::Right => 3,
-            Align::AbsoluteCentre => 4,
-        }
-    }
-}
-
-/// The list state of a style (`list=`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum List {
-    /// Not in a list (`nolist`).
-    #[default]
-    Off,
-    /// `list=on`.
-    On,
-    /// `list=focus`, the item to keep visible.
-    Focus,
-    /// `list=left-marker`, shown when the list is trimmed on the left.
-    LeftMarker,
-    /// `list=right-marker`, shown when the list is trimmed on the right.
-    RightMarker,
-}
-
-/// The kind of a range (`range=`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum RangeType {
-    /// No range.
-    #[default]
-    None,
-    /// `range=left`, the left of the status line.
-    Left,
-    /// `range=right`, the right of the status line.
-    Right,
-    /// `range=pane|%N`.
-    Pane,
-    /// `range=window|N`.
-    Window,
-    /// `range=session|$N`.
-    Session,
-    /// `range=user|text`.
-    User,
-    /// `range=control|N`, N from 0 to 9 (3.8).
-    Control,
-}
-
-/// How a style changes the default colours (`push-default` and so on).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum DefaultType {
-    /// No change.
-    #[default]
-    Base,
-    /// `push-default`: the style before this one becomes the default.
-    Push,
-    /// `pop-default`: back to the default drawing started with.
-    Pop,
-    /// `set-default`: the style before this one becomes the default and
-    /// what `pop-default` goes back to (3.8).
-    Set,
-}
-
-/// What drawing reads of a style (C's struct style).
-#[derive(Clone, Copy)]
-pub struct Style {
-    /// The colours and attributes of the cells drawn with it. Its link
-    /// is the hyperlink of the target screen, set while drawing.
-    pub cell: GridCell,
-    /// Whether `#[]` is drawn as text (`ignore`).
-    pub ignore: bool,
-    /// The fill colour (`fill=`), 8 for none.
-    pub fill: i32,
-    /// The alignment.
-    pub align: Align,
-    /// The list state.
-    pub list: List,
-    /// The kind of range.
-    pub range_type: RangeType,
-    /// The number of a pane, window, session or control range.
-    pub range_argument: u32,
-    /// The text of a user range, NUL padded, at most 15 bytes.
-    pub range_string: [u8; 16],
-    /// How the style changes the default.
-    pub default_type: DefaultType,
-    /// The style's hyperlink (`link=`), a number the parser hands out, 0
-    /// for none.
-    pub link: u32,
-}
-
-impl Style {
-    /// style_set: the default style with the cell `base`.
-    pub fn new(base: &GridCell) -> Self {
-        Self {
-            cell: *base,
-            ignore: false,
-            fill: 8,
-            align: Align::Default,
-            list: List::Off,
-            range_type: RangeType::None,
-            range_argument: 0,
-            range_string: [0; 16],
-            default_type: DefaultType::Base,
-            link: 0,
-        }
-    }
-}
 
 /// What drawing needs from the caller.
 pub trait DrawHost {
@@ -209,21 +82,6 @@ pub trait DrawHost {
     fn log(&mut self, message: &str) {
         let _ = message;
     }
-}
-
-/// A range and the columns it covers, from the cursor.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Range {
-    /// The kind.
-    pub kind: RangeType,
-    /// The number of a pane, window, session or control range.
-    pub argument: u32,
-    /// The text of a user range, NUL padded.
-    pub string: [u8; 16],
-    /// The first column.
-    pub start: u32,
-    /// The column after the last.
-    pub end: u32,
 }
 
 /// Cells to write from a column. Padding cells follow wide characters.

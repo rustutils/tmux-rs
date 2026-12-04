@@ -928,3 +928,94 @@ mod tests {
         assert_eq!(style_link(&parse("link=").unwrap()), None);
     }
 }
+
+/// The safe parser in tmux-style against this file's, while both exist.
+#[cfg(test)]
+mod same_as_tmux_style {
+    use super::*;
+    use crate::format_draw_::style_from_c;
+    use crate::global::with_style_links;
+
+    const WORDS: &[&str] = &[
+        "default", "ignore", "noignore", "push-default", "pop-default", "set-default", "nolist",
+        "list=on", "list=focus", "list=left-marker", "list=right-marker", "list=", "list=x",
+        "norange", "range=left", "range=left|1", "range=right", "range=pane|%1", "range=pane|1",
+        "range=pane|%", "range=window|3", "range=window|", "range=window", "range=session|$2",
+        "range=session|", "range=control|9", "range=control|10", "range=user|abc",
+        "range=user|abcdefghijklmnopqrstuvwxyz", "range=user|", "range=nosuch|x", "range=",
+        "noalign", "align=left", "align=centre", "align=right", "align=absolute-centre",
+        "align=middle", "align=", "fill=red", "fill=", "fill=nosuch", "fg=red", "FG=Blue",
+        "bg=#ff00ff", "bg=colour100", "fg=default", "bg=default", "us=default", "us=green",
+        "fg=nosuch", "xg=red", "fg=", "none", "bold", "nobold", "BOLD", "italics", "noitalics",
+        "no", "nolink", "NOLINK", "link=https://a", "link=", "LINK=https://b", "acs",
+        "double-underscore", "bogus", "bright,dim", "\u{e9}", "fg=\u{e9}",
+    ];
+
+    /// Small seeded generator, so a failure names its input.
+    fn next(seed: &mut u64) -> usize {
+        *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (*seed >> 33) as usize
+    }
+
+    /// The style of the old parser, None on error.
+    fn old(base: &GridCell, text: &str) -> Option<tmux_style::Style> {
+        let c = CString::new(text).unwrap();
+        let mut sy = STYLE_DEFAULT;
+        // SAFETY: a local style, a cell reference and a C string that
+        // lives through the call.
+        let rc = unsafe { style_parse(&raw mut sy, base, c.as_ptr().cast()) };
+        (rc == 0).then(|| style_from_c(&sy))
+    }
+
+    /// The style of the new parser, None on error.
+    fn new(base: &GridCell, text: &str) -> Option<tmux_style::Style> {
+        let mut sy = tmux_style::Style::DEFAULT;
+        with_style_links(|links| sy.parse(base, text.as_bytes(), links))
+            .ok()
+            .map(|()| sy)
+    }
+
+    fn check(base: &GridCell, text: &str) {
+        let (a, b) = (old(base, text), new(base, text));
+        assert_eq!(a.is_some(), b.is_some(), "{text:?}");
+        let (Some(a), Some(b)) = (a, b) else { return };
+        assert!(tmux_grid::grid_cells_equal(&a.cell, &b.cell), "{text:?}");
+        assert_eq!(a.cell.flags.bits(), b.cell.flags.bits(), "{text:?}");
+        assert_eq!(
+            (a.ignore, a.fill, a.align, a.list, a.range_type, a.range_argument, a.default_type, a.link),
+            (b.ignore, b.fill, b.align, b.list, b.range_type, b.range_argument, b.default_type, b.link),
+            "{text:?}"
+        );
+        assert_eq!(a.range_text(), b.range_text(), "{text:?}");
+        let printed = with_style_links(|links| b.text(links));
+        let mut c = STYLE_DEFAULT;
+        // SAFETY: as in old().
+        unsafe {
+            let cs = CString::new(text).unwrap();
+            style_parse(&raw mut c, base, cs.as_ptr().cast());
+        }
+        assert_eq!(style_tostring(&c), printed, "{text:?}");
+    }
+
+    #[test]
+    fn parsers_agree() {
+        let mut base = GRID_DEFAULT_CELL;
+        base.fg = 3;
+        base.attr = GridAttr::GRID_ATTR_ITALICS;
+        base.flags = GridFlag::NOPALETTE;
+        for word in WORDS {
+            check(&GRID_DEFAULT_CELL, word);
+            check(&base, word);
+        }
+        let mut seed = 1;
+        for _ in 0..20000 {
+            let n = 1 + next(&mut seed) % 5;
+            let mut text = String::new();
+            for _ in 0..n {
+                text.push_str(WORDS[next(&mut seed) % WORDS.len()]);
+                text.push_str([",", " ", "\n", ",,", " , "][next(&mut seed) % 5]);
+            }
+            check(if next(&mut seed).is_multiple_of(2) { &base } else { &GRID_DEFAULT_CELL }, &text);
+        }
+    }
+}

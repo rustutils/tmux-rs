@@ -51,7 +51,7 @@ use crate::message_log::MessageLog;
 use crate::paste::PasteStore;
 use crate::prompt_history::PromptHistory;
 use crate::server_acl::ServerAcl;
-use crate::style_links::StyleLinks;
+use tmux_style::StyleLinks;
 
 thread_local! {
     /// All paste buffers of this server.

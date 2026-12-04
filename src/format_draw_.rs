@@ -59,7 +59,7 @@ fn style_to_c(sy: &Style) -> style {
 }
 
 /// C's struct style as the style of the crate.
-fn style_from_c(sy: &style) -> Style {
+pub(crate) fn style_from_c(sy: &style) -> Style {
     Style {
         cell: sy.gc,
         ignore: sy.ignore != 0,

@@ -1,0 +1,14 @@
+[package]
+name         = "tmux-style"
+version.workspace    = true
+edition      = "2024"
+authors.workspace    = true
+license.workspace    = true
+repository.workspace = true
+homepage.workspace   = true
+description  = "Styles of tmux-rs: the #[] and option style types, their parser and printed form."
+
+[dependencies]
+tmux-compat = { path = "../compat" }
+tmux-types  = { path = "../types" }
+tmux-utf8   = { path = "../utf8" }

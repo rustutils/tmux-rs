@@ -117,7 +117,6 @@ cfg_pub_mods! {
     mod spawn;
     mod status;
     mod style_;
-    mod style_links;
     mod tmux;
     mod tmux_protocol;
     mod tty_;

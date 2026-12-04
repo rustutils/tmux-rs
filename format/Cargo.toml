@@ -12,6 +12,7 @@ description  = "The format engine of tmux-rs: parsing, expanding and drawing #{}
 tmux-utf8     = { path = "../utf8" }
 tmux-grid     = { path = "../grid" }
 tmux-compat   = { path = "../compat" }
+tmux-style    = { path = "../style" }
 
 [dev-dependencies]
 tmux-regsub = { path = "../regsub" }

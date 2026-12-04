@@ -15,11 +15,10 @@
 //! The hyperlinks of styles (`link=` in tmux 3.8), so a style keeps a
 //! small number instead of the URI.
 //!
-//! style.c keeps them in a global hyperlinks set (`style_hyperlinks`). Here
-//! the store is a plain intern table reached through the bridge
-//! (global.rs): the same URI always gets the same number, numbers start
-//! at 1 and 0 means no link.
-#![forbid(unsafe_code)]
+//! style.c keeps them in a global hyperlinks set (`style_hyperlinks`).
+//! Here the store is a plain intern table its owner lends to the parser
+//! (tmux-rs keeps one in the bridge, global.rs): the same URI always gets
+//! the same number, numbers start at 1 and 0 means no link.
 
 use std::collections::HashMap;
 

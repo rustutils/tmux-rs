@@ -141,7 +141,7 @@
 18 src/sort_get.rs
 8 src/spawn.rs
 56 src/status.rs
-24 src/style_.rs
+26 src/style_.rs
 23 src/tmux.rs
 130 src/tty_.rs
 10 src/tty_draw.rs
