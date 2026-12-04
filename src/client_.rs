@@ -29,7 +29,7 @@ use crate::*;
 use crate::options_::options_free;
 
 pub static mut CLIENT_PROC: *mut tmuxproc = null_mut();
-pub static mut CLIENT_PEER: *mut tmuxpeer = null_mut();
+pub static mut CLIENT_PEER: PeerId = PeerId(0);
 pub static mut CLIENT_FLAGS: client_flag = client_flag::empty();
 pub static mut CLIENT_SUSPENDED: i32 = 0;
 

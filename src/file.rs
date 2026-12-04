@@ -39,7 +39,7 @@ pub unsafe fn file_get_path(c: *mut client, file: *const u8) -> NonNull<u8> {
 }
 
 pub unsafe fn file_create_with_peer(
-    peer: *mut tmuxpeer,
+    peer: PeerId,
     files: *mut client_files,
     stream: c_int,
     cb: client_file_cb,
@@ -89,7 +89,7 @@ pub unsafe fn file_create_with_client(
             fatalx("out of memory");
         }
 
-        let peer = if !c.is_null() { (*c).peer } else { null_mut() };
+        let peer = if !c.is_null() { (*c).peer } else { PeerId::default() };
         let tree = if !c.is_null() { &raw mut (*c).files } else { null_mut() };
 
         let cf = Box::new(client_file {
@@ -691,7 +691,7 @@ unsafe fn file_write_fire(cf: *mut client_file) {
 
 pub unsafe fn file_write_open(
     files: *mut client_files,
-    peer: *mut tmuxpeer,
+    peer: PeerId,
     imsg: *mut imsg,
     allow_streams: i32,
     close_received: i32,
@@ -911,7 +911,7 @@ unsafe fn file_read_fire(cf: *mut client_file) {
 
 pub unsafe fn file_read_open(
     files: *mut client_files,
-    peer: *mut tmuxpeer,
+    peer: PeerId,
     imsg: *mut imsg,
     allow_streams: c_int,
     close_received: c_int,

@@ -529,7 +529,7 @@ pub unsafe fn server_client_lost(c: *mut client) {
         // environ: Box<Environ> dropped automatically by registry removal
 
         proc_remove_peer((*c).peer);
-        (*c).peer = null_mut();
+        (*c).peer = PeerId::default();
 
         if (*c).out_fd != -1 {
             libc::close((*c).out_fd);

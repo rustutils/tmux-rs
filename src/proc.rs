@@ -42,10 +42,32 @@ pub struct tmuxproc {
     pub ev_sigusr2: Option<SignalHandle>,
     pub ev_sigwinch: Option<SignalHandle>,
 
-    pub peers: Vec<*mut tmuxpeer>,
+    /// The peers of this process, oldest first.
+    pub peers: Vec<PeerId>,
 }
 
 pub const PEER_BAD: i32 = 0x1;
+
+/// A peer's number, never reused. Who talks to a peer (a client, its
+/// files, the client process) keeps this and looks the peer up for
+/// each use, so a peer that was removed is found missing instead of
+/// read after it was freed. 0 is no peer.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct PeerId(pub u32);
+
+thread_local! {
+    /// Every peer of the process by ID. The peers are allocated with
+    /// xcalloc1 and freed by proc_remove_peer.
+    static PEERS: std::cell::RefCell<BTreeMap<PeerId, *mut tmuxpeer>> =
+        const { std::cell::RefCell::new(BTreeMap::new()) };
+    /// The ID of the next peer.
+    static NEXT_PEER: std::cell::Cell<u32> = const { std::cell::Cell::new(1) };
+}
+
+/// The peer with `id`, if it was not removed.
+fn peer_get(id: PeerId) -> Option<*mut tmuxpeer> {
+    PEERS.with_borrow(|peers| peers.get(&id).copied())
+}
 
 /// Who handles the messages a peer receives. A message of None means the
 /// peer is gone or broken.
@@ -58,6 +80,7 @@ pub enum PeerHandler {
 }
 
 pub struct tmuxpeer {
+    pub id: PeerId,
     pub parent: *mut tmuxproc,
 
     pub ibuf: imsgbuf,
@@ -90,8 +113,14 @@ unsafe fn proc_dispatch(peer: *mut tmuxpeer, imsg: *mut imsg) {
 }
 
 /// Peer I/O callback, called when the peer fd is readable or writable.
-pub unsafe fn proc_event_cb_fire(peer: *mut tmuxpeer, events: i16) {
+/// A handler may remove the peer (a client that is lost), so the peer
+/// is looked up again after each message it handles.
+///
+/// # Safety
+/// The handlers are C-shaped code.
+pub unsafe fn proc_event_cb_fire(id: PeerId, events: i16) {
     unsafe {
+        let Some(peer) = peer_get(id) else { return };
         let mut imsg: MaybeUninit<imsg> = MaybeUninit::<imsg>::uninit();
         let imsg = imsg.as_mut_ptr();
 
@@ -124,6 +153,9 @@ pub unsafe fn proc_event_cb_fire(peer: *mut tmuxpeer, events: i16) {
 
                 proc_dispatch(peer, imsg);
                 imsg_free(imsg);
+                if peer_get(id).is_none() {
+                    return;
+                }
             }
         }
 
@@ -145,13 +177,13 @@ pub unsafe fn proc_event_cb_fire(peer: *mut tmuxpeer, events: i16) {
 }
 
 
-pub unsafe fn peer_check_version(peer: *mut tmuxpeer, imsg: *mut imsg) -> i32 {
+unsafe fn peer_check_version(peer: *mut tmuxpeer, imsg: *mut imsg) -> i32 {
     unsafe {
         let version = (*imsg).hdr.peerid & 0xff;
         if (*imsg).hdr.type_ != msgtype::MSG_VERSION as u32 && version != PROTOCOL_VERSION as u32 {
             log_debug!("peer {:p} bad version {}", peer, version);
 
-            proc_send(peer, msgtype::MSG_VERSION, -1, null_mut(), 0);
+            proc_send((*peer).id, msgtype::MSG_VERSION, -1, null_mut(), 0);
             (*peer).flags |= PEER_BAD;
 
             return -1;
@@ -160,8 +192,9 @@ pub unsafe fn peer_check_version(peer: *mut tmuxpeer, imsg: *mut imsg) -> i32 {
     }
 }
 
-pub unsafe fn proc_update_event(peer: *mut tmuxpeer) {
+unsafe fn proc_update_event(peer: *mut tmuxpeer) {
     unsafe {
+        let id = (*peer).id;
         // Drop existing registration and re-register with current interest.
         (*peer).event = None;
 
@@ -172,19 +205,27 @@ pub unsafe fn proc_update_event(peer: *mut tmuxpeer) {
         (*peer).event = io_register(
             (*peer).ibuf.fd,
             events,
-            Box::new(move |_fd, fired| proc_event_cb_fire(peer, fired)),
+            Box::new(move |_fd, fired| proc_event_cb_fire(id, fired)),
         );
     }
 }
 
+/// Queues a message to the peer `id`. -1 if the peer is gone or bad
+/// or the message cannot be composed.
+///
+/// # Safety
+/// `buf` must be valid for `len` bytes.
 pub unsafe fn proc_send(
-    peer: *mut tmuxpeer,
+    id: PeerId,
     type_: msgtype,
     fd: i32,
     buf: *const c_void,
     len: usize,
 ) -> i32 {
     unsafe {
+        let Some(peer) = peer_get(id) else {
+            return -1;
+        };
         let ibuf = &raw mut (*peer).ibuf;
         let vp = buf;
 
@@ -283,8 +324,10 @@ pub unsafe fn proc_loop(tp: *mut tmuxproc, loopcb: Option<unsafe fn() -> i32>) {
 
 pub unsafe fn proc_exit(tp: *mut tmuxproc) {
     unsafe {
-        for &peer in &(*tp).peers {
-            imsg_flush(&raw mut (*peer).ibuf);
+        for &id in &(*tp).peers {
+            if let Some(peer) = peer_get(id) {
+                imsg_flush(&raw mut (*peer).ibuf);
+            }
         }
         (*tp).exit = 1;
     }
@@ -406,13 +449,16 @@ pub unsafe fn proc_unblock_signals() {
     }
 }
 
-pub unsafe fn proc_add_peer(
-    tp: *mut tmuxproc,
-    fd: i32,
-    handler: PeerHandler,
-) -> *mut tmuxpeer {
+/// Adds a peer on `fd` to `tp` and returns its ID.
+///
+/// # Safety
+/// `tp` must be the process and stay valid while the peer is there.
+pub unsafe fn proc_add_peer(tp: *mut tmuxproc, fd: i32, handler: PeerHandler) -> PeerId {
     unsafe {
+        let id = PeerId(NEXT_PEER.get());
+        NEXT_PEER.set(id.0 + 1);
         let peer = xcalloc1::<tmuxpeer>() as *mut tmuxpeer;
+        (*peer).id = id;
         (*peer).parent = tp;
 
         std::ptr::write(&raw mut (*peer).handler, handler);
@@ -426,16 +472,25 @@ pub unsafe fn proc_add_peer(
         }
 
         log_debug!("add peer {:p}: {} ({:?})", peer, fd, handler);
-        (*tp).peers.push(peer);
+        (*tp).peers.push(id);
+        PEERS.with_borrow_mut(|peers| peers.insert(id, peer));
 
         proc_update_event(peer);
-        peer
+        id
     }
 }
 
-pub unsafe fn proc_remove_peer(peer: *mut tmuxpeer) {
+/// Removes the peer `id`: its events, its messages, its fd. Nothing if
+/// it is gone already.
+///
+/// # Safety
+/// The peer's process must still be valid.
+pub unsafe fn proc_remove_peer(id: PeerId) {
     unsafe {
-        (*(*peer).parent).peers.retain(|&p| p != peer);
+        let Some(peer) = PEERS.with_borrow_mut(|peers| peers.remove(&id)) else {
+            return;
+        };
+        (*(*peer).parent).peers.retain(|&p| p != id);
         log_debug!("remove peer {:p}", peer);
 
         std::ptr::drop_in_place(&raw mut (*peer).event);
@@ -449,15 +504,25 @@ pub unsafe fn proc_remove_peer(peer: *mut tmuxpeer) {
     }
 }
 
-pub unsafe fn proc_kill_peer(peer: *mut tmuxpeer) {
-    unsafe {
-        (*peer).flags |= PEER_BAD;
+/// Marks the peer `id` bad: it sends nothing more and is dispatched as
+/// lost once its queue is written.
+pub fn proc_kill_peer(id: PeerId) {
+    if let Some(peer) = peer_get(id) {
+        // SAFETY: a peer in PEERS is valid until proc_remove_peer takes
+        // it out, and nothing else borrows it here.
+        unsafe { (*peer).flags |= PEER_BAD };
     }
 }
 
-pub unsafe fn proc_flush_peer(peer: *mut tmuxpeer) {
+/// Writes what is queued for the peer `id` now.
+///
+/// # Safety
+/// Writes to the peer's fd.
+pub unsafe fn proc_flush_peer(id: PeerId) {
     unsafe {
-        imsg_flush(&raw mut (*peer).ibuf);
+        if let Some(peer) = peer_get(id) {
+            imsg_flush(&raw mut (*peer).ibuf);
+        }
     }
 }
 
@@ -502,12 +567,17 @@ pub unsafe fn proc_fork_and_daemon(fd: *mut i32) -> pid_t {
     }
 }
 
-/// The user ID of the peer's process, `uid_t::MAX` if unknown.
-pub unsafe fn proc_get_peer_uid(peer: *const tmuxpeer) -> uid_t {
-    unsafe { (*peer).uid }
+/// The user ID of the peer's process, `uid_t::MAX` if unknown or the
+/// peer is gone.
+pub fn proc_get_peer_uid(id: PeerId) -> uid_t {
+    // SAFETY: a peer in PEERS is valid until proc_remove_peer takes it
+    // out.
+    peer_get(id).map_or(uid_t::MAX, |peer| unsafe { (*peer).uid })
 }
 
-/// The group ID of the peer's process, `gid_t::MAX` if unknown.
-pub unsafe fn proc_get_peer_gid(peer: *const tmuxpeer) -> gid_t {
-    unsafe { (*peer).gid }
+/// The group ID of the peer's process, `gid_t::MAX` if unknown or the
+/// peer is gone.
+pub fn proc_get_peer_gid(id: PeerId) -> gid_t {
+    // SAFETY: as in proc_get_peer_uid.
+    peer_get(id).map_or(gid_t::MAX, |peer| unsafe { (*peer).gid })
 }

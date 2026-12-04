@@ -2252,7 +2252,7 @@ struct client_file {
     /// The server's client the file belongs to, by ID. None in the client
     /// process and for a file without a client.
     c: Option<ClientId>,
-    peer: *mut tmuxpeer,
+    peer: PeerId,
     tree: *mut client_files,
 
     references: i32,
@@ -2409,7 +2409,7 @@ struct client {
     /// none (control clients and clients without a terminal). Empty until
     /// the client is identified.
     name: String,
-    peer: *mut tmuxpeer,
+    peer: PeerId,
     /// The client's command queue.
     queue: cmdq_list,
 
