@@ -189,13 +189,14 @@ pub unsafe fn window_make_pane_status(
         gc.attr &= !GridAttr::GRID_ATTR_CHARSET;
 
         screen_write_cursormove(&raw mut ctx, 0, 0, 0);
+        (*wp).status_ranges.clear();
         format_draw(
             &raw mut ctx,
             &raw const gc,
             width,
             // The format may hold bytes that are not UTF-8.
             &cstr_to_string_lossy(expanded),
-            null_mut(),
+            &raw mut (*wp).status_ranges,
             0,
         );
         screen_write_stop(&raw mut ctx);

@@ -596,6 +596,8 @@ screens_like_3_8! {
         &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-status", "bottom"],
           &["set", "-g", "pane-border-format", "#[fg=red]#{pane_index}#[default] #{?pane_active,#[bold]act,oth} "],
           &["select-pane", "-t", ":.2"]],
+    pane_status_with_the_default_format_and_the_mouse_like_3_8 =>
+        &[SPLIT_H, &["set", "-g", "pane-border-status", "bottom"], &["set", "-g", "mouse", "on"]],
     pane_status_of_one_pane_like_3_8 =>
         &[&["set", "-g", "pane-border-status", "top"],
           &["set", "-g", "pane-border-format", " #{pane_index} #[fg=red]one "]],

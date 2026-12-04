@@ -1317,6 +1317,9 @@ struct window_pane {
 
     status_screen: screen,
     status_size: usize,
+    /// The ranges of the pane's status line, from the start of its
+    /// format (two cells in). The mouse finds control ranges with them.
+    status_ranges: style_ranges,
 
     modes: Vec<*mut window_mode_entry>,
 

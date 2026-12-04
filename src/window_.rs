@@ -1430,6 +1430,7 @@ pub unsafe fn window_pane_create(
         std::ptr::write(&raw mut (*wp).saved_layout_cell, None);
 
         std::ptr::write(&raw mut (*wp).modes, Vec::new());
+        std::ptr::write(&raw mut (*wp).status_ranges, Vec::new());
 
         (*wp).resize_queue = Vec::new();
         std::ptr::write(&raw mut (*wp).resize_timer, None);

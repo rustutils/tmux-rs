@@ -42,6 +42,9 @@ const LOCATIONS: &[&str] = &[
     "StatusRight",
     "StatusDefault",
     "Border",
+    "Control3",
+    "Control5",
+    "Control8",
 ];
 
 /// The second status line: a session, a user and a window range, then
@@ -72,10 +75,13 @@ fn key_names() -> Vec<String> {
 /// The setup file: the split, the status line and a binding for every
 /// key in `key_names` (when `bind` is set) that writes what it saw into
 /// pane %0. send-keys does not expand formats, run -C does.
-fn setup_file(dir: &std::path::Path, bind: bool, right: &str) -> String {
+fn setup_file(dir: &std::path::Path, bind: bool, right: &str, extra: &[&str]) -> String {
     let mut text = String::new();
     writeln!(text, "set -g status 2").unwrap();
     writeln!(text, "set -g status-format[1] '{STATUS_LINE_2}'").unwrap();
+    for line in extra {
+        writeln!(text, "{line}").unwrap();
+    }
     writeln!(text, "split-window -h -t main {right}").unwrap();
     if bind {
         for name in key_names() {
@@ -94,8 +100,14 @@ fn setup_file(dir: &std::path::Path, bind: bool, right: &str) -> String {
 /// Runs `steps` after the answers on a client set up by `setup_file`
 /// with the mouse on, on 3.8 and on this build, and wants the same.
 fn mouse_like_3_8(bind: bool, right: &str, steps: &[Step<'_>]) -> Outcome {
+    mouse_with_like_3_8(bind, right, &[], steps)
+}
+
+/// `mouse_like_3_8` with `extra` lines in the setup file before the
+/// split.
+fn mouse_with_like_3_8(bind: bool, right: &str, extra: &[&str], steps: &[Step<'_>]) -> Outcome {
     let dir = tempfile::tempdir().expect("temp dir");
-    let path = setup_file(dir.path(), bind, right);
+    let path = setup_file(dir.path(), bind, right, extra);
     let source = ["source-file", path.as_str()];
     let mouse = ["set", "-g", "mouse", "on"];
     let setup: [&[&str]; 2] = [&mouse, &source];
@@ -269,4 +281,69 @@ fn a_drag_into_another_pane_like_3_8() {
         ],
     );
     assert!(got.pane.contains("<MouseDragEnd1Pane"), "{got:?}");
+}
+
+/// Control ranges: on a pane status line at the bottom (the format
+/// starts two cells in) in both panes, and on the status line. A click
+/// beside the ranges is on the border.
+#[test]
+fn control_ranges_like_3_8() {
+    let got = mouse_with_like_3_8(
+        true,
+        SLEEP,
+        &[
+            "set -g pane-border-status bottom",
+            "set -g pane-border-format '#[range=control|3]AAA#[norange]#[range=control|8]BBB#[norange]'",
+            "set -g status-format[1] '#[range=control|5]CTL#[norange] rest'",
+        ],
+        &[
+            Pause(300),
+            Send(b"\x1b[<0;4;22M\x1b[<0;4;22m"),
+            Pause(500),
+            Send(b"\x1b[<0;7;22M\x1b[<0;7;22m"),
+            Pause(500),
+            Send(b"\x1b[<0;20;22M\x1b[<0;20;22m"),
+            Pause(500),
+            Send(b"\x1b[<0;45;22M\x1b[<0;45;22m"),
+            Pause(500),
+            Send(b"\x1b[<0;2;24M\x1b[<0;2;24m"),
+            Pause(500),
+        ],
+    );
+    assert!(got.pane.contains("<MouseDown1Control3 %0"), "{got:?}");
+    assert!(got.pane.contains("<MouseDown1Control8 %0"), "{got:?}");
+    assert!(got.pane.contains("<MouseDown1Control3 %1"), "{got:?}");
+    assert!(got.pane.contains("<MouseDown1Control5"), "{got:?}");
+    assert!(got.pane.contains("<MouseDown1Border"), "{got:?}");
+}
+
+/// 3.8's default pane-border-format with the mouse on ends in three
+/// buttons with control ranges: [f] (Control7, floating panes, not
+/// bound yet), [z] zooms the pane and [x] asks whether to kill it.
+#[test]
+fn default_pane_status_buttons_like_3_8() {
+    let zoomed = ["run", "-C", "send-keys -t %0 -l '[#{window_zoomed_flag}]'"];
+    let got = mouse_with_like_3_8(
+        false,
+        SLEEP,
+        &["set -g pane-border-status bottom"],
+        &[
+            Pause(300),
+            // [z] of %0 (its status line is cells 2 to 39, [z] 35 to 37).
+            Send(b"\x1b[<0;36;22M\x1b[<0;36;22m"),
+            Pause(500),
+            Run(&zoomed),
+            // Zoomed, %0's line is 78 wide and [z] at 74 to 76.
+            Send(b"\x1b[<0;76;22M\x1b[<0;76;22m"),
+            Pause(500),
+            Run(&zoomed),
+            // [x] opens the menu, n closes it.
+            Send(b"\x1b[<0;39;22M\x1b[<0;39;22m"),
+            Pause(500),
+            Send(b"n"),
+            Pause(300),
+            Run(&zoomed),
+        ],
+    );
+    assert_eq!(got.pane, "[1][0][0]", "{got:?}");
 }

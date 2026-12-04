@@ -253,7 +253,7 @@ macro_rules! DEFAULT_PANE_MENU {
 
 pub unsafe fn key_bindings_init() {
     #[rustfmt::skip]
-    static DEFAULTS: [&str; 264] = [
+    static DEFAULTS: [&str; 266] = [
         // Prefix keys.
         "bind -N 'Send the prefix key' C-b { send-prefix }",
         "bind -N 'Rotate through the panes' C-o { rotate-window }",
@@ -362,6 +362,11 @@ pub unsafe fn key_bindings_init() {
         "bind -n MouseDrag1Border { resize-pane -M }",
         /* Mouse button 1 down on status line. */
         "bind -n MouseDown1Status { switch-client -t= }",
+        /* Mouse button 1 down on default pane-border-format. Control7
+         * (break-pane -W and join-pane of a floating pane) waits for
+         * floating panes (ENG-152). */
+        "bind -n MouseDown1Control9 { display-menu -t= -xM -yM -O -T 'Kill pane #{pane_index}?' 'Yes' 'y' { kill-pane -t= } 'No' 'n' {}}",
+        "bind -n MouseDown1Control8 { resize-pane -Z }",
         /* Mouse wheel down on status line. */
         "bind -n WheelDownStatus { next-window }",
         /* Mouse wheel up on status line. */

@@ -16,7 +16,7 @@ use std::time::Duration;
 use crate::*;
 use crate::client_keys::{Bound, ClientKeys, KeyAction, KeyEnv, KeyOptions};
 use crate::key_bytes::KeyBytes;
-use crate::client_mouse::{ClickTimer, ClientMouse, MouseView, PaneBox, StatusHit, StatusRange};
+use crate::client_mouse::{ClickTimer, ClientMouse, MouseView, PaneBox, PaneRange, StatusHit, StatusRange};
 use crate::options_::option_id;
 use crate::prompt::KeyResult;
 use crate::{
@@ -804,7 +804,11 @@ unsafe fn server_client_mouse_view(c: *mut client, s: *mut session) -> MouseView
             sx: (*wp).sx,
             sy: (*wp).sy,
             visible: window_pane_visible(wp),
-            ranges: Vec::new(),
+            ranges: (*wp)
+                .status_ranges
+                .iter()
+                .map(|sr| PaneRange { start: sr.start, end: sr.end, argument: sr.argument })
+                .collect(),
         };
         let panes = (*w).panes.iter().map(|&wp| pane_box(wp)).collect();
         let last_pane = (*c).mouse.last_pane.and_then(|id| {

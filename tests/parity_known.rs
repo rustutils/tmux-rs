@@ -34,7 +34,6 @@ pub const OPTIONS: &[(&str, &str)] = &[
     ("differs:-gw menu-style", "Track 3: themes"),
     ("differs:-gw mode-style", "Track 3: themes"),
     ("differs:-gw pane-active-border-style", "Track 3: themes"),
-    ("differs:-gw pane-border-format", "Track 3: floating panes"),
     ("differs:-gw pane-border-style", "Track 3: themes"),
     ("differs:-gw popup-border-style", "Track 3: themes"),
     ("differs:-gw popup-style", "Track 3: themes"),
@@ -317,9 +316,10 @@ pub const KEY_BINDINGS: &[(&str, &str)] = &[
     ("missing:root M-MouseDown3Empty", "Track 3: floating panes"),
     ("missing:root M-MouseDrag1Border", "Track 3: floating panes"),
     ("missing:root M-MouseDrag1Pane", "Track 3: floating panes"),
-    ("missing:root MouseDown1Control7", "Track 3: floating panes"),
-    ("missing:root MouseDown1Control8", "Track 3: floating panes"),
-    ("missing:root MouseDown1Control9", "Track 3: floating panes"),
+    (
+        "missing:root MouseDown1Control7",
+        "Track 3: floating panes (ENG-152)",
+    ),
     (
         "missing:root MouseDown1ScrollbarDown",
         "Track 3: pane scrollbars",

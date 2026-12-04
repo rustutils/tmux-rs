@@ -1269,7 +1269,20 @@ pub static OPTIONS_TABLE: [options_table_entry; 225] = [
         name: "pane-border-format",
         type_: OptionType::String,
         scope: OPTIONS_TABLE_WINDOW | OPTIONS_TABLE_PANE,
-        default_str: Some("#{?pane_active,#[reverse],}#{pane_index}#[default] \"#{pane_title}\""),
+        default_str: Some(concat!(
+            "#{?pane_active,#[reverse],}#{pane_index}#[default] ",
+            "\"#{pane_title}\"",
+            "#{?#{mouse},",
+            "#[align=right]",
+            "#[range=control|7][",
+            "#{?#{pane_floating_flag},t,f}",
+            "]#[norange]",
+            "#[range=control|8][",
+            "#{?#{window_zoomed_flag},u,z}",
+            "]#[norange]",
+            "#[range=control|9][x]#[norange]",
+            ",}"
+        )),
         text: Some("Format of text in the pane status lines."),
         ..options_table_entry::const_default()
     },
