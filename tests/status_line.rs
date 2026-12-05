@@ -626,25 +626,43 @@ fn click_on_a_range_at_the_top_like_3_8() {
 
 // Bytes that are not UTF-8.
 
-/// A configuration file that sets status-format[0] to a format with the
-/// byte 0xff, which only the parser can write (arguments are strings).
-fn byte_ff_format(name: &str) -> std::path::PathBuf {
+/// A configuration file named after `name` holding `text`, for values
+/// with the byte 0xff (written \377 there), which only the parser can
+/// give (arguments are strings).
+fn config(name: &str, text: &str) -> std::path::PathBuf {
     let path = std::env::temp_dir().join(format!("tmux-rs-{name}-{}.conf", std::process::id()));
-    std::fs::write(
-        &path,
-        "set -g status-format[0] \"one\\377two #[fg=red]three\"\n",
-    )
-    .expect("write");
+    std::fs::write(&path, text).expect("write");
     path
 }
 
 #[test]
 fn status_line_with_a_byte_that_is_not_utf8_like_3_8() {
     // The server used to panic drawing it.
-    let path = byte_ff_format("status-ff");
+    let path = config(
+        "status-ff",
+        "set -g status-format[0] \"one\\377two #[fg=red]three\"\n",
+    );
     let file = path.to_str().expect("path");
     let out = status_like_3_8(&[&["source-file", file]], &[], "");
     let _ = std::fs::remove_file(&path);
     shows(&out, "one");
     shows(&out, "three");
+}
+
+#[test]
+fn remain_on_exit_format_with_a_byte_that_is_not_utf8_like_3_8() {
+    // The server used to panic drawing it in the dead pane.
+    let path = config(
+        "remain-ff",
+        "set -g remain-on-exit on\nset -g remain-on-exit-format \"dead\\377pane\"\n",
+    );
+    let file = path.to_str().expect("path");
+    let out = status_like_3_8(
+        &[&["source-file", file]],
+        &[Run(&["split-window", "-d", "-l", "4", "true"]), Pause(500)],
+        "",
+    );
+    let _ = std::fs::remove_file(&path);
+    shows(&out, "dead");
+    shows(&out, "pane");
 }

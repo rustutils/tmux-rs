@@ -9,6 +9,8 @@
   crashes the server.
 - A status line whose format expands to bytes that are not valid UTF-8 no
   longer crashes the server. They are drawn as tmux 3.8 draws them.
+- A `remain-on-exit-format` with bytes that are not valid UTF-8 no longer
+  crashes the server when a pane exits.
 
 ## 0.5.0 (2026-12-04)
 
