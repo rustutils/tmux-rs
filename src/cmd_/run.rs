@@ -27,7 +27,7 @@ use std::collections::HashMap;
 use std::os::unix::ffi::OsStrExt;
 
 use crate::arguments::CommandsState;
-use crate::cmd_::context::{
+use crate::cmd_::context::{LockTarget, 
     AclChange, ClientInfo, CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdFlow, CmdHost,
     CmdResult, EnvironChange, FileError, FileThen, FormatScope, FormatValue,
     GlobFailed, ListedBinding, PaneInfo, QuietError, SessionInfo,
@@ -959,6 +959,22 @@ unsafe fn cmd_apply_effects(item: *mut cmdq_item, place: &mut Place, effects: Ve
                         let command = CString::new(command).unwrap_or_default();
                         server_client_exec(c, command.as_ptr().cast());
                     }
+                }
+                CmdEffect::Lock(target) => {
+                    match target {
+                        LockTarget::Server => server_lock(),
+                        LockTarget::Session(id) => {
+                            if let Some(s) = session_from_id(id) {
+                                server_lock_session(s);
+                            }
+                        }
+                        LockTarget::Client(id) => {
+                            if let Some(c) = client_from_id(id) {
+                                server_lock_client(c);
+                            }
+                        }
+                    }
+                    recalculate_sizes();
                 }
                 CmdEffect::KillServer => {
                     // As C: the server's own SIGTERM handler shuts it down.

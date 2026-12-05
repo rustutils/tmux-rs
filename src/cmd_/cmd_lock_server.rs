@@ -11,7 +11,14 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::*;
+//! lock-server, lock-session and lock-client, converted to run in a
+//! [`CmdCtx`]. Locking is an effect: the clients run lock-command and
+//! the window sizes are worked out again.
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, LockTarget};
+use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_LOCK_SERVER_ENTRY: cmd_entry = cmd_entry {
     name: "lock-server",
@@ -21,7 +28,7 @@ pub static CMD_LOCK_SERVER_ENTRY: cmd_entry = cmd_entry {
     usage: "",
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Old(cmd_lock_server_exec),
+    exec: CmdExec::Ctx(cmd_lock_server_exec),
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };
@@ -40,7 +47,7 @@ pub static CMD_LOCK_SESSION_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Old(cmd_lock_server_exec),
+    exec: CmdExec::Ctx(cmd_lock_session_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -52,25 +59,73 @@ pub static CMD_LOCK_CLIENT_ENTRY: cmd_entry = cmd_entry {
     usage: "[-t target-client]",
 
     flags: cmd_flag::CMD_AFTERHOOK.union(cmd_flag::CMD_CLIENT_TFLAG),
-    exec: CmdExec::Old(cmd_lock_server_exec),
+    exec: CmdExec::Ctx(cmd_lock_client_exec),
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };
 
-unsafe fn cmd_lock_server_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let target = cmdq_get_target(item);
-        let tc = cmdq_get_target_client(item);
+/// lock-server: locks every attached client.
+fn cmd_lock_server_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    ctx.lock(LockTarget::Server);
+    Ok(CmdFlow::Done)
+}
 
-        if std::ptr::eq(cmd_get_entry(self_), &CMD_LOCK_SERVER_ENTRY) {
-            server_lock();
-        } else if std::ptr::eq(cmd_get_entry(self_), &CMD_LOCK_SESSION_ENTRY) {
-            server_lock_session((*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()));
-        } else {
-            server_lock_client(tc);
-        }
-        recalculate_sizes();
+/// lock-session: locks the clients of the target session.
+fn cmd_lock_session_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    // The target is a session without CANFAIL: the queue found one.
+    if let Some(s) = ctx.target_session() {
+        let id = s.id;
+        ctx.lock(LockTarget::Session(id));
+    }
+    Ok(CmdFlow::Done)
+}
+
+/// lock-client: locks the target client.
+fn cmd_lock_client_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    if let Some(tc) = ctx.target_client() {
+        ctx.lock(LockTarget::Client(tc.id));
+    }
+    Ok(CmdFlow::Done)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use super::*;
+    use crate::cmd_::context::testing::{args, ctx, parts};
+    use crate::cmd_::context::{ClientInfo, CmdEffect, SessionInfo};
+    use crate::environ::Environ;
+    use crate::{ClientId, SessionId};
+
+    fn locked(exec: fn(&mut CmdCtx<'_>) -> CmdResult) -> Vec<LockTarget> {
+        let a = args(&[], &[]);
+        let mut p = parts();
+        p.target_session = Some(SessionInfo {
+            id: SessionId(3),
+            environ: Rc::new(Environ::default()),
+        });
+        p.target_client = Some(ClientInfo {
+            id: ClientId(5),
+            attached: true,
+            control: false,
+            read_only: false,
+        });
+        let mut c = ctx(&a, p);
+        exec(&mut c).unwrap();
+        c.take_effects()
+            .into_iter()
+            .map(|e| match e {
+                CmdEffect::Lock(target) => target,
+                _ => panic!("an effect that is not a lock"),
+            })
+            .collect()
     }
 
-    cmd_retval::CMD_RETURN_NORMAL
+    #[test]
+    fn locks_the_server_a_session_or_a_client() {
+        assert_eq!(locked(cmd_lock_server_exec), [LockTarget::Server]);
+        assert_eq!(locked(cmd_lock_session_exec), [LockTarget::Session(SessionId(3))]);
+        assert_eq!(locked(cmd_lock_client_exec), [LockTarget::Client(ClientId(5))]);
+    }
 }

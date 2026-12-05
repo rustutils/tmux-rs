@@ -238,6 +238,20 @@ pub enum CmdEffect {
     SuspendClient(ClientId),
     /// Ask the server to exit, as SIGTERM does.
     KillServer,
+    /// Lock clients (they run lock-command), then recalculate the
+    /// window sizes.
+    Lock(LockTarget),
+}
+
+/// Which clients a lock command locks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LockTarget {
+    /// Every attached client (lock-server).
+    Server,
+    /// The clients of a session (lock-session).
+    Session(SessionId),
+    /// One client (lock-client).
+    Client(ClientId),
 }
 
 /// A change to one environment variable.
@@ -887,6 +901,11 @@ impl<'a> CmdCtx<'a> {
     /// Ask the server to exit once the command returns.
     pub fn kill_server(&mut self) {
         self.effects.push(CmdEffect::KillServer);
+    }
+
+    /// Lock `target` once the command returns.
+    pub fn lock(&mut self, target: LockTarget) {
+        self.effects.push(CmdEffect::Lock(target));
     }
 
     /// Takes the recorded effects, oldest first.
