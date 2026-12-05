@@ -1487,10 +1487,14 @@ pub unsafe fn format_cb_pane_bottom(ft: &format_tree) -> format_table_type {
 }
 
 /// Callback for `pane_dead`.
+///
+/// A pane is dead once its program is gone and its exit status is in
+/// (3.8). A pane made with split-window -I has no program and is not.
 pub unsafe fn format_cb_pane_dead(ft: &format_tree) -> format_table_type {
     unsafe {
-        if ft.wp.is_some() {
-            if (*ft.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())).fd == -1 {
+        let wp = ft.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
+        if !wp.is_null() {
+            if (*wp).fd == -1 && (*wp).flags.intersects(window_pane_flags::PANE_STATUSREADY) {
                 return "1".into();
             }
             return "0".into();

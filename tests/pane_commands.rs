@@ -143,7 +143,6 @@ fn split_window_until_there_is_no_space_like_3_8() {
 }
 
 #[test]
-#[ignore = "pane_dead is 1 before the exit status is in"]
 fn split_window_with_a_command_and_environment_like_3_8() {
     like_3_8(&[
         &["splitw", "-d", "-e", "A=1", "-c", "/tmp", "sleep", "999"],

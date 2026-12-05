@@ -17,6 +17,8 @@
 - `split-window` and `join-pane` give tmux 3.8's errors for a bad `-l` or
   `-p` size ("invalid tiled geometry"), and `join-pane` says "size or position
   no space for a new pane" when the target pane is too small.
+- `#{pane_dead}` is 1 only once the pane's exit status is known, as in tmux
+  3.8. A pane made with `split-window -I` is not dead.
 
 ### Fixed
 
