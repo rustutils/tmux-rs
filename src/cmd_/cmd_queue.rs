@@ -774,6 +774,18 @@ pub unsafe fn cmdq_fire_command(item: *mut cmdq_item) -> cmd_retval {
                 .intersects(cmdq_state_flags::CMDQ_STATE_CONTROL);
             cmdq_guard(item, c!("begin"), flags);
 
+            // A read-only control client runs only commands marked
+            // read-only (upstream 610bf013, after 3.8).
+            if flags
+                && let Some(c) = saved.and_then(|id| client_from_id(id))
+                && (*c).flags.intersects(client_flag::READONLY)
+                && !entry.flags.intersects(cmd_flag::CMD_READONLY)
+            {
+                cmdq_error!(item, "client is read-only");
+                retval = cmd_retval::CMD_RETURN_ERROR;
+                break 'out;
+            }
+
             if (*item).client.is_none() {
                 (*item).client = client_to_id(cmd_find_client(item, None, 1));
             }

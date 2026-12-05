@@ -491,8 +491,10 @@ fn refresh_client_sets_client_flags() {
     tmux.new_session().run().assert_success();
     tmux.wait_ready(Duration::from_secs(5));
 
+    // Not read-only: a read-only control client may not run
+    // display-message since upstream 610bf013 (tests/read_only.rs).
     let out = tmux.control_mode(
-        "refresh-client -f ignore-size,no-output,read-only\n\
+        "refresh-client -f ignore-size,no-output\n\
          display-message -p 'set:#{client_flags}'\n\
          refresh-client -f !ignore-size,!no-output\n\
          display-message -p 'cleared:#{client_flags}'\n",
@@ -506,17 +508,13 @@ fn refresh_client_sets_client_flags() {
             .to_string()
     };
     let set = line("set:");
-    for flag in ["ignore-size", "no-output", "read-only"] {
+    for flag in ["ignore-size", "no-output"] {
         assert!(set.contains(flag), "{flag} missing in {set:?}");
     }
     let cleared = line("cleared:");
     assert!(
         !cleared.contains("ignore-size") && !cleared.contains("no-output"),
         "{cleared:?}"
-    );
-    assert!(
-        cleared.contains("read-only"),
-        "read-only should stay set: {cleared:?}"
     );
 }
 

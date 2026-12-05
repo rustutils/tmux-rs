@@ -40,6 +40,8 @@
 - A command name with bytes that are not valid UTF-8 is reported as an unknown
   command instead of crashing the server, and such bytes in a line from a
   control client no longer crash it either.
+- A read-only control client may run only the commands a read-only client
+  may run, as in tmux after 3.8. Before, it could run any command.
 
 ## 0.5.0 (2026-12-04)
 
