@@ -238,6 +238,12 @@ coverage:
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_PIPELINE_SOURCE == "web"
+  variables:
+    # By default every process writes a profile of its own, named by its
+    # PID. The tests start thousands of servers and clients, which filled
+    # the runner's disk. Without %p the processes of one binary merge
+    # into a pool of four files as they exit. The totals are the same.
+    LLVM_PROFILE_FILE_NAME: "tmux-rs-%4m.profraw"
   script:
     - rustup toolchain install nightly --profile minimal --component llvm-tools
     - curl -LsSf https://github.com/taiki-e/cargo-llvm-cov/releases/latest/download/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz
