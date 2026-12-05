@@ -261,14 +261,16 @@ pub enum PaneOp {
     /// split-window. The command's item may wait after it (see
     /// `src/pane_ops.rs`).
     Split(SplitWindow),
-    /// Start `spawn` in a pane again (respawn-pane), killing what runs
-    /// there first with `kill`, otherwise failing when something does.
-    /// The session and winlink are the target's, as `spawn_pane` wants.
+    /// Start `spawn` in a pane again (respawn-pane), or with `empty`
+    /// nothing (-E), killing what runs there first with `kill`, otherwise
+    /// failing when something does. The session and winlink are the
+    /// target's, as `spawn_pane` wants.
     Respawn {
         session: Option<SessionId>,
         winlink: Option<WinlinkId>,
         pane: PaneId,
         spawn: SpawnRequest,
         kill: bool,
+        empty: bool,
     },
 }

@@ -453,6 +453,8 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
                 (*new_wp).term.base.mode |= mode_flag::MODE_CRLF;
                 break 'complete;
             }
+            // A pane respawned with a program is not empty any more.
+            (*new_wp).flags &= !window_pane_flags::PANE_EMPTY;
 
             // Change to the new working directory before forking and back
             // in the parent afterwards. Changing it in the child would race

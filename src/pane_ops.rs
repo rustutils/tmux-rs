@@ -506,9 +506,13 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                 pane,
                 spawn,
                 kill,
+                empty,
             } => {
                 let cwd = spawn_cwd(&spawn);
                 let mut flags = SPAWN_RESPAWN;
+                if empty {
+                    flags |= SPAWN_EMPTY;
+                }
                 if kill {
                     flags |= SPAWN_KILL;
                 }

@@ -179,7 +179,6 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("differs:move-pane", "Track 3: new command flags"),
     ("differs:new-session", "Track 3: new command flags"),
     ("differs:new-window", "Track 3: new command flags"),
-    ("differs:respawn-pane", "Track 3: new command flags"),
     ("differs:respawn-window", "Track 3: new command flags"),
     ("differs:split-window", "Track 3: new command flags"),
     ("differs:swap-pane", "Track 3: new command flags"),

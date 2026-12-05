@@ -464,6 +464,49 @@ fn respawn_pane_like_3_8() {
 }
 
 #[test]
+fn respawn_pane_empty_like_3_8() {
+    // respawn-pane -k -E over a running program closes the pane (see
+    // below), so the pane is dead first.
+    like_3_8(&[
+        &["respawnp", "-E"],
+        &["set", "-g", "remain-on-exit", "on"],
+        &["splitw", "-d", "printf before"],
+        &["PAUSE", "500"],
+        &["respawnp", "-E", "-t", ":0.1", "sleep", "995"],
+        &["capturep", "-p", "-t", ":0.1"],
+        &[
+            "display",
+            "-p",
+            "-t",
+            ":0.1",
+            "#{pane_dead} #{pane_current_command}",
+        ],
+        &["respawnp", "-t", ":0.1", "sleep", "994"],
+        &[
+            "respawnp",
+            "-k",
+            "-t",
+            ":0.1",
+            "printf respawned; sleep 993",
+        ],
+        &["PAUSE", "300"],
+        &["capturep", "-p", "-t", ":0.1"],
+    ]);
+}
+
+#[test]
+fn respawn_pane_empty_over_a_running_program_like_3_8() {
+    // The killed program's exit closes the pane that was made empty,
+    // in 3.8 too (upstream report). Another session keeps the server.
+    like_3_8(&[
+        &["new", "-d", "-s", "keep"],
+        &["splitw", "-d", "-t", "main"],
+        &["respawnp", "-k", "-E", "-t", "main:0.0"],
+        &["PAUSE", "500"],
+    ]);
+}
+
+#[test]
 fn respawn_a_dead_pane_like_3_8() {
     like_3_8(&[
         &["set", "-g", "remain-on-exit", "on"],

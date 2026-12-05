@@ -24,8 +24,8 @@ pub static CMD_RESPAWN_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "respawn-pane",
     alias: Some("respawnp"),
 
-    args: args_parse::new("c:e:kt:", 0, -1, None),
-    usage: "[-k] [-c start-directory] [-e environment] [-t target-pane] [shell-command]",
+    args: args_parse::new("c:e:Ekt:", 0, -1, None),
+    usage: "[-Ek] [-c start-directory] [-e environment] [-t target-pane] [shell-command [argument ...]]",
 
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
@@ -36,8 +36,8 @@ pub static CMD_RESPAWN_PANE_ENTRY: cmd_entry = cmd_entry {
 
 /// respawn-pane: starts the command (or the pane's own command) in the
 /// target pane again, in the -c directory with the -e variables. A pane
-/// whose program still runs is refused unless -k kills it. 3.8's -E (an
-/// empty pane) is not here yet (ENG-170).
+/// whose program still runs is refused unless -k kills it. With -E the
+/// pane is left empty, no program is started.
 fn cmd_respawn_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     // A pane target without CANFAIL: the queue found one.
     let Some(pane) = ctx.target_pane() else {
@@ -51,6 +51,7 @@ fn cmd_respawn_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         pane: pane.id,
         spawn: SpawnRequest::from_args(args),
         kill: args.has('k'),
+        empty: args.has('E'),
     });
     Ok(CmdFlow::Done)
 }
@@ -98,15 +99,24 @@ mod tests {
                 cwd: Some(b"/tmp".to_vec()),
             },
             kill: true,
+            empty: false,
         });
     }
 
     #[test]
     fn without_arguments_the_pane_keeps_its_command() {
-        let PaneOp::Respawn { spawn, kill, .. } = run(&[], &[]) else {
+        let PaneOp::Respawn { spawn, kill, empty, .. } = run(&[], &[]) else {
             panic!("not a respawn");
         };
         assert_eq!(spawn, SpawnRequest::default());
-        assert!(!kill);
+        assert!(!kill && !empty);
+    }
+
+    #[test]
+    fn e_leaves_the_pane_empty() {
+        let PaneOp::Respawn { empty, .. } = run(&[('E', None)], &[]) else {
+            panic!("not a respawn");
+        };
+        assert!(empty);
     }
 }
