@@ -958,7 +958,9 @@ pub unsafe fn args_string_percentage_and_expand(
         let valuelen = strlen(value);
         let ll;
 
-        if *value.add(valuelen - 1) == b'%' {
+        // C reads the byte before an empty value. It is not taken as a
+        // '%' here, so an empty value is "invalid", as 3.8 says.
+        if valuelen != 0 && *value.add(valuelen - 1) == b'%' {
             let copy = xstrdup(value).as_ptr();
             *copy.add(valuelen - 1) = b'\0';
 

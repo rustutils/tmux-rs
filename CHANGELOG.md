@@ -28,6 +28,8 @@
 
 ### Fixed
 
+- `split-window -l ''` and `join-pane -l ''` no longer crash the server. They
+  fail with "invalid tiled geometry invalid", as in tmux.
 - `join-pane -p` works. Before, it read the value of `-l` and failed with
   "size missing".
 - `break-pane` on the active pane of a window with no last pane (after
