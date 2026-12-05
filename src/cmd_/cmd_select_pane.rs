@@ -11,9 +11,14 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::window_::{window_pane_next_in_list, window_pane_prev_in_list};
-use crate::*;
-use crate::options_::*;
+//! select-pane and last-pane, converted to run in a [`CmdCtx`]. The
+//! panes are changed by `src/pane_ops.rs`.
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::pane_op::{Direction, PaneOp, SelectPane};
+use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_SELECT_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "select-pane",
@@ -25,7 +30,7 @@ pub static CMD_SELECT_PANE_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_select_pane_exec),
+    exec: CmdExec::Ctx(cmd_select_pane_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -43,219 +48,174 @@ pub static CMD_LAST_PANE_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_select_pane_exec),
+    exec: CmdExec::Ctx(cmd_last_pane_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
-pub unsafe fn cmd_select_pane_redraw(w: *mut window) {
-    unsafe {
-        // Redraw entire window if it is bigger than the client (the
-        // offset may change), otherwise just draw borders.
-
-        for c in clients_iter() {
-            if client_get_session(c).is_null() || ((*c).flags.intersects(client_flag::CONTROL)) {
-                continue;
-            }
-            if winlink_window((*client_get_session(c)).curw_id()) == w && tty_window_bigger(c) {
-                server_redraw_client(c);
-            } else {
-                if winlink_window((*client_get_session(c)).curw_id()) == w {
-                    (*c).flags |= client_flag::REDRAWBORDERS;
-                }
-                if session_has(client_get_session(c), &*w) {
-                    (*c).flags |= client_flag::REDRAWSTATUS;
-                }
-            }
-        }
+/// -e (input on) or -d (input off), -e first as C checks it.
+fn input(args: CmdArgs<'_>) -> Option<bool> {
+    if args.has('e') {
+        Some(true)
+    } else if args.has('d') {
+        Some(false)
+    } else {
+        None
     }
 }
 
-pub unsafe fn cmd_select_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let entry = cmd_get_entry(self_);
-        let current = cmdq_get_current(item);
-        let target = cmdq_get_target(item);
-        let wl = (*target).wl;
-        let w = winlink_window(wl);
-        let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let mut wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-        let oo = (*wp).options;
+/// last-pane: makes the target window's last pane active, or with -e
+/// or -d turns its input on or off. -Z keeps a zoomed window zoomed.
+fn cmd_last_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    // A window target without CANFAIL: the queue found one.
+    let Some(winlink) = ctx.target_winlink() else {
+        debug_assert!(false, "last-pane without a target winlink");
+        return Ok(CmdFlow::Done);
+    };
+    let args = ctx.args();
+    ctx.pane_op(PaneOp::LastPane {
+        winlink,
+        input: input(args),
+        zoom: args.has('Z'),
+    });
+    Ok(CmdFlow::Done)
+}
 
-        let mut lastwp: *mut window_pane;
-        let markedwp;
+/// select-pane: makes the target pane, or its neighbour in a direction
+/// (-L, -R, -U, -D), active, or turns its input on or off (-e, -d),
+/// sets its title (-T), marks it (-m, -M clears the mark) or acts as
+/// last-pane (-l). The deprecated -P sets its style and -g prints it.
+fn cmd_select_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    if args.has('l') {
+        return cmd_last_pane_exec(ctx);
+    }
+    // A pane target without CANFAIL: the queue found one.
+    let (Some(winlink), Some(pane)) = (ctx.target_winlink(), ctx.target_pane()) else {
+        debug_assert!(false, "select-pane without a target pane");
+        return Ok(CmdFlow::Done);
+    };
+    let session = ctx.target_session().map(|s| s.id);
+    if args.has('m') || args.has('M') {
+        ctx.pane_op(PaneOp::Mark {
+            session,
+            winlink,
+            pane: pane.id,
+            clear: args.has('M'),
+            only_visible: args.has('m'),
+        });
+        return Ok(CmdFlow::Done);
+    }
+    let direction = [
+        ('L', Direction::Left),
+        ('R', Direction::Right),
+        ('U', Direction::Up),
+        ('D', Direction::Down),
+    ]
+    .into_iter()
+    .find_map(|(flag, direction)| args.has(flag).then_some(direction));
+    ctx.pane_op(PaneOp::Select(SelectPane {
+        session,
+        winlink,
+        pane: pane.id,
+        style: args.get('P').map(<[u8]>::to_vec),
+        print_style: args.has('g'),
+        direction,
+        input: input(args),
+        title: args.get('T').map(<[u8]>::to_vec),
+        zoom: args.has('Z'),
+    }));
+    Ok(CmdFlow::Done)
+}
 
-        if std::ptr::eq(entry, &CMD_LAST_PANE_ENTRY) || args_has(args, 'l') {
-            // Check for no last pane found in case the other pane was
-            // spawned without being visited (for example split-window -d).
-            lastwp = window_pane_ptr((*w).panes.last_active());
-            if lastwp.is_null() && window_count_panes(&*w) == 2 {
-                lastwp = window_pane_prev_in_list(window_active_pane(w));
-                if lastwp.is_null() {
-                    lastwp = window_pane_next_in_list(window_active_pane(w));
-                }
-            }
-            if lastwp.is_null() {
-                cmdq_error!(item, "no last pane");
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
-            if args_has(args, 'e') {
-                (*lastwp).flags &= !window_pane_flags::PANE_INPUTOFF;
-                server_redraw_window_borders(window_pane_window(lastwp));
-                server_status_window(window_pane_window(lastwp));
-            } else if args_has(args, 'd') {
-                (*lastwp).flags |= window_pane_flags::PANE_INPUTOFF;
-                server_redraw_window_borders(window_pane_window(lastwp));
-                server_status_window(window_pane_window(lastwp));
-            } else {
-                if window_push_zoom(w, false, args_has(args, 'Z')) {
-                    server_redraw_window(w);
-                }
-                window_redraw_active_switch(w, lastwp);
-                if window_set_active_pane(w, lastwp, 1) != 0 {
-                    cmd_find_from_winlink(current, wl, cmd_find_flags::empty());
-                    cmd_select_pane_redraw(w);
-                }
-                if window_pop_zoom(w) {
-                    server_redraw_window(w);
-                }
-            }
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::cmd_::context::{CmdEffect, PaneInfo};
+    use crate::{PaneId, WinlinkId};
 
-        if args_has(args, 'm') || args_has(args, 'M') {
-            if args_has(args, 'm') && !window_pane_visible(wp) {
-                return cmd_retval::CMD_RETURN_NORMAL;
-            }
-            if server_check_marked() {
-                lastwp = MARKED_PANE.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-            } else {
-                lastwp = null_mut();
-            }
+    /// Runs `exec` on pane %4 of winlink 7 and returns its one change.
+    fn run(exec: fn(&mut CmdCtx<'_>) -> CmdResult, flags: &[(char, Option<&str>)]) -> PaneOp {
+        let a = args(flags, &[]);
+        let mut p = parts();
+        p.target_winlink = Some(WinlinkId(7));
+        p.target_pane = Some(PaneInfo {
+            id: PaneId(4),
+            exited: false,
+            input_off: false,
+            bracket_paste: false,
+            mode: None,
+            piped: false,
+        });
+        let mut c = ctx_with(&a, p, TestHost::default());
+        exec(&mut c).unwrap();
+        match c.take_effects().as_slice() {
+            [CmdEffect::Pane(op)] => op.clone(),
+            _ => panic!("not one pane change"),
+        }
+    }
 
-            if args_has(args, 'M') || server_is_marked(s, wl, wp) {
-                server_clear_marked();
-            } else {
-                server_set_marked(s, wl, wp);
-            }
-            markedwp = MARKED_PANE.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
+    fn select(f: impl FnOnce(&mut SelectPane)) -> PaneOp {
+        let mut select = SelectPane {
+            session: None,
+            winlink: WinlinkId(7),
+            pane: PaneId(4),
+            style: None,
+            print_style: false,
+            direction: None,
+            input: None,
+            title: None,
+            zoom: false,
+        };
+        f(&mut select);
+        PaneOp::Select(select)
+    }
 
-            // The event is about the marked pane, or else the pane that
-            // lost the mark, or else the target.
-            let subject = if !markedwp.is_null() {
-                markedwp
-            } else if !lastwp.is_null() {
-                lastwp
-            } else {
-                wp
-            };
-            let mut payload = crate::events::payload_for_pane(subject);
-            if !markedwp.is_null() {
-                payload.set("new_pane", crate::events::payload_pane(markedwp));
-            }
-            if !lastwp.is_null() {
-                payload.set("old_pane", crate::events::payload_pane(lastwp));
-            }
-            payload.set_int("marked", (!markedwp.is_null()) as i32);
-            crate::events::events_fire("marked-pane-changed", payload, null_mut());
+    #[test]
+    fn last_pane_and_l() {
+        let last = |input, zoom| PaneOp::LastPane {
+            winlink: WinlinkId(7),
+            input,
+            zoom,
+        };
+        assert_eq!(run(cmd_last_pane_exec, &[]), last(None, false));
+        assert_eq!(run(cmd_last_pane_exec, &[('e', None), ('d', None)]), last(Some(true), false));
+        assert_eq!(run(cmd_last_pane_exec, &[('d', None), ('Z', None)]), last(Some(false), true));
+        // -l wins over everything else.
+        assert_eq!(run(cmd_select_pane_exec, &[('l', None), ('m', None)]), last(None, false));
+    }
 
-            if !lastwp.is_null() {
-                (*lastwp).flags |=
-                    window_pane_flags::PANE_REDRAW
-                    | window_pane_flags::PANE_STYLECHANGED
-                    | window_pane_flags::PANE_THEMECHANGED;
-                server_redraw_window_borders(window_pane_window(lastwp));
-                server_status_window(window_pane_window(lastwp));
-            }
-            if !markedwp.is_null() {
-                (*markedwp).flags |=
-                    window_pane_flags::PANE_REDRAW
-                    | window_pane_flags::PANE_STYLECHANGED
-                    | window_pane_flags::PANE_THEMECHANGED;
-                server_redraw_window_borders(window_pane_window(markedwp));
-                server_status_window(window_pane_window(markedwp));
-            }
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
+    #[test]
+    fn marks() {
+        let mark = |clear, only_visible| PaneOp::Mark {
+            session: None,
+            winlink: WinlinkId(7),
+            pane: PaneId(4),
+            clear,
+            only_visible,
+        };
+        assert_eq!(run(cmd_select_pane_exec, &[('m', None)]), mark(false, true));
+        assert_eq!(run(cmd_select_pane_exec, &[('M', None), ('T', Some("x"))]), mark(true, false));
+    }
 
-        let style = args_get(args, b'P');
-        if !style.is_null() {
-            let o = options_set_string!(oo, "window-style", false, "{}", _s(style));
-            if o.is_null() {
-                cmdq_error!(item, "bad style: {}", _s(style));
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
-            options_set_string!(oo, "window-active-style", false, "{}", _s(style),);
-            (*wp).flags |= window_pane_flags::PANE_REDRAW
-                    | window_pane_flags::PANE_STYLECHANGED
-                    | window_pane_flags::PANE_THEMECHANGED;
-        }
-        if args_has(args, 'g') {
-            cmdq_print!(item, "{}", _s(options_get_string_(oo, "window-style")),);
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-
-        if args_has(args, 'L') {
-            window_push_zoom(w, false, true);
-            wp = window_pane_find_left(wp);
-            window_pop_zoom(w);
-        } else if args_has(args, 'R') {
-            window_push_zoom(w, false, true);
-            wp = window_pane_find_right(wp);
-            window_pop_zoom(w);
-        } else if args_has(args, 'U') {
-            window_push_zoom(w, false, true);
-            wp = window_pane_find_up(wp);
-            window_pop_zoom(w);
-        } else if args_has(args, 'D') {
-            window_push_zoom(w, false, true);
-            wp = window_pane_find_down(wp);
-            window_pop_zoom(w);
-        }
-        if wp.is_null() {
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-
-        if args_has(args, 'e') {
-            (*wp).flags &= !window_pane_flags::PANE_INPUTOFF;
-            server_redraw_window_borders(window_pane_window(wp));
-            server_status_window(window_pane_window(wp));
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-        if args_has(args, 'd') {
-            (*wp).flags |= window_pane_flags::PANE_INPUTOFF;
-            server_redraw_window_borders(window_pane_window(wp));
-            server_status_window(window_pane_window(wp));
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-
-        if args_has(args, 'T') {
-            let title = format_single_from_target(item, args_get_(args, 'T'));
-            if screen_set_title(&raw mut (*wp).term.base, title) != 0 {
-                input_fire_pane_title_changed(wp, &cstr_to_string_lossy(title));
-                server_redraw_window_borders(window_pane_window(wp));
-                server_status_window(window_pane_window(wp));
-            }
-            free_(title);
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-
-        if wp == window_active_pane(w) {
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-        if window_push_zoom(w, false, args_has(args, 'Z')) {
-            server_redraw_window(w);
-        }
-        window_redraw_active_switch(w, wp);
-        if window_set_active_pane(w, wp, 1) != 0 {
-            cmd_find_from_winlink_pane(current, wl, wp, cmd_find_flags::empty());
-        }
-        cmdq_insert_hook!(s, item, current, "after-select-pane");
-        cmd_select_pane_redraw(w);
-        if window_pop_zoom(w) {
-            server_redraw_window(w);
-        }
-
-        cmd_retval::CMD_RETURN_NORMAL
+    #[test]
+    fn selects() {
+        assert_eq!(run(cmd_select_pane_exec, &[]), select(|_| {}));
+        assert_eq!(
+            run(cmd_select_pane_exec, &[('R', None), ('U', None), ('d', None), ('Z', None)]),
+            select(|s| {
+                s.direction = Some(Direction::Right);
+                s.input = Some(false);
+                s.zoom = true;
+            })
+        );
+        assert_eq!(
+            run(cmd_select_pane_exec, &[('P', Some("bg=red")), ('g', None), ('T', Some("#{pane_id}"))]),
+            select(|s| {
+                s.style = Some(b"bg=red".to_vec());
+                s.print_style = true;
+                s.title = Some(b"#{pane_id}".to_vec());
+            })
+        );
     }
 }

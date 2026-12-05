@@ -54,6 +54,36 @@ pub enum SwapWith {
     Previous,
 }
 
+/// A direction to look for a pane in (select-pane -L, -R, -U, -D).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// What select-pane does to a pane, in C's order: set the deprecated
+/// style (-P) and print it (-g), find the pane in `direction`, turn its
+/// input on or off, set its title, or else make it active.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SelectPane {
+    pub session: Option<SessionId>,
+    pub winlink: WinlinkId,
+    pub pane: PaneId,
+    /// -P: window-style and window-active-style of the target pane.
+    pub style: Option<Vec<u8>>,
+    /// -g: print the target pane's window-style and stop.
+    pub print_style: bool,
+    pub direction: Option<Direction>,
+    /// -e (true) or -d (false).
+    pub input: Option<bool>,
+    /// -T, a format expanded for the target.
+    pub title: Option<Vec<u8>>,
+    /// -Z: keep a zoomed window zoomed.
+    pub zoom: bool,
+}
+
 /// A change to panes that a pane command makes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PaneOp {
@@ -80,6 +110,26 @@ pub enum PaneOp {
         detached: bool,
         zoom: bool,
     },
+    /// Make the window's last pane active (last-pane, select-pane -l),
+    /// or with `input` turn its input on or off instead. Fails with "no
+    /// last pane" when it has none.
+    LastPane {
+        winlink: WinlinkId,
+        input: Option<bool>,
+        zoom: bool,
+    },
+    /// Mark the pane, or clear the mark when it is marked or `clear` is
+    /// set (select-pane -m and -M). With `only_visible` (-m) a pane that
+    /// is not visible is left alone.
+    Mark {
+        session: Option<SessionId>,
+        winlink: WinlinkId,
+        pane: PaneId,
+        clear: bool,
+        only_visible: bool,
+    },
+    /// select-pane without -l, -m or -M.
+    Select(SelectPane),
     /// Start `spawn` in a pane again (respawn-pane), killing what runs
     /// there first with `kill`, otherwise failing when something does.
     /// The session and winlink are the target's, as `spawn_pane` wants.
