@@ -19,6 +19,8 @@
   longer crashes the server. They are drawn as tmux 3.8 draws them.
 - A `remain-on-exit-format` with bytes that are not valid UTF-8 no longer
   crashes the server when a pane exits.
+- A `-F` format with bytes that are not valid UTF-8 no longer crashes the
+  server in `new-window`, `split-window`, `break-pane` and `new-session`.
 
 ## 0.5.0 (2026-12-04)
 

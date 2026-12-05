@@ -22,6 +22,7 @@ mod list_commands;
 mod messages;
 mod mouse;
 mod mouse_keys;
+mod not_utf8;
 mod option_commands;
 mod options;
 mod options_3_8;
