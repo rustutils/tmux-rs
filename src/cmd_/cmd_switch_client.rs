@@ -34,6 +34,14 @@ unsafe fn cmd_switch_client_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
         let mut target: cmd_find_state = zeroed(); // TODO use uninit
         let tflag = args_get_(args, 't');
         let tc = cmdq_get_target_client(item);
+        let c = cmdq_get_client(item);
+        // A read-only client switches only itself, and only between
+        // sessions (upstream 610bf013, after 3.8).
+        let ro = !c.is_null() && (*c).flags.intersects(client_flag::READONLY);
+        if ro && c != tc {
+            cmdq_error!(item, "client is read-only");
+            return cmd_retval::CMD_RETURN_ERROR;
+        }
 
         let type_: cmd_find_type;
         let flags: cmd_find_flags;
@@ -55,13 +63,17 @@ unsafe fn cmd_switch_client_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
         let wl = target.wl;
         let wp = target.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
 
+        if ro && (wl != (*s).curw_id() || (!wp.is_null() && wp != window_active_pane(window_pane_window(wp)))) {
+            cmdq_error!(item, "client is read-only");
+            return cmd_retval::CMD_RETURN_ERROR;
+        }
+
         if args_has(args, 'r') {
             // Only a client of the server's user may make a read-only
             // client writable (3.8). Without a client the command comes
             // from the server itself (a configuration file), where 3.8
             // would read a null client.
             if (*tc).flags.intersects(client_flag::READONLY) {
-                let c = cmdq_get_client(item);
                 let uid = if c.is_null() { libc::getuid() } else { proc_get_peer_uid((*c).peer) };
                 if uid != libc::getuid() {
                     cmdq_error!(item, "client is read-only");
@@ -139,7 +151,7 @@ unsafe fn cmd_switch_client_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
             }
         }
 
-        if !args_has(args, 'E') {
+        if !args_has(args, 'E') && !(*tc).flags.intersects(client_flag::READONLY) {
             environ_update((*s).options, &(*tc).environ, Rc::make_mut(&mut (*s).environ));
         }
 

@@ -56,6 +56,15 @@ pub unsafe fn cmd_attach_session(
             return cmd_retval::CMD_RETURN_NORMAL;
         }
 
+        // A read-only client may not detach or kill others, change the
+        // directory, or (below) pick another window or pane (upstream
+        // 610bf013, after 3.8).
+        let ro = (*c).flags.intersects(client_flag::READONLY);
+        if ro && (dflag || xflag || !cflag.is_null()) {
+            cmdq_error!(item, "client is read-only");
+            return cmd_retval::CMD_RETURN_ERROR;
+        }
+
         if server_client_check_nested(c) {
             cmdq_error!(
                 item,
@@ -81,6 +90,11 @@ pub unsafe fn cmd_attach_session(
         let wl = target.wl;
         let wp = target.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
 
+        if ro && (wl != (*s).curw_id() || (!wp.is_null() && wp != window_active_pane(window_pane_window(wp)))) {
+            cmdq_error!(item, "client is read-only");
+            return cmd_retval::CMD_RETURN_ERROR;
+        }
+
         if let Some(wl) = wl.and_then(winlink_get) {
             if !wp.is_null() {
                 window_set_active_pane(window_pane_window(wp), wp, 1);
@@ -104,7 +118,7 @@ pub unsafe fn cmd_attach_session(
         if rflag {
             // A read-only client may ask for -r again only when it runs as
             // the server's user (3.8).
-            if (*c).flags.intersects(client_flag::READONLY) && proc_get_peer_uid((*c).peer) != libc::getuid() {
+            if ro && proc_get_peer_uid((*c).peer) != libc::getuid() {
                 cmdq_error!(item, "client is read-only");
                 return cmd_retval::CMD_RETURN_ERROR;
             }
@@ -128,7 +142,8 @@ pub unsafe fn cmd_attach_session(
                     }
                 }
             }
-            if !eflag {
+            // A read-only client leaves the session's environment alone.
+            if !eflag && !(*c).flags.intersects(client_flag::READONLY) {
                 environ_update((*s).options, &(*c).environ, Rc::make_mut(&mut (*s).environ));
             }
 
@@ -155,7 +170,8 @@ pub unsafe fn cmd_attach_session(
                     server_client_detach(c_loop, msgtype);
                 }
             }
-            if !eflag {
+            // A read-only client leaves the session's environment alone.
+            if !eflag && !(*c).flags.intersects(client_flag::READONLY) {
                 environ_update((*s).options, &(*c).environ, Rc::make_mut(&mut (*s).environ));
             }
 

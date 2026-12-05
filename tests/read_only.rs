@@ -8,7 +8,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use super::harness::{self, TmuxTestHarness};
+use super::harness::{self, PtyClient, TmuxTestHarness};
 
 /// A server of this build with a session of two windows.
 fn server() -> TmuxTestHarness {
@@ -89,4 +89,83 @@ fn read_only_client_of_the_server_user_may_drop_read_only_like_3_8() {
         );
         assert!(out.contains("\n0\n"), "{}: {out}", bin.display());
     }
+}
+
+#[test]
+fn read_only_client_cannot_change_window_or_pane() {
+    let h = server();
+    h.cmd()
+        .args(["split-window", "-d", "sleep 1000"])
+        .run()
+        .assert_success();
+    let out = read_only_control(
+        &h,
+        "switch-client -t :1\nswitch-client -t :0.1\nattach-session -t :1\nattach-session -d\nswitch-client -t :0.0\n",
+    );
+    assert_eq!(out.matches("client is read-only").count(), 4, "{out}");
+    assert_eq!(h.query("#{window_index}.#{pane_index}"), "0.0");
+}
+
+#[test]
+fn read_only_attach_leaves_the_session_environment() {
+    let h = server();
+    h.cmd()
+        .args(["set", "-g", "update-environment", "READ_ONLY_TEST"])
+        .run()
+        .assert_success();
+    let mut child = Command::new(harness::cargo_bin())
+        .args(["-S", h.socket_path(), "-f/dev/null", "-C", "attach", "-r"])
+        .env("READ_ONLY_TEST", "from-client")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn");
+    let mut stdin = child.stdin.take().expect("stdin");
+    stdin.write_all(b"switch-client -t :0\n").expect("write");
+    std::thread::sleep(Duration::from_millis(500));
+    drop(stdin);
+    child.wait().expect("wait");
+    let shown = h.cmd().args(["show-environment", "READ_ONLY_TEST"]).run();
+    assert!(
+        !shown.stdout_str().contains("from-client"),
+        "{}",
+        shown.stdout_str()
+    );
+}
+
+#[test]
+fn read_only_client_cannot_switch_another_client() {
+    let h = server();
+    h.cmd()
+        .args(["new-session", "-d", "-s", "other", "sleep 1000"])
+        .run()
+        .assert_success();
+    let (_client, _) = PtyClient::spawn_bin(
+        &h,
+        &harness::cargo_bin(),
+        &["attach", "-t", "other"],
+        80,
+        24,
+        &[],
+    );
+    h.wait_for("#{session_attached}", |v| v == "1", Duration::from_secs(5));
+    let name = h
+        .cmd()
+        .args(["list-clients", "-F", "#{client_name}"])
+        .run()
+        .stdout_str()
+        .trim()
+        .to_string();
+    let out = read_only_control(&h, &format!("switch-client -c {name} -t \\$0\n"));
+    assert!(out.contains("client is read-only"), "{out}");
+    let session = h
+        .cmd()
+        .args(["list-clients", "-F", "#{client_name} #{session_name}"])
+        .run();
+    assert!(
+        session.stdout_str().contains(&format!("{name} other")),
+        "{}",
+        session.stdout_str()
+    );
 }

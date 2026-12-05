@@ -46,6 +46,10 @@
   in tmux after 3.8.
 - `attach-session -r` and `switch-client -r` on a read-only client are refused
   unless the client runs as the server's user, as in tmux 3.8.
+- A read-only client may use `attach-session` and `switch-client` only to move
+  itself between sessions, as in tmux after 3.8: it may not pick another window
+  or pane, switch another client, detach others or change the directory, and
+  it leaves the session's environment alone.
 
 ## 0.5.0 (2026-12-04)
 
