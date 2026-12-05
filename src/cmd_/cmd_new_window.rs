@@ -47,25 +47,45 @@ unsafe fn cmd_new_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retv
         let mut idx = (*target).idx;
         // before;
 
-        // If -S and -n are given and -t is not and a single window with this
-        // name already exists, select it.
+        // The name is expanded, checked and cleaned here, as in 3.8, and
+        // spawn takes it as it is. The expansion may hold bytes that are
+        // not UTF-8, which the check refuses.
         let name = args_get(args, b'n');
-        if args_has(args, 'S') && !name.is_null() && (*target).idx == -1 {
-            let expanded = format_single(item, cstr_to_str(name), c, s, None, null_mut());
+        let mut wname: Option<CString> = None;
+        if !name.is_null() {
+            let expanded = format_single_bytes(item, name, c, s, None, null_mut());
+            let bytes = CStr::from_ptr(expanded.cast()).to_bytes().to_vec();
+            free_(expanded);
+            let Some(cleaned) = clean_name::clean_name(&bytes, false) else {
+                cmdq_error!(item, "invalid window name: {}", String::from_utf8_lossy(&bytes));
+                return cmd_retval::CMD_RETURN_ERROR;
+            };
+            // A clean name has no NUL.
+            wname = CString::new(cleaned).ok();
+        }
+
+        // If -S and -n are given and -t is not and a single window with this
+        // name already exists, select it. 3.8 expands the cleaned name again
+        // to compare it.
+        if args_has(args, 'S')
+            && let Some(wname) = wname.as_ref()
+            && (*target).idx == -1
+        {
+            let expanded = format_single_bytes(item, wname.as_ptr().cast(), c, s, None, null_mut());
+            let expanded_bytes = CStr::from_ptr(expanded.cast()).to_bytes().to_vec();
+            free_(expanded);
             for wl in (*s).windows() {
-                if (*winlink_window(wl)).name.as_deref() != Some(cstr_to_str(expanded)) {
+                if (*winlink_window(wl)).name.as_deref().map(str::as_bytes) != Some(expanded_bytes.as_slice()) {
                     continue;
                 }
                 if new_wl.is_none() {
                     new_wl = Some(wl.id);
                     continue;
                 }
-                cmdq_error!(item, "multiple windows named {}", _s(name));
-                free_(expanded);
+                cmdq_error!(item, "multiple windows named {}", wname.to_string_lossy());
                 return cmd_retval::CMD_RETURN_ERROR;
             }
 
-            free_(expanded);
             if new_wl.is_some() {
                 if args_has(args, 'd') {
                     return cmd_retval::CMD_RETURN_NORMAL;
@@ -93,7 +113,7 @@ unsafe fn cmd_new_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retv
         sc.s = if s.is_null() { None } else { Some(SessionId((*s).id)) };
         sc.tc = client_to_id(tc);
 
-        sc.name = args_get(args, b'n');
+        sc.name = wname.as_ref().map_or(null(), |n| n.as_ptr().cast());
         args_to_vector(args, &raw mut sc.argc, &raw mut sc.argv);
         let mut extra = Environ::new();
 

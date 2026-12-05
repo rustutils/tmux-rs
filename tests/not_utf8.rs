@@ -196,3 +196,61 @@ fn pane_start_path_like_3_8() {
     let _ = std::fs::remove_dir(&dir);
     assert!(out.asked[0].ends_with(b"\xff\n"), "{:?}", out.asked);
 }
+
+// Window names.
+
+#[test]
+fn new_window_name_like_3_8() {
+    let out = like_3_8(
+        "nw-n",
+        "new-window -d -n \"a\\377b\"\n",
+        &[&[
+            "list-windows",
+            "-f",
+            "#{window_index}",
+            "-F",
+            "#{window_index} #{window_name}",
+        ]],
+    );
+    assert_eq!(
+        out.sourced.1,
+        "invalid window name: a\u{fffd}b\n".as_bytes()
+    );
+}
+
+#[test]
+fn new_window_name_with_a_format_like_3_8() {
+    like_3_8(
+        "nw-n-format",
+        "new-window -d -n \"#{session_name}-x\"\nnew-window -d -S -n \"#{session_name}-x\"\n",
+        &[&[
+            "list-windows",
+            "-f",
+            "#{window_index}",
+            "-F",
+            "#{window_index} #{window_name}",
+        ]],
+    );
+}
+
+#[test]
+fn new_session_window_name_like_3_8() {
+    let out = like_3_8(
+        "ns-n",
+        "new-session -d -s other -n \"w\\377w\"\n",
+        &[&["list-sessions", "-F", "#{session_name}"]],
+    );
+    assert_eq!(
+        out.sourced.1,
+        "invalid window name: w\u{fffd}w\n".as_bytes()
+    );
+}
+
+#[test]
+fn rename_window_like_3_8() {
+    let out = like_3_8("rw", "rename-window \"a\\377b\"\n", &[]);
+    assert_eq!(
+        out.sourced.1,
+        "invalid window name: a\u{fffd}b\n".as_bytes()
+    );
+}

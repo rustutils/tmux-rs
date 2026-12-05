@@ -84,8 +84,6 @@ pub unsafe fn spawn_log(from: &str, sc: *mut spawn_context) {
 
 pub unsafe fn spawn_window(sc: *mut spawn_context) -> Result<WinlinkId, String> {
     unsafe {
-        let item = (*sc).item;
-        let c = cmdq_get_client(item);
         let s = (*sc).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let mut idx = (*sc).idx;
         let mut w: *mut window;
@@ -199,13 +197,8 @@ pub unsafe fn spawn_window(sc: *mut spawn_context) -> Result<WinlinkId, String> 
         // Set the name of the new window.
         if !(*sc).flags.intersects(SPAWN_RESPAWN) {
             if !(*sc).name.is_null() {
-                let p = format_single(item, cstr_to_str((*sc).name), c, s, None, null_mut());
-                (*w).name = Some(
-                    std::ffi::CStr::from_ptr(p.cast())
-                        .to_string_lossy()
-                        .into_owned(),
-                );
-                free_(p);
+                // The command expanded and cleaned the name (3.8).
+                (*w).name = Some(cstr_to_string_lossy((*sc).name));
                 options_set_number((*w).options, "automatic-rename", 0);
             } else {
                 (*w).name = Some(default_window_name(w));

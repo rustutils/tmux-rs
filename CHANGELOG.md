@@ -25,6 +25,10 @@
   server, and the pane starts in that directory (`new-window`, `split-window`,
   `new-session`, `attach-session`). `#{session_path}` and `#{pane_start_path}`
   show such a directory as it is.
+- A window name with bytes that are not valid UTF-8 given to `new-window -n`
+  or `new-session -n` no longer crashes the server. It is refused with
+  "invalid window name", as in tmux 3.8, and `rename-window` shows the name
+  in that message instead of a placeholder.
 
 ## 0.5.0 (2026-12-04)
 

@@ -100,6 +100,22 @@ unsafe fn cmd_new_session_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
                 return cmd_retval::CMD_RETURN_ERROR;
             }
 
+            // The window name is expanded, checked and cleaned here, as in
+            // 3.8, and spawn takes it as it is.
+            let mut wname: Option<CString> = None;
+            tmp = args_get_(args, 'n');
+            if !tmp.is_null() {
+                let expanded = format_single_bytes(item, tmp, c, null_mut(), None, null_mut());
+                let bytes = CStr::from_ptr(expanded.cast()).to_bytes().to_vec();
+                free_(expanded);
+                let Some(cleaned) = clean_name(&bytes, false) else {
+                    cmdq_error!(item, "invalid window name: {}", String::from_utf8_lossy(&bytes));
+                    return cmd_retval::CMD_RETURN_ERROR;
+                };
+                // A clean name has no NUL.
+                wname = CString::new(cleaned).ok();
+            }
+
             let mut newname = None;
             tmp = args_get_(args, 's');
             if !tmp.is_null() {
@@ -323,7 +339,7 @@ unsafe fn cmd_new_session_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
                 sc.tc = client_to_id(c);
             }
 
-            sc.name = args_get_(args, 'n');
+            sc.name = wname.as_ref().map_or(null(), |n| n.as_ptr().cast());
             args_to_vector(args, &raw mut sc.argc, &raw mut sc.argv);
 
             sc.idx = -1;
