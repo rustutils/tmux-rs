@@ -50,7 +50,6 @@
 79 src/cmd_/cmd_queue.rs
 2 src/cmd_/cmd_rename_session.rs
 2 src/cmd_/cmd_rename_window.rs
-4 src/cmd_/cmd_resize_pane.rs
 2 src/cmd_/cmd_resize_window.rs
 2 src/cmd_/cmd_respawn_window.rs
 2 src/cmd_/cmd_select_layout.rs
@@ -96,7 +95,7 @@
 87 src/options_/mod.rs
 13 src/osdep.rs
 19 src/overlay.rs
-10 src/pane_ops.rs
+15 src/pane_ops.rs
 8 src/pane_pipe.rs
 26 src/pane_prompt.rs
 14 src/paste/mod.rs

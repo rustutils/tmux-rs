@@ -16,7 +16,7 @@
 
 use std::ffi::CString;
 
-use crate::cmd_::pane_op::{Direction, PaneOp, SelectPane, SpawnRequest, SwapWith};
+use crate::cmd_::pane_op::{Direction, PaneOp, ResizePane, SelectPane, SpawnRequest, SwapWith};
 use crate::options_::*;
 use crate::window_::{window_pane_next_in_list, window_pane_prev_in_list};
 use crate::*;
@@ -435,6 +435,48 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<(), Stri
                 }
             }
             PaneOp::Select(select) => return select_pane(item, select),
+            PaneOp::TrimHistory(pane) => {
+                let Some(wp) = pane_from_id(pane) else {
+                    return Ok(());
+                };
+                if !(*wp).modes.is_empty() {
+                    return Ok(());
+                }
+                let gd: *mut Grid = &raw mut *(*wp).term.base.grid;
+                let mut adjust = screen_size_y(&raw mut (*wp).term.base) - 1 - (*wp).term.base.cy;
+                if adjust > (*gd).hsize {
+                    adjust = (*gd).hsize;
+                }
+                (*gd).remove_history(adjust);
+                (*wp).term.base.cy += adjust;
+                (*wp).flags |= window_pane_flags::PANE_REDRAW;
+            }
+            PaneOp::ResizeByMouse => {
+                let event = cmdq_get_event(item);
+                let c = cmdq_get_client(item);
+                let mut s = (*cmdq_get_target(item))
+                    .s
+                    .and_then(|id| session_from_id(id))
+                    .unwrap_or(null_mut());
+                if !(*event).m.valid || cmd_mouse_window(&(*event).m, &raw mut s).is_none() {
+                    return Ok(());
+                }
+                if c.is_null() || client_get_session(c) != s {
+                    return Ok(());
+                }
+                (*c).mouse.take_drag(MouseDrag::ResizePane, None);
+                resize_pane_mouse_update(c, &raw mut (*event).m);
+            }
+            PaneOp::ToggleZoom { winlink, pane } => {
+                let w = winlink_window(winlink);
+                if (*w).flags.intersects(window_flag::ZOOMED) {
+                    window_unzoom(w, 1);
+                } else {
+                    window_zoom(window_pane_ptr(Some(pane)));
+                }
+                server_redraw_window(w);
+            }
+            PaneOp::Resize(resize) => return resize_pane(resize),
             PaneOp::Respawn {
                 session,
                 winlink,
@@ -570,6 +612,163 @@ unsafe fn select_pane_redraw(w: *mut window) {
                     (*c).flags |= client_flag::REDRAWSTATUS;
                 }
             }
+        }
+    }
+}
+
+/// resize-pane's sizes, edges and the layout events (see
+/// [`ResizePane`]), in C's order: the window is unzoomed first, and an
+/// error stops what is left.
+unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
+    unsafe {
+        let w = winlink_window(resize.winlink);
+        let wp = window_pane_ptr(Some(resize.pane));
+        let x: i32;
+        let mut y: i32;
+        server_unzoom_window(w);
+
+        // A zoomed window was unzoomed, which may have replaced the
+        // pane's cell.
+        let lc = (*wp).layout_cell;
+
+        if let Some(width) = &resize.width {
+            x = size_percentage(width, (*w).sx).map_err(|cause| format!("width {cause}"))?;
+            layout_resize_pane_to(wp, layout_type::LAYOUT_LEFTRIGHT, x as u32);
+        }
+        if let Some(height) = &resize.height {
+            y = size_percentage(height, (*w).sy).map_err(|cause| format!("height {cause}"))?;
+
+            let status: i32 = options_get_number___(&*(*w).options, "pane-border-status");
+            match pane_status::try_from(status) {
+                Ok(pane_status::PANE_STATUS_TOP) => {
+                    if y != i32::MAX && (*wp).yoff == 1 {
+                        y += 1;
+                    }
+                }
+                Ok(pane_status::PANE_STATUS_BOTTOM) => {
+                    if y != i32::MAX && (*wp).yoff + (*wp).sy == (*w).sy - 1 {
+                        y += 1;
+                    }
+                }
+                Ok(pane_status::PANE_STATUS_OFF) | Err(_) => (),
+            }
+            layout_resize_pane_to(wp, layout_type::LAYOUT_TOPBOTTOM, y as u32);
+        }
+
+        // Each direction given moves the pane's edge, in C's order U, D,
+        // L, R (3.8).
+        for (direction, value) in &resize.edges {
+            // Arguments come from C strings and hold no NUL.
+            let value = CString::new(value.as_slice()).expect("adjustment with a NUL");
+            let mut adjust = match strtonum(value.as_ptr().cast(), i32::MIN, i32::MAX) {
+                Ok(n) => n,
+                Err(errstr) => return Err(format!("adjustment {}", errstr.to_string_lossy())),
+            };
+            let type_ = match direction {
+                Direction::Left | Direction::Right => layout_type::LAYOUT_LEFTRIGHT,
+                Direction::Up | Direction::Down => layout_type::LAYOUT_TOPBOTTOM,
+            };
+            if matches!(direction, Direction::Left | Direction::Up) {
+                // C negates an int: INT_MIN stays INT_MIN.
+                adjust = adjust.wrapping_neg();
+            }
+            layout_resize_pane(wp, type_, adjust, 1);
+        }
+
+        if lc.and_then(|id| (*w).layout.get(id)).is_some_and(|cell| cell.parent.is_some()) {
+            layout_fix_offsets(&*w);
+        }
+        layout_fix_panes(&*w, null_mut());
+        events_fire_window("window-layout-changed", w);
+        server_redraw_window(w);
+        Ok(())
+    }
+}
+
+/// A size of resize-pane -x or -y: cells, or a percentage of `whole`,
+/// up to 10000.
+fn size_percentage(value: &[u8], whole: u32) -> Result<i32, String> {
+    // Arguments come from C strings and hold no NUL.
+    let value = CString::new(value).expect("size with a NUL");
+    // SAFETY: the pointer is to a NUL terminated string that lives for
+    // the call.
+    let size = unsafe { args_string_percentage(value.as_ptr().cast(), 0, PANE_MAXIMUM as i64, whole as i64) };
+    // The size is at most PANE_MAXIMUM.
+    size.map(|v| v as i32)
+}
+
+/// The drag update of resize-pane -M: moves the borders under the
+/// mouse with it.
+pub(crate) unsafe fn resize_pane_mouse_update(c: *mut client, m: *mut mouse_event) {
+    unsafe {
+        let mut y: u32;
+        let mut ly: u32;
+
+        const OFFSETS: [[c_int; 2]; 5] = [[0, 0], [0, 1], [1, 0], [0, -1], [-1, 0]];
+        let mut ncells: u32 = 0;
+        let mut cells: [*mut layout_cell; OFFSETS.len()] = zeroed();
+        let mut resizes: u32 = 0;
+
+        let Some(wl) = cmd_mouse_window(&*m, null_mut()) else {
+            (*c).mouse.drag_update = None;
+            return;
+        };
+        let w: *mut window = winlink_window(wl);
+
+        y = (*m).report.y + (*m).oy;
+        let x: u32 = (*m).report.x + (*m).ox;
+        if (*m).statusat == 0 && y >= (*m).statuslines {
+            y -= (*m).statuslines;
+        } else if (*m).statusat > 0 && y >= (*m).statusat as u32 {
+            y = ((*m).statusat - 1) as u32;
+        }
+        ly = (*m).report.ly + (*m).oy;
+        let lx: u32 = (*m).report.lx + (*m).ox;
+        if (*m).statusat == 0 && ly >= (*m).statuslines {
+            ly -= (*m).statuslines;
+        } else if (*m).statusat > 0 && ly >= (*m).statusat as u32 {
+            ly = ((*m).statusat - 1) as u32;
+        }
+
+        for offset in OFFSETS {
+            let mut lc = layout_search_by_border(w, 
+                window_layout_root(w),
+                (lx as i32 + offset[0]).max(0) as u32,
+                (ly as i32 + offset[1]).max(0) as u32,
+            );
+            if lc.is_null() {
+                continue;
+            }
+
+            for j in 0..ncells {
+                if cells[j as usize] == lc {
+                    lc = null_mut();
+                    break;
+                }
+            }
+            if lc.is_null() {
+                continue;
+            }
+
+            cells[ncells as usize] = lc;
+            ncells += 1;
+        }
+        if ncells == 0 {
+            return;
+        }
+
+        for i in 0..ncells {
+            let type_ = (*lc_parent(w, cells[i as usize])).type_;
+            if y != ly && type_ == layout_type::LAYOUT_TOPBOTTOM {
+                layout_resize_layout(w, cells[i as usize], type_, y as i32 - ly as i32, 0);
+                resizes += 1;
+            } else if x != lx && type_ == layout_type::LAYOUT_LEFTRIGHT {
+                layout_resize_layout(w, cells[i as usize], type_, x as i32 - lx as i32, 0);
+                resizes += 1;
+            }
+        }
+        if resizes != 0 {
+            server_redraw_window(w);
         }
     }
 }

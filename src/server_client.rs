@@ -989,7 +989,7 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, mut ev: key_event
                     if (key & KEYC_MASK_KEY) == keyc::KEYC_DRAGGING as u64 {
                         match (*c).mouse.drag_update {
                             Some(MouseDrag::ResizePane) => {
-                                crate::cmd_::cmd_resize_pane::cmd_resize_pane_mouse_update(c, m);
+                                crate::pane_ops::resize_pane_mouse_update(c, m);
                             }
                             Some(MouseDrag::CopySelection) => window_copy_drag_update(c, m),
                             None => unreachable!("a drag in progress has an update"),

@@ -84,6 +84,20 @@ pub struct SelectPane {
     pub zoom: bool,
 }
 
+/// What resize-pane changes besides zoom: the pane's width and height
+/// (-x, -y, cells or a percentage of the window) and its edges (-U, -D,
+/// -L, -R in that order, each with its adjustment). Sizes and
+/// adjustments are parsed when they are reached, as in C, so an error
+/// comes after the window was unzoomed and the sizes before it set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResizePane {
+    pub winlink: WinlinkId,
+    pub pane: PaneId,
+    pub width: Option<Vec<u8>>,
+    pub height: Option<Vec<u8>>,
+    pub edges: Vec<(Direction, Vec<u8>)>,
+}
+
 /// A change to panes that a pane command makes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PaneOp {
@@ -130,6 +144,16 @@ pub enum PaneOp {
     },
     /// select-pane without -l, -m or -M.
     Select(SelectPane),
+    /// Drop the history lines below the cursor of a pane not in a mode
+    /// (resize-pane -T).
+    TrimHistory(PaneId),
+    /// Start resizing panes with the mouse event of the command
+    /// (resize-pane -M).
+    ResizeByMouse,
+    /// Unzoom the winlink's window, or zoom the pane (resize-pane -Z).
+    ToggleZoom { winlink: WinlinkId, pane: PaneId },
+    /// resize-pane without -T, -M or -Z.
+    Resize(ResizePane),
     /// Start `spawn` in a pane again (respawn-pane), killing what runs
     /// there first with `kill`, otherwise failing when something does.
     /// The session and winlink are the target's, as `spawn_pane` wants.
