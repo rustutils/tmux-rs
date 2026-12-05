@@ -110,7 +110,6 @@ fn kill_the_active_pane_makes_the_last_active_like_3_8() {
 }
 
 #[test]
-#[ignore = "3.8 gives a closed pane's space to the next pane"]
 fn kill_the_last_pane_like_3_8() {
     let p = order_like_3_8(
         "kill-last",
@@ -120,7 +119,6 @@ fn kill_the_last_pane_like_3_8() {
 }
 
 #[test]
-#[ignore = "3.8 gives a closed pane's space to the next pane"]
 fn kill_pane_with_a_stack_of_last_panes_like_3_8() {
     // The active pane goes, then the next one: the stack decides both.
     order_like_3_8(

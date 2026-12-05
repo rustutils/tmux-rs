@@ -11,6 +11,9 @@
   the place its `align=` gives, and the status line shows around them.
 - `new-window -S` with `-t` (tmux 3.8): when a window is at that index, it is
   selected instead of failing because the index is in use.
+- When a pane is closed, its space goes to the pane after it, or to the one
+  before when it was the last, as in tmux 3.8. Before, a pane in the middle
+  gave its space to the pane before it.
 
 ### Fixed
 

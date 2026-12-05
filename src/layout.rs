@@ -510,12 +510,13 @@ pub unsafe fn layout_destroy_cell(
             return;
         }
 
-        // Merge the space into the previous or next cell
-        let lcother: *mut layout_cell = if lc == (*lcparent).cells.first().copied().map_or(null_mut(), |id| lc_ptr(w as *const _ as *mut window, id)) {
-            layout_next_sibling(w, lc)
-        } else {
-            layout_prev_sibling(w, lc)
-        };
+        // Merge the space into the next cell, or the previous one for the
+        // last cell (3.8's layout_cell_get_neighbour: every cell is tiled
+        // until floating panes come, ENG-152).
+        let mut lcother = layout_next_sibling(w, lc);
+        if lcother.is_null() {
+            lcother = layout_prev_sibling(w, lc);
+        }
 
         if !lcother.is_null() {
             if (*lcparent).type_ == layout_type::LAYOUT_LEFTRIGHT {
