@@ -224,6 +224,7 @@ mod tests {
             id: ClientId(7),
             attached: true,
             control: false,
+            read_only: false,
         });
         let a = args(&[('w', None)], &["clip"]);
         let mut c = ctx(&a, p);

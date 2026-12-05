@@ -175,6 +175,7 @@ unsafe fn cmd_ctx_parts(item: *mut cmdq_item) -> CmdCtxParts {
                 id: (*c).id,
                 attached: !client_get_session(c).is_null(),
                 control: (*c).flags.intersects(client_flag::CONTROL),
+                read_only: (*c).flags.intersects(client_flag::READONLY),
             })
         };
         let pane_info = |id: PaneId| {
@@ -203,6 +204,10 @@ unsafe fn cmd_ctx_parts(item: *mut cmdq_item) -> CmdCtxParts {
                     environ: Rc::clone(&(*s).environ),
                 })
             }),
+            // The session may have gone while the item waited.
+            source_session: (*cmdq_get_source(item))
+                .s
+                .filter(|&id| session_from_id(id).is_some()),
             now: now(),
             buffer_limit: buffer_limit(),
             parse_flags: (*(*item).cmd).parse_flags,
@@ -220,6 +225,7 @@ unsafe fn cmd_detached_parts(client: Option<ClientId>) -> CmdCtxParts {
             id: (*c).id,
             attached: !client_get_session(c).is_null(),
             control: (*c).flags.intersects(client_flag::CONTROL),
+            read_only: (*c).flags.intersects(client_flag::READONLY),
         });
         CmdCtxParts {
             client: info,
@@ -228,6 +234,7 @@ unsafe fn cmd_detached_parts(client: Option<ClientId>) -> CmdCtxParts {
             target_winlink: None,
             target_window: None,
             target_session: None,
+            source_session: None,
             now: now(),
             buffer_limit: buffer_limit(),
             parse_flags: cmd_parse_input_flags::empty(),
@@ -545,6 +552,19 @@ impl CmdHost for ItemHost {
         unsafe {
             sort_get_clients(criteria)
                 .into_iter()
+                .map(|c| {
+                    let s = client_get_session(c);
+                    ((*c).id, (!s.is_null()).then(|| SessionId((*s).id)))
+                })
+                .collect()
+        }
+    }
+
+    fn all_clients(&mut self) -> Vec<(ClientId, Option<SessionId>)> {
+        // SAFETY: clients_iter gives the live clients of the registry,
+        // valid while a command runs.
+        unsafe {
+            clients_iter()
                 .map(|c| {
                     let s = client_get_session(c);
                     ((*c).id, (!s.is_null()).then(|| SessionId((*s).id)))
@@ -927,6 +947,24 @@ unsafe fn cmd_apply_effects(item: *mut cmdq_item, place: &mut Place, effects: Ve
                     }
                 }
                 CmdEffect::RemoveSink(sink) => events_remove_sink(sink),
+                CmdEffect::DetachClient { client, kill } => {
+                    if let Some(c) = client_from_id(client) {
+                        let msgtype = if kill { msgtype::MSG_DETACHKILL } else { msgtype::MSG_DETACH };
+                        server_client_detach(c, msgtype);
+                    }
+                }
+                CmdEffect::ExecClient { client, command } => {
+                    if let Some(c) = client_from_id(client) {
+                        // The command is bytes from the client, cut at a NUL.
+                        let command = CString::new(command).unwrap_or_default();
+                        server_client_exec(c, command.as_ptr().cast());
+                    }
+                }
+                CmdEffect::SuspendClient(client) => {
+                    if let Some(c) = client_from_id(client) {
+                        server_client_suspend(c);
+                    }
+                }
             }
         }
     }
@@ -1043,6 +1081,7 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> cmd_retval {
                 cmd_retval::CMD_RETURN_ERROR
             }
             Ok(CmdFlow::Done) => cmd_retval::CMD_RETURN_NORMAL,
+            Ok(CmdFlow::Stop) => cmd_retval::CMD_RETURN_STOP,
             Ok(CmdFlow::ReadFile { path, then }) => {
                 debug_assert!(!item.is_null(), "a detached context reads no file");
                 let path = file_path(path);

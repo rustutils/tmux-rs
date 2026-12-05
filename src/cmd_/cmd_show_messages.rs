@@ -90,6 +90,7 @@ mod tests {
             id: ClientId(4),
             attached: true,
             control: false,
+            read_only: false,
         });
         let a = args(&[('T', None), ('J', None), ('t', Some("/dev/x"))], &[]);
         let mut c = ctx(&a, p);

@@ -171,6 +171,7 @@ mod tests {
                 id: ClientId(1),
                 attached,
                 control,
+                read_only: false,
             });
             let mut c = ctx(&a, p);
             assert!(matches!(cmd_show_buffer_exec(&mut c), Ok(CmdFlow::Done)));

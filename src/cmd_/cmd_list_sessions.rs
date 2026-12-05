@@ -78,6 +78,7 @@ mod tests {
             id: ClientId(7),
             attached: false,
             control: false,
+            read_only: false,
         });
         let a = args(&[('F', Some("x"))], &[]);
         let mut c = ctx_with(&a, p, host());

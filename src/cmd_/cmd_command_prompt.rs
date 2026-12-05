@@ -256,6 +256,7 @@ mod tests {
             id: ClientId(3),
             attached: true,
             control: false,
+            read_only: false,
         });
         p
     }

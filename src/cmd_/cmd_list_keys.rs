@@ -325,6 +325,7 @@ mod tests {
             id: ClientId(3),
             attached: true,
             control: false,
+            read_only: false,
         });
         let a = args(&[('1', None), ('F', Some(F))], &[]);
         let mut c = ctx_with(&a, p, host());
@@ -341,6 +342,7 @@ mod tests {
             id: ClientId(3),
             attached: true,
             control: true,
+            read_only: false,
         });
         let mut c = ctx_with(&a, p, host());
         cmd_list_keys_exec(&mut c).unwrap();

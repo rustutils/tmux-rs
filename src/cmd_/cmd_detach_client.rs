@@ -12,7 +12,12 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-use crate::*;
+//! detach-client and suspend-client, converted to run in a [`CmdCtx`].
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::{ClientId, CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_DETACH_CLIENT_ENTRY: cmd_entry = cmd_entry {
     name: "detach-client",
@@ -28,7 +33,7 @@ pub static CMD_DETACH_CLIENT_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::CMD_READONLY.union(cmd_flag::CMD_CLIENT_TFLAG),
-    exec: CmdExec::Old(cmd_detach_client_exec),
+    exec: CmdExec::Ctx(cmd_detach_client_exec),
     target: cmd_entry_flag::zeroed(),
 };
 
@@ -40,75 +45,202 @@ pub static CMD_SUSPEND_CLIENT_ENTRY: cmd_entry = cmd_entry {
     usage: "[-t target-client]",
 
     flags: cmd_flag::CMD_CLIENT_TFLAG,
-    exec: CmdExec::Old(cmd_detach_client_exec),
+    exec: CmdExec::Ctx(cmd_suspend_client_exec),
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };
 
-pub unsafe fn cmd_detach_client_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let source = cmdq_get_source(item);
-        let tc = cmdq_get_target_client(item);
-        let cmd = args_get(args, b'E');
+/// What detach-client refuses.
+#[derive(Debug, thiserror::Error)]
+pub enum DetachError {
+    /// A read-only client asked for -a, -s or another client.
+    #[error("client is read-only")]
+    ReadOnly,
+}
 
-        if std::ptr::eq(cmd_get_entry(self_), &CMD_SUSPEND_CLIENT_ENTRY) {
-            server_client_suspend(tc);
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
+/// detach-client: detaches the target client (-t), every client of a
+/// session (-s), or every attached client but the target (-a). With -P
+/// the clients kill their parent process, with -E they run a shell
+/// command in their place. A detach that may include the command's own
+/// client stops the rest of its queue, as C does.
+fn cmd_detach_client_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    // CMD_CLIENT_TFLAG without CANFAIL: the queue found it or failed.
+    let Some(tc) = ctx.target_client() else {
+        debug_assert!(false, "detach-client without a target client");
+        return Ok(CmdFlow::Done);
+    };
 
-        // A read-only client may detach only itself (3.8). 3.8 reads the
-        // client without a check, a command without one is let through.
-        let c = cmdq_get_client(item);
-        if !c.is_null()
-            && (*c).flags.intersects(client_flag::READONLY)
-            && (args_has(args, 's') || args_has(args, 'a') || c != tc)
-        {
-            cmdq_error!(item, "client is read-only");
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
+    // A read-only client may detach only itself (3.8). 3.8 reads the
+    // client without a check, a command without one is let through.
+    if let Some(c) = ctx.client()
+        && c.read_only
+        && (args.has('s') || args.has('a') || c.id != tc.id)
+    {
+        return Err(DetachError::ReadOnly.into());
+    }
 
-        let msgtype = if args_has(args, 'P') {
-            msgtype::MSG_DETACHKILL
-        } else {
-            msgtype::MSG_DETACH
+    let kill = args.has('P');
+    let command = args.get('E').map(<[u8]>::to_vec);
+    let detach = |ctx: &mut CmdCtx<'_>, client: ClientId| match &command {
+        Some(command) => ctx.exec_client(client, command.clone()),
+        None => ctx.detach_client(client, kill),
+    };
+
+    if args.has('s') {
+        let Some(s) = ctx.source_session() else {
+            return Ok(CmdFlow::Done);
         };
-
-        if args_has(args, 's') {
-            let s = (*source).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-            if s.is_null() {
-                return cmd_retval::CMD_RETURN_NORMAL;
+        for (client, session) in ctx.host().all_clients() {
+            if session == Some(s) {
+                detach(ctx, client);
             }
-            for loop_ in clients_iter() {
-                if client_get_session(loop_) == s {
-                    if !cmd.is_null() {
-                        server_client_exec(loop_, cmd);
-                    } else {
-                        server_client_detach(loop_, msgtype);
-                    }
+        }
+        return Ok(CmdFlow::Stop);
+    }
+
+    if args.has('a') {
+        for (client, session) in ctx.host().all_clients() {
+            if session.is_some() && client != tc.id {
+                detach(ctx, client);
+            }
+        }
+        return Ok(CmdFlow::Done);
+    }
+
+    detach(ctx, tc.id);
+    Ok(CmdFlow::Stop)
+}
+
+/// suspend-client: the target client stops itself (SIGTSTP) until its
+/// terminal brings it back.
+fn cmd_suspend_client_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    if let Some(tc) = ctx.target_client() {
+        ctx.suspend_client(tc.id);
+    }
+    Ok(CmdFlow::Done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::SessionId;
+    use crate::cmd_::context::testing::{TestHost, args, ctx, ctx_with, parts};
+    use crate::cmd_::context::{ClientInfo, CmdEffect, CmdCtxParts};
+
+    fn client(id: u64, read_only: bool) -> ClientInfo {
+        ClientInfo {
+            id: ClientId(id),
+            attached: true,
+            control: false,
+            read_only,
+        }
+    }
+
+    /// Parts with `c` as the command's client and `tc` as its target.
+    fn with(c: Option<ClientInfo>, tc: ClientInfo) -> CmdCtxParts {
+        let mut p = parts();
+        p.client = c;
+        p.target_client = Some(tc);
+        p
+    }
+
+    /// A host with clients 1 and 2 in session 0, 3 in session 1, 4
+    /// without one.
+    fn host() -> TestHost {
+        TestHost {
+            plain: true,
+            clients: vec![
+                (ClientId(1), Some(SessionId(0))),
+                (ClientId(2), Some(SessionId(0))),
+                (ClientId(3), Some(SessionId(1))),
+                (ClientId(4), None),
+            ],
+            ..TestHost::default()
+        }
+    }
+
+    /// The clients detached (with kill) or given a command, in order.
+    fn done(effects: &[CmdEffect]) -> Vec<String> {
+        effects
+            .iter()
+            .map(|e| match e {
+                CmdEffect::DetachClient { client, kill } => format!("detach {} {kill}", client.0),
+                CmdEffect::ExecClient { client, command } => {
+                    format!("exec {} {}", client.0, String::from_utf8_lossy(command))
                 }
-            }
-            return cmd_retval::CMD_RETURN_STOP;
-        }
+                CmdEffect::SuspendClient(client) => format!("suspend {}", client.0),
+                _ => "other".to_string(),
+            })
+            .collect()
+    }
 
-        if args_has(args, 'a') {
-            for loop_ in clients_iter() {
-                if !client_get_session(loop_).is_null() && loop_ != tc {
-                    if !cmd.is_null() {
-                        server_client_exec(loop_, cmd);
-                    } else {
-                        server_client_detach(loop_, msgtype);
-                    }
-                }
-            }
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
+    #[test]
+    fn detaches_the_target_and_stops() {
+        let a = args(&[], &[]);
+        let mut c = ctx_with(&a, with(Some(client(1, false)), client(2, false)), host());
+        assert!(matches!(cmd_detach_client_exec(&mut c), Ok(CmdFlow::Stop)));
+        assert_eq!(done(&c.take_effects()), ["detach 2 false"]);
+    }
 
-        if !cmd.is_null() {
-            server_client_exec(tc, cmd);
-        } else {
-            server_client_detach(tc, msgtype);
+    #[test]
+    fn kills_the_parent_or_runs_a_command() {
+        let a = args(&[('P', None)], &[]);
+        let mut c = ctx_with(&a, with(None, client(2, false)), host());
+        cmd_detach_client_exec(&mut c).unwrap();
+        assert_eq!(done(&c.take_effects()), ["detach 2 true"]);
+
+        let a = args(&[('E', Some("vi x"))], &[]);
+        let mut c = ctx_with(&a, with(None, client(2, false)), host());
+        cmd_detach_client_exec(&mut c).unwrap();
+        assert_eq!(done(&c.take_effects()), ["exec 2 vi x"]);
+    }
+
+    #[test]
+    fn detaches_all_but_the_target() {
+        let a = args(&[('a', None)], &[]);
+        let mut c = ctx_with(&a, with(None, client(2, false)), host());
+        assert!(matches!(cmd_detach_client_exec(&mut c), Ok(CmdFlow::Done)));
+        assert_eq!(done(&c.take_effects()), ["detach 1 false", "detach 3 false"]);
+    }
+
+    #[test]
+    fn detaches_a_session() {
+        let a = args(&[('s', Some("x"))], &[]);
+        let mut p = with(None, client(3, false));
+        p.source_session = Some(SessionId(0));
+        let mut c = ctx_with(&a, p, host());
+        assert!(matches!(cmd_detach_client_exec(&mut c), Ok(CmdFlow::Stop)));
+        assert_eq!(done(&c.take_effects()), ["detach 1 false", "detach 2 false"]);
+
+        // A session that was not found (CANFAIL) detaches nothing.
+        let mut c = ctx_with(&a, with(None, client(3, false)), host());
+        assert!(matches!(cmd_detach_client_exec(&mut c), Ok(CmdFlow::Done)));
+        assert!(c.take_effects().is_empty());
+    }
+
+    #[test]
+    fn read_only_detaches_only_itself() {
+        for (flags, target) in [(&[('a', None)][..], 1), (&[('s', Some("x"))], 1), (&[], 2)] {
+            let a = args(flags, &[]);
+            let mut c = ctx_with(&a, with(Some(client(1, true)), client(target, false)), host());
+            let Err(error) = cmd_detach_client_exec(&mut c) else {
+                panic!("a read-only client detached {flags:?} {target}");
+            };
+            assert_eq!(error.to_string(), "client is read-only");
+            assert!(c.take_effects().is_empty());
         }
-        cmd_retval::CMD_RETURN_STOP
+        let a = args(&[], &[]);
+        let mut c = ctx_with(&a, with(Some(client(1, true)), client(1, true)), host());
+        cmd_detach_client_exec(&mut c).unwrap();
+        assert_eq!(done(&c.take_effects()), ["detach 1 false"]);
+    }
+
+    #[test]
+    fn suspends() {
+        let a = args(&[], &[]);
+        let mut c = ctx(&a, with(None, client(2, false)));
+        cmd_suspend_client_exec(&mut c).unwrap();
+        assert_eq!(done(&c.take_effects()), ["suspend 2"]);
     }
 }

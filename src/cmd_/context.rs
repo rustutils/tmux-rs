@@ -83,6 +83,9 @@ pub type FileThen = Box<dyn FnOnce(&mut CmdCtx<'_>, FileDone) -> CmdResult>;
 pub enum CmdFlow {
     /// The command is finished.
     Done,
+    /// The command is finished and the rest of its client's queue is
+    /// dropped (C's `CMD_RETURN_STOP`, after a client detaches).
+    Stop,
     /// Read a client file, then call `then` with its contents. The
     /// command waits until then. A path of "-" is the client's standard
     /// input.
@@ -226,6 +229,13 @@ pub enum CmdEffect {
     /// active pane of the context's client or the best pane
     /// (run-shell's output without an item).
     ShowInPane { pane: Option<PaneId>, text: Vec<u8> },
+    /// Detach a client, telling it to kill its parent process with
+    /// `kill` (`MSG_DETACHKILL`).
+    DetachClient { client: ClientId, kill: bool },
+    /// Detach a client and have it run `command` in place of itself.
+    ExecClient { client: ClientId, command: Vec<u8> },
+    /// Suspend a client (it stops itself with SIGTSTP).
+    SuspendClient(ClientId),
 }
 
 /// A change to one environment variable.
@@ -339,6 +349,12 @@ pub trait CmdHost {
     /// otherwise.
     fn clients(&mut self, criteria: &SortCriteria) -> Vec<(ClientId, Option<SessionId>)>;
 
+    /// Every client that has not gone away, with its session, in the
+    /// server's list order (oldest first). Unlike [`CmdHost::clients`]
+    /// this keeps suspended and exiting clients, as C's walks of the
+    /// client list do.
+    fn all_clients(&mut self) -> Vec<(ClientId, Option<SessionId>)>;
+
     /// The bindings of the table called `table`, or of every table
     /// (tables by name), by key unless sorted otherwise.
     fn key_bindings(&mut self, table: Option<&[u8]>, criteria: &SortCriteria) -> Vec<ListedBinding>;
@@ -428,6 +444,8 @@ pub struct ClientInfo {
     pub attached: bool,
     /// Whether it is a control mode client.
     pub control: bool,
+    /// Whether it is read-only (attach -r, server-access -r).
+    pub read_only: bool,
 }
 
 /// A pane, as a command sees it.
@@ -517,6 +535,7 @@ pub struct CmdCtx<'a> {
     target_winlink: Option<WinlinkId>,
     target_window: Option<WindowId>,
     target_session: Option<SessionInfo>,
+    source_session: Option<SessionId>,
     now: i64,
     buffer_limit: u32,
     parse_flags: cmd_parse_input_flags,
@@ -537,6 +556,9 @@ pub struct CmdCtxParts {
     pub target_window: Option<WindowId>,
     /// The session of the command's target.
     pub target_session: Option<SessionInfo>,
+    /// The session of the command's source (-s), for commands that
+    /// have one.
+    pub source_session: Option<SessionId>,
     /// Seconds since the epoch.
     pub now: i64,
     /// The buffer-limit option.
@@ -556,6 +578,7 @@ impl<'a> CmdCtx<'a> {
             target_winlink: parts.target_winlink,
             target_window: parts.target_window,
             target_session: parts.target_session,
+            source_session: parts.source_session,
             now: parts.now,
             buffer_limit: parts.buffer_limit,
             parse_flags: parts.parse_flags,
@@ -708,6 +731,11 @@ impl<'a> CmdCtx<'a> {
         self.host.window_panes(window)
     }
 
+    /// The session of the command's source (-s), if it has one.
+    pub fn source_session(&self) -> Option<SessionId> {
+        self.source_session
+    }
+
     /// The session of the command's target, if it has one.
     pub fn target_session(&self) -> Option<&SessionInfo> {
         self.target_session.as_ref()
@@ -837,6 +865,21 @@ impl<'a> CmdCtx<'a> {
     /// pane of the client's session (or the best pane) without one.
     pub fn show_in_pane(&mut self, pane: Option<PaneId>, text: Vec<u8>) {
         self.effects.push(CmdEffect::ShowInPane { pane, text });
+    }
+
+    /// Detach `client`, with `kill` telling it to kill its parent.
+    pub fn detach_client(&mut self, client: ClientId, kill: bool) {
+        self.effects.push(CmdEffect::DetachClient { client, kill });
+    }
+
+    /// Detach `client` and have it run `command` in its place.
+    pub fn exec_client(&mut self, client: ClientId, command: Vec<u8>) {
+        self.effects.push(CmdEffect::ExecClient { client, command });
+    }
+
+    /// Suspend `client`.
+    pub fn suspend_client(&mut self, client: ClientId) {
+        self.effects.push(CmdEffect::SuspendClient(client));
     }
 
     /// Takes the recorded effects, oldest first.
@@ -1090,6 +1133,10 @@ pub(crate) mod testing {
             self.clients.clone()
         }
 
+        fn all_clients(&mut self) -> Vec<(ClientId, Option<SessionId>)> {
+            self.clients.clone()
+        }
+
         fn key_bindings(&mut self, table: Option<&[u8]>, _criteria: &SortCriteria) -> Vec<ListedBinding> {
             self.bindings
                 .iter()
@@ -1269,6 +1316,7 @@ pub(crate) mod testing {
             target_winlink: None,
             target_window: None,
             target_session: None,
+            source_session: None,
             now: 1000,
             buffer_limit: 50,
             parse_flags: cmd_parse_input_flags::empty(),

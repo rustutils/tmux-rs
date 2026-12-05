@@ -88,6 +88,7 @@ mod tests {
             id: ClientId(4),
             attached: true,
             control: false,
+            read_only: false,
         });
         let mut c = ctx(&a, p);
         let Ok(CmdFlow::ReadFile { path, then }) = cmd_load_buffer_exec(&mut c)

@@ -149,6 +149,7 @@ mod tests {
             id: ClientId(7),
             attached: true,
             control: false,
+            read_only: false,
         });
         p
     }

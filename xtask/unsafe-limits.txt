@@ -37,7 +37,6 @@
 8 src/cmd_/cmd_capture_pane.rs
 2 src/cmd_/cmd_choose_tree.rs
 2 src/cmd_/cmd_copy_mode.rs
-2 src/cmd_/cmd_detach_client.rs
 8 src/cmd_/cmd_display_menu.rs
 4 src/cmd_/cmd_display_message.rs
 10 src/cmd_/cmd_display_panes.rs
@@ -71,7 +70,7 @@
 2 src/cmd_/cmd_swap_window.rs
 2 src/cmd_/cmd_switch_client.rs
 63 src/cmd_/mod.rs
-81 src/cmd_/run.rs
+82 src/cmd_/run.rs
 128 src/cmd_parse.rs
 4 src/colour.rs
 2 src/compat/getopt.rs
