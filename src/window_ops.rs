@@ -59,9 +59,13 @@ pub unsafe fn window_op_apply(item: *mut cmdq_item, op: WindowOp) -> Result<(), 
                 client,
                 spawn,
                 kill,
+                empty,
             } => {
                 let cwd = spawn_cwd(&spawn);
                 let mut flags = SPAWN_RESPAWN;
+                if empty {
+                    flags |= SPAWN_EMPTY;
+                }
                 if kill {
                     flags |= SPAWN_KILL;
                 }

@@ -30,8 +30,8 @@
   are killed. Its usage line says the target is a pane.
 - `kill-window -f` (tmux 3.8): with `-a`, only the windows the filter is true
   for are killed.
-- `respawn-pane -E` (tmux 3.8): the pane is left empty, no program is
-  started.
+- `respawn-pane -E` and `respawn-window -E` (tmux 3.8): the pane is left
+  empty, no program is started.
 - `select-layout` gives tmux 3.8's errors for a layout string ("malformed
   layout header", "invalid layout checksum", "trailing data"), and skips
   spaces before it.

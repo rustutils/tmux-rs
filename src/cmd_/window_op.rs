@@ -154,16 +154,18 @@ pub enum WindowOp {
         target: WinlinkId,
         detached: bool,
     },
-    /// Start `spawn` in a window again (respawn-window): its other panes
-    /// go, and with `kill` what runs in the first pane is killed first,
-    /// otherwise it fails when something runs there. The session and
-    /// client are the target's, as `spawn_window` wants.
+    /// Start `spawn` in a window again (respawn-window), or with `empty`
+    /// nothing (-E): its other panes go, and with `kill` what runs in the
+    /// first pane is killed first, otherwise it fails when something runs
+    /// there. The session and client are the target's, as `spawn_window`
+    /// wants.
     Respawn {
         session: Option<SessionId>,
         winlink: WinlinkId,
         client: Option<ClientId>,
         spawn: SpawnRequest,
         kill: bool,
+        empty: bool,
     },
     /// Move the session to another window as `step` says (fails with "no
     /// next window", "no previous window" or "no last window"), then

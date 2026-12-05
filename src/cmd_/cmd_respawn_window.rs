@@ -25,8 +25,8 @@ pub static CMD_RESPAWN_WINDOW_ENTRY: cmd_entry = cmd_entry {
     name: "respawn-window",
     alias: Some("respawnw"),
 
-    args: args_parse::new("c:e:kt:", 0, -1, None),
-    usage: "[-k] [-c start-directory] [-e environment] [-t target-window] [shell-command]",
+    args: args_parse::new("c:e:Ekt:", 0, -1, None),
+    usage: "[-Ek] [-c start-directory] [-e environment] [-t target-window] [shell-command [argument ...]]",
 
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
     source: cmd_entry_flag::zeroed(),
@@ -37,7 +37,7 @@ pub static CMD_RESPAWN_WINDOW_ENTRY: cmd_entry = cmd_entry {
 
 /// respawn-window: starts the command (or the default command) in the
 /// target window again, with -k even when something still runs there.
-/// 3.8's -E (an empty pane) is not here yet (ENG-170).
+/// With -E its pane is left empty, no program is started.
 fn cmd_respawn_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     // A window target without CANFAIL: the queue found one.
     let Some(winlink) = ctx.target_winlink() else {
@@ -51,6 +51,7 @@ fn cmd_respawn_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         client: ctx.target_client().map(|c| c.id),
         spawn: SpawnRequest::from_args(args),
         kill: args.has('k'),
+        empty: args.has('E'),
     });
     Ok(CmdFlow::Done)
 }
@@ -65,7 +66,7 @@ mod tests {
     #[test]
     fn respawns_the_target_window() {
         let a = args(
-            &[('k', None), ('c', Some("/tmp")), ('e', Some("A=1")), ('e', Some("B=2"))],
+            &[('k', None), ('E', None), ('c', Some("/tmp")), ('e', Some("A=1")), ('e', Some("B=2"))],
             &["sleep", "1"],
         );
         let mut p = parts();
@@ -84,6 +85,7 @@ mod tests {
                     cwd: Some(b"/tmp".to_vec()),
                 },
                 kill: true,
+                empty: true,
             }]
         );
     }

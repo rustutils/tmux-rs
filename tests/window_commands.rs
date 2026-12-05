@@ -468,6 +468,30 @@ fn respawn_a_dead_window_like_3_8() {
     ]);
 }
 
+#[test]
+fn respawn_window_empty_like_3_8() {
+    // -k over a running program would close the emptied pane, as
+    // respawn-pane -k -E does, so the window is dead first.
+    like_3_8(&[
+        &["respawnw", "-E"],
+        &["set", "-g", "remain-on-exit", "on"],
+        &["neww", "-d", "printf before"],
+        &["PAUSE", "500"],
+        &["respawnw", "-E", "-t", ":1", "sleep", "995"],
+        &["capturep", "-p", "-t", ":1"],
+        &[
+            "display",
+            "-p",
+            "-t",
+            ":1",
+            "#{pane_dead} #{pane_current_command}",
+        ],
+        &["respawnw", "-k", "-t", ":1", "printf respawned; sleep 993"],
+        &["PAUSE", "300"],
+        &["capturep", "-p", "-t", ":1"],
+    ]);
+}
+
 // resize-window
 
 #[test]
