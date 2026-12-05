@@ -62,8 +62,8 @@ fn cmd_rename_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 mod tests {
     use super::*;
     use crate::WindowId;
-    use crate::cmd_::context::CmdEffect;
     use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::cmd_::window_op::testing::window_ops;
 
     /// Runs rename-window with `name` on window @2 and returns the
     /// result and its window changes.
@@ -73,15 +73,7 @@ mod tests {
         p.target_window = Some(WindowId(2));
         let mut c = ctx_with(&a, p, TestHost { plain: true, ..TestHost::default() });
         let result = cmd_rename_window_exec(&mut c).map(|_| ()).map_err(|e| e.to_string());
-        let ops = c
-            .take_effects()
-            .into_iter()
-            .map(|e| match e {
-                CmdEffect::Window(op) => op,
-                _ => panic!("rename-window recorded another effect"),
-            })
-            .collect();
-        (result, ops)
+        (result, window_ops(&mut c))
     }
 
     #[test]

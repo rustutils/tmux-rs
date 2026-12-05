@@ -19,7 +19,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::WindowId;
+use crate::{SessionId, WindowId, WinlinkId};
 
 /// A change to windows that a window command makes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,4 +27,34 @@ pub enum WindowOp {
     /// Give a window a name and turn automatic-rename off for it
     /// (rename-window).
     Rename { window: WindowId, name: Vec<u8> },
+    /// Swap the windows of two winlinks (swap-window). Fails when the
+    /// sessions are different but in one group, does nothing when the
+    /// winlinks show one window. With `detached` each session selects
+    /// its winlink, so the windows change places but not the sessions'
+    /// current indexes.
+    Swap {
+        source_session: SessionId,
+        source: WinlinkId,
+        target_session: SessionId,
+        target: WinlinkId,
+        detached: bool,
+    },
+}
+
+/// Helpers for the commands' unit tests.
+#[cfg(test)]
+pub mod testing {
+    use super::WindowOp;
+    use crate::cmd_::context::{CmdCtx, CmdEffect};
+
+    /// The window changes `ctx` recorded. Panics on any other effect.
+    pub fn window_ops(ctx: &mut CmdCtx<'_>) -> Vec<WindowOp> {
+        ctx.take_effects()
+            .into_iter()
+            .map(|e| match e {
+                CmdEffect::Window(op) => op,
+                _ => panic!("a window command recorded another effect"),
+            })
+            .collect()
+    }
 }

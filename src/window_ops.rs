@@ -44,7 +44,62 @@ pub unsafe fn window_op_apply(item: *mut cmdq_item, op: WindowOp) -> Result<(), 
                 server_redraw_window_borders(w);
                 server_status_window(w);
             }
+            WindowOp::Swap {
+                source_session,
+                source,
+                target_session,
+                target,
+                detached,
+            } => swap_window(source_session, source, target_session, target, detached)?,
         }
+        Ok(())
+    }
+}
+
+/// swap-window as C does it, from the group check on.
+unsafe fn swap_window(
+    source_session: SessionId,
+    source: WinlinkId,
+    target_session: SessionId,
+    target: WinlinkId,
+    detached: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    unsafe {
+        let (Some(src), Some(dst)) = (session_from_id(source_session), session_from_id(target_session)) else {
+            return Ok(());
+        };
+        let wl_src = winlink_of(Some(source));
+        let wl_dst = winlink_of(Some(target));
+
+        let sg_src = session_group_contains(src);
+        let sg_dst = session_group_contains(dst);
+        if src != dst && sg_src.is_some() && sg_src == sg_dst {
+            return Err("can't move window, sessions are grouped".into());
+        }
+
+        if wl_dst.window == wl_src.window {
+            return Ok(());
+        }
+
+        winlink_swap_windows(wl_src.id, wl_dst.id);
+
+        // The marked pane moves with its window.
+        if MARKED_PANE.wl == Some(wl_src.id) {
+            MARKED_PANE.wl = Some(wl_dst.id);
+        }
+        if detached {
+            session_select(dst, wl_dst.idx);
+            if src != dst {
+                session_select(src, wl_src.idx);
+            }
+        }
+        session_group_synchronize_from(src);
+        server_redraw_session_group(src);
+        if src != dst {
+            session_group_synchronize_from(dst);
+            server_redraw_session_group(dst);
+        }
+        recalculate_sizes();
         Ok(())
     }
 }
