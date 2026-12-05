@@ -651,10 +651,8 @@ pub unsafe fn status_prompt_redraw(c: *mut client) -> i32 {
     }
 }
 
-/// The columns of the message and prompt area: the whole line, aligned
-/// by the align directive of message-style (3.8's `status_message_area`).
-/// 3.8 also takes a width from message-style, which waits for the width
-/// directive of styles.
+/// The columns of the message and prompt area, from the width and
+/// align directives of message-style (3.8's `status_message_area`).
 ///
 /// # Safety
 /// `c` must be a valid client with a session.
@@ -662,6 +660,6 @@ unsafe fn status_message_area(c: *mut client) -> (u32, u32) {
     unsafe {
         let s = client_get_session(c);
         let sy = options_string_to_style((*s).options, "message-style", null_mut());
-        status_line::message_area((*c).tty.state.sx, sy.map(|sy| sy.align))
+        status_line::message_area((*c).tty.state.sx, sy.as_ref())
     }
 }

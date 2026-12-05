@@ -714,3 +714,65 @@ fn message_with_c_lets_pane_output_through_like_3_8() {
     shows(&out, "not frozen");
     shows(&out, "later");
 }
+
+// The width of message-style places the message and prompt area (3.8).
+// The format applies the style's align inside the area too, so what
+// shows the area is where a long message is cut.
+
+#[test]
+fn message_cut_to_an_area_of_fixed_width_like_3_8() {
+    let out = status_like_3_8(
+        &[&["set", "-g", "message-style", "fg=black,bg=yellow,width=10"]],
+        &[Run(&[
+            "display-message",
+            "-c",
+            "CLIENT",
+            "-d",
+            "0",
+            "0123456789abcdef",
+        ])],
+        "",
+    );
+    shows(&out, "0123456789");
+    lacks(&out, "abc");
+}
+
+#[test]
+fn message_cut_to_a_centred_area_of_a_percentage_like_3_8() {
+    let out = status_like_3_8(
+        &[&[
+            "set",
+            "-g",
+            "message-style",
+            "fg=black,bg=yellow,width=10%,align=centre",
+        ]],
+        &[Run(&[
+            "display-message",
+            "-c",
+            "CLIENT",
+            "-d",
+            "0",
+            "0123456789abcdef",
+        ])],
+        "",
+    );
+    lacks(&out, "0123456789abcdef");
+}
+
+#[test]
+fn prompt_cut_to_a_right_area_like_3_8() {
+    let out = status_like_3_8(
+        &[&[
+            "set",
+            "-g",
+            "message-style",
+            "fg=black,bg=yellow,width=12,align=right",
+        ]],
+        &[
+            Run(&["command-prompt", "-b", "-p", "a-long-prompt-text"]),
+            Pause(300),
+        ],
+        "",
+    );
+    lacks(&out, "a-long-prompt-text");
+}

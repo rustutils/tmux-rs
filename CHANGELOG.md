@@ -6,6 +6,9 @@
 
 - `display-message -C` (tmux 3.8): the panes go on being drawn while the
   message shows.
+- The `width=` directive of `message-style` (tmux 3.8): messages and the
+  command prompt take that many columns, or that percentage of the line, at
+  the place its `align=` gives, and the status line shows around them.
 
 ### Fixed
 

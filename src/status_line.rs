@@ -38,7 +38,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::{Align, GridCell, StyleRange, grid_cells_equal};
+use crate::{Align, GridCell, Style, StyleRange, grid_cells_equal};
 
 /// The most status lines (status 2 to 5).
 pub const STATUS_LINES_LIMIT: usize = 5;
@@ -293,11 +293,29 @@ pub fn overlay_lines(lines: u32) -> u32 {
 }
 
 /// Where the message and the prompt go on a line `sx` wide: the first
-/// column and the width. The whole line, placed by the align directive
-/// of message-style (`status_message_area`).
-pub fn message_area(sx: u32, align: Option<Align>) -> (u32, u32) {
-    let w = sx;
-    let x = match align {
+/// column and the width (`status_message_area`). message-style gives
+/// both, `style` is None when it does not parse. Its width directive is
+/// columns or a percentage of the line, and the whole line when it is
+/// not given, 0 or wider than the line. Its align directive places the
+/// area.
+pub fn message_area(sx: u32, style: Option<&Style>) -> (u32, u32) {
+    let mut w = match style {
+        Some(sy) if sy.width >= 0 => {
+            // width is not negative here.
+            let width = sy.width.unsigned_abs();
+            if sy.width_percentage {
+                // As 3.8, in unsigned arithmetic.
+                sx.wrapping_mul(width) / 100
+            } else {
+                width
+            }
+        }
+        _ => sx,
+    };
+    if w == 0 || w > sx {
+        w = sx;
+    }
+    let x = match style.map(|sy| sy.align) {
         Some(Align::Centre | Align::AbsoluteCentre) => (sx - w) / 2,
         Some(Align::Right) => sx - w,
         _ => 0,
@@ -448,10 +466,38 @@ mod tests {
         assert_eq!(overlay_lines(3), 3);
     }
 
+    fn style(width: i32, width_percentage: bool, align: Align) -> Style {
+        Style {
+            width,
+            width_percentage,
+            align,
+            ..Style::new(&crate::GRID_DEFAULT_CELL)
+        }
+    }
+
     #[test]
-    fn the_message_area_is_the_whole_line() {
+    fn the_message_area_is_the_whole_line_without_a_width() {
         assert_eq!(message_area(80, None), (0, 80));
-        assert_eq!(message_area(80, Some(Align::Right)), (0, 80));
-        assert_eq!(message_area(80, Some(Align::Centre)), (0, 80));
+        assert_eq!(message_area(80, Some(&style(-1, false, Align::Right))), (0, 80));
+        assert_eq!(message_area(80, Some(&style(-1, false, Align::Centre))), (0, 80));
+    }
+
+    #[test]
+    fn the_message_area_takes_the_width_of_the_style() {
+        assert_eq!(message_area(80, Some(&style(20, false, Align::Default))), (0, 20));
+        assert_eq!(message_area(80, Some(&style(20, false, Align::Left))), (0, 20));
+        assert_eq!(message_area(80, Some(&style(20, false, Align::Right))), (60, 20));
+        assert_eq!(message_area(80, Some(&style(20, false, Align::Centre))), (30, 20));
+        assert_eq!(message_area(80, Some(&style(21, false, Align::AbsoluteCentre))), (29, 21));
+        assert_eq!(message_area(80, Some(&style(50, true, Align::Right))), (40, 40));
+        assert_eq!(message_area(80, Some(&style(10, true, Align::Centre))), (36, 8));
+    }
+
+    #[test]
+    fn the_message_area_is_the_whole_line_for_a_width_of_0_or_too_wide() {
+        assert_eq!(message_area(80, Some(&style(0, false, Align::Right))), (0, 80));
+        assert_eq!(message_area(80, Some(&style(81, false, Align::Right))), (0, 80));
+        assert_eq!(message_area(80, Some(&style(1, true, Align::Right))), (0, 80));
+        assert_eq!(message_area(80, Some(&style(200, true, Align::Centre))), (0, 80));
     }
 }
