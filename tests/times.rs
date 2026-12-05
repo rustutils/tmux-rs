@@ -155,7 +155,6 @@ fn recent_outcome(bin: &Path) -> Vec<String> {
 }
 
 #[test]
-#[ignore = "a client outside every pane is taken to be in the last pane"]
 fn most_recent_session_like_3_8() {
     let want = recent_outcome(&harness::reference_bin());
     let got = recent_outcome(&harness::cargo_bin());

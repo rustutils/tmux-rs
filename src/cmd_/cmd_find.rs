@@ -49,16 +49,18 @@ pub unsafe fn cmd_find_inside_pane(c: *mut client) -> *mut window_pane {
             return null_mut();
         }
 
-        let mut wp: *mut window_pane = null_mut();
-        for wp_ in (*(&raw mut ALL_WINDOW_PANES)).values().map(|wp| NonNull::new(*wp).unwrap()) {
-            wp = wp_.as_ptr();
-            if (*wp).fd != -1
-                && let Some(tn) = (*c).ttyname.as_deref()
-                && std::ffi::CStr::from_ptr((*wp).tty.as_ptr().cast()).to_bytes() == tn.as_bytes()
-            {
-                break;
-            }
-        }
+        // The pane whose terminal is the client's, or none: C's loop
+        // ends with NULL when nothing matched.
+        let mut wp: *mut window_pane = (*(&raw mut ALL_WINDOW_PANES))
+            .values()
+            .copied()
+            .find(|&wp| {
+                (*wp).fd != -1
+                    && (*c).ttyname.as_deref().is_some_and(|tn| {
+                        std::ffi::CStr::from_ptr((*wp).tty.as_ptr().cast()).to_bytes() == tn.as_bytes()
+                    })
+            })
+            .unwrap_or(null_mut());
 
         if wp.is_null()
             && let Some(value) = (*c).environ.value(b"TMUX_PANE")

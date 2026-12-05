@@ -14,6 +14,9 @@
 
 ### Fixed
 
+- A command run from outside tmux without a target (`display-message`,
+  `attach-session` and so on) uses the most recently active session, as tmux
+  does, instead of the session of the newest pane.
 - A command given as one string that is not valid UTF-8 (`bind-key`,
   `if-shell`, `confirm-before`, the commands of the customize mode) no longer
   crashes the server.
