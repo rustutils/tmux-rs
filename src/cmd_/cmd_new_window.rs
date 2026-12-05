@@ -25,8 +25,8 @@ pub static CMD_NEW_WINDOW_ENTRY: cmd_entry = cmd_entry {
     name: "new-window",
     alias: Some("neww"),
 
-    args: args_parse::new("abc:de:F:kn:PSt:", 0, -1, None),
-    usage: "[-abdkPS] [-c start-directory] [-e environment] [-F format] [-n window-name] [-t target-window] [shell-command]",
+    args: args_parse::new("abc:de:EF:kn:PSt:", 0, -1, None),
+    usage: "[-abdEkPS] [-c start-directory] [-e environment] [-F format] [-n window-name] [-t target-window] [shell-command [argument ...]]",
 
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::CMD_FIND_WINDOW_INDEX),
 
@@ -38,15 +38,17 @@ pub static CMD_NEW_WINDOW_ENTRY: cmd_entry = cmd_entry {
 /// new-window's errors, with C's messages.
 #[derive(Debug, thiserror::Error)]
 enum NewWindowError {
+    #[error("command cannot be given for empty pane")]
+    CommandForEmptyPane,
     #[error("invalid window name: {}", String::from_utf8_lossy(.0))]
     InvalidName(Vec<u8>),
 }
 
 /// new-window: makes a window in the target session at the target index
 /// (or after or before it with -a or -b, or the next free one), named
-/// -n, running the command or the default command. With -S an existing
-/// window at the index or with that name is selected instead. 3.8's -E
-/// (an empty pane) is not here yet (ENG-170).
+/// -n, running the command or the default command, or nothing with -E
+/// or an empty command. With -S an existing window at the index or with
+/// that name is selected instead.
 fn cmd_new_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     // A window target without CANFAIL: the queue found a session.
     let Some(session) = ctx.target_session().map(|s| s.id) else {
@@ -55,6 +57,12 @@ fn cmd_new_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     };
     let args = ctx.args();
     let client = ctx.client().map(|c| c.id);
+
+    // -E allows no command but one that is empty.
+    let empty_command = args.count() == 1 && args.string(0).is_some_and(<[u8]>::is_empty);
+    if args.has('E') && args.count() != 0 && !empty_command {
+        return Err(NewWindowError::CommandForEmptyPane.into());
+    }
 
     // The name is expanded for the client and session, checked and
     // cleaned here, as in 3.8, and spawn takes it as it is. The
@@ -91,6 +99,7 @@ fn cmd_new_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         after: args.has('a'),
         before: args.has('b'),
         spawn: SpawnRequest::from_args(args),
+        empty: args.has('E') || empty_command,
         detached: args.has('d'),
         kill: args.has('k'),
         print: args.has('P').then(|| args.get('F').map(<[u8]>::to_vec)),
@@ -144,6 +153,17 @@ mod tests {
         assert_eq!(new.spawn.argv, [b"sleep".to_vec(), b"1".to_vec()]);
         assert_eq!(run(&[('P', None)], &[]).unwrap().print, Some(None));
         assert_eq!(run(&[], &[]).unwrap().print, None);
+    }
+
+    #[test]
+    fn e_wants_no_command_or_an_empty_one() {
+        let refused = Err("command cannot be given for empty pane".to_string());
+        assert_eq!(run(&[('E', None)], &["sleep", "1"]), refused);
+        assert_eq!(run(&[('E', None)], &["", ""]), refused);
+        assert!(run(&[('E', None)], &[]).unwrap().empty);
+        assert!(run(&[('E', None)], &[""]).unwrap().empty);
+        assert!(run(&[], &[""]).unwrap().empty);
+        assert!(!run(&[], &["sleep 1"]).unwrap().empty);
     }
 
     #[test]

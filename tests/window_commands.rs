@@ -204,6 +204,33 @@ fn new_window_selects_with_s_like_3_8() {
 }
 
 #[test]
+fn new_window_empty_like_3_8() {
+    like_3_8(&[
+        &["neww", "-E", "sleep", "5"],
+        &["neww", "-E", "sleep 5"],
+        &["neww", "-E", "", ""],
+        &["neww", "-d", "-E", "-n", "empty"],
+        &["neww", "-d", "-E", ""],
+        &["neww", "-d", "-n", "blank", ""],
+        &["capturep", "-p", "-t", ":1"],
+        &[
+            "display",
+            "-p",
+            "-t",
+            ":1",
+            "#{pane_dead} #{pane_current_command}",
+        ],
+        &[
+            "display",
+            "-p",
+            "-t",
+            ":3",
+            "#{pane_dead} #{pane_current_command}",
+        ],
+    ]);
+}
+
+#[test]
 fn new_window_errors_like_3_8() {
     like_3_8(&[
         &["neww", "-t", "nosuch:"],

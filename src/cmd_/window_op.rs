@@ -129,6 +129,8 @@ pub struct NewWindow {
     pub after: bool,
     pub before: bool,
     pub spawn: SpawnRequest,
+    /// -E, or an empty command: no program is started.
+    pub empty: bool,
     pub detached: bool,
     /// -k: a window at the index is replaced.
     pub kill: bool,

@@ -488,6 +488,9 @@ unsafe fn new_window(item: *mut cmdq_item, new: NewWindow) -> Result<(), Box<dyn
 
         let cwd = spawn_cwd(&new.spawn);
         let mut flags = spawn_flags::empty();
+        if new.empty {
+            flags |= SPAWN_EMPTY;
+        }
         if new.detached {
             flags |= SPAWN_DETACHED;
         }
