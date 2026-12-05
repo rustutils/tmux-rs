@@ -12,7 +12,14 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-use crate::*;
+//! kill-window and unlink-window, converted to run in a [`CmdCtx`]. The
+//! windows are killed or unlinked by `src/window_ops.rs`.
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::window_op::WindowOp;
+use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_KILL_WINDOW_ENTRY: cmd_entry = cmd_entry {
     name: "kill-window",
@@ -21,14 +28,10 @@ pub static CMD_KILL_WINDOW_ENTRY: cmd_entry = cmd_entry {
     args: args_parse::new("at:", 0, 0, None),
     usage: "[-a] [-t target-window]",
 
-    target: cmd_entry_flag::new(
-        b't',
-        cmd_find_type::CMD_FIND_WINDOW,
-        cmd_find_flags::empty(),
-    ),
+    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_kill_window_exec),
+    exec: CmdExec::Ctx(cmd_kill_window_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -39,78 +42,93 @@ pub static CMD_UNLINK_WINDOW_ENTRY: cmd_entry = cmd_entry {
     args: args_parse::new("kt:", 0, 0, None),
     usage: "[-k] [-t target-window]",
 
-    target: cmd_entry_flag::new(
-        b't',
-        cmd_find_type::CMD_FIND_WINDOW,
-        cmd_find_flags::empty(),
-    ),
+    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_kill_window_exec),
+    exec: CmdExec::Ctx(cmd_unlink_window_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
-unsafe fn cmd_kill_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let target = cmdq_get_target(item);
-        let wl = (*target).wl;
-        let w = winlink_window(wl);
-        let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let mut found;
+/// kill-window: kills the target window in every session it is in, or
+/// with -a every other window of the target session. 3.8's -f (a filter
+/// for -a) is not here yet (ENG-170).
+fn cmd_kill_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    // A window target without CANFAIL: the queue found one.
+    let (Some(session), Some(window)) = (ctx.target_session().map(|s| s.id), ctx.target_window()) else {
+        debug_assert!(false, "kill-window without a target window");
+        return Ok(CmdFlow::Done);
+    };
+    if ctx.args().has('a') {
+        ctx.window_op(WindowOp::KillOthers { session, keep: window });
+    } else {
+        ctx.window_op(WindowOp::Kill(window));
+    }
+    Ok(CmdFlow::Done)
+}
 
-        if std::ptr::eq(cmd_get_entry(self_), &CMD_UNLINK_WINDOW_ENTRY) {
-            if !args_has(args, 'k') && !session_is_linked(s, &*w) {
-                cmdq_error!(item, "window only linked to one session");
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
-            server_unlink_window(s, wl.expect("winlink"));
-            recalculate_sizes();
-            return cmd_retval::CMD_RETURN_NORMAL;
+/// unlink-window: takes the target winlink out of its session. Without
+/// -k the window must be in another session too.
+fn cmd_unlink_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    // A window target without CANFAIL: the queue found one.
+    let (Some(session), Some(winlink)) = (ctx.target_session().map(|s| s.id), ctx.target_winlink()) else {
+        debug_assert!(false, "unlink-window without a target window");
+        return Ok(CmdFlow::Done);
+    };
+    let force = ctx.args().has('k');
+    ctx.window_op(WindowOp::Unlink {
+        session,
+        winlink,
+        force,
+    });
+    Ok(CmdFlow::Done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::SessionInfo;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::cmd_::window_op::testing::window_ops;
+    use crate::{Environ, SessionId, WindowId, WinlinkId};
+
+    /// Runs `exec` with `flags` on winlink 4 (window @2) of session $1.
+    fn run(exec: fn(&mut CmdCtx<'_>) -> CmdResult, flags: &[(char, Option<&str>)]) -> Vec<WindowOp> {
+        let a = args(flags, &[]);
+        let mut p = parts();
+        p.target_session = Some(SessionInfo {
+            id: SessionId(1),
+            environ: std::rc::Rc::new(Environ::new()),
+        });
+        p.target_winlink = Some(WinlinkId(4));
+        p.target_window = Some(WindowId(2));
+        let mut c = ctx_with(&a, p, TestHost::default());
+        exec(&mut c).unwrap();
+        window_ops(&mut c)
+    }
+
+    #[test]
+    fn kills_the_target_or_the_others() {
+        assert_eq!(run(cmd_kill_window_exec, &[]), [WindowOp::Kill(WindowId(2))]);
+        assert_eq!(
+            run(cmd_kill_window_exec, &[('a', None)]),
+            [WindowOp::KillOthers {
+                session: SessionId(1),
+                keep: WindowId(2)
+            }]
+        );
+    }
+
+    #[test]
+    fn unlinks_the_target() {
+        for (flags, force) in [(vec![], false), (vec![('k', None)], true)] {
+            assert_eq!(
+                run(cmd_unlink_window_exec, &flags),
+                [WindowOp::Unlink {
+                    session: SessionId(1),
+                    winlink: WinlinkId(4),
+                    force,
+                }]
+            );
         }
-
-        if args_has(args, 'a') {
-            if (winlink_count((*s).sid()) as usize) <= 1 {
-                return cmd_retval::CMD_RETURN_NORMAL;
-            }
-
-            // Kill all windows except the current one. Compare with the
-            // window found at the start: killing a window in a grouped
-            // session makes the group's winlinks again, so the target
-            // winlink may be gone after the first kill (3.8 reads it after
-            // it was freed).
-            loop {
-                found = 0;
-                for loop_ in (*s).windows() {
-                    if winlink_window(loop_) != w {
-                        server_kill_window(winlink_window(loop_), 0);
-                        found += 1;
-                        break;
-                    }
-                }
-
-                if found == 0 {
-                    break;
-                }
-            }
-
-            // If the current window appears in the session more than once,
-            // kill it as well.
-            found = 0;
-            for loop_ in (*s).windows() {
-                if winlink_window(loop_) == w {
-                    found += 1;
-                }
-            }
-            if found > 1 {
-                server_kill_window(w, 0);
-            }
-
-            server_renumber_all();
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-
-        server_kill_window(w, 1);
-        cmd_retval::CMD_RETURN_NORMAL
     }
 }

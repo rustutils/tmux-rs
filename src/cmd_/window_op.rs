@@ -76,6 +76,20 @@ pub enum WindowOp {
         winlink: WinlinkId,
         toggle: bool,
     },
+    /// Kill a window (kill-window): close it in every session, then
+    /// renumber the sessions that renumber-windows says.
+    Kill(WindowId),
+    /// Kill every window of the session but `keep` (kill-window -a),
+    /// and `keep` too when the session has it more than once. Nothing
+    /// happens when the session has one window.
+    KillOthers { session: SessionId, keep: WindowId },
+    /// Take the winlink out of its session (unlink-window). Unless
+    /// `force` (-k), this fails when no other session has the window.
+    Unlink {
+        session: SessionId,
+        winlink: WinlinkId,
+        force: bool,
+    },
 }
 
 /// Helpers for the commands' unit tests.

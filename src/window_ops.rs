@@ -81,6 +81,30 @@ pub unsafe fn window_op_apply(item: *mut cmdq_item, op: WindowOp) -> Result<(), 
                 winlink,
                 toggle,
             } => select_window(item, session, Some((winlink, toggle)), None)?,
+            WindowOp::Kill(window) => {
+                if let Some(w) = window_from_id(window) {
+                    server_kill_window(w, 1);
+                }
+            }
+            WindowOp::KillOthers { session, keep } => {
+                if let (Some(s), Some(w)) = (session_from_id(session), window_from_id(keep)) {
+                    kill_other_windows(s, w);
+                }
+            }
+            WindowOp::Unlink {
+                session,
+                winlink,
+                force,
+            } => {
+                let Some(s) = session_from_id(session) else {
+                    return Ok(());
+                };
+                if !force && !session_is_linked(s, &*winlink_window(winlink)) {
+                    return Err("window only linked to one session".into());
+                }
+                server_unlink_window(s, winlink);
+                recalculate_sizes();
+            }
         }
         Ok(())
     }
@@ -192,5 +216,32 @@ unsafe fn select_window(
         }
         recalculate_sizes();
         Ok(())
+    }
+}
+
+/// kill-window -a: kills every window of `s` but `w`, then `w` if `s`
+/// has it more than once.
+unsafe fn kill_other_windows(s: *mut session, w: *mut window) {
+    unsafe {
+        if winlink_count((*s).sid()) <= 1 {
+            return;
+        }
+
+        // Kill one window at a time and look again: a kill can change the
+        // session's winlinks (in a group they are made again, so the
+        // target winlink may be gone after the first kill, 3.8 reads it
+        // after it was freed). Compare windows, not winlinks.
+        while let Some(other) = (*s).windows().into_iter().find(|wl| winlink_window(*wl) != w) {
+            server_kill_window(winlink_window(other), 0);
+        }
+
+        // If the current window appears in the session more than once,
+        // kill it as well.
+        let found = (*s).windows().into_iter().filter(|wl| winlink_window(*wl) == w).count();
+        if found > 1 {
+            server_kill_window(w, 0);
+        }
+
+        server_renumber_all();
     }
 }
