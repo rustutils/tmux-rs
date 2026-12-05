@@ -20,7 +20,7 @@ pub(crate) struct Outcome {
 }
 
 /// Runs `config` on a fresh server of `bin`, then `ask`.
-fn outcome(bin: PathBuf, name: &str, config: &str, ask: &[&[&str]]) -> Outcome {
+pub(crate) fn outcome(bin: PathBuf, name: &str, config: &str, ask: &[&[&str]]) -> Outcome {
     let h_bin = bin.clone();
     let mut h = TmuxTestHarness::with_bin(bin);
     h.new_session()

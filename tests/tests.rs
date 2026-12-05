@@ -30,6 +30,7 @@ mod options_3_8;
 mod output_path;
 mod overlays;
 mod pane;
+mod pane_order;
 mod parity;
 mod pipe_pane;
 mod prompt;
