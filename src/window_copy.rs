@@ -85,7 +85,8 @@ pub struct window_copy_cmd_state {
     args: *mut args,
     m: *mut mouse_event,
 
-    c: *mut client,
+    /// The client the command came from, looked up where it is read.
+    c: Option<ClientId>,
     s: Option<SessionId>,
     wl: Option<WinlinkId>,
 }
@@ -1004,7 +1005,7 @@ pub unsafe fn window_copy_cmd_begin_selection(
 ) -> window_copy_cmd_action {
     unsafe {
         let wme: *mut window_mode_entry = (*cs).wme.cast();
-        let c: *mut client = (*cs).c;
+        let c: *mut client = (*cs).c.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
         let m = (*cs).m;
         let data: *mut window_copy_mode_data = (*wme).data.cast();
 
@@ -1071,7 +1072,7 @@ pub unsafe fn window_copy_do_copy_end_of_line(
 ) -> window_copy_cmd_action {
     unsafe {
         let wme = (*cs).wme;
-        let c = (*cs).c;
+        let c: *mut client = (*cs).c.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
         let s = (*cs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let wl = (*cs).wl;
         let wp = pane_ptr_from_id((*wme).wp);
@@ -1161,7 +1162,7 @@ pub unsafe fn window_copy_do_copy_line(
 ) -> window_copy_cmd_action {
     unsafe {
         let wme: *mut window_mode_entry = (*cs).wme;
-        let c = (*cs).c;
+        let c: *mut client = (*cs).c.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
         let s = (*cs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let wl = (*cs).wl;
         let wp = pane_ptr_from_id((*wme).wp);
@@ -1251,7 +1252,7 @@ pub unsafe fn window_copy_cmd_copy_selection_no_clear(
 ) -> window_copy_cmd_action {
     unsafe {
         let wme: *mut window_mode_entry = (*cs).wme;
-        let c: *mut client = (*cs).c;
+        let c: *mut client = (*cs).c.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
         let s: *mut session = (*cs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let wl: Option<WinlinkId> = (*cs).wl;
         let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
@@ -2344,7 +2345,7 @@ pub unsafe fn window_copy_cmd_copy_pipe_no_clear(
 ) -> window_copy_cmd_action {
     unsafe {
         let wme: *mut window_mode_entry = (*cs).wme;
-        let c: *mut client = (*cs).c;
+        let c: *mut client = (*cs).c.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
         let s: *mut session = (*cs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let wl: Option<WinlinkId> = (*cs).wl;
         let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
@@ -2395,7 +2396,7 @@ pub unsafe fn window_copy_cmd_pipe_no_clear(
 ) -> window_copy_cmd_action {
     unsafe {
         let wme: *mut window_mode_entry = (*cs).wme;
-        let c: *mut client = (*cs).c;
+        let c: *mut client = (*cs).c.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
         let s: *mut session = (*cs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let wl: Option<WinlinkId> = (*cs).wl;
         let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
@@ -3515,7 +3516,6 @@ pub unsafe fn window_copy_command(
     unsafe {
         let wme = wme.as_ptr();
         let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let mut cs: window_copy_cmd_state = zeroed();
         let mut clear = window_copy_cmd_clear::WINDOW_COPY_CMD_CLEAR_NEVER;
         let count = args_count(args);
 
@@ -3528,13 +3528,14 @@ pub unsafe fn window_copy_command(
             window_copy_move_mouse(m);
         }
 
-        cs.wme = wme;
-        cs.args = args;
-        cs.m = m;
-
-        cs.c = c;
-        cs.s = if s.is_null() { None } else { Some(SessionId((*s).id)) };
-        cs.wl = wl;
+        let mut cs = window_copy_cmd_state {
+            wme,
+            args,
+            m,
+            c: if c.is_null() { None } else { Some((*c).id) },
+            s: if s.is_null() { None } else { Some(SessionId((*s).id)) },
+            wl,
+        };
 
         let mut action = window_copy_cmd_action::WINDOW_COPY_CMD_NOTHING;
         for window_copy_cmd_table_i in &WINDOW_COPY_CMD_TABLE {
