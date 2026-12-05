@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-05)
+
+This release brings the pane and window commands closer to tmux 3.8, with
+the new `-f` filters of `kill-pane` and `kill-window` and empty panes with
+`-E`. Read-only clients are held to the rules of tmux 3.8 and later. Among
+the fixes are several crashes of the server, many of them on bytes that are
+not valid UTF-8, and tmux-rs builds on FreeBSD again.
 
 ### Compatibility with tmux 3.8
 
