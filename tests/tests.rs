@@ -58,4 +58,5 @@ mod utf8;
 mod wait_for;
 mod waiting;
 mod window;
+mod window_commands;
 mod window_management;
