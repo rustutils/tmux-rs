@@ -7,6 +7,8 @@
 - A command given as one string that is not valid UTF-8 (`bind-key`,
   `if-shell`, `confirm-before`, the commands of the customize mode) no longer
   crashes the server.
+- A status line whose format expands to bytes that are not valid UTF-8 no
+  longer crashes the server. They are drawn as tmux 3.8 draws them.
 
 ## 0.5.0 (2026-12-04)
 

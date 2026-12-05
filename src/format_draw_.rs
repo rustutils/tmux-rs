@@ -96,7 +96,7 @@ pub unsafe fn format_draw(
     octx: *mut screen_write_ctx,
     base: *const GridCell,
     available: c_uint,
-    expanded: &str,
+    expanded: &[u8],
     srs: *mut Vec<StyleRange>,
     default_colours: c_int,
 ) {
@@ -111,7 +111,7 @@ pub unsafe fn format_draw(
             &mut host,
             &*base,
             available,
-            expanded.as_bytes(),
+            expanded,
             !srs.is_null(),
             default_colours != 0,
         );
@@ -189,7 +189,7 @@ mod tests {
                 ranges.clear();
                 screen_write_start(&raw mut ctx, s);
                 screen_write_cursormove(&raw mut ctx, 0, 0, 0);
-                format_draw(&raw mut ctx, &raw const GRID_DEFAULT_CELL, 120, STATUS_38, &raw mut ranges, 0);
+                format_draw(&raw mut ctx, &raw const GRID_DEFAULT_CELL, 120, STATUS_38.as_bytes(), &raw mut ranges, 0);
                 screen_write_stop(&raw mut ctx);
             }
             let each = start.elapsed() / n;

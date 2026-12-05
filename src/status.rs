@@ -299,9 +299,9 @@ pub unsafe fn status_redraw(c: *mut client) -> i32 {
                 }
                 screen_write_cursormove(&raw mut ctx, 0, i as i32, 0);
 
-                // As cstr_to_str did before: the expansion must be UTF-8.
-                let text = (*c).status.entries()[i as usize].expanded().unwrap_or_default();
-                let text = std::str::from_utf8(text).expect("cstr_to_str: null or non-UTF-8 pointer").to_string();
+                // The expansion may hold bytes that are not UTF-8, which
+                // the draw shows as 3.8 does.
+                let text = (*c).status.entries()[i as usize].expanded().unwrap_or_default().to_vec();
                 format_draw(&raw mut ctx, &raw mut gc, width, &text, ranges, 0);
             }
         }
@@ -433,7 +433,7 @@ pub unsafe fn status_message_redraw(c: *mut client) -> i32 {
         screen_write_start(&raw mut ctx, active);
         screen_write_fast_copy(&raw mut ctx, base, 0, 0, (*c).tty.state.sx, lines);
         screen_write_cursormove(&raw mut ctx, ax as i32, messageline as i32, 0);
-        format_draw(&raw mut ctx, &raw const gc, aw, &expanded_str, null_mut(), 0);
+        format_draw(&raw mut ctx, &raw const gc, aw, expanded_str.as_bytes(), null_mut(), 0);
         screen_write_stop(&raw mut ctx);
 
         if (*active).grid.visible_eq(&old_grid) {

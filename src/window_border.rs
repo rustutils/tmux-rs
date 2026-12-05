@@ -42,7 +42,7 @@ unsafe fn window_set_fill_cell(w: *mut window, inside: bool) -> GridCell {
             &raw const GRID_DEFAULT_CELL,
             1,
             // The option may hold bytes that are not UTF-8.
-            &cstr_to_string_lossy(expanded),
+            cstr_to_string_lossy(expanded).as_bytes(),
             null_mut(),
             0,
         );
@@ -195,7 +195,7 @@ pub unsafe fn window_make_pane_status(
             &raw const gc,
             width,
             // The format may hold bytes that are not UTF-8.
-            &cstr_to_string_lossy(expanded),
+            cstr_to_string_lossy(expanded).as_bytes(),
             &raw mut (*wp).status_ranges,
             0,
         );

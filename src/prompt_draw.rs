@@ -332,7 +332,7 @@ pub unsafe fn prompt_draw(
         if pl.content_width != 0 {
             screen_write_cursormove(ctx, pl.content_x as i32, py as i32, 0);
             if pl.label_width != 0 {
-                format_draw(ctx, &raw const gc, pl.label_width, &e.label, null_mut(), 0);
+                format_draw(ctx, &raw const gc, pl.label_width, e.label.as_bytes(), null_mut(), 0);
             }
             screen_write_cursormove(ctx, pl.input_x as i32, py as i32, 0);
             for ud in input {

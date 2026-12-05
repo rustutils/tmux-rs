@@ -863,7 +863,7 @@ pub unsafe fn mode_tree_draw(mtd: &mut mode_tree_data) {
                             &raw mut ctx,
                             &raw mut gc0,
                             w - width,
-                            text,
+                            text.as_bytes(),
                             null_mut(),
                             0,
                         );
@@ -876,7 +876,7 @@ pub unsafe fn mode_tree_draw(mtd: &mut mode_tree_data) {
                             &raw mut ctx,
                             &raw mut gc,
                             w - width,
-                            cstr_to_str((*mti).text),
+                            cstr_to_str((*mti).text).as_bytes(),
                             null_mut(),
                             0,
                         );
