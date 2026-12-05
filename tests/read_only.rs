@@ -50,3 +50,17 @@ fn read_only_control_client_runs_only_read_only_commands() {
     assert!(out.contains("\nok\n"), "{out}");
     assert_eq!(h.query("#{session_windows}"), "2");
 }
+
+#[test]
+fn read_only_client_formats_run_no_jobs() {
+    let h = server();
+    let file = std::env::temp_dir().join(format!("tmux-rs-read-only-job-{}", std::process::id()));
+    let _ = std::fs::remove_file(&file);
+    let input = format!("list-clients -F 'x#(touch {})y'\n", file.display());
+    let out = read_only_control(&h, &input);
+    std::thread::sleep(Duration::from_millis(300));
+    let ran = file.exists();
+    let _ = std::fs::remove_file(&file);
+    assert!(out.contains("xy"), "{out}");
+    assert!(!ran, "the job ran: {out}");
+}

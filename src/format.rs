@@ -3257,11 +3257,18 @@ pub unsafe fn format_get_pane(ft: &format_tree) -> *mut window_pane {
     unsafe { ft.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()) }
 }
 
+/// Adds what queue item `item` brings to a format tree: its formats and
+/// mouse event. A read-only client's formats run no #() jobs (upstream
+/// 610bf013, after 3.8).
 pub unsafe fn format_create_add_item(ft: *mut format_tree, item: *mut cmdq_item) {
     unsafe {
         let event = cmdq_get_event(item);
         let m = &(*event).m;
+        let c = cmdq_get_client(item);
 
+        if !c.is_null() && (*c).flags.intersects(client_flag::READONLY) {
+            (*ft).flags |= format_flags::FORMAT_NOJOBS;
+        }
         cmdq_merge_formats(item, ft);
         memcpy__(&raw mut (*ft).m, m);
     }
