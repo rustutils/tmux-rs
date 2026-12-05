@@ -61,7 +61,10 @@ use crate::sort_get::sort_buffers;
 use crate::cmd_::wait::{ParsedCommands, PreparedCommands, WaitOn};
 use crate::cmd_::options_access::{OptionAccess, OptionTree};
 use crate::monitor::store::{MonitorFlags, MonitorTarget};
-use crate::{ClientId, ItemId, PaneId, SessionId, WindowId, WinlinkId, args, args_value, cmd_parse_input_flags, key_code};
+use crate::{
+    ClientId, ItemId, PaneId, SessionId, WindowId, WinlinkId, args, args_value, cmd_find_flags, cmd_find_type,
+    cmd_parse_input_flags, key_code,
+};
 
 /// What a converted command returns.
 pub type CmdResult = Result<CmdFlow, Box<dyn std::error::Error>>;
@@ -526,6 +529,13 @@ pub trait CmdHost {
     /// is a valid mouse event (`cmd_mouse_pane`).
     fn mouse_pane(&mut self) -> Option<PaneId>;
 
+    /// Finds a target for the command as `cmd_find_target` does, for a
+    /// command that looks its target up itself (move-window, whose -r
+    /// wants a session): `target` is the text given, None for the
+    /// default. A target that is not found is None, and its error has
+    /// been printed as C prints it (none with `CMD_FIND_QUIET`).
+    fn find_target(&mut self, target: Option<&[u8]>, kind: cmd_find_type, flags: cmd_find_flags) -> Option<FoundTarget>;
+
     /// Expands `template` with strftime conversions, as
     /// `format_expand_time` does: in a tree of the command's client with
     /// the values of `entities`, logging each step with `verbose`
@@ -658,6 +668,16 @@ pub struct SessionInfo {
     pub id: SessionId,
     /// Its environment, shared with the session until either changes.
     pub environ: Rc<Environ>,
+}
+
+/// A target found by [`CmdHost::find_target`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FoundTarget {
+    pub session: Option<SessionId>,
+    pub winlink: Option<WinlinkId>,
+    /// The index the target names, also when no winlink is there
+    /// (`CMD_FIND_WINDOW_INDEX`), or -1.
+    pub index: i32,
 }
 
 /// A command's parsed arguments.
@@ -1370,9 +1390,10 @@ pub(crate) mod testing {
     use std::ffi::CString;
 
     use super::{
-        CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdHost, FormatEntities, FormatScope, FormatValue, GlobFailed,
-        ListedBinding,
+        CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdHost, FormatEntities, FormatScope, FormatValue, FoundTarget,
+        GlobFailed, ListedBinding,
     };
+    use crate::{cmd_find_flags, cmd_find_type};
     use crate::cmd_::options_access::{OptionAccess, TestOptions};
     use crate::cmd_::wait::{ParsedCommands, PreparedCommands};
     use crate::links::Winlink;
@@ -1418,6 +1439,8 @@ pub(crate) mod testing {
         pub options: TestOptions,
         /// The pane under the mouse.
         pub mouse_pane: Option<PaneId>,
+        /// What `find_target` finds, whatever it is asked.
+        pub found: Option<FoundTarget>,
     }
 
     /// What the test host appends to an expanded template: the scope,
@@ -1493,6 +1516,15 @@ pub(crate) mod testing {
 
         fn mouse_pane(&mut self) -> Option<PaneId> {
             self.mouse_pane
+        }
+
+        fn find_target(
+            &mut self,
+            _target: Option<&[u8]>,
+            _kind: cmd_find_type,
+            _flags: cmd_find_flags,
+        ) -> Option<FoundTarget> {
+            self.found
         }
 
         fn best_client(&mut self, session: SessionId) -> Option<ClientId> {

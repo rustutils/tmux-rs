@@ -17,7 +17,8 @@
 
 use std::ffi::CString;
 
-use crate::cmd_::window_op::{Step, WindowOp};
+use crate::cmd_::context::QuietError;
+use crate::cmd_::window_op::{LinkWindow, Step, WindowOp};
 use crate::options_::*;
 use crate::pane_ops::{spawn_context_for, spawn_context_free, spawn_cwd};
 use crate::*;
@@ -104,6 +105,14 @@ pub unsafe fn window_op_apply(item: *mut cmdq_item, op: WindowOp) -> Result<(), 
                 }
                 server_unlink_window(s, winlink);
                 recalculate_sizes();
+            }
+            WindowOp::Link(link) => link_window(link)?,
+            WindowOp::Renumber(session) => {
+                if let Some(s) = session_from_id(session) {
+                    session_renumber_windows(s);
+                    recalculate_sizes();
+                    server_status_session(s);
+                }
             }
         }
         Ok(())
@@ -243,5 +252,38 @@ unsafe fn kill_other_windows(s: *mut session, w: *mut window) {
         }
 
         server_renumber_all();
+    }
+}
+
+/// move-window and link-window as C does them, from making room on.
+unsafe fn link_window(link: LinkWindow) -> Result<(), Box<dyn std::error::Error>> {
+    unsafe {
+        let (Some(src), Some(dst)) = (session_from_id(link.source_session), session_from_id(link.target_session))
+        else {
+            return Ok(());
+        };
+        let mut idx = link.index;
+        if link.after || link.before {
+            let wl = link.target.or_else(|| (*dst).curw_id());
+            idx = winlink_shuffle_up(dst, wl, link.before);
+            if idx == -1 {
+                return Err(QuietError.into());
+            }
+        }
+
+        server_link_window(src, winlink_of(Some(link.source)), dst, idx, link.kill, !link.detached)?;
+        if link.unlink_source {
+            server_unlink_window(src, link.source);
+        }
+
+        // Renumber the winlinks in the src session only, the destination
+        // session already has the correct winlink id to us, either
+        // automatically or specified by -s.
+        if link.renumber_source && options_get_number___::<i64>(&*(*src).options, "renumber-windows") != 0 {
+            session_renumber_windows(src);
+        }
+
+        recalculate_sizes();
+        Ok(())
     }
 }

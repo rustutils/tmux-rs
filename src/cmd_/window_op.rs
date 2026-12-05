@@ -35,6 +35,33 @@ pub enum Step {
     Last,
 }
 
+/// What move-window and link-window do, in C's order: make room for
+/// -a or -b, link the source's window at `index` (-1 for the next free
+/// one), take the source winlink away for a move, renumber the source
+/// session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkWindow {
+    pub source_session: SessionId,
+    pub source: WinlinkId,
+    pub target_session: SessionId,
+    /// The winlink at the target index, if there is one.
+    pub target: Option<WinlinkId>,
+    pub index: i32,
+    /// -a or -b: the window goes after (or with `before` before) the
+    /// target, or the target session's current window, moving others up.
+    pub after: bool,
+    pub before: bool,
+    /// -k: a window at the index is replaced.
+    pub kill: bool,
+    /// -d: the session does not select the new winlink.
+    pub detached: bool,
+    /// move-window: the source winlink goes.
+    pub unlink_source: bool,
+    /// Without -s: the source session is renumbered when
+    /// renumber-windows is on.
+    pub renumber_source: bool,
+}
+
 /// A change to windows that a window command makes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WindowOp {
@@ -90,6 +117,11 @@ pub enum WindowOp {
         winlink: WinlinkId,
         force: bool,
     },
+    /// move-window and link-window.
+    Link(LinkWindow),
+    /// Number a session's windows from base-index without gaps
+    /// (move-window -r).
+    Renumber(SessionId),
 }
 
 /// Helpers for the commands' unit tests.

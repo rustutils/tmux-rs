@@ -32,7 +32,7 @@ use crate::key_bytes::KeyBytes;
 use crate::cmd_::context::{ClientRefresh, FormatEntities, LockTarget, PaneOutputState, PaneMode, SentKey, 
     AclChange, ClientInfo, CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdFlow, CmdHost,
     CmdResult, EnvironChange, FileError, FileThen, FormatScope, FormatValue,
-    GlobFailed, ListedBinding, PaneInfo, QuietError, SessionInfo,
+    FoundTarget, GlobFailed, ListedBinding, PaneInfo, QuietError, SessionInfo,
 };
 use crate::cmd_::options_access::{MonitorView, OptionAccess, OptionTree, OptionView};
 use crate::cmd_::wait::{
@@ -624,6 +624,26 @@ impl CmdHost for ItemHost {
             let m = &(*cmdq_get_event(self.item)).m;
             let wp = cmd_mouse_pane(m, null_mut(), null_mut())?;
             Some(PaneId((*wp.as_ptr()).id))
+        }
+    }
+
+    fn find_target(&mut self, target: Option<&[u8]>, kind: cmd_find_type, flags: cmd_find_flags) -> Option<FoundTarget> {
+        if self.item.is_null() {
+            return None;
+        }
+        let target = target.map(String::from_utf8_lossy);
+        // SAFETY: the item is valid while the command runs (see ItemHost),
+        // and cmd_find_target fills a state of its own.
+        unsafe {
+            let mut fs: cmd_find_state = zeroed();
+            if cmd_find_target(&raw mut fs, self.item, target.as_deref(), kind, flags) != 0 {
+                return None;
+            }
+            Some(FoundTarget {
+                session: fs.s,
+                winlink: fs.wl,
+                index: fs.idx,
+            })
         }
     }
 
