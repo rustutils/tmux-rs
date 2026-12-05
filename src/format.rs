@@ -3505,13 +3505,27 @@ pub unsafe fn format_single_bytes(
 }
 
 /// Expand a single string using state.
+///
+/// The format is bytes, which need not be UTF-8. A NUL ends it.
 pub unsafe fn format_single_from_state(
     item: *mut cmdq_item,
-    fmt: &str,
+    fmt: &[u8],
     c: *mut client,
     fs: *mut cmd_find_state,
 ) -> *mut u8 {
-    unsafe { format_single(item, fmt, c, (*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()), (*fs).wl, (*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())) }
+    let end = fmt.iter().position(|&b| b == 0).unwrap_or(fmt.len());
+    // No NUL inside after the cut.
+    let fmt = CString::new(&fmt[..end]).unwrap_or_default();
+    unsafe {
+        format_single_bytes(
+            item,
+            fmt.as_ptr().cast(),
+            c,
+            (*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()),
+            (*fs).wl,
+            (*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()),
+        )
+    }
 }
 
 /// Expand a single string using target.

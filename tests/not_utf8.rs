@@ -371,3 +371,69 @@ fn customize_mode_format_like_3_8() {
         &[],
     );
 }
+
+// Copy mode and menus.
+
+/// The sizes of the paste buffers. Their names are not compared: a
+/// prefix with a byte that is not UTF-8 keeps it in 3.8 and becomes
+/// U+FFFD here, where buffer names are text.
+const BUFFERS: &[&str] = &["list-buffers", "-F", "#{buffer_size}"];
+
+/// Enters copy mode on the pane and selects its first word.
+const SELECT: &str = "copy-mode\nsend-keys -X history-top\nsend-keys -X begin-selection\nsend-keys -X next-word-end\n";
+
+#[test]
+fn copy_selection_prefix_like_3_8() {
+    let out = like_3_8(
+        "copy-prefix",
+        &format!("{SELECT}send-keys -X copy-selection-and-cancel \"pre\\377\"\n"),
+        &[BUFFERS],
+    );
+    assert!(!out.asked[0].is_empty(), "{:?}", out.asked);
+}
+
+#[test]
+fn copy_pipe_command_and_prefix_like_3_8() {
+    like_3_8(
+        "copy-pipe",
+        &format!(
+            "{SELECT}send-keys -X copy-pipe-and-cancel \"cat >/dev/null #x\\377y\" \"pre\\377\"\n"
+        ),
+        &[BUFFERS],
+    );
+}
+
+#[test]
+fn search_with_a_format_like_3_8() {
+    like_3_8(
+        "search-F",
+        "copy-mode\nsend-keys -X -F search-forward \"x\\377y\"\n",
+        &[&["display-message", "-p", "#{pane_in_mode}"]],
+    );
+}
+
+#[test]
+fn menu_command_like_3_8() {
+    use super::overlays::Keys;
+    // The command string holds the byte itself.
+    let path = step_config(
+        "menu",
+        "display-menu -x 0 -y 0 \"item\" a \"set -g @chosen x\\377y\"\n",
+    );
+    let steps = [
+        Run(&["source-file", &path]),
+        Pause(300),
+        Keys(&["a"]),
+        Pause(300),
+    ];
+    // What the command sets differs from 3.8 while the parser reads such
+    // a byte differently (ENG-390). What counts here is that both
+    // servers live.
+    let out = super::overlays::like_3_8(Case {
+        steps: &steps,
+        ask: "alive",
+        ..PLAIN
+    });
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(out.answer.trim(), "alive");
+}

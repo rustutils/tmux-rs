@@ -34,6 +34,9 @@
 - A `-F` format or `-f` filter with bytes that are not valid UTF-8 no longer
   crashes the server in `choose-tree`, `choose-client` and `customize-mode`,
   and the tree modes draw such a row instead of leaving it empty.
+- Bytes that are not valid UTF-8 in the arguments of `copy-pipe`,
+  `copy-selection` and a search with `-F` in copy mode, or in the command of a
+  menu item, no longer crash the server.
 
 ## 0.5.0 (2026-12-04)
 

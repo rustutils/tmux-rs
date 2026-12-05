@@ -109,7 +109,7 @@ pub unsafe fn menu_add_item(
         let item = Some(item);
 
         let s0 = if !fs.is_null() {
-            format_single_from_state(qitem, &item.as_ref().unwrap().name, c, fs)
+            format_single_from_state(qitem, item.as_ref().unwrap().name.as_bytes(), c, fs)
         } else {
             format_single(
                 qitem,
@@ -166,9 +166,9 @@ pub unsafe fn menu_add_item(
         let cmd: *const u8 = item.as_ref().unwrap().command.as_ptr();
         let command = if !cmd.is_null() {
             let s1 = if !fs.is_null() {
-                format_single_from_state(qitem, cstr_to_str(cmd), c, fs)
+                format_single_from_state(qitem, CStr::from_ptr(cmd.cast()).to_bytes(), c, fs)
             } else {
-                format_single(qitem, cstr_to_str(cmd), c, null_mut(), None, null_mut())
+                format_single_bytes(qitem, cmd, c, null_mut(), None, null_mut())
             };
             let command = CStr::from_ptr(s1.cast()).to_string_lossy().into_owned();
             free_(s1);
