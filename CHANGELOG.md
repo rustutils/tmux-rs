@@ -17,6 +17,9 @@
 
 ### Fixed
 
+- `break-pane` on the active pane of a window with no last pane (after
+  `split-window -d`, for example) no longer crashes the server. The pane next
+  to it becomes active, as in tmux.
 - After `swap-pane` between two windows, the window a pane moved out of keeps
   its last pane for `last-pane` and `#{pane_last}`, as in tmux. Before, the
   pane that moved away stayed its last pane, so the window had none.

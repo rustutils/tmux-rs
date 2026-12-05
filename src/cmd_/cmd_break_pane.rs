@@ -93,9 +93,14 @@ pub unsafe fn cmd_break_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_
             return cmd_retval::CMD_RETURN_ERROR;
         }
 
-        (*w).panes.retain(|&p| p != wp);
+        // 3.8 takes the pane out of the list first, and window_lost_pane
+        // then finds its neighbours through the links the removed pane
+        // keeps. Here it looks while the pane is still in the list,
+        // which finds the same panes. Looking after crashed the server
+        // when the pane was active and the window had no last pane.
         crate::server_client::server_client_remove_pane((*wp).id);
         window_lost_pane(w, wp);
+        (*w).panes.retain(|&p| p != wp);
         layout_close_pane(wp);
 
         let new_w = window_create((*w).sx, (*w).sy, (*w).xpixel, (*w).ypixel);

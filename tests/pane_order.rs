@@ -304,3 +304,22 @@ fn respawn_window_keeps_the_first_pane_like_3_8() {
     let p = order_like_3_8("respawn", "splitw\nsplitw\nselectp -t :0.1\nrespawnw -k\n");
     assert_eq!(ids(&p, 0), ["%0"]);
 }
+
+#[test]
+fn break_the_active_pane_without_a_last_pane_like_3_8() {
+    // split-window -d leaves the stack empty, so the pane after the one
+    // that breaks away becomes active. This crashed the server before.
+    let p = order_like_3_8("break-no-last", "splitw -d\nbreakp -d -s :0.0\n");
+    assert_eq!(marked(&p, 0, "active"), Some("%1"));
+}
+
+#[test]
+fn break_a_middle_pane_without_a_last_pane_like_3_8() {
+    // The active pane %2 is in the middle and the stack is empty: the
+    // pane before it becomes active.
+    let p = order_like_3_8(
+        "break-no-last-mid",
+        "splitw -d\nsplitw -d\nselectp -t :0.1\nkillp -t :0.0\nsplitw -d -b -t :0.0\nbreakp -d -s :0.1\n",
+    );
+    assert_eq!(marked(&p, 0, "active"), Some("%3"));
+}
