@@ -2716,6 +2716,13 @@ pub(crate) unsafe fn cstr_to_string_lossy(ptr: *const u8) -> String {
         .into_owned()
 }
 
+/// Bytes as a path, keeping bytes that are not UTF-8 (a directory may
+/// have any name).
+pub(crate) fn path_from_bytes(bytes: &[u8]) -> PathBuf {
+    use std::os::unix::ffi::OsStrExt;
+    PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
+}
+
 pub(crate) unsafe fn cstr_to_str<'a>(ptr: *const u8) -> &'a str {
     unsafe { cstr_to_str_(ptr).expect("cstr_to_str: null or non-UTF-8 pointer") }
 }

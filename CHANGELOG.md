@@ -21,6 +21,10 @@
   crashes the server when a pane exits.
 - A `-F` format with bytes that are not valid UTF-8 no longer crashes the
   server in `new-window`, `split-window`, `break-pane` and `new-session`.
+- A `-c` directory with bytes that are not valid UTF-8 no longer crashes the
+  server, and the pane starts in that directory (`new-window`, `split-window`,
+  `new-session`, `attach-session`). `#{session_path}` and `#{pane_start_path}`
+  show such a directory as it is.
 
 ## 0.5.0 (2026-12-04)
 

@@ -144,11 +144,7 @@ impl session {
             // so initialize via ptr::write before any read.
             std::ptr::write(
                 &raw mut s.cwd,
-                Some(PathBuf::from(
-                    std::ffi::CStr::from_ptr(cwd.cast())
-                        .to_string_lossy()
-                        .into_owned(),
-                )),
+                Some(path_from_bytes(CStr::from_ptr(cwd.cast()).to_bytes())),
             );
 
             std::ptr::write(&raw mut s.lock_timer, None);

@@ -94,12 +94,8 @@ pub unsafe fn cmd_attach_session(
         }
 
         if !cflag.is_null() {
-            cwd = format_single(item, cstr_to_str(cflag), c, s, wl, wp);
-            (*s).cwd = Some(PathBuf::from(
-                std::ffi::CStr::from_ptr(cwd.cast())
-                    .to_string_lossy()
-                    .into_owned(),
-            ));
+            cwd = format_single_bytes(item, cflag, c, s, wl, wp);
+            (*s).cwd = Some(path_from_bytes(CStr::from_ptr(cwd.cast()).to_bytes()));
             free_(cwd);
         }
         if !fflag.is_null() {

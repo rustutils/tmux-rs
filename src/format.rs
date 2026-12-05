@@ -419,9 +419,10 @@ pub unsafe fn format_cb_start_path(ft: &format_tree) -> format_table_type {
             return format_table_type::None;
         }
 
+        // The directory may have bytes that are not UTF-8.
         match (*wp).cwd.as_deref() {
             None => "".into(),
-            Some(p) => p.display().to_string().into(),
+            Some(p) => p.as_os_str().as_bytes().to_vec().into(),
         }
     }
 }
@@ -2008,7 +2009,8 @@ pub unsafe fn format_cb_session_path(ft: &format_tree) -> format_table_type {
     unsafe {
         let s = ft.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         if !s.is_null() {
-            return (*s).cwd.as_deref().map(|p| p.display().to_string()).unwrap_or_default().into();
+            // The directory may have bytes that are not UTF-8.
+            return (*s).cwd.as_deref().map(|p| p.as_os_str().as_bytes().to_vec()).unwrap_or_default().into();
         }
         format_table_type::None
     }

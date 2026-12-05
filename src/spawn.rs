@@ -300,10 +300,16 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
 
             let target_s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
             if !(*sc).cwd.is_null() {
-                cwd = format_single(item, cstr_to_str((*sc).cwd), c, target_s, None, null_mut());
+                // The directory may have bytes that are not UTF-8.
+                cwd = format_single_bytes(item, (*sc).cwd, c, target_s, None, null_mut());
                 if *cwd != b'/' {
+                    use std::os::unix::ffi::OsStrExt;
                     let base = server_client_get_cwd(c, target_s);
-                    new_cwd = format_nul!("{}/{}", base.display(), _s(cwd));
+                    let mut joined = base.as_os_str().as_bytes().to_vec();
+                    joined.push(b'/');
+                    joined.extend_from_slice(CStr::from_ptr(cwd.cast()).to_bytes());
+                    let joined = CString::new(joined).unwrap_or_default();
+                    new_cwd = xstrdup(joined.as_ptr().cast()).as_ptr();
                     free_(cwd);
                     cwd = new_cwd;
                 }
@@ -370,11 +376,7 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
                 argv = (*sc).argv;
             }
             if !cwd.is_null() {
-                (*new_wp).cwd = Some(PathBuf::from(
-                    std::ffi::CStr::from_ptr(cwd.cast())
-                        .to_string_lossy()
-                        .into_owned(),
-                ));
+                (*new_wp).cwd = Some(path_from_bytes(CStr::from_ptr(cwd.cast()).to_bytes()));
                 free_(cwd);
             }
 

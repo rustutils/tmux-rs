@@ -188,7 +188,7 @@ unsafe fn cmd_new_session_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
             // Get the new session working directory.
             tmp = args_get_(args, 'c');
             cwd = if !tmp.is_null() {
-                format_single(item, cstr_to_str(tmp), c, null_mut(), None, null_mut())
+                format_single_bytes(item, tmp, c, null_mut(), None, null_mut())
             } else {
                 {
                     let p = server_client_get_cwd(c, null_mut());

@@ -37,6 +37,8 @@ fn outcome(bin: PathBuf, name: &str, config: &str, ask: &[&[&str]]) -> Outcome {
         .args(["source-file", path.to_str().expect("path")])
         .run();
     let _ = std::fs::remove_file(&path);
+    // New panes start their programs.
+    std::thread::sleep(std::time::Duration::from_millis(300));
     let sourced = (
         r.output.stdout.clone(),
         strip_socket(&r.output.stderr, h.socket_path()),
@@ -98,4 +100,99 @@ fn break_pane_format_like_3_8() {
 fn new_session_format_like_3_8() {
     let out = like_3_8("ns-F", "new-session -d -P -F \"x\\377y\"\n", &[]);
     assert_eq!(out.sourced.0, b"x\xffy\n");
+}
+
+// Working directories given with -c.
+
+/// A directory `<temp>/tmux-rs-dir-<pid>-<name>` followed by the byte
+/// 0xff, which exists, and its path as the configuration writes it.
+fn byte_dir(name: &str) -> (PathBuf, String) {
+    use std::os::unix::ffi::OsStrExt;
+    let base = format!(
+        "{}/tmux-rs-dir-{}-{name}",
+        std::env::temp_dir().display(),
+        std::process::id()
+    );
+    let mut bytes = base.clone().into_bytes();
+    bytes.push(0xff);
+    let dir = PathBuf::from(std::ffi::OsStr::from_bytes(&bytes));
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    (dir, format!("{base}\\377"))
+}
+
+#[test]
+fn new_window_directory_like_3_8() {
+    let (dir, written) = byte_dir("nw");
+    let out = like_3_8(
+        "nw-c",
+        &format!("new-window -d -c \"{written}\" 'sleep 1000'\n"),
+        &[&["display-message", "-p", "-t", ":1", "#{pane_current_path}"]],
+    );
+    let _ = std::fs::remove_dir(&dir);
+    assert!(out.asked[0].ends_with(b"\xff\n"), "{:?}", out.asked);
+}
+
+#[test]
+fn split_window_directory_like_3_8() {
+    let (dir, written) = byte_dir("sw");
+    let out = like_3_8(
+        "sw-c",
+        &format!("split-window -d -c \"{written}\" 'sleep 1000'\n"),
+        &[&[
+            "display-message",
+            "-p",
+            "-t",
+            ":0.1",
+            "#{pane_current_path}",
+        ]],
+    );
+    let _ = std::fs::remove_dir(&dir);
+    assert!(out.asked[0].ends_with(b"\xff\n"), "{:?}", out.asked);
+}
+
+#[test]
+fn new_session_directory_like_3_8() {
+    let (dir, written) = byte_dir("ns");
+    let out = like_3_8(
+        "ns-c",
+        &format!("new-session -d -s other -c \"{written}\" 'sleep 1000'\n"),
+        &[
+            &["display-message", "-p", "-t", "other", "#{session_path}"],
+            &[
+                "display-message",
+                "-p",
+                "-t",
+                "other",
+                "#{pane_current_path}",
+            ],
+        ],
+    );
+    let _ = std::fs::remove_dir(&dir);
+    assert!(out.asked[0].ends_with(b"\xff\n"), "{:?}", out.asked);
+}
+
+#[test]
+fn a_relative_directory_like_3_8() {
+    // A relative directory is joined to the directory of the client that
+    // ran the command, so this one does not exist there and the pane
+    // starts in the home directory, on 3.8 too. The join with the byte
+    // is what crashed.
+    let out = like_3_8(
+        "rel-c",
+        "new-window -d -c \"nowhere\\377\" 'sleep 1000'\n",
+        &[&["display-message", "-p", "-t", ":1", "#{pane_start_path}"]],
+    );
+    assert!(out.asked[0].ends_with(b"nowhere\xff\n"), "{:?}", out.asked);
+}
+
+#[test]
+fn pane_start_path_like_3_8() {
+    let (dir, written) = byte_dir("sp");
+    let out = like_3_8(
+        "sp-c",
+        &format!("split-window -d -c \"{written}\" 'sleep 1000'\n"),
+        &[&["display-message", "-p", "-t", ":0.1", "#{pane_start_path}"]],
+    );
+    let _ = std::fs::remove_dir(&dir);
+    assert!(out.asked[0].ends_with(b"\xff\n"), "{:?}", out.asked);
 }
