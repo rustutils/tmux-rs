@@ -13,7 +13,11 @@ disallowed-methods = [
     { path = "str::as_ptr", reason = "likely an error from refactoring" },
 ]
 
-# Only Windows builds windows-sys, which tmux-rs never targets. Crates
-# between pick 0.59 or 0.61 from the same range, and the resolver keeps
-# whichever is locked already, so both appear in Cargo.lock.
-allowed-duplicate-crates = ["windows-sys"]
+# Only Windows builds windows-sys and windows-link, which tmux-rs never
+# targets. Crates between pick different versions (polling 3.12 wants
+# windows-sys 0.101, others 0.61), so several appear in Cargo.lock.
+#
+# syn runs only at compile time, in proc macros: thiserror 2.0.21 uses
+# syn 3, num_enum_derive still syn 2. Drop it from the list once
+# num_enum moves to syn 3.
+allowed-duplicate-crates = ["windows-sys", "windows-link", "syn"]
