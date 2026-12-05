@@ -40,48 +40,12 @@ unsafe fn cmd_split_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_re
         let w = winlink_window(wl);
         let wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
         let count = args_count(args);
-        let mut curval = 0;
 
         let mut type_ = layout_type::LAYOUT_TOPBOTTOM;
         if args_has(args, 'h') {
             type_ = layout_type::LAYOUT_LEFTRIGHT;
         }
 
-        // If the 'p' flag is dropped then this bit can be moved into 'l'.
-        if args_has(args, 'l') || args_has(args, 'p') {
-            if args_has(args, 'f') {
-                match type_ {
-                    layout_type::LAYOUT_TOPBOTTOM => curval = (*w).sy,
-                    _ => curval = (*w).sx,
-                }
-            } else {
-                match type_ {
-                    layout_type::LAYOUT_TOPBOTTOM => curval = (*wp).sy,
-                    _ => curval = (*wp).sx,
-                }
-            }
-        }
-
-        let mut size: i32 = -1;
-        if args_has(args, 'l') {
-            match args_percentage_and_expand(args, b'l', 0, i32::MAX as i64, curval as i64, item) {
-                Ok(v) => size = v as i32,
-                Err(err) => {
-                    cmdq_error!(item, "size {}", err);
-                    return cmd_retval::CMD_RETURN_ERROR;
-                }
-            }
-        } else if args_has(args, 'p') {
-            match args_strtonum_and_expand(args, b'p', 0, 100, item) {
-                Ok(v) => size = curval as i32 * v as i32 / 100,
-                Err(err) => {
-                    cmdq_error!(item, "size {}", err);
-                    return cmd_retval::CMD_RETURN_ERROR;
-                }
-            }
-        }
-
-        window_push_zoom(window_pane_window(wp), true, args_has(args, 'Z'));
         let mut input = args_has(args, 'I') && count == 0;
 
         let mut flags = spawn_flags::empty();
@@ -91,15 +55,20 @@ unsafe fn cmd_split_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_re
         if args_has(args, 'f') {
             flags |= SPAWN_FULLSIZE;
         }
+        if args_has(args, 'Z') {
+            flags |= SPAWN_ZOOM;
+        }
         if input || (count == 1 && *args_string(args, 0) == b'\0') {
             flags |= SPAWN_EMPTY;
         }
 
-        let lc = layout_split_pane(wp, type_, size, flags);
-        if lc.is_null() {
-            cmdq_error!(item, "no space for a new pane");
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
+        let lc = match layout_get_tiled_cell(item, args, w, wp, type_, flags) {
+            Ok(lc) => lc.as_ptr(),
+            Err(cause) => {
+                cmdq_error!(item, "{}", cause);
+                return cmd_retval::CMD_RETURN_ERROR;
+            }
+        };
 
         let mut sc: spawn_context = zeroed();
         sc.item = item;
@@ -125,9 +94,6 @@ unsafe fn cmd_split_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_re
         sc.flags = flags;
         if args_has(args, 'd') {
             sc.flags |= SPAWN_DETACHED;
-        }
-        if args_has(args, 'Z') {
-            sc.flags |= SPAWN_ZOOM;
         }
 
         let new_wp = match spawn_pane(&raw mut sc) {

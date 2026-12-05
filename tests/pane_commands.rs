@@ -123,7 +123,6 @@ fn split_window_prints_like_3_8() {
 }
 
 #[test]
-#[ignore = "3.8 words size errors as layout_get_tiled_cell does"]
 fn split_window_errors_like_3_8() {
     like_3_8(&[
         &["splitw", "-l", "x"],
@@ -221,7 +220,6 @@ fn rotate_window_with_zoom_like_3_8() {
 // join-pane, move-pane and break-pane
 
 #[test]
-#[ignore = "3.8 words size errors as layout_get_tiled_cell does"]
 fn join_pane_errors_like_3_8() {
     like_3_8(&[
         &["splitw"],
@@ -244,7 +242,6 @@ fn join_pane_sizes_like_3_8() {
 }
 
 #[test]
-#[ignore = "join-pane -p reads the value of -l"]
 fn join_pane_by_percentage_like_3_8() {
     like_3_8(&[
         &["neww", "-d"],
@@ -266,7 +263,6 @@ fn join_pane_into_a_zoomed_window_like_3_8() {
 }
 
 #[test]
-#[ignore = "3.8 words size errors as layout_get_tiled_cell does"]
 fn join_pane_until_too_small_like_3_8() {
     let mut steps: Vec<&[&str]> = Vec::new();
     for _ in 0..12 {

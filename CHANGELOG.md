@@ -14,9 +14,14 @@
 - When a pane is closed, its space goes to the pane after it, or to the one
   before when it was the last, as in tmux 3.8. Before, a pane in the middle
   gave its space to the pane before it.
+- `split-window` and `join-pane` give tmux 3.8's errors for a bad `-l` or
+  `-p` size ("invalid tiled geometry"), and `join-pane` says "size or position
+  no space for a new pane" when the target pane is too small.
 
 ### Fixed
 
+- `join-pane -p` works. Before, it read the value of `-l` and failed with
+  "size missing".
 - `break-pane` on the active pane of a window with no last pane (after
   `split-window -d`, for example) no longer crashes the server. The pane next
   to it becomes active, as in tmux.

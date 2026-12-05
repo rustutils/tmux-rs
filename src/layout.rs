@@ -1022,6 +1022,51 @@ pub unsafe fn layout_resize_child_cells(w: *mut window, lc: *mut layout_cell) {
     }
 }
 
+/// The cell for a new tiled pane next to `wp` in `w`, 3.8's
+/// `layout_get_tiled_cell` for split-window and join-pane (floating
+/// panes are not here yet). The size comes from -l (a number or a
+/// percentage) or -p (a percentage) of `args`, of the pane or, with
+/// `SPAWN_FULLSIZE`, of the window. The window is unzoomed first, and
+/// is zoomed again afterwards when `SPAWN_ZOOM` is in `flags`. The
+/// error is C's cause, which split-window prints as it is and
+/// join-pane after "size or position".
+pub unsafe fn layout_get_tiled_cell(
+    item: *mut cmdq_item,
+    args: *mut args,
+    w: *mut window,
+    wp: *mut window_pane,
+    type_: layout_type,
+    flags: spawn_flags,
+) -> Result<NonNull<layout_cell>, String> {
+    unsafe {
+        let mut curval: u32 = 0;
+        if args_has(args, 'l') || args_has(args, 'p') {
+            let (pane, whole) = match type_ {
+                layout_type::LAYOUT_TOPBOTTOM => ((*wp).sy, (*w).sy),
+                _ => ((*wp).sx, (*w).sx),
+            };
+            curval = if flags.intersects(SPAWN_FULLSIZE) { whole } else { pane };
+        }
+
+        let parsed = if args_has(args, 'l') {
+            args_percentage_and_expand(args, b'l', 0, i32::MAX as i64, curval as i64, item).map(|v| v as i32)
+        } else if args_has(args, 'p') {
+            // C multiplies as unsigned: curval is at most PANE_MAXIMUM
+            // and the percentage at most 100, so this does not overflow.
+            args_strtonum_and_expand(args, b'p', 0, 100, item).map(|v| (curval as i64 * v / 100) as i32)
+        } else {
+            Ok(-1)
+        };
+        let size = match parsed {
+            Ok(v) => v,
+            Err(error) => return Err(format!("invalid tiled geometry {error}")),
+        };
+
+        window_push_zoom(w, true, flags.intersects(SPAWN_ZOOM));
+        NonNull::new(layout_split_pane(wp, type_, size, flags)).ok_or_else(|| "no space for a new pane".to_string())
+    }
+}
+
 /// Split a pane into two. size is a hint, or -1 for default half/half
 /// split. This must be followed by `layout_assign_pane` before much else happens!
 pub unsafe fn layout_split_pane(

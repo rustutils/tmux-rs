@@ -59,7 +59,6 @@ unsafe fn cmd_join_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retva
         let source = cmdq_get_source(item);
         let mut type_: layout_type;
 
-        let mut curval: u32 = 0;
 
         let dst_s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let dst_wl = (*target).wl;
@@ -83,40 +82,6 @@ unsafe fn cmd_join_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retva
             type_ = layout_type::LAYOUT_LEFTRIGHT;
         }
 
-        // If the 'p' flag is dropped then this bit can be moved into 'l'.
-        if args_has(args, 'l') || args_has(args, 'p') {
-            if args_has(args, 'f') {
-                match type_ {
-                    layout_type::LAYOUT_TOPBOTTOM => curval = (*dst_w).sy,
-                    _ => curval = (*dst_w).sx,
-                }
-            } else {
-                match type_ {
-                    layout_type::LAYOUT_TOPBOTTOM => curval = (*dst_wp).sy,
-                    _ => curval = (*dst_wp).sx,
-                }
-            }
-        }
-
-        let mut size: i32 = -1;
-        if args_has(args, 'l') {
-            match args_percentage_and_expand(args, b'l', 0, i32::MAX as i64, curval as i64, item) {
-                Ok(v) => size = v as i32,
-                Err(cause) => {
-                    cmdq_error!(item, "size {}", cause);
-                    return cmd_retval::CMD_RETURN_ERROR;
-                }
-            }
-        } else if args_has(args, 'p') {
-            match args_strtonum_and_expand(args, b'l', 0, 100, item) {
-                Ok(v) => size = curval as i32 * v as i32 / 100,
-                Err(cause) => {
-                    cmdq_error!(item, "size {}", cause);
-                    return cmd_retval::CMD_RETURN_ERROR;
-                }
-            }
-        }
-
         let mut flags: spawn_flags = spawn_flags::empty();
         if args_has(args, 'b') {
             flags |= SPAWN_BEFORE;
@@ -125,11 +90,13 @@ unsafe fn cmd_join_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retva
             flags |= SPAWN_FULLSIZE;
         }
 
-        let lc: *mut layout_cell = layout_split_pane(dst_wp, type_, size, flags);
-        if lc.is_null() {
-            cmdq_error!(item, "create pane failed: pane too small");
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
+        let lc = match layout_get_tiled_cell(item, args, dst_w, dst_wp, type_, flags) {
+            Ok(lc) => lc.as_ptr(),
+            Err(cause) => {
+                cmdq_error!(item, "size or position {}", cause);
+                return cmd_retval::CMD_RETURN_ERROR;
+            }
+        };
 
         layout_close_pane(src_wp);
 
