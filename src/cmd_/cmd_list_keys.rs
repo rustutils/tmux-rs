@@ -333,7 +333,7 @@ mod tests {
         let effects = c.take_effects();
         assert_eq!(effects.len(), 1);
         assert!(
-            matches!(&effects[0], CmdEffect::StatusMessage { client: ClientId(3), text }
+            matches!(&effects[0], CmdEffect::StatusMessage { client: ClientId(3), text, .. }
                 if text.starts_with(b"#{key_table} c3")),
         );
 

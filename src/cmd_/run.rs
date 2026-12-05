@@ -27,7 +27,8 @@ use std::collections::HashMap;
 use std::os::unix::ffi::OsStrExt;
 
 use crate::arguments::CommandsState;
-use crate::cmd_::context::{LockTarget, 
+use crate::format_env::format_engine_expand;
+use crate::cmd_::context::{FormatEntities, LockTarget, 
     AclChange, ClientInfo, CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdFlow, CmdHost,
     CmdResult, EnvironChange, FileError, FileThen, FormatScope, FormatValue,
     GlobFailed, ListedBinding, PaneInfo, QuietError, SessionInfo,
@@ -256,6 +257,22 @@ struct ItemHost {
 }
 
 impl ItemHost {
+    /// A tree of the command's client with `flags` and the values of
+    /// `e` (`format_defaults`).
+    ///
+    /// # Safety
+    /// `self.item` must be valid or null, the entities valid or gone.
+    unsafe fn entities_tree(&self, e: &FormatEntities, flags: format_flags) -> *mut format_tree {
+        unsafe {
+            let ft = format_create(self.client, self.item, FORMAT_NONE, flags);
+            let c = e.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+            let s = e.session.and_then(|id| session_from_id(id)).and_then(NonNull::new);
+            let wp = e.pane.and_then(|id| pane_from_id(id)).and_then(NonNull::new);
+            format_defaults(ft, c, s, e.winlink, wp);
+            ft
+        }
+    }
+
     /// Builds the tree for `scope` with `values` added.
     ///
     /// # Safety
@@ -266,14 +283,7 @@ impl ItemHost {
             let item = self.item;
             let client = self.client;
             let ft = match scope {
-                FormatScope::Entities(e) => {
-                    let ft = format_create(client, item, FORMAT_NONE, format_flags::empty());
-                    let c = e.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-                    let s = e.session.and_then(|id| session_from_id(id)).and_then(NonNull::new);
-                    let wp = e.pane.and_then(|id| pane_from_id(id)).and_then(NonNull::new);
-                    format_defaults(ft, c, s, e.winlink, wp);
-                    ft
-                }
+                FormatScope::Entities(e) => self.entities_tree(e, format_flags::empty()),
                 FormatScope::Target if !item.is_null() => format_create_from_target(item),
                 FormatScope::Target => {
                     let ft = format_create(client, item, FORMAT_NONE, format_flags::empty());
@@ -573,6 +583,39 @@ impl CmdHost for ItemHost {
         }
     }
 
+    fn best_client(&mut self, session: SessionId) -> Option<ClientId> {
+        // SAFETY: the session is looked up in the registry, and
+        // cmd_find_best_client returns a client of the registry or null.
+        unsafe {
+            let s = session_from_id(session)?;
+            let c = cmd_find_best_client(s);
+            (!c.is_null()).then(|| (*c).id)
+        }
+    }
+
+    fn expand_message(&mut self, entities: &FormatEntities, verbose: bool, template: &[u8]) -> Vec<u8> {
+        let flags = if verbose { format_flags::FORMAT_VERBOSE } else { format_flags::empty() };
+        // SAFETY: the item is valid while the command runs (see
+        // ItemHost), the tree is freed here.
+        unsafe {
+            let ft = self.entities_tree(entities, flags);
+            let expanded = format_engine_expand(ft, template, true);
+            format_free(ft);
+            expanded
+        }
+    }
+
+    fn format_entries(&mut self, entities: &FormatEntities) -> Vec<(Vec<u8>, Vec<u8>)> {
+        let mut out = Vec::new();
+        // SAFETY: as expand_message.
+        unsafe {
+            let ft = self.entities_tree(entities, format_flags::empty());
+            format_each(ft, |key, value| out.push((key.to_vec(), value.to_vec())));
+            format_free(ft);
+        }
+        out
+    }
+
     fn key_bindings(&mut self, table: Option<&[u8]>, criteria: &SortCriteria) -> Vec<ListedBinding> {
         let bindings = match table {
             Some(table) => sort_get_key_bindings_table(table, criteria),
@@ -808,9 +851,27 @@ unsafe fn cmd_apply_effects(item: *mut cmdq_item, place: &mut Place, effects: Ve
                         cmdq_print_bytes(item, &data);
                     }
                 }
-                CmdEffect::StatusMessage { client, text } => {
+                CmdEffect::StatusMessage { client, text, look } => {
                     if let Some(c) = client_from_id(client) {
-                        status_message_set!(c, -1, 1, false, false, "{}", String::from_utf8_lossy(&text));
+                        status_message_set!(
+                            c,
+                            look.delay,
+                            i32::from(look.ignore_styles),
+                            look.ignore_keys,
+                            look.no_freeze,
+                            "{}",
+                            String::from_utf8_lossy(&text)
+                        );
+                    }
+                }
+                CmdEffect::ControlMessage { client, text } => {
+                    if let Some(c) = client_from_id(client) {
+                        // parse 0: server_client_print escapes the text.
+                        let evb = evbuffer_new();
+                        evbuffer_add(evb, b"%message ".as_ptr().cast(), 9);
+                        evbuffer_add(evb, text.as_ptr().cast(), text.len());
+                        server_client_print(c, 0, evb);
+                        evbuffer_free(evb);
                     }
                 }
                 CmdEffect::Acl(change) => match change {
@@ -1102,6 +1163,20 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> cmd_retval {
             }
             Ok(CmdFlow::Done) => cmd_retval::CMD_RETURN_NORMAL,
             Ok(CmdFlow::Stop) => cmd_retval::CMD_RETURN_STOP,
+            Ok(CmdFlow::PaneInput(pane)) => {
+                debug_assert!(!item.is_null(), "a detached context reads no input");
+                let Some(wp) = pane_from_id(pane) else {
+                    return cmd_retval::CMD_RETURN_NORMAL;
+                };
+                match window_pane_start_input(wp, item) {
+                    Err(cause) => {
+                        cmdq_error!(item, "{}", cause);
+                        cmd_retval::CMD_RETURN_ERROR
+                    }
+                    Ok(0) => cmd_retval::CMD_RETURN_WAIT,
+                    Ok(_) => cmd_retval::CMD_RETURN_NORMAL,
+                }
+            }
             Ok(CmdFlow::ReadFile { path, then }) => {
                 debug_assert!(!item.is_null(), "a detached context reads no file");
                 let path = file_path(path);

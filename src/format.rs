@@ -3312,17 +3312,6 @@ pub unsafe fn format_free(ft: *mut format_tree) {
     }
 }
 
-pub unsafe fn format_log_debug_cb(key: &[u8], value: &[u8], prefix: *mut u8) {
-    unsafe {
-        log_debug!(
-            "{}: {}={}",
-            _s(prefix),
-            String::from_utf8_lossy(key),
-            String::from_utf8_lossy(value)
-        );
-    }
-}
-
 /// Logs every variable of a format tree. Does nothing when logging is
 /// off, because walking the tree runs every format callback.
 pub unsafe fn format_log_debug(ft: *mut format_tree, prefix: *const u8) {
@@ -3330,14 +3319,22 @@ pub unsafe fn format_log_debug(ft: *mut format_tree, prefix: *const u8) {
         return;
     }
     unsafe {
-        format_each(ft, format_log_debug_cb, prefix.cast_mut());
+        let prefix = _s(prefix);
+        format_each(ft, |key, value| {
+            log_debug!(
+                "{}: {}={}",
+                prefix,
+                String::from_utf8_lossy(key),
+                String::from_utf8_lossy(value)
+            );
+        });
     }
 }
 
 /// Calls `cb` with the name and value of every variable the tree has:
 /// the callbacks of the table that give a value, then the `format_add`
 /// entries. Values are bytes, as the callbacks return them.
-pub unsafe fn format_each<T>(ft: *mut format_tree, cb: unsafe fn(&[u8], &[u8], *mut T), arg: *mut T) {
+pub unsafe fn format_each(ft: *mut format_tree, mut cb: impl FnMut(&[u8], &[u8])) {
     unsafe {
         for fte in FORMAT_TABLE {
             let value = (fte.cb)(&*ft);
@@ -3345,21 +3342,21 @@ pub unsafe fn format_each<T>(ft: *mut format_tree, cb: unsafe fn(&[u8], &[u8], *
                 format_table_type::None => continue,
                 format_table_type::Time(tv) => {
                     let s = format!("{}", tv.tv_sec);
-                    cb(fte.key.as_bytes(), s.as_bytes(), arg);
+                    cb(fte.key.as_bytes(), s.as_bytes());
                 }
                 format_table_type::Bytes(bytes) => {
-                    cb(fte.key.as_bytes(), &bytes, arg);
+                    cb(fte.key.as_bytes(), &bytes);
                 }
             }
         }
 
         for (key, fe) in &(*ft).tree {
             match fe {
-                format_entry::Time(t) => cb(key, t.to_string().as_bytes(), arg),
-                format_entry::Value(v) => cb(key, v, arg),
+                format_entry::Time(t) => cb(key, t.to_string().as_bytes()),
+                format_entry::Value(v) => cb(key, v),
                 format_entry::Callback(fe_cb, cached) => {
                     let v = cached.get_or_init(|| fe_cb(&*ft).into_bytes());
-                    cb(key, v, arg);
+                    cb(key, v);
                 }
             }
         }

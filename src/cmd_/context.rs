@@ -86,6 +86,10 @@ pub enum CmdFlow {
     /// The command is finished and the rest of its client's queue is
     /// dropped (C's `CMD_RETURN_STOP`, after a client detaches).
     Stop,
+    /// Copy the client's standard input into the pane, which must be
+    /// empty, and wait until it ends (display-message -I). The command
+    /// is finished at once if the client is attached or gone.
+    PaneInput(PaneId),
     /// Read a client file, then call `then` with its contents. The
     /// command waits until then. A path of "-" is the client's standard
     /// input.
@@ -140,8 +144,14 @@ pub enum CmdEffect {
     /// Output for the command's client, shown as it is.
     Print(Vec<u8>),
     /// Show `text` as a status message on a client that is not a
-    /// control client, until a key is pressed (list-keys -1).
-    StatusMessage { client: ClientId, text: Vec<u8> },
+    /// control client, as `look` says.
+    StatusMessage {
+        client: ClientId,
+        text: Vec<u8>,
+        look: MessageLook,
+    },
+    /// Write `%message text` to a control client.
+    ControlMessage { client: ClientId, text: Vec<u8> },
     /// Change the server's access list (server-access).
     Acl(AclChange),
     /// Set the clipboard of a client's terminal, if the client is still
@@ -241,6 +251,31 @@ pub enum CmdEffect {
     /// Lock clients (they run lock-command), then recalculate the
     /// window sizes.
     Lock(LockTarget),
+}
+
+/// How a status message shows (`status_message_set`'s arguments).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MessageLook {
+    /// Milliseconds, -1 for display-time, 0 until a key is pressed.
+    /// Values above `i32::MAX` wrap as C's int does.
+    pub delay: i32,
+    /// Whether style directives in the text are drawn as text.
+    pub ignore_styles: bool,
+    /// Whether keys go on to the client while it shows (-N).
+    pub ignore_keys: bool,
+    /// Whether pane output is still drawn while it shows (-C).
+    pub no_freeze: bool,
+}
+
+impl MessageLook {
+    /// display-time, styles as text, keys close it, output frozen: the
+    /// look of messages from commands other than display-message.
+    pub const PLAIN: Self = Self {
+        delay: -1,
+        ignore_styles: true,
+        ignore_keys: false,
+        no_freeze: false,
+    };
 }
 
 /// Which clients a lock command locks.
@@ -370,6 +405,20 @@ pub trait CmdHost {
     /// this keeps suspended and exiting clients, as C's walks of the
     /// client list do.
     fn all_clients(&mut self) -> Vec<(ClientId, Option<SessionId>)>;
+
+    /// The client a command for `session` uses when none is given: the
+    /// most recently active client attached to it, or any attached
+    /// client (`cmd_find_best_client`).
+    fn best_client(&mut self, session: SessionId) -> Option<ClientId>;
+
+    /// Expands `template` for display-message: in a tree of the
+    /// command's client with the values of `entities`, logging each
+    /// step with `verbose`, and with strftime conversions.
+    fn expand_message(&mut self, entities: &FormatEntities, verbose: bool, template: &[u8]) -> Vec<u8>;
+
+    /// Every format of a tree for `entities` with its value, in
+    /// `format_each`'s order (the table, then the added values).
+    fn format_entries(&mut self, entities: &FormatEntities) -> Vec<(Vec<u8>, Vec<u8>)>;
 
     /// The bindings of the table called `table`, or of every table
     /// (tables by name), by key unless sorted otherwise.
@@ -656,7 +705,19 @@ impl<'a> CmdCtx<'a> {
     /// Show `text` as a status message on `client` once the command
     /// returns.
     pub fn status_message(&mut self, client: ClientId, text: Vec<u8>) {
-        self.effects.push(CmdEffect::StatusMessage { client, text });
+        self.status_message_look(client, text, MessageLook::PLAIN);
+    }
+
+    /// Show `text` as a status message on `client`, as `look` says, once
+    /// the command returns.
+    pub fn status_message_look(&mut self, client: ClientId, text: Vec<u8>, look: MessageLook) {
+        self.effects.push(CmdEffect::StatusMessage { client, text, look });
+    }
+
+    /// Write `%message text` to the control client `client` once the
+    /// command returns.
+    pub fn control_message(&mut self, client: ClientId, text: Vec<u8>) {
+        self.effects.push(CmdEffect::ControlMessage { client, text });
     }
 
     /// The server's access list in order (users first), with whether
@@ -1044,7 +1105,7 @@ pub(crate) mod testing {
     use std::ffi::CString;
 
     use super::{
-        CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdHost, FormatScope, FormatValue, GlobFailed,
+        CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdHost, FormatEntities, FormatScope, FormatValue, GlobFailed,
         ListedBinding,
     };
     use crate::cmd_::options_access::{OptionAccess, TestOptions};
@@ -1161,6 +1222,25 @@ pub(crate) mod testing {
 
         fn all_clients(&mut self) -> Vec<(ClientId, Option<SessionId>)> {
             self.clients.clone()
+        }
+
+        fn best_client(&mut self, session: SessionId) -> Option<ClientId> {
+            self.clients.iter().find(|(_, s)| *s == Some(session)).map(|(c, _)| *c)
+        }
+
+        fn expand_message(&mut self, entities: &FormatEntities, verbose: bool, template: &[u8]) -> Vec<u8> {
+            let mut out = template.to_vec();
+            if !self.plain {
+                out.extend(format!(" {entities:?} verbose={verbose}").bytes());
+            }
+            out
+        }
+
+        fn format_entries(&mut self, entities: &FormatEntities) -> Vec<(Vec<u8>, Vec<u8>)> {
+            vec![
+                (b"pane".to_vec(), format!("{:?}", entities.pane).into_bytes()),
+                (b"session".to_vec(), format!("{:?}", entities.session).into_bytes()),
+            ]
         }
 
         fn key_bindings(&mut self, table: Option<&[u8]>, _criteria: &SortCriteria) -> Vec<ListedBinding> {
