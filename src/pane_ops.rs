@@ -99,14 +99,20 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                     server_kill_pane(wp);
                 }
             }
-            PaneOp::KillOthers { window, keep } => {
-                let Some(w) = window_from_id(window) else {
-                    return Ok(Applied::Done);
-                };
+            PaneOp::KillOthers {
+                session,
+                winlink,
+                keep,
+                filter,
+            } => {
+                let w = winlink_window(winlink);
+                let s = session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+                // Filters come from C strings and hold no NUL.
+                let filter = filter.map(|f| CString::new(f).expect("filter with a NUL"));
                 server_unzoom_window(w);
                 // window_panes copies the IDs: panes are removed as it goes.
                 for wp in window_panes(w) {
-                    if (*wp).id == keep.0 {
+                    if (*wp).id == keep.0 || !filter_true(item, filter.as_ref(), s, Some(winlink), wp) {
                         continue;
                     }
                     server_client::server_client_remove_pane((*wp).id);
@@ -994,6 +1000,35 @@ unsafe fn break_pane(item: *mut cmdq_item, op: BreakPane) -> Result<(), Box<dyn 
             print_created(item, template.as_deref(), tc, dst_s, Some(wl.id), wp);
         }
         Ok(())
+    }
+}
+
+/// Whether `filter` (kill-pane -f, kill-window -f) is true for a pane or
+/// winlink: expanded in a tree of its own for the command's client, with
+/// what `format_defaults` adds for `s`, `wl` and `wp` (null for none).
+/// No filter is true.
+///
+/// # Safety
+///
+/// `item` is a live item, `s` and `wp` live or null.
+pub(crate) unsafe fn filter_true(
+    item: *mut cmdq_item,
+    filter: Option<&CString>,
+    s: *mut session,
+    wl: Option<WinlinkId>,
+    wp: *mut window_pane,
+) -> bool {
+    let Some(filter) = filter else {
+        return true;
+    };
+    unsafe {
+        let ft = format_create(cmdq_get_client(item), item, FORMAT_NONE, format_flags::empty());
+        format_defaults(ft, null_mut(), NonNull::new(s), wl, NonNull::new(wp));
+        let expanded = format_expand(ft, filter.as_ptr().cast());
+        let flag = format_true(expanded);
+        free_(expanded);
+        format_free(ft);
+        flag
     }
 }
 

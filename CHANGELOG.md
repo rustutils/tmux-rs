@@ -26,6 +26,8 @@
   `-x` and `-y` may go up to 10000, and every resize tells hooks and control
   clients that the layout changed.
 - `swap-window` runs the `after-swap-window` hook, as in tmux 3.8.
+- `kill-pane -f` (tmux 3.8): with `-a`, only the panes the filter is true for
+  are killed. Its usage line says the target is a pane.
 - `select-layout` gives tmux 3.8's errors for a layout string ("malformed
   layout header", "invalid layout checksum", "trailing data"), and skips
   spaces before it.

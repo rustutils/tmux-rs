@@ -20,7 +20,7 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::CmdArgs;
-use crate::{ClientId, PaneId, SessionId, WindowId, WinlinkId};
+use crate::{ClientId, PaneId, SessionId, WinlinkId};
 
 /// What a pane command starts in a pane: the command (none for the
 /// default command), the -e variables and the -c directory.
@@ -197,9 +197,15 @@ pub struct SplitWindow {
 pub enum PaneOp {
     /// Kill a pane (kill-pane), and its window when it was the last.
     Kill(PaneId),
-    /// Kill every pane of `window` but `keep` (kill-pane -a): the window
-    /// is unzoomed first and redrawn after.
-    KillOthers { window: WindowId, keep: PaneId },
+    /// Kill every pane of the winlink's window but `keep` (kill-pane -a)
+    /// that `filter` is true for (-f, expanded for each pane after the
+    /// kills before it): the window is unzoomed first and redrawn after.
+    KillOthers {
+        session: Option<SessionId>,
+        winlink: WinlinkId,
+        keep: PaneId,
+        filter: Option<Vec<u8>>,
+    },
     /// Move every pane of the winlink's window to the place of the next
     /// (rotate-window), or of the one before with `down`, and make the
     /// pane after the active one active. With `zoom` a zoomed window is

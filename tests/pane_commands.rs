@@ -186,6 +186,22 @@ fn kill_pane_like_3_8() {
 }
 
 #[test]
+fn kill_pane_with_a_filter_like_3_8() {
+    // The filter is expanded for each pane as the kills before left the
+    // window: after pane 2 goes, pane 3 is pane 2 and goes too.
+    like_3_8(&[
+        &["splitw", "-d"],
+        &["splitw", "-d"],
+        &["splitw", "-d"],
+        &["splitw", "-d"],
+        &["killp", "-f", "1"],
+        &["killp", "-a", "-t", ":0.0", "-f", "#{==:#{pane_index},2}"],
+        &["killp", "-a", "-t", ":0.0", "-f", "#{pane_active}"],
+        &["killp", "-a", "-t", ":0.0", "-f", "#{session_name}"],
+    ]);
+}
+
+#[test]
 fn kill_the_last_pane_of_a_window_like_3_8() {
     like_3_8(&[&["neww", "-d"], &["killp", "-t", ":1.0"], &["killp", "-a"]]);
 }
