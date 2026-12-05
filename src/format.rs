@@ -965,7 +965,7 @@ pub unsafe fn format_cb_client_control_mode(ft: &format_tree) -> format_table_ty
 pub unsafe fn format_cb_client_discarded(ft: &format_tree) -> format_table_type {
     unsafe {
         if !ft.c_ptr().is_null() {
-            return format!("{}", (*ft.c_ptr()).discarded).into();
+            return format!("{}", (*ft.c_ptr()).tty.discarded_total).into();
         }
         format_table_type::None
     }

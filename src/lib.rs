@@ -1869,9 +1869,15 @@ bitflags::bitflags! {
 }
 /// Client terminal.
 struct tty {
-    /// The client this tty is a field of. Code that has only the tty
-    /// finds its client through `tty_client`.
+    /// The client this tty is a field of.
     client: ClientId,
+    /// The terminal: a copy of the client's fd (`client.fd`), which the
+    /// client received and closes. -1 when there is none.
+    fd: c_int,
+    /// Whether the client has UTF-8 (`client_flag::UTF8`), copied when
+    /// the tty opens and set with the flag when the utf8 feature comes
+    /// on later (`tty_term_apply_client_features`).
+    utf8: bool,
     /// How many bytes have been written to the terminal.
     written: usize,
     start_timer: Option<TimerHandle>,
@@ -1899,7 +1905,11 @@ struct tty {
     event_out: Option<IoHandle>,
     out: evbuffer,
     timer: Option<TimerHandle>,
+    /// Bytes thrown away since the terminal was blocked.
     discarded: usize,
+    /// Bytes thrown away because the terminal could not keep up, for
+    /// `#{client_discarded}`.
+    discarded_total: usize,
 
     tio: termios,
 
@@ -2437,7 +2447,6 @@ struct client {
     user: Option<Vec<u8>>,
     tty: tty,
 
-    discarded: usize,
     redraw: usize,
 
     repeat_timer: Option<TimerHandle>,

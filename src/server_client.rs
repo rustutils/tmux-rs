@@ -268,6 +268,7 @@ pub unsafe fn server_client_create(fd: i32) -> *mut client {
         std::ptr::write(&raw mut (*c).environ, Box::new(Environ::new()));
 
         (*c).fd = -1;
+        (*c).tty.fd = -1;
         (*c).out_fd = -1;
 
         std::ptr::write(&raw mut (*c).queue, cmdq_list::default());
@@ -330,7 +331,7 @@ pub unsafe fn server_client_open(c: *mut client) -> Result<(), String> {
             return Err("not a terminal".to_string());
         }
 
-        tty_open(&raw mut (*c).tty)
+        tty_open(c)
     }
 }
 
@@ -535,6 +536,7 @@ pub unsafe fn server_client_lost(c: *mut client) {
         if (*c).fd != -1 {
             libc::close((*c).fd);
             (*c).fd = -1;
+            (*c).tty.fd = -1;
         }
         server_client_free_when_done(c);
 
@@ -2169,7 +2171,7 @@ unsafe fn server_client_dispatch_message(c: *mut client, imsg: *mut imsg) -> i32
                     fatal("gettimeofday failed");
                 }
 
-                tty_start_tty(&raw mut (*c).tty);
+                tty_start_tty(c);
                 server_redraw_client(c);
                 recalculate_sizes();
 
@@ -2477,6 +2479,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut client, imsg: *mut imsg) -
             if tty_init(&raw mut (*c).tty, c) != 0 {
                 libc::close((*c).fd);
                 (*c).fd = -1;
+                (*c).tty.fd = -1;
             } else {
                 tty_resize(&raw mut (*c).tty);
                 (*c).flags |= client_flag::TERMINAL;

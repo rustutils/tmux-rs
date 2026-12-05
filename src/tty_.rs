@@ -63,23 +63,12 @@ pub fn tty_create_log() {
     TTY_LOG.set(file);
 }
 
-/// The client that holds a tty. A tty is a field of its client and
-/// knows it by ID, so this is a lookup: code that has the client passes
-/// it on instead.
+/// Sets up the tty of client `c` over the client's terminal fd, which
+/// the tty keeps a copy of. Returns -1 when the fd is not a terminal or
+/// its modes cannot be read.
 ///
 /// # Safety
-/// `tty` must be a tty that `tty_init` has set up, of a client that has
-/// not been freed.
-pub unsafe fn tty_client(tty: *const tty) -> *mut client {
-    unsafe {
-        let id = (*tty).client;
-        match client_from_id(id) {
-            Some(c) => c,
-            None => fatalx_!("tty of a client that is gone: {}", id.0),
-        }
-    }
-}
-
+/// `tty` must be `c`'s tty and `c` a valid client with its fd received.
 pub unsafe fn tty_init(tty: *mut tty, c: *mut client) -> i32 {
     unsafe {
         if libc::isatty((*c).fd) == 0 {
@@ -88,6 +77,7 @@ pub unsafe fn tty_init(tty: *mut tty, c: *mut client) -> i32 {
 
         memset0(tty);
         (*tty).client = (*c).id;
+        (*tty).fd = (*c).fd;
 
         std::ptr::write(&raw mut (*tty).event_in, None);
         std::ptr::write(&raw mut (*tty).in_, evbuffer::new());
@@ -105,7 +95,7 @@ pub unsafe fn tty_init(tty: *mut tty, c: *mut client) -> i32 {
         (*tty).state.fg = -1;
         (*tty).state.bg = -1;
 
-        if libc::tcgetattr((*c).fd, &raw mut (*tty).tio) != 0 {
+        if libc::tcgetattr((*tty).fd, &raw mut (*tty).tio) != 0 {
             return -1;
         }
 
@@ -115,14 +105,13 @@ pub unsafe fn tty_init(tty: *mut tty, c: *mut client) -> i32 {
 
 pub unsafe fn tty_resize(tty: *mut tty) {
     unsafe {
-        let c = tty_client(tty);
         let mut ws: libc::winsize = zeroed();
         let mut sx: u32;
         let mut sy: u32;
         let xpixel: u32;
         let ypixel: u32;
 
-        if libc::ioctl((*c).fd, libc::TIOCGWINSZ, &raw mut ws) != -1 {
+        if libc::ioctl((*tty).fd, libc::TIOCGWINSZ, &raw mut ws) != -1 {
             // A zero size means the terminal did not report one. Use 80x24
             // and no pixel size then.
             sx = ws.ws_col as u32;
@@ -150,7 +139,7 @@ pub unsafe fn tty_resize(tty: *mut tty) {
                 // 3.8 waits for this answer as long as the client
                 // lives, and waits 500 ms on every escape meanwhile.
                 // Here the question is given up like the others.
-                let cid = (*c).id;
+                let cid = (*tty).client;
                 (*tty).size_timer = timer_add(
                     Duration::from_secs(TTY_QUERY_TIMEOUT as u64),
                     Box::new(move || tty_size_timer_fire(cid)),
@@ -184,7 +173,7 @@ unsafe fn tty_read_callback_fire(cid: ClientId) {
         let tty = &raw mut (*c).tty;
         let size = (*tty).in_.len();
 
-        let nread = (*tty).in_.read_from_fd((*c).fd, -1);
+        let nread = (*tty).in_.read_from_fd((*tty).fd, -1);
         if nread == 0 || nread == -1 {
             if nread == 0 {
                 log_debug!("{}: read closed", (*c).name);
@@ -210,7 +199,7 @@ unsafe fn tty_timer_fire(cid: ClientId) {
         // log_debug("%s: %zu discarded", (*c).name, (*tty).discarded);
 
         (*c).flags |= CLIENT_ALLREDRAWFLAGS;
-        (*c).discarded += (*tty).discarded;
+        (*tty).discarded_total += (*tty).discarded;
 
         if (*tty).discarded < TTY_BLOCK_STOP(tty) as usize {
             (*tty).flags &= !tty_flags::TTY_BLOCK;
@@ -229,7 +218,6 @@ unsafe fn tty_timer_fire(cid: ClientId) {
 
 pub unsafe fn tty_block_maybe(tty: *mut tty) -> i32 {
     unsafe {
-        let c = tty_client(tty);
         let size = (*tty).out.len();
 
         if size == 0 {
@@ -247,12 +235,10 @@ pub unsafe fn tty_block_maybe(tty: *mut tty) -> i32 {
         }
         (*tty).flags |= tty_flags::TTY_BLOCK;
 
-        // log_debug("%s: can't keep up, %zu discarded", (*c).name, size);
-
         (*tty).out.drain(size);
-        (*c).discarded += size;
+        (*tty).discarded_total += size;
 
-        let cid = (*c).id;
+        let cid = (*tty).client;
         (*tty).discarded = 0;
         (*tty).timer = timer_add(
             TTY_BLOCK_INTERVAL,
@@ -271,7 +257,7 @@ unsafe fn tty_write_callback_fire(cid: ClientId) {
         // Drop the one-shot write handle so we stop getting write-ready events.
         (*tty).event_out = None;
 
-        let nwrite: i32 = (*tty).out.write_to_fd((*c).fd);
+        let nwrite: i32 = (*tty).out.write_to_fd((*tty).fd);
         if nwrite == -1 {
             return;
         }
@@ -301,9 +287,8 @@ unsafe fn tty_write_callback_fire(cid: ClientId) {
 unsafe fn tty_arm_write(tty: *mut tty, cid: ClientId) {
     unsafe {
         if (*tty).event_out.is_none() {
-            let c = tty_client(tty);
             (*tty).event_out = io_register(
-                (*c).fd,
+                (*tty).fd,
                 EV_WRITE,
                 Box::new(move |_fd, _events| tty_write_callback_fire(cid)),
             );
@@ -311,9 +296,13 @@ unsafe fn tty_arm_write(tty: *mut tty, cid: ClientId) {
     }
 }
 
-pub unsafe fn tty_open(tty: *mut tty) -> Result<(), String> {
+/// Opens the terminal of client `c`: its description, input and output.
+///
+/// # Safety
+/// `c` must be a valid client whose tty was set up with `tty_init`.
+pub unsafe fn tty_open(c: *mut client) -> Result<(), String> {
     unsafe {
-        let c = tty_client(tty);
+        let tty = &raw mut (*c).tty;
 
         match tty_term_create(c) {
             Ok(term) => {
@@ -321,6 +310,7 @@ pub unsafe fn tty_open(tty: *mut tty) -> Result<(), String> {
                 if term.features().has_utf8() {
                     (*c).flags |= client_flag::UTF8;
                 }
+                (*tty).utf8 = (*c).flags.intersects(client_flag::UTF8);
                 (*tty).term = Some(term);
             }
             Err(cause) => {
@@ -338,7 +328,7 @@ pub unsafe fn tty_open(tty: *mut tty) -> Result<(), String> {
 
         let cid = (*c).id;
         (*tty).event_in = io_register(
-            (*c).fd,
+            (*tty).fd,
             EV_READ,
             Box::new(move |_fd, _events| tty_read_callback_fire(cid)),
         );
@@ -349,7 +339,7 @@ pub unsafe fn tty_open(tty: *mut tty) -> Result<(), String> {
 
         // Timer is armed on demand (tty_block_maybe), not at open time.
 
-        tty_start_tty(tty);
+        tty_start_tty(c);
         tty_keys_build(tty);
 
         Ok(())
@@ -379,7 +369,7 @@ unsafe fn tty_start_timer_fire(cid: ClientId) {
         // Answers update the features when they arrive. Without any
         // the features are settled now.
         if (*tty).queries.none_answered() {
-            tty_update_features(tty);
+            tty_update_features(c);
         }
         (*tty).queries.answer_all();
         (*tty).queries.wait_fg = false;
@@ -387,12 +377,32 @@ unsafe fn tty_start_timer_fire(cid: ClientId) {
     }
 }
 
-pub unsafe fn tty_start_tty(tty: *mut tty) {
+/// Whether line drawing on `tty` goes through the terminal's alternate
+/// character set, from its description and whether it has UTF-8.
+///
+/// # Safety
+/// `tty` must be a valid tty.
+unsafe fn tty_acs_needed(tty: *const tty) -> bool {
+    // SAFETY: the caller passes a valid tty.
     unsafe {
-        let c = tty_client(tty);
+        (*tty)
+            .term
+            .as_deref()
+            .is_some_and(|term| crate::tty_acs::acs_needed(term, (*tty).utf8))
+    }
+}
+
+/// Puts client `c`'s terminal into the mode tmux draws in, asks it its
+/// questions and ends a mouse drag that was in progress.
+///
+/// # Safety
+/// `c` must be a valid client with an open tty.
+pub unsafe fn tty_start_tty(c: *mut client) {
+    unsafe {
+        let tty = &raw mut (*c).tty;
         let mut tio: libc::termios = zeroed();
 
-        setblocking((*c).fd, 0);
+        setblocking((*tty).fd, 0);
         // event_in is already registered (io_register in tty_open).
 
         memcpy__(&raw mut tio, &raw const (*tty).tio);
@@ -416,8 +426,8 @@ pub unsafe fn tty_start_tty(tty: *mut tty) {
             | libc::ISIG);
         tio.c_cc[libc::VMIN] = 1;
         tio.c_cc[libc::VTIME] = 0;
-        if libc::tcsetattr((*c).fd, libc::TCSANOW, &raw mut tio) == 0 {
-            libc::tcflush((*c).fd, libc::TCOFLUSH);
+        if libc::tcsetattr((*tty).fd, libc::TCSANOW, &raw mut tio) == 0 {
+            libc::tcflush((*tty).fd, libc::TCOFLUSH);
         }
 
         if options_get_number_(GLOBAL_OPTIONS, "clear-on-attach") != 0 {
@@ -443,11 +453,8 @@ pub unsafe fn tty_start_tty(tty: *mut tty) {
         }
         tty_putcode(tty, tty_code_code::TTYC_SMKX);
 
-        if tty_acs_needed(c) {
-            // log_debug("%s: using capabilities for ACS", (*c).name);
+        if tty_acs_needed(tty) {
             tty_putcode(tty, tty_code_code::TTYC_ENACS);
-        } else {
-            // log_debug("%s: using UTF-8 for ACS", (*c).name);
         }
 
         tty_putcode(tty, tty_code_code::TTYC_CNORM);
@@ -459,7 +466,7 @@ pub unsafe fn tty_start_tty(tty: *mut tty) {
             tty_putcode(tty, tty_code_code::TTYC_ENBP);
         }
 
-        let cid = (*c).id;
+        let cid = (*tty).client;
         (*tty).start_timer = timer_add(
             Duration::from_secs(TTY_QUERY_TIMEOUT as u64),
             Box::new(move || tty_start_timer_fire(cid)),
@@ -530,7 +537,6 @@ pub unsafe fn tty_repeat_requests(tty: *mut tty) {
 
 pub unsafe fn tty_stop_tty(tty: *mut tty) {
     unsafe {
-        let c = tty_client(tty);
         let ws: libc::winsize = zeroed();
 
         if !(*tty).flags.intersects(tty_flags::TTY_STARTED) {
@@ -550,10 +556,10 @@ pub unsafe fn tty_stop_tty(tty: *mut tty) {
         // Be flexible about error handling and try not kill the server just
         // because the fd is invalid. Things like ssh -t can easily leave us
         // with a dead tty.
-        if libc::ioctl((*c).fd, libc::TIOCGWINSZ, &ws) == -1 {
+        if libc::ioctl((*tty).fd, libc::TIOCGWINSZ, &ws) == -1 {
             return;
         }
-        if libc::tcsetattr((*c).fd, libc::TCSANOW, &(*tty).tio) == -1 {
+        if libc::tcsetattr((*tty).fd, libc::TCSANOW, &(*tty).tio) == -1 {
             return;
         }
 
@@ -566,7 +572,7 @@ pub unsafe fn tty_stop_tty(tty: *mut tty) {
                 ws.ws_row as i32 - 1,
             ),
         );
-        if tty_acs_needed(c) {
+        if tty_acs_needed(tty) {
             tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_RMACS));
         }
         tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_SGR0));
@@ -611,7 +617,7 @@ pub unsafe fn tty_stop_tty(tty: *mut tty) {
             tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_CLEAR));
         }
 
-        setblocking((*c).fd, 1);
+        setblocking((*tty).fd, 1);
     }
 }
 
@@ -644,9 +650,14 @@ pub unsafe fn tty_free(tty: *mut tty) {
     }
 }
 
-pub unsafe fn tty_update_features(tty: *mut tty) {
+/// Turns on what the client's terminal features allow, after they
+/// changed (an answer arrived), and redraws the client.
+///
+/// # Safety
+/// `c` must be a valid client with an open tty.
+pub unsafe fn tty_update_features(c: *mut client) {
     unsafe {
-        let c = tty_client(tty);
+        let tty = &raw mut (*c).tty;
 
         tty_term_apply_client_features(c);
 
@@ -671,10 +682,8 @@ pub unsafe fn tty_update_features(tty: *mut tty) {
 
 pub unsafe fn tty_raw(tty: *mut tty, mut s: &[u8]) {
     unsafe {
-        let c = tty_client(tty);
-
         for _ in 0..5 {
-            let n = libc::write((*c).fd, s.as_ptr().cast(), s.len());
+            let n = libc::write((*tty).fd, s.as_ptr().cast(), s.len());
             if n >= 0 {
                 s = &s[n as usize..];
                 if s.is_empty() {
@@ -714,8 +723,9 @@ impl TtySink for TtyBuffer {
     }
 
     fn utf8(&self) -> bool {
-        // SAFETY: the tty and its client are valid, as `new` asks.
-        unsafe { (*tty_client(self.tty)).flags.intersects(client_flag::UTF8) }
+        // SAFETY: the tty is valid, as `new` asks. Its utf8 flag is not
+        // part of the state that the writer holds.
+        unsafe { (*self.tty).utf8 }
     }
 
     fn must_arrive(&mut self) {

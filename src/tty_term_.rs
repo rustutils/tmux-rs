@@ -23,7 +23,6 @@ use terminfo_lean::parse::parse;
 
 use crate::libc::fnmatch;
 use crate::options_::*;
-use crate::tty_acs::acs_needed;
 use crate::*;
 
 pub mod desc;
@@ -151,7 +150,8 @@ pub unsafe fn tty_default_features(c: *mut client, name: &str, version: u32) {
 /// Applies the client's features, without those taken out, to its
 /// terminal and then the overrides again when anything was new
 /// (`tty_apply_features` with its caller's `tty_term_apply_overrides`).
-/// The utf8 feature makes the client one with UTF-8.
+/// The utf8 feature makes the client one with UTF-8, in its flags and
+/// in its tty's copy.
 ///
 /// # Safety
 /// `c` must be a valid client with an open terminal.
@@ -164,6 +164,7 @@ pub unsafe fn tty_term_apply_client_features(c: *mut client) {
             }
             if term.features().has_utf8() {
                 (*c).flags |= client_flag::UTF8;
+                (*c).tty.utf8 = true;
             }
         }
     }
@@ -350,18 +351,4 @@ pub unsafe fn tty_feature_present(c: *mut client, name: &[u8]) -> bool {
     }
 }
 
-/// Whether line drawing on `tty` goes through the terminal's alternate
-/// character set (`tty_acs_needed`). Not for a NULL tty.
-///
-/// # Safety
-/// `tty` must be NULL or a valid tty with its client.
-pub unsafe fn tty_acs_needed(c: *const client) -> bool {
-    unsafe {
-        if c.is_null() {
-            return false;
-        }
-        let utf8 = (*c).flags.intersects(client_flag::UTF8);
-        (*c).tty.term.as_deref().is_some_and(|term| acs_needed(term, utf8))
-    }
-}
 
