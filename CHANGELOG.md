@@ -29,6 +29,10 @@
 - `select-layout` gives tmux 3.8's errors for a layout string ("malformed
   layout header", "invalid layout checksum", "trailing data"), and skips
   spaces before it.
+- `select-layout -E` and the even and main layouts give the space that cannot
+  be shared evenly to the first panes, as tmux 3.8 does (the last pane took
+  it). As in tmux 3.8, `-E` changes only panes, a column or row that holds
+  panes keeps its size.
 
 ### Fixed
 

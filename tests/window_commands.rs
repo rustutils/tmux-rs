@@ -506,6 +506,21 @@ fn select_layout_by_name_like_3_8() {
 }
 
 #[test]
+fn select_layout_shares_what_is_left_like_3_8() {
+    like_3_8(&with_four(&[
+        &["splitw", "-d", "-t", ":0.3"],
+        &["selectl", "even-horizontal"],
+        &["selectl", "even-vertical"],
+        &["selectl", "main-horizontal"],
+        &["selectl", "main-vertical"],
+        &["selectl", "main-horizontal-mirrored"],
+        &["selectl", "main-vertical-mirrored"],
+        &["resizep", "-t", ":0.2", "-x", "10"],
+        &["selectl", "-E", "-t", ":0.2"],
+    ]));
+}
+
+#[test]
 fn select_layout_steps_like_3_8() {
     like_3_8(&with_four(&[
         &["selectl", "-n"],
@@ -529,7 +544,6 @@ fn select_layout_undo_like_3_8() {
 }
 
 #[test]
-#[ignore = "select-layout -E spreads space unlike 3.8"]
 fn select_layout_spread_out_like_3_8() {
     like_3_8(&with_four(&[
         &["resizep", "-t", ":0.0", "-y", "3"],

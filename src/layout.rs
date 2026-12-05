@@ -1291,11 +1291,16 @@ pub unsafe fn layout_close_pane(wp: *mut window_pane) {
     }
 }
 
-/// Spread cells evenly within a parent cell
+/// Spreads the panes directly in a parent cell evenly, the first ones
+/// taking what cannot be shared. Returns 1 when a size changed.
+///
+/// As in 3.8, only cells that are panes count and change: a cell that
+/// holds other cells keeps its size (3.8's `layout_cell_is_tiled` is false
+/// for it, which looks unintended and is on the upstream report list).
 pub unsafe fn layout_spread_cell(w: *mut window, parent: *mut layout_cell) -> c_int {
     unsafe {
-        // Count number of cells
-        let number = (*parent).cells.len() as u32;
+        let is_pane = |lc: *mut layout_cell| (*lc).type_ == layout_type::LAYOUT_WINDOWPANE;
+        let number = lc_children(w, parent).into_iter().filter(|&lc| is_pane(lc)).count() as u32;
         if number <= 1 {
             return 0;
         }
@@ -1321,22 +1326,30 @@ pub unsafe fn layout_spread_cell(w: *mut window, parent: *mut layout_cell) -> c_
             return 0;
         }
 
-        let mut each = (size - (number - 1)) / number;
+        let each = (size - (number - 1)) / number;
         if each == 0 {
             return 0;
         }
 
-        let mut changed = 0;
-        let mut idx = 0;
-        for &lc in &lc_children(w, parent) {
-            idx += 1;
-            if idx == number {
-                each = size - ((each + 1) * (number - 1));
-            }
+        // What is left after every cell has each: one more for the first
+        // cells until it is used up, as 3.8 does (3.5a gave it all to the
+        // last cell).
+        let mut remainder = size + 1 - number * (each + 1);
 
+        let mut changed = 0;
+        for &lc in &lc_children(w, parent) {
+            if !is_pane(lc) {
+                continue;
+            }
+            let extra = if remainder > 0 {
+                remainder -= 1;
+                1
+            } else {
+                0
+            };
             let change = match (*parent).type_ {
                 layout_type::LAYOUT_LEFTRIGHT => {
-                    let change = each as i32 - (*lc).sx as i32;
+                    let change = (each + extra) as i32 - (*lc).sx as i32;
                     layout_resize_adjust(w, lc, layout_type::LAYOUT_LEFTRIGHT, change);
                     change
                 }
@@ -1345,7 +1358,7 @@ pub unsafe fn layout_spread_cell(w: *mut window, parent: *mut layout_cell) -> c_
                         each + 1
                     } else {
                         each
-                    };
+                    } + extra;
                     let change = this as i32 - (*lc).sy as i32;
                     layout_resize_adjust(w, lc, layout_type::LAYOUT_TOPBOTTOM, change);
                     change
