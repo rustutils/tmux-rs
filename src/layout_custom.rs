@@ -24,16 +24,12 @@ pub unsafe fn layout_find_bottomright(w: *mut window, mut lc: *mut layout_cell) 
     }
 }
 
-pub unsafe fn layout_checksum(mut layout: *const u8) -> u16 {
-    unsafe {
-        let mut csum = 0u16;
-        while *layout != b'\0' {
-            csum = (csum >> 1) + ((csum & 1) << 15);
-            csum += *layout as u16;
-            layout = layout.add(1);
-        }
-        csum
-    }
+/// The checksum at the start of a layout string: each byte added to the
+/// sum rotated right by one bit, wrapping as C's unsigned short does.
+pub fn layout_checksum(layout: &[u8]) -> u16 {
+    layout
+        .iter()
+        .fold(0u16, |csum, &b| csum.rotate_right(1).wrapping_add(u16::from(b)))
 }
 
 /// Dump layout as a string.
@@ -47,7 +43,8 @@ pub unsafe fn layout_dump(w: *mut window, root: *mut layout_cell) -> Option<Stri
             return None;
         }
 
-        Some(format!("{:04x},{}", layout_checksum(layout), _s(layout)))
+        let text = CStr::from_ptr(layout.cast()).to_bytes();
+        Some(format!("{:04x},{}", layout_checksum(text), _s(layout)))
     }
 }
 
@@ -181,7 +178,7 @@ pub unsafe fn layout_parse(w: *mut window, mut layout: *const u8) -> Result<(), 
                 return Err("malformed layout header".to_string());
             }
             layout = layout.add(5);
-            if csum != layout_checksum(layout) {
+            if csum != layout_checksum(CStr::from_ptr(layout.cast()).to_bytes()) {
                 return Err("invalid layout checksum".to_string());
             }
 
@@ -401,5 +398,22 @@ unsafe fn layout_construct(
         // fail:
         layout_free_cell(w, lc);
         null_mut()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::layout_checksum;
+
+    #[test]
+    fn checksum_is_3_8s() {
+        // 3.8 takes this layout with this checksum.
+        let layout = c"80x24,0,0{40x24,0,0,0,39x24,41,0,1}";
+        assert_eq!(layout_checksum(layout.to_bytes()), 0x8205);
+    }
+
+    #[test]
+    fn checksum_wraps_as_an_unsigned_short() {
+        assert_eq!(layout_checksum(&[0xff; 64]), 0xfbfb);
     }
 }

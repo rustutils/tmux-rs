@@ -78,7 +78,7 @@
 10 src/key_bindings/mod.rs
 23 src/key_string.rs
 80 src/layout.rs
-16 src/layout_custom.rs
+14 src/layout_custom.rs
 26 src/layout_set.rs
 45 src/lib.rs
 70 src/libc.rs
