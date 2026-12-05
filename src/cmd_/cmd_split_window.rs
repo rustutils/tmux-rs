@@ -11,11 +11,14 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::*;
-use crate::cmd_::context::CmdArgs;
-use crate::cmd_::pane_op::TiledSize;
+//! split-window, converted to run in a [`CmdCtx`]. The pane is made by
+//! `src/pane_ops.rs`.
 
-const SPLIT_WINDOW_TEMPLATE: *const u8 = c!("#{session_name}:#{window_index}.#{pane_index}");
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::pane_op::{PaneOp, SpawnRequest, SplitWindow, TiledSize};
+use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_SPLIT_WINDOW_ENTRY: cmd_entry = cmd_entry {
     name: "split-window",
@@ -27,133 +30,113 @@ pub static CMD_SPLIT_WINDOW_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_split_window_exec),
+    exec: CmdExec::Ctx(cmd_split_window_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
-unsafe fn cmd_split_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let current = cmdq_get_current(item);
-        let target = cmdq_get_target(item);
-        let tc = cmdq_get_target_client(item);
-        let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let wl = (*target).wl;
-        let w = winlink_window(wl);
-        let wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-        let count = args_count(args);
+/// split-window: splits the target pane, below it or beside it with -h,
+/// before it with -b, across the window with -f, -l or -p big, and
+/// starts the command (or the default command) in the new pane, in the
+/// -c directory with the -e variables. With -I and no command the pane
+/// is empty and gets the client's input, an empty command leaves it
+/// empty. -d leaves the active pane as it is, -Z keeps a zoomed window
+/// zoomed, -P prints the new pane with -F's format. 3.8's floating
+/// panes, borders, styles and the rest of its new flags are not here
+/// yet (ENG-152, ENG-170).
+fn cmd_split_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    // A pane target without CANFAIL: the queue found one.
+    let (Some(winlink), Some(pane)) = (ctx.target_winlink(), ctx.target_pane()) else {
+        debug_assert!(false, "split-window without a target pane");
+        return Ok(CmdFlow::Done);
+    };
+    let args = ctx.args();
+    let input = args.has('I') && args.count() == 0;
+    let empty = input || (args.count() == 1 && args.string(0) == Some(b""));
+    ctx.pane_op(PaneOp::Split(SplitWindow {
+        session: ctx.target_session().map(|s| s.id),
+        winlink,
+        pane: pane.id,
+        client: ctx.target_client().map(|c| c.id),
+        horizontal: args.has('h'),
+        before: args.has('b'),
+        full: args.has('f'),
+        zoom: args.has('Z'),
+        size: TiledSize::from_args(args),
+        spawn: SpawnRequest::from_args(args),
+        empty,
+        input,
+        detached: args.has('d'),
+        print: args.has('P').then(|| args.get('F').map(<[u8]>::to_vec)),
+    }));
+    Ok(CmdFlow::Done)
+}
 
-        let mut type_ = layout_type::LAYOUT_TOPBOTTOM;
-        if args_has(args, 'h') {
-            type_ = layout_type::LAYOUT_LEFTRIGHT;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::cmd_::context::{CmdEffect, PaneInfo};
+    use crate::{PaneId, WinlinkId};
+
+    /// Runs split-window on pane %4 of winlink 7.
+    fn run(flags: &[(char, Option<&str>)], values: &[&str]) -> SplitWindow {
+        let a = args(flags, values);
+        let mut p = parts();
+        p.target_winlink = Some(WinlinkId(7));
+        p.target_pane = Some(PaneInfo {
+            id: PaneId(4),
+            exited: false,
+            input_off: false,
+            bracket_paste: false,
+            mode: None,
+            piped: false,
+        });
+        let mut c = ctx_with(&a, p, TestHost::default());
+        cmd_split_window_exec(&mut c).unwrap();
+        match c.take_effects().as_slice() {
+            [CmdEffect::Pane(PaneOp::Split(split))] => split.clone(),
+            _ => panic!("not one split"),
         }
+    }
 
-        let mut input = args_has(args, 'I') && count == 0;
+    #[test]
+    fn layout_flags_and_size() {
+        let plain = run(&[], &[]);
+        assert_eq!((plain.winlink, plain.pane), (WinlinkId(7), PaneId(4)));
+        assert!(!plain.horizontal && !plain.before && !plain.full && !plain.zoom && !plain.detached);
+        assert_eq!(plain.size, None);
+        assert_eq!(plain.print, None);
 
-        let mut flags = spawn_flags::empty();
-        if args_has(args, 'b') {
-            flags |= SPAWN_BEFORE;
-        }
-        if args_has(args, 'f') {
-            flags |= SPAWN_FULLSIZE;
-        }
-        if args_has(args, 'Z') {
-            flags |= SPAWN_ZOOM;
-        }
-        if input || (count == 1 && *args_string(args, 0) == b'\0') {
-            flags |= SPAWN_EMPTY;
-        }
+        let all = run(
+            &[
+                ('h', None),
+                ('b', None),
+                ('f', None),
+                ('Z', None),
+                ('d', None),
+                ('l', Some("30%")),
+                ('P', None),
+            ],
+            &[],
+        );
+        assert!(all.horizontal && all.before && all.full && all.zoom && all.detached);
+        assert_eq!(all.size, Some(TiledSize::Size(b"30%".to_vec())));
+        assert_eq!(all.print, Some(None));
+    }
 
-        let size = TiledSize::from_args(CmdArgs::new(&*args));
-        let lc = match layout_get_tiled_cell(item, size.as_ref(), w, wp, type_, flags) {
-            Ok(lc) => lc.as_ptr(),
-            Err(cause) => {
-                cmdq_error!(item, "{}", cause);
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
-        };
+    #[test]
+    fn command_input_and_empty_panes() {
+        let cmd = run(&[('I', None), ('e', Some("A=1")), ('c', Some("/tmp"))], &["sleep", "9"]);
+        // -I with a command is ignored.
+        assert!(!cmd.input && !cmd.empty);
+        assert_eq!(cmd.spawn.argv, [b"sleep".to_vec(), b"9".to_vec()]);
+        assert_eq!(cmd.spawn.environ, [b"A=1".to_vec()]);
+        assert_eq!(cmd.spawn.cwd.as_deref(), Some(&b"/tmp"[..]));
 
-        let mut sc: spawn_context = zeroed();
-        sc.item = item;
-        sc.s = if s.is_null() { None } else { Some(SessionId((*s).id)) };
-        sc.wl = wl;
+        let input = run(&[('I', None)], &[]);
+        assert!(input.input && input.empty);
 
-        sc.wp0 = pane_id_from_ptr(wp);
-        sc.lc = lc;
-
-        args_to_vector(args, &raw mut sc.argc, &raw mut sc.argv);
-        let mut extra = Environ::new();
-
-        for av in args_flag_values(args, b'e') {
-            if let args_value::String { string } = av {
-                extra.put(string.as_bytes(), EnvironFlags::empty());
-            }
-        }
-        sc.environ = Some(Box::new(extra));
-
-        sc.idx = -1;
-        sc.cwd = args_get_(args, 'c');
-
-        sc.flags = flags;
-        if args_has(args, 'd') {
-            sc.flags |= SPAWN_DETACHED;
-        }
-
-        let new_wp = match spawn_pane(&raw mut sc) {
-            Ok(wp) => wp.as_ptr(),
-            Err(cause) => {
-                cmdq_error!(item, "create pane failed: {}", cause);
-                if !sc.argv.is_null() {
-                    cmd_free_argv(sc.argc, sc.argv);
-                }
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
-        };
-        if input {
-            match window_pane_start_input(new_wp, item) {
-                Err(cause) => {
-                    crate::server_client::server_client_remove_pane((*new_wp).id);
-                    layout_close_pane(new_wp);
-                    window_remove_pane(window_pane_window(wp), new_wp);
-                    cmdq_error!(item, "{}", cause);
-                    if !sc.argv.is_null() {
-                        cmd_free_argv(sc.argc, sc.argv);
-                    }
-                    return cmd_retval::CMD_RETURN_ERROR;
-                }
-                Ok(1) => {
-                    input = false;
-                }
-                Ok(_) => (),
-            }
-        }
-        if !args_has(args, 'd') {
-            cmd_find_from_winlink_pane(current, wl, new_wp, cmd_find_flags::empty());
-        }
-        window_pop_zoom(window_pane_window(wp));
-        server_redraw_window(window_pane_window(wp));
-        server_status_session(s);
-
-        if args_has(args, 'P') {
-            let mut template = args_get_(args, 'F');
-            if template.is_null() {
-                template = SPLIT_WINDOW_TEMPLATE;
-            }
-            let cp = format_single_bytes(item, template, tc, s, wl, new_wp);
-            cmdq_print_bytes(item, CStr::from_ptr(cp.cast()).to_bytes());
-            free_(cp);
-        }
-
-        let mut fs: cmd_find_state = zeroed(); // TODO use uninit
-        cmd_find_from_winlink_pane(&raw mut fs, wl, new_wp, cmd_find_flags::empty());
-        cmdq_insert_hook!(s, item, &raw mut fs, "after-split-window");
-
-        if !sc.argv.is_null() {
-            cmd_free_argv(sc.argc, sc.argv);
-        }
-        if input {
-            return cmd_retval::CMD_RETURN_WAIT;
-        }
-        cmd_retval::CMD_RETURN_NORMAL
+        let empty = run(&[], &[""]);
+        assert!(!empty.input && empty.empty);
     }
 }

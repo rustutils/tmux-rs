@@ -52,7 +52,6 @@
 2 src/cmd_/cmd_respawn_window.rs
 2 src/cmd_/cmd_select_layout.rs
 2 src/cmd_/cmd_select_window.rs
-2 src/cmd_/cmd_split_window.rs
 2 src/cmd_/cmd_swap_window.rs
 2 src/cmd_/cmd_switch_client.rs
 63 src/cmd_/mod.rs
@@ -93,7 +92,7 @@
 87 src/options_/mod.rs
 13 src/osdep.rs
 19 src/overlay.rs
-19 src/pane_ops.rs
+21 src/pane_ops.rs
 8 src/pane_pipe.rs
 26 src/pane_prompt.rs
 14 src/paste/mod.rs

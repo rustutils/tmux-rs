@@ -164,6 +164,34 @@ pub struct BreakPane {
     pub print: Option<Option<Vec<u8>>>,
 }
 
+/// What split-window does: splits the target pane (below, or beside it
+/// with `horizontal`, before it with `before`, across the window with
+/// `full`, `size` big) and starts `spawn` in the new pane, or leaves it
+/// empty, reading the client's input into it with `input`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SplitWindow {
+    pub session: Option<SessionId>,
+    pub winlink: WinlinkId,
+    pub pane: PaneId,
+    /// The target client, for -P's format.
+    pub client: Option<ClientId>,
+    pub horizontal: bool,
+    pub before: bool,
+    pub full: bool,
+    /// -Z: keep a zoomed window zoomed.
+    pub zoom: bool,
+    pub size: Option<TiledSize>,
+    pub spawn: SpawnRequest,
+    /// No program: -I, or an empty command.
+    pub empty: bool,
+    /// -I without a command: the client's input goes to the new pane.
+    pub input: bool,
+    /// -d: the new pane does not become active.
+    pub detached: bool,
+    /// -P with the -F format if given: print the new pane.
+    pub print: Option<Option<Vec<u8>>>,
+}
+
 /// A change to panes that a pane command makes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PaneOp {
@@ -224,6 +252,9 @@ pub enum PaneOp {
     Join(JoinPane),
     /// break-pane.
     Break(BreakPane),
+    /// split-window. The command's item may wait after it (see
+    /// `src/pane_ops.rs`).
+    Split(SplitWindow),
     /// Start `spawn` in a pane again (respawn-pane), killing what runs
     /// there first with `kill`, otherwise failing when something does.
     /// The session and winlink are the target's, as `spawn_pane` wants.

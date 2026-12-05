@@ -68,6 +68,9 @@ struct Place {
     after: Option<ItemId>,
     /// The client of a detached context.
     client: Option<ClientId>,
+    /// An effect started something the item waits for, which continues
+    /// it (split-window -I reading the client's input into the new pane).
+    waits: bool,
 }
 
 impl Place {
@@ -82,6 +85,7 @@ impl Place {
             item: Some(id),
             after: Some(id),
             client: None,
+            waits: false,
         }
     }
 
@@ -91,6 +95,7 @@ impl Place {
             item: None,
             after: None,
             client,
+            waits: false,
         }
     }
 }
@@ -1144,12 +1149,14 @@ unsafe fn cmd_apply_effects(
                         failed = Err(error.into());
                     }
                 }
-                CmdEffect::Pane(op) => {
-                    if let Err(error) = crate::pane_ops::pane_op_apply(item, op) {
+                CmdEffect::Pane(op) => match crate::pane_ops::pane_op_apply(item, op) {
+                    Ok(crate::pane_ops::Applied::Done) => (),
+                    Ok(crate::pane_ops::Applied::Wait) => place.waits = true,
+                    Err(error) => {
                         debug_assert!(failed.is_ok(), "two effects failed");
                         failed = Err(error);
                     }
-                }
+                },
                 CmdEffect::Refresh { client, change } => {
                     if let Some(tc) = client_from_id(client) {
                         cmd_refresh_client_apply(tc, change);
@@ -1280,6 +1287,7 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> cmd_retval {
                 cmd_report_error(place, &error.to_string());
                 cmd_retval::CMD_RETURN_ERROR
             }
+            Ok(CmdFlow::Done) if place.waits => cmd_retval::CMD_RETURN_WAIT,
             Ok(CmdFlow::Done) => cmd_retval::CMD_RETURN_NORMAL,
             Ok(CmdFlow::Stop) => cmd_retval::CMD_RETURN_STOP,
             Ok(CmdFlow::PaneInput(pane)) => {

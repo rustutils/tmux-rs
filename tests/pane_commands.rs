@@ -64,7 +64,12 @@ fn outcome(bin: &Path, steps: &[&[&str]]) -> Vec<String> {
             std::thread::sleep(Duration::from_millis(ms.parse().expect("ms")));
             continue;
         }
-        let r = h.cmd().args(step.iter().copied()).run();
+        // ["STDIN", text, command...] runs the command with text on its
+        // standard input.
+        let r = match step {
+            ["STDIN", input, rest @ ..] => h.cmd().args(rest.iter().copied()).stdin(input).run(),
+            _ => h.cmd().args(step.iter().copied()).run(),
+        };
         seen.push(format!(
             "{} {} [{}] [{}]",
             step.join(" "),
@@ -467,4 +472,26 @@ fn resize_pane_directions_with_values_like_3_8() {
         &["resizep", "-D99999999999"],
         &["resizep", "-x", "10001"],
     ]);
+}
+
+#[test]
+fn split_window_reads_input_into_the_pane_like_3_8() {
+    let out = like_3_8(&[
+        &[
+            "STDIN",
+            "one\ntwo\n",
+            "splitw",
+            "-I",
+            "-P",
+            "-F",
+            "#{pane_id}",
+        ],
+        &["PAUSE", "300"],
+        &["capturep", "-p", "-t", ":0.1"],
+        &["STDIN", "three\n", "splitw", "-d", "-I"],
+        &["PAUSE", "300"],
+        &["capturep", "-p", "-t", ":0.2"],
+    ]);
+    // PAUSE steps leave no entry.
+    assert!(out[1].contains("one\ntwo"), "{}", out[1]);
 }

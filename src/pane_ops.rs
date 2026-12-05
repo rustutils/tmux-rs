@@ -16,7 +16,9 @@
 
 use std::ffi::CString;
 
-use crate::cmd_::pane_op::{BreakPane, Direction, JoinPane, PaneOp, ResizePane, SelectPane, SpawnRequest, SwapWith};
+use crate::cmd_::pane_op::{
+    BreakPane, Direction, JoinPane, PaneOp, ResizePane, SelectPane, SpawnRequest, SplitWindow, SwapWith,
+};
 use crate::options_::*;
 use crate::window_::{window_pane_next_in_list, window_pane_prev_in_list};
 use crate::cmd_::context::QuietError;
@@ -70,6 +72,16 @@ unsafe fn spawn_context_free(sc: &mut spawn_context) {
     }
 }
 
+/// What carrying out a [`PaneOp`] left the command's item to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Applied {
+    /// Nothing: the item is done.
+    Done,
+    /// Wait: something was started that continues the item when it is
+    /// done (split-window -I reading the client's input).
+    Wait,
+}
+
 /// Carries out `op` for the queue item `item`. An error is the
 /// command's error, printed by the caller, or a [`QuietError`] where C
 /// fails without a message.
@@ -77,10 +89,11 @@ unsafe fn spawn_context_free(sc: &mut spawn_context) {
 /// # Safety
 ///
 /// `item` is the live item of the command that recorded `op`.
-pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<(), Box<dyn std::error::Error>> {
+pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied, Box<dyn std::error::Error>> {
     debug_assert!(!item.is_null(), "pane commands do not run detached");
     unsafe {
         match op {
+            PaneOp::Split(split) => return split_window(item, split),
             PaneOp::Kill(pane) => {
                 if let Some(wp) = pane_from_id(pane) {
                     server_kill_pane(wp);
@@ -88,7 +101,7 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<(), Box<
             }
             PaneOp::KillOthers { window, keep } => {
                 let Some(w) = window_from_id(window) else {
-                    return Ok(());
+                    return Ok(Applied::Done);
                 };
                 server_unzoom_window(w);
                 // window_panes copies the IDs: panes are removed as it goes.
@@ -392,7 +405,7 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<(), Box<
                 let wl = Some(winlink);
                 let wp = window_pane_ptr(Some(pane));
                 if only_visible && !window_pane_visible(wp) {
-                    return Ok(());
+                    return Ok(Applied::Done);
                 }
                 let lastwp = if server_check_marked() {
                     MARKED_PANE.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())
@@ -436,13 +449,13 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<(), Box<
                     }
                 }
             }
-            PaneOp::Select(select) => return Ok(select_pane(item, select)?),
+            PaneOp::Select(select) => select_pane(item, select)?,
             PaneOp::TrimHistory(pane) => {
                 let Some(wp) = pane_from_id(pane) else {
-                    return Ok(());
+                    return Ok(Applied::Done);
                 };
                 if !(*wp).modes.is_empty() {
-                    return Ok(());
+                    return Ok(Applied::Done);
                 }
                 let gd: *mut Grid = &raw mut *(*wp).term.base.grid;
                 let mut adjust = screen_size_y(&raw mut (*wp).term.base) - 1 - (*wp).term.base.cy;
@@ -461,10 +474,10 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<(), Box<
                     .and_then(|id| session_from_id(id))
                     .unwrap_or(null_mut());
                 if !(*event).m.valid || cmd_mouse_window(&(*event).m, &raw mut s).is_none() {
-                    return Ok(());
+                    return Ok(Applied::Done);
                 }
                 if c.is_null() || client_get_session(c) != s {
-                    return Ok(());
+                    return Ok(Applied::Done);
                 }
                 (*c).mouse.take_drag(MouseDrag::ResizePane, None);
                 resize_pane_mouse_update(c, &raw mut (*event).m);
@@ -478,9 +491,9 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<(), Box<
                 }
                 server_redraw_window(w);
             }
-            PaneOp::Resize(resize) => return Ok(resize_pane(resize)?),
-            PaneOp::Join(join) => return Ok(join_pane(item, join)?),
-            PaneOp::Break(op) => return break_pane(item, op),
+            PaneOp::Resize(resize) => resize_pane(resize)?,
+            PaneOp::Join(join) => join_pane(item, join)?,
+            PaneOp::Break(op) => break_pane(item, op)?,
             PaneOp::Respawn {
                 session,
                 winlink,
@@ -510,7 +523,7 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<(), Box<
             }
         }
     }
-    Ok(())
+    Ok(Applied::Done)
 }
 
 /// select-pane without -l, -m or -M, in C's order (see [`SelectPane`]).
@@ -985,5 +998,94 @@ unsafe fn break_pane(item: *mut cmdq_item, op: BreakPane) -> Result<(), Box<dyn 
             free_(cp);
         }
         Ok(())
+    }
+}
+
+/// What split-window -P prints without -F.
+const SPLIT_WINDOW_TEMPLATE: &[u8] = b"#{session_name}:#{window_index}.#{pane_index}";
+
+/// split-window (see [`SplitWindow`]), in C's order: the cell, the
+/// spawn, the client's input into an empty pane, the current pane, the
+/// redraw, -P's print and the after-split-window hook for the new pane.
+/// The item waits when the input is read.
+unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Applied, Box<dyn std::error::Error>> {
+    unsafe {
+        let current = cmdq_get_current(item);
+        let tc = split.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+        let s = split.session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+        let wl = Some(split.winlink);
+        let w = winlink_window(wl);
+        let wp = window_pane_ptr(Some(split.pane));
+
+        let type_ = if split.horizontal {
+            layout_type::LAYOUT_LEFTRIGHT
+        } else {
+            layout_type::LAYOUT_TOPBOTTOM
+        };
+        let mut input = split.input;
+        let mut flags = spawn_flags::empty();
+        if split.before {
+            flags |= SPAWN_BEFORE;
+        }
+        if split.full {
+            flags |= SPAWN_FULLSIZE;
+        }
+        if split.zoom {
+            flags |= SPAWN_ZOOM;
+        }
+        if split.empty {
+            flags |= SPAWN_EMPTY;
+        }
+
+        let lc = layout_get_tiled_cell(item, split.size.as_ref(), w, wp, type_, flags)?.as_ptr();
+
+        let cwd = spawn_cwd(&split.spawn);
+        if split.detached {
+            flags |= SPAWN_DETACHED;
+        }
+        let mut sc = spawn_context_for(item, &split.spawn, &cwd, flags);
+        sc.s = split.session;
+        sc.wl = wl;
+        sc.wp0 = Some(split.pane);
+        sc.lc = lc;
+        let spawned = spawn_pane(&raw mut sc);
+        spawn_context_free(&mut sc);
+        let new_wp = match spawned {
+            Ok(wp) => wp.as_ptr(),
+            Err(cause) => return Err(format!("create pane failed: {cause}").into()),
+        };
+        if input {
+            match window_pane_start_input(new_wp, item) {
+                Err(cause) => {
+                    server_client::server_client_remove_pane((*new_wp).id);
+                    layout_close_pane(new_wp);
+                    window_remove_pane(window_pane_window(wp), new_wp);
+                    return Err(cause.into());
+                }
+                Ok(1) => input = false,
+                Ok(_) => (),
+            }
+        }
+        if !split.detached {
+            cmd_find_from_winlink_pane(current, wl, new_wp, cmd_find_flags::empty());
+        }
+        window_pop_zoom(window_pane_window(wp));
+        server_redraw_window(window_pane_window(wp));
+        server_status_session(s);
+
+        if let Some(template) = &split.print {
+            let template = template.as_deref().unwrap_or(SPLIT_WINDOW_TEMPLATE);
+            // Arguments come from C strings and hold no NUL.
+            let template = CString::new(template).expect("format with a NUL");
+            let cp = format_single_bytes(item, template.as_ptr().cast(), tc, s, wl, new_wp);
+            cmdq_print_bytes(item, CStr::from_ptr(cp.cast()).to_bytes());
+            free_(cp);
+        }
+
+        let mut fs: cmd_find_state = zeroed();
+        cmd_find_from_winlink_pane(&raw mut fs, wl, new_wp, cmd_find_flags::empty());
+        cmdq_insert_hook!(s, item, &raw mut fs, "after-split-window");
+
+        Ok(if input { Applied::Wait } else { Applied::Done })
     }
 }
