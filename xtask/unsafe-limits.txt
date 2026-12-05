@@ -48,7 +48,6 @@
 79 src/cmd_/cmd_queue.rs
 2 src/cmd_/cmd_rename_session.rs
 2 src/cmd_/cmd_resize_window.rs
-2 src/cmd_/cmd_respawn_window.rs
 2 src/cmd_/cmd_select_layout.rs
 2 src/cmd_/cmd_select_window.rs
 2 src/cmd_/cmd_switch_client.rs

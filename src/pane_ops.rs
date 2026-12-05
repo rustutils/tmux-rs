@@ -28,7 +28,7 @@ use crate::*;
 /// `flags`. The directory is in `cwd`, which must live until the spawn
 /// is done. The argument vector is allocated as `args_to_vector`'s, free
 /// it with `spawn_context_free`.
-unsafe fn spawn_context_for(
+pub(crate) unsafe fn spawn_context_for(
     item: *mut cmdq_item,
     req: &SpawnRequest,
     cwd: &Option<CString>,
@@ -55,14 +55,14 @@ unsafe fn spawn_context_for(
 }
 
 /// The directory of `req` as `spawn_pane` takes it.
-fn spawn_cwd(req: &SpawnRequest) -> Option<CString> {
+pub(crate) fn spawn_cwd(req: &SpawnRequest) -> Option<CString> {
     req.cwd
         .as_ref()
         .map(|c| CString::new(c.as_slice()).expect("directory with a NUL"))
 }
 
 /// Frees what `spawn_context_for` allocated.
-unsafe fn spawn_context_free(sc: &mut spawn_context) {
+pub(crate) unsafe fn spawn_context_free(sc: &mut spawn_context) {
     unsafe {
         if !sc.argv.is_null() {
             cmd_free_argv(sc.argc, sc.argv);

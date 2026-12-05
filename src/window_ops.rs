@@ -19,6 +19,7 @@ use std::ffi::CString;
 
 use crate::cmd_::window_op::WindowOp;
 use crate::options_::*;
+use crate::pane_ops::{spawn_context_for, spawn_context_free, spawn_cwd};
 use crate::*;
 
 /// Carries out `op` for the queue item `item`. An error is the
@@ -51,6 +52,29 @@ pub unsafe fn window_op_apply(item: *mut cmdq_item, op: WindowOp) -> Result<(), 
                 target,
                 detached,
             } => swap_window(source_session, source, target_session, target, detached)?,
+            WindowOp::Respawn {
+                session,
+                winlink,
+                client,
+                spawn,
+                kill,
+            } => {
+                let cwd = spawn_cwd(&spawn);
+                let mut flags = SPAWN_RESPAWN;
+                if kill {
+                    flags |= SPAWN_KILL;
+                }
+                let mut sc = spawn_context_for(item, &spawn, &cwd, flags);
+                sc.s = session;
+                sc.wl = Some(winlink);
+                sc.tc = client;
+                let spawned = spawn_window(&raw mut sc);
+                spawn_context_free(&mut sc);
+                if let Err(cause) = spawned {
+                    return Err(format!("respawn window failed: {cause}").into());
+                }
+                server_redraw_window(winlink_window(winlink));
+            }
         }
         Ok(())
     }

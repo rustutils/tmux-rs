@@ -11,7 +11,15 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::*;
+//! respawn-window, converted to run in a [`CmdCtx`]. The window is
+//! respawned by `src/window_ops.rs`.
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::pane_op::SpawnRequest;
+use crate::cmd_::window_op::WindowOp;
+use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_RESPAWN_WINDOW_ENTRY: cmd_entry = cmd_entry {
     name: "respawn-window",
@@ -20,63 +28,63 @@ pub static CMD_RESPAWN_WINDOW_ENTRY: cmd_entry = cmd_entry {
     args: args_parse::new("c:e:kt:", 0, -1, None),
     usage: "[-k] [-c start-directory] [-e environment] [-t target-window] [shell-command]",
 
-    target: cmd_entry_flag::new(
-        b't',
-        cmd_find_type::CMD_FIND_WINDOW,
-        cmd_find_flags::empty(),
-    ),
+    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
     source: cmd_entry_flag::zeroed(),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_respawn_window_exec),
+    exec: CmdExec::Ctx(cmd_respawn_window_exec),
 };
 
-unsafe fn cmd_respawn_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let target = cmdq_get_target(item);
-        let mut sc: spawn_context = zeroed();
-        let tc = cmdq_get_target_client(item);
-        let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let wl = (*target).wl;
+/// respawn-window: starts the command (or the default command) in the
+/// target window again, with -k even when something still runs there.
+/// 3.8's -E (an empty pane) is not here yet (ENG-170).
+fn cmd_respawn_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    // A window target without CANFAIL: the queue found one.
+    let Some(winlink) = ctx.target_winlink() else {
+        debug_assert!(false, "respawn-window without a target window");
+        return Ok(CmdFlow::Done);
+    };
+    let args = ctx.args();
+    ctx.window_op(WindowOp::Respawn {
+        session: ctx.target_session().map(|s| s.id),
+        winlink,
+        client: ctx.target_client().map(|c| c.id),
+        spawn: SpawnRequest::from_args(args),
+        kill: args.has('k'),
+    });
+    Ok(CmdFlow::Done)
+}
 
-        sc.item = item;
-        sc.s = if s.is_null() { None } else { Some(SessionId((*s).id)) };
-        sc.wl = wl;
-        sc.tc = client_to_id(tc);
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::WinlinkId;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::cmd_::window_op::testing::window_ops;
 
-        args_to_vector(args, &raw mut sc.argc, &raw mut sc.argv);
-        let mut extra = Environ::new();
-
-        for av in args_flag_values(args, b'e') {
-            if let args_value::String { string } = av {
-                extra.put(string.as_bytes(), EnvironFlags::empty());
-            }
-        }
-        sc.environ = Some(Box::new(extra));
-
-        sc.idx = -1;
-        sc.cwd = args_get(args, b'c');
-
-        sc.flags = SPAWN_RESPAWN;
-        if args_has(args, 'k') {
-            sc.flags |= SPAWN_KILL;
-        }
-
-        if let Err(cause) = spawn_window(&raw mut sc) {
-            cmdq_error!(item, "respawn window failed: {}", cause);
-            if !sc.argv.is_null() {
-                cmd_free_argv(sc.argc, sc.argv);
-            }
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
-
-        server_redraw_window(winlink_window(wl));
-
-        if !sc.argv.is_null() {
-            cmd_free_argv(sc.argc, sc.argv);
-        }
-
-        cmd_retval::CMD_RETURN_NORMAL
+    #[test]
+    fn respawns_the_target_window() {
+        let a = args(
+            &[('k', None), ('c', Some("/tmp")), ('e', Some("A=1")), ('e', Some("B=2"))],
+            &["sleep", "1"],
+        );
+        let mut p = parts();
+        p.target_winlink = Some(WinlinkId(5));
+        let mut c = ctx_with(&a, p, TestHost::default());
+        cmd_respawn_window_exec(&mut c).unwrap();
+        assert_eq!(
+            window_ops(&mut c),
+            [WindowOp::Respawn {
+                session: None,
+                winlink: WinlinkId(5),
+                client: None,
+                spawn: SpawnRequest {
+                    argv: vec![b"sleep".to_vec(), b"1".to_vec()],
+                    environ: vec![b"A=1".to_vec(), b"B=2".to_vec()],
+                    cwd: Some(b"/tmp".to_vec()),
+                },
+                kill: true,
+            }]
+        );
     }
 }

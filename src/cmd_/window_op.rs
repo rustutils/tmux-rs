@@ -19,7 +19,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::{SessionId, WindowId, WinlinkId};
+use crate::cmd_::pane_op::SpawnRequest;
+use crate::{ClientId, SessionId, WindowId, WinlinkId};
 
 /// A change to windows that a window command makes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,6 +39,17 @@ pub enum WindowOp {
         target_session: SessionId,
         target: WinlinkId,
         detached: bool,
+    },
+    /// Start `spawn` in a window again (respawn-window): its other panes
+    /// go, and with `kill` what runs in the first pane is killed first,
+    /// otherwise it fails when something runs there. The session and
+    /// client are the target's, as `spawn_window` wants.
+    Respawn {
+        session: Option<SessionId>,
+        winlink: WinlinkId,
+        client: Option<ClientId>,
+        spawn: SpawnRequest,
+        kill: bool,
     },
 }
 
