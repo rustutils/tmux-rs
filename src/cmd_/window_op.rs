@@ -93,6 +93,22 @@ pub struct ResizeWindow {
     pub fit: Option<Fit>,
 }
 
+/// What select-layout sets a window's layout to, in C's order of
+/// preference.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LayoutChoice {
+    /// The next or previous preset layout (next-layout, previous-layout,
+    /// -n, -p).
+    Next,
+    Previous,
+    /// Spread out the cells around the target pane (-E).
+    Spread,
+    /// A preset by name, or a layout string. With `undo` (-o) the
+    /// layout before the last select-layout instead, as a layout string
+    /// only. Without a name and without -o, the last preset used.
+    Named { name: Option<Vec<u8>>, undo: bool },
+}
+
 /// A change to windows that a window command makes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WindowOp {
@@ -155,6 +171,15 @@ pub enum WindowOp {
     Renumber(SessionId),
     /// resize-window.
     Resize(ResizeWindow),
+    /// select-layout, next-layout and previous-layout: unzoom, keep the
+    /// layout for -o, set the layout as `choice` says, and tell hooks
+    /// and control clients the layout changed. Fails as C does for a
+    /// layout string that does not fit, and the kept layout stays.
+    Layout {
+        window: WindowId,
+        pane: Option<crate::PaneId>,
+        choice: LayoutChoice,
+    },
 }
 
 /// Helpers for the commands' unit tests.

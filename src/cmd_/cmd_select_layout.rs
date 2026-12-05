@@ -11,7 +11,14 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::*;
+//! select-layout, next-layout and previous-layout, converted to run in a
+//! [`CmdCtx`]. The layout is set by `src/window_ops.rs`.
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::window_op::{LayoutChoice, WindowOp};
+use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_SELECT_LAYOUT_ENTRY: cmd_entry = cmd_entry {
     name: "select-layout",
@@ -23,7 +30,7 @@ pub static CMD_SELECT_LAYOUT_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Old(cmd_select_layout_exec),
+    exec: CmdExec::Ctx(cmd_select_layout_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -34,14 +41,10 @@ pub static CMD_NEXT_LAYOUT_ENTRY: cmd_entry = cmd_entry {
     args: args_parse::new("t:", 0, 0, None),
     usage: "[-t target-window]",
 
-    target: cmd_entry_flag::new(
-        b't',
-        cmd_find_type::CMD_FIND_WINDOW,
-        cmd_find_flags::empty(),
-    ),
+    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Old(cmd_select_layout_exec),
+    exec: CmdExec::Ctx(cmd_next_layout_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -52,99 +55,106 @@ pub static CMD_PREVIOUS_LAYOUT_ENTRY: cmd_entry = cmd_entry {
     args: args_parse::new("t:", 0, 0, None),
     usage: "[-t target-window]",
 
-    target: cmd_entry_flag::new(
-        b't',
-        cmd_find_type::CMD_FIND_WINDOW,
-        cmd_find_flags::empty(),
-    ),
+    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Old(cmd_select_layout_exec),
+    exec: CmdExec::Ctx(cmd_previous_layout_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
-unsafe fn cmd_select_layout_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let target = cmdq_get_target(item);
-        let wl = (*target).wl;
-        let w = winlink_window(wl);
-        let wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
+/// Records the layout change for the target window.
+fn layout(ctx: &mut CmdCtx<'_>, choice: LayoutChoice) -> CmdResult {
+    // Pane and window targets without CANFAIL: the queue found one.
+    let Some(window) = ctx.target_window() else {
+        debug_assert!(false, "a layout command without a target window");
+        return Ok(CmdFlow::Done);
+    };
+    let pane = ctx.target_pane().map(|p| p.id);
+    ctx.window_op(WindowOp::Layout { window, pane, choice });
+    Ok(CmdFlow::Done)
+}
 
-        server_unzoom_window(w);
-
-        let oldlayout;
-        'error: {
-            'changed: {
-                let mut next = std::ptr::eq(cmd_get_entry(self_), &CMD_NEXT_LAYOUT_ENTRY);
-                if args_has(args, 'n') {
-                    next = true;
-                }
-                let mut previous = std::ptr::eq(cmd_get_entry(self_), &CMD_PREVIOUS_LAYOUT_ENTRY);
-                if args_has(args, 'p') {
-                    previous = true;
-                }
-
-                oldlayout = (*w).old_layout.take();
-                (*w).old_layout = layout_dump(w, window_layout_root(w))
-                    .and_then(|s| CString::new(s).ok());
-
-                if next || previous {
-                    if next {
-                        layout_set_next(w);
-                    } else {
-                        layout_set_previous(w);
-                    }
-                    break 'changed;
-                }
-
-                if args_has(args, 'E') {
-                    layout_spread_out(wp);
-                    break 'changed;
-                }
-
-                let layoutname = if args_count(args) != 0 {
-                    args_string(args, 0)
-                } else if args_has(args, 'o') {
-                    oldlayout.as_ref().map_or(null(), |s| s.as_ptr().cast::<u8>())
-                } else {
-                    null()
-                };
-
-                if !args_has(args, 'o') {
-                    let layout = if layoutname.is_null() {
-                        (*w).lastlayout
-                    } else {
-                        layout_set_lookup(layoutname)
-                    };
-                    if layout != -1 {
-                        layout_set_select(w, layout as u32);
-                        break 'changed;
-                    }
-                }
-
-                if !layoutname.is_null() {
-                    if let Err(cause) = layout_parse(w, layoutname) {
-                        cmdq_error!(item, "{}: {}", cause, _s(layoutname));
-                        break 'error;
-                    }
-                    break 'changed;
-                }
-
-                drop(oldlayout);
-                return cmd_retval::CMD_RETURN_NORMAL;
-            }
-
-            // changed:
-            drop(oldlayout);
-            recalculate_sizes();
-            server_redraw_window(w);
-            events_fire_window("window-layout-changed", w);
-            return cmd_retval::CMD_RETURN_NORMAL;
+/// select-layout: sets the target's window to the named preset or
+/// layout string, the last preset without a name, the layout before the
+/// last change with -o, the next or previous preset with -n or -p, or
+/// spreads out the cells around the target pane with -E.
+fn cmd_select_layout_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    let choice = if args.has('n') {
+        LayoutChoice::Next
+    } else if args.has('p') {
+        LayoutChoice::Previous
+    } else if args.has('E') {
+        LayoutChoice::Spread
+    } else {
+        LayoutChoice::Named {
+            name: args.string(0).map(<[u8]>::to_vec),
+            undo: args.has('o'),
         }
+    };
+    layout(ctx, choice)
+}
 
-        // error:
-        (*w).old_layout = oldlayout;
-        cmd_retval::CMD_RETURN_ERROR
+/// next-layout: the target window's next preset layout.
+fn cmd_next_layout_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    layout(ctx, LayoutChoice::Next)
+}
+
+/// previous-layout: the target window's previous preset layout.
+fn cmd_previous_layout_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    layout(ctx, LayoutChoice::Previous)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::cmd_::window_op::testing::window_ops;
+    use crate::WindowId;
+
+    /// Runs `exec` on window @2 and returns what it chose.
+    fn run(
+        exec: fn(&mut CmdCtx<'_>) -> CmdResult,
+        flags: &[(char, Option<&str>)],
+        values: &[&str],
+    ) -> LayoutChoice {
+        let a = args(flags, values);
+        let mut p = parts();
+        p.target_window = Some(WindowId(2));
+        let mut c = ctx_with(&a, p, TestHost::default());
+        exec(&mut c).unwrap();
+        match window_ops(&mut c).as_slice() {
+            [WindowOp::Layout { window, choice, .. }] if *window == WindowId(2) => choice.clone(),
+            ops => panic!("unexpected {ops:?}"),
+        }
+    }
+
+    #[test]
+    fn chooses_in_c_order() {
+        assert_eq!(run(cmd_next_layout_exec, &[], &[]), LayoutChoice::Next);
+        assert_eq!(run(cmd_previous_layout_exec, &[], &[]), LayoutChoice::Previous);
+        assert_eq!(
+            run(cmd_select_layout_exec, &[('n', None), ('p', None), ('E', None)], &["tiled"]),
+            LayoutChoice::Next
+        );
+        assert_eq!(
+            run(cmd_select_layout_exec, &[('p', None), ('E', None)], &[]),
+            LayoutChoice::Previous
+        );
+        assert_eq!(
+            run(cmd_select_layout_exec, &[('E', None), ('o', None)], &[]),
+            LayoutChoice::Spread
+        );
+        assert_eq!(
+            run(cmd_select_layout_exec, &[('o', None)], &["tiled"]),
+            LayoutChoice::Named {
+                name: Some(b"tiled".to_vec()),
+                undo: true
+            }
+        );
+        assert_eq!(
+            run(cmd_select_layout_exec, &[], &[]),
+            LayoutChoice::Named { name: None, undo: false }
+        );
     }
 }

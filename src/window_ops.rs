@@ -18,7 +18,7 @@
 use std::ffi::CString;
 
 use crate::cmd_::context::QuietError;
-use crate::cmd_::window_op::{Edge, Fit, LinkWindow, ResizeWindow, Step, WindowOp};
+use crate::cmd_::window_op::{Edge, Fit, LayoutChoice, LinkWindow, ResizeWindow, Step, WindowOp};
 use crate::options_::*;
 use crate::pane_ops::{spawn_context_for, spawn_context_free, spawn_cwd};
 use crate::*;
@@ -108,6 +108,7 @@ pub unsafe fn window_op_apply(item: *mut cmdq_item, op: WindowOp) -> Result<(), 
             }
             WindowOp::Link(link) => link_window(link)?,
             WindowOp::Resize(resize) => resize_window(resize),
+            WindowOp::Layout { window, pane, choice } => select_layout(window, pane, choice)?,
             WindowOp::Renumber(session) => {
                 if let Some(s) = session_from_id(session) {
                     session_renumber_windows(s);
@@ -337,5 +338,69 @@ unsafe fn resize_window(resize: ResizeWindow) {
         (*w).manual_sx = sx;
         (*w).manual_sy = sy;
         recalculate_size(w, 1);
+    }
+}
+
+/// select-layout as C does it, from the unzoom on.
+unsafe fn select_layout(
+    window: WindowId,
+    pane: Option<PaneId>,
+    choice: LayoutChoice,
+) -> Result<(), Box<dyn std::error::Error>> {
+    unsafe {
+        let Some(w) = window_from_id(window) else {
+            return Ok(());
+        };
+        server_unzoom_window(w);
+
+        let oldlayout = (*w).old_layout.take();
+        (*w).old_layout = layout_dump(w, window_layout_root(w)).and_then(|s| CString::new(s).ok());
+
+        match choice {
+            LayoutChoice::Next => {
+                layout_set_next(w);
+            }
+            LayoutChoice::Previous => {
+                layout_set_previous(w);
+            }
+            LayoutChoice::Spread => {
+                if let Some(wp) = pane.and_then(|id| pane_from_id(id)) {
+                    layout_spread_out(wp);
+                }
+            }
+            LayoutChoice::Named { name, undo } => {
+                let name = match name {
+                    Some(name) => Some(CString::new(name).expect("layout with a NUL")),
+                    None if undo => oldlayout.clone(),
+                    None => None,
+                };
+                let mut chosen = false;
+                if !undo {
+                    let layout = match &name {
+                        None => (*w).lastlayout,
+                        Some(name) => layout_set_lookup(name.as_ptr().cast()),
+                    };
+                    if layout != -1 {
+                        layout_set_select(w, layout as u32);
+                        chosen = true;
+                    }
+                }
+                if !chosen {
+                    let Some(name) = name else {
+                        // Nothing to do: no layout kept for -o.
+                        return Ok(());
+                    };
+                    if let Err(cause) = layout_parse(w, name.as_ptr().cast()) {
+                        (*w).old_layout = oldlayout;
+                        return Err(format!("{}: {}", cause, name.to_string_lossy()).into());
+                    }
+                }
+            }
+        }
+
+        recalculate_sizes();
+        server_redraw_window(w);
+        events_fire_window("window-layout-changed", w);
+        Ok(())
     }
 }

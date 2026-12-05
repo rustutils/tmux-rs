@@ -45,7 +45,6 @@
 2 src/cmd_/cmd_new_window.rs
 79 src/cmd_/cmd_queue.rs
 2 src/cmd_/cmd_rename_session.rs
-2 src/cmd_/cmd_select_layout.rs
 2 src/cmd_/cmd_switch_client.rs
 63 src/cmd_/mod.rs
 97 src/cmd_/run.rs
@@ -121,7 +120,7 @@
 14 src/window_clock.rs
 390 src/window_copy.rs
 75 src/window_customize.rs
-12 src/window_ops.rs
+14 src/window_ops.rs
 64 src/window_tree.rs
 23 src/xmalloc.rs
 51 utf8/src/lib.rs
