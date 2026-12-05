@@ -130,6 +130,9 @@ fn split_window_errors_like_3_8() {
         &["splitw", "-p", "200"],
         &["splitw", "-l", "-5"],
         &["splitw", "-t", "%99"],
+        &["splitw", "-d", "-l", "150%"],
+        &["splitw", "-d", "-l", "1001%"],
+        &["splitw", "-d", "-h", "-l", "120%"],
     ]);
 }
 

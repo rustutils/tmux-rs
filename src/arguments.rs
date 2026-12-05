@@ -874,7 +874,8 @@ pub unsafe fn args_percentage(
     }
 }
 
-/// Convert a string to a number which may be a percentage.
+/// Convert a string to a number which may be a percentage. A
+/// percentage may go up to 1000 (3.8) and is of `curval`.
 pub unsafe fn args_string_percentage(
     value: *const u8,
     minval: i64,
@@ -892,7 +893,7 @@ pub unsafe fn args_string_percentage(
             let copy = xstrdup(value).as_ptr();
             *copy.add(valuelen - 1) = b'\0';
 
-            let tmp = strtonum(copy, 0, 100);
+            let tmp = strtonum(copy, 0, 1000);
             free_(copy);
             let pct = tmp.map_err(|errstr| errstr.to_string_lossy().into_owned())?;
             ll = (curval * pct) / 100;
@@ -950,7 +951,7 @@ pub unsafe fn args_string_percentage_and_expand(
             *copy.add(valuelen - 1) = b'\0';
 
             let f = format_single_from_target(item, copy);
-            let tmp = strtonum(f, 0, 100);
+            let tmp = strtonum(f, 0, 1000);
             free_(f);
             free_(copy);
             let pct = tmp.map_err(|errstr| errstr.to_string_lossy().into_owned())?;
