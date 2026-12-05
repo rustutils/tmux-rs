@@ -51,6 +51,11 @@ pub enum PaneOp {
     /// Kill every pane of `window` but `keep` (kill-pane -a): the window
     /// is unzoomed first and redrawn after.
     KillOthers { window: WindowId, keep: PaneId },
+    /// Move every pane of the winlink's window to the place of the next
+    /// (rotate-window), or of the one before with `down`, and make the
+    /// pane after the active one active. With `zoom` a zoomed window is
+    /// zoomed again after.
+    Rotate { winlink: WinlinkId, down: bool, zoom: bool },
     /// Start `spawn` in a pane again (respawn-pane), killing what runs
     /// there first with `kill`, otherwise failing when something does.
     /// The session and winlink are the target's, as `spawn_pane` wants.

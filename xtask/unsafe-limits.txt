@@ -53,7 +53,6 @@
 4 src/cmd_/cmd_resize_pane.rs
 2 src/cmd_/cmd_resize_window.rs
 2 src/cmd_/cmd_respawn_window.rs
-2 src/cmd_/cmd_rotate_window.rs
 2 src/cmd_/cmd_select_layout.rs
 4 src/cmd_/cmd_select_pane.rs
 2 src/cmd_/cmd_select_window.rs

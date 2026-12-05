@@ -17,6 +17,7 @@
 use std::ffi::CString;
 
 use crate::cmd_::pane_op::{PaneOp, SpawnRequest};
+use crate::window_::{window_pane_next_in_list, window_pane_prev_in_list};
 use crate::*;
 
 /// The spawn context for `req` from the command of `item`, with
@@ -96,6 +97,101 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<(), Stri
                     layout_close_pane(wp);
                     window_remove_pane(w, wp);
                 }
+                server_redraw_window(w);
+            }
+            PaneOp::Rotate { winlink, down, zoom } => {
+                let w = winlink_window(winlink);
+                let current = cmdq_get_current(item);
+                let wl = winlink;
+                let mut wp: *mut window_pane;
+                let lc: *mut layout_cell;
+                let sx: u32;
+                let sy: u32;
+                let xoff: u32;
+                let yoff: u32;
+
+                window_push_zoom(w, false, zoom);
+
+                if down {
+                    wp = window_pane_ptr((*w).panes.back());
+                    (*w).panes.remove(PaneId((*wp).id));
+                    (*w).panes.push_front(PaneId((*wp).id));
+
+                    lc = pane_layout_cell(wp);
+                    xoff = (*wp).xoff;
+                    yoff = (*wp).yoff;
+
+                    sx = (*wp).sx;
+                    sy = (*wp).sy;
+
+                    for wp_ in window_panes(w) {
+                        wp = wp_;
+                        let wp2 = window_pane_next_in_list(wp);
+                        if wp2.is_null() {
+                            break;
+                        }
+                        pane_set_layout_cell(wp, pane_layout_cell(wp2));
+                        if !pane_layout_cell(wp).is_null() {
+                            (*pane_layout_cell(wp)).wp = pane_id_from_ptr(wp);
+                        }
+                        (*wp).xoff = (*wp2).xoff;
+                        (*wp).yoff = (*wp2).yoff;
+                        window_pane_resize(wp, (*wp2).sx, (*wp2).sy);
+                    }
+                    pane_set_layout_cell(wp, lc);
+                    if !pane_layout_cell(wp).is_null() {
+                        (*pane_layout_cell(wp)).wp = pane_id_from_ptr(wp);
+                    }
+                    (*wp).xoff = xoff;
+                    (*wp).yoff = yoff;
+                    window_pane_resize(wp, sx, sy);
+
+                    wp = window_pane_prev_in_list(window_active_pane(w));
+                    if wp.is_null() {
+                        wp = window_pane_ptr((*w).panes.back());
+                    }
+                } else {
+                    wp = window_pane_ptr((*w).panes.first());
+                    (*w).panes.remove(PaneId((*wp).id));
+                    (*w).panes.push_back(PaneId((*wp).id));
+
+                    lc = pane_layout_cell(wp);
+                    xoff = (*wp).xoff;
+                    yoff = (*wp).yoff;
+                    sx = (*wp).sx;
+                    sy = (*wp).sy;
+                    for wp_ in window_panes(w).collect::<Vec<_>>().into_iter().rev() {
+                        wp = wp_;
+                        let wp2 = window_pane_prev_in_list(wp);
+                        if wp2.is_null() {
+                            break;
+                        }
+                        pane_set_layout_cell(wp, pane_layout_cell(wp2));
+                        if !pane_layout_cell(wp).is_null() {
+                            (*pane_layout_cell(wp)).wp = pane_id_from_ptr(wp);
+                        }
+                        (*wp).xoff = (*wp2).xoff;
+                        (*wp).yoff = (*wp2).yoff;
+                        window_pane_resize(wp, (*wp2).sx, (*wp2).sy);
+                    }
+                    pane_set_layout_cell(wp, lc);
+                    if !pane_layout_cell(wp).is_null() {
+                        (*pane_layout_cell(wp)).wp = pane_id_from_ptr(wp);
+                    }
+                    (*wp).xoff = xoff;
+                    (*wp).yoff = yoff;
+                    window_pane_resize(wp, sx, sy);
+
+                    wp = window_pane_next_in_list(window_active_pane(w));
+                    if wp.is_null() {
+                        wp = window_pane_ptr((*w).panes.first());
+                    }
+                }
+
+                window_set_active_pane(w, wp, 1);
+                cmd_find_from_winlink_pane(current, wl, wp, cmd_find_flags::empty());
+                window_pop_zoom(w);
+                redraw_invalidate_scene(&*w);
                 server_redraw_window(w);
             }
             PaneOp::Respawn {
