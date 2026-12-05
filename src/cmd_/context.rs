@@ -282,6 +282,9 @@ pub enum CmdEffect {
     /// Change panes as a pane command decided (`src/pane_ops.rs`).
     /// This effect may fail (see [`CmdEffect`]).
     Pane(super::pane_op::PaneOp),
+    /// Change windows as a window command decided
+    /// (`src/window_ops.rs`). This effect may fail (see [`CmdEffect`]).
+    Window(super::window_op::WindowOp),
 }
 
 /// The pipe pipe-pane starts: `sh -c` with the command, given the pane's
@@ -1209,6 +1212,11 @@ impl<'a> CmdCtx<'a> {
     /// Make the change `op` to panes once the command returns.
     pub fn pane_op(&mut self, op: super::pane_op::PaneOp) {
         self.effects.push(CmdEffect::Pane(op));
+    }
+
+    /// Make the change `op` to windows once the command returns.
+    pub fn window_op(&mut self, op: super::window_op::WindowOp) {
+        self.effects.push(CmdEffect::Window(op));
     }
 
     /// Make `change` to `client` once the command returns.

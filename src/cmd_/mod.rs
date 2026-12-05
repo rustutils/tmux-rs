@@ -85,6 +85,7 @@ pub mod options_access;
 pub mod pane_op;
 pub mod run;
 pub mod wait;
+pub mod window_op;
 
 use cmd_attach_session::CMD_ATTACH_SESSION_ENTRY;
 use cmd_bind_key::CMD_BIND_KEY_ENTRY;

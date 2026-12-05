@@ -1157,6 +1157,12 @@ unsafe fn cmd_apply_effects(
                         failed = Err(error);
                     }
                 },
+                CmdEffect::Window(op) => {
+                    if let Err(error) = crate::window_ops::window_op_apply(item, op) {
+                        debug_assert!(failed.is_ok(), "two effects failed");
+                        failed = Err(error);
+                    }
+                }
                 CmdEffect::Refresh { client, change } => {
                     if let Some(tc) = client_from_id(client) {
                         cmd_refresh_client_apply(tc, change);

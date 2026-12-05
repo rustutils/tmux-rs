@@ -146,6 +146,7 @@ mod key_codes;
     mod window_clock;
     mod window_copy;
     mod window_customize;
+    mod window_ops;
     mod window_tree;
     mod window_visible;
     mod xmalloc;
