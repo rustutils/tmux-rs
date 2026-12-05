@@ -16,7 +16,7 @@
 
 use std::ffi::CString;
 
-use crate::cmd_::pane_op::{Direction, PaneOp, ResizePane, SelectPane, SpawnRequest, SwapWith};
+use crate::cmd_::pane_op::{Direction, JoinPane, PaneOp, ResizePane, SelectPane, SpawnRequest, SwapWith};
 use crate::options_::*;
 use crate::window_::{window_pane_next_in_list, window_pane_prev_in_list};
 use crate::*;
@@ -477,6 +477,7 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<(), Stri
                 server_redraw_window(w);
             }
             PaneOp::Resize(resize) => return resize_pane(resize),
+            PaneOp::Join(join) => return join_pane(item, join),
             PaneOp::Respawn {
                 session,
                 winlink,
@@ -770,5 +771,93 @@ pub(crate) unsafe fn resize_pane_mouse_update(c: *mut client, m: *mut mouse_even
         if resizes != 0 {
             server_redraw_window(w);
         }
+    }
+}
+
+/// join-pane and move-pane (see [`JoinPane`]), in C's order: both
+/// windows are unzoomed before the checks.
+unsafe fn join_pane(item: *mut cmdq_item, join: JoinPane) -> Result<(), String> {
+    unsafe {
+        let current = cmdq_get_current(item);
+
+        let dst_s = join.session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+        let dst_wl = Some(join.target);
+        let dst_wp = window_pane_ptr(Some(join.target_pane));
+        let dst_w = winlink_window(dst_wl);
+        let dst_idx = winlink_of(dst_wl).idx;
+        server_unzoom_window(dst_w);
+
+        let src_wl = Some(join.source);
+        let src_wp = window_pane_ptr(Some(join.source_pane));
+        let src_w = winlink_window(src_wl);
+        server_unzoom_window(src_w);
+
+        if src_wp == dst_wp {
+            return Err("source and target panes must be different".into());
+        }
+
+        let type_ = if join.horizontal {
+            layout_type::LAYOUT_LEFTRIGHT
+        } else {
+            layout_type::LAYOUT_TOPBOTTOM
+        };
+        let mut flags: spawn_flags = spawn_flags::empty();
+        if join.before {
+            flags |= SPAWN_BEFORE;
+        }
+        if join.full {
+            flags |= SPAWN_FULLSIZE;
+        }
+
+        let lc = layout_get_tiled_cell(item, join.size.as_ref(), dst_w, dst_wp, type_, flags)
+            .map_err(|cause| format!("size or position {cause}"))?
+            .as_ptr();
+
+        layout_close_pane(src_wp);
+
+        crate::server_client::server_client_remove_pane((*src_wp).id);
+        // Moving a pane within its own window does not lose it, so the
+        // active pane stays as it is.
+        if src_w != dst_w {
+            window_lost_pane(src_w, src_wp);
+        }
+        (*src_w).panes.remove(PaneId((*src_wp).id));
+
+        window_pane_set_window(src_wp, dst_w);
+        options_set_parent(&mut *(*src_wp).options, (*dst_w).options);
+        (*src_wp).flags |=
+            window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
+        if flags.intersects(SPAWN_BEFORE) {
+            (*dst_w).panes.insert_before(PaneId((*dst_wp).id), PaneId((*src_wp).id));
+        } else {
+            (*dst_w).panes.insert_after(PaneId((*dst_wp).id), PaneId((*src_wp).id));
+        }
+        layout_assign_pane(lc, src_wp, 0);
+        colour_palette_from_option(Some(&mut (*src_wp).term.palette), (*src_wp).options);
+
+        recalculate_sizes();
+
+        redraw_invalidate_scene(&*src_w);
+        redraw_invalidate_scene(&*dst_w);
+        server_redraw_window(src_w);
+        server_redraw_window(dst_w);
+
+        if !join.detached {
+            window_set_active_pane(dst_w, src_wp, 1);
+            session_select(dst_s, dst_idx);
+            cmd_find_from_session(current, dst_s, cmd_find_flags::empty());
+            server_redraw_session(dst_s);
+        } else {
+            server_status_session(dst_s);
+        }
+
+        window_fire_pane_moved(src_wp, src_w, winlink_of(src_wl).idx, dst_w, dst_idx);
+        if window_count_panes(&*src_w) == 0 {
+            server_kill_window(src_w, 1);
+        } else {
+            events_fire_window("window-layout-changed", src_w);
+        }
+        events_fire_window("window-layout-changed", dst_w);
+        Ok(())
     }
 }

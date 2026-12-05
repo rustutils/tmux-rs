@@ -924,28 +924,6 @@ pub unsafe fn args_string_percentage(
     }
 }
 
-/// Convert an argument to a number which may be a percentage, and expand formats.
-pub unsafe fn args_percentage_and_expand(
-    args: *mut args,
-    flag: u8,
-    minval: i64,
-    maxval: i64,
-    curval: i64,
-    item: *mut cmdq_item,
-) -> Result<i64, String> {
-    unsafe {
-        let entry = args_find(args, flag);
-        if entry.is_null() {
-            return Err("missing".into());
-        }
-        let Some(args_value::String { string }) = (*entry).values.last() else {
-            return Err("empty".into());
-        };
-        let value = string.as_ptr().cast();
-        args_string_percentage_and_expand(value, minval, maxval, curval, item)
-    }
-}
-
 /// Convert a string to a number which may be a percentage, and expand formats.
 pub unsafe fn args_string_percentage_and_expand(
     value: *const u8,

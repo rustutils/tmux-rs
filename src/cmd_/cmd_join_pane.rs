@@ -12,8 +12,14 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::*;
-use crate::options_::options_set_parent;
+//! join-pane and move-pane, converted to run in a [`CmdCtx`]. The pane
+//! is moved by `src/pane_ops.rs`.
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::pane_op::{JoinPane, PaneOp, TiledSize};
+use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_JOIN_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "join-pane",
@@ -30,7 +36,7 @@ pub static CMD_JOIN_PANE_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_join_pane_exec),
+    exec: CmdExec::Ctx(cmd_join_pane_exec),
 };
 
 pub static CMD_MOVE_PANE_ENTRY: cmd_entry = cmd_entry {
@@ -48,102 +54,123 @@ pub static CMD_MOVE_PANE_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_join_pane_exec),
+    exec: CmdExec::Ctx(cmd_move_pane_exec),
 };
 
-unsafe fn cmd_join_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let current = cmdq_get_current(item);
-        let target = cmdq_get_target(item);
-        let source = cmdq_get_source(item);
-        let mut type_: layout_type;
+/// Moves the source pane (-s, by default the marked pane) into a split
+/// of the target pane: below it, beside it with -h, before it with -b,
+/// across the window with -f, -l or -p big. -d leaves the active pane
+/// and window as they are.
+fn join(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    // Pane targets without CANFAIL: the queue found both.
+    let (Some(source), Some(source_pane), Some(target), Some(target_pane)) = (
+        ctx.source_winlink(),
+        ctx.source_pane(),
+        ctx.target_winlink(),
+        ctx.target_pane(),
+    ) else {
+        debug_assert!(false, "join-pane without its panes");
+        return Ok(CmdFlow::Done);
+    };
+    let args = ctx.args();
+    ctx.pane_op(PaneOp::Join(JoinPane {
+        source,
+        source_pane: source_pane.id,
+        session: ctx.target_session().map(|s| s.id),
+        target,
+        target_pane: target_pane.id,
+        horizontal: args.has('h'),
+        before: args.has('b'),
+        full: args.has('f'),
+        size: TiledSize::from_args(args),
+        detached: args.has('d'),
+    }));
+    Ok(CmdFlow::Done)
+}
 
+/// join-pane: see [`join`].
+fn cmd_join_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    join(ctx)
+}
 
-        let dst_s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let dst_wl = (*target).wl;
-        let dst_wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-        let dst_w = winlink_window(dst_wl);
-        let dst_idx = winlink_of(dst_wl).idx;
-        server_unzoom_window(dst_w);
+/// move-pane: as join-pane. 3.8's floating panes and their flags are
+/// not here yet (ENG-152).
+fn cmd_move_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    join(ctx)
+}
 
-        let src_wl = (*source).wl;
-        let src_wp = (*source).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-        let src_w = winlink_window(src_wl);
-        server_unzoom_window(src_w);
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::cmd_::context::{CmdEffect, PaneInfo};
+    use crate::{PaneId, WinlinkId};
 
-        if src_wp == dst_wp {
-            cmdq_error!(item, "source and target panes must be different");
-            return cmd_retval::CMD_RETURN_ERROR;
+    fn pane(id: u32) -> PaneInfo {
+        PaneInfo {
+            id: PaneId(id),
+            exited: false,
+            input_off: false,
+            bracket_paste: false,
+            mode: None,
+            piped: false,
         }
+    }
 
-        type_ = layout_type::LAYOUT_TOPBOTTOM;
-        if args_has(args, 'h') {
-            type_ = layout_type::LAYOUT_LEFTRIGHT;
+    /// Runs `exec` from %1 in winlink 3 to %2 in winlink 4.
+    fn run(exec: fn(&mut CmdCtx<'_>) -> CmdResult, flags: &[(char, Option<&str>)]) -> PaneOp {
+        let a = args(flags, &[]);
+        let mut p = parts();
+        p.source_winlink = Some(WinlinkId(3));
+        p.source_pane = Some(pane(1));
+        p.target_winlink = Some(WinlinkId(4));
+        p.target_pane = Some(pane(2));
+        let mut c = ctx_with(&a, p, TestHost::default());
+        exec(&mut c).unwrap();
+        match c.take_effects().as_slice() {
+            [CmdEffect::Pane(op)] => op.clone(),
+            _ => panic!("not one pane change"),
         }
+    }
 
-        let mut flags: spawn_flags = spawn_flags::empty();
-        if args_has(args, 'b') {
-            flags |= SPAWN_BEFORE;
-        }
-        if args_has(args, 'f') {
-            flags |= SPAWN_FULLSIZE;
-        }
-
-        let lc = match layout_get_tiled_cell(item, args, dst_w, dst_wp, type_, flags) {
-            Ok(lc) => lc.as_ptr(),
-            Err(cause) => {
-                cmdq_error!(item, "size or position {}", cause);
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
+    fn join(f: impl FnOnce(&mut JoinPane)) -> PaneOp {
+        let mut join = JoinPane {
+            source: WinlinkId(3),
+            source_pane: PaneId(1),
+            session: None,
+            target: WinlinkId(4),
+            target_pane: PaneId(2),
+            horizontal: false,
+            before: false,
+            full: false,
+            size: None,
+            detached: false,
         };
+        f(&mut join);
+        PaneOp::Join(join)
+    }
 
-        layout_close_pane(src_wp);
-
-        crate::server_client::server_client_remove_pane((*src_wp).id);
-        // Moving a pane within its own window does not lose it, so the
-        // active pane stays as it is.
-        if src_w != dst_w {
-            window_lost_pane(src_w, src_wp);
-        }
-        (*src_w).panes.remove(PaneId((*src_wp).id));
-
-        window_pane_set_window(src_wp, dst_w);
-        options_set_parent(&mut *(*src_wp).options, (*dst_w).options);
-        (*src_wp).flags |=
-            window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
-        if flags.intersects(SPAWN_BEFORE) {
-            (*dst_w).panes.insert_before(PaneId((*dst_wp).id), PaneId((*src_wp).id));
-        } else {
-            (*dst_w).panes.insert_after(PaneId((*dst_wp).id), PaneId((*src_wp).id));
-        }
-        layout_assign_pane(lc, src_wp, 0);
-        colour_palette_from_option(Some(&mut (*src_wp).term.palette), (*src_wp).options);
-
-        recalculate_sizes();
-
-        redraw_invalidate_scene(&*src_w);
-        redraw_invalidate_scene(&*dst_w);
-        server_redraw_window(src_w);
-        server_redraw_window(dst_w);
-
-        if !args_has(args, 'd') {
-            window_set_active_pane(dst_w, src_wp, 1);
-            session_select(dst_s, dst_idx);
-            cmd_find_from_session(current, dst_s, cmd_find_flags::empty());
-            server_redraw_session(dst_s);
-        } else {
-            server_status_session(dst_s);
-        }
-
-        window_fire_pane_moved(src_wp, src_w, winlink_of(src_wl).idx, dst_w, dst_idx);
-        if window_count_panes(&*src_w) == 0 {
-            server_kill_window(src_w, 1);
-        } else {
-            events_fire_window("window-layout-changed", src_w);
-        }
-        events_fire_window("window-layout-changed", dst_w);
-
-        cmd_retval::CMD_RETURN_NORMAL
+    #[test]
+    fn flags_and_sizes() {
+        assert_eq!(run(cmd_join_pane_exec, &[]), join(|_| {}));
+        assert_eq!(run(cmd_move_pane_exec, &[]), join(|_| {}));
+        assert_eq!(
+            run(cmd_join_pane_exec, &[('h', None), ('b', None), ('f', None), ('d', None)]),
+            join(|j| {
+                j.horizontal = true;
+                j.before = true;
+                j.full = true;
+                j.detached = true;
+            })
+        );
+        // -l wins over -p.
+        assert_eq!(
+            run(cmd_join_pane_exec, &[('p', Some("30")), ('l', Some("5"))]),
+            join(|j| j.size = Some(TiledSize::Size(b"5".to_vec())))
+        );
+        assert_eq!(
+            run(cmd_move_pane_exec, &[('p', Some("30"))]),
+            join(|j| j.size = Some(TiledSize::Percentage(b"30".to_vec())))
+        );
     }
 }

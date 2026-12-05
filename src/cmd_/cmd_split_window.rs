@@ -12,6 +12,8 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use crate::*;
+use crate::cmd_::context::CmdArgs;
+use crate::cmd_::pane_op::TiledSize;
 
 const SPLIT_WINDOW_TEMPLATE: *const u8 = c!("#{session_name}:#{window_index}.#{pane_index}");
 
@@ -62,7 +64,8 @@ unsafe fn cmd_split_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_re
             flags |= SPAWN_EMPTY;
         }
 
-        let lc = match layout_get_tiled_cell(item, args, w, wp, type_, flags) {
+        let size = TiledSize::from_args(CmdArgs::new(&*args));
+        let lc = match layout_get_tiled_cell(item, size.as_ref(), w, wp, type_, flags) {
             Ok(lc) => lc.as_ptr(),
             Err(cause) => {
                 cmdq_error!(item, "{}", cause);

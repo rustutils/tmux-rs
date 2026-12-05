@@ -98,6 +98,47 @@ pub struct ResizePane {
     pub edges: Vec<(Direction, Vec<u8>)>,
 }
 
+/// The size of a new tiled pane (split-window and join-pane), as given:
+/// -l (cells, or a percentage with %) or -p (a percentage). Both are
+/// formats, expanded when the size is worked out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TiledSize {
+    Size(Vec<u8>),
+    Percentage(Vec<u8>),
+}
+
+impl TiledSize {
+    /// The size of a command's -l, or else -p.
+    pub fn from_args(args: CmdArgs<'_>) -> Option<Self> {
+        if args.has('l') {
+            Some(Self::Size(args.get('l').unwrap_or_default().to_vec()))
+        } else if args.has('p') {
+            Some(Self::Percentage(args.get('p').unwrap_or_default().to_vec()))
+        } else {
+            None
+        }
+    }
+}
+
+/// What join-pane and move-pane do: split the target pane (below, or
+/// beside it with `horizontal`, before it with `before`, across the
+/// whole window with `full`, `size` big) and move the source pane into
+/// the new cell. Without `detached` the moved pane becomes active and
+/// the target's window current.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JoinPane {
+    pub source: WinlinkId,
+    pub source_pane: PaneId,
+    pub session: Option<SessionId>,
+    pub target: WinlinkId,
+    pub target_pane: PaneId,
+    pub horizontal: bool,
+    pub before: bool,
+    pub full: bool,
+    pub size: Option<TiledSize>,
+    pub detached: bool,
+}
+
 /// A change to panes that a pane command makes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PaneOp {
@@ -154,6 +195,8 @@ pub enum PaneOp {
     ToggleZoom { winlink: WinlinkId, pane: PaneId },
     /// resize-pane without -T, -M or -Z.
     Resize(ResizePane),
+    /// join-pane and move-pane.
+    Join(JoinPane),
     /// Start `spawn` in a pane again (respawn-pane), killing what runs
     /// there first with `kill`, otherwise failing when something does.
     /// The session and winlink are the target's, as `spawn_pane` wants.
