@@ -259,9 +259,13 @@ pub unsafe fn cmd_refresh_client_exec(self_: *mut cmd, item: *mut cmdq_item) -> 
                             (*tc).pan_ox = 0;
                         }
                     } else if args_has(args, 'R') {
-                        (*tc).pan_ox += adjust;
-                        if (*tc).pan_ox > (*w).sx - (*tty).osx {
-                            (*tc).pan_ox = (*w).sx - (*tty).osx;
+                        (*tc).pan_ox = (*tc).pan_ox.wrapping_add(adjust);
+                        // C's unsigned sum wraps when the window is
+                        // narrower than the terminal, so there is no
+                        // limit then. Keep that, a debug build panicked.
+                        let most = (*w).sx.wrapping_sub((*tty).osx);
+                        if (*tc).pan_ox > most {
+                            (*tc).pan_ox = most;
                         }
                     } else if args_has(args, 'U') {
                         if (*tc).pan_oy > adjust {
@@ -270,9 +274,11 @@ pub unsafe fn cmd_refresh_client_exec(self_: *mut cmd, item: *mut cmdq_item) -> 
                             (*tc).pan_oy = 0;
                         }
                     } else if args_has(args, 'D') {
-                        (*tc).pan_oy += adjust;
-                        if (*tc).pan_oy > (*w).sy - (*tty).osy {
-                            (*tc).pan_oy = (*w).sy - (*tty).osy;
+                        (*tc).pan_oy = (*tc).pan_oy.wrapping_add(adjust);
+                        // As above, for a window lower than the terminal.
+                        let most = (*w).sy.wrapping_sub((*tty).osy);
+                        if (*tc).pan_oy > most {
+                            (*tc).pan_oy = most;
                         }
                     }
                 }

@@ -37,6 +37,8 @@
 - Bytes that are not valid UTF-8 in the arguments of `copy-pipe`,
   `copy-selection` and a search with `-F` in copy mode, or in the command of a
   menu item, no longer crash the server.
+- `refresh-client -R` and `-D` no longer crash a debug build of the server when
+  the window is smaller than the client's terminal.
 - A command name with bytes that are not valid UTF-8 is reported as an unknown
   command instead of crashing the server, and such bytes in a line from a
   control client no longer crash it either.

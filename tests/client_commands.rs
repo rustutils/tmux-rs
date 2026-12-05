@@ -647,3 +647,22 @@ fn read_only_client_detaches_only_itself_like_3_8() {
     });
     assert!(out[1].starts_with("clients: c0 main"), "{out:?}");
 }
+#[test]
+fn refresh_client_pan_like_3_8() {
+    for size in ["120", "40"] {
+        like_3_8(&Case {
+            clients: ONE,
+            steps: &[
+                Step::Run(&["set", "-g", "window-size", "manual"]),
+                Step::Run(&["resize-window", "-t", "main", "-x", size, "-y", size]),
+                Step::Run(&["refresh-client", "-R", "-t", "{c0}", "10"]),
+                Step::Run(&["refresh-client", "-D", "-t", "{c0}", "10"]),
+                Step::Run(&["refresh-client", "-L", "-t", "{c0}", "3"]),
+                Step::Run(&["refresh-client", "-U", "-t", "{c0}"]),
+                Step::Run(&["refresh-client", "-R", "-t", "{c0}", "0"]),
+                Step::Run(&["refresh-client", "-c", "-t", "{c0}"]),
+            ],
+            ask: &[],
+        });
+    }
+}
