@@ -653,9 +653,16 @@ fn read_only_steps(bin: &std::path::Path) -> Vec<String> {
 #[test]
 fn read_only_copy_mode_like_3_8() {
     let mut want = read_only_steps(&harness::reference_bin());
-    let mut got = read_only_steps(&harness::server_bin());
+    let server = harness::server_bin();
+    let mut got = read_only_steps(&server);
     assert_eq!(want[4], "false client is read-only", "{want:?}");
-    assert_eq!(got[4], "true ", "{got:?}");
+    // The server decides, so a 3.8 server (TMUX_SERVER_BIN) answers as 3.8.
+    let ours = if server == harness::cargo_bin() {
+        "true "
+    } else {
+        "false client is read-only"
+    };
+    assert_eq!(got[4], ours, "{got:?}");
     want.remove(4);
     got.remove(4);
     assert_eq!(got, want);
