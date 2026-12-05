@@ -32,5 +32,5 @@ pub unsafe fn reallocarray(
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use libc::reallocarray;

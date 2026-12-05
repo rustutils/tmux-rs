@@ -7,10 +7,10 @@
 2 compat/src/closefrom.rs
 2 compat/src/fdforkpty.rs
 8 compat/src/getpeereid.rs
-4 compat/src/getprogname.rs
+6 compat/src/getprogname.rs
 2 compat/src/reallocarray.rs
 3 compat/src/recallocarray.rs
-3 compat/src/setproctitle.rs
+5 compat/src/setproctitle.rs
 4 compat/src/strlcat.rs
 2 compat/src/strlcpy.rs
 2 compat/src/strtonum.rs
@@ -90,7 +90,7 @@
 9 src/names.rs
 4 src/options_/changes.rs
 87 src/options_/mod.rs
-13 src/osdep.rs
+19 src/osdep.rs
 19 src/overlay.rs
 21 src/pane_ops.rs
 8 src/pane_pipe.rs

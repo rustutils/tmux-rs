@@ -17,7 +17,7 @@ macro_rules! errno {
         *::libc::__errno_location()
     };
 }
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
 macro_rules! errno {
     () => {
         *::libc::__error()
