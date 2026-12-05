@@ -11,9 +11,12 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::libc::{SIGTERM, kill, pid_t};
-use crate::*;
-use crate::{args_parse, cmd, cmd_entry, cmd_flag, cmd_get_entry, cmd_retval, cmdq_item};
+//! kill-server and start-server, converted to run in a [`CmdCtx`].
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
 
 pub static CMD_KILL_SERVER_ENTRY: cmd_entry = cmd_entry {
     name: "kill-server",
@@ -23,7 +26,7 @@ pub static CMD_KILL_SERVER_ENTRY: cmd_entry = cmd_entry {
     usage: "",
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_kill_server_exec),
+    exec: CmdExec::Ctx(cmd_kill_server_exec),
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };
@@ -34,17 +37,43 @@ pub static CMD_START_SERVER_ENTRY: cmd_entry = cmd_entry {
     args: args_parse::new("", 0, 0, None),
     usage: "",
     flags: cmd_flag::CMD_STARTSERVER,
-    exec: CmdExec::Old(cmd_kill_server_exec),
+    exec: CmdExec::Ctx(cmd_start_server_exec),
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };
 
-unsafe fn cmd_kill_server_exec(self_: *mut cmd, _: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        if std::ptr::eq(cmd_get_entry(self_), &CMD_KILL_SERVER_ENTRY) {
-            kill(std::process::id() as pid_t, SIGTERM);
-        }
+/// kill-server: the server exits, as on SIGTERM, once the command
+/// returns.
+fn cmd_kill_server_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    ctx.kill_server();
+    Ok(CmdFlow::Done)
+}
+
+/// start-server: nothing to do, its flag (`CMD_STARTSERVER`) made the
+/// client start a server.
+fn cmd_start_server_exec(_ctx: &mut CmdCtx<'_>) -> CmdResult {
+    Ok(CmdFlow::Done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::CmdEffect;
+    use crate::cmd_::context::testing::{args, ctx, parts};
+
+    #[test]
+    fn kill_asks_the_server_to_exit() {
+        let a = args(&[], &[]);
+        let mut c = ctx(&a, parts());
+        cmd_kill_server_exec(&mut c).unwrap();
+        assert!(matches!(c.take_effects().as_slice(), [CmdEffect::KillServer]));
     }
 
-    cmd_retval::CMD_RETURN_NORMAL
+    #[test]
+    fn start_does_nothing() {
+        let a = args(&[], &[]);
+        let mut c = ctx(&a, parts());
+        cmd_start_server_exec(&mut c).unwrap();
+        assert!(c.take_effects().is_empty());
+    }
 }

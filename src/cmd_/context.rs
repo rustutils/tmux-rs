@@ -236,6 +236,8 @@ pub enum CmdEffect {
     ExecClient { client: ClientId, command: Vec<u8> },
     /// Suspend a client (it stops itself with SIGTSTP).
     SuspendClient(ClientId),
+    /// Ask the server to exit, as SIGTERM does.
+    KillServer,
 }
 
 /// A change to one environment variable.
@@ -880,6 +882,11 @@ impl<'a> CmdCtx<'a> {
     /// Suspend `client`.
     pub fn suspend_client(&mut self, client: ClientId) {
         self.effects.push(CmdEffect::SuspendClient(client));
+    }
+
+    /// Ask the server to exit once the command returns.
+    pub fn kill_server(&mut self) {
+        self.effects.push(CmdEffect::KillServer);
     }
 
     /// Takes the recorded effects, oldest first.

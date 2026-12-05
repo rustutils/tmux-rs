@@ -44,7 +44,6 @@
 2 src/cmd_/cmd_find_window.rs
 2 src/cmd_/cmd_join_pane.rs
 2 src/cmd_/cmd_kill_pane.rs
-2 src/cmd_/cmd_kill_server.rs
 2 src/cmd_/cmd_kill_session.rs
 2 src/cmd_/cmd_kill_window.rs
 2 src/cmd_/cmd_lock_server.rs

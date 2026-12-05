@@ -960,6 +960,10 @@ unsafe fn cmd_apply_effects(item: *mut cmdq_item, place: &mut Place, effects: Ve
                         server_client_exec(c, command.as_ptr().cast());
                     }
                 }
+                CmdEffect::KillServer => {
+                    // As C: the server's own SIGTERM handler shuts it down.
+                    libc::kill(std::process::id() as libc::pid_t, libc::SIGTERM);
+                }
                 CmdEffect::SuspendClient(client) => {
                     if let Some(c) = client_from_id(client) {
                         server_client_suspend(c);
