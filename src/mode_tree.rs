@@ -858,12 +858,14 @@ pub unsafe fn mode_tree_draw(mtd: &mut mode_tree_data) {
                 if i as u32 != mtd.current {
                     screen_write_clearendofline(&raw mut ctx, 8);
                     screen_write_nputs!(&raw mut ctx, w as isize, &raw mut gc0, "{}", _s(text),);
-                    if let Some(text) = cstr_to_str_((*mti).text) {
+                    // The text may hold bytes that are not UTF-8, drawn as
+                    // 3.8 draws them.
+                    if !(*mti).text.is_null() {
                         format_draw(
                             &raw mut ctx,
                             &raw mut gc0,
                             w - width,
-                            text.as_bytes(),
+                            CStr::from_ptr((*mti).text.cast()).to_bytes(),
                             null_mut(),
                             0,
                         );
@@ -876,7 +878,7 @@ pub unsafe fn mode_tree_draw(mtd: &mut mode_tree_data) {
                             &raw mut ctx,
                             &raw mut gc,
                             w - width,
-                            cstr_to_str((*mti).text).as_bytes(),
+                            CStr::from_ptr((*mti).text.cast()).to_bytes(),
                             null_mut(),
                             0,
                         );

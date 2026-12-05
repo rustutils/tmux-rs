@@ -229,7 +229,7 @@ unsafe fn window_tree_build_pane(
         (*item).pane = (*wp).id as i32;
 
         let text: *mut u8 =
-            format_single(null_mut(), cstr_to_str((*data.as_ptr()).format), null_mut(), s, Some(wl.id), wp);
+            format_single_bytes(null_mut(), (*data.as_ptr()).format, null_mut(), s, Some(wl.id), wp);
         let name = format_nul!("{idx}");
 
         mode_tree_add(
@@ -292,9 +292,9 @@ unsafe fn window_tree_build_window(
             (*item).winlink = wl.idx;
             (*item).pane = -1;
 
-            text = format_single(
+            text = format_single_bytes(
                 null_mut(),
-                cstr_to_str((*data.as_ptr()).format),
+                (*data.as_ptr()).format,
                 null_mut(),
                 s,
                 Some(wl.id),
@@ -394,9 +394,9 @@ unsafe fn window_tree_build_session(
         (*item).winlink = -1;
         (*item).pane = -1;
 
-        let text = format_single(
+        let text = format_single_bytes(
             null_mut(),
-            cstr_to_str((*data).format),
+            (*data).format,
             null_mut(),
             s,
             None,

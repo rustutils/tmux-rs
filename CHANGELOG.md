@@ -31,6 +31,9 @@
   or `new-session -n` no longer crashes the server. It is refused with
   "invalid window name", as in tmux 3.8, and `rename-window` shows the name
   in that message instead of a placeholder.
+- A `-F` format or `-f` filter with bytes that are not valid UTF-8 no longer
+  crashes the server in `choose-tree`, `choose-client` and `customize-mode`,
+  and the tree modes draw such a row instead of leaving it empty.
 
 ## 0.5.0 (2026-12-04)
 

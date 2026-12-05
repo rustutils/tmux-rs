@@ -176,7 +176,7 @@ pub unsafe fn window_client_build(
             let c = window_client_item_client(item);
 
             if !filter.is_null() {
-                let cp = format_single(null_mut(), cstr_to_str(filter), c, null_mut(), None, null_mut());
+                let cp = format_single_bytes(null_mut(), filter, c, null_mut(), None, null_mut());
                 if !format_true(cp) {
                     free_(cp);
                     continue;
@@ -184,9 +184,9 @@ pub unsafe fn window_client_build(
                 free_(cp);
             }
 
-            let text = format_single(
+            let text = format_single_bytes(
                 null_mut(),
-                cstr_to_str((*data).format),
+                (*data).format,
                 c,
                 null_mut(),
                 None,

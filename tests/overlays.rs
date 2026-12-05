@@ -127,7 +127,7 @@ fn settle(outer: &TmuxTestHarness, target: &str) -> String {
 }
 
 /// Runs `case` with a server and client of `bin`.
-fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
+pub(crate) fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
     let mut inner = TmuxTestHarness::with_bin(bin);
     inner
         .new_session()

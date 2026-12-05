@@ -523,7 +523,8 @@ unsafe fn window_customize_build_keys(
                 // stands for it: kept by changes in place, new for a new
                 // binding.
                 (1u64 << 63) | bd.serial,
-                cstr_to_str(expanded),
+                // The format may expand to bytes that are not UTF-8.
+                &cstr_to_string_lossy(expanded),
                 null_mut(),
                 Some(false),
             );

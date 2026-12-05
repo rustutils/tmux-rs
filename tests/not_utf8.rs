@@ -256,3 +256,118 @@ fn rename_window_like_3_8() {
         "invalid window name: a\u{fffd}b\n".as_bytes()
     );
 }
+
+// Modes, drawn on an attached client.
+
+use super::overlays::{Case, PLAIN, Pause, Run};
+
+/// A configuration file for a step of an overlays case.
+fn step_config(name: &str, text: &str) -> String {
+    let path = std::env::temp_dir().join(format!(
+        "tmux-rs-not-utf8-step-{name}-{}.conf",
+        std::process::id()
+    ));
+    std::fs::write(&path, text).expect("write");
+    path.to_str().expect("path").to_string()
+}
+
+/// The text of a screen row without its styles.
+fn plain(line: &str) -> String {
+    let mut out = String::new();
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            for c in chars.by_ref() {
+                if c.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Opens a mode from a configuration on an attached client, on 3.8 and
+/// this build. Both servers must still answer, and the texts the rows
+/// show from `marker` on (the expanded format) must be the same. The rest
+/// of a mode's screen differs from 3.8 today (theme colours, ENG-149,
+/// and the tree's layout), so it is not compared.
+fn mode_like_3_8(name: &str, config: &str, marker: &str) -> std::collections::BTreeSet<String> {
+    let path = step_config(name, config);
+    let steps = [Run(&["source-file", &path]), Pause(500)];
+    let case = Case {
+        steps: &steps,
+        ask: "alive",
+        ..PLAIN
+    };
+    let rows = |bin: PathBuf| {
+        let out = super::overlays::outcome(&bin, &case);
+        assert_eq!(
+            out.answer.trim(),
+            "alive",
+            "{name}: the server of {} is gone",
+            bin.display()
+        );
+        out.screen
+            .iter()
+            .map(|l| plain(l))
+            .filter_map(|l| l.find(marker).map(|at| l[at..].trim_end().to_string()))
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let want = rows(reference_bin());
+    let got = rows(cargo_bin());
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(got, want, "{name}");
+    got
+}
+
+#[test]
+fn tree_mode_format_like_3_8() {
+    let rows = mode_like_3_8(
+        "tree-F",
+        "choose-tree -F \"x\\377y #{session_name}\"\n",
+        "xy",
+    );
+    assert!(!rows.is_empty());
+}
+
+#[test]
+fn tree_mode_format_of_windows_like_3_8() {
+    let rows = mode_like_3_8(
+        "tree-F-w",
+        "new-window -d 'sleep 1000'\nchoose-tree -w -F \"x\\377y #{window_index}\"\n",
+        "xy",
+    );
+    assert!(!rows.is_empty());
+}
+
+#[test]
+fn client_mode_format_like_3_8() {
+    let rows = mode_like_3_8(
+        "client-F",
+        "choose-client -F \"x\\377y #{client_width}\"\n",
+        "xy",
+    );
+    assert!(!rows.is_empty());
+}
+
+#[test]
+fn client_mode_filter_like_3_8() {
+    // A filter is not shown. What counts is that both servers live.
+    let rows = mode_like_3_8("client-f", "choose-client -f \"x\\377y\"\n", "xy");
+    assert!(rows.is_empty(), "{rows:?}");
+}
+
+#[test]
+fn customize_mode_format_like_3_8() {
+    // The crash was in building the items, which needs no client. The
+    // overlays runner sees an empty screen from 3.8 for this mode, while
+    // a real terminal shows it, so the screen is not compared.
+    like_3_8(
+        "customize-F",
+        "customize-mode -F \"x\\377y #{option_name}\"\n",
+        &[],
+    );
+}
