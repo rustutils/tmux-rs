@@ -138,6 +138,18 @@ pub unsafe fn args_parse_flag_argument(
                 return Err(format!("-{} expects an argument", flag as u8 as char));
             };
 
+            // An optional value is not taken from an argument that is a
+            // flag or "--" (3.8), so "-U -L 4" and "-R -- -1" parse.
+            if optional_argument
+                && let args_value::String { string } = argument
+                && let [b'-', next, ..] = string.to_bytes()
+                && (*next == b'-' || next.is_ascii_alphabetic())
+            {
+                log_debug!("{}: -{} (optional)", "args_parse_flag_argument", flag);
+                args_set(args, flag as c_uchar, None, ARGS_ENTRY_OPTIONAL_VALUE);
+                return Ok(());
+            }
+
             *i += 1;
             argument.clone()
         };
@@ -1281,6 +1293,46 @@ mod tests {
             assert_eq!(args_count(args), 1);
             assert_eq!(CStr::from_ptr(args_string(args, 0).cast()).to_str().unwrap(), "arg1");
 
+            args_free(args);
+        }
+    }
+
+    /// An optional value (`D::`) is left out when the next argument is
+    /// a flag or `--`, as in 3.8 (upstream dd2fef66), so `-U -L 4` and
+    /// `-R -- -1` work. A negative number is a value.
+    #[test]
+    fn parse_optional_values() {
+        unsafe {
+            let parse = args_parse::new("D::L::R::U::", 0, 1, None);
+            let get = |args, flag| {
+                let p = args_get(args, flag);
+                (!p.is_null()).then(|| CStr::from_ptr(p.cast()).to_str().unwrap().to_string())
+            };
+
+            let values = make_values(&[c"cmd", c"-U", c"-L", c"4"]);
+            let args = args_parse(&raw const parse, &values).unwrap();
+            assert!(args_has(args, 'U') && args_has(args, 'L'));
+            assert_eq!(get(args, b'U'), None);
+            assert_eq!(get(args, b'L').as_deref(), Some("4"));
+            assert_eq!(args_count(args), 0);
+            args_free(args);
+
+            let values = make_values(&[c"cmd", c"-R", c"--", c"-1"]);
+            let args = args_parse(&raw const parse, &values).unwrap();
+            assert_eq!(get(args, b'R'), None);
+            assert_eq!(args_count(args), 1);
+            assert_eq!(CStr::from_ptr(args_string(args, 0).cast()).to_str().unwrap(), "-1");
+            args_free(args);
+
+            let values = make_values(&[c"cmd", c"-D", c"-3"]);
+            let args = args_parse(&raw const parse, &values).unwrap();
+            assert_eq!(get(args, b'D').as_deref(), Some("-3"));
+            args_free(args);
+
+            let values = make_values(&[c"cmd", c"-D"]);
+            let args = args_parse(&raw const parse, &values).unwrap();
+            assert!(args_has(args, 'D'));
+            assert_eq!(get(args, b'D'), None);
             args_free(args);
         }
     }

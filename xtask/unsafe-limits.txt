@@ -29,7 +29,7 @@
 109 protocol/src/imsg_buffer.rs
 9 regsub/src/lib.rs
 26 src/alerts.rs
-100 src/arguments.rs
+101 src/arguments.rs
 21 src/cfg_.rs
 34 src/client_.rs
 4 src/cmd_/cmd_attach_session.rs
