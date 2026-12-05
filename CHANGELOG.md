@@ -28,6 +28,7 @@
 
 ### Fixed
 
+- `kill-window -a` in a grouped session no longer crashes the server.
 - tmux-rs builds on FreeBSD again. Window names from the running program and
   the pane's working directory use FreeBSD's process information, as tmux does.
 - `split-window -l ''` and `join-pane -l ''` no longer crash the server. They

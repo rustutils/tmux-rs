@@ -55,7 +55,6 @@ unsafe fn cmd_kill_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
         let args = cmd_get_args(self_);
         let target = cmdq_get_target(item);
         let wl = (*target).wl;
-        //*loop;
         let w = winlink_window(wl);
         let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let mut found;
@@ -75,11 +74,15 @@ unsafe fn cmd_kill_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
                 return cmd_retval::CMD_RETURN_NORMAL;
             }
 
-            // Kill all windows except the current one.
+            // Kill all windows except the current one. Compare with the
+            // window found at the start: killing a window in a grouped
+            // session makes the group's winlinks again, so the target
+            // winlink may be gone after the first kill (3.8 reads it after
+            // it was freed).
             loop {
                 found = 0;
                 for loop_ in (*s).windows() {
-                    if winlink_window(loop_) != winlink_window(wl) {
+                    if winlink_window(loop_) != w {
                         server_kill_window(winlink_window(loop_), 0);
                         found += 1;
                         break;
@@ -95,21 +98,19 @@ unsafe fn cmd_kill_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
             // kill it as well.
             found = 0;
             for loop_ in (*s).windows() {
-                if winlink_window(loop_) == winlink_window(wl) {
+                if winlink_window(loop_) == w {
                     found += 1;
                 }
             }
             if found > 1 {
-                {
-                    server_kill_window(winlink_window(wl), 0);
-                }
+                server_kill_window(w, 0);
             }
 
             server_renumber_all();
             return cmd_retval::CMD_RETURN_NORMAL;
         }
 
-        server_kill_window(winlink_window(wl), 1);
+        server_kill_window(w, 1);
         cmd_retval::CMD_RETURN_NORMAL
     }
 }

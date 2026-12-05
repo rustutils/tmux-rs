@@ -235,7 +235,6 @@ fn kill_the_last_window_like_3_8() {
 }
 
 #[test]
-#[ignore = "kill-window -a crashes in a grouped session"]
 fn kill_window_in_a_group_like_3_8() {
     like_3_8(&with_three(&[
         &["new", "-d", "-s", "grp", "-t", "main"],
