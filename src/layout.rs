@@ -813,9 +813,12 @@ pub unsafe fn layout_resize_pane_shrink(
             return 0;
         }
 
-        // Change the cells
-        if size > (-needed) as u32 {
-            size = (-needed) as u32;
+        // Change the cells. needed is below 0 and may be INT_MIN
+        // (resize-pane -U-2147483648), which C's (u_int)-needed turns
+        // into 2^31.
+        debug_assert!(needed < 0);
+        if size > needed.unsigned_abs() {
+            size = needed.unsigned_abs();
         }
         layout_resize_adjust(w, lcadd, type_, size as c_int);
         layout_resize_adjust(w, lcremove, type_, -(size as c_int));

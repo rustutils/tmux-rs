@@ -21,6 +21,10 @@
   3.8. A pane made with `split-window -I` is not dead.
 - A size given as a percentage (`split-window -l`, `resize-pane -x` and so on)
   may go up to 1000%, as in tmux 3.8.
+- `resize-pane` takes tmux 3.8's arguments: each of `-U`, `-D`, `-L` and `-R`
+  may have its own value (`-D 3 -R 2`), which may be negative, the sizes of
+  `-x` and `-y` may go up to 10000, and every resize tells hooks and control
+  clients that the layout changed.
 
 ### Fixed
 

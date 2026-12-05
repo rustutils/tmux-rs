@@ -18,8 +18,8 @@ pub static CMD_RESIZE_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "resize-pane",
     alias: Some("resizep"),
 
-    args: args_parse::new("DLMRTt:Ux:y:Z", 0, 1, None),
-    usage: "[-DLMRTUZ] [-x width] [-y height] [-t target-pane] [adjustment]",
+    args: args_parse::new("D::L::MR::Tt:U::x:y:Z", 0, 1, None),
+    usage: "[-MTZ] [-D lines] [-L columns] [-R columns] [-U lines] [-x width] [-y height] [-t target-pane]",
 
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
@@ -80,20 +80,12 @@ unsafe fn cmd_resize_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
         }
         server_unzoom_window(w);
 
-        let adjust = if args_count(args) == 0 {
-            1
-        } else {
-            match strtonum(args_string(args, 0), 1, i32::MAX) {
-                Ok(n) => n,
-                Err(errstr) => {
-                    cmdq_error!(item, "adjustment {}", _s(errstr.as_ptr()));
-                    return cmd_retval::CMD_RETURN_ERROR;
-                }
-            }
-        };
+        // A zoomed window was unzoomed, which may have replaced the
+        // pane's cell.
+        let lc = (*wp).layout_cell;
 
         if args_has(args, 'x') {
-            x = match args_percentage(args, b'x', 0, i32::MAX as i64, (*w).sx as i64) {
+            x = match args_percentage(args, b'x', 0, PANE_MAXIMUM as i64, (*w).sx as i64) {
                 Ok(v) => v as i32,
                 Err(cause) => {
                     cmdq_error!(item, "width {}", cause);
@@ -103,7 +95,7 @@ unsafe fn cmd_resize_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
             layout_resize_pane_to(wp, layout_type::LAYOUT_LEFTRIGHT, x as u32);
         }
         if args_has(args, 'y') {
-            y = match args_percentage(args, b'y', 0, i32::MAX as i64, (*w).sy as i64) {
+            y = match args_percentage(args, b'y', 0, PANE_MAXIMUM as i64, (*w).sy as i64) {
                 Ok(v) => v as i32,
                 Err(cause) => {
                     cmdq_error!(item, "height {}", cause);
@@ -128,15 +120,40 @@ unsafe fn cmd_resize_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
             layout_resize_pane_to(wp, layout_type::LAYOUT_TOPBOTTOM, y as u32);
         }
 
-        if args_has(args, 'L') {
-            layout_resize_pane(wp, layout_type::LAYOUT_LEFTRIGHT, -(adjust as i32), 1);
-        } else if args_has(args, 'R') {
-            layout_resize_pane(wp, layout_type::LAYOUT_LEFTRIGHT, adjust as i32, 1);
-        } else if args_has(args, 'U') {
-            layout_resize_pane(wp, layout_type::LAYOUT_TOPBOTTOM, -(adjust as i32), 1);
-        } else if args_has(args, 'D') {
-            layout_resize_pane(wp, layout_type::LAYOUT_TOPBOTTOM, adjust as i32, 1);
+        // Each direction given moves the pane's edge, by its own value,
+        // the argument, or 1 (3.8).
+        for flag in *b"UDLR" {
+            if !args_has(args, flag as char) {
+                continue;
+            }
+            let mut argval = args_get(args, flag);
+            if argval.is_null() {
+                argval = if args_count(args) == 0 { c"1".as_ptr().cast() } else { args_string(args, 0) };
+            }
+            let mut adjust = match strtonum(argval, i32::MIN, i32::MAX) {
+                Ok(n) => n,
+                Err(errstr) => {
+                    cmdq_error!(item, "adjustment {}", _s(errstr.as_ptr()));
+                    return cmd_retval::CMD_RETURN_ERROR;
+                }
+            };
+            let type_ = if flag == b'L' || flag == b'R' {
+                layout_type::LAYOUT_LEFTRIGHT
+            } else {
+                layout_type::LAYOUT_TOPBOTTOM
+            };
+            if flag == b'L' || flag == b'U' {
+                // C negates an int: INT_MIN stays INT_MIN.
+                adjust = adjust.wrapping_neg();
+            }
+            layout_resize_pane(wp, type_, adjust, 1);
         }
+
+        if lc.and_then(|id| (*w).layout.get(id)).is_some_and(|cell| cell.parent.is_some()) {
+            layout_fix_offsets(&*w);
+        }
+        layout_fix_panes(&*w, null_mut());
+        events_fire_window("window-layout-changed", w);
         server_redraw_window(winlink_window(wl));
     }
 

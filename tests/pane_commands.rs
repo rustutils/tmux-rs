@@ -386,7 +386,6 @@ fn last_pane_like_3_8() {
 // resize-pane
 
 #[test]
-#[ignore = "3.8's resize-pane fires window-layout-changed once more"]
 fn resize_pane_like_3_8() {
     like_3_8(&[
         &["splitw"],
@@ -403,7 +402,6 @@ fn resize_pane_like_3_8() {
 }
 
 #[test]
-#[ignore = "3.8's resize-pane takes widths up to 10000 and any adjustment"]
 fn resize_pane_errors_like_3_8() {
     like_3_8(&[
         &["splitw"],
@@ -449,5 +447,21 @@ fn respawn_a_dead_pane_like_3_8() {
         &["PAUSE", "500"],
         &["respawnp", "-t", ":0.1"],
         &["PAUSE", "500"],
+    ]);
+}
+
+#[test]
+fn resize_pane_directions_with_values_like_3_8() {
+    like_3_8(&[
+        &["splitw"],
+        &["splitw", "-h"],
+        &["resizep"],
+        &["resizep", "-D3", "-R2"],
+        &["resizep", "-U", "-L", "4"],
+        &["resizep", "-L-2"],
+        &["resizep", "-U-2147483648"],
+        &["resizep", "-R", "--", "-1"],
+        &["resizep", "-D99999999999"],
+        &["resizep", "-x", "10001"],
     ]);
 }
