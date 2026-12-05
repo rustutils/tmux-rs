@@ -20,7 +20,7 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::CmdArgs;
-use crate::{PaneId, SessionId, WindowId, WinlinkId};
+use crate::{ClientId, PaneId, SessionId, WindowId, WinlinkId};
 
 /// What a pane command starts in a pane: the command (none for the
 /// default command), the -e variables and the -c directory.
@@ -139,6 +139,31 @@ pub struct JoinPane {
     pub detached: bool,
 }
 
+/// What break-pane does: moves the source pane into a window of its own
+/// (or links the source window when the pane is its only one) in the
+/// target session, at the target's index, or the first free index
+/// after (`after`) or before (`before`) the target winlink, which other
+/// windows move up for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BreakPane {
+    pub source_session: Option<SessionId>,
+    pub source: WinlinkId,
+    pub source_pane: PaneId,
+    pub session: Option<SessionId>,
+    pub target: Option<WinlinkId>,
+    pub index: Option<i32>,
+    /// The target client, the new window's latest client.
+    pub client: Option<ClientId>,
+    pub after: bool,
+    pub before: bool,
+    /// -n: the new window's name, automatic-rename turned off.
+    pub name: Option<Vec<u8>>,
+    /// -d: the new window does not become current.
+    pub detached: bool,
+    /// -P with the -F format if given: print the new pane.
+    pub print: Option<Option<Vec<u8>>>,
+}
+
 /// A change to panes that a pane command makes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PaneOp {
@@ -197,6 +222,8 @@ pub enum PaneOp {
     Resize(ResizePane),
     /// join-pane and move-pane.
     Join(JoinPane),
+    /// break-pane.
+    Break(BreakPane),
     /// Start `spawn` in a pane again (respawn-pane), killing what runs
     /// there first with `kill`, otherwise failing when something does.
     /// The session and winlink are the target's, as `spawn_pane` wants.

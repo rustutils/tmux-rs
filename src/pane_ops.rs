@@ -16,9 +16,10 @@
 
 use std::ffi::CString;
 
-use crate::cmd_::pane_op::{Direction, JoinPane, PaneOp, ResizePane, SelectPane, SpawnRequest, SwapWith};
+use crate::cmd_::pane_op::{BreakPane, Direction, JoinPane, PaneOp, ResizePane, SelectPane, SpawnRequest, SwapWith};
 use crate::options_::*;
 use crate::window_::{window_pane_next_in_list, window_pane_prev_in_list};
+use crate::cmd_::context::QuietError;
 use crate::*;
 
 /// The spawn context for `req` from the command of `item`, with
@@ -70,12 +71,13 @@ unsafe fn spawn_context_free(sc: &mut spawn_context) {
 }
 
 /// Carries out `op` for the queue item `item`. An error is the
-/// command's error, printed by the caller.
+/// command's error, printed by the caller, or a [`QuietError`] where C
+/// fails without a message.
 ///
 /// # Safety
 ///
 /// `item` is the live item of the command that recorded `op`.
-pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<(), String> {
+pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<(), Box<dyn std::error::Error>> {
     debug_assert!(!item.is_null(), "pane commands do not run detached");
     unsafe {
         match op {
@@ -434,7 +436,7 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<(), Stri
                     }
                 }
             }
-            PaneOp::Select(select) => return select_pane(item, select),
+            PaneOp::Select(select) => return Ok(select_pane(item, select)?),
             PaneOp::TrimHistory(pane) => {
                 let Some(wp) = pane_from_id(pane) else {
                     return Ok(());
@@ -476,8 +478,9 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<(), Stri
                 }
                 server_redraw_window(w);
             }
-            PaneOp::Resize(resize) => return resize_pane(resize),
-            PaneOp::Join(join) => return join_pane(item, join),
+            PaneOp::Resize(resize) => return Ok(resize_pane(resize)?),
+            PaneOp::Join(join) => return Ok(join_pane(item, join)?),
+            PaneOp::Break(op) => return break_pane(item, op),
             PaneOp::Respawn {
                 session,
                 winlink,
@@ -497,7 +500,7 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<(), Stri
                 let spawned = spawn_pane(&raw mut sc);
                 spawn_context_free(&mut sc);
                 if let Err(cause) = spawned {
-                    return Err(format!("respawn pane failed: {cause}"));
+                    return Err(format!("respawn pane failed: {cause}").into());
                 }
                 if let Some(wp) = pane_from_id(pane) {
                     (*wp).flags |= window_pane_flags::PANE_REDRAW;
@@ -858,6 +861,129 @@ unsafe fn join_pane(item: *mut cmdq_item, join: JoinPane) -> Result<(), String> 
             events_fire_window("window-layout-changed", src_w);
         }
         events_fire_window("window-layout-changed", dst_w);
+        Ok(())
+    }
+}
+
+/// break-pane (see [`BreakPane`]), in C's order.
+unsafe fn break_pane(item: *mut cmdq_item, op: BreakPane) -> Result<(), Box<dyn std::error::Error>> {
+    unsafe {
+        let current = cmdq_get_current(item);
+        let tc = op.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+        // Arguments come from C strings and hold no NUL.
+        let name = op.name.as_ref().map(|n| CString::new(n.as_slice()).expect("name with a NUL"));
+        let src_wl = winlink_of(Some(op.source));
+        let src_s = op.source_session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+        let dst_s = op.session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+        let wp = window_pane_ptr(Some(op.source_pane));
+        let mut w = winlink_window(src_wl);
+        let old_w = w;
+        let old_idx = src_wl.idx;
+
+        let mut idx = op.index.unwrap_or(-1);
+
+        let before = op.before;
+        if op.after || before {
+            idx = if op.target.is_some() {
+                winlink_shuffle_up(dst_s, op.target, before)
+            } else {
+                winlink_shuffle_up(dst_s, (*dst_s).curw_id(), before)
+            };
+            if idx == -1 {
+                return Err(QuietError.into());
+            }
+        }
+        server_unzoom_window(w);
+
+        if window_count_panes(&*w) == 1 {
+            if let Err(cause) = server_link_window(
+                src_s,
+                src_wl,
+                dst_s,
+                idx,
+                false,
+                !op.detached,
+            ) {
+                return Err(cause.into());
+            }
+            if let Some(name) = &name {
+                window_set_name(w, name.as_ptr().cast(), false);
+                options_set_number((*w).options, "automatic-rename", 0);
+            }
+            server_unlink_window(src_s, src_wl.id);
+            let Some(new_wl) = winlink_find_by_window((*dst_s).sid(), WindowId((*w).id)) else {
+                return Err(QuietError.into());
+            };
+            window_fire_pane_moved(wp, old_w, old_idx, w, new_wl.idx);
+            return Ok(());
+        }
+        if idx != -1 && winlink_find_by_index((*dst_s).sid(), idx).is_some() {
+            return Err(format!("index in use: {idx}").into());
+        }
+
+        // 3.8 takes the pane out of the list first, and window_lost_pane
+        // then finds its neighbours through the links the removed pane
+        // keeps. Here it looks while the pane is still in the list,
+        // which finds the same panes. Looking after crashed the server
+        // when the pane was active and the window had no last pane.
+        crate::server_client::server_client_remove_pane((*wp).id);
+        window_lost_pane(w, wp);
+        (*w).panes.remove(PaneId((*wp).id));
+        layout_close_pane(wp);
+
+        let new_w = window_create((*w).sx, (*w).sy, (*w).xpixel, (*w).ypixel);
+        window_pane_set_window(wp, new_w);
+        w = new_w;
+
+        options_set_parent(&mut *(*wp).options, (*w).options);
+        (*wp).flags |= window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
+        (*w).panes.push_front(PaneId((*wp).id));
+        window_set_active_pane_field(w, wp);
+        (*w).latest = client_to_id(tc);
+
+        match &name {
+            None => {
+                let name = CString::new(default_window_name(w)).unwrap();
+                window_set_name(w, name.as_ptr().cast(), false);
+            }
+            Some(name) => {
+                window_set_name(w, name.as_ptr().cast(), false);
+                options_set_number((*w).options, "automatic-rename", 0);
+            }
+        }
+        window_set_fill_cells(w);
+
+        layout_init(w, wp);
+        (*wp).flags |= window_pane_flags::PANE_CHANGED;
+        colour_palette_from_option(Some(&mut (*wp).term.palette), (*wp).options);
+
+        if idx == -1 {
+            idx = -1 - options_get_number___::<i32>(&*(*dst_s).options, "base-index");
+        }
+        let wl = winlink_of(Some(session_attach(dst_s, w, idx)?));
+        events_fire_window("window-created", w);
+        window_fire_pane_moved(wp, old_w, old_idx, w, wl.idx);
+        if !op.detached {
+            session_select(dst_s, wl.idx);
+            cmd_find_from_session(current, dst_s, cmd_find_flags::empty());
+        }
+
+        server_redraw_session(src_s);
+        if src_s != dst_s {
+            server_redraw_session(dst_s);
+        }
+        server_status_session_group(src_s);
+        if src_s != dst_s {
+            server_status_session_group(dst_s);
+        }
+
+        if let Some(template) = &op.print {
+            let template = CString::new(template.as_deref().unwrap_or(b"#{session_name}:#{window_index}.#{pane_index}"))
+                .expect("format with a NUL");
+            let cp = format_single_bytes(item, template.as_ptr().cast(), tc, dst_s, Some(wl.id), wp);
+            cmdq_print_bytes(item, CStr::from_ptr(cp.cast()).to_bytes());
+            free_(cp);
+        }
         Ok(())
     }
 }

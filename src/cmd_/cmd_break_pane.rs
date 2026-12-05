@@ -11,8 +11,14 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::*;
-use crate::options_::*;
+//! break-pane, converted to run in a [`CmdCtx`]. The pane is moved by
+//! `src/pane_ops.rs`.
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::pane_op::{BreakPane, PaneOp};
+use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_BREAK_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "break-pane",
@@ -29,143 +35,90 @@ pub static CMD_BREAK_PANE_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_break_pane_exec),
+    exec: CmdExec::Ctx(cmd_break_pane_exec),
 };
 
-pub unsafe fn cmd_break_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let current = cmdq_get_current(item);
-        let target = cmdq_get_target(item);
-        let source = cmdq_get_source(item);
-        let tc = cmdq_get_target_client(item);
-        let src_wl = winlink_of((*source).wl);
-        let src_s = (*source).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let dst_s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let wp = (*source).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-        let mut w = winlink_window(src_wl);
-        let old_w = w;
-        let old_idx = src_wl.idx;
+/// break-pane: moves the source pane into a new window of the target
+/// session, at the target index or (-a, -b) after or before the target
+/// window. -n names the window, -d leaves the current window as it is,
+/// -P prints the new pane with -F's format. 3.8's floating panes and
+/// their flags are not here yet (ENG-152).
+fn cmd_break_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    // A pane source without CANFAIL: the queue found one.
+    let (Some(source), Some(source_pane)) = (ctx.source_winlink(), ctx.source_pane()) else {
+        debug_assert!(false, "break-pane without a source pane");
+        return Ok(CmdFlow::Done);
+    };
+    let args = ctx.args();
+    ctx.pane_op(PaneOp::Break(BreakPane {
+        source_session: ctx.source_session(),
+        source,
+        source_pane: source_pane.id,
+        session: ctx.target_session().map(|s| s.id),
+        target: ctx.target_winlink(),
+        index: ctx.target_index(),
+        client: ctx.target_client().map(|c| c.id),
+        after: args.has('a'),
+        before: args.has('b'),
+        name: args.get('n').map(<[u8]>::to_vec),
+        detached: args.has('d'),
+        print: args.has('P').then(|| args.get('F').map(<[u8]>::to_vec)),
+    }));
+    Ok(CmdFlow::Done)
+}
 
-        let name: *mut u8;
-        let cp: *mut u8;
-        let mut idx = (*target).idx;
-        let mut template: *const u8;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::cmd_::context::{CmdEffect, PaneInfo};
+    use crate::{PaneId, WinlinkId};
 
-        let before = args_has(args, 'b');
-        if args_has(args, 'a') || before {
-            idx = if (*target).wl.is_some() {
-                winlink_shuffle_up(dst_s, (*target).wl, before)
-            } else {
-                winlink_shuffle_up(dst_s, (*dst_s).curw_id(), before)
-            };
-            if idx == -1 {
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
+    /// Runs break-pane from %1 in winlink 3 to index 5.
+    fn run(flags: &[(char, Option<&str>)]) -> BreakPane {
+        let a = args(flags, &[]);
+        let mut p = parts();
+        p.source_winlink = Some(WinlinkId(3));
+        p.source_pane = Some(PaneInfo {
+            id: PaneId(1),
+            exited: false,
+            input_off: false,
+            bracket_paste: false,
+            mode: None,
+            piped: false,
+        });
+        p.target_index = Some(5);
+        let mut c = ctx_with(&a, p, TestHost::default());
+        cmd_break_pane_exec(&mut c).unwrap();
+        match c.take_effects().as_slice() {
+            [CmdEffect::Pane(PaneOp::Break(op))] => op.clone(),
+            _ => panic!("not one break"),
         }
-        server_unzoom_window(w);
+    }
 
-        if window_count_panes(&*w) == 1 {
-            if let Err(cause) = server_link_window(
-                src_s,
-                src_wl,
-                dst_s,
-                idx,
-                false,
-                !args_has(args, 'd'),
-            ) {
-                cmdq_error!(item, "{}", cause);
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
-            if args_has(args, 'n') {
-                window_set_name(w, args_get(args, b'n'), false);
-                options_set_number((*w).options, "automatic-rename", 0);
-            }
-            server_unlink_window(src_s, src_wl.id);
-            let Some(new_wl) = winlink_find_by_window((*dst_s).sid(), WindowId((*w).id)) else {
-                return cmd_retval::CMD_RETURN_ERROR;
-            };
-            window_fire_pane_moved(wp, old_w, old_idx, w, new_wl.idx);
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-        if idx != -1 && winlink_find_by_index((*dst_s).sid(), idx).is_some() {
-            cmdq_error!(item, "index in use: {}", idx);
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
+    #[test]
+    fn flags() {
+        let plain = run(&[]);
+        assert_eq!(plain.source, WinlinkId(3));
+        assert_eq!(plain.source_pane, PaneId(1));
+        assert_eq!(plain.index, Some(5));
+        assert_eq!(plain.target, None);
+        assert!(!plain.after && !plain.before && !plain.detached);
+        assert_eq!((plain.name, plain.print), (None, None));
 
-        // 3.8 takes the pane out of the list first, and window_lost_pane
-        // then finds its neighbours through the links the removed pane
-        // keeps. Here it looks while the pane is still in the list,
-        // which finds the same panes. Looking after crashed the server
-        // when the pane was active and the window had no last pane.
-        crate::server_client::server_client_remove_pane((*wp).id);
-        window_lost_pane(w, wp);
-        (*w).panes.remove(PaneId((*wp).id));
-        layout_close_pane(wp);
-
-        let new_w = window_create((*w).sx, (*w).sy, (*w).xpixel, (*w).ypixel);
-        window_pane_set_window(wp, new_w);
-        w = new_w;
-
-        options_set_parent(&mut *(*wp).options, (*w).options);
-        (*wp).flags |= window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
-        (*w).panes.push_front(PaneId((*wp).id));
-        window_set_active_pane_field(w, wp);
-        (*w).latest = client_to_id(tc);
-
-        if !args_has(args, 'n') {
-            name = CString::new(default_window_name(w))
-                .unwrap()
-                .into_raw()
-                .cast();
-            window_set_name(w, name, false);
-            free_(name);
-        } else {
-            window_set_name(w, args_get(args, b'n'), false);
-            options_set_number((*w).options, "automatic-rename", 0);
-        }
-        window_set_fill_cells(w);
-
-        layout_init(w, wp);
-        (*wp).flags |= window_pane_flags::PANE_CHANGED;
-        colour_palette_from_option(Some(&mut (*wp).term.palette), (*wp).options);
-
-        if idx == -1 {
-            idx = -1 - options_get_number___::<i32>(&*(*dst_s).options, "base-index");
-        }
-        let wl = match session_attach(dst_s, w, idx) {
-            Ok(wl) => winlink_of(Some(wl)),
-            Err(cause) => {
-                cmdq_error!(item, "{}", cause);
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
-        };
-        events_fire_window("window-created", w);
-        window_fire_pane_moved(wp, old_w, old_idx, w, wl.idx);
-        if !args_has(args, 'd') {
-            session_select(dst_s, wl.idx);
-            cmd_find_from_session(current, dst_s, cmd_find_flags::empty());
-        }
-
-        server_redraw_session(src_s);
-        if src_s != dst_s {
-            server_redraw_session(dst_s);
-        }
-        server_status_session_group(src_s);
-        if src_s != dst_s {
-            server_status_session_group(dst_s);
-        }
-
-        if args_has(args, 'P') {
-            template = args_get(args, b'F');
-            if template.is_null() {
-                template = c!("#{session_name}:#{window_index}.#{pane_index}");
-            }
-            cp = format_single_bytes(item, template, tc, dst_s, Some(wl.id), wp);
-            cmdq_print_bytes(item, CStr::from_ptr(cp.cast()).to_bytes());
-            free_(cp);
-        }
-
-        cmd_retval::CMD_RETURN_NORMAL
+        let all = run(&[
+            ('a', None),
+            ('b', None),
+            ('d', None),
+            ('n', Some("w")),
+            ('P', None),
+            ('F', Some("#{pane_id}")),
+        ]);
+        assert!(all.after && all.before && all.detached);
+        assert_eq!(all.name.as_deref(), Some(&b"w"[..]));
+        assert_eq!(all.print, Some(Some(b"#{pane_id}".to_vec())));
+        // -F without -P prints nothing.
+        assert_eq!(run(&[('F', Some("x"))]).print, None);
+        assert_eq!(run(&[('P', None)]).print, Some(None));
     }
 }

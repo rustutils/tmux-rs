@@ -120,7 +120,7 @@ pub unsafe fn cmd_run_converted(
 unsafe fn cmd_with_ctx_result(place: &mut Place, f: impl FnOnce(&mut CmdCtx<'_>) -> CmdResult) -> CmdResult {
     unsafe {
         match cmd_with_ctx(place, f) {
-            (Ok(_), Err(error)) => Err(error.into()),
+            (Ok(_), Err(error)) => Err(error),
             (result, _) => result,
         }
     }
@@ -133,7 +133,10 @@ unsafe fn cmd_with_ctx_result(place: &mut Place, f: impl FnOnce(&mut CmdCtx<'_>)
 ///
 /// # Safety
 /// The item of `place`, if any, must be valid or gone.
-unsafe fn cmd_with_ctx<R>(place: &mut Place, f: impl FnOnce(&mut CmdCtx<'_>) -> R) -> (R, Result<(), String>) {
+unsafe fn cmd_with_ctx<R>(
+    place: &mut Place,
+    f: impl FnOnce(&mut CmdCtx<'_>) -> R,
+) -> (R, Result<(), Box<dyn std::error::Error>>) {
     unsafe {
         let item = if place.item.is_some() { waiter_item(place.item) } else { null_mut() };
         let empty = args {
@@ -220,6 +223,7 @@ unsafe fn cmd_ctx_parts(item: *mut cmdq_item) -> CmdCtxParts {
             target_winlink: (*target).wl,
             // The winlink may have gone while the item waited.
             target_window: (*target).wl.and_then(winlink_get).map(|wl| wl.window),
+            target_index: ((*target).idx != -1).then_some((*target).idx),
             target_session: (*target).s.and_then(|id| {
                 let s = session_from_id(id)?;
                 Some(SessionInfo {
@@ -258,6 +262,7 @@ unsafe fn cmd_detached_parts(client: Option<ClientId>) -> CmdCtxParts {
             target_pane: None,
             target_winlink: None,
             target_window: None,
+            target_index: None,
             target_session: None,
             source_session: None,
             source_pane: None,
@@ -876,11 +881,16 @@ impl CmdHost for ItemHost {
 /// something (pipe-pane's fork). The error is returned, the caller makes
 /// it the command's error (printed as `cmdq_error` does) unless the
 /// command already failed, and the effects after it still run, as they
-/// do after a command's own error.
+/// do after a command's own error. A [`QuietError`] fails the command
+/// without a message.
 ///
 /// # Safety
 /// `item` must be null or a valid queue item.
-unsafe fn cmd_apply_effects(item: *mut cmdq_item, place: &mut Place, effects: Vec<CmdEffect>) -> Result<(), String> {
+unsafe fn cmd_apply_effects(
+    item: *mut cmdq_item,
+    place: &mut Place,
+    effects: Vec<CmdEffect>,
+) -> Result<(), Box<dyn std::error::Error>> {
     unsafe {
         let mut failed = Ok(());
         for effect in effects {
@@ -1131,7 +1141,7 @@ unsafe fn cmd_apply_effects(item: *mut cmdq_item, place: &mut Place, effects: Ve
                         && let Err(error) = crate::pane_pipe::pane_pipe_open(wp, start)
                     {
                         debug_assert!(failed.is_ok(), "two effects failed");
-                        failed = Err(error);
+                        failed = Err(error.into());
                     }
                 }
                 CmdEffect::Pane(op) => {
@@ -1666,8 +1676,10 @@ pub unsafe fn cmd_prompt_answer(
         };
         let then = &mut (*wait).then;
         let (reply, failed) = cmd_with_ctx(&mut place, |ctx| then(ctx, answer));
-        if let Err(error) = failed {
-            cmd_report_error(place, &error);
+        if let Err(error) = failed
+            && !error.is::<QuietError>()
+        {
+            cmd_report_error(place, &error.to_string());
         }
         (*wait).place.after = place.after;
         match reply {

@@ -33,7 +33,6 @@
 21 src/cfg_.rs
 34 src/client_.rs
 4 src/cmd_/cmd_attach_session.rs
-2 src/cmd_/cmd_break_pane.rs
 8 src/cmd_/cmd_capture_pane.rs
 2 src/cmd_/cmd_choose_tree.rs
 2 src/cmd_/cmd_copy_mode.rs
@@ -94,7 +93,7 @@
 87 src/options_/mod.rs
 13 src/osdep.rs
 19 src/overlay.rs
-17 src/pane_ops.rs
+19 src/pane_ops.rs
 8 src/pane_pipe.rs
 26 src/pane_prompt.rs
 14 src/paste/mod.rs

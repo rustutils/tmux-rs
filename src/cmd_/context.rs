@@ -750,6 +750,7 @@ pub struct CmdCtx<'a> {
     target_pane: Option<PaneInfo>,
     target_winlink: Option<WinlinkId>,
     target_window: Option<WindowId>,
+    target_index: Option<i32>,
     target_session: Option<SessionInfo>,
     source_session: Option<SessionId>,
     source_pane: Option<PaneInfo>,
@@ -774,6 +775,9 @@ pub struct CmdCtxParts {
     pub target_winlink: Option<WinlinkId>,
     /// The window of that winlink.
     pub target_window: Option<WindowId>,
+    /// The window index the target names, which may have no winlink
+    /// (`CMD_FIND_WINDOW_INDEX`), None for -1.
+    pub target_index: Option<i32>,
     /// The session of the command's target.
     pub target_session: Option<SessionInfo>,
     /// The session of the command's source (-s), for commands that
@@ -808,6 +812,7 @@ impl<'a> CmdCtx<'a> {
             target_pane: parts.target_pane,
             target_winlink: parts.target_winlink,
             target_window: parts.target_window,
+            target_index: parts.target_index,
             target_session: parts.target_session,
             source_session: parts.source_session,
             source_pane: parts.source_pane,
@@ -966,6 +971,12 @@ impl<'a> CmdCtx<'a> {
     /// The window of the command's target winlink, if it has one.
     pub fn target_window(&self) -> Option<WindowId> {
         self.target_window
+    }
+
+    /// The window index the command's target names, which may have no
+    /// winlink yet (a target with `CMD_FIND_WINDOW_INDEX`).
+    pub fn target_index(&self) -> Option<i32> {
+        self.target_index
     }
 
     /// The option trees (see [`options_access`](super::options_access)).
@@ -1673,6 +1684,7 @@ pub(crate) mod testing {
             target_pane: None,
             target_winlink: None,
             target_window: None,
+            target_index: None,
             target_session: None,
             source_session: None,
             source_pane: None,
