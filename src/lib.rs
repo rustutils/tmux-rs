@@ -91,6 +91,7 @@ cfg_pub_mods! {
     mod options_;
     mod options_table;
     mod osdep;
+    mod pane_ops;
     mod pane_pipe;
     mod pane_prompt;
     mod pane_terminal;

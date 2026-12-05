@@ -279,6 +279,9 @@ pub enum CmdEffect {
     /// Close a pane's pipe and start a new one if `start` says
     /// (pipe-pane). This effect may fail (see [`CmdEffect`]).
     PipePane { pane: PaneId, start: Option<PipeStart> },
+    /// Change panes as a pane command decided (`src/pane_ops.rs`).
+    /// This effect may fail (see [`CmdEffect`]).
+    Pane(super::pane_op::PaneOp),
 }
 
 /// The pipe pipe-pane starts: `sh -c` with the command, given the pane's
@@ -1159,6 +1162,11 @@ impl<'a> CmdCtx<'a> {
     /// Close `pane`'s pipe and start `start` once the command returns.
     pub fn pipe_pane(&mut self, pane: PaneId, start: Option<PipeStart>) {
         self.effects.push(CmdEffect::PipePane { pane, start });
+    }
+
+    /// Make the change `op` to panes once the command returns.
+    pub fn pane_op(&mut self, op: super::pane_op::PaneOp) {
+        self.effects.push(CmdEffect::Pane(op));
     }
 
     /// Make `change` to `client` once the command returns.

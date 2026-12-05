@@ -42,7 +42,6 @@
 60 src/cmd_/cmd_find.rs
 2 src/cmd_/cmd_find_window.rs
 2 src/cmd_/cmd_join_pane.rs
-2 src/cmd_/cmd_kill_pane.rs
 2 src/cmd_/cmd_kill_session.rs
 2 src/cmd_/cmd_kill_window.rs
 2 src/cmd_/cmd_move_window.rs
@@ -101,6 +100,7 @@
 87 src/options_/mod.rs
 13 src/osdep.rs
 19 src/overlay.rs
+2 src/pane_ops.rs
 8 src/pane_pipe.rs
 26 src/pane_prompt.rs
 14 src/paste/mod.rs

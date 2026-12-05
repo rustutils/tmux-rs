@@ -11,8 +11,14 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+//! kill-pane, converted to run in a [`CmdCtx`]. The panes are killed by
+//! `src/pane_ops.rs`.
 
-use crate::*;
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::pane_op::PaneOp;
+use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_KILL_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "kill-pane",
@@ -24,34 +30,68 @@ pub static CMD_KILL_PANE_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Old(cmd_kill_pane_exec),
+    exec: CmdExec::Ctx(cmd_kill_pane_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
-unsafe fn cmd_kill_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let target = cmdq_get_target(item);
-        let wl = (*target).wl;
-        let wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
+/// kill-pane: kills the target pane (and its window when it was the
+/// last), or with -a every other pane of the target's window. 3.8's -f
+/// (a filter for -a) is not here yet (ENG-170).
+fn cmd_kill_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    // A pane target without CANFAIL: the queue found one, in a window.
+    let (Some(pane), Some(window)) = (ctx.target_pane(), ctx.target_window()) else {
+        debug_assert!(false, "kill-pane without a target pane");
+        return Ok(CmdFlow::Done);
+    };
+    if ctx.args().has('a') {
+        ctx.pane_op(PaneOp::KillOthers { window, keep: pane.id });
+    } else {
+        ctx.pane_op(PaneOp::Kill(pane.id));
+    }
+    Ok(CmdFlow::Done)
+}
 
-        if args_has(args, 'a') {
-            server_unzoom_window(winlink_window(wl));
-            // Collect first: window_remove_pane removes from the list.
-            let panes: Vec<*mut window_pane> = window_panes(winlink_window(wl)).collect();
-            for loopwp in panes {
-                if loopwp == wp {
-                    continue;
-                }
-                crate::server_client::server_client_remove_pane((*loopwp).id);
-                layout_close_pane(loopwp);
-                window_remove_pane(winlink_window(wl), loopwp);
-            }
-            server_redraw_window(winlink_window(wl));
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::cmd_::context::{CmdEffect, PaneInfo};
+    use crate::{PaneId, WindowId};
 
-        server_kill_pane(wp);
-        cmd_retval::CMD_RETURN_NORMAL
+    /// Runs kill-pane on pane %4 of window @2 and returns its pane
+    /// changes (it records nothing else).
+    fn run(flags: &[(char, Option<&str>)]) -> Vec<PaneOp> {
+        let a = args(flags, &[]);
+        let mut p = parts();
+        p.target_pane = Some(PaneInfo {
+            id: PaneId(4),
+            exited: false,
+            input_off: false,
+            bracket_paste: false,
+            mode: None,
+            piped: false,
+        });
+        p.target_window = Some(WindowId(2));
+        let mut c = ctx_with(&a, p, TestHost::default());
+        cmd_kill_pane_exec(&mut c).unwrap();
+        c.take_effects()
+            .into_iter()
+            .map(|e| match e {
+                CmdEffect::Pane(op) => op,
+                _ => panic!("kill-pane recorded another effect"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn kills_the_target_or_the_others() {
+        assert_eq!(run(&[]), [PaneOp::Kill(PaneId(4))]);
+        assert_eq!(
+            run(&[('a', None)]),
+            [PaneOp::KillOthers {
+                window: WindowId(2),
+                keep: PaneId(4)
+            }]
+        );
     }
 }

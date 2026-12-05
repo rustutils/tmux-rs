@@ -82,6 +82,7 @@ pub mod cmd_unbind_key;
 pub mod cmd_wait_for;
 pub mod context;
 pub mod options_access;
+pub mod pane_op;
 pub mod run;
 pub mod wait;
 
