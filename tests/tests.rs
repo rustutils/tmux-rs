@@ -31,6 +31,7 @@ mod output_path;
 mod overlays;
 mod pane;
 mod parity;
+mod pipe_pane;
 mod prompt;
 mod prompt_draw;
 mod pty_client;
