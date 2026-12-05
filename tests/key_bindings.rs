@@ -644,11 +644,20 @@ fn read_only_steps(bin: &std::path::Path) -> Vec<String> {
 }
 
 /// A read-only client may enter copy mode and move in it, but not
-/// select or copy, and send-keys to it runs only copy mode commands.
+/// select or copy.
+///
+/// The send-keys of keys to it from the command line differs: 3.8
+/// refuses it because the target client is read-only, this build checks
+/// the client that ran the command (upstream 90ac7184, after 3.8,
+/// `tests/read_only.rs`).
 #[test]
 fn read_only_copy_mode_like_3_8() {
-    let want = read_only_steps(&harness::reference_bin());
-    let got = read_only_steps(&harness::server_bin());
+    let mut want = read_only_steps(&harness::reference_bin());
+    let mut got = read_only_steps(&harness::server_bin());
+    assert_eq!(want[4], "false client is read-only", "{want:?}");
+    assert_eq!(got[4], "true ", "{got:?}");
+    want.remove(4);
+    got.remove(4);
     assert_eq!(got, want);
     assert_eq!(want[2], "mode=1 y=19 sel=0", "{want:?}");
 }

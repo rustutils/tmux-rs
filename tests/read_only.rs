@@ -169,3 +169,65 @@ fn read_only_client_cannot_switch_another_client() {
         session.stdout_str()
     );
 }
+
+/// A server with a read-only client attached on a PTY and the client's
+/// name. The window's pane runs cat.
+fn server_with_read_only_client() -> (TmuxTestHarness, PtyClient, String) {
+    let mut h = TmuxTestHarness::with_bin(harness::cargo_bin());
+    h.new_session()
+        .args(["-x", "80", "-y", "24", "cat"])
+        .run()
+        .assert_success();
+    let (client, _) =
+        PtyClient::spawn_bin(&h, &harness::cargo_bin(), &["attach", "-r"], 80, 24, &[]);
+    h.wait_for("#{session_attached}", |v| v == "1", Duration::from_secs(5));
+    let name = h
+        .cmd()
+        .args(["list-clients", "-F", "#{client_name}"])
+        .run()
+        .stdout_str()
+        .trim()
+        .to_string();
+    (h, client, name)
+}
+
+#[test]
+fn send_keys_from_a_writable_client_ignores_a_read_only_default_client() {
+    // upstream 90ac7184: the client that ran the command is checked, not
+    // the read-only client it would pick as its target.
+    let (h, _client, _) = server_with_read_only_client();
+    h.cmd()
+        .args(["send-keys", "-t", ":0.0", "abc"])
+        .run()
+        .assert_success();
+    h.wait_for("#{cursor_x}", |v| v == "3", Duration::from_secs(5));
+}
+
+#[test]
+fn send_keys_k_to_a_read_only_client_is_refused() {
+    let (h, _client, name) = server_with_read_only_client();
+    let out = h.cmd().args(["send-keys", "-K", "-c", &name, "a"]).run();
+    assert!(!out.success());
+    assert!(
+        out.stderr_str().contains("client is read-only"),
+        "{}",
+        out.stderr_str()
+    );
+}
+
+#[test]
+fn read_only_client_sends_copy_mode_commands_only_to_itself() {
+    let (h, _client, name) = server_with_read_only_client();
+    h.cmd()
+        .args(["copy-mode", "-t", ":0.0"])
+        .run()
+        .assert_success();
+    let out = read_only_control(
+        &h,
+        &format!(
+            "send-keys -X -c {name} -t :0.0 cursor-up\nsend-keys -t :0.0 x\nsend-keys -X -t :0.0 cursor-up\n"
+        ),
+    );
+    assert_eq!(out.matches("client is read-only").count(), 2, "{out}");
+    assert_eq!(out.matches("%error").count(), 2, "{out}");
+}

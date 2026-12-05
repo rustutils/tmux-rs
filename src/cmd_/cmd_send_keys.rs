@@ -164,9 +164,28 @@ pub unsafe fn cmd_send_keys_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
         let mut np: u32 = 1;
         let count = args_count(args);
 
-        // A read-only client may only run copy mode commands, which
-        // check for themselves which are allowed.
-        if !tc.is_null() && (*tc).flags.intersects(client_flag::READONLY) && !args_has(args, 'X') {
+        // The client that ran the command is checked, not the client it
+        // targets (upstream 90ac7184, after 3.8). A read-only client may
+        // only send mode commands (-X), which check for themselves which
+        // are allowed, and only to itself. Commands in the global queue
+        // (hooks, the configuration) are not the client's.
+        let c = cmdq_get_client(item);
+        let xflag = args_has(args, 'X');
+        if !c.is_null()
+            && (*c).flags.intersects(client_flag::READONLY)
+            && cmdq_running(null_mut()) != item
+            && (c != tc || !xflag)
+        {
+            cmdq_error!(item, "client is read-only");
+            return cmd_retval::CMD_RETURN_ERROR;
+        }
+        // Keys sent to a read-only client as if typed there (-K).
+        if !xflag
+            && !args_has(args, 'M')
+            && args_has(args, 'K')
+            && !tc.is_null()
+            && (*tc).flags.intersects(client_flag::READONLY)
+        {
             cmdq_error!(item, "client is read-only");
             return cmd_retval::CMD_RETURN_ERROR;
         }
