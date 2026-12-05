@@ -604,7 +604,14 @@ unsafe fn control_read_fire(cid: ClientId) {
 
             let state =
                 cmdq_new_state(null_mut(), null_mut(), cmdq_state_flags::CMDQ_STATE_CONTROL);
-            let status = cmd_parse_and_append(cstr_to_str(line), None, c, Some(&state), &raw mut error);
+            let status = cmd_parse_and_append(
+                // A control client may send bytes that are not UTF-8.
+                CStr::from_ptr(line.cast()).to_bytes(),
+                None,
+                c,
+                Some(&state),
+                &raw mut error,
+            );
             if status == cmd_parse_status::CMD_PARSE_ERROR {
                 cmdq_append(c, cmdq_get_callback!(control_error, error));
             }

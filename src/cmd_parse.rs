@@ -525,8 +525,10 @@ pub unsafe fn cmd_parse_from_string(s: &(impl AsRef<[u8]> + ?Sized), pi: Option<
     }
 }
 
+/// Parses `s` (bytes, which need not be UTF-8) and appends the commands
+/// to the queue of `c`.
 pub unsafe fn cmd_parse_and_append(
-    s: &str,
+    s: &(impl AsRef<[u8]> + ?Sized),
     pi: Option<&cmd_parse_input>,
     c: *mut client,
     state: Option<&CmdqState>,

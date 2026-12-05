@@ -461,3 +461,64 @@ fn copy_cursor_hyperlink_like_3_8() {
     // as text and format_grid_hyperlink never sees it.
     assert_eq!(out.asked[0], b"http://x\\377y\n");
 }
+
+// Commands.
+
+#[test]
+fn command_name_like_3_8() {
+    // 3.8 prints the name with its byte, this build with U+FFFD
+    // (ENG-379), so the outcomes are compared as text.
+    let config = "\"x\\377y\"\ndisplay\\377\n";
+    let text =
+        |o: Outcome| String::from_utf8_lossy(&[o.sourced.0, o.sourced.1].concat()).into_owned();
+    let want = text(outcome(reference_bin(), "cmd-name", config, &[]));
+    let got = text(outcome(cargo_bin(), "cmd-name", config, &[]));
+    assert_eq!(got, want);
+    assert!(got.contains("unknown command: x\u{fffd}y"), "{got}");
+}
+
+/// What a control client that sends `input` prints, and whether its
+/// server still runs after.
+fn control_outcome(bin: PathBuf, input: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut h = TmuxTestHarness::with_bin(&bin);
+    h.new_session().args(["sleep 1000"]).run().assert_success();
+    let mut child = Command::new(&bin)
+        .args(["-S", h.socket_path(), "-f/dev/null", "-C", "attach"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn");
+    let mut stdin = child.stdin.take().expect("stdin");
+    stdin.write_all(input).expect("write");
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    drop(stdin);
+    let out = child.wait_with_output().expect("wait");
+    let alive = h.cmd().args(["list-sessions"]).run();
+    assert!(alive.success(), "the server of {} is gone", bin.display());
+    // Only the replies, without times and numbers.
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|l| !l.starts_with('%') || l.starts_with("%error"))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .into_bytes()
+}
+
+#[test]
+fn control_command_like_3_8() {
+    let input = b"display -p \"a\xffb\"\ndisplay -p after\n";
+    // 3.8's parser splits the line at the byte and the command fails,
+    // this build runs it (ENG-390). What counts here is that the server
+    // lives and the next command runs.
+    for bin in [reference_bin(), cargo_bin()] {
+        let out = control_outcome(bin, input);
+        assert!(
+            String::from_utf8_lossy(&out).ends_with("after"),
+            "{}",
+            String::from_utf8_lossy(&out)
+        );
+    }
+}

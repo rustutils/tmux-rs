@@ -526,7 +526,9 @@ pub unsafe fn cmd_parse(
             return Err("no command".to_string());
         }
         let args_value::String { string } = &values[0] else { unreachable!() };
-        let entry = cmd_find(cstr_to_str(string.as_ptr().cast()))?;
+        // The name may hold bytes that are not UTF-8, which match no
+        // command and are shown as U+FFFD in the error, as in 3.8.
+        let entry = cmd_find(&cstr_to_string_lossy(string.as_ptr().cast()))?;
 
         let args = match args_parse(&entry.args, values) {
             Ok(args) => args,
