@@ -18,7 +18,7 @@
 use std::ffi::CString;
 
 use crate::cmd_::context::QuietError;
-use crate::cmd_::window_op::{LinkWindow, Step, WindowOp};
+use crate::cmd_::window_op::{Edge, Fit, LinkWindow, ResizeWindow, Step, WindowOp};
 use crate::options_::*;
 use crate::pane_ops::{spawn_context_for, spawn_context_free, spawn_cwd};
 use crate::*;
@@ -107,6 +107,7 @@ pub unsafe fn window_op_apply(item: *mut cmdq_item, op: WindowOp) -> Result<(), 
                 recalculate_sizes();
             }
             WindowOp::Link(link) => link_window(link)?,
+            WindowOp::Resize(resize) => resize_window(resize),
             WindowOp::Renumber(session) => {
                 if let Some(s) = session_from_id(session) {
                     session_renumber_windows(s);
@@ -285,5 +286,56 @@ unsafe fn link_window(link: LinkWindow) -> Result<(), Box<dyn std::error::Error>
 
         recalculate_sizes();
         Ok(())
+    }
+}
+
+/// resize-window as C does it, once the arguments are read.
+unsafe fn resize_window(resize: ResizeWindow) {
+    unsafe {
+        let (Some(s), Some(w)) = (session_from_id(resize.session), window_from_id(resize.window)) else {
+            return;
+        };
+        let mut sx = resize.width.unwrap_or((*w).sx);
+        let mut sy = resize.height.unwrap_or((*w).sy);
+        let mut xpixel = 0u32;
+        let mut ypixel = 0u32;
+
+        match resize.edge {
+            Some(Edge::Left(adjust)) => {
+                if sx >= adjust {
+                    sx -= adjust;
+                }
+            }
+            Some(Edge::Right(adjust)) => sx += adjust,
+            Some(Edge::Up(adjust)) => {
+                if sy >= adjust {
+                    sy -= adjust;
+                }
+            }
+            Some(Edge::Down(adjust)) => sy += adjust,
+            None => (),
+        }
+
+        if let Some(fit) = resize.fit {
+            let size = match fit {
+                Fit::Largest => window_size_option::WINDOW_SIZE_LARGEST,
+                Fit::Smallest => window_size_option::WINDOW_SIZE_SMALLEST,
+            };
+            default_window_size(
+                null_mut(),
+                s,
+                w,
+                &raw mut sx,
+                &raw mut sy,
+                &raw mut xpixel,
+                &raw mut ypixel,
+                Some(size),
+            );
+        }
+
+        options_set_number((*w).options, "window-size", window_size_option::WINDOW_SIZE_MANUAL as i64);
+        (*w).manual_sx = sx;
+        (*w).manual_sy = sy;
+        recalculate_size(w, 1);
     }
 }

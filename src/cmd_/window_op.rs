@@ -62,6 +62,37 @@ pub struct LinkWindow {
     pub renumber_source: bool,
 }
 
+/// Which way resize-window moves an edge (-L, -R, -U, -D), and by how
+/// much.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    Left(u32),
+    Right(u32),
+    Up(u32),
+    Down(u32),
+}
+
+/// What resize-window sizes a window to after the edge: the size of the
+/// largest (-A) or smallest (-a) client that shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fit {
+    Largest,
+    Smallest,
+}
+
+/// resize-window: the window's size now, or `width` and `height` where
+/// given, an edge moved, then fitted to clients. The result is the
+/// window's manual size, and window-size becomes manual.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResizeWindow {
+    pub session: SessionId,
+    pub window: WindowId,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub edge: Option<Edge>,
+    pub fit: Option<Fit>,
+}
+
 /// A change to windows that a window command makes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WindowOp {
@@ -122,6 +153,8 @@ pub enum WindowOp {
     /// Number a session's windows from base-index without gaps
     /// (move-window -r).
     Renumber(SessionId),
+    /// resize-window.
+    Resize(ResizeWindow),
 }
 
 /// Helpers for the commands' unit tests.

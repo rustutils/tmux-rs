@@ -11,8 +11,18 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::*;
-use crate::options_::options_set_number;
+//! resize-window, converted to run in a [`CmdCtx`]. The window is
+//! resized by `src/window_ops.rs`.
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::window_op::{Edge, Fit, ResizeWindow, WindowOp};
+use crate::compat::strtonum_;
+use crate::{
+    CmdExec, WINDOW_MAXIMUM, WINDOW_MINIMUM, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type,
+    cmd_flag,
+};
 
 pub static CMD_RESIZE_WINDOW_ENTRY: cmd_entry = cmd_entry {
     name: "resize-window",
@@ -21,108 +31,147 @@ pub static CMD_RESIZE_WINDOW_ENTRY: cmd_entry = cmd_entry {
     args: args_parse::new("aADLRt:Ux:y:", 0, 1, None),
     usage: "[-aADLRU] [-x width] [-y height] [-t target-window] [adjustment]",
 
-    target: cmd_entry_flag::new(
-        b't',
-        cmd_find_type::CMD_FIND_WINDOW,
-        cmd_find_flags::empty(),
-    ),
+    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Old(cmd_resize_window_exec),
+    exec: CmdExec::Ctx(cmd_resize_window_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
-unsafe fn cmd_resize_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let target = cmdq_get_target(item);
-        let wl = (*target).wl;
-        let w = winlink_window(wl);
-        let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let mut xpixel = 0u32;
-        let mut ypixel = 0u32;
+/// resize-window's errors, with C's messages (strtonum's reason after
+/// what was wrong).
+#[derive(Debug, thiserror::Error)]
+enum ResizeWindowError {
+    #[error("adjustment {0}")]
+    Adjustment(&'static str),
+    #[error("width {0}")]
+    Width(&'static str),
+    #[error("height {0}")]
+    Height(&'static str),
+}
 
-        let adjust = if args_count(args) == 0 {
-            1
-        } else {
-            match strtonum(args_string(args, 0), 1, i32::MAX) {
-                Ok(n) => n as u32,
-                Err(errstr) => {
-                    cmdq_error!(item, "adjustment {}", _s(errstr.as_ptr()));
-                    return cmd_retval::CMD_RETURN_ERROR;
-                }
-            }
-        };
+/// `text` as a number from `min` to `max`, or strtonum's reason.
+fn number(text: &[u8], min: u32, max: u32) -> Result<u32, &'static str> {
+    let text = std::str::from_utf8(text).map_err(|_| "invalid")?;
+    strtonum_(text, i64::from(min), i64::from(max))
+        .map(|n| u32::try_from(n).expect("in range"))
+        .map_err(|e| e.to_str().expect("strtonum's reasons are ASCII"))
+}
 
-        let mut sx = (*w).sx;
-        let mut sy = (*w).sy;
+/// resize-window: sets the target window's manual size (-x, -y, an edge
+/// moved by the adjustment, or the size of the largest or smallest
+/// client with -A or -a) and turns window-size to manual.
+fn cmd_resize_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    // A window target without CANFAIL: the queue found one.
+    let (Some(session), Some(window)) = (ctx.target_session().map(|s| s.id), ctx.target_window()) else {
+        debug_assert!(false, "resize-window without a target window");
+        return Ok(CmdFlow::Done);
+    };
+    let args = ctx.args();
+    let adjust = match args.string(0) {
+        None => 1,
+        Some(text) => number(text, 1, i32::MAX as u32).map_err(ResizeWindowError::Adjustment)?,
+    };
+    let width = args
+        .get('x')
+        .map(|text| number(text, WINDOW_MINIMUM, WINDOW_MAXIMUM))
+        .transpose()
+        .map_err(ResizeWindowError::Width)?;
+    let height = args
+        .get('y')
+        .map(|text| number(text, WINDOW_MINIMUM, WINDOW_MAXIMUM))
+        .transpose()
+        .map_err(ResizeWindowError::Height)?;
+    let edge = if args.has('L') {
+        Some(Edge::Left(adjust))
+    } else if args.has('R') {
+        Some(Edge::Right(adjust))
+    } else if args.has('U') {
+        Some(Edge::Up(adjust))
+    } else if args.has('D') {
+        Some(Edge::Down(adjust))
+    } else {
+        None
+    };
+    let fit = if args.has('A') {
+        Some(Fit::Largest)
+    } else if args.has('a') {
+        Some(Fit::Smallest)
+    } else {
+        None
+    };
+    ctx.window_op(WindowOp::Resize(ResizeWindow {
+        session,
+        window,
+        width,
+        height,
+        edge,
+        fit,
+    }));
+    Ok(CmdFlow::Done)
+}
 
-        if args_has(args, 'x') {
-            sx = match args_strtonum(args, b'x', WINDOW_MINIMUM as _, WINDOW_MAXIMUM as _) {
-                Ok(v) => v as u32,
-                Err(cause) => {
-                    cmdq_error!(item, "width {}", cause);
-                    return cmd_retval::CMD_RETURN_ERROR;
-                }
-            };
-        }
-        if args_has(args, 'y') {
-            sy = match args_strtonum(args, b'y', WINDOW_MINIMUM as _, WINDOW_MAXIMUM as _) {
-                Ok(v) => v as u32,
-                Err(cause) => {
-                    cmdq_error!(item, "height {}", cause);
-                    return cmd_retval::CMD_RETURN_ERROR;
-                }
-            };
-        }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::SessionInfo;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::cmd_::window_op::testing::window_ops;
+    use crate::{Environ, SessionId, WindowId};
 
-        if args_has(args, 'L') {
-            if sx >= adjust {
-                sx -= adjust;
-            }
-        } else if args_has(args, 'R') {
-            sx += adjust;
-        } else if args_has(args, 'U') {
-            if sy >= adjust {
-                sy -= adjust;
-            }
-        } else if args_has(args, 'D') {
-            sy += adjust;
-        }
+    /// Runs resize-window on window @2 of session $1.
+    fn run(flags: &[(char, Option<&str>)], values: &[&str]) -> Result<Vec<WindowOp>, String> {
+        let a = args(flags, values);
+        let mut p = parts();
+        p.target_session = Some(SessionInfo {
+            id: SessionId(1),
+            environ: std::rc::Rc::new(Environ::new()),
+        });
+        p.target_window = Some(WindowId(2));
+        let mut c = ctx_with(&a, p, TestHost::default());
+        cmd_resize_window_exec(&mut c).map_err(|e| e.to_string())?;
+        Ok(window_ops(&mut c))
+    }
 
-        if args_has(args, 'A') {
-            default_window_size(
-                null_mut(),
-                s,
-                w,
-                &raw mut sx,
-                &raw mut sy,
-                &raw mut xpixel,
-                &raw mut ypixel,
-                Some(window_size_option::WINDOW_SIZE_LARGEST),
-            );
-        } else if args_has(args, 'a') {
-            default_window_size(
-                null_mut(),
-                s,
-                w,
-                &raw mut sx,
-                &raw mut sy,
-                &raw mut xpixel,
-                &raw mut ypixel,
-                Some(window_size_option::WINDOW_SIZE_SMALLEST),
-            );
-        }
+    fn resize(width: Option<u32>, height: Option<u32>, edge: Option<Edge>, fit: Option<Fit>) -> Vec<WindowOp> {
+        vec![WindowOp::Resize(ResizeWindow {
+            session: SessionId(1),
+            window: WindowId(2),
+            width,
+            height,
+            edge,
+            fit,
+        })]
+    }
 
-        options_set_number(
-            (*w).options,
-            "window-size",
-            window_size_option::WINDOW_SIZE_MANUAL as i64,
+    #[test]
+    fn reads_sizes_edges_and_fits() {
+        assert_eq!(run(&[], &[]), Ok(resize(None, None, None, None)));
+        assert_eq!(
+            run(&[('x', Some("60")), ('y', Some("20"))], &[]),
+            Ok(resize(Some(60), Some(20), None, None))
         );
-        (*w).manual_sx = sx;
-        (*w).manual_sy = sy;
-        recalculate_size(w, 1);
+        assert_eq!(run(&[('L', None)], &[]), Ok(resize(None, None, Some(Edge::Left(1)), None)));
+        assert_eq!(
+            run(&[('R', None), ('L', None)], &["5"]),
+            Ok(resize(None, None, Some(Edge::Left(5)), None))
+        );
+        assert_eq!(run(&[('D', None)], &["3"]), Ok(resize(None, None, Some(Edge::Down(3)), None)));
+        assert_eq!(
+            run(&[('a', None), ('A', None)], &[]),
+            Ok(resize(None, None, None, Some(Fit::Largest)))
+        );
+    }
 
-        cmd_retval::CMD_RETURN_NORMAL
+    #[test]
+    fn gives_c_errors() {
+        assert_eq!(run(&[], &["0"]), Err("adjustment too small".to_string()));
+        assert_eq!(run(&[], &["x"]), Err("adjustment invalid".to_string()));
+        assert_eq!(run(&[('x', Some("0"))], &[]), Err("width too small".to_string()));
+        assert_eq!(run(&[('y', Some("100000"))], &[]), Err("height too large".to_string()));
+        assert_eq!(
+            run(&[('x', Some("x")), ('y', Some("x"))], &["x"]),
+            Err("adjustment invalid".to_string())
+        );
     }
 }
