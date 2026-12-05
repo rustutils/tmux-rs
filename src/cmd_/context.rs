@@ -274,6 +274,62 @@ pub enum CmdEffect {
     MouseKey { client: Option<ClientId> },
     /// Reset a pane's terminal and palette (send-keys -R).
     ResetPane(PaneId),
+    /// Change what a client shows or knows (refresh-client).
+    Refresh { client: ClientId, change: ClientRefresh },
+}
+
+/// A change refresh-client makes to its target client.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClientRefresh {
+    /// Stop panning, show the window where it fits (-c).
+    PanClear,
+    /// Pan the client's view of its window by a number of cells, starting
+    /// from where it shows now if it was not panning this window.
+    Pan(PanDirection, u32),
+    /// Ask the terminal for its clipboard (-l).
+    QueryClipboard,
+    /// Set the client's flags (-f and -F), a list as
+    /// `server_client_set_flags` takes it.
+    SetFlags(Vec<u8>),
+    /// A control client's terminal colour for a pane (-r): the
+    /// foreground with `fg`, else the background.
+    PaneColour { pane: PaneId, fg: bool, colour: i32 },
+    /// Turn a pane's output to a control client on or off, or pause or
+    /// continue it (-A).
+    PaneOutput { pane: PaneId, state: PaneOutputState },
+    /// Add a control client's subscription (-B name:what:format).
+    Subscribe {
+        name: String,
+        target: crate::monitor::MonitorTarget,
+        format: String,
+    },
+    /// Remove a control client's subscription (-B name).
+    Unsubscribe(String),
+    /// Set the size a control client has for one window, or take it away
+    /// (None, only if the client had one) (-C @window:size).
+    WindowSize { window: u32, size: Option<(u32, u32)> },
+    /// Set a control client's size (-C size).
+    Size(u32, u32),
+    /// Redraw the client, or only its status line.
+    Redraw { status_only: bool },
+}
+
+/// Which way refresh-client pans (-L, -R, -U, -D).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanDirection {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// What refresh-client -A does with a pane's output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaneOutputState {
+    On,
+    Off,
+    Continue,
+    Pause,
 }
 
 /// A key send-keys sends, as C's inject functions see it.
@@ -613,6 +669,20 @@ impl<'a> CmdArgs<'a> {
             args_value::String { string } => Some(string.to_bytes()),
             _ => None,
         }
+    }
+
+    /// Every value given with `flag`, in order (`args_flag_values`).
+    pub fn values(self, flag: char) -> impl Iterator<Item = &'a [u8]> {
+        debug_assert!(flag.is_ascii());
+        self.args
+            .tree
+            .get(&(flag as u8))
+            .into_iter()
+            .flat_map(|entry| entry.values.iter())
+            .filter_map(|value| match value {
+                args_value::String { string } => Some(string.to_bytes()),
+                _ => None,
+            })
     }
 
     /// The number of arguments after the flags.
@@ -1069,6 +1139,11 @@ impl<'a> CmdCtx<'a> {
     /// Send the command's mouse event to the pane under it.
     pub fn mouse_key(&mut self, client: Option<ClientId>) {
         self.effects.push(CmdEffect::MouseKey { client });
+    }
+
+    /// Make `change` to `client` once the command returns.
+    pub fn refresh(&mut self, client: ClientId, change: ClientRefresh) {
+        self.effects.push(CmdEffect::Refresh { client, change });
     }
 
     /// Reset `pane`'s terminal and palette.

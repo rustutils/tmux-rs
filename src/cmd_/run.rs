@@ -29,7 +29,7 @@ use std::os::unix::ffi::OsStrExt;
 use crate::arguments::CommandsState;
 use crate::format_env::format_engine_expand;
 use crate::key_bytes::KeyBytes;
-use crate::cmd_::context::{FormatEntities, LockTarget, PaneMode, SentKey, 
+use crate::cmd_::context::{ClientRefresh, FormatEntities, LockTarget, PaneOutputState, PaneMode, SentKey, 
     AclChange, ClientInfo, CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdFlow, CmdHost,
     CmdResult, EnvironChange, FileError, FileThen, FormatScope, FormatValue,
     GlobFailed, ListedBinding, PaneInfo, QuietError, SessionInfo,
@@ -1106,6 +1106,11 @@ unsafe fn cmd_apply_effects(item: *mut cmdq_item, place: &mut Place, effects: Ve
                             | window_pane_flags::PANE_REDRAW;
                     }
                 }
+                CmdEffect::Refresh { client, change } => {
+                    if let Some(tc) = client_from_id(client) {
+                        cmd_refresh_client_apply(tc, change);
+                    }
+                }
                 CmdEffect::KillServer => {
                     // As C: the server's own SIGTERM handler shuts it down.
                     libc::kill(std::process::id() as libc::pid_t, libc::SIGTERM);
@@ -1752,5 +1757,108 @@ unsafe fn cmd_send_keys_inject_key(
             after = key_bindings_dispatch(&bd, after, tc, null_mut(), target);
         }
         after
+    }
+}
+
+/// refresh-client's effect: makes `change` to `tc`.
+///
+/// # Safety
+/// `tc` must be a valid client.
+unsafe fn cmd_refresh_client_apply(tc: *mut client, change: ClientRefresh) {
+    unsafe {
+        let pane = |id: PaneId| window_pane_find_by_id(id.0);
+        match change {
+            ClientRefresh::PanClear => {
+                (*tc).pan_window = None;
+                tty_update_client_offset(tc);
+                server_redraw_client(tc);
+            }
+            ClientRefresh::Pan(direction, adjust) => {
+                let s = client_get_session(tc);
+                if !s.is_null() {
+                    let tty = &raw mut (*tc).tty;
+                    let w = winlink_window((*s).curw_id());
+                    if (*tc).pan_window != Some(WindowId((*w).id)) {
+                        (*tc).pan_window = Some(WindowId((*w).id));
+                        (*tc).pan_ox = (*tty).oox;
+                        (*tc).pan_oy = (*tty).ooy;
+                    }
+                    ((*tc).pan_ox, (*tc).pan_oy) = crate::cmd_::cmd_refresh_client::pan_offset(
+                        direction,
+                        adjust,
+                        ((*tc).pan_ox, (*tc).pan_oy),
+                        ((*w).sx, (*w).sy),
+                        ((*tty).osx, (*tty).osy),
+                    );
+                }
+                tty_update_client_offset(tc);
+                server_redraw_client(tc);
+            }
+            ClientRefresh::QueryClipboard => tty_clipboard_query(&raw mut (*tc).tty),
+            ClientRefresh::SetFlags(flags) => {
+                if let Ok(flags) = CString::new(flags) {
+                    server_client_set_flags(tc, flags.as_ptr().cast());
+                }
+            }
+            ClientRefresh::PaneColour { pane: id, fg, colour } => {
+                let wp = pane(id);
+                if wp.is_null() {
+                    return;
+                }
+                if fg {
+                    (*wp).control_fg = colour;
+                } else {
+                    // A new background may be a new theme for the pane.
+                    if colour != (*wp).control_bg {
+                        (*wp).flags |= window_pane_flags::PANE_THEMECHANGED;
+                    }
+                    (*wp).control_bg = colour;
+                }
+            }
+            ClientRefresh::PaneOutput { pane: id, state } => {
+                let wp = pane(id);
+                if wp.is_null() {
+                    return;
+                }
+                match state {
+                    PaneOutputState::On => control_set_pane_on(tc, wp),
+                    PaneOutputState::Off => control_set_pane_off(tc, wp),
+                    PaneOutputState::Continue => control_continue_pane(tc, wp),
+                    PaneOutputState::Pause => control_pause_pane(tc, wp),
+                }
+            }
+            ClientRefresh::Subscribe { name, target, format } => control_add_sub(tc, &name, target, &format),
+            ClientRefresh::Unsubscribe(name) => control_remove_sub(tc, &name),
+            ClientRefresh::WindowSize { window, size: Some((x, y)) } => {
+                log_debug!("refresh-client: client {} window @{}: size {}x{}", (*tc).name, window, x, y);
+                let cw = server_client_add_client_window(tc, window).as_ptr();
+                (*cw).sx = x;
+                (*cw).sy = y;
+                (*tc).flags |= client_flag::WINDOWSIZECHANGED;
+                recalculate_sizes_now(1);
+            }
+            ClientRefresh::WindowSize { window, size: None } => {
+                let cw = server_client_get_client_window(tc, window);
+                if !cw.is_null() {
+                    log_debug!("refresh-client: client {} window @{}: no size", (*tc).name, window);
+                    (*cw).sx = 0;
+                    (*cw).sy = 0;
+                    recalculate_sizes_now(1);
+                }
+            }
+            ClientRefresh::Size(x, y) => {
+                tty_set_size(&raw mut (*tc).tty, x, y, 0, 0);
+                (*tc).flags |= client_flag::SIZECHANGED;
+                recalculate_sizes_now(1);
+            }
+            ClientRefresh::Redraw { status_only } => {
+                (*tc).flags |= client_flag::STATUSFORCE;
+                if status_only {
+                    server_status_client(tc);
+                } else {
+                    server_redraw_client(tc);
+                }
+            }
+        }
     }
 }
