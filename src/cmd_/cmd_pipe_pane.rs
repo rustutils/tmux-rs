@@ -11,12 +11,13 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::compat::closefrom;
-use crate::libc::{
-    _exit, AF_UNIX, O_WRONLY, PF_UNSPEC, SIG_BLOCK, SIG_SETMASK, STDERR_FILENO, STDIN_FILENO,
-    STDOUT_FILENO, close, dup2, execl, open, sigfillset, sigprocmask, sigset_t, socketpair,
-};
-use crate::*;
+//! pipe-pane, converted to run in a [`CmdCtx`]. The pipe itself is
+//! `src/pane_pipe.rs`.
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, PipeStart};
+use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_PIPE_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "pipe-pane",
@@ -29,252 +30,125 @@ pub static CMD_PIPE_PANE_ENTRY: cmd_entry = cmd_entry {
     source: cmd_entry_flag::zeroed(),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Old(cmd_pipe_pane_exec),
+    exec: CmdExec::Ctx(cmd_pipe_pane_exec),
 };
 
-pub unsafe fn cmd_pipe_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let target = cmdq_get_target(item);
-        let tc = cmdq_get_target_client(item);
-        let wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-        let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let wl = (*target).wl;
-        let wpo = &raw mut (*wp).pipe_offset;
-        let mut pipe_fd: [i32; 2] = [0; 2];
-        let in_: bool;
-        let out: bool;
-        let mut set: sigset_t = zeroed(); // TODO uninit
-        let mut oldset: sigset_t = zeroed(); // TODO uninit
+/// What pipe-pane refuses, with C's message. The pipe's own failures
+/// (socketpair, fork) come from the effect.
+#[derive(Debug, thiserror::Error)]
+pub enum PipePaneError {
+    #[error("target pane has exited")]
+    Exited,
+}
 
-        // Do nothing if pane is dead.
-        if window_pane_exited(wp) {
-            cmdq_error!(item, "target pane has exited");
-            return cmd_retval::CMD_RETURN_ERROR;
+/// pipe-pane: closes the target pane's pipe and starts a new one with
+/// the shell command, unless there is none or it is empty, or -o is
+/// given and the pane had a pipe (so -o toggles). -I sends the
+/// command's output to the pane, -O the pane's output to the command,
+/// neither is -O.
+///
+/// The command is expanded for the target with strftime conversions.
+/// C expands it after it made the socket pair, so a socket pair that
+/// fails here has run the expansion (and any #() in it) where C did
+/// not.
+fn cmd_pipe_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    // A pane target without CANFAIL: the queue found one.
+    let Some(pane) = ctx.target_pane() else {
+        debug_assert!(false, "pipe-pane without a target pane");
+        return Ok(CmdFlow::Done);
+    };
+    if pane.exited {
+        return Err(PipePaneError::Exited.into());
+    }
+
+    let command = args.string(0).filter(|c| !c.is_empty());
+    let start = match command {
+        Some(_) if args.has('o') && pane.piped => None,
+        None => None,
+        Some(template) => {
+            let entities = FormatEntities {
+                client: ctx.target_client().map(|c| c.id),
+                session: ctx.target_session().map(|s| s.id),
+                winlink: ctx.target_winlink(),
+                pane: Some(pane.id),
+            };
+            let command = ctx.host().expand_with_time(&entities, false, template);
+            let input = args.has('I');
+            Some(PipeStart {
+                command,
+                input,
+                output: !input || args.has('O'),
+            })
         }
+    };
+    ctx.pipe_pane(pane.id, start);
+    Ok(CmdFlow::Done)
+}
 
-        // Destroy the old pipe.
-        let old_fd = (*wp).pipe_fd;
-        if (*wp).pipe_fd != -1 {
-            (*wp).pipe_read = None;
-            (*wp).pipe_write = None;
-            close((*wp).pipe_fd);
-            (*wp).pipe_fd = -1;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::PaneId;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::cmd_::context::{CmdCtxParts, CmdEffect, PaneInfo};
 
-            if window_pane_destroy_ready(&*wp) {
-                server_destroy_pane(wp, 1);
-                return cmd_retval::CMD_RETURN_NORMAL;
-            }
+    fn target(exited: bool, piped: bool) -> CmdCtxParts {
+        let mut p = parts();
+        p.target_pane = Some(PaneInfo {
+            id: PaneId(3),
+            exited,
+            input_off: false,
+            bracket_paste: false,
+            mode: None,
+            piped,
+        });
+        p
+    }
+
+    /// Runs pipe-pane and returns what it starts, or its error.
+    fn run(
+        flags: &[(char, Option<&str>)],
+        values: &[&str],
+        p: CmdCtxParts,
+    ) -> Result<Option<(String, bool, bool)>, String> {
+        let a = args(flags, values);
+        let mut c = ctx_with(&a, p, TestHost {
+            plain: true,
+            ..TestHost::default()
+        });
+        if let Err(e) = cmd_pipe_pane_exec(&mut c) {
+            return Err(e.to_string());
         }
-
-        // If no pipe command, that is enough.
-        if args_count(args) == 0 || *args_string(args, 0) == b'\0' {
-            return cmd_retval::CMD_RETURN_NORMAL;
+        match c.take_effects().as_slice() {
+            [CmdEffect::PipePane { pane: PaneId(3), start }] => Ok(start
+                .as_ref()
+                .map(|s| (String::from_utf8_lossy(&s.command).into_owned(), s.input, s.output))),
+            _ => panic!("not one PipePane effect"),
         }
+    }
 
-        // With -o, only open the new pipe if there was no previous one. This
-        // allows a pipe to be toggled with a single key, for example:
-        //
-        // 	bind ^p pipep -o 'cat >>~/output'
-        if args_has(args, 'o') && old_fd != -1 {
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-
-        // What do we want to do? Neither -I or -O is -O.
-        if args_has(args, 'I') {
-            in_ = true;
-            out = args_has(args, 'O');
-        } else {
-            in_ = false;
-            out = true;
-        }
-
-        // Open the new pipe.
-        if socketpair(AF_UNIX, libc::SOCK_STREAM, PF_UNSPEC, pipe_fd.as_mut_ptr()) != 0 {
-            cmdq_error!(item, "socketpair error: {}", strerror(errno!()));
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
-
-        // Expand the command.
-        let ft = format_create(
-            cmdq_get_client(item),
-            item,
-            FORMAT_NONE,
-            format_flags::empty(),
+    #[test]
+    fn directions() {
+        assert_eq!(run(&[], &["cat"], target(false, false)), Ok(Some(("cat".into(), false, true))));
+        assert_eq!(run(&[('O', None)], &["cat"], target(false, false)), Ok(Some(("cat".into(), false, true))));
+        assert_eq!(run(&[('I', None)], &["cat"], target(false, false)), Ok(Some(("cat".into(), true, false))));
+        assert_eq!(
+            run(&[('I', None), ('O', None)], &["cat"], target(false, false)),
+            Ok(Some(("cat".into(), true, true)))
         );
-        format_defaults(ft, tc, NonNull::new(s), wl, NonNull::new(wp));
-        let cmd = format_expand_time(ft, args_string(args, 0));
-        format_free(ft);
-
-        // Fork the child.
-        sigfillset(&raw mut set);
-        sigprocmask(SIG_BLOCK, &raw const set, &raw mut oldset);
-        let pid = libc::fork();
-        match pid {
-            -1 => {
-                sigprocmask(SIG_SETMASK, &raw const oldset, null_mut());
-                cmdq_error!(item, "fork error: {}", strerror(errno!()));
-
-                // Close the socketpair so it does not leak (upstream 763dec88).
-                close(pipe_fd[0]);
-                close(pipe_fd[1]);
-                free_(cmd);
-                cmd_retval::CMD_RETURN_ERROR
-            }
-            0 => {
-                proc_clear_signals(SERVER_PROC, 1);
-                sigprocmask(SIG_SETMASK, &oldset, null_mut());
-                proc_unblock_signals();
-                close(pipe_fd[0]);
-
-                let null_fd = open(_PATH_DEVNULL, O_WRONLY, 0);
-                #[expect(clippy::collapsible_else_if)]
-                if out {
-                    if dup2(pipe_fd[1], STDIN_FILENO) == -1 {
-                        _exit(1);
-                    }
-                } else {
-                    if dup2(null_fd, STDIN_FILENO) == -1 {
-                        _exit(1);
-                    }
-                }
-                #[expect(clippy::collapsible_else_if)]
-                if in_ {
-                    if dup2(pipe_fd[1], STDOUT_FILENO) == -1 {
-                        _exit(1);
-                    }
-                    if pipe_fd[1] != STDOUT_FILENO {
-                        close(pipe_fd[1]);
-                    }
-                } else {
-                    if dup2(null_fd, STDOUT_FILENO) == -1 {
-                        _exit(1);
-                    }
-                }
-                if dup2(null_fd, STDERR_FILENO) == -1 {
-                    _exit(1);
-                }
-                closefrom(STDERR_FILENO + 1);
-
-                execl(
-                    _PATH_BSHELL.cast(),
-                    c"sh".as_ptr(),
-                    c"-c".as_ptr(),
-                    cmd,
-                    null_mut::<c_void>(),
-                );
-                _exit(1)
-            }
-            _ => {
-                // Parent process.
-                sigprocmask(SIG_SETMASK, &raw mut oldset, null_mut());
-                close(pipe_fd[1]);
-
-                (*wp).pipe_fd = pipe_fd[0];
-                (*wp).pipe_pid = pid;
-                memcpy__(wpo, &raw mut (*wp).offset);
-
-                setblocking((*wp).pipe_fd, 0);
-                let pid = PaneId((*wp).id);
-                if out {
-                    (*wp).pipe_write = io_register(
-                        (*wp).pipe_fd,
-                        EV_WRITE,
-                        Box::new(move |_fd, _events| {
-                            cmd_pipe_pane_write_fire(pid);
-                        }),
-                    );
-                }
-                if in_ {
-                    (*wp).pipe_read = io_register(
-                        (*wp).pipe_fd,
-                        EV_READ,
-                        Box::new(move |_fd, _events| {
-                            cmd_pipe_pane_read_fire(pid);
-                        }),
-                    );
-                }
-
-                free_(cmd);
-                cmd_retval::CMD_RETURN_NORMAL
-            }
-        }
     }
-}
 
-/// Read callback: reads data from the pipe fd into `pipe_input`,
-/// then writes it to the pane's PTY via `bufferevent_write`.
-unsafe fn cmd_pipe_pane_read_fire(pid: PaneId) {
-    unsafe {
-        let Some(wp) = pane_from_id(pid) else { return };
-
-        let n = (*wp).pipe_input.read_from_fd((*wp).pipe_fd, 4096);
-        if n <= 0 {
-            if n < 0
-                && std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock
-            {
-                return;
-            }
-            // EOF or error on the pipe.
-            cmd_pipe_pane_error_fire(wp);
-            return;
-        }
-
-        let available = (*wp).pipe_input.len();
-        log_debug!("%%{} pipe read {}", (*wp).id, available);
-
-        // Forward pipe data to the pane's PTY (still a bufferevent).
-        window_pane_write_to_pty(wp, (*wp).pipe_input.as_mut_ptr().cast(), available);
-        (*wp).pipe_input.drain(available);
-
-        if window_pane_destroy_ready(&*wp) {
-            server_destroy_pane(wp, 1);
-        }
+    #[test]
+    fn closing_and_toggling() {
+        assert_eq!(run(&[], &[], target(false, true)), Ok(None));
+        assert_eq!(run(&[], &[""], target(false, true)), Ok(None));
+        assert_eq!(run(&[('o', None)], &["cat"], target(false, true)), Ok(None));
+        assert_eq!(run(&[('o', None)], &["cat"], target(false, false)), Ok(Some(("cat".into(), false, true))));
     }
-}
 
-/// Write callback: drains `pipe_output` to the pipe fd.
-/// When the buffer is empty, drops the write `IoHandle`.
-pub unsafe fn cmd_pipe_pane_write_fire(pid: PaneId) {
-    unsafe {
-        let Some(wp) = pane_from_id(pid) else { return };
-
-        if !(*wp).pipe_output.is_empty() {
-            let n = (*wp).pipe_output.write_to_fd((*wp).pipe_fd);
-            if n < 0 {
-                if std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock {
-                    return;
-                }
-                // Write error on the pipe.
-                cmd_pipe_pane_error_fire(wp);
-                return;
-            }
-        }
-
-        if (*wp).pipe_output.is_empty() {
-            log_debug!("%%{} pipe empty", (*wp).id);
-            // Drop the write IoHandle. It will be re-armed when new data arrives.
-            (*wp).pipe_write = None;
-
-            if window_pane_destroy_ready(&*wp) {
-                server_destroy_pane(wp, 1);
-            }
-        }
-    }
-}
-
-/// Error and EOF handler for the pipe fd.
-unsafe fn cmd_pipe_pane_error_fire(wp: *mut window_pane) {
-    unsafe {
-        log_debug!("%%{} pipe error", (*wp).id);
-
-        (*wp).pipe_read = None;
-        (*wp).pipe_write = None;
-        close((*wp).pipe_fd);
-        (*wp).pipe_fd = -1;
-
-        if window_pane_destroy_ready(&*wp) {
-            server_destroy_pane(wp, 1);
-        }
+    #[test]
+    fn an_exited_pane_is_refused() {
+        assert_eq!(run(&[], &["cat"], target(true, false)), Err("target pane has exited".into()));
     }
 }

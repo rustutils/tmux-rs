@@ -106,18 +106,34 @@ pub unsafe fn cmd_run_converted(
 ) -> cmd_retval {
     unsafe {
         let mut place = Place::item(item);
-        let result = cmd_with_ctx(&mut place, f);
+        let result = cmd_with_ctx_result(&mut place, f);
         cmd_finish(place, result)
     }
 }
 
+/// Runs a command (or a continuation) that returns a [`CmdResult`] in
+/// [`cmd_with_ctx`]. An effect that failed is the command's error,
+/// unless the command failed itself.
+///
+/// # Safety
+/// As [`cmd_with_ctx`].
+unsafe fn cmd_with_ctx_result(place: &mut Place, f: impl FnOnce(&mut CmdCtx<'_>) -> CmdResult) -> CmdResult {
+    unsafe {
+        match cmd_with_ctx(place, f) {
+            (Ok(_), Err(error)) => Err(error.into()),
+            (result, _) => result,
+        }
+    }
+}
+
 /// Builds a context for `place`, runs `f` in it and carries out the
-/// effects it recorded. A stale item cannot happen (see `waiter_item`),
-/// and the effects are dropped when it does.
+/// effects it recorded. Returns what `f` returned and the error of an
+/// effect that failed (see [`cmd_apply_effects`]). A stale item cannot
+/// happen (see `waiter_item`), and the effects are dropped when it does.
 ///
 /// # Safety
 /// The item of `place`, if any, must be valid or gone.
-unsafe fn cmd_with_ctx<R>(place: &mut Place, f: impl FnOnce(&mut CmdCtx<'_>) -> R) -> R {
+unsafe fn cmd_with_ctx<R>(place: &mut Place, f: impl FnOnce(&mut CmdCtx<'_>) -> R) -> (R, Result<(), String>) {
     unsafe {
         let item = if place.item.is_some() { waiter_item(place.item) } else { null_mut() };
         let empty = args {
@@ -160,8 +176,8 @@ unsafe fn cmd_with_ctx<R>(place: &mut Place, f: impl FnOnce(&mut CmdCtx<'_>) -> 
             let result = f(&mut ctx);
             (result, ctx.take_effects())
         };
-        cmd_apply_effects(item, place, effects);
-        result
+        let failed = cmd_apply_effects(item, place, effects);
+        (result, failed)
     }
 }
 
@@ -192,6 +208,7 @@ unsafe fn cmd_ctx_parts(item: *mut cmdq_item) -> CmdCtxParts {
                 mode: (*wp).modes.first().map(|&wme| PaneMode {
                     has_command: (*(*wme).mode).command.is_some(),
                 }),
+                piped: (*wp).pipe_fd != -1,
             })
         };
         let target = cmdq_get_target(item);
@@ -614,7 +631,7 @@ impl CmdHost for ItemHost {
         }
     }
 
-    fn expand_message(&mut self, entities: &FormatEntities, verbose: bool, template: &[u8]) -> Vec<u8> {
+    fn expand_with_time(&mut self, entities: &FormatEntities, verbose: bool, template: &[u8]) -> Vec<u8> {
         let flags = if verbose { format_flags::FORMAT_VERBOSE } else { format_flags::empty() };
         // SAFETY: the item is valid while the command runs (see
         // ItemHost), the tree is freed here.
@@ -628,7 +645,7 @@ impl CmdHost for ItemHost {
 
     fn format_entries(&mut self, entities: &FormatEntities) -> Vec<(Vec<u8>, Vec<u8>)> {
         let mut out = Vec::new();
-        // SAFETY: as expand_message.
+        // SAFETY: as expand_with_time.
         unsafe {
             let ft = self.entities_tree(entities, format_flags::empty());
             format_each(ft, |key, value| out.push((key.to_vec(), value.to_vec())));
@@ -859,10 +876,17 @@ impl CmdHost for ItemHost {
 /// Carries out the effects a command recorded, in order, for `item` (null
 /// in a detached context) at `place`.
 ///
+/// An effect may fail where C fails the command after it changed
+/// something (pipe-pane's fork). The error is returned, the caller makes
+/// it the command's error (printed as `cmdq_error` does) unless the
+/// command already failed, and the effects after it still run, as they
+/// do after a command's own error.
+///
 /// # Safety
 /// `item` must be null or a valid queue item.
-unsafe fn cmd_apply_effects(item: *mut cmdq_item, place: &mut Place, effects: Vec<CmdEffect>) {
+unsafe fn cmd_apply_effects(item: *mut cmdq_item, place: &mut Place, effects: Vec<CmdEffect>) -> Result<(), String> {
     unsafe {
+        let mut failed = Ok(());
         for effect in effects {
             match effect {
                 CmdEffect::Paste(event) => paste_notify([event]),
@@ -1106,6 +1130,14 @@ unsafe fn cmd_apply_effects(item: *mut cmdq_item, place: &mut Place, effects: Ve
                             | window_pane_flags::PANE_REDRAW;
                     }
                 }
+                CmdEffect::PipePane { pane, start } => {
+                    if let Some(wp) = pane_from_id(pane)
+                        && let Err(error) = crate::pane_pipe::pane_pipe_open(wp, start)
+                    {
+                        debug_assert!(failed.is_ok(), "two effects failed");
+                        failed = Err(error);
+                    }
+                }
                 CmdEffect::Refresh { client, change } => {
                     if let Some(tc) = client_from_id(client) {
                         cmd_refresh_client_apply(tc, change);
@@ -1122,6 +1154,7 @@ unsafe fn cmd_apply_effects(item: *mut cmdq_item, place: &mut Place, effects: Ve
                 }
             }
         }
+        failed
     }
 }
 
@@ -1355,7 +1388,7 @@ unsafe fn cmd_resume(mut place: Place, f: impl FnOnce(&mut CmdCtx<'_>) -> CmdRes
         if place.item.is_some() && waiter_item(place.item).is_null() {
             return;
         }
-        let result = cmd_with_ctx(&mut place, f);
+        let result = cmd_with_ctx_result(&mut place, f);
         let retval = cmd_finish(place, result);
         if let Some(id) = place.item
             && retval != cmd_retval::CMD_RETURN_WAIT
@@ -1630,7 +1663,10 @@ pub unsafe fn cmd_prompt_answer(
             client_dead: !c.is_null() && (*c).flags.intersects(client_flag::DEAD),
         };
         let then = &mut (*wait).then;
-        let reply = cmd_with_ctx(&mut place, |ctx| then(ctx, answer));
+        let (reply, failed) = cmd_with_ctx(&mut place, |ctx| then(ctx, answer));
+        if let Err(error) = failed {
+            cmd_report_error(place, &error);
+        }
         (*wait).place.after = place.after;
         match reply {
             PromptReply::Close => {

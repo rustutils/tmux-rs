@@ -48,7 +48,6 @@
 2 src/cmd_/cmd_move_window.rs
 2 src/cmd_/cmd_new_session.rs
 2 src/cmd_/cmd_new_window.rs
-8 src/cmd_/cmd_pipe_pane.rs
 79 src/cmd_/cmd_queue.rs
 2 src/cmd_/cmd_rename_session.rs
 2 src/cmd_/cmd_rename_window.rs
@@ -65,7 +64,7 @@
 2 src/cmd_/cmd_swap_window.rs
 2 src/cmd_/cmd_switch_client.rs
 63 src/cmd_/mod.rs
-94 src/cmd_/run.rs
+96 src/cmd_/run.rs
 128 src/cmd_parse.rs
 4 src/colour.rs
 2 src/compat/getopt.rs
@@ -102,6 +101,7 @@
 87 src/options_/mod.rs
 13 src/osdep.rs
 19 src/overlay.rs
+8 src/pane_pipe.rs
 26 src/pane_prompt.rs
 14 src/paste/mod.rs
 46 src/popup/mod.rs

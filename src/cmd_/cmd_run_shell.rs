@@ -343,6 +343,7 @@ mod tests {
             input_off: false,
             bracket_paste: false,
             mode: None,
+            piped: false,
         });
         let mut ctx = ctx_with(&a, p, host());
         let CmdFlow::Wait {

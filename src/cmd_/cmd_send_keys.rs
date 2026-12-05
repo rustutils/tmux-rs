@@ -338,6 +338,7 @@ mod tests {
             input_off: false,
             bracket_paste: false,
             mode,
+            piped: false,
         });
         p
     }

@@ -130,7 +130,7 @@ fn cmd_display_message_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let msg = if args.has('l') {
         template.to_vec()
     } else {
-        ctx.host().expand_message(&entities, args.has('v'), template)
+        ctx.host().expand_with_time(&entities, args.has('v'), template)
     };
 
     if ctx.client().is_none() {
@@ -190,6 +190,7 @@ mod tests {
             input_off: false,
             bracket_paste: false,
             mode: None,
+            piped: false,
         });
         p
     }

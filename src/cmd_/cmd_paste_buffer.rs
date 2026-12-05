@@ -159,6 +159,7 @@ mod tests {
             input_off: false,
             bracket_paste: true,
             mode: None,
+            piped: false,
         }
     }
 

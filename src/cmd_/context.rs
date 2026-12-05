@@ -276,6 +276,18 @@ pub enum CmdEffect {
     ResetPane(PaneId),
     /// Change what a client shows or knows (refresh-client).
     Refresh { client: ClientId, change: ClientRefresh },
+    /// Close a pane's pipe and start a new one if `start` says
+    /// (pipe-pane). This effect may fail (see [`CmdEffect`]).
+    PipePane { pane: PaneId, start: Option<PipeStart> },
+}
+
+/// The pipe pipe-pane starts: `sh -c` with the command, given the pane's
+/// output with `output` and writing to the pane with `input`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PipeStart {
+    pub command: Vec<u8>,
+    pub input: bool,
+    pub output: bool,
 }
 
 /// A change refresh-client makes to its target client.
@@ -508,10 +520,11 @@ pub trait CmdHost {
     /// is a valid mouse event (`cmd_mouse_pane`).
     fn mouse_pane(&mut self) -> Option<PaneId>;
 
-    /// Expands `template` for display-message: in a tree of the
-    /// command's client with the values of `entities`, logging each
-    /// step with `verbose`, and with strftime conversions.
-    fn expand_message(&mut self, entities: &FormatEntities, verbose: bool, template: &[u8]) -> Vec<u8>;
+    /// Expands `template` with strftime conversions, as
+    /// `format_expand_time` does: in a tree of the command's client with
+    /// the values of `entities`, logging each step with `verbose`
+    /// (display-message, pipe-pane).
+    fn expand_with_time(&mut self, entities: &FormatEntities, verbose: bool, template: &[u8]) -> Vec<u8>;
 
     /// Every format of a tree for `entities` with its value, in
     /// `format_each`'s order (the table, then the added values).
@@ -622,6 +635,8 @@ pub struct PaneInfo {
     pub bracket_paste: bool,
     /// The mode it is in (the first of its modes), if any.
     pub mode: Option<PaneMode>,
+    /// Whether it has a pipe (pipe-pane).
+    pub piped: bool,
 }
 
 /// A pane's mode, as a command sees it.
@@ -1141,6 +1156,11 @@ impl<'a> CmdCtx<'a> {
         self.effects.push(CmdEffect::MouseKey { client });
     }
 
+    /// Close `pane`'s pipe and start `start` once the command returns.
+    pub fn pipe_pane(&mut self, pane: PaneId, start: Option<PipeStart>) {
+        self.effects.push(CmdEffect::PipePane { pane, start });
+    }
+
     /// Make `change` to `client` once the command returns.
     pub fn refresh(&mut self, client: ClientId, change: ClientRefresh) {
         self.effects.push(CmdEffect::Refresh { client, change });
@@ -1421,7 +1441,7 @@ pub(crate) mod testing {
             self.clients.iter().find(|(_, s)| *s == Some(session)).map(|(c, _)| *c)
         }
 
-        fn expand_message(&mut self, entities: &FormatEntities, verbose: bool, template: &[u8]) -> Vec<u8> {
+        fn expand_with_time(&mut self, entities: &FormatEntities, verbose: bool, template: &[u8]) -> Vec<u8> {
             let mut out = template.to_vec();
             if !self.plain {
                 out.extend(format!(" {entities:?} verbose={verbose}").bytes());

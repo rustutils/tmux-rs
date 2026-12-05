@@ -1564,7 +1564,7 @@ unsafe fn window_pane_read_fire(pid: PaneId) {
                         (*wp).pipe_fd,
                         EV_WRITE,
                         Box::new(move |_fd, _events| {
-                            crate::cmd_::cmd_pipe_pane::cmd_pipe_pane_write_fire(pipe_pid);
+                            crate::pane_pipe::pane_pipe_write_fire(pipe_pid);
                         }),
                     );
                 }
