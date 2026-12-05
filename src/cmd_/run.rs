@@ -790,7 +790,7 @@ unsafe fn cmd_apply_effects(item: *mut cmdq_item, place: &mut Place, effects: Ve
                 }
                 CmdEffect::StatusMessage { client, text } => {
                     if let Some(c) = client_from_id(client) {
-                        status_message_set!(c, -1, 1, false, "{}", String::from_utf8_lossy(&text));
+                        status_message_set!(c, -1, 1, false, false, "{}", String::from_utf8_lossy(&text));
                     }
                 }
                 CmdEffect::Acl(change) => match change {
@@ -1022,7 +1022,7 @@ unsafe fn cmd_report_error(place: Place, error: &str) {
             Some(first) => first.to_ascii_uppercase().to_string() + chars.as_str(),
             None => String::new(),
         };
-        status_message_set!(c, -1, 1, false, "{}", text);
+        status_message_set!(c, -1, 1, false, false, "{}", text);
     }
 }
 
@@ -1095,7 +1095,7 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> cmd_retval {
                         if item.is_null() {
                             // As run-shell's timer: the message as it is.
                             let c = place.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-                            status_message_set!(c, -1, 1, false, "{}", error);
+                            status_message_set!(c, -1, 1, false, false, "{}", error);
                         } else {
                             cmdq_error!(item, "{error}");
                         }

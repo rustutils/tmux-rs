@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Compatibility with tmux 3.8
+
+- `display-message -C` (tmux 3.8): the panes go on being drawn while the
+  message shows.
+
 ### Fixed
 
 - A command given as one string that is not valid UTF-8 (`bind-key`,

@@ -316,19 +316,27 @@ pub unsafe fn status_redraw(c: *mut client) -> i32 {
     }
 }
 
+/// Sets a status line message, as 3.8's `status_message_set`: client,
+/// delay, ignore styles, ignore keys, no freeze, then the format.
 macro_rules! status_message_set {
-   ($c:expr, $delay:expr, $ignore_styles:expr, $ignore_keys:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::status::status_message_set_($c, $delay, $ignore_styles, $ignore_keys, format_args!($fmt $(, $args)*))
+   ($c:expr, $delay:expr, $ignore_styles:expr, $ignore_keys:expr, $no_freeze:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
+        crate::status::status_message_set_($c, $delay, $ignore_styles, $ignore_keys, $no_freeze, format_args!($fmt $(, $args)*))
     };
 }
 pub(crate) use status_message_set;
 
-/// Set a status line message.
+/// Sets a status line message on client `c`, or only logs it without
+/// a client. A delay of -1 is display-time, 0 waits for a key. Unless
+/// `no_freeze`, pane output is not drawn while the message shows.
+///
+/// # Safety
+/// `c` must be null or a valid client.
 pub unsafe fn status_message_set_(
     c: *mut client,
     mut delay: i32,
     ignore_styles: i32,
     ignore_keys: bool,
+    no_freeze: bool,
     args: std::fmt::Arguments,
 ) {
     unsafe {
@@ -365,7 +373,10 @@ pub unsafe fn status_message_set_(
         };
         (*c).status.set_message(message, delay != 0, ignore_keys);
 
-        (*c).tty.flags |= tty_flags::TTY_NOCURSOR | tty_flags::TTY_FREEZE;
+        if !no_freeze {
+            (*c).tty.flags |= tty_flags::TTY_FREEZE;
+        }
+        (*c).tty.flags |= tty_flags::TTY_NOCURSOR;
         (*c).flags |= client_flag::REDRAWSTATUS;
     }
 }

@@ -666,3 +666,51 @@ fn remain_on_exit_format_with_a_byte_that_is_not_utf8_like_3_8() {
     shows(&out, "dead");
     shows(&out, "pane");
 }
+
+// A message freezes the client's terminal unless display-message has -C
+// (3.8).
+
+/// A pane that prints " later" once a file named after the server's
+/// socket exists. `NOW` creates it.
+const LATER: &str = "printf 'the pane'; while [ ! -e \"${TMUX%%,*}.go\" ]; do sleep 0.1; done; printf ' later'; exec sleep 1000";
+const NOW: Step<'static> = Run(&["run-shell", "touch '#{socket_path}.go'"]);
+
+#[test]
+fn message_freezes_pane_output_like_3_8() {
+    let out = like_3_8(Case {
+        setup: &setup(&[]),
+        pane: LATER,
+        steps: &[
+            Run(&["display-message", "-c", "CLIENT", "-d", "0", "frozen"]),
+            NOW,
+            Pause(800),
+        ],
+        ..PLAIN
+    });
+    shows(&out, "frozen");
+    lacks(&out, "later");
+}
+
+#[test]
+fn message_with_c_lets_pane_output_through_like_3_8() {
+    let out = like_3_8(Case {
+        setup: &setup(&[]),
+        pane: LATER,
+        steps: &[
+            Run(&[
+                "display-message",
+                "-C",
+                "-c",
+                "CLIENT",
+                "-d",
+                "0",
+                "not frozen",
+            ]),
+            NOW,
+            Pause(800),
+        ],
+        ..PLAIN
+    });
+    shows(&out, "not frozen");
+    shows(&out, "later");
+}

@@ -1797,7 +1797,7 @@ pub unsafe fn mode_tree_run_command(
             if status == cmd_parse_status::CMD_PARSE_ERROR {
                 if !c.is_null() {
                     *error = (*error).to_ascii_uppercase();
-                    status_message_set!(c, -1, 1, false, "{}", _s(error));
+                    status_message_set!(c, -1, 1, false, false, "{}", _s(error));
                 }
                 free_(error);
             }

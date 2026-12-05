@@ -1284,14 +1284,14 @@ pub unsafe fn window_customize_set_option_callback(
             if let Err(err) = options_array_set(o, key, Some(value), false) {
                 let mut err_msg = err.to_string();
                 err_msg[0..=0].make_ascii_uppercase();
-                status_message_set!(c, -1, 1, false, "{err_msg}");
+                status_message_set!(c, -1, 1, false, false, "{err_msg}");
             }
         } else if let Err(err) =
             options_from_string(oo, oe, name, Some(CStr::from_ptr(s.cast()).to_bytes()), false)
         {
             let mut err_msg = err.to_string();
             err_msg[0..=0].make_ascii_uppercase();
-            status_message_set!(c, -1, 1, false, "{err_msg}");
+            status_message_set!(c, -1, 1, false, false, "{err_msg}");
         }
 
         options_push_changes(name);
@@ -1519,7 +1519,7 @@ pub unsafe fn window_customize_set_command_callback(
                     *first = first.to_ascii_uppercase();
                 }
                 let msg = String::from_utf8(chars).unwrap_or_default();
-                status_message_set!(c, -1, 1, false, "{}", msg);
+                status_message_set!(c, -1, 1, false, false, "{}", msg);
                 return 0;
             }
         };

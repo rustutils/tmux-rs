@@ -3543,7 +3543,7 @@ pub unsafe fn window_copy_command(
                     && (*c).flags.intersects(client_flag::READONLY)
                     && !window_copy_cmd_table_i.readonly
                 {
-                    status_message_set!(c, -1, 1, false, "client is read-only");
+                    status_message_set!(c, -1, 1, false, false, "client is read-only");
                     return;
                 }
                 if count - 1 < window_copy_cmd_table_i.minargs
