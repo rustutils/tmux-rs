@@ -437,3 +437,27 @@ fn menu_command_like_3_8() {
     let _ = std::fs::remove_file(&path);
     assert_eq!(out.answer.trim(), "alive");
 }
+
+// A hyperlink a pane's program wrote.
+
+#[test]
+fn copy_cursor_hyperlink_like_3_8() {
+    // The program chooses the URI, so it may hold any byte.
+    let out = like_3_8(
+        "hyperlink",
+        "split-window -d \"printf '\\\\033]8;;http://x\\377y\\\\033\\\\\\\\link\\\\033]8;;\\\\033\\\\\\\\'; exec sleep 1000\"\n\
+         run-shell 'sleep 0.3'\n\
+         copy-mode -t :0.1\n\
+         send-keys -t :0.1 -X history-top\n",
+        &[&[
+            "display-message",
+            "-p",
+            "-t",
+            ":0.1",
+            "#{copy_cursor_hyperlink}",
+        ]],
+    );
+    // The parser keeps a URI escaped, on 3.8 too, so the byte comes back
+    // as text and format_grid_hyperlink never sees it.
+    assert_eq!(out.asked[0], b"http://x\\377y\n");
+}
