@@ -9,6 +9,8 @@
 - The `width=` directive of `message-style` (tmux 3.8): messages and the
   command prompt take that many columns, or that percentage of the line, at
   the place its `align=` gives, and the status line shows around them.
+- `new-window -S` with `-t` (tmux 3.8): when a window is at that index, it is
+  selected instead of failing because the index is in use.
 
 ### Fixed
 

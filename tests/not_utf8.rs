@@ -12,11 +12,11 @@ use super::harness::{TmuxTestHarness, cargo_bin, reference_bin};
 
 /// What a configuration did on one binary.
 #[derive(Debug, PartialEq)]
-struct Outcome {
+pub(crate) struct Outcome {
     /// Output and errors of source-file, as bytes.
-    sourced: (Vec<u8>, Vec<u8>),
+    pub(crate) sourced: (Vec<u8>, Vec<u8>),
     /// Output of each command asked afterwards, as bytes.
-    asked: Vec<Vec<u8>>,
+    pub(crate) asked: Vec<Vec<u8>>,
 }
 
 /// Runs `config` on a fresh server of `bin`, then `ask`.
@@ -65,7 +65,9 @@ fn strip_socket(bytes: &[u8], socket: &str) -> Vec<u8> {
 }
 
 /// Runs `config` on 3.8 and this build and wants the same outcome.
-fn like_3_8(name: &str, config: &str, ask: &[&[&str]]) -> Outcome {
+/// Other nets use it for commands that are easiest to give in a
+/// configuration.
+pub(crate) fn like_3_8(name: &str, config: &str, ask: &[&[&str]]) -> Outcome {
     let want = outcome(reference_bin(), name, config, ask);
     let got = outcome(cargo_bin(), name, config, ask);
     assert_eq!(got, want, "{name}");

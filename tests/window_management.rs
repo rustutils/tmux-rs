@@ -970,3 +970,49 @@ fn join_pane_same_window_fails() {
     let result = tmux.cmd().args(["join-pane", "-s", &pane_id]).run();
     result.assert_failure();
 }
+
+// ---------------------------------------------------------------------------
+// new-window -S (3.8)
+// ---------------------------------------------------------------------------
+
+const WINDOWS: &[&str] = &["list-windows", "-F", "#{window_index} #{window_active}"];
+
+#[test]
+fn new_window_select_by_index_like_3_8() {
+    // 3.8 selects the window -t names when it exists.
+    let out = super::not_utf8::like_3_8(
+        "nw-S-t",
+        "new-window -d 'sleep 1000'\nnew-window -S -t :1 -n foo 'sleep 1000'\n",
+        &[WINDOWS],
+    );
+    assert_eq!(out.asked[0], b"0 0\n1 1\n");
+}
+
+#[test]
+fn new_window_select_by_index_detached_like_3_8() {
+    super::not_utf8::like_3_8(
+        "nw-S-t-d",
+        "new-window -d 'sleep 1000'\nnew-window -S -d -t :1 'sleep 1000'\n",
+        &[WINDOWS],
+    );
+}
+
+#[test]
+fn new_window_select_creates_a_missing_index_like_3_8() {
+    let out = super::not_utf8::like_3_8(
+        "nw-S-t-new",
+        "new-window -S -t :5 -n foo 'sleep 1000'\n",
+        &[WINDOWS],
+    );
+    assert_eq!(out.asked[0], b"0 0\n5 1\n");
+}
+
+#[test]
+fn new_window_select_by_name_like_3_8() {
+    let out = super::not_utf8::like_3_8(
+        "nw-S-n",
+        "new-window -d -n foo 'sleep 1000'\nnew-window -S -n foo 'sleep 1000'\nnew-window -d -n bar 'sleep 1000'\nnew-window -d -n bar 'sleep 1000'\nnew-window -S -n bar 'sleep 1000'\n",
+        &[WINDOWS],
+    );
+    assert_eq!(out.asked[0], b"0 0\n1 1\n2 0\n3 0\n");
+}

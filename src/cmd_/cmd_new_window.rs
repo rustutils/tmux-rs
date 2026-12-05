@@ -64,12 +64,13 @@ unsafe fn cmd_new_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retv
             wname = CString::new(cleaned).ok();
         }
 
-        // If -S and -n are given and -t is not and a single window with this
-        // name already exists, select it. 3.8 expands the cleaned name again
-        // to compare it.
-        if args_has(args, 'S')
+        // With -S, select an existing window instead of creating one: the
+        // window -t names if there is one there, otherwise the only window
+        // named -n. 3.8 expands the cleaned name again to compare it.
+        if args_has(args, 'S') && idx != -1 {
+            new_wl = winlink_find_by_index((*s).sid(), idx).map(|wl| wl.id);
+        } else if args_has(args, 'S')
             && let Some(wname) = wname.as_ref()
-            && (*target).idx == -1
         {
             let expanded = format_single_bytes(item, wname.as_ptr().cast(), c, s, None, null_mut());
             let expanded_bytes = CStr::from_ptr(expanded.cast()).to_bytes().to_vec();
@@ -85,20 +86,21 @@ unsafe fn cmd_new_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retv
                 cmdq_error!(item, "multiple windows named {}", wname.to_string_lossy());
                 return cmd_retval::CMD_RETURN_ERROR;
             }
+        }
 
-            if new_wl.is_some() {
-                if args_has(args, 'd') {
-                    return cmd_retval::CMD_RETURN_NORMAL;
-                }
-                if session_set_current(s, new_wl) == 0 {
-                    server_redraw_session(s);
-                }
-                if !c.is_null() && !client_get_session(c).is_null() {
-                    (*winlink_window((*s).curw_id())).latest = client_to_id(c);
-                }
-                recalculate_sizes();
+        // Found an existing window to select instead of creating one.
+        if new_wl.is_some() {
+            if args_has(args, 'd') {
                 return cmd_retval::CMD_RETURN_NORMAL;
             }
+            if session_set_current(s, new_wl) == 0 {
+                server_redraw_session(s);
+            }
+            if !c.is_null() && !client_get_session(c).is_null() {
+                (*winlink_window((*s).curw_id())).latest = client_to_id(c);
+            }
+            recalculate_sizes();
+            return cmd_retval::CMD_RETURN_NORMAL;
         }
 
         let before = args_has(args, 'b');
