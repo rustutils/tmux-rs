@@ -90,13 +90,13 @@
 16 src/layout_custom.rs
 26 src/layout_set.rs
 45 src/lib.rs
-75 src/libc.rs
+70 src/libc.rs
 11 src/main.rs
 25 src/menu_/mod.rs
 2 src/message_log/mod.rs
 107 src/mode_tree.rs
 6 src/monitor/mod.rs
-11 src/names.rs
+9 src/names.rs
 4 src/options_/changes.rs
 87 src/options_/mod.rs
 13 src/osdep.rs

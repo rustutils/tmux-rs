@@ -179,10 +179,9 @@ impl session {
 
             log_debug!("new session {} ${}", s.name, s.id);
 
-            if libc::gettimeofday(&raw mut s.creation_time, null_mut()) != 0 {
-                fatal("gettimeofday failed");
-            }
-            session_update_activity(s.as_mut(), &raw mut s.creation_time);
+            s.creation_time = Timestamp::now();
+            let created = s.creation_time;
+            session_update_activity(s.as_mut(), Some(created));
 
             s
         }
@@ -268,21 +267,18 @@ pub unsafe fn session_destroy(s: *mut session, notify: i32, from: *const u8) {
     }
 }
 
-/// Update activity time.
-pub unsafe fn session_update_activity(s: *mut session, from: *mut timeval) {
+/// Sets the session's activity time to `from`, or to now, and restarts
+/// its lock timer (lock-after-time) when it is attached.
+pub unsafe fn session_update_activity(s: *mut session, from: Option<Timestamp>) {
     unsafe {
-        if from.is_null() {
-            libc::gettimeofday(&raw mut (*s).activity_time, null_mut());
-        } else {
-            memcpy__(&raw mut (*s).activity_time, from);
-        }
+        (*s).activity_time = from.unwrap_or_else(Timestamp::now);
 
         log_debug!(
             "session ${} {} activity {}.{:06}",
             (*s).id,
             (*s).name,
-            (*s).activity_time.tv_sec,
-            (*s).activity_time.tv_usec,
+            (*s).activity_time.sec,
+            (*s).activity_time.usec,
         );
 
         // Cancel any existing lock timer.
@@ -302,7 +298,7 @@ pub unsafe fn session_update_activity(s: *mut session, from: *mut timeval) {
                         log_debug!(
                             "session {} locked, activity time {}",
                             (*s).name,
-                            (*s).activity_time.tv_sec,
+                            (*s).activity_time.sec,
                         );
                         server_lock_session(s);
                         recalculate_sizes();

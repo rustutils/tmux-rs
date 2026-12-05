@@ -399,7 +399,7 @@ unsafe fn format_lookup(ft: &format_tree, key: &[u8], for_time: bool) -> Option<
 
         if let Some(fte) = table_get(key) {
             return match (fte.cb)(ft) {
-                format_table_type::Time(tv) => Some(Value::Time(tv.tv_sec)),
+                format_table_type::Time(tv) => Some(Value::Time(tv.sec)),
                 format_table_type::Bytes(s) => Some(Value::Bytes(s.into_owned())),
                 format_table_type::None => None,
             };

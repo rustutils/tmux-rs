@@ -152,8 +152,8 @@ pub unsafe fn window_client_build(
                     let ca = window_client_item_client(*itema);
                     let cb = window_client_item_client(*itemb);
 
-                    timer::new(&raw const (*cb).creation_time)
-                        .cmp(&timer::new(&raw const (*ca).creation_time))
+                    (*cb).creation_time
+                        .cmp(&(*ca).creation_time)
                         .then_with(|| (*ca).name.cmp(&(*cb).name))
                         .maybe_reverse((*sort_crit).reversed)
                 });
@@ -163,8 +163,8 @@ pub unsafe fn window_client_build(
                     let ca = window_client_item_client(*itema);
                     let cb = window_client_item_client(*itemb);
 
-                    timer::new(&raw const (*cb).activity_time)
-                        .cmp(&timer::new(&raw const (*ca).activity_time))
+                    (*cb).activity_time
+                        .cmp(&(*ca).activity_time)
                         .then_with(|| (*ca).name.cmp(&(*cb).name))
                         .maybe_reverse((*sort_crit).reversed)
                 });

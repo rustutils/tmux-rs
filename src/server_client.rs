@@ -156,11 +156,6 @@ unsafe fn server_client_with_default_key_table<R>(c: *mut client, f: impl FnOnce
     }
 }
 
-/// A timeval as the time since the epoch.
-fn timeval_duration(tv: libc::timeval) -> Duration {
-    Duration::new(tv.tv_sec as u64, tv.tv_usec as u32 * 1000)
-}
-
 /// Milliseconds from when `table` was entered to `activity`. Like C, a
 /// client whose activity is older than the table's gives a huge number.
 fn ms_since_entered(table: &KeyTableRef, activity: Duration) -> u64 {
@@ -260,10 +255,8 @@ pub unsafe fn server_client_create(fd: i32) -> *mut client {
 
         (*c).peer = proc_add_peer(SERVER_PROC, fd, PeerHandler::Server(id));
 
-        if libc::gettimeofday(&raw mut (*c).creation_time, null_mut()) != 0 {
-            fatal("gettimeofday failed");
-        }
-        memcpy__(&raw mut (*c).activity_time, &raw mut (*c).creation_time);
+        (*c).creation_time = Timestamp::now();
+        (*c).activity_time = (*c).creation_time;
 
         std::ptr::write(&raw mut (*c).environ, Box::new(Environ::new()));
 
@@ -354,8 +347,8 @@ pub unsafe fn server_client_attached_lost(c: *mut client) {
                     continue;
                 }
                 if found.is_null()
-                    || timer::new(&raw const (*loop_).activity_time)
-                        > timer::new(&raw const (*found).activity_time)
+                    || (*loop_).activity_time
+                        > (*found).activity_time
                 {
                     found = loop_;
                 }
@@ -411,8 +404,8 @@ pub unsafe fn server_client_set_session(c: *mut client, s: *mut session) {
             (*winlink_window((*s).curw_id())).latest = client_to_id(c);
             recalculate_sizes();
             window_update_focus(winlink_window((*s).curw_id()));
-            session_update_activity(s, null_mut());
-            libc::gettimeofday(&raw mut (*s).last_attached_time, null_mut());
+            session_update_activity(s, None);
+            (*s).last_attached_time = Timestamp::now();
             winlink_remove_flags((*s).curw_id().expect("current window"), WINLINK_ALERTFLAGS);
             alerts_check_session(&*s);
             tty_update_client_offset(c);
@@ -873,9 +866,8 @@ pub unsafe fn server_client_is_assume_paste(c: *mut client) -> bool {
             return false;
         }
 
-        let mut tv: timeval = zeroed();
-        timersub(&raw const (*c).activity_time, &raw const (*c).last_activity_time, &raw mut tv);
-        if tv.tv_sec == 0 && (tv.tv_usec as i64) < t * 1000 {
+        let tv = (*c).activity_time.minus((*c).last_activity_time);
+        if tv.sec == 0 && tv.usec < t * 1000 {
             if (*c).flags.intersects(client_flag::ASSUMEPASTING) {
                 return true;
             }
@@ -955,10 +947,8 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, mut ev: key_event
 
                 // Update the activity timer.
                 (*c).last_activity_time = (*c).activity_time;
-                if libc::gettimeofday(&raw mut (*c).activity_time, null_mut()) != 0 {
-                    fatal("gettimeofday failed");
-                }
-                session_update_activity(s, &raw mut (*c).activity_time);
+                (*c).activity_time = Timestamp::now();
+                session_update_activity(s, Some((*c).activity_time));
 
                 // Check for mouse keys.
                 (*m).valid = false;
@@ -1051,7 +1041,7 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, mut ev: key_event
                 };
                 let mut env = TablesEnv {
                     default: server_client_with_default_key_table(c, <[u8]>::to_vec),
-                    activity: timeval_duration((*c).activity_time),
+                    activity: (*c).activity_time.as_duration(),
                 };
                 let outcome = (*c).keys.decide(&mut env, key, mode_table, options);
                 if outcome.status {
@@ -1710,7 +1700,7 @@ unsafe fn server_client_repeat_timer_fire(cid: ClientId) {
         let Some(c) = client_from_id(cid) else { return };
         let mut env = TablesEnv {
             default: server_client_with_default_key_table(c, <[u8]>::to_vec),
-            activity: timeval_duration((*c).activity_time),
+            activity: (*c).activity_time.as_duration(),
         };
         if (*c).keys.repeat_expired(&mut env) {
             server_status_client(c);
@@ -2167,16 +2157,14 @@ unsafe fn server_client_dispatch_message(c: *mut client, imsg: *mut imsg) -> i32
                 } /* exited already */
                 let s = client_get_session(c);
 
-                if libc::gettimeofday(&raw mut (*c).activity_time, null_mut()) != 0 {
-                    fatal("gettimeofday failed");
-                }
+                (*c).activity_time = Timestamp::now();
 
                 tty_start_tty(c);
                 server_redraw_client(c);
                 recalculate_sizes();
 
                 if !s.is_null() {
-                    session_update_activity(s, &raw mut (*c).activity_time);
+                    session_update_activity(s, Some((*c).activity_time));
                 }
             }
             msgtype::MSG_SHELL => {

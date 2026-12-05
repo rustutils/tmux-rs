@@ -31,7 +31,7 @@ pub static mut GLOBAL_S_OPTIONS: *mut options = null_mut();
 pub static mut GLOBAL_W_OPTIONS: *mut options = null_mut();
 
 /// When the server started, set once by [`server_start`].
-pub static START_TIME: std::sync::OnceLock<timeval> = std::sync::OnceLock::new();
+pub static START_TIME: std::sync::OnceLock<Timestamp> = std::sync::OnceLock::new();
 
 /// The server socket path, set once by [`tmux_main`].
 static SOCKET_PATH: std::sync::OnceLock<CString> = std::sync::OnceLock::new();

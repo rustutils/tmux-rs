@@ -18,25 +18,12 @@
 //! the only place entity fields are read for sorting, so the comparators
 //! in sort.rs stay safe and testable.
 
-use crate::libc::timeval;
 use crate::sort::{
-    BufferKey, ClientKey, KeyBindingKey, PaneKey, SessionKey, SortCriteria, SortError, Timestamp,
+    BufferKey, ClientKey, KeyBindingKey, PaneKey, SessionKey, SortCriteria, SortError,
     WinlinkKey,
     sort_by,
 };
 use crate::*;
-
-/// A timeval as a sort timestamp.
-#[expect(
-    clippy::useless_conversion,
-    reason = "tv_usec is i32 on macOS, tv_sec is i64 everywhere so this always fires"
-)]
-fn timestamp(tv: &timeval) -> Timestamp {
-    Timestamp {
-        sec: i64::from(tv.tv_sec),
-        usec: i64::from(tv.tv_usec),
-    }
-}
 
 /// Paste buffers, given newest first, sorted by `criteria`.
 pub fn sort_buffers(buffers: Vec<PasteBuffer>, criteria: &SortCriteria) -> Vec<PasteBuffer> {
@@ -72,8 +59,8 @@ pub unsafe fn sort_get_clients(criteria: &SortCriteria) -> Vec<*mut client> {
                     name: (*c).name.clone(),
                     sx: (*c).tty.state.sx,
                     sy: (*c).tty.state.sy,
-                    creation: timestamp(&(*c).creation_time),
-                    activity: timestamp(&(*c).activity_time),
+                    creation: (*c).creation_time,
+                    activity: (*c).activity_time,
                 };
                 (key, c)
             })
@@ -92,8 +79,8 @@ unsafe fn session_key(s: *mut session) -> SessionKey {
         SessionKey {
             id: (*s).id,
             name: (*s).name.to_string(),
-            creation: timestamp(&(*s).creation_time),
-            activity: timestamp(&(*s).activity_time),
+            creation: (*s).creation_time,
+            activity: (*s).activity_time,
         }
     }
 }
@@ -153,8 +140,8 @@ unsafe fn winlink_key(wl: Winlink) -> Option<WinlinkKey> {
         Some(WinlinkKey {
             idx: wl.idx,
             name: (*w).name.clone().unwrap_or_default(),
-            creation: timestamp(&(*w).creation_time),
-            activity: timestamp(&(*w).activity_time),
+            creation: (*w).creation_time,
+            activity: (*w).activity_time,
             size: u64::from((*w).sx) * u64::from((*w).sy),
         })
     }

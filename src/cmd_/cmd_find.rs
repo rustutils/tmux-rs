@@ -84,7 +84,7 @@ pub unsafe fn cmd_find_client_better(c: *const client, than: *const client) -> i
         return 1;
     }
     unsafe {
-        timer::new(&raw const (*c).activity_time).cmp(&timer::new(&raw const (*than).activity_time))
+        (*c).activity_time.cmp(&(*than).activity_time)
             as i32
     }
 }
@@ -130,7 +130,7 @@ pub unsafe fn cmd_find_session_better(
                 return 0;
             }
         }
-        (timer::new(&raw const (*s).activity_time) > timer::new(&raw const (*than).activity_time))
+        ((*s).activity_time > (*than).activity_time)
             as i32
     }
 }

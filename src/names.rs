@@ -28,27 +28,23 @@
 
 use std::time::Duration;
 
-use crate::libc::{gettimeofday, memcpy, strchr, strcspn, strlen, strncmp};
+use crate::libc::{strchr, strcspn, strlen, strncmp};
 use crate::*;
 use crate::options_::*;
 
-/// Returns 0 if the name update interval has elapsed, or the remaining
-/// microseconds if the timer hasn't expired yet.
-pub unsafe fn name_time_expired(w: *mut window, tv: *mut timeval) -> c_int {
-    unsafe {
-        let mut offset: MaybeUninit<timeval> = MaybeUninit::<timeval>::uninit();
-
-        timersub(tv, &raw mut (*w).name_time, offset.as_mut_ptr());
-        let offset = offset.assume_init_ref();
-
-        // tv_usec is i64 on Linux and i32 on macOS. After timersub it is
-        // between 0 and 999999, so the cast keeps it on both.
-        let elapsed = Duration::from_micros(offset.tv_usec as u64);
-        if offset.tv_sec != 0 || elapsed > NAME_INTERVAL {
-            0
-        } else {
-            (NAME_INTERVAL - elapsed).as_micros() as c_int
-        }
+/// How long until a window may be renamed again: zero once
+/// `NAME_INTERVAL` has passed since `name_time`, its last rename, else
+/// the rest of the interval (C's `name_time_expired`, in microseconds
+/// there). A rename in another second, also a later one when the clock
+/// went back, counts as expired, as in C.
+fn name_time_left(name_time: Timestamp, now: Timestamp) -> Duration {
+    let offset = now.minus(name_time);
+    // After minus the microseconds are between 0 and 999999.
+    let elapsed = Duration::from_micros(offset.usec as u64);
+    if offset.sec != 0 || elapsed > NAME_INTERVAL {
+        Duration::ZERO
+    } else {
+        NAME_INTERVAL - elapsed
     }
 }
 
@@ -56,8 +52,6 @@ pub unsafe fn name_time_expired(w: *mut window, tv: *mut timeval) -> c_int {
 /// Rate-limited by `NAME_INTERVAL` to avoid excessive renames.
 pub unsafe fn check_window_name(w: *mut window) {
     unsafe {
-        let mut tv: timeval = zeroed();
-
         let active = window_active_pane(w);
         if active.is_null() {
             return;
@@ -76,29 +70,25 @@ pub unsafe fn check_window_name(w: *mut window) {
         }
         log_debug!("@{} pane changed", (*w).id);
 
-        gettimeofday(&raw mut tv, null_mut());
-        let left = name_time_expired(w, &raw mut tv);
-        if left != 0 {
+        let now = Timestamp::now();
+        let left = name_time_left((*w).name_time, now);
+        if !left.is_zero() {
             if (*w).name_event.is_none() {
-                log_debug!("@{} timer queued ({})", (*w).id, left);
+                log_debug!("@{} timer queued ({})", (*w).id, left.as_micros());
                 let wid = WindowId((*w).id);
                 (*w).name_event = timer_add(
-                    Duration::from_micros(left as u64),
+                    left,
                     Box::new(move || {
                         let Some(w) = window_from_id(wid) else { return };
                         log_debug!("@{} timer expired", (*w).id);
                     }),
                 );
             } else {
-                log_debug!("@{} timer already queued ({})", (*w).id, left);
+                log_debug!("@{} timer already queued ({})", (*w).id, left.as_micros());
             }
             return;
         }
-        memcpy(
-            &raw mut (*w).name_time as _,
-            &raw const tv as _,
-            size_of::<timeval>(),
-        );
+        (*w).name_time = now;
         (*w).name_event = None;
 
         (*active).flags &= !window_pane_flags::PANE_CHANGED;
@@ -332,5 +322,16 @@ mod tests {
     #[test]
     fn login_shell_path() {
         assert_eq!(parse("-/bin/zsh"), "zsh");
+    }
+
+    #[test]
+    fn rename_interval() {
+        let t = |sec, usec| Timestamp { sec, usec };
+        assert_eq!(name_time_left(t(10, 0), t(10, 100_000)), Duration::from_micros(400_000));
+        assert_eq!(name_time_left(t(10, 0), t(10, 600_000)), Duration::ZERO);
+        // Another second counts as expired, also a clock that went back.
+        assert_eq!(name_time_left(t(10, 900_000), t(11, 100_000)), Duration::from_micros(300_000));
+        assert_eq!(name_time_left(t(10, 0), t(11, 0)), Duration::ZERO);
+        assert_eq!(name_time_left(t(10, 0), t(9, 0)), Duration::ZERO);
     }
 }

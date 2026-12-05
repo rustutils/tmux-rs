@@ -113,6 +113,7 @@ cfg_pub_mods! {
     mod session_;
     mod links;
     mod sort;
+    mod timestamp;
     mod wait_channel;
     mod sort_get;
     mod spawn;
@@ -167,6 +168,7 @@ use std::{
 
 use tmux_log::*;
 
+pub use crate::timestamp::Timestamp;
 pub use crate::tmux::tmux_main;
 use crate::{
     alerts::*,
@@ -1171,7 +1173,7 @@ struct window_pane {
     pid: pid_t,
     tty: [u8; TTY_NAME_MAX],
     status: i32,
-    dead_time: timeval,
+    dead_time: Timestamp,
 
     fd: i32,
     /// Buffered data read from the PTY fd.
@@ -1290,13 +1292,13 @@ struct window {
 
     name: Option<String>,
     name_event: Option<TimerHandle>,
-    name_time: timeval,
+    name_time: Timestamp,
 
     alerts_timer: Option<TimerHandle>,
     offset_timer: Option<TimerHandle>,
 
-    activity_time: timeval,
-    creation_time: timeval,
+    activity_time: Timestamp,
+    creation_time: Timestamp,
 
     active: Option<PaneId>,
     /// Stack of last-visited panes (MRU order, head = most recent).
@@ -1701,9 +1703,9 @@ struct session {
     name: Cow<'static, str>,
     cwd: Option<PathBuf>,
 
-    creation_time: timeval,
-    last_attached_time: timeval,
-    activity_time: timeval,
+    creation_time: Timestamp,
+    last_attached_time: Timestamp,
+    activity_time: Timestamp,
 
     lock_timer: Option<TimerHandle>,
 
@@ -2414,11 +2416,11 @@ struct client {
     out_fd: c_int,
     retval: c_int,
 
-    creation_time: timeval,
-    activity_time: timeval,
+    creation_time: Timestamp,
+    activity_time: Timestamp,
     /// The activity time before the latest key, to guess at pastes from
     /// how quickly keys arrive.
-    last_activity_time: timeval,
+    last_activity_time: Timestamp,
 
     environ: Box<Environ>,
     jobs: Option<Box<format_jobs::FormatJobs<JobId>>>,

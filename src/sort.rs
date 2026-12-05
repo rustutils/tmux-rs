@@ -30,6 +30,8 @@
 use std::cmp::Ordering;
 use std::fmt;
 
+pub use crate::timestamp::Timestamp;
+
 use thiserror::Error;
 
 /// Which property a list is sorted by.
@@ -222,15 +224,6 @@ pub fn would_window_tree_swap(criteria: &SortCriteria, a: &WinlinkKey, b: &Winli
         return false;
     }
     criteria.compare(a, b) != Ordering::Equal
-}
-
-/// A time as seconds and microseconds, compared like C's timercmp.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Timestamp {
-    /// Seconds.
-    pub sec: i64,
-    /// Microseconds.
-    pub usec: i64,
 }
 
 /// Compares ASCII case insensitively, like strcasecmp.

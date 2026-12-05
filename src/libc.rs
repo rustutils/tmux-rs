@@ -199,55 +199,6 @@ pub unsafe fn regexec(
     unsafe { ::libc::regexec(preg, input.cast(), nmatch, pmatch, eflags) }
 }
 
-/// result must be initialized after this function
-#[inline]
-pub unsafe fn timersub(a: *const timeval, b: *const timeval, result: *mut timeval) {
-    // implemented as a macro by most libc's
-    unsafe {
-        (*result).tv_sec = (*a).tv_sec - (*b).tv_sec;
-        (*result).tv_usec = (*a).tv_usec - (*b).tv_usec;
-        if (*result).tv_usec < 0 {
-            (*result).tv_sec -= 1;
-            (*result).tv_usec += 1000000;
-        }
-    }
-}
-
-/// Compares timevals through pointers, for use with comparison operators.
-pub struct timer(*const libc::timeval);
-impl timer {
-    /// # Safety
-    ///
-    /// `ptr` must stay valid for reads as long as the timer exists.
-    pub unsafe fn new(ptr: *const libc::timeval) -> Self {
-        Self(ptr)
-    }
-}
-impl Eq for timer {}
-impl PartialEq for timer {
-    fn eq(&self, other: &Self) -> bool {
-        // SAFETY: timer::new requires the pointer to stay valid.
-        unsafe { (*self.0).tv_sec == (*other.0).tv_sec && (*self.0).tv_usec == (*other.0).tv_usec }
-    }
-}
-impl Ord for timer {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        // SAFETY: timer::new requires the pointer to stay valid.
-        unsafe {
-            if (*self.0).tv_sec == (*other.0).tv_sec {
-                (*self.0).tv_usec.cmp(&(*other.0).tv_usec)
-            } else {
-                (*self.0).tv_sec.cmp(&(*other.0).tv_sec)
-            }
-        }
-    }
-}
-impl PartialOrd for timer {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
 pub unsafe fn strcmp(cs: *const u8, ct: *const u8) -> i32 {
     unsafe { ::libc::strcmp(cs.cast(), ct.cast()) }
 }

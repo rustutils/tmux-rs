@@ -814,7 +814,7 @@ unsafe fn input_add_request(
                 if !(*loop_).tty.flags.intersects(tty_flags::TTY_STARTED) {
                     continue;
                 }
-                if c.is_null() || timer_after(&(*loop_).activity_time, &(*c).activity_time) {
+                if c.is_null() || (*loop_).activity_time > (*c).activity_time {
                     c = loop_;
                 }
             }
@@ -847,11 +847,6 @@ unsafe fn input_add_request(
             }
         }
     }
-}
-
-/// Whether time `a` is after `b`.
-fn timer_after(a: &timeval, b: &timeval) -> bool {
-    (a.tv_sec, a.tv_usec) > (b.tv_sec, b.tv_usec)
 }
 
 /// Writes an answer to a pane's program, outside a parse.

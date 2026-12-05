@@ -324,14 +324,7 @@ impl ItemHost {
             for (name, value) in values {
                 match value {
                     FormatValue::Bytes(bytes) => format_add_bytes(ft, name.as_bytes(), bytes),
-                    FormatValue::Time(secs) => {
-                        let tv = timeval {
-                            tv_sec: *secs,
-                            tv_usec: 0,
-                        };
-                        let name = CString::new(*name).unwrap_or_default();
-                        format_add_tv(ft, name.as_ptr().cast(), &raw const tv);
-                    }
+                    FormatValue::Time(secs) => format_add_time(ft, name.as_bytes(), *secs),
                 }
             }
             ft

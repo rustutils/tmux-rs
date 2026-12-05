@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use crate::compat::imsg::{IMSG_HEADER_SIZE, MAX_IMSGSIZE};
-use crate::libc::{WEXITSTATUS, WIFEXITED, close, gettimeofday};
+use crate::libc::{WEXITSTATUS, WIFEXITED, close};
 use crate::*;
 use crate::sort::{SortCriteria, SortOrder};
 use crate::options_::*;
@@ -399,7 +399,7 @@ pub unsafe fn server_destroy_pane(wp: *mut window_pane, notify: i32) {
                     }
                     (*wp).flags |= window_pane_flags::PANE_STATUSDRAWN;
 
-                    gettimeofday(&raw mut (*wp).dead_time, null_mut());
+                    (*wp).dead_time = Timestamp::now();
                     if notify != 0 {
                         server_fire_pane_exit("pane-died", wp);
                     }
@@ -485,8 +485,8 @@ pub unsafe fn server_newer_session(s_loop: *mut session, s_out: *mut session) ->
         if s_out.is_null() {
             return 1;
         }
-        (timer::new(&raw const (*s_loop).activity_time)
-            > timer::new(&raw const (*s_out).activity_time)) as i32
+        ((*s_loop).activity_time
+            > (*s_out).activity_time) as i32
     }
 }
 

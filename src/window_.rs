@@ -14,7 +14,7 @@
 use crate::options_::option_id;
 use crate::compat::HOST_NAME_MAX;
 use crate::libc::{
-    FIONREAD, FNM_CASEFOLD, TIOCSWINSZ, close, fnmatch, free, gethostname, gettimeofday, ioctl,
+    FIONREAD, FNM_CASEFOLD, TIOCSWINSZ, close, fnmatch, free, gethostname, ioctl,
     isspace, memset, regcomp, regex_t, regexec, regfree, winsize,
 };
 #[cfg(feature = "utempter")]
@@ -518,7 +518,7 @@ pub unsafe fn window_find_by_id(id: u32) -> *mut window {
 
 pub unsafe fn window_update_activity(w: NonNull<window>) {
     unsafe {
-        gettimeofday(&raw mut (*w.as_ptr()).activity_time, null_mut());
+        (*w.as_ptr()).activity_time = Timestamp::now();
         alerts_queue(w, window_flag::ACTIVITY);
     }
 }
@@ -603,7 +603,7 @@ pub unsafe fn window_create(sx: u32, sy: u32, mut xpixel: u32, mut ypixel: u32) 
         (*(&raw mut WINDOWS)).insert((*w_stable).id, w_stable);
 
         window_set_fill_cells(w_stable);
-        gettimeofday(&raw mut (*w_stable).creation_time, null_mut());
+        (*w_stable).creation_time = Timestamp::now();
         window_update_activity(NonNull::new_unchecked(w_stable));
 
         log_debug!(

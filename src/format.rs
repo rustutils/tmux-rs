@@ -49,12 +49,12 @@ pub enum format_type {
     FORMAT_TYPE_PANE,
 }
 
-/// An entry that `format_add`, `format_add_tv` or `format_add_cb` put in a
+/// An entry that `format_add`, `format_add_time` or `format_add_cb` put in a
 /// format tree.
 pub enum format_entry {
     /// A value, as bytes.
     Value(Vec<u8>),
-    /// A time in seconds (`format_add_tv`).
+    /// A time in seconds (`format_add_time`).
     Time(time_t),
     /// A callback, run the first time the entry is looked up and kept.
     Callback(format_cb, std::cell::OnceCell<Vec<u8>>),
@@ -2380,9 +2380,9 @@ pub unsafe fn format_cb_wrap_flag(ft: &format_tree) -> format_table_type {
 /// Callback for `buffer_created`.
 pub fn format_cb_buffer_created(ft: &format_tree) -> format_table_type {
     ft.pb.as_ref().map_or(format_table_type::None, |pb| {
-        format_table_type::Time(timeval {
-            tv_sec: pb.created(),
-            tv_usec: 0,
+        format_table_type::Time(Timestamp {
+            sec: pb.created(),
+            usec: 0,
         })
     })
 }
@@ -2442,7 +2442,7 @@ pub unsafe fn format_cb_session_last_attached(ft: &format_tree) -> format_table_
 
 /// Callback for `start_time`.
 pub unsafe fn format_cb_start_time(_ft: &format_tree) -> format_table_type {
-    format_table_type::Time(START_TIME.get().copied().unwrap_or(timeval { tv_sec: 0, tv_usec: 0 }))
+    format_table_type::Time(START_TIME.get().copied().unwrap_or_default())
 }
 
 /// Callback for `window_activity`.
@@ -2653,10 +2653,7 @@ fn format_pane_time(t: time_t) -> format_table_type {
     if t == 0 {
         return format_table_type::None;
     }
-    format_table_type::Time(timeval {
-        tv_sec: t,
-        tv_usec: 0,
-    })
+    format_table_type::Time(Timestamp { sec: t, usec: 0 })
 }
 
 /// Callback for `pane_last_prompt_time`: when the pane's shell last
@@ -2743,9 +2740,9 @@ pub unsafe fn format_cb_pane_command_status(ft: &format_tree) -> format_table_ty
 pub unsafe fn format_cb_pane_last_output_time(ft: &format_tree) -> format_table_type {
     unsafe {
         match format_pane(ft) {
-            Some(wp) if wp.last_output_time != 0 => format_table_type::Time(timeval {
-                tv_sec: wp.last_output_time,
-                tv_usec: 0,
+            Some(wp) if wp.last_output_time != 0 => format_table_type::Time(Timestamp {
+                sec: wp.last_output_time,
+                usec: 0,
             }),
             _ => format_table_type::None,
         }
@@ -2978,7 +2975,7 @@ pub enum format_table_type {
     #[default]
     None,
     Bytes(Cow<'static, [u8]>),
-    Time(timeval),
+    Time(Timestamp),
 }
 
 impl format_table_type {
@@ -3341,7 +3338,7 @@ pub unsafe fn format_each(ft: *mut format_tree, mut cb: impl FnMut(&[u8], &[u8])
             match value {
                 format_table_type::None => continue,
                 format_table_type::Time(tv) => {
-                    let s = format!("{}", tv.tv_sec);
+                    let s = format!("{}", tv.sec);
                     cb(fte.key.as_bytes(), s.as_bytes());
                 }
                 format_table_type::Bytes(bytes) => {
@@ -3388,11 +3385,14 @@ pub unsafe fn format_add_bytes(ft: *mut format_tree, key: &[u8], value: &[u8]) {
     }
 }
 
-/// Add a key and time.
-pub unsafe fn format_add_tv(ft: *mut format_tree, key: *const u8, tv: *const timeval) {
+/// Adds `key` as a time of `secs` seconds since the epoch (C's
+/// `format_add_tv`, which keeps only the seconds of its timeval).
+///
+/// # Safety
+/// `ft` must be a valid format tree.
+pub unsafe fn format_add_time(ft: *mut format_tree, key: &[u8], secs: i64) {
     unsafe {
-        let key = CStr::from_ptr(key.cast()).to_bytes().to_vec();
-        (*ft).tree.insert(key, format_entry::Time((*tv).tv_sec));
+        (*ft).tree.insert(key.to_vec(), format_entry::Time(secs));
     }
 }
 
