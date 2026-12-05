@@ -20,7 +20,7 @@ use std::ffi::CString;
 use crate::cmd_::context::QuietError;
 use crate::cmd_::window_op::{Edge, Fit, LayoutChoice, LinkWindow, NewWindow, ResizeWindow, Step, WindowOp};
 use crate::options_::*;
-use crate::pane_ops::{print_created, spawn_context_for, spawn_context_free, spawn_cwd};
+use crate::pane_ops::{filter_true, print_created, spawn_context_for, spawn_context_free, spawn_cwd};
 use crate::*;
 
 /// Carries out `op` for the queue item `item`. An error is the
@@ -87,9 +87,11 @@ pub unsafe fn window_op_apply(item: *mut cmdq_item, op: WindowOp) -> Result<(), 
                     server_kill_window(w, 1);
                 }
             }
-            WindowOp::KillOthers { session, keep } => {
+            WindowOp::KillOthers { session, keep, filter } => {
                 if let (Some(s), Some(w)) = (session_from_id(session), window_from_id(keep)) {
-                    kill_other_windows(s, w);
+                    // Filters come from C strings and hold no NUL.
+                    let filter = filter.map(|f| CString::new(f).expect("filter with a NUL"));
+                    kill_other_windows(item, s, w, filter.as_ref());
                 }
             }
             WindowOp::Unlink {
@@ -231,9 +233,10 @@ unsafe fn select_window(
     }
 }
 
-/// kill-window -a: kills every window of `s` but `w`, then `w` if `s`
-/// has it more than once.
-unsafe fn kill_other_windows(s: *mut session, w: *mut window) {
+/// kill-window -a: kills every window of `s` but `w` that `filter` is
+/// true for, then `w` if `s` has it more than once and the filter is
+/// true for one of its winlinks.
+unsafe fn kill_other_windows(item: *mut cmdq_item, s: *mut session, w: *mut window, filter: Option<&CString>) {
     unsafe {
         if winlink_count((*s).sid()) <= 1 {
             return;
@@ -243,14 +246,27 @@ unsafe fn kill_other_windows(s: *mut session, w: *mut window) {
         // session's winlinks (in a group they are made again, so the
         // target winlink may be gone after the first kill, 3.8 reads it
         // after it was freed). Compare windows, not winlinks.
-        while let Some(other) = (*s).windows().into_iter().find(|wl| winlink_window(*wl) != w) {
+        while let Some(other) = (*s)
+            .windows()
+            .into_iter()
+            .find(|wl| winlink_window(*wl) != w && filter_true(item, filter, s, Some(wl.id), null_mut()))
+        {
             server_kill_window(winlink_window(other), 0);
         }
 
         // If the current window appears in the session more than once,
-        // kill it as well.
-        let found = (*s).windows().into_iter().filter(|wl| winlink_window(*wl) == w).count();
-        if found > 1 {
+        // kill it as well if the filter is true for one of its winlinks.
+        let mut found = 0;
+        let mut kill_current = false;
+        for wl in (*s).windows() {
+            if winlink_window(wl) == w {
+                found += 1;
+                if filter_true(item, filter, s, Some(wl.id), null_mut()) {
+                    kill_current = true;
+                }
+            }
+        }
+        if kill_current && found > 1 {
             server_kill_window(w, 0);
         }
 

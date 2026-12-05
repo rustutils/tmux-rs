@@ -28,6 +28,8 @@
 - `swap-window` runs the `after-swap-window` hook, as in tmux 3.8.
 - `kill-pane -f` (tmux 3.8): with `-a`, only the panes the filter is true for
   are killed. Its usage line says the target is a pane.
+- `kill-window -f` (tmux 3.8): with `-a`, only the windows the filter is true
+  for are killed.
 - `select-layout` gives tmux 3.8's errors for a layout string ("malformed
   layout header", "invalid layout checksum", "trailing data"), and skips
   spaces before it.

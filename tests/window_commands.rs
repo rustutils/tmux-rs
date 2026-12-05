@@ -226,6 +226,26 @@ fn kill_window_like_3_8() {
 }
 
 #[test]
+fn kill_window_with_a_filter_like_3_8() {
+    like_3_8(&with_three(&[
+        &["killw", "-f", "1"],
+        &["killw", "-a", "-t", ":0", "-f", "#{==:#{window_name},two}"],
+        &["killw", "-a", "-t", ":0", "-f", "#{window_active}"],
+        &["linkw", "-s", ":0", "-t", ":5"],
+        &["killw", "-a", "-t", ":0", "-f", "#{==:#{window_index},9}"],
+        &["killw", "-a", "-t", ":0", "-f", "#{==:#{window_index},5}"],
+    ]));
+}
+
+#[test]
+fn kill_window_with_a_filter_keeps_a_linked_target_like_3_8() {
+    like_3_8(&with_three(&[
+        &["linkw", "-s", ":0", "-t", ":5"],
+        &["killw", "-a", "-t", ":0", "-f", "#{==:#{window_name},one}"],
+    ]));
+}
+
+#[test]
 fn kill_the_last_window_like_3_8() {
     like_3_8(&[
         &["new", "-d", "-s", "other"],

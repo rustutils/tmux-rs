@@ -180,10 +180,16 @@ pub enum WindowOp {
     /// Kill a window (kill-window): close it in every session, then
     /// renumber the sessions that renumber-windows says.
     Kill(WindowId),
-    /// Kill every window of the session but `keep` (kill-window -a),
-    /// and `keep` too when the session has it more than once. Nothing
+    /// Kill every window of the session but `keep` (kill-window -a)
+    /// that `filter` is true for (-f, expanded for each winlink after
+    /// the kills before it), and `keep` too when the session has it more
+    /// than once and the filter is true for one of its winlinks. Nothing
     /// happens when the session has one window.
-    KillOthers { session: SessionId, keep: WindowId },
+    KillOthers {
+        session: SessionId,
+        keep: WindowId,
+        filter: Option<Vec<u8>>,
+    },
     /// Take the winlink out of its session (unlink-window). Unless
     /// `force` (-k), this fails when no other session has the window.
     Unlink {

@@ -25,8 +25,8 @@ pub static CMD_KILL_WINDOW_ENTRY: cmd_entry = cmd_entry {
     name: "kill-window",
     alias: Some("killw"),
 
-    args: args_parse::new("at:", 0, 0, None),
-    usage: "[-a] [-t target-window]",
+    args: args_parse::new("af:t:", 0, 0, None),
+    usage: "[-a] [-f filter] [-t target-window]",
 
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
 
@@ -49,17 +49,33 @@ pub static CMD_UNLINK_WINDOW_ENTRY: cmd_entry = cmd_entry {
     source: cmd_entry_flag::zeroed(),
 };
 
+/// kill-window's errors, with C's messages.
+#[derive(Debug, thiserror::Error)]
+enum KillWindowError {
+    #[error("-f only valid with -a")]
+    FilterWithoutAll,
+}
+
 /// kill-window: kills the target window in every session it is in, or
-/// with -a every other window of the target session. 3.8's -f (a filter
-/// for -a) is not here yet (ENG-170).
+/// with -a every other window of the target session, with -f only those
+/// the filter is true for.
 fn cmd_kill_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    let filter = args.get('f');
+    if filter.is_some() && !args.has('a') {
+        return Err(KillWindowError::FilterWithoutAll.into());
+    }
     // A window target without CANFAIL: the queue found one.
     let (Some(session), Some(window)) = (ctx.target_session().map(|s| s.id), ctx.target_window()) else {
         debug_assert!(false, "kill-window without a target window");
         return Ok(CmdFlow::Done);
     };
-    if ctx.args().has('a') {
-        ctx.window_op(WindowOp::KillOthers { session, keep: window });
+    if args.has('a') {
+        ctx.window_op(WindowOp::KillOthers {
+            session,
+            keep: window,
+            filter: filter.map(<[u8]>::to_vec),
+        });
     } else {
         ctx.window_op(WindowOp::Kill(window));
     }
@@ -110,12 +126,23 @@ mod tests {
     fn kills_the_target_or_the_others() {
         assert_eq!(run(cmd_kill_window_exec, &[]), [WindowOp::Kill(WindowId(2))]);
         assert_eq!(
-            run(cmd_kill_window_exec, &[('a', None)]),
+            run(cmd_kill_window_exec, &[('a', None), ('f', Some("#{window_active}"))]),
             [WindowOp::KillOthers {
                 session: SessionId(1),
-                keep: WindowId(2)
+                keep: WindowId(2),
+                filter: Some(b"#{window_active}".to_vec()),
             }]
         );
+    }
+
+    #[test]
+    fn a_filter_needs_a() {
+        let a = args(&[('f', Some("1"))], &[]);
+        let mut c = ctx_with(&a, parts(), TestHost::default());
+        let Err(err) = cmd_kill_window_exec(&mut c) else {
+            panic!("kill-window -f without -a worked");
+        };
+        assert_eq!(err.to_string(), "-f only valid with -a");
     }
 
     #[test]
