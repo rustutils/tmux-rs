@@ -109,6 +109,33 @@ pub enum LayoutChoice {
     Named { name: Option<Vec<u8>>, undo: bool },
 }
 
+/// new-window, in C's order: with `select_existing` (-S) select the
+/// window at the target index, or else the one window named `name`,
+/// instead of making one. Otherwise make room for -a or -b, spawn the
+/// window, select it unless `detached`, print it for -P and run
+/// after-new-window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewWindow {
+    pub session: SessionId,
+    /// The target winlink and the index the target names (-1 for none).
+    pub target: Option<WinlinkId>,
+    pub index: i32,
+    /// The command's client and target client.
+    pub client: Option<ClientId>,
+    pub target_client: Option<ClientId>,
+    /// -n expanded, checked and cleaned.
+    pub name: Option<Vec<u8>>,
+    pub select_existing: bool,
+    pub after: bool,
+    pub before: bool,
+    pub spawn: SpawnRequest,
+    pub detached: bool,
+    /// -k: a window at the index is replaced.
+    pub kill: bool,
+    /// -P with the -F format if given.
+    pub print: Option<Option<Vec<u8>>>,
+}
+
 /// A change to windows that a window command makes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WindowOp {
@@ -180,6 +207,8 @@ pub enum WindowOp {
         pane: Option<crate::PaneId>,
         choice: LayoutChoice,
     },
+    /// new-window.
+    New(NewWindow),
 }
 
 /// Helpers for the commands' unit tests.

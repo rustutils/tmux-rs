@@ -991,18 +991,39 @@ unsafe fn break_pane(item: *mut cmdq_item, op: BreakPane) -> Result<(), Box<dyn 
         }
 
         if let Some(template) = &op.print {
-            let template = CString::new(template.as_deref().unwrap_or(b"#{session_name}:#{window_index}.#{pane_index}"))
-                .expect("format with a NUL");
-            let cp = format_single_bytes(item, template.as_ptr().cast(), tc, dst_s, Some(wl.id), wp);
-            cmdq_print_bytes(item, CStr::from_ptr(cp.cast()).to_bytes());
-            free_(cp);
+            print_created(item, template.as_deref(), tc, dst_s, Some(wl.id), wp);
         }
         Ok(())
     }
 }
 
-/// What split-window -P prints without -F.
-const SPLIT_WINDOW_TEMPLATE: &[u8] = b"#{session_name}:#{window_index}.#{pane_index}";
+/// What -P prints without -F (split-window, break-pane and new-window
+/// each define it in C, with this text).
+const CREATED_TEMPLATE: &[u8] = b"#{session_name}:#{window_index}.#{pane_index}";
+
+/// Prints what -P asks for a pane or window a command made: `template`
+/// (-F), or [`CREATED_TEMPLATE`], expanded for the client, session,
+/// winlink and pane.
+///
+/// # Safety
+///
+/// `item` is a live item, `tc`, `s` and `wp` live or null.
+pub(crate) unsafe fn print_created(
+    item: *mut cmdq_item,
+    template: Option<&[u8]>,
+    tc: *mut client,
+    s: *mut session,
+    wl: Option<WinlinkId>,
+    wp: *mut window_pane,
+) {
+    unsafe {
+        // Arguments come from C strings and hold no NUL.
+        let template = CString::new(template.unwrap_or(CREATED_TEMPLATE)).expect("format with a NUL");
+        let cp = format_single_bytes(item, template.as_ptr().cast(), tc, s, wl, wp);
+        cmdq_print_bytes(item, CStr::from_ptr(cp.cast()).to_bytes());
+        free_(cp);
+    }
+}
 
 /// split-window (see [`SplitWindow`]), in C's order: the cell, the
 /// spawn, the client's input into an empty pane, the current pane, the
@@ -1074,12 +1095,7 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
         server_status_session(s);
 
         if let Some(template) = &split.print {
-            let template = template.as_deref().unwrap_or(SPLIT_WINDOW_TEMPLATE);
-            // Arguments come from C strings and hold no NUL.
-            let template = CString::new(template).expect("format with a NUL");
-            let cp = format_single_bytes(item, template.as_ptr().cast(), tc, s, wl, new_wp);
-            cmdq_print_bytes(item, CStr::from_ptr(cp.cast()).to_bytes());
-            free_(cp);
+            print_created(item, template.as_deref(), tc, s, wl, new_wp);
         }
 
         let mut fs: cmd_find_state = zeroed();

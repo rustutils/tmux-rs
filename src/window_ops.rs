@@ -18,9 +18,9 @@
 use std::ffi::CString;
 
 use crate::cmd_::context::QuietError;
-use crate::cmd_::window_op::{Edge, Fit, LayoutChoice, LinkWindow, ResizeWindow, Step, WindowOp};
+use crate::cmd_::window_op::{Edge, Fit, LayoutChoice, LinkWindow, NewWindow, ResizeWindow, Step, WindowOp};
 use crate::options_::*;
-use crate::pane_ops::{spawn_context_for, spawn_context_free, spawn_cwd};
+use crate::pane_ops::{print_created, spawn_context_for, spawn_context_free, spawn_cwd};
 use crate::*;
 
 /// Carries out `op` for the queue item `item`. An error is the
@@ -108,6 +108,7 @@ pub unsafe fn window_op_apply(item: *mut cmdq_item, op: WindowOp) -> Result<(), 
             }
             WindowOp::Link(link) => link_window(link)?,
             WindowOp::Resize(resize) => resize_window(resize),
+            WindowOp::New(new) => new_window(item, new)?,
             WindowOp::Layout { window, pane, choice } => select_layout(window, pane, choice)?,
             WindowOp::Renumber(session) => {
                 if let Some(s) = session_from_id(session) {
@@ -401,6 +402,111 @@ unsafe fn select_layout(
         recalculate_sizes();
         server_redraw_window(w);
         events_fire_window("window-layout-changed", w);
+        Ok(())
+    }
+}
+
+/// new-window as C does it, from -S on (the name was checked by the
+/// command).
+unsafe fn new_window(item: *mut cmdq_item, new: NewWindow) -> Result<(), Box<dyn std::error::Error>> {
+    unsafe {
+        let Some(s) = session_from_id(new.session) else {
+            return Ok(());
+        };
+        let c = new.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+        let tc = new.target_client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+        let current = cmdq_get_current(item);
+        // A clean name has no NUL.
+        let wname = new.name.map(|name| CString::new(name).expect("name with a NUL"));
+
+        // With -S, select an existing window instead of creating one: the
+        // window -t names if there is one there, otherwise the only window
+        // named -n. 3.8 expands the cleaned name again to compare it.
+        let mut existing: Option<WinlinkId> = None;
+        if new.select_existing && new.index != -1 {
+            existing = winlink_find_by_index((*s).sid(), new.index).map(|wl| wl.id);
+        } else if new.select_existing
+            && let Some(wname) = wname.as_ref()
+        {
+            let expanded = format_single_bytes(item, wname.as_ptr().cast(), c, s, None, null_mut());
+            let expanded_bytes = CStr::from_ptr(expanded.cast()).to_bytes().to_vec();
+            free_(expanded);
+            for wl in (*s).windows() {
+                if (*winlink_window(wl)).name.as_deref().map(str::as_bytes) != Some(expanded_bytes.as_slice()) {
+                    continue;
+                }
+                if existing.is_none() {
+                    existing = Some(wl.id);
+                    continue;
+                }
+                return Err(format!("multiple windows named {}", wname.to_string_lossy()).into());
+            }
+        }
+
+        // Found an existing window to select instead of creating one.
+        if existing.is_some() {
+            if new.detached {
+                return Ok(());
+            }
+            if session_set_current(s, existing) == 0 {
+                server_redraw_session(s);
+            }
+            if !c.is_null() && !client_get_session(c).is_null() {
+                (*winlink_window((*s).curw_id())).latest = client_to_id(c);
+            }
+            recalculate_sizes();
+            return Ok(());
+        }
+
+        let mut idx = new.index;
+        if new.after || new.before {
+            idx = winlink_shuffle_up(s, new.target, new.before);
+            if idx == -1 {
+                idx = new.index;
+            }
+        }
+
+        let cwd = spawn_cwd(&new.spawn);
+        let mut flags = spawn_flags::empty();
+        if new.detached {
+            flags |= SPAWN_DETACHED;
+        }
+        if new.kill {
+            flags |= SPAWN_KILL;
+        }
+        let mut sc = spawn_context_for(item, &new.spawn, &cwd, flags);
+        sc.s = Some(new.session);
+        sc.tc = new.target_client;
+        sc.name = wname.as_ref().map_or(null(), |n| n.as_ptr().cast());
+        sc.idx = idx;
+        let spawned = spawn_window(&raw mut sc);
+        spawn_context_free(&mut sc);
+        let new_wl = match spawned {
+            Ok(wl) => winlink_of(Some(wl)),
+            Err(cause) => return Err(format!("create window failed: {cause}").into()),
+        };
+
+        if !new.detached || Some(new_wl.id) == (*s).curw_id() {
+            cmd_find_from_winlink(current, new_wl, cmd_find_flags::empty());
+            server_redraw_session_group(s);
+        } else {
+            server_status_session_group(s);
+        }
+
+        if let Some(template) = &new.print {
+            print_created(
+                item,
+                template.as_deref(),
+                tc,
+                s,
+                Some(new_wl.id),
+                window_active_pane(winlink_window(new_wl)),
+            );
+        }
+
+        let mut fs: cmd_find_state = zeroed();
+        cmd_find_from_winlink(&raw mut fs, new_wl, cmd_find_flags::empty());
+        cmdq_insert_hook!(s, item, &raw mut fs, "after-new-window");
         Ok(())
     }
 }

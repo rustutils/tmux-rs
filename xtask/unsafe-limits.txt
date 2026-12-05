@@ -42,7 +42,6 @@
 2 src/cmd_/cmd_find_window.rs
 2 src/cmd_/cmd_kill_session.rs
 2 src/cmd_/cmd_new_session.rs
-2 src/cmd_/cmd_new_window.rs
 79 src/cmd_/cmd_queue.rs
 2 src/cmd_/cmd_rename_session.rs
 2 src/cmd_/cmd_switch_client.rs
@@ -84,7 +83,7 @@
 87 src/options_/mod.rs
 19 src/osdep.rs
 19 src/overlay.rs
-21 src/pane_ops.rs
+23 src/pane_ops.rs
 8 src/pane_pipe.rs
 26 src/pane_prompt.rs
 14 src/paste/mod.rs
@@ -120,7 +119,7 @@
 14 src/window_clock.rs
 390 src/window_copy.rs
 75 src/window_customize.rs
-14 src/window_ops.rs
+16 src/window_ops.rs
 64 src/window_tree.rs
 23 src/xmalloc.rs
 51 utf8/src/lib.rs
