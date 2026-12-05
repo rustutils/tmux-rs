@@ -32,7 +32,7 @@ pub static CMD_SWAP_WINDOW_ENTRY: cmd_entry = cmd_entry {
         cmd_find_flags::empty(),
     ),
 
-    flags: cmd_flag::empty(),
+    flags: cmd_flag::CMD_AFTERHOOK,
     exec: CmdExec::Old(cmd_swap_window_exec),
 };
 

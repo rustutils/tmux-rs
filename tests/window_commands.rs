@@ -348,7 +348,6 @@ fn select_window_in_a_group_like_3_8() {
 // swap-window
 
 #[test]
-#[ignore = "swap-window has no after hook"]
 fn swap_window_like_3_8() {
     like_3_8(&with_three(&[
         &["swapw", "-s", ":1", "-t", ":2"],
@@ -361,7 +360,6 @@ fn swap_window_like_3_8() {
 }
 
 #[test]
-#[ignore = "swap-window has no after hook"]
 fn swap_window_in_a_group_like_3_8() {
     like_3_8(&with_three(&[
         &["new", "-d", "-s", "grp", "-t", "main"],
