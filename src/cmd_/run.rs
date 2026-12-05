@@ -831,7 +831,7 @@ impl CmdHost for ItemHost {
         // SAFETY: the registry holds valid windows, the list is copied.
         unsafe {
             window_from_id(window).map_or_else(Vec::new, |w| {
-                (*w).panes.iter().map(|&wp| PaneId((*wp).id)).collect()
+                window_panes(w).map(|wp| PaneId((*wp).id)).collect()
             })
         }
     }

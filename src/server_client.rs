@@ -824,7 +824,7 @@ unsafe fn server_client_mouse_view(c: *mut client, s: *mut session) -> MouseView
                 .map(|sr| PaneRange { start: sr.start, end: sr.end, argument: sr.argument })
                 .collect(),
         };
-        let panes = (*w).panes.iter().map(|&wp| pane_box(wp)).collect();
+        let panes = window_panes(w).map(&pane_box).collect();
         let last_pane = (*c).mouse.last_pane.and_then(|id| {
             let wp = window_pane_find_by_id(id as u32);
             (!wp.is_null()).then(|| pane_box(wp))
@@ -1258,10 +1258,7 @@ unsafe fn server_client_handle_key0(
             let w = winlink_window((*s).curw_id());
             let mut wp = (*w).active.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
             if wp.is_null() || !pane_prompt::window_pane_has_prompt(wp) {
-                wp = (*w)
-                    .panes
-                    .iter()
-                    .copied()
+                wp = window_panes(w)
                     .find(|&p| pane_prompt::window_pane_has_prompt(p) && window_pane_visible(p))
                     .unwrap_or(null_mut());
             }
@@ -1293,7 +1290,7 @@ pub unsafe fn server_client_loop() {
 
         // Notify modes that pane styles may have changed.
         for w in windows_iter() {
-            for &wp in &(*w).panes.clone() {
+            for wp in window_panes(w) {
                 if (*wp).flags.intersects(window_pane_flags::PANE_STYLECHANGED)
                     && let Some(wme) = (*wp).modes.first().copied().and_then(NonNull::new)
                     && let Some(style_changed) = (*wme.as_ptr()).mode.as_ref().unwrap().style_changed
@@ -1315,7 +1312,7 @@ pub unsafe fn server_client_loop() {
 
         // Any windows will have been redrawn as part of clients, so clear their flags now.
         for w in windows_iter() {
-            for &wp in &(*w).panes {
+            for wp in window_panes(w) {
                 if (*wp).fd != -1 {
                     server_client_check_pane_resize(wp);
                     server_client_check_pane_buffer(wp);
@@ -1327,7 +1324,7 @@ pub unsafe fn server_client_loop() {
 
         // Send theme updates.
         for w in windows_iter() {
-            for &wp in &(*w).panes.clone() {
+            for wp in window_panes(w) {
                 window_pane_send_theme_update(wp);
             }
         }
@@ -1683,7 +1680,7 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
         if options_get_number_(oo, "mouse") != 0 {
             if (*c).overlay.is_none() && menu.is_none() {
                 mode &= !ALL_MOUSE_MODES;
-                for &loop_ in &(*w).panes {
+                for loop_ in window_panes(w) {
                     if (*(*loop_).screen)
                         .mode
                         .intersects(mode_flag::MODE_MOUSE_ALL)
@@ -1905,7 +1902,7 @@ pub unsafe fn server_client_check_modes(c: *mut client) {
         if !(*c).flags.intersects(client_flag::REDRAWSTATUS) {
             return;
         }
-        for &wp in &(*w).panes {
+        for wp in window_panes(w) {
             if let Some(wme) = NonNull::new((*wp).modes.first().copied().unwrap_or(null_mut()))
                 && let Some(update) = (*(*wme.as_ptr()).mode).update
             {
@@ -1937,7 +1934,7 @@ pub unsafe fn server_client_check_redraw(c: *mut client) {
         if (*c).flags.intersects(CLIENT_ALLREDRAWFLAGS) {
             needed = true;
         } else {
-            for &wp in &(*w).panes {
+            for wp in window_panes(w) {
                 if (*wp).flags.intersects(window_pane_flags::PANE_REDRAW) {
                     needed = true;
                     client_flags |= client_flag::REDRAWWINDOW;
@@ -1974,7 +1971,7 @@ pub unsafe fn server_client_check_redraw(c: *mut client) {
 
         // If not redrawing the entire window, redraw each pane that needs it.
         if !(*c).flags.intersects(client_flag::REDRAWWINDOW) {
-            for &wp in &(*w).panes {
+            for wp in window_panes(w) {
                 if (*wp).flags.intersects(window_pane_flags::PANE_REDRAW) {
                     redraw_pane(c, wp);
                 }

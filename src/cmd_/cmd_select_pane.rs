@@ -88,7 +88,7 @@ pub unsafe fn cmd_select_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd
         if std::ptr::eq(entry, &CMD_LAST_PANE_ENTRY) || args_has(args, 'l') {
             // Check for no last pane found in case the other pane was
             // spawned without being visited (for example split-window -d).
-            lastwp = (*w).last_panes.first().copied().unwrap_or(null_mut());
+            lastwp = window_pane_ptr((*w).panes.last_active());
             if lastwp.is_null() && window_count_panes(&*w) == 2 {
                 lastwp = window_pane_prev_in_list(window_active_pane(w));
                 if lastwp.is_null() {

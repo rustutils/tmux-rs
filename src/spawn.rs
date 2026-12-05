@@ -97,24 +97,20 @@ pub unsafe fn spawn_window(sc: *mut spawn_context) -> Result<WinlinkId, String> 
                 // Check if any pane is still alive (fd != -1).
                 // In the C code, TAILQ_FOREACH left wp as NULL if no
                 // match was found. Replicate that with find().
-                let alive = (*w)
-                    .panes
-                    .iter()
-                    .copied()
-                    .any(|p| (*p).fd != -1);
+                let alive = window_panes(w).any(|p| (*p).fd != -1);
                 if alive {
                     return Err(format!("window {}:{} still active", (*s).name, winlink_of((*sc).wl).idx));
                 }
             }
 
-            let wp0_new = (*w).panes.first().copied().unwrap_or(null_mut());
+            let wp0_new = window_pane_ptr((*w).panes.first());
             (*sc).wp0 = pane_id_from_ptr(wp0_new);
-            (*w).panes.retain(|&p| p != wp0_new);
+            (*w).panes.remove(PaneId((*wp0_new).id));
 
             layout_free(w);
             window_destroy_panes(w);
 
-            (*w).panes.insert(0, wp0_new);
+            (*w).panes.push_front(PaneId((*wp0_new).id));
             window_pane_resize(wp0_new, (*w).sx, (*w).sy);
 
             layout_init(w, wp0_new);

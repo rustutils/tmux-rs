@@ -114,6 +114,7 @@ cfg_pub_mods! {
     mod links;
     mod sort;
     mod timestamp;
+    mod pane_list;
     mod wait_channel;
     mod sort_get;
     mod spawn;
@@ -169,6 +170,7 @@ use std::{
 
 use tmux_log::*;
 
+pub use crate::pane_list::PaneList;
 pub use crate::timestamp::Timestamp;
 pub use crate::tmux::tmux_main;
 use crate::{
@@ -1116,7 +1118,6 @@ bitflags::bitflags! {
         const PANE_REDRAW = 0x1;
         const PANE_DROP = 0x2;
         const PANE_FOCUSED = 0x4;
-        const PANE_VISITED = 0x8;
         /// The pane its window is zoomed on (`pane_zoomed_flag`).
         const PANE_ZOOMED = 0x10;
         /// The pane's status line changed and has to be drawn.
@@ -1302,10 +1303,9 @@ struct window {
     creation_time: Timestamp,
 
     active: Option<PaneId>,
-    /// Stack of last-visited panes (MRU order, head = most recent).
-    last_panes: Vec<*mut window_pane>,
-    /// Ordered list of all panes in this window.
-    panes: Vec<*mut window_pane>,
+    /// The panes in order and the stack of panes active before
+    /// (`src/pane_list.rs`). Read them through `window_panes`.
+    panes: PaneList,
 
     lastlayout: i32,
     old_layout: Option<CString>,

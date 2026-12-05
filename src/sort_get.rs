@@ -104,11 +104,9 @@ pub unsafe fn sort_get_sessions(criteria: &SortCriteria) -> Vec<*mut session> {
 /// `w` must be a valid window whose panes are valid.
 pub unsafe fn sort_get_panes_window(w: *mut window, criteria: &SortCriteria) -> Vec<*mut window_pane> {
     unsafe {
-        let mut l: Vec<(PaneKey, *mut window_pane)> = (*w)
-            .panes
-            .iter()
+        let mut l: Vec<(PaneKey, *mut window_pane)> = window_panes(w)
             .zip(0u32..)
-            .map(|(&wp, index)| {
+            .map(|(wp, index)| {
                 let key = PaneKey {
                     id: (*wp).id,
                     active_point: (*wp).active_point,

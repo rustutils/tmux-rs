@@ -100,7 +100,7 @@ pub unsafe fn cmd_break_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_
         // when the pane was active and the window had no last pane.
         crate::server_client::server_client_remove_pane((*wp).id);
         window_lost_pane(w, wp);
-        (*w).panes.retain(|&p| p != wp);
+        (*w).panes.remove(PaneId((*wp).id));
         layout_close_pane(wp);
 
         let new_w = window_create((*w).sx, (*w).sy, (*w).xpixel, (*w).ypixel);
@@ -109,7 +109,7 @@ pub unsafe fn cmd_break_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_
 
         options_set_parent(&mut *(*wp).options, (*w).options);
         (*wp).flags |= window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
-        (*w).panes.insert(0, wp);
+        (*w).panes.push_front(PaneId((*wp).id));
         window_set_active_pane_field(w, wp);
         (*w).latest = client_to_id(tc);
 

@@ -1635,7 +1635,7 @@ pub unsafe fn format_cb_pane_last(ft: &format_tree) -> format_table_type {
     unsafe {
         let wp = ft.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
         if !wp.is_null() {
-            if wp == (*window_pane_window(wp)).last_panes.first().copied().unwrap_or(null_mut()) {
+            if wp == window_pane_ptr((*window_pane_window(wp)).panes.last_active()) {
                 return "1".into();
             }
             return "0".into();
@@ -2762,7 +2762,7 @@ pub unsafe fn format_cb_pane_flags(ft: &format_tree) -> format_table_type {
         if wp == window_active_pane(w) {
             flags.push('*');
         }
-        if (*w).last_panes.first() == Some(&wp) {
+        if wp == window_pane_ptr((*w).panes.last_active()) {
             flags.push('-');
         }
         if (*wp).flags.intersects(window_pane_flags::PANE_ZOOMED) {

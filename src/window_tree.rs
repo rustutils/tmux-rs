@@ -181,7 +181,7 @@ unsafe fn window_tree_pull_item(
         *wp = std::mem::transmute::<*mut window_pane, Option<NonNull<window_pane>>>(
             window_pane_find_by_id((*item.as_ptr()).pane as u32),
         );
-        if !window_has_pane(&*winlink_window((*wlp).unwrap()), transmute_ptr(*wp)) {
+        if !window_has_pane(&*winlink_window((*wlp).unwrap()), (*wp).map(|p| PaneId((*p.as_ptr()).id))) {
             *wp = None;
         }
         if (*wp).is_none() {
@@ -319,7 +319,7 @@ unsafe fn window_tree_build_window(
             free_(text);
             free_(name);
 
-            let wp = (*winlink_window(wl)).panes.first().copied().unwrap_or(null_mut());
+            let wp = window_pane_ptr((*winlink_window(wl)).panes.first());
             if wp.is_null() {
                 break 'empty;
             }
@@ -333,7 +333,7 @@ unsafe fn window_tree_build_window(
             l = null_mut();
             n = 0;
 
-            for &wp in &(*winlink_window(wl)).panes {
+            for wp in window_panes(winlink_window(wl)) {
                 if !window_tree_filter_pane(s, wl, wp, cstr_to_str_(filter)) {
                     continue;
                 }
@@ -772,7 +772,7 @@ unsafe fn window_tree_draw_window(
         };
 
         let mut current: u32 = 0;
-        for &wp in &(*w).panes {
+        for wp in window_panes(w) {
             if wp == window_active_pane(w) {
                 break;
             }
@@ -846,7 +846,7 @@ unsafe fn window_tree_draw_window(
 
         let mut i = 0;
         let mut loop_ = 0;
-        for &wp in &(*w).panes {
+        for wp in window_panes(w) {
             if loop_ == end {
                 break;
             }
@@ -1428,9 +1428,8 @@ unsafe fn window_tree_mouse(
             };
             mode_tree_expand_current((*data).data);
             let w = winlink_window(wl);
-            let panes = &(*w).panes;
-            let clicked = panes.get(((*data).start + x) as usize).copied();
-            if let Some(wp) = clicked.and_then(NonNull::new) {
+            let clicked = (*w).panes.ids().get(((*data).start + x) as usize).copied();
+            if let Some(wp) = NonNull::new(window_pane_ptr(clicked)) {
                 mode_tree_set_current((*data).data, wp.addr().get() as u64);
             }
             return '\r' as key_code;

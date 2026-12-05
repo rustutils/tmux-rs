@@ -49,9 +49,9 @@ unsafe fn cmd_rotate_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
         window_push_zoom(w, false, args_has(args, 'Z'));
 
         if args_has(args, 'D') {
-            wp = (*w).panes.last().copied().unwrap_or(null_mut());
-            (*w).panes.retain(|&p| p != wp);
-            (*w).panes.insert(0, wp);
+            wp = window_pane_ptr((*w).panes.back());
+            (*w).panes.remove(PaneId((*wp).id));
+            (*w).panes.push_front(PaneId((*wp).id));
 
             lc = pane_layout_cell(wp);
             xoff = (*wp).xoff;
@@ -60,7 +60,7 @@ unsafe fn cmd_rotate_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
             sx = (*wp).sx;
             sy = (*wp).sy;
 
-            for &wp_ in &(*w).panes {
+            for wp_ in window_panes(w) {
                 wp = wp_;
                 let wp2 = window_pane_next_in_list(wp);
                 if wp2.is_null() {
@@ -84,19 +84,19 @@ unsafe fn cmd_rotate_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
 
             wp = window_pane_prev_in_list(window_active_pane(w));
             if wp.is_null() {
-                wp = (*w).panes.last().copied().unwrap_or(null_mut());
+                wp = window_pane_ptr((*w).panes.back());
             }
         } else {
-            wp = (*w).panes.first().copied().unwrap_or(null_mut());
-            (*w).panes.retain(|&p| p != wp);
-            (*w).panes.push(wp);
+            wp = window_pane_ptr((*w).panes.first());
+            (*w).panes.remove(PaneId((*wp).id));
+            (*w).panes.push_back(PaneId((*wp).id));
 
             lc = pane_layout_cell(wp);
             xoff = (*wp).xoff;
             yoff = (*wp).yoff;
             sx = (*wp).sx;
             sy = (*wp).sy;
-            for &wp_ in (*w).panes.iter().rev() {
+            for wp_ in window_panes(w).collect::<Vec<_>>().into_iter().rev() {
                 wp = wp_;
                 let wp2 = window_pane_prev_in_list(wp);
                 if wp2.is_null() {
@@ -120,7 +120,7 @@ unsafe fn cmd_rotate_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
 
             wp = window_pane_next_in_list(window_active_pane(w));
             if wp.is_null() {
-                wp = (*w).panes.first().copied().unwrap_or(null_mut());
+                wp = window_pane_ptr((*w).panes.first());
             }
         }
 

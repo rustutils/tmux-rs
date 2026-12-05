@@ -585,7 +585,7 @@ unsafe fn server_child_signal() {
 unsafe fn server_child_exited(pid: pid_t, status: i32) {
     unsafe {
         'outer: for w in windows_iter() {
-            for &wp in &(*w).panes {
+            for wp in window_panes(w) {
                 if (*wp).pid == pid {
                     (*wp).status = status;
                     (*wp).flags |= window_pane_flags::PANE_STATUSREADY;
@@ -611,7 +611,7 @@ unsafe fn server_child_stopped(pid: pid_t, status: i32) {
         }
 
         for w in windows_iter() {
-            for &wp in &(*w).panes {
+            for wp in window_panes(w) {
                 if (*wp).pid == pid && killpg(pid, SIGCONT) != 0 {
                     kill(pid, SIGCONT);
                 }

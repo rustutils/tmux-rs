@@ -147,7 +147,7 @@ unsafe fn redraw_check_two_pane_colours(w: *mut window) -> Option<layout_type> {
     unsafe {
         let mut count = 0;
         let mut kind = None;
-        for &wp in &(*w).panes {
+        for wp in window_panes(w) {
             let lc = pane_layout_cell(wp);
             if lc.is_null() {
                 continue;
@@ -243,7 +243,7 @@ pub unsafe fn redraw_get_scene(c: *mut client) -> std::rc::Rc<ClientScene> {
 /// The pane a scene's number stands for, when it still exists and is
 /// in window `w`.
 unsafe fn redraw_pane_of(w: *mut window, id: u32) -> Option<*mut window_pane> {
-    unsafe { (*w).panes.iter().copied().find(|&wp| (*wp).id == id) }
+    unsafe { window_panes(w).find(|&wp| (*wp).id == id) }
 }
 
 /// What a redraw needs besides the scene. The client is a parameter of
@@ -612,7 +612,7 @@ unsafe fn redraw_draw(c: *mut client, wp: *mut window_pane, mut flags: RedrawFla
 
         let cs = redraw_get_scene(c);
         let mut d = redraw_set_draw_context(c, cs.clone(), flags);
-        let panes: Vec<*mut window_pane> = (*w).panes.clone();
+        let panes: Vec<*mut window_pane> = window_panes(w).collect();
         if let Some(md) = window_menu(w) {
             menu_update(md);
         }

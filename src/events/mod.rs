@@ -172,7 +172,7 @@ pub unsafe fn payload_get_target(payload: &Payload, fs: *mut cmd_find_state) -> 
 
         if let Some(wl) = wl
             && !wp.is_null()
-            && window_has_pane(&*winlink_window(wl), wp)
+            && window_has_pane(&*winlink_window(wl), Some(PaneId((*wp).id)))
         {
             cmd_find_from_winlink_pane(fs, wl, wp, flags);
             if cmd_find_valid_state(fs) {

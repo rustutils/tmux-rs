@@ -220,7 +220,7 @@ pub(crate) unsafe fn cmd_display_panes_draw(c: *mut client) {
         );
 
         let ctx = screen_redraw::redraw_view(c);
-        for &wp in &(*w).panes {
+        for wp in window_panes(w) {
             if window_pane_visible(wp) {
                 cmd_display_panes_draw_pane(c, &ctx, wp);
             }

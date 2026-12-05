@@ -156,7 +156,7 @@ pub unsafe fn layout_set_even(w: *mut window, type_: layout_type) {
         layout_make_node(lc, type_);
 
         // Build new leaf cells.
-        for &wp in &(*w).panes {
+        for wp in window_panes(w) {
             let lcnew = layout_create_cell_in(w, lc).1;
             layout_make_leaf(lcnew, wp);
             (*lcnew).sx = (*w).sx;
@@ -256,14 +256,14 @@ pub unsafe fn layout_set_main_h(w: *mut window) {
         // Create the main pane.
         let lcmain = layout_create_cell_in(w, lc).1;
         layout_set_size(lcmain, sx, mainh, 0, 0);
-        layout_make_leaf(lcmain, (*w).panes.first().copied().unwrap_or(null_mut()));
+        layout_make_leaf(lcmain, window_pane_ptr((*w).panes.first()));
         (*lc).cells.push(lc_id(w, lcmain));
 
         // Create the other pane.
         let lcother = layout_create_cell_in(w, lc).1;
         layout_set_size(lcother, sx, otherh, 0, 0);
         if n == 1 {
-            let wp = window_pane_next_in_list((*w).panes.first().copied().unwrap_or(null_mut()));
+            let wp = window_pane_next_in_list(window_pane_ptr((*w).panes.first()));
             layout_make_leaf(lcother, wp);
             (*lc).cells.push(lc_id(w, lcother));
         } else {
@@ -271,8 +271,8 @@ pub unsafe fn layout_set_main_h(w: *mut window) {
             (*lc).cells.push(lc_id(w, lcother));
 
             // Add the remaining panes as children.
-            for &wp in &(*w).panes {
-                if wp == (*w).panes.first().copied().unwrap_or(null_mut()) {
+            for wp in window_panes(w) {
+                if wp == window_pane_ptr((*w).panes.first()) {
                     continue;
                 }
                 let lcchild = layout_create_cell_in(w, lcother).1;
@@ -359,7 +359,7 @@ pub unsafe fn layout_set_main_h_mirrored(w: *mut window) {
         let lcother = layout_create_cell_in(w, lc).1;
         layout_set_size(lcother, sx, otherh, 0, 0);
         if n == 1 {
-            let wp = window_pane_next_in_list((*w).panes.first().copied().unwrap_or(null_mut()));
+            let wp = window_pane_next_in_list(window_pane_ptr((*w).panes.first()));
             layout_make_leaf(lcother, wp);
             (*lc).cells.push(lc_id(w, lcother));
         } else {
@@ -367,8 +367,8 @@ pub unsafe fn layout_set_main_h_mirrored(w: *mut window) {
             (*lc).cells.push(lc_id(w, lcother));
 
             // Add the remaining panes as children.
-            for &wp in &(*w).panes {
-                if wp == (*w).panes.first().copied().unwrap_or(null_mut()) {
+            for wp in window_panes(w) {
+                if wp == window_pane_ptr((*w).panes.first()) {
                     continue;
                 }
                 let lcchild = layout_create_cell_in(w, lcother).1;
@@ -382,7 +382,7 @@ pub unsafe fn layout_set_main_h_mirrored(w: *mut window) {
         // Create the main pane.
         let lcmain = layout_create_cell_in(w, lc).1;
         layout_set_size(lcmain, sx, mainh, 0, 0);
-        layout_make_leaf(lcmain, (*w).panes.first().copied().unwrap_or(null_mut()));
+        layout_make_leaf(lcmain, window_pane_ptr((*w).panes.first()));
         (*lc).cells.push(lc_id(w, lcmain));
 
         // Fix cell offsets.
@@ -460,14 +460,14 @@ pub unsafe fn layout_set_main_v(w: *mut window) {
         // Create the main pane.
         let lcmain = layout_create_cell_in(w, lc).1;
         layout_set_size(lcmain, mainw, sy, 0, 0);
-        layout_make_leaf(lcmain, (*w).panes.first().copied().unwrap_or(null_mut()));
+        layout_make_leaf(lcmain, window_pane_ptr((*w).panes.first()));
         (*lc).cells.push(lc_id(w, lcmain));
 
         // Create the other pane.
         let lcother = layout_create_cell_in(w, lc).1;
         layout_set_size(lcother, otherw, sy, 0, 0);
         if n == 1 {
-            let wp = window_pane_next_in_list((*w).panes.first().copied().unwrap_or(null_mut()));
+            let wp = window_pane_next_in_list(window_pane_ptr((*w).panes.first()));
             layout_make_leaf(lcother, wp);
             (*lc).cells.push(lc_id(w, lcother));
         } else {
@@ -475,8 +475,8 @@ pub unsafe fn layout_set_main_v(w: *mut window) {
             (*lc).cells.push(lc_id(w, lcother));
 
             // Add the remaining panes as children.
-            for &wp in &(*w).panes {
-                if wp == (*w).panes.first().copied().unwrap_or(null_mut()) {
+            for wp in window_panes(w) {
+                if wp == window_pane_ptr((*w).panes.first()) {
                     continue;
                 }
                 let lcchild = layout_create_cell_in(w, lcother).1;
@@ -562,7 +562,7 @@ pub unsafe fn layout_set_main_v_mirrored(w: *mut window) {
         let lcother = layout_create_cell_in(w, lc).1;
         layout_set_size(lcother, otherw, sy, 0, 0);
         if n == 1 {
-            let wp = window_pane_next_in_list((*w).panes.first().copied().unwrap_or(null_mut()));
+            let wp = window_pane_next_in_list(window_pane_ptr((*w).panes.first()));
             layout_make_leaf(lcother, wp);
             (*lc).cells.push(lc_id(w, lcother));
         } else {
@@ -570,8 +570,8 @@ pub unsafe fn layout_set_main_v_mirrored(w: *mut window) {
             (*lc).cells.push(lc_id(w, lcother));
 
             // Add the remaining panes as children.
-            for &wp in &(*w).panes {
-                if wp == (*w).panes.first().copied().unwrap_or(null_mut()) {
+            for wp in window_panes(w) {
+                if wp == window_pane_ptr((*w).panes.first()) {
                     continue;
                 }
                 let lcchild = layout_create_cell_in(w, lcother).1;
@@ -585,7 +585,7 @@ pub unsafe fn layout_set_main_v_mirrored(w: *mut window) {
         // Create the main pane.
         let lcmain = layout_create_cell_in(w, lc).1;
         layout_set_size(lcmain, mainw, sy, 0, 0);
-        layout_make_leaf(lcmain, (*w).panes.first().copied().unwrap_or(null_mut()));
+        layout_make_leaf(lcmain, window_pane_ptr((*w).panes.first()));
         (*lc).cells.push(lc_id(w, lcmain));
 
         // Fix cell offsets.
@@ -648,7 +648,7 @@ pub unsafe fn layout_set_tiled(w: *mut window) {
         layout_make_node(lc, layout_type::LAYOUT_TOPBOTTOM);
 
         // Create a Grid of the cells.
-        let mut wp = (*w).panes.first().copied().unwrap_or(null_mut());
+        let mut wp = window_pane_ptr((*w).panes.first());
         for j in 0..rows {
             // If this is the last cell, all done.
             if wp.is_null() {

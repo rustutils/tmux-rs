@@ -887,7 +887,7 @@ pub unsafe fn cmd_mouse_pane(
             wp = NonNull::new(window_active_pane(winlink_window(wl)));
         } else {
             wp = Some(NonNull::new(window_pane_find_by_id(m.wp as u32))?);
-            if !window_has_pane(&*winlink_window(wl), wp.unwrap().as_ptr()) {
+            if !window_has_pane(&*winlink_window(wl), Some(PaneId(m.wp as u32))) {
                 return None;
             }
         }

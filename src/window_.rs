@@ -523,25 +523,38 @@ pub unsafe fn window_update_activity(w: NonNull<window>) {
     }
 }
 
+/// The pane `id` of a window's pane list, null for None. A window holds
+/// only panes that exist, so a missing one is a bug and panics.
+pub unsafe fn window_pane_ptr(id: Option<PaneId>) -> *mut window_pane {
+    let Some(id) = id else { return null_mut() };
+    match unsafe { pane_from_id(id) } {
+        Some(wp) => wp,
+        None => panic!("%{} is in a window but gone", id.0),
+    }
+}
+
+/// The panes of `w` in order. The IDs are copied first, so the caller
+/// may change the list while it walks it (C's `TAILQ_FOREACH_SAFE`). A
+/// pane taken out of the window before the walk reaches it is still
+/// yielded, so a caller that removes other panes than the current one
+/// must check each pane again.
+pub unsafe fn window_panes(w: *const window) -> impl Iterator<Item = *mut window_pane> {
+    unsafe { (*w).panes.ids().to_vec().into_iter().map(|id| window_pane_ptr(Some(id))) }
+}
+
 /// Get the next pane in the window's pane list, or null if this is the last.
 pub unsafe fn window_pane_next_in_list(wp: *mut window_pane) -> *mut window_pane {
     unsafe {
-        let panes = &(*window_pane_window(wp)).panes;
-        match panes.iter().position(|&p| p == wp) {
-            Some(i) if i + 1 < panes.len() => panes[i + 1],
-            _ => null_mut(),
-        }
+        let w = window_pane_window(wp);
+        window_pane_ptr((*w).panes.next(PaneId((*wp).id)))
     }
 }
 
 /// Get the previous pane in the window's pane list, or null if this is the first.
 pub unsafe fn window_pane_prev_in_list(wp: *mut window_pane) -> *mut window_pane {
     unsafe {
-        let panes = &(*window_pane_window(wp)).panes;
-        match panes.iter().position(|&p| p == wp) {
-            Some(i) if i > 0 => panes[i - 1],
-            _ => null_mut(),
-        }
+        let w = window_pane_window(wp);
+        window_pane_ptr((*w).panes.prev(PaneId((*wp).id)))
     }
 }
 
@@ -570,8 +583,7 @@ pub unsafe fn window_create(sx: u32, sy: u32, mut xpixel: u32, mut ypixel: u32) 
         std::ptr::write(&raw mut (*w).menu, None);
         (*w).flags = window_flag::empty();
 
-        std::ptr::write(&raw mut (*w).panes, Vec::new());
-        std::ptr::write(&raw mut (*w).last_panes, Vec::new());
+        std::ptr::write(&raw mut (*w).panes, PaneList::default());
         (*w).active = None;
 
         (*w).lastlayout = -1;
@@ -875,8 +887,9 @@ pub unsafe fn window_pane_send_resize(wp: *mut window_pane, sx: u32, sy: u32) {
     }
 }
 
-pub fn window_has_pane(w: &window, wp: *mut window_pane) -> bool {
-    w.panes.contains(&wp)
+/// Whether `wp` is one of the panes of `w` (false for None).
+pub fn window_has_pane(w: &window, wp: Option<PaneId>) -> bool {
+    wp.is_some_and(|id| w.panes.contains(id))
 }
 
 pub unsafe fn window_update_focus(w: *mut window) {
@@ -950,8 +963,8 @@ pub unsafe fn window_set_active_pane(w: *mut window, wp: *mut window_pane, notif
         }
         lastwp = window_active_pane(w);
 
-        window_pane_stack_remove(&raw mut (*w).last_panes, wp);
-        window_pane_stack_push(&raw mut (*w).last_panes, lastwp);
+        window_pane_stack_remove(w, wp);
+        window_pane_stack_push(w, lastwp);
 
         window_set_active_pane_field(w, wp);
         (*wp).active_point = NEXT_ACTIVE_POINT.fetch_add(1, atomic::Ordering::Relaxed);
@@ -1019,7 +1032,7 @@ pub unsafe fn window_redraw_active_switch(w: *mut window, mut wp: *mut window_pa
 
 pub unsafe fn window_get_active_at(w: &window, x: u32, y: u32) -> *mut window_pane {
     unsafe {
-        for &wp in &w.panes {
+        for wp in window_panes(w) {
             if !window_pane_visible(wp) {
                 continue;
             }
@@ -1096,7 +1109,7 @@ pub unsafe fn window_zoom(wp: *mut window_pane) -> i32 {
         }
         (*wp).flags |= window_pane_flags::PANE_ZOOMED;
 
-        for &wp1 in &(*w).panes {
+        for wp1 in window_panes(w) {
             pane_set_saved_layout_cell(wp1, pane_layout_cell(wp1));
             pane_set_layout_cell(wp1, null_mut());
         }
@@ -1123,7 +1136,7 @@ pub unsafe fn window_unzoom(w: *mut window, notify: i32) -> i32 {
         window_set_layout_root(w, window_saved_layout_root(w));
         window_set_saved_layout_root(w, null_mut());
 
-        for &wp in &(*w).panes {
+        for wp in window_panes(w) {
             pane_set_layout_cell(wp, pane_saved_layout_cell(wp));
             pane_set_saved_layout_cell(wp, null_mut());
             (*wp).flags &= !window_pane_flags::PANE_ZOOMED;
@@ -1187,24 +1200,23 @@ pub unsafe fn window_add_pane(
         }
 
         let wp = window_pane_create(w, (*w).sx, (*w).sy, hlimit);
+        let id = PaneId((*wp).id);
         if (*w).panes.is_empty() {
             log_debug!("{}: @{} at start", func, (*w).id);
-            (*w).panes.insert(0, wp);
+            (*w).panes.push_front(id);
         } else if flags.intersects(SPAWN_BEFORE) {
             log_debug!("{}: @{} before %%{}", func, (*w).id, (*wp).id);
             if flags.intersects(SPAWN_FULLSIZE) {
-                (*w).panes.insert(0, wp);
+                (*w).panes.push_front(id);
             } else {
-                let pos = (*w).panes.iter().position(|&p| p == other).unwrap();
-                (*w).panes.insert(pos, wp);
+                (*w).panes.insert_before(PaneId((*other).id), id);
             }
         } else {
             log_debug!("{}: @{} after %%{}", func, (*w).id, (*wp).id);
             if flags.intersects(SPAWN_FULLSIZE) {
-                (*w).panes.push(wp);
+                (*w).panes.push_back(id);
             } else {
-                let pos = (*w).panes.iter().position(|&p| p == other).unwrap();
-                (*w).panes.insert(pos + 1, wp);
+                (*w).panes.insert_after(PaneId((*other).id), id);
             }
         }
         redraw_invalidate_scene(&*w);
@@ -1221,9 +1233,9 @@ pub unsafe fn window_lost_pane(w: *mut window, wp: *mut window_pane) {
             server_clear_marked();
         }
 
-        window_pane_stack_remove(&raw mut (*w).last_panes, wp);
+        window_pane_stack_remove(w, wp);
         if wp == window_active_pane(w) {
-            let mut new_active = (*w).last_panes.first().copied().unwrap_or(null_mut());
+            let mut new_active = window_pane_ptr((*w).panes.last_active());
             if new_active.is_null() {
                 new_active = window_pane_prev_in_list(wp);
                 if new_active.is_null() {
@@ -1232,7 +1244,7 @@ pub unsafe fn window_lost_pane(w: *mut window, wp: *mut window_pane) {
             }
             window_set_active_pane_field(w, new_active);
             if !new_active.is_null() {
-                window_pane_stack_remove(&raw mut (*w).last_panes, new_active);
+                window_pane_stack_remove(w, new_active);
                 (*new_active).flags |= window_pane_flags::PANE_CHANGED;
                 window_fire_pane_changed(w, new_active, wp);
                 window_update_focus(w);
@@ -1246,7 +1258,7 @@ pub unsafe fn window_remove_pane(w: *mut window, wp: *mut window_pane) {
     unsafe {
         window_lost_pane(w, wp);
 
-        (*w).panes.retain(|&p| p != wp);
+        (*w).panes.remove(PaneId((*wp).id));
         redraw_invalidate_scene(&*w);
         window_pane_destroy(wp);
     }
@@ -1255,63 +1267,38 @@ pub unsafe fn window_remove_pane(w: *mut window, wp: *mut window_pane) {
 pub unsafe fn window_pane_at_index(w: &window, idx: u32) -> *mut window_pane {
     unsafe {
         let base: u32 = options_get_number___::<u32>(&*w.options, "pane-base-index");
-
-        for (n, &wp) in (base..).zip(&w.panes) {
-            if n == idx {
-                return wp;
-            }
-        }
-
-        null_mut()
+        window_pane_ptr(w.panes.at_index(idx, base))
     }
 }
 
 pub unsafe fn window_pane_next_by_number(
     w: *mut window,
-    mut wp: *mut window_pane,
+    wp: *mut window_pane,
     n: u32,
 ) -> *mut window_pane {
-    unsafe {
-        for _ in 0..n {
-            wp = window_pane_next_in_list(wp);
-            if wp.is_null() {
-                wp = (*w).panes.first().copied().unwrap_or(null_mut());
-            }
-        }
-    }
-
-    wp
+    unsafe { window_pane_ptr(Some((*w).panes.next_by(PaneId((*wp).id), n))) }
 }
 
 pub unsafe fn window_pane_previous_by_number(
     w: *mut window,
-    mut wp: *mut window_pane,
+    wp: *mut window_pane,
     n: u32,
 ) -> *mut window_pane {
-    unsafe {
-        for _ in 0..n {
-            wp = window_pane_prev_in_list(wp);
-            if wp.is_null() {
-                wp = (*w).panes.last().copied().unwrap_or(null_mut());
-            }
-        }
-    }
-
-    wp
+    unsafe { window_pane_ptr(Some((*w).panes.prev_by(PaneId((*wp).id), n))) }
 }
 
 pub unsafe fn window_pane_index(wp: *mut window_pane, i: *mut u32) -> i32 {
     unsafe {
         let w = window_pane_window(wp);
 
-        *i = options_get_number___::<u32>(&*(*w).options, "pane-base-index") as _;
-        for &wq in &(*w).panes {
-            if wp == wq {
-                return 0;
+        let base = options_get_number___::<u32>(&*(*w).options, "pane-base-index");
+        match (*w).panes.index(PaneId((*wp).id), base) {
+            Some(n) => {
+                *i = n;
+                0
             }
-            (*i) += 1;
+            None => -1,
         }
-        -1
     }
 }
 
@@ -1321,14 +1308,10 @@ pub fn window_count_panes(w: &window) -> u32 {
 
 pub unsafe fn window_destroy_panes(w: *mut window) {
     unsafe {
-        // Clear visited flags for all panes in last_panes stack
-        for &wp in &(*w).last_panes {
-            (*wp).flags &= !window_pane_flags::PANE_VISITED;
-        }
-        (*w).last_panes.clear();
-
-        while let Some(wp) = (*w).panes.pop() {
-            window_pane_destroy(wp);
+        // From the first, as 3.8. Destroying a pane does not look at the
+        // others, so the order is not seen.
+        for id in (*w).panes.take_all() {
+            window_pane_destroy(window_pane_ptr(Some(id)));
         }
     }
 }
@@ -1830,7 +1813,7 @@ pub unsafe fn window_pane_reset_mode_all(wp: *mut window_pane) {
 
 unsafe fn window_pane_copy_key(wp: *mut window_pane, key: key_code) {
     unsafe {
-        for &loop_ in &(*window_pane_window(wp)).panes {
+        for loop_ in window_panes(window_pane_window(wp)) {
             if loop_ != wp
                 && (*loop_).modes.is_empty()
                 && (*loop_).fd != -1
@@ -1847,7 +1830,7 @@ unsafe fn window_pane_copy_key(wp: *mut window_pane, key: key_code) {
 /// Write pasted bytes to the other synchronized panes of the window.
 unsafe fn window_pane_copy_paste(wp: *mut window_pane, buf: &[u8]) {
     unsafe {
-        for &loop_ in &(*window_pane_window(wp)).panes {
+        for loop_ in window_panes(window_pane_window(wp)) {
             if loop_ != wp
                 && (*loop_).modes.is_empty()
                 && (*loop_).fd != -1
@@ -2087,10 +2070,8 @@ pub unsafe fn window_pane_send_theme_update(wp: *mut window_pane) {
 /// not matter.
 pub unsafe fn window_geometry(w: *mut window) -> window_visible::WindowGeometry {
     unsafe {
-        let panes = (*w)
-            .panes
-            .iter()
-            .map(|&wp| window_visible::PaneRect {
+        let panes = window_panes(w)
+            .map(|wp| window_visible::PaneRect {
                 visible: window_pane_visible(wp),
                 ..window_visible::PaneRect::tiled(
                     (*wp).id,
@@ -2238,7 +2219,7 @@ pub unsafe fn window_pane_find_up(wp: *mut window_pane) -> *mut window_pane {
         let left = (*wp).xoff;
         let right = (*wp).xoff + (*wp).sx;
 
-        for &next in &(*w).panes {
+        for next in window_panes(w) {
             if next == wp {
                 continue;
             }
@@ -2306,7 +2287,7 @@ pub unsafe fn window_pane_find_down(wp: *mut window_pane) -> *mut window_pane {
         let left = (*wp).xoff;
         let right = (*wp).xoff + (*wp).sx;
 
-        for &next in &(*w).panes {
+        for next in window_panes(w) {
             if next == wp {
                 continue;
             }
@@ -2357,7 +2338,7 @@ pub unsafe fn window_pane_find_left(wp: *mut window_pane) -> *mut window_pane {
         let top = (*wp).yoff;
         let bottom = (*wp).yoff + (*wp).sy;
 
-        for &next in &(*w).panes {
+        for next in window_panes(w) {
             if next == wp {
                 continue;
             }
@@ -2408,7 +2389,7 @@ pub unsafe fn window_pane_find_right(wp: *mut window_pane) -> *mut window_pane {
         let top = (*wp).yoff;
         let bottom = (*wp).yoff + (*wp).sy;
 
-        for &next in &(*w).panes {
+        for next in window_panes(w) {
             if next == wp {
                 continue;
             }
@@ -2440,31 +2421,34 @@ pub unsafe fn window_pane_find_right(wp: *mut window_pane) -> *mut window_pane {
     }
 }
 
-pub unsafe fn window_pane_stack_push(stack: *mut Vec<*mut window_pane>, wp: *mut window_pane) {
+/// Puts `wp` on top of the last pane stack of `w`, taking it out of
+/// the stack it was in (`window_pane_stack_push`). Null does nothing.
+pub unsafe fn window_pane_stack_push(w: *mut window, wp: *mut window_pane) {
     unsafe {
         if !wp.is_null() {
-            window_pane_stack_remove(stack, wp);
-            (*stack).insert(0, wp);
-            (*wp).flags |= window_pane_flags::PANE_VISITED;
+            window_pane_stack_remove(w, wp);
+            (*w).panes.stack_push(PaneId((*wp).id));
         }
     }
 }
 
-/// Takes `wp` out of the last pane stack it is in. That is `stack`, or
-/// the stack of the window `wp` was in before swap-pane moved it: 3.8's
-/// `TAILQ_REMOVE` unlinks a pane from whichever list holds it, so a pane
-/// that moved away leaves its old window's stack (run 46).
-pub unsafe fn window_pane_stack_remove(stack: *mut Vec<*mut window_pane>, wp: *mut window_pane) {
+/// Takes `wp` out of the last pane stack it is in. That is the stack of
+/// `w`, or the stack of the window `wp` was in before swap-pane moved
+/// it: 3.8's `TAILQ_REMOVE` unlinks a pane from whichever list holds it
+/// (its `PANE_VISITED` flag says it is in one), so a pane that moved away
+/// leaves its old window's stack. Null does nothing.
+pub unsafe fn window_pane_stack_remove(w: *mut window, wp: *mut window_pane) {
     unsafe {
-        if !wp.is_null() && (*wp).flags.intersects(window_pane_flags::PANE_VISITED) {
-            if (*stack).contains(&wp) {
-                (*stack).retain(|&p| p != wp);
-            } else {
-                for w in windows_iter() {
-                    (*w).last_panes.retain(|&p| p != wp);
+        if wp.is_null() {
+            return;
+        }
+        let id = PaneId((*wp).id);
+        if !(*w).panes.stack_remove(id) {
+            for other in windows_iter() {
+                if (*other).panes.stack_remove(id) {
+                    break;
                 }
             }
-            (*wp).flags &= !window_pane_flags::PANE_VISITED;
         }
     }
 }

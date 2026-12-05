@@ -591,7 +591,7 @@ pub unsafe fn cmd_find_get_pane_with_window(fs: *mut cmd_find_state, pane: &str)
 
         match pane {
             "!" => {
-                { let __p = (*fs_w).last_panes.first().copied().unwrap_or(null_mut()); (*fs).wp = if __p.is_null() { None } else { Some(PaneId((*__p).id)) }; }
+                (*fs).wp = (*fs_w).panes.last_active();
                 if (*fs).wp.is_none() {
                     return -1;
                 }
@@ -699,7 +699,7 @@ pub unsafe fn cmd_find_valid_state(fs: *const cmd_find_state) -> bool {
             return false;
         }
 
-        window_has_pane(&*fs_w, (*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()))
+        window_has_pane(&*fs_w, (*fs).wp)
     }
 }
 

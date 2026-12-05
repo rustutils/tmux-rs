@@ -139,18 +139,16 @@ unsafe fn cmd_join_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retva
         if src_w != dst_w {
             window_lost_pane(src_w, src_wp);
         }
-        (*src_w).panes.retain(|&p| p != src_wp);
+        (*src_w).panes.remove(PaneId((*src_wp).id));
 
         window_pane_set_window(src_wp, dst_w);
         options_set_parent(&mut *(*src_wp).options, (*dst_w).options);
         (*src_wp).flags |=
             window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
         if flags.intersects(SPAWN_BEFORE) {
-            let pos = (*dst_w).panes.iter().position(|&p| p == dst_wp).unwrap();
-            (*dst_w).panes.insert(pos, src_wp);
+            (*dst_w).panes.insert_before(PaneId((*dst_wp).id), PaneId((*src_wp).id));
         } else {
-            let pos = (*dst_w).panes.iter().position(|&p| p == dst_wp).unwrap();
-            (*dst_w).panes.insert(pos + 1, src_wp);
+            (*dst_w).panes.insert_after(PaneId((*dst_wp).id), PaneId((*src_wp).id));
         }
         layout_assign_pane(lc, src_wp, 0);
         colour_palette_from_option(Some(&mut (*src_wp).term.palette), (*src_wp).options);

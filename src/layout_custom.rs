@@ -249,7 +249,7 @@ pub unsafe fn layout_parse(w: *mut window, mut layout: *const u8) -> Result<(), 
             window_set_layout_root(w, lc);
 
             // Assign the panes into the cells.
-            let mut wp = (*w).panes.first().copied().unwrap_or(null_mut());
+            let mut wp = window_pane_ptr((*w).panes.first());
             layout_assign(w, &raw mut wp, lc);
 
             // Update pane offsets and sizes.

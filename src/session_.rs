@@ -704,7 +704,7 @@ pub unsafe fn session_update_history(s: *mut session) {
         let limit: u32 = options_get_number___(&*(*s).options, "history-limit");
         for wl in (*s).windows() {
             let w = winlink_window(wl);
-            for &wp in &(*w).panes {
+            for wp in window_panes(w) {
                 let gd = &mut (*wp).term.base.grid;
                 let osize = gd.hsize;
                 gd.hlimit = limit;

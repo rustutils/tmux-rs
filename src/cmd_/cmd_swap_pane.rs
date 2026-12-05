@@ -55,13 +55,13 @@ unsafe fn cmd_swap_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retva
                 src_w = dst_w;
                 src_wp = window_pane_next_in_list(dst_wp);
                 if src_wp.is_null() {
-                    src_wp = (*dst_w).panes.first().copied().unwrap_or(null_mut());
+                    src_wp = window_pane_ptr((*dst_w).panes.first());
                 }
             } else if args_has(args, 'U') {
                 src_w = dst_w;
                 src_wp = window_pane_prev_in_list(dst_wp);
                 if src_wp.is_null() {
-                    src_wp = (*dst_w).panes.last().copied().unwrap_or(null_mut());
+                    src_wp = window_pane_ptr((*dst_w).panes.back());
                 }
             }
 
@@ -77,17 +77,15 @@ unsafe fn cmd_swap_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retva
             crate::server_client::server_client_remove_pane((*dst_wp).id);
 
             let mut tmp_wp = window_pane_prev_in_list(dst_wp);
-            (*dst_w).panes.retain(|&p| p != dst_wp);
-            let src_pos = (*src_w).panes.iter().position(|&p| p == src_wp).unwrap();
-            (&mut (*src_w).panes)[src_pos] = dst_wp;
+            (*dst_w).panes.remove(PaneId((*dst_wp).id));
+            (*src_w).panes.replace(PaneId((*src_wp).id), PaneId((*dst_wp).id));
             if tmp_wp == src_wp {
                 tmp_wp = dst_wp;
             }
             if tmp_wp.is_null() {
-                (*dst_w).panes.insert(0, src_wp);
+                (*dst_w).panes.push_front(PaneId((*src_wp).id));
             } else {
-                let pos = (*dst_w).panes.iter().position(|&p| p == tmp_wp).unwrap();
-                (*dst_w).panes.insert(pos + 1, src_wp);
+                (*dst_w).panes.insert_after(PaneId((*tmp_wp).id), PaneId((*src_wp).id));
             }
 
             // Capture each pane's layout_cell pointer before any field
@@ -149,8 +147,8 @@ unsafe fn cmd_swap_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retva
                 }
             }
             if src_w != dst_w {
-                window_pane_stack_remove(&raw mut (*src_w).last_panes, src_wp);
-                window_pane_stack_remove(&raw mut (*dst_w).last_panes, dst_wp);
+                window_pane_stack_remove(src_w, src_wp);
+                window_pane_stack_remove(dst_w, dst_wp);
                 colour_palette_from_option(Some(&mut (*src_wp).term.palette), (*src_wp).options);
                 colour_palette_from_option(Some(&mut (*dst_wp).term.palette), (*dst_wp).options);
             }

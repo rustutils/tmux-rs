@@ -349,11 +349,20 @@ unsafe fn layout_add_border(w: &window, lc: *mut layout_cell, status: pane_statu
 /// Update pane offsets and sizes based on their cells.
 pub unsafe fn layout_fix_panes(w: &window, skip: *mut window_pane) {
     unsafe {
+        // Every pane in the list exists, is live and says it belongs to
+        // this window. Every change to a window's panes ends here.
+        if cfg!(debug_assertions) {
+            for &id in w.panes.ids() {
+                let wp = window_pane_ptr(Some(id));
+                debug_assert!((*(&raw const ALL_WINDOW_PANES)).contains_key(&id.0), "%{} is not live", id.0);
+                debug_assert_eq!((*wp).window, Some(WindowId(w.id)), "%{} in @{}", id.0, w.id);
+            }
+        }
         let status: pane_status =
             pane_status::try_from(options_get_number_(w.options, "pane-border-status") as i32)
                 .unwrap();
 
-        for &wp in &w.panes {
+        for wp in window_panes(w) {
             let lc = pane_layout_cell(wp);
             if lc.is_null() || wp == skip {
                 continue;

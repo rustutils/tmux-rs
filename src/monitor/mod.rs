@@ -160,7 +160,7 @@ pub unsafe fn monitor_observe(
         if items.iter().any(|i| i.target == MonitorTarget::AllPanes) {
             for &wl in &winlinks {
                 let w = winlink_window(wl);
-                for &wp in &(*w).panes {
+                for wp in window_panes(w) {
                     let ft = monitor_create_formats(c, s, Some(wl.id), wp);
                     let key = MonitorKey::Pane {
                         pane: (*wp).id,
