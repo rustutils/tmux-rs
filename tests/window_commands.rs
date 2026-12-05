@@ -374,7 +374,6 @@ fn swap_window_in_a_group_like_3_8() {
 // move-window and link-window
 
 #[test]
-#[ignore = "move-window -k onto the current window crashes"]
 fn move_window_like_3_8() {
     like_3_8(&with_three(&[
         &["movew", "-s", ":1", "-t", ":7"],

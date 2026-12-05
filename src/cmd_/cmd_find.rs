@@ -871,7 +871,22 @@ pub unsafe fn cmd_find_from_nothing(fs: *mut cmd_find_state, flags: cmd_find_fla
             cmd_find_clear_state(fs, flags);
             return -1;
         }
+        // A session is without a current window only while a winlink is
+        // replaced: move-window -k over the current window fires
+        // window-closed then. 3.8 takes the removed winlink, which is
+        // about to be freed. Take the session's first window instead, so
+        // that window hooks are still found.
         (*fs).wl = session_curw_id((*fs).s);
+        if (*fs).wl.is_none() {
+            let s = session_from_id((*fs).s.expect("session")).expect("live session");
+            match (*s).windows().first() {
+                Some(first) => (*fs).wl = Some(first.id),
+                None => {
+                    cmd_find_clear_state(fs, flags);
+                    return -1;
+                }
+            }
+        }
         (*fs).idx = winlink_of((*fs).wl).idx;
         (*fs).w = Some(winlink_of((*fs).wl).window);
         let fs_w = (*fs).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
