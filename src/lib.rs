@@ -125,6 +125,7 @@ cfg_pub_mods! {
     mod tty_acs;
     mod tty_cmd;
     mod tty_out;
+    mod tty_shown;
     mod redraw_scene;
     mod tty_draw;
     mod window_border;

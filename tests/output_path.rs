@@ -1950,10 +1950,76 @@ fn bench_input_tabs() -> Vec<u8> {
     out
 }
 
+/// A client that switches to a pane's session gets what the pane writes
+/// after it (ENG-129: a write goes to the clients a cache says show the
+/// window, which must notice the switch).
+#[test]
+fn output_reaches_a_client_that_switched_to_it() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let go = dir.path().join("go");
+    let mut h = TmuxTestHarness::new();
+    let command = format!(
+        "sh -c 'echo before; while [ ! -e {} ]; do sleep 0.01; done; printf \"SHOWN%s\\n\" -AFTER; exec sleep 1000'",
+        go.display()
+    );
+    h.new_session()
+        .args(["-s", "main", "-x", "80", "-y", "24", &command])
+        .run()
+        .assert_success();
+    h.wait_ready(T);
+    for args in [
+        &["set", "-g", "status", "off"][..],
+        &["new-session", "-d", "-s", "other", "sleep 1000"],
+    ] {
+        h.cmd().args(args).run().assert_success();
+    }
+    let (mut client, _) = PtyClient::spawn_bin(
+        &h,
+        &harness::cargo_bin(),
+        &["attach", "-t", "other"],
+        80,
+        24,
+        &[],
+    );
+    read_until_quiet(&mut client, Duration::from_millis(300));
+    // A write while the client shows the other session, so the list of
+    // clients that show the pane's window is made without it.
+    h.cmd()
+        .args(["send-keys", "-t", "main", "-l", "x"])
+        .run()
+        .assert_success();
+    read_until_quiet(&mut client, Duration::from_millis(300));
+    let name = h
+        .cmd()
+        .args(["list-clients", "-F", "#{client_name}"])
+        .run()
+        .stdout_trimmed();
+    h.cmd()
+        .args(["switch-client", "-c", &name, "-t", "main"])
+        .run()
+        .assert_success();
+    read_until_quiet(&mut client, Duration::from_millis(300));
+    std::fs::write(&go, b"").expect("write go");
+    // At once: a later redraw of the whole client would show it anyway.
+    client.wait_for_text("SHOWN-AFTER", Duration::from_secs(1));
+}
+
 #[test]
 #[ignore = "benchmark: run with --no-capture and release binaries in TMUX_SERVER_BIN and TMUX_CLIENT_BIN"]
 fn bench_large_file() {
     // TMUX_BENCH_INPUT=tabs picks the input with tabs.
+    // TMUX_BENCH_CLIENTS=n attaches n more clients to another session,
+    // which each pane write walks past (ENG-129).
+    // TMUX_BENCH_PERF=1 counts the server's instructions in user space
+    // with perf stat, which the load of the machine does not change.
+    // TMUX_BENCH_PERF=record records a profile of each run in
+    // target/bench-NAME.perf instead (perf report -i).
+    let clients: usize = std::env::var("TMUX_BENCH_CLIENTS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0);
+    let perf = std::env::var_os("TMUX_BENCH_PERF").is_some();
+    let record = std::env::var("TMUX_BENCH_PERF").as_deref() == Ok("record");
     let input = if std::env::var("TMUX_BENCH_INPUT").as_deref() == Ok("tabs") {
         bench_input_tabs()
     } else {
@@ -1989,9 +2055,56 @@ fn bench_large_file() {
                     .assert_success();
             }
             let server = h.query("#{pid}");
+            let mut others = Vec::new();
+            if clients > 0 {
+                h.cmd()
+                    .args(["new-session", "-d", "-s", "other", "sleep 1000"])
+                    .run()
+                    .assert_success();
+                for _ in 0..clients {
+                    let (mut other, _) = PtyClient::spawn_bin(
+                        &h,
+                        &harness::cargo_bin(),
+                        &["attach", "-t", "other"],
+                        120,
+                        40,
+                        &[],
+                    );
+                    read_until_quiet(&mut other, Duration::from_millis(100));
+                    others.push(other);
+                }
+            }
             let mut client = PtyClient::attach(&h, 120, 40);
             read_until_quiet(&mut client, Duration::from_millis(200));
 
+            let counter = perf.then(|| {
+                let output = format!("{}/target/bench-{name}.perf", env!("CARGO_MANIFEST_DIR"));
+                let args: Vec<&str> = if record {
+                    vec![
+                        "record",
+                        "-q",
+                        "-e",
+                        "cpu-clock:u",
+                        "--call-graph",
+                        "dwarf",
+                        "-o",
+                        &output,
+                        "-p",
+                        &server,
+                    ]
+                } else {
+                    vec!["stat", "-x,", "-e", "instructions:u", "-p", &server]
+                };
+                std::process::Command::new("perf")
+                    .args(args)
+                    .stderr(std::process::Stdio::piped())
+                    .spawn()
+                    .expect("start perf")
+            });
+            // perf needs a moment to attach.
+            if perf {
+                std::thread::sleep(Duration::from_millis(300));
+            }
             let cpu = cpu_time(&server);
             let start = Instant::now();
             std::fs::write(&go, b"").expect("write go");
@@ -2013,6 +2126,20 @@ fn bench_large_file() {
             }
             let wall = start.elapsed();
             let cpu = cpu_time(&server) - cpu;
+            if let Some(counter) = counter {
+                // SAFETY: kill has no preconditions, the pid is perf's.
+                unsafe { libc::kill(counter.id() as i32, libc::SIGINT) };
+                let out = counter.wait_with_output().expect("wait for perf");
+                let text = String::from_utf8_lossy(&out.stderr);
+                let count = text
+                    .lines()
+                    .find(|l| l.contains("instructions"))
+                    .and_then(|l| l.split(',').next());
+                if let Some(count) = count {
+                    eprintln!("{name}: {count} server instructions with {clients} more clients");
+                }
+            }
+            drop(others);
             h.kill_server();
             std::fs::remove_file(&go).expect("remove go");
             runs.push((wall, cpu, bytes));

@@ -17,6 +17,8 @@ use crate::pane_terminal::PaneGeometry;
 use crate::screen_writer::{TtyCmd, TtyPos};
 use crate::tty_cmd::{Draw, Outcome, Overlay};
 use crate::tty_out::{CursorLook, OutStyle, TtyCtx, TtyEnv, TtyOut, TtySink};
+use crate::global::with_links;
+use crate::tty_shown::{ShownClients, ShownKey};
 use crate::*;
 use crate::options_::*;
 
@@ -999,8 +1001,65 @@ pub unsafe fn tty_client_ready(c: *mut client, invisible: bool) -> bool {
     }
 }
 
+thread_local! {
+    /// The clients that show each window, see `src/tty_shown.rs`.
+    static SHOWN: std::cell::RefCell<ShownClients> = std::cell::RefCell::new(ShownClients::default());
+}
+
+/// The window client `c`'s session shows, None without a session.
+///
+/// # Safety
+/// `c` must be a valid client.
+unsafe fn tty_client_window(c: *mut client) -> Option<WindowId> {
+    unsafe {
+        let s = client_get_session(c);
+        if s.is_null() {
+            return None;
+        }
+        let w = winlink_window((*s).curw_id());
+        (!w.is_null()).then(|| WindowId((*w).id))
+    }
+}
+
+/// The live clients that show window `w`, in registry order: those
+/// whose session's current window it is. Worked out again only after
+/// the links or a client's session changed. Debug builds check the
+/// answer against a walk of every client.
+///
+/// # Safety
+/// The clients in the registry must be valid.
+unsafe fn tty_shown_clients(w: WindowId) -> Rc<[ClientId]> {
+    unsafe {
+        let key = ShownKey {
+            links: with_links(|l| l.generation()),
+            clients: clients_generation(),
+        };
+        if SHOWN.with_borrow(|shown| shown.stale(key)) {
+            let clients: Vec<(ClientId, Option<WindowId>)> =
+                clients_iter().map(|c| ((*c).id, tty_client_window(c))).collect();
+            SHOWN.with_borrow_mut(|shown| shown.rebuild(key, clients));
+        }
+        let shown = SHOWN.with_borrow(|shown| shown.clients(w));
+        if cfg!(debug_assertions) {
+            let walked: Vec<ClientId> = clients_iter()
+                .filter(|&c| tty_client_window(c) == Some(w))
+                .map(|c| (*c).id)
+                .collect();
+            let kept: Vec<ClientId> = shown
+                .iter()
+                .copied()
+                .filter(|&id| client_from_id(id).is_some_and(|c| !(*c).flags.intersects(client_flag::DEAD)))
+                .collect();
+            debug_assert_eq!(kept, walked, "the clients showing @{} are out of date", w.0);
+        }
+        shown
+    }
+}
+
 /// Calls `f` for every client that shows `target`, with the place it
-/// shows it at (the loop of `tty_write`).
+/// shows it at (the loop of `tty_write`). A pane's write goes only to
+/// the clients that show its window (`tty_shown_clients`), others walk
+/// every client.
 ///
 /// # Safety
 /// The panes and clients in the registries must be valid. `f` gets
@@ -1013,17 +1072,45 @@ unsafe fn tty_each_shown(
     mut f: impl FnMut(*mut client, TtyCtx),
 ) {
     unsafe {
-        if matches!(target, WriteTarget::None) {
-            return;
-        }
-        for c in clients_iter() {
+        let mut each = |c: *mut client| -> bool {
             if !tty_client_ready(c, invisible) {
-                continue;
+                return true;
             }
             match tty_target_shown(target, geo, pos, c, invisible) {
-                Shown::Stop => break,
-                Shown::Skip => {}
-                Shown::Draw(ctx) => f(c, ctx),
+                Shown::Stop => false,
+                Shown::Skip => true,
+                Shown::Draw(ctx) => {
+                    f(c, ctx);
+                    true
+                }
+            }
+        };
+        match target {
+            WriteTarget::None => {}
+            // A string passed through goes to every client whose
+            // session has the window, shown or not.
+            WriteTarget::Pane(id) if !invisible => {
+                let wp = pane_ptr_from_id(Some(id));
+                if wp.is_null() {
+                    return;
+                }
+                let w = WindowId((*window_pane_window(wp)).id);
+                for &cid in tty_shown_clients(w).iter() {
+                    let Some(c) = client_from_id(cid) else { continue };
+                    if (*c).flags.intersects(client_flag::DEAD) {
+                        continue;
+                    }
+                    if !each(c) {
+                        break;
+                    }
+                }
+            }
+            _ => {
+                for c in clients_iter() {
+                    if !each(c) {
+                        break;
+                    }
+                }
             }
         }
     }

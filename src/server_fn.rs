@@ -524,6 +524,7 @@ pub unsafe fn server_destroy_session(s: *mut session) {
                 continue;
             }
             (*c).session = None;
+            clients_moved();
             (*c).last_session = None;
             server_client_set_session(c, s_new);
             if s_new.is_null() {

@@ -406,6 +406,7 @@ unsafe fn server_send_exit() {
                 (*c).exit_type = exit_type::CLIENT_EXIT_SHUTDOWN;
             }
             (*c).session = None;
+            clients_moved();
         }
 
         let sessions: Vec<*mut session> =

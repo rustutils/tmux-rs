@@ -360,6 +360,25 @@ pub unsafe fn server_client_attached_lost(c: *mut client) {
     }
 }
 
+thread_local! {
+    /// Bumped whenever a client's session changes, see
+    /// [`clients_generation`].
+    static CLIENTS_GENERATION: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// A number that changes whenever a client moves to another session or
+/// to none. With `Links::generation` it tells caches of which clients
+/// show a window (`src/tty_shown.rs`) when to look again.
+pub fn clients_generation() -> u64 {
+    CLIENTS_GENERATION.get()
+}
+
+/// Notes that a client's session changed. Every assignment to
+/// `client.session` calls it.
+pub fn clients_moved() {
+    CLIENTS_GENERATION.set(CLIENTS_GENERATION.get() + 1);
+}
+
 /// Get the client's current session as a raw pointer.
 /// Returns null if no session is attached or the session has been freed.
 #[inline]
@@ -393,6 +412,7 @@ pub unsafe fn server_client_set_session(c: *mut client, s: *mut session) {
             (*c).last_session = None;
         }
         (*c).session = new_id;
+        clients_moved();
         (*c).flags |= client_flag::FOCUSED;
 
         if !old.is_null() && !(*old).curw().is_none() {

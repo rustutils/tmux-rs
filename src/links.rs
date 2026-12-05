@@ -89,6 +89,9 @@ pub enum LastTarget {
 /// All links between sessions and windows, and the session groups.
 #[derive(Clone, Debug, Default)]
 pub struct Links {
+    /// Bumped by every change that can change which window a session
+    /// shows (all changes but flags), see [`Links::generation`].
+    generation: u64,
     next_id: u32,
     winlinks: BTreeMap<WinlinkId, Winlink>,
     sessions: BTreeMap<SessionId, SessionLinks>,
@@ -104,6 +107,15 @@ impl Links {
     }
 
     // Queries.
+
+    /// A number that changes whenever a change may have moved a session
+    /// to another window: a winlink added, removed, renumbered or given
+    /// another window, the current winlink changed, a group synced.
+    /// Flags and alerts leave it. Caches of what sessions show compare
+    /// it.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
 
     /// The winlink with this ID, if it still exists.
     pub fn get(&self, id: WinlinkId) -> Option<Winlink> {
@@ -281,6 +293,7 @@ impl Links {
     /// `winlink_set_window`). A negative index asks for a free one (see
     /// [`Links::free_index`]). None if the index is taken.
     pub fn add(&mut self, s: SessionId, idx: i32, w: WindowId) -> Option<Winlink> {
+        self.generation += 1;
         let idx = self.free_index(s, idx)?;
         let id = WinlinkId(self.next_id);
         self.next_id = self.next_id.checked_add(1).expect("winlink IDs ran out");
@@ -301,6 +314,7 @@ impl Links {
     /// stack, and a session whose current window it was has none until
     /// the caller picks one (callers move away from it first).
     pub fn remove(&mut self, id: WinlinkId) -> Option<Winlink> {
+        self.generation += 1;
         let wl = self.winlinks.remove(&id)?;
         let sl = self.sessions.get_mut(&wl.session).expect("session of a winlink");
         sl.windows.remove(&wl.idx);
@@ -347,6 +361,7 @@ impl Links {
 
     /// Swaps the windows of two winlinks, as swap-window does.
     pub fn swap_windows(&mut self, a: WinlinkId, b: WinlinkId) {
+        self.generation += 1;
         let (Some(wa), Some(wb)) = (self.get(a), self.get(b)) else {
             return;
         };
@@ -368,6 +383,7 @@ impl Links {
     /// the winlinks from there up to the next free index up by one
     /// (`winlink_shuffle_up`). Returns the index that is now free.
     pub fn shuffle_up(&mut self, s: SessionId, id: WinlinkId, before: bool) -> Option<i32> {
+        self.generation += 1;
         let wl = self.get(id)?;
         if wl.idx == i32::MAX {
             return None;
@@ -398,6 +414,7 @@ impl Links {
     /// session (an entry already on the stack is not added again, where
     /// C would corrupt its list).
     pub fn renumber(&mut self, s: SessionId, base: i32) {
+        self.generation += 1;
         let Some(sl) = self.sessions.get_mut(&s) else {
             return;
         };
@@ -454,6 +471,7 @@ impl Links {
     /// The old one goes on the stack and the new one's window has its
     /// alerts cleared. None if it is missing or already current.
     pub fn set_current(&mut self, s: SessionId, id: WinlinkId) -> Option<CurrentChange> {
+        self.generation += 1;
         let new = self.get(id)?;
         debug_assert_eq!(new.session, s);
         let sl = self.sessions.get(&s)?;
@@ -478,6 +496,7 @@ impl Links {
     /// Sets the current winlink without the stack or alerts, for a new
     /// session or one whose current window went (spawn).
     pub fn set_current_only(&mut self, s: SessionId, id: Option<WinlinkId>) {
+        self.generation += 1;
         if let Some(sl) = self.sessions.get_mut(&s) {
             sl.curw = id;
         }
@@ -567,6 +586,7 @@ impl Links {
     /// session's only winlink, which the caller must destroy with the
     /// session instead.
     pub fn detach_prepare(&mut self, id: WinlinkId, events: &mut Vec<LinkEvent>) -> bool {
+        self.generation += 1;
         let Some(wl) = self.get(id) else {
             return false;
         };
@@ -582,6 +602,7 @@ impl Links {
 
     /// Forgets a session that has no winlinks left.
     pub fn remove_session(&mut self, s: SessionId) {
+        self.generation += 1;
         debug_assert!(self.count(s) == 0, "session still has winlinks");
         debug_assert!(self.group_of(s).is_none(), "session still in a group");
         self.sessions.remove(&s);
@@ -612,6 +633,7 @@ impl Links {
     /// (`session_group_new` and `session_group_add`). Returns false if the
     /// session was already in a group, which leaves it there.
     pub fn group_add(&mut self, name: &str, s: SessionId) -> bool {
+        self.generation += 1;
         if self.group_of(s).is_some() {
             return false;
         }
@@ -622,6 +644,7 @@ impl Links {
     /// Takes a session out of its group and drops the group if it is
     /// empty (`session_group_remove`). Returns the group's name.
     pub fn group_remove(&mut self, s: SessionId) -> Option<String> {
+        self.generation += 1;
         let name = self.group_of(s)?.to_string();
         let sessions = self.groups.get_mut(&name).expect("group");
         sessions.retain(|&x| x != s);
@@ -636,6 +659,7 @@ impl Links {
     /// current window and stack kept by index where they still exist.
     /// All its winlinks are replaced by new ones.
     pub fn sync(&mut self, target: SessionId, s: SessionId, events: &mut Vec<LinkEvent>) {
+        self.generation += 1;
         // Nothing to do if the target is empty (it is being destroyed).
         if self.count(target) == 0 || target == s {
             return;
@@ -699,6 +723,7 @@ impl Links {
     /// Synchronizes a session to its group, from the first other session
     /// (`session_group_synchronize_to`).
     pub fn sync_to(&mut self, s: SessionId, events: &mut Vec<LinkEvent>) {
+        self.generation += 1;
         let Some(name) = self.group_of(s) else {
             return;
         };
@@ -711,6 +736,7 @@ impl Links {
     /// Synchronizes the rest of a session's group to it
     /// (`session_group_synchronize_from`).
     pub fn sync_from(&mut self, target: SessionId, events: &mut Vec<LinkEvent>) {
+        self.generation += 1;
         let Some(name) = self.group_of(target) else {
             return;
         };
@@ -803,6 +829,20 @@ mod tests {
 
     fn indexes(l: &Links, s: SessionId) -> Vec<i32> {
         l.windows(s).iter().map(|wl| wl.idx).collect()
+    }
+
+    #[test]
+    fn generation_moves_with_what_sessions_show() {
+        let (mut l, ids) = three();
+        let g = l.generation();
+        l.add_flags(ids[1], winlink_flags::WINLINK_BELL);
+        l.clear_flags(ids[1], winlink_flags::WINLINK_BELL);
+        assert_eq!(l.generation(), g, "flags show nothing new");
+        l.set_current(A, ids[1]);
+        let g2 = l.generation();
+        assert_ne!(g2, g);
+        l.swap_windows(ids[1], ids[2]);
+        assert_ne!(l.generation(), g2, "the current winlink shows another window");
     }
 
     #[test]

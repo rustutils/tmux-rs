@@ -122,7 +122,7 @@
 51 src/status.rs
 4 src/style_.rs
 23 src/tmux.rs
-130 src/tty_.rs
+134 src/tty_.rs
 10 src/tty_draw.rs
 11 src/tty_keys.rs
 20 src/tty_term_.rs
