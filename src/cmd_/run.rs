@@ -28,7 +28,8 @@ use std::os::unix::ffi::OsStrExt;
 
 use crate::arguments::CommandsState;
 use crate::format_env::format_engine_expand;
-use crate::cmd_::context::{FormatEntities, LockTarget, 
+use crate::key_bytes::KeyBytes;
+use crate::cmd_::context::{FormatEntities, LockTarget, PaneMode, SentKey, 
     AclChange, ClientInfo, CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdFlow, CmdHost,
     CmdResult, EnvironChange, FileError, FileThen, FormatScope, FormatValue,
     GlobFailed, ListedBinding, PaneInfo, QuietError, SessionInfo,
@@ -188,6 +189,9 @@ unsafe fn cmd_ctx_parts(item: *mut cmdq_item) -> CmdCtxParts {
                 bracket_paste: (*(*wp).screen)
                     .mode
                     .intersects(mode_flag::MODE_BRACKETPASTE),
+                mode: (*wp).modes.first().map(|&wme| PaneMode {
+                    has_command: (*(*wme).mode).command.is_some(),
+                }),
             })
         };
         let target = cmdq_get_target(item);
@@ -212,6 +216,8 @@ unsafe fn cmd_ctx_parts(item: *mut cmdq_item) -> CmdCtxParts {
             now: now(),
             buffer_limit: buffer_limit(),
             parse_flags: (*(*item).cmd).parse_flags,
+            event_key: (*cmdq_get_event(item)).key,
+            in_global_queue: cmdq_running(null_mut()) == item,
         }
     }
 }
@@ -239,6 +245,8 @@ unsafe fn cmd_detached_parts(client: Option<ClientId>) -> CmdCtxParts {
             now: now(),
             buffer_limit: buffer_limit(),
             parse_flags: cmd_parse_input_flags::empty(),
+            event_key: KEYC_NONE,
+            in_global_queue: false,
         }
     }
 }
@@ -580,6 +588,19 @@ impl CmdHost for ItemHost {
                     ((*c).id, (!s.is_null()).then(|| SessionId((*s).id)))
                 })
                 .collect()
+        }
+    }
+
+    fn mouse_pane(&mut self) -> Option<PaneId> {
+        if self.item.is_null() {
+            return None;
+        }
+        // SAFETY: the item is valid while the command runs (see ItemHost),
+        // and cmd_mouse_pane returns a pane of the registry or null.
+        unsafe {
+            let m = &(*cmdq_get_event(self.item)).m;
+            let wp = cmd_mouse_pane(m, null_mut(), null_mut())?;
+            Some(PaneId((*wp.as_ptr()).id))
         }
     }
 
@@ -1036,6 +1057,54 @@ unsafe fn cmd_apply_effects(item: *mut cmdq_item, place: &mut Place, effects: Ve
                         }
                     }
                     recalculate_sizes();
+                }
+                CmdEffect::SendKeys {
+                    pane,
+                    client,
+                    through_client,
+                    keys,
+                    repeat,
+                    after_item,
+                } => {
+                    let tc = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+                    cmd_send_keys(item, pane, tc, through_client, &keys, repeat, after_item);
+                }
+                CmdEffect::SetModePrefix { pane, prefix } => {
+                    if let Some(wp) = pane_from_id(pane)
+                        && let Some(&wme) = (*wp).modes.first()
+                    {
+                        (*wme).prefix = prefix;
+                    }
+                }
+                CmdEffect::ModeCommand { pane, client } => {
+                    let tc = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+                    if let Some(wp) = pane_from_id(pane)
+                        && let Some(&wme) = (*wp).modes.first()
+                        && let Some(command) = (*(*wme).mode).command
+                    {
+                        let target = cmdq_get_target(item);
+                        let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+                        let event = cmdq_get_event(item);
+                        let m = if (*event).m.valid { &raw mut (*event).m } else { null_mut() };
+                        command(NonNull::new_unchecked(wme), tc, s, (*target).wl, cmd_get_args((*item).cmd), m);
+                    }
+                }
+                CmdEffect::MouseKey { client } => {
+                    let tc = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+                    let m = &raw mut (*cmdq_get_event(item)).m;
+                    let mut s = null_mut();
+                    if let Some(wp) = cmd_mouse_pane(&*m, &raw mut s, null_mut()) {
+                        window_pane_key(wp.as_ptr(), tc, s, (*cmdq_get_target(item)).wl, (*m).key, m);
+                    }
+                }
+                CmdEffect::ResetPane(pane) => {
+                    if let Some(wp) = pane_from_id(pane) {
+                        colour_palette_clear(Some(&mut (*wp).term.palette));
+                        input_reset_pane(wp, true);
+                        (*wp).flags |= window_pane_flags::PANE_STYLECHANGED
+                            | window_pane_flags::PANE_THEMECHANGED
+                            | window_pane_flags::PANE_REDRAW;
+                    }
                 }
                 CmdEffect::KillServer => {
                     // As C: the server's own SIGTERM handler shuts it down.
@@ -1590,4 +1659,98 @@ pub unsafe fn cmd_prompt_answer(
 /// `wait` must be the `PromptWait` given to the prompt.
 unsafe fn cmd_prompt_free(wait: NonNull<PromptWait>) {
     unsafe { drop(Box::from_raw(wait.as_ptr())) }
+}
+
+/// send-keys' effect: sends `keys` `repeat` times, as C's
+/// `cmd_send_keys_inject_string` does with the keys the command worked
+/// out. The queue place for bindings starts at the item with
+/// `after_item`, else at the end of the queue.
+///
+/// # Safety
+/// `item` must be a valid queue item, `tc` null or a valid client.
+unsafe fn cmd_send_keys(
+    item: *mut cmdq_item,
+    pane: PaneId,
+    tc: *mut client,
+    through_client: bool,
+    keys: &[SentKey],
+    repeat: u32,
+    after_item: bool,
+) {
+    unsafe {
+        let mut after = if after_item { item } else { null_mut() };
+        for _ in 0..repeat {
+            for sent in keys {
+                // The pane may go while keys run (a binding killed it).
+                if pane_from_id(pane).is_none() && !through_client {
+                    return;
+                }
+                match sent {
+                    SentKey::Key(key) => {
+                        after = cmd_send_keys_inject_key(item, after, pane, tc, through_client, *key);
+                    }
+                    SentKey::Named { key, fallback } => {
+                        after = cmd_send_keys_inject_key(item, after, pane, tc, through_client, *key);
+                        if after.is_null() {
+                            for &each in fallback {
+                                after = cmd_send_keys_inject_key(item, after, pane, tc, through_client, each);
+                            }
+                        }
+                    }
+                    SentKey::Skip => after = item,
+                }
+            }
+        }
+    }
+}
+
+/// Sends one key (C's `cmd_send_keys_inject_key`): to `tc` as if typed
+/// with `through_client`, through the key table of the pane's mode if
+/// it has one, or else to the pane. Returns the new queue place: null
+/// when the pane refused the key.
+///
+/// # Safety
+/// `item` must be a valid queue item, `after` null or valid, `tc` null
+/// or a valid client.
+unsafe fn cmd_send_keys_inject_key(
+    item: *mut cmdq_item,
+    mut after: *mut cmdq_item,
+    pane: PaneId,
+    tc: *mut client,
+    through_client: bool,
+    key: key_code,
+) -> *mut cmdq_item {
+    unsafe {
+        let target = cmdq_get_target(item);
+        if through_client {
+            if tc.is_null() {
+                return item;
+            }
+            let event = key_event::new(key | KEYC_SENT);
+            if after.is_null() {
+                server_client_handle_key(tc, event, KeyBytes::default());
+            } else if let Some(new_after) = server_client_handle_key_after(tc, event, after) {
+                return new_after;
+            }
+            return item;
+        }
+        let Some(wp) = pane_from_id(pane) else {
+            return null_mut();
+        };
+        let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+        let wl = (*target).wl;
+        let wme = (*wp).modes.first().copied().unwrap_or(null_mut());
+        if wme.is_null() || (*(*wme).mode).key_table.is_none() {
+            if window_pane_key(wp, tc, s, wl, key, null_mut()) != 0 {
+                return null_mut();
+            }
+            return item;
+        }
+        let name = ((*(*wme).mode).key_table.unwrap())(wme);
+        let table = KeyTableRef::get_or_create(CStr::from_ptr(name.cast()).to_bytes());
+        if let Some(bd) = key_bindings_get(&table, key) {
+            after = key_bindings_dispatch(&bd, after, tc, null_mut(), target);
+        }
+        after
+    }
 }

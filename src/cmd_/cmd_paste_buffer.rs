@@ -158,6 +158,7 @@ mod tests {
             exited: false,
             input_off: false,
             bracket_paste: true,
+            mode: None,
         }
     }
 

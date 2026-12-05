@@ -189,6 +189,7 @@ mod tests {
             exited: false,
             input_off: false,
             bracket_paste: false,
+            mode: None,
         });
         p
     }

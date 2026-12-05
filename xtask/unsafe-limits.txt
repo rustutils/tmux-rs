@@ -61,13 +61,12 @@
 2 src/cmd_/cmd_select_layout.rs
 4 src/cmd_/cmd_select_pane.rs
 2 src/cmd_/cmd_select_window.rs
-6 src/cmd_/cmd_send_keys.rs
 2 src/cmd_/cmd_split_window.rs
 2 src/cmd_/cmd_swap_pane.rs
 2 src/cmd_/cmd_swap_window.rs
 2 src/cmd_/cmd_switch_client.rs
 63 src/cmd_/mod.rs
-87 src/cmd_/run.rs
+92 src/cmd_/run.rs
 128 src/cmd_parse.rs
 4 src/colour.rs
 2 src/compat/getopt.rs

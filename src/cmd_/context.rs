@@ -251,6 +251,43 @@ pub enum CmdEffect {
     /// Lock clients (they run lock-command), then recalculate the
     /// window sizes.
     Lock(LockTarget),
+    /// Send keys to a pane (or through its mode's key table), or with
+    /// `through_client` to `client` as if typed there (send-keys -K).
+    /// The keys are sent `repeat` times. Bindings they run are queued
+    /// after the command's item with `after_item`, else at the end of
+    /// the queue, and each moves that place on, as C's after pointer.
+    SendKeys {
+        pane: PaneId,
+        client: Option<ClientId>,
+        through_client: bool,
+        keys: Vec<SentKey>,
+        repeat: u32,
+        after_item: bool,
+    },
+    /// Set the repeat count of the pane's mode (send-keys -N).
+    SetModePrefix { pane: PaneId, prefix: u32 },
+    /// Run the command's arguments as a command of the pane's mode
+    /// (send-keys -X), for `client`.
+    ModeCommand { pane: PaneId, client: Option<ClientId> },
+    /// Send the mouse event that ran the command to the pane under it
+    /// (send-keys -M).
+    MouseKey { client: Option<ClientId> },
+    /// Reset a pane's terminal and palette (send-keys -R).
+    ResetPane(PaneId),
+}
+
+/// A key send-keys sends, as C's inject functions see it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SentKey {
+    /// One key. A failure moves the queue place to the end.
+    Key(key_code),
+    /// A key by its name, with the keys of the name's characters sent
+    /// instead when the pane refuses the key (which depends on the
+    /// pane's modes when it is sent, so the adapter decides).
+    Named { key: key_code, fallback: Vec<key_code> },
+    /// Nothing sent, the queue place goes back to the command's item
+    /// (C returns the item for a -H value that is not a byte).
+    Skip,
 }
 
 /// How a status message shows (`status_message_set`'s arguments).
@@ -411,6 +448,10 @@ pub trait CmdHost {
     /// client (`cmd_find_best_client`).
     fn best_client(&mut self, session: SessionId) -> Option<ClientId>;
 
+    /// The pane under the mouse event that ran the command, if the event
+    /// is a valid mouse event (`cmd_mouse_pane`).
+    fn mouse_pane(&mut self) -> Option<PaneId>;
+
     /// Expands `template` for display-message: in a tree of the
     /// command's client with the values of `entities`, logging each
     /// step with `verbose`, and with strftime conversions.
@@ -523,6 +564,15 @@ pub struct PaneInfo {
     pub input_off: bool,
     /// Whether its program asked for bracketed paste.
     pub bracket_paste: bool,
+    /// The mode it is in (the first of its modes), if any.
+    pub mode: Option<PaneMode>,
+}
+
+/// A pane's mode, as a command sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PaneMode {
+    /// Whether the mode runs commands (send-keys -X), as copy mode does.
+    pub has_command: bool,
 }
 
 /// A session, as a command sees it.
@@ -604,6 +654,8 @@ pub struct CmdCtx<'a> {
     now: i64,
     buffer_limit: u32,
     parse_flags: cmd_parse_input_flags,
+    event_key: key_code,
+    in_global_queue: bool,
     effects: Vec<CmdEffect>,
 }
 
@@ -630,6 +682,13 @@ pub struct CmdCtxParts {
     pub buffer_limit: u32,
     /// The flags the command was parsed with.
     pub parse_flags: cmd_parse_input_flags,
+    /// The key of the event that ran the command (a binding's key), or
+    /// `KEYC_NONE`.
+    pub event_key: key_code,
+    /// Whether the command's item is the one the global queue is
+    /// running (`cmdq_running(NULL) == item`): a hook or the
+    /// configuration, not a client's own command.
+    pub in_global_queue: bool,
 }
 
 impl<'a> CmdCtx<'a> {
@@ -647,6 +706,8 @@ impl<'a> CmdCtx<'a> {
             now: parts.now,
             buffer_limit: parts.buffer_limit,
             parse_flags: parts.parse_flags,
+            event_key: parts.event_key,
+            in_global_queue: parts.in_global_queue,
             effects: Vec::new(),
         }
     }
@@ -808,6 +869,17 @@ impl<'a> CmdCtx<'a> {
         self.host.window_panes(window)
     }
 
+    /// The key of the event that ran the command, `KEYC_NONE` if none.
+    pub fn event_key(&self) -> key_code {
+        self.event_key
+    }
+
+    /// Whether the command runs in the global queue (a hook or the
+    /// configuration) rather than its client's queue.
+    pub fn in_global_queue(&self) -> bool {
+        self.in_global_queue
+    }
+
     /// The session of the command's source (-s), if it has one.
     pub fn source_session(&self) -> Option<SessionId> {
         self.source_session
@@ -962,6 +1034,46 @@ impl<'a> CmdCtx<'a> {
     /// Ask the server to exit once the command returns.
     pub fn kill_server(&mut self) {
         self.effects.push(CmdEffect::KillServer);
+    }
+
+    /// Send `keys` once the command returns (see [`CmdEffect::SendKeys`]).
+    pub fn send_keys(
+        &mut self,
+        pane: PaneId,
+        client: Option<ClientId>,
+        through_client: bool,
+        keys: Vec<SentKey>,
+        repeat: u32,
+        after_item: bool,
+    ) {
+        self.effects.push(CmdEffect::SendKeys {
+            pane,
+            client,
+            through_client,
+            keys,
+            repeat,
+            after_item,
+        });
+    }
+
+    /// Set the repeat count of `pane`'s mode.
+    pub fn set_mode_prefix(&mut self, pane: PaneId, prefix: u32) {
+        self.effects.push(CmdEffect::SetModePrefix { pane, prefix });
+    }
+
+    /// Run the command's arguments as a command of `pane`'s mode.
+    pub fn mode_command(&mut self, pane: PaneId, client: Option<ClientId>) {
+        self.effects.push(CmdEffect::ModeCommand { pane, client });
+    }
+
+    /// Send the command's mouse event to the pane under it.
+    pub fn mouse_key(&mut self, client: Option<ClientId>) {
+        self.effects.push(CmdEffect::MouseKey { client });
+    }
+
+    /// Reset `pane`'s terminal and palette.
+    pub fn reset_pane(&mut self, pane: PaneId) {
+        self.effects.push(CmdEffect::ResetPane(pane));
     }
 
     /// Lock `target` once the command returns.
@@ -1151,6 +1263,8 @@ pub(crate) mod testing {
         pub prompt_open: bool,
         /// The option trees.
         pub options: TestOptions,
+        /// The pane under the mouse.
+        pub mouse_pane: Option<PaneId>,
     }
 
     /// What the test host appends to an expanded template: the scope,
@@ -1222,6 +1336,10 @@ pub(crate) mod testing {
 
         fn all_clients(&mut self) -> Vec<(ClientId, Option<SessionId>)> {
             self.clients.clone()
+        }
+
+        fn mouse_pane(&mut self) -> Option<PaneId> {
+            self.mouse_pane
         }
 
         fn best_client(&mut self, session: SessionId) -> Option<ClientId> {
@@ -1426,6 +1544,8 @@ pub(crate) mod testing {
             now: 1000,
             buffer_limit: 50,
             parse_flags: cmd_parse_input_flags::empty(),
+            event_key: crate::KEYC_NONE,
+            in_global_queue: false,
         }
     }
 
