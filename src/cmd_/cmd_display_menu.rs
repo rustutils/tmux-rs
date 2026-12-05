@@ -134,8 +134,8 @@ unsafe fn cmd_display_menu_get_position(
             // lines, if it has one.
             let idx = winlink_of(wl).idx as u32;
             let found = (0..lines).find_map(|line| {
-                (*tc).status.entries[line as usize]
-                    .ranges
+                (*tc).status.entries()[line as usize]
+                    .ranges()
                     .iter()
                     .find(|sr| sr.kind == RangeType::Window && sr.argument == idx)
                     .map(|sr| (line, sr.start))
@@ -375,8 +375,8 @@ unsafe fn cmd_display_menu_get_menu_pos(
         if status_at_line(tc) != -1 && lines != 0 {
             let idx = wl.map(|wl| winlink_of(Some(wl)).idx as u32);
             let start = (0..lines as usize).find_map(|line| {
-                (*tc).status.entries[line]
-                    .ranges
+                (*tc).status.entries()[line]
+                    .ranges()
                     .iter()
                     .find(|sr| sr.kind == RangeType::Window && Some(sr.argument) == idx)
                     .map(|sr| sr.start)

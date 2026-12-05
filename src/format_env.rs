@@ -1018,7 +1018,7 @@ unsafe fn format_cycle_start_timer(c: *mut client) {
                     return;
                 };
                 (*c).cycle_timer = None;
-                if (*c).message_string.is_none() && (*c).prompt.is_none() {
+                if (*c).status.message().is_none() && (*c).prompt.is_none() {
                     (*c).flags |= client_flag::REDRAWSTATUS;
                 }
             }),

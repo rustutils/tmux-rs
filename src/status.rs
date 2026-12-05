@@ -29,19 +29,19 @@ unsafe fn status_timer_fire(cid: ClientId) {
         let s: *mut session = client_get_session(c);
 
         // Cancel existing timer before potentially re-arming.
-        (*c).status.timer = None;
+        (*c).status_timer = None;
 
         if s.is_null() {
             return;
         }
 
-        if (*c).message_string.is_none() && (*c).prompt.is_none() {
+        if (*c).status.message().is_none() && (*c).prompt.is_none() {
             (*c).flags |= client_flag::REDRAWSTATUS;
         }
 
         let interval = options_get_number_((*s).options, "status-interval");
         if interval != 0 {
-            (*c).status.timer = timer_add(
+            (*c).status_timer = timer_add(
                 Duration::from_secs(interval as u64),
                 Box::new(move || status_timer_fire(cid)),
             );
@@ -57,7 +57,7 @@ pub unsafe fn status_timer_start(c: NonNull<client>) {
         let s: *mut session = client_get_session(c);
 
         // Cancel any existing timer.
-        (*c).status.timer = None;
+        (*c).status_timer = None;
 
         if !s.is_null() && options_get_number_((*s).options, "status") != 0 {
             status_timer_fire((*c).id);
@@ -92,17 +92,12 @@ pub unsafe fn status_update_cache(s: *mut session) {
 pub unsafe fn status_at_line(c: *mut client) -> i32 {
     unsafe {
         let s: *mut session = client_get_session(c);
-
-        if (*c)
-            .flags
-            .intersects(client_flag::STATUSOFF | client_flag::CONTROL)
-        {
+        let off = (*c).flags.intersects(client_flag::STATUSOFF | client_flag::CONTROL);
+        if off {
             return -1;
         }
-        if (*s).statusat != 1 {
-            return (*s).statusat;
-        }
-        (*c).tty.state.sy as i32 - status_line_size(c) as i32
+        // The session is there for a client with a status line.
+        status_line::at_line(off, (*s).statusat, (*c).tty.state.sy, status_line_size(c))
     }
 }
 
@@ -133,7 +128,7 @@ unsafe fn status_prompt_line_at(c: *mut client) -> u32 {
             return 0;
         }
         let line = options_get_number_((*s).options, "message-line") as u32;
-        line.min(lines - 1)
+        status_line::prompt_line(lines, line)
     }
 }
 
@@ -144,12 +139,8 @@ unsafe fn status_prompt_line_at(c: *mut client) -> u32 {
 /// `c` must be a valid client with a session.
 pub unsafe fn status_prompt_screen_line(c: *mut client) -> u32 {
     unsafe {
-        let sy = (*c).tty.state.sy;
-        if options_get_number_((*client_get_session(c)).options, "status-position") == 0 {
-            return status_prompt_line_at(c);
-        }
-        let n = status_line_size(c) - status_prompt_line_at(c);
-        if n <= sy { sy - n } else { sy - 1 }
+        let top = options_get_number_((*client_get_session(c)).options, "status-position") == 0;
+        status_line::prompt_screen_line(top, (*c).tty.state.sy, status_line_size(c), status_prompt_line_at(c))
     }
 }
 
@@ -159,83 +150,63 @@ pub unsafe fn status_prompt_screen_line(c: *mut client) -> u32 {
 ///
 /// `c` must be a valid client.
 pub unsafe fn status_get_range(c: *mut client, x: u32, y: u32) -> Option<StyleRange> {
-    let entries = unsafe { &(*c).status.entries };
-    entries
-        .get(y as usize)?
-        .ranges
-        .iter()
-        .find(|sr| x >= sr.start && x < sr.end)
-        .copied()
+    unsafe { (*c).status.range_at(x, y) }
+}
+
+/// A new screen `sx` by `sy`.
+fn status_new_screen(sx: u32, sy: u32) -> screen {
+    let mut s = MaybeUninit::<screen>::uninit();
+    // SAFETY: screen_init writes a whole screen.
+    unsafe {
+        screen_init(s.as_mut_ptr(), sx, sy, 0);
+        s.assume_init()
+    }
 }
 
 /// Save old status line.
 unsafe fn status_push_screen(c: *mut client) {
     unsafe {
-        let sl = &raw mut (*c).status;
-
-        if (*sl).active == &raw mut (*sl).screen {
-            (*sl).active = Box::into_raw(Box::<screen>::new_uninit()).cast::<screen>();
-            screen_init((*sl).active, (*c).tty.state.sx, status_line_size(c), 0);
-        }
-        (*sl).references += 1;
+        let (sx, lines) = ((*c).tty.state.sx, status_line_size(c));
+        (*c).status.push(|| status_new_screen(sx, lines));
     }
 }
 
 /// Restore old status line.
 unsafe fn status_pop_screen(c: *mut client) {
     unsafe {
-        let sl = &raw mut (*c).status;
-
-        (*sl).references -= 1;
-        if (*sl).references == 0 {
-            screen_free((*sl).active);
-            free_((*sl).active);
-            (*sl).active = &raw mut (*sl).screen;
+        if let Some(mut overlay) = (*c).status.pop() {
+            screen_free(&mut overlay);
         }
     }
 }
 
-/// Initialize status line.
+/// Initialize status line. The client is zeroed memory.
 pub unsafe fn status_init(c: *mut client) {
     unsafe {
-        let sl = &raw mut (*c).status;
-
-        std::ptr::write(&raw mut (*sl).timer, None);
-        for i in 0..(*sl).entries.len() {
-            std::ptr::write(&raw mut (*sl).entries[i].ranges, Vec::new());
-        }
-
-        screen_init(&raw mut (*sl).screen, (*c).tty.state.sx, 1, 0);
-        (*sl).active = &raw mut (*sl).screen;
+        std::ptr::write(&raw mut (*c).status_timer, None);
+        let base = status_new_screen((*c).tty.state.sx, 1);
+        // 3.8 starts with a zeroed style.
+        std::ptr::write(&raw mut (*c).status, status_line::StatusLine::new(base, zeroed()));
     }
 }
 
 /// Free status line.
 pub unsafe fn status_free(c: *mut client) {
     unsafe {
-        let sl = &raw mut (*c).status;
+        (*c).status_timer = None;
 
-        for i in 0..(*sl).entries.len() {
-            // Leave an empty Vec, the client is dropped again later.
-            drop(std::mem::take(&mut (*sl).entries[i].ranges));
-            free_((*sl).entries[i].expanded);
+        if let Some(mut overlay) = (*c).status.take_overlay() {
+            screen_free(&mut overlay);
         }
-
-        (*sl).timer = None;
-
-        if (*sl).active != &raw mut (*sl).screen {
-            screen_free((*sl).active);
-            free_((*sl).active);
-        }
-        screen_free(&raw mut (*sl).screen);
+        // The line stays, with the base freed, until the client is
+        // dropped.
+        screen_free((*c).status.base_mut());
     }
 }
 
 /// Draw status line for client.
 pub unsafe fn status_redraw(c: *mut client) -> i32 {
     unsafe {
-        let sl = &raw mut (*c).status;
-        // status_line_entry *sle;
         let s = client_get_session(c);
         let mut ctx = screen_write_ctx::new();
         let mut gc: GridCell = zeroed();
@@ -257,7 +228,7 @@ pub unsafe fn status_redraw(c: *mut client) -> i32 {
         log_debug!("status_redraw enter");
 
         // Shouldn't get here if not the active screen.
-        if (*sl).active != &raw mut (*sl).screen {
+        if (*c).status.overlaid() {
             fatalx("not the active screen");
         }
 
@@ -285,20 +256,18 @@ pub unsafe fn status_redraw(c: *mut client) -> i32 {
         if !COLOUR_DEFAULT(bg) {
             gc.bg = bg;
         }
-        if !grid_cells_equal(&gc, &(*sl).style) {
+        if (*c).status.set_style(gc) {
             force = true;
-            memcpy__(&raw mut (*sl).style, &raw mut gc);
         }
 
         // Resize the target screen.
-        if screen_size_x(&raw mut (*sl).screen) != width
-            || screen_size_y(&raw mut (*sl).screen) != lines
-        {
-            screen_resize(&raw mut (*sl).screen, width, lines, 0);
+        let base: *mut screen = (*c).status.base_mut();
+        if screen_size_x(base) != width || screen_size_y(base) != lines {
+            screen_resize(base, width, lines, 0);
             changed = true;
             force = true;
         }
-        screen_write_start(&raw mut ctx, &raw mut (*sl).screen);
+        screen_write_start(&raw mut ctx, base);
 
         // Write the status lines.
         let o = options_get(&mut *(*s).options, "status-format");
@@ -316,16 +285,13 @@ pub unsafe fn status_redraw(c: *mut client) -> i32 {
                     }
                     continue;
                 };
-                let sle = &raw mut (*sl).entries[i as usize];
-
                 let expanded = format_expand_time(ft, value.as_ptr().cast());
-                if !force
-                    && !(*sle).expanded.is_null()
-                    && libc::strcmp(expanded, (*sle).expanded) == 0
-                {
-                    free_(expanded);
+                let text = CStr::from_ptr(expanded.cast()).to_bytes().to_vec();
+                free_(expanded);
+                let Some(line_ranges) = (*c).status.update_line(i as usize, text, force) else {
                     continue;
-                }
+                };
+                let ranges: *mut Vec<StyleRange> = line_ranges;
                 changed = true;
 
                 for _ in 0..width {
@@ -333,18 +299,10 @@ pub unsafe fn status_redraw(c: *mut client) -> i32 {
                 }
                 screen_write_cursormove(&raw mut ctx, 0, i as i32, 0);
 
-                (*sle).ranges.clear();
-                format_draw(
-                    &raw mut ctx,
-                    &raw mut gc,
-                    width,
-                    cstr_to_str(expanded),
-                    &raw mut (*sle).ranges,
-                    0,
-                );
-
-                free_((*sle).expanded);
-                (*sle).expanded = expanded;
+                // As cstr_to_str did before: the expansion must be UTF-8.
+                let text = (*c).status.entries()[i as usize].expanded().unwrap_or_default();
+                let text = std::str::from_utf8(text).expect("cstr_to_str: null or non-UTF-8 pointer").to_string();
+                format_draw(&raw mut ctx, &raw mut gc, width, &text, ranges, 0);
             }
         }
         screen_write_stop(&raw mut ctx);
@@ -386,7 +344,6 @@ pub unsafe fn status_message_set_(
         status_message_clear(NonNull::new_unchecked(c));
         status_push_screen(c);
         server_add_message!("{} message: {}", (*c).name, s);
-        (*c).message_string = Some(s);
 
         // With delay -1, the display-time option is used; zero means wait for
         // key press; more than zero is the actual delay time in milliseconds.
@@ -402,10 +359,11 @@ pub unsafe fn status_message_set_(
             );
         }
 
-        if delay != 0 {
-            (*c).message_ignore_keys = ignore_keys as i32;
-        }
-        (*c).message_ignore_styles = ignore_styles;
+        let message = status_line::StatusMessage {
+            text: s,
+            ignore_styles: ignore_styles != 0,
+        };
+        (*c).status.set_message(message, delay != 0, ignore_keys);
 
         (*c).tty.flags |= tty_flags::TTY_NOCURSOR | tty_flags::TTY_FREEZE;
         (*c).flags |= client_flag::REDRAWSTATUS;
@@ -416,11 +374,9 @@ pub unsafe fn status_message_set_(
 pub unsafe fn status_message_clear(c: NonNull<client>) {
     unsafe {
         let c = c.as_ptr();
-        if (*c).message_string.is_none() {
+        if (*c).status.take_message().is_none() {
             return;
         }
-
-        (*c).message_string = None;
 
         if (*c).prompt.is_none() {
             (*c).tty.flags &= !(tty_flags::TTY_NOCURSOR | tty_flags::TTY_FREEZE);
@@ -442,30 +398,22 @@ unsafe fn status_message_timer_fire(cid: ClientId) {
 /// Draw client message on status line of present else on last line.
 pub unsafe fn status_message_redraw(c: *mut client) -> i32 {
     unsafe {
-        let sl = &raw mut (*c).status;
         let mut ctx = screen_write_ctx::new();
         let s = client_get_session(c);
-        // size_t len;
-        // u_int lines, offset, messageline;
         let mut gc: GridCell = zeroed();
-        // struct format_tree *ft;
 
         if (*c).tty.state.sx == 0 || (*c).tty.state.sy == 0 {
             return 0;
         }
+        let lines = status_line::overlay_lines(status_line_size(c));
+        let messageline = status_line::prompt_line(lines, status_prompt_line_at(c));
+        let (base, Some(active)) = (*c).status.base_and_active() else {
+            return 0;
+        };
+        let (base, active): (*mut screen, *mut screen) = (base, active);
         // Snapshot the old Grid before reinit overwrites it.
-        let old_grid = std::mem::replace(&mut (*(*sl).active).grid, Box::new(Grid::new(0, 0, 0)));
-
-        let mut lines = status_line_size(c);
-        if lines <= 1 {
-            lines = 1;
-        }
-        screen_init((*sl).active, (*c).tty.state.sx, lines, 0);
-
-        let mut messageline = status_prompt_line_at(c);
-        if messageline > lines - 1 {
-            messageline = lines - 1;
-        }
+        let old_grid = std::mem::replace(&mut (*active).grid, Box::new(Grid::new(0, 0, 0)));
+        screen_init(active, (*c).tty.state.sx, lines, 0);
 
         let (ax, aw) = status_message_area(c);
 
@@ -474,32 +422,21 @@ pub unsafe fn status_message_redraw(c: *mut client) -> i32 {
 
         // With styles ignored, # is doubled so format_draw shows the
         // message as it is.
-        let msg = (*c).message_string.as_deref().unwrap_or("");
-        if (*c).message_ignore_styles != 0 {
-            format_add!(ft, "message", "{}", msg.replace('#', "##"));
-        } else {
-            format_add!(ft, "message", "{msg}");
-        }
+        let msg = (*c).status.message().map(status_line::StatusMessage::format_text).unwrap_or_default();
+        format_add!(ft, "message", "{msg}");
         format_add!(ft, "command_prompt", "0");
         let expanded = format_expand_time(ft, options_get_string_((*s).options, "message-format"));
         let expanded_str = cstr_to_string_lossy(expanded);
         free_(expanded);
         format_free(ft);
 
-        screen_write_start(&raw mut ctx, (*sl).active);
-        screen_write_fast_copy(
-            &raw mut ctx,
-            &raw mut (*sl).screen,
-            0,
-            0,
-            (*c).tty.state.sx,
-            lines,
-        );
+        screen_write_start(&raw mut ctx, active);
+        screen_write_fast_copy(&raw mut ctx, base, 0, 0, (*c).tty.state.sx, lines);
         screen_write_cursormove(&raw mut ctx, ax as i32, messageline as i32, 0);
         format_draw(&raw mut ctx, &raw const gc, aw, &expanded_str, null_mut(), 0);
         screen_write_stop(&raw mut ctx);
 
-        if (*(*sl).active).grid.visible_eq(&old_grid) {
+        if (*active).grid.visible_eq(&old_grid) {
             return 0;
         }
         1
@@ -671,7 +608,6 @@ pub unsafe fn status_prompt_key(c: *mut client, key: key_code, m: *const mouse_e
 /// Draw client prompt on status line of present else on last line.
 pub unsafe fn status_prompt_redraw(c: *mut client) -> i32 {
     unsafe {
-        let sl = &raw mut (*c).status;
         let mut ctx = screen_write_ctx::new();
 
         let Some(pr) = (*c).prompt.as_deref().map(|p| p as *const Prompt) else {
@@ -680,35 +616,24 @@ pub unsafe fn status_prompt_redraw(c: *mut client) -> i32 {
         if (*c).tty.state.sx == 0 || (*c).tty.state.sy == 0 {
             return 0;
         }
-        // Snapshot the old Grid before reinit overwrites it.
-        let old_grid = std::mem::replace(&mut (*(*sl).active).grid, Box::new(Grid::new(0, 0, 0)));
-
-        let mut lines = status_line_size(c);
-        if lines <= 1 {
-            lines = 1;
-        }
-        screen_init((*sl).active, (*c).tty.state.sx, lines, 0);
-
-        let mut promptline = status_prompt_line_at(c);
-        if promptline > lines - 1 {
-            promptline = lines - 1;
-        }
+        let lines = status_line::overlay_lines(status_line_size(c));
+        let promptline = status_line::prompt_line(lines, status_prompt_line_at(c));
         let (ax, aw) = status_message_area(c);
+        let (base, Some(active)) = (*c).status.base_and_active() else {
+            return 0;
+        };
+        let (base, active): (*mut screen, *mut screen) = (base, active);
+        // Snapshot the old Grid before reinit overwrites it.
+        let old_grid = std::mem::replace(&mut (*active).grid, Box::new(Grid::new(0, 0, 0)));
+        screen_init(active, (*c).tty.state.sx, lines, 0);
 
-        screen_write_start(&raw mut ctx, (*sl).active);
-        screen_write_fast_copy(
-            &raw mut ctx,
-            &raw mut (*sl).screen,
-            0,
-            0,
-            (*c).tty.state.sx,
-            lines,
-        );
+        screen_write_start(&raw mut ctx, active);
+        screen_write_fast_copy(&raw mut ctx, base, 0, 0, (*c).tty.state.sx, lines);
         // The prompt is not changed while it is drawn.
-        (*sl).prompt_cx = prompt_draw(pr, &raw mut (*c).prompt_state, &raw mut ctx, ax, aw, promptline);
+        (*c).status.prompt_cx = prompt_draw(pr, &raw mut (*c).prompt_state, &raw mut ctx, ax, aw, promptline);
         screen_write_stop(&raw mut ctx);
 
-        if (*(*sl).active).grid.visible_eq(&old_grid) {
+        if (*active).grid.visible_eq(&old_grid) {
             return 0;
         }
         1
@@ -725,13 +650,7 @@ pub unsafe fn status_prompt_redraw(c: *mut client) -> i32 {
 unsafe fn status_message_area(c: *mut client) -> (u32, u32) {
     unsafe {
         let s = client_get_session(c);
-        let w = (*c).tty.state.sx;
         let sy = options_string_to_style((*s).options, "message-style", null_mut());
-        let ax = match sy.map(|sy| sy.align) {
-            Some(Align::Centre | Align::AbsoluteCentre) => ((*c).tty.state.sx - w) / 2,
-            Some(Align::Right) => (*c).tty.state.sx - w,
-            _ => 0,
-        };
-        (ax, w)
+        status_line::message_area((*c).tty.state.sx, sy.map(|sy| sy.align))
     }
 }

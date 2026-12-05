@@ -250,7 +250,7 @@ pub unsafe fn window_client_draw(
         } else {
             screen_write_cursormove(ctx, cx as i32, (cy + sy - lines) as i32, 0);
         }
-        screen_write_fast_copy(ctx, &raw mut (*c).status.screen, 0, 0, sx, lines);
+        screen_write_fast_copy(ctx, (*c).status.base_mut(), 0, 0, sx, lines);
     }
 }
 

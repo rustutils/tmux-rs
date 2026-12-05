@@ -130,6 +130,7 @@ cfg_pub_mods! {
     mod client_keys;
     mod key_bytes;
     mod client_mouse;
+    mod status_line;
 mod key_codes;
     mod tty_keys;
     mod tty_term_;
@@ -2225,27 +2226,6 @@ pub(crate) enum CmdExec {
     Ctx(cmd_::context::CmdExecFn),
 }
 
-// Status line.
-const STATUS_LINES_LIMIT: usize = 5;
-
-struct status_line_entry {
-    expanded: *mut u8,
-    ranges: Vec<StyleRange>,
-}
-
-struct status_line {
-    timer: Option<TimerHandle>,
-
-    screen: screen,
-    active: *mut screen,
-    references: c_int,
-
-    style: GridCell,
-    entries: [status_line_entry; STATUS_LINES_LIMIT],
-    /// The column of the prompt's cursor, set when the prompt is drawn.
-    prompt_cx: u32,
-}
-
 // File in client.
 type client_file_cb = Option<unsafe fn(*mut client, *mut u8, i32, i32, *mut evbuffer, *mut c_void)>;
 struct client_file {
@@ -2471,7 +2451,10 @@ struct client {
     /// `server_client_check_exit`.
     exit_timer: Option<TimerHandle>,
 
-    status: status_line,
+    /// The status line: its screens, lines, ranges and message.
+    status: status_line::StatusLine<screen>,
+    /// Redraws the status line every status-interval seconds.
+    status_timer: Option<TimerHandle>,
 
     flags: client_flag,
 
@@ -2483,13 +2466,11 @@ struct client {
     /// The key table the next key is looked up in, and the repeat.
     keys: client_keys::ClientKeys,
 
-    message_ignore_keys: c_int,
-    message_ignore_styles: c_int,
-    message_string: Option<String>,
+    /// Clears the message on the status line after its delay.
     message_timer: Option<TimerHandle>,
 
-    /// The status line prompt, if one is open. Its callback and data are
-    /// the fields after it.
+    /// The status line prompt, if one is open. The command waiting for
+    /// its answers is `prompt_wait`.
     prompt: Option<Box<prompt::Prompt>>,
     /// The target the prompt was opened with, for expanding its message.
     prompt_state: cmd_find_state,

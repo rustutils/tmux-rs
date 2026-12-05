@@ -125,7 +125,7 @@
 72 src/session_.rs
 18 src/sort_get.rs
 8 src/spawn.rs
-50 src/status.rs
+51 src/status.rs
 4 src/style_.rs
 23 src/tmux.rs
 130 src/tty_.rs

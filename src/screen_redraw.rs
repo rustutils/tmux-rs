@@ -87,7 +87,7 @@ pub unsafe fn redraw_view(c: *mut client) -> RedrawView {
         let (mut ox, mut oy, mut sx, mut sy) = (0, 0, 0, 0);
         tty_window_offset(&raw mut (*c).tty, &raw mut ox, &raw mut oy, &raw mut sx, &raw mut sy);
         let mut lines = status_line_size(c);
-        if (*c).message_string.is_some() || (*c).prompt.is_some() {
+        if (*c).status.message().is_some() || (*c).prompt.is_some() {
             lines = lines.max(1);
         }
         let oo = (*client_get_session(c)).options;
@@ -596,7 +596,7 @@ unsafe fn redraw_draw(c: *mut client, wp: *mut window_pane, mut flags: RedrawFla
         let tty = &raw mut (*c).tty;
 
         if flags.intersects(RedrawFlags::STATUS) {
-            let redraw = if (*c).message_string.is_some() {
+            let redraw = if (*c).status.message().is_some() {
                 status_message_redraw(c)
             } else if (*c).prompt.is_some() {
                 status_prompt_redraw(c)
@@ -699,11 +699,11 @@ unsafe fn redraw_draw(c: *mut client, wp: *mut window_pane, mut flags: RedrawFla
 
         if flags.intersects(RedrawFlags::STATUS) {
             let mut lines = d.status_lines;
-            if (*c).message_string.is_some() || (*c).prompt.is_some() {
+            if (*c).status.message().is_some() || (*c).prompt.is_some() {
                 lines = lines.max(1);
             }
             let y = if d.status_top { 0 } else { (*tty).state.sy.saturating_sub(lines) };
-            let sl = (*c).status.active;
+            let sl: *mut screen = (*c).status.active_mut();
             for i in 0..lines {
                 tty_draw_line_visible(c, sl, 0, i, (*tty).state.sx, 0, y + i, &tty_style_plain(sl));
             }

@@ -248,7 +248,6 @@ pub unsafe fn server_client_create(fd: i32) -> *mut client {
         std::ptr::write(&raw mut (*c).term_type, None);
         std::ptr::write(&raw mut (*c).term_caps, Vec::new());
         (*c).pan_window = None;
-        std::ptr::write(&raw mut (*c).message_string, None);
         std::ptr::write(&raw mut (*c).prompt, None);
         std::ptr::write(&raw mut (*c).prompt_wait, None);
         std::ptr::write(&raw mut (*c).exit_session, None);
@@ -516,7 +515,7 @@ pub unsafe fn server_client_lost(c: *mut client) {
         (*c).click_timer = None;
         (*c).exit_timer = None;
 
-        // message_string is Option<String>, dropped automatically by Box drop.
+        // The message stays in client.status until the client is dropped.
         (*c).message_timer = None;
 
         // As prompt_free in 3.8: the prompt goes, and the command that
@@ -782,11 +781,11 @@ unsafe fn server_client_mouse_view(c: *mut client, s: *mut session) -> MouseView
         tty_window_offset(&raw mut (*c).tty, &raw mut ox, &raw mut oy, &raw mut sx, &raw mut sy);
         let status = (*c)
             .status
-            .entries
+            .entries()
             .iter()
             .map(|entry| {
                 entry
-                    .ranges
+                    .ranges()
                     .iter()
                     .map(|sr| StatusRange {
                         start: sr.start,
@@ -1211,11 +1210,10 @@ unsafe fn server_client_handle_key0(
         // case. The queue might be blocked so they need to be processed
         // immediately rather than queued.
         if !(*c).flags.intersects(client_flag::READONLY) {
-            if (*c).message_string.is_some() {
-                if (*c).message_ignore_keys != 0 {
-                    return None;
-                }
-                status_message_clear(NonNull::new_unchecked(c));
+            match (*c).status.message_key() {
+                status_line::MessageKey::NoMessage => {}
+                status_line::MessageKey::Ignore => return None,
+                status_line::MessageKey::Clear => status_message_clear(NonNull::new_unchecked(c)),
             }
             if let Some(done) = crate::overlay::overlay_key(c, &mut event) {
                 match done {
@@ -1595,7 +1593,7 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
             s = (*wp).screen;
         } else {
             // The prompt's screen, whose cursor style the prompt set.
-            s = (*c).status.active;
+            s = (*c).status.active_mut();
         }
         if !s.is_null() {
             mode = (*s).mode;
