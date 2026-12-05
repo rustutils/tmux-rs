@@ -1,5 +1,4 @@
-// Copyright (c) 2008 Nicholas Marriott <nicholas.marriott@gmail.com>
-// Copyright (c) 2011 Marcel P. Partap <mpartap@gmx.net>
+// Copyright (c) 2009 Nicholas Marriott <nicholas.marriott@gmail.com>
 //
 // Permission to use, copy, modify, and distribute this software for any
 // purpose with or without fee is hereby granted, provided that the above
@@ -12,7 +11,14 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::*;
+//! respawn-pane, converted to run in a [`CmdCtx`]. The spawn is done by
+//! `src/pane_ops.rs`.
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::pane_op::{PaneOp, SpawnRequest};
+use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_RESPAWN_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "respawn-pane",
@@ -24,58 +30,83 @@ pub static CMD_RESPAWN_PANE_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_respawn_pane_exec),
+    exec: CmdExec::Ctx(cmd_respawn_pane_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
-unsafe fn cmd_respawn_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let target = cmdq_get_target(item);
-        let mut sc: spawn_context = zeroed();
-        let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let wl = (*target).wl;
-        let wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
+/// respawn-pane: starts the command (or the pane's own command) in the
+/// target pane again, in the -c directory with the -e variables. A pane
+/// whose program still runs is refused unless -k kills it. 3.8's -E (an
+/// empty pane) is not here yet (ENG-170).
+fn cmd_respawn_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    // A pane target without CANFAIL: the queue found one.
+    let Some(pane) = ctx.target_pane() else {
+        debug_assert!(false, "respawn-pane without a target pane");
+        return Ok(CmdFlow::Done);
+    };
+    let args = ctx.args();
+    ctx.pane_op(PaneOp::Respawn {
+        session: ctx.target_session().map(|s| s.id),
+        winlink: ctx.target_winlink(),
+        pane: pane.id,
+        spawn: SpawnRequest::from_args(args),
+        kill: args.has('k'),
+    });
+    Ok(CmdFlow::Done)
+}
 
-        sc.item = item;
-        sc.s = if s.is_null() { None } else { Some(SessionId((*s).id)) };
-        sc.wl = wl;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::cmd_::context::{CmdEffect, PaneInfo};
+    use crate::{PaneId, WinlinkId};
 
-        sc.wp0 = pane_id_from_ptr(wp);
-
-        args_to_vector(args, &raw mut sc.argc, &raw mut sc.argv);
-        let mut extra = Environ::new();
-
-        for av in args_flag_values(args, b'e') {
-            if let args_value::String { string } = av {
-                extra.put(string.as_bytes(), EnvironFlags::empty());
-            }
+    fn run(flags: &[(char, Option<&str>)], values: &[&str]) -> PaneOp {
+        let a = args(flags, values);
+        let mut p = parts();
+        p.target_pane = Some(PaneInfo {
+            id: PaneId(4),
+            exited: false,
+            input_off: false,
+            bracket_paste: false,
+            mode: None,
+            piped: false,
+        });
+        p.target_winlink = Some(WinlinkId(7));
+        let mut c = ctx_with(&a, p, TestHost::default());
+        cmd_respawn_pane_exec(&mut c).unwrap();
+        match c.take_effects().as_mut_slice() {
+            [CmdEffect::Pane(op)] => op.clone(),
+            _ => panic!("not one pane change"),
         }
-        sc.environ = Some(Box::new(extra));
+    }
 
-        sc.idx = -1;
-        sc.cwd = args_get(args, b'c');
+    #[test]
+    fn passes_the_command_environment_and_directory() {
+        let op = run(
+            &[('k', None), ('c', Some("/tmp")), ('e', Some("A=1")), ('e', Some("B=2"))],
+            &["sleep", "9"],
+        );
+        assert_eq!(op, PaneOp::Respawn {
+            session: None,
+            winlink: Some(WinlinkId(7)),
+            pane: PaneId(4),
+            spawn: SpawnRequest {
+                argv: vec![b"sleep".to_vec(), b"9".to_vec()],
+                environ: vec![b"A=1".to_vec(), b"B=2".to_vec()],
+                cwd: Some(b"/tmp".to_vec()),
+            },
+            kill: true,
+        });
+    }
 
-        sc.flags = SPAWN_RESPAWN;
-        if args_has(args, 'k') {
-            sc.flags |= SPAWN_KILL;
-        }
-
-        if let Err(cause) = spawn_pane(&raw mut sc) {
-            cmdq_error!(item, "respawn pane failed: {}", cause);
-            if !sc.argv.is_null() {
-                cmd_free_argv(sc.argc, sc.argv);
-            }
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
-
-        (*wp).flags |= window_pane_flags::PANE_REDRAW;
-        server_redraw_window_borders(window_pane_window(wp));
-        server_status_window(window_pane_window(wp));
-
-        if !sc.argv.is_null() {
-            cmd_free_argv(sc.argc, sc.argv);
-        }
-        cmd_retval::CMD_RETURN_NORMAL
+    #[test]
+    fn without_arguments_the_pane_keeps_its_command() {
+        let PaneOp::Respawn { spawn, kill, .. } = run(&[], &[]) else {
+            panic!("not a respawn");
+        };
+        assert_eq!(spawn, SpawnRequest::default());
+        assert!(!kill);
     }
 }

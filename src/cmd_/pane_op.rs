@@ -19,7 +19,29 @@
 
 #![forbid(unsafe_code)]
 
-use crate::{PaneId, WindowId};
+use crate::cmd_::context::CmdArgs;
+use crate::{PaneId, SessionId, WindowId, WinlinkId};
+
+/// What a pane command starts in a pane: the command (none for the
+/// default command), the -e variables and the -c directory.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SpawnRequest {
+    pub argv: Vec<Vec<u8>>,
+    pub environ: Vec<Vec<u8>>,
+    pub cwd: Option<Vec<u8>>,
+}
+
+impl SpawnRequest {
+    /// The request of a command's arguments: the arguments after the
+    /// flags, every -e and the last -c.
+    pub fn from_args(args: CmdArgs<'_>) -> Self {
+        Self {
+            argv: args.vector(),
+            environ: args.values('e').map(<[u8]>::to_vec).collect(),
+            cwd: args.get('c').map(<[u8]>::to_vec),
+        }
+    }
+}
 
 /// A change to panes that a pane command makes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,4 +51,14 @@ pub enum PaneOp {
     /// Kill every pane of `window` but `keep` (kill-pane -a): the window
     /// is unzoomed first and redrawn after.
     KillOthers { window: WindowId, keep: PaneId },
+    /// Start `spawn` in a pane again (respawn-pane), killing what runs
+    /// there first with `kill`, otherwise failing when something does.
+    /// The session and winlink are the target's, as `spawn_pane` wants.
+    Respawn {
+        session: Option<SessionId>,
+        winlink: Option<WinlinkId>,
+        pane: PaneId,
+        spawn: SpawnRequest,
+        kill: bool,
+    },
 }

@@ -715,6 +715,19 @@ impl<'a> CmdArgs<'a> {
         SortCriteria::from_args(order, self.has('r'))
     }
 
+    /// The arguments after the flags as a command's argument vector, as
+    /// `args_to_vector`: empty values are left out, command blocks are
+    /// printed.
+    pub fn vector(self) -> Vec<Vec<u8>> {
+        self.args
+            .values
+            .iter()
+            .enumerate()
+            .filter(|(_, value)| !matches!(value, args_value::None))
+            .filter_map(|(i, _)| self.string(i).map(<[u8]>::to_vec))
+            .collect()
+    }
+
     /// Argument `idx` after the flags, as `args_string`.
     pub fn string(self, idx: usize) -> Option<&'a [u8]> {
         match self.args.values.get(idx)? {
