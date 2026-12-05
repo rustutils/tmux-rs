@@ -22,6 +22,19 @@
 use crate::cmd_::pane_op::SpawnRequest;
 use crate::{ClientId, SessionId, WindowId, WinlinkId};
 
+/// Where next-window, previous-window and last-window (and select-window
+/// -n, -p and -l) move a session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// The window after the current one, the first after the last.
+    /// With `alert` the next one with an alert.
+    Next { alert: bool },
+    /// The window before the current one, the last before the first.
+    Previous { alert: bool },
+    /// The window that was current before.
+    Last,
+}
+
 /// A change to windows that a window command makes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WindowOp {
@@ -50,6 +63,18 @@ pub enum WindowOp {
         client: Option<ClientId>,
         spawn: SpawnRequest,
         kill: bool,
+    },
+    /// Move the session to another window as `step` says (fails with "no
+    /// next window", "no previous window" or "no last window"), then
+    /// run after-select-window.
+    Step { session: SessionId, step: Step },
+    /// Make the winlink the session's current window (select-window),
+    /// or with `toggle` (-T) when it is already current, the last
+    /// window. Then run after-select-window.
+    Select {
+        session: SessionId,
+        winlink: WinlinkId,
+        toggle: bool,
     },
 }
 

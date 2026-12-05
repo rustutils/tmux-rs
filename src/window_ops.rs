@@ -17,7 +17,7 @@
 
 use std::ffi::CString;
 
-use crate::cmd_::window_op::WindowOp;
+use crate::cmd_::window_op::{Step, WindowOp};
 use crate::options_::*;
 use crate::pane_ops::{spawn_context_for, spawn_context_free, spawn_cwd};
 use crate::*;
@@ -75,6 +75,12 @@ pub unsafe fn window_op_apply(item: *mut cmdq_item, op: WindowOp) -> Result<(), 
                 }
                 server_redraw_window(winlink_window(winlink));
             }
+            WindowOp::Step { session, step } => select_window(item, session, None, Some(step))?,
+            WindowOp::Select {
+                session,
+                winlink,
+                toggle,
+            } => select_window(item, session, Some((winlink, toggle)), None)?,
         }
         Ok(())
     }
@@ -122,6 +128,67 @@ unsafe fn swap_window(
         if src != dst {
             session_group_synchronize_from(dst);
             server_redraw_session_group(dst);
+        }
+        recalculate_sizes();
+        Ok(())
+    }
+}
+
+/// select-window, next-window, previous-window and last-window as C
+/// does them: a `step`, or else the `target` winlink with whether -T was
+/// given.
+unsafe fn select_window(
+    item: *mut cmdq_item,
+    session: SessionId,
+    target: Option<(WinlinkId, bool)>,
+    step: Option<Step>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    unsafe {
+        let Some(s) = session_from_id(session) else {
+            return Ok(());
+        };
+        let c = cmdq_get_client(item);
+        let current = cmdq_get_current(item);
+
+        if let Some(step) = step {
+            match step {
+                Step::Next { alert } => {
+                    if session_next(s, alert) != 0 {
+                        return Err("no next window".into());
+                    }
+                }
+                Step::Previous { alert } => {
+                    if session_previous(s, alert) != 0 {
+                        return Err("no previous window".into());
+                    }
+                }
+                Step::Last => {
+                    if session_last(s) != 0 {
+                        return Err("no last window".into());
+                    }
+                }
+            }
+            cmd_find_from_session(current, s, cmd_find_flags::empty());
+            server_redraw_session(s);
+            cmdq_insert_hook!(s, item, current, "after-select-window");
+        } else if let Some((wl, toggle)) = target {
+            // With -T on the current window, go to the last window.
+            if toggle && Some(wl) == (*s).curw_id() {
+                if session_last(s) != 0 {
+                    return Err("no last window".into());
+                }
+                if (*current).s == Some(session) {
+                    cmd_find_from_session(current, s, cmd_find_flags::empty());
+                }
+                server_redraw_session(s);
+            } else if session_select(s, winlink_of(Some(wl)).idx) == 0 {
+                cmd_find_from_session(current, s, cmd_find_flags::empty());
+                server_redraw_session(s);
+            }
+            cmdq_insert_hook!(s, item, current, "after-select-window");
+        }
+        if !c.is_null() && !client_get_session(c).is_null() {
+            (*winlink_window((*s).curw_id())).latest = client_to_id(c);
         }
         recalculate_sizes();
         Ok(())

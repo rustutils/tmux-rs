@@ -12,7 +12,15 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-use crate::*;
+//! select-window, next-window, previous-window and last-window,
+//! converted to run in a [`CmdCtx`]. The session moves in
+//! `src/window_ops.rs`.
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::window_op::{Step, WindowOp};
+use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_SELECT_WINDOW_ENTRY: cmd_entry = cmd_entry {
     name: "select-window",
@@ -21,14 +29,10 @@ pub static CMD_SELECT_WINDOW_ENTRY: cmd_entry = cmd_entry {
     args: args_parse::new("lnpTt:", 0, 0, None),
     usage: "[-lnpT] [-t target-window]",
 
-    target: cmd_entry_flag::new(
-        b't',
-        cmd_find_type::CMD_FIND_WINDOW,
-        cmd_find_flags::empty(),
-    ),
+    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_select_window_exec),
+    exec: CmdExec::Ctx(cmd_select_window_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -39,14 +43,10 @@ pub static CMD_NEXT_WINDOW_ENTRY: cmd_entry = cmd_entry {
     args: args_parse::new("at:", 0, 0, None),
     usage: "[-a] [-t target-session]",
 
-    target: cmd_entry_flag::new(
-        b't',
-        cmd_find_type::CMD_FIND_SESSION,
-        cmd_find_flags::empty(),
-    ),
+    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_SESSION, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_select_window_exec),
+    exec: CmdExec::Ctx(cmd_next_window_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -57,14 +57,10 @@ pub static CMD_PREVIOUS_WINDOW_ENTRY: cmd_entry = cmd_entry {
     args: args_parse::new("at:", 0, 0, None),
     usage: "[-a] [-t target-session]",
 
-    target: cmd_entry_flag::new(
-        b't',
-        cmd_find_type::CMD_FIND_SESSION,
-        cmd_find_flags::empty(),
-    ),
+    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_SESSION, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_select_window_exec),
+    exec: CmdExec::Ctx(cmd_previous_window_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -75,84 +71,138 @@ pub static CMD_LAST_WINDOW_ENTRY: cmd_entry = cmd_entry {
     args: args_parse::new("t:", 0, 0, None),
     usage: "[-t target-session]",
 
-    target: cmd_entry_flag::new(
-        b't',
-        cmd_find_type::CMD_FIND_SESSION,
-        cmd_find_flags::empty(),
-    ),
+    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_SESSION, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_select_window_exec),
+    exec: CmdExec::Ctx(cmd_last_window_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
-unsafe fn cmd_select_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let c = cmdq_get_client(item);
-        let current = cmdq_get_current(item);
-        let target = cmdq_get_target(item);
-        let wl = (*target).wl;
-        let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+/// Records the move: `step` if one is given, otherwise select-window's
+/// own (the target winlink, -T).
+fn select(ctx: &mut CmdCtx<'_>, step: Option<Step>) -> CmdResult {
+    // Window and session targets without CANFAIL: the queue found one.
+    let Some(session) = ctx.target_session().map(|s| s.id) else {
+        debug_assert!(false, "a window selection without a target session");
+        return Ok(CmdFlow::Done);
+    };
+    let alert = ctx.args().has('a');
+    let step = step.map(|step| match step {
+        Step::Next { .. } => Step::Next { alert },
+        Step::Previous { .. } => Step::Previous { alert },
+        Step::Last => Step::Last,
+    });
+    if let Some(step) = step {
+        ctx.window_op(WindowOp::Step { session, step });
+    } else {
+        let Some(winlink) = ctx.target_winlink() else {
+            debug_assert!(false, "select-window without a target window");
+            return Ok(CmdFlow::Done);
+        };
+        let toggle = ctx.args().has('T');
+        ctx.window_op(WindowOp::Select {
+            session,
+            winlink,
+            toggle,
+        });
+    }
+    Ok(CmdFlow::Done)
+}
 
-        let mut next = std::ptr::eq(cmd_get_entry(self_), &CMD_NEXT_WINDOW_ENTRY);
-        if args_has(args, 'n') {
-            next = true;
-        }
-        let mut previous = std::ptr::eq(cmd_get_entry(self_), &CMD_PREVIOUS_WINDOW_ENTRY);
-        if args_has(args, 'p') {
-            previous = true;
-        }
-        let mut last = std::ptr::eq(cmd_get_entry(self_), &CMD_LAST_WINDOW_ENTRY);
-        if args_has(args, 'l') {
-            last = true;
-        }
+/// select-window: makes the target window current, or with -n, -p or
+/// -l moves as next-window, previous-window or last-window do (in that
+/// order of preference). With -T on the current window it goes to the
+/// last window.
+fn cmd_select_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    let step = if args.has('n') {
+        Some(Step::Next { alert: false })
+    } else if args.has('p') {
+        Some(Step::Previous { alert: false })
+    } else if args.has('l') {
+        Some(Step::Last)
+    } else {
+        None
+    };
+    select(ctx, step)
+}
 
-        if next || previous || last {
-            let activity = args_has(args, 'a');
-            #[expect(clippy::collapsible_else_if)]
-            if next {
-                if session_next(s, activity) != 0 {
-                    cmdq_error!(item, "no next window");
-                    return cmd_retval::CMD_RETURN_ERROR;
-                }
-            } else if previous {
-                if session_previous(s, activity) != 0 {
-                    cmdq_error!(item, "no previous window");
-                    return cmd_retval::CMD_RETURN_ERROR;
-                }
-            } else {
-                if session_last(s) != 0 {
-                    cmdq_error!(item, "no last window");
-                    return cmd_retval::CMD_RETURN_ERROR;
-                }
-            }
-            cmd_find_from_session(current, s, cmd_find_flags::empty());
-            server_redraw_session(s);
-            cmdq_insert_hook!(s, item, current, "after-select-window");
-        } else {
-            // If -T and select-window is invoked on same window as
-            // current, switch to previous window.
-            if args_has(args, 'T') && wl == (*s).curw_id() {
-                if session_last(s) != 0 {
-                    cmdq_error!(item, "no last window");
-                    return cmd_retval::CMD_RETURN_ERROR;
-                }
-                if (*current).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()) == s {
-                    cmd_find_from_session(current, s, cmd_find_flags::empty());
-                }
-                server_redraw_session(s);
-            } else if session_select(s, winlink_of(wl).idx) == 0 {
-                cmd_find_from_session(current, s, cmd_find_flags::empty());
-                server_redraw_session(s);
-            }
-            cmdq_insert_hook!(s, item, current, "after-select-window");
-        }
-        if !c.is_null() && !client_get_session(c).is_null() {
-            (*winlink_window((*s).curw_id())).latest = client_to_id(c);
-        }
-        recalculate_sizes();
+/// next-window: moves the target session to its next window, with -a
+/// the next one with an alert.
+fn cmd_next_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    select(ctx, Some(Step::Next { alert: false }))
+}
 
-        cmd_retval::CMD_RETURN_NORMAL
+/// previous-window: moves the target session to its previous window,
+/// with -a the previous one with an alert.
+fn cmd_previous_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    select(ctx, Some(Step::Previous { alert: false }))
+}
+
+/// last-window: moves the target session to the window current before.
+fn cmd_last_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    select(ctx, Some(Step::Last))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::SessionInfo;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::cmd_::window_op::testing::window_ops;
+    use crate::{Environ, SessionId, WinlinkId};
+
+    /// Runs `exec` with `flags` on winlink 4 of session $1.
+    fn run(exec: fn(&mut CmdCtx<'_>) -> CmdResult, flags: &[(char, Option<&str>)]) -> Vec<WindowOp> {
+        let a = args(flags, &[]);
+        let mut p = parts();
+        p.target_session = Some(SessionInfo {
+            id: SessionId(1),
+            environ: std::rc::Rc::new(Environ::new()),
+        });
+        p.target_winlink = Some(WinlinkId(4));
+        let mut c = ctx_with(&a, p, TestHost::default());
+        exec(&mut c).unwrap();
+        window_ops(&mut c)
+    }
+
+    fn step(step: Step) -> Vec<WindowOp> {
+        vec![WindowOp::Step {
+            session: SessionId(1),
+            step,
+        }]
+    }
+
+    #[test]
+    fn select_window_selects_or_steps() {
+        let select = |toggle| {
+            vec![WindowOp::Select {
+                session: SessionId(1),
+                winlink: WinlinkId(4),
+                toggle,
+            }]
+        };
+        assert_eq!(run(cmd_select_window_exec, &[]), select(false));
+        assert_eq!(run(cmd_select_window_exec, &[('T', None)]), select(true));
+        assert_eq!(
+            run(cmd_select_window_exec, &[('n', None), ('l', None)]),
+            step(Step::Next { alert: false })
+        );
+        assert_eq!(
+            run(cmd_select_window_exec, &[('p', None), ('l', None)]),
+            step(Step::Previous { alert: false })
+        );
+        assert_eq!(run(cmd_select_window_exec, &[('l', None)]), step(Step::Last));
+    }
+
+    #[test]
+    fn next_previous_and_last_step() {
+        assert_eq!(run(cmd_next_window_exec, &[]), step(Step::Next { alert: false }));
+        assert_eq!(run(cmd_next_window_exec, &[('a', None)]), step(Step::Next { alert: true }));
+        assert_eq!(
+            run(cmd_previous_window_exec, &[('a', None)]),
+            step(Step::Previous { alert: true })
+        );
+        assert_eq!(run(cmd_last_window_exec, &[]), step(Step::Last));
     }
 }
