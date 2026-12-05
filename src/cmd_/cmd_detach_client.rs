@@ -57,6 +57,17 @@ pub unsafe fn cmd_detach_client_exec(self_: *mut cmd, item: *mut cmdq_item) -> c
             return cmd_retval::CMD_RETURN_NORMAL;
         }
 
+        // A read-only client may detach only itself (3.8). 3.8 reads the
+        // client without a check, a command without one is let through.
+        let c = cmdq_get_client(item);
+        if !c.is_null()
+            && (*c).flags.intersects(client_flag::READONLY)
+            && (args_has(args, 's') || args_has(args, 'a') || c != tc)
+        {
+            cmdq_error!(item, "client is read-only");
+            return cmd_retval::CMD_RETURN_ERROR;
+        }
+
         let msgtype = if args_has(args, 'P') {
             msgtype::MSG_DETACHKILL
         } else {

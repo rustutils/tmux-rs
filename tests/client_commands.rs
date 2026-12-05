@@ -635,3 +635,15 @@ fn refresh_client_control_like_3_8() {
         ask: &["#{window_width}x#{window_height}"],
     });
 }
+#[test]
+fn read_only_client_detaches_only_itself_like_3_8() {
+    let out = like_3_8(&Case {
+        clients: ONE,
+        steps: &[Step::Control(
+            "detach-client -t {c0}\ndetach-client -a\ndetach-client -s main\n",
+            true,
+        )],
+        ask: &[],
+    });
+    assert!(out[1].starts_with("clients: c0 main"), "{out:?}");
+}

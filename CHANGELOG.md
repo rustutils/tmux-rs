@@ -50,6 +50,8 @@
   itself between sessions, as in tmux after 3.8: it may not pick another window
   or pane, switch another client, detach others or change the directory, and
   it leaves the session's environment alone.
+- A read-only client may detach only itself with `detach-client`, as in tmux
+  3.8: `-a`, `-s` and another client's name are refused.
 - `send-keys` checks the client that ran it, as in tmux after 3.8: keys sent
   from a writable client to a pane are no longer refused when a read-only client
   is attached, and a read-only client may send mode commands (`-X`) only to
