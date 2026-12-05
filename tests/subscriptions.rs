@@ -30,6 +30,7 @@ impl Control {
             .args(["-S", tmux.socket_path(), "-C", "attach"])
             .env("TERM", "screen")
             .env_remove("TMUX")
+            .env_remove("TMUX_PANE")
             .env_remove("VISUAL")
             .env_remove("EDITOR")
             .env("LANG", "C.UTF-8")

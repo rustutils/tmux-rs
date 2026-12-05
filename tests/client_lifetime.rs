@@ -69,6 +69,7 @@ impl Server {
             .args(["-S", self.h.socket_path(), "-f/dev/null"])
             .args(args)
             .env_remove("TMUX")
+            .env_remove("TMUX_PANE")
             .stdin(stdin)
             .stdout(stdout)
             .stderr(Stdio::null())

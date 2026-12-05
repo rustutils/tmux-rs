@@ -161,6 +161,7 @@ fn outcome(bin: &Path, case: &Case<'_>) -> Vec<String> {
                 let mut child = Command::new(bin)
                     .args(&args)
                     .env_remove("TMUX")
+                    .env_remove("TMUX_PANE")
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
                     .stderr(Stdio::null())

@@ -50,6 +50,7 @@ impl Server {
             .env("HISTFILE", "/dev/null")
             .env_remove("ENV")
             .env_remove("TMUX")
+            .env_remove("TMUX_PANE")
             .env_remove("VISUAL")
             .env_remove("EDITOR")
             .env("LANG", "C.UTF-8")

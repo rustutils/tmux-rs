@@ -437,8 +437,11 @@ impl<'a> TmuxCommandBuilder<'a> {
         cmd.env("SHELL", "/bin/sh");
         cmd.env("HISTFILE", "/dev/null");
         cmd.env_remove("ENV");
-        // Keep nesting detection and custom socket paths from leaking in.
+        // Keep nesting detection, custom socket paths and the pane a
+        // developer runs the tests in (TMUX_PANE, which makes commands
+        // from outside pick that pane) from leaking in.
         cmd.env_remove("TMUX");
+        cmd.env_remove("TMUX_PANE");
         // tmux defaults status-keys and mode-keys to vi when VISUAL or
         // EDITOR mentions vi, so a developer's vim would change key tests.
         cmd.env_remove("VISUAL");
@@ -646,6 +649,7 @@ impl PtyClient {
             .env("HISTFILE", "/dev/null")
             .env_remove("ENV")
             .env_remove("TMUX")
+            .env_remove("TMUX_PANE")
             .env_remove("VISUAL")
             .env_remove("EDITOR")
             .env("LANG", "C.UTF-8")

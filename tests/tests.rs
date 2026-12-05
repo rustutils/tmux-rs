@@ -51,6 +51,7 @@ mod terminal;
 mod terminal_description;
 mod terminal_keys;
 mod timers;
+mod times;
 mod utf8;
 mod wait_for;
 mod waiting;
