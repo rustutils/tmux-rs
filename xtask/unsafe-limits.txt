@@ -5,6 +5,7 @@
 # Files not listed have a limit of 0.
 12 compat/src/b64.rs
 2 compat/src/closefrom.rs
+2 compat/src/daemon.rs
 2 compat/src/fdforkpty.rs
 8 compat/src/getpeereid.rs
 6 compat/src/getprogname.rs

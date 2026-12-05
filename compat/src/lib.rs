@@ -21,7 +21,7 @@
 //! codebase already calls.
 //!
 //! - `b64`: `b64_ntop` and `b64_pton` base64 (en|de)coding
-//! - `closefrom`, `fdforkpty`, `getpeereid`, `getprogname`,
+//! - `closefrom`, `daemon`, `fdforkpty`, `getpeereid`, `getprogname`,
 //!   `setproctitle`, `systemd`: platform feature shims
 //! - `ntohll`: 64-bit network-to-host
 //! - `reallocarray`, `recallocarray`: overflow-checked allocation
@@ -46,6 +46,7 @@ pub(crate) use errno;
 
 pub mod b64;
 pub mod closefrom;
+pub mod daemon;
 pub mod fdforkpty;
 pub mod getpeereid;
 pub mod getprogname;
@@ -61,6 +62,7 @@ pub mod unvis;
 pub mod vis;
 
 pub use closefrom::closefrom;
+pub use daemon::daemon;
 pub use getpeereid::getpeereid;
 pub use setproctitle::setproctitle_;
 pub use strlcat::{strlcat, strlcat_};
