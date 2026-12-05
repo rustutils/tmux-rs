@@ -752,6 +752,8 @@ pub struct CmdCtx<'a> {
     target_window: Option<WindowId>,
     target_session: Option<SessionInfo>,
     source_session: Option<SessionId>,
+    source_pane: Option<PaneInfo>,
+    source_winlink: Option<WinlinkId>,
     now: i64,
     buffer_limit: u32,
     parse_flags: cmd_parse_input_flags,
@@ -777,6 +779,10 @@ pub struct CmdCtxParts {
     /// The session of the command's source (-s), for commands that
     /// have one.
     pub source_session: Option<SessionId>,
+    /// The pane of the command's source.
+    pub source_pane: Option<PaneInfo>,
+    /// The winlink of the command's source.
+    pub source_winlink: Option<WinlinkId>,
     /// Seconds since the epoch.
     pub now: i64,
     /// The buffer-limit option.
@@ -804,6 +810,8 @@ impl<'a> CmdCtx<'a> {
             target_window: parts.target_window,
             target_session: parts.target_session,
             source_session: parts.source_session,
+            source_pane: parts.source_pane,
+            source_winlink: parts.source_winlink,
             now: parts.now,
             buffer_limit: parts.buffer_limit,
             parse_flags: parts.parse_flags,
@@ -984,6 +992,16 @@ impl<'a> CmdCtx<'a> {
     /// The session of the command's source (-s), if it has one.
     pub fn source_session(&self) -> Option<SessionId> {
         self.source_session
+    }
+
+    /// The pane of the command's source (-s), if it has one.
+    pub fn source_pane(&self) -> Option<PaneInfo> {
+        self.source_pane
+    }
+
+    /// The winlink of the command's source (-s), if it has one.
+    pub fn source_winlink(&self) -> Option<WinlinkId> {
+        self.source_winlink
     }
 
     /// The session of the command's target, if it has one.
@@ -1657,6 +1675,8 @@ pub(crate) mod testing {
             target_window: None,
             target_session: None,
             source_session: None,
+            source_pane: None,
+            source_winlink: None,
             now: 1000,
             buffer_limit: 50,
             parse_flags: cmd_parse_input_flags::empty(),

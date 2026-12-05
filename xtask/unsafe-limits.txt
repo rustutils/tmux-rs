@@ -57,7 +57,6 @@
 4 src/cmd_/cmd_select_pane.rs
 2 src/cmd_/cmd_select_window.rs
 2 src/cmd_/cmd_split_window.rs
-2 src/cmd_/cmd_swap_pane.rs
 2 src/cmd_/cmd_swap_window.rs
 2 src/cmd_/cmd_switch_client.rs
 63 src/cmd_/mod.rs

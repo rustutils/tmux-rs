@@ -43,6 +43,17 @@ impl SpawnRequest {
     }
 }
 
+/// Which pane swap-pane swaps the target with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SwapWith {
+    /// The source pane (-s).
+    Source,
+    /// The pane after the target, or the first (-D).
+    Next,
+    /// The pane before the target, or the last (-U).
+    Previous,
+}
+
 /// A change to panes that a pane command makes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PaneOp {
@@ -56,6 +67,19 @@ pub enum PaneOp {
     /// pane after the active one active. With `zoom` a zoomed window is
     /// zoomed again after.
     Rotate { winlink: WinlinkId, down: bool, zoom: bool },
+    /// Swap two panes (swap-pane): the source pane, or the target's
+    /// neighbour as `with` says, takes the target's place and the target
+    /// the source's. Without `detached` the panes stay active where they
+    /// go. With `zoom` zoomed windows are zoomed again after.
+    Swap {
+        source: WinlinkId,
+        source_pane: PaneId,
+        target: WinlinkId,
+        target_pane: PaneId,
+        with: SwapWith,
+        detached: bool,
+        zoom: bool,
+    },
     /// Start `spawn` in a pane again (respawn-pane), killing what runs
     /// there first with `kill`, otherwise failing when something does.
     /// The session and winlink are the target's, as `spawn_pane` wants.

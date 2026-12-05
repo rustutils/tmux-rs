@@ -11,9 +11,14 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::window_::{window_pane_next_in_list, window_pane_prev_in_list};
-use crate::*;
-use crate::options_::*;
+//! swap-pane, converted to run in a [`CmdCtx`]. The panes are swapped
+//! by `src/pane_ops.rs`.
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::pane_op::{PaneOp, SwapWith};
+use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_SWAP_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "swap-pane",
@@ -30,149 +35,94 @@ pub static CMD_SWAP_PANE_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_swap_pane_exec),
+    exec: CmdExec::Ctx(cmd_swap_pane_exec),
 };
 
-unsafe fn cmd_swap_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let source = cmdq_get_source(item);
-        let target = cmdq_get_target(item);
+/// swap-pane: swaps the source pane (-s, by default the marked pane,
+/// or the target's neighbour with -D or -U) and the target pane, also
+/// across windows. -d leaves the active panes as they are, -Z keeps
+/// zoomed windows zoomed. 3.8's checks for floating and modal panes
+/// are not here yet (ENG-152).
+fn cmd_swap_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    // Pane targets without CANFAIL: the queue found both.
+    let (Some(source), Some(source_pane), Some(target), Some(target_pane)) = (
+        ctx.source_winlink(),
+        ctx.source_pane(),
+        ctx.target_winlink(),
+        ctx.target_pane(),
+    ) else {
+        debug_assert!(false, "swap-pane without its panes");
+        return Ok(CmdFlow::Done);
+    };
+    let args = ctx.args();
+    let with = if args.has('D') {
+        SwapWith::Next
+    } else if args.has('U') {
+        SwapWith::Previous
+    } else {
+        SwapWith::Source
+    };
+    ctx.pane_op(PaneOp::Swap {
+        source,
+        source_pane: source_pane.id,
+        target,
+        target_pane: target_pane.id,
+        with,
+        detached: args.has('d'),
+        zoom: args.has('Z'),
+    });
+    Ok(CmdFlow::Done)
+}
 
-        let dst_w = winlink_window((*target).wl);
-        let dst_wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-        let mut src_w = winlink_window((*source).wl);
-        let mut src_wp = (*source).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-        let dst_idx = winlink_of((*target).wl).idx;
-        let src_idx = winlink_of((*source).wl).idx;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::cmd_::context::{CmdEffect, PaneInfo};
+    use crate::{PaneId, WinlinkId};
 
-        if window_push_zoom(dst_w, false, args_has(args, 'Z')) {
-            server_redraw_window(dst_w);
+    fn pane(id: u32) -> PaneInfo {
+        PaneInfo {
+            id: PaneId(id),
+            exited: false,
+            input_off: false,
+            bracket_paste: false,
+            mode: None,
+            piped: false,
         }
+    }
 
-        'out: {
-            if args_has(args, 'D') {
-                src_w = dst_w;
-                src_wp = window_pane_next_in_list(dst_wp);
-                if src_wp.is_null() {
-                    src_wp = window_pane_ptr((*dst_w).panes.first());
-                }
-            } else if args_has(args, 'U') {
-                src_w = dst_w;
-                src_wp = window_pane_prev_in_list(dst_wp);
-                if src_wp.is_null() {
-                    src_wp = window_pane_ptr((*dst_w).panes.back());
-                }
-            }
-
-            if src_w != dst_w && window_push_zoom(src_w, false, args_has(args, 'Z')) {
-                server_redraw_window(src_w);
-            }
-
-            if src_wp == dst_wp {
-                break 'out;
-            }
-
-            crate::server_client::server_client_remove_pane((*src_wp).id);
-            crate::server_client::server_client_remove_pane((*dst_wp).id);
-
-            let mut tmp_wp = window_pane_prev_in_list(dst_wp);
-            (*dst_w).panes.remove(PaneId((*dst_wp).id));
-            (*src_w).panes.replace(PaneId((*src_wp).id), PaneId((*dst_wp).id));
-            if tmp_wp == src_wp {
-                tmp_wp = dst_wp;
-            }
-            if tmp_wp.is_null() {
-                (*dst_w).panes.push_front(PaneId((*src_wp).id));
-            } else {
-                (*dst_w).panes.insert_after(PaneId((*tmp_wp).id), PaneId((*src_wp).id));
-            }
-
-            // Capture each pane's layout_cell pointer before any field
-            // changes. src_lc lives in src_w.layout, dst_lc in dst_w.layout.
-            let src_lc = pane_layout_cell(src_wp);
-            let dst_lc = pane_layout_cell(dst_wp);
-            // Re-aim the cells' back-pointers at their new panes.
-            (*src_lc).wp = pane_id_from_ptr(dst_wp);
-            (*dst_lc).wp = pane_id_from_ptr(src_wp);
-
-            // Move panes to their new windows BEFORE writing the swapped
-            // layout_cell fields. This keeps the per-window-arena invariant
-            // intact at every point: after this pair of calls, src_wp lives
-            // in dst_w (whose arena owns dst_lc) and dst_wp lives in src_w
-            // (whose arena owns src_lc), so the layout_cell writes below
-            // immediately satisfy "pane.layout_cell lives in pane's window
-            // arena". Both setters touch only `wp.window`, never layout_cell,
-            // so the temporarily-stale layout_cell field is unobserved.
-            window_pane_set_window(src_wp, dst_w);
-            options_set_parent(&mut *(*src_wp).options, (*dst_w).options);
-            (*src_wp).flags |=
-                window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
-            window_pane_set_window(dst_wp, src_w);
-            options_set_parent(&mut *(*dst_wp).options, (*src_w).options);
-            (*dst_wp).flags |=
-                window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
-
-            // Now both panes are in their new windows, so write the swapped
-            // layout_cell fields. Each pane gets the layout_cell that lives
-            // in its current window's arena.
-            pane_set_layout_cell(src_wp, dst_lc);
-            pane_set_layout_cell(dst_wp, src_lc);
-
-            let sx = (*src_wp).sx;
-            let sy = (*src_wp).sy;
-            let xoff = (*src_wp).xoff;
-            let yoff = (*src_wp).yoff;
-            (*src_wp).xoff = (*dst_wp).xoff;
-            (*src_wp).yoff = (*dst_wp).yoff;
-            window_pane_resize(src_wp, (*dst_wp).sx, (*dst_wp).sy);
-            (*dst_wp).xoff = xoff;
-            (*dst_wp).yoff = yoff;
-            window_pane_resize(dst_wp, sx, sy);
-
-            if !args_has(args, 'd') {
-                if src_w != dst_w {
-                    window_set_active_pane(src_w, dst_wp, 1);
-                    window_set_active_pane(dst_w, src_wp, 1);
-                } else {
-                    tmp_wp = dst_wp;
-                    window_set_active_pane(src_w, tmp_wp, 1);
-                }
-            } else {
-                if window_active_pane(src_w) == src_wp {
-                    window_set_active_pane(src_w, dst_wp, 1);
-                }
-                if window_active_pane(dst_w) == dst_wp {
-                    window_set_active_pane(dst_w, src_wp, 1);
-                }
-            }
-            if src_w != dst_w {
-                window_pane_stack_remove(src_w, src_wp);
-                window_pane_stack_remove(dst_w, dst_wp);
-                colour_palette_from_option(Some(&mut (*src_wp).term.palette), (*src_wp).options);
-                colour_palette_from_option(Some(&mut (*dst_wp).term.palette), (*dst_wp).options);
-            }
-            redraw_invalidate_scene(&*src_w);
-            redraw_invalidate_scene(&*dst_w);
-            server_redraw_window(src_w);
-            server_redraw_window(dst_w);
-            if src_w != dst_w {
-                window_fire_pane_moved(src_wp, src_w, src_idx, dst_w, dst_idx);
-                window_fire_pane_moved(dst_wp, dst_w, dst_idx, src_w, src_idx);
-            }
-            events_fire_window("window-layout-changed", src_w);
-            if src_w != dst_w {
-                events_fire_window("window-layout-changed", dst_w);
-            }
+    /// Runs swap-pane from %1 in winlink 3 to %2 in winlink 4.
+    fn run(flags: &[(char, Option<&str>)]) -> PaneOp {
+        let a = args(flags, &[]);
+        let mut p = parts();
+        p.source_winlink = Some(WinlinkId(3));
+        p.source_pane = Some(pane(1));
+        p.target_winlink = Some(WinlinkId(4));
+        p.target_pane = Some(pane(2));
+        let mut c = ctx_with(&a, p, TestHost::default());
+        cmd_swap_pane_exec(&mut c).unwrap();
+        match c.take_effects().as_slice() {
+            [CmdEffect::Pane(op)] => op.clone(),
+            _ => panic!("not one pane change"),
         }
+    }
 
-        if window_pop_zoom(src_w) {
-            server_redraw_window(src_w);
-        }
-        if src_w != dst_w && window_pop_zoom(dst_w) {
-            server_redraw_window(dst_w);
-        }
-
-        cmd_retval::CMD_RETURN_NORMAL
+    #[test]
+    fn which_pane_and_flags() {
+        let swap = |with, detached, zoom| PaneOp::Swap {
+            source: WinlinkId(3),
+            source_pane: PaneId(1),
+            target: WinlinkId(4),
+            target_pane: PaneId(2),
+            with,
+            detached,
+            zoom,
+        };
+        assert_eq!(run(&[]), swap(SwapWith::Source, false, false));
+        assert_eq!(run(&[('D', None), ('d', None)]), swap(SwapWith::Next, true, false));
+        assert_eq!(run(&[('U', None), ('Z', None)]), swap(SwapWith::Previous, false, true));
+        // -D wins over -U, as C checks it first.
+        assert_eq!(run(&[('U', None), ('D', None)]), swap(SwapWith::Next, false, false));
     }
 }

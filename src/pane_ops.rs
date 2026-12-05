@@ -16,7 +16,8 @@
 
 use std::ffi::CString;
 
-use crate::cmd_::pane_op::{PaneOp, SpawnRequest};
+use crate::cmd_::pane_op::{PaneOp, SpawnRequest, SwapWith};
+use crate::options_::options_set_parent;
 use crate::window_::{window_pane_next_in_list, window_pane_prev_in_list};
 use crate::*;
 
@@ -193,6 +194,149 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<(), Stri
                 window_pop_zoom(w);
                 redraw_invalidate_scene(&*w);
                 server_redraw_window(w);
+            }
+            PaneOp::Swap {
+                source,
+                source_pane,
+                target,
+                target_pane,
+                with,
+                detached,
+                zoom,
+            } => {
+                let dst_w = winlink_window(target);
+                let dst_wp = window_pane_ptr(Some(target_pane));
+                let mut src_w = winlink_window(source);
+                let mut src_wp = window_pane_ptr(Some(source_pane));
+                let dst_idx = winlink_of(Some(target)).idx;
+                let src_idx = winlink_of(Some(source)).idx;
+
+                if window_push_zoom(dst_w, false, zoom) {
+                    server_redraw_window(dst_w);
+                }
+
+                'out: {
+                    if with == SwapWith::Next {
+                        src_w = dst_w;
+                        src_wp = window_pane_next_in_list(dst_wp);
+                        if src_wp.is_null() {
+                            src_wp = window_pane_ptr((*dst_w).panes.first());
+                        }
+                    } else if with == SwapWith::Previous {
+                        src_w = dst_w;
+                        src_wp = window_pane_prev_in_list(dst_wp);
+                        if src_wp.is_null() {
+                            src_wp = window_pane_ptr((*dst_w).panes.back());
+                        }
+                    }
+
+                    if src_w != dst_w && window_push_zoom(src_w, false, zoom) {
+                        server_redraw_window(src_w);
+                    }
+
+                    if src_wp == dst_wp {
+                        break 'out;
+                    }
+
+                    crate::server_client::server_client_remove_pane((*src_wp).id);
+                    crate::server_client::server_client_remove_pane((*dst_wp).id);
+
+                    let mut tmp_wp = window_pane_prev_in_list(dst_wp);
+                    (*dst_w).panes.remove(PaneId((*dst_wp).id));
+                    (*src_w).panes.replace(PaneId((*src_wp).id), PaneId((*dst_wp).id));
+                    if tmp_wp == src_wp {
+                        tmp_wp = dst_wp;
+                    }
+                    if tmp_wp.is_null() {
+                        (*dst_w).panes.push_front(PaneId((*src_wp).id));
+                    } else {
+                        (*dst_w).panes.insert_after(PaneId((*tmp_wp).id), PaneId((*src_wp).id));
+                    }
+
+                    // Capture each pane's layout_cell pointer before any field
+                    // changes. src_lc lives in src_w.layout, dst_lc in dst_w.layout.
+                    let src_lc = pane_layout_cell(src_wp);
+                    let dst_lc = pane_layout_cell(dst_wp);
+                    // Re-aim the cells' back-pointers at their new panes.
+                    (*src_lc).wp = pane_id_from_ptr(dst_wp);
+                    (*dst_lc).wp = pane_id_from_ptr(src_wp);
+
+                    // Move panes to their new windows BEFORE writing the swapped
+                    // layout_cell fields. This keeps the per-window-arena invariant
+                    // intact at every point: after this pair of calls, src_wp lives
+                    // in dst_w (whose arena owns dst_lc) and dst_wp lives in src_w
+                    // (whose arena owns src_lc), so the layout_cell writes below
+                    // immediately satisfy "pane.layout_cell lives in pane's window
+                    // arena". Both setters touch only `wp.window`, never layout_cell,
+                    // so the temporarily-stale layout_cell field is unobserved.
+                    window_pane_set_window(src_wp, dst_w);
+                    options_set_parent(&mut *(*src_wp).options, (*dst_w).options);
+                    (*src_wp).flags |=
+                        window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
+                    window_pane_set_window(dst_wp, src_w);
+                    options_set_parent(&mut *(*dst_wp).options, (*src_w).options);
+                    (*dst_wp).flags |=
+                        window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
+
+                    // Now both panes are in their new windows, so write the swapped
+                    // layout_cell fields. Each pane gets the layout_cell that lives
+                    // in its current window's arena.
+                    pane_set_layout_cell(src_wp, dst_lc);
+                    pane_set_layout_cell(dst_wp, src_lc);
+
+                    let sx = (*src_wp).sx;
+                    let sy = (*src_wp).sy;
+                    let xoff = (*src_wp).xoff;
+                    let yoff = (*src_wp).yoff;
+                    (*src_wp).xoff = (*dst_wp).xoff;
+                    (*src_wp).yoff = (*dst_wp).yoff;
+                    window_pane_resize(src_wp, (*dst_wp).sx, (*dst_wp).sy);
+                    (*dst_wp).xoff = xoff;
+                    (*dst_wp).yoff = yoff;
+                    window_pane_resize(dst_wp, sx, sy);
+
+                    if !detached {
+                        if src_w != dst_w {
+                            window_set_active_pane(src_w, dst_wp, 1);
+                            window_set_active_pane(dst_w, src_wp, 1);
+                        } else {
+                            tmp_wp = dst_wp;
+                            window_set_active_pane(src_w, tmp_wp, 1);
+                        }
+                    } else {
+                        if window_active_pane(src_w) == src_wp {
+                            window_set_active_pane(src_w, dst_wp, 1);
+                        }
+                        if window_active_pane(dst_w) == dst_wp {
+                            window_set_active_pane(dst_w, src_wp, 1);
+                        }
+                    }
+                    if src_w != dst_w {
+                        window_pane_stack_remove(src_w, src_wp);
+                        window_pane_stack_remove(dst_w, dst_wp);
+                        colour_palette_from_option(Some(&mut (*src_wp).term.palette), (*src_wp).options);
+                        colour_palette_from_option(Some(&mut (*dst_wp).term.palette), (*dst_wp).options);
+                    }
+                    redraw_invalidate_scene(&*src_w);
+                    redraw_invalidate_scene(&*dst_w);
+                    server_redraw_window(src_w);
+                    server_redraw_window(dst_w);
+                    if src_w != dst_w {
+                        window_fire_pane_moved(src_wp, src_w, src_idx, dst_w, dst_idx);
+                        window_fire_pane_moved(dst_wp, dst_w, dst_idx, src_w, src_idx);
+                    }
+                    events_fire_window("window-layout-changed", src_w);
+                    if src_w != dst_w {
+                        events_fire_window("window-layout-changed", dst_w);
+                    }
+                }
+
+                if window_pop_zoom(src_w) {
+                    server_redraw_window(src_w);
+                }
+                if src_w != dst_w && window_pop_zoom(dst_w) {
+                    server_redraw_window(dst_w);
+                }
             }
             PaneOp::Respawn {
                 session,

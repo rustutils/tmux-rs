@@ -212,6 +212,7 @@ unsafe fn cmd_ctx_parts(item: *mut cmdq_item) -> CmdCtxParts {
             })
         };
         let target = cmdq_get_target(item);
+        let source = cmdq_get_source(item);
         CmdCtxParts {
             client: client_info(cmdq_get_client(item)),
             target_client: client_info(cmdq_get_target_client(item)),
@@ -227,9 +228,9 @@ unsafe fn cmd_ctx_parts(item: *mut cmdq_item) -> CmdCtxParts {
                 })
             }),
             // The session may have gone while the item waited.
-            source_session: (*cmdq_get_source(item))
-                .s
-                .filter(|&id| session_from_id(id).is_some()),
+            source_session: (*source).s.filter(|&id| session_from_id(id).is_some()),
+            source_pane: (*source).wp.and_then(pane_info),
+            source_winlink: (*source).wl,
             now: now(),
             buffer_limit: buffer_limit(),
             parse_flags: (*(*item).cmd).parse_flags,
@@ -259,6 +260,8 @@ unsafe fn cmd_detached_parts(client: Option<ClientId>) -> CmdCtxParts {
             target_window: None,
             target_session: None,
             source_session: None,
+            source_pane: None,
+            source_winlink: None,
             now: now(),
             buffer_limit: buffer_limit(),
             parse_flags: cmd_parse_input_flags::empty(),
