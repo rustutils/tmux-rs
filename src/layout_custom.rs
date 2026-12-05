@@ -170,13 +170,19 @@ pub unsafe fn layout_parse(w: *mut window, mut layout: *const u8) -> Result<(), 
         let mut err_msg: Option<String> = None;
 
         'fail: {
-            // Check validity.
-            if sscanf(layout.cast(), c"%hx,".as_ptr(), &raw mut csum) != 1 {
-                return Err("invalid layout".to_string());
+            // Check validity: a header of four hex digits and a comma, then
+            // a layout with that checksum. 3.8 also reads JSON layouts
+            // (ENG-157).
+            while (*layout).is_ascii_whitespace() {
+                layout = layout.add(1);
+            }
+            let mut n: c_int = 0;
+            if sscanf(layout.cast(), c"%hx,%n".as_ptr(), &raw mut csum, &raw mut n) != 1 || n != 5 {
+                return Err("malformed layout header".to_string());
             }
             layout = layout.add(5);
             if csum != layout_checksum(layout) {
-                return Err("invalid layout".to_string());
+                return Err("invalid layout checksum".to_string());
             }
 
             // Build the layout.
@@ -185,7 +191,7 @@ pub unsafe fn layout_parse(w: *mut window, mut layout: *const u8) -> Result<(), 
                 return Err("invalid layout".to_string());
             }
             if *layout != b'\0' {
-                err_msg = Some("invalid layout".to_string());
+                err_msg = Some("trailing data".to_string());
                 break 'fail;
             }
 

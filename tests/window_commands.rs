@@ -493,7 +493,6 @@ fn with_four<'a>(rest: &[&'a [&'a str]]) -> Vec<&'a [&'a str]> {
 }
 
 #[test]
-#[ignore = "select-layout errors are not 3.8's"]
 fn select_layout_by_name_like_3_8() {
     like_3_8(&with_four(&[
         &["selectl", "even-horizontal"],
@@ -540,7 +539,6 @@ fn select_layout_spread_out_like_3_8() {
 }
 
 #[test]
-#[ignore = "select-layout errors are not 3.8's"]
 fn select_layout_strings_like_3_8() {
     like_3_8(&[
         &["splitw", "-d", "-h"],
@@ -548,6 +546,10 @@ fn select_layout_strings_like_3_8() {
         &["selectl", "bad"],
         &["selectl", "0000,80x24,0,0{40x24,0,0,0,39x24,41,0,1}"],
         &["selectl", "abcd,80x24,0,0,0"],
+        &["selectl", "d9ab,80x24,0,0,0}"],
+        &["selectl", "  8205,80x24,0,0{40x24,0,0,0,39x24,41,0,1}"],
+        &["selectl", "8205x80x24,0,0{40x24,0,0,0,39x24,41,0,1}"],
+        &["selectl", "820,80x24,0,0{40x24,0,0,0,39x24,41,0,1}"],
         &["selectl"],
         &["selectl", "-t", ":9", "tiled"],
     ]);
