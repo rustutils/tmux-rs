@@ -177,12 +177,14 @@ fn swap_pane_across_windows_then_last_pane_like_3_8() {
 }
 
 #[test]
-#[ignore = "3.8 takes a pane that moved away out of the old window's last pane stack"]
 fn swap_the_active_pane_across_windows_like_3_8() {
-    order_like_3_8(
+    // %1 moves to window 1 and leaves window 0's stack, so %0 is still
+    // window 0's last pane.
+    let p = order_like_3_8(
         "swap-win-active",
         "splitw\nneww\nsplitw\nswapp -s :0.1 -t :1.1\n",
     );
+    assert_eq!(marked(&p, 0, "last"), Some("%0"));
 }
 
 // Rotations.

@@ -2450,10 +2450,20 @@ pub unsafe fn window_pane_stack_push(stack: *mut Vec<*mut window_pane>, wp: *mut
     }
 }
 
+/// Takes `wp` out of the last pane stack it is in. That is `stack`, or
+/// the stack of the window `wp` was in before swap-pane moved it: 3.8's
+/// `TAILQ_REMOVE` unlinks a pane from whichever list holds it, so a pane
+/// that moved away leaves its old window's stack (run 46).
 pub unsafe fn window_pane_stack_remove(stack: *mut Vec<*mut window_pane>, wp: *mut window_pane) {
     unsafe {
         if !wp.is_null() && (*wp).flags.intersects(window_pane_flags::PANE_VISITED) {
-            (*stack).retain(|&p| p != wp);
+            if (*stack).contains(&wp) {
+                (*stack).retain(|&p| p != wp);
+            } else {
+                for w in windows_iter() {
+                    (*w).last_panes.retain(|&p| p != wp);
+                }
+            }
             (*wp).flags &= !window_pane_flags::PANE_VISITED;
         }
     }

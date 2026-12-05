@@ -17,6 +17,9 @@
 
 ### Fixed
 
+- After `swap-pane` between two windows, the window a pane moved out of keeps
+  its last pane for `last-pane` and `#{pane_last}`, as in tmux. Before, the
+  pane that moved away stayed its last pane, so the window had none.
 - A command run from outside tmux without a target (`display-message`,
   `attach-session` and so on) uses the most recently active session, as tmux
   does, instead of the session of the newest pane.
