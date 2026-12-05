@@ -26,7 +26,12 @@ fn server() -> TmuxTestHarness {
 
 /// What a read-only control client prints for `input`.
 fn read_only_control(h: &TmuxTestHarness, input: &str) -> String {
-    let mut child = Command::new(harness::cargo_bin())
+    control_of(&harness::cargo_bin(), h, input)
+}
+
+/// What a read-only control client of `bin` prints for `input`.
+fn control_of(bin: &std::path::Path, h: &TmuxTestHarness, input: &str) -> String {
+    let mut child = Command::new(bin)
         .args(["-S", h.socket_path(), "-f/dev/null", "-C", "attach", "-r"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -63,4 +68,25 @@ fn read_only_client_formats_run_no_jobs() {
     let _ = std::fs::remove_file(&file);
     assert!(out.contains("xy"), "{out}");
     assert!(!ran, "the job ran: {out}");
+}
+
+#[test]
+fn read_only_client_of_the_server_user_may_drop_read_only_like_3_8() {
+    // 3.8 lets only a client of the server's user use -r on a read-only
+    // client. Tests run as that user, so this is the case they can see.
+    for bin in [harness::reference_bin(), harness::cargo_bin()] {
+        let mut h = TmuxTestHarness::with_bin(&bin);
+        h.new_session().args(["sleep 1000"]).run().assert_success();
+        let out = control_of(
+            &bin,
+            &h,
+            "switch-client -r\nlist-clients -F '#{client_readonly}'\n",
+        );
+        assert!(
+            !out.contains("client is read-only"),
+            "{}: {out}",
+            bin.display()
+        );
+        assert!(out.contains("\n0\n"), "{}: {out}", bin.display());
+    }
 }

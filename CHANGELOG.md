@@ -44,6 +44,8 @@
   may run, as in tmux after 3.8. Before, it could run any command.
 - Formats expanded for a read-only client do not run `#()` shell commands, as
   in tmux after 3.8.
+- `attach-session -r` and `switch-client -r` on a read-only client are refused
+  unless the client runs as the server's user, as in tmux 3.8.
 
 ## 0.5.0 (2026-12-04)
 
