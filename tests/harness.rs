@@ -437,6 +437,11 @@ impl<'a> TmuxCommandBuilder<'a> {
         cmd.env("SHELL", "/bin/sh");
         cmd.env("HISTFILE", "/dev/null");
         cmd.env_remove("ENV");
+        // Pin a short prompt. The system profile's prompt includes the
+        // user, host and working directory, so its length depends on where
+        // the repository is checked out; one that fills a narrow pane wraps
+        // the cursor to column 0, and tests waiting for the prompt hang.
+        cmd.env("PS1", "$ ");
         // Keep nesting detection, custom socket paths and the pane a
         // developer runs the tests in (TMUX_PANE, which makes commands
         // from outside pick that pane) from leaking in.
@@ -647,6 +652,7 @@ impl PtyClient {
             .env("TERM", "screen")
             .env("SHELL", "/bin/sh")
             .env("HISTFILE", "/dev/null")
+            .env("PS1", "$ ")
             .env_remove("ENV")
             .env_remove("TMUX")
             .env_remove("TMUX_PANE")
