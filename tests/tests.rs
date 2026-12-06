@@ -21,6 +21,7 @@ mod layout;
 mod links;
 mod list_commands;
 mod messages;
+mod mode_commands;
 mod mouse;
 mod mouse_keys;
 mod not_utf8;

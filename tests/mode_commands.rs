@@ -1,0 +1,342 @@
+//! The net for the mode and capture commands (run 50, F8 part 8):
+//! capture-pane, clear-history, find-window, choose-tree,
+//! choose-client, choose-buffer, customize-mode, copy-mode and
+//! clock-mode.
+//!
+//! A case starts a server with session `main`, whose first pane prints
+//! the numbers 1 to 60 (36 lines go to the history of a 24 line pane)
+//! and then sleeps, and a second window `styled` whose pane prints a
+//! line with styles, a tab and a line longer than the pane. It sets a
+//! hook on every event these commands fire that appends the hook's
+//! name to `@log`, runs its steps one by one from outside, and then
+//! lists the panes (mode, history, scroll position, zoom), the paste
+//! buffers and the log. `like_3_8` runs the case on 3.8 and this build
+//! and wants the same.
+
+use std::path::Path;
+use std::time::Duration;
+
+use super::harness::{TmuxTestHarness, cargo_bin, reference_bin};
+
+/// The events whose hooks record themselves. 3.8 has no after hook
+/// for clear-history, clock-mode or the choose commands.
+const HOOKS: &[&str] = &[
+    "after-capture-pane",
+    "after-copy-mode",
+    "pane-mode-changed",
+    "pane-mode-entered",
+    "pane-mode-exited",
+    "window-layout-changed",
+];
+
+const PANES: &str = "#{session_name}:#{window_index}.#{pane_index} \
+     mode=#{pane_mode} in_mode=#{pane_in_mode} \
+     history=#{history_size} scroll=#{scroll_position} \
+     zoomed=#{window_zoomed_flag} dead=#{pane_dead}";
+
+const BUFFERS: &str = "#{buffer_name} #{buffer_size} #{buffer_sample}";
+
+/// What the first pane prints.
+const NUMBERS: &str = "seq 1 60; exec sleep 1000";
+
+/// What the pane of window `styled` prints: bold and red text, a tab,
+/// a line of 100 characters that wraps in the 80 column pane, and a
+/// last line.
+const STYLED: &str = "printf '\\033[1mbold\\033[0m \\033[31mred\\033[0m\\ttab\\n'; \
+     printf '%0100d\\n' 0; printf 'last  \\n'; exec sleep 1000";
+
+/// Runs `steps` on a server of `bin`: each step's status, output and
+/// error, then the panes, buffers and hooks that fired. A step
+/// `["PAUSE", ms]` waits instead.
+#[expect(clippy::literal_string_with_formatting_args)]
+fn outcome(bin: &Path, steps: &[&[&str]]) -> Vec<String> {
+    let mut h = TmuxTestHarness::with_bin(bin);
+    h.new_session()
+        .args(["-s", "main", "-x", "80", "-y", "24", NUMBERS])
+        .run()
+        .assert_success();
+    let set = |h: &TmuxTestHarness, args: &[&str]| {
+        h.cmd().args(args.iter().copied()).run().assert_success();
+    };
+    set(&h, &["set", "-gw", "automatic-rename", "off"]);
+    set(&h, &["neww", "-d", "-n", "styled", STYLED]);
+    set(&h, &["set", "-g", "@log", ""]);
+    for hook in HOOKS {
+        set(&h, &["set-hook", "-g", hook, "set -gaF @log '#{hook} '"]);
+    }
+    // Let both panes print.
+    std::thread::sleep(Duration::from_millis(300));
+    let socket = h.socket_path().to_string();
+    let mut seen = Vec::new();
+    for step in steps {
+        if let ["PAUSE", ms] = step {
+            std::thread::sleep(Duration::from_millis(ms.parse().expect("ms")));
+            continue;
+        }
+        let r = h.cmd().args(step.iter().copied()).run();
+        seen.push(format!(
+            "{} {} [{}] [{}]",
+            step.join(" "),
+            if r.success() { "ok" } else { "failed" },
+            String::from_utf8_lossy(&r.output.stdout).trim_end(),
+            String::from_utf8_lossy(&r.output.stderr)
+                .replace(&socket, "SOCKET")
+                .trim_end()
+        ));
+        // Hooks are queued: let them run before the next step.
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    let ask = |args: &[&str]| {
+        String::from_utf8_lossy(&h.cmd().args(args.iter().copied()).run().output.stdout)
+            .into_owned()
+    };
+    seen.push(ask(&["list-panes", "-a", "-F", PANES]));
+    seen.push(ask(&["list-buffers", "-F", BUFFERS]));
+    seen.push(ask(&["show", "-gv", "@log"]));
+    let alive = h.cmd().args(["list-sessions"]).run();
+    assert!(alive.success(), "the server of {} is gone", bin.display());
+    seen
+}
+
+/// Runs `steps` on 3.8 and this build, wants the same outcome and
+/// returns it.
+fn like_3_8(steps: &[&[&str]]) -> Vec<String> {
+    let want = outcome(&reference_bin(), steps);
+    let got = outcome(&cargo_bin(), steps);
+    if std::env::var_os("TMUX_NET_SHOW").is_some() {
+        eprintln!("{}", got.join("\n"));
+    }
+    let mut diff = String::new();
+    for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+        if g != w {
+            diff.push_str(&format!(
+                "[{i}]\n  3.8:  {}\n  this: {}\n",
+                w.trim_end().replace('\n', "\n        "),
+                g.trim_end().replace('\n', "\n        ")
+            ));
+        }
+    }
+    assert!(diff.is_empty(), "differs from 3.8:\n{diff}");
+    got
+}
+
+/// Whether the outcome's pane list shows `pane` in `mode`.
+fn in_mode(seen: &[String], pane: &str, mode: &str) -> bool {
+    let panes = &seen[seen.len() - 3];
+    panes
+        .lines()
+        .any(|l| l.starts_with(&format!("{pane} mode={mode} ")))
+}
+
+#[test]
+fn capture_pane_ranges_like_3_8() {
+    let seen = like_3_8(&[
+        &["capturep", "-p", "-t", "main:0"],
+        &["capturep", "-p", "-t", "main:0", "-S", "0", "-E", "3"],
+        &["capturep", "-p", "-t", "main:0", "-S", "-", "-E", "2"],
+        &[
+            "capturep", "-p", "-t", "main:0", "-S", "-1000", "-E", "1000",
+        ],
+        &["capturep", "-p", "-t", "main:0", "-S", "10", "-E", "5"],
+        &["capturep", "-p", "-t", "main:0", "-S", "20", "-E", "-"],
+        &["capturep", "-p", "-t", "main:0", "-S", "x"],
+        &["capturep", "-p", "-t", "main:0", "-E", "y"],
+    ]);
+    assert!(seen[0].contains("\n60]"), "{}", seen[0]);
+}
+
+#[test]
+fn capture_pane_flags_like_3_8() {
+    let seen = like_3_8(&[
+        &["capturep", "-p", "-t", "main:1"],
+        &["capturep", "-p", "-e", "-t", "main:1"],
+        &["capturep", "-p", "-J", "-t", "main:1"],
+        &["capturep", "-p", "-N", "-t", "main:1"],
+        &["capturep", "-p", "-T", "-t", "main:1"],
+        &["capturep", "-p", "-C", "-t", "main:1"],
+        &["capturep", "-p", "-e", "-C", "-J", "-t", "main:1"],
+        &["capturep", "-p", "-P", "-t", "main:1"],
+        &["capturep", "-p", "-a", "-t", "main:1"],
+        &["capturep", "-p", "-a", "-q", "-t", "main:1"],
+        &["capturep", "-p", "-t", "nosuch"],
+    ]);
+    assert!(seen[0].contains("last"), "{}", seen[0]);
+}
+
+#[test]
+fn capture_pane_to_buffers_like_3_8() {
+    let seen = like_3_8(&[
+        &["capturep", "-t", "main:0", "-S", "0", "-E", "1"],
+        &["capturep", "-t", "main:1", "-b", "named"],
+        &["capturep", "-t", "main:0", "-b", "named", "-E", "0"],
+        &["capturep", "-t", "main:0", "-b", "bad\x01name"],
+        &["capturep", "-t", "main:0", "-b", ""],
+    ]);
+    assert!(seen[seen.len() - 2].contains("named"), "{seen:?}");
+}
+
+#[test]
+fn clear_history_like_3_8() {
+    let seen = like_3_8(&[
+        &["clearhist", "-t", "main:1"],
+        &["clear-history", "-t", "main:0"],
+        &["capturep", "-p", "-t", "main:0", "-S", "-", "-E", "0"],
+        &["clear-history", "-H", "-t", "main:0"],
+        &["clear-history", "-t", "nosuch"],
+    ]);
+    assert!(seen[seen.len() - 3].contains("main:0.0 mode= in_mode=0 history=0"));
+}
+
+#[test]
+fn copy_mode_like_3_8() {
+    let seen = like_3_8(&[
+        &["copy-mode", "-t", "main:0"],
+        &[
+            "display",
+            "-p",
+            "-t",
+            "main:0",
+            "#{pane_mode} #{scroll_position}",
+        ],
+        &["copy-mode", "-u", "-t", "main:0"],
+        &["display", "-p", "-t", "main:0", "#{scroll_position}"],
+        &["copy-mode", "-u", "-t", "main:0"],
+        &["display", "-p", "-t", "main:0", "#{scroll_position}"],
+        &["copy-mode", "-d", "-t", "main:0"],
+        &["display", "-p", "-t", "main:0", "#{scroll_position}"],
+        &["copy-mode", "-t", "main:1", "-e"],
+        &["copy-mode", "-t", "main:1", "-H"],
+    ]);
+    assert!(in_mode(&seen, "main:0.0", "copy-mode"));
+    assert!(in_mode(&seen, "main:1.0", "copy-mode"));
+}
+
+#[test]
+fn copy_mode_leaves_like_3_8() {
+    let seen = like_3_8(&[
+        &["copy-mode", "-t", "main:0"],
+        &["copy-mode", "-q", "-t", "main:0"],
+        &["copy-mode", "-u", "-e", "-t", "main:1"],
+        &["copy-mode", "-d", "-e", "-t", "main:1"],
+        &["clock-mode", "-t", "main:1"],
+        &["copy-mode", "-q", "-t", "main:1"],
+        &["copy-mode", "-t", "nosuch"],
+    ]);
+    assert!(in_mode(&seen, "main:0.0", ""));
+}
+
+#[test]
+fn copy_mode_source_pane_like_3_8() {
+    let seen = like_3_8(&[
+        &["copy-mode", "-t", "main:1", "-s", "main:0"],
+        &["copy-mode", "-t", "main:0", "-s", "nosuch"],
+    ]);
+    assert!(in_mode(&seen, "main:1.0", "copy-mode"));
+}
+
+#[test]
+fn clock_mode_like_3_8() {
+    let seen = like_3_8(&[
+        &["clock-mode", "-t", "main:0"],
+        &["clock-mode", "-t", "main:0"],
+        &["copy-mode", "-t", "main:0"],
+        &["clock-mode", "-t", "nosuch"],
+    ]);
+    assert!(in_mode(&seen, "main:0.0", "copy-mode"));
+}
+
+#[test]
+fn choose_tree_like_3_8() {
+    let seen = like_3_8(&[
+        &["choose-tree", "-t", "main:0"],
+        &["choose-tree", "-Z", "-t", "main:1"],
+    ]);
+    assert!(in_mode(&seen, "main:0.0", "tree-mode"));
+    assert!(in_mode(&seen, "main:1.0", "tree-mode"));
+}
+
+#[test]
+fn choose_tree_flags_like_3_8() {
+    let seen = like_3_8(&[
+        &["choose-tree", "-s", "-t", "main:0"],
+        &["send", "-t", "main:0", "q"],
+        &["choose-tree", "-w", "-N", "-r", "-G", "-t", "main:0"],
+        &["send", "-t", "main:0", "q"],
+        &[
+            "choose-tree",
+            "-O",
+            "name",
+            "-F",
+            "#{window_name}",
+            "-f",
+            "#{==:#{window_name},styled}",
+            "-K",
+            "#{line}",
+            "-t",
+            "main:0",
+            "display -p '%%'",
+        ],
+    ]);
+    assert!(in_mode(&seen, "main:0.0", "tree-mode"));
+}
+
+#[test]
+fn choose_client_and_buffer_like_3_8() {
+    let seen = like_3_8(&[
+        &["choose-client", "-t", "main:0"],
+        &["choose-buffer", "-t", "main:1"],
+        &["setb", "-b", "one", "first"],
+        &["choose-buffer", "-Z", "-t", "main:1"],
+    ]);
+    assert!(in_mode(&seen, "main:1.0", "buffer-mode"));
+}
+
+#[test]
+fn customize_mode_like_3_8() {
+    let seen = like_3_8(&[
+        &["customize-mode", "-t", "main:0"],
+        &[
+            "customize-mode",
+            "-Z",
+            "-N",
+            "-F",
+            "#{option_name}",
+            "-t",
+            "main:1",
+        ],
+        &[
+            "customize-mode",
+            "-f",
+            "#{m:*status*,#{option_name}}",
+            "-t",
+            "main:1",
+        ],
+        &["customize-mode", "-t", "nosuch"],
+    ]);
+    assert!(in_mode(&seen, "main:0.0", "options-mode"));
+}
+
+#[test]
+fn find_window_like_3_8() {
+    let seen = like_3_8(&[
+        &["find-window", "-t", "main:0", "styled"],
+        &["send", "-t", "main:0", "q"],
+        &["find-window", "-N", "-t", "main:0", "sty"],
+        &["send", "-t", "main:0", "q"],
+        &[
+            "find-window",
+            "-C",
+            "-i",
+            "-r",
+            "-Z",
+            "-t",
+            "main:1",
+            "B.LD",
+        ],
+        &["find-window", "-T", "-t", "main:0", "x"],
+        &["find-window", "-t", "main:0"],
+        &["find-window", "-t", "nosuch", "x"],
+    ]);
+    assert!(in_mode(&seen, "main:1.0", "tree-mode"));
+}
