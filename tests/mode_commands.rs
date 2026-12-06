@@ -40,10 +40,12 @@ const BUFFERS: &str = "#{buffer_name} #{buffer_size} #{buffer_sample}";
 const NUMBERS: &str = "seq 1 60; exec sleep 1000";
 
 /// What the pane of window `styled` prints: bold and red text, a tab,
-/// a line of 100 characters that wraps in the 80 column pane, and a
-/// last line.
+/// a line of 100 characters that wraps in the 80 column pane, a line
+/// with two hyperlinks (one twice) and a last line.
 const STYLED: &str = "printf '\\033[1mbold\\033[0m \\033[31mred\\033[0m\\ttab\\n'; \
-     printf '%0100d\\n' 0; printf 'last  \\n'; exec sleep 1000";
+     printf '%0100d\\n' 0; \
+     printf '\\033]8;;http://a/\\033\\\\A\\033]8;;\\033\\\\ \\033]8;id=b;http://b/\\033\\\\B\\033]8;;\\033\\\\ \\033]8;;http://a/\\033\\\\A\\033]8;;\\033\\\\\\n'; \
+     printf 'last  \\n'; exec sleep 1000";
 
 /// Runs `steps` on a server of `bin`: each step's status, output and
 /// error, then the panes, buffers and hooks that fired. A step
@@ -78,7 +80,7 @@ fn outcome(bin: &Path, steps: &[&[&str]]) -> Vec<String> {
             "{} {} [{}] [{}]",
             step.join(" "),
             if r.success() { "ok" } else { "failed" },
-            String::from_utf8_lossy(&r.output.stdout).trim_end(),
+            times(&String::from_utf8_lossy(&r.output.stdout)).trim_end(),
             String::from_utf8_lossy(&r.output.stderr)
                 .replace(&socket, "SOCKET")
                 .trim_end()
@@ -97,6 +99,27 @@ fn outcome(bin: &Path, steps: &[&[&str]]) -> Vec<String> {
     let alive = h.cmd().args(["list-sessions"]).run();
     assert!(alive.success(), "the server of {} is gone", bin.display());
     seen
+}
+
+/// `text` with every number of ten digits (a time) as T.
+fn times(text: &str) -> String {
+    let mut out = String::new();
+    let mut digits = String::new();
+    for ch in text.chars().chain(std::iter::once('\n')) {
+        if ch.is_ascii_digit() {
+            digits.push(ch);
+            continue;
+        }
+        if digits.len() == 10 {
+            out.push('T');
+        } else {
+            out.push_str(&digits);
+        }
+        digits.clear();
+        out.push(ch);
+    }
+    out.pop();
+    out
 }
 
 /// Runs `steps` on 3.8 and this build, wants the same outcome and
@@ -157,6 +180,8 @@ fn capture_pane_flags_like_3_8() {
         &["capturep", "-p", "-T", "-t", "main:1"],
         &["capturep", "-p", "-C", "-t", "main:1"],
         &["capturep", "-p", "-e", "-C", "-J", "-t", "main:1"],
+        &["capturep", "-p", "-e", "-T", "-t", "main:1"],
+        &["capturep", "-p", "-e", "-N", "-t", "main:1"],
         &["capturep", "-p", "-P", "-t", "main:1"],
         &["capturep", "-p", "-a", "-t", "main:1"],
         &["capturep", "-p", "-a", "-q", "-t", "main:1"],

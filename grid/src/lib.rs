@@ -1109,6 +1109,8 @@ impl Grid {
 
         let mut buf: Vec<u8> = Vec::with_capacity(128);
         let mut has_link = false;
+        // Where the codes of the last cell are in `buf`.
+        let mut last_code = 0..0;
 
         let gl = self.peek_line(py);
         let end = match gl {
@@ -1130,7 +1132,9 @@ impl Grid {
 
             if flags.intersects(GridStringFlags::GRID_STRING_WITH_SEQUENCES) {
                 let last = lastgc.as_ref().expect("seeded above");
+                let start = buf.len();
                 grid_string_cells_code(last, &gc, &mut buf, flags, hl, &mut has_link);
+                last_code = start..buf.len();
                 *lastgc = Some(gc);
             }
 
@@ -1153,6 +1157,11 @@ impl Grid {
         }
 
         if has_link {
+            // 3.8 adds the closing link to the buffer that still holds
+            // the last cell's codes, so they come again before it (an
+            // upstream fault, copied while the tests compare with 3.8).
+            let again = buf[last_code].to_vec();
+            buf.extend_from_slice(&again);
             grid_string_cells_add_hyperlink(&mut buf, b"", b"", flags);
         }
 
