@@ -64,3 +64,4 @@ mod waiting;
 mod window;
 mod window_commands;
 mod window_management;
+mod window_size;

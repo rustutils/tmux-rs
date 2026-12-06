@@ -253,7 +253,7 @@ pub unsafe fn clients_calculate_size(
         // skip:
         // Do not allow any size to be larger than the per-client window size
         // if one exists.
-        if w.is_null() {
+        if !w.is_null() {
             for loop_ in clients_iter() {
                 if loop_ != c && ignore_client_size(loop_) != 0 {
                     continue;
