@@ -74,7 +74,7 @@ fn cmd_has_session_exec(_ctx: &mut CmdCtx<'_>) -> CmdResult {
 
 /// new-session: checks the window and session names (expanded for the
 /// client), attaches to the session of that name or the target with -A
-/// if there is one, and otherwise records the new session. A target
+/// if there is one (with -c as its directory), and otherwise records the new session. A target
 /// (-t) makes it part of the target's group, or of a group of that
 /// name.
 fn cmd_new_session_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
@@ -133,7 +133,8 @@ fn cmd_new_session_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
                     target: Some(&name),
                     detach,
                     read_only: false,
-                    cwd: None,
+                    // The attach sets the session's directory (3.8).
+                    cwd: args.get('c').map(<[u8]>::to_vec),
                     update_environ: !args.has('E'),
                     flags: args.get('f').map(<[u8]>::to_vec),
                 },
@@ -322,7 +323,14 @@ mod tests {
         };
         assert_eq!(
             run(&[('A', None), ('s', Some("main")), ('D', None), ('X', None)], &[], None),
-            Ok(vec![SessionOp::Attach(want)])
+            Ok(vec![SessionOp::Attach(want.clone())])
+        );
+        let mut with_cwd = want;
+        with_cwd.detach = Others::Stay;
+        with_cwd.cwd = Some(b"/tmp".to_vec());
+        assert_eq!(
+            run(&[('A', None), ('s', Some("main")), ('c', Some("/tmp"))], &[], None),
+            Ok(vec![SessionOp::Attach(with_cwd)])
         );
         let mut want = new_session();
         want.session_name = Some("other".to_string());

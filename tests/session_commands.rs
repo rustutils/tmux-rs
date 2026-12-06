@@ -348,6 +348,16 @@ fn new_session_attach_or_create_like_3_8() {
 }
 
 #[test]
+fn new_session_attach_with_a_directory_like_3_8() {
+    like_3_8(&[
+        Client(&["new", "-A", "-s", "main", "-c", "/tmp"]),
+        Run(&["display", "-p", "-t", "main", "#{session_path}"]),
+        Client(&["new", "-A", "-s", "main", "-c", "#{session_name}-dir"]),
+        Client(&["new", "-A", "-s", "fresh", "-c", "/tmp"]),
+    ]);
+}
+
+#[test]
 fn has_session_like_3_8() {
     like_3_8(&[
         Run(&["has", "-t", "main"]),

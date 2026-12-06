@@ -8,6 +8,8 @@
   killed.
 - `kill-session -f` (tmux 3.8): with `-a`, only the sessions the filter is
   true for are killed.
+- `new-session -A -c` (tmux 3.8): when the session exists, `-c` sets its
+  working directory as `attach-session -c` does.
 
 ### Fixes
 
