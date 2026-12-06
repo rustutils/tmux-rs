@@ -11,7 +11,14 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::*;
+//! kill-session, converted to run in a [`CmdCtx`]. Sessions are killed
+//! by `src/session_ops.rs`.
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::session_op::SessionOp;
+use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_KILL_SESSION_ENTRY: cmd_entry = cmd_entry {
     name: "kill-session",
@@ -20,42 +27,70 @@ pub static CMD_KILL_SESSION_ENTRY: cmd_entry = cmd_entry {
     args: args_parse::new("aCt:", 0, 0, None),
     usage: "[-aC] [-t target-session]",
 
-    target: cmd_entry_flag::new(
-        b't',
-        cmd_find_type::CMD_FIND_SESSION,
-        cmd_find_flags::empty(),
-    ),
+    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_SESSION, cmd_find_flags::empty()),
     source: cmd_entry_flag::zeroed(),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_kill_session_exec),
+    exec: CmdExec::Ctx(cmd_kill_session_exec),
 };
 
-unsafe fn cmd_kill_session_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let target = cmdq_get_target(item);
-        let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+/// kill-session: with -C clears the alerts of the target session's
+/// windows, with -a kills every other session, otherwise kills the
+/// target session.
+fn cmd_kill_session_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    // A session target without CANFAIL: the queue found one.
+    let Some(session) = ctx.target_session().map(|s| s.id) else {
+        debug_assert!(false, "kill-session without a target session");
+        return Ok(CmdFlow::Done);
+    };
+    let args = ctx.args();
+    let op = if args.has('C') {
+        SessionOp::ClearAlerts(session)
+    } else if args.has('a') {
+        SessionOp::KillOthers { keep: session }
+    } else {
+        SessionOp::Kill(session)
+    };
+    ctx.session_op(op);
+    Ok(CmdFlow::Done)
+}
 
-        if args_has(args, 'C') {
-            for wl in (*s).windows() {
-                (*winlink_window(wl)).flags &= !WINDOW_ALERTFLAGS;
-                winlink_remove_flags(wl.id, WINLINK_ALERTFLAGS);
-            }
-            server_redraw_session(s);
-        } else if args_has(args, 'a') {
-            let sessions: Vec<*mut session> =
-                sessions_iter().collect();
-            for sloop in sessions {
-                if sloop != s {
-                    server_destroy_session(sloop);
-                    session_destroy(sloop, 1, c!("cmd_kill_session_exec"));
-                }
-            }
-        } else {
-            server_destroy_session(s);
-            session_destroy(s, 1, c!("cmd_kill_session_exec"));
-        }
-        cmd_retval::CMD_RETURN_NORMAL
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use super::*;
+    use crate::SessionId;
+    use crate::cmd_::context::SessionInfo;
+    use crate::cmd_::context::testing::{args, ctx, parts};
+    use crate::cmd_::session_op::testing::session_ops;
+
+    /// Runs kill-session with `flags` on session $3 and returns its
+    /// session changes.
+    fn run(flags: &[(char, Option<&str>)]) -> Vec<SessionOp> {
+        let a = args(flags, &[]);
+        let mut p = parts();
+        p.target_session = Some(SessionInfo {
+            id: SessionId(3),
+            environ: Rc::default(),
+        });
+        let mut c = ctx(&a, p);
+        assert!(matches!(cmd_kill_session_exec(&mut c), Ok(CmdFlow::Done)));
+        session_ops(&mut c)
+    }
+
+    #[test]
+    fn kills_the_target() {
+        assert_eq!(run(&[]), vec![SessionOp::Kill(SessionId(3))]);
+    }
+
+    #[test]
+    fn kills_the_others_with_a() {
+        assert_eq!(run(&[('a', None)]), vec![SessionOp::KillOthers { keep: SessionId(3) }]);
+    }
+
+    #[test]
+    fn clears_alerts_with_c_before_a() {
+        assert_eq!(run(&[('a', None), ('C', None)]), vec![SessionOp::ClearAlerts(SessionId(3))]);
     }
 }

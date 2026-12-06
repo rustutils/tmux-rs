@@ -29,6 +29,13 @@ pub enum SessionOp {
     /// Nothing happens when it has the name already, and it fails when
     /// another session has it.
     Rename { session: SessionId, name: String },
+    /// Kill a session (kill-session): detach its clients, destroy it.
+    Kill(SessionId),
+    /// Kill every session but `keep` (kill-session -a), in name order.
+    KillOthers { keep: SessionId },
+    /// Clear the alerts of the session's windows and winlinks
+    /// (kill-session -C).
+    ClearAlerts(SessionId),
 }
 
 /// Helpers for the commands' unit tests.

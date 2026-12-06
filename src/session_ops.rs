@@ -28,9 +28,37 @@ use crate::*;
 /// `item` is the live item of the command that recorded `op`.
 pub unsafe fn session_op_apply(item: *mut cmdq_item, op: SessionOp) -> Result<(), Box<dyn std::error::Error>> {
     debug_assert!(!item.is_null(), "session commands do not run detached");
+    // A session destroyed earlier in the command list stays in the
+    // registry until the end of the loop's turn, so each op looks for a
+    // live one.
     unsafe {
         match op {
             SessionOp::Rename { session, name } => rename_session(session, name)?,
+            SessionOp::Kill(session) => {
+                if let Some(s) = session_from_id(session).filter(|&s| session_alive(s)) {
+                    server_destroy_session(s);
+                    session_destroy(s, 1, c!("cmd_kill_session_exec"));
+                }
+            }
+            SessionOp::KillOthers { keep } => {
+                // Destroyed sessions stay in the registry until the end
+                // of the loop's turn, so the pointers stay valid.
+                for s in sessions_iter() {
+                    if (*s).sid() != keep && session_alive(s) {
+                        server_destroy_session(s);
+                        session_destroy(s, 1, c!("cmd_kill_session_exec"));
+                    }
+                }
+            }
+            SessionOp::ClearAlerts(session) => {
+                if let Some(s) = session_from_id(session).filter(|&s| session_alive(s)) {
+                    for wl in (*s).windows() {
+                        (*winlink_window(wl)).flags &= !WINDOW_ALERTFLAGS;
+                        winlink_remove_flags(wl.id, WINLINK_ALERTFLAGS);
+                    }
+                    server_redraw_session(s);
+                }
+            }
         }
     }
     Ok(())
@@ -41,7 +69,7 @@ pub unsafe fn session_op_apply(item: *mut cmdq_item, op: SessionOp) -> Result<()
 /// session-renamed with the old and new names.
 unsafe fn rename_session(session: SessionId, name: String) -> Result<(), String> {
     unsafe {
-        let Some(s) = session_from_id(session) else {
+        let Some(s) = session_from_id(session).filter(|&s| session_alive(s)) else {
             return Ok(());
         };
         if name == (*s).name {

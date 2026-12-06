@@ -41,7 +41,6 @@
 10 src/cmd_/cmd_display_panes.rs
 60 src/cmd_/cmd_find.rs
 2 src/cmd_/cmd_find_window.rs
-2 src/cmd_/cmd_kill_session.rs
 2 src/cmd_/cmd_new_session.rs
 79 src/cmd_/cmd_queue.rs
 2 src/cmd_/cmd_switch_client.rs
