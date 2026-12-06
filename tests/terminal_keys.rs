@@ -26,8 +26,12 @@ pub(super) enum Step<'a> {
     Pause(u64),
     /// A tmux command runs.
     Run(&'a [&'a str]),
+    /// Nothing happens until the format expands to the value. Better
+    /// than a pause when the server must have handled something first,
+    /// since a loaded machine can take longer than any fixed time.
+    WaitFor(&'a str, &'a str),
 }
-pub(super) use Step::{Pause, Run, Send};
+pub(super) use Step::{Pause, Run, Send, WaitFor};
 
 /// A case: a server set up with commands, a terminal, a pane whose
 /// program first writes `modes`, and the steps.
@@ -136,6 +140,9 @@ pub(super) fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
             Send(bytes) => client.write(bytes),
             Pause(ms) => std::thread::sleep(Duration::from_millis(*ms)),
             Run(args) => h.cmd().args(*args).run().assert_success(),
+            WaitFor(format, value) => {
+                h.wait_for(format, |v| v == *value, T);
+            }
         }
         // Keep the terminal's side of the PTY from filling up.
         client.read_raw();
@@ -1191,13 +1198,21 @@ fn remain_on_exit_key_like_3_8() {
         ("on", "3", ""),
     ] {
         let program = format!("exit {exit}");
+        // A key sent before the server has handled the exit goes to the
+        // program that is gone, or closes the pane that should already
+        // have closed, so wait for the pane to close or to be dead.
+        let closed = if want == "ab" {
+            ("#{session_windows}", "1")
+        } else {
+            ("#{pane_dead}", "1")
+        };
         let got = like_3_8(&Case {
             setup: &[&["set", "-g", "remain-on-exit", remain]],
             steps: &[
                 Send(ANSWERS),
                 Pause(300),
                 Run(&["new-window", &program]),
-                Pause(500),
+                WaitFor(closed.0, closed.1),
                 Send(b"a"),
                 Pause(300),
                 Send(b"b"),
