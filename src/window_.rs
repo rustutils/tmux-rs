@@ -830,39 +830,62 @@ pub unsafe fn window_pane_update_focus(wp: *mut window_pane) {
     }
 }
 
+/// Makes `wp` the active pane of `w` (`WindowState::set_active`, then
+/// what it sets off). Returns 1 when the active pane changed.
 pub unsafe fn window_set_active_pane(w: *mut window, wp: *mut window_pane, notify: i32) -> i32 {
-    static NEXT_ACTIVE_POINT: AtomicU32 = AtomicU32::new(0);
-
-    let lastwp: *mut window_pane;
     unsafe {
         log_debug!("{}: pane %%{}", "window_set_active_pane", (*wp).id);
-
-        if wp == window_active_pane(w) {
+        let events = (*w).state.set_active(PaneId((*wp).id), notify != 0);
+        if events.is_empty() {
             return 0;
         }
-        lastwp = window_active_pane(w);
-
-        window_pane_stack_remove(w, wp);
-        window_pane_stack_push(w, lastwp);
-
-        window_set_active_pane_field(w, wp);
-        (*wp).active_point = NEXT_ACTIVE_POINT.fetch_add(1, atomic::Ordering::Relaxed);
-        (*wp).flags |= window_pane_flags::PANE_CHANGED;
-
-        if options_get_number___::<i64>(&*GLOBAL_OPTIONS, "focus-events") != 0 {
-            window_pane_update_focus(lastwp);
-            window_pane_update_focus(wp);
-        }
-
-        tty_update_window_offset(w);
-        // As 3.8: the whole window is drawn again, not only its borders.
-        server_redraw_window(w);
-
-        if notify != 0 {
-            window_fire_pane_changed(w, wp, lastwp);
-        }
+        window_apply(w, events);
     }
     1
+}
+
+/// Carries out what a change of a window's state set off, in order
+/// (as `links_apply` does for links).
+pub unsafe fn window_apply(w: *mut window, events: Vec<WindowEvent>) {
+    static NEXT_ACTIVE_POINT: AtomicU32 = AtomicU32::new(0);
+    unsafe {
+        for event in events {
+            match event {
+                WindowEvent::LeaveOtherStack(pane) => {
+                    for other in windows_iter() {
+                        if other != w && (*other).state.panes.stack_remove(pane) {
+                            break;
+                        }
+                    }
+                }
+                WindowEvent::ActiveChanged { active, last, notify } => {
+                    let wp = window_pane_ptr(Some(active));
+                    let lastwp = window_pane_ptr(last);
+                    (*wp).active_point = NEXT_ACTIVE_POINT.fetch_add(1, atomic::Ordering::Relaxed);
+                    (*wp).flags |= window_pane_flags::PANE_CHANGED;
+
+                    if options_get_number___::<i64>(&*GLOBAL_OPTIONS, "focus-events") != 0 {
+                        window_pane_update_focus(lastwp);
+                        window_pane_update_focus(wp);
+                    }
+
+                    tty_update_window_offset(w);
+                    // As 3.8: the whole window is drawn again, not only its borders.
+                    server_redraw_window(w);
+
+                    if notify {
+                        window_fire_pane_changed(w, wp, lastwp);
+                    }
+                }
+                WindowEvent::ActiveReplaced { active, lost } => {
+                    let wp = window_pane_ptr(Some(active));
+                    (*wp).flags |= window_pane_flags::PANE_CHANGED;
+                    window_fire_pane_changed(w, wp, window_pane_ptr(Some(lost)));
+                    window_update_focus(w);
+                }
+            }
+        }
+    }
 }
 
 fn window_pane_get_palette(wp: Option<&window_pane>, c: i32) -> i32 {
@@ -1052,44 +1075,38 @@ pub unsafe fn window_pop_zoom(w: *mut window) -> bool {
     false
 }
 
+/// Makes a pane for `w` and puts it in the list beside `other` (the
+/// active pane when null), as `WindowState::add_pane` decides.
 pub unsafe fn window_add_pane(
     w: *mut window,
-    mut other: *mut window_pane,
+    other: *mut window_pane,
     hlimit: u32,
     flags: spawn_flags,
 ) -> *mut window_pane {
     let func = "window_add_pane";
     unsafe {
-        if other.is_null() {
-            other = window_active_pane(w);
-        }
-
         let wp = window_pane_create(w, (*w).state.sx, (*w).state.sy, hlimit);
-        let id = PaneId((*wp).id);
         if (*w).state.panes.is_empty() {
             log_debug!("{}: @{} at start", func, (*w).id);
-            (*w).state.panes.push_front(id);
         } else if flags.intersects(SPAWN_BEFORE) {
             log_debug!("{}: @{} before %%{}", func, (*w).id, (*wp).id);
-            if flags.intersects(SPAWN_FULLSIZE) {
-                (*w).state.panes.push_front(id);
-            } else {
-                (*w).state.panes.insert_before(PaneId((*other).id), id);
-            }
         } else {
             log_debug!("{}: @{} after %%{}", func, (*w).id, (*wp).id);
-            if flags.intersects(SPAWN_FULLSIZE) {
-                (*w).state.panes.push_back(id);
-            } else {
-                (*w).state.panes.insert_after(PaneId((*other).id), id);
-            }
         }
+        (*w).state.add_pane(
+            PaneId((*wp).id),
+            pane_id_from_ptr(other),
+            flags.intersects(SPAWN_BEFORE),
+            flags.intersects(SPAWN_FULLSIZE),
+        );
         redraw_invalidate_scene(&*w);
 
         wp
     }
 }
 
+/// `wp` leaves `w` (`WindowState::lose_pane`, then what it sets off).
+/// It stays in the list, the caller takes it out.
 pub unsafe fn window_lost_pane(w: *mut window, wp: *mut window_pane) {
     unsafe {
         log_debug!("{}: @{} pane %%{}", "window_lost_pane", (*w).id, (*wp).id);
@@ -1098,23 +1115,8 @@ pub unsafe fn window_lost_pane(w: *mut window, wp: *mut window_pane) {
             server_clear_marked();
         }
 
-        window_pane_stack_remove(w, wp);
-        if wp == window_active_pane(w) {
-            let mut new_active = window_pane_ptr((*w).state.panes.last_active());
-            if new_active.is_null() {
-                new_active = window_pane_prev_in_list(wp);
-                if new_active.is_null() {
-                    new_active = window_pane_next_in_list(wp);
-                }
-            }
-            window_set_active_pane_field(w, new_active);
-            if !new_active.is_null() {
-                window_pane_stack_remove(w, new_active);
-                (*new_active).flags |= window_pane_flags::PANE_CHANGED;
-                window_fire_pane_changed(w, new_active, wp);
-                window_update_focus(w);
-            }
-        }
+        let events = (*w).state.lose_pane(PaneId((*wp).id));
+        window_apply(w, events);
         redraw_invalidate_scene(&*w);
     }
 }
@@ -1122,7 +1124,6 @@ pub unsafe fn window_lost_pane(w: *mut window, wp: *mut window_pane) {
 pub unsafe fn window_remove_pane(w: *mut window, wp: *mut window_pane) {
     unsafe {
         window_lost_pane(w, wp);
-
         (*w).state.panes.remove(PaneId((*wp).id));
         redraw_invalidate_scene(&*w);
         window_pane_destroy(wp);
@@ -2107,17 +2108,6 @@ pub unsafe fn window_pane_find(wp: *mut window_pane, dir: Direction) -> Option<P
             .collect();
         let status = window_get_pane_status(&*w);
         (*w).state.pane_in_direction(PaneId((*wp).id), dir, status, &spots)
-    }
-}
-
-/// Puts `wp` on top of the last pane stack of `w`, taking it out of
-/// the stack it was in (`window_pane_stack_push`). Null does nothing.
-pub unsafe fn window_pane_stack_push(w: *mut window, wp: *mut window_pane) {
-    unsafe {
-        if !wp.is_null() {
-            window_pane_stack_remove(w, wp);
-            (*w).state.panes.stack_push(PaneId((*wp).id));
-        }
     }
 }
 

@@ -40,6 +40,28 @@ pub struct PaneSpot {
     pub active_point: u32,
 }
 
+/// What a change of [`WindowState`] sets off, for `window_apply` in
+/// `src/window_.rs` to carry out in order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WindowEvent {
+    /// `pane` was not in this window's stack of panes active before, so
+    /// it may be in another window's (swap-pane moves panes between
+    /// windows and 3.8 unlinks a pane from whichever stack holds it).
+    /// Take it out of that one.
+    LeaveOtherStack(PaneId),
+    /// `set_active` made `active` the active pane, `last` was before:
+    /// its active point, focus, the window offset, a redraw, and
+    /// window-pane-changed when `notify`.
+    ActiveChanged {
+        active: PaneId,
+        last: Option<PaneId>,
+        notify: bool,
+    },
+    /// The active pane `lost` left the window and `active` took its
+    /// place: window-pane-changed and the window's focus.
+    ActiveReplaced { active: PaneId, lost: PaneId },
+}
+
 /// The deciding state of one window.
 pub struct WindowState {
     /// The window's size in cells.
@@ -108,6 +130,79 @@ impl WindowState {
             was_zoomed: false,
             resize_pending: false,
         }
+    }
+
+    /// Takes `pane` out of the stack of panes active before. When this
+    /// window's stack does not hold it, another window's may.
+    fn stack_remove(&mut self, pane: PaneId, events: &mut Vec<WindowEvent>) {
+        if !self.panes.stack_remove(pane) {
+            events.push(WindowEvent::LeaveOtherStack(pane));
+        }
+    }
+
+    /// Makes `pane`, one of the window's panes, the active one (3.8's
+    /// `window_set_active_pane`): the pane active before goes on top of
+    /// the stack. Nothing happens when it is active already.
+    pub fn set_active(&mut self, pane: PaneId, notify: bool) -> Vec<WindowEvent> {
+        debug_assert!(self.panes.contains(pane), "{pane:?} is not in the window");
+        let mut events = Vec::new();
+        if self.active == Some(pane) {
+            return events;
+        }
+        let last = self.active;
+        self.stack_remove(pane, &mut events);
+        if let Some(last) = last {
+            self.stack_remove(last, &mut events);
+            self.panes.stack_push(last);
+        }
+        self.active = Some(pane);
+        events.push(WindowEvent::ActiveChanged {
+            active: pane,
+            last,
+            notify,
+        });
+        events
+    }
+
+    /// Puts a new pane in the list (3.8's `window_add_pane`): first in an
+    /// empty window, otherwise before or after `other` (the active pane
+    /// when None), or at the start or the end for a full size split.
+    pub fn add_pane(&mut self, pane: PaneId, other: Option<PaneId>, before: bool, full_size: bool) {
+        let other = other.or(self.active);
+        if self.panes.is_empty() || (before && full_size) {
+            self.panes.push_front(pane);
+        } else if full_size {
+            self.panes.push_back(pane);
+        } else {
+            let other = other.expect("a window with panes has an active pane");
+            if before {
+                self.panes.insert_before(other, pane);
+            } else {
+                self.panes.insert_after(other, pane);
+            }
+        }
+    }
+
+    /// `pane` leaves the window (3.8's `window_lost_pane`). It leaves the
+    /// stack, and when it was active the pane on top of the stack takes
+    /// its place, or the pane before it in the list, or the one after.
+    /// The pane stays in the list, the caller removes it.
+    pub fn lose_pane(&mut self, pane: PaneId) -> Vec<WindowEvent> {
+        let mut events = Vec::new();
+        self.stack_remove(pane, &mut events);
+        if self.active == Some(pane) {
+            let next = self
+                .panes
+                .last_active()
+                .or_else(|| self.panes.prev(pane))
+                .or_else(|| self.panes.next(pane));
+            self.active = next;
+            if let Some(next) = next {
+                self.stack_remove(next, &mut events);
+                events.push(WindowEvent::ActiveReplaced { active: next, lost: pane });
+            }
+        }
+        events
     }
 
     /// The pane next to `from` in `dir` (3.8's `window_pane_find_up`,
@@ -231,6 +326,101 @@ mod tests {
 
     fn find(s: &WindowState, spots: &[PaneSpot], from: u32, dir: Direction, status: pane_status) -> Option<u32> {
         s.pane_in_direction(PaneId(from), dir, status, spots).map(|p| p.0)
+    }
+
+    fn ids(v: &[u32]) -> Vec<PaneId> {
+        v.iter().map(|&i| PaneId(i)).collect()
+    }
+
+    /// A window with panes 0 to n - 1, 0 active.
+    fn with_panes(n: u32) -> WindowState {
+        let mut s = WindowState::new(80, 24, 0, 0);
+        for i in 0..n {
+            s.add_pane(PaneId(i), None, false, true);
+        }
+        s.set_active(PaneId(0), false);
+        s
+    }
+
+    /// The events without `LeaveOtherStack`, which comes for every pane
+    /// this window's stack does not hold.
+    fn changes(events: Vec<WindowEvent>) -> Vec<WindowEvent> {
+        events.into_iter().filter(|e| !matches!(e, WindowEvent::LeaveOtherStack(_))).collect()
+    }
+
+    #[test]
+    fn set_active_stacks_the_pane_before() {
+        let mut s = with_panes(3);
+        assert_eq!(s.set_active(PaneId(0), true), vec![]);
+        assert_eq!(
+            changes(s.set_active(PaneId(2), true)),
+            vec![WindowEvent::ActiveChanged { active: PaneId(2), last: Some(PaneId(0)), notify: true }]
+        );
+        s.set_active(PaneId(1), false);
+        assert_eq!(s.active, Some(PaneId(1)));
+        assert_eq!(s.panes.stack(), ids(&[2, 0]).as_slice());
+        // The pane made active leaves the stack.
+        s.set_active(PaneId(0), false);
+        assert_eq!(s.panes.stack(), ids(&[1, 2]).as_slice());
+    }
+
+    #[test]
+    fn set_active_on_a_pane_from_elsewhere_looks_in_other_stacks() {
+        let mut s = WindowState::new(80, 24, 0, 0);
+        s.add_pane(PaneId(5), None, false, false);
+        let events = s.set_active(PaneId(5), true);
+        assert_eq!(events[0], WindowEvent::LeaveOtherStack(PaneId(5)));
+    }
+
+    #[test]
+    fn add_pane_goes_beside_the_other_or_the_active_pane() {
+        let mut s = with_panes(2);
+        s.add_pane(PaneId(7), None, false, false);
+        assert_eq!(s.panes.ids(), ids(&[0, 7, 1]).as_slice());
+        s.add_pane(PaneId(8), Some(PaneId(1)), true, false);
+        assert_eq!(s.panes.ids(), ids(&[0, 7, 8, 1]).as_slice());
+        s.add_pane(PaneId(9), Some(PaneId(1)), true, true);
+        s.add_pane(PaneId(10), Some(PaneId(1)), false, true);
+        assert_eq!(s.panes.ids(), ids(&[9, 0, 7, 8, 1, 10]).as_slice());
+    }
+
+    #[test]
+    fn losing_the_active_pane_picks_the_last_then_the_neighbours() {
+        let mut s = with_panes(4);
+        s.set_active(PaneId(2), false);
+        s.set_active(PaneId(3), false);
+        // The stack is 2, 0: 2 takes 3's place.
+        assert_eq!(
+            changes(s.lose_pane(PaneId(3))),
+            vec![WindowEvent::ActiveReplaced { active: PaneId(2), lost: PaneId(3) }]
+        );
+        s.panes.remove(PaneId(3));
+        assert_eq!(s.panes.stack(), ids(&[0]).as_slice());
+        s.lose_pane(PaneId(2));
+        s.panes.remove(PaneId(2));
+        assert_eq!(s.active, Some(PaneId(0)));
+        // With an empty stack the pane before it, then the one after.
+        s.lose_pane(PaneId(0));
+        assert_eq!(s.active, Some(PaneId(1)));
+        s.panes.remove(PaneId(0));
+        let mut s = with_panes(3);
+        s.set_active(PaneId(1), false);
+        s.panes.stack_remove(PaneId(0));
+        s.lose_pane(PaneId(1));
+        assert_eq!(s.active, Some(PaneId(0)));
+        // A pane that was not active leaves only the stack.
+        let mut s = with_panes(3);
+        s.set_active(PaneId(1), false);
+        assert_eq!(s.lose_pane(PaneId(0)), vec![]);
+        assert_eq!(s.active, Some(PaneId(1)));
+        assert!(s.panes.stack().is_empty());
+    }
+
+    #[test]
+    fn losing_the_only_pane_leaves_no_active_pane() {
+        let mut s = with_panes(1);
+        assert_eq!(s.lose_pane(PaneId(0)), vec![WindowEvent::LeaveOtherStack(PaneId(0))]);
+        assert_eq!(s.active, None);
     }
 
     use pane_status::{PANE_STATUS_BOTTOM as BOTTOM, PANE_STATUS_OFF as OFF, PANE_STATUS_TOP as TOP};
