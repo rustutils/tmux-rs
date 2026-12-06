@@ -160,7 +160,7 @@ fn job_outcome(command: &[u8], done: &JobDone) -> (Option<Vec<u8>>, i32) {
 
 /// Parses the -C commands and queues them.
 fn queue(ctx: &mut CmdCtx<'_>, commands: &PreparedCommands) -> CmdResult {
-    let parsed = commands.make(&[]).map_err(RunShellError::Parse)?;
+    let parsed = ctx.host().make_commands(commands, &[]).map_err(RunShellError::Parse)?;
     ctx.queue(parsed);
     Ok(CmdFlow::Done)
 }

@@ -72,7 +72,7 @@ fn format_true(expanded: &[u8]) -> bool {
 
 /// Parses `commands` and queues them.
 fn queue(ctx: &mut CmdCtx<'_>, commands: &PreparedCommands) -> CmdResult {
-    let parsed = commands.make(&[]).map_err(IfShellError::Parse)?;
+    let parsed = ctx.host().make_commands(commands, &[]).map_err(IfShellError::Parse)?;
     ctx.queue(parsed);
     Ok(CmdFlow::Done)
 }

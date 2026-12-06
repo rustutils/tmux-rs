@@ -132,7 +132,7 @@ pub unsafe fn load_cfg(
         pi.flags = flags.into();
         pi.file = Some(path);
         pi.line = AtomicU32::new(1);
-        pi.item = if item.is_null() { None } else { Some((*item).id) };
+        pi.item = item;
         pi.c = client_to_id(c);
 
         let pr = cmd_parse_from_file(&mut f, Some(&pi));
@@ -192,7 +192,7 @@ pub unsafe fn cfg_parse_buffer(
         pi.flags = flags.into();
         pi.file = Some(path);
         pi.line = AtomicU32::new(1);
-        pi.item = if item.is_null() { None } else { Some((*item).id) };
+        pi.item = item;
         pi.c = client_to_id(c);
 
         let cmdlist = cmd_parse_from_buffer(buf, Some(&pi)).map_err(|e| e.to_string_lossy().into_owned())?;

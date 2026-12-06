@@ -616,6 +616,13 @@ pub trait CmdHost {
     /// parsed for the waiting item.
     fn prepare_commands(&mut self, idx: usize, default: Option<&[u8]>, wait: bool, expand: bool) -> PreparedCommands;
 
+    /// Parses prepared commands with `%1`, `%2` and so on replaced by
+    /// `argv`, for the item this context runs for when they were
+    /// prepared with `wait` (`PreparedCommands::make` parses for none).
+    fn make_commands(&mut self, commands: &PreparedCommands, argv: &[Vec<u8>]) -> Result<ParsedCommands, String> {
+        commands.make(argv)
+    }
+
     /// The paths matching a glob pattern, sorted (glob(3) with no flags).
     fn glob(&mut self, pattern: &[u8]) -> Result<Vec<Vec<u8>>, GlobFailed>;
 

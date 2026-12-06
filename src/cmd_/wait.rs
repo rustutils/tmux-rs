@@ -215,6 +215,15 @@ impl PreparedCommands {
         }
     }
 
+    /// The prepared state, None for a test template.
+    pub fn state(&self) -> Option<&CommandsState> {
+        match &self.0 {
+            Prepared::State(state) => Some(state),
+            #[cfg(test)]
+            Prepared::Text(_) => None,
+        }
+    }
+
     /// The name of the first command (for confirm-before's prompt).
     pub fn command_name(&self) -> Vec<u8> {
         match &self.0 {

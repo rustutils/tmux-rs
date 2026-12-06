@@ -569,7 +569,8 @@ pub fn cmdq_continue(id: ItemId) {
 /// The item a waiter kept, or null when it kept none. A waiting item
 /// stays in its queue until its waiter continues it, so an ID that finds
 /// nothing is a fault: it is logged (and stops debug builds), and the
-/// waiter goes on as if it had kept no item.
+/// waiter goes on as if it had kept no item. Only `src/cmd_/run.rs`
+/// calls it: every waiting command goes on through its continuations.
 pub fn waiter_item(id: Option<ItemId>) -> *mut cmdq_item {
     let Some(id) = id else {
         return null_mut();

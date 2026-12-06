@@ -871,6 +871,15 @@ impl CmdHost for ItemHost {
         }
     }
 
+    fn make_commands(&mut self, commands: &PreparedCommands, argv: &[Vec<u8>]) -> Result<ParsedCommands, String> {
+        let Some(state) = commands.state() else {
+            return commands.make(argv);
+        };
+        // SAFETY: the item is null or valid while the command or its
+        // continuation runs (see ItemHost).
+        unsafe { state.make_for(self.item, argv).map(ParsedCommands::from_list) }
+    }
+
     fn client_name(&mut self, client: ClientId) -> Option<Vec<u8>> {
         // SAFETY: the registry holds valid clients while a command runs.
         unsafe { client_from_id(client).map(|c| (*c).name.as_bytes().to_vec()) }

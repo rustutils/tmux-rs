@@ -51,6 +51,9 @@ pub struct args_command_state<'a> {
     pub cmdlist: *mut cmd_list,
     pub cmd: *mut u8,
     pub pi: cmd_parse_input<'a>,
+    /// Whether the commands are parsed for the item that runs on when
+    /// they are made (the waiting command's), as C keeps `pi.item`.
+    pub wait: bool,
 }
 
 pub unsafe fn args_find(args: *mut args, flag: c_uchar) -> *mut args_entry {
@@ -680,9 +683,7 @@ pub unsafe fn args_make_commands_prepare<'a>(
         }
         log_debug!("{}: {}", __func__, _s((*state).cmd));
 
-        if wait {
-            (*state).pi.item = Some((*item).id);
-        }
+        (*state).wait = wait;
         let mut file = null();
         cmd_get_source(self_, &raw mut file, &(*state).pi.line);
         if !file.is_null() {
@@ -698,6 +699,7 @@ pub unsafe fn args_make_commands_prepare<'a>(
 /// Return argument as command.
 pub unsafe fn args_make_commands(
     state: *mut args_command_state,
+    item: *mut cmdq_item,
     argc: i32,
     argv: *mut *mut u8,
     error: *mut *mut u8,
@@ -730,7 +732,12 @@ pub unsafe fn args_make_commands(
         }
         log_debug!("{}: {}", __func__, _s(cmd));
 
+        // The item is lent to the parser for this call only.
+        if (*state).wait {
+            (*state).pi.item = item;
+        }
         let pr = cmd_parse_from_string(CStr::from_ptr(cmd.cast()).to_bytes(), Some(&(*state).pi));
+        (*state).pi.item = null_mut();
         free_(cmd);
 
         match pr {
@@ -884,12 +891,22 @@ impl CommandsState {
     }
 
     /// Parses the command with `%1`, `%2` and so on replaced by `argv`
-    /// (a command block is copied with them instead). Returns a new
-    /// reference to the list, or the parse error.
+    /// (a command block is copied with them instead), for no item.
+    /// Returns a new reference to the list, or the parse error.
     pub fn make(&self, argv: &[Vec<u8>]) -> Result<CmdList, String> {
-        // SAFETY: the state is owned and valid until drop. The argv
-        // strings live until the call returns, and the error is a C
-        // string that is freed here.
+        // SAFETY: a null item is always valid.
+        unsafe { self.make_for(null_mut(), argv) }
+    }
+
+    /// As [`CommandsState::make`], for `item` when the state was
+    /// prepared to wait (its formats in %if, source-file -v's prints).
+    ///
+    /// # Safety
+    /// `item` must be null or a valid queue item.
+    pub unsafe fn make_for(&self, item: *mut cmdq_item, argv: &[Vec<u8>]) -> Result<CmdList, String> {
+        // SAFETY: the state is owned and valid until drop, the caller
+        // passes a valid item or null. The argv strings live until the
+        // call returns, and the error is a C string that is freed here.
         unsafe {
             let strings: Vec<CString> = argv
                 .iter()
@@ -899,6 +916,7 @@ impl CommandsState {
             let mut error: *mut u8 = null_mut();
             let list = args_make_commands(
                 self.0.as_ptr(),
+                item,
                 ptrs.len() as i32,
                 ptrs.as_mut_ptr(),
                 &raw mut error,

@@ -94,10 +94,10 @@ fn confirmed(answer: &PromptAnswer, key: u8, default_yes: bool) -> bool {
 
 fn cmd_confirm_before_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let args = ctx.args();
+    let prepared = ctx.host().prepare_commands(0, None, false, true);
     let commands = ctx
         .host()
-        .prepare_commands(0, None, false, true)
-        .make(&[])
+        .make_commands(&prepared, &[])
         .map_err(ConfirmBeforeError::Parse)?;
     let key = confirm_key(args.get('c'))?;
     let default_yes = args.has('y');

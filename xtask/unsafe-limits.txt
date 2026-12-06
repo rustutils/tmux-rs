@@ -30,13 +30,13 @@
 109 protocol/src/imsg_buffer.rs
 9 regsub/src/lib.rs
 26 src/alerts.rs
-89 src/arguments.rs
+91 src/arguments.rs
 21 src/cfg_.rs
 34 src/client_.rs
 60 src/cmd_/cmd_find.rs
 79 src/cmd_/cmd_queue.rs
 63 src/cmd_/mod.rs
-108 src/cmd_/run.rs
+109 src/cmd_/run.rs
 128 src/cmd_parse.rs
 4 src/colour.rs
 72 src/control.rs

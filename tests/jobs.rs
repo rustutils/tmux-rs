@@ -163,3 +163,30 @@ fn run_shell_commands_flag_without_a_command() {
         .assert_success();
     assert_eq!(tmux.query("#{@after}"), "1");
 }
+
+/// Commands that if-shell parses when its shell command is done see the
+/// waiting item in %if (#{command}), and with -b there is no item.
+#[test]
+fn if_shell_commands_see_the_waiting_item() {
+    let tmux = server();
+    out(
+        &tmux,
+        &[
+            "if-shell",
+            "true",
+            "%if \"#{==:#{command},if-shell}\"\nset -g @x yes\n%else\nset -g @x \"no #{command}\"\n%endif",
+        ],
+    );
+    out(
+        &tmux,
+        &[
+            "if-shell",
+            "-b",
+            "true",
+            "%if \"#{command}\"\nset -g @y \"has #{command}\"\n%else\nset -g @y none\n%endif",
+        ],
+    );
+    assert_eq!(out(&tmux, &["show", "-gv", "@x"]), "yes");
+    tmux.wait_for("#{@y}", |v| !v.is_empty(), T);
+    assert_eq!(out(&tmux, &["show", "-gv", "@y"]), "none");
+}

@@ -153,7 +153,7 @@ impl Answers {
             argv.push(text);
             argv
         };
-        match self.template.make(&argv) {
+        match ctx.host().make_commands(&self.template, &argv) {
             Ok(commands) => ctx.queue(commands),
             Err(error) => ctx.queue_error(answer.client, error.into_bytes()),
         }

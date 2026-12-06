@@ -163,7 +163,7 @@ pub unsafe fn cmd_parse_get_error(file: Option<&str>, line: u32, error: &str) ->
 }
 
 pub unsafe fn cmd_parse_print_commands(pi: &cmd_parse_input, cmdlist: &cmd_list) {
-    let item = waiter_item(pi.item);
+    let item = pi.item;
     if item.is_null()
         || !pi
             .flags
