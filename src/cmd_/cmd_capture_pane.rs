@@ -30,8 +30,8 @@ pub static CMD_CAPTURE_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "capture-pane",
     alias: Some("capturep"),
 
-    args: args_parse::new("ab:CeE:JNpPqS:Tt:", 0, 0, None),
-    usage: "[-aCeJNpPqT] [-b buffer-name] [-E end-line] [-S start-line] [-t target-pane]",
+    args: args_parse::new("ab:CeE:FIJLNpPqS:Tt:", 0, 0, None),
+    usage: "[-aCeFIJLNpPqT] [-b buffer-name] [-E end-line] [-S start-line] [-t target-pane]",
 
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
@@ -105,6 +105,9 @@ fn cmd_capture_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
             escape: args.has('C'),
             trailing_spaces: args.has('N'),
             used_only: args.has('T'),
+            numbers: args.has('L'),
+            times: args.has('I'),
+            flags: args.has('F'),
         };
         match ctx.host().capture(pane, &request) {
             Some(data) => data,
@@ -219,6 +222,9 @@ mod tests {
         assert_eq!(request.end, Bound::Line(-3));
         assert!(request.join && request.sequences && request.alternate);
         assert!(!request.escape && !request.trailing_spaces && !request.used_only);
+        assert!(!request.numbers && !request.times && !request.flags);
+        let r = run(&[('p', None), ('L', None), ('I', None), ('F', None)], Some(false), Some(b""));
+        assert!(r.requests[0].1.numbers && r.requests[0].1.times && r.requests[0].1.flags);
         let r = run(&[('p', None), ('S', Some("x")), ('E', Some("40000"))], Some(false), Some(b""));
         assert_eq!((r.requests[0].1.start, r.requests[0].1.end), (Bound::Default, Bound::Default));
     }

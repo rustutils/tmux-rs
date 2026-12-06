@@ -19,6 +19,7 @@
 #![forbid(unsafe_code)]
 
 use std::fmt::Write as _;
+use std::io::Write as _;
 
 use tmux_grid::{Grid, GridCell, GridLineFlag, GridStringFlags, HyperlinkLookup};
 
@@ -52,6 +53,13 @@ pub struct CaptureRequest {
     pub trailing_spaces: bool,
     /// -T: empty cells at the end of a line left out.
     pub used_only: bool,
+    /// -L: each line starts with its number, 0 the first visible one.
+    pub numbers: bool,
+    /// -I: each line starts with the time it went into the history (0
+    /// for one that has not).
+    pub times: bool,
+    /// -F: each line starts with its flags as letters.
+    pub flags: bool,
 }
 
 /// The first and last absolute line (history included) that `start`
@@ -100,15 +108,44 @@ pub fn capture(grid: &mut Grid, sx: u32, request: &CaptureRequest, links: Option
     let mut buf = Vec::new();
     let mut last: Option<GridCell> = None;
     for i in top..=bottom {
-        buf.extend_from_slice(&grid.string_cells(0, i, sx, &mut last, flags, links));
-        let wrapped = grid
-            .peek_line(i)
-            .is_some_and(|gl| gl.flags.intersects(GridLineFlag::WRAPPED));
-        if !request.join || !wrapped {
+        let line = grid.string_cells(0, i, sx, &mut last, flags, links);
+        let (line_flags, time) = grid.peek_line(i).map_or((GridLineFlag::empty(), 0), |gl| (gl.flags, gl.time));
+        if request.numbers {
+            _ = write!(buf, "{} ", i64::from(i) - i64::from(grid.hsize));
+        }
+        if request.times {
+            _ = write!(buf, "{} ", time.max(0));
+        }
+        if request.flags {
+            buf.extend_from_slice(&flag_letters(line_flags));
+            buf.push(b' ');
+        }
+        buf.extend_from_slice(&line);
+        if !request.join || !line_flags.intersects(GridLineFlag::WRAPPED) {
             buf.push(b'\n');
         }
     }
     buf
+}
+
+/// A line's flags as -F shows them: D dead, H with a hyperlink, O
+/// output starts, P prompt starts, W wrapped, X extended cells, or -
+/// for none.
+fn flag_letters(flags: GridLineFlag) -> Vec<u8> {
+    let letters = [
+        (GridLineFlag::DEAD, b'D'),
+        (GridLineFlag::HYPERLINK, b'H'),
+        (GridLineFlag::START_OUTPUT, b'O'),
+        (GridLineFlag::START_PROMPT, b'P'),
+        (GridLineFlag::WRAPPED, b'W'),
+        (GridLineFlag::EXTENDED, b'X'),
+    ];
+    let out: Vec<u8> = letters
+        .iter()
+        .filter(|(flag, _)| flags.intersects(*flag))
+        .map(|&(_, letter)| letter)
+        .collect();
+    if out.is_empty() { b"-".to_vec() } else { out }
 }
 
 /// The pane's input not parsed yet (-P), with -C every byte below a
@@ -169,6 +206,9 @@ mod tests {
             escape: false,
             trailing_spaces: false,
             used_only: false,
+            numbers: false,
+            times: false,
+            flags: false,
         }
     }
 
@@ -190,6 +230,33 @@ mod tests {
         join.join = true;
         assert_eq!(capture(&mut g, 10, &join, None), b"0123456789ab\n");
         assert_eq!(capture(&mut g, 10, &request(), None), b"0123456789\nab\n");
+    }
+
+    #[test]
+    fn numbers_times_and_flags_before_each_line() {
+        let mut g = grid(&["0123456789", "ab", "c"]);
+        g.get_line(0).flags |= GridLineFlag::WRAPPED | GridLineFlag::START_PROMPT;
+        g.get_line(1).flags |= GridLineFlag::HYPERLINK | GridLineFlag::DEAD;
+        g.get_line(1).time = 1_700_000_000;
+        let mut r = request();
+        r.numbers = true;
+        r.times = true;
+        r.flags = true;
+        assert_eq!(
+            String::from_utf8(capture(&mut g, 10, &r, None)).unwrap(),
+            "0 0 PW 0123456789\n1 1700000000 DH ab\n2 0 - c\n"
+        );
+    }
+
+    #[test]
+    fn line_numbers_in_the_history_are_negative() {
+        let mut g = grid(&["a", "b", "c"]);
+        g.hsize = 2;
+        g.sy = 1;
+        let mut r = request();
+        r.numbers = true;
+        r.start = Bound::Edge;
+        assert_eq!(capture(&mut g, 10, &r, None), b"-2 a\n-1 b\n0 c\n");
     }
 
     #[test]

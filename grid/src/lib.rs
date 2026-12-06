@@ -307,6 +307,9 @@ unsafe fn grid_extended_cell(
             panic!("Grid extended-cell offset out of range");
         }
         (*gl).flags |= GridLineFlag::EXTENDED;
+        if (*gc).link != 0 {
+            (*gl).flags |= GridLineFlag::HYPERLINK;
+        }
 
         // Encode via the safe method API. Interning failures fall back
         // to a substitute char (see `utf8_from_data`).

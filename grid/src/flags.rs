@@ -19,6 +19,9 @@ bitflags::bitflags! {
         const START_COMMAND = 1 << 6; // 0x40
         /// A command's output ends on the line (OSC 133 D).
         const END_OUTPUT = 1 << 7; // 0x80
+        /// A cell of the line has a hyperlink (3.8, capture-pane -F
+        /// and -H).
+        const HYPERLINK = 1 << 8; // 0x100
     }
 }
 

@@ -191,6 +191,24 @@ fn capture_pane_flags_like_3_8() {
 }
 
 #[test]
+fn capture_pane_line_numbers_times_and_flags_like_3_8() {
+    let seen = like_3_8(&[
+        &[
+            "capturep", "-p", "-L", "-t", "main:0", "-S", "-3", "-E", "2",
+        ],
+        &[
+            "capturep", "-p", "-I", "-t", "main:0", "-S", "-3", "-E", "2",
+        ],
+        &["capturep", "-p", "-F", "-t", "main:1"],
+        &["capturep", "-p", "-L", "-I", "-F", "-J", "-t", "main:1"],
+        &["capturep", "-p", "-L", "-a", "-q", "-t", "main:1"],
+    ]);
+    assert!(seen[0].contains("[-3 35\n-2 36"), "{}", seen[0]);
+    assert!(seen[1].contains("[T 35\nT 36\nT 37\n0 38"), "{}", seen[1]);
+    assert!(seen[2].contains("W 0000"), "{}", seen[2]);
+}
+
+#[test]
 fn capture_pane_to_buffers_like_3_8() {
     let seen = like_3_8(&[
         &["capturep", "-t", "main:0", "-S", "0", "-E", "1"],
