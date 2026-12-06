@@ -217,7 +217,6 @@ pub fn sort_by<T, K: SortKey>(
 
 /// Whether sorting would put two windows of the tree mode in a different
 /// order than their index does. Never true when sorting by index.
-#[cfg_attr(not(test), expect(dead_code, reason = "used by the choose modes, F1b"))]
 pub fn would_window_tree_swap(criteria: &SortCriteria, a: &WinlinkKey, b: &WinlinkKey) -> bool {
     if criteria.order == Some(SortOrder::Index) {
         return false;

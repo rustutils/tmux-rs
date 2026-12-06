@@ -12,7 +12,9 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use crate::sort::{SortCriteria, SortOrder};
-use crate::sort_get::{sort_get_panes_window, sort_get_sessions, sort_get_winlinks_session};
+use crate::sort_get::{
+    sort_get_panes_window, sort_get_sessions, sort_get_winlinks_session, sort_would_window_tree_swap,
+};
 use crate::*;
 use crate::options_::options_get_number_;
 
@@ -919,6 +921,74 @@ unsafe fn window_tree_menu(modedata: NonNull<c_void>, c: *mut client, key: key_c
     }
 }
 
+/// The tree mode's swap callback (3.8's K, J, S-Up and S-Down): swaps
+/// the windows of two winlinks of the same session, so each window takes
+/// the other's index. The current window stays current. Refused for
+/// lines that are not windows, windows of different sessions, and when
+/// the order would put the windows back where they were
+/// (`sort_would_window_tree_swap`).
+///
+/// # Safety
+/// Both must be the tree mode's item data.
+unsafe fn window_tree_swap(
+    cur_itemdata: NonNull<c_void>,
+    other_itemdata: NonNull<c_void>,
+    sort_crit: &SortCriteria,
+) -> bool {
+    unsafe {
+        let cur: NonNull<window_tree_itemdata> = cur_itemdata.cast();
+        let other: NonNull<window_tree_itemdata> = other_itemdata.cast();
+        if (*cur.as_ptr()).type_ != (*other.as_ptr()).type_
+            || (*cur.as_ptr()).type_ != window_tree_type::WINDOW_TREE_WINDOW
+        {
+            return false;
+        }
+
+        let mut cur_session = None;
+        let mut cur_winlink = None;
+        let mut cur_pane = None;
+        window_tree_pull_item(cur, &raw mut cur_session, &raw mut cur_winlink, &raw mut cur_pane);
+        let mut other_session = None;
+        let mut other_winlink = None;
+        let mut other_pane = None;
+        window_tree_pull_item(
+            other,
+            &raw mut other_session,
+            &raw mut other_winlink,
+            &raw mut other_pane,
+        );
+        let (Some(cur_session), Some(cur_winlink)) = (cur_session, cur_winlink) else {
+            return false;
+        };
+        let (Some(other_session), Some(other_winlink)) = (other_session, other_winlink) else {
+            return false;
+        };
+        if cur_session != other_session {
+            return false;
+        }
+
+        // Swapping indexes would not swap positions in the tree, so
+        // prevent it to avoid confusing the user.
+        if sort_would_window_tree_swap(sort_crit, cur_winlink, other_winlink) {
+            return false;
+        }
+
+        winlink_swap_windows(cur_winlink.id, other_winlink.id);
+
+        let s = cur_session.as_ptr();
+        let curw = (*s).curw_id();
+        if curw == Some(cur_winlink.id) {
+            session_set_current(s, Some(other_winlink.id));
+        } else if curw == Some(other_winlink.id) {
+            session_set_current(s, Some(cur_winlink.id));
+        }
+        session_group_synchronize_from(s);
+        server_redraw_session_group(s);
+        recalculate_sizes();
+        true
+    }
+}
+
 unsafe fn window_tree_get_key(
     modedata: NonNull<c_void>,
     itemdata: NonNull<c_void>,
@@ -1003,6 +1073,7 @@ unsafe fn window_tree_init(
             Some(window_tree_menu),
             None,
             Some(window_tree_get_key),
+            Some(window_tree_swap),
             data.cast(),
             WINDOW_TREE_MENU_ITEMS.as_slice(),
             &WINDOW_TREE_ORDER_SEQ,

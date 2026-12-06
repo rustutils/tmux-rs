@@ -464,7 +464,6 @@ fn swap_like_3_8(order: &str, keys: &[&str]) -> View {
 }
 
 #[test]
-#[ignore = "3.8's swap keys in the tree mode, ENG-141"]
 fn swap_keys_move_a_window_like_3_8() {
     let v = swap_like_3_8("index", &["S-Down"]);
     assert_ne!(v.answer, "0main,1b,2c, 0", "{v:?}");
@@ -476,9 +475,43 @@ fn swap_keys_move_a_window_like_3_8() {
 }
 
 #[test]
-#[ignore = "3.8's swap keys in the tree mode, ENG-141"]
 fn swap_keys_refused_when_the_order_would_move_like_3_8() {
     swap_like_3_8("name", &["S-Down"]);
     swap_like_3_8("name", &["K"]);
     swap_like_3_8("creation", &["J"]);
+}
+
+/// Swaps in the full tree, where a window's panes are lines between
+/// windows. Every window has two panes (3.8 shows the pane of a window
+/// with one, this build does not, ENG-401), so End and Up reach the same
+/// line on both: End then Up twice is window c, five times window b.
+#[test]
+fn swap_keys_over_panes_like_3_8() {
+    let setup: &[&[&str]] = &[
+        &["new-window", "-d", "-n", "b", "sleep 1000"],
+        &["new-window", "-d", "-n", "c", "sleep 1000"],
+        &["split-window", "-d", "-t", "0:0", "sleep 1000"],
+        &["split-window", "-d", "-t", "0:1", "sleep 1000"],
+        &["split-window", "-d", "-t", "0:2", "sleep 1000"],
+    ];
+    let to_c: &[&str] = &["End", "Up", "Up"];
+    let to_b: &[&str] = &["End", "Up", "Up", "Up", "Up", "Up"];
+    for (to, key) in [(to_c, "K"), (to_c, "J"), (to_b, "K"), (to_b, "J")] {
+        let steps = vec![
+            Resize(120, 90),
+            Run(&["choose-tree", "-t", "0:0.0", "-F", TREE_FORMAT]),
+            Pause(200),
+            Keys(&["M-+"]),
+            Keys(to),
+            Keys(vec![key].leak()),
+            Pause(300),
+        ];
+        let v = order_like_3_8(Case {
+            setup,
+            steps: steps.leak(),
+            ask: "#{W:#{window_index}#{window_name},} #{window_index}",
+            ..PLAIN
+        });
+        assert_eq!(v.items.len(), 10, "{v:?}");
+    }
 }

@@ -21,7 +21,7 @@
 use crate::sort::{
     BufferKey, ClientKey, KeyBindingKey, PaneKey, SessionKey, SortCriteria,
     WinlinkKey,
-    sort_by,
+    sort_by, would_window_tree_swap,
 };
 use crate::*;
 
@@ -142,6 +142,23 @@ unsafe fn winlink_key(wl: Winlink) -> Option<WinlinkKey> {
             activity: (*w).activity_time,
             size: u64::from((*w).sx) * u64::from((*w).sy),
         })
+    }
+}
+
+/// Whether the tree mode should refuse to swap the windows of two
+/// winlinks: when the criteria sort by something other than index and
+/// put them in an order, swapping their indexes would not move them in
+/// the tree (`sort_would_window_tree_swap`). A winlink whose window is
+/// gone refuses too.
+///
+/// # Safety
+/// The winlinks' windows must be valid or gone.
+pub unsafe fn sort_would_window_tree_swap(criteria: &SortCriteria, a: Winlink, b: Winlink) -> bool {
+    unsafe {
+        let (Some(ka), Some(kb)) = (winlink_key(a), winlink_key(b)) else {
+            return true;
+        };
+        would_window_tree_swap(criteria, &ka, &kb)
     }
 }
 

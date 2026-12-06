@@ -31,6 +31,9 @@
   `creation` and `activity` for clients, `creation`, `name` and `size` for
   buffers), the title shows the order by its name, and panes in the tree
   are sorted too.
+- `K`, `J`, `S-Up` and `S-Down` in `choose-tree` (tmux 3.8): the window
+  swaps places with the one above or below it in the same session. They do
+  nothing when the tree is sorted by something other than the index.
 
 ### Changes
 

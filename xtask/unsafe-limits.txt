@@ -66,7 +66,7 @@
 25 src/menu_/mod.rs
 2 src/message_log/mod.rs
 4 src/mode_ops.rs
-107 src/mode_tree.rs
+110 src/mode_tree.rs
 6 src/monitor/mod.rs
 9 src/names.rs
 4 src/options_/changes.rs
@@ -92,7 +92,7 @@
 57 src/server_fn.rs
 72 src/session_.rs
 10 src/session_ops.rs
-16 src/sort_get.rs
+18 src/sort_get.rs
 8 src/spawn.rs
 51 src/status.rs
 4 src/style_.rs
@@ -113,6 +113,6 @@
 75 src/window_customize.rs
 16 src/window_ops.rs
 30 src/window_panes/mod.rs
-64 src/window_tree.rs
+66 src/window_tree.rs
 23 src/xmalloc.rs
 51 utf8/src/lib.rs

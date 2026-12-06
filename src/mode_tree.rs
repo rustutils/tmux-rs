@@ -37,6 +37,10 @@ pub type mode_tree_menu_cb = Option<unsafe fn(_: NonNull<c_void>, _: *mut client
 pub type mode_tree_height_cb = Option<unsafe fn(_: *mut c_void, _: c_uint) -> c_uint>;
 pub type mode_tree_key_cb =
     Option<unsafe fn(_: NonNull<c_void>, _: NonNull<c_void>, _: c_uint) -> key_code>;
+/// Swaps the items of two lines (the current one first) and says
+/// whether it did. The mode tree then follows the item it moved.
+pub type mode_tree_swap_cb =
+    Option<unsafe fn(_: NonNull<c_void>, _: NonNull<c_void>, _: &SortCriteria) -> bool>;
 pub type mode_tree_each_cb =
     Option<unsafe fn(_: NonNull<c_void>, _: NonNull<c_void>, _: *mut client, _: key_code)>;
 
@@ -66,6 +70,7 @@ pub struct mode_tree_data {
     menucb: mode_tree_menu_cb,
     heightcb: mode_tree_height_cb,
     keycb: mode_tree_key_cb,
+    swapcb: mode_tree_swap_cb,
 
     /// Root-level tree items. Rebuilt on each `mode_tree_build` call.
     children: Vec<*mut mode_tree_item>,
@@ -324,6 +329,56 @@ unsafe fn mode_tree_clear_tagged(mtl: &Vec<*mut mode_tree_item>) {
     }
 }
 
+/// The line `current` swaps with, given every line's depth: the next
+/// line at the same depth under the same parent, `direction` lines at a
+/// time, up when it is below 0. Deeper lines in between (children of a
+/// line passed) are stepped over. None when the walk leaves the list or
+/// reaches a line nearer the root first.
+fn swap_partner(depths: &[u32], current: usize, direction: i32) -> Option<usize> {
+    let current_depth = *depths.get(current)?;
+    let step = direction.unsigned_abs() as usize;
+    let mut i = current;
+    loop {
+        i = if direction < 0 {
+            i.checked_sub(step)?
+        } else {
+            Some(i + step).filter(|&i| i < depths.len())?
+        };
+        if depths[i] <= current_depth {
+            return (depths[i] == current_depth).then_some(i);
+        }
+    }
+}
+
+/// Swaps the current line's item with the next one at the same depth
+/// under the same parent, up (`direction` below 0) or down, when the
+/// mode has a swap callback and it agrees (3.8's K, J, S-Up and S-Down).
+/// The current line moves with the item and the tree is built again.
+///
+/// # Safety
+/// `mtd` must be a live mode tree with its lines built.
+unsafe fn mode_tree_swap(mtd: *mut mode_tree_data, direction: i32) {
+    unsafe {
+        let Some(swapcb) = (*mtd).swapcb else {
+            return;
+        };
+        let lines = &(*mtd).line_list;
+        let current = (*mtd).current as usize;
+        let depths: Vec<u32> = lines.iter().map(|l| l.depth).collect();
+        let Some(swap_with) = swap_partner(&depths, current, direction) else {
+            return;
+        };
+
+        let crit = (*mtd).sort_crit.clone();
+        let cur = NonNull::new((*lines[current].item).itemdata).unwrap();
+        let other = NonNull::new((*lines[swap_with].item).itemdata).unwrap();
+        if swapcb(cur, other, &crit) {
+            (*mtd).current = swap_with as u32;
+            mode_tree_build(mtd);
+        }
+    }
+}
+
 pub unsafe fn mode_tree_up(mtd: *mut mode_tree_data, wrap: i32) {
     unsafe {
         // An empty list has nothing to move to (upstream 2e9c6c25).
@@ -489,6 +544,7 @@ pub unsafe fn mode_tree_start(
     menucb: mode_tree_menu_cb,
     heightcb: mode_tree_height_cb,
     keycb: mode_tree_key_cb,
+    swapcb: mode_tree_swap_cb,
     modedata: *mut c_void,
     menu: &'static [menu_item],
     order_seq: &'static [SortOrder],
@@ -508,6 +564,7 @@ pub unsafe fn mode_tree_start(
             menucb,
             heightcb,
             keycb,
+            swapcb,
             dead: 0,
             zoomed: 0,
             // An unknown -O was refused by the command, as 3.8's
@@ -1610,6 +1667,10 @@ pub unsafe fn mode_tree_key(
 
             pub const KEYC_UP: u64 = keyc::KEYC_UP as u64;
             pub const KEYC_DOWN: u64 = keyc::KEYC_DOWN as u64;
+            pub const KEYC_UP_SHIFT: u64 = keyc::KEYC_UP as u64 | KEYC_SHIFT;
+            pub const KEYC_DOWN_SHIFT: u64 = keyc::KEYC_DOWN as u64 | KEYC_SHIFT;
+            pub const K_UPPER: u64 = 'K' as u64;
+            pub const J_UPPER: u64 = 'J' as u64;
 
             pub const KEYC_WHEELUP_PANE: u64 = crate::key_codes::KEYC_WHEELUP_PANE;
             pub const KEYC_WHEELDOWN_PANE: u64 = crate::key_codes::KEYC_WHEELDOWN_PANE;
@@ -1633,6 +1694,9 @@ pub unsafe fn mode_tree_key(
             code::KEYC_DOWN | code::J | code::KEYC_WHEELDOWN_PANE | code::N_CTRL => {
                 mode_tree_down(mtd, 1);
             }
+
+            code::KEYC_UP_SHIFT | code::K_UPPER => mode_tree_swap(mtd, -1),
+            code::KEYC_DOWN_SHIFT | code::J_UPPER => mode_tree_swap(mtd, 1),
 
             code::KEYC_PPAGE | code::B_CTRL => {
                 for _ in 0..(*mtd).height {
@@ -1811,5 +1875,40 @@ pub unsafe fn mode_tree_run_command(
             drop(state);
         }
         free_(command);
+    }
+}
+
+#[cfg(test)]
+mod swap_tests {
+    use super::swap_partner;
+
+    /// Two sessions (depth 0), the first with three windows (depth 1),
+    /// its second window with two panes (depth 2).
+    const TREE: [u32; 8] = [0, 1, 1, 2, 2, 1, 0, 1];
+
+    #[test]
+    fn swaps_with_the_next_sibling() {
+        assert_eq!(swap_partner(&TREE, 1, 1), Some(2));
+        assert_eq!(swap_partner(&TREE, 2, -1), Some(1));
+        assert_eq!(swap_partner(&TREE, 3, 1), Some(4));
+        assert_eq!(swap_partner(&TREE, 0, 1), Some(6));
+        assert_eq!(swap_partner(&TREE, 6, -1), Some(0));
+    }
+
+    #[test]
+    fn steps_over_children() {
+        assert_eq!(swap_partner(&TREE, 2, 1), Some(5));
+        assert_eq!(swap_partner(&TREE, 5, -1), Some(2));
+    }
+
+    #[test]
+    fn stops_at_a_parent_or_the_end() {
+        assert_eq!(swap_partner(&TREE, 1, -1), None);
+        assert_eq!(swap_partner(&TREE, 5, 1), None);
+        assert_eq!(swap_partner(&TREE, 4, 1), None);
+        assert_eq!(swap_partner(&TREE, 7, 1), None);
+        assert_eq!(swap_partner(&TREE, 0, -1), None);
+        assert_eq!(swap_partner(&TREE, 9, 1), None);
+        assert_eq!(swap_partner(&[], 0, 1), None);
     }
 }
