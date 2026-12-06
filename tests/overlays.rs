@@ -1,4 +1,5 @@
-//! Menus, popups and display-panes, checked against tmux 3.8.
+//! Menus and popups, checked against tmux 3.8. The cases of
+//! display-panes (`tests/display_panes.rs`) run on this net too.
 //!
 //! Every case starts a server of 3.8 and one of this build with the same
 //! setup, attaches a client of the same binary from a pane of an outer

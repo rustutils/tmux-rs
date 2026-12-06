@@ -945,20 +945,19 @@ fn command_prompt_sender_killed() {
     assert!(got.contains(&"still waiting".to_string()), "{got:?}");
 }
 
-/// display-panes without -b, and the client that sent it is killed
-/// before a pane is chosen. 3.8 does not keep the sender waiting
-/// (display-panes is a mode there), and the choice runs.
+/// display-panes from a client that is gone before a pane is chosen.
+/// It is a pane mode in 3.8 and does not keep its sender waiting, and
+/// the choice runs from the attached client that typed it.
 #[test]
-#[ignore = "3.8's display-panes is a mode and does not wait, ENG-173"]
 fn display_panes_sender_killed() {
     let got = like_3_8(|s| {
         s.run(&["set", "-g", "display-panes-time", "5000"]);
-        let (mut c, name) = s.attach("main");
+        let (mut c, _name) = s.attach("main");
         let p = s.spawn(
             &[
                 "display-panes",
                 "-t",
-                &name,
+                "main",
                 "set -g @chosen '%%'",
                 ";",
                 "set",

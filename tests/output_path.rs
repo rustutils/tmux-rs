@@ -1207,7 +1207,7 @@ fn byte_cases() -> Vec<ByteCase> {
     )
     .as_bytes()
     .to_vec();
-    let panes = || vec![vec!["display-panes", "-b", "-d", "0", "-t", "{client}"]];
+    let panes = || vec![vec!["display-panes", "-d", "0"]];
     let clipboard = b"copy\x1b]52;c;aGVsbG8gd29ybGQ=\x07done".to_vec();
     let raw = b"raw\x1bPtmux;\x1b\x1b[31m\x1b\\red\x1b[0m".to_vec();
     let menu = vec![vec![

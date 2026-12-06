@@ -33,7 +33,7 @@
 91 src/arguments.rs
 21 src/cfg_.rs
 34 src/client_.rs
-10 src/cmd_/cmd_display_panes.rs
+2 src/cmd_/cmd_display_panes.rs
 60 src/cmd_/cmd_find.rs
 79 src/cmd_/cmd_queue.rs
 63 src/cmd_/mod.rs
@@ -85,7 +85,7 @@
 12 src/prompt_history/mod.rs
 21 src/resize.rs
 63 src/screen_.rs
-46 src/screen_redraw.rs
+44 src/screen_redraw.rs
 90 src/screen_write.rs
 38 src/server.rs
 15 src/server_acl/mod.rs
@@ -105,7 +105,7 @@
 5 src/utempter.rs
 11 src/utf8.rs
 2 src/wait_channel/mod.rs
-215 src/window_.rs
+217 src/window_.rs
 12 src/window_border.rs
 34 src/window_buffer.rs
 26 src/window_client.rs
@@ -113,6 +113,7 @@
 392 src/window_copy.rs
 75 src/window_customize.rs
 16 src/window_ops.rs
+30 src/window_panes/mod.rs
 64 src/window_tree.rs
 23 src/xmalloc.rs
 51 utf8/src/lib.rs

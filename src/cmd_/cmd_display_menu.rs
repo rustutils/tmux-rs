@@ -243,7 +243,7 @@ enum PopupError {
 /// waits until it closes, then gives a client that is not attached the
 /// program's status. On a client with a popup open it changes that
 /// popup instead (3.8), with -C it closes the client's overlay. A
-/// control client gets none, a client with display-panes open neither.
+/// control client gets none.
 fn cmd_display_popup_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let args = ctx.args();
     let Some(tc) = ctx.target_client() else {
@@ -257,11 +257,7 @@ fn cmd_display_popup_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     if tc.control {
         return Ok(CmdFlow::Done);
     }
-    let overlay = ctx.host().client_overlay(tc.id);
-    let modify = overlay == OverlayState::Popup;
-    if !modify && overlay != OverlayState::None {
-        return Ok(CmdFlow::Done);
-    }
+    let modify = ctx.host().client_overlay(tc.id) == OverlayState::Popup;
 
     // What only a new popup needs: its place and size, its program.
     let mut new = None;
@@ -594,13 +590,11 @@ mod popup_tests {
     #[test]
     fn what_opens_nothing() {
         // -C closes whatever is open.
-        let r = run(&[('C', None)], &[], OverlayState::Other, false);
+        let r = run(&[('C', None)], &[], OverlayState::Popup, false);
         assert!(matches!(&r.effects[..], [CmdEffect::Overlay(OverlayOp::Clear(ClientId(2)))]));
-        // A control client, display-panes open.
-        for (overlay, control) in [(OverlayState::None, true), (OverlayState::Other, false)] {
-            let r = run(&[], &["x"], overlay, control);
-            assert_eq!((r.result, r.popup, r.effects.len()), (Ok(()), None, 0));
-        }
+        // A control client.
+        let r = run(&[], &["x"], OverlayState::None, true);
+        assert_eq!((r.result, r.popup, r.effects.len()), (Ok(()), None, 0));
     }
 
     #[test]

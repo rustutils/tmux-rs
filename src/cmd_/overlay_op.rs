@@ -55,8 +55,6 @@ pub enum OverlayOp {
 pub enum OverlayState {
     None,
     Popup,
-    /// Something else: display-panes.
-    Other,
 }
 
 /// The change display-popup makes to an open popup.

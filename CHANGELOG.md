@@ -17,6 +17,14 @@
 - `capture-pane -M` (tmux 3.8): the screen the pane's copy mode shows.
 - `-k` of `copy-mode`, `choose-tree`, `choose-client`, `choose-buffer` and
   `customize-mode` (tmux 3.8): the pane is killed when the mode exits.
+- `display-panes` is a pane mode, as in tmux 3.8: it zooms the target pane
+  and shows a map of the window in it, with every pane's contents, number
+  and size. It takes a pane as `-t`, and `-s` for another window, `-Z` to
+  leave the zoom alone and `-k` to kill the pane when the mode exits.
+  `-b` is gone, the command never waits.
+- The options `display-panes-format` and `display-panes-border-style`, and
+  the formats `pane_unzoomed_width` and `pane_unzoomed_height` (tmux 3.8).
+  The `display-panes` options are window options.
 
 ### Changes
 

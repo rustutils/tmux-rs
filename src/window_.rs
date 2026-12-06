@@ -1772,6 +1772,23 @@ pub unsafe fn window_pane_set_mode(
     fs: *mut cmd_find_state,
     args: *mut args,
 ) -> i32 {
+    unsafe { window_pane_set_mode_with(wp, swp, mode, fs, args, None) }
+}
+
+/// Starts `mode` in pane `wp` (`window_pane_set_mode`), with `start` for
+/// the mode's init to take: what the command worked out for it. Returns
+/// 0 when the mode started, 1 when it was on already or did not start.
+///
+/// # Safety
+/// `wp` must be a valid pane, `swp`, `fs` and `args` valid or null.
+pub unsafe fn window_pane_set_mode_with(
+    wp: *mut window_pane,
+    swp: *mut window_pane,
+    mode: *const window_mode,
+    fs: *mut cmd_find_state,
+    args: *mut args,
+    start: Option<Box<dyn std::any::Any>>,
+) -> i32 {
     unsafe {
         if !(*wp).modes.is_empty() && (*(&(*wp).modes)[0]).mode == mode {
             return 1;
@@ -1808,9 +1825,16 @@ pub unsafe fn window_pane_set_mode(
                 screen: null_mut(),
                 prefix: 1,
                 kill: false,
+                start,
             }));
             (*wp).modes.insert(0, wme);
             (*wme).screen = ((*(*wme).mode).init)(NonNull::new_unchecked(wme), fs, args);
+            if (*wme).screen.is_null() {
+                // The mode did not start (3.8): nothing was set up to free.
+                (*wp).modes.retain(|&m| m != wme);
+                drop(Box::from_raw(wme));
+                return 1;
+            }
         }
 
         (*wme).kill = !args.is_null() && args_has(args, 'k');

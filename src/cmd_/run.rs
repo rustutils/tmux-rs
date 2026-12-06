@@ -648,7 +648,6 @@ impl CmdHost for ItemHost {
             match client_from_id(client).and_then(|c| (*c).overlay.as_ref()) {
                 None => OverlayState::None,
                 Some(ClientOverlay::Popup(_)) => OverlayState::Popup,
-                Some(_) => OverlayState::Other,
             }
         }
     }

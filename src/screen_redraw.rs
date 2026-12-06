@@ -78,30 +78,6 @@ pub struct RedrawView {
     pub status_lines: u32,
 }
 
-/// The view of client `c` as the drawing of 3.5a had it, for
-/// display-panes, which 3.8 replaced by a mode: the visible part of the
-/// window, and the status line counted as one line while a message or
-/// prompt shows.
-pub unsafe fn redraw_view(c: *mut client) -> RedrawView {
-    unsafe {
-        let (mut ox, mut oy, mut sx, mut sy) = (0, 0, 0, 0);
-        tty_window_offset(&raw mut (*c).tty, &raw mut ox, &raw mut oy, &raw mut sx, &raw mut sy);
-        let mut lines = status_line_size(c);
-        if (*c).status.message().is_some() || (*c).prompt.is_some() {
-            lines = lines.max(1);
-        }
-        let oo = (*client_get_session(c)).options;
-        RedrawView {
-            ox,
-            oy,
-            sx,
-            sy,
-            status_top: lines != 0 && options_get_number_(oo, "status-position") == 0,
-            status_lines: lines,
-        }
-    }
-}
-
 /// A client's redraw scene with what it was built for.
 pub struct ClientScene {
     /// The spans.

@@ -153,6 +153,7 @@ mod key_codes;
     mod window_copy;
     mod window_customize;
     mod window_ops;
+    mod window_panes;
     mod window_tree;
     mod window_visible;
     mod xmalloc;
@@ -1118,6 +1119,10 @@ struct window_mode_entry {
     prefix: u32,
     /// -k: the pane is killed when the mode exits (3.8).
     kill: bool,
+    /// What the command worked out for the mode's start, taken by its
+    /// init (panes-mode's PanesStart): 3.8's inits read the queue item,
+    /// which a mode here never sees.
+    start: Option<Box<dyn std::any::Any>>,
 }
 
 /// Offsets into pane buffer.

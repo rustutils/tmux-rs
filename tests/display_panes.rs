@@ -64,14 +64,12 @@ const SHOW: Step<'static> = Run(&["display-panes", "-d", "0", "-t", "main"]);
 // What the mode draws.
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn the_map_of_three_panes_like_3_8() {
     let o = three_like_3_8(&[], &[SHOW, Pause(300)]);
     assert!(o.answer.starts_with("0 panes-mode 1 3"), "{}", o.answer);
 }
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn two_panes_side_by_side_like_3_8() {
     let o = like_3_8(case(
         &[&[
@@ -87,7 +85,6 @@ fn two_panes_side_by_side_like_3_8() {
 }
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn twelve_panes_with_letters_like_3_8() {
     let mut setup: Vec<&[&str]> = Vec::new();
     for _ in 0..11 {
@@ -99,7 +96,6 @@ fn twelve_panes_with_letters_like_3_8() {
 }
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn a_pane_status_line_like_3_8() {
     three_like_3_8(
         &[&["set", "-g", "pane-border-status", "top"]],
@@ -108,7 +104,6 @@ fn a_pane_status_line_like_3_8() {
 }
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn a_pane_status_line_at_the_bottom_like_3_8() {
     three_like_3_8(
         &[&["set", "-g", "pane-border-status", "bottom"]],
@@ -117,7 +112,6 @@ fn a_pane_status_line_at_the_bottom_like_3_8() {
 }
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn without_zoom_the_map_is_scaled_into_the_pane_like_3_8() {
     let o = three_like_3_8(
         &[],
@@ -130,7 +124,6 @@ fn without_zoom_the_map_is_scaled_into_the_pane_like_3_8() {
 }
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn a_zoomed_window_stays_zoomed_like_3_8() {
     let o = three_like_3_8(
         &[&["resize-pane", "-Z", "-t", "main.0"]],
@@ -140,7 +133,6 @@ fn a_zoomed_window_stays_zoomed_like_3_8() {
 }
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn the_format_and_border_style_like_3_8() {
     three_like_3_8(
         &[
@@ -162,7 +154,6 @@ fn the_format_and_border_style_like_3_8() {
 }
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn an_empty_format_like_3_8() {
     three_like_3_8(
         &[&["set", "-g", "display-panes-format", ""]],
@@ -171,7 +162,6 @@ fn an_empty_format_like_3_8() {
 }
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn another_window_with_s_like_3_8() {
     let o = three_like_3_8(
         &[
@@ -200,7 +190,6 @@ fn another_window_with_s_like_3_8() {
 }
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn a_resize_draws_the_map_again_like_3_8() {
     three_like_3_8(
         &[],
@@ -216,14 +205,12 @@ fn a_resize_draws_the_map_again_like_3_8() {
 // Keys and clicks.
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn a_number_selects_its_pane_like_3_8() {
     let o = three_like_3_8(&[], &[SHOW, Pause(300), Keys(&["2"]), Pause(300)]);
     assert!(o.answer.starts_with("2  0 3"), "{}", o.answer);
 }
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn a_letter_selects_pane_ten_like_3_8() {
     let mut setup: Vec<&[&str]> = Vec::new();
     for _ in 0..11 {
@@ -236,14 +223,12 @@ fn a_letter_selects_pane_ten_like_3_8() {
 }
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn a_number_without_a_pane_leaves_like_3_8() {
     let o = three_like_3_8(&[], &[SHOW, Pause(300), Keys(&["7"]), Pause(300)]);
     assert!(o.answer.starts_with("0  0 3"), "{}", o.answer);
 }
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn escape_and_q_leave_like_3_8() {
     let o = three_like_3_8(&[], &[SHOW, Pause(300), Keys(&["Escape"]), Pause(700)]);
     assert!(o.answer.starts_with("0  0 3"), "{}", o.answer);
@@ -252,14 +237,12 @@ fn escape_and_q_leave_like_3_8() {
 }
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn another_key_leaves_like_3_8() {
     let o = three_like_3_8(&[], &[SHOW, Pause(300), Keys(&["x"]), Pause(300)]);
     assert!(o.answer.starts_with("0  0 3"), "{}", o.answer);
 }
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn n_ignores_keys_like_3_8() {
     let o = three_like_3_8(
         &[],
@@ -284,7 +267,6 @@ fn n_ignores_keys_like_3_8() {
 }
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn a_click_selects_the_pane_under_it_like_3_8() {
     // Column 30, row 10 (one based) is in pane 2, bottom right.
     let o = three_like_3_8(
@@ -300,7 +282,6 @@ fn a_click_selects_the_pane_under_it_like_3_8() {
 }
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn a_template_runs_for_the_chosen_pane_like_3_8() {
     let o = three_like_3_8(
         &[],
@@ -315,7 +296,6 @@ fn a_template_runs_for_the_chosen_pane_like_3_8() {
 }
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn k_kills_the_pane_when_the_mode_ends_like_3_8() {
     let o = three_like_3_8(
         &[],
@@ -332,7 +312,6 @@ fn k_kills_the_pane_when_the_mode_ends_like_3_8() {
 // The timer and other modes.
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn the_mode_ends_after_its_time_like_3_8() {
     let o = three_like_3_8(
         &[],
@@ -345,7 +324,6 @@ fn the_mode_ends_after_its_time_like_3_8() {
 }
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn display_panes_time_like_3_8() {
     let o = three_like_3_8(
         &[&["set", "-g", "display-panes-time", "300"]],
@@ -355,12 +333,12 @@ fn display_panes_time_like_3_8() {
 }
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn another_mode_replaces_it_like_3_8() {
     // NO_STACK: copy mode takes its place (and the panes mode's end
     // unzooms the window), and leaving copy mode leaves no mode behind.
+    // mode-style is set, its default is a theme colour in 3.8.
     let o = three_like_3_8(
-        &[],
+        &[&["set", "-gw", "mode-style", "fg=black,bg=yellow"]],
         &[
             SHOW,
             Pause(300),
@@ -383,13 +361,11 @@ fn another_mode_replaces_it_like_3_8() {
 }
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn display_panes_over_copy_mode_like_3_8() {
     three_like_3_8(&[], &[Run(&["copy-mode", "-t", "main"]), SHOW, Pause(300)]);
 }
 
 #[test]
-#[ignore = "ENG-173: display-panes is not a mode yet"]
 fn errors_and_hooks_like_3_8() {
     let o = three_like_3_8(
         &[&["set-hook", "-g", "after-display-panes", "set -g @x hook"]],
