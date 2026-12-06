@@ -26,6 +26,9 @@ pub(crate) enum Step<'a> {
     /// A command on the inner server, `CLIENT` replaced by the client's
     /// name. The step waits for it to finish.
     Run(&'a [&'a str]),
+    /// A command like Run that may fail: its exit status and error are
+    /// part of the outcome.
+    Try(&'a [&'a str]),
     /// A command that may wait while its menu or popup is open (as
     /// display-menu and display-popup do). It runs on, and is killed at
     /// the end.
@@ -43,7 +46,7 @@ pub(crate) enum Step<'a> {
     Second,
 }
 
-pub(crate) use Step::{Keys, Open, Pause, Resize, Run, Second, Type};
+pub(crate) use Step::{Keys, Open, Pause, Resize, Run, Second, Try, Type};
 
 /// A setup, the steps on an attached client, and what to ask at the end.
 #[derive(Clone, Copy)]
@@ -77,6 +80,11 @@ pub(crate) struct Outcome {
     cursor: String,
     pub(crate) answer: String,
     finished: Vec<bool>,
+    /// The exit status of each command started with Open that finished
+    /// (with `finished` set), None for one still running.
+    pub(crate) exits: Vec<Option<i32>>,
+    /// The exit status and error of each Try step.
+    pub(crate) tried: Vec<String>,
 }
 
 /// Styles of our own for everything that is drawn.
@@ -161,6 +169,7 @@ pub(crate) fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
 
     let mut opened: Vec<Child> = Vec::new();
     let mut second = false;
+    let mut tried = Vec::new();
     for step in case.steps {
         match *step {
             Run(args) => {
@@ -169,6 +178,14 @@ pub(crate) fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
                     .args(with_client(args, &client))
                     .run()
                     .assert_success();
+            }
+            Try(args) => {
+                let r = inner.cmd().args(with_client(args, &client)).run();
+                tried.push(format!(
+                    "{} {:?}",
+                    r.output.status.code().unwrap_or(-1),
+                    r.stderr_str().trim_end()
+                ));
             }
             Open(args) => {
                 let child = Command::new(bin)
@@ -266,10 +283,12 @@ pub(crate) fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
             .run()
             .stdout_trimmed()
     };
-    let finished = opened
+    let status: Vec<Option<std::process::ExitStatus>> = opened
         .iter_mut()
-        .map(|child| child.try_wait().ok().flatten().is_some())
+        .map(|child| child.try_wait().ok().flatten())
         .collect();
+    let finished = status.iter().map(Option::is_some).collect();
+    let exits = status.iter().map(|s| s.and_then(|s| s.code())).collect();
     for mut child in opened {
         let _ = child.kill();
         let _ = child.wait();
@@ -282,6 +301,8 @@ pub(crate) fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
         cursor,
         answer,
         finished: if case.finished { finished } else { Vec::new() },
+        exits: if case.finished { exits } else { Vec::new() },
+        tried,
     }
 }
 
@@ -296,7 +317,7 @@ pub(crate) fn like_3_8(case: Case<'_>) -> Outcome {
             .zip(&got.screen)
             .position(|(a, b)| a != b);
         panic!(
-            "differs{}\n3.8:\n{}\ncursor {} answer {:?} finished {:?}\nthis:\n{}\ncursor {} answer {:?} finished {:?}",
+            "differs{}\n3.8:\n{}\ncursor {} answer {:?} finished {:?} exits {:?} tried {:?}\nthis:\n{}\ncursor {} answer {:?} finished {:?} exits {:?} tried {:?}",
             row.map_or(String::new(), |r| format!(" in row {r}")),
             want.screen
                 .join("\n")
@@ -306,6 +327,8 @@ pub(crate) fn like_3_8(case: Case<'_>) -> Outcome {
             want.cursor,
             want.answer,
             want.finished,
+            want.exits,
+            want.tried,
             got.screen
                 .join("\n")
                 .escape_debug()
@@ -314,6 +337,8 @@ pub(crate) fn like_3_8(case: Case<'_>) -> Outcome {
             got.cursor,
             got.answer,
             got.finished,
+            got.exits,
+            got.tried,
         );
     }
     want
@@ -1112,11 +1137,17 @@ fn a_popup_that_closes_when_its_program_exits_like_3_8() {
             "5",
             &command,
         ];
-        like_3_8(Case {
+        let o = like_3_8(Case {
             steps: &[Open(&popup), Pause(600)],
             finished: true,
             ..PLAIN
         });
+        // The command waits for the popup and exits with its status.
+        let want = match (flag, code) {
+            ("-EE", "1") => None,
+            (_, code) => Some(code.parse().unwrap()),
+        };
+        assert_eq!(o.exits, [want], "{flag} {code}");
     }
 }
 
@@ -1478,3 +1509,307 @@ fn a_pane_under_a_popup_like_3_8() {
 
 // display-panes is a mode in 3.8 (window-panes.c), not an overlay,
 // so it cannot be compared here. The byte cases cover ours.
+
+// display-menu and display-popup as commands (run 51): placement in
+// every form, errors, formats in the arguments, hooks.
+
+/// Two panes side by side and a status line at the bottom, drawn the
+/// same on both servers.
+const SPLIT_WITH_STATUS: &[&[&str]] = &[
+    &[
+        "split-window",
+        "-h",
+        "-t",
+        "main",
+        "printf 'right'; exec sleep 1000",
+    ],
+    &["set", "-g", "status", "on"],
+    &["set", "-g", "status-style", "fg=black,bg=green"],
+    &["set", "-g", "status-left", "[s]"],
+    &["set", "-g", "status-right", ""],
+];
+
+/// The -x and -y forms of display-popup and display-menu, letters,
+/// numbers and the popup_* formats, on a pane with a neighbour.
+const PLACES: &[(&str, &str)] = &[
+    ("C", "C"),
+    ("R", "P"),
+    ("P", "S"),
+    ("W", "W"),
+    ("M", "M"),
+    ("0", "0"),
+    ("15", "3"),
+    ("#{popup_pane_right}", "#{popup_pane_top}"),
+    ("#{popup_pane_left}", "#{popup_pane_bottom}"),
+    ("#{popup_centre_x}", "#{popup_centre_y}"),
+    ("#{popup_window_status_line_x}", "#{popup_status_line_y}"),
+    ("#{e|-:#{popup_width},3}", "#{popup_window_status_line_y}"),
+    ("#{popup_mouse_x}", "#{popup_mouse_y}"),
+    ("#{popup_last_x}", "#{popup_last_y}"),
+    ("99", "99"),
+    ("-5", "-5"),
+];
+
+fn popup_at(target: &str, places: &[(&str, &str)]) {
+    for &(x, y) in places {
+        let popup = [
+            "display-popup",
+            "-c",
+            "CLIENT",
+            "-t",
+            target,
+            "-x",
+            x,
+            "-y",
+            y,
+            "-w",
+            "12",
+            "-h",
+            "4",
+            "printf in; exec sleep 1000",
+        ];
+        like_3_8(Case {
+            setup: SPLIT_WITH_STATUS,
+            steps: &[Open(&popup)],
+            ..PLAIN
+        });
+    }
+}
+
+fn menu_at(target: &str, places: &[(&str, &str)]) {
+    for &(x, y) in places {
+        let menu = [
+            "display-menu",
+            "-c",
+            "CLIENT",
+            "-t",
+            target,
+            "-x",
+            x,
+            "-y",
+            y,
+            "one",
+            "a",
+            "set -g @chosen one",
+            "two",
+            "b",
+            "set -g @chosen two",
+        ];
+        like_3_8(Case {
+            setup: SPLIT_WITH_STATUS,
+            steps: &[Run(&menu)],
+            ..PLAIN
+        });
+    }
+}
+
+#[test]
+fn places_of_a_popup_like_3_8() {
+    popup_at("main.0", &PLACES[..8]);
+}
+
+#[test]
+fn more_places_of_a_popup_like_3_8() {
+    popup_at("main.1", &PLACES[8..]);
+}
+
+#[test]
+fn places_of_a_menu_like_3_8() {
+    menu_at("main.1", &PLACES[..8]);
+}
+
+#[test]
+fn more_places_of_a_menu_like_3_8() {
+    menu_at("main.0", &PLACES[8..]);
+}
+
+/// The errors of both commands, and what fails quietly: a menu of
+/// separators only, a bad -b of a menu that does not open.
+#[test]
+fn errors_of_display_menu_and_display_popup_like_3_8() {
+    let o = like_3_8(Case {
+        steps: &[
+            Try(&[
+                "display-menu",
+                "-c",
+                "CLIENT",
+                "-C",
+                "x",
+                "one",
+                "a",
+                "set -g @x 1",
+            ]),
+            Try(&[
+                "display-menu",
+                "-c",
+                "CLIENT",
+                "-C",
+                "99999999999",
+                "one",
+                "a",
+                "set -g @x 1",
+            ]),
+            Try(&["display-menu", "-c", "CLIENT", "one", "a"]),
+            Try(&["display-menu", "-c", "CLIENT", "one"]),
+            Try(&[
+                "display-menu",
+                "-c",
+                "CLIENT",
+                "-b",
+                "bogus",
+                "one",
+                "a",
+                "set -g @x 1",
+            ]),
+            Try(&["display-menu", "-c", "CLIENT", "-b", "bogus", ""]),
+            Try(&[
+                "display-menu",
+                "-c",
+                "CLIENT",
+                "-t",
+                "%99",
+                "one",
+                "a",
+                "set -g @x 1",
+            ]),
+            Try(&[
+                "display-menu",
+                "-c",
+                "nosuchclient",
+                "one",
+                "a",
+                "set -g @x 1",
+            ]),
+            Try(&["display-popup", "-c", "CLIENT", "-w", "0", "printf x"]),
+            Try(&["display-popup", "-c", "CLIENT", "-w", "abc", "printf x"]),
+            Try(&["display-popup", "-c", "CLIENT", "-w", "41", "printf x"]),
+            Try(&["display-popup", "-c", "CLIENT", "-h", "0", "printf x"]),
+            Try(&["display-popup", "-c", "CLIENT", "-h", "200%", "printf x"]),
+            Try(&["display-popup", "-c", "CLIENT", "-b", "bogus", "printf x"]),
+            Try(&["display-popup", "-c", "CLIENT", "-C"]),
+            Try(&["display-popup", "-c", "nosuchclient", "printf x"]),
+        ],
+        ..PLAIN
+    });
+    assert!(
+        o.tried[0].starts_with("1 \"starting choice"),
+        "{:?}",
+        o.tried
+    );
+}
+
+/// A menu whose -C is "-" opens without a choice, and one whose -C is
+/// past its items.
+#[test]
+fn starting_choices_out_of_range_like_3_8() {
+    for choice in ["-", "5"] {
+        like_3_8(Case {
+            steps: &[Run(&[
+                "display-menu",
+                "-c",
+                "CLIENT",
+                "-C",
+                choice,
+                "-x",
+                "3",
+                "-y",
+                "8",
+                "one",
+                "a",
+                "set -g @x 1",
+                "two",
+                "b",
+                "set -g @x 2",
+            ])],
+            ..PLAIN
+        });
+    }
+}
+
+/// -d and -e of a popup, and -T and -d expanded as formats.
+#[test]
+fn popup_directory_environment_and_title_like_3_8() {
+    let o = like_3_8(Case {
+        steps: &[Open(&[
+            "display-popup",
+            "-c",
+            "CLIENT",
+            "-d",
+            "#{?#{==:#{window_name},main},/tmp,/x}",
+            "-e",
+            "X=one",
+            "-e",
+            "Y=two",
+            "-T",
+            "#{session_name}:#{window_index}",
+            "-w",
+            "30",
+            "-h",
+            "5",
+            "printf '%s %s %s' \"$PWD\" \"$X\" \"$Y\"; exec sleep 1000",
+        ])],
+        ..PLAIN
+    });
+    assert!(
+        o.screen.iter().any(|l| l.contains("/tmp one two")),
+        "{:?}",
+        o.screen
+    );
+}
+
+/// Without a command a popup runs default-command, and a popup changed
+/// by a second display-popup with -N does not change, -N opens none.
+#[test]
+fn popup_default_command_and_n_like_3_8() {
+    like_3_8(Case {
+        setup: &[&[
+            "set",
+            "-g",
+            "default-command",
+            "printf dflt; exec sleep 1000",
+        ]],
+        steps: &[
+            Open(&["display-popup", "-c", "CLIENT", "-w", "20", "-h", "5"]),
+            Open(&[
+                "display-popup",
+                "-N",
+                "-T",
+                "new",
+                "-c",
+                "CLIENT",
+                "printf second",
+            ]),
+        ],
+        ..PLAIN
+    });
+}
+
+/// A failed display-menu, and the exit status of the command that
+/// opened a popup with -E (3.8 has no after hooks for either command).
+#[test]
+fn exit_status_of_menus_and_popups_like_3_8() {
+    let o = like_3_8(Case {
+        steps: &[
+            Try(&["display-menu", "-c", "CLIENT", "one", "a", "set -g @x 1"]),
+            Keys(&["Escape"]),
+            Pause(700),
+            Try(&["display-menu", "-c", "CLIENT", "one", "a"]),
+            Open(&[
+                "display-popup",
+                "-E",
+                "-c",
+                "CLIENT",
+                "-w",
+                "20",
+                "-h",
+                "5",
+                "exit 3",
+            ]),
+            Pause(500),
+        ],
+        finished: true,
+        ..PLAIN
+    });
+    assert_eq!(o.exits, [Some(3)]);
+    assert_eq!(o.tried[0], "0 \"\"");
+}
