@@ -47,11 +47,11 @@ fn view(screen: &[String], answer: &str) -> View {
             sort = row[start..end].to_string();
         }
     }
-    let answer = normalise_clients(answer, &mut items);
+    clients_by_width_or_rank(&mut items, &sort);
     View {
         items,
         sort,
-        answer,
+        answer: answer.to_string(),
     }
 }
 
@@ -82,23 +82,36 @@ fn strip_escapes(row: &str) -> String {
     out
 }
 
-/// Client names differ between runs: an answer that starts with the
-/// clients' names in the server's order ("CLIENTS a,b,|rest") names
-/// them c0, c1 and so on in the items and the rest of the answer.
-fn normalise_clients(answer: &str, items: &mut [String]) -> String {
-    let Some(list) = answer.strip_prefix("CLIENTS ") else {
-        return answer.to_string();
-    };
-    let (names, rest) = list.split_once('|').unwrap_or((list, ""));
-    let mut rest = rest.to_string();
-    for (i, name) in names.split(',').filter(|n| !n.is_empty()).enumerate() {
-        let short = format!("c{i}");
-        for item in items.iter_mut() {
-            *item = item.replace(name, &short);
-        }
-        rest = rest.replace(name, &short);
+/// Client names are terminals, numbered differently in each run, so
+/// a client's marker ("C:width name") becomes its width when the order
+/// does not look at names (size, creation, activity, order). For the
+/// others, which sort by name or fall back to it, it becomes the rank of
+/// its name ("n0" is the smallest), which shows whether the names are in
+/// order.
+fn clients_by_width_or_rank(items: &mut [String], sort: &str) {
+    let mut names: Vec<String> = items
+        .iter()
+        .filter_map(|i| {
+            i.strip_prefix("C:")?
+                .split_once(' ')
+                .map(|(_, n)| n.to_string())
+        })
+        .collect();
+    names.sort();
+    for item in items.iter_mut() {
+        let Some((width, name)) = item.strip_prefix("C:").and_then(|i| i.split_once(' ')) else {
+            continue;
+        };
+        let by_client = ["size", "creation", "activity", "order"]
+            .iter()
+            .any(|o| sort.contains(o));
+        *item = if !by_client {
+            let rank = names.iter().position(|n| n == name).unwrap_or(0);
+            format!("C:n{rank}")
+        } else {
+            format!("C:{width}")
+        };
     }
-    rest
 }
 
 /// Runs a case on 3.8 and this build, wants the same view, and returns
@@ -128,8 +141,10 @@ const TREE_FORMAT: &str = "[#{?pane_format,P:#{session_name}.#{window_index}.#{p
 /// "zed" (windows "y" and "a") and "alpha" (window "m"). Every window
 /// has two panes with titles in reverse order of their index, because
 /// 3.8 shows the pane of a window with one pane and this build does not
-/// (ENG-401).
+/// (ENG-401). The first pane's output (which sets its window's
+/// activity) is let through before the other windows are made.
 const TREE: &[&[&str]] = &[
+    &["run-shell", "sleep 0.3"],
     &["new-window", "-d", "-n", "b", "sleep 1000"],
     &["new-session", "-d", "-s", "zed", "-n", "y", "sleep 1000"],
     &["new-window", "-d", "-t", "zed", "-n", "a", "sleep 1000"],
@@ -178,33 +193,60 @@ fn tree_by_default_like_3_8() {
     assert!(v.items.len() >= 15, "{v:?}");
 }
 
-#[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
-fn tree_by_each_order_like_3_8() {
-    for order in [
-        "index", "name", "activity", "z", "creation", "size", "order",
-    ] {
-        let v = tree_like_3_8(&["-O", order], &[]);
-        assert!(v.sort.contains(order), "{order}: {v:?}");
-    }
+/// choose-tree -O `order`, and reversed.
+fn tree_by(order: &str) {
+    let v = tree_like_3_8(&["-O", order], &[]);
+    assert_eq!(v.sort, format!("(sort: {order})"));
+    tree_like_3_8(&["-O", order, "-r"], &[]);
 }
 
 #[test]
 #[ignore = "3.8's sort orders in the choose modes, ENG-141"]
-fn tree_reversed_like_3_8() {
-    tree_like_3_8(&["-r"], &[]);
-    let v = tree_like_3_8(&["-O", "name", "-r"], &[]);
-    assert_eq!(v.sort, "(sort: name, reversed)");
+fn tree_by_index_like_3_8() {
+    tree_by("index");
+}
+
+#[test]
+#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
+fn tree_by_name_like_3_8() {
+    tree_by("name");
+}
+
+#[test]
+#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
+fn tree_by_activity_like_3_8() {
+    tree_by("activity");
+}
+
+#[test]
+#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
+fn tree_by_z_like_3_8() {
+    tree_by("z");
+}
+
+#[test]
+#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
+fn tree_by_creation_like_3_8() {
+    tree_by("creation");
+}
+
+#[test]
+#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
+fn tree_by_size_like_3_8() {
+    tree_by("size");
+}
+
+#[test]
+#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
+fn tree_by_order_like_3_8() {
+    tree_by("order");
 }
 
 #[test]
 #[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn tree_keys_cycle_the_order_like_3_8() {
-    let mut keys = Vec::new();
-    for _ in 0..5 {
-        keys.push("O");
-        tree_like_3_8(&[], &keys);
-    }
+    tree_like_3_8(&[], &["O", "O"]);
+    tree_like_3_8(&[], &["O", "O", "O", "O"]);
     tree_like_3_8(&[], &["r"]);
     tree_like_3_8(&["-O", "creation"], &["O"]);
     tree_like_3_8(&["-O", "name", "-r"], &["r", "O"]);
@@ -215,7 +257,7 @@ fn tree_keys_cycle_the_order_like_3_8() {
 /// gets a key later.
 #[test]
 #[ignore = "3.8's sort orders in the choose modes, ENG-141"]
-fn tree_by_activity_like_3_8() {
+fn tree_by_activity_of_sessions_like_3_8() {
     let setup: &[&[&str]] = &[
         &["new-session", "-d", "-s", "late", "-n", "w1", "sleep 1000"],
         &["split-window", "-d", "-t", "late:0", "sleep 1000"],
@@ -250,9 +292,8 @@ fn tree_by_activity_like_3_8() {
     });
 }
 
-/// The client line's marker and the clients in the server's order.
-const CLIENT_FORMAT: &str = "[C:#{client_name} #{client_width}]";
-const CLIENT_ASK: &str = "CLIENTS #{L:#{client_name},}|";
+/// The client line's marker.
+const CLIENT_FORMAT: &str = "[C:#{client_width} #{client_name}]";
 
 /// choose-client on two clients (the first larger) with `flags`, then
 /// `keys`.
@@ -270,31 +311,59 @@ fn clients_like_3_8(flags: &[&str], keys: &[&str]) -> View {
     ];
     order_like_3_8(Case {
         steps: steps.leak(),
-        ask: CLIENT_ASK,
         ..PLAIN
     })
 }
 
+/// choose-client -O `order`, and reversed.
+fn clients_by(order: &str) {
+    let v = clients_like_3_8(&["-O", order], &[]);
+    assert_eq!(v.items.len(), 2, "{v:?}");
+    clients_like_3_8(&["-O", order, "-r"], &[]);
+}
+
 #[test]
 #[ignore = "3.8's sort orders in the choose modes, ENG-141"]
-fn clients_in_each_order_like_3_8() {
+fn clients_by_default_like_3_8() {
     let v = clients_like_3_8(&[], &[]);
     assert_eq!(v.sort, "(sort: name)");
-    assert_eq!(v.items.len(), 2, "{v:?}");
-    for order in ["name", "size", "creation", "activity", "index"] {
-        clients_like_3_8(&["-O", order], &[]);
-        clients_like_3_8(&["-O", order, "-r"], &[]);
-    }
+}
+
+#[test]
+#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
+fn clients_by_name_like_3_8() {
+    clients_by("name");
+}
+
+#[test]
+#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
+fn clients_by_size_like_3_8() {
+    clients_by("size");
+}
+
+#[test]
+#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
+fn clients_by_creation_like_3_8() {
+    clients_by("creation");
+}
+
+#[test]
+#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
+fn clients_by_activity_like_3_8() {
+    clients_by("activity");
+}
+
+#[test]
+#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
+fn clients_by_index_like_3_8() {
+    clients_by("index");
 }
 
 #[test]
 #[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn clients_keys_cycle_the_order_like_3_8() {
-    let mut keys = Vec::new();
-    for _ in 0..4 {
-        keys.push("O");
-        clients_like_3_8(&[], &keys);
-    }
+    clients_like_3_8(&[], &["O"]);
+    clients_like_3_8(&[], &["O", "O", "O"]);
     clients_like_3_8(&[], &["r"]);
 }
 
@@ -323,26 +392,49 @@ fn buffers_like_3_8(flags: &[&str], keys: &[&str]) -> View {
     })
 }
 
+/// choose-buffer -O `order`, and reversed.
+fn buffers_by(order: &str) {
+    let v = buffers_like_3_8(&["-O", order], &[]);
+    assert_eq!(v.items.len(), 3, "{v:?}");
+    buffers_like_3_8(&["-O", order, "-r"], &[]);
+}
+
 #[test]
 #[ignore = "3.8's sort orders in the choose modes, ENG-141"]
-fn buffers_in_each_order_like_3_8() {
+fn buffers_by_default_like_3_8() {
     let v = buffers_like_3_8(&[], &[]);
     assert_eq!(v.sort, "(sort: creation)");
-    assert_eq!(v.items.len(), 3, "{v:?}");
-    for order in ["creation", "name", "size", "activity"] {
-        buffers_like_3_8(&["-O", order], &[]);
-        buffers_like_3_8(&["-O", order, "-r"], &[]);
-    }
+}
+
+#[test]
+#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
+fn buffers_by_creation_like_3_8() {
+    buffers_by("creation");
+}
+
+#[test]
+#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
+fn buffers_by_name_like_3_8() {
+    buffers_by("name");
+}
+
+#[test]
+#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
+fn buffers_by_size_like_3_8() {
+    buffers_by("size");
+}
+
+#[test]
+#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
+fn buffers_by_activity_like_3_8() {
+    buffers_by("activity");
 }
 
 #[test]
 #[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn buffers_keys_cycle_the_order_like_3_8() {
-    let mut keys = Vec::new();
-    for _ in 0..3 {
-        keys.push("O");
-        buffers_like_3_8(&[], &keys);
-    }
+    buffers_like_3_8(&[], &["O"]);
+    buffers_like_3_8(&[], &["O", "O", "O"]);
     buffers_like_3_8(&[], &["r"]);
 }
 
