@@ -718,17 +718,15 @@ pub unsafe fn window_resize(w: *mut window, sx: u32, sy: u32, mut xpixel: i32, m
             },
         );
 
-        (*w).state.sx = sx;
-        (*w).state.sy = sy;
+        (*w).state.resize(
+            sx,
+            sy,
+            u32::try_from(xpixel).ok(),
+            u32::try_from(ypixel).ok(),
+        );
         if (*w).menu.is_some() {
             menu_resize(&mut *w);
             server_redraw_window(w);
-        }
-        if xpixel != -1 {
-            (*w).state.xpixel = xpixel as u32;
-        }
-        if ypixel != -1 {
-            (*w).state.ypixel = ypixel as u32;
         }
         redraw_invalidate_scene(&*w);
     }
@@ -883,6 +881,25 @@ pub unsafe fn window_apply(w: *mut window, events: Vec<WindowEvent>) {
                     window_fire_pane_changed(w, wp, window_pane_ptr(Some(lost)));
                     window_update_focus(w);
                 }
+                WindowEvent::Zoomed { pane, layout } => {
+                    let wp = window_pane_ptr(Some(pane));
+                    (*wp).flags |= window_pane_flags::PANE_ZOOMED;
+                    layout_apply(w, layout);
+                    events_fire_window("window-zoomed", w);
+                    events_fire_window("window-layout-changed", w);
+                    redraw_invalidate_scene(&*w);
+                }
+                WindowEvent::Unzoomed { layout, notify } => {
+                    for wp in window_panes(w) {
+                        (*wp).flags &= !window_pane_flags::PANE_ZOOMED;
+                    }
+                    layout_apply(w, layout);
+                    if notify {
+                        events_fire_window("window-unzoomed", w);
+                        events_fire_window("window-layout-changed", w);
+                    }
+                    redraw_invalidate_scene(&*w);
+                }
             }
         }
     }
@@ -994,57 +1011,37 @@ pub unsafe fn window_find_string(w: &window, s: &str) -> *mut window_pane {
     }
 }
 
+/// Zooms `wp` (`WindowState::zoom`). Returns -1 when the window is
+/// zoomed already or has one pane.
 pub unsafe fn window_zoom(wp: *mut window_pane) -> i32 {
     unsafe {
         let w = window_pane_window(wp);
-
-        if (*w).state.zoomed {
-            return -1;
+        match (*w).state.zoom(PaneId((*wp).id)) {
+            Some(events) => {
+                window_apply(w, events);
+                0
+            }
+            None => -1,
         }
-
-        if window_count_panes(&*w) == 1 {
-            return -1;
-        }
-
-        if window_active_pane(w) != wp {
-            window_set_active_pane(w, wp, 1);
-        }
-        (*wp).flags |= window_pane_flags::PANE_ZOOMED;
-
-        let events = (*w).state.layout.zoom(PaneId((*wp).id), (*w).state.sx, (*w).state.sy);
-        layout_apply(w, events);
-        (*w).state.zoomed = true;
-        events_fire_window("window-zoomed", w);
-        events_fire_window("window-layout-changed", w);
-        redraw_invalidate_scene(&*w);
-
-        0
     }
 }
 
+/// Unzooms `w` (`WindowState::unzoom`), firing the hooks when
+/// `notify`. Returns -1 when it was not zoomed.
 pub unsafe fn window_unzoom(w: *mut window, notify: i32) -> i32 {
     unsafe {
-        if !(*w).state.zoomed {
-            return -1;
+        match (*w).state.unzoom(notify != 0) {
+            Some(events) => {
+                window_apply(w, events);
+                0
+            }
+            None => -1,
         }
-
-        (*w).state.zoomed = false;
-        let events = (*w).state.layout.unzoom();
-        for wp in window_panes(w) {
-            (*wp).flags &= !window_pane_flags::PANE_ZOOMED;
-        }
-        layout_apply(w, events);
-
-        if notify != 0 {
-            events_fire_window("window-unzoomed", w);
-            events_fire_window("window-layout-changed", w);
-        }
-        redraw_invalidate_scene(&*w);
-
-        0
     }
 }
 
+/// Unzooms `w` for a command and remembers whether to zoom again
+/// (`WindowState::push_zoom`). True when it was zoomed.
 pub unsafe fn window_push_zoom(w: *mut window, always: bool, flag: bool) -> bool {
     unsafe {
         log_debug!(
@@ -1053,12 +1050,15 @@ pub unsafe fn window_push_zoom(w: *mut window, always: bool, flag: bool) -> bool
             (*w).id,
             (flag && (*w).state.zoomed) as i32,
         );
-        (*w).state.was_zoomed = flag && (always || (*w).state.zoomed);
-
-        window_unzoom(w, 1) == 0
+        let events = (*w).state.push_zoom(always, flag);
+        let unzoomed = events.is_some();
+        window_apply(w, events.unwrap_or_default());
+        unzoomed
     }
 }
 
+/// Zooms `w` again after [`window_push_zoom`] when it asked for that
+/// (`WindowState::pop_zoom`). True when it zoomed.
 pub unsafe fn window_pop_zoom(w: *mut window) -> bool {
     unsafe {
         log_debug!(
@@ -1067,12 +1067,11 @@ pub unsafe fn window_pop_zoom(w: *mut window) -> bool {
             (*w).id,
             (*w).state.was_zoomed as i32,
         );
-        if (*w).state.was_zoomed {
-            return window_zoom(window_active_pane(w)) == 0;
-        }
+        let events = (*w).state.pop_zoom();
+        let zoomed = events.is_some();
+        window_apply(w, events.unwrap_or_default());
+        zoomed
     }
-
-    false
 }
 
 /// Makes a pane for `w` and puts it in the list beside `other` (the

@@ -13,7 +13,7 @@
 
 use std::ffi::CString;
 
-use crate::layout::Layout;
+use crate::layout::{Layout, LayoutEvent};
 use crate::pane_list::PaneList;
 use crate::{PaneId, pane_status};
 
@@ -60,6 +60,13 @@ pub enum WindowEvent {
     /// The active pane `lost` left the window and `active` took its
     /// place: window-pane-changed and the window's focus.
     ActiveReplaced { active: PaneId, lost: PaneId },
+    /// `pane` was zoomed: mark it, apply the layout's events, fire
+    /// window-zoomed and window-layout-changed.
+    Zoomed { pane: PaneId, layout: Vec<LayoutEvent> },
+    /// The window was unzoomed: unmark the panes, apply the layout's
+    /// events, and fire window-unzoomed and window-layout-changed when
+    /// `notify`.
+    Unzoomed { layout: Vec<LayoutEvent>, notify: bool },
 }
 
 /// The deciding state of one window.
@@ -203,6 +210,65 @@ impl WindowState {
             }
         }
         events
+    }
+
+    /// Zooms `pane` (3.8's `window_zoom`): it becomes the active pane
+    /// and the only cell of the layout, the tree is set aside. None when
+    /// the window is zoomed already or has one pane.
+    pub fn zoom(&mut self, pane: PaneId) -> Option<Vec<WindowEvent>> {
+        if self.zoomed || self.panes.len() == 1 {
+            return None;
+        }
+        let mut events = Vec::new();
+        if self.active != Some(pane) {
+            events.extend(self.set_active(pane, true));
+        }
+        let layout = self.layout.zoom(pane, self.sx, self.sy);
+        self.zoomed = true;
+        events.push(WindowEvent::Zoomed { pane, layout });
+        Some(events)
+    }
+
+    /// Puts the layout a zoom set aside back (3.8's `window_unzoom`).
+    /// None when the window is not zoomed.
+    pub fn unzoom(&mut self, notify: bool) -> Option<Vec<WindowEvent>> {
+        if !self.zoomed {
+            return None;
+        }
+        self.zoomed = false;
+        let layout = self.layout.unzoom();
+        Some(vec![WindowEvent::Unzoomed { layout, notify }])
+    }
+
+    /// Unzooms for a command that needs every pane in its place (3.8's
+    /// `window_push_zoom`), remembering whether `pop_zoom` should zoom
+    /// again: when `flag` is set and the window is zoomed, or `always`.
+    pub fn push_zoom(&mut self, always: bool, flag: bool) -> Option<Vec<WindowEvent>> {
+        self.was_zoomed = flag && (always || self.zoomed);
+        self.unzoom(true)
+    }
+
+    /// Zooms the active pane again after `push_zoom` when it asked for
+    /// that (3.8's `window_pop_zoom`). None when nothing was zoomed.
+    pub fn pop_zoom(&mut self) -> Option<Vec<WindowEvent>> {
+        if !self.was_zoomed {
+            return None;
+        }
+        self.zoom(self.active?)
+    }
+
+    /// Takes the size `sx` by `sy`, and cells of `xpixel` by `ypixel`
+    /// pixels unless None (3.8's `window_resize`, which the caller
+    /// passes 0 for the default size and -1 for no change).
+    pub fn resize(&mut self, sx: u32, sy: u32, xpixel: Option<u32>, ypixel: Option<u32>) {
+        self.sx = sx;
+        self.sy = sy;
+        if let Some(xpixel) = xpixel {
+            self.xpixel = xpixel;
+        }
+        if let Some(ypixel) = ypixel {
+            self.ypixel = ypixel;
+        }
     }
 
     /// The pane next to `from` in `dir` (3.8's `window_pane_find_up`,
@@ -421,6 +487,80 @@ mod tests {
         let mut s = with_panes(1);
         assert_eq!(s.lose_pane(PaneId(0)), vec![WindowEvent::LeaveOtherStack(PaneId(0))]);
         assert_eq!(s.active, None);
+    }
+
+    /// A window with panes 0 to n - 1 side by side in its layout, 0
+    /// active.
+    fn laid_out(n: u32) -> WindowState {
+        let mut s = WindowState::new(80, 24, 0, 0);
+        s.add_pane(PaneId(0), None, false, false);
+        let _ = s.layout.init(PaneId(0), 80, 24);
+        s.set_active(PaneId(0), false);
+        for i in 1..n {
+            let lc = s
+                .layout
+                .split_pane(PaneId(i - 1), crate::layout_type::LAYOUT_LEFTRIGHT, -1, false, false, OFF)
+                .expect("room");
+            let _ = s.layout.assign_pane(lc, PaneId(i), false);
+            s.add_pane(PaneId(i), Some(PaneId(i - 1)), false, false);
+        }
+        s
+    }
+
+    #[test]
+    fn zoom_makes_the_pane_active_and_the_only_cell() {
+        let mut s = laid_out(3);
+        let events = changes(s.zoom(PaneId(2)).expect("zooms"));
+        assert!(s.zoomed);
+        assert_eq!(s.active, Some(PaneId(2)));
+        assert!(matches!(events[0], WindowEvent::ActiveChanged { active: PaneId(2), notify: true, .. }));
+        assert!(matches!(events[1], WindowEvent::Zoomed { pane: PaneId(2), .. }));
+        assert_eq!(s.layout.pane_cell(PaneId(0)), None);
+        assert!(s.layout.saved_pane_cell(PaneId(0)).is_some());
+        // Not twice.
+        assert_eq!(s.zoom(PaneId(1)), None);
+        s.layout.check().unwrap();
+
+        let events = s.unzoom(false).expect("unzooms");
+        assert!(matches!(events[..], [WindowEvent::Unzoomed { notify: false, .. }]));
+        assert!(!s.zoomed);
+        assert!(s.layout.pane_cell(PaneId(0)).is_some());
+        assert_eq!(s.unzoom(true), None);
+        s.layout.check().unwrap();
+    }
+
+    #[test]
+    fn a_window_of_one_pane_does_not_zoom() {
+        let mut s = laid_out(1);
+        assert_eq!(s.zoom(PaneId(0)), None);
+        assert!(!s.zoomed);
+    }
+
+    #[test]
+    fn push_and_pop_zoom_again_the_active_pane() {
+        let mut s = laid_out(3);
+        s.zoom(PaneId(1)).unwrap();
+        // Unzoomed for the command, zoomed again after.
+        assert!(s.push_zoom(false, true).is_some());
+        assert!(s.was_zoomed && !s.zoomed);
+        s.set_active(PaneId(2), false);
+        let events = s.pop_zoom().expect("zooms again");
+        assert!(matches!(events[..], [WindowEvent::Zoomed { pane: PaneId(2), .. }]));
+        // Without the flag nothing zooms again.
+        assert!(s.push_zoom(false, false).is_some());
+        assert_eq!(s.pop_zoom(), None);
+        // A window that was not zoomed is zoomed with always.
+        assert_eq!(s.push_zoom(true, true), None);
+        assert!(s.pop_zoom().is_some());
+        assert!(s.zoomed);
+    }
+
+    #[test]
+    fn resize_keeps_pixels_it_is_not_given() {
+        let mut s = WindowState::new(80, 24, 10, 20);
+        s.resize(100, 30, None, Some(16));
+        assert_eq!((s.sx, s.sy, s.xpixel, s.ypixel), (100, 30, 10, 16));
+        assert_eq!((s.manual_sx, s.manual_sy), (80, 24));
     }
 
     use pane_status::{PANE_STATUS_BOTTOM as BOTTOM, PANE_STATUS_OFF as OFF, PANE_STATUS_TOP as TOP};
