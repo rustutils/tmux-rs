@@ -1380,6 +1380,11 @@ impl PasteAccess<'_> {
         with_paste(|store| store.get(name).cloned())
     }
 
+    /// Whether there are no buffers, named or automatic.
+    pub fn is_empty(&self) -> bool {
+        with_paste(|store| store.is_empty())
+    }
+
     /// The newest automatic buffer.
     pub fn top(&self) -> Option<PasteBuffer> {
         with_paste(|store| store.top().cloned())

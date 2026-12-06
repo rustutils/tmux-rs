@@ -34,7 +34,6 @@
 21 src/cfg_.rs
 34 src/client_.rs
 8 src/cmd_/cmd_capture_pane.rs
-2 src/cmd_/cmd_choose_tree.rs
 8 src/cmd_/cmd_display_menu.rs
 10 src/cmd_/cmd_display_panes.rs
 60 src/cmd_/cmd_find.rs

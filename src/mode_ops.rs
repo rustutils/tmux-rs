@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! Carries out what the mode commands decided (run 50, F8 part 8): the
-//! C-shaped steps of copy-mode and clock-mode,
+//! C-shaped steps of copy-mode, clock-mode and the choose commands,
 //! moved here from the command files as they were, in C's order.
 
 use crate::cmd_::mode_op::{CopyMode, Mode, ModeOp};
@@ -31,8 +31,19 @@ pub unsafe fn mode_op_apply(item: *mut cmdq_item, op: ModeOp) {
             }
             ModeOp::Enter { pane, mode } => {
                 let Some(wp) = pane_from_id(pane) else { return };
+                let target = cmdq_get_target(item);
+                let args = cmd_get_args((*item).cmd);
                 let (mode, target, args) = match mode {
                     Mode::Clock => (&raw const WINDOW_CLOCK_MODE, null_mut(), null_mut()),
+                    Mode::Tree => (&raw const WINDOW_TREE_MODE, target, args),
+                    Mode::Client => {
+                        if server_client_how_many() == 0 {
+                            return;
+                        }
+                        (&raw const WINDOW_CLIENT_MODE, target, args)
+                    }
+                    Mode::Buffer => (&raw const WINDOW_BUFFER_MODE, target, args),
+                    Mode::Customize => (&raw const WINDOW_CUSTOMIZE_MODE, target, args),
                 };
                 window_pane_set_mode(wp, null_mut(), mode, target, args);
             }

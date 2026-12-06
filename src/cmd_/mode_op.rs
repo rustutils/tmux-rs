@@ -26,6 +26,14 @@ use crate::{ClientId, PaneId};
 pub enum Mode {
     /// clock-mode.
     Clock,
+    /// choose-tree.
+    Tree,
+    /// choose-client. It starts only while a client is attached.
+    Client,
+    /// choose-buffer.
+    Buffer,
+    /// customize-mode.
+    Customize,
 }
 
 /// copy-mode, in C's order: the mode starts in `pane` showing
