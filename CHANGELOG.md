@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- `attach-session -t` with a session name that does not exist says "can't
+  find session", as tmux does, instead of "can't find pane".
+- `new-session` with a bad `-x` or `-y` gives the reason ("width too small",
+  "height invalid") instead of "(null)".
+
 ## 0.6.0 (2026-12-05)
 
 This release brings the pane and window commands closer to tmux 3.8, with
