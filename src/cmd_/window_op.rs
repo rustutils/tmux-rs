@@ -93,6 +93,23 @@ pub struct ResizeWindow {
     pub fit: Option<Fit>,
 }
 
+impl ResizeWindow {
+    /// The size before the fit, for a window of `sx` by `sy`: `width`
+    /// and `height` where given, then the edge moved. An edge does not
+    /// move past the window's start, and moves out as C's unsigned sum.
+    pub fn size(&self, sx: u32, sy: u32) -> (u32, u32) {
+        let (mut sx, mut sy) = (self.width.unwrap_or(sx), self.height.unwrap_or(sy));
+        match self.edge {
+            Some(Edge::Left(adjust)) if sx >= adjust => sx -= adjust,
+            Some(Edge::Right(adjust)) => sx = sx.wrapping_add(adjust),
+            Some(Edge::Up(adjust)) if sy >= adjust => sy -= adjust,
+            Some(Edge::Down(adjust)) => sy = sy.wrapping_add(adjust),
+            _ => (),
+        }
+        (sx, sy)
+    }
+}
+
 /// What select-layout sets a window's layout to, in C's order of
 /// preference.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -236,5 +253,31 @@ pub mod testing {
                 _ => panic!("a window command recorded another effect"),
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{SessionId, WindowId};
+
+    #[test]
+    fn resize_window_sizes_then_moves_an_edge() {
+        let op = |width, height, edge| ResizeWindow {
+            session: SessionId(0),
+            window: WindowId(0),
+            width,
+            height,
+            edge,
+            fit: None,
+        };
+        assert_eq!(op(None, None, None).size(80, 24), (80, 24));
+        assert_eq!(op(Some(100), None, None).size(80, 24), (100, 24));
+        assert_eq!(op(Some(100), Some(30), Some(Edge::Left(10))).size(80, 24), (90, 30));
+        assert_eq!(op(None, None, Some(Edge::Right(5))).size(80, 24), (85, 24));
+        assert_eq!(op(None, None, Some(Edge::Down(6))).size(80, 24), (80, 30));
+        // Not past the start.
+        assert_eq!(op(None, None, Some(Edge::Up(30))).size(80, 24), (80, 24));
+        assert_eq!(op(None, None, Some(Edge::Up(24))).size(80, 24), (80, 0));
     }
 }

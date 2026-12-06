@@ -339,12 +339,6 @@ pub unsafe fn layout_parse(w: *mut window, layout: &[u8]) -> Result<(), String> 
     }
 }
 
-/// The index of the preset layout `name` names, or -1
-/// (`layout_set_lookup`).
-pub fn layout_set_lookup(name: &[u8]) -> i32 {
-    set::lookup(name).map_or(-1, |i| i as i32)
-}
-
 /// Arranges `w` in preset `layout` and makes it the last one used
 /// (`layout_set_select`). Returns the preset used.
 ///
@@ -366,11 +360,7 @@ pub unsafe fn layout_set_select(w: *mut window, layout: u32) -> u32 {
 /// `w` must be a valid window.
 pub unsafe fn layout_set_next(w: *mut window) -> u32 {
     unsafe {
-        let layout = match (*w).state.lastlayout {
-            -1 => 0,
-            last if last as usize + 1 >= set::LAYOUT_SETS.len() => 0,
-            last => last as usize + 1,
-        };
+        let layout = (*w).state.next_preset();
         layout_set_arrange(w, layout);
         (*w).state.lastlayout = layout as i32;
         layout as u32
@@ -384,10 +374,7 @@ pub unsafe fn layout_set_next(w: *mut window) -> u32 {
 /// `w` must be a valid window.
 pub unsafe fn layout_set_previous(w: *mut window) -> u32 {
     unsafe {
-        let layout = match (*w).state.lastlayout {
-            -1 | 0 => set::LAYOUT_SETS.len() - 1,
-            last => last as usize - 1,
-        };
+        let layout = (*w).state.previous_preset();
         layout_set_arrange(w, layout);
         (*w).state.lastlayout = layout as i32;
         layout as u32

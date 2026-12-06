@@ -13,6 +13,7 @@
 
 use std::ffi::CString;
 
+use crate::layout::set::LAYOUT_SETS;
 use crate::layout::{Layout, LayoutCellId, LayoutEvent};
 use crate::pane_list::PaneList;
 use crate::window_size::Size;
@@ -74,6 +75,18 @@ pub enum WindowEvent {
     PanesMoved(Vec<(PaneId, PaneId)>),
     /// The layout changed: apply its events (`layout_apply`).
     Layout(Vec<LayoutEvent>),
+}
+
+/// The layout select-layout with a name, without one or with -o picks
+/// (`WindowState::pick_layout`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LayoutPick {
+    /// The preset of this index in `layout::set::LAYOUT_SETS`.
+    Preset(usize),
+    /// A layout string to parse.
+    Parse(CString),
+    /// Nothing: no name, no preset used before and no layout kept.
+    Nothing,
 }
 
 /// What a size worked out for a window does (`WindowState::size_change`).
@@ -464,6 +477,56 @@ impl WindowState {
             self.panes.prev(pane).or(self.panes.back())
         };
         found.expect("a window with panes")
+    }
+
+    /// select-layout keeps the layout it is about to replace for -o, and
+    /// returns the one kept before (put back with `old_layout` when the
+    /// new layout cannot be parsed).
+    pub fn keep_old_layout(&mut self) -> Option<CString> {
+        let kept = self.old_layout.take();
+        self.old_layout = self.layout.root().and_then(|root| CString::new(self.layout.dump(root)).ok());
+        kept
+    }
+
+    /// The preset next-layout arranges: the one after the last used,
+    /// the first after the last or when none was used.
+    pub fn next_preset(&self) -> usize {
+        match usize::try_from(self.lastlayout) {
+            Ok(last) if last + 1 < LAYOUT_SETS.len() => last + 1,
+            _ => 0,
+        }
+    }
+
+    /// The preset previous-layout arranges: the one before the last
+    /// used, the last before the first or when none was used.
+    pub fn previous_preset(&self) -> usize {
+        match usize::try_from(self.lastlayout) {
+            Ok(last) if last > 0 => last - 1,
+            _ => LAYOUT_SETS.len() - 1,
+        }
+    }
+
+    /// What select-layout picks for a `name` (a preset or a layout
+    /// string), none (the last preset used) or -o (`undo`, the layout
+    /// `kept` before the last select-layout, parsed even when it names
+    /// a preset).
+    pub fn pick_layout(&self, name: Option<&[u8]>, undo: bool, kept: Option<&CString>) -> LayoutPick {
+        let name: Option<CString> = match name {
+            // Arguments come from C strings and hold no NUL.
+            Some(name) => Some(CString::new(name).expect("layout with a NUL")),
+            None if undo => kept.cloned(),
+            None => None,
+        };
+        if !undo {
+            let preset = match &name {
+                None => usize::try_from(self.lastlayout).ok(),
+                Some(name) => crate::layout::set::lookup(name.as_bytes()),
+            };
+            if let Some(preset) = preset {
+                return LayoutPick::Preset(preset);
+            }
+        }
+        name.map_or(LayoutPick::Nothing, LayoutPick::Parse)
     }
 
     /// A new window's first pane (break-pane): the only one in the list
@@ -917,6 +980,39 @@ mod tests {
         assert_eq!(s.neighbour(PaneId(1), false), PaneId(0));
         assert_eq!(s.neighbour(PaneId(0), false), PaneId(2));
         assert_eq!(laid_out(1).neighbour(PaneId(0), true), PaneId(0));
+    }
+
+    #[test]
+    fn presets_go_round() {
+        let mut s = WindowState::new(80, 24, 0, 0);
+        let n = LAYOUT_SETS.len();
+        assert_eq!((s.next_preset(), s.previous_preset()), (0, n - 1));
+        s.lastlayout = 0;
+        assert_eq!((s.next_preset(), s.previous_preset()), (1, n - 1));
+        s.lastlayout = (n - 1) as i32;
+        assert_eq!((s.next_preset(), s.previous_preset()), (0, n - 2));
+    }
+
+    #[test]
+    fn select_layout_picks_a_preset_a_string_or_nothing() {
+        let mut s = laid_out(2);
+        let tiled = crate::layout::set::lookup(b"tiled").expect("a preset");
+        assert_eq!(s.pick_layout(Some(b"tiled"), false, None), LayoutPick::Preset(tiled));
+        let text = CString::new("bb62,80x24,0,0,0").unwrap();
+        assert_eq!(s.pick_layout(Some(text.as_bytes()), false, None), LayoutPick::Parse(text.clone()));
+        // No name: the last preset, or nothing.
+        assert_eq!(s.pick_layout(None, false, Some(&text)), LayoutPick::Nothing);
+        s.lastlayout = 2;
+        assert_eq!(s.pick_layout(None, false, None), LayoutPick::Preset(2));
+        // -o parses what was kept, also a preset's name.
+        let named = CString::new("tiled").unwrap();
+        assert_eq!(s.pick_layout(None, true, Some(&named)), LayoutPick::Parse(named.clone()));
+        assert_eq!(s.pick_layout(None, true, None), LayoutPick::Nothing);
+        // What is kept is the layout before.
+        assert_eq!(s.keep_old_layout(), None);
+        let kept = s.old_layout.clone().expect("a layout kept");
+        assert!(kept.to_str().unwrap().contains("80x24"), "{kept:?}");
+        assert_eq!(s.keep_old_layout(), Some(kept));
     }
 
     #[test]
