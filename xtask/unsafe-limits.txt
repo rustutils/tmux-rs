@@ -30,10 +30,9 @@
 109 protocol/src/imsg_buffer.rs
 9 regsub/src/lib.rs
 26 src/alerts.rs
-91 src/arguments.rs
+89 src/arguments.rs
 21 src/cfg_.rs
 34 src/client_.rs
-2 src/cmd_/cmd_display_panes.rs
 60 src/cmd_/cmd_find.rs
 79 src/cmd_/cmd_queue.rs
 63 src/cmd_/mod.rs
@@ -61,7 +60,7 @@
 80 src/layout.rs
 14 src/layout_custom.rs
 26 src/layout_set.rs
-44 src/lib.rs
+43 src/lib.rs
 68 src/libc.rs
 11 src/main.rs
 25 src/menu_/mod.rs

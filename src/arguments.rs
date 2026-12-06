@@ -792,26 +792,6 @@ pub unsafe fn args_flag_values<'a>(args: *mut args, flag: u8) -> &'a [args_value
     }
 }
 
-/// Convert an argument value to a number.
-pub unsafe fn args_strtonum(
-    args: *mut args,
-    flag: u8,
-    minval: i64,
-    maxval: i64,
-) -> Result<i64, String> {
-    unsafe {
-        let entry = args_find(args, flag);
-        if entry.is_null() {
-            return Err("missing".into());
-        }
-        let Some(args_value::String { string }) = (*entry).values.last() else {
-            return Err("missing".into());
-        };
-        strtonum(string.as_ptr().cast(), minval, maxval)
-            .map_err(|errstr| errstr.to_string_lossy().into_owned())
-    }
-}
-
 /// Convert a string to a number which may be a percentage. A
 /// percentage may go up to 1000 (3.8) and is of `curval`. The error is
 /// strtonum's ("invalid", "too small", "too large") or "empty".

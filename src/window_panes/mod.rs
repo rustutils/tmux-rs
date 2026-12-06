@@ -30,28 +30,10 @@ use std::time::Duration;
 
 use map::{Area, Areas, BorderMap, MapCell, MapCellKind, MapPane, NumberLook, Scale, StatusAt};
 
+use crate::cmd_::mode_op::PanesStart;
 use crate::cmd_::wait::PreparedCommands;
 use crate::options_::*;
 use crate::*;
-
-/// What display-panes worked out for the mode, given to it through
-/// `window_pane_set_mode_with`.
-pub struct PanesStart {
-    /// The target's session, which formats and the border style are
-    /// expanded for.
-    pub session: Option<SessionId>,
-    /// The window drawn (-s, or the target's) and its session.
-    pub source_session: Option<SessionId>,
-    pub source_window: WindowId,
-    /// Milliseconds until the mode ends by itself, 0 for never.
-    pub delay: u32,
-    /// -N: keys and clicks do nothing but Escape and q.
-    pub ignore_keys: bool,
-    /// Whether to zoom the pane (no -Z).
-    pub zoom: bool,
-    /// The template, run with `%%` the chosen pane.
-    pub template: PreparedCommands,
-}
 
 pub static WINDOW_PANES_MODE: window_mode = window_mode {
     name: "panes-mode",

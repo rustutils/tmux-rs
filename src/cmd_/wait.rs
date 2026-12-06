@@ -156,6 +156,33 @@ enum Prepared {
     Text(Vec<u8>),
 }
 
+/// Shows what the template is only for the test host's text.
+impl std::fmt::Debug for PreparedCommands {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.0 {
+            Prepared::State(_) => f.write_str("PreparedCommands"),
+            #[cfg(test)]
+            Prepared::Text(text) => write!(f, "PreparedCommands({:?})", String::from_utf8_lossy(text)),
+        }
+    }
+}
+
+/// Prepared arguments are equal when they are the same one, test
+/// templates when their text is.
+impl PartialEq for PreparedCommands {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (Prepared::State(a), Prepared::State(b)) => std::ptr::eq(a, b),
+            #[cfg(test)]
+            (Prepared::Text(a), Prepared::Text(b)) => a == b,
+            #[cfg(test)]
+            _ => false,
+        }
+    }
+}
+
+impl Eq for PreparedCommands {}
+
 impl PreparedCommands {
     /// Wraps a prepared argument.
     pub fn new(state: CommandsState) -> Self {

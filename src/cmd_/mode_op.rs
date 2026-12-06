@@ -19,7 +19,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::{ClientId, PaneId};
+use crate::cmd_::wait::PreparedCommands;
+use crate::{ClientId, PaneId, SessionId, WindowId};
 
 /// The modes the commands start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,8 +55,29 @@ pub struct CopyMode {
     pub exit_at_bottom: bool,
 }
 
+/// display-panes: panes-mode in `pane`, with what 3.8's init reads
+/// from the queue item (`src/window_panes/mod.rs`).
+#[derive(Debug, PartialEq, Eq)]
+pub struct PanesStart {
+    pub pane: PaneId,
+    /// The target's session, which formats and the border style are
+    /// expanded for.
+    pub session: Option<SessionId>,
+    /// The window drawn (-s, or the target's) and its session.
+    pub source_session: Option<SessionId>,
+    pub source_window: WindowId,
+    /// Milliseconds until the mode ends by itself, 0 for never.
+    pub delay: u32,
+    /// -N: keys and clicks do nothing but Escape and q.
+    pub ignore_keys: bool,
+    /// Whether to zoom the pane (no -Z).
+    pub zoom: bool,
+    /// The template, run with `%%` the chosen pane.
+    pub template: PreparedCommands,
+}
+
 /// A change to a pane's modes or history that a command makes.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum ModeOp {
     /// Leave every mode of the pane (copy-mode -q).
     ResetAll(PaneId),
@@ -70,6 +92,9 @@ pub enum ModeOp {
     /// find-window: the tree mode with `filter` and, when `zoom`, -Z,
     /// in place of the command's arguments.
     FindWindow { pane: PaneId, zoom: bool, filter: Vec<u8> },
+    /// display-panes: start panes-mode, with the command's arguments
+    /// for -k.
+    Panes(PanesStart),
 }
 
 /// Helpers for the commands' unit tests.

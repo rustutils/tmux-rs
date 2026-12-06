@@ -2263,11 +2263,9 @@ struct cmd_entry {
     exec: CmdExec,
 }
 
-/// A command's exec function: either still C-shaped, or converted to run
-/// in a [`cmd_::context::CmdCtx`]. Commands convert one at a time.
+/// A command's exec function, which runs in a [`cmd_::context::CmdCtx`].
 #[derive(Clone, Copy)]
 pub(crate) enum CmdExec {
-    Old(unsafe fn(*mut cmd, *mut cmdq_item) -> cmd_retval),
     Ctx(cmd_::context::CmdExecFn),
 }
 

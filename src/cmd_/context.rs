@@ -705,6 +705,8 @@ pub struct PaneInfo {
 /// A pane's mode, as a command sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PaneMode {
+    /// The mode's name (copy-mode, panes-mode and so on).
+    pub name: &'static str,
     /// Whether the mode runs commands (send-keys -X), as copy mode does.
     pub has_command: bool,
 }
@@ -841,6 +843,7 @@ pub struct CmdCtx<'a> {
     source_session: Option<SessionId>,
     source_pane: Option<PaneInfo>,
     source_winlink: Option<WinlinkId>,
+    source_window: Option<WindowId>,
     now: i64,
     buffer_limit: u32,
     parse_flags: cmd_parse_input_flags,
@@ -873,6 +876,8 @@ pub struct CmdCtxParts {
     pub source_pane: Option<PaneInfo>,
     /// The winlink of the command's source.
     pub source_winlink: Option<WinlinkId>,
+    /// The window of the source (-s), if it has one.
+    pub source_window: Option<WindowId>,
     /// Seconds since the epoch.
     pub now: i64,
     /// The buffer-limit option.
@@ -903,6 +908,7 @@ impl<'a> CmdCtx<'a> {
             source_session: parts.source_session,
             source_pane: parts.source_pane,
             source_winlink: parts.source_winlink,
+            source_window: parts.source_window,
             now: parts.now,
             buffer_limit: parts.buffer_limit,
             parse_flags: parts.parse_flags,
@@ -1099,6 +1105,11 @@ impl<'a> CmdCtx<'a> {
     /// The winlink of the command's source (-s), if it has one.
     pub fn source_winlink(&self) -> Option<WinlinkId> {
         self.source_winlink
+    }
+
+    /// The window of the command's source (-s), if it has one.
+    pub fn source_window(&self) -> Option<WindowId> {
+        self.source_window
     }
 
     /// The session of the command's target, if it has one.
@@ -1873,6 +1884,7 @@ pub(crate) mod testing {
             source_session: None,
             source_pane: None,
             source_winlink: None,
+            source_window: None,
             now: 1000,
             buffer_limit: 50,
             parse_flags: cmd_parse_input_flags::empty(),

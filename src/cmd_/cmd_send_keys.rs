@@ -343,8 +343,8 @@ mod tests {
         p
     }
 
-    const COPY: Option<PaneMode> = Some(PaneMode { has_command: true });
-    const VIEW: Option<PaneMode> = Some(PaneMode { has_command: false });
+    const COPY: Option<PaneMode> = Some(PaneMode { name: "copy-mode", has_command: true });
+    const VIEW: Option<PaneMode> = Some(PaneMode { name: "view-mode", has_command: false });
 
     fn run(flags: &[(char, Option<&str>)], values: &[&str], p: CmdCtxParts) -> Result<Vec<CmdEffect>, String> {
         let a = args(flags, values);

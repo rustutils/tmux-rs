@@ -214,6 +214,7 @@ unsafe fn cmd_ctx_parts(item: *mut cmdq_item) -> CmdCtxParts {
                     .mode
                     .intersects(mode_flag::MODE_BRACKETPASTE),
                 mode: (*wp).modes.first().map(|&wme| PaneMode {
+                    name: (*(*wme).mode).name,
                     has_command: (*(*wme).mode).command.is_some(),
                 }),
                 piped: (*wp).pipe_fd != -1,
@@ -240,6 +241,8 @@ unsafe fn cmd_ctx_parts(item: *mut cmdq_item) -> CmdCtxParts {
             source_session: (*source).s.filter(|&id| session_from_id(id).is_some()),
             source_pane: (*source).wp.and_then(pane_info),
             source_winlink: (*source).wl,
+            // The window may have gone while the item waited.
+            source_window: (*source).w.filter(|&id| window_from_id(id).is_some()),
             now: now(),
             buffer_limit: buffer_limit(),
             parse_flags: (*(*item).cmd).parse_flags,
@@ -272,6 +275,7 @@ unsafe fn cmd_detached_parts(client: Option<ClientId>) -> CmdCtxParts {
             source_session: None,
             source_pane: None,
             source_winlink: None,
+            source_window: None,
             now: now(),
             buffer_limit: buffer_limit(),
             parse_flags: cmd_parse_input_flags::empty(),

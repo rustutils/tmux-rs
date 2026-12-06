@@ -374,8 +374,10 @@ fn errors_and_hooks_like_3_8() {
             Try(&["display-panes", "-b", "-t", "main"]),
             Try(&["display-panes", "-d", "0", "-t", "main"]),
             Pause(300),
+            // Nothing, not even the error, while the pane shows the mode.
+            Try(&["display-panes", "-d", "x", "-t", "main"]),
         ],
     );
-    assert_eq!(o.tried.len(), 3);
+    assert_eq!(o.tried.len(), 4);
     assert!(o.answer.ends_with("hook"), "{}", o.answer);
 }

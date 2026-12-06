@@ -76,6 +76,18 @@ pub unsafe fn mode_op_apply(item: *mut cmdq_item, op: ModeOp) {
                 window_pane_set_mode(wp, null_mut(), &raw const WINDOW_TREE_MODE, cmdq_get_target(item), new_args);
                 args_free(new_args);
             }
+            ModeOp::Panes(start) => {
+                let Some(wp) = pane_from_id(start.pane) else { return };
+                let args = cmd_get_args((*item).cmd);
+                window_pane_set_mode_with(
+                    wp,
+                    null_mut(),
+                    &raw const crate::window_panes::WINDOW_PANES_MODE,
+                    cmdq_get_target(item),
+                    args,
+                    Some(Box::new(start)),
+                );
+            }
         }
     }
 }
