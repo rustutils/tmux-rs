@@ -227,6 +227,26 @@ fn capture_pane_hyperlinks_like_3_8() {
     );
 }
 
+/// -M takes the screen copy mode shows, the copy it made when it
+/// started (of the -s pane), and the pane's own in other modes.
+#[test]
+fn capture_pane_of_a_mode_like_3_8() {
+    let seen = like_3_8(&[
+        &["capturep", "-p", "-M", "-t", "main:1"],
+        &["copy-mode", "-t", "main:1", "-s", "main:0"],
+        &[
+            "capturep", "-p", "-M", "-t", "main:1", "-S", "-2", "-E", "1",
+        ],
+        &["capturep", "-p", "-t", "main:1", "-E", "1"],
+        &["capturep", "-p", "-M", "-e", "-t", "main:1", "-E", "3"],
+        &["choose-tree", "-t", "main:0"],
+        &["capturep", "-p", "-M", "-t", "main:0", "-E", "1"],
+        &["copy-mode", "-t", "main:0"],
+        &["capturep", "-p", "-M", "-H", "-t", "main:0"],
+    ]);
+    assert!(seen[2].contains("[35\n36\n37\n38]"), "{}", seen[2]);
+}
+
 #[test]
 fn capture_pane_to_buffers_like_3_8() {
     let seen = like_3_8(&[

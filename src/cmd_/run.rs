@@ -642,17 +642,28 @@ impl CmdHost for ItemHost {
     }
 
     fn capture(&mut self, pane: PaneId, request: &crate::capture::CaptureRequest) -> Option<Vec<u8>> {
-        // SAFETY: the registry holds valid panes while a command runs.
-        // The grid and the hyperlinks of the pane's screen are separate
-        // allocations, and nothing else runs while they are borrowed.
+        use crate::capture::CaptureScreen;
+        // SAFETY: the registry holds valid panes while a command runs,
+        // and a copy mode's screen lives as long as the mode. The grid
+        // and the hyperlinks of a screen are separate allocations, and
+        // nothing else runs while they are borrowed.
         unsafe {
             let wp = pane_from_id(pane)?;
-            let sx = screen_size_x(&raw mut (*wp).term.base);
-            let links = (*(*wp).screen).hyperlinks.map(|p| &*p as &dyn HyperlinkLookup);
-            let grid: &mut Grid = if request.alternate {
-                (*wp).term.base.saved_grid.as_deref_mut()?
+            let base = &raw mut (*wp).term.base;
+            let sx = screen_size_x(base);
+            let s = match request.screen {
+                CaptureScreen::Mode => (*wp)
+                    .modes
+                    .first()
+                    .and_then(|&wme| crate::window_copy::window_copy_get_screen(wme))
+                    .unwrap_or(base),
+                CaptureScreen::Base | CaptureScreen::Alternate => base,
+            };
+            let links = (*s).hyperlinks.map(|p| &*p as &dyn HyperlinkLookup);
+            let grid: &mut Grid = if request.screen == CaptureScreen::Alternate {
+                (*s).saved_grid.as_deref_mut()?
             } else {
-                &mut (*wp).term.base.grid
+                &mut (*s).grid
             };
             Some(crate::capture::capture(grid, sx, request, links))
         }

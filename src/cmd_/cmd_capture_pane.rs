@@ -21,7 +21,7 @@ use std::rc::Rc;
 
 use tmux_compat::strtonum_;
 
-use crate::capture::{Bound, CaptureRequest, escape_pending};
+use crate::capture::{Bound, CaptureRequest, CaptureScreen, escape_pending};
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::mode_op::ModeOp;
 use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
@@ -30,8 +30,8 @@ pub static CMD_CAPTURE_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "capture-pane",
     alias: Some("capturep"),
 
-    args: args_parse::new("ab:CeE:FHIJLNpPqS:Tt:", 0, 0, None),
-    usage: "[-aCeFHIJLNpPqT] [-b buffer-name] [-E end-line] [-S start-line] [-t target-pane]",
+    args: args_parse::new("ab:CeE:FHIJLMNpPqS:Tt:", 0, 0, None),
+    usage: "[-aCeFHIJLMNpPqT] [-b buffer-name] [-E end-line] [-S start-line] [-t target-pane]",
 
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
@@ -81,7 +81,8 @@ fn bound(ctx: &mut CmdCtx<'_>, flag: char) -> Bound {
 }
 
 /// capture-pane: the lines between -S and -E of the target (with -a of
-/// the screen the alternate screen saved, with -H their hyperlinks),
+/// the screen the alternate screen saved, with -M of the screen its
+/// copy mode shows, with -H their hyperlinks),
 /// or with -P and without -H the input not parsed yet. -p writes them to the client, otherwise they go into a
 /// new buffer (-b names it).
 fn cmd_capture_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
@@ -99,7 +100,13 @@ fn cmd_capture_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         let request = CaptureRequest {
             start,
             end,
-            alternate: args.has('a'),
+            screen: if args.has('a') {
+                CaptureScreen::Alternate
+            } else if args.has('M') {
+                CaptureScreen::Mode
+            } else {
+                CaptureScreen::Base
+            },
             join: args.has('J'),
             sequences: args.has('e'),
             escape: args.has('C'),
@@ -221,7 +228,12 @@ mod tests {
         assert_eq!(pane, PaneId(1));
         assert_eq!(request.start, Bound::Edge);
         assert_eq!(request.end, Bound::Line(-3));
-        assert!(request.join && request.sequences && request.alternate);
+        assert!(request.join && request.sequences);
+        assert_eq!(request.screen, CaptureScreen::Alternate);
+        let r = run(&[('p', None), ('M', None)], Some(false), Some(b""));
+        assert_eq!(r.requests[0].1.screen, CaptureScreen::Mode);
+        let r = run(&[('p', None), ('M', None), ('a', None)], Some(false), Some(b""));
+        assert_eq!(r.requests[0].1.screen, CaptureScreen::Alternate);
         assert!(!request.escape && !request.trailing_spaces && !request.used_only);
         assert!(!request.numbers && !request.times && !request.flags);
         let r = run(&[('p', None), ('L', None), ('I', None), ('F', None)], Some(false), Some(b""));

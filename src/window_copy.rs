@@ -30,6 +30,19 @@ pub static WINDOW_COPY_MODE: window_mode = window_mode {
     key: None,
 };
 
+/// The screen copy or view mode shows a part of (3.8's `get_screen` of
+/// the two modes): the clone of the pane's screen it was started on.
+/// None for a mode that is neither.
+pub unsafe fn window_copy_get_screen(wme: *mut window_mode_entry) -> Option<*mut screen> {
+    unsafe {
+        let mode = (*wme).mode;
+        if !std::ptr::eq(mode, &WINDOW_COPY_MODE) && !std::ptr::eq(mode, &WINDOW_VIEW_MODE) {
+            return None;
+        }
+        Some((*(*wme).data.cast::<window_copy_mode_data>()).backing)
+    }
+}
+
 pub static WINDOW_VIEW_MODE: window_mode = window_mode {
     name: "view-mode",
     init: window_copy_view_init,

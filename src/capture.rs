@@ -36,13 +36,25 @@ pub enum Bound {
     Line(i64),
 }
 
+/// The screen whose lines capture-pane takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaptureScreen {
+    /// The pane's own.
+    Base,
+    /// -a: the one saved while the alternate screen is on.
+    Alternate,
+    /// -M: the one the pane's mode shows a part of, copy mode's copy of
+    /// the screen it was started on. The pane's own for other modes.
+    Mode,
+}
+
 /// What capture-pane asks for from the pane's lines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CaptureRequest {
     pub start: Bound,
     pub end: Bound,
-    /// -a: the screen saved while the alternate screen is on.
-    pub alternate: bool,
+    /// Which screen's lines.
+    pub screen: CaptureScreen,
     /// -J: wrapped lines joined, trailing spaces kept.
     pub join: bool,
     /// -e: styles as escape sequences.
@@ -242,7 +254,7 @@ mod tests {
         CaptureRequest {
             start: Bound::Default,
             end: Bound::Default,
-            alternate: false,
+            screen: CaptureScreen::Base,
             join: false,
             sequences: false,
             escape: false,
