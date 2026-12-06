@@ -291,6 +291,9 @@ pub enum CmdEffect {
     /// Change sessions or attach a client as a session command decided
     /// (`src/session_ops.rs`). This effect may fail (see [`CmdEffect`]).
     Session(super::session_op::SessionOp),
+    /// Start or leave a pane's modes as a mode command decided
+    /// (`src/mode_ops.rs`).
+    Mode(super::mode_op::ModeOp),
 }
 
 /// The pipe pipe-pane starts: `sh -c` with the command, given the pane's
@@ -531,6 +534,10 @@ pub trait CmdHost {
     /// The pane under the mouse event that ran the command, if the event
     /// is a valid mouse event (`cmd_mouse_pane`).
     fn mouse_pane(&mut self) -> Option<PaneId>;
+
+    /// The session of the pane under the mouse event that ran the
+    /// command, as `cmd_mouse_pane` finds it with the pane.
+    fn mouse_session(&mut self) -> Option<SessionId>;
 
     /// Finds a target for the command as `cmd_find_target` does, for a
     /// command that looks its target up itself (move-window, whose -r
@@ -1260,6 +1267,11 @@ impl<'a> CmdCtx<'a> {
         self.effects.push(CmdEffect::Session(op));
     }
 
+    /// Make the change `op` to a pane's modes once the command returns.
+    pub fn mode_op(&mut self, op: super::mode_op::ModeOp) {
+        self.effects.push(CmdEffect::Mode(op));
+    }
+
     /// Make `change` to `client` once the command returns.
     pub fn refresh(&mut self, client: ClientId, change: ClientRefresh) {
         self.effects.push(CmdEffect::Refresh { client, change });
@@ -1458,8 +1470,9 @@ pub(crate) mod testing {
         pub prompt_open: bool,
         /// The option trees.
         pub options: TestOptions,
-        /// The pane under the mouse.
+        /// The pane under the mouse and its session.
         pub mouse_pane: Option<PaneId>,
+        pub mouse_session: Option<SessionId>,
         /// What `find_target` finds, whatever it is asked.
         pub found: Option<FoundTarget>,
         /// Whether every client is nested.
@@ -1541,6 +1554,10 @@ pub(crate) mod testing {
 
         fn mouse_pane(&mut self) -> Option<PaneId> {
             self.mouse_pane
+        }
+
+        fn mouse_session(&mut self) -> Option<SessionId> {
+            self.mouse_session
         }
 
         fn find_target(

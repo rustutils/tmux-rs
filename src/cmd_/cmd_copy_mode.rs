@@ -11,8 +11,14 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+//! copy-mode and clock-mode, converted to run in a [`CmdCtx`]. The
+//! modes are started by `src/mode_ops.rs`.
 
-use super::*;
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::mode_op::{CopyMode, Mode, ModeOp};
+use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_COPY_MODE_ENTRY: cmd_entry = cmd_entry {
     name: "copy-mode",
@@ -25,7 +31,7 @@ pub static CMD_COPY_MODE_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::CMD_AFTERHOOK.union(cmd_flag::CMD_READONLY),
-    exec: CmdExec::Old(cmd_copy_mode_exec),
+    exec: CmdExec::Ctx(cmd_copy_mode_exec),
 };
 
 pub static CMD_CLOCK_MODE_ENTRY: cmd_entry = cmd_entry {
@@ -39,63 +45,156 @@ pub static CMD_CLOCK_MODE_ENTRY: cmd_entry = cmd_entry {
     source: cmd_entry_flag::zeroed(),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Old(cmd_copy_mode_exec),
+    exec: CmdExec::Ctx(cmd_clock_mode_exec),
 };
 
-unsafe fn cmd_copy_mode_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let event = cmdq_get_event(item);
-        let source = cmdq_get_source(item);
-        let target = cmdq_get_target(item);
-        let c = cmdq_get_client(item);
-        let mut s = null_mut();
-        let mut wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
+/// The pane the command works on: the target, or with -M the pane
+/// under the mouse when it is in the session of the command's client.
+/// None when -M finds no such pane, and the command does nothing.
+fn mode_pane(ctx: &mut CmdCtx<'_>) -> Option<crate::PaneId> {
+    // A pane target without CANFAIL: the queue found one.
+    let target = ctx.target_pane().map(|p| p.id);
+    debug_assert!(target.is_some(), "a mode command without a target pane");
+    if !ctx.args().has('M') {
+        return target;
+    }
+    let pane = ctx.host().mouse_pane()?;
+    let session = ctx.host().mouse_session();
+    let client = ctx.client()?;
+    let attached_to = ctx
+        .host()
+        .all_clients()
+        .into_iter()
+        .find(|&(id, _)| id == client.id)
+        .and_then(|(_, s)| s);
+    (attached_to == session).then_some(pane)
+}
 
-        if args_has(args, 'q') {
-            window_pane_reset_mode_all(wp);
-            return cmd_retval::CMD_RETURN_NORMAL;
+/// clock-mode: starts the clock in the target pane.
+fn cmd_clock_mode_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    if let Some(pane) = mode_pane(ctx) {
+        ctx.mode_op(ModeOp::Enter { pane, mode: Mode::Clock });
+    }
+    Ok(CmdFlow::Done)
+}
+
+/// copy-mode: -q leaves every mode of the target. Otherwise copy mode
+/// starts in the target (with -M the pane under the mouse, where a drag
+/// starts) showing the -s pane, and -u and -d page up and down.
+fn cmd_copy_mode_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    if args.has('q') {
+        if let Some(pane) = ctx.target_pane().map(|p| p.id) {
+            ctx.mode_op(ModeOp::ResetAll(pane));
         }
+        return Ok(CmdFlow::Done);
+    }
+    let Some(pane) = mode_pane(ctx) else {
+        return Ok(CmdFlow::Done);
+    };
+    let source = if args.has('s') { ctx.source_pane().map_or(pane, |p| p.id) } else { pane };
+    let drag = if args.has('M') { ctx.client().map(|c| c.id) } else { None };
+    ctx.mode_op(ModeOp::Copy(CopyMode {
+        pane,
+        source,
+        drag,
+        page_up: args.has('u'),
+        page_down: args.has('d'),
+        exit_at_bottom: args.has('e'),
+    }));
+    Ok(CmdFlow::Done)
+}
 
-        if args_has(args, 'M') {
-            // The pane under the mouse, not the target.
-            let Some(mouse_wp) = cmd_mouse_pane(&(*event).m, &raw mut s, null_mut()) else {
-                return cmd_retval::CMD_RETURN_NORMAL;
-            };
-            wp = mouse_wp.as_ptr();
-            if c.is_null() || client_get_session(c) != s {
-                return cmd_retval::CMD_RETURN_NORMAL;
-            }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::cmd_::context::{ClientInfo, PaneInfo};
+    use crate::cmd_::mode_op::testing::mode_ops;
+    use crate::{ClientId, PaneId, SessionId};
+
+    fn pane(id: u32) -> PaneInfo {
+        PaneInfo {
+            id: PaneId(id),
+            exited: false,
+            input_off: false,
+            bracket_paste: false,
+            mode: None,
+            piped: false,
         }
+    }
 
-        if std::ptr::eq(cmd_get_entry(self_), &CMD_CLOCK_MODE_ENTRY) {
-            window_pane_set_mode(
-                wp,
-                null_mut(),
-                &raw const WINDOW_CLOCK_MODE,
-                null_mut(),
-                null_mut(),
-            );
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
+    fn client() -> ClientInfo {
+        ClientInfo { id: ClientId(7), attached: true, control: false, read_only: false }
+    }
 
-        let swp = if args_has(args, 's') {
-            (*source).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())
-        } else {
-            wp
+    /// Runs `exec` with `flags`, target pane %1, source pane %2 and the
+    /// client attached to $0, with the mouse over `mouse` in `session`.
+    fn run(
+        exec: fn(&mut CmdCtx<'_>) -> CmdResult,
+        flags: &[(char, Option<&str>)],
+        mouse: Option<(u32, u32)>,
+    ) -> Vec<ModeOp> {
+        let a = args(flags, &[]);
+        let host = TestHost {
+            mouse_pane: mouse.map(|(p, _)| PaneId(p)),
+            mouse_session: mouse.map(|(_, s)| SessionId(s)),
+            clients: vec![(ClientId(7), Some(SessionId(0)))],
+            ..TestHost::default()
         };
-        if window_pane_set_mode(wp, swp, &raw const WINDOW_COPY_MODE, null_mut(), args) == 0
-            && args_has(args, 'M')
-        {
-            window_copy_start_drag(c, &raw mut (*event).m);
-        }
-        if args_has(args, 'u') {
-            window_copy_pageup(wp, 0);
-        }
-        if args_has(args, 'd') {
-            window_copy_pagedown(wp, 0, args_has(args, 'e'));
-        }
+        let mut p = parts();
+        p.target_pane = Some(pane(1));
+        p.source_pane = Some(pane(2));
+        p.client = Some(client());
+        let mut ctx = ctx_with(&a, p, host);
+        assert!(exec(&mut ctx).is_ok());
+        mode_ops(&mut ctx)
+    }
 
-        cmd_retval::CMD_RETURN_NORMAL
+    fn copy(pane: u32) -> CopyMode {
+        CopyMode {
+            pane: PaneId(pane),
+            source: PaneId(pane),
+            drag: None,
+            page_up: false,
+            page_down: false,
+            exit_at_bottom: false,
+        }
+    }
+
+    #[test]
+    fn copy_mode_starts_in_the_target() {
+        assert_eq!(run(cmd_copy_mode_exec, &[], None), vec![ModeOp::Copy(copy(1))]);
+        let mut want = copy(1);
+        want.source = PaneId(2);
+        want.page_up = true;
+        want.page_down = true;
+        want.exit_at_bottom = true;
+        assert_eq!(
+            run(cmd_copy_mode_exec, &[('s', Some("%2")), ('u', None), ('d', None), ('e', None)], None),
+            vec![ModeOp::Copy(want)]
+        );
+    }
+
+    #[test]
+    fn copy_mode_q_leaves_every_mode() {
+        assert_eq!(run(cmd_copy_mode_exec, &[('q', None), ('u', None)], None), vec![ModeOp::ResetAll(PaneId(1))]);
+    }
+
+    #[test]
+    fn copy_mode_m_takes_the_mouse_pane_of_the_clients_session() {
+        let mut want = copy(3);
+        want.drag = Some(ClientId(7));
+        assert_eq!(run(cmd_copy_mode_exec, &[('M', None)], Some((3, 0))), vec![ModeOp::Copy(want)]);
+        assert_eq!(run(cmd_copy_mode_exec, &[('M', None)], Some((3, 1))), vec![]);
+        assert_eq!(run(cmd_copy_mode_exec, &[('M', None)], None), vec![]);
+    }
+
+    #[test]
+    fn clock_mode_starts_the_clock() {
+        assert_eq!(
+            run(cmd_clock_mode_exec, &[], None),
+            vec![ModeOp::Enter { pane: PaneId(1), mode: Mode::Clock }]
+        );
     }
 }

@@ -627,6 +627,20 @@ impl CmdHost for ItemHost {
         }
     }
 
+    fn mouse_session(&mut self) -> Option<SessionId> {
+        if self.item.is_null() {
+            return None;
+        }
+        let mut s = null_mut();
+        // SAFETY: as in mouse_pane. cmd_mouse_pane sets s to a session of
+        // the registry when it finds a pane.
+        unsafe {
+            let m = &(*cmdq_get_event(self.item)).m;
+            cmd_mouse_pane(m, &raw mut s, null_mut())?;
+            (!s.is_null()).then(|| (*s).sid())
+        }
+    }
+
     fn find_target(&mut self, target: Option<&[u8]>, kind: cmd_find_type, flags: cmd_find_flags) -> Option<FoundTarget> {
         if self.item.is_null() {
             return None;
@@ -1209,6 +1223,7 @@ unsafe fn cmd_apply_effects(
                         failed = Err(error);
                     }
                 }
+                CmdEffect::Mode(op) => crate::mode_ops::mode_op_apply(item, op),
                 CmdEffect::Session(op) => {
                     if let Err(error) = crate::session_ops::session_op_apply(item, op) {
                         debug_assert!(failed.is_ok(), "two effects failed");

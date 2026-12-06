@@ -1,0 +1,62 @@
+// Copyright (c) 2007 Nicholas Marriott <nicholas.marriott@gmail.com>
+//
+// Permission to use, copy, modify, and distribute this software for any
+// purpose with or without fee is hereby granted, provided that the above
+// copyright notice and this permission notice appear in all copies.
+//
+// THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+// WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+// MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+// ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+// WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
+// IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
+// OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+//! Carries out what the mode commands decided (run 50, F8 part 8): the
+//! C-shaped steps of copy-mode and clock-mode,
+//! moved here from the command files as they were, in C's order.
+
+use crate::cmd_::mode_op::{CopyMode, Mode, ModeOp};
+use crate::*;
+
+/// Carries out `op` for the command of `item`, whose arguments the
+/// mode reads when it starts.
+pub unsafe fn mode_op_apply(item: *mut cmdq_item, op: ModeOp) {
+    debug_assert!(!item.is_null(), "mode commands do not run detached");
+    unsafe {
+        match op {
+            ModeOp::ResetAll(pane) => {
+                if let Some(wp) = pane_from_id(pane) {
+                    window_pane_reset_mode_all(wp);
+                }
+            }
+            ModeOp::Enter { pane, mode } => {
+                let Some(wp) = pane_from_id(pane) else { return };
+                let (mode, target, args) = match mode {
+                    Mode::Clock => (&raw const WINDOW_CLOCK_MODE, null_mut(), null_mut()),
+                };
+                window_pane_set_mode(wp, null_mut(), mode, target, args);
+            }
+            ModeOp::Copy(copy) => copy_mode(item, copy),
+        }
+    }
+}
+
+/// copy-mode's steps after the checks.
+unsafe fn copy_mode(item: *mut cmdq_item, copy: CopyMode) {
+    unsafe {
+        let Some(wp) = pane_from_id(copy.pane) else { return };
+        let swp = pane_from_id(copy.source).unwrap_or(wp);
+        let args = cmd_get_args((*item).cmd);
+        if window_pane_set_mode(wp, swp, &raw const WINDOW_COPY_MODE, null_mut(), args) == 0
+            && let Some(c) = copy.drag.and_then(|id| client_from_id(id))
+        {
+            window_copy_start_drag(c, &raw mut (*cmdq_get_event(item)).m);
+        }
+        if copy.page_up {
+            window_copy_pageup(wp, 0);
+        }
+        if copy.page_down {
+            window_copy_pagedown(wp, 0, copy.exit_at_bottom);
+        }
+    }
+}

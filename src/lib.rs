@@ -112,6 +112,7 @@ cfg_pub_mods! {
     mod server_client;
     mod server_fn;
     mod session_;
+    mod mode_ops;
     mod session_ops;
     mod links;
     mod sort;
