@@ -74,7 +74,7 @@ unsafe fn cmd_find_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
             )
         } else if c && n {
             format_nul!(
-                "#{{{{||:#{{{{C{}:{}}}}},#{{{{m{}:{}{}{},#{{{{window_name}}}}}}}}}}}}",
+                "#{{||:#{{C{}:{}}},#{{m{}:{}{}{},#{{window_name}}}}}}",
                 _s(suffix),
                 _s(s),
                 _s(suffix),
