@@ -14,6 +14,7 @@
 use crate::libc::{sscanf, tcgetattr};
 use crate::*;
 use crate::clean_name::clean_name;
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::options_::*;
 
 const NEW_SESSION_TEMPLATE: *const u8 = c!("#{session_name}:");
@@ -50,10 +51,17 @@ pub static CMD_HAS_SESSION_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_new_session_exec),
+    exec: CmdExec::Ctx(cmd_has_session_exec),
 
     source: cmd_entry_flag::zeroed(),
 };
+
+/// has-session: the queue looked the target session up before the
+/// command runs and failed it with "can't find session" when there is
+/// none, so there is nothing left to do.
+fn cmd_has_session_exec(_ctx: &mut CmdCtx<'_>) -> CmdResult {
+    Ok(CmdFlow::Done)
+}
 
 unsafe fn cmd_new_session_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
     let __func__ = c!("cmd_new_session_exec");
@@ -88,12 +96,6 @@ unsafe fn cmd_new_session_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
         let retval;
 
         'fail: {
-            if std::ptr::eq(cmd_get_entry(self_), &CMD_HAS_SESSION_ENTRY) {
-                // cmd_find_target() will fail if the session cannot be found,
-                // so always return success here.
-                return cmd_retval::CMD_RETURN_NORMAL;
-            }
-
             if args_has(args, 't') && (count != 0 || args_has(args, 'n')) {
                 cmdq_error!(item, "command or window name given with target");
                 return cmd_retval::CMD_RETURN_ERROR;
@@ -437,5 +439,19 @@ unsafe fn cmd_new_session_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
         // newname = None;
         free_(prefix);
         cmd_retval::CMD_RETURN_ERROR
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::testing::{args, ctx, parts};
+
+    #[test]
+    fn has_session_succeeds_and_changes_nothing() {
+        let a = args(&[], &[]);
+        let mut c = ctx(&a, parts());
+        assert!(matches!(cmd_has_session_exec(&mut c), Ok(CmdFlow::Done)));
+        assert!(c.take_effects().is_empty());
     }
 }
