@@ -162,6 +162,16 @@ pub enum MenuAction {
     Choose(usize),
 }
 
+/// What came of a menu, as its owner is told when it closes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuOutcome {
+    /// Item `index` was chosen, which has `key`.
+    Chosen { index: usize, key: key_code },
+    /// The menu closed without a choice (a key, a click outside, its
+    /// window went, another menu took its place).
+    Closed,
+}
+
 /// An open menu: the list, its place in the window, its flags and the
 /// item that is chosen.
 #[derive(Clone, Debug)]

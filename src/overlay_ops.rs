@@ -49,10 +49,11 @@ pub unsafe fn overlay_op_apply(item: *mut cmdq_item, op: OverlayOp) {
 unsafe fn menu_open(item: *mut cmdq_item, open: MenuOpen) {
     unsafe {
         let Some(tc) = client_from_id(open.client) else { return };
-        let style = |s: &Option<Vec<u8>>| s.as_ref().map(|s| CString::new(s.clone()).unwrap_or_default());
-        let (style, selected, border) = (style(&open.style), style(&open.selected_style), style(&open.border_style));
-        let ptr = |s: &Option<CString>| s.as_ref().map_or(null(), |s| s.as_ptr().cast());
-        let _opened = menu_display(
+        let (style, selected, border) = (c_string(&open.style), c_string(&open.selected_style), c_string(&open.border_style));
+        let ptr = c_ptr;
+        // A menu without an owner: if it does not open there is nothing
+        // to give back.
+        let _ = menu_display(
             open.menu,
             open.flags,
             open.starting_choice,
@@ -66,7 +67,6 @@ unsafe fn menu_open(item: *mut cmdq_item, open: MenuOpen) {
             ptr(&border),
             cmdq_get_target(item),
             None,
-            null_mut(),
         );
     }
 }

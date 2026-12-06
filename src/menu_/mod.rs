@@ -20,7 +20,7 @@ use crate::*;
 use crate::options_::*;
 
 pub mod state;
-pub use state::{Menu, MenuAction, MenuMouse, MenuState};
+pub use state::{Menu, MenuAction, MenuMouse, MenuOutcome, MenuState};
 #[cfg(test)]
 pub use state::MenuItem;
 
@@ -64,11 +64,18 @@ pub struct menu_data {
     /// The menu as drawn, at the size of the menu.
     pub s: screen,
 
-    /// Called with the choice instead of running its command, and with
-    /// `u32::MAX` when the menu closes without one.
-    pub cb: menu_choice_cb,
-    pub data: *mut c_void,
+    /// Who is told what came of the menu instead of running the chosen
+    /// item's command. Taken when told, so it is told once.
+    pub owner: Option<MenuOwner>,
 }
+
+/// The owner of a menu, told its [`MenuOutcome`] when it closes. A menu
+/// without one (display-menu's) runs the chosen item's command.
+pub enum MenuOwner {
+    /// A tree mode's menu (`mode_tree_display_menu`).
+    Tree(crate::mode_tree::TreeMenu),
+}
+
 
 /// Adds `items` to `menu`, as `menu_add_item` does.
 ///
@@ -267,8 +274,8 @@ pub unsafe fn menu_update(md: *mut menu_data) {
 unsafe fn menu_free_data(md: Box<menu_data>) {
     unsafe {
         let md = Box::into_raw(md);
-        if let Some(cb) = (*md).cb {
-            cb(u32::MAX, KEYC_NONE, (*md).data);
+        if let Some(MenuOwner::Tree(menu)) = (*md).owner.take() {
+            crate::mode_tree::mode_tree_menu_done(menu, MenuOutcome::Closed);
         }
         screen_free(&raw mut (*md).s);
         drop(Box::from_raw(md));
@@ -335,11 +342,10 @@ pub unsafe fn menu_key(c: *mut client, md: *mut menu_data, event: *const key_eve
             MenuAction::Choose(n) => n,
         };
 
-        // Copied out: the callback and the commands may close the menu.
+        // Copied out: the owner and the commands may close the menu.
         let item = (&(*md).state.menu.items)[n].clone();
-        if let Some(cb) = (*md).cb {
-            cb(n as u32, item.key, (*md).data);
-            (*md).cb = None;
+        if let Some(MenuOwner::Tree(menu)) = (*md).owner.take() {
+            crate::mode_tree::mode_tree_menu_done(menu, MenuOutcome::Chosen { index: n, key: item.key });
             return 1;
         }
 
@@ -368,19 +374,19 @@ pub unsafe fn menu_key(c: *mut client, md: *mut menu_data, event: *const key_eve
 /// is given, else client `c`'s current one. It is placed at `px`, `py`
 /// in the window (moved in to fit), with border `lines`, the three
 /// styles (options, changed by `style`, `selected_style` and
-/// `border_style` if not null), the starting choice and whom to tell.
-/// A menu the window had before is closed. The menu runs its command
-/// with the event of `item`, and nothing waits for it.
+/// `border_style` if not null), the starting choice and the owner to
+/// tell what came of it. A menu the window had before is closed. A menu
+/// without an owner runs the chosen command with the event of `item`,
+/// and nothing waits for it.
 ///
-/// Returns false when there is no window to open it on (the target's
-/// window has gone). The menu is dropped then and `cb` never runs, so
-/// the caller frees `data`.
+/// Fails when there is no window to open it on (the target's window has
+/// gone). The menu is dropped then and the owner is given back untold
+/// (ENG-224, upstream bec6ce54).
 ///
 /// # Safety
 /// `c` must be a valid client with a session unless `fs` is given, the
 /// styles valid or null, `item` and `fs` valid or null.
 #[expect(clippy::too_many_arguments, reason = "the arguments of the C function")]
-#[must_use]
 pub unsafe fn menu_display(
     menu: Menu,
     flags: menu_flags,
@@ -394,9 +400,8 @@ pub unsafe fn menu_display(
     selected_style: *const u8,
     border_style: *const u8,
     fs: *mut cmd_find_state,
-    cb: menu_choice_cb,
-    data: *mut c_void,
-) -> bool {
+    owner: Option<MenuOwner>,
+) -> Result<(), Option<MenuOwner>> {
     unsafe {
         let w = if fs.is_null() {
             winlink_window((*client_get_session(c)).curw_id())
@@ -404,7 +409,7 @@ pub unsafe fn menu_display(
             (*fs).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut())
         };
         if w.is_null() {
-            return false;
+            return Err(owner);
         }
         let o = (*w).options;
 
@@ -440,8 +445,7 @@ pub unsafe fn menu_display(
             key,
             m,
             s: screen_placeholder(),
-            cb,
-            data,
+            owner,
         });
         let md = Box::into_raw(md);
 
@@ -462,7 +466,7 @@ pub unsafe fn menu_display(
         redraw_invalidate_scene(&*w);
         window_update_focus(w);
         server_redraw_window(w);
-        true
+        Ok(())
     }
 }
 
@@ -470,8 +474,9 @@ pub unsafe fn menu_display(
 mod tests {
     use super::*;
 
-    /// A menu for a window that is gone does not open, and says so, so
-    /// the caller can free what it gave the menu (ENG-224).
+    /// A menu for a window that is gone does not open, and gives its
+    /// owner back untold, so the owner can let go of what it holds
+    /// (ENG-224).
     #[test]
     fn a_menu_without_a_window_does_not_open() {
         let mut fs = cmd_find_state {
@@ -494,10 +499,9 @@ mod tests {
                 null(),
                 null(),
                 &raw mut fs,
-                None,
-                null_mut(),
+                Some(MenuOwner::Tree(crate::mode_tree::TreeMenu::detached())),
             )
         };
-        assert!(!opened);
+        assert!(matches!(opened, Err(Some(MenuOwner::Tree(_)))));
     }
 }

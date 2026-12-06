@@ -127,13 +127,22 @@ struct mode_tree_line {
     flat: i32,
 }
 
-/// An open menu of a tree mode: the tree, the client that opened it (by
-/// ID: a menu belongs to its window and can outlive the client) and the
-/// line it was opened on.
-struct mode_tree_menu {
+/// The owner of a tree mode's open menu: the tree, the client that
+/// opened it (by ID: a menu belongs to its window and can outlive the
+/// client) and the line it was opened on. It holds a reference on the
+/// tree, given back by [`mode_tree_menu_done`].
+pub struct TreeMenu {
     data: *mut mode_tree_data,
     c: Option<ClientId>,
     line: u32,
+}
+
+#[cfg(test)]
+impl TreeMenu {
+    /// An owner with no tree, for tests that never tell it.
+    pub fn detached() -> Self {
+        TreeMenu { data: null_mut(), c: None, line: 0 }
+    }
 }
 
 static MODE_TREE_MENU_ITEMS: [menu_item; 4] = [
@@ -1357,32 +1366,28 @@ pub unsafe fn mode_tree_filter_free(data: NonNull<mode_tree_data>) {
     }
 }
 
-pub unsafe fn mode_tree_menu_callback(
-    _idx: u32,
-    key: key_code,
-    data: *mut c_void,
-) {
+/// Acts on what came of a tree mode's menu (`mode_tree_menu_callback`):
+/// a choice runs the mode's menu callback with the item's key on the
+/// line the menu was opened on, unless the mode has died or the line is
+/// gone. Gives back the menu's reference on the tree either way.
+///
+/// # Safety
+/// `menu` must hold its reference on a tree that is still allocated.
+pub unsafe fn mode_tree_menu_done(menu: TreeMenu, outcome: MenuOutcome) {
     unsafe {
-        let mtm: *mut mode_tree_menu = data.cast();
-        let mtd: *mut mode_tree_data = (*mtm).data.cast();
-
-        'out: {
-            if (*mtd).dead != 0 || key == KEYC_NONE {
-                break 'out;
-            }
-
-            if (*mtm).line >= (*mtd).line_list.len() as u32 {
-                break 'out;
-            }
-            (*mtd).current = (*mtm).line;
+        let mtd = menu.data;
+        if let MenuOutcome::Chosen { key, .. } = outcome
+            && key != KEYC_NONE
+            && (*mtd).dead == 0
+            && menu.line < (*mtd).line_list.len() as u32
+        {
+            (*mtd).current = menu.line;
             // A client that is gone is no client, where 3.8 passes its
             // freed pointer.
-            let c = (*mtm).c.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+            let c = menu.c.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
             (*mtd).menucb.unwrap()(NonNull::new((*mtd).modedata).unwrap(), c, key);
         }
-        // out:
         mode_tree_remove_ref(mtd);
-        free_(mtm);
     }
 }
 
@@ -1419,11 +1424,11 @@ pub unsafe fn mode_tree_display_menu(
         let mut menu = menu_create(&title);
         menu_add_items(&mut menu, items, null_mut(), c, null_mut());
 
-        let mtm = Box::leak(Box::new(mode_tree_menu {
+        let owner = TreeMenu {
             data: mtd,
             c: client_to_id(c),
             line,
-        })) as *mut mode_tree_menu;
+        };
         (*mtd).references += 1;
 
         #[expect(clippy::manual_midpoint, reason = "not really being used as midpoint calculation")]
@@ -1447,14 +1452,12 @@ pub unsafe fn mode_tree_display_menu(
             null_mut(),
             null_mut(),
             null_mut(),
-            Some(mode_tree_menu_callback),
-            mtm.cast(),
+            Some(MenuOwner::Tree(owner)),
         );
-        if !opened {
-            // The callback never runs, so its reference on the mode and
-            // its box are given back here (upstream bec6ce54).
-            mode_tree_remove_ref(mtd);
-            drop(Box::from_raw(mtm));
+        if let Err(Some(MenuOwner::Tree(owner))) = opened {
+            // The menu never tells its owner, so the reference on the
+            // mode is given back here (upstream bec6ce54).
+            mode_tree_remove_ref(owner.data);
         }
     }
 }
