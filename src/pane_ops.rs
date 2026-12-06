@@ -126,78 +126,11 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                 let w = winlink_window(winlink);
                 let current = cmdq_get_current(item);
                 let wl = winlink;
-                let mut wp: *mut window_pane;
-                let lc: Option<LayoutCellId>;
-                let sx: u32;
-                let sy: u32;
-                let xoff: u32;
-                let yoff: u32;
 
                 window_push_zoom(w, false, zoom);
-
-                if down {
-                    wp = window_pane_ptr((*w).state.panes.back());
-                    (*w).state.panes.remove(PaneId((*wp).id));
-                    (*w).state.panes.push_front(PaneId((*wp).id));
-
-                    lc = pane_layout_cell(wp);
-                    xoff = (*wp).xoff;
-                    yoff = (*wp).yoff;
-
-                    sx = (*wp).sx;
-                    sy = (*wp).sy;
-
-                    for wp_ in window_panes(w) {
-                        wp = wp_;
-                        let wp2 = window_pane_next_in_list(wp);
-                        if wp2.is_null() {
-                            break;
-                        }
-                        (*w).state.layout.give_cell(PaneId((*wp).id), pane_layout_cell(wp2));
-                        (*wp).xoff = (*wp2).xoff;
-                        (*wp).yoff = (*wp2).yoff;
-                        window_pane_resize(wp, (*wp2).sx, (*wp2).sy);
-                    }
-                    (*w).state.layout.give_cell(PaneId((*wp).id), lc);
-                    (*wp).xoff = xoff;
-                    (*wp).yoff = yoff;
-                    window_pane_resize(wp, sx, sy);
-
-                    wp = window_pane_prev_in_list(window_active_pane(w));
-                    if wp.is_null() {
-                        wp = window_pane_ptr((*w).state.panes.back());
-                    }
-                } else {
-                    wp = window_pane_ptr((*w).state.panes.first());
-                    (*w).state.panes.remove(PaneId((*wp).id));
-                    (*w).state.panes.push_back(PaneId((*wp).id));
-
-                    lc = pane_layout_cell(wp);
-                    xoff = (*wp).xoff;
-                    yoff = (*wp).yoff;
-                    sx = (*wp).sx;
-                    sy = (*wp).sy;
-                    for wp_ in window_panes(w).collect::<Vec<_>>().into_iter().rev() {
-                        wp = wp_;
-                        let wp2 = window_pane_prev_in_list(wp);
-                        if wp2.is_null() {
-                            break;
-                        }
-                        (*w).state.layout.give_cell(PaneId((*wp).id), pane_layout_cell(wp2));
-                        (*wp).xoff = (*wp2).xoff;
-                        (*wp).yoff = (*wp2).yoff;
-                        window_pane_resize(wp, (*wp2).sx, (*wp2).sy);
-                    }
-                    (*w).state.layout.give_cell(PaneId((*wp).id), lc);
-                    (*wp).xoff = xoff;
-                    (*wp).yoff = yoff;
-                    window_pane_resize(wp, sx, sy);
-
-                    wp = window_pane_next_in_list(window_active_pane(w));
-                    if wp.is_null() {
-                        wp = window_pane_ptr((*w).state.panes.first());
-                    }
-                }
+                let (events, next) = (*w).state.rotate(down);
+                window_apply(w, events);
+                let wp = window_pane_ptr(Some(next));
 
                 window_set_active_pane(w, wp, 1);
                 cmd_find_from_winlink_pane(current, wl, wp, cmd_find_flags::empty());
@@ -251,29 +184,13 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                     crate::server_client::server_client_remove_pane((*src_wp).id);
                     crate::server_client::server_client_remove_pane((*dst_wp).id);
 
-                    let mut tmp_wp = window_pane_prev_in_list(dst_wp);
-                    (*dst_w).state.panes.remove(PaneId((*dst_wp).id));
-                    (*src_w).state.panes.replace(PaneId((*src_wp).id), PaneId((*dst_wp).id));
-                    if tmp_wp == src_wp {
-                        tmp_wp = dst_wp;
-                    }
-                    if tmp_wp.is_null() {
-                        (*dst_w).state.panes.push_front(PaneId((*src_wp).id));
+                    // The order, the cells and the places.
+                    let (src_id, dst_id) = (PaneId((*src_wp).id), PaneId((*dst_wp).id));
+                    let events = if src_w == dst_w {
+                        (*src_w).state.swap_panes(src_id, dst_id)
                     } else {
-                        (*dst_w).state.panes.insert_after(PaneId((*tmp_wp).id), PaneId((*src_wp).id));
-                    }
-
-                    // Each pane takes the other's cell, which stays in its
-                    // window's layout.
-                    let src_lc = pane_layout_cell(src_wp);
-                    let dst_lc = pane_layout_cell(dst_wp);
-                    if src_w == dst_w {
-                        (*src_w).state.layout.give_cell(PaneId((*src_wp).id), dst_lc);
-                        (*src_w).state.layout.give_cell(PaneId((*dst_wp).id), src_lc);
-                    } else {
-                        (*src_w).state.layout.give_cell(PaneId((*dst_wp).id), src_lc);
-                        (*dst_w).state.layout.give_cell(PaneId((*src_wp).id), dst_lc);
-                    }
+                        (*src_w).state.swap_panes_with(src_id, &mut (*dst_w).state, dst_id)
+                    };
 
                     window_pane_set_window(src_wp, dst_w);
                     options_set_parent(&mut *(*src_wp).options, (*dst_w).options);
@@ -284,24 +201,14 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                     (*dst_wp).flags |=
                         window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
 
-                    let sx = (*src_wp).sx;
-                    let sy = (*src_wp).sy;
-                    let xoff = (*src_wp).xoff;
-                    let yoff = (*src_wp).yoff;
-                    (*src_wp).xoff = (*dst_wp).xoff;
-                    (*src_wp).yoff = (*dst_wp).yoff;
-                    window_pane_resize(src_wp, (*dst_wp).sx, (*dst_wp).sy);
-                    (*dst_wp).xoff = xoff;
-                    (*dst_wp).yoff = yoff;
-                    window_pane_resize(dst_wp, sx, sy);
+                    window_apply(src_w, events);
 
                     if !detached {
                         if src_w != dst_w {
                             window_set_active_pane(src_w, dst_wp, 1);
                             window_set_active_pane(dst_w, src_wp, 1);
                         } else {
-                            tmp_wp = dst_wp;
-                            window_set_active_pane(src_w, tmp_wp, 1);
+                            window_set_active_pane(src_w, dst_wp, 1);
                         }
                     } else {
                         if window_active_pane(src_w) == src_wp {

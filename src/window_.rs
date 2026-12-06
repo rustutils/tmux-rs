@@ -889,6 +889,22 @@ pub unsafe fn window_apply(w: *mut window, events: Vec<WindowEvent>) {
                     events_fire_window("window-layout-changed", w);
                     redraw_invalidate_scene(&*w);
                 }
+                WindowEvent::PanesMoved(pairs) => {
+                    // Every place as it was before any pane moved.
+                    let places: Vec<(u32, u32, u32, u32)> = pairs
+                        .iter()
+                        .map(|&(_, from)| {
+                            let from = window_pane_ptr(Some(from));
+                            ((*from).xoff, (*from).yoff, (*from).sx, (*from).sy)
+                        })
+                        .collect();
+                    for (&(pane, _), (xoff, yoff, sx, sy)) in pairs.iter().zip(places) {
+                        let wp = window_pane_ptr(Some(pane));
+                        (*wp).xoff = xoff;
+                        (*wp).yoff = yoff;
+                        window_pane_resize(wp, sx, sy);
+                    }
+                }
                 WindowEvent::Unzoomed { layout, notify } => {
                     for wp in window_panes(w) {
                         (*wp).flags &= !window_pane_flags::PANE_ZOOMED;

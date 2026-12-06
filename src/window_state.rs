@@ -68,6 +68,10 @@ pub enum WindowEvent {
     /// events, and fire window-unzoomed and window-layout-changed when
     /// `notify`.
     Unzoomed { layout: Vec<LayoutEvent>, notify: bool },
+    /// Each first pane takes the place (offset and size) the second had
+    /// before any of them moved, in this order (rotate-window,
+    /// swap-pane). Their cells have moved already.
+    PanesMoved(Vec<(PaneId, PaneId)>),
 }
 
 /// What a size worked out for a window does (`WindowState::size_change`).
@@ -322,6 +326,80 @@ impl WindowState {
         self.new_ypixel = size.ypixel;
         self.resize_pending = true;
         SizeChange::Later
+    }
+
+    /// rotate-window: the last pane goes to the front (`down`) or the
+    /// first to the back, and every pane takes the cell and place of
+    /// the pane after it (`down`) or before it, which is where it stood
+    /// in the order. Returns the event that moves the panes and the pane
+    /// to make active: the one before the active pane (`down`) or after
+    /// it, wrapping.
+    pub fn rotate(&mut self, down: bool) -> (Vec<WindowEvent>, PaneId) {
+        let moved = if down { self.panes.back() } else { self.panes.first() };
+        let moved = moved.expect("a window with panes");
+        self.panes.remove(moved);
+        if down {
+            self.panes.push_front(moved);
+        } else {
+            self.panes.push_back(moved);
+        }
+        let order = self.panes.ids().to_vec();
+        let n = order.len();
+        // Pairs (pane, the pane whose cell and place it takes), in C's
+        // order: front to back for down, back to front for up.
+        let pairs: Vec<(PaneId, PaneId)> = if down {
+            (0..n).map(|i| (order[i], order[(i + 1) % n])).collect()
+        } else {
+            (0..n).rev().map(|i| (order[i], order[(i + n - 1) % n])).collect()
+        };
+        let cells: Vec<_> = pairs.iter().map(|&(_, from)| self.layout.pane_cell(from)).collect();
+        for (&(pane, _), cell) in pairs.iter().zip(cells) {
+            self.layout.give_cell(pane, cell);
+        }
+        let active = self.active.expect("a window with panes has an active pane");
+        let next = if down {
+            self.panes.prev(active).or(self.panes.back())
+        } else {
+            self.panes.next(active).or(self.panes.first())
+        };
+        (vec![WindowEvent::PanesMoved(pairs)], next.expect("a window with panes"))
+    }
+
+    /// swap-pane within one window: `src` and `dst` change places in the
+    /// order and take each other's cells (3.8's list steps, which put
+    /// `src` after the pane before `dst`).
+    pub fn swap_panes(&mut self, src: PaneId, dst: PaneId) -> Vec<WindowEvent> {
+        let mut after = self.panes.prev(dst);
+        self.panes.remove(dst);
+        self.panes.replace(src, dst);
+        if after == Some(src) {
+            after = Some(dst);
+        }
+        match after {
+            Some(after) => self.panes.insert_after(after, src),
+            None => self.panes.push_front(src),
+        }
+        let (src_lc, dst_lc) = (self.layout.pane_cell(src), self.layout.pane_cell(dst));
+        self.layout.give_cell(src, dst_lc);
+        self.layout.give_cell(dst, src_lc);
+        vec![WindowEvent::PanesMoved(vec![(src, dst), (dst, src)])]
+    }
+
+    /// swap-pane across two windows: `src` of this window and `dst` of
+    /// `other` change windows, places in the order and cells. The active
+    /// panes and stacks are the caller's to fix, as in 3.8.
+    pub fn swap_panes_with(&mut self, src: PaneId, other: &mut WindowState, dst: PaneId) -> Vec<WindowEvent> {
+        let after = other.panes.prev(dst);
+        other.panes.remove(dst);
+        self.panes.replace(src, dst);
+        match after {
+            Some(after) => other.panes.insert_after(after, src),
+            None => other.panes.push_front(src),
+        }
+        let (src_lc, dst_lc) = (self.layout.pane_cell(src), other.layout.pane_cell(dst));
+        self.layout.give_cell(dst, src_lc);
+        other.layout.give_cell(src, dst_lc);
+        vec![WindowEvent::PanesMoved(vec![(src, dst), (dst, src)])]
     }
 
     /// The pane next to `from` in `dir` (3.8's `window_pane_find_up`,
@@ -595,6 +673,78 @@ mod tests {
     }
 
     #[test]
+    fn rotate_moves_the_order_the_cells_and_the_active_pane() {
+        let mut s = laid_out(3);
+        let cells: Vec<_> = (0..3).map(|i| s.layout.pane_cell(PaneId(i))).collect();
+        s.set_active(PaneId(1), false);
+        let (events, next) = s.rotate(true);
+        assert_eq!(s.panes.ids(), ids(&[2, 0, 1]).as_slice());
+        // Each pane takes the cell of the pane after it.
+        assert_eq!(s.layout.pane_cell(PaneId(2)), cells[0]);
+        assert_eq!(s.layout.pane_cell(PaneId(0)), cells[1]);
+        assert_eq!(s.layout.pane_cell(PaneId(1)), cells[2]);
+        assert_eq!(
+            events,
+            vec![WindowEvent::PanesMoved(vec![
+                (PaneId(2), PaneId(0)),
+                (PaneId(0), PaneId(1)),
+                (PaneId(1), PaneId(2))
+            ])]
+        );
+        // The pane before the active one.
+        assert_eq!(next, PaneId(0));
+        s.layout.check().unwrap();
+
+        let (events, next) = s.rotate(false);
+        assert_eq!(s.panes.ids(), ids(&[0, 1, 2]).as_slice());
+        assert_eq!(s.layout.pane_cell(PaneId(0)), cells[0]);
+        assert_eq!(
+            events,
+            vec![WindowEvent::PanesMoved(vec![
+                (PaneId(2), PaneId(1)),
+                (PaneId(1), PaneId(0)),
+                (PaneId(0), PaneId(2))
+            ])]
+        );
+        assert_eq!(next, PaneId(2));
+        s.layout.check().unwrap();
+    }
+
+    #[test]
+    fn swap_exchanges_places_and_cells() {
+        let mut s = laid_out(4);
+        let (c1, c3) = (s.layout.pane_cell(PaneId(1)), s.layout.pane_cell(PaneId(3)));
+        s.swap_panes(PaneId(1), PaneId(3));
+        assert_eq!(s.panes.ids(), ids(&[0, 3, 2, 1]).as_slice());
+        assert_eq!((s.layout.pane_cell(PaneId(1)), s.layout.pane_cell(PaneId(3))), (c3, c1));
+        s.layout.check().unwrap();
+        // Neighbours, both ways round.
+        s.swap_panes(PaneId(3), PaneId(2));
+        assert_eq!(s.panes.ids(), ids(&[0, 2, 3, 1]).as_slice());
+        s.swap_panes(PaneId(1), PaneId(0));
+        assert_eq!(s.panes.ids(), ids(&[1, 2, 3, 0]).as_slice());
+        s.layout.check().unwrap();
+    }
+
+    #[test]
+    fn swap_across_windows_moves_each_pane_into_the_other() {
+        let mut a = laid_out(2);
+        let mut b = WindowState::new(80, 24, 0, 0);
+        b.add_pane(PaneId(10), None, false, false);
+        let _ = b.layout.init(PaneId(10), 80, 24);
+        b.set_active(PaneId(10), false);
+        let (ca, cb) = (a.layout.pane_cell(PaneId(1)), b.layout.pane_cell(PaneId(10)));
+        let events = a.swap_panes_with(PaneId(1), &mut b, PaneId(10));
+        assert_eq!(a.panes.ids(), ids(&[0, 10]).as_slice());
+        assert_eq!(b.panes.ids(), ids(&[1]).as_slice());
+        assert_eq!((a.layout.pane_cell(PaneId(10)), b.layout.pane_cell(PaneId(1))), (ca, cb));
+        assert_eq!(a.layout.pane_cell(PaneId(1)), None);
+        assert_eq!(events, vec![WindowEvent::PanesMoved(vec![(PaneId(1), PaneId(10)), (PaneId(10), PaneId(1))])]);
+        a.layout.check().unwrap();
+        b.layout.check().unwrap();
+    }
+
+    #[test]
     fn a_window_of_one_pane_does_not_zoom() {
         let mut s = laid_out(1);
         assert_eq!(s.zoom(PaneId(0)), None);
@@ -689,7 +839,8 @@ mod tests {
         Ok(())
     }
 
-    /// Random splits, kills, selections, zooms and pushed zooms as the
+    /// Random splits, kills, selections, zooms, pushed zooms, rotations
+    /// and swaps as the
     /// commands do them (a split or kill unzooms first), checking the
     /// invariants after each. `WINDOW_STATE_SEEDS=n` runs more seeds.
     #[test]
@@ -708,7 +859,7 @@ mod tests {
                     let panes = s.panes.ids();
                     panes[rng.below(panes.len() as u64) as usize]
                 };
-                let what = rng.below(7);
+                let what = rng.below(9);
                 match what {
                     0 | 1 => {
                         let _ = s.unzoom(true);
@@ -746,6 +897,22 @@ mod tests {
                     }
                     5 => {
                         let _ = s.unzoom(true);
+                    }
+                    6 => {
+                        // rotate-window unzooms for the move.
+                        let _ = s.push_zoom(false, rng.below(2) == 0);
+                        let (_, next) = s.rotate(rng.below(2) == 0);
+                        s.set_active(next, true);
+                        let _ = s.pop_zoom();
+                    }
+                    7 => {
+                        let _ = s.push_zoom(false, rng.below(2) == 0);
+                        let (a, b) = (pick(&mut rng, &s), pick(&mut rng, &s));
+                        if a != b {
+                            s.swap_panes(a, b);
+                            s.set_active(b, true);
+                        }
+                        let _ = s.pop_zoom();
                     }
                     _ => {
                         let _ = s.push_zoom(rng.below(2) == 0, rng.below(2) == 0);
