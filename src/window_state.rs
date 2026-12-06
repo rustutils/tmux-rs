@@ -149,12 +149,16 @@ impl WindowState {
 
     /// Makes `pane`, one of the window's panes, the active one (3.8's
     /// `window_set_active_pane`): the pane active before goes on top of
-    /// the stack. Nothing happens when it is active already.
+    /// the stack. Nothing happens when it is active already. A pane a
+    /// zoom hides unzooms the window first (3.8).
     pub fn set_active(&mut self, pane: PaneId, notify: bool) -> Vec<WindowEvent> {
         debug_assert!(self.panes.contains(pane), "{pane:?} is not in the window");
         let mut events = Vec::new();
         if self.active == Some(pane) {
             return events;
+        }
+        if self.zoomed && !self.is_visible(pane) {
+            events.extend(self.unzoom(true).unwrap_or_default());
         }
         let last = self.active;
         self.stack_remove(pane, &mut events);
@@ -169,6 +173,12 @@ impl WindowState {
             notify,
         });
         events
+    }
+
+    /// Whether `pane` shows: every pane does unless a zoom hides it
+    /// (3.8's `window_pane_is_visible` for tiled panes).
+    pub fn is_visible(&self, pane: PaneId) -> bool {
+        !self.zoomed || self.layout.pane_cell(pane).is_some()
     }
 
     /// Puts a new pane in the list (3.8's `window_add_pane`): first in an
@@ -254,6 +264,8 @@ impl WindowState {
         if !self.was_zoomed {
             return None;
         }
+        // 3.8 forgets it once used.
+        self.was_zoomed = false;
         self.zoom(self.active?)
     }
 
@@ -530,6 +542,18 @@ mod tests {
     }
 
     #[test]
+    fn making_a_hidden_pane_active_unzooms() {
+        let mut s = laid_out(3);
+        s.zoom(PaneId(0)).unwrap();
+        assert!(s.is_visible(PaneId(0)) && !s.is_visible(PaneId(1)));
+        let events = changes(s.set_active(PaneId(1), true));
+        assert!(matches!(events[0], WindowEvent::Unzoomed { notify: true, .. }));
+        assert!(matches!(events[1], WindowEvent::ActiveChanged { active: PaneId(1), .. }));
+        assert!(!s.zoomed && s.is_visible(PaneId(2)));
+        s.layout.check().unwrap();
+    }
+
+    #[test]
     fn a_window_of_one_pane_does_not_zoom() {
         let mut s = laid_out(1);
         assert_eq!(s.zoom(PaneId(0)), None);
@@ -546,6 +570,8 @@ mod tests {
         s.set_active(PaneId(2), false);
         let events = s.pop_zoom().expect("zooms again");
         assert!(matches!(events[..], [WindowEvent::Zoomed { pane: PaneId(2), .. }]));
+        // Once only.
+        assert!(!s.was_zoomed);
         // Without the flag nothing zooms again.
         assert!(s.push_zoom(false, false).is_some());
         assert_eq!(s.pop_zoom(), None);

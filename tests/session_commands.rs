@@ -568,6 +568,20 @@ fn attach_session_to_a_window_or_pane_like_3_8() {
     ]);
 }
 
+/// Attaching to a pane that a zoom hides: 3.8 unzooms the window when
+/// it makes the pane active.
+#[test]
+fn attach_session_to_a_hidden_pane_like_3_8() {
+    like_3_8(&[
+        Run(&["splitw", "-d", "-t", "main:0"]),
+        Run(&["splitw", "-d", "-t", "main:0"]),
+        Run(&["resizep", "-Z", "-t", "main:0.0"]),
+        Client(&["attach", "-t", "main:0.2"]),
+        Run(&["resizep", "-Z", "-t", "main:0.2"]),
+        Client(&["attach", "-t", "main:0.2"]),
+    ]);
+}
+
 #[test]
 fn attach_session_flags_like_3_8() {
     like_3_8(&[
