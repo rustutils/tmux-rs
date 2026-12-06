@@ -11,9 +11,15 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+//! rename-session, converted to run in a [`CmdCtx`]. The session is
+//! renamed by `src/session_ops.rs`.
 
-use crate::*;
+#![forbid(unsafe_code)]
+
 use crate::clean_name::clean_name;
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::session_op::SessionOp;
+use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_RENAME_SESSION_ENTRY: cmd_entry = cmd_entry {
     name: "rename-session",
@@ -22,53 +28,95 @@ pub static CMD_RENAME_SESSION_ENTRY: cmd_entry = cmd_entry {
     args: args_parse::new("t:", 1, 1, None),
     usage: "[-t target-session] new-name",
 
-    target: cmd_entry_flag::new(
-        b't',
-        cmd_find_type::CMD_FIND_SESSION,
-        cmd_find_flags::empty(),
-    ),
+    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_SESSION, cmd_find_flags::empty()),
     source: cmd_entry_flag::zeroed(),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Old(cmd_rename_session_exec),
+    exec: CmdExec::Ctx(cmd_rename_session_exec),
 };
 
-unsafe fn cmd_rename_session_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let target = cmdq_get_target(item);
-        let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+/// rename-session's errors, with C's messages.
+#[derive(Debug, thiserror::Error)]
+enum RenameSessionError {
+    #[error("invalid session name: {}", String::from_utf8_lossy(.0))]
+    InvalidName(Vec<u8>),
+}
 
-        let tmp = format_single_from_target(item, args_string(args, 0));
-        let bytes = CStr::from_ptr(tmp.cast()).to_bytes();
-        let Some(newname) = clean_name(bytes, false) else {
-            cmdq_error!(item, "invalid session name: {}", String::from_utf8_lossy(bytes));
-            free_(tmp);
-            return cmd_retval::CMD_RETURN_ERROR;
-        };
-        free_(tmp);
-        if newname == (*s).name {
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-        if !session_find(&newname).is_null() {
-            cmdq_error!(item, "duplicate session: {}", newname);
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
+/// rename-session: expands the new name as a format for the target,
+/// checks and cleans it and gives it to the target session. That
+/// another session has the name is found out when it is renamed.
+fn cmd_rename_session_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    // A session target without CANFAIL: the queue found one.
+    let Some(session) = ctx.target_session().map(|s| s.id) else {
+        debug_assert!(false, "rename-session without a target session");
+        return Ok(CmdFlow::Done);
+    };
+    let template = ctx.args().string(0).unwrap_or_default().to_vec();
+    let expanded = ctx.expand_target(&template);
+    let Some(name) = clean_name(&expanded, false) else {
+        return Err(RenameSessionError::InvalidName(expanded).into());
+    };
+    ctx.session_op(SessionOp::Rename { session, name });
+    Ok(CmdFlow::Done)
+}
 
-        let mut payload = crate::events::payload_for_session(s);
-        payload.set_string("old_name", &*(*s).name);
-        payload.set_string("new_name", &*newname);
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
 
-        (*(&raw mut SESSIONS)).remove(&*(*s).name);
-        (*s).name = newname.clone().into();
-        (*(&raw mut SESSIONS)).insert(newname, s);
-        // The payload was built before the rename, its session item has
-        // to carry the new name.
-        payload.set("session", crate::events::payload_session(s));
+    use super::*;
+    use crate::SessionId;
+    use crate::cmd_::context::SessionInfo;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::cmd_::session_op::testing::session_ops;
 
-        server_status_session(s);
-        crate::events::events_fire("session-renamed", payload, null_mut());
+    /// Runs rename-session with `name` on session $3 and returns the
+    /// result and its session changes.
+    fn run(name: &str) -> (Result<(), String>, Vec<SessionOp>) {
+        let a = args(&[], &[name]);
+        let mut p = parts();
+        p.target_session = Some(SessionInfo {
+            id: SessionId(3),
+            environ: Rc::default(),
+        });
+        let mut c = ctx_with(&a, p, TestHost { plain: true, ..TestHost::default() });
+        let result = cmd_rename_session_exec(&mut c).map(|_| ()).map_err(|e| e.to_string());
+        (result, session_ops(&mut c))
     }
 
-    cmd_retval::CMD_RETURN_NORMAL
+    #[test]
+    fn renames_the_target_session() {
+        assert_eq!(
+            run("new"),
+            (
+                Ok(()),
+                vec![SessionOp::Rename {
+                    session: SessionId(3),
+                    name: "new".to_string()
+                }]
+            )
+        );
+    }
+
+    #[test]
+    fn cleans_the_name() {
+        assert_eq!(
+            run("a\\b"),
+            (
+                Ok(()),
+                vec![SessionOp::Rename {
+                    session: SessionId(3),
+                    name: "a\\\\b".to_string()
+                }]
+            )
+        );
+    }
+
+    #[test]
+    fn rejects_a_name_with_control_characters() {
+        assert_eq!(
+            run("a\u{1}b"),
+            (Err("invalid session name: a\u{1}b".to_string()), vec![])
+        );
+    }
 }

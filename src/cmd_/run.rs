@@ -1183,6 +1183,12 @@ unsafe fn cmd_apply_effects(
                         failed = Err(error);
                     }
                 }
+                CmdEffect::Session(op) => {
+                    if let Err(error) = crate::session_ops::session_op_apply(item, op) {
+                        debug_assert!(failed.is_ok(), "two effects failed");
+                        failed = Err(error);
+                    }
+                }
                 CmdEffect::Refresh { client, change } => {
                     if let Some(tc) = client_from_id(client) {
                         cmd_refresh_client_apply(tc, change);

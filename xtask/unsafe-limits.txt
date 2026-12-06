@@ -44,7 +44,6 @@
 2 src/cmd_/cmd_kill_session.rs
 2 src/cmd_/cmd_new_session.rs
 79 src/cmd_/cmd_queue.rs
-2 src/cmd_/cmd_rename_session.rs
 2 src/cmd_/cmd_switch_client.rs
 63 src/cmd_/mod.rs
 97 src/cmd_/run.rs
@@ -101,6 +100,7 @@
 137 src/server_client.rs
 57 src/server_fn.rs
 72 src/session_.rs
+4 src/session_ops.rs
 18 src/sort_get.rs
 8 src/spawn.rs
 51 src/status.rs

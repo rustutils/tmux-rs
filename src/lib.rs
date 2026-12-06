@@ -112,6 +112,7 @@ cfg_pub_mods! {
     mod server_client;
     mod server_fn;
     mod session_;
+    mod session_ops;
     mod links;
     mod sort;
     mod timestamp;

@@ -288,6 +288,9 @@ pub enum CmdEffect {
     /// Change windows as a window command decided
     /// (`src/window_ops.rs`). This effect may fail (see [`CmdEffect`]).
     Window(super::window_op::WindowOp),
+    /// Change sessions or attach a client as a session command decided
+    /// (`src/session_ops.rs`). This effect may fail (see [`CmdEffect`]).
+    Session(super::session_op::SessionOp),
 }
 
 /// The pipe pipe-pane starts: `sh -c` with the command, given the pane's
@@ -1237,6 +1240,12 @@ impl<'a> CmdCtx<'a> {
     /// Make the change `op` to windows once the command returns.
     pub fn window_op(&mut self, op: super::window_op::WindowOp) {
         self.effects.push(CmdEffect::Window(op));
+    }
+
+    /// Make the change `op` to sessions or clients once the command
+    /// returns.
+    pub fn session_op(&mut self, op: super::session_op::SessionOp) {
+        self.effects.push(CmdEffect::Session(op));
     }
 
     /// Make `change` to `client` once the command returns.
