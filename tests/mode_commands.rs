@@ -135,6 +135,7 @@ fn capture_pane_ranges_like_3_8() {
         &["capturep", "-p", "-t", "main:0"],
         &["capturep", "-p", "-t", "main:0", "-S", "0", "-E", "3"],
         &["capturep", "-p", "-t", "main:0", "-S", "-", "-E", "2"],
+        &["capturep", "-p", "-t", "main:0", "-S", "-5", "-E", "-1"],
         &[
             "capturep", "-p", "-t", "main:0", "-S", "-1000", "-E", "1000",
         ],

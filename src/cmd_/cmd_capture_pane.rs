@@ -134,7 +134,8 @@ unsafe fn cmd_capture_pane_history(
                     if n < 0 && (-n) as u32 > (*gd).hsize {
                         top = 0;
                     } else {
-                        top = (*gd).hsize + n as u32;
+                        // n is at least -hsize here.
+                        top = (*gd).hsize.wrapping_add_signed(n as i32);
                     }
                 }
             }
@@ -155,7 +156,8 @@ unsafe fn cmd_capture_pane_history(
                     if n < 0 && (-n) as u32 > (*gd).hsize {
                         bottom = 0;
                     } else {
-                        bottom = (*gd).hsize + n as u32;
+                        // n is at least -hsize here.
+                        bottom = (*gd).hsize.wrapping_add_signed(n as i32);
                     }
                 }
             }
