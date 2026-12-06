@@ -345,3 +345,75 @@ fn find_window_like_3_8() {
     ]);
     assert!(in_mode(&seen, "main:1.0", "tree-mode"));
 }
+
+/// -k: the pane is killed when its mode exits, however it exits.
+#[test]
+fn modes_with_k_kill_the_pane_like_3_8() {
+    let seen = like_3_8(&[
+        &["splitw", "-d", "-t", "main:0", "exec sleep 1000"],
+        &["splitw", "-d", "-t", "main:1", "exec sleep 1000"],
+        &["copy-mode", "-k", "-t", "main:0.0"],
+        &["copy-mode", "-t", "main:0.0"],
+        &["copy-mode", "-q", "-t", "main:0.0"],
+        &["choose-tree", "-k", "-t", "main:1.0"],
+        &["customize-mode", "-t", "main:1.0"],
+        &["copy-mode", "-q", "-t", "main:1.0"],
+    ]);
+    let panes = &seen[seen.len() - 3];
+    assert_eq!(panes.lines().count(), 2, "{panes}");
+}
+
+/// copy-mode -k, then the mode left by a page down past the bottom
+/// with -e, and by send-keys -X cancel.
+#[test]
+fn copy_mode_k_left_in_other_ways_like_3_8() {
+    let seen = like_3_8(&[
+        &["splitw", "-d", "-t", "main:0", "exec sleep 1000"],
+        &["splitw", "-d", "-t", "main:0", "exec sleep 1000"],
+        &["copy-mode", "-k", "-t", "main:0.0"],
+        &["copy-mode", "-d", "-e", "-t", "main:0.0"],
+        &["copy-mode", "-k", "-t", "main:1.0"],
+        &["send", "-X", "-t", "main:1.0", "cancel"],
+    ]);
+    // One of main:0's three panes and window 1 are gone.
+    let panes = &seen[seen.len() - 3];
+    assert_eq!(panes.lines().count(), 2, "{panes}");
+}
+
+/// clear-history leaves the modes first, so a mode started with -k
+/// kills the pane and there is no history left to clear (3.8 crashes
+/// there).
+#[test]
+fn clear_history_of_a_pane_in_a_mode_with_k() {
+    let seen = outcome(
+        &cargo_bin(),
+        &[
+            &["splitw", "-d", "-t", "main:0", "exec sleep 1000"],
+            &["copy-mode", "-k", "-t", "main:0.0"],
+            &["clear-history", "-t", "main:0.0"],
+        ],
+    );
+    assert!(seen[2].contains(" ok "), "{seen:?}");
+    let panes = &seen[seen.len() - 3];
+    assert_eq!(
+        panes.lines().filter(|l| l.starts_with("main:0.")).count(),
+        1,
+        "{panes}"
+    );
+}
+
+/// A respawned pane in a mode started with -k is not killed when its
+/// modes are left for the respawn (3.8 crashes there, ENG issue
+/// "respawn-pane -k of a pane in copy-mode -k").
+#[test]
+fn respawn_of_a_pane_in_a_mode_with_k() {
+    let seen = outcome(
+        &cargo_bin(),
+        &[
+            &["copy-mode", "-k", "-t", "main:1"],
+            &["respawn-pane", "-k", "-t", "main:1", "exec sleep 1000"],
+        ],
+    );
+    assert!(seen[1].contains(" ok "), "{seen:?}");
+    assert!(in_mode(&seen, "main:1.0", ""), "{seen:?}");
+}

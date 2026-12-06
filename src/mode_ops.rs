@@ -52,6 +52,9 @@ pub unsafe fn mode_op_apply(item: *mut cmdq_item, op: ModeOp) {
             ModeOp::ClearHistory { pane, hyperlinks } => {
                 let Some(wp) = pane_from_id(pane) else { return };
                 window_pane_reset_mode_all(wp);
+                // A mode started with -k may have killed the pane (3.8
+                // goes on with the freed pane).
+                let Some(wp) = pane_from_id(pane) else { return };
                 (*wp).term.base.grid.clear_history();
                 if hyperlinks {
                     screen_reset_hyperlinks((*wp).screen);

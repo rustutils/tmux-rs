@@ -1099,6 +1099,8 @@ struct window_mode_entry {
 
     screen: *mut screen,
     prefix: u32,
+    /// -k: the pane is killed when the mode exits (3.8).
+    kill: bool,
 }
 
 /// Offsets into pane buffer.

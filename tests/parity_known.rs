@@ -168,11 +168,9 @@ pub const OPTIONS: &[(&str, &str)] = &[
 pub const COMMANDS: &[(&str, &str)] = &[
     ("differs:break-pane", "Track 3: new command flags"),
     ("differs:capture-pane", "Track 3: new command flags"),
-    ("differs:choose-buffer", "Track 3: new command flags"),
     ("differs:choose-client", "Track 3: new command flags"),
     ("differs:choose-tree", "Track 3: new command flags"),
     ("differs:copy-mode", "Track 3: new command flags"),
-    ("differs:customize-mode", "Track 3: new command flags"),
     ("differs:display-message", "Track 3: new command flags"),
     ("differs:display-panes", "Track 3: new command flags"),
     ("differs:move-pane", "Track 3: new command flags"),

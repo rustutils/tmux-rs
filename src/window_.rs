@@ -1465,7 +1465,7 @@ unsafe fn window_pane_destroy(wp: *mut window_pane) {
     unsafe {
         // Closed without pane-prompt-closed, the pane is going.
         pane_prompt::window_pane_remove_prompt(wp, false);
-        window_pane_reset_mode_all(wp);
+        window_pane_clear_modes(wp);
         (*wp).term.sync_dirty.clear();
         // `searchstr` is `Option<String>`, dropped automatically by Box drop.
 
@@ -1753,11 +1753,13 @@ pub unsafe fn window_pane_set_mode(
                 data: null_mut(),
                 screen: null_mut(),
                 prefix: 1,
+                kill: false,
             }));
             (*wp).modes.insert(0, wme);
             (*wme).screen = ((*(*wme).mode).init)(NonNull::new_unchecked(wme), fs, args);
         }
 
+        (*wme).kill = !args.is_null() && args_has(args, 'k');
         (*wp).screen = (*wme).screen;
         (*wp).flags |= window_pane_flags::PANE_REDRAW | window_pane_flags::PANE_CHANGED;
 
@@ -1771,15 +1773,19 @@ pub unsafe fn window_pane_set_mode(
     }
 }
 
-pub unsafe fn window_pane_reset_mode(wp: *mut window_pane) {
+/// Leaves the pane's first mode and shows the next one, if any. When
+/// the mode was started with -k the pane is killed after it and true
+/// returned: the caller must not use `wp` again.
+pub unsafe fn window_pane_reset_mode(wp: *mut window_pane) -> bool {
     let func = "window_pane_reset_mode";
     unsafe {
         if (*wp).modes.is_empty() {
-            return;
+            return false;
         }
 
         let wme = (*wp).modes.remove(0);
         let previous = (*(*wme).mode).name;
+        let kill = (*wme).kill;
         ((*(*wme).mode).free)(NonNull::new(wme).unwrap());
         drop(Box::from_raw(wme));
 
@@ -1800,14 +1806,35 @@ pub unsafe fn window_pane_reset_mode(wp: *mut window_pane) {
         let current = (*wp).modes.first().map(|&wme| (*(*wme).mode).name);
         window_fire_pane_mode_changed("pane-mode-exited", wp, Some(previous), current, false);
         window_fire_pane_mode_changed("pane-mode-changed", wp, Some(previous), current, false);
+
+        if kill {
+            server_kill_pane(wp);
+        }
+        kill
     }
 }
 
+/// Leaves every mode of the pane, and stops when one started with -k
+/// killed it (3.8 goes on with the freed pane).
 pub unsafe fn window_pane_reset_mode_all(wp: *mut window_pane) {
     unsafe {
         while !(*wp).modes.is_empty() {
-            window_pane_reset_mode(wp);
+            if window_pane_reset_mode(wp) {
+                return;
+            }
         }
+    }
+}
+
+/// Leaves every mode of a pane that is going away or starts again,
+/// without killing it for a mode started with -k. 3.8 kills it there
+/// and crashes on a respawn.
+pub unsafe fn window_pane_clear_modes(wp: *mut window_pane) {
+    unsafe {
+        for &wme in &(*wp).modes {
+            (*wme).kill = false;
+        }
+        window_pane_reset_mode_all(wp);
     }
 }
 
