@@ -261,7 +261,7 @@ pub unsafe fn window_pane_set_window(wp: *mut window_pane, w: *mut window) {
 #[inline]
 pub unsafe fn window_active_pane(w: *mut window) -> *mut window_pane {
     unsafe {
-        (*w).active
+        (*w).state.active
             .and_then(|id| pane_from_id(id))
             .unwrap_or(null_mut())
     }
@@ -271,7 +271,7 @@ pub unsafe fn window_active_pane(w: *mut window) -> *mut window_pane {
 #[inline]
 pub unsafe fn window_set_active_pane_field(w: *mut window, wp: *mut window_pane) {
     unsafe {
-        (*w).active = if wp.is_null() { None } else { Some(PaneId((*wp).id)) };
+        (*w).state.active = if wp.is_null() { None } else { Some(PaneId((*wp).id)) };
     }
 }
 
@@ -317,8 +317,8 @@ pub unsafe fn window_pane_get_pane_status(wp: *mut window_pane) -> pane_status {
 /// `w` must be a valid window.
 pub unsafe fn window_shown_pane_status(w: *mut window) -> pane_status {
     unsafe {
-        if (*w).flags.intersects(window_flag::ZOOMED)
-            && let Some(wp) = (*w).active.and_then(|id| pane_from_id(id))
+        if (*w).state.zoomed
+            && let Some(wp) = (*w).state.active.and_then(|id| pane_from_id(id))
         {
             return window_pane_get_pane_status(wp);
         }
@@ -438,14 +438,14 @@ pub unsafe fn window_pane_ptr(id: Option<PaneId>) -> *mut window_pane {
 /// yielded, so a caller that removes other panes than the current one
 /// must check each pane again.
 pub unsafe fn window_panes(w: *const window) -> impl Iterator<Item = *mut window_pane> {
-    unsafe { (*w).panes.ids().to_vec().into_iter().map(|id| window_pane_ptr(Some(id))) }
+    unsafe { (*w).state.panes.ids().to_vec().into_iter().map(|id| window_pane_ptr(Some(id))) }
 }
 
 /// Get the next pane in the window's pane list, or null if this is the last.
 pub unsafe fn window_pane_next_in_list(wp: *mut window_pane) -> *mut window_pane {
     unsafe {
         let w = window_pane_window(wp);
-        window_pane_ptr((*w).panes.next(PaneId((*wp).id)))
+        window_pane_ptr((*w).state.panes.next(PaneId((*wp).id)))
     }
 }
 
@@ -453,7 +453,7 @@ pub unsafe fn window_pane_next_in_list(wp: *mut window_pane) -> *mut window_pane
 pub unsafe fn window_pane_prev_in_list(wp: *mut window_pane) -> *mut window_pane {
     unsafe {
         let w = window_pane_window(wp);
-        window_pane_ptr((*w).panes.prev(PaneId((*wp).id)))
+        window_pane_ptr((*w).state.panes.prev(PaneId((*wp).id)))
     }
 }
 
@@ -482,19 +482,9 @@ pub unsafe fn window_create(sx: u32, sy: u32, mut xpixel: u32, mut ypixel: u32) 
         std::ptr::write(&raw mut (*w).menu, None);
         (*w).flags = window_flag::empty();
 
-        std::ptr::write(&raw mut (*w).panes, PaneList::default());
-        (*w).active = None;
-
-        (*w).lastlayout = -1;
-        // Zeroed bytes are not a valid Layout (its maps), so write one.
-        std::ptr::write(&raw mut (*w).layout, Layout::new());
-
-        (*w).sx = sx;
-        (*w).sy = sy;
-        (*w).manual_sx = sx;
-        (*w).manual_sy = sy;
-        (*w).xpixel = xpixel;
-        (*w).ypixel = ypixel;
+        // Zeroed bytes are not a valid state (its maps and lists), so
+        // write one.
+        std::ptr::write(&raw mut (*w).state, WindowState::new(sx, sy, xpixel, ypixel));
 
         (*w).options = options_create(GLOBAL_W_OPTIONS);
 
@@ -518,8 +508,8 @@ pub unsafe fn window_create(sx: u32, sy: u32, mut xpixel: u32, mut ypixel: u32) 
             (*w_stable).id,
             sx,
             sy,
-            (*w_stable).xpixel,
-            (*w_stable).ypixel,
+            (*w_stable).state.xpixel,
+            (*w_stable).state.ypixel,
         );
         w_stable
     }
@@ -542,8 +532,8 @@ unsafe fn window_destroy(w: *mut window) {
         window_unzoom(w, 0);
         (*(&raw mut WINDOWS)).remove(&(*w).id);
 
-        (*w).layout = Layout::new();
-        (*w).old_layout = None;
+        (*w).state.layout = Layout::new();
+        (*w).state.old_layout = None;
 
         menu_destroy(w);
         window_destroy_panes(w);
@@ -717,28 +707,28 @@ pub unsafe fn window_resize(w: *mut window, sx: u32, sy: u32, mut xpixel: i32, m
             sx,
             sy,
             if xpixel == -1 {
-                (*w).xpixel
+                (*w).state.xpixel
             } else {
                 xpixel as u32
             },
             if ypixel == -1 {
-                (*w).ypixel
+                (*w).state.ypixel
             } else {
                 ypixel as u32
             },
         );
 
-        (*w).sx = sx;
-        (*w).sy = sy;
+        (*w).state.sx = sx;
+        (*w).state.sy = sy;
         if (*w).menu.is_some() {
             menu_resize(&mut *w);
             server_redraw_window(w);
         }
         if xpixel != -1 {
-            (*w).xpixel = xpixel as u32;
+            (*w).state.xpixel = xpixel as u32;
         }
         if ypixel != -1 {
-            (*w).ypixel = ypixel as u32;
+            (*w).state.ypixel = ypixel as u32;
         }
         redraw_invalidate_scene(&*w);
     }
@@ -765,8 +755,8 @@ pub unsafe fn window_pane_send_resize(wp: *mut window_pane, sx: u32, sy: u32) {
 
         ws.ws_col = sx as u16;
         ws.ws_row = sy as u16;
-        ws.ws_xpixel = (*w).xpixel as u16 * ws.ws_col;
-        ws.ws_ypixel = (*w).ypixel as u16 * ws.ws_row;
+        ws.ws_xpixel = (*w).state.xpixel as u16 * ws.ws_col;
+        ws.ws_ypixel = (*w).state.ypixel as u16 * ws.ws_row;
 
         // TODO sun ifdef
 
@@ -778,7 +768,7 @@ pub unsafe fn window_pane_send_resize(wp: *mut window_pane, sx: u32, sy: u32) {
 
 /// Whether `wp` is one of the panes of `w` (false for None).
 pub fn window_has_pane(w: &window, wp: Option<PaneId>) -> bool {
-    wp.is_some_and(|id| w.panes.contains(id))
+    wp.is_some_and(|id| w.state.panes.contains(id))
 }
 
 pub unsafe fn window_update_focus(w: *mut window) {
@@ -940,10 +930,10 @@ pub unsafe fn window_get_active_at(w: &window, x: u32, y: u32) -> *mut window_pa
 pub unsafe fn window_find_string(w: &window, s: &str) -> *mut window_pane {
     unsafe {
         let mut top: u32 = 0;
-        let mut bottom: u32 = w.sy - 1;
+        let mut bottom: u32 = w.state.sy - 1;
 
-        let mut x = w.sx / 2;
-        let mut y = w.sy / 2;
+        let mut x = w.state.sx / 2;
+        let mut y = w.state.sy / 2;
 
         let status: Result<pane_status, _> =
             options_get_number___::<i32>(&*w.options, "pane-border-status").try_into();
@@ -960,18 +950,18 @@ pub unsafe fn window_find_string(w: &window, s: &str) -> *mut window_pane {
         } else if s.eq_ignore_ascii_case("left") {
             x = 0;
         } else if s.eq_ignore_ascii_case("right") {
-            x = w.sx - 1;
+            x = w.state.sx - 1;
         } else if s.eq_ignore_ascii_case("top-left") {
             x = 0;
             y = top;
         } else if s.eq_ignore_ascii_case("top-right") {
-            x = w.sx - 1;
+            x = w.state.sx - 1;
             y = top;
         } else if s.eq_ignore_ascii_case("bottom-left") {
             x = 0;
             y = bottom;
         } else if s.eq_ignore_ascii_case("bottom-right") {
-            x = w.sx - 1;
+            x = w.state.sx - 1;
             y = bottom;
         } else {
             return null_mut();
@@ -985,7 +975,7 @@ pub unsafe fn window_zoom(wp: *mut window_pane) -> i32 {
     unsafe {
         let w = window_pane_window(wp);
 
-        if (*w).flags.intersects(window_flag::ZOOMED) {
+        if (*w).state.zoomed {
             return -1;
         }
 
@@ -998,9 +988,9 @@ pub unsafe fn window_zoom(wp: *mut window_pane) -> i32 {
         }
         (*wp).flags |= window_pane_flags::PANE_ZOOMED;
 
-        let events = (*w).layout.zoom(PaneId((*wp).id), (*w).sx, (*w).sy);
+        let events = (*w).state.layout.zoom(PaneId((*wp).id), (*w).state.sx, (*w).state.sy);
         layout_apply(w, events);
-        (*w).flags |= window_flag::ZOOMED;
+        (*w).state.zoomed = true;
         events_fire_window("window-zoomed", w);
         events_fire_window("window-layout-changed", w);
         redraw_invalidate_scene(&*w);
@@ -1011,12 +1001,12 @@ pub unsafe fn window_zoom(wp: *mut window_pane) -> i32 {
 
 pub unsafe fn window_unzoom(w: *mut window, notify: i32) -> i32 {
     unsafe {
-        if !(*w).flags.intersects(window_flag::ZOOMED) {
+        if !(*w).state.zoomed {
             return -1;
         }
 
-        (*w).flags &= !window_flag::ZOOMED;
-        let events = (*w).layout.unzoom();
+        (*w).state.zoomed = false;
+        let events = (*w).state.layout.unzoom();
         for wp in window_panes(w) {
             (*wp).flags &= !window_pane_flags::PANE_ZOOMED;
         }
@@ -1038,13 +1028,9 @@ pub unsafe fn window_push_zoom(w: *mut window, always: bool, flag: bool) -> bool
             "{}: @{} {}",
             "window_push_zoom",
             (*w).id,
-            (flag && (*w).flags.intersects(window_flag::ZOOMED)) as i32,
+            (flag && (*w).state.zoomed) as i32,
         );
-        if flag && (always || (*w).flags.intersects(window_flag::ZOOMED)) {
-            (*w).flags |= window_flag::WASZOOMED;
-        } else {
-            (*w).flags &= !window_flag::WASZOOMED;
-        }
+        (*w).state.was_zoomed = flag && (always || (*w).state.zoomed);
 
         window_unzoom(w, 1) == 0
     }
@@ -1056,9 +1042,9 @@ pub unsafe fn window_pop_zoom(w: *mut window) -> bool {
             "{}: @{} {}",
             "window_pop_zoom",
             (*w).id,
-            (*w).flags.intersects(window_flag::WASZOOMED) as i32,
+            (*w).state.was_zoomed as i32,
         );
-        if (*w).flags.intersects(window_flag::WASZOOMED) {
+        if (*w).state.was_zoomed {
             return window_zoom(window_active_pane(w)) == 0;
         }
     }
@@ -1078,24 +1064,24 @@ pub unsafe fn window_add_pane(
             other = window_active_pane(w);
         }
 
-        let wp = window_pane_create(w, (*w).sx, (*w).sy, hlimit);
+        let wp = window_pane_create(w, (*w).state.sx, (*w).state.sy, hlimit);
         let id = PaneId((*wp).id);
-        if (*w).panes.is_empty() {
+        if (*w).state.panes.is_empty() {
             log_debug!("{}: @{} at start", func, (*w).id);
-            (*w).panes.push_front(id);
+            (*w).state.panes.push_front(id);
         } else if flags.intersects(SPAWN_BEFORE) {
             log_debug!("{}: @{} before %%{}", func, (*w).id, (*wp).id);
             if flags.intersects(SPAWN_FULLSIZE) {
-                (*w).panes.push_front(id);
+                (*w).state.panes.push_front(id);
             } else {
-                (*w).panes.insert_before(PaneId((*other).id), id);
+                (*w).state.panes.insert_before(PaneId((*other).id), id);
             }
         } else {
             log_debug!("{}: @{} after %%{}", func, (*w).id, (*wp).id);
             if flags.intersects(SPAWN_FULLSIZE) {
-                (*w).panes.push_back(id);
+                (*w).state.panes.push_back(id);
             } else {
-                (*w).panes.insert_after(PaneId((*other).id), id);
+                (*w).state.panes.insert_after(PaneId((*other).id), id);
             }
         }
         redraw_invalidate_scene(&*w);
@@ -1114,7 +1100,7 @@ pub unsafe fn window_lost_pane(w: *mut window, wp: *mut window_pane) {
 
         window_pane_stack_remove(w, wp);
         if wp == window_active_pane(w) {
-            let mut new_active = window_pane_ptr((*w).panes.last_active());
+            let mut new_active = window_pane_ptr((*w).state.panes.last_active());
             if new_active.is_null() {
                 new_active = window_pane_prev_in_list(wp);
                 if new_active.is_null() {
@@ -1137,7 +1123,7 @@ pub unsafe fn window_remove_pane(w: *mut window, wp: *mut window_pane) {
     unsafe {
         window_lost_pane(w, wp);
 
-        (*w).panes.remove(PaneId((*wp).id));
+        (*w).state.panes.remove(PaneId((*wp).id));
         redraw_invalidate_scene(&*w);
         window_pane_destroy(wp);
     }
@@ -1146,7 +1132,7 @@ pub unsafe fn window_remove_pane(w: *mut window, wp: *mut window_pane) {
 pub unsafe fn window_pane_at_index(w: &window, idx: u32) -> *mut window_pane {
     unsafe {
         let base: u32 = options_get_number___::<u32>(&*w.options, "pane-base-index");
-        window_pane_ptr(w.panes.at_index(idx, base))
+        window_pane_ptr(w.state.panes.at_index(idx, base))
     }
 }
 
@@ -1155,7 +1141,7 @@ pub unsafe fn window_pane_next_by_number(
     wp: *mut window_pane,
     n: u32,
 ) -> *mut window_pane {
-    unsafe { window_pane_ptr(Some((*w).panes.next_by(PaneId((*wp).id), n))) }
+    unsafe { window_pane_ptr(Some((*w).state.panes.next_by(PaneId((*wp).id), n))) }
 }
 
 pub unsafe fn window_pane_previous_by_number(
@@ -1163,7 +1149,7 @@ pub unsafe fn window_pane_previous_by_number(
     wp: *mut window_pane,
     n: u32,
 ) -> *mut window_pane {
-    unsafe { window_pane_ptr(Some((*w).panes.prev_by(PaneId((*wp).id), n))) }
+    unsafe { window_pane_ptr(Some((*w).state.panes.prev_by(PaneId((*wp).id), n))) }
 }
 
 pub unsafe fn window_pane_index(wp: *mut window_pane, i: *mut u32) -> i32 {
@@ -1171,7 +1157,7 @@ pub unsafe fn window_pane_index(wp: *mut window_pane, i: *mut u32) -> i32 {
         let w = window_pane_window(wp);
 
         let base = options_get_number___::<u32>(&*(*w).options, "pane-base-index");
-        match (*w).panes.index(PaneId((*wp).id), base) {
+        match (*w).state.panes.index(PaneId((*wp).id), base) {
             Some(n) => {
                 *i = n;
                 0
@@ -1182,14 +1168,14 @@ pub unsafe fn window_pane_index(wp: *mut window_pane, i: *mut u32) -> i32 {
 }
 
 pub fn window_count_panes(w: &window) -> u32 {
-    w.panes.len() as u32
+    w.state.panes.len() as u32
 }
 
 pub unsafe fn window_destroy_panes(w: *mut window) {
     unsafe {
         // From the first, as 3.8. Destroying a pane does not look at the
         // others, so the order is not seen.
-        for id in (*w).panes.take_all() {
+        for id in (*w).state.panes.take_all() {
             window_pane_destroy(window_pane_ptr(Some(id)));
         }
     }
@@ -1227,7 +1213,7 @@ pub unsafe fn window_printable_flags(wl: Winlink, escape: i32) -> String {
             flags.push('M');
         }
         let w_zoom = winlink_window(wl);
-        if !w_zoom.is_null() && (*w_zoom).flags.intersects(window_flag::ZOOMED) {
+        if !w_zoom.is_null() && (*w_zoom).state.zoomed {
             flags.push('Z');
         }
         flags
@@ -1847,7 +1833,7 @@ pub unsafe fn window_pane_key(
 
 pub unsafe fn window_pane_visible(wp: *const window_pane) -> bool {
     unsafe {
-        if !(*window_pane_window(wp as *mut window_pane)).flags.intersects(window_flag::ZOOMED) {
+        if !(*window_pane_window(wp as *mut window_pane)).state.zoomed {
             return true;
         }
         std::ptr::eq(wp, window_active_pane(window_pane_window(wp as *mut window_pane)))
@@ -2018,8 +2004,8 @@ pub unsafe fn window_geometry(w: *mut window) -> window_visible::WindowGeometry 
             })
             .collect();
         window_visible::WindowGeometry {
-            sx: (*w).sx,
-            sy: (*w).sy,
+            sx: (*w).state.sx,
+            sy: (*w).state.sy,
             scrollbars_left: false,
             panes,
         }
@@ -2136,17 +2122,17 @@ pub unsafe fn window_pane_find_up(wp: *mut window_pane) -> *mut window_pane {
         match status {
             pane_status::PANE_STATUS_TOP => {
                 if edge == 1 {
-                    edge = (*w).sy + 1;
+                    edge = (*w).state.sy + 1;
                 }
             }
             pane_status::PANE_STATUS_BOTTOM => {
                 if edge == 0 {
-                    edge = (*w).sy;
+                    edge = (*w).state.sy;
                 }
             }
             _ => {
                 if edge == 0 {
-                    edge = (*w).sy + 1;
+                    edge = (*w).state.sy + 1;
                 }
             }
         }
@@ -2203,17 +2189,17 @@ pub unsafe fn window_pane_find_down(wp: *mut window_pane) -> *mut window_pane {
         let mut edge = (*wp).yoff + (*wp).sy + 1;
         match status {
             pane_status::PANE_STATUS_TOP => {
-                if edge >= (*w).sy {
+                if edge >= (*w).state.sy {
                     edge = 1;
                 }
             }
             pane_status::PANE_STATUS_BOTTOM => {
-                if edge >= (*w).sy - 1 {
+                if edge >= (*w).state.sy - 1 {
                     edge = 0;
                 }
             }
             _ => {
-                if edge >= (*w).sy {
+                if edge >= (*w).state.sy {
                     edge = 0;
                 }
             }
@@ -2267,7 +2253,7 @@ pub unsafe fn window_pane_find_left(wp: *mut window_pane) -> *mut window_pane {
 
         let mut edge = (*wp).xoff;
         if edge == 0 {
-            edge = (*w).sx + 1;
+            edge = (*w).state.sx + 1;
         }
 
         let top = (*wp).yoff;
@@ -2317,7 +2303,7 @@ pub unsafe fn window_pane_find_right(wp: *mut window_pane) -> *mut window_pane {
         let mut size = 0;
 
         let mut edge = (*wp).xoff + (*wp).sx + 1;
-        if edge >= (*w).sx {
+        if edge >= (*w).state.sx {
             edge = 0;
         }
 
@@ -2362,7 +2348,7 @@ pub unsafe fn window_pane_stack_push(w: *mut window, wp: *mut window_pane) {
     unsafe {
         if !wp.is_null() {
             window_pane_stack_remove(w, wp);
-            (*w).panes.stack_push(PaneId((*wp).id));
+            (*w).state.panes.stack_push(PaneId((*wp).id));
         }
     }
 }
@@ -2378,9 +2364,9 @@ pub unsafe fn window_pane_stack_remove(w: *mut window, wp: *mut window_pane) {
             return;
         }
         let id = PaneId((*wp).id);
-        if !(*w).panes.stack_remove(id) {
+        if !(*w).state.panes.stack_remove(id) {
             for other in windows_iter() {
-                if (*other).panes.stack_remove(id) {
+                if (*other).state.panes.stack_remove(id) {
                     break;
                 }
             }

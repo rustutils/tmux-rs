@@ -140,7 +140,7 @@ unsafe fn winlink_key(wl: Winlink) -> Option<WinlinkKey> {
             name: (*w).name.clone().unwrap_or_default(),
             creation: (*w).creation_time,
             activity: (*w).activity_time,
-            size: u64::from((*w).sx) * u64::from((*w).sy),
+            size: u64::from((*w).state.sx) * u64::from((*w).state.sy),
         })
     }
 }

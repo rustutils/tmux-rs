@@ -212,7 +212,7 @@ pub unsafe fn place_view(tc: *mut client, item: *mut cmdq_item) -> PlaceView {
             term: ((*tc).tty.state.sx, (*tc).tty.state.sy),
             status,
             view: (ox, oy, sx, sy),
-            window: ((*window).sx, (*window).sy),
+            window: ((*window).state.sx, (*window).state.sy),
             pane: ((*wp).xoff, (*wp).yoff, (*wp).sx, (*wp).sy),
             mouse: m.valid.then_some(MousePlace {
                 x: m.report.x,

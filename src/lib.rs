@@ -120,6 +120,7 @@ cfg_pub_mods! {
     mod sort;
     mod timestamp;
     mod pane_list;
+    mod window_state;
     mod wait_channel;
     mod sort_get;
     mod spawn;
@@ -180,6 +181,7 @@ use tmux_log::*;
 pub use crate::pane_list::PaneList;
 pub use crate::timestamp::Timestamp;
 pub use crate::tmux::tmux_main;
+use crate::window_state::WindowState;
 use crate::{
     alerts::*,
     arguments::*,
@@ -1294,9 +1296,6 @@ bitflags::bitflags! {
         const BELL = 0x1;
         const ACTIVITY = 0x2;
         const SILENCE = 0x4;
-        const ZOOMED = 0x8;
-        const WASZOOMED = 0x10;
-        const RESIZE = 0x20;
     }
 }
 const WINDOW_ALERTFLAGS: window_flag = window_flag::BELL
@@ -1319,28 +1318,9 @@ struct window {
     activity_time: Timestamp,
     creation_time: Timestamp,
 
-    active: Option<PaneId>,
-    /// The panes in order and the stack of panes active before
-    /// (`src/pane_list.rs`). Read them through `window_panes`.
-    panes: PaneList,
-
-    lastlayout: i32,
-    old_layout: Option<CString>,
-    /// The layout: the cells, the root, each pane's cell and what a zoom
-    /// put aside. Its panes are the ones in `panes`.
-    layout: Layout,
-
-    sx: u32,
-    sy: u32,
-    manual_sx: u32,
-    manual_sy: u32,
-    xpixel: u32,
-    ypixel: u32,
-
-    new_sx: u32,
-    new_sy: u32,
-    new_xpixel: u32,
-    new_ypixel: u32,
+    /// What decides: sizes, panes, active pane, layout, zoom
+    /// (`src/window_state.rs`).
+    state: WindowState,
 
     /// Raised when the layout changes in a way a client's redraw scene
     /// depends on. A scene built for another number is out of date.

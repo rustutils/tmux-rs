@@ -316,7 +316,7 @@ unsafe fn input_config(wp: *mut window_pane) -> InputConfig {
         let w = window_pane_window(wp);
         InputConfig {
             has_pane: true,
-            pixels: Some(((*w).xpixel, (*w).ypixel)),
+            pixels: Some(((*w).state.xpixel, (*w).state.ypixel)),
         }
     }
 }
@@ -481,7 +481,7 @@ unsafe fn input_effect(
                     use crate::screen_write::screen_write_sixelimage;
 
                     let w = window_pane_window(wp);
-                    let si = sixel_parse(data.as_ptr(), data.len(), (*w).xpixel, (*w).ypixel);
+                    let si = sixel_parse(data.as_ptr(), data.len(), (*w).state.xpixel, (*w).state.ypixel);
                     if !si.is_null() {
                         screen_write_sixelimage(sctx, si, bg);
                     }

@@ -128,7 +128,7 @@ unsafe fn redraw_check_two_pane_colours(w: *mut window) -> Option<layout_type> {
                 continue;
             };
             count += 1;
-            let layout = &(*w).layout;
+            let layout = &(*w).state.layout;
             let parent = layout.cell(lc).and_then(|c| c.parent).and_then(|p| layout.cell(p));
             match parent {
                 Some(parent) if count <= 2 => kind = Some(parent.type_),

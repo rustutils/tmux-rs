@@ -614,7 +614,7 @@ pub unsafe fn mode_tree_zoom(mtd: *mut mode_tree_data, args: *mut args) {
         let wp: *mut window_pane = pane_ptr_from_id((*mtd).wp);
 
         if args_has(args, 'Z') {
-            (*mtd).zoomed = ((*window_pane_window(wp)).flags & window_flag::ZOOMED).bits();
+            (*mtd).zoomed = i32::from((*window_pane_window(wp)).state.zoomed);
             if (*mtd).zoomed == 0 && window_zoom(wp) == 0 {
                 server_redraw_window(window_pane_window(wp));
             }

@@ -371,7 +371,7 @@ pub unsafe fn format_cb_window_layout(ft: &format_tree) -> format_table_type {
             return format_table_type::None;
         }
 
-        let root = (*w).layout.saved_root().or((*w).layout.root());
+        let root = (*w).state.layout.saved_root().or((*w).state.layout.root());
         layout_dump(&*w, root).map(Into::into).unwrap_or_default()
     }
 }
@@ -385,7 +385,7 @@ pub unsafe fn format_cb_window_visible_layout(ft: &format_tree) -> format_table_
             return format_table_type::None;
         }
 
-        layout_dump(&*w, (*w).layout.root()).map(Into::into).unwrap_or_default()
+        layout_dump(&*w, (*w).state.layout.root()).map(Into::into).unwrap_or_default()
     }
 }
 
@@ -718,9 +718,9 @@ pub unsafe fn format_cb_pane_at_bottom(ft: &format_tree) -> format_table_type {
 
         let w = window_pane_window(wp);
         let flag = if window_pane_get_pane_status(wp) == pane_status::PANE_STATUS_BOTTOM {
-            (*wp).yoff + (*wp).sy == (*w).sy - 1
+            (*wp).yoff + (*wp).sy == (*w).state.sy - 1
         } else {
-            (*wp).yoff + (*wp).sy == (*w).sy
+            (*wp).yoff + (*wp).sy == (*w).state.sy
         };
 
         if flag { "1" } else { "0" }.into()
@@ -1456,7 +1456,7 @@ pub unsafe fn format_cb_pane_at_right(ft: &format_tree) -> format_table_type {
     unsafe {
         let wp = ft.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
         if !wp.is_null() {
-            if (*wp).xoff + (*wp).sx == (*window_pane_window(wp)).sx {
+            if (*wp).xoff + (*wp).sx == (*window_pane_window(wp)).state.sx {
                 return "1".into();
             }
             return "0".into();
@@ -1628,7 +1628,7 @@ pub unsafe fn format_cb_pane_last(ft: &format_tree) -> format_table_type {
     unsafe {
         let wp = ft.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
         if !wp.is_null() {
-            if wp == window_pane_ptr((*window_pane_window(wp)).panes.last_active()) {
+            if wp == window_pane_ptr((*window_pane_window(wp)).state.panes.last_active()) {
                 return "1".into();
             }
             return "0".into();
@@ -1845,7 +1845,7 @@ pub unsafe fn format_cb_pane_unzoomed_height(ft: &format_tree) -> format_table_t
             return format_table_type::None;
         };
         let w = window_pane_window(wp);
-        let layout = &(*w).layout;
+        let layout = &(*w).state.layout;
         let mut sy = layout.cell(lc).expect("a pane's cell").sy;
         let root = layout.saved_root().or(layout.root());
         let status = if saved {
@@ -1870,7 +1870,7 @@ pub unsafe fn format_cb_pane_unzoomed_width(ft: &format_tree) -> format_table_ty
         match pane_unzoomed_cell(wp) {
             Some((lc, _)) => {
                 let w = window_pane_window(wp);
-                format!("{}", (*w).layout.cell(lc).expect("a pane's cell").sx).into()
+                format!("{}", (*w).state.layout.cell(lc).expect("a pane's cell").sx).into()
             }
             None => format_table_type::None,
         }
@@ -2170,7 +2170,7 @@ pub unsafe fn format_cb_window_cell_height(ft: &format_tree) -> format_table_typ
     unsafe {
         let w = ft.w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
         if !w.is_null() {
-            return format!("{}", (*w).ypixel).into();
+            return format!("{}", (*w).state.ypixel).into();
         }
         format_table_type::None
     }
@@ -2181,7 +2181,7 @@ pub unsafe fn format_cb_window_cell_width(ft: &format_tree) -> format_table_type
     unsafe {
         let w = ft.w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
         if !w.is_null() {
-            return format!("{}", (*w).xpixel).into();
+            return format!("{}", (*w).state.xpixel).into();
         }
         format_table_type::None
     }
@@ -2224,7 +2224,7 @@ pub unsafe fn format_cb_window_height(ft: &format_tree) -> format_table_type {
     unsafe {
         let w = ft.w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
         if !w.is_null() {
-            return format!("{}", (*w).sy).into();
+            return format!("{}", (*w).state.sy).into();
         }
         format_table_type::None
     }
@@ -2393,7 +2393,7 @@ pub unsafe fn format_cb_window_width(ft: &format_tree) -> format_table_type {
     unsafe {
         let w = ft.w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
         if !w.is_null() {
-            return format!("{}", (*w).sx).into();
+            return format!("{}", (*w).state.sx).into();
         }
         format_table_type::None
     }
@@ -2404,7 +2404,7 @@ pub unsafe fn format_cb_window_zoomed_flag(ft: &format_tree) -> format_table_typ
     unsafe {
         let w = ft.w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
         if !w.is_null() {
-            if (*w).flags.intersects(window_flag::ZOOMED) {
+            if (*w).state.zoomed {
                 return "1".into();
             }
             return "0".into();
@@ -2811,7 +2811,7 @@ pub unsafe fn format_cb_pane_flags(ft: &format_tree) -> format_table_type {
         if wp == window_active_pane(w) {
             flags.push('*');
         }
-        if wp == window_pane_ptr((*w).panes.last_active()) {
+        if wp == window_pane_ptr((*w).state.panes.last_active()) {
             flags.push('-');
         }
         if (*wp).flags.intersects(window_pane_flags::PANE_ZOOMED) {
@@ -3008,12 +3008,12 @@ unsafe fn format_window_manual(ft: &format_tree, size: impl FnOnce(&window) -> u
 
 /// Callback for `window_manual_width`.
 pub unsafe fn format_cb_window_manual_width(ft: &format_tree) -> format_table_type {
-    unsafe { format_window_manual(ft, |w| w.manual_sx) }
+    unsafe { format_window_manual(ft, |w| w.state.manual_sx) }
 }
 
 /// Callback for `window_manual_height`.
 pub unsafe fn format_cb_window_manual_height(ft: &format_tree) -> format_table_type {
-    unsafe { format_window_manual(ft, |w| w.manual_sy) }
+    unsafe { format_window_manual(ft, |w| w.state.manual_sy) }
 }
 
 /// What a format callback returns: nothing (the variable is not set),

@@ -2045,7 +2045,7 @@ unsafe fn cmd_refresh_client_apply(tc: *mut client, change: ClientRefresh) {
                         direction,
                         adjust,
                         ((*tc).pan_ox, (*tc).pan_oy),
-                        ((*w).sx, (*w).sy),
+                        ((*w).state.sx, (*w).state.sy),
                         ((*tty).osx, (*tty).osy),
                     );
                 }

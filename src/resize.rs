@@ -17,14 +17,14 @@ use crate::options_::*;
 
 pub unsafe fn resize_window(w: *mut window, mut sx: u32, mut sy: u32, xpixel: i32, ypixel: i32) {
     unsafe {
-        let (old_sx, old_sy) = ((*w).sx, (*w).sy);
+        let (old_sx, old_sy) = ((*w).state.sx, (*w).state.sy);
 
         // Check size limits.
         sx = sx.clamp(WINDOW_MINIMUM, WINDOW_MAXIMUM);
         sy = sy.clamp(WINDOW_MINIMUM, WINDOW_MAXIMUM);
 
         // If the window is zoomed, unzoom.
-        let zoomed = (*w).flags.intersects(window_flag::ZOOMED);
+        let zoomed = (*w).state.zoomed;
         if zoomed {
             window_unzoom(w, 1);
         }
@@ -34,7 +34,7 @@ pub unsafe fn resize_window(w: *mut window, mut sx: u32, mut sy: u32, xpixel: i3
 
         // Resize the window, it can be no smaller than the layout.
         let (lsx, lsy) = {
-            let root = (*w).layout.root().and_then(|id| (*w).layout.cell(id)).expect("a layout with a root");
+            let root = (*w).state.layout.root().and_then(|id| (*w).state.layout.cell(id)).expect("a layout with a root");
             (root.sx, root.sy)
         };
         if sx < lsx {
@@ -63,12 +63,12 @@ pub unsafe fn resize_window(w: *mut window, mut sx: u32, mut sy: u32, xpixel: i3
         server_redraw_window(w);
         events_fire_window("window-layout-changed", w);
         let mut payload = crate::events::payload_for_window(w);
-        payload.set_uint("width", (*w).sx);
-        payload.set_uint("height", (*w).sy);
+        payload.set_uint("width", (*w).state.sx);
+        payload.set_uint("height", (*w).state.sy);
         payload.set_uint("old_width", old_sx);
         payload.set_uint("old_height", old_sy);
         crate::events::events_fire("window-resized", payload, null_mut());
-        (*w).flags &= !window_flag::RESIZE;
+        (*w).state.resize_pending = false;
     }
 }
 
@@ -153,8 +153,8 @@ pub unsafe fn clients_calculate_size(
                 *sx = 0;
                 *sy = 0;
             } else if !w.is_null() && type_ == window_size_option::WINDOW_SIZE_MANUAL {
-                *sx = (*w).manual_sx;
-                *sy = (*w).manual_sy;
+                *sx = (*w).state.manual_sx;
+                *sy = (*w).state.manual_sy;
                 log_debug!("{}: manual size {}x{}", __func__, *sx, *sy);
             } else {
                 *sx = u32::MAX;
@@ -445,10 +445,10 @@ pub unsafe fn recalculate_size(w: *mut window, now: i32) {
 
         // Do not attempt to resize windows which have no pane, they must be on
         // the way to destruction.
-        if (*w).active.is_none() {
+        if (*w).state.active.is_none() {
             return;
         }
-        log_debug!("{}: @{} is {}x{}", __func__, (*w).id, (*w).sx, (*w).sy);
+        log_debug!("{}: @{} is {}x{}", __func__, (*w).id, (*w).state.sx, (*w).state.sy);
 
         // type_ is manual, smallest, largest, latest. Current is the
         // aggressive-resize option (do not resize based on clients where the
@@ -474,11 +474,11 @@ pub unsafe fn recalculate_size(w: *mut window, now: i32) {
 
         // Make sure the size has actually changed. If the window has already
         // got a resize scheduled, then use the new size; otherwise the old.
-        if (*w).flags.intersects(window_flag::RESIZE) {
-            if now == 0 && changed && (*w).new_sx == sx && (*w).new_sy == sy {
+        if (*w).state.resize_pending {
+            if now == 0 && changed && (*w).state.new_sx == sx && (*w).state.new_sy == sy {
                 changed = false;
             }
-        } else if now == 0 && changed && (*w).sx == sx && (*w).sy == sy {
+        } else if now == 0 && changed && (*w).state.sx == sx && (*w).state.sy == sy {
             changed = false;
         }
 
@@ -497,12 +497,12 @@ pub unsafe fn recalculate_size(w: *mut window, now: i32) {
         if now != 0 || type_ == window_size_option::WINDOW_SIZE_MANUAL {
             resize_window(w, sx, sy, xpixel as i32, ypixel as i32);
         } else {
-            (*w).new_sx = sx;
-            (*w).new_sy = sy;
-            (*w).new_xpixel = xpixel;
-            (*w).new_ypixel = ypixel;
+            (*w).state.new_sx = sx;
+            (*w).state.new_sy = sy;
+            (*w).state.new_xpixel = xpixel;
+            (*w).state.new_ypixel = ypixel;
 
-            (*w).flags |= window_flag::RESIZE;
+            (*w).state.resize_pending = true;
             tty_update_window_offset(w);
         }
     }

@@ -15,7 +15,7 @@
 
 //! The adapter between windows and their layouts.
 //!
-//! A window's layout is a [`Layout`] (`window.layout`, safe, in
+//! A window's layout is a [`Layout`] (`window.state.layout`, safe, in
 //! `src/layout/`). The functions here have layout.c's, layout-set.c's and
 //! layout-custom.c's names and take a window or a pane: they read what
 //! the layout needs (the window's size, its panes, pane-border-status and
@@ -60,7 +60,7 @@ pub unsafe fn layout_apply(w: *mut window, events: Vec<LayoutEvent>) {
 /// Logs the tree under `id` of `w`'s layout (`layout_print_cell`).
 pub fn layout_print_cell(w: &window, id: Option<LayoutCellId>, hdr: &str) {
     if let Some(id) = id {
-        for line in w.layout.describe(id) {
+        for line in w.state.layout.describe(id) {
             log_debug!("{hdr}: {line}");
         }
     }
@@ -77,7 +77,7 @@ pub unsafe fn pane_layout_cell(wp: *mut window_pane) -> Option<LayoutCellId> {
         if w.is_null() {
             return None;
         }
-        (*w).layout.pane_cell(PaneId((*wp).id))
+        (*w).state.layout.pane_cell(PaneId((*wp).id))
     }
 }
 
@@ -91,7 +91,7 @@ pub unsafe fn pane_saved_layout_cell(wp: *mut window_pane) -> Option<LayoutCellI
         if w.is_null() {
             return None;
         }
-        (*w).layout.saved_pane_cell(PaneId((*wp).id))
+        (*w).state.layout.saved_pane_cell(PaneId((*wp).id))
     }
 }
 
@@ -106,12 +106,12 @@ pub unsafe fn layout_fix_panes(w: &window, skip: *mut window_pane) {
         // Every pane in the list exists, is live and says it belongs to
         // this window, and the layout hangs together.
         if cfg!(debug_assertions) {
-            for &id in w.panes.ids() {
+            for &id in w.state.panes.ids() {
                 let wp = window_pane_ptr(Some(id));
                 debug_assert!((*(&raw const ALL_WINDOW_PANES)).contains_key(&id.0), "%{} is not live", id.0);
                 debug_assert_eq!((*wp).window, Some(WindowId(w.id)), "%{} in @{}", id.0, w.id);
             }
-            if let Err(e) = w.layout.check() {
+            if let Err(e) = w.state.layout.check() {
                 panic!("layout of @{}: {e}", w.id);
             }
         }
@@ -122,7 +122,7 @@ pub unsafe fn layout_fix_panes(w: &window, skip: *mut window_pane) {
             }
             // Per pane: a zoomed pane in panes-mode has no status line.
             let status = window_pane_get_pane_status(wp);
-            let Some((xoff, yoff, sx, sy)) = w.layout.pane_place(PaneId((*wp).id), status) else {
+            let Some((xoff, yoff, sx, sy)) = w.state.layout.pane_place(PaneId((*wp).id), status) else {
                 continue;
             };
             (*wp).xoff = xoff;
@@ -137,7 +137,7 @@ pub unsafe fn layout_fix_panes(w: &window, skip: *mut window_pane) {
 
 /// Works the offsets of `w`'s cells out again (`layout_fix_offsets`).
 pub fn layout_fix_offsets(w: &mut window) {
-    w.layout.fix_offsets();
+    w.state.layout.fix_offsets();
 }
 
 /// A layout of one cell for pane `wp`, the size of window `w`
@@ -147,14 +147,14 @@ pub fn layout_fix_offsets(w: &mut window) {
 /// `w` must be a valid window and `wp` one of its panes.
 pub unsafe fn layout_init(w: *mut window, wp: *mut window_pane) {
     unsafe {
-        let events = (*w).layout.init(PaneId((*wp).id), (*w).sx, (*w).sy);
+        let events = (*w).state.layout.init(PaneId((*wp).id), (*w).state.sx, (*w).state.sy);
         layout_apply(w, events);
     }
 }
 
 /// Removes `w`'s layout (`layout_free`).
 pub fn layout_free(w: &mut window) {
-    w.layout.free();
+    w.state.layout.free();
 }
 
 /// Fits `w`'s layout to a new size (`layout_resize`).
@@ -164,7 +164,7 @@ pub fn layout_free(w: &mut window) {
 pub unsafe fn layout_resize(w: *mut window, sx: c_uint, sy: c_uint) {
     unsafe {
         let status = window_get_pane_status(&*w);
-        let events = (*w).layout.resize(sx, sy, status);
+        let events = (*w).state.layout.resize(sx, sy, status);
         layout_apply(w, events);
     }
 }
@@ -178,7 +178,7 @@ pub unsafe fn layout_resize_pane_to(wp: *mut window_pane, type_: layout_type, ne
     unsafe {
         let w = window_pane_window(wp);
         let status = window_get_pane_status(&*w);
-        let events = (*w).layout.resize_pane_to(PaneId((*wp).id), type_, new_size, status);
+        let events = (*w).state.layout.resize_pane_to(PaneId((*wp).id), type_, new_size, status);
         layout_apply(w, events);
     }
 }
@@ -191,7 +191,7 @@ pub unsafe fn layout_resize_pane_to(wp: *mut window_pane, type_: layout_type, ne
 pub unsafe fn layout_resize_layout(w: *mut window, lc: LayoutCellId, type_: layout_type, change: c_int, opposite: bool) {
     unsafe {
         let status = window_get_pane_status(&*w);
-        let events = (*w).layout.resize_layout(lc, type_, change, opposite, status);
+        let events = (*w).state.layout.resize_layout(lc, type_, change, opposite, status);
         layout_apply(w, events);
     }
 }
@@ -205,7 +205,7 @@ pub unsafe fn layout_resize_pane(wp: *mut window_pane, type_: layout_type, chang
     unsafe {
         let w = window_pane_window(wp);
         let status = window_get_pane_status(&*w);
-        let events = (*w).layout.resize_pane(PaneId((*wp).id), type_, change, opposite, status);
+        let events = (*w).state.layout.resize_pane(PaneId((*wp).id), type_, change, opposite, status);
         layout_apply(w, events);
     }
 }
@@ -218,7 +218,7 @@ pub unsafe fn layout_resize_pane(wp: *mut window_pane, type_: layout_type, chang
 pub unsafe fn layout_assign_pane(lc: LayoutCellId, wp: *mut window_pane, do_not_resize: bool) {
     unsafe {
         let w = window_pane_window(wp);
-        let events = (*w).layout.assign_pane(lc, PaneId((*wp).id), do_not_resize);
+        let events = (*w).state.layout.assign_pane(lc, PaneId((*wp).id), do_not_resize);
         layout_apply(w, events);
     }
 }
@@ -245,8 +245,8 @@ pub unsafe fn layout_get_tiled_cell(
 ) -> Result<LayoutCellId, String> {
     unsafe {
         let (pane, whole) = match type_ {
-            layout_type::LAYOUT_TOPBOTTOM => ((*wp).sy, (*w).sy),
-            _ => ((*wp).sx, (*w).sx),
+            layout_type::LAYOUT_TOPBOTTOM => ((*wp).sy, (*w).state.sy),
+            _ => ((*wp).sx, (*w).state.sx),
         };
         let curval = if flags.intersects(SPAWN_FULLSIZE) { whole } else { pane };
 
@@ -290,7 +290,7 @@ pub unsafe fn layout_split_pane(wp: *mut window_pane, type_: layout_type, size: 
     unsafe {
         let w = window_pane_window(wp);
         let status = window_get_pane_status(&*w);
-        (*w).layout.split_pane(
+        (*w).state.layout.split_pane(
             PaneId((*wp).id),
             type_,
             size,
@@ -309,7 +309,7 @@ pub unsafe fn layout_close_pane(wp: *mut window_pane) {
     unsafe {
         let w = window_pane_window(wp);
         let status = window_get_pane_status(&*w);
-        let events = (*w).layout.close_pane(PaneId((*wp).id), status);
+        let events = (*w).state.layout.close_pane(PaneId((*wp).id), status);
         layout_apply(w, events);
     }
 }
@@ -322,7 +322,7 @@ pub unsafe fn layout_spread_out(wp: *mut window_pane) {
     unsafe {
         let w = window_pane_window(wp);
         let status = window_get_pane_status(&*w);
-        let events = (*w).layout.spread_out(PaneId((*wp).id), status);
+        let events = (*w).state.layout.spread_out(PaneId((*wp).id), status);
         layout_apply(w, events);
     }
 }
@@ -330,12 +330,12 @@ pub unsafe fn layout_spread_out(wp: *mut window_pane) {
 /// The cell of `w` with the border at `x`, `y` after it
 /// (`layout_search_by_border` from the root).
 pub fn layout_search_by_border(w: &window, x: u32, y: u32) -> Option<LayoutCellId> {
-    w.layout.search_by_border(w.layout.root()?, x, y)
+    w.state.layout.search_by_border(w.state.layout.root()?, x, y)
 }
 
 /// The layout under `root` of `w` as a string (`layout_dump`).
 pub fn layout_dump(w: &window, root: Option<LayoutCellId>) -> Option<String> {
-    Some(w.layout.dump(root?))
+    Some(w.state.layout.dump(root?))
 }
 
 /// Makes `layout` the layout of `w` (`layout_parse`), with C's error.
@@ -345,8 +345,8 @@ pub fn layout_dump(w: &window, root: Option<LayoutCellId>) -> Option<String> {
 pub unsafe fn layout_parse(w: *mut window, layout: &[u8]) -> Result<(), String> {
     unsafe {
         let status = window_get_pane_status(&*w);
-        let events = (*w).layout.parse(layout, (*w).panes.ids(), status)?;
-        layout_print_cell(&*w, (*w).layout.root(), "layout_parse");
+        let events = (*w).state.layout.parse(layout, (*w).state.panes.ids(), status)?;
+        layout_print_cell(&*w, (*w).state.layout.root(), "layout_parse");
         layout_apply(w, events);
         Ok(())
     }
@@ -367,7 +367,7 @@ pub unsafe fn layout_set_select(w: *mut window, layout: u32) -> u32 {
     unsafe {
         let layout = (layout as usize).min(set::LAYOUT_SETS.len() - 1);
         layout_set_arrange(w, layout);
-        (*w).lastlayout = layout as i32;
+        (*w).state.lastlayout = layout as i32;
         layout as u32
     }
 }
@@ -379,13 +379,13 @@ pub unsafe fn layout_set_select(w: *mut window, layout: u32) -> u32 {
 /// `w` must be a valid window.
 pub unsafe fn layout_set_next(w: *mut window) -> u32 {
     unsafe {
-        let layout = match (*w).lastlayout {
+        let layout = match (*w).state.lastlayout {
             -1 => 0,
             last if last as usize + 1 >= set::LAYOUT_SETS.len() => 0,
             last => last as usize + 1,
         };
         layout_set_arrange(w, layout);
-        (*w).lastlayout = layout as i32;
+        (*w).state.lastlayout = layout as i32;
         layout as u32
     }
 }
@@ -397,12 +397,12 @@ pub unsafe fn layout_set_next(w: *mut window) -> u32 {
 /// `w` must be a valid window.
 pub unsafe fn layout_set_previous(w: *mut window) -> u32 {
     unsafe {
-        let layout = match (*w).lastlayout {
+        let layout = match (*w).state.lastlayout {
             -1 | 0 => set::LAYOUT_SETS.len() - 1,
             last => last as usize - 1,
         };
         layout_set_arrange(w, layout);
-        (*w).lastlayout = layout as i32;
+        (*w).state.lastlayout = layout as i32;
         layout as u32
     }
 }
@@ -411,7 +411,7 @@ pub unsafe fn layout_set_previous(w: *mut window) -> u32 {
 unsafe fn layout_set_arrange(w: *mut window, layout: usize) {
     unsafe {
         let name = set::LAYOUT_SETS[layout];
-        layout_print_cell(&*w, (*w).layout.root(), name);
+        layout_print_cell(&*w, (*w).state.layout.root(), name);
         let options = (*w).options;
         let bytes = |name: &str| CStr::from_ptr(options_get_string_(options, name).cast()).to_bytes().to_vec();
         let main_pane_height = bytes("main-pane-height");
@@ -419,18 +419,18 @@ unsafe fn layout_set_arrange(w: *mut window, layout: usize) {
         let other_pane_height = bytes("other-pane-height");
         let other_pane_width = bytes("other-pane-width");
         let input = set::SetInput {
-            panes: (*w).panes.ids(),
-            sx: (*w).sx,
-            sy: (*w).sy,
+            panes: (*w).state.panes.ids(),
+            sx: (*w).state.sx,
+            sy: (*w).state.sy,
             status: window_get_pane_status(&*w),
             main_pane_height: &main_pane_height,
             main_pane_width: &main_pane_width,
             other_pane_height: &other_pane_height,
             other_pane_width: &other_pane_width,
         };
-        let events = (*w).layout.set_select(layout, &input);
+        let events = (*w).state.layout.set_select(layout, &input);
         if !events.is_empty() {
-            layout_print_cell(&*w, (*w).layout.root(), name);
+            layout_print_cell(&*w, (*w).state.layout.root(), name);
         }
         layout_apply(w, events);
     }

@@ -313,7 +313,7 @@ pub unsafe fn menu_destroy(w: *mut window) {
 /// Moves the menu of window `w` in after the window changed its size
 /// (`menu_resize`).
 pub fn menu_resize(w: &mut window) {
-    let (sx, sy) = (w.sx, w.sy);
+    let (sx, sy) = (w.state.sx, w.state.sy);
     if let Some(md) = w.menu.as_deref_mut() {
         md.state.resize(sx, sy);
     }
@@ -413,7 +413,7 @@ pub unsafe fn menu_display(
         }
         let o = (*w).options;
 
-        let mut state = MenuState::new(menu, flags, px, py, (*w).sx, (*w).sy);
+        let mut state = MenuState::new(menu, flags, px, py, (*w).state.sx, (*w).state.sy);
         state.start_at(starting_choice);
         (*w).menu_last_px = state.px;
         (*w).menu_last_py = state.py;

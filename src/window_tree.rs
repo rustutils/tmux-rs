@@ -326,7 +326,7 @@ unsafe fn window_tree_build_window(
             free_(text);
             free_(name);
 
-            let wp = window_pane_ptr((*winlink_window(wl)).panes.first());
+            let wp = window_pane_ptr((*winlink_window(wl)).state.panes.first());
             if wp.is_null() {
                 break 'empty;
             }
@@ -1433,7 +1433,7 @@ unsafe fn window_tree_mouse(
             };
             mode_tree_expand_current((*data).data);
             let w = winlink_window(wl);
-            let clicked = (*w).panes.ids().get(((*data).start + x) as usize).copied();
+            let clicked = (*w).state.panes.ids().get(((*data).start + x) as usize).copied();
             if let Some(wp) = NonNull::new(window_pane_ptr(clicked)) {
                 mode_tree_set_current((*data).data, wp.addr().get() as u64);
             }

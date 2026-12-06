@@ -591,7 +591,7 @@ pub unsafe fn cmd_find_get_pane_with_window(fs: *mut cmd_find_state, pane: &str)
 
         match pane {
             "!" => {
-                (*fs).wp = (*fs_w).panes.last_active();
+                (*fs).wp = (*fs_w).state.panes.last_active();
                 if (*fs).wp.is_none() {
                     return -1;
                 }
@@ -1093,7 +1093,7 @@ pub unsafe fn cmd_find_target(
             (*fs).wl = (*s).curw_id();
             (*fs).w = Some(winlink_of((*fs).wl).window);
             let w = winlink_window((*fs).wl);
-            (*fs).wp = (*w).active;
+            (*fs).wp = (*w).state.active;
             found!(fs);
         }
 

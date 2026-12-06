@@ -1437,7 +1437,7 @@ pub unsafe fn tty_window_bigger(c: *mut client) -> bool {
         let tty = &raw mut (*c).tty;
         let w = winlink_window((*client_get_session(c)).curw_id());
 
-        (*tty).state.sx < (*w).sx || (*tty).state.sy - status_line_size(c) < (*w).sy
+        (*tty).state.sx < (*w).state.sx || (*tty).state.sy - status_line_size(c) < (*w).state.sy
     }
 }
 
@@ -1476,11 +1476,11 @@ pub unsafe fn tty_window_offset1(
 
         let lines: u32 = status_line_size(c);
 
-        if (*tty).state.sx >= (*w).sx && (*tty).state.sy - lines >= (*w).sy {
+        if (*tty).state.sx >= (*w).state.sx && (*tty).state.sy - lines >= (*w).state.sy {
             *ox = 0;
             *oy = 0;
-            *sx = (*w).sx;
-            *sy = (*w).sy;
+            *sx = (*w).state.sx;
+            *sy = (*w).state.sy;
 
             (*c).pan_window = None;
             return 0;
@@ -1490,16 +1490,16 @@ pub unsafe fn tty_window_offset1(
         *sy = (*tty).state.sy - lines;
 
         if (*c).pan_window == Some(WindowId((*w).id)) {
-            if *sx >= (*w).sx {
+            if *sx >= (*w).state.sx {
                 (*c).pan_ox = 0;
-            } else if (*c).pan_ox + *sx > (*w).sx {
-                (*c).pan_ox = (*w).sx - *sx;
+            } else if (*c).pan_ox + *sx > (*w).state.sx {
+                (*c).pan_ox = (*w).state.sx - *sx;
             }
             *ox = (*c).pan_ox;
-            if *sy >= (*w).sy {
+            if *sy >= (*w).state.sy {
                 (*c).pan_oy = 0;
-            } else if (*c).pan_oy + *sy > (*w).sy {
-                (*c).pan_oy = (*w).sy - *sy;
+            } else if (*c).pan_oy + *sy > (*w).state.sy {
+                (*c).pan_oy = (*w).state.sy - *sy;
             }
             *oy = (*c).pan_oy;
             return 1;
@@ -1514,16 +1514,16 @@ pub unsafe fn tty_window_offset1(
 
             if cx < *sx {
                 *ox = 0;
-            } else if cx > (*w).sx - *sx {
-                *ox = (*w).sx - *sx;
+            } else if cx > (*w).state.sx - *sx {
+                *ox = (*w).state.sx - *sx;
             } else {
                 *ox = cx - *sx / 2;
             }
 
             if cy < *sy {
                 *oy = 0;
-            } else if cy > (*w).sy - *sy {
-                *oy = (*w).sy - *sy;
+            } else if cy > (*w).state.sy - *sy {
+                *oy = (*w).state.sy - *sy;
             } else {
                 // The cursor's row is the last one shown (3.8).
                 *oy = cy - *sy + 1;

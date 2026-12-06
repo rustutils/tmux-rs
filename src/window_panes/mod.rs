@@ -115,7 +115,7 @@ unsafe fn map_panes(w: *mut window, root: LayoutCellId, status: pane_status) -> 
     unsafe {
         window_panes(&*w)
             .map(|wp| {
-                let layout = &(*w).layout;
+                let layout = &(*w).state.layout;
                 let saved = pane_saved_layout_cell(wp);
                 let lc = saved.or_else(|| pane_layout_cell(wp));
                 let mut index = 0;
@@ -191,7 +191,7 @@ unsafe fn panes_draw_number(data: &PanesData, ctx: *mut screen_write_ctx, wp: *m
         // The colours are colour options here, strings with formats in
         // 3.8 (where style_apply reads them as a colour, the foreground).
         let w = window_pane_window(wp);
-        let name = if (*w).active == Some(PaneId((*wp).id)) {
+        let name = if (*w).state.active == Some(PaneId((*wp).id)) {
             "display-panes-active-colour"
         } else {
             "display-panes-colour"
@@ -267,10 +267,10 @@ unsafe fn panes_draw_pane(
 unsafe fn panes_draw_screen(data: &mut PanesData) {
     unsafe {
         let Some((_, _, w)) = panes_source(data) else { return };
-        let Some(root) = (*w).layout.saved_root().or((*w).layout.root()) else {
+        let Some(root) = (*w).state.layout.saved_root().or((*w).state.layout.root()) else {
             return;
         };
-        let root_cell = (*w).layout.cell(root).expect("a root cell");
+        let root_cell = (*w).state.layout.cell(root).expect("a root cell");
         let scale = Scale {
             osx: root_cell.sx,
             osy: root_cell.sy,
@@ -283,7 +283,7 @@ unsafe fn panes_draw_screen(data: &mut PanesData) {
             pane_status::PANE_STATUS_BOTTOM => StatusAt::Bottom,
             pane_status::PANE_STATUS_OFF => StatusAt::Off,
         };
-        let cells = map_cell(&(*w).layout, root);
+        let cells = map_cell(&(*w).state.layout, root);
         let panes = map_panes(w, root, pane_status);
 
         data.areas.clear();
@@ -363,7 +363,7 @@ unsafe fn window_panes_init(wme: NonNull<window_mode_entry>, _fs: *mut cmd_find_
         (*wme.as_ptr()).data = data.cast();
 
         if start.zoom {
-            (*data).zoomed = i32::from((*w).flags.intersects(window_flag::ZOOMED));
+            (*data).zoomed = i32::from((*w).state.zoomed);
             if (*data).zoomed == 0 {
                 panes_set_preview(&mut *data, wp);
                 if window_zoom(wp) == 0 {
@@ -498,7 +498,7 @@ unsafe fn window_panes_key(
         }
 
         let w = window_pane_window(wp);
-        if (*w).flags.intersects(window_flag::ZOOMED) {
+        if (*w).state.zoomed {
             window_unzoom(w, 1);
         }
         panes_run_command(panes_data(wme), c, target);

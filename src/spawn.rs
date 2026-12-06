@@ -103,18 +103,18 @@ pub unsafe fn spawn_window(sc: *mut spawn_context) -> Result<WinlinkId, String> 
                 }
             }
 
-            let wp0_new = window_pane_ptr((*w).panes.first());
+            let wp0_new = window_pane_ptr((*w).state.panes.first());
             (*sc).wp0 = pane_id_from_ptr(wp0_new);
-            (*w).panes.remove(PaneId((*wp0_new).id));
+            (*w).state.panes.remove(PaneId((*wp0_new).id));
 
             layout_free(&mut *w);
             window_destroy_panes(w);
 
-            (*w).panes.push_front(PaneId((*wp0_new).id));
-            window_pane_resize(wp0_new, (*w).sx, (*w).sy);
+            (*w).state.panes.push_front(PaneId((*wp0_new).id));
+            window_pane_resize(wp0_new, (*w).state.sx, (*w).state.sy);
 
             layout_init(w, wp0_new);
-            (*w).active = None;
+            (*w).state.active = None;
             window_set_active_pane(w, wp0_new, 0);
         }
 
@@ -435,8 +435,8 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
             memset0(&raw mut ws);
             ws.ws_col = screen_size_x(&raw mut (*new_wp).term.base) as u16;
             ws.ws_row = screen_size_y(&raw mut (*new_wp).term.base) as u16;
-            ws.ws_xpixel = ((*w).xpixel * ws.ws_col as u32) as u16;
-            ws.ws_ypixel = ((*w).ypixel * ws.ws_row as u32) as u16;
+            ws.ws_xpixel = ((*w).state.xpixel * ws.ws_col as u32) as u16;
+            ws.ws_ypixel = ((*w).state.ypixel * ws.ws_row as u32) as u16;
 
             // Block signals until fork has completed.
             sigfillset(&raw mut set);
@@ -608,7 +608,7 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
         if (*sc).flags.intersects(SPAWN_RESPAWN) {
             return Ok(NonNull::new(new_wp).unwrap());
         }
-        if !(*sc).flags.intersects(SPAWN_DETACHED) || (*w).active.is_none() {
+        if !(*sc).flags.intersects(SPAWN_DETACHED) || (*w).state.active.is_none() {
             if (*sc).flags.intersects(SPAWN_NONOTIFY) {
                 window_set_active_pane(w, new_wp, 0);
             } else {

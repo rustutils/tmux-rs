@@ -748,7 +748,7 @@ pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -
         {
             let w = winlink_window((*s).curw_id());
             let wp = window_pane_find_by_id(pane as u32);
-            if !wp.is_null() && (*w).active != Some(PaneId((*wp).id)) {
+            if !wp.is_null() && (*w).state.active != Some(PaneId((*wp).id)) {
                 window_redraw_active_switch(w, wp);
                 window_set_active_pane(w, wp, 1);
                 server_redraw_window_borders(w);
@@ -1251,7 +1251,7 @@ unsafe fn server_client_handle_key0(
             // pane with one. A pane prompt keeps cursor keys, and mouse
             // keys it does not use go nowhere.
             let w = winlink_window((*s).curw_id());
-            let mut wp = (*w).active.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
+            let mut wp = (*w).state.active.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
             if wp.is_null() || !pane_prompt::window_pane_has_prompt(wp) {
                 wp = window_panes(w)
                     .find(|&p| pane_prompt::window_pane_has_prompt(p) && window_pane_visible(p))
@@ -1329,7 +1329,7 @@ pub unsafe fn server_client_loop() {
 /// Check if window needs to be resized.
 pub unsafe fn server_client_check_window_resize(w: *mut window) {
     unsafe {
-        if !(*w).flags.intersects(window_flag::RESIZE) {
+        if !(*w).state.resize_pending {
             return;
         }
 
@@ -1350,10 +1350,10 @@ pub unsafe fn server_client_check_window_resize(w: *mut window) {
         );
         resize_window(
             w,
-            (*w).new_sx,
-            (*w).new_sy,
-            (*w).new_xpixel as i32,
-            (*w).new_ypixel as i32,
+            (*w).state.new_sx,
+            (*w).state.new_sy,
+            (*w).state.new_xpixel as i32,
+            (*w).state.new_ypixel as i32,
         );
     }
 }

@@ -317,8 +317,8 @@ unsafe fn resize_window(resize: ResizeWindow) {
         let (Some(s), Some(w)) = (session_from_id(resize.session), window_from_id(resize.window)) else {
             return;
         };
-        let mut sx = resize.width.unwrap_or((*w).sx);
-        let mut sy = resize.height.unwrap_or((*w).sy);
+        let mut sx = resize.width.unwrap_or((*w).state.sx);
+        let mut sy = resize.height.unwrap_or((*w).state.sy);
         let mut xpixel = 0u32;
         let mut ypixel = 0u32;
 
@@ -356,8 +356,8 @@ unsafe fn resize_window(resize: ResizeWindow) {
         }
 
         options_set_number((*w).options, "window-size", window_size_option::WINDOW_SIZE_MANUAL as i64);
-        (*w).manual_sx = sx;
-        (*w).manual_sy = sy;
+        (*w).state.manual_sx = sx;
+        (*w).state.manual_sy = sy;
         recalculate_size(w, 1);
     }
 }
@@ -374,8 +374,8 @@ unsafe fn select_layout(
         };
         server_unzoom_window(w);
 
-        let oldlayout = (*w).old_layout.take();
-        (*w).old_layout = layout_dump(&*w, (*w).layout.root()).and_then(|s| CString::new(s).ok());
+        let oldlayout = (*w).state.old_layout.take();
+        (*w).state.old_layout = layout_dump(&*w, (*w).state.layout.root()).and_then(|s| CString::new(s).ok());
 
         match choice {
             LayoutChoice::Next => {
@@ -398,7 +398,7 @@ unsafe fn select_layout(
                 let mut chosen = false;
                 if !undo {
                     let layout = match &name {
-                        None => (*w).lastlayout,
+                        None => (*w).state.lastlayout,
                         Some(name) => layout_set_lookup(name.as_bytes()),
                     };
                     if layout != -1 {
@@ -412,7 +412,7 @@ unsafe fn select_layout(
                         return Ok(());
                     };
                     if let Err(cause) = layout_parse(w, name.as_bytes()) {
-                        (*w).old_layout = oldlayout;
+                        (*w).state.old_layout = oldlayout;
                         return Err(format!("{}: {}", cause, name.to_string_lossy()).into());
                     }
                 }
