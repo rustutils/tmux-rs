@@ -19,7 +19,7 @@ use crate::clean_name::clean_name;
 use crate::cmd_::session_op::{Attach, NewSession, Others, SessionOp, SwitchClient, SwitchTo};
 use crate::libc::{sscanf, tcgetattr};
 use crate::options_::*;
-use crate::pane_ops::{print_created, spawn_context_for, spawn_context_free, spawn_cwd};
+use crate::pane_ops::{filter_true, print_created, spawn_context_for, spawn_context_free, spawn_cwd};
 use crate::*;
 
 /// Carries out `op` for the queue item `item`. An error is the
@@ -44,11 +44,16 @@ pub unsafe fn session_op_apply(item: *mut cmdq_item, op: SessionOp) -> Result<()
                     session_destroy(s, 1, c!("cmd_kill_session_exec"));
                 }
             }
-            SessionOp::KillOthers { keep } => {
+            SessionOp::KillOthers { keep, filter } => {
+                // Filters come from C strings and hold no NUL.
+                let filter = filter.map(|f| CString::new(f).expect("filter with a NUL"));
                 // Destroyed sessions stay in the registry until the end
                 // of the loop's turn, so the pointers stay valid.
                 for s in sessions_iter() {
-                    if (*s).sid() != keep && session_alive(s) {
+                    if (*s).sid() != keep
+                        && session_alive(s)
+                        && filter_true(item, filter.as_ref(), s, None, null_mut())
+                    {
                         server_destroy_session(s);
                         session_destroy(s, 1, c!("cmd_kill_session_exec"));
                     }

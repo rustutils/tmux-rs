@@ -6,6 +6,8 @@
 
 - `kill-session -g` (tmux 3.8): every session of the target's group is
   killed.
+- `kill-session -f` (tmux 3.8): with `-a`, only the sessions the filter is
+  true for are killed.
 
 ### Fixes
 

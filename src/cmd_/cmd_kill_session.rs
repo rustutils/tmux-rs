@@ -24,8 +24,8 @@ pub static CMD_KILL_SESSION_ENTRY: cmd_entry = cmd_entry {
     name: "kill-session",
     alias: None,
 
-    args: args_parse::new("aCgt:", 0, 0, None),
-    usage: "[-aCg] [-t target-session]",
+    args: args_parse::new("aCgf:t:", 0, 0, None),
+    usage: "[-aCg] [-f filter] [-t target-session]",
 
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_SESSION, cmd_find_flags::empty()),
     source: cmd_entry_flag::zeroed(),
@@ -34,8 +34,16 @@ pub static CMD_KILL_SESSION_ENTRY: cmd_entry = cmd_entry {
     exec: CmdExec::Ctx(cmd_kill_session_exec),
 };
 
+/// kill-session's errors, with C's messages.
+#[derive(Debug, thiserror::Error)]
+enum KillSessionError {
+    #[error("-f only valid with -a")]
+    FilterWithoutAll,
+}
+
 /// kill-session: with -C clears the alerts of the target session's
-/// windows, with -a kills every other session, with -g every session of
+/// windows, with -a kills every other session (only those the -f filter
+/// is true for, 3.8), with -g every session of
 /// the target's group (3.8), otherwise or without a group the target
 /// session.
 fn cmd_kill_session_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
@@ -45,10 +53,14 @@ fn cmd_kill_session_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         return Ok(CmdFlow::Done);
     };
     let args = ctx.args();
+    let filter = args.get('f').map(<[u8]>::to_vec);
+    if filter.is_some() && (!args.has('a') || args.has('C')) {
+        return Err(KillSessionError::FilterWithoutAll.into());
+    }
     let op = if args.has('C') {
         SessionOp::ClearAlerts(session)
     } else if args.has('a') {
-        SessionOp::KillOthers { keep: session }
+        SessionOp::KillOthers { keep: session, filter }
     } else if args.has('g') {
         SessionOp::KillGroup(session)
     } else {
@@ -71,6 +83,11 @@ mod tests {
     /// Runs kill-session with `flags` on session $3 and returns its
     /// session changes.
     fn run(flags: &[(char, Option<&str>)]) -> Vec<SessionOp> {
+        try_run(flags).expect("kill-session failed")
+    }
+
+    /// As `run`, with the error.
+    fn try_run(flags: &[(char, Option<&str>)]) -> Result<Vec<SessionOp>, String> {
         let a = args(flags, &[]);
         let mut p = parts();
         p.target_session = Some(SessionInfo {
@@ -78,8 +95,8 @@ mod tests {
             environ: Rc::default(),
         });
         let mut c = ctx(&a, p);
-        assert!(matches!(cmd_kill_session_exec(&mut c), Ok(CmdFlow::Done)));
-        session_ops(&mut c)
+        cmd_kill_session_exec(&mut c).map_err(|e| e.to_string())?;
+        Ok(session_ops(&mut c))
     }
 
     #[test]
@@ -89,13 +106,40 @@ mod tests {
 
     #[test]
     fn kills_the_others_with_a() {
-        assert_eq!(run(&[('a', None)]), vec![SessionOp::KillOthers { keep: SessionId(3) }]);
+        assert_eq!(
+            run(&[('a', None)]),
+            vec![SessionOp::KillOthers {
+                keep: SessionId(3),
+                filter: None
+            }]
+        );
+    }
+
+    #[test]
+    fn filters_with_a_only() {
+        assert_eq!(
+            run(&[('a', None), ('f', Some("#{x}"))]),
+            vec![SessionOp::KillOthers {
+                keep: SessionId(3),
+                filter: Some(b"#{x}".to_vec())
+            }]
+        );
+        let error = Err("-f only valid with -a".to_string());
+        assert_eq!(try_run(&[('f', Some("1"))]), error);
+        assert_eq!(try_run(&[('a', None), ('C', None), ('f', Some("1"))]), error);
+        assert_eq!(try_run(&[('g', None), ('f', Some("1"))]), error);
     }
 
     #[test]
     fn kills_the_group_with_g_after_a() {
         assert_eq!(run(&[('g', None)]), vec![SessionOp::KillGroup(SessionId(3))]);
-        assert_eq!(run(&[('g', None), ('a', None)]), vec![SessionOp::KillOthers { keep: SessionId(3) }]);
+        assert_eq!(
+            run(&[('g', None), ('a', None)]),
+            vec![SessionOp::KillOthers {
+                keep: SessionId(3),
+                filter: None
+            }]
+        );
     }
 
     #[test]

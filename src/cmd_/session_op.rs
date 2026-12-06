@@ -144,8 +144,10 @@ pub enum SessionOp {
     Rename { session: SessionId, name: String },
     /// Kill a session (kill-session): detach its clients, destroy it.
     Kill(SessionId),
-    /// Kill every session but `keep` (kill-session -a), in name order.
-    KillOthers { keep: SessionId },
+    /// Kill every session but `keep` (kill-session -a), in name order,
+    /// that `filter` is true for (-f, expanded for each session after the
+    /// kills before it).
+    KillOthers { keep: SessionId, filter: Option<Vec<u8>> },
     /// Kill every session of the session's group in the group's order,
     /// or the session alone when it has none (kill-session -g).
     KillGroup(SessionId),
