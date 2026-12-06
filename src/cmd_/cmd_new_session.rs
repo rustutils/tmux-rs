@@ -70,7 +70,6 @@ unsafe fn cmd_new_session_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
         let mut tio: termios = zeroed();
         let tiop;
         let mut sg: Option<String> = None;
-        let errstr: *const u8 = null();
         let group: *const u8;
         let mut tmp: *const u8;
         let mut cwd = null_mut();
@@ -255,11 +254,13 @@ unsafe fn cmd_new_session_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
                 if streq_(tmp, "-") {
                     if !c.is_null() { (*c).tty.state.sx } else { 80 }
                 } else {
-                    let Ok(dsx_) = strtonum(tmp, 1, u16::MAX) else {
-                        cmdq_error!(item, "width {}", _s(errstr));
-                        break 'fail;
-                    };
-                    dsx_ as u32
+                    match strtonum(tmp, 1, u16::MAX) {
+                        Ok(n) => u32::from(n),
+                        Err(errstr) => {
+                            cmdq_error!(item, "width {}", errstr.to_string_lossy());
+                            break 'fail;
+                        }
+                    }
                 }
             } else {
                 80
@@ -270,11 +271,13 @@ unsafe fn cmd_new_session_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
                 if streq_(tmp, "-") {
                     if !c.is_null() { (*c).tty.state.sy } else { 24 }
                 } else {
-                    let Ok(dsy_) = strtonum(tmp, 1, u16::MAX) else {
-                        cmdq_error!(item, "height {}", _s(errstr));
-                        break 'fail;
-                    };
-                    dsy_ as u32
+                    match strtonum(tmp, 1, u16::MAX) {
+                        Ok(n) => u32::from(n),
+                        Err(errstr) => {
+                            cmdq_error!(item, "height {}", errstr.to_string_lossy());
+                            break 'fail;
+                        }
+                    }
                 }
             } else {
                 24

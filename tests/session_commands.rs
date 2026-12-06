@@ -292,7 +292,6 @@ fn new_session_sizes_like_3_8() {
 }
 
 #[test]
-#[ignore = "the errors print (null) for the reason"]
 fn new_session_size_errors_like_3_8() {
     like_3_8(&[
         Run(&["new", "-d", "-s", "zero", "-x", "0"]),
