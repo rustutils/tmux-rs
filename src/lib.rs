@@ -55,6 +55,7 @@ cfg_pub_mods! {
     mod bitstr;
     mod cfg_;
     mod capture;
+    mod placement;
     mod clean_name;
     mod cli;
     mod client_;

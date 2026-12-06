@@ -97,10 +97,6 @@ pub unsafe fn strstr(cs: *const u8, ct: *const u8) -> *mut u8 {
     unsafe { ::libc::strstr(cs.cast(), ct.cast()).cast() }
 }
 
-pub unsafe fn strtol(s: *const u8, endp: *mut *mut u8, base: i32) -> i64 {
-    unsafe { ::libc::strtol(s.cast(), endp.cast(), base) }
-}
-
 pub unsafe fn strtoul(s: *const u8, endp: *mut *mut u8, base: i32) -> u64 {
     unsafe { ::libc::strtoul(s.cast(), endp.cast(), base) }
 }

@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use crate::cmd_::context::CmdArgs;
-use crate::libc::strtol;
+use crate::placement::{self, MousePlace, PlaceView, Placed, StatusPlace};
 use crate::options_::{options_find_choice, options_get, options_get_number___, options_get_string_, options_table_entry};
 use crate::*;
 
@@ -82,247 +82,110 @@ fn cmd_display_menu_args_parse(args: CmdArgs<'_>, idx: u32) -> args_parse_type {
     type_
 }
 
+/// What placing a menu or popup for client `tc` reads, from the item's
+/// target and event.
+///
+/// # Safety
+/// `tc` must be a valid client with a session, `item` a valid queue item
+/// with a target pane.
+unsafe fn cmd_display_menu_place_view(tc: *mut client, item: *mut cmdq_item) -> PlaceView {
+    unsafe {
+        let target = cmdq_get_target(item);
+        let event = cmdq_get_event(item);
+        let s = client_get_session(tc);
+        let window = (*target).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
+        let wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
+
+        let at_line = status_at_line(tc);
+        let status = (at_line != -1).then(|| {
+            let lines = status_line_size(tc);
+            let idx = (*target).wl.map(|wl| winlink_of(Some(wl)).idx as u32);
+            let window_range = (0..lines).find_map(|line| {
+                (*tc).status.entries()[line as usize]
+                    .ranges()
+                    .iter()
+                    .find(|sr| sr.kind == RangeType::Window && Some(sr.argument) == idx)
+                    .map(|sr| (line, sr.start))
+            });
+            StatusPlace {
+                at_line,
+                lines,
+                top: options_get_number___::<i64>(&*(*s).options, "status-position") == 0,
+                window_range,
+            }
+        });
+
+        let (mut ox, mut oy, mut sx, mut sy) = (0, 0, 0, 0);
+        tty_window_offset(&raw mut (*tc).tty, &mut ox, &mut oy, &mut sx, &mut sy);
+        let m = &(*event).m;
+        PlaceView {
+            term: ((*tc).tty.state.sx, (*tc).tty.state.sy),
+            status,
+            view: (ox, oy, sx, sy),
+            window: ((*window).sx, (*window).sy),
+            pane: ((*wp).xoff, (*wp).yoff, (*wp).sx, (*wp).sy),
+            mouse: m.valid.then_some(MousePlace {
+                x: m.report.x,
+                y: m.report.y,
+                statusat: m.statusat,
+                statuslines: m.statuslines,
+            }),
+            last_menu: ((*window).menu_last_px, (*window).menu_last_py),
+        }
+    }
+}
+
+/// `template` expanded for the item's target with the popup_* `values`
+/// added.
+///
+/// # Safety
+/// `item` must be a valid queue item.
+unsafe fn cmd_display_menu_expand(item: *mut cmdq_item, values: &[placement::Value], template: &[u8]) -> Vec<u8> {
+    unsafe {
+        let ft = format_create_from_target(item);
+        for (name, value) in values {
+            format_add!(ft, name, "{value}");
+        }
+        let template = CString::new(template).unwrap_or_default();
+        let p = format_expand(ft, template.as_ptr().cast());
+        let out = CStr::from_ptr(p.cast()).to_bytes().to_vec();
+        free_(p);
+        format_free(ft);
+        out
+    }
+}
+
+/// Where a popup of `w` by `h` goes on client `tc`'s terminal, from -x
+/// and -y (`cmd_display_menu_get_position`), or None when it does not
+/// fit.
+///
+/// # Safety
+/// As [`cmd_display_menu_place_view`], and `args` the item's arguments.
 unsafe fn cmd_display_menu_get_position(
     tc: *mut client,
     item: *mut cmdq_item,
     args: *mut args,
-    px: *mut u32,
-    py: *mut u32,
     w: u32,
     h: u32,
-) -> i32 {
+) -> Option<(u32, u32)> {
     unsafe {
-        let tty = &raw mut (*tc).tty;
-        let target = cmdq_get_target(item);
-        let event = cmdq_get_event(item);
-        let s = client_get_session(tc);
-        let wl = (*target).wl;
-        let wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-        let mut ox: u32 = 0;
-        let mut oy: u32 = 0;
-        let mut sx: u32 = 0;
-        let mut sy: u32 = 0;
-
-        // Work out the position from the -x and -y arguments. This is the
-        // bottom-left position.
-
-        // If the popup is too big, stop now.
-        if w > (*tty).state.sx || h > (*tty).state.sy {
-            return 0;
-        }
-
-        // Create format with mouse position if any.
-        let ft = format_create_from_target(item);
-        if (*event).m.valid {
-            format_add!(ft, "popup_mouse_x", "{}", (*event).m.report.x);
-            format_add!(ft, "popup_mouse_y", "{}", (*event).m.report.y);
-        }
-
-        // If there are any status lines, add this window position and the
-        // status line position.
-        let mut top = status_at_line(tc);
-        if top != -1 {
-            let lines = status_line_size(tc);
-            if top == 0 {
-                top = lines as i32;
-            } else {
-                top = 0;
-            }
-            let position = options_get_number___::<i64>(&*(*s).options, "status-position");
-
-            // The line and column of this window's range on the status
-            // lines, if it has one.
-            let idx = winlink_of(wl).idx as u32;
-            let found = (0..lines).find_map(|line| {
-                (*tc).status.entries()[line as usize]
-                    .ranges()
-                    .iter()
-                    .find(|sr| sr.kind == RangeType::Window && sr.argument == idx)
-                    .map(|sr| (line, sr.start))
-            });
-
-            if let Some((line, start)) = found {
-                format_add!(ft, "popup_window_status_line_x", "{}", start);
-                if position == 0 {
-                    format_add!(ft, "popup_window_status_line_y", "{}", line + 1 + h,);
-                } else {
-                    format_add!(
-                        ft,
-                        "popup_window_status_line_y",
-                        "{}",
-                        (*tty).state.sy - lines + line,
-                    );
-                }
-            }
-
-            if position == 0 {
-                format_add!(ft, "popup_status_line_y", "{}", lines + h,);
-            } else {
-                format_add!(ft, "popup_status_line_y", "{}", (*tty).state.sy - lines,);
-            }
-        } else {
-            top = 0;
-        }
-
-        // Popup width and height.
-        format_add!(ft, "popup_width", "{w}");
-        format_add!(ft, "popup_height", "{h}");
-
-        // Position so popup is in the centre.
-        let mut n: c_long = ((*tty).state.sx - 1) as c_long / 2 - w as c_long / 2;
-        if n < 0 {
-            format_add!(ft, "popup_centre_x", "0");
-        } else {
-            format_add!(ft, "popup_centre_x", "{n}");
-        }
-        n = (((*tty).state.sy - 1) / 2 + h / 2) as i64;
-        if n >= (*tty).state.sy as i64 {
-            format_add!(ft, "popup_centre_y", "{}", (*tty).state.sy - h,);
-        } else {
-            format_add!(ft, "popup_centre_y", "{n}");
-        }
-
-        // Position of popup relative to mouse.
-        if (*event).m.valid {
-            n = (*event).m.report.x as c_long - w as c_long / 2;
-            if n < 0 {
-                format_add!(ft, "popup_mouse_centre_x", "0");
-            } else {
-                format_add!(ft, "popup_mouse_centre_x", "{n}");
-            }
-            // C subtracts in unsigned arithmetic, which wraps when the
-            // mouse is nearer the top than half the menu, and the result
-            // then counts as past the bottom.
-            n = i64::from((*event).m.report.y.wrapping_sub(h / 2));
-            if n + h as c_long >= (*tty).state.sy as i64 {
-                format_add!(ft, "popup_mouse_centre_y", "{}", (*tty).state.sy - h,);
-            } else {
-                format_add!(ft, "popup_mouse_centre_y", "{n}");
-            }
-            n = (*event).m.report.y as c_long + h as c_long;
-            if n >= (*tty).state.sy as c_long {
-                format_add!(ft, "popup_mouse_top", "{}", (*tty).state.sy - 1,);
-            } else {
-                format_add!(ft, "popup_mouse_top", "{n}");
-            }
-            // As above: wraps in C, and is printed as it is.
-            n = c_long::from((*event).m.report.y.wrapping_sub(h));
-            if n < 0 {
-                format_add!(ft, "popup_mouse_bottom", "0");
-            } else {
-                format_add!(ft, "popup_mouse_bottom", "{n}");
-            }
-        }
-
-        // Position in pane.
-        tty_window_offset(
-            &raw mut (*tc).tty,
-            &raw mut ox,
-            &raw mut oy,
-            &raw mut sx,
-            &raw mut sy,
-        );
-        n = top as i64 + (*wp).yoff as i64 - oy as i64 + h as i64;
-        if n >= (*tty).state.sy as i64 {
-            format_add!(ft, "popup_pane_top", "{}", (*tty).state.sy - h,);
-        } else {
-            format_add!(ft, "popup_pane_top", "{n}");
-        }
-        format_add!(
-            ft,
-            "popup_pane_bottom",
-            "{}",
-            top + (*wp).yoff as i32 + (*wp).sy as i32 - oy as i32,
-        );
-        format_add!(ft, "popup_pane_left", "{}", (*wp).xoff.wrapping_sub(ox));
-        n = (*wp).xoff as c_long + (*wp).sx as i64 - ox as i64 - w as i64;
-        if n < 0 {
-            format_add!(ft, "popup_pane_right", "0");
-        } else {
-            format_add!(ft, "popup_pane_right", "{n}");
-        }
-
-        // Expand horizontal position.
-        let mut xp = args_get_(args, 'x');
-        if xp.is_null() || streq_(xp, "C") {
-            xp = c!("#{popup_centre_x}");
-        } else if streq_(xp, "R") {
-            xp = c!("#{popup_pane_right}");
-        } else if streq_(xp, "P") {
-            xp = c!("#{popup_pane_left}");
-        } else if streq_(xp, "M") {
-            xp = c!("#{popup_mouse_centre_x}");
-        } else if streq_(xp, "W") {
-            xp = c!("#{popup_window_status_line_x}");
-        }
-        let p = format_expand(ft, xp);
-        n = strtol(p, null_mut(), 10);
-        if n + w as i64 >= (*tty).state.sx as i64 {
-            n = (*tty).state.sx as i64 - w as i64;
-        } else if n < 0 {
-            n = 0;
-        }
-        *px = n as u32;
-        log_debug!(
-            "{}: -x: {} = {} = {} (-w {})",
-            "cmd_display_menu_get_position",
-            _s(xp),
-            _s(p),
-            *px,
-            w,
-        );
-        free_(p);
-
-        // Expand vertical position
-        let mut yp = args_get_(args, 'y');
-        if yp.is_null() || streq_(yp, "C") {
-            yp = c!("#{popup_centre_y}");
-        } else if streq_(yp, "P") {
-            yp = c!("#{popup_pane_bottom}");
-        } else if streq_(yp, "M") {
-            yp = c!("#{popup_mouse_top}");
-        } else if streq_(yp, "S") {
-            yp = c!("#{popup_status_line_y}");
-        } else if streq_(yp, "W") {
-            yp = c!("#{popup_window_status_line_y}");
-        }
-        let p = format_expand(ft, yp);
-        n = strtol(p, null_mut(), 10);
-        if n < h as i64 {
-            n = 0;
-        } else {
-            n -= h as i64;
-        }
-        if n + h as i64 >= (*tty).state.sy as i64 {
-            n = (*tty).state.sy as i64 - h as i64;
-        } else if n < 0 {
-            n = 0;
-        }
-        *py = n as u32;
-        log_debug!(
-            "{}: -y: {} = {} = {} (-h {})",
-            "cmd_display_menu_get_position",
-            _s(yp),
-            _s(p),
-            *py,
-            h,
-        );
-        free_(p);
-
-        format_free(ft);
-        1
+        let view = cmd_display_menu_place_view(tc, item);
+        let values = placement::popup_values(&view, w, h)?;
+        let arg = |flag| {
+            let p = args_get_(args, flag);
+            (!p.is_null()).then(|| CStr::from_ptr(p.cast()).to_bytes())
+        };
+        let x = cmd_display_menu_expand(item, &values, &placement::template(Placed::Popup, true, arg('x')));
+        let y = cmd_display_menu_expand(item, &values, &placement::template(Placed::Popup, false, arg('y')));
+        Some(placement::popup_place(view.term, w, h, &x, &y))
     }
 }
 
 /// Where a menu of `w` by `h` cells goes in the target's window, from
-/// -x and -y (`cmd_display_menu_get_menu_pos`). The positions are
-/// formats with popup_* values in window coordinates (the mouse and the
-/// status line through the client's view of the window). -y gives the
-/// bottom of the menu. The menu is kept in the window.
+/// -x and -y (`cmd_display_menu_get_menu_pos`).
 ///
 /// # Safety
-/// `tc` must be a valid client with a session, `item` a valid queue item
-/// with a target pane and `args` its arguments.
+/// As [`cmd_display_menu_place_view`], and `args` the item's arguments.
 unsafe fn cmd_display_menu_get_menu_pos(
     tc: *mut client,
     item: *mut cmdq_item,
@@ -331,128 +194,15 @@ unsafe fn cmd_display_menu_get_menu_pos(
     h: u32,
 ) -> (u32, u32) {
     unsafe {
-        let target = cmdq_get_target(item);
-        let event = cmdq_get_event(item);
-        let s = client_get_session(tc);
-        let wl = (*target).wl;
-        let window = (*target).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
-        let wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-        let (wsx, wsy) = (i64::from((*window).sx), i64::from((*window).sy));
-        let (w, h) = (i64::from(w), i64::from(h));
-
-        let max_x = (wsx - w).max(0);
-        let max_y = (wsy - h).max(0);
-
-        let (mut ox, mut oy, mut sx, mut sy) = (0, 0, 0, 0);
-        tty_window_offset(&raw mut (*tc).tty, &mut ox, &mut oy, &mut sx, &mut sy);
-        let (ox, oy, sy) = (i64::from(ox), i64::from(oy), i64::from(sy));
-
-        let ft = format_create_from_target(item);
-        let m = &(*event).m;
-        let (mut mouse_x, mut mouse_y) = (0i64, 0i64);
-        if m.valid {
-            mouse_x = i64::from(m.report.x) + ox;
-            mouse_y = if m.statusat == 0 {
-                if m.report.y >= m.statuslines {
-                    i64::from(m.report.y - m.statuslines) + oy
-                } else {
-                    oy
-                }
-            } else if m.statusat > 0 && m.report.y >= m.statusat as u32 {
-                oy + sy - 1
-            } else {
-                i64::from(m.report.y) + oy
-            };
-            format_add!(ft, "popup_mouse_x", "{mouse_x}");
-            format_add!(ft, "popup_mouse_y", "{mouse_y}");
-        }
-
-        format_add!(ft, "popup_last_x", "{}", (*window).menu_last_px);
-        format_add!(ft, "popup_last_y", "{}", i64::from((*window).menu_last_py) + h);
-
-        let lines = status_line_size(tc);
-        let position = options_get_number___::<i64>(&*(*s).options, "status-position");
-        if status_at_line(tc) != -1 && lines != 0 {
-            let idx = wl.map(|wl| winlink_of(Some(wl)).idx as u32);
-            let start = (0..lines as usize).find_map(|line| {
-                (*tc).status.entries()[line]
-                    .ranges()
-                    .iter()
-                    .find(|sr| sr.kind == RangeType::Window && Some(sr.argument) == idx)
-                    .map(|sr| sr.start)
-            });
-            if let Some(start) = start {
-                format_add!(ft, "popup_window_status_line_x", "{}", i64::from(start) + ox);
-                if position == 0 {
-                    format_add!(ft, "popup_window_status_line_y", "{h}");
-                } else {
-                    format_add!(ft, "popup_window_status_line_y", "{wsy}");
-                }
-            }
-            if position == 0 {
-                format_add!(ft, "popup_status_line_y", "{h}");
-            } else {
-                format_add!(ft, "popup_status_line_y", "{wsy}");
-            }
-        }
-
-        format_add!(ft, "popup_width", "{w}");
-        format_add!(ft, "popup_height", "{h}");
-
-        let n = (wsx - 1) / 2 - w / 2;
-        format_add!(ft, "popup_centre_x", "{}", n.max(0));
-        let n = (wsy - 1) / 2 + h / 2;
-        format_add!(ft, "popup_centre_y", "{}", if n >= wsy { max_y } else { n });
-
-        if m.valid {
-            let n = mouse_x - w / 2;
-            format_add!(ft, "popup_mouse_centre_x", "{}", n.max(0));
-            let n = mouse_y - h / 2;
-            format_add!(ft, "popup_mouse_centre_y", "{}", if n + h >= wsy { max_y } else { n });
-            let n = mouse_y + h;
-            format_add!(ft, "popup_mouse_top", "{}", if n >= wsy { wsy - 1 } else { n });
-            let n = mouse_y - h;
-            format_add!(ft, "popup_mouse_bottom", "{}", n.max(0));
-        }
-
-        let (xoff, yoff) = (i64::from((*wp).xoff), i64::from((*wp).yoff));
-        let n = yoff + h;
-        format_add!(ft, "popup_pane_top", "{}", if n >= wsy { max_y } else { n });
-        format_add!(ft, "popup_pane_bottom", "{}", yoff + i64::from((*wp).sy));
-        format_add!(ft, "popup_pane_left", "{xoff}");
-        format_add!(ft, "popup_pane_right", "{}", (xoff + i64::from((*wp).sx) - w).max(0));
-
-        let xp = match args_get_(args, 'x') {
-            xp if xp.is_null() || streq_(xp, "C") => c!("#{popup_centre_x}"),
-            xp if streq_(xp, "R") => c!("#{popup_pane_right}"),
-            xp if streq_(xp, "P") => c!("#{popup_pane_left}"),
-            xp if streq_(xp, "M") => c!("#{popup_mouse_centre_x}"),
-            xp if streq_(xp, "L") => c!("#{popup_last_x}"),
-            xp if streq_(xp, "W") => c!("#{popup_window_status_line_x}"),
-            xp => xp,
+        let view = cmd_display_menu_place_view(tc, item);
+        let values = placement::menu_values(&view, w, h);
+        let arg = |flag| {
+            let p = args_get_(args, flag);
+            (!p.is_null()).then(|| CStr::from_ptr(p.cast()).to_bytes())
         };
-        let p = format_expand(ft, xp);
-        let px = strtol(p, null_mut(), 10).max(0).min(max_x);
-        log_debug!("cmd_display_menu_get_menu_pos: -x: {} = {} = {} (-w {})", _s(xp), _s(p), px, w);
-        free_(p);
-
-        let yp = match args_get_(args, 'y') {
-            yp if yp.is_null() || streq_(yp, "C") => c!("#{popup_centre_y}"),
-            yp if streq_(yp, "P") => c!("#{popup_pane_bottom}"),
-            yp if streq_(yp, "M") => c!("#{popup_mouse_top}"),
-            yp if streq_(yp, "L") => c!("#{popup_last_y}"),
-            yp if streq_(yp, "S") => c!("#{popup_status_line_y}"),
-            yp if streq_(yp, "W") => c!("#{popup_window_status_line_y}"),
-            yp => yp,
-        };
-        let p = format_expand(ft, yp);
-        let n = strtol(p, null_mut(), 10);
-        let py = if n < h { 0 } else { n - h }.min(max_y);
-        log_debug!("cmd_display_menu_get_menu_pos: -y: {} = {} = {} (-h {})", _s(yp), _s(p), py, h);
-        free_(p);
-
-        format_free(ft);
-        (px as u32, py as u32)
+        let x = cmd_display_menu_expand(item, &values, &placement::template(Placed::Menu, true, arg('x')));
+        let y = cmd_display_menu_expand(item, &values, &placement::template(Placed::Menu, false, arg('y')));
+        placement::menu_place(view.window, w, h, &x, &y)
     }
 }
 
@@ -626,9 +376,10 @@ unsafe fn cmd_display_popup_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
 
             w = w.min((*tty).state.sx);
             h = h.min((*tty).state.sy);
-            if cmd_display_menu_get_position(tc, item, args, &raw mut px, &raw mut py, w, h) == 0 {
+            let Some(place) = cmd_display_menu_get_position(tc, item, args, w, h) else {
                 return cmd_retval::CMD_RETURN_NORMAL;
-            }
+            };
+            (px, py) = place;
 
             let value = args_get(args, b'd');
             cwd = if !value.is_null() {

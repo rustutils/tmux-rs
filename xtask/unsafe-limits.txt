@@ -33,7 +33,7 @@
 97 src/arguments.rs
 21 src/cfg_.rs
 34 src/client_.rs
-8 src/cmd_/cmd_display_menu.rs
+12 src/cmd_/cmd_display_menu.rs
 10 src/cmd_/cmd_display_panes.rs
 60 src/cmd_/cmd_find.rs
 79 src/cmd_/cmd_queue.rs
@@ -41,7 +41,6 @@
 104 src/cmd_/run.rs
 128 src/cmd_parse.rs
 4 src/colour.rs
-2 src/compat/getopt.rs
 72 src/control.rs
 12 src/control_notify.rs
 8 src/environ/mod.rs
@@ -64,7 +63,7 @@
 14 src/layout_custom.rs
 26 src/layout_set.rs
 45 src/lib.rs
-70 src/libc.rs
+68 src/libc.rs
 11 src/main.rs
 25 src/menu_/mod.rs
 2 src/message_log/mod.rs
