@@ -22,8 +22,9 @@
 #![forbid(unsafe_code)]
 
 use crate::menu_::menu_flags;
+use crate::key_string::key_string_lookup_key;
 use crate::{
-    KEYC_CTRL, KEYC_IS_MOUSE, KEYC_MASK_FLAGS, MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG,
+    KEYC_CTRL, KEYC_IS_MOUSE, KEYC_MASK_FLAGS, KEYC_NONE, KEYC_UNKNOWN, MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG,
     MOUSE_RELEASE, MOUSE_WHEEL, key_code, keyc,
 };
 
@@ -81,6 +82,56 @@ impl Menu {
     pub fn add(&mut self, item: MenuItem, width: u32) {
         self.items.push(item);
         self.width = self.width.max(width);
+    }
+
+    /// Adds an item whose name and command were expanded already
+    /// (`menu_add_item` after its expansion), for a client whose
+    /// terminal is `client_sx` columns wide. A name that expanded to
+    /// nothing adds nothing. The name is cut to fit, with a `>` when it
+    /// was cut, and the key's name goes on the right if there is room
+    /// for it. A disabled item (a name starting with `-`) shows no key.
+    pub fn add_expanded(&mut self, name: &[u8], key: key_code, command: Option<&[u8]>, client_sx: u32) {
+        if name.is_empty() {
+            return;
+        }
+        // C's unsigned arithmetic: a terminal narrower than four
+        // columns leaves room for anything.
+        let mut max_width = client_sx.wrapping_sub(4);
+        let slen = name.len() as u32;
+
+        let mut keystring = None;
+        if name[0] != b'-' && key != KEYC_UNKNOWN && key != KEYC_NONE {
+            let k = key_string_lookup_key(key, 0);
+            let keylen = k.len() as u32 + 3;
+            if keylen <= max_width / 4 {
+                max_width -= keylen;
+                keystring = Some(k);
+            } else if keylen < max_width && slen < max_width - keylen {
+                keystring = Some(k);
+            }
+        }
+        let suffix = if slen > max_width {
+            max_width -= 1;
+            ">"
+        } else {
+            ""
+        };
+        let trimmed = String::from_utf8_lossy(&tmux_format::trim_right(name, max_width)).into_owned();
+        let name = match keystring {
+            Some(k) => format!("{trimmed}{suffix}#[default] #[align=right]({k})"),
+            None => format!("{trimmed}{suffix}"),
+        };
+
+        let mut width = tmux_format::format_width(name.as_bytes());
+        if name.starts_with('-') {
+            width -= 1;
+        }
+        let item = MenuItem {
+            name,
+            key,
+            command: command.map(|c| String::from_utf8_lossy(c).into_owned()),
+        };
+        self.add(item, width);
     }
 
     /// The size of the menu with its border: the width and the height.
@@ -488,6 +539,32 @@ mod tests {
     const PRESS: u32 = 0;
     const RELEASE: u32 = 3;
     const DRAG: u32 = 32;
+
+    #[test]
+    fn an_expanded_item_shows_its_key_where_there_is_room() {
+        let mut m = Menu::new(String::new(), 0);
+        m.add_expanded(b"first", b'a' as key_code, Some(b"run a"), 40);
+        assert_eq!(m.items[0].name, "first#[default] #[align=right](a)");
+        assert_eq!(m.items[0].command.as_deref(), Some("run a"));
+        // The styles take no columns.
+        assert_eq!(m.width, 9);
+        // Disabled: no key, the dash does not count.
+        m.add_expanded(b"-off", b'b' as key_code, None, 40);
+        assert_eq!(m.items[1].name, "-off");
+        // Nothing for an empty name.
+        m.add_expanded(b"", b'c' as key_code, None, 40);
+        assert_eq!(m.items.len(), 2);
+    }
+
+    #[test]
+    fn a_long_expanded_name_is_cut() {
+        let mut m = Menu::new(String::new(), 0);
+        // 14 columns leave 10, too few for the name and the key's
+        // "(a)", and the name keeps its last 9 columns and a ">" (3.8).
+        m.add_expanded(b"abcdefghijkl", b'a' as key_code, None, 14);
+        assert_eq!(m.items[0].name, "defghijkl>");
+        assert_eq!(m.width, 10);
+    }
 
     /// A menu from names: "" is a separator, "-x" disabled. Each item
     /// has its first letter as its key.

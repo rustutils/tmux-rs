@@ -20,7 +20,9 @@ use crate::*;
 use crate::options_::*;
 
 pub mod state;
-pub use state::{Menu, MenuAction, MenuItem, MenuMouse, MenuState};
+pub use state::{Menu, MenuAction, MenuMouse, MenuState};
+#[cfg(test)]
+pub use state::MenuItem;
 
 bitflags::bitflags! {
     #[repr(transparent)]
@@ -106,87 +108,33 @@ pub unsafe fn menu_add_item(
             menu.add_line();
             return;
         };
-        let item = Some(item);
 
         let s0 = if !fs.is_null() {
-            format_single_from_state(qitem, item.as_ref().unwrap().name.as_bytes(), c, fs)
+            format_single_from_state(qitem, item.name.as_bytes(), c, fs)
         } else {
-            format_single(
-                qitem,
-                &item.as_ref().unwrap().name,
-                c,
-                null_mut(),
-                None,
-                null_mut(),
-            )
+            format_single(qitem, &item.name, c, null_mut(), None, null_mut())
         };
-
-        if *s0 == b'\0' {
-            // Free the empty expanded name (upstream 9e804202).
-            free_(s0);
+        let name = CStr::from_ptr(s0.cast()).to_bytes().to_vec();
+        free_(s0);
+        // The command is expanded only for a name that is not empty.
+        if name.is_empty() {
             return;
         }
-        let mut max_width = (*c).tty.state.sx - 4;
 
-        let mut key = null();
-        let keystring;
-        let slen: usize = strlen(s0);
-        if *s0 != b'-' && item.as_ref().unwrap().key != KEYC_UNKNOWN && item.as_ref().unwrap().key != KEYC_NONE {
-            keystring = CString::new(key_string_lookup_key(item.as_ref().unwrap().key, 0)).unwrap_or_default();
-            key = keystring.as_ptr().cast();
-            let keylen: usize = strlen(key) + 3;
-
-            if keylen <= max_width as usize / 4 {
-                max_width -= keylen as u32;
-            } else if keylen >= max_width as usize || slen >= max_width as usize - keylen {
-                key = null_mut();
-            }
-        }
-
-        let suffix = if slen > max_width as usize {
-            max_width -= 1;
-            c!(">")
+        let cmd: *const u8 = item.command.as_ptr();
+        let command = if cmd.is_null() {
+            None
         } else {
-            c!("")
-        };
-        let trimmed = format_trim_right(s0, max_width);
-        let name: String = if !key.is_null() {
-            format!(
-                "{}{}#[default] #[align=right]({})",
-                _s(trimmed),
-                _s(suffix),
-                _s(key),
-            )
-        } else {
-            format!("{}{}", _s(trimmed), _s(suffix))
-        };
-        free_(trimmed);
-        free_(s0);
-
-        let cmd: *const u8 = item.as_ref().unwrap().command.as_ptr();
-        let command = if !cmd.is_null() {
             let s1 = if !fs.is_null() {
                 format_single_from_state(qitem, CStr::from_ptr(cmd.cast()).to_bytes(), c, fs)
             } else {
                 format_single_bytes(qitem, cmd, c, null_mut(), None, null_mut())
             };
-            let command = CStr::from_ptr(s1.cast()).to_string_lossy().into_owned();
+            let command = CStr::from_ptr(s1.cast()).to_bytes().to_vec();
             free_(s1);
             Some(command)
-        } else {
-            None
         };
-
-        let mut width = format_width(&name);
-        if name.starts_with('-') {
-            width -= 1;
-        }
-        let new_item = MenuItem {
-            name,
-            key: item.as_ref().unwrap().key,
-            command,
-        };
-        menu.add(new_item, width);
+        menu.add_expanded(&name, item.key, command.as_deref(), (*c).tty.state.sx);
     }
 }
 

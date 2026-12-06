@@ -151,16 +151,6 @@ pub fn format_width(expanded: &str) -> u32 {
     tmux_format::format_width(expanded.as_bytes())
 }
 
-/// Trims `expanded` to its last `limit` columns, keeping styles
-/// (`format_trim_right`, from the format crate).
-///
-/// # Safety
-/// `expanded` must be a C string.
-pub unsafe fn format_trim_right(expanded: *const u8, limit: u32) -> *mut u8 {
-    // SAFETY: the caller passes a C string.
-    let bytes = unsafe { crate::format_env::format_bytes(expanded) };
-    crate::format_env::format_to_c(&tmux_format::trim_right(bytes, limit))
-}
 
 #[cfg(test)]
 mod tests {
