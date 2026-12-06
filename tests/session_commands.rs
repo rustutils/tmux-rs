@@ -490,7 +490,6 @@ fn attach_session_like_3_8() {
 }
 
 #[test]
-#[ignore = "a session name is looked up as a pane"]
 fn attach_session_to_a_missing_session_like_3_8() {
     like_3_8(&[
         Client(&["attach", "-t", "nosuch"]),

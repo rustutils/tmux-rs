@@ -73,8 +73,10 @@ pub unsafe fn cmd_attach_session(
             return cmd_retval::CMD_RETURN_ERROR;
         }
 
+        // A target with a window or pane part names a pane, anything
+        // else a session.
         let (type_, flags) =
-            if tflag.is_some_and(|tflag| !tflag.trim_start_matches([':', '.']).is_empty()) {
+            if tflag.is_some_and(|tflag| tflag.contains([':', '.'])) {
                 (cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty())
             } else {
                 (
