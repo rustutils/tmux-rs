@@ -188,8 +188,9 @@ pub trait SortKey {
     fn compare_fallback(&self, other: &Self) -> Ordering;
 }
 
-/// Sorts keys in place.
-#[cfg_attr(not(test), expect(dead_code, reason = "used by the choose modes, F1b"))]
+/// Sorts keys in place. The adapters sort entities by their keys with
+/// [`sort_by`], so only the tests sort keys alone.
+#[cfg(test)]
 pub fn sort<K: SortKey>(items: &mut [K], criteria: &SortCriteria) {
     sort_by(items, criteria, |item| item);
 }
