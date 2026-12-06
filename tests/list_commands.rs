@@ -247,6 +247,13 @@ fn list_sessions_like_3_8() {
     ]);
 }
 
+/// A command from outside without -t picks the session the client is
+/// attached to, the one used most recently (ENG-380).
+#[test]
+fn list_windows_without_a_target_like_3_8() {
+    like_3_8(&[&[b"list-windows"], &[b"lsw", b"-F", b"#{session_name}"]]);
+}
+
 #[test]
 fn list_windows_like_3_8() {
     let f: &[u8] = b"#{session_name}:#{window_index}:#{line}:#{window_name}:#{window_active}";
