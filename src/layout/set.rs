@@ -256,9 +256,12 @@ impl Layout {
             }
         }
 
-        // What width and height should they be? (C's unsigned sums.)
-        let width = (input.sx.wrapping_sub(columns - 1) / columns).max(PANE_MINIMUM);
-        let height = (input.sy.wrapping_sub(rows - 1) / rows).max(PANE_MINIMUM);
+        // What width and height should they be? 3.8 subtracts in
+        // unsigned ints, and a window with fewer lines than the borders
+        // between the rows wraps to a height of about a billion, which
+        // kills its server. Here such a window gets the smallest panes.
+        let width = (input.sx.saturating_sub(columns - 1) / columns).max(PANE_MINIMUM);
+        let height = (input.sy.saturating_sub(rows - 1) / rows).max(PANE_MINIMUM);
 
         // A new root.
         let sx = ((width + 1) * columns - 1).max(input.sx);

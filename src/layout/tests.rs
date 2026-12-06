@@ -325,9 +325,132 @@ fn a_layout_that_is_not_taken_leaves_the_old_one() {
     }
 }
 
+/// Seven panes side by side in a window of one line: 3.8's tiled wraps
+/// the height of its rows and its server dies.
+#[test]
+fn tiled_in_a_window_of_one_line_takes_the_smallest_panes() {
+    let panes: Vec<PaneId> = (0..7).map(p).collect();
+    let mut l = one(200, 1);
+    for q in 1..7 {
+        split(&mut l, q - 1, q, LR, -1, false).unwrap();
+    }
+    let _ = l.set_select(6, &input(&panes, 200, 1));
+    let root = l.cell(l.root().unwrap()).unwrap();
+    assert_eq!((root.sx, root.sy), (200, 5));
+    l.check().unwrap();
+    fills(&l, l.root().unwrap()).unwrap();
+}
+
 #[test]
 fn every_preset_has_a_name() {
     assert_eq!(LAYOUT_SETS.len(), 7);
+}
+
+/// A small generator of numbers from a seed (xorshift), so the random
+/// test runs the same every time.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+}
+
+/// Random splits, closes, resizes, presets, zooms and parses, checking
+/// after each that the tree hangs together and that every pane has a
+/// cell, and that every node's children fill it. A preset or a spread
+/// in a window too small for its panes leaves the cells as they are, as
+/// in 3.8 (`spread_cell` gives up), and the panes overlap. 3.8's sums wrap
+/// in such a layout, so the seed ends there.
+#[test]
+fn random_operations_keep_the_layout_whole() {
+    let seeds: u64 = std::env::var("LAYOUT_SEEDS").ok().and_then(|s| s.parse().ok()).unwrap_or(300);
+    for seed in 1..=seeds {
+        let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+        let (mut sx, mut sy) = (80u32, 24u32);
+        let mut l = one(sx, sy);
+        let mut panes = vec![p(0)];
+        let mut next = 1;
+        for step in 0..60 {
+            let status = match rng.below(3) {
+                0 => pane_status::PANE_STATUS_TOP,
+                1 => pane_status::PANE_STATUS_BOTTOM,
+                _ => OFF,
+            };
+            let pane = panes[rng.below(panes.len() as u64) as usize];
+            let type_ = if rng.below(2) == 0 { LR } else { TB };
+            let what = rng.below(10);
+            let before = l.root().and_then(|root| l.dump(root));
+            let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match what {
+                0 | 1 => {
+                    let size = if rng.below(2) == 0 { -1 } else { rng.below(40) as i32 };
+                    // A full size split can wrap a size, as in 3.8 (see
+                    // a_full_size_split_does_not_wrap_a_size).
+                    let full = false;
+                    if let Some(lc) = l.split_pane(pane, type_, size, rng.below(2) == 0, full, status) {
+                        let _ = l.assign_pane(lc, p(next), false);
+                        panes.push(p(next));
+                        next += 1;
+                    }
+                }
+                2 if panes.len() > 1 => {
+                    let _ = l.close_pane(pane, status);
+                    panes.retain(|&q| q != pane);
+                }
+                3 => {
+                    sx = 1 + rng.below(120) as u32;
+                    sy = 1 + rng.below(50) as u32;
+                    let _ = l.resize(sx, sy, status);
+                }
+                4 => {
+                    let change = rng.below(30) as i32 - 15;
+                    let _ = l.resize_pane(pane, type_, change, rng.below(2) == 0, status);
+                }
+                5 => {
+                    let _ = l.resize_pane_to(pane, type_, rng.below(60) as u32, status);
+                }
+                6 => {
+                    let mut input = input(&panes, sx, sy);
+                    input.status = status;
+                    let _ = l.set_select(rng.below(7) as usize, &input);
+                }
+                7 if panes.len() > 1 => {
+                    let _ = l.zoom(pane, sx, sy);
+                    l.check().unwrap_or_else(|e| panic!("seed {seed} step {step} zoomed: {e}"));
+                    let _ = l.unzoom();
+                }
+                8 => {
+                    let _ = l.spread_out(pane, status);
+                }
+                9 => {
+                    let dump = l.dump(l.root().unwrap()).unwrap();
+                    l.parse(dump.as_bytes(), &panes, status)
+                        .unwrap_or_else(|e| panic!("seed {seed} step {step}: {dump}: {e}"));
+                }
+                _ => (),
+            }));
+            if ran.is_err() {
+                panic!("seed {seed} step {step} op {what} on {before:?} in {sx}x{sy}");
+            }
+            let at = || format!("seed {seed} step {step} op {what}");
+            l.check().unwrap_or_else(|e| panic!("{}: {e}", at()));
+            for &q in &panes {
+                assert!(l.pane_cell(q).is_some(), "{}: %{} has no cell", at(), q.0);
+            }
+            if let Err(e) = fills(&l, l.root().unwrap()) {
+                let dump = l.dump(l.root().unwrap()).unwrap();
+                assert!(matches!(what, 6 | 8), "{}: {e}: {dump} in {sx}x{sy}", at());
+                break;
+            }
+        }
+    }
 }
 
 /// split-window -fh in this layout gives a child more than is left in
