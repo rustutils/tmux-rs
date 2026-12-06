@@ -640,6 +640,127 @@ mod tests {
         assert_eq!((s.new_sx, s.new_sy), (80, 24));
     }
 
+    /// A small generator of numbers from a seed (xorshift), so the
+    /// random test runs the same every time.
+    struct Rng(u64);
+
+    impl Rng {
+        fn below(&mut self, n: u64) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0 % n
+        }
+    }
+
+    /// What must hold after every operation: the active pane is in the
+    /// list and not in the stack, the stack holds panes of the list once
+    /// each, the layout hangs together, and the zoom flag agrees with
+    /// the layout (zoomed: only the active pane has a cell, every pane
+    /// has a saved one; not zoomed: every pane has a cell).
+    fn check(s: &WindowState) -> Result<(), String> {
+        let panes = s.panes.ids();
+        let active = s.active.ok_or("no active pane")?;
+        if !panes.contains(&active) {
+            return Err(format!("active {active:?} is not in the list"));
+        }
+        let stack = s.panes.stack();
+        if stack.contains(&active) {
+            return Err("the active pane is in the stack".into());
+        }
+        for (i, p) in stack.iter().enumerate() {
+            if !panes.contains(p) || stack[..i].contains(p) {
+                return Err(format!("stack {stack:?} against list {panes:?}"));
+            }
+        }
+        s.layout.check()?;
+        if s.zoomed != s.layout.saved_root().is_some() {
+            return Err("zoomed and the layout disagree".into());
+        }
+        for &p in panes {
+            let has_cell = s.layout.pane_cell(p).is_some();
+            if s.zoomed && (has_cell != (p == active) || s.layout.saved_pane_cell(p).is_none()) {
+                return Err(format!("zoomed on {active:?} and {p:?} has the wrong cells"));
+            }
+            if !s.zoomed && !has_cell {
+                return Err(format!("{p:?} has no cell"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Random splits, kills, selections, zooms and pushed zooms as the
+    /// commands do them (a split or kill unzooms first), checking the
+    /// invariants after each. `WINDOW_STATE_SEEDS=n` runs more seeds.
+    #[test]
+    fn random_operations_keep_the_window_whole() {
+        let seeds: u64 = std::env::var("WINDOW_STATE_SEEDS").ok().and_then(|s| s.parse().ok()).unwrap_or(300);
+        for seed in 1..=seeds {
+            let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+            let (sx, sy) = (10 + rng.below(150) as u32, 5 + rng.below(45) as u32);
+            let mut s = WindowState::new(sx, sy, 0, 0);
+            s.add_pane(PaneId(0), None, false, false);
+            let _ = s.layout.init(PaneId(0), sx, sy);
+            s.set_active(PaneId(0), false);
+            let mut next = 1;
+            for step in 0..80 {
+                let pick = |rng: &mut Rng, s: &WindowState| {
+                    let panes = s.panes.ids();
+                    panes[rng.below(panes.len() as u64) as usize]
+                };
+                let what = rng.below(7);
+                match what {
+                    0 | 1 => {
+                        let _ = s.unzoom(true);
+                        let at = pick(&mut rng, &s);
+                        let type_ = if rng.below(2) == 0 {
+                            crate::layout_type::LAYOUT_LEFTRIGHT
+                        } else {
+                            crate::layout_type::LAYOUT_TOPBOTTOM
+                        };
+                        let (before, full) = (rng.below(3) == 0, rng.below(5) == 0);
+                        if let Some(lc) = s.layout.split_pane(at, type_, -1, before, full, OFF) {
+                            let new = PaneId(next);
+                            next += 1;
+                            s.add_pane(new, Some(at), before, full);
+                            let _ = s.layout.assign_pane(lc, new, false);
+                            if rng.below(2) == 0 {
+                                s.set_active(new, true);
+                            }
+                        }
+                    }
+                    2 if s.panes.len() > 1 => {
+                        let _ = s.unzoom(true);
+                        let gone = pick(&mut rng, &s);
+                        let _ = s.layout.close_pane(gone, OFF);
+                        s.lose_pane(gone);
+                        s.panes.remove(gone);
+                    }
+                    3 => {
+                        let to = pick(&mut rng, &s);
+                        s.set_active(to, true);
+                    }
+                    4 => {
+                        let to = pick(&mut rng, &s);
+                        let _ = s.zoom(to);
+                    }
+                    5 => {
+                        let _ = s.unzoom(true);
+                    }
+                    _ => {
+                        let _ = s.push_zoom(rng.below(2) == 0, rng.below(2) == 0);
+                        let to = pick(&mut rng, &s);
+                        s.set_active(to, true);
+                        let _ = s.pop_zoom();
+                    }
+                }
+                if let Err(e) = check(&s) {
+                    panic!("seed {seed} step {step} after {what}: {e}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn resize_keeps_pixels_it_is_not_given() {
         let mut s = WindowState::new(80, 24, 10, 20);
