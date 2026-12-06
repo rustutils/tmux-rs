@@ -598,28 +598,28 @@ pub unsafe fn cmd_find_get_pane_with_window(fs: *mut cmd_find_state, pane: &str)
                 return 0;
             }
             "{up-of}" => {
-                { let __p = window_pane_find_up(window_active_pane(fs_w)); (*fs).wp = if __p.is_null() { None } else { Some(PaneId((*__p).id)) }; }
+                (*fs).wp = window_pane_find(window_active_pane(fs_w), Direction::Up);
                 if (*fs).wp.is_none() {
                     return -1;
                 }
                 return 0;
             }
             "{down-of}" => {
-                { let __p = window_pane_find_down(window_active_pane(fs_w)); (*fs).wp = if __p.is_null() { None } else { Some(PaneId((*__p).id)) }; }
+                (*fs).wp = window_pane_find(window_active_pane(fs_w), Direction::Down);
                 if (*fs).wp.is_none() {
                     return -1;
                 }
                 return 0;
             }
             "{left-of}" => {
-                { let __p = window_pane_find_left(window_active_pane(fs_w)); (*fs).wp = if __p.is_null() { None } else { Some(PaneId((*__p).id)) }; }
+                (*fs).wp = window_pane_find(window_active_pane(fs_w), Direction::Left);
                 if (*fs).wp.is_none() {
                     return -1;
                 }
                 return 0;
             }
             "{right-of}" => {
-                { let __p = window_pane_find_right(window_active_pane(fs_w)); (*fs).wp = if __p.is_null() { None } else { Some(PaneId((*__p).id)) }; }
+                (*fs).wp = window_pane_find(window_active_pane(fs_w), Direction::Right);
                 if (*fs).wp.is_none() {
                     return -1;
                 }

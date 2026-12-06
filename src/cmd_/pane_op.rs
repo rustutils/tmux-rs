@@ -55,13 +55,7 @@ pub enum SwapWith {
 }
 
 /// A direction to look for a pane in (select-pane -L, -R, -U, -D).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Direction {
-    Left,
-    Right,
-    Up,
-    Down,
-}
+pub use crate::window_state::Direction;
 
 /// What select-pane does to a pane, in C's order: set the deprecated
 /// style (-P) and print it (-g), find the pane in `direction`, turn its

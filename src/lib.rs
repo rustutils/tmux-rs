@@ -181,7 +181,7 @@ use tmux_log::*;
 pub use crate::pane_list::PaneList;
 pub use crate::timestamp::Timestamp;
 pub use crate::tmux::tmux_main;
-use crate::window_state::WindowState;
+use crate::window_state::{Direction, PaneSpot, WindowState};
 use crate::{
     alerts::*,
     arguments::*,

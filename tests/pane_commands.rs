@@ -450,6 +450,46 @@ fn resize_pane_zoom_and_trim_like_3_8() {
 
 /// Cells of one line under a pane status line keep their line (3.8),
 /// and resizing past what the panes can give stops.
+/// Steps that walk from pane to pane in every direction with
+/// pane-border-status `status`, printing the active pane after each
+/// move and the panes {up-of} and the rest name.
+fn walk_steps(status: &'static str) -> Vec<Vec<&'static str>> {
+    let mut steps: Vec<Vec<&str>> = vec![
+        vec!["set", "-g", "pane-border-status", status],
+        // A tall pane on the left, three on the right, the middle one
+        // split again, so neighbours differ in size and wrap around.
+        // Panes made with -d were never active, so they tie.
+        vec!["splitw", "-h", "-t", ":0.0"],
+        vec!["splitw", "-v", "-t", ":0.1"],
+        vec!["splitw", "-d", "-v", "-t", ":0.1"],
+        vec!["splitw", "-d", "-h", "-t", ":0.2"],
+        vec!["selectp", "-t", ":0.0"],
+    ];
+    for d in [
+        "-R", "-D", "-D", "-L", "-R", "-D", "-U", "-U", "-L", "-L", "-U", "-R", "-R", "-D",
+    ] {
+        steps.push(vec!["selectp", d]);
+        steps.push(vec!["display", "-p", "#{pane_id}"]);
+    }
+    for t in ["{up-of}", "{down-of}", "{left-of}", "{right-of}"] {
+        steps.push(vec!["display", "-p", "-t", t, "#{pane_id}"]);
+    }
+    // The same while zoomed: select-pane unzooms for the move.
+    steps.push(vec!["resizep", "-Z"]);
+    steps.push(vec!["selectp", "-L"]);
+    steps.push(vec!["selectp", "-U"]);
+    steps
+}
+
+#[test]
+fn select_pane_in_each_direction_like_3_8() {
+    for status in ["off", "top", "bottom"] {
+        let steps = walk_steps(status);
+        let steps: Vec<&[&str]> = steps.iter().map(Vec::as_slice).collect();
+        like_3_8(&steps);
+    }
+}
+
 #[test]
 fn resize_pane_with_a_status_line_in_a_small_window_like_3_8() {
     like_3_8(&[

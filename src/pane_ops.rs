@@ -543,12 +543,7 @@ unsafe fn select_pane(item: *mut cmdq_item, select: SelectPane) -> Result<(), St
 
         if let Some(direction) = select.direction {
             window_push_zoom(w, false, true);
-            wp = match direction {
-                Direction::Left => window_pane_find_left(wp),
-                Direction::Right => window_pane_find_right(wp),
-                Direction::Up => window_pane_find_up(wp),
-                Direction::Down => window_pane_find_down(wp),
-            };
+            wp = window_pane_ptr(window_pane_find(wp, direction));
             window_pop_zoom(w);
         }
         if wp.is_null() {

@@ -2086,259 +2086,27 @@ pub unsafe fn window_pane_search(
     }
 }
 
-/// Get MRU pane from a list.
-unsafe fn window_pane_choose_best(list: *mut *mut window_pane, size: u32) -> *mut window_pane {
-    if size == 0 {
-        return null_mut();
-    }
-
-    unsafe {
-        let mut best = *list;
-        for i in 1..size {
-            let next = *list.add(i as usize);
-            if (*next).active_point > (*best).active_point {
-                best = next;
-            }
-        }
-        best
-    }
-}
-
-/// Find the pane directly above another. We build a list of those adjacent to top edge and then choose the best.
-pub unsafe fn window_pane_find_up(wp: *mut window_pane) -> *mut window_pane {
-    unsafe {
-        if wp.is_null() {
-            return null_mut();
-        }
-        let w = window_pane_window(wp);
-        let status: pane_status = options_get_number___::<i32>(&*(*w).options, "pane-border-status")
-            .try_into()
-            .unwrap();
-
-        let mut list: *mut *mut window_pane = null_mut();
-        let mut size = 0;
-
-        let mut edge = (*wp).yoff;
-        match status {
-            pane_status::PANE_STATUS_TOP => {
-                if edge == 1 {
-                    edge = (*w).state.sy + 1;
-                }
-            }
-            pane_status::PANE_STATUS_BOTTOM => {
-                if edge == 0 {
-                    edge = (*w).state.sy;
-                }
-            }
-            _ => {
-                if edge == 0 {
-                    edge = (*w).state.sy + 1;
-                }
-            }
-        }
-
-        let left = (*wp).xoff;
-        let right = (*wp).xoff + (*wp).sx;
-
-        for next in window_panes(w) {
-            if next == wp {
-                continue;
-            }
-            if (*next).yoff + (*next).sy + 1 != edge {
-                continue;
-            }
-            let end = (*next).xoff + (*next).sx - 1;
-
-            let mut found = 0;
-            #[expect(clippy::if_same_then_else)]
-            if (*next).xoff < left && end > right {
-                found = 1;
-            } else if (*next).xoff >= left && (*next).xoff <= right {
-                found = 1;
-            } else if end >= left && end <= right {
-                found = 1;
-            }
-            if found == 0 {
-                continue;
-            }
-            list = xreallocarray_::<*mut window_pane>(list, size + 1).as_ptr();
-            *list.add(size) = next;
-            size += 1;
-        }
-
-        let best = window_pane_choose_best(list, size as u32);
-        free(list as _);
-        best
-    }
-}
-
-/// Find the pane directly below another.
-pub unsafe fn window_pane_find_down(wp: *mut window_pane) -> *mut window_pane {
-    unsafe {
-        if wp.is_null() {
-            return null_mut();
-        }
-        let w = window_pane_window(wp);
-        let status: pane_status = options_get_number___::<i32>(&*(*w).options, "pane-border-status")
-            .try_into()
-            .unwrap();
-
-        let mut list: *mut *mut window_pane = null_mut();
-        let mut size = 0;
-
-        let mut edge = (*wp).yoff + (*wp).sy + 1;
-        match status {
-            pane_status::PANE_STATUS_TOP => {
-                if edge >= (*w).state.sy {
-                    edge = 1;
-                }
-            }
-            pane_status::PANE_STATUS_BOTTOM => {
-                if edge >= (*w).state.sy - 1 {
-                    edge = 0;
-                }
-            }
-            _ => {
-                if edge >= (*w).state.sy {
-                    edge = 0;
-                }
-            }
-        }
-
-        let left = (*wp).xoff;
-        let right = (*wp).xoff + (*wp).sx;
-
-        for next in window_panes(w) {
-            if next == wp {
-                continue;
-            }
-            if (*next).yoff != edge {
-                continue;
-            }
-            let end = (*next).xoff + (*next).sx - 1;
-
-            let mut found = 0;
-            #[expect(clippy::if_same_then_else)]
-            if (*next).xoff < left && end > right {
-                found = 1;
-            } else if (*next).xoff >= left && (*next).xoff <= right {
-                found = 1;
-            } else if end >= left && end <= right {
-                found = 1;
-            }
-            if found == 0 {
-                continue;
-            }
-            list = xreallocarray_::<*mut window_pane>(list, size + 1).as_ptr();
-            *list.add(size) = next;
-            size += 1;
-        }
-
-        let best = window_pane_choose_best(list, size as u32);
-        free(list as _);
-        best
-    }
-}
-
-/// Find the pane directly to the left of another.
-pub unsafe fn window_pane_find_left(wp: *mut window_pane) -> *mut window_pane {
+/// The pane next to `wp` in `dir` (3.8's `window_pane_find_up`, down,
+/// left and right), decided by `WindowState::pane_in_direction` over
+/// the places of the window's panes. None for a null pane.
+pub unsafe fn window_pane_find(wp: *mut window_pane, dir: Direction) -> Option<PaneId> {
     if wp.is_null() {
-        return null_mut();
+        return None;
     }
     unsafe {
         let w = window_pane_window(wp);
-
-        let mut list: *mut *mut window_pane = null_mut();
-        let mut size = 0;
-
-        let mut edge = (*wp).xoff;
-        if edge == 0 {
-            edge = (*w).state.sx + 1;
-        }
-
-        let top = (*wp).yoff;
-        let bottom = (*wp).yoff + (*wp).sy;
-
-        for next in window_panes(w) {
-            if next == wp {
-                continue;
-            }
-            if (*next).xoff + (*next).sx + 1 != edge {
-                continue;
-            }
-            let end = (*next).yoff + (*next).sy - 1;
-
-            let mut found = false;
-            #[expect(clippy::if_same_then_else)]
-            if (*next).yoff < top && end > bottom {
-                found = true;
-            } else if (*next).yoff >= top && (*next).yoff <= bottom {
-                found = true;
-            } else if end >= top && end <= bottom {
-                found = true;
-            }
-            if !found {
-                continue;
-            }
-            list = xreallocarray_::<*mut window_pane>(list, size + 1).as_ptr();
-            *list.add(size) = next;
-            size += 1;
-        }
-
-        let best = window_pane_choose_best(list, size as u32);
-        free(list as _);
-        best
-    }
-}
-
-/// Find the pane directly to the right of another.
-pub unsafe fn window_pane_find_right(wp: *mut window_pane) -> *mut window_pane {
-    if wp.is_null() {
-        return null_mut();
-    }
-    unsafe {
-        let w = window_pane_window(wp);
-
-        let mut list: *mut *mut window_pane = null_mut();
-        let mut size = 0;
-
-        let mut edge = (*wp).xoff + (*wp).sx + 1;
-        if edge >= (*w).state.sx {
-            edge = 0;
-        }
-
-        let top = (*wp).yoff;
-        let bottom = (*wp).yoff + (*wp).sy;
-
-        for next in window_panes(w) {
-            if next == wp {
-                continue;
-            }
-            if (*next).xoff != edge {
-                continue;
-            }
-            let end = (*next).yoff + (*next).sy - 1;
-
-            let mut found = false;
-            #[expect(clippy::if_same_then_else)]
-            if (*next).yoff < top && end > bottom {
-                found = true;
-            } else if (*next).yoff >= top && (*next).yoff <= bottom {
-                found = true;
-            } else if end >= top && end <= bottom {
-                found = true;
-            }
-            if !found {
-                continue;
-            }
-            list = xreallocarray_::<*mut window_pane>(list, size + 1).as_ptr();
-            *list.add(size) = next;
-            size += 1;
-        }
-
-        let best = window_pane_choose_best(list, size as _);
-        free(list as _);
-        best
+        let spots: Vec<PaneSpot> = window_panes(w)
+            .map(|p| PaneSpot {
+                id: PaneId((*p).id),
+                xoff: (*p).xoff,
+                yoff: (*p).yoff,
+                sx: (*p).sx,
+                sy: (*p).sy,
+                active_point: (*p).active_point,
+            })
+            .collect();
+        let status = window_get_pane_status(&*w);
+        (*w).state.pane_in_direction(PaneId((*wp).id), dir, status, &spots)
     }
 }
 

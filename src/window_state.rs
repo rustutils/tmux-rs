@@ -13,9 +13,32 @@
 
 use std::ffi::CString;
 
-use crate::PaneId;
 use crate::layout::Layout;
 use crate::pane_list::PaneList;
+use crate::{PaneId, pane_status};
+
+/// A direction to look for a pane in (select-pane -L, -R, -U, -D and
+/// the targets {left-of} and the rest).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// Where a pane is and when it was last active: what looking for a
+/// pane in a direction needs to know of each pane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PaneSpot {
+    pub id: PaneId,
+    pub xoff: u32,
+    pub yoff: u32,
+    pub sx: u32,
+    pub sy: u32,
+    /// When the pane was last made active, larger is later.
+    pub active_point: u32,
+}
 
 /// The deciding state of one window.
 pub struct WindowState {
@@ -86,6 +109,88 @@ impl WindowState {
             resize_pending: false,
         }
     }
+
+    /// The pane next to `from` in `dir` (3.8's `window_pane_find_up`,
+    /// down, left and right): among the panes whose edge touches that
+    /// side of `from` and that overlap it along the side, the one that
+    /// was active last, the first in the list on a tie. A pane at the
+    /// edge of the window looks at the panes along the other edge, and
+    /// with `status` on a border line takes the place of the first or
+    /// last row. `spots` are the window's panes in list order.
+    ///
+    /// Scrollbars widen a pane in 3.8 here. They are not ported, so a
+    /// pane is its own size.
+    pub fn pane_in_direction(
+        &self,
+        from: PaneId,
+        dir: Direction,
+        status: pane_status,
+        spots: &[PaneSpot],
+    ) -> Option<PaneId> {
+        debug_assert!(
+            spots.iter().map(|s| s.id).eq(self.panes.ids().iter().copied()),
+            "spots are not the window's panes in order"
+        );
+        let me = spots.iter().find(|s| s.id == from)?;
+        // C works in int here, so do sums in i64 and nothing wraps.
+        let (wsx, wsy) = (i64::from(self.sx), i64::from(self.sy));
+        let (x, y) = (i64::from(me.xoff), i64::from(me.yoff));
+        let (w, h) = (i64::from(me.sx), i64::from(me.sy));
+        // The edge a pane must touch, and whether the side is along x.
+        let (edge, along_x) = match dir {
+            Direction::Up => {
+                let edge = match status {
+                    pane_status::PANE_STATUS_TOP if y == 1 => wsy + 1,
+                    pane_status::PANE_STATUS_BOTTOM if y == 0 => wsy,
+                    pane_status::PANE_STATUS_OFF if y == 0 => wsy + 1,
+                    _ => y,
+                };
+                (edge, true)
+            }
+            Direction::Down => {
+                let edge = y + h + 1;
+                let edge = match status {
+                    pane_status::PANE_STATUS_TOP if edge >= wsy => 1,
+                    pane_status::PANE_STATUS_BOTTOM if edge >= wsy - 1 => 0,
+                    pane_status::PANE_STATUS_OFF if edge >= wsy => 0,
+                    _ => edge,
+                };
+                (edge, true)
+            }
+            Direction::Left => (if x == 0 { wsx + 1 } else { x }, false),
+            Direction::Right => {
+                let edge = x + w + 1;
+                (if edge >= wsx { 0 } else { edge }, false)
+            }
+        };
+        let (lo, hi) = if along_x { (x, x + w) } else { (y, y + h) };
+        let mut best: Option<&PaneSpot> = None;
+        for next in spots.iter().filter(|s| s.id != from) {
+            let (nx, ny) = (i64::from(next.xoff), i64::from(next.yoff));
+            let (nw, nh) = (i64::from(next.sx), i64::from(next.sy));
+            let touches = match dir {
+                Direction::Up => ny + nh + 1 == edge,
+                Direction::Down => ny == edge,
+                Direction::Left => nx + nw + 1 == edge,
+                Direction::Right => nx == edge,
+            };
+            if !touches {
+                continue;
+            }
+            let (start, size) = if along_x { (nx, nw) } else { (ny, nh) };
+            let end = start + size - 1;
+            let overlaps = (start < lo && end > hi)
+                || (start >= lo && start <= hi)
+                || (end >= lo && end <= hi);
+            if !overlaps {
+                continue;
+            }
+            if best.is_none_or(|b| next.active_point > b.active_point) {
+                best = Some(next);
+            }
+        }
+        best.map(|b| b.id)
+    }
 }
 
 #[cfg(test)]
@@ -100,5 +205,83 @@ mod tests {
         assert_eq!(s.active, None);
         assert_eq!(s.lastlayout, -1);
         assert!(!s.zoomed && !s.was_zoomed && !s.resize_pending);
+    }
+
+    /// A window of `sx` by `sy` with panes given as (x, y, w, h,
+    /// active point), numbered from 0.
+    fn window(sx: u32, sy: u32, panes: &[(u32, u32, u32, u32, u32)]) -> (WindowState, Vec<PaneSpot>) {
+        let mut s = WindowState::new(sx, sy, 0, 0);
+        let spots: Vec<PaneSpot> = panes
+            .iter()
+            .enumerate()
+            .map(|(i, &(xoff, yoff, sx, sy, active_point))| PaneSpot {
+                id: PaneId(i as u32),
+                xoff,
+                yoff,
+                sx,
+                sy,
+                active_point,
+            })
+            .collect();
+        for spot in &spots {
+            s.panes.push_back(spot.id);
+        }
+        (s, spots)
+    }
+
+    fn find(s: &WindowState, spots: &[PaneSpot], from: u32, dir: Direction, status: pane_status) -> Option<u32> {
+        s.pane_in_direction(PaneId(from), dir, status, spots).map(|p| p.0)
+    }
+
+    use pane_status::{PANE_STATUS_BOTTOM as BOTTOM, PANE_STATUS_OFF as OFF, PANE_STATUS_TOP as TOP};
+
+    #[test]
+    fn side_by_side_panes_find_each_other_and_wrap() {
+        // 0 | 1 in a window of 81 columns.
+        let (s, spots) = window(81, 24, &[(0, 0, 40, 24, 1), (41, 0, 40, 24, 2)]);
+        assert_eq!(find(&s, &spots, 0, Direction::Right, OFF), Some(1));
+        assert_eq!(find(&s, &spots, 1, Direction::Left, OFF), Some(0));
+        // At the edge they look along the other edge.
+        assert_eq!(find(&s, &spots, 1, Direction::Right, OFF), Some(0));
+        assert_eq!(find(&s, &spots, 0, Direction::Left, OFF), Some(1));
+        // A pane is never its own neighbour.
+        assert_eq!(find(&s, &spots, 0, Direction::Up, OFF), None);
+        assert_eq!(find(&s, &spots, 0, Direction::Down, OFF), None);
+    }
+
+    #[test]
+    fn the_pane_active_last_wins_and_the_first_on_a_tie() {
+        // 0 on top, 1 and 2 below it side by side.
+        let (s, spots) = window(81, 24, &[(0, 0, 81, 12, 0), (0, 13, 40, 11, 3), (41, 13, 40, 11, 5)]);
+        assert_eq!(find(&s, &spots, 0, Direction::Down, OFF), Some(2));
+        assert_eq!(find(&s, &spots, 0, Direction::Up, OFF), Some(2));
+        let (s, spots) = window(81, 24, &[(0, 0, 81, 12, 0), (0, 13, 40, 11, 4), (41, 13, 40, 11, 4)]);
+        assert_eq!(find(&s, &spots, 0, Direction::Down, OFF), Some(1));
+        assert_eq!(find(&s, &spots, 2, Direction::Up, OFF), Some(0));
+    }
+
+    #[test]
+    fn a_pane_must_overlap_along_the_side() {
+        // 0 is top left, 1 bottom right, 2 bottom left. 1 starts at
+        // column 40, one past 0's last column, and still counts: C
+        // compares with the left edge plus the width.
+        let (s, spots) = window(81, 24, &[(0, 0, 40, 12, 0), (40, 13, 41, 11, 9), (0, 13, 39, 11, 1)]);
+        assert_eq!(find(&s, &spots, 0, Direction::Down, OFF), Some(1));
+        // One column further it does not.
+        let (s, spots) = window(81, 24, &[(0, 0, 40, 12, 0), (41, 13, 40, 11, 9), (0, 13, 40, 11, 1)]);
+        assert_eq!(find(&s, &spots, 0, Direction::Down, OFF), Some(2));
+    }
+
+    #[test]
+    fn border_status_lines_move_the_wrapping_edge() {
+        // With status top the panes start on row 1.
+        let (s, spots) = window(80, 25, &[(0, 1, 80, 11, 0), (0, 13, 80, 12, 1)]);
+        assert_eq!(find(&s, &spots, 0, Direction::Up, TOP), Some(1));
+        assert_eq!(find(&s, &spots, 1, Direction::Down, TOP), Some(0));
+        assert_eq!(find(&s, &spots, 0, Direction::Down, TOP), Some(1));
+        // With status bottom the last row is a status line.
+        let (s, spots) = window(80, 25, &[(0, 0, 80, 11, 0), (0, 12, 80, 12, 1)]);
+        assert_eq!(find(&s, &spots, 0, Direction::Up, BOTTOM), Some(1));
+        assert_eq!(find(&s, &spots, 1, Direction::Down, BOTTOM), Some(0));
     }
 }

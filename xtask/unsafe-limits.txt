@@ -102,7 +102,7 @@
 5 src/utempter.rs
 11 src/utf8.rs
 2 src/wait_channel/mod.rs
-201 src/window_.rs
+193 src/window_.rs
 12 src/window_border.rs
 34 src/window_buffer.rs
 26 src/window_client.rs
