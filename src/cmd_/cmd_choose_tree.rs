@@ -81,6 +81,15 @@ unsafe fn cmd_choose_tree_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_ret
         let target = cmdq_get_target(item);
         let wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
 
+        // 3.8 checks -O before it looks for buffers or clients.
+        if args_has(args, 'O') {
+            let order = cstr_to_bytes(args_get(args, b'O')).and_then(|b| std::str::from_utf8(b).ok().and_then(crate::sort::SortOrder::from_name));
+            if order.is_none() {
+                cmdq_error!(item, "invalid sort order");
+                return cmd_retval::CMD_RETURN_ERROR;
+            }
+        }
+
         let mode = if std::ptr::eq(cmd_get_entry(self_), &CMD_CHOOSE_BUFFER_ENTRY) {
             if paste_is_empty() {
                 return cmd_retval::CMD_RETURN_NORMAL;

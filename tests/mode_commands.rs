@@ -252,6 +252,7 @@ fn choose_tree_like_3_8() {
     let seen = like_3_8(&[
         &["choose-tree", "-t", "main:0"],
         &["choose-tree", "-Z", "-t", "main:1"],
+        &["choose-tree", "-t", "main:0", "-O", "bogus"],
     ]);
     assert!(in_mode(&seen, "main:0.0", "tree-mode"));
     assert!(in_mode(&seen, "main:1.0", "tree-mode"));
@@ -289,6 +290,9 @@ fn choose_client_and_buffer_like_3_8() {
         &["choose-buffer", "-t", "main:1"],
         &["setb", "-b", "one", "first"],
         &["choose-buffer", "-Z", "-t", "main:1"],
+        &["choose-client", "-O", "bogus", "-t", "main:0"],
+        &["choose-buffer", "-O", "nope", "-t", "main:0"],
+        &["choose-tree", "-O", "Z", "-t", "main:0"],
     ]);
     assert!(in_mode(&seen, "main:1.0", "buffer-mode"));
 }
