@@ -616,6 +616,10 @@ pub trait CmdHost {
     /// prompt open.
     fn has_prompt(&mut self, client: ClientId, pane: Option<PaneId>) -> bool;
 
+    /// Whether `client` runs inside a pane of this server
+    /// (`server_client_check_nested`), where attaching needs care.
+    fn nested(&mut self, client: ClientId) -> bool;
+
     /// Where a command started for `client` and `session` runs
     /// (`server_client_get_cwd`).
     fn cwd(&mut self, client: Option<ClientId>, session: Option<SessionId>) -> Vec<u8>;
@@ -1452,6 +1456,8 @@ pub(crate) mod testing {
         pub mouse_pane: Option<PaneId>,
         /// What `find_target` finds, whatever it is asked.
         pub found: Option<FoundTarget>,
+        /// Whether every client is nested.
+        pub nested: bool,
     }
 
     /// What the test host appends to an expanded template: the scope,
@@ -1668,6 +1674,10 @@ pub(crate) mod testing {
 
         fn has_prompt(&mut self, _client: ClientId, _pane: Option<PaneId>) -> bool {
             self.prompt_open
+        }
+
+        fn nested(&mut self, _client: ClientId) -> bool {
+            self.nested
         }
 
         fn cwd(&mut self, _client: Option<ClientId>, _session: Option<SessionId>) -> Vec<u8> {

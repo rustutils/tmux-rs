@@ -34,6 +34,43 @@ pub enum SwitchTo {
     Last,
 }
 
+/// What attaching does to the other clients of the session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Others {
+    /// They stay.
+    Stay,
+    /// -d: they are detached.
+    Detach,
+    /// -x: they are detached and send SIGHUP to their parent.
+    Kill,
+}
+
+/// attach-session and new-session -A, in C's order: a read-only client
+/// may name only the current window and its active pane, the target
+/// window and pane become current, -c sets the session's directory
+/// (expanded for the target), -f the client's flags, -r makes it
+/// read-only, the others are detached, the session's environment is
+/// updated unless -E, and the client is attached: moved there when it
+/// has a session, its terminal opened and the client told it is ready
+/// when not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attach {
+    pub client: ClientId,
+    /// Whether the client is read-only.
+    pub read_only: bool,
+    /// The target that -t found.
+    pub session: SessionId,
+    pub winlink: Option<WinlinkId>,
+    pub pane: Option<PaneId>,
+    pub cwd: Option<Vec<u8>>,
+    pub flags: Option<Vec<u8>>,
+    /// -r: the client becomes read-only, if a read-only client asks it
+    /// runs as the server's user.
+    pub make_read_only: bool,
+    pub detach: Others,
+    pub update_environ: bool,
+}
+
 /// switch-client, in C's order: a read-only client may name only the
 /// current window and its active pane, -r turns read-only on or off,
 /// -T sets the key table and stops there, then the client moves as `to`
@@ -83,6 +120,8 @@ pub enum SessionOp {
     ClearAlerts(SessionId),
     /// switch-client.
     Switch(SwitchClient),
+    /// attach-session and new-session -A.
+    Attach(Attach),
 }
 
 /// Helpers for the commands' unit tests.

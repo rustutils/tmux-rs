@@ -11,9 +11,16 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use super::*;
+//! attach-session, converted to run in a [`CmdCtx`]. The client is
+//! attached by `src/session_ops.rs`. new-session -A attaches through
+//! [`attach`] too.
 
+#![forbid(unsafe_code)]
 
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, QuietError};
+use crate::cmd_::session_op::{Attach, Others, SessionOp};
+use crate::sort::SortCriteria;
+use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_ATTACH_SESSION_ENTRY: cmd_entry = cmd_entry {
     name: "attach-session",
@@ -23,190 +30,234 @@ pub static CMD_ATTACH_SESSION_ENTRY: cmd_entry = cmd_entry {
     usage: "[-dErx] [-c working-directory] [-f flags] [-t target-session]",
 
     flags: cmd_flag::CMD_STARTSERVER.union(cmd_flag::CMD_READONLY),
-    exec: CmdExec::Old(cmd_attach_session_exec),
+    exec: CmdExec::Ctx(cmd_attach_session_exec),
     source: cmd_entry_flag::zeroed(),
+    // -t is looked up by the command: what it names decides its type.
     target: cmd_entry_flag::zeroed(),
 };
 
-pub unsafe fn cmd_attach_session(
-    item: *mut cmdq_item,
-    tflag: Option<&str>,
-    dflag: bool,
-    xflag: bool,
-    rflag: bool,
-    cflag: *const u8,
-    eflag: bool,
-    fflag: *const u8,
-) -> cmd_retval {
-    unsafe {
-        let current: *mut cmd_find_state = cmdq_get_current(item);
-        let mut target: cmd_find_state = zeroed(); // TODO can be uninit
-        let c: *mut client = cmdq_get_client(item);
-
-        let cwd: *mut u8;
-
-        let msgtype: msgtype;
-
-        if (*(&raw mut SESSIONS)).is_empty() {
-            cmdq_error!(item, "no sessions");
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
-
-        if c.is_null() {
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-
-        // A read-only client may not detach or kill others, change the
-        // directory, or (below) pick another window or pane (upstream
-        // 610bf013, after 3.8).
-        let ro = (*c).flags.intersects(client_flag::READONLY);
-        if ro && (dflag || xflag || !cflag.is_null()) {
-            cmdq_error!(item, "client is read-only");
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
-
-        if server_client_check_nested(c) {
-            cmdq_error!(
-                item,
-                "sessions should be nested with care, unset $TMUX to force",
-            );
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
-
-        // A target with a window or pane part names a pane, anything
-        // else a session.
-        let (type_, flags) =
-            if tflag.is_some_and(|tflag| tflag.contains([':', '.'])) {
-                (cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty())
-            } else {
-                (
-                    cmd_find_type::CMD_FIND_SESSION,
-                    cmd_find_flags::CMD_FIND_PREFER_UNATTACHED,
-                )
-            };
-        if cmd_find_target(&raw mut target, item, tflag, type_, flags) != 0 {
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
-
-        let s = target.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let wl = target.wl;
-        let wp = target.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-
-        if ro && (wl != (*s).curw_id() || (!wp.is_null() && wp != window_active_pane(window_pane_window(wp)))) {
-            cmdq_error!(item, "client is read-only");
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
-
-        if let Some(wl) = wl.and_then(winlink_get) {
-            if !wp.is_null() {
-                window_set_active_pane(window_pane_window(wp), wp, 1);
-            }
-            session_set_current(s, Some(wl.id));
-            if !wp.is_null() {
-                cmd_find_from_winlink_pane(current, wl, wp, cmd_find_flags::empty());
-            } else {
-                cmd_find_from_winlink(current, wl, cmd_find_flags::empty());
-            }
-        }
-
-        if !cflag.is_null() {
-            cwd = format_single_bytes(item, cflag, c, s, wl, wp);
-            (*s).cwd = Some(path_from_bytes(CStr::from_ptr(cwd.cast()).to_bytes()));
-            free_(cwd);
-        }
-        if !fflag.is_null() {
-            server_client_set_flags(c, fflag);
-        }
-        if rflag {
-            // A read-only client may ask for -r again only when it runs as
-            // the server's user (3.8).
-            if ro && proc_get_peer_uid((*c).peer) != libc::getuid() {
-                cmdq_error!(item, "client is read-only");
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
-            (*c).flags |= client_flag::READONLY | client_flag::IGNORESIZE;
-        }
-
-        (*c).last_session = (*c).session;
-        if !client_get_session(c).is_null() {
-            if dflag || xflag {
-                if xflag {
-                    msgtype = msgtype::MSG_DETACHKILL;
-                } else {
-                    msgtype = msgtype::MSG_DETACH;
-                }
-                for c_loop in clients_iter() {
-                    {
-                        if client_get_session(c_loop) != s || c == c_loop {
-                            continue;
-                        }
-                        server_client_detach(c_loop, msgtype);
-                    }
-                }
-            }
-            // A read-only client leaves the session's environment alone.
-            if !eflag && !(*c).flags.intersects(client_flag::READONLY) {
-                environ_update((*s).options, &(*c).environ, Rc::make_mut(&mut (*s).environ));
-            }
-
-            server_client_set_session(c, s);
-            if !cmdq_get_flags(item).intersects(cmdq_state_flags::CMDQ_STATE_REPEAT) {
-                server_client_set_key_table(c, None);
-            }
-        } else {
-            if let Err(cause) = server_client_open(c) {
-                cmdq_error!(item, "open terminal failed: {}", cause);
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
-
-            if dflag || xflag {
-                msgtype = if xflag {
-                    msgtype::MSG_DETACHKILL
-                } else {
-                    msgtype::MSG_DETACH
-                };
-                for c_loop in clients_iter() {
-                    if client_get_session(c_loop) != s || c == c_loop {
-                        continue;
-                    }
-                    server_client_detach(c_loop, msgtype);
-                }
-            }
-            // A read-only client leaves the session's environment alone.
-            if !eflag && !(*c).flags.intersects(client_flag::READONLY) {
-                environ_update((*s).options, &(*c).environ, Rc::make_mut(&mut (*s).environ));
-            }
-
-            server_client_set_session(c, s);
-            server_client_set_key_table(c, None);
-
-            if !(*c).flags.intersects(client_flag::CONTROL) {
-                proc_send((*c).peer, msgtype::MSG_READY, -1, null_mut(), 0);
-            }
-            events_fire_client("client-attached", c);
-            (*c).flags |= client_flag::ATTACHED;
-
-            if CFG_FINISHED.load(atomic::Ordering::Acquire) {
-                cfg_show_causes(s);
-            }
-        }
-        cmd_retval::CMD_RETURN_NORMAL
-    }
+/// attach-session's errors, with C's messages.
+#[derive(Debug, thiserror::Error)]
+enum AttachSessionError {
+    #[error("no sessions")]
+    NoSessions,
+    #[error("client is read-only")]
+    ReadOnly,
+    #[error("sessions should be nested with care, unset $TMUX to force")]
+    Nested,
 }
 
-unsafe fn cmd_attach_session_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
+/// What attaching asks for, from attach-session's flags or
+/// new-session -A's.
+pub struct AttachRequest<'a> {
+    /// -t: the session, window or pane to attach to.
+    pub target: Option<&'a [u8]>,
+    /// -d and -x: what happens to the other clients of the session.
+    pub detach: Others,
+    /// -r.
+    pub read_only: bool,
+    /// -c: the session's new working directory, as a format.
+    pub cwd: Option<Vec<u8>>,
+    /// Without -E.
+    pub update_environ: bool,
+    /// -f.
+    pub flags: Option<Vec<u8>>,
+}
 
-        cmd_attach_session(
-            item,
-            cstr_to_target(args_get(args, b't')).as_deref(),
-            args_has(args, 'd'),
-            args_has(args, 'x'),
-            args_has(args, 'r'),
-            args_get(args, b'c'),
-            args_has(args, 'E'),
-            args_get(args, b'f'),
-        )
+/// attach-session: attaches the command's client as its flags say.
+fn cmd_attach_session_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    let detach = if args.has('x') {
+        Others::Kill
+    } else if args.has('d') {
+        Others::Detach
+    } else {
+        Others::Stay
+    };
+    attach(
+        ctx,
+        &AttachRequest {
+            target: args.get('t'),
+            detach,
+            read_only: args.has('r'),
+            cwd: args.get('c').map(<[u8]>::to_vec),
+            update_environ: !args.has('E'),
+            flags: args.get('f').map(<[u8]>::to_vec),
+        },
+    )
+}
+
+/// Attaches the command's client as `request` says, C's
+/// `cmd_attach_session`: fails without sessions, does nothing without a
+/// client (a configuration file), and looks the target up as a pane
+/// when it names a window or pane, otherwise as a session, preferring
+/// one nobody is attached to. A read-only client may not detach others
+/// or change the directory.
+pub fn attach(ctx: &mut CmdCtx<'_>, request: &AttachRequest<'_>) -> CmdResult {
+    if ctx.host().sessions(&SortCriteria::default()).is_empty() {
+        return Err(AttachSessionError::NoSessions.into());
+    }
+    let Some(client) = ctx.client() else {
+        return Ok(CmdFlow::Done);
+    };
+
+    // A read-only client may not detach or kill others, change the
+    // directory, or (later) pick another window or pane (upstream
+    // 610bf013, after 3.8).
+    if client.read_only && (request.detach != Others::Stay || request.cwd.is_some()) {
+        return Err(AttachSessionError::ReadOnly.into());
+    }
+    if ctx.host().nested(client.id) {
+        return Err(AttachSessionError::Nested.into());
+    }
+
+    let (kind, flags) = if request.target.is_some_and(|t| t.iter().any(|b| b":.".contains(b))) {
+        (cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty())
+    } else {
+        (cmd_find_type::CMD_FIND_SESSION, cmd_find_flags::CMD_FIND_PREFER_UNATTACHED)
+    };
+    let Some(found) = ctx.host().find_target(request.target, kind, flags) else {
+        return Err(QuietError.into());
+    };
+    let Some(session) = found.session else {
+        debug_assert!(false, "a target without a session");
+        return Err(QuietError.into());
+    };
+    ctx.session_op(SessionOp::Attach(Attach {
+        client: client.id,
+        read_only: client.read_only,
+        session,
+        winlink: found.winlink,
+        pane: found.pane,
+        cwd: request.cwd.clone(),
+        flags: request.flags.clone(),
+        make_read_only: request.read_only,
+        detach: request.detach,
+        update_environ: request.update_environ,
+    }));
+    Ok(CmdFlow::Done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::cmd_::context::{ClientInfo, FoundTarget};
+    use crate::cmd_::session_op::testing::session_ops;
+    use crate::{ClientId, SessionId, WinlinkId};
+
+    /// Runs attach-session with `flags` from `client`, with one session
+    /// ($2, unless `no_sessions`) whose winlink 3 the target finds.
+    fn run(
+        flags: &[(char, Option<&str>)],
+        client: Option<ClientInfo>,
+        no_sessions: bool,
+        nested: bool,
+    ) -> Result<Vec<SessionOp>, String> {
+        let a = args(flags, &[]);
+        let mut p = parts();
+        p.client = client;
+        let host = TestHost {
+            sessions: if no_sessions { vec![] } else { vec![SessionId(2)] },
+            found: Some(FoundTarget {
+                session: Some(SessionId(2)),
+                winlink: Some(WinlinkId(3)),
+                pane: None,
+                index: 0,
+            }),
+            nested,
+            ..TestHost::default()
+        };
+        let mut c = ctx_with(&a, p, host);
+        cmd_attach_session_exec(&mut c).map_err(|e| e.to_string())?;
+        Ok(session_ops(&mut c))
+    }
+
+    fn client(read_only: bool) -> Option<ClientInfo> {
+        Some(ClientInfo {
+            id: ClientId(1),
+            attached: false,
+            control: false,
+            read_only,
+        })
+    }
+
+    fn attach_op() -> Attach {
+        Attach {
+            client: ClientId(1),
+            read_only: false,
+            session: SessionId(2),
+            winlink: Some(WinlinkId(3)),
+            pane: None,
+            cwd: None,
+            flags: None,
+            make_read_only: false,
+            detach: Others::Stay,
+            update_environ: true,
+        }
+    }
+
+    #[test]
+    fn attaches_the_client() {
+        assert_eq!(run(&[], client(false), false, false), Ok(vec![SessionOp::Attach(attach_op())]));
+    }
+
+    #[test]
+    fn passes_the_flags_on() {
+        let mut want = attach_op();
+        want.detach = Others::Kill;
+        want.make_read_only = true;
+        want.update_environ = false;
+        want.cwd = Some(b"/tmp".to_vec());
+        want.flags = Some(b"read-only".to_vec());
+        assert_eq!(
+            run(
+                &[
+                    ('d', None),
+                    ('x', None),
+                    ('r', None),
+                    ('E', None),
+                    ('c', Some("/tmp")),
+                    ('f', Some("read-only"))
+                ],
+                client(false),
+                false,
+                false
+            ),
+            Ok(vec![SessionOp::Attach(want)])
+        );
+    }
+
+    #[test]
+    fn fails_without_sessions_before_anything_else() {
+        assert_eq!(run(&[], None, true, true), Err("no sessions".to_string()));
+    }
+
+    #[test]
+    fn does_nothing_without_a_client() {
+        assert_eq!(run(&[], None, false, true), Ok(vec![]));
+    }
+
+    #[test]
+    fn a_read_only_client_may_not_detach_others_or_change_the_directory() {
+        assert_eq!(
+            run(&[('d', None)], client(true), false, false),
+            Err("client is read-only".to_string())
+        );
+        assert_eq!(
+            run(&[('c', Some("/"))], client(true), false, false),
+            Err("client is read-only".to_string())
+        );
+        let mut want = attach_op();
+        want.read_only = true;
+        assert_eq!(run(&[], client(true), false, false), Ok(vec![SessionOp::Attach(want)]));
+    }
+
+    #[test]
+    fn refuses_a_nested_client() {
+        assert_eq!(
+            run(&[], client(false), false, true),
+            Err("sessions should be nested with care, unset $TMUX to force".to_string())
+        );
     }
 }

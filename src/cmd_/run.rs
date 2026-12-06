@@ -806,6 +806,11 @@ impl CmdHost for ItemHost {
         }
     }
 
+    fn nested(&mut self, client: ClientId) -> bool {
+        // SAFETY: the registry holds valid clients while a command runs.
+        unsafe { client_from_id(client).is_some_and(|c| server_client_check_nested(c)) }
+    }
+
     fn glob(&mut self, pattern: &[u8]) -> Result<Vec<Vec<u8>>, GlobFailed> {
         glob_paths(pattern).map_err(|result| {
             let errno = match result {

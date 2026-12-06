@@ -15,7 +15,7 @@
 //! between the converted commands and the C-shaped session, client and
 //! spawn code.
 
-use crate::cmd_::session_op::{SessionOp, SwitchClient, SwitchTo};
+use crate::cmd_::session_op::{Attach, Others, SessionOp, SwitchClient, SwitchTo};
 use crate::*;
 
 /// Carries out `op` for the queue item `item`. An error is the
@@ -51,6 +51,7 @@ pub unsafe fn session_op_apply(item: *mut cmdq_item, op: SessionOp) -> Result<()
                 }
             }
             SessionOp::Switch(op) => switch_client(item, op)?,
+            SessionOp::Attach(op) => attach_client(item, op)?,
             SessionOp::ClearAlerts(session) => {
                 if let Some(s) = session_from_id(session).filter(|&s| session_alive(s)) {
                     for wl in (*s).windows() {
@@ -59,6 +60,102 @@ pub unsafe fn session_op_apply(item: *mut cmdq_item, op: SessionOp) -> Result<()
                     }
                     server_redraw_session(s);
                 }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// attach-session after the target was found.
+unsafe fn attach_client(item: *mut cmdq_item, op: Attach) -> Result<(), String> {
+    unsafe {
+        let Some(c) = client_from_id(op.client) else {
+            return Ok(());
+        };
+        let Some(s) = session_from_id(op.session).filter(|&s| session_alive(s)) else {
+            return Ok(());
+        };
+        let wl = op.winlink;
+        let wp = match op.pane {
+            Some(id) => pane_from_id(id).unwrap_or(null_mut()),
+            None => null_mut(),
+        };
+
+        if op.read_only
+            && (wl != (*s).curw_id() || (!wp.is_null() && wp != window_active_pane(window_pane_window(wp))))
+        {
+            return Err("client is read-only".to_string());
+        }
+
+        if let Some(wl) = wl.and_then(winlink_get) {
+            let current = cmdq_get_current(item);
+            if !wp.is_null() {
+                window_set_active_pane(window_pane_window(wp), wp, 1);
+            }
+            session_set_current(s, Some(wl.id));
+            if wp.is_null() {
+                cmd_find_from_winlink(current, wl, cmd_find_flags::empty());
+            } else {
+                cmd_find_from_winlink_pane(current, wl, wp, cmd_find_flags::empty());
+            }
+        }
+
+        if let Some(template) = op.cwd {
+            let template = CString::new(template).unwrap_or_default();
+            let cwd = format_single_bytes(item, template.as_ptr().cast(), c, s, wl, wp);
+            (*s).cwd = Some(path_from_bytes(CStr::from_ptr(cwd.cast()).to_bytes()));
+            free_(cwd);
+        }
+        if let Some(flags) = op.flags {
+            let flags = CString::new(flags).unwrap_or_default();
+            server_client_set_flags(c, flags.as_ptr().cast());
+        }
+        if op.make_read_only {
+            // A read-only client may ask for -r again only when it runs
+            // as the server's user (3.8).
+            if op.read_only && proc_get_peer_uid((*c).peer) != libc::getuid() {
+                return Err("client is read-only".to_string());
+            }
+            (*c).flags |= client_flag::READONLY | client_flag::IGNORESIZE;
+        }
+
+        (*c).last_session = (*c).session;
+        let attached = !client_get_session(c).is_null();
+        if !attached && let Err(cause) = server_client_open(c) {
+            return Err(format!("open terminal failed: {cause}"));
+        }
+        let msgtype = match op.detach {
+            Others::Stay => None,
+            Others::Detach => Some(msgtype::MSG_DETACH),
+            Others::Kill => Some(msgtype::MSG_DETACHKILL),
+        };
+        if let Some(msgtype) = msgtype {
+            for c_loop in clients_iter() {
+                if client_get_session(c_loop) != s || c == c_loop {
+                    continue;
+                }
+                server_client_detach(c_loop, msgtype);
+            }
+        }
+        // A read-only client leaves the session's environment alone.
+        if op.update_environ && !(*c).flags.intersects(client_flag::READONLY) {
+            environ_update((*s).options, &(*c).environ, Rc::make_mut(&mut (*s).environ));
+        }
+
+        server_client_set_session(c, s);
+        if attached {
+            if !cmdq_get_flags(item).intersects(cmdq_state_flags::CMDQ_STATE_REPEAT) {
+                server_client_set_key_table(c, None);
+            }
+        } else {
+            server_client_set_key_table(c, None);
+            if !(*c).flags.intersects(client_flag::CONTROL) {
+                proc_send((*c).peer, msgtype::MSG_READY, -1, null_mut(), 0);
+            }
+            events_fire_client("client-attached", c);
+            (*c).flags |= client_flag::ATTACHED;
+            if CFG_FINISHED.load(atomic::Ordering::Acquire) {
+                cfg_show_causes(s);
             }
         }
     }

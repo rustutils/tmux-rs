@@ -182,7 +182,7 @@ use crate::{
     bitstr::*,
     cfg_::*,
     client_::*,
-    cmd_::{cmd_attach_session::cmd_attach_session, cmd_find::*, cmd_log_argv, cmd_queue::*, *},
+    cmd_::{cmd_find::*, cmd_log_argv, cmd_queue::*, *},
     cmd_parse::*,
     colour::*,
     compat::{imsg::imsg, strtonum, *}, // strtonum need to disambiguate from libc on macos
