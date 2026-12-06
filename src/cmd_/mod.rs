@@ -86,6 +86,7 @@ pub mod pane_op;
 pub mod run;
 pub mod wait;
 pub mod mode_op;
+pub mod overlay_op;
 pub mod session_op;
 pub mod window_op;
 

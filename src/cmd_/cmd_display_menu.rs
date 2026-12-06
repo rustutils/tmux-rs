@@ -11,9 +11,16 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::cmd_::context::CmdArgs;
-use crate::placement::{self, MousePlace, PlaceView, Placed, StatusPlace};
-use crate::options_::{options_find_choice, options_get, options_get_number___, options_get_string_, options_table_entry};
+use tmux_compat::strtonum_;
+
+use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
+use crate::cmd_::overlay_op::{MenuOpen, OverlayOp};
+use crate::format_draw_::format_width;
+use crate::key_string::key_string_lookup_name;
+use crate::menu_::{Menu, menu_flags};
+use crate::options_::{OPTION_TABLE, OptionId, option_id};
+use crate::placement::{self, Placed};
+use crate::options_::{options_find_choice, options_get, options_get_string_, options_table_entry};
 use crate::*;
 
 pub static CMD_DISPLAY_MENU_ENTRY: cmd_entry = cmd_entry {
@@ -30,7 +37,7 @@ pub static CMD_DISPLAY_MENU_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::CMD_AFTERHOOK.union(cmd_flag::CMD_CLIENT_CFLAG),
-    exec: CmdExec::Old(cmd_display_menu_exec),
+    exec: CmdExec::Ctx(cmd_display_menu_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -82,59 +89,6 @@ fn cmd_display_menu_args_parse(args: CmdArgs<'_>, idx: u32) -> args_parse_type {
     type_
 }
 
-/// What placing a menu or popup for client `tc` reads, from the item's
-/// target and event.
-///
-/// # Safety
-/// `tc` must be a valid client with a session, `item` a valid queue item
-/// with a target pane.
-unsafe fn cmd_display_menu_place_view(tc: *mut client, item: *mut cmdq_item) -> PlaceView {
-    unsafe {
-        let target = cmdq_get_target(item);
-        let event = cmdq_get_event(item);
-        let s = client_get_session(tc);
-        let window = (*target).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
-        let wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-
-        let at_line = status_at_line(tc);
-        let status = (at_line != -1).then(|| {
-            let lines = status_line_size(tc);
-            let idx = (*target).wl.map(|wl| winlink_of(Some(wl)).idx as u32);
-            let window_range = (0..lines).find_map(|line| {
-                (*tc).status.entries()[line as usize]
-                    .ranges()
-                    .iter()
-                    .find(|sr| sr.kind == RangeType::Window && Some(sr.argument) == idx)
-                    .map(|sr| (line, sr.start))
-            });
-            StatusPlace {
-                at_line,
-                lines,
-                top: options_get_number___::<i64>(&*(*s).options, "status-position") == 0,
-                window_range,
-            }
-        });
-
-        let (mut ox, mut oy, mut sx, mut sy) = (0, 0, 0, 0);
-        tty_window_offset(&raw mut (*tc).tty, &mut ox, &mut oy, &mut sx, &mut sy);
-        let m = &(*event).m;
-        PlaceView {
-            term: ((*tc).tty.state.sx, (*tc).tty.state.sy),
-            status,
-            view: (ox, oy, sx, sy),
-            window: ((*window).sx, (*window).sy),
-            pane: ((*wp).xoff, (*wp).yoff, (*wp).sx, (*wp).sy),
-            mouse: m.valid.then_some(MousePlace {
-                x: m.report.x,
-                y: m.report.y,
-                statusat: m.statusat,
-                statuslines: m.statuslines,
-            }),
-            last_menu: ((*window).menu_last_px, (*window).menu_last_py),
-        }
-    }
-}
-
 /// `template` expanded for the item's target with the popup_* `values`
 /// added.
 ///
@@ -160,7 +114,7 @@ unsafe fn cmd_display_menu_expand(item: *mut cmdq_item, values: &[placement::Val
 /// fit.
 ///
 /// # Safety
-/// As [`cmd_display_menu_place_view`], and `args` the item's arguments.
+/// As [`crate::overlay_ops::place_view`], and `args` the item's arguments.
 unsafe fn cmd_display_menu_get_position(
     tc: *mut client,
     item: *mut cmdq_item,
@@ -169,7 +123,7 @@ unsafe fn cmd_display_menu_get_position(
     h: u32,
 ) -> Option<(u32, u32)> {
     unsafe {
-        let view = cmd_display_menu_place_view(tc, item);
+        let view = crate::overlay_ops::place_view(tc, item);
         let values = placement::popup_values(&view, w, h)?;
         let arg = |flag| {
             let p = args_get_(args, flag);
@@ -181,141 +135,131 @@ unsafe fn cmd_display_menu_get_position(
     }
 }
 
-/// Where a menu of `w` by `h` cells goes in the target's window, from
-/// -x and -y (`cmd_display_menu_get_menu_pos`).
-///
-/// # Safety
-/// As [`cmd_display_menu_place_view`], and `args` the item's arguments.
-unsafe fn cmd_display_menu_get_menu_pos(
-    tc: *mut client,
-    item: *mut cmdq_item,
-    args: *mut args,
-    w: u32,
-    h: u32,
-) -> (u32, u32) {
-    unsafe {
-        let view = cmd_display_menu_place_view(tc, item);
-        let values = placement::menu_values(&view, w, h);
-        let arg = |flag| {
-            let p = args_get_(args, flag);
-            (!p.is_null()).then(|| CStr::from_ptr(p.cast()).to_bytes())
-        };
-        let x = cmd_display_menu_expand(item, &values, &placement::template(Placed::Menu, true, arg('x')));
-        let y = cmd_display_menu_expand(item, &values, &placement::template(Placed::Menu, false, arg('y')));
-        placement::menu_place(view.window, w, h, &x, &y)
-    }
+/// display-menu's errors, with C's messages.
+#[derive(Debug, thiserror::Error)]
+enum MenuError {
+    #[error("starting choice {0}")]
+    StartingChoice(String),
+    #[error("not enough arguments")]
+    NotEnoughArguments,
+    #[error("menu-border-lines {0}")]
+    BorderLines(String),
 }
 
-unsafe fn cmd_display_menu_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let target = cmdq_get_target(item);
-        let event = cmdq_get_event(item);
-        let tc = cmdq_get_target_client(item);
+/// `template` expanded for the target with the popup_* `values` added.
+fn expand_place(ctx: &mut CmdCtx<'_>, values: &[placement::Value], template: &[u8]) -> Vec<u8> {
+    let values: Vec<(&str, FormatValue)> = values
+        .iter()
+        .map(|(name, value)| (*name, FormatValue::Bytes(value.clone().into_bytes())))
+        .collect();
+    ctx.host()
+        .expand(&FormatScope::Target, &values, None, template)
+        .unwrap_or_default()
+}
 
-        let style = args_get_(args, 's');
-        let border_style = args_get_(args, 'S');
-        let selected_style = args_get_(args, 'H');
-        let mut lines = box_lines::BOX_LINES_DEFAULT;
+/// The box lines that `value` of -b names, as the choices of `option`.
+fn border_lines(option: OptionId, value: &[u8]) -> Result<box_lines, String> {
+    let entry = OPTION_TABLE.entry(option);
+    let n = entry
+        .find_choice(&String::from_utf8_lossy(value))
+        .map_err(|e| e.to_string())?;
+    Ok(box_lines::try_from(n as i32).unwrap_or(box_lines::BOX_LINES_DEFAULT))
+}
 
-        let mut flags = menu_flags::empty();
-        let mut starting_choice: i32 = 0;
-        let count = args_count(args);
-        let o = (*winlink_window(session_curw_id((*target).s))).options;
+/// display-menu: a menu of the items in the arguments (a name, a key and
+/// a command each, an empty name for a separator) in the target's
+/// window, for the target client. It belongs to the window and runs the
+/// chosen command itself, so the command returns at once.
+fn cmd_display_menu_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    let Some(tc) = ctx.target_client() else {
+        debug_assert!(false, "display-menu without a target client");
+        return Ok(CmdFlow::Done);
+    };
 
-        if args_has(args, 'C') {
-            if streq_(args_get(args, b'C'), "-") {
-                starting_choice = -1;
-            } else {
-                starting_choice = match args_strtonum(args, b'C', 0, u32::MAX as i64) {
-                    Ok(v) => v as i32,
-                    Err(cause) => {
-                        cmdq_error!(item, "starting choice {}", cause);
-                        return cmd_retval::CMD_RETURN_ERROR;
-                    }
-                };
-            }
-        }
-
-        let title = if args_has(args, 'T') {
-            format_single_from_target(item, args_get(args, b'T'))
+    let mut starting_choice = 0;
+    if let Some(choice) = args.get('C') {
+        if choice == b"-" {
+            starting_choice = -1;
         } else {
-            xstrdup__("")
-        };
-        let mut menu = menu_create(cstr_to_str(title));
-        free_(title);
-
-        let mut i: u32 = 0;
-        while i != count {
-            let name = args_string(args, i);
-            i += 1;
-            if *name == b'\0' {
-                menu_add_item(&mut menu, None, item, tc, target);
-                continue;
-            }
-
-            if count - i < 2 {
-                cmdq_error!(item, "not enough arguments");
-                    return cmd_retval::CMD_RETURN_ERROR;
-            }
-            let key = args_string(args, i);
-            i += 1;
-
-            let menu_item: menu_item = menu_item {
-                name: Cow::Borrowed(cstr_to_str::<'static>(name)),
-                key: key_string_lookup_string(key),
-                command: SyncCharPtr::from_ptr(args_string(args, i)),
-            };
-            i += 1;
-
-            menu_add_item(&mut menu, Some(&menu_item), item, tc, target);
+            let text = std::str::from_utf8(choice).unwrap_or("");
+            let n = strtonum_(text, 0, i64::from(u32::MAX))
+                .map_err(|cause| MenuError::StartingChoice(cause.to_string_lossy().into_owned()))?;
+            // C keeps the number in an int.
+            starting_choice = n as u32 as i32;
         }
-        if menu.items.is_empty() {
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-        let (px, py) = cmd_display_menu_get_menu_pos(tc, item, args, menu.width + 4, menu.items.len() as u32 + 2);
-
-        let value = args_get_(args, 'b');
-        if !value.is_null() {
-            let oe = options_get(&mut *o, "menu-border-lines");
-            // Use the parsed value as the menu border lines, as C tmux does.
-            match options_find_choice(options_table_entry(oe), value) {
-                Ok(v) => lines = box_lines::try_from(v).unwrap_or(box_lines::BOX_LINES_DEFAULT),
-                Err(cause) => {
-                    cmdq_error!(item, "menu-border-lines {}", cause.to_str().unwrap());
-                    // Free the menu on an invalid value (upstream 8c7278b5).
-                            return cmd_retval::CMD_RETURN_ERROR;
-                }
-            }
-        }
-
-        if args_has(args, 'O') {
-            flags |= menu_flags::MENU_STAYOPEN;
-        }
-        if !(*event).m.valid && !args_has(args, 'M') {
-            flags |= menu_flags::MENU_NOMOUSE;
-        }
-        // The menu belongs to the window and runs its command itself, so
-        // nothing waits for it. A menu that does not open is not an
-        // error (3.8), it has no data to free.
-        let _opened = menu_display(
-            menu,
-            flags,
-            starting_choice,
-            item,
-            px,
-            py,
-            tc,
-            lines,
-            style,
-            selected_style,
-            border_style,
-            target,
-            None,
-            null_mut(),
-        );
-        cmd_retval::CMD_RETURN_NORMAL
     }
+
+    let title = match args.get('T') {
+        Some(title) => ctx.expand_target(title),
+        None => Vec::new(),
+    };
+    let title = String::from_utf8_lossy(&title).into_owned();
+    let width = format_width(&title);
+    let mut menu = Menu::new(title, width);
+
+    let Some(view) = ctx.host().place_view() else {
+        return Ok(CmdFlow::Done);
+    };
+    let count = args.count();
+    let mut i = 0;
+    while i != count {
+        let name = args.string(i).unwrap_or_default();
+        i += 1;
+        if name.is_empty() {
+            menu.add_line();
+            continue;
+        }
+        if count - i < 2 {
+            return Err(MenuError::NotEnoughArguments.into());
+        }
+        let key = key_string_lookup_name(args.string(i).unwrap_or_default());
+        let command = args.string(i + 1).unwrap_or_default();
+        i += 2;
+
+        // The command is expanded only for a name that is not empty.
+        let name = ctx.expand_target(name);
+        if name.is_empty() {
+            continue;
+        }
+        let command = ctx.expand_target(command);
+        menu.add_expanded(&name, key, Some(&command), view.term.0);
+    }
+    if menu.items.is_empty() {
+        return Ok(CmdFlow::Done);
+    }
+
+    let (w, h) = menu.size();
+    let values = placement::menu_values(&view, w, h);
+    let x = expand_place(ctx, &values, &placement::template(Placed::Menu, true, args.get('x')));
+    let y = expand_place(ctx, &values, &placement::template(Placed::Menu, false, args.get('y')));
+    let at = placement::menu_place(view.window, w, h, &x, &y);
+
+    let lines = match args.get('b') {
+        Some(value) => border_lines(option_id!("menu-border-lines"), value).map_err(MenuError::BorderLines)?,
+        None => box_lines::BOX_LINES_DEFAULT,
+    };
+
+    let mut flags = menu_flags::empty();
+    if args.has('O') {
+        flags |= menu_flags::MENU_STAYOPEN;
+    }
+    if view.mouse.is_none() && !args.has('M') {
+        flags |= menu_flags::MENU_NOMOUSE;
+    }
+    let style = |flag| args.get(flag).map(<[u8]>::to_vec);
+    ctx.overlay_op(OverlayOp::Menu(MenuOpen {
+        client: tc.id,
+        menu,
+        flags,
+        starting_choice,
+        at,
+        lines,
+        style: style('s'),
+        selected_style: style('H'),
+        border_style: style('S'),
+    }));
+    Ok(CmdFlow::Done)
 }
 
 /// display-popup: opens a popup with a program on the target client, or
@@ -514,5 +458,103 @@ mod tests {
         assert_eq!(kinds(&["a", "x", "cmd"]), [false, false, true, false]);
         // An empty name is a separator without key or command.
         assert_eq!(kinds(&["", "a", "x"]), [false, false, false, true]);
+    }
+}
+
+#[cfg(test)]
+mod menu_tests {
+    use super::*;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::cmd_::context::ClientInfo;
+    use crate::cmd_::overlay_op::testing::overlay_ops;
+    use crate::placement::{MousePlace, PlaceView};
+    use crate::ClientId;
+
+    fn view() -> PlaceView {
+        PlaceView {
+            term: (40, 12),
+            view: (0, 0, 40, 12),
+            window: (40, 12),
+            pane: (0, 0, 40, 12),
+            ..PlaceView::default()
+        }
+    }
+
+    /// Runs display-menu with `flags` and `values` for client 2, with
+    /// `view` as what placing reads.
+    fn run(flags: &[(char, Option<&str>)], values: &[&str], view: Option<PlaceView>) -> (Result<(), String>, Vec<OverlayOp>) {
+        let a = args(flags, values);
+        let mut p = parts();
+        p.target_client = Some(ClientInfo {
+            id: ClientId(2),
+            attached: true,
+            control: false,
+            read_only: false,
+        });
+        let host = TestHost {
+            plain: true,
+            place_view: view,
+            ..TestHost::default()
+        };
+        let mut c = ctx_with(&a, p, host);
+        let result = cmd_display_menu_exec(&mut c).map(|_| ()).map_err(|e| e.to_string());
+        (result, overlay_ops(&mut c))
+    }
+
+    #[test]
+    fn a_menu_of_items_and_a_separator() {
+        let (result, ops) = run(
+            &[('T', Some("title")), ('x', Some("3")), ('y', Some("9")), ('O', None)],
+            &["one", "a", "run one", "", "two", "b", "run two"],
+            Some(view()),
+        );
+        assert_eq!(result, Ok(()));
+        let [OverlayOp::Menu(open)] = &ops[..] else { panic!("{ops:?}") };
+        assert_eq!(open.client, ClientId(2));
+        assert_eq!(open.menu.title, "title");
+        let names: Vec<&str> = open.menu.items.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["one#[default] #[align=right](a)", "", "two#[default] #[align=right](b)"]);
+        assert_eq!(open.menu.items[2].command.as_deref(), Some("run two"));
+        // A menu 11 wide and 5 high whose bottom is at line 9.
+        assert_eq!(open.at, (3, 4));
+        assert_eq!(open.flags, menu_flags::MENU_STAYOPEN | menu_flags::MENU_NOMOUSE);
+        assert_eq!(open.starting_choice, 0);
+        assert_eq!(open.lines, box_lines::BOX_LINES_DEFAULT);
+    }
+
+    #[test]
+    fn with_a_mouse_event_the_menu_takes_the_mouse() {
+        let view = PlaceView {
+            mouse: Some(MousePlace::default()),
+            ..view()
+        };
+        let (_, ops) = run(&[], &["one", "a", "x"], Some(view));
+        let [OverlayOp::Menu(open)] = &ops[..] else { panic!("{ops:?}") };
+        assert_eq!(open.flags, menu_flags::empty());
+    }
+
+    #[test]
+    fn starting_choices() {
+        let (_, ops) = run(&[('C', Some("-"))], &["one", "a", "x"], Some(view()));
+        let [OverlayOp::Menu(open)] = &ops[..] else { panic!("{ops:?}") };
+        assert_eq!(open.starting_choice, -1);
+        let (result, ops) = run(&[('C', Some("x"))], &["one", "a", "x"], Some(view()));
+        assert_eq!(result, Err("starting choice invalid".to_string()));
+        assert!(ops.is_empty());
+    }
+
+    #[test]
+    fn errors_and_menus_that_do_not_open() {
+        let (result, _) = run(&[], &["one", "a"], Some(view()));
+        assert_eq!(result, Err("not enough arguments".to_string()));
+        let (result, ops) = run(&[('b', Some("bogus"))], &["one", "a", "x"], Some(view()));
+        assert_eq!(result, Err("menu-border-lines unknown value: bogus".to_string()));
+        assert!(ops.is_empty());
+        // Only a separator: no menu and no error, -b is not looked at.
+        let (result, ops) = run(&[('b', Some("bogus"))], &[""], Some(view()));
+        assert_eq!((result, ops.len()), (Ok(()), 0));
+        let (_, ops) = run(&[('b', Some("double"))], &["one", "a", "x"], Some(view()));
+        let [OverlayOp::Menu(open)] = &ops[..] else { panic!("{ops:?}") };
+        assert_eq!(open.lines, box_lines::BOX_LINES_DOUBLE);
     }
 }

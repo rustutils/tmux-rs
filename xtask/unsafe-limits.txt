@@ -33,12 +33,12 @@
 97 src/arguments.rs
 21 src/cfg_.rs
 34 src/client_.rs
-12 src/cmd_/cmd_display_menu.rs
+6 src/cmd_/cmd_display_menu.rs
 10 src/cmd_/cmd_display_panes.rs
 60 src/cmd_/cmd_find.rs
 79 src/cmd_/cmd_queue.rs
 63 src/cmd_/mod.rs
-104 src/cmd_/run.rs
+105 src/cmd_/run.rs
 128 src/cmd_parse.rs
 4 src/colour.rs
 72 src/control.rs
@@ -75,6 +75,7 @@
 87 src/options_/mod.rs
 19 src/osdep.rs
 19 src/overlay.rs
+6 src/overlay_ops.rs
 25 src/pane_ops.rs
 8 src/pane_pipe.rs
 26 src/pane_prompt.rs

@@ -298,6 +298,9 @@ pub enum CmdEffect {
     /// client gets it as one block, any other in its output followed by
     /// a newline.
     ClientOutput { client: ClientId, data: Vec<u8> },
+    /// A change to a client's overlay (display-menu, display-popup),
+    /// carried out by `src/overlay_ops.rs`.
+    Overlay(super::overlay_op::OverlayOp),
 }
 
 /// The pipe pipe-pane starts: `sh -c` with the command, given the pane's
@@ -542,6 +545,11 @@ pub trait CmdHost {
     /// The session of the pane under the mouse event that ran the
     /// command, as `cmd_mouse_pane` finds it with the pane.
     fn mouse_session(&mut self) -> Option<SessionId>;
+
+    /// What placing a menu or popup on the target client reads, for the
+    /// command's target and mouse event. None without a target client
+    /// in a session.
+    fn place_view(&mut self) -> Option<crate::placement::PlaceView>;
 
     /// The lines of `pane` that `request` asks for, as text
     /// (`crate::capture::capture`). None when it asks for the saved
@@ -1288,6 +1296,11 @@ impl<'a> CmdCtx<'a> {
         self.effects.push(CmdEffect::Mode(op));
     }
 
+    /// Make `op` to a client's overlay once the command returns.
+    pub fn overlay_op(&mut self, op: super::overlay_op::OverlayOp) {
+        self.effects.push(CmdEffect::Overlay(op));
+    }
+
     /// Write `data` to `client` once the command returns, as
     /// capture-pane -p does (see [`CmdEffect::ClientOutput`]).
     pub fn client_output(&mut self, client: ClientId, data: Vec<u8>) {
@@ -1500,6 +1513,8 @@ pub(crate) mod testing {
         /// The pane under the mouse and its session.
         pub mouse_pane: Option<PaneId>,
         pub mouse_session: Option<SessionId>,
+        /// What `place_view` answers.
+        pub place_view: Option<crate::placement::PlaceView>,
         /// What `capture` returns, whatever it is asked, and the
         /// requests it was asked.
         pub captured: Option<Vec<u8>>,
@@ -1593,6 +1608,10 @@ pub(crate) mod testing {
 
         fn mouse_session(&mut self) -> Option<SessionId> {
             self.mouse_session
+        }
+
+        fn place_view(&mut self) -> Option<crate::placement::PlaceView> {
+            self.place_view
         }
 
         fn capture(&mut self, pane: PaneId, request: &crate::capture::CaptureRequest) -> Option<Vec<u8>> {

@@ -116,6 +116,7 @@ cfg_pub_mods! {
     mod server_fn;
     mod session_;
     mod mode_ops;
+    mod overlay_ops;
     mod session_ops;
     mod links;
     mod sort;
@@ -975,7 +976,7 @@ impl screen_write_ctx {
 
 /// Box border lines option.
 #[repr(i32)]
-#[derive(Copy, Clone, Default, Eq, PartialEq, num_enum::TryFromPrimitive)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, num_enum::TryFromPrimitive)]
 enum box_lines {
     #[default]
     BOX_LINES_DEFAULT = -1,

@@ -641,6 +641,23 @@ impl CmdHost for ItemHost {
         }
     }
 
+    fn place_view(&mut self) -> Option<crate::placement::PlaceView> {
+        if self.item.is_null() {
+            return None;
+        }
+        // SAFETY: the item is valid while the command runs (see
+        // ItemHost), its target client is a client of the registry, and
+        // its target pane exists (the commands that ask have a pane
+        // target that cannot fail).
+        unsafe {
+            let tc = cmdq_get_target_client(self.item);
+            if tc.is_null() || client_get_session(tc).is_null() {
+                return None;
+            }
+            Some(crate::overlay_ops::place_view(tc, self.item))
+        }
+    }
+
     fn capture(&mut self, pane: PaneId, request: &crate::capture::CaptureRequest) -> Option<Vec<u8>> {
         use crate::capture::CaptureScreen;
         // SAFETY: the registry holds valid panes while a command runs,
@@ -1262,6 +1279,7 @@ unsafe fn cmd_apply_effects(
                     }
                 }
                 CmdEffect::Mode(op) => crate::mode_ops::mode_op_apply(item, op),
+                CmdEffect::Overlay(op) => crate::overlay_ops::overlay_op_apply(item, op),
                 CmdEffect::ClientOutput { client, data } => {
                     if let Some(c) = client_from_id(client) {
                         if (*c).flags.intersects(client_flag::CONTROL) {
