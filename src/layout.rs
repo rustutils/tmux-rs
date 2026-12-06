@@ -32,6 +32,9 @@ pub mod set;
 pub mod tree;
 
 #[cfg(test)]
+#[rustfmt::skip]
+mod cases38;
+#[cfg(test)]
 mod tests;
 
 pub use tree::{Layout, LayoutCellId, LayoutEvent};

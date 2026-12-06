@@ -487,3 +487,144 @@ fn a_full_size_split_does_not_wrap_a_size() {
     l.check().unwrap();
     fills(&l, l.root().unwrap()).unwrap();
 }
+
+/// The window size after `events`: a preset or a parsed layout asks for
+/// the size of its root.
+fn window_after(events: &[LayoutEvent], size: &mut (u32, u32)) {
+    for event in events {
+        if let LayoutEvent::WindowSize { sx, sy } = *event {
+            *size = (sx, sy);
+        }
+    }
+}
+
+/// Replays the steps of one case of `cases38.rs` and returns, for the
+/// first step whose outcome differs from 3.8's, the step, 3.8's outcome
+/// and this one's.
+fn replay(case: &super::cases38::Case) -> Option<(String, String, String)> {
+    let status = match case.status {
+        "top" => pane_status::PANE_STATUS_TOP,
+        "bottom" => pane_status::PANE_STATUS_BOTTOM,
+        _ => OFF,
+    };
+    let mut size = case.size;
+    // The size resize-window asked for, which recalculate_sizes gives
+    // the window again after a kill (window-size is manual).
+    let mut manual = case.size;
+    let mut l = one(size.0, size.1);
+    // The window's panes in list order, as presets take them.
+    let mut order = vec![p(0)];
+    let mut next = 1;
+    for &(step, want) in case.steps {
+        let words: Vec<&str> = step.split(' ').collect();
+        let pane = || p(words[1][1..].parse().unwrap());
+        let mut result = "ok".to_string();
+        match words[0] {
+            "split" => {
+                let type_ = if words[2] == "h" { LR } else { TB };
+                let flags = words.get(4).copied().unwrap_or("");
+                let (before, full) = (flags.contains('b'), flags.contains('f'));
+                match l.split_pane(pane(), type_, words[3].parse().unwrap(), before, full, status) {
+                    None => result = "error no space for a new pane".to_string(),
+                    Some(lc) => {
+                        let new = p(next);
+                        next += 1;
+                        // Where window_add_pane puts the new pane.
+                        let at = order.iter().position(|&q| q == pane()).unwrap();
+                        match (before, full) {
+                            (true, true) => order.insert(0, new),
+                            (false, true) => order.push(new),
+                            (true, false) => order.insert(at, new),
+                            (false, false) => order.insert(at + 1, new),
+                        }
+                        let _ = l.assign_pane(lc, new, false);
+                    }
+                }
+            }
+            "kill" => {
+                let _ = l.close_pane(pane(), status);
+                order.retain(|&q| q != pane());
+                if size != manual {
+                    let _ = l.resize(manual.0, manual.1, status);
+                    let root = l.cell(l.root().unwrap()).unwrap();
+                    size = (manual.0.max(root.sx), manual.1.max(root.sy));
+                }
+            }
+            "resize" => {
+                let n: i32 = words[3].parse().unwrap();
+                let (type_, change) = match words[2] {
+                    "L" => (LR, -n),
+                    "R" => (LR, n),
+                    "U" => (TB, -n),
+                    _ => (TB, n),
+                };
+                let _ = l.resize_pane(pane(), type_, change, true, status);
+            }
+            "resizeto" => {
+                let mut n: u32 = words[3].parse().unwrap();
+                if words[2] == "x" {
+                    let _ = l.resize_pane_to(pane(), LR, n, status);
+                } else {
+                    // resize-pane -y counts the pane status line on an
+                    // edge of the window (src/pane_ops.rs).
+                    let (_, yoff, _, sy) = l.pane_place(pane(), status).unwrap();
+                    if (status == pane_status::PANE_STATUS_TOP && yoff == 1)
+                        || (status == pane_status::PANE_STATUS_BOTTOM && yoff + sy == size.1 - 1)
+                    {
+                        n += 1;
+                    }
+                    let _ = l.resize_pane_to(pane(), TB, n, status);
+                }
+            }
+            "layout" => {
+                let index = LAYOUT_SETS.iter().position(|&s| s == words[1]).unwrap();
+                let mut input = input(&order, size.0, size.1);
+                input.status = status;
+                let events = l.set_select(index, &input);
+                window_after(&events, &mut size);
+            }
+            "spread" => {
+                let _ = l.spread_out(pane(), status);
+            }
+            "window" => {
+                let (w, h) = words[1].split_once('x').unwrap();
+                let (w, h) = (w.parse().unwrap(), h.parse().unwrap());
+                manual = (w, h);
+                let _ = l.resize(w, h, status);
+                // The window is no smaller than the layout (resize_window).
+                let root = l.cell(l.root().unwrap()).unwrap();
+                size = (w.max(root.sx), h.max(root.sy));
+            }
+            other => panic!("unknown step {other}"),
+        }
+        let mut panes = order.clone();
+        panes.sort();
+        let places: Vec<String> = panes
+            .iter()
+            .map(|&q| {
+                let (x, y, sx, sy) = l.pane_place(q, status).unwrap();
+                format!("%{}:{x},{y},{sx}x{sy}", q.0)
+            })
+            .collect();
+        let got = format!("{result}; {}x{} {}", size.0, size.1, places.join(" "));
+        if got != want {
+            return Some((step.to_string(), want.to_string(), got));
+        }
+        l.check().unwrap();
+    }
+    None
+}
+
+/// Random sequences of splits, kills, resizes, presets, spreads and
+/// window sizes recorded from 3.8 (`src/layout/cases/gen.py`) give the
+/// same panes here.
+#[test]
+fn sequences_from_3_8_give_the_same_panes() {
+    let mut failed = Vec::new();
+    for (n, case) in super::cases38::CASES.iter().enumerate() {
+        if let Some((step, want, got)) = replay(case) {
+            failed.push(format!("case {n} ({}x{} {}), {step}:\n  3.8:  {want}\n  this: {got}", case.size.0, case.size.1, case.status));
+        }
+    }
+    assert!(failed.is_empty(), "{} of {} cases differ:\n{}", failed.len(), super::cases38::CASES.len(), failed.join("\n"));
+}

@@ -835,25 +835,14 @@ impl Layout {
             return size_left;
         }
 
-        // When the size does not change in this direction the cells
-        // already fill it and keep their sizes. 3.8 works the size out
-        // below, where `min` is this cell's own minimum but is kept free
-        // for the cells after it: a cell whose minimum is more than the
-        // cells after it take is made smaller than its minimum, the space
-        // left wraps and 3.8's server dies (split-window -fh in a window
-        // whose root runs top to bottom).
-        let lc = self.c(id);
-        let current = if type_ == layout_type::LAYOUT_LEFTRIGHT { lc.sx } else { lc.sy };
-        if size == previous {
-            return current;
-        }
-
         // How much is available in this parent?
         let available = self.resize_check(id, type_, status);
 
         // Work out the minimum size of this cell and the new size
         // proportionate to the previous size.
+        let lc = self.c(id);
         let mut min = (PANE_MINIMUM + 1) * (count_left - 1);
+        let current = if type_ == layout_type::LAYOUT_LEFTRIGHT { lc.sx } else { lc.sy };
         if current.wrapping_sub(available) > min {
             min = current.wrapping_sub(available);
         }
@@ -869,6 +858,23 @@ impl Layout {
             new_size = PANE_MINIMUM;
         }
         new_size
+    }
+
+    /// The smallest size the cells under `id` fit in, in direction
+    /// `type_`: a pane takes one, a node in that direction its cells
+    /// and the borders between them, a node the other way its largest
+    /// cell.
+    fn fit_size(&self, id: LayoutCellId, type_: layout_type) -> u32 {
+        let lc = self.c(id);
+        if lc.type_ == layout_type::LAYOUT_WINDOWPANE {
+            return PANE_MINIMUM;
+        }
+        let sizes = lc.cells.iter().map(|&c| self.fit_size(c, type_));
+        if lc.type_ == type_ {
+            sizes.sum::<u32>() + lc.cells.len() as u32 - 1
+        } else {
+            sizes.max().unwrap_or(PANE_MINIMUM)
+        }
     }
 
     /// Whether a cell and its children can be made `size` in direction
@@ -921,6 +927,22 @@ impl Layout {
     }
 
     /// Resizes the children of a cell to fit it (`layout_resize_child_cells`).
+    /// `size` for a cell of a node that is being resized, but no smaller
+    /// than the cell's cells fit in, as far as the cells after it keep
+    /// two each. 3.8's `layout_new_pane_size` keeps the cell's own
+    /// minimum free for the cells after it, so it can make a cell smaller
+    /// than that when its minimum is more than they take. The space left
+    /// then wraps further down, a cell gets a size of about four billion
+    /// and 3.8's server dies (split-window -fh in a window whose root runs
+    /// top to bottom). Where nothing wraps the size is 3.8's.
+    fn no_smaller_than_fits(&self, id: LayoutCellId, type_: layout_type, size: u32, count_left: u32, size_left: u32) -> u32 {
+        let fits = self.fit_size(id, type_);
+        if size >= fits || count_left == 1 {
+            return size;
+        }
+        fits.min(size_left.saturating_sub((PANE_MINIMUM + 1) * (count_left - 1)))
+    }
+
     fn resize_child_cells(&mut self, id: LayoutCellId, status: pane_status) {
         let (type_, sx, sy, xoff, yoff) = {
             let lc = self.c(id);
@@ -956,6 +978,7 @@ impl Layout {
                 c.xoff = xoff;
             } else {
                 let new = self.new_pane_size(previous, child, type_, sx, count_left, available, status);
+                let new = self.no_smaller_than_fits(child, type_, new, count_left, available);
                 self.cm(child).sx = new;
                 available = available.wrapping_sub(new + 1);
             }
@@ -965,6 +988,7 @@ impl Layout {
                 c.yoff = yoff;
             } else {
                 let new = self.new_pane_size(previous, child, type_, sy, count_left, available, status);
+                let new = self.no_smaller_than_fits(child, type_, new, count_left, available);
                 self.cm(child).sy = new;
                 available = available.wrapping_sub(new + 1);
             }
