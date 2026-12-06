@@ -10,6 +10,13 @@
   true for are killed.
 - `new-session -A -c` (tmux 3.8): when the session exists, `-c` sets its
   working directory as `attach-session -c` does.
+- `capture-pane -L`, `-I` and `-F` (tmux 3.8): each line starts with its
+  number, the time it went into the history or its flags.
+- `capture-pane -H` (tmux 3.8): the hyperlinks of the lines in place of
+  their text.
+- `capture-pane -M` (tmux 3.8): the screen the pane's copy mode shows.
+- `-k` of `copy-mode`, `choose-tree`, `choose-client`, `choose-buffer` and
+  `customize-mode` (tmux 3.8): the pane is killed when the mode exits.
 
 ### Fixes
 
@@ -17,6 +24,11 @@
   find session", as tmux does, instead of "can't find pane".
 - `new-session` with a bad `-x` or `-y` gives the reason ("width too small",
   "height invalid") instead of "(null)".
+- `choose-tree`, `choose-client` and `choose-buffer` with an unknown `-O`
+  fail with "invalid sort order", as tmux does.
+- `copy-mode -M` starts copy mode in the pane under the mouse, also when
+  the binding names another target.
+- `find-window -C -N` shows only the windows that match, not all of them.
 
 ## 0.6.0 (2026-12-05)
 
