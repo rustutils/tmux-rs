@@ -272,6 +272,10 @@ fn new_session_command_and_environment_like_3_8() {
         Run(&["new", "-d", "-s", "args", "sleep", "999"]),
         Run(&["new", "-d", "-s", "one", "sleep 998"]),
         Run(&["new", "-d", "-s", "empty", ""]),
+        // The empty command exits at once and its session closes. Wait
+        // for that, so session-closed comes before the next session in
+        // the log rather than whenever the pane's process happens to end.
+        Pause(300),
         Run(&["new", "-d", "-s", "nodir", "-c", "/nonexistent"]),
         Run(&["new", "-d", "-s", "fmt", "-c", "#{session_path}"]),
     ]);

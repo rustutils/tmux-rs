@@ -76,7 +76,7 @@ impl Drop for Server {
 
 /// Start a tmux-rs server and a C tmux 3.8 server.
 fn servers() -> (Server, Server) {
-    let rust = Server::start(env!("CARGO_BIN_EXE_tmux-rs").into());
+    let rust = Server::start(super::harness::cargo_bin());
     let c = Server::start(super::harness::reference_bin());
     (rust, c)
 }

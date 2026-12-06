@@ -12,6 +12,7 @@ static SOCKET_COUNTER: AtomicU64 = AtomicU64::new(0);
 ///
 /// Priority: `TMUX_SERVER_BIN` env var, then the cargo-built binary.
 pub fn server_bin() -> PathBuf {
+    pin_terminfo();
     if let Ok(bin) = env::var("TMUX_SERVER_BIN") {
         return PathBuf::from(bin);
     }
@@ -22,6 +23,7 @@ pub fn server_bin() -> PathBuf {
 ///
 /// Priority: `TMUX_CLIENT_BIN` env var, then the cargo-built binary.
 pub fn client_bin() -> PathBuf {
+    pin_terminfo();
     if let Ok(bin) = env::var("TMUX_CLIENT_BIN") {
         return PathBuf::from(bin);
     }
@@ -42,6 +44,7 @@ pub fn server_is_tmux_rs() -> bool {
 /// part of the suite, so a machine without 3.8 must fail them rather than
 /// leave them unchecked.
 pub fn reference_bin() -> PathBuf {
+    pin_terminfo();
     let bin = env::var_os("TMUX_REFERENCE_BIN")
         .map(PathBuf::from)
         .or_else(|| {
@@ -64,8 +67,46 @@ pub fn reference_bin() -> PathBuf {
     bin
 }
 
+/// Makes every tmux the tests start, tmux-rs or the reference, its
+/// clients included, read the same terminfo entry for a TERM, by setting
+/// `TERMINFO_DIRS` in the environment of the test process, which each
+/// child inherits. Every function that names a binary calls this first,
+/// so it is set before any tmux starts, whoever spawns it.
+///
+/// Each one's own default differs on macOS: a Homebrew tmux reads the
+/// database of Homebrew's ncurses, whose tmux-256color has invis, E3, Ms
+/// and more, while tmux-rs reads the old one in /usr/share/terminfo,
+/// which lacks them. Listing Homebrew's databases first makes both find
+/// the newer entries; the empty element at the end leaves each one's own
+/// default after them. `TERMINFO`, which some tests set, still comes before
+/// all of these. Nothing changes when the developer set `TERMINFO_DIRS`
+/// (both inherit it) or when no such database exists, as on Linux.
+fn pin_terminfo() {
+    static PIN: std::sync::Once = std::sync::Once::new();
+    PIN.call_once(|| {
+        if env::var_os("TERMINFO_DIRS").is_some() {
+            return;
+        }
+        let dirs: Vec<&str> = [
+            "/opt/homebrew/opt/ncurses/share/terminfo",
+            "/usr/local/opt/ncurses/share/terminfo",
+        ]
+        .into_iter()
+        .filter(|dir| std::path::Path::new(dir).is_dir())
+        .collect();
+        if !dirs.is_empty() {
+            // SAFETY: the test process reads its environment only through
+            // std, which locks it against this write, and no tmux has been
+            // started yet: each is started with a path from a function
+            // that comes here first.
+            unsafe { env::set_var("TERMINFO_DIRS", dirs.join(":") + ":") };
+        }
+    });
+}
+
 /// Returns the path to the cargo-built tmux-rs binary.
 pub fn cargo_bin() -> PathBuf {
+    pin_terminfo();
     // cargo sets this for integration tests
     env!("CARGO_BIN_EXE_tmux-rs").into()
 }

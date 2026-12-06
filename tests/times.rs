@@ -89,13 +89,21 @@ fn formats_outcome(bin: &Path) -> Vec<String> {
         ask(&h, "main", "#{e|<=:#{session_created},#{session_activity}}")
     ));
     // The t: modifier turns a time into a date, the same on both.
+    // display-message passes the template through strftime with the
+    // current time, and the argument of f once more, so %%%%s reaches
+    // the time of the session as %s. With fewer, the date is of now and
+    // matches session_created only in the second the session was made.
+    // The two are compared here, not with #{==:}, which expands its
+    // operands again.
+    let both = ask(
+        &h,
+        "main",
+        "#{t/f/%%%%s:session_created} #{session_created}",
+    );
+    let (date, created) = both.split_once(' ').unwrap_or_default();
     seen.push(format!(
         "t:session_created = {}",
-        ask(
-            &h,
-            "main",
-            "#{==:#{t/f/%%s:session_created},#{session_created}}"
-        )
+        u8::from(!created.is_empty() && date == created)
     ));
     seen
 }
