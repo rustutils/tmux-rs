@@ -441,14 +441,6 @@ pub unsafe fn window_pane_next_in_list(wp: *mut window_pane) -> *mut window_pane
     }
 }
 
-/// Get the previous pane in the window's pane list, or null if this is the first.
-pub unsafe fn window_pane_prev_in_list(wp: *mut window_pane) -> *mut window_pane {
-    unsafe {
-        let w = window_pane_window(wp);
-        window_pane_ptr((*w).state.panes.prev(PaneId((*wp).id)))
-    }
-}
-
 /// Create a new window.
 ///
 /// Allocates the window in `WINDOW_REGISTRY`. The `Box` in the registry
@@ -1113,27 +1105,35 @@ pub unsafe fn window_add_pane(
     }
 }
 
-/// `wp` leaves `w` (`WindowState::lose_pane`, then what it sets off).
-/// It stays in the list, the caller takes it out.
-pub unsafe fn window_lost_pane(w: *mut window, wp: *mut window_pane) {
+/// Takes pane `wp` out of `w` (`WindowState::take_pane`): clients
+/// forget it, its cell closes, it is lost unless it stays in `w`
+/// (`lose`, which also takes the mark off it), and it leaves the list.
+/// It is not destroyed.
+///
+/// # Safety
+/// `wp` must be a valid pane of the valid window `w`.
+pub unsafe fn window_take_pane(w: *mut window, wp: *mut window_pane, lose: bool) {
     unsafe {
-        log_debug!("{}: @{} pane %%{}", "window_lost_pane", (*w).id, (*wp).id);
-
-        if MARKED_PANE.wp == Some(PaneId((*wp).id)) {
+        let pane = PaneId((*wp).id);
+        log_debug!("{}: @{} pane %%{}", "window_take_pane", (*w).id, pane.0);
+        crate::server_client::server_client_remove_pane(pane.0);
+        if lose && MARKED_PANE.wp == Some(pane) {
             server_clear_marked();
         }
-
-        let events = (*w).state.lose_pane(PaneId((*wp).id));
-        window_apply(w, events);
+        let status = window_get_pane_status(&*w);
+        window_apply(w, (*w).state.take_pane(pane, lose, status));
         redraw_invalidate_scene(&*w);
     }
 }
 
+/// Takes pane `wp` out of `w` and destroys it: kill-pane, a pane that
+/// exited, a pane that did not start.
+///
+/// # Safety
+/// `wp` must be a valid pane of the valid window `w`.
 pub unsafe fn window_remove_pane(w: *mut window, wp: *mut window_pane) {
     unsafe {
-        window_lost_pane(w, wp);
-        (*w).state.panes.remove(PaneId((*wp).id));
-        redraw_invalidate_scene(&*w);
+        window_take_pane(w, wp, true);
         window_pane_destroy(wp);
     }
 }

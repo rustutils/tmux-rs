@@ -207,8 +207,6 @@ pub unsafe fn server_kill_pane(wp: *mut window_pane) {
             recalculate_sizes();
         } else {
             server_unzoom_window(w);
-            crate::server_client::server_client_remove_pane((*wp).id);
-            layout_close_pane(wp);
             window_remove_pane(w, wp);
             server_redraw_window(w);
         }
@@ -434,8 +432,6 @@ pub unsafe fn server_destroy_pane(wp: *mut window_pane, notify: i32) {
         }
 
         server_unzoom_window(w);
-        crate::server_client::server_client_remove_pane((*wp).id);
-        layout_close_pane(wp);
         window_remove_pane(w, wp);
 
         if (*w).state.panes.is_empty() {

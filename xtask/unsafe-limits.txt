@@ -30,7 +30,7 @@
 109 protocol/src/imsg_buffer.rs
 9 regsub/src/lib.rs
 26 src/alerts.rs
-91 src/arguments.rs
+84 src/arguments.rs
 21 src/cfg_.rs
 34 src/client_.rs
 60 src/cmd_/cmd_find.rs
@@ -57,7 +57,7 @@
 27 src/job_/mod.rs
 10 src/key_bindings/mod.rs
 23 src/key_string.rs
-38 src/layout.rs
+36 src/layout.rs
 43 src/lib.rs
 68 src/libc.rs
 11 src/main.rs
@@ -72,7 +72,7 @@
 19 src/osdep.rs
 19 src/overlay.rs
 10 src/overlay_ops.rs
-25 src/pane_ops.rs
+24 src/pane_ops.rs
 8 src/pane_pipe.rs
 26 src/pane_prompt.rs
 14 src/paste/mod.rs
@@ -102,7 +102,7 @@
 5 src/utempter.rs
 11 src/utf8.rs
 2 src/wait_channel/mod.rs
-191 src/window_.rs
+189 src/window_.rs
 12 src/window_border.rs
 34 src/window_buffer.rs
 26 src/window_client.rs

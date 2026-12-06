@@ -824,16 +824,6 @@ pub fn string_percentage(value: &[u8], minval: i64, maxval: i64, curval: i64) ->
     }
 }
 
-/// [`string_percentage`] of a C string.
-///
-/// # Safety
-/// `value` must be a C string.
-pub unsafe fn args_string_percentage(value: *const u8, minval: i64, maxval: i64, curval: i64) -> Result<i64, String> {
-    // SAFETY: the caller passes a C string.
-    let value = unsafe { CStr::from_ptr(value.cast()) }.to_bytes();
-    string_percentage(value, minval, maxval, curval)
-}
-
 /// Convert a string to a number which may be a percentage, and expand formats.
 pub unsafe fn args_string_percentage_and_expand(
     value: *const u8,
@@ -1076,47 +1066,32 @@ mod tests {
 
     #[test]
     fn percentage_plain_number() {
-        unsafe {
-            let v = CString::new("42").unwrap();
-            let result = args_string_percentage(v.as_ptr().cast(), 0, 100, 200);
-            assert_eq!(result, Ok(42));
-        }
+        let result = string_percentage(b"42", 0, 100, 200);
+        assert_eq!(result, Ok(42));
     }
 
     #[test]
     fn percentage_with_percent() {
-        unsafe {
-            let v = CString::new("50%").unwrap();
-            let result = args_string_percentage(v.as_ptr().cast(), 0, 200, 200);
-            assert_eq!(result, Ok(100));
-        }
+        let result = string_percentage(b"50%", 0, 200, 200);
+        assert_eq!(result, Ok(100));
     }
 
     #[test]
     fn percentage_too_small() {
-        unsafe {
-            let v = CString::new("5").unwrap();
-            let result = args_string_percentage(v.as_ptr().cast(), 10, 100, 200);
-            assert!(result.is_err());
-        }
+        let result = string_percentage(b"5", 10, 100, 200);
+        assert!(result.is_err());
     }
 
     #[test]
     fn percentage_too_large() {
-        unsafe {
-            let v = CString::new("200").unwrap();
-            let result = args_string_percentage(v.as_ptr().cast(), 0, 100, 200);
-            assert!(result.is_err());
-        }
+        let result = string_percentage(b"200", 0, 100, 200);
+        assert!(result.is_err());
     }
 
     #[test]
     fn percentage_empty_string() {
-        unsafe {
-            let v = CString::new("").unwrap();
-            let result = args_string_percentage(v.as_ptr().cast(), 0, 100, 200);
-            assert!(result.is_err());
-        }
+        let result = string_percentage(b"", 0, 100, 200);
+        assert!(result.is_err());
     }
 
     #[test]

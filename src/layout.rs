@@ -301,19 +301,6 @@ pub unsafe fn layout_split_pane(wp: *mut window_pane, type_: layout_type, size: 
     }
 }
 
-/// Removes the cell of pane `wp` (`layout_close_pane`).
-///
-/// # Safety
-/// `wp` must be a valid pane of a valid window.
-pub unsafe fn layout_close_pane(wp: *mut window_pane) {
-    unsafe {
-        let w = window_pane_window(wp);
-        let status = window_get_pane_status(&*w);
-        let events = (*w).state.layout.close_pane(PaneId((*wp).id), status);
-        layout_apply(w, events);
-    }
-}
-
 /// Spreads out the cells around pane `wp` (`layout_spread_out`).
 ///
 /// # Safety

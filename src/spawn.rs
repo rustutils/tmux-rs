@@ -479,8 +479,6 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
                 restore_cwd();
                 (*new_wp).fd = -1;
                 if !(*sc).flags.intersects(SPAWN_RESPAWN) {
-                    crate::server_client::server_client_remove_pane((*new_wp).id);
-                    layout_close_pane(new_wp);
                     window_remove_pane(w, new_wp);
                 }
                 sigprocmask(SIG_SETMASK, &raw mut oldset, null_mut());

@@ -20,7 +20,6 @@ use crate::cmd_::pane_op::{
     BreakPane, Direction, JoinPane, PaneOp, ResizePane, SelectPane, SpawnRequest, SplitWindow, SwapWith,
 };
 use crate::options_::*;
-use crate::window_::{window_pane_next_in_list, window_pane_prev_in_list};
 use crate::cmd_::context::QuietError;
 use crate::*;
 
@@ -116,8 +115,6 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                     if (*wp).id == keep.0 || !filter_true(item, filter.as_ref(), s, Some(winlink), wp) {
                         continue;
                     }
-                    server_client::server_client_remove_pane((*wp).id);
-                    layout_close_pane(wp);
                     window_remove_pane(w, wp);
                 }
                 server_redraw_window(w);
@@ -159,18 +156,10 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                 }
 
                 'out: {
-                    if with == SwapWith::Next {
+                    if with != SwapWith::Source {
                         src_w = dst_w;
-                        src_wp = window_pane_next_in_list(dst_wp);
-                        if src_wp.is_null() {
-                            src_wp = window_pane_ptr((*dst_w).state.panes.first());
-                        }
-                    } else if with == SwapWith::Previous {
-                        src_w = dst_w;
-                        src_wp = window_pane_prev_in_list(dst_wp);
-                        if src_wp.is_null() {
-                            src_wp = window_pane_ptr((*dst_w).state.panes.back());
-                        }
+                        let forward = with == SwapWith::Next;
+                        src_wp = window_pane_ptr(Some((*dst_w).state.neighbour(target_pane, forward)));
                     }
 
                     if src_w != dst_w && window_push_zoom(src_w, false, zoom) {
@@ -249,18 +238,10 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                 let wl = winlink;
                 let w = winlink_window(wl);
                 let current = cmdq_get_current(item);
-                // Check for no last pane found in case the other pane was
-                // spawned without being visited (for example split-window -d).
-                let mut lastwp = window_pane_ptr((*w).state.panes.last_active());
-                if lastwp.is_null() && window_count_panes(&*w) == 2 {
-                    lastwp = window_pane_prev_in_list(window_active_pane(w));
-                    if lastwp.is_null() {
-                        lastwp = window_pane_next_in_list(window_active_pane(w));
-                    }
-                }
-                if lastwp.is_null() {
+                let Some(last) = (*w).state.last_pane() else {
                     return Err("no last pane".into());
-                }
+                };
+                let lastwp = window_pane_ptr(Some(last));
                 match input {
                     Some(on) => {
                         if on {
@@ -546,19 +527,8 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
         if let Some(height) = &resize.height {
             y = size_percentage(height, (*w).state.sy).map_err(|cause| format!("height {cause}"))?;
 
-            let status: i32 = options_get_number___(&*(*w).options, "pane-border-status");
-            match pane_status::try_from(status) {
-                Ok(pane_status::PANE_STATUS_TOP) => {
-                    if y != i32::MAX && (*wp).yoff == 1 {
-                        y += 1;
-                    }
-                }
-                Ok(pane_status::PANE_STATUS_BOTTOM) => {
-                    if y != i32::MAX && (*wp).yoff + (*wp).sy == (*w).state.sy - 1 {
-                        y += 1;
-                    }
-                }
-                Ok(pane_status::PANE_STATUS_OFF) | Err(_) => (),
+            if status_line_next_to(window_get_pane_status(&*w), (*wp).yoff, (*wp).sy, (*w).state.sy) {
+                y = y.saturating_add(1);
             }
             layout_resize_pane_to(wp, layout_type::LAYOUT_TOPBOTTOM, y as u32);
         }
@@ -566,12 +536,10 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
         // Each direction given moves the pane's edge, in C's order U, D,
         // L, R (3.8).
         for (direction, value) in &resize.edges {
-            // Arguments come from C strings and hold no NUL.
-            let value = CString::new(value.as_slice()).expect("adjustment with a NUL");
-            let mut adjust = match strtonum(value.as_ptr().cast(), i32::MIN, i32::MAX) {
-                Ok(n) => n,
-                Err(errstr) => return Err(format!("adjustment {}", errstr.to_string_lossy())),
-            };
+            // Bytes that are not UTF-8 are not a number, as in C.
+            let text = std::str::from_utf8(value).unwrap_or("\u{fffd}");
+            let mut adjust = tmux_compat::strtonum_(text, i32::MIN, i32::MAX)
+                .map_err(|errstr| format!("adjustment {}", errstr.to_string_lossy()))?;
             let type_ = match direction {
                 Direction::Left | Direction::Right => layout_type::LAYOUT_LEFTRIGHT,
                 Direction::Up | Direction::Down => layout_type::LAYOUT_TOPBOTTOM,
@@ -596,13 +564,21 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
 /// A size of resize-pane -x or -y: cells, or a percentage of `whole`,
 /// up to 10000.
 fn size_percentage(value: &[u8], whole: u32) -> Result<i32, String> {
-    // Arguments come from C strings and hold no NUL.
-    let value = CString::new(value).expect("size with a NUL");
-    // SAFETY: the pointer is to a NUL terminated string that lives for
-    // the call.
-    let size = unsafe { args_string_percentage(value.as_ptr().cast(), 0, PANE_MAXIMUM as i64, whole as i64) };
     // The size is at most PANE_MAXIMUM.
-    size.map(|v| v as i32)
+    string_percentage(value, 0, PANE_MAXIMUM as i64, whole as i64).map(|v| v as i32)
+}
+
+/// Whether resize-pane -y adds a line for a pane status line (3.8):
+/// with pane-border-status top for a pane on the window's first line
+/// (`yoff` 1, the status line above it), bottom for one whose last line
+/// is the window's last but one.
+fn status_line_next_to(status: pane_status, yoff: u32, sy: u32, window_sy: u32) -> bool {
+    match status {
+        pane_status::PANE_STATUS_TOP => yoff == 1,
+        // C's unsigned sum: a window of no lines wraps and matches nothing.
+        pane_status::PANE_STATUS_BOTTOM => yoff + sy == window_sy.wrapping_sub(1),
+        pane_status::PANE_STATUS_OFF => false,
+    }
 }
 
 /// The drag update of resize-pane -M: moves the borders under the
@@ -710,14 +686,8 @@ unsafe fn join_pane(item: *mut cmdq_item, join: JoinPane) -> Result<(), String> 
 
         // Moving a pane within its own window does not lose it, so the
         // active pane and the mark stay as they are.
-        let (src, same) = (PaneId((*src_wp).id), src_w == dst_w);
-        crate::server_client::server_client_remove_pane(src.0);
-        if !same && MARKED_PANE.wp == Some(src) {
-            server_clear_marked();
-        }
-        let status = window_get_pane_status(&*src_w);
-        window_apply(src_w, (*src_w).state.join_out(src, same, status));
-        redraw_invalidate_scene(&*src_w);
+        window_take_pane(src_w, src_wp, src_w != dst_w);
+        let src = PaneId((*src_wp).id);
 
         window_pane_set_window(src_wp, dst_w);
         options_set_parent(&mut *(*src_wp).options, (*dst_w).options);
@@ -998,8 +968,6 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
         if input {
             match window_pane_start_input(new_wp, item) {
                 Err(cause) => {
-                    server_client::server_client_remove_pane((*new_wp).id);
-                    layout_close_pane(new_wp);
                     window_remove_pane(window_pane_window(wp), new_wp);
                     window_pop_zoom(window_pane_window(wp));
                     return Err(cause.into());
@@ -1024,5 +992,29 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
         cmdq_insert_hook!(s, item, &raw mut fs, "after-split-window");
 
         Ok(if input { Applied::Wait } else { Applied::Done })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pane_status_line_adds_a_line_at_its_edge() {
+        use pane_status::{PANE_STATUS_BOTTOM, PANE_STATUS_OFF, PANE_STATUS_TOP};
+        assert!(status_line_next_to(PANE_STATUS_TOP, 1, 10, 24));
+        assert!(!status_line_next_to(PANE_STATUS_TOP, 12, 10, 24));
+        assert!(status_line_next_to(PANE_STATUS_BOTTOM, 12, 11, 24));
+        assert!(!status_line_next_to(PANE_STATUS_BOTTOM, 0, 11, 24));
+        assert!(!status_line_next_to(PANE_STATUS_OFF, 1, 22, 24));
+        assert!(!status_line_next_to(PANE_STATUS_BOTTOM, 0, 0, 0));
+    }
+
+    #[test]
+    fn sizes_are_cells_or_a_percentage() {
+        assert_eq!(size_percentage(b"10", 80), Ok(10));
+        assert_eq!(size_percentage(b"50%", 80), Ok(40));
+        assert_eq!(size_percentage(b"x", 80), Err("invalid".into()));
+        assert_eq!(size_percentage(b"", 80), Err("empty".into()));
     }
 }
