@@ -13,7 +13,7 @@
 
 use std::ffi::CString;
 
-use crate::layout::{Layout, LayoutEvent};
+use crate::layout::{Layout, LayoutCellId, LayoutEvent};
 use crate::pane_list::PaneList;
 use crate::window_size::Size;
 use crate::{PaneId, pane_status};
@@ -72,6 +72,8 @@ pub enum WindowEvent {
     /// before any of them moved, in this order (rotate-window,
     /// swap-pane). Their cells have moved already.
     PanesMoved(Vec<(PaneId, PaneId)>),
+    /// The layout changed: apply its events (`layout_apply`).
+    Layout(Vec<LayoutEvent>),
 }
 
 /// What a size worked out for a window does (`WindowState::size_change`).
@@ -402,6 +404,51 @@ impl WindowState {
         vec![WindowEvent::PanesMoved(vec![(src, dst), (dst, src)])]
     }
 
+    /// join-pane, the window `pane` leaves, in 3.8's order: its cell
+    /// closes, it is lost (another pane becomes active when it was)
+    /// unless it stays in this window (`same_window`), and it leaves the
+    /// list. The caller makes it forget its clients first.
+    pub fn join_out(&mut self, pane: PaneId, same_window: bool, status: pane_status) -> Vec<WindowEvent> {
+        debug_assert!(self.panes.contains(pane), "{pane:?} is not in the window");
+        let mut events = vec![WindowEvent::Layout(self.layout.close_pane(pane, status))];
+        if !same_window {
+            events.extend(self.lose_pane(pane));
+        }
+        self.panes.remove(pane);
+        events
+    }
+
+    /// join-pane, the window `pane` comes to: it goes before or after
+    /// `next_to` and takes the cell `cell` that a split made for it.
+    pub fn join_in(&mut self, pane: PaneId, next_to: PaneId, before: bool, cell: LayoutCellId) -> Vec<WindowEvent> {
+        if before {
+            self.panes.insert_before(next_to, pane);
+        } else {
+            self.panes.insert_after(next_to, pane);
+        }
+        vec![WindowEvent::Layout(self.layout.assign_pane(cell, pane, false))]
+    }
+
+    /// break-pane, the window `pane` leaves for a new one, in 3.8's
+    /// order (not join-pane's): it is lost, leaves the list, and its
+    /// cell closes. The neighbours that may become active are looked for
+    /// while it is still in the list (a crash of run 46 looked after).
+    pub fn break_out(&mut self, pane: PaneId, status: pane_status) -> Vec<WindowEvent> {
+        debug_assert!(self.panes.contains(pane), "{pane:?} is not in the window");
+        let mut events = self.lose_pane(pane);
+        self.panes.remove(pane);
+        events.push(WindowEvent::Layout(self.layout.close_pane(pane, status)));
+        events
+    }
+
+    /// A new window's first pane (break-pane): the only one in the list
+    /// and active. The layout is made later.
+    pub fn first_pane(&mut self, pane: PaneId) {
+        debug_assert!(self.panes.is_empty(), "the window has panes");
+        self.panes.push_front(pane);
+        self.active = Some(pane);
+    }
+
     /// The pane next to `from` in `dir` (3.8's `window_pane_find_up`,
     /// down, left and right): among the panes whose edge touches that
     /// side of `from` and that overlap it along the side, the one that
@@ -540,9 +587,12 @@ mod tests {
     }
 
     /// The events without `LeaveOtherStack`, which comes for every pane
-    /// this window's stack does not hold.
+    /// this window's stack does not hold, and without the layout's.
     fn changes(events: Vec<WindowEvent>) -> Vec<WindowEvent> {
-        events.into_iter().filter(|e| !matches!(e, WindowEvent::LeaveOtherStack(_))).collect()
+        events
+            .into_iter()
+            .filter(|e| !matches!(e, WindowEvent::LeaveOtherStack(_) | WindowEvent::Layout(_)))
+            .collect()
     }
 
     #[test]
@@ -744,6 +794,82 @@ mod tests {
         b.layout.check().unwrap();
     }
 
+    /// A cell split off `at` for a pane to join.
+    fn cell_next_to(s: &mut WindowState, at: u32) -> LayoutCellId {
+        s.layout
+            .split_pane(PaneId(at), crate::layout_type::LAYOUT_TOPBOTTOM, -1, false, false, OFF)
+            .expect("room")
+    }
+
+    #[test]
+    fn join_within_a_window_keeps_the_active_pane() {
+        let mut s = laid_out(3);
+        let events = s.join_out(PaneId(0), true, OFF);
+        // Only the layout: the pane is not lost.
+        assert!(matches!(events[..], [WindowEvent::Layout(_)]));
+        assert_eq!(s.panes.ids(), ids(&[1, 2]).as_slice());
+        let lc = cell_next_to(&mut s, 2);
+        s.join_in(PaneId(0), PaneId(2), false, lc);
+        assert_eq!(s.panes.ids(), ids(&[1, 2, 0]).as_slice());
+        assert_eq!(s.active, Some(PaneId(0)));
+        check(&s).unwrap();
+        let lc = cell_next_to(&mut s, 1);
+        s.join_out(PaneId(2), true, OFF);
+        s.join_in(PaneId(2), PaneId(1), true, lc);
+        assert_eq!(s.panes.ids(), ids(&[2, 1, 0]).as_slice());
+        check(&s).unwrap();
+    }
+
+    #[test]
+    fn join_across_windows_loses_the_pane_in_the_first() {
+        let mut a = laid_out(3);
+        a.set_active(PaneId(2), false);
+        a.set_active(PaneId(1), false);
+        let mut b = WindowState::new(80, 24, 0, 0);
+        b.add_pane(PaneId(10), None, false, false);
+        let _ = b.layout.init(PaneId(10), 80, 24);
+        b.set_active(PaneId(10), false);
+        let events = changes(a.join_out(PaneId(1), false, OFF));
+        // The pane active before it takes its place.
+        assert_eq!(
+            events,
+            vec![WindowEvent::ActiveReplaced {
+                active: PaneId(2),
+                lost: PaneId(1)
+            }]
+        );
+        assert!(matches!(a.join_out(PaneId(0), false, OFF)[..], [WindowEvent::Layout(_)]));
+        assert_eq!(a.panes.ids(), ids(&[2]).as_slice());
+        check(&a).unwrap();
+        let lc = cell_next_to(&mut b, 10);
+        b.join_in(PaneId(1), PaneId(10), true, lc);
+        assert_eq!(b.panes.ids(), ids(&[1, 10]).as_slice());
+        assert_eq!(b.active, Some(PaneId(10)));
+        check(&b).unwrap();
+    }
+
+    #[test]
+    fn break_loses_the_pane_before_its_cell_closes() {
+        let mut s = laid_out(3);
+        s.set_active(PaneId(1), false);
+        let events = changes(s.break_out(PaneId(1), OFF));
+        // The pane active before it takes its place.
+        assert_eq!(
+            events,
+            vec![WindowEvent::ActiveReplaced {
+                active: PaneId(0),
+                lost: PaneId(1)
+            }]
+        );
+        assert!(matches!(s.break_out(PaneId(2), OFF).last(), Some(WindowEvent::Layout(_))));
+        assert_eq!(s.panes.ids(), ids(&[0]).as_slice());
+        check(&s).unwrap();
+        let mut new = WindowState::new(80, 24, 0, 0);
+        new.first_pane(PaneId(1));
+        let _ = new.layout.init(PaneId(1), 80, 24);
+        check(&new).unwrap();
+    }
+
     #[test]
     fn a_window_of_one_pane_does_not_zoom() {
         let mut s = laid_out(1);
@@ -839,9 +965,8 @@ mod tests {
         Ok(())
     }
 
-    /// Random splits, kills, selections, zooms, pushed zooms, rotations
-    /// and swaps as the
-    /// commands do them (a split or kill unzooms first), checking the
+    /// Random splits, kills, selections, zooms, pushed zooms, rotations,
+    /// swaps, joins within the window and breaks as the commands do them (a split or kill unzooms first), checking the
     /// invariants after each. `WINDOW_STATE_SEEDS=n` runs more seeds.
     #[test]
     fn random_operations_keep_the_window_whole() {
@@ -859,7 +984,7 @@ mod tests {
                     let panes = s.panes.ids();
                     panes[rng.below(panes.len() as u64) as usize]
                 };
-                let what = rng.below(9);
+                let what = rng.below(11);
                 match what {
                     0 | 1 => {
                         let _ = s.unzoom(true);
@@ -913,6 +1038,29 @@ mod tests {
                             s.set_active(b, true);
                         }
                         let _ = s.pop_zoom();
+                    }
+                    8 if s.panes.len() > 1 => {
+                        // join-pane within the window unzooms first.
+                        let _ = s.unzoom(true);
+                        let (a, b) = (pick(&mut rng, &s), pick(&mut rng, &s));
+                        if a != b {
+                            let type_ = if rng.below(2) == 0 {
+                                crate::layout_type::LAYOUT_LEFTRIGHT
+                            } else {
+                                crate::layout_type::LAYOUT_TOPBOTTOM
+                            };
+                            let before = rng.below(2) == 0;
+                            if let Some(lc) = s.layout.split_pane(b, type_, -1, before, false, OFF) {
+                                s.join_out(a, true, OFF);
+                                s.join_in(a, b, before, lc);
+                                s.set_active(a, true);
+                            }
+                        }
+                    }
+                    9 if s.panes.len() > 1 => {
+                        let _ = s.unzoom(true);
+                        let gone = pick(&mut rng, &s);
+                        s.break_out(gone, OFF);
                     }
                     _ => {
                         let _ = s.push_zoom(rng.below(2) == 0, rng.below(2) == 0);

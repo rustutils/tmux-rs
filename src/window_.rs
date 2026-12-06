@@ -267,14 +267,6 @@ pub unsafe fn window_active_pane(w: *mut window) -> *mut window_pane {
     }
 }
 
-/// Set a window's active pane field from a `*mut window_pane` (possibly null).
-#[inline]
-pub unsafe fn window_set_active_pane_field(w: *mut window, wp: *mut window_pane) {
-    unsafe {
-        (*w).state.active = if wp.is_null() { None } else { Some(PaneId((*wp).id)) };
-    }
-}
-
 /// Convert a `*mut window_pane` (possibly null) to `Option<PaneId>`.
 #[inline]
 pub unsafe fn pane_id_from_ptr(wp: *mut window_pane) -> Option<PaneId> {
@@ -905,6 +897,7 @@ pub unsafe fn window_apply(w: *mut window, events: Vec<WindowEvent>) {
                         window_pane_resize(wp, sx, sy);
                     }
                 }
+                WindowEvent::Layout(layout) => layout_apply(w, layout),
                 WindowEvent::Unzoomed { layout, notify } => {
                     for wp in window_panes(w) {
                         (*wp).flags &= !window_pane_flags::PANE_ZOOMED;

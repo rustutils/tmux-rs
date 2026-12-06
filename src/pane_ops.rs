@@ -708,26 +708,22 @@ unsafe fn join_pane(item: *mut cmdq_item, join: JoinPane) -> Result<(), String> 
         let lc = layout_get_tiled_cell(item, join.size.as_ref(), dst_w, dst_wp, type_, flags)
             .map_err(|cause| format!("size or position {cause}"))?;
 
-        layout_close_pane(src_wp);
-
-        crate::server_client::server_client_remove_pane((*src_wp).id);
         // Moving a pane within its own window does not lose it, so the
-        // active pane stays as it is.
-        if src_w != dst_w {
-            window_lost_pane(src_w, src_wp);
+        // active pane and the mark stay as they are.
+        let (src, same) = (PaneId((*src_wp).id), src_w == dst_w);
+        crate::server_client::server_client_remove_pane(src.0);
+        if !same && MARKED_PANE.wp == Some(src) {
+            server_clear_marked();
         }
-        (*src_w).state.panes.remove(PaneId((*src_wp).id));
+        let status = window_get_pane_status(&*src_w);
+        window_apply(src_w, (*src_w).state.join_out(src, same, status));
+        redraw_invalidate_scene(&*src_w);
 
         window_pane_set_window(src_wp, dst_w);
         options_set_parent(&mut *(*src_wp).options, (*dst_w).options);
         (*src_wp).flags |=
             window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
-        if flags.intersects(SPAWN_BEFORE) {
-            (*dst_w).state.panes.insert_before(PaneId((*dst_wp).id), PaneId((*src_wp).id));
-        } else {
-            (*dst_w).state.panes.insert_after(PaneId((*dst_wp).id), PaneId((*src_wp).id));
-        }
-        layout_assign_pane(lc, src_wp, false);
+        window_apply(dst_w, (*dst_w).state.join_in(src, join.target_pane, join.before, lc));
         colour_palette_from_option(Some(&mut (*src_wp).term.palette), (*src_wp).options);
 
         recalculate_sizes();
@@ -817,15 +813,17 @@ unsafe fn break_pane(item: *mut cmdq_item, op: BreakPane) -> Result<(), Box<dyn 
             return Err(format!("index in use: {idx}").into());
         }
 
-        // 3.8 takes the pane out of the list first, and window_lost_pane
-        // then finds its neighbours through the links the removed pane
-        // keeps. Here it looks while the pane is still in the list,
-        // which finds the same panes. Looking after crashed the server
-        // when the pane was active and the window had no last pane.
-        crate::server_client::server_client_remove_pane((*wp).id);
-        window_lost_pane(w, wp);
-        (*w).state.panes.remove(PaneId((*wp).id));
-        layout_close_pane(wp);
+        // 3.8 takes the pane out of the list first and finds its
+        // neighbours through the links the removed pane keeps. break_out
+        // looks while it is still in the list, which finds the same panes.
+        let pane = PaneId((*wp).id);
+        crate::server_client::server_client_remove_pane(pane.0);
+        if MARKED_PANE.wp == Some(pane) {
+            server_clear_marked();
+        }
+        let status = window_get_pane_status(&*w);
+        window_apply(w, (*w).state.break_out(pane, status));
+        redraw_invalidate_scene(&*w);
 
         let new_w = window_create((*w).state.sx, (*w).state.sy, (*w).state.xpixel, (*w).state.ypixel);
         window_pane_set_window(wp, new_w);
@@ -833,8 +831,7 @@ unsafe fn break_pane(item: *mut cmdq_item, op: BreakPane) -> Result<(), Box<dyn 
 
         options_set_parent(&mut *(*wp).options, (*w).options);
         (*wp).flags |= window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
-        (*w).state.panes.push_front(PaneId((*wp).id));
-        window_set_active_pane_field(w, wp);
+        (*w).state.first_pane(pane);
         (*w).latest = client_to_id(tc);
 
         match &name {
