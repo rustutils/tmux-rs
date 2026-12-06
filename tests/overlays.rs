@@ -307,8 +307,18 @@ pub(crate) fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
 }
 
 /// Wants the same outcome from 3.8 and from this build, and returns it.
+///
+/// `TMUX_NET_SHOW=1` prints 3.8's screen and answer first.
 pub(crate) fn like_3_8(case: Case<'_>) -> Outcome {
     let want = outcome(&harness::reference_bin(), &case);
+    if std::env::var_os("TMUX_NET_SHOW").is_some() {
+        eprintln!(
+            "3.8:\n{}\nanswer {:?} tried {:?}",
+            want.screen.join("\n"),
+            want.answer,
+            want.tried
+        );
+    }
     let got = outcome(&harness::server_bin(), &case);
     if want != got {
         let row = want
@@ -1507,8 +1517,8 @@ fn a_pane_under_a_popup_like_3_8() {
     });
 }
 
-// display-panes is a mode in 3.8 (window-panes.c), not an overlay,
-// so it cannot be compared here. The byte cases cover ours.
+// display-panes is a mode in 3.8 (window-panes.c), not an overlay. Its
+// cases are in tests/display_panes.rs, on this net's Case.
 
 // display-menu and display-popup as commands (run 51): placement in
 // every form, errors, formats in the arguments, hooks.

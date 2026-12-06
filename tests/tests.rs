@@ -7,6 +7,7 @@ mod config;
 mod control_mode;
 mod copy_mode;
 mod cursor;
+mod display_panes;
 mod environment;
 mod format_strings;
 mod formats;
