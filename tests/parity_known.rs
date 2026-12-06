@@ -38,18 +38,6 @@ pub const OPTIONS: &[(&str, &str)] = &[
     ("differs:-gw popup-border-style", "Track 3: themes"),
     ("differs:-gw popup-style", "Track 3: themes"),
     (
-        "extra:-g display-panes-active-colour",
-        "Track 3: display-panes as a mode",
-    ),
-    (
-        "extra:-g display-panes-colour",
-        "Track 3: display-panes as a mode",
-    ),
-    (
-        "extra:-g display-panes-time",
-        "Track 3: display-panes as a mode",
-    ),
-    (
         "missing:-g status-format[2]",
         "Track 3: switch-mode and status lines",
     ),
@@ -78,17 +66,9 @@ pub const OPTIONS: &[(&str, &str)] = &[
         "missing:-gw copy-mode-selection-style",
         "Track 3: copy mode additions",
     ),
-    ("missing:-gw display-panes-active-colour", "Track 3: themes"),
-    ("missing:-gw display-panes-border-style", "Track 3: themes"),
-    ("missing:-gw display-panes-colour", "Track 3: themes"),
-    (
-        "missing:-gw display-panes-format",
-        "Track 3: display-panes as a mode",
-    ),
-    (
-        "missing:-gw display-panes-time",
-        "Track 3: display-panes as a mode",
-    ),
+    ("differs:-gw display-panes-active-colour", "Track 3: themes"),
+    ("differs:-gw display-panes-border-style", "Track 3: themes"),
+    ("differs:-gw display-panes-colour", "Track 3: themes"),
     ("missing:-gw pane-scrollbars", "Track 3: pane scrollbars"),
     (
         "missing:-gw pane-scrollbars-position",

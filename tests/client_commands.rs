@@ -431,13 +431,7 @@ fn display_message_all_formats_like_3_8() {
     };
     // Floating panes and their formats are not ported (ENG-116, the same
     // names are known in xtask/format-diff-known.txt).
-    const MISSING: &[&str] = &[
-        "pane_floating_flag",
-        "pane_modal_flag",
-        "pane_unzoomed_height",
-        "pane_unzoomed_width",
-        "pane_z",
-    ];
+    const MISSING: &[&str] = &["pane_floating_flag", "pane_modal_flag", "pane_z"];
     let mut want = names(&harness::reference_bin());
     want.retain(|n| !MISSING.contains(&n.as_str()));
     let got = names(&harness::cargo_bin());

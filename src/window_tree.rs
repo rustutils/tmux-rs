@@ -583,7 +583,9 @@ unsafe fn window_tree_draw_session(
     sy: u32,
 ) {
     unsafe {
-        let oo = (*s).options;
+        // The colours are window options, read from the session's
+        // current window.
+        let oo = (*winlink_window((*s).curw_id())).options;
 
         let cx: u32 = (*(*ctx).s).cx;
         let cy: u32 = (*(*ctx).s).cy;
@@ -743,14 +745,14 @@ unsafe fn window_tree_draw_session(
 
 unsafe fn window_tree_draw_window(
     data: *mut window_tree_modedata,
-    s: *mut session,
+    _s: *mut session,
     w: *mut window,
     ctx: *mut screen_write_ctx,
     sx: u32,
     sy: u32,
 ) {
     unsafe {
-        let oo = (*s).options;
+        let oo = (*w).options;
         // struct window_pane *wp;
         let cx = (*(*ctx).s).cx;
         let cy = (*(*ctx).s).cy;

@@ -302,49 +302,66 @@ pub unsafe fn layout_fix_offsets(w: &window) {
     }
 }
 
-/// Is this a top cell?
-unsafe fn layout_cell_is_top(w: &window, mut lc: *mut layout_cell) -> c_int {
+/// Whether `lc` is at the top of the layout under `root`: no
+/// top-bottom cell on the way up has it below another cell
+/// (`layout_cell_is_top`). The root is passed because a zoomed window's
+/// saved cells hang under the saved root.
+unsafe fn layout_cell_is_top(w: *mut window, root: *mut layout_cell, mut lc: *mut layout_cell) -> bool {
     unsafe {
-        while lc != window_layout_root(w as *const _ as *mut window) {
-            let next = lc_parent(w as *const _ as *mut window, lc);
+        while lc != root {
+            let next = lc_parent(w, lc);
+            if next.is_null() {
+                return false;
+            }
             if (*next).type_ == layout_type::LAYOUT_TOPBOTTOM
-                && lc != (*next).cells.first().copied().map_or(null_mut(), |id| lc_ptr(w as *const _ as *mut window, id))
+                && lc != (*next).cells.first().copied().map_or(null_mut(), |id| lc_ptr(w, id))
             {
-                return 0;
+                return false;
             }
             lc = next;
         }
-        1
+        true
     }
 }
 
-/// Is this a bottom cell?
-unsafe fn layout_cell_is_bottom(w: &window, mut lc: *mut layout_cell) -> c_int {
+/// Whether `lc` is at the bottom of the layout under `root`
+/// (`layout_cell_is_bottom`).
+unsafe fn layout_cell_is_bottom(w: *mut window, root: *mut layout_cell, mut lc: *mut layout_cell) -> bool {
     unsafe {
-        while lc != window_layout_root(w as *const _ as *mut window) {
-            let next = lc_parent(w as *const _ as *mut window, lc);
+        while lc != root {
+            let next = lc_parent(w, lc);
+            if next.is_null() {
+                return false;
+            }
             if (*next).type_ == layout_type::LAYOUT_TOPBOTTOM
-                && lc != (*next).cells.last().copied().map_or(null_mut(), |id| lc_ptr(w as *const _ as *mut window, id))
+                && lc != (*next).cells.last().copied().map_or(null_mut(), |id| lc_ptr(w, id))
             {
-                return 0;
+                return false;
             }
             lc = next;
         }
-        1
+        true
     }
 }
 
-/// Returns 1 if we need to add an extra line for the pane status line. This is
-/// the case for the most upper or lower panes only.
-unsafe fn layout_add_border(w: &window, lc: *mut layout_cell, status: pane_status) -> bool {
+/// Whether cell `lc` of the layout under `root` gives a line to the
+/// pane status line: the top cells with it at the top, the bottom cells
+/// with it at the bottom (`layout_add_horizontal_border`).
+///
+/// # Safety
+/// `root` and `lc` must be cells of window `w`'s arena.
+pub unsafe fn layout_add_horizontal_border(
+    w: *mut window,
+    root: *mut layout_cell,
+    lc: *mut layout_cell,
+    status: pane_status,
+) -> bool {
     unsafe {
-        if status == pane_status::PANE_STATUS_TOP {
-            return layout_cell_is_top(w, lc) != 0;
+        match status {
+            pane_status::PANE_STATUS_TOP => layout_cell_is_top(w, root, lc),
+            pane_status::PANE_STATUS_BOTTOM => layout_cell_is_bottom(w, root, lc),
+            _ => false,
         }
-        if status == pane_status::PANE_STATUS_BOTTOM {
-            return layout_cell_is_bottom(w, lc) != 0;
-        }
-        false
     }
 }
 
@@ -373,7 +390,7 @@ pub unsafe fn layout_fix_panes(w: &window, skip: *mut window_pane) {
             (*wp).xoff = (*lc).xoff;
             (*wp).yoff = (*lc).yoff;
 
-            if layout_add_border(w, lc, status) {
+            if layout_add_horizontal_border(w as *const _ as *mut _, window_layout_root(w as *const _ as *mut _), lc, status) {
                 if status == pane_status::PANE_STATUS_TOP {
                     (*wp).yoff += 1;
                 }
@@ -421,7 +438,7 @@ pub unsafe fn layout_resize_check(w: &window, lc: *mut layout_cell, type_: layou
                 minimum = PANE_MINIMUM;
             } else {
                 available = (*lc).sy;
-                if layout_add_border(w, lc, status) {
+                if layout_add_horizontal_border(w as *const _ as *mut _, window_layout_root(w as *const _ as *mut _), lc, status) {
                     minimum = PANE_MINIMUM + 1;
                 } else {
                     minimum = PANE_MINIMUM;
@@ -1121,7 +1138,7 @@ pub unsafe fn layout_split_pane(
                 }
             }
             layout_type::LAYOUT_TOPBOTTOM => {
-                if layout_add_border(&*window_pane_window(wp), lc, status) {
+                if layout_add_horizontal_border(window_pane_window(wp), window_layout_root(window_pane_window(wp)), lc, status) {
                     minimum = PANE_MINIMUM * 2 + 2;
                 } else {
                     minimum = PANE_MINIMUM * 2 + 1;
@@ -1313,7 +1330,7 @@ pub unsafe fn layout_spread_cell(w: *mut window, parent: *mut layout_cell) -> c_
         let size = match (*parent).type_ {
             layout_type::LAYOUT_LEFTRIGHT => (*parent).sx,
             layout_type::LAYOUT_TOPBOTTOM => {
-                if layout_add_border(&*w, parent, status) {
+                if layout_add_horizontal_border(w, window_layout_root(w), parent, status) {
                     (*parent).sy - 1
                 } else {
                     (*parent).sy
@@ -1354,7 +1371,7 @@ pub unsafe fn layout_spread_cell(w: *mut window, parent: *mut layout_cell) -> c_
                     change
                 }
                 layout_type::LAYOUT_TOPBOTTOM => {
-                    let this = if layout_add_border(&*w, lc, status) {
+                    let this = if layout_add_horizontal_border(w, window_layout_root(w), lc, status) {
                         each + 1
                     } else {
                         each

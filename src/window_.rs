@@ -394,6 +394,15 @@ pub unsafe fn window_set_saved_layout_root(w: *mut window, lc: *mut layout_cell)
     }
 }
 
+/// Where window `w`'s pane status lines are (`window_get_pane_status`):
+/// its pane-border-status. 3.8's floating variants count as off there,
+/// floating panes are not ported.
+pub fn window_get_pane_status(w: &window) -> pane_status {
+    // SAFETY: a window's options are allocated with it.
+    let status: i32 = unsafe { options_get_number___(&*w.options, "pane-border-status") };
+    pane_status::try_from(status).unwrap_or(pane_status::PANE_STATUS_OFF)
+}
+
 /// Read the pane's `saved_layout_cell` field as a raw pointer.
 ///
 /// Mirrors [`pane_layout_cell`] for the zoom-save slot. Resolves the

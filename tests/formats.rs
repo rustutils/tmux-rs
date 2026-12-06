@@ -21,7 +21,7 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt as _;
 use std::time::Duration;
 
-use super::harness::{PtyClient, TmuxTestHarness};
+use super::harness::{self, PtyClient, TmuxTestHarness};
 
 /// A server with two sessions, alpha (windows one and two, one has two
 /// panes) and beta (window three), every pane running `sleep 1000`, and
@@ -755,6 +755,63 @@ fn pane_variables() {
             ("#{C:}", "1"),
         ],
     );
+}
+
+/// What `pane_unzoomed_width` and `pane_unzoomed_height` give for three
+/// panes, zoomed and not, with the pane status line off, at the top and
+/// at the bottom, on `bin`.
+fn unzoomed_sizes(bin: &std::path::Path) -> Vec<String> {
+    let mut tmux = TmuxTestHarness::with_bin(bin);
+    tmux.new_session()
+        .args(["-x", "40", "-y", "12", "exec sleep 1000"])
+        .run()
+        .assert_success();
+    tmux.wait_ready(Duration::from_secs(5));
+    for args in [
+        &["split-window", "-h", "exec sleep 1000"][..],
+        &["split-window", "-v", "exec sleep 1000"],
+        &["select-pane", "-t", "0"],
+    ] {
+        tmux.cmd().args(args).run().assert_success();
+    }
+    let format = "#{P:#{pane_unzoomed_width}x#{pane_unzoomed_height}/#{pane_height} }";
+    let mut out = Vec::new();
+    for status in ["off", "top", "bottom"] {
+        tmux.cmd()
+            .args(["set", "-g", "pane-border-status", status])
+            .run()
+            .assert_success();
+        for zoom in [false, true] {
+            if zoom {
+                tmux.cmd()
+                    .args(["resize-pane", "-Z"])
+                    .run()
+                    .assert_success();
+            }
+            let got = tmux
+                .cmd()
+                .args(["display", "-p", format])
+                .run()
+                .stdout_trimmed();
+            out.push(format!("{status} {zoom}: {got}"));
+            if zoom {
+                tmux.cmd()
+                    .args(["resize-pane", "-Z"])
+                    .run()
+                    .assert_success();
+            }
+        }
+    }
+    tmux.kill_server();
+    out
+}
+
+/// A pane's size without a zoom, as display-panes-format shows it (3.8).
+#[test]
+fn unzoomed_sizes_like_3_8() {
+    let want = unzoomed_sizes(&harness::reference_bin());
+    assert_eq!(unzoomed_sizes(&harness::server_bin()), want);
+    assert_eq!(want[3], "top true: 20x11/11 19x5/5 19x5/5", "{want:?}");
 }
 
 /// Without an attached client `I` gives nothing, `A` only works in a

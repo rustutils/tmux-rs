@@ -43,9 +43,8 @@ fn cmd_display_panes_args_parse(_: CmdArgs<'_>, _: u32) -> args_parse_type {
 unsafe fn cmd_display_panes_draw_pane(c: *mut client, ctx: &screen_redraw::RedrawView, wp: *mut window_pane) {
     unsafe {
         let tty = &raw mut (*c).tty;
-        let s = client_get_session(c);
-        let oo = &*(*s).options;
         let w = window_pane_window(wp);
+        let oo = &*(*w).options;
 
         {
             if (*wp).xoff + (*wp).sx <= ctx.ox
@@ -324,7 +323,7 @@ unsafe fn cmd_display_panes_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_r
                 }
             }
         } else {
-            options_get_number___(&*(*s).options, "display-panes-time")
+            options_get_number___(&*(*winlink_window((*s).curw_id())).options, "display-panes-time")
         };
 
         let cdata = Box::into_raw(Box::new(cmd_display_panes_data {

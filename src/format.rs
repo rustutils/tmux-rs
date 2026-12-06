@@ -1832,6 +1832,58 @@ pub unsafe fn format_cb_pane_tty(ft: &format_tree) -> format_table_type {
     }
 }
 
+/// The layout cell of pane `wp` before a zoom, the saved one when the
+/// window is zoomed, and whether it was the saved one.
+unsafe fn pane_unzoomed_cell(wp: *mut window_pane) -> Option<(*mut layout_cell, bool)> {
+    unsafe {
+        let saved = pane_saved_layout_cell(wp);
+        if !saved.is_null() {
+            return Some((saved, true));
+        }
+        let lc = pane_layout_cell(wp);
+        (!lc.is_null()).then_some((lc, false))
+    }
+}
+
+/// Callback for `pane_unzoomed_height`: the pane's height as it is
+/// without a zoom, less the line of a pane status line on its edge.
+/// Floating panes are not ported.
+pub unsafe fn format_cb_pane_unzoomed_height(ft: &format_tree) -> format_table_type {
+    unsafe {
+        let Some(wp) = ft.wp.and_then(|id| pane_from_id(id)) else {
+            return format_table_type::None;
+        };
+        let Some((lc, _)) = pane_unzoomed_cell(wp) else {
+            return format_table_type::None;
+        };
+        let w = window_pane_window(wp);
+        let mut sy = (*lc).sy;
+        let mut root = window_saved_layout_root(w);
+        if root.is_null() {
+            root = window_layout_root(w);
+        }
+        let status = window_get_pane_status(&*w);
+        if !root.is_null() && layout_add_horizontal_border(w, root, lc, status) && sy > 1 {
+            sy -= 1;
+        }
+        format!("{sy}").into()
+    }
+}
+
+/// Callback for `pane_unzoomed_width`: the pane's width as it is
+/// without a zoom. Scrollbars are not ported.
+pub unsafe fn format_cb_pane_unzoomed_width(ft: &format_tree) -> format_table_type {
+    unsafe {
+        let Some(wp) = ft.wp.and_then(|id| pane_from_id(id)) else {
+            return format_table_type::None;
+        };
+        match pane_unzoomed_cell(wp) {
+            Some((lc, _)) => format!("{}", (*lc).sx).into(),
+            None => format_table_type::None,
+        }
+    }
+}
+
 /// Callback for `pane_width`.
 pub unsafe fn format_cb_pane_width(ft: &format_tree) -> format_table_type {
     unsafe {
@@ -3160,6 +3212,8 @@ pub(crate) static FORMAT_TABLE: &[format_table_entry] = &[
     format_table_entry::new("pane_top", format_cb_pane_top),
     format_table_entry::new("pane_tty", format_cb_pane_tty),
     format_table_entry::new("pane_unseen_changes", format_cb_pane_unseen_changes),
+    format_table_entry::new("pane_unzoomed_height", format_cb_pane_unzoomed_height),
+    format_table_entry::new("pane_unzoomed_width", format_cb_pane_unzoomed_width),
     format_table_entry::new("pane_width", format_cb_pane_width),
     format_table_entry::new("pane_x", format_cb_pane_x),
     format_table_entry::new("pane_y", format_cb_pane_y),

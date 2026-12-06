@@ -180,7 +180,7 @@ macro_rules! options_table_window_hook {
     };
 }
 
-pub static OPTIONS_TABLE: [options_table_entry; 225] = [
+pub static OPTIONS_TABLE: [options_table_entry; 227] = [
     options_table_entry {
         name: "backspace",
         type_: OptionType::Key,
@@ -615,33 +615,6 @@ pub static OPTIONS_TABLE: [options_table_entry; 225] = [
         text: Some(
             "Whether to detach when a session is destroyed, or switch the client to another session if any exist."
         ),
-        ..options_table_entry::const_default()
-    },
-    options_table_entry {
-        name: "display-panes-active-colour",
-        type_: OptionType::Colour,
-        scope: OPTIONS_TABLE_SESSION,
-        default_num: 1,
-        text: Some("Colour of the active pane for 'display-panes'."),
-        ..options_table_entry::const_default()
-    },
-    options_table_entry {
-        name: "display-panes-colour",
-        type_: OptionType::Colour,
-        scope: OPTIONS_TABLE_SESSION,
-        default_num: 4,
-        text: Some("Colour of not active panes for 'display-panes'."),
-        ..options_table_entry::const_default()
-    },
-    options_table_entry {
-        name: "display-panes-time",
-        type_: OptionType::Number,
-        scope: OPTIONS_TABLE_SESSION,
-        minimum: 1,
-        maximum: i32::MAX as u32,
-        default_num: 1000,
-        unit: Some("milliseconds"),
-        text: Some("Time for which 'display-panes' should show pane numbers."),
         ..options_table_entry::const_default()
     },
     options_table_entry {
@@ -1118,6 +1091,56 @@ pub static OPTIONS_TABLE: [options_table_entry; 225] = [
         choices: &OPTIONS_TABLE_CLOCK_MODE_STYLE_LIST,
         default_num: 1,
         text: Some("Time format of the clock in clock mode."),
+        ..options_table_entry::const_default()
+    },
+    // The display-panes options are window options in 3.8 (panes-mode
+    // reads them from the pane's window). Their 3.8 defaults are theme
+    // colours, and the colours are strings there that may hold formats
+    // (OPTIONS_TABLE_IS_COLOUR). Until themes come (ENG-115) they keep
+    // the colours they had and the border style is "default".
+    options_table_entry {
+        name: "display-panes-active-colour",
+        type_: OptionType::Colour,
+        scope: OPTIONS_TABLE_WINDOW,
+        default_num: 1,
+        text: Some("Colour of the active pane for 'display-panes'."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "display-panes-border-style",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_WINDOW,
+        default_str: Some("default"),
+        flags: OPTIONS_TABLE_IS_STYLE,
+        separator: Some(","),
+        text: Some("Style of the pane borders in 'display-panes'."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "display-panes-colour",
+        type_: OptionType::Colour,
+        scope: OPTIONS_TABLE_WINDOW,
+        default_num: 4,
+        text: Some("Colour of not active panes for 'display-panes'."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "display-panes-format",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_WINDOW,
+        default_str: Some("#[align=right]#{pane_unzoomed_width}x#{pane_unzoomed_height}"),
+        text: Some("Format of text shown by 'display-panes', expanded for each pane."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "display-panes-time",
+        type_: OptionType::Number,
+        scope: OPTIONS_TABLE_WINDOW,
+        minimum: 1,
+        maximum: i32::MAX as u32,
+        default_num: 1000,
+        unit: Some("milliseconds"),
+        text: Some("Time for which 'display-panes' should show pane numbers."),
         ..options_table_entry::const_default()
     },
     options_table_entry {
