@@ -56,6 +56,7 @@ cfg_pub_mods! {
     mod cfg_;
     mod capture;
     mod clean_name;
+    mod cli;
     mod client_;
     mod cmd_;
     mod cmd_parse;

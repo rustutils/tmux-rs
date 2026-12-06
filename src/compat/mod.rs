@@ -7,9 +7,7 @@
 //! `use crate::compat::*` call sites resolve unchanged.
 //!
 //! Two submodules remain in-tree: `imsg` and `imsg_buffer` are thin
-//! re-exports of the `tmux-protocol` crate (see `protocol/`), and
-//! `getopt` still uses `crate::*` and is easier to leave in place for
-//! now.
+//! re-exports of the `tmux-protocol` crate (see `protocol/`).
 
 // Public submodules for callers that reach in via
 // `crate::compat::b64::b64_ntop`, `crate::compat::recallocarray::recallocarray`, etc.
@@ -32,7 +30,6 @@ pub use tmux_compat::{
 
 pub mod imsg;
 pub mod imsg_buffer;
-pub mod getopt;
 
 pub const HOST_NAME_MAX: usize = 255;
 

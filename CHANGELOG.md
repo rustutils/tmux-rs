@@ -18,6 +18,12 @@
 - `-k` of `copy-mode`, `choose-tree`, `choose-client`, `choose-buffer` and
   `customize-mode` (tmux 3.8): the pane is killed when the mode exits.
 
+### Changes
+
+- `tmux-rs -h` and `--help` describe each flag, and `--version` is the same
+  as `-V`. `-h` was missing (tmux 3.8 has it). A bad flag or a missing value
+  now says what is wrong, still with the usage line and exit status 1.
+
 ### Fixes
 
 - `attach-session -t` with a session name that does not exist says "can't

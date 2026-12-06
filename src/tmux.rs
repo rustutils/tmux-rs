@@ -16,7 +16,6 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 
-use crate::compat::getopt::{OPTARG, OPTIND, getopt};
 use crate::compat::{S_ISDIR, fdforkpty::getptmfd, getprogname::getprogname};
 use crate::libc::{
     CLOCK_MONOTONIC, CLOCK_REALTIME, CODESET, EEXIST, F_GETFL, F_SETFL, LC_CTYPE, LC_TIME,
@@ -383,9 +382,7 @@ pub unsafe fn tmux_main(mut argc: i32, mut argv: *mut *mut u8, _env: *mut *mut u
         // setproctitle_init(argc, argv.cast(), env.cast());
         let mut path: *const u8 = null_mut();
         let mut label: *mut u8 = null_mut();
-        let mut shell_command: Option<CString> = None;
         let mut feat = tty_features::Features::empty();
-        let mut fflag: i32 = 0;
         let mut flags: client_flag = client_flag::empty();
 
         if setlocale(LC_CTYPE, c!("en_US.UTF-8")).is_null()
@@ -425,56 +422,64 @@ pub unsafe fn tmux_main(mut argc: i32, mut argv: *mut *mut u8, _env: *mut *mut u
         }
         expand_paths(TMUX_CONF, &mut CFG_FILES.lock().unwrap(), 1);
 
-        while let Some(opt) = getopt(argc, argv.cast(), c!("2c:CDdf:lL:NqS:T:uUvV")) {
-            match opt {
-                b'2' => feat.add("256", b":,"),
-                b'c' => shell_command = Some(CStr::from_ptr(OPTARG.cast()).to_owned()),
-                b'D' => flags |= client_flag::NOFORK,
-                b'C' => {
-                    if flags.intersects(client_flag::CONTROL) {
-                        flags |= client_flag::CONTROLCONTROL;
-                    } else {
-                        flags |= client_flag::CONTROL;
-                    }
-                }
-                b'f' => {
-                    if fflag == 0 {
-                        fflag = 1;
-                        CFG_FILES.lock().unwrap().clear();
-                    }
-                    CFG_FILES
-                        .lock()
-                        .unwrap()
-                        .push(CString::new(cstr_to_str(OPTARG)).unwrap());
-                    CFG_QUIET.store(false, atomic::Ordering::Relaxed);
-                }
-                b'V' => {
-                    println!("tmux-rs {}", getversion());
-                    std::process::exit(0);
-                }
-                b'l' => flags |= client_flag::LOGIN,
-                b'L' => {
-                    free(label as _);
-                    label = xstrdup(OPTARG.cast()).cast().as_ptr();
-                }
-                b'N' => flags |= client_flag::NOSTARTSERVER,
-                b'q' => (),
-                b'S' => {
-                    free(path as _);
-                    path = xstrdup(OPTARG.cast()).cast().as_ptr();
-                }
-                b'T' => feat.add(cstr_to_str(OPTARG.cast()), b":,"),
-                b'u' => flags |= client_flag::UTF8,
-                b'v' => log_add_level(),
-                _ => usage(),
-            }
+        let cli = crate::cli::Cli::parse_args_or_exit((0..argc as usize).map(|i| {
+            std::os::unix::ffi::OsStringExt::from_vec(CStr::from_ptr((*argv.add(i)).cast()).to_bytes().to_vec())
+        }));
+        if cli.version {
+            println!("tmux-rs {}", getversion());
+            std::process::exit(0);
         }
-        argc -= OPTIND;
-        argv = argv.add(OPTIND as usize);
+        let bytes = |s: &std::ffi::OsString| std::os::unix::ffi::OsStrExt::as_bytes(s.as_os_str()).to_vec();
+        // The arguments come from C strings, so they hold no NUL.
+        let cstring = |s: &std::ffi::OsString| CString::new(bytes(s)).expect("argument contains NUL");
+        if cli.colours_256 {
+            feat.add("256", b":,");
+        }
+        for features in &cli.features {
+            feat.add(&features.to_string_lossy(), b":,");
+        }
+        let shell_command = cli.shell_command.as_ref().map(cstring);
+        if cli.no_fork {
+            flags |= client_flag::NOFORK;
+        }
+        match cli.control {
+            0 => (),
+            1 => flags |= client_flag::CONTROL,
+            _ => flags |= client_flag::CONTROL | client_flag::CONTROLCONTROL,
+        }
+        if !cli.files.is_empty() {
+            let mut files = CFG_FILES.lock().unwrap();
+            files.clear();
+            files.extend(cli.files.iter().map(cstring));
+            CFG_QUIET.store(false, atomic::Ordering::Relaxed);
+        }
+        if cli.login {
+            flags |= client_flag::LOGIN;
+        }
+        if let Some(name) = &cli.label {
+            label = xstrdup(cstring(name).as_ptr().cast()).cast().as_ptr();
+        }
+        if cli.no_start_server {
+            flags |= client_flag::NOSTARTSERVER;
+        }
+        if let Some(socket) = &cli.path {
+            path = xstrdup(cstring(socket).as_ptr().cast()).cast().as_ptr();
+        }
+        if cli.utf8 {
+            flags |= client_flag::UTF8;
+        }
+        for _ in 0..cli.verbose {
+            log_add_level();
+        }
+        // The command is what is left of argv after the flags.
+        let rest = cli.command.len();
+        argv = argv.add(argc as usize - rest);
+        argc = rest as i32;
+        debug_assert!(
+            (0..rest).all(|i| CStr::from_ptr((*argv.add(i)).cast()).to_bytes() == bytes(&cli.command[i])),
+            "the command is not the end of argv"
+        );
 
-        if shell_command.is_some() && argc != 0 {
-            usage();
-        }
         if let Some(command) = shell_command {
             _ = SHELL_COMMAND.set(command);
         }
