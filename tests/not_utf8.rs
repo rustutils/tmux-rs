@@ -108,7 +108,9 @@ fn new_session_format_like_3_8() {
 
 /// A directory `<temp>/tmux-rs-dir-<pid>-<name>` followed by the byte
 /// 0xff, which exists, and its path as the configuration writes it.
-fn byte_dir(name: &str) -> (PathBuf, String) {
+/// None when the file system takes only UTF-8 names (APFS on macOS
+/// fails with EILSEQ), and the test is skipped.
+fn byte_dir(name: &str) -> Option<(PathBuf, String)> {
     use std::os::unix::ffi::OsStrExt;
     let base = format!(
         "{}/tmux-rs-dir-{}-{name}",
@@ -118,13 +120,21 @@ fn byte_dir(name: &str) -> (PathBuf, String) {
     let mut bytes = base.clone().into_bytes();
     bytes.push(0xff);
     let dir = PathBuf::from(std::ffi::OsStr::from_bytes(&bytes));
-    std::fs::create_dir_all(&dir).expect("mkdir");
-    (dir, format!("{base}\\377"))
+    match std::fs::create_dir_all(&dir) {
+        Ok(()) => Some((dir, format!("{base}\\377"))),
+        Err(err) if err.raw_os_error() == Some(libc::EILSEQ) => {
+            eprintln!("skipped: the file system refuses names that are not UTF-8");
+            None
+        }
+        Err(err) => panic!("mkdir: {err:?}"),
+    }
 }
 
 #[test]
 fn new_window_directory_like_3_8() {
-    let (dir, written) = byte_dir("nw");
+    let Some((dir, written)) = byte_dir("nw") else {
+        return;
+    };
     let out = like_3_8(
         "nw-c",
         &format!("new-window -d -c \"{written}\" 'sleep 1000'\n"),
@@ -136,7 +146,9 @@ fn new_window_directory_like_3_8() {
 
 #[test]
 fn split_window_directory_like_3_8() {
-    let (dir, written) = byte_dir("sw");
+    let Some((dir, written)) = byte_dir("sw") else {
+        return;
+    };
     let out = like_3_8(
         "sw-c",
         &format!("split-window -d -c \"{written}\" 'sleep 1000'\n"),
@@ -154,7 +166,9 @@ fn split_window_directory_like_3_8() {
 
 #[test]
 fn new_session_directory_like_3_8() {
-    let (dir, written) = byte_dir("ns");
+    let Some((dir, written)) = byte_dir("ns") else {
+        return;
+    };
     let out = like_3_8(
         "ns-c",
         &format!("new-session -d -s other -c \"{written}\" 'sleep 1000'\n"),
@@ -189,7 +203,9 @@ fn a_relative_directory_like_3_8() {
 
 #[test]
 fn pane_start_path_like_3_8() {
-    let (dir, written) = byte_dir("sp");
+    let Some((dir, written)) = byte_dir("sp") else {
+        return;
+    };
     let out = like_3_8(
         "sp-c",
         &format!("split-window -d -c \"{written}\" 'sleep 1000'\n"),
