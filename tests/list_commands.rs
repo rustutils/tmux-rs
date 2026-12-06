@@ -159,7 +159,8 @@ impl Server {
 }
 
 /// Takes out what differs between any two servers: creation times
-/// printed by list-sessions, layouts, the numbers of terminals and the
+/// printed by list-sessions, layouts, the numbers of terminals (on any
+/// system) and the
 /// process IDs in client names.
 fn normalise(text: &str) -> String {
     let mut out = String::new();
@@ -183,14 +184,20 @@ fn normalise(text: &str) -> String {
         rest = &after[end..];
     }
     layouts.push_str(rest);
-    let mut text = String::new();
-    let mut rest = layouts.as_str();
-    while let Some(at) = rest.find("/dev/pts/") {
-        text.push_str(&rest[..at]);
-        text.push_str("/dev/pts/N");
-        rest = rest[at + 9..].trim_start_matches(|c: char| c.is_ascii_digit());
+    // Terminals are /dev/pts/N on Linux and FreeBSD, /dev/ttysN on
+    // macOS.
+    let mut text = layouts;
+    for prefix in ["/dev/pts/", "/dev/ttys"] {
+        let mut numbered = String::new();
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find(prefix) {
+            numbered.push_str(&rest[..at + prefix.len()]);
+            numbered.push('N');
+            rest = rest[at + prefix.len()..].trim_start_matches(|c: char| c.is_ascii_digit());
+        }
+        numbered.push_str(rest);
+        text = numbered;
     }
-    text.push_str(rest);
     let mut out = String::new();
     let mut rest = text.as_str();
     while let Some(at) = rest.find("client-") {

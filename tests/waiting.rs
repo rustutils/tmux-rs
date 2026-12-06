@@ -198,11 +198,11 @@ impl Server {
 }
 
 /// `text` with what differs between two servers taken out: the process
-/// IDs in client names, the numbers of terminals and musl's error
-/// texts.
+/// IDs in client names, the numbers of terminals (/dev/ttysN on macOS)
+/// and musl's error texts.
 fn without_pids(text: &str) -> String {
     let mut text = text.to_string();
-    for prefix in ["client-", "/dev/pts/"] {
+    for prefix in ["client-", "/dev/pts/", "/dev/ttys"] {
         let mut out = String::new();
         let mut rest = text.as_str();
         while let Some(at) = rest.find(prefix) {
