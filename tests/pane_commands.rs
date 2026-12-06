@@ -448,6 +448,23 @@ fn resize_pane_zoom_and_trim_like_3_8() {
     ]);
 }
 
+/// Cells of one line under a pane status line keep their line (3.8),
+/// and resizing past what the panes can give stops.
+#[test]
+fn resize_pane_with_a_status_line_in_a_small_window_like_3_8() {
+    like_3_8(&[
+        &["set", "-g", "window-size", "manual"],
+        &["set", "-g", "pane-border-status", "top"],
+        &["splitw"],
+        &["splitw", "-h"],
+        &["resizep", "-U", "100"],
+        &["resizep", "-D", "100"],
+        &["resizew", "-y", "3"],
+        &["selectl", "tiled"],
+        &["resizep", "-t", ":0.0", "-U", "5"],
+    ]);
+}
+
 // respawn-pane
 
 #[test]

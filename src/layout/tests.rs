@@ -342,6 +342,24 @@ fn tiled_in_a_window_of_one_line_takes_the_smallest_panes() {
 }
 
 #[test]
+fn closing_a_pane_without_a_cell_changes_nothing() {
+    let mut l = one(80, 24);
+    split(&mut l, 0, 1, LR, -1, false).unwrap();
+    let _ = l.zoom(p(1), 80, 24);
+    assert_eq!(l.close_pane(p(0), OFF), vec![]);
+    l.check().unwrap();
+}
+
+#[test]
+fn a_shrink_stops_when_no_cell_can_give_up_more() {
+    let mut l = one(3, 1);
+    split(&mut l, 0, 1, LR, -1, false).unwrap();
+    let root = l.root().unwrap();
+    l.resize_adjust(root, LR, -5, OFF);
+    assert_eq!(places(&l, &[0, 1], OFF), "%0:0,0,1x1 %1:2,0,1x1");
+}
+
+#[test]
 fn every_preset_has_a_name() {
     assert_eq!(LAYOUT_SETS.len(), 7);
 }

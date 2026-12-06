@@ -434,7 +434,8 @@ impl Layout {
         let root = self.root.expect("a layout with a root");
         if self.add_horizontal_border(root, id, status) {
             let yoff = if status == pane_status::PANE_STATUS_TOP { lc.yoff + 1 } else { lc.yoff };
-            Some((lc.xoff, yoff, lc.sx, lc.sy - 1))
+            // 3.8 keeps a line for a cell of one line.
+            Some((lc.xoff, yoff, lc.sx, if lc.sy > 1 { lc.sy - 1 } else { lc.sy }))
         } else {
             Some((lc.xoff, lc.yoff, lc.sx, lc.sy))
         }
@@ -502,8 +503,9 @@ impl Layout {
         }
 
         // Children run the same way: one each in turn until it is used
-        // up.
+        // up, or until no child can give up any more (3.8).
         while change != 0 {
+            let mut changed = false;
             for child in self.children(id) {
                 if change == 0 {
                     break;
@@ -511,12 +513,17 @@ impl Layout {
                 if change > 0 {
                     self.resize_adjust(child, type_, 1, status);
                     change -= 1;
+                    changed = true;
                     continue;
                 }
                 if self.resize_check(child, type_, status) > 0 {
                     self.resize_adjust(child, type_, -1, status);
                     change += 1;
+                    changed = true;
                 }
+            }
+            if !changed {
+                break;
             }
         }
     }
@@ -904,9 +911,9 @@ impl Layout {
 
     /// Resizes the children of a cell to fit it (`layout_resize_child_cells`).
     fn resize_child_cells(&mut self, id: LayoutCellId, status: pane_status) {
-        let (type_, sx, sy, xoff) = {
+        let (type_, sx, sy, xoff, yoff) = {
             let lc = self.c(id);
-            (lc.type_, lc.sx, lc.sy, lc.xoff)
+            (lc.type_, lc.sx, lc.sy, lc.xoff, lc.yoff)
         };
         if type_ == layout_type::LAYOUT_WINDOWPANE {
             return;
@@ -942,7 +949,9 @@ impl Layout {
                 available = available.wrapping_sub(new + 1);
             }
             if type_ == layout_type::LAYOUT_LEFTRIGHT {
-                self.cm(child).sy = sy;
+                let c = self.cm(child);
+                c.sy = sy;
+                c.yoff = yoff;
             } else {
                 let new = self.new_pane_size(previous, child, type_, sy, count_left, available, status);
                 self.cm(child).sy = new;
@@ -1129,7 +1138,10 @@ impl Layout {
     /// (`layout_close_pane`).
     #[must_use]
     pub fn close_pane(&mut self, pane: PaneId, status: pane_status) -> Vec<LayoutEvent> {
-        let id = self.pane_cell(pane).expect("a pane with a cell");
+        // A pane without a cell changes nothing (3.8).
+        let Some(id) = self.pane_cell(pane) else {
+            return Vec::new();
+        };
         let mut root = self.root;
         self.destroy_cell(id, &mut root, status);
         self.root = root;
