@@ -92,44 +92,39 @@ unsafe fn panes_source(data: &PanesData) -> Option<(*mut session, Option<Winlink
 }
 
 /// The layout under `lc` as the map reads it.
-unsafe fn map_cell(w: *mut window, lc: *mut layout_cell) -> MapCell {
-    unsafe {
-        let children = || {
-            crate::layout::lc_children(w, lc)
-                .into_iter()
-                .map(|child| map_cell(w, child))
-                .collect()
-        };
-        let kind = match (*lc).type_ {
-            layout_type::LAYOUT_WINDOWPANE => MapCellKind::Pane,
-            layout_type::LAYOUT_LEFTRIGHT => MapCellKind::LeftRight(children()),
-            layout_type::LAYOUT_TOPBOTTOM => MapCellKind::TopBottom(children()),
-        };
-        MapCell {
-            kind,
-            xoff: (*lc).xoff,
-            yoff: (*lc).yoff,
-            sx: (*lc).sx,
-            sy: (*lc).sy,
-        }
+fn map_cell(layout: &Layout, lc: LayoutCellId) -> MapCell {
+    let cell = layout.cell(lc).expect("a cell in the tree");
+    let children = || cell.cells.iter().map(|&child| map_cell(layout, child)).collect();
+    let kind = match cell.type_ {
+        layout_type::LAYOUT_WINDOWPANE => MapCellKind::Pane,
+        layout_type::LAYOUT_LEFTRIGHT => MapCellKind::LeftRight(children()),
+        layout_type::LAYOUT_TOPBOTTOM => MapCellKind::TopBottom(children()),
+    };
+    MapCell {
+        kind,
+        xoff: cell.xoff,
+        yoff: cell.yoff,
+        sx: cell.sx,
+        sy: cell.sy,
     }
 }
 
 /// The panes of window `w` as the map reads them: a pane's cell is its
 /// saved one in a zoomed window.
-unsafe fn map_panes(w: *mut window, root: *mut layout_cell, status: pane_status) -> Vec<MapPane> {
+unsafe fn map_panes(w: *mut window, root: LayoutCellId, status: pane_status) -> Vec<MapPane> {
     unsafe {
         window_panes(&*w)
             .map(|wp| {
+                let layout = &(*w).layout;
                 let saved = pane_saved_layout_cell(wp);
-                let lc = if saved.is_null() { pane_layout_cell(wp) } else { saved };
+                let lc = saved.or_else(|| pane_layout_cell(wp));
                 let mut index = 0;
                 MapPane {
                     id: PaneId((*wp).id),
                     index: (window_pane_index(wp, &raw mut index) == 0).then_some(index),
-                    visible: !saved.is_null() || window_pane_visible(wp),
-                    cell: (!lc.is_null()).then(|| ((*lc).xoff, (*lc).yoff, (*lc).sx, (*lc).sy)),
-                    status_border: !lc.is_null() && layout_add_horizontal_border(w, root, lc, status),
+                    visible: saved.is_some() || window_pane_visible(wp),
+                    cell: lc.and_then(|lc| layout.cell(lc)).map(|c| (c.xoff, c.yoff, c.sx, c.sy)),
+                    status_border: lc.is_some_and(|lc| layout.add_horizontal_border(root, lc, status)),
                 }
             })
             .collect()
@@ -272,16 +267,13 @@ unsafe fn panes_draw_pane(
 unsafe fn panes_draw_screen(data: &mut PanesData) {
     unsafe {
         let Some((_, _, w)) = panes_source(data) else { return };
-        let mut root = window_saved_layout_root(w);
-        if root.is_null() {
-            root = window_layout_root(w);
-        }
-        if root.is_null() {
+        let Some(root) = (*w).layout.saved_root().or((*w).layout.root()) else {
             return;
-        }
+        };
+        let root_cell = (*w).layout.cell(root).expect("a root cell");
         let scale = Scale {
-            osx: (*root).sx,
-            osy: (*root).sy,
+            osx: root_cell.sx,
+            osy: root_cell.sy,
             dsx: screen_size_x(&data.screen),
             dsy: screen_size_y(&data.screen),
         };
@@ -291,7 +283,7 @@ unsafe fn panes_draw_screen(data: &mut PanesData) {
             pane_status::PANE_STATUS_BOTTOM => StatusAt::Bottom,
             pane_status::PANE_STATUS_OFF => StatusAt::Off,
         };
-        let cells = map_cell(w, root);
+        let cells = map_cell(&(*w).layout, root);
         let panes = map_panes(w, root, pane_status);
 
         data.areas.clear();

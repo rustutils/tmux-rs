@@ -84,8 +84,6 @@ cfg_pub_mods! {
     mod key_bindings;
     mod key_string;
     mod layout;
-    mod layout_custom;
-    mod layout_set;
     mod message_log;
     mod monitor;
     mod menu_;
@@ -211,8 +209,6 @@ use crate::{
     key_bindings::*,
     key_string::*,
     layout::*,
-    layout_custom::*,
-    layout_set::*,
     links::{LinkEvent, Winlink, WinlinkId},
     menu_::*,
     message_log::*,
@@ -1180,16 +1176,6 @@ struct window_pane {
     window: Option<WindowId>,
     options: *mut options,
 
-    /// The pane's leaf cell in its window's layout arena. Resolved
-    /// through `pane_layout_cell` and `pane_set_layout_cell`. Phase 2.5
-    /// step 4 migrated this from `*mut layout_cell` to a stable
-    /// arena-issued id.
-    layout_cell: Option<LayoutCellId>,
-    /// Pre-zoom snapshot of `layout_cell`. Resolved through
-    /// `pane_saved_layout_cell` and `pane_set_saved_layout_cell`. Lives
-    /// in the same per-window arena as `layout_cell`.
-    saved_layout_cell: Option<LayoutCellId>,
-
     sx: u32,
     sy: u32,
 
@@ -1340,12 +1326,9 @@ struct window {
 
     lastlayout: i32,
     old_layout: Option<CString>,
-    /// Owns every `layout_cell` for this window, plus the live root and
-    /// the zoom-saved root as `Option<LayoutCellId>` slots. Reads and
-    /// writes go through `window_layout_root` and `window_set_layout_root`
-    /// (and the `saved_*` variants). Those resolve through the arena's
-    /// `root` and `saved_root` fields.
-    layout: LayoutArena,
+    /// The layout: the cells, the root, each pane's cell and what a zoom
+    /// put aside. Its panes are the ones in `panes`.
+    layout: Layout,
 
     sx: u32,
     sy: u32,
@@ -1426,285 +1409,6 @@ enum layout_type {
     LAYOUT_LEFTRIGHT,
     LAYOUT_TOPBOTTOM,
     LAYOUT_WINDOWPANE,
-}
-
-/// A node in the layout tree. Each window has a root `layout_cell` that
-/// recursively subdivides into LEFTRIGHT or TOPBOTTOM splits. Leaf cells
-/// (`LAYOUT_WINDOWPANE`) point to a `window_pane`, and interior nodes hold child
-/// cells in a Vec.
-struct layout_cell {
-    type_: layout_type,
-
-    parent: Option<LayoutCellId>,
-
-    sx: u32,
-    sy: u32,
-
-    xoff: u32,
-    yoff: u32,
-
-    wp: Option<PaneId>,
-    /// Child cell ids. Empty for `LAYOUT_WINDOWPANE` leaves. Resolved
-    /// through the window's `LayoutArena` via `get_ptr`.
-    cells: Vec<LayoutCellId>,
-}
-
-/// Stable handle to a `layout_cell` stored in a [`LayoutArena`].
-///
-/// Indices are scoped to the arena that issued them. Passing a `LayoutCellId`
-/// from one window's arena to another is a bug. Slots are recycled via the
-/// arena's free-list, so the same `LayoutCellId` may eventually refer to a
-/// different cell after a `remove` and `alloc` round-trip. We accept this for now
-/// because layout cells are always rebuilt en masse on resize and split, so stale
-/// IDs don't survive across operations in practice. If that ever stops being
-/// true, upgrade to a generational scheme (e.g. the `slotmap` crate).
-#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
-pub struct LayoutCellId(u32);
-
-/// Per-window arena that owns every `layout_cell` for that window.
-///
-/// The arena is the *only* owner of layout cells. The tree shape lives inside
-/// the cells themselves (each cell stores its parent and children as
-/// `LayoutCellId`s). Dropping the arena drops every cell in one shot, which
-/// replaces the recursive `layout_free_cell` walk currently in `layout.rs`.
-///
-/// Slots are stored as `Option<Box<layout_cell>>` so that:
-/// 1. `remove` can leave a hole without shifting other indices, and
-/// 2. each cell has a stable heap address. Vec growth never moves the
-///    cell itself, only the slot pointer in the Vec. This is load-bearing
-///    during the migration: code that still holds `*mut layout_cell` and
-///    code that holds `LayoutCellId` can refer to the same live cell at
-///    the same time without UB. Once Step 6 completes and nothing outside
-///    the arena holds raw pointers, we could collapse to inline storage,
-///    but the Box overhead is negligible (handful of cells per window).
-///
-/// Removed slot indices land on `free_list` and are reused by the next
-/// `alloc`. This keeps the arena dense without invalidating live IDs.
-#[derive(Default)]
-pub struct LayoutArena {
-    cells: Vec<Option<Box<layout_cell>>>,
-    free_list: Vec<u32>,
-    /// The current root of the layout tree, if any.
-    root: Option<LayoutCellId>,
-    /// A previously-saved layout root (used by zoom and restore). Replaces the
-    /// `window.saved_layout_root` raw-pointer field.
-    saved_root: Option<LayoutCellId>,
-}
-
-#[expect(dead_code, reason = "some methods are not used yet")]
-impl LayoutArena {
-    pub(crate) fn new() -> Self {
-        Self::default()
-    }
-
-    /// Insert `cell` into the arena and return its stable id.
-    pub(crate) fn alloc(&mut self, cell: layout_cell) -> LayoutCellId {
-        let boxed = Box::new(cell);
-        if let Some(idx) = self.free_list.pop() {
-            self.cells[idx as usize] = Some(boxed);
-            LayoutCellId(idx)
-        } else {
-            let idx = self.cells.len() as u32;
-            self.cells.push(Some(boxed));
-            LayoutCellId(idx)
-        }
-    }
-
-    /// Allocate `cell` and return both the id and a raw pointer to the
-    /// stable heap location. Used during the Phase 2.5 migration so that
-    /// code still holding `*mut layout_cell` keeps working while the
-    /// arena owns the box. The pointer is valid until the slot is
-    /// `remove`d or the arena is dropped.
-    pub(crate) fn alloc_with_ptr(&mut self, cell: layout_cell) -> (LayoutCellId, *mut layout_cell) {
-        let id = self.alloc(cell);
-        let ptr: *mut layout_cell = self.cells[id.0 as usize]
-            .as_mut()
-            .map(|b| &mut **b as *mut layout_cell)
-            .expect("just-allocated slot must be Some");
-        (id, ptr)
-    }
-
-    /// Linear scan to find the id of the cell at heap address `ptr`,
-    /// or `None` if no slot in this arena owns that pointer. Used by
-    /// the Phase 2.5 step 4 migration to bridge raw `*mut layout_cell`
-    /// reads and writes through the arena. With at most a few dozen cells
-    /// per window, the linear scan is faster than maintaining a
-    /// separate ptr→id index.
-    pub(crate) fn id_of_ptr(&self, ptr: *const layout_cell) -> Option<LayoutCellId> {
-        if ptr.is_null() {
-            return None;
-        }
-        for (idx, slot) in self.cells.iter().enumerate() {
-            if let Some(boxed) = slot
-                && std::ptr::eq(&**boxed, ptr)
-            {
-                return Some(LayoutCellId(idx as u32));
-            }
-        }
-        None
-    }
-
-    /// Borrow a cell by id, or `None` if the slot is empty or out of range.
-    pub(crate) fn get(&self, id: LayoutCellId) -> Option<&layout_cell> {
-        self.cells
-            .get(id.0 as usize)
-            .and_then(|slot| slot.as_deref())
-    }
-
-    /// Mutably borrow a cell by id.
-    pub(crate) fn get_mut(&mut self, id: LayoutCellId) -> Option<&mut layout_cell> {
-        self.cells
-            .get_mut(id.0 as usize)
-            .and_then(|slot| slot.as_deref_mut())
-    }
-
-    /// Get a raw pointer to a cell by id, or null. The pointer is stable
-    /// across other arena operations as long as the slot is not removed.
-    ///
-    /// Takes `&self` because the returned pointer is the *mut to the
-    /// box's heap location. We don't need a mutable borrow on the arena
-    /// to read that address. Callers that mutate through the returned
-    /// pointer are observing the same aliasing model the rest of the
-    /// codebase already operates under (raw pointers all the way down).
-    pub(crate) fn get_ptr(&self, id: LayoutCellId) -> *mut layout_cell {
-        match self.cells.get(id.0 as usize).and_then(|s| s.as_ref()) {
-            // The Box owns the cell. Cast through *const to *mut to get
-            // the stable heap pointer without going through &mut.
-            Some(b) => &**b as *const layout_cell as *mut layout_cell,
-            None => std::ptr::null_mut(),
-        }
-    }
-
-    /// Remove a cell, dropping it and recycling the slot.
-    /// Does **not** recursively remove children. Callers that want a full
-    /// subtree teardown should walk children first or just `clear()` the
-    /// whole arena (which is what window destruction does).
-    pub(crate) fn remove(&mut self, id: LayoutCellId) -> bool {
-        let Some(slot) = self.cells.get_mut(id.0 as usize) else {
-            return false;
-        };
-        if slot.take().is_none() {
-            return false;
-        }
-        self.free_list.push(id.0);
-        true
-    }
-
-    /// Drop every cell and reset the arena to empty.
-    pub(crate) fn clear(&mut self) {
-        self.cells.clear();
-        self.free_list.clear();
-        self.root = None;
-        self.saved_root = None;
-    }
-
-    pub(crate) fn root(&self) -> Option<LayoutCellId> {
-        self.root
-    }
-
-    pub(crate) fn set_root(&mut self, root: Option<LayoutCellId>) {
-        self.root = root;
-    }
-
-    pub(crate) fn saved_root(&self) -> Option<LayoutCellId> {
-        self.saved_root
-    }
-
-    pub(crate) fn set_saved_root(&mut self, root: Option<LayoutCellId>) {
-        self.saved_root = root;
-    }
-}
-
-#[cfg(test)]
-mod layout_arena_tests {
-    use super::*;
-
-    fn dummy() -> layout_cell {
-        layout_cell {
-            type_: layout_type::LAYOUT_WINDOWPANE,
-            parent: None,
-            sx: 0,
-            sy: 0,
-            xoff: 0,
-            yoff: 0,
-            wp: None,
-            cells: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn alloc_get() {
-        let mut a = LayoutArena::new();
-        let id = a.alloc(dummy());
-        assert!(a.get(id).is_some());
-    }
-
-    #[test]
-    fn remove_recycles_slot() {
-        let mut a = LayoutArena::new();
-        let id1 = a.alloc(dummy());
-        assert!(a.remove(id1));
-        let id2 = a.alloc(dummy());
-        assert_eq!(id1, id2, "freed slot should be reused");
-        assert!(a.get(id1).is_some());
-    }
-
-    #[test]
-    fn remove_twice_is_false() {
-        let mut a = LayoutArena::new();
-        let id = a.alloc(dummy());
-        assert!(a.remove(id));
-        assert!(!a.remove(id));
-        assert!(a.get(id).is_none());
-    }
-
-    #[test]
-    fn id_of_ptr_finds_allocated_cells() {
-        let mut a = LayoutArena::new();
-        let (id1, ptr1) = a.alloc_with_ptr(dummy());
-        let (id2, ptr2) = a.alloc_with_ptr(dummy());
-        assert_eq!(a.id_of_ptr(ptr1), Some(id1));
-        assert_eq!(a.id_of_ptr(ptr2), Some(id2));
-        assert_eq!(a.id_of_ptr(std::ptr::null()), None);
-        // After remove, lookup returns None.
-        a.remove(id1);
-        assert_eq!(a.id_of_ptr(ptr1), None);
-        assert_eq!(a.id_of_ptr(ptr2), Some(id2));
-    }
-
-    #[test]
-    fn alloc_with_ptr_round_trip() {
-        let mut a = LayoutArena::new();
-        let (id, ptr) = a.alloc_with_ptr(dummy());
-        assert!(!ptr.is_null());
-        assert_eq!(a.get_ptr(id), ptr, "ptr stable across get_ptr");
-        // Allocate more to force a Vec realloc. ptr must remain valid.
-        for _ in 0..64 {
-            a.alloc(dummy());
-        }
-        assert_eq!(a.get_ptr(id), ptr, "ptr stable across Vec growth");
-    }
-
-    #[test]
-    fn clear_drops_everything() {
-        let mut a = LayoutArena::new();
-        let id = a.alloc(dummy());
-        a.set_root(Some(id));
-        a.clear();
-        assert!(a.get(id).is_none());
-        assert_eq!(a.root(), None);
-    }
-
-    #[test]
-    fn root_and_saved_root_independent() {
-        let mut a = LayoutArena::new();
-        let id1 = a.alloc(dummy());
-        let id2 = a.alloc(dummy());
-        a.set_root(Some(id1));
-        a.set_saved_root(Some(id2));
-        assert_eq!(a.root(), Some(id1));
-        assert_eq!(a.saved_root(), Some(id2));
-    }
 }
 
 const SESSION_ALERTED: i32 = 0x2;
@@ -2571,7 +2275,8 @@ struct spawn_context {
     tc: Option<ClientId>,
 
     wp0: Option<PaneId>,
-    lc: *mut layout_cell,
+    /// The cell a new pane goes in, made by `layout_get_tiled_cell`.
+    lc: Option<LayoutCellId>,
 
     name: *const u8,
     argv: *mut *mut u8,
@@ -2620,9 +2325,6 @@ unsafe impl Sync for SyncCharPtr {}
 #[derive(Copy, Clone, Debug, Default)]
 struct SyncCharPtr(*const u8);
 impl SyncCharPtr {
-    const fn new(value: &'static CStr) -> Self {
-        Self(value.as_ptr().cast())
-    }
     const fn from_ptr(value: *const u8) -> Self {
         Self(value)
     }

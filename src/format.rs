@@ -371,14 +371,8 @@ pub unsafe fn format_cb_window_layout(ft: &format_tree) -> format_table_type {
             return format_table_type::None;
         }
 
-        if !window_saved_layout_root(w).is_null() {
-            return layout_dump(w, window_saved_layout_root(w))
-                .map(Into::into)
-                .unwrap_or_default();
-        }
-        layout_dump(w, window_layout_root(w))
-            .map(Into::into)
-            .unwrap_or_default()
+        let root = (*w).layout.saved_root().or((*w).layout.root());
+        layout_dump(&*w, root).map(Into::into).unwrap_or_default()
     }
 }
 
@@ -391,9 +385,7 @@ pub unsafe fn format_cb_window_visible_layout(ft: &format_tree) -> format_table_
             return format_table_type::None;
         }
 
-        layout_dump(w, window_layout_root(w))
-            .map(Into::into)
-            .unwrap_or_default()
+        layout_dump(&*w, (*w).layout.root()).map(Into::into).unwrap_or_default()
     }
 }
 
@@ -1831,14 +1823,12 @@ pub unsafe fn format_cb_pane_tty(ft: &format_tree) -> format_table_type {
 
 /// The layout cell of pane `wp` before a zoom, the saved one when the
 /// window is zoomed, and whether it was the saved one.
-unsafe fn pane_unzoomed_cell(wp: *mut window_pane) -> Option<(*mut layout_cell, bool)> {
+unsafe fn pane_unzoomed_cell(wp: *mut window_pane) -> Option<(LayoutCellId, bool)> {
     unsafe {
-        let saved = pane_saved_layout_cell(wp);
-        if !saved.is_null() {
+        if let Some(saved) = pane_saved_layout_cell(wp) {
             return Some((saved, true));
         }
-        let lc = pane_layout_cell(wp);
-        (!lc.is_null()).then_some((lc, false))
+        pane_layout_cell(wp).map(|lc| (lc, false))
     }
 }
 
@@ -1855,17 +1845,15 @@ pub unsafe fn format_cb_pane_unzoomed_height(ft: &format_tree) -> format_table_t
             return format_table_type::None;
         };
         let w = window_pane_window(wp);
-        let mut sy = (*lc).sy;
-        let mut root = window_saved_layout_root(w);
-        if root.is_null() {
-            root = window_layout_root(w);
-        }
+        let layout = &(*w).layout;
+        let mut sy = layout.cell(lc).expect("a pane's cell").sy;
+        let root = layout.saved_root().or(layout.root());
         let status = if saved {
             window_get_pane_status(&*w)
         } else {
             window_pane_get_pane_status(wp)
         };
-        if !root.is_null() && layout_add_horizontal_border(w, root, lc, status) && sy > 1 {
+        if root.is_some_and(|root| layout.add_horizontal_border(root, lc, status)) && sy > 1 {
             sy -= 1;
         }
         format!("{sy}").into()
@@ -1880,7 +1868,10 @@ pub unsafe fn format_cb_pane_unzoomed_width(ft: &format_tree) -> format_table_ty
             return format_table_type::None;
         };
         match pane_unzoomed_cell(wp) {
-            Some((lc, _)) => format!("{}", (*lc).sx).into(),
+            Some((lc, _)) => {
+                let w = window_pane_window(wp);
+                format!("{}", (*w).layout.cell(lc).expect("a pane's cell").sx).into()
+            }
             None => format_table_type::None,
         }
     }

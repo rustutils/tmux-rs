@@ -192,7 +192,7 @@ unsafe fn control_notify_layout_changed(w: *mut window) {
     unsafe {
         // When the last pane in a window is closed it has no layout root,
         // and the window goes away soon, so there is nothing to tell.
-        if (*w).winlinks().is_empty() || window_layout_root(w).is_null() {
+        if (*w).winlinks().is_empty() || (*w).layout.root().is_none() {
             return;
         }
         for c in control_clients(true) {

@@ -50,6 +50,7 @@ pub(crate) unsafe fn spawn_context_for(
         sc.idx = -1;
         sc.cwd = cwd.as_ref().map_or(null(), |c| c.as_ptr().cast());
         sc.flags = flags;
+        sc.lc = None;
         sc
     }
 }
@@ -126,7 +127,7 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                 let current = cmdq_get_current(item);
                 let wl = winlink;
                 let mut wp: *mut window_pane;
-                let lc: *mut layout_cell;
+                let lc: Option<LayoutCellId>;
                 let sx: u32;
                 let sy: u32;
                 let xoff: u32;
@@ -152,18 +153,12 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                         if wp2.is_null() {
                             break;
                         }
-                        pane_set_layout_cell(wp, pane_layout_cell(wp2));
-                        if !pane_layout_cell(wp).is_null() {
-                            (*pane_layout_cell(wp)).wp = pane_id_from_ptr(wp);
-                        }
+                        (*w).layout.give_cell(PaneId((*wp).id), pane_layout_cell(wp2));
                         (*wp).xoff = (*wp2).xoff;
                         (*wp).yoff = (*wp2).yoff;
                         window_pane_resize(wp, (*wp2).sx, (*wp2).sy);
                     }
-                    pane_set_layout_cell(wp, lc);
-                    if !pane_layout_cell(wp).is_null() {
-                        (*pane_layout_cell(wp)).wp = pane_id_from_ptr(wp);
-                    }
+                    (*w).layout.give_cell(PaneId((*wp).id), lc);
                     (*wp).xoff = xoff;
                     (*wp).yoff = yoff;
                     window_pane_resize(wp, sx, sy);
@@ -188,18 +183,12 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                         if wp2.is_null() {
                             break;
                         }
-                        pane_set_layout_cell(wp, pane_layout_cell(wp2));
-                        if !pane_layout_cell(wp).is_null() {
-                            (*pane_layout_cell(wp)).wp = pane_id_from_ptr(wp);
-                        }
+                        (*w).layout.give_cell(PaneId((*wp).id), pane_layout_cell(wp2));
                         (*wp).xoff = (*wp2).xoff;
                         (*wp).yoff = (*wp2).yoff;
                         window_pane_resize(wp, (*wp2).sx, (*wp2).sy);
                     }
-                    pane_set_layout_cell(wp, lc);
-                    if !pane_layout_cell(wp).is_null() {
-                        (*pane_layout_cell(wp)).wp = pane_id_from_ptr(wp);
-                    }
+                    (*w).layout.give_cell(PaneId((*wp).id), lc);
                     (*wp).xoff = xoff;
                     (*wp).yoff = yoff;
                     window_pane_resize(wp, sx, sy);
@@ -274,22 +263,18 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                         (*dst_w).panes.insert_after(PaneId((*tmp_wp).id), PaneId((*src_wp).id));
                     }
 
-                    // Capture each pane's layout_cell pointer before any field
-                    // changes. src_lc lives in src_w.layout, dst_lc in dst_w.layout.
+                    // Each pane takes the other's cell, which stays in its
+                    // window's layout.
                     let src_lc = pane_layout_cell(src_wp);
                     let dst_lc = pane_layout_cell(dst_wp);
-                    // Re-aim the cells' back-pointers at their new panes.
-                    (*src_lc).wp = pane_id_from_ptr(dst_wp);
-                    (*dst_lc).wp = pane_id_from_ptr(src_wp);
+                    if src_w == dst_w {
+                        (*src_w).layout.give_cell(PaneId((*src_wp).id), dst_lc);
+                        (*src_w).layout.give_cell(PaneId((*dst_wp).id), src_lc);
+                    } else {
+                        (*src_w).layout.give_cell(PaneId((*dst_wp).id), src_lc);
+                        (*dst_w).layout.give_cell(PaneId((*src_wp).id), dst_lc);
+                    }
 
-                    // Move panes to their new windows BEFORE writing the swapped
-                    // layout_cell fields. This keeps the per-window-arena invariant
-                    // intact at every point: after this pair of calls, src_wp lives
-                    // in dst_w (whose arena owns dst_lc) and dst_wp lives in src_w
-                    // (whose arena owns src_lc), so the layout_cell writes below
-                    // immediately satisfy "pane.layout_cell lives in pane's window
-                    // arena". Both setters touch only `wp.window`, never layout_cell,
-                    // so the temporarily-stale layout_cell field is unobserved.
                     window_pane_set_window(src_wp, dst_w);
                     options_set_parent(&mut *(*src_wp).options, (*dst_w).options);
                     (*src_wp).flags |=
@@ -298,12 +283,6 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                     options_set_parent(&mut *(*dst_wp).options, (*src_w).options);
                     (*dst_wp).flags |=
                         window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
-
-                    // Now both panes are in their new windows, so write the swapped
-                    // layout_cell fields. Each pane gets the layout_cell that lives
-                    // in its current window's arena.
-                    pane_set_layout_cell(src_wp, dst_lc);
-                    pane_set_layout_cell(dst_wp, src_lc);
 
                     let sx = (*src_wp).sx;
                     let sy = (*src_wp).sy;
@@ -656,7 +635,7 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
 
         // A zoomed window was unzoomed, which may have replaced the
         // pane's cell.
-        let lc = (*wp).layout_cell;
+        let lc = pane_layout_cell(wp);
 
         if let Some(width) = &resize.width {
             x = size_percentage(width, (*w).sx).map_err(|cause| format!("width {cause}"))?;
@@ -699,11 +678,11 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
                 // C negates an int: INT_MIN stays INT_MIN.
                 adjust = adjust.wrapping_neg();
             }
-            layout_resize_pane(wp, type_, adjust, 1);
+            layout_resize_pane(wp, type_, adjust, true);
         }
 
-        if lc.and_then(|id| (*w).layout.get(id)).is_some_and(|cell| cell.parent.is_some()) {
-            layout_fix_offsets(&*w);
+        if lc.and_then(|id| (*w).layout.cell(id)).is_some_and(|cell| cell.parent.is_some()) {
+            layout_fix_offsets(&mut *w);
         }
         layout_fix_panes(&*w, null_mut());
         events_fire_window("window-layout-changed", w);
@@ -732,8 +711,7 @@ pub(crate) unsafe fn resize_pane_mouse_update(c: *mut client, m: *mut mouse_even
         let mut ly: u32;
 
         const OFFSETS: [[c_int; 2]; 5] = [[0, 0], [0, 1], [1, 0], [0, -1], [-1, 0]];
-        let mut ncells: u32 = 0;
-        let mut cells: [*mut layout_cell; OFFSETS.len()] = zeroed();
+        let mut cells: Vec<LayoutCellId> = Vec::with_capacity(OFFSETS.len());
         let mut resizes: u32 = 0;
 
         let Some(wl) = cmd_mouse_window(&*m, null_mut()) else {
@@ -758,39 +736,29 @@ pub(crate) unsafe fn resize_pane_mouse_update(c: *mut client, m: *mut mouse_even
         }
 
         for offset in OFFSETS {
-            let mut lc = layout_search_by_border(w, 
-                window_layout_root(w),
+            let lc = layout_search_by_border(
+                &*w,
                 (lx as i32 + offset[0]).max(0) as u32,
                 (ly as i32 + offset[1]).max(0) as u32,
             );
-            if lc.is_null() {
-                continue;
+            if let Some(lc) = lc
+                && !cells.contains(&lc)
+            {
+                cells.push(lc);
             }
-
-            for j in 0..ncells {
-                if cells[j as usize] == lc {
-                    lc = null_mut();
-                    break;
-                }
-            }
-            if lc.is_null() {
-                continue;
-            }
-
-            cells[ncells as usize] = lc;
-            ncells += 1;
         }
-        if ncells == 0 {
+        if cells.is_empty() {
             return;
         }
 
-        for i in 0..ncells {
-            let type_ = (*lc_parent(w, cells[i as usize])).type_;
+        for lc in cells {
+            let parent = (*w).layout.cell(lc).and_then(|c| c.parent).expect("a border has a parent");
+            let type_ = (*w).layout.cell(parent).expect("a parent cell").type_;
             if y != ly && type_ == layout_type::LAYOUT_TOPBOTTOM {
-                layout_resize_layout(w, cells[i as usize], type_, y as i32 - ly as i32, 0);
+                layout_resize_layout(w, lc, type_, y as i32 - ly as i32, false);
                 resizes += 1;
             } else if x != lx && type_ == layout_type::LAYOUT_LEFTRIGHT {
-                layout_resize_layout(w, cells[i as usize], type_, x as i32 - lx as i32, 0);
+                layout_resize_layout(w, lc, type_, x as i32 - lx as i32, false);
                 resizes += 1;
             }
         }
@@ -836,8 +804,7 @@ unsafe fn join_pane(item: *mut cmdq_item, join: JoinPane) -> Result<(), String> 
         }
 
         let lc = layout_get_tiled_cell(item, join.size.as_ref(), dst_w, dst_wp, type_, flags)
-            .map_err(|cause| format!("size or position {cause}"))?
-            .as_ptr();
+            .map_err(|cause| format!("size or position {cause}"))?;
 
         layout_close_pane(src_wp);
 
@@ -858,7 +825,7 @@ unsafe fn join_pane(item: *mut cmdq_item, join: JoinPane) -> Result<(), String> 
         } else {
             (*dst_w).panes.insert_after(PaneId((*dst_wp).id), PaneId((*src_wp).id));
         }
-        layout_assign_pane(lc, src_wp, 0);
+        layout_assign_pane(lc, src_wp, false);
         colour_palette_from_option(Some(&mut (*src_wp).term.palette), (*src_wp).options);
 
         recalculate_sizes();
@@ -1097,7 +1064,7 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
             flags |= SPAWN_EMPTY;
         }
 
-        let lc = layout_get_tiled_cell(item, split.size.as_ref(), w, wp, type_, flags)?.as_ptr();
+        let lc = layout_get_tiled_cell(item, split.size.as_ref(), w, wp, type_, flags)?;
 
         let cwd = spawn_cwd(&split.spawn);
         if split.detached {
@@ -1107,7 +1074,7 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
         sc.s = split.session;
         sc.wl = wl;
         sc.wp0 = Some(split.pane);
-        sc.lc = lc;
+        sc.lc = Some(lc);
         let spawned = spawn_pane(&raw mut sc);
         spawn_context_free(&mut sc);
         let new_wp = match spawned {

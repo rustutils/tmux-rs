@@ -1,0 +1,350 @@
+//! Tests of the safe layout, with no window or server.
+#![forbid(unsafe_code)]
+
+use super::set::{SetInput, LAYOUT_SETS};
+use super::tree::{Layout, LayoutCellId, LayoutEvent};
+use crate::{PaneId, layout_type, pane_status};
+
+const OFF: pane_status = pane_status::PANE_STATUS_OFF;
+const LR: layout_type = layout_type::LAYOUT_LEFTRIGHT;
+const TB: layout_type = layout_type::LAYOUT_TOPBOTTOM;
+
+fn p(n: u32) -> PaneId {
+    PaneId(n)
+}
+
+/// A layout of one pane, %0, in a window of `sx` by `sy`.
+fn one(sx: u32, sy: u32) -> Layout {
+    let mut l = Layout::new();
+    let events = l.init(p(0), sx, sy);
+    assert_eq!(events, vec![LayoutEvent::FixPanes { skip: None }]);
+    l
+}
+
+/// Splits `pane` and puts `new` in the new cell.
+fn split(l: &mut Layout, pane: u32, new: u32, type_: layout_type, size: i32, before: bool) -> Option<LayoutCellId> {
+    let lc = l.split_pane(p(pane), type_, size, before, false, OFF)?;
+    let _ = l.assign_pane(lc, p(new), false);
+    Some(lc)
+}
+
+/// Every pane's place as `%n:xoff,yoff,sxxsy`, in pane order.
+fn places(l: &Layout, panes: &[u32], status: pane_status) -> String {
+    panes
+        .iter()
+        .map(|&n| match l.pane_place(p(n), status) {
+            Some((x, y, sx, sy)) => format!("%{n}:{x},{y},{sx}x{sy}"),
+            None => format!("%{n}:none"),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Whether every node's children fill it exactly, with a border
+/// between each, and lie where their offsets say.
+fn fills(l: &Layout, id: LayoutCellId) -> Result<(), String> {
+    let c = l.cell(id).unwrap();
+    if c.type_ == layout_type::LAYOUT_WINDOWPANE {
+        return Ok(());
+    }
+    let mut at = if c.type_ == LR { c.xoff } else { c.yoff };
+    for &child in &c.cells {
+        let k = l.cell(child).unwrap();
+        let (along, pos, across, other, kpos) = if c.type_ == LR {
+            (k.sx, k.xoff, k.sy, c.sy, (k.yoff, c.yoff))
+        } else {
+            (k.sy, k.yoff, k.sx, c.sx, (k.xoff, c.xoff))
+        };
+        if pos != at || across != other || kpos.0 != kpos.1 {
+            return Err(format!("{child:?} of {id:?} is out of place"));
+        }
+        at += along + 1;
+        fills(l, child)?;
+    }
+    let size = if c.type_ == LR { c.xoff + c.sx } else { c.yoff + c.sy };
+    if at - 1 != size {
+        return Err(format!("children of {id:?} fill {} of {size}", at - 1));
+    }
+    Ok(())
+}
+
+fn input<'a>(panes: &'a [PaneId], sx: u32, sy: u32) -> SetInput<'a> {
+    SetInput {
+        panes,
+        sx,
+        sy,
+        status: OFF,
+        main_pane_height: b"24",
+        main_pane_width: b"80",
+        other_pane_height: b"0",
+        other_pane_width: b"0",
+    }
+}
+
+#[test]
+fn a_split_halves_the_cell_and_the_new_pane_takes_the_rest() {
+    let mut l = one(80, 24);
+    split(&mut l, 0, 1, LR, -1, false).unwrap();
+    assert_eq!(places(&l, &[0, 1], OFF), "%0:0,0,40x24 %1:41,0,39x24");
+    split(&mut l, 1, 2, TB, -1, false).unwrap();
+    assert_eq!(places(&l, &[0, 1, 2], OFF), "%0:0,0,40x24 %1:41,0,39x12 %2:41,13,39x11");
+    l.check().unwrap();
+    fills(&l, l.root().unwrap()).unwrap();
+}
+
+#[test]
+fn a_split_before_puts_the_new_pane_first() {
+    let mut l = one(80, 24);
+    split(&mut l, 0, 1, LR, 10, true).unwrap();
+    assert_eq!(places(&l, &[1, 0], OFF), "%1:0,0,10x24 %0:11,0,69x24");
+    l.check().unwrap();
+}
+
+#[test]
+fn there_is_no_room_to_split_a_cell_of_two_columns() {
+    let mut l = one(2, 24);
+    assert_eq!(split(&mut l, 0, 1, LR, -1, false), None);
+    let mut l = one(80, 2);
+    assert_eq!(split(&mut l, 0, 1, TB, -1, false), None);
+    l.check().unwrap();
+}
+
+#[test]
+fn the_status_line_takes_a_line_from_the_top_cells() {
+    let mut l = one(80, 24);
+    split(&mut l, 0, 1, TB, -1, false).unwrap();
+    split(&mut l, 0, 2, LR, -1, false).unwrap();
+    let top = pane_status::PANE_STATUS_TOP;
+    assert_eq!(places(&l, &[0, 2, 1], top), "%0:0,1,40x11 %2:41,1,39x11 %1:0,13,80x11");
+    let bottom = pane_status::PANE_STATUS_BOTTOM;
+    assert_eq!(places(&l, &[0, 2, 1], bottom), "%0:0,0,40x12 %2:41,0,39x12 %1:0,13,80x10");
+}
+
+#[test]
+fn closing_a_pane_gives_its_space_to_the_next_and_drops_the_node() {
+    let mut l = one(80, 24);
+    split(&mut l, 0, 1, LR, -1, false).unwrap();
+    split(&mut l, 1, 2, TB, -1, false).unwrap();
+    let events = l.close_pane(p(1), OFF);
+    assert_eq!(events, vec![LayoutEvent::FixPanes { skip: None }, LayoutEvent::Changed]);
+    assert_eq!(places(&l, &[0, 2], OFF), "%0:0,0,40x24 %2:41,0,39x24");
+    let events = l.close_pane(p(2), OFF);
+    assert_eq!(events, vec![LayoutEvent::FixPanes { skip: None }, LayoutEvent::Changed]);
+    assert_eq!(places(&l, &[0], OFF), "%0:0,0,80x24");
+    let events = l.close_pane(p(0), OFF);
+    assert_eq!(events, vec![LayoutEvent::Changed]);
+    assert_eq!(l.root(), None);
+    l.check().unwrap();
+}
+
+#[test]
+fn a_cell_that_is_gone_is_not_found_again() {
+    let mut l = one(80, 24);
+    let lc = split(&mut l, 0, 1, LR, -1, false).unwrap();
+    let _ = l.close_pane(p(1), OFF);
+    assert!(l.cell(lc).is_none());
+    let again = split(&mut l, 0, 1, LR, -1, false).unwrap();
+    assert_ne!(lc, again);
+    assert!(l.cell(lc).is_none());
+}
+
+#[test]
+fn resizing_the_window_spreads_the_change_over_the_panes() {
+    let mut l = one(80, 24);
+    split(&mut l, 0, 1, LR, -1, false).unwrap();
+    let _ = l.resize(100, 30, OFF);
+    assert_eq!(places(&l, &[0, 1], OFF), "%0:0,0,50x30 %1:51,0,49x30");
+    let _ = l.resize(3, 2, OFF);
+    assert_eq!(places(&l, &[0, 1], OFF), "%0:0,0,1x2 %1:2,0,1x2");
+    l.check().unwrap();
+    fills(&l, l.root().unwrap()).unwrap();
+}
+
+#[test]
+fn a_pane_resized_to_a_size_moves_the_border_after_it() {
+    let mut l = one(80, 24);
+    split(&mut l, 0, 1, LR, -1, false).unwrap();
+    let events = l.resize_pane_to(p(0), LR, 20, OFF);
+    assert_eq!(events, vec![LayoutEvent::FixPanes { skip: None }, LayoutEvent::Changed]);
+    assert_eq!(places(&l, &[0, 1], OFF), "%0:0,0,20x24 %1:21,0,59x24");
+    // The last pane moves the border before it.
+    let _ = l.resize_pane_to(p(1), LR, 30, OFF);
+    assert_eq!(places(&l, &[0, 1], OFF), "%0:0,0,49x24 %1:50,0,30x24");
+    // Nothing splits top to bottom, so nothing changes.
+    assert_eq!(l.resize_pane_to(p(1), TB, 5, OFF), vec![]);
+}
+
+#[test]
+fn zoom_puts_the_layout_aside_and_unzoom_brings_it_back() {
+    let mut l = one(80, 24);
+    split(&mut l, 0, 1, LR, -1, false).unwrap();
+    let before = l.dump(l.root().unwrap());
+    let cell0 = l.pane_cell(p(0));
+    let _ = l.zoom(p(1), 80, 24);
+    assert_eq!(places(&l, &[0, 1], OFF), "%0:none %1:0,0,80x24");
+    assert_eq!(l.saved_pane_cell(p(0)), cell0);
+    l.check().unwrap();
+    let _ = l.unzoom();
+    assert_eq!(l.dump(l.root().unwrap()), before);
+    assert_eq!(l.pane_cell(p(0)), cell0);
+    assert_eq!(l.saved_root(), None);
+    l.check().unwrap();
+}
+
+#[test]
+fn swapping_cells_keeps_panes_and_cells_paired() {
+    let mut l = one(80, 24);
+    split(&mut l, 0, 1, LR, -1, false).unwrap();
+    split(&mut l, 1, 2, TB, -1, false).unwrap();
+    let (c0, c2) = (l.pane_cell(p(0)), l.pane_cell(p(2)));
+    l.give_cell(p(0), c2);
+    l.give_cell(p(2), c0);
+    l.check().unwrap();
+    assert_eq!(places(&l, &[0, 1, 2], OFF), "%0:41,13,39x11 %1:41,0,39x12 %2:0,0,40x24");
+
+    // A rotation: every pane takes the next one's cell.
+    let (c0, c1, c2) = (l.pane_cell(p(0)), l.pane_cell(p(1)), l.pane_cell(p(2)));
+    l.give_cell(p(0), c1);
+    l.give_cell(p(1), c2);
+    l.give_cell(p(2), c0);
+    l.check().unwrap();
+}
+
+#[test]
+fn a_pane_moved_to_another_layout_leaves_its_cell_to_the_other_pane() {
+    let mut a = one(80, 24);
+    let mut b = Layout::new();
+    let _ = b.init(p(5), 80, 24);
+    let (ca, cb) = (a.pane_cell(p(0)), b.pane_cell(p(5)));
+    a.give_cell(p(5), ca);
+    b.give_cell(p(0), cb);
+    a.check().unwrap();
+    b.check().unwrap();
+    assert_eq!(a.pane_cell(p(0)), None);
+    assert_eq!(a.pane_cell(p(5)), ca);
+}
+
+#[test]
+fn spread_out_makes_the_panes_of_a_node_even() {
+    let mut l = one(80, 24);
+    split(&mut l, 0, 1, LR, 10, false).unwrap();
+    split(&mut l, 1, 2, LR, 3, false).unwrap();
+    let events = l.spread_out(p(1), OFF);
+    assert_eq!(events, vec![LayoutEvent::FixPanes { skip: None }]);
+    assert_eq!(places(&l, &[0, 1, 2], OFF), "%0:0,0,26x24 %1:27,0,26x24 %2:54,0,26x24");
+    // Already even: nothing to do.
+    assert_eq!(l.spread_out(p(1), OFF), vec![]);
+}
+
+#[test]
+fn presets_build_a_new_tree_and_ask_for_the_window_size() {
+    let panes = [p(0), p(1), p(2), p(3)];
+    let mut l = one(80, 24);
+    for (i, &n) in [1, 2, 3].iter().enumerate() {
+        split(&mut l, i as u32, n, LR, -1, false).unwrap();
+    }
+    let events = l.set_select(0, &input(&panes, 80, 24));
+    assert_eq!(
+        events,
+        vec![
+            LayoutEvent::FixPanes { skip: None },
+            LayoutEvent::WindowSize { sx: 80, sy: 24 },
+            LayoutEvent::Changed,
+            LayoutEvent::Redraw,
+        ]
+    );
+    assert_eq!(places(&l, &[0, 1, 2, 3], OFF), "%0:0,0,20x24 %1:21,0,19x24 %2:41,0,19x24 %3:61,0,19x24");
+    let _ = l.set_select(6, &input(&panes, 80, 24));
+    assert_eq!(places(&l, &[0, 1, 2, 3], OFF), "%0:0,0,39x11 %1:40,0,40x11 %2:0,12,39x12 %3:40,12,40x12");
+    let _ = l.set_select(2, &input(&panes, 80, 24));
+    assert_eq!(places(&l, &[0, 1, 2, 3], OFF), "%0:0,0,80x22 %1:0,23,26x1 %2:27,23,26x1 %3:54,23,26x1");
+    l.check().unwrap();
+    // One pane: nothing happens.
+    let mut one_pane = one(80, 24);
+    assert_eq!(one_pane.set_select(0, &input(&[p(0)], 80, 24)), vec![]);
+}
+
+#[test]
+fn a_dump_parses_back_to_the_same_layout() {
+    let mut l = one(80, 24);
+    split(&mut l, 0, 1, LR, -1, false).unwrap();
+    split(&mut l, 1, 2, TB, 5, false).unwrap();
+    let dump = l.dump(l.root().unwrap()).unwrap();
+    assert_eq!(dump, "78ba,80x24,0,0{40x24,0,0,0,39x24,41,0[39x18,41,0,1,39x5,41,19,2]}");
+
+    let mut m = one(80, 24);
+    split(&mut m, 0, 1, TB, -1, false).unwrap();
+    split(&mut m, 0, 2, TB, -1, false).unwrap();
+    let events = m.parse(dump.as_bytes(), &[p(0), p(1), p(2)], OFF).unwrap();
+    assert_eq!(
+        events,
+        vec![
+            LayoutEvent::WindowSize { sx: 80, sy: 24 },
+            LayoutEvent::FixPanes { skip: None },
+            LayoutEvent::RecalculateSizes,
+            LayoutEvent::Changed,
+        ]
+    );
+    assert_eq!(m.dump(m.root().unwrap()).unwrap(), dump);
+    m.check().unwrap();
+}
+
+#[test]
+fn a_layout_with_more_cells_than_panes_loses_the_bottom_right() {
+    let mut l = one(80, 24);
+    split(&mut l, 0, 1, LR, -1, false).unwrap();
+    let _ = l.parse(b"78ba,80x24,0,0{40x24,0,0,0,39x24,41,0[39x18,41,0,1,39x5,41,19,2]}", &[p(0), p(1)], OFF).unwrap();
+    assert_eq!(places(&l, &[0, 1], OFF), "%0:0,0,40x24 %1:41,0,39x24");
+    l.check().unwrap();
+}
+
+/// A layout string with its checksum.
+fn with_csum(body: &str) -> String {
+    format!("{:04x},{body}", super::custom::layout_checksum(body.as_bytes()))
+}
+
+#[test]
+fn a_layout_that_is_not_taken_leaves_the_old_one() {
+    let mut l = one(80, 24);
+    split(&mut l, 0, 1, LR, -1, false).unwrap();
+    let before = l.dump(l.root().unwrap());
+    let panes = [p(0), p(1)];
+    let cases = [
+        ("nonsense".to_string(), "malformed layout header"),
+        ("1234,80x24,0,0".to_string(), "invalid layout checksum"),
+        (with_csum("80x24,0,0x"), "invalid layout"),
+        (with_csum("80x24,0,0{40x24,0,0,0"), "invalid layout"),
+        (with_csum("80x24,0,0,0]"), "trailing data"),
+        (with_csum("80x24,0,0,0"), "have 2 panes but need 1"),
+        (with_csum("80x24,0,0{40x24,0,0,0,39x23,41,0,1}"), "size mismatch after applying layout"),
+    ];
+    for (layout, error) in cases {
+        assert_eq!(l.parse(layout.as_bytes(), &panes, OFF), Err(error.to_string()), "{layout}");
+        assert_eq!(l.dump(l.root().unwrap()), before);
+        l.check().unwrap();
+    }
+}
+
+#[test]
+fn every_preset_has_a_name() {
+    assert_eq!(LAYOUT_SETS.len(), 7);
+}
+
+/// split-window -fh in this layout gives a child more than is left in
+/// `resize_child_cells`, the unsigned space left wraps and the next child
+/// gets a size of about four billion. 3.8's server dies the same way.
+#[test]
+#[ignore = "3.8 fault, a full size split can wrap a cell's size (PLAN.md)"]
+fn a_full_size_split_does_not_wrap_a_size() {
+    let dump = "4e00,75x14,0,0[75x9,0,0{31x9,0,0[31x2,0,0,0,31x6,0,3{7x6,0,3,2,23x6,8,3,3}],43x9,32,0[43x1,32,0,4,43x1,32,2,5,43x1,32,4,6,43x1,32,6,7,43x1,32,8,8]},75x1,0,10,9,75x2,0,12,10]";
+    let panes: Vec<PaneId> = [0, 2, 3, 4, 5, 6, 7, 8, 9, 10].into_iter().map(p).collect();
+    let mut l = one(75, 9);
+    for q in 2..11 {
+        split(&mut l, 0, q, TB, -1, false);
+    }
+    l.parse(dump.as_bytes(), &panes, OFF).unwrap();
+    let lc = l.split_pane(p(0), LR, -1, false, true, OFF).unwrap();
+    let _ = l.assign_pane(lc, p(99), false);
+    l.check().unwrap();
+    fills(&l, l.root().unwrap()).unwrap();
+}

@@ -375,7 +375,7 @@ unsafe fn select_layout(
         server_unzoom_window(w);
 
         let oldlayout = (*w).old_layout.take();
-        (*w).old_layout = layout_dump(w, window_layout_root(w)).and_then(|s| CString::new(s).ok());
+        (*w).old_layout = layout_dump(&*w, (*w).layout.root()).and_then(|s| CString::new(s).ok());
 
         match choice {
             LayoutChoice::Next => {
@@ -399,7 +399,7 @@ unsafe fn select_layout(
                 if !undo {
                     let layout = match &name {
                         None => (*w).lastlayout,
-                        Some(name) => layout_set_lookup(name.as_ptr().cast()),
+                        Some(name) => layout_set_lookup(name.as_bytes()),
                     };
                     if layout != -1 {
                         layout_set_select(w, layout as u32);
@@ -411,7 +411,7 @@ unsafe fn select_layout(
                         // Nothing to do: no layout kept for -o.
                         return Ok(());
                     };
-                    if let Err(cause) = layout_parse(w, name.as_ptr().cast()) {
+                    if let Err(cause) = layout_parse(w, name.as_bytes()) {
                         (*w).old_layout = oldlayout;
                         return Err(format!("{}: {}", cause, name.to_string_lossy()).into());
                     }

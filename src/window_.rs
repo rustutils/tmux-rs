@@ -290,110 +290,6 @@ pub unsafe fn pane_ptr_from_id(id: Option<PaneId>) -> *mut window_pane {
     unsafe { id.and_then(|i| pane_from_id(i)).unwrap_or(null_mut()) }
 }
 
-/// Read the pane's `layout_cell` field as a raw pointer.
-///
-/// Resolves the pane's stored `LayoutCellId` through its current
-/// window's [`LayoutArena`]. Returns null if the pane has no layout
-/// cell, the pane's window has been reclaimed, or the id no longer
-/// resolves to a live arena slot.
-pub unsafe fn pane_layout_cell(wp: *mut window_pane) -> *mut layout_cell {
-    unsafe {
-        let Some(id) = (*wp).layout_cell else {
-            return null_mut();
-        };
-        let w = window_pane_window(wp);
-        if w.is_null() {
-            return null_mut();
-        }
-        (*w).layout.get_ptr(id)
-    }
-}
-
-/// Write the pane's `layout_cell` field from a raw pointer.
-///
-/// Stores `lc`'s arena-issued id. The cell **must** live in the pane's
-/// current window's arena. `cmd_swap_pane` reorders its assignments
-/// to satisfy this invariant for cross-window swaps. If `lc` is null,
-/// the field is cleared.
-pub unsafe fn pane_set_layout_cell(wp: *mut window_pane, lc: *mut layout_cell) {
-    unsafe {
-        if lc.is_null() {
-            (*wp).layout_cell = None;
-            return;
-        }
-        let w = window_pane_window(wp);
-        if w.is_null() {
-            (*wp).layout_cell = None;
-            return;
-        }
-        (*wp).layout_cell = (*w).layout.id_of_ptr(lc);
-        debug_assert!(
-            (*wp).layout_cell.is_some(),
-            "pane_set_layout_cell: pointer not found in pane's window arena",
-        );
-    }
-}
-
-/// Read a window's layout root as a raw pointer.
-///
-/// Resolves the arena's `root: Option<LayoutCellId>` slot through
-/// `LayoutArena::get_ptr`. Returns null if there is no root or the
-/// id no longer resolves to a live arena slot.
-pub unsafe fn window_layout_root(w: *mut window) -> *mut layout_cell {
-    unsafe {
-        match (*w).layout.root() {
-            Some(id) => (*w).layout.get_ptr(id),
-            None => null_mut(),
-        }
-    }
-}
-
-/// Write a window's layout root from a raw pointer.
-///
-/// Stores the arena id of `lc` in the window's `LayoutArena::root`
-/// slot. The cell **must** live in this window's arena. If `lc` is
-/// null, the slot is cleared.
-pub unsafe fn window_set_layout_root(w: *mut window, lc: *mut layout_cell) {
-    unsafe {
-        if lc.is_null() {
-            (*w).layout.set_root(None);
-            return;
-        }
-        let id = (*w).layout.id_of_ptr(lc);
-        debug_assert!(
-            id.is_some(),
-            "window_set_layout_root: pointer not found in this window's arena",
-        );
-        (*w).layout.set_root(id);
-    }
-}
-
-/// Read a window's saved layout root (zoom-save slot) as a raw pointer.
-pub unsafe fn window_saved_layout_root(w: *mut window) -> *mut layout_cell {
-    unsafe {
-        match (*w).layout.saved_root() {
-            Some(id) => (*w).layout.get_ptr(id),
-            None => null_mut(),
-        }
-    }
-}
-
-/// Write a window's saved layout root from a raw pointer.
-pub unsafe fn window_set_saved_layout_root(w: *mut window, lc: *mut layout_cell) {
-    unsafe {
-        if lc.is_null() {
-            (*w).layout.set_saved_root(None);
-            return;
-        }
-        let id = (*w).layout.id_of_ptr(lc);
-        debug_assert!(
-            id.is_some(),
-            "window_set_saved_layout_root: pointer not found in this window's arena",
-        );
-        (*w).layout.set_saved_root(id);
-    }
-}
-
 /// Where pane `wp`'s status line is (`window_pane_get_pane_status`):
 /// its window's, or none for a zoomed pane whose mode hides it
 /// (panes-mode, `HIDE_PANE_STATUS`). Floating panes are not ported.
@@ -437,48 +333,6 @@ pub fn window_get_pane_status(w: &window) -> pane_status {
     // SAFETY: a window's options are allocated with it.
     let status: i32 = unsafe { options_get_number___(&*w.options, "pane-border-status") };
     pane_status::try_from(status).unwrap_or(pane_status::PANE_STATUS_OFF)
-}
-
-/// Read the pane's `saved_layout_cell` field as a raw pointer.
-///
-/// Mirrors [`pane_layout_cell`] for the zoom-save slot. Resolves the
-/// stored id through the pane's current window's arena.
-pub unsafe fn pane_saved_layout_cell(wp: *mut window_pane) -> *mut layout_cell {
-    unsafe {
-        let Some(id) = (*wp).saved_layout_cell else {
-            return null_mut();
-        };
-        let w = window_pane_window(wp);
-        if w.is_null() {
-            return null_mut();
-        }
-        (*w).layout.get_ptr(id)
-    }
-}
-
-/// Write the pane's `saved_layout_cell` field from a raw pointer.
-///
-/// Mirrors [`pane_set_layout_cell`]. The cell must live in the pane's
-/// current window's arena. (For the zoom-save slot this is trivially
-/// true since both saved and live cells inhabit the same per-window
-/// arena.)
-pub unsafe fn pane_set_saved_layout_cell(wp: *mut window_pane, lc: *mut layout_cell) {
-    unsafe {
-        if lc.is_null() {
-            (*wp).saved_layout_cell = None;
-            return;
-        }
-        let w = window_pane_window(wp);
-        if w.is_null() {
-            (*wp).saved_layout_cell = None;
-            return;
-        }
-        (*wp).saved_layout_cell = (*w).layout.id_of_ptr(lc);
-        debug_assert!(
-            (*wp).saved_layout_cell.is_some(),
-            "pane_set_saved_layout_cell: pointer not found in pane's window arena",
-        );
-    }
 }
 
 /// The index `winlink_add` would use for `idx` in a session (a negative one
@@ -632,13 +486,8 @@ pub unsafe fn window_create(sx: u32, sy: u32, mut xpixel: u32, mut ypixel: u32) 
         (*w).active = None;
 
         (*w).lastlayout = -1;
-        // xcalloc'd zero bytes are not a valid LayoutArena (the inner Vec
-        // would be UB on first use). Initialize explicitly. The Box drop
-        // in `window_destroy` will run LayoutArena's Drop, so no manual
-        // teardown is needed. The arena's `root` and `saved_root` slots
-        // start as None, which is the new home of the former `layout_root`
-        // / `saved_layout_root` raw-pointer fields.
-        std::ptr::write(&raw mut (*w).layout, LayoutArena::new());
+        // Zeroed bytes are not a valid Layout (its maps), so write one.
+        std::ptr::write(&raw mut (*w).layout, Layout::new());
 
         (*w).sx = sx;
         (*w).sy = sy;
@@ -693,12 +542,7 @@ unsafe fn window_destroy(w: *mut window) {
         window_unzoom(w, 0);
         (*(&raw mut WINDOWS)).remove(&(*w).id);
 
-        if !window_layout_root(w).is_null() {
-            layout_free_cell(w, window_layout_root(w));
-        }
-        if !window_saved_layout_root(w).is_null() {
-            layout_free_cell(w, window_saved_layout_root(w));
-        }
+        (*w).layout = Layout::new();
         (*w).old_layout = None;
 
         menu_destroy(w);
@@ -1154,13 +998,8 @@ pub unsafe fn window_zoom(wp: *mut window_pane) -> i32 {
         }
         (*wp).flags |= window_pane_flags::PANE_ZOOMED;
 
-        for wp1 in window_panes(w) {
-            pane_set_saved_layout_cell(wp1, pane_layout_cell(wp1));
-            pane_set_layout_cell(wp1, null_mut());
-        }
-
-        window_set_saved_layout_root(w, window_layout_root(w));
-        layout_init(w, wp);
+        let events = (*w).layout.zoom(PaneId((*wp).id), (*w).sx, (*w).sy);
+        layout_apply(w, events);
         (*w).flags |= window_flag::ZOOMED;
         events_fire_window("window-zoomed", w);
         events_fire_window("window-layout-changed", w);
@@ -1177,16 +1016,11 @@ pub unsafe fn window_unzoom(w: *mut window, notify: i32) -> i32 {
         }
 
         (*w).flags &= !window_flag::ZOOMED;
-        layout_free(w);
-        window_set_layout_root(w, window_saved_layout_root(w));
-        window_set_saved_layout_root(w, null_mut());
-
+        let events = (*w).layout.unzoom();
         for wp in window_panes(w) {
-            pane_set_layout_cell(wp, pane_saved_layout_cell(wp));
-            pane_set_saved_layout_cell(wp, null_mut());
             (*wp).flags &= !window_pane_flags::PANE_ZOOMED;
         }
-        layout_fix_panes(&*w, null_mut());
+        layout_apply(w, events);
 
         if notify != 0 {
             events_fire_window("window-unzoomed", w);
@@ -1458,10 +1292,6 @@ pub unsafe fn window_pane_create(
         std::ptr::write(&raw mut (*wp).cwd, None);
         std::ptr::write(&raw mut (*wp).shell, None);
         std::ptr::write(&raw mut (*wp).searchstr, None);
-        // Same rule for `layout_cell` (Option<LayoutCellId>): zero-initialize
-        // explicitly. The pane's layout cell is set later by layout_make_leaf.
-        std::ptr::write(&raw mut (*wp).layout_cell, None);
-        std::ptr::write(&raw mut (*wp).saved_layout_cell, None);
 
         std::ptr::write(&raw mut (*wp).modes, Vec::new());
         std::ptr::write(&raw mut (*wp).status_ranges, Vec::new());

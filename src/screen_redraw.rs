@@ -124,16 +124,16 @@ unsafe fn redraw_check_two_pane_colours(w: *mut window) -> Option<layout_type> {
         let mut count = 0;
         let mut kind = None;
         for wp in window_panes(w) {
-            let lc = pane_layout_cell(wp);
-            if lc.is_null() {
+            let Some(lc) = pane_layout_cell(wp) else {
                 continue;
-            }
+            };
             count += 1;
-            let parent = layout::lc_parent(w, lc);
-            if count > 2 || parent.is_null() {
-                return None;
+            let layout = &(*w).layout;
+            let parent = layout.cell(lc).and_then(|c| c.parent).and_then(|p| layout.cell(p));
+            match parent {
+                Some(parent) if count <= 2 => kind = Some(parent.type_),
+                _ => return None,
             }
-            kind = Some((*parent).type_);
         }
         if count == 2 { kind } else { None }
     }

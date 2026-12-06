@@ -107,7 +107,7 @@ pub unsafe fn spawn_window(sc: *mut spawn_context) -> Result<WinlinkId, String> 
             (*sc).wp0 = pane_id_from_ptr(wp0_new);
             (*w).panes.remove(PaneId((*wp0_new).id));
 
-            layout_free(w);
+            layout_free(&mut *w);
             window_destroy_panes(w);
 
             (*w).panes.push_front(PaneId((*wp0_new).id));
@@ -336,16 +336,12 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
                 new_wp = wp0;
                 (*new_wp).flags &=
                     !(window_pane_flags::PANE_STATUSREADY | window_pane_flags::PANE_STATUSDRAWN);
-            } else if (*sc).lc.is_null() {
+            } else if let Some(lc) = (*sc).lc {
+                new_wp = window_add_pane(w, wp0, hlimit, (*sc).flags);
+                layout_assign_pane(lc, new_wp, (*sc).flags.intersects(SPAWN_ZOOM));
+            } else {
                 new_wp = window_add_pane(w, null_mut(), hlimit, (*sc).flags);
                 layout_init(w, new_wp);
-            } else {
-                new_wp = window_add_pane(w, wp0, hlimit, (*sc).flags);
-                if (*sc).flags.intersects(SPAWN_ZOOM) {
-                    layout_assign_pane((*sc).lc, new_wp, 1);
-                } else {
-                    layout_assign_pane((*sc).lc, new_wp, 0);
-                }
             }
 
             // Now we have a pane with nothing running in it ready for the new
