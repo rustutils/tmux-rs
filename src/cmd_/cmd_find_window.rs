@@ -11,8 +11,14 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+//! find-window, converted to run in a [`CmdCtx`]. It starts the tree
+//! mode with a filter made of its arguments (`src/mode_ops.rs`).
 
-use crate::*;
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::mode_op::ModeOp;
+use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_FIND_WINDOW_ENTRY: cmd_entry = cmd_entry {
     name: "find-window",
@@ -24,121 +30,119 @@ pub static CMD_FIND_WINDOW_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Old(cmd_find_window_exec),
+    exec: CmdExec::Ctx(cmd_find_window_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
-unsafe fn cmd_find_window_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let target = cmdq_get_target(item);
-        let wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-        let s = args_string(args, 0);
-        let mut suffix = c!("");
-        let mut star = c!("*");
+/// Where find-window looks for the match string.
+#[derive(Clone, Copy, Debug)]
+struct Look {
+    /// -C: the visible content of the panes.
+    content: bool,
+    /// -N: the window names.
+    name: bool,
+    /// -T: the pane titles.
+    title: bool,
+    /// -r: the string is a regular expression.
+    regex: bool,
+    /// -i: case is ignored.
+    ignore_case: bool,
+}
 
-        let mut c = args_has(args, 'C');
-        let mut n = args_has(args, 'N');
-        let mut t = args_has(args, 'T');
+/// The tree mode filter for `s` (3.8's strings): `#{C:s}` for the
+/// content, `#{m:*s*,#{window_name}}` and the same for the title,
+/// joined with `||`. A regular expression has no stars, and the suffix
+/// /r, /i or /ri says how to match. Without -C, -N or -T all three are
+/// looked in.
+fn filter(look: Look, s: &[u8]) -> Vec<u8> {
+    let star: &[u8] = if look.regex { b"" } else { b"*" };
+    let suffix: &[u8] = match (look.regex, look.ignore_case) {
+        (true, true) => b"/ri",
+        (true, false) => b"/r",
+        (false, true) => b"/i",
+        (false, false) => b"",
+    };
+    let (mut c, mut n, mut t) = (look.content, look.name, look.title);
+    if !c && !n && !t {
+        (c, n, t) = (true, true, true);
+    }
+    let content = [b"#{C".as_slice(), suffix, b":", s, b"}"].concat();
+    let matching = |what: &[u8]| [b"#{m".as_slice(), suffix, b":", star, s, star, b",#{", what, b"}}"].concat();
+    let either = |a: Vec<u8>, b: Vec<u8>| [b"#{||:".as_slice(), &a, b",", &b, b"}"].concat();
+    match (c, n, t) {
+        (true, true, true) => either(content, either(matching(b"window_name"), matching(b"pane_title"))),
+        (true, true, false) => either(content, matching(b"window_name")),
+        (true, false, true) => either(content, matching(b"pane_title")),
+        (false, true, true) => either(matching(b"window_name"), matching(b"pane_title")),
+        (true, false, false) => content,
+        (false, true, false) => matching(b"window_name"),
+        _ => matching(b"pane_title"),
+    }
+}
 
-        if args_has(args, 'r') {
-            star = c!("");
+/// find-window: starts the tree mode in the target pane, showing the
+/// windows whose content, name or pane title match (-Z zooms).
+fn cmd_find_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    // A pane target without CANFAIL: the queue found one.
+    let Some(pane) = ctx.target_pane().map(|p| p.id) else {
+        debug_assert!(false, "find-window without a target pane");
+        return Ok(CmdFlow::Done);
+    };
+    let look = Look {
+        content: args.has('C'),
+        name: args.has('N'),
+        title: args.has('T'),
+        regex: args.has('r'),
+        ignore_case: args.has('i'),
+    };
+    let s = args.string(0).unwrap_or_default();
+    ctx.mode_op(ModeOp::FindWindow {
+        pane,
+        zoom: args.has('Z'),
+        filter: filter(look, s),
+    });
+    Ok(CmdFlow::Done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn look(flags: &str) -> Look {
+        Look {
+            content: flags.contains('C'),
+            name: flags.contains('N'),
+            title: flags.contains('T'),
+            regex: flags.contains('r'),
+            ignore_case: flags.contains('i'),
         }
-        if args_has(args, 'r') && args_has(args, 'i') {
-            suffix = c!("/ri");
-        } else if args_has(args, 'r') {
-            suffix = c!("/r");
-        } else if args_has(args, 'i') {
-            suffix = c!("/i");
-        }
+    }
 
-        if !c && !n && !t {
-            c = true;
-            n = true;
-            t = true;
-        }
+    fn f(flags: &str) -> String {
+        String::from_utf8(filter(look(flags), b"x")).unwrap()
+    }
 
-        let filter_string: *mut u8 = if c && n && t {
-            format_nul!(
-                "#{{||:#{{C{}:{}}},#{{||:#{{m{}:{}{}{},#{{window_name}}}},#{{m{}:{}{}{},#{{pane_title}}}}}}}}",
-                _s(suffix),
-                _s(s),
-                _s(suffix),
-                _s(star),
-                _s(s),
-                _s(star),
-                _s(suffix),
-                _s(star),
-                _s(s),
-                _s(star),
-            )
-        } else if c && n {
-            format_nul!(
-                "#{{||:#{{C{}:{}}},#{{m{}:{}{}{},#{{window_name}}}}}}",
-                _s(suffix),
-                _s(s),
-                _s(suffix),
-                _s(star),
-                _s(s),
-                _s(star)
-            )
-        } else if c && t {
-            format_nul!(
-                "#{{||:#{{C{}:{}}},#{{m{}:{}{}{},#{{pane_title}}}}}}",
-                _s(suffix),
-                _s(s),
-                _s(suffix),
-                _s(star),
-                _s(s),
-                _s(star),
-            )
-        } else if n && t {
-            format_nul!(
-                "#{{||:#{{m{}:{}{}{},#{{window_name}}}},#{{m{}:{}{}{},#{{pane_title}}}}}}",
-                _s(suffix),
-                _s(star),
-                _s(s),
-                _s(star),
-                _s(suffix),
-                _s(star),
-                _s(s),
-                _s(star),
-            )
-        } else if c {
-            format_nul!("#{{C{}:{}}}", _s(suffix), _s(s),)
-        } else if n {
-            format_nul!(
-                "#{{m{}:{}{}{},#{{window_name}}}}",
-                _s(suffix),
-                _s(star),
-                _s(s),
-                _s(star),
-            )
-        } else {
-            format_nul!(
-                "#{{m{}:{}{}{},#{{pane_title}}}}",
-                _s(suffix),
-                _s(star),
-                _s(s),
-                _s(star),
-            )
-        };
+    /// The filters are 3.8's, from cmd-find-window.c.
+    #[test]
+    #[expect(clippy::literal_string_with_formatting_args, reason = "formats of tmux")]
+    fn filters_are_those_of_3_8() {
+        let all = "#{||:#{C:x},#{||:#{m:*x*,#{window_name}},#{m:*x*,#{pane_title}}}}";
+        assert_eq!(f(""), all);
+        assert_eq!(f("CNT"), all);
+        assert_eq!(f("CN"), "#{||:#{C:x},#{m:*x*,#{window_name}}}");
+        assert_eq!(f("CT"), "#{||:#{C:x},#{m:*x*,#{pane_title}}}");
+        assert_eq!(f("NT"), "#{||:#{m:*x*,#{window_name}},#{m:*x*,#{pane_title}}}");
+        assert_eq!(f("C"), "#{C:x}");
+        assert_eq!(f("N"), "#{m:*x*,#{window_name}}");
+        assert_eq!(f("T"), "#{m:*x*,#{pane_title}}");
+    }
 
-        let new_args: *mut args = args_create();
-        if args_has(args, 'Z') {
-            args_set(new_args, b'Z', None, 0);
-        }
-        args_set(new_args, b'f', Some(args_value::new_string(filter_string)), 0);
-
-        window_pane_set_mode(
-            wp,
-            null_mut(),
-            &raw const WINDOW_TREE_MODE,
-            target,
-            new_args,
-        );
-        args_free(new_args);
-
-        cmd_retval::CMD_RETURN_NORMAL
+    #[test]
+    fn regex_and_case() {
+        assert_eq!(f("Cr"), "#{C/r:x}");
+        assert_eq!(f("Ci"), "#{C/i:x}");
+        assert_eq!(f("Nri"), "#{m/ri:x,#{window_name}}");
+        assert_eq!(f("Ti"), "#{m/i:*x*,#{pane_title}}");
     }
 }

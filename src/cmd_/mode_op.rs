@@ -64,6 +64,9 @@ pub enum ModeOp {
     Enter { pane: PaneId, mode: Mode },
     /// copy-mode.
     Copy(CopyMode),
+    /// find-window: the tree mode with `filter` and, when `zoom`, -Z,
+    /// in place of the command's arguments.
+    FindWindow { pane: PaneId, zoom: bool, filter: Vec<u8> },
 }
 
 /// Helpers for the commands' unit tests.

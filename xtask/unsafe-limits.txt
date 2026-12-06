@@ -37,7 +37,6 @@
 8 src/cmd_/cmd_display_menu.rs
 10 src/cmd_/cmd_display_panes.rs
 60 src/cmd_/cmd_find.rs
-2 src/cmd_/cmd_find_window.rs
 79 src/cmd_/cmd_queue.rs
 63 src/cmd_/mod.rs
 101 src/cmd_/run.rs
