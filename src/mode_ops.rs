@@ -59,6 +59,9 @@ pub unsafe fn mode_op_apply(item: *mut cmdq_item, op: ModeOp) {
                 if hyperlinks {
                     screen_reset_hyperlinks((*wp).screen);
                 }
+                // 3.8 redraws the window, for a client in copy mode
+                // before.
+                server_redraw_window(window_pane_window(wp));
             }
             ModeOp::FindWindow { pane, zoom, filter } => {
                 let Some(wp) = pane_from_id(pane) else { return };
