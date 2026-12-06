@@ -23,10 +23,11 @@
 #![forbid(unsafe_code)]
 
 use super::tree::{Layout, LayoutCellId, LayoutEvent};
-use crate::{PaneId, layout_type, pane_status};
+use crate::{PANE_MAXIMUM, PANE_MINIMUM, PaneId, WINDOW_MAXIMUM, layout_type, pane_status};
 
-/// The longest layout string C's buffer held, with its NUL.
-const DUMP_MAX: usize = 8192;
+/// The most cells deep an old style layout string may go (3.8's
+/// `LAYOUT_V1_MAX_DEPTH`).
+const MAX_DEPTH: u32 = 1000;
 
 /// The checksum at the start of a layout string: each byte added to the
 /// sum rotated right by one bit, wrapping as C's unsigned short does.
@@ -79,31 +80,30 @@ fn header(s: &[u8]) -> Option<u16> {
     Some(value as u16)
 }
 
-/// A run of digits at `*pos` as C's `%u` reads it (too large wraps to
-/// the low 32 bits of `ULONG_MAX`), moving past it. `None` when there
-/// is no digit.
-fn number(s: &[u8], pos: &mut usize) -> Option<u32> {
+/// A field of a cell at `*pos` as 3.8 reads it (`sscanf` with `%5u` or
+/// `%5d`, then a walk over the digits), moving past it. `None` when
+/// there is no digit, or more than five where something follows the
+/// field (the conversion stops after five and the next byte is not the
+/// separator). The `last` field may have more digits: its value is the
+/// first five and the walk skips the rest.
+fn field(s: &[u8], pos: &mut usize, last: bool) -> Option<u32> {
     let start = *pos;
-    let mut value: u64 = 0;
-    while let Some(&b) = s.get(*pos)
-        && b.is_ascii_digit()
-    {
-        value = value.saturating_mul(10).saturating_add(u64::from(b - b'0'));
+    while s.get(*pos).is_some_and(u8::is_ascii_digit) {
         *pos += 1;
     }
-    (*pos != start).then_some(value as u32)
+    let digits = &s[start..*pos];
+    if digits.is_empty() || (digits.len() > 5 && !last) {
+        return None;
+    }
+    Some(digits.iter().take(5).fold(0, |n, &b| n * 10 + u32::from(b - b'0')))
 }
 
 impl Layout {
-    /// The layout under `root` as a string (`layout_dump`), `None` when it
-    /// does not fit C's buffer.
-    pub fn dump(&self, root: LayoutCellId) -> Option<String> {
+    /// The layout under `root` as an old style string (`layout_dump`).
+    pub fn dump(&self, root: LayoutCellId) -> String {
         let mut out = String::new();
         self.append(root, &mut out);
-        if out.len() >= DUMP_MAX {
-            return None;
-        }
-        Some(format!("{:04x},{out}", layout_checksum(out.as_bytes())))
+        format!("{:04x},{out}", layout_checksum(out.as_bytes()))
     }
 
     /// Appends cell `id` and its children to `out` (`layout_append`).
@@ -178,7 +178,7 @@ impl Layout {
         // A header of four hex digits and a comma, then a layout with that
         // checksum.
         let mut start = 0;
-        while layout.get(start).is_some_and(u8::is_ascii_whitespace) {
+        while layout.get(start).copied().is_some_and(is_space) {
             start += 1;
         }
         let layout = &layout[start..];
@@ -192,7 +192,7 @@ impl Layout {
 
         // Build the layout.
         let mut pos = 0;
-        let Some(lc) = self.construct(None, layout, &mut pos) else {
+        let Some(lc) = self.construct(None, layout, &mut pos, 0) else {
             return Err("invalid layout".to_string());
         };
         let mut root = Some(lc);
@@ -308,28 +308,43 @@ impl Layout {
     }
 
     /// Builds the cell at `*pos` of `layout` and its children, under
-    /// `parent`, moving past it (`layout_construct`). `None`, with nothing
-    /// built, when it is not a cell.
-    fn construct(&mut self, parent: Option<LayoutCellId>, layout: &[u8], pos: &mut usize) -> Option<LayoutCellId> {
+    /// `parent`, moving past it (`layout_construct_v1`). `None`, with
+    /// nothing built, when it is not a cell: a field that is not as
+    /// [`field`] reads it, a size outside 1 to 10000, an offset above
+    /// 10000, or cells more than [`MAX_DEPTH`] deep.
+    fn construct(
+        &mut self,
+        parent: Option<LayoutCellId>,
+        layout: &[u8],
+        pos: &mut usize,
+        depth: u32,
+    ) -> Option<LayoutCellId> {
         let at = |pos: usize| layout.get(pos).copied().unwrap_or(b'\0');
+        if depth > MAX_DEPTH {
+            return None;
+        }
 
         // WxH,X,Y: the size and offset, digits only.
-        let sx = number(layout, pos)?;
+        let sx = field(layout, pos, false)?;
         if at(*pos) != b'x' {
             return None;
         }
         *pos += 1;
-        let sy = number(layout, pos)?;
+        let sy = field(layout, pos, false)?;
         if at(*pos) != b',' {
             return None;
         }
         *pos += 1;
-        let xoff = number(layout, pos)?;
+        let xoff = field(layout, pos, false)?;
         if at(*pos) != b',' {
             return None;
         }
         *pos += 1;
-        let yoff = number(layout, pos)?;
+        let yoff = field(layout, pos, true)?;
+        let size = PANE_MINIMUM..=PANE_MAXIMUM;
+        if !size.contains(&sx) || !size.contains(&sy) || xoff > WINDOW_MAXIMUM || yoff > WINDOW_MAXIMUM {
+            return None;
+        }
 
         // Then the pane, which is skipped: a comma and digits, unless
         // they are the size of the next cell.
@@ -360,7 +375,7 @@ impl Layout {
 
         loop {
             *pos += 1;
-            let Some(child) = self.construct(Some(lc), layout, pos) else {
+            let Some(child) = self.construct(Some(lc), layout, pos, depth + 1) else {
                 self.free_cell(lc);
                 return None;
             };
@@ -382,7 +397,7 @@ impl Layout {
 
 #[cfg(test)]
 mod tests {
-    use super::{header, layout_checksum};
+    use super::{field, header, layout_checksum};
 
     #[test]
     fn checksum_is_3_8s() {
@@ -394,6 +409,21 @@ mod tests {
     #[test]
     fn checksum_wraps_as_an_unsigned_short() {
         assert_eq!(layout_checksum(&[0xff; 64]), 0xfbfb);
+    }
+
+    #[test]
+    fn a_field_is_five_digits_unless_it_is_the_last() {
+        let read = |s: &[u8], last| {
+            let mut pos = 0;
+            field(s, &mut pos, last).map(|n| (n, pos))
+        };
+        assert_eq!(read(b"80x", false), Some((80, 2)));
+        assert_eq!(read(b"00080x", false), Some((80, 5)));
+        assert_eq!(read(b"000080x", false), None);
+        assert_eq!(read(b"000080,", true), Some((8, 6)));
+        assert_eq!(read(b"99999", true), Some((99999, 5)));
+        assert_eq!(read(b"x", false), None);
+        assert_eq!(read(b"", true), None);
     }
 
     #[test]

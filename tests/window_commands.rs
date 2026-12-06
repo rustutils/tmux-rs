@@ -623,6 +623,54 @@ fn select_layout_spread_out_like_3_8() {
     ]));
 }
 
+/// `body` with the checksum in front, as a layout string.
+fn with_checksum(body: &str) -> String {
+    let csum = body
+        .bytes()
+        .fold(0u16, |c, b| c.rotate_right(1).wrapping_add(u16::from(b)));
+    format!("{csum:04x},{body}")
+}
+
+/// The limits on the fields of an old style layout string: five digits
+/// (more for the last), sizes from 1 to 10000, offsets up to 10000,
+/// 1000 cells deep, and the white space before it.
+#[test]
+fn select_layout_string_limits_like_3_8() {
+    let deep = |n: usize| format!("{}80x24,0,0,0{}", "80x24,0,0[".repeat(n), "]".repeat(n));
+    let layouts = [
+        with_checksum("000080x24,0,0{40x24,0,0,0,39x24,41,0,1}"),
+        with_checksum("80x00024,0,0{40x24,0,0,0,39x24,41,0,1}"),
+        with_checksum("80x24,0,0{40x24,0,0,0,39x24,0000041,0,1}"),
+        with_checksum("80x24,0,0{40x24,0,0,0,39x24,41,0000000,1}"),
+        with_checksum("80x24,0,0{40x24,0,0,0,39x24,41,000000000,1}"),
+        with_checksum("80x10001,0,0{40x24,0,0,0,39x24,41,0,1}"),
+        with_checksum("80x24,0,0{40x24,0,0,0,39x0,41,0,1}"),
+        with_checksum("80x24,0,0{40x24,0,0,0,39x24,10001,0,1}"),
+        with_checksum("80x24,0,0{40x24,0,0,0,39x24,10000,0,1}"),
+        with_checksum("80x24,0,10001{40x24,0,0,0,39x24,41,0,1}"),
+        format!(
+            "\x0b{}",
+            with_checksum("80x24,0,0{40x24,0,0,0,39x24,41,0,1}")
+        ),
+        format!(
+            "\x0c {}",
+            with_checksum("80x24,0,0{40x24,0,0,0,39x24,41,0,1}")
+        ),
+        with_checksum(&deep(1000)),
+        with_checksum(&deep(1001)),
+    ];
+    let mut steps: Vec<Vec<&str>> = vec![vec!["killp", "-a", "-t", ":0.0"]];
+    for layout in &layouts {
+        steps.push(vec!["selectl", layout]);
+    }
+    steps.push(vec!["splitw", "-d", "-h"]);
+    for layout in &layouts {
+        steps.push(vec!["selectl", layout]);
+    }
+    let steps: Vec<&[&str]> = steps.iter().map(Vec::as_slice).collect();
+    like_3_8(&steps);
+}
+
 #[test]
 fn select_layout_strings_like_3_8() {
     like_3_8(&[

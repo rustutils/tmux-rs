@@ -269,7 +269,7 @@ fn a_dump_parses_back_to_the_same_layout() {
     let mut l = one(80, 24);
     split(&mut l, 0, 1, LR, -1, false).unwrap();
     split(&mut l, 1, 2, TB, 5, false).unwrap();
-    let dump = l.dump(l.root().unwrap()).unwrap();
+    let dump = l.dump(l.root().unwrap());
     assert_eq!(dump, "78ba,80x24,0,0{40x24,0,0,0,39x24,41,0[39x18,41,0,1,39x5,41,19,2]}");
 
     let mut m = one(80, 24);
@@ -285,7 +285,7 @@ fn a_dump_parses_back_to_the_same_layout() {
             LayoutEvent::Changed,
         ]
     );
-    assert_eq!(m.dump(m.root().unwrap()).unwrap(), dump);
+    assert_eq!(m.dump(m.root().unwrap()), dump);
     m.check().unwrap();
 }
 
@@ -405,7 +405,7 @@ fn random_operations_keep_the_layout_whole() {
             let pane = panes[rng.below(panes.len() as u64) as usize];
             let type_ = if rng.below(2) == 0 { LR } else { TB };
             let what = rng.below(10);
-            let before = l.root().and_then(|root| l.dump(root));
+            let before = l.root().map(|root| l.dump(root));
             let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match what {
                 0 | 1 => {
                     let size = if rng.below(2) == 0 { -1 } else { rng.below(40) as i32 };
@@ -448,7 +448,7 @@ fn random_operations_keep_the_layout_whole() {
                     let _ = l.spread_out(pane, status);
                 }
                 9 => {
-                    let dump = l.dump(l.root().unwrap()).unwrap();
+                    let dump = l.dump(l.root().unwrap());
                     l.parse(dump.as_bytes(), &panes, status)
                         .unwrap_or_else(|e| panic!("seed {seed} step {step}: {dump}: {e}"));
                 }
@@ -463,7 +463,7 @@ fn random_operations_keep_the_layout_whole() {
                 assert!(l.pane_cell(q).is_some(), "{}: %{} has no cell", at(), q.0);
             }
             if let Err(e) = fills(&l, l.root().unwrap()) {
-                let dump = l.dump(l.root().unwrap()).unwrap();
+                let dump = l.dump(l.root().unwrap());
                 assert!(matches!(what, 6 | 8), "{}: {e}: {dump} in {sx}x{sy}", at());
                 break;
             }

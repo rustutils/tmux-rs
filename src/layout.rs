@@ -332,7 +332,7 @@ pub fn layout_search_by_border(w: &window, x: u32, y: u32) -> Option<LayoutCellI
 
 /// The layout under `root` of `w` as a string (`layout_dump`).
 pub fn layout_dump(w: &window, root: Option<LayoutCellId>) -> Option<String> {
-    w.layout.dump(root?)
+    Some(w.layout.dump(root?))
 }
 
 /// Makes `layout` the layout of `w` (`layout_parse`), with C's error.
