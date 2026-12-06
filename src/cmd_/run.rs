@@ -53,7 +53,8 @@ use crate::sort::SortCriteria;
 use crate::paste::{buffer_limit, now, paste_notify};
 use crate::prompt::{CallbackResult, KeyResult};
 use crate::events::events_remove_sink;
-use crate::wait_channel::{WaitOutcome, Waiter, wait_channel_start, wait_event_start};
+use crate::events::Payload;
+use crate::wait_channel::{EventWaiter, WaitOutcome, Waiter, wait_channel_start, wait_event_start};
 use crate::window_copy::window_copy_add;
 use crate::*;
 
@@ -332,6 +333,7 @@ impl ItemHost {
                     format_defaults(ft, client, None, None, None);
                     ft
                 }
+                FormatScope::Plain => format_create(client, item, FORMAT_NONE, format_flags::FORMAT_NOJOBS),
                 FormatScope::PasteBuffer(pb) => {
                     let ft = format_create(client, item, FORMAT_NONE, format_flags::empty());
                     format_defaults_paste_buffer(ft, pb.clone());
@@ -1549,6 +1551,34 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> cmd_retval {
                 cmd_retval::CMD_RETURN_WAIT
             }
         }
+    }
+}
+
+/// An event that wait-for -E waits for has fired: runs wait-for's
+/// [`event_fired`](super::cmd_wait_for::event_fired) in the waiting
+/// item's context, which prints the payload for -v and checks the -F
+/// filter. Returns whether the item may go on. A waiter whose item has
+/// gone (which cannot happen, see `waiter_item`) does not.
+///
+/// # Safety
+/// The waiter's item must be valid or gone.
+pub unsafe fn cmd_event_fired(waiter: &EventWaiter, payload: &Payload) -> bool {
+    unsafe {
+        let mut place = Place {
+            item: Some(waiter.item),
+            after: Some(waiter.item),
+            client: None,
+            waits: false,
+        };
+        if waiter_item(place.item).is_null() {
+            return false;
+        }
+        let filter = waiter.filter.as_deref();
+        let (go_on, failed) = cmd_with_ctx(&mut place, |ctx| {
+            super::cmd_wait_for::event_fired(ctx, filter, waiter.verbose, payload)
+        });
+        debug_assert!(failed.is_ok(), "printing and expanding cannot fail");
+        go_on
     }
 }
 

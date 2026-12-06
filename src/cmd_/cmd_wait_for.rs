@@ -29,7 +29,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
+use crate::events::Payload;
 use crate::hooks::hooks_valid_event_name;
 use crate::wait_channel::NotLocked;
 use crate::{ClientId, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
@@ -148,6 +149,30 @@ fn cmd_wait_for_event(ctx: &mut CmdCtx<'_>, name: &str) -> CmdResult {
     })
 }
 
+/// An event this command waits for has fired (3.8's
+/// `cmd_wait_for_event_cb`): prints the payload with -v (`verbose`),
+/// then says whether the command goes on, which it does unless the -F
+/// `filter`, expanded with the payload's formats and without jobs, is
+/// false. Runs in the waiting command's context.
+pub fn event_fired(ctx: &mut CmdCtx<'_>, filter: Option<&[u8]>, verbose: bool, payload: &Payload) -> bool {
+    if verbose {
+        for line in payload.lines() {
+            ctx.print(line.into_bytes());
+        }
+    }
+    let Some(filter) = filter else {
+        return true;
+    };
+    let formats = payload.formats("");
+    let values: Vec<(&str, FormatValue)> = formats
+        .iter()
+        .map(|(name, value)| (name.as_str(), FormatValue::Bytes(value.clone().into_bytes())))
+        .collect();
+    ctx.host()
+        .expand(&FormatScope::Plain, &values, Some(filter), b"")
+        .is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,6 +261,34 @@ mod tests {
         let (result, effects) = run(&[('U', None)], "d", parts());
         assert!(matches!(result, Ok(CmdFlow::Done)));
         assert_eq!(continued(&effects), [item(8)]);
+    }
+
+    /// A fired event: -v prints the payload's visible items, and the
+    /// filter (expanded without jobs, with the payload's formats) decides
+    /// whether the command goes on.
+    #[test]
+    fn an_event_fired() {
+        let mut payload = Payload::new();
+        payload.set_string("x", "1");
+        payload.set_uint("n", 2);
+        let fire = |filter: Option<&[u8]>, verbose: bool| {
+            let a = args(&[], &[]);
+            let mut ctx = ctx_with(&a, with_client(), host());
+            let go_on = event_fired(&mut ctx, filter, verbose, &payload);
+            (go_on, printed(&ctx.take_effects()))
+        };
+        assert_eq!(fire(None, false), (true, vec![]));
+        assert_eq!(fire(None, true), (true, payload.lines()));
+        assert_eq!(fire(Some(b"0"), true), (false, payload.lines()));
+        assert_eq!(fire(Some(b""), false), (false, vec![]));
+        assert_eq!(fire(Some(b"#{x}"), false), (true, vec![]));
+
+        // The filter sees the payload's formats, in a tree of its own.
+        let a = args(&[], &[]);
+        let mut ctx = ctx_with(&a, with_client(), TestHost::default());
+        let values = [("x", FormatValue::Bytes(b"1".to_vec()))];
+        let seen = ctx.host().expand(&FormatScope::Plain, &values, None, b"t");
+        assert_eq!(seen.as_deref(), Some(&b"t plain x=1"[..]));
     }
 
     #[test]

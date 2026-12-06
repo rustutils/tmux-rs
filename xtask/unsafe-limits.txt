@@ -36,7 +36,7 @@
 60 src/cmd_/cmd_find.rs
 79 src/cmd_/cmd_queue.rs
 63 src/cmd_/mod.rs
-106 src/cmd_/run.rs
+108 src/cmd_/run.rs
 128 src/cmd_parse.rs
 4 src/colour.rs
 72 src/control.rs

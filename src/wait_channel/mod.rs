@@ -22,6 +22,7 @@ mod store;
 pub use self::store::{EventWaiter, EventWaiters, NotLocked, WaitChannels, WaitOutcome, Waiter};
 
 use crate::events::{Payload, Sink, events_add_sink, events_remove_sink};
+use crate::cmd_::run::cmd_event_fired;
 use crate::global::{with_event_waiters, with_wait_channels};
 use crate::*;
 
@@ -57,9 +58,10 @@ pub fn wait_event_done(waiter: &EventWaiter) {
     events_remove_sink(waiter.sink);
 }
 
-/// The wait-for sink: an event a command waits for has fired. Prints the
-/// payload for -v, and lets the command run on unless the -F filter is
-/// false.
+/// The wait-for sink: an event a command waits for has fired. wait-for
+/// prints the payload for -v and checks the -F filter in the waiting
+/// command's context (`cmd_event_fired`), and the command runs on unless
+/// the filter is false.
 ///
 /// # Safety
 /// The waiting command must be valid, and the payload's entities valid or
@@ -69,30 +71,8 @@ pub unsafe fn wait_event_fired(id: u32, payload: &Payload) {
         let Some(waiter) = with_event_waiters(|list| list.get(id).cloned()) else {
             return;
         };
-        let item = waiter_item(Some(waiter.item));
-        if item.is_null() {
+        if !cmd_event_fired(&waiter, payload) {
             return;
-        }
-
-        if waiter.verbose {
-            for line in payload.lines() {
-                cmdq_print!(item, "{}", line);
-            }
-        }
-
-        if let Some(filter) = waiter.filter {
-            let ft = format_create(cmdq_get_client(item), item, FORMAT_NONE, format_flags::FORMAT_NOJOBS);
-            for (key, value) in payload.formats("") {
-                format_add!(ft, &key, "{}", value);
-            }
-            let filter = CString::new(filter).unwrap_or_default();
-            let expanded = format_expand(ft, filter.as_ptr().cast());
-            let flag = format_true(expanded);
-            free_(expanded);
-            format_free(ft);
-            if !flag {
-                return;
-            }
         }
 
         for waiter in with_event_waiters(|list| list.take(|w| w.id == id)) {

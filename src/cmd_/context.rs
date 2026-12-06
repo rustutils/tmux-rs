@@ -455,6 +455,9 @@ pub enum FormatScope {
     Target,
     /// A paste buffer: the buffer_* values, nothing else.
     PasteBuffer(PasteBuffer),
+    /// The command's client and item, nothing else, and no #() jobs run
+    /// (wait-for -E's filter: `format_create` with `FORMAT_NOJOBS`).
+    Plain,
 }
 
 /// The entities a format's values come from. A winlink needs its
@@ -1575,6 +1578,7 @@ pub(crate) mod testing {
             ),
             FormatScope::Target => " target".to_string(),
             FormatScope::PasteBuffer(pb) => format!(" buffer {}", pb.name()),
+            FormatScope::Plain => " plain".to_string(),
         };
         for (name, value) in values {
             match value {
