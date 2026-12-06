@@ -57,6 +57,18 @@ pub unsafe fn session_op_apply(item: *mut cmdq_item, op: SessionOp) -> Result<()
             SessionOp::Switch(op) => switch_client(item, op)?,
             SessionOp::Attach(op) => attach_client(item, op)?,
             SessionOp::New(op) => new_session(item, op)?,
+            SessionOp::KillGroup(session) => {
+                if let Some(s) = session_from_id(session).filter(|&s| session_alive(s)) {
+                    let sessions = match session_group_contains(s) {
+                        Some(group) => session_group_sessions(&group),
+                        None => vec![s],
+                    };
+                    for s in sessions {
+                        server_destroy_session(s);
+                        session_destroy(s, 1, c!("cmd_kill_session_exec"));
+                    }
+                }
+            }
             SessionOp::ClearAlerts(session) => {
                 if let Some(s) = session_from_id(session).filter(|&s| session_alive(s)) {
                     for wl in (*s).windows() {

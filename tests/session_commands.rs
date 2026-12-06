@@ -424,6 +424,30 @@ fn kill_session_in_a_group_like_3_8() {
 }
 
 #[test]
+fn kill_session_group_like_3_8() {
+    like_3_8(&[
+        Run(&["neww", "-d", "-n", "one"]),
+        Run(&["new", "-d", "-s", "g1", "-t", "main"]),
+        Run(&["new", "-d", "-s", "g2", "-t", "main"]),
+        Run(&["new", "-d", "-s", "alone"]),
+        Run(&["new", "-d", "-s", "other"]),
+        Run(&["kill-session", "-g", "-t", "alone"]),
+        Run(&["kill-session", "-g", "-C", "-t", "g1"]),
+        Run(&["kill-session", "-g", "-t", "g1"]),
+        Run(&["list-sessions", "-F", "#{session_name}"]),
+    ]);
+}
+
+#[test]
+fn kill_session_group_with_a_like_3_8() {
+    like_3_8(&[
+        Run(&["new", "-d", "-s", "g1", "-t", "main"]),
+        Run(&["new", "-d", "-s", "other"]),
+        Run(&["kill-session", "-a", "-g", "-t", "g1"]),
+    ]);
+}
+
+#[test]
 fn kill_session_clears_alerts_like_3_8() {
     like_3_8(&[
         Run(&[

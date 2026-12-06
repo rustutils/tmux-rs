@@ -24,8 +24,8 @@ pub static CMD_KILL_SESSION_ENTRY: cmd_entry = cmd_entry {
     name: "kill-session",
     alias: None,
 
-    args: args_parse::new("aCt:", 0, 0, None),
-    usage: "[-aC] [-t target-session]",
+    args: args_parse::new("aCgt:", 0, 0, None),
+    usage: "[-aCg] [-t target-session]",
 
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_SESSION, cmd_find_flags::empty()),
     source: cmd_entry_flag::zeroed(),
@@ -35,8 +35,9 @@ pub static CMD_KILL_SESSION_ENTRY: cmd_entry = cmd_entry {
 };
 
 /// kill-session: with -C clears the alerts of the target session's
-/// windows, with -a kills every other session, otherwise kills the
-/// target session.
+/// windows, with -a kills every other session, with -g every session of
+/// the target's group (3.8), otherwise or without a group the target
+/// session.
 fn cmd_kill_session_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     // A session target without CANFAIL: the queue found one.
     let Some(session) = ctx.target_session().map(|s| s.id) else {
@@ -48,6 +49,8 @@ fn cmd_kill_session_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         SessionOp::ClearAlerts(session)
     } else if args.has('a') {
         SessionOp::KillOthers { keep: session }
+    } else if args.has('g') {
+        SessionOp::KillGroup(session)
     } else {
         SessionOp::Kill(session)
     };
@@ -87,6 +90,12 @@ mod tests {
     #[test]
     fn kills_the_others_with_a() {
         assert_eq!(run(&[('a', None)]), vec![SessionOp::KillOthers { keep: SessionId(3) }]);
+    }
+
+    #[test]
+    fn kills_the_group_with_g_after_a() {
+        assert_eq!(run(&[('g', None)]), vec![SessionOp::KillGroup(SessionId(3))]);
+        assert_eq!(run(&[('g', None), ('a', None)]), vec![SessionOp::KillOthers { keep: SessionId(3) }]);
     }
 
     #[test]

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Compatibility with tmux 3.8
+
+- `kill-session -g` (tmux 3.8): every session of the target's group is
+  killed.
+
 ### Fixes
 
 - `attach-session -t` with a session name that does not exist says "can't

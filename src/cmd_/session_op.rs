@@ -146,6 +146,9 @@ pub enum SessionOp {
     Kill(SessionId),
     /// Kill every session but `keep` (kill-session -a), in name order.
     KillOthers { keep: SessionId },
+    /// Kill every session of the session's group in the group's order,
+    /// or the session alone when it has none (kill-session -g).
+    KillGroup(SessionId),
     /// Clear the alerts of the session's windows and winlinks
     /// (kill-session -C).
     ClearAlerts(SessionId),
