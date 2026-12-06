@@ -54,6 +54,7 @@ cfg_pub_mods! {
     mod arguments;
     mod bitstr;
     mod cfg_;
+    mod capture;
     mod clean_name;
     mod client_;
     mod cmd_;
@@ -161,7 +162,7 @@ use std::{
     cell::RefCell,
     cmp,
     collections::LinkedList,
-    ffi::{CStr, CString, c_int, c_long, c_longlong, c_uchar, c_uint, c_ulonglong, c_void},
+    ffi::{CStr, CString, c_int, c_long, c_uchar, c_uint, c_ulonglong, c_void},
     mem::{MaybeUninit, size_of, zeroed},
     path::PathBuf,
     ptr::{NonNull, null, null_mut},

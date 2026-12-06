@@ -641,6 +641,33 @@ impl CmdHost for ItemHost {
         }
     }
 
+    fn capture(&mut self, pane: PaneId, request: &crate::capture::CaptureRequest) -> Option<Vec<u8>> {
+        // SAFETY: the registry holds valid panes while a command runs.
+        // The grid and the hyperlinks of the pane's screen are separate
+        // allocations, and nothing else runs while they are borrowed.
+        unsafe {
+            let wp = pane_from_id(pane)?;
+            let sx = screen_size_x(&raw mut (*wp).term.base);
+            let links = (*(*wp).screen).hyperlinks.map(|p| &*p as &dyn HyperlinkLookup);
+            let grid: &mut Grid = if request.alternate {
+                (*wp).term.base.saved_grid.as_deref_mut()?
+            } else {
+                &mut (*wp).term.base.grid
+            };
+            Some(crate::capture::capture(grid, sx, request, links))
+        }
+    }
+
+    fn pending_input(&mut self, pane: PaneId) -> Vec<u8> {
+        // SAFETY: the registry holds valid panes while a command runs.
+        unsafe { pane_from_id(pane).map(|wp| input_pending(wp)).unwrap_or_default() }
+    }
+
+    fn can_print(&mut self, client: ClientId) -> bool {
+        // SAFETY: the registry holds valid clients while a command runs.
+        unsafe { client_from_id(client).is_some_and(|c| file_can_print(c)) }
+    }
+
     fn find_target(&mut self, target: Option<&[u8]>, kind: cmd_find_type, flags: cmd_find_flags) -> Option<FoundTarget> {
         if self.item.is_null() {
             return None;
@@ -1224,6 +1251,16 @@ unsafe fn cmd_apply_effects(
                     }
                 }
                 CmdEffect::Mode(op) => crate::mode_ops::mode_op_apply(item, op),
+                CmdEffect::ClientOutput { client, data } => {
+                    if let Some(c) = client_from_id(client) {
+                        if (*c).flags.intersects(client_flag::CONTROL) {
+                            control_write!(c, "{}", String::from_utf8_lossy(&data));
+                        } else {
+                            file_print_buffer(c, data.as_ptr().cast_mut().cast(), data.len());
+                            file_print!(c, "\n");
+                        }
+                    }
+                }
                 CmdEffect::Session(op) => {
                     if let Err(error) = crate::session_ops::session_op_apply(item, op) {
                         debug_assert!(failed.is_ok(), "two effects failed");

@@ -1,0 +1,200 @@
+// Copyright (c) 2009 Jonathan Alvarado <radobobo@users.u8forge.net>
+//
+// Permission to use, copy, modify, and distribute this software for any
+// purpose with or without fee is hereby granted, provided that the above
+// copyright notice and this permission notice appear in all copies.
+//
+// THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+// WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+// MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+// ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+// WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
+// IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
+// OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+//! What capture-pane takes from a pane (run 50, F8 part 8): the lines
+//! between -S and -E of a grid as text, and the input the pane has not
+//! parsed yet. The command decides the request, the host lends the
+//! pane's grid to [`capture`].
+
+#![forbid(unsafe_code)]
+
+use std::fmt::Write as _;
+
+use tmux_grid::{Grid, GridCell, GridLineFlag, GridStringFlags, HyperlinkLookup};
+
+/// One end of the lines to capture, as -S or -E gives it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bound {
+    /// Not given, or not a number: the top of the visible part for -S,
+    /// its bottom for -E.
+    Default,
+    /// "-": the start of the history for -S, the bottom for -E.
+    Edge,
+    /// A line, 0 the first visible one and negative ones in the
+    /// history.
+    Line(i64),
+}
+
+/// What capture-pane asks for from the pane's lines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CaptureRequest {
+    pub start: Bound,
+    pub end: Bound,
+    /// -a: the screen saved while the alternate screen is on.
+    pub alternate: bool,
+    /// -J: wrapped lines joined, trailing spaces kept.
+    pub join: bool,
+    /// -e: styles as escape sequences.
+    pub sequences: bool,
+    /// -C: nonprintable characters escaped as octal.
+    pub escape: bool,
+    /// -N: trailing spaces kept.
+    pub trailing_spaces: bool,
+    /// -T: empty cells at the end of a line left out.
+    pub used_only: bool,
+}
+
+/// The first and last absolute line (history included) that `start`
+/// and `end` stand for in a grid of `hsize` history lines and `sy`
+/// visible ones, in order.
+pub fn line_range(hsize: u32, sy: u32, start: Bound, end: Bound) -> (u32, u32) {
+    let last = hsize + sy - 1;
+    let line = |n: i64| {
+        if n < 0 && n.unsigned_abs() > u64::from(hsize) {
+            0
+        } else {
+            // n is at least -hsize here, and C's unsigned sum wraps.
+            hsize.wrapping_add_signed(n as i32)
+        }
+    };
+    let top = match start {
+        Bound::Default => hsize,
+        Bound::Edge => 0,
+        Bound::Line(n) => line(n).min(last),
+    };
+    let bottom = match end {
+        Bound::Default | Bound::Edge => last,
+        Bound::Line(n) => line(n).min(last),
+    };
+    if bottom < top { (bottom, top) } else { (top, bottom) }
+}
+
+/// The text of the lines of `grid` that `request` asks for, `sx`
+/// columns wide, each line ending in a newline unless -J joins it to
+/// the next. Hyperlinks come from `links` with -e.
+pub fn capture(grid: &mut Grid, sx: u32, request: &CaptureRequest, links: Option<&dyn HyperlinkLookup>) -> Vec<u8> {
+    let (top, bottom) = line_range(grid.hsize, grid.sy, request.start, request.end);
+    let mut flags = GridStringFlags::empty();
+    if request.sequences {
+        flags |= GridStringFlags::GRID_STRING_WITH_SEQUENCES;
+    }
+    if request.escape {
+        flags |= GridStringFlags::GRID_STRING_ESCAPE_SEQUENCES;
+    }
+    if !request.join && !request.used_only {
+        flags |= GridStringFlags::GRID_STRING_EMPTY_CELLS;
+    }
+    if !request.join && !request.trailing_spaces {
+        flags |= GridStringFlags::GRID_STRING_TRIM_SPACES;
+    }
+    let mut buf = Vec::new();
+    let mut last: Option<GridCell> = None;
+    for i in top..=bottom {
+        buf.extend_from_slice(&grid.string_cells(0, i, sx, &mut last, flags, links));
+        let wrapped = grid
+            .peek_line(i)
+            .is_some_and(|gl| gl.flags.intersects(GridLineFlag::WRAPPED));
+        if !request.join || !wrapped {
+            buf.push(b'\n');
+        }
+    }
+    buf
+}
+
+/// The pane's input not parsed yet (-P), with -C every byte below a
+/// space and every backslash as three octal digits after a backslash.
+pub fn escape_pending(pending: &[u8], escape: bool) -> Vec<u8> {
+    if !escape {
+        return pending.to_vec();
+    }
+    let mut out = String::new();
+    let mut buf = Vec::new();
+    for &b in pending {
+        if b >= b' ' && b != b'\\' {
+            buf.push(b);
+        } else {
+            out.clear();
+            _ = write!(out, "\\{b:03o}");
+            buf.extend_from_slice(out.as_bytes());
+        }
+    }
+    buf
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tmux_grid::GRID_DEFAULT_CELL;
+
+    #[test]
+    fn ranges_as_capture_pane_takes_them() {
+        // 36 lines of history, 24 visible: lines 0 to 59.
+        let r = |s, e| line_range(36, 24, s, e);
+        assert_eq!(r(Bound::Default, Bound::Default), (36, 59));
+        assert_eq!(r(Bound::Edge, Bound::Edge), (0, 59));
+        assert_eq!(r(Bound::Line(0), Bound::Line(3)), (36, 39));
+        assert_eq!(r(Bound::Line(-5), Bound::Line(-1)), (31, 35));
+        assert_eq!(r(Bound::Line(-36), Bound::Default), (0, 59));
+        assert_eq!(r(Bound::Line(-1000), Bound::Line(1000)), (0, 59));
+        // In the wrong order they swap.
+        assert_eq!(r(Bound::Line(10), Bound::Line(5)), (41, 46));
+        assert_eq!(r(Bound::Line(20), Bound::Edge), (56, 59));
+    }
+
+    fn grid(lines: &[&str]) -> Grid {
+        let mut g = Grid::new(10, lines.len() as u32, 0);
+        for (y, line) in lines.iter().enumerate() {
+            g.set_cells(0, y as u32, &GRID_DEFAULT_CELL, line.as_bytes());
+        }
+        g
+    }
+
+    fn request() -> CaptureRequest {
+        CaptureRequest {
+            start: Bound::Default,
+            end: Bound::Default,
+            alternate: false,
+            join: false,
+            sequences: false,
+            escape: false,
+            trailing_spaces: false,
+            used_only: false,
+        }
+    }
+
+    #[test]
+    fn captures_lines_without_trailing_spaces() {
+        let mut g = grid(&["one  ", "two"]);
+        assert_eq!(capture(&mut g, 10, &request(), None), b"one\ntwo\n");
+        let mut keep = request();
+        keep.trailing_spaces = true;
+        keep.end = Bound::Line(0);
+        assert_eq!(capture(&mut g, 10, &keep, None), b"one       \n");
+    }
+
+    #[test]
+    fn joins_wrapped_lines() {
+        let mut g = grid(&["0123456789", "ab"]);
+        g.get_line(0).flags |= GridLineFlag::WRAPPED;
+        let mut join = request();
+        join.join = true;
+        assert_eq!(capture(&mut g, 10, &join, None), b"0123456789ab\n");
+        assert_eq!(capture(&mut g, 10, &request(), None), b"0123456789\nab\n");
+    }
+
+    #[test]
+    fn pending_input_escaped() {
+        assert_eq!(escape_pending(b"a\x1b[\\", false), b"a\x1b[\\");
+        assert_eq!(escape_pending(b"a\x1b[\\", true), b"a\\033[\\134");
+    }
+}

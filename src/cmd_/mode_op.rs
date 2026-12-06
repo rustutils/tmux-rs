@@ -64,6 +64,9 @@ pub enum ModeOp {
     Enter { pane: PaneId, mode: Mode },
     /// copy-mode.
     Copy(CopyMode),
+    /// Clear the pane's history, after leaving its modes, and with
+    /// -H its hyperlinks (clear-history).
+    ClearHistory { pane: PaneId, hyperlinks: bool },
     /// find-window: the tree mode with `filter` and, when `zoom`, -Z,
     /// in place of the command's arguments.
     FindWindow { pane: PaneId, zoom: bool, filter: Vec<u8> },

@@ -12,8 +12,8 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! Carries out what the mode commands decided (run 50, F8 part 8): the
-//! C-shaped steps of copy-mode, clock-mode, find-window and the choose
-//! commands,
+//! C-shaped steps of copy-mode, clock-mode, find-window, the choose
+//! commands and clear-history,
 //! moved here from the command files as they were, in C's order.
 
 use crate::cmd_::mode_op::{CopyMode, Mode, ModeOp};
@@ -49,6 +49,14 @@ pub unsafe fn mode_op_apply(item: *mut cmdq_item, op: ModeOp) {
                 window_pane_set_mode(wp, null_mut(), mode, target, args);
             }
             ModeOp::Copy(copy) => copy_mode(item, copy),
+            ModeOp::ClearHistory { pane, hyperlinks } => {
+                let Some(wp) = pane_from_id(pane) else { return };
+                window_pane_reset_mode_all(wp);
+                (*wp).term.base.grid.clear_history();
+                if hyperlinks {
+                    screen_reset_hyperlinks((*wp).screen);
+                }
+            }
             ModeOp::FindWindow { pane, zoom, filter } => {
                 let Some(wp) = pane_from_id(pane) else { return };
                 // The filter is made of the command's arguments, which

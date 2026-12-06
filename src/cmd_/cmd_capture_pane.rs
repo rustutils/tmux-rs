@@ -11,9 +11,20 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::io::Write;
+//! capture-pane and clear-history, converted to run in a [`CmdCtx`].
+//! The host lends the pane's grid to `src/capture.rs`. clear-history
+//! is carried out by `src/mode_ops.rs`.
 
-use crate::*;
+#![forbid(unsafe_code)]
+
+use std::rc::Rc;
+
+use tmux_compat::strtonum_;
+
+use crate::capture::{Bound, CaptureRequest, escape_pending};
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd_::mode_op::ModeOp;
+use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_CAPTURE_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "capture-pane",
@@ -26,7 +37,7 @@ pub static CMD_CAPTURE_PANE_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Old(cmd_capture_pane_exec),
+    exec: CmdExec::Ctx(cmd_capture_pane_exec),
 };
 
 pub static CMD_CLEAR_HISTORY_ENTRY: cmd_entry = cmd_entry {
@@ -37,235 +48,216 @@ pub static CMD_CLEAR_HISTORY_ENTRY: cmd_entry = cmd_entry {
     usage: "[-H] [-t target-pane]",
 
     source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag {
-        flag: b't' as _,
-        type_: cmd_find_type::CMD_FIND_PANE,
-        flags: cmd_find_flags::empty(),
-    },
+    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Old(cmd_capture_pane_exec),
+    exec: CmdExec::Ctx(cmd_clear_history_exec),
 };
 
-unsafe fn cmd_capture_pane_append(
-    mut buf: *mut u8,
-    len: *mut usize,
-    line: *const u8,
-    linelen: usize,
-) -> *mut u8 {
-    unsafe {
-        buf = xrealloc_(buf, *len + linelen + 1).as_ptr();
-        memcpy_(buf.add(*len), line, linelen);
-        *len += linelen;
-        buf
+/// capture-pane's errors, with C's messages.
+#[derive(Debug, thiserror::Error)]
+enum CaptureError {
+    #[error("no alternate screen")]
+    NoAlternate,
+    #[error("can't write to client")]
+    CantWrite,
+}
+
+/// The line -S or -E names: "-" is the edge, anything else is expanded
+/// as a format and read as a number, and the default when it is not
+/// one.
+fn bound(ctx: &mut CmdCtx<'_>, flag: char) -> Bound {
+    match ctx.args().get(flag) {
+        None => Bound::Default,
+        Some(b"-") => Bound::Edge,
+        Some(value) => {
+            let expanded = ctx.expand_target(value);
+            std::str::from_utf8(&expanded)
+                .ok()
+                .and_then(|s| strtonum_(s, i64::from(i32::MIN), i64::from(i16::MAX)).ok())
+                .map_or(Bound::Default, Bound::Line)
+        }
     }
 }
 
-unsafe fn cmd_capture_pane_pending(
-    args: *mut args,
-    wp: *const window_pane,
-    len: *mut usize,
-) -> *mut u8 {
-    let mut tmp: [u8; 5] = [0; 5];
-
-    unsafe {
-        let pending = input_pending(wp);
-        let line = pending.as_ptr();
-        let linelen = pending.len();
-
-        let mut buf = xstrdup(c!("")).as_ptr();
-        if args_has(args, 'C') {
-            for i in 0usize..linelen {
-                if *line.add(i) >= b' ' && *line.add(i) != b'\\' {
-                    tmp[0] = *line.add(i) as _;
-                    tmp[1] = b'\0' as _;
-                } else {
-                    _ = write!(tmp.as_mut_slice(), "\\{:03o}\0", *line.add(i));
-                }
-                buf =
-                    cmd_capture_pane_append(buf, len, &raw mut tmp as _, strlen(&raw mut tmp as _));
-            }
-        } else {
-            buf = cmd_capture_pane_append(buf, len, line, linelen);
-        }
-        buf
-    }
-}
-
-unsafe fn cmd_capture_pane_history(
-    args: *mut args,
-    item: *mut cmdq_item,
-    wp: *mut window_pane,
-    len: *mut usize,
-) -> *mut u8 {
-    unsafe {
-        let gd: *mut Grid;
-        let mut lastgc: Option<GridCell> = None;
-        let mut flags = GridStringFlags::empty();
-
-        let tmp: u32;
-        let mut bottom: u32;
-
-        let sx = screen_size_x(&raw mut (*wp).term.base);
-        if args_has(args, 'a') {
-            if let Some(ref mut sg) = (*wp).term.base.saved_grid {
-                gd = &raw mut **sg;
-            } else {
-                if !args_has(args, 'q') {
-                    cmdq_error!(item, "no alternate screen");
-                    return null_mut();
-                }
-                return xstrdup(c!("")).as_ptr();
-            }
-        } else {
-            gd = &raw mut *(*wp).term.base.grid;
-        }
-
-        let sflag: *const u8 = args_get(args, b'S');
-        let mut top;
-        if !sflag.is_null() && streq_(sflag, "-") {
-            top = 0;
-        } else {
-            match args_strtonum_and_expand(args, b'S', i32::MIN as i64, i16::MAX as i64, item) {
-                Err(_) => {
-                    top = (*gd).hsize;
-                }
-                Ok(n) => {
-                    if n < 0 && (-n) as u32 > (*gd).hsize {
-                        top = 0;
-                    } else {
-                        // n is at least -hsize here.
-                        top = (*gd).hsize.wrapping_add_signed(n as i32);
-                    }
-                }
-            }
-            if top > (*gd).hsize + (*gd).sy - 1 {
-                top = (*gd).hsize + (*gd).sy - 1;
-            }
-        }
-
-        let eflag: *const u8 = args_get(args, b'E');
-        if !eflag.is_null() && streq_(eflag, "-") {
-            bottom = (*gd).hsize + (*gd).sy - 1;
-        } else {
-            match args_strtonum_and_expand(args, b'E', i32::MIN as i64, i16::MAX as i64, item) {
-                Err(_) => {
-                    bottom = (*gd).hsize + (*gd).sy - 1;
-                }
-                Ok(n) => {
-                    if n < 0 && (-n) as u32 > (*gd).hsize {
-                        bottom = 0;
-                    } else {
-                        // n is at least -hsize here.
-                        bottom = (*gd).hsize.wrapping_add_signed(n as i32);
-                    }
-                }
-            }
-            if bottom > (*gd).hsize + (*gd).sy - 1 {
-                bottom = (*gd).hsize + (*gd).sy - 1;
-            }
-        }
-
-        if bottom < top {
-            tmp = bottom;
-            bottom = top;
-            top = tmp;
-        }
-
-        let join_lines = args_has(args, 'J');
-        if args_has(args, 'e') {
-            flags |= GridStringFlags::GRID_STRING_WITH_SEQUENCES;
-        }
-        if args_has(args, 'C') {
-            flags |= GridStringFlags::GRID_STRING_ESCAPE_SEQUENCES;
-        }
-        if !join_lines && !args_has(args, 'T') {
-            flags |= GridStringFlags::GRID_STRING_EMPTY_CELLS;
-        }
-        if !join_lines && !args_has(args, 'N') {
-            flags |= GridStringFlags::GRID_STRING_TRIM_SPACES;
-        }
-
-        let mut buf = null_mut();
-        // Pull the pane's hyperlink registry reference (if any) for OSC-8
-        // emission. `string_cells` takes an `&dyn HyperlinkLookup`, and our
-        // `hyperlinks` struct implements the trait in hyperlinks_.rs.
-        let hl_ref: Option<&dyn HyperlinkLookup> =
-            (*(*wp).screen).hyperlinks.map(|p| &*p as &dyn HyperlinkLookup);
-        for i in top..=bottom {
-            let line = (*gd).string_cells(0, i, sx, &mut lastgc, flags, hl_ref);
-            let linelen = line.len();
-
-            buf = cmd_capture_pane_append(buf, len, line.as_ptr(), linelen);
-
-            let wrapped = (*gd)
-                .peek_line(i)
-                .is_some_and(|gl| gl.flags.intersects(GridLineFlag::WRAPPED));
-            if !join_lines || !wrapped {
-                *buf.add(*len) = b'\n' as _;
-                (*len) += 1;
-            }
-        }
-        buf
-    }
-}
-
-unsafe fn cmd_capture_pane_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let c = cmdq_get_client(item);
-        let wp = (*cmdq_get_target(item)).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-
-        if std::ptr::eq(cmd_get_entry(self_), &CMD_CLEAR_HISTORY_ENTRY) {
-            window_pane_reset_mode_all(wp);
-            (*wp).term.base.grid.clear_history();
-            if args_has(args, 'H') {
-                screen_reset_hyperlinks((*wp).screen);
-            }
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-
-        let mut len = 0;
-        let buf = if args_has(args, 'P') {
-            cmd_capture_pane_pending(args, wp, &raw mut len)
-        } else {
-            cmd_capture_pane_history(args, item, wp, &raw mut len)
+/// capture-pane: the lines between -S and -E of the target (with -a of
+/// the screen the alternate screen saved), or with -P the input not
+/// parsed yet. -p writes them to the client, otherwise they go into a
+/// new buffer (-b names it).
+fn cmd_capture_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    // A pane target without CANFAIL: the queue found one.
+    let Some(pane) = ctx.target_pane().map(|p| p.id) else {
+        debug_assert!(false, "capture-pane without a target pane");
+        return Ok(CmdFlow::Done);
+    };
+    let args = ctx.args();
+    let mut data = if args.has('P') {
+        escape_pending(&ctx.host().pending_input(pane), args.has('C'))
+    } else {
+        let start = bound(ctx, 'S');
+        let end = bound(ctx, 'E');
+        let request = CaptureRequest {
+            start,
+            end,
+            alternate: args.has('a'),
+            join: args.has('J'),
+            sequences: args.has('e'),
+            escape: args.has('C'),
+            trailing_spaces: args.has('N'),
+            used_only: args.has('T'),
         };
-        if buf.is_null() {
-            return cmd_retval::CMD_RETURN_ERROR;
+        match ctx.host().capture(pane, &request) {
+            Some(data) => data,
+            None if args.has('q') => Vec::new(),
+            None => return Err(CaptureError::NoAlternate.into()),
         }
-
-        if args_has(args, 'p') {
-            if len > 0 && *buf.add(len - 1) == b'\n' {
-                len -= 1;
-            }
-            if (*c).flags.intersects(client_flag::CONTROL) {
-                control_write!(c, "{1:0$}", len, _s(buf));
-            } else {
-                if !file_can_print(c) {
-                    cmdq_error!(item, "can't write to client");
-                    free_(buf);
-                    return cmd_retval::CMD_RETURN_ERROR;
-                }
-                file_print_buffer(c, buf as _, len);
-                file_print!(c, "\n");
-            }
-            // Free in control mode too (upstream 94bafa5a).
-            free_(buf);
-        } else {
-            let mut bufname = None;
-            if args_has(args, 'b') {
-                bufname = cstr_to_bytes(args_get(args, b'b'));
-            }
-
-            let data = std::slice::from_raw_parts(buf, len).to_vec();
-            free_(buf);
-            if let Err(cause) = paste_set(data, bufname) {
-                cmdq_error!(item, "{}", cause);
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
+    };
+    if args.has('p') {
+        if data.last() == Some(&b'\n') {
+            data.pop();
         }
+        // C reads the client without a check, and a command without
+        // one (from the configuration) would crash there.
+        let Some(client) = ctx.client() else {
+            return Err(CaptureError::CantWrite.into());
+        };
+        if !client.control && !ctx.host().can_print(client.id) {
+            return Err(CaptureError::CantWrite.into());
+        }
+        ctx.client_output(client.id, data);
+    } else {
+        let name = args.get('b');
+        ctx.paste().set(name, Rc::from(data))?;
+    }
+    Ok(CmdFlow::Done)
+}
 
-        cmd_retval::CMD_RETURN_NORMAL
+/// clear-history: leaves the target's modes and drops its history, with
+/// -H also its hyperlinks.
+fn cmd_clear_history_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let Some(pane) = ctx.target_pane().map(|p| p.id) else {
+        debug_assert!(false, "clear-history without a target pane");
+        return Ok(CmdFlow::Done);
+    };
+    let hyperlinks = ctx.args().has('H');
+    ctx.mode_op(ModeOp::ClearHistory { pane, hyperlinks });
+    Ok(CmdFlow::Done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::PaneId;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, paste_events, parts};
+    use crate::cmd_::context::{ClientInfo, CmdEffect, PaneInfo};
+    use crate::cmd_::mode_op::testing::mode_ops;
+    use crate::{ClientId, PasteEvent};
+
+    fn pane() -> PaneInfo {
+        PaneInfo {
+            id: PaneId(1),
+            exited: false,
+            input_off: false,
+            bracket_paste: false,
+            mode: None,
+            piped: false,
+        }
+    }
+
+    struct Run {
+        result: Result<(), String>,
+        effects: Vec<CmdEffect>,
+        requests: Vec<(PaneId, CaptureRequest)>,
+    }
+
+    /// Runs capture-pane with `flags` on pane %1 for a client that is
+    /// `control` (none when None), with `captured` as the pane's text.
+    fn run(flags: &[(char, Option<&str>)], client: Option<bool>, captured: Option<&[u8]>) -> Run {
+        let a = args(flags, &[]);
+        let mut p = parts();
+        p.target_pane = Some(pane());
+        p.client = client.map(|control| ClientInfo {
+            id: ClientId(4),
+            attached: false,
+            control,
+            read_only: false,
+        });
+        let requests = Rc::default();
+        let host = TestHost {
+            plain: true,
+            capture_requests: Rc::clone(&requests),
+            captured: captured.map(<[u8]>::to_vec),
+            pending: b"a\x1bb".to_vec(),
+            can_print: true,
+            ..TestHost::default()
+        };
+        let mut c = ctx_with(&a, p, host);
+        let result = cmd_capture_pane_exec(&mut c).map(|_| ()).map_err(|e| e.to_string());
+        let effects = c.take_effects();
+        drop(c);
+        let requests = Rc::try_unwrap(requests).expect("one owner").into_inner();
+        Run { result, effects, requests }
+    }
+
+    #[test]
+    fn prints_the_lines_without_the_last_newline() {
+        let r = run(&[('p', None)], Some(false), Some(b"one\ntwo\n"));
+        assert_eq!(r.result, Ok(()));
+        assert!(matches!(&r.effects[..], [CmdEffect::ClientOutput { client: ClientId(4), data }] if data == b"one\ntwo"));
+    }
+
+    #[test]
+    fn asks_for_the_lines_given() {
+        let r = run(
+            &[('p', None), ('S', Some("-")), ('E', Some("-3")), ('J', None), ('e', None), ('a', None)],
+            Some(false),
+            Some(b""),
+        );
+        let (pane, request) = r.requests[0];
+        assert_eq!(pane, PaneId(1));
+        assert_eq!(request.start, Bound::Edge);
+        assert_eq!(request.end, Bound::Line(-3));
+        assert!(request.join && request.sequences && request.alternate);
+        assert!(!request.escape && !request.trailing_spaces && !request.used_only);
+        let r = run(&[('p', None), ('S', Some("x")), ('E', Some("40000"))], Some(false), Some(b""));
+        assert_eq!((r.requests[0].1.start, r.requests[0].1.end), (Bound::Default, Bound::Default));
+    }
+
+    #[test]
+    fn without_an_alternate_screen() {
+        let r = run(&[('p', None), ('a', None)], Some(false), None);
+        assert_eq!(r.result, Err("no alternate screen".to_string()));
+        let r = run(&[('p', None), ('a', None), ('q', None)], Some(false), None);
+        assert!(matches!(&r.effects[..], [CmdEffect::ClientOutput { data, .. }] if data.is_empty()));
+    }
+
+    #[test]
+    fn pending_input_escaped() {
+        let r = run(&[('p', None), ('P', None), ('C', None)], Some(true), None);
+        assert!(matches!(&r.effects[..], [CmdEffect::ClientOutput { data, .. }] if data == b"a\\033b"));
+    }
+
+    #[test]
+    fn without_a_client_it_cannot_print() {
+        let r = run(&[('p', None)], None, Some(b"x\n"));
+        assert_eq!(r.result, Err("can't write to client".to_string()));
+    }
+
+    #[test]
+    fn without_p_into_a_buffer() {
+        let r = run(&[('b', Some("named"))], None, Some(b"x\n"));
+        assert_eq!(r.result, Ok(()));
+        let events = paste_events(&r.effects);
+        assert!(matches!(&events[..], [PasteEvent::Changed(name)] if name == "named"), "{events:?}");
+    }
+
+    #[test]
+    fn clear_history_leaves_the_modes() {
+        let a = args(&[('H', None)], &[]);
+        let mut p = parts();
+        p.target_pane = Some(pane());
+        let mut c = ctx_with(&a, p, TestHost::default());
+        assert!(cmd_clear_history_exec(&mut c).is_ok());
+        assert_eq!(mode_ops(&mut c), vec![ModeOp::ClearHistory { pane: PaneId(1), hyperlinks: true }]);
     }
 }

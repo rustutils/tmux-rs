@@ -842,29 +842,6 @@ pub unsafe fn args_strtonum(
     }
 }
 
-/// Convert an argument value to a number, and expand formats.
-pub unsafe fn args_strtonum_and_expand(
-    args: *mut args,
-    flag: u8,
-    minval: c_longlong,
-    maxval: c_longlong,
-    item: *mut cmdq_item,
-) -> Result<c_longlong, String> {
-    unsafe {
-        let entry = args_find(args, flag);
-        if entry.is_null() {
-            return Err("missing".into());
-        }
-        let Some(args_value::String { string }) = (*entry).values.last() else {
-            return Err("missing".into());
-        };
-        let formatted = format_single_from_target(item, string.as_ptr().cast());
-        let tmp = strtonum(formatted, minval, maxval);
-        free_(formatted);
-        tmp.map_err(|errstr| errstr.to_string_lossy().into_owned())
-    }
-}
-
 /// Convert an argument to a number which may be a percentage.
 pub unsafe fn args_percentage(
     args: *mut args,

@@ -294,6 +294,10 @@ pub enum CmdEffect {
     /// Start or leave a pane's modes as a mode command decided
     /// (`src/mode_ops.rs`).
     Mode(super::mode_op::ModeOp),
+    /// Write `data` to the client as capture-pane -p does: a control
+    /// client gets it as one block, any other in its output followed by
+    /// a newline.
+    ClientOutput { client: ClientId, data: Vec<u8> },
 }
 
 /// The pipe pipe-pane starts: `sh -c` with the command, given the pane's
@@ -538,6 +542,18 @@ pub trait CmdHost {
     /// The session of the pane under the mouse event that ran the
     /// command, as `cmd_mouse_pane` finds it with the pane.
     fn mouse_session(&mut self) -> Option<SessionId>;
+
+    /// The lines of `pane` that `request` asks for, as text
+    /// (`crate::capture::capture`). None when it asks for the saved
+    /// screen and the alternate screen is not on.
+    fn capture(&mut self, pane: PaneId, request: &crate::capture::CaptureRequest) -> Option<Vec<u8>>;
+
+    /// The input `pane` has received and not parsed yet.
+    fn pending_input(&mut self, pane: PaneId) -> Vec<u8>;
+
+    /// Whether output can be written to `client` (`file_can_print`): it
+    /// is not attached and has not gone away.
+    fn can_print(&mut self, client: ClientId) -> bool;
 
     /// Finds a target for the command as `cmd_find_target` does, for a
     /// command that looks its target up itself (move-window, whose -r
@@ -1272,6 +1288,12 @@ impl<'a> CmdCtx<'a> {
         self.effects.push(CmdEffect::Mode(op));
     }
 
+    /// Write `data` to `client` once the command returns, as
+    /// capture-pane -p does (see [`CmdEffect::ClientOutput`]).
+    pub fn client_output(&mut self, client: ClientId, data: Vec<u8>) {
+        self.effects.push(CmdEffect::ClientOutput { client, data });
+    }
+
     /// Make `change` to `client` once the command returns.
     pub fn refresh(&mut self, client: ClientId, change: ClientRefresh) {
         self.effects.push(CmdEffect::Refresh { client, change });
@@ -1478,6 +1500,14 @@ pub(crate) mod testing {
         /// The pane under the mouse and its session.
         pub mouse_pane: Option<PaneId>,
         pub mouse_session: Option<SessionId>,
+        /// What `capture` returns, whatever it is asked, and the
+        /// requests it was asked.
+        pub captured: Option<Vec<u8>>,
+        pub capture_requests: std::rc::Rc<std::cell::RefCell<Vec<(PaneId, crate::capture::CaptureRequest)>>>,
+        /// What `pending_input` returns.
+        pub pending: Vec<u8>,
+        /// Whether every client can be printed to.
+        pub can_print: bool,
         /// What `find_target` finds, whatever it is asked.
         pub found: Option<FoundTarget>,
         /// Whether every client is nested.
@@ -1563,6 +1593,19 @@ pub(crate) mod testing {
 
         fn mouse_session(&mut self) -> Option<SessionId> {
             self.mouse_session
+        }
+
+        fn capture(&mut self, pane: PaneId, request: &crate::capture::CaptureRequest) -> Option<Vec<u8>> {
+            self.capture_requests.borrow_mut().push((pane, *request));
+            self.captured.clone()
+        }
+
+        fn pending_input(&mut self, _pane: PaneId) -> Vec<u8> {
+            self.pending.clone()
+        }
+
+        fn can_print(&mut self, _client: ClientId) -> bool {
+            self.can_print
         }
 
         fn find_target(
