@@ -377,10 +377,7 @@ pub unsafe fn layout_fix_panes(w: &window, skip: *mut window_pane) {
                 debug_assert_eq!((*wp).window, Some(WindowId(w.id)), "%{} in @{}", id.0, w.id);
             }
         }
-        let status: pane_status =
-            pane_status::try_from(options_get_number_(w.options, "pane-border-status") as i32)
-                .unwrap();
-
+        
         for wp in window_panes(w) {
             let lc = pane_layout_cell(wp);
             if lc.is_null() || wp == skip {
@@ -390,6 +387,8 @@ pub unsafe fn layout_fix_panes(w: &window, skip: *mut window_pane) {
             (*wp).xoff = (*lc).xoff;
             (*wp).yoff = (*lc).yoff;
 
+            // Per pane: a zoomed pane in panes-mode has no status line.
+            let status = window_pane_get_pane_status(wp);
             if layout_add_horizontal_border(w as *const _ as *mut _, window_layout_root(w as *const _ as *mut _), lc, status) {
                 if status == pane_status::PANE_STATUS_TOP {
                     (*wp).yoff += 1;

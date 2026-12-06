@@ -394,6 +394,42 @@ pub unsafe fn window_set_saved_layout_root(w: *mut window, lc: *mut layout_cell)
     }
 }
 
+/// Where pane `wp`'s status line is (`window_pane_get_pane_status`):
+/// its window's, or none for a zoomed pane whose mode hides it
+/// (panes-mode, `HIDE_PANE_STATUS`). Floating panes are not ported.
+///
+/// # Safety
+/// `wp` must be a valid pane of a valid window.
+pub unsafe fn window_pane_get_pane_status(wp: *mut window_pane) -> pane_status {
+    unsafe {
+        if let Some(&wme) = (*wp).modes.first()
+            && (*(*wme).mode).flags.intersects(window_mode_flags::HIDE_PANE_STATUS)
+            && (*wp).flags.intersects(window_pane_flags::PANE_ZOOMED)
+        {
+            return pane_status::PANE_STATUS_OFF;
+        }
+        window_get_pane_status(&*window_pane_window(wp))
+    }
+}
+
+/// Where the status lines of the panes window `w` shows are, for code
+/// that asks once for the window: as [`window_pane_get_pane_status`],
+/// because a zoomed window shows only its active pane, which is the
+/// only pane that can have `PANE_ZOOMED`.
+///
+/// # Safety
+/// `w` must be a valid window.
+pub unsafe fn window_shown_pane_status(w: *mut window) -> pane_status {
+    unsafe {
+        if (*w).flags.intersects(window_flag::ZOOMED)
+            && let Some(wp) = (*w).active.and_then(|id| pane_from_id(id))
+        {
+            return window_pane_get_pane_status(wp);
+        }
+        window_get_pane_status(&*w)
+    }
+}
+
 /// Where window `w`'s pane status lines are (`window_get_pane_status`):
 /// its pane-border-status. 3.8's floating variants count as off there,
 /// floating panes are not ported.
@@ -1738,6 +1774,15 @@ pub unsafe fn window_pane_set_mode(
 ) -> i32 {
     unsafe {
         if !(*wp).modes.is_empty() && (*(&(*wp).modes)[0]).mode == mode {
+            return 1;
+        }
+        // A mode that does not stack (panes-mode) is left first. When it
+        // was started with -k that kills the pane, and 3.8 goes on with
+        // the freed pane: here nothing starts.
+        if let Some(&first) = (*wp).modes.first()
+            && (*(*first).mode).flags.intersects(window_mode_flags::NO_STACK)
+            && window_pane_reset_mode(wp)
+        {
             return 1;
         }
         let oname = (*wp).modes.first().map(|&wme| (*(*wme).mode).name);

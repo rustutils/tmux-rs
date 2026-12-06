@@ -37,6 +37,7 @@ static WINDOW_CUSTOMIZE_MENU_ITEMS: [menu_item; 8] = [
 
 pub static WINDOW_CUSTOMIZE_MODE: window_mode = window_mode {
     name: "options-mode",
+    flags: window_mode_flags::empty(),
     default_format: Some(WINDOW_CUSTOMIZE_DEFAULT_FORMAT),
 
     init: window_customize_init,

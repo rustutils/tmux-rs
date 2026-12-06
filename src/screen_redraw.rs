@@ -169,8 +169,7 @@ unsafe fn redraw_scene_input(c: *mut client, w: *mut window) -> SceneInput {
         let wo = (*w).options;
         let (ox, oy, sx, sy) = redraw_get_window_offset(c);
         let lines = pane_lines::try_from(options_get_number_(wo, "pane-border-lines") as i32).unwrap_or_default();
-        let status = pane_status::try_from(options_get_number_(wo, "pane-border-status") as i32)
-            .unwrap_or(pane_status::PANE_STATUS_OFF);
+        let status = window_shown_pane_status(w);
         let indicators = pane_border_indicator::try_from(options_get_number_(wo, "pane-border-indicators") as i32)
             .unwrap_or(pane_border_indicator::PANE_BORDER_OFF);
         let geometry = window_geometry(w);
@@ -625,8 +624,7 @@ unsafe fn redraw_draw(c: *mut client, wp: *mut window_pane, mut flags: RedrawFla
         }
 
         if flags.intersects(RedrawFlags::PANE_STATUS) {
-            let status = pane_status::try_from(options_get_number_((*w).options, "pane-border-status") as i32)
-                .unwrap_or(pane_status::PANE_STATUS_OFF);
+            let status = window_shown_pane_status(w);
             let mut redraw = false;
             for &loop_ in &panes {
                 if all {

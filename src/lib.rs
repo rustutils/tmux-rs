@@ -1049,11 +1049,29 @@ impl menu_item {
     }
 }
 
+bitflags::bitflags! {
+    /// What a mode asks of the pane and window it is in (3.8's
+    /// WINDOW_MODE_* flags).
+    #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+    pub struct window_mode_flags: u32 {
+        /// A zoomed pane in the mode shows no pane status line.
+        const HIDE_PANE_STATUS = 0x1;
+        /// Another mode replaces the mode instead of stacking on it.
+        const NO_STACK = 0x2;
+        /// Never read in 3.8.
+        const FILL_WINDOW = 0x4;
+        /// A zoomed active pane in the mode hides the window's
+        /// scrollbars. Scrollbars are not ported.
+        const HIDE_SCROLLBARS = 0x8;
+    }
+}
+
 #[expect(clippy::type_complexity)]
 /// Window mode. Windows can be in several modes and this is used to call the
 /// right function to handle input and output.
 struct window_mode {
     name: &'static str,
+    flags: window_mode_flags,
     default_format: Option<&'static str>,
 
     init: unsafe fn(NonNull<window_mode_entry>, *mut cmd_find_state, *mut args) -> *mut screen,

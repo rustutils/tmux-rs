@@ -67,6 +67,7 @@ static WINDOW_TREE_MENU_ITEMS: [menu_item; 12] = [
 
 pub static WINDOW_TREE_MODE: window_mode = window_mode {
     name: "tree-mode",
+    flags: window_mode_flags::empty(),
     default_format: Some(WINDOW_TREE_DEFAULT_FORMAT),
 
     init: window_tree_init,

@@ -706,9 +706,7 @@ pub unsafe fn format_cb_pane_at_top(ft: &format_tree) -> format_table_type {
             return format_table_type::None;
         }
 
-        let w = window_pane_window(wp);
-        let status: i64 = options_get_number___(&*(*w).options, "pane-border-status");
-        let flag = if status == pane_status::PANE_STATUS_TOP as i64 {
+        let flag = if window_pane_get_pane_status(wp) == pane_status::PANE_STATUS_TOP {
             (*wp).yoff == 1
         } else {
             (*wp).yoff == 0
@@ -727,8 +725,7 @@ pub unsafe fn format_cb_pane_at_bottom(ft: &format_tree) -> format_table_type {
         }
 
         let w = window_pane_window(wp);
-        let status: i64 = options_get_number___(&*(*w).options, "pane-border-status");
-        let flag = if status == pane_status::PANE_STATUS_BOTTOM as i64 {
+        let flag = if window_pane_get_pane_status(wp) == pane_status::PANE_STATUS_BOTTOM {
             (*wp).yoff + (*wp).sy == (*w).sy - 1
         } else {
             (*wp).yoff + (*wp).sy == (*w).sy
@@ -1846,14 +1843,15 @@ unsafe fn pane_unzoomed_cell(wp: *mut window_pane) -> Option<(*mut layout_cell, 
 }
 
 /// Callback for `pane_unzoomed_height`: the pane's height as it is
-/// without a zoom, less the line of a pane status line on its edge.
+/// without a zoom, less the line of a pane status line on its edge (the
+/// window's for a saved cell, the pane's own otherwise).
 /// Floating panes are not ported.
 pub unsafe fn format_cb_pane_unzoomed_height(ft: &format_tree) -> format_table_type {
     unsafe {
         let Some(wp) = ft.wp.and_then(|id| pane_from_id(id)) else {
             return format_table_type::None;
         };
-        let Some((lc, _)) = pane_unzoomed_cell(wp) else {
+        let Some((lc, saved)) = pane_unzoomed_cell(wp) else {
             return format_table_type::None;
         };
         let w = window_pane_window(wp);
@@ -1862,7 +1860,11 @@ pub unsafe fn format_cb_pane_unzoomed_height(ft: &format_tree) -> format_table_t
         if root.is_null() {
             root = window_layout_root(w);
         }
-        let status = window_get_pane_status(&*w);
+        let status = if saved {
+            window_get_pane_status(&*w)
+        } else {
+            window_pane_get_pane_status(wp)
+        };
         if !root.is_null() && layout_add_horizontal_border(w, root, lc, status) && sy > 1 {
             sy -= 1;
         }

@@ -31,6 +31,7 @@ static WINDOW_CLIENT_MENU_ITEMS: [menu_item; 8] = [
 
 pub static WINDOW_CLIENT_MODE: window_mode = window_mode {
     name: "client-mode",
+    flags: window_mode_flags::empty(),
     default_format: Some(WINDOW_CLIENT_DEFAULT_FORMAT),
 
     init: window_client_init,

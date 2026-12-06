@@ -839,8 +839,7 @@ unsafe fn server_client_mouse_view(c: *mut client, s: *mut session) -> MouseView
             sx,
             sy,
             window: (*w).id as i32,
-            pane_status: pane_status::try_from(options_get_number_((*w).options, "pane-border-status") as i32)
-                .unwrap_or(pane_status::PANE_STATUS_OFF),
+            pane_status: window_shown_pane_status(w),
             panes,
             last_pane,
         }

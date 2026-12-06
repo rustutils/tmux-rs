@@ -18,6 +18,7 @@ use crate::*;
 
 pub static WINDOW_COPY_MODE: window_mode = window_mode {
     name: "copy-mode",
+    flags: window_mode_flags::empty(),
     init: window_copy_init,
     free: window_copy_free,
     resize: window_copy_resize,
@@ -45,6 +46,7 @@ pub unsafe fn window_copy_get_screen(wme: *mut window_mode_entry) -> Option<*mut
 
 pub static WINDOW_VIEW_MODE: window_mode = window_mode {
     name: "view-mode",
+    flags: window_mode_flags::empty(),
     init: window_copy_view_init,
     free: window_copy_free,
     resize: window_copy_resize,
