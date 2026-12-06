@@ -409,9 +409,7 @@ fn random_operations_keep_the_layout_whole() {
             let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match what {
                 0 | 1 => {
                     let size = if rng.below(2) == 0 { -1 } else { rng.below(40) as i32 };
-                    // A full size split can wrap a size, as in 3.8 (see
-                    // a_full_size_split_does_not_wrap_a_size).
-                    let full = false;
+                    let full = rng.below(4) == 0;
                     if let Some(lc) = l.split_pane(pane, type_, size, rng.below(2) == 0, full, status) {
                         let _ = l.assign_pane(lc, p(next), false);
                         panes.push(p(next));
@@ -471,11 +469,11 @@ fn random_operations_keep_the_layout_whole() {
     }
 }
 
-/// split-window -fh in this layout gives a child more than is left in
-/// `resize_child_cells`, the unsigned space left wraps and the next child
-/// gets a size of about four billion. 3.8's server dies the same way.
+/// split-window -fh in this layout made the bottom cell of the left
+/// column smaller than its minimum when the heights were worked out
+/// again, the space left wrapped and the next cell got a size of about
+/// four billion. 3.8's server dies there.
 #[test]
-#[ignore = "3.8 fault, a full size split can wrap a cell's size (PLAN.md)"]
 fn a_full_size_split_does_not_wrap_a_size() {
     let dump = "4e00,75x14,0,0[75x9,0,0{31x9,0,0[31x2,0,0,0,31x6,0,3{7x6,0,3,2,23x6,8,3,3}],43x9,32,0[43x1,32,0,4,43x1,32,2,5,43x1,32,4,6,43x1,32,6,7,43x1,32,8,8]},75x1,0,10,9,75x2,0,12,10]";
     let panes: Vec<PaneId> = [0, 2, 3, 4, 5, 6, 7, 8, 9, 10].into_iter().map(p).collect();

@@ -835,14 +835,25 @@ impl Layout {
             return size_left;
         }
 
+        // When the size does not change in this direction the cells
+        // already fill it and keep their sizes. 3.8 works the size out
+        // below, where `min` is this cell's own minimum but is kept free
+        // for the cells after it: a cell whose minimum is more than the
+        // cells after it take is made smaller than its minimum, the space
+        // left wraps and 3.8's server dies (split-window -fh in a window
+        // whose root runs top to bottom).
+        let lc = self.c(id);
+        let current = if type_ == layout_type::LAYOUT_LEFTRIGHT { lc.sx } else { lc.sy };
+        if size == previous {
+            return current;
+        }
+
         // How much is available in this parent?
         let available = self.resize_check(id, type_, status);
 
         // Work out the minimum size of this cell and the new size
         // proportionate to the previous size.
-        let lc = self.c(id);
         let mut min = (PANE_MINIMUM + 1) * (count_left - 1);
-        let current = if type_ == layout_type::LAYOUT_LEFTRIGHT { lc.sx } else { lc.sy };
         if current.wrapping_sub(available) > min {
             min = current.wrapping_sub(available);
         }
