@@ -360,6 +360,26 @@ fn break_pane_prints_and_names_like_3_8() {
     assert!(out[2].contains("ok [main:1.0]"), "{}", out[2]);
 }
 
+/// A pane alone in its window moves with the window, and -P prints it
+/// (3.8).
+#[test]
+fn break_pane_alone_prints_like_3_8() {
+    let out = like_3_8(&[
+        &["neww", "-d"],
+        &["breakp", "-P", "-s", ":1.0", "-t", ":4"],
+        &[
+            "breakp",
+            "-d",
+            "-P",
+            "-F",
+            "#{window_index} #{pane_id}",
+            "-s",
+            ":4.0",
+        ],
+    ]);
+    assert!(out[1].contains("ok [main:4.0]"), "{}", out[1]);
+}
+
 #[test]
 fn break_pane_to_an_index_like_3_8() {
     like_3_8(&[

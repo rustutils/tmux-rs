@@ -807,6 +807,10 @@ unsafe fn break_pane(item: *mut cmdq_item, op: BreakPane) -> Result<(), Box<dyn 
                 return Err(QuietError.into());
             };
             window_fire_pane_moved(wp, old_w, old_idx, w, new_wl.idx);
+            // -P prints here too (3.8).
+            if let Some(template) = &op.print {
+                print_created(item, template.as_deref(), tc, dst_s, Some(new_wl.id), wp);
+            }
             return Ok(());
         }
         if idx != -1 && winlink_find_by_index((*dst_s).sid(), idx).is_some() {
