@@ -121,6 +121,7 @@ cfg_pub_mods! {
     mod timestamp;
     mod pane_list;
     mod window_state;
+    mod window_size;
     mod wait_channel;
     mod sort_get;
     mod spawn;
@@ -1995,7 +1996,7 @@ bitflags::bitflags! {
     /// values must match C tmux 3.8. Bits we do not know are kept as they
     /// are, like C does.
     #[repr(transparent)]
-    #[derive(Copy, Clone, Eq, PartialEq)]
+    #[derive(Copy, Clone, Debug, Eq, PartialEq)]
     struct client_flag: u64 {
         const TERMINAL           = 0x0000000001u64;
         const LOGIN              = 0x0000000002u64;

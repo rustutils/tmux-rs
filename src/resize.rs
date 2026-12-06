@@ -11,7 +11,11 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::libc::sscanf;
+//! Window sizes: `resize_window`, and the adapter that describes the
+//! clients for `src/window_size.rs`, which decides the sizes.
+
+use crate::window_size::{Size, SizeClient, calculate_size, default_size, ignores_size};
+use crate::window_state::SizeChange;
 use crate::*;
 use crate::options_::*;
 
@@ -72,377 +76,107 @@ pub unsafe fn resize_window(w: *mut window, mut sx: u32, mut sy: u32, xpixel: i3
     }
 }
 
-pub unsafe fn ignore_client_size(c: *mut client) -> i32 {
+/// Describes every client for sizing window `w` (null for a window
+/// that does not exist yet), in the order of the client list. `given`
+/// is the client asked for, `skip` says which others do not count. It
+/// is asked only for clients with a session, as C asks it only for
+/// clients it does not ignore.
+unsafe fn size_clients(
+    given: *mut client,
+    w: *mut window,
+    skip: impl Fn(*mut client) -> bool,
+) -> Vec<SizeClient> {
     unsafe {
-        if client_get_session(c).is_null() {
-            return 1;
-        }
-        if (*c).flags.intersects(CLIENT_NOSIZEFLAGS) {
-            return 1;
-        }
-        if (*c).flags.intersects(client_flag::IGNORESIZE) {
-            // Ignore flagged clients if there are any attached clients
-            // that aren't flagged.
-            for loop_ in clients_iter() {
-                if client_get_session(loop_).is_null() {
-                    continue;
+        clients_iter()
+            .map(|c| {
+                let s = client_get_session(c);
+                let cw = if w.is_null() {
+                    null_mut()
+                } else {
+                    server_client_get_client_window(c, (*w).id)
+                };
+                SizeClient {
+                    attached: !s.is_null(),
+                    flags: (*c).flags,
+                    given: c == given,
+                    skipped: !s.is_null() && skip(c),
+                    has_window: !s.is_null() && !w.is_null() && session_has(s, &*w),
+                    latest: !w.is_null() && Some((*c).id) == (*w).latest,
+                    // C's unsigned sum: a terminal no taller than its
+                    // status lines wraps, and such a client is never
+                    // the smallest.
+                    size: ((*c).tty.state.sx, (*c).tty.state.sy.wrapping_sub(status_line_size(c))),
+                    window_size: (!cw.is_null()).then(|| ((*cw).sx, (*cw).sy)),
+                    pixels: ((*c).tty.xpixel, (*c).tty.ypixel),
                 }
-                if (*loop_).flags.intersects(CLIENT_NOSIZEFLAGS) {
-                    continue;
-                }
-                if !(*loop_).flags.intersects(client_flag::IGNORESIZE) {
-                    return 1;
-                }
-            }
-        }
-        if (*c).flags.intersects(client_flag::CONTROL)
-            && !(*c).flags.intersects(client_flag::SIZECHANGED)
-            && !(*c).flags.intersects(client_flag::WINDOWSIZECHANGED)
-        {
-            return 1;
-        }
-        0
+            })
+            .collect()
     }
 }
 
-pub unsafe fn clients_with_window(w: &window) -> u32 {
-    let mut n = 0u32;
+/// Whether client `c` does not count for sizes (`window_size::ignores_size`).
+pub unsafe fn ignore_client_size(c: *mut client) -> bool {
     unsafe {
-        for loop_ in clients_iter() {
-            if ignore_client_size(loop_) != 0 || !session_has(client_get_session(loop_), w) {
-                continue;
-            }
-            n += 1;
-            if n > 1 {
-                break;
-            }
-        }
+        let all = size_clients(null_mut(), null_mut(), |_| false);
+        let me = clients_iter().position(|loop_| loop_ == c);
+        me.is_some_and(|i| ignores_size(&all[i], &all))
     }
-    n
 }
 
-pub unsafe fn clients_calculate_size(
-    type_: window_size_option,
-    current: bool,
+/// The size for a new window in session `s`, or for window `w` (resize-window
+/// -A and -a), from client `c` and the others (`window_size::default_size`).
+/// `type_` is window-size when not given.
+pub unsafe fn default_window_size(
     c: *mut client,
     s: *mut session,
     w: *mut window,
-    skip_client: unsafe fn(
-        *mut client,
-        window_size_option,
-        bool,
-        *mut session,
-        *mut window,
-    ) -> bool,
-    sx: *mut u32,
-    sy: *mut u32,
-    xpixel: *mut u32,
-    ypixel: *mut u32,
-) -> bool {
-    let mut cx;
-    let mut cy;
-    let mut cw;
-    let mut n = 0;
-    let __func__ = "clients_calculate_size";
-
-    unsafe {
-        'skip: {
-            // Start comparing with 0 for largest and UINT_MAX for smallest or
-            // latest.
-            if type_ == window_size_option::WINDOW_SIZE_LARGEST {
-                *sx = 0;
-                *sy = 0;
-            } else if !w.is_null() && type_ == window_size_option::WINDOW_SIZE_MANUAL {
-                *sx = (*w).state.manual_sx;
-                *sy = (*w).state.manual_sy;
-                log_debug!("{}: manual size {}x{}", __func__, *sx, *sy);
-            } else {
-                *sx = u32::MAX;
-                *sy = u32::MAX;
-            }
-            *xpixel = 0;
-            *ypixel = 0;
-
-            // For latest, count the number of clients with this window. We only
-            // care if there is more than one.
-            if type_ == window_size_option::WINDOW_SIZE_LATEST && !w.is_null() {
-                n = clients_with_window(&*w);
-            }
-
-            // Skip setting the size if manual
-            if type_ == window_size_option::WINDOW_SIZE_MANUAL {
-                break 'skip;
-            }
-
-            // loop_ over the clients and work out the size.
-            for loop_ in clients_iter() {
-                if loop_ != c && ignore_client_size(loop_) != 0 {
-                    log_debug!("{}: ignoring {} (1)", __func__, (*loop_).name);
-                    continue;
-                }
-                if loop_ != c && skip_client(loop_, type_, current, s, w) {
-                    log_debug!("{}: skipping {} (1)", __func__, (*loop_).name);
-                    continue;
-                }
-
-                // If there are multiple clients attached, only accept the
-                // latest client; otherwise let the only client be chosen as
-                // for smallest.
-                if type_ == window_size_option::WINDOW_SIZE_LATEST
-                    && n > 1
-                    && Some((*loop_).id) != (*w).latest
-                {
-                    log_debug!("{}: {} is not latest", __func__, (*loop_).name);
-                    continue;
-                }
-
-                // If the client has a per-window size, use this instead if it is
-                // smaller.
-                if !w.is_null() {
-                    cw = server_client_get_client_window(loop_, (*w).id);
-                } else {
-                    cw = null_mut();
-                }
-
-                // Work out this client's size.
-                if !cw.is_null() && (*cw).sx != 0 && (*cw).sy != 0 {
-                    cx = (*cw).sx;
-                    cy = (*cw).sy;
-                } else {
-                    cx = (*loop_).tty.state.sx;
-                    cy = (*loop_).tty.state.sy - status_line_size(loop_);
-                }
-
-                // If it is larger or smaller than the best so far, update the
-                // new size.
-                if type_ == window_size_option::WINDOW_SIZE_LARGEST {
-                    if cx > *sx {
-                        *sx = cx;
-                    }
-                    if cy > *sy {
-                        *sy = cy;
-                    }
-                } else {
-                    if cx < *sx {
-                        *sx = cx;
-                    }
-                    if cy < *sy {
-                        *sy = cy;
-                    }
-                }
-                if (*loop_).tty.xpixel > *xpixel && (*loop_).tty.ypixel > *ypixel {
-                    *xpixel = (*loop_).tty.xpixel;
-                    *ypixel = (*loop_).tty.ypixel;
-                }
-                log_debug!(
-                    "{}: after {} ({}x{}), size is {}x{}",
-                    __func__,
-                    (*loop_).name,
-                    cx,
-                    cy,
-                    *sx,
-                    *sy,
-                );
-            }
-            if *sx != u32::MAX && *sy != u32::MAX {
-                log_debug!("{}: calculated size {}x{}", __func__, *sx, *sy);
-            } else {
-                log_debug!("{}: no calculated size", __func__);
-            }
-        }
-        // skip:
-        // Do not allow any size to be larger than the per-client window size
-        // if one exists.
-        if !w.is_null() {
-            for loop_ in clients_iter() {
-                if loop_ != c && ignore_client_size(loop_) != 0 {
-                    continue;
-                }
-                if loop_ != c && skip_client(loop_, type_, current, s, w) {
-                    continue;
-                }
-
-                // Look up per-window size if any.
-                if !(*loop_).flags.intersects(client_flag::WINDOWSIZECHANGED) {
-                    continue;
-                }
-                cw = server_client_get_client_window(loop_, (*w).id);
-                if cw.is_null() {
-                    continue;
-                }
-
-                // Clamp the size.
-                log_debug!(
-                    "{}: {} size for @{} is {}x{}",
-                    __func__,
-                    (*loop_).name,
-                    (*w).id,
-                    (*cw).sx,
-                    (*cw).sy,
-                );
-                if (*cw).sx != 0 && *sx > (*cw).sx {
-                    *sx = (*cw).sx;
-                }
-                if (*cw).sy != 0 && *sy > (*cw).sy {
-                    *sy = (*cw).sy;
-                }
-            }
-        }
-        if *sx != u32::MAX && *sy != u32::MAX {
-            log_debug!("{}: calculated size {}x{}", __func__, *sx, *sy);
-        } else {
-            log_debug!("{}: no calculated size", __func__);
-        }
-
-        // Return whether a suitable size was found.
-        if type_ == window_size_option::WINDOW_SIZE_MANUAL {
-            log_debug!("{}: type_ is manual", __func__);
-            // Without a window (a new one) there is no manual size, so the
-            // caller falls back to default-size.
-            return !w.is_null();
-        }
-        if type_ == window_size_option::WINDOW_SIZE_LARGEST {
-            log_debug!("{}: type_ is largest", __func__);
-            return *sx != 0 && *sy != 0;
-        }
-        if type_ == window_size_option::WINDOW_SIZE_LATEST {
-            log_debug!("{}: type_ is latest", __func__);
-        } else {
-            log_debug!("{}: type_ is smallest", __func__);
-        }
-        *sx != u32::MAX && *sy != u32::MAX
-    }
-}
-
-/// Whether `loop_` does not count for a new window's size: only clients
-/// whose session has the window, or that are in the given session when
-/// there is no window yet, count. For window-size latest too (3.8), so
-/// a client attached elsewhere does not size a new session.
-pub unsafe fn default_window_size_skip_client(
-    loop_: *mut client,
-    _type: window_size_option,
-    _current: bool,
-    s: *mut session,
-    w: *mut window,
-) -> bool {
-    unsafe {
-        if !w.is_null() && !session_has(client_get_session(loop_), &*w) {
-            return true;
-        }
-        if w.is_null() && client_get_session(loop_) != s {
-            return true;
-        }
-    }
-    false
-}
-
-#[expect(clippy::too_many_arguments)]
-pub unsafe fn default_window_size(
-    mut c: *mut client,
-    s: *mut session,
-    w: *mut window,
-    sx: *mut u32,
-    sy: *mut u32,
-    xpixel: *mut u32,
-    ypixel: *mut u32,
     type_: Option<window_size_option>,
-) {
-    let __func__ = "default_window_size";
+) -> Size {
     unsafe {
-        'done: {
-            // const char *value;
-
-            // Get type_ if not provided.
-            let type_ = type_.unwrap_or_else(|| {
-                window_size_option::try_from(
-                    options_get_number_(GLOBAL_W_OPTIONS, "window-size") as i32
-                )
+        let type_ = type_.unwrap_or_else(|| {
+            window_size_option::try_from(options_get_number_(GLOBAL_W_OPTIONS, "window-size") as i32)
                 .unwrap()
-            });
-
-            // Latest clients can use the given client if suitable. If there is no
-            // client and no window, use the default size as for manual type_.
-            if type_ == window_size_option::WINDOW_SIZE_LATEST
-                && !c.is_null()
-                && ignore_client_size(c) == 0
-            {
-                *sx = (*c).tty.state.sx;
-                *sy = (*c).tty.state.sy - status_line_size(c);
-                *xpixel = (*c).tty.xpixel;
-                *ypixel = (*c).tty.ypixel;
-                log_debug!("{}: using {}x{} from {}", __func__, *sx, *sy, (*c).name);
-                break 'done;
+        });
+        // Only clients whose session has the window count, or that are
+        // in the session when there is no window yet. For window-size
+        // latest too (3.8), so a client attached elsewhere does not size
+        // a new session.
+        let clients = size_clients(c, w, |loop_| {
+            if w.is_null() {
+                client_get_session(loop_) != s
+            } else {
+                !session_has(client_get_session(loop_), &*w)
             }
-
-            // Ignore the given client if it is a control client - the creating
-            // client should only affect the size if it is not a control client.
-            if !c.is_null() && ((*c).flags.intersects(client_flag::CONTROL)) {
-                c = null_mut();
-            }
-
-            // Look for a client to base the size on. If none exists (or the type_
-            // is manual), use the default-size option.
-            if !clients_calculate_size(
-                type_,
-                false,
-                c,
-                s,
-                w,
-                default_window_size_skip_client,
-                sx,
-                sy,
-                xpixel,
-                ypixel,
-            ) {
-                let value = options_get_string_((*s).options, "default-size");
-                if sscanf(value.cast(), c"%ux%u".as_ptr(), sx, sy) != 2 {
-                    *sx = 80;
-                    *sy = 24;
-                }
-                log_debug!("{}: using {}x{} from default-size", __func__, *sx, *sy);
-            }
-        }
-        // done:
-        // Make sure the limits are enforced.
-        *sx = (*sx).clamp(WINDOW_MINIMUM, WINDOW_MAXIMUM);
-        *sy = (*sy).clamp(WINDOW_MINIMUM, WINDOW_MAXIMUM);
-        log_debug!("{}: resulting size is {}x{}", __func__, *sx, *sy);
+        });
+        let manual = (!w.is_null()).then(|| ((*w).state.manual_sx, (*w).state.manual_sy));
+        let default = CStr::from_ptr(options_get_string_((*s).options, "default-size").cast()).to_bytes();
+        let size = default_size(type_, manual, &clients, default);
+        log_debug!("{}: resulting size is {}x{}", "default_window_size", size.sx, size.sy);
+        size
     }
 }
 
-pub unsafe fn recalculate_size_skip_client(
-    loop_: *mut client,
-    _type_: window_size_option,
-    current: bool,
-    _s: *mut session,
-    w: *mut window,
-) -> bool {
+/// Whether `loop_` does not count for window `w`: its session has no
+/// current window, or, with aggressive-resize (`current`), `w` is not
+/// its current window, or else its session does not have `w`.
+unsafe fn recalculate_size_skip_client(loop_: *mut client, current: bool, w: *mut window) -> bool {
     unsafe {
-        // If the current flag is set, then skip any client where this window
-        // is not the current window - this is used for aggressive-resize.
-        // Otherwise skip any session that doesn't contain the window.
-        if (*client_get_session(loop_)).curw().is_none() {
+        let s = client_get_session(loop_);
+        if (*s).curw().is_none() {
             return true;
         }
         if current {
-            return winlink_window((*client_get_session(loop_)).curw_id()) != w;
+            return winlink_window((*s).curw_id()) != w;
         }
-
-        !session_has(client_get_session(loop_), &*w)
+        !session_has(s, &*w)
     }
 }
 
+/// Works out the size of `w` from its clients and resizes it now
+/// (`now`, or window-size manual) or later (`WindowState::size_change`).
 pub unsafe fn recalculate_size(w: *mut window, now: i32) {
     let __func__ = "recalculate_size";
-
     unsafe {
-        let mut sx = 0;
-        let mut sy = 0;
-        let mut xpixel = 0;
-        let mut ypixel = 0;
-        // u_int sx, sy, xpixel = 0, ypixel = 0;
-        // int type, current, changed;
-
         // Do not attempt to resize windows which have no pane, they must be on
         // the way to destruction.
         if (*w).state.active.is_none() {
@@ -450,60 +184,29 @@ pub unsafe fn recalculate_size(w: *mut window, now: i32) {
         }
         log_debug!("{}: @{} is {}x{}", __func__, (*w).id, (*w).state.sx, (*w).state.sy);
 
-        // type_ is manual, smallest, largest, latest. Current is the
-        // aggressive-resize option (do not resize based on clients where the
-        // window is not the current window).
+        // Current is aggressive-resize: only clients whose current window
+        // this is count.
         let type_ =
             window_size_option::try_from(options_get_number_((*w).options, "window-size") as i32)
                 .unwrap();
         let current = options_get_number_((*w).options, "aggressive-resize") != 0;
 
-        // Look for a suitable client and get the new size.
-        let mut changed = clients_calculate_size(
-            type_,
-            current,
-            null_mut(),
-            null_mut(),
-            w,
-            recalculate_size_skip_client,
-            &raw mut sx,
-            &raw mut sy,
-            &raw mut xpixel,
-            &raw mut ypixel,
-        );
-
-        // Make sure the size has actually changed. If the window has already
-        // got a resize scheduled, then use the new size; otherwise the old.
-        if (*w).state.resize_pending {
-            if now == 0 && changed && (*w).state.new_sx == sx && (*w).state.new_sy == sy {
-                changed = false;
+        let clients = size_clients(null_mut(), w, |c| recalculate_size_skip_client(c, current, w));
+        let found = calculate_size(type_, Some(((*w).state.manual_sx, (*w).state.manual_sy)), &clients);
+        let manual = type_ == window_size_option::WINDOW_SIZE_MANUAL;
+        match (*w).state.size_change(found, now != 0, manual) {
+            SizeChange::Same => {
+                log_debug!("{}: @{} no size change", __func__, (*w).id);
+                tty_update_window_offset(w);
             }
-        } else if now == 0 && changed && (*w).state.sx == sx && (*w).state.sy == sy {
-            changed = false;
-        }
-
-        // If the size hasn't changed, update the window offset but not the
-        // size.
-        if !changed {
-            log_debug!("{}: @{} no size change", __func__, (*w).id);
-            tty_update_window_offset(w);
-            return;
-        }
-
-        // If the now flag is set or if the window is sized manually, change
-        // the size immediately. Otherwise set the flag and it will be done
-        // later.
-        log_debug!("{}: @{} new size {}x{}", __func__, (*w).id, sx, sy);
-        if now != 0 || type_ == window_size_option::WINDOW_SIZE_MANUAL {
-            resize_window(w, sx, sy, xpixel as i32, ypixel as i32);
-        } else {
-            (*w).state.new_sx = sx;
-            (*w).state.new_sy = sy;
-            (*w).state.new_xpixel = xpixel;
-            (*w).state.new_ypixel = ypixel;
-
-            (*w).state.resize_pending = true;
-            tty_update_window_offset(w);
+            SizeChange::Now(size) => {
+                log_debug!("{}: @{} new size {}x{}", __func__, (*w).id, size.sx, size.sy);
+                resize_window(w, size.sx, size.sy, size.xpixel as i32, size.ypixel as i32);
+            }
+            SizeChange::Later => {
+                log_debug!("{}: @{} new size {}x{} later", __func__, (*w).id, (*w).state.new_sx, (*w).state.new_sy);
+                tty_update_window_offset(w);
+            }
         }
     }
 }
@@ -534,7 +237,7 @@ pub unsafe fn recalculate_sizes_now(now: i32) {
             if !s.is_null() && !((*c).flags.intersects(CLIENT_UNATTACHEDFLAGS)) {
                 (*s).attached += 1;
             }
-            if ignore_client_size(c) != 0 {
+            if ignore_client_size(c) {
                 continue;
             }
             if (*c).tty.state.sy <= (*s).statuslines || ((*c).flags.intersects(client_flag::CONTROL)) {

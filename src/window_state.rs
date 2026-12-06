@@ -15,6 +15,7 @@ use std::ffi::CString;
 
 use crate::layout::{Layout, LayoutEvent};
 use crate::pane_list::PaneList;
+use crate::window_size::Size;
 use crate::{PaneId, pane_status};
 
 /// A direction to look for a pane in (select-pane -L, -R, -U, -D and
@@ -67,6 +68,18 @@ pub enum WindowEvent {
     /// events, and fire window-unzoomed and window-layout-changed when
     /// `notify`.
     Unzoomed { layout: Vec<LayoutEvent>, notify: bool },
+}
+
+/// What a size worked out for a window does (`WindowState::size_change`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SizeChange {
+    /// Nothing: no size was found or the window has it already.
+    Same,
+    /// Resize the window to this size now.
+    Now(Size),
+    /// The size is kept as `new_sx` and the rest, and the window waits
+    /// for the resize.
+    Later,
 }
 
 /// The deciding state of one window.
@@ -281,6 +294,34 @@ impl WindowState {
         if let Some(ypixel) = ypixel {
             self.ypixel = ypixel;
         }
+    }
+
+    /// What to do with the size `found` for the window (the end of
+    /// resize.c's `recalculate_size)`: nothing when none was found or the
+    /// window has it (or will have it, when a resize waits), otherwise
+    /// resize now when `now` or the size is `manual`, or keep it for
+    /// later.
+    pub fn size_change(&mut self, found: Option<Size>, now: bool, manual: bool) -> SizeChange {
+        let Some(size) = found else {
+            return SizeChange::Same;
+        };
+        let (sx, sy) = if self.resize_pending {
+            (self.new_sx, self.new_sy)
+        } else {
+            (self.sx, self.sy)
+        };
+        if !now && (size.sx, size.sy) == (sx, sy) {
+            return SizeChange::Same;
+        }
+        if now || manual {
+            return SizeChange::Now(size);
+        }
+        self.new_sx = size.sx;
+        self.new_sy = size.sy;
+        self.new_xpixel = size.xpixel;
+        self.new_ypixel = size.ypixel;
+        self.resize_pending = true;
+        SizeChange::Later
     }
 
     /// The pane next to `from` in `dir` (3.8's `window_pane_find_up`,
@@ -579,6 +620,24 @@ mod tests {
         assert_eq!(s.push_zoom(true, true), None);
         assert!(s.pop_zoom().is_some());
         assert!(s.zoomed);
+    }
+
+    #[test]
+    fn a_size_changes_now_later_or_not_at_all() {
+        let size = |sx, sy| Size { sx, sy, xpixel: 0, ypixel: 0 };
+        let mut s = WindowState::new(80, 24, 0, 0);
+        assert_eq!(s.size_change(None, true, false), SizeChange::Same);
+        assert_eq!(s.size_change(Some(size(80, 24)), false, false), SizeChange::Same);
+        // now resizes even to the same size.
+        assert_eq!(s.size_change(Some(size(80, 24)), true, false), SizeChange::Now(size(80, 24)));
+        assert_eq!(s.size_change(Some(size(90, 24)), false, true), SizeChange::Now(size(90, 24)));
+        assert_eq!(s.size_change(Some(size(90, 24)), false, false), SizeChange::Later);
+        assert!(s.resize_pending);
+        assert_eq!((s.new_sx, s.new_sy), (90, 24));
+        // While a resize waits, its size is the one compared.
+        assert_eq!(s.size_change(Some(size(90, 24)), false, false), SizeChange::Same);
+        assert_eq!(s.size_change(Some(size(80, 24)), false, false), SizeChange::Later);
+        assert_eq!((s.new_sx, s.new_sy), (80, 24));
     }
 
     #[test]

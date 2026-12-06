@@ -80,7 +80,7 @@
 38 src/proc.rs
 32 src/prompt_draw.rs
 12 src/prompt_history/mod.rs
-21 src/resize.rs
+16 src/resize.rs
 63 src/screen_.rs
 44 src/screen_redraw.rs
 90 src/screen_write.rs

@@ -319,8 +319,6 @@ unsafe fn resize_window(resize: ResizeWindow) {
         };
         let mut sx = resize.width.unwrap_or((*w).state.sx);
         let mut sy = resize.height.unwrap_or((*w).state.sy);
-        let mut xpixel = 0u32;
-        let mut ypixel = 0u32;
 
         match resize.edge {
             Some(Edge::Left(adjust)) => {
@@ -343,16 +341,8 @@ unsafe fn resize_window(resize: ResizeWindow) {
                 Fit::Largest => window_size_option::WINDOW_SIZE_LARGEST,
                 Fit::Smallest => window_size_option::WINDOW_SIZE_SMALLEST,
             };
-            default_window_size(
-                null_mut(),
-                s,
-                w,
-                &raw mut sx,
-                &raw mut sy,
-                &raw mut xpixel,
-                &raw mut ypixel,
-                Some(size),
-            );
+            let size = default_window_size(null_mut(), s, w, Some(size));
+            (sx, sy) = (size.sx, size.sy);
         }
 
         options_set_number((*w).options, "window-size", window_size_option::WINDOW_SIZE_MANUAL as i64);

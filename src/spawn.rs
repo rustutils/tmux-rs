@@ -151,21 +151,13 @@ pub unsafe fn spawn_window(sc: *mut spawn_context) -> Result<WinlinkId, String> 
             let Some(idx) = winlink_free_index((*s).sid(), idx) else {
                 return Err(format!("couldn't add window {idx}"));
             };
-            let mut sx = 0u32;
-            let mut sy = 0u32;
-            let mut xpixel = 0u32;
-            let mut ypixel = 0u32;
-            default_window_size(
+            let size = default_window_size(
                 (*sc).tc.and_then(|id| client_from_id(id)).unwrap_or(null_mut()),
                 s,
                 null_mut(),
-                &raw mut sx,
-                &raw mut sy,
-                &raw mut xpixel,
-                &raw mut ypixel,
                 None,
             );
-            w = window_create(sx, sy, xpixel, ypixel);
+            w = window_create(size.sx, size.sy, size.xpixel, size.ypixel);
             if w.is_null() {
                 return Err(format!("couldn't create window {idx}"));
             }
