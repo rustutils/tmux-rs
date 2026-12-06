@@ -11,6 +11,8 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use crate::sort::{SortCriteria, SortOrder};
+use crate::sort_get::sort_buffers;
 use crate::*;
 
 const WINDOW_BUFFER_DEFAULT_COMMAND: &str = "paste-buffer -p -b '%%'";
@@ -58,15 +60,10 @@ pub static WINDOW_BUFFER_MODE: window_mode = window_mode {
     formats: None,
 };
 
-#[derive(num_enum::TryFromPrimitive)]
-#[repr(u32)]
-enum window_buffer_sort_type {
-    WINDOW_BUFFER_BY_TIME,
-    WINDOW_BUFFER_BY_NAME,
-    WINDOW_BUFFER_BY_SIZE,
-}
-
-static WINDOW_BUFFER_SORT_LIST: [&str; 3] = ["time", "name", "size"];
+/// The orders the O key cycles through, as 3.8's
+/// `window_buffer_order_seq`.
+static WINDOW_BUFFER_ORDER_SEQ: [SortOrder; 3] =
+    [SortOrder::Creation, SortOrder::Name, SortOrder::Size];
 
 struct window_buffer_itemdata {
     name: String,
@@ -116,9 +113,14 @@ unsafe fn window_buffer_free_item(item: *mut window_buffer_itemdata) {
     }
 }
 
+/// The buffer mode's build callback: the paste buffers in the order of
+/// `sort_crit` (`sort_buffers`), filtered by `filter`.
+///
+/// # Safety
+/// `modedata` must be the buffer mode's data.
 pub unsafe fn window_buffer_build(
     modedata: NonNull<c_void>,
-    sort_crit: *mut mode_tree_sort_criteria,
+    sort_crit: &SortCriteria,
     _tag: *mut u64,
     filter: *const u8,
 ) {
@@ -139,48 +141,11 @@ pub unsafe fn window_buffer_build(
         (*data).item_list = null_mut();
         (*data).item_size = 0;
 
-        for pb in paste_list() {
+        for pb in sort_buffers(paste_list(), sort_crit) {
             let item = window_buffer_add_item(data);
             (*item).name = pb.name().to_string();
             (*item).size = pb.data().len();
             (*item).order = pb.order();
-        }
-
-        {
-            // The list is null while there are no buffers.
-            let tmp: &mut [*mut window_buffer_itemdata] = if (*data).item_list.is_null() {
-                &mut []
-            } else {
-                std::slice::from_raw_parts_mut((*data).item_list, (*data).item_size as usize)
-            };
-
-            // TODO double check this ordering is correct
-            match window_buffer_sort_type::try_from((*sort_crit).field) {
-                Ok(window_buffer_sort_type::WINDOW_BUFFER_BY_TIME) => {
-                    tmp.sort_by(|a, b| {
-                        ((**b).order)
-                            .cmp(&(**a).order)
-                            .then_with(|| (**a).name.cmp(&(**b).name))
-                            .maybe_reverse((*sort_crit).reversed)
-                    });
-                }
-                Ok(window_buffer_sort_type::WINDOW_BUFFER_BY_SIZE) => {
-                    tmp.sort_by(|a, b| {
-                        ((**b).size)
-                            .cmp(&(**a).size)
-                            .then_with(|| (**a).name.cmp(&(**b).name))
-                            .maybe_reverse((*sort_crit).reversed)
-                    });
-                }
-                Ok(window_buffer_sort_type::WINDOW_BUFFER_BY_NAME) | Err(_) => {
-                    tmp.sort_by(|a, b| {
-                        (**a)
-                            .name
-                            .cmp(&(**b).name)
-                            .maybe_reverse((*sort_crit).reversed)
-                    });
-                }
-            }
         }
 
         if cmd_find_valid_state(&raw mut (*data).fs) {
@@ -374,7 +339,7 @@ pub unsafe fn window_buffer_init(
             Some(window_buffer_get_key),
             data as *mut window_buffer_modedata as *mut c_void,
             WINDOW_BUFFER_MENU_ITEMS.as_slice(),
-            &WINDOW_BUFFER_SORT_LIST,
+            &WINDOW_BUFFER_ORDER_SEQ,
             &raw mut s,
         );
         mode_tree_zoom(data.data, args);

@@ -11,6 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use crate::sort::SortCriteria;
 use crate::*;
 use crate::options_::*;
 
@@ -590,7 +591,7 @@ unsafe fn window_customize_build_keys(
 
 unsafe fn window_customize_build(
     modedata: NonNull<c_void>,
-    _: *mut mode_tree_sort_criteria,
+    _: &SortCriteria,
     _: *mut u64,
     filter: *const u8,
 ) {

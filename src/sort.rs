@@ -151,7 +151,6 @@ impl SortCriteria {
     /// Moves to the next order in `order_seq`, wrapping at the end. An
     /// order that is not in the sequence moves to its first entry. Does
     /// nothing when there is no sequence.
-    #[cfg_attr(not(test), expect(dead_code, reason = "used by the choose modes, F1b"))]
     pub fn next_order(&mut self) {
         let Some(&first) = self.order_seq.first() else {
             return;

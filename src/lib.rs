@@ -2584,14 +2584,6 @@ struct spawn_context {
     flags: spawn_flags,
 }
 
-/// Mode tree sort order.
-
-#[derive(Default)]
-struct mode_tree_sort_criteria {
-    field: u32,
-    reversed: bool,
-}
-
 const WINDOW_MINIMUM: u32 = PANE_MINIMUM;
 const WINDOW_MAXIMUM: u32 = 10_000;
 
@@ -2721,14 +2713,6 @@ macro_rules! function_name {
 }
 pub(crate) use function_name;
 
-pub(crate) fn i32_to_ordering(value: i32) -> std::cmp::Ordering {
-    match value {
-        ..0 => std::cmp::Ordering::Less,
-        0 => std::cmp::Ordering::Equal,
-        1.. => std::cmp::Ordering::Greater,
-    }
-}
-
 /// A C string as a String, with invalid UTF-8 replaced by U+FFFD and an
 /// empty string for a null pointer.
 ///
@@ -2831,12 +2815,3 @@ macro_rules! cstring_concat {
     };
 }
 pub(crate) use cstring_concat;
-
-trait Reverseable {
-    fn maybe_reverse(self, reversed: bool) -> Self;
-}
-impl Reverseable for cmp::Ordering {
-    fn maybe_reverse(self, reversed: bool) -> Self {
-        if reversed { self.reverse() } else { self }
-    }
-}

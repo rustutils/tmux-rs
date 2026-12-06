@@ -201,49 +201,41 @@ fn tree_by(order: &str) {
 }
 
 #[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn tree_by_index_like_3_8() {
     tree_by("index");
 }
 
 #[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn tree_by_name_like_3_8() {
     tree_by("name");
 }
 
 #[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn tree_by_activity_like_3_8() {
     tree_by("activity");
 }
 
 #[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn tree_by_z_like_3_8() {
     tree_by("z");
 }
 
 #[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn tree_by_creation_like_3_8() {
     tree_by("creation");
 }
 
 #[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn tree_by_size_like_3_8() {
     tree_by("size");
 }
 
 #[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn tree_by_order_like_3_8() {
     tree_by("order");
 }
 
 #[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn tree_keys_cycle_the_order_like_3_8() {
     tree_like_3_8(&[], &["O", "O"]);
     tree_like_3_8(&[], &["O", "O", "O", "O"]);
@@ -256,7 +248,6 @@ fn tree_keys_cycle_the_order_like_3_8() {
 /// in the other order: "late" is made first, then "early", and "late"
 /// gets a key later.
 #[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn tree_by_activity_of_sessions_like_3_8() {
     let setup: &[&[&str]] = &[
         &["new-session", "-d", "-s", "late", "-n", "w1", "sleep 1000"],
@@ -323,44 +314,37 @@ fn clients_by(order: &str) {
 }
 
 #[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn clients_by_default_like_3_8() {
     let v = clients_like_3_8(&[], &[]);
     assert_eq!(v.sort, "(sort: name)");
 }
 
 #[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn clients_by_name_like_3_8() {
     clients_by("name");
 }
 
 #[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn clients_by_size_like_3_8() {
     clients_by("size");
 }
 
 #[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn clients_by_creation_like_3_8() {
     clients_by("creation");
 }
 
 #[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn clients_by_activity_like_3_8() {
     clients_by("activity");
 }
 
 #[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn clients_by_index_like_3_8() {
     clients_by("index");
 }
 
 #[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn clients_keys_cycle_the_order_like_3_8() {
     clients_like_3_8(&[], &["O"]);
     clients_like_3_8(&[], &["O", "O", "O"]);
@@ -400,38 +384,32 @@ fn buffers_by(order: &str) {
 }
 
 #[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn buffers_by_default_like_3_8() {
     let v = buffers_like_3_8(&[], &[]);
     assert_eq!(v.sort, "(sort: creation)");
 }
 
 #[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn buffers_by_creation_like_3_8() {
     buffers_by("creation");
 }
 
 #[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn buffers_by_name_like_3_8() {
     buffers_by("name");
 }
 
 #[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn buffers_by_size_like_3_8() {
     buffers_by("size");
 }
 
 #[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn buffers_by_activity_like_3_8() {
     buffers_by("activity");
 }
 
 #[test]
-#[ignore = "3.8's sort orders in the choose modes, ENG-141"]
 fn buffers_keys_cycle_the_order_like_3_8() {
     buffers_like_3_8(&[], &["O"]);
     buffers_like_3_8(&[], &["O", "O", "O"]);

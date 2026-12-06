@@ -25,6 +25,12 @@
 - The options `display-panes-format` and `display-panes-border-style`, and
   the formats `pane_unzoomed_width` and `pane_unzoomed_height` (tmux 3.8).
   The `display-panes` options are window options.
+- `choose-tree`, `choose-client` and `choose-buffer` sort as tmux 3.8
+  does: `-O` and the `O` key take the orders of the list commands
+  (`index`, `name`, `activity` and `z` in the tree, `name`, `size`,
+  `creation` and `activity` for clients, `creation`, `name` and `size` for
+  buffers), the title shows the order by its name, and panes in the tree
+  are sorted too.
 
 ### Changes
 

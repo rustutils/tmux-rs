@@ -15,11 +15,13 @@ use crate::options_::options_get_number_;
 use crate::prompt::{Fire, KeyResult};
 use crate::prompt_draw::{OwnedPrompt, prompt_call, prompt_draw, prompt_env, prompt_layout, prompt_setup};
 use crate::prompt_history::prompt_history_add;
+use crate::sort::{SortCriteria, SortOrder};
 use crate::*;
 
-pub type mode_tree_build_cb = Option<
-    unsafe fn(_: NonNull<c_void>, _: *mut mode_tree_sort_criteria, _: *mut u64, _: *const u8),
->;
+/// Builds a mode's items, sorted by the criteria given (a copy of the
+/// mode tree's, so the callback may change the tree).
+pub type mode_tree_build_cb =
+    Option<unsafe fn(_: NonNull<c_void>, _: &SortCriteria, _: *mut u64, _: *const u8)>;
 pub type mode_tree_draw_cb = Option<
     unsafe fn(
         _: *mut c_void,
@@ -53,8 +55,10 @@ pub struct mode_tree_data {
     modedata: *mut c_void,
     menu: &'static [menu_item],
 
-    sort_list: &'static [&'static str],
-    sort_crit: mode_tree_sort_criteria,
+    /// How the items are sorted. Its `order_seq` is the mode's orders,
+    /// which the O key cycles through. A mode without orders (customize
+    /// mode) shows no sort in its title.
+    sort_crit: SortCriteria,
 
     buildcb: mode_tree_build_cb,
     drawcb: mode_tree_draw_cb,
@@ -487,7 +491,7 @@ pub unsafe fn mode_tree_start(
     keycb: mode_tree_key_cb,
     modedata: *mut c_void,
     menu: &'static [menu_item],
-    sort_list: &'static [&'static str],
+    order_seq: &'static [SortOrder],
     s: *mut *mut screen,
 ) -> *mut mode_tree_data {
     unsafe {
@@ -496,7 +500,6 @@ pub unsafe fn mode_tree_start(
             wp: pane_id_from_ptr(wp),
             modedata,
             menu,
-            sort_list,
             preview: !args_has(args, 'N'),
 
             buildcb,
@@ -507,7 +510,13 @@ pub unsafe fn mode_tree_start(
             keycb,
             dead: 0,
             zoomed: 0,
-            sort_crit: mode_tree_sort_criteria::default(),
+            // An unknown -O was refused by the command, as 3.8's
+            // sort_order_from_string gives SORT_END for it.
+            sort_crit: SortCriteria {
+                order: cstr_to_str_(args_get_(args, 'O')).and_then(SortOrder::from_name),
+                reversed: args_has(args, 'r'),
+                order_seq,
+            },
             children: Vec::new(),
             saved: Vec::new(),
             line_list: Vec::default(),
@@ -529,14 +538,6 @@ pub unsafe fn mode_tree_start(
             prompt_cx: 0,
             prompt_top: false,
         });
-
-        let sort = args_get_(args, 'O');
-        if !sort.is_null()
-            && let Some(pos) = mtd.sort_list.iter().position(|e| strcaseeq_(sort, e))
-        {
-            mtd.sort_crit.field = pos as u32;
-        }
-        mtd.sort_crit.reversed = args_has(args, 'r');
 
         *s = &raw mut mtd.screen;
         screen_init(
@@ -603,9 +604,14 @@ pub unsafe fn mode_tree_build(mtd: *mut mode_tree_data) {
         debug_assert!((*mtd).saved.is_empty());
         (*mtd).saved = std::mem::take(&mut (*mtd).children);
 
+        // 3.8's sort callback: a mode with orders starts at its first.
+        if (*mtd).sort_crit.order.is_none() {
+            (*mtd).sort_crit.order = (*mtd).sort_crit.order_seq.first().copied();
+        }
+        let crit = (*mtd).sort_crit.clone();
         (*mtd).buildcb.unwrap()(
             NonNull::new((*mtd).modedata).unwrap(),
-            &raw mut (*mtd).sort_crit,
+            &crit,
             &raw mut tag,
             (*mtd).filter,
         );
@@ -613,7 +619,7 @@ pub unsafe fn mode_tree_build(mtd: *mut mode_tree_data) {
         if (*mtd).no_matches != 0 {
             (*mtd).buildcb.unwrap()(
                 NonNull::new((*mtd).modedata).unwrap(),
-                &raw mut (*mtd).sort_crit,
+                &crit,
                 &raw mut tag,
                 null_mut(),
             );
@@ -923,11 +929,11 @@ pub unsafe fn mode_tree_draw(mtd: &mut mode_tree_data) {
                 None,
             );
 
-            let text = if !mtd.sort_list.is_empty() {
+            let text = if !mtd.sort_crit.order_seq.is_empty() {
                 format_nul!(
                     " {} (sort: {}{})",
                     _s((*mti).name),
-                    mtd.sort_list[mtd.sort_crit.field as usize],
+                    mtd.sort_crit.order.map_or("", SortOrder::name),
                     if mtd.sort_crit.reversed {
                         ", reversed"
                     } else {
@@ -1692,12 +1698,8 @@ pub unsafe fn mode_tree_key(
                     }
                 }
             }
-            #[expect(clippy::needless_borrow, reason = "false positive")]
             code::O_UPPER => {
-                (*mtd).sort_crit.field += 1;
-                if (*mtd).sort_crit.field >= (&(*mtd).sort_list).len() as u32 {
-                    (*mtd).sort_crit.field = 0;
-                }
+                (*mtd).sort_crit.next_order();
                 mode_tree_build(mtd);
             }
             code::R => {

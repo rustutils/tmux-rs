@@ -11,6 +11,8 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use crate::sort::{SortCriteria, SortOrder};
+use crate::sort_get::sort_get_clients;
 use crate::*;
 
 static WINDOW_CLIENT_DEFAULT_COMMAND: &str = "detach-client -t '%%'";
@@ -45,15 +47,14 @@ pub static WINDOW_CLIENT_MODE: window_mode = window_mode {
     formats: None,
 };
 
-#[derive(num_enum::TryFromPrimitive)]
-#[repr(u32)]
-pub enum window_client_sort_type {
-    WINDOW_CLIENT_BY_NAME,
-    WINDOW_CLIENT_BY_SIZE,
-    WINDOW_CLIENT_BY_CREATION_TIME,
-    WINDOW_CLIENT_BY_ACTIVITY_TIME,
-}
-static WINDOW_CLIENT_SORT_LIST: [&str; 4] = ["name", "size", "creation", "activity"];
+/// The orders the O key cycles through, as 3.8's
+/// `window_client_order_seq`.
+static WINDOW_CLIENT_ORDER_SEQ: [SortOrder; 4] = [
+    SortOrder::Name,
+    SortOrder::Size,
+    SortOrder::Creation,
+    SortOrder::Activity,
+];
 
 /// A line of the client tree: the client by ID and its terminal's name,
 /// copied when the line is built (the Enter command names the client by
@@ -109,9 +110,14 @@ pub unsafe fn window_client_free_item(item: *mut window_client_itemdata) {
     }
 }
 
+/// The client mode's build callback: the attached clients with a session
+/// in the order of `sort_crit` (`sort_get_clients`), filtered by `filter`.
+///
+/// # Safety
+/// `modedata` must be the client mode's data.
 pub unsafe fn window_client_build(
     modedata: NonNull<c_void>,
-    sort_crit: *mut mode_tree_sort_criteria,
+    sort_crit: &SortCriteria,
     _tag: *mut u64,
     filter: *const u8,
 ) {
@@ -124,53 +130,12 @@ pub unsafe fn window_client_build(
         }
         (*data).item_list = Vec::new();
 
-        for c in clients_iter() {
+        for c in sort_get_clients(sort_crit) {
             if client_get_session(c).is_null() || (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
                 continue;
             }
 
             window_client_add_item(data, c);
-        }
-
-        // TODO double check this ordering is correct
-        match window_client_sort_type::try_from((*sort_crit).field) {
-            Ok(window_client_sort_type::WINDOW_CLIENT_BY_SIZE) => {
-                (*data).item_list.sort_by(|itema, itemb| {
-                    let ca = window_client_item_client(*itema);
-                    let cb = window_client_item_client(*itemb);
-
-                    (*cb)
-                        .tty
-                        .state.sx
-                        .cmp(&(*ca).tty.state.sx)
-                        .then_with(|| (*cb).tty.state.sy.cmp(&(*ca).tty.state.sy))
-                        .then_with(|| (*ca).name.cmp(&(*cb).name))
-                        .maybe_reverse((*sort_crit).reversed)
-                });
-            }
-            Ok(window_client_sort_type::WINDOW_CLIENT_BY_CREATION_TIME) => {
-                (*data).item_list.sort_by(|itema, itemb| {
-                    let ca = window_client_item_client(*itema);
-                    let cb = window_client_item_client(*itemb);
-
-                    (*cb).creation_time
-                        .cmp(&(*ca).creation_time)
-                        .then_with(|| (*ca).name.cmp(&(*cb).name))
-                        .maybe_reverse((*sort_crit).reversed)
-                });
-            }
-            Ok(window_client_sort_type::WINDOW_CLIENT_BY_ACTIVITY_TIME) => {
-                (*data).item_list.sort_by(|itema, itemb| {
-                    let ca = window_client_item_client(*itema);
-                    let cb = window_client_item_client(*itemb);
-
-                    (*cb).activity_time
-                        .cmp(&(*ca).activity_time)
-                        .then_with(|| (*ca).name.cmp(&(*cb).name))
-                        .maybe_reverse((*sort_crit).reversed)
-                });
-            }
-            _ => {}
         }
 
         for item in (*data).item_list.iter().copied() {
@@ -332,7 +297,7 @@ pub unsafe fn window_client_init(
             Some(window_client_get_key),
             data.cast(),
             WINDOW_CLIENT_MENU_ITEMS.as_slice(),
-            &WINDOW_CLIENT_SORT_LIST,
+            &WINDOW_CLIENT_ORDER_SEQ,
             &raw mut s,
         );
         mode_tree_zoom((*data).data, args);
