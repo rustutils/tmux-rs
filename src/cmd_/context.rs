@@ -551,6 +551,9 @@ pub trait CmdHost {
     /// in a session.
     fn place_view(&mut self) -> Option<crate::placement::PlaceView>;
 
+    /// What `client` shows over its panes.
+    fn client_overlay(&mut self, client: ClientId) -> super::overlay_op::OverlayState;
+
     /// The lines of `pane` that `request` asks for, as text
     /// (`crate::capture::capture`). None when it asks for the saved
     /// screen and the alternate screen is not on.
@@ -747,6 +750,20 @@ impl<'a> CmdArgs<'a> {
             .tree
             .get(&(flag as u8))
             .is_some_and(|entry| entry.count != 0)
+    }
+
+    /// How many times `flag` was given (`args_has`, which counts).
+    pub fn times(self, flag: char) -> u32 {
+        debug_assert!(flag.is_ascii());
+        self.args.tree.get(&(flag as u8)).map_or(0, |entry| entry.count)
+    }
+
+    /// The value of `flag` as a number between `min` and `max` or a
+    /// percentage of `whole` (`args_percentage`). None when the flag was
+    /// not given.
+    pub fn percentage(self, flag: char, min: i64, max: i64, whole: i64) -> Option<Result<i64, String>> {
+        self.get(flag)
+            .map(|value| crate::arguments::string_percentage(value, min, max, whole))
     }
 
     /// The last value given with `flag`, as `args_get`.
@@ -1515,6 +1532,8 @@ pub(crate) mod testing {
         pub mouse_session: Option<SessionId>,
         /// What `place_view` answers.
         pub place_view: Option<crate::placement::PlaceView>,
+        /// What every client shows over its panes (None when unset).
+        pub overlay: Option<crate::cmd_::overlay_op::OverlayState>,
         /// What `capture` returns, whatever it is asked, and the
         /// requests it was asked.
         pub captured: Option<Vec<u8>>,
@@ -1612,6 +1631,10 @@ pub(crate) mod testing {
 
         fn place_view(&mut self) -> Option<crate::placement::PlaceView> {
             self.place_view
+        }
+
+        fn client_overlay(&mut self, _client: ClientId) -> crate::cmd_::overlay_op::OverlayState {
+            self.overlay.unwrap_or(crate::cmd_::overlay_op::OverlayState::None)
         }
 
         fn capture(&mut self, pane: PaneId, request: &crate::capture::CaptureRequest) -> Option<Vec<u8>> {

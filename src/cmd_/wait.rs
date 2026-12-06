@@ -14,7 +14,7 @@
 //! What a converted command waits for, other than a client file.
 //!
 //! A command that waits returns [`CmdFlow::Wait`](super::context::CmdFlow)
-//! with a [`WaitOn`]: a delay, a job or a prompt, each with a
+//! with a [`WaitOn`]: a delay, a job, a prompt or a popup, each with a
 //! continuation. Without `background` the command's queue item waits,
 //! and the continuation runs with a new context for the item when the
 //! wait is over (as for a client file). With `background` the command
@@ -32,6 +32,7 @@
 use std::time::Duration;
 
 use super::context::{CmdCtx, CmdResult};
+use super::overlay_op::PopupSpec;
 use crate::arguments::CommandsState;
 use crate::prompt::KeyResult;
 use crate::prompt_history::PromptType;
@@ -49,6 +50,9 @@ pub type JobThen = Box<dyn FnOnce(&mut CmdCtx<'_>, JobDone) -> CmdResult>;
 /// prompt does next.
 pub type PromptThen = Box<dyn FnMut(&mut CmdCtx<'_>, PromptAnswer) -> PromptReply>;
 
+/// What runs when a popup has closed, with its program's status.
+pub type PopupThen = Box<dyn FnOnce(&mut CmdCtx<'_>, i32) -> CmdResult>;
+
 /// What a command waits for.
 pub enum WaitOn {
     /// A timer (run-shell -d, and 0 without it, as C).
@@ -57,6 +61,9 @@ pub enum WaitOn {
     Job { job: JobSpec, then: JobThen },
     /// An answer typed into a prompt.
     Prompt { prompt: PromptSpec, then: PromptThen },
+    /// A popup to open and wait for (display-popup). A popup that does
+    /// not open is not waited for, and `then` does not run.
+    Popup { popup: PopupSpec, then: PopupThen },
 }
 
 /// A shell command to run.

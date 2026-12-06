@@ -23,7 +23,7 @@ use geometry::{Border, DragOutcome, Dragging, PopupGeometry};
 
 bitflags::bitflags! {
     #[repr(transparent)]
-    #[derive(Copy, Clone, Default, Eq, PartialEq)]
+    #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
     pub struct popup_flag : i32 {
         const POPUP_CLOSEEXIT = 0x1;
         const POPUP_CLOSEEXITZERO = 0x2;
@@ -34,13 +34,17 @@ bitflags::bitflags! {
 }
 
 pub type popup_close_cb = Option<unsafe fn(_: i32, _: *mut c_void)>;
+
+/// What runs when a popup closes, with its program's status: the
+/// continuation of the display-popup that waits for it.
+pub type PopupDone = Box<dyn FnOnce(i32)>;
 pub type popup_finish_edit_cb = Option<unsafe fn(_: *mut u8, _: usize, _: *mut c_void)>;
 
 pub struct popup_data {
     pub c: ClientId,
-    /// The waiting item of display-popup -E, continued when the popup
-    /// closes.
-    pub item: Option<ItemId>,
+    /// What runs when the popup closes (the display-popup waiting for
+    /// it). Written with `ptr::write`, the struct is zeroed.
+    pub done: Option<PopupDone>,
     pub flags: popup_flag,
     pub title: *mut u8,
 
@@ -274,18 +278,14 @@ pub unsafe fn popup_draw_cb(c: *mut client, pd: *mut popup_data) {
 /// `pd` must be a valid popup, which is gone afterwards.
 pub unsafe fn popup_free_cb(pd: *mut popup_data) {
     unsafe {
-        let item = waiter_item((*pd).item);
+        let done = (*pd).done.take();
 
         if let Some(cb) = (*pd).cb {
             cb((*pd).status, (*pd).arg);
         }
 
-        if !item.is_null() {
-            let client = cmdq_get_client(item);
-            if !client.is_null() && client_get_session(client).is_null() {
-                (*client).retval = (*pd).status;
-            }
-            cmdq_continue((*item).id);
+        if let Some(done) = done {
+            done((*pd).status);
         }
         popup_free(pd);
     }
@@ -309,6 +309,7 @@ unsafe fn popup_free(pd: *mut popup_data) {
         free_((*pd).title);
         (*pd).style = None;
         (*pd).border_style = None;
+        (*pd).done = None;
         free_(pd);
     }
 }
@@ -493,14 +494,6 @@ pub unsafe fn popup_job_complete_cb(job: JobId) {
     }
 }
 
-/// Whether client `c` has a popup open (`popup_present`).
-///
-/// # Safety
-/// `c` must be a valid client.
-pub unsafe fn popup_present(c: *mut client) -> bool {
-    unsafe { matches!((*c).overlay, Some(ClientOverlay::Popup(_))) }
-}
-
 /// Changes the popup open on client `c` (`popup_modify`, display-popup
 /// on an open popup in 3.8): the title, the styles and the border lines
 /// where given, and the flags if Some. A border that comes or goes
@@ -575,7 +568,7 @@ pub unsafe fn popup_modify(
 pub unsafe fn popup_display(
     flags: popup_flag,
     mut lines: box_lines,
-    item: *mut cmdq_item,
+    done: Option<PopupDone>,
     px: c_uint,
     py: c_uint,
     sx: c_uint,
@@ -625,7 +618,7 @@ pub unsafe fn popup_display(
         }
 
         let pd = xcalloc1::<popup_data>() as *mut popup_data;
-        (*pd).item = if item.is_null() { None } else { Some((*item).id) };
+        std::ptr::write(&raw mut (*pd).done, done);
         (*pd).flags = flags;
         if !title.is_null() {
             (*pd).title = xstrdup(title).as_ptr();
@@ -794,7 +787,7 @@ pub unsafe fn popup_editor(
         if popup_display(
             popup_flag::POPUP_CLOSEEXIT,
             box_lines::BOX_LINES_DEFAULT,
-            null_mut(),
+            None,
             px,
             py,
             sx,

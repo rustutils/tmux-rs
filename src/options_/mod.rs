@@ -572,16 +572,6 @@ pub unsafe fn options_string_to_style(oo: *mut options, name: &str, ft: *mut for
     }
 }
 
-/// The index of a choice, or the "unknown value" error.
-pub unsafe fn options_find_choice(oe: *const options_table_entry, value: *const u8) -> Result<i32, CString> {
-    unsafe {
-        (*oe)
-            .find_choice(&cstr_to_string_lossy(value))
-            .map(|n| n as i32)
-            .map_err(|e| CString::new(e.to_string()).unwrap_or_default())
-    }
-}
-
 /// Sets an option that is not an array from a string, checking the value
 /// for the option's type. `oe` is null for a user option.
 pub unsafe fn options_from_string(

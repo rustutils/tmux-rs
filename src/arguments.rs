@@ -385,27 +385,6 @@ pub unsafe fn args_free(args: *mut args) {
     }
 }
 
-pub unsafe fn args_to_vector(args: *const args, argc: *mut i32, argv: *mut *mut *mut u8) {
-    unsafe {
-        *argc = 0;
-        *argv = null_mut();
-
-        for value in &(*args).values {
-            match value {
-                args_value::None => (),
-                args_value::String { string } => {
-                    cmd_append_argv(argc, argv, string.as_ptr().cast());
-                }
-                args_value::Commands { cmdlist, .. } => {
-                    let s = cmd_list_print(&**cmdlist, 0);
-                    cmd_append_argv(argc, argv, s);
-                    free_(s);
-                }
-            }
-        }
-    }
-}
-
 pub unsafe fn args_from_vector(argc: i32, argv: *const *mut u8) -> Vec<args_value> {
     unsafe {
         let mut values = Vec::with_capacity(argc as usize);
@@ -565,15 +544,6 @@ pub unsafe fn args_escape(s: *const u8) -> *mut u8 {
 
 // a better name for this might be args_count, but that name already exists
 // so it would be confusing to use
-pub unsafe fn args_has_count(args: *mut args, flag: u8) -> i32 {
-    unsafe {
-        match args_find_ref(&*args, flag) {
-            Some(entry) => entry.count as i32,
-            None => 0,
-        }
-    }
-}
-
 pub unsafe fn args_has(args: *mut args, flag: char) -> bool {
     debug_assert!(flag.is_ascii());
     unsafe {
@@ -842,63 +812,39 @@ pub unsafe fn args_strtonum(
     }
 }
 
-/// Convert an argument to a number which may be a percentage.
-pub unsafe fn args_percentage(
-    args: *mut args,
-    flag: u8,
-    minval: i64,
-    maxval: i64,
-    curval: i64,
-) -> Result<i64, String> {
-    unsafe {
-        let entry = args_find(args, flag);
-        if entry.is_null() {
-            return Err("missing".into());
-        }
-        let Some(args_value::String { string }) = (*entry).values.last() else {
-            return Err("empty".into());
-        };
-        let value = string.as_ptr().cast();
-        args_string_percentage(value, minval, maxval, curval)
-    }
-}
-
 /// Convert a string to a number which may be a percentage. A
-/// percentage may go up to 1000 (3.8) and is of `curval`.
-pub unsafe fn args_string_percentage(
-    value: *const u8,
-    minval: i64,
-    maxval: i64,
-    curval: i64,
-) -> Result<i64, String> {
-    unsafe {
-        let valuelen: usize = strlen(value);
-
-        if valuelen == 0 {
-            return Err("empty".into());
-        }
-        let ll;
-        if *value.add(valuelen - 1) == b'%' {
-            let copy = xstrdup(value).as_ptr();
-            *copy.add(valuelen - 1) = b'\0';
-
-            let tmp = strtonum(copy, 0, 1000);
-            free_(copy);
-            let pct = tmp.map_err(|errstr| errstr.to_string_lossy().into_owned())?;
-            ll = (curval * pct) / 100;
+/// percentage may go up to 1000 (3.8) and is of `curval`. The error is
+/// strtonum's ("invalid", "too small", "too large") or "empty".
+pub fn string_percentage(value: &[u8], minval: i64, maxval: i64, curval: i64) -> Result<i64, String> {
+    let number = |text: &[u8], min, max| {
+        let text = std::str::from_utf8(text).unwrap_or("\u{fffd}");
+        tmux_compat::strtonum_(text, min, max).map_err(|e| e.to_string_lossy().into_owned())
+    };
+    match value {
+        [] => Err("empty".into()),
+        [number_part @ .., b'%'] => {
+            let pct = number(number_part, 0, 1000)?;
+            let ll = (curval * pct) / 100;
             if ll < minval {
                 return Err("too small".into());
             }
             if ll > maxval {
                 return Err("too large".into());
             }
-        } else {
-            ll = strtonum(value, minval, maxval)
-                .map_err(|errstr| errstr.to_string_lossy().into_owned())?;
+            Ok(ll)
         }
-
-        Ok(ll)
+        _ => number(value, minval, maxval),
     }
+}
+
+/// [`string_percentage`] of a C string.
+///
+/// # Safety
+/// `value` must be a C string.
+pub unsafe fn args_string_percentage(value: *const u8, minval: i64, maxval: i64, curval: i64) -> Result<i64, String> {
+    // SAFETY: the caller passes a C string.
+    let value = unsafe { CStr::from_ptr(value.cast()) }.to_bytes();
+    string_percentage(value, minval, maxval, curval)
 }
 
 /// Convert a string to a number which may be a percentage, and expand formats.
@@ -1070,7 +1016,7 @@ mod tests {
             args_set(args, b'v', None, 0);
             args_set(args, b'v', None, 0);
             args_set(args, b'v', None, 0);
-            assert_eq!(args_has_count(args, b'v'), 3);
+            assert_eq!(crate::cmd_::context::CmdArgs::new(&*args).times('v'), 3);
             args_free(args);
         }
     }

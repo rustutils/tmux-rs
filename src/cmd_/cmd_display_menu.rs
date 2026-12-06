@@ -11,17 +11,29 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+//! display-menu and display-popup, converted to run in a [`CmdCtx`]
+//! (run 51). Both build what they open as values: the menu with its
+//! items expanded, the popup's place, size and program. Placing reads a
+//! [`PlaceView`](crate::placement::PlaceView) the host answers.
+//! `src/overlay_ops.rs` opens them. display-popup waits until its popup
+//! closes (`WaitOn::Popup`).
+
+#![forbid(unsafe_code)]
+
 use tmux_compat::strtonum_;
 
 use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
-use crate::cmd_::overlay_op::{MenuOpen, OverlayOp};
+use crate::cmd_::overlay_op::{MenuOpen, OverlayOp, OverlayState, PopupModify, PopupProgram, PopupSpec};
+use crate::cmd_::wait::WaitOn;
+use crate::popup::popup_flag;
 use crate::format_draw_::format_width;
 use crate::key_string::key_string_lookup_name;
 use crate::menu_::{Menu, menu_flags};
 use crate::options_::{OPTION_TABLE, OptionId, option_id};
 use crate::placement::{self, Placed};
-use crate::options_::{options_find_choice, options_get, options_get_string_, options_table_entry};
-use crate::*;
+use crate::{
+    CmdExec, args_parse, args_parse_type, box_lines, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag,
+};
 
 pub static CMD_DISPLAY_MENU_ENTRY: cmd_entry = cmd_entry {
     name: "display-menu",
@@ -50,7 +62,7 @@ pub static CMD_DISPLAY_POPUP_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::CMD_AFTERHOOK.union(cmd_flag::CMD_CLIENT_CFLAG),
-    exec: CmdExec::Old(cmd_display_popup_exec),
+    exec: CmdExec::Ctx(cmd_display_popup_exec),
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -87,52 +99,6 @@ fn cmd_display_menu_args_parse(args: CmdArgs<'_>, idx: u32) -> args_parse_type {
         i += 1;
     }
     type_
-}
-
-/// `template` expanded for the item's target with the popup_* `values`
-/// added.
-///
-/// # Safety
-/// `item` must be a valid queue item.
-unsafe fn cmd_display_menu_expand(item: *mut cmdq_item, values: &[placement::Value], template: &[u8]) -> Vec<u8> {
-    unsafe {
-        let ft = format_create_from_target(item);
-        for (name, value) in values {
-            format_add!(ft, name, "{value}");
-        }
-        let template = CString::new(template).unwrap_or_default();
-        let p = format_expand(ft, template.as_ptr().cast());
-        let out = CStr::from_ptr(p.cast()).to_bytes().to_vec();
-        free_(p);
-        format_free(ft);
-        out
-    }
-}
-
-/// Where a popup of `w` by `h` goes on client `tc`'s terminal, from -x
-/// and -y (`cmd_display_menu_get_position`), or None when it does not
-/// fit.
-///
-/// # Safety
-/// As [`crate::overlay_ops::place_view`], and `args` the item's arguments.
-unsafe fn cmd_display_menu_get_position(
-    tc: *mut client,
-    item: *mut cmdq_item,
-    args: *mut args,
-    w: u32,
-    h: u32,
-) -> Option<(u32, u32)> {
-    unsafe {
-        let view = crate::overlay_ops::place_view(tc, item);
-        let values = placement::popup_values(&view, w, h)?;
-        let arg = |flag| {
-            let p = args_get_(args, flag);
-            (!p.is_null()).then(|| CStr::from_ptr(p.cast()).to_bytes())
-        };
-        let x = cmd_display_menu_expand(item, &values, &placement::template(Placed::Popup, true, arg('x')));
-        let y = cmd_display_menu_expand(item, &values, &placement::template(Placed::Popup, false, arg('y')));
-        Some(placement::popup_place(view.term, w, h, &x, &y))
-    }
 }
 
 /// display-menu's errors, with C's messages.
@@ -262,177 +228,136 @@ fn cmd_display_menu_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     Ok(CmdFlow::Done)
 }
 
-/// display-popup: opens a popup with a program on the target client, or
-/// changes the popup open there (3.8).
-unsafe fn cmd_display_popup_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let target = cmdq_get_target(item);
-        let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let tc = cmdq_get_target_client(item);
-        let tty = &raw mut (*tc).tty;
-        let style = args_get(args, b's');
-        let border_style = args_get(args, b'S');
-        let modify = popup_present(tc);
-        let mut argc = 0;
-        let mut argv = null_mut();
-        let mut lines = box_lines::BOX_LINES_DEFAULT as i32;
-        let (mut px, mut py, mut w, mut h) = (0, 0, 0, 0);
-        let count = args_count(args);
-        let mut env: Option<Environ> = None;
-        let mut cwd = null_mut();
-        let mut shellcmd = null();
-        let o = (*winlink_window((*s).curw_id())).options;
+/// display-popup's errors, with C's messages.
+#[derive(Debug, thiserror::Error)]
+enum PopupError {
+    #[error("height {0}")]
+    Height(String),
+    #[error("width {0}")]
+    Width(String),
+    #[error("popup-border-lines {0}")]
+    BorderLines(String),
+}
 
-        if args_has(args, 'C') {
-            server_client_clear_overlay(tc);
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-        if (*tc).flags.intersects(client_flag::CONTROL) {
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-        if !modify && (*tc).overlay.is_some() {
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-
-        if !modify {
-            h = (*tty).state.sy / 2;
-            if args_has(args, 'h') {
-                h = match args_percentage(args, b'h', 1, (*tty).state.sy as i64, (*tty).state.sy as i64) {
-                    Ok(v) => v as u32,
-                    Err(cause) => {
-                        cmdq_error!(item, "height {}", cause);
-                        return cmd_retval::CMD_RETURN_ERROR;
-                    }
-                };
-            }
-
-            w = (*tty).state.sx / 2;
-            if args_has(args, 'w') {
-                w = match args_percentage(args, b'w', 1, (*tty).state.sx as i64, (*tty).state.sx as i64) {
-                    Ok(v) => v as u32,
-                    Err(cause) => {
-                        cmdq_error!(item, "width {}", cause);
-                        return cmd_retval::CMD_RETURN_ERROR;
-                    }
-                };
-            }
-
-            w = w.min((*tty).state.sx);
-            h = h.min((*tty).state.sy);
-            let Some(place) = cmd_display_menu_get_position(tc, item, args, w, h) else {
-                return cmd_retval::CMD_RETURN_NORMAL;
-            };
-            (px, py) = place;
-
-            let value = args_get(args, b'd');
-            cwd = if !value.is_null() {
-                format_single_from_target(item, value)
-            } else {
-                let p = server_client_get_cwd(tc, s);
-                let pc = std::ffi::CString::new(p.to_string_lossy().as_bytes()).unwrap_or_default();
-                xstrdup(pc.as_ptr().cast()).as_ptr()
-            };
-            if count == 0 {
-                shellcmd = options_get_string_((*s).options, "default-command");
-            } else if count == 1 {
-                shellcmd = args_string(args, 0);
-            }
-            if count <= 1 && (shellcmd.is_null() || *shellcmd == b'\0') {
-                shellcmd = null_mut();
-                let mut shell = options_get_string_((*s).options, "default-shell");
-                if !checkshell_(shell) {
-                    shell = _PATH_BSHELL;
-                }
-                cmd_append_argv(&raw mut argc, &raw mut argv, shell);
-            } else {
-                args_to_vector(args, &raw mut argc, &raw mut argv);
-            }
-
-            if args_has(args, 'e') {
-                let mut e = Environ::new();
-                for av in args_flag_values(args, b'e') {
-                    if let args_value::String { string } = av {
-                        e.put(string.as_bytes(), EnvironFlags::empty());
-                    }
-                }
-                env = Some(e);
-            }
-        }
-
-        let free_all = |argc, argv, cwd, title| {
-            cmd_free_argv(argc, argv);
-            free_(cwd);
-            free_(title);
-        };
-
-        let value = args_get(args, b'b');
-        if args_has(args, 'B') {
-            lines = box_lines::BOX_LINES_NONE as i32;
-        } else if !value.is_null() {
-            let oe = options_get(&mut *o, "popup-border-lines");
-            lines = match options_find_choice(options_table_entry(oe), value) {
-                Ok(ok) => ok,
-                Err(cause) => {
-                    cmdq_error!(item, "popup-border-lines {}", cause.to_str().unwrap());
-                    free_all(argc, argv, cwd, null_mut::<u8>());
-                    return cmd_retval::CMD_RETURN_ERROR;
-                }
-            };
-        }
-        let lines = box_lines::try_from(lines).unwrap();
-
-        // Without -T an open popup's title is cleared, as in 3.8.
-        let title = if args_has(args, 'T') {
-            format_single_from_target(item, args_get(args, b'T'))
-        } else {
-            xstrdup_(c"").as_ptr()
-        };
-
-        // A new popup starts with no flags, an open one keeps its own
-        // unless -N or a flag is given.
-        let mut flags = (args_has(args, 'N') || !modify).then(popup_flag::empty);
-        if args_has_count(args, b'E') > 1 {
-            flags = Some(flags.unwrap_or_default() | popup_flag::POPUP_CLOSEEXITZERO);
-        } else if args_has(args, 'E') {
-            flags = Some(flags.unwrap_or_default() | popup_flag::POPUP_CLOSEEXIT);
-        }
-        if args_has(args, 'k') {
-            flags = Some(flags.unwrap_or_default() | popup_flag::POPUP_CLOSEANYKEY);
-        }
-
-        if modify {
-            popup_modify(tc, title, style, border_style, lines, flags);
-            free_all(argc, argv, cwd, title);
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-        let failed = popup_display(
-            flags.unwrap_or_default(),
-            lines,
-            item,
-            px,
-            py,
-            w,
-            h,
-            env.as_ref(),
-            shellcmd,
-            argc,
-            argv,
-            cwd,
-            title,
-            tc,
-            s,
-            style,
-            border_style,
-            None,
-            null_mut(),
-        ) != 0;
-        free_all(argc, argv, cwd, title);
-        if failed {
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-        cmd_retval::CMD_RETURN_WAIT
+/// display-popup: opens a popup with a program on the target client and
+/// waits until it closes, then gives a client that is not attached the
+/// program's status. On a client with a popup open it changes that
+/// popup instead (3.8), with -C it closes the client's overlay. A
+/// control client gets none, a client with display-panes open neither.
+fn cmd_display_popup_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    let Some(tc) = ctx.target_client() else {
+        debug_assert!(false, "display-popup without a target client");
+        return Ok(CmdFlow::Done);
+    };
+    if args.has('C') {
+        ctx.overlay_op(OverlayOp::Clear(tc.id));
+        return Ok(CmdFlow::Done);
     }
+    if tc.control {
+        return Ok(CmdFlow::Done);
+    }
+    let overlay = ctx.host().client_overlay(tc.id);
+    let modify = overlay == OverlayState::Popup;
+    if !modify && overlay != OverlayState::None {
+        return Ok(CmdFlow::Done);
+    }
+
+    // What only a new popup needs: its place and size, its program.
+    let mut new = None;
+    if !modify {
+        let Some(view) = ctx.host().place_view() else {
+            return Ok(CmdFlow::Done);
+        };
+        let (sx, sy) = view.term;
+        let h = match args.percentage('h', 1, sy.into(), sy.into()) {
+            Some(h) => h.map_err(PopupError::Height)? as u32,
+            None => sy / 2,
+        };
+        let w = match args.percentage('w', 1, sx.into(), sx.into()) {
+            Some(w) => w.map_err(PopupError::Width)? as u32,
+            None => sx / 2,
+        };
+        let (w, h) = (w.min(sx), h.min(sy));
+        let Some(values) = placement::popup_values(&view, w, h) else {
+            return Ok(CmdFlow::Done);
+        };
+        let x = expand_place(ctx, &values, &placement::template(Placed::Popup, true, args.get('x')));
+        let y = expand_place(ctx, &values, &placement::template(Placed::Popup, false, args.get('y')));
+        let at = placement::popup_place(view.term, w, h, &x, &y);
+
+        let cwd = args.get('d').map(|d| ctx.expand_target(d));
+        let program = match args.count() {
+            0 => PopupProgram::Default,
+            1 => PopupProgram::Shell(args.string(0).unwrap_or_default().to_vec()),
+            _ => PopupProgram::Argv(args.vector()),
+        };
+        let environment = args.has('e').then(|| args.values('e').map(<[u8]>::to_vec).collect());
+        new = Some((at, (w, h), cwd, program, environment));
+    }
+
+    let lines = if args.has('B') {
+        box_lines::BOX_LINES_NONE
+    } else if let Some(value) = args.get('b') {
+        border_lines(option_id!("popup-border-lines"), value).map_err(PopupError::BorderLines)?
+    } else {
+        box_lines::BOX_LINES_DEFAULT
+    };
+
+    // Without -T an open popup's title is cleared, as in 3.8.
+    let title = match args.get('T') {
+        Some(title) => ctx.expand_target(title),
+        None => Vec::new(),
+    };
+
+    // A new popup starts with no flags, an open one keeps its own unless
+    // -N or a flag is given.
+    let mut flags = (args.has('N') || !modify).then(popup_flag::empty);
+    if args.times('E') > 1 {
+        flags = Some(flags.unwrap_or_default() | popup_flag::POPUP_CLOSEEXITZERO);
+    } else if args.has('E') {
+        flags = Some(flags.unwrap_or_default() | popup_flag::POPUP_CLOSEEXIT);
+    }
+    if args.has('k') {
+        flags = Some(flags.unwrap_or_default() | popup_flag::POPUP_CLOSEANYKEY);
+    }
+
+    let style = |flag| args.get(flag).map(<[u8]>::to_vec);
+    let Some((at, size, cwd, program, environment)) = new else {
+        ctx.overlay_op(OverlayOp::ModifyPopup(PopupModify {
+            client: tc.id,
+            title,
+            style: style('s'),
+            border_style: style('S'),
+            lines,
+            flags,
+        }));
+        return Ok(CmdFlow::Done);
+    };
+    let popup = PopupSpec {
+        client: tc.id,
+        session: ctx.target_session().map(|s| s.id),
+        flags: flags.unwrap_or_default(),
+        lines,
+        at,
+        size,
+        environment,
+        program,
+        cwd,
+        title,
+        style: style('s'),
+        border_style: style('S'),
+    };
+    Ok(CmdFlow::Wait {
+        on: WaitOn::Popup {
+            popup,
+            then: Box::new(|ctx, status| {
+                ctx.set_client_retval(status);
+                Ok(CmdFlow::Done)
+            }),
+        },
+        background: false,
+    })
 }
 
 #[cfg(test)]
@@ -556,5 +481,137 @@ mod menu_tests {
         let (_, ops) = run(&[('b', Some("double"))], &["one", "a", "x"], Some(view()));
         let [OverlayOp::Menu(open)] = &ops[..] else { panic!("{ops:?}") };
         assert_eq!(open.lines, box_lines::BOX_LINES_DOUBLE);
+    }
+}
+
+#[cfg(test)]
+mod popup_tests {
+    use std::rc::Rc;
+
+    use super::*;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::cmd_::context::{ClientInfo, CmdEffect, SessionInfo};
+    use crate::placement::PlaceView;
+    use crate::{ClientId, SessionId};
+
+    fn view() -> PlaceView {
+        PlaceView {
+            term: (40, 12),
+            view: (0, 0, 40, 12),
+            window: (40, 12),
+            pane: (0, 0, 40, 12),
+            ..PlaceView::default()
+        }
+    }
+
+    /// What display-popup did: its result, its effects, and the popup it
+    /// waits for.
+    struct Run {
+        result: Result<(), String>,
+        effects: Vec<CmdEffect>,
+        popup: Option<PopupSpec>,
+    }
+
+    fn run(flags: &[(char, Option<&str>)], values: &[&str], overlay: OverlayState, control: bool) -> Run {
+        let a = args(flags, values);
+        let mut p = parts();
+        p.target_client = Some(ClientInfo {
+            id: ClientId(2),
+            attached: true,
+            control,
+            read_only: false,
+        });
+        p.target_session = Some(SessionInfo {
+            id: SessionId(5),
+            environ: Rc::default(),
+        });
+        let host = TestHost {
+            plain: true,
+            place_view: Some(view()),
+            overlay: Some(overlay),
+            ..TestHost::default()
+        };
+        let mut c = ctx_with(&a, p, host);
+        let flow = cmd_display_popup_exec(&mut c);
+        let effects = c.take_effects();
+        let (result, popup) = match flow {
+            Ok(CmdFlow::Wait {
+                on: WaitOn::Popup { popup, .. },
+                background: false,
+            }) => (Ok(()), Some(popup)),
+            Ok(_) => (Ok(()), None),
+            Err(e) => (Err(e.to_string()), None),
+        };
+        Run { result, effects, popup }
+    }
+
+    #[test]
+    fn a_new_popup_is_waited_for() {
+        let r = run(
+            &[('w', Some("50%")), ('h', Some("6")), ('x', Some("1")), ('y', Some("9")), ('T', Some("t")), ('E', None)],
+            &["printf x"],
+            OverlayState::None,
+            false,
+        );
+        let popup = r.popup.expect("waits for a popup");
+        assert_eq!(popup.client, ClientId(2));
+        assert_eq!(popup.session, Some(SessionId(5)));
+        assert_eq!((popup.at, popup.size), ((1, 3), (20, 6)));
+        assert_eq!(popup.program, PopupProgram::Shell(b"printf x".to_vec()));
+        assert_eq!(popup.flags, popup_flag::POPUP_CLOSEEXIT);
+        assert_eq!(popup.title, b"t");
+        assert_eq!((popup.cwd, popup.environment), (None, None));
+        assert!(r.effects.is_empty());
+    }
+
+    #[test]
+    fn programs_directory_and_environment() {
+        let r = run(&[('d', Some("/tmp")), ('e', Some("A=1"))], &[], OverlayState::None, false);
+        let popup = r.popup.unwrap();
+        assert_eq!(popup.program, PopupProgram::Default);
+        assert_eq!(popup.cwd.as_deref(), Some(&b"/tmp"[..]));
+        assert_eq!(popup.environment, Some(vec![b"A=1".to_vec()]));
+        let r = run(&[], &["ls", "-l"], OverlayState::None, false);
+        assert_eq!(r.popup.unwrap().program, PopupProgram::Argv(vec![b"ls".to_vec(), b"-l".to_vec()]));
+    }
+
+    #[test]
+    fn an_open_popup_is_changed() {
+        let r = run(&[('S', Some("fg=red")), ('k', None)], &["printf x"], OverlayState::Popup, false);
+        assert!(r.popup.is_none());
+        let [CmdEffect::Overlay(OverlayOp::ModifyPopup(modify))] = &r.effects[..] else { panic!() };
+        assert_eq!(modify.flags, Some(popup_flag::POPUP_CLOSEANYKEY));
+        assert_eq!(modify.border_style.as_deref(), Some(&b"fg=red"[..]));
+        // Without a flag it keeps its own, -N sets them to none.
+        let r = run(&[], &[], OverlayState::Popup, false);
+        let [CmdEffect::Overlay(OverlayOp::ModifyPopup(modify))] = &r.effects[..] else { panic!() };
+        assert_eq!(modify.flags, None);
+        let r = run(&[('N', None)], &[], OverlayState::Popup, false);
+        let [CmdEffect::Overlay(OverlayOp::ModifyPopup(modify))] = &r.effects[..] else { panic!() };
+        assert_eq!(modify.flags, Some(popup_flag::empty()));
+    }
+
+    #[test]
+    fn what_opens_nothing() {
+        // -C closes whatever is open.
+        let r = run(&[('C', None)], &[], OverlayState::Other, false);
+        assert!(matches!(&r.effects[..], [CmdEffect::Overlay(OverlayOp::Clear(ClientId(2)))]));
+        // A control client, display-panes open.
+        for (overlay, control) in [(OverlayState::None, true), (OverlayState::Other, false)] {
+            let r = run(&[], &["x"], overlay, control);
+            assert_eq!((r.result, r.popup, r.effects.len()), (Ok(()), None, 0));
+        }
+    }
+
+    #[test]
+    fn errors_of_sizes_and_lines() {
+        let r = run(&[('w', Some("0"))], &[], OverlayState::None, false);
+        assert_eq!(r.result, Err("width too small".to_string()));
+        let r = run(&[('h', Some("200%"))], &[], OverlayState::None, false);
+        assert_eq!(r.result, Err("height too large".to_string()));
+        let r = run(&[('b', Some("bogus"))], &[], OverlayState::None, false);
+        assert_eq!(r.result, Err("popup-border-lines unknown value: bogus".to_string()));
+        let r = run(&[('B', None), ('b', Some("bogus"))], &[], OverlayState::None, false);
+        assert_eq!(r.popup.unwrap().lines, box_lines::BOX_LINES_NONE);
     }
 }

@@ -15,8 +15,11 @@
 //! part 9), and collects what placing a menu or popup reads
 //! ([`place_view`]) for the command host.
 
-use crate::cmd_::overlay_op::{MenuOpen, OverlayOp};
-use crate::options_::options_get_number___;
+use std::os::unix::ffi::OsStrExt;
+
+use crate::cmd_::overlay_op::{MenuOpen, OverlayOp, PopupModify, PopupProgram, PopupSpec};
+use crate::popup::PopupDone;
+use crate::options_::{options_get_number___, options_get_string_};
 use crate::placement::{MousePlace, PlaceView, StatusPlace};
 use crate::*;
 
@@ -30,6 +33,12 @@ pub unsafe fn overlay_op_apply(item: *mut cmdq_item, op: OverlayOp) {
     unsafe {
         match op {
             OverlayOp::Menu(open) => menu_open(item, open),
+            OverlayOp::Clear(client) => {
+                if let Some(c) = client_from_id(client) {
+                    server_client_clear_overlay(c);
+                }
+            }
+            OverlayOp::ModifyPopup(modify) => popup_change(modify),
         }
     }
 }
@@ -59,6 +68,107 @@ unsafe fn menu_open(item: *mut cmdq_item, open: MenuOpen) {
             None,
             null_mut(),
         );
+    }
+}
+
+/// An optional byte string as a C string, kept alive by the caller.
+fn c_string(text: &Option<Vec<u8>>) -> Option<CString> {
+    text.as_ref().map(|t| CString::new(t.clone()).unwrap_or_default())
+}
+
+/// The pointer of an optional C string, null for none.
+fn c_ptr(text: &Option<CString>) -> *const u8 {
+    text.as_ref().map_or(null(), |t| t.as_ptr().cast())
+}
+
+/// Changes the client's open popup (display-popup while one is open).
+unsafe fn popup_change(modify: PopupModify) {
+    unsafe {
+        let Some(tc) = client_from_id(modify.client) else { return };
+        if !matches!((*tc).overlay, Some(ClientOverlay::Popup(_))) {
+            return;
+        }
+        let title = CString::new(modify.title).unwrap_or_default();
+        let (style, border) = (c_string(&modify.style), c_string(&modify.border_style));
+        popup_modify(tc, title.as_ptr().cast(), c_ptr(&style), c_ptr(&border), modify.lines, modify.flags);
+    }
+}
+
+/// Opens the popup display-popup asked for, with `done` to run when it
+/// closes. Returns whether it opened: one that does not (too small, its
+/// program does not start) is not waited for.
+///
+/// # Safety
+/// Called from the command queue, with the registries valid.
+pub unsafe fn popup_open(spec: PopupSpec, done: PopupDone) -> bool {
+    unsafe {
+        let Some(tc) = client_from_id(spec.client) else { return false };
+        let s = spec.session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+        if s.is_null() {
+            return false;
+        }
+        let cwd = match spec.cwd {
+            Some(cwd) => CString::new(cwd),
+            None => CString::new(server_client_get_cwd(tc, s).as_os_str().as_bytes()),
+        }
+        .unwrap_or_default();
+
+        // C's choice: a command of its own, or the default command, or
+        // when either is empty the default shell.
+        let shell_command = match &spec.program {
+            PopupProgram::Default => Some(CStr::from_ptr(options_get_string_((*s).options, "default-command").cast()).to_bytes().to_vec()),
+            PopupProgram::Shell(command) => Some(command.clone()),
+            PopupProgram::Argv(_) => None,
+        };
+        let (shellcmd, argv): (Option<CString>, Vec<CString>) = match (shell_command, spec.program) {
+            (Some(command), _) if command.is_empty() => {
+                let mut shell = options_get_string_((*s).options, "default-shell");
+                if !checkshell_(shell) {
+                    shell = _PATH_BSHELL;
+                }
+                (None, vec![CStr::from_ptr(shell.cast()).to_owned()])
+            }
+            (Some(command), PopupProgram::Default) => (Some(CString::new(command).unwrap_or_default()), Vec::new()),
+            (Some(command), _) => {
+                let command = CString::new(command).unwrap_or_default();
+                (Some(command.clone()), vec![command])
+            }
+            (None, PopupProgram::Argv(argv)) => (None, argv.into_iter().map(|a| CString::new(a).unwrap_or_default()).collect()),
+            (None, _) => (None, Vec::new()),
+        };
+        let mut argv_ptrs: Vec<*mut u8> = argv.iter().map(|a| a.as_ptr().cast_mut().cast()).collect();
+        argv_ptrs.push(null_mut());
+
+        let env = spec.environment.map(|values| {
+            let mut env = Environ::new();
+            for value in values {
+                env.put(&value, EnvironFlags::empty());
+            }
+            env
+        });
+        let title = CString::new(spec.title).unwrap_or_default();
+        let (style, border) = (c_string(&spec.style), c_string(&spec.border_style));
+        popup_display(
+            spec.flags,
+            spec.lines,
+            Some(done),
+            spec.at.0,
+            spec.at.1,
+            spec.size.0,
+            spec.size.1,
+            env.as_ref(),
+            shellcmd.as_ref().map_or(null(), |c| c.as_ptr().cast()),
+            argv.len() as i32,
+            argv_ptrs.as_mut_ptr(),
+            cwd.as_ptr().cast(),
+            title.as_ptr().cast(),
+            tc,
+            s,
+            c_ptr(&style),
+            c_ptr(&border),
+            None,
+            null_mut(),
+        ) == 0
     }
 }
 

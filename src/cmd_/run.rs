@@ -641,6 +641,18 @@ impl CmdHost for ItemHost {
         }
     }
 
+    fn client_overlay(&mut self, client: ClientId) -> crate::cmd_::overlay_op::OverlayState {
+        use crate::cmd_::overlay_op::OverlayState;
+        // SAFETY: the registry holds valid clients while a command runs.
+        unsafe {
+            match client_from_id(client).and_then(|c| (*c).overlay.as_ref()) {
+                None => OverlayState::None,
+                Some(ClientOverlay::Popup(_)) => OverlayState::Popup,
+                Some(_) => OverlayState::Other,
+            }
+        }
+    }
+
     fn place_view(&mut self) -> Option<crate::placement::PlaceView> {
         if self.item.is_null() {
             return None;
@@ -1501,8 +1513,8 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> cmd_retval {
                         }
                         cmd_retval::CMD_RETURN_ERROR
                     }
-                    Ok(()) if waits => cmd_retval::CMD_RETURN_WAIT,
-                    Ok(()) => cmd_retval::CMD_RETURN_NORMAL,
+                    Ok(true) if waits => cmd_retval::CMD_RETURN_WAIT,
+                    Ok(_) => cmd_retval::CMD_RETURN_NORMAL,
                 }
             }
             Ok(CmdFlow::Channel { name, lock }) => {
@@ -1604,22 +1616,29 @@ thread_local! {
 
 /// Starts what a command waits for, with the continuation to run at
 /// `place`. `target` is the item's target (null in a detached context),
-/// for a prompt's formats. Returns the error to print when a job cannot
-/// start.
+/// for a prompt's formats. Returns whether there is something to wait
+/// for (a popup that does not open is not), or the error to print when
+/// a job cannot start.
 ///
 /// # Safety
 /// `target` must be null or valid.
-unsafe fn cmd_start_wait(place: Place, target: *mut cmd_find_state, on: WaitOn) -> Result<(), String> {
+unsafe fn cmd_start_wait(place: Place, target: *mut cmd_find_state, on: WaitOn) -> Result<bool, String> {
     unsafe {
         match on {
             WaitOn::Delay { delay, then } => {
                 cmd_start_delay(place, delay, then);
-                Ok(())
+                Ok(true)
             }
-            WaitOn::Job { job, then } => cmd_start_job(place, job, then),
+            WaitOn::Job { job, then } => cmd_start_job(place, job, then).map(|()| true),
             WaitOn::Prompt { prompt, then } => {
                 cmd_start_prompt(place, target, prompt, then);
-                Ok(())
+                Ok(true)
+            }
+            WaitOn::Popup { popup, then } => {
+                // The popup runs this when it closes, when the item of a
+                // waiting place is valid or gone, as cmd_resume wants.
+                let done = Box::new(move |status: i32| cmd_resume(place, |ctx| then(ctx, status)));
+                Ok(crate::overlay_ops::popup_open(popup, done))
             }
         }
     }
