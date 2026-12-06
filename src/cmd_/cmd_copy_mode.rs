@@ -50,7 +50,7 @@ unsafe fn cmd_copy_mode_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retva
         let target = cmdq_get_target(item);
         let c = cmdq_get_client(item);
         let mut s = null_mut();
-        let wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
+        let mut wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
 
         if args_has(args, 'q') {
             window_pane_reset_mode_all(wp);
@@ -58,10 +58,11 @@ unsafe fn cmd_copy_mode_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retva
         }
 
         if args_has(args, 'M') {
-            let wp = cmd_mouse_pane(&(*event).m, &raw mut s, null_mut());
-            if wp.is_none() {
+            // The pane under the mouse, not the target.
+            let Some(mouse_wp) = cmd_mouse_pane(&(*event).m, &raw mut s, null_mut()) else {
                 return cmd_retval::CMD_RETURN_NORMAL;
-            }
+            };
+            wp = mouse_wp.as_ptr();
             if c.is_null() || client_get_session(c) != s {
                 return cmd_retval::CMD_RETURN_NORMAL;
             }

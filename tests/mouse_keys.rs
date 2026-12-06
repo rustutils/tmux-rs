@@ -477,3 +477,26 @@ fn status_line_at_the_top_like_3_8() {
     assert!(got.pane.contains("<MouseDown1Pane %0"), "{got:?}");
     assert!(got.pane.contains("<MouseDown1StatusLeft"), "{got:?}");
 }
+
+/// copy-mode -M puts the pane under the mouse in copy mode, also when
+/// the binding names another target.
+#[test]
+fn copy_mode_takes_the_mouse_pane_like_3_8() {
+    let modes = [
+        "run",
+        "-C",
+        "send-keys -t %0 -l '[#{P:#{pane_id}=#{pane_mode} }]'",
+    ];
+    let got = mouse_with_like_3_8(
+        false,
+        TEXT,
+        &["bind -n MouseDown1Pane copy-mode -M -t %0"],
+        &[
+            Pause(300),
+            Send(b"\x1b[<0;50;3M\x1b[<0;50;3m"),
+            Pause(500),
+            Run(&modes),
+        ],
+    );
+    assert!(got.pane.contains("%1=copy-mode"), "{got:?}");
+}
