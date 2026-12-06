@@ -19,7 +19,7 @@ use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::compat::vis_flags;
 use crate::utf8::utf8_strvis_;
 use crate::{
-    CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag,
+    args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag,
 };
 
 pub static CMD_PASTE_BUFFER_ENTRY: cmd_entry = cmd_entry {
@@ -32,7 +32,7 @@ pub static CMD_PASTE_BUFFER_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_paste_buffer_exec),
+    exec: cmd_paste_buffer_exec,
     source: cmd_entry_flag::zeroed(),
 };
 

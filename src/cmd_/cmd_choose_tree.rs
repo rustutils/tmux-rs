@@ -21,7 +21,7 @@ use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::mode_op::{Mode, ModeOp};
 use crate::sort::{SortError, SortOrder};
 use crate::{
-    CmdExec, args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag,
+    args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag,
 };
 
 pub static CMD_CHOOSE_TREE_ENTRY: cmd_entry = cmd_entry {
@@ -35,7 +35,7 @@ pub static CMD_CHOOSE_TREE_ENTRY: cmd_entry = cmd_entry {
     source: cmd_entry_flag::zeroed(),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_choose_tree_exec),
+    exec: cmd_choose_tree_exec,
 };
 
 pub static CMD_CHOOSE_CLIENT_ENTRY: cmd_entry = cmd_entry {
@@ -49,7 +49,7 @@ pub static CMD_CHOOSE_CLIENT_ENTRY: cmd_entry = cmd_entry {
     source: cmd_entry_flag::zeroed(),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_choose_client_exec),
+    exec: cmd_choose_client_exec,
 };
 
 pub static CMD_CHOOSE_BUFFER_ENTRY: cmd_entry = cmd_entry {
@@ -63,7 +63,7 @@ pub static CMD_CHOOSE_BUFFER_ENTRY: cmd_entry = cmd_entry {
     source: cmd_entry_flag::zeroed(),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_choose_buffer_exec),
+    exec: cmd_choose_buffer_exec,
 };
 
 pub static CMD_CUSTOMIZE_MODE_ENTRY: cmd_entry = cmd_entry {
@@ -77,7 +77,7 @@ pub static CMD_CUSTOMIZE_MODE_ENTRY: cmd_entry = cmd_entry {
     source: cmd_entry_flag::zeroed(),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_customize_mode_exec),
+    exec: cmd_customize_mode_exec,
 };
 
 /// The template is a command to run on the chosen item.

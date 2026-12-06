@@ -30,7 +30,7 @@ use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::wait::{PreparedCommands, PromptAnswer, PromptReply, PromptSpec, WaitOn};
 use crate::prompt::KeyResult;
 use crate::prompt_history::PromptType;
-use crate::{CmdExec, args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_flag, prompt_flags};
+use crate::{args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_flag, prompt_flags};
 
 pub static CMD_COMMAND_PROMPT_ENTRY: cmd_entry = cmd_entry {
     name: "command-prompt",
@@ -40,7 +40,7 @@ pub static CMD_COMMAND_PROMPT_ENTRY: cmd_entry = cmd_entry {
     usage: "[-1CbeFiklNP] [-I inputs] [-p prompts] [-t target-client] [-T prompt-type] [template]",
 
     flags: cmd_flag::CMD_CLIENT_TFLAG,
-    exec: CmdExec::Ctx(cmd_command_prompt_exec),
+    exec: cmd_command_prompt_exec,
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };

@@ -32,7 +32,7 @@
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::hooks::hooks_valid_event_name;
 use crate::wait_channel::NotLocked;
-use crate::{CmdExec, ClientId, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
+use crate::{ClientId, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
 
 pub static CMD_WAIT_FOR_ENTRY: cmd_entry = cmd_entry {
     name: "wait-for",
@@ -42,7 +42,7 @@ pub static CMD_WAIT_FOR_ENTRY: cmd_entry = cmd_entry {
     usage: "[-ELSUlv] [-F format] [-w waiter] name",
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_wait_for_exec),
+    exec: cmd_wait_for_exec,
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };

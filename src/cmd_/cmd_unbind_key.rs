@@ -18,7 +18,7 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, QuietError};
 use crate::key_string::key_string_lookup_bytes;
-use crate::{CmdExec, KEYC_MASK_FLAGS, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
+use crate::{KEYC_MASK_FLAGS, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
 
 pub static CMD_UNBIND_KEY_ENTRY: cmd_entry = cmd_entry {
     name: "unbind-key",
@@ -28,7 +28,7 @@ pub static CMD_UNBIND_KEY_ENTRY: cmd_entry = cmd_entry {
     usage: "[-anq] [-T key-table] key",
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_unbind_key_exec),
+    exec: cmd_unbind_key_exec,
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };

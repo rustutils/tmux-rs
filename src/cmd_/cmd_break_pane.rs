@@ -18,7 +18,7 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::pane_op::{BreakPane, PaneOp};
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_BREAK_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "break-pane",
@@ -35,7 +35,7 @@ pub static CMD_BREAK_PANE_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_break_pane_exec),
+    exec: cmd_break_pane_exec,
 };
 
 /// break-pane: moves the source pane into a new window of the target

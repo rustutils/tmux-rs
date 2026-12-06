@@ -18,7 +18,7 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, QuietError};
 use crate::cmd_::session_op::{SessionOp, SwitchClient, SwitchTo};
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_SWITCH_CLIENT_ENTRY: cmd_entry = cmd_entry {
     name: "switch-client",
@@ -28,7 +28,7 @@ pub static CMD_SWITCH_CLIENT_ENTRY: cmd_entry = cmd_entry {
     usage: "[-ElnprZ] [-c target-client] [-t target-session] [-T key-table] [-O order]",
 
     flags: cmd_flag::CMD_READONLY.union(cmd_flag::CMD_CLIENT_CFLAG),
-    exec: CmdExec::Ctx(cmd_switch_client_exec),
+    exec: cmd_switch_client_exec,
     source: cmd_entry_flag::zeroed(),
     // -t is looked up by the command: what it names decides its type.
     target: cmd_entry_flag::zeroed(),

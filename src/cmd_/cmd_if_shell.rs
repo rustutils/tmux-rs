@@ -25,7 +25,7 @@
 use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::wait::{JobDone, JobSpec, PreparedCommands, WaitOn};
 use crate::{
-    CmdExec, args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type,
+    args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type,
     cmd_flag,
 };
 
@@ -43,7 +43,7 @@ pub static CMD_IF_SHELL_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_if_shell_exec),
+    exec: cmd_if_shell_exec,
     source: cmd_entry_flag::zeroed(),
 };
 

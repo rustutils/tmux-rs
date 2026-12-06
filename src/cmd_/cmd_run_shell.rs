@@ -30,7 +30,7 @@ use std::time::Duration;
 use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
 use crate::cmd_::wait::{JobDone, JobSpec, PreparedCommands, WaitOn};
 use crate::{
-    CmdExec, PaneId, args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_find_flags,
+    PaneId, args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_find_flags,
     cmd_find_type, cmd_flag,
 };
 
@@ -48,7 +48,7 @@ pub static CMD_RUN_SHELL_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_run_shell_exec),
+    exec: cmd_run_shell_exec,
     source: cmd_entry_flag::zeroed(),
 };
 

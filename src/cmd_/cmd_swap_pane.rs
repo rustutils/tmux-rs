@@ -18,7 +18,7 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::pane_op::{PaneOp, SwapWith};
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_SWAP_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "swap-pane",
@@ -35,7 +35,7 @@ pub static CMD_SWAP_PANE_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_swap_pane_exec),
+    exec: cmd_swap_pane_exec,
 };
 
 /// swap-pane: swaps the source pane (-s, by default the marked pane,

@@ -18,7 +18,7 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::session_op::SessionOp;
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_KILL_SESSION_ENTRY: cmd_entry = cmd_entry {
     name: "kill-session",
@@ -31,7 +31,7 @@ pub static CMD_KILL_SESSION_ENTRY: cmd_entry = cmd_entry {
     source: cmd_entry_flag::zeroed(),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_kill_session_exec),
+    exec: cmd_kill_session_exec,
 };
 
 /// kill-session's errors, with C's messages.

@@ -2260,13 +2260,8 @@ struct cmd_entry {
 
     flags: cmd_flag,
 
-    exec: CmdExec,
-}
-
-/// A command's exec function, which runs in a [`cmd_::context::CmdCtx`].
-#[derive(Clone, Copy)]
-pub(crate) enum CmdExec {
-    Ctx(cmd_::context::CmdExecFn),
+    /// What the command does, run in a [`cmd_::context::CmdCtx`].
+    exec: cmd_::context::CmdExecFn,
 }
 
 // File in client.

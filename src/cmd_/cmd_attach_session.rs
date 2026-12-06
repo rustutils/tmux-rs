@@ -20,7 +20,7 @@
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, QuietError};
 use crate::cmd_::session_op::{Attach, Others, SessionOp};
 use crate::sort::SortCriteria;
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_ATTACH_SESSION_ENTRY: cmd_entry = cmd_entry {
     name: "attach-session",
@@ -30,7 +30,7 @@ pub static CMD_ATTACH_SESSION_ENTRY: cmd_entry = cmd_entry {
     usage: "[-dErx] [-c working-directory] [-f flags] [-t target-session]",
 
     flags: cmd_flag::CMD_STARTSERVER.union(cmd_flag::CMD_READONLY),
-    exec: CmdExec::Ctx(cmd_attach_session_exec),
+    exec: cmd_attach_session_exec,
     source: cmd_entry_flag::zeroed(),
     // -t is looked up by the command: what it names decides its type.
     target: cmd_entry_flag::zeroed(),

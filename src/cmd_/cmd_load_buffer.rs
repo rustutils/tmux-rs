@@ -18,7 +18,7 @@
 use std::rc::Rc;
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FileDone};
-use crate::{ClientId, CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
+use crate::{ClientId, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
 
 pub static CMD_LOAD_BUFFER_ENTRY: cmd_entry = cmd_entry {
     name: "load-buffer",
@@ -30,7 +30,7 @@ pub static CMD_LOAD_BUFFER_ENTRY: cmd_entry = cmd_entry {
     flags: cmd_flag::CMD_AFTERHOOK
         .union(cmd_flag::CMD_CLIENT_TFLAG)
         .union(cmd_flag::CMD_CLIENT_CANFAIL),
-    exec: CmdExec::Ctx(cmd_load_buffer_exec),
+    exec: cmd_load_buffer_exec,
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };

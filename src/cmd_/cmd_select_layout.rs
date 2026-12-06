@@ -18,7 +18,7 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::window_op::{LayoutChoice, WindowOp};
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_SELECT_LAYOUT_ENTRY: cmd_entry = cmd_entry {
     name: "select-layout",
@@ -30,7 +30,7 @@ pub static CMD_SELECT_LAYOUT_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_select_layout_exec),
+    exec: cmd_select_layout_exec,
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -44,7 +44,7 @@ pub static CMD_NEXT_LAYOUT_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_next_layout_exec),
+    exec: cmd_next_layout_exec,
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -58,7 +58,7 @@ pub static CMD_PREVIOUS_LAYOUT_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_previous_layout_exec),
+    exec: cmd_previous_layout_exec,
     source: cmd_entry_flag::zeroed(),
 };
 

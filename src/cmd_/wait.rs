@@ -11,7 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-//! What a converted command waits for, other than a client file.
+//! What a command waits for, other than a client file.
 //!
 //! A command that waits returns [`CmdFlow::Wait`](super::context::CmdFlow)
 //! with a [`WaitOn`]: a delay, a job, a prompt or a popup, each with a

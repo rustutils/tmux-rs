@@ -23,7 +23,7 @@ use crate::cmd_::{CMD_TABLE, cmd_find};
 use crate::key_string::{key_string_lookup_key, key_string_lookup_name};
 use crate::utf8::utf8_cstrwidth_;
 use crate::{
-    CmdExec, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_NONE, KEYC_UNKNOWN, args_parse, cmd_entry,
+    KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_NONE, KEYC_UNKNOWN, args_parse, cmd_entry,
     cmd_entry_flag, cmd_flag,
 };
 
@@ -54,7 +54,7 @@ pub static CMD_LIST_KEYS_ENTRY: cmd_entry = cmd_entry {
     usage: "[-1aNr] [-F format] [-O order] [-P prefix-string][-T key-table] [key]",
 
     flags: cmd_flag::CMD_STARTSERVER.union(cmd_flag::CMD_AFTERHOOK),
-    exec: CmdExec::Ctx(cmd_list_keys_exec),
+    exec: cmd_list_keys_exec,
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };
@@ -67,7 +67,7 @@ pub static CMD_LIST_COMMANDS_ENTRY: cmd_entry = cmd_entry {
     usage: "[-F format] [command]",
 
     flags: cmd_flag::CMD_STARTSERVER.union(cmd_flag::CMD_AFTERHOOK),
-    exec: CmdExec::Ctx(cmd_list_commands_exec),
+    exec: cmd_list_commands_exec,
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };

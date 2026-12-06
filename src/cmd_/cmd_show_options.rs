@@ -23,7 +23,7 @@ use crate::cmd_::options_access::{OptionTree, OptionView, scope_from_flags, scop
 use crate::options_::store::{ArrayKey, MatchError};
 use crate::options_::options_match;
 use crate::options_table::OPTIONS_TABLE;
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_SHOW_OPTIONS_ENTRY: cmd_entry = cmd_entry {
     name: "show-options",
@@ -39,7 +39,7 @@ pub static CMD_SHOW_OPTIONS_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_show_options_exec),
+    exec: cmd_show_options_exec,
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -57,7 +57,7 @@ pub static CMD_SHOW_WINDOW_OPTIONS_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_show_window_options_exec),
+    exec: cmd_show_window_options_exec,
 
     source: cmd_entry_flag::zeroed(),
 };
@@ -76,7 +76,7 @@ pub static CMD_SHOW_HOOKS_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_show_hooks_exec),
+    exec: cmd_show_hooks_exec,
 
     source: cmd_entry_flag::zeroed(),
 };

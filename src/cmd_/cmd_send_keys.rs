@@ -27,7 +27,7 @@ use crate::cmd_::options_access::OptionTree;
 use crate::compat::strtonum_;
 use crate::key_string::{key_string_lookup_bytes, key_string_lookup_name};
 use crate::utf8::{Utf8Data, Utf8State};
-use crate::{CmdExec, KEYC_LITERAL, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag, key_code};
+use crate::{KEYC_LITERAL, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag, key_code};
 
 pub static CMD_SEND_KEYS_ENTRY: cmd_entry = cmd_entry {
     name: "send-keys",
@@ -42,7 +42,7 @@ pub static CMD_SEND_KEYS_ENTRY: cmd_entry = cmd_entry {
         .union(cmd_flag::CMD_CLIENT_CFLAG)
         .union(cmd_flag::CMD_CLIENT_CANFAIL)
         .union(cmd_flag::CMD_READONLY),
-    exec: CmdExec::Ctx(cmd_send_keys_exec),
+    exec: cmd_send_keys_exec,
 
     source: cmd_entry_flag::zeroed(),
 };
@@ -57,7 +57,7 @@ pub static CMD_SEND_PREFIX_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_send_prefix_exec),
+    exec: cmd_send_prefix_exec,
     source: cmd_entry_flag::zeroed(),
 };
 

@@ -18,7 +18,7 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::pane_op::PaneOp;
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_ROTATE_WINDOW_ENTRY: cmd_entry = cmd_entry {
     name: "rotate-window",
@@ -34,7 +34,7 @@ pub static CMD_ROTATE_WINDOW_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_rotate_window_exec),
+    exec: cmd_rotate_window_exec,
     source: cmd_entry_flag::zeroed(),
 };
 

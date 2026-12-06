@@ -24,7 +24,7 @@ use tmux_compat::strtonum_;
 use crate::capture::{Bound, CaptureRequest, CaptureScreen, escape_pending};
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::mode_op::ModeOp;
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_CAPTURE_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "capture-pane",
@@ -37,7 +37,7 @@ pub static CMD_CAPTURE_PANE_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_capture_pane_exec),
+    exec: cmd_capture_pane_exec,
 };
 
 pub static CMD_CLEAR_HISTORY_ENTRY: cmd_entry = cmd_entry {
@@ -51,7 +51,7 @@ pub static CMD_CLEAR_HISTORY_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_clear_history_exec),
+    exec: cmd_clear_history_exec,
 };
 
 /// capture-pane's errors, with C's messages.

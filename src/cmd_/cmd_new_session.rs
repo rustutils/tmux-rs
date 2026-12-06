@@ -21,7 +21,7 @@ use crate::cmd_::cmd_attach_session::{AttachRequest, attach};
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope};
 use crate::cmd_::pane_op::SpawnRequest;
 use crate::cmd_::session_op::{NewSession, Others, SessionOp};
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_NEW_SESSION_ENTRY: cmd_entry = cmd_entry {
     name: "new-session",
@@ -33,7 +33,7 @@ pub static CMD_NEW_SESSION_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_SESSION, cmd_find_flags::CMD_FIND_CANFAIL),
 
     flags: cmd_flag::CMD_STARTSERVER,
-    exec: CmdExec::Ctx(cmd_new_session_exec),
+    exec: cmd_new_session_exec,
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -47,7 +47,7 @@ pub static CMD_HAS_SESSION_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_SESSION, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_has_session_exec),
+    exec: cmd_has_session_exec,
 
     source: cmd_entry_flag::zeroed(),
 };

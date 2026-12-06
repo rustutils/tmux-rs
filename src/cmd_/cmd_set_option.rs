@@ -25,7 +25,7 @@ use crate::monitor::{MonitorFlags, monitor_parse};
 use crate::options_::options_match;
 use crate::options_::store::{MatchError, OPTIONS_TABLE_WINDOW};
 use crate::{
-    CmdExec, args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type,
+    args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type,
     cmd_flag,
 };
 
@@ -43,7 +43,7 @@ pub static CMD_SET_OPTION_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_set_option_exec),
+    exec: cmd_set_option_exec,
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -61,7 +61,7 @@ pub static CMD_SET_WINDOW_OPTION_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_set_window_option_exec),
+    exec: cmd_set_window_option_exec,
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -79,7 +79,7 @@ pub static CMD_SET_HOOK_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_set_hook_exec),
+    exec: cmd_set_hook_exec,
     source: cmd_entry_flag::zeroed(),
 };
 

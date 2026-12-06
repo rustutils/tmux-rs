@@ -18,7 +18,7 @@
 
 use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::pane_op::{Direction, PaneOp, SelectPane};
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_SELECT_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "select-pane",
@@ -30,7 +30,7 @@ pub static CMD_SELECT_PANE_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_select_pane_exec),
+    exec: cmd_select_pane_exec,
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -48,7 +48,7 @@ pub static CMD_LAST_PANE_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_last_pane_exec),
+    exec: cmd_last_pane_exec,
     source: cmd_entry_flag::zeroed(),
 };
 

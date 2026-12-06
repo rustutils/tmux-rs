@@ -19,7 +19,7 @@
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::pane_op::SpawnRequest;
 use crate::cmd_::window_op::WindowOp;
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_RESPAWN_WINDOW_ENTRY: cmd_entry = cmd_entry {
     name: "respawn-window",
@@ -32,7 +32,7 @@ pub static CMD_RESPAWN_WINDOW_ENTRY: cmd_entry = cmd_entry {
     source: cmd_entry_flag::zeroed(),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_respawn_window_exec),
+    exec: cmd_respawn_window_exec,
 };
 
 /// respawn-window: starts the command (or the default command) in the

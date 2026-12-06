@@ -19,7 +19,7 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::window_op::WindowOp;
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_SWAP_WINDOW_ENTRY: cmd_entry = cmd_entry {
     name: "swap-window",
@@ -32,7 +32,7 @@ pub static CMD_SWAP_WINDOW_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_swap_window_exec),
+    exec: cmd_swap_window_exec,
 };
 
 /// swap-window: the source and target winlinks swap their windows. With

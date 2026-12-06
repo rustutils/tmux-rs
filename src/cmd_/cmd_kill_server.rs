@@ -16,7 +16,7 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
 
 pub static CMD_KILL_SERVER_ENTRY: cmd_entry = cmd_entry {
     name: "kill-server",
@@ -26,7 +26,7 @@ pub static CMD_KILL_SERVER_ENTRY: cmd_entry = cmd_entry {
     usage: "",
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_kill_server_exec),
+    exec: cmd_kill_server_exec,
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };
@@ -37,7 +37,7 @@ pub static CMD_START_SERVER_ENTRY: cmd_entry = cmd_entry {
     args: args_parse::new("", 0, 0, None),
     usage: "",
     flags: cmd_flag::CMD_STARTSERVER,
-    exec: CmdExec::Ctx(cmd_start_server_exec),
+    exec: cmd_start_server_exec,
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };

@@ -19,7 +19,7 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::window_op::WindowOp;
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_KILL_WINDOW_ENTRY: cmd_entry = cmd_entry {
     name: "kill-window",
@@ -31,7 +31,7 @@ pub static CMD_KILL_WINDOW_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_kill_window_exec),
+    exec: cmd_kill_window_exec,
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -45,7 +45,7 @@ pub static CMD_UNLINK_WINDOW_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_unlink_window_exec),
+    exec: cmd_unlink_window_exec,
     source: cmd_entry_flag::zeroed(),
 };
 

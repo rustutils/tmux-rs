@@ -17,7 +17,7 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, EnvironChange};
 use crate::{
-    CmdExec, SessionId, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type,
+    SessionId, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type,
     cmd_flag,
 };
 
@@ -35,7 +35,7 @@ pub static CMD_SET_ENVIRONMENT_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_set_environment_exec),
+    exec: cmd_set_environment_exec,
     source: cmd_entry_flag::zeroed(),
 };
 

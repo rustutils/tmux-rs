@@ -19,7 +19,7 @@
 use crate::clean_name::clean_name;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::session_op::SessionOp;
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_RENAME_SESSION_ENTRY: cmd_entry = cmd_entry {
     name: "rename-session",
@@ -32,7 +32,7 @@ pub static CMD_RENAME_SESSION_ENTRY: cmd_entry = cmd_entry {
     source: cmd_entry_flag::zeroed(),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_rename_session_exec),
+    exec: cmd_rename_session_exec,
 };
 
 /// rename-session's errors, with C's messages.

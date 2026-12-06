@@ -18,7 +18,7 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::mode_op::{CopyMode, Mode, ModeOp};
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_COPY_MODE_ENTRY: cmd_entry = cmd_entry {
     name: "copy-mode",
@@ -31,7 +31,7 @@ pub static CMD_COPY_MODE_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::CMD_AFTERHOOK.union(cmd_flag::CMD_READONLY),
-    exec: CmdExec::Ctx(cmd_copy_mode_exec),
+    exec: cmd_copy_mode_exec,
 };
 
 pub static CMD_CLOCK_MODE_ENTRY: cmd_entry = cmd_entry {
@@ -45,7 +45,7 @@ pub static CMD_CLOCK_MODE_ENTRY: cmd_entry = cmd_entry {
     source: cmd_entry_flag::zeroed(),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_clock_mode_exec),
+    exec: cmd_clock_mode_exec,
 };
 
 /// The pane the command works on: the target, or with -M the pane

@@ -18,7 +18,7 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, QuietError};
 use crate::cmd_::window_op::{LinkWindow, WindowOp};
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_MOVE_WINDOW_ENTRY: cmd_entry = cmd_entry {
     name: "move-window",
@@ -30,7 +30,7 @@ pub static CMD_MOVE_WINDOW_ENTRY: cmd_entry = cmd_entry {
     source: cmd_entry_flag::new(b's', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_move_window_exec),
+    exec: cmd_move_window_exec,
     target: cmd_entry_flag::zeroed(),
 };
 
@@ -44,7 +44,7 @@ pub static CMD_LINK_WINDOW_ENTRY: cmd_entry = cmd_entry {
     source: cmd_entry_flag::new(b's', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_link_window_exec),
+    exec: cmd_link_window_exec,
     target: cmd_entry_flag::zeroed(),
 };
 

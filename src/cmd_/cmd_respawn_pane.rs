@@ -18,7 +18,7 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::pane_op::{PaneOp, SpawnRequest};
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_RESPAWN_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "respawn-pane",
@@ -30,7 +30,7 @@ pub static CMD_RESPAWN_PANE_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_respawn_pane_exec),
+    exec: cmd_respawn_pane_exec,
     source: cmd_entry_flag::zeroed(),
 };
 

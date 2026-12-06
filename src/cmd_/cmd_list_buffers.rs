@@ -17,7 +17,7 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatScope};
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
 
 pub static CMD_LIST_BUFFERS_ENTRY: cmd_entry = cmd_entry {
     name: "list-buffers",
@@ -27,7 +27,7 @@ pub static CMD_LIST_BUFFERS_ENTRY: cmd_entry = cmd_entry {
     usage: "[-F format] [-f filter] [-O order]",
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_list_buffers_exec),
+    exec: cmd_list_buffers_exec,
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };

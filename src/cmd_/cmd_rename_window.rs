@@ -18,7 +18,7 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::window_op::WindowOp;
-use crate::{CmdExec, args_parse, clean_name, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, clean_name, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_RENAME_WINDOW_ENTRY: cmd_entry = cmd_entry {
     name: "rename-window",
@@ -31,7 +31,7 @@ pub static CMD_RENAME_WINDOW_ENTRY: cmd_entry = cmd_entry {
     source: cmd_entry_flag::zeroed(),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_rename_window_exec),
+    exec: cmd_rename_window_exec,
 };
 
 /// rename-window's errors, with C's messages.

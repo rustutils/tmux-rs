@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! Carries out the session commands' [`SessionOp`] values: the adapter
-//! between the converted commands and the C-shaped session, client and
+//! between the commands and the C-shaped session, client and
 //! spawn code.
 
 use crate::clean_name::clean_name;

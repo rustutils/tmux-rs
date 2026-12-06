@@ -17,7 +17,7 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FileDone};
 use crate::paste::PasteBuffer;
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
 
 pub static CMD_SAVE_BUFFER_ENTRY: cmd_entry = cmd_entry {
     name: "save-buffer",
@@ -27,7 +27,7 @@ pub static CMD_SAVE_BUFFER_ENTRY: cmd_entry = cmd_entry {
     usage: "[-a] [-b buffer-name] path",
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_save_buffer_exec),
+    exec: cmd_save_buffer_exec,
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };
@@ -40,7 +40,7 @@ pub static CMD_SHOW_BUFFER_ENTRY: cmd_entry = cmd_entry {
     usage: "[-b buffer-name]",
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_show_buffer_exec),
+    exec: cmd_show_buffer_exec,
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };

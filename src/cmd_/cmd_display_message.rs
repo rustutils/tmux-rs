@@ -18,7 +18,7 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, MessageLook};
 use crate::compat::strtonum_;
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 /// The message without -F or an argument.
 const DISPLAY_MESSAGE_TEMPLATE: &[u8] =
@@ -40,7 +40,7 @@ pub static CMD_DISPLAY_MESSAGE_ENTRY: cmd_entry = cmd_entry {
     flags: cmd_flag::CMD_AFTERHOOK
         .union(cmd_flag::CMD_CLIENT_CFLAG)
         .union(cmd_flag::CMD_CLIENT_CANFAIL),
-    exec: CmdExec::Ctx(cmd_display_message_exec),
+    exec: cmd_display_message_exec,
     source: cmd_entry_flag::zeroed(),
 };
 

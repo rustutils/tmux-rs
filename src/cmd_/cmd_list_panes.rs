@@ -20,7 +20,7 @@
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope, FormatValue};
 use crate::sort::SortCriteria;
 use crate::{
-    CmdExec, SessionId, WinlinkId, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags,
+    SessionId, WinlinkId, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags,
     cmd_find_type, cmd_flag,
 };
 
@@ -38,7 +38,7 @@ pub static CMD_LIST_PANES_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_list_panes_exec),
+    exec: cmd_list_panes_exec,
     source: cmd_entry_flag::zeroed(),
 };
 

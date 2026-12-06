@@ -11,10 +11,10 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-//! Runs converted commands: the adapter between the command queue and
+//! Runs commands: the adapter between the command queue and
 //! [`CmdCtx`].
 //!
-//! [`cmd_run_converted`] collects what the command may see from the queue
+//! [`cmd_run`] collects what the command may see from the queue
 //! item into plain values, runs the command, then carries out the effects
 //! it recorded and acts on the flow it returned. Client files are read
 //! and written here, delays, jobs and prompts started, and the
@@ -100,12 +100,12 @@ impl Place {
     }
 }
 
-/// Runs a converted command for `item`: builds a context, calls `f` in
+/// Runs the command of `item`: builds a context, calls `f` in
 /// it, carries out the effects and starts any wait the result asks for.
 ///
 /// # Safety
 /// `item` must be a valid queue item whose command is being fired.
-pub unsafe fn cmd_run_converted(
+pub unsafe fn cmd_run(
     item: *mut cmdq_item,
     f: impl FnOnce(&mut CmdCtx<'_>) -> CmdResult,
 ) -> cmd_retval {
@@ -285,7 +285,7 @@ unsafe fn cmd_detached_parts(client: Option<ClientId>) -> CmdCtxParts {
     }
 }
 
-/// The host of a converted command: answers for the queue item being
+/// The host of a command: answers for the queue item being
 /// fired, or for the client of a detached context (item null). Only
 /// [`cmd_with_ctx`] makes one, from a valid item or client (or null),
 /// and it is dropped before that returns.

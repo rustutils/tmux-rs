@@ -18,7 +18,7 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, LockTarget};
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_LOCK_SERVER_ENTRY: cmd_entry = cmd_entry {
     name: "lock-server",
@@ -28,7 +28,7 @@ pub static CMD_LOCK_SERVER_ENTRY: cmd_entry = cmd_entry {
     usage: "",
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_lock_server_exec),
+    exec: cmd_lock_server_exec,
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };
@@ -47,7 +47,7 @@ pub static CMD_LOCK_SESSION_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_lock_session_exec),
+    exec: cmd_lock_session_exec,
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -59,7 +59,7 @@ pub static CMD_LOCK_CLIENT_ENTRY: cmd_entry = cmd_entry {
     usage: "[-t target-client]",
 
     flags: cmd_flag::CMD_AFTERHOOK.union(cmd_flag::CMD_CLIENT_TFLAG),
-    exec: CmdExec::Ctx(cmd_lock_client_exec),
+    exec: cmd_lock_client_exec,
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };

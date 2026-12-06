@@ -17,7 +17,7 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope, FormatValue};
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
 
 pub static CMD_LIST_SESSIONS_ENTRY: cmd_entry = cmd_entry {
     name: "list-sessions",
@@ -27,7 +27,7 @@ pub static CMD_LIST_SESSIONS_ENTRY: cmd_entry = cmd_entry {
     usage: "[-r] [-F format] [-f filter] [-O order]",
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_list_sessions_exec),
+    exec: cmd_list_sessions_exec,
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };

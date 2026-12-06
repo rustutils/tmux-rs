@@ -11,7 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-//! How a converted command reaches the option trees.
+//! How a command reaches the option trees.
 //!
 //! The trees are still C-shaped (a store with a parent pointer, held by
 //! the server, a session, a window or a pane), so a command names one by
@@ -123,7 +123,7 @@ impl OptionView {
     }
 }
 
-/// The option trees, as a converted command reaches them.
+/// The option trees, as a command reaches them.
 pub trait OptionAccess {
     /// The option called `name` set in `tree` itself.
     fn get_only(&self, tree: OptionTree, name: &str) -> Option<OptionView>;

@@ -19,7 +19,7 @@ use crate::cmd_::context::{ClientRefresh, CmdCtx, CmdFlow, CmdResult, PanDirecti
 use crate::compat::strtonum_;
 use crate::monitor::monitor_parse;
 use crate::tty_keys::tty_keys_colours;
-use crate::{CmdExec, PaneId, WINDOW_MAXIMUM, WINDOW_MINIMUM, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
+use crate::{PaneId, WINDOW_MAXIMUM, WINDOW_MINIMUM, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
 
 pub static CMD_REFRESH_CLIENT_ENTRY: cmd_entry = cmd_entry {
     name: "refresh-client",
@@ -29,7 +29,7 @@ pub static CMD_REFRESH_CLIENT_ENTRY: cmd_entry = cmd_entry {
     usage: "[-cDlLRSU] [-A pane:state] [-B name:what:format] [-C XxY] [-f flags] [-r pane:report] [-t target-client] [adjustment]",
 
     flags: cmd_flag::CMD_AFTERHOOK.union(cmd_flag::CMD_CLIENT_TFLAG),
-    exec: CmdExec::Ctx(cmd_refresh_client_exec),
+    exec: cmd_refresh_client_exec,
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };

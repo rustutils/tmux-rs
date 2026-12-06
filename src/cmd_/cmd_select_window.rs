@@ -20,7 +20,7 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::window_op::{Step, WindowOp};
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_SELECT_WINDOW_ENTRY: cmd_entry = cmd_entry {
     name: "select-window",
@@ -32,7 +32,7 @@ pub static CMD_SELECT_WINDOW_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_select_window_exec),
+    exec: cmd_select_window_exec,
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -46,7 +46,7 @@ pub static CMD_NEXT_WINDOW_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_SESSION, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_next_window_exec),
+    exec: cmd_next_window_exec,
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -60,7 +60,7 @@ pub static CMD_PREVIOUS_WINDOW_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_SESSION, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_previous_window_exec),
+    exec: cmd_previous_window_exec,
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -74,7 +74,7 @@ pub static CMD_LAST_WINDOW_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_SESSION, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_last_window_exec),
+    exec: cmd_last_window_exec,
     source: cmd_entry_flag::zeroed(),
 };
 

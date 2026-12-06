@@ -19,7 +19,7 @@
 
 use crate::cmd_::context::{AclChange, CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope};
 use crate::server_acl::AclId;
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
 
 pub static CMD_SERVER_ACCESS_ENTRY: cmd_entry = cmd_entry {
     name: "server-access",
@@ -29,7 +29,7 @@ pub static CMD_SERVER_ACCESS_ENTRY: cmd_entry = cmd_entry {
     usage: "[-adglrw] [-t target-pane] [user|group]",
 
     flags: cmd_flag::CMD_CLIENT_CANFAIL,
-    exec: CmdExec::Ctx(cmd_server_access_exec),
+    exec: cmd_server_access_exec,
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };

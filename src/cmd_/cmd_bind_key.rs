@@ -18,7 +18,7 @@
 
 use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::key_string::key_string_lookup_bytes;
-use crate::{CmdExec, args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_flag};
+use crate::{args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_flag};
 
 pub static CMD_BIND_KEY_ENTRY: cmd_entry = cmd_entry {
     name: "bind-key",
@@ -28,7 +28,7 @@ pub static CMD_BIND_KEY_ENTRY: cmd_entry = cmd_entry {
     usage: "[-nr] [-T key-table] [-N note] key [command [argument ...]]",
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_bind_key_exec),
+    exec: cmd_bind_key_exec,
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::zeroed(),
 };

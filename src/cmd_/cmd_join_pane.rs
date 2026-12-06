@@ -19,7 +19,7 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::pane_op::{JoinPane, PaneOp, TiledSize};
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_JOIN_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "join-pane",
@@ -36,7 +36,7 @@ pub static CMD_JOIN_PANE_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_join_pane_exec),
+    exec: cmd_join_pane_exec,
 };
 
 pub static CMD_MOVE_PANE_ENTRY: cmd_entry = cmd_entry {
@@ -54,7 +54,7 @@ pub static CMD_MOVE_PANE_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_move_pane_exec),
+    exec: cmd_move_pane_exec,
 };
 
 /// Moves the source pane (-s, by default the marked pane) into a split

@@ -30,7 +30,7 @@
 use crate::cfg_::SOURCE_FILE_DEPTH_LIMIT;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FileDone, QuietError};
 use crate::{
-    ClientId, CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type,
+    ClientId, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type,
     cmd_flag, cmd_parse_input_flags,
 };
 
@@ -48,7 +48,7 @@ pub static CMD_SOURCE_FILE_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::empty(),
-    exec: CmdExec::Ctx(cmd_source_file_exec),
+    exec: cmd_source_file_exec,
     source: cmd_entry_flag::zeroed(),
 };
 

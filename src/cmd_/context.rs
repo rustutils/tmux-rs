@@ -11,9 +11,9 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-//! The command context: what a converted command works with.
+//! The command context: what a command works with.
 //!
-//! A converted command is a safe function, [`CmdExecFn`], that takes a
+//! A command is a safe function, [`CmdExecFn`], that takes a
 //! [`CmdCtx`] and returns a [`CmdResult`]. The context gives it its
 //! arguments ([`CmdArgs`]), its client and targets as plain values
 //! ([`ClientInfo`], [`PaneInfo`], [`SessionInfo`]), the paste buffers
@@ -66,7 +66,7 @@ use crate::{
     cmd_parse_input_flags, key_code,
 };
 
-/// What a converted command returns.
+/// What a command returns.
 pub type CmdResult = Result<CmdFlow, Box<dyn std::error::Error>>;
 
 /// An error that prints nothing (unbind-key -q). The command fails, which
@@ -75,7 +75,7 @@ pub type CmdResult = Result<CmdFlow, Box<dyn std::error::Error>>;
 #[error("")]
 pub struct QuietError;
 
-/// The exec function of a converted command.
+/// The exec function of a command.
 pub type CmdExecFn = fn(&mut CmdCtx<'_>) -> CmdResult;
 
 /// What runs when a client file is done: the context of that moment and
@@ -496,7 +496,7 @@ pub struct ListedBinding {
     pub command: Vec<u8>,
 }
 
-/// What a converted command asks of unconverted parts of tmux while it
+/// What a command asks of unconverted parts of tmux while it
 /// runs. The dispatcher's implementation builds format trees and calls
 /// the sort functions for the queue item. A command only asks, the
 /// changes it wants are effects.
@@ -829,7 +829,7 @@ impl<'a> CmdArgs<'a> {
     }
 }
 
-/// The context a converted command runs in.
+/// The context a command runs in.
 pub struct CmdCtx<'a> {
     args: CmdArgs<'a>,
     host: Box<dyn CmdHost + 'a>,
@@ -1484,7 +1484,7 @@ impl PasteAccess<'_> {
     }
 }
 
-/// Helpers for testing converted commands without a server.
+/// Helpers for testing commands without a server.
 #[cfg(test)]
 pub(crate) mod testing {
     use std::collections::BTreeMap;

@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! Carries out the pane commands' [`PaneOp`] values: the adapter between
-//! the converted commands and the C-shaped window, layout and spawn code.
+//! the commands and the C-shaped window, layout and spawn code.
 
 use std::ffi::CString;
 

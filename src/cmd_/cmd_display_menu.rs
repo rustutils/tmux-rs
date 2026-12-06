@@ -32,7 +32,7 @@ use crate::menu_::{Menu, menu_flags};
 use crate::options_::{OPTION_TABLE, OptionId, option_id};
 use crate::placement::{self, Placed};
 use crate::{
-    CmdExec, args_parse, args_parse_type, box_lines, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag,
+    args_parse, args_parse_type, box_lines, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag,
 };
 
 pub static CMD_DISPLAY_MENU_ENTRY: cmd_entry = cmd_entry {
@@ -49,7 +49,7 @@ pub static CMD_DISPLAY_MENU_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::CMD_AFTERHOOK.union(cmd_flag::CMD_CLIENT_CFLAG),
-    exec: CmdExec::Ctx(cmd_display_menu_exec),
+    exec: cmd_display_menu_exec,
     source: cmd_entry_flag::zeroed(),
 };
 
@@ -62,7 +62,7 @@ pub static CMD_DISPLAY_POPUP_ENTRY: cmd_entry = cmd_entry {
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
     flags: cmd_flag::CMD_AFTERHOOK.union(cmd_flag::CMD_CLIENT_CFLAG),
-    exec: CmdExec::Ctx(cmd_display_popup_exec),
+    exec: cmd_display_popup_exec,
     source: cmd_entry_flag::zeroed(),
 };
 

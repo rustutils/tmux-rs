@@ -18,7 +18,7 @@
 use crate::cmd_::cmd_set_environment::{EnvironError, environ_session};
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::environ::EnvironEntry;
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_SHOW_ENVIRONMENT_ENTRY: cmd_entry = cmd_entry {
     name: "show-environment",
@@ -34,7 +34,7 @@ pub static CMD_SHOW_ENVIRONMENT_ENTRY: cmd_entry = cmd_entry {
     ),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_show_environment_exec),
+    exec: cmd_show_environment_exec,
     source: cmd_entry_flag::zeroed(),
 };
 

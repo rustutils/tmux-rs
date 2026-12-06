@@ -17,7 +17,7 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, PipeStart};
-use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_PIPE_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "pipe-pane",
@@ -30,7 +30,7 @@ pub static CMD_PIPE_PANE_ENTRY: cmd_entry = cmd_entry {
     source: cmd_entry_flag::zeroed(),
 
     flags: cmd_flag::CMD_AFTERHOOK,
-    exec: CmdExec::Ctx(cmd_pipe_pane_exec),
+    exec: cmd_pipe_pane_exec,
 };
 
 /// What pipe-pane refuses, with C's message. The pipe's own failures
