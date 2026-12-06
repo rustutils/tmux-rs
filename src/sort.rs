@@ -107,7 +107,7 @@ impl fmt::Display for SortOrder {
 }
 
 /// Errors from building sort criteria.
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
 pub enum SortError {
     /// The -O argument is not an order name.
     #[error("invalid sort order")]

@@ -19,7 +19,7 @@
 //! in sort.rs stay safe and testable.
 
 use crate::sort::{
-    BufferKey, ClientKey, KeyBindingKey, PaneKey, SessionKey, SortCriteria, SortError,
+    BufferKey, ClientKey, KeyBindingKey, PaneKey, SessionKey, SortCriteria,
     WinlinkKey,
     sort_by,
 };
@@ -227,21 +227,4 @@ pub fn sort_get_key_bindings(criteria: &SortCriteria) -> Vec<TableBinding> {
 /// otherwise.
 pub fn sort_get_key_bindings_table(table: &[u8], criteria: &SortCriteria) -> Vec<TableBinding> {
     sort_bindings(vec![table.to_vec()], criteria)
-}
-
-/// Sort criteria from a command's -O and -r flags. A name that is not
-/// UTF-8 is an unknown order.
-///
-/// # Safety
-/// `args` must be valid parsed arguments.
-pub unsafe fn args_sort_criteria(args: *mut args) -> Result<SortCriteria, SortError> {
-    unsafe {
-        let order = args_get(args, b'O');
-        let order = if order.is_null() {
-            None
-        } else {
-            Some(CStr::from_ptr(order.cast()).to_str().unwrap_or(""))
-        };
-        SortCriteria::from_args(order, args_has(args, 'r'))
-    }
 }

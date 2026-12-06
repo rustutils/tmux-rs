@@ -642,6 +642,7 @@ impl CmdHost for ItemHost {
             Some(FoundTarget {
                 session: fs.s,
                 winlink: fs.wl,
+                pane: fs.wp,
                 index: fs.idx,
             })
         }

@@ -129,6 +129,7 @@ mod tests {
             found: Some(FoundTarget {
                 session: Some(SessionId(2)),
                 winlink: target,
+                pane: None,
                 index: 7,
             }),
             ..TestHost::default()

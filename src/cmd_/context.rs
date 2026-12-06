@@ -678,6 +678,8 @@ pub struct SessionInfo {
 pub struct FoundTarget {
     pub session: Option<SessionId>,
     pub winlink: Option<WinlinkId>,
+    /// The pane, for a pane target.
+    pub pane: Option<PaneId>,
     /// The index the target names, also when no winlink is there
     /// (`CMD_FIND_WINDOW_INDEX`), or -1.
     pub index: i32,

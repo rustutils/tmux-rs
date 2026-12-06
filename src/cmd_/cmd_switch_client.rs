@@ -11,8 +11,14 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::libc::strcspn;
-use crate::*;
+//! switch-client, converted to run in a [`CmdCtx`]. The client is moved
+//! by `src/session_ops.rs`.
+
+#![forbid(unsafe_code)]
+
+use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, QuietError};
+use crate::cmd_::session_op::{SessionOp, SwitchClient, SwitchTo};
+use crate::{CmdExec, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_SWITCH_CLIENT_ENTRY: cmd_entry = cmd_entry {
     name: "switch-client",
@@ -22,144 +28,194 @@ pub static CMD_SWITCH_CLIENT_ENTRY: cmd_entry = cmd_entry {
     usage: "[-ElnprZ] [-c target-client] [-t target-session] [-T key-table] [-O order]",
 
     flags: cmd_flag::CMD_READONLY.union(cmd_flag::CMD_CLIENT_CFLAG),
-    exec: CmdExec::Old(cmd_switch_client_exec),
+    exec: CmdExec::Ctx(cmd_switch_client_exec),
     source: cmd_entry_flag::zeroed(),
+    // -t is looked up by the command: what it names decides its type.
     target: cmd_entry_flag::zeroed(),
 };
 
-unsafe fn cmd_switch_client_exec(self_: *mut cmd, item: *mut cmdq_item) -> cmd_retval {
-    unsafe {
-        let args = cmd_get_args(self_);
-        let current = cmdq_get_current(item);
-        let mut target: cmd_find_state = zeroed(); // TODO use uninit
-        let tflag = args_get_(args, 't');
-        let tc = cmdq_get_target_client(item);
-        let c = cmdq_get_client(item);
-        // A read-only client switches only itself, and only between
-        // sessions (upstream 610bf013, after 3.8).
-        let ro = !c.is_null() && (*c).flags.intersects(client_flag::READONLY);
-        if ro && c != tc {
-            cmdq_error!(item, "client is read-only");
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
+/// switch-client's errors, with C's messages.
+#[derive(Debug, thiserror::Error)]
+enum SwitchClientError {
+    #[error("client is read-only")]
+    ReadOnly,
+}
 
-        let type_: cmd_find_type;
-        let flags: cmd_find_flags;
-        // A target with a window or pane part, or the mouse target "=",
-        // selects a pane, so a click on the status line picks a window.
-        if !tflag.is_null()
-            && (*tflag.add(strcspn(tflag, c!(":.%"))) != b'\0' || cstr_to_target(tflag).as_deref() == Some("="))
-        {
-            type_ = cmd_find_type::CMD_FIND_PANE;
-            flags = cmd_find_flags::empty();
-        } else {
-            type_ = cmd_find_type::CMD_FIND_SESSION;
-            flags = cmd_find_flags::CMD_FIND_PREFER_UNATTACHED;
-        }
-        if cmd_find_target(&raw mut target, item, cstr_to_target(tflag).as_deref(), type_, flags) != 0 {
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
-        let mut s = target.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let wl = target.wl;
-        let wp = target.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
+/// switch-client: looks the target up (a pane when it names a window or
+/// pane or is the mouse target "=", otherwise a session, preferring one
+/// nobody is attached to) and records the switch. A read-only client may
+/// switch only itself.
+fn cmd_switch_client_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    let args = ctx.args();
+    let from = ctx.client();
+    // CMD_CLIENT_CFLAG: the queue found the target client or failed.
+    let Some(client) = ctx.target_client() else {
+        debug_assert!(false, "switch-client without a target client");
+        return Ok(CmdFlow::Done);
+    };
+    // A read-only client switches only itself, and only between
+    // sessions (upstream 610bf013, after 3.8).
+    let read_only = from.is_some_and(|c| c.read_only);
+    if read_only && from.map(|c| c.id) != Some(client.id) {
+        return Err(SwitchClientError::ReadOnly.into());
+    }
 
-        if ro && (wl != (*s).curw_id() || (!wp.is_null() && wp != window_active_pane(window_pane_window(wp)))) {
-            cmdq_error!(item, "client is read-only");
-            return cmd_retval::CMD_RETURN_ERROR;
-        }
+    let target = args.get('t');
+    let (kind, flags) = if target.is_some_and(|t| t.iter().any(|b| b":.%".contains(b)) || t == b"=") {
+        (cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty())
+    } else {
+        (cmd_find_type::CMD_FIND_SESSION, cmd_find_flags::CMD_FIND_PREFER_UNATTACHED)
+    };
+    let Some(found) = ctx.host().find_target(target, kind, flags) else {
+        return Err(QuietError.into());
+    };
+    let Some(session) = found.session else {
+        debug_assert!(false, "a target without a session");
+        return Err(QuietError.into());
+    };
 
-        if args_has(args, 'r') {
-            // Only a client of the server's user may make a read-only
-            // client writable (3.8). Without a client the command comes
-            // from the server itself (a configuration file), where 3.8
-            // would read a null client.
-            if (*tc).flags.intersects(client_flag::READONLY) {
-                let uid = if c.is_null() { libc::getuid() } else { proc_get_peer_uid((*c).peer) };
-                if uid != libc::getuid() {
-                    cmdq_error!(item, "client is read-only");
-                    return cmd_retval::CMD_RETURN_ERROR;
-                }
-            }
-            if (*tc).flags.intersects(client_flag::READONLY) {
-                (*tc).flags &= !(client_flag::READONLY | client_flag::IGNORESIZE);
-            } else {
-                (*tc).flags |= client_flag::READONLY | client_flag::IGNORESIZE;
-            }
-        }
-
-        let tablename = args_get_(args, 'T');
-        if !tablename.is_null() {
-            let name = CStr::from_ptr(tablename.cast()).to_bytes();
-            if !key_bindings_has_table(name) {
-                cmdq_error!(item, "table {} doesn't exist", _s(tablename));
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
-            // As C, the table's activity time is not touched.
-            (*tc).keys.table = KeyTableRef::get_or_create(name);
-            return cmd_retval::CMD_RETURN_NORMAL;
-        }
-
+    let to = if args.has('n') {
+        SwitchTo::Next
+    } else if args.has('p') {
+        SwitchTo::Previous
+    } else if args.has('l') {
+        SwitchTo::Last
+    } else {
+        SwitchTo::Target
+    };
+    ctx.session_op(SessionOp::Switch(SwitchClient {
+        client: client.id,
+        from: from.map(|c| c.id),
+        read_only,
+        session,
+        winlink: found.winlink,
+        pane: found.pane,
+        toggle_read_only: args.has('r'),
+        table: args.get('T').map(<[u8]>::to_vec),
         // -r also reverses the order, as in C.
-        let criteria = match args_sort_criteria(args) {
-            Ok(criteria) => criteria,
-            Err(e) => {
-                cmdq_error!(item, "{e}");
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
+        order: args.sort_criteria(),
+        to,
+        zoom: args.has('Z'),
+        update_environ: !args.has('E'),
+    }));
+    Ok(CmdFlow::Done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd_::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::cmd_::context::{ClientInfo, FoundTarget};
+    use crate::cmd_::session_op::testing::session_ops;
+    use crate::sort::SortError;
+    use crate::{ClientId, PaneId, SessionId, WinlinkId};
+
+    fn client(id: u64, read_only: bool) -> ClientInfo {
+        ClientInfo {
+            id: ClientId(id),
+            attached: true,
+            control: false,
+            read_only,
+        }
+    }
+
+    /// Runs switch-client with `flags`, sent by `from` to client 1, with
+    /// the target found as pane %4 of winlink 3 in session $2.
+    fn run(flags: &[(char, Option<&str>)], from: Option<ClientInfo>) -> Result<Vec<SessionOp>, String> {
+        let a = args(flags, &[]);
+        let mut p = parts();
+        p.client = from;
+        p.target_client = Some(client(1, false));
+        let host = TestHost {
+            found: Some(FoundTarget {
+                session: Some(SessionId(2)),
+                winlink: Some(WinlinkId(3)),
+                pane: Some(PaneId(4)),
+                index: 0,
+            }),
+            ..TestHost::default()
         };
+        let mut c = ctx_with(&a, p, host);
+        cmd_switch_client_exec(&mut c).map_err(|e| e.to_string())?;
+        Ok(session_ops(&mut c))
+    }
 
-        if args_has(args, 'n') {
-            s = session_next_session(client_get_session(tc), &criteria);
-            if s.is_null() {
-                cmdq_error!(item, "can't find next session");
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
-        } else if args_has(args, 'p') {
-            s = session_previous_session(client_get_session(tc), &criteria);
-            if s.is_null() {
-                cmdq_error!(item, "can't find previous session");
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
-        } else if args_has(args, 'l') {
-            if !client_get_last_session(tc).is_null() && session_alive(client_get_last_session(tc)) {
-                s = client_get_last_session(tc);
-            } else {
-                s = null_mut();
-            }
-            if s.is_null() {
-                cmdq_error!(item, "can't find last session");
-                return cmd_retval::CMD_RETURN_ERROR;
-            }
-        } else {
-            if cmdq_get_client(item).is_null() {
-                return cmd_retval::CMD_RETURN_NORMAL;
-            }
-            if wl.is_some() && !wp.is_null() && wp != window_active_pane(winlink_window(wl)) {
-                let w = winlink_window(wl);
-                if window_push_zoom(w, false, args_has(args, 'Z')) {
-                    server_redraw_window(w);
-                }
-                window_redraw_active_switch(w, wp);
-                window_set_active_pane(w, wp, 1);
-                if window_pop_zoom(w) {
-                    server_redraw_window(w);
-                }
-            }
-            if wl.is_some() {
-                session_set_current(s, wl);
-                cmd_find_from_session(current, s, cmd_find_flags::empty());
-            }
+    fn switch(to: SwitchTo) -> SwitchClient {
+        SwitchClient {
+            client: ClientId(1),
+            from: Some(ClientId(1)),
+            read_only: false,
+            session: SessionId(2),
+            winlink: Some(WinlinkId(3)),
+            pane: Some(PaneId(4)),
+            toggle_read_only: false,
+            table: None,
+            order: Ok(crate::sort::SortCriteria::default()),
+            to,
+            zoom: false,
+            update_environ: true,
         }
+    }
 
-        if !args_has(args, 'E') && !(*tc).flags.intersects(client_flag::READONLY) {
-            environ_update((*s).options, &(*tc).environ, Rc::make_mut(&mut (*s).environ));
-        }
+    #[test]
+    fn switches_to_the_target() {
+        assert_eq!(
+            run(&[('t', Some("main:1"))], Some(client(1, false))),
+            Ok(vec![SessionOp::Switch(switch(SwitchTo::Target))])
+        );
+    }
 
-        server_client_set_session(tc, s);
-        if !cmdq_get_flags(item).intersects(cmdq_state_flags::CMDQ_STATE_REPEAT) {
-            server_client_set_key_table(tc, None);
-        }
+    #[test]
+    fn next_previous_and_last_win_in_that_order() {
+        assert_eq!(
+            run(&[('n', None), ('p', None), ('l', None)], Some(client(1, false))),
+            Ok(vec![SessionOp::Switch(switch(SwitchTo::Next))])
+        );
+        assert_eq!(
+            run(&[('p', None), ('l', None)], Some(client(1, false))),
+            Ok(vec![SessionOp::Switch(switch(SwitchTo::Previous))])
+        );
+    }
 
-        cmd_retval::CMD_RETURN_NORMAL
+    #[test]
+    fn keeps_a_bad_order_for_later() {
+        let Ok(ops) = run(&[('n', None), ('O', Some("bad"))], Some(client(1, false))) else {
+            panic!("failed");
+        };
+        let [SessionOp::Switch(op)] = ops.as_slice() else {
+            panic!("{ops:?}");
+        };
+        assert_eq!(op.order, Err(SortError::InvalidOrder));
+    }
+
+    #[test]
+    fn a_read_only_client_switches_only_itself() {
+        assert_eq!(
+            run(&[], Some(client(5, true))),
+            Err("client is read-only".to_string())
+        );
+        let Ok(ops) = run(&[], Some(client(1, true))) else {
+            panic!("failed");
+        };
+        let [SessionOp::Switch(op)] = ops.as_slice() else {
+            panic!("{ops:?}");
+        };
+        assert!(op.read_only);
+    }
+
+    #[test]
+    fn passes_the_flags_on() {
+        let Ok(ops) = run(
+            &[('r', None), ('E', None), ('Z', None), ('T', Some("mytable"))],
+            None,
+        ) else {
+            panic!("failed");
+        };
+        let [SessionOp::Switch(op)] = ops.as_slice() else {
+            panic!("{ops:?}");
+        };
+        assert_eq!(op.from, None);
+        assert!(op.toggle_read_only && op.zoom && !op.update_environ);
+        assert_eq!(op.table.as_deref(), Some(&b"mytable"[..]));
     }
 }

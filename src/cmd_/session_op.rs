@@ -19,7 +19,52 @@
 
 #![forbid(unsafe_code)]
 
-use crate::SessionId;
+use crate::sort::{SortCriteria, SortError};
+use crate::{ClientId, PaneId, SessionId, WinlinkId};
+
+/// Which session switch-client moves its client to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SwitchTo {
+    /// The target, and its window and pane when it names them.
+    Target,
+    /// The session after or before the client's in the sort order.
+    Next,
+    Previous,
+    /// The session the client was attached to before.
+    Last,
+}
+
+/// switch-client, in C's order: a read-only client may name only the
+/// current window and its active pane, -r turns read-only on or off,
+/// -T sets the key table and stops there, then the client moves as `to`
+/// says, the session's environment is updated from the client unless
+/// -E, and the key table is reset.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SwitchClient {
+    /// The client that moves (-c, or the command's client).
+    pub client: ClientId,
+    /// The client that sent the command, if any.
+    pub from: Option<ClientId>,
+    /// Whether the client that sent the command is read-only.
+    pub read_only: bool,
+    /// The target that -t found.
+    pub session: SessionId,
+    pub winlink: Option<WinlinkId>,
+    pub pane: Option<PaneId>,
+    /// -r: a read-only client becomes writable, a writable one
+    /// read-only.
+    pub toggle_read_only: bool,
+    /// -T: the key table to use, which must exist.
+    pub table: Option<Vec<u8>>,
+    /// -O and -r for -n and -p. A bad -O fails only once the steps
+    /// before it are done, as in C.
+    pub order: Result<SortCriteria, SortError>,
+    pub to: SwitchTo,
+    /// -Z: keep the window zoomed when the active pane changes.
+    pub zoom: bool,
+    /// Without -E.
+    pub update_environ: bool,
+}
 
 /// A change to sessions, or to the clients attached to them, that a
 /// session command makes.
@@ -36,6 +81,8 @@ pub enum SessionOp {
     /// Clear the alerts of the session's windows and winlinks
     /// (kill-session -C).
     ClearAlerts(SessionId),
+    /// switch-client.
+    Switch(SwitchClient),
 }
 
 /// Helpers for the commands' unit tests.

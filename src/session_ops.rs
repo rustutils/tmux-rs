@@ -15,7 +15,7 @@
 //! between the converted commands and the C-shaped session, client and
 //! spawn code.
 
-use crate::cmd_::session_op::SessionOp;
+use crate::cmd_::session_op::{SessionOp, SwitchClient, SwitchTo};
 use crate::*;
 
 /// Carries out `op` for the queue item `item`. An error is the
@@ -50,6 +50,7 @@ pub unsafe fn session_op_apply(item: *mut cmdq_item, op: SessionOp) -> Result<()
                     }
                 }
             }
+            SessionOp::Switch(op) => switch_client(item, op)?,
             SessionOp::ClearAlerts(session) => {
                 if let Some(s) = session_from_id(session).filter(|&s| session_alive(s)) {
                     for wl in (*s).windows() {
@@ -59,6 +60,116 @@ pub unsafe fn session_op_apply(item: *mut cmdq_item, op: SessionOp) -> Result<()
                     server_redraw_session(s);
                 }
             }
+        }
+    }
+    Ok(())
+}
+
+/// switch-client after the target was found.
+unsafe fn switch_client(item: *mut cmdq_item, op: SwitchClient) -> Result<(), String> {
+    unsafe {
+        let Some(tc) = client_from_id(op.client) else {
+            return Ok(());
+        };
+        let Some(mut s) = session_from_id(op.session).filter(|&s| session_alive(s)) else {
+            return Ok(());
+        };
+        let wl = op.winlink;
+        let wp = match op.pane {
+            Some(id) => pane_from_id(id).unwrap_or(null_mut()),
+            None => null_mut(),
+        };
+
+        if op.read_only
+            && (wl != (*s).curw_id() || (!wp.is_null() && wp != window_active_pane(window_pane_window(wp))))
+        {
+            return Err("client is read-only".to_string());
+        }
+
+        if op.toggle_read_only {
+            // Only a client of the server's user may make a read-only
+            // client writable (3.8). Without a client the command comes
+            // from the server itself (a configuration file), where 3.8
+            // would read a null client.
+            if (*tc).flags.intersects(client_flag::READONLY) {
+                let from = match op.from {
+                    Some(id) => client_from_id(id),
+                    None => None,
+                };
+                let uid = match from {
+                    Some(c) => proc_get_peer_uid((*c).peer),
+                    None => libc::getuid(),
+                };
+                if uid != libc::getuid() {
+                    return Err("client is read-only".to_string());
+                }
+            }
+            if (*tc).flags.intersects(client_flag::READONLY) {
+                (*tc).flags &= !(client_flag::READONLY | client_flag::IGNORESIZE);
+            } else {
+                (*tc).flags |= client_flag::READONLY | client_flag::IGNORESIZE;
+            }
+        }
+
+        if let Some(name) = op.table {
+            if !key_bindings_has_table(&name) {
+                return Err(format!("table {} doesn't exist", String::from_utf8_lossy(&name)));
+            }
+            // As C, the table's activity time is not touched.
+            (*tc).keys.table = KeyTableRef::get_or_create(&name);
+            return Ok(());
+        }
+
+        let criteria = op.order.map_err(|e| e.to_string())?;
+        match op.to {
+            SwitchTo::Next => {
+                s = session_next_session(client_get_session(tc), &criteria);
+                if s.is_null() {
+                    return Err("can't find next session".to_string());
+                }
+            }
+            SwitchTo::Previous => {
+                s = session_previous_session(client_get_session(tc), &criteria);
+                if s.is_null() {
+                    return Err("can't find previous session".to_string());
+                }
+            }
+            SwitchTo::Last => {
+                let last = client_get_last_session(tc);
+                if last.is_null() || !session_alive(last) {
+                    return Err("can't find last session".to_string());
+                }
+                s = last;
+            }
+            SwitchTo::Target => {
+                if op.from.is_none() {
+                    return Ok(());
+                }
+                if wl.is_some() && !wp.is_null() && wp != window_active_pane(winlink_window(wl)) {
+                    let w = winlink_window(wl);
+                    if window_push_zoom(w, false, op.zoom) {
+                        server_redraw_window(w);
+                    }
+                    window_redraw_active_switch(w, wp);
+                    window_set_active_pane(w, wp, 1);
+                    if window_pop_zoom(w) {
+                        server_redraw_window(w);
+                    }
+                }
+                if wl.is_some() {
+                    session_set_current(s, wl);
+                    cmd_find_from_session(cmdq_get_current(item), s, cmd_find_flags::empty());
+                }
+            }
+        }
+
+        if op.update_environ && !(*tc).flags.intersects(client_flag::READONLY) {
+            environ_update((*s).options, &(*tc).environ, Rc::make_mut(&mut (*s).environ));
+        }
+
+        server_client_set_session(tc, s);
+        if !cmdq_get_flags(item).intersects(cmdq_state_flags::CMDQ_STATE_REPEAT) {
+            server_client_set_key_table(tc, None);
         }
     }
     Ok(())
