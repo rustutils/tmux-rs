@@ -494,7 +494,9 @@ unsafe fn window_tree_build(
             n += 1;
         }
 
-        let session_list = std::slice::from_raw_parts_mut(l, n as usize);
+        // No session is left while the server exits.
+        let session_list: &mut [*mut session] =
+            if l.is_null() { &mut [] } else { std::slice::from_raw_parts_mut(l, n as usize) };
         match window_tree_sort_type::try_from((*sort_crit).field as i32) {
             Ok(window_tree_sort_type::WINDOW_TREE_BY_INDEX) => {
                 session_list.sort_by(|a, b| {

@@ -417,3 +417,29 @@ fn respawn_of_a_pane_in_a_mode_with_k() {
     assert!(seen[1].contains(" ok "), "{seen:?}");
     assert!(in_mode(&seen, "main:1.0", ""), "{seen:?}");
 }
+
+/// A server that exits with panes in two modes, a tree mode under
+/// another one: leaving the top mode rebuilds the tree mode when no
+/// session (or buffer) is left.
+#[test]
+#[expect(clippy::literal_string_with_formatting_args)]
+fn server_exit_with_panes_in_two_modes() {
+    let mut h = TmuxTestHarness::with_bin(cargo_bin());
+    h.new_session()
+        .args(["-s", "main", "-x", "80", "-y", "24", "exec sleep 1000"])
+        .run()
+        .assert_success();
+    let ask = |args: &[&str]| h.cmd().args(args.iter().copied()).run();
+    ask(&["splitw", "-d", "exec sleep 1000"]).assert_success();
+    ask(&["choose-tree", "-t", "main:0.0"]).assert_success();
+    ask(&["customize-mode", "-t", "main:0.0"]).assert_success();
+    ask(&["setb", "-b", "one", "text"]).assert_success();
+    ask(&["choose-buffer", "-t", "main:0.1"]).assert_success();
+    ask(&["deleteb", "-b", "one"]).assert_success();
+    ask(&["customize-mode", "-t", "main:0.1"]).assert_success();
+    let pid = ask(&["display", "-p", "#{pid}"]).stdout_trimmed();
+    ask(&["kill-server"]);
+    std::thread::sleep(Duration::from_millis(300));
+    let panic = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("server-panic-{pid}.txt"));
+    assert!(!panic.exists(), "the server panicked: {}", panic.display());
+}

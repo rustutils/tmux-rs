@@ -146,7 +146,12 @@ pub unsafe fn window_buffer_build(
         }
 
         {
-            let tmp = std::slice::from_raw_parts_mut((*data).item_list, (*data).item_size as usize);
+            // The list is null while there are no buffers.
+            let tmp: &mut [*mut window_buffer_itemdata] = if (*data).item_list.is_null() {
+                &mut []
+            } else {
+                std::slice::from_raw_parts_mut((*data).item_list, (*data).item_size as usize)
+            };
 
             // TODO double check this ordering is correct
             match window_buffer_sort_type::try_from((*sort_crit).field) {
