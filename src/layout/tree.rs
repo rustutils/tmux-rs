@@ -1268,7 +1268,8 @@ impl Layout {
 
     /// Checks that the layout hangs together, for tests and debug
     /// builds: every cell reachable from a root once, parents and
-    /// children agree, nodes have two or more children, every pane is
+    /// children agree, nodes have children (one is allowed: 3.8 takes a
+    /// layout string with such a node), every pane is
     /// paired with its cell and no cell is lost.
     pub fn check(&self) -> Result<(), String> {
         let mut seen = std::collections::BTreeSet::new();
@@ -1315,7 +1316,7 @@ impl Layout {
                 }
             }
             _ => {
-                if lc.cells.len() < 2 {
+                if lc.cells.is_empty() {
                     return Err(format!("node {id:?} has {} children", lc.cells.len()));
                 }
                 if lc.pane.is_some() {
