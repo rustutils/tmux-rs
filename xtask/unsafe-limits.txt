@@ -40,10 +40,9 @@
 10 src/cmd_/cmd_display_panes.rs
 60 src/cmd_/cmd_find.rs
 2 src/cmd_/cmd_find_window.rs
-4 src/cmd_/cmd_new_session.rs
 79 src/cmd_/cmd_queue.rs
 63 src/cmd_/mod.rs
-98 src/cmd_/run.rs
+100 src/cmd_/run.rs
 128 src/cmd_parse.rs
 4 src/colour.rs
 2 src/compat/getopt.rs
@@ -97,7 +96,7 @@
 137 src/server_client.rs
 57 src/server_fn.rs
 72 src/session_.rs
-8 src/session_ops.rs
+10 src/session_ops.rs
 16 src/sort_get.rs
 8 src/spawn.rs
 51 src/status.rs

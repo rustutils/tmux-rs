@@ -616,6 +616,12 @@ pub trait CmdHost {
     /// prompt open.
     fn has_prompt(&mut self, client: ClientId, pane: Option<PaneId>) -> bool;
 
+    /// The live session called exactly `name` (`session_find`).
+    fn session_by_name(&mut self, name: &[u8]) -> Option<SessionId>;
+
+    /// The name of the live session `session`.
+    fn session_name(&mut self, session: SessionId) -> Option<Vec<u8>>;
+
     /// Whether `client` runs inside a pane of this server
     /// (`server_client_check_nested`), where attaching needs care.
     fn nested(&mut self, client: ClientId) -> bool;
@@ -1458,6 +1464,8 @@ pub(crate) mod testing {
         pub found: Option<FoundTarget>,
         /// Whether every client is nested.
         pub nested: bool,
+        /// Session names.
+        pub session_names: Vec<(SessionId, Vec<u8>)>,
     }
 
     /// What the test host appends to an expanded template: the scope,
@@ -1674,6 +1682,14 @@ pub(crate) mod testing {
 
         fn has_prompt(&mut self, _client: ClientId, _pane: Option<PaneId>) -> bool {
             self.prompt_open
+        }
+
+        fn session_by_name(&mut self, name: &[u8]) -> Option<SessionId> {
+            self.session_names.iter().find(|(_, n)| n == name).map(|(id, _)| *id)
+        }
+
+        fn session_name(&mut self, session: SessionId) -> Option<Vec<u8>> {
+            self.session_names.iter().find(|(id, _)| *id == session).map(|(_, n)| n.clone())
         }
 
         fn nested(&mut self, _client: ClientId) -> bool {

@@ -19,6 +19,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::cmd_::pane_op::SpawnRequest;
 use crate::sort::{SortCriteria, SortError};
 use crate::{ClientId, PaneId, SessionId, WinlinkId};
 
@@ -32,6 +33,36 @@ pub enum SwitchTo {
     Previous,
     /// The session the client was attached to before.
     Last,
+}
+
+/// new-session without a session to attach to, in C's order: the
+/// group, whether the client attaches (not with -d, never without a
+/// client), the directory, the client's terminal (nesting, its
+/// settings, opening it), the size, the session, its first window, the
+/// group joined, session-created, the client attached, -P printed and
+/// after-new-session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewSession {
+    pub client: Option<ClientId>,
+    /// -t as given: the group of the target session, or of that name.
+    pub group: Option<Vec<u8>>,
+    /// The session -t found, if any.
+    pub group_with: Option<SessionId>,
+    /// -s and -n, expanded, checked and cleaned.
+    pub session_name: Option<String>,
+    pub window_name: Option<String>,
+    pub detached: bool,
+    /// -x and -y as given: a number, or "-" for the client's size.
+    pub width: Option<Vec<u8>>,
+    pub height: Option<Vec<u8>>,
+    /// Without -E.
+    pub update_environ: bool,
+    /// -f.
+    pub flags: Option<Vec<u8>>,
+    /// -P with the -F format if given.
+    pub print: Option<Option<Vec<u8>>>,
+    /// The command, -e and -c. -e goes into the session's environment.
+    pub spawn: SpawnRequest,
 }
 
 /// What attaching does to the other clients of the session.
@@ -122,6 +153,8 @@ pub enum SessionOp {
     Switch(SwitchClient),
     /// attach-session and new-session -A.
     Attach(Attach),
+    /// new-session.
+    New(NewSession),
 }
 
 /// Helpers for the commands' unit tests.

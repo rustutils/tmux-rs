@@ -806,6 +806,26 @@ impl CmdHost for ItemHost {
         }
     }
 
+    fn session_by_name(&mut self, name: &[u8]) -> Option<SessionId> {
+        // Session names are checked names, so one that is not UTF-8
+        // names no session.
+        let name = std::str::from_utf8(name).ok()?;
+        // SAFETY: the name index holds live sessions while a command runs.
+        unsafe {
+            let s = session_find(name);
+            (!s.is_null()).then(|| (*s).sid())
+        }
+    }
+
+    fn session_name(&mut self, session: SessionId) -> Option<Vec<u8>> {
+        // SAFETY: the registry holds valid sessions while a command runs.
+        unsafe {
+            session_from_id(session)
+                .filter(|&s| session_alive(s))
+                .map(|s| (*s).name.as_bytes().to_vec())
+        }
+    }
+
     fn nested(&mut self, client: ClientId) -> bool {
         // SAFETY: the registry holds valid clients while a command runs.
         unsafe { client_from_id(client).is_some_and(|c| server_client_check_nested(c)) }
