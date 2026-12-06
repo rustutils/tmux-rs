@@ -60,6 +60,9 @@ pub struct CaptureRequest {
     pub times: bool,
     /// -F: each line starts with its flags as letters.
     pub flags: bool,
+    /// -H: in place of its text, each line lists the hyperlinks it has
+    /// that no line before had, and a line without one is left out.
+    pub hyperlinks: bool,
 }
 
 /// The first and last absolute line (history included) that `start`
@@ -107,8 +110,17 @@ pub fn capture(grid: &mut Grid, sx: u32, request: &CaptureRequest, links: Option
     }
     let mut buf = Vec::new();
     let mut last: Option<GridCell> = None;
+    let mut seen = Vec::new();
     for i in top..=bottom {
-        let line = grid.string_cells(0, i, sx, &mut last, flags, links);
+        let line = if request.hyperlinks {
+            let line = line_hyperlinks(grid, i, links, &mut seen);
+            if line.is_empty() {
+                continue;
+            }
+            line
+        } else {
+            grid.string_cells(0, i, sx, &mut last, flags, links)
+        };
         let (line_flags, time) = grid.peek_line(i).map_or((GridLineFlag::empty(), 0), |gl| (gl.flags, gl.time));
         if request.numbers {
             _ = write!(buf, "{} ", i64::from(i) - i64::from(grid.hsize));
@@ -126,6 +138,36 @@ pub fn capture(grid: &mut Grid, sx: u32, request: &CaptureRequest, links: Option
         }
     }
     buf
+}
+
+/// The hyperlinks of line `py` not in `seen` yet, separated by spaces,
+/// and added to `seen`. At most as many as the grid is wide are kept,
+/// and once that many are seen a line lists no more (3.8).
+fn line_hyperlinks(grid: &Grid, py: u32, links: Option<&dyn HyperlinkLookup>, seen: &mut Vec<u32>) -> Vec<u8> {
+    let mut out = Vec::new();
+    let Some(links) = links else { return out };
+    let Some(gl) = grid.peek_line(py) else { return out };
+    if !gl.flags.intersects(GridLineFlag::HYPERLINK) {
+        return out;
+    }
+    for x in 0..gl.cellused {
+        let link = grid.get_cell(x, py).link;
+        if link == 0 || seen.contains(&link) {
+            continue;
+        }
+        let Some(hyperlink) = links.hyperlink(link) else {
+            continue;
+        };
+        if seen.len() == grid.sx as usize {
+            break;
+        }
+        seen.push(link);
+        if !out.is_empty() {
+            out.push(b' ');
+        }
+        out.extend_from_slice(hyperlink.uri);
+    }
+    out
 }
 
 /// A line's flags as -F shows them: D dead, H with a hyperlink, O
@@ -209,6 +251,7 @@ mod tests {
             numbers: false,
             times: false,
             flags: false,
+            hyperlinks: false,
         }
     }
 
@@ -246,6 +289,35 @@ mod tests {
             String::from_utf8(capture(&mut g, 10, &r, None)).unwrap(),
             "0 0 PW 0123456789\n1 1700000000 DH ab\n2 0 - c\n"
         );
+    }
+
+    /// Links 1 and 2, and 3 that is not in the store.
+    struct Links;
+
+    impl HyperlinkLookup for Links {
+        fn hyperlink(&self, id: u32) -> Option<tmux_grid::Hyperlink<'_>> {
+            let uri: &[u8] = match id {
+                1 => b"http://a/",
+                2 => b"http://b/",
+                _ => return None,
+            };
+            Some(tmux_grid::Hyperlink { uri, internal_id: b"" })
+        }
+    }
+
+    #[test]
+    fn hyperlinks_once_each_and_lines_without_left_out() {
+        let mut g = Grid::new(10, 3, 0);
+        let mut cell = GRID_DEFAULT_CELL;
+        for (y, x, link) in [(0, 0, 1), (0, 2, 3), (0, 4, 2), (0, 6, 1), (2, 0, 2), (2, 1, 0)] {
+            cell.link = link;
+            g.set_cells(x, y, &cell, b"x");
+        }
+        let mut r = request();
+        r.hyperlinks = true;
+        r.numbers = true;
+        assert_eq!(capture(&mut g, 10, &r, Some(&Links)), b"0 http://a/ http://b/\n");
+        assert_eq!(capture(&mut g, 10, &r, None), b"");
     }
 
     #[test]

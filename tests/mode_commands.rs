@@ -209,6 +209,25 @@ fn capture_pane_line_numbers_times_and_flags_like_3_8() {
 }
 
 #[test]
+fn capture_pane_hyperlinks_like_3_8() {
+    let seen = like_3_8(&[
+        &["capturep", "-p", "-H", "-t", "main:1"],
+        &["capturep", "-p", "-H", "-L", "-F", "-t", "main:1"],
+        &["capturep", "-p", "-H", "-P", "-t", "main:1"],
+        &["capturep", "-p", "-H", "-t", "main:0"],
+        &["clear-history", "-H", "-t", "main:1"],
+        &["capturep", "-p", "-H", "-t", "main:1"],
+    ]);
+    // Each link without an id is a link of its own, also to the same
+    // place.
+    assert!(
+        seen[0].contains("[http://a/ http://b/ http://a/]"),
+        "{}",
+        seen[0]
+    );
+}
+
+#[test]
 fn capture_pane_to_buffers_like_3_8() {
     let seen = like_3_8(&[
         &["capturep", "-t", "main:0", "-S", "0", "-E", "1"],
