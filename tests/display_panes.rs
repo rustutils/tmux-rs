@@ -381,3 +381,29 @@ fn errors_and_hooks_like_3_8() {
     assert_eq!(o.tried.len(), 4);
     assert!(o.answer.ends_with("hook"), "{}", o.answer);
 }
+
+/// Another mode over panes-mode started with -k: the mode's end kills
+/// the pane, and nothing starts in it. 3.8 goes on with the freed pane
+/// and its server crashes, so this runs on this build only.
+#[test]
+fn another_mode_after_k_kills_the_pane() {
+    use crate::harness::{self, TmuxTestHarness};
+    let mut h = TmuxTestHarness::with_bin(harness::cargo_bin());
+    h.new_session()
+        .args(["-s", "main", "-x", "80", "-y", "24", "exec sleep 1000"])
+        .run()
+        .assert_success();
+    let run = |args: &[&str]| h.cmd().args(args.iter().copied()).run();
+    run(&["split-window", "-d", "-t", "main", "exec sleep 1000"]).assert_success();
+    run(&["display-panes", "-k", "-d", "0", "-t", "main.0"]).assert_success();
+    run(&["copy-mode", "-t", "main.0"]).assert_success();
+    let panes = run(&[
+        "list-panes",
+        "-t",
+        "main",
+        "-F",
+        "#{pane_index}:#{pane_mode}:",
+    ]);
+    panes.assert_success();
+    assert_eq!(panes.stdout_trimmed(), "0::");
+}
