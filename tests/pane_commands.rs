@@ -172,6 +172,37 @@ fn split_window_zoomed_like_3_8() {
     ]);
 }
 
+/// split-window unzooms before it works out the new pane's size, so a
+/// percentage is of the unzoomed cell (3.8).
+#[test]
+fn split_window_percentage_when_zoomed_like_3_8() {
+    like_3_8(&[
+        &["splitw"],
+        &["resizep", "-Z", "-t", ":0.0"],
+        &["splitw", "-t", ":0.0", "-l", "50%"],
+        &["resizep", "-Z", "-t", ":0.0"],
+        &["splitw", "-t", ":0.0", "-p", "50"],
+    ]);
+}
+
+/// A split that fails after the unzoom leaves the window unzoomed, and
+/// -I refuses a command (3.8).
+#[test]
+fn split_window_failures_unzoom_like_3_8() {
+    let out = like_3_8(&[
+        &["splitw"],
+        &["resizep", "-Z"],
+        &["splitw", "-l", "bogus"],
+        &["resizep", "-Z"],
+        &["splitw", "-I", "echo x"],
+    ]);
+    assert!(
+        out.iter()
+            .any(|l| l.contains("command cannot be given for empty pane")),
+        "{out:?}"
+    );
+}
+
 // kill-pane
 
 #[test]

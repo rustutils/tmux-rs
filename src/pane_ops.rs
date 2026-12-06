@@ -966,6 +966,14 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
             flags |= SPAWN_EMPTY;
         }
 
+        // 3.8 unzooms before anything else, so sizes are of the panes
+        // as they are tiled and a split that fails leaves the window
+        // unzoomed. -Z zooms it again after (layout_get_tiled_cell).
+        window_unzoom(w, 1);
+        if split.command_with_empty {
+            return Err("command cannot be given for empty pane".into());
+        }
+
         let lc = layout_get_tiled_cell(item, split.size.as_ref(), w, wp, type_, flags)?;
 
         let cwd = spawn_cwd(&split.spawn);
@@ -981,7 +989,10 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
         spawn_context_free(&mut sc);
         let new_wp = match spawned {
             Ok(wp) => wp.as_ptr(),
-            Err(cause) => return Err(format!("create pane failed: {cause}").into()),
+            Err(cause) => {
+                window_pop_zoom(window_pane_window(wp));
+                return Err(format!("create pane failed: {cause}").into());
+            }
         };
         if input {
             match window_pane_start_input(new_wp, item) {
@@ -989,6 +1000,7 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
                     server_client::server_client_remove_pane((*new_wp).id);
                     layout_close_pane(new_wp);
                     window_remove_pane(window_pane_window(wp), new_wp);
+                    window_pop_zoom(window_pane_window(wp));
                     return Err(cause.into());
                 }
                 Ok(1) => input = false,
@@ -1000,7 +1012,7 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
         }
         window_pop_zoom(window_pane_window(wp));
         server_redraw_window(window_pane_window(wp));
-        server_status_session(s);
+        server_redraw_session(s);
 
         if let Some(template) = &split.print {
             print_created(item, template.as_deref(), tc, s, wl, new_wp);

@@ -178,8 +178,11 @@ pub struct SplitWindow {
     pub spawn: SpawnRequest,
     /// No program: -I, or an empty command.
     pub empty: bool,
-    /// -I without a command: the client's input goes to the new pane.
+    /// -I: the client's input goes to the new pane.
     pub input: bool,
+    /// -I with a command that is not empty: an error once the window is
+    /// unzoomed (3.8's "command cannot be given for empty pane").
+    pub command_with_empty: bool,
     /// -d: the new pane does not become active.
     pub detached: bool,
     /// -P with the -F format if given: print the new pane.

@@ -38,8 +38,8 @@ pub static CMD_SPLIT_WINDOW_ENTRY: cmd_entry = cmd_entry {
 /// before it with -b, across the window with -f, -l or -p big, and
 /// starts the command (or the default command) in the new pane, in the
 /// -c directory with the -e variables. With -I and no command the pane
-/// is empty and gets the client's input, an empty command leaves it
-/// empty. -d leaves the active pane as it is, -Z keeps a zoomed window
+/// is empty and gets the client's input (a command other than an
+/// empty one is an error then), an empty command leaves it empty. -d leaves the active pane as it is, -Z keeps a zoomed window
 /// zoomed, -P prints the new pane with -F's format. 3.8's floating
 /// panes, borders, styles and the rest of its new flags are not here
 /// yet (ENG-152, ENG-170).
@@ -50,8 +50,11 @@ fn cmd_split_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         return Ok(CmdFlow::Done);
     };
     let args = ctx.args();
-    let input = args.has('I') && args.count() == 0;
-    let empty = input || (args.count() == 1 && args.string(0) == Some(b""));
+    // 3.8: -I always reads the client's input, also with an empty
+    // command, and any other command with it is an error.
+    let input = args.has('I');
+    let blank = args.count() == 1 && args.string(0) == Some(b"");
+    let empty = input || blank;
     ctx.pane_op(PaneOp::Split(SplitWindow {
         session: ctx.target_session().map(|s| s.id),
         winlink,
@@ -65,6 +68,7 @@ fn cmd_split_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         spawn: SpawnRequest::from_args(args),
         empty,
         input,
+        command_with_empty: empty && args.count() != 0 && !blank,
         detached: args.has('d'),
         print: args.has('P').then(|| args.get('F').map(<[u8]>::to_vec)),
     }));
@@ -126,9 +130,8 @@ mod tests {
 
     #[test]
     fn command_input_and_empty_panes() {
-        let cmd = run(&[('I', None), ('e', Some("A=1")), ('c', Some("/tmp"))], &["sleep", "9"]);
-        // -I with a command is ignored.
-        assert!(!cmd.input && !cmd.empty);
+        let cmd = run(&[('e', Some("A=1")), ('c', Some("/tmp"))], &["sleep", "9"]);
+        assert!(!cmd.input && !cmd.empty && !cmd.command_with_empty);
         assert_eq!(cmd.spawn.argv, [b"sleep".to_vec(), b"9".to_vec()]);
         assert_eq!(cmd.spawn.environ, [b"A=1".to_vec()]);
         assert_eq!(cmd.spawn.cwd.as_deref(), Some(&b"/tmp"[..]));
@@ -138,5 +141,12 @@ mod tests {
 
         let empty = run(&[], &[""]);
         assert!(!empty.input && empty.empty);
+
+        // -I with an empty command still reads the input, with another
+        // command it is an error (when the op runs, after the unzoom).
+        let blank = run(&[('I', None)], &[""]);
+        assert!(blank.input && blank.empty && !blank.command_with_empty);
+        let bad = run(&[('I', None)], &["sleep", "9"]);
+        assert!(bad.command_with_empty);
     }
 }
