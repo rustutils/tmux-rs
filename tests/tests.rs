@@ -40,6 +40,7 @@ mod pty_client;
 mod read_only;
 mod server_access;
 mod session;
+mod session_commands;
 mod sort;
 mod source_and_misc;
 mod status_and_style;

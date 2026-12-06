@@ -888,7 +888,7 @@ impl Drop for PtyClient {
 }
 
 /// Strip ANSI escape sequences from raw terminal output.
-fn strip_ansi_escapes(input: &[u8]) -> String {
+pub fn strip_ansi_escapes(input: &[u8]) -> String {
     let mut output = Vec::new();
     let mut i = 0;
     while i < input.len() {
