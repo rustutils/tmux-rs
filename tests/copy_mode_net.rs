@@ -2,10 +2,12 @@
 //!
 //! A case is a list of steps for a pane in copy mode. A step is a copy
 //! mode command with its arguments (`"jump-forward a"`, sent with
-//! `send-keys -X`), a command repeated (`"3*cursor-up"`, sent with -N)
-//! or any tmux command (`":resize-window -x 20"`). An argument of a copy
-//! mode command written as `<space>` is a space. A case whose first
-//! step starts with `:copy-mode` enters the mode itself. After every
+//! `send-keys -X`), a command repeated (`"3*cursor-up"`, sent with -N),
+//! any tmux command (`":resize-window -x 20"`) or a shell command whose
+//! output goes to view mode in the pane (`"$seq 1 30"`, run-shell -t
+//! %0). An argument of a copy mode command written as `<space>` is a
+//! space. A case whose first step starts with `:copy-mode` or `$`
+//! enters a mode itself. After every
 //! step the net asks the mode's formats, and at the end the buffers and
 //! the mode's screen, plain and with styles. `like_3_8` runs a case on
 //! the reference tmux 3.8 and on this build and wants the same.
@@ -89,11 +91,22 @@ pub(super) fn text() -> Vec<u8> {
     t
 }
 
-/// The arguments of tmux for a step: a tmux command after `:`, or
-/// send-keys -X with the copy mode command, its count and arguments.
+/// Whether a case's first step enters a mode itself, so copy-mode is
+/// not run before it.
+pub(super) fn enters_mode(steps: &[&str]) -> bool {
+    steps
+        .first()
+        .is_some_and(|s| s.starts_with(":copy-mode") || s.starts_with('$'))
+}
+
+/// The arguments of tmux for a step: a tmux command after `:`,
+/// run-shell -t %0 with a shell command after `$`, or send-keys -X with
+/// the copy mode command, its count and arguments.
 pub(super) fn step_args(step: &str) -> Vec<&str> {
     let mut args: Vec<&str> = Vec::new();
-    if let Some(command) = step.strip_prefix(':') {
+    if let Some(shell) = step.strip_prefix('$') {
+        args.extend(["run-shell", "-t", "%0", shell]);
+    } else if let Some(command) = step.strip_prefix(':') {
         args.extend(command.split(' '));
     } else {
         args.extend(["send-keys", "-X"]);
@@ -133,7 +146,7 @@ fn outcome(bin: &Path, keys: &str, steps: &[&str]) -> Outcome {
         run(&["set", "-gq", name, value]);
     }
     let mut state = Vec::new();
-    if !steps.first().is_some_and(|s| s.starts_with(":copy-mode")) {
+    if !enters_mode(steps) {
         run(&["copy-mode"]);
     }
     for step in steps {
@@ -945,10 +958,75 @@ const RESIZES: &[Case] = &[
     ),
 ];
 
+/// View mode: output of run-shell -t in the pane.
+const VIEWS: &[Case] = &[
+    (
+        "view-lines",
+        &[
+            r"$printf 'one\ntwo words\nthree\n'",
+            "cursor-down",
+            "end-of-line",
+            "previous-word",
+        ],
+    ),
+    (
+        "view-wrapped",
+        &[
+            "$printf '%s\\n' 0123456789012345678901234567890123456789abcdefghij",
+            "$printf 'after\\n'",
+            "2*cursor-down",
+            "end-of-line",
+        ],
+    ),
+    (
+        "view-styles",
+        &[r"$printf 'a\033[1mbold\033[0m\ttab \303\251t\303\251\n'"],
+    ),
+    (
+        "view-history",
+        &[
+            "$seq 1 30",
+            "$seq 31 35",
+            "history-top",
+            "search-forward 3",
+            "search-again",
+            "begin-selection",
+            "cursor-down",
+            "copy-selection",
+        ],
+    ),
+    (
+        "view-over-copy-mode",
+        &[
+            ":copy-mode",
+            "3*cursor-up",
+            "$printf 'over\\n'",
+            "cursor-up",
+            "cancel",
+            "cursor-up",
+        ],
+    ),
+    (
+        // A regex match that runs to the end of the grid: the last line
+        // fills its last column.
+        "view-match-at-the-end",
+        &[
+            "$printf 'start\\n%s' 012345678901234567890123456789012345678z",
+            "history-top",
+            "search-forward z$",
+            "search-backward [0-9]z",
+            "search-forward-text 8z",
+        ],
+    ),
+];
+
 /// Cases that differ from 3.8 today, with the part and the issue. The
 /// issue is the first difference of the case: another may show once it
 /// is fixed.
-const KNOWN: &[(&str, Part, &str)] = &[];
+const KNOWN: &[(&str, Part, &str)] = &[
+    ("view-wrapped/vi", Part::State, "ENG-456"),
+    ("view-wrapped/emacs", Part::State, "ENG-456"),
+];
 
 #[test]
 fn motions_like_3_8() {
@@ -980,10 +1058,15 @@ fn resizes_like_3_8() {
     like_3_8(RESIZES);
 }
 
+#[test]
+fn views_like_3_8() {
+    like_3_8(VIEWS);
+}
+
 /// Every known entry names a case that exists.
 #[test]
 fn known_cases_exist() {
-    let names: Vec<String> = [MOTIONS, MOVES, SELECTIONS, SEARCHES, OTHER, RESIZES]
+    let names: Vec<String> = [MOTIONS, MOVES, SELECTIONS, SEARCHES, OTHER, RESIZES, VIEWS]
         .concat()
         .iter()
         .flat_map(runs)
@@ -1004,7 +1087,7 @@ fn cases_match_base_build() {
     let base = std::env::var_os("TMUX_COPY_BASE_BIN").expect("TMUX_COPY_BASE_BIN");
     let only = std::env::var("TMUX_COPY_CASES").unwrap_or_default();
     let mut failures = String::new();
-    for case in [MOTIONS, MOVES, SELECTIONS, SEARCHES, OTHER, RESIZES].concat() {
+    for case in [MOTIONS, MOVES, SELECTIONS, SEARCHES, OTHER, RESIZES, VIEWS].concat() {
         for (name, keys) in runs(&case) {
             if !only.is_empty() && !only.split(',').any(|o| name.contains(o)) {
                 continue;

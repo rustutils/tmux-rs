@@ -19,7 +19,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use super::copy_mode_net::{SIZE, step_args, text};
+use super::copy_mode_net::{SIZE, enters_mode, step_args, text};
 use super::harness::{self, TmuxTestHarness};
 use super::tabs::pane_with;
 
@@ -114,7 +114,7 @@ fn drawn(bin: &Path, keys: &str, steps: &[&str]) -> Vec<String> {
     settle();
 
     let mut printed = Vec::new();
-    if !steps.first().is_some_and(|s| s.starts_with(":copy-mode")) {
+    if !enters_mode(steps) {
         run(&["copy-mode"]);
     }
     for step in steps {
@@ -410,8 +410,31 @@ const NUMBERS: &[Case] = &[
     ),
 ];
 
+/// View mode: output of run-shell -t in the pane.
+const VIEWS: &[Case] = &[
+    (
+        "view-wrapped",
+        "vi",
+        &[
+            "$printf '%s\\n' 0123456789012345678901234567890123456789abcdefghij",
+            "$printf 'after\\n'",
+            "cursor-down",
+        ],
+    ),
+    (
+        "view-styles",
+        "vi",
+        &[r"$printf 'a\033[1mbold\033[0m\ttab \303\251t\303\251\n'"],
+    ),
+    (
+        "view-history",
+        "emacs",
+        &["$seq 1 30", "$seq 31 35", "page-up", "search-backward 2"],
+    ),
+];
+
 /// Cases that differ from 3.8 today, with the issue.
-const KNOWN: &[(&str, &str)] = &[];
+const KNOWN: &[(&str, &str)] = &[("view-wrapped", "ENG-456")];
 
 #[test]
 fn position_drawn_like_3_8() {
@@ -428,12 +451,17 @@ fn line_numbers_drawn_like_3_8() {
     like_3_8(NUMBERS);
 }
 
+#[test]
+fn views_drawn_like_3_8() {
+    like_3_8(VIEWS);
+}
+
 /// Every known entry names a case that exists.
 #[test]
 fn known_drawn_cases_exist() {
     for (name, _) in KNOWN {
         assert!(
-            [POSITION, STYLED, NUMBERS]
+            [POSITION, STYLED, NUMBERS, VIEWS]
                 .concat()
                 .iter()
                 .any(|c| c.0 == *name),
