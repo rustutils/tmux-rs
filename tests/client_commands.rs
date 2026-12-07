@@ -50,11 +50,14 @@ struct Case<'a> {
 }
 
 /// Replaces client names with c0, c1 and so on, and control clients'
-/// names (client-PID) with `client`.
+/// names (client-PID) with `client`. Longer names go first, because one
+/// name can start another (/dev/pts/10 and /dev/pts/102).
 fn normalise(text: &str, names: &[String]) -> String {
     let mut out = text.to_string();
-    for (i, name) in names.iter().enumerate() {
-        out = out.replace(name.as_str(), &format!("c{i}"));
+    let mut order: Vec<usize> = (0..names.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(names[i].len()));
+    for i in order {
+        out = out.replace(names[i].as_str(), &format!("c{i}"));
     }
     let mut result = String::new();
     let mut rest = out.as_str();
