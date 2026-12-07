@@ -22,7 +22,11 @@ const DONE: &[u8] = b"\x1b[0n";
 /// Starts a server from `bin` with one pane of the given size whose
 /// program writes `input` once `go` exists, and waits until the server
 /// has parsed all of it.
-fn pane_with(bin: &Path, size: (u32, u32), input: &[u8]) -> (TmuxTestHarness, tempfile::TempDir) {
+pub(super) fn pane_with(
+    bin: &Path,
+    size: (u32, u32),
+    input: &[u8],
+) -> (TmuxTestHarness, tempfile::TempDir) {
     let dir = tempfile::tempdir().expect("temp dir");
     let (out, file) = (dir.path().join("out"), dir.path().join("input"));
     let mut data = input.to_vec();
