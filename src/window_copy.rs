@@ -4128,6 +4128,9 @@ pub unsafe fn window_copy_cstrtocellpos(
                 gl = new_gl;
             }
         }
+        // The grid may end before ncells cells were read (3.8 sets the
+        // count to the cells filled).
+        let ncells = cells.len() as u32;
 
         // Locate starting cell.
         let mut cell = 0u32;
