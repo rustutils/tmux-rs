@@ -33,8 +33,7 @@ unsafe fn window_set_fill_cell(w: *mut window, inside: bool) -> GridCell {
         let expanded = format_expand(ft, value);
         format_free(ft);
 
-        let mut s = screen_placeholder();
-        screen_init(&raw mut s, 1, 1, 0);
+        let mut s = screen::new(1, 1, 0);
         let mut ctx = screen_write_ctx::new();
         screen_write_start(&raw mut ctx, &raw mut s);
         format_draw(
@@ -53,7 +52,6 @@ unsafe fn window_set_fill_cell(w: *mut window, inside: bool) -> GridCell {
         if new_gc.data.width == 1 {
             gc = new_gc;
         }
-        screen_free(&raw mut s);
         gc
     }
 }
@@ -175,7 +173,8 @@ pub unsafe fn window_make_pane_status(
 
         (*wp).status_size = width as usize;
         let old_grid: Box<Grid> = std::mem::replace(&mut (*wp).status_screen.grid, Box::new(Grid::new(0, 0, 0)));
-        screen_init(&raw mut (*wp).status_screen, width, 1, 0);
+        // The assignment drops the screen that was there.
+        (*wp).status_screen = screen::new(width, 1, 0);
         (*wp).status_screen.mode = mode_flag::empty();
 
         let mut ctx = screen_write_ctx::new();

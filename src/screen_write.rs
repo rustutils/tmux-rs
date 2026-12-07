@@ -244,15 +244,13 @@ impl WriterSink for CtxSink {
         gc: Option<&mut GridCell>,
         cursor: bool,
     ) -> bool {
-        let gc: *mut GridCell = gc.map_or(null_mut(), std::ptr::from_mut);
-        // SAFETY: the screen is borrowed mutably for the call and the
-        // cell is null or valid.
-        unsafe {
-            if on {
-                screen_alternate_on(s, gc, i32::from(cursor))
-            } else {
-                screen_alternate_off(s, gc, i32::from(cursor))
-            }
+        if on {
+            // The parser always passes its cell. Without one the default
+            // cell is saved.
+            let default = GRID_DEFAULT_CELL;
+            s.alternate_on(gc.as_deref().unwrap_or(&default), cursor)
+        } else {
+            s.alternate_off(gc, cursor)
         }
     }
 
@@ -363,13 +361,6 @@ pub(crate) unsafe fn with_writer<R>(
 pub unsafe fn screen_write_make_list(s: *mut screen) {
     unsafe {
         (*s).write_list = Some(make_collect_list(screen_size_y(s)));
-    }
-}
-
-/// Free write list.
-pub unsafe fn screen_write_free_list(s: *mut screen) {
-    unsafe {
-        (*s).write_list = None;
     }
 }
 

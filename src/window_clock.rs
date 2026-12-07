@@ -201,8 +201,8 @@ pub unsafe fn window_clock_init(
         window_clock_arm_timer(data, pane_id);
 
         let s = &raw mut (*data).screen;
-        screen_init(
-            s,
+        // The placeholder the data was made with is dropped here.
+        *s = screen::new(
             screen_size_x(&raw mut (*wp).term.base),
             screen_size_y(&raw mut (*wp).term.base),
             0,
@@ -220,7 +220,8 @@ pub unsafe fn window_clock_free(wme: NonNull<window_mode_entry>) {
         let data = (*wme.as_ptr()).data as *mut window_clock_mode_data;
 
         std::ptr::drop_in_place(&raw mut (*data).timer);
-        screen_free(&raw mut (*data).screen);
+        // free_ runs no drops.
+        std::ptr::drop_in_place(&raw mut (*data).screen);
         free_(data);
     }
 }

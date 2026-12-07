@@ -314,7 +314,7 @@ pub unsafe fn prompt_draw(
         let (cursor_style, cursor_colour) = (*pr).cursor();
         (*s).default_cstyle = screen_cursor_style::SCREEN_CURSOR_DEFAULT;
         (*s).default_mode = mode_flag::empty();
-        screen_set_cursor_style(cursor_style, &raw mut (*s).default_cstyle, &raw mut (*s).default_mode);
+        crate::screen_::cursor_style(cursor_style, &mut (*s).default_cstyle, &mut (*s).default_mode);
         (*s).default_ccolour = cursor_colour;
 
         let e = prompt_expand(pr, fs);

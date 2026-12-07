@@ -155,12 +155,7 @@ pub unsafe fn status_get_range(c: *mut client, x: u32, y: u32) -> Option<StyleRa
 
 /// A new screen `sx` by `sy`.
 fn status_new_screen(sx: u32, sy: u32) -> screen {
-    let mut s = MaybeUninit::<screen>::uninit();
-    // SAFETY: screen_init writes a whole screen.
-    unsafe {
-        screen_init(s.as_mut_ptr(), sx, sy, 0);
-        s.assume_init()
-    }
+    screen::new(sx, sy, 0)
 }
 
 /// Save old status line.
@@ -174,9 +169,7 @@ unsafe fn status_push_screen(c: *mut client) {
 /// Restore old status line.
 unsafe fn status_pop_screen(c: *mut client) {
     unsafe {
-        if let Some(mut overlay) = (*c).status.pop() {
-            screen_free(&mut overlay);
-        }
+        drop((*c).status.pop());
     }
 }
 
@@ -195,12 +188,9 @@ pub unsafe fn status_free(c: *mut client) {
     unsafe {
         (*c).status_timer = None;
 
-        if let Some(mut overlay) = (*c).status.take_overlay() {
-            screen_free(&mut overlay);
-        }
-        // The line stays, with the base freed, until the client is
+        drop((*c).status.take_overlay());
+        // The line stays, with its base screen, until the client is
         // dropped.
-        screen_free((*c).status.base_mut());
     }
 }
 
@@ -424,7 +414,8 @@ pub unsafe fn status_message_redraw(c: *mut client) -> i32 {
         let (base, active): (*mut screen, *mut screen) = (base, active);
         // Snapshot the old Grid before reinit overwrites it.
         let old_grid = std::mem::replace(&mut (*active).grid, Box::new(Grid::new(0, 0, 0)));
-        screen_init(active, (*c).tty.state.sx, lines, 0);
+        // The assignment drops the screen that was there.
+        *active = screen::new((*c).tty.state.sx, lines, 0);
 
         let (ax, aw) = status_message_area(c);
 
@@ -636,7 +627,8 @@ pub unsafe fn status_prompt_redraw(c: *mut client) -> i32 {
         let (base, active): (*mut screen, *mut screen) = (base, active);
         // Snapshot the old Grid before reinit overwrites it.
         let old_grid = std::mem::replace(&mut (*active).grid, Box::new(Grid::new(0, 0, 0)));
-        screen_init(active, (*c).tty.state.sx, lines, 0);
+        // The assignment drops the screen that was there.
+        *active = screen::new((*c).tty.state.sx, lines, 0);
 
         screen_write_start(&raw mut ctx, active);
         screen_write_fast_copy(&raw mut ctx, base, 0, 0, (*c).tty.state.sx, lines);

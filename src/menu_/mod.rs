@@ -277,7 +277,7 @@ unsafe fn menu_free_data(md: Box<menu_data>) {
         if let Some(MenuOwner::Tree(menu)) = (*md).owner.take() {
             crate::mode_tree::mode_tree_menu_done(menu, MenuOutcome::Closed);
         }
-        screen_free(&raw mut (*md).s);
+        // The screen is dropped with the menu.
         drop(Box::from_raw(md));
     }
 }
@@ -444,7 +444,7 @@ pub unsafe fn menu_display(
             fs: cmd_find_state::default(),
             key,
             m,
-            s: screen_placeholder(),
+            s: screen::new(sx, sy, 0),
             owner,
         });
         let md = Box::into_raw(md);
@@ -454,7 +454,6 @@ pub unsafe fn menu_display(
         } else if cmd_find_from_window(&raw mut (*md).fs, w, cmd_find_flags::empty()) != 0 {
             cmd_find_clear_state(&raw mut (*md).fs, cmd_find_flags::empty());
         }
-        screen_init(&raw mut (*md).s, sx, sy, 0);
         if !flags.intersects(menu_flags::MENU_NOMOUSE) {
             (*md).s.mode |= mode_flag::MODE_MOUSE_ALL | mode_flag::MODE_MOUSE_BUTTON;
         }

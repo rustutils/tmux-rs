@@ -649,8 +649,7 @@ unsafe fn sixel_to_screen(si: *mut sixel_image) -> *mut screen {
 
         let (sx, sy) = sixel_size_in_cells(&*si);
 
-        let s = Box::into_raw(Box::<screen>::new_uninit()).cast::<screen>();
-        screen_init(s, sx, sy, 0);
+        let s = Box::into_raw(Box::new(screen::new(sx, sy, 0)));
 
         memcpy__(&raw mut gc, &raw const GRID_DEFAULT_CELL);
         gc.attr |= GridAttr::GRID_ATTR_CHARSET | GridAttr::GRID_ATTR_DIM;

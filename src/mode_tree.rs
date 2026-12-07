@@ -596,14 +596,14 @@ pub unsafe fn mode_tree_start(
             prompt_top: false,
         });
 
-        *s = &raw mut mtd.screen;
-        screen_init(
-            *s,
+        // The placeholder the data was made with is dropped here.
+        mtd.screen = screen::new(
             screen_size_x(&raw mut (*wp).term.base),
             screen_size_y(&raw mut (*wp).term.base),
             0,
         );
-        (*(*s)).mode &= !mode_flag::MODE_CURSOR;
+        mtd.screen.mode &= !mode_flag::MODE_CURSOR;
+        *s = &raw mut mtd.screen;
 
         Box::leak(mtd)
     }
@@ -709,6 +709,7 @@ pub unsafe fn mode_tree_remove_ref(mtd: *mut mode_tree_data) {
             std::ptr::drop_in_place(&raw mut (*mtd).children);
             std::ptr::drop_in_place(&raw mut (*mtd).saved);
             std::ptr::drop_in_place(&raw mut (*mtd).line_list);
+            std::ptr::drop_in_place(&raw mut (*mtd).screen);
             free_(mtd);
         }
     }
@@ -725,7 +726,8 @@ pub unsafe fn mode_tree_free(mtd: *mut mode_tree_data) {
         mode_tree_clear_prompt(mtd);
         mode_tree_free_items(&mut (*mtd).children);
         mode_tree_clear_lines(mtd);
-        screen_free(&raw mut (*mtd).screen);
+        // The screen is dropped with the last reference, in
+        // mode_tree_remove_ref.
 
         free_((*mtd).search);
         free_((*mtd).filter);

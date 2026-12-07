@@ -137,8 +137,7 @@ unsafe fn panes_set_preview(data: &mut PanesData, wp: *mut window_pane) {
     unsafe {
         let src = &raw mut (*wp).term.base;
         let (sx, sy) = (screen_size_x(src), screen_size_y(src));
-        let mut dst = Box::new(screen_placeholder());
-        screen_init(&mut *dst, sx, sy, 0);
+        let mut dst = Box::new(screen::new(sx, sy, 0));
         let mut ctx = screen_write_ctx::new();
         screen_write_start(&raw mut ctx, &mut *dst);
         screen_write_fast_copy(&raw mut ctx, src, 0, (*src).grid.hsize, sx, sy);
@@ -344,7 +343,7 @@ unsafe fn window_panes_init(wme: NonNull<window_mode_entry>, _fs: *mut cmd_find_
             session: start.session,
             source_session: start.source_session,
             source_window: start.source_window,
-            screen: screen_placeholder(),
+            screen: screen::new(sx, sy, 0),
             preview: None,
             timer: None,
             template: start.template,
@@ -352,7 +351,6 @@ unsafe fn window_panes_init(wme: NonNull<window_mode_entry>, _fs: *mut cmd_find_
             zoomed: -1,
             areas: Areas::default(),
         });
-        screen_init(&mut data.screen, sx, sy, 0);
         data.screen.mode &= !mode_flag::MODE_CURSOR;
 
         // The data is the entry's before the zoom, which resizes the
@@ -407,10 +405,8 @@ unsafe fn window_panes_free(wme: NonNull<window_mode_entry>) {
         server_redraw_window_borders(w);
         server_status_window(w);
 
-        if let Some(mut preview) = data.preview.take() {
-            screen_free(&mut *preview);
-        }
-        screen_free(&mut data.screen);
+        // The screen and the preview are dropped with the data.
+        drop(data);
     }
 }
 

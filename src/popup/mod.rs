@@ -201,7 +201,6 @@ unsafe fn popup_reapply_styles(pd: *mut popup_data) {
 /// `c` must be a valid client and `pd` a valid popup on it.
 pub unsafe fn popup_draw_cb(c: *mut client, pd: *mut popup_data) {
     unsafe {
-        let mut s = MaybeUninit::<screen>::uninit();
         let mut ctx = screen_write_ctx::new();
         let (px, py, sx, sy) = (*pd).geo.rect();
         let palette = &raw mut (*pd).palette;
@@ -209,12 +208,13 @@ pub unsafe fn popup_draw_cb(c: *mut client, pd: *mut popup_data) {
         let defaults = defaults.as_mut_ptr();
 
         popup_reapply_styles(pd);
-        screen_init(s.as_mut_ptr(), sx, sy, 0);
+        let mut drawn = screen::new(sx, sy, 0);
+        let s: *mut screen = &raw mut drawn;
         // The links the program printed, so the cells drawn keep them.
         if let Some(hl) = &(*pd).s.hyperlinks {
-            (*s.as_mut_ptr()).hyperlinks = Some(hl.clone());
+            (*s).hyperlinks = Some(hl.clone());
         }
-        screen_write_start(&raw mut ctx, s.as_mut_ptr());
+        screen_write_start(&raw mut ctx, s);
         screen_write_clearscreen(&raw mut ctx, 8);
 
         if (*pd).border_lines == box_lines::BOX_LINES_NONE {
@@ -253,17 +253,16 @@ pub unsafe fn popup_draw_cb(c: *mut client, pd: *mut popup_data) {
             tty_draw_line_cut(
                 c,
                 None,
-                s.as_mut_ptr(),
+                s,
                 0,
                 i,
                 sx,
                 px,
                 py + i,
-                &tty_style_of(s.as_ptr(), defaults, palette),
+                &tty_style_of(s, defaults, palette),
             );
         }
 
-        screen_free(s.as_mut_ptr());
 
     }
 }
@@ -300,7 +299,8 @@ unsafe fn popup_free(pd: *mut popup_data) {
             input_free((*pd).ictx);
         }
 
-        screen_free(&mut (*pd).s);
+        // free_ below runs no drops.
+        std::ptr::drop_in_place(&raw mut (*pd).s);
         colour_palette_free(Some(&mut (*pd).palette));
 
         free_((*pd).title);
@@ -638,7 +638,9 @@ pub unsafe fn popup_display(
         }
         (*pd).border_cell.attr = GridAttr::empty();
 
-        screen_init(&raw mut (*pd).s, jx, jy, 0);
+        // The popup is zeroed memory, so the screen is written, not
+        // assigned.
+        std::ptr::write(&raw mut (*pd).s, screen::new(jx, jy, 0));
         screen_set_default_cursor(&raw mut (*pd).s, GLOBAL_W_OPTIONS);
         // Use ptr::write to avoid dropping the zeroed colour_palette
         // (Option<Box<[i32]>> fields are safe when zeroed, but be explicit).

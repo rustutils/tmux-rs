@@ -300,8 +300,7 @@ pub unsafe fn redraw_draw_pane_prompt(c: *mut client, view: &screen_redraw::Redr
         let (offset, px) = if (*wp).xoff < ox { (ox - (*wp).xoff, 0) } else { (0, (*wp).xoff - ox) };
         let width = ((*wp).sx - offset).min(sx - px);
 
-        let mut screen = screen_placeholder();
-        screen_init(&raw mut screen, (*wp).sx, 1, 0);
+        let mut screen = screen::new((*wp).sx, 1, 0);
         let mut sctx = screen_write_ctx::new();
         screen_write_start(&raw mut sctx, &raw mut screen);
         // The prompt is not changed while it is drawn.
@@ -318,7 +317,6 @@ pub unsafe fn redraw_draw_pane_prompt(c: *mut client, view: &screen_redraw::Redr
             cy,
             &tty_style_plain(&raw const screen),
         );
-        screen_free(&raw mut screen);
     }
 }
 

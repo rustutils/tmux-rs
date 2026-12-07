@@ -298,7 +298,7 @@ pub unsafe fn window_copy_clone_screen(
             }
         }
         // log_debug( "%s: target screen is %ux%u, source %ux%u", __func__, screen_size_x(src), sy, screen_size_x(hint), screen_hsize(src) + screen_size_y(src),);
-        screen_init(dst, screen_size_x(src), sy, screen_hlimit(src));
+        dst.write(screen::new(screen_size_x(src), sy, screen_hlimit(src)));
 
         // Ensure history is on for the backing Grid so lines are not deleted
         // during resizing.
@@ -326,7 +326,7 @@ pub unsafe fn window_copy_clone_screen(
         if reflow {
             (wx, wy) = (*(*dst).grid).wrap_position(*cx, *cy);
         }
-        screen_resize_cursor(dst, screen_size_x(hint), screen_size_y(hint), 1, 0, 0);
+        (*dst).resize_cursor(screen_size_x(hint), screen_size_y(hint), true, false, false);
         if reflow {
             (*cx, *cy) = (*(*dst).grid).unwrap_position(wx, wy);
         }
@@ -367,11 +367,9 @@ pub unsafe fn window_copy_common_init(wme: *mut window_mode_entry) -> *mut windo
         (*data).jumptype = window_copy::WINDOW_COPY_OFF;
         (*data).jumpchar = null_mut();
 
-        screen_init(
+        std::ptr::write(
             &raw mut (*data).screen,
-            screen_size_x(base),
-            screen_size_y(base),
-            0,
+            screen::new(screen_size_x(base), screen_size_y(base), 0),
         );
         (*data).modekeys =
             modekey::try_from(options_get_number_((*window_pane_window(wp)).options, "mode-keys") as i32)
@@ -418,7 +416,7 @@ pub unsafe fn window_copy_init(
         (*data).hide_position = args_has(args, 'H');
 
         if let Some(hl) = &(*base).hyperlinks {
-            // The set screen_init made is dropped here (upstream 314f0ae9).
+            // The set screen::new made is dropped here (upstream 314f0ae9).
             (*data).screen.hyperlinks = Some(hl.clone());
         }
         (*data).screen.cx = (*data).cx;
@@ -453,10 +451,8 @@ pub unsafe fn window_copy_view_init(
         let data = window_copy_common_init(wme);
         (*data).viewmode = 1;
 
-        (*data).backing = Box::into_raw(Box::<screen>::new_uninit()).cast::<screen>();
-        screen_init((*data).backing, sx, screen_size_y(base), u32::MAX);
-        (*data).writing = Box::into_raw(Box::<screen>::new_uninit()).cast::<screen>();
-        screen_init((*data).writing, sx, screen_size_y(base), 0);
+        (*data).backing = Box::into_raw(Box::new(screen::new(sx, screen_size_y(base), u32::MAX)));
+        (*data).writing = Box::into_raw(Box::new(screen::new(sx, screen_size_y(base), 0)));
         (*data).ictx = input_init(null_mut(), null_mut(), null_mut());
         (*data).mx = (*data).cx;
         (*data).my = screen_hsize((*data).backing) + (*data).cy - (*data).oy;
@@ -481,16 +477,16 @@ pub unsafe fn window_copy_free(wme: NonNull<window_mode_entry>) {
         free_((*data).jumpchar);
 
         if !(*data).writing.is_null() {
-            screen_free((*data).writing);
+            std::ptr::drop_in_place((*data).writing);
             free_((*data).writing);
         }
         if !(*data).ictx.is_null() {
             input_free((*data).ictx);
         }
-        screen_free((*data).backing);
+        std::ptr::drop_in_place((*data).backing);
         free_((*data).backing);
 
-        screen_free(&raw mut (*data).screen);
+        std::ptr::drop_in_place(&raw mut (*data).screen);
         free_(data);
     }
 }
@@ -899,7 +895,7 @@ pub unsafe fn window_copy_resize(wme: NonNull<window_mode_entry>, sx: u32, sy: u
         if reflow {
             (wx, wy) = (*gd).wrap_position(cx, cy);
         }
-        screen_resize_cursor((*data).backing, sx, sy, 1, 0, 0);
+        (*(*data).backing).resize_cursor(sx, sy, true, false, false);
         if reflow {
             (cx, cy) = (*gd).unwrap_position(wx, wy);
         }
@@ -2808,7 +2804,7 @@ pub unsafe fn window_copy_cmd_refresh_from_pane(
             return window_copy_cmd_action::WINDOW_COPY_CMD_NOTHING;
         }
 
-        screen_free((*data).backing);
+        std::ptr::drop_in_place((*data).backing);
         free_((*data).backing);
         (*data).backing = window_copy_clone_screen(
             &raw mut (*wp).term.base,
@@ -4503,12 +4499,7 @@ pub unsafe fn window_copy_search(
         let mut fx = (*data).cx;
         let mut fy = screen_hsize((*data).backing) - (*data).oy + (*data).cy;
 
-        screen_init(
-            ss.as_mut_ptr(),
-            screen_write_strlen!("{}", _s(str)) as u32,
-            1,
-            0,
-        );
+        ss.write(screen::new(screen_write_strlen!("{}", _s(str)) as u32, 1, 0));
         let mut ss = ss.assume_init();
         screen_write_start(&raw mut ctx, &raw mut ss);
         screen_write_nputs!(
@@ -4605,7 +4596,6 @@ pub unsafe fn window_copy_search(
         }
         window_copy_redraw_screen(wme);
 
-        screen_free(&raw mut ss);
         found
     }
 }
@@ -4738,7 +4728,7 @@ pub unsafe fn window_copy_search_marks(
             let search_c = std::ffi::CString::new(search_owned.as_bytes()).unwrap_or_default();
             if ssp.is_null() {
                 width = screen_write_strlen!("{}", search_owned) as u32;
-                screen_init(ss.as_mut_ptr(), width, 1, 0);
+                ss.write(screen::new(width, 1, 0));
                 screen_write_start(&raw mut ctx, ss.as_mut_ptr());
                 screen_write_nputs!(
                     &raw mut ctx,
@@ -4877,7 +4867,7 @@ pub unsafe fn window_copy_search_marks(
             }
         } // out:
         if ssp == ss.as_mut_ptr() {
-            screen_free(ss.as_mut_ptr());
+            std::ptr::drop_in_place(ss.as_mut_ptr());
         }
         if regex != 0 {
             libc::regfree(&raw mut reg);
@@ -5527,22 +5517,21 @@ pub unsafe fn window_copy_set_selection(
         if startrelpos == endrelpos
             && startrelpos != window_copy_rel_pos::WINDOW_COPY_REL_POS_ON_SCREEN
         {
-            screen_hide_selection(s);
+            (*s).hide_selection();
             return 0;
         }
 
         // Set colours and selection.
         style_apply(&mut gc, oo, "mode-style", null_mut());
         gc.flags |= GridFlag::NOPALETTE;
-        screen_set_selection(
-            s,
+        (*s).set_selection(
             sx,
             sy,
             endsx,
             endsy,
             (*data).rectflag as u32,
             (*data).modekeys,
-            &raw mut gc,
+            &gc,
         );
 
         if (*data).rectflag && may_redraw != 0 {
@@ -5905,7 +5894,7 @@ pub unsafe fn window_copy_clear_selection(wme: *mut window_mode_entry) {
     unsafe {
         let data: *mut window_copy_mode_data = (*wme).data.cast();
 
-        screen_clear_selection(&raw mut (*data).screen);
+        (*data).screen.clear_selection();
 
         (*data).cursordrag = cursordrag::CURSORDRAG_NONE;
         (*data).lineflag = line_sel::LINE_SEL_NONE;

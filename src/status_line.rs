@@ -23,7 +23,7 @@
 //!   the overlay is counted: [`StatusLine::push`] makes it the first
 //!   time, [`StatusLine::pop`] hands it back when the last one goes. The
 //!   line is generic over the screen, so this module never makes or
-//!   frees one: `status.rs` does, with `screen_init` and `screen_free`.
+//!   frees one: `status.rs` does, with `screen::new`.
 //! - For each line of status-format, what it expanded to last time and
 //!   the ranges drawn on it. A line whose expansion is the same is not
 //!   drawn again ([`StatusLine::update_line`]).

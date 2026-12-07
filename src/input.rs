@@ -1026,8 +1026,7 @@ pub fn fuzz_input_parse(data: &[u8]) {
         let palette = Box::leak(Box::new(crate::colour::colour_palette_init()));
         ICTX = input_init(null_mut(), &raw mut *palette, null_mut());
 
-        SCREEN = xcalloc1::<screen>() as *mut screen;
-        crate::screen_::screen_init(SCREEN, 80, 24, 1000);
+        SCREEN = Box::into_raw(Box::new(screen::new(80, 24, 1000)));
     });
 
     if data.is_empty() {
@@ -1055,7 +1054,6 @@ mod tests {
     //! parser itself is tested in `input_parser`.
 
     use super::*;
-    use crate::screen_::{screen_free, screen_init, screen_placeholder};
 
     /// The option globals and the writer's free list are not thread
     /// safe, so these tests run one at a time.
@@ -1105,8 +1103,7 @@ mod tests {
                 init_globals();
                 let palette = Box::into_raw(Box::new(colour_palette_init()));
                 let answers = Box::into_raw(Box::new(Evbuffer::new()));
-                let screen = Box::into_raw(Box::new(screen_placeholder()));
-                screen_init(screen, cols, rows, 0);
+                let screen = Box::into_raw(Box::new(screen::new(cols, rows, 0)));
                 Popup {
                     ictx: input_init(answers, palette, null_mut()),
                     screen,
@@ -1138,7 +1135,6 @@ mod tests {
         fn drop(&mut self) {
             unsafe {
                 input_free(self.ictx);
-                screen_free(self.screen);
                 drop(Box::from_raw(self.screen));
                 drop(Box::from_raw(self.palette));
                 drop(Box::from_raw(self.answers));

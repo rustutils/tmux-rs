@@ -1317,14 +1317,16 @@ pub unsafe fn window_pane_create(
         (*wp).term.palette = colour_palette_init();
         colour_palette_from_option(Some(&mut (*wp).term.palette), (*wp).options);
 
-        screen_init(&raw mut (*wp).term.base, sx, sy, hlimit);
+        // The pane is zeroed memory, so the screens are written, not
+        // assigned.
+        std::ptr::write(&raw mut (*wp).term.base, screen::new(sx, sy, hlimit));
         (*wp).screen = &raw mut (*wp).term.base;
         window_pane_default_cursor(wp);
 
-        screen_init(&raw mut (*wp).status_screen, 1, 1, 0);
+        std::ptr::write(&raw mut (*wp).status_screen, screen::new(1, 1, 0));
 
         if gethostname(host.as_mut_ptr(), size_of_val(&host)) == 0 {
-            screen_set_title(&raw mut (*wp).term.base, host.as_ptr());
+            (*wp).term.base.set_title(CStr::from_ptr(host.as_ptr().cast()).to_bytes(), false);
         }
 
         wp
@@ -1350,9 +1352,8 @@ unsafe fn window_pane_destroy(wp: *mut window_pane) {
         }
         input_free_pane(wp);
 
-        screen_free(&raw mut (*wp).status_screen);
-
-        screen_free(&raw mut (*wp).term.base);
+        // The screens are dropped with the pane, when it leaves the
+        // registry below.
 
         if (*wp).pipe_fd != -1 {
             (*wp).pipe_read = None;
@@ -2264,11 +2265,7 @@ pub unsafe fn screen_set_default_cursor(s: *mut screen, oo: *mut options) {
 
         let c: i32 = options_get_number___::<i32>(&*oo, "cursor-style");
         (*s).default_mode = mode_flag::empty();
-        screen_set_cursor_style(
-            c as u32,
-            &raw mut (*s).default_cstyle,
-            &raw mut (*s).default_mode,
-        );
+        crate::screen_::cursor_style(c as u32, &mut (*s).default_cstyle, &mut (*s).default_mode);
     }
 }
 

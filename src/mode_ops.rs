@@ -57,7 +57,7 @@ pub unsafe fn mode_op_apply(item: *mut cmdq_item, op: ModeOp) {
                 let Some(wp) = pane_from_id(pane) else { return };
                 (*wp).term.base.grid.clear_history();
                 if hyperlinks {
-                    screen_reset_hyperlinks((*wp).screen);
+                    (*(*wp).screen).reset_hyperlinks();
                 }
                 // 3.8 redraws the window, for a client in copy mode
                 // before.

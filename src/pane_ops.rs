@@ -453,7 +453,7 @@ unsafe fn select_pane(item: *mut cmdq_item, select: SelectPane) -> Result<(), St
             // Arguments come from C strings and hold no NUL.
             let template = CString::new(template.as_slice()).expect("title with a NUL");
             let title = format_single_from_target(item, template.as_ptr().cast());
-            if screen_set_title(&raw mut (*wp).term.base, title) != 0 {
+            if (*wp).term.base.set_title(CStr::from_ptr(title.cast()).to_bytes(), false) {
                 input_fire_pane_title_changed(wp, &cstr_to_string_lossy(title));
                 server_redraw_window_borders(window_pane_window(wp));
                 server_status_window(window_pane_window(wp));

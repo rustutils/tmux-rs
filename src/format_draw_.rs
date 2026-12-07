@@ -168,10 +168,12 @@ mod tests {
     #[ignore = "timing, run by hand"]
     fn draw_status_cost() {
         let n = 20_000u32;
-        // SAFETY: the screen is initialised before use and freed after,
-        // nothing else runs in this test.
+        // SAFETY: the screen outlives the writer, nothing else runs in
+        // this test.
         unsafe {
-            let s = crate::screen_::tests::make_screen(120, 1);
+            crate::screen_::tests::init_globals();
+            let mut drawn = screen::new(120, 1, 0);
+            let s = &raw mut drawn;
             let mut ctx = screen_write_ctx::new();
             let mut ranges: Vec<StyleRange> = Vec::new();
             let start = std::time::Instant::now();
@@ -184,7 +186,6 @@ mod tests {
             }
             let each = start.elapsed() / n;
             eprintln!("format_draw of 3.8's status line: {each:?}, {} ranges", ranges.len());
-            crate::screen_::tests::destroy_screen(s);
         }
     }
 }
