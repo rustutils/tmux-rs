@@ -341,6 +341,11 @@ fn button_number(button: u32) -> u32 {
 }
 
 impl ClientMouse {
+    /// Whether a drag is in progress (3.8's `mouse_drag_flag` not 0).
+    pub fn dragging(&self) -> bool {
+        self.drag_flag != 0
+    }
+
     /// Forget the drag in progress (the terminal started again).
     pub fn reset_drag(&mut self) {
         self.drag_flag = 0;

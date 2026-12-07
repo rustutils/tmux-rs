@@ -1480,7 +1480,7 @@ pub unsafe fn window_copy_command(
                 cs.wargs = wargs;
                 clear = entry.clears_marks(window_copy_look(wme).keys);
                 action = match entry.command {
-                    Command::Core(cmd) => window_copy_run_core(wme, s, wargs, cmd),
+                    Command::Core(cmd) => window_copy_run_core(wme, c, s, wargs, cmd),
                     Command::Adapter(cmd) => match cmd {
                         AdapterCommand::AppendSelection => window_copy_cmd_append_selection(&raw mut cs),
                         AdapterCommand::AppendSelectionAndCancel => window_copy_cmd_append_selection_and_cancel(&raw mut cs),
@@ -1541,14 +1541,16 @@ pub unsafe fn window_copy_command(
 }
 
 /// Runs a command of the core on the mode, with the session's
-/// `word-separators` (the global ones without a session) and the
-/// command's parsed arguments.
+/// `word-separators` (the global ones without a session), the command's
+/// parsed arguments and whether the client is dragging the mouse.
 ///
 /// # Safety
-/// `wme` must be a valid copy mode entry, `s` a valid session or null,
-/// `wargs` the command's arguments parsed with its template.
+/// `wme` must be a valid copy mode entry, `c` a valid client or null, `s`
+/// a valid session or null, `wargs` the command's arguments parsed with
+/// its template.
 unsafe fn window_copy_run_core(
     wme: *mut window_mode_entry,
+    c: *mut client,
     s: *mut session,
     wargs: *mut args,
     cmd: command::CoreCommand,
@@ -1562,6 +1564,7 @@ unsafe fn window_copy_run_core(
             arg: (!arg.is_null()).then(|| CStr::from_ptr(arg.cast()).to_bytes()),
             start_output: args_has(wargs, 'o'),
             separators,
+            dragging: !c.is_null() && (*c).mouse.dragging(),
         };
         window_copy_draw(wme, |mode, sink, look, host| {
             mode.run_command(sink, look, host, cmd, &input)

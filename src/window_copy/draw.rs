@@ -387,6 +387,13 @@ impl CopyMode {
         self.update_selection(sink, look, host, false, false);
 
         let sy = self.screen.grid.sy;
+        if ny >= sy {
+            // Every row changed. 3.8's sum of rows wraps here and leaves
+            // rows empty (a view only scroll of a selection can ask for
+            // more lines than the screen has).
+            self.redraw_screen(sink, look, host);
+            return;
+        }
         let mut pen = self.start(sink, look, host);
         {
             let mut w = self.writer(&mut pen);
@@ -438,6 +445,12 @@ impl CopyMode {
         self.update_selection(sink, look, host, false, false);
 
         let sy = self.screen.grid.sy;
+        if ny >= sy {
+            // Every row changed. 3.8 writes the lines past the screen on
+            // its last row.
+            self.redraw_screen(sink, look, host);
+            return;
+        }
         let mut pen = self.start(sink, look, host);
         {
             let mut w = self.writer(&mut pen);

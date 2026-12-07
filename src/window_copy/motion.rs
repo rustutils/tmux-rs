@@ -557,6 +557,12 @@ impl CopyMode {
             self.other_end(sink, look, host);
         }
 
+        // With vi keys the cursor stays on its line of text while the
+        // view moves (3.8): a row down, which the scroll takes back.
+        if scroll_only && look.keys == modekey::MODEKEY_VI && self.cy < self.screen.grid.sy - 1 {
+            self.update_cursor(sink, look, host, self.cx, self.cy + 1);
+        }
+
         if scroll_only || self.cy == 0 {
             if norectsel {
                 self.cx = self.lastcx;
@@ -599,6 +605,12 @@ impl CopyMode {
 
         if self.lineflag == line_sel::LINE_SEL_RIGHT_LEFT && oy == self.endsely {
             self.other_end(sink, look, host);
+        }
+
+        // With vi keys the cursor stays on its line of text while the
+        // view moves (3.8): a row up, which the scroll takes back.
+        if scroll_only && look.keys == modekey::MODEKEY_VI && self.cy > 0 {
+            self.update_cursor(sink, look, host, self.cx, self.cy - 1);
         }
 
         if scroll_only || self.cy == self.screen.grid.sy - 1 {
@@ -1700,7 +1712,7 @@ mod tests {
 
     #[test]
     fn scrolling_only_moves_the_view_and_the_cursor_with_it() {
-        let mut t = Tm::new(24, 4, TEXT, VI);
+        let mut t = Tm::new(24, 4, TEXT, EMACS);
         t.at(3, 3);
         assert_eq!(t.m.cy, 1);
         go!(t, cursor_up, true);
@@ -1713,6 +1725,28 @@ mod tests {
         // At the end the view stays.
         go!(t, cursor_down, true);
         assert_eq!((t.m.oy, t.m.cy), (0, 1));
+        t.assert_drawn();
+    }
+
+    #[test]
+    fn scrolling_with_vi_keys_keeps_the_cursor_on_its_text() {
+        let mut t = Tm::new(24, 4, TEXT, VI);
+        t.at(3, 3);
+        assert_eq!(t.m.cy, 1);
+        go!(t, cursor_up, true);
+        // The view moved up a line and the cursor a row down with it.
+        assert_eq!((t.m.oy, t.m.cy), (1, 2));
+        assert_eq!(t.pos(), (3, 3));
+        go!(t, cursor_down, true);
+        assert_eq!((t.m.oy, t.m.cy), (0, 1));
+        assert_eq!(t.pos(), (3, 3));
+        // On the top row the cursor cannot keep its text: it stays on
+        // the row, which then shows the next line.
+        t.at(3, 1);
+        assert_eq!((t.m.oy, t.m.cy), (1, 0));
+        go!(t, cursor_down, true);
+        assert_eq!((t.m.oy, t.m.cy), (0, 0));
+        assert_eq!(t.pos().1, 2);
         t.assert_drawn();
     }
 
@@ -2709,6 +2743,22 @@ mod tests {
             42 => {
                 note("redraw");
                 go!(t, redraw_screen);
+            }
+            43 => {
+                note("scroll command");
+                // The commands, which move only the view with a
+                // selection, by up to two screens.
+                use super::super::command::{CommandInput, CoreCommand};
+                let cmd = [CoreCommand::ScrollUp, CoreCommand::ScrollDown, CoreCommand::ScrollDownAndCancel]
+                    [rng.below(3) as usize];
+                let input = CommandInput {
+                    prefix: 1 + rng.below(u64::from(2 * t.m.screen.grid.sy)) as u32,
+                    arg: None,
+                    start_output: false,
+                    separators: seps,
+                    dragging: rng.below(2) == 0,
+                };
+                let _ = t.m.run_command(&mut t.sink, &t.look, &t.host, cmd, &input);
             }
             _ => {
                 note("cursor");

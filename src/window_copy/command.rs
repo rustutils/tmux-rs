@@ -12,7 +12,7 @@
 
 use std::ffi::CStr;
 
-use super::state::{CopyHost, CopyLook, CopyMode, selflag, window_copy};
+use super::state::{CopyHost, CopyLook, CopyMode, cursordrag, line_sel, selflag, window_copy};
 use crate::screen_writer::WriterSink;
 use crate::{Utf8Data, args_parse, modekey};
 use tmux_utf8::Utf8State;
@@ -393,9 +393,36 @@ pub(crate) struct CommandInput<'a> {
     pub(crate) start_output: bool,
     /// The session's `word-separators`.
     pub(crate) separators: &'a CStr,
+    /// The client is dragging the mouse.
+    pub(crate) dragging: bool,
 }
 
 impl CopyMode {
+    /// With a selection and no drag in progress, the scroll commands move
+    /// only the view, `prefix` lines down in the history (`down`) or up,
+    /// and the selection's ends stay where they are (3.8). Says whether
+    /// it did.
+    fn scroll_view_only<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+        input: &CommandInput<'_>,
+        down: bool,
+    ) -> bool {
+        if self.screen.sel.is_none() || input.dragging {
+            return false;
+        }
+        self.cursordrag = cursordrag::CURSORDRAG_NONE;
+        self.lineflag = line_sel::LINE_SEL_NONE;
+        if down {
+            self.scroll_up(sink, look, host, input.prefix);
+        } else {
+            self.scroll_down(sink, look, host, input.prefix);
+        }
+        true
+    }
+
     /// Runs `cmd` as window-copy.c's command function does, and says what
     /// the adapter does after it.
     pub(crate) fn run_command<S: WriterSink, H: CopyHost>(
@@ -544,18 +571,41 @@ impl CopyMode {
                 return Action::Redraw;
             }
             C::ScrollDown => {
+                // At the bottom nothing can change. It leaves the mode
+                // with scroll-exit, unless there is a selection (3.8).
+                if self.oy == 0 {
+                    if self.scroll_exit && self.screen.sel.is_none() {
+                        return Action::Cancel;
+                    }
+                    return Action::Nothing;
+                }
+                if self.scroll_view_only(sink, look, host, input, true) {
+                    return Action::Nothing;
+                }
                 repeat(self, sink, &|m, s| m.cursor_down(s, look, host, true));
-                if self.scroll_exit && self.oy == 0 {
+                if self.scroll_exit && self.oy == 0 && self.screen.sel.is_none() {
                     return Action::Cancel;
                 }
             }
             C::ScrollDownAndCancel => {
+                if self.scroll_view_only(sink, look, host, input, true) {
+                    return Action::Nothing;
+                }
                 repeat(self, sink, &|m, s| m.cursor_down(s, look, host, true));
                 if self.oy == 0 {
                     return Action::Cancel;
                 }
             }
-            C::ScrollUp => repeat(self, sink, &|m, s| m.cursor_up(s, look, host, true)),
+            C::ScrollUp => {
+                // At the top nothing can change.
+                if self.oy == self.backing.grid.hsize {
+                    return Action::Nothing;
+                }
+                if self.scroll_view_only(sink, look, host, input, false) {
+                    return Action::Nothing;
+                }
+                repeat(self, sink, &|m, s| m.cursor_up(s, look, host, true));
+            }
             C::SelectLine => {
                 self.select_line(sink, look, host, np);
                 return Action::Redraw;
@@ -598,7 +648,7 @@ mod tests {
         prefix: u32,
         arg: Option<&[u8]>,
     ) -> Action {
-        let input = CommandInput { prefix, arg, start_output: false, separators: c" ," };
+        let input = CommandInput { prefix, arg, start_output: false, separators: c" ,", dragging: false };
         m.run_command(&mut Recorder::default(), &look(keys), &TestHost::default(), cmd, &input)
     }
 
@@ -694,6 +744,12 @@ mod tests {
         m.scroll_exit = true;
         assert_eq!(run(&mut m, vi, CoreCommand::ScrollDown, 1, None), Action::Cancel);
 
+        // At the bottom nothing changes, at the top neither.
+        let mut m = numbers();
+        assert_eq!(run(&mut m, vi, CoreCommand::ScrollDown, 1, None), Action::Nothing);
+        m.oy = m.backing.grid.hsize;
+        assert_eq!(run(&mut m, vi, CoreCommand::ScrollUp, 1, None), Action::Nothing);
+
         // At the bottom with the cursor on the last row, a cursor down
         // that does not move leaves.
         let mut m = numbers();
@@ -701,6 +757,60 @@ mod tests {
         assert_eq!(run(&mut m, vi, CoreCommand::CursorDownAndCancel, 1, None), Action::Cancel);
         m.cy = 2;
         assert_eq!(run(&mut m, vi, CoreCommand::CursorDownAndCancel, 1, None), Action::Move);
+    }
+
+    #[test]
+    fn with_a_selection_scrolling_moves_only_the_view() {
+        let vi = modekey::MODEKEY_VI;
+        let mut m = numbers();
+        m.oy = 4;
+        m.cy = 1;
+        m.start_selection(&mut Recorder::default(), &look(vi), &TestHost::default());
+        let (selx, sely) = (m.selx, m.sely);
+        let line = m.cursor_line();
+
+        assert_eq!(run(&mut m, vi, CoreCommand::ScrollUp, 2, None), Action::Nothing);
+        assert_eq!((m.oy, m.cy), (6, 1));
+        // The cursor keeps its row, the selection its ends.
+        assert_eq!(m.cursor_line(), line - 2);
+        assert_eq!((m.selx, m.sely, m.endsely), (selx, sely, sely));
+        assert!(m.cursordrag == cursordrag::CURSORDRAG_NONE);
+
+        assert_eq!(run(&mut m, vi, CoreCommand::ScrollDownAndCancel, 6, None), Action::Nothing);
+        assert_eq!(m.oy, 0);
+
+        // At the bottom with scroll-exit the selection keeps the mode.
+        m.scroll_exit = true;
+        assert_eq!(run(&mut m, vi, CoreCommand::ScrollDown, 1, None), Action::Nothing);
+    }
+
+    #[test]
+    fn while_dragging_scrolling_moves_the_cursor_too() {
+        let vi = modekey::MODEKEY_VI;
+        let mut m = numbers();
+        m.oy = 4;
+        m.cy = 1;
+        m.start_selection(&mut Recorder::default(), &look(vi), &TestHost::default());
+        let line = m.cursor_line();
+        let input = CommandInput {
+            prefix: 2,
+            arg: None,
+            start_output: false,
+            separators: c"",
+            dragging: true,
+        };
+        let action = m.run_command(
+            &mut Recorder::default(),
+            &look(vi),
+            &TestHost::default(),
+            CoreCommand::ScrollUp,
+            &input,
+        );
+        assert_eq!(action, Action::Move);
+        assert_eq!(m.oy, 6);
+        // With vi keys the cursor stays on its line of text.
+        assert_eq!(m.cursor_line(), line);
+        assert!(m.cursordrag == cursordrag::CURSORDRAG_ENDSEL);
     }
 
     #[test]

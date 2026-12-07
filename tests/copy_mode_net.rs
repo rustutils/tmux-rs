@@ -797,6 +797,50 @@ const OTHER: &[Case] = &[
         ],
     ),
     (
+        // With a selection the view moves and the mode stays at the
+        // bottom (3.8).
+        "scroll-exit-with-a-selection",
+        &[
+            ":copy-mode -e",
+            "3*scroll-up",
+            "begin-selection",
+            "2*scroll-down",
+            "scroll-down",
+            "scroll-down",
+            "clear-selection",
+            "scroll-down",
+        ],
+    ),
+    (
+        // Scrolling at the ends changes nothing, with or without a
+        // selection, and scroll-down-and-cancel with a selection moves
+        // only the view.
+        "scroll-at-the-ends",
+        &[
+            "history-top",
+            "scroll-up",
+            "begin-selection",
+            "3*cursor-down",
+            "scroll-up",
+            "2*scroll-down-and-cancel",
+            "history-bottom",
+            "scroll-down",
+            "scroll-down-and-cancel",
+        ],
+    ),
+    (
+        // More lines than the screen has, with a selection.
+        "scroll-a-screen-with-a-selection",
+        &[
+            "history-top",
+            "begin-selection",
+            "30*scroll-down",
+            "13*scroll-up",
+            "5*scroll-up",
+            "15*scroll-down-and-cancel",
+        ],
+    ),
+    (
         "down-and-cancel",
         &[
             "2*cursor-up",
@@ -884,21 +928,10 @@ const OTHER: &[Case] = &[
     ),
 ];
 
-/// 3.8's vi cursor stays on its line of text when scroll-up and
-/// scroll-down move the view.
-const SCROLL: &str = "ENG-119";
-/// 3.8 scrolls only the view while there is a selection.
-const VIEW: &str = "ENG-119";
-
 /// Cases that differ from 3.8 today, with the part and the issue. The
 /// issue is the first difference of the case: another may show once it
 /// is fixed.
-const KNOWN: &[(&str, Part, &str)] = &[
-    ("scroll-down-and-cancel/vi", Part::State, SCROLL),
-    ("scrolling/vi", Part::State, SCROLL),
-    ("select-and-scroll/vi", Part::State, VIEW),
-    ("select-and-scroll/emacs", Part::State, VIEW),
-];
+const KNOWN: &[(&str, Part, &str)] = &[];
 
 #[test]
 fn motions_like_3_8() {
