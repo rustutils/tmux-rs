@@ -342,6 +342,11 @@ const MOTIONS: &[Case] = &[
             "jump-forward z",
         ],
     ),
+];
+
+/// Moving by screens, lines and marks, and over wide characters, tabs
+/// and wrapped lines.
+const MOVES: &[Case] = &[
     (
         "screen-lines",
         &[
@@ -755,7 +760,7 @@ const SEARCHES: &[Case] = &[
     ),
 ];
 
-/// Entering, leaving and resizing.
+/// Entering and leaving.
 const OTHER: &[Case] = &[
     // Three cases that stopped this build's server (ENG-448). 3.8 has
     // the faults too, where they show nothing: these leave the cursor
@@ -872,6 +877,10 @@ const OTHER: &[Case] = &[
         ],
     ),
     ("hidden-position", &[":copy-mode -H", "page-up"]),
+];
+
+/// Entering scrolled, unknown commands and resizing.
+const RESIZES: &[Case] = &[
     (
         "scrolled-in",
         &[
@@ -939,6 +948,11 @@ fn motions_like_3_8() {
 }
 
 #[test]
+fn moves_like_3_8() {
+    like_3_8(MOVES);
+}
+
+#[test]
 fn selections_like_3_8() {
     like_3_8(SELECTIONS);
 }
@@ -953,10 +967,15 @@ fn other_cases_like_3_8() {
     like_3_8(OTHER);
 }
 
+#[test]
+fn resizes_like_3_8() {
+    like_3_8(RESIZES);
+}
+
 /// Every known entry names a case that exists.
 #[test]
 fn known_cases_exist() {
-    let names: Vec<String> = [MOTIONS, SELECTIONS, SEARCHES, OTHER]
+    let names: Vec<String> = [MOTIONS, MOVES, SELECTIONS, SEARCHES, OTHER, RESIZES]
         .concat()
         .iter()
         .flat_map(runs)
@@ -977,7 +996,7 @@ fn cases_match_base_build() {
     let base = std::env::var_os("TMUX_COPY_BASE_BIN").expect("TMUX_COPY_BASE_BIN");
     let only = std::env::var("TMUX_COPY_CASES").unwrap_or_default();
     let mut failures = String::new();
-    for case in [MOTIONS, SELECTIONS, SEARCHES, OTHER].concat() {
+    for case in [MOTIONS, MOVES, SELECTIONS, SEARCHES, OTHER, RESIZES].concat() {
         for (name, keys) in runs(&case) {
             if !only.is_empty() && !only.split(',').any(|o| name.contains(o)) {
                 continue;
