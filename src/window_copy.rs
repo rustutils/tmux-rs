@@ -6046,7 +6046,9 @@ pub unsafe fn window_copy_other_end(wme: *mut window_mode_entry) {
             (*data).cy = 0;
         } else if sely > hsize - (*data).oy + screen_size_y(s) {
             // below
-            (*data).oy = hsize - sely + screen_size_y(s) - 1;
+            // sely is past hsize here: add before subtracting, C's
+            // unsigned sum wraps and comes out the same.
+            (*data).oy = hsize + screen_size_y(s) - 1 - sely;
             (*data).cy = screen_size_y(s) - 1;
         } else {
             (*data).cy = cy + sely - yy;

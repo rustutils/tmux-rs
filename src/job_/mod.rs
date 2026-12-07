@@ -503,6 +503,11 @@ pub unsafe fn job_write(id: JobId, data: *const c_void, size: usize) {
         let Some(job) = job_ptr(id) else {
             return;
         };
+        // Nothing to write, and no pointer either, when copy mode pipes
+        // with no selection.
+        if data.is_null() || size == 0 {
+            return;
+        }
         let slice = std::slice::from_raw_parts(data.cast::<u8>(), size);
         (*job).event_output.add(slice);
         if (*job).event_write.is_none() && (*job).info.fd >= 0 {

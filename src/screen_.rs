@@ -626,7 +626,9 @@ fn screen_check_selection(s: &screen, px: u32, py: u32) -> c_int {
                     }
 
                     if sel.modekeys == modekey::MODEKEY_EMACS {
-                        xx = sel.sx - 1;
+                        // C's unsigned sum wraps: with sx 0 the check below
+                        // returns before xx is read.
+                        xx = sel.sx.wrapping_sub(1);
                     } else {
                         xx = sel.sx;
                     }
@@ -643,7 +645,8 @@ fn screen_check_selection(s: &screen, px: u32, py: u32) -> c_int {
                     if sel.ex < sel.sx {
                         // cursor (ex) is on the left
                         if sel.modekeys == modekey::MODEKEY_EMACS {
-                            xx = sel.sx - 1;
+                            // As above: with sx 0 nothing is past xx, as in C.
+                            xx = sel.sx.wrapping_sub(1);
                         } else {
                             xx = sel.sx;
                         }
