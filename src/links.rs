@@ -624,6 +624,12 @@ impl Links {
         self.groups.get(name).cloned().unwrap_or_default()
     }
 
+    /// Whether two different sessions are in one group, where windows
+    /// cannot move between them (swap-window).
+    pub fn grouped_together(&self, a: SessionId, b: SessionId) -> bool {
+        a != b && self.group_of(a).is_some() && self.group_of(a) == self.group_of(b)
+    }
+
     /// Whether a group exists (`session_group_find`).
     pub fn group_exists(&self, name: &str) -> bool {
         self.groups.contains_key(name)
@@ -815,6 +821,20 @@ mod tests {
 
     fn w(n: u32) -> WindowId {
         WindowId(n)
+    }
+
+    #[test]
+    fn grouped_together_wants_two_sessions_in_one_group() {
+        let mut l = Links::new();
+        assert!(!l.grouped_together(A, B), "no groups");
+        l.group_add("g", A);
+        assert!(!l.grouped_together(A, B), "B is in no group");
+        assert!(!l.grouped_together(A, A), "a session with itself");
+        l.group_add("g", B);
+        assert!(l.grouped_together(A, B));
+        assert!(l.grouped_together(B, A));
+        l.group_add("h", C);
+        assert!(!l.grouped_together(A, C), "two groups");
     }
 
     /// Session A with windows 1, 2 and 3 at indexes 0, 1 and 2, the first

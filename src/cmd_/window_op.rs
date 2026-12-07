@@ -20,6 +20,7 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::pane_op::SpawnRequest;
+use crate::links::{LastTarget, Links};
 use crate::{ClientId, SessionId, WindowId, WinlinkId};
 
 /// Where next-window, previous-window and last-window (and select-window
@@ -33,6 +34,33 @@ pub enum Step {
     Previous { alert: bool },
     /// The window that was current before.
     Last,
+}
+
+impl Step {
+    /// The winlink `session` moves to (session.c's `session_next`,
+    /// `session_previous` and `session_last`), or None when there is none
+    /// or it is the current one already, which C counts as failing.
+    pub fn target(self, links: &Links, session: SessionId) -> Option<WinlinkId> {
+        let target = match self {
+            Step::Next { alert } => links.next_target(session, alert),
+            Step::Previous { alert } => links.previous_target(session, alert),
+            Step::Last => match links.last_target(session) {
+                LastTarget::Window(id) => Some(id),
+                LastTarget::None | LastTarget::Current => None,
+            },
+        };
+        let current = links.current(session).map(|wl| wl.id);
+        target.filter(|&id| Some(id) != current)
+    }
+
+    /// C's error when there is no [`Step::target`].
+    pub fn error(self) -> &'static str {
+        match self {
+            Step::Next { .. } => "no next window",
+            Step::Previous { .. } => "no previous window",
+            Step::Last => "no last window",
+        }
+    }
 }
 
 /// What move-window and link-window do, in C's order: make room for
@@ -279,5 +307,34 @@ mod tests {
         // Not past the start.
         assert_eq!(op(None, None, Some(Edge::Up(30))).size(80, 24), (80, 24));
         assert_eq!(op(None, None, Some(Edge::Up(24))).size(80, 24), (80, 0));
+    }
+
+    #[test]
+    fn steps_move_round_and_skip_the_current_window() {
+        let s = SessionId(1);
+        let mut links = Links::new();
+        let a = links.add(s, 0, WindowId(10)).unwrap().id;
+        assert_eq!(Step::Next { alert: false }.target(&links, s), None, "no current window");
+        links.set_current(s, a);
+        // One window: next and previous wrap round to it, which fails.
+        assert_eq!(Step::Next { alert: false }.target(&links, s), None);
+        assert_eq!(Step::Previous { alert: false }.target(&links, s), None);
+        assert_eq!(Step::Last.target(&links, s), None);
+
+        let b = links.add(s, 1, WindowId(11)).unwrap().id;
+        let c = links.add(s, 2, WindowId(12)).unwrap().id;
+        assert_eq!(Step::Next { alert: false }.target(&links, s), Some(b));
+        assert_eq!(Step::Previous { alert: false }.target(&links, s), Some(c));
+        assert_eq!(Step::Last.target(&links, s), None, "no window was current before");
+
+        // With alert only windows with an alert count.
+        assert_eq!(Step::Next { alert: true }.target(&links, s), None);
+        links.add_flags(c, crate::winlink_flags::WINLINK_BELL);
+        assert_eq!(Step::Next { alert: true }.target(&links, s), Some(c));
+        assert_eq!(Step::Previous { alert: true }.target(&links, s), Some(c));
+
+        links.set_current(s, b);
+        assert_eq!(Step::Last.target(&links, s), Some(a));
+        assert_eq!(Step::Last.error(), "no last window");
     }
 }

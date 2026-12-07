@@ -472,24 +472,18 @@ pub unsafe fn links_apply(events: Vec<LinkEvent>) {
     }
 }
 
-/// Move session to next window.
-pub unsafe fn session_next(s: *mut session, alert: bool) -> i32 {
+/// Moves the session to the next, previous or last window as `step`
+/// says (`session_next`, `session_previous` and `session_last`). False when
+/// there is no such window or it is current already.
+///
+/// # Safety
+/// `s` must be a valid live session.
+pub unsafe fn session_step(s: *mut session, step: crate::cmd_::window_op::Step) -> bool {
     unsafe {
         let sid = (*s).sid();
-        match with_links(|l| l.next_target(sid, alert)) {
-            Some(wl) => session_set_current(s, Some(wl)),
-            None => -1,
-        }
-    }
-}
-
-/// Move session to previous window.
-pub unsafe fn session_previous(s: *mut session, alert: bool) -> i32 {
-    unsafe {
-        let sid = (*s).sid();
-        match with_links(|l| l.previous_target(sid, alert)) {
-            Some(wl) => session_set_current(s, Some(wl)),
-            None => -1,
+        match with_links(|l| step.target(l, sid)) {
+            Some(wl) => session_set_current(s, Some(wl)) == 0,
+            None => false,
         }
     }
 }
@@ -499,18 +493,6 @@ pub unsafe fn session_select(s: *mut session, idx: i32) -> i32 {
     unsafe {
         let wl = winlink_find_by_index((*s).sid(), idx);
         session_set_current(s, wl.map(|wl| wl.id))
-    }
-}
-
-/// Move session to last used window.
-pub unsafe fn session_last(s: *mut session) -> i32 {
-    unsafe {
-        let sid = (*s).sid();
-        match with_links(|l| l.last_target(sid)) {
-            crate::links::LastTarget::None => -1,
-            crate::links::LastTarget::Current => 1,
-            crate::links::LastTarget::Window(wl) => session_set_current(s, Some(wl)),
-        }
     }
 }
 

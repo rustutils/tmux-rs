@@ -18,6 +18,7 @@
 use std::ffi::CString;
 
 use crate::cmd_::context::QuietError;
+use crate::global::with_links;
 use crate::cmd_::window_op::{Fit, LayoutChoice, LinkWindow, NewWindow, ResizeWindow, Step, WindowOp};
 use crate::options_::*;
 use crate::window_state::LayoutPick;
@@ -144,9 +145,7 @@ unsafe fn swap_window(
         let wl_src = winlink_of(Some(source));
         let wl_dst = winlink_of(Some(target));
 
-        let sg_src = session_group_contains(src);
-        let sg_dst = session_group_contains(dst);
-        if src != dst && sg_src.is_some() && sg_src == sg_dst {
+        if with_links(|l| l.grouped_together(source_session, target_session)) {
             return Err("can't move window, sessions are grouped".into());
         }
 
@@ -194,22 +193,8 @@ unsafe fn select_window(
         let current = cmdq_get_current(item);
 
         if let Some(step) = step {
-            match step {
-                Step::Next { alert } => {
-                    if session_next(s, alert) != 0 {
-                        return Err("no next window".into());
-                    }
-                }
-                Step::Previous { alert } => {
-                    if session_previous(s, alert) != 0 {
-                        return Err("no previous window".into());
-                    }
-                }
-                Step::Last => {
-                    if session_last(s) != 0 {
-                        return Err("no last window".into());
-                    }
-                }
+            if !session_step(s, step) {
+                return Err(step.error().into());
             }
             cmd_find_from_session(current, s, cmd_find_flags::empty());
             server_redraw_session(s);
@@ -217,8 +202,8 @@ unsafe fn select_window(
         } else if let Some((wl, toggle)) = target {
             // With -T on the current window, go to the last window.
             if toggle && Some(wl) == (*s).curw_id() {
-                if session_last(s) != 0 {
-                    return Err("no last window".into());
+                if !session_step(s, Step::Last) {
+                    return Err(Step::Last.error().into());
                 }
                 if (*current).s == Some(session) {
                     cmd_find_from_session(current, s, cmd_find_flags::empty());
