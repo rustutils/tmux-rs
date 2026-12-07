@@ -21,7 +21,7 @@ mod state;
 
 use self::command::{Action, AdapterCommand, Command, CommandInput};
 use self::state::{
-    CopyHost, CopyLook, CopyMode, cursordrag, line_sel, selflag, window_copy, window_copy_mark,
+    CopyHost, CopyLook, CopyMode, LineNumbers, cursordrag, line_sel, selflag, window_copy, window_copy_mark,
 };
 use crate::options_::*;
 use crate::screen_write::CtxSink;
@@ -355,6 +355,7 @@ pub unsafe fn window_copy_view_init(
         let backing = Box::new(screen::new(sx, screen_size_y(base), u32::MAX));
         let data = window_copy_common_init(wme, backing);
         (*data).mode.viewmode = true;
+        (*data).mode.line_numbers = 0;
 
         (*data).writing = Some(Box::new(screen::new(sx, screen_size_y(base), 0)));
         (*data).ictx = input_init(null_mut(), null_mut(), null_mut());
@@ -565,46 +566,16 @@ pub unsafe fn window_copy_search_match_cb(ft: &format_tree) -> format_table_type
     }
 }
 
+/// Adds the mode's formats to `ft` (`window_copy_formats`): the values
+/// the core works out, and callbacks for the word, line, hyperlink and
+/// match under the cursor.
 pub unsafe fn window_copy_formats(wme: *mut window_mode_entry, ft: *mut format_tree) {
     unsafe {
         let data: *mut window_copy_mode_data = (*wme).data.cast();
+        let look = window_copy_look(wme);
 
-        format_add!(ft, "scroll_position", "{}", (*data).mode.oy);
-        format_add!(ft, "rectangle_toggle", "{}", (*data).mode.rectflag as i32);
-
-        format_add!(ft, "copy_cursor_x", "{}", (*data).mode.cx);
-        format_add!(ft, "copy_cursor_y", "{}", (*data).mode.cy);
-
-        if (*data).mode.screen.sel.is_some() {
-            format_add!(ft, "selection_start_x", "{}", (*data).mode.selx,);
-            format_add!(ft, "selection_start_y", "{}", (*data).mode.sely,);
-            format_add!(ft, "selection_end_x", "{}", (*data).mode.endselx,);
-            format_add!(ft, "selection_end_y", "{}", (*data).mode.endsely,);
-
-            if (*data).mode.cursordrag != cursordrag::CURSORDRAG_NONE {
-                format_add!(ft, "selection_active", "1");
-            } else {
-                format_add!(ft, "selection_active", "0");
-            }
-            if (*data).mode.endselx != (*data).mode.selx || (*data).mode.endsely != (*data).mode.sely {
-                format_add!(ft, "selection_present", "1");
-            } else {
-                format_add!(ft, "selection_present", "0");
-            }
-        } else {
-            format_add!(ft, "selection_active", "0");
-            format_add!(ft, "selection_present", "0");
-        }
-
-        format_add!(
-            ft,
-            "search_present",
-            "{}",
-            (*data).mode.searchmark.is_some() as i32,
-        );
-        if (*data).mode.searchcount != -1 {
-            format_add!(ft, "search_count", "{}", (*data).mode.searchcount,);
-            format_add!(ft, "search_count_partial", "{}", (*data).mode.searchmore as i32,);
+        for (name, value) in (*data).mode.format_values(&look) {
+            format_add!(ft, name, "{}", value);
         }
         format_add_cb(ft, c!("search_match"), window_copy_search_match_cb);
 
@@ -2955,6 +2926,10 @@ unsafe fn window_copy_look(wme: *mut window_mode_entry) -> CopyLook {
             mark: cell("copy-mode-mark-style"),
             keys: modekey::try_from(options_get_number_(oo, "mode-keys") as i32)
                 .expect("invalid modekey"),
+            line_numbers: LineNumbers::from_option(options_get_number_(
+                oo,
+                "copy-mode-line-numbers",
+            )),
         }
     }
 }

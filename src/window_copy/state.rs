@@ -91,6 +91,37 @@ pub(crate) struct CopyLook {
     /// The `mode-keys` option as it is now. `CopyMode::modekeys` is the
     /// value when the mode started.
     pub(crate) keys: modekey,
+    /// The `copy-mode-line-numbers` option.
+    pub(crate) line_numbers: LineNumbers,
+}
+
+/// How line numbers are shown (the `copy-mode-line-numbers` option, in
+/// its order).
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum LineNumbers {
+    /// No line numbers.
+    Off,
+    /// The distance of each line from the bottom of the history.
+    Default,
+    /// Each line's number from the top of the history, counted from 1.
+    Absolute,
+    /// The distance of each line from the cursor's.
+    Relative,
+    /// As relative, with the absolute number on the cursor's line.
+    Hybrid,
+}
+
+impl LineNumbers {
+    /// The mode for the option's number, Off for one out of range.
+    pub(crate) fn from_option(n: i64) -> Self {
+        match n {
+            1 => Self::Default,
+            2 => Self::Absolute,
+            3 => Self::Relative,
+            4 => Self::Hybrid,
+            _ => Self::Off,
+        }
+    }
 }
 
 /// What the core asks while it draws and moves.
@@ -219,6 +250,11 @@ pub(crate) struct CopyMode {
     pub(crate) jumptype: window_copy,
     /// The character of the last jump, None before the first.
     pub(crate) jumpchar: Option<Utf8Data>,
+
+    /// Whether line numbers are shown: 0 never (view mode), 1 as the
+    /// `copy-mode-line-numbers` option says, 2 at least in the default
+    /// mode when the option is off.
+    pub(crate) line_numbers: u8,
 }
 
 /// The search mark of cell `at`, 0 for no match. Panics when no marks are
@@ -280,7 +316,91 @@ impl CopyMode {
             timeout: false,
             jumptype: window_copy::WINDOW_COPY_OFF,
             jumpchar: None,
+            line_numbers: 1,
         }
+    }
+
+    /// How line numbers are shown now (`window_copy_line_number_mode`).
+    pub(crate) fn line_number_mode(&self, look: &CopyLook) -> LineNumbers {
+        match self.line_numbers {
+            0 => LineNumbers::Off,
+            2 if look.line_numbers == LineNumbers::Off => LineNumbers::Default,
+            _ => look.line_numbers,
+        }
+    }
+
+    /// Whether positions count lines from the top of the history
+    /// (`window_copy_line_number_is_absolute`).
+    pub(crate) fn line_number_is_absolute(&self, look: &CopyLook) -> bool {
+        matches!(
+            self.line_number_mode(look),
+            LineNumbers::Absolute | LineNumbers::Relative | LineNumbers::Hybrid
+        )
+    }
+
+    /// Whether line numbers are shown (`window_copy_line_numbers_active`).
+    pub(crate) fn line_numbers_active(&self, look: &CopyLook) -> bool {
+        self.line_number_mode(look) != LineNumbers::Off
+    }
+
+    /// The mode's own format values (`window_copy_formats`, without the
+    /// four that are worked out only when asked for: `search_match`,
+    /// `copy_cursor_word`, `copy_cursor_line` and `copy_cursor_hyperlink`).
+    pub(crate) fn format_values(&self, look: &CopyLook) -> Vec<(&'static str, String)> {
+        let hsize = self.backing.grid.hsize;
+        let mut v: Vec<(&'static str, String)> = Vec::with_capacity(24);
+        let flag = |b: bool| u8::from(b).to_string();
+
+        let time = self.backing.grid.line(hsize - self.oy).time;
+        v.push(("top_line_time", time.max(0).to_string()));
+        v.push(("scroll_position", self.oy.to_string()));
+        let (position, limit) = if self.line_number_is_absolute(look) {
+            (hsize - self.oy + 1, hsize + self.backing.grid.sy)
+        } else {
+            (self.oy, hsize)
+        };
+        v.push(("copy_position", position.to_string()));
+        v.push(("copy_position_limit", limit.to_string()));
+        v.push(("copy_line_numbers", flag(self.line_numbers_active(look))));
+        // Refreshing from the pane comes with 3.8's refresh commands.
+        v.push(("refresh_active", "0".to_string()));
+        v.push(("rectangle_toggle", flag(self.rectflag)));
+
+        v.push(("copy_cursor_x", self.cx.to_string()));
+        v.push(("copy_cursor_y", self.cy.to_string()));
+
+        if self.screen.sel.is_some() {
+            v.push(("selection_start_x", self.selx.to_string()));
+            v.push(("selection_start_y", self.sely.to_string()));
+            v.push(("selection_end_x", self.endselx.to_string()));
+            v.push(("selection_end_y", self.endsely.to_string()));
+            v.push((
+                "selection_active",
+                flag(self.cursordrag != cursordrag::CURSORDRAG_NONE),
+            ));
+            v.push((
+                "selection_present",
+                flag(self.endselx != self.selx || self.endsely != self.sely),
+            ));
+        } else {
+            v.push(("selection_active", "0".to_string()));
+            v.push(("selection_present", "0".to_string()));
+        }
+
+        let mode = match self.selflag {
+            selflag::SEL_CHAR => "char",
+            selflag::SEL_WORD => "word",
+            selflag::SEL_LINE => "line",
+        };
+        v.push(("selection_mode", mode.to_string()));
+
+        v.push(("search_present", flag(self.searchmark.is_some())));
+        v.push(("search_timed_out", flag(self.timeout)));
+        if self.searchcount != -1 {
+            v.push(("search_count", self.searchcount.to_string()));
+            v.push(("search_count_partial", flag(self.searchmore)));
+        }
+        v
     }
 
     /// The length of line `py` of the backing screen
@@ -410,6 +530,7 @@ pub(crate) mod testing {
             current: with(3),
             mark: with(4),
             keys,
+            line_numbers: LineNumbers::Off,
         }
     }
 
@@ -466,6 +587,60 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use super::testing::*;
+    use super::{CopyLook, CopyMode, LineNumbers};
+    use crate::modekey;
+
+    /// The value of format `name`, None when it is not set.
+    fn value(m: &CopyMode, look: &CopyLook, name: &str) -> Option<String> {
+        m.format_values(look)
+            .into_iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, v)| v)
+    }
+
+    #[test]
+    fn positions_count_from_the_bottom_unless_line_numbers_are_absolute() {
+        let mut m = mode(10, 2, &["a", "b", "c", "d", "e"]);
+        m.oy = 1;
+        let mut look = look(modekey::MODEKEY_VI);
+        assert_eq!(value(&m, &look, "copy_position").as_deref(), Some("1"));
+        assert_eq!(value(&m, &look, "copy_position_limit").as_deref(), Some("3"));
+        assert_eq!(value(&m, &look, "copy_line_numbers").as_deref(), Some("0"));
+
+        // Absolute, relative and hybrid count lines from the top.
+        for numbers in [LineNumbers::Absolute, LineNumbers::Relative, LineNumbers::Hybrid] {
+            look.line_numbers = numbers;
+            assert_eq!(value(&m, &look, "copy_position").as_deref(), Some("3"));
+            assert_eq!(value(&m, &look, "copy_position_limit").as_deref(), Some("5"));
+            assert_eq!(value(&m, &look, "copy_line_numbers").as_deref(), Some("1"));
+        }
+
+        // Default counts as the option off does. View mode never shows
+        // numbers.
+        look.line_numbers = LineNumbers::Default;
+        assert_eq!(value(&m, &look, "copy_position").as_deref(), Some("1"));
+        m.line_numbers = 0;
+        assert_eq!(value(&m, &look, "copy_line_numbers").as_deref(), Some("0"));
+
+        // Numbers turned on by a command show with the option off.
+        m.line_numbers = 2;
+        look.line_numbers = LineNumbers::Off;
+        assert_eq!(m.line_number_mode(&look), LineNumbers::Default);
+    }
+
+    #[test]
+    fn the_search_count_is_a_format_only_when_known() {
+        let mut m = mode(10, 2, &["a", "b"]);
+        let look = look(modekey::MODEKEY_VI);
+        m.searchcount = -1;
+        assert_eq!(value(&m, &look, "search_count"), None);
+        m.searchcount = 7;
+        m.searchmore = true;
+        assert_eq!(value(&m, &look, "search_count").as_deref(), Some("7"));
+        assert_eq!(value(&m, &look, "search_count_partial").as_deref(), Some("1"));
+        assert_eq!(value(&m, &look, "selection_mode").as_deref(), Some("char"));
+        assert_eq!(value(&m, &look, "top_line_time").as_deref(), Some("0"));
+    }
 
     #[test]
     fn a_mode_made_from_lines_has_history_above_the_screen() {

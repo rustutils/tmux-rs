@@ -59,7 +59,9 @@ const STATE: &str = "#{pane_in_mode}#{?pane_in_mode, #{pane_mode},} c=#{copy_cur
      o=#{scroll_position}/#{history_size} sel=#{selection_present}#{selection_active} \
      #{selection_start_x},#{selection_start_y}-#{selection_end_x},#{selection_end_y} \
      r=#{rectangle_toggle} s=#{search_present}#{search_match} \
-     w=[#{copy_cursor_word}] l=[#{copy_cursor_line}]";
+     w=[#{copy_cursor_word}] l=[#{copy_cursor_line}] \
+     p=#{copy_position}/#{copy_position_limit} m=#{selection_mode} \
+     t=#{search_timed_out}#{copy_line_numbers}#{refresh_active}";
 
 /// The text in the pane: words, punctuation and brackets, an indented
 /// line, empty lines, a line that wraps, tabs, wide and accented
