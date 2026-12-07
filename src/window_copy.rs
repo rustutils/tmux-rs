@@ -5249,8 +5249,8 @@ pub unsafe fn window_copy_write_lines(
     ny: u32,
 ) {
     unsafe {
-        for _yy in py..(py + ny) {
-            window_copy_write_line(wme, ctx, py);
+        for yy in py..(py + ny) {
+            window_copy_write_line(wme, ctx, yy);
         }
     }
 }
