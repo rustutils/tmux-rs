@@ -42,30 +42,10 @@ pub const OPTIONS: &[(&str, &str)] = &[
         "Track 3: switch-mode and status lines",
     ),
     (
-        "missing:-gw copy-mode-current-line-number-style",
+        "differs:-gw copy-mode-current-line-number-style",
         "Track 3: themes",
     ),
-    (
-        "missing:-gw copy-mode-current-line-style",
-        "Track 3: copy mode additions",
-    ),
-    ("missing:-gw copy-mode-line-number-style", "Track 3: themes"),
-    (
-        "missing:-gw copy-mode-line-numbers",
-        "Track 3: copy mode additions",
-    ),
-    (
-        "missing:-gw copy-mode-position-format",
-        "Track 3: copy mode additions",
-    ),
-    (
-        "missing:-gw copy-mode-position-style",
-        "Track 3: copy mode additions",
-    ),
-    (
-        "missing:-gw copy-mode-selection-style",
-        "Track 3: copy mode additions",
-    ),
+    ("differs:-gw copy-mode-line-number-style", "Track 3: themes"),
     ("differs:-gw display-panes-active-colour", "Track 3: themes"),
     ("differs:-gw display-panes-border-style", "Track 3: themes"),
     ("differs:-gw display-panes-colour", "Track 3: themes"),

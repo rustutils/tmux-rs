@@ -22,6 +22,20 @@ use crate::*;
 
 // Choice option type lists.
 static OPTIONS_TABLE_MODE_KEYS_LIST: [&str; 2] = ["emacs", "vi"];
+static OPTIONS_TABLE_COPY_MODE_LINE_NUMBERS_LIST: [&str; 5] =
+    ["off", "default", "absolute", "relative", "hybrid"];
+
+/// The default of copy-mode-position-format: the time of the top line
+/// when it has one, the position and its limit, then whether a search
+/// timed out or how many results it found.
+const OPTIONS_TABLE_COPY_MODE_POSITION_FORMAT: &str = concat!(
+    "#[align=right]",
+    "#{t/p:top_line_time}#{?#{e|>:#{top_line_time},0}, ,}",
+    "[#{copy_position}/#{copy_position_limit}]",
+    "#{?search_timed_out, (timed out),",
+    "#{?search_count, (#{search_count}",
+    "#{?search_count_partial,+,} results),}}"
+);
 static OPTIONS_TABLE_CLOCK_MODE_STYLE_LIST: [&str; 2] = ["12", "24"];
 static OPTIONS_TABLE_STATUS_LIST: [&str; 6] = ["off", "on", "2", "3", "4", "5"];
 static OPTIONS_TABLE_MESSAGE_LINE_LIST: [&str; 5] = ["0", "1", "2", "3", "4"];
@@ -180,7 +194,7 @@ macro_rules! options_table_window_hook {
     };
 }
 
-pub static OPTIONS_TABLE: [options_table_entry; 227] = [
+pub static OPTIONS_TABLE: [options_table_entry; 234] = [
     options_table_entry {
         name: "backspace",
         type_: OptionType::Key,
@@ -1171,6 +1185,75 @@ pub static OPTIONS_TABLE: [options_table_entry; 227] = [
         flags: OPTIONS_TABLE_IS_STYLE,
         separator: Some(","),
         text: Some("Style of the marked line in copy mode."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "copy-mode-position-format",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_WINDOW | OPTIONS_TABLE_PANE,
+        default_str: Some(OPTIONS_TABLE_COPY_MODE_POSITION_FORMAT),
+        text: Some("Format of the position indicator in copy mode."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "copy-mode-position-style",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_WINDOW,
+        default_str: Some("#{E:mode-style}"),
+        flags: OPTIONS_TABLE_IS_STYLE,
+        separator: Some(","),
+        text: Some("Style of position indicator in copy mode."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "copy-mode-selection-style",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_WINDOW,
+        default_str: Some("#{E:mode-style}"),
+        flags: OPTIONS_TABLE_IS_STYLE,
+        separator: Some(","),
+        text: Some("Style of selection in copy mode."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "copy-mode-current-line-number-style",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_WINDOW,
+        // tmux 3.8 has the theme's yellow.
+        default_str: Some("fg=yellow"),
+        flags: OPTIONS_TABLE_IS_STYLE,
+        separator: Some(","),
+        text: Some("Style of current line number in copy mode."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "copy-mode-current-line-style",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_WINDOW,
+        default_str: Some("default"),
+        flags: OPTIONS_TABLE_IS_STYLE,
+        separator: Some(","),
+        text: Some("Style of the line containing the cursor in copy mode."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "copy-mode-line-number-style",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_WINDOW,
+        // tmux 3.8 has the theme's light grey.
+        default_str: Some("fg=white,dim"),
+        flags: OPTIONS_TABLE_IS_STYLE,
+        separator: Some(","),
+        text: Some("Style of line numbers in copy mode."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "copy-mode-line-numbers",
+        type_: OptionType::Choice,
+        scope: OPTIONS_TABLE_WINDOW,
+        choices: &OPTIONS_TABLE_COPY_MODE_LINE_NUMBERS_LIST,
+        default_num: 0,
+        text: Some("Line number mode in copy mode."),
         ..options_table_entry::const_default()
     },
     options_table_entry {
