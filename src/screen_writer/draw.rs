@@ -519,12 +519,53 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
         self.set_cursor(c_int(cx), c_int(cy));
     }
 
+    /// Sets `cells` from the cursor and draws each one, as far as the
+    /// pane shows them, as `screen_write_fast_copy` does for one row of
+    /// a source whose cells are all there. The cursor stays.
+    fn copy_cells(&mut self, cells: &[GridCell]) {
+        if cells.is_empty() {
+            return;
+        }
+        let (cx, cy) = (self.s.cx, self.s.cy);
+        let covered = self.sink.has_pane() && self.obscured();
+        let mut r = VisibleRanges::new();
+        let pos = self.init_ctx(false);
+        let xoff = if covered {
+            let (xoff, yoff) = self.offset();
+            self.sink.visible_ranges(
+                xoff.wrapping_add(cx as i32),
+                yoff.wrapping_add(cy as i32),
+                cells.len() as u32,
+                &mut r,
+            );
+            xoff
+        } else {
+            0
+        };
+        for (ocx, gc) in (pos.ocx..).zip(cells) {
+            let tx = self.s.cx;
+            self.s.grid.view_set_cell(tx, cy, gc);
+            if covered && !r.contains(xoff.wrapping_add(tx as i32) as u32) {
+                break;
+            }
+            let at = TtyPos { ocx, ..pos };
+            self.write(
+                &at,
+                TtyCmd::Cell {
+                    cell: gc,
+                    invalidate: false,
+                },
+            );
+            self.s.cx += 1;
+        }
+        self.s.cx = cx;
+        self.s.cy = cy;
+    }
+
     /// Writes a laid out format (`format_draw`) at the cursor: the fill
-    /// over `available` columns, then each run at its column, set in
-    /// the grid without drawing. The cursor stays. tmux 3.8 copies the
-    /// runs with `screen_write_fast_copy`, which also draws each cell
-    /// when the writer has a pane. Only copy mode's position line has
-    /// one, and that comes with the port of its drawing.
+    /// over `available` columns, then each run at its column, copied
+    /// and drawn as `screen_write_fast_copy` does (a writer without a
+    /// pane only sets the cells). The cursor stays.
     pub fn drawn(&mut self, drawn: &Drawn, available: u32) {
         let (ocx, ocy) = (self.s.cx, self.s.cy);
 
@@ -541,10 +582,7 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
         // it.
         for put in &drawn.puts {
             self.cursor_move(c_int(ocx.wrapping_add(put.x)), c_int(ocy), false);
-            let (cx, cy) = (self.s.cx, self.s.cy);
-            for (x, gc) in (cx..).zip(&put.cells) {
-                self.s.grid.view_set_cell(x, cy, gc);
-            }
+            self.copy_cells(&put.cells);
         }
 
         // Restore the original cursor position.
@@ -592,6 +630,35 @@ mod tests {
             puts: vec![tmux_format::draw::Put { x: 0, cells }],
             ranges: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_laid_out_format_is_drawn_cell_by_cell_from_its_column() {
+        let mut s = screen(10, 2);
+        let mut st = WriterState::new();
+        let mut sink = Recorder {
+            pane: true,
+            ..Recorder::default()
+        };
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+
+        w.cursor_move(Some(3), Some(1), false);
+        let mut drawn = plain(&GRID_DEFAULT_CELL, 10, "ab");
+        drawn.puts[0].x = 2;
+        w.drawn(&drawn, 10);
+        // The cursor stays.
+        assert_eq!((w.position().ocx, w.position().ocy), (3, 1));
+
+        assert_eq!(rows(&s), ["", "     ab"]);
+        let cells: Vec<_> = sink
+            .recs
+            .iter()
+            .filter_map(|r| match r {
+                Rec::Cell { at, text, .. } => Some((*at, text.clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(cells, [((5, 1), b"a".to_vec()), ((6, 1), b"b".to_vec())]);
     }
 
     #[test]
