@@ -81,8 +81,8 @@ fn text() -> Vec<u8> {
         let extra = if i % 5 == 0 { " needle" } else { "" };
         t.extend_from_slice(format!("line {i:02} of twenty{extra}\r\n").as_bytes());
     }
-    // The cursor goes back to the start of the line: at its end vi keys
-    // would differ in every case by 3.8's cursor limit (ENG-163).
+    // The cursor goes back to the start of the line, so every case
+    // starts in column 0.
     t.extend_from_slice(b"last line here\r");
     t
 }
@@ -208,6 +208,22 @@ fn like_3_8(cases: &[Case]) {
 
 /// Moving the cursor.
 const MOTIONS: &[Case] = &[
+    (
+        // Up and down keep the column the cursor had, until a shorter
+        // line takes it back. With vi keys 3.8 then keeps the new column.
+        "wanted-column",
+        &[
+            "history-top",
+            "cursor-down",
+            "end-of-line",
+            "cursor-up",
+            "cursor-down",
+            "8*cursor-left",
+            "cursor-down",
+            "cursor-up",
+            "cursor-up",
+        ],
+    ),
     (
         "left-right",
         &[
@@ -868,9 +884,6 @@ const OTHER: &[Case] = &[
     ),
 ];
 
-/// 3.8's vi cursor stops at a line's last character, which also takes
-/// the newline out of what copy-line and its kin copy.
-const LIMIT: &str = "ENG-163";
 /// 3.8's vi cursor stays on its line of text when scroll-up and
 /// scroll-down move the view.
 const SCROLL: &str = "ENG-119";
@@ -881,35 +894,6 @@ const VIEW: &str = "ENG-119";
 /// issue is the first difference of the case: another may show once it
 /// is fixed.
 const KNOWN: &[(&str, Part, &str)] = &[
-    ("append-selection/vi", Part::State, LIMIT),
-    ("arguments/vi", Part::State, LIMIT),
-    ("copy-end-of-line/vi", Part::State, LIMIT),
-    ("copy-line/vi", Part::State, LIMIT),
-    ("copy-pipe-lines/vi", Part::State, LIMIT),
-    ("copy-pipe/vi", Part::State, LIMIT),
-    ("copy-with-prefix/vi", Part::State, LIMIT),
-    ("jumps/vi", Part::State, LIMIT),
-    ("left-right/vi", Part::State, LIMIT),
-    ("line-ends/vi", Part::State, LIMIT),
-    (
-        "marks-with-the-cursor-after-the-last-cell/vi",
-        Part::State,
-        LIMIT,
-    ),
-    ("paging/vi", Part::State, LIMIT),
-    ("resized-with-a-selection/vi", Part::State, LIMIT),
-    ("search-incremental/emacs", Part::State, LIMIT),
-    ("search-incremental/vi", Part::State, LIMIT),
-    ("search-marks-clear/vi", Part::State, LIMIT),
-    ("select-characters/vi", Part::State, LIMIT),
-    ("select-line/vi", Part::State, LIMIT),
-    ("select-over-tabs-and-wide/vi", Part::State, LIMIT),
-    ("select-word/vi", Part::State, LIMIT),
-    ("select-wrapped/vi", Part::State, LIMIT),
-    ("wide-and-tabs/vi", Part::State, LIMIT),
-    ("wider/vi", Part::State, LIMIT),
-    ("words-forward/vi", Part::State, LIMIT),
-    ("wrapped/vi", Part::State, LIMIT),
     ("scroll-down-and-cancel/vi", Part::State, SCROLL),
     ("scrolling/vi", Part::State, SCROLL),
     ("select-and-scroll/vi", Part::State, VIEW),

@@ -1304,6 +1304,11 @@ pub unsafe fn window_copy_cmd_search_backward_incremental(
             (*data).mode.cx = (*data).mode.searchx as u32;
             (*data).mode.cy = (*data).mode.searchy as u32;
             (*data).mode.oy = (*data).mode.searcho as u32;
+            // 3.8 then puts the cursor at the limit of its line, wherever
+            // it was on the line.
+            let py = (*data).mode.cursor_line();
+            let keys = window_copy_look(wme).keys;
+            (*data).mode.cx = (*data).mode.cursor_limit(py, false, keys);
             action = Action::Redraw;
         }
         if *arg1 == b'\0' {
@@ -1361,6 +1366,11 @@ pub unsafe fn window_copy_cmd_search_forward_incremental(
             (*data).mode.cx = (*data).mode.searchx as u32;
             (*data).mode.cy = (*data).mode.searchy as u32;
             (*data).mode.oy = (*data).mode.searcho as u32;
+            // 3.8 then puts the cursor at the limit of its line, wherever
+            // it was on the line.
+            let py = (*data).mode.cursor_line();
+            let keys = window_copy_look(wme).keys;
+            (*data).mode.cx = (*data).mode.cursor_limit(py, false, keys);
             action = Action::Redraw;
         }
         if *arg1 == b'\0' {

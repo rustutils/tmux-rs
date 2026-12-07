@@ -289,6 +289,17 @@ impl CopyMode {
         self.backing.grid.line_length(py)
     }
 
+    /// The last column the cursor may take on line `py`
+    /// (`window_copy_cursor_limit`, 3.8). With vi keys it is the line's
+    /// last character, as in vi(1), unless `allow_onemore`. Otherwise it
+    /// is the column after the text.
+    pub(crate) fn cursor_limit(&self, py: u32, allow_onemore: bool, keys: modekey) -> u32 {
+        if allow_onemore || keys != modekey::MODEKEY_VI {
+            return self.find_length(py);
+        }
+        self.backing.grid.line_limit(py)
+    }
+
     /// Whether the cell at `px`, `py` of the backing screen holds a
     /// character of `set` (`window_copy_in_set`).
     pub(crate) fn in_set(&self, px: u32, py: u32, set: &std::ffi::CStr) -> bool {

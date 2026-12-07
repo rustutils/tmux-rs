@@ -40,7 +40,7 @@ impl CopyMode {
         let mut gr = GridReader::new(&mut self.backing.grid, px, py);
         if keys == modekey::MODEKEY_VI {
             if !gr.in_set(WHITESPACE) {
-                gr.cursor_right(0, 0);
+                gr.cursor_right(0, 0, false);
             }
             gr.cursor_next_word_end(separators);
             gr.cursor_left(1);
@@ -261,7 +261,8 @@ impl CopyMode {
     }
 
     /// Takes the selection away (`window_copy_clear_selection`) and
-    /// brings a cursor past the end of its line back to the end.
+    /// brings a cursor past the end of its line back to the end, the last
+    /// character with vi keys.
     pub(crate) fn clear_selection<S: WriterSink, H: CopyHost>(
         &mut self,
         sink: &mut S,
@@ -275,7 +276,7 @@ impl CopyMode {
         self.selflag = selflag::SEL_CHAR;
 
         let py = self.cursor_line();
-        let px = self.find_length(py);
+        let px = self.cursor_limit(py, self.rectflag, look.keys);
         if self.cx > px {
             self.update_cursor(sink, look, host, px, self.cy);
         }
@@ -283,7 +284,8 @@ impl CopyMode {
 
     /// Turns the rectangle selection on or off
     /// (`window_copy_rectangle_set`), brings a cursor past the end of
-    /// its line back to the end and draws the screen.
+    /// its line back to the end (the last character with vi keys and no
+    /// rectangle) and draws the screen.
     pub(crate) fn rectangle_set<S: WriterSink, H: CopyHost>(
         &mut self,
         sink: &mut S,
@@ -294,7 +296,7 @@ impl CopyMode {
         self.rectflag = rectflag;
 
         let py = self.cursor_line();
-        let px = self.find_length(py);
+        let px = self.cursor_limit(py, self.rectflag, look.keys);
         if self.cx > px {
             self.update_cursor(sink, look, host, px, self.cy);
         }
@@ -499,8 +501,14 @@ mod tests {
         assert!(m.cursordrag == cursordrag::CURSORDRAG_NONE);
         assert!(m.lineflag == line_sel::LINE_SEL_NONE);
         assert!(m.selflag == selflag::SEL_CHAR);
-        assert_eq!((m.cx, m.cy), (3, 1));
+        // The last character with vi keys, after it with emacs keys.
+        assert_eq!((m.cx, m.cy), (2, 1));
         assert!(!m.update_selection(&mut sink, &vi, &TestHost::default(), true, false));
+
+        m.cx = 9;
+        let emacs = look(modekey::MODEKEY_EMACS);
+        m.clear_selection(&mut sink, &emacs, &TestHost::default());
+        assert_eq!((m.cx, m.cy), (3, 1));
     }
 
     #[test]

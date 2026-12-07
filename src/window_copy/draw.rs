@@ -328,6 +328,8 @@ impl CopyMode {
     }
 
     /// Moves the cursor to `cx`, `cy` (`window_copy_update_cursor`). A
+    /// column past the cursor limit of the row becomes the limit, unless
+    /// a rectangle selection is on (3.8, as vi's virtualedit=block). A
     /// row the cursor leaves or reaches past its last column is drawn
     /// again, for the `$` there.
     pub(crate) fn update_cursor<S: WriterSink, H: CopyHost>(
@@ -335,9 +337,15 @@ impl CopyMode {
         sink: &mut S,
         look: &CopyLook,
         host: &H,
-        cx: u32,
+        mut cx: u32,
         cy: u32,
     ) {
+        if !self.rectflag && cy < self.screen.grid.sy {
+            // 3.8 asks for the rectangle here too, which is never on.
+            let py = self.backing.grid.hsize + cy - self.oy;
+            cx = cx.min(self.cursor_limit(py, false, look.keys));
+        }
+
         let sx = self.screen.grid.sx;
         let old_cx = self.cx;
         let old_cy = self.cy;
@@ -635,19 +643,41 @@ mod tests {
 
     #[test]
     fn a_cursor_past_the_last_column_is_a_dollar() {
+        // Only a rectangle lets the cursor go that far (3.8).
+        let emacs = look(modekey::MODEKEY_EMACS);
+        let mut m = mode(12, 4, &LINES);
+        m.rectflag = true;
+        redraw(&mut m);
+        let mut sink = Recorder::default();
+
+        m.update_cursor(&mut sink, &emacs, &TestHost::default(), 12, 2);
+        assert_eq!((m.cx, m.cy), (12, 2));
+        assert_eq!(row(&m, 2), "six        $");
+
+        // Leaving the place draws the row again.
+        m.update_cursor(&mut sink, &emacs, &TestHost::default(), 1, 3);
+        assert_eq!(row(&m, 2), "six");
+        assert_eq!((m.screen.cx, m.screen.cy), (1, 3));
+    }
+
+    #[test]
+    fn a_vi_cursor_stops_at_the_last_character_unless_in_a_rectangle() {
         let vi = look(modekey::MODEKEY_VI);
         let mut m = mode(12, 4, &LINES);
         redraw(&mut m);
         let mut sink = Recorder::default();
 
         m.update_cursor(&mut sink, &vi, &TestHost::default(), 12, 2);
-        assert_eq!((m.cx, m.cy), (12, 2));
-        assert_eq!(row(&m, 2), "six        $");
-
-        // Leaving the place draws the row again.
-        m.update_cursor(&mut sink, &vi, &TestHost::default(), 1, 3);
+        assert_eq!((m.cx, m.cy), (2, 2));
         assert_eq!(row(&m, 2), "six");
-        assert_eq!((m.screen.cx, m.screen.cy), (1, 3));
+
+        // Emacs keys stop after the text.
+        m.update_cursor(&mut sink, &look(modekey::MODEKEY_EMACS), &TestHost::default(), 12, 2);
+        assert_eq!((m.cx, m.cy), (3, 2));
+
+        m.rectflag = true;
+        m.update_cursor(&mut sink, &vi, &TestHost::default(), 12, 2);
+        assert_eq!((m.cx, m.cy), (12, 2));
     }
 
     #[test]

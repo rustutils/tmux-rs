@@ -80,11 +80,13 @@ impl<'a> GridReader<'a> {
     /// If `wrap` is set and the cursor is at the end of the line, wraps to the
     /// start of the next line. If `all` is set, uses the full Grid width instead
     /// of the line content length as the right boundary.
-    pub fn cursor_right(&mut self, wrap: u32, all: i32) {
+    pub fn cursor_right(&mut self, wrap: u32, all: i32, onemore: bool) {
         let px = if all != 0 {
             self.gd.sx
-        } else {
+        } else if onemore {
             self.line_length()
+        } else {
+            self.gd.line_limit(self.cy)
         };
 
         if wrap != 0 && self.cx >= px && self.cy < self.gd.hsize + self.gd.sy - 1 {
@@ -557,7 +559,7 @@ mod tests {
     fn cursor_right_advances() {
         let mut gd = make_grid_with_text(&["hello"], 80);
         let mut gr = GridReader::new(&mut gd, 0, 0);
-        gr.cursor_right(0, 0);
+        gr.cursor_right(0, 0, true);
         assert_eq!(gr.cx, 1);
         drop(gd);
     }

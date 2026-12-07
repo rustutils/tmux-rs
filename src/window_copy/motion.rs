@@ -347,7 +347,8 @@ impl CopyMode {
 
     /// Moves to the end of the line, of the last one if it is wrapped
     /// (`window_copy_cursor_end_of_line`). With a rectangle selection
-    /// the end is the last column of the screen.
+    /// the end is the last column of the screen, otherwise the cursor
+    /// limit of the line (the last character with vi keys).
     pub(crate) fn cursor_end_of_line<S: WriterSink, H: CopyHost>(
         &mut self,
         sink: &mut S,
@@ -367,7 +368,10 @@ impl CopyMode {
         } else {
             gr.cursor_end_of_line(1, 0);
         }
-        let (px, py) = gr.cursor();
+        let (mut px, py) = gr.cursor();
+        if !all {
+            px = self.cursor_limit(py, false, look.keys);
+        }
         self.acquire_cursor_down(sink, look, host, hsize, sy, self.oy, oldy, px, py, false);
     }
 
@@ -426,6 +430,8 @@ impl CopyMode {
         } else {
             self.cy = cy + sely - yy;
         }
+        let yy = self.backing.grid.hsize + self.cy - self.oy;
+        self.cx = self.cx.min(self.cursor_limit(yy, self.rectflag, look.keys));
 
         self.update_selection(sink, look, host, true, true);
         self.redraw_screen(sink, look, host);
@@ -468,7 +474,7 @@ impl CopyMode {
         let oldy = self.cy;
 
         let mut gr = GridReader::new(&mut self.backing.grid, px, py);
-        gr.cursor_right(1, i32::from(all));
+        gr.cursor_right(1, i32::from(all), look.keys != modekey::MODEKEY_VI);
         let (px, py) = gr.cursor();
         self.acquire_cursor_down(sink, look, host, hsize, sy, self.oy, oldy, px, py, false);
     }
@@ -703,7 +709,7 @@ impl CopyMode {
         gr.cursor_left(0);
         gr.cursor_left(0);
         if gr.cursor_jump_back(&jumpchar) {
-            gr.cursor_right(1, 0);
+            gr.cursor_right(1, 0, look.keys != modekey::MODEKEY_VI);
             let (px, py) = gr.cursor();
             self.acquire_cursor_up(sink, look, host, hsize, self.oy, oldy, px, py);
         }
@@ -796,7 +802,7 @@ impl CopyMode {
         let mut gr = GridReader::new(&mut self.backing.grid, px, py);
         if look.keys == modekey::MODEKEY_VI {
             if !gr.in_set(WHITESPACE) {
-                gr.cursor_right(0, 0);
+                gr.cursor_right(0, 0, false);
             }
             gr.cursor_next_word_end(separators);
             gr.cursor_left(1);
@@ -1316,7 +1322,7 @@ impl CopyMode {
         }
 
         self.cy = self.screen.grid.sy - 1;
-        self.cx = self.find_length(hsize + self.cy);
+        self.cx = self.cursor_limit(hsize + self.cy, false, look.keys);
         self.oy = 0;
 
         self.search_marks_again(host);
@@ -1581,7 +1587,8 @@ mod tests {
             let mut t = Tm::new(24, 4, TEXT, keys);
             t.at(0, 3);
             go!(t, cursor_left);
-            assert_eq!(t.pos(), (20, 2));
+            // The last character with vi keys, after it with emacs keys.
+            assert_eq!(t.pos(), (if keys == VI { 19 } else { 20 }, 2));
             go!(t, cursor_right, false);
             assert_eq!(t.pos(), (0, 3));
             go!(t, cursor_right, false);
@@ -1602,7 +1609,7 @@ mod tests {
         assert_eq!(t.pos(), (0, 1));
         assert_eq!((t.m.oy, t.m.cy), (1, 0));
         go!(t, cursor_left);
-        assert_eq!(t.pos(), (10, 0));
+        assert_eq!(t.pos(), (9, 0));
         assert_eq!((t.m.oy, t.m.cy), (2, 0));
         // At the very start nothing moves.
         t.at(0, 0);
@@ -1621,15 +1628,19 @@ mod tests {
         go!(t, cursor_right, false);
         assert_eq!(t.pos(), (0, 4));
         assert_eq!((t.m.oy, t.m.cy), (1, 3));
-        // At the very end nothing moves.
-        t.at(4, 5);
+        // At the very end, the last character with vi keys, nothing
+        // moves.
+        t.at(3, 5);
         go!(t, cursor_right, false);
-        assert_eq!(t.pos(), (4, 5));
+        assert_eq!(t.pos(), (3, 5));
     }
 
     #[test]
     fn right_with_all_goes_up_to_the_last_column() {
         let mut t = Tm::new(24, 4, TEXT, VI);
+        // A rectangle, which is when the mode passes `all`, lets the
+        // cursor past the text.
+        t.m.rectflag = true;
         t.at(4, 5);
         go!(t, cursor_right, true);
         assert_eq!(t.pos(), (5, 5));
@@ -1661,10 +1672,13 @@ mod tests {
             assert_eq!(t.pos(), (9, 2));
             go!(t, cursor_down, false);
             go!(t, cursor_down, false);
-            // "one two" is shorter: the cursor stands at its end.
-            assert_eq!(t.pos(), (7, 4));
+            // "one two" is shorter: the cursor stands at its end, on the
+            // last character with vi keys.
+            assert_eq!(t.pos(), (if keys == VI { 6 } else { 7 }, 4));
             go!(t, cursor_up, false);
-            assert_eq!(t.pos(), (9, 3));
+            // A vi cursor on the last character is not at the line's
+            // length, so 3.8 takes its column as the one wanted now.
+            assert_eq!(t.pos(), (if keys == VI { 6 } else { 9 }, 3));
         }
     }
 
@@ -1708,7 +1722,7 @@ mod tests {
             let mut t = Tm::new(24, 4, TEXT, keys);
             t.at(6, 2);
             go!(t, cursor_end_of_line);
-            assert_eq!(t.pos(), (20, 2));
+            assert_eq!(t.pos(), (if keys == VI { 19 } else { 20 }, 2));
             go!(t, cursor_start_of_line);
             assert_eq!(t.pos(), (0, 2));
             go!(t, cursor_back_to_indentation);
@@ -1727,7 +1741,7 @@ mod tests {
         assert_eq!(t.pos(), (0, 1));
         assert_eq!(t.m.oy, 1);
         go!(t, cursor_end_of_line);
-        assert_eq!(t.pos(), (4, 3));
+        assert_eq!(t.pos(), (3, 3));
         go!(t, cursor_back_to_indentation);
         assert_eq!(t.pos(), (2, 1));
         t.assert_drawn();
@@ -1742,7 +1756,8 @@ mod tests {
         go!(t, cursor_end_of_line);
         assert_eq!(t.pos(), (24, 4));
         go!(t, rectangle_off);
-        assert_eq!(t.pos(), (7, 4));
+        // Back on the last character (vi keys).
+        assert_eq!(t.pos(), (6, 4));
     }
 
     #[test]
@@ -2042,6 +2057,14 @@ mod tests {
         let mut t = Tm::new(10, 4, "long line\nb\nc\nd\ne\nf", VI);
         t.at(7, 0);
         assert!(!go!(t, pagedown, false, false));
+        assert_eq!(t.pos(), (0, 2));
+        // The vi cursor on the last character forgot the column (3.8).
+        go!(t, pageup, false);
+        assert_eq!(t.pos(), (0, 0));
+
+        let mut t = Tm::new(10, 4, "long line\nb\nc\nd\ne\nf", EMACS);
+        t.at(7, 0);
+        assert!(!go!(t, pagedown, false, false));
         assert_eq!(t.pos(), (1, 2));
         go!(t, pageup, false);
         assert_eq!(t.pos(), (7, 0));
@@ -2152,7 +2175,7 @@ mod tests {
         assert_eq!(t.pos(), (0, 0));
         assert_eq!(t.m.oy, 6);
         go!(t, history_bottom);
-        assert_eq!(t.pos(), (3, 11));
+        assert_eq!(t.pos(), (2, 11));
         assert_eq!((t.m.oy, t.m.cy), (0, 5));
     }
 
@@ -2401,11 +2424,12 @@ mod tests {
     }
 
     /// The cursor after the last column of the bottom row has no search
-    /// mark. 3.8 reads the byte after its marks there.
+    /// mark. 3.8 reads the byte after its marks there. Only emacs keys
+    /// let the cursor that far.
     #[test]
     fn marks_are_drawn_with_the_cursor_after_the_last_cell() {
-        for keys in [VI, EMACS] {
-            let mut t = Tm::new(5, 2, "one\nab cd", keys);
+        {
+            let mut t = Tm::new(5, 2, "one\nab cd", EMACS);
             let mut marks = vec![0; 10];
             marks[8] = 1;
             marks[9] = 1;
@@ -2427,10 +2451,12 @@ mod tests {
         for keys in [VI, EMACS] {
             let mut t = Tm::new(5, 2, "one\nab cd", keys);
             t.at(3, 1);
+            // The cursor limit takes the vi cursor back to the last cell.
+            let end = if keys == VI { 4 } else { 5 };
             go!(t, cursor_next_word, c"");
-            assert_eq!(t.pos(), (5, 1));
+            assert_eq!(t.pos(), (end, 1));
             go!(t, cursor_next_word, c"");
-            assert_eq!(t.pos(), (5, 1));
+            assert_eq!(t.pos(), (end, 1));
             t.at(3, 1);
             go!(t, cursor_next_word_end, c"", false);
             assert_eq!(t.pos(), (if keys == VI { 4 } else { 5 }, 1));

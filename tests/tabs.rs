@@ -296,10 +296,9 @@ fn copy_mode_searches_tabs_like_3_8() {
 #[test]
 fn copy_mode_moves_over_tabs_like_3_8() {
     let mut list: Vec<&[&str]> = vec![&["copy-mode"], x!("history-top"), x!("start-of-line")];
-    // Six words, not past the last one: 3.8 keeps the cursor from
-    // going beyond the end of a line (its cursor limit), which is not
-    // ported.
-    for _ in 0..6 {
+    // Past the last word too, where 3.8's cursor limit keeps the cursor
+    // on the line.
+    for _ in 0..8 {
         list.push(x!("next-word"));
         list.push(WHERE);
     }
