@@ -22,7 +22,7 @@ use crate::{GRID_DEFAULT_CELL, GridCell, GridFlag, modekey, screen};
 /// pane's sink (where 3.8 calls `screen_write_start` without a pane and
 /// sets `PANE_REDRAW` after). Only what changes the screen itself
 /// reaches the pane's sink.
-struct Offline<'a, S: WriterSink>(&'a mut S);
+pub(super) struct Offline<'a, S: WriterSink>(pub(super) &'a mut S);
 
 impl<S: WriterSink> WriterSink for Offline<'_, S> {
     fn sync_start(&mut self, _pos: &TtyPos, _sync: bool, _s: &screen) {}
@@ -538,7 +538,7 @@ impl CopyMode {
         }
         self.oy -= ny;
 
-        self.search_marks_again(host);
+        self.search_marks_again(sink, host);
         self.update_selection(sink, look, host, false, false);
         if look.current_line_active {
             self.redraw_screen(sink, look, host);
@@ -621,7 +621,7 @@ impl CopyMode {
         }
         self.oy += ny;
 
-        self.search_marks_again(host);
+        self.search_marks_again(sink, host);
         self.update_selection(sink, look, host, false, false);
         if look.current_line_active {
             self.redraw_screen(sink, look, host);
@@ -709,7 +709,7 @@ impl CopyMode {
 
 #[cfg(test)]
 mod tests {
-    use super::super::state::testing::{TestHost, look, mode, row, rows};
+    use super::super::state::testing::{TestHost, look, marks_made, mode, row, rows, unmade_marks};
     use super::*;
     use crate::screen_writer::testing::{Rec, Recorder};
 
@@ -833,26 +833,28 @@ mod tests {
         let mut sink = Recorder::default();
         let mut m = mode(12, 4, &LINES);
 
-        // No marks: nothing is asked.
+        // No marks: nothing is made.
         m.scroll_down(&mut sink, &vi, &host, 1);
-        assert_eq!(host.marks_asked.get(), 0);
+        assert!(m.searchmark.is_none());
 
-        m.searchmark = Some(vec![0; 48]);
         m.searchcount = -1;
+        unmade_marks(&mut m);
         m.scroll_down(&mut sink, &vi, &host, 1);
-        assert_eq!(host.marks_asked.get(), 1);
+        assert!(marks_made(&m));
+        unmade_marks(&mut m);
         m.scroll_up(&mut sink, &vi, &host, 1);
-        assert_eq!(host.marks_asked.get(), 2);
+        assert!(marks_made(&m));
 
-        // A scroll that moves nothing asks nothing.
+        // A scroll that moves nothing makes nothing.
+        unmade_marks(&mut m);
         m.scroll_down(&mut sink, &vi, &host, 9);
-        assert_eq!(host.marks_asked.get(), 2);
+        assert!(!marks_made(&m));
 
         // A search that timed out is not made again.
         m.timeout = true;
         m.scroll_up(&mut sink, &vi, &host, 1);
         assert_eq!(m.oy, 0);
-        assert_eq!(host.marks_asked.get(), 2);
+        assert!(!marks_made(&m));
     }
 
     #[test]

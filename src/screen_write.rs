@@ -18,7 +18,7 @@ use crate::pane_terminal::PaneGeometry;
 use crate::window_visible::{PaneFrame, WindowGeometry};
 use crate::format_draw_::format_drawer;
 use crate::screen_writer::{
-    ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, make_collect_list, text_width,
+    ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, make_collect_list,
 };
 use crate::*;
 
@@ -424,12 +424,6 @@ pub unsafe fn screen_write_stop(ctx: *mut screen_write_ctx) {
     }
 }
 
-macro_rules! screen_write_strlen {
-   ($fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::screen_write::screen_write_strlen_(format_args!($fmt $(, $args)*))
-    };
-}
-pub(crate) use screen_write_strlen;
 
 macro_rules! screen_write_text {
    ($ctx:expr, $cx:expr, $width: expr, $lines: expr, $more: expr, $gcp: expr, $fmt:literal $(, $args:expr)* $(,)?) => {
@@ -543,11 +537,6 @@ unsafe fn cell_ref<'a>(gc: *const GridCell) -> Option<&'a GridCell> {
 /// Write character.
 pub unsafe fn screen_write_putc(ctx: *mut screen_write_ctx, gcp: *const GridCell, ch: u8) {
     unsafe { with_writer(ctx, |w| w.putc(&*gcp, ch)) }
-}
-
-/// Calculate string length.
-pub fn screen_write_strlen_(args: std::fmt::Arguments) -> usize {
-    text_width(args.to_string().as_bytes())
 }
 
 /// Write string wrapped over lines.

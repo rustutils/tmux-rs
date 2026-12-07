@@ -16,18 +16,19 @@ use std::time::Duration;
 mod command;
 mod draw;
 mod motion;
+mod search;
 mod select;
 mod state;
 
 use self::command::{Action, AdapterCommand, Command, CommandInput};
+use self::search::SavedSearch;
 use self::state::{
-    CopyHost, CopyLook, CopyMode, LineNumbers, cursordrag, line_sel, selflag, window_copy, window_copy_mark,
+    CopyHost, CopyLook, CopyMode, LineNumbers, cursordrag, line_sel, selflag, window_copy,
 };
 use crate::options_::*;
 use crate::format_env::format_engine_expand;
 use crate::screen_write::CtxSink;
 use tmux_format::draw::Drawn;
-use tmux_regsub::Regex;
 use crate::*;
 
 pub static WINDOW_COPY_MODE: window_mode = window_mode {
@@ -75,9 +76,6 @@ pub static WINDOW_VIEW_MODE: window_mode = window_mode {
 
 pub struct window_copy_cmd_state {
     wme: *mut window_mode_entry,
-    /// The arguments of send-keys: its own flags (-F) and the command's
-    /// name as argument 0.
-    args: *mut args,
     /// The command's own arguments, parsed with its template (3.8's
     /// wargs): argument 0 is the first after the name.
     wargs: *mut args,
@@ -89,9 +87,6 @@ pub struct window_copy_cmd_state {
     wl: Option<WinlinkId>,
 }
 
-const WINDOW_COPY_SEARCH_TIMEOUT: u64 = 10000;
-const WINDOW_COPY_SEARCH_ALL_TIMEOUT: u64 = 200;
-const WINDOW_COPY_SEARCH_MAX_LINE: u32 = 2000;
 
 /// How often a drag held past the top or bottom of the pane scrolls.
 const WINDOW_COPY_DRAG_REPEAT_TIME: Duration = Duration::from_millis(50);
@@ -583,9 +578,7 @@ pub unsafe fn window_copy_search_match_cb(ft: &format_tree) -> format_table_type
         let wme: *mut window_mode_entry = (*wp).modes.first().copied().unwrap_or(null_mut());
         let data: *mut window_copy_mode_data = (*wme).data.cast();
 
-        window_copy_match_at_cursor(data)
-            .map(Into::into)
-            .unwrap_or_default()
+        (*data).mode.match_at_cursor().map(Into::into).unwrap_or_default()
     }
 }
 
@@ -619,19 +612,17 @@ pub unsafe fn window_copy_size_changed(wme: *mut window_mode_entry) {
         let search = (*data).mode.searchmark.is_some();
 
         window_copy_clear_selection(wme);
-        window_copy_clear_marks(wme);
+        (*data).mode.searchmark = None;
 
         window_copy_draw_screen(wme, |mode, sink, look, host| {
             mode.write_screen(sink, look, host);
         });
 
         if search && !(*data).mode.timeout {
-            window_copy_search_marks(
-                &raw mut (*data).mode,
-                null_mut(),
-                (*data).mode.searchregex as i32,
-                0,
-            );
+            let regex = (*data).mode.searchregex as i32;
+            window_copy_draw_screen(wme, |mode, sink, _look, host| {
+                mode.search_marks(sink, host, None, regex, false);
+            });
         }
         (*data).mode.searchx = (*data).mode.cx as i32;
         (*data).mode.searchy = (*data).mode.cy as i32;
@@ -692,46 +683,6 @@ pub unsafe fn window_copy_key_table(wme: *mut window_mode_entry) -> *const u8 {
         } else {
             c!("copy-mode")
         }
-    }
-}
-
-pub unsafe fn window_copy_expand_search_string(cs: *mut window_copy_cmd_state) -> bool {
-    unsafe {
-        let wme: *mut window_mode_entry = (*cs).wme;
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let ss = args_string((*cs).wargs, 0);
-
-        if ss.is_null() || *ss == b'\0' {
-            return false;
-        }
-
-        if args_has((*cs).args, 'F') {
-            let expanded = format_single_bytes(
-                null_mut(),
-                ss,
-                null_mut(),
-                null_mut(),
-                None,
-                pane_ptr_from_id((*wme).wp),
-            );
-            if *expanded == b'\0' {
-                free_(expanded);
-                return false;
-            }
-            (*data).mode.searchstr = Some(
-                std::ffi::CStr::from_ptr(expanded.cast())
-                    .to_string_lossy()
-                    .into_owned(),
-            );
-            free_(expanded);
-        } else {
-            (*data).mode.searchstr = Some(
-                std::ffi::CStr::from_ptr(ss.cast())
-                    .to_string_lossy()
-                    .into_owned(),
-            );
-        }
-        true
     }
 }
 
@@ -1031,52 +982,6 @@ pub unsafe fn window_copy_cmd_copy_selection_and_cancel(
 
 // Scroll line containing the cursor to the top.
 
-pub unsafe fn window_copy_cmd_search_again(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe {
-        let wme: *mut window_mode_entry = (*cs).wme;
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let mut np = (*wme).prefix;
-
-        if (*data).mode.searchtype == window_copy::WINDOW_COPY_SEARCHUP {
-            while np != 0 {
-                window_copy_search_up(wme, (*data).mode.searchregex as i32);
-                np -= 1;
-            }
-        } else if (*data).mode.searchtype == window_copy::WINDOW_COPY_SEARCHDOWN {
-            while np != 0 {
-                window_copy_search_down(wme, (*data).mode.searchregex as i32);
-                np -= 1;
-            }
-        }
-        Action::Move
-    }
-}
-
-pub unsafe fn window_copy_cmd_search_reverse(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe {
-        let wme: *mut window_mode_entry = (*cs).wme;
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let mut np = (*wme).prefix;
-
-        if (*data).mode.searchtype == window_copy::WINDOW_COPY_SEARCHUP {
-            while np != 0 {
-                window_copy_search_down(wme, (*data).mode.searchregex as i32);
-                np -= 1;
-            }
-        } else if (*data).mode.searchtype == window_copy::WINDOW_COPY_SEARCHDOWN {
-            while np != 0 {
-                window_copy_search_up(wme, (*data).mode.searchregex as i32);
-                np -= 1;
-            }
-        }
-        Action::Move
-    }
-}
-
 pub unsafe fn window_copy_cmd_copy_pipe_no_clear(
     cs: *mut window_copy_cmd_state,
 ) -> Action {
@@ -1174,230 +1079,6 @@ pub unsafe fn window_copy_cmd_pipe_and_cancel(
     }
 }
 
-pub unsafe fn window_copy_cmd_search_backward(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe {
-        let wme: *mut window_mode_entry = (*cs).wme;
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let mut np = (*wme).prefix;
-
-        if !window_copy_expand_search_string(cs) {
-            return Action::Move;
-        }
-
-        if (*data).mode.searchstr.is_some() {
-            (*data).mode.searchtype = window_copy::WINDOW_COPY_SEARCHUP;
-            (*data).mode.searchregex = true;
-            (*data).mode.timeout = false;
-            while np != 0 {
-                window_copy_search_up(wme, 1);
-                np -= 1;
-            }
-        }
-        Action::Move
-    }
-}
-
-pub unsafe fn window_copy_cmd_search_backward_text(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe {
-        let wme: *mut window_mode_entry = (*cs).wme;
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let mut np = (*wme).prefix;
-
-        if !window_copy_expand_search_string(cs) {
-            return Action::Move;
-        }
-
-        if (*data).mode.searchstr.is_some() {
-            (*data).mode.searchtype = window_copy::WINDOW_COPY_SEARCHUP;
-            (*data).mode.searchregex = false;
-            (*data).mode.timeout = false;
-            while np != 0 {
-                window_copy_search_up(wme, 0);
-                np -= 1;
-            }
-        }
-        Action::Move
-    }
-}
-
-pub unsafe fn window_copy_cmd_search_forward(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe {
-        let wme: *mut window_mode_entry = (*cs).wme;
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let mut np = (*wme).prefix;
-
-        if !window_copy_expand_search_string(cs) {
-            return Action::Move;
-        }
-
-        if (*data).mode.searchstr.is_some() {
-            (*data).mode.searchtype = window_copy::WINDOW_COPY_SEARCHDOWN;
-            (*data).mode.searchregex = true;
-            (*data).mode.timeout = false;
-            while np != 0 {
-                window_copy_search_down(wme, 1);
-                np -= 1;
-            }
-        }
-        Action::Move
-    }
-}
-
-pub unsafe fn window_copy_cmd_search_forward_text(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe {
-        let wme: *mut window_mode_entry = (*cs).wme;
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let mut np = (*wme).prefix;
-
-        if !window_copy_expand_search_string(cs) {
-            return Action::Move;
-        }
-
-        if (*data).mode.searchstr.is_some() {
-            (*data).mode.searchtype = window_copy::WINDOW_COPY_SEARCHDOWN;
-            (*data).mode.searchregex = false;
-            (*data).mode.timeout = false;
-            while np != 0 {
-                window_copy_search_down(wme, 0);
-                np -= 1;
-            }
-        }
-        Action::Move
-    }
-}
-
-pub unsafe fn window_copy_cmd_search_backward_incremental(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe {
-        let wme: *mut window_mode_entry = (*cs).wme;
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let mut arg1 = args_string((*cs).wargs, 0);
-        let ss = (*data).mode.searchstr.clone();
-        let mut action = Action::Move;
-
-        (*data).mode.timeout = false;
-
-        // log_debug("%s: %s", __func__, arg1);
-
-        let prefix = *arg1;
-        arg1 = arg1.add(1);
-        let arg1_str = std::ffi::CStr::from_ptr(arg1.cast()).to_string_lossy();
-        if (*data).mode.searchx == -1 || (*data).mode.searchy == -1 {
-            (*data).mode.searchx = (*data).mode.cx as i32;
-            (*data).mode.searchy = (*data).mode.cy as i32;
-            (*data).mode.searcho = (*data).mode.oy as i32;
-        } else if ss.as_deref().is_some_and(|s| s != arg1_str.as_ref()) {
-            (*data).mode.cx = (*data).mode.searchx as u32;
-            (*data).mode.cy = (*data).mode.searchy as u32;
-            (*data).mode.oy = (*data).mode.searcho as u32;
-            // 3.8 then puts the cursor at the limit of its line, wherever
-            // it was on the line.
-            let py = (*data).mode.cursor_line();
-            let keys = window_copy_keys(wme);
-            (*data).mode.cx = (*data).mode.cursor_limit(py, false, keys);
-            action = Action::Redraw;
-        }
-        if *arg1 == b'\0' {
-            window_copy_clear_marks(wme);
-            return Action::Redraw;
-        }
-        let arg1_owned = arg1_str.into_owned();
-        match prefix {
-            b'=' | b'-' => {
-                (*data).mode.searchtype = window_copy::WINDOW_COPY_SEARCHUP;
-                (*data).mode.searchregex = false;
-                (*data).mode.searchstr = Some(arg1_owned);
-                if !window_copy_search_up(wme, 0) {
-                    window_copy_clear_marks(wme);
-                    return Action::Redraw;
-                }
-            }
-            b'+' => {
-                (*data).mode.searchtype = window_copy::WINDOW_COPY_SEARCHDOWN;
-                (*data).mode.searchregex = false;
-                (*data).mode.searchstr = Some(arg1_owned);
-                if !window_copy_search_down(wme, 0) {
-                    window_copy_clear_marks(wme);
-                    return Action::Redraw;
-                }
-            }
-            _ => (),
-        }
-        action
-    }
-}
-
-pub unsafe fn window_copy_cmd_search_forward_incremental(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe {
-        let wme: *mut window_mode_entry = (*cs).wme;
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let mut arg1 = args_string((*cs).wargs, 0);
-        let ss = (*data).mode.searchstr.clone();
-        let mut action = Action::Move;
-
-        (*data).mode.timeout = false;
-
-        // log_debug("%s: %s", __func__, arg1);
-
-        let prefix = *arg1;
-        arg1 = arg1.add(1);
-        let arg1_str = std::ffi::CStr::from_ptr(arg1.cast()).to_string_lossy();
-        if (*data).mode.searchx == -1 || (*data).mode.searchy == -1 {
-            (*data).mode.searchx = (*data).mode.cx as i32;
-            (*data).mode.searchy = (*data).mode.cy as i32;
-            (*data).mode.searcho = (*data).mode.oy as i32;
-        } else if ss.as_deref().is_some_and(|s| s != arg1_str.as_ref()) {
-            (*data).mode.cx = (*data).mode.searchx as u32;
-            (*data).mode.cy = (*data).mode.searchy as u32;
-            (*data).mode.oy = (*data).mode.searcho as u32;
-            // 3.8 then puts the cursor at the limit of its line, wherever
-            // it was on the line.
-            let py = (*data).mode.cursor_line();
-            let keys = window_copy_keys(wme);
-            (*data).mode.cx = (*data).mode.cursor_limit(py, false, keys);
-            action = Action::Redraw;
-        }
-        if *arg1 == b'\0' {
-            window_copy_clear_marks(wme);
-            return Action::Redraw;
-        }
-        let arg1_owned = arg1_str.into_owned();
-        match prefix {
-            b'=' | b'+' => {
-                (*data).mode.searchtype = window_copy::WINDOW_COPY_SEARCHDOWN;
-                (*data).mode.searchregex = false;
-                (*data).mode.searchstr = Some(arg1_owned);
-                if !window_copy_search_down(wme, 0) {
-                    window_copy_clear_marks(wme);
-                    return Action::Redraw;
-                }
-            }
-            b'-' => {
-                (*data).mode.searchtype = window_copy::WINDOW_COPY_SEARCHUP;
-                (*data).mode.searchregex = false;
-                (*data).mode.searchstr = Some(arg1_owned);
-                if !window_copy_search_up(wme, 0) {
-                    window_copy_clear_marks(wme);
-                    return Action::Redraw;
-                }
-            }
-            _ => (),
-        }
-        action
-    }
-}
-
 pub unsafe fn window_copy_cmd_refresh_from_pane(
     cs: *mut window_copy_cmd_state,
 ) -> Action {
@@ -1452,7 +1133,6 @@ pub unsafe fn window_copy_command(
 
         let mut cs = window_copy_cmd_state {
             wme,
-            args,
             wargs: null_mut(),
             m,
             c: if c.is_null() { None } else { Some((*c).id) },
@@ -1475,7 +1155,7 @@ pub unsafe fn window_copy_command(
                 cs.wargs = wargs;
                 clear = entry.clears_marks(window_copy_keys(wme));
                 action = match entry.command {
-                    Command::Core(cmd) => window_copy_run_core(wme, c, s, wargs, cmd),
+                    Command::Core(cmd) => window_copy_run_core(wme, c, s, args, wargs, cmd),
                     Command::Adapter(cmd) => match cmd {
                         AdapterCommand::AppendSelection => window_copy_cmd_append_selection(&raw mut cs),
                         AdapterCommand::AppendSelectionAndCancel => window_copy_cmd_append_selection_and_cancel(&raw mut cs),
@@ -1498,14 +1178,6 @@ pub unsafe fn window_copy_command(
                         AdapterCommand::Pipe => window_copy_cmd_pipe(&raw mut cs),
                         AdapterCommand::PipeAndCancel => window_copy_cmd_pipe_and_cancel(&raw mut cs),
                         AdapterCommand::RefreshFromPane => window_copy_cmd_refresh_from_pane(&raw mut cs),
-                        AdapterCommand::SearchAgain => window_copy_cmd_search_again(&raw mut cs),
-                        AdapterCommand::SearchBackward => window_copy_cmd_search_backward(&raw mut cs),
-                        AdapterCommand::SearchBackwardText => window_copy_cmd_search_backward_text(&raw mut cs),
-                        AdapterCommand::SearchBackwardIncremental => window_copy_cmd_search_backward_incremental(&raw mut cs),
-                        AdapterCommand::SearchForward => window_copy_cmd_search_forward(&raw mut cs),
-                        AdapterCommand::SearchForwardText => window_copy_cmd_search_forward_text(&raw mut cs),
-                        AdapterCommand::SearchForwardIncremental => window_copy_cmd_search_forward_incremental(&raw mut cs),
-                        AdapterCommand::SearchReverse => window_copy_cmd_search_reverse(&raw mut cs),
                     },
                 };
                 args_free(wargs);
@@ -1514,7 +1186,7 @@ pub unsafe fn window_copy_command(
 
         if !command.starts_with(b"search-") && (*data).mode.searchmark.is_some() {
             if clear {
-                window_copy_clear_marks(wme);
+                (*data).mode.searchmark = None;
                 (*data).mode.searchx = -1;
                 (*data).mode.searchy = -1;
             }
@@ -1537,16 +1209,18 @@ pub unsafe fn window_copy_command(
 
 /// Runs a command of the core on the mode, with the session's
 /// `word-separators` (the global ones without a session), the command's
-/// parsed arguments and whether the client is dragging the mouse.
+/// parsed arguments, whether the client is dragging the mouse and for
+/// a search command its text.
 ///
 /// # Safety
 /// `wme` must be a valid copy mode entry, `c` a valid client or null, `s`
-/// a valid session or null, `wargs` the command's arguments parsed with
-/// its template.
+/// a valid session or null, `args` the arguments of send-keys and
+/// `wargs` the command's arguments parsed with its template.
 unsafe fn window_copy_run_core(
     wme: *mut window_mode_entry,
     c: *mut client,
     s: *mut session,
+    args: *mut args,
     wargs: *mut args,
     cmd: command::CoreCommand,
 ) -> Action {
@@ -1554,12 +1228,21 @@ unsafe fn window_copy_run_core(
         let oo = if s.is_null() { GLOBAL_S_OPTIONS } else { (*s).options };
         let separators = CStr::from_ptr(options_get_string_(oo, "word-separators").cast());
         let arg = args_string(wargs, 0);
+        let arg = (!arg.is_null()).then(|| CStr::from_ptr(arg.cast()).to_bytes());
+        use command::CoreCommand as C;
+        let search = match cmd {
+            C::SearchBackward | C::SearchBackwardText | C::SearchForward | C::SearchForwardText => {
+                window_copy_expand_search_string(wme, args, arg)
+            }
+            _ => None,
+        };
         let input = CommandInput {
             prefix: (*wme).prefix,
-            arg: (!arg.is_null()).then(|| CStr::from_ptr(arg.cast()).to_bytes()),
+            arg,
             start_output: args_has(wargs, 'o'),
             separators,
             dragging: !c.is_null() && (*c).mouse.dragging(),
+            search: search.as_deref(),
         };
         window_copy_draw(wme, |mode, sink, look, host| {
             mode.run_command(sink, look, host, cmd, &input)
@@ -1567,1336 +1250,38 @@ unsafe fn window_copy_run_core(
     }
 }
 
-/// Puts the cursor at column `px` of the absolute line `py` and scrolls
-/// there if the line is not shown.
-pub unsafe fn window_copy_scroll_to(
-    wme: *mut window_mode_entry,
-    px: u32,
-    py: u32,
-    no_redraw: bool,
-) {
-    unsafe {
-        window_copy_draw(wme, |mode, sink, look, host| {
-            mode.scroll_to(sink, look, host, px, py, no_redraw);
-        });
-    }
-}
-
-pub unsafe fn window_copy_search_compare(
-    gd: *mut Grid,
-    px: u32,
-    py: u32,
-    sgd: *mut Grid,
-    spx: u32,
-    cis: i32,
-) -> bool {
-    unsafe {
-        let gc: GridCell = (*gd).get_cell(px, py);
-        let ud = &raw const gc.data;
-        let sgc: GridCell = (*sgd).get_cell(spx, 0);
-        let sud = &raw const sgc.data;
-
-        // A tab in the text to search for is a cell that holds the tab
-        // byte. It matches a tab cell, whatever its width.
-        if (*sud).data[0] == b'\t' && (*sud).size == 1 && gc.flags.intersects(GridFlag::TAB) {
-            return true;
-        }
-
-        if (*ud).size != (*sud).size || (*ud).width != (*sud).width {
-            return false;
-        }
-
-        if cis != 0 && (*ud).size == 1 {
-            return (*ud).data[0].to_ascii_lowercase() == (*sud).data[0];
-        }
-
-        libc::memcmp(
-            (&raw const (*ud).data).cast(),
-            (&raw const (*sud).data).cast(),
-            (*ud).size as usize,
-        ) == 0
-    }
-}
-
-pub unsafe fn window_copy_search_lr(
-    gd: *mut Grid,
-    sgd: *mut Grid,
-    ppx: *mut u32,
-    py: u32,
-    first: u32,
-    last: u32,
-    cis: i32,
-) -> bool {
-    unsafe {
-        let mut gl: *mut GridLine;
-
-        let endline = (*gd).hsize + (*gd).sy - 1;
-        for ax in first..last {
-            // C-style: bx ends at sgd.sx on full match, otherwise stops early.
-            let mut bx: u32 = 0;
-            // The columns of tabs matched so far beyond one each: a tab
-            // is one cell of the text to search for and several here.
-            let mut padding: u32 = 0;
-            while bx < (*sgd).sx {
-                let mut px = ax + bx + padding;
-                let mut pywrap = py;
-                // Wrap line.
-                while px >= (*gd).sx && pywrap < endline {
-                    gl = (*gd).get_line(pywrap);
-                    if !(*gl).flags.intersects(GridLineFlag::WRAPPED) {
-                        break;
-                    }
-                    px -= (*gd).sx;
-                    pywrap += 1;
-                }
-                // We have run off the end of the Grid.
-                if px.wrapping_sub(padding) >= (*gd).sx {
-                    break;
-                }
-                let gc = (*gd).get_cell(px, pywrap);
-                if gc.flags.intersects(GridFlag::TAB) {
-                    padding += u32::from(gc.data.width).saturating_sub(1);
-                }
-                if !window_copy_search_compare(gd, px, pywrap, sgd, bx, cis) {
-                    break;
-                }
-                bx += 1;
-            }
-            if bx == (*sgd).sx {
-                *ppx = ax;
-                return true;
-            }
-        }
-        false
-    }
-}
-
-pub unsafe fn window_copy_search_rl(
-    gd: *mut Grid,
-    sgd: *mut Grid,
-    ppx: *mut u32,
-    py: u32,
-    first: u32,
-    last: u32,
-    cis: i32,
-) -> bool {
-    unsafe {
-        let mut gl: *mut GridLine;
-        let endline = (*gd).hsize + (*gd).sy - 1;
-
-        let mut ax = last;
-        while ax > first {
-            // C-style: bx ends at sgd.sx on full match, otherwise stops early.
-            let mut bx: u32 = 0;
-            // The columns of tabs matched so far beyond one each: a tab
-            // is one cell of the text to search for and several here.
-            let mut padding: u32 = 0;
-            while bx < (*sgd).sx {
-                let mut px = ax - 1 + bx + padding;
-                let mut pywrap = py;
-                // Wrap line.
-                while px >= (*gd).sx && pywrap < endline {
-                    gl = (*gd).get_line(pywrap);
-                    if !(*gl).flags.intersects(GridLineFlag::WRAPPED) {
-                        break;
-                    }
-                    px -= (*gd).sx;
-                    pywrap += 1;
-                }
-                // We have run off the end of the Grid.
-                if px.wrapping_sub(padding) >= (*gd).sx {
-                    break;
-                }
-                let gc = (*gd).get_cell(px, pywrap);
-                if gc.flags.intersects(GridFlag::TAB) {
-                    padding += u32::from(gc.data.width).saturating_sub(1);
-                }
-                if !window_copy_search_compare(gd, px, pywrap, sgd, bx, cis) {
-                    break;
-                }
-                bx += 1;
-            }
-            if bx == (*sgd).sx {
-                *ppx = ax - 1;
-                return true;
-            }
-            ax -= 1;
-        }
-        false
-    }
-}
-
-pub unsafe fn window_copy_search_lr_regex(
-    gd: *mut Grid,
-    ppx: *mut u32,
-    psx: *mut u32,
-    py: u32,
-    first: u32,
-    last: u32,
-    reg: &Regex,
-) -> bool {
-    unsafe {
-        let mut not_bol = false;
-        let mut size: u32 = 1;
-        // u_int endline, foundx, foundy, len, pywrap, size = 1;
-        // char *buf;
-        // struct GridLine *gl;
-
-        // This can happen during search if the last match was the last
-        // character on a line.
-        if first >= last {
-            return false;
-        }
-
-        // Set flags for regex search.
-        if first != 0 {
-            not_bol = true;
-        }
-
-        // Need to look at the entire string.
-        let mut buf = xmalloc(size as usize).cast::<u8>().as_ptr();
-        *buf = b'\0';
-        buf = window_copy_stringify(gd, py, first, (*gd).sx, buf, &raw mut size);
-        let mut len = (*gd).sx - first;
-        let endline = (*gd).hsize + (*gd).sy - 1;
-        let mut pywrap = py;
-        while !buf.is_null() && pywrap <= endline && len < WINDOW_COPY_SEARCH_MAX_LINE {
-            let gl = (*gd).get_line(pywrap);
-            if !gl.flags.intersects(GridLineFlag::WRAPPED) {
-                break;
-            }
-            pywrap += 1;
-            buf = window_copy_stringify(gd, pywrap, 0, (*gd).sx, buf, &raw mut size);
-            len += (*gd).sx;
-        }
-
-        if let Some(m) = reg.find(CStr::from_ptr(buf.cast()), not_bol)
-            && m.0 != m.1
-        {
-            let regmatch = m;
-            let mut foundx = first;
-            let mut foundy = py;
-            window_copy_cstrtocellpos(
-                gd,
-                len,
-                &raw mut foundx,
-                &raw mut foundy,
-                buf.add(regmatch.0),
-            );
-            if foundy == py && foundx < last {
-                *ppx = foundx;
-                len -= foundx - first;
-                window_copy_cstrtocellpos(
-                    gd,
-                    len,
-                    &raw mut foundx,
-                    &raw mut foundy,
-                    buf.add(regmatch.1),
-                );
-                *psx = foundx;
-                while foundy > py {
-                    *psx += (*gd).sx;
-                    foundy -= 1;
-                }
-                *psx -= *ppx;
-                free_(buf);
-                return true;
-            }
-        }
-
-        free_(buf);
-        *ppx = 0;
-        *psx = 0;
-        false
-    }
-}
-
-pub unsafe fn window_copy_search_rl_regex(
-    gd: *mut Grid,
-    ppx: *mut u32,
-    psx: *mut u32,
-    py: u32,
-    first: u32,
-    last: u32,
-    reg: &Regex,
-) -> bool {
-    unsafe {
-        let mut not_bol = false;
-        let mut size: u32 = 1;
-
-        // Set flags for regex search.
-        if first != 0 {
-            not_bol = true;
-        }
-
-        // Need to look at the entire string.
-        let mut buf = xmalloc(size as usize).cast::<u8>().as_ptr();
-        *buf = b'\0';
-        buf = window_copy_stringify(gd, py, first, (*gd).sx, buf, &raw mut size);
-        let mut len = (*gd).sx - first;
-        let endline = (*gd).hsize + (*gd).sy - 1;
-        let mut pywrap = py;
-        while !buf.is_null() && pywrap <= endline && len < WINDOW_COPY_SEARCH_MAX_LINE {
-            let gl = (*gd).get_line(pywrap);
-            if !gl.flags.intersects(GridLineFlag::WRAPPED) {
-                break;
-            }
-            pywrap += 1;
-            buf = window_copy_stringify(gd, pywrap, 0, (*gd).sx, buf, &raw mut size);
-            len += (*gd).sx;
-        }
-
-        if window_copy_last_regex(gd, py, first, last, len, ppx, psx, buf, reg, not_bol) {
-            free_(buf);
-            return true;
-        }
-
-        free_(buf);
-        *ppx = 0;
-        *psx = 0;
-        false
-    }
-}
-
-pub unsafe fn window_copy_cellstring(
-    gl: &GridLine,
-    px: u32,
-    size: *mut usize,
-    allocated: *mut i32,
-) -> *mut u8 {
-    unsafe {
-        if px as usize >= gl.celldata.len() {
-            *size = 1;
-            *allocated = 0;
-            return c!(" ") as *mut u8; // TODO think of a better type-safe way to represent returning a MaybeAllocated type
-        }
-
-        let gce = &gl.celldata[px as usize];
-        if gce.flags.intersects(GridFlag::PADDING) {
-            *size = 0;
-            *allocated = 0;
-            return null_mut();
-        }
-        if !gce.flags.intersects(GridFlag::EXTENDED) {
-            *size = 1;
-            *allocated = 0;
-            return (&raw const gce.union_.data.data).cast::<u8>() as *mut u8;
-        }
-        // A tab cell is a tab in the text a regex runs over.
-        if gce.flags.intersects(GridFlag::TAB) {
-            *size = 1;
-            *allocated = 0;
-            return c!("\t") as *mut u8;
-        }
-
-        let ud = Utf8Data::from_char(gl.extddata[gce.union_.offset as usize].data);
-        if ud.size == 0 {
-            *size = 0;
-            *allocated = 0;
-            return null_mut();
-        }
-        *size = ud.size as usize;
-        *allocated = 1;
-
-        let copy: *mut u8 = xmalloc(ud.size as usize).as_ptr().cast();
-        libc::memcpy(copy.cast(), (&raw const ud.data).cast(), ud.size as usize);
-        copy
-    }
-}
-
-/// Find last match in given range.
-pub unsafe fn window_copy_last_regex(
-    gd: *mut Grid,
-    py: u32,
-    first: u32,
-    last: u32,
-    mut len: u32,
-    ppx: *mut u32,
-    psx: *mut u32,
-    buf: *const u8,
-    preg: &Regex,
-    not_bol: bool,
-) -> bool {
-    unsafe {
-        let mut px = 0;
-        let mut savepx = 0;
-        let mut savesx = 0;
-
-        let mut foundx = first;
-        let mut foundy = py;
-        let mut oldx = first;
-        while let Some(m) = preg.find(CStr::from_ptr(buf.add(px).cast()), not_bol) {
-            let regmatch = m;
-            if regmatch.0 == regmatch.1 {
-                break;
-            }
-            window_copy_cstrtocellpos(
-                gd,
-                len,
-                &raw mut foundx,
-                &raw mut foundy,
-                buf.add(px + regmatch.0),
-            );
-            if foundy > py || foundx >= last {
-                break;
-            }
-            len -= foundx - oldx;
-            savepx = foundx;
-            window_copy_cstrtocellpos(
-                gd,
-                len,
-                &raw mut foundx,
-                &raw mut foundy,
-                buf.add(px + regmatch.1),
-            );
-            if foundy > py || foundx >= last {
-                *ppx = savepx;
-                *psx = foundx;
-                while foundy > py {
-                    *psx += (*gd).sx;
-                    foundy -= 1;
-                }
-                *psx -= *ppx;
-                return true;
-            } else {
-                savesx = foundx - savepx;
-                len -= savesx;
-                oldx = foundx;
-            }
-            px += regmatch.1;
-        }
-
-        if savesx > 0 {
-            *ppx = savepx;
-            *psx = savesx;
-            true
-        } else {
-            *ppx = 0;
-            *psx = 0;
-            false
-        }
-    }
-}
-
-/// Stringify line and append to input buffer. Caller frees.
-pub unsafe fn window_copy_stringify(
-    gd: *mut Grid,
-    py: u32,
-    first: u32,
-    last: u32,
-    mut buf: *mut u8,
-    size: *mut u32,
-) -> *mut u8 {
-    unsafe {
-        let mut newsize = *size;
-
-        let mut bufsize: usize = 1024;
-        let mut dlen: usize = 0;
-        let mut allocated = 0;
-
-        while bufsize < newsize as usize {
-            bufsize *= 2;
-        }
-        buf = xrealloc(buf.cast(), bufsize).as_ptr().cast();
-
-        let Some(gl) = (*gd).peek_line(py) else {
-            return buf;
-        };
-        let mut bx = *size - 1;
-        for ax in first..last {
-            let d = window_copy_cellstring(gl, ax, &raw mut dlen, &raw mut allocated);
-            newsize += dlen as u32;
-            while bufsize < newsize as usize {
-                bufsize *= 2;
-                buf = xrealloc(buf.cast(), bufsize).as_ptr().cast();
-            }
-            if dlen == 1 {
-                *buf.add(bx as usize) = *d;
-                bx += 1;
-            } else {
-                libc::memcpy(buf.add(bx as usize).cast(), d.cast(), dlen);
-                bx += dlen as u32;
-            }
-            if allocated != 0 {
-                free_(d);
-            }
-        }
-        *buf.add(newsize as usize - 1) = b'\0';
-
-        *size = newsize;
-        buf
-    }
-}
-
-/// Map start of C string containing UTF-8 data to Grid cell position.
-pub unsafe fn window_copy_cstrtocellpos(
-    gd: *mut Grid,
-    ncells: u32,
-    ppx: *mut u32,
-    ppy: *mut u32,
-    str: *const u8,
-) {
-    unsafe {
-        let mut match_: i32;
-
-        struct Cell {
-            d: *const u8,
-            dlen: usize,
-            allocated: i32,
-        }
-
-        // Populate the array of cell data.
-        let mut cells: Vec<Cell> = Vec::with_capacity(ncells as usize);
-        let mut px = *ppx;
-        let mut pywrap = *ppy;
-        let Some(mut gl) = (*gd).peek_line(pywrap) else {
-            return;
-        };
-        for _ in 0..ncells {
-            let mut dlen: usize = 0;
-            let mut allocated: i32 = 0;
-            let d = window_copy_cellstring(gl, px, &raw mut dlen, &raw mut allocated);
-            cells.push(Cell { d, dlen, allocated });
-            px += 1;
-            if px == (*gd).sx {
-                px = 0;
-                pywrap += 1;
-                let Some(new_gl) = (*gd).peek_line(pywrap) else {
-                    break;
-                };
-                gl = new_gl;
-            }
-        }
-        // The grid may end before ncells cells were read (3.8 sets the
-        // count to the cells filled).
-        let ncells = cells.len() as u32;
-
-        // Locate starting cell.
-        let mut cell = 0u32;
-        let len = strlen(str) as u32;
-        while cell < ncells {
-            let mut ccell = cell;
-            let mut pos = 0;
-            match_ = 1;
-            while ccell < ncells {
-                if *str.add(pos) == b'\0' {
-                    match_ = 0;
-                    break;
-                }
-                let d = cells[ccell as usize].d;
-                let mut dlen = cells[ccell as usize].dlen;
-                if dlen == 1 {
-                    if *str.add(pos) != *d {
-                        match_ = 0;
-                        break;
-                    }
-                    pos += 1;
-                } else {
-                    if dlen > len as usize - pos {
-                        dlen = len as usize - pos;
-                    }
-                    if memcmp(str.add(pos).cast(), d.cast(), dlen) != 0 {
-                        match_ = 0;
-                        break;
-                    }
-                    pos += dlen;
-                }
-                ccell += 1;
-            }
-            if match_ != 0 {
-                break;
-            }
-            cell += 1;
-        }
-
-        // If not found this will be one past the end.
-        px = *ppx + cell;
-        pywrap = *ppy;
-        while px >= (*gd).sx {
-            px -= (*gd).sx;
-            pywrap += 1;
-        }
-
-        *ppx = px;
-        *ppy = pywrap;
-
-        // Free cell data.
-        for cell in &cells {
-            if cell.allocated != 0 {
-                free_(cell.d as *mut c_void);
-            } // TODO cast away const
-        }
-        // Vec automatically deallocates when dropped
-    }
-}
-
-pub unsafe fn window_copy_move_left(s: *mut screen, fx: *mut u32, fy: *mut u32, wrapflag: i32) {
-    unsafe {
-        if *fx == 0 {
-            // left
-            if *fy == 0 {
-                // top
-                if wrapflag != 0 {
-                    *fx = screen_size_x(s) - 1;
-                    *fy = screen_hsize(s) + screen_size_y(s) - 1;
-                }
-                return;
-            }
-            *fx = screen_size_x(s) - 1;
-            *fy -= 1;
-        } else {
-            *fx -= 1;
-        }
-    }
-}
-
-pub unsafe fn window_copy_move_right(s: *mut screen, fx: *mut u32, fy: *mut u32, wrapflag: i32) {
-    unsafe {
-        if *fx == screen_size_x(s) - 1 {
-            // right
-            if *fy == screen_hsize(s) + screen_size_y(s) - 1 {
-                // bottom
-                if wrapflag != 0 {
-                    *fx = 0;
-                    *fy = 0;
-                }
-                return;
-            }
-            *fx = 0;
-            *fy += 1;
-        } else {
-            *fx += 1;
-        }
-    }
-}
-
-pub unsafe fn window_copy_is_lowercase(mut ptr: *const u8) -> bool {
-    unsafe {
-        while *ptr != b'\0' {
-            if *ptr != (*ptr).to_ascii_lowercase() {
-                return false;
-            }
-            ptr = ptr.add(1);
-        }
-        true
-    }
-}
-
-// Handle backward wrapped regex searches with overlapping matches. In this case
-// find the longest overlapping match from previous wrapped lines.
-
-pub unsafe fn window_copy_search_back_overlap(
-    gd: *mut Grid,
-    preg: &Regex,
-    ppx: *mut u32,
-    psx: *mut u32,
-    ppy: *mut u32,
-    endline: u32,
-) {
-    unsafe {
-        let mut sx = 0;
-
-        let mut found = true;
-
-        let mut oldendx = *ppx + *psx;
-        let mut oldendy = *ppy - 1;
-        while oldendx > (*gd).sx - 1 {
-            oldendx -= (*gd).sx;
-            oldendy += 1;
-        }
-        let mut endx = oldendx;
-        let mut endy = oldendy;
-        let mut px = *ppx;
-        let mut py = *ppy;
-        while found
-            && px == 0
-            && py - 1 > endline
-            && (*gd).get_line(py - 2)
-                .flags
-                .intersects(GridLineFlag::WRAPPED)
-            && endx == oldendx
-            && endy == oldendy
-        {
-            py -= 1;
-            found = window_copy_search_rl_regex(
-                gd,
-                &raw mut px,
-                &raw mut sx,
-                py - 1,
-                0,
-                (*gd).sx,
-                preg,
-            );
-            if found {
-                endx = px + sx;
-                endy = py - 1;
-                while endx > (*gd).sx - 1 {
-                    endx -= (*gd).sx;
-                    endy += 1;
-                }
-                if endx == oldendx && endy == oldendy {
-                    *ppx = px;
-                    *ppy = py;
-                }
-            }
-        }
-    }
-}
-
-// Search for text stored in sgd starting from position fx,fy up to endline. If
-// found, jump to it. If cis then ignore case. The direction is 0 for searching
-// up, down otherwise. If wrap then go to begin/end of Grid and try again if
-// not found.
-pub unsafe fn window_copy_search_jump(
-    wme: *mut window_mode_entry,
-    gd: *mut Grid,
-    sgd: *mut Grid,
-    mut fx: u32,
-    fy: u32,
-    endline: u32,
-    cis: i32,
-    wrap: i32,
-    direction: i32,
-    regex: i32,
-) -> bool {
-    unsafe {
-        let mut px = 0;
-        let mut sx = 0;
-        let mut ssize: u32 = 1;
-        let mut found = false;
-        let mut cflags = libc::REG_EXTENDED;
-        let mut reg: Option<Regex> = None;
-
-        if regex != 0 {
-            let mut sbuf: *mut u8 = xmalloc(ssize as usize).as_ptr().cast();
-            *sbuf = b'\0';
-            sbuf = window_copy_stringify(sgd, 0, 0, (*sgd).sx, sbuf, &raw mut ssize);
-            if cis != 0 {
-                cflags |= REG_ICASE;
-            }
-            reg = Regex::new(CStr::from_ptr(sbuf.cast()), cflags);
-                if reg.is_none() {
-                free_(sbuf);
-                return false;
-            }
-            free_(sbuf);
-        }
-
-        let mut i = 0;
-        if direction != 0 {
-            for i_ in fy..=endline {
-                i = i_;
-
-                if regex != 0 {
-                    found = window_copy_search_lr_regex(
-                        gd,
-                        &raw mut px,
-                        &raw mut sx,
-                        i,
-                        fx,
-                        (*gd).sx,
-                        reg.as_ref().expect("compiled above"),
-                    );
-                } else {
-                    found = window_copy_search_lr(gd, sgd, &raw mut px, i, fx, (*gd).sx, cis);
-                }
-                if found {
-                    break;
-                }
-                fx = 0;
-            }
-        } else {
-            i = fy + 1;
-            while endline < i {
-                if regex != 0 {
-                    found = window_copy_search_rl_regex(
-                        gd,
-                        &raw mut px,
-                        &raw mut sx,
-                        i - 1,
-                        0,
-                        fx + 1,
-                        reg.as_ref().expect("compiled above"),
-                    );
-                    if found {
-                        window_copy_search_back_overlap(
-                            gd,
-                            reg.as_ref().expect("compiled above"),
-                            &raw mut px,
-                            &raw mut sx,
-                            &raw mut i,
-                            endline,
-                        );
-                    }
-                } else {
-                    found = window_copy_search_rl(gd, sgd, &raw mut px, i - 1, 0, fx + 1, cis);
-                }
-                if found {
-                    i -= 1;
-                    break;
-                }
-                fx = (*gd).sx - 1;
-                i -= 1;
-            }
-        }
-
-        if found {
-            window_copy_scroll_to(wme, px, i, true);
-            return true;
-        }
-        if wrap != 0 {
-            return window_copy_search_jump(
-                wme,
-                gd,
-                sgd,
-                if direction != 0 { 0 } else { (*gd).sx - 1 },
-                if direction != 0 {
-                    0
-                } else {
-                    (*gd).hsize + (*gd).sy - 1
-                },
-                fy,
-                cis,
-                0,
-                direction,
-                regex,
-            );
-        }
-        false
-    }
-}
-
-pub unsafe fn window_copy_move_after_search_mark(
-    data: *mut window_copy_mode_data,
-    fx: *mut u32,
-    fy: *mut u32,
-    wrapflag: i32,
-) {
-    unsafe {
-        let s: *mut screen = &raw mut *(*data).mode.backing;
-
-        if let Ok(start) = window_copy_search_mark_at(data, *fx, *fy)
-            && window_copy_mark((*data).mode.searchmark.as_deref(), start as usize) != 0
-        {
-            while let Ok(at) = window_copy_search_mark_at(data, *fx, *fy) {
-                if window_copy_mark((*data).mode.searchmark.as_deref(), at as usize) != window_copy_mark((*data).mode.searchmark.as_deref(), start as usize) {
-                    break;
-                }
-                // Stop if not wrapping and at the end of the Grid.
-                if wrapflag == 0
-                    && *fx == screen_size_x(s) - 1
-                    && *fy == screen_hsize(s) + screen_size_y(s) - 1
-                {
-                    break;
-                }
-
-                window_copy_move_right(s, fx, fy, wrapflag);
-            }
-        }
-    }
-}
-
-/// Search in for text searchstr.
+/// The text of a search command (`window_copy_expand_search_string`):
+/// its argument, expanded as a format for the pane when send-keys had
+/// -F. None for no argument, an empty one or an empty expansion.
 ///
-/// If direction is 0 then search up, otherwise down.
-pub unsafe fn window_copy_search(
+/// # Safety
+/// `wme` must be a valid copy mode entry and `args` the arguments of
+/// send-keys.
+unsafe fn window_copy_expand_search_string(
     wme: *mut window_mode_entry,
-    direction: i32,
-    mut regex: i32,
-) -> bool {
+    args: *mut args,
+    arg: Option<&[u8]>,
+) -> Option<Vec<u8>> {
     unsafe {
-        let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let s: *mut screen = &raw mut *(*data).mode.backing;
-        let mut ss = MaybeUninit::<screen>::uninit();
-        let mut ctx = screen_write_ctx::new();
-        let gd: *mut Grid = &raw mut *(*s).grid;
-        // Build a CString of the search string for the C interop calls below
-        // (strcspn, strlen via screen_write_strlen, etc).
-        let str_owned: String = (*data).mode.searchstr.clone().unwrap_or_default();
-        let str_cstring = std::ffi::CString::new(str_owned.as_bytes()).unwrap_or_default();
-        let str: *mut u8 = str_cstring.as_ptr() as *mut u8;
-        let visible_only: i32;
-
-        if regex != 0 && *str.add(libc::strcspn(str, c!("^$*+()?[].\\"))) == b'\0' {
-            regex = 0;
+        let arg = arg.filter(|a| !a.is_empty())?;
+        if !args_has(args, 'F') {
+            return Some(arg.to_vec());
         }
-
-        (*data).mode.searchdirection = direction;
-
-        if (*data).mode.timeout {
-            return false;
-        }
-
-        if (*data).mode.searchall || (*wp).searchstr.is_none() || (*wp).searchregex != regex {
-            visible_only = 0;
-            (*data).mode.searchall = false;
-        } else {
-            visible_only = ((*wp).searchstr.as_deref() == Some(str_owned.as_str())) as i32;
-        }
-        if visible_only == 0 && (*data).mode.searchmark.is_some() {
-            window_copy_clear_marks(wme);
-        }
-        (*wp).searchstr = Some(str_owned);
-        (*wp).searchregex = regex;
-
-        let mut fx = (*data).mode.cx;
-        let mut fy = (*data).mode.backing.grid.hsize - (*data).mode.oy + (*data).mode.cy;
-
-        ss.write(screen::new(screen_write_strlen!("{}", _s(str)) as u32, 1, 0));
-        let mut ss = ss.assume_init();
-        screen_write_start(&raw mut ctx, &raw mut ss);
-        screen_write_nputs!(
-            &raw mut ctx,
-            -1,
-            &raw const GRID_DEFAULT_CELL,
-            "{}",
-            _s(str),
+        let template = std::ffi::CString::new(arg).expect("an argument has no NUL");
+        let expanded = format_single_bytes(
+            null_mut(),
+            template.as_ptr().cast(),
+            null_mut(),
+            null_mut(),
+            None,
+            pane_ptr_from_id((*wme).wp),
         );
-        screen_write_stop(&raw mut ctx);
-
-        let wrapflag = options_get_number_((*window_pane_window(wp)).options, "wrap-search") as i32;
-        let cis = window_copy_is_lowercase(str) as i32;
-
-        let keys =
-            modekey::try_from(options_get_number_((*window_pane_window(wp)).options, "mode-keys") as i32);
-
-        let endline = if direction != 0 {
-            // Behave according to mode-keys. If it is emacs, search forward
-            // leaves the cursor after the match. If it is vi, the cursor
-            // remains at the beginning of the match, regardless of
-            // direction, which means that we need to start the next search
-            // after the term the cursor is currently on when searching
-            // forward.
-            if keys == Ok(modekey::MODEKEY_VI) {
-                if (*data).mode.searchmark.is_some() {
-                    window_copy_move_after_search_mark(data, &raw mut fx, &raw mut fy, wrapflag);
-                } else {
-                    // When there are no search marks, start the
-                    // search after the current cursor position.
-                    window_copy_move_right(s, &raw mut fx, &raw mut fy, wrapflag);
-                }
-            }
-            (*gd).hsize + (*gd).sy - 1
-        } else {
-            window_copy_move_left(s, &raw mut fx, &raw mut fy, wrapflag);
-            0
-        };
-
-        let found = window_copy_search_jump(
-            wme, gd, &raw mut *ss.grid, fx, fy, endline, cis, wrapflag, direction, regex,
-        );
-        if found {
-            window_copy_search_marks(&raw mut (*data).mode, &raw mut ss, regex, visible_only);
-            fx = (*data).mode.cx;
-            fy = (*data).mode.backing.grid.hsize - (*data).mode.oy + (*data).mode.cy;
-
-            // When searching forward, if the cursor is not at the beginning
-            // of the mark, search again.
-            if direction != 0
-                && let Ok(at) = window_copy_search_mark_at(data, fx, fy)
-                && at > 0
-                && (*data).mode.searchmark.is_some()
-                && window_copy_mark((*data).mode.searchmark.as_deref(), at as usize) == window_copy_mark((*data).mode.searchmark.as_deref(), at as usize - 1)
-            {
-                window_copy_move_after_search_mark(data, &raw mut fx, &raw mut fy, wrapflag);
-                window_copy_search_jump(
-                    wme, gd, &raw mut *ss.grid, fx, fy, endline, cis, wrapflag, direction, regex,
-                );
-                fx = (*data).mode.cx;
-                fy = (*data).mode.backing.grid.hsize - (*data).mode.oy + (*data).mode.cy;
-            }
-
-            if direction != 0 {
-                // When in Emacs mode, position the cursor just after the mark.
-                if keys == Ok(modekey::MODEKEY_EMACS) {
-                    window_copy_move_after_search_mark(data, &raw mut fx, &raw mut fy, wrapflag);
-                    (*data).mode.cx = fx;
-                    // C's unsigned arithmetic: fy is below the history size
-                    // while the view is scrolled back.
-                    (*data).mode.cy = (fy + (*data).mode.oy).wrapping_sub((*data).mode.backing.grid.hsize);
-                }
-            } else {
-                // When searching backward, position the cursor at the
-                // beginning of the mark.
-                if let Ok(start) = window_copy_search_mark_at(data, fx, fy) {
-                    while let Ok(at) = window_copy_search_mark_at(data, fx, fy)
-                        && (*data).mode.searchmark.is_some()
-                        && window_copy_mark((*data).mode.searchmark.as_deref(), at as usize)
-                            == window_copy_mark((*data).mode.searchmark.as_deref(), start as usize)
-                    {
-                        (*data).mode.cx = fx;
-                        // C's unsigned arithmetic: fy is below the history size
-                    // while the view is scrolled back.
-                    (*data).mode.cy = (fy + (*data).mode.oy).wrapping_sub((*data).mode.backing.grid.hsize);
-                        if at == 0 {
-                            break;
-                        }
-
-                        window_copy_move_left(s, &raw mut fx, &raw mut fy, 0);
-                    }
-                }
-            }
-        }
-        window_copy_redraw_screen(wme);
-
-        found
+        let text = CStr::from_ptr(expanded.cast()).to_bytes().to_vec();
+        free_(expanded);
+        (!text.is_empty()).then_some(text)
     }
 }
 
-/// The absolute lines the search marks cover: from the start of the
-/// wrapped line the top row is part of to the line after the bottom row.
-///
-/// # Safety
-/// `mode`, `start` and `end` must be valid.
-pub unsafe fn window_copy_visible_lines(
-    mode: *mut CopyMode,
-    start: *mut u32,
-    end: *mut u32,
-) {
-    unsafe {
-        let gd: *mut Grid = &raw mut *(*mode).backing.grid;
-
-        *start = (*gd).hsize - (*mode).oy;
-
-        while *start > 0 {
-            let wrapped = (*gd)
-                .peek_line((*start) - 1)
-                .is_some_and(|gl| gl.flags.intersects(GridLineFlag::WRAPPED));
-            if !wrapped {
-                break;
-            }
-            (*start) -= 1;
-        }
-        *end = (*gd).hsize - (*mode).oy + (*gd).sy;
-    }
-}
-
-/// The index in the search marks of the cell at `px` on the absolute line
-/// `py`, an error for a line that is not shown.
-pub unsafe fn window_copy_search_mark_at(
-    data: *mut window_copy_mode_data,
-    px: u32,
-    py: u32,
-) -> Result<u32, ()> {
-    unsafe { (*data).mode.search_mark_at(px, py).ok_or(()) }
-}
-
-/// `width` cut so that a mark of that width from `b` stays on the
-/// screen of `sx` by `sy` cells (`window_copy_clip_width`).
-fn window_copy_clip_width(width: u32, b: u32, sx: u32, sy: u32) -> u32 {
-    if b + width > sx * sy {
-        (sx * sy).saturating_sub(b)
-    } else {
-        width
-    }
-}
-
-/// Marks a match of `width` cells at `px`, `py` and returns how many
-/// columns it takes (`window_copy_search_mark_match`). A plain search
-/// counts cells of the text searched for, so every tab in the match
-/// adds its other columns.
-///
-/// # Safety
-/// `mode` must be a valid copy mode with search marks for its screen.
-unsafe fn window_copy_search_mark_match(
-    mode: *mut CopyMode,
-    px: u32,
-    py: u32,
-    width: u32,
-    regex: i32,
-) -> u32 {
-    unsafe {
-        let gd: *mut Grid = &raw mut *(*mode).backing.grid;
-        let (sx, sy) = ((*gd).sx, (*gd).sy);
-        let mut w = width;
-
-        if let Some(b) = (*mode).search_mark_at(px, py) {
-            w = window_copy_clip_width(width, b, sx, sy);
-            let mut i = b;
-            while i < b + w {
-                if regex == 0 {
-                    let gc = (*gd).get_cell(px + (i - b), py);
-                    if gc.flags.intersects(GridFlag::TAB) {
-                        w += u32::from(gc.data.width).saturating_sub(1);
-                    }
-                    w = window_copy_clip_width(w, b, sx, sy);
-                }
-                if let Some(marks) = &mut (*mode).searchmark
-                    && marks[i as usize] == 0
-                {
-                    marks[i as usize] = (*mode).searchgen;
-                }
-                i += 1;
-            }
-            if (*mode).searchgen == u8::MAX {
-                (*mode).searchgen = 1;
-            } else {
-                (*mode).searchgen += 1;
-            }
-        }
-        w
-    }
-}
-
-/// Makes the search marks of `mode` for its search string, or for the
-/// text on `ssp` if that is not null (`window_copy_search_marks`). With
-/// `visible_only` only the lines shown are searched, otherwise all of
-/// them and the matches are counted. Returns false for a regular
-/// expression that does not compile.
-///
-/// The mode is reached only through `mode`. Nothing else of the server is
-/// read but the clock: the text is laid out on a screen of the
-/// function's own.
-///
-/// # Safety
-/// `mode` must be valid and nothing else may use the mode during the
-/// call. `ssp` must be null or a valid screen.
-pub unsafe fn window_copy_search_marks(
-    mode: *mut CopyMode,
-    mut ssp: *mut screen,
-    regex: i32,
-    visible_only: i32,
-) -> bool {
-    unsafe {
-        let s: *mut screen = &raw mut *(*mode).backing;
-        let mut ss = MaybeUninit::<screen>::uninit();
-        let mut ctx = screen_write_ctx::new();
-        let gd: *mut Grid = &raw mut *(*s).grid;
-        let mut found: bool;
-        let mut stopped: i32 = 0;
-
-        let mut cflags = libc::REG_EXTENDED;
-        let mut px: u32;
-        let mut nfound: u32 = 0;
-        let mut width: u32;
-
-        let mut ssize: u32 = 1;
-        let mut start: u32 = 0;
-        let mut end: u32 = 0;
-
-        let mut reg: Option<Regex> = None;
-        let mut stop: u64 = 0;
-        'out: {
-            let search_owned = (*mode).searchstr.clone().unwrap_or_default();
-            let search_c = std::ffi::CString::new(search_owned.as_bytes()).unwrap_or_default();
-            if ssp.is_null() {
-                width = screen_write_strlen!("{}", search_owned) as u32;
-                ss.write(screen::new(width, 1, 0));
-                screen_write_start(&raw mut ctx, ss.as_mut_ptr());
-                screen_write_nputs!(
-                    &raw mut ctx,
-                    -1,
-                    &raw const GRID_DEFAULT_CELL,
-                    "{}",
-                    search_owned,
-                );
-                screen_write_stop(&raw mut ctx);
-                ssp = ss.as_mut_ptr();
-            } else {
-                width = screen_size_x(ssp);
-            }
-
-            let cis = window_copy_is_lowercase(search_c.as_ptr().cast()) as i32;
-
-            if regex != 0 {
-                let mut sbuf = xmalloc(ssize as usize).as_ptr().cast();
-                *sbuf = b'\0';
-                sbuf = window_copy_stringify(
-                    &raw mut *(*ssp).grid,
-                    0,
-                    0,
-                    (*ssp).grid.sx,
-                    sbuf,
-                    &raw mut ssize,
-                );
-                if cis != 0 {
-                    cflags |= REG_ICASE;
-                }
-                reg = Regex::new(CStr::from_ptr(sbuf.cast()), cflags);
-                if reg.is_none() {
-                    free_(sbuf);
-                    return false;
-                }
-                free_(sbuf);
-            }
-            let tstart = get_timer();
-
-            if visible_only != 0 {
-                window_copy_visible_lines(mode, &raw mut start, &raw mut end);
-            } else {
-                start = 0;
-                end = (*gd).hsize + (*gd).sy;
-                stop = get_timer() + WINDOW_COPY_SEARCH_ALL_TIMEOUT;
-            }
-
-            'again: loop {
-                (*mode).searchmark = Some(vec![0; (*gd).sx as usize * (*gd).sy as usize]);
-                (*mode).searchgen = 1;
-
-                for py in start..end {
-                    px = 0;
-                    loop {
-                        if regex != 0 {
-                            found = window_copy_search_lr_regex(
-                                gd,
-                                &raw mut px,
-                                &raw mut width,
-                                py,
-                                px,
-                                (*gd).sx,
-                                reg.as_ref().expect("compiled above"),
-                            );
-                            if !found {
-                                break;
-                            }
-                            // A match that ends in a tab takes in the
-                            // tab's columns (3.8 asks for a cell wider
-                            // than two).
-                            let last = (*gd).get_cell((px + width).wrapping_sub(1), py);
-                            if last.data.width > 2 {
-                                width += u32::from(last.data.width) - 1;
-                            }
-                        } else {
-                            found = window_copy_search_lr(
-                                gd,
-                                &raw mut *(*ssp).grid,
-                                &raw mut px,
-                                py,
-                                px,
-                                (*gd).sx,
-                                cis,
-                            );
-                            if !found {
-                                break;
-                            }
-                        }
-                        nfound += 1;
-                        px += window_copy_search_mark_match(mode, px, py, width, regex);
-                    }
-
-                    let t = get_timer();
-                    if t - tstart > WINDOW_COPY_SEARCH_TIMEOUT {
-                        (*mode).timeout = true;
-                        break;
-                    }
-                    if stop != 0 && t > stop {
-                        stopped = 1;
-                        break;
-                    }
-                }
-                if (*mode).timeout {
-                    (*mode).searchmark = None;
-                    break 'out;
-                }
-
-                if stopped != 0 && stop != 0 {
-                    // Try again but just the visible context.
-                    window_copy_visible_lines(mode, &raw mut start, &raw mut end);
-                    stop = 0;
-                    continue 'again;
-                }
-
-                if visible_only == 0 {
-                    if stopped != 0 {
-                        if nfound > 1000 {
-                            (*mode).searchcount = 1000;
-                        } else if nfound > 100 {
-                            (*mode).searchcount = 100;
-                        } else if nfound > 10 {
-                            (*mode).searchcount = 10;
-                        } else {
-                            (*mode).searchcount = -1;
-                        }
-                        (*mode).searchmore = true;
-                    } else {
-                        (*mode).searchcount = nfound as i32;
-                        (*mode).searchmore = false;
-                    }
-                }
-
-                break;
-            }
-        } // out:
-        if ssp == ss.as_mut_ptr() {
-            std::ptr::drop_in_place(ss.as_mut_ptr());
-        }
-        true
-    }
-}
-
-pub unsafe fn window_copy_clear_marks(wme: *mut window_mode_entry) {
-    unsafe {
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-
-        (*data).mode.searchmark = None;
-    }
-}
-
-pub unsafe fn window_copy_search_up(wme: *mut window_mode_entry, regex: i32) -> bool {
-    unsafe { window_copy_search(wme, 0, regex) }
-}
-
-pub unsafe fn window_copy_search_down(wme: *mut window_mode_entry, regex: i32) -> bool {
-    unsafe { window_copy_search(wme, 1, regex) }
-}
-
-/// The first and last index of the match that the mark at `at` belongs to.
-pub unsafe fn window_copy_match_start_end(
-    data: *mut window_copy_mode_data,
-    at: u32,
-    start: *mut u32,
-    end: *mut u32,
-) {
-    unsafe {
-        (*start, *end) = (*data).mode.match_start_end(at);
-    }
-}
-
-pub unsafe fn window_copy_match_at_cursor(data: *mut window_copy_mode_data) -> Option<String> {
-    unsafe {
-        let gd: *mut Grid = &raw mut *(*data).mode.backing.grid;
-        let mut start: u32 = 0;
-        let mut end: u32 = 0;
-        let sx = (*data).mode.backing.grid.sx;
-
-        (*data).mode.searchmark.as_ref()?;
-
-        let cy = (*data).mode.backing.grid.hsize - (*data).mode.oy + (*data).mode.cy;
-
-        let Ok(mut at) = window_copy_search_mark_at(data, (*data).mode.cx, cy) else {
-            return None;
-        };
-
-        if window_copy_mark((*data).mode.searchmark.as_deref(), at as usize) == 0
-            && (at == 0
-                || ({
-                    at -= 1;
-                    window_copy_mark((*data).mode.searchmark.as_deref(), at as usize) == 0
-                }))
-        {
-            return None;
-        } /* Allow one position after the match. */
-        window_copy_match_start_end(data, at, &raw mut start, &raw mut end);
-
-        let mut buf: Vec<u8> = Vec::new();
-        // Cells will not be set in the marked array unless they are valid text
-        // and wrapping will be taken care of, so we can just copy.
-        for at in start..=end {
-            let py = at / sx;
-            let px = at - (py * sx);
-
-            let gc = (*gd).get_cell(px, (*gd).hsize + py - (*data).mode.oy);
-            if gc.flags.intersects(GridFlag::TAB) {
-                // A tab, not the spaces it is drawn as.
-                buf.push(b'\t');
-            } else if !gc.flags.intersects(GridFlag::PADDING) {
-                buf.extend(gc.data.initialized_slice());
-            }
-        }
-        Some(String::from_utf8(buf).unwrap())
-    }
-}
 
 /// What the core asks the server, for the mode of one pane.
 struct CopyServerHost {
@@ -2953,17 +1338,26 @@ impl CopyHost for CopyServerHost {
         }
     }
 
-    fn search_marks(&self, mode: &mut CopyMode) {
-        let regex = mode.searchregex as i32;
-        // SAFETY: the pointer comes from the only reference to the mode
-        // and is used for this call alone, so it is valid and nothing
-        // else uses the mode meanwhile. window_copy_search_marks reaches
-        // the mode through that pointer and by no other path: it takes
-        // no mode entry and no pane. With a null screen it writes the
-        // mode's search string to a screen of its own, and beyond that
-        // it reads the clock.
+    fn timer(&self) -> u64 {
+        get_timer()
+    }
+
+    fn saved_search(&self) -> SavedSearch {
+        // SAFETY: the pane is registered while its mode runs. Its search
+        // fields are not part of the mode the core holds.
         unsafe {
-            window_copy_search_marks(mode, null_mut(), regex, 1);
+            SavedSearch {
+                text: (*self.wp).searchstr.clone(),
+                regex: (*self.wp).searchregex,
+            }
+        }
+    }
+
+    fn save_search(&self, search: SavedSearch) {
+        // SAFETY: as for saved_search.
+        unsafe {
+            (*self.wp).searchstr = search.text;
+            (*self.wp).searchregex = search.regex;
         }
     }
 }
@@ -3009,6 +1403,7 @@ unsafe fn window_copy_look(wme: *mut window_mode_entry) -> CopyLook {
                 oo,
                 "copy-mode-line-numbers",
             )),
+            wrap_search: options_get_number_(oo, "wrap-search") != 0,
         };
         format_free(ft);
         look
@@ -3191,7 +1586,7 @@ pub unsafe fn window_copy_get_selection(wme: *mut window_mode_entry, len: *mut u
         let restsx;
 
         if (*data).mode.screen.sel.is_none() && (*data).mode.lineflag == line_sel::LINE_SEL_NONE {
-            buf = window_copy_match_at_cursor(data)
+            buf = (*data).mode.match_at_cursor()
                 .map(|s| String::leak(s).as_mut_ptr())
                 .unwrap_or_default();
             if !buf.is_null() {

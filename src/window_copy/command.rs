@@ -4,9 +4,9 @@
 //! a read-only client may run it, how many arguments it takes, when it
 //! clears the search marks and what runs it. A `CoreCommand` is one the
 //! safe core runs by itself with `CopyMode::run_command` (motions,
-//! scrolls, the selection's shape, the mark). An `AdapterCommand` needs
-//! what is not converted yet (paste buffers, pipes, the search, the
-//! pane), and the adapter runs it.
+//! scrolls, the selection's shape, the mark, the search). An
+//! `AdapterCommand` needs what is not converted yet (paste buffers,
+//! pipes, the pane), and the adapter runs it.
 
 #![forbid(unsafe_code)]
 
@@ -152,6 +152,22 @@ pub(crate) enum CoreCommand {
     ScrollTop,
     /// `scroll-up`
     ScrollUp,
+    /// `search-again`
+    SearchAgain,
+    /// `search-backward`
+    SearchBackward,
+    /// `search-backward-text`
+    SearchBackwardText,
+    /// `search-backward-incremental`
+    SearchBackwardIncremental,
+    /// `search-forward`
+    SearchForward,
+    /// `search-forward-text`
+    SearchForwardText,
+    /// `search-forward-incremental`
+    SearchForwardIncremental,
+    /// `search-reverse`
+    SearchReverse,
     /// `select-line`
     SelectLine,
     /// `select-word`
@@ -213,22 +229,6 @@ pub(crate) enum AdapterCommand {
     PipeAndCancel,
     /// `refresh-from-pane`
     RefreshFromPane,
-    /// `search-again`
-    SearchAgain,
-    /// `search-backward`
-    SearchBackward,
-    /// `search-backward-text`
-    SearchBackwardText,
-    /// `search-backward-incremental`
-    SearchBackwardIncremental,
-    /// `search-forward`
-    SearchForward,
-    /// `search-forward-text`
-    SearchForwardText,
-    /// `search-forward-incremental`
-    SearchForwardIncremental,
-    /// `search-reverse`
-    SearchReverse,
 }
 
 /// Who runs a command.
@@ -336,14 +336,14 @@ pub(crate) static TABLE: [Entry; 88] = [
     entry("scroll-middle", true, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::ScrollMiddle)),
     entry("scroll-top", true, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::ScrollTop)),
     entry("scroll-up", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::ScrollUp)),
-    entry("search-again", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Adapter(AdapterCommand::SearchAgain)),
-    entry("search-backward", false, args_parse::new("", 0, 1, None), Clear::Always, Command::Adapter(AdapterCommand::SearchBackward)),
-    entry("search-backward-text", false, args_parse::new("", 0, 1, None), Clear::Always, Command::Adapter(AdapterCommand::SearchBackwardText)),
-    entry("search-backward-incremental", false, args_parse::new("", 1, 1, None), Clear::Always, Command::Adapter(AdapterCommand::SearchBackwardIncremental)),
-    entry("search-forward", false, args_parse::new("", 0, 1, None), Clear::Always, Command::Adapter(AdapterCommand::SearchForward)),
-    entry("search-forward-text", false, args_parse::new("", 0, 1, None), Clear::Always, Command::Adapter(AdapterCommand::SearchForwardText)),
-    entry("search-forward-incremental", false, args_parse::new("", 1, 1, None), Clear::Always, Command::Adapter(AdapterCommand::SearchForwardIncremental)),
-    entry("search-reverse", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Adapter(AdapterCommand::SearchReverse)),
+    entry("search-again", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::SearchAgain)),
+    entry("search-backward", false, args_parse::new("", 0, 1, None), Clear::Always, Command::Core(CoreCommand::SearchBackward)),
+    entry("search-backward-text", false, args_parse::new("", 0, 1, None), Clear::Always, Command::Core(CoreCommand::SearchBackwardText)),
+    entry("search-backward-incremental", false, args_parse::new("", 1, 1, None), Clear::Always, Command::Core(CoreCommand::SearchBackwardIncremental)),
+    entry("search-forward", false, args_parse::new("", 0, 1, None), Clear::Always, Command::Core(CoreCommand::SearchForward)),
+    entry("search-forward-text", false, args_parse::new("", 0, 1, None), Clear::Always, Command::Core(CoreCommand::SearchForwardText)),
+    entry("search-forward-incremental", false, args_parse::new("", 1, 1, None), Clear::Always, Command::Core(CoreCommand::SearchForwardIncremental)),
+    entry("search-reverse", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::SearchReverse)),
     entry("select-line", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::SelectLine)),
     entry("select-word", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::SelectWord)),
     entry("set-mark", true, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::SetMark)),
@@ -404,6 +404,9 @@ pub(crate) struct CommandInput<'a> {
     pub(crate) separators: &'a CStr,
     /// The client is dragging the mouse.
     pub(crate) dragging: bool,
+    /// The search commands' text: their argument, expanded as a format
+    /// with send-keys -F. None without one or when it is empty.
+    pub(crate) search: Option<&'a [u8]>,
 }
 
 impl CopyMode {
@@ -615,6 +618,22 @@ impl CopyMode {
                 }
                 repeat(self, sink, &|m, s| m.cursor_up(s, look, host, true));
             }
+            C::SearchAgain => return self.search_again(sink, look, host, np, false),
+            C::SearchReverse => return self.search_again(sink, look, host, np, true),
+            C::SearchBackward => return self.search_command(sink, look, host, input, true, true),
+            C::SearchBackwardText => {
+                return self.search_command(sink, look, host, input, true, false);
+            }
+            C::SearchForward => return self.search_command(sink, look, host, input, false, true),
+            C::SearchForwardText => {
+                return self.search_command(sink, look, host, input, false, false);
+            }
+            C::SearchBackwardIncremental => {
+                return self.search_incremental(sink, look, host, input, false);
+            }
+            C::SearchForwardIncremental => {
+                return self.search_incremental(sink, look, host, input, true);
+            }
             C::SelectLine => {
                 self.select_line(sink, look, host, np);
                 return Action::Redraw;
@@ -670,7 +689,7 @@ mod tests {
         prefix: u32,
         arg: Option<&[u8]>,
     ) -> Action {
-        let input = CommandInput { prefix, arg, start_output: false, separators: c" ,", dragging: false };
+        let input = CommandInput { prefix, arg, start_output: false, separators: c" ,", dragging: false, search: None };
         m.run_command(&mut Recorder::default(), &look(keys), &TestHost::default(), cmd, &input)
     }
 
@@ -698,8 +717,9 @@ mod tests {
     fn the_core_runs_what_needs_nothing_from_the_server() {
         let core = |name: &str| matches!(find(name.as_bytes()).unwrap().command, Command::Core(_));
         assert!(core("cursor-down") && core("select-word") && core("jump-forward"));
-        assert!(!core("copy-selection") && !core("search-forward") && !core("begin-selection"));
-        assert_eq!(TABLE.iter().filter(|e| matches!(e.command, Command::Core(_))).count(), 59);
+        assert!(core("search-forward") && core("search-again"));
+        assert!(!core("copy-selection") && !core("begin-selection"));
+        assert_eq!(TABLE.iter().filter(|e| matches!(e.command, Command::Core(_))).count(), 67);
     }
 
     #[test]
@@ -820,6 +840,7 @@ mod tests {
             start_output: false,
             separators: c"",
             dragging: true,
+            search: None,
         };
         let action = m.run_command(
             &mut Recorder::default(),

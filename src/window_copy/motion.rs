@@ -82,7 +82,7 @@ impl CopyMode {
             }
         }
 
-        self.search_marks_again(host);
+        self.search_marks_again(sink, host);
         self.update_selection(sink, look, host, true, false);
         self.redraw_screen(sink, look, host);
     }
@@ -142,7 +142,7 @@ impl CopyMode {
         if scroll_exit && self.oy == 0 {
             return true;
         }
-        self.search_marks_again(host);
+        self.search_marks_again(sink, host);
         self.update_selection(sink, look, host, true, false);
         self.redraw_screen(sink, look, host);
 
@@ -234,7 +234,7 @@ impl CopyMode {
         }
 
         if !no_redraw {
-            self.search_marks_again(host);
+            self.search_marks_again(sink, host);
         }
         self.update_selection(sink, look, host, true, false);
         if !no_redraw {
@@ -1345,7 +1345,7 @@ impl CopyMode {
         self.cx = self.cursor_limit(hsize + self.cy, false, look.keys);
         self.oy = 0;
 
-        self.search_marks_again(host);
+        self.search_marks_again(sink, host);
         self.update_selection(sink, look, host, true, false);
     }
 
@@ -1367,7 +1367,7 @@ impl CopyMode {
         self.cx = 0;
         self.oy = self.backing.grid.hsize;
 
-        self.search_marks_again(host);
+        self.search_marks_again(sink, host);
         self.update_selection(sink, look, host, true, false);
     }
 
@@ -1465,7 +1465,7 @@ mod tests {
     use std::cell::RefCell;
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
-    use super::super::state::testing::{TestHost, look, rows};
+    use super::super::state::testing::{TestHost, look, marks_made, rows, unmade_marks};
     use super::*;
     use crate::screen;
     use crate::screen_writer::testing::{Recorder, cell};
@@ -2115,26 +2115,22 @@ mod tests {
     #[test]
     fn views_that_move_ask_for_the_search_marks() {
         let mut t = Tm::new(10, 6, NUMBERS, VI);
-        t.m.searchmark = Some(vec![0; 60]);
         t.m.searchcount = -1;
-        go!(t, pageup, false);
-        assert_eq!(t.host.marks_asked.get(), 1);
-        assert!(!go!(t, pagedown, false, false));
-        assert_eq!(t.host.marks_asked.get(), 2);
+        let made = |t: &mut Tm, step: &dyn Fn(&mut Tm)| {
+            unmade_marks(&mut t.m);
+            step(t);
+            marks_made(&t.m)
+        };
+        assert!(made(&mut t, &|t| go!(t, pageup, false)));
+        assert!(made(&mut t, &|t| assert!(!go!(t, pagedown, false, false))));
         // A page down that ends the mode does not ask.
-        assert!(go!(t, pagedown, false, true));
-        assert_eq!(t.host.marks_asked.get(), 2);
-        go!(t, history_top);
-        assert_eq!(t.host.marks_asked.get(), 3);
-        go!(t, history_bottom);
-        assert_eq!(t.host.marks_asked.get(), 4);
-        go!(t, scroll_to, 0, 2, false);
-        assert_eq!(t.host.marks_asked.get(), 5);
-        go!(t, scroll_to, 0, 9, true);
-        assert_eq!(t.host.marks_asked.get(), 5);
+        assert!(!made(&mut t, &|t| assert!(go!(t, pagedown, false, true))));
+        assert!(made(&mut t, &|t| go!(t, history_top)));
+        assert!(made(&mut t, &|t| go!(t, history_bottom)));
+        assert!(made(&mut t, &|t| go!(t, scroll_to, 0, 2, false)));
+        assert!(!made(&mut t, &|t| go!(t, scroll_to, 0, 9, true)));
         // A line at a time, through the scroll.
-        go!(t, cursor_up, true);
-        assert_eq!(t.host.marks_asked.get(), 6);
+        assert!(made(&mut t, &|t| go!(t, cursor_up, true)));
     }
 
     #[test]
@@ -2765,6 +2761,7 @@ mod tests {
                     start_output: false,
                     separators: seps,
                     dragging: rng.below(2) == 0,
+                    search: None,
                 };
                 let _ = t.m.run_command(&mut t.sink, &t.look, &t.host, cmd, &input);
             }
@@ -2812,13 +2809,13 @@ mod tests {
                     };
                 }
                 if rng.below(4) == 0 {
-                    // Marks as a search leaves them, which the test host
-                    // does not make again.
-                    let mut marks = vec![0u8; (sx * sy) as usize];
-                    for mark in &mut marks {
-                        *mark = (rng.below(5) == 0) as u8;
-                    }
-                    t.m.searchmark = Some(marks);
+                    // A search was made: its marks are made again as the
+                    // view moves.
+                    let (text, regex) = [("a", false), ("b c", false), ("[a-c]+", true), ("^b", true)]
+                        [rng.below(4) as usize];
+                    t.m.searchstr = Some(text.to_string());
+                    t.m.searchregex = regex;
+                    t.m.searchmark = Some(vec![0u8; (sx * sy) as usize]);
                     t.m.searchcount = -1;
                 }
                 trail.borrow_mut().push(format!("{sx}x{sy} keys {} {lines} lines", keys as i32));

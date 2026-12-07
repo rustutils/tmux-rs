@@ -4,11 +4,11 @@
 //! that is shown, the backing screen with the whole content, the cursor,
 //! the scroll offset, the selection, the mark and the fields of the last
 //! search and jump. The drawing and the scrolling are in `draw.rs`, the
-//! selection in `select.rs`, the motions in `motion.rs`. None of them
-//! sees a pane: they draw through a `WriterSink`, take option values as
-//! a `CopyLook` or as arguments and ask a `CopyHost` for the rest, which
-//! includes making the search marks again after the view moved (the
-//! search is not converted yet).
+//! selection in `select.rs`, the motions in `motion.rs`, the search in
+//! `search.rs`. None of them sees a pane: they draw through a
+//! `WriterSink`, take option values as a `CopyLook` or as arguments and
+//! ask a `CopyHost` for the rest (the position line, the time, the
+//! search the pane remembers).
 //!
 //! The adapter in `mod.rs` keeps a `CopyMode` in its data next to what is
 //! not converted. It makes a reference to it for one call and never holds
@@ -18,6 +18,7 @@
 
 use std::ffi::CString;
 
+use super::search::SavedSearch;
 use crate::{GridCell, Utf8Data, modekey, screen};
 use tmux_format::draw::Drawn;
 
@@ -108,6 +109,8 @@ pub(crate) struct CopyLook {
     pub(crate) keys: modekey,
     /// The `copy-mode-line-numbers` option.
     pub(crate) line_numbers: LineNumbers,
+    /// The `wrap-search` option: a search goes on from the other end.
+    pub(crate) wrap_search: bool,
 }
 
 /// How line numbers are shown (the `copy-mode-line-numbers` option, in
@@ -153,12 +156,16 @@ pub(crate) trait CopyHost {
         width: u32,
     ) -> Option<Drawn>;
 
-    /// Makes the search marks of `mode` again for the lines it shows now
-    /// (`window_copy_search_marks` with the mode's own search, visible
-    /// lines only). The core calls it after it moved the view, through
-    /// `CopyMode::search_marks_again`. The mode is reached only through
-    /// the reference: the core holds the only one while it runs.
-    fn search_marks(&self, mode: &mut CopyMode);
+    /// The time in milliseconds (`get_timer`), for the search's
+    /// timeouts.
+    fn timer(&self) -> u64;
+
+    /// The search the pane remembers (`wp->searchstr` and
+    /// `wp->searchregex`).
+    fn saved_search(&self) -> SavedSearch;
+
+    /// Makes `search` the one the pane remembers.
+    fn save_search(&self, search: SavedSearch);
 }
 
 /// What copy mode and view mode keep for one pane, without what is not
@@ -512,16 +519,6 @@ impl CopyMode {
         self.backing.grid.in_set(px, py, set) != 0
     }
 
-    /// Makes the search marks again after the view moved, if marks are
-    /// shown and the search has not timed out. C calls
-    /// `window_copy_search_marks` under this condition wherever it
-    /// scrolls.
-    pub(crate) fn search_marks_again<H: CopyHost>(&mut self, host: &H) {
-        if self.searchmark.is_some() && !self.timeout {
-            host.search_marks(self);
-        }
-    }
-
     /// The absolute line of the backing screen the cursor is on.
     pub(crate) fn cursor_line(&self) -> u32 {
         self.backing.grid.hsize + self.cy - self.oy
@@ -573,7 +570,7 @@ impl CopyMode {
 /// fixed time.
 #[cfg(test)]
 pub(crate) mod testing {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
 
     use super::*;
     use crate::screen_writer::testing::{Recorder, cell};
@@ -581,13 +578,17 @@ pub(crate) mod testing {
     use crate::{GRID_DEFAULT_CELL, GridFlag};
     use tmux_format::draw::Put;
 
-    /// A host whose pretty time is the number in angle brackets and
-    /// which counts how often it was asked to make the search marks
-    /// again. It leaves the marks as they are.
+    /// A host whose pretty time is the number in angle brackets, whose
+    /// clock moves on by `tick` milliseconds each time it is read, and
+    /// which keeps the pane's search.
     #[derive(Default)]
     pub(crate) struct TestHost {
-        /// How often `search_marks` was called.
-        pub(crate) marks_asked: Cell<u32>,
+        /// The time the clock shows next.
+        pub(crate) time: Cell<u64>,
+        /// How far the clock moves each time it is read.
+        pub(crate) tick: u64,
+        /// The search the pane remembers.
+        pub(crate) saved: RefCell<SavedSearch>,
     }
 
     impl CopyHost for TestHost {
@@ -636,9 +637,36 @@ pub(crate) mod testing {
             })
         }
 
-        fn search_marks(&self, _mode: &mut CopyMode) {
-            self.marks_asked.set(self.marks_asked.get() + 1);
+        fn timer(&self) -> u64 {
+            let t = self.time.get();
+            self.time.set(t + self.tick);
+            t
         }
+
+        fn saved_search(&self) -> SavedSearch {
+            self.saved.borrow().clone()
+        }
+
+        fn save_search(&self, search: SavedSearch) {
+            *self.saved.borrow_mut() = search;
+        }
+    }
+
+    /// A mark the search never writes, so marks made again can be told
+    /// from old ones.
+    const UNMADE: u8 = 0xee;
+
+    /// Gives `m` search marks that are all `UNMADE`, and a search text
+    /// if it has none.
+    pub(crate) fn unmade_marks(m: &mut CopyMode) {
+        m.searchstr.get_or_insert_with(|| "line".to_string());
+        let size = m.backing.grid.sx * m.backing.grid.sy;
+        m.searchmark = Some(vec![UNMADE; size as usize]);
+    }
+
+    /// Whether the search marks of `m` were made since `unmade_marks`.
+    pub(crate) fn marks_made(m: &CopyMode) -> bool {
+        m.searchmark.as_ref().is_some_and(|v| !v.contains(&UNMADE))
     }
 
     /// A look whose cells differ in their foreground: 1 for the
@@ -671,6 +699,7 @@ pub(crate) mod testing {
             current_line_number: with(6),
             keys,
             line_numbers: LineNumbers::Off,
+            wrap_search: true,
         }
     }
 
