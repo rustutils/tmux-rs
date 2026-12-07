@@ -1,0 +1,737 @@
+//! The commands of copy mode (`send-keys -X`).
+//!
+//! `TABLE` is window-copy.c's command table: each command's name, whether
+//! a read-only client may run it, how many arguments it takes, when it
+//! clears the search marks and what runs it. A `CoreCommand` is one the
+//! safe core runs by itself with `CopyMode::run_command` (motions,
+//! scrolls, the selection's shape, the mark). An `AdapterCommand` needs
+//! what is not converted yet (paste buffers, pipes, the search, the
+//! pane), and the adapter runs it.
+
+#![forbid(unsafe_code)]
+
+use std::ffi::CStr;
+
+use super::state::{CopyHost, CopyLook, CopyMode, selflag, window_copy};
+use crate::screen_writer::WriterSink;
+use crate::{Utf8Data, modekey};
+use tmux_utf8::Utf8State;
+
+/// What the adapter does once a command ran (C's
+/// `window_copy_cmd_action`).
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Action {
+    /// Nothing more: the command drew what it changed.
+    Nothing,
+    /// Draw the whole screen again.
+    Redraw,
+    /// Leave the mode.
+    Cancel,
+}
+
+/// When a command clears the search marks (C's
+/// `window_copy_cmd_clear`). Commands whose names start with `search-`
+/// never do.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Clear {
+    Always,
+    Never,
+    /// Only with emacs keys.
+    EmacsOnly,
+}
+
+/// A command the safe core runs.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum CoreCommand {
+    /// `back-to-indentation`
+    BackToIndentation,
+    /// `bottom-line`
+    BottomLine,
+    /// `cancel`
+    Cancel,
+    /// `clear-selection`
+    ClearSelection,
+    /// `cursor-down`
+    CursorDown,
+    /// `cursor-down-and-cancel`
+    CursorDownAndCancel,
+    /// `cursor-left`
+    CursorLeft,
+    /// `cursor-right`
+    CursorRight,
+    /// `cursor-up`
+    CursorUp,
+    /// `end-of-line`
+    EndOfLine,
+    /// `goto-line`
+    GotoLine,
+    /// `halfpage-down`
+    HalfpageDown,
+    /// `halfpage-down-and-cancel`
+    HalfpageDownAndCancel,
+    /// `halfpage-up`
+    HalfpageUp,
+    /// `history-bottom`
+    HistoryBottom,
+    /// `history-top`
+    HistoryTop,
+    /// `jump-again`
+    JumpAgain,
+    /// `jump-backward`
+    JumpBackward,
+    /// `jump-forward`
+    JumpForward,
+    /// `jump-reverse`
+    JumpReverse,
+    /// `jump-to-backward`
+    JumpToBackward,
+    /// `jump-to-forward`
+    JumpToForward,
+    /// `jump-to-mark`
+    JumpToMark,
+    /// `next-prompt`
+    NextPrompt,
+    /// `previous-prompt`
+    PreviousPrompt,
+    /// `middle-line`
+    MiddleLine,
+    /// `next-matching-bracket`
+    NextMatchingBracket,
+    /// `next-paragraph`
+    NextParagraph,
+    /// `next-space`
+    NextSpace,
+    /// `next-space-end`
+    NextSpaceEnd,
+    /// `next-word`
+    NextWord,
+    /// `next-word-end`
+    NextWordEnd,
+    /// `other-end`
+    OtherEnd,
+    /// `page-down`
+    PageDown,
+    /// `page-down-and-cancel`
+    PageDownAndCancel,
+    /// `page-up`
+    PageUp,
+    /// `previous-matching-bracket`
+    PreviousMatchingBracket,
+    /// `previous-paragraph`
+    PreviousParagraph,
+    /// `previous-space`
+    PreviousSpace,
+    /// `previous-word`
+    PreviousWord,
+    /// `rectangle-on`
+    RectangleOn,
+    /// `rectangle-off`
+    RectangleOff,
+    /// `rectangle-toggle`
+    RectangleToggle,
+    /// `scroll-bottom`
+    ScrollBottom,
+    /// `scroll-down`
+    ScrollDown,
+    /// `scroll-down-and-cancel`
+    ScrollDownAndCancel,
+    /// `scroll-middle`
+    ScrollMiddle,
+    /// `scroll-top`
+    ScrollTop,
+    /// `scroll-up`
+    ScrollUp,
+    /// `select-line`
+    SelectLine,
+    /// `select-word`
+    SelectWord,
+    /// `set-mark`
+    SetMark,
+    /// `start-of-line`
+    StartOfLine,
+    /// `stop-selection`
+    StopSelection,
+    /// `toggle-position`
+    TogglePosition,
+    /// `top-line`
+    TopLine,
+}
+
+/// A command the adapter runs.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum AdapterCommand {
+    /// `append-selection`
+    AppendSelection,
+    /// `append-selection-and-cancel`
+    AppendSelectionAndCancel,
+    /// `begin-selection`
+    BeginSelection,
+    /// `copy-end-of-line`
+    CopyEndOfLine,
+    /// `copy-end-of-line-and-cancel`
+    CopyEndOfLineAndCancel,
+    /// `copy-pipe-end-of-line`
+    CopyPipeEndOfLine,
+    /// `copy-pipe-end-of-line-and-cancel`
+    CopyPipeEndOfLineAndCancel,
+    /// `copy-line`
+    CopyLine,
+    /// `copy-line-and-cancel`
+    CopyLineAndCancel,
+    /// `copy-pipe-line`
+    CopyPipeLine,
+    /// `copy-pipe-line-and-cancel`
+    CopyPipeLineAndCancel,
+    /// `copy-pipe-no-clear`
+    CopyPipeNoClear,
+    /// `copy-pipe`
+    CopyPipe,
+    /// `copy-pipe-and-cancel`
+    CopyPipeAndCancel,
+    /// `copy-selection-no-clear`
+    CopySelectionNoClear,
+    /// `copy-selection`
+    CopySelection,
+    /// `copy-selection-and-cancel`
+    CopySelectionAndCancel,
+    /// `pipe-no-clear`
+    PipeNoClear,
+    /// `pipe`
+    Pipe,
+    /// `pipe-and-cancel`
+    PipeAndCancel,
+    /// `refresh-from-pane`
+    RefreshFromPane,
+    /// `search-again`
+    SearchAgain,
+    /// `search-backward`
+    SearchBackward,
+    /// `search-backward-text`
+    SearchBackwardText,
+    /// `search-backward-incremental`
+    SearchBackwardIncremental,
+    /// `search-forward`
+    SearchForward,
+    /// `search-forward-text`
+    SearchForwardText,
+    /// `search-forward-incremental`
+    SearchForwardIncremental,
+    /// `search-reverse`
+    SearchReverse,
+}
+
+/// Who runs a command.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Command {
+    Core(CoreCommand),
+    Adapter(AdapterCommand),
+}
+
+/// One command of the table (C's `window_copy_cmd_table_entry`).
+#[derive(Debug)]
+pub(crate) struct Entry {
+    pub(crate) name: &'static str,
+    /// A read-only client may run it: it moves, scrolls or leaves, and
+    /// copies nothing (3.8's `WINDOW_COPY_CMD_FLAG_READONLY`).
+    pub(crate) readonly: bool,
+    pub(crate) minargs: u32,
+    pub(crate) maxargs: u32,
+    pub(crate) clear: Clear,
+    pub(crate) command: Command,
+}
+
+const fn entry(
+    name: &'static str,
+    readonly: bool,
+    minargs: u32,
+    maxargs: u32,
+    clear: Clear,
+    command: Command,
+) -> Entry {
+    Entry { name, readonly, minargs, maxargs, clear, command }
+}
+
+/// Every command, in window-copy.c's order.
+pub(crate) static TABLE: [Entry; 85] = [
+    entry("append-selection", false, 0, 0, Clear::Always, Command::Adapter(AdapterCommand::AppendSelection)),
+    entry("append-selection-and-cancel", false, 0, 0, Clear::Always, Command::Adapter(AdapterCommand::AppendSelectionAndCancel)),
+    entry("back-to-indentation", true, 0, 0, Clear::Always, Command::Core(CoreCommand::BackToIndentation)),
+    entry("begin-selection", false, 0, 0, Clear::Always, Command::Adapter(AdapterCommand::BeginSelection)),
+    entry("bottom-line", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::BottomLine)),
+    entry("cancel", true, 0, 0, Clear::Always, Command::Core(CoreCommand::Cancel)),
+    entry("clear-selection", false, 0, 0, Clear::Always, Command::Core(CoreCommand::ClearSelection)),
+    entry("copy-end-of-line", false, 0, 1, Clear::Always, Command::Adapter(AdapterCommand::CopyEndOfLine)),
+    entry("copy-end-of-line-and-cancel", false, 0, 1, Clear::Always, Command::Adapter(AdapterCommand::CopyEndOfLineAndCancel)),
+    entry("copy-pipe-end-of-line", false, 0, 2, Clear::Always, Command::Adapter(AdapterCommand::CopyPipeEndOfLine)),
+    entry("copy-pipe-end-of-line-and-cancel", false, 0, 2, Clear::Always, Command::Adapter(AdapterCommand::CopyPipeEndOfLineAndCancel)),
+    entry("copy-line", false, 0, 1, Clear::Always, Command::Adapter(AdapterCommand::CopyLine)),
+    entry("copy-line-and-cancel", false, 0, 1, Clear::Always, Command::Adapter(AdapterCommand::CopyLineAndCancel)),
+    entry("copy-pipe-line", false, 0, 2, Clear::Always, Command::Adapter(AdapterCommand::CopyPipeLine)),
+    entry("copy-pipe-line-and-cancel", false, 0, 2, Clear::Always, Command::Adapter(AdapterCommand::CopyPipeLineAndCancel)),
+    entry("copy-pipe-no-clear", false, 0, 2, Clear::Never, Command::Adapter(AdapterCommand::CopyPipeNoClear)),
+    entry("copy-pipe", false, 0, 2, Clear::Always, Command::Adapter(AdapterCommand::CopyPipe)),
+    entry("copy-pipe-and-cancel", false, 0, 2, Clear::Always, Command::Adapter(AdapterCommand::CopyPipeAndCancel)),
+    entry("copy-selection-no-clear", false, 0, 1, Clear::Never, Command::Adapter(AdapterCommand::CopySelectionNoClear)),
+    entry("copy-selection", false, 0, 1, Clear::Always, Command::Adapter(AdapterCommand::CopySelection)),
+    entry("copy-selection-and-cancel", false, 0, 1, Clear::Always, Command::Adapter(AdapterCommand::CopySelectionAndCancel)),
+    entry("cursor-down", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::CursorDown)),
+    entry("cursor-down-and-cancel", true, 0, 0, Clear::Always, Command::Core(CoreCommand::CursorDownAndCancel)),
+    entry("cursor-left", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::CursorLeft)),
+    entry("cursor-right", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::CursorRight)),
+    entry("cursor-up", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::CursorUp)),
+    entry("end-of-line", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::EndOfLine)),
+    entry("goto-line", true, 1, 1, Clear::EmacsOnly, Command::Core(CoreCommand::GotoLine)),
+    entry("halfpage-down", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::HalfpageDown)),
+    entry("halfpage-down-and-cancel", true, 0, 0, Clear::Always, Command::Core(CoreCommand::HalfpageDownAndCancel)),
+    entry("halfpage-up", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::HalfpageUp)),
+    entry("history-bottom", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::HistoryBottom)),
+    entry("history-top", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::HistoryTop)),
+    entry("jump-again", false, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::JumpAgain)),
+    entry("jump-backward", false, 1, 1, Clear::EmacsOnly, Command::Core(CoreCommand::JumpBackward)),
+    entry("jump-forward", false, 1, 1, Clear::EmacsOnly, Command::Core(CoreCommand::JumpForward)),
+    entry("jump-reverse", false, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::JumpReverse)),
+    entry("jump-to-backward", false, 1, 1, Clear::EmacsOnly, Command::Core(CoreCommand::JumpToBackward)),
+    entry("jump-to-forward", false, 1, 1, Clear::EmacsOnly, Command::Core(CoreCommand::JumpToForward)),
+    entry("jump-to-mark", true, 0, 0, Clear::Always, Command::Core(CoreCommand::JumpToMark)),
+    entry("next-prompt", true, 0, 1, Clear::Always, Command::Core(CoreCommand::NextPrompt)),
+    entry("previous-prompt", true, 0, 1, Clear::Always, Command::Core(CoreCommand::PreviousPrompt)),
+    entry("middle-line", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::MiddleLine)),
+    entry("next-matching-bracket", true, 0, 0, Clear::Always, Command::Core(CoreCommand::NextMatchingBracket)),
+    entry("next-paragraph", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::NextParagraph)),
+    entry("next-space", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::NextSpace)),
+    entry("next-space-end", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::NextSpaceEnd)),
+    entry("next-word", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::NextWord)),
+    entry("next-word-end", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::NextWordEnd)),
+    entry("other-end", false, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::OtherEnd)),
+    entry("page-down", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::PageDown)),
+    entry("page-down-and-cancel", true, 0, 0, Clear::Always, Command::Core(CoreCommand::PageDownAndCancel)),
+    entry("page-up", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::PageUp)),
+    entry("pipe-no-clear", false, 0, 1, Clear::Never, Command::Adapter(AdapterCommand::PipeNoClear)),
+    entry("pipe", false, 0, 1, Clear::Always, Command::Adapter(AdapterCommand::Pipe)),
+    entry("pipe-and-cancel", false, 0, 1, Clear::Always, Command::Adapter(AdapterCommand::PipeAndCancel)),
+    entry("previous-matching-bracket", true, 0, 0, Clear::Always, Command::Core(CoreCommand::PreviousMatchingBracket)),
+    entry("previous-paragraph", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::PreviousParagraph)),
+    entry("previous-space", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::PreviousSpace)),
+    entry("previous-word", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::PreviousWord)),
+    entry("rectangle-on", false, 0, 0, Clear::Always, Command::Core(CoreCommand::RectangleOn)),
+    entry("rectangle-off", false, 0, 0, Clear::Always, Command::Core(CoreCommand::RectangleOff)),
+    entry("rectangle-toggle", false, 0, 0, Clear::Always, Command::Core(CoreCommand::RectangleToggle)),
+    entry("refresh-from-pane", true, 0, 0, Clear::Always, Command::Adapter(AdapterCommand::RefreshFromPane)),
+    entry("scroll-bottom", true, 0, 0, Clear::Always, Command::Core(CoreCommand::ScrollBottom)),
+    entry("scroll-down", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::ScrollDown)),
+    entry("scroll-down-and-cancel", true, 0, 0, Clear::Always, Command::Core(CoreCommand::ScrollDownAndCancel)),
+    entry("scroll-middle", true, 0, 0, Clear::Always, Command::Core(CoreCommand::ScrollMiddle)),
+    entry("scroll-top", true, 0, 0, Clear::Always, Command::Core(CoreCommand::ScrollTop)),
+    entry("scroll-up", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::ScrollUp)),
+    entry("search-again", false, 0, 0, Clear::Always, Command::Adapter(AdapterCommand::SearchAgain)),
+    entry("search-backward", false, 0, 1, Clear::Always, Command::Adapter(AdapterCommand::SearchBackward)),
+    entry("search-backward-text", false, 0, 1, Clear::Always, Command::Adapter(AdapterCommand::SearchBackwardText)),
+    entry("search-backward-incremental", false, 1, 1, Clear::Always, Command::Adapter(AdapterCommand::SearchBackwardIncremental)),
+    entry("search-forward", false, 0, 1, Clear::Always, Command::Adapter(AdapterCommand::SearchForward)),
+    entry("search-forward-text", false, 0, 1, Clear::Always, Command::Adapter(AdapterCommand::SearchForwardText)),
+    entry("search-forward-incremental", false, 1, 1, Clear::Always, Command::Adapter(AdapterCommand::SearchForwardIncremental)),
+    entry("search-reverse", false, 0, 0, Clear::Always, Command::Adapter(AdapterCommand::SearchReverse)),
+    entry("select-line", false, 0, 0, Clear::Always, Command::Core(CoreCommand::SelectLine)),
+    entry("select-word", false, 0, 0, Clear::Always, Command::Core(CoreCommand::SelectWord)),
+    entry("set-mark", true, 0, 0, Clear::Always, Command::Core(CoreCommand::SetMark)),
+    entry("start-of-line", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::StartOfLine)),
+    entry("stop-selection", false, 0, 0, Clear::Always, Command::Core(CoreCommand::StopSelection)),
+    entry("toggle-position", true, 0, 0, Clear::Never, Command::Core(CoreCommand::TogglePosition)),
+    entry("top-line", true, 0, 0, Clear::EmacsOnly, Command::Core(CoreCommand::TopLine)),
+];
+
+/// The command called `name`, if there is one.
+pub(crate) fn find(name: &[u8]) -> Option<&'static Entry> {
+    TABLE.iter().find(|e| e.name.as_bytes() == name)
+}
+
+impl Entry {
+    /// Whether `count` arguments after the command's name are what it
+    /// takes. A command with too few or too many does nothing.
+    pub(crate) fn takes(&self, count: u32) -> bool {
+        (self.minargs..=self.maxargs).contains(&count)
+    }
+
+    /// Whether running the command clears the search marks with
+    /// `mode-keys` set to `keys`.
+    pub(crate) fn clears_marks(&self, keys: modekey) -> bool {
+        if self.name.starts_with("search-") {
+            return false;
+        }
+        match self.clear {
+            Clear::Always => true,
+            Clear::Never => false,
+            Clear::EmacsOnly => keys != modekey::MODEKEY_VI,
+        }
+    }
+}
+
+/// The first character of `arg` as the jump commands take it
+/// (`utf8_fromcstr`'s first entry). Bytes that do not start a whole
+/// UTF-8 character are a character of one byte.
+pub(crate) fn first_character(arg: &[u8]) -> Utf8Data {
+    debug_assert!(!arg.is_empty());
+    let mut ud = Utf8Data::empty();
+    if ud.open(arg[0]) == Utf8State::More {
+        for &b in &arg[1..] {
+            match ud.append(b) {
+                Utf8State::More => {}
+                Utf8State::Done => return ud,
+                Utf8State::Error => break,
+            }
+        }
+    }
+    Utf8Data::single(arg[0])
+}
+
+/// What a command of the core is given besides the mode.
+pub(crate) struct CommandInput<'a> {
+    /// How often to repeat it (the mode's prefix, at least 1).
+    pub(crate) prefix: u32,
+    /// The argument after the command's name, if it has one.
+    pub(crate) arg: Option<&'a [u8]>,
+    /// The session's `word-separators`.
+    pub(crate) separators: &'a CStr,
+}
+
+impl CopyMode {
+    /// Runs `cmd` as window-copy.c's command function does, and says what
+    /// the adapter does after it.
+    pub(crate) fn run_command<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+        cmd: CoreCommand,
+        input: &CommandInput<'_>,
+    ) -> Action {
+        use CoreCommand as C;
+
+        let np = input.prefix;
+        let arg = input.arg.unwrap_or_default();
+        let separators = input.separators;
+        let repeat = |mode: &mut Self, sink: &mut S, f: &dyn Fn(&mut Self, &mut S)| {
+            for _ in 0..np {
+                f(mode, sink);
+            }
+        };
+        // A page down that may leave the mode, `np` times.
+        let pages_down = |mode: &mut Self, sink: &mut S, half: bool, exit: bool| {
+            for _ in 0..np {
+                if mode.pagedown(sink, look, host, half, exit) {
+                    return Action::Cancel;
+                }
+            }
+            Action::Nothing
+        };
+
+        match cmd {
+            C::BackToIndentation => self.cursor_back_to_indentation(sink, look, host),
+            C::BottomLine => {
+                self.bottom_line(sink, look, host);
+                return Action::Redraw;
+            }
+            C::Cancel => return Action::Cancel,
+            C::ClearSelection => {
+                self.clear_selection(sink, look, host);
+                return Action::Redraw;
+            }
+            C::CursorDown => repeat(self, sink, &|m, s| m.cursor_down(s, look, host, false)),
+            C::CursorDownAndCancel => {
+                let cy = self.cy;
+                repeat(self, sink, &|m, s| m.cursor_down(s, look, host, false));
+                if cy == self.cy && self.oy == 0 {
+                    return Action::Cancel;
+                }
+            }
+            C::CursorLeft => repeat(self, sink, &|m, s| m.cursor_left(s, look, host)),
+            C::CursorRight => repeat(self, sink, &|m, s| {
+                let all = m.screen.sel.is_some() && m.rectflag;
+                m.cursor_right(s, look, host, all);
+            }),
+            C::CursorUp => repeat(self, sink, &|m, s| m.cursor_up(s, look, host, false)),
+            C::EndOfLine => self.cursor_end_of_line(sink, look, host),
+            C::GotoLine => {
+                if !arg.is_empty() {
+                    self.goto_line(sink, look, host, arg);
+                }
+            }
+            C::HalfpageDown => return pages_down(self, sink, true, self.scroll_exit),
+            C::HalfpageDownAndCancel => return pages_down(self, sink, true, true),
+            C::HalfpageUp => repeat(self, sink, &|m, s| m.pageup(s, look, host, true)),
+            C::HistoryBottom => {
+                self.history_bottom(sink, look, host);
+                return Action::Redraw;
+            }
+            C::HistoryTop => {
+                self.history_top(sink, look, host);
+                return Action::Redraw;
+            }
+            C::JumpAgain => self.jump_again(sink, look, host, np),
+            C::JumpReverse => self.jump_reverse(sink, look, host, np),
+            C::JumpBackward | C::JumpForward | C::JumpToBackward | C::JumpToForward => {
+                if !arg.is_empty() {
+                    self.jumptype = match cmd {
+                        C::JumpBackward => window_copy::WINDOW_COPY_JUMPBACKWARD,
+                        C::JumpForward => window_copy::WINDOW_COPY_JUMPFORWARD,
+                        C::JumpToBackward => window_copy::WINDOW_COPY_JUMPTOBACKWARD,
+                        _ => window_copy::WINDOW_COPY_JUMPTOFORWARD,
+                    };
+                    // Only the first character of the argument is the jump's.
+                    self.jumpchar = Some(first_character(arg));
+                    repeat(self, sink, &|m, s| match cmd {
+                        C::JumpBackward => m.cursor_jump_back(s, look, host),
+                        C::JumpForward => m.cursor_jump(s, look, host),
+                        C::JumpToBackward => m.cursor_jump_to_back(s, look, host),
+                        _ => m.cursor_jump_to(s, look, host),
+                    });
+                }
+            }
+            C::JumpToMark => self.jump_to_mark(sink, look, host),
+            C::NextPrompt => self.cursor_prompt(sink, look, host, true, arg),
+            C::PreviousPrompt => self.cursor_prompt(sink, look, host, false, arg),
+            C::MiddleLine => {
+                self.middle_line(sink, look, host);
+                return Action::Redraw;
+            }
+            C::NextMatchingBracket => self.next_matching_bracket(sink, look, host, np),
+            C::PreviousMatchingBracket => self.previous_matching_bracket(sink, look, host, np),
+            C::NextParagraph => repeat(self, sink, &|m, s| m.next_paragraph(s, look, host)),
+            C::PreviousParagraph => {
+                repeat(self, sink, &|m, s| m.previous_paragraph(s, look, host));
+            }
+            C::NextSpace => repeat(self, sink, &|m, s| m.cursor_next_word(s, look, host, c"")),
+            C::NextSpaceEnd => {
+                repeat(self, sink, &|m, s| m.cursor_next_word_end(s, look, host, c"", false));
+            }
+            C::NextWord => {
+                repeat(self, sink, &|m, s| m.cursor_next_word(s, look, host, separators));
+            }
+            C::NextWordEnd => repeat(self, sink, &|m, s| {
+                m.cursor_next_word_end(s, look, host, separators, false);
+            }),
+            C::PreviousSpace => {
+                repeat(self, sink, &|m, s| m.cursor_previous_word(s, look, host, c"", 1));
+            }
+            C::PreviousWord => repeat(self, sink, &|m, s| {
+                m.cursor_previous_word(s, look, host, separators, 1);
+            }),
+            C::OtherEnd => {
+                self.selflag = selflag::SEL_CHAR;
+                if !np.is_multiple_of(2) {
+                    self.other_end(sink, look, host);
+                }
+            }
+            C::PageDown => return pages_down(self, sink, false, self.scroll_exit),
+            C::PageDownAndCancel => return pages_down(self, sink, false, true),
+            C::PageUp => repeat(self, sink, &|m, s| m.pageup(s, look, host, false)),
+            C::RectangleOn => self.rectangle_on(sink, look, host),
+            C::RectangleOff => self.rectangle_off(sink, look, host),
+            C::RectangleToggle => self.rectangle_toggle(sink, look, host),
+            C::ScrollBottom => {
+                let to = self.bottom_row();
+                self.scroll_cursor_to(sink, look, host, to);
+                return Action::Redraw;
+            }
+            C::ScrollMiddle => {
+                let to = self.middle_row();
+                self.scroll_cursor_to(sink, look, host, to);
+                return Action::Redraw;
+            }
+            C::ScrollTop => {
+                self.scroll_cursor_to(sink, look, host, 0);
+                return Action::Redraw;
+            }
+            C::ScrollDown => {
+                repeat(self, sink, &|m, s| m.cursor_down(s, look, host, true));
+                if self.scroll_exit && self.oy == 0 {
+                    return Action::Cancel;
+                }
+            }
+            C::ScrollDownAndCancel => {
+                repeat(self, sink, &|m, s| m.cursor_down(s, look, host, true));
+                if self.oy == 0 {
+                    return Action::Cancel;
+                }
+            }
+            C::ScrollUp => repeat(self, sink, &|m, s| m.cursor_up(s, look, host, true)),
+            C::SelectLine => {
+                self.select_line(sink, look, host, np);
+                return Action::Redraw;
+            }
+            C::SelectWord => {
+                self.select_word(sink, look, host, separators);
+                return Action::Redraw;
+            }
+            C::SetMark => {
+                self.set_mark();
+                return Action::Redraw;
+            }
+            C::StartOfLine => self.cursor_start_of_line(sink, look, host),
+            C::StopSelection => self.stop_selection(),
+            C::TogglePosition => {
+                self.toggle_position();
+                return Action::Redraw;
+            }
+            C::TopLine => {
+                self.top_line(sink, look, host);
+                return Action::Redraw;
+            }
+        }
+        Action::Nothing
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::state::testing::{TestHost, look, mode};
+    use super::*;
+    use crate::screen_writer::testing::Recorder;
+
+    /// Runs `cmd` on `m` with `keys` as mode-keys, `prefix` and `arg`, and
+    /// spaces and commas as word separators.
+    fn run(
+        m: &mut CopyMode,
+        keys: modekey,
+        cmd: CoreCommand,
+        prefix: u32,
+        arg: Option<&[u8]>,
+    ) -> Action {
+        let input = CommandInput { prefix, arg, separators: c" ," };
+        m.run_command(&mut Recorder::default(), &look(keys), &TestHost::default(), cmd, &input)
+    }
+
+    /// Twenty numbered lines on a screen of four, so sixteen are history.
+    fn numbers() -> CopyMode {
+        let lines: Vec<String> = (0..20).map(|i| format!("line {i}")).collect();
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        mode(20, 4, &lines)
+    }
+
+    #[test]
+    fn every_name_is_found_once_and_takes_its_arguments() {
+        for e in &TABLE {
+            let found = find(e.name.as_bytes()).unwrap();
+            assert!(std::ptr::eq(found, e), "{} found twice", e.name);
+            assert!(e.minargs <= e.maxargs, "{}", e.name);
+            assert!(e.takes(e.minargs) && e.takes(e.maxargs), "{}", e.name);
+            assert!(!e.takes(e.maxargs + 1), "{}", e.name);
+        }
+        assert!(find(b"no-such-command").is_none());
+        assert!(find(b"cursor-down\0").is_none());
+        assert!(!find(b"goto-line").unwrap().takes(0));
+    }
+
+    #[test]
+    fn the_core_runs_what_needs_nothing_from_the_server() {
+        let core = |name: &str| matches!(find(name.as_bytes()).unwrap().command, Command::Core(_));
+        assert!(core("cursor-down") && core("select-word") && core("jump-forward"));
+        assert!(!core("copy-selection") && !core("search-forward") && !core("begin-selection"));
+        assert_eq!(TABLE.iter().filter(|e| matches!(e.command, Command::Core(_))).count(), 56);
+    }
+
+    #[test]
+    fn search_commands_never_clear_the_marks_and_emacs_only_needs_emacs() {
+        let clears = |name: &str, keys| find(name.as_bytes()).unwrap().clears_marks(keys);
+        assert!(!clears("search-again", modekey::MODEKEY_EMACS));
+        assert!(!clears("search-forward", modekey::MODEKEY_VI));
+        assert!(clears("cursor-down", modekey::MODEKEY_EMACS));
+        assert!(!clears("cursor-down", modekey::MODEKEY_VI));
+        assert!(clears("cancel", modekey::MODEKEY_VI));
+        assert!(!clears("toggle-position", modekey::MODEKEY_EMACS));
+        assert!(!clears("copy-selection-no-clear", modekey::MODEKEY_EMACS));
+    }
+
+    #[test]
+    fn the_first_character_is_a_whole_utf8_one_or_a_byte() {
+        // A character's width comes from the locale.
+        crate::screen_write::test_utf8_locale();
+        let first = |b: &[u8]| {
+            let ud = first_character(b);
+            (ud.data[..ud.size as usize].to_vec(), ud.width)
+        };
+        assert_eq!(first(b"xyz"), (b"x".to_vec(), 1));
+        assert_eq!(first("\u{e9}t\u{e9}".as_bytes()), ("\u{e9}".as_bytes().to_vec(), 1));
+        // A lead byte without its continuation, cut short or followed by
+        // something else, is a character of its own.
+        assert_eq!(first(b"\xc3"), (b"\xc3".to_vec(), 1));
+        assert_eq!(first(b"\xc3a"), (b"\xc3".to_vec(), 1));
+        assert_eq!(first(b"\xffa"), (b"\xff".to_vec(), 1));
+    }
+
+    #[test]
+    fn a_motion_runs_as_often_as_the_prefix_says() {
+        let mut m = numbers();
+        assert_eq!(run(&mut m, modekey::MODEKEY_VI, CoreCommand::CursorDown, 3, None), Action::Nothing);
+        assert_eq!((m.cx, m.cy), (0, 3));
+        run(&mut m, modekey::MODEKEY_VI, CoreCommand::CursorRight, 2, None);
+        assert_eq!(m.cx, 2);
+        run(&mut m, modekey::MODEKEY_VI, CoreCommand::NextWord, 1, None);
+        assert_eq!(m.cx, 5);
+    }
+
+    #[test]
+    fn commands_that_change_the_view_ask_for_a_redraw() {
+        let mut m = numbers();
+        assert_eq!(run(&mut m, modekey::MODEKEY_VI, CoreCommand::HistoryTop, 1, None), Action::Redraw);
+        assert_eq!(m.oy, 16);
+        assert_eq!(run(&mut m, modekey::MODEKEY_VI, CoreCommand::SetMark, 1, None), Action::Redraw);
+        assert_eq!(run(&mut m, modekey::MODEKEY_VI, CoreCommand::Cancel, 1, None), Action::Cancel);
+    }
+
+    #[test]
+    fn scrolling_down_to_the_bottom_leaves_when_asked() {
+        let mut m = numbers();
+        m.oy = 2;
+        let vi = modekey::MODEKEY_VI;
+        assert_eq!(run(&mut m, vi, CoreCommand::ScrollDown, 1, None), Action::Nothing);
+        assert_eq!(m.oy, 1);
+        assert_eq!(run(&mut m, vi, CoreCommand::ScrollDownAndCancel, 1, None), Action::Cancel);
+        assert_eq!(m.oy, 0);
+
+        let mut m = numbers();
+        m.oy = 1;
+        m.scroll_exit = true;
+        assert_eq!(run(&mut m, vi, CoreCommand::ScrollDown, 1, None), Action::Cancel);
+
+        // At the bottom with the cursor on the last row, a cursor down
+        // that does not move leaves.
+        let mut m = numbers();
+        m.cy = 3;
+        assert_eq!(run(&mut m, vi, CoreCommand::CursorDownAndCancel, 1, None), Action::Cancel);
+        m.cy = 2;
+        assert_eq!(run(&mut m, vi, CoreCommand::CursorDownAndCancel, 1, None), Action::Nothing);
+    }
+
+    #[test]
+    fn a_jump_keeps_its_character_and_kind() {
+        let mut m = numbers();
+        let vi = modekey::MODEKEY_VI;
+        run(&mut m, vi, CoreCommand::JumpForward, 1, Some(b"e"));
+        assert_eq!(m.cx, 3);
+        assert_eq!(m.jumptype, window_copy::WINDOW_COPY_JUMPFORWARD);
+        assert_eq!(m.jumpchar.map(|ud| ud.data[0]), Some(b'e'));
+
+        // An empty argument changes nothing.
+        run(&mut m, vi, CoreCommand::JumpToBackward, 1, Some(b""));
+        assert_eq!(m.jumptype, window_copy::WINDOW_COPY_JUMPFORWARD);
+        assert_eq!(m.cx, 3);
+    }
+
+    #[test]
+    fn other_end_swaps_only_for_an_odd_prefix() {
+        let mut m = numbers();
+        m.selflag = selflag::SEL_WORD;
+        run(&mut m, modekey::MODEKEY_VI, CoreCommand::OtherEnd, 2, None);
+        assert_eq!(m.selflag, selflag::SEL_CHAR);
+    }
+
+    #[test]
+    fn goto_line_with_an_empty_argument_does_nothing() {
+        let mut m = numbers();
+        run(&mut m, modekey::MODEKEY_VI, CoreCommand::GotoLine, 1, Some(b""));
+        assert_eq!(m.oy, 0);
+        run(&mut m, modekey::MODEKEY_VI, CoreCommand::GotoLine, 1, Some(b"5"));
+        assert_eq!(m.oy, 5);
+    }
+}
