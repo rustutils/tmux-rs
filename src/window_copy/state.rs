@@ -3,9 +3,12 @@
 //! `CopyMode` holds what copy mode and view mode decide with: the screen
 //! that is shown, the backing screen with the whole content, the cursor,
 //! the scroll offset, the selection, the mark and the fields of the last
-//! search and jump. The drawing is in `draw.rs`, the selection in
-//! `select.rs`. Neither sees a pane: they draw through a `WriterSink`,
-//! take option values as a `CopyLook` and ask a `CopyHost` for the rest.
+//! search and jump. The drawing and the scrolling are in `draw.rs`, the
+//! selection in `select.rs`, the motions in `motion.rs`. None of them
+//! sees a pane: they draw through a `WriterSink`, take option values as
+//! a `CopyLook` or as arguments and ask a `CopyHost` for the rest, which
+//! includes making the search marks again after the view moved (the
+//! search is not converted yet).
 //!
 //! The adapter in `mod.rs` keeps a `CopyMode` in its data next to what is
 //! not converted. It makes a reference to it for one call and never holds
@@ -90,11 +93,18 @@ pub(crate) struct CopyLook {
     pub(crate) keys: modekey,
 }
 
-/// What the core asks while it draws.
+/// What the core asks while it draws and moves.
 pub(crate) trait CopyHost {
     /// The time `t` of a line as the position line shows it
     /// (`format_pretty_time` with seconds).
     fn pretty_time(&self, t: i64) -> String;
+
+    /// Makes the search marks of `mode` again for the lines it shows now
+    /// (`window_copy_search_marks` with the mode's own search, visible
+    /// lines only). The core calls it after it moved the view, through
+    /// `CopyMode::search_marks_again`. The mode is reached only through
+    /// the reference: the core holds the only one while it runs.
+    fn search_marks(&self, mode: &mut CopyMode);
 }
 
 /// What copy mode and view mode keep for one pane, without what is not
@@ -281,6 +291,16 @@ impl CopyMode {
         self.backing.grid.in_set(px, py, set) != 0
     }
 
+    /// Makes the search marks again after the view moved, if marks are
+    /// shown and the search has not timed out. C calls
+    /// `window_copy_search_marks` under this condition wherever it
+    /// scrolls.
+    pub(crate) fn search_marks_again<H: CopyHost>(&mut self, host: &H) {
+        if self.searchmark.is_some() && !self.timeout {
+            host.search_marks(self);
+        }
+    }
+
     /// The absolute line of the backing screen the cursor is on.
     pub(crate) fn cursor_line(&self) -> u32 {
         self.backing.grid.hsize + self.cy - self.oy
@@ -332,17 +352,29 @@ impl CopyMode {
 /// fixed time.
 #[cfg(test)]
 pub(crate) mod testing {
+    use std::cell::Cell;
+
     use super::*;
     use crate::screen_writer::testing::{Recorder, cell};
     use crate::screen_writer::{ScreenWriter, WriterState, make_collect_list};
     use crate::{GRID_DEFAULT_CELL, GridFlag};
 
-    /// A host whose pretty time is the number in angle brackets.
-    pub(crate) struct TestHost;
+    /// A host whose pretty time is the number in angle brackets and
+    /// which counts how often it was asked to make the search marks
+    /// again. It leaves the marks as they are.
+    #[derive(Default)]
+    pub(crate) struct TestHost {
+        /// How often `search_marks` was called.
+        pub(crate) marks_asked: Cell<u32>,
+    }
 
     impl CopyHost for TestHost {
         fn pretty_time(&self, t: i64) -> String {
             format!("<{t}>")
+        }
+
+        fn search_marks(&self, _mode: &mut CopyMode) {
+            self.marks_asked.set(self.marks_asked.get() + 1);
         }
     }
 

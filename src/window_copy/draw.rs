@@ -356,31 +356,26 @@ impl CopyMode {
         }
     }
 
-    /// The first half of `window_copy_scroll_up`: moves the view `ny`
-    /// lines towards the end, as far as there are lines, and returns how
-    /// many it moved. The caller makes the search marks again if they are
-    /// shown and then calls `scroll_up_draw` with the number, unless it
-    /// is 0.
-    pub(crate) fn scroll_up_offset(&mut self, mut ny: u32) -> u32 {
-        if self.oy < ny {
-            ny = self.oy;
-        }
-        if ny == 0 {
-            return 0;
-        }
-        self.oy -= ny;
-        ny
-    }
-
-    /// The second half of `window_copy_scroll_up`: updates the selection,
-    /// deletes `ny` rows at the top and writes the rows that changed.
-    pub(crate) fn scroll_up_draw<S: WriterSink, H: CopyHost>(
+    /// Moves the view `ny` lines towards the end, as far as there are
+    /// lines, and draws what changed (`window_copy_scroll_up`): the
+    /// search marks are made again, the selection is updated, `ny` rows
+    /// are deleted at the top and the rows that changed are written.
+    pub(crate) fn scroll_up<S: WriterSink, H: CopyHost>(
         &mut self,
         sink: &mut S,
         look: &CopyLook,
         host: &H,
-        ny: u32,
+        mut ny: u32,
     ) {
+        if self.oy < ny {
+            ny = self.oy;
+        }
+        if ny == 0 {
+            return;
+        }
+        self.oy -= ny;
+
+        self.search_marks_again(host);
         self.update_selection(sink, look, host, false, false);
 
         let sy = self.screen.grid.sy;
@@ -406,37 +401,32 @@ impl CopyMode {
         self.stop(pen);
     }
 
-    /// The first half of `window_copy_scroll_down`: moves the view `ny`
-    /// lines into the history, as far as it goes, and returns how many it
-    /// moved. Nothing moves when `ny` is more than the whole history. The
-    /// caller makes the search marks again if they are shown and then
-    /// calls `scroll_down_draw` with the number, unless it is 0.
-    pub(crate) fn scroll_down_offset(&mut self, mut ny: u32) -> u32 {
+    /// Moves the view `ny` lines into the history, as far as it goes,
+    /// and draws what changed (`window_copy_scroll_down`): the search
+    /// marks are made again, the selection is updated, `ny` rows are
+    /// inserted at the top and the rows that changed are written.
+    /// Nothing moves when `ny` is more than the whole history.
+    pub(crate) fn scroll_down<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+        mut ny: u32,
+    ) {
         let hsize = self.backing.grid.hsize;
         if ny > hsize {
-            return 0;
+            return;
         }
 
         if self.oy > hsize - ny {
             ny = hsize - self.oy;
         }
         if ny == 0 {
-            return 0;
+            return;
         }
         self.oy += ny;
-        ny
-    }
 
-    /// The second half of `window_copy_scroll_down`: updates the
-    /// selection, inserts `ny` rows at the top and writes the rows that
-    /// changed.
-    pub(crate) fn scroll_down_draw<S: WriterSink, H: CopyHost>(
-        &mut self,
-        sink: &mut S,
-        look: &CopyLook,
-        host: &H,
-        ny: u32,
-    ) {
+        self.search_marks_again(host);
         self.update_selection(sink, look, host, false, false);
 
         let sy = self.screen.grid.sy;
@@ -456,6 +446,12 @@ impl CopyMode {
         let (cx, cy) = (self.cx, self.cy);
         self.writer(&mut pen).cursor_move(Some(cx), Some(cy), false);
         self.stop(pen);
+    }
+
+    /// Shows or hides the position line (the `toggle-position` command).
+    /// The caller draws the screen.
+    pub(crate) fn toggle_position(&mut self) {
+        self.hide_position = !self.hide_position;
     }
 }
 
@@ -478,7 +474,7 @@ mod tests {
     /// Draws every row of `m` with vi keys.
     fn redraw(m: &mut CopyMode) {
         let mut sink = Recorder::default();
-        m.redraw_screen(&mut sink, &look(modekey::MODEKEY_VI), &TestHost);
+        m.redraw_screen(&mut sink, &look(modekey::MODEKEY_VI), &TestHost::default());
     }
 
     #[test]
@@ -539,25 +535,60 @@ mod tests {
 
     #[test]
     fn scrolling_moves_the_offset_and_stops_at_the_ends() {
+        let vi = look(modekey::MODEKEY_VI);
+        let host = TestHost::default();
+        let mut sink = Recorder::default();
         let mut m = mode(12, 4, &LINES);
-        assert_eq!(m.scroll_up_offset(1), 0);
+        m.scroll_up(&mut sink, &vi, &host, 1);
         assert_eq!(m.oy, 0);
         // More than the whole history moves nothing.
-        assert_eq!(m.scroll_down_offset(5), 0);
+        m.scroll_down(&mut sink, &vi, &host, 5);
         assert_eq!(m.oy, 0);
-        assert_eq!(m.scroll_down_offset(3), 3);
+        assert!(sink.recs.is_empty());
+        m.scroll_down(&mut sink, &vi, &host, 3);
         assert_eq!(m.oy, 3);
         // Less than the history, but more than what is left of it.
-        assert_eq!(m.scroll_down_offset(2), 1);
+        m.scroll_down(&mut sink, &vi, &host, 2);
         assert_eq!(m.oy, 4);
-        assert_eq!(m.scroll_down_offset(1), 0);
-        assert_eq!(m.scroll_up_offset(6), 4);
+        m.scroll_down(&mut sink, &vi, &host, 1);
+        assert_eq!(m.oy, 4);
+        m.scroll_up(&mut sink, &vi, &host, 6);
         assert_eq!(m.oy, 0);
+    }
+
+    #[test]
+    fn a_scroll_asks_for_the_search_marks_only_when_they_are_shown() {
+        let vi = look(modekey::MODEKEY_VI);
+        let host = TestHost::default();
+        let mut sink = Recorder::default();
+        let mut m = mode(12, 4, &LINES);
+
+        // No marks: nothing is asked.
+        m.scroll_down(&mut sink, &vi, &host, 1);
+        assert_eq!(host.marks_asked.get(), 0);
+
+        m.searchmark = Some(vec![0; 48]);
+        m.searchcount = -1;
+        m.scroll_down(&mut sink, &vi, &host, 1);
+        assert_eq!(host.marks_asked.get(), 1);
+        m.scroll_up(&mut sink, &vi, &host, 1);
+        assert_eq!(host.marks_asked.get(), 2);
+
+        // A scroll that moves nothing asks nothing.
+        m.scroll_down(&mut sink, &vi, &host, 9);
+        assert_eq!(host.marks_asked.get(), 2);
+
+        // A search that timed out is not made again.
+        m.timeout = true;
+        m.scroll_up(&mut sink, &vi, &host, 1);
+        assert_eq!(m.oy, 0);
+        assert_eq!(host.marks_asked.get(), 2);
     }
 
     #[test]
     fn a_scroll_leaves_the_screen_a_redraw_leaves() {
         let vi = look(modekey::MODEKEY_VI);
+        let host = TestHost::default();
         let mut m = mode(12, 4, &LINES);
         redraw(&mut m);
 
@@ -565,9 +596,8 @@ mod tests {
         // taken away by the scroll itself.
         let mut sink = Recorder::default();
         for oy in 1..=3 {
-            let ny = m.scroll_down_offset(1);
-            assert_eq!(ny, 1);
-            m.scroll_down_draw(&mut sink, &vi, &TestHost, ny);
+            m.scroll_down(&mut sink, &vi, &host, 1);
+            assert_eq!(m.oy, oy);
 
             let mut fresh = mode(12, 4, &LINES);
             fresh.oy = oy;
@@ -581,9 +611,8 @@ mod tests {
 
         // Up two lines at once.
         let mut sink = Recorder::default();
-        let ny = m.scroll_up_offset(2);
-        assert_eq!(ny, 2);
-        m.scroll_up_draw(&mut sink, &vi, &TestHost, ny);
+        m.scroll_up(&mut sink, &vi, &host, 2);
+        assert_eq!(m.oy, 1);
         let mut fresh = mode(12, 4, &LINES);
         fresh.oy = 1;
         redraw(&mut fresh);
@@ -599,9 +628,8 @@ mod tests {
         // screen after.
         let mut m = mode(12, 4, &LINES);
         redraw(&mut m);
-        let ny = m.scroll_down_offset(2);
         let mut sink = Recorder::default();
-        m.scroll_down_draw(&mut sink, &look(modekey::MODEKEY_VI), &TestHost, ny);
+        m.scroll_down(&mut sink, &look(modekey::MODEKEY_VI), &TestHost::default(), 2);
         assert_eq!(rows(&m), ["two    [2/4]", "three", "four   [0/4]", "five"]);
     }
 
@@ -612,12 +640,12 @@ mod tests {
         redraw(&mut m);
         let mut sink = Recorder::default();
 
-        m.update_cursor(&mut sink, &vi, &TestHost, 12, 2);
+        m.update_cursor(&mut sink, &vi, &TestHost::default(), 12, 2);
         assert_eq!((m.cx, m.cy), (12, 2));
         assert_eq!(row(&m, 2), "six        $");
 
         // Leaving the place draws the row again.
-        m.update_cursor(&mut sink, &vi, &TestHost, 1, 3);
+        m.update_cursor(&mut sink, &vi, &TestHost::default(), 1, 3);
         assert_eq!(row(&m, 2), "six");
         assert_eq!((m.screen.cx, m.screen.cy), (1, 3));
     }
@@ -658,9 +686,9 @@ mod tests {
         m.cx = 2;
         m.searchdirection = 1;
         let mut sink = Recorder::default();
-        m.redraw_screen(&mut sink, &look(modekey::MODEKEY_EMACS), &TestHost);
+        m.redraw_screen(&mut sink, &look(modekey::MODEKEY_EMACS), &TestHost::default());
         assert_eq!(fgs(&m, 1)[..3], [3, 3, 8]);
-        m.redraw_screen(&mut sink, &look(modekey::MODEKEY_VI), &TestHost);
+        m.redraw_screen(&mut sink, &look(modekey::MODEKEY_VI), &TestHost::default());
         assert_eq!(fgs(&m, 1)[..3], [2, 2, 8]);
     }
 
@@ -670,10 +698,10 @@ mod tests {
         m.cx = 3;
         m.cy = 1;
         let mut sink = Recorder::default();
-        m.write_screen(&mut sink, &look(modekey::MODEKEY_VI), &TestHost);
+        m.write_screen(&mut sink, &look(modekey::MODEKEY_VI), &TestHost::default());
         assert_eq!(rows(&m), ["four   [0/4]", "five", "six", "seven"]);
         assert_eq!(m.screen.cy, 3);
-        m.redraw_lines(&mut sink, &look(modekey::MODEKEY_VI), &TestHost, 1, 1);
+        m.redraw_lines(&mut sink, &look(modekey::MODEKEY_VI), &TestHost::default(), 1, 1);
         assert_eq!((m.screen.cx, m.screen.cy), (3, 1));
     }
 }

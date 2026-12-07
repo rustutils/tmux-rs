@@ -302,6 +302,50 @@ impl CopyMode {
         self.update_selection(sink, look, host, true, false);
         self.redraw_screen(sink, look, host);
     }
+
+    /// Turns the rectangle selection on and ends a line selection (the
+    /// `rectangle-on` command).
+    pub(crate) fn rectangle_on<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+    ) {
+        self.lineflag = line_sel::LINE_SEL_NONE;
+        self.rectangle_set(sink, look, host, true);
+    }
+
+    /// Turns the rectangle selection off and ends a line selection (the
+    /// `rectangle-off` command).
+    pub(crate) fn rectangle_off<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+    ) {
+        self.lineflag = line_sel::LINE_SEL_NONE;
+        self.rectangle_set(sink, look, host, false);
+    }
+
+    /// Turns the rectangle selection on if it is off and off if it is on,
+    /// and ends a line selection (the `rectangle-toggle` command).
+    pub(crate) fn rectangle_toggle<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+    ) {
+        self.lineflag = line_sel::LINE_SEL_NONE;
+        self.rectangle_set(sink, look, host, !self.rectflag);
+    }
+
+    /// Lets the selection stand where it is: neither end follows the
+    /// cursor any more (the `stop-selection` command).
+    pub(crate) fn stop_selection(&mut self) {
+        self.cursordrag = cursordrag::CURSORDRAG_NONE;
+        self.lineflag = line_sel::LINE_SEL_NONE;
+        self.selflag = selflag::SEL_CHAR;
+    }
 }
 
 #[cfg(test)]
@@ -336,23 +380,23 @@ mod tests {
         let mut m = mode(16, 3, &LINES);
         let mut sink = Recorder::default();
         let vi = look(modekey::MODEKEY_VI);
-        m.redraw_screen(&mut sink, &vi, &TestHost);
+        m.redraw_screen(&mut sink, &vi, &TestHost::default());
         (m, sink, vi)
     }
 
     #[test]
     fn a_selection_runs_from_its_start_to_the_cursor() {
         let (mut m, mut sink, vi) = drawn();
-        assert!(!m.update_selection(&mut sink, &vi, &TestHost, true, false));
+        assert!(!m.update_selection(&mut sink, &vi, &TestHost::default(), true, false));
 
         m.cx = 2;
-        m.start_selection(&mut sink, &vi, &TestHost);
+        m.start_selection(&mut sink, &vi, &TestHost::default());
         assert_eq!((m.selx, m.sely), (2, 2));
         assert_eq!(selected(&m)[0], "..#.............");
 
         m.cx = 3;
         m.cy = 1;
-        assert!(m.update_selection(&mut sink, &vi, &TestHost, true, false));
+        assert!(m.update_selection(&mut sink, &vi, &TestHost::default(), true, false));
         assert_eq!((m.endselx, m.endsely), (3, 3));
         assert_eq!(
             selected(&m),
@@ -368,9 +412,9 @@ mod tests {
         m.modekeys = modekey::MODEKEY_EMACS;
         let mut sink = Recorder::default();
         let emacs = look(modekey::MODEKEY_EMACS);
-        m.start_selection(&mut sink, &emacs, &TestHost);
+        m.start_selection(&mut sink, &emacs, &TestHost::default());
         m.cx = 3;
-        m.update_selection(&mut sink, &emacs, &TestHost, true, false);
+        m.update_selection(&mut sink, &emacs, &TestHost::default(), true, false);
         assert_eq!(selected(&m)[0], "###.............");
     }
 
@@ -380,12 +424,12 @@ mod tests {
         // From "beta" in the first line of the history to the cursor.
         m.oy = 2;
         m.cx = 6;
-        m.start_selection(&mut sink, &vi, &TestHost);
+        m.start_selection(&mut sink, &vi, &TestHost::default());
         assert_eq!((m.selx, m.sely), (6, 0));
         m.oy = 0;
         m.cx = 1;
         m.cy = 1;
-        assert!(m.update_selection(&mut sink, &vi, &TestHost, false, false));
+        assert!(m.update_selection(&mut sink, &vi, &TestHost::default(), false, false));
         assert_eq!(
             selected(&m),
             ["################", "##..............", "................"]
@@ -397,13 +441,13 @@ mod tests {
         let (mut m, mut sink, vi) = drawn();
         m.oy = 2;
         m.cx = 6;
-        m.start_selection(&mut sink, &vi, &TestHost);
+        m.start_selection(&mut sink, &vi, &TestHost::default());
         // The selection stops following the cursor and the view leaves it.
         m.cursordrag = cursordrag::CURSORDRAG_NONE;
         m.endselx = 3;
         m.endsely = 1;
         m.oy = 0;
-        assert!(!m.update_selection(&mut sink, &vi, &TestHost, false, false));
+        assert!(!m.update_selection(&mut sink, &vi, &TestHost::default(), false, false));
         assert!(m.screen.sel.is_some());
         assert_eq!(selected(&m)[0], "................");
     }
@@ -412,10 +456,10 @@ mod tests {
     fn a_rectangle_selects_the_columns_between_its_corners() {
         let (mut m, mut sink, vi) = drawn();
         m.cx = 2;
-        m.start_selection(&mut sink, &vi, &TestHost);
+        m.start_selection(&mut sink, &vi, &TestHost::default());
         m.cx = 5;
         m.cy = 2;
-        m.rectangle_set(&mut sink, &vi, &TestHost, true);
+        m.rectangle_set(&mut sink, &vi, &TestHost::default(), true);
         assert!(m.rectflag);
         assert_eq!(
             selected(&m),
@@ -424,7 +468,7 @@ mod tests {
         // The screen was drawn again and shows the same text.
         assert_eq!(rows(&m)[1], "six");
 
-        m.rectangle_set(&mut sink, &vi, &TestHost, false);
+        m.rectangle_set(&mut sink, &vi, &TestHost::default(), false);
         assert_eq!(
             selected(&m),
             ["..##############", "################", "######.........."]
@@ -437,7 +481,7 @@ mod tests {
         // Row 1 is "six", the cursor stands past it.
         m.cx = 9;
         m.cy = 1;
-        m.rectangle_set(&mut sink, &vi, &TestHost, true);
+        m.rectangle_set(&mut sink, &vi, &TestHost::default(), true);
         assert_eq!((m.cx, m.cy), (3, 1));
     }
 
@@ -446,17 +490,17 @@ mod tests {
         let (mut m, mut sink, vi) = drawn();
         m.cx = 9;
         m.cy = 1;
-        m.start_selection(&mut sink, &vi, &TestHost);
+        m.start_selection(&mut sink, &vi, &TestHost::default());
         m.lineflag = line_sel::LINE_SEL_LEFT_RIGHT;
         m.selflag = selflag::SEL_LINE;
 
-        m.clear_selection(&mut sink, &vi, &TestHost);
+        m.clear_selection(&mut sink, &vi, &TestHost::default());
         assert!(m.screen.sel.is_none());
         assert!(m.cursordrag == cursordrag::CURSORDRAG_NONE);
         assert!(m.lineflag == line_sel::LINE_SEL_NONE);
         assert!(m.selflag == selflag::SEL_CHAR);
         assert_eq!((m.cx, m.cy), (3, 1));
-        assert!(!m.update_selection(&mut sink, &vi, &TestHost, true, false));
+        assert!(!m.update_selection(&mut sink, &vi, &TestHost::default(), true, false));
     }
 
     #[test]
@@ -480,18 +524,18 @@ mod tests {
         (m.selrx, m.selry) = (6, 2);
         (m.endselrx, m.endselry) = (9, 2);
         m.cx = 6;
-        m.start_selection(&mut sink, &vi, &TestHost);
+        m.start_selection(&mut sink, &vi, &TestHost::default());
         assert_eq!(selected(&m)[0], "......####......");
 
         // The cursor moves into "five": the end goes to the word's end.
         m.cx = 12;
-        assert!(m.update_selection(&mut sink, &vi, &TestHost, true, false));
+        assert!(m.update_selection(&mut sink, &vi, &TestHost::default(), true, false));
         assert_eq!(selected(&m)[0], "......#########.");
 
         // The cursor moves into "three": the start goes to the word's
         // start and the end back to the end of "four".
         m.cx = 2;
-        assert!(m.update_selection(&mut sink, &vi, &TestHost, true, false));
+        assert!(m.update_selection(&mut sink, &vi, &TestHost::default(), true, false));
         assert_eq!((m.selx, m.sely), (0, 2));
         assert_eq!((m.endselx, m.endsely), (9, 2));
         assert_eq!(selected(&m)[0], "##########......");
@@ -507,19 +551,19 @@ mod tests {
         (m.selrx, m.selry) = (0, 3);
         (m.endselrx, m.endselry) = (3, 3);
         m.cy = 1;
-        m.start_selection(&mut sink, &vi, &TestHost);
+        m.start_selection(&mut sink, &vi, &TestHost::default());
         assert_eq!(selected(&m)[1], "####............");
 
         // Down: the end goes to the end of the cursor's line.
         m.cx = 2;
         m.cy = 2;
-        m.update_selection(&mut sink, &vi, &TestHost, true, false);
+        m.update_selection(&mut sink, &vi, &TestHost::default(), true, false);
         assert_eq!((m.endselx, m.endsely), (11, 4));
         assert_eq!(selected(&m)[2], "############....");
 
         // Up: the start goes to the start of the cursor's line.
         m.cy = 0;
-        m.update_selection(&mut sink, &vi, &TestHost, true, false);
+        m.update_selection(&mut sink, &vi, &TestHost::default(), true, false);
         assert_eq!((m.selx, m.sely), (0, 2));
         assert_eq!((m.endselx, m.endsely), (3, 3));
         assert_eq!(
