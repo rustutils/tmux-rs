@@ -14,6 +14,7 @@
 use std::time::Duration;
 
 use crate::options_::*;
+use tmux_regsub::Regex;
 use crate::*;
 
 pub static WINDOW_COPY_MODE: window_mode = window_mode {
@@ -3786,15 +3787,13 @@ pub unsafe fn window_copy_search_lr_regex(
     py: u32,
     first: u32,
     last: u32,
-    reg: *mut libc::regex_t,
+    reg: &Regex,
 ) -> bool {
     unsafe {
-        let mut eflags = 0;
+        let mut not_bol = false;
         let mut size: u32 = 1;
         // u_int endline, foundx, foundy, len, pywrap, size = 1;
         // char *buf;
-        // regmatch_t regmatch;
-        let mut regmatch: libc::regmatch_t = zeroed();
         // struct GridLine *gl;
 
         // This can happen during search if the last match was the last
@@ -3805,7 +3804,7 @@ pub unsafe fn window_copy_search_lr_regex(
 
         // Set flags for regex search.
         if first != 0 {
-            eflags |= libc::REG_NOTBOL;
+            not_bol = true;
         }
 
         // Need to look at the entire string.
@@ -3825,9 +3824,10 @@ pub unsafe fn window_copy_search_lr_regex(
             len += (*gd).sx;
         }
 
-        if libc::regexec(reg, buf, 1, &raw mut regmatch, eflags) == 0
-            && regmatch.rm_so != regmatch.rm_eo
+        if let Some(m) = reg.find(CStr::from_ptr(buf.cast()), not_bol)
+            && m.0 != m.1
         {
+            let regmatch = m;
             let mut foundx = first;
             let mut foundy = py;
             window_copy_cstrtocellpos(
@@ -3835,7 +3835,7 @@ pub unsafe fn window_copy_search_lr_regex(
                 len,
                 &raw mut foundx,
                 &raw mut foundy,
-                buf.add(regmatch.rm_so as usize),
+                buf.add(regmatch.0),
             );
             if foundy == py && foundx < last {
                 *ppx = foundx;
@@ -3845,7 +3845,7 @@ pub unsafe fn window_copy_search_lr_regex(
                     len,
                     &raw mut foundx,
                     &raw mut foundy,
-                    buf.add(regmatch.rm_eo as usize),
+                    buf.add(regmatch.1),
                 );
                 *psx = foundx;
                 while foundy > py {
@@ -3872,15 +3872,15 @@ pub unsafe fn window_copy_search_rl_regex(
     py: u32,
     first: u32,
     last: u32,
-    reg: *mut libc::regex_t,
+    reg: &Regex,
 ) -> bool {
     unsafe {
-        let mut eflags = 0;
+        let mut not_bol = false;
         let mut size: u32 = 1;
 
         // Set flags for regex search.
         if first != 0 {
-            eflags |= libc::REG_NOTBOL;
+            not_bol = true;
         }
 
         // Need to look at the entire string.
@@ -3900,7 +3900,7 @@ pub unsafe fn window_copy_search_rl_regex(
             len += (*gd).sx;
         }
 
-        if window_copy_last_regex(gd, py, first, last, len, ppx, psx, buf, reg, eflags) {
+        if window_copy_last_regex(gd, py, first, last, len, ppx, psx, buf, reg, not_bol) {
             free_(buf);
             return true;
         }
@@ -3968,20 +3968,20 @@ pub unsafe fn window_copy_last_regex(
     ppx: *mut u32,
     psx: *mut u32,
     buf: *const u8,
-    preg: *const libc::regex_t,
-    eflags: i32,
+    preg: &Regex,
+    not_bol: bool,
 ) -> bool {
     unsafe {
         let mut px = 0;
         let mut savepx = 0;
         let mut savesx = 0;
-        let mut regmatch: libc::regmatch_t = zeroed();
 
         let mut foundx = first;
         let mut foundy = py;
         let mut oldx = first;
-        while libc::regexec(preg, buf.add(px), 1, &raw mut regmatch, eflags) == 0 {
-            if regmatch.rm_so == regmatch.rm_eo {
+        while let Some(m) = preg.find(CStr::from_ptr(buf.add(px).cast()), not_bol) {
+            let regmatch = m;
+            if regmatch.0 == regmatch.1 {
                 break;
             }
             window_copy_cstrtocellpos(
@@ -3989,7 +3989,7 @@ pub unsafe fn window_copy_last_regex(
                 len,
                 &raw mut foundx,
                 &raw mut foundy,
-                buf.add(px + regmatch.rm_so as usize),
+                buf.add(px + regmatch.0),
             );
             if foundy > py || foundx >= last {
                 break;
@@ -4001,7 +4001,7 @@ pub unsafe fn window_copy_last_regex(
                 len,
                 &raw mut foundx,
                 &raw mut foundy,
-                buf.add(px + regmatch.rm_eo as usize),
+                buf.add(px + regmatch.1),
             );
             if foundy > py || foundx >= last {
                 *ppx = savepx;
@@ -4017,7 +4017,7 @@ pub unsafe fn window_copy_last_regex(
                 len -= savesx;
                 oldx = foundx;
             }
-            px += regmatch.rm_eo as usize;
+            px += regmatch.1;
         }
 
         if savesx > 0 {
@@ -4241,7 +4241,7 @@ pub unsafe fn window_copy_is_lowercase(mut ptr: *const u8) -> bool {
 
 pub unsafe fn window_copy_search_back_overlap(
     gd: *mut Grid,
-    preg: *mut libc::regex_t,
+    preg: &Regex,
     ppx: *mut u32,
     psx: *mut u32,
     ppy: *mut u32,
@@ -4319,7 +4319,7 @@ pub unsafe fn window_copy_search_jump(
         let mut ssize: u32 = 1;
         let mut found = false;
         let mut cflags = libc::REG_EXTENDED;
-        let mut reg: libc::regex_t = zeroed();
+        let mut reg: Option<Regex> = None;
 
         if regex != 0 {
             let mut sbuf: *mut u8 = xmalloc(ssize as usize).as_ptr().cast();
@@ -4328,7 +4328,8 @@ pub unsafe fn window_copy_search_jump(
             if cis != 0 {
                 cflags |= REG_ICASE;
             }
-            if libc::regcomp(&raw mut reg, sbuf, cflags) != 0 {
+            reg = Regex::new(CStr::from_ptr(sbuf.cast()), cflags);
+                if reg.is_none() {
                 free_(sbuf);
                 return false;
             }
@@ -4348,7 +4349,7 @@ pub unsafe fn window_copy_search_jump(
                         i,
                         fx,
                         (*gd).sx,
-                        &raw mut reg,
+                        reg.as_ref().expect("compiled above"),
                     );
                 } else {
                     found = window_copy_search_lr(gd, sgd, &raw mut px, i, fx, (*gd).sx, cis);
@@ -4369,12 +4370,12 @@ pub unsafe fn window_copy_search_jump(
                         i - 1,
                         0,
                         fx + 1,
-                        &raw mut reg,
+                        reg.as_ref().expect("compiled above"),
                     );
                     if found {
                         window_copy_search_back_overlap(
                             gd,
-                            &raw mut reg,
+                            reg.as_ref().expect("compiled above"),
                             &raw mut px,
                             &raw mut sx,
                             &raw mut i,
@@ -4391,9 +4392,6 @@ pub unsafe fn window_copy_search_jump(
                 fx = (*gd).sx - 1;
                 i -= 1;
             }
-        }
-        if regex != 0 {
-            libc::regfree(&raw mut reg);
         }
 
         if found {
@@ -4721,7 +4719,7 @@ pub unsafe fn window_copy_search_marks(
         let mut start: u32 = 0;
         let mut end: u32 = 0;
 
-        let mut reg: libc::regex_t = zeroed();
+        let mut reg: Option<Regex> = None;
         let mut stop: u64 = 0;
         'out: {
             let search_owned = (*data).searchstr.clone().unwrap_or_default();
@@ -4759,7 +4757,8 @@ pub unsafe fn window_copy_search_marks(
                 if cis != 0 {
                     cflags |= REG_ICASE;
                 }
-                if libc::regcomp(&raw mut reg, sbuf, cflags) != 0 {
+                reg = Regex::new(CStr::from_ptr(sbuf.cast()), cflags);
+                if reg.is_none() {
                     free_(sbuf);
                     return false;
                 }
@@ -4793,7 +4792,7 @@ pub unsafe fn window_copy_search_marks(
                                 py,
                                 px,
                                 (*gd).sx,
-                                &raw mut reg,
+                                reg.as_ref().expect("compiled above"),
                             );
                             if !found {
                                 break;
@@ -4868,9 +4867,6 @@ pub unsafe fn window_copy_search_marks(
         } // out:
         if ssp == ss.as_mut_ptr() {
             std::ptr::drop_in_place(ss.as_mut_ptr());
-        }
-        if regex != 0 {
-            libc::regfree(&raw mut reg);
         }
         true
     }

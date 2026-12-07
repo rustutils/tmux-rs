@@ -139,6 +139,55 @@ pub fn regmatch(pattern: &CStr, text: &CStr, flags: c_int) -> bool {
     found
 }
 
+/// A compiled POSIX regular expression, freed when dropped. Copy mode
+/// compiles a search once and runs it over many lines.
+pub struct Regex {
+    /// In a box, so the compiled expression never moves.
+    r: Box<regex_t>,
+}
+
+impl Regex {
+    /// Compiles `pattern` with regcomp's `flags` (`libc::REG_EXTENDED`,
+    /// `libc::REG_ICASE`). None when it does not compile.
+    pub fn new(pattern: &CStr, flags: c_int) -> Option<Self> {
+        // SAFETY: regex_t is a plain C struct for which all zero is a
+        // valid start, and regcomp initialises it before it is read.
+        let mut r: Box<regex_t> = Box::new(unsafe { mem::zeroed() });
+        // SAFETY: `pattern` is a NUL-terminated CStr and `r` is writable.
+        if unsafe { regcomp(&raw mut *r, pattern.as_ptr(), flags) } != 0 {
+            return None;
+        }
+        Some(Self { r })
+    }
+
+    /// The first match in `text` as the offsets of its start and end.
+    /// With `not_bol` the start of `text` is not the start of a line, so
+    /// `^` does not match there (`REG_NOTBOL`). A match may be empty.
+    pub fn find(&self, text: &CStr, not_bol: bool) -> Option<(usize, usize)> {
+        let mut m = regmatch_t { rm_so: 0, rm_eo: 0 };
+        let eflags = if not_bol { libc::REG_NOTBOL } else { 0 };
+        // SAFETY: `self.r` was compiled by regcomp in `new`, `text` is a
+        // NUL-terminated CStr and `m` has room for the one match asked for.
+        if unsafe { regexec(&raw const *self.r, text.as_ptr(), 1, &raw mut m, eflags) } != 0 {
+            return None;
+        }
+        // A pattern compiled with REG_NOSUB reports no offsets.
+        let (start, end) = (
+            usize::try_from(m.rm_so).ok()?,
+            usize::try_from(m.rm_eo).ok()?,
+        );
+        Some((start, end))
+    }
+}
+
+impl Drop for Regex {
+    fn drop(&mut self) {
+        // SAFETY: `self.r` was initialised by regcomp in `new` and is
+        // freed only here.
+        unsafe { regfree(&raw mut *self.r) };
+    }
+}
+
 /// Expands backreferences (`\0`–`\9`) in the replacement string `with`,
 /// substituting matched groups from `m` (offsets relative to `text`), and
 /// appends the result to `buf`. A backslash at the end of `with` is kept,
@@ -374,5 +423,60 @@ mod tests {
     #[test]
     fn full_string_match() {
         assert_eq!(sub("^.*$", "replaced", "anything"), Some("replaced".into()));
+    }
+}
+
+#[cfg(test)]
+mod regex_tests {
+    use core::ffi::CStr;
+
+    use super::Regex;
+
+    fn find(pattern: &CStr, flags: i32, text: &CStr, not_bol: bool) -> Option<(usize, usize)> {
+        Regex::new(pattern, flags)?.find(text, not_bol)
+    }
+
+    #[test]
+    fn finds_the_first_match() {
+        assert_eq!(
+            find(c"b+", libc::REG_EXTENDED, c"aabbbab", false),
+            Some((2, 5))
+        );
+        assert_eq!(find(c"x", libc::REG_EXTENDED, c"aabbbab", false), None);
+    }
+
+    #[test]
+    fn a_match_may_be_empty() {
+        assert_eq!(find(c"x*", libc::REG_EXTENDED, c"abc", false), Some((0, 0)));
+    }
+
+    #[test]
+    fn ignores_case_when_asked() {
+        assert_eq!(
+            find(c"needle", libc::REG_EXTENDED, c"a NEEDLE", false),
+            None
+        );
+        let flags = libc::REG_EXTENDED | libc::REG_ICASE;
+        assert_eq!(find(c"needle", flags, c"a NEEDLE", false), Some((2, 8)));
+    }
+
+    #[test]
+    fn the_start_is_no_line_start_when_told() {
+        assert_eq!(find(c"^a", libc::REG_EXTENDED, c"ab", false), Some((0, 1)));
+        assert_eq!(find(c"^a", libc::REG_EXTENDED, c"ab", true), None);
+    }
+
+    #[test]
+    fn a_bad_pattern_does_not_compile() {
+        assert!(Regex::new(c"[", libc::REG_EXTENDED).is_none());
+        assert!(Regex::new(c"(", libc::REG_EXTENDED).is_none());
+    }
+
+    #[test]
+    fn one_expression_runs_many_times() {
+        let r = Regex::new(c"[0-9]+", libc::REG_EXTENDED).unwrap();
+        assert_eq!(r.find(c"line 12", false), Some((5, 7)));
+        assert_eq!(r.find(c"none", false), None);
+        assert_eq!(r.find(c"7", false), Some((0, 1)));
     }
 }
