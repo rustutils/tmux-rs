@@ -1154,3 +1154,173 @@ fn clip_width(width: u32, b: u32, sx: u32, sy: u32) -> u32 {
         width
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::state::testing::{TestHost, look, mode};
+    use super::*;
+    use crate::screen_writer::testing::Recorder;
+
+    const VI: modekey = modekey::MODEKEY_VI;
+    const EMACS: modekey = modekey::MODEKEY_EMACS;
+
+    /// Five lines on a screen of three: "one" and "two x" are history,
+    /// the cursor is at the start of "three".
+    fn five() -> CopyMode {
+        mode(10, 3, &["one", "two x", "three", "X four", "five xx"])
+    }
+
+    /// Searches `m` for `text` in `direction` (0 up) with `keys`.
+    fn find(m: &mut CopyMode, host: &TestHost, keys: modekey, text: &str, direction: i32, regex: bool) -> bool {
+        m.searchstr = Some(text.to_string());
+        m.searchregex = regex;
+        m.search(&mut Recorder::default(), &look(keys), host, direction, regex as i32)
+    }
+
+    #[test]
+    fn a_search_down_goes_to_the_next_match_and_wraps() {
+        let host = TestHost::default();
+        let mut m = five();
+        assert!(find(&mut m, &host, VI, "x", 1, false));
+        // Without upper case the case is ignored.
+        assert_eq!((m.cx, m.cursor_line()), (0, 3));
+        assert!(find(&mut m, &host, VI, "x", 1, false));
+        assert_eq!((m.cx, m.cursor_line()), (5, 4));
+        assert!(find(&mut m, &host, VI, "x", 1, false));
+        assert_eq!((m.cx, m.cursor_line()), (6, 4));
+        // At the end it goes on from the top.
+        assert!(find(&mut m, &host, VI, "x", 1, false));
+        assert_eq!((m.cx, m.cursor_line()), (4, 1));
+        assert_eq!(m.searchcount, 4);
+    }
+
+    #[test]
+    fn upper_case_is_searched_as_it_is() {
+        let host = TestHost::default();
+        let mut m = five();
+        assert!(find(&mut m, &host, VI, "X", 0, false));
+        assert_eq!((m.cx, m.cursor_line()), (0, 3));
+        assert_eq!(m.searchcount, 1);
+    }
+
+    #[test]
+    fn without_wrap_search_nothing_past_the_end_is_found() {
+        let host = TestHost::default();
+        let mut m = five();
+        let mut no_wrap = look(VI);
+        no_wrap.wrap_search = false;
+        m.searchstr = Some("one".to_string());
+        assert!(!m.search(&mut Recorder::default(), &no_wrap, &host, 1, 0));
+        assert_eq!((m.cx, m.cursor_line()), (0, 2));
+        assert!(m.search(&mut Recorder::default(), &no_wrap, &host, 0, 0));
+        assert_eq!((m.cx, m.cursor_line()), (0, 0));
+    }
+
+    #[test]
+    fn emacs_keys_leave_the_cursor_after_a_match_found_downwards() {
+        let host = TestHost::default();
+        let mut m = five();
+        assert!(find(&mut m, &host, EMACS, "fou", 1, false));
+        assert_eq!((m.cx, m.cursor_line()), (5, 3));
+        assert_eq!(m.match_at_cursor().as_deref(), Some("fou"));
+    }
+
+    #[test]
+    fn a_regex_finds_a_match_in_the_last_cell_of_the_grid() {
+        let host = TestHost::default();
+        let mut m = mode(5, 2, &["start", "1234z"]);
+        assert!(find(&mut m, &host, VI, "z$", 1, true));
+        assert_eq!((m.cx, m.cursor_line()), (4, 1));
+        assert!(find(&mut m, &host, VI, "[0-9]z", 0, true));
+        assert_eq!((m.cx, m.cursor_line()), (3, 1));
+        assert_eq!(m.match_at_cursor().as_deref(), Some("4z"));
+    }
+
+    #[test]
+    fn a_regex_without_special_characters_is_plain_text() {
+        let host = TestHost::default();
+        let mut m = five();
+        assert!(find(&mut m, &host, VI, "four", 1, true));
+        assert_eq!(host.saved.borrow().regex, 0);
+        assert!(find(&mut m, &host, VI, "f.ve", 1, true));
+        assert_eq!(host.saved.borrow().regex, 1);
+        assert_eq!((m.cx, m.cursor_line()), (0, 4));
+    }
+
+    #[test]
+    fn a_regex_that_does_not_compile_finds_nothing() {
+        let host = TestHost::default();
+        let mut m = five();
+        assert!(!find(&mut m, &host, VI, "(x", 1, true));
+        assert_eq!((m.cx, m.cursor_line()), (0, 2));
+    }
+
+    #[test]
+    fn the_pane_remembers_the_search() {
+        let host = TestHost::default();
+        let mut m = five();
+        find(&mut m, &host, VI, "x", 1, false);
+        assert_eq!(*host.saved.borrow(), SavedSearch { text: Some("x".to_string()), regex: 0 });
+    }
+
+    #[test]
+    fn a_search_that_takes_too_long_stops_and_leaves_no_marks() {
+        let host = TestHost { tick: SEARCH_TIMEOUT, ..TestHost::default() };
+        let mut m = five();
+        find(&mut m, &host, VI, "x", 1, false);
+        assert!(m.timeout);
+        assert!(m.searchmark.is_none());
+        // Until the next search command, searching does nothing.
+        assert!(!find(&mut m, &host, VI, "x", 1, false));
+    }
+
+    #[test]
+    fn marking_everything_that_takes_long_marks_only_what_is_shown() {
+        let host = TestHost { tick: SEARCH_ALL_TIMEOUT, ..TestHost::default() };
+        let mut m = five();
+        find(&mut m, &host, VI, "x", 1, false);
+        assert!(!m.timeout);
+        assert!(m.searchmore);
+        assert_eq!(m.searchcount, -1);
+        assert!(m.searchmark.is_some());
+    }
+
+    #[test]
+    fn an_incremental_search_starts_again_when_the_text_changes() {
+        let host = TestHost::default();
+        let mut m = five();
+        let vi = look(VI);
+        let run = |m: &mut CopyMode, arg: &[u8]| {
+            let input = CommandInput {
+                prefix: 1,
+                arg: Some(arg),
+                start_output: false,
+                separators: c"",
+                dragging: false,
+                search: None,
+            };
+            m.search_incremental(&mut Recorder::default(), &vi, &host, &input, true)
+        };
+        assert_eq!(run(&mut m, b"=fi"), Action::Move);
+        assert_eq!((m.cx, m.cursor_line()), (0, 4));
+        // Another text starts from where the search began.
+        assert_eq!(run(&mut m, b"=fo"), Action::Redraw);
+        assert_eq!((m.cx, m.cursor_line()), (2, 3));
+        // No match clears the marks.
+        assert_eq!(run(&mut m, b"=zz"), Action::Redraw);
+        assert!(m.searchmark.is_none());
+        assert_eq!(run(&mut m, b"="), Action::Redraw);
+    }
+
+    #[test]
+    fn cells_and_text_are_found_over_wrapped_lines() {
+        let host = TestHost::default();
+        // "abcdefgh" wraps after five columns.
+        let mut m = mode(5, 3, &["xx", "abcdefgh", "end"]);
+        assert!(find(&mut m, &host, VI, "def", 0, false));
+        assert_eq!((m.cx, m.cursor_line()), (3, 1));
+        assert!(find(&mut m, &host, VI, "d.f", 0, true));
+        assert_eq!((m.cx, m.cursor_line()), (3, 1));
+        assert_eq!(m.match_at_cursor().as_deref(), Some("def"));
+    }
+}
