@@ -21,8 +21,13 @@ use tmux_utf8::Utf8State;
 /// `window_copy_cmd_action`).
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Action {
-    /// Nothing more: the command drew what it changed.
+    /// Nothing more: the command drew what it changed, or nothing can
+    /// have changed.
     Nothing,
+    /// The cursor moved or something as small changed: the first line is
+    /// drawn again for the position indicator (3.8's
+    /// `WINDOW_COPY_CMD_MOVE`).
+    Move,
     /// Draw the whole screen again.
     Redraw,
     /// Leave the mode.
@@ -418,7 +423,7 @@ impl CopyMode {
                     return Action::Cancel;
                 }
             }
-            Action::Nothing
+            Action::Move
         };
 
         match cmd {
@@ -574,7 +579,7 @@ impl CopyMode {
                 return Action::Redraw;
             }
         }
-        Action::Nothing
+        Action::Move
     }
 }
 
@@ -657,7 +662,7 @@ mod tests {
     #[test]
     fn a_motion_runs_as_often_as_the_prefix_says() {
         let mut m = numbers();
-        assert_eq!(run(&mut m, modekey::MODEKEY_VI, CoreCommand::CursorDown, 3, None), Action::Nothing);
+        assert_eq!(run(&mut m, modekey::MODEKEY_VI, CoreCommand::CursorDown, 3, None), Action::Move);
         assert_eq!((m.cx, m.cy), (0, 3));
         run(&mut m, modekey::MODEKEY_VI, CoreCommand::CursorRight, 2, None);
         assert_eq!(m.cx, 2);
@@ -679,7 +684,7 @@ mod tests {
         let mut m = numbers();
         m.oy = 2;
         let vi = modekey::MODEKEY_VI;
-        assert_eq!(run(&mut m, vi, CoreCommand::ScrollDown, 1, None), Action::Nothing);
+        assert_eq!(run(&mut m, vi, CoreCommand::ScrollDown, 1, None), Action::Move);
         assert_eq!(m.oy, 1);
         assert_eq!(run(&mut m, vi, CoreCommand::ScrollDownAndCancel, 1, None), Action::Cancel);
         assert_eq!(m.oy, 0);
@@ -695,7 +700,7 @@ mod tests {
         m.cy = 3;
         assert_eq!(run(&mut m, vi, CoreCommand::CursorDownAndCancel, 1, None), Action::Cancel);
         m.cy = 2;
-        assert_eq!(run(&mut m, vi, CoreCommand::CursorDownAndCancel, 1, None), Action::Nothing);
+        assert_eq!(run(&mut m, vi, CoreCommand::CursorDownAndCancel, 1, None), Action::Move);
     }
 
     #[test]

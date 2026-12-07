@@ -781,7 +781,7 @@ pub unsafe fn window_copy_cmd_begin_selection(
 
         if !m.is_null() {
             window_copy_start_drag(c, m);
-            return Action::Nothing;
+            return Action::Move;
         }
 
         (*data).mode.lineflag = line_sel::LINE_SEL_NONE;
@@ -1055,7 +1055,7 @@ pub unsafe fn window_copy_cmd_search_again(
                 np -= 1;
             }
         }
-        Action::Nothing
+        Action::Move
     }
 }
 
@@ -1078,7 +1078,7 @@ pub unsafe fn window_copy_cmd_search_reverse(
                 np -= 1;
             }
         }
-        Action::Nothing
+        Action::Move
     }
 }
 
@@ -1153,7 +1153,7 @@ pub unsafe fn window_copy_cmd_pipe_no_clear(
         window_copy_pipe(wme, s, command);
         free_(command);
 
-        Action::Nothing
+        Action::Move
     }
 }
 
@@ -1188,7 +1188,7 @@ pub unsafe fn window_copy_cmd_search_backward(
         let mut np = (*wme).prefix;
 
         if !window_copy_expand_search_string(cs) {
-            return Action::Nothing;
+            return Action::Move;
         }
 
         if (*data).mode.searchstr.is_some() {
@@ -1200,7 +1200,7 @@ pub unsafe fn window_copy_cmd_search_backward(
                 np -= 1;
             }
         }
-        Action::Nothing
+        Action::Move
     }
 }
 
@@ -1213,7 +1213,7 @@ pub unsafe fn window_copy_cmd_search_backward_text(
         let mut np = (*wme).prefix;
 
         if !window_copy_expand_search_string(cs) {
-            return Action::Nothing;
+            return Action::Move;
         }
 
         if (*data).mode.searchstr.is_some() {
@@ -1225,7 +1225,7 @@ pub unsafe fn window_copy_cmd_search_backward_text(
                 np -= 1;
             }
         }
-        Action::Nothing
+        Action::Move
     }
 }
 
@@ -1238,7 +1238,7 @@ pub unsafe fn window_copy_cmd_search_forward(
         let mut np = (*wme).prefix;
 
         if !window_copy_expand_search_string(cs) {
-            return Action::Nothing;
+            return Action::Move;
         }
 
         if (*data).mode.searchstr.is_some() {
@@ -1250,7 +1250,7 @@ pub unsafe fn window_copy_cmd_search_forward(
                 np -= 1;
             }
         }
-        Action::Nothing
+        Action::Move
     }
 }
 
@@ -1263,7 +1263,7 @@ pub unsafe fn window_copy_cmd_search_forward_text(
         let mut np = (*wme).prefix;
 
         if !window_copy_expand_search_string(cs) {
-            return Action::Nothing;
+            return Action::Move;
         }
 
         if (*data).mode.searchstr.is_some() {
@@ -1275,7 +1275,7 @@ pub unsafe fn window_copy_cmd_search_forward_text(
                 np -= 1;
             }
         }
-        Action::Nothing
+        Action::Move
     }
 }
 
@@ -1287,7 +1287,7 @@ pub unsafe fn window_copy_cmd_search_backward_incremental(
         let data: *mut window_copy_mode_data = (*wme).data.cast();
         let mut arg1 = args_string((*cs).wargs, 0);
         let ss = (*data).mode.searchstr.clone();
-        let mut action = Action::Nothing;
+        let mut action = Action::Move;
 
         (*data).mode.timeout = false;
 
@@ -1344,7 +1344,7 @@ pub unsafe fn window_copy_cmd_search_forward_incremental(
         let data: *mut window_copy_mode_data = (*wme).data.cast();
         let mut arg1 = args_string((*cs).wargs, 0);
         let ss = (*data).mode.searchstr.clone();
-        let mut action = Action::Nothing;
+        let mut action = Action::Move;
 
         (*data).mode.timeout = false;
 
@@ -1455,7 +1455,9 @@ pub unsafe fn window_copy_command(
             wl,
         };
 
-        let mut action = Action::Nothing;
+        // A command that is not found or whose arguments do not parse
+        // still updates the position indicator, as in 3.8.
+        let mut action = Action::Move;
         let mut clear = false;
         if let Some(entry) = command::find(command) {
             if !c.is_null() && (*c).flags.intersects(client_flag::READONLY) && !entry.readonly {
@@ -1511,7 +1513,7 @@ pub unsafe fn window_copy_command(
                 (*data).mode.searchx = -1;
                 (*data).mode.searchy = -1;
             }
-            if action == Action::Nothing {
+            if action == Action::Move {
                 action = Action::Redraw;
             }
         }
@@ -1521,6 +1523,9 @@ pub unsafe fn window_copy_command(
             window_pane_reset_mode(pane_ptr_from_id((*wme).wp));
         } else if action == Action::Redraw {
             window_copy_redraw_screen(wme);
+        } else if action == Action::Move {
+            // Only the first line, where the position indicator is.
+            window_copy_redraw_lines(wme, 0, 1);
         }
     }
 }
