@@ -15,6 +15,10 @@
 //! so the entry goes in the commit that fixes it. `Part::Styled` says
 //! that only the styled screen differs.
 //!
+//! "This build" is always the binary cargo built, whatever
+//! `TMUX_SERVER_BIN` says: with a 3.8 server the known cases would not
+//! differ.
+//!
 //! The ignored `cases_match_base_build` runs every case on this build
 //! and on `TMUX_COPY_BASE_BIN` and wants the same of both. Build the
 //! commit before a change that only moves copy mode code, copy its
@@ -178,7 +182,7 @@ fn like_3_8(cases: &[Case]) {
     for case in cases {
         for (name, keys) in runs(case) {
             let want = outcome(&harness::reference_bin(), keys, case.1);
-            let got = outcome(&harness::server_bin(), keys, case.1);
+            let got = outcome(&harness::cargo_bin(), keys, case.1);
             let differs = if want.state != got.state {
                 Some(Part::State)
             } else if want.styled != got.styled {
@@ -909,7 +913,7 @@ fn cases_match_base_build() {
                 continue;
             }
             let want = outcome(Path::new(&base), keys, case.1);
-            let got = outcome(&harness::server_bin(), keys, case.1);
+            let got = outcome(&harness::cargo_bin(), keys, case.1);
             if want != got {
                 failures += &format!("{name}:\n{}", differences(&want, &got, ("base", "this")));
             }
