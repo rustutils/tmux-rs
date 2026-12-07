@@ -282,6 +282,9 @@ pub unsafe fn window_copy_common_init(
             ictx: null_mut(),
             dragtimer: None,
         }));
+        // The mode's screen starts with the global cursor colour and
+        // style, as 3.8 does.
+        screen_set_default_cursor(&raw mut (*data).mode.screen, GLOBAL_W_OPTIONS);
         (*wme).data = data.cast();
 
         data
