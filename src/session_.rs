@@ -582,11 +582,6 @@ pub unsafe fn session_group_contains(target: *mut session) -> Option<String> {
     with_links(|l| l.group_of(sid).map(str::to_string))
 }
 
-/// Whether a session group exists.
-pub fn session_group_find(name: &str) -> bool {
-    with_links(|l| l.group_exists(name))
-}
-
 /// The sessions of a group, in the order they joined.
 pub unsafe fn session_group_sessions(name: &str) -> Vec<*mut session> {
     let ids = with_links(|l| l.group_sessions(name));

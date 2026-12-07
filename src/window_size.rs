@@ -200,7 +200,7 @@ pub fn default_size(
 /// Reads "`WxH`" as C's sscanf("%ux%u") does for the values default-size
 /// allows (digits): None unless both numbers are there. A number too
 /// large for 32 bits is the largest one.
-fn parse_size(text: &[u8]) -> Option<(u32, u32)> {
+pub fn parse_size(text: &[u8]) -> Option<(u32, u32)> {
     fn number(text: &[u8]) -> Option<(u32, &[u8])> {
         let digits = text.iter().take_while(|b| b.is_ascii_digit()).count();
         if digits == 0 {

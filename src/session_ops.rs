@@ -15,9 +15,11 @@
 //! between the commands and the C-shaped session, client and
 //! spawn code.
 
-use crate::clean_name::clean_name;
-use crate::cmd_::session_op::{Attach, NewSession, Others, SessionOp, SwitchClient, SwitchTo};
-use crate::libc::{sscanf, tcgetattr};
+use crate::cmd_::session_op::{
+    Attach, JoinGroup, NewSession, Others, SessionOp, SwitchClient, SwitchTo, may_change_read_only, read_only_may_go,
+};
+use crate::global::with_links;
+use crate::libc::tcgetattr;
 use crate::options_::*;
 use crate::pane_ops::{filter_true, print_created, spawn_context_for, spawn_context_free, spawn_cwd};
 use crate::*;
@@ -102,32 +104,15 @@ unsafe fn new_session(item: *mut cmdq_item, op: NewSession) -> Result<(), String
 
         // Is this going to be part of a session group?
         let mut groupwith = null_mut();
-        let mut sg: Option<String> = None;
+        let mut join = None;
         let mut prefix: Option<CString> = None;
         if let Some(group) = &op.group {
             if let Some(id) = op.group_with {
                 groupwith = session_from_id(id).filter(|&s| session_alive(s)).unwrap_or(null_mut());
             }
-            // Group names are checked names, so one that is not UTF-8
-            // finds no group.
-            sg = if groupwith.is_null() {
-                std::str::from_utf8(group)
-                    .ok()
-                    .filter(|name| session_group_find(name))
-                    .map(str::to_string)
-            } else {
-                session_group_contains(groupwith)
-            };
-            let name = if let Some(sg) = &sg {
-                sg.clone()
-            } else if !groupwith.is_null() {
-                (*groupwith).name.to_string()
-            } else {
-                let Some(cleaned) = clean_name(group, false) else {
-                    return Err(format!("invalid session group name: {}", String::from_utf8_lossy(group)));
-                };
-                cleaned
-            };
+            let with = (!groupwith.is_null()).then(|| ((*groupwith).sid(), (*groupwith).name.to_string()));
+            let (decided, name) = with_links(|l| JoinGroup::decide(group, with.as_ref().map(|(id, n)| (*id, n.as_str())), l))?;
+            join = Some(decided);
             prefix = Some(CString::new(name).unwrap_or_default());
         }
 
@@ -187,67 +172,17 @@ unsafe fn new_session(item: *mut cmdq_item, op: NewSession) -> Result<(), String
             return Err(format!("open terminal failed: {cause}"));
         }
 
-        // Get the default session size.
-        let size = |given: &Option<Vec<u8>>, what: &str, from_client: u32, default: u32| -> Result<u32, String> {
-            match given {
-                None => Ok(default),
-                Some(v) if v == b"-" => Ok(if c.is_null() { default } else { from_client }),
-                Some(v) => {
-                    let v = CString::new(v.as_slice()).unwrap_or_default();
-                    match strtonum(v.as_ptr().cast(), 1, u16::MAX) {
-                        Ok(n) => Ok(u32::from(n)),
-                        Err(errstr) => Err(format!("{what} {}", errstr.to_string_lossy())),
-                    }
-                }
-            }
-        };
-        let (client_sx, client_sy) = if c.is_null() {
-            (0, 0)
-        } else {
-            ((*c).tty.state.sx, (*c).tty.state.sy)
-        };
-        let mut dsx = size(&op.width, "width", client_sx, 80)?;
-        let mut dsy = size(&op.height, "height", client_sy, 24)?;
-
-        // Find the new session's size.
-        let mut sx = 0u32;
-        let mut sy = 0u32;
-        if !detached && !is_control {
-            sx = client_sx;
-            sy = client_sy;
-            if sy > 0 && options_get_number___::<i64>(&*GLOBAL_S_OPTIONS, "status") != 0 {
-                sy -= 1;
-            }
-        } else {
-            let tmp = options_get_string_(GLOBAL_S_OPTIONS, "default-size");
-            if sscanf(tmp.cast(), c"%ux%u".as_ptr(), &raw mut sx, &raw mut sy) != 2 {
-                sx = dsx;
-                sy = dsy;
-            } else {
-                if op.width.is_some() {
-                    sx = dsx;
-                }
-                if op.height.is_some() {
-                    sy = dsy;
-                }
-            }
-        }
-        if sx == 0 {
-            sx = 1;
-        }
-        if sy == 0 {
-            sy = 1;
-        }
+        // Get the new session's size.
+        let client_size = (!c.is_null()).then(|| ((*c).tty.state.sx, (*c).tty.state.sy));
+        let status = options_get_number___::<i64>(&*GLOBAL_S_OPTIONS, "status") != 0;
+        let default_size = CStr::from_ptr(options_get_string_(GLOBAL_S_OPTIONS, "default-size").cast())
+            .to_bytes()
+            .to_vec();
+        let size = op.size(client_size, !detached && !is_control, status, &default_size)?;
 
         // Create the new session.
         let oo = options_create(GLOBAL_S_OPTIONS);
-        if op.width.is_some() || op.height.is_some() {
-            if op.width.is_none() {
-                dsx = sx;
-            }
-            if op.height.is_none() {
-                dsy = sy;
-            }
+        if let Some((dsx, dsy)) = size.default_size {
             options_set_string!(oo, "default-size", false, "{dsx}x{dsy}");
         }
         let mut env = Environ::new();
@@ -286,17 +221,11 @@ unsafe fn new_session(item: *mut cmdq_item, op: NewSession) -> Result<(), String
 
         // If a target session is given, this is to be part of a session
         // group, so add it to the group and synchronize.
-        if let Some(group) = &op.group {
-            let sg = match sg {
-                Some(sg) => sg,
-                None if !groupwith.is_null() => {
-                    let name = (*groupwith).name.to_string();
-                    session_group_add(&name, groupwith);
-                    name
-                }
-                None => String::from_utf8_lossy(group).into_owned(),
-            };
-            session_group_add(&sg, s);
+        if let Some(join) = join {
+            if let JoinGroup::WithTarget(name) = &join {
+                session_group_add(name, groupwith);
+            }
+            session_group_add(join.name(), s);
             session_group_synchronize_to(s);
             session_select(s, (*s).windows()[0].idx);
         }
@@ -362,9 +291,8 @@ unsafe fn attach_client(item: *mut cmdq_item, op: Attach) -> Result<(), String> 
             None => null_mut(),
         };
 
-        if op.read_only
-            && (wl != (*s).curw_id() || (!wp.is_null() && wp != window_active_pane(window_pane_window(wp))))
-        {
+        let pane_is_active = (!wp.is_null()).then(|| wp == window_active_pane(window_pane_window(wp)));
+        if op.read_only && !read_only_may_go((*s).curw_id(), wl, pane_is_active) {
             return Err("client is read-only".to_string());
         }
 
@@ -394,7 +322,7 @@ unsafe fn attach_client(item: *mut cmdq_item, op: Attach) -> Result<(), String> 
         if op.make_read_only {
             // A read-only client may ask for -r again only when it runs
             // as the server's user (3.8).
-            if op.read_only && proc_get_peer_uid((*c).peer) != libc::getuid() {
+            if !may_change_read_only(op.read_only, proc_get_peer_uid((*c).peer), libc::getuid()) {
                 return Err("client is read-only".to_string());
             }
             (*c).flags |= client_flag::READONLY | client_flag::IGNORESIZE;
@@ -458,9 +386,8 @@ unsafe fn switch_client(item: *mut cmdq_item, op: SwitchClient) -> Result<(), St
             None => null_mut(),
         };
 
-        if op.read_only
-            && (wl != (*s).curw_id() || (!wp.is_null() && wp != window_active_pane(window_pane_window(wp))))
-        {
+        let pane_is_active = (!wp.is_null()).then(|| wp == window_active_pane(window_pane_window(wp)));
+        if op.read_only && !read_only_may_go((*s).curw_id(), wl, pane_is_active) {
             return Err("client is read-only".to_string());
         }
 
@@ -469,18 +396,13 @@ unsafe fn switch_client(item: *mut cmdq_item, op: SwitchClient) -> Result<(), St
             // client writable (3.8). Without a client the command comes
             // from the server itself (a configuration file), where 3.8
             // would read a null client.
-            if (*tc).flags.intersects(client_flag::READONLY) {
-                let from = match op.from {
-                    Some(id) => client_from_id(id),
-                    None => None,
-                };
-                let uid = match from {
-                    Some(c) => proc_get_peer_uid((*c).peer),
-                    None => libc::getuid(),
-                };
-                if uid != libc::getuid() {
-                    return Err("client is read-only".to_string());
-                }
+            let asker = op.from.and_then(|id| client_from_id(id));
+            let uid = match asker {
+                Some(c) => proc_get_peer_uid((*c).peer),
+                None => libc::getuid(),
+            };
+            if !may_change_read_only((*tc).flags.intersects(client_flag::READONLY), uid, libc::getuid()) {
+                return Err("client is read-only".to_string());
             }
             if (*tc).flags.intersects(client_flag::READONLY) {
                 (*tc).flags &= !(client_flag::READONLY | client_flag::IGNORESIZE);
