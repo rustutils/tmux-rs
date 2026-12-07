@@ -49,7 +49,7 @@
 56 src/format_env.rs
 22 src/hook_monitor.rs
 12 src/hooks.rs
-15 src/hyperlinks_.rs
+12 src/hyperlinks_.rs
 12 src/image_.rs
 32 src/image_sixel.rs
 73 src/input.rs

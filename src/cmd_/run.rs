@@ -693,7 +693,7 @@ impl CmdHost for ItemHost {
                     .unwrap_or(base),
                 CaptureScreen::Base | CaptureScreen::Alternate => base,
             };
-            let links = (*s).hyperlinks.map(|p| &*p as &dyn HyperlinkLookup);
+            let links = (*s).hyperlinks_ptr().map(|p| &*p as &dyn HyperlinkLookup);
             let grid: &mut Grid = if request.screen == CaptureScreen::Alternate {
                 (*s).saved_grid.as_deref_mut()?
             } else {

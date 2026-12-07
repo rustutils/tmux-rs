@@ -649,7 +649,7 @@ pub unsafe fn screen_write_menu(
     choice_gc: *const GridCell,
 ) {
     unsafe {
-        let mut draw = format_drawer((*(*ctx).s).hyperlinks);
+        let mut draw = format_drawer((*(*ctx).s).hyperlinks_ptr());
         let border_gc = cell_ref(border_gc);
         with_writer(ctx, |w| {
             w.menu(
@@ -669,7 +669,7 @@ pub unsafe fn screen_write_box(
     title: Option<&str>,
 ) {
     unsafe {
-        let mut draw = format_drawer((*(*ctx).s).hyperlinks);
+        let mut draw = format_drawer((*(*ctx).s).hyperlinks_ptr());
         let gcp = cell_ref(gcp);
         with_writer(ctx, |w| w.draw_box(nx, ny, lines, gcp, title, &mut draw));
     }

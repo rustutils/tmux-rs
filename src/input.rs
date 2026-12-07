@@ -455,7 +455,7 @@ unsafe fn input_effect(
                 }
             }
             InputEffect::Hyperlink { uri, id } => {
-                let hl: *mut hyperlinks = (*(*sctx).s).hyperlinks.unwrap_or(null_mut());
+                let hl: *mut hyperlinks = (*(*sctx).s).hyperlinks_ptr().unwrap_or(null_mut());
                 let uri = CString::new(uri).unwrap_or_default();
                 let id = id.map(|id| CString::new(id).unwrap_or_default());
                 let link = hyperlinks_put(
@@ -1183,7 +1183,7 @@ mod tests {
 
             let mut uri: *const u8 = null();
             assert!(hyperlinks_get(
-                (*p.screen).hyperlinks.unwrap(),
+                (*p.screen).hyperlinks_ptr().unwrap(),
                 link,
                 &raw mut uri,
                 null_mut(),

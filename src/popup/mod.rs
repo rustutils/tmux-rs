@@ -211,11 +211,8 @@ pub unsafe fn popup_draw_cb(c: *mut client, pd: *mut popup_data) {
         popup_reapply_styles(pd);
         screen_init(s.as_mut_ptr(), sx, sy, 0);
         // The links the program printed, so the cells drawn keep them.
-        if let Some(hl) = (*pd).s.hyperlinks {
-            if let Some(old) = (*s.as_mut_ptr()).hyperlinks {
-                hyperlinks_free(old);
-            }
-            (*s.as_mut_ptr()).hyperlinks = Some(hyperlinks_copy(hl));
+        if let Some(hl) = &(*pd).s.hyperlinks {
+            (*s.as_mut_ptr()).hyperlinks = Some(hl.clone());
         }
         screen_write_start(&raw mut ctx, s.as_mut_ptr());
         screen_write_clearscreen(&raw mut ctx, 8);

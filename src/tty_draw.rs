@@ -22,7 +22,7 @@ pub unsafe fn tty_style_of<'a>(
     defaults: *const GridCell,
     palette: *const colour_palette,
 ) -> OutStyle<'a> {
-    unsafe { tty_out_style(defaults, palette, (*s).hyperlinks.unwrap_or(null_mut())) }
+    unsafe { tty_out_style(defaults, palette, (*s).hyperlinks_ptr().unwrap_or(null_mut())) }
 }
 
 /// The style tmux uses when a caller has none: the default cell, no

@@ -22,8 +22,13 @@ const MAX_HYPERLINKS: usize = 5000;
 
 static HYPERLINKS_NEXT_EXTERNAL_ID: AtomicU64 = AtomicU64::new(1);
 
-/// Global LRU list: (owning hyperlinks tree, inner ID). Front = oldest, back = newest.
-static mut GLOBAL_HYPERLINKS_LRU: VecDeque<(*mut hyperlinks, u32)> = VecDeque::new();
+thread_local! {
+    /// Every link of every set of this thread, oldest first, as the set's
+    /// address and the link's number. A set takes its links out when it
+    /// is reset or dropped, so an address here is always a live set.
+    static HYPERLINKS_LRU: RefCell<VecDeque<(*mut hyperlinks, u32)>> =
+        const { RefCell::new(VecDeque::new()) };
+}
 
 pub struct hyperlinks_uri {
     pub internal_id: *mut u8,
@@ -38,7 +43,6 @@ pub struct hyperlinks {
     /// Secondary index: (`internal_id`, uri) → inner ID.
     /// Anonymous URIs (empty `internal_id`) are NOT indexed here.
     pub by_uri: HashMap<(String, String), u32>,
-    pub references: u32,
 }
 
 /// Resolve cell-level `link` ids back to their URI and external id for the
@@ -81,8 +85,9 @@ unsafe fn hyperlinks_remove_inner(hl: *mut hyperlinks, inner: u32) {
         // Remove from primary store and get the owned Box back
         if let Some(hlu) = (*hl).by_inner.remove(&inner) {
             // Remove from global LRU
-            let lru = &mut *(&raw mut GLOBAL_HYPERLINKS_LRU);
-            lru.retain(|&(tree, id)| !(tree == hl && id == inner));
+            HYPERLINKS_LRU.with_borrow_mut(|lru| {
+                lru.retain(|&(tree, id)| !(tree == hl && id == inner));
+            });
 
             // Remove from URI secondary index
             let int_id = cstr_to_str(hlu.internal_id).to_string();
@@ -151,11 +156,12 @@ pub unsafe fn hyperlinks_put(
         }
 
         // Add to global LRU
-        let lru = &mut *(&raw mut GLOBAL_HYPERLINKS_LRU);
-        lru.push_back((hl, inner));
-        if lru.len() >= MAX_HYPERLINKS {
+        let oldest = HYPERLINKS_LRU.with_borrow_mut(|lru| {
+            lru.push_back((hl, inner));
+            (lru.len() >= MAX_HYPERLINKS).then(|| lru[0])
+        });
+        if let Some((oldest_hl, oldest_inner)) = oldest {
             // Evict oldest
-            let (oldest_hl, oldest_inner) = lru[0];
             hyperlinks_remove_inner(oldest_hl, oldest_inner);
         }
 
@@ -188,24 +194,75 @@ pub unsafe fn hyperlinks_get(
     }
 }
 
-pub unsafe fn hyperlinks_init() -> *mut hyperlinks {
-    let hl = Box::new(hyperlinks {
-        next_inner: 1,
-        by_inner: BTreeMap::new(),
-        by_uri: HashMap::new(),
-        references: 1,
-    });
-    Box::into_raw(hl)
+/// A counted reference to a set of hyperlinks. A screen holds one, and
+/// screens that show the same cells (copy mode's, a popup's drawn copy)
+/// hold clones. The set is freed with its last reference. The links
+/// themselves are still reached through the pointer (`as_ptr`) by the
+/// C-shaped functions of this file. It is a counter by hand and not an
+/// `Rc` because the list of all links names a set by its address.
+pub struct HyperlinksRef {
+    set: NonNull<hyperlinks>,
+    count: Rc<()>,
 }
 
-pub unsafe fn hyperlinks_copy(hl: *mut hyperlinks) -> *mut hyperlinks {
-    unsafe {
-        (*hl).references += 1;
+impl HyperlinksRef {
+    /// A new, empty set.
+    pub fn new() -> Self {
+        let set = Box::new(hyperlinks {
+            next_inner: 1,
+            by_inner: BTreeMap::new(),
+            by_uri: HashMap::new(),
+        });
+        Self {
+            set: NonNull::from(Box::leak(set)),
+            count: Rc::new(()),
+        }
     }
-    hl
+
+    /// The set, for the functions that take a pointer. It is valid
+    /// while this reference or a clone of it lives.
+    pub fn as_ptr(&self) -> *mut hyperlinks {
+        self.set.as_ptr()
+    }
+
+    /// Forgets every link of the set.
+    pub fn reset(&self) {
+        // SAFETY: the set lives while a reference does, and nothing
+        // holds a Rust reference into it across this call.
+        unsafe { hyperlinks_reset(self.set.as_ptr()) }
+    }
 }
 
-pub unsafe fn hyperlinks_reset(hl: *mut hyperlinks) {
+impl Default for HyperlinksRef {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Clone for HyperlinksRef {
+    fn clone(&self) -> Self {
+        Self {
+            set: self.set,
+            count: Rc::clone(&self.count),
+        }
+    }
+}
+
+impl Drop for HyperlinksRef {
+    fn drop(&mut self) {
+        if Rc::strong_count(&self.count) == 1 {
+            // SAFETY: this is the last reference, the set came from a
+            // Box in `new`, and reset takes its links out of the list
+            // of all links first.
+            unsafe {
+                hyperlinks_reset(self.set.as_ptr());
+                drop(Box::from_raw(self.set.as_ptr()));
+            }
+        }
+    }
+}
+
+unsafe fn hyperlinks_reset(hl: *mut hyperlinks) {
     unsafe {
         let inners: Vec<u32> = (*hl).by_inner.keys().copied().collect();
         for inner in inners {
@@ -214,12 +271,3 @@ pub unsafe fn hyperlinks_reset(hl: *mut hyperlinks) {
     }
 }
 
-pub unsafe fn hyperlinks_free(hl: *mut hyperlinks) {
-    unsafe {
-        (*hl).references -= 1;
-        if (*hl).references == 0 {
-            hyperlinks_reset(hl);
-            drop(Box::from_raw(hl));
-        }
-    }
-}

@@ -104,7 +104,7 @@ pub unsafe fn format_draw(
     // a valid base cell and null or valid ranges.
     unsafe {
         let mut host = ScreenHost {
-            hyperlinks: (*(*octx).s).hyperlinks,
+            hyperlinks: (*(*octx).s).hyperlinks_ptr(),
             logging: log_get_level() != 0,
         };
         let drawn = draw::draw(

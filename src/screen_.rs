@@ -171,10 +171,9 @@ pub unsafe fn screen_reinit(s: *mut screen) {
 /// Reset hyperlinks of a screen.
 pub unsafe fn screen_reset_hyperlinks(s: *mut screen) {
     unsafe {
-        if let Some(hl) = (*s).hyperlinks {
-            hyperlinks_reset(hl);
-        } else {
-            (*s).hyperlinks = Some(hyperlinks_init());
+        match &(*s).hyperlinks {
+            Some(hl) => hl.reset(),
+            None => (*s).hyperlinks = Some(HyperlinksRef::new()),
         }
     }
 }
@@ -193,9 +192,7 @@ pub unsafe fn screen_free(s: *mut screen) {
         (*s).saved_grid = None;
         // Grid: Box<Grid> drops automatically when screen is freed
 
-        if let Some(hl) = (*s).hyperlinks {
-            hyperlinks_free(hl);
-        }
+        (*s).hyperlinks = None;
         screen_free_titles(s);
 
         #[cfg(feature = "sixel")]
@@ -209,6 +206,12 @@ pub unsafe fn screen_reset_tabs(s: *mut screen) {
 }
 
 impl screen {
+    /// The screen's set of hyperlinks as the pointer the C-shaped
+    /// functions take, valid while the screen keeps the set.
+    pub fn hyperlinks_ptr(&self) -> Option<*mut hyperlinks> {
+        self.hyperlinks.as_ref().map(HyperlinksRef::as_ptr)
+    }
+
     /// Sets a tab stop every eight columns, as a new screen has them.
     pub fn reset_tabs(&mut self) {
         let sx = self.grid.sx;

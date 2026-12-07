@@ -875,7 +875,7 @@ struct screen {
     /// row (`screen_writer.rs`).
     write_list: Option<Vec<screen_writer::CollectLine>>,
 
-    hyperlinks: Option<*mut hyperlinks>,
+    hyperlinks: Option<HyperlinksRef>,
 
     /// The progress a program reports with OSC 9;4.
     progress_bar: progress_bar,

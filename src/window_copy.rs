@@ -417,12 +417,9 @@ pub unsafe fn window_copy_init(
         (*data).scroll_exit = args_has(args, 'e');
         (*data).hide_position = args_has(args, 'H');
 
-        if let Some(hl) = (*base).hyperlinks {
-            // Free the set screen_init made before replacing it (upstream 314f0ae9).
-            if let Some(old) = (*data).screen.hyperlinks {
-                hyperlinks_free(old);
-            }
-            (*data).screen.hyperlinks = Some(hyperlinks_copy(hl));
+        if let Some(hl) = &(*base).hyperlinks {
+            // The set screen_init made is dropped here (upstream 314f0ae9).
+            (*data).screen.hyperlinks = Some(hl.clone());
         }
         (*data).screen.cx = (*data).cx;
         (*data).screen.cy = (*data).cy;

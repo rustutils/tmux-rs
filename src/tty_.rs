@@ -1140,7 +1140,7 @@ pub(crate) unsafe fn tty_write(
                 ..
             }
         );
-        let style = tty_out_style(&raw const defaults, palette, s.hyperlinks.unwrap_or(null_mut()));
+        let style = tty_out_style(&raw const defaults, palette, s.hyperlinks_ptr().unwrap_or(null_mut()));
         tty_each_shown(target, geo, pos, invisible, |c, ctx| {
             // Nothing lies over a popup, anything else is drawn under
             // what lies over the client.

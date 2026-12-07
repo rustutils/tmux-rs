@@ -3911,7 +3911,7 @@ pub unsafe fn format_grid_hyperlink(
             return None;
         }
         if !hyperlinks_get(
-            (*s).hyperlinks.unwrap_or(null_mut()),
+            (*s).hyperlinks_ptr().unwrap_or(null_mut()),
             gc.link,
             &mut uri,
             null_mut(),
