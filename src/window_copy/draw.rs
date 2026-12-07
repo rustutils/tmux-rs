@@ -9,9 +9,101 @@
 
 #![forbid(unsafe_code)]
 
-use super::state::{CopyHost, CopyLook, CopyMode, selflag, window_copy_mark};
-use crate::screen_writer::{ScreenWriter, WriterSink, WriterState, make_collect_list};
-use crate::{GRID_DEFAULT_CELL, GridCell, GridFlag, modekey};
+use super::state::{
+    CopyHost, CopyLook, CopyMode, LineNumbers, line_sel, selflag, window_copy_mark,
+};
+use crate::screen_writer::{
+    ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, WriterState, make_collect_list,
+};
+use crate::window_visible::{PaneFrame, VisibleRanges, WindowGeometry};
+use crate::{GRID_DEFAULT_CELL, GridCell, GridFlag, modekey, screen};
+
+/// A sink for drawing on the mode's screen without a terminal, over the
+/// pane's sink (where 3.8 calls `screen_write_start` without a pane and
+/// sets `PANE_REDRAW` after). Only what changes the screen itself
+/// reaches the pane's sink.
+struct Offline<'a, S: WriterSink>(&'a mut S);
+
+impl<S: WriterSink> WriterSink for Offline<'_, S> {
+    fn sync_start(&mut self, _pos: &TtyPos, _sync: bool, _s: &screen) {}
+
+    fn write(&mut self, _pos: &TtyPos, _cmd: TtyCmd<'_>, _s: &screen) {}
+
+    fn cursor_moved(&mut self) {}
+
+    fn redraw(&mut self) {}
+
+    fn has_pane(&self) -> bool {
+        false
+    }
+
+    fn frame(&mut self) -> Option<PaneFrame> {
+        None
+    }
+
+    fn visible_ranges(&mut self, px: i32, py: i32, width: u32, r: &mut VisibleRanges) {
+        WindowGeometry::default().visible_ranges(None, px, py, width, r);
+    }
+
+    fn obscured(&mut self) -> bool {
+        false
+    }
+
+    fn draw_stopped(&mut self) -> bool {
+        false
+    }
+
+    fn mark_dirty(&mut self, _y: u32, _ny: u32, _sy: u32) {}
+
+    fn sync_end(&mut self, _on: bool, _sy: u32) -> Option<Vec<u32>> {
+        None
+    }
+
+    fn full_redraw(&mut self, _pos: &TtyPos, _s: &screen) {}
+
+    fn alternate_screen(&mut self) -> bool {
+        true
+    }
+
+    fn alternate(
+        &mut self,
+        s: &mut screen,
+        on: bool,
+        gc: Option<&mut GridCell>,
+        cursor: bool,
+    ) -> bool {
+        self.0.alternate(s, on, gc, cursor)
+    }
+
+    fn image(&mut self, s: &mut screen, op: ImageOp) -> bool {
+        self.0.image(s, op)
+    }
+
+    #[cfg(feature = "sixel")]
+    fn image_size(&mut self) -> Option<(u32, u32)> {
+        self.0.image_size()
+    }
+
+    #[cfg(feature = "sixel")]
+    fn image_crop(&mut self, oy: u32, sx: u32, sy: u32) -> Option<(u32, u32)> {
+        self.0.image_crop(oy, sx, sy)
+    }
+
+    #[cfg(feature = "sixel")]
+    fn write_image(&mut self, _pos: &TtyPos, _s: &mut screen) {}
+
+    fn vs_always_wide(&mut self) -> bool {
+        self.0.vs_always_wide()
+    }
+
+    fn scroll_on_clear(&mut self) -> bool {
+        false
+    }
+
+    fn now(&self) -> i64 {
+        self.0.now()
+    }
+}
 
 /// What a run of drawing writes with, from `CopyMode::start` to
 /// `CopyMode::stop`: the writer's state, the sink and what the drawing
@@ -193,9 +285,10 @@ impl CopyMode {
     }
 
     /// Writes row `py` of the shown screen (`window_copy_write_line`):
-    /// the line of the backing screen, on the top row the position line
-    /// (copy-mode-position-format laid out over the row), and a `$`
-    /// where the cursor is past the last column.
+    /// the line number in the gutter when numbers are shown, the line of
+    /// the backing screen after it, on the top row the position line
+    /// (copy-mode-position-format laid out over the row after the
+    /// gutter), and a `$` where the cursor is past the last column.
     pub(super) fn write_line<S: WriterSink, H: CopyHost>(
         &mut self,
         pen: &mut Pen<'_, S, H>,
@@ -204,10 +297,36 @@ impl CopyMode {
         let look = pen.look;
         let hsize = self.backing.grid.hsize;
         let sx = self.screen.grid.sx;
-        let width = 0;
-        let content_sx = sx;
+        let width = self.line_number_width(look.line_numbers);
+        let content_sx = if width >= sx {
+            1
+        } else if width != 0 {
+            sx - width
+        } else {
+            sx
+        };
 
         self.writer(pen).cursor_move(Some(0), Some(py), false);
+
+        if width != 0 {
+            let current = py == self.cy;
+            let absolute = hsize - self.oy + py + 1;
+            let number = match self.line_number_mode(look.line_numbers) {
+                LineNumbers::Default => py.abs_diff(self.oy),
+                LineNumbers::Absolute => absolute,
+                LineNumbers::Hybrid if current => absolute,
+                _ => py.abs_diff(self.cy),
+            };
+            let style = if current {
+                &look.current_line_number
+            } else {
+                &look.line_number
+            };
+            let text = format!("{number:>0$} ", width as usize - 1);
+            let mut w = self.writer(pen);
+            w.cursor_move(Some(0), Some(py), false);
+            w.nputs(width as isize, style, text.as_bytes());
+        }
 
         self.write_one(pen, width, py, hsize - self.oy + py, content_sx);
 
@@ -228,9 +347,9 @@ impl CopyMode {
         }
 
         if py == self.cy && self.cx >= content_sx {
-            let cx = self.cx;
+            let x = CopyMode::cursor_offset(width, self.cx, sx);
             let mut w = self.writer(pen);
-            w.cursor_move(Some(cx), Some(py), false);
+            w.cursor_move(Some(x), Some(py), false);
             w.putc(&GRID_DEFAULT_CELL, b'$');
         }
     }
@@ -287,8 +406,28 @@ impl CopyMode {
     }
 
     /// Draws `ny` rows from row `py` and puts the screen's cursor on the
-    /// mode's (`window_copy_redraw_lines`).
+    /// mode's (`window_copy_redraw_lines`). With line numbers shown the
+    /// rows are written to the screen only and the pane is redrawn
+    /// whole, as 3.8 does.
     pub(crate) fn redraw_lines<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+        py: u32,
+        ny: u32,
+    ) {
+        if self.line_number_width(look.line_numbers) != 0 {
+            self.write_rows(&mut Offline(&mut *sink), look, host, py, ny);
+            sink.redraw();
+            return;
+        }
+        self.write_rows(sink, look, host, py, ny);
+    }
+
+    /// Writes `ny` rows from row `py` with `sink` and puts the screen's
+    /// cursor on the mode's.
+    fn write_rows<S: WriterSink, H: CopyHost>(
         &mut self,
         sink: &mut S,
         look: &CopyLook,
@@ -300,7 +439,7 @@ impl CopyMode {
         for i in py..(py + ny) {
             self.write_line(&mut pen, i);
         }
-        let (cx, cy) = (self.cx, self.cy);
+        let (cx, cy) = self.screen_cursor(look.line_numbers);
         self.writer(&mut pen).cursor_move(Some(cx), Some(cy), false);
         self.stop(pen);
     }
@@ -339,6 +478,28 @@ impl CopyMode {
         let old_cy = self.cy;
         self.cx = cx;
         self.cy = cy;
+        if self.line_numbers_active(look.line_numbers) {
+            // Relative numbers change with the line, and a selection or
+            // a cursor past the content is drawn over the gutter's edge.
+            let width = self.line_number_width(look.line_numbers);
+            if self.screen.sel.is_some()
+                || self.lineflag != line_sel::LINE_SEL_NONE
+                || old_cy != self.cy
+            {
+                self.redraw_screen(sink, look, host);
+                return;
+            }
+            let content_sx = if width >= sx { 1 } else { sx - width };
+            if old_cx >= content_sx || self.cx >= content_sx {
+                self.redraw_screen(sink, look, host);
+                return;
+            }
+            let mut pen = self.start(sink, look, host);
+            let (x, y) = self.screen_cursor(look.line_numbers);
+            self.writer(&mut pen).cursor_move(Some(x), Some(y), false);
+            self.stop(pen);
+            return;
+        }
         if old_cy != self.cy && look.current_line_active {
             // Both lines change their style.
             self.redraw_lines(sink, look, host, old_cy, 1);
@@ -392,6 +553,27 @@ impl CopyMode {
             self.redraw_screen(sink, look, host);
             return;
         }
+        match self.line_number_mode(look.line_numbers) {
+            LineNumbers::Off => self.scroll_up_rows(sink, look, host, ny),
+            // Only absolute numbers stay with their lines.
+            LineNumbers::Absolute => {
+                self.scroll_up_rows(&mut Offline(&mut *sink), look, host, ny);
+                sink.redraw();
+            }
+            _ => self.redraw_screen(sink, look, host),
+        }
+    }
+
+    /// Deletes `ny` rows at the top, fewer than the screen has, and
+    /// writes the rows that changed after a scroll up.
+    fn scroll_up_rows<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+        ny: u32,
+    ) {
+        let sy = self.screen.grid.sy;
         let mut pen = self.start(sink, look, host);
         {
             let mut w = self.writer(&mut pen);
@@ -409,7 +591,7 @@ impl CopyMode {
         if self.screen.sel.is_some() && sy > ny {
             self.write_line(&mut pen, sy - ny - 1);
         }
-        let (cx, cy) = (self.cx, self.cy);
+        let (cx, cy) = self.screen_cursor(look.line_numbers);
         self.writer(&mut pen).cursor_move(Some(cx), Some(cy), false);
         self.stop(pen);
     }
@@ -453,6 +635,26 @@ impl CopyMode {
             self.redraw_screen(sink, look, host);
             return;
         }
+        match self.line_number_mode(look.line_numbers) {
+            LineNumbers::Off => self.scroll_down_rows(sink, look, host, ny),
+            LineNumbers::Absolute => {
+                self.scroll_down_rows(&mut Offline(&mut *sink), look, host, ny);
+                sink.redraw();
+            }
+            _ => self.redraw_screen(sink, look, host),
+        }
+    }
+
+    /// Inserts `ny` rows at the top, fewer than the screen has, and
+    /// writes the rows that changed after a scroll down.
+    fn scroll_down_rows<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+        ny: u32,
+    ) {
+        let sy = self.screen.grid.sy;
         let mut pen = self.start(sink, look, host);
         {
             let mut w = self.writer(&mut pen);
@@ -466,9 +668,36 @@ impl CopyMode {
             // Take the old position line away.
             self.write_line(&mut pen, 1);
         }
-        let (cx, cy) = (self.cx, self.cy);
+        let (cx, cy) = self.screen_cursor(look.line_numbers);
         self.writer(&mut pen).cursor_move(Some(cx), Some(cy), false);
         self.stop(pen);
+    }
+
+    /// Turns line numbers on or off and draws the screen when that
+    /// changed anything (`window_copy_set_line_numbers1`). On follows
+    /// the copy-mode-line-numbers option, but with `force` and the
+    /// option off the default numbers are shown.
+    pub(crate) fn set_line_numbers<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+        enabled: bool,
+        force: bool,
+    ) {
+        let active = self.line_numbers_active(look.line_numbers);
+        let line_numbers = if !enabled {
+            0
+        } else if force && look.line_numbers == LineNumbers::Off {
+            2
+        } else {
+            1
+        };
+        if self.line_numbers == line_numbers && active == enabled {
+            return;
+        }
+        self.line_numbers = line_numbers;
+        self.redraw_screen(sink, look, host);
     }
 
     /// Shows or hides the position line (the `toggle-position` command).
@@ -753,6 +982,135 @@ mod tests {
         assert_eq!(fgs(&m, 1)[..3], [3, 3, 8]);
         m.redraw_screen(&mut sink, &look(modekey::MODEKEY_VI), &TestHost::default());
         assert_eq!(fgs(&m, 1)[..3], [2, 2, 8]);
+    }
+
+    #[test]
+    fn the_gutter_has_room_for_every_line_and_at_least_three_digits() {
+        let mut m = mode(12, 4, &LINES);
+        assert_eq!(m.line_number_width(LineNumbers::Default), 4);
+        assert_eq!(m.line_number_width(LineNumbers::Off), 0);
+        m.line_numbers = 0;
+        assert_eq!(m.line_number_width(LineNumbers::Absolute), 0);
+
+        // 999 lines and one more need four digits, 998 and one more
+        // three.
+        let lines: Vec<String> = (0..999).map(|n| n.to_string()).collect();
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let m = mode(12, 4, &lines);
+        assert_eq!(m.line_number_width(LineNumbers::Default), 5);
+        let m = mode(12, 4, &lines[1..]);
+        assert_eq!(m.line_number_width(LineNumbers::Default), 4);
+    }
+
+    #[test]
+    fn columns_are_offset_past_the_gutter_and_back() {
+        // No gutter: nothing moves.
+        assert_eq!(CopyMode::cursor_offset(0, 7, 10), 7);
+        assert_eq!(CopyMode::cursor_unoffset(0, 7, 10), 7);
+        // Six columns are left after a gutter of four.
+        assert_eq!(CopyMode::cursor_offset(4, 0, 10), 4);
+        assert_eq!(CopyMode::cursor_offset(4, 5, 10), 9);
+        assert_eq!(CopyMode::cursor_offset(4, 6, 10), 9);
+        assert_eq!(CopyMode::cursor_unoffset(4, 2, 10), 0);
+        assert_eq!(CopyMode::cursor_unoffset(4, 6, 10), 2);
+        assert_eq!(CopyMode::cursor_unoffset(4, 9, 10), 5);
+        // A gutter as wide as the screen leaves one column.
+        assert_eq!(CopyMode::cursor_offset(4, 0, 4), 4);
+        assert_eq!(CopyMode::cursor_offset(4, 1, 4), 3);
+        assert_eq!(CopyMode::cursor_unoffset(4, 3, 4), 0);
+    }
+
+    #[test]
+    fn line_numbers_are_drawn_in_the_gutter_for_each_mode() {
+        let numbers = |option: LineNumbers, oy: u32| {
+            let mut m = mode(16, 4, &LINES);
+            let mut look = look(modekey::MODEKEY_VI);
+            look.line_numbers = option;
+            look.position_format.clear();
+            m.oy = oy;
+            m.cy = 1;
+            m.redraw_screen(&mut Recorder::default(), &look, &TestHost::default());
+            (rows(&m), fgs(&m, 1)[..4].to_vec(), fgs(&m, 0)[..4].to_vec())
+        };
+        let (r, current, other) = numbers(LineNumbers::Default, 2);
+        assert_eq!(r, ["  2 two", "  1 three", "  0 four", "  1 five"]);
+        assert_eq!((current, other), (vec![6; 4], vec![5; 4]));
+        let (r, ..) = numbers(LineNumbers::Absolute, 2);
+        assert_eq!(r, ["  3 two", "  4 three", "  5 four", "  6 five"]);
+        let (r, ..) = numbers(LineNumbers::Relative, 0);
+        assert_eq!(r, ["  1 four", "  0 five", "  1 six", "  2 seven"]);
+        let (r, ..) = numbers(LineNumbers::Hybrid, 0);
+        assert_eq!(r, ["  1 four", "  6 five", "  1 six", "  2 seven"]);
+    }
+
+    #[test]
+    fn with_line_numbers_the_screen_is_drawn_and_the_pane_redrawn() {
+        let mut m = mode(16, 4, &LINES);
+        let mut look = look(modekey::MODEKEY_VI);
+        look.line_numbers = LineNumbers::Absolute;
+        let host = TestHost::default();
+
+        // Nothing reaches the terminal: the pane is redrawn whole.
+        let mut sink = Recorder::default();
+        m.redraw_screen(&mut sink, &look, &host);
+        assert!(sink.recs.is_empty());
+        assert_eq!(sink.redraws, 1);
+        assert_eq!((m.screen.cx, m.screen.cy), (4, 0));
+
+        // A move on the same row only moves the cursor past the gutter.
+        let mut sink = Recorder::default();
+        m.update_cursor(&mut sink, &look, &host, 2, 0);
+        assert_eq!((sink.redraws, m.screen.cx), (0, 6));
+        // Another row draws every number again.
+        m.update_cursor(&mut sink, &look, &host, 2, 1);
+        assert_eq!(sink.redraws, 1);
+
+        // Absolute numbers scroll with their lines.
+        let mut sink = Recorder::default();
+        m.scroll_down(&mut sink, &look, &host, 1);
+        assert_eq!(sink.redraws, 1);
+        assert_eq!(row(&m, 1), "  5 four");
+        assert_eq!((m.screen.cx, m.screen.cy), (6, 1));
+    }
+
+    #[test]
+    fn the_selection_starts_past_the_gutter() {
+        let mut m = mode(16, 4, &LINES);
+        let mut look = look(modekey::MODEKEY_VI);
+        look.line_numbers = LineNumbers::Default;
+        let host = TestHost::default();
+        m.selx = 0;
+        m.sely = 4;
+        m.endselx = 2;
+        m.endsely = 5;
+        m.cursordrag = super::super::state::cursordrag::CURSORDRAG_NONE;
+        m.screen.sel = None;
+        assert!(m.set_selection(&mut Recorder::default(), &look, &host, false, false));
+        let sel = m.screen.sel.as_ref().expect("selection");
+        assert_eq!((sel.sx, sel.ex, sel.clipx), (4, 6, 4));
+        // The gutter of the middle rows is never selected.
+        assert!(!crate::screen_selected(&m.screen, 3, 1));
+        assert!(crate::screen_selected(&m.screen, 4, 1));
+    }
+
+    #[test]
+    fn the_line_number_commands_follow_the_option_or_force_default() {
+        let mut m = mode(16, 4, &LINES);
+        let mut look = look(modekey::MODEKEY_VI);
+        let host = TestHost::default();
+        let mut sink = Recorder::default();
+        // On without force follows the option, which is off.
+        m.set_line_numbers(&mut sink, &look, &host, true, false);
+        assert!(!m.line_numbers_active(look.line_numbers));
+        // Forced on shows the default numbers.
+        m.set_line_numbers(&mut sink, &look, &host, true, true);
+        assert_eq!(m.line_number_mode(look.line_numbers), LineNumbers::Default);
+        assert_eq!(row(&m, 0), "  0 four   [0/4]");
+        m.set_line_numbers(&mut sink, &look, &host, false, false);
+        assert_eq!(row(&m, 0), "four       [0/4]");
+        look.line_numbers = LineNumbers::Relative;
+        m.set_line_numbers(&mut sink, &look, &host, true, false);
+        assert_eq!(m.line_number_mode(look.line_numbers), LineNumbers::Relative);
     }
 
     #[test]

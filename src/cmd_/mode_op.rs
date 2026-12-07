@@ -38,8 +38,9 @@ pub enum Mode {
 }
 
 /// copy-mode, in C's order: the mode starts in `pane` showing
-/// `source`'s screen (or is already on), a drag starts when it was
-/// just started for a mouse event, then -u pages up and -d down.
+/// `source`'s screen (or is already on), line numbers are turned on or
+/// off, a drag starts when it was just started for a mouse event, then
+/// -u pages up and -d down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CopyMode {
     pub pane: PaneId,
@@ -53,6 +54,9 @@ pub struct CopyMode {
     pub page_down: bool,
     /// -e: leave the mode when a page down reaches the bottom.
     pub exit_at_bottom: bool,
+    /// Whether line numbers follow the copy-mode-line-numbers option:
+    /// not for a mode started from a mouse key.
+    pub line_numbers: bool,
 }
 
 /// display-panes: panes-mode in `pane`, with what 3.8's init reads

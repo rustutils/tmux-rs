@@ -228,13 +228,26 @@ impl CopyMode {
             return false;
         }
 
-        // Set colours and selection.
+        // Set colours and selection. The gutter is never selected, and
+        // the ends are columns of the shown screen.
+        let width = self.line_number_width(look.line_numbers);
+        let screen_sx = self.screen.grid.sx;
+        let clipx = width.min(screen_sx.saturating_sub(1));
+        let (sx, endsx) = if width != 0 {
+            (
+                CopyMode::cursor_offset(width, sx, screen_sx),
+                CopyMode::cursor_offset(width, endsx, screen_sx),
+            )
+        } else {
+            (sx, endsx)
+        };
         self.screen.set_selection(
             sx,
             sy,
             endsx,
             endsy,
             u32::from(self.rectflag),
+            clipx,
             self.modekeys,
             &look.selection,
         );

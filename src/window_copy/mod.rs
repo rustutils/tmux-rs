@@ -327,8 +327,8 @@ pub unsafe fn window_copy_init(
             // The set screen::new made is dropped here (upstream 314f0ae9).
             (*data).mode.screen.hyperlinks = Some(hl.clone());
         }
-        (*data).mode.screen.cx = (*data).mode.cx;
-        (*data).mode.screen.cy = (*data).mode.cy;
+        let option = window_copy_line_numbers_option(wme);
+        ((*data).mode.screen.cx, (*data).mode.screen.cy) = (*data).mode.screen_cursor(option);
         (*data).mode.mx = (*data).mode.cx;
         (*data).mode.my = (*data).mode.backing.grid.hsize + (*data).mode.cy - (*data).mode.oy;
         (*data).mode.showmark = false;
@@ -455,6 +455,24 @@ pub unsafe fn window_copy_vadd(wp: *mut window_pane, parse: i32, args: std::fmt:
         window_copy_redraw_lines(wme, old_cy, (*backing).cy - old_cy + 1);
 
         screen_write_stop(&raw mut ctx);
+    }
+}
+
+/// Turns line numbers on or off in the pane's copy mode, if copy mode
+/// (not view mode) is its first mode (`window_copy_set_line_numbers`).
+/// On follows the copy-mode-line-numbers option.
+///
+/// # Safety
+/// `wp` must be a registered pane.
+pub unsafe fn window_copy_set_line_numbers(wp: *mut window_pane, enabled: bool) {
+    unsafe {
+        let wme = (*wp).modes.first().copied().unwrap_or(null_mut());
+        if wme.is_null() || !std::ptr::eq((*wme).mode, &raw const WINDOW_COPY_MODE) {
+            return;
+        }
+        window_copy_draw(wme, |mode, sink, look, host| {
+            mode.set_line_numbers(sink, look, host, enabled, false);
+        });
     }
 }
 
@@ -2980,6 +2998,8 @@ unsafe fn window_copy_look(wme: *mut window_mode_entry) -> CopyLook {
             matched: cell("copy-mode-match-style"),
             current: cell("copy-mode-current-match-style"),
             mark: cell("copy-mode-mark-style"),
+            line_number: cell("copy-mode-line-number-style"),
+            current_line_number: cell("copy-mode-current-line-number-style"),
             keys: modekey::try_from(options_get_number_(oo, "mode-keys") as i32)
                 .expect("invalid modekey"),
             line_numbers: LineNumbers::from_option(options_get_number_(
@@ -3000,6 +3020,18 @@ unsafe fn window_copy_keys(wme: *mut window_mode_entry) -> modekey {
     unsafe {
         let oo = (*window_pane_window(pane_ptr_from_id((*wme).wp))).options;
         modekey::try_from(options_get_number_(oo, "mode-keys") as i32).expect("invalid modekey")
+    }
+}
+
+/// The copy-mode-line-numbers option of the window the mode's pane is
+/// in.
+///
+/// # Safety
+/// `wme` must be a valid mode entry of a pane that is registered.
+unsafe fn window_copy_line_numbers_option(wme: *mut window_mode_entry) -> LineNumbers {
+    unsafe {
+        let oo = (*window_pane_window(pane_ptr_from_id((*wme).wp))).options;
+        LineNumbers::from_option(options_get_number_(oo, "copy-mode-line-numbers"))
     }
 }
 
@@ -3288,9 +3320,24 @@ pub unsafe fn window_copy_copy_buffer(
         let mut ctx = screen_write_ctx::new();
 
         if set_clip && options_get_number_(GLOBAL_OPTIONS, "set-clipboard") != 0 {
+            // A pane waiting for a redraw writes nothing, and with line
+            // numbers the mode's drawing leaves it waiting: the flag is
+            // put aside for the clipboard write.
+            let data: *mut window_copy_mode_data = (*wme).data.cast();
+            let redraw = if (*data)
+                .mode
+                .line_numbers_active(window_copy_line_numbers_option(wme))
+            {
+                let flags = (*wp).flags & window_pane_flags::PANE_REDRAW;
+                (*wp).flags &= !window_pane_flags::PANE_REDRAW;
+                flags
+            } else {
+                window_pane_flags::empty()
+            };
             screen_write_start_pane(&raw mut ctx, wp, null_mut());
             screen_write_setselection(&raw mut ctx, c!(""), buf.cast(), len as u32);
             screen_write_stop(&raw mut ctx);
+            (*wp).flags |= redraw;
             events_fire_pane("pane-set-clipboard", wp);
         }
 
@@ -3579,6 +3626,8 @@ pub unsafe fn window_copy_move_mouse(m: *mut mouse_event) {
             return;
         }
 
+        let data: *mut window_copy_mode_data = (*wme).data.cast();
+        let x = (*data).mode.unoffset(window_copy_line_numbers_option(wme), x);
         window_copy_update_cursor(wme, x, y);
     }
 }
@@ -3605,10 +3654,11 @@ pub unsafe fn window_copy_start_drag(c: *mut client, m: *mut mouse_event) {
         if cmd_mouse_at(wp.as_ptr(), &*m, &raw mut x, &raw mut y, 1) != 0 {
             return;
         }
+        let data: *mut window_copy_mode_data = (*wme).data.cast();
+        x = (*data).mode.unoffset(window_copy_line_numbers_option(wme), x);
 
         (*c).mouse.take_drag(MouseDrag::CopySelection, Some(MouseDrag::CopySelection));
 
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
         let yg = (*data).mode.backing.grid.hsize + y - (*data).mode.oy;
         if x < (*data).mode.selrx || x > (*data).mode.endselrx || yg != (*data).mode.selry {
             (*data).mode.selflag = selflag::SEL_CHAR;
@@ -3665,6 +3715,7 @@ pub unsafe fn window_copy_drag_update(c: *mut client, m: *mut mouse_event) {
         if cmd_mouse_at(wp.as_ptr(), &*m, &raw mut x, &raw mut y, 0) != 0 {
             return;
         }
+        x = (*data).mode.unoffset(window_copy_line_numbers_option(wme), x);
         let old_cx = (*data).mode.cx;
         let old_cy = (*data).mode.cy;
 
@@ -3704,6 +3755,14 @@ pub unsafe fn window_copy_drag_release(c: *mut client, m: *mut mouse_event) {
         }
 
         let data: *mut window_copy_mode_data = (*wme).data.cast();
+        // The cursor follows the release when line numbers are shown
+        // (3.8).
+        if (*data)
+            .mode
+            .line_numbers_active(window_copy_line_numbers_option(wme))
+        {
+            window_copy_drag_update(c, m);
+        }
         (*data).dragtimer = None;
     }
 }

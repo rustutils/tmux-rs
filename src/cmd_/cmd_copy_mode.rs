@@ -101,6 +101,7 @@ fn cmd_copy_mode_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         page_up: args.has('u'),
         page_down: args.has('d'),
         exit_at_bottom: args.has('e'),
+        line_numbers: !crate::KEYC_IS_MOUSE(ctx.event_key()),
     }));
     Ok(CmdFlow::Done)
 }
@@ -159,6 +160,7 @@ mod tests {
             page_up: false,
             page_down: false,
             exit_at_bottom: false,
+            line_numbers: true,
         }
     }
 

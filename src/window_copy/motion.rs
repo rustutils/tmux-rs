@@ -283,7 +283,9 @@ impl CopyMode {
 
     /// Scrolls so that `linestr` lines of the history are below the
     /// screen (`window_copy_goto_line`). A number below 0 or above the
-    /// history's size is the top of the history. Text that is not a
+    /// history's size is the top of the history. With absolute line
+    /// numbers shown `linestr` is the number of the line to show at the
+    /// top, counted from 1 at the top of the history. Text that is not a
     /// number of at least -1 changes nothing.
     pub(crate) fn goto_line<S: WriterSink, H: CopyHost>(
         &mut self,
@@ -298,11 +300,17 @@ impl CopyMode {
         else {
             return;
         };
-        if lineno < 0 || lineno as u32 > self.backing.grid.hsize {
-            lineno = self.backing.grid.hsize as i32;
+        let hsize = self.backing.grid.hsize;
+        if self.line_number_is_absolute(look.line_numbers) {
+            // The number of a line from the top, as the gutter shows it.
+            let line = (lineno.max(1) as u32).min(hsize + 1);
+            self.oy = hsize - (line - 1);
+        } else {
+            if lineno < 0 || lineno as u32 > hsize {
+                lineno = hsize as i32;
+            }
+            self.oy = lineno as u32;
         }
-
-        self.oy = lineno as u32;
         self.update_selection(sink, look, host, true, false);
         self.redraw_screen(sink, look, host);
     }

@@ -1885,6 +1885,8 @@ pub(crate) mod testing {
     pub(crate) struct Recorder {
         pub(crate) recs: Vec<Rec>,
         pub(crate) moves: usize,
+        /// How often the pane was asked to be redrawn.
+        pub(crate) redraws: usize,
         /// The size in cells of the image being written.
         pub(crate) image: Option<(u32, u32)>,
         /// Whether the screen is the alternate one.
@@ -1953,7 +1955,9 @@ pub(crate) mod testing {
             self.moves += 1;
         }
 
-        fn redraw(&mut self) {}
+        fn redraw(&mut self) {
+            self.redraws += 1;
+        }
 
         fn has_pane(&self) -> bool {
             self.pane

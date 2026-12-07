@@ -13,7 +13,8 @@
 //! theme colours. Times on the position line become HH:MM:SS.
 //!
 //! Cases that differ today are in `KNOWN` with the issue that removes
-//! them, and such a case must differ.
+//! them, and such a case must differ. `TMUX_NET_SHOW=1` prints what this
+//! build draws for each case.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -148,6 +149,9 @@ fn like_3_8(cases: &[Case]) {
     for (name, keys, steps) in cases {
         let want = drawn(&harness::reference_bin(), keys, steps);
         let got = drawn(&harness::cargo_bin(), keys, steps);
+        if std::env::var_os("TMUX_NET_SHOW").is_some() {
+            println!("{name}:\n{}", got.join("\n"));
+        }
         let known = KNOWN.iter().find(|k| k.0 == *name);
         if (want != got) != known.is_some() {
             let mut text = format!(
@@ -201,6 +205,16 @@ const POSITION: &[Case] = &[
         "cursor-style",
         "vi",
         &[":set -g cursor-style blinking-bar", ":copy-mode"],
+    ),
+    (
+        // The pane's own style shows in the mode, as in 3.8.
+        "cursor-style-global",
+        "vi",
+        &[
+            ":set -g cursor-style bar",
+            ":set -p cursor-style underline",
+            ":copy-mode",
+        ],
     ),
 ];
 
@@ -316,6 +330,75 @@ const NUMBERS: &[Case] = &[
         ],
     ),
     (
+        "numbers-scroll-relative",
+        "vi",
+        &[
+            ":set -g copy-mode-line-numbers relative",
+            ":copy-mode",
+            "2*cursor-up",
+            "3*scroll-up",
+            "scroll-down",
+        ],
+    ),
+    (
+        "numbers-goto-line",
+        "vi",
+        &[
+            ":set -g copy-mode-line-numbers absolute",
+            ":copy-mode",
+            "goto-line 7",
+        ],
+    ),
+    (
+        "numbers-on-command",
+        "vi",
+        &["line-numbers-on", "3*cursor-up", "cursor-right"],
+    ),
+    (
+        "numbers-off-command",
+        "vi",
+        &[
+            ":set -g copy-mode-line-numbers hybrid",
+            ":copy-mode",
+            "2*cursor-up",
+            "line-numbers-off",
+        ],
+    ),
+    (
+        "numbers-toggle",
+        "emacs",
+        &[
+            "line-numbers-toggle",
+            "page-up",
+            "line-numbers-toggle",
+            "line-numbers-toggle",
+        ],
+    ),
+    (
+        "numbers-rectangle",
+        "vi",
+        &[
+            ":set -g copy-mode-line-numbers default",
+            ":copy-mode",
+            "4*cursor-up",
+            "begin-selection",
+            "rectangle-on",
+            "cursor-up",
+            "60*cursor-right",
+        ],
+    ),
+    (
+        "numbers-current-line",
+        "vi",
+        &[
+            ":set -g copy-mode-line-numbers absolute",
+            ":set -g copy-mode-current-line-style bg=blue",
+            ":copy-mode",
+            "3*cursor-up",
+            "scroll-up",
+        ],
+    ),
+    (
         "numbers-past-the-end",
         "emacs",
         &[
@@ -328,14 +411,7 @@ const NUMBERS: &[Case] = &[
 ];
 
 /// Cases that differ from 3.8 today, with the issue.
-const KNOWN: &[(&str, &str)] = &[
-    ("numbers-default", "ENG-453"),
-    ("numbers-absolute", "ENG-453"),
-    ("numbers-relative", "ENG-453"),
-    ("numbers-hybrid", "ENG-453"),
-    ("numbers-selection", "ENG-453"),
-    ("numbers-past-the-end", "ENG-453"),
-];
+const KNOWN: &[(&str, &str)] = &[];
 
 #[test]
 fn position_drawn_like_3_8() {

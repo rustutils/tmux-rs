@@ -98,6 +98,11 @@ pub(crate) struct CopyLook {
     pub(crate) current: GridCell,
     /// The cell of `copy-mode-mark-style`: the line of the mark.
     pub(crate) mark: GridCell,
+    /// The cell of `copy-mode-line-number-style`: a line's number.
+    pub(crate) line_number: GridCell,
+    /// The cell of `copy-mode-current-line-number-style`: the number of
+    /// the cursor's line.
+    pub(crate) current_line_number: GridCell,
     /// The `mode-keys` option as it is now. `CopyMode::modekeys` is the
     /// value when the mode started.
     pub(crate) keys: modekey,
@@ -362,6 +367,67 @@ impl CopyMode {
         self.line_number_mode(option) != LineNumbers::Off
     }
 
+    /// The width of the line number gutter, the number and a space after
+    /// it, 0 when no numbers are shown (`window_copy_line_number_width`).
+    /// The number has room for every line of the backing screen and one
+    /// more, and at least three digits.
+    pub(crate) fn line_number_width(&self, option: LineNumbers) -> u32 {
+        if !self.line_numbers_active(option) {
+            return 0;
+        }
+        let mut lines = self.backing.grid.hsize + self.backing.grid.sy + 1;
+        let mut digits = 1;
+        while lines >= 10 {
+            lines /= 10;
+            digits += 1;
+        }
+        digits.max(3) + 1
+    }
+
+    /// The column of the shown screen where the mode's column `cx` is
+    /// drawn, past a gutter of `width` on a screen of `sx` columns
+    /// (`window_copy_cursor_offset`). A column past the room left after
+    /// the gutter is the last column.
+    pub(crate) fn cursor_offset(width: u32, cx: u32, sx: u32) -> u32 {
+        if width == 0 {
+            return cx;
+        }
+        let content = if width >= sx { 1 } else { sx - width };
+        if cx >= content {
+            return sx.saturating_sub(1);
+        }
+        width + cx
+    }
+
+    /// The mode's column for the column `vx` of the shown screen, the
+    /// reverse of `cursor_offset` (`window_copy_cursor_unoffset`): the
+    /// gutter is column 0, a column past the room left after it the last
+    /// one there is.
+    pub(crate) fn cursor_unoffset(width: u32, vx: u32, sx: u32) -> u32 {
+        if width == 0 {
+            return vx;
+        }
+        let content = if width >= sx { 1 } else { sx - width };
+        if vx < width {
+            return 0;
+        }
+        (vx - width).min(content - 1)
+    }
+
+    /// The mode's column for the column `x` of the shown screen, a
+    /// click's, with `option` the copy-mode-line-numbers option.
+    pub(crate) fn unoffset(&self, option: LineNumbers, x: u32) -> u32 {
+        let width = self.line_number_width(option);
+        Self::cursor_unoffset(width, x, self.screen.grid.sx)
+    }
+
+    /// Where the screen's cursor goes for the mode's cursor: past the
+    /// gutter, on the mode's row.
+    pub(crate) fn screen_cursor(&self, option: LineNumbers) -> (u32, u32) {
+        let width = self.line_number_width(option);
+        (Self::cursor_offset(width, self.cx, self.screen.grid.sx), self.cy)
+    }
+
     /// The mode's own format values (`window_copy_formats`, without the
     /// four that are worked out only when asked for: `search_match`,
     /// `copy_cursor_word`, `copy_cursor_line` and `copy_cursor_hyperlink`),
@@ -577,8 +643,9 @@ pub(crate) mod testing {
 
     /// A look whose cells differ in their foreground: 1 for the
     /// position line and the selection, 2 for a match, 3 for the
-    /// current match and 4 for the mark, each on background 9. The
-    /// current line style is default.
+    /// current match, 4 for the mark, 5 for a line number and 6 for the
+    /// cursor's line number, each on background 9. The current line
+    /// style is default.
     pub(crate) fn look(keys: modekey) -> CopyLook {
         let with = |fg| {
             let mut gc = GRID_DEFAULT_CELL;
@@ -600,6 +667,8 @@ pub(crate) mod testing {
             matched: with(2),
             current: with(3),
             mark: with(4),
+            line_number: with(5),
+            current_line_number: with(6),
             keys,
             line_numbers: LineNumbers::Off,
         }

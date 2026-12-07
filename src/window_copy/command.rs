@@ -94,6 +94,12 @@ pub(crate) enum CoreCommand {
     JumpToForward,
     /// `jump-to-mark`
     JumpToMark,
+    /// `line-numbers-on`
+    LineNumbersOn,
+    /// `line-numbers-off`
+    LineNumbersOff,
+    /// `line-numbers-toggle`
+    LineNumbersToggle,
     /// `next-prompt`
     NextPrompt,
     /// `previous-prompt`
@@ -256,7 +262,7 @@ const fn entry(
 }
 
 /// Every command, in window-copy.c's order.
-pub(crate) static TABLE: [Entry; 85] = [
+pub(crate) static TABLE: [Entry; 88] = [
     entry("append-selection", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Adapter(AdapterCommand::AppendSelection)),
     entry("append-selection-and-cancel", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Adapter(AdapterCommand::AppendSelectionAndCancel)),
     entry("back-to-indentation", true, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::BackToIndentation)),
@@ -297,6 +303,9 @@ pub(crate) static TABLE: [Entry; 85] = [
     entry("jump-to-backward", false, args_parse::new("", 1, 1, None), Clear::EmacsOnly, Command::Core(CoreCommand::JumpToBackward)),
     entry("jump-to-forward", false, args_parse::new("", 1, 1, None), Clear::EmacsOnly, Command::Core(CoreCommand::JumpToForward)),
     entry("jump-to-mark", true, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::JumpToMark)),
+    entry("line-numbers-on", true, args_parse::new("", 0, 0, None), Clear::Never, Command::Core(CoreCommand::LineNumbersOn)),
+    entry("line-numbers-off", true, args_parse::new("", 0, 0, None), Clear::Never, Command::Core(CoreCommand::LineNumbersOff)),
+    entry("line-numbers-toggle", true, args_parse::new("", 0, 0, None), Clear::Never, Command::Core(CoreCommand::LineNumbersToggle)),
     entry("next-prompt", true, args_parse::new("o", 0, 0, None), Clear::Always, Command::Core(CoreCommand::NextPrompt)),
     entry("previous-prompt", true, args_parse::new("o", 0, 0, None), Clear::Always, Command::Core(CoreCommand::PreviousPrompt)),
     entry("middle-line", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::MiddleLine)),
@@ -618,6 +627,19 @@ impl CopyMode {
                 self.set_mark();
                 return Action::Redraw;
             }
+            C::LineNumbersOn => {
+                self.set_line_numbers(sink, look, host, true, true);
+                return Action::Nothing;
+            }
+            C::LineNumbersOff => {
+                self.set_line_numbers(sink, look, host, false, false);
+                return Action::Nothing;
+            }
+            C::LineNumbersToggle => {
+                let on = !self.line_numbers_active(look.line_numbers);
+                self.set_line_numbers(sink, look, host, on, true);
+                return Action::Nothing;
+            }
             C::StartOfLine => self.cursor_start_of_line(sink, look, host),
             C::StopSelection => self.stop_selection(),
             C::TogglePosition => {
@@ -677,7 +699,7 @@ mod tests {
         let core = |name: &str| matches!(find(name.as_bytes()).unwrap().command, Command::Core(_));
         assert!(core("cursor-down") && core("select-word") && core("jump-forward"));
         assert!(!core("copy-selection") && !core("search-forward") && !core("begin-selection"));
-        assert_eq!(TABLE.iter().filter(|e| matches!(e.command, Command::Core(_))).count(), 56);
+        assert_eq!(TABLE.iter().filter(|e| matches!(e.command, Command::Core(_))).count(), 59);
     }
 
     #[test]

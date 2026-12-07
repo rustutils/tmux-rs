@@ -27,6 +27,10 @@ pub struct screen_sel {
     pub ex: u32,
     pub ey: u32,
 
+    /// Columns before this one are never selected: copy mode's line
+    /// number gutter.
+    pub clipx: u32,
+
     pub cell: GridCell,
 }
 
@@ -435,8 +439,9 @@ impl screen {
 
     /// Sets the selection from `sx`, `sy` to `ex`, `ey`, shown and drawn
     /// in the style of `gc` (`screen_set_selection`). `rectangle` is not
-    /// zero for a rectangle, and `modekeys` decides whether the cell at
-    /// the end belongs to it.
+    /// zero for a rectangle, columns before `clipx` are never selected,
+    /// and `modekeys` decides whether the cell at the end belongs to it.
+    #[expect(clippy::too_many_arguments, reason = "screen_set_selection's arguments")]
     pub fn set_selection(
         &mut self,
         sx: u32,
@@ -444,6 +449,7 @@ impl screen {
         ex: u32,
         ey: u32,
         rectangle: u32,
+        clipx: u32,
         modekeys: modekey,
         gc: &GridCell,
     ) {
@@ -455,6 +461,7 @@ impl screen {
             sy,
             ex,
             ey,
+            clipx,
             cell: *gc,
         }));
     }
@@ -491,6 +498,9 @@ fn screen_check_selection(s: &screen, px: u32, py: u32) -> c_int {
             Some(sel) if sel.hidden == 0 => sel,
             _ => return 0,
         };
+        if px < sel.clipx {
+            return 0;
+        }
         let xx: u32;
 
         if sel.rectangle != 0 {
@@ -1047,7 +1057,7 @@ pub(crate) mod tests {
         let gc = GRID_DEFAULT_CELL;
 
         // Set a rectangular selection from (2,1) to (5,3).
-        s.set_selection(2, 1, 5, 3, 1, modekey::MODEKEY_EMACS, &gc);
+        s.set_selection(2, 1, 5, 3, 1, 0, modekey::MODEKEY_EMACS, &gc);
 
         // Inside selection.
         assert_ne!(screen_check_selection(&s, 3, 2), 0);
@@ -1068,7 +1078,7 @@ pub(crate) mod tests {
         let mut s = screen::new(80, 24, 0);
         let gc = GRID_DEFAULT_CELL;
 
-        s.set_selection(0, 0, 10, 10, 1, modekey::MODEKEY_EMACS, &gc);
+        s.set_selection(0, 0, 10, 10, 1, 0, modekey::MODEKEY_EMACS, &gc);
         assert_ne!(screen_check_selection(&s, 5, 5), 0);
 
         s.clear_selection();
@@ -1081,7 +1091,7 @@ pub(crate) mod tests {
         let mut s = screen::new(80, 24, 0);
         let gc = GRID_DEFAULT_CELL;
 
-        s.set_selection(0, 0, 10, 10, 1, modekey::MODEKEY_EMACS, &gc);
+        s.set_selection(0, 0, 10, 10, 1, 0, modekey::MODEKEY_EMACS, &gc);
         assert_ne!(screen_check_selection(&s, 5, 5), 0);
 
         s.hide_selection();
@@ -1095,7 +1105,7 @@ pub(crate) mod tests {
         let gc = GRID_DEFAULT_CELL;
 
         // Linear (non-rectangle) selection from (5,2) to (10,4) in vi mode.
-        s.set_selection(5, 2, 10, 4, 0, modekey::MODEKEY_VI, &gc);
+        s.set_selection(5, 2, 10, 4, 0, 0, modekey::MODEKEY_VI, &gc);
 
         // Start line, before sx.
         assert_eq!(screen_check_selection(&s, 4, 2), 0);
