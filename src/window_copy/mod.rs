@@ -14,6 +14,7 @@
 use std::time::Duration;
 
 mod command;
+mod copy;
 mod draw;
 mod motion;
 mod search;
@@ -23,7 +24,7 @@ mod state;
 use self::command::{Action, AdapterCommand, Command, CommandInput};
 use self::search::SavedSearch;
 use self::state::{
-    CopyHost, CopyLook, CopyMode, LineNumbers, cursordrag, line_sel, selflag, window_copy,
+    CopyEffect, CopyHost, CopyLook, CopyMode, LineNumbers, line_sel, selflag, window_copy,
 };
 use crate::options_::*;
 use crate::format_env::format_engine_expand;
@@ -83,8 +84,6 @@ pub struct window_copy_cmd_state {
 
     /// The client the command came from, looked up where it is read.
     c: Option<ClientId>,
-    s: Option<SessionId>,
-    wl: Option<WinlinkId>,
 }
 
 
@@ -686,36 +685,6 @@ pub unsafe fn window_copy_key_table(wme: *mut window_mode_entry) -> *const u8 {
     }
 }
 
-pub unsafe fn window_copy_cmd_append_selection(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe {
-        let wme: *mut window_mode_entry = (*cs).wme;
-        let s = (*cs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-
-        if !s.is_null() {
-            window_copy_append_selection(wme);
-        }
-        window_copy_clear_selection(wme);
-        Action::Redraw
-    }
-}
-
-pub unsafe fn window_copy_cmd_append_selection_and_cancel(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe {
-        let wme = (*cs).wme;
-        let s = (*cs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-
-        if !s.is_null() {
-            window_copy_append_selection(wme);
-        }
-        window_copy_clear_selection(wme);
-        Action::Cancel
-    }
-}
-
 pub unsafe fn window_copy_cmd_begin_selection(
     cs: *mut window_copy_cmd_state,
 ) -> Action {
@@ -734,348 +703,6 @@ pub unsafe fn window_copy_cmd_begin_selection(
         (*data).mode.selflag = selflag::SEL_CHAR;
         window_copy_start_selection(wme);
         Action::Redraw
-    }
-}
-
-pub unsafe fn window_copy_do_copy_end_of_line(
-    cs: *mut window_copy_cmd_state,
-    pipe: i32,
-    cancel: i32,
-) -> Action {
-    unsafe {
-        let set_paste = !args_has((*cs).wargs, 'P');
-        let set_clip = !args_has((*cs).wargs, 'C');
-        let wme = (*cs).wme;
-        let c: *mut client = (*cs).c.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-        let s = (*cs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let wl = (*cs).wl;
-        let wp = pane_ptr_from_id((*wme).wp);
-        let count = args_count((*cs).wargs);
-        let mut np = (*wme).prefix;
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let mut prefix = null_mut();
-        let mut command = null_mut();
-        let arg1 = args_string((*cs).wargs, 0);
-        let arg2 = args_string((*cs).wargs, 1);
-
-        if pipe != 0 {
-            if count == 2 {
-                prefix = format_single_bytes(null_mut(), arg2, c, s, wl, wp);
-            }
-            if !s.is_null() && count > 0 && *arg1 != b'\0' {
-                command = format_single_bytes(null_mut(), arg1, c, s, wl, wp);
-            }
-        } else if count == 1 {
-            prefix = format_single_bytes(null_mut(), arg1, c, s, wl, wp);
-        }
-
-        let ocx = (*data).mode.cx;
-        let ocy = (*data).mode.cy;
-        let ooy = (*data).mode.oy;
-
-        window_copy_start_selection(wme);
-        while np > 1 {
-            window_copy_cursor_down(wme, 0);
-            np -= 1;
-        }
-        window_copy_cursor_end_of_line(wme);
-
-        if !s.is_null() {
-            if pipe != 0 {
-                window_copy_copy_pipe(wme, s, prefix, command, set_paste, set_clip);
-            } else {
-                window_copy_copy_selection(wme, prefix, set_paste, set_clip);
-            }
-
-            if cancel != 0 {
-                free_(prefix);
-                free_(command);
-                return Action::Cancel;
-            }
-        }
-        window_copy_clear_selection(wme);
-
-        (*data).mode.cx = ocx;
-        (*data).mode.cy = ocy;
-        (*data).mode.oy = ooy;
-
-        free_(prefix);
-        free_(command);
-        Action::Redraw
-    }
-}
-
-pub unsafe fn window_copy_cmd_copy_end_of_line(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe { window_copy_do_copy_end_of_line(cs, 0, 0) }
-}
-
-pub unsafe fn window_copy_cmd_copy_end_of_line_and_cancel(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe { window_copy_do_copy_end_of_line(cs, 0, 1) }
-}
-
-pub unsafe fn window_copy_cmd_copy_pipe_end_of_line(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe { window_copy_do_copy_end_of_line(cs, 1, 0) }
-}
-
-pub unsafe fn window_copy_cmd_copy_pipe_end_of_line_and_cancel(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe { window_copy_do_copy_end_of_line(cs, 1, 1) }
-}
-
-pub unsafe fn window_copy_do_copy_line(
-    cs: *mut window_copy_cmd_state,
-    pipe: i32,
-    cancel: i32,
-) -> Action {
-    unsafe {
-        let set_paste = !args_has((*cs).wargs, 'P');
-        let set_clip = !args_has((*cs).wargs, 'C');
-        let wme: *mut window_mode_entry = (*cs).wme;
-        let c: *mut client = (*cs).c.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-        let s = (*cs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let wl = (*cs).wl;
-        let wp = pane_ptr_from_id((*wme).wp);
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let count = args_count((*cs).wargs);
-        let mut np = (*wme).prefix;
-        // ocx, ocy, ooy;
-        let mut prefix = null_mut();
-        let mut command = null_mut();
-
-        let arg1 = args_string((*cs).wargs, 0);
-        let arg2 = args_string((*cs).wargs, 1);
-
-        if pipe != 0 {
-            if count == 2 {
-                prefix = format_single_bytes(null_mut(), arg2, c, s, wl, wp);
-            }
-            if !s.is_null() && count > 0 && *arg1 != b'\0' {
-                command = format_single_bytes(null_mut(), arg1, c, s, wl, wp);
-            }
-        } else if count == 1 {
-            prefix = format_single_bytes(null_mut(), arg1, c, s, wl, wp);
-        }
-
-        let ocx = (*data).mode.cx;
-        let ocy = (*data).mode.cy;
-        let ooy = (*data).mode.oy;
-
-        (*data).mode.selflag = selflag::SEL_CHAR;
-        window_copy_cursor_start_of_line(wme);
-        window_copy_start_selection(wme);
-        while np > 1 {
-            window_copy_cursor_down(wme, 0);
-            np -= 1;
-        }
-        window_copy_cursor_end_of_line(wme);
-
-        if !s.is_null() {
-            if pipe != 0 {
-                window_copy_copy_pipe(wme, s, prefix, command, set_paste, set_clip);
-            } else {
-                window_copy_copy_selection(wme, prefix, set_paste, set_clip);
-            }
-
-            if cancel != 0 {
-                free_(prefix);
-                free_(command);
-                return Action::Cancel;
-            }
-        }
-        window_copy_clear_selection(wme);
-
-        (*data).mode.cx = ocx;
-        (*data).mode.cy = ocy;
-        (*data).mode.oy = ooy;
-
-        free_(prefix);
-        free_(command);
-        Action::Redraw
-    }
-}
-
-pub unsafe fn window_copy_cmd_copy_line(cs: *mut window_copy_cmd_state) -> Action {
-    unsafe { window_copy_do_copy_line(cs, 0, 0) }
-}
-
-pub unsafe fn window_copy_cmd_copy_line_and_cancel(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe { window_copy_do_copy_line(cs, 0, 1) }
-}
-
-pub unsafe fn window_copy_cmd_copy_pipe_line(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe { window_copy_do_copy_line(cs, 1, 0) }
-}
-
-pub unsafe fn window_copy_cmd_copy_pipe_line_and_cancel(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe { window_copy_do_copy_line(cs, 1, 1) }
-}
-
-pub unsafe fn window_copy_cmd_copy_selection_no_clear(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe {
-        let set_paste = !args_has((*cs).wargs, 'P');
-        let set_clip = !args_has((*cs).wargs, 'C');
-        let wme: *mut window_mode_entry = (*cs).wme;
-        let c: *mut client = (*cs).c.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-        let s: *mut session = (*cs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let wl: Option<WinlinkId> = (*cs).wl;
-        let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
-        let mut prefix = null_mut();
-        let arg1 = args_string((*cs).wargs, 0);
-
-        if !arg1.is_null() {
-            prefix = format_single_bytes(null_mut(), arg1, c, s, wl, wp);
-        }
-
-        if !s.is_null() {
-            window_copy_copy_selection(wme, prefix, set_paste, set_clip);
-        }
-
-        free_(prefix);
-        Action::Nothing
-    }
-}
-
-pub unsafe fn window_copy_cmd_copy_selection(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe {
-        let wme = (*cs).wme;
-
-        window_copy_cmd_copy_selection_no_clear(cs);
-        window_copy_clear_selection(wme);
-        Action::Redraw
-    }
-}
-
-pub unsafe fn window_copy_cmd_copy_selection_and_cancel(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe {
-        let wme = (*cs).wme;
-
-        window_copy_cmd_copy_selection_no_clear(cs);
-        window_copy_clear_selection(wme);
-        Action::Cancel
-    }
-}
-
-// Scroll line containing the cursor to the given position.
-
-// Scroll line containing the cursor to the bottom.
-
-// Scroll line containing the cursor to the middle.
-
-// Scroll line containing the cursor to the top.
-
-pub unsafe fn window_copy_cmd_copy_pipe_no_clear(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe {
-        let set_paste = !args_has((*cs).wargs, 'P');
-        let set_clip = !args_has((*cs).wargs, 'C');
-        let wme: *mut window_mode_entry = (*cs).wme;
-        let c: *mut client = (*cs).c.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-        let s: *mut session = (*cs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let wl: Option<WinlinkId> = (*cs).wl;
-        let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
-        let mut command = null_mut();
-        let mut prefix = null_mut();
-        let arg1 = args_string((*cs).wargs, 0);
-        let arg2 = args_string((*cs).wargs, 1);
-
-        if !arg2.is_null() {
-            prefix = format_single_bytes(null_mut(), arg2, c, s, wl, wp);
-        }
-
-        if !s.is_null() && !arg1.is_null() && *arg1 != b'\0' {
-            command = format_single_bytes(null_mut(), arg1, c, s, wl, wp);
-        }
-        window_copy_copy_pipe(wme, s, prefix, command, set_paste, set_clip);
-        free_(command);
-
-        free_(prefix);
-        Action::Nothing
-    }
-}
-
-pub unsafe fn window_copy_cmd_copy_pipe(cs: *mut window_copy_cmd_state) -> Action {
-    unsafe {
-        let wme: *mut window_mode_entry = (*cs).wme;
-
-        window_copy_cmd_copy_pipe_no_clear(cs);
-        window_copy_clear_selection(wme);
-        Action::Redraw
-    }
-}
-
-pub unsafe fn window_copy_cmd_copy_pipe_and_cancel(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe {
-        let wme: *mut window_mode_entry = (*cs).wme;
-
-        window_copy_cmd_copy_pipe_no_clear(cs);
-        window_copy_clear_selection(wme);
-        Action::Cancel
-    }
-}
-
-pub unsafe fn window_copy_cmd_pipe_no_clear(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe {
-        let wme: *mut window_mode_entry = (*cs).wme;
-        let c: *mut client = (*cs).c.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-        let s: *mut session = (*cs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let wl: Option<WinlinkId> = (*cs).wl;
-        let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
-        let mut command = null_mut();
-        let arg1 = args_string((*cs).wargs, 0);
-
-        if !s.is_null() && !arg1.is_null() && *arg1 != b'\0' {
-            command = format_single_bytes(null_mut(), arg1, c, s, wl, wp);
-        }
-        window_copy_pipe(wme, s, command);
-        free_(command);
-
-        Action::Move
-    }
-}
-
-pub unsafe fn window_copy_cmd_pipe(cs: *mut window_copy_cmd_state) -> Action {
-    unsafe {
-        let wme: *mut window_mode_entry = (*cs).wme;
-
-        window_copy_cmd_pipe_no_clear(cs);
-        window_copy_clear_selection(wme);
-        Action::Redraw
-    }
-}
-
-pub unsafe fn window_copy_cmd_pipe_and_cancel(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe {
-        let wme: *mut window_mode_entry = (*cs).wme;
-
-        window_copy_cmd_pipe_no_clear(cs);
-        window_copy_clear_selection(wme);
-        Action::Cancel
     }
 }
 
@@ -1136,8 +763,6 @@ pub unsafe fn window_copy_command(
             wargs: null_mut(),
             m,
             c: if c.is_null() { None } else { Some((*c).id) },
-            s: if s.is_null() { None } else { Some(SessionId((*s).id)) },
-            wl,
         };
 
         // A command that is not found or whose arguments do not parse
@@ -1155,28 +780,9 @@ pub unsafe fn window_copy_command(
                 cs.wargs = wargs;
                 clear = entry.clears_marks(window_copy_keys(wme));
                 action = match entry.command {
-                    Command::Core(cmd) => window_copy_run_core(wme, c, s, args, wargs, cmd),
+                    Command::Core(cmd) => window_copy_run_core(wme, c, s, wl, args, wargs, cmd),
                     Command::Adapter(cmd) => match cmd {
-                        AdapterCommand::AppendSelection => window_copy_cmd_append_selection(&raw mut cs),
-                        AdapterCommand::AppendSelectionAndCancel => window_copy_cmd_append_selection_and_cancel(&raw mut cs),
                         AdapterCommand::BeginSelection => window_copy_cmd_begin_selection(&raw mut cs),
-                        AdapterCommand::CopyEndOfLine => window_copy_cmd_copy_end_of_line(&raw mut cs),
-                        AdapterCommand::CopyEndOfLineAndCancel => window_copy_cmd_copy_end_of_line_and_cancel(&raw mut cs),
-                        AdapterCommand::CopyPipeEndOfLine => window_copy_cmd_copy_pipe_end_of_line(&raw mut cs),
-                        AdapterCommand::CopyPipeEndOfLineAndCancel => window_copy_cmd_copy_pipe_end_of_line_and_cancel(&raw mut cs),
-                        AdapterCommand::CopyLine => window_copy_cmd_copy_line(&raw mut cs),
-                        AdapterCommand::CopyLineAndCancel => window_copy_cmd_copy_line_and_cancel(&raw mut cs),
-                        AdapterCommand::CopyPipeLine => window_copy_cmd_copy_pipe_line(&raw mut cs),
-                        AdapterCommand::CopyPipeLineAndCancel => window_copy_cmd_copy_pipe_line_and_cancel(&raw mut cs),
-                        AdapterCommand::CopyPipeNoClear => window_copy_cmd_copy_pipe_no_clear(&raw mut cs),
-                        AdapterCommand::CopyPipe => window_copy_cmd_copy_pipe(&raw mut cs),
-                        AdapterCommand::CopyPipeAndCancel => window_copy_cmd_copy_pipe_and_cancel(&raw mut cs),
-                        AdapterCommand::CopySelectionNoClear => window_copy_cmd_copy_selection_no_clear(&raw mut cs),
-                        AdapterCommand::CopySelection => window_copy_cmd_copy_selection(&raw mut cs),
-                        AdapterCommand::CopySelectionAndCancel => window_copy_cmd_copy_selection_and_cancel(&raw mut cs),
-                        AdapterCommand::PipeNoClear => window_copy_cmd_pipe_no_clear(&raw mut cs),
-                        AdapterCommand::Pipe => window_copy_cmd_pipe(&raw mut cs),
-                        AdapterCommand::PipeAndCancel => window_copy_cmd_pipe_and_cancel(&raw mut cs),
                         AdapterCommand::RefreshFromPane => window_copy_cmd_refresh_from_pane(&raw mut cs),
                     },
                 };
@@ -1209,8 +815,9 @@ pub unsafe fn window_copy_command(
 
 /// Runs a command of the core on the mode, with the session's
 /// `word-separators` (the global ones without a session), the command's
-/// parsed arguments, whether the client is dragging the mouse and for
-/// a search command its text.
+/// parsed arguments, whether the client is dragging the mouse, for a
+/// search command its text and for a copy command its buffer prefix and
+/// command, expanded.
 ///
 /// # Safety
 /// `wme` must be a valid copy mode entry, `c` a valid client or null, `s`
@@ -1220,6 +827,7 @@ unsafe fn window_copy_run_core(
     wme: *mut window_mode_entry,
     c: *mut client,
     s: *mut session,
+    wl: Option<WinlinkId>,
     args: *mut args,
     wargs: *mut args,
     cmd: command::CoreCommand,
@@ -1236,6 +844,49 @@ unsafe fn window_copy_run_core(
             }
             _ => None,
         };
+
+        // The copy commands' prefix and command, expanded for the pane.
+        // A pipe command takes the command first and the prefix second,
+        // and expands the command only with a session.
+        let wp = pane_ptr_from_id((*wme).wp);
+        let expand = |i: u32| {
+            let a = args_string(wargs, i);
+            if a.is_null() {
+                return None;
+            }
+            let expanded = format_single_bytes(null_mut(), a, c, s, wl, wp);
+            let text = CStr::from_ptr(expanded.cast()).to_bytes().to_vec();
+            free_(expanded);
+            Some(text)
+        };
+        let (copy_prefix, pipe_command) = match cmd {
+            C::CopyPipeEndOfLine
+            | C::CopyPipeEndOfLineAndCancel
+            | C::CopyPipeLine
+            | C::CopyPipeLineAndCancel
+            | C::CopyPipeNoClear
+            | C::CopyPipe
+            | C::CopyPipeAndCancel
+            | C::PipeNoClear
+            | C::Pipe
+            | C::PipeAndCancel => {
+                let command = if !s.is_null() && arg.is_some_and(|a| !a.is_empty()) {
+                    expand(0)
+                } else {
+                    None
+                };
+                (expand(1), command)
+            }
+            C::CopyEndOfLine
+            | C::CopyEndOfLineAndCancel
+            | C::CopyLine
+            | C::CopyLineAndCancel
+            | C::CopySelectionNoClear
+            | C::CopySelection
+            | C::CopySelectionAndCancel => (expand(0), None),
+            _ => (None, None),
+        };
+
         let input = CommandInput {
             prefix: (*wme).prefix,
             arg,
@@ -1243,8 +894,13 @@ unsafe fn window_copy_run_core(
             separators,
             dragging: !c.is_null() && (*c).mouse.dragging(),
             search: search.as_deref(),
+            copy_prefix: copy_prefix.as_deref(),
+            pipe_command: pipe_command.as_deref(),
+            paste: !args_has(wargs, 'P'),
+            clipboard: !args_has(wargs, 'C'),
+            has_session: !s.is_null(),
         };
-        window_copy_draw(wme, |mode, sink, look, host| {
+        window_copy_draw_in(wme, s, |mode, sink, look, host| {
             mode.run_command(sink, look, host, cmd, &input)
         })
     }
@@ -1291,6 +947,77 @@ struct CopyServerHost {
     /// allocation, not in the mode, so it may be changed while the core
     /// holds the mode.
     hyperlinks: Option<*mut hyperlinks>,
+    /// The session a pipe's job starts in, null for none.
+    session: *mut session,
+    /// What the core left to do, carried out when it is done.
+    effects: RefCell<Vec<CopyEffect>>,
+}
+
+impl CopyServerHost {
+    /// Carries out the effects the core left, in order
+    /// (window-copy.c's paste, job and event calls).
+    ///
+    /// # Safety
+    /// The pane must be registered and the session valid or null. No
+    /// reference into the mode may be held: the effects run hooks.
+    unsafe fn finish(self) {
+        unsafe {
+            for effect in self.effects.into_inner() {
+                match effect {
+                    CopyEffect::ClipboardSet => events_fire_pane("pane-set-clipboard", self.wp),
+                    CopyEffect::PasteAdd { prefix, data } => {
+                        let prefix = prefix.as_deref().map(String::from_utf8_lossy);
+                        paste_add(prefix.as_deref(), data);
+                    }
+                    CopyEffect::PasteAppend { data: buf } => {
+                        // The top buffer followed by the copy, under the
+                        // top buffer's name.
+                        let top = paste_get_top();
+                        let mut data = Vec::new();
+                        if let Some(pb) = &top {
+                            data.extend_from_slice(pb.data());
+                        }
+                        data.extend_from_slice(&buf);
+                        let _ = paste_set(data, top.as_ref().map(|pb| pb.name().as_bytes()));
+                    }
+                    CopyEffect::Pipe { command, input } => {
+                        let command = match command.filter(|c| !c.is_empty()) {
+                            Some(c) => c,
+                            None => {
+                                CStr::from_ptr(options_get_string_(GLOBAL_OPTIONS, "copy-command").cast())
+                                    .to_bytes()
+                                    .to_vec()
+                            }
+                        };
+                        if command.is_empty() {
+                            continue;
+                        }
+                        let command = CString::new(command).expect("an option has no NUL");
+                        let job = job_run(
+                            command.as_ptr().cast(),
+                            0,
+                            null_mut(),
+                            None,
+                            self.session,
+                            null_mut(),
+                            None,
+                            None,
+                            None,
+                            null_mut(),
+                            job_flag::JOB_NOWAIT,
+                            -1,
+                            -1,
+                        );
+                        // job_run fails if fork or socketpair do
+                        // (upstream 2a5715fa).
+                        if let Some(job) = job {
+                            job_write(job, input.as_ptr().cast(), input.len());
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// A format tree for the pane of a copy mode without the mode's own
@@ -1360,6 +1087,27 @@ impl CopyHost for CopyServerHost {
             (*self.wp).searchregex = search.regex;
         }
     }
+
+    fn take_redraw(&self) -> bool {
+        // SAFETY: the pane is registered while its mode runs. Its flags
+        // are not part of the mode.
+        unsafe {
+            let had = (*self.wp).flags.intersects(window_pane_flags::PANE_REDRAW);
+            (*self.wp).flags &= !window_pane_flags::PANE_REDRAW;
+            had
+        }
+    }
+
+    fn restore_redraw(&self) {
+        // SAFETY: as for take_redraw.
+        unsafe {
+            (*self.wp).flags |= window_pane_flags::PANE_REDRAW;
+        }
+    }
+
+    fn effect(&self, effect: CopyEffect) {
+        self.effects.borrow_mut().push(effect);
+    }
 }
 
 /// The styles and options the core draws with, read from the options of
@@ -1404,6 +1152,7 @@ unsafe fn window_copy_look(wme: *mut window_mode_entry) -> CopyLook {
                 "copy-mode-line-numbers",
             )),
             wrap_search: options_get_number_(oo, "wrap-search") != 0,
+            set_clipboard: options_get_number_(GLOBAL_OPTIONS, "set-clipboard") != 0,
         };
         format_free(ft);
         look
@@ -1436,12 +1185,25 @@ unsafe fn window_copy_line_numbers_option(wme: *mut window_mode_entry) -> LineNu
 /// Runs `f` on the mode's core with a sink that draws on the mode's pane
 /// (where C used `screen_write_start_pane`), the look read from the
 /// options and the server as host. `f` calls one method of the core and
-/// nothing C-shaped: the reference to the core lives only for it.
+/// nothing C-shaped: the reference to the core lives only for it. What
+/// the core left for the server is done after.
 ///
 /// # Safety
 /// `wme` must be a valid copy mode entry, the first mode of its pane.
 unsafe fn window_copy_draw<R>(
     wme: *mut window_mode_entry,
+    f: impl FnOnce(&mut CopyMode, &mut CtxSink, &CopyLook, &CopyServerHost) -> R,
+) -> R {
+    unsafe { window_copy_draw_in(wme, null_mut(), f) }
+}
+
+/// As `window_copy_draw`, with the session a pipe's job starts in.
+///
+/// # Safety
+/// As `window_copy_draw`, and `s` must be a valid session or null.
+unsafe fn window_copy_draw_in<R>(
+    wme: *mut window_mode_entry,
+    s: *mut session,
     f: impl FnOnce(&mut CopyMode, &mut CtxSink, &CopyLook, &CopyServerHost) -> R,
 ) -> R {
     unsafe {
@@ -1455,8 +1217,12 @@ unsafe fn window_copy_draw<R>(
         let host = CopyServerHost {
             wp,
             hyperlinks: (*data).mode.screen.hyperlinks_ptr(),
+            session: s,
+            effects: RefCell::new(Vec::new()),
         };
-        f(&mut (*data).mode, &mut sink, &look, &host)
+        let result = f(&mut (*data).mode, &mut sink, &look, &host);
+        host.finish();
+        result
     }
 }
 
@@ -1476,8 +1242,12 @@ unsafe fn window_copy_draw_screen<R>(
         let host = CopyServerHost {
             wp: pane_ptr_from_id((*wme).wp),
             hyperlinks: (*data).mode.screen.hyperlinks_ptr(),
+            session: null_mut(),
+            effects: RefCell::new(Vec::new()),
         };
-        f(&mut (*data).mode, &mut sink, &look, &host)
+        let result = f(&mut (*data).mode, &mut sink, &look, &host);
+        host.finish();
+        result
     }
 }
 
@@ -1572,401 +1342,11 @@ pub unsafe fn window_copy_set_selection(
     }
 }
 
-pub unsafe fn window_copy_get_selection(wme: *mut window_mode_entry, len: *mut usize) -> *mut u8 {
-    unsafe {
-        let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let s: *mut screen = &raw mut (*data).mode.screen;
-
-        let mut buf: *mut u8;
-        let mut off: usize;
-        let lastex;
-        let restex;
-        let firstsx;
-        let restsx;
-
-        if (*data).mode.screen.sel.is_none() && (*data).mode.lineflag == line_sel::LINE_SEL_NONE {
-            buf = (*data).mode.match_at_cursor()
-                .map(|s| String::leak(s).as_mut_ptr())
-                .unwrap_or_default();
-            if !buf.is_null() {
-                *len = strlen(buf);
-            } else {
-                *len = 0;
-            }
-            return buf;
-        }
-
-        buf = xmalloc(1).as_ptr().cast();
-        off = 0;
-
-        *buf = b'\0';
-
-        // The selection extends from selx,sely to (adjusted) cx,cy on
-        // the base screen.
-
-        // Find start and end.
-        let mut xx = (*data).mode.endselx;
-        let yy = (*data).mode.endsely;
-        let (sx, sy, mut ex, ey) = if yy < (*data).mode.sely || (yy == (*data).mode.sely && xx < (*data).mode.selx)
-        {
-            (xx, yy, (*data).mode.selx, (*data).mode.sely)
-        } else {
-            ((*data).mode.selx, (*data).mode.sely, xx, yy)
-        };
-
-        // Trim ex to end of line.
-        let ey_last = window_copy_find_length(wme, ey);
-        if ex > ey_last {
-            ex = ey_last;
-        }
-
-        // Deal with rectangle-copy if necessary; four situations: start of
-        // first line (firstsx), end of last line (lastex), start (restsx) and
-        // end (restex) of all other lines.
-        xx = screen_size_x(s);
-
-        // Behave according to mode-keys. If it is emacs, copy like emacs,
-        // keeping the top-left-most character, and dropping the
-        // bottom-right-most, regardless of copy direction. If it is vi, also
-        // keep bottom-right-most character.
-        let keys =
-            modekey::try_from(options_get_number_((*window_pane_window(wp)).options, "mode-keys") as i32);
-        if (*data).mode.rectflag {
-            // Need to ignore the column with the cursor in it, which for
-            // rectangular copy means knowing which side the cursor is on.
-            let selx = if (*data).mode.cursordrag == cursordrag::CURSORDRAG_ENDSEL {
-                (*data).mode.selx
-            } else {
-                (*data).mode.endselx
-            };
-
-            if selx < (*data).mode.cx {
-                // Selection start is on the left.
-                if keys == Ok(modekey::MODEKEY_EMACS) {
-                    lastex = (*data).mode.cx;
-                    restex = (*data).mode.cx;
-                } else {
-                    lastex = (*data).mode.cx + 1;
-                    restex = (*data).mode.cx + 1;
-                }
-                firstsx = selx;
-                restsx = selx;
-            } else {
-                // Cursor is on the left.
-                lastex = selx + 1;
-                restex = selx + 1;
-                firstsx = (*data).mode.cx;
-                restsx = (*data).mode.cx;
-            }
-        } else {
-            if keys == Ok(modekey::MODEKEY_EMACS) {
-                lastex = ex;
-            } else {
-                lastex = ex + 1;
-            }
-            restex = xx;
-            firstsx = sx;
-            restsx = 0;
-        }
-
-        // Copy the lines.
-        for i in sy..=ey {
-            window_copy_copy_line(
-                wme,
-                &raw mut buf,
-                &raw mut off,
-                i,
-                if i == sy { firstsx } else { restsx },
-                if i == ey { lastex } else { restex },
-            );
-        }
-
-        // Don't bother if no data.
-        if off == 0 {
-            free_(buf);
-            *len = 0;
-            return null_mut();
-        }
-        // Remove final \n (unless at end in vi mode).
-        if (keys == Ok(modekey::MODEKEY_EMACS) || lastex <= ey_last)
-            && (!(*data).mode.backing.grid.get_line(ey)
-                .flags
-                .intersects(GridLineFlag::WRAPPED)
-                || lastex != ey_last)
-        {
-            off -= 1;
-        }
-        *len = off;
-        buf
-    }
-}
-
-/// Puts a copied `buf` on the clipboard (with `set_clip` and the
-/// set-clipboard option) and in a new paste buffer (with `set_paste`, 3.8's
-/// -C and -P turn these off), then frees it.
-pub unsafe fn window_copy_copy_buffer(
-    wme: *mut window_mode_entry,
-    prefix: *const u8,
-    buf: *mut c_void,
-    len: usize,
-    set_paste: bool,
-    set_clip: bool,
-) {
-    unsafe {
-        let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
-        let mut ctx = screen_write_ctx::new();
-
-        if set_clip && options_get_number_(GLOBAL_OPTIONS, "set-clipboard") != 0 {
-            // A pane waiting for a redraw writes nothing, and with line
-            // numbers the mode's drawing leaves it waiting: the flag is
-            // put aside for the clipboard write.
-            let data: *mut window_copy_mode_data = (*wme).data.cast();
-            let redraw = if (*data)
-                .mode
-                .line_numbers_active(window_copy_line_numbers_option(wme))
-            {
-                let flags = (*wp).flags & window_pane_flags::PANE_REDRAW;
-                (*wp).flags &= !window_pane_flags::PANE_REDRAW;
-                flags
-            } else {
-                window_pane_flags::empty()
-            };
-            screen_write_start_pane(&raw mut ctx, wp, null_mut());
-            screen_write_setselection(&raw mut ctx, c!(""), buf.cast(), len as u32);
-            screen_write_stop(&raw mut ctx);
-            (*wp).flags |= redraw;
-            events_fire_pane("pane-set-clipboard", wp);
-        }
-
-        if set_paste {
-            let prefix = cstr_to_bytes(prefix).map(String::from_utf8_lossy);
-            paste_add(prefix.as_deref(), std::slice::from_raw_parts(buf.cast::<u8>(), len));
-        }
-        free_(buf);
-    }
-}
-
-pub unsafe fn window_copy_pipe_run(
-    wme: *mut window_mode_entry,
-    s: *mut session,
-    mut cmd: *const u8,
-    len: *mut usize,
-) -> *mut c_void {
-    unsafe {
-        let buf = window_copy_get_selection(wme, len);
-        if cmd.is_null() || *cmd == b'\0' {
-            cmd = options_get_string_(GLOBAL_OPTIONS, "copy-command");
-        }
-        if !cmd.is_null() && *cmd != b'\0' {
-            let job = job_run(
-                cmd,
-                0,
-                null_mut(),
-                None,
-                s,
-                null_mut(),
-                None,
-                None,
-                None,
-                null_mut(),
-                job_flag::JOB_NOWAIT,
-                -1,
-                -1,
-            );
-            // job_run fails if fork or socketpair do (upstream 2a5715fa).
-            if let Some(job) = job {
-                job_write(job, buf.cast(), *len);
-            }
-        }
-        buf.cast()
-    }
-}
-
-pub unsafe fn window_copy_pipe(wme: *mut window_mode_entry, s: *mut session, cmd: *const u8) {
-    unsafe {
-        let mut len: usize = 0;
-
-        // The selection is only piped, so free it here (upstream 05b2893b).
-        let buf = window_copy_pipe_run(wme, s, cmd, &raw mut len);
-        free_(buf);
-    }
-}
-
-pub unsafe fn window_copy_copy_pipe(
-    wme: *mut window_mode_entry,
-    s: *mut session,
-    prefix: *const u8,
-    cmd: *const u8,
-    set_paste: bool,
-    set_clip: bool,
-) {
-    unsafe {
-        let mut len: usize = 0;
-        let buf = window_copy_pipe_run(wme, s, cmd, &raw mut len);
-        if !buf.is_null() {
-            window_copy_copy_buffer(wme, prefix, buf, len, set_paste, set_clip);
-        }
-    }
-}
-
-pub unsafe fn window_copy_copy_selection(
-    wme: *mut window_mode_entry,
-    prefix: *const u8,
-    set_paste: bool,
-    set_clip: bool,
-) {
-    unsafe {
-        let mut len: usize = 0;
-        let buf = window_copy_get_selection(wme, &raw mut len);
-        if !buf.is_null() {
-            window_copy_copy_buffer(wme, prefix, buf.cast(), len, set_paste, set_clip);
-        }
-    }
-}
-
-pub unsafe fn window_copy_append_selection(wme: *mut window_mode_entry) {
-    unsafe {
-        let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
-        let mut ctx = screen_write_ctx::new();
-        let mut len: usize = 0;
-        let buf = window_copy_get_selection(wme, &raw mut len);
-        if buf.is_null() {
-            return;
-        }
-
-        if options_get_number_(GLOBAL_OPTIONS, "set-clipboard") != 0 {
-            screen_write_start_pane(&raw mut ctx, wp, null_mut());
-            screen_write_setselection(&raw mut ctx, c!(""), buf.cast(), len as u32);
-            screen_write_stop(&raw mut ctx);
-            events_fire_pane("pane-set-clipboard", wp);
-        }
-
-        // The top buffer followed by the selection, under the top buffer's
-        // name.
-        let top = paste_get_top();
-        let mut data = Vec::new();
-        if let Some(pb) = &top {
-            data.extend_from_slice(pb.data());
-        }
-        data.extend_from_slice(std::slice::from_raw_parts(buf.cast::<u8>(), len));
-        free_(buf);
-        let _ = paste_set(data, top.as_ref().map(|pb| pb.name().as_bytes()));
-    }
-}
-
-pub unsafe fn window_copy_copy_line(
-    wme: *mut window_mode_entry,
-    buf: *mut *mut u8,
-    off: *mut usize,
-    sy: u32,
-    mut sx: u32,
-    mut ex: u32,
-) {
-    unsafe {
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let gd: *mut Grid = &raw mut *(*data).mode.backing.grid;
-        let mut gc: GridCell;
-        let mut ud: Utf8Data;
-        let mut wrapped = false;
-
-        if sx > ex {
-            return;
-        }
-
-        // Work out if the line was wrapped at the screen edge and all of it is on screen.
-        let gl = (*gd).get_line(sy);
-        if gl.flags.intersects(GridLineFlag::WRAPPED) && gl.celldata.len() as u32 <= (*gd).sx {
-            wrapped = true;
-        }
-
-        // If the line was wrapped, don't strip spaces (use the full length).
-        let xx = if wrapped {
-            gl.celldata.len() as u32
-        } else {
-            window_copy_find_length(wme, sy)
-        };
-
-        if ex > xx {
-            ex = xx;
-        }
-        if sx > xx {
-            sx = xx;
-        }
-
-        if sx < ex {
-            for i in sx..ex {
-                gc = (*gd).get_cell(i, sy);
-                if gc.flags.intersects(GridFlag::PADDING) {
-                    continue;
-                }
-                // A tab cell is copied as a tab.
-                ud = if gc.flags.intersects(GridFlag::TAB) {
-                    Utf8Data::single(b'\t')
-                } else {
-                    gc.data
-                };
-                if ud.size == 1 && gc.attr.intersects(GridAttr::GRID_ATTR_CHARSET) {
-                    // The line drawing character as UTF-8.
-                    if let Some(s) = tty_acs::acs_utf8(ud.data[0]) {
-                        ud.size = s.len() as u8;
-                        ud.data[..s.len()].copy_from_slice(s);
-                    }
-                }
-
-                *buf = xrealloc((*buf).cast(), (*off) + ud.size as usize)
-                    .as_ptr()
-                    .cast();
-                libc::memcpy(
-                    (*buf).add(*off).cast(),
-                    (&raw const ud.data).cast(),
-                    ud.size as usize,
-                );
-                *off += ud.size as usize;
-            }
-        }
-
-        // Only add a newline if the line wasn't wrapped.
-        if !wrapped || ex != xx {
-            *buf = xrealloc((*buf).cast(), (*off) + 1).as_ptr().cast();
-            *(*buf).add(*off) = b'\n';
-            (*off) += 1;
-        }
-    }
-}
-
 /// Takes the selection away.
 pub unsafe fn window_copy_clear_selection(wme: *mut window_mode_entry) {
     unsafe {
         window_copy_draw(wme, |mode, sink, look, host| {
             mode.clear_selection(sink, look, host);
-        });
-    }
-}
-
-/// The length of line `py` of the backing screen.
-pub unsafe fn window_copy_find_length(wme: *mut window_mode_entry, py: u32) -> u32 {
-    unsafe {
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-
-        (*data).mode.find_length(py)
-    }
-}
-
-/// Moves to the start of the line.
-pub unsafe fn window_copy_cursor_start_of_line(wme: *mut window_mode_entry) {
-    unsafe {
-        window_copy_draw(wme, |mode, sink, look, host| {
-            mode.cursor_start_of_line(sink, look, host);
-        });
-    }
-}
-
-/// Moves to the end of the line.
-pub unsafe fn window_copy_cursor_end_of_line(wme: *mut window_mode_entry) {
-    unsafe {
-        window_copy_draw(wme, |mode, sink, look, host| {
-            mode.cursor_end_of_line(sink, look, host);
         });
     }
 }

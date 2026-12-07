@@ -1298,6 +1298,11 @@ mod tests {
                 separators: c"",
                 dragging: false,
                 search: None,
+                copy_prefix: None,
+                pipe_command: None,
+                paste: true,
+                clipboard: true,
+                has_session: true,
             };
             m.search_incremental(&mut Recorder::default(), &vi, &host, &input, true)
         };

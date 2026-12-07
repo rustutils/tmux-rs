@@ -111,6 +111,9 @@ pub(crate) struct CopyLook {
     pub(crate) line_numbers: LineNumbers,
     /// The `wrap-search` option: a search goes on from the other end.
     pub(crate) wrap_search: bool,
+    /// The `set-clipboard` option is not off: a copy goes to the
+    /// clipboard of the terminals too.
+    pub(crate) set_clipboard: bool,
 }
 
 /// How line numbers are shown (the `copy-mode-line-numbers` option, in
@@ -166,6 +169,34 @@ pub(crate) trait CopyHost {
 
     /// Makes `search` the one the pane remembers.
     fn save_search(&self, search: SavedSearch);
+
+    /// Takes away the pane's wait for a redraw, so the clipboard can be
+    /// written, and says whether it waited (3.8 clears `PANE_REDRAW`).
+    fn take_redraw(&self) -> bool;
+
+    /// Gives the pane back the wait `take_redraw` took.
+    fn restore_redraw(&self);
+
+    /// Something for the adapter to do once the core is done: what may
+    /// run hooks or other code that reads the mode.
+    fn effect(&self, effect: CopyEffect);
+}
+
+/// What a copy command leaves for the adapter, carried out in order
+/// after the core returns.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum CopyEffect {
+    /// The clipboard was written: fire pane-set-clipboard.
+    ClipboardSet,
+    /// Add `data` as a new paste buffer named after `prefix`
+    /// (`paste_add`).
+    PasteAdd { prefix: Option<Vec<u8>>, data: Vec<u8> },
+    /// Set the top paste buffer to its data followed by `data`, or add
+    /// `data` as a new buffer when there is none.
+    PasteAppend { data: Vec<u8> },
+    /// Start `command`, or `copy-command` when it is None or empty, with
+    /// `input` written to it. Nothing runs when both are empty.
+    Pipe { command: Option<Vec<u8>>, input: Vec<u8> },
 }
 
 /// What copy mode and view mode keep for one pane, without what is not
@@ -589,6 +620,9 @@ pub(crate) mod testing {
         pub(crate) tick: u64,
         /// The search the pane remembers.
         pub(crate) saved: RefCell<SavedSearch>,
+        /// What the copy commands did, in order: the effects and the
+        /// redraw taken and given back.
+        pub(crate) done: RefCell<Vec<String>>,
     }
 
     impl CopyHost for TestHost {
@@ -650,6 +684,19 @@ pub(crate) mod testing {
         fn save_search(&self, search: SavedSearch) {
             *self.saved.borrow_mut() = search;
         }
+
+        fn take_redraw(&self) -> bool {
+            self.done.borrow_mut().push("take redraw".to_string());
+            true
+        }
+
+        fn restore_redraw(&self) {
+            self.done.borrow_mut().push("restore redraw".to_string());
+        }
+
+        fn effect(&self, effect: CopyEffect) {
+            self.done.borrow_mut().push(format!("{effect:?}"));
+        }
     }
 
     /// A mark the search never writes, so marks made again can be told
@@ -700,6 +747,7 @@ pub(crate) mod testing {
             keys,
             line_numbers: LineNumbers::Off,
             wrap_search: true,
+            set_clipboard: true,
         }
     }
 

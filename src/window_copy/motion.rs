@@ -2762,6 +2762,11 @@ mod tests {
                     separators: seps,
                     dragging: rng.below(2) == 0,
                     search: None,
+                    copy_prefix: None,
+                    pipe_command: None,
+                    paste: true,
+                    clipboard: true,
+                    has_session: true,
                 };
                 let _ = t.m.run_command(&mut t.sink, &t.look, &t.host, cmd, &input);
             }

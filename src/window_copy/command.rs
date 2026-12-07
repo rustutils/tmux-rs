@@ -4,9 +4,9 @@
 //! a read-only client may run it, how many arguments it takes, when it
 //! clears the search marks and what runs it. A `CoreCommand` is one the
 //! safe core runs by itself with `CopyMode::run_command` (motions,
-//! scrolls, the selection's shape, the mark, the search). An
-//! `AdapterCommand` needs what is not converted yet (paste buffers,
-//! pipes, the pane), and the adapter runs it.
+//! scrolls, the selection's shape, the mark, the search, copying). An
+//! `AdapterCommand` needs what is not converted yet (the mouse, the
+//! pane), and the adapter runs it.
 
 #![forbid(unsafe_code)]
 
@@ -48,6 +48,44 @@ pub(crate) enum Clear {
 /// A command the safe core runs.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum CoreCommand {
+    /// `append-selection`
+    AppendSelection,
+    /// `append-selection-and-cancel`
+    AppendSelectionAndCancel,
+    /// `copy-end-of-line`
+    CopyEndOfLine,
+    /// `copy-end-of-line-and-cancel`
+    CopyEndOfLineAndCancel,
+    /// `copy-pipe-end-of-line`
+    CopyPipeEndOfLine,
+    /// `copy-pipe-end-of-line-and-cancel`
+    CopyPipeEndOfLineAndCancel,
+    /// `copy-line`
+    CopyLine,
+    /// `copy-line-and-cancel`
+    CopyLineAndCancel,
+    /// `copy-pipe-line`
+    CopyPipeLine,
+    /// `copy-pipe-line-and-cancel`
+    CopyPipeLineAndCancel,
+    /// `copy-pipe-no-clear`
+    CopyPipeNoClear,
+    /// `copy-pipe`
+    CopyPipe,
+    /// `copy-pipe-and-cancel`
+    CopyPipeAndCancel,
+    /// `copy-selection-no-clear`
+    CopySelectionNoClear,
+    /// `copy-selection`
+    CopySelection,
+    /// `copy-selection-and-cancel`
+    CopySelectionAndCancel,
+    /// `pipe-no-clear`
+    PipeNoClear,
+    /// `pipe`
+    Pipe,
+    /// `pipe-and-cancel`
+    PipeAndCancel,
     /// `back-to-indentation`
     BackToIndentation,
     /// `bottom-line`
@@ -187,46 +225,8 @@ pub(crate) enum CoreCommand {
 /// A command the adapter runs.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum AdapterCommand {
-    /// `append-selection`
-    AppendSelection,
-    /// `append-selection-and-cancel`
-    AppendSelectionAndCancel,
     /// `begin-selection`
     BeginSelection,
-    /// `copy-end-of-line`
-    CopyEndOfLine,
-    /// `copy-end-of-line-and-cancel`
-    CopyEndOfLineAndCancel,
-    /// `copy-pipe-end-of-line`
-    CopyPipeEndOfLine,
-    /// `copy-pipe-end-of-line-and-cancel`
-    CopyPipeEndOfLineAndCancel,
-    /// `copy-line`
-    CopyLine,
-    /// `copy-line-and-cancel`
-    CopyLineAndCancel,
-    /// `copy-pipe-line`
-    CopyPipeLine,
-    /// `copy-pipe-line-and-cancel`
-    CopyPipeLineAndCancel,
-    /// `copy-pipe-no-clear`
-    CopyPipeNoClear,
-    /// `copy-pipe`
-    CopyPipe,
-    /// `copy-pipe-and-cancel`
-    CopyPipeAndCancel,
-    /// `copy-selection-no-clear`
-    CopySelectionNoClear,
-    /// `copy-selection`
-    CopySelection,
-    /// `copy-selection-and-cancel`
-    CopySelectionAndCancel,
-    /// `pipe-no-clear`
-    PipeNoClear,
-    /// `pipe`
-    Pipe,
-    /// `pipe-and-cancel`
-    PipeAndCancel,
     /// `refresh-from-pane`
     RefreshFromPane,
 }
@@ -263,27 +263,27 @@ const fn entry(
 
 /// Every command, in window-copy.c's order.
 pub(crate) static TABLE: [Entry; 88] = [
-    entry("append-selection", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Adapter(AdapterCommand::AppendSelection)),
-    entry("append-selection-and-cancel", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Adapter(AdapterCommand::AppendSelectionAndCancel)),
+    entry("append-selection", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::AppendSelection)),
+    entry("append-selection-and-cancel", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::AppendSelectionAndCancel)),
     entry("back-to-indentation", true, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::BackToIndentation)),
     entry("begin-selection", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Adapter(AdapterCommand::BeginSelection)),
     entry("bottom-line", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::BottomLine)),
     entry("cancel", true, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::Cancel)),
     entry("clear-selection", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::ClearSelection)),
-    entry("copy-end-of-line", false, args_parse::new("CP", 0, 1, None), Clear::Always, Command::Adapter(AdapterCommand::CopyEndOfLine)),
-    entry("copy-end-of-line-and-cancel", false, args_parse::new("CP", 0, 1, None), Clear::Always, Command::Adapter(AdapterCommand::CopyEndOfLineAndCancel)),
-    entry("copy-pipe-end-of-line", false, args_parse::new("CP", 0, 2, None), Clear::Always, Command::Adapter(AdapterCommand::CopyPipeEndOfLine)),
-    entry("copy-pipe-end-of-line-and-cancel", false, args_parse::new("CP", 0, 2, None), Clear::Always, Command::Adapter(AdapterCommand::CopyPipeEndOfLineAndCancel)),
-    entry("copy-line", false, args_parse::new("CP", 0, 1, None), Clear::Always, Command::Adapter(AdapterCommand::CopyLine)),
-    entry("copy-line-and-cancel", false, args_parse::new("CP", 0, 1, None), Clear::Always, Command::Adapter(AdapterCommand::CopyLineAndCancel)),
-    entry("copy-pipe-line", false, args_parse::new("CP", 0, 2, None), Clear::Always, Command::Adapter(AdapterCommand::CopyPipeLine)),
-    entry("copy-pipe-line-and-cancel", false, args_parse::new("CP", 0, 2, None), Clear::Always, Command::Adapter(AdapterCommand::CopyPipeLineAndCancel)),
-    entry("copy-pipe-no-clear", false, args_parse::new("CP", 0, 2, None), Clear::Never, Command::Adapter(AdapterCommand::CopyPipeNoClear)),
-    entry("copy-pipe", false, args_parse::new("CP", 0, 2, None), Clear::Always, Command::Adapter(AdapterCommand::CopyPipe)),
-    entry("copy-pipe-and-cancel", false, args_parse::new("CP", 0, 2, None), Clear::Always, Command::Adapter(AdapterCommand::CopyPipeAndCancel)),
-    entry("copy-selection-no-clear", false, args_parse::new("CP", 0, 1, None), Clear::Never, Command::Adapter(AdapterCommand::CopySelectionNoClear)),
-    entry("copy-selection", false, args_parse::new("CP", 0, 1, None), Clear::Always, Command::Adapter(AdapterCommand::CopySelection)),
-    entry("copy-selection-and-cancel", false, args_parse::new("CP", 0, 1, None), Clear::Always, Command::Adapter(AdapterCommand::CopySelectionAndCancel)),
+    entry("copy-end-of-line", false, args_parse::new("CP", 0, 1, None), Clear::Always, Command::Core(CoreCommand::CopyEndOfLine)),
+    entry("copy-end-of-line-and-cancel", false, args_parse::new("CP", 0, 1, None), Clear::Always, Command::Core(CoreCommand::CopyEndOfLineAndCancel)),
+    entry("copy-pipe-end-of-line", false, args_parse::new("CP", 0, 2, None), Clear::Always, Command::Core(CoreCommand::CopyPipeEndOfLine)),
+    entry("copy-pipe-end-of-line-and-cancel", false, args_parse::new("CP", 0, 2, None), Clear::Always, Command::Core(CoreCommand::CopyPipeEndOfLineAndCancel)),
+    entry("copy-line", false, args_parse::new("CP", 0, 1, None), Clear::Always, Command::Core(CoreCommand::CopyLine)),
+    entry("copy-line-and-cancel", false, args_parse::new("CP", 0, 1, None), Clear::Always, Command::Core(CoreCommand::CopyLineAndCancel)),
+    entry("copy-pipe-line", false, args_parse::new("CP", 0, 2, None), Clear::Always, Command::Core(CoreCommand::CopyPipeLine)),
+    entry("copy-pipe-line-and-cancel", false, args_parse::new("CP", 0, 2, None), Clear::Always, Command::Core(CoreCommand::CopyPipeLineAndCancel)),
+    entry("copy-pipe-no-clear", false, args_parse::new("CP", 0, 2, None), Clear::Never, Command::Core(CoreCommand::CopyPipeNoClear)),
+    entry("copy-pipe", false, args_parse::new("CP", 0, 2, None), Clear::Always, Command::Core(CoreCommand::CopyPipe)),
+    entry("copy-pipe-and-cancel", false, args_parse::new("CP", 0, 2, None), Clear::Always, Command::Core(CoreCommand::CopyPipeAndCancel)),
+    entry("copy-selection-no-clear", false, args_parse::new("CP", 0, 1, None), Clear::Never, Command::Core(CoreCommand::CopySelectionNoClear)),
+    entry("copy-selection", false, args_parse::new("CP", 0, 1, None), Clear::Always, Command::Core(CoreCommand::CopySelection)),
+    entry("copy-selection-and-cancel", false, args_parse::new("CP", 0, 1, None), Clear::Always, Command::Core(CoreCommand::CopySelectionAndCancel)),
     entry("cursor-down", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::CursorDown)),
     entry("cursor-down-and-cancel", true, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::CursorDownAndCancel)),
     entry("cursor-left", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::CursorLeft)),
@@ -319,9 +319,9 @@ pub(crate) static TABLE: [Entry; 88] = [
     entry("page-down", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::PageDown)),
     entry("page-down-and-cancel", true, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::PageDownAndCancel)),
     entry("page-up", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::PageUp)),
-    entry("pipe-no-clear", false, args_parse::new("", 0, 1, None), Clear::Never, Command::Adapter(AdapterCommand::PipeNoClear)),
-    entry("pipe", false, args_parse::new("", 0, 1, None), Clear::Always, Command::Adapter(AdapterCommand::Pipe)),
-    entry("pipe-and-cancel", false, args_parse::new("", 0, 1, None), Clear::Always, Command::Adapter(AdapterCommand::PipeAndCancel)),
+    entry("pipe-no-clear", false, args_parse::new("", 0, 1, None), Clear::Never, Command::Core(CoreCommand::PipeNoClear)),
+    entry("pipe", false, args_parse::new("", 0, 1, None), Clear::Always, Command::Core(CoreCommand::Pipe)),
+    entry("pipe-and-cancel", false, args_parse::new("", 0, 1, None), Clear::Always, Command::Core(CoreCommand::PipeAndCancel)),
     entry("previous-matching-bracket", true, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::PreviousMatchingBracket)),
     entry("previous-paragraph", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::PreviousParagraph)),
     entry("previous-space", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::PreviousSpace)),
@@ -407,6 +407,38 @@ pub(crate) struct CommandInput<'a> {
     /// The search commands' text: their argument, expanded as a format
     /// with send-keys -F. None without one or when it is empty.
     pub(crate) search: Option<&'a [u8]>,
+    /// The copy commands' prefix for the new paste buffer's name,
+    /// expanded as a format.
+    pub(crate) copy_prefix: Option<&'a [u8]>,
+    /// The pipe commands' command, expanded as a format. None without
+    /// one, when it is empty or without a session.
+    pub(crate) pipe_command: Option<&'a [u8]>,
+    /// The copy commands put the text in a paste buffer (no -P).
+    pub(crate) paste: bool,
+    /// The copy commands put the text on the clipboard (no -C).
+    pub(crate) clipboard: bool,
+    /// The command has a session, which copying needs.
+    pub(crate) has_session: bool,
+}
+
+impl CommandInput<'_> {
+    /// An input with `prefix` and nothing else, for tests.
+    #[cfg(test)]
+    pub(crate) fn with_prefix(prefix: u32) -> Self {
+        CommandInput {
+            prefix,
+            arg: None,
+            start_output: false,
+            separators: c"",
+            dragging: false,
+            search: None,
+            copy_prefix: None,
+            pipe_command: None,
+            paste: true,
+            clipboard: true,
+            has_session: true,
+        }
+    }
 }
 
 impl CopyMode {
@@ -465,7 +497,36 @@ impl CopyMode {
             Action::Move
         };
 
+        use super::copy::{After, CopyKind};
+        let copy = |mode: &mut Self, sink: &mut S, kind, after| {
+            mode.copy_command(sink, look, host, input, kind, after)
+        };
+        let to_end = |mode: &mut Self, sink: &mut S, whole, pipe, cancel| {
+            mode.copy_to_end_of_line(sink, look, host, input, whole, pipe, cancel)
+        };
+
         match cmd {
+            C::AppendSelection => return copy(self, sink, CopyKind::Append, After::Clear),
+            C::AppendSelectionAndCancel => return copy(self, sink, CopyKind::Append, After::Cancel),
+            C::CopyEndOfLine => return to_end(self, sink, false, false, false),
+            C::CopyEndOfLineAndCancel => return to_end(self, sink, false, false, true),
+            C::CopyPipeEndOfLine => return to_end(self, sink, false, true, false),
+            C::CopyPipeEndOfLineAndCancel => return to_end(self, sink, false, true, true),
+            C::CopyLine => return to_end(self, sink, true, false, false),
+            C::CopyLineAndCancel => return to_end(self, sink, true, false, true),
+            C::CopyPipeLine => return to_end(self, sink, true, true, false),
+            C::CopyPipeLineAndCancel => return to_end(self, sink, true, true, true),
+            C::CopyPipeNoClear => return copy(self, sink, CopyKind::CopyPipe, After::Keep),
+            C::CopyPipe => return copy(self, sink, CopyKind::CopyPipe, After::Clear),
+            C::CopyPipeAndCancel => return copy(self, sink, CopyKind::CopyPipe, After::Cancel),
+            C::CopySelectionNoClear => return copy(self, sink, CopyKind::Selection, After::Keep),
+            C::CopySelection => return copy(self, sink, CopyKind::Selection, After::Clear),
+            C::CopySelectionAndCancel => {
+                return copy(self, sink, CopyKind::Selection, After::Cancel);
+            }
+            C::PipeNoClear => return copy(self, sink, CopyKind::Pipe, After::Keep),
+            C::Pipe => return copy(self, sink, CopyKind::Pipe, After::Clear),
+            C::PipeAndCancel => return copy(self, sink, CopyKind::Pipe, After::Cancel),
             C::BackToIndentation => self.cursor_back_to_indentation(sink, look, host),
             C::BottomLine => {
                 self.bottom_line(sink, look, host);
@@ -689,7 +750,7 @@ mod tests {
         prefix: u32,
         arg: Option<&[u8]>,
     ) -> Action {
-        let input = CommandInput { prefix, arg, start_output: false, separators: c" ,", dragging: false, search: None };
+        let input = CommandInput { prefix, arg, start_output: false, separators: c" ,", dragging: false, search: None, copy_prefix: None, pipe_command: None, paste: true, clipboard: true, has_session: true };
         m.run_command(&mut Recorder::default(), &look(keys), &TestHost::default(), cmd, &input)
     }
 
@@ -717,9 +778,9 @@ mod tests {
     fn the_core_runs_what_needs_nothing_from_the_server() {
         let core = |name: &str| matches!(find(name.as_bytes()).unwrap().command, Command::Core(_));
         assert!(core("cursor-down") && core("select-word") && core("jump-forward"));
-        assert!(core("search-forward") && core("search-again"));
-        assert!(!core("copy-selection") && !core("begin-selection"));
-        assert_eq!(TABLE.iter().filter(|e| matches!(e.command, Command::Core(_))).count(), 67);
+        assert!(core("search-forward") && core("search-again") && core("copy-selection"));
+        assert!(!core("begin-selection") && !core("refresh-from-pane"));
+        assert_eq!(TABLE.iter().filter(|e| matches!(e.command, Command::Core(_))).count(), 86);
     }
 
     #[test]
@@ -841,6 +902,11 @@ mod tests {
             separators: c"",
             dragging: true,
             search: None,
+            copy_prefix: None,
+            pipe_command: None,
+            paste: true,
+            clipboard: true,
+            has_session: true,
         };
         let action = m.run_command(
             &mut Recorder::default(),
