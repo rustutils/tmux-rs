@@ -891,6 +891,12 @@ fn client_bytes(bin: &Path, case: &ByteCase) -> Vec<u8> {
         ("menu-border-style", "fg=cyan,bg=blue"),
         ("popup-style", "fg=white,bg=black"),
         ("popup-border-style", "fg=magenta"),
+        ("mode-style", "fg=black,bg=yellow"),
+        ("copy-mode-selection-style", "fg=white,bg=blue"),
+        ("copy-mode-position-style", "fg=black,bg=green"),
+        ("copy-mode-match-style", "fg=black,bg=cyan"),
+        ("copy-mode-current-match-style", "fg=black,bg=magenta"),
+        ("copy-mode-mark-style", "fg=black,bg=red"),
     ] {
         h.cmd()
             .args(["set", "-g", option, value])
@@ -1250,6 +1256,22 @@ fn byte_cases() -> Vec<ByteCase> {
         vec!["send-keys", "-X", "page-up"],
         vec!["send-keys", "-X", "cancel"],
     ];
+    // As copy, without the scroll of more lines than the screen, which
+    // 3.8 draws wrong (ENG-452).
+    let copy_draw = vec![
+        vec!["copy-mode"],
+        vec!["send-keys", "-X", "history-top"],
+        vec!["send-keys", "-X", "begin-selection"],
+        vec!["send-keys", "-X", "-N", "3", "cursor-down"],
+        vec!["send-keys", "-X", "end-of-line"],
+        vec!["send-keys", "-X", "search-forward", "row 4"],
+        vec!["send-keys", "-X", "-N", "3", "scroll-down"],
+        vec!["send-keys", "-X", "clear-selection"],
+        vec!["send-keys", "-X", "-N", "2", "scroll-up"],
+        vec!["send-keys", "-X", "history-bottom"],
+        vec!["send-keys", "-X", "page-up"],
+        vec!["send-keys", "-X", "cancel"],
+    ];
     let message = vec![
         vec!["display-message", "-c", "{client}", "a #[fg=red]message"],
         vec![
@@ -1591,6 +1613,8 @@ fn byte_cases() -> Vec<ByteCase> {
         after("tree", split(), &short, tree),
         after("copy", vec![], &rows, copy.clone()),
         after("split-copy", split(), &rows, copy),
+        after("copy-draw", vec![], &rows, copy_draw.clone()),
+        after("split-copy-draw", split(), &rows, copy_draw),
         after("message", vec![], &short, message),
         case("text", vec![], &numbered, (80, 24), false),
         case("wide", vec![], &wide.into_bytes(), (80, 24), false),

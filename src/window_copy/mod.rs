@@ -24,7 +24,9 @@ use self::state::{
     CopyHost, CopyLook, CopyMode, LineNumbers, cursordrag, line_sel, selflag, window_copy, window_copy_mark,
 };
 use crate::options_::*;
+use crate::format_env::format_engine_expand;
 use crate::screen_write::CtxSink;
+use tmux_format::draw::Drawn;
 use tmux_regsub::Regex;
 use crate::*;
 
@@ -572,9 +574,10 @@ pub unsafe fn window_copy_search_match_cb(ft: &format_tree) -> format_table_type
 pub unsafe fn window_copy_formats(wme: *mut window_mode_entry, ft: *mut format_tree) {
     unsafe {
         let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let look = window_copy_look(wme);
+        let oo = (*window_pane_window(pane_ptr_from_id((*wme).wp))).options;
+        let numbers = LineNumbers::from_option(options_get_number_(oo, "copy-mode-line-numbers"));
 
-        for (name, value) in (*data).mode.format_values(&look) {
+        for (name, value) in (*data).mode.format_values(numbers) {
             format_add!(ft, name, "{}", value);
         }
         format_add_cb(ft, c!("search_match"), window_copy_search_match_cb);
@@ -1278,7 +1281,7 @@ pub unsafe fn window_copy_cmd_search_backward_incremental(
             // 3.8 then puts the cursor at the limit of its line, wherever
             // it was on the line.
             let py = (*data).mode.cursor_line();
-            let keys = window_copy_look(wme).keys;
+            let keys = window_copy_keys(wme);
             (*data).mode.cx = (*data).mode.cursor_limit(py, false, keys);
             action = Action::Redraw;
         }
@@ -1340,7 +1343,7 @@ pub unsafe fn window_copy_cmd_search_forward_incremental(
             // 3.8 then puts the cursor at the limit of its line, wherever
             // it was on the line.
             let py = (*data).mode.cursor_line();
-            let keys = window_copy_look(wme).keys;
+            let keys = window_copy_keys(wme);
             (*data).mode.cx = (*data).mode.cursor_limit(py, false, keys);
             action = Action::Redraw;
         }
@@ -1449,7 +1452,7 @@ pub unsafe fn window_copy_command(
             // clears nothing, as in 3.8 (where the error is dropped).
             if let Ok(wargs) = args_parse(&entry.args, args_values(args)) {
                 cs.wargs = wargs;
-                clear = entry.clears_marks(window_copy_look(wme).keys);
+                clear = entry.clears_marks(window_copy_keys(wme));
                 action = match entry.command {
                     Command::Core(cmd) => window_copy_run_core(wme, c, s, wargs, cmd),
                     Command::Adapter(cmd) => match cmd {
@@ -2874,18 +2877,58 @@ pub unsafe fn window_copy_match_at_cursor(data: *mut window_copy_mode_data) -> O
     }
 }
 
-/// What the core asks the server.
-struct CopyServerHost;
+/// What the core asks the server, for the mode of one pane.
+struct CopyServerHost {
+    /// The pane the mode is in.
+    wp: *mut window_pane,
+    /// The hyperlinks of the mode's screen. The set lives in its own
+    /// allocation, not in the mode, so it may be changed while the core
+    /// holds the mode.
+    hyperlinks: Option<*mut hyperlinks>,
+}
+
+/// A format tree for the pane of a copy mode without the mode's own
+/// formats: the mode reads its options with it (the styles), and gives
+/// its own values for the position line.
+///
+/// # Safety
+/// `wp` must be a registered pane. Free the tree with `format_free`.
+unsafe fn window_copy_format_tree(wp: *mut window_pane) -> *mut format_tree {
+    unsafe {
+        let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, format_flags::FORMAT_NOMODE);
+        format_defaults(ft, null_mut(), None, None, NonNull::new(wp));
+        ft
+    }
+}
 
 impl CopyHost for CopyServerHost {
-    fn pretty_time(&self, t: i64) -> String {
-        // SAFETY: format_pretty_time reads the clock and returns a C
-        // string it allocated, which is freed here.
+    fn position(
+        &self,
+        template: &[u8],
+        values: Vec<(&'static str, String)>,
+        base: &GridCell,
+        width: u32,
+    ) -> Option<Drawn> {
+        // SAFETY: the pane is registered while its mode draws. The tree
+        // has no formats of the mode (FORMAT_NOMODE), which the core
+        // holds now: the mode's values come in as `values`. Callbacks
+        // named in the template read the pane and its window, and the
+        // keypad and extended key flags read the pane's screen, which is
+        // the mode's: those read it while the core holds the mode, and
+        // the core does not change it during this call. The hyperlinks
+        // set is not part of the mode.
         unsafe {
-            let s = format_pretty_time(t as time_t, 1);
-            let text = CStr::from_ptr(s.cast()).to_string_lossy().into_owned();
-            free_(s);
-            text
+            let ft = window_copy_format_tree(self.wp);
+            for (name, value) in values {
+                format_add!(ft, name, "{}", value);
+            }
+            let expanded = format_engine_expand(ft, template, false);
+            format_free(ft);
+            if expanded.is_empty() {
+                return None;
+            }
+            let mut layout = format_drawer(self.hyperlinks);
+            Some(layout(base, width, &String::from_utf8_lossy(&expanded)))
         }
     }
 
@@ -2913,14 +2956,27 @@ unsafe fn window_copy_look(wme: *mut window_mode_entry) -> CopyLook {
     unsafe {
         let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
         let oo: *mut options = (*window_pane_window(wp)).options;
+        let ft = window_copy_format_tree(wp);
         let cell = |name: &str| {
             let mut gc = GRID_DEFAULT_CELL;
-            style_apply(&mut gc, oo, name, null_mut());
+            style_apply(&mut gc, oo, name, ft);
             gc.flags |= GridFlag::NOPALETTE;
             gc
         };
-        CopyLook {
-            mode: cell("mode-style"),
+        let look = CopyLook {
+            position: cell("copy-mode-position-style"),
+            selection: cell("copy-mode-selection-style"),
+            current_line: cell("copy-mode-current-line-style"),
+            current_line_active: CStr::from_ptr(
+                options_get_string_(oo, "copy-mode-current-line-style").cast(),
+            )
+            .to_bytes()
+                != b"default",
+            position_format: CStr::from_ptr(
+                options_get_string_(oo, "copy-mode-position-format").cast(),
+            )
+            .to_bytes()
+            .to_vec(),
             matched: cell("copy-mode-match-style"),
             current: cell("copy-mode-current-match-style"),
             mark: cell("copy-mode-mark-style"),
@@ -2930,7 +2986,20 @@ unsafe fn window_copy_look(wme: *mut window_mode_entry) -> CopyLook {
                 oo,
                 "copy-mode-line-numbers",
             )),
-        }
+        };
+        format_free(ft);
+        look
+    }
+}
+
+/// The mode-keys option of the window the mode's pane is in.
+///
+/// # Safety
+/// `wme` must be a valid mode entry of a pane that is registered.
+unsafe fn window_copy_keys(wme: *mut window_mode_entry) -> modekey {
+    unsafe {
+        let oo = (*window_pane_window(pane_ptr_from_id((*wme).wp))).options;
+        modekey::try_from(options_get_number_(oo, "mode-keys") as i32).expect("invalid modekey")
     }
 }
 
@@ -2953,7 +3022,11 @@ unsafe fn window_copy_draw<R>(
         let look = window_copy_look(wme);
         let target = pane_id_from_ptr(wp).map_or(WriteTarget::None, WriteTarget::Pane);
         let mut sink = CtxSink::new(target, None);
-        f(&mut (*data).mode, &mut sink, &look, &CopyServerHost)
+        let host = CopyServerHost {
+            wp,
+            hyperlinks: (*data).mode.screen.hyperlinks_ptr(),
+        };
+        f(&mut (*data).mode, &mut sink, &look, &host)
     }
 }
 
@@ -2970,7 +3043,11 @@ unsafe fn window_copy_draw_screen<R>(
         let data: *mut window_copy_mode_data = (*wme).data.cast();
         let look = window_copy_look(wme);
         let mut sink = CtxSink::new(WriteTarget::None, None);
-        f(&mut (*data).mode, &mut sink, &look, &CopyServerHost)
+        let host = CopyServerHost {
+            wp: pane_ptr_from_id((*wme).wp),
+            hyperlinks: (*data).mode.screen.hyperlinks_ptr(),
+        };
+        f(&mut (*data).mode, &mut sink, &look, &host)
     }
 }
 

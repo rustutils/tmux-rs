@@ -329,21 +329,6 @@ const NUMBERS: &[Case] = &[
 
 /// Cases that differ from 3.8 today, with the issue.
 const KNOWN: &[(&str, &str)] = &[
-    ("enter", "ENG-453"),
-    ("enter-emacs", "ENG-453"),
-    ("page-up", "ENG-453"),
-    ("own-format", "ENG-453"),
-    ("search-count", "ENG-453"),
-    ("past-the-end", "ENG-453"),
-    ("wide-format", "ENG-453"),
-    ("scroll", "ENG-453"),
-    ("cursor-style", "ENG-453"),
-    ("selection", "ENG-453"),
-    ("selection-emacs", "ENG-453"),
-    ("rectangle", "ENG-453"),
-    ("select-line", "ENG-453"),
-    ("mark", "ENG-453"),
-    ("current-line", "ENG-453"),
     ("numbers-default", "ENG-453"),
     ("numbers-absolute", "ENG-453"),
     ("numbers-relative", "ENG-453"),

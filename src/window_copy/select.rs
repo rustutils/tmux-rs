@@ -199,7 +199,7 @@ impl CopyMode {
     }
 
     /// Moves the selection's end to the cursor and sets the part of the
-    /// selection that the shown screen has, in `mode-style`
+    /// selection that the shown screen has, in copy-mode-selection-style
     /// (`window_copy_set_selection`). Returns false when the whole
     /// selection is above or below the screen, where it is only hidden.
     /// With a rectangle and `may_redraw` the rows between the cursor and
@@ -236,7 +236,7 @@ impl CopyMode {
             endsy,
             u32::from(self.rectflag),
             self.modekeys,
-            &look.mode,
+            &look.selection,
         );
 
         if self.rectflag && may_redraw {

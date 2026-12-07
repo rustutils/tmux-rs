@@ -19,6 +19,7 @@
 use std::ffi::CString;
 
 use crate::{GridCell, Utf8Data, modekey, screen};
+use tmux_format::draw::Drawn;
 
 /// The kind of the last search or jump.
 #[repr(i32)]
@@ -79,8 +80,17 @@ pub(crate) enum line_sel {
 /// adapter from the window's options before each call.
 #[derive(Clone)]
 pub(crate) struct CopyLook {
-    /// The cell of `mode-style`: the position line and the selection.
-    pub(crate) mode: GridCell,
+    /// The cell of `copy-mode-position-style`: the position line's base.
+    pub(crate) position: GridCell,
+    /// The cell of `copy-mode-selection-style`: the selection.
+    pub(crate) selection: GridCell,
+    /// The cell of `copy-mode-current-line-style`: the cursor's line.
+    pub(crate) current_line: GridCell,
+    /// Whether `copy-mode-current-line-style` is not "default", so a
+    /// move to another line draws both lines again.
+    pub(crate) current_line_active: bool,
+    /// The `copy-mode-position-format` option, not expanded.
+    pub(crate) position_format: Vec<u8>,
     /// The cell of `copy-mode-match-style`: a search match.
     pub(crate) matched: GridCell,
     /// The cell of `copy-mode-current-match-style`: the match the cursor
@@ -126,9 +136,17 @@ impl LineNumbers {
 
 /// What the core asks while it draws and moves.
 pub(crate) trait CopyHost {
-    /// The time `t` of a line as the position line shows it
-    /// (`format_pretty_time` with seconds).
-    fn pretty_time(&self, t: i64) -> String;
+    /// The position line: `template` (copy-mode-position-format)
+    /// expanded with the pane's formats and the mode's own `values`
+    /// (`CopyMode::format_values`), laid out over `base` in `width`
+    /// columns as `format_draw` does. None when the expansion is empty.
+    fn position(
+        &self,
+        template: &[u8],
+        values: Vec<(&'static str, String)>,
+        base: &GridCell,
+        width: u32,
+    ) -> Option<Drawn>;
 
     /// Makes the search marks of `mode` again for the lines it shows now
     /// (`window_copy_search_marks` with the mode's own search, visible
@@ -320,33 +338,35 @@ impl CopyMode {
         }
     }
 
-    /// How line numbers are shown now (`window_copy_line_number_mode`).
-    pub(crate) fn line_number_mode(&self, look: &CopyLook) -> LineNumbers {
+    /// How line numbers are shown now (`window_copy_line_number_mode`),
+    /// with `option` the copy-mode-line-numbers option.
+    pub(crate) fn line_number_mode(&self, option: LineNumbers) -> LineNumbers {
         match self.line_numbers {
             0 => LineNumbers::Off,
-            2 if look.line_numbers == LineNumbers::Off => LineNumbers::Default,
-            _ => look.line_numbers,
+            2 if option == LineNumbers::Off => LineNumbers::Default,
+            _ => option,
         }
     }
 
     /// Whether positions count lines from the top of the history
     /// (`window_copy_line_number_is_absolute`).
-    pub(crate) fn line_number_is_absolute(&self, look: &CopyLook) -> bool {
+    pub(crate) fn line_number_is_absolute(&self, option: LineNumbers) -> bool {
         matches!(
-            self.line_number_mode(look),
+            self.line_number_mode(option),
             LineNumbers::Absolute | LineNumbers::Relative | LineNumbers::Hybrid
         )
     }
 
     /// Whether line numbers are shown (`window_copy_line_numbers_active`).
-    pub(crate) fn line_numbers_active(&self, look: &CopyLook) -> bool {
-        self.line_number_mode(look) != LineNumbers::Off
+    pub(crate) fn line_numbers_active(&self, option: LineNumbers) -> bool {
+        self.line_number_mode(option) != LineNumbers::Off
     }
 
     /// The mode's own format values (`window_copy_formats`, without the
     /// four that are worked out only when asked for: `search_match`,
-    /// `copy_cursor_word`, `copy_cursor_line` and `copy_cursor_hyperlink`).
-    pub(crate) fn format_values(&self, look: &CopyLook) -> Vec<(&'static str, String)> {
+    /// `copy_cursor_word`, `copy_cursor_line` and `copy_cursor_hyperlink`),
+    /// with `numbers` the copy-mode-line-numbers option.
+    pub(crate) fn format_values(&self, numbers: LineNumbers) -> Vec<(&'static str, String)> {
         let hsize = self.backing.grid.hsize;
         let mut v: Vec<(&'static str, String)> = Vec::with_capacity(24);
         let flag = |b: bool| u8::from(b).to_string();
@@ -354,14 +374,14 @@ impl CopyMode {
         let time = self.backing.grid.line(hsize - self.oy).time;
         v.push(("top_line_time", time.max(0).to_string()));
         v.push(("scroll_position", self.oy.to_string()));
-        let (position, limit) = if self.line_number_is_absolute(look) {
+        let (position, limit) = if self.line_number_is_absolute(numbers) {
             (hsize - self.oy + 1, hsize + self.backing.grid.sy)
         } else {
             (self.oy, hsize)
         };
         v.push(("copy_position", position.to_string()));
         v.push(("copy_position_limit", limit.to_string()));
-        v.push(("copy_line_numbers", flag(self.line_numbers_active(look))));
+        v.push(("copy_line_numbers", flag(self.line_numbers_active(numbers))));
         // Refreshing from the pane comes with 3.8's refresh commands.
         v.push(("refresh_active", "0".to_string()));
         v.push(("rectangle_toggle", flag(self.rectflag)));
@@ -493,6 +513,7 @@ pub(crate) mod testing {
     use crate::screen_writer::testing::{Recorder, cell};
     use crate::screen_writer::{ScreenWriter, WriterState, make_collect_list};
     use crate::{GRID_DEFAULT_CELL, GridFlag};
+    use tmux_format::draw::Put;
 
     /// A host whose pretty time is the number in angle brackets and
     /// which counts how often it was asked to make the search marks
@@ -504,8 +525,49 @@ pub(crate) mod testing {
     }
 
     impl CopyHost for TestHost {
-        fn pretty_time(&self, t: i64) -> String {
-            format!("<{t}>")
+        /// The position as `[position/limit]` after the time of the
+        /// top line when it has one (`<time>`), at the right, as the
+        /// default format draws it. A template of "-" expands to
+        /// nothing.
+        fn position(
+            &self,
+            template: &[u8],
+            values: Vec<(&'static str, String)>,
+            base: &GridCell,
+            width: u32,
+        ) -> Option<Drawn> {
+            if template == b"-" {
+                return None;
+            }
+            let value = |name: &str| {
+                values
+                    .iter()
+                    .find(|(n, _)| *n == name)
+                    .map_or(String::new(), |(_, v)| v.clone())
+            };
+            let time = value("top_line_time");
+            let mut text = String::new();
+            if time != "0" {
+                text += &format!("<{time}> ");
+            }
+            text += &format!("[{}/{}]", value("copy_position"), value("copy_position_limit"));
+            let cells: Vec<GridCell> = text
+                .bytes()
+                .take(width as usize)
+                .map(|b| {
+                    let mut gc = *base;
+                    gc.data = Utf8Data::single(b);
+                    gc
+                })
+                .collect();
+            Some(Drawn {
+                fill: None,
+                puts: vec![Put {
+                    x: width - cells.len() as u32,
+                    cells,
+                }],
+                ranges: Vec::new(),
+            })
         }
 
         fn search_marks(&self, _mode: &mut CopyMode) {
@@ -513,9 +575,10 @@ pub(crate) mod testing {
         }
     }
 
-    /// A look whose cells differ in their foreground: 1 for the mode
-    /// style, 2 for a match, 3 for the current match, 4 for the mark,
-    /// each on background 9.
+    /// A look whose cells differ in their foreground: 1 for the
+    /// position line and the selection, 2 for a match, 3 for the
+    /// current match and 4 for the mark, each on background 9. The
+    /// current line style is default.
     pub(crate) fn look(keys: modekey) -> CopyLook {
         let with = |fg| {
             let mut gc = GRID_DEFAULT_CELL;
@@ -525,7 +588,15 @@ pub(crate) mod testing {
             gc
         };
         CopyLook {
-            mode: with(1),
+            position: with(1),
+            selection: with(1),
+            current_line: {
+                let mut gc = GRID_DEFAULT_CELL;
+                gc.flags |= GridFlag::NOPALETTE;
+                gc
+            },
+            current_line_active: false,
+            position_format: b"default".to_vec(),
             matched: with(2),
             current: with(3),
             mark: with(4),
@@ -592,7 +663,7 @@ mod tests {
 
     /// The value of format `name`, None when it is not set.
     fn value(m: &CopyMode, look: &CopyLook, name: &str) -> Option<String> {
-        m.format_values(look)
+        m.format_values(look.line_numbers)
             .into_iter()
             .find(|(n, _)| *n == name)
             .map(|(_, v)| v)
@@ -625,7 +696,7 @@ mod tests {
         // Numbers turned on by a command show with the option off.
         m.line_numbers = 2;
         look.line_numbers = LineNumbers::Off;
-        assert_eq!(m.line_number_mode(&look), LineNumbers::Default);
+        assert_eq!(m.line_number_mode(look.line_numbers), LineNumbers::Default);
     }
 
     #[test]

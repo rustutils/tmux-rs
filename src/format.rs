@@ -19,7 +19,7 @@ use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 use crate::format_env::{format_bytes, format_engine_expand, format_to_c};
 
 use crate::compat::HOST_NAME_MAX;
-use crate::libc::{getpwuid, getuid, localtime_r, strchr, strftime, tm};
+use crate::libc::{getpwuid, getuid, strchr};
 use crate::*;
 use crate::options_::*;
 
@@ -31,6 +31,10 @@ bitflags::bitflags! {
         const FORMAT_FORCE   = 2;
         const FORMAT_NOJOBS  = 4;
         const FORMAT_VERBOSE = 8;
+        /// The pane's mode adds no formats: the tree is for the mode
+        /// itself (copy mode's position line and styles), which gives
+        /// its own values. Not in C.
+        const FORMAT_NOMODE = 0x100;
     }
 }
 
@@ -3455,56 +3459,6 @@ pub unsafe fn format_add_cb(ft: *mut format_tree, key: *const u8, cb: format_cb)
     }
 }
 
-/// Make a prettier time.
-pub unsafe fn format_pretty_time(t: time_t, seconds: i32) -> *mut u8 {
-    unsafe {
-        let mut now: time_t = libc::time(null_mut());
-        if now < t {
-            now = t;
-        }
-        let age = now - t;
-
-        let mut now_tm = MaybeUninit::<tm>::uninit();
-        let now_tm = now_tm.as_mut_ptr();
-        let mut tm = MaybeUninit::<tm>::uninit();
-        let tm = tm.as_mut_ptr();
-
-        localtime_r(&raw const now, now_tm);
-        localtime_r(&raw const t, tm);
-
-        // Last 24 hours.
-        const SIZEOF_S: usize = 9;
-        let mut s = [0u8; 9];
-        if age < 24 * 3600 {
-            if seconds != 0 {
-                strftime(s.as_mut_ptr(), SIZEOF_S, c!("%H:%M:%S"), tm);
-            } else {
-                strftime(s.as_mut_ptr(), SIZEOF_S, c!("%H:%M"), tm);
-            }
-            return xstrdup(s.as_ptr()).as_ptr();
-        }
-
-        // This month or last 28 days.
-        if ((*tm).tm_year == (*now_tm).tm_year && (*tm).tm_mon == (*now_tm).tm_mon)
-            || age < 28 * 24 * 3600
-        {
-            strftime(s.as_mut_ptr(), SIZEOF_S, c!("%a%d"), tm);
-            return xstrdup(s.as_ptr()).as_ptr();
-        }
-
-        // Last 12 months.
-        if ((*tm).tm_year == (*now_tm).tm_year && (*tm).tm_mon < (*now_tm).tm_mon)
-            || ((*tm).tm_year == (*now_tm).tm_year - 1 && (*tm).tm_mon > (*now_tm).tm_mon)
-        {
-            strftime(s.as_mut_ptr(), SIZEOF_S, c!("%d%b"), tm);
-            return xstrdup(s.as_ptr()).as_ptr();
-        }
-
-        // Older than that.
-        strftime(s.as_mut_ptr(), SIZEOF_S, c!("%h%y"), tm);
-        xstrdup(s.as_ptr()).as_ptr()
-    }
-}
 
 
 /// Is this true?
@@ -3767,7 +3721,8 @@ pub unsafe fn format_defaults_pane(ft: *mut format_tree, wp: *mut window_pane) {
         }
         (*ft).wp = if wp.is_null() { None } else { Some(PaneId((*wp).id)) };
 
-        if let Some(wme) = (*wp).modes.first().copied().and_then(NonNull::new)
+        if !(*ft).flags.intersects(format_flags::FORMAT_NOMODE)
+            && let Some(wme) = (*wp).modes.first().copied().and_then(NonNull::new)
             && let Some(formats) = (*(*wme.as_ptr()).mode).formats
         {
             formats(wme.as_ptr(), ft);

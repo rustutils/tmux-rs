@@ -65,12 +65,24 @@ impl CopyMode {
     }
 
     /// Gives the cell at column `fx` of the absolute line `fy` the style
-    /// of the mark's line and of a search match
+    /// of the cursor's line, of the mark's line and of a search match
     /// (`window_copy_update_style`).
     pub(super) fn update_style(&self, fx: u32, fy: u32, gc: &mut GridCell, look: &CopyLook) {
         let marks = self.searchmark.as_deref();
         let mut inv = false;
         let mut found = false;
+
+        let cy = self.backing.grid.hsize - self.oy + self.cy;
+        if fy == cy {
+            let cl = &look.current_line;
+            if cl.fg != 8 {
+                gc.fg = cl.fg;
+            }
+            if cl.bg != 8 {
+                gc.bg = cl.bg;
+            }
+            gc.attr |= cl.attr;
+        }
 
         if self.showmark && fy == self.my {
             gc.attr = look.mark.attr;
@@ -99,7 +111,6 @@ impl CopyMode {
             return;
         }
 
-        let cy = self.backing.grid.hsize - self.oy + self.cy;
         if let Some(mut cursor) = self.search_mark_at(self.cx, cy) {
             if cursor != 0 && look.keys == modekey::MODEKEY_EMACS && self.searchdirection != 0 {
                 if window_copy_mark(marks, cursor as usize - 1) == mark {
@@ -136,17 +147,19 @@ impl CopyMode {
     }
 
     /// Writes the first `nx` columns of the absolute line `fy` of the
-    /// backing screen on row `py` (`window_copy_write_one`).
+    /// backing screen on row `py` from column `px`
+    /// (`window_copy_write_one`).
     fn write_one<S: WriterSink, H: CopyHost>(
         &mut self,
         pen: &mut Pen<'_, S, H>,
+        px: u32,
         py: u32,
         fy: u32,
         nx: u32,
     ) {
         let look = pen.look;
 
-        self.writer(pen).cursor_move(Some(0), Some(py), false);
+        self.writer(pen).cursor_move(Some(px), Some(py), false);
         for fx in 0..nx {
             let mut gc = self.backing.grid.get_cell(fx, fy);
             if fx + u32::from(gc.data.width) <= nx {
@@ -154,10 +167,10 @@ impl CopyMode {
                 if gc.flags.intersects(GridFlag::PADDING) {
                     // Padding whose character was not written here (the
                     // cursor has not passed it) is drawn as a space.
-                    if self.screen.cy == py && self.screen.cx <= fx {
+                    if self.screen.cy == py && self.screen.cx <= px + fx {
                         gc.flags &= !GridFlag::PADDING;
                         let mut w = self.writer(pen);
-                        w.cursor_move(Some(fx), Some(py), false);
+                        w.cursor_move(Some(px + fx), Some(py), false);
                         w.putc(&gc, b' ');
                     }
                 } else if gc.flags.intersects(GridFlag::TAB) {
@@ -179,40 +192,10 @@ impl CopyMode {
         }
     }
 
-    /// The text of the position line: the time of the top line if it has
-    /// one, the offset and the size of the history, and before them the
-    /// number of search results or that the search timed out.
-    fn position_text<H: CopyHost>(&mut self, host: &H) -> String {
-        let hsize = self.backing.grid.hsize;
-        let time = self.backing.grid.get_line(hsize - self.oy).time;
-        let tmp = if time == 0 {
-            format!("[{}/{}]", self.oy, hsize)
-        } else {
-            format!("{} [{}/{}]", host.pretty_time(time), self.oy, hsize)
-        };
-
-        if self.searchmark.is_none() {
-            if self.timeout {
-                format!("(timed out) {tmp}")
-            } else {
-                tmp
-            }
-        } else if self.searchcount == -1 {
-            tmp
-        } else {
-            format!(
-                "({}{} results) {}",
-                self.searchcount,
-                if self.searchmore { "+" } else { "" },
-                tmp
-            )
-        }
-    }
-
     /// Writes row `py` of the shown screen (`window_copy_write_line`):
     /// the line of the backing screen, on the top row the position line
-    /// in the right corner, and a `$` where the cursor is past the last
-    /// column.
+    /// (copy-mode-position-format laid out over the row), and a `$`
+    /// where the cursor is past the last column.
     pub(super) fn write_line<S: WriterSink, H: CopyHost>(
         &mut self,
         pen: &mut Pen<'_, S, H>,
@@ -221,28 +204,33 @@ impl CopyMode {
         let look = pen.look;
         let hsize = self.backing.grid.hsize;
         let sx = self.screen.grid.sx;
-        let mut size: usize;
+        let width = 0;
+        let content_sx = sx;
 
-        if py == 0 && self.screen.rupper < self.screen.rlower && !self.hide_position {
-            let hdr = self.position_text(pen.host);
-            size = hdr.len();
-            if size > sx as usize {
-                size = sx as usize;
+        self.writer(pen).cursor_move(Some(0), Some(py), false);
+
+        self.write_one(pen, width, py, hsize - self.oy + py, content_sx);
+
+        if py == 0
+            && self.screen.rupper < self.screen.rlower
+            && !self.hide_position
+            && !look.position_format.is_empty()
+        {
+            let values = self.format_values(look.line_numbers);
+            if let Some(drawn) =
+                pen.host
+                    .position(&look.position_format, values, &look.position, content_sx)
+            {
+                let mut w = self.writer(pen);
+                w.cursor_move(Some(width), Some(0), false);
+                w.drawn(&drawn, content_sx);
             }
-            let mut w = self.writer(pen);
-            w.cursor_move(Some(sx - size as u32), Some(0), false);
-            w.nputs(-1, &look.mode, hdr.as_bytes());
-        } else {
-            size = 0;
         }
 
-        if size < sx as usize {
-            self.write_one(pen, py, hsize - self.oy + py, sx - size as u32);
-        }
-
-        if py == self.cy && self.cx == sx {
+        if py == self.cy && self.cx >= content_sx {
+            let cx = self.cx;
             let mut w = self.writer(pen);
-            w.cursor_move(Some(sx - 1), Some(py), false);
+            w.cursor_move(Some(cx), Some(py), false);
             w.putc(&GRID_DEFAULT_CELL, b'$');
         }
     }
@@ -351,6 +339,12 @@ impl CopyMode {
         let old_cy = self.cy;
         self.cx = cx;
         self.cy = cy;
+        if old_cy != self.cy && look.current_line_active {
+            // Both lines change their style.
+            self.redraw_lines(sink, look, host, old_cy, 1);
+            self.redraw_lines(sink, look, host, self.cy, 1);
+            return;
+        }
         if old_cx == sx {
             self.redraw_lines(sink, look, host, old_cy, 1);
         }
@@ -385,6 +379,10 @@ impl CopyMode {
 
         self.search_marks_again(host);
         self.update_selection(sink, look, host, false, false);
+        if look.current_line_active {
+            self.redraw_screen(sink, look, host);
+            return;
+        }
 
         let sy = self.screen.grid.sy;
         if ny >= sy {
@@ -443,6 +441,10 @@ impl CopyMode {
 
         self.search_marks_again(host);
         self.update_selection(sink, look, host, false, false);
+        if look.current_line_active {
+            self.redraw_screen(sink, look, host);
+            return;
+        }
 
         let sy = self.screen.grid.sy;
         if ny >= sy {
@@ -523,26 +525,44 @@ mod tests {
     }
 
     #[test]
-    fn the_position_line_tells_the_time_and_the_search() {
+    fn the_position_line_is_laid_out_from_the_modes_values() {
         let mut m = mode(30, 4, &LINES);
         m.oy = 3;
         m.backing.grid.get_line(1).time = 77;
         redraw(&mut m);
+        // The test host draws the time and the position at the right.
         assert_eq!(row(&m, 0), format!("one{}<77> [3/4]", " ".repeat(17)));
 
-        m.timeout = true;
-        redraw(&mut m);
-        assert!(row(&m, 0).ends_with(" (timed out) <77> [3/4]"));
+        // A template that expands to nothing leaves the line alone, an
+        // empty one is not expanded.
+        let mut look = look(modekey::MODEKEY_VI);
+        for template in [&b"-"[..], b""] {
+            look.position_format = template.to_vec();
+            m.redraw_screen(&mut Recorder::default(), &look, &TestHost::default());
+            assert_eq!(row(&m, 0), "one");
+        }
+    }
 
-        // With marks the count is shown, unless it is not known.
-        m.searchmark = Some(vec![0; 120]);
-        m.searchcount = 5;
-        m.searchmore = true;
-        redraw(&mut m);
-        assert!(row(&m, 0).ends_with(" (5+ results) <77> [3/4]"));
-        m.searchcount = -1;
-        redraw(&mut m);
-        assert_eq!(row(&m, 0), format!("one{}<77> [3/4]", " ".repeat(17)));
+    #[test]
+    fn the_cursors_line_has_its_style_and_both_lines_are_drawn_on_a_move() {
+        let mut m = mode(12, 4, &LINES);
+        let mut look = look(modekey::MODEKEY_VI);
+        look.current_line.bg = 4;
+        look.current_line_active = true;
+        m.cy = 2;
+        m.redraw_screen(&mut Recorder::default(), &look, &TestHost::default());
+        let bgs = |m: &CopyMode, y: u32| {
+            (0..3)
+                .map(|x| m.screen.grid.view_get_cell(x, y).bg)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!((bgs(&m, 1), bgs(&m, 2)), (vec![8; 3], vec![4; 3]));
+
+        // The old and the new line are drawn again, nothing else.
+        let mut sink = Recorder::default();
+        m.update_cursor(&mut sink, &look, &TestHost::default(), 0, 1);
+        assert_eq!((bgs(&m, 1), bgs(&m, 2)), (vec![4; 3], vec![8; 3]));
+        assert_eq!(bgs(&m, 3), vec![8; 3]);
     }
 
     #[test]
