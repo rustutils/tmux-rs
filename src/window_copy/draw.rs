@@ -1,0 +1,679 @@
+//! How copy mode draws its screen, and how it scrolls.
+//!
+//! The methods here are window-copy.c's drawing functions over a
+//! `CopyMode`. One that draws takes a `WriterSink` and makes a
+//! `ScreenWriter` over the mode's own shown screen for each operation, as
+//! `screen_write_start`, the `screen_write_*` wrappers and
+//! `screen_write_stop` do for C-shaped code. The adapter passes a pane's
+//! sink, or one for a screen that no terminal shows.
+
+#![forbid(unsafe_code)]
+
+use super::state::{CopyHost, CopyLook, CopyMode, selflag, window_copy_mark};
+use crate::screen_writer::{ScreenWriter, WriterSink, WriterState, make_collect_list};
+use crate::{GRID_DEFAULT_CELL, GridCell, GridFlag, modekey};
+
+/// What a run of drawing writes with, from `CopyMode::start` to
+/// `CopyMode::stop`: the writer's state, the sink and what the drawing
+/// reads from outside.
+pub(super) struct Pen<'a, S: WriterSink, H: CopyHost> {
+    /// The writer's state between operations.
+    st: WriterState,
+    /// Where commands for a terminal go.
+    sink: &'a mut S,
+    /// The styles and options.
+    pub(super) look: &'a CopyLook,
+    /// Answers the core cannot work out.
+    host: &'a H,
+}
+
+impl CopyMode {
+    /// Starts writing to the shown screen (`screen_write_start`): the
+    /// screen gets its collect list if it has none, and the writer's
+    /// state is new.
+    pub(super) fn start<'a, S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &'a mut S,
+        look: &'a CopyLook,
+        host: &'a H,
+    ) -> Pen<'a, S, H> {
+        if self.screen.write_list.is_none() {
+            self.screen.write_list = Some(make_collect_list(self.screen.grid.sy));
+        }
+        Pen {
+            st: WriterState::new(),
+            sink,
+            look,
+            host,
+        }
+    }
+
+    /// A writer over the shown screen for one operation.
+    pub(super) fn writer<'a, S: WriterSink, H: CopyHost>(
+        &'a mut self,
+        pen: &'a mut Pen<'_, S, H>,
+    ) -> ScreenWriter<'a, S> {
+        ScreenWriter::new(&mut self.screen, &mut pen.st, &mut *pen.sink)
+    }
+
+    /// Ends writing (`screen_write_stop`): the collected run ends and
+    /// what was collected is written.
+    pub(super) fn stop<S: WriterSink, H: CopyHost>(&mut self, mut pen: Pen<'_, S, H>) {
+        let mut w = self.writer(&mut pen);
+        w.collect_end();
+        w.collect_flush(false, "screen_write_stop");
+    }
+
+    /// Gives the cell at column `fx` of the absolute line `fy` the style
+    /// of the mark's line and of a search match
+    /// (`window_copy_update_style`).
+    pub(super) fn update_style(&self, fx: u32, fy: u32, gc: &mut GridCell, look: &CopyLook) {
+        let marks = self.searchmark.as_deref();
+        let mut inv = false;
+        let mut found = false;
+
+        if self.showmark && fy == self.my {
+            gc.attr = look.mark.attr;
+            if fx == self.mx {
+                inv = true;
+            }
+            if inv {
+                gc.fg = look.mark.bg;
+                gc.bg = look.mark.fg;
+            } else {
+                gc.fg = look.mark.fg;
+                gc.bg = look.mark.bg;
+            }
+        }
+
+        if marks.is_none() {
+            return;
+        }
+
+        let Some(current) = self.search_mark_at(fx, fy) else {
+            return;
+        };
+
+        let mark = window_copy_mark(marks, current as usize);
+        if mark == 0 {
+            return;
+        }
+
+        let cy = self.backing.grid.hsize - self.oy + self.cy;
+        if let Some(mut cursor) = self.search_mark_at(self.cx, cy) {
+            if cursor != 0 && look.keys == modekey::MODEKEY_EMACS && self.searchdirection != 0 {
+                if window_copy_mark(marks, cursor as usize - 1) == mark {
+                    cursor -= 1;
+                    found = true;
+                }
+            } else if window_copy_mark(marks, cursor as usize) == mark {
+                found = true;
+            }
+            if found {
+                let (start, end) = self.match_start_end(cursor);
+                if current >= start && current <= end {
+                    gc.attr = look.current.attr;
+                    if inv {
+                        gc.fg = look.current.bg;
+                        gc.bg = look.current.fg;
+                    } else {
+                        gc.fg = look.current.fg;
+                        gc.bg = look.current.bg;
+                    }
+                    return;
+                }
+            }
+        }
+
+        gc.attr = look.matched.attr;
+        if inv {
+            gc.fg = look.matched.bg;
+            gc.bg = look.matched.fg;
+        } else {
+            gc.fg = look.matched.fg;
+            gc.bg = look.matched.bg;
+        }
+    }
+
+    /// Writes the first `nx` columns of the absolute line `fy` of the
+    /// backing screen on row `py` (`window_copy_write_one`).
+    fn write_one<S: WriterSink, H: CopyHost>(
+        &mut self,
+        pen: &mut Pen<'_, S, H>,
+        py: u32,
+        fy: u32,
+        nx: u32,
+    ) {
+        let look = pen.look;
+
+        self.writer(pen).cursor_move(Some(0), Some(py), false);
+        for fx in 0..nx {
+            let mut gc = self.backing.grid.get_cell(fx, fy);
+            if fx + u32::from(gc.data.width) <= nx {
+                self.update_style(fx, fy, &mut gc, look);
+                if gc.flags.intersects(GridFlag::PADDING) {
+                    // Padding whose character was not written here (the
+                    // cursor has not passed it) is drawn as a space.
+                    if self.screen.cy == py && self.screen.cx <= fx {
+                        gc.flags &= !GridFlag::PADDING;
+                        let mut w = self.writer(pen);
+                        w.cursor_move(Some(fx), Some(py), false);
+                        w.putc(&gc, b' ');
+                    }
+                } else if gc.flags.intersects(GridFlag::TAB) {
+                    // The mode's screen shows a tab as spaces. Copying
+                    // and searching read the tab from the pane's screen.
+                    let width = gc.data.width;
+                    gc.flags &= !GridFlag::TAB;
+                    let mut w = self.writer(pen);
+                    for _ in 0..width {
+                        w.putc(&gc, b' ');
+                    }
+                } else {
+                    self.writer(pen).cell(&gc);
+                }
+            } else {
+                // A wide character or tab that does not fit.
+                self.writer(pen).putc(&GRID_DEFAULT_CELL, b' ');
+            }
+        }
+    }
+
+    /// The text of the position line: the time of the top line if it has
+    /// one, the offset and the size of the history, and before them the
+    /// number of search results or that the search timed out.
+    fn position_text<H: CopyHost>(&mut self, host: &H) -> String {
+        let hsize = self.backing.grid.hsize;
+        let time = self.backing.grid.get_line(hsize - self.oy).time;
+        let tmp = if time == 0 {
+            format!("[{}/{}]", self.oy, hsize)
+        } else {
+            format!("{} [{}/{}]", host.pretty_time(time), self.oy, hsize)
+        };
+
+        if self.searchmark.is_none() {
+            if self.timeout {
+                format!("(timed out) {tmp}")
+            } else {
+                tmp
+            }
+        } else if self.searchcount == -1 {
+            tmp
+        } else {
+            format!(
+                "({}{} results) {}",
+                self.searchcount,
+                if self.searchmore { "+" } else { "" },
+                tmp
+            )
+        }
+    }
+
+    /// Writes row `py` of the shown screen (`window_copy_write_line`):
+    /// the line of the backing screen, on the top row the position line
+    /// in the right corner, and a `$` where the cursor is past the last
+    /// column.
+    pub(super) fn write_line<S: WriterSink, H: CopyHost>(
+        &mut self,
+        pen: &mut Pen<'_, S, H>,
+        py: u32,
+    ) {
+        let look = pen.look;
+        let hsize = self.backing.grid.hsize;
+        let sx = self.screen.grid.sx;
+        let mut size: usize;
+
+        if py == 0 && self.screen.rupper < self.screen.rlower && !self.hide_position {
+            let hdr = self.position_text(pen.host);
+            size = hdr.len();
+            if size > sx as usize {
+                size = sx as usize;
+            }
+            let mut w = self.writer(pen);
+            w.cursor_move(Some(sx - size as u32), Some(0), false);
+            w.nputs(-1, &look.mode, hdr.as_bytes());
+        } else {
+            size = 0;
+        }
+
+        if size < sx as usize {
+            self.write_one(pen, py, hsize - self.oy + py, sx - size as u32);
+        }
+
+        if py == self.cy && self.cx == sx {
+            let mut w = self.writer(pen);
+            w.cursor_move(Some(sx - 1), Some(py), false);
+            w.putc(&GRID_DEFAULT_CELL, b'$');
+        }
+    }
+
+    /// Writes `ny` rows from row `py` (`window_copy_write_lines`).
+    pub(super) fn write_lines<S: WriterSink, H: CopyHost>(
+        &mut self,
+        pen: &mut Pen<'_, S, H>,
+        py: u32,
+        ny: u32,
+    ) {
+        for yy in py..(py + ny) {
+            self.write_line(pen, yy);
+        }
+    }
+
+    /// Writes every row and leaves the screen's cursor where the last
+    /// row ended. A change of size does this before the search marks
+    /// are made again (`window_copy_size_changed`).
+    pub(crate) fn write_screen<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+    ) {
+        let mut pen = self.start(sink, look, host);
+        self.write_lines(&mut pen, 0, self.screen.grid.sy);
+        self.stop(pen);
+    }
+
+    /// Draws the rows between `old_y` and the cursor's row, and one more
+    /// while words are selected (`window_copy_redraw_selection`).
+    pub(crate) fn redraw_selection<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+        old_y: u32,
+    ) {
+        let new_y = self.cy;
+        let (start, mut end) = if old_y <= new_y {
+            (old_y, new_y)
+        } else {
+            (new_y, old_y)
+        };
+
+        // In word selection mode the first word on the line below the cursor
+        // might be selected, so add this line to the redraw area.
+        // The bound is the last grid line in data coordinates.
+        if self.selflag == selflag::SEL_WORD && end < self.backing.grid.sy + self.oy - 1 {
+            end += 1;
+        }
+        self.redraw_lines(sink, look, host, start, end - start + 1);
+    }
+
+    /// Draws `ny` rows from row `py` and puts the screen's cursor on the
+    /// mode's (`window_copy_redraw_lines`).
+    pub(crate) fn redraw_lines<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+        py: u32,
+        ny: u32,
+    ) {
+        let mut pen = self.start(sink, look, host);
+        for i in py..(py + ny) {
+            self.write_line(&mut pen, i);
+        }
+        let (cx, cy) = (self.cx, self.cy);
+        self.writer(&mut pen).cursor_move(Some(cx), Some(cy), false);
+        self.stop(pen);
+    }
+
+    /// Draws every row (`window_copy_redraw_screen`).
+    pub(crate) fn redraw_screen<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+    ) {
+        self.redraw_lines(sink, look, host, 0, self.screen.grid.sy);
+    }
+
+    /// Moves the cursor to `cx`, `cy` (`window_copy_update_cursor`). A
+    /// row the cursor leaves or reaches past its last column is drawn
+    /// again, for the `$` there.
+    pub(crate) fn update_cursor<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+        cx: u32,
+        cy: u32,
+    ) {
+        let sx = self.screen.grid.sx;
+        let old_cx = self.cx;
+        let old_cy = self.cy;
+        self.cx = cx;
+        self.cy = cy;
+        if old_cx == sx {
+            self.redraw_lines(sink, look, host, old_cy, 1);
+        }
+        if self.cx == sx {
+            self.redraw_lines(sink, look, host, self.cy, 1);
+        } else {
+            let mut pen = self.start(sink, look, host);
+            let (cx, cy) = (self.cx, self.cy);
+            self.writer(&mut pen).cursor_move(Some(cx), Some(cy), false);
+            self.stop(pen);
+        }
+    }
+
+    /// The first half of `window_copy_scroll_up`: moves the view `ny`
+    /// lines towards the end, as far as there are lines, and returns how
+    /// many it moved. The caller makes the search marks again if they are
+    /// shown and then calls `scroll_up_draw` with the number, unless it
+    /// is 0.
+    pub(crate) fn scroll_up_offset(&mut self, mut ny: u32) -> u32 {
+        if self.oy < ny {
+            ny = self.oy;
+        }
+        if ny == 0 {
+            return 0;
+        }
+        self.oy -= ny;
+        ny
+    }
+
+    /// The second half of `window_copy_scroll_up`: updates the selection,
+    /// deletes `ny` rows at the top and writes the rows that changed.
+    pub(crate) fn scroll_up_draw<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+        ny: u32,
+    ) {
+        self.update_selection(sink, look, host, false, false);
+
+        let sy = self.screen.grid.sy;
+        let mut pen = self.start(sink, look, host);
+        {
+            let mut w = self.writer(&mut pen);
+            w.cursor_move(Some(0), Some(0), false);
+            w.delete_line(ny, 8);
+        }
+        self.write_lines(&mut pen, sy - ny, ny);
+        self.write_line(&mut pen, 0);
+        if sy > 1 {
+            self.write_line(&mut pen, 1);
+        }
+        if sy > 3 {
+            self.write_line(&mut pen, sy - 2);
+        }
+        if self.screen.sel.is_some() && sy > ny {
+            self.write_line(&mut pen, sy - ny - 1);
+        }
+        let (cx, cy) = (self.cx, self.cy);
+        self.writer(&mut pen).cursor_move(Some(cx), Some(cy), false);
+        self.stop(pen);
+    }
+
+    /// The first half of `window_copy_scroll_down`: moves the view `ny`
+    /// lines into the history, as far as it goes, and returns how many it
+    /// moved. Nothing moves when `ny` is more than the whole history. The
+    /// caller makes the search marks again if they are shown and then
+    /// calls `scroll_down_draw` with the number, unless it is 0.
+    pub(crate) fn scroll_down_offset(&mut self, mut ny: u32) -> u32 {
+        let hsize = self.backing.grid.hsize;
+        if ny > hsize {
+            return 0;
+        }
+
+        if self.oy > hsize - ny {
+            ny = hsize - self.oy;
+        }
+        if ny == 0 {
+            return 0;
+        }
+        self.oy += ny;
+        ny
+    }
+
+    /// The second half of `window_copy_scroll_down`: updates the
+    /// selection, inserts `ny` rows at the top and writes the rows that
+    /// changed.
+    pub(crate) fn scroll_down_draw<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+        ny: u32,
+    ) {
+        self.update_selection(sink, look, host, false, false);
+
+        let sy = self.screen.grid.sy;
+        let mut pen = self.start(sink, look, host);
+        {
+            let mut w = self.writer(&mut pen);
+            w.cursor_move(Some(0), Some(0), false);
+            w.insert_line(ny, 8);
+        }
+        self.write_lines(&mut pen, 0, ny);
+        if self.screen.sel.is_some() && sy > ny {
+            self.write_line(&mut pen, ny);
+        } else if ny == 1 {
+            // Take the old position line away.
+            self.write_line(&mut pen, 1);
+        }
+        let (cx, cy) = (self.cx, self.cy);
+        self.writer(&mut pen).cursor_move(Some(cx), Some(cy), false);
+        self.stop(pen);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::state::testing::{TestHost, look, mode, row, rows};
+    use super::*;
+    use crate::screen_writer::testing::{Rec, Recorder};
+
+    /// Eight lines, of which a screen of four rows shows the last four.
+    const LINES: [&str; 8] = ["zero", "one", "two", "three", "four", "five", "six", "seven"];
+
+    /// The foreground of each cell of row `y`.
+    fn fgs(m: &CopyMode, y: u32) -> Vec<i32> {
+        (0..m.screen.grid.sx)
+            .map(|x| m.screen.grid.view_get_cell(x, y).fg)
+            .collect()
+    }
+
+    /// Draws every row of `m` with vi keys.
+    fn redraw(m: &mut CopyMode) {
+        let mut sink = Recorder::default();
+        m.redraw_screen(&mut sink, &look(modekey::MODEKEY_VI), &TestHost);
+    }
+
+    #[test]
+    fn a_redraw_shows_the_last_lines_and_the_position() {
+        let mut m = mode(12, 4, &LINES);
+        redraw(&mut m);
+        assert_eq!(rows(&m), ["four   [0/4]", "five", "six", "seven"]);
+        // The position line is in the mode style, the text is not.
+        assert_eq!(fgs(&m, 0)[7..], [1; 5]);
+        assert_eq!(fgs(&m, 0)[..7], [8; 7]);
+        // The screen's cursor is the mode's.
+        assert_eq!((m.screen.cx, m.screen.cy), (0, 0));
+    }
+
+    #[test]
+    fn the_position_line_can_be_hidden_and_needs_two_rows() {
+        let mut m = mode(12, 4, &LINES);
+        m.hide_position = true;
+        redraw(&mut m);
+        assert_eq!(row(&m, 0), "four");
+
+        let mut m = mode(12, 1, &LINES);
+        redraw(&mut m);
+        assert_eq!(rows(&m), ["seven"]);
+    }
+
+    #[test]
+    fn the_position_line_tells_the_time_and_the_search() {
+        let mut m = mode(30, 4, &LINES);
+        m.oy = 3;
+        m.backing.grid.get_line(1).time = 77;
+        redraw(&mut m);
+        assert_eq!(row(&m, 0), format!("one{}<77> [3/4]", " ".repeat(17)));
+
+        m.timeout = true;
+        redraw(&mut m);
+        assert!(row(&m, 0).ends_with(" (timed out) <77> [3/4]"));
+
+        // With marks the count is shown, unless it is not known.
+        m.searchmark = Some(vec![0; 120]);
+        m.searchcount = 5;
+        m.searchmore = true;
+        redraw(&mut m);
+        assert!(row(&m, 0).ends_with(" (5+ results) <77> [3/4]"));
+        m.searchcount = -1;
+        redraw(&mut m);
+        assert_eq!(row(&m, 0), format!("one{}<77> [3/4]", " ".repeat(17)));
+    }
+
+    #[test]
+    fn a_position_line_wider_than_the_screen_takes_the_whole_row() {
+        let mut m = mode(4, 2, &["ab", "cd", "ef"]);
+        redraw(&mut m);
+        // Five columns of text on four: the last one wraps to the next
+        // row, which is then drawn over.
+        assert_eq!(rows(&m), ["[0/1", "ef"]);
+    }
+
+    #[test]
+    fn scrolling_moves_the_offset_and_stops_at_the_ends() {
+        let mut m = mode(12, 4, &LINES);
+        assert_eq!(m.scroll_up_offset(1), 0);
+        assert_eq!(m.oy, 0);
+        // More than the whole history moves nothing.
+        assert_eq!(m.scroll_down_offset(5), 0);
+        assert_eq!(m.oy, 0);
+        assert_eq!(m.scroll_down_offset(3), 3);
+        assert_eq!(m.oy, 3);
+        // Less than the history, but more than what is left of it.
+        assert_eq!(m.scroll_down_offset(2), 1);
+        assert_eq!(m.oy, 4);
+        assert_eq!(m.scroll_down_offset(1), 0);
+        assert_eq!(m.scroll_up_offset(6), 4);
+        assert_eq!(m.oy, 0);
+    }
+
+    #[test]
+    fn a_scroll_leaves_the_screen_a_redraw_leaves() {
+        let vi = look(modekey::MODEKEY_VI);
+        let mut m = mode(12, 4, &LINES);
+        redraw(&mut m);
+
+        // Down one line at a time: only then the old position line is
+        // taken away by the scroll itself.
+        let mut sink = Recorder::default();
+        for oy in 1..=3 {
+            let ny = m.scroll_down_offset(1);
+            assert_eq!(ny, 1);
+            m.scroll_down_draw(&mut sink, &vi, &TestHost, ny);
+
+            let mut fresh = mode(12, 4, &LINES);
+            fresh.oy = oy;
+            redraw(&mut fresh);
+            assert_eq!(rows(&m), rows(&fresh));
+            assert_eq!(fgs(&m, 0), fgs(&fresh, 0));
+            assert_eq!(fgs(&m, 1), fgs(&fresh, 1));
+        }
+        assert_eq!(rows(&m), ["one    [3/4]", "two", "three", "four"]);
+        assert!(sink.recs.contains(&Rec::InsertLine { at: (0, 0), n: 1 }));
+
+        // Up two lines at once.
+        let mut sink = Recorder::default();
+        let ny = m.scroll_up_offset(2);
+        assert_eq!(ny, 2);
+        m.scroll_up_draw(&mut sink, &vi, &TestHost, ny);
+        let mut fresh = mode(12, 4, &LINES);
+        fresh.oy = 1;
+        redraw(&mut fresh);
+        assert_eq!(rows(&m), rows(&fresh));
+        assert_eq!(rows(&m), ["three  [1/4]", "four", "five", "six"]);
+        assert_eq!(fgs(&m, 0), fgs(&fresh, 0));
+        assert!(sink.recs.contains(&Rec::DeleteLine { at: (0, 0), n: 2 }));
+    }
+
+    #[test]
+    fn a_scroll_down_of_several_lines_leaves_the_old_position_line() {
+        // As in C: callers that scroll more than a line draw the whole
+        // screen after.
+        let mut m = mode(12, 4, &LINES);
+        redraw(&mut m);
+        let ny = m.scroll_down_offset(2);
+        let mut sink = Recorder::default();
+        m.scroll_down_draw(&mut sink, &look(modekey::MODEKEY_VI), &TestHost, ny);
+        assert_eq!(rows(&m), ["two    [2/4]", "three", "four   [0/4]", "five"]);
+    }
+
+    #[test]
+    fn a_cursor_past_the_last_column_is_a_dollar() {
+        let vi = look(modekey::MODEKEY_VI);
+        let mut m = mode(12, 4, &LINES);
+        redraw(&mut m);
+        let mut sink = Recorder::default();
+
+        m.update_cursor(&mut sink, &vi, &TestHost, 12, 2);
+        assert_eq!((m.cx, m.cy), (12, 2));
+        assert_eq!(row(&m, 2), "six        $");
+
+        // Leaving the place draws the row again.
+        m.update_cursor(&mut sink, &vi, &TestHost, 1, 3);
+        assert_eq!(row(&m, 2), "six");
+        assert_eq!((m.screen.cx, m.screen.cy), (1, 3));
+    }
+
+    #[test]
+    fn the_line_of_the_mark_is_styled_and_the_mark_inverted() {
+        let mut m = mode(12, 4, &LINES);
+        m.showmark = true;
+        m.mx = 2;
+        m.my = 5;
+        redraw(&mut m);
+        let fg = fgs(&m, 1);
+        assert_eq!(fg[0], 4);
+        assert_eq!(fg[2], 9);
+        assert_eq!(m.screen.grid.view_get_cell(2, 1).bg, 4);
+        assert_eq!(fg[3], 4);
+        // Other rows keep their colours.
+        assert_eq!(fgs(&m, 2)[0], 8);
+    }
+
+    #[test]
+    fn matches_are_styled_and_the_one_under_the_cursor_differs() {
+        let mut m = mode(12, 4, &LINES);
+        let mut marks = vec![0u8; 48];
+        // "fo" of four on row 0 and "fi" of five on row 1.
+        marks[0..2].fill(1);
+        marks[12..14].fill(2);
+        m.searchmark = Some(marks);
+        m.searchcount = -1;
+        m.cx = 1;
+        m.cy = 1;
+        redraw(&mut m);
+        assert_eq!(fgs(&m, 0)[..3], [2, 2, 8]);
+        assert_eq!(fgs(&m, 1)[..3], [3, 3, 8]);
+
+        // With emacs keys after a forward search the cursor stands one
+        // past the match it is in.
+        m.cx = 2;
+        m.searchdirection = 1;
+        let mut sink = Recorder::default();
+        m.redraw_screen(&mut sink, &look(modekey::MODEKEY_EMACS), &TestHost);
+        assert_eq!(fgs(&m, 1)[..3], [3, 3, 8]);
+        m.redraw_screen(&mut sink, &look(modekey::MODEKEY_VI), &TestHost);
+        assert_eq!(fgs(&m, 1)[..3], [2, 2, 8]);
+    }
+
+    #[test]
+    fn writing_the_screen_leaves_the_cursor_after_the_last_row() {
+        let mut m = mode(12, 4, &LINES);
+        m.cx = 3;
+        m.cy = 1;
+        let mut sink = Recorder::default();
+        m.write_screen(&mut sink, &look(modekey::MODEKEY_VI), &TestHost);
+        assert_eq!(rows(&m), ["four   [0/4]", "five", "six", "seven"]);
+        assert_eq!(m.screen.cy, 3);
+        m.redraw_lines(&mut sink, &look(modekey::MODEKEY_VI), &TestHost, 1, 1);
+        assert_eq!((m.screen.cx, m.screen.cy), (3, 1));
+    }
+}

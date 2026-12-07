@@ -56,15 +56,21 @@ impl CtxSink {
     ///
     /// `ctx` must be valid.
     unsafe fn of(ctx: *const screen_write_ctx) -> Self {
-        unsafe {
-            Self {
-                target: (*ctx).target,
-                wp: (*ctx).target.pane(),
-                geo: (*ctx).geo,
-                window: None,
-                #[cfg(feature = "sixel")]
-                image: null_mut(),
-            }
+        unsafe { Self::new((*ctx).target, (*ctx).geo) }
+    }
+
+    /// The sink for a screen drawn on `target`, for a safe core that
+    /// makes its own writer (copy mode). `WriteTarget::None` is a screen
+    /// that no terminal shows: only the screen changes. `geo` is the
+    /// pane's geometry when the caller has it, as in `screen_write_ctx`.
+    pub(crate) fn new(target: WriteTarget, geo: Option<PaneGeometry>) -> Self {
+        Self {
+            target,
+            wp: target.pane(),
+            geo,
+            window: None,
+            #[cfg(feature = "sixel")]
+            image: null_mut(),
         }
     }
 
@@ -496,16 +502,6 @@ pub unsafe fn screen_write_cell(ctx: *mut screen_write_ctx, gc: *const GridCell)
 /// Clear nx characters.
 pub unsafe fn screen_write_clearcharacter(ctx: *mut screen_write_ctx, nx: u32, bg: u32) {
     unsafe { with_writer(ctx, |w| w.clear_character(nx, bg)) }
-}
-
-/// Insert ny lines.
-pub unsafe fn screen_write_insertline(ctx: *mut screen_write_ctx, ny: u32, bg: u32) {
-    unsafe { with_writer(ctx, |w| w.insert_line(ny, bg)) }
-}
-
-/// Delete ny lines.
-pub unsafe fn screen_write_deleteline(ctx: *mut screen_write_ctx, ny: u32, bg: u32) {
-    unsafe { with_writer(ctx, |w| w.delete_line(ny, bg)) }
 }
 
 /// Set scroll region.

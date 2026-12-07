@@ -1,0 +1,459 @@
+//! The state of copy mode as a safe value.
+//!
+//! `CopyMode` holds what copy mode and view mode decide with: the screen
+//! that is shown, the backing screen with the whole content, the cursor,
+//! the scroll offset, the selection, the mark and the fields of the last
+//! search and jump. The drawing is in `draw.rs`, the selection in
+//! `select.rs`. Neither sees a pane: they draw through a `WriterSink`,
+//! take option values as a `CopyLook` and ask a `CopyHost` for the rest.
+//!
+//! The adapter in `mod.rs` keeps a `CopyMode` in its data next to what is
+//! not converted. It makes a reference to it for one call and never holds
+//! one across a call into C-shaped code.
+
+#![forbid(unsafe_code)]
+
+use std::ffi::CString;
+
+use crate::{GridCell, Utf8Data, modekey, screen};
+
+/// The kind of the last search or jump.
+#[repr(i32)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum window_copy {
+    WINDOW_COPY_OFF,
+    WINDOW_COPY_SEARCHUP,
+    WINDOW_COPY_SEARCHDOWN,
+    WINDOW_COPY_JUMPFORWARD,
+    WINDOW_COPY_JUMPBACKWARD,
+    WINDOW_COPY_JUMPTOFORWARD,
+    WINDOW_COPY_JUMPTOBACKWARD,
+}
+
+/// Where an end of the selection is, seen from the shown screen.
+#[repr(i32)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum window_copy_rel_pos {
+    WINDOW_COPY_REL_POS_ABOVE,
+    WINDOW_COPY_REL_POS_ON_SCREEN,
+    WINDOW_COPY_REL_POS_BELOW,
+}
+
+/// What a selection is made of.
+#[repr(i32)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum selflag {
+    /// select one char at a time
+    SEL_CHAR,
+    /// select one word at a time
+    SEL_WORD,
+    /// select one line at a time
+    SEL_LINE,
+}
+
+/// Which end of the selection follows the cursor.
+#[repr(i32)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum cursordrag {
+    /// selection is independent of cursor
+    CURSORDRAG_NONE,
+    /// end is synchronized with cursor
+    CURSORDRAG_ENDSEL,
+    /// start is synchronized with cursor
+    CURSORDRAG_SEL,
+}
+
+/// The direction of a line selection.
+#[repr(i32)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum line_sel {
+    LINE_SEL_NONE,
+    LINE_SEL_LEFT_RIGHT,
+    LINE_SEL_RIGHT_LEFT,
+}
+
+/// The option values the drawing and the selection read, filled by the
+/// adapter from the window's options before each call.
+#[derive(Clone)]
+pub(crate) struct CopyLook {
+    /// The cell of `mode-style`: the position line and the selection.
+    pub(crate) mode: GridCell,
+    /// The cell of `copy-mode-match-style`: a search match.
+    pub(crate) matched: GridCell,
+    /// The cell of `copy-mode-current-match-style`: the match the cursor
+    /// is in.
+    pub(crate) current: GridCell,
+    /// The cell of `copy-mode-mark-style`: the line of the mark.
+    pub(crate) mark: GridCell,
+    /// The `mode-keys` option as it is now. `CopyMode::modekeys` is the
+    /// value when the mode started.
+    pub(crate) keys: modekey,
+}
+
+/// What the core asks while it draws.
+pub(crate) trait CopyHost {
+    /// The time `t` of a line as the position line shows it
+    /// (`format_pretty_time` with seconds).
+    fn pretty_time(&self, t: i64) -> String;
+}
+
+/// What copy mode and view mode keep for one pane, without what is not
+/// converted yet (the adapter's `window_copy_mode_data` holds that).
+///
+/// Positions on the backing screen are absolute lines: the history comes
+/// first, and line `hsize - oy` is the top row of the shown screen.
+pub(crate) struct CopyMode {
+    /// The screen the mode draws, a window onto `backing`.
+    pub(crate) screen: screen,
+
+    /// The whole content the mode shows, with its history.
+    pub(crate) backing: Box<screen>,
+
+    /// This is view mode.
+    pub(crate) viewmode: bool,
+
+    /// Number of lines scrolled up.
+    pub(crate) oy: u32,
+
+    /// Column where the selection begins.
+    pub(crate) selx: u32,
+    /// Line where the selection begins.
+    pub(crate) sely: u32,
+
+    /// Column where the selection ends.
+    pub(crate) endselx: u32,
+    /// Line where the selection ends.
+    pub(crate) endsely: u32,
+
+    /// Which end of the selection follows the cursor.
+    pub(crate) cursordrag: cursordrag,
+
+    /// The mode-keys option when the mode started.
+    pub(crate) modekeys: modekey,
+    /// Line selection mode.
+    pub(crate) lineflag: line_sel,
+    /// In rectangle copy mode.
+    pub(crate) rectflag: bool,
+    /// Leave the mode on a scroll to the end.
+    pub(crate) scroll_exit: bool,
+    /// Hide the position marker.
+    pub(crate) hide_position: bool,
+
+    /// What a selection is made of: characters, words or lines.
+    pub(crate) selflag: selflag,
+
+    /// The word separators read when a word was selected, None before.
+    pub(crate) separators: Option<CString>,
+
+    /// Drag start position x.
+    pub(crate) dx: u32,
+    /// Drag start position y.
+    pub(crate) dy: u32,
+
+    /// Column the selection's start goes back to.
+    pub(crate) selrx: u32,
+    /// Line the selection's start goes back to.
+    pub(crate) selry: u32,
+    /// Column the selection's end goes back to.
+    pub(crate) endselrx: u32,
+    /// Line the selection's end goes back to.
+    pub(crate) endselry: u32,
+
+    /// Cursor column.
+    pub(crate) cx: u32,
+    /// Cursor row on the visible screen.
+    pub(crate) cy: u32,
+
+    /// Position in the last line with content.
+    pub(crate) lastcx: u32,
+    /// Size of the last line with content.
+    pub(crate) lastsx: u32,
+
+    /// Column of the mark.
+    pub(crate) mx: u32,
+    /// Line of the mark.
+    pub(crate) my: u32,
+    /// The mark is shown.
+    pub(crate) showmark: bool,
+
+    /// The kind of the last search.
+    pub(crate) searchtype: window_copy,
+    /// Direction of the last search, nonzero is forward.
+    pub(crate) searchdirection: i32,
+    /// The last search was a regular expression.
+    pub(crate) searchregex: bool,
+    /// The text searched for.
+    pub(crate) searchstr: Option<String>,
+    /// One byte per cell of the visible screen: 0, or the number of the
+    /// match the cell belongs to. None when no marks are shown.
+    pub(crate) searchmark: Option<Vec<u8>>,
+    /// Number of matches, or -1 when not known.
+    pub(crate) searchcount: i32,
+    /// There are more matches than `searchcount`.
+    pub(crate) searchmore: bool,
+    /// The next search marks everything, not only what is visible.
+    pub(crate) searchall: bool,
+    /// Cursor column when the search started, or -1.
+    pub(crate) searchx: i32,
+    /// Cursor row when the search started, or -1.
+    pub(crate) searchy: i32,
+    /// Scroll offset when the search started, or -1.
+    pub(crate) searcho: i32,
+    /// The number the next match is marked with.
+    pub(crate) searchgen: u8,
+
+    /// The search has timed out.
+    pub(crate) timeout: bool,
+
+    /// The kind of the last jump.
+    pub(crate) jumptype: window_copy,
+    /// The character of the last jump, None before the first.
+    pub(crate) jumpchar: Option<Utf8Data>,
+}
+
+/// The search mark of cell `at`. Panics when no marks are shown or `at` is
+/// outside of them, where C reads past its array.
+pub(crate) fn window_copy_mark(marks: Option<&[u8]>, at: usize) -> u8 {
+    marks.expect("no search marks")[at]
+}
+
+impl CopyMode {
+    /// A mode that shows `backing` on `screen`, at the bottom, with the
+    /// cursor at the top left, no selection, no mark and no search.
+    pub(crate) fn new(screen: screen, backing: Box<screen>, modekeys: modekey) -> Self {
+        Self {
+            screen,
+            backing,
+            viewmode: false,
+            oy: 0,
+            selx: 0,
+            sely: 0,
+            endselx: 0,
+            endsely: 0,
+            cursordrag: cursordrag::CURSORDRAG_NONE,
+            modekeys,
+            lineflag: line_sel::LINE_SEL_NONE,
+            rectflag: false,
+            scroll_exit: false,
+            hide_position: false,
+            selflag: selflag::SEL_CHAR,
+            separators: None,
+            dx: 0,
+            dy: 0,
+            selrx: 0,
+            selry: 0,
+            endselrx: 0,
+            endselry: 0,
+            cx: 0,
+            cy: 0,
+            lastcx: 0,
+            lastsx: 0,
+            mx: 0,
+            my: 0,
+            showmark: false,
+            searchtype: window_copy::WINDOW_COPY_OFF,
+            searchdirection: 0,
+            searchregex: false,
+            searchstr: None,
+            searchmark: None,
+            searchcount: 0,
+            searchmore: false,
+            searchall: true,
+            searchx: -1,
+            searchy: -1,
+            searcho: -1,
+            searchgen: 0,
+            timeout: false,
+            jumptype: window_copy::WINDOW_COPY_OFF,
+            jumpchar: None,
+        }
+    }
+
+    /// The length of line `py` of the backing screen
+    /// (`window_copy_find_length`).
+    pub(crate) fn find_length(&self, py: u32) -> u32 {
+        self.backing.grid.line_length(py)
+    }
+
+    /// Whether the cell at `px`, `py` of the backing screen holds a
+    /// character of `set` (`window_copy_in_set`).
+    pub(crate) fn in_set(&self, px: u32, py: u32, set: &std::ffi::CStr) -> bool {
+        self.backing.grid.in_set(px, py, set) != 0
+    }
+
+    /// The absolute line of the backing screen the cursor is on.
+    pub(crate) fn cursor_line(&self) -> u32 {
+        self.backing.grid.hsize + self.cy - self.oy
+    }
+
+    /// The index in the search marks of the cell at `px` on the absolute
+    /// line `py`, None for a line that is not shown
+    /// (`window_copy_search_mark_at`).
+    pub(crate) fn search_mark_at(&self, px: u32, py: u32) -> Option<u32> {
+        let gd = &self.backing.grid;
+
+        if py < gd.hsize - self.oy {
+            return None;
+        }
+        if py > gd.hsize - self.oy + gd.sy - 1 {
+            return None;
+        }
+        Some(((py - (gd.hsize - self.oy)) * gd.sx) + px)
+    }
+
+    /// The first and last index of the match that the mark at `at`
+    /// belongs to (`window_copy_match_start_end`). Panics without marks.
+    pub(crate) fn match_start_end(&self, at: u32) -> (u32, u32) {
+        let gd = &self.backing.grid;
+        let marks = self.searchmark.as_deref();
+        let last = (gd.sy * gd.sx) - 1;
+        let mark = window_copy_mark(marks, at as usize);
+
+        let mut start = at;
+        let mut end = at;
+        while start != 0 && window_copy_mark(marks, start as usize) == mark {
+            start -= 1;
+        }
+        if window_copy_mark(marks, start as usize) != mark {
+            start += 1;
+        }
+        while end != last && window_copy_mark(marks, end as usize) == mark {
+            end += 1;
+        }
+        if window_copy_mark(marks, end as usize) != mark {
+            end -= 1;
+        }
+        (start, end)
+    }
+}
+
+/// Helpers for the unit tests of the core: a `CopyMode` made from lines
+/// of text, a look with cells that can be told apart and a host with a
+/// fixed time.
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::*;
+    use crate::screen_writer::testing::{Recorder, cell};
+    use crate::screen_writer::{ScreenWriter, WriterState, make_collect_list};
+    use crate::{GRID_DEFAULT_CELL, GridFlag};
+
+    /// A host whose pretty time is the number in angle brackets.
+    pub(crate) struct TestHost;
+
+    impl CopyHost for TestHost {
+        fn pretty_time(&self, t: i64) -> String {
+            format!("<{t}>")
+        }
+    }
+
+    /// A look whose cells differ in their foreground: 1 for the mode
+    /// style, 2 for a match, 3 for the current match, 4 for the mark,
+    /// each on background 9.
+    pub(crate) fn look(keys: modekey) -> CopyLook {
+        let with = |fg| {
+            let mut gc = GRID_DEFAULT_CELL;
+            gc.fg = fg;
+            gc.bg = 9;
+            gc.flags |= GridFlag::NOPALETTE;
+            gc
+        };
+        CopyLook {
+            mode: with(1),
+            matched: with(2),
+            current: with(3),
+            mark: with(4),
+            keys,
+        }
+    }
+
+    /// A mode of `sx` by `sy` over `lines`, one line of the backing
+    /// screen each. Lines above the last `sy` are history. The mode
+    /// starts at the bottom with the cursor at the top left, and nothing
+    /// is drawn yet.
+    pub(crate) fn mode(sx: u32, sy: u32, lines: &[&str]) -> CopyMode {
+        let mut backing = Box::new(screen::new(sx, sy, 1000));
+        backing.write_list = Some(make_collect_list(sy));
+        {
+            let mut st = WriterState::new();
+            let mut sink = Recorder::default();
+            let mut w = ScreenWriter::new(&mut backing, &mut st, &mut sink);
+            for (i, line) in lines.iter().enumerate() {
+                if i != 0 {
+                    w.collect_end();
+                    w.carriage_return();
+                    w.linefeed(false, 8);
+                }
+                for &b in line.as_bytes() {
+                    w.collect_add(&cell(&[b], 1));
+                }
+            }
+            w.collect_end();
+            w.collect_flush(false, "test");
+        }
+        CopyMode::new(screen::new(sx, sy, 0), backing, modekey::MODEKEY_VI)
+    }
+
+    /// Row `y` of the shown screen as text, without trailing spaces.
+    pub(crate) fn row(m: &CopyMode, y: u32) -> String {
+        let s = &m.screen;
+        (0..s.grid.sx)
+            .map(|x| {
+                let gc = s.grid.view_get_cell(x, y);
+                if gc.flags.intersects(GridFlag::PADDING) {
+                    String::new()
+                } else {
+                    String::from_utf8_lossy(&gc.data.data[..gc.data.size as usize]).into_owned()
+                }
+            })
+            .collect::<String>()
+            .trim_end()
+            .to_string()
+    }
+
+    /// Every row of the shown screen as text.
+    pub(crate) fn rows(m: &CopyMode) -> Vec<String> {
+        (0..m.screen.grid.sy).map(|y| row(m, y)).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::*;
+
+    #[test]
+    fn a_mode_made_from_lines_has_history_above_the_screen() {
+        let m = mode(10, 3, &["one", "two", "three", "four", "five"]);
+        assert_eq!(m.backing.grid.hsize, 2);
+        assert_eq!(m.find_length(0), 3);
+        assert_eq!(m.find_length(2), 5);
+        assert_eq!(m.cursor_line(), 2);
+        assert!(m.in_set(3, 0, c" "));
+        assert!(!m.in_set(0, 0, c" "));
+    }
+
+    #[test]
+    fn a_search_mark_index_is_only_for_shown_lines() {
+        let mut m = mode(10, 3, &["one", "two", "three", "four", "five"]);
+        assert_eq!(m.search_mark_at(4, 1), None);
+        assert_eq!(m.search_mark_at(4, 2), Some(4));
+        assert_eq!(m.search_mark_at(1, 4), Some(21));
+        assert_eq!(m.search_mark_at(0, 5), None);
+        m.oy = 2;
+        assert_eq!(m.search_mark_at(4, 1), Some(14));
+        assert_eq!(m.search_mark_at(0, 3), None);
+    }
+
+    #[test]
+    fn a_match_runs_over_the_cells_with_its_mark() {
+        let mut m = mode(10, 3, &["one", "two", "three"]);
+        let mut marks = vec![0u8; 30];
+        marks[0..3].fill(1);
+        marks[3..5].fill(2);
+        marks[28..30].fill(3);
+        m.searchmark = Some(marks);
+        assert_eq!(m.match_start_end(1), (0, 2));
+        assert_eq!(m.match_start_end(3), (3, 4));
+        assert_eq!(m.match_start_end(29), (28, 29));
+        assert_eq!(m.match_start_end(10), (5, 27));
+    }
+}
