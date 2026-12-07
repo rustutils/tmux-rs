@@ -83,7 +83,7 @@
 16 src/resize.rs
 10 src/screen_.rs
 44 src/screen_redraw.rs
-83 src/screen_write.rs
+81 src/screen_write.rs
 38 src/server.rs
 15 src/server_acl/mod.rs
 137 src/server_client.rs

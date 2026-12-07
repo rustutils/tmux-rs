@@ -1372,7 +1372,7 @@ unsafe fn cmd_show_in_pane(item: *mut cmdq_item, client: Option<ClientId>, pane:
         if wme.is_null() || (*wme).mode != &raw const WINDOW_VIEW_MODE {
             window_pane_set_mode(wp, null_mut(), &raw const WINDOW_VIEW_MODE, null_mut(), null_mut());
         }
-        window_copy_add!(wp, 1, "{}", String::from_utf8_lossy(text));
+        window_copy_add(wp, true, text);
     }
 }
 

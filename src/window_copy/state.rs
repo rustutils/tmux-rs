@@ -214,6 +214,10 @@ pub(crate) struct CopyMode {
     /// This is view mode.
     pub(crate) viewmode: bool,
 
+    /// View mode has written a line to the backing screen, so the next
+    /// one starts on a new line.
+    pub(crate) backing_written: bool,
+
     /// Number of lines scrolled up.
     pub(crate) oy: u32,
 
@@ -336,6 +340,7 @@ impl CopyMode {
             screen,
             backing,
             viewmode: false,
+            backing_written: false,
             oy: 0,
             selx: 0,
             sely: 0,

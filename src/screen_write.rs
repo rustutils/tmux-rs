@@ -474,15 +474,6 @@ pub unsafe fn screen_write_linefeed(ctx: *mut screen_write_ctx, wrapped: bool, b
     unsafe { with_writer(ctx, |w| w.linefeed(wrapped, bg)) }
 }
 
-/// Carriage return (cursor to start of line).
-#[expect(
-    clippy::redundant_closure_for_method_calls,
-    reason = "the method needs one writer lifetime, the closure takes any"
-)]
-pub unsafe fn screen_write_carriagereturn(ctx: *mut screen_write_ctx) {
-    unsafe { with_writer(ctx, |w| w.carriage_return()) }
-}
-
 /// Clear entire screen.
 pub unsafe fn screen_write_clearscreen(ctx: *mut screen_write_ctx, bg: u32) {
     unsafe { with_writer(ctx, |w| w.clear_screen(bg)) }

@@ -385,7 +385,7 @@ pub unsafe fn cfg_show_causes(mut s: *mut session) {
             );
         }
         for cause in CFG_CAUSES.lock().unwrap().drain(..) {
-            window_copy_add!(wp, 0, "{}", cause.to_string_lossy());
+            window_copy_add(wp, false, cause.as_bytes());
         }
     }
 }

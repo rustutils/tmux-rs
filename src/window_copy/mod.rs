@@ -21,6 +21,7 @@ mod mouse;
 mod search;
 mod select;
 mod state;
+mod view;
 
 use self::command::{Action, AdapterCommand, Command, CommandInput};
 use self::search::SavedSearch;
@@ -122,8 +123,6 @@ pub struct window_copy_mode_data {
     /// The state the safe core decides and draws with.
     mode: CopyMode,
 
-    /// A line was written to the backing screen (view mode).
-    backing_written: bool,
     /// The screen a line with escape sequences is parsed into before it is
     /// copied to the backing screen. Only view mode has one.
     writing: Option<Box<screen>>,
@@ -262,7 +261,6 @@ pub unsafe fn window_copy_common_init(
 
         let data: *mut window_copy_mode_data = Box::into_raw(Box::new(window_copy_mode_data {
             mode,
-            backing_written: false,
             writing: None,
             ictx: null_mut(),
             dragtimer: None,
@@ -372,77 +370,40 @@ pub unsafe fn window_copy_free(wme: NonNull<window_mode_entry>) {
     }
 }
 
-macro_rules! window_copy_add {
-   ($wp:expr, $parse:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::window_copy::window_copy_vadd($wp, $parse, format_args!($fmt $(, $args)*))
-    };
-}
-pub(crate) use window_copy_add;
-
-pub unsafe fn window_copy_vadd(wp: *mut window_pane, parse: i32, args: std::fmt::Arguments) {
+/// Adds `text` as a line of output to the view mode that is the pane's
+/// first mode (`window_copy_vadd`). With `parse` escape sequences in it
+/// are parsed by the mode's parser into a screen of its own, whose first
+/// row is copied to the backing screen. Otherwise it is written as it
+/// is. The bytes need not be UTF-8.
+///
+/// # Safety
+/// `wp` must be a registered pane whose first mode is view mode.
+pub unsafe fn window_copy_add(wp: *mut window_pane, parse: bool, text: &[u8]) {
     unsafe {
         let wme: *mut window_mode_entry = (*wp).modes.first().copied().unwrap_or(null_mut());
+        debug_assert!(!wme.is_null() && std::ptr::eq((*wme).mode, &raw const WINDOW_VIEW_MODE));
         let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let backing: *mut screen = &raw mut *(*data).mode.backing;
-        let writing: *mut screen = match &mut (*data).writing {
-            Some(writing) => &raw mut **writing,
-            None => null_mut(),
-        };
 
-        let mut writing_ctx = screen_write_ctx::new();
-        let mut backing_ctx = screen_write_ctx::new();
-        let mut ctx = screen_write_ctx::new();
-
-        let mut gc: GridCell = zeroed();
-        let sx = screen_size_x(backing);
-
-        if parse != 0 {
-            let mut text = args.to_string();
-            text.push('\0');
+        let line = window_copy_draw(wme, |mode, sink, _, _| mode.view_start_line(sink));
+        if parse {
+            let backing: *mut screen = &raw mut *(*data).mode.backing;
+            let writing: *mut screen = match &mut (*data).writing {
+                Some(writing) => &raw mut **writing,
+                None => null_mut(),
+            };
+            let mut writing_ctx = screen_write_ctx::new();
             screen_write_start(&raw mut writing_ctx, writing);
             screen_write_reset(&raw mut writing_ctx);
-            input_parse_screen(
-                (*data).ictx,
-                writing,
-                WriteTarget::None,
-                text.as_mut_ptr(),
-                text.len(),
-            );
-        }
-
-        let old_hsize = (*data).mode.backing.grid.hsize;
-        screen_write_start(&raw mut backing_ctx, backing);
-        if (*data).backing_written {
-            // On the second or later line, do a CRLF before writing
-            // (so it's on a new line).
-            screen_write_carriagereturn(&raw mut backing_ctx);
-            screen_write_linefeed(&raw mut backing_ctx, false, 8);
+            let mut text = text.to_vec();
+            input_parse_screen((*data).ictx, writing, WriteTarget::None, text.as_mut_ptr(), text.len());
+            let mut backing_ctx = screen_write_ctx::new();
+            screen_write_start(&raw mut backing_ctx, backing);
+            screen_write_fast_copy(&raw mut backing_ctx, writing, 0, 0, screen_size_x(backing), 1);
+            screen_write_stop(&raw mut backing_ctx);
         } else {
-            (*data).backing_written = true;
+            window_copy_draw(wme, |mode, sink, _, _| mode.view_put(sink, text));
         }
-        let old_cy = (*backing).cy;
-        if parse != 0 {
-            screen_write_fast_copy(&raw mut backing_ctx, writing, 0, 0, sx, 1);
-        } else {
-            memcpy__(&raw mut gc, &raw const GRID_DEFAULT_CELL);
-            screen_write_vnputs_(&raw mut backing_ctx, 0, &raw const gc, args);
-        }
-        screen_write_stop(&raw mut backing_ctx);
-
-        (*data).mode.oy += (*data).mode.backing.grid.hsize - old_hsize;
-
-        screen_write_start_pane(&raw mut ctx, wp, &raw mut (*data).mode.screen);
-
-        // If the history has changed, draw the top line.
-        // (If there's any history at all, it has changed.)
-        if (*data).mode.backing.grid.hsize != 0 {
-            window_copy_redraw_lines(wme, 0, 1);
-        }
-
-        // Write the new lines.
-        window_copy_redraw_lines(wme, old_cy, (*backing).cy - old_cy + 1);
-
-        screen_write_stop(&raw mut ctx);
+        window_copy_draw(wme, |mode, sink, look, host| mode.view_end_line(sink, look, host, line));
     }
 }
 

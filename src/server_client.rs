@@ -2768,7 +2768,7 @@ pub unsafe fn server_client_print(c: *mut client, parse: i32, evb: *mut evbuffer
                     let line =
                         evbuffer_readln(evb, null_mut(), evbuffer_eol_style::EVBUFFER_EOL_LF);
                     if !line.is_null() {
-                        window_copy_add!(wp, 1, "{}", _s(line));
+                        window_copy_add(wp, true, CStr::from_ptr(line.cast()).to_bytes());
                         free_(line);
                     }
                     if line.is_null() {
@@ -2779,10 +2779,10 @@ pub unsafe fn server_client_print(c: *mut client, parse: i32, evb: *mut evbuffer
                 size = EVBUFFER_LENGTH(evb);
                 if size != 0 {
                     let line = EVBUFFER_DATA(evb);
-                    window_copy_add!(wp, 1, "{:1$}", _s(line), size);
+                    window_copy_add(wp, true, std::slice::from_raw_parts(line, size));
                 }
             } else {
-                window_copy_add!(wp, 0, "{}", _s(msg));
+                window_copy_add(wp, false, CStr::from_ptr(msg.cast()).to_bytes());
             }
         } // out:
         if parse == 0 {
