@@ -8,6 +8,7 @@ mod config;
 mod control_mode;
 mod copy_mode;
 mod copy_mode_draw;
+mod copy_mode_mouse;
 mod copy_mode_net;
 mod cursor;
 mod display_panes;
