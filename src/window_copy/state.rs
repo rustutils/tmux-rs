@@ -221,10 +221,14 @@ pub(crate) struct CopyMode {
     pub(crate) jumpchar: Option<Utf8Data>,
 }
 
-/// The search mark of cell `at`. Panics when no marks are shown or `at` is
-/// outside of them, where C reads past its array.
+/// The search mark of cell `at`, 0 for no match. Panics when no marks are
+/// shown. The cursor may stand after the last column, and on the bottom
+/// row its cell is then the one after the last mark: that one has no
+/// match. 3.8 reads the byte after its array there.
 pub(crate) fn window_copy_mark(marks: Option<&[u8]>, at: usize) -> u8 {
-    marks.expect("no search marks")[at]
+    let marks = marks.expect("no search marks");
+    debug_assert!(at <= marks.len(), "mark {at} of {}", marks.len());
+    marks.get(at).copied().unwrap_or(0)
 }
 
 impl CopyMode {

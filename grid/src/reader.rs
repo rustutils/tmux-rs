@@ -202,9 +202,13 @@ impl<'a> GridReader<'a> {
     /// the end of the current line (`cx > *xx`), advances to the next line (following
     /// WRAPPED flags). Updates `*xx` and `*yy` to reflect the new line boundaries.
     /// Returns 0 if the cursor cannot advance further (reached the last line).
+    /// The cursor then stays one past `*xx`, but never past the column after
+    /// the last one: on a last line as wide as the grid 3.8 leaves it at
+    /// `sx + 1`, which no caller can show.
     pub fn handle_wrap(&mut self, xx: &mut u32, yy: &mut u32) -> i32 {
         while self.cx > *xx {
             if self.cy == *yy {
+                self.cx = self.cx.min(self.gd.sx);
                 return 0;
             }
             self.cursor_start_of_line(0);
@@ -748,6 +752,44 @@ mod tests {
         assert_eq!(gr.cx, 3, "should land on 'e' of 'one'");
 
         drop(gd);
+    }
+
+    /// On the grid's last line the word motions stop one past the line's
+    /// length (3.8). On a last line as wide as the grid that was a column
+    /// that does not exist.
+    #[test]
+    fn words_end_inside_the_grid_on_a_full_last_line() {
+        let mut gd = make_grid_with_text(&["ab cd", "ab cd"], 5);
+        let mut gr = GridReader::new(&mut gd, 3, 1);
+        gr.cursor_next_word(c"");
+        assert_eq!(gr.cursor(), (5, 1));
+        let mut gr = GridReader::new(&mut gd, 3, 1);
+        gr.cursor_next_word_end(c"");
+        assert_eq!(gr.cursor(), (5, 1));
+        let mut gr = GridReader::new(&mut gd, 4, 1);
+        gr.cursor_next_word(c"d");
+        assert_eq!(gr.cursor(), (5, 1));
+        let mut gr = GridReader::new(&mut gd, 4, 1);
+        gr.cursor_next_word_end(c"d");
+        assert_eq!(gr.cursor(), (5, 1));
+
+        // A line above is left for the next one.
+        let mut gr = GridReader::new(&mut gd, 3, 0);
+        gr.cursor_next_word(c"");
+        assert_eq!(gr.cursor(), (0, 1));
+        let mut gr = GridReader::new(&mut gd, 3, 0);
+        gr.cursor_next_word_end(c"");
+        assert_eq!(gr.cursor(), (5, 0));
+
+        // On a shorter last line next word still stops one past the
+        // length, as in 3.8.
+        let mut gd = make_grid_with_text(&["ab cd"], 8);
+        let mut gr = GridReader::new(&mut gd, 3, 0);
+        gr.cursor_next_word(c"");
+        assert_eq!(gr.cursor(), (6, 0));
+        let mut gr = GridReader::new(&mut gd, 3, 0);
+        gr.cursor_next_word_end(c"");
+        assert_eq!(gr.cursor(), (5, 0));
     }
 
     #[test]

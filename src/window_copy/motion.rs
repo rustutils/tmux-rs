@@ -215,7 +215,10 @@ impl CopyMode {
         if py >= hsize - self.oy && py < hsize - self.oy + sy {
             self.cy = py - (hsize - self.oy);
         } else {
-            let gap = sy / 4;
+            // At least one row: with no gap (a screen of fewer than four
+            // rows) the last case below puts the cursor on row `sy`,
+            // under the screen. 3.8 has that fault.
+            let gap = (sy / 4).max(1);
             let offset;
             if py < sy {
                 offset = 0;
@@ -412,8 +415,10 @@ impl CopyMode {
             // above
             self.oy = hsize - sely;
             self.cy = 0;
-        } else if sely > hsize - self.oy + sy {
-            // below
+        } else if sely >= hsize - self.oy + sy {
+            // below. 3.8 compares with `>` and so takes the line just
+            // under the bottom row as shown, which puts the cursor on
+            // row `sy`, under the screen.
             // sely is past hsize here: add before subtracting, C's
             // unsigned sum wraps and comes out the same.
             self.oy = hsize + sy - 1 - sely;
@@ -1156,7 +1161,8 @@ impl CopyMode {
     /// is on its row or above (`window_copy_acquire_cursor_up`): the
     /// view scrolls up a line at a time until the line is shown. `hsize`
     /// and `oy` are the history's size and the offset before the move,
-    /// `oldy` the cursor's row then.
+    /// `oldy` the cursor's row then. A line below the cursor's row is
+    /// left to `acquire_cursor_down`.
     pub(crate) fn acquire_cursor_up<S: WriterSink, H: CopyHost>(
         &mut self,
         sink: &mut S,
@@ -1169,6 +1175,21 @@ impl CopyMode {
         py: u32,
     ) {
         let yy = hsize - oy;
+        if py > yy + oldy {
+            // The place is below the cursor's row, which two motions
+            // come to: back-to-indentation on a wrapped line whose
+            // first row is all spaces, and a jump back to after a space
+            // from the blank end of a line, which steps on to the next
+            // line. In 3.8 the count of rows below (`oldy - cy + 1`)
+            // wraps, so nothing is drawn again, and the cursor's row is
+            // not checked, so from the bottom row the cursor leaves the
+            // screen. Here it moves as any motion downwards does: the
+            // view scrolls when the line is not shown and the rows the
+            // cursor passed are drawn again.
+            let sy = self.backing.grid.sy;
+            self.acquire_cursor_down(sink, look, host, hsize, sy, oy, oldy, px, py, false);
+            return;
+        }
         let mut ny;
         let nd;
         let cy;
@@ -2274,6 +2295,154 @@ mod tests {
         assert_eq!((t.m.endselx, t.m.endsely), (12, 2));
     }
 
+    /// 3.8 leaves no gap on a screen of fewer than four rows and puts the
+    /// cursor under it.
+    #[test]
+    fn scroll_to_keeps_the_cursor_on_a_small_screen() {
+        for sy in 1..4 {
+            let mut t = Tm::new(10, sy, &"x\n".repeat(20), VI);
+            let hsize = t.m.backing.grid.hsize;
+            assert_eq!(hsize, 21 - sy);
+            // A line in the middle of the history becomes the bottom row.
+            go!(t, scroll_to, 0, 10, false);
+            assert_eq!(t.pos(), (0, 10));
+            assert_eq!((t.m.oy, t.m.cy), (hsize + sy - 11, sy - 1));
+            // The first and the last line.
+            go!(t, scroll_to, 0, 0, false);
+            assert_eq!((t.m.oy, t.m.cy), (hsize, 0));
+            go!(t, scroll_to, 0, 20, false);
+            assert_eq!((t.m.oy, t.m.cy), (0, sy - 1));
+            assert_eq!(t.pos(), (0, 20));
+        }
+    }
+
+    /// 3.8 takes an end on the line just under the bottom row as shown
+    /// and puts the cursor under the screen.
+    #[test]
+    fn the_other_end_just_past_the_screen_is_scrolled_to() {
+        let mut t = Tm::new(10, 6, NUMBERS, VI);
+        t.at(1, 10);
+        go!(t, start_selection);
+        // Up until the start is the line under the bottom row.
+        for _ in 0..6 {
+            go!(t, cursor_up, false);
+        }
+        assert_eq!(t.pos(), (1, 4));
+        assert_eq!((t.m.oy, t.m.cy), (t.m.backing.grid.hsize - 4, 0));
+        go!(t, other_end);
+        assert_eq!(t.pos(), (1, 10));
+        assert_eq!(t.m.cy, 5);
+        t.assert_drawn();
+
+        // The other end is now the line just above the top row.
+        assert_eq!(t.m.backing.grid.hsize - t.m.oy, 5);
+        go!(t, other_end);
+        assert_eq!(t.pos(), (1, 4));
+        assert_eq!(t.m.cy, 0);
+        t.assert_drawn();
+    }
+
+    /// A jump back to after a space finds the blank cell under a cursor
+    /// that is past the end of its line and steps on to the next line.
+    /// 3.8 counts the rows to draw from the wrong end there and lets
+    /// the cursor leave the screen.
+    #[test]
+    fn a_jump_to_a_space_back_from_an_empty_line_goes_down() {
+        const LINES: &str = "one\ntwo\nthree\nfour\n\nsix\nseven";
+        let mut t = Tm::new(10, 4, LINES, VI);
+        assert_eq!(t.m.backing.grid.hsize, 3);
+        t.at(0, 4);
+        assert_eq!((t.m.oy, t.m.cy), (0, 1));
+        go!(t, start_selection);
+        jump(&mut t, window_copy::WINDOW_COPY_JUMPTOBACKWARD, b' ');
+        go!(t, jump_again, 1);
+        assert_eq!(t.pos(), (0, 5));
+        assert_eq!((t.m.oy, t.m.cy), (0, 2));
+        t.assert_drawn();
+
+        // From the bottom row the view follows.
+        let mut t = Tm::new(10, 4, LINES, VI);
+        t.at(0, 0);
+        t.at(0, 4);
+        assert_eq!((t.m.oy, t.m.cy), (2, 3));
+        go!(t, start_selection);
+        jump(&mut t, window_copy::WINDOW_COPY_JUMPTOBACKWARD, b' ');
+        go!(t, jump_again, 1);
+        assert_eq!(t.pos(), (0, 5));
+        assert_eq!((t.m.oy, t.m.cy), (1, 3));
+        t.assert_drawn();
+    }
+
+    /// The first character of a wrapped line can be on a row below the
+    /// cursor's, where 3.8 has the same faults as for the jump.
+    #[test]
+    fn back_to_indentation_goes_down_a_wrapped_line_of_spaces() {
+        let text = format!("one\ntwo\nthree\n{}word\nfive\nsix", " ".repeat(8));
+        let mut t = Tm::new(8, 4, &text, VI);
+        assert_eq!(t.m.backing.grid.hsize, 3);
+        t.at(3, 3);
+        assert_eq!((t.m.oy, t.m.cy), (0, 0));
+        go!(t, start_selection);
+        go!(t, cursor_back_to_indentation);
+        assert_eq!(t.pos(), (0, 4));
+        assert_eq!((t.m.oy, t.m.cy), (0, 1));
+        t.assert_drawn();
+
+        // From the bottom row the view follows.
+        let mut t = Tm::new(8, 4, &text, VI);
+        t.at(0, 0);
+        t.at(3, 3);
+        assert_eq!((t.m.oy, t.m.cy), (3, 3));
+        go!(t, start_selection);
+        go!(t, cursor_back_to_indentation);
+        assert_eq!(t.pos(), (0, 4));
+        assert_eq!((t.m.oy, t.m.cy), (2, 3));
+        t.assert_drawn();
+    }
+
+    /// The cursor after the last column of the bottom row has no search
+    /// mark. 3.8 reads the byte after its marks there.
+    #[test]
+    fn marks_are_drawn_with_the_cursor_after_the_last_cell() {
+        for keys in [VI, EMACS] {
+            let mut t = Tm::new(5, 2, "one\nab cd", keys);
+            let mut marks = vec![0; 10];
+            marks[8] = 1;
+            marks[9] = 1;
+            t.m.searchmark = Some(marks);
+            t.m.searchcount = -1;
+            t.at(3, 1);
+            go!(t, cursor_end_of_line);
+            assert_eq!((t.m.cx, t.m.cy), (5, 1));
+            t.assert_drawn();
+            assert_eq!(t.m.search_mark_at(t.m.cx, 1), Some(10));
+        }
+    }
+
+    /// On the last line of the grid the reader's word motions stop one
+    /// past the line's length, which 3.8 lets be a column past the one
+    /// after the last.
+    #[test]
+    fn words_end_on_the_screen_on_a_full_last_line() {
+        for keys in [VI, EMACS] {
+            let mut t = Tm::new(5, 2, "one\nab cd", keys);
+            t.at(3, 1);
+            go!(t, cursor_next_word, c"");
+            assert_eq!(t.pos(), (5, 1));
+            go!(t, cursor_next_word, c"");
+            assert_eq!(t.pos(), (5, 1));
+            t.at(3, 1);
+            go!(t, cursor_next_word_end, c"", false);
+            assert_eq!(t.pos(), (if keys == VI { 4 } else { 5 }, 1));
+            go!(t, cursor_next_word_end, c"", false);
+            assert_eq!(t.pos(), (if keys == VI { 4 } else { 5 }, 1));
+            t.at(3, 1);
+            go!(t, select_word, c"");
+            assert!(t.m.endselx <= 5, "selection end {}", t.m.endselx);
+            assert!(t.m.cx <= 5, "cursor {}", t.m.cx);
+        }
+    }
+
     /// A small random number generator (xorshift).
     struct Rng(u64);
 
@@ -2336,70 +2505,6 @@ mod tests {
         Ok(())
     }
 
-    /// Whether `scroll_to` may leave the cursor below the screen, a fault
-    /// to report (seed 2): on a screen of fewer than four rows the gap
-    /// it leaves below a line it scrolls to is no row, and the cursor's
-    /// row comes out as the height of the screen. C does the same. The
-    /// random test leaves the motions that scroll this way out there.
-    fn scroll_to_fault(m: &CopyMode) -> bool {
-        m.screen.grid.sy < 4
-    }
-
-    /// Whether `other_end` would leave the cursor below the screen, a
-    /// fault to report (seed 18): an end exactly one line below the
-    /// bottom row counts as shown (`>` where `>=` is meant, in C too),
-    /// and the cursor's row comes out as the height of the screen. The
-    /// random test leaves `other_end` out then.
-    fn other_end_fault(m: &CopyMode) -> bool {
-        if m.screen.sel.is_none() && m.lineflag == line_sel::LINE_SEL_NONE {
-            return false;
-        }
-        let sely = if m.cursordrag == cursordrag::CURSORDRAG_ENDSEL { m.sely } else { m.endsely };
-        sely == m.backing.grid.hsize - m.oy + m.screen.grid.sy
-    }
-
-    /// Whether `cursor_up` would call `other_end` where it has its fault.
-    /// The scroll to the top of the history does the same.
-    fn up_fault(m: &CopyMode) -> bool {
-        m.lineflag == line_sel::LINE_SEL_LEFT_RIGHT
-            && m.cursor_line() == m.sely
-            && other_end_fault(m)
-    }
-
-    /// Whether `cursor_down` would call `other_end` where it has its
-    /// fault. The scroll to the end does the same.
-    fn down_fault(m: &CopyMode) -> bool {
-        m.lineflag == line_sel::LINE_SEL_RIGHT_LEFT
-            && m.cursor_line() == m.endsely
-            && other_end_fault(m)
-    }
-
-    /// Whether the first character that is not a space is on a row below
-    /// the cursor's, a fault to report (seed 306): a wrapped line that
-    /// starts with a screen's width of spaces. `acquire_cursor_up` takes
-    /// the new row from the old one (`oldy - cy + 1`), which wraps to 0
-    /// rows to draw in C and stops a debug build. The random test
-    /// leaves back-to-indentation out there.
-    fn indentation_fault(m: &mut CopyMode) -> bool {
-        let (px, py) = (m.cx, m.cursor_line());
-        let mut gr = GridReader::new(&mut m.backing.grid, px, py);
-        gr.cursor_back_to_indentation();
-        gr.cursor().1 > py
-    }
-
-    /// Whether a word motion can leave the cursor two columns past the
-    /// last one, a fault to report (seed 517): the reader's next word
-    /// and next word end stop one past the length of the last line of
-    /// the grid, which is past the `$` column when that line is as wide
-    /// as the screen. With search marks the drawing then stops with an
-    /// index out of bounds, and a word selection gets an end there. The
-    /// random test leaves the motions that end words out for such a
-    /// text.
-    fn word_fault(m: &CopyMode) -> bool {
-        let last = m.backing.grid.hsize + m.backing.grid.sy - 1;
-        m.find_length(last) == m.backing.grid.sx
-    }
-
     /// One random step of the random test. It tells `note` its name
     /// before it runs.
     fn random_step(t: &mut Tm, rng: &mut Rng, note: &mut dyn FnMut(&'static str)) {
@@ -2416,30 +2521,18 @@ mod tests {
                 go!(t, cursor_right, all);
             }
             2 => {
-                if up_fault(&t.m) {
-                    return;
-                }
                 note("up");
                 go!(t, cursor_up, false);
             }
             3 => {
-                if down_fault(&t.m) {
-                    return;
-                }
                 note("down");
                 go!(t, cursor_down, false);
             }
             4 => {
-                if up_fault(&t.m) {
-                    return;
-                }
                 note("scroll-up");
                 go!(t, cursor_up, true);
             }
             5 => {
-                if down_fault(&t.m) {
-                    return;
-                }
                 note("scroll-down");
                 go!(t, cursor_down, true);
             }
@@ -2452,23 +2545,14 @@ mod tests {
                 go!(t, cursor_end_of_line);
             }
             8 => {
-                if indentation_fault(&mut t.m) {
-                    return;
-                }
                 note("back-to-indentation");
                 go!(t, cursor_back_to_indentation);
             }
             9 => {
-                if word_fault(&t.m) {
-                    return;
-                }
                 note("next-word");
                 go!(t, cursor_next_word, seps);
             }
             10 => {
-                if word_fault(&t.m) {
-                    return;
-                }
                 note("next-word-end");
                 go!(t, cursor_next_word_end, seps, false);
             }
@@ -2486,14 +2570,7 @@ mod tests {
                 ];
                 let chars = *b"a (xq";
                 let ch = chars[rng.below(5) as usize];
-                // Skipped, a fault to report (seed 11): a jump to after
-                // a space backwards finds the blank cell the cursor is
-                // on past the end of a line, steps right from it onto
-                // the next line, and acquire_cursor_up then takes a row
-                // below the cursor's from it (`oldy - cy + 1`). C's sum
-                // wraps to 0 rows to draw, a debug build stops. So a
-                // space is only jumped onto, not to.
-                t.m.jumptype = kinds[rng.below(if ch == b' ' { 2 } else { 4 }) as usize];
+                t.m.jumptype = kinds[rng.below(4) as usize];
                 t.m.jumpchar = Some(cell(&[ch], 1).data);
                 go!(t, jump_again, np);
             }
@@ -2506,30 +2583,18 @@ mod tests {
                 go!(t, jump_reverse, np);
             }
             18 => {
-                if scroll_to_fault(&t.m) || word_fault(&t.m) {
-                    return;
-                }
                 note("next-matching-bracket");
                 go!(t, next_matching_bracket, np);
             }
             19 => {
-                if scroll_to_fault(&t.m) {
-                    return;
-                }
                 note("previous-matching-bracket");
                 go!(t, previous_matching_bracket, np);
             }
             20 => {
-                if scroll_to_fault(&t.m) {
-                    return;
-                }
                 note("previous-paragraph");
                 go!(t, previous_paragraph);
             }
             21 => {
-                if scroll_to_fault(&t.m) {
-                    return;
-                }
                 note("next-paragraph");
                 go!(t, next_paragraph);
             }
@@ -2549,9 +2614,6 @@ mod tests {
                 go!(t, goto_line, line.to_string().as_bytes());
             }
             25 => {
-                if other_end_fault(&t.m) {
-                    return;
-                }
                 note("other-end");
                 go!(t, other_end);
             }
@@ -2576,16 +2638,10 @@ mod tests {
                 go!(t, bottom_line);
             }
             31 => {
-                if up_fault(&t.m) {
-                    return;
-                }
                 note("history-top");
                 go!(t, history_top);
             }
             32 => {
-                if down_fault(&t.m) {
-                    return;
-                }
                 note("history-bottom");
                 go!(t, history_bottom);
             }
@@ -2621,9 +2677,6 @@ mod tests {
                 go!(t, select_line, np);
             }
             41 => {
-                if word_fault(&t.m) {
-                    return;
-                }
                 note("select-word");
                 go!(t, select_word, seps);
             }
@@ -2633,9 +2686,6 @@ mod tests {
             }
             _ => {
                 note("cursor");
-                if up_fault(&t.m) || down_fault(&t.m) {
-                    return;
-                }
                 // The cursor keys again: they are what is used most.
                 match rng.below(4) {
                     0 => go!(t, cursor_left),
@@ -2679,14 +2729,9 @@ mod tests {
                 }
                 if rng.below(4) == 0 {
                     // Marks as a search leaves them, which the test host
-                    // does not make again. One byte more than the screen
-                    // has cells, a fault to report (seed 13): with the
-                    // cursor past the last column of the bottom row
-                    // update_style asks for the mark one past the end. C
-                    // reads the byte after its array there, and this
-                    // build stops with an index out of bounds.
-                    let mut marks = vec![0u8; (sx * sy) as usize + 1];
-                    for mark in &mut marks[..(sx * sy) as usize] {
+                    // does not make again.
+                    let mut marks = vec![0u8; (sx * sy) as usize];
+                    for mark in &mut marks {
                         *mark = (rng.below(5) == 0) as u8;
                     }
                     t.m.searchmark = Some(marks);

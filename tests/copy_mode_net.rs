@@ -3,7 +3,8 @@
 //! A case is a list of steps for a pane in copy mode. A step is a copy
 //! mode command with its arguments (`"jump-forward a"`, sent with
 //! `send-keys -X`), a command repeated (`"3*cursor-up"`, sent with -N)
-//! or any tmux command (`":resize-window -x 20"`). A case whose first
+//! or any tmux command (`":resize-window -x 20"`). An argument of a copy
+//! mode command written as `<space>` is a space. A case whose first
 //! step starts with `:copy-mode` enters the mode itself. After every
 //! step the net asks the mode's formats, and at the end the buffers and
 //! the mode's screen, plain and with styles. `like_3_8` runs a case on
@@ -123,7 +124,10 @@ fn outcome(bin: &Path, keys: &str, steps: &[&str]) -> Outcome {
                 }
                 _ => step,
             };
-            args.extend(rest.split(' '));
+            args.extend(
+                rest.split(' ')
+                    .map(|a| if a == "<space>" { " " } else { a }),
+            );
         }
         let printed = run(&args);
         let answer = run(&["display-message", "-p", STATE]);
@@ -716,6 +720,31 @@ const SEARCHES: &[Case] = &[
 
 /// Entering, leaving and resizing.
 const OTHER: &[Case] = &[
+    // Three cases that stopped this build's server (ENG-448). 3.8 has
+    // the faults too, where they show nothing: these leave the cursor
+    // on the screen.
+    (
+        "jump-to-a-space-from-an-empty-line",
+        &["history-top", "2*cursor-down", "jump-to-backward <space>"],
+    ),
+    (
+        "indentation-below-the-cursor",
+        &[
+            ":resize-window -x 2 -y 12",
+            "history-top",
+            "12*cursor-down",
+            "cursor-up",
+            "back-to-indentation",
+        ],
+    ),
+    (
+        "marks-with-the-cursor-after-the-last-cell",
+        &[
+            ":resize-window -x 14 -y 12",
+            "search-backward here",
+            "end-of-line",
+        ],
+    ),
     ("cancel", &["cancel", "cursor-up"]),
     (
         "exit-at-bottom",
@@ -843,6 +872,11 @@ const KNOWN: &[(&str, Part, &str)] = &[
     ("jumps/vi", Part::State, LIMIT),
     ("left-right/vi", Part::State, LIMIT),
     ("line-ends/vi", Part::State, LIMIT),
+    (
+        "marks-with-the-cursor-after-the-last-cell/vi",
+        Part::State,
+        LIMIT,
+    ),
     ("paging/vi", Part::State, LIMIT),
     ("resized-with-a-selection/vi", Part::State, LIMIT),
     ("search-marks-clear/vi", Part::State, LIMIT),
