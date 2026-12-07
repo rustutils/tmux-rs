@@ -73,7 +73,12 @@ pub static WINDOW_VIEW_MODE: window_mode = window_mode {
 
 pub struct window_copy_cmd_state {
     wme: *mut window_mode_entry,
+    /// The arguments of send-keys: its own flags (-F) and the command's
+    /// name as argument 0.
     args: *mut args,
+    /// The command's own arguments, parsed with its template (3.8's
+    /// wargs): argument 0 is the first after the name.
+    wargs: *mut args,
     m: *mut mouse_event,
 
     /// The client the command came from, looked up where it is read.
@@ -699,7 +704,7 @@ pub unsafe fn window_copy_expand_search_string(cs: *mut window_copy_cmd_state) -
     unsafe {
         let wme: *mut window_mode_entry = (*cs).wme;
         let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let ss = args_string((*cs).args, 1);
+        let ss = args_string((*cs).wargs, 0);
 
         if ss.is_null() || *ss == b'\0' {
             return false;
@@ -792,27 +797,29 @@ pub unsafe fn window_copy_do_copy_end_of_line(
     cancel: i32,
 ) -> Action {
     unsafe {
+        let set_paste = !args_has((*cs).wargs, 'P');
+        let set_clip = !args_has((*cs).wargs, 'C');
         let wme = (*cs).wme;
         let c: *mut client = (*cs).c.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
         let s = (*cs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let wl = (*cs).wl;
         let wp = pane_ptr_from_id((*wme).wp);
-        let count = args_count((*cs).args);
+        let count = args_count((*cs).wargs);
         let mut np = (*wme).prefix;
         let data: *mut window_copy_mode_data = (*wme).data.cast();
         let mut prefix = null_mut();
         let mut command = null_mut();
-        let arg1 = args_string((*cs).args, 1);
-        let arg2 = args_string((*cs).args, 2);
+        let arg1 = args_string((*cs).wargs, 0);
+        let arg2 = args_string((*cs).wargs, 1);
 
         if pipe != 0 {
-            if count == 3 {
+            if count == 2 {
                 prefix = format_single_bytes(null_mut(), arg2, c, s, wl, wp);
             }
-            if !s.is_null() && count > 1 && *arg1 != b'\0' {
+            if !s.is_null() && count > 0 && *arg1 != b'\0' {
                 command = format_single_bytes(null_mut(), arg1, c, s, wl, wp);
             }
-        } else if count == 2 {
+        } else if count == 1 {
             prefix = format_single_bytes(null_mut(), arg1, c, s, wl, wp);
         }
 
@@ -829,9 +836,9 @@ pub unsafe fn window_copy_do_copy_end_of_line(
 
         if !s.is_null() {
             if pipe != 0 {
-                window_copy_copy_pipe(wme, s, prefix, command);
+                window_copy_copy_pipe(wme, s, prefix, command, set_paste, set_clip);
             } else {
-                window_copy_copy_selection(wme, prefix);
+                window_copy_copy_selection(wme, prefix, set_paste, set_clip);
             }
 
             if cancel != 0 {
@@ -882,29 +889,31 @@ pub unsafe fn window_copy_do_copy_line(
     cancel: i32,
 ) -> Action {
     unsafe {
+        let set_paste = !args_has((*cs).wargs, 'P');
+        let set_clip = !args_has((*cs).wargs, 'C');
         let wme: *mut window_mode_entry = (*cs).wme;
         let c: *mut client = (*cs).c.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
         let s = (*cs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let wl = (*cs).wl;
         let wp = pane_ptr_from_id((*wme).wp);
         let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let count = args_count((*cs).args);
+        let count = args_count((*cs).wargs);
         let mut np = (*wme).prefix;
         // ocx, ocy, ooy;
         let mut prefix = null_mut();
         let mut command = null_mut();
 
-        let arg1 = args_string((*cs).args, 1);
-        let arg2 = args_string((*cs).args, 2);
+        let arg1 = args_string((*cs).wargs, 0);
+        let arg2 = args_string((*cs).wargs, 1);
 
         if pipe != 0 {
-            if count == 3 {
+            if count == 2 {
                 prefix = format_single_bytes(null_mut(), arg2, c, s, wl, wp);
             }
-            if !s.is_null() && count > 1 && *arg1 != b'\0' {
+            if !s.is_null() && count > 0 && *arg1 != b'\0' {
                 command = format_single_bytes(null_mut(), arg1, c, s, wl, wp);
             }
-        } else if count == 2 {
+        } else if count == 1 {
             prefix = format_single_bytes(null_mut(), arg1, c, s, wl, wp);
         }
 
@@ -923,9 +932,9 @@ pub unsafe fn window_copy_do_copy_line(
 
         if !s.is_null() {
             if pipe != 0 {
-                window_copy_copy_pipe(wme, s, prefix, command);
+                window_copy_copy_pipe(wme, s, prefix, command, set_paste, set_clip);
             } else {
-                window_copy_copy_selection(wme, prefix);
+                window_copy_copy_selection(wme, prefix, set_paste, set_clip);
             }
 
             if cancel != 0 {
@@ -972,20 +981,22 @@ pub unsafe fn window_copy_cmd_copy_selection_no_clear(
     cs: *mut window_copy_cmd_state,
 ) -> Action {
     unsafe {
+        let set_paste = !args_has((*cs).wargs, 'P');
+        let set_clip = !args_has((*cs).wargs, 'C');
         let wme: *mut window_mode_entry = (*cs).wme;
         let c: *mut client = (*cs).c.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
         let s: *mut session = (*cs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let wl: Option<WinlinkId> = (*cs).wl;
         let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
         let mut prefix = null_mut();
-        let arg1 = args_string((*cs).args, 1);
+        let arg1 = args_string((*cs).wargs, 0);
 
         if !arg1.is_null() {
             prefix = format_single_bytes(null_mut(), arg1, c, s, wl, wp);
         }
 
         if !s.is_null() {
-            window_copy_copy_selection(wme, prefix);
+            window_copy_copy_selection(wme, prefix, set_paste, set_clip);
         }
 
         free_(prefix);
@@ -1075,6 +1086,8 @@ pub unsafe fn window_copy_cmd_copy_pipe_no_clear(
     cs: *mut window_copy_cmd_state,
 ) -> Action {
     unsafe {
+        let set_paste = !args_has((*cs).wargs, 'P');
+        let set_clip = !args_has((*cs).wargs, 'C');
         let wme: *mut window_mode_entry = (*cs).wme;
         let c: *mut client = (*cs).c.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
         let s: *mut session = (*cs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
@@ -1082,8 +1095,8 @@ pub unsafe fn window_copy_cmd_copy_pipe_no_clear(
         let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
         let mut command = null_mut();
         let mut prefix = null_mut();
-        let arg1 = args_string((*cs).args, 1);
-        let arg2 = args_string((*cs).args, 2);
+        let arg1 = args_string((*cs).wargs, 0);
+        let arg2 = args_string((*cs).wargs, 1);
 
         if !arg2.is_null() {
             prefix = format_single_bytes(null_mut(), arg2, c, s, wl, wp);
@@ -1092,7 +1105,7 @@ pub unsafe fn window_copy_cmd_copy_pipe_no_clear(
         if !s.is_null() && !arg1.is_null() && *arg1 != b'\0' {
             command = format_single_bytes(null_mut(), arg1, c, s, wl, wp);
         }
-        window_copy_copy_pipe(wme, s, prefix, command);
+        window_copy_copy_pipe(wme, s, prefix, command, set_paste, set_clip);
         free_(command);
 
         free_(prefix);
@@ -1132,7 +1145,7 @@ pub unsafe fn window_copy_cmd_pipe_no_clear(
         let wl: Option<WinlinkId> = (*cs).wl;
         let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
         let mut command = null_mut();
-        let arg1 = args_string((*cs).args, 1);
+        let arg1 = args_string((*cs).wargs, 0);
 
         if !s.is_null() && !arg1.is_null() && *arg1 != b'\0' {
             command = format_single_bytes(null_mut(), arg1, c, s, wl, wp);
@@ -1272,7 +1285,7 @@ pub unsafe fn window_copy_cmd_search_backward_incremental(
     unsafe {
         let wme: *mut window_mode_entry = (*cs).wme;
         let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let mut arg1 = args_string((*cs).args, 1);
+        let mut arg1 = args_string((*cs).wargs, 0);
         let ss = (*data).mode.searchstr.clone();
         let mut action = Action::Nothing;
 
@@ -1329,7 +1342,7 @@ pub unsafe fn window_copy_cmd_search_forward_incremental(
     unsafe {
         let wme: *mut window_mode_entry = (*cs).wme;
         let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let mut arg1 = args_string((*cs).args, 1);
+        let mut arg1 = args_string((*cs).wargs, 0);
         let ss = (*data).mode.searchstr.clone();
         let mut action = Action::Nothing;
 
@@ -1435,6 +1448,7 @@ pub unsafe fn window_copy_command(
         let mut cs = window_copy_cmd_state {
             wme,
             args,
+            wargs: null_mut(),
             m,
             c: if c.is_null() { None } else { Some((*c).id) },
             s: if s.is_null() { None } else { Some(SessionId((*s).id)) },
@@ -1442,55 +1456,57 @@ pub unsafe fn window_copy_command(
         };
 
         let mut action = Action::Nothing;
-        let entry = command::find(command);
-        if let Some(entry) = entry {
+        let mut clear = false;
+        if let Some(entry) = command::find(command) {
             if !c.is_null() && (*c).flags.intersects(client_flag::READONLY) && !entry.readonly {
                 status_message_set!(c, -1, 1, false, false, "client is read-only");
                 return;
             }
-            if entry.takes(count - 1) {
+            // A command whose arguments do not parse does nothing and
+            // clears nothing, as in 3.8 (where the error is dropped).
+            if let Ok(wargs) = args_parse(&entry.args, args_values(args)) {
+                cs.wargs = wargs;
+                clear = entry.clears_marks(window_copy_look(wme).keys);
                 action = match entry.command {
-                    Command::Core(cmd) => window_copy_run_core(wme, s, args, cmd),
+                    Command::Core(cmd) => window_copy_run_core(wme, s, wargs, cmd),
                     Command::Adapter(cmd) => match cmd {
-            AdapterCommand::AppendSelection => window_copy_cmd_append_selection(&raw mut cs),
-            AdapterCommand::AppendSelectionAndCancel => window_copy_cmd_append_selection_and_cancel(&raw mut cs),
-            AdapterCommand::BeginSelection => window_copy_cmd_begin_selection(&raw mut cs),
-            AdapterCommand::CopyEndOfLine => window_copy_cmd_copy_end_of_line(&raw mut cs),
-            AdapterCommand::CopyEndOfLineAndCancel => window_copy_cmd_copy_end_of_line_and_cancel(&raw mut cs),
-            AdapterCommand::CopyPipeEndOfLine => window_copy_cmd_copy_pipe_end_of_line(&raw mut cs),
-            AdapterCommand::CopyPipeEndOfLineAndCancel => window_copy_cmd_copy_pipe_end_of_line_and_cancel(&raw mut cs),
-            AdapterCommand::CopyLine => window_copy_cmd_copy_line(&raw mut cs),
-            AdapterCommand::CopyLineAndCancel => window_copy_cmd_copy_line_and_cancel(&raw mut cs),
-            AdapterCommand::CopyPipeLine => window_copy_cmd_copy_pipe_line(&raw mut cs),
-            AdapterCommand::CopyPipeLineAndCancel => window_copy_cmd_copy_pipe_line_and_cancel(&raw mut cs),
-            AdapterCommand::CopyPipeNoClear => window_copy_cmd_copy_pipe_no_clear(&raw mut cs),
-            AdapterCommand::CopyPipe => window_copy_cmd_copy_pipe(&raw mut cs),
-            AdapterCommand::CopyPipeAndCancel => window_copy_cmd_copy_pipe_and_cancel(&raw mut cs),
-            AdapterCommand::CopySelectionNoClear => window_copy_cmd_copy_selection_no_clear(&raw mut cs),
-            AdapterCommand::CopySelection => window_copy_cmd_copy_selection(&raw mut cs),
-            AdapterCommand::CopySelectionAndCancel => window_copy_cmd_copy_selection_and_cancel(&raw mut cs),
-            AdapterCommand::PipeNoClear => window_copy_cmd_pipe_no_clear(&raw mut cs),
-            AdapterCommand::Pipe => window_copy_cmd_pipe(&raw mut cs),
-            AdapterCommand::PipeAndCancel => window_copy_cmd_pipe_and_cancel(&raw mut cs),
-            AdapterCommand::RefreshFromPane => window_copy_cmd_refresh_from_pane(&raw mut cs),
-            AdapterCommand::SearchAgain => window_copy_cmd_search_again(&raw mut cs),
-            AdapterCommand::SearchBackward => window_copy_cmd_search_backward(&raw mut cs),
-            AdapterCommand::SearchBackwardText => window_copy_cmd_search_backward_text(&raw mut cs),
-            AdapterCommand::SearchBackwardIncremental => window_copy_cmd_search_backward_incremental(&raw mut cs),
-            AdapterCommand::SearchForward => window_copy_cmd_search_forward(&raw mut cs),
-            AdapterCommand::SearchForwardText => window_copy_cmd_search_forward_text(&raw mut cs),
-            AdapterCommand::SearchForwardIncremental => window_copy_cmd_search_forward_incremental(&raw mut cs),
-            AdapterCommand::SearchReverse => window_copy_cmd_search_reverse(&raw mut cs),
+                        AdapterCommand::AppendSelection => window_copy_cmd_append_selection(&raw mut cs),
+                        AdapterCommand::AppendSelectionAndCancel => window_copy_cmd_append_selection_and_cancel(&raw mut cs),
+                        AdapterCommand::BeginSelection => window_copy_cmd_begin_selection(&raw mut cs),
+                        AdapterCommand::CopyEndOfLine => window_copy_cmd_copy_end_of_line(&raw mut cs),
+                        AdapterCommand::CopyEndOfLineAndCancel => window_copy_cmd_copy_end_of_line_and_cancel(&raw mut cs),
+                        AdapterCommand::CopyPipeEndOfLine => window_copy_cmd_copy_pipe_end_of_line(&raw mut cs),
+                        AdapterCommand::CopyPipeEndOfLineAndCancel => window_copy_cmd_copy_pipe_end_of_line_and_cancel(&raw mut cs),
+                        AdapterCommand::CopyLine => window_copy_cmd_copy_line(&raw mut cs),
+                        AdapterCommand::CopyLineAndCancel => window_copy_cmd_copy_line_and_cancel(&raw mut cs),
+                        AdapterCommand::CopyPipeLine => window_copy_cmd_copy_pipe_line(&raw mut cs),
+                        AdapterCommand::CopyPipeLineAndCancel => window_copy_cmd_copy_pipe_line_and_cancel(&raw mut cs),
+                        AdapterCommand::CopyPipeNoClear => window_copy_cmd_copy_pipe_no_clear(&raw mut cs),
+                        AdapterCommand::CopyPipe => window_copy_cmd_copy_pipe(&raw mut cs),
+                        AdapterCommand::CopyPipeAndCancel => window_copy_cmd_copy_pipe_and_cancel(&raw mut cs),
+                        AdapterCommand::CopySelectionNoClear => window_copy_cmd_copy_selection_no_clear(&raw mut cs),
+                        AdapterCommand::CopySelection => window_copy_cmd_copy_selection(&raw mut cs),
+                        AdapterCommand::CopySelectionAndCancel => window_copy_cmd_copy_selection_and_cancel(&raw mut cs),
+                        AdapterCommand::PipeNoClear => window_copy_cmd_pipe_no_clear(&raw mut cs),
+                        AdapterCommand::Pipe => window_copy_cmd_pipe(&raw mut cs),
+                        AdapterCommand::PipeAndCancel => window_copy_cmd_pipe_and_cancel(&raw mut cs),
+                        AdapterCommand::RefreshFromPane => window_copy_cmd_refresh_from_pane(&raw mut cs),
+                        AdapterCommand::SearchAgain => window_copy_cmd_search_again(&raw mut cs),
+                        AdapterCommand::SearchBackward => window_copy_cmd_search_backward(&raw mut cs),
+                        AdapterCommand::SearchBackwardText => window_copy_cmd_search_backward_text(&raw mut cs),
+                        AdapterCommand::SearchBackwardIncremental => window_copy_cmd_search_backward_incremental(&raw mut cs),
+                        AdapterCommand::SearchForward => window_copy_cmd_search_forward(&raw mut cs),
+                        AdapterCommand::SearchForwardText => window_copy_cmd_search_forward_text(&raw mut cs),
+                        AdapterCommand::SearchForwardIncremental => window_copy_cmd_search_forward_incremental(&raw mut cs),
+                        AdapterCommand::SearchReverse => window_copy_cmd_search_reverse(&raw mut cs),
                     },
                 };
+                args_free(wargs);
             }
         }
 
         if !command.starts_with(b"search-") && (*data).mode.searchmark.is_some() {
-            // A command that is not in the table or takes other
-            // arguments clears nothing.
-            let keys = window_copy_look(wme).keys;
-            if entry.is_some_and(|e| e.takes(count - 1) && e.clears_marks(keys)) {
+            if clear {
                 window_copy_clear_marks(wme);
                 (*data).mode.searchx = -1;
                 (*data).mode.searchy = -1;
@@ -1510,24 +1526,26 @@ pub unsafe fn window_copy_command(
 }
 
 /// Runs a command of the core on the mode, with the session's
-/// `word-separators` (the global ones without a session) and argument 1.
+/// `word-separators` (the global ones without a session) and the
+/// command's parsed arguments.
 ///
 /// # Safety
 /// `wme` must be a valid copy mode entry, `s` a valid session or null,
-/// `args` valid arguments.
+/// `wargs` the command's arguments parsed with its template.
 unsafe fn window_copy_run_core(
     wme: *mut window_mode_entry,
     s: *mut session,
-    args: *mut args,
+    wargs: *mut args,
     cmd: command::CoreCommand,
 ) -> Action {
     unsafe {
         let oo = if s.is_null() { GLOBAL_S_OPTIONS } else { (*s).options };
         let separators = CStr::from_ptr(options_get_string_(oo, "word-separators").cast());
-        let arg = args_string(args, 1);
+        let arg = args_string(wargs, 0);
         let input = CommandInput {
             prefix: (*wme).prefix,
             arg: (!arg.is_null()).then(|| CStr::from_ptr(arg.cast()).to_bytes()),
+            start_output: args_has(wargs, 'o'),
             separators,
         };
         window_copy_draw(wme, |mode, sink, look, host| {
@@ -3184,25 +3202,32 @@ pub unsafe fn window_copy_get_selection(wme: *mut window_mode_entry, len: *mut u
     }
 }
 
+/// Puts a copied `buf` on the clipboard (with `set_clip` and the
+/// set-clipboard option) and in a new paste buffer (with `set_paste`, 3.8's
+/// -C and -P turn these off), then frees it.
 pub unsafe fn window_copy_copy_buffer(
     wme: *mut window_mode_entry,
     prefix: *const u8,
     buf: *mut c_void,
     len: usize,
+    set_paste: bool,
+    set_clip: bool,
 ) {
     unsafe {
         let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
         let mut ctx = screen_write_ctx::new();
 
-        if options_get_number_(GLOBAL_OPTIONS, "set-clipboard") != 0 {
+        if set_clip && options_get_number_(GLOBAL_OPTIONS, "set-clipboard") != 0 {
             screen_write_start_pane(&raw mut ctx, wp, null_mut());
             screen_write_setselection(&raw mut ctx, c!(""), buf.cast(), len as u32);
             screen_write_stop(&raw mut ctx);
             events_fire_pane("pane-set-clipboard", wp);
         }
 
-        let prefix = cstr_to_bytes(prefix).map(String::from_utf8_lossy);
-        paste_add(prefix.as_deref(), std::slice::from_raw_parts(buf.cast::<u8>(), len));
+        if set_paste {
+            let prefix = cstr_to_bytes(prefix).map(String::from_utf8_lossy);
+            paste_add(prefix.as_deref(), std::slice::from_raw_parts(buf.cast::<u8>(), len));
+        }
         free_(buf);
     }
 }
@@ -3258,22 +3283,29 @@ pub unsafe fn window_copy_copy_pipe(
     s: *mut session,
     prefix: *const u8,
     cmd: *const u8,
+    set_paste: bool,
+    set_clip: bool,
 ) {
     unsafe {
         let mut len: usize = 0;
         let buf = window_copy_pipe_run(wme, s, cmd, &raw mut len);
         if !buf.is_null() {
-            window_copy_copy_buffer(wme, prefix, buf, len);
+            window_copy_copy_buffer(wme, prefix, buf, len, set_paste, set_clip);
         }
     }
 }
 
-pub unsafe fn window_copy_copy_selection(wme: *mut window_mode_entry, prefix: *const u8) {
+pub unsafe fn window_copy_copy_selection(
+    wme: *mut window_mode_entry,
+    prefix: *const u8,
+    set_paste: bool,
+    set_clip: bool,
+) {
     unsafe {
         let mut len: usize = 0;
         let buf = window_copy_get_selection(wme, &raw mut len);
         if !buf.is_null() {
-            window_copy_copy_buffer(wme, prefix, buf.cast(), len);
+            window_copy_copy_buffer(wme, prefix, buf.cast(), len, set_paste, set_clip);
         }
     }
 }

@@ -1066,8 +1066,8 @@ impl CopyMode {
         }
     }
 
-    /// Moves to the next or previous line where a prompt starts, or
-    /// with the argument `-o` a command's output
+    /// Moves to the next or previous line where a prompt starts, or with
+    /// `start_output` (the flag -o) where a command's output starts
     /// (`window_copy_cursor_prompt`). `down` is the direction. Nothing
     /// happens when there is no such line.
     pub(crate) fn cursor_prompt<S: WriterSink, H: CopyHost>(
@@ -1076,12 +1076,12 @@ impl CopyMode {
         look: &CopyLook,
         host: &H,
         down: bool,
-        args: &[u8],
+        start_output: bool,
     ) {
         let (hsize, sy) = (self.backing.grid.hsize, self.backing.grid.sy);
         let mut line = hsize - self.oy + self.cy;
 
-        let line_flag = if args == b"-o" {
+        let line_flag = if start_output {
             GridLineFlag::START_OUTPUT
         } else {
             GridLineFlag::START_PROMPT
@@ -2163,20 +2163,20 @@ mod tests {
         t.m.backing.grid.get_line(4).flags |= GridLineFlag::START_OUTPUT;
         t.m.backing.grid.get_line(9).flags |= GridLineFlag::START_PROMPT;
         t.at(1, 7);
-        go!(t, cursor_prompt, false, b"");
+        go!(t, cursor_prompt, false, false);
         assert_eq!(t.pos(), (0, 2));
         assert_eq!((t.m.oy, t.m.cy), (4, 0));
         // No prompt above: nothing moves.
-        go!(t, cursor_prompt, false, b"");
+        go!(t, cursor_prompt, false, false);
         assert_eq!(t.pos(), (0, 2));
-        go!(t, cursor_prompt, true, b"-o");
+        go!(t, cursor_prompt, true, true);
         assert_eq!(t.pos(), (0, 4));
-        go!(t, cursor_prompt, true, b"");
+        go!(t, cursor_prompt, true, false);
         assert_eq!(t.pos(), (0, 9));
         assert_eq!((t.m.oy, t.m.cy), (0, 3));
-        go!(t, cursor_prompt, true, b"");
+        go!(t, cursor_prompt, true, false);
         assert_eq!(t.pos(), (0, 9));
-        go!(t, cursor_prompt, false, b"-o");
+        go!(t, cursor_prompt, false, true);
         assert_eq!(t.pos(), (0, 4));
     }
 
@@ -2652,7 +2652,7 @@ mod tests {
             }
             34 => {
                 note("prompt");
-                go!(t, cursor_prompt, rng.below(2) == 0, if rng.below(2) == 0 { b"-o" } else { b"" });
+                go!(t, cursor_prompt, rng.below(2) == 0, rng.below(2) == 0);
             }
             35 | 36 => {
                 note("begin-selection");

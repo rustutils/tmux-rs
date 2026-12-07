@@ -684,8 +684,29 @@ const SEARCHES: &[Case] = &[
             "search-forward-incremental +nee",
             "search-forward-incremental =needle",
             "search-backward-incremental -li",
+            "search-backward-incremental -- -li",
             "search-backward-incremental =line",
             "search-forward-incremental =",
+        ],
+    ),
+    (
+        // 3.8 parses a command's arguments: -P leaves out the paste
+        // buffer, -C the clipboard, an unknown flag or one argument too
+        // many makes the command do nothing, and -- ends the flags.
+        "arguments",
+        &[
+            "select-line",
+            "copy-selection-no-clear -P one",
+            "copy-selection-no-clear -C two",
+            "copy-pipe-no-clear -P true three",
+            "copy-line -CP four",
+            "history-top",
+            "cursor-down extra",
+            "next-prompt -x",
+            "goto-line -- 3",
+            "jump-forward -- -",
+            "jump-forward -x",
+            "copy-end-of-line -C five",
         ],
     ),
     (
@@ -855,15 +876,13 @@ const LIMIT: &str = "ENG-163";
 const SCROLL: &str = "ENG-119";
 /// 3.8 scrolls only the view while there is a selection.
 const VIEW: &str = "ENG-119";
-/// 3.8 parses a command's arguments, so an argument that starts with a
-/// dash needs `--` before it.
-const ARGS: &str = "ENG-167";
 
 /// Cases that differ from 3.8 today, with the part and the issue. The
 /// issue is the first difference of the case: another may show once it
 /// is fixed.
 const KNOWN: &[(&str, Part, &str)] = &[
     ("append-selection/vi", Part::State, LIMIT),
+    ("arguments/vi", Part::State, LIMIT),
     ("copy-end-of-line/vi", Part::State, LIMIT),
     ("copy-line/vi", Part::State, LIMIT),
     ("copy-pipe-lines/vi", Part::State, LIMIT),
@@ -879,6 +898,8 @@ const KNOWN: &[(&str, Part, &str)] = &[
     ),
     ("paging/vi", Part::State, LIMIT),
     ("resized-with-a-selection/vi", Part::State, LIMIT),
+    ("search-incremental/emacs", Part::State, LIMIT),
+    ("search-incremental/vi", Part::State, LIMIT),
     ("search-marks-clear/vi", Part::State, LIMIT),
     ("select-characters/vi", Part::State, LIMIT),
     ("select-line/vi", Part::State, LIMIT),
@@ -893,8 +914,6 @@ const KNOWN: &[(&str, Part, &str)] = &[
     ("scrolling/vi", Part::State, SCROLL),
     ("select-and-scroll/vi", Part::State, VIEW),
     ("select-and-scroll/emacs", Part::State, VIEW),
-    ("search-incremental/vi", Part::State, ARGS),
-    ("search-incremental/emacs", Part::State, ARGS),
 ];
 
 #[test]

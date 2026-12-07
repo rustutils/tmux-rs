@@ -160,72 +160,8 @@ pub const COMMANDS: &[(&str, &str)] = &[
 ];
 
 pub const KEY_BINDINGS: &[(&str, &str)] = &[
-    (
-        "differs:copy-mode C-r",
-        "Track 3: copy mode commands parsed as arguments (send -X name -- arg)",
-    ),
-    (
-        "differs:copy-mode C-s",
-        "Track 3: copy mode commands parsed as arguments (send -X name -- arg)",
-    ),
-    (
-        "differs:copy-mode F",
-        "Track 3: copy mode commands parsed as arguments (send -X name -- arg)",
-    ),
-    (
-        "differs:copy-mode T",
-        "Track 3: copy mode commands parsed as arguments (send -X name -- arg)",
-    ),
-    (
-        "differs:copy-mode f",
-        "Track 3: copy mode commands parsed as arguments (send -X name -- arg)",
-    ),
-    (
-        "differs:copy-mode g",
-        "Track 3: copy mode commands parsed as arguments (send -X name -- arg)",
-    ),
     ("differs:copy-mode r", "Track 3: copy mode additions"),
-    (
-        "differs:copy-mode t",
-        "Track 3: copy mode commands parsed as arguments (send -X name -- arg)",
-    ),
-    (
-        "differs:copy-mode-vi *",
-        "Track 3: copy mode argument parsing",
-    ),
-    (
-        "differs:copy-mode-vi /",
-        "Track 3: copy mode commands parsed as arguments (send -X name -- arg)",
-    ),
-    (
-        "differs:copy-mode-vi :",
-        "Track 3: copy mode commands parsed as arguments (send -X name -- arg)",
-    ),
-    (
-        "differs:copy-mode-vi ?",
-        "Track 3: copy mode commands parsed as arguments (send -X name -- arg)",
-    ),
-    (
-        "differs:copy-mode-vi F",
-        "Track 3: copy mode commands parsed as arguments (send -X name -- arg)",
-    ),
-    (
-        "differs:copy-mode-vi T",
-        "Track 3: copy mode commands parsed as arguments (send -X name -- arg)",
-    ),
-    (
-        "differs:copy-mode-vi \\#",
-        "Track 3: copy mode argument parsing",
-    ),
-    (
-        "differs:copy-mode-vi f",
-        "Track 3: copy mode commands parsed as arguments (send -X name -- arg)",
-    ),
     ("differs:copy-mode-vi r", "Track 3: copy mode additions"),
-    (
-        "differs:copy-mode-vi t",
-        "Track 3: copy mode commands parsed as arguments (send -X name -- arg)",
-    ),
     ("differs:prefix >", "Track 3: floating panes"),
     ("differs:prefix C-Left", "Track 3: floating panes"),
     ("differs:prefix C-Up", "Track 3: floating panes"),
