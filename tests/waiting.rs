@@ -481,6 +481,49 @@ fn run_shell_like_3_8() {
     assert_eq!(want[0][0], "status 0 out hi\\nthere\\n err ", "{want:?}");
 }
 
+/// run-shell -t shows the output in view mode in the pane: bytes that
+/// are not UTF-8 reach the parser as they are and it shows U+FFFD
+/// (ENG-384), escape sequences are parsed with the state kept from one
+/// line to the next, long lines wrap.
+#[test]
+fn run_shell_in_view_mode_like_3_8() {
+    let dir = files("view", &[]);
+    const SHOW: Step = Run(&["capture-pane", "-p", "-M", "-e", "-t", "%0"]);
+    let want = like_3_8(
+        &dir,
+        &[
+            &[
+                Run(&["run", "-t", "%0", "printf 'a\\377b\\n'"]),
+                Pause(200),
+                SHOW,
+            ],
+            &[
+                Run(&[
+                    "run",
+                    "-t",
+                    "%0",
+                    "printf '\\033[1mbold\\nstill bold\\033[m plain\\n'",
+                ]),
+                Pause(200),
+                SHOW,
+            ],
+            &[
+                Run(&["run", "-t", "%0", "printf '%0100d\\n' 7"]),
+                Pause(200),
+                SHOW,
+                Run(&[
+                    "display-message",
+                    "-p",
+                    "-t",
+                    "%0",
+                    "#{pane_mode} #{history_size}",
+                ]),
+            ],
+        ],
+    );
+    assert!(want[0][1].contains("a\\xef\\xbf\\xbdb"), "{want:?}");
+}
+
 /// source-file: order of the files' commands, globs, missing files, -q,
 /// -n, -v, -F, errors in a file and nesting.
 #[test]

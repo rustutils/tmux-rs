@@ -434,7 +434,7 @@ const VIEWS: &[Case] = &[
 ];
 
 /// Cases that differ from 3.8 today, with the issue.
-const KNOWN: &[(&str, &str)] = &[("view-wrapped", "ENG-456")];
+const KNOWN: &[(&str, &str)] = &[];
 
 #[test]
 fn position_drawn_like_3_8() {

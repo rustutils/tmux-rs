@@ -1023,10 +1023,7 @@ const VIEWS: &[Case] = &[
 /// Cases that differ from 3.8 today, with the part and the issue. The
 /// issue is the first difference of the case: another may show once it
 /// is fixed.
-const KNOWN: &[(&str, Part, &str)] = &[
-    ("view-wrapped/vi", Part::State, "ENG-456"),
-    ("view-wrapped/emacs", Part::State, "ENG-456"),
-];
+const KNOWN: &[(&str, Part, &str)] = &[];
 
 #[test]
 fn motions_like_3_8() {

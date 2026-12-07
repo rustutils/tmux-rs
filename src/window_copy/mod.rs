@@ -123,9 +123,6 @@ pub struct window_copy_mode_data {
     /// The state the safe core decides and draws with.
     mode: CopyMode,
 
-    /// The screen a line with escape sequences is parsed into before it is
-    /// copied to the backing screen. Only view mode has one.
-    writing: Option<Box<screen>>,
     /// The parser of lines written to view mode, null in copy mode.
     ictx: *mut input_ctx,
 
@@ -261,7 +258,6 @@ pub unsafe fn window_copy_common_init(
 
         let data: *mut window_copy_mode_data = Box::into_raw(Box::new(window_copy_mode_data {
             mode,
-            writing: None,
             ictx: null_mut(),
             dragtimer: None,
         }));
@@ -345,7 +341,6 @@ pub unsafe fn window_copy_view_init(
         (*data).mode.viewmode = true;
         (*data).mode.line_numbers = 0;
 
-        (*data).writing = Some(Box::new(screen::new(sx, screen_size_y(base), 0)));
         (*data).ictx = input_init(null_mut(), null_mut(), null_mut());
         (*data).mode.mx = (*data).mode.cx;
         (*data).mode.my = (*data).mode.backing.grid.hsize + (*data).mode.cy - (*data).mode.oy;
@@ -372,8 +367,8 @@ pub unsafe fn window_copy_free(wme: NonNull<window_mode_entry>) {
 
 /// Adds `text` as a line of output to the view mode that is the pane's
 /// first mode (`window_copy_vadd`). With `parse` escape sequences in it
-/// are parsed by the mode's parser into a screen of its own, whose first
-/// row is copied to the backing screen. Otherwise it is written as it
+/// are parsed into the backing screen by the mode's parser, which keeps
+/// its state from one line to the next. Otherwise it is written as it
 /// is. The bytes need not be UTF-8.
 ///
 /// # Safety
@@ -387,19 +382,8 @@ pub unsafe fn window_copy_add(wp: *mut window_pane, parse: bool, text: &[u8]) {
         let line = window_copy_draw(wme, |mode, sink, _, _| mode.view_start_line(sink));
         if parse {
             let backing: *mut screen = &raw mut *(*data).mode.backing;
-            let writing: *mut screen = match &mut (*data).writing {
-                Some(writing) => &raw mut **writing,
-                None => null_mut(),
-            };
-            let mut writing_ctx = screen_write_ctx::new();
-            screen_write_start(&raw mut writing_ctx, writing);
-            screen_write_reset(&raw mut writing_ctx);
             let mut text = text.to_vec();
-            input_parse_screen((*data).ictx, writing, WriteTarget::None, text.as_mut_ptr(), text.len());
-            let mut backing_ctx = screen_write_ctx::new();
-            screen_write_start(&raw mut backing_ctx, backing);
-            screen_write_fast_copy(&raw mut backing_ctx, writing, 0, 0, screen_size_x(backing), 1);
-            screen_write_stop(&raw mut backing_ctx);
+            input_parse_screen((*data).ictx, backing, WriteTarget::None, text.as_mut_ptr(), text.len());
         } else {
             window_copy_draw(wme, |mode, sink, _, _| mode.view_put(sink, text));
         }
