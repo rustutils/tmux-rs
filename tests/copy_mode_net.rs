@@ -52,7 +52,7 @@ struct Outcome {
 }
 
 /// The pane's size.
-const SIZE: (u32, u32) = (40, 12);
+pub(super) const SIZE: (u32, u32) = (40, 12);
 
 /// What is asked after every step.
 const STATE: &str = "#{pane_in_mode}#{?pane_in_mode, #{pane_mode},} c=#{copy_cursor_x},#{copy_cursor_y} \
@@ -65,7 +65,7 @@ const STATE: &str = "#{pane_in_mode}#{?pane_in_mode, #{pane_mode},} c=#{copy_cur
 /// line, empty lines, a line that wraps, tabs, wide and accented
 /// characters, two prompts and numbered lines, 36 lines in all, with
 /// the cursor left at the start of the last.
-fn text() -> Vec<u8> {
+pub(super) fn text() -> Vec<u8> {
     let mut t: Vec<u8> = Vec::new();
     t.extend_from_slice(b"alpha beta gamma delta\r\n");
     t.extend_from_slice(b"  indented (one [two] {three}) end\r\n");
@@ -85,6 +85,29 @@ fn text() -> Vec<u8> {
     // starts in column 0.
     t.extend_from_slice(b"last line here\r");
     t
+}
+
+/// The arguments of tmux for a step: a tmux command after `:`, or
+/// send-keys -X with the copy mode command, its count and arguments.
+pub(super) fn step_args(step: &str) -> Vec<&str> {
+    let mut args: Vec<&str> = Vec::new();
+    if let Some(command) = step.strip_prefix(':') {
+        args.extend(command.split(' '));
+    } else {
+        args.extend(["send-keys", "-X"]);
+        let rest = match step.split_once('*') {
+            Some((n, rest)) if n.parse::<u32>().is_ok() => {
+                args.extend(["-N", n]);
+                rest
+            }
+            _ => step,
+        };
+        args.extend(
+            rest.split(' ')
+                .map(|a| if a == "<space>" { " " } else { a }),
+        );
+    }
+    args
 }
 
 /// Runs a case on a server started from `bin`.
@@ -112,24 +135,7 @@ fn outcome(bin: &Path, keys: &str, steps: &[&str]) -> Outcome {
         run(&["copy-mode"]);
     }
     for step in steps {
-        let mut args: Vec<&str> = Vec::new();
-        if let Some(command) = step.strip_prefix(':') {
-            args.extend(command.split(' '));
-        } else {
-            args.extend(["send-keys", "-X"]);
-            let rest = match step.split_once('*') {
-                Some((n, rest)) if n.parse::<u32>().is_ok() => {
-                    args.extend(["-N", n]);
-                    rest
-                }
-                _ => step,
-            };
-            args.extend(
-                rest.split(' ')
-                    .map(|a| if a == "<space>" { " " } else { a }),
-            );
-        }
-        let printed = run(&args);
+        let printed = run(&step_args(step));
         let answer = run(&["display-message", "-p", STATE]);
         state.push(format!(
             "{step}: {}{}",
