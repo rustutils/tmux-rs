@@ -17,6 +17,7 @@ mod command;
 mod copy;
 mod draw;
 mod motion;
+mod mouse;
 mod search;
 mod select;
 mod state;
@@ -134,12 +135,6 @@ pub struct window_copy_mode_data {
 }
 
 
-/// The word separators as the C string the word functions take, null
-/// before a word was selected.
-fn window_copy_separators(separators: Option<&CStr>) -> *const u8 {
-    separators.map_or(null(), |separators| separators.as_ptr().cast())
-}
-
 /// Arm the drag-scroll timer for copy mode.  The closure captures the pane ID
 /// and re-looks-up the mode entry when it fires.
 unsafe fn window_copy_drag_arm(data: *mut window_copy_mode_data, pane_id: PaneId) {
@@ -167,12 +162,8 @@ unsafe fn window_copy_scroll_timer_fire(pane_id: PaneId) {
         // Cancel existing timer (will re-arm below if still at edge).
         (*data).dragtimer = None;
 
-        if (*data).mode.cy == 0 {
+        if window_copy_draw(wme, CopyMode::drag_scroll) {
             window_copy_drag_arm(data, pane_id);
-            window_copy_cursor_up(wme, 1);
-        } else if (*data).mode.cy == screen_size_y(&raw mut (*data).mode.screen) - 1 {
-            window_copy_drag_arm(data, pane_id);
-            window_copy_cursor_down(wme, 1);
         }
     }
 }
@@ -1254,15 +1245,6 @@ unsafe fn window_copy_draw_screen<R>(
 
 
 
-/// Draws the rows between `old_y` and the cursor's row.
-pub unsafe fn window_copy_redraw_selection(wme: *mut window_mode_entry, old_y: u32) {
-    unsafe {
-        window_copy_draw(wme, |mode, sink, look, host| {
-            mode.redraw_selection(sink, look, host, old_y);
-        });
-    }
-}
-
 /// Draws `ny` rows from row `py`.
 pub unsafe fn window_copy_redraw_lines(wme: *mut window_mode_entry, py: u32, ny: u32) {
     unsafe {
@@ -1315,19 +1297,6 @@ pub unsafe fn window_copy_start_selection(wme: *mut window_mode_entry) {
 }
 
 
-/// Sets the selection again if there is one. Returns 1 when it is set.
-pub unsafe fn window_copy_update_selection(
-    wme: *mut window_mode_entry,
-    may_redraw: i32,
-    no_reset: i32,
-) -> i32 {
-    unsafe {
-        window_copy_draw(wme, |mode, sink, look, host| {
-            mode.update_selection(sink, look, host, may_redraw != 0, no_reset != 0)
-        }) as i32
-    }
-}
-
 /// Moves the selection's end to the cursor and sets the selection on the
 /// mode's screen. Returns 1 when it is set.
 pub unsafe fn window_copy_set_selection(
@@ -1351,39 +1320,6 @@ pub unsafe fn window_copy_clear_selection(wme: *mut window_mode_entry) {
     }
 }
 
-/// Moves one row up, or with `scroll_only` scrolls a line instead.
-pub unsafe fn window_copy_cursor_up(wme: *mut window_mode_entry, scroll_only: i32) {
-    unsafe {
-        window_copy_draw(wme, |mode, sink, look, host| {
-            mode.cursor_up(sink, look, host, scroll_only != 0);
-        });
-    }
-}
-
-/// Moves one row down, or with `scroll_only` scrolls a line instead.
-pub unsafe fn window_copy_cursor_down(wme: *mut window_mode_entry, scroll_only: i32) {
-    unsafe {
-        window_copy_draw(wme, |mode, sink, look, host| {
-            mode.cursor_down(sink, look, host, scroll_only != 0);
-        });
-    }
-}
-
-
-/// Compute the previous place where a word begins.
-pub unsafe fn window_copy_cursor_previous_word_pos(
-    wme: *mut window_mode_entry,
-    separators: *const u8,
-    ppx: *mut u32,
-    ppy: *mut u32,
-) {
-    unsafe {
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-
-        let sep = CStr::from_ptr(separators.cast());
-        (*ppx, *ppy) = (*data).mode.previous_word_pos(sep);
-    }
-}
 
 pub unsafe fn window_copy_move_mouse(m: *mut mouse_event) {
     unsafe {
@@ -1432,37 +1368,9 @@ pub unsafe fn window_copy_start_drag(c: *mut client, m: *mut mouse_event) {
         if cmd_mouse_at(wp.as_ptr(), &*m, &raw mut x, &raw mut y, 1) != 0 {
             return;
         }
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-        x = (*data).mode.unoffset(window_copy_line_numbers_option(wme), x);
-
         (*c).mouse.take_drag(MouseDrag::CopySelection, Some(MouseDrag::CopySelection));
 
-        let yg = (*data).mode.backing.grid.hsize + y - (*data).mode.oy;
-        if x < (*data).mode.selrx || x > (*data).mode.endselrx || yg != (*data).mode.selry {
-            (*data).mode.selflag = selflag::SEL_CHAR;
-        }
-        match (*data).mode.selflag {
-            selflag::SEL_WORD => {
-                if (*data).mode.separators.is_some() {
-                    window_copy_update_cursor(wme, x, y);
-                    window_copy_cursor_previous_word_pos(
-                        wme,
-                        window_copy_separators((*data).mode.separators.as_deref()),
-                        &raw mut x,
-                        &raw mut y,
-                    );
-                    y -= (*data).mode.backing.grid.hsize - (*data).mode.oy;
-                }
-                window_copy_update_cursor(wme, x, y);
-            }
-            selflag::SEL_LINE => window_copy_update_cursor(wme, 0, y),
-            selflag::SEL_CHAR => {
-                window_copy_update_cursor(wme, x, y);
-                window_copy_start_selection(wme);
-            }
-        }
-
-        window_copy_redraw_screen(wme);
+        window_copy_draw(wme, |mode, sink, look, host| mode.start_drag(sink, look, host, x, y));
         window_copy_drag_update(c, m);
     }
 }
@@ -1493,23 +1401,8 @@ pub unsafe fn window_copy_drag_update(c: *mut client, m: *mut mouse_event) {
         if cmd_mouse_at(wp.as_ptr(), &*m, &raw mut x, &raw mut y, 0) != 0 {
             return;
         }
-        x = (*data).mode.unoffset(window_copy_line_numbers_option(wme), x);
-        let old_cx = (*data).mode.cx;
-        let old_cy = (*data).mode.cy;
-
-        window_copy_update_cursor(wme, x, y);
-        if window_copy_update_selection(wme, 1, 0) != 0 {
-            window_copy_redraw_selection(wme, old_cy);
-        }
-        let pane_id = (*wme).wp.unwrap();
-        if old_cy != (*data).mode.cy || old_cx == (*data).mode.cx {
-            if y == 0 {
-                window_copy_drag_arm(data, pane_id);
-                window_copy_cursor_up(wme, 1);
-            } else if y == screen_size_y(&(*data).mode.screen) - 1 {
-                window_copy_drag_arm(data, pane_id);
-                window_copy_cursor_down(wme, 1);
-            }
+        if window_copy_draw(wme, |mode, sink, look, host| mode.drag_update(sink, look, host, x, y)) {
+            window_copy_drag_arm(data, (*wme).wp.unwrap());
         }
     }
 }
@@ -1533,13 +1426,10 @@ pub unsafe fn window_copy_drag_release(c: *mut client, m: *mut mouse_event) {
         }
 
         let data: *mut window_copy_mode_data = (*wme).data.cast();
-        // The cursor follows the release when line numbers are shown
-        // (3.8).
-        if (*data)
-            .mode
-            .line_numbers_active(window_copy_line_numbers_option(wme))
-        {
-            window_copy_drag_update(c, m);
+        let mut x = 0;
+        let mut y = 0;
+        if cmd_mouse_at(wp.as_ptr(), &*m, &raw mut x, &raw mut y, 0) == 0 {
+            window_copy_draw(wme, |mode, sink, look, host| mode.drag_release(sink, look, host, x, y));
         }
         (*data).dragtimer = None;
     }
