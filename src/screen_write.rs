@@ -595,9 +595,13 @@ pub unsafe fn screen_write_hline(
     }
 }
 
-/// Draw a vertical line on screen.
-pub unsafe fn screen_write_vline(ctx: *mut screen_write_ctx, ny: u32, top: i32, bottom: i32) {
-    unsafe { with_writer(ctx, |w| w.vline(ny, top != 0, bottom != 0)) }
+/// Draw a vertical line on screen in `border_gc`, which may be null for
+/// the default cell.
+pub unsafe fn screen_write_vline(ctx: *mut screen_write_ctx, ny: u32, top: i32, bottom: i32, border_gc: *const GridCell) {
+    unsafe {
+        let border_gc = cell_ref(border_gc);
+        with_writer(ctx, |w| w.vline(ny, top != 0, bottom != 0, border_gc));
+    }
 }
 
 /// Draw a menu on screen. `border_gc` may be null.

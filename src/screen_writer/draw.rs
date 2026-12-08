@@ -381,11 +381,12 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
         self.set_cursor(c_int(cx), c_int(cy));
     }
 
-    /// Draws a vertical line of `ny` cells from the cursor, joined to
-    /// borders at its ends with `top` and `bottom`. The cursor stays.
-    pub fn vline(&mut self, ny: u32, top: bool, bottom: bool) {
+    /// Draws a vertical line of `ny` cells from the cursor in
+    /// `border_gc` (the default cell for None), joined to borders at its
+    /// ends with `top` and `bottom`. The cursor stays.
+    pub fn vline(&mut self, ny: u32, top: bool, bottom: bool, border_gc: Option<&GridCell>) {
         let (cx, cy) = (self.s.cx, self.s.cy);
-        let mut gc = GRID_DEFAULT_CELL;
+        let mut gc = border_gc.copied().unwrap_or(GRID_DEFAULT_CELL);
         gc.attr |= GridAttr::GRID_ATTR_CHARSET;
 
         self.putc(&gc, if top { b'w' } else { b'x' });

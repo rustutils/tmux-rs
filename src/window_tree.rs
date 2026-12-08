@@ -573,7 +573,7 @@ unsafe fn window_tree_draw_session(
         if left {
             (*data).left = (cx + 2) as i32;
             screen_write_cursormove(ctx, (cx + 2) as i32, cy as i32, 0);
-            screen_write_vline(ctx, sy, 0, 0);
+            screen_write_vline(ctx, sy, 0, 0, null());
             screen_write_cursormove(ctx, cx as i32, (cy + sy / 2) as i32, 0);
             screen_write_puts!(ctx, &raw const GRID_DEFAULT_CELL, "<");
         } else {
@@ -582,7 +582,7 @@ unsafe fn window_tree_draw_session(
         if right {
             (*data).right = (cx + sx - 3) as i32;
             screen_write_cursormove(ctx, (cx + sx - 3) as i32, cy as i32, 0);
-            screen_write_vline(ctx, sy, 0, 0);
+            screen_write_vline(ctx, sy, 0, 0, null());
             screen_write_cursormove(ctx, (cx + sx - 1) as i32, (cy + sy / 2) as i32, 0);
             screen_write_puts!(ctx, &raw const GRID_DEFAULT_CELL, ">");
         } else {
@@ -637,7 +637,7 @@ unsafe fn window_tree_draw_session(
 
             if loop_ != end - 1 {
                 screen_write_cursormove(ctx, (cx + offset + width) as i32, cy as i32, 0);
-                screen_write_vline(ctx, sy, 0, 0);
+                screen_write_vline(ctx, sy, 0, 0, null());
             }
             loop_ += 1;
 
@@ -731,7 +731,7 @@ unsafe fn window_tree_draw_window(
         if left {
             (*data).left = (cx + 2) as i32;
             screen_write_cursormove(ctx, (cx + 2) as i32, cy as i32, 0);
-            screen_write_vline(ctx, sy, 0, 0);
+            screen_write_vline(ctx, sy, 0, 0, null());
             screen_write_cursormove(ctx, cx as i32, (cy + sy / 2) as i32, 0);
             screen_write_puts!(ctx, &raw const GRID_DEFAULT_CELL, "<");
         } else {
@@ -740,7 +740,7 @@ unsafe fn window_tree_draw_window(
         if right {
             (*data).right = (cx + sx - 3) as i32;
             screen_write_cursormove(ctx, (cx + sx - 3) as i32, cy as i32, 0);
-            screen_write_vline(ctx, sy, 0, 0);
+            screen_write_vline(ctx, sy, 0, 0, null());
             screen_write_cursormove(ctx, (cx + sx - 1) as i32, (cy + sy / 2) as i32, 0);
             screen_write_puts!(ctx, &raw const GRID_DEFAULT_CELL, ">");
         } else {
@@ -789,7 +789,7 @@ unsafe fn window_tree_draw_window(
 
             if loop_ != end - 1 {
                 screen_write_cursormove(ctx, (cx + offset + width) as i32, cy as i32, 0);
-                screen_write_vline(ctx, sy, 0, 0);
+                screen_write_vline(ctx, sy, 0, 0, null());
             }
             loop_ += 1;
 
