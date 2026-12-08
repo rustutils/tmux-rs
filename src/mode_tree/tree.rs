@@ -103,6 +103,9 @@ pub enum TreeKey {
     SearchPrompt,
     /// The filter prompt opens.
     FilterPrompt,
+    /// The filter was cleared (3.8's c): the prompt closes and the tree
+    /// is built again.
+    ClearFilter,
     /// The search runs again in the direction set.
     Search,
     /// The preview was turned on or off: the tree is built again.
@@ -743,6 +746,10 @@ impl<T> ModeTree<T> {
                 return TreeKey::Search;
             }
             F => return TreeKey::FilterPrompt,
+            C => {
+                self.filter = None;
+                return TreeKey::ClearFilter;
+            }
             V => {
                 self.preview = !self.preview;
                 return TreeKey::Preview;
@@ -790,6 +797,7 @@ mod keys {
     pub const N: key_code = k(b'n');
     pub const UPPER_N: key_code = k(b'N');
     pub const F: key_code = k(b'f');
+    pub const C: key_code = k(b'c');
     pub const V: key_code = k(b'v');
     pub const UP: key_code = keyc::KEYC_UP as key_code;
     pub const DOWN: key_code = keyc::KEYC_DOWN as key_code;

@@ -471,6 +471,20 @@ const CASES: &[ModeCase] = &[
         &["/", "lOGS", "Enter", "Enter"],
         "=0:0.",
     ),
+    chosen(
+        "tree_filter_cleared",
+        &[
+            "choose-tree",
+            "-s",
+            "-f",
+            "#{==:#{session_name},zed}",
+            "-t",
+            "0:0.0",
+            CHOSEN,
+        ],
+        &["c", "g", "Enter"],
+        "=0:",
+    ),
 ];
 
 /// The cases that differ from 3.8, with the issue that makes them match.
@@ -639,6 +653,7 @@ like_3_8! {
     customize_option_set_like_3_8 => "customize_option_set",
     tree_search_in_lower_case_like_3_8 => "tree_search_in_lower_case",
     tree_search_with_upper_case_like_3_8 => "tree_search_with_upper_case",
+    tree_filter_cleared_like_3_8 => "tree_filter_cleared",
 }
 
 /// Every case on this build and on `TMUX_CHOOSE_BASE_BIN`, for commits

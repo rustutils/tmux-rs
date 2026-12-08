@@ -396,6 +396,16 @@ fn a_search_in_lower_case_ignores_case() {
 }
 
 #[test]
+fn c_clears_the_filter() {
+    let specs = sessions();
+    let mut tree = built(&specs);
+    tree.filter = Some(c"#{m:a*,#{session_name}}".to_owned());
+    assert_eq!(tree.key(ch('c'), false), TreeKey::ClearFilter);
+    assert_eq!(tree.filter, None);
+    assert_eq!(tree.key(ch('c'), false), TreeKey::ClearFilter);
+}
+
+#[test]
 fn search_finds_nothing_but_the_current_item() {
     let specs = sessions();
     let mut tree = built(&specs);

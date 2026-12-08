@@ -1216,6 +1216,12 @@ pub unsafe fn mode_tree_key<D, I: Clone>(mtd: *mut mode_tree_data<D, I>,
                     mtd,
                 );
             }
+            TreeKey::ClearFilter => {
+                mode_tree_clear_prompt(mtd);
+                mode_tree_build(mtd);
+                mode_tree_draw(&mut *mtd);
+                (*pane_ptr_from_id((*mtd).wp)).flags |= window_pane_flags::PANE_REDRAW;
+            }
             TreeKey::Preview => {
                 mode_tree_build(mtd);
                 if (*mtd).tree.preview {
