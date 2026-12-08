@@ -1550,7 +1550,7 @@ pub unsafe fn window_customize_reset_option(
 
         let mut oo = window_customize_item_options(item);
         while !oo.is_null() {
-            let o = options_get_only(window_customize_item_options(item), item.name.as_str());
+            let o = options_get_only(oo, item.name.as_str());
             if !o.is_null() {
                 _ = options_remove_or_default(o, None);
             }
