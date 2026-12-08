@@ -205,7 +205,8 @@ pub(crate) fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
                 for key in keys {
                     outer
                         .cmd()
-                        .args(["send-keys", "-t", "one", key])
+                        // A key may start with - ("-NAME" typed in a prompt).
+                        .args(["send-keys", "-t", "one", "--", key])
                         .run()
                         .assert_success();
                     std::thread::sleep(Duration::from_millis(50));
