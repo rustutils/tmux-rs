@@ -530,11 +530,6 @@ impl<T> ModeTree<T> {
         self.set_current_expanded(true)
     }
 
-    /// Collapses the current line's item, as [`ModeTree::expand_current`].
-    pub fn collapse_current(&mut self) -> bool {
-        self.set_current_expanded(false)
-    }
-
     fn set_current_expanded(&mut self, expanded: bool) -> bool {
         let Some(id) = self.current_item() else {
             return false;

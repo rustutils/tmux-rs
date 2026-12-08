@@ -119,6 +119,7 @@ cfg_pub_mods! {
     mod links;
     mod sort;
     mod timestamp;
+    mod customize_input;
     mod customize_preview;
     mod tree_preview;
     mod pane_list;

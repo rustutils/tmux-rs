@@ -168,6 +168,22 @@ const fn masked(
     }
 }
 
+/// A case that asks `ask` at the end and wants `answer` from 3.8, for
+/// what a key changed (an option, a binding).
+const fn asking(
+    name: &'static str,
+    open: &'static [&'static str],
+    keys: &'static [&'static str],
+    ask: &'static str,
+    answer: &'static str,
+) -> ModeCase {
+    ModeCase {
+        ask,
+        answer,
+        ..case(name, open, keys, OPTIONS_MODE)
+    }
+}
+
 /// A case on a terminal of 40 rows, room for the help (36 rows in tree
 /// mode, nothing is drawn in fewer).
 const fn tall(
@@ -292,6 +308,80 @@ const MONITOR_SET: &[&str] = &[
     "-t",
     "0:0.0",
 ];
+
+/// Customize mode showing only user options (none are set).
+const USER_OPTIONS: &[&str] = &[
+    "customize-mode",
+    "-f",
+    "#{m:@*,#{option_name}}",
+    "-t",
+    "0:0.0",
+];
+
+/// Customize mode with -y showing only renumber-windows, set globally and
+/// in session 0.
+const RENUMBER_SET: &[&str] = &[
+    "set",
+    "-g",
+    "renumber-windows",
+    "on",
+    ";",
+    "set",
+    "-t",
+    "0",
+    "renumber-windows",
+    "on",
+    ";",
+    "customize-mode",
+    "-y",
+    "-f",
+    "#{==:#{option_name},renumber-windows}",
+    "-t",
+    "0:0.0",
+];
+
+/// Customize mode showing user-keys, an array option, with two items.
+const ARRAY_SHOWN: &[&str] = &[
+    "set",
+    "-s",
+    "user-keys[0]",
+    "aa",
+    ";",
+    "set",
+    "-s",
+    "user-keys[1]",
+    "bb",
+    ";",
+    "customize-mode",
+    "-f",
+    "#{==:#{option_name},user-keys}",
+    "-t",
+    "0:0.0",
+];
+
+/// base-index changed and F12 bound in the root table, and customize mode
+/// showing the index options and F12.
+const CHANGED_SHOWN: &[&str] = &[
+    "set",
+    "-g",
+    "base-index",
+    "1",
+    ";",
+    "bind",
+    "-n",
+    "F12",
+    "display",
+    "x",
+    ";",
+    "customize-mode",
+    "-f",
+    "#{||:#{m:*-index,#{option_name}},#{==:#{key},F12}}",
+    "-t",
+    "0:0.0",
+];
+
+/// Customize mode showing only F11 in the key tables.
+const F11_SHOWN: &[&str] = &["customize-mode", "-f", "#{==:#{key},F11}", "-t", "0:0.0"];
 
 /// Variables set, hidden and removed in the global environment, one set
 /// in session 0 too, and customize mode showing only them.
@@ -851,6 +941,206 @@ const CASES: &[ModeCase] = &[
         &["M-+", "C-s", "after-new-window", "Enter", "j"],
         OPTIONS_MODE,
     ),
+    // The keys on variables: set where it is, set globally, unset, and
+    // a new one in each environment.
+    case(
+        "customize_environment_set",
+        ENVIRONMENT_SET,
+        &["M-+", "C-s", "TESTB", "Enter", "s", "C-u", "new", "Enter"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_environment_removed_set",
+        ENVIRONMENT_SET,
+        &["M-+", "C-s", "TESTD", "Enter", "s", "back", "Enter"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_environment_set_globally",
+        ENVIRONMENT_SET,
+        &["M-+", "C-s", "TESTD", "Enter", "S", "glob", "Enter"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_environment_prompt",
+        ENVIRONMENT_SET,
+        &["M-+", "C-s", "TESTD", "Enter", "S"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_environment_unset",
+        ENVIRONMENT_SET,
+        &["M-+", "C-s", "TESTB", "Enter", "u", "y"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_environment_added",
+        ENVIRONMENT_SET,
+        &[
+            "M-+",
+            "C-s",
+            "Global Env",
+            "Enter",
+            "s",
+            "TESTE=five",
+            "Enter",
+        ],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_environment_cleared",
+        ENVIRONMENT_SET,
+        &["M-+", "C-s", "Session Env", "Enter", "s", "-TESTA", "Enter"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_environment_not_added",
+        ENVIRONMENT_SET,
+        &["M-+", "C-s", "Global Env", "Enter", "s", "TESTE", "Enter"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_environment_reset_refused",
+        ENVIRONMENT_SET,
+        &["M-+", "C-s", "TESTB", "Enter", "d"],
+        OPTIONS_MODE,
+    ),
+    // New user options and hooks, and the errors.
+    asking(
+        "customize_user_option_added",
+        USER_OPTIONS,
+        &["s", "new one", "Enter", "M-+"],
+        "#{pane_mode}#{@new}",
+        "options-modeone",
+    ),
+    asking(
+        "customize_user_option_without_value",
+        USER_OPTIONS,
+        &["s", "new", "Enter"],
+        "#{pane_mode}#{@new}",
+        "options-mode",
+    ),
+    asking(
+        "customize_user_option_without_at",
+        USER_OPTIONS,
+        &["s", "BSpace", "new one", "Enter"],
+        "#{pane_mode}#{@new}",
+        "options-mode",
+    ),
+    case(
+        "customize_user_option_prompt",
+        USER_OPTIONS,
+        &["j", "s"],
+        OPTIONS_MODE,
+    ),
+    asking(
+        "customize_user_hook_added",
+        USER_OPTIONS,
+        &[
+            "C-s",
+            "Session Hooks",
+            "Enter",
+            "s",
+            "ev display z",
+            "Enter",
+            "M-+",
+        ],
+        "#{pane_mode}#{@ev}",
+        "options-modedisplay z",
+    ),
+    case(
+        "customize_user_hook_unset",
+        MONITOR_SET,
+        &["M-+", "C-s", "@usr", "Enter", "u", "y"],
+        OPTIONS_MODE,
+    ),
+    // a moves an array item to another key.
+    case(
+        "customize_array_key_moved",
+        ARRAY_SHOWN,
+        &["M-+", "j", "Right", "j", "j", "a", "C-u", "9", "Enter"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_array_key_taken",
+        ARRAY_SHOWN,
+        &["M-+", "j", "Right", "j", "j", "a", "C-u", "0", "Enter"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_array_item_added",
+        ARRAY_SHOWN,
+        &["M-+", "j", "s", "cc", "Enter", "Right"],
+        OPTIONS_MODE,
+    ),
+    // C hides what is at its default, H what is global.
+    case(
+        "customize_defaults_hidden",
+        CHANGED_SHOWN,
+        &["C", "M-+"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_defaults_shown_again",
+        CHANGED_SHOWN,
+        &["C", "C", "M-+"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_defaults_and_globals_hidden",
+        CHANGED_SHOWN,
+        &["C", "H", "M-+"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_defaults_hidden_with_nothing_left",
+        F11_SHOWN,
+        &["C"],
+        OPTIONS_MODE,
+    ),
+    // A new key binding, and the errors.
+    asking(
+        "customize_key_added",
+        F11_SHOWN,
+        &[
+            "C-s",
+            "root",
+            "Enter",
+            "s",
+            "F11 set -g @k yes",
+            "Enter",
+            "M-+",
+        ],
+        "#{pane_mode}#{@k}",
+        "options-mode",
+    ),
+    case(
+        "customize_key_unknown",
+        F11_SHOWN,
+        &["C-s", "root", "Enter", "s", "Fx1 display", "Enter"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_key_without_command",
+        F11_SHOWN,
+        &["C-s", "root", "Enter", "s", "F11 ", "Enter"],
+        OPTIONS_MODE,
+    ),
+    // -y answers the confirm prompts, d resets every tree.
+    asking(
+        "customize_unset_without_asking",
+        RENUMBER_SET,
+        &["M-+", "j", "j", "u"],
+        "#{pane_mode}#{renumber-windows}",
+        "options-mode1",
+    ),
+    asking(
+        "customize_reset_in_every_tree",
+        RENUMBER_SET,
+        &["M-+", "j", "j", "d"],
+        "#{pane_mode}#{renumber-windows}",
+        "options-mode0",
+    ),
     // A monitor and a user hook in the hook categories.
     masked("customize_monitor", MONITOR_SET, &["M-+"], OPTIONS_MODE),
     masked(
@@ -1288,6 +1578,33 @@ like_3_8! {
     customize_filtered_to_nothing_like_3_8 => "customize_filtered_to_nothing",
     customize_hook_like_3_8 => "customize_hook",
     customize_hook_command_like_3_8 => "customize_hook_command",
+    customize_environment_set_like_3_8 => "customize_environment_set",
+    customize_environment_removed_set_like_3_8 => "customize_environment_removed_set",
+    customize_environment_set_globally_like_3_8 => "customize_environment_set_globally",
+    customize_environment_prompt_like_3_8 => "customize_environment_prompt",
+    customize_environment_unset_like_3_8 => "customize_environment_unset",
+    customize_environment_added_like_3_8 => "customize_environment_added",
+    customize_environment_cleared_like_3_8 => "customize_environment_cleared",
+    customize_environment_not_added_like_3_8 => "customize_environment_not_added",
+    customize_environment_reset_refused_like_3_8 => "customize_environment_reset_refused",
+    customize_user_option_added_like_3_8 => "customize_user_option_added",
+    customize_user_option_without_value_like_3_8 => "customize_user_option_without_value",
+    customize_user_option_without_at_like_3_8 => "customize_user_option_without_at",
+    customize_user_option_prompt_like_3_8 => "customize_user_option_prompt",
+    customize_user_hook_added_like_3_8 => "customize_user_hook_added",
+    customize_user_hook_unset_like_3_8 => "customize_user_hook_unset",
+    customize_array_key_moved_like_3_8 => "customize_array_key_moved",
+    customize_array_key_taken_like_3_8 => "customize_array_key_taken",
+    customize_array_item_added_like_3_8 => "customize_array_item_added",
+    customize_defaults_hidden_like_3_8 => "customize_defaults_hidden",
+    customize_defaults_shown_again_like_3_8 => "customize_defaults_shown_again",
+    customize_defaults_and_globals_hidden_like_3_8 => "customize_defaults_and_globals_hidden",
+    customize_defaults_hidden_with_nothing_left_like_3_8 => "customize_defaults_hidden_with_nothing_left",
+    customize_key_added_like_3_8 => "customize_key_added",
+    customize_key_unknown_like_3_8 => "customize_key_unknown",
+    customize_key_without_command_like_3_8 => "customize_key_without_command",
+    customize_unset_without_asking_like_3_8 => "customize_unset_without_asking",
+    customize_reset_in_every_tree_like_3_8 => "customize_reset_in_every_tree",
     customize_monitor_like_3_8 => "customize_monitor",
     customize_monitor_shown_like_3_8 => "customize_monitor_shown",
     customize_user_hook_shown_like_3_8 => "customize_user_hook_shown",

@@ -186,6 +186,20 @@ pub unsafe fn mode_tree_get_current<D, I: Clone>(mtd: *mut mode_tree_data<D, I>)
     }
 }
 
+/// The current line's item and name, None when the tree has no lines
+/// (customize mode with C and a filter that matches nothing, where 3.8
+/// reads past its list of lines).
+///
+/// # Safety
+/// `mtd` must be a valid mode tree.
+pub unsafe fn mode_tree_current_line<D, I: Clone>(mtd: *mut mode_tree_data<D, I>) -> Option<(I, String)> {
+    unsafe {
+        let tree = &(*mtd).tree;
+        let item = tree.item(tree.current_item()?);
+        Some((item.data.clone(), item.name.clone()))
+    }
+}
+
 /// The name of the current line's item.
 ///
 /// # Safety
@@ -205,19 +219,6 @@ pub unsafe fn mode_tree_get_current_name<D, I: Clone>(mtd: *mut mode_tree_data<D
 pub unsafe fn mode_tree_expand_current<D, I: Clone>(mtd: *mut mode_tree_data<D, I>) {
     unsafe {
         if (*mtd).tree.expand_current() {
-            mode_tree_build(mtd);
-        }
-    }
-}
-
-/// Collapses the current line's item and builds the tree again if that
-/// changed it.
-///
-/// # Safety
-/// `mtd` must be a valid mode tree.
-pub unsafe fn mode_tree_collapse_current<D, I: Clone>(mtd: *mut mode_tree_data<D, I>) {
-    unsafe {
-        if (*mtd).tree.collapse_current() {
             mode_tree_build(mtd);
         }
     }

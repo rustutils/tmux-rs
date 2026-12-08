@@ -337,7 +337,6 @@ fn an_empty_tree_has_no_current_line() {
     assert!(!tree.down(true));
     assert!(!tree.set_current(1));
     assert!(!tree.expand_current());
-    assert!(!tree.collapse_current());
     assert_eq!(tree.count_tagged(), 0);
     assert_eq!(tree.tagged_or_current(true), []);
     assert_eq!(tree.search_next(|_, _, _| true), None);
