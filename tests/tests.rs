@@ -1,5 +1,6 @@
 mod buffers;
 mod capture_pane;
+mod choose_modes;
 mod choose_order;
 mod client;
 mod client_commands;
