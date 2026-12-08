@@ -406,16 +406,21 @@ fn dash_n_without_a_delay_like_3_8() {
 
 #[test]
 fn error_of_a_binding_shows_its_hashes_like_3_8() {
-    // An error is a message with its styles ignored, so the # shows.
+    // An error is a message with its styles ignored, so the # shows. It
+    // stays until a key (display-time 0): with the default of 750ms it
+    // could go while a busy machine waited for the screen to settle.
     let out = status_like_3_8(
-        &[&[
-            "bind",
-            "-n",
-            "F5",
-            "select-window",
-            "-t",
-            "#{nosuch}#[fg=red]x",
-        ]],
+        &[
+            &["set", "-g", "display-time", "0"],
+            &[
+                "bind",
+                "-n",
+                "F5",
+                "select-window",
+                "-t",
+                "#{nosuch}#[fg=red]x",
+            ],
+        ],
         &[Keys(&["F5"])],
         "",
     );
