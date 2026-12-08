@@ -425,8 +425,16 @@ pub unsafe fn mode_tree_down(mtd: *mut mode_tree_data, wrap: i32) -> bool {
 }
 
 pub unsafe fn mode_tree_get_current(mtd: *mut mode_tree_data) -> NonNull<c_void> {
-    NonNull::new(unsafe { (*(&mut (*mtd).line_list)[(*mtd).current as usize].item).itemdata })
-        .unwrap()
+    NonNull::new(unsafe { mode_tree_get_current_ptr(mtd) }).unwrap()
+}
+
+/// The data of the current line's item, null for an item without data
+/// (customize mode's categories), as 3.8's `mode_tree_get_current`.
+///
+/// # Safety
+/// `mtd` must be a valid mode tree with a line.
+pub unsafe fn mode_tree_get_current_ptr(mtd: *mut mode_tree_data) -> *mut c_void {
+    unsafe { (*(&(*mtd).line_list)[(*mtd).current as usize].item).itemdata }
 }
 
 pub unsafe fn mode_tree_get_current_name(mtd: *mut mode_tree_data) -> *const u8 {

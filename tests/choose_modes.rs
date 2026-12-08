@@ -364,6 +364,18 @@ const CASES: &[ModeCase] = &[
         &[],
         OPTIONS_MODE,
     ),
+    case(
+        "customize_mode_moved",
+        &[
+            "customize-mode",
+            "-f",
+            "#{m:*-index,#{option_name}}",
+            "-t",
+            "0:0.0",
+        ],
+        &["j", "j", "j", "-"],
+        OPTIONS_MODE,
+    ),
 ];
 
 /// The cases that differ from 3.8, with the issue that makes them match.
@@ -375,6 +387,7 @@ const KNOWN: &[(&str, &str)] = &[
     ("buffers_deleted", "ENG-401"),
     ("buffers_tagged_and_deleted", "ENG-401"),
     ("customize_mode", "ENG-174"),
+    ("customize_mode_moved", "ENG-174"),
     ("tree_all_tagged", "ENG-401"),
     ("tree_all_untagged", "ENG-401"),
     ("tree_collapsed", "ENG-401"),
@@ -522,6 +535,7 @@ like_3_8! {
     buffers_deleted_like_3_8 => "buffers_deleted",
     buffers_tagged_and_deleted_like_3_8 => "buffers_tagged_and_deleted",
     customize_mode_like_3_8 => "customize_mode",
+    customize_mode_moved_like_3_8 => "customize_mode_moved",
 }
 
 /// Every case on this build and on `TMUX_CHOOSE_BASE_BIN`, for commits

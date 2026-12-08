@@ -1465,7 +1465,7 @@ pub unsafe fn window_customize_unset_option(
             return;
         }
         let key = window_customize_item_key(item);
-        if key.is_some() && item.cast() == mode_tree_get_current((*data).data).as_ptr() {
+        if key.is_some() && item.cast() == mode_tree_get_current_ptr((*data).data) {
             mode_tree_up((*data).data, 0);
         }
         _ = options_remove_or_default(o, key.as_ref());
@@ -1660,7 +1660,7 @@ pub unsafe fn window_customize_unset_key(
             return;
         };
 
-        if item == mode_tree_get_current((*data).data).as_ptr().cast() {
+        if item == mode_tree_get_current_ptr((*data).data).cast() {
             mode_tree_collapse_current((*data).data);
             mode_tree_up((*data).data, 0);
         }
@@ -1684,7 +1684,7 @@ pub unsafe fn window_customize_reset_key(
         if dd.as_ref().is_some_and(|dd| dd.cmds.as_ptr() == bd.cmds.as_ptr()) {
             return;
         }
-        if dd.is_none() && item == mode_tree_get_current((*data).data).as_ptr().cast() {
+        if dd.is_none() && item == mode_tree_get_current_ptr((*data).data).cast() {
             mode_tree_collapse_current((*data).data);
             mode_tree_up((*data).data, 0);
         }
@@ -1743,8 +1743,12 @@ pub unsafe fn window_customize_change_current_callback(
             return 0;
         }
 
-        let item: *mut window_customize_itemdata =
-            mode_tree_get_current((*data).data).as_ptr().cast();
+        let item: *mut window_customize_itemdata = mode_tree_get_current_ptr((*data).data).cast();
+        // The prompt opens only on an item, where 3.8 reads it without a
+        // check.
+        if item.is_null() {
+            return 0;
+        }
         match (*data).change {
             window_customize_change::WINDOW_CUSTOMIZE_UNSET => {
                 if (*item).scope == window_customize_scope::WINDOW_CUSTOMIZE_KEY {
@@ -1814,15 +1818,14 @@ pub unsafe fn window_customize_key(
     unsafe {
         let wp: *mut window_pane = pane_ptr_from_id((*wme.as_ptr()).wp);
         let data: *mut window_customize_modedata = (*wme.as_ptr()).data.cast();
-        let mut item: *mut window_customize_itemdata =
-            mode_tree_get_current((*data).data).cast().as_ptr();
+        // A category's line has no item.
+        let mut item: *mut window_customize_itemdata = mode_tree_get_current_ptr((*data).data).cast();
         let prompt: *mut u8;
         let finished: i32 = mode_tree_key((*data).data, c, &raw mut key, m, null_mut(), null_mut());
 
-        let new_item: NonNull<window_customize_itemdata> =
-            mode_tree_get_current((*data).data).cast();
-        if item != new_item.as_ptr() {
-            item = new_item.as_ptr();
+        let new_item: *mut window_customize_itemdata = mode_tree_get_current_ptr((*data).data).cast();
+        if item != new_item {
+            item = new_item;
         }
 
         // Keys that do not fit in a byte (with modifiers or special keys) must
