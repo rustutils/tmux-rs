@@ -376,6 +376,42 @@ const CASES: &[ModeCase] = &[
         &["j", "j", "j", "-"],
         OPTIONS_MODE,
     ),
+    case(
+        "customize_flag_toggled",
+        &[
+            "customize-mode",
+            "-f",
+            "#{==:#{option_name},renumber-windows}",
+            "-t",
+            "0:0.0",
+        ],
+        &["j", "l", "j", "Enter"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_option_reset",
+        &[
+            "customize-mode",
+            "-f",
+            "#{==:#{option_name},renumber-windows}",
+            "-t",
+            "0:0.0",
+        ],
+        &["j", "l", "j", "Enter", "d", "y"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_option_set",
+        &[
+            "customize-mode",
+            "-f",
+            "#{==:#{option_name},status-left-length}",
+            "-t",
+            "0:0.0",
+        ],
+        &["j", "l", "j", "Enter", "C-u", "42", "Enter"],
+        OPTIONS_MODE,
+    ),
 ];
 
 /// The cases that differ from 3.8, with the issue that makes them match.
@@ -388,6 +424,9 @@ const KNOWN: &[(&str, &str)] = &[
     ("buffers_tagged_and_deleted", "ENG-401"),
     ("customize_mode", "ENG-174"),
     ("customize_mode_moved", "ENG-174"),
+    ("customize_flag_toggled", "ENG-174"),
+    ("customize_option_reset", "ENG-174"),
+    ("customize_option_set", "ENG-174"),
     ("tree_all_tagged", "ENG-401"),
     ("tree_all_untagged", "ENG-401"),
     ("tree_collapsed", "ENG-401"),
@@ -536,6 +575,9 @@ like_3_8! {
     buffers_tagged_and_deleted_like_3_8 => "buffers_tagged_and_deleted",
     customize_mode_like_3_8 => "customize_mode",
     customize_mode_moved_like_3_8 => "customize_mode_moved",
+    customize_flag_toggled_like_3_8 => "customize_flag_toggled",
+    customize_option_reset_like_3_8 => "customize_option_reset",
+    customize_option_set_like_3_8 => "customize_option_set",
 }
 
 /// Every case on this build and on `TMUX_CHOOSE_BASE_BIN`, for commits

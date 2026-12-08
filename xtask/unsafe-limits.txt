@@ -108,7 +108,7 @@
 22 src/window_client.rs
 14 src/window_clock.rs
 99 src/window_copy/mod.rs
-75 src/window_customize.rs
+69 src/window_customize.rs
 16 src/window_ops.rs
 28 src/window_panes/mod.rs
 62 src/window_tree.rs
