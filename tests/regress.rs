@@ -2,8 +2,10 @@
 //! script.
 //!
 //! Each script runs with `sh -x` in regress/, as upstream's Makefile runs
-//! it, with `TEST_TMUX` naming the server binary (`server_bin`, so
-//! `TMUX_SERVER_BIN` runs them on 3.8). The scripts name their sockets
+//! it, with `TEST_TMUX` naming this build. A script runs that one binary
+//! as client and server, so when `TMUX_SERVER_BIN` or `TMUX_CLIENT_BIN`
+//! puts 3.8 on a side, the scripts are skipped: they could only repeat
+//! the run of this build or run 3.8 alone. The scripts name their sockets
 //! after their process, and each also gets a `TMUX_TMPDIR` of its own, so
 //! they run side by side and a script that fails cannot leave a server
 //! behind: the guard kills every server in it. The directory is under
@@ -22,7 +24,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use super::harness::server_bin;
+use super::harness::{cargo_bin, client_bin, server_bin};
 
 /// How long a script may run. The slowest take about two minutes. Less
 /// than nextest's limit for these tests (.config/nextest.toml), so the
@@ -94,7 +96,10 @@ fn collect_panics() {
 /// Runs regress/`script`.sh and panics with the end of its trace when it
 /// fails or runs out of time.
 fn run(script: &str) {
-    let bin = server_bin();
+    let bin = cargo_bin();
+    if server_bin() != bin || client_bin() != bin {
+        return;
+    }
     let tmpdir = TmpDir::new(&bin);
     let mut child = Command::new("sh")
         .arg("-x")
