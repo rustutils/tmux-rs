@@ -5,6 +5,17 @@ fn main() {
     lalrpop::process_root().unwrap();
 
     default_term();
+    asan_cfg();
+}
+
+/// `cfg(asan)` in a build with the address sanitizer (`-Zsanitizer=address`),
+/// for the default options the binary gives it.
+fn asan_cfg() {
+    println!("cargo::rustc-check-cfg=cfg(asan)");
+    let sanitizers = std::env::var("CARGO_CFG_SANITIZE").unwrap_or_default();
+    if sanitizers.split(',').any(|s| s == "address") {
+        println!("cargo::rustc-cfg=asan");
+    }
 }
 
 /// Choose the default for the default-terminal option, like the configure

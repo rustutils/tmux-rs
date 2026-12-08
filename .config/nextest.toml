@@ -6,9 +6,10 @@ junit.path = "junit.xml"
 slow-timeout = { period = "30s", terminate-after = 2 }
 
 # The byte and copy mode comparisons run every case on two servers in turn, and the
-# benchmark runs a large file through ten servers.
+# benchmark runs a large file through ten servers. The copy mode net is CPU-bound,
+# and under ASan with twice as many tests as CPUs it took over a minute.
 [[profile.default.overrides]]
-filter = 'test(bytes_match_base_build) | test(cases_match_base_build) | test(bench_large_file)'
+filter = 'test(bytes_match_base_build) | test(cases_match_base_build) | test(bench_large_file) | test(/^copy_mode_net::/)'
 slow-timeout = { period = "60s", terminate-after = 15 }
 
 # The regress scripts run up to two minutes (input-keys) and stop

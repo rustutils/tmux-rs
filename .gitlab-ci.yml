@@ -207,6 +207,7 @@ asan:
   variables:
     ASAN_OPTIONS: detect_leaks=0
     RUSTFLAGS: -Zsanitizer=address
+    NEXTEST_TEST_THREADS: 6
   script:
     - rustup toolchain install nightly --profile minimal
     - *hand-over
