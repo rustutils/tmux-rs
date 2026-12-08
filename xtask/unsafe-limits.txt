@@ -111,6 +111,6 @@
 69 src/window_customize.rs
 16 src/window_ops.rs
 28 src/window_panes/mod.rs
-68 src/window_tree.rs
+70 src/window_tree.rs
 23 src/xmalloc.rs
 51 utf8/src/lib.rs

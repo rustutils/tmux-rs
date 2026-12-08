@@ -500,6 +500,18 @@ const CASES: &[ModeCase] = &[
         &["<", "<", "<", "<", "<", "<", "<"],
         TREE_MODE,
     ),
+    case(
+        "tree_with_a_job_in_the_format",
+        &[
+            "choose-tree",
+            "-t",
+            "0:0.0",
+            "-F",
+            "#{?pane_format,[#(echo #{pane_id})],#{?window_format,[#(echo #{window_id})],}}",
+        ],
+        &["M-+", "j", "k"],
+        TREE_MODE,
+    ),
     case("tree_quit", &["choose-tree", "-t", "0:0.0"], &["q"], ""),
     case(
         "buffers",
@@ -876,6 +888,7 @@ like_3_8! {
     tree_chosen_by_key_like_3_8 => "tree_chosen_by_key",
     tree_with_a_format_like_3_8 => "tree_with_a_format",
     tree_quit_like_3_8 => "tree_quit",
+    tree_with_a_job_in_the_format_like_3_8 => "tree_with_a_job_in_the_format",
     tree_preview_in_default_style_like_3_8 => "tree_preview_in_default_style",
     tree_preview_of_panes_in_default_style_like_3_8 => "tree_preview_of_panes_in_default_style",
     tree_preview_format_set_like_3_8 => "tree_preview_format_set",

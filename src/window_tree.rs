@@ -201,6 +201,35 @@ unsafe fn window_tree_pull_item(
     }
 }
 
+/// Expands the mode's line format for an item in a format tree with
+/// `tag`, so a `#()` job in it belongs to the item's pane (3.8). The
+/// result is freed by the caller.
+///
+/// # Safety
+/// `format` must be a valid string, `s` a live session, `wl` one of its
+/// winlinks or None and `wp` a live pane of it or null.
+unsafe fn window_tree_expand(
+    format: *const u8,
+    tag: i32,
+    s: *mut session,
+    wl: Option<WinlinkId>,
+    wp: *mut window_pane,
+) -> *mut u8 {
+    unsafe {
+        let ft = format_create(null_mut(), null_mut(), tag, format_flags::empty());
+        format_defaults(ft, null_mut(), NonNull::new(s), wl, NonNull::new(wp));
+        let text = format_expand(ft, format);
+        format_free(ft);
+        text
+    }
+}
+
+/// The format tag of window `w`'s active pane, the tag of a window's or
+/// session's line (`FORMAT_NONE` without one).
+fn window_tree_active_tag(w: &window) -> i32 {
+    w.state.active.map_or(FORMAT_NONE, |id| (FORMAT_PANE | id.0) as i32)
+}
+
 unsafe fn window_tree_build_pane(
     s: *mut session,
     wl: Winlink,
@@ -221,8 +250,8 @@ unsafe fn window_tree_build_pane(
             pane: (*wp).id as i32,
         };
 
-        let text: *mut u8 =
-            format_single_bytes(null_mut(), (*data.as_ptr()).format, null_mut(), s, Some(wl.id), wp);
+        let tag = (FORMAT_PANE | (*wp).id) as i32;
+        let text = window_tree_expand((*data.as_ptr()).format, tag, s, Some(wl.id), wp);
         let name = format_nul!("{idx}");
 
         let mti = mode_tree_add(
@@ -290,10 +319,9 @@ unsafe fn window_tree_build_window(
                 pane: -1,
             };
 
-            text = format_single_bytes(
-                null_mut(),
+            text = window_tree_expand(
                 (*data.as_ptr()).format,
-                null_mut(),
+                window_tree_active_tag(&*winlink_window(wl)),
                 s,
                 Some(wl.id),
                 null_mut(),
@@ -360,14 +388,8 @@ unsafe fn window_tree_build_session(
             pane: -1,
         };
 
-        let text = format_single_bytes(
-            null_mut(),
-            (*data).format,
-            null_mut(),
-            s,
-            None,
-            null_mut(),
-        );
+        let tag = (*s).curw_id().map_or(FORMAT_NONE, |wl| window_tree_active_tag(&*winlink_window(winlink_of(Some(wl)))));
+        let text = window_tree_expand((*data).format, tag, s, None, null_mut());
 
         let expanded = (*data).type_ != window_tree_type::WINDOW_TREE_SESSION;
         let mti = mode_tree_add(
