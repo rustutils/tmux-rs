@@ -139,9 +139,8 @@ const TREE_FORMAT: &str = "[#{?pane_format,P:#{session_name}.#{window_index}.#{p
 /// Sessions and windows whose order by index, name and creation all
 /// differ. The first session ("0", window main) gets a window "b"; then
 /// "zed" (windows "y" and "a") and "alpha" (window "m"). Every window
-/// has two panes with titles in reverse order of their index, because
-/// 3.8 shows the pane of a window with one pane and this build does not
-/// (ENG-401). The first pane's output (which sets its window's
+/// has two panes with titles in reverse order of their index, so the
+/// pane orders differ from the window orders. The first pane's output (which sets its window's
 /// activity) is let through before the other windows are made.
 const TREE: &[&[&str]] = &[
     &["run-shell", "sleep 0.3"],

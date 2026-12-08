@@ -433,14 +433,6 @@ pub unsafe fn window_panes(w: *const window) -> impl Iterator<Item = *mut window
     unsafe { (*w).state.panes.ids().to_vec().into_iter().map(|id| window_pane_ptr(Some(id))) }
 }
 
-/// Get the next pane in the window's pane list, or null if this is the last.
-pub unsafe fn window_pane_next_in_list(wp: *mut window_pane) -> *mut window_pane {
-    unsafe {
-        let w = window_pane_window(wp);
-        window_pane_ptr((*w).state.panes.next(PaneId((*wp).id)))
-    }
-}
-
 /// Create a new window.
 ///
 /// Allocates the window in `WINDOW_REGISTRY`. The `Box` in the registry

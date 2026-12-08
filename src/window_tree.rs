@@ -260,9 +260,9 @@ unsafe fn window_tree_filter_pane(
 }
 
 /// Adds a window of session `s` under `parent`, with its panes in the
-/// order of `sort_crit` (`sort_get_panes_window`). A window with one pane
-/// shows no pane lines (3.5a, ENG-401). Returns 0 when the filter leaves
-/// no pane, and the window is taken out again.
+/// order of `sort_crit` (`sort_get_panes_window`), also the pane of a
+/// window with one (3.8). Returns 0 when the filter leaves no pane, and
+/// the window is taken out again.
 ///
 /// # Safety
 /// `s` must be a live session, `wl` one of its winlinks, `modedata` the
@@ -317,17 +317,6 @@ unsafe fn window_tree_build_window(
             free_(text);
             free_(name);
             mode_tree_align(&mut *(*data.as_ptr()).data, mti, 1);
-
-            let wp = window_pane_ptr((*winlink_window(wl)).state.panes.first());
-            if wp.is_null() {
-                break 'empty;
-            }
-            if window_pane_next_in_list(wp).is_null() {
-                if !window_tree_filter_pane(s, wl, wp, cstr_to_str_(filter)) {
-                    break 'empty;
-                }
-                return 1;
-            }
 
             let mut found = false;
             for wp in sort_get_panes_window(winlink_window(wl), sort_crit) {
