@@ -486,6 +486,9 @@ fn keys_that_need_the_mode_come_back() {
     let specs = sessions();
     let mut tree = built(&specs);
     assert_eq!(tree.key(ch('q'), false), TreeKey::Close);
+    for close in [0x1b, b'[' as key_code | KEYC_CTRL, b'g' as key_code | KEYC_CTRL] {
+        assert_eq!(tree.key(close, false), TreeKey::Close);
+    }
     assert_eq!(tree.key(ch('/'), false), TreeKey::SearchPrompt);
     assert_eq!(tree.key(ch('f'), false), TreeKey::FilterPrompt);
     assert_eq!(tree.key(ch('J'), false), TreeKey::Swap(1));

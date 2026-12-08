@@ -708,7 +708,7 @@ impl<T> ModeTree<T> {
         let line = self.lines[self.current as usize];
         let current = line.item;
         match key {
-            Q | ESC | CTRL_G => return TreeKey::Close,
+            Q | ESC | CTRL_LBRACKET | CTRL_G => return TreeKey::Close,
             UP | K | KEYC_WHEELUP_PANE | CTRL_P => self.up(true),
             DOWN | J | KEYC_WHEELDOWN_PANE | CTRL_N => {
                 self.down(true);
@@ -841,6 +841,8 @@ mod keys {
     pub const Q: key_code = k(b'q');
     pub const ESC: key_code = k(b'\x1b');
     pub const CTRL_G: key_code = k(b'g') | KEYC_CTRL;
+    /// C-[, which a terminal with extended keys sends apart from Escape.
+    pub const CTRL_LBRACKET: key_code = k(b'[') | KEYC_CTRL;
     pub const K: key_code = k(b'k');
     pub const CTRL_P: key_code = k(b'p') | KEYC_CTRL;
     pub const J: key_code = k(b'j');
