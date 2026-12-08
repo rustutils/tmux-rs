@@ -314,18 +314,38 @@ fn mode_style() {
 // Capture-pane tests
 // ===========================================================================
 
+/// Captures `target` until its text contains `needle` and returns it.
+/// Panics with the last capture after five seconds.
+fn wait_capture(tmux: &TmuxTestHarness, target: &str, needle: &str) -> String {
+    let start = std::time::Instant::now();
+    loop {
+        let text = tmux.capture_pane_target(target);
+        if text.contains(needle) {
+            return text;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "{needle:?} never showed in {target}:\n{text}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 #[test]
 fn capture_pane_with_escapes() {
     let mut tmux = TmuxTestHarness::new();
-    tmux.new_session().run().assert_success();
+    // The pane prints the coloured text itself. Typed into a shell, it
+    // waited for the shell to start, which on a busy machine took longer
+    // than the test waited.
+    tmux.new_session()
+        .args(["printf '\\033[31mRED\\033[0m'; exec cat"])
+        .run()
+        .assert_success();
     tmux.wait_ready(Duration::from_secs(5));
 
     // Attach a PTY client so there is an attached client for rendering
     let mut pty = PtyClient::attach(&tmux, 80, 24);
-
-    // Send a command that produces colored output
-    tmux.send_keys(&["printf '\\033[31mRED\\033[0m'", "Enter"]);
-    std::thread::sleep(Duration::from_millis(500));
+    wait_capture(&tmux, ":.", "RED");
 
     // Drain PTY output so the client stays in sync
     let _ = pty.read_raw();
@@ -348,21 +368,17 @@ fn capture_pane_target() {
     tmux.new_session().run().assert_success();
     tmux.wait_ready(Duration::from_secs(5));
 
-    // Create a second pane via split-window
+    // Create a second pane (index 1) that prints the text itself
     tmux.cmd()
-        .args(["split-window", "-d"])
+        .args(["split-window", "-d", "echo PANE_ONE_TEXT; exec cat"])
         .run()
         .assert_success();
 
-    // Send some text to pane 1 (the second pane, index starts at 0)
-    tmux.send_keys(&["-t", ":.1", "echo PANE_ONE_TEXT", "Enter"]);
-    std::thread::sleep(Duration::from_millis(500));
-
-    // Capture pane 1 specifically
-    let output = tmux.capture_pane_target(":.1");
+    // capture-pane -t must capture pane 1, where the text is
+    wait_capture(&tmux, ":.1", "PANE_ONE_TEXT");
     assert!(
-        output.contains("PANE_ONE_TEXT"),
-        "capture-pane -t should capture the targeted pane, got: {output}"
+        !tmux.capture_pane_target(":.0").contains("PANE_ONE_TEXT"),
+        "capture-pane -t :.0 should not show pane 1's text"
     );
 }
 
