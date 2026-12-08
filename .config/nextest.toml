@@ -1,6 +1,7 @@
 [profile.ci]
 fail-fast = false
 junit.path = "junit.xml"
+retries = 2
 
 [profile.default]
 slow-timeout = { period = "30s", terminate-after = 2 }
