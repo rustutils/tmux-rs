@@ -26,8 +26,8 @@
 //!   they depend on `compat::vis` (the tmux-rs internal escaper) and
 //!   aren't part of the Unicode core.
 //! - **C-string helpers**: `utf8_fromcstr`, `utf8_tocstr`, `utf8_cstrwidth`,
-//!   `utf8_padcstr`, `utf8_rpadcstr`, `utf8_strlen`, `utf8_strwidth`,
-//!   `utf8_to_string`: manipulate `*mut Utf8Data` arrays and C byte
+//!   `utf8_padcstr`, `utf8_rpadcstr`, `utf8_strlen`, `utf8_strwidth`:
+//!   manipulate `*mut Utf8Data` arrays and C byte
 //!   strings. They are still useful inside tmux-rs while the rest of the codebase
 //!   migrates to safer idioms.
 
@@ -211,23 +211,6 @@ pub unsafe fn utf8_fromcstr(mut src: *const u8) -> *mut Utf8Data {
     }
 }
 
-/// Copy a sentinel-terminated `Utf8Data` array into an owned Rust
-/// `String`. Halts at the first zero-size entry (sentinel). Bytes
-/// from `initialized_slice()` must already be valid UTF-8. Callers
-/// that pass un-validated byte data will panic.
-pub fn utf8_to_string(src: &[Utf8Data]) -> String {
-    let mut dst: Vec<u8> = Vec::new();
-
-    for src in src {
-        if src.size == 0 {
-            break;
-        }
-        dst.extend(src.initialized_slice());
-    }
-
-    String::from_utf8(dst).unwrap()
-}
-
 /// Compute the display width (in terminal columns) of a byte slice,
 /// treating complete UTF-8 sequences as their intrinsic width and
 /// counting every other printable ASCII byte as 1. Malformed sequences
@@ -290,47 +273,5 @@ pub fn fuzz_utf8_decode(data: &[u8]) {
                 }
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // ---------------------------------------------------------------
-    // utf8_to_string: sentinel-terminated Utf8Data arrays → String
-    // ---------------------------------------------------------------
-
-    #[test]
-    fn to_string_empty() {
-        let data: Vec<Utf8Data> = vec![];
-        assert_eq!(utf8_to_string(&data), "");
-    }
-
-    #[test]
-    fn to_string_ascii() {
-        let h = Utf8Data::new(*b"H", 1, 1, 1);
-        let i = Utf8Data::new(*b"i", 1, 1, 1);
-        assert_eq!(utf8_to_string(&[h, i]), "Hi");
-    }
-
-    #[test]
-    fn to_string_sentinel_stops() {
-        let a = Utf8Data::new(*b"A", 1, 1, 1);
-        let sentinel = Utf8Data {
-            data: [0; tmux_utf8::UTF8_SIZE],
-            have: 0,
-            size: 0,
-            width: 0,
-        };
-        let b = Utf8Data::new(*b"B", 1, 1, 1);
-        assert_eq!(utf8_to_string(&[a, sentinel, b]), "A");
-    }
-
-    #[test]
-    fn to_string_multibyte() {
-        // U+00E9 = 0xC3 0xA9 -> "e" with acute
-        let ud = Utf8Data::new([0xC3, 0xA9], 2, 2, 1);
-        assert_eq!(utf8_to_string(&[ud]), "\u{00E9}");
     }
 }

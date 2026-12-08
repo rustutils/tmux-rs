@@ -86,6 +86,7 @@ pub use tmux_types::{GRID_ATTR_ALL_UNDERSCORE, GridAttr, GridCell, GridFlag};
 /// specifically a reader input.
 pub const WHITESPACE: &std::ffi::CStr = c"\t ";
 
+use std::ffi::CStr;
 use std::mem::zeroed;
 use std::ptr::null_mut;
 
@@ -1202,6 +1203,94 @@ impl Grid {
             sy += 1;
             dy += 1;
         }
+    }
+
+    /// The word at `x`, `y` (`format_grid_word`): back to the separator
+    /// before it, also over wrapped lines, then forward to the next one.
+    /// A separator is a character of `separators`, a tab or a space. The
+    /// padding of a wide character or tab is stepped over.
+    pub fn word_at(&self, mut x: u32, mut y: u32, separators: &CStr) -> String {
+        let is_separator = |gc: &GridCell| {
+            gc.data.in_cstr(separators)
+                || gc.flags.intersects(GridFlag::TAB)
+                || (gc.data.size == 1 && gc.data.data[0] == b' ')
+        };
+        let mut word: Vec<u8> = Vec::new();
+        let mut found = false;
+
+        loop {
+            let gc = self.get_cell(x, y);
+            if !gc.flags.intersects(GridFlag::PADDING) && is_separator(&gc) {
+                found = true;
+                break;
+            }
+
+            if x == 0 {
+                if y == 0 {
+                    break;
+                }
+                let wrapped = self
+                    .peek_line(y - 1)
+                    .is_some_and(|gl| gl.flags.intersects(GridLineFlag::WRAPPED));
+                if !wrapped {
+                    break;
+                }
+                y -= 1;
+                x = self.line_length(y);
+                if x == 0 {
+                    break;
+                }
+            }
+            x -= 1;
+        }
+        loop {
+            if found {
+                let end = self.line_length(y);
+                if end == 0 || x == end - 1 {
+                    if y == self.hsize + self.sy - 1 {
+                        break;
+                    }
+                    let wrapped = self
+                        .peek_line(y)
+                        .is_some_and(|gl| gl.flags.intersects(GridLineFlag::WRAPPED));
+                    if !wrapped {
+                        break;
+                    }
+                    y += 1;
+                    x = 0;
+                } else {
+                    x += 1;
+                }
+            }
+            found = true;
+
+            let gc = self.get_cell(x, y);
+            if gc.flags.intersects(GridFlag::PADDING) {
+                continue;
+            }
+            if is_separator(&gc) {
+                break;
+            }
+            word.extend_from_slice(gc.data.initialized_slice());
+        }
+        String::from_utf8_lossy(&word).into_owned()
+    }
+
+    /// The text of line `y` (`format_grid_line`). A tab cell gives a tab.
+    pub fn line_text(&self, y: u32) -> String {
+        let mut text: Vec<u8> = Vec::new();
+        for x in 0..self.line_length(y) {
+            let gc = self.get_cell(x, y);
+            if gc.flags.intersects(GridFlag::PADDING) {
+                continue;
+            }
+            if gc.flags.intersects(GridFlag::TAB) {
+                text.push(b'\t');
+            } else {
+                text.extend_from_slice(gc.data.initialized_slice());
+            }
+        }
+        String::from_utf8_lossy(&text).into_owned()
     }
 
     /// Brings this grid up to date in place with `src`, of which it is
@@ -2426,6 +2515,46 @@ mod tests {
             gd.set_cell(0, gd.hsize + gd.sy - 1, &make_cell(*next, 8, 8));
             *next += 1;
         }
+    }
+
+    /// Writes `text` at the start of line `y`.
+    fn write(gd: &mut Grid, y: u32, text: &[u8]) {
+        for (x, &ch) in text.iter().enumerate() {
+            gd.set_cell(x as u32, y, &make_cell(ch, 8, 8));
+        }
+    }
+
+    #[test]
+    fn word_at_stops_at_separators_and_follows_wrapped_lines() {
+        let mut gd = Grid::new(6, 3, 0);
+        write(&mut gd, 0, b"ab,cde");
+        write(&mut gd, 1, b"fg hi");
+        gd.linedata[0].flags |= GridLineFlag::WRAPPED;
+        // "cde" goes on as "fg" on the wrapped line below.
+        assert_eq!(gd.word_at(4, 0, c","), "cdefg");
+        assert_eq!(gd.word_at(0, 1, c","), "cdefg");
+        assert_eq!(gd.word_at(1, 0, c","), "ab");
+        // Without "," as a separator the word starts at the line.
+        assert_eq!(gd.word_at(1, 0, c""), "ab,cdefg");
+        assert_eq!(gd.word_at(4, 1, c","), "hi");
+        // On a separator the word after it is taken, as in 3.8.
+        assert_eq!(gd.word_at(2, 1, c","), "hi");
+    }
+
+    #[test]
+    fn line_text_gives_a_tab_for_a_tab_cell() {
+        let mut gd = Grid::new(10, 1, 0);
+        write(&mut gd, 0, b"a");
+        let mut tab = make_cell(b' ', 8, 8);
+        tab.set_tab(4);
+        gd.set_cell(1, 0, &tab);
+        for x in 2..5 {
+            let mut padding = make_cell(b' ', 8, 8);
+            padding.flags |= GridFlag::PADDING;
+            gd.set_cell(x, 0, &padding);
+        }
+        gd.set_cell(5, 0, &make_cell(b'b', 8, 8));
+        assert_eq!(gd.line_text(0), "a\tb");
     }
 
     #[test]

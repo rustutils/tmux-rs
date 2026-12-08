@@ -16,7 +16,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 
 use super::search::SavedSearch;
 use crate::{GridCell, GridFlags, Utf8Data, modekey, screen};
@@ -552,6 +552,22 @@ impl CopyMode {
     pub(crate) fn screen_cursor(&self, option: LineNumbers) -> (u32, u32) {
         let width = self.line_number_width(option);
         (Self::cursor_offset(width, self.cx, self.screen.grid.sx), self.cy)
+    }
+
+    /// The word at column `x` of row `y` of the screen
+    /// (`window_copy_get_word`), split with `separators`. It is read
+    /// from the backing screen, not from what the mode draws, which has
+    /// the position text and no tabs (3.8).
+    pub(crate) fn word_at(&self, x: u32, y: u32, separators: &CStr) -> String {
+        let gd = &self.backing.grid;
+        gd.word_at(x, gd.hsize + y - self.oy, separators)
+    }
+
+    /// The text of row `y` of the screen (`window_copy_get_line`), from
+    /// the backing screen.
+    pub(crate) fn line_at(&self, y: u32) -> String {
+        let gd = &self.backing.grid;
+        gd.line_text(gd.hsize + y - self.oy)
     }
 
     /// The mode's own format values (`window_copy_formats`, without the

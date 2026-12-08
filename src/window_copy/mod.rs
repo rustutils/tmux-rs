@@ -466,11 +466,7 @@ pub unsafe fn window_copy_get_word(wp: *mut window_pane, x: u32, y: u32) -> Stri
     unsafe {
         let wme: *mut window_mode_entry = (*wp).modes.first().copied().unwrap_or(null_mut());
         let data: *mut window_copy_mode_data = (*wme).data.cast();
-        // From the pane's contents, not from what the mode draws: the
-        // mode's screen has the position text and no tabs (3.8).
-        let gd: *mut Grid = &raw mut *(*data).mode.backing.grid;
-
-        format_grid_word(gd, x, (*gd).hsize + y - (*data).mode.oy)
+        (*data).mode.word_at(x, y, format_word_separators())
     }
 }
 
@@ -478,9 +474,7 @@ pub unsafe fn window_copy_get_line(wp: *mut window_pane, y: u32) -> String {
     unsafe {
         let wme: *mut window_mode_entry = (*wp).modes.first().copied().unwrap_or(null_mut());
         let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let gd: *mut Grid = &raw mut *(*data).mode.backing.grid;
-
-        format_grid_line(gd, (*gd).hsize + y - (*data).mode.oy)
+        (*data).mode.line_at(y)
     }
 }
 
