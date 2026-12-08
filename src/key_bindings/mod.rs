@@ -228,6 +228,9 @@ macro_rules! DEFAULT_PANE_MENU {
             " '#{?#{m/r:(copy|view)-mode,#{pane_mode}},Go To Top,}' '<' {send -X history-top}",
             " '#{?#{m/r:(copy|view)-mode,#{pane_mode}},Go To Bottom,}' '>' {send -X history-bottom}",
             " ''",
+            " '#{?#{==:#{pane_mode},copy-mode},#{?copy_line_numbers,Hide Line Numbers,Show Line Numbers},}' 'L' {send -X line-numbers-toggle}",
+            " '#{?#{==:#{pane_mode},copy-mode},#{?refresh_active,Refresh Off,Refresh On},}' 'r' {send -X refresh-toggle}",
+            " ''",
             " '#{?mouse_word,Search For #[underscore]#{=/9/...:mouse_word},}' 'C-r' {if -F '#{?#{m/r:(copy|view)-mode,#{pane_mode}},0,1}' 'copy-mode -t='; send -Xt= search-backward -- \"#{q:mouse_word}\"}",
             " '#{?mouse_word,Type #[underscore]#{=/9/...:mouse_word},}' 'C-y' {copy-mode -q; send-keys -l -- \"#{q:mouse_word}\"}",
             " '#{?mouse_word,Copy #[underscore]#{=/9/...:mouse_word},}' 'c' {copy-mode -q; set-buffer -- \"#{q:mouse_word}\"}",
@@ -253,7 +256,7 @@ macro_rules! DEFAULT_PANE_MENU {
 
 pub unsafe fn key_bindings_init() {
     #[rustfmt::skip]
-    static DEFAULTS: [&str; 267] = [
+    static DEFAULTS: [&str; 274] = [
         // Prefix keys.
         "bind -N 'Send the prefix key' C-b { send-prefix }",
         "bind -N 'Rotate through the panes' C-o { rotate-window }",
@@ -390,6 +393,8 @@ pub unsafe fn key_bindings_init() {
         "bind -Tcopy-mode C-b { send -X cursor-left }",
         "bind -Tcopy-mode C-g { send -X clear-selection }",
         "bind -Tcopy-mode C-k { send -X copy-pipe-end-of-line-and-cancel }",
+        "bind -Tcopy-mode C-l { send -X recentre-top-bottom }",
+        "bind -Tcopy-mode M-l { send -X cursor-centre-horizontal }",
         "bind -Tcopy-mode C-n { send -X cursor-down }",
         "bind -Tcopy-mode C-p { send -X cursor-up }",
         "bind -Tcopy-mode C-r { command-prompt -P -T search -ip'(search up)' -I'#{pane_search_string}' { send -X search-backward-incremental -- '%%' } }",
@@ -397,10 +402,12 @@ pub unsafe fn key_bindings_init() {
         "bind -Tcopy-mode C-v { send -X page-down }",
         "bind -Tcopy-mode C-w { send -X copy-pipe-and-cancel }",
         "bind -Tcopy-mode Escape { send -X cancel }",
+        "bind -Tcopy-mode C-[ { send -X cancel }",
         "bind -Tcopy-mode Space { send -X page-down }",
         "bind -Tcopy-mode , { send -X jump-reverse }",
         "bind -Tcopy-mode \\; { send -X jump-again }",
         "bind -Tcopy-mode F { command-prompt -P -1p'(jump backward)' { send -X jump-backward -- '%%' } }",
+        "bind -Tcopy-mode L { send -X line-numbers-toggle }",
         "bind -Tcopy-mode N { send -X search-reverse }",
         "bind -Tcopy-mode P { send -X toggle-position }",
         "bind -Tcopy-mode R { send -X rectangle-toggle }",
@@ -445,6 +452,8 @@ pub unsafe fn key_bindings_init() {
         "bind -Tcopy-mode C-M-f { send -X next-matching-bracket }",
         "bind -Tcopy-mode M-m { send -X back-to-indentation }",
         "bind -Tcopy-mode M-r { send -X middle-line }",
+        "bind -Tcopy-mode M-C-Up { send -X previous-prompt }",
+        "bind -Tcopy-mode M-C-Down { send -X next-prompt }",
         "bind -Tcopy-mode M-v { send -X page-up }",
         "bind -Tcopy-mode M-w { send -X copy-pipe-and-cancel }",
         "bind -Tcopy-mode M-x { send -X jump-to-mark }",
@@ -469,6 +478,7 @@ pub unsafe fn key_bindings_init() {
         "bind -Tcopy-mode-vi C-v { send -X rectangle-toggle }",
         "bind -Tcopy-mode-vi C-y { send -X scroll-up }",
         "bind -Tcopy-mode-vi Escape { send -X clear-selection }",
+        "bind -Tcopy-mode-vi C-[ { send -X clear-selection }",
         "bind -Tcopy-mode-vi Space { send -X begin-selection }",
         "bind -Tcopy-mode-vi '$' { send -X end-of-line }",
         "bind -Tcopy-mode-vi , { send -X jump-reverse }",
