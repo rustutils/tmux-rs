@@ -14,7 +14,9 @@
 //! The sessions, windows and panes are named and their panes print a
 //! fixed text. Panes run explicit commands, never a shell. The terminal
 //! is 80 by 24: in a pane of 12 rows or fewer 3.8's customize mode draws
-//! nothing (ENG-459).
+//! nothing (ENG-459, this build draws there, which
+//! `customize_mode_draws_in_a_small_pane` checks). The help cases have 40
+//! rows, as the help needs up to 36.
 //!
 //! The ignored `cases_match_base_build` runs every case on this build and
 //! on `TMUX_CHOOSE_BASE_BIN`, for commits that only move choose mode
@@ -22,8 +24,9 @@
 //!
 //! A case in KNOWN differs from 3.8 for the reason of its issue, and
 //! must differ (unless `TMUX_SERVER_BIN` makes both sides 3.8): remove
-//! it from the list in the commit that makes it match. choose-client is not here, its lines show terminal names
-//! that differ between runs (run D of the series).
+//! it from the list in the commit that makes it match. choose-client is
+//! not here, its lines show terminal names that differ between runs (run
+//! D of the series).
 
 use crate::harness;
 use crate::overlays::{Case, Keys, PLAIN, Pause, Resize, Run, outcome};
