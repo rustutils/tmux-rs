@@ -1282,7 +1282,7 @@ struct window_pane {
     control_fg: i32,
 
     /// The pane's prompt (command-prompt -P), drawn over its last line.
-    prompt: Option<Box<prompt_draw::OwnedPrompt>>,
+    prompt: Option<Box<pane_prompt::PanePrompt>>,
     /// The column of the pane prompt's cursor, set when it is drawn.
     prompt_cx: u32,
 }
@@ -1988,10 +1988,6 @@ struct client_window {
     sy: u32,
 }
 type client_windows = BTreeMap<u32, client_window>;
-
-type prompt_input_cb =
-    Option<unsafe fn(*mut client, NonNull<c_void>, *const u8, prompt::KeyResult) -> i32>;
-type prompt_free_cb = Option<unsafe fn(NonNull<c_void>)>;
 
 bitflags::bitflags! {
     /// Client state flags. The whole word is exchanged with the peer in

@@ -525,3 +525,13 @@ fn backspace_exit() {
     let mut p = emacs("");
     assert!(press(&mut p, &mut env, &[BSPACE]).fires.is_empty());
 }
+
+#[test]
+fn only_y_alone_is_yes() {
+    assert!(answered_yes(Some(b"y")));
+    assert!(answered_yes(Some(b"Y")));
+    assert!(!answered_yes(Some(b"yes")));
+    assert!(!answered_yes(Some(b"n")));
+    assert!(!answered_yes(Some(b"")));
+    assert!(!answered_yes(None));
+}

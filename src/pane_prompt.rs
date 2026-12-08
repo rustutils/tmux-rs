@@ -23,10 +23,19 @@
 //! pane-prompt-closed, except when the pane is destroyed.
 
 use crate::events::{events_fire, payload_for_pane};
-use crate::prompt::KeyResult;
-use crate::prompt_draw::{OwnedPrompt, prompt_call, prompt_draw, prompt_env, prompt_layout, prompt_setup};
+use crate::prompt::{CallbackResult, KeyResult};
+use crate::prompt_draw::{OwnedPrompt, answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup};
 use crate::prompt_history::{PromptType, prompt_history_add};
 use crate::*;
+
+/// The callback of a pane's prompt: gets the ID of the client that
+/// answered (none after the key), the answer (`None` when the prompt was
+/// cancelled) and the kind of key, and says whether the prompt stays.
+/// What it keeps is dropped with the prompt.
+pub type PanePromptCallback = dyn FnMut(Option<ClientId>, Option<&[u8]>, KeyResult) -> CallbackResult;
+
+/// A prompt held by a pane.
+pub type PanePrompt = OwnedPrompt<PanePromptCallback>;
 
 /// Fires pane-prompt-opened or pane-prompt-closed for `wp`.
 ///
@@ -41,23 +50,20 @@ unsafe fn window_fire_pane_prompt(name: &str, wp: *mut window_pane, ty: PromptTy
 }
 
 /// Opens a prompt on `wp` for client `c` (null for none), replacing any
-/// prompt it has. The callback gets `data` and returns 0 to close, the
-/// free function is called when the prompt goes.
+/// prompt it has, which calls `callback` for each answer.
 ///
 /// # Safety
 /// `wp` must be a valid pane in a valid window, `c` null or a valid
 /// client, `fs` null or a find state, `msg` and `input` null or NUL
-/// terminated, and the callbacks must accept `data`.
+/// terminated.
 #[expect(clippy::too_many_arguments, reason = "3.8's window_pane_set_prompt")]
-pub unsafe fn window_pane_set_prompt<T>(
+pub unsafe fn window_pane_set_prompt(
     wp: *mut window_pane,
     c: *mut client,
     fs: *mut cmd_find_state,
     msg: *const u8,
     input: *const u8,
-    inputcb: unsafe fn(*mut client, NonNull<T>, *const u8, KeyResult) -> i32,
-    freecb: unsafe fn(NonNull<T>),
-    data: *mut T,
+    callback: Box<PanePromptCallback>,
     flags: prompt_flags,
     ty: PromptType,
 ) {
@@ -66,7 +72,8 @@ pub unsafe fn window_pane_set_prompt<T>(
         window_pane_clear_prompt(wp);
 
         let setup = prompt_setup(s, fs, msg, input, ty, flags);
-        (*wp).prompt = Some(Box::new(OwnedPrompt::new(setup, c, fs, inputcb, freecb, data)));
+        let client = if c.is_null() { None } else { Some((*c).id) };
+        (*wp).prompt = Some(Box::new(OwnedPrompt::new(setup, client, fs, callback)));
         (*wp).flags |= window_pane_flags::PANE_REDRAW;
 
         let pane = PaneId((*wp).id);
@@ -89,7 +96,7 @@ pub unsafe fn window_pane_clear_prompt(wp: *mut window_pane) {
     unsafe { window_pane_remove_prompt(wp, true) }
 }
 
-/// Removes the prompt of `wp` and calls its free function, firing
+/// Removes the prompt of `wp`, dropping its callback, and fires
 /// pane-prompt-closed if `fire` (not when the pane is being destroyed).
 ///
 /// # Safety
@@ -101,7 +108,7 @@ pub unsafe fn window_pane_remove_prompt(wp: *mut window_pane, fire: bool) {
         };
         (*wp).flags |= window_pane_flags::PANE_REDRAW;
         let ty = pp.ty;
-        pp.release();
+        drop(pp);
         if fire && pane_from_id(PaneId((*wp).id)).is_some() {
             window_fire_pane_prompt("pane-prompt-closed", wp, ty);
         }
@@ -139,23 +146,33 @@ pub unsafe fn window_pane_update_prompt(wp: *mut window_pane, msg: *const u8, in
 /// returns the key's result. The callback may update, replace or close
 /// the prompt, or destroy the pane.
 ///
+/// The callback is taken out while it runs and put back if the prompt is
+/// still the same one, otherwise it is dropped (3.8 frees the data with
+/// the prompt).
+///
 /// # Safety
-/// The callback must be safe to call with the prompt's data.
+/// The pane registry must be usable.
 unsafe fn window_pane_prompt_fire(pane: PaneId, fire: prompt::Fire, result: KeyResult) -> KeyResult {
     unsafe {
         let Some(wp) = pane_from_id(pane) else {
             return result;
         };
-        let Some((cb, c, data)) = (*wp).prompt.as_ref().map(|pp| pp.callback()) else {
+        let Some(pp) = (*wp).prompt.as_mut() else {
             return result;
         };
-        let said = prompt_call(cb, c, data, &fire);
+        let (serial, client) = (pp.serial(), pp.client);
+        // Out only while it runs, and nothing in it fires this prompt.
+        let Some(mut callback) = pp.take_callback() else {
+            return result;
+        };
+        let said = callback(client, answer_text(&fire), fire.kind);
 
         let Some(wp) = pane_from_id(pane) else {
             return result;
         };
         match (*wp).prompt.as_mut() {
-            Some(pp) if pp.data() == data => {
+            Some(pp) if pp.serial() == serial => {
+                pp.restore_callback(callback);
                 let result = pp.prompt.fired(&fire, said, result);
                 (*wp).flags |= window_pane_flags::PANE_REDRAW;
                 result
@@ -199,7 +216,7 @@ pub unsafe fn window_pane_prompt_key(
             return KeyResult::NotHandled;
         };
         pp.client = Some((*c).id);
-        let data = pp.data();
+        let serial = pp.serial();
 
         let out = if KEYC_IS_MOUSE(key) {
             let mut x = 0;
@@ -240,7 +257,7 @@ pub unsafe fn window_pane_prompt_key(
         let Some(wp) = pane_from_id(pane) else {
             return result;
         };
-        let same = (*wp).prompt.as_ref().is_some_and(|pp| pp.data() == data);
+        let same = (*wp).prompt.as_ref().is_some_and(|pp| pp.serial() == serial);
         if same && let Some(pp) = (*wp).prompt.as_mut() {
             pp.client = None;
         }

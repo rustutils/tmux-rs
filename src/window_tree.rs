@@ -11,6 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use crate::prompt::{CallbackResult, answered_yes};
 use crate::sort::{SortCriteria, SortOrder};
 use crate::sort_get::{
     sort_get_panes_window, sort_get_sessions, sort_get_winlinks_session, sort_would_window_tree_swap,
@@ -1195,18 +1196,27 @@ unsafe fn window_tree_kill_tagged_done(item: *mut cmdq_item, modedata: *mut c_vo
     }
 }
 
-unsafe fn window_tree_command_callback(
+/// The answer to the command prompt (:): runs the command for each tagged
+/// item, then queues the end of the command.
+///
+/// # Safety
+/// `data` must be the mode's live data, `c` null or a live client.
+unsafe fn window_tree_command_answer(
     c: *mut client,
     data: NonNull<window_tree_modedata>,
-    s: *const u8,
-    _kind: crate::prompt::KeyResult,
-) -> i32 {
+    text: Option<&[u8]>,
+) -> CallbackResult {
     unsafe {
-        if s.is_null() || *s == b'\0' || (*data.as_ptr()).dead != 0 {
-            return 0;
+        let Some(text) = text.filter(|t| !t.is_empty()) else {
+            return CallbackResult::Close;
+        };
+        if (*data.as_ptr()).dead != 0 {
+            return CallbackResult::Close;
         }
 
-        (*data.as_ptr()).entered = s;
+        // The answer has no NUL (answer_text), so it is a C string.
+        let entered = CString::new(text).unwrap_or_default();
+        (*data.as_ptr()).entered = entered.as_ptr().cast();
         mode_tree_each_tagged(
             (*data.as_ptr()).data,
             window_tree_command_each,
@@ -1223,13 +1233,7 @@ unsafe fn window_tree_command_callback(
             cmdq_get_callback!(window_tree_command_done, data.cast()),
         );
 
-        0
-    }
-}
-
-unsafe fn window_tree_command_free(modedata: NonNull<window_tree_modedata>) {
-    unsafe {
-        window_tree_destroy(modedata);
+        CallbackResult::Close
     }
 }
 
@@ -1268,19 +1272,18 @@ unsafe fn window_tree_kill_each(
     }
 }
 
-unsafe fn window_tree_kill_current_callback(
+/// The answer to the kill prompt (x): y queues the kill.
+///
+/// # Safety
+/// `data` must be the mode's live data, `c` null or a live client.
+unsafe fn window_tree_kill_current_answer(
     c: *mut client,
     data: NonNull<window_tree_modedata>,
-    s: *const u8,
-    _: crate::prompt::KeyResult,
-) -> i32 {
+    text: Option<&[u8]>,
+) -> CallbackResult {
     unsafe {
-
-        if s.is_null() || *s == b'\0' || (*data.as_ptr()).dead != 0 {
-            return 0;
-        }
-        if !(*s).eq_ignore_ascii_case(&b'y') || *s.add(1) != b'\0' {
-            return 0;
+        if (*data.as_ptr()).dead != 0 || !answered_yes(text) {
+            return CallbackResult::Close;
         }
 
         // The kill is queued, see window_tree_kill_current_done.
@@ -1290,23 +1293,22 @@ unsafe fn window_tree_kill_current_callback(
             cmdq_get_callback!(window_tree_kill_current_done, data.as_ptr().cast()),
         );
 
-        0
+        CallbackResult::Close
     }
 }
 
-unsafe fn window_tree_kill_tagged_callback(
+/// The answer to the kill prompt (X): y queues the kill.
+///
+/// # Safety
+/// `data` must be the mode's live data, `c` null or a live client.
+unsafe fn window_tree_kill_tagged_answer(
     c: *mut client,
     data: NonNull<window_tree_modedata>,
-    s: *const u8,
-    _: crate::prompt::KeyResult,
-) -> i32 {
+    text: Option<&[u8]>,
+) -> CallbackResult {
     unsafe {
-
-        if s.is_null() || *s == b'\0' || (*data.as_ptr()).dead != 0 {
-            return 0;
-        }
-        if !(*s).eq_ignore_ascii_case(&b'y') || *s.add(1) != b'\0' {
-            return 0;
+        if (*data.as_ptr()).dead != 0 || !answered_yes(text) {
+            return CallbackResult::Close;
         }
 
         // The kill is queued, see window_tree_kill_current_done.
@@ -1316,7 +1318,7 @@ unsafe fn window_tree_kill_tagged_callback(
             cmdq_get_callback!(window_tree_kill_tagged_done, data.as_ptr().cast()),
         );
 
-        0
+        CallbackResult::Close
     }
 }
 
@@ -1479,7 +1481,6 @@ unsafe fn window_tree_key(
                     if prompt.is_null() {
                         break;
                     }
-                    (*data).references += 1;
                     mode_tree_set_prompt(
                         (*data).data,
                         c,
@@ -1487,9 +1488,7 @@ unsafe fn window_tree_key(
                         c!(""),
                         PromptType::Command,
                         prompt_flags::PROMPT_SINGLE | prompt_flags::PROMPT_NOFORMAT | (*data).prompt_flags,
-                        window_tree_kill_current_callback,
-                        window_tree_command_free,
-                        data,
+                        Box::new(|_, data, c, text| window_tree_kill_current_answer(c, data, text)),
                     );
                     free_(prompt);
                 }
@@ -1499,7 +1498,6 @@ unsafe fn window_tree_key(
                         break;
                     }
                     prompt = format_nul!("Kill {} tagged? ", tagged);
-                    (*data).references += 1;
                     mode_tree_set_prompt(
                         (*data).data,
                         c,
@@ -1507,9 +1505,7 @@ unsafe fn window_tree_key(
                         c!(""),
                         PromptType::Command,
                         prompt_flags::PROMPT_SINGLE | prompt_flags::PROMPT_NOFORMAT | (*data).prompt_flags,
-                        window_tree_kill_tagged_callback,
-                        window_tree_command_free,
-                        data,
+                        Box::new(|_, data, c, text| window_tree_kill_tagged_answer(c, data, text)),
                     );
                     free_(prompt);
                 }
@@ -1520,7 +1516,6 @@ unsafe fn window_tree_key(
                     } else {
                         format_nul!("(current) ")
                     };
-                    (*data).references += 1;
                     mode_tree_set_prompt(
                         (*data).data,
                         c,
@@ -1528,9 +1523,7 @@ unsafe fn window_tree_key(
                         c!(""),
                         PromptType::Command,
                         prompt_flags::PROMPT_NOFORMAT,
-                        window_tree_command_callback,
-                        window_tree_command_free,
-                        data,
+                        Box::new(|_, data, c, text| window_tree_command_answer(c, data, text)),
                     );
                     free_(prompt);
                 }

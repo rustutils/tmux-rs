@@ -1809,7 +1809,7 @@ unsafe fn cmd_start_prompt(place: Place, target: *mut cmd_find_state, prompt: Pr
         };
         let message = CString::new(prompt.message).unwrap_or_default();
         let input = CString::new(prompt.input).unwrap_or_default();
-        let wait = Box::new(PromptWait {
+        let mut wait = Box::new(PromptWait {
             place,
             pane: prompt.pane,
             then,
@@ -1821,9 +1821,15 @@ unsafe fn cmd_start_prompt(place: Place, target: *mut cmd_find_state, prompt: Pr
                 target,
                 message.as_ptr().cast(),
                 input.as_ptr().cast(),
-                cmd_prompt_input,
-                cmd_prompt_free,
-                Box::into_raw(wait),
+                // The prompt keeps the wait and drops it when it goes.
+                // A waiting item is not continued then, as in 3.8 (a
+                // prompt cleared without an answer leaves it waiting).
+                Box::new(move |client, text, kind| {
+                    // The client is looked up for the answer, and the
+                    // wait is this closure's own.
+                    let c = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+                    cmd_prompt_answer(c, &raw mut *wait, text.map(<[u8]>::to_vec), kind)
+                }),
                 prompt.flags,
                 prompt.ty,
             ),
@@ -1836,21 +1842,6 @@ unsafe fn cmd_start_prompt(place: Place, target: *mut cmd_find_state, prompt: Pr
                 prompt.flags,
                 prompt.ty,
             ),
-        }
-    }
-}
-
-/// The callback of a pane prompt: [`cmd_prompt_answer`] for the C
-/// string `s`. Returns 0 to close the prompt.
-///
-/// # Safety
-/// `c` must be null or a valid client, `s` null or a C string.
-unsafe fn cmd_prompt_input(c: *mut client, wait: NonNull<PromptWait>, s: *const u8, kind: KeyResult) -> i32 {
-    unsafe {
-        let text = (!s.is_null()).then(|| CStr::from_ptr(s.cast()).to_bytes().to_vec());
-        match cmd_prompt_answer(c, wait.as_ptr(), text, kind) {
-            CallbackResult::Close => 0,
-            CallbackResult::Continue => 1,
         }
     }
 }
@@ -1910,15 +1901,6 @@ pub unsafe fn cmd_prompt_answer(
             }
         }
     }
-}
-
-/// Frees a prompt's [`PromptWait`]. A waiting item is not continued, as
-/// in 3.8 (a prompt cleared without an answer leaves it waiting).
-///
-/// # Safety
-/// `wait` must be the `PromptWait` given to the prompt.
-unsafe fn cmd_prompt_free(wait: NonNull<PromptWait>) {
-    unsafe { drop(Box::from_raw(wait.as_ptr())) }
 }
 
 /// send-keys' effect: sends `keys` `repeat` times, as C's

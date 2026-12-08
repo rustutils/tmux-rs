@@ -14,6 +14,7 @@
 use crate::cmd_::options_access::OptionTree;
 use crate::hook_monitor::option_tree_ptr;
 use crate::customize_input::{self, BindingLook, EnvironInput, binding_is_changed};
+use crate::prompt::{CallbackResult, answered_yes};
 use crate::customize_preview::{self, EnvironFacts, KeyFacts, OptionFacts, OptionKind, Para};
 use crate::environ::{Environ, EnvironEntry, EnvironFlags};
 use crate::sort::SortCriteria;
@@ -123,20 +124,12 @@ pub struct window_customize_itemdata {
     array_key: Option<ArrayKey>,
 }
 
-/// What a prompt of the customize mode holds: the mode's data, on which
-/// it holds a reference, and the line it changes.
-pub struct window_customize_prompt {
-    data: *mut window_customize_modedata,
-    item: window_customize_itemdata,
-}
-
 /// The customize mode's tree. A category's line has no item.
 type CustomizeTree = mode_tree_data<window_customize_modedata, Option<window_customize_itemdata>>;
 
 pub struct window_customize_modedata {
     wp: Option<PaneId>,
     dead: i32,
-    references: i32,
 
     data: *mut CustomizeTree,
     format: *mut u8,
@@ -1411,7 +1404,6 @@ pub unsafe fn window_customize_init(
         let data: *mut window_customize_modedata = xcalloc1() as *mut window_customize_modedata;
         (*wme.as_ptr()).data = data.cast();
         (*data).wp = pane_id_from_ptr(wp);
-        (*data).references = 1;
 
         memcpy__(&raw mut (*data).fs, fs);
 
@@ -1453,11 +1445,6 @@ pub unsafe fn window_customize_init(
 
 pub unsafe fn window_customize_destroy(data: *mut window_customize_modedata) {
     unsafe {
-        (*data).references -= 1;
-        if (*data).references != 0 {
-            return;
-        }
-
         free_((*data).format);
 
         free_(data);
@@ -1486,48 +1473,34 @@ pub unsafe fn window_customize_resize(wme: NonNull<window_mode_entry>, sx: u32, 
     }
 }
 
-pub unsafe fn window_customize_free_callback(modedata: NonNull<window_customize_modedata>) {
-    unsafe {
-        window_customize_destroy(modedata.as_ptr());
-    }
-}
-
-/// Frees a prompt's box and gives back its reference on the mode.
+/// The answer to the s, w, S or W prompt on an option: sets the option,
+/// or the array item, to it and builds the tree again. A user hook set
+/// here adds its event.
 ///
 /// # Safety
-/// `prompt` must come from `Box::into_raw` and hold a reference on its
-/// mode's data.
-pub unsafe fn window_customize_free_item_callback(prompt: NonNull<window_customize_prompt>) {
-    unsafe {
-        let prompt = Box::from_raw(prompt.as_ptr());
-        window_customize_destroy(prompt.data);
-    }
-}
-
-pub unsafe fn window_customize_set_option_callback(
+/// `data` must be the mode's live data, `c` null or a live client.
+unsafe fn window_customize_set_option_answer(
     c: *mut client,
-    prompt: NonNull<window_customize_prompt>,
-    s: *const u8,
-    _kind: crate::prompt::KeyResult,
-) -> i32 {
+    data: *mut window_customize_modedata,
+    item: &window_customize_itemdata,
+    text: Option<&[u8]>,
+) -> CallbackResult {
     unsafe {
-        let data = (*prompt.as_ptr()).data;
-        let item = &(*prompt.as_ptr()).item;
 
         let oo: *mut options = window_customize_item_options(item);
         let name = item.name.as_str();
 
         let mut key = window_customize_item_key(item);
 
-        if s.is_null() || *s == b'\0' || (*data).dead != 0 {
-            return 0;
-        }
+        let Some(s) = text.filter(|t| !t.is_empty() && (*data).dead == 0) else {
+            return CallbackResult::Close;
+        };
         if !window_customize_check_item(data, item, null_mut()) || oo.is_null() {
-            return 0;
+            return CallbackResult::Close;
         }
         let o = options_get(&mut *oo, name);
         if o.is_null() {
-            return 0;
+            return CallbackResult::Close;
         }
         let oe = options_table_entry(o);
 
@@ -1537,16 +1510,16 @@ pub unsafe fn window_customize_set_option_callback(
                 let free = (0..u32::MAX).find(|&i| !options_array_has(o, &ArrayKey::Number(i)));
                 ArrayKey::Number(free.unwrap_or(u32::MAX))
             });
-            let value = CStr::from_ptr(s.cast()).to_bytes();
+            let value = s;
             if let Err(err) = options_array_set(o, key, Some(value), false) {
                 window_customize_error(c, &err.to_string());
-                return 0;
+                return CallbackResult::Close;
             }
         } else if let Err(err) =
-            options_from_string(oo, oe, name, Some(CStr::from_ptr(s.cast()).to_bytes()), false)
+            options_from_string(oo, oe, name, Some(s), false)
         {
             window_customize_error(c, &err.to_string());
-            return 0;
+            return CallbackResult::Close;
         }
         if item.option_type == window_customize_option_type::WINDOW_CUSTOMIZE_HOOKS && name.starts_with('@') {
             hooks_add_event(name);
@@ -1557,7 +1530,7 @@ pub unsafe fn window_customize_set_option_callback(
         mode_tree_draw(&mut *(*data).data);
         (*pane_ptr_from_id((*data).wp)).flags |= window_pane_flags::PANE_REDRAW;
 
-        0
+        CallbackResult::Close
     }
 }
 
@@ -1687,12 +1660,7 @@ pub unsafe fn window_customize_set_option(
 
             let value = xstrdup_bytes(&options_to_string(o, key.as_ref(), false));
 
-            let new_item = Box::new(window_customize_prompt {
-                data,
-                item: window_customize_itemdata::option(scope, item.option_type, tree, name, key),
-            });
-
-            (*data).references += 1;
+            let new_item = window_customize_itemdata::option(scope, item.option_type, tree, name, key);
             mode_tree_set_prompt(
                 (*data).data,
                 c,
@@ -1700,9 +1668,7 @@ pub unsafe fn window_customize_set_option(
                 value,
                 PromptType::Command,
                 prompt_flags::PROMPT_NOFORMAT,
-                window_customize_set_option_callback,
-                window_customize_free_item_callback,
-                Box::into_raw(new_item),
+                Box::new(move |_, data, c, text| window_customize_set_option_answer(c, data.as_ptr(), &new_item, text)),
             );
 
             free_(prompt);
@@ -1755,23 +1721,26 @@ pub unsafe fn window_customize_reset_option(
     }
 }
 
-pub unsafe fn window_customize_set_command_callback(
+/// The answer to the prompt for a key binding's command: binds the key
+/// to the commands parsed from it.
+///
+/// # Safety
+/// `data` must be the mode's live data, `c` null or a live client.
+unsafe fn window_customize_set_command_answer(
     c: *mut client,
-    prompt: NonNull<window_customize_prompt>,
-    s: *const u8,
-    _kind: crate::prompt::KeyResult,
-) -> i32 {
+    data: *mut window_customize_modedata,
+    item: &window_customize_itemdata,
+    text: Option<&[u8]>,
+) -> CallbackResult {
     unsafe {
-        let data = (*prompt.as_ptr()).data;
-        let item = &(*prompt.as_ptr()).item;
-        if s.is_null() || *s == b'\0' || (*data).dead != 0 {
-            return 0;
-        }
+        let Some(s) = text.filter(|t| !t.is_empty() && (*data).dead == 0) else {
+            return CallbackResult::Close;
+        };
         let Some((kt, bd)) = window_customize_get_key(item) else {
-            return 0;
+            return CallbackResult::Close;
         };
 
-        let cmdlist = match cmd_parse_from_string(CStr::from_ptr(s.cast()).to_bytes(), None) {
+        let cmdlist = match cmd_parse_from_string(s, None) {
             Ok(cmdlist) => cmdlist,
             Err(pr_error) => {
                 let msg = pr_error.to_string_lossy().into_owned();
@@ -1781,7 +1750,7 @@ pub unsafe fn window_customize_set_command_callback(
                 }
                 let msg = String::from_utf8(chars).unwrap_or_default();
                 status_message_set!(c, -1, 1, false, false, "{}", msg);
-                return 0;
+                return CallbackResult::Close;
             }
         };
         // SAFETY: the parser returns a new list with one reference, which
@@ -1793,34 +1762,36 @@ pub unsafe fn window_customize_set_command_callback(
         mode_tree_draw(&mut *(*data).data);
         (*pane_ptr_from_id((*data).wp)).flags |= window_pane_flags::PANE_REDRAW;
 
-        0
+        CallbackResult::Close
     }
 }
 
-pub unsafe fn window_customize_set_note_callback(
+/// The answer to the prompt for a key binding's note: sets the note.
+///
+/// # Safety
+/// `data` must be the mode's live data.
+unsafe fn window_customize_set_note_answer(
     _c: *mut client,
-    prompt: NonNull<window_customize_prompt>,
-    s: *const u8,
-    _kind: crate::prompt::KeyResult,
-) -> i32 {
+    data: *mut window_customize_modedata,
+    item: &window_customize_itemdata,
+    text: Option<&[u8]>,
+) -> CallbackResult {
     unsafe {
-        let data = (*prompt.as_ptr()).data;
-        let item = &(*prompt.as_ptr()).item;
-        if s.is_null() || *s == b'\0' || (*data).dead != 0 {
-            return 0;
-        }
+        let Some(s) = text.filter(|t| !t.is_empty() && (*data).dead == 0) else {
+            return CallbackResult::Close;
+        };
         let Some((kt, bd)) = window_customize_get_key(item) else {
-            return 0;
+            return CallbackResult::Close;
         };
 
-        let note = CStr::from_ptr(s.cast()).to_bytes();
+        let note = s;
         key_bindings_add(&kt, bd.key, Some(note), false, None);
 
         mode_tree_build((*data).data);
         mode_tree_draw(&mut *(*data).data);
         (*pane_ptr_from_id((*data).wp)).flags |= window_pane_flags::PANE_REDRAW;
 
-        0
+        CallbackResult::Close
     }
 }
 
@@ -1844,12 +1815,7 @@ pub unsafe fn window_customize_set_key(
             prompt = format_nul!("({}) ", key_string_lookup_key(key, 0));
             value = cmd_list_print(&*bd.cmds.as_ptr(), 0);
 
-            let new_item = Box::new(window_customize_prompt {
-                data,
-                item: window_customize_itemdata::key(&item.table, key),
-            });
-
-            (*data).references += 1;
+            let new_item = window_customize_itemdata::key(&item.table, key);
             mode_tree_set_prompt(
                 (*data).data,
                 c,
@@ -1857,21 +1823,14 @@ pub unsafe fn window_customize_set_key(
                 value,
                 PromptType::Command,
                 prompt_flags::PROMPT_NOFORMAT,
-                window_customize_set_command_callback,
-                window_customize_free_item_callback,
-                Box::into_raw(new_item),
+                Box::new(move |_, data, c, text| window_customize_set_command_answer(c, data.as_ptr(), &new_item, text)),
             );
             free_(prompt);
             free_(value);
         } else if s == "Note" {
             prompt = format_nul!("({}) ", key_string_lookup_key(key, 0));
 
-            let new_item = Box::new(window_customize_prompt {
-                data,
-                item: window_customize_itemdata::key(&item.table, key),
-            });
-
-            (*data).references += 1;
+            let new_item = window_customize_itemdata::key(&item.table, key);
             let note_cstr = CString::new(bd.note.clone().unwrap_or_default()).unwrap_or_default();
             mode_tree_set_prompt(
                 (*data).data,
@@ -1880,9 +1839,7 @@ pub unsafe fn window_customize_set_key(
                 note_cstr.as_ptr().cast(),
                 PromptType::Command,
                 prompt_flags::PROMPT_NOFORMAT,
-                window_customize_set_note_callback,
-                window_customize_free_item_callback,
-                Box::into_raw(new_item),
+                Box::new(move |_, data, c, text| window_customize_set_note_answer(c, data.as_ptr(), &new_item, text)),
             );
             free_(prompt);
         }
@@ -1937,8 +1894,12 @@ unsafe fn window_customize_changed(data: *mut window_customize_modedata) {
     }
 }
 
-/// Opens a prompt of the mode for `item`, holding a reference on the
-/// mode until the prompt is freed.
+/// How a prompt of the mode answers for the line it was opened on: the
+/// client, the mode's data, the line's item and the answer.
+type CustomizeAnswer =
+    unsafe fn(*mut client, *mut window_customize_modedata, &window_customize_itemdata, Option<&[u8]>) -> CallbackResult;
+
+/// Opens a prompt of the mode that answers with `answer` for `item`.
 ///
 /// # Safety
 /// `data` must be the mode's data, `c` null or a live client.
@@ -1947,14 +1908,12 @@ unsafe fn window_customize_prompt_for(
     data: *mut window_customize_modedata,
     prompt: &str,
     input: &[u8],
-    callback: unsafe fn(*mut client, NonNull<window_customize_prompt>, *const u8, crate::prompt::KeyResult) -> i32,
+    answer: CustomizeAnswer,
     item: window_customize_itemdata,
 ) {
     unsafe {
         let prompt = CString::new(prompt).unwrap_or_default();
         let input = CString::new(input).unwrap_or_default();
-        let new_item = Box::new(window_customize_prompt { data, item });
-        (*data).references += 1;
         mode_tree_set_prompt(
             (*data).data,
             c,
@@ -1962,39 +1921,36 @@ unsafe fn window_customize_prompt_for(
             input.as_ptr().cast(),
             PromptType::Command,
             prompt_flags::PROMPT_NOFORMAT,
-            callback,
-            window_customize_free_item_callback,
-            Box::into_raw(new_item),
+            // The prompt is called only while the mode is live.
+            Box::new(move |_, data, c, text| answer(c, data.as_ptr(), &item, text)),
         );
     }
 }
 
 /// Sets an environment variable to the answer, keeping the flags it has
 /// now, or those it had when the prompt opened if it has gone.
-pub unsafe fn window_customize_set_environment_callback(
+unsafe fn window_customize_set_environment_answer(
     _c: *mut client,
-    prompt: NonNull<window_customize_prompt>,
-    s: *const u8,
-    _kind: crate::prompt::KeyResult,
-) -> i32 {
+    data: *mut window_customize_modedata,
+    item: &window_customize_itemdata,
+    text: Option<&[u8]>,
+) -> CallbackResult {
     unsafe {
-        let data = (*prompt.as_ptr()).data;
-        let item = &(*prompt.as_ptr()).item;
         // An empty answer sets an empty value (3.8).
-        if s.is_null() || (*data).dead != 0 {
-            return 0;
-        }
+        let Some(s) = text.filter(|_| (*data).dead == 0) else {
+            return CallbackResult::Close;
+        };
         if !window_customize_check_item(data, item, null_mut()) {
-            return 0;
+            return CallbackResult::Close;
         }
-        let value = CStr::from_ptr(s.cast()).to_bytes().to_vec();
+        let value = s.to_vec();
         window_customize_change_environ(item, |env| {
             let hidden = env.find(&item.environ_name).map_or(item.environ_hidden, EnvironEntry::is_hidden);
             let flags = if hidden { EnvironFlags::HIDDEN } else { EnvironFlags::empty() };
             env.set(&item.environ_name, value, flags);
         });
         window_customize_changed(data);
-        0
+        CallbackResult::Close
     }
 }
 
@@ -2041,7 +1997,7 @@ unsafe fn window_customize_set_environment(
             data,
             &format!("({}{space}{text_str}) ", item.name),
             envent.value().unwrap_or_default(),
-            window_customize_set_environment_callback,
+            window_customize_set_environment_answer,
             window_customize_itemdata::environment(scope, session, &item.environ_name, envent.is_hidden()),
         );
     }
@@ -2068,37 +2024,35 @@ unsafe fn window_customize_unset_environment(data: *mut window_customize_modedat
 }
 
 /// Sets a new user option or hook from "@name value".
-pub unsafe fn window_customize_add_option_callback(
+unsafe fn window_customize_add_option_answer(
     c: *mut client,
-    prompt: NonNull<window_customize_prompt>,
-    s: *const u8,
-    _kind: crate::prompt::KeyResult,
-) -> i32 {
+    data: *mut window_customize_modedata,
+    item: &window_customize_itemdata,
+    text: Option<&[u8]>,
+) -> CallbackResult {
     unsafe {
-        let data = (*prompt.as_ptr()).data;
-        let item = &(*prompt.as_ptr()).item;
-        if s.is_null() || *s == b'\0' || (*data).dead != 0 {
-            return 0;
-        }
+        let Some(s) = text.filter(|t| !t.is_empty() && (*data).dead == 0) else {
+            return CallbackResult::Close;
+        };
         if !window_customize_check_item(data, item, null_mut()) {
-            return 0;
+            return CallbackResult::Close;
         }
         let hooks = item.option_type == window_customize_option_type::WINDOW_CUSTOMIZE_HOOKS;
-        let Some((name, value)) = customize_input::first_word_and_rest(CStr::from_ptr(s.cast()).to_bytes()) else {
+        let Some((name, value)) = customize_input::first_word_and_rest(s) else {
             window_customize_error(c, "User option must be @name value");
-            return 0;
+            return CallbackResult::Close;
         };
         let name = match std::str::from_utf8(name).ok().map(options_match) {
             Some(Ok((name, None))) if name.starts_with('@') => name,
             _ => {
                 let what = if hooks { "hook" } else { "option" };
                 window_customize_error(c, &format!("User {what} name must start with @"));
-                return 0;
+                return CallbackResult::Close;
             }
         };
         let oo = window_customize_item_options(item);
         if oo.is_null() {
-            return 0;
+            return CallbackResult::Close;
         }
         // User options, user hooks and monitors are all strings.
         options_set_string_bytes(oo, &name, value, false);
@@ -2107,7 +2061,7 @@ pub unsafe fn window_customize_add_option_callback(
         }
         options_push_changes(&name);
         window_customize_changed(data);
-        0
+        CallbackResult::Close
     }
 }
 
@@ -2134,32 +2088,30 @@ unsafe fn window_customize_add_option(
             data,
             &format!("New user {what}: "),
             b"@",
-            window_customize_add_option_callback,
+            window_customize_add_option_answer,
             window_customize_itemdata::option(scope, option_type, tree, "", None),
         );
     }
 }
 
 /// Sets or clears a variable from "NAME=value" or "-NAME".
-pub unsafe fn window_customize_add_environment_callback(
+unsafe fn window_customize_add_environment_answer(
     c: *mut client,
-    prompt: NonNull<window_customize_prompt>,
-    s: *const u8,
-    _kind: crate::prompt::KeyResult,
-) -> i32 {
+    data: *mut window_customize_modedata,
+    item: &window_customize_itemdata,
+    text: Option<&[u8]>,
+) -> CallbackResult {
     unsafe {
-        let data = (*prompt.as_ptr()).data;
-        let item = &(*prompt.as_ptr()).item;
-        if s.is_null() || *s == b'\0' || (*data).dead != 0 {
-            return 0;
-        }
+        let Some(s) = text.filter(|t| !t.is_empty() && (*data).dead == 0) else {
+            return CallbackResult::Close;
+        };
         if !window_customize_check_item(data, item, null_mut()) {
-            return 0;
+            return CallbackResult::Close;
         }
-        match customize_input::parse_environ(CStr::from_ptr(s.cast()).to_bytes()) {
+        match customize_input::parse_environ(s) {
             Err(err) => {
                 window_customize_error(c, &err.to_string());
-                return 0;
+                return CallbackResult::Close;
             }
             Ok(EnvironInput::Clear(name)) => window_customize_change_environ(item, |env| env.clear(name)),
             Ok(EnvironInput::Set { name, value }) => {
@@ -2167,7 +2119,7 @@ pub unsafe fn window_customize_add_environment_callback(
             }
         }
         window_customize_changed(data);
-        0
+        CallbackResult::Close
     }
 }
 
@@ -2188,41 +2140,39 @@ unsafe fn window_customize_add_environment(
             data,
             "New environment: ",
             b"",
-            window_customize_add_environment_callback,
+            window_customize_add_environment_answer,
             window_customize_itemdata::environment(scope, session, b"", false),
         );
     }
 }
 
 /// Binds a key from "key command".
-pub unsafe fn window_customize_add_key_callback(
+unsafe fn window_customize_add_key_answer(
     c: *mut client,
-    prompt: NonNull<window_customize_prompt>,
-    s: *const u8,
-    _kind: crate::prompt::KeyResult,
-) -> i32 {
+    data: *mut window_customize_modedata,
+    item: &window_customize_itemdata,
+    text: Option<&[u8]>,
+) -> CallbackResult {
     unsafe {
-        let data = (*prompt.as_ptr()).data;
-        let item = &(*prompt.as_ptr()).item;
-        if s.is_null() || *s == b'\0' || (*data).dead != 0 {
-            return 0;
-        }
-        let Some((keystr, command)) = customize_input::first_word_and_rest(CStr::from_ptr(s.cast()).to_bytes())
+        let Some(s) = text.filter(|t| !t.is_empty() && (*data).dead == 0) else {
+            return CallbackResult::Close;
+        };
+        let Some((keystr, command)) = customize_input::first_word_and_rest(s)
         else {
             window_customize_error(c, "Key binding must be key command");
-            return 0;
+            return CallbackResult::Close;
         };
         let keystr_c = CString::new(keystr).unwrap_or_default();
         let key = key_string_lookup_string(keystr_c.as_ptr().cast());
         if key == KEYC_NONE || key == KEYC_UNKNOWN {
             window_customize_error(c, &format!("Unknown key: {}", String::from_utf8_lossy(keystr)));
-            return 0;
+            return CallbackResult::Close;
         }
         let cmdlist = match cmd_parse_from_string(command, None) {
             Ok(cmdlist) => cmdlist,
             Err(error) => {
                 window_customize_error(c, &error.to_string_lossy());
-                return 0;
+                return CallbackResult::Close;
             }
         };
         // SAFETY: the parser returns a new list with one reference, which
@@ -2230,7 +2180,7 @@ pub unsafe fn window_customize_add_key_callback(
         let cmds = CmdList::from_raw(NonNull::new(cmdlist).expect("parsed commands"));
         key_bindings_add(&item.table, key, None, false, Some(cmds));
         window_customize_changed(data);
-        0
+        CallbackResult::Close
     }
 }
 
@@ -2245,7 +2195,7 @@ unsafe fn window_customize_add_key(c: *mut client, data: *mut window_customize_m
             data,
             &format!("New key in {}: ", String::from_utf8_lossy(table)),
             b"",
-            window_customize_add_key_callback,
+            window_customize_add_key_answer,
             window_customize_itemdata::key(table, KEYC_NONE),
         );
     }
@@ -2253,51 +2203,49 @@ unsafe fn window_customize_add_key(c: *mut client, data: *mut window_customize_m
 
 /// Moves an array item to the key in the answer, unless an item is there
 /// already.
-pub unsafe fn window_customize_set_array_key_callback(
+unsafe fn window_customize_set_array_key_answer(
     c: *mut client,
-    prompt: NonNull<window_customize_prompt>,
-    s: *const u8,
-    _kind: crate::prompt::KeyResult,
-) -> i32 {
+    data: *mut window_customize_modedata,
+    item: &window_customize_itemdata,
+    text: Option<&[u8]>,
+) -> CallbackResult {
     unsafe {
-        let data = (*prompt.as_ptr()).data;
-        let item = &(*prompt.as_ptr()).item;
-        if s.is_null() || *s == b'\0' || (*data).dead != 0 {
-            return 0;
-        }
+        let Some(s) = text.filter(|t| !t.is_empty() && (*data).dead == 0) else {
+            return CallbackResult::Close;
+        };
         let Some(key) = &item.array_key else {
-            return 0;
+            return CallbackResult::Close;
         };
         if !window_customize_check_item(data, item, null_mut()) {
-            return 0;
+            return CallbackResult::Close;
         }
         let oo = window_customize_item_options(item);
         if oo.is_null() {
-            return 0;
+            return CallbackResult::Close;
         }
         let o = options_get(&mut *oo, item.name.as_str());
         if o.is_null() {
-            return 0;
+            return CallbackResult::Close;
         }
-        let new_key = match ArrayKey::parse(&cstr_to_string_lossy(s)) {
+        let new_key = match ArrayKey::parse(&String::from_utf8_lossy(s)) {
             Ok(new_key) => new_key,
             Err(err) => {
                 window_customize_error(c, &err.to_string());
-                return 0;
+                return CallbackResult::Close;
             }
         };
         if options_array_has(o, &new_key) {
-            return 0;
+            return CallbackResult::Close;
         }
         let value = options_to_string(o, Some(key), false);
         if let Err(err) = options_array_set(o, &new_key, Some(&value), false) {
             window_customize_error(c, &err.to_string());
-            return 0;
+            return CallbackResult::Close;
         }
         _ = options_array_set(o, key, None, false);
         options_push_changes(item.name.as_str());
         window_customize_changed(data);
-        0
+        CallbackResult::Close
     }
 }
 
@@ -2324,7 +2272,7 @@ unsafe fn window_customize_set_array_key(
             data,
             &format!("({}[{key_text}]) ", item.name),
             key_text.as_bytes(),
-            window_customize_set_array_key_callback,
+            window_customize_set_array_key_answer,
             window_customize_itemdata::option(item.scope, item.option_type, item.tree, &item.name, Some(key.clone())),
         );
     }
@@ -2417,50 +2365,46 @@ pub unsafe fn window_customize_change_each(
     }
 }
 
-pub unsafe fn window_customize_change_current_callback(
+/// The answer to d or u: y resets or unsets the current line.
+///
+/// # Safety
+/// `data` must be the mode's live data.
+unsafe fn window_customize_change_current_answer(
     _c: *mut client,
-    modedata: NonNull<window_customize_modedata>,
-    s: *const u8,
-    _kind: crate::prompt::KeyResult,
-) -> i32 {
+    data: *mut window_customize_modedata,
+    text: Option<&[u8]>,
+) -> CallbackResult {
     unsafe {
-        let data: *mut window_customize_modedata = modedata.as_ptr();
-
-        if s.is_null() || *s == b'\0' || (*data).dead != 0 {
-            return 0;
-        }
-        if !(*s).eq_ignore_ascii_case(&b'y') || *s.add(1) != b'\0' {
-            return 0;
+        if (*data).dead != 0 || !answered_yes(text) {
+            return CallbackResult::Close;
         }
 
         let Some((Some(item), _)) = mode_tree_current_line((*data).data) else {
-            return 0;
+            return CallbackResult::Close;
         };
         window_customize_change_item(data, &item);
         window_customize_changed(data);
-        0
+        CallbackResult::Close
     }
 }
 
-pub unsafe fn window_customize_change_tagged_callback(
+/// The answer to D or U: y resets or unsets every tagged line.
+///
+/// # Safety
+/// `data` must be the mode's live data, `c` null or a live client.
+unsafe fn window_customize_change_tagged_answer(
     c: *mut client,
-    modedata: NonNull<window_customize_modedata>,
-    s: *const u8,
-    _kind: crate::prompt::KeyResult,
-) -> i32 {
+    data: *mut window_customize_modedata,
+    text: Option<&[u8]>,
+) -> CallbackResult {
     unsafe {
-        let data: *mut window_customize_modedata = modedata.as_ptr();
-
-        if s.is_null() || *s == b'\0' || (*data).dead != 0 {
-            return 0;
-        }
-        if !(*s).eq_ignore_ascii_case(&b'y') || *s.add(1) != b'\0' {
-            return 0;
+        if (*data).dead != 0 || !answered_yes(text) {
+            return CallbackResult::Close;
         }
 
         mode_tree_each_tagged((*data).data, window_customize_change_each, c, KEYC_NONE, 0);
         window_customize_changed(data);
-        0
+        CallbackResult::Close
     }
 }
 
@@ -2474,11 +2418,10 @@ unsafe fn window_customize_confirm(
     data: *mut window_customize_modedata,
     prompt: &str,
     change: window_customize_change,
-    callback: unsafe fn(*mut client, NonNull<window_customize_modedata>, *const u8, crate::prompt::KeyResult) -> i32,
+    answer: unsafe fn(*mut client, *mut window_customize_modedata, Option<&[u8]>) -> CallbackResult,
 ) {
     unsafe {
         let prompt = CString::new(prompt).unwrap_or_default();
-        (*data).references += 1;
         (*data).change = change;
         mode_tree_set_prompt(
             (*data).data,
@@ -2487,9 +2430,8 @@ unsafe fn window_customize_confirm(
             c!(""),
             PromptType::Command,
             prompt_flags::PROMPT_SINGLE | prompt_flags::PROMPT_NOFORMAT | (*data).prompt_flags,
-            callback,
-            window_customize_free_callback,
-            data,
+            // The prompt is called only while the mode is live.
+            Box::new(move |_, data, c, text| answer(c, data.as_ptr(), text)),
         );
     }
 }
@@ -2564,14 +2506,14 @@ pub unsafe fn window_customize_key(
                     && (item.is_key() || item.array_key.is_none())
                 {
                     let prompt = format!("Reset {} to default? ", item.name);
-                    window_customize_confirm(c, data, &prompt, RESET, window_customize_change_current_callback);
+                    window_customize_confirm(c, data, &prompt, RESET, window_customize_change_current_answer);
                 }
             }
             b'D' => {
                 let tagged = mode_tree_count_tagged((*data).data);
                 if tagged != 0 {
                     let prompt = format!("Reset {tagged} tagged to default? ");
-                    window_customize_confirm(c, data, &prompt, RESET, window_customize_change_tagged_callback);
+                    window_customize_confirm(c, data, &prompt, RESET, window_customize_change_tagged_answer);
                 }
             }
             b'u' => {
@@ -2580,14 +2522,14 @@ pub unsafe fn window_customize_key(
                         Some(key) => format!("Unset {}[{}]? ", item.name, key),
                         None => format!("Unset {}? ", item.name),
                     };
-                    window_customize_confirm(c, data, &prompt, UNSET, window_customize_change_current_callback);
+                    window_customize_confirm(c, data, &prompt, UNSET, window_customize_change_current_answer);
                 }
             }
             b'U' => {
                 let tagged = mode_tree_count_tagged((*data).data);
                 if tagged != 0 {
                     let prompt = format!("Unset {tagged} tagged? ");
-                    window_customize_confirm(c, data, &prompt, UNSET, window_customize_change_tagged_callback);
+                    window_customize_confirm(c, data, &prompt, UNSET, window_customize_change_tagged_answer);
                 }
             }
             b'H' => {

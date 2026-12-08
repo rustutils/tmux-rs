@@ -61,6 +61,12 @@ pub enum CallbackResult {
     Close,
 }
 
+/// Whether a prompt was answered with y alone, in either case: what the
+/// modes' confirm prompts (kill, reset, unset) take as yes.
+pub fn answered_yes(text: Option<&[u8]>) -> bool {
+    matches!(text, Some([b'y' | b'Y']))
+}
+
 /// A callback the owner fires for a key: the text (`None` when the
 /// prompt was cancelled) and the kind of key.
 #[derive(Debug, PartialEq, Eq)]

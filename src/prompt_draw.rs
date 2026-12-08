@@ -22,7 +22,7 @@ use crate::options_::*;
 use std::rc::Rc;
 
 use crate::paste::paste_get_top;
-use crate::prompt::{Align, CallbackResult, Fire, KeyResult, Layout, Prompt, PromptEnv, PromptLook, PromptSetup};
+use crate::prompt::{Align, Fire, Layout, Prompt, PromptEnv, PromptLook, PromptSetup};
 use crate::prompt_history::{HistoryPositions, PromptType, prompt_history_down, prompt_history_up};
 use crate::*;
 
@@ -352,38 +352,23 @@ pub unsafe fn prompt_draw(
         pl.cursor_x
     }
 }
-
-/// Calls an owner's prompt callback for `fire` with client `c` (null for
-/// none) and returns what it said: a callback returns 0 to close the
-/// prompt. Without a callback the prompt closes.
+/// The answer a prompt's callback is given: the text as C code reads it
+/// (`None` when the prompt was cancelled) and the kind of key.
 ///
-/// # Safety
-/// `cb` must accept `data` and `c`, and may change or free the owner of
-/// the prompt: the caller looks the owner up again afterwards.
-pub unsafe fn prompt_call(
-    cb: prompt_input_cb,
-    c: *mut client,
-    data: *mut c_void,
-    fire: &Fire,
-) -> CallbackResult {
-    unsafe {
-        let (Some(cb), Some(data)) = (cb, NonNull::new(data)) else {
-            return CallbackResult::Close;
-        };
-        let text = fire.text.as_ref().map(|t| CString::new(t.clone()).unwrap_or_default());
-        let ptr = text.as_ref().map_or(null(), |t| t.as_ptr().cast());
-        if cb(c, data, ptr, fire.kind) == 0 {
-            CallbackResult::Close
-        } else {
-            CallbackResult::Continue
-        }
-    }
+/// The text went through a C string before callbacks were closures, so
+/// text with a NUL in it still reads as empty.
+pub fn answer_text(fire: &Fire) -> Option<&[u8]> {
+    fire.text.as_deref().map(|t| if t.contains(&0) { &[][..] } else { t })
 }
 
-/// A prompt held by a pane or a mode, with what its owner gave it (3.8's
+/// A prompt held by a pane or a mode, with its owner's callback (3.8's
 /// `window_pane_prompt` and `mode_tree_prompt` wrappers). The status line
 /// prompt keeps the same in client fields.
-pub struct OwnedPrompt {
+///
+/// `F` is the owner's callback type: a closure that keeps what it needs
+/// (IDs, values) and drops it with the prompt, which is 3.8's free
+/// callback.
+pub struct OwnedPrompt<F: ?Sized> {
     pub prompt: Prompt,
     /// The target, for expanding the message.
     pub state: cmd_find_state,
@@ -391,72 +376,49 @@ pub struct OwnedPrompt {
     /// prompt, then the one typing during a key and none after it.
     pub client: Option<ClientId>,
     pub ty: PromptType,
-    inputcb: prompt_input_cb,
-    freecb: prompt_free_cb,
-    data: *mut c_void,
+    /// Tells two prompts apart, as 3.8 compares their data.
+    serial: u64,
+    /// The callback, taken out while it runs.
+    callback: Option<Box<F>>,
 }
 
-impl OwnedPrompt {
-    /// A prompt for client `c` (null for none) and target `fs` (null for
-    /// none), whose callback gets `data` and returns 0 to close.
+/// The serial of the next prompt.
+static NEXT_SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+impl<F: ?Sized> OwnedPrompt<F> {
+    /// A prompt for the client with ID `client` and target `fs` (null for
+    /// none) that calls `callback` for each answer.
     ///
     /// # Safety
-    /// `c` must be null or a valid client, `fs` null or a find state, and
-    /// the callbacks must accept `data`.
-    pub unsafe fn new<T>(
-        setup: PromptSetup,
-        c: *mut client,
-        fs: *mut cmd_find_state,
-        inputcb: unsafe fn(*mut client, NonNull<T>, *const u8, KeyResult) -> i32,
-        freecb: unsafe fn(NonNull<T>),
-        data: *mut T,
-    ) -> Self {
-        unsafe {
-            let ty = setup.ty;
-            Self {
-                prompt: Prompt::new(setup),
-                state: if fs.is_null() { cmd_find_state::default() } else { *fs },
-                client: if c.is_null() { None } else { Some((*c).id) },
-                ty,
-                inputcb: Some(std::mem::transmute::<
-                    unsafe fn(*mut client, NonNull<T>, *const u8, KeyResult) -> i32,
-                    unsafe fn(*mut client, NonNull<c_void>, *const u8, KeyResult) -> i32,
-                >(inputcb)),
-                freecb: Some(std::mem::transmute::<unsafe fn(NonNull<T>), unsafe fn(NonNull<c_void>)>(
-                    freecb,
-                )),
-                data: data.cast(),
-            }
+    /// `fs` must be null or a find state.
+    pub unsafe fn new(setup: PromptSetup, client: Option<ClientId>, fs: *mut cmd_find_state, callback: Box<F>) -> Self {
+        let ty = setup.ty;
+        Self {
+            prompt: Prompt::new(setup),
+            // SAFETY: the caller passes null or a find state.
+            state: if fs.is_null() { cmd_find_state::default() } else { unsafe { *fs } },
+            client,
+            ty,
+            serial: NEXT_SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            callback: Some(callback),
         }
     }
 
-    /// The owner's data, which tells two prompts apart.
-    pub fn data(&self) -> *mut c_void {
-        self.data
+    /// The prompt's serial, which tells it from a prompt that replaced it.
+    pub fn serial(&self) -> u64 {
+        self.serial
     }
 
-    /// The callback and what it gets, to call with [`prompt_call`] after
-    /// the reference to the prompt is gone. The client is looked up, so
-    /// one that went away is null.
-    ///
-    /// # Safety
-    /// The client registry must be usable.
-    pub unsafe fn callback(&self) -> (prompt_input_cb, *mut client, *mut c_void) {
-        unsafe {
-            let c = self.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-            (self.inputcb, c, self.data)
-        }
+    /// Takes the callback out to call it, after the reference to the
+    /// prompt is gone (the callback may close or replace the prompt).
+    /// None while it is already out.
+    pub fn take_callback(&mut self) -> Option<Box<F>> {
+        self.callback.take()
     }
 
-    /// Calls the owner's free function: the prompt is gone.
-    ///
-    /// # Safety
-    /// The free function must accept the data, which is not used again.
-    pub unsafe fn release(self) {
-        unsafe {
-            if let (Some(freecb), Some(data)) = (self.freecb, NonNull::new(self.data)) {
-                freecb(data);
-            }
-        }
+    /// Puts back the callback [`Self::take_callback`] took out.
+    pub fn restore_callback(&mut self, callback: Box<F>) {
+        debug_assert!(self.callback.is_none(), "a prompt's callback was put back twice");
+        self.callback = Some(callback);
     }
 }
