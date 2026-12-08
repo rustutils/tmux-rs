@@ -120,8 +120,9 @@ struct ModeCase {
     answer: &'static str,
     /// The terminal's rows (80 columns).
     rows: u16,
-    /// Runs of digits on the screen are compared as N, for views that
-    /// show times, process IDs and terminal names.
+    /// Runs of digits on the screen are compared as N and runs of
+    /// spaces and of ─ as one, for views that show times, process IDs
+    /// and terminal names.
     mask_numbers: bool,
     /// Commands run before the client attaches, for options read only
     /// then (terminal-overrides).
@@ -147,7 +148,8 @@ const fn case(
 }
 
 /// A case whose screen shows times, process IDs and terminal names,
-/// which differ between the two servers: digits are compared as N.
+/// which differ between the two servers: digits are compared as N and
+/// runs of spaces and of ─ as one.
 const fn masked(
     name: &'static str,
     open: &'static [&'static str],
@@ -984,7 +986,9 @@ fn net_case(c: &ModeCase) -> Case<'static> {
     }
 }
 
-/// `line` with each run of digits as N, and the escape sequences of its
+/// `line` with each run of digits as N and each run of spaces or of a
+/// border's ─ as one (a number's width moves what comes after it and
+/// changes how far a title's rule goes), and the escape sequences of its
 /// styles kept.
 fn mask_numbers(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
@@ -1002,6 +1006,9 @@ fn mask_numbers(line: &str) -> String {
         } else if ch.is_ascii_digit() {
             while chars.next_if(char::is_ascii_digit).is_some() {}
             out.push('N');
+        } else if ch == ' ' || ch == '─' {
+            while chars.next_if(|&c| c == ch).is_some() {}
+            out.push(ch);
         } else {
             out.push(ch);
         }

@@ -2,8 +2,9 @@
 //! choose-buffer) against tmux 3.8: -O, -r, the O and r keys, the sort
 //! shown in the title, and the tree mode's swap keys.
 //!
-//! The tree mode draws its lines differently in 3.8 (ENG-401), so the
-//! screens are not compared. Each line's -F text is a marker such as
+//! The tree mode drew its lines differently from 3.8 when this net was
+//! written (ENG-401, fixed since), so the screens are not compared: the
+//! choose modes net compares them. Each line's -F text is a marker such as
 //! `[W:name]`, and the outcome is the markers in the order the mode drew
 //! them, with the "(sort: ...)" of the title. Every case runs through the
 //! overlays net (a client attached in a pane of an outer 3.8 server) on
