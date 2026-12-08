@@ -407,3 +407,29 @@ fn another_mode_after_k_kills_the_pane() {
     panes.assert_success();
     assert_eq!(panes.stdout_trimmed(), "0::");
 }
+
+/// run-shell's output starts view mode, which leaves a display-panes
+/// -k and so kills the pane: the output goes nowhere. 3.8 writes it
+/// into the freed pane.
+#[test]
+fn view_mode_after_k_kills_the_pane() {
+    use crate::harness::{self, TmuxTestHarness};
+    let mut h = TmuxTestHarness::with_bin(harness::cargo_bin());
+    h.new_session()
+        .args(["-s", "main", "-x", "80", "-y", "24", "exec sleep 1000"])
+        .run()
+        .assert_success();
+    let run = |args: &[&str]| h.cmd().args(args.iter().copied()).run();
+    run(&["split-window", "-d", "-t", "main", "exec sleep 1000"]).assert_success();
+    run(&["display-panes", "-k", "-d", "0", "-t", "main.0"]).assert_success();
+    run(&["run-shell", "-t", "main.0", "echo out"]).assert_success();
+    let panes = run(&[
+        "list-panes",
+        "-t",
+        "main",
+        "-F",
+        "#{pane_index}:#{pane_mode}:",
+    ]);
+    panes.assert_success();
+    assert_eq!(panes.stdout_trimmed(), "0::");
+}

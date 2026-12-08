@@ -374,16 +374,7 @@ pub unsafe fn cfg_show_causes(mut s: *mut session) {
         if cfg_w.is_null() { return; }
         let wp = window_active_pane(cfg_w);
 
-        let wme: *mut window_mode_entry = (*wp).modes.first().copied().unwrap_or(null_mut());
-        if wme.is_null() || (*wme).mode != &raw const WINDOW_VIEW_MODE {
-            window_pane_set_mode(
-                wp,
-                null_mut(),
-                &raw const WINDOW_VIEW_MODE,
-                null_mut(),
-                null_mut(),
-            );
-        }
+        let Some(wp) = window_copy_view_mode(wp) else { return };
         for cause in CFG_CAUSES.lock().unwrap().drain(..) {
             window_copy_add(wp, false, cause.as_bytes());
         }

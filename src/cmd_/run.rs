@@ -55,7 +55,7 @@ use crate::prompt::{CallbackResult, KeyResult};
 use crate::events::events_remove_sink;
 use crate::events::Payload;
 use crate::wait_channel::{EventWaiter, WaitOutcome, Waiter, wait_channel_start, wait_event_start};
-use crate::window_copy::window_copy_add;
+use crate::window_copy::{window_copy_add, window_copy_view_mode};
 use crate::*;
 
 /// Where a command or its continuation runs: for a queue item, or
@@ -1368,10 +1368,7 @@ unsafe fn cmd_show_in_pane(item: *mut cmdq_item, client: Option<ClientId>, pane:
                 return;
             }
         }
-        let wme = (*wp).modes.first().copied().unwrap_or(null_mut());
-        if wme.is_null() || (*wme).mode != &raw const WINDOW_VIEW_MODE {
-            window_pane_set_mode(wp, null_mut(), &raw const WINDOW_VIEW_MODE, null_mut(), null_mut());
-        }
+        let Some(wp) = window_copy_view_mode(wp) else { return };
         window_copy_add(wp, true, text);
     }
 }

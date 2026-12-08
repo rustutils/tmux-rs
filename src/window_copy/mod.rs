@@ -365,6 +365,24 @@ pub unsafe fn window_copy_free(wme: NonNull<window_mode_entry>) {
     }
 }
 
+/// Starts view mode in the pane unless it is its first mode already,
+/// for output that is added to it after. Leaving a mode started with
+/// -k (display-panes) kills the pane, and then there is no pane left:
+/// None. 3.8 adds the output to the freed pane.
+///
+/// # Safety
+/// `wp` must be a registered pane.
+pub unsafe fn window_copy_view_mode(wp: *mut window_pane) -> Option<*mut window_pane> {
+    unsafe {
+        let id = pane_id_from_ptr(wp);
+        let wme = (*wp).modes.first().copied().unwrap_or(null_mut());
+        if wme.is_null() || !std::ptr::eq((*wme).mode, &raw const WINDOW_VIEW_MODE) {
+            window_pane_set_mode(wp, null_mut(), &raw const WINDOW_VIEW_MODE, null_mut(), null_mut());
+        }
+        id.and_then(|id| pane_from_id(id))
+    }
+}
+
 /// Adds `text` as a line of output to the view mode that is the pane's
 /// first mode (`window_copy_vadd`). With `parse` escape sequences in it
 /// are parsed into the backing screen by the mode's parser, which keeps

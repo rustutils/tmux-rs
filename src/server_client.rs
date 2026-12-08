@@ -2752,17 +2752,7 @@ pub unsafe fn server_client_print(c: *mut client, parse: i32, evb: *mut evbuffer
                 break 'out;
             }
 
-            let wp = server_client_get_pane(c);
-            let wme = (*wp).modes.first().copied().unwrap_or(null_mut());
-            if wme.is_null() || !std::ptr::eq((*wme).mode, &raw const WINDOW_VIEW_MODE) {
-                window_pane_set_mode(
-                    wp,
-                    null_mut(),
-                    &raw const WINDOW_VIEW_MODE,
-                    null_mut(),
-                    null_mut(),
-                );
-            }
+            let Some(wp) = window_copy_view_mode(server_client_get_pane(c)) else { break 'out };
             if parse != 0 {
                 loop {
                     let line =

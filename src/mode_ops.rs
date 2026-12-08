@@ -99,6 +99,9 @@ unsafe fn copy_mode(item: *mut cmdq_item, copy: CopyMode) {
         let swp = pane_from_id(copy.source).unwrap_or(wp);
         let args = cmd_get_args((*item).cmd);
         let started = window_pane_set_mode(wp, swp, &raw const WINDOW_COPY_MODE, null_mut(), args) == 0;
+        // Leaving a mode started with -k may have killed the pane (3.8
+        // goes on with the freed pane).
+        let Some(wp) = pane_from_id(copy.pane) else { return };
         window_copy_set_line_numbers(wp, copy.line_numbers);
         if started && let Some(c) = copy.drag.and_then(|id| client_from_id(id)) {
             window_copy_start_drag(c, &raw mut (*cmdq_get_event(item)).m);
