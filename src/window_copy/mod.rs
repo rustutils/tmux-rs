@@ -119,6 +119,77 @@ pub struct window_copy_mode_data {
 
     /// The timer that scrolls while a drag is held at the pane's edge.
     dragtimer: Option<TimerHandle>,
+
+    /// The timer that refreshes the mode from its pane while
+    /// `mode.refresh_active` is set (refresh-on, 3.8).
+    refreshtimer: Option<TimerHandle>,
+}
+
+/// How often refresh-on brings the mode up to date (3.8's
+/// `WINDOW_COPY_REFRESH_INTERVAL`).
+const WINDOW_COPY_REFRESH_INTERVAL: Duration = Duration::from_millis(50);
+
+/// Arms the refresh timer while the mode's refresh is on
+/// (`window_copy_refresh_arm`), and drops it when it is off. The
+/// closure keeps the mode entry's address only to compare it with the
+/// pane's first mode: the timer goes with the mode's data, so it never
+/// fires for a mode that is gone.
+///
+/// # Safety
+/// `wme` must be a valid copy mode entry.
+unsafe fn window_copy_refresh_arm(wme: *mut window_mode_entry) {
+    unsafe {
+        let data: *mut window_copy_mode_data = (*wme).data.cast();
+        if !(*data).mode.refresh_active {
+            (*data).refreshtimer = None;
+            return;
+        }
+        let Some(pane_id) = (*wme).wp else { return };
+        let entry = wme as usize;
+        (*data).refreshtimer = timer_add(
+            WINDOW_COPY_REFRESH_INTERVAL,
+            Box::new(move || window_copy_refresh_timer(pane_id, entry)),
+        );
+    }
+}
+
+/// The refresh timer (`window_copy_refresh_timer`): when the pane has
+/// output the mode has not shown and no selection is being made, the
+/// mode is brought up to date from the pane and drawn, following the
+/// output when its cursor was on the last row. Nothing happens and the
+/// timer stops while another mode is over this one, as in 3.8 (where
+/// `refresh_active` stays on).
+unsafe fn window_copy_refresh_timer(pane_id: PaneId, entry: usize) {
+    unsafe {
+        let wp = pane_ptr_from_id(Some(pane_id));
+        if wp.is_null() {
+            return;
+        }
+        let wme = (*wp).modes.first().copied().unwrap_or(null_mut());
+        if wme as usize != entry {
+            return;
+        }
+        let data: *mut window_copy_mode_data = (*wme).data.cast();
+        if !(*data).mode.refresh_active {
+            return;
+        }
+
+        if (*wp).flags.intersects(window_pane_flags::PANE_UNSEENCHANGES) && (*data).mode.refresh_may_run() {
+            let follow = (*data).mode.refresh_follows();
+            // Refresh is only on for a mode that shows its own pane, whose
+            // screen is another object than the mode.
+            let src = &raw const (*wp).term.base;
+            window_copy_draw(wme, |mode, sink, look, host| {
+                mode.do_refresh(sink, look, host, &*src, follow);
+            });
+            window_copy_redraw_screen(wme);
+            // The timer runs outside key handling, so force a repaint.
+            (*wp).flags |= window_pane_flags::PANE_REDRAW;
+            (*wp).flags &= !window_pane_flags::PANE_UNSEENCHANGES;
+        }
+
+        window_copy_refresh_arm(wme);
+    }
 }
 
 
@@ -188,6 +259,7 @@ pub unsafe fn window_copy_common_init(
             mode,
             ictx: null_mut(),
             dragtimer: None,
+            refreshtimer: None,
         }));
         // The mode's screen starts with the global cursor colour and
         // style, as 3.8 does.
@@ -708,13 +780,25 @@ unsafe fn window_copy_run_core(
             clipboard: !args_has(wargs, 'C'),
             has_session: !s.is_null(),
             // The pane the mode shows is another object than the mode.
-            source: (cmd == C::RefreshNow).then(|| &(*pane_ptr_from_id((*wme).swp)).term.base),
+            // View mode shows none.
+            source: (*wme)
+                .swp
+                .filter(|_| cmd == C::RefreshNow)
+                .and_then(|id| pane_from_id(id))
+                .map(|p| &(*p).term.base),
         };
+        let data: *mut window_copy_mode_data = (*wme).data.cast();
+        let was_active = (*data).mode.refresh_active;
         let action = window_copy_draw_in(wme, s, |mode, sink, look, host| {
             mode.run_command(sink, look, host, cmd, &input)
         });
+        // refresh-on starts the timer only when it was off, refresh-off
+        // stops it.
+        if (*data).mode.refresh_active != was_active {
+            window_copy_refresh_arm(wme);
+        }
         // What refresh-now showed is seen.
-        if cmd == C::RefreshNow && (*(*wme).data.cast::<window_copy_mode_data>()).mode.refresh_allowed() {
+        if cmd == C::RefreshNow && (*data).mode.refresh_allowed() {
             (*wp).flags &= !window_pane_flags::PANE_UNSEENCHANGES;
         }
         action

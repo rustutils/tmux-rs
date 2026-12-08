@@ -239,6 +239,12 @@ pub(crate) enum CoreCommand {
     SelectionMode,
     /// `refresh-now`
     RefreshNow,
+    /// `refresh-on`
+    RefreshOn,
+    /// `refresh-off`
+    RefreshOff,
+    /// `refresh-toggle`
+    RefreshToggle,
 }
 
 /// One command of the table (C's `window_copy_cmd_table_entry`).
@@ -265,7 +271,7 @@ const fn entry(
 }
 
 /// Every command, in window-copy.c's order.
-pub(crate) static TABLE: [Entry; 95] = [
+pub(crate) static TABLE: [Entry; 98] = [
     entry("append-selection", false, args_parse::new("", 0, 0, None), Clear::Always, CoreCommand::AppendSelection),
     entry("append-selection-and-cancel", false, args_parse::new("", 0, 0, None), Clear::Always, CoreCommand::AppendSelectionAndCancel),
     entry("back-to-indentation", true, args_parse::new("", 0, 0, None), Clear::Always, CoreCommand::BackToIndentation),
@@ -335,7 +341,10 @@ pub(crate) static TABLE: [Entry; 95] = [
     entry("rectangle-on", false, args_parse::new("", 0, 0, None), Clear::Always, CoreCommand::RectangleOn),
     entry("rectangle-off", false, args_parse::new("", 0, 0, None), Clear::Always, CoreCommand::RectangleOff),
     entry("rectangle-toggle", false, args_parse::new("", 0, 0, None), Clear::Always, CoreCommand::RectangleToggle),
+    entry("refresh-on", true, args_parse::new("", 0, 0, None), Clear::Never, CoreCommand::RefreshOn),
+    entry("refresh-off", true, args_parse::new("", 0, 0, None), Clear::Never, CoreCommand::RefreshOff),
     entry("refresh-now", true, args_parse::new("", 0, 0, None), Clear::Never, CoreCommand::RefreshNow),
+    entry("refresh-toggle", true, args_parse::new("", 0, 0, None), Clear::Never, CoreCommand::RefreshToggle),
     entry("scroll-bottom", true, args_parse::new("", 0, 0, None), Clear::Always, CoreCommand::ScrollBottom),
     entry("scroll-down", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, CoreCommand::ScrollDown),
     entry("scroll-down-and-cancel", true, args_parse::new("", 0, 0, None), Clear::Always, CoreCommand::ScrollDownAndCancel),
@@ -777,6 +786,15 @@ impl CopyMode {
                 self.do_refresh(sink, look, host, src, follow);
                 return Action::Redraw;
             }
+            C::RefreshOn => self.refresh_start(),
+            C::RefreshOff => self.refresh_active = false,
+            C::RefreshToggle => {
+                if self.refresh_active {
+                    self.refresh_active = false;
+                } else {
+                    self.refresh_start();
+                }
+            }
         }
         Action::Move
     }
@@ -1078,5 +1096,25 @@ mod tests {
         // so the cursor stops at the last character with vi keys.
         run(&mut m, vi, CoreCommand::CursorCentreHorizontal, 1, None);
         assert_eq!(m.cx, 6);
+    }
+
+    #[test]
+    fn refresh_on_needs_a_mode_that_may_refresh() {
+        let mut m = numbers();
+        let vi = modekey::MODEKEY_VI;
+        assert_eq!(run(&mut m, vi, CoreCommand::RefreshOn, 1, None), Action::Move);
+        assert!(m.refresh_active);
+        run(&mut m, vi, CoreCommand::RefreshToggle, 1, None);
+        assert!(!m.refresh_active);
+        run(&mut m, vi, CoreCommand::RefreshToggle, 1, None);
+        run(&mut m, vi, CoreCommand::RefreshOff, 1, None);
+        assert!(!m.refresh_active);
+
+        // Not a view of another pane, and not without a pane's screen.
+        m.other_source = true;
+        run(&mut m, vi, CoreCommand::RefreshOn, 1, None);
+        run(&mut m, vi, CoreCommand::RefreshToggle, 1, None);
+        assert!(!m.refresh_active);
+        assert_eq!(run(&mut m, vi, CoreCommand::RefreshNow, 1, None), Action::Nothing);
     }
 }

@@ -2,8 +2,9 @@
 //!
 //! The backing screen is a copy of the pane's screen made when the mode
 //! started. refresh-now copies it again, and refresh-on does that every
-//! 50 ms while the pane has output the mode has not shown (the adapter
-//! runs the timer). Where it can, the copy is brought up to date in
+//! 50 ms while the pane has output the mode has not shown and no
+//! selection is made (the adapter runs the timer while
+//! `refresh_active` is set). Where it can, the copy is brought up to date in
 //! place from the pane grid's scroll counters (`sync_backing`), which
 //! copies only what changed: the lines that went into the history and
 //! the visible lines. Otherwise the whole screen is copied again. The
@@ -12,7 +13,7 @@
 
 #![forbid(unsafe_code)]
 
-use super::state::{CopyHost, CopyLook, CopyMode, clone_screen};
+use super::state::{CopyHost, CopyLook, CopyMode, clone_screen, cursordrag};
 use crate::screen;
 use crate::screen_writer::WriterSink;
 use tmux_grid::Grid;
@@ -23,6 +24,21 @@ impl CopyMode {
     /// changes are not tracked here (`window_copy_refresh_allowed`).
     pub(crate) fn refresh_allowed(&self) -> bool {
         !self.viewmode && !self.other_source
+    }
+
+    /// Turns the refresh timer on where the mode may be refreshed
+    /// (`window_copy_refresh_start`). The adapter runs the timer while
+    /// `refresh_active` is set.
+    pub(crate) fn refresh_start(&mut self) {
+        if self.refresh_allowed() {
+            self.refresh_active = true;
+        }
+    }
+
+    /// Whether the timer refreshes now: not while a selection is made
+    /// or dragged, which the refresh would move.
+    pub(crate) fn refresh_may_run(&self) -> bool {
+        self.screen.sel.is_none() && self.cursordrag == cursordrag::CURSORDRAG_NONE
     }
 
     /// Whether a refresh follows the output: the view is at the bottom

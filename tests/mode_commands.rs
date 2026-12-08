@@ -382,6 +382,38 @@ fn copy_mode_refresh_now_like_3_8() {
     assert!(seen[12].ends_with("ok [17 0,0 [1] 17 0] []"), "{seen:#?}");
 }
 
+/// refresh-on brings late output in by itself, but not while a
+/// selection is made (3.8).
+#[test]
+fn copy_mode_refresh_on_like_3_8() {
+    const LATE: &str = "seq 1 30; sleep 1; seq 31 40; sleep 1; seq 41 45; exec sleep 1000";
+    const ASK: &str = "#{refresh_active} #{scroll_position} #{copy_cursor_y} #{copy_position_limit} \
+                       #{selection_present} #{pane_unseen_changes}";
+    let seen = like_3_8(&[
+        &["neww", "-d", "-n", "late", LATE],
+        &["PAUSE", "400"],
+        &["copy-mode", "-t", "main:late"],
+        &["send", "-t", "main:late", "-X", "refresh-on"],
+        &["display", "-p", "-t", "main:late", ASK],
+        &["PAUSE", "1200"],
+        &["display", "-p", "-t", "main:late", ASK],
+        &["send", "-t", "main:late", "-X", "begin-selection"],
+        &["PAUSE", "1200"],
+        &["display", "-p", "-t", "main:late", ASK],
+        &["send", "-t", "main:late", "-X", "clear-selection"],
+        &["PAUSE", "300"],
+        &["display", "-p", "-t", "main:late", ASK],
+        &["send", "-t", "main:late", "-X", "refresh-off"],
+        &["display", "-p", "-t", "main:late", ASK],
+    ]);
+    // The timer followed the output to 17 lines of history, then waited
+    // while the selection was made (the pane has unseen changes) and
+    // took the last 5 after it went. A pause records nothing.
+    assert!(seen[4].ends_with("ok [1 0 23 17 0 0] []"), "{seen:#?}");
+    assert!(seen[6].ends_with("ok [1 0 23 17 0 1] []"), "{seen:#?}");
+    assert!(seen[8].ends_with("ok [1 0 23 22 0 0] []"), "{seen:#?}");
+}
+
 #[test]
 fn clock_mode_like_3_8() {
     let seen = like_3_8(&[

@@ -1109,6 +1109,23 @@ const ADDED: &[Case] = &[
         ],
     ),
     (
+        "refresh-on-off-and-toggle",
+        &[
+            "refresh-on",
+            "refresh-on",
+            "refresh-toggle",
+            "refresh-toggle",
+            "refresh-off",
+            "refresh-now",
+            "refresh-toggle",
+            "cancel",
+        ],
+    ),
+    (
+        "refresh-in-view-mode",
+        &["$echo out", "refresh-on", "refresh-toggle", "refresh-now"],
+    ),
+    (
         "selection-mode-word-and-char",
         &[
             "history-top",
