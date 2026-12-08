@@ -17,7 +17,7 @@
 //!
 //! This reaches into many subsystems, which is why it is apart from the
 //! store. 3.8 has more cases for features tmux-rs does not have yet
-//! (themes, pane scrollbars, codepoint-widths and
+//! (pane scrollbars, codepoint-widths and
 //! input-buffer-size). They are added with those features.
 
 use crate::options_::options_get_number_;
@@ -29,6 +29,16 @@ use crate::*;
 pub unsafe fn options_push_changes(name: &str) {
     unsafe {
         log_debug!("options_push_changes: {}", name);
+
+        if name == "theme" || name.starts_with("dark-theme-") || name.starts_with("light-theme-") {
+            for c in clients_iter() {
+                server_client_update_theme_colours(c);
+                if (*c).tty.flags.intersects(tty_flags::TTY_OPENED) {
+                    tty_invalidate(&raw mut (*c).tty);
+                }
+                server_redraw_client(c);
+            }
+        }
 
         if name == "automatic-rename" {
             for w in windows_iter() {

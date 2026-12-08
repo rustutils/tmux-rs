@@ -96,6 +96,7 @@ pub unsafe fn tty_init(tty: *mut tty, c: *mut client) -> i32 {
         (*tty).state.ccolour = -1;
         (*tty).state.fg = -1;
         (*tty).state.bg = -1;
+        (*tty).theme_colours = ThemeColours::default();
 
         if libc::tcgetattr((*tty).fd, &raw mut (*tty).tio) != 0 {
             return -1;
@@ -758,6 +759,7 @@ pub(crate) unsafe fn tty_out<R>(tty: *mut tty, f: impl FnOnce(&mut TtyOut<'_, Tt
             blocked: (*tty).flags.intersects(tty_flags::TTY_BLOCK),
             nocursor: (*tty).flags.intersects(tty_flags::TTY_NOCURSOR),
             started: (*tty).flags.intersects(tty_flags::TTY_STARTED),
+            theme_colours: (*tty).theme_colours,
         };
         let mut sink = TtyBuffer::new(tty);
         let mut out = TtyOut {

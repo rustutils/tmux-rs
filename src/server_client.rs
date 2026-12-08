@@ -223,6 +223,8 @@ pub unsafe fn server_client_create(fd: i32) -> *mut client {
         NEXT_CLIENT_ID += 1;
         let c: *mut client = xcalloc1();
         (*c).id = id;
+        // The default colour, not black, until they are worked out.
+        (*c).tty.theme_colours = ThemeColours::default();
         // Explicitly initialize Option<String> fields. xcalloc1 zeroes the
         // memory, but `Option<String>::None` is not guaranteed to be the
         // all-zeros bit pattern unless the compiler decides to apply niche
@@ -320,7 +322,56 @@ pub unsafe fn server_client_open(c: *mut client) -> Result<(), String> {
             return Err("not a terminal".to_string());
         }
 
-        tty_open(c)
+        tty_open(c)?;
+        server_client_update_theme_colours(c);
+        Ok(())
+    }
+}
+
+/// Works out the colours `c` draws theme colours in
+/// (`server_client_update_theme_colours`). With `theme` set to terminal
+/// each is its slot's ANSI colour. Otherwise each is the expanded
+/// `dark-theme-*` or `light-theme-*` option of its slot, the default
+/// colour when that is not a colour. The theme is light or dark as
+/// forced by the option, or as the terminal's background says: the
+/// terminal's own theme reports are not read yet (ENG-147).
+///
+/// # Safety
+/// `c` must be null or a valid client.
+pub unsafe fn server_client_update_theme_colours(c: *mut client) {
+    unsafe {
+        if c.is_null() {
+            return;
+        }
+
+        let option = options_get_number_(GLOBAL_OPTIONS, "theme");
+        if option == 1 {
+            (*c).tty.theme_colours = ThemeColours::terminal();
+            return;
+        }
+
+        let ft = format_create(c, null_mut(), FORMAT_NONE, format_flags::FORMAT_NOJOBS);
+        format_defaults(ft, c, None, None, None);
+
+        let light = match option {
+            2 => true,
+            3 => false,
+            _ => colour::colour_totheme((*c).tty.state.bg) == colour::ClientTheme::Light,
+        };
+        let mut colours = ThemeColours::default();
+        for (slot, colour) in COLOUR_THEME_TABLE.iter().zip(colours.0.iter_mut()) {
+            let name = if light { slot.light_option } else { slot.dark_option };
+            let value = options_get_string_(GLOBAL_OPTIONS, name);
+            let expanded = format_expand(ft, value);
+            let parsed = colour_fromstring(&cstr_to_string_lossy(expanded));
+            free_(expanded);
+            if parsed != -1 && parsed & COLOUR_FLAG_THEME == 0 {
+                *colour = parsed;
+            }
+        }
+        (*c).tty.theme_colours = colours;
+
+        format_free(ft);
     }
 }
 

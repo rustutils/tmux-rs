@@ -564,6 +564,27 @@ macro_rules! screens_like_3_8 {
     };
 }
 
+/// Borders and a status line in theme colours (3.8), for the theme
+/// cases.
+const THEMED_BORDER: &[&str] = &[
+    "set",
+    "-g",
+    "pane-border-style",
+    "fg=themecyan,bg=themeblack",
+];
+const THEMED_ACTIVE: &[&str] = &[
+    "set",
+    "-g",
+    "pane-active-border-style",
+    "fg=themegreen,bg=themedarkgrey",
+];
+const THEMED_STATUS: &[&str] = &[
+    "set",
+    "-g",
+    "status-style",
+    "fg=themewhite,bg=themelightgrey,us=thememagenta",
+];
+
 screens_like_3_8! {
     borders_of_two_panes_side_by_side_like_3_8 => &[SPLIT_H],
     borders_of_two_panes_side_by_side_other_active_like_3_8 =>
@@ -601,6 +622,20 @@ screens_like_3_8! {
     pane_status_of_one_pane_like_3_8 =>
         &[&["set", "-g", "pane-border-status", "top"],
           &["set", "-g", "pane-border-format", " #{pane_index} #[fg=red]one "]],
+    theme_colours_of_a_terminal_like_3_8 =>
+        &[SPLIT_H, &["set", "-s", "theme", "terminal"], THEMED_BORDER, THEMED_ACTIVE, THEMED_STATUS],
+    theme_colours_of_a_dark_theme_like_3_8 =>
+        &[SPLIT_H, &["set", "-s", "theme", "dark"], THEMED_BORDER, THEMED_ACTIVE, THEMED_STATUS],
+    theme_colours_of_a_light_theme_like_3_8 =>
+        &[SPLIT_H, &["set", "-s", "theme", "light"], THEMED_BORDER, THEMED_ACTIVE, THEMED_STATUS],
+    theme_colours_detected_like_3_8 =>
+        &[SPLIT_H, THEMED_BORDER, THEMED_ACTIVE, THEMED_STATUS],
+    theme_colours_set_after_drawing_like_3_8 =>
+        &[SPLIT_H, &["set", "-s", "theme", "dark"], THEMED_BORDER, THEMED_ACTIVE, THEMED_STATUS,
+          &["set", "-s", "dark-theme-cyan", "#{?client_utf8,colour100,blue}"],
+          &["set", "-s", "dark-theme-green", "#102030"],
+          &["set", "-s", "dark-theme-dark-grey", "themered"],
+          &["set", "-s", "dark-theme-light-grey", "nonsense#{e|+:1,1}"]],
     border_indicators_off_like_3_8 =>
         &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-indicators", "off"]],
     border_indicators_arrows_like_3_8 =>

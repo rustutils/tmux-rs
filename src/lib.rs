@@ -220,9 +220,9 @@ use crate::{
     options_::{
         options, options_entry,
         store::{
-            OPTIONS_TABLE_IS_ARRAY, OPTIONS_TABLE_IS_HOOK, OPTIONS_TABLE_IS_STYLE,
-            OPTIONS_TABLE_PANE, OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
-            OptionType,
+            OPTIONS_TABLE_IS_ARRAY, OPTIONS_TABLE_IS_COLOUR, OPTIONS_TABLE_IS_HOOK,
+            OPTIONS_TABLE_IS_STYLE, OPTIONS_TABLE_PANE, OPTIONS_TABLE_SERVER,
+            OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW, OptionType,
         },
     },
     options_table::*,
@@ -762,7 +762,8 @@ const MOUSE_PARAM_POS_OFF: u32 = 0x21;
 // extracted crates can import them directly from tmux-types without a
 // tmux-rs dependency.
 pub use tmux_types::{
-    COLOUR_DEFAULT, COLOUR_FLAG_256, COLOUR_FLAG_RGB, colour_join_rgb, colour_split_rgb,
+    COLOUR_DEFAULT, COLOUR_FLAG_256, COLOUR_FLAG_RGB, COLOUR_FLAG_THEME, COLOUR_THEME_COUNT,
+    COLOUR_THEME_TABLE, ThemeColours, colour_join_rgb, colour_split_rgb, colour_theme,
 };
 
 /// Cell positions.
@@ -1604,6 +1605,11 @@ struct tty {
     /// What tmux believes about the terminal: its size, where the
     /// cursor is, the style and modes that are on, the scroll region.
     state: tty_out::TtyState,
+    /// The colours theme colours are drawn in on this terminal
+    /// (`client.theme_colours` in 3.8), worked out by
+    /// `server_client_update_theme_colours`. The tty keeps them because
+    /// it never looks up its client.
+    theme_colours: ThemeColours,
 
     xpixel: u32,
     ypixel: u32,

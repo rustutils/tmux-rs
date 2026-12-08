@@ -317,8 +317,13 @@ unsafe fn tty_keys_answer(c: *mut client, answer: Answer) {
                         (*tty).state.fg = colour;
                         (*tty).queries.wait_fg = false;
                     } else {
+                        let changed = (*tty).state.bg != colour;
                         (*tty).state.bg = colour;
                         (*tty).queries.wait_bg = false;
+                        // The background may make another theme.
+                        if changed {
+                            server_client_update_theme_colours(c);
+                        }
                     }
                 }
             }

@@ -21,6 +21,7 @@ use crate::*;
 // user sets an option or its value needs to be shown.
 
 // Choice option type lists.
+static OPTIONS_TABLE_THEME_LIST: [&str; 4] = ["detect", "terminal", "light", "dark"];
 static OPTIONS_TABLE_MODE_KEYS_LIST: [&str; 2] = ["emacs", "vi"];
 static OPTIONS_TABLE_COPY_MODE_LINE_NUMBERS_LIST: [&str; 5] =
     ["off", "default", "absolute", "relative", "hybrid"];
@@ -194,7 +195,7 @@ macro_rules! options_table_window_hook {
     };
 }
 
-pub static OPTIONS_TABLE: [options_table_entry; 234] = [
+pub static OPTIONS_TABLE: [options_table_entry; 255] = [
     options_table_entry {
         name: "backspace",
         type_: OptionType::Key,
@@ -522,6 +523,197 @@ pub static OPTIONS_TABLE: [options_table_entry; 234] = [
         ),
         separator: Some(","),
         text: Some("List of terminal features, used if they cannot be automatically detected."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "theme",
+        type_: OptionType::Choice,
+        scope: OPTIONS_TABLE_SERVER,
+        choices: &OPTIONS_TABLE_THEME_LIST,
+        default_num: 0,
+        text: Some(
+            "Whether tmux should detect the terminal theme, use terminal ANSI colours, or force the light or dark theme."
+        ),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "dark-theme-black",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_SERVER,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("#{?#{e|>=:#{client_colours},256},gray5,black}"),
+        text: Some("Dark theme colour for black."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "dark-theme-white",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_SERVER,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("#{?#{e|>=:#{client_colours},256},gray90,white}"),
+        text: Some("Dark theme colour for white."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "dark-theme-light-grey",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_SERVER,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("#{?#{e|>=:#{client_colours},256},gray70,white}"),
+        text: Some("Dark theme colour for light grey."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "dark-theme-dark-grey",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_SERVER,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("#{?#{e|>=:#{client_colours},256},gray15,black}"),
+        text: Some("Dark theme colour for dark grey."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "dark-theme-green",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_SERVER,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("#{?#{e|>=:#{client_colours},256},yellowgreen,green}"),
+        text: Some("Dark theme colour for green."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "dark-theme-yellow",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_SERVER,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("#{?#{e|>=:#{client_colours},256},darkgoldenrod,yellow}"),
+        text: Some("Dark theme colour for yellow."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "dark-theme-red",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_SERVER,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("#{?#{e|>=:#{client_colours},256},indianred,red}"),
+        text: Some("Dark theme colour for red."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "dark-theme-blue",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_SERVER,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("#{?#{e|>=:#{client_colours},256},skyblue3,blue}"),
+        text: Some("Dark theme colour for blue."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "dark-theme-cyan",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_SERVER,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("#{?#{e|>=:#{client_colours},256},cadetblue,cyan}"),
+        text: Some("Dark theme colour for cyan."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "dark-theme-magenta",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_SERVER,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("#{?#{e|>=:#{client_colours},256},mediumpurple,magenta}"),
+        text: Some("Dark theme colour for magenta."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "light-theme-black",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_SERVER,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("#{?#{e|>=:#{client_colours},256},gray10,black}"),
+        text: Some("Light theme colour for black."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "light-theme-white",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_SERVER,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("#{?#{e|>=:#{client_colours},256},gray95,white}"),
+        text: Some("Light theme colour for white."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "light-theme-light-grey",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_SERVER,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("#{?#{e|>=:#{client_colours},256},gray80,white}"),
+        text: Some("Light theme colour for light grey."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "light-theme-dark-grey",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_SERVER,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("#{?#{e|>=:#{client_colours},256},gray45,black}"),
+        text: Some("Light theme colour for dark grey."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "light-theme-green",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_SERVER,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("#{?#{e|>=:#{client_colours},256},seagreen,green}"),
+        text: Some("Light theme colour for green."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "light-theme-yellow",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_SERVER,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("#{?#{e|>=:#{client_colours},256},darkgoldenrod,yellow}"),
+        text: Some("Light theme colour for yellow."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "light-theme-red",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_SERVER,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("#{?#{e|>=:#{client_colours},256},indianred4,red}"),
+        text: Some("Light theme colour for red."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "light-theme-blue",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_SERVER,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("#{?#{e|>=:#{client_colours},256},steelblue,blue}"),
+        text: Some("Light theme colour for blue."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "light-theme-cyan",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_SERVER,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("#{?#{e|>=:#{client_colours},256},darkcyan,cyan}"),
+        text: Some("Light theme colour for cyan."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "light-theme-magenta",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_SERVER,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("#{?#{e|>=:#{client_colours},256},purple4,magenta}"),
+        text: Some("Light theme colour for magenta."),
         ..options_table_entry::const_default()
     },
     options_table_entry {

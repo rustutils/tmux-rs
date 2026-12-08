@@ -12,7 +12,7 @@ use tmux_grid::{
     GRID_ATTR_ALL_UNDERSCORE, GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag, grid_cells_equal,
 };
 use tmux_log::log_get_level;
-use tmux_types::{COLOUR_DEFAULT, COLOUR_FLAG_256, COLOUR_FLAG_RGB, colour_split_rgb};
+use tmux_types::{COLOUR_DEFAULT, COLOUR_FLAG_256, COLOUR_FLAG_RGB, ThemeColours, colour_split_rgb};
 
 use crate::colour::{colour_256to16, colour_find_rgb, colour_force_rgb, colour_palette_get};
 use crate::screen_::screen_mode_to_string;
@@ -113,6 +113,8 @@ pub struct TtyEnv {
     /// The terminal is in use (`TTY_STARTED`): tmux has set it up and
     /// not handed it back.
     pub started: bool,
+    /// The colours theme colours are drawn in (3.8).
+    pub theme_colours: ThemeColours,
 }
 
 /// What a cell's colours and link mean where it is drawn.
@@ -516,6 +518,7 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// (`tty_force_cursor_colour`).
     pub fn force_cursor_colour(&mut self, mut c: i32) {
         if c != -1 {
+            c = self.env.theme_colours.map(c);
             c = colour_force_rgb(c);
         }
         if c == self.st.ccolour {
@@ -1200,6 +1203,9 @@ impl<S: TtySink> TtyOut<'_, S> {
                 gc2.bg = style.defaults.bg;
             }
         }
+        gc2.fg = self.env.theme_colours.map(gc2.fg);
+        gc2.bg = self.env.theme_colours.map(gc2.bg);
+        gc2.us = self.env.theme_colours.map(gc2.us);
 
         // Ignore cell if it is the same as the last one.
         let last = &self.st.last_cell;
@@ -1383,6 +1389,7 @@ impl<S: TtySink> TtyOut<'_, S> {
                 gc.fg = c;
             }
         }
+        gc.fg = self.env.theme_colours.map(gc.fg);
 
         // Is this a 24-bit colour?
         if gc.fg & COLOUR_FLAG_RGB != 0 {
@@ -1429,6 +1436,7 @@ impl<S: TtySink> TtyOut<'_, S> {
                 gc.bg = c;
             }
         }
+        gc.bg = self.env.theme_colours.map(gc.bg);
 
         // Is this a 24-bit colour?
         if gc.bg & COLOUR_FLAG_RGB != 0 {
@@ -1476,6 +1484,7 @@ impl<S: TtySink> TtyOut<'_, S> {
                 gc.us = c;
             }
         }
+        gc.us = self.env.theme_colours.map(gc.us);
 
         // Convert underscore colour if only RGB can be supported.
         if !self.term.has(tty_code_code::TTYC_SETULC1) {
@@ -2472,6 +2481,31 @@ pub(crate) mod tests {
         assert_eq!(
             style_of(&mut st, &direct, &styled(none, rgb, rgb)),
             "^[[38;2;1;2;3m^[[48;2;1;2;3m"
+        );
+    }
+
+    #[test]
+    fn theme_colours_are_drawn_in_the_clients_colours() {
+        let none = GridAttr::empty();
+        let many = term(&[], "colors=256:setaf=\\E[38;5;%p1%dm:setab=\\E[48;5;%p1%dm");
+        let cyan = tmux_types::colour_theme(8);
+        let grey = tmux_types::colour_theme(2);
+        let mut env = TtyEnv::default();
+        // Not worked out: the default colours.
+        let mut st = state();
+        assert_eq!(written_env(&mut st, &many, env, |o| o.attributes(&styled(none, cyan, grey), &plain())), "");
+        env.theme_colours = ThemeColours::terminal();
+        let mut st = state();
+        assert_eq!(
+            written_env(&mut st, &many, env, |o| o.attributes(&styled(none, cyan, grey), &plain())),
+            "^[[38;5;6m^[[48;5;7m"
+        );
+        // A colour of a slot goes through the terminal's checks.
+        env.theme_colours.0[8] = tmux_types::colour_join_rgb(0x5f, 0x9e, 0xa0);
+        let mut st = state();
+        assert_eq!(
+            written_env(&mut st, &many, env, |o| o.attributes(&styled(none, cyan, 8), &plain())),
+            "^[[38;5;73m"
         );
     }
 

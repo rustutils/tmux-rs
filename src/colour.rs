@@ -422,11 +422,12 @@ mod tests {
 /// foreground (or with `bg` the background) on a terminal with `flags`,
 /// for the `c/f` and `c/b` format modifiers. RGB colours fall back to the
 /// 256 colour palette and those to the 16 colours when the terminal lacks
-/// them. None for a colour without an escape (none, terminal).
-///
-/// 3.8 also maps theme colours, which are not ported (Track 3).
-pub fn colour_toescape(mut colour: i32, bg: bool, flags: term_flags) -> Option<String> {
+/// them. None for a colour without an escape (none, terminal). A theme
+/// colour is first mapped with `theme`, the colours of the client the
+/// format is for or a plain terminal's without one.
+pub fn colour_toescape(mut colour: i32, bg: bool, flags: term_flags, theme: &ThemeColours) -> Option<String> {
     let o = if bg { 40 } else { 30 };
+    colour = theme.map(colour);
     if colour == 8 || colour == 9 {
         return Some(format!("\x1b[{}m", o + 9));
     }
@@ -476,12 +477,18 @@ mod toescape_tests {
     #[test]
     fn escapes() {
         let all = term_flags::TERM_256COLOURS | term_flags::TERM_RGBCOLOURS;
-        assert_eq!(colour_toescape(1, false, all).as_deref(), Some("\x1b[31m"));
-        assert_eq!(colour_toescape(8, true, all).as_deref(), Some("\x1b[49m"));
-        assert_eq!(colour_toescape(91, false, all).as_deref(), Some("\x1b[91m"));
-        assert_eq!(colour_toescape(200 | COLOUR_FLAG_256, false, all).as_deref(), Some("\x1b[38;5;200m"));
+        let t = ThemeColours::terminal();
+        assert_eq!(colour_toescape(1, false, all, &t).as_deref(), Some("\x1b[31m"));
+        assert_eq!(colour_toescape(8, true, all, &t).as_deref(), Some("\x1b[49m"));
+        assert_eq!(colour_toescape(91, false, all, &t).as_deref(), Some("\x1b[91m"));
+        assert_eq!(colour_toescape(200 | COLOUR_FLAG_256, false, all, &t).as_deref(), Some("\x1b[38;5;200m"));
         let rgb = colour_join_rgb(0x12, 0x34, 0x56);
-        assert_eq!(colour_toescape(rgb, true, all).as_deref(), Some("\x1b[48;2;18;52;86m"));
-        assert!(colour_toescape(rgb, true, term_flags::empty()).is_some_and(|s| !s.contains(";2;")));
+        assert_eq!(colour_toescape(rgb, true, all, &t).as_deref(), Some("\x1b[48;2;18;52;86m"));
+        assert!(colour_toescape(rgb, true, term_flags::empty(), &t).is_some_and(|s| !s.contains(";2;")));
+        // A theme colour is the client's colour for its slot.
+        assert_eq!(colour_toescape(colour_theme(8), false, all, &t).as_deref(), Some("\x1b[36m"));
+        let mut mine = ThemeColours::default();
+        mine.0[8] = 100 | COLOUR_FLAG_256;
+        assert_eq!(colour_toescape(colour_theme(8), true, all, &mine).as_deref(), Some("\x1b[48;5;100m"));
     }
 }

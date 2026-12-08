@@ -56,6 +56,9 @@ pub const OPTIONS_TABLE_IS_ARRAY: i32 = 0x1;
 pub const OPTIONS_TABLE_IS_HOOK: i32 = 0x2;
 /// Flag: the option is a style, checked when set.
 pub const OPTIONS_TABLE_IS_STYLE: i32 = 0x4;
+/// Flag: the option is a string that holds a colour, or a format that
+/// expands to one (3.8). A value without a format is checked when set.
+pub const OPTIONS_TABLE_IS_COLOUR: i32 = 0x8;
 
 /// The type of a table option.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,6 +146,10 @@ impl OptionTableEntry {
 
     pub fn is_style(&self) -> bool {
         self.flags & OPTIONS_TABLE_IS_STYLE != 0
+    }
+
+    pub fn is_colour(&self) -> bool {
+        self.flags & OPTIONS_TABLE_IS_COLOUR != 0
     }
 
     /// The index of `value` in the choices.
@@ -258,6 +265,8 @@ pub enum OptionsError {
     Invalid(String),
     #[error("invalid style: {0}")]
     InvalidStyle(String),
+    #[error("invalid colour: {0}")]
+    InvalidColour(String),
 }
 
 /// The key of an array item. Numbers sort before names, numbers by
@@ -1162,6 +1171,10 @@ fn check_string<X: OptionsExt>(
     if oe.is_style() && !text().contains("#{") && !X::is_valid_style(value) {
         return Err(OptionsError::InvalidStyle(text()));
     }
+    // style_parse_colour takes an empty value as no colour.
+    if oe.is_colour() && !text().contains("#{") && !text().is_empty() && X::parse_colour(&text()).is_none() {
+        return Err(OptionsError::InvalidColour(text()));
+    }
     Ok(())
 }
 
@@ -1232,7 +1245,7 @@ mod tests {
     static CHOICES: [&str; 3] = ["off", "on", "both"];
     static DEFAULT_ARR: [&str; 2] = ["one", "two"];
 
-    static TABLE: [OptionTableEntry; 12] = [
+    static TABLE: [OptionTableEntry; 13] = [
         OptionTableEntry {
             name: "base-index",
             type_: OptionType::Number,
@@ -1313,6 +1326,13 @@ mod tests {
             type_: OptionType::String,
             flags: OPTIONS_TABLE_IS_STYLE,
             default_str: Some("fg=red"),
+            ..OptionTableEntry::const_default()
+        },
+        OptionTableEntry {
+            name: "theme-black",
+            type_: OptionType::String,
+            flags: OPTIONS_TABLE_IS_COLOUR,
+            default_str: Some("colour0"),
             ..OptionTableEntry::const_default()
         },
     ];
@@ -1620,6 +1640,17 @@ mod tests {
         local
             .set_from_string(&[&global], Some(&TABLE[11]), "status-style", Some(b"bad#{x}"), false)
             .unwrap();
+    }
+
+    #[test]
+    fn a_colour_string_is_checked_unless_it_is_a_format() {
+        let mut oo = tree();
+        let oe = Some(&TABLE[12]);
+        let err = oo.set_from_string(&[], oe, "theme-black", Some(b"bad"), false).unwrap_err();
+        assert_eq!(err.to_string(), "invalid colour: bad");
+        for good in [&b"colour3"[..], b"", b"#{x}"] {
+            oo.set_from_string(&[], oe, "theme-black", Some(good), false).unwrap();
+        }
     }
 
     #[test]

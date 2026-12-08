@@ -747,14 +747,18 @@ impl FormatEnv for TreeEnv {
         // SAFETY: the pointer is used within this call only.
         let c = unsafe { self.ft().c_ptr() };
         let mut flags = term_flags::TERM_256COLOURS | term_flags::TERM_RGBCOLOURS;
+        let mut theme = ThemeColours::terminal();
         // SAFETY: the tree's client is valid (TreeEnv's invariant), and an
         // opened tty has a valid terminal.
         unsafe {
-            if !c.is_null() && (*c).tty.flags.intersects(tty_flags::TTY_OPENED) && (*c).tty.term.is_some() {
-                flags = (*c).tty.term().flags;
+            if !c.is_null() {
+                theme = (*c).tty.theme_colours;
+                if (*c).tty.flags.intersects(tty_flags::TTY_OPENED) && (*c).tty.term.is_some() {
+                    flags = (*c).tty.term().flags;
+                }
             }
         }
-        colour_toescape(colour, background, flags).map(String::into_bytes)
+        colour_toescape(colour, background, flags, &theme).map(String::into_bytes)
     }
 
     fn logging(&self) -> bool {
