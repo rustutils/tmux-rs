@@ -94,7 +94,7 @@ static WINDOW_TREE_ORDER_SEQ: [SortOrder; 4] = [
 ];
 
 #[repr(i32)]
-#[derive(Eq, PartialEq)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 enum window_tree_type {
     WINDOW_TREE_NONE,
     WINDOW_TREE_SESSION,
@@ -102,6 +102,10 @@ enum window_tree_type {
     WINDOW_TREE_PANE,
 }
 
+/// A line of the tree mode: what it is, its session's ID, its winlink's
+/// index (-1 for a session) and its pane's ID (-1 for a session or
+/// window). The entities are looked up again when the line is used.
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct window_tree_itemdata {
     type_: window_tree_type,
     session: i32,
@@ -110,7 +114,7 @@ struct window_tree_itemdata {
 }
 
 /// The tree mode's tree.
-type WindowTree = mode_tree_data<window_tree_modedata, NonNull<window_tree_itemdata>>;
+type WindowTree = mode_tree_data<window_tree_modedata, window_tree_itemdata>;
 
 struct window_tree_modedata {
     wp: Option<PaneId>,
@@ -122,9 +126,6 @@ struct window_tree_modedata {
     key_format: *mut u8,
     command: *mut u8,
     squash_groups: bool,
-
-    item_list: *mut *mut window_tree_itemdata,
-    item_size: u32,
 
     entered: *const u8,
 
@@ -140,14 +141,25 @@ struct window_tree_modedata {
     each: u32,
 }
 
-/// The mode tree tag of a winlink. C uses its address, the ID is as
-/// stable and cannot be taken for a session or pane address.
+/// The mode tree tag of a session. C uses the addresses of sessions,
+/// winlinks and panes, the IDs with the kind above them are as stable,
+/// and an entity made at a freed one's address does not take its state.
+fn window_tree_session_tag(s: SessionId) -> u64 {
+    (1 << 32) | u64::from(s.0)
+}
+
+/// The mode tree tag of a winlink, see [`window_tree_session_tag`].
 fn window_tree_winlink_tag(wl: WinlinkId) -> u64 {
-    u64::from(wl.0)
+    (2 << 32) | u64::from(wl.0)
+}
+
+/// The mode tree tag of a pane, see [`window_tree_session_tag`].
+fn window_tree_pane_tag(wp: PaneId) -> u64 {
+    (3 << 32) | u64::from(wp.0)
 }
 
 unsafe fn window_tree_pull_item(
-    item: NonNull<window_tree_itemdata>,
+    item: window_tree_itemdata,
     sp: *mut Option<NonNull<session>>,
     wlp: *mut Option<Winlink>,
     wp: *mut Option<NonNull<window_pane>>,
@@ -155,12 +167,12 @@ unsafe fn window_tree_pull_item(
     unsafe {
         *wp = None;
         *wlp = None;
-        *sp = session_find_by_id((*item.as_ptr()).session as u32);
+        *sp = session_find_by_id(item.session as u32);
         if (*sp).is_none() {
             return;
         }
 
-        if (*item.as_ptr()).type_ == window_tree_type::WINDOW_TREE_SESSION {
+        if item.type_ == window_tree_type::WINDOW_TREE_SESSION {
             *wlp = (*(*sp).unwrap().as_ptr()).curw();
             *wp = std::mem::transmute::<*mut window_pane, Option<NonNull<window_pane>>>(
                 window_active_pane(winlink_window((*wlp).unwrap())),
@@ -170,14 +182,14 @@ unsafe fn window_tree_pull_item(
 
         *wlp = winlink_find_by_index(
             (*(*sp).unwrap().as_ptr()).sid(),
-            (*item.as_ptr()).winlink,
+            item.winlink,
         );
         if (*wlp).is_none() {
             *sp = None;
             return;
         }
 
-        if (*item.as_ptr()).type_ == window_tree_type::WINDOW_TREE_WINDOW {
+        if item.type_ == window_tree_type::WINDOW_TREE_WINDOW {
             *wp = std::mem::transmute::<*mut window_pane, Option<NonNull<window_pane>>>(
                 window_active_pane(winlink_window((*wlp).unwrap())),
             );
@@ -185,7 +197,7 @@ unsafe fn window_tree_pull_item(
         }
 
         *wp = std::mem::transmute::<*mut window_pane, Option<NonNull<window_pane>>>(
-            window_pane_find_by_id((*item.as_ptr()).pane as u32),
+            window_pane_find_by_id(item.pane as u32),
         );
         if !window_has_pane(&*winlink_window((*wlp).unwrap()), (*wp).map(|p| PaneId((*p.as_ptr()).id))) {
             *wp = None;
@@ -194,24 +206,6 @@ unsafe fn window_tree_pull_item(
             *sp = None;
             *wlp = None;
         }
-    }
-}
-
-unsafe fn window_tree_add_item(data: NonNull<window_tree_modedata>) -> *mut window_tree_itemdata {
-    unsafe {
-        let data = data.as_ptr();
-        (*data).item_list =
-            xreallocarray_((*data).item_list, (*data).item_size as usize + 1).as_ptr();
-        let item: *mut window_tree_itemdata = xcalloc1() as *mut window_tree_itemdata;
-        *(*data).item_list.add((*data).item_size as usize) = item;
-        (*data).item_size += 1;
-        item
-    }
-}
-
-unsafe fn window_tree_free_item(item: *mut window_tree_itemdata) {
-    unsafe {
-        free_(item);
     }
 }
 
@@ -228,11 +222,12 @@ unsafe fn window_tree_build_pane(
 
         window_pane_index(wp, &raw mut idx);
 
-        let item = window_tree_add_item(data);
-        (*item).type_ = window_tree_type::WINDOW_TREE_PANE;
-        (*item).session = (*s).id as i32;
-        (*item).winlink = wl.idx;
-        (*item).pane = (*wp).id as i32;
+        let item = window_tree_itemdata {
+            type_: window_tree_type::WINDOW_TREE_PANE,
+            session: (*s).id as i32,
+            winlink: wl.idx,
+            pane: (*wp).id as i32,
+        };
 
         let text: *mut u8 =
             format_single_bytes(null_mut(), (*data.as_ptr()).format, null_mut(), s, Some(wl.id), wp);
@@ -241,8 +236,8 @@ unsafe fn window_tree_build_pane(
         mode_tree_add(
             (*data.as_ptr()).data,
             Some(parent),
-            NonNull::new(item).unwrap(),
-            wp as u64,
+            item,
+            window_tree_pane_tag(PaneId((*wp).id)),
             cstr_to_str(name),
             text,
             None,
@@ -289,18 +284,18 @@ unsafe fn window_tree_build_window(
 ) -> i32 {
     unsafe {
         let data: NonNull<window_tree_modedata> = modedata.cast();
-        let item: *mut window_tree_itemdata;
 
         let mti: TreeItemId;
         let name: *mut u8;
         let text: *mut u8;
 
         'empty: {
-            item = window_tree_add_item(data);
-            (*item).type_ = window_tree_type::WINDOW_TREE_WINDOW;
-            (*item).session = (*s).id as i32;
-            (*item).winlink = wl.idx;
-            (*item).pane = -1;
+            let item = window_tree_itemdata {
+                type_: window_tree_type::WINDOW_TREE_WINDOW,
+                session: (*s).id as i32,
+                winlink: wl.idx,
+                pane: -1,
+            };
 
             text = format_single_bytes(
                 null_mut(),
@@ -320,7 +315,7 @@ unsafe fn window_tree_build_window(
             mti = mode_tree_add(
                 (*data.as_ptr()).data,
                 Some(parent),
-                NonNull::new(item).unwrap(),
+                item,
                 window_tree_winlink_tag(wl.id),
                 cstr_to_str(name),
                 text,
@@ -354,8 +349,6 @@ unsafe fn window_tree_build_window(
             return 1;
         }
         // empty:
-        window_tree_free_item(item);
-        (*data.as_ptr()).item_size -= 1;
         mode_tree_remove((*data.as_ptr()).data, mti);
         0
     }
@@ -376,12 +369,13 @@ unsafe fn window_tree_build_session(
     unsafe {
         let data: NonNull<window_tree_modedata> = modedata.cast();
 
-        let item = window_tree_add_item(data);
         let data = data.as_ptr();
-        (*item).type_ = window_tree_type::WINDOW_TREE_SESSION;
-        (*item).session = (*s).id as i32;
-        (*item).winlink = -1;
-        (*item).pane = -1;
+        let item = window_tree_itemdata {
+            type_: window_tree_type::WINDOW_TREE_SESSION,
+            session: (*s).id as i32,
+            winlink: -1,
+            pane: -1,
+        };
 
         let text = format_single_bytes(
             null_mut(),
@@ -396,8 +390,8 @@ unsafe fn window_tree_build_session(
         let mti = mode_tree_add(
             (*data).data,
             None,
-            NonNull::new(item).unwrap(),
-            s as u64,
+            item,
+            window_tree_session_tag(SessionId((*s).id)),
             &(*s).name,
             text,
             Some(expanded),
@@ -414,8 +408,6 @@ unsafe fn window_tree_build_session(
             }
         }
         if empty == n {
-            window_tree_free_item(item);
-            (*data).item_size -= 1;
             mode_tree_remove((*data).data, mti);
         }
     }
@@ -440,13 +432,6 @@ unsafe fn window_tree_build(
         // u_int n, i;
         let current = session_group_contains((*data).fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()));
 
-        for i in 0..(*data).item_size {
-            window_tree_free_item(*(*data).item_list.add(i as usize));
-        }
-        free_((*data).item_list);
-        (*data).item_list = null_mut();
-        (*data).item_size = 0;
-
         for s in sort_get_sessions(sort_crit) {
             if (*data).squash_groups
                 && let Some(sg) = session_group_contains(s)
@@ -462,7 +447,7 @@ unsafe fn window_tree_build(
 
         match (*data).type_ {
             window_tree_type::WINDOW_TREE_NONE => (),
-            window_tree_type::WINDOW_TREE_SESSION => *tag = (*data).fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()) as u64,
+            window_tree_type::WINDOW_TREE_SESSION => *tag = (*data).fs.s.map_or(0, window_tree_session_tag),
             window_tree_type::WINDOW_TREE_WINDOW => {
                 *tag = (*data).fs.wl.map_or(0, window_tree_winlink_tag);
             }
@@ -470,7 +455,7 @@ unsafe fn window_tree_build(
                 if window_count_panes(&*winlink_window(winlink_of((*data).fs.wl))) == 1 {
                     *tag = (*data).fs.wl.map_or(0, window_tree_winlink_tag);
                 } else {
-                    *tag = (*data).fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()) as u64;
+                    *tag = (*data).fs.wp.map_or(0, window_tree_pane_tag);
                 }
             }
         }
@@ -832,7 +817,7 @@ unsafe fn window_tree_draw_window(
 
 unsafe fn window_tree_draw(
     modedata: NonNull<window_tree_modedata>,
-    &item: &NonNull<window_tree_itemdata>,
+    &item: &window_tree_itemdata,
     ctx: *mut screen_write_ctx,
     sx: u32,
     sy: u32,
@@ -847,7 +832,7 @@ unsafe fn window_tree_draw(
             return;
         };
 
-        match (*item.as_ptr()).type_ {
+        match item.type_ {
             window_tree_type::WINDOW_TREE_NONE => (),
             window_tree_type::WINDOW_TREE_SESSION => {
                 window_tree_draw_session(modedata.as_ptr(), transmute_ptr(sp), ctx, sx, sy);
@@ -869,7 +854,7 @@ unsafe fn window_tree_draw(
 
 unsafe fn window_tree_search(
     _data: NonNull<window_tree_modedata>,
-    &item: &NonNull<window_tree_itemdata>,
+    &item: &window_tree_itemdata,
     ss: &CStr,
 ) -> bool {
     unsafe {
@@ -879,7 +864,7 @@ unsafe fn window_tree_search(
         let mut wp: Option<NonNull<window_pane>> = None;
         window_tree_pull_item(item, &raw mut s, &raw mut wl, &raw mut wp);
 
-        match (*item.as_ptr()).type_ {
+        match item.type_ {
             window_tree_type::WINDOW_TREE_NONE => return false,
             window_tree_type::WINDOW_TREE_SESSION => {
                 if let Some(s) = s {
@@ -933,13 +918,13 @@ unsafe fn window_tree_menu(data: NonNull<window_tree_modedata>, c: *mut client, 
 /// Both must be the tree mode's item data.
 unsafe fn window_tree_swap(
     _data: NonNull<window_tree_modedata>,
-    &cur: &NonNull<window_tree_itemdata>,
-    &other: &NonNull<window_tree_itemdata>,
+    &cur: &window_tree_itemdata,
+    &other: &window_tree_itemdata,
     sort_crit: &SortCriteria,
 ) -> bool {
     unsafe {
-                if (*cur.as_ptr()).type_ != (*other.as_ptr()).type_
-            || (*cur.as_ptr()).type_ != window_tree_type::WINDOW_TREE_WINDOW
+                if cur.type_ != other.type_
+            || cur.type_ != window_tree_type::WINDOW_TREE_WINDOW
         {
             return false;
         }
@@ -991,7 +976,7 @@ unsafe fn window_tree_swap(
 
 unsafe fn window_tree_get_key(
     data: NonNull<window_tree_modedata>,
-    &item: &NonNull<window_tree_itemdata>,
+    &item: &window_tree_itemdata,
     line: u32,
 ) -> key_code {
     unsafe {
@@ -1003,9 +988,9 @@ unsafe fn window_tree_get_key(
 
         let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, format_flags::empty());
         window_tree_pull_item(item, &raw mut s, &raw mut wl, &raw mut wp);
-        if (*item.as_ptr()).type_ == window_tree_type::WINDOW_TREE_SESSION {
+        if item.type_ == window_tree_type::WINDOW_TREE_SESSION {
             format_defaults(ft, null_mut(), s, None, None);
-        } else if (*item.as_ptr()).type_ == window_tree_type::WINDOW_TREE_WINDOW {
+        } else if item.type_ == window_tree_type::WINDOW_TREE_WINDOW {
             format_defaults(ft, null_mut(), s, wl.map(|wl| wl.id), None);
         } else {
             format_defaults(ft, null_mut(), s, wl.map(|wl| wl.id), wp);
@@ -1098,11 +1083,6 @@ unsafe fn window_tree_destroy(data: NonNull<window_tree_modedata>) {
             return;
         }
 
-        for i in 0..(*data).item_size {
-            window_tree_free_item(*(*data).item_list.add(i as usize));
-        }
-        free_((*data).item_list);
-
         free_((*data).format);
         free_((*data).key_format);
         free_((*data).command);
@@ -1139,7 +1119,7 @@ unsafe fn window_tree_update(wme: NonNull<window_mode_entry>) {
 }
 
 unsafe fn window_tree_get_target(
-    item: NonNull<window_tree_itemdata>,
+    item: window_tree_itemdata,
     fs: *mut cmd_find_state,
 ) -> Option<String> {
     unsafe {
@@ -1150,7 +1130,7 @@ unsafe fn window_tree_get_target(
         window_tree_pull_item(item, &raw mut s, &raw mut wl, &raw mut wp);
 
         let mut target = None;
-        match (*item.as_ptr()).type_ {
+        match item.type_ {
             window_tree_type::WINDOW_TREE_NONE => (),
             window_tree_type::WINDOW_TREE_SESSION => {
                 if let Some(s) = s {
@@ -1191,7 +1171,7 @@ unsafe fn window_tree_get_target(
 
 unsafe fn window_tree_command_each(
     data: NonNull<window_tree_modedata>,
-    &item: &NonNull<window_tree_itemdata>,
+    &item: &window_tree_itemdata,
     c: *mut client,
     _key: key_code,
 ) {
@@ -1289,7 +1269,7 @@ unsafe fn window_tree_command_free(modedata: NonNull<window_tree_modedata>) {
 
 unsafe fn window_tree_kill_each(
     _: NonNull<window_tree_modedata>,
-    &item: &NonNull<window_tree_itemdata>,
+    &item: &window_tree_itemdata,
     _: *mut client,
     _: key_code,
 ) {
@@ -1300,7 +1280,7 @@ unsafe fn window_tree_kill_each(
         let mut wp = None;
         window_tree_pull_item(item, &raw mut s, &raw mut wl, &raw mut wp);
 
-        match (*item.as_ptr()).type_ {
+        match item.type_ {
             window_tree_type::WINDOW_TREE_NONE => (),
             window_tree_type::WINDOW_TREE_SESSION => {
                 if let Some(s) = s {
@@ -1378,7 +1358,7 @@ unsafe fn window_tree_mouse(
     data: *mut window_tree_modedata,
     key: key_code,
     mut x: u32,
-    item: NonNull<window_tree_itemdata>,
+    item: window_tree_itemdata,
 ) -> key_code {
     unsafe {
         let mut s = None;
@@ -1411,7 +1391,7 @@ unsafe fn window_tree_mouse(
         }
 
         window_tree_pull_item(item, &raw mut s, &raw mut wl, &raw mut wp);
-        if (*item.as_ptr()).type_ == window_tree_type::WINDOW_TREE_SESSION {
+        if item.type_ == window_tree_type::WINDOW_TREE_SESSION {
             let Some(s) = s else {
                 return KEYC_NONE;
             };
@@ -1424,7 +1404,7 @@ unsafe fn window_tree_mouse(
             }
             return '\r' as key_code;
         }
-        if (*item.as_ptr()).type_ == window_tree_type::WINDOW_TREE_WINDOW {
+        if item.type_ == window_tree_type::WINDOW_TREE_WINDOW {
             let Some(wl) = wl else {
                 return KEYC_NONE;
             };
@@ -1432,7 +1412,7 @@ unsafe fn window_tree_mouse(
             let w = winlink_window(wl);
             let clicked = (*w).state.panes.ids().get(((*data).start + x) as usize).copied();
             if let Some(wp) = NonNull::new(window_pane_ptr(clicked)) {
-                mode_tree_set_current((*data).data, wp.addr().get() as u64);
+                mode_tree_set_current((*data).data, window_tree_pane_tag(PaneId((*wp.as_ptr()).id)));
             }
             return '\r' as key_code;
         }
@@ -1487,9 +1467,9 @@ unsafe fn window_tree_key(
                 b'<' => (*data).offset -= 1,
                 b'>' => (*data).offset += 1,
                 b'H' => {
-                    mode_tree_expand((*data).data, (*fsp).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()) as u64);
+                    mode_tree_expand((*data).data, (*fsp).s.map_or(0, window_tree_session_tag));
                     mode_tree_expand((*data).data, (*fsp).wl.map_or(0, window_tree_winlink_tag));
-                    if !mode_tree_set_current((*data).data, pane_ptr_from_id((*wme.as_ptr()).wp) as u64) {
+                    if !mode_tree_set_current((*data).data, (*wme.as_ptr()).wp.map_or(0, window_tree_pane_tag)) {
                         mode_tree_set_current((*data).data, (*fsp).wl.map_or(0, window_tree_winlink_tag));
                     }
                 }
@@ -1505,7 +1485,7 @@ unsafe fn window_tree_key(
                 b'x' => {
                     window_tree_pull_item(item, &raw mut ns, &raw mut nwl, &raw mut nwp);
                     // TODO there were breaks here which would have broken out
-                    match (*item.as_ptr()).type_ {
+                    match item.type_ {
                         window_tree_type::WINDOW_TREE_NONE => (),
                         window_tree_type::WINDOW_TREE_SESSION => {
                             if let Some(ns) = ns {
