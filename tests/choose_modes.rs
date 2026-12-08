@@ -8,8 +8,8 @@
 //! pane's screen with its styles, the cursor and a format of the inner
 //! server. `theme` is terminal and every style the modes draw with is
 //! set, so the theme colours of 3.8's modes are fixed ANSI colours.
-//! tree-mode-selection-style and tree-mode-border-style are set with -q,
-//! as this build does not have them yet.
+//! tree-mode-preview-style is set with -q, as this build does not have
+//! it yet (run D).
 //!
 //! The sessions, windows and panes are named and their panes print a
 //! fixed text. Panes run explicit commands, never a shell. The terminal
@@ -34,11 +34,11 @@ const LOOK: &[&[&str]] = &[
     &["set", "-g", "mode-style", "fg=black,bg=yellow"],
     &[
         "set",
-        "-gq",
+        "-g",
         "tree-mode-selection-style",
         "fg=black,bg=yellow",
     ],
-    &["set", "-gq", "tree-mode-border-style", "fg=blue"],
+    &["set", "-g", "tree-mode-border-style", "fg=blue"],
     &["set", "-gq", "tree-mode-preview-style", "fg=red"],
     &["set", "-g", "status", "off"],
 ];
@@ -130,7 +130,7 @@ const fn case(
 
 /// The template of a chosen case, which keeps the target of the line
 /// chosen. A screen is compared too, but the line the mode was on is
-/// clear from the target even where the drawing differs (ENG-401).
+/// clear from the target even where the drawing differs (ENG-174).
 const CHOSEN: &str = "set -g @chosen '%%'";
 
 /// A case whose keys end with choosing a line of a mode opened with the
@@ -522,46 +522,44 @@ const CASES: &[ModeCase] = &[
 ];
 
 /// The cases that differ from 3.8, with the issue that makes them match.
-/// Run C of the series draws the mode tree as 3.8 (line prefixes in theme
-/// colours, the selection and border styles), run E ports customize mode.
+/// The mode tree is drawn as 3.8 since run C. The tree mode cases differ
+/// by the tree mode's own changes (its line format and the pane of a
+/// window with one pane), which run D ports, and customize mode
+/// by its own, run E.
 const KNOWN: &[(&str, &str)] = &[
-    ("buffers", "ENG-401"),
-    ("buffers_by_name", "ENG-401"),
-    ("buffers_deleted", "ENG-401"),
-    ("buffers_tagged_and_deleted", "ENG-401"),
     ("customize_mode", "ENG-174"),
     ("customize_mode_moved", "ENG-174"),
     ("customize_flag_toggled", "ENG-174"),
     ("customize_option_reset", "ENG-174"),
     ("customize_option_set", "ENG-174"),
-    ("tree_all_tagged", "ENG-401"),
-    ("tree_all_untagged", "ENG-401"),
-    ("tree_collapsed", "ENG-401"),
-    ("tree_end_and_home", "ENG-401"),
-    ("tree_expanded", "ENG-401"),
-    ("tree_expanded_with_right", "ENG-401"),
-    ("tree_filter_typed", "ENG-401"),
-    ("tree_filtered", "ENG-401"),
-    ("tree_filtered_to_nothing", "ENG-401"),
-    ("tree_left_to_the_parent", "ENG-401"),
-    ("tree_moved_down_and_collapsed", "ENG-401"),
-    ("tree_of_sessions", "ENG-401"),
-    ("tree_of_windows", "ENG-401"),
-    ("tree_pages", "ENG-401"),
-    ("tree_preview_toggled", "ENG-401"),
-    ("tree_reversed", "ENG-401"),
-    ("tree_searched", "ENG-401"),
-    ("tree_searched_again", "ENG-401"),
-    ("tree_searched_back", "ENG-401"),
-    ("tree_searched_in_a_collapsed_tree", "ENG-401"),
-    ("tree_sorted_by_name", "ENG-401"),
-    ("tree_tagged", "ENG-401"),
-    ("tree_tagged_child_untags_parent", "ENG-401"),
-    ("tree_window_swapped", "ENG-401"),
-    ("tree_wrapped_up", "ENG-401"),
-    ("tree_with_a_format", "ENG-401"),
-    ("tree_without_preview", "ENG-401"),
-    ("tree_zoomed", "ENG-401"),
+    ("tree_all_tagged", "ENG-174"),
+    ("tree_all_untagged", "ENG-174"),
+    ("tree_collapsed", "ENG-174"),
+    ("tree_end_and_home", "ENG-174"),
+    ("tree_expanded", "ENG-174"),
+    ("tree_expanded_with_right", "ENG-174"),
+    ("tree_filter_typed", "ENG-174"),
+    ("tree_filtered", "ENG-174"),
+    ("tree_filtered_to_nothing", "ENG-174"),
+    ("tree_left_to_the_parent", "ENG-174"),
+    ("tree_moved_down_and_collapsed", "ENG-174"),
+    ("tree_of_sessions", "ENG-174"),
+    ("tree_of_windows", "ENG-174"),
+    ("tree_pages", "ENG-174"),
+    ("tree_preview_toggled", "ENG-174"),
+    ("tree_reversed", "ENG-174"),
+    ("tree_searched", "ENG-174"),
+    ("tree_searched_again", "ENG-174"),
+    ("tree_searched_back", "ENG-174"),
+    ("tree_searched_in_a_collapsed_tree", "ENG-174"),
+    ("tree_sorted_by_name", "ENG-174"),
+    ("tree_tagged", "ENG-174"),
+    ("tree_tagged_child_untags_parent", "ENG-174"),
+    ("tree_window_swapped", "ENG-174"),
+    ("tree_wrapped_up", "ENG-174"),
+    ("tree_with_a_format", "ENG-174"),
+    ("tree_without_preview", "ENG-174"),
+    ("tree_zoomed", "ENG-174"),
 ];
 
 /// The overlays net's case for `c`: an 80 by 24 terminal, the mode

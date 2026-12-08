@@ -145,6 +145,26 @@ pub(crate) unsafe fn format_drawer(
     }
 }
 
+/// The layout of `format_draw` without ranges for a screen with these
+/// `hyperlinks`: `expanded` in `available` columns with `base` as the
+/// default cell, keeping the colours of `base` with `default_colours`.
+///
+/// # Safety
+/// The hyperlinks must be valid or None.
+pub(crate) unsafe fn format_layout(
+    hyperlinks: Option<*mut hyperlinks>,
+    base: &GridCell,
+    available: u32,
+    expanded: &[u8],
+    default_colours: bool,
+) -> Drawn {
+    let mut host = ScreenHost {
+        hyperlinks,
+        logging: log_get_level() != 0,
+    };
+    draw::draw(&mut host, base, available, expanded, false, default_colours)
+}
+
 /// The display width of an expanded format, without its styles
 /// (`format_width`, from the format crate).
 pub fn format_width(expanded: &str) -> u32 {

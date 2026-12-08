@@ -45,7 +45,7 @@
 36 src/events/mod.rs
 64 src/file.rs
 453 src/format.rs
-5 src/format_draw_.rs
+6 src/format_draw_.rs
 56 src/format_env.rs
 22 src/hook_monitor.rs
 12 src/hooks.rs
@@ -64,7 +64,7 @@
 25 src/menu_/mod.rs
 2 src/message_log/mod.rs
 4 src/mode_ops.rs
-87 src/mode_tree/mod.rs
+92 src/mode_tree/mod.rs
 6 src/monitor/mod.rs
 9 src/names.rs
 4 src/options_/changes.rs
@@ -83,7 +83,7 @@
 16 src/resize.rs
 8 src/screen_.rs
 44 src/screen_redraw.rs
-81 src/screen_write.rs
+79 src/screen_write.rs
 38 src/server.rs
 15 src/server_acl/mod.rs
 139 src/server_client.rs

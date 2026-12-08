@@ -233,7 +233,7 @@ unsafe fn window_tree_build_pane(
             format_single_bytes(null_mut(), (*data.as_ptr()).format, null_mut(), s, Some(wl.id), wp);
         let name = format_nul!("{idx}");
 
-        mode_tree_add(
+        let mti = mode_tree_add(
             (*data.as_ptr()).data,
             Some(parent),
             item,
@@ -244,6 +244,7 @@ unsafe fn window_tree_build_pane(
         );
         free_(text);
         free_(name);
+        mode_tree_align(&mut *(*data.as_ptr()).data, mti, 1);
     }
 }
 
@@ -323,6 +324,7 @@ unsafe fn window_tree_build_window(
             );
             free_(text);
             free_(name);
+            mode_tree_align(&mut *(*data.as_ptr()).data, mti, 1);
 
             let wp = window_pane_ptr((*winlink_window(wl)).state.panes.first());
             if wp.is_null() {
@@ -1066,6 +1068,7 @@ unsafe fn window_tree_init(
             &raw mut s,
         );
         mode_tree_zoom((*data).data, args);
+        mode_tree_view_name(&mut *(*data).data, "preview");
 
         mode_tree_build((*data).data);
         mode_tree_draw(&mut *(*data).data);

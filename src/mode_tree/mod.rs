@@ -18,11 +18,17 @@ use crate::prompt_history::prompt_history_add;
 use crate::sort::{SortCriteria, SortOrder};
 use crate::*;
 
+mod draw;
 mod tree;
 #[cfg(test)]
 mod tests;
 
 pub use self::tree::{ModeTree, TreeItemId, TreeKey, contains as search_contains};
+use self::draw::{TreeHost, TreeLook};
+use crate::format_draw_::format_layout;
+use crate::format_env::format_engine_expand;
+use crate::screen_write::with_writer;
+use tmux_format::draw::Drawn;
 
 /// What a mode gives its tree: callbacks that take the mode's data `D`
 /// and its item values `I`.
@@ -84,6 +90,8 @@ pub struct mode_tree_data<D, I> {
     prompt_cx: u32,
     /// Whether the prompt is on the first line.
     prompt_top: bool,
+    /// What the preview shows, named in its title (3.8).
+    view_name: Option<&'static str>,
 }
 
 /// The owner of a tree mode's open menu: the tree, the client that
@@ -306,6 +314,7 @@ pub unsafe fn mode_tree_start<D, I: Clone>(
             prompt: None,
             prompt_cx: 0,
             prompt_top: false,
+            view_name: None,
         });
         mtd.screen.mode &= !mode_flag::MODE_CURSOR;
         *s = &raw mut mtd.screen;
@@ -497,6 +506,17 @@ pub unsafe fn mode_tree_no_tag<D, I: Clone>(mtd: *mut mode_tree_data<D, I>, id: 
     unsafe { (*mtd).tree.item_mut(id).no_tag = true }
 }
 
+/// Names what the preview shows, for its title (`mode_tree_view_name`).
+pub fn mode_tree_view_name<D, I: Clone>(mtd: &mut mode_tree_data<D, I>, name: &'static str) {
+    mtd.view_name = Some(name);
+}
+
+/// Lines an item's name up with the names at its depth: 1 on the right,
+/// -1 on the left, 0 not at all (`mode_tree_align`).
+pub fn mode_tree_align<D, I: Clone>(mtd: &mut mode_tree_data<D, I>, id: TreeItemId, align: i32) {
+    mtd.tree.item_mut(id).align = align;
+}
+
 /// Takes an item out of the tree being built.
 ///
 /// # Safety
@@ -505,8 +525,57 @@ pub unsafe fn mode_tree_remove<D, I: Clone>(mtd: *mut mode_tree_data<D, I>, id: 
     unsafe { (*mtd).tree.remove(id) }
 }
 
+/// The server side of the drawing: the pane's format tree for the
+/// prefixes and the layout of formats on the mode's screen.
+struct DrawFormats {
+    ft: *mut format_tree,
+    hyperlinks: Option<*mut hyperlinks>,
+}
+
+impl DrawFormats {
+    /// Makes the format tree of pane `wp` for one draw on screen `s`.
+    ///
+    /// # Safety
+    /// `wp` must be a live pane and `s` a valid screen that outlives the
+    /// value.
+    unsafe fn new(wp: *mut window_pane, s: *mut screen) -> Self {
+        unsafe {
+            Self {
+                ft: format_create_defaults(null_mut(), null_mut(), null_mut(), None, wp),
+                hyperlinks: (*s).hyperlinks_ptr(),
+            }
+        }
+    }
+}
+
+impl Drop for DrawFormats {
+    fn drop(&mut self) {
+        // SAFETY: the tree was made by new and is freed only here.
+        unsafe { format_free(self.ft) }
+    }
+}
+
+impl TreeHost for DrawFormats {
+    fn expand(&mut self, template: &str, values: &[(&str, String)]) -> Vec<u8> {
+        // SAFETY: the tree lives as long as the value (new and Drop).
+        unsafe {
+            for (key, value) in values {
+                format_add_bytes(self.ft, key.as_bytes(), value.as_bytes());
+            }
+            format_engine_expand(self.ft, template.as_bytes(), false)
+        }
+    }
+
+    fn layout(&mut self, base: &GridCell, available: u32, text: &[u8], default_colours: bool) -> Drawn {
+        // SAFETY: the hyperlinks are the screen's, which outlives the
+        // value (new).
+        unsafe { format_layout(self.hyperlinks, base, available, text, default_colours) }
+    }
+}
+
 /// Draws the tree, the preview of the current item and the prompt into
-/// the mode's screen.
+/// the mode's screen (3.8's `mode_tree_draw`): the tree's own drawing,
+/// then the mode's preview where it leaves room for one.
 ///
 /// # Safety
 /// `mtd` must be a valid mode tree on a live pane.
@@ -515,179 +584,30 @@ pub unsafe fn mode_tree_draw<D, I: Clone>(mtd: &mut mode_tree_data<D, I>) {
         let wp = pane_ptr_from_id(mtd.wp);
         let s = &raw mut mtd.screen;
         let oo = (*window_pane_window(wp)).options;
-        let mut ctx = screen_write_ctx::new();
 
-        let mut gc0: GridCell = zeroed();
-        let mut gc: GridCell = zeroed();
-
-        'done: {
-            if mtd.tree.lines.is_empty() {
-                return;
-            }
-            let tree = &mtd.tree;
-
-            memcpy__(&raw mut gc0, &raw const GRID_DEFAULT_CELL);
-            memcpy__(&raw mut gc, &raw const GRID_DEFAULT_CELL);
-            style_apply(&mut gc, oo, "mode-style", null_mut());
-
-            let w = tree.width;
-            let h = tree.height;
-
-            screen_write_start(&raw mut ctx, s);
-            screen_write_clearscreen(&raw mut ctx, 8);
-
-            let mut keylen: usize = 0;
-            for line in &tree.lines {
-                let mti = tree.item(line.item);
-                if mti.key == KEYC_NONE {
-                    continue;
-                }
-                if mti.keystr.len() + 3 > keylen {
-                    keylen = mti.keystr.len() + 3;
-                }
-            }
-
-            for (i, line) in tree.lines.iter().enumerate() {
-                if (i as u32) < tree.offset {
-                    continue;
-                }
-                if i as u32 > (tree.offset + h).wrapping_sub(1) {
-                    break;
-                }
-                let mti = tree.item(line.item);
-
-                screen_write_cursormove(&raw mut ctx, 0, i as i32 - tree.offset as i32, 0);
-
-                let key = if mti.key != KEYC_NONE {
-                    let pad = keylen - 2 - mti.keystr.len();
-                    format!("({0}){2:>1$}", mti.keystr, pad, "")
-                } else {
-                    String::new()
-                };
-
-                let symbol = if line.flat {
-                    ""
-                } else if !mti.has_children() {
-                    "  "
-                } else if mti.expanded {
-                    "- "
-                } else {
-                    "+ "
-                };
-
-                let mut start = String::new();
-                if line.depth != 0 {
-                    let parent_last = mti.parent().is_some_and(|p| tree.lines[tree.item(p).line as usize].last);
-                    for _ in 1..line.depth {
-                        if parent_last {
-                            start.push_str("    ");
-                        } else {
-                            start.push_str("\x01x\x01   ");
-                        }
-                    }
-                    if line.last {
-                        start.push_str("\x01mq\x01> ");
-                    } else {
-                        start.push_str("\x01tq\x01> ");
-                    }
-                }
-                start.push_str(symbol);
-
-                let tag = if mti.tagged { "*" } else { "" };
-                let text = format!(
-                    "{1:<0$}{2}{3}{4}{5}",
-                    keylen,
-                    key,
-                    start,
-                    mti.name,
-                    tag,
-                    if mti.text.is_some() { ": " } else { "" },
-                );
-                let mut width = utf8_cstrwidth_(text.as_bytes());
-                if width > w {
-                    width = w;
-                }
-
-                if mti.tagged {
-                    gc.attr ^= GridAttr::GRID_ATTR_BRIGHT;
-                    gc0.attr ^= GridAttr::GRID_ATTR_BRIGHT;
-                }
-
-                if i as u32 != tree.current {
-                    screen_write_clearendofline(&raw mut ctx, 8);
-                    screen_write_nputs!(&raw mut ctx, w as isize, &raw mut gc0, "{}", text);
-                    // The text may hold bytes that are not UTF-8, drawn as
-                    // 3.8 draws them.
-                    if let Some(text) = &mti.text {
-                        format_draw(&raw mut ctx, &raw mut gc0, w - width, text, null_mut(), 0);
-                    }
-                } else {
-                    screen_write_clearendofline(&raw mut ctx, gc.bg as u32);
-                    screen_write_nputs!(&raw mut ctx, w as isize, &raw mut gc, "{}", text);
-                    if let Some(text) = &mti.text {
-                        format_draw(&raw mut ctx, &raw mut gc, w - width, text, null_mut(), 0);
-                    }
-                }
-
-                if mti.tagged {
-                    gc.attr ^= GridAttr::GRID_ATTR_BRIGHT;
-                    gc0.attr ^= GridAttr::GRID_ATTR_BRIGHT;
-                }
-            }
-
-            let sy = screen_size_y(s);
-            if !tree.preview || sy <= 4 || h <= 4 || sy - h <= 4 || w <= 4 {
-                break 'done;
-            }
-
-            let mut id = tree.lines[tree.current as usize].item;
-            if tree.item(id).draw_as_parent {
-                id = tree.item(id).parent().expect("an item drawn as its parent has one");
-            }
-            let mti = tree.item(id);
-
-            screen_write_cursormove(&raw mut ctx, 0, h as i32, 0);
-            screen_write_box(&raw mut ctx, w, sy - h, box_lines::BOX_LINES_DEFAULT, null(), None);
-
-            let text = if !tree.sort_crit.order_seq.is_empty() {
-                format!(
-                    " {} (sort: {}{})",
-                    mti.name,
-                    tree.sort_crit.order.map_or("", SortOrder::name),
-                    if tree.sort_crit.reversed { ", reversed" } else { "" },
-                )
-            } else {
-                format!(" {}", mti.name)
-            };
-            if w - 2 >= text.len() as u32 {
-                screen_write_cursormove(&raw mut ctx, 1, h as i32, 0);
-                screen_write_puts!(&raw mut ctx, &raw mut gc0, "{}", text);
-
-                let n = if tree.no_matches { "no matches".len() } else { "active".len() };
-
-                if tree.filter.is_some() && w as usize - 2 >= text.len() + 10 + n + 2 {
-                    screen_write_puts!(&raw mut ctx, &raw mut gc0, " (filter: ");
-                    if tree.no_matches {
-                        screen_write_puts!(&raw mut ctx, &raw mut gc, "no matches");
-                    } else {
-                        screen_write_puts!(&raw mut ctx, &raw mut gc0, "active");
-                    }
-                    screen_write_puts!(&raw mut ctx, &raw mut gc0, ") ");
-                } else {
-                    screen_write_puts!(&raw mut ctx, &raw mut gc0, " ");
-                }
-            }
-
-            let box_x = w - 4;
-            let box_y = sy - h - 2;
-
-            if box_x != 0 && box_y != 0 {
-                screen_write_cursormove(&raw mut ctx, 2, h as i32 + 1, 0);
-                let item = mti.data.clone();
-                (mtd.cbs.draw)(mtd.modedata, &item, &raw mut ctx, box_x, box_y);
-            }
+        if mtd.tree.lines.is_empty() || mtd.tree.width == 0 || mtd.tree.height == 0 {
+            return;
         }
-        // done:
+
+        let mut look = TreeLook {
+            view_name: mtd.view_name,
+            ..TreeLook::default()
+        };
+        style_apply(&mut look.selection, oo, "tree-mode-selection-style", null_mut());
+        style_apply(&mut look.border, oo, "tree-mode-border-style", null_mut());
+
+        let mut ctx = screen_write_ctx::new();
+        screen_write_start(&raw mut ctx, s);
+        let preview = {
+            let mut host = DrawFormats::new(wp, s);
+            let tree = &mtd.tree;
+            with_writer(&raw mut ctx, |w| tree.draw(w, &look, &mut host))
+        };
+        if let Some(area) = preview {
+            let item = mtd.tree.item(area.item).data.clone();
+            (mtd.cbs.draw)(mtd.modedata, &item, &raw mut ctx, area.sx, area.sy);
+        }
+
         if mtd.prompt.is_some() {
             mode_tree_draw_prompt(mtd, &raw mut ctx);
         } else {

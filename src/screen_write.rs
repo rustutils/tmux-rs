@@ -458,11 +458,6 @@ pub(crate) use screen_write_vnputs;
 // The operations of the safe writer (screen_writer.rs), under their C
 // names for the C-shaped callers. Each builds a writer for the call.
 
-/// Clear to end of line from cursor.
-pub unsafe fn screen_write_clearendofline(ctx: *mut screen_write_ctx, bg: u32) {
-    unsafe { with_writer(ctx, |w| w.clear_end_of_line(bg)) }
-}
-
 /// Move cursor to px,py. -1 keeps a coordinate.
 pub unsafe fn screen_write_cursormove(ctx: *mut screen_write_ctx, px: i32, py: i32, origin: i32) {
     let opt = |v: i32| (v != -1).then_some(v as u32);

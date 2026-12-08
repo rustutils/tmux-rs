@@ -45,6 +45,9 @@ pub struct Item<T> {
     pub draw_as_parent: bool,
     /// May not be tagged.
     pub no_tag: bool,
+    /// How the name lines up with the names at its depth: 1 on the
+    /// right, -1 on the left, 0 not at all (`mode_tree_align`).
+    pub align: i32,
     /// The item's line, when it is shown.
     pub line: u32,
     /// The key that chooses it, `KEYC_NONE` for none.
@@ -247,6 +250,7 @@ impl<T> ModeTree<T> {
             tagged,
             draw_as_parent: false,
             no_tag: false,
+            align: 0,
             line: 0,
             key: KEYC_NONE,
             keystr: String::new(),

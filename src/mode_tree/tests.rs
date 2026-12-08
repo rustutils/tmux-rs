@@ -682,3 +682,258 @@ fn random_keys_keep_the_tree_whole() {
         }
     }
 }
+
+/// The drawing (`super::draw`) on a screen of its own, with formats
+/// expanded by the format engine over the line's values only and laid
+/// out with the server's style parser.
+mod drawing {
+    use std::collections::HashMap;
+
+    use tmux_format::draw::Drawn;
+    use tmux_format::{Engine, ExpandFlags, FormatEnv, LoopChild, LoopKind, LoopSort, Value};
+
+    use super::super::draw::{PreviewArea, TreeHost, TreeLook};
+    use super::*;
+    use crate::format_env::ServerHost;
+    use crate::screen_writer::testing::Recorder;
+    use crate::screen_writer::{ScreenWriter, WriterState};
+    use crate::style_::style_parse;
+    use crate::{GRID_DEFAULT_CELL, GridAttr, GridCell, screen};
+
+
+    /// A format tree holding only the values the drawing adds.
+    struct Values(HashMap<String, String>);
+
+    impl FormatEnv for Values {
+        fn lookup(&self, name: &[u8], _for_time: bool) -> Option<Value> {
+            let name = std::str::from_utf8(name).ok()?;
+            self.0.get(name).map(|v| Value::Bytes(v.as_bytes().to_vec()))
+        }
+
+        fn children(&self, _: LoopKind, _: LoopSort, _: &[u8]) -> Option<Vec<LoopChild<'_>>> {
+            None
+        }
+    }
+
+    struct Host {
+        engine: Engine,
+        values: Values,
+    }
+
+    impl tmux_format::draw::DrawHost for Host {
+        fn parse_style(&mut self, sy: &mut tmux_style::Style, base: &GridCell, text: &[u8]) -> bool {
+            style_parse(sy, base, text).is_ok()
+        }
+    }
+
+    impl TreeHost for Host {
+        fn expand(&mut self, template: &str, values: &[(&str, String)]) -> Vec<u8> {
+            for (k, v) in values {
+                self.values.0.insert((*k).to_string(), v.clone());
+            }
+            self.engine.expand(&ServerHost, &self.values, template.as_bytes(), ExpandFlags { time: false })
+        }
+
+        fn layout(&mut self, base: &GridCell, available: u32, text: &[u8], default_colours: bool) -> Drawn {
+            tmux_format::draw::draw(self, base, available, text, false, default_colours)
+        }
+    }
+
+    fn host() -> Host {
+        Host {
+            engine: Engine::new(),
+            values: Values(HashMap::new()),
+        }
+    }
+
+    /// Draws `tree` on a screen of `sx` by `sy` and returns the screen
+    /// and the preview's place.
+    fn draw(tree: &ModeTree<&'static str>, look: &TreeLook, sx: u32, sy: u32) -> (screen, Option<PreviewArea>) {
+        let mut s = crate::screen_writer::testing::screen(sx, sy);
+        let mut st = WriterState::new();
+        let mut sink = Recorder::default();
+        let preview = {
+            let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+            tree.draw(&mut w, look, &mut host())
+        };
+        (s, preview)
+    }
+
+    fn cell(s: &screen, x: u32, y: u32) -> GridCell {
+        s.grid.view_get_cell(x, y)
+    }
+
+    /// Row `y` as text, line drawing characters as the box characters
+    /// they stand for.
+    fn row(s: &screen, y: u32) -> String {
+        (0..s.grid.sx)
+            .map(|x| {
+                let gc = cell(s, x, y);
+                let text = String::from_utf8_lossy(&gc.data.data[..gc.data.size as usize]).into_owned();
+                if !gc.attr.intersects(GridAttr::GRID_ATTR_CHARSET) {
+                    return text;
+                }
+                match text.as_str() {
+                    "x" => "│",
+                    "q" => "─",
+                    "m" => "└",
+                    "t" => "├",
+                    "l" => "┌",
+                    "k" => "┐",
+                    "j" => "┘",
+                    "+" => "→",
+                    _ => "?",
+                }
+                .to_string()
+            })
+            .collect::<String>()
+            .trim_end()
+            .to_string()
+    }
+
+    fn rows(s: &screen, n: u32) -> Vec<String> {
+        (0..n).map(|y| row(s, y)).collect()
+    }
+
+    /// The sessions tree on 40 columns without a preview.
+    fn tree() -> ModeTree<&'static str> {
+        let specs = sessions();
+        let mut tree = built(&specs);
+        tree.preview = false;
+        tree.width = 40;
+        tree
+    }
+
+    #[test]
+    fn lines_have_keys_branches_and_marks() {
+        let (s, preview) = draw(&tree(), &TreeLook::default(), 40, 24);
+        assert_eq!(preview, None);
+        assert_eq!(
+            rows(&s, 9),
+            [
+                "(0) - a",
+                "(1) ├─→   a0",
+                "(2) ├─→ - a1",
+                "(3) │   ├─→ p0",
+                "(4) │   └─→ p1",
+                "(5) └─→   a2",
+                "(6) - b",
+                "(7) └─→ b0",
+                "",
+            ]
+        );
+    }
+
+    #[test]
+    fn names_line_up_by_depth_when_asked() {
+        let mut tree = tree();
+        for name in ["a0", "a1", "a2"] {
+            let id = (0..tree.lines.len())
+                .map(|i| tree.lines[i].item)
+                .find(|&id| tree.item(id).name == name)
+                .unwrap();
+            tree.item_mut(id).align = 1;
+            tree.item_mut(id).name = if name == "a1" { "long".to_string() } else { name.to_string() };
+        }
+        let (s, _) = draw(&tree, &TreeLook::default(), 40, 24);
+        assert_eq!(row(&s, 1), "(1) ├─→     a0");
+        assert_eq!(row(&s, 2), "(2) ├─→ - long");
+    }
+
+    #[test]
+    fn the_selected_line_is_styled_whole_and_a_tagged_line_is_cyan() {
+        let mut tree = tree();
+        tree.set_current(10);
+        let id = tree.lines[1].item;
+        tree.item_mut(id).tagged = true;
+        let mut look = TreeLook::default();
+        look.selection.bg = 3;
+        let (s, _) = draw(&tree, &look, 40, 24);
+        assert_eq!(row(&s, 1), "(1) ├─→   a0*");
+        for x in [0, 10, 39] {
+            assert_eq!(cell(&s, x, 1).bg, 3, "column {x}");
+        }
+        assert_eq!(cell(&s, 10, 1).fg, tmux_types::colour_theme(8));
+        assert_eq!(cell(&s, 10, 2).bg, GRID_DEFAULT_CELL.bg);
+        // The prefix is light grey, the name in the cell's colour.
+        assert_eq!(cell(&s, 0, 0).fg, tmux_types::colour_theme(2));
+        assert_eq!(cell(&s, 4, 0).fg, tmux_types::colour_theme(6), "the - mark is red");
+        assert_eq!(cell(&s, 6, 0).fg, GRID_DEFAULT_CELL.fg);
+    }
+
+    #[test]
+    fn an_item_with_text_has_a_separator() {
+        let mut tree = tree();
+        let id = tree.lines[0].item;
+        tree.item_mut(id).text = Some(b"#[fg=red]two windows".to_vec());
+        tree.set_current(2);
+        let (s, _) = draw(&tree, &TreeLook::default(), 40, 24);
+        assert_eq!(row(&s, 0), "(0) - a: two windows");
+        assert_eq!(cell(&s, 7, 0).fg, tmux_types::colour_theme(2));
+        assert_eq!(cell(&s, 9, 0).fg, 1);
+        // The selected line keeps the selection's colours.
+        tree.set_current(1);
+        let (s, _) = draw(&tree, &TreeLook::default(), 40, 24);
+        assert_eq!((cell(&s, 7, 0).fg, cell(&s, 9, 0).fg), (8, 8));
+    }
+
+    #[test]
+    fn the_preview_box_has_a_title_and_leaves_room_for_the_mode() {
+        let mut tree = tree();
+        tree.preview = true;
+        tree.height = 12;
+        tree.width = 70;
+        tree.sort_crit.order_seq = &[crate::sort::SortOrder::Index, crate::sort::SortOrder::Name];
+        tree.sort_crit.order = Some(crate::sort::SortOrder::Name);
+        tree.sort_crit.reversed = true;
+        tree.filter = Some(c"x".to_owned());
+        tree.set_current(110);
+        let look = TreeLook {
+            view_name: Some("preview"),
+            ..TreeLook::default()
+        };
+        let (s, preview) = draw(&tree, &look, 70, 24);
+        assert_eq!(
+            row(&s, 12),
+            "┌ p0 (sort: name, reversed) (view: preview) (filter: active) ────────┐"
+        );
+        assert_eq!(row(&s, 12).chars().count(), 70);
+        assert_eq!(row(&s, 23), format!("└{}┘", "─".repeat(68)));
+        let area = preview.unwrap();
+        assert_eq!(tree.item(area.item).name, "p0");
+        assert_eq!((area.sx, area.sy), (66, 10));
+        assert_eq!((s.cx, s.cy), (2, 13));
+    }
+
+    #[test]
+    fn a_title_that_does_not_fit_is_left_out() {
+        let mut tree = tree();
+        tree.preview = true;
+        tree.height = 12;
+        let id = tree.lines[0].item;
+        tree.item_mut(id).name = "x".repeat(30);
+        tree.width = 20;
+        let (s, preview) = draw(&tree, &TreeLook::default(), 20, 24);
+        assert_eq!(row(&s, 12), format!("┌{}┐", "─".repeat(18)));
+        assert!(preview.is_some());
+    }
+
+    #[test]
+    fn a_long_line_is_cut_at_the_width() {
+        let mut tree = tree();
+        let id = tree.lines[0].item;
+        tree.item_mut(id).text = Some(b"0123456789".repeat(10));
+        let (s, _) = draw(&tree, &TreeLook::default(), 40, 24);
+        assert_eq!(row(&s, 0).chars().count(), 40);
+    }
+
+    #[test]
+    fn nothing_is_drawn_without_lines_or_room() {
+        let mut tree = tree();
+        tree.height = 0;
+        let (s, preview) = draw(&tree, &TreeLook::default(), 40, 24);
+        assert_eq!((row(&s, 0), preview), (String::new(), None));
+        let (s, _) = draw(&built(&[]), &TreeLook::default(), 40, 24);
+        assert_eq!(row(&s, 0), "");
+    }
+}

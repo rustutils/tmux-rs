@@ -259,6 +259,7 @@ pub unsafe fn window_client_init(
             &raw mut s,
         );
         mode_tree_zoom((*data).data, args);
+        mode_tree_view_name(&mut *(*data).data, "preview");
 
         mode_tree_build((*data).data);
         mode_tree_draw(&mut *(*data).data);
