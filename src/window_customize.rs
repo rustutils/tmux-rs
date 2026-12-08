@@ -401,7 +401,6 @@ unsafe fn window_customize_build_options(
     fs: *mut cmd_find_state,
 ) {
     unsafe {
-        let mut o = null_mut();
         let mut list = Vec::new();
 
         let top = mode_tree_add(
@@ -427,7 +426,10 @@ unsafe fn window_customize_build_options(
             window_customize_find_user_options(oo2, &mut list);
         }
 
+        // Each user option is looked up from the most specific tree
+        // down, starting afresh for each name (3.8).
         for li in list {
+            let mut o = null_mut();
             if !oo2.is_null() {
                 o = options_get(&mut *oo2, li);
             }
@@ -452,13 +454,13 @@ unsafe fn window_customize_build_options(
             if name.starts_with('@') {
                 continue;
             }
-            if !oo2.is_null() {
-                o = options_get(&mut *oo2, name);
+            let o = if !oo2.is_null() {
+                options_get(&mut *oo2, name)
             } else if !oo1.is_null() {
-                o = options_get(&mut *oo1, name);
+                options_get(&mut *oo1, name)
             } else {
-                o = loop_;
-            }
+                loop_
+            };
             let scope = if options_owner(o) == oo2 {
                 scope2
             } else if options_owner(o) == oo1 {
