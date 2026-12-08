@@ -356,21 +356,35 @@ impl<T> ModeTree<T> {
     }
 
     /// Makes the line of the item with `tag` current, scrolled so it
-    /// shows (`mode_tree_set_current`), or the first line when there is
-    /// none. Says whether it was found.
+    /// shows (`mode_tree_set_current`). Says whether it was found.
+    ///
+    /// Without such a line the current line stays where it was, so a
+    /// removed item leaves the line after it current, or the last line
+    /// when the list got shorter than that (3.8). An empty list keeps
+    /// the number, which then names no line.
     pub fn set_current(&mut self, tag: u64) -> bool {
         if let Some(found) = self.find_tag(tag) {
             self.current = found as u32;
-            if self.current > self.height.saturating_sub(1) {
-                self.offset = self.current + 1 - self.height;
-            } else {
-                self.offset = 0;
-            }
+            self.scroll_from_top();
             return true;
         }
-        self.current = 0;
-        self.offset = 0;
+        if self.current as usize >= self.lines.len() {
+            if self.lines.is_empty() {
+                return false;
+            }
+            self.current = self.lines.len() as u32 - 1;
+            self.scroll_from_top();
+        }
         false
+    }
+
+    /// Scrolls so the current line shows, as near the top as it can.
+    fn scroll_from_top(&mut self) {
+        if self.current > self.height.saturating_sub(1) {
+            self.offset = self.current + 1 - self.height;
+        } else {
+            self.offset = 0;
+        }
     }
 
     /// Scrolls so the current line shows after the height changed

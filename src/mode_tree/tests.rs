@@ -318,7 +318,29 @@ fn set_current_scrolls_to_the_line() {
     assert!(tree.set_current(3));
     assert_eq!((tree.current, tree.offset), (3, 0));
     assert!(!tree.set_current(99));
-    assert_eq!((tree.current, tree.offset), (0, 0));
+    assert_eq!((tree.current, tree.offset), (3, 0));
+}
+
+#[test]
+fn a_removed_line_leaves_the_current_line_near() {
+    let mut specs = sessions();
+    let mut tree = built(&specs);
+    tree.set_current(11);
+    assert_eq!(current_name(&tree), "a1");
+    // a1 and its panes go: the line after them takes its place.
+    specs[0].children.remove(1);
+    build(&mut tree, &specs);
+    assert_eq!(picture(&tree), ["a", "  a0", "  a2", "b", "  b0"]);
+    assert_eq!(current_name(&tree), "a2");
+    // The last line goes: the new last line is current.
+    tree.set_current(20);
+    specs[1].children.clear();
+    build(&mut tree, &specs);
+    assert_eq!(current_name(&tree), "b");
+    // Nothing is left: no line is current.
+    specs.clear();
+    build(&mut tree, &specs);
+    assert_eq!(tree.current_item(), None);
 }
 
 #[test]
