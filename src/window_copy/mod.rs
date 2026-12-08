@@ -1001,6 +1001,19 @@ impl CopyHost for CopyServerHost {
     fn effect(&self, effect: CopyEffect) {
         self.effects.borrow_mut().push(effect);
     }
+
+    fn word_separators(&self) -> CString {
+        // SAFETY: the global options exist while a pane does.
+        unsafe { format_word_separators().to_owned() }
+    }
+
+    fn hyperlink_uri(&self, link: u32) -> Option<String> {
+        let set = self.hyperlinks?;
+        // SAFETY: the set lives while the mode's screen holds its
+        // reference, and it is not changed during this call.
+        let found = unsafe { (*set).hyperlink(link) }?;
+        Some(String::from_utf8_lossy(found.uri).into_owned())
+    }
 }
 
 /// The styles and options the core draws with, read from the options of

@@ -335,7 +335,8 @@ impl CopyMode {
             && !self.hide_position
             && !look.position_format.is_empty()
         {
-            let values = self.format_values(look.line_numbers);
+            let mut values = self.format_values(look.line_numbers);
+            self.cursor_values(&look.position_format, pen.host, &mut values);
             if let Some(drawn) =
                 pen.host
                     .position(&look.position_format, values, &look.position, content_sx)

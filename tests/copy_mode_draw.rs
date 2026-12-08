@@ -187,6 +187,25 @@ const POSITION: &[Case] = &[
         ],
     ),
     ("search-count", "vi", &["search-backward needle"]),
+    (
+        // The word, line and match under the cursor (3.8's values that
+        // are worked out only when asked for).
+        "cursor-values",
+        "vi",
+        &[
+            ":set -g copy-mode-position-format #[align=left]<#{copy_cursor_word}|#{search_match}|#{copy_cursor_line}>",
+            "search-backward needle",
+        ],
+    ),
+    (
+        "cursor-values-on-tabs",
+        "emacs",
+        &[
+            ":set -g copy-mode-position-format #[align=left]<#{copy_cursor_word}|#{search_match}|#{copy_cursor_line}>",
+            "search-backward separated",
+            "cursor-right",
+        ],
+    ),
     ("past-the-end", "emacs", &["3*cursor-up", "end-of-line"]),
     (
         "wide-format",

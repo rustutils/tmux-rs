@@ -19,7 +19,7 @@
 use std::ffi::{CStr, CString};
 
 use super::search::SavedSearch;
-use crate::{GridCell, GridFlags, Utf8Data, modekey, screen};
+use crate::{GridCell, GridFlag, GridFlags, Utf8Data, modekey, screen};
 use tmux_format::draw::Drawn;
 
 /// The kind of the last search or jump.
@@ -176,6 +176,14 @@ pub(crate) trait CopyHost {
 
     /// Gives the pane back the wait `take_redraw` took.
     fn restore_redraw(&self);
+
+    /// The word-separators option, which `copy_cursor_word` splits
+    /// words with.
+    fn word_separators(&self) -> CString;
+
+    /// The URI of link `link` of the mode's screen, None when the set
+    /// has no such link.
+    fn hyperlink_uri(&self, link: u32) -> Option<String>;
 
     /// Something for the adapter to do once the core is done: what may
     /// run hooks or other code that reads the mode.
@@ -630,6 +638,42 @@ impl CopyMode {
         v
     }
 
+    /// Adds to `values` the four values 3.8 works out only when a format
+    /// asks for them (`window_copy_formats`' callbacks), each when
+    /// `template` names it: `search_match`, `copy_cursor_word`,
+    /// `copy_cursor_line` and `copy_cursor_hyperlink`. A value with
+    /// nothing to show is empty, as 3.8 makes a callback's NULL. A name
+    /// that only a nested format makes up is not seen.
+    pub(crate) fn cursor_values<H: CopyHost>(
+        &self,
+        template: &[u8],
+        host: &H,
+        values: &mut Vec<(&'static str, String)>,
+    ) {
+        let named = |name: &str| template.windows(name.len()).any(|w| w == name.as_bytes());
+        if named("search_match") {
+            values.push(("search_match", self.match_at_cursor().unwrap_or_default()));
+        }
+        if named("copy_cursor_word") {
+            let word = self.word_at(self.cx, self.cy, &host.word_separators());
+            values.push(("copy_cursor_word", word));
+        }
+        if named("copy_cursor_line") {
+            values.push(("copy_cursor_line", self.line_at(self.cy)));
+        }
+        if named("copy_cursor_hyperlink") {
+            // 3.8 reads the mode's own screen here, not the backing one.
+            let gd = &self.screen.grid;
+            let gc = gd.get_cell(self.cx, gd.hsize + self.cy);
+            let uri = if gc.flags.intersects(GridFlag::PADDING) || gc.link == 0 {
+                None
+            } else {
+                host.hyperlink_uri(gc.link)
+            };
+            values.push(("copy_cursor_hyperlink", uri.unwrap_or_default()));
+        }
+    }
+
     /// The length of line `py` of the backing screen
     /// (`window_copy_find_length`).
     pub(crate) fn find_length(&self, py: u32) -> u32 {
@@ -709,7 +753,7 @@ pub(crate) mod testing {
     use super::*;
     use crate::screen_writer::testing::{Recorder, cell};
     use crate::screen_writer::{ScreenWriter, WriterState, make_collect_list};
-    use crate::{GRID_DEFAULT_CELL, GridFlag};
+    use crate::GRID_DEFAULT_CELL;
     use tmux_format::draw::Put;
 
     /// A host whose pretty time is the number in angle brackets, whose
@@ -795,6 +839,16 @@ pub(crate) mod testing {
 
         fn restore_redraw(&self) {
             self.done.borrow_mut().push("restore redraw".to_string());
+        }
+
+        /// Words end at a comma (and at spaces and tabs, always).
+        fn word_separators(&self) -> CString {
+            CString::new(",").unwrap()
+        }
+
+        /// Link n is "uri-n".
+        fn hyperlink_uri(&self, link: u32) -> Option<String> {
+            Some(format!("uri-{link}"))
         }
 
         fn effect(&self, effect: CopyEffect) {
@@ -996,6 +1050,40 @@ mod tests {
         m.line_numbers = 2;
         look.line_numbers = LineNumbers::Off;
         assert_eq!(m.line_number_mode(look.line_numbers), LineNumbers::Default);
+    }
+
+    /// The values `cursor_values` adds for `template`.
+    fn cursor_values(m: &CopyMode, template: &str) -> Vec<(&'static str, String)> {
+        let mut values = Vec::new();
+        m.cursor_values(template.as_bytes(), &TestHost::default(), &mut values);
+        values
+    }
+
+    #[test]
+    fn the_cursor_values_are_added_when_the_template_names_them() {
+        let mut m = mode(10, 2, &["ab,cd ef", "x"]);
+        (m.cx, m.cy) = (4, 0);
+        assert_eq!(cursor_values(&m, "#{copy_cursor_x}"), []);
+        assert_eq!(
+            cursor_values(&m, "#{copy_cursor_word}:#{copy_cursor_line}"),
+            [
+                ("copy_cursor_word", "cd".to_string()),
+                ("copy_cursor_line", "ab,cd ef".to_string())
+            ]
+        );
+        // No search and no link give empty values, as in 3.8.
+        assert_eq!(
+            cursor_values(&m, "#{search_match}#{copy_cursor_hyperlink}"),
+            [("search_match", String::new()), ("copy_cursor_hyperlink", String::new())]
+        );
+        // The link is read from the mode's own screen.
+        let mut gc = m.screen.grid.get_cell(4, 0);
+        gc.link = 3;
+        m.screen.grid.set_cell(4, 0, &gc);
+        assert_eq!(
+            cursor_values(&m, "#{copy_cursor_hyperlink}"),
+            [("copy_cursor_hyperlink", "uri-3".to_string())]
+        );
     }
 
     #[test]
