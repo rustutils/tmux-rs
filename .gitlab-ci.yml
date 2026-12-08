@@ -101,6 +101,15 @@ variables:
       junit: target/nextest/ci/junit.xml
     expire_in: 1 week
 
+# A medium runner (4 vCPUs). The tests mostly wait on servers, so they
+# run twice as many at once (2 * num-cpus, once nextest supports it).
+.medium:
+  tags:
+    - saas-linux-medium-amd64
+  variables:
+    NEXTEST_TEST_THREADS: 8
+
+# Formatting, rustdoc and clippy must be clean.
 check:
   stage: check
   extends: .fedora
@@ -109,6 +118,7 @@ check:
     - *hand-over
     - as_tester "bash scripts/check.sh"
 
+# Every target must build with Cargo.toml's rust-version.
 msrv:
   stage: check
   extends: .fedora
@@ -139,12 +149,12 @@ deny:
 # sides. The parity tests compare with the packaged tmux 3.8.
 test:
   stage: test
-  extends: [.fedora, .test-results]
+  extends: [.fedora, .test-results, .medium]
   parallel:
     matrix:
       - ARCH: [amd64, arm64]
   tags:
-    - saas-linux-small-$ARCH
+    - saas-linux-medium-$ARCH
   script:
     - *hand-over
     - as_tester "cargo nextest run --workspace --profile ci"
@@ -155,7 +165,7 @@ test:
 # functions (closefrom, malloc_trim), so this keeps the build working.
 musl:
   stage: test
-  extends: [.fedora, .test-results]
+  extends: [.fedora, .test-results, .medium]
   script:
     - rustup target add x86_64-unknown-linux-musl
     - *hand-over
@@ -169,7 +179,7 @@ musl:
 # leaves it out.
 cross:
   stage: test
-  extends: [.fedora, .test-results]
+  extends: [.fedora, .test-results, .medium]
   variables:
     TMUX_REFERENCE_BIN: /usr/bin/tmux
   parallel:
@@ -193,7 +203,7 @@ cross:
 # yet, the client and server do not free everything on exit.
 asan:
   stage: test
-  extends: [.fedora, .test-results]
+  extends: [.fedora, .test-results, .medium]
   variables:
     ASAN_OPTIONS: detect_leaks=0
     RUSTFLAGS: -Zsanitizer=address
@@ -241,9 +251,7 @@ macos:
 # scripts, shown in merge requests.
 coverage:
   stage: test
-  extends: .fedora
-  tags:
-    - saas-linux-medium-amd64
+  extends: [.fedora, .medium]
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_PIPELINE_SOURCE == "web"
@@ -258,8 +266,7 @@ coverage:
     - curl -LsSf https://github.com/taiki-e/cargo-llvm-cov/releases/latest/download/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz
         | tar zxf - -C "$CARGO_HOME/bin"
     - *hand-over
-    # use double the amount of CPU cores, to speed up the tests.
-    - as_tester "cargo +nightly llvm-cov --no-report nextest --workspace --profile ci --test-threads 8"
+    - as_tester "cargo +nightly llvm-cov --no-report nextest --workspace --profile ci"
     # A process killed while it writes its profile at exit (a server the
     # tests kill, or timeout) leaves a file with a corrupt header. Skip
     # such files instead of failing the merge, as long as some merge.
@@ -280,6 +287,8 @@ coverage:
 # the job can be started by hand to try the packaging.
 package:
   stage: package
+  tags:
+    - saas-linux-medium-amd64
   rules:
     - if: $CI_COMMIT_TAG
     - when: manual
