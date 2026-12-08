@@ -90,7 +90,10 @@ use std::ffi::CStr;
 use std::mem::zeroed;
 use std::ptr::null_mut;
 
-use tmux_types::{COLOUR_DEFAULT, COLOUR_FLAG_256, COLOUR_FLAG_RGB, colour_split_rgb};
+use tmux_types::{
+    COLOUR_DEFAULT, COLOUR_FLAG_256, COLOUR_FLAG_RGB, COLOUR_FLAG_THEME, colour_split_rgb,
+    colour_theme_terminal_colour,
+};
 use tmux_utf8::Utf8Data;
 
 /// Entire Grid of cells.
@@ -255,7 +258,10 @@ unsafe fn grid_need_extended_cell(gce: *const GridCellEntry, gc: *const GridCell
         if (*gc).data.size > 1 || (*gc).data.width > 1 {
             return true;
         }
-        if ((*gc).fg & COLOUR_FLAG_RGB != 0) || ((*gc).bg & COLOUR_FLAG_RGB != 0) {
+        // A cell's own entry has a byte for each colour.
+        if ((*gc).fg & (COLOUR_FLAG_RGB | COLOUR_FLAG_THEME) != 0)
+            || ((*gc).bg & (COLOUR_FLAG_RGB | COLOUR_FLAG_THEME) != 0)
+        {
             return true;
         }
         if (*gc).us != 8 {
@@ -377,7 +383,7 @@ fn grid_clear_cell(gd: &mut Grid, px: u32, py: u32, bg: u32) {
         unsafe {
             let gl_ptr: *mut GridLine = gl;
             let gce = gl.celldata.as_mut_ptr().add(px as usize);
-            if (bg & COLOUR_FLAG_RGB as u32) != 0 {
+            if (bg & (COLOUR_FLAG_RGB | COLOUR_FLAG_THEME) as u32) != 0 {
                 grid_get_extended_cell(gl_ptr, gce, (*gce).flags);
                 let gee = grid_extended_cell(gl_ptr, gce, &raw const GRID_CLEARED_CELL);
                 (*gee).bg = bg as i32;
@@ -1652,7 +1658,13 @@ impl Grid {
 /// needed relative to default").
 fn grid_string_cells_fg(gc: &GridCell) -> Vec<i32> {
     let mut v = Vec::with_capacity(5);
-    if gc.fg & COLOUR_FLAG_256 != 0 {
+    if gc.fg & COLOUR_FLAG_THEME != 0 {
+        // A theme colour is written as the colour of a plain terminal.
+        match colour_theme_terminal_colour((gc.fg & 0xff) as usize) {
+            8 => v.push(39),
+            c => v.push(c + 30),
+        }
+    } else if gc.fg & COLOUR_FLAG_256 != 0 {
         v.extend_from_slice(&[38, 5, (gc.fg & 0xff)]);
     } else if gc.fg & COLOUR_FLAG_RGB != 0 {
         let (r, g, b) = colour_split_rgb(gc.fg);
@@ -1672,7 +1684,12 @@ fn grid_string_cells_fg(gc: &GridCell) -> Vec<i32> {
 /// [`grid_string_cells_fg`] but offset by 10 (SGR bg codes).
 fn grid_string_cells_bg(gc: &GridCell) -> Vec<i32> {
     let mut v = Vec::with_capacity(5);
-    if gc.bg & COLOUR_FLAG_256 != 0 {
+    if gc.bg & COLOUR_FLAG_THEME != 0 {
+        match colour_theme_terminal_colour((gc.bg & 0xff) as usize) {
+            8 => v.push(49),
+            c => v.push(c + 40),
+        }
+    } else if gc.bg & COLOUR_FLAG_256 != 0 {
         v.extend_from_slice(&[48, 5, (gc.bg & 0xff)]);
     } else if gc.bg & COLOUR_FLAG_RGB != 0 {
         let (r, g, b) = colour_split_rgb(gc.bg);
@@ -1693,7 +1710,12 @@ fn grid_string_cells_bg(gc: &GridCell) -> Vec<i32> {
 /// anything, as there are no basic-palette SGR codes for underscore).
 fn grid_string_cells_us(gc: &GridCell) -> Vec<i32> {
     let mut v = Vec::with_capacity(5);
-    if gc.us & COLOUR_FLAG_256 != 0 {
+    if gc.us & COLOUR_FLAG_THEME != 0 {
+        match colour_theme_terminal_colour((gc.us & 0xff) as usize) {
+            8 => v.push(59),
+            c => v.extend_from_slice(&[58, 5, c]),
+        }
+    } else if gc.us & COLOUR_FLAG_256 != 0 {
         v.extend_from_slice(&[58, 5, (gc.us & 0xff)]);
     } else if gc.us & COLOUR_FLAG_RGB != 0 {
         let (r, g, b) = colour_split_rgb(gc.us);
@@ -3457,6 +3479,32 @@ mod tests {
         let mut tab = space;
         tab.set_tab(4);
         assert!(!grid_cells_look_equal(&space, &tab));
+    }
+
+    #[test]
+    fn theme_colours_are_kept_and_written_as_a_plain_terminals() {
+        let mut gd = Grid::new(10, 1, 0);
+        let mut gc = make_cell(
+            b'x',
+            tmux_types::colour_theme(8),
+            tmux_types::colour_theme(3),
+        );
+        gc.us = tmux_types::colour_theme(4);
+        gd.set_cell(0, 0, &gc);
+        let back = gd.get_cell(0, 0);
+        assert_eq!((back.fg, back.bg, back.us), (gc.fg, gc.bg, gc.us));
+
+        let mut lastgc = None;
+        let buf = gd.string_cells(
+            0,
+            0,
+            1,
+            &mut lastgc,
+            GridStringFlags::GRID_STRING_WITH_SEQUENCES,
+            None,
+        );
+        // Cyan, black and an underline colour of green, as 3.8 writes them.
+        assert_eq!(buf, b"\x1b[36m\x1b[40m\x1b[58;5;2mx");
     }
 
     #[test]

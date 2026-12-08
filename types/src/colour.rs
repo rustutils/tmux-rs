@@ -1,15 +1,18 @@
 //! Colour constants and tiny pure helpers shared across subsystems.
 //!
 //! Colours in tmux are encoded in a single `i32`: the low 24 bits hold the
-//! value, and one of two high flag bits distinguishes a 256-colour palette
-//! index (`COLOUR_FLAG_256`) from a full RGB triplet (`COLOUR_FLAG_RGB`).
+//! value, and one of three high flag bits distinguishes a 256-colour palette
+//! index (`COLOUR_FLAG_256`) from a full RGB triplet (`COLOUR_FLAG_RGB`)
+//! and a theme colour (`COLOUR_FLAG_THEME`, 3.8).
 //! The unflagged 0..=7 range holds basic ANSI colours, and 90..=97 the
 //! bright-ANSI variants.
 //!
 //! Here are the encoding, colours by name and number (colour_fromstring,
-//! colour_tostring, the X11 names of colour_byname) and the conversions
-//! between RGB, 256 and 16 colours. Palettes, themes and the escape
-//! sequences for a terminal stay in tmux-rs's colour.rs.
+//! colour_tostring, the X11 names of colour_byname), the theme colours
+//! with the options that set them and the colours they stand for on a
+//! plain terminal, the colours a client maps them to ([`ThemeColours`])
+//! and the conversions between RGB, 256 and 16 colours. Palettes and the
+//! escape sequences for a terminal stay in tmux-rs's colour.rs.
 
 use std::borrow::Cow;
 
@@ -21,6 +24,140 @@ pub const COLOUR_FLAG_256: i32 = 0x01000000;
 /// High-bit tag: this colour is an RGB triplet packed in the low 24 bits
 /// as `(r << 16) | (g << 8) | b`.
 pub const COLOUR_FLAG_RGB: i32 = 0x02000000;
+
+/// High-bit tag: this colour is a theme colour, one of
+/// [`COLOUR_THEME_COUNT`] slots in the low byte (3.8). A client maps it
+/// to a real colour when it is drawn, from the `theme` option and the
+/// `dark-theme-*` or `light-theme-*` option of its slot.
+pub const COLOUR_FLAG_THEME: i32 = 0x04000000;
+
+/// How many theme colours there are.
+pub const COLOUR_THEME_COUNT: usize = 10;
+
+/// A theme colour slot: its name, its options for a dark and a light
+/// theme and the ANSI colour it is on a plain terminal
+/// (`colour_theme_table`).
+pub struct ThemeSlot {
+    /// The name in styles and options (themeblack and so on).
+    pub name: &'static str,
+    /// The server option that sets it in a dark theme.
+    pub dark_option: &'static str,
+    /// The server option that sets it in a light theme.
+    pub light_option: &'static str,
+    /// The ANSI colour it stands for with `theme` set to terminal, and
+    /// where no client maps it.
+    pub terminal_colour: i32,
+}
+
+/// The theme colours, by slot (3.8's `colour_theme_table`).
+pub const COLOUR_THEME_TABLE: [ThemeSlot; COLOUR_THEME_COUNT] = [
+    ThemeSlot {
+        name: "themeblack",
+        dark_option: "dark-theme-black",
+        light_option: "light-theme-black",
+        terminal_colour: 0,
+    },
+    ThemeSlot {
+        name: "themewhite",
+        dark_option: "dark-theme-white",
+        light_option: "light-theme-white",
+        terminal_colour: 7,
+    },
+    ThemeSlot {
+        name: "themelightgrey",
+        dark_option: "dark-theme-light-grey",
+        light_option: "light-theme-light-grey",
+        terminal_colour: 7,
+    },
+    ThemeSlot {
+        name: "themedarkgrey",
+        dark_option: "dark-theme-dark-grey",
+        light_option: "light-theme-dark-grey",
+        terminal_colour: 0,
+    },
+    ThemeSlot {
+        name: "themegreen",
+        dark_option: "dark-theme-green",
+        light_option: "light-theme-green",
+        terminal_colour: 2,
+    },
+    ThemeSlot {
+        name: "themeyellow",
+        dark_option: "dark-theme-yellow",
+        light_option: "light-theme-yellow",
+        terminal_colour: 3,
+    },
+    ThemeSlot {
+        name: "themered",
+        dark_option: "dark-theme-red",
+        light_option: "light-theme-red",
+        terminal_colour: 1,
+    },
+    ThemeSlot {
+        name: "themeblue",
+        dark_option: "dark-theme-blue",
+        light_option: "light-theme-blue",
+        terminal_colour: 4,
+    },
+    ThemeSlot {
+        name: "themecyan",
+        dark_option: "dark-theme-cyan",
+        light_option: "light-theme-cyan",
+        terminal_colour: 6,
+    },
+    ThemeSlot {
+        name: "thememagenta",
+        dark_option: "dark-theme-magenta",
+        light_option: "light-theme-magenta",
+        terminal_colour: 5,
+    },
+];
+
+/// The theme colour of slot `n` (`n | COLOUR_FLAG_THEME`).
+pub const fn colour_theme(n: usize) -> i32 {
+    n as i32 | COLOUR_FLAG_THEME
+}
+
+/// The ANSI colour slot `n` stands for on a plain terminal, 8 (the
+/// default) for a slot that does not exist
+/// (`colour_theme_terminal_colour`).
+pub fn colour_theme_terminal_colour(n: usize) -> i32 {
+    COLOUR_THEME_TABLE
+        .get(n)
+        .map_or(8, |slot| slot.terminal_colour)
+}
+
+/// The colours a client draws the theme colours in, by slot
+/// (`client.theme_colours` in 3.8). 8, the default colour, until they
+/// are worked out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThemeColours(pub [i32; COLOUR_THEME_COUNT]);
+
+impl Default for ThemeColours {
+    fn default() -> Self {
+        Self([8; COLOUR_THEME_COUNT])
+    }
+}
+
+impl ThemeColours {
+    /// The colours of `theme` set to terminal: each slot's ANSI colour.
+    pub fn terminal() -> Self {
+        Self(std::array::from_fn(colour_theme_terminal_colour))
+    }
+
+    /// `colour` as it is drawn (`tty_map_theme_colour`): a theme colour
+    /// becomes its slot's colour, or the default when the slot does not
+    /// exist or has none. Other colours stay as they are.
+    pub fn map(&self, colour: i32) -> i32 {
+        if colour & COLOUR_FLAG_THEME == 0 {
+            return colour;
+        }
+        match self.0.get((colour & 0xff) as usize) {
+            Some(&m) if m != -1 && m & COLOUR_FLAG_THEME == 0 => m,
+            _ => 8,
+        }
+    }
+}
 
 /// Return `true` if `c` represents the terminal's *default* foreground or
 /// background colour (ANSI "default-fg" 9 / "default-bg" 9, or the tmux
@@ -135,6 +272,14 @@ pub fn colour_tostring(c: i32) -> Cow<'static, str> {
         return Cow::Borrowed("none");
     }
 
+    if c & COLOUR_FLAG_THEME != 0 {
+        return Cow::Borrowed(
+            COLOUR_THEME_TABLE
+                .get((c & 0xff) as usize)
+                .map_or("invalid", |slot| slot.name),
+        );
+    }
+
     if c & COLOUR_FLAG_RGB != 0 {
         let (r, g, b) = colour_split_rgb(c);
         return Cow::Owned(format!("#{r:02x}{g:02x}{b:02x}"));
@@ -240,6 +385,15 @@ pub fn colour_fromstring(s: &str) -> i32 {
         if s.eq_ignore_ascii_case(colour_name) {
             return colour_code;
         }
+    }
+
+    // 3.8 looks for the theme names after default and terminal and
+    // before black. No name is in both lists, so the order is the same.
+    if let Some(n) = COLOUR_THEME_TABLE
+        .iter()
+        .position(|slot| s.eq_ignore_ascii_case(slot.name))
+    {
+        return colour_theme(n);
     }
 
     colour_byname(s)
@@ -910,6 +1064,44 @@ pub fn colour_byname(name: &str) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn theme_colours_have_names() {
+        assert_eq!(colour_fromstring("themecyan"), 8 | COLOUR_FLAG_THEME);
+        assert_eq!(colour_fromstring("ThemeBlack"), COLOUR_FLAG_THEME);
+        assert_eq!(colour_tostring(colour_theme(2)), "themelightgrey");
+        assert_eq!(colour_tostring(10 | COLOUR_FLAG_THEME), "invalid");
+        for (n, slot) in COLOUR_THEME_TABLE.iter().enumerate() {
+            assert_eq!(colour_fromstring(slot.name), colour_theme(n));
+        }
+        // Not a colour that has an RGB value.
+        assert_eq!(colour_force_rgb(colour_theme(1)), -1);
+    }
+
+    #[test]
+    fn theme_colours_map_to_their_slot() {
+        let mut t = ThemeColours::default();
+        assert_eq!(t.map(colour_theme(4)), 8, "not worked out yet");
+        assert_eq!(t.map(3), 3);
+        assert_eq!(
+            t.map(0x123456 | COLOUR_FLAG_RGB),
+            0x123456 | COLOUR_FLAG_RGB
+        );
+        t.0[4] = 42 | COLOUR_FLAG_256;
+        assert_eq!(t.map(colour_theme(4)), 42 | COLOUR_FLAG_256);
+        t.0[4] = -1;
+        assert_eq!(t.map(colour_theme(4)), 8);
+        t.0[4] = colour_theme(1);
+        assert_eq!(
+            t.map(colour_theme(4)),
+            8,
+            "a theme colour never maps to another"
+        );
+        assert_eq!(t.map(12 | COLOUR_FLAG_THEME), 8, "no such slot");
+        let t = ThemeColours::terminal();
+        assert_eq!(t.0, [0, 7, 7, 0, 2, 3, 1, 4, 6, 5]);
+        assert_eq!(colour_theme_terminal_colour(10), 8);
+    }
 
     #[test]
     fn test_colour_to_6cube_below_48() {
