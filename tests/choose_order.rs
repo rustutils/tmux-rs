@@ -2,14 +2,18 @@
 //! choose-buffer) against tmux 3.8: -O, -r, the O and r keys, the sort
 //! shown in the title, and the tree mode's swap keys.
 //!
-//! The tree mode drew its lines differently from 3.8 when this net was
-//! written (ENG-401, fixed since), so the screens are not compared: the
-//! choose modes net compares them. Each line's -F text is a marker such as
-//! `[W:name]`, and the outcome is the markers in the order the mode drew
-//! them, with the "(sort: ...)" of the title. Every case runs through the
-//! overlays net (a client attached in a pane of an outer 3.8 server) on
-//! 3.8 and on this build. Panes run sleep, never a shell.
+//! Each line's -F text is a marker such as `[W:name]`, and the outcome is
+//! the markers in the order the mode drew them, with the "(sort: ...)" of
+//! the title. Every case runs through the overlays net (a client attached
+//! in a pane of an outer 3.8 server) on 3.8 and on this build, and wants
+//! the same markers and the same screen, styles included (since run 70,
+//! ENG-465: the tree mode drew differently from 3.8 when this net was
+//! written). Client names are terminals numbered differently in each run,
+//! so the client cases compare their markers by width or by the rank of
+//! the names, and their screens with digit runs masked. Panes run sleep,
+//! never a shell.
 
+use crate::choose_modes::{LOOK, NO_MOVE_TABLE, mask_numbers};
 use crate::harness;
 use crate::overlays::{Case, Keys, PLAIN, Pause, Resize, Run, Second, Step, outcome};
 
@@ -115,23 +119,86 @@ fn clients_by_width_or_rank(items: &mut [String], sort: &str) {
     }
 }
 
-/// Runs a case on 3.8 and this build, wants the same view, and returns
-/// it. `TMUX_NET_SHOW=1` prints 3.8's view.
+/// Runs a case on 3.8 and this build, wants the same view and the same
+/// screen, and returns the view. `TMUX_NET_SHOW=1` prints 3.8's view.
 fn order_like_3_8(case: Case<'_>) -> View {
+    compared(case, false)
+}
+
+/// [`order_like_3_8`] for a case that shows client names, whose screens
+/// are compared with digit runs masked. The mode starts on the client
+/// with the smallest name, which depends on the terminal numbers of the
+/// run, so the screens are compared only when both runs give the names
+/// the same order (the widths in name order are the same).
+fn clients_order_like_3_8(case: Case<'_>) -> View {
+    compared(case, true)
+}
+
+/// The widths of the clients drawn on `screen`, in the order of their
+/// names.
+fn widths_by_name(screen: &[String]) -> Vec<String> {
+    let mut clients: Vec<(String, String)> = screen
+        .iter()
+        .flat_map(|row| {
+            let row = strip_escapes(row);
+            row.split("[C:")
+                .skip(1)
+                .filter_map(|m| {
+                    let (width, name) = m.split_once(']')?.0.split_once(' ')?;
+                    Some((name.to_string(), width.to_string()))
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    clients.sort();
+    clients.into_iter().map(|(_, width)| width).collect()
+}
+
+/// Runs `case` after the choose modes net's LOOK (a plain theme and
+/// every mode style set, as 3.8's defaults are theme colours, ENG-147)
+/// and without 3.8's move key table (floating panes).
+fn compared(case: Case<'_>, masked: bool) -> View {
+    let setup: Vec<&[&str]> = LOOK
+        .iter()
+        .chain([NO_MOVE_TABLE].iter())
+        .chain(case.setup)
+        .copied()
+        .collect();
+    let case = Case {
+        setup: &setup,
+        ..case
+    };
     let want = outcome(&harness::reference_bin(), &case);
-    let want = view(&want.screen, &want.answer);
+    let want_view = view(&want.screen, &want.answer);
     if std::env::var_os("TMUX_NET_SHOW").is_some() {
-        eprintln!("3.8: {want:?}");
+        eprintln!("3.8: {want_view:?}");
     }
     let got = outcome(&harness::server_bin(), &case);
     let got_view = view(&got.screen, &got.answer);
     assert_eq!(
-        want,
+        want_view,
         got_view,
         "differs from 3.8, this build drew:\n{}",
         got.screen.join("\n")
     );
-    want
+    if masked && widths_by_name(&want.screen) != widths_by_name(&got.screen) {
+        return want_view;
+    }
+    let screen = |lines: &[String]| -> Vec<String> {
+        if masked {
+            lines.iter().map(|l| mask_numbers(l)).collect()
+        } else {
+            lines.to_vec()
+        }
+    };
+    assert_eq!(
+        screen(&want.screen),
+        screen(&got.screen),
+        "the screen differs from 3.8, 3.8 drew:\n{}\nthis build drew:\n{}",
+        want.screen.join("\n"),
+        got.screen.join("\n")
+    );
+    want_view
 }
 
 /// The tree's line text: a marker for a session, window or pane.
@@ -322,7 +389,7 @@ fn clients_like_3_8(flags: &[&str], keys: &[&str]) -> View {
         Keys(keys.to_vec().leak()),
         Pause(200),
     ];
-    order_like_3_8(Case {
+    clients_order_like_3_8(Case {
         steps: steps.leak(),
         ..PLAIN
     })

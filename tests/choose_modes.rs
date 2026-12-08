@@ -30,7 +30,7 @@ use crate::harness;
 use crate::overlays::{Case, Keys, PLAIN, Pause, Resize, Run, outcome};
 
 /// The theme and the styles the modes draw with.
-const LOOK: &[&[&str]] = &[
+pub(crate) const LOOK: &[&[&str]] = &[
     &["set", "-s", "theme", "terminal"],
     &["set", "-g", "mode-style", "fg=black,bg=yellow"],
     &[
@@ -97,7 +97,7 @@ const TREE: &[&[&str]] = &[
 /// 3.8's move key table holds the bindings of floating panes (ENG-116),
 /// which this build lacks. It goes on both servers, so customize mode
 /// lists the same tables.
-const NO_MOVE_TABLE: &[&str] = &["unbind", "-q", "-a", "-T", "move"];
+pub(crate) const NO_MOVE_TABLE: &[&str] = &["unbind", "-q", "-a", "-T", "move"];
 
 /// The setup of a case: the look, the tree, the move table removed,
 /// then the case's own commands.
@@ -1416,7 +1416,7 @@ fn net_case(c: &ModeCase) -> Case<'static> {
 /// border's ─ as one (a number's width moves what comes after it and
 /// changes how far a title's rule goes), and the escape sequences of its
 /// styles kept.
-fn mask_numbers(line: &str) -> String {
+pub(crate) fn mask_numbers(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut chars = line.chars().peekable();
     while let Some(ch) = chars.next() {
