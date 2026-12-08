@@ -16,32 +16,17 @@
 //! is 80 by 24: in a pane of 12 rows or fewer 3.8's customize mode draws
 //! nothing (ENG-459).
 //!
+//! The ignored `cases_match_base_build` runs every case on this build and
+//! on `TMUX_CHOOSE_BASE_BIN`, for commits that only move choose mode
+//! code.
+//!
 //! A case in KNOWN differs from 3.8 for the reason of its issue, and
 //! must differ (unless `TMUX_SERVER_BIN` makes both sides 3.8): remove
 //! it from the list in the commit that makes it match. choose-client is not here, its lines show terminal names
 //! that differ between runs (run D of the series).
 
 use crate::harness;
-use crate::overlays::{Case, Keys, Outcome, PLAIN, Pause, Resize, Run, Step, outcome};
-
-/// The cases that differ from 3.8, with the issue that makes them match.
-/// Run C of the series draws the mode tree as 3.8 (line prefixes in theme
-/// colours, the selection and border styles), run E ports customize mode.
-const KNOWN: &[(&str, &str)] = &[
-    ("buffers", "ENG-401"),
-    ("buffers_by_name", "ENG-401"),
-    ("customize_mode", "ENG-174"),
-    ("tree_expanded", "ENG-401"),
-    ("tree_filtered", "ENG-401"),
-    ("tree_moved_down_and_collapsed", "ENG-401"),
-    ("tree_of_sessions", "ENG-401"),
-    ("tree_of_windows", "ENG-401"),
-    ("tree_searched", "ENG-401"),
-    ("tree_tagged", "ENG-401"),
-    ("tree_with_a_format", "ENG-401"),
-    ("tree_without_preview", "ENG-401"),
-    ("tree_zoomed", "ENG-401"),
-];
+use crate::overlays::{Case, Keys, PLAIN, Pause, Resize, Run, outcome};
 
 /// The theme and the styles the modes draw with.
 const LOOK: &[&[&str]] = &[
@@ -117,16 +102,337 @@ fn setup() -> &'static [&'static [&'static str]] {
 /// runs on 3.8 and this build.
 const BUFFER_FORMAT: &str = "#{buffer_size} bytes: #{buffer_sample}";
 
-/// Runs `steps` on 3.8 and this build and wants the same outcome, or a
-/// different one for a case in KNOWN. `TMUX_NET_SHOW=1` prints both
-/// screens.
-fn drawn_like_3_8(name: &str, steps: &[Step<'static>]) -> Outcome {
-    let case = Case {
+/// A case: its name, the command that opens the mode on the first pane,
+/// the keys typed after and the mode it should be in at the end.
+struct ModeCase {
+    name: &'static str,
+    open: &'static [&'static str],
+    keys: &'static [&'static str],
+    mode: &'static str,
+}
+
+const fn case(
+    name: &'static str,
+    open: &'static [&'static str],
+    keys: &'static [&'static str],
+    mode: &'static str,
+) -> ModeCase {
+    ModeCase {
+        name,
+        open,
+        keys,
+        mode,
+    }
+}
+
+const TREE_MODE: &str = "tree-mode";
+const BUFFER_MODE: &str = "buffer-mode";
+const OPTIONS_MODE: &str = "options-mode";
+
+/// Every case. The terminal is 80 by 24: in a pane of 12 rows or fewer
+/// 3.8's customize mode draws nothing (ENG-459).
+const CASES: &[ModeCase] = &[
+    case(
+        "tree_of_sessions",
+        &["choose-tree", "-s", "-t", "0:0.0"],
+        &[],
+        TREE_MODE,
+    ),
+    case(
+        "tree_of_windows",
+        &["choose-tree", "-w", "-t", "0:0.0"],
+        &[],
+        TREE_MODE,
+    ),
+    case(
+        "tree_expanded",
+        &["choose-tree", "-t", "0:0.0"],
+        &["M-+"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_collapsed",
+        &["choose-tree", "-t", "0:0.0"],
+        &["M-+", "M--"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_moved_down_and_collapsed",
+        &["choose-tree", "-t", "0:0.0"],
+        &["j", "j", "-", "Down"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_expanded_with_right",
+        &["choose-tree", "-s", "-t", "0:0.0"],
+        &["j", "Right", "l", "l"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_left_to_the_parent",
+        &["choose-tree", "-t", "0:0.0"],
+        &["M-+", "j", "j", "h", "h"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_wrapped_up",
+        &["choose-tree", "-s", "-t", "0:0.0"],
+        &["k", "Up"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_end_and_home",
+        &["choose-tree", "-t", "0:0.0"],
+        &["M-+", "G", "k", "g", "j"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_pages",
+        &["choose-tree", "-t", "0:0.0"],
+        &["M-+", "C-f", "PageDown", "C-b"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_tagged",
+        &["choose-tree", "-s", "-t", "0:0.0"],
+        &["t", "j", "t"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_tagged_child_untags_parent",
+        &["choose-tree", "-t", "0:0.0"],
+        &["t", "j", "t", "j", "t"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_all_tagged",
+        &["choose-tree", "-t", "0:0.0"],
+        &["C-t"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_all_untagged",
+        &["choose-tree", "-t", "0:0.0"],
+        &["C-t", "T"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_without_preview",
+        &["choose-tree", "-N", "-t", "0:0.0"],
+        &[],
+        TREE_MODE,
+    ),
+    case(
+        "tree_preview_toggled",
+        &["choose-tree", "-t", "0:0.0"],
+        &["v"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_zoomed",
+        &["choose-tree", "-Z", "-w", "-t", "0:0.0"],
+        &[],
+        TREE_MODE,
+    ),
+    case(
+        "tree_filtered",
+        &[
+            "choose-tree",
+            "-f",
+            "#{==:#{session_name},zed}",
+            "-t",
+            "0:0.0",
+        ],
+        &[],
+        TREE_MODE,
+    ),
+    case(
+        "tree_filtered_to_nothing",
+        &["choose-tree", "-f", "#{==:1,0}", "-t", "0:0.0"],
+        &[],
+        TREE_MODE,
+    ),
+    case(
+        "tree_filter_typed",
+        &["choose-tree", "-t", "0:0.0"],
+        &["f", "#{m:*l*,#{session_name}}", "Enter"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_searched",
+        &["choose-tree", "-w", "-t", "0:0.0"],
+        &["C-s", "work", "Enter"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_searched_again",
+        &["choose-tree", "-t", "0:0.0"],
+        &["/", "pane", "Enter", "n", "n"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_searched_back",
+        &["choose-tree", "-t", "0:0.0"],
+        &["/", "e", "Enter", "N", "N"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_searched_in_a_collapsed_tree",
+        &["choose-tree", "-s", "-t", "0:0.0"],
+        &["/", "logs", "Enter"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_sorted_by_name",
+        &["choose-tree", "-t", "0:0.0"],
+        &["O"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_reversed",
+        &["choose-tree", "-t", "0:0.0"],
+        &["r"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_window_swapped",
+        &["choose-tree", "-t", "0:0.0"],
+        &["j", "J"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_chosen_by_key",
+        &["choose-tree", "-s", "-t", "0:0.0"],
+        &["2"],
+        "",
+    ),
+    case(
+        "tree_with_a_format",
+        &[
+            "choose-tree",
+            "-w",
+            "-F",
+            "#[fg=green]#{window_name}#[default] #{window_panes}",
+            "-t",
+            "0:0.0",
+        ],
+        &[],
+        TREE_MODE,
+    ),
+    case("tree_quit", &["choose-tree", "-t", "0:0.0"], &["q"], ""),
+    case(
+        "buffers",
+        &["choose-buffer", "-F", BUFFER_FORMAT, "-t", "0:0.0"],
+        &[],
+        BUFFER_MODE,
+    ),
+    case(
+        "buffers_by_name",
+        &[
+            "choose-buffer",
+            "-O",
+            "name",
+            "-F",
+            BUFFER_FORMAT,
+            "-t",
+            "0:0.0",
+        ],
+        &["j"],
+        BUFFER_MODE,
+    ),
+    case(
+        "buffers_deleted",
+        &["choose-buffer", "-F", BUFFER_FORMAT, "-t", "0:0.0"],
+        &["j", "d"],
+        BUFFER_MODE,
+    ),
+    case(
+        "buffers_tagged_and_deleted",
+        &["choose-buffer", "-F", BUFFER_FORMAT, "-t", "0:0.0"],
+        &["t", "t", "D"],
+        BUFFER_MODE,
+    ),
+    case(
+        "customize_mode",
+        &[
+            "customize-mode",
+            "-f",
+            "#{m:*-index,#{option_name}}",
+            "-t",
+            "0:0.0",
+        ],
+        &[],
+        OPTIONS_MODE,
+    ),
+];
+
+/// The cases that differ from 3.8, with the issue that makes them match.
+/// Run C of the series draws the mode tree as 3.8 (line prefixes in theme
+/// colours, the selection and border styles), run E ports customize mode.
+const KNOWN: &[(&str, &str)] = &[
+    ("buffers", "ENG-401"),
+    ("buffers_by_name", "ENG-401"),
+    ("buffers_deleted", "ENG-401"),
+    ("buffers_tagged_and_deleted", "ENG-401"),
+    ("customize_mode", "ENG-174"),
+    ("tree_all_tagged", "ENG-401"),
+    ("tree_all_untagged", "ENG-401"),
+    ("tree_collapsed", "ENG-401"),
+    ("tree_end_and_home", "ENG-401"),
+    ("tree_expanded", "ENG-401"),
+    ("tree_expanded_with_right", "ENG-401"),
+    ("tree_filter_typed", "ENG-401"),
+    ("tree_filtered", "ENG-401"),
+    ("tree_filtered_to_nothing", "ENG-401"),
+    ("tree_left_to_the_parent", "ENG-401"),
+    ("tree_moved_down_and_collapsed", "ENG-401"),
+    ("tree_of_sessions", "ENG-401"),
+    ("tree_of_windows", "ENG-401"),
+    ("tree_pages", "ENG-401"),
+    ("tree_preview_toggled", "ENG-401"),
+    ("tree_reversed", "ENG-401"),
+    ("tree_searched", "ENG-401"),
+    ("tree_searched_again", "ENG-401"),
+    ("tree_searched_back", "ENG-401"),
+    ("tree_searched_in_a_collapsed_tree", "ENG-401"),
+    ("tree_sorted_by_name", "ENG-401"),
+    ("tree_tagged", "ENG-401"),
+    ("tree_tagged_child_untags_parent", "ENG-401"),
+    ("tree_window_swapped", "ENG-401"),
+    ("tree_wrapped_up", "ENG-401"),
+    ("tree_with_a_format", "ENG-401"),
+    ("tree_without_preview", "ENG-401"),
+    ("tree_zoomed", "ENG-401"),
+];
+
+/// The overlays net's case for `c`: an 80 by 24 terminal, the mode
+/// opened, the keys typed, the pane's mode and the buffers asked.
+fn net_case(c: &ModeCase) -> Case<'static> {
+    let steps = vec![
+        Resize(80, 24),
+        Run(c.open),
+        Pause(300),
+        Keys(c.keys),
+        Pause(200),
+    ];
+    Case {
         setup: setup(),
-        steps: steps.to_vec().leak(),
+        steps: steps.leak(),
         ask: "#{pane_mode}",
         ..PLAIN
-    };
+    }
+}
+
+fn find(name: &str) -> &'static ModeCase {
+    CASES.iter().find(|c| c.name == name).expect("no such case")
+}
+
+/// Runs case `name` on 3.8 and this build and wants the same outcome,
+/// or a different one for a case in KNOWN. `TMUX_NET_SHOW=1` prints both
+/// screens.
+fn drawn_like_3_8(name: &str) {
+    let c = find(name);
+    let case = net_case(c);
     let want = outcome(&harness::reference_bin(), &case);
     let got = outcome(&harness::server_bin(), &case);
     if std::env::var_os("TMUX_NET_SHOW").is_some() {
@@ -136,6 +442,10 @@ fn drawn_like_3_8(name: &str, steps: &[Step<'static>]) -> Outcome {
             got.screen.join("\n")
         );
     }
+    assert_eq!(
+        want.answer, c.mode,
+        "{name}: 3.8 is not in the mode the case wants"
+    );
     // With TMUX_SERVER_BIN set to 3.8 both sides are 3.8.
     let known = KNOWN
         .iter()
@@ -152,168 +462,95 @@ fn drawn_like_3_8(name: &str, steps: &[Step<'static>]) -> Outcome {
         }
         None => assert_eq!(want, got, "{name} differs from 3.8"),
     }
-    want
 }
 
-/// Opens a mode with `open` on the first pane of an 80 by 24 terminal,
-/// then types `keys`. In a pane of 12 rows or fewer 3.8's customize mode
-/// draws nothing (ENG-459).
-fn mode_like_3_8(
-    name: &str,
-    open: &'static [&'static str],
-    keys: &'static [&'static str],
-) -> Outcome {
-    drawn_like_3_8(
-        name,
-        &[
-            Resize(80, 24),
-            Run(open),
-            Pause(300),
-            Keys(keys),
-            Pause(200),
-        ],
-    )
+macro_rules! like_3_8 {
+    ($($test:ident => $name:literal,)*) => {
+        $(
+            #[test]
+            fn $test() {
+                drawn_like_3_8($name);
+            }
+        )*
+
+        #[test]
+        fn every_case_has_a_test() {
+            let tested = [$($name),*];
+            for c in CASES {
+                assert!(tested.contains(&c.name), "{} has no test", c.name);
+            }
+            for (name, _) in KNOWN {
+                assert!(CASES.iter().any(|c| c.name == *name), "{name} in KNOWN is no case");
+            }
+        }
+    };
 }
 
+like_3_8! {
+    tree_of_sessions_like_3_8 => "tree_of_sessions",
+    tree_of_windows_like_3_8 => "tree_of_windows",
+    tree_expanded_like_3_8 => "tree_expanded",
+    tree_collapsed_like_3_8 => "tree_collapsed",
+    tree_moved_down_and_collapsed_like_3_8 => "tree_moved_down_and_collapsed",
+    tree_expanded_with_right_like_3_8 => "tree_expanded_with_right",
+    tree_left_to_the_parent_like_3_8 => "tree_left_to_the_parent",
+    tree_wrapped_up_like_3_8 => "tree_wrapped_up",
+    tree_end_and_home_like_3_8 => "tree_end_and_home",
+    tree_pages_like_3_8 => "tree_pages",
+    tree_tagged_like_3_8 => "tree_tagged",
+    tree_tagged_child_untags_parent_like_3_8 => "tree_tagged_child_untags_parent",
+    tree_all_tagged_like_3_8 => "tree_all_tagged",
+    tree_all_untagged_like_3_8 => "tree_all_untagged",
+    tree_without_preview_like_3_8 => "tree_without_preview",
+    tree_preview_toggled_like_3_8 => "tree_preview_toggled",
+    tree_zoomed_like_3_8 => "tree_zoomed",
+    tree_filtered_like_3_8 => "tree_filtered",
+    tree_filtered_to_nothing_like_3_8 => "tree_filtered_to_nothing",
+    tree_filter_typed_like_3_8 => "tree_filter_typed",
+    tree_searched_like_3_8 => "tree_searched",
+    tree_searched_again_like_3_8 => "tree_searched_again",
+    tree_searched_back_like_3_8 => "tree_searched_back",
+    tree_searched_in_a_collapsed_tree_like_3_8 => "tree_searched_in_a_collapsed_tree",
+    tree_sorted_by_name_like_3_8 => "tree_sorted_by_name",
+    tree_reversed_like_3_8 => "tree_reversed",
+    tree_window_swapped_like_3_8 => "tree_window_swapped",
+    tree_chosen_by_key_like_3_8 => "tree_chosen_by_key",
+    tree_with_a_format_like_3_8 => "tree_with_a_format",
+    tree_quit_like_3_8 => "tree_quit",
+    buffers_like_3_8 => "buffers",
+    buffers_by_name_like_3_8 => "buffers_by_name",
+    buffers_deleted_like_3_8 => "buffers_deleted",
+    buffers_tagged_and_deleted_like_3_8 => "buffers_tagged_and_deleted",
+    customize_mode_like_3_8 => "customize_mode",
+}
+
+/// Every case on this build and on `TMUX_CHOOSE_BASE_BIN`, for commits
+/// that only move choose mode code: build the commit before in a
+/// worktree with its own target directory and copy its binary away.
+/// `TMUX_CHOOSE_CASES=a,b` limits it to cases whose name contains a or
+/// b.
 #[test]
-fn tree_of_sessions_like_3_8() {
-    let o = mode_like_3_8(
-        "tree_of_sessions",
-        &["choose-tree", "-s", "-t", "0:0.0"],
-        &[],
-    );
-    assert_eq!(o.answer, "tree-mode");
-}
-
-#[test]
-fn tree_of_windows_like_3_8() {
-    mode_like_3_8(
-        "tree_of_windows",
-        &["choose-tree", "-w", "-t", "0:0.0"],
-        &[],
-    );
-}
-
-#[test]
-fn tree_expanded_like_3_8() {
-    mode_like_3_8("tree_expanded", &["choose-tree", "-t", "0:0.0"], &["M-+"]);
-}
-
-#[test]
-fn tree_moved_down_and_collapsed_like_3_8() {
-    mode_like_3_8(
-        "tree_moved_down_and_collapsed",
-        &["choose-tree", "-t", "0:0.0"],
-        &["j", "j", "-", "Down"],
-    );
-}
-
-#[test]
-fn tree_tagged_like_3_8() {
-    mode_like_3_8(
-        "tree_tagged",
-        &["choose-tree", "-s", "-t", "0:0.0"],
-        &["t", "j", "t"],
-    );
-}
-
-#[test]
-fn tree_without_preview_like_3_8() {
-    mode_like_3_8(
-        "tree_without_preview",
-        &["choose-tree", "-N", "-t", "0:0.0"],
-        &[],
-    );
-}
-
-#[test]
-fn tree_zoomed_like_3_8() {
-    mode_like_3_8(
-        "tree_zoomed",
-        &["choose-tree", "-Z", "-w", "-t", "0:0.0"],
-        &[],
-    );
-}
-
-#[test]
-fn tree_filtered_like_3_8() {
-    mode_like_3_8(
-        "tree_filtered",
-        &[
-            "choose-tree",
-            "-f",
-            "#{==:#{session_name},zed}",
-            "-t",
-            "0:0.0",
-        ],
-        &[],
-    );
-}
-
-#[test]
-fn tree_searched_like_3_8() {
-    mode_like_3_8(
-        "tree_searched",
-        &["choose-tree", "-w", "-t", "0:0.0"],
-        &["C-s", "work", "Enter"],
-    );
-}
-
-#[test]
-fn tree_with_a_format_like_3_8() {
-    mode_like_3_8(
-        "tree_with_a_format",
-        &[
-            "choose-tree",
-            "-w",
-            "-F",
-            "#[fg=green]#{window_name}#[default] #{window_panes}",
-            "-t",
-            "0:0.0",
-        ],
-        &[],
-    );
-}
-
-#[test]
-fn buffers_like_3_8() {
-    let o = mode_like_3_8(
-        "buffers",
-        &["choose-buffer", "-F", BUFFER_FORMAT, "-t", "0:0.0"],
-        &[],
-    );
-    assert_eq!(o.answer, "buffer-mode");
-}
-
-#[test]
-fn buffers_by_name_like_3_8() {
-    mode_like_3_8(
-        "buffers_by_name",
-        &[
-            "choose-buffer",
-            "-O",
-            "name",
-            "-F",
-            BUFFER_FORMAT,
-            "-t",
-            "0:0.0",
-        ],
-        &["j"],
-    );
-}
-
-#[test]
-fn customize_mode_like_3_8() {
-    let o = mode_like_3_8(
-        "customize_mode",
-        &[
-            "customize-mode",
-            "-f",
-            "#{m:*-index,#{option_name}}",
-            "-t",
-            "0:0.0",
-        ],
-        &[],
-    );
-    assert_eq!(o.answer, "options-mode");
+#[ignore = "needs TMUX_CHOOSE_BASE_BIN, the binary of the commit before a refactor"]
+fn cases_match_base_build() {
+    let base = std::env::var_os("TMUX_CHOOSE_BASE_BIN").expect("TMUX_CHOOSE_BASE_BIN");
+    let only = std::env::var("TMUX_CHOOSE_CASES").unwrap_or_default();
+    let mut differ = Vec::new();
+    for c in CASES {
+        if !only.is_empty() && !only.split(',').any(|o| c.name.contains(o)) {
+            continue;
+        }
+        let case = net_case(c);
+        let want = outcome(std::path::Path::new(&base), &case);
+        let got = outcome(&harness::server_bin(), &case);
+        if want != got {
+            eprintln!(
+                "{}:\nbase:\n{}\nthis:\n{}",
+                c.name,
+                want.screen.join("\n"),
+                got.screen.join("\n")
+            );
+            differ.push(c.name);
+        }
+    }
+    assert!(differ.is_empty(), "differ from the base build: {differ:?}");
 }
