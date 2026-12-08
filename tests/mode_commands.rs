@@ -386,7 +386,11 @@ fn copy_mode_refresh_now_like_3_8() {
 /// selection is made (3.8).
 #[test]
 fn copy_mode_refresh_on_like_3_8() {
-    const LATE: &str = "seq 1 30; sleep 1; seq 31 40; sleep 1; seq 41 45; exec sleep 1000";
+    // The later output is written to the pane's tty by a step rather
+    // than printed after a sleep, so it comes in the order of the steps
+    // however slow the clients are (under ASan they were slow enough
+    // for the last lines to come before the selection was made).
+    const LATE: &str = "seq 1 30; exec sleep 1000";
     const ASK: &str = "#{refresh_active} #{scroll_position} #{copy_cursor_y} #{copy_position_limit} \
                        #{selection_present} #{pane_unseen_changes}";
     let seen = like_3_8(&[
@@ -395,10 +399,12 @@ fn copy_mode_refresh_on_like_3_8() {
         &["copy-mode", "-t", "main:late"],
         &["send", "-t", "main:late", "-X", "refresh-on"],
         &["display", "-p", "-t", "main:late", ASK],
-        &["PAUSE", "1200"],
+        &["run", "-t", "main:late", "seq 31 40 >#{pane_tty}"],
+        &["PAUSE", "600"],
         &["display", "-p", "-t", "main:late", ASK],
         &["send", "-t", "main:late", "-X", "begin-selection"],
-        &["PAUSE", "1200"],
+        &["run", "-t", "main:late", "seq 41 45 >#{pane_tty}"],
+        &["PAUSE", "600"],
         &["display", "-p", "-t", "main:late", ASK],
         &["send", "-t", "main:late", "-X", "clear-selection"],
         &["PAUSE", "300"],
@@ -409,9 +415,9 @@ fn copy_mode_refresh_on_like_3_8() {
     // The timer followed the output to 17 lines of history, then waited
     // while the selection was made (the pane has unseen changes) and
     // took the last 5 after it went. A pause records nothing.
-    assert!(seen[4].ends_with("ok [1 0 23 17 0 0] []"), "{seen:#?}");
-    assert!(seen[6].ends_with("ok [1 0 23 17 0 1] []"), "{seen:#?}");
-    assert!(seen[8].ends_with("ok [1 0 23 22 0 0] []"), "{seen:#?}");
+    assert!(seen[5].ends_with("ok [1 0 23 17 0 0] []"), "{seen:#?}");
+    assert!(seen[8].ends_with("ok [1 0 23 17 0 1] []"), "{seen:#?}");
+    assert!(seen[10].ends_with("ok [1 0 23 22 0 0] []"), "{seen:#?}");
 }
 
 #[test]
