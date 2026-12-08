@@ -195,7 +195,7 @@ macro_rules! options_table_window_hook {
     };
 }
 
-pub static OPTIONS_TABLE: [options_table_entry; 255] = [
+pub static OPTIONS_TABLE: [options_table_entry; 257] = [
     options_table_entry {
         name: "backspace",
         type_: OptionType::Key,
@@ -1704,6 +1704,26 @@ pub static OPTIONS_TABLE: [options_table_entry; 255] = [
         scope: OPTIONS_TABLE_WINDOW | OPTIONS_TABLE_PANE,
         default_num: 0,
         text: Some("Whether typing should be sent to all panes simultaneously."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "tree-mode-border-style",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_WINDOW,
+        flags: OPTIONS_TABLE_IS_STYLE,
+        default_str: Some("bg=themedarkgrey,fg=themelightgrey"),
+        separator: Some(","),
+        text: Some("Style of borders in tree mode."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "tree-mode-selection-style",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_WINDOW,
+        flags: OPTIONS_TABLE_IS_STYLE,
+        default_str: Some("#{E:mode-style}"),
+        separator: Some(","),
+        text: Some("Style of the selected line in tree mode."),
         ..options_table_entry::const_default()
     },
     options_table_entry {
