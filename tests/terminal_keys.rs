@@ -110,7 +110,7 @@ pub(super) fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
         h.cmd().args(*args).run().assert_success();
     }
 
-    let (mut client, _) = PtyClient::spawn_bin_erase(
+    let (mut client, mut early) = PtyClient::spawn_bin_erase(
         &h,
         bin,
         &["attach"],
@@ -126,6 +126,19 @@ pub(super) fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
             "the client does not attach"
         );
         std::thread::sleep(Duration::from_millis(20));
+    }
+    // A VT100-like terminal is asked its size once the client's first
+    // resize arrives, and an answer before the question is ignored.
+    if !matches!(case.term, "dumb" | "no-such-terminal") {
+        while !early.windows(5).any(|w| w == b"\x1b[14t") {
+            assert!(
+                client.is_alive() && start.elapsed() < T,
+                "the terminal is not asked its size: {}",
+                early.escape_ascii()
+            );
+            early.extend(client.read_raw());
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
     std::fs::write(&go, b"").expect("write go");
     // The pane's program has set its modes when the file exists.
