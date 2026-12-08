@@ -815,6 +815,25 @@ const CASES: &[ModeCase] = &[
         &["j", "t", "j", "j", "t", "X"],
         TREE_MODE,
     ),
+    // -h leaves the mode's own pane out of the tree and the previews.
+    case(
+        "tree_without_its_own_pane",
+        &["choose-tree", "-h", "-t", "0:0.0"],
+        &["j"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_without_its_own_pane_in_a_window_preview",
+        &["choose-tree", "-h", "-w", "-t", "0:0.0"],
+        &[],
+        TREE_MODE,
+    ),
+    case(
+        "tree_without_its_own_pane_in_a_session_preview",
+        &["choose-tree", "-h", "-s", "-t", "0:0.0"],
+        &[],
+        TREE_MODE,
+    ),
     chosen(
         "tree_after_the_killed_window",
         &["choose-tree", "-w", "-t", "0:0.0", CHOSEN],
@@ -1024,6 +1043,9 @@ like_3_8! {
     tree_after_the_killed_window_like_3_8 => "tree_after_the_killed_window",
     tree_killed_without_asking_like_3_8 => "tree_killed_without_asking",
     tree_tagged_killed_without_asking_like_3_8 => "tree_tagged_killed_without_asking",
+    tree_without_its_own_pane_like_3_8 => "tree_without_its_own_pane",
+    tree_without_its_own_pane_in_a_window_preview_like_3_8 => "tree_without_its_own_pane_in_a_window_preview",
+    tree_without_its_own_pane_in_a_session_preview_like_3_8 => "tree_without_its_own_pane_in_a_session_preview",
     tree_last_window_killed_like_3_8 => "tree_last_window_killed",
 }
 

@@ -118,6 +118,8 @@ struct window_tree_modedata {
     key_format: *mut u8,
     command: *mut u8,
     squash_groups: bool,
+    /// Leave the mode's own pane out of the tree and the previews (-h).
+    hide_this_pane: bool,
     /// The preview shows the info view (i).
     preview_is_info: bool,
     /// Added to the flags of the kill prompts: `PROMPT_ACCEPT` with -y.
@@ -356,6 +358,9 @@ unsafe fn window_tree_build_window(
                     continue;
                 }
                 found = true;
+                if (*data.as_ptr()).hide_this_pane && (*data.as_ptr()).wp == Some(PaneId((*wp).id)) {
+                    continue;
+                }
                 window_tree_build_pane(s, wl, wp, modedata, mti);
             }
             if !found {
@@ -673,7 +678,9 @@ unsafe fn window_tree_draw_window(
     unsafe {
         let w = winlink_window(wl);
         let (cx, cy) = ((*(*ctx).s).cx, (*(*ctx).s).cy);
-        let panes: Vec<*mut window_pane> = window_panes(w).collect();
+        let panes: Vec<*mut window_pane> = window_panes(w)
+            .filter(|&wp| !((*data).hide_this_pane && (*data).wp == Some(PaneId((*wp).id))))
+            .collect();
         let active = window_active_pane(w);
         let current = panes.iter().position(|&wp| wp == active).unwrap_or(panes.len()) as u32;
         let Some(strip) = tree_preview::Strip::new(panes.len() as u32, current, sx, &mut (*data).offset) else {
@@ -796,7 +803,9 @@ unsafe fn window_tree_draw(
                 sy,
             ),
             window_tree_type::WINDOW_TREE_PANE => {
-                screen_write_preview(ctx, &raw mut (*wp.as_ptr()).term.base, sx, sy);
+                if !(*modedata.as_ptr()).hide_this_pane || (*modedata.as_ptr()).wp != Some(PaneId((*wp.as_ptr()).id)) {
+                    screen_write_preview(ctx, &raw mut (*wp.as_ptr()).term.base, sx, sy);
+                }
             }
         }
     }
@@ -997,6 +1006,7 @@ unsafe fn window_tree_init(
             (*data).command = xstrdup(args_string(args, 0)).as_ptr();
         }
         (*data).squash_groups = !args_has(args, 'G');
+        (*data).hide_this_pane = args_has(args, 'h');
         if args_has(args, 'y') {
             (*data).prompt_flags = prompt_flags::PROMPT_ACCEPT;
         }
