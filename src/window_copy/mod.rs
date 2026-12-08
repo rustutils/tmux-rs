@@ -26,7 +26,7 @@ mod view;
 use self::command::{Action, AdapterCommand, Command, CommandInput};
 use self::search::SavedSearch;
 use self::state::{
-    CopyEffect, CopyHost, CopyLook, CopyMode, LineNumbers, line_sel, selflag, window_copy,
+    CopyEffect, CopyHost, CopyLook, CopyMode, LineNumbers, window_copy,
 };
 use crate::options_::*;
 use crate::format_env::format_engine_expand;
@@ -82,10 +82,6 @@ pub struct window_copy_cmd_state {
     /// The command's own arguments, parsed with its template (3.8's
     /// wargs): argument 0 is the first after the name.
     wargs: *mut args,
-    m: *mut mouse_event,
-
-    /// The client the command came from, looked up where it is read.
-    c: Option<ClientId>,
 }
 
 
@@ -639,27 +635,6 @@ pub unsafe fn window_copy_key_table(wme: *mut window_mode_entry) -> *const u8 {
     }
 }
 
-pub unsafe fn window_copy_cmd_begin_selection(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe {
-        let wme: *mut window_mode_entry = (*cs).wme.cast();
-        let c: *mut client = (*cs).c.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-        let m = (*cs).m;
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-
-        if !m.is_null() {
-            window_copy_start_drag(c, m);
-            return Action::Move;
-        }
-
-        (*data).mode.lineflag = line_sel::LINE_SEL_NONE;
-        (*data).mode.selflag = selflag::SEL_CHAR;
-        window_copy_start_selection(wme);
-        Action::Redraw
-    }
-}
-
 pub unsafe fn window_copy_cmd_refresh_from_pane(
     cs: *mut window_copy_cmd_state,
 ) -> Action {
@@ -712,12 +687,7 @@ pub unsafe fn window_copy_command(
             window_copy_move_mouse(m);
         }
 
-        let mut cs = window_copy_cmd_state {
-            wme,
-            wargs: null_mut(),
-            m,
-            c: if c.is_null() { None } else { Some((*c).id) },
-        };
+        let mut cs = window_copy_cmd_state { wme, wargs: null_mut() };
 
         // A command that is not found or whose arguments do not parse
         // still updates the position indicator, as in 3.8.
@@ -734,11 +704,16 @@ pub unsafe fn window_copy_command(
                 cs.wargs = wargs;
                 clear = entry.clears_marks(window_copy_keys(wme));
                 action = match entry.command {
+                    // begin-selection from the mouse starts a drag,
+                    // which needs the client and the event.
+                    Command::Core(command::CoreCommand::BeginSelection) if !m.is_null() => {
+                        window_copy_start_drag(c, m);
+                        Action::Move
+                    }
                     Command::Core(cmd) => window_copy_run_core(wme, c, s, wl, args, wargs, cmd),
-                    Command::Adapter(cmd) => match cmd {
-                        AdapterCommand::BeginSelection => window_copy_cmd_begin_selection(&raw mut cs),
-                        AdapterCommand::RefreshFromPane => window_copy_cmd_refresh_from_pane(&raw mut cs),
-                    },
+                    Command::Adapter(AdapterCommand::RefreshFromPane) => {
+                        window_copy_cmd_refresh_from_pane(&raw mut cs)
+                    }
                 };
                 args_free(wargs);
             }
@@ -1246,15 +1221,6 @@ pub unsafe fn window_copy_update_cursor(wme: *mut window_mode_entry, cx: u32, cy
     unsafe {
         window_copy_draw(wme, |mode, sink, look, host| {
             mode.update_cursor(sink, look, host, cx, cy);
-        });
-    }
-}
-
-/// Starts a selection at the cursor.
-pub unsafe fn window_copy_start_selection(wme: *mut window_mode_entry) {
-    unsafe {
-        window_copy_draw(wme, |mode, sink, look, host| {
-            mode.start_selection(sink, look, host);
         });
     }
 }

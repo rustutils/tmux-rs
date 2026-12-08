@@ -107,7 +107,7 @@
 34 src/window_buffer.rs
 26 src/window_client.rs
 14 src/window_clock.rs
-103 src/window_copy/mod.rs
+99 src/window_copy/mod.rs
 75 src/window_customize.rs
 16 src/window_ops.rs
 28 src/window_panes/mod.rs

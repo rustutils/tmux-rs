@@ -5,8 +5,9 @@
 //! clears the search marks and what runs it. A `CoreCommand` is one the
 //! safe core runs by itself with `CopyMode::run_command` (motions,
 //! scrolls, the selection's shape, the mark, the search, copying). An
-//! `AdapterCommand` needs what is not converted yet (the mouse, the
-//! pane), and the adapter runs it.
+//! `AdapterCommand` needs what is not converted yet (the pane), and
+//! the adapter runs it. begin-selection from the mouse starts a drag,
+//! which the adapter does before the core is asked.
 
 #![forbid(unsafe_code)]
 
@@ -88,6 +89,9 @@ pub(crate) enum CoreCommand {
     PipeAndCancel,
     /// `back-to-indentation`
     BackToIndentation,
+    /// `begin-selection` without the mouse (with it the adapter starts
+    /// a drag)
+    BeginSelection,
     /// `bottom-line`
     BottomLine,
     /// `cancel`
@@ -239,8 +243,6 @@ pub(crate) enum CoreCommand {
 /// A command the adapter runs.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum AdapterCommand {
-    /// `begin-selection`
-    BeginSelection,
     /// `refresh-from-pane`
     RefreshFromPane,
 }
@@ -280,7 +282,7 @@ pub(crate) static TABLE: [Entry; 95] = [
     entry("append-selection", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::AppendSelection)),
     entry("append-selection-and-cancel", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::AppendSelectionAndCancel)),
     entry("back-to-indentation", true, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::BackToIndentation)),
-    entry("begin-selection", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Adapter(AdapterCommand::BeginSelection)),
+    entry("begin-selection", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::BeginSelection)),
     entry("bottom-line", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::BottomLine)),
     entry("cancel", true, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::Cancel)),
     entry("clear-selection", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::ClearSelection)),
@@ -549,6 +551,12 @@ impl CopyMode {
             C::Pipe => return copy(self, sink, CopyKind::Pipe, After::Clear),
             C::PipeAndCancel => return copy(self, sink, CopyKind::Pipe, After::Cancel),
             C::BackToIndentation => self.cursor_back_to_indentation(sink, look, host),
+            C::BeginSelection => {
+                self.lineflag = line_sel::LINE_SEL_NONE;
+                self.selflag = selflag::SEL_CHAR;
+                self.start_selection(sink, look, host);
+                return Action::Redraw;
+            }
             C::BottomLine => {
                 self.bottom_line(sink, look, host);
                 return Action::Redraw;
@@ -820,8 +828,8 @@ mod tests {
         let core = |name: &str| matches!(find(name.as_bytes()).unwrap().command, Command::Core(_));
         assert!(core("cursor-down") && core("select-word") && core("jump-forward"));
         assert!(core("search-forward") && core("search-again") && core("copy-selection"));
-        assert!(!core("begin-selection") && !core("refresh-from-pane"));
-        assert_eq!(TABLE.iter().filter(|e| matches!(e.command, Command::Core(_))).count(), 93);
+        assert!(core("begin-selection") && !core("refresh-from-pane"));
+        assert_eq!(TABLE.iter().filter(|e| matches!(e.command, Command::Core(_))).count(), 94);
     }
 
     #[test]
