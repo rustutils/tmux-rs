@@ -105,7 +105,10 @@ fn run(script: &str) {
         .arg("-x")
         .arg(format!("{script}.sh"))
         .current_dir(regress_dir())
+        // A TMUX_PANE left from the developer's pane would give that
+        // pane's ID to every command in the script.
         .env_remove("TMUX")
+        .env_remove("TMUX_PANE")
         .env_remove("LC_ALL")
         .env_remove("LANG")
         .env("LC_CTYPE", "C.UTF-8")
