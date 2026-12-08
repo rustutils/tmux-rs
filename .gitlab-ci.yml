@@ -101,16 +101,20 @@ variables:
       junit: target/nextest/ci/junit.xml
     expire_in: 1 week
 
-# rustfmt (nightly, for the unstable options), rustdoc and clippy, the same
-# as `just check`.
 check:
   stage: check
   extends: .fedora
   script:
     - rustup toolchain install nightly --profile minimal --component rustfmt
-    - rustup component add clippy
     - *hand-over
-    - as_tester "just check"
+    - as_tester "bash scripts/check.sh"
+
+msrv:
+  stage: check
+  extends: .fedora
+  script:
+    - *hand-over
+    - as_tester "bash scripts/msrv.sh"
 
 # Advisories, licenses and sources of the dependencies, per deny.toml. It
 # needs only cargo, for the metadata, so it skips the toolchain setup.
@@ -225,7 +229,7 @@ macos:
       - .cargo/git/db
   before_script:
     - curl -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path
-        --profile minimal --default-toolchain stable
+        --profile minimal --default-toolchain none
     - export PATH="$CARGO_HOME/bin:$PATH"
     - curl -LsSf https://get.nexte.st/latest/mac | tar zxf - -C "$CARGO_HOME/bin"
     - rm -f server-panic-*.txt

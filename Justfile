@@ -24,11 +24,13 @@ package-test: package
 format:
   cargo +nightly fmt --all
 
+# run cargo check with the minimum supported Rust version
+msrv:
+  bash scripts/msrv.sh
+
 # run static linters
 check:
-  cargo +nightly fmt --all --check
-  RUSTDOCFLAGS="-Dwarnings" cargo doc --no-deps --workspace
-  cargo clippy --workspace --all-targets -- -Dwarnings
+  bash scripts/check.sh
 
 # run tmux-rs under valgrind, in release mode (for manual testing)
 valgrind:
