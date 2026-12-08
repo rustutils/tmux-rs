@@ -8,8 +8,6 @@
 //! pane's screen with its styles, the cursor and a format of the inner
 //! server. `theme` is terminal and every style the modes draw with is
 //! set, so the theme colours of 3.8's modes are fixed ANSI colours.
-//! tree-mode-preview-style is set with -q, as this build does not have
-//! it yet (run D).
 //!
 //! The sessions, windows and panes are named and their panes print a
 //! fixed text. Panes run explicit commands, never a shell. The terminal
@@ -42,7 +40,7 @@ const LOOK: &[&[&str]] = &[
         "fg=black,bg=yellow",
     ],
     &["set", "-g", "tree-mode-border-style", "fg=blue"],
-    &["set", "-gq", "tree-mode-preview-style", "fg=red"],
+    &["set", "-g", "tree-mode-preview-style", "fg=red"],
     &["set", "-g", "status", "off"],
 ];
 
@@ -170,6 +168,52 @@ const fn chosen(
         rows: 24,
     }
 }
+
+/// Opens the sessions tree with session 0 at six windows, more than its
+/// preview shows at 80 columns (three), the fourth current, so the strip
+/// starts at the end with an arrow on the left.
+const MANY_WINDOWS: &[&str] = &[
+    "new-window",
+    "-d",
+    "-t",
+    "0:2",
+    "-n",
+    "two",
+    "sleep 1000",
+    ";",
+    "new-window",
+    "-d",
+    "-t",
+    "0:3",
+    "-n",
+    "three",
+    "sleep 1000",
+    ";",
+    "new-window",
+    "-d",
+    "-t",
+    "0:4",
+    "-n",
+    "four",
+    "sleep 1000",
+    ";",
+    "new-window",
+    "-d",
+    "-t",
+    "0:5",
+    "-n",
+    "five",
+    "sleep 1000",
+    ";",
+    "select-window",
+    "-t",
+    "0:3",
+    ";",
+    "choose-tree",
+    "-s",
+    "-t",
+    "0:3",
+];
 
 const TREE_MODE: &str = "tree-mode";
 const BUFFER_MODE: &str = "buffer-mode";
@@ -363,6 +407,97 @@ const CASES: &[ModeCase] = &[
             "0:0.0",
         ],
         &[],
+        TREE_MODE,
+    ),
+    case(
+        "tree_preview_in_default_style",
+        &[
+            "set",
+            "-gu",
+            "tree-mode-preview-style",
+            ";",
+            "choose-tree",
+            "-s",
+            "-t",
+            "0:0.0",
+        ],
+        &[],
+        TREE_MODE,
+    ),
+    case(
+        "tree_preview_of_panes_in_default_style",
+        &[
+            "set",
+            "-gu",
+            "tree-mode-preview-style",
+            ";",
+            "choose-tree",
+            "-w",
+            "-t",
+            "0:0.0",
+        ],
+        &["j", "j", "j"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_preview_format_set",
+        &[
+            "set",
+            "-g",
+            "tree-mode-preview-format",
+            "#[bold]#{window_name}/#{window_panes}",
+            ";",
+            "choose-tree",
+            "-s",
+            "-t",
+            "0:0.0",
+        ],
+        &[],
+        TREE_MODE,
+    ),
+    case(
+        "tree_preview_format_empty",
+        &[
+            "set",
+            "-g",
+            "tree-mode-preview-format",
+            "",
+            ";",
+            "choose-tree",
+            "-s",
+            "-t",
+            "0:0.0",
+        ],
+        &[],
+        TREE_MODE,
+    ),
+    case(
+        "tree_preview_label_trimmed",
+        &[
+            "set",
+            "-g",
+            "tree-mode-preview-format",
+            "a label much wider than the picture of a window",
+            ";",
+            "choose-tree",
+            "-s",
+            "-t",
+            "0:0.0",
+        ],
+        &[],
+        TREE_MODE,
+    ),
+    case("tree_preview_of_many_windows", MANY_WINDOWS, &[], TREE_MODE),
+    case(
+        "tree_preview_scrolled_both_ways",
+        MANY_WINDOWS,
+        &["<", "<", ">"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_preview_scrolled_past_the_left",
+        MANY_WINDOWS,
+        &["<", "<", "<", "<", "<", "<", "<"],
         TREE_MODE,
     ),
     case("tree_quit", &["choose-tree", "-t", "0:0.0"], &["q"], ""),
@@ -618,10 +753,8 @@ const CASES: &[ModeCase] = &[
 ];
 
 /// The cases that differ from 3.8, with the issue that makes them match.
-/// The mode tree is drawn as 3.8 since run C. The tree mode cases differ
-/// by the tree mode's own changes (its line format and the pane of a
-/// window with one pane), which run D ports, and customize mode
-/// by its own, run E.
+/// The mode tree is drawn as 3.8 since run C and tree mode since run D.
+/// Customize mode differs by its own changes, run E.
 const KNOWN: &[(&str, &str)] = &[
     ("customize_help", "ENG-174"),
     ("customize_mode", "ENG-174"),
@@ -629,29 +762,6 @@ const KNOWN: &[(&str, &str)] = &[
     ("customize_flag_toggled", "ENG-174"),
     ("customize_option_reset", "ENG-174"),
     ("customize_option_set", "ENG-174"),
-    ("tree_all_tagged", "ENG-174"),
-    ("tree_all_untagged", "ENG-174"),
-    ("tree_collapsed", "ENG-174"),
-    ("tree_end_and_home", "ENG-174"),
-    ("tree_expanded", "ENG-174"),
-    ("tree_expanded_with_right", "ENG-174"),
-    ("tree_filter_typed", "ENG-174"),
-    ("tree_filtered", "ENG-174"),
-    ("tree_filtered_to_nothing", "ENG-174"),
-    ("tree_left_to_the_parent", "ENG-174"),
-    ("tree_moved_down_and_collapsed", "ENG-174"),
-    ("tree_of_sessions", "ENG-174"),
-    ("tree_of_windows", "ENG-174"),
-    ("tree_reversed", "ENG-174"),
-    ("tree_searched", "ENG-174"),
-    ("tree_searched_again", "ENG-174"),
-    ("tree_searched_in_a_collapsed_tree", "ENG-174"),
-    ("tree_sorted_by_name", "ENG-174"),
-    ("tree_tagged", "ENG-174"),
-    ("tree_tagged_child_untags_parent", "ENG-174"),
-    ("tree_wrapped_up", "ENG-174"),
-    ("tree_with_a_format", "ENG-174"),
-    ("tree_zoomed", "ENG-174"),
 ];
 
 /// The overlays net's case for `c`: an 80 column terminal, the mode
@@ -766,6 +876,14 @@ like_3_8! {
     tree_chosen_by_key_like_3_8 => "tree_chosen_by_key",
     tree_with_a_format_like_3_8 => "tree_with_a_format",
     tree_quit_like_3_8 => "tree_quit",
+    tree_preview_in_default_style_like_3_8 => "tree_preview_in_default_style",
+    tree_preview_of_panes_in_default_style_like_3_8 => "tree_preview_of_panes_in_default_style",
+    tree_preview_format_set_like_3_8 => "tree_preview_format_set",
+    tree_preview_format_empty_like_3_8 => "tree_preview_format_empty",
+    tree_preview_label_trimmed_like_3_8 => "tree_preview_label_trimmed",
+    tree_preview_of_many_windows_like_3_8 => "tree_preview_of_many_windows",
+    tree_preview_scrolled_both_ways_like_3_8 => "tree_preview_scrolled_both_ways",
+    tree_preview_scrolled_past_the_left_like_3_8 => "tree_preview_scrolled_past_the_left",
     buffers_like_3_8 => "buffers",
     buffers_by_name_like_3_8 => "buffers_by_name",
     buffers_deleted_like_3_8 => "buffers_deleted",

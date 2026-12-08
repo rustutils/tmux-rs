@@ -119,6 +119,7 @@ cfg_pub_mods! {
     mod links;
     mod sort;
     mod timestamp;
+    mod tree_preview;
     mod pane_list;
     mod window_state;
     mod window_size;

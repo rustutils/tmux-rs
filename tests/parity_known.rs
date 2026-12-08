@@ -84,11 +84,6 @@ pub const OPTIONS: &[(&str, &str)] = &[
         "Track 3: floating panes",
     ),
     (
-        "missing:-gw tree-mode-preview-format",
-        "Track 3: tree mode changes",
-    ),
-    ("missing:-gw tree-mode-preview-style", "Track 3: themes"),
-    (
         "missing:-gw window-pane-current-status-format",
         "Track 3: switch-mode and status lines",
     ),

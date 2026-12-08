@@ -195,7 +195,7 @@ macro_rules! options_table_window_hook {
     };
 }
 
-pub static OPTIONS_TABLE: [options_table_entry; 257] = [
+pub static OPTIONS_TABLE: [options_table_entry; 259] = [
     options_table_entry {
         name: "backspace",
         type_: OptionType::Key,
@@ -1714,6 +1714,26 @@ pub static OPTIONS_TABLE: [options_table_entry; 257] = [
         default_str: Some("bg=themedarkgrey,fg=themelightgrey"),
         separator: Some(","),
         text: Some("Style of borders in tree mode."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "tree-mode-preview-format",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_WINDOW | OPTIONS_TABLE_PANE,
+        default_str: Some("#{?pane_format,#{pane_index}:#{pane_title},#{window_index}:#{window_name}}"),
+        text: Some("Format of the preview indicator in tree mode."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "tree-mode-preview-style",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_WINDOW,
+        flags: OPTIONS_TABLE_IS_STYLE,
+        default_str: Some(
+            "fg=#{?#{||:#{&&:#{pane_format},#{pane_active}},#{&&:#{window_format},#{window_active}}},themered,themeblue}",
+        ),
+        separator: Some(","),
+        text: Some("Style of preview indicator in tree mode."),
         ..options_table_entry::const_default()
     },
     options_table_entry {
