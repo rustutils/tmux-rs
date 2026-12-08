@@ -13,8 +13,8 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::time::Duration;
 
-use crate::*;
 use crate::options_::*;
+use crate::*;
 
 pub static WINDOW_CLOCK_MODE: window_mode = window_mode {
     name: "clock-mode",
@@ -140,32 +140,40 @@ pub static WINDOW_CLOCK_TABLE: [[[u8; 5]; 5]; 14] = [
     ],
 ];
 
-/// Arm the clock-mode 1-second refresh timer.
-unsafe fn window_clock_arm_timer(data: *mut window_clock_mode_data, pane_id: PaneId) {
+/// Arm the clock-mode 1-second refresh timer. The closure keeps the mode
+/// entry's address to find the entry among the pane's modes: the timer
+/// goes with the mode's data, so it never fires for a mode that is gone.
+unsafe fn window_clock_arm_timer(data: *mut window_clock_mode_data, pane_id: PaneId, entry: usize) {
     unsafe {
         (*data).timer = timer_add(
             Duration::from_secs(1),
-            Box::new(move || window_clock_timer_fire(pane_id)),
+            Box::new(move || window_clock_timer_fire(pane_id, entry)),
         );
     }
 }
 
-/// Clock-mode timer callback: re-arm and redraw if the minute changed.
-unsafe fn window_clock_timer_fire(pane_id: PaneId) {
+/// Clock-mode timer callback (`window_clock_timer_callback`): re-arm, and
+/// redraw if the minute changed. Another mode may be over the clock (copy
+/// mode entered from it): then only the timer is armed again, as in 3.8,
+/// and that mode's data is not touched.
+unsafe fn window_clock_timer_fire(pane_id: PaneId, entry: usize) {
     unsafe {
         let wp = pane_ptr_from_id(Some(pane_id));
         if wp.is_null() {
             return;
         }
-        let wme = (*wp).modes.first().copied().unwrap_or(null_mut());
-        if wme.is_null() {
+        let Some(&wme) = (*wp).modes.iter().find(|&&m| m as usize == entry) else {
             return;
-        }
+        };
         let data = (*wme).data as *mut window_clock_mode_data;
 
         // Cancel old and re-arm.
         (*data).timer = None;
-        window_clock_arm_timer(data, pane_id);
+        window_clock_arm_timer(data, pane_id, entry);
+
+        if (*wp).modes.first().copied() != Some(wme) {
+            return;
+        }
 
         let mut now: libc::tm = zeroed();
         let mut then: libc::tm = zeroed();
@@ -198,7 +206,7 @@ pub unsafe fn window_clock_init(
         (*wme.as_ptr()).data = data.cast();
 
         let pane_id = (*wme.as_ptr()).wp.unwrap();
-        window_clock_arm_timer(data, pane_id);
+        window_clock_arm_timer(data, pane_id, wme.as_ptr() as usize);
 
         let s = &raw mut (*data).screen;
         // The placeholder the data was made with is dropped here.
@@ -261,8 +269,10 @@ pub unsafe fn window_clock_draw_screen(wme: NonNull<window_mode_entry>) {
         let y: u32;
         let mut idx: u32;
 
-        let colour: i32 = options_get_number_((*window_pane_window(wp)).options, "clock-mode-colour") as i32;
-        let style: i32 = options_get_number_((*window_pane_window(wp)).options, "clock-mode-style") as i32;
+        let colour: i32 =
+            options_get_number_((*window_pane_window(wp)).options, "clock-mode-colour") as i32;
+        let style: i32 =
+            options_get_number_((*window_pane_window(wp)).options, "clock-mode-style") as i32;
 
         screen_write_start(&raw mut ctx, s);
 
