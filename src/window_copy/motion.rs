@@ -22,7 +22,9 @@
 
 use std::ffi::CStr;
 
-use super::state::{CopyHost, CopyLook, CopyMode, cursordrag, line_sel, selflag, window_copy};
+use super::state::{
+    CopyHost, CopyLook, CopyMode, Recentre, cursordrag, line_sel, selflag, window_copy,
+};
 use crate::screen_writer::WriterSink;
 use crate::{GridFlag, GridLineFlag, GridReader, WHITESPACE, modekey};
 
@@ -1457,6 +1459,85 @@ impl CopyMode {
         } else if self.dx > self.endselrx {
             self.dx = self.endselrx;
         }
+    }
+
+    /// Moves the cursor to the middle row, in its column
+    /// (cursor-centre-vertical, 3.8). 3.8 takes the pane's height, which
+    /// is the mode's.
+    pub(crate) fn centre_vertical<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+    ) {
+        self.update_cursor(sink, look, host, self.cx, self.screen.grid.sy / 2);
+        self.update_selection(sink, look, host, true, false);
+    }
+
+    /// Moves the cursor to the middle column, on its row
+    /// (cursor-centre-horizontal, 3.8). 3.8 takes the pane's width,
+    /// which is the mode's.
+    pub(crate) fn centre_horizontal<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+    ) {
+        self.update_cursor(sink, look, host, self.screen.grid.sx / 2, self.cy);
+        self.update_selection(sink, look, host, true, false);
+    }
+
+    /// Scrolls the cursor's line to the middle row, then to the top,
+    /// then to the bottom, in turn while the cursor stays on the line
+    /// (recentre-top-bottom, 3.8, as Emacs's C-l). The cursor stays on
+    /// its line where the history allows the scroll.
+    pub(crate) fn recentre_top_bottom<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+    ) {
+        let cy = self.cy;
+        let sy = self.screen.grid.sy - 1;
+        let sm = sy / 2;
+
+        let backing_row = self.cursor_line();
+        if self.recentre_line != backing_row {
+            self.recentre_state = Recentre::Middle;
+            self.recentre_line = backing_row;
+        }
+        let target = self.recentre_state;
+        self.recentre_state = match target {
+            Recentre::Middle => Recentre::Top,
+            Recentre::Top => Recentre::Bottom,
+            Recentre::Bottom => Recentre::Middle,
+        };
+
+        // The scrolls leave the cursor's row alone, so it moves by as
+        // much as the view did. 3.8's sums are unsigned and wrap where
+        // the view moved the other way, which these keep.
+        let oy = self.oy;
+        match target {
+            Recentre::Middle => {
+                if cy < sm {
+                    self.scroll_down(sink, look, host, sm - cy);
+                } else if cy > sm {
+                    self.scroll_up(sink, look, host, cy - sm);
+                }
+                if self.oy != oy {
+                    self.cy = cy.wrapping_add(self.oy.wrapping_sub(oy));
+                }
+            }
+            Recentre::Top => {
+                self.scroll_up(sink, look, host, cy);
+                self.cy = cy.wrapping_sub(oy - self.oy);
+            }
+            Recentre::Bottom => {
+                self.scroll_down(sink, look, host, sy - cy);
+                self.cy = cy + (self.oy - oy);
+            }
+        }
+        self.update_selection_view(sink, look, host, false, false);
     }
 }
 

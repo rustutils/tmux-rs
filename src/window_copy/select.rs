@@ -361,6 +361,109 @@ impl CopyMode {
         self.lineflag = line_sel::LINE_SEL_NONE;
         self.selflag = selflag::SEL_CHAR;
     }
+
+    /// Updates the selection as `update_selection` does, but when no
+    /// end follows the cursor both ends stay where they are
+    /// (`window_copy_update_selection_view`, 3.8).
+    pub(crate) fn update_selection_view<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+        may_redraw: bool,
+        no_reset: bool,
+    ) -> bool {
+        if self.cursordrag != cursordrag::CURSORDRAG_NONE {
+            return self.update_selection(sink, look, host, may_redraw, no_reset);
+        }
+        let ends = (self.selx, self.sely, self.endselx, self.endsely);
+        let changed = self.update_selection(sink, look, host, may_redraw, true);
+        (self.selx, self.sely, self.endselx, self.endsely) = ends;
+        changed
+    }
+
+    /// Makes the selection one of characters, words or lines
+    /// (selection-mode, 3.8): `kind` is char or c (also when there is
+    /// none), word or w, line or l, in any case. Word reads
+    /// `separators`. Line widens a selection there is to whole lines and
+    /// sets it up as select-line does, so the cursor can go on from the
+    /// end it is nearer. Says whether the screen is to be drawn again.
+    pub(crate) fn selection_mode<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+        kind: Option<&[u8]>,
+        separators: &CStr,
+    ) -> bool {
+        let is = |names: &[&[u8]]| kind.is_some_and(|k| names.iter().any(|n| k.eq_ignore_ascii_case(n)));
+        if kind.is_none() || is(&[b"char", b"c"]) {
+            self.selflag = selflag::SEL_CHAR;
+            return false;
+        }
+        if is(&[b"word", b"w"]) {
+            self.separators = Some(separators.to_owned());
+            self.selflag = selflag::SEL_WORD;
+            return false;
+        }
+        if !is(&[b"line", b"l"]) {
+            return false;
+        }
+        self.selflag = selflag::SEL_LINE;
+        if self.screen.sel.is_none() {
+            return false;
+        }
+
+        // Line selection normally starts with select-line, which sets
+        // up the reset positions used when the cursor changes
+        // direction. Do the same when changing an existing selection to
+        // line mode.
+        let (fx, fy) = if self.cursordrag == cursordrag::CURSORDRAG_SEL {
+            (self.endselx, self.endsely)
+        } else {
+            (self.selx, self.sely)
+        };
+
+        let (mut sx, mut sy) = (self.selx, self.sely);
+        let (mut ex, mut ey) = (self.endselx, self.endsely);
+        if ey < sy || (ey == sy && ex < sx) {
+            std::mem::swap(&mut sx, &mut ex);
+            std::mem::swap(&mut sy, &mut ey);
+        }
+        let mut gr = GridReader::new(&mut self.backing.grid, sx, sy);
+        gr.cursor_start_of_line(1);
+        (sx, sy) = gr.cursor();
+        let mut gr = GridReader::new(&mut self.backing.grid, ex, ey);
+        gr.cursor_end_of_line(1, 0);
+        (ex, ey) = gr.cursor();
+
+        self.rectflag = false;
+        (self.selrx, self.selx) = (sx, sx);
+        (self.selry, self.sely) = (sy, sy);
+        (self.endselrx, self.endselx) = (ex, ex);
+        (self.endselry, self.endsely) = (ey, ey);
+
+        let x = self.cx;
+        let y = self.cursor_line();
+        self.dx = fx;
+        self.dy = fy;
+        if self.cursordrag != cursordrag::CURSORDRAG_NONE && (y < fy || (y == fy && x < fx)) {
+            self.lineflag = line_sel::LINE_SEL_RIGHT_LEFT;
+            self.cursordrag = cursordrag::CURSORDRAG_SEL;
+            self.scroll_to(sink, look, host, sx, sy, true);
+        } else {
+            self.lineflag = line_sel::LINE_SEL_LEFT_RIGHT;
+            if self.cursordrag != cursordrag::CURSORDRAG_NONE {
+                self.cursordrag = cursordrag::CURSORDRAG_ENDSEL;
+                let x = self.cursor_limit(ey, false, look.keys);
+                self.scroll_to(sink, look, host, x, ey, true);
+            }
+        }
+        if self.cursordrag == cursordrag::CURSORDRAG_NONE {
+            self.set_selection(sink, look, host, false, false);
+        }
+        true
+    }
 }
 
 #[cfg(test)]

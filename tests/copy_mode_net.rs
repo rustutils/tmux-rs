@@ -1020,6 +1020,176 @@ const VIEWS: &[Case] = &[
     ),
 ];
 
+/// The commands 3.8 added after 3.5a (run 63).
+const ADDED: &[Case] = &[
+    (
+        "centre",
+        &[
+            "history-top",
+            "cursor-centre-vertical",
+            "cursor-centre-horizontal",
+            "begin-selection",
+            "3*cursor-up",
+            "cursor-centre-vertical",
+            "end-of-line",
+            "cursor-centre-horizontal",
+        ],
+    ),
+    (
+        "centre-a-short-line",
+        &[
+            "history-top",
+            "2*cursor-down",
+            "cursor-centre-horizontal",
+            "cursor-down",
+        ],
+    ),
+    (
+        "recentre-in-turn",
+        &[
+            "history-top",
+            "14*cursor-down",
+            "recentre-top-bottom",
+            "recentre-top-bottom",
+            "recentre-top-bottom",
+            "recentre-top-bottom",
+        ],
+    ),
+    (
+        "recentre-at-the-ends",
+        &[
+            "recentre-top-bottom",
+            "recentre-top-bottom",
+            "recentre-top-bottom",
+            "history-top",
+            "recentre-top-bottom",
+            "recentre-top-bottom",
+            "recentre-top-bottom",
+        ],
+    ),
+    (
+        "recentre-on-another-line-starts-again",
+        &[
+            "history-top",
+            "14*cursor-down",
+            "recentre-top-bottom",
+            "recentre-top-bottom",
+            "cursor-down",
+            "recentre-top-bottom",
+        ],
+    ),
+    (
+        "recentre-with-a-selection",
+        &[
+            "history-top",
+            "14*cursor-down",
+            "begin-selection",
+            "2*cursor-down",
+            "recentre-top-bottom",
+            "recentre-top-bottom",
+            "stop-selection",
+            "recentre-top-bottom",
+        ],
+    ),
+    (
+        "scroll-exit-commands",
+        &[
+            "scroll-exit-on",
+            "page-up",
+            "page-down",
+            ":copy-mode",
+            "scroll-exit-toggle",
+            "scroll-exit-toggle",
+            "page-up",
+            "page-down",
+            "scroll-exit-on",
+            "scroll-exit-off",
+            "page-up",
+            "page-down",
+        ],
+    ),
+    (
+        "selection-mode-word-and-char",
+        &[
+            "history-top",
+            "selection-mode word",
+            "begin-selection",
+            "3*cursor-right",
+            "selection-mode c",
+            "cursor-right",
+            "selection-mode W",
+            "cursor-down",
+            "selection-mode",
+            "cursor-right",
+        ],
+    ),
+    (
+        "selection-mode-line-forward",
+        &[
+            "history-top",
+            "3*cursor-right",
+            "begin-selection",
+            "cursor-down",
+            "2*cursor-right",
+            "selection-mode line",
+            "cursor-down",
+            "cursor-up",
+            "cursor-up",
+        ],
+    ),
+    (
+        "selection-mode-line-backward",
+        &[
+            "history-top",
+            "4*cursor-down",
+            "6*cursor-right",
+            "begin-selection",
+            "2*cursor-up",
+            "selection-mode LINE",
+            "cursor-up",
+            "cursor-down",
+        ],
+    ),
+    (
+        "selection-mode-line-without-a-selection",
+        &[
+            "history-top",
+            "selection-mode l",
+            "2*cursor-right",
+            "begin-selection",
+            "cursor-down",
+            "selection-mode bogus",
+            "cursor-down",
+        ],
+    ),
+    (
+        "selection-mode-line-after-stop",
+        &[
+            "history-top",
+            "2*cursor-right",
+            "begin-selection",
+            "cursor-down",
+            "stop-selection",
+            "cursor-down",
+            "selection-mode line",
+            "cursor-down",
+        ],
+    ),
+    (
+        "selection-mode-line-on-a-wrapped-line",
+        &[
+            ":resize-window -x 20 -y 12",
+            "history-top",
+            "4*cursor-down",
+            "5*cursor-right",
+            "begin-selection",
+            "cursor-down",
+            "selection-mode line",
+            "copy-selection",
+        ],
+    ),
+];
+
 /// Cases that differ from 3.8 today, with the part and the issue. The
 /// issue is the first difference of the case: another may show once it
 /// is fixed.
@@ -1056,6 +1226,11 @@ fn resizes_like_3_8() {
 }
 
 #[test]
+fn added_commands_like_3_8() {
+    like_3_8(ADDED);
+}
+
+#[test]
 fn views_like_3_8() {
     like_3_8(VIEWS);
 }
@@ -1063,12 +1238,14 @@ fn views_like_3_8() {
 /// Every known entry names a case that exists.
 #[test]
 fn known_cases_exist() {
-    let names: Vec<String> = [MOTIONS, MOVES, SELECTIONS, SEARCHES, OTHER, RESIZES, VIEWS]
-        .concat()
-        .iter()
-        .flat_map(runs)
-        .map(|r| r.0)
-        .collect();
+    let names: Vec<String> = [
+        MOTIONS, MOVES, SELECTIONS, SEARCHES, OTHER, RESIZES, VIEWS, ADDED,
+    ]
+    .concat()
+    .iter()
+    .flat_map(runs)
+    .map(|r| r.0)
+    .collect();
     for (name, _, issue) in KNOWN {
         assert!(
             names.iter().any(|n| n == name),
@@ -1084,7 +1261,11 @@ fn cases_match_base_build() {
     let base = std::env::var_os("TMUX_COPY_BASE_BIN").expect("TMUX_COPY_BASE_BIN");
     let only = std::env::var("TMUX_COPY_CASES").unwrap_or_default();
     let mut failures = String::new();
-    for case in [MOTIONS, MOVES, SELECTIONS, SEARCHES, OTHER, RESIZES, VIEWS].concat() {
+    for case in [
+        MOTIONS, MOVES, SELECTIONS, SEARCHES, OTHER, RESIZES, VIEWS, ADDED,
+    ]
+    .concat()
+    {
         for (name, keys) in runs(&case) {
             if !only.is_empty() && !only.split(',').any(|o| name.contains(o)) {
                 continue;

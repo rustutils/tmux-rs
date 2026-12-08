@@ -104,6 +104,10 @@ pub(crate) enum CoreCommand {
     CursorRight,
     /// `cursor-up`
     CursorUp,
+    /// `cursor-centre-vertical`
+    CursorCentreVertical,
+    /// `cursor-centre-horizontal`
+    CursorCentreHorizontal,
     /// `end-of-line`
     EndOfLine,
     /// `goto-line`
@@ -220,6 +224,16 @@ pub(crate) enum CoreCommand {
     TogglePosition,
     /// `top-line`
     TopLine,
+    /// `recentre-top-bottom`
+    RecentreTopBottom,
+    /// `scroll-exit-on`
+    ScrollExitOn,
+    /// `scroll-exit-off`
+    ScrollExitOff,
+    /// `scroll-exit-toggle`
+    ScrollExitToggle,
+    /// `selection-mode`
+    SelectionMode,
 }
 
 /// A command the adapter runs.
@@ -262,7 +276,7 @@ const fn entry(
 }
 
 /// Every command, in window-copy.c's order.
-pub(crate) static TABLE: [Entry; 88] = [
+pub(crate) static TABLE: [Entry; 95] = [
     entry("append-selection", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::AppendSelection)),
     entry("append-selection-and-cancel", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::AppendSelectionAndCancel)),
     entry("back-to-indentation", true, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::BackToIndentation)),
@@ -289,6 +303,8 @@ pub(crate) static TABLE: [Entry; 88] = [
     entry("cursor-left", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::CursorLeft)),
     entry("cursor-right", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::CursorRight)),
     entry("cursor-up", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::CursorUp)),
+    entry("cursor-centre-vertical", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::CursorCentreVertical)),
+    entry("cursor-centre-horizontal", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::CursorCentreHorizontal)),
     entry("end-of-line", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::EndOfLine)),
     entry("goto-line", true, args_parse::new("", 1, 1, None), Clear::EmacsOnly, Command::Core(CoreCommand::GotoLine)),
     entry("halfpage-down", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::HalfpageDown)),
@@ -326,6 +342,7 @@ pub(crate) static TABLE: [Entry; 88] = [
     entry("previous-paragraph", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::PreviousParagraph)),
     entry("previous-space", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::PreviousSpace)),
     entry("previous-word", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::PreviousWord)),
+    entry("recentre-top-bottom", true, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::RecentreTopBottom)),
     entry("rectangle-on", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::RectangleOn)),
     entry("rectangle-off", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::RectangleOff)),
     entry("rectangle-toggle", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::RectangleToggle)),
@@ -333,6 +350,9 @@ pub(crate) static TABLE: [Entry; 88] = [
     entry("scroll-bottom", true, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::ScrollBottom)),
     entry("scroll-down", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::ScrollDown)),
     entry("scroll-down-and-cancel", true, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::ScrollDownAndCancel)),
+    entry("scroll-exit-on", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::ScrollExitOn)),
+    entry("scroll-exit-off", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::ScrollExitOff)),
+    entry("scroll-exit-toggle", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::ScrollExitToggle)),
     entry("scroll-middle", true, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::ScrollMiddle)),
     entry("scroll-top", true, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::ScrollTop)),
     entry("scroll-up", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::ScrollUp)),
@@ -346,6 +366,7 @@ pub(crate) static TABLE: [Entry; 88] = [
     entry("search-reverse", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::SearchReverse)),
     entry("select-line", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::SelectLine)),
     entry("select-word", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::SelectWord)),
+    entry("selection-mode", false, args_parse::new("", 0, 1, None), Clear::Always, Command::Core(CoreCommand::SelectionMode)),
     entry("set-mark", true, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::SetMark)),
     entry("start-of-line", true, args_parse::new("", 0, 0, None), Clear::EmacsOnly, Command::Core(CoreCommand::StartOfLine)),
     entry("stop-selection", false, args_parse::new("", 0, 0, None), Clear::Always, Command::Core(CoreCommand::StopSelection)),
@@ -551,6 +572,14 @@ impl CopyMode {
                 m.cursor_right(s, look, host, all);
             }),
             C::CursorUp => repeat(self, sink, &|m, s| m.cursor_up(s, look, host, false)),
+            C::CursorCentreVertical => {
+                self.centre_vertical(sink, look, host);
+                return Action::Redraw;
+            }
+            C::CursorCentreHorizontal => {
+                self.centre_horizontal(sink, look, host);
+                return Action::Redraw;
+            }
             C::EndOfLine => self.cursor_end_of_line(sink, look, host),
             C::GotoLine => {
                 if !arg.is_empty() {
@@ -730,6 +759,18 @@ impl CopyMode {
                 self.top_line(sink, look, host);
                 return Action::Redraw;
             }
+            C::RecentreTopBottom => {
+                self.recentre_top_bottom(sink, look, host);
+                return Action::Redraw;
+            }
+            C::ScrollExitOn => self.scroll_exit = true,
+            C::ScrollExitOff => self.scroll_exit = false,
+            C::ScrollExitToggle => self.scroll_exit = !self.scroll_exit,
+            C::SelectionMode => {
+                if self.selection_mode(sink, look, host, input.arg, separators) {
+                    return Action::Redraw;
+                }
+            }
         }
         Action::Move
     }
@@ -780,7 +821,7 @@ mod tests {
         assert!(core("cursor-down") && core("select-word") && core("jump-forward"));
         assert!(core("search-forward") && core("search-again") && core("copy-selection"));
         assert!(!core("begin-selection") && !core("refresh-from-pane"));
-        assert_eq!(TABLE.iter().filter(|e| matches!(e.command, Command::Core(_))).count(), 86);
+        assert_eq!(TABLE.iter().filter(|e| matches!(e.command, Command::Core(_))).count(), 93);
     }
 
     #[test]
@@ -952,5 +993,85 @@ mod tests {
         assert_eq!(m.oy, 0);
         run(&mut m, modekey::MODEKEY_VI, CoreCommand::GotoLine, 1, Some(b"5"));
         assert_eq!(m.oy, 5);
+    }
+
+    #[test]
+    fn recentre_puts_the_line_in_the_middle_then_top_then_bottom() {
+        let mut m = numbers();
+        let vi = modekey::MODEKEY_VI;
+        run(&mut m, vi, CoreCommand::HistoryTop, 1, None);
+        run(&mut m, vi, CoreCommand::CursorDown, 2, None);
+        assert_eq!((m.cy, m.oy, m.cursor_line()), (2, 16, 2));
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            run(&mut m, vi, CoreCommand::RecentreTopBottom, 1, None);
+            seen.push((m.cy, m.oy, m.cursor_line()));
+        }
+        // Middle (row 1 of 4), top, bottom (as far as the history goes:
+        // row 2), middle again. The cursor stays on its line.
+        assert_eq!(seen, [(1, 15, 2), (0, 14, 2), (2, 16, 2), (1, 15, 2)]);
+
+        // On another line it starts again with the middle.
+        run(&mut m, vi, CoreCommand::RecentreTopBottom, 1, None);
+        run(&mut m, vi, CoreCommand::CursorDown, 1, None);
+        run(&mut m, vi, CoreCommand::RecentreTopBottom, 1, None);
+        assert_eq!((m.cy, m.cursor_line()), (1, 3));
+    }
+
+    #[test]
+    fn selection_mode_names_and_line_widening() {
+        let mut m = numbers();
+        let vi = modekey::MODEKEY_VI;
+        run(&mut m, vi, CoreCommand::SelectionMode, 1, Some(b"W"));
+        assert_eq!(m.selflag, selflag::SEL_WORD);
+        assert_eq!(m.separators.as_deref(), Some(c" ,"));
+        run(&mut m, vi, CoreCommand::SelectionMode, 1, Some(b"bogus"));
+        assert_eq!(m.selflag, selflag::SEL_WORD);
+        run(&mut m, vi, CoreCommand::SelectionMode, 1, None);
+        assert_eq!(m.selflag, selflag::SEL_CHAR);
+        // Line without a selection only changes the kind.
+        assert_eq!(run(&mut m, vi, CoreCommand::SelectionMode, 1, Some(b"l")), Action::Move);
+        assert_eq!(m.selflag, selflag::SEL_LINE);
+
+        // A selection from column 2 of line 14 to column 3 of line 15
+        // becomes both lines whole.
+        run(&mut m, vi, CoreCommand::SelectionMode, 1, Some(b"char"));
+        run(&mut m, vi, CoreCommand::CursorUp, 2, None);
+        run(&mut m, vi, CoreCommand::CursorRight, 2, None);
+        let host = TestHost::default();
+        m.start_selection(&mut Recorder::default(), &look(vi), &host);
+        run(&mut m, vi, CoreCommand::CursorDown, 1, None);
+        run(&mut m, vi, CoreCommand::CursorRight, 1, None);
+        assert_eq!(run(&mut m, vi, CoreCommand::SelectionMode, 1, Some(b"Line")), Action::Redraw);
+        assert_eq!((m.selx, m.sely), (0, 14));
+        assert_eq!(m.lineflag, line_sel::LINE_SEL_LEFT_RIGHT);
+        assert_eq!(m.cursordrag, cursordrag::CURSORDRAG_ENDSEL);
+        // The cursor goes to the last character of the end's line.
+        assert_eq!((m.endsely, m.cx, m.cursor_line()), (15, 6, 15));
+    }
+
+    #[test]
+    fn scroll_exit_commands_set_the_flag() {
+        let mut m = numbers();
+        let vi = modekey::MODEKEY_VI;
+        run(&mut m, vi, CoreCommand::ScrollExitOn, 1, None);
+        assert!(m.scroll_exit);
+        run(&mut m, vi, CoreCommand::ScrollExitToggle, 1, None);
+        assert!(!m.scroll_exit);
+        run(&mut m, vi, CoreCommand::ScrollExitToggle, 1, None);
+        run(&mut m, vi, CoreCommand::ScrollExitOff, 1, None);
+        assert!(!m.scroll_exit);
+    }
+
+    #[test]
+    fn centre_moves_the_cursor_to_the_middle() {
+        let mut m = numbers();
+        let vi = modekey::MODEKEY_VI;
+        run(&mut m, vi, CoreCommand::CursorCentreVertical, 1, None);
+        assert_eq!(m.cy, 2);
+        // "line 18" (the cursor's) is 7 wide: the middle column of 20 is past its end,
+        // so the cursor stops at the last character with vi keys.
+        run(&mut m, vi, CoreCommand::CursorCentreHorizontal, 1, None);
+        assert_eq!(m.cx, 6);
     }
 }

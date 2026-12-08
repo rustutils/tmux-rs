@@ -199,6 +199,14 @@ pub(crate) enum CopyEffect {
     Pipe { command: Option<Vec<u8>>, input: Vec<u8> },
 }
 
+/// Where recentre-top-bottom puts the cursor's line, in turn.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Recentre {
+    Middle,
+    Top,
+    Bottom,
+}
+
 /// What copy mode and view mode keep for one pane, without what is not
 /// converted yet (the adapter's `window_copy_mode_data` holds that).
 ///
@@ -274,6 +282,12 @@ pub(crate) struct CopyMode {
     pub(crate) lastcx: u32,
     /// Size of the last line with content.
     pub(crate) lastsx: u32,
+
+    /// Where recentre-top-bottom puts the cursor's line next.
+    pub(crate) recentre_state: Recentre,
+    /// The absolute line recentre-top-bottom last ran on: on another
+    /// line it starts again with the middle.
+    pub(crate) recentre_line: u32,
 
     /// Column of the mark.
     pub(crate) mx: u32,
@@ -364,6 +378,8 @@ impl CopyMode {
             cy: 0,
             lastcx: 0,
             lastsx: 0,
+            recentre_state: Recentre::Middle,
+            recentre_line: 0,
             mx: 0,
             my: 0,
             showmark: false,
