@@ -10,3 +10,9 @@ slow-timeout = { period = "30s", terminate-after = 2 }
 [[profile.default.overrides]]
 filter = 'test(bytes_match_base_build) | test(cases_match_base_build) | test(bench_large_file)'
 slow-timeout = { period = "60s", terminate-after = 15 }
+
+# The regress scripts run up to two minutes (input-keys) and stop
+# themselves after five.
+[[profile.default.overrides]]
+filter = 'test(/^regress::/)'
+slow-timeout = { period = "60s", terminate-after = 6 }

@@ -45,6 +45,7 @@ mod prompt;
 mod prompt_draw;
 mod pty_client;
 mod read_only;
+mod regress;
 mod server_access;
 mod session;
 mod session_commands;
