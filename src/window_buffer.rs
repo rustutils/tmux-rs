@@ -65,14 +65,16 @@ pub static WINDOW_BUFFER_MODE: window_mode = window_mode {
 static WINDOW_BUFFER_ORDER_SEQ: [SortOrder; 3] =
     [SortOrder::Creation, SortOrder::Name, SortOrder::Size];
 
+/// A line of the buffer mode: a paste buffer by its name, and its order
+/// number, which tells a buffer from a later one of the same name.
+#[derive(Clone, PartialEq, Eq)]
 struct window_buffer_itemdata {
     name: String,
     order: u32,
-    size: usize,
 }
 
 /// The buffer mode's tree.
-type BufferTree = mode_tree_data<window_buffer_modedata, *mut window_buffer_itemdata>;
+type BufferTree = mode_tree_data<window_buffer_modedata, window_buffer_itemdata>;
 
 struct window_buffer_modedata {
     wp: Option<PaneId>,
@@ -82,9 +84,6 @@ struct window_buffer_modedata {
     command: *mut u8,
     format: *mut u8,
     key_format: *mut u8,
-
-    item_list: *mut *mut window_buffer_itemdata,
-    item_size: u32,
 }
 
 pub struct window_buffer_editdata {
@@ -93,27 +92,6 @@ pub struct window_buffer_editdata {
     /// Order number of the buffer being edited, so the result is only
     /// stored if the buffer with that name is still the same one.
     pub order: u32,
-}
-
-unsafe fn window_buffer_add_item(data: *mut window_buffer_modedata) -> *mut window_buffer_itemdata {
-    unsafe {
-        (*data).item_list =
-            xreallocarray_((*data).item_list, (*data).item_size as usize + 1).as_ptr();
-        let item = xcalloc1::<window_buffer_itemdata>();
-        // xcalloc returns zeroed memory, and a String is not valid when zeroed.
-        std::ptr::write(&raw mut item.name, String::new());
-        *(*data).item_list.add((*data).item_size as usize) = item;
-        (*data).item_size += 1;
-        item
-    }
-}
-
-unsafe fn window_buffer_free_item(item: *mut window_buffer_itemdata) {
-    unsafe {
-        // Drop the String before freeing the raw allocation.
-        std::ptr::drop_in_place(&raw mut (*item).name);
-        free_(item);
-    }
 }
 
 /// The buffer mode's build callback: the paste buffers in the order of
@@ -128,27 +106,10 @@ unsafe fn window_buffer_build(
     filter: *const u8,
 ) {
     unsafe {
-        let mut item: *mut window_buffer_itemdata;
         let data = data.as_ptr();
-        // char *text, *cp;
-        // struct format_tree *ft;
         let mut s = None;
         let mut wl = None;
         let mut wp = None;
-
-        for i in 0..(*data).item_size {
-            window_buffer_free_item(*(*data).item_list.add(i as usize));
-        }
-        free_((*data).item_list);
-        (*data).item_list = null_mut();
-        (*data).item_size = 0;
-
-        for pb in sort_buffers(paste_list(), sort_crit) {
-            let item = window_buffer_add_item(data);
-            (*item).name = pb.name().to_string();
-            (*item).size = pb.data().len();
-            (*item).order = pb.order();
-        }
 
         if cmd_find_valid_state(&raw mut (*data).fs) {
             s = NonNull::new((*data).fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()));
@@ -156,11 +117,10 @@ unsafe fn window_buffer_build(
             wp = NonNull::new((*data).fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()));
         }
 
-        for i in 0..(*data).item_size {
-            item = *(*data).item_list.add(i as usize);
-
-            let Some(pb) = paste_get_name(&(*item).name) else {
-                continue;
+        for pb in sort_buffers(paste_list(), sort_crit) {
+            let item = window_buffer_itemdata {
+                name: pb.name().to_string(),
+                order: pb.order(),
             };
             let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, format_flags::empty());
             format_defaults(ft, null_mut(), s, wl, wp);
@@ -177,15 +137,9 @@ unsafe fn window_buffer_build(
             }
 
             let text = format_expand(ft, (*data).format);
-            mode_tree_add(
-                (*data).data,
-                None,
-                item,
-                (*item).order as u64,
-                &(*item).name,
-                text,
-                None,
-            );
+            let tag = u64::from(item.order);
+            let name = item.name.clone();
+            mode_tree_add((*data).data, None, item, tag, &name, text, None);
             free_(text);
 
             format_free(ft);
@@ -195,7 +149,7 @@ unsafe fn window_buffer_build(
 
 unsafe fn window_buffer_draw(
     _data: NonNull<window_buffer_modedata>,
-    item: &*mut window_buffer_itemdata,
+    item: &window_buffer_itemdata,
     ctx: *mut screen_write_ctx,
     sx: u32,
     sy: u32,
@@ -204,7 +158,7 @@ unsafe fn window_buffer_draw(
         let cx = (*(*ctx).s).cx;
         let cy = (*(*ctx).s).cy;
 
-        let Some(pb) = paste_get_name(&(**item).name) else {
+        let Some(pb) = paste_get_name(&item.name) else {
             return;
         };
 
@@ -236,19 +190,14 @@ unsafe fn window_buffer_draw(
     }
 }
 
-unsafe fn window_buffer_search(
-    _data: NonNull<window_buffer_modedata>,
-    item: &*mut window_buffer_itemdata,
-    ss: &CStr,
-) -> bool {
-    unsafe {
-        let name = &(**item).name;
-        let Some(pb) = paste_get_name(name) else {
-            return false;
-        };
-        let s = ss.to_bytes();
-        memchr::memmem::find(name.as_bytes(), s).is_some() || memchr::memmem::find(pb.data(), s).is_some()
-    }
+/// Whether the search is in a buffer's name or contents.
+fn window_buffer_search(_data: NonNull<window_buffer_modedata>, item: &window_buffer_itemdata, ss: &CStr) -> bool {
+    let name = &item.name;
+    let Some(pb) = paste_get_name(name) else {
+        return false;
+    };
+    let s = ss.to_bytes();
+    memchr::memmem::find(name.as_bytes(), s).is_some() || memchr::memmem::find(pb.data(), s).is_some()
 }
 
 unsafe fn window_buffer_menu(data: NonNull<window_buffer_modedata>, c: *mut client, key: key_code) {
@@ -265,7 +214,7 @@ unsafe fn window_buffer_menu(data: NonNull<window_buffer_modedata>, c: *mut clie
 
 unsafe fn window_buffer_get_key(
     data: NonNull<window_buffer_modedata>,
-    item: &*mut window_buffer_itemdata,
+    item: &window_buffer_itemdata,
     line: u32,
 ) -> key_code {
     unsafe {
@@ -278,7 +227,7 @@ unsafe fn window_buffer_get_key(
             wl = (*data.as_ptr()).fs.wl;
             wp = NonNull::new((*data.as_ptr()).fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()));
         }
-        let Some(pb) = paste_get_name(&(**item).name) else {
+        let Some(pb) = paste_get_name(&item.name) else {
             return KEYC_NONE;
         };
 
@@ -331,7 +280,7 @@ pub unsafe fn window_buffer_init(
             ModeTreeCallbacks {
                 build: window_buffer_build,
                 draw: window_buffer_draw,
-                search: Some(window_buffer_search),
+                search: Some(window_buffer_search as SearchFn<_, _>),
                 menu: Some(window_buffer_menu),
                 height: None,
                 key: Some(window_buffer_get_key),
@@ -361,11 +310,6 @@ pub unsafe fn window_buffer_free(wme: NonNull<window_mode_entry>) {
 
         mode_tree_free((*data).data);
 
-        for i in 0..(*data).item_size {
-            window_buffer_free_item(*(*data).item_list.add(i as usize));
-        }
-        free_((*data).item_list);
-
         free_((*data).format);
         free_((*data).key_format);
         free_((*data).command);
@@ -393,7 +337,7 @@ pub unsafe fn window_buffer_update(wme: NonNull<window_mode_entry>) {
 
 unsafe fn window_buffer_do_delete(
     data: NonNull<window_buffer_modedata>,
-    item: &*mut window_buffer_itemdata,
+    item: &window_buffer_itemdata,
     _c: *mut client,
     _key: key_code,
 ) {
@@ -408,19 +352,19 @@ unsafe fn window_buffer_do_delete(
             mode_tree_up((*data.as_ptr()).data, 0);
         }
 
-        paste_free(&(**item).name);
+        paste_free(&item.name);
     }
 }
 
 unsafe fn window_buffer_do_paste(
     data: NonNull<window_buffer_modedata>,
-    item: &*mut window_buffer_itemdata,
+    item: &window_buffer_itemdata,
     c: *mut client,
     _key: key_code,
 ) {
     unsafe {
-        if paste_get_name(&(**item).name).is_some() {
-            mode_tree_run_command(c, null_mut(), (*data.as_ptr()).command, Some(&(**item).name));
+        if paste_get_name(&item.name).is_some() {
+            mode_tree_run_command(c, null_mut(), (*data.as_ptr()).command, Some(&item.name));
         }
     }
 }
@@ -480,11 +424,11 @@ pub unsafe fn window_buffer_edit_close_cb(buf: *mut u8, len: usize, arg: *mut c_
 
 unsafe fn window_buffer_start_edit(
     data: *mut window_buffer_modedata,
-    item: *mut window_buffer_itemdata,
+    item: &window_buffer_itemdata,
     c: *mut client,
 ) {
     unsafe {
-        let Some(pb) = paste_get_name(&(*item).name) else {
+        let Some(pb) = paste_get_name(&item.name) else {
             return;
         };
 
@@ -526,7 +470,7 @@ pub unsafe fn window_buffer_key(
             match u8::try_from(key).unwrap_or(0) {
                 b'e' => {
                     let item = mode_tree_get_current(mtd);
-                    window_buffer_start_edit(data, item, c);
+                    window_buffer_start_edit(data, &item, c);
                 }
                 b'd' => {
                     let item = mode_tree_get_current(mtd);
