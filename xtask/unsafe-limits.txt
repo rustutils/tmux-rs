@@ -64,7 +64,7 @@
 25 src/menu_/mod.rs
 2 src/message_log/mod.rs
 4 src/mode_ops.rs
-92 src/mode_tree/mod.rs
+94 src/mode_tree/mod.rs
 6 src/monitor/mod.rs
 9 src/names.rs
 4 src/options_/changes.rs

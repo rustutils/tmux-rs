@@ -803,6 +803,18 @@ const CASES: &[ModeCase] = &[
         &["j"],
         "",
     ),
+    case(
+        "tree_killed_without_asking",
+        &["choose-tree", "-y", "-w", "-t", "0:0.0"],
+        &["j", "x"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_tagged_killed_without_asking",
+        &["choose-tree", "-y", "-w", "-t", "0:0.0"],
+        &["j", "t", "j", "j", "t", "X"],
+        TREE_MODE,
+    ),
     chosen(
         "tree_after_the_killed_window",
         &["choose-tree", "-w", "-t", "0:0.0", CHOSEN],
@@ -1010,6 +1022,8 @@ like_3_8! {
     tree_filter_cleared_like_3_8 => "tree_filter_cleared",
     buffers_gone_closed_by_a_key_like_3_8 => "buffers_gone_closed_by_a_key",
     tree_after_the_killed_window_like_3_8 => "tree_after_the_killed_window",
+    tree_killed_without_asking_like_3_8 => "tree_killed_without_asking",
+    tree_tagged_killed_without_asking_like_3_8 => "tree_tagged_killed_without_asking",
     tree_last_window_killed_like_3_8 => "tree_last_window_killed",
 }
 

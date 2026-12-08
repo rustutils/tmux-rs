@@ -120,6 +120,8 @@ struct window_tree_modedata {
     squash_groups: bool,
     /// The preview shows the info view (i).
     preview_is_info: bool,
+    /// Added to the flags of the kill prompts: `PROMPT_ACCEPT` with -y.
+    prompt_flags: prompt_flags,
 
     entered: *const u8,
 
@@ -995,6 +997,9 @@ unsafe fn window_tree_init(
             (*data).command = xstrdup(args_string(args, 0)).as_ptr();
         }
         (*data).squash_groups = !args_has(args, 'G');
+        if args_has(args, 'y') {
+            (*data).prompt_flags = prompt_flags::PROMPT_ACCEPT;
+        }
 
         (*data).data = mode_tree_start(
             wp,
@@ -1471,7 +1476,7 @@ unsafe fn window_tree_key(
                         prompt,
                         c!(""),
                         PromptType::Command,
-                        prompt_flags::PROMPT_SINGLE | prompt_flags::PROMPT_NOFORMAT,
+                        prompt_flags::PROMPT_SINGLE | prompt_flags::PROMPT_NOFORMAT | (*data).prompt_flags,
                         window_tree_kill_current_callback,
                         window_tree_command_free,
                         data,
@@ -1491,7 +1496,7 @@ unsafe fn window_tree_key(
                         prompt,
                         c!(""),
                         PromptType::Command,
-                        prompt_flags::PROMPT_SINGLE | prompt_flags::PROMPT_NOFORMAT,
+                        prompt_flags::PROMPT_SINGLE | prompt_flags::PROMPT_NOFORMAT | (*data).prompt_flags,
                         window_tree_kill_tagged_callback,
                         window_tree_command_free,
                         data,

@@ -704,6 +704,34 @@ pub unsafe fn mode_tree_set_prompt<D, I: Clone, T>(
 
         mode_tree_draw(&mut *mtd);
         (*pane_ptr_from_id((*mtd).wp)).flags |= window_pane_flags::PANE_REDRAW;
+
+        // A single key prompt with PROMPT_ACCEPT (the modes' -y) is
+        // answered y from the queue, after what queued it (3.8).
+        if flags.contains(prompt_flags::PROMPT_SINGLE) && flags.contains(prompt_flags::PROMPT_ACCEPT) && !c.is_null() {
+            (*mtd).references += 1;
+            let accept = cmdq_get_callback1("mode_tree_prompt_accept", Some(mode_tree_prompt_accept::<D, I>), mtd.cast());
+            cmdq_append(c, accept);
+        }
+    }
+}
+
+/// Answers the mode's prompt with y for the item's client
+/// (`mode_tree_prompt_accept`), then drops the reference taken when it
+/// was queued.
+///
+/// # Safety
+/// `data` must be the mode tree that queued the item, with that
+/// reference held.
+unsafe fn mode_tree_prompt_accept<D, I: Clone>(item: *mut cmdq_item, data: *mut c_void) -> cmd_retval {
+    unsafe {
+        let mtd: *mut mode_tree_data<D, I> = data.cast();
+        let c = cmdq_get_client(item);
+        let mut key = b'y' as key_code;
+        if (*mtd).prompt.is_some() && !c.is_null() {
+            mode_tree_key(mtd, c, &raw mut key, null_mut(), null_mut(), null_mut());
+        }
+        mode_tree_remove_ref(mtd);
+        cmd_retval::CMD_RETURN_NORMAL
     }
 }
 
