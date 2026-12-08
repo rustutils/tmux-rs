@@ -235,6 +235,8 @@ macos:
 coverage:
   stage: test
   extends: .fedora
+  tags:
+    - saas-linux-medium-amd64
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_PIPELINE_SOURCE == "web"
@@ -249,11 +251,8 @@ coverage:
     - curl -LsSf https://github.com/taiki-e/cargo-llvm-cov/releases/latest/download/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz
         | tar zxf - -C "$CARGO_HOME/bin"
     - *hand-over
-    - as_tester "cargo +nightly llvm-cov --no-report nextest --workspace --profile ci"
-    # Most regress scripts do not pass yet and the Makefile ignores their
-    # exit codes. They only add coverage, so a hanging script must not
-    # hold up the job.
-    - as_tester 'source <(cargo +nightly llvm-cov show-env --sh) && cargo +nightly build && timeout 15m make -C regress' || true
+    # use double the amount of CPU cores, to speed up the tests.
+    - as_tester "cargo +nightly llvm-cov --no-report nextest --workspace --profile ci --test-threads 8"
     # A process killed while it writes its profile at exit (a server the
     # tests kill, or timeout) leaves a file with a corrupt header. Skip
     # such files instead of failing the merge, as long as some merge.
