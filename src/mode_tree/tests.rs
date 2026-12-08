@@ -329,6 +329,22 @@ fn set_current_scrolls_to_the_line() {
 }
 
 #[test]
+fn an_empty_tree_has_no_current_line() {
+    let mut tree = built(&[]);
+    assert_eq!(tree.current_item(), None);
+    assert_eq!(tree.current_tag(), None);
+    tree.up(true);
+    assert!(!tree.down(true));
+    assert!(!tree.set_current(1));
+    assert!(!tree.expand_current());
+    assert!(!tree.collapse_current());
+    assert_eq!(tree.count_tagged(), 0);
+    assert_eq!(tree.tagged_or_current(true), []);
+    assert_eq!(tree.search_next(|_, _, _| true), None);
+    assert_eq!((tree.current, tree.offset), (0, 0));
+}
+
+#[test]
 fn a_rebuild_keeps_the_scroll_position() {
     let mut specs: Vec<Spec> = (0..50).map(|i| spec(&format!("i{i}"), i, vec![])).collect();
     let mut tree = built(&specs);
