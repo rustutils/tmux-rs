@@ -318,6 +318,36 @@ fn copy_mode_source_pane_like_3_8() {
     assert!(in_mode(&seen, "main:1.0", "copy-mode"));
 }
 
+/// A source pane whose lines are empty below its text, or all empty: 3.8
+/// leaves out the empty lines but keeps one (this build's server
+/// panicked on an empty pane).
+#[test]
+fn copy_mode_from_a_pane_with_empty_lines_like_3_8() {
+    const ASK: &str =
+        "#{copy_cursor_x},#{copy_cursor_y} #{copy_position_limit} [#{copy_cursor_line}]";
+    let seen = like_3_8(&[
+        &["split-window", "-d", "-t", "main:0", "exec sleep 1000"],
+        &[
+            "split-window",
+            "-d",
+            "-t",
+            "main:0",
+            "printf 'one\\ntwo\\n'; exec sleep 1000",
+        ],
+        &["PAUSE", "300"],
+        &["copy-mode", "-t", "main:1", "-s", "main:0.2"],
+        &["display", "-p", "-t", "main:1", ASK],
+        &["send", "-t", "main:1", "-X", "history-bottom"],
+        &["display", "-p", "-t", "main:1", ASK],
+        &["send", "-t", "main:1", "-X", "cancel"],
+        &["copy-mode", "-t", "main:1", "-s", "main:0.1"],
+        &["display", "-p", "-t", "main:1", ASK],
+        &["send", "-t", "main:1", "-X", "cursor-down"],
+        &["display", "-p", "-t", "main:1", ASK],
+    ]);
+    assert!(in_mode(&seen, "main:1.0", "copy-mode"));
+}
+
 #[test]
 fn clock_mode_like_3_8() {
     let seen = like_3_8(&[

@@ -348,8 +348,8 @@ pub(crate) fn window_copy_mark(marks: Option<&[u8]>, at: usize) -> u8 {
 
 /// A copy of `src` for a mode's backing screen, sized for a mode's
 /// screen of `sx` by `sy` (`window_copy_clone_screen`). With `trim` the
-/// empty lines at the bottom are left out (a view of another pane, as
-/// copy-mode -s). The history is kept through the resize. With `cursor`
+/// empty lines at the bottom are left out, but one line below the
+/// history always stays (a view of another pane, as copy-mode -s, 3.8). The history is kept through the resize. With `cursor`
 /// it returns where `src`'s cursor is in the copy, as a column and an
 /// absolute line, wrapped again when the width differs.
 pub(crate) fn clone_screen(
@@ -362,12 +362,11 @@ pub(crate) fn clone_screen(
     let hsize = src.grid.hsize;
     let mut lines = hsize + src.grid.sy;
     if trim {
-        while lines > hsize {
-            let cellused = src.grid.peek_line(lines - 1).map_or(0, |gl| gl.cellused);
-            if cellused != 0 {
-                break;
+        while lines > hsize + 1 {
+            match src.grid.peek_line(lines - 1) {
+                Some(gl) if gl.cellused == 0 => lines -= 1,
+                _ => break,
             }
-            lines -= 1;
         }
     }
     let mut dst = Box::new(screen::new(src.grid.sx, lines, src.grid.hlimit));
@@ -925,6 +924,12 @@ mod tests {
         let (copy, _) = clone_screen(&m.backing, 10, 4, false, true);
         assert_eq!(line(&copy, 1), "two");
         assert_eq!(copy.grid.hsize + copy.grid.sy, 4);
+
+        // Of an empty screen one line stays.
+        let m = mode(10, 4, &[]);
+        let (copy, position) = clone_screen(&m.backing, 10, 4, true, true);
+        assert_eq!(position, Some((0, 0)));
+        assert_eq!((copy.grid.hsize, copy.grid.sy), (0, 4));
     }
 
     /// The value of format `name`, None when it is not set.
