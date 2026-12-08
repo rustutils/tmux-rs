@@ -59,6 +59,7 @@ static WINDOW_CLIENT_ORDER_SEQ: [SortOrder; 4] = [
 /// A line of the client tree: the client by ID and its terminal's name,
 /// copied when the line is built (the Enter command names the client by
 /// it, as 3.8's item->ttyname).
+#[derive(Clone, PartialEq, Eq)]
 pub struct window_client_itemdata {
     c: ClientId,
     ttyname: Option<String>,
@@ -67,13 +68,13 @@ pub struct window_client_itemdata {
 /// The client of a line, or null when it is gone.
 ///
 /// # Safety
-/// `item` must point to a live line of the tree.
-unsafe fn window_client_item_client(item: *const window_client_itemdata) -> *mut client {
-    unsafe { client_from_id((*item).c).unwrap_or(null_mut()) }
+/// As `client_from_id`.
+unsafe fn window_client_item_client(item: &window_client_itemdata) -> *mut client {
+    unsafe { client_from_id(item.c).unwrap_or(null_mut()) }
 }
 
 /// The client mode's tree.
-type ClientTree = mode_tree_data<window_client_modedata, *mut window_client_itemdata>;
+type ClientTree = mode_tree_data<window_client_modedata, window_client_itemdata>;
 
 pub struct window_client_modedata {
     wp: Option<PaneId>,
@@ -82,35 +83,6 @@ pub struct window_client_modedata {
     format: *mut u8,
     key_format: *mut u8,
     command: *mut u8,
-
-    item_list: Vec<*mut window_client_itemdata>,
-}
-
-/// Adds a line for `c` to the tree's list and takes a reference to the
-/// client.
-///
-/// # Safety
-/// `data` must be the mode's data and `c` a live client.
-pub unsafe fn window_client_add_item(data: *mut window_client_modedata, c: *mut client) {
-    unsafe {
-        let item = Box::new(window_client_itemdata {
-            c: (*c).id,
-            ttyname: (*c).ttyname.clone(),
-        });
-        (*data).item_list.push(Box::into_raw(item));
-    }
-}
-
-/// Frees a line made by [`window_client_add_item`] and gives its
-/// reference back.
-///
-/// # Safety
-/// `item` must come from [`window_client_add_item`] and not be used
-/// after.
-pub unsafe fn window_client_free_item(item: *mut window_client_itemdata) {
-    unsafe {
-        drop(Box::from_raw(item));
-    }
 }
 
 /// The client mode's build callback: the attached clients with a session
@@ -127,21 +99,14 @@ pub unsafe fn window_client_build(
     unsafe {
         let data = data.as_ptr();
 
-        for item in (*data).item_list.drain(..) {
-            window_client_free_item(item);
-        }
-        (*data).item_list = Vec::new();
-
         for c in sort_get_clients(sort_crit) {
             if client_get_session(c).is_null() || (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
                 continue;
             }
-
-            window_client_add_item(data, c);
-        }
-
-        for item in (*data).item_list.iter().copied() {
-            let c = window_client_item_client(item);
+            let item = window_client_itemdata {
+                c: (*c).id,
+                ttyname: (*c).ttyname.clone(),
+            };
 
             if !filter.is_null() {
                 let cp = format_single_bytes(null_mut(), filter, c, null_mut(), None, null_mut());
@@ -160,15 +125,9 @@ pub unsafe fn window_client_build(
                 None,
                 null_mut(),
             );
-            mode_tree_add(
-                (*data).data,
-                None,
-                item,
-                c as u64,
-                (*c).name.as_str(),
-                text,
-                None,
-            );
+            // The client's ID is its tag, which keeps its tagged state
+            // (3.8 uses its address).
+            mode_tree_add((*data).data, None, item, (*c).id.0, (*c).name.as_str(), text, None);
             free_(text);
         }
     }
@@ -176,13 +135,13 @@ pub unsafe fn window_client_build(
 
 pub unsafe fn window_client_draw(
     _data: NonNull<window_client_modedata>,
-    item: &*mut window_client_itemdata,
+    item: &window_client_itemdata,
     ctx: *mut screen_write_ctx,
     sx: u32,
     sy: u32,
 ) {
     unsafe {
-        let c = window_client_item_client(*item);
+        let c = window_client_item_client(item);
         if c.is_null() {
             return;
         }
@@ -235,12 +194,12 @@ pub unsafe fn window_client_menu(data: NonNull<window_client_modedata>, c: *mut 
 
 pub unsafe fn window_client_get_key(
     data: NonNull<window_client_modedata>,
-    item: &*mut window_client_itemdata,
+    item: &window_client_itemdata,
     line: u32,
 ) -> key_code {
     unsafe {
         let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, format_flags::empty());
-        format_defaults(ft, window_client_item_client(*item), None, None, None);
+        format_defaults(ft, window_client_item_client(item), None, None, None);
         format_add!(ft, "line", "{line}");
 
         let expanded = format_expand(ft, (*data.as_ptr()).key_format);
@@ -263,7 +222,6 @@ pub unsafe fn window_client_init(
         let data: *mut window_client_modedata =
             xcalloc1::<window_client_modedata>() as *mut window_client_modedata;
         // xcalloc returns zeroed memory, and a Vec is not valid when zeroed.
-        std::ptr::write(&raw mut (*data).item_list, Vec::new());
         (*wme.as_ptr()).data = data.cast();
         (*data).wp = pane_id_from_ptr(wp);
 
@@ -319,12 +277,6 @@ pub unsafe fn window_client_free(wme: NonNull<window_mode_entry>) {
 
         mode_tree_free((*data).data);
 
-        for item in (*data).item_list.drain(..) {
-            window_client_free_item(item);
-        }
-        // Drop the Vec before freeing the raw allocation.
-        std::ptr::drop_in_place(&raw mut (*data).item_list);
-
         free_((*data).format);
         free_((*data).key_format);
         free_((*data).command);
@@ -353,7 +305,7 @@ pub unsafe fn window_client_update(wme: NonNull<window_mode_entry>) {
 
 pub unsafe fn window_client_do_detach(
     data: NonNull<window_client_modedata>,
-    item: &*mut window_client_itemdata,
+    item: &window_client_itemdata,
     _c: *mut client,
     key: key_code,
 ) {
@@ -361,7 +313,7 @@ pub unsafe fn window_client_do_detach(
         if *item == mode_tree_get_current((*data.as_ptr()).data) {
             mode_tree_down((*data.as_ptr()).data, 0);
         }
-        let c = window_client_item_client(*item);
+        let c = window_client_item_client(item);
         if c.is_null() {
             return;
         }
@@ -403,7 +355,7 @@ pub unsafe fn window_client_key(
             }
             b'\r' => {
                 let item = mode_tree_get_current(mtd);
-                mode_tree_run_command(c, null_mut(), (*data).command, (*item).ttyname.as_deref());
+                mode_tree_run_command(c, null_mut(), (*data).command, item.ttyname.as_deref());
                 finished = true;
             }
             _ => (),
