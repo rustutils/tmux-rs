@@ -94,11 +94,17 @@ const TREE: &[&[&str]] = &[
     &["set-buffer", "-b", "third", "three"],
 ];
 
-/// The setup of a case: the look, the tree, then the case's own
-/// commands.
+/// 3.8's move key table holds the bindings of floating panes (ENG-116),
+/// which this build lacks. It goes on both servers, so customize mode
+/// lists the same tables.
+const NO_MOVE_TABLE: &[&str] = &["unbind", "-q", "-a", "-T", "move"];
+
+/// The setup of a case: the look, the tree, the move table removed,
+/// then the case's own commands.
 fn setup(own: &'static [&'static [&'static str]]) -> &'static [&'static [&'static str]] {
     LOOK.iter()
         .chain(TREE)
+        .chain([NO_MOVE_TABLE].iter())
         .chain(own)
         .copied()
         .collect::<Vec<_>>()
