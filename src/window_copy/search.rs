@@ -1303,6 +1303,7 @@ mod tests {
                 paste: true,
                 clipboard: true,
                 has_session: true,
+            source: None,
             };
             m.search_incremental(&mut Recorder::default(), &vi, &host, &input, true)
         };

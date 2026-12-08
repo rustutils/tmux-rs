@@ -226,6 +226,16 @@ pub(crate) struct CopyMode {
     /// one starts on a new line.
     pub(crate) backing_written: bool,
 
+    /// The mode shows another pane than its own (copy-mode -s), which
+    /// it never refreshes from.
+    pub(crate) other_source: bool,
+    /// The refresh timer is on (refresh-on, 3.8).
+    pub(crate) refresh_active: bool,
+    /// The source grid's `scroll_added`, `scroll_collected` and
+    /// `scroll_generation` when the backing screen was last brought up
+    /// to date, for the next refresh in place.
+    pub(crate) sync_counters: (u32, u32, u32),
+
     /// Number of lines scrolled up.
     pub(crate) oy: u32,
 
@@ -409,6 +419,9 @@ impl CopyMode {
             backing,
             viewmode: false,
             backing_written: false,
+            other_source: false,
+            refresh_active: false,
+            sync_counters: (0, 0, 0),
             oy: 0,
             selx: 0,
             sely: 0,
@@ -561,8 +574,7 @@ impl CopyMode {
         v.push(("copy_position", position.to_string()));
         v.push(("copy_position_limit", limit.to_string()));
         v.push(("copy_line_numbers", flag(self.line_numbers_active(numbers))));
-        // Refreshing from the pane comes with 3.8's refresh commands.
-        v.push(("refresh_active", "0".to_string()));
+        v.push(("refresh_active", flag(self.refresh_active)));
         v.push(("rectangle_toggle", flag(self.rectflag)));
 
         v.push(("copy_cursor_x", self.cx.to_string()));

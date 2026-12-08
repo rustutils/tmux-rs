@@ -2848,6 +2848,7 @@ mod tests {
                     paste: true,
                     clipboard: true,
                     has_session: true,
+            source: None,
                 };
                 let _ = t.m.run_command(&mut t.sink, &t.look, &t.host, cmd, &input);
             }

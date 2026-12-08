@@ -18,12 +18,13 @@ mod copy;
 mod draw;
 mod motion;
 mod mouse;
+mod refresh;
 mod search;
 mod select;
 mod state;
 mod view;
 
-use self::command::{Action, AdapterCommand, Command, CommandInput};
+use self::command::{Action, CommandInput};
 use self::search::SavedSearch;
 use self::state::{
     CopyEffect, CopyHost, CopyLook, CopyMode, LineNumbers, clone_screen, window_copy,
@@ -77,12 +78,6 @@ pub static WINDOW_VIEW_MODE: window_mode = window_mode {
     key: None,
 };
 
-pub struct window_copy_cmd_state {
-    wme: *mut window_mode_entry,
-    /// The command's own arguments, parsed with its template (3.8's
-    /// wargs): argument 0 is the first after the name.
-    wargs: *mut args,
-}
 
 
 /// How often a drag held past the top or bottom of the pane scrolls.
@@ -220,6 +215,8 @@ pub unsafe fn window_copy_init(
         let (backing, position) = clone_screen(&*base, sx, sy, true, (*wme).swp != (*wme).wp);
         let (cx, cy) = position.expect("asked for the cursor");
         let data = window_copy_common_init(wme, backing);
+        (*data).mode.other_source = (*wme).swp != (*wme).wp;
+        (*data).mode.sync_snapshot(&(*base).grid);
 
         (*data).mode.cx = cx;
         if cy < (*data).mode.backing.grid.hsize {
@@ -549,27 +546,6 @@ pub unsafe fn window_copy_key_table(wme: *mut window_mode_entry) -> *const u8 {
     }
 }
 
-pub unsafe fn window_copy_cmd_refresh_from_pane(
-    cs: *mut window_copy_cmd_state,
-) -> Action {
-    unsafe {
-        let wme: *mut window_mode_entry = (*cs).wme;
-        let wp: *mut window_pane = pane_ptr_from_id((*wme).swp);
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-
-        if (*data).mode.viewmode {
-            return Action::Nothing;
-        }
-
-        // The assignment drops the screen the mode showed until now.
-        let (sx, sy) = ((*data).mode.screen.grid.sx, (*data).mode.screen.grid.sy);
-        (*data).mode.backing = clone_screen(&(*wp).term.base, sx, sy, false, (*wme).swp != (*wme).wp).0;
-
-        window_copy_size_changed(wme);
-        Action::Redraw
-    }
-}
-
 /// Runs a copy mode command (`send-keys -X`): argument 0 is its name.
 /// A command of the core runs on the mode with the pane as sink, the
 /// others in the adapter. After it the search marks are cleared as the
@@ -596,8 +572,6 @@ pub unsafe fn window_copy_command(
             window_copy_move_mouse(m);
         }
 
-        let mut cs = window_copy_cmd_state { wme, wargs: null_mut() };
-
         // A command that is not found or whose arguments do not parse
         // still updates the position indicator, as in 3.8.
         let mut action = Action::Move;
@@ -610,19 +584,15 @@ pub unsafe fn window_copy_command(
             // A command whose arguments do not parse does nothing and
             // clears nothing, as in 3.8 (where the error is dropped).
             if let Ok(wargs) = args_parse(&entry.args, args_values(args)) {
-                cs.wargs = wargs;
                 clear = entry.clears_marks(window_copy_keys(wme));
                 action = match entry.command {
                     // begin-selection from the mouse starts a drag,
                     // which needs the client and the event.
-                    Command::Core(command::CoreCommand::BeginSelection) if !m.is_null() => {
+                    command::CoreCommand::BeginSelection if !m.is_null() => {
                         window_copy_start_drag(c, m);
                         Action::Move
                     }
-                    Command::Core(cmd) => window_copy_run_core(wme, c, s, wl, args, wargs, cmd),
-                    Command::Adapter(AdapterCommand::RefreshFromPane) => {
-                        window_copy_cmd_refresh_from_pane(&raw mut cs)
-                    }
+                    cmd => window_copy_run_core(wme, c, s, wl, args, wargs, cmd),
                 };
                 args_free(wargs);
             }
@@ -737,10 +707,17 @@ unsafe fn window_copy_run_core(
             paste: !args_has(wargs, 'P'),
             clipboard: !args_has(wargs, 'C'),
             has_session: !s.is_null(),
+            // The pane the mode shows is another object than the mode.
+            source: (cmd == C::RefreshNow).then(|| &(*pane_ptr_from_id((*wme).swp)).term.base),
         };
-        window_copy_draw_in(wme, s, |mode, sink, look, host| {
+        let action = window_copy_draw_in(wme, s, |mode, sink, look, host| {
             mode.run_command(sink, look, host, cmd, &input)
-        })
+        });
+        // What refresh-now showed is seen.
+        if cmd == C::RefreshNow && (*(*wme).data.cast::<window_copy_mode_data>()).mode.refresh_allowed() {
+            (*wp).flags &= !window_pane_flags::PANE_UNSEENCHANGES;
+        }
+        action
     }
 }
 

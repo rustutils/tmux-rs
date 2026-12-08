@@ -1204,6 +1204,39 @@ impl Grid {
         }
     }
 
+    /// Brings this grid up to date in place with `src`, of which it is
+    /// a copy of the same size, taken when `src` had moved `added` fewer
+    /// lines into its history and dropped `collected` fewer from the top
+    /// of it (the grid part of `window_copy_sync_backing`, 3.8): the
+    /// dropped lines go, the rest move up, the lines added to the history
+    /// and the visible lines are copied again. The counts must add up to
+    /// `src`'s history.
+    pub fn sync_from(&mut self, src: &Grid, added: u32, collected: u32) {
+        let (old_hsize, sy) = (self.hsize, src.sy);
+        let new_hsize = src.hsize;
+        debug_assert!(self.sx == src.sx && self.sy == sy);
+        debug_assert!(collected <= old_hsize && old_hsize + added - collected == new_hsize);
+        debug_assert_eq!(self.linedata.len(), (old_hsize + sy) as usize);
+
+        if added == 0 && collected == 0 {
+            // The history is unchanged, only the visible lines can have.
+            self.duplicate_lines(old_hsize, src, new_hsize, sy);
+        } else {
+            let kept = old_hsize - collected;
+            self.linedata.drain(..collected as usize);
+            self.linedata
+                .resize_with((new_hsize + sy) as usize, GridLine::new);
+            // The history's size first, so the copies are not cut to the
+            // old size.
+            self.hsize = new_hsize;
+            if added > 0 {
+                self.duplicate_lines(kept, src, kept, added);
+            }
+            self.duplicate_lines(new_hsize, src, new_hsize, sy);
+        }
+        self.hscrolled = src.hscrolled;
+    }
+
     /// Reflow every line to a new width `sx`, joining runs of lines that
     /// have [`GridLineFlag::WRAPPED`] and re-splitting them at the new
     /// width. The Grid's `sx` field is updated in place. Called when the
@@ -2364,6 +2397,63 @@ mod tests {
     // ---------------------------------------------------------------
     // Grid duplicate lines
     // ---------------------------------------------------------------
+
+    /// A fresh copy of `src` with its history.
+    fn copy_of(src: &Grid) -> Grid {
+        let mut dst = Grid::new(src.sx, src.sy, src.hlimit);
+        dst.linedata
+            .resize_with((src.hsize + src.sy) as usize, GridLine::new);
+        dst.hsize = src.hsize;
+        dst.duplicate_lines(0, src, 0, src.hsize + src.sy);
+        dst.hscrolled = src.hscrolled;
+        dst
+    }
+
+    /// Every line of `gd`, history first, as the first cell's character.
+    fn first_cells(gd: &Grid) -> Vec<u8> {
+        (0..gd.hsize + gd.sy)
+            .map(|y| gd.get_cell(0, y).data.data[0])
+            .collect()
+    }
+
+    /// Scrolls `n` lines into the history of `gd`, collecting at the
+    /// limit as a pane does, each new bottom line starting with the next
+    /// letter after `next`.
+    fn scroll_lines(gd: &mut Grid, next: &mut u8, n: u32) {
+        for _ in 0..n {
+            gd.collect_history();
+            gd.scroll_history(8, 0);
+            gd.set_cell(0, gd.hsize + gd.sy - 1, &make_cell(*next, 8, 8));
+            *next += 1;
+        }
+    }
+
+    #[test]
+    fn sync_from_gives_what_a_fresh_copy_gives() {
+        let mut src = Grid::new(10, 3, 10);
+        let mut next = b'a';
+        scroll_lines(&mut src, &mut next, 4);
+        let mut dst = copy_of(&src);
+
+        // Nothing added: only the visible lines can have changed.
+        src.set_cell(0, src.hsize, &make_cell(b'Z', 8, 8));
+        dst.sync_from(&src, 0, 0);
+        assert_eq!(first_cells(&dst), first_cells(&copy_of(&src)));
+
+        // Lines added, then lines collected at the limit too.
+        for n in [2, 9] {
+            let (added, collected) = (src.scroll_added, src.scroll_collected);
+            scroll_lines(&mut src, &mut next, n);
+            dst.sync_from(
+                &src,
+                src.scroll_added - added,
+                src.scroll_collected - collected,
+            );
+            assert_eq!(dst.hsize, src.hsize);
+            assert_eq!(first_cells(&dst), first_cells(&copy_of(&src)));
+        }
+        assert!(src.scroll_collected > 0);
+    }
 
     #[test]
     fn grid_duplicate_lines_produces_equal_grids() {

@@ -140,8 +140,6 @@ pub const COMMANDS: &[(&str, &str)] = &[
 ];
 
 pub const KEY_BINDINGS: &[(&str, &str)] = &[
-    ("differs:copy-mode r", "Track 3: copy mode additions"),
-    ("differs:copy-mode-vi r", "Track 3: copy mode additions"),
     ("differs:prefix >", "Track 3: floating panes"),
     ("differs:prefix C-Left", "Track 3: floating panes"),
     ("differs:prefix C-Up", "Track 3: floating panes"),
