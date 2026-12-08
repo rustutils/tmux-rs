@@ -1177,37 +1177,30 @@ impl Grid {
         buf
     }
 
-    /// Duplicate a set of lines from `src` into `self` (destination).
-    /// Both source and destination should be big enough.
-    pub unsafe fn duplicate_lines(
-        &mut self,
-        mut dy: u32,
-        src: *mut Grid,
-        mut sy: u32,
-        mut ny: u32,
-    ) {
-        unsafe {
-            if dy + ny > self.hsize + self.sy {
-                ny = self.hsize + self.sy - dy;
-            }
-            if sy + ny > (*src).hsize + (*src).sy {
-                ny = (*src).hsize + (*src).sy - sy;
-            }
-            grid_free_lines(self, dy, ny);
+    /// Copies `ny` lines of `src` from line `sy` over the lines of `self`
+    /// from `dy` (`grid_duplicate_lines`). The count is cut to what both
+    /// grids hold.
+    pub fn duplicate_lines(&mut self, mut dy: u32, src: &Grid, mut sy: u32, mut ny: u32) {
+        if dy + ny > self.hsize + self.sy {
+            ny = self.hsize + self.sy - dy;
+        }
+        if sy + ny > src.hsize + src.sy {
+            ny = src.hsize + src.sy - sy;
+        }
+        grid_free_lines(self, dy, ny);
 
-            for _ in 0..ny {
-                let srcl = &(&(*src).linedata)[sy as usize];
-                let dstl = &mut self.linedata[dy as usize];
+        for _ in 0..ny {
+            let srcl = &src.linedata[sy as usize];
+            let dstl = &mut self.linedata[dy as usize];
 
-                dstl.celldata = srcl.celldata.clone();
-                dstl.cellused = srcl.cellused;
-                dstl.extddata = srcl.extddata.clone();
-                dstl.flags = srcl.flags;
-                dstl.time = srcl.time;
+            dstl.celldata = srcl.celldata.clone();
+            dstl.cellused = srcl.cellused;
+            dstl.extddata = srcl.extddata.clone();
+            dstl.flags = srcl.flags;
+            dstl.time = srcl.time;
 
-                sy += 1;
-                dy += 1;
-            }
+            sy += 1;
+            dy += 1;
         }
     }
 
@@ -2376,18 +2369,16 @@ mod tests {
     fn grid_duplicate_lines_produces_equal_grids() {
         let mut src = Grid::new(80, 5, 0);
         let mut dst = Grid::new(80, 5, 0);
-        unsafe {
-            let cell = make_cell(b'D', 8, 8);
-            src.set_cell(0, 0, &cell);
-            src.set_cell(3, 2, &cell);
+        let cell = make_cell(b'D', 8, 8);
+        src.set_cell(0, 0, &cell);
+        src.set_cell(3, 2, &cell);
 
-            dst.duplicate_lines(0, &raw mut src, 0, 5);
+        dst.duplicate_lines(0, &src, 0, 5);
 
-            assert!(src.visible_eq(&dst));
+        assert!(src.visible_eq(&dst));
 
-            drop(src);
-            drop(dst);
-        }
+        drop(src);
+        drop(dst);
     }
 
     // ---------------------------------------------------------------
@@ -2646,24 +2637,22 @@ mod tests {
     fn grid_duplicate_lines_preserves_extended_cells() {
         let mut src = Grid::new(80, 5, 0);
         let mut dst = Grid::new(80, 5, 0);
-        unsafe {
-            let extended = make_rgb_fg_cell(b'X', 255, 128, 0);
-            let wide = make_wide_cell();
-            src.set_cell(0, 0, &extended);
-            src.set_cell(5, 2, &wide);
+        let extended = make_rgb_fg_cell(b'X', 255, 128, 0);
+        let wide = make_wide_cell();
+        src.set_cell(0, 0, &extended);
+        src.set_cell(5, 2, &wide);
 
-            dst.duplicate_lines(0, &raw mut src, 0, 5);
+        dst.duplicate_lines(0, &src, 0, 5);
 
-            let mut gc: GridCell;
-            gc = dst.get_cell(0, 0);
-            assert!(grid_cells_equal(&gc, &extended));
+        let mut gc: GridCell;
+        gc = dst.get_cell(0, 0);
+        assert!(grid_cells_equal(&gc, &extended));
 
-            gc = dst.get_cell(5, 2);
-            assert!(grid_cells_equal(&gc, &wide));
+        gc = dst.get_cell(5, 2);
+        assert!(grid_cells_equal(&gc, &wide));
 
-            drop(src);
-            drop(dst);
-        }
+        drop(src);
+        drop(dst);
     }
 
     // ---------------------------------------------------------------

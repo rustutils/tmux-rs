@@ -19,7 +19,7 @@
 use std::ffi::CString;
 
 use super::search::SavedSearch;
-use crate::{GridCell, Utf8Data, modekey, screen};
+use crate::{GridCell, GridFlags, Utf8Data, modekey, screen};
 use tmux_format::draw::Drawn;
 
 /// The kind of the last search or jump.
@@ -344,6 +344,61 @@ pub(crate) fn window_copy_mark(marks: Option<&[u8]>, at: usize) -> u8 {
     let marks = marks.expect("no search marks");
     debug_assert!(at <= marks.len(), "mark {at} of {}", marks.len());
     marks.get(at).copied().unwrap_or(0)
+}
+
+/// A copy of `src` for a mode's backing screen, sized for a mode's
+/// screen of `sx` by `sy` (`window_copy_clone_screen`). With `trim` the
+/// empty lines at the bottom are left out (a view of another pane, as
+/// copy-mode -s). The history is kept through the resize. With `cursor`
+/// it returns where `src`'s cursor is in the copy, as a column and an
+/// absolute line, wrapped again when the width differs.
+pub(crate) fn clone_screen(
+    src: &screen,
+    sx: u32,
+    sy: u32,
+    cursor: bool,
+    trim: bool,
+) -> (Box<screen>, Option<(u32, u32)>) {
+    let hsize = src.grid.hsize;
+    let mut lines = hsize + src.grid.sy;
+    if trim {
+        while lines > hsize {
+            let cellused = src.grid.peek_line(lines - 1).map_or(0, |gl| gl.cellused);
+            if cellused != 0 {
+                break;
+            }
+            lines -= 1;
+        }
+    }
+    let mut dst = Box::new(screen::new(src.grid.sx, lines, src.grid.hlimit));
+
+    // Ensure history is on for the backing grid so lines are not
+    // deleted during resizing.
+    dst.grid.flags.insert(GridFlags::HISTORY);
+    dst.grid.duplicate_lines(0, &src.grid, 0, lines);
+
+    dst.grid.sy = lines - hsize;
+    dst.grid.hsize = hsize;
+    dst.grid.hscrolled = src.grid.hscrolled;
+    if src.cy > dst.grid.sy - 1 {
+        dst.cx = 0;
+        dst.cy = dst.grid.sy - 1;
+    } else {
+        dst.cx = src.cx;
+        dst.cy = src.cy;
+    }
+
+    let mut position = cursor.then(|| (dst.cx, dst.grid.hsize + dst.cy));
+    let reflow = position.is_some() && sx != dst.grid.sx;
+    let mut wrapped = (0, 0);
+    if reflow && let Some((cx, cy)) = position {
+        wrapped = dst.grid.wrap_position(cx, cy);
+    }
+    dst.resize_cursor(sx, sy, true, false, false);
+    if reflow {
+        position = Some(dst.grid.unwrap_position(wrapped.0, wrapped.1));
+    }
+    (dst, position)
 }
 
 impl CopyMode {
@@ -825,8 +880,52 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use super::testing::*;
-    use super::{CopyLook, CopyMode, LineNumbers};
+    use super::{CopyLook, CopyMode, LineNumbers, clone_screen};
     use crate::modekey;
+
+    /// The text of the absolute line `y` of `s`.
+    fn line(s: &crate::screen, y: u32) -> String {
+        (0..s.grid.sx)
+            .map(|x| {
+                let gc = s.grid.get_cell(x, y);
+                String::from_utf8_lossy(&gc.data.data[..gc.data.size as usize]).into_owned()
+            })
+            .collect::<String>()
+            .trim_end()
+            .to_string()
+    }
+
+    #[test]
+    fn a_clone_keeps_the_history_and_the_cursor() {
+        let lines = ["one", "two", "three", "four", "five"];
+        let mut m = mode(10, 3, &lines);
+        (m.backing.cx, m.backing.cy) = (2, 1);
+        let (copy, position) = clone_screen(&m.backing, 10, 3, true, false);
+        assert_eq!((copy.grid.hsize, copy.grid.sy), (2, 3));
+        assert_eq!((0..5).map(|y| line(&copy, y)).collect::<Vec<_>>(), lines);
+        // The cursor's line is absolute.
+        assert_eq!(position, Some((2, 3)));
+        assert_eq!(clone_screen(&m.backing, 10, 3, false, false).1, None);
+    }
+
+    #[test]
+    fn a_clone_for_a_narrower_screen_follows_the_cursor() {
+        let mut m = mode(10, 2, &["abcdefghij", "x"]);
+        (m.backing.cx, m.backing.cy) = (8, 0);
+        let (copy, position) = clone_screen(&m.backing, 5, 2, true, false);
+        // "abcdefghij" wraps into two lines, and column 8 is column 3 of
+        // the second, absolute line 1. The first went into the history.
+        assert_eq!((copy.grid.sx, copy.grid.hsize), (5, 1));
+        assert_eq!(position, Some((3, 1)));
+    }
+
+    #[test]
+    fn a_trimmed_clone_leaves_out_empty_lines_at_the_bottom() {
+        let m = mode(10, 4, &["one", "two"]);
+        let (copy, _) = clone_screen(&m.backing, 10, 4, false, true);
+        assert_eq!(line(&copy, 1), "two");
+        assert_eq!(copy.grid.hsize + copy.grid.sy, 4);
+    }
 
     /// The value of format `name`, None when it is not set.
     fn value(m: &CopyMode, look: &CopyLook, name: &str) -> Option<String> {

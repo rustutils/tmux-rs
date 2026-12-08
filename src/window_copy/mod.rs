@@ -26,7 +26,7 @@ mod view;
 use self::command::{Action, AdapterCommand, Command, CommandInput};
 use self::search::SavedSearch;
 use self::state::{
-    CopyEffect, CopyHost, CopyLook, CopyMode, LineNumbers, window_copy,
+    CopyEffect, CopyHost, CopyLook, CopyMode, LineNumbers, clone_screen, window_copy,
 };
 use crate::options_::*;
 use crate::format_env::format_engine_expand;
@@ -160,69 +160,6 @@ unsafe fn window_copy_scroll_timer_fire(pane_id: PaneId) {
     }
 }
 
-pub unsafe fn window_copy_clone_screen(
-    src: *mut screen,
-    hint: *mut screen,
-    cx: *mut u32,
-    cy: *mut u32,
-    trim: i32,
-) -> Box<screen> {
-    unsafe {
-        let mut wx: u32 = 0;
-        let mut wy: u32 = 0;
-
-
-        let mut sy = screen_hsize(src) + screen_size_y(src);
-        if trim != 0 {
-            while sy > screen_hsize(src) {
-                let cellused = (*src)
-                    .grid
-                    .peek_line(sy - 1)
-                    .map_or(0, |gl| gl.cellused);
-                if cellused != 0 {
-                    break;
-                }
-                sy -= 1;
-            }
-        }
-        // log_debug( "%s: target screen is %ux%u, source %ux%u", __func__, screen_size_x(src), sy, screen_size_x(hint), screen_hsize(src) + screen_size_y(src),);
-        let mut dst = Box::new(screen::new(screen_size_x(src), sy, screen_hlimit(src)));
-
-        // Ensure history is on for the backing Grid so lines are not deleted
-        // during resizing.
-        dst.grid.flags.insert(GridFlags::HISTORY);
-        dst.grid.duplicate_lines(0, &raw mut *(*src).grid, 0, sy);
-
-        dst.grid.sy = sy - screen_hsize(src);
-        dst.grid.hsize = screen_hsize(src);
-        dst.grid.hscrolled = (*src).grid.hscrolled;
-        if (*src).cy > dst.grid.sy - 1 {
-            dst.cx = 0;
-            dst.cy = dst.grid.sy - 1;
-        } else {
-            dst.cx = (*src).cx;
-            dst.cy = (*src).cy;
-        }
-
-        let reflow = if !cx.is_null() && !cy.is_null() {
-            *cx = dst.cx;
-            *cy = dst.grid.hsize + dst.cy;
-            screen_size_x(hint) != dst.grid.sx
-        } else {
-            false
-        };
-        if reflow {
-            (wx, wy) = dst.grid.wrap_position(*cx, *cy);
-        }
-        dst.resize_cursor(screen_size_x(hint), screen_size_y(hint), true, false, false);
-        if reflow {
-            (*cx, *cy) = dst.grid.unwrap_position(wx, wy);
-        }
-
-        dst
-    }
-}
-
 /// Make the data of a mode that shows `backing` and hang it on the mode
 /// entry. The caller gives it back to `window_copy_free`.
 pub unsafe fn window_copy_common_init(
@@ -275,18 +212,13 @@ pub unsafe fn window_copy_init(
     unsafe {
         let wp = pane_ptr_from_id((*wme).swp);
         let base = &raw mut (*wp).term.base;
-        let mut cx = 0;
-        let mut cy = 0;
 
         // The size to clone for is the size of the mode's screen, which is
         // made as large as the screen of the pane the mode is in.
-        let backing = window_copy_clone_screen(
-            base,
-            &raw mut (*pane_ptr_from_id((*wme).wp)).term.base,
-            &raw mut cx,
-            &raw mut cy,
-            ((*wme).swp != (*wme).wp) as i32,
-        );
+        let hint = &(*pane_ptr_from_id((*wme).wp)).term.base.grid;
+        let (sx, sy) = (hint.sx, hint.sy);
+        let (backing, position) = clone_screen(&*base, sx, sy, true, (*wme).swp != (*wme).wp);
+        let (cx, cy) = position.expect("asked for the cursor");
         let data = window_copy_common_init(wme, backing);
 
         (*data).mode.cx = cx;
@@ -648,13 +580,8 @@ pub unsafe fn window_copy_cmd_refresh_from_pane(
         }
 
         // The assignment drops the screen the mode showed until now.
-        (*data).mode.backing = window_copy_clone_screen(
-            &raw mut (*wp).term.base,
-            &raw mut (*data).mode.screen,
-            null_mut(),
-            null_mut(),
-            ((*wme).swp != (*wme).wp) as i32,
-        );
+        let (sx, sy) = ((*data).mode.screen.grid.sx, (*data).mode.screen.grid.sy);
+        (*data).mode.backing = clone_screen(&(*wp).term.base, sx, sy, false, (*wme).swp != (*wme).wp).0;
 
         window_copy_size_changed(wme);
         Action::Redraw

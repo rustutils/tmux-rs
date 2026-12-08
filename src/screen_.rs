@@ -704,11 +704,7 @@ impl screen {
         let sy = self.grid.sy;
 
         let mut saved = Box::new(Grid::new(sx, sy, 0));
-        // SAFETY: the source is this screen's grid, borrowed for the
-        // call, and the destination is the new grid, another object.
-        unsafe {
-            saved.duplicate_lines(0, &raw mut *self.grid, self.grid.hsize, sy);
-        }
+        saved.duplicate_lines(0, &self.grid, self.grid.hsize, sy);
         self.saved_grid = Some(saved);
         if cursor {
             self.saved_cx = self.cx;
@@ -749,20 +745,15 @@ impl screen {
         }
 
         // If not in the alternate screen, do nothing more.
-        let Some(mut saved) = self.saved_grid.take() else {
+        let Some(saved) = self.saved_grid.take() else {
             self.clamp_cursor();
             return false;
         };
 
         // Restore the saved Grid.
         let saved_sy = saved.sy;
-        // SAFETY: the source is the saved grid, taken out of the screen
-        // and alive until the end of this function, and the destination
-        // is the screen's own grid, another object.
-        unsafe {
-            self.grid
-                .duplicate_lines(self.grid.hsize, &raw mut *saved, 0, saved_sy);
-        }
+        let hsize = self.grid.hsize;
+        self.grid.duplicate_lines(hsize, &saved, 0, saved_sy);
 
         // Turn history back on (so resize can use it) and then resize back to
         // the current size.

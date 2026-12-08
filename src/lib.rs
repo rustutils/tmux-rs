@@ -1024,12 +1024,6 @@ unsafe fn screen_size_x(s: *const screen) -> u32 {
 unsafe fn screen_size_y(s: *const screen) -> u32 {
     unsafe { (*s).grid.sy }
 }
-unsafe fn screen_hsize(s: *const screen) -> u32 {
-    unsafe { (*s).grid.hsize }
-}
-unsafe fn screen_hlimit(s: *const screen) -> u32 {
-    unsafe { (*s).grid.hlimit }
-}
 
 /// Menu.
 

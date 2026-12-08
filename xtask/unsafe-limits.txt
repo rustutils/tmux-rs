@@ -23,7 +23,7 @@
 6 event/src/buf.rs
 7 event/src/lib.rs
 1 grid/src/entry.rs
-48 grid/src/lib.rs
+44 grid/src/lib.rs
 4 log/src/lib.rs
 5 protocol/src/compat.rs
 43 protocol/src/imsg.rs
@@ -58,7 +58,7 @@
 10 src/key_bindings/mod.rs
 23 src/key_string.rs
 36 src/layout.rs
-43 src/lib.rs
+39 src/lib.rs
 68 src/libc.rs
 11 src/main.rs
 25 src/menu_/mod.rs
@@ -81,7 +81,7 @@
 32 src/prompt_draw.rs
 12 src/prompt_history/mod.rs
 16 src/resize.rs
-10 src/screen_.rs
+8 src/screen_.rs
 44 src/screen_redraw.rs
 81 src/screen_write.rs
 38 src/server.rs
@@ -107,7 +107,7 @@
 34 src/window_buffer.rs
 26 src/window_client.rs
 14 src/window_clock.rs
-99 src/window_copy/mod.rs
+97 src/window_copy/mod.rs
 75 src/window_customize.rs
 16 src/window_ops.rs
 28 src/window_panes/mod.rs
