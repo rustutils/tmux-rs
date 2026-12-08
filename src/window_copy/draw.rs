@@ -380,6 +380,32 @@ impl CopyMode {
         self.stop(pen);
     }
 
+    /// After the backing screen changed size or was copied again
+    /// (`window_copy_size_changed`): the selection is cleared, every row
+    /// written without drawing it, and the search marks made again with
+    /// the search's place remembered.
+    pub(crate) fn size_changed<S: WriterSink, H: CopyHost>(
+        &mut self,
+        sink: &mut S,
+        look: &CopyLook,
+        host: &H,
+    ) {
+        let search = self.searchmark.is_some();
+
+        self.clear_selection(sink, look, host);
+        self.searchmark = None;
+
+        self.write_screen(&mut Offline(&mut *sink), look, host);
+
+        if search && !self.timeout {
+            let regex = i32::from(self.searchregex);
+            self.search_marks(&mut Offline(&mut *sink), host, None, regex, false);
+        }
+        self.searchx = self.cx as i32;
+        self.searchy = self.cy as i32;
+        self.searcho = self.oy as i32;
+    }
+
     /// Draws the rows between `old_y` and the cursor's row, and one more
     /// while words are selected (`window_copy_redraw_selection`).
     pub(crate) fn redraw_selection<S: WriterSink, H: CopyHost>(

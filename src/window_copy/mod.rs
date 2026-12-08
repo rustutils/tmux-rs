@@ -489,25 +489,7 @@ pub unsafe fn window_copy_formats(wme: *mut window_mode_entry, ft: *mut format_t
 
 pub unsafe fn window_copy_size_changed(wme: *mut window_mode_entry) {
     unsafe {
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let search = (*data).mode.searchmark.is_some();
-
-        window_copy_clear_selection(wme);
-        (*data).mode.searchmark = None;
-
-        window_copy_draw_screen(wme, |mode, sink, look, host| {
-            mode.write_screen(sink, look, host);
-        });
-
-        if search && !(*data).mode.timeout {
-            let regex = (*data).mode.searchregex as i32;
-            window_copy_draw_screen(wme, |mode, sink, _look, host| {
-                mode.search_marks(sink, host, None, regex, false);
-            });
-        }
-        (*data).mode.searchx = (*data).mode.cx as i32;
-        (*data).mode.searchy = (*data).mode.cy as i32;
-        (*data).mode.searcho = (*data).mode.oy as i32;
+        window_copy_draw(wme, CopyMode::size_changed);
     }
 }
 
@@ -1166,16 +1148,6 @@ pub unsafe fn window_copy_set_selection(
         }) as i32
     }
 }
-
-/// Takes the selection away.
-pub unsafe fn window_copy_clear_selection(wme: *mut window_mode_entry) {
-    unsafe {
-        window_copy_draw(wme, |mode, sink, look, host| {
-            mode.clear_selection(sink, look, host);
-        });
-    }
-}
-
 
 pub unsafe fn window_copy_move_mouse(m: *mut mouse_event) {
     unsafe {
