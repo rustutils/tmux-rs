@@ -17,8 +17,8 @@
 //! nothing (ENG-459).
 //!
 //! A case in KNOWN differs from 3.8 for the reason of its issue, and
-//! must differ: remove it from the list in the commit that makes it
-//! match. choose-client is not here, its lines show terminal names
+//! must differ (unless `TMUX_SERVER_BIN` makes both sides 3.8): remove
+//! it from the list in the commit that makes it match. choose-client is not here, its lines show terminal names
 //! that differ between runs (run D of the series).
 
 use crate::harness;
@@ -136,7 +136,12 @@ fn drawn_like_3_8(name: &str, steps: &[Step<'static>]) -> Outcome {
             got.screen.join("\n")
         );
     }
-    match KNOWN.iter().find(|(n, _)| *n == name) {
+    // With TMUX_SERVER_BIN set to 3.8 both sides are 3.8.
+    let known = KNOWN
+        .iter()
+        .find(|(n, _)| *n == name)
+        .filter(|_| harness::server_is_tmux_rs());
+    match known {
         Some((_, issue)) => {
             // Both are in the same mode, only the drawing differs.
             assert_eq!(want.answer, got.answer, "{name}: the mode differs");
