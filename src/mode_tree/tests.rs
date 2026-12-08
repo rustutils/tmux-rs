@@ -43,15 +43,21 @@ fn add_all(tree: &mut ModeTree<&'static str>, parent: Option<TreeItemId>, specs:
 /// Builds the tree from `specs` as `mode_tree_build` does on a screen of
 /// 24 rows without a preview.
 fn build(tree: &mut ModeTree<&'static str>, specs: &[Spec]) {
+    build_at(tree, specs, 24);
+}
+
+/// Builds the tree from `specs` as `mode_tree_build` does with `height`
+/// rows for the lines.
+fn build_at(tree: &mut ModeTree<&'static str>, specs: &[Spec], height: u32) {
     let tag = tree.current_tag();
     tree.begin_build();
     add_all(tree, None, specs);
     tree.end_build();
     tree.build_lines(None);
     let tag = tag.or(tree.current_tag()).unwrap_or(u64::MAX);
-    tree.set_current(tag);
     tree.width = 80;
-    tree.height = 24;
+    tree.height = height;
+    tree.set_current(tag);
     tree.check_selected();
 }
 
@@ -315,10 +321,33 @@ fn set_current_scrolls_to_the_line() {
     tree.height = 10;
     assert!(tree.set_current(30));
     assert_eq!((tree.current, tree.offset), (30, 21));
+    // Up from there it scrolls only as far as it has to.
     assert!(tree.set_current(3));
-    assert_eq!((tree.current, tree.offset), (3, 0));
+    assert_eq!((tree.current, tree.offset), (3, 3));
     assert!(!tree.set_current(99));
-    assert_eq!((tree.current, tree.offset), (3, 0));
+    assert_eq!((tree.current, tree.offset), (3, 3));
+}
+
+#[test]
+fn a_rebuild_keeps_the_scroll_position() {
+    let mut specs: Vec<Spec> = (0..50).map(|i| spec(&format!("i{i}"), i, vec![])).collect();
+    let mut tree = built(&specs);
+    tree.set_current(30);
+    assert_eq!((tree.current, tree.offset), (30, 7));
+    for _ in 0..10 {
+        press(&mut tree, &specs, ch('k'));
+    }
+    assert_eq!((tree.current, tree.offset), (20, 7));
+    build(&mut tree, &specs);
+    assert_eq!((tree.current, tree.offset), (20, 7));
+
+    // A list that got shorter leaves no empty rows at the bottom.
+    specs.truncate(25);
+    build(&mut tree, &specs);
+    assert_eq!((tree.current, tree.offset), (20, 1));
+    specs.truncate(10);
+    build(&mut tree, &specs);
+    assert_eq!((tree.current, tree.offset), (9, 0));
 }
 
 #[test]
@@ -606,17 +635,16 @@ fn random_keys_keep_the_tree_whole() {
                 // Items come and go, as sessions, windows and panes do,
                 // but an item's place in the tree stays.
                 specs = some_of(&mut rng, &all);
-                build(&mut tree, &specs);
-                tree.height = height;
-                tree.check_selected();
+                build_at(&mut tree, &specs, height);
+                let size = tree.lines.len() as u32;
+                assert!(
+                    size <= height || tree.offset + height <= size,
+                    "seed {seed} step {step}: rows left empty"
+                );
             } else {
                 let key = KEYS[rng.below(KEYS.len() as u64) as usize];
                 match tree.key(key, rng.below(4) == 0) {
-                    TreeKey::Rebuild | TreeKey::Preview => {
-                        build(&mut tree, &specs);
-                        tree.height = height;
-                        tree.check_selected();
-                    }
+                    TreeKey::Rebuild | TreeKey::Preview => build_at(&mut tree, &specs, height),
                     // The mode acts on the line chosen and closes, the
                     // view is not scrolled to it.
                     TreeKey::Choose => {

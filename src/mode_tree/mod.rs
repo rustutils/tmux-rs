@@ -393,7 +393,6 @@ pub unsafe fn mode_tree_build<D, I: Clone>(mtd: *mut mode_tree_data<D, I>) {
         {
             tag = current;
         }
-        (*mtd).tree.set_current(tag);
 
         (*mtd).tree.width = screen_size_x(s);
         if (*mtd).tree.preview {
@@ -401,6 +400,7 @@ pub unsafe fn mode_tree_build<D, I: Clone>(mtd: *mut mode_tree_data<D, I>) {
         } else {
             (*mtd).tree.height = screen_size_y(s);
         }
+        (*mtd).tree.set_current(tag);
         (*mtd).tree.check_selected();
     }
 }

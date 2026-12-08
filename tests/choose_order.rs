@@ -193,6 +193,28 @@ fn tree_by_default_like_3_8() {
     assert!(v.items.len() >= 15, "{v:?}");
 }
 
+/// A rebuild keeps the scroll position (3.8): in a terminal of 12 rows
+/// without a preview, up from the last line, then everything expanded
+/// again, which builds the tree again.
+#[test]
+fn tree_rebuilt_keeps_its_scroll_like_3_8() {
+    let open = ["choose-tree", "-N", "-t", "0:0.0", "-F", TREE_FORMAT];
+    let steps = vec![
+        Resize(120, 12),
+        Run(open.to_vec().leak()),
+        Pause(200),
+        Keys(&["M-+", "G", "k", "k", "k", "k", "k", "k"]),
+        Keys(&["M-+"]),
+        Pause(200),
+    ];
+    let v = order_like_3_8(Case {
+        setup: TREE,
+        steps: steps.leak(),
+        ..PLAIN
+    });
+    assert_ne!(v.items.first().map(String::as_str), Some("S:0"), "{v:?}");
+}
+
 /// choose-tree -O `order`, and reversed.
 fn tree_by(order: &str) {
     let v = tree_like_3_8(&["-O", order], &[]);

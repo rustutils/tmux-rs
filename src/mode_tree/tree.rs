@@ -365,7 +365,7 @@ impl<T> ModeTree<T> {
     pub fn set_current(&mut self, tag: u64) -> bool {
         if let Some(found) = self.find_tag(tag) {
             self.current = found as u32;
-            self.scroll_from_top();
+            self.check_selected();
             return true;
         }
         if self.current as usize >= self.lines.len() {
@@ -373,24 +373,28 @@ impl<T> ModeTree<T> {
                 return false;
             }
             self.current = self.lines.len() as u32 - 1;
-            self.scroll_from_top();
+            self.check_selected();
         }
         false
     }
 
-    /// Scrolls so the current line shows, as near the top as it can.
-    fn scroll_from_top(&mut self) {
-        if self.current > self.height.saturating_sub(1) {
-            self.offset = self.current + 1 - self.height;
-        } else {
-            self.offset = 0;
-        }
-    }
-
-    /// Scrolls so the current line shows after the height changed
-    /// (`mode_tree_check_selected`).
+    /// Scrolls as little as it takes for the current line to show, and
+    /// for a list that got shorter to leave no empty rows at the bottom
+    /// (`mode_tree_check_selected`). A rebuild keeps the scroll position
+    /// so (3.8). Nothing shows at a height of 0.
     pub fn check_selected(&mut self) {
-        if self.current > self.height.wrapping_sub(1) {
+        if self.height == 0 {
+            return;
+        }
+        let size = self.lines.len() as u32;
+        if size <= self.height {
+            self.offset = 0;
+        } else if self.offset > size - self.height {
+            self.offset = size - self.height;
+        }
+        if self.current < self.offset {
+            self.offset = self.current;
+        } else if self.current > self.offset + self.height - 1 {
             self.offset = self.current + 1 - self.height;
         }
     }
