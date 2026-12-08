@@ -1174,6 +1174,7 @@ pub unsafe fn window_customize_init(
                 height: Some(window_customize_height),
                 key: None,
                 swap: None,
+                help: Some(&crate::mode_tree::help::CUSTOMIZE),
             },
             NonNull::new(data).unwrap(),
             WINDOW_CUSTOMIZE_MENU_ITEMS.as_slice(),

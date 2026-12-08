@@ -507,6 +507,29 @@ fn keys_that_need_the_mode_come_back() {
 }
 
 #[test]
+fn the_help_opens_with_f1_and_c_h_and_any_other_key_closes_it() {
+    let specs = sessions();
+    let mut tree = built(&specs);
+    for open in [keyc::KEYC_F1 as key_code, b'h' as key_code | KEYC_CTRL] {
+        assert_eq!(tree.key(open, false), TreeKey::Pass);
+        assert!(tree.help);
+        // Mouse and focus keys leave it open.
+        for ignored in [
+            crate::key_codes::KEYC_MOUSEDOWN1_PANE,
+            keyc::KEYC_FOCUS_IN as key_code,
+            keyc::KEYC_FOCUS_OUT as key_code,
+        ] {
+            assert!(!tree.help_key(ignored));
+            assert!(tree.help);
+        }
+        // Any other key closes it and does nothing else.
+        assert!(tree.help_key(ch('j')));
+        assert!(!tree.help);
+        assert_eq!(tree.current, 0);
+    }
+}
+
+#[test]
 fn the_height_leaves_room_for_the_preview() {
     let specs: Vec<Spec> = (0..50).map(|i| spec(&format!("i{i}"), i, vec![])).collect();
     let mut tree = built(&specs);
@@ -729,7 +752,8 @@ mod drawing {
     use tmux_format::draw::Drawn;
     use tmux_format::{Engine, ExpandFlags, FormatEnv, LoopChild, LoopKind, LoopSort, Value};
 
-    use super::super::draw::{PreviewArea, TreeHost, TreeLook};
+    use super::super::draw::{ModeHelp, PreviewArea, TreeHost, TreeLook, draw_help, help};
+    use tmux_types::colour_theme;
     use super::*;
     use crate::format_env::ServerHost;
     use crate::screen_writer::testing::Recorder;
@@ -972,5 +996,62 @@ mod drawing {
         assert_eq!((row(&s, 0), preview), (String::new(), None));
         let (s, _) = draw(&built(&[]), &TreeLook::default(), 40, 24);
         assert_eq!(row(&s, 0), "");
+    }
+
+    /// Draws the help of `own` over `tree` on a screen of `sx` by `sy`.
+    fn draw_with_help(own: Option<&ModeHelp>, sx: u32, sy: u32) -> screen {
+        let mut tree = tree();
+        tree.width = sx;
+        tree.help = true;
+        let mut s = crate::screen_writer::testing::screen(sx, sy);
+        let mut st = WriterState::new();
+        let mut sink = Recorder::default();
+        let mut host = host();
+        host.values.0.insert("tree-mode-border-style".into(), "fg=blue".into());
+        let border = GridCell { fg: 4, ..GRID_DEFAULT_CELL };
+        let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
+        tree.draw(&mut w, &TreeLook::default(), &mut host);
+        draw_help(&mut w, own, &border, &mut host);
+        s
+    }
+
+    #[test]
+    fn the_help_is_a_box_in_the_middle_with_the_modes_lines() {
+        // 20 common lines, 7 of choose-buffer, 1 at the end: a box of 41
+        // by 30 in 45 by 32.
+        let s = draw_with_help(Some(&help::BUFFER), 45, 32);
+        let rows = rows(&s, 32);
+        assert_eq!(&rows[1][2..], format!("┌{}┐", "─".repeat(39)));
+        let line = |y: usize| rows[y].chars().skip(2).collect::<String>();
+        assert_eq!(line(2), format!("│      Up, k │ Move cursor up{}│", " ".repeat(11)));
+        assert!(line(8).starts_with("│    Left, h │ Collapse buffer "));
+        assert!(line(22).starts_with("│      Enter │ Paste selected buffer "));
+        assert!(line(29).starts_with("│  q, Escape │ Exit mode "));
+        assert_eq!(line(30), format!("└{}┘", "─".repeat(39)));
+        // The box and the line after a key are in the border style, the
+        // keys in themelightgrey.
+        assert_eq!(cell(&s, 2, 1).fg, 4);
+        assert_eq!(cell(&s, 15, 2).fg, 4);
+        assert_eq!(cell(&s, 9, 2).fg, colour_theme(2));
+    }
+
+    #[test]
+    fn the_help_is_as_wide_as_the_mode_asks() {
+        // choose-tree asks for 51 columns, the common lines are 39 wide.
+        // Its box is 53 by 36.
+        let s = draw_with_help(Some(&help::TREE), 60, 40);
+        let top: String = row(&s, 2).chars().skip(3).collect();
+        assert_eq!(top, format!("┌{}┐", "─".repeat(51)));
+        let s = draw_with_help(None, 45, 30);
+        // Without the mode's lines the box is 41 by 23, from column 2.
+        assert_eq!(row(&s, 3).chars().skip(2).count(), 41);
+    }
+
+    #[test]
+    fn the_help_is_not_drawn_on_a_screen_too_small_for_it() {
+        let s = draw_with_help(Some(&help::BUFFER), 45, 29);
+        assert!(rows(&s, 29).iter().all(|r| !r.contains('┌')));
+        let s = draw_with_help(Some(&help::BUFFER), 40, 32);
+        assert!(rows(&s, 32).iter().all(|r| !r.contains('┌')));
     }
 }

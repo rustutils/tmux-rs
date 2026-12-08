@@ -24,7 +24,8 @@ mod tree;
 mod tests;
 
 pub use self::tree::{ModeTree, Preview, TreeItemId, TreeKey, contains as search_contains};
-use self::draw::{TreeHost, TreeLook};
+use self::draw::{TreeHost, TreeLook, draw_help};
+pub use self::draw::{ModeHelp, help};
 use crate::format_draw_::format_layout;
 use crate::format_env::format_engine_expand;
 use crate::screen_write::with_writer;
@@ -52,6 +53,8 @@ pub struct ModeTreeCallbacks<D, I> {
     /// Swaps the items of two lines (the current one first) and says
     /// whether it did. The mode tree then follows the item it moved.
     pub swap: Option<SwapFn<D, I>>,
+    /// The mode's lines in the help (F1, C-h).
+    pub help: Option<&'static ModeHelp>,
 }
 
 /// Whether an item matches a search, ignoring the case of ASCII letters
@@ -611,6 +614,11 @@ pub unsafe fn mode_tree_draw<D, I: Clone>(mtd: &mut mode_tree_data<D, I>) {
             let item = mtd.tree.item(area.item).data.clone();
             (mtd.cbs.draw)(mtd.modedata, &item, &raw mut ctx, area.sx, area.sy);
         }
+        if mtd.tree.help {
+            let mut host = DrawFormats::new(wp, s);
+            let own = mtd.cbs.help;
+            with_writer(&raw mut ctx, |w| draw_help(w, own, &look.border, &mut host));
+        }
 
         if mtd.prompt.is_some() {
             mode_tree_draw_prompt(mtd, &raw mut ctx);
@@ -1054,6 +1062,16 @@ pub unsafe fn mode_tree_key<D, I: Clone>(mtd: *mut mode_tree_data<D, I>,
                 *key = KEYC_NONE;
                 return 0;
             }
+        }
+
+        // While the help shows, a key other than a mouse or focus key
+        // closes it, and none goes on.
+        if (*mtd).tree.help {
+            if (*mtd).tree.help_key(*key) {
+                mode_tree_draw(&mut *mtd);
+            }
+            *key = KEYC_NONE;
+            return 0;
         }
 
         if KEYC_IS_MOUSE(*key) && !m.is_null() {

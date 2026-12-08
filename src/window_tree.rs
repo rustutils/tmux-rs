@@ -1061,6 +1061,7 @@ unsafe fn window_tree_init(
                 height: None,
                 key: Some(window_tree_get_key),
                 swap: Some(window_tree_swap),
+                help: Some(&crate::mode_tree::help::TREE),
             },
             NonNull::new(data).unwrap(),
             WINDOW_TREE_MENU_ITEMS.as_slice(),

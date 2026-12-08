@@ -173,6 +173,8 @@ pub struct ModeTree<T> {
     /// The filter matched nothing, so the tree was built without it.
     pub no_matches: bool,
     pub search_dir: SearchDir,
+    /// The help shows over the tree (3.8's F1 and C-h).
+    pub help: bool,
     /// How the items are sorted. Its `order_seq` is the mode's orders,
     /// which O cycles through.
     pub sort_crit: SortCriteria,
@@ -196,6 +198,7 @@ impl<T> ModeTree<T> {
             filter,
             no_matches: false,
             search_dir: SearchDir::Forward,
+            help: false,
             sort_crit,
         }
     }
@@ -692,6 +695,21 @@ impl<T> ModeTree<T> {
         }
     }
 
+    /// A key while the help shows (3.8's `mode_tree_key`): mouse and
+    /// focus keys are ignored, any other key closes the help and is used
+    /// up. Returns whether the help closed.
+    pub fn help_key(&mut self, key: key_code) -> bool {
+        debug_assert!(self.help);
+        if crate::KEYC_IS_MOUSE(key)
+            || key == crate::keyc::KEYC_FOCUS_IN as key_code
+            || key == crate::keyc::KEYC_FOCUS_OUT as key_code
+        {
+            return false;
+        }
+        self.help = false;
+        true
+    }
+
     /// Acts on a key that is not a mouse key (the tree part of
     /// `mode_tree_key`), with `mouse` when it came with a mouse event.
     /// The lines are not empty.
@@ -709,6 +727,7 @@ impl<T> ModeTree<T> {
         let current = line.item;
         match key {
             Q | ESC | CTRL_LBRACKET | CTRL_G => return TreeKey::Close,
+            F1 | CTRL_H => self.help = true,
             UP | K | KEYC_WHEELUP_PANE | CTRL_P => self.up(true),
             DOWN | J | KEYC_WHEELDOWN_PANE | CTRL_N => {
                 self.down(true);
@@ -841,6 +860,8 @@ mod keys {
     pub const Q: key_code = k(b'q');
     pub const ESC: key_code = k(b'\x1b');
     pub const CTRL_G: key_code = k(b'g') | KEYC_CTRL;
+    pub const F1: key_code = keyc::KEYC_F1 as key_code;
+    pub const CTRL_H: key_code = k(b'h') | KEYC_CTRL;
     /// C-[, which a terminal with extended keys sends apart from Escape.
     pub const CTRL_LBRACKET: key_code = k(b'[') | KEYC_CTRL;
     pub const K: key_code = k(b'k');

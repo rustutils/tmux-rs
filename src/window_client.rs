@@ -252,6 +252,7 @@ pub unsafe fn window_client_init(
                 height: None,
                 key: Some(window_client_get_key),
                 swap: None,
+                help: Some(&crate::mode_tree::help::CLIENT),
             },
             NonNull::new(data).unwrap(),
             WINDOW_CLIENT_MENU_ITEMS.as_slice(),

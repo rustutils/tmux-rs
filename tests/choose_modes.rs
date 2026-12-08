@@ -111,6 +111,8 @@ struct ModeCase {
     keys: &'static [&'static str],
     ask: &'static str,
     answer: &'static str,
+    /// The terminal's rows (80 columns).
+    rows: u16,
 }
 
 const fn case(
@@ -125,6 +127,21 @@ const fn case(
         keys,
         ask: "#{pane_mode}",
         answer: mode,
+        rows: 24,
+    }
+}
+
+/// A case on a terminal of 40 rows, room for the help (36 rows in tree
+/// mode, nothing is drawn in fewer).
+const fn tall(
+    name: &'static str,
+    open: &'static [&'static str],
+    keys: &'static [&'static str],
+    mode: &'static str,
+) -> ModeCase {
+    ModeCase {
+        rows: 40,
+        ..case(name, open, keys, mode)
     }
 }
 
@@ -147,6 +164,7 @@ const fn chosen(
         keys,
         ask: "#{pane_mode}#{@chosen}",
         answer: target,
+        rows: 24,
     }
 }
 
@@ -409,6 +427,49 @@ const CASES: &[ModeCase] = &[
         &["v"],
         BUFFER_MODE,
     ),
+    tall(
+        "buffers_help",
+        &["choose-buffer", "-F", BUFFER_FORMAT, "-t", "0:0.0"],
+        &["F1"],
+        BUFFER_MODE,
+    ),
+    tall(
+        "buffers_help_with_c_h",
+        &["choose-buffer", "-N", "-F", BUFFER_FORMAT, "-t", "0:0.0"],
+        &["C-h"],
+        BUFFER_MODE,
+    ),
+    tall(
+        "buffers_help_closed_by_a_key",
+        &["choose-buffer", "-F", BUFFER_FORMAT, "-t", "0:0.0"],
+        &["F1", "j"],
+        BUFFER_MODE,
+    ),
+    tall(
+        "buffers_help_closed_by_q",
+        &["choose-buffer", "-F", BUFFER_FORMAT, "-t", "0:0.0"],
+        &["F1", "q"],
+        BUFFER_MODE,
+    ),
+    // The help needs 30 rows here, so nothing shows in 24.
+    case(
+        "buffers_help_too_big",
+        &["choose-buffer", "-F", BUFFER_FORMAT, "-t", "0:0.0"],
+        &["F1"],
+        BUFFER_MODE,
+    ),
+    tall(
+        "tree_help",
+        &["choose-tree", "-t", "0:0.0"],
+        &["F1"],
+        TREE_MODE,
+    ),
+    tall(
+        "customize_help",
+        &["customize-mode", "-t", "0:0.0"],
+        &["F1"],
+        OPTIONS_MODE,
+    ),
     case(
         "customize_mode",
         &[
@@ -559,6 +620,7 @@ const CASES: &[ModeCase] = &[
 /// window with one pane), which run D ports, and customize mode
 /// by its own, run E.
 const KNOWN: &[(&str, &str)] = &[
+    ("customize_help", "ENG-174"),
     ("customize_mode", "ENG-174"),
     ("customize_mode_moved", "ENG-174"),
     ("customize_flag_toggled", "ENG-174"),
@@ -572,6 +634,7 @@ const KNOWN: &[(&str, &str)] = &[
     ("tree_expanded_with_right", "ENG-174"),
     ("tree_filter_typed", "ENG-174"),
     ("tree_filtered", "ENG-174"),
+    ("tree_help", "ENG-174"),
     ("tree_filtered_to_nothing", "ENG-174"),
     ("tree_left_to_the_parent", "ENG-174"),
     ("tree_moved_down_and_collapsed", "ENG-174"),
@@ -594,11 +657,11 @@ const KNOWN: &[(&str, &str)] = &[
     ("tree_zoomed", "ENG-174"),
 ];
 
-/// The overlays net's case for `c`: an 80 by 24 terminal, the mode
+/// The overlays net's case for `c`: an 80 column terminal, the mode
 /// opened, the keys typed, the pane's mode and the buffers asked.
 fn net_case(c: &ModeCase) -> Case<'static> {
     let steps = vec![
-        Resize(80, 24),
+        Resize(80, c.rows),
         Run(c.open),
         Pause(300),
         Keys(c.keys),
@@ -714,6 +777,13 @@ like_3_8! {
     buffers_preview_to_big_like_3_8 => "buffers_preview_to_big",
     buffers_preview_big_to_normal_like_3_8 => "buffers_preview_big_to_normal",
     buffers_preview_normal_to_off_like_3_8 => "buffers_preview_normal_to_off",
+    buffers_help_like_3_8 => "buffers_help",
+    buffers_help_with_c_h_like_3_8 => "buffers_help_with_c_h",
+    buffers_help_closed_by_a_key_like_3_8 => "buffers_help_closed_by_a_key",
+    buffers_help_closed_by_q_like_3_8 => "buffers_help_closed_by_q",
+    buffers_help_too_big_like_3_8 => "buffers_help_too_big",
+    tree_help_like_3_8 => "tree_help",
+    customize_help_like_3_8 => "customize_help",
     customize_mode_like_3_8 => "customize_mode",
     customize_mode_moved_like_3_8 => "customize_mode_moved",
     customize_flag_toggled_like_3_8 => "customize_flag_toggled",

@@ -25,7 +25,8 @@
 //! theme cyan. Below the lines is the preview box in
 //! tree-mode-border-style with a title of the item's name, the sort, the
 //! view and the filter. The mode draws the preview itself
-//! ([`PreviewArea`]).
+//! ([`PreviewArea`]). Over all of it [`draw_help`] draws the help (F1,
+//! C-h): the keys of every mode tree and each mode's own ([`ModeHelp`]).
 //!
 //! The drawing goes through a [`ScreenWriter`] on the mode's screen. What
 //! needs the server comes from a [`TreeHost`]: expanding a format in the
@@ -313,5 +314,179 @@ impl<T> ModeTree<T> {
             sx: box_x,
             sy: box_y,
         })
+    }
+}
+
+/// One line of help: the key on the left, a line in
+/// tree-mode-border-style, and what the key does. `%1` in the text is
+/// the mode's word for its items.
+macro_rules! help_line {
+    ($key:literal, $text:literal) => {
+        concat!(
+            "#[fg=themelightgrey]",
+            $key,
+            " #[#{E:tree-mode-border-style},acs]x#[default] ",
+            $text
+        )
+    };
+}
+
+/// The help of a mode (3.8's help callback): the lines it shows between
+/// the common ones, the width they need and the word `%1` stands for.
+#[derive(Debug, Clone, Copy)]
+pub struct ModeHelp {
+    pub width: u32,
+    pub item: &'static str,
+    pub lines: &'static [&'static str],
+}
+
+/// The help lines of every mode tree, and each mode's own.
+pub mod help {
+    use super::ModeHelp;
+
+    /// The lines before the mode's own (`mode_tree_help_start`).
+    pub const START: &[&str] = &[
+        help_line!("      Up, k", "Move cursor up"),
+        help_line!("    Down, j", "Move cursor down"),
+        help_line!("          g", "Go to top"),
+        help_line!("          G", "Go to bottom"),
+        help_line!(" PPage, C-b", "Page up"),
+        help_line!(" NPage, C-f", "Page down"),
+        help_line!("    Left, h", "Collapse %1"),
+        help_line!("   Right, l", "Expand %1"),
+        help_line!("        M--", "Collapse all %1s"),
+        help_line!("        M-+", "Expand all %1s"),
+        help_line!("          t", "Toggle %1 tag"),
+        help_line!("          T", "Untag all %1s"),
+        help_line!("        C-t", "Tag all %1s"),
+        help_line!("        C-s", "Search forward"),
+        help_line!("          n", "Repeat search forward"),
+        help_line!("          N", "Repeat search backward"),
+        help_line!("          f", "Filter %1s"),
+        help_line!("          O", "Change sort order"),
+        help_line!("          r", "Reverse sort order"),
+        help_line!("          v", "Toggle preview"),
+    ];
+
+    /// The lines after the mode's own (`mode_tree_help_end`).
+    pub const END: &[&str] = &[
+        help_line!("  q, Escape", "Exit mode"),
+    ];
+
+    /// The narrowest the help is (`MODE_TREE_HELP_DEFAULT_WIDTH`).
+    pub const DEFAULT_WIDTH: u32 = 39;
+
+    /// choose-tree's help.
+    pub const TREE: ModeHelp = ModeHelp {
+        width: 51,
+        item: "item",
+        lines: &[
+            help_line!("      Enter", "Choose selected item"),
+            help_line!("       S-Up", "Swap current and previous window"),
+            help_line!("     S-Down", "Swap current and next window"),
+            help_line!("          x", "Kill selected item"),
+            help_line!("          X", "Kill tagged items"),
+            help_line!("          <", "Scroll previews left"),
+            help_line!("          >", "Scroll previews right"),
+            help_line!("          m", "Set the marked pane"),
+            help_line!("          M", "Clear the marked pane"),
+            help_line!("          i", "Toggle session, window and pane information"),
+            help_line!("          :", "Run a command for each tagged item"),
+            help_line!("          f", "Enter a format"),
+            help_line!("          H", "Jump to the starting pane"),
+        ],
+    };
+
+    /// choose-buffer's help.
+    pub const BUFFER: ModeHelp = ModeHelp {
+        width: 0,
+        item: "buffer",
+        lines: &[
+            help_line!("      Enter", "Paste selected %1"),
+            help_line!("          p", "Paste selected %1"),
+            help_line!("          P", "Paste tagged %1s"),
+            help_line!("          d", "Delete selected %1"),
+            help_line!("          D", "Delete tagged %1s"),
+            help_line!("          e", "Open %1 in editor"),
+            help_line!("          f", "Enter a filter"),
+        ],
+    };
+
+    /// choose-client's help.
+    pub const CLIENT: ModeHelp = ModeHelp {
+        width: 0,
+        item: "client",
+        lines: &[
+            help_line!("          i", "Toggle info view"),
+            help_line!("      Enter", "Choose selected %1"),
+            help_line!("          d", "Detach selected %1"),
+            help_line!("          D", "Detach tagged %1s"),
+            help_line!("          x", "Detach selected %1"),
+            help_line!("          X", "Detach tagged %1s"),
+            help_line!("          z", "Suspend selected %1"),
+            help_line!("          Z", "Suspend tagged %1s"),
+            help_line!("          f", "Enter a filter"),
+        ],
+    };
+
+    /// customize-mode's help.
+    pub const CUSTOMIZE: ModeHelp = ModeHelp {
+        width: 52,
+        item: "item",
+        lines: &[
+            help_line!("   Enter, s", "Set %1 value"),
+            help_line!("          S", "Set global %1 value"),
+            help_line!("          w", "Set window %1 value"),
+            help_line!("          d", "Set to default value"),
+            help_line!("          D", "Set tagged %1s to default value"),
+            help_line!("          u", "Unset an %1"),
+            help_line!("          U", "Unset tagged %1s"),
+            help_line!("          a", "Change array key"),
+            help_line!("          e", "Open %1 value in editor"),
+            help_line!("          f", "Enter a filter"),
+            help_line!("          C", "Toggle only changed items"),
+            help_line!("          v", "Toggle information"),
+        ],
+    };
+}
+
+/// Draws the help of a mode, `own` (None for the common lines only),
+/// in a box in `border` in the middle of the screen
+/// (`mode_tree_draw_help`). Nothing is drawn on a screen too small for
+/// it. Each line is expanded by `host`, with `%1` replaced by the
+/// mode's word for its items.
+pub fn draw_help<S: WriterSink>(
+    w: &mut ScreenWriter<'_, S>,
+    own: Option<&ModeHelp>,
+    border: &GridCell,
+    host: &mut impl TreeHost,
+) {
+    let (width, item, lines) = match own {
+        None => (help::DEFAULT_WIDTH, "item", &[][..]),
+        Some(own) => (own.width.max(help::DEFAULT_WIDTH), own.item, own.lines),
+    };
+    let all = || help::START.iter().chain(lines).chain(help::END);
+    let height = all().count() as u32;
+
+    let (sx, sy) = (w.screen().grid.sx, w.screen().grid.sy);
+    let (box_w, box_h) = (width + 2, height + 2);
+    if sx < box_w || sy < box_h {
+        return;
+    }
+    let (x, mut y) = ((sx - box_w) / 2, (sy - box_h) / 2);
+
+    w.cursor_move(Some(x), Some(y), false);
+    let mut no_titles = |_: &GridCell, _: u32, _: &str| Drawn::default();
+    w.draw_box(box_w, box_h, box_lines::BOX_LINES_DEFAULT, Some(border), None, &mut no_titles);
+
+    let gc = GRID_DEFAULT_CELL;
+    let x = x + 1;
+    for line in all() {
+        y += 1;
+        let expanded = host.expand(&line.replace("%1", item), &[]);
+        w.cursor_move(Some(x), Some(y), false);
+        w.clear_character(width, gc.bg as u32);
+        w.cursor_move(Some(x), Some(y), false);
+        draw_format(w, host, &gc, width, &expanded, false);
     }
 }

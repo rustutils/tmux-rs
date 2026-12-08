@@ -290,6 +290,7 @@ pub unsafe fn window_buffer_init(
                 height: None,
                 key: Some(window_buffer_get_key),
                 swap: None,
+                help: Some(&crate::mode_tree::help::BUFFER),
             },
             NonNull::from(&mut *data),
             WINDOW_BUFFER_MENU_ITEMS.as_slice(),
