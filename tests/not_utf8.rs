@@ -312,7 +312,8 @@ fn plain(line: &str) -> String {
 /// and the tree's layout), so it is not compared.
 fn mode_like_3_8(name: &str, config: &str, marker: &str) -> std::collections::BTreeSet<String> {
     let path = step_config(name, config);
-    let steps = [Run(&["source-file", &path]), Pause(500)];
+    let source = ["source-file", path.as_str()];
+    let steps = [Run(&source), Pause(500)];
     let case = Case {
         steps: &steps,
         ask: "alive",
@@ -436,12 +437,8 @@ fn menu_command_like_3_8() {
         "menu",
         "display-menu -x 0 -y 0 \"item\" a \"set -g @chosen x\\377y\"\n",
     );
-    let steps = [
-        Run(&["source-file", &path]),
-        Pause(300),
-        Keys(&["a"]),
-        Pause(300),
-    ];
+    let source = ["source-file", path.as_str()];
+    let steps = [Run(&source), Pause(300), Keys(&["a"]), Pause(300)];
     // What the command sets differs from 3.8 while the parser reads such
     // a byte differently (ENG-390). What counts here is that both
     // servers live.
