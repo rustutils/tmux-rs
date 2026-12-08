@@ -16,9 +16,10 @@ use crate::sort_get::sort_get_clients;
 use crate::*;
 
 static WINDOW_CLIENT_DEFAULT_COMMAND: &str = "detach-client -t '%%'";
-static WINDOW_CLIENT_DEFAULT_FORMAT: &str = "#{t/p:client_activity}: session #{session_name}";
+static WINDOW_CLIENT_DEFAULT_FORMAT: &str =
+    "#[fg=themelightgrey]#{t/p:client_activity}: session #[default]#{session_name}";
 static WINDOW_CLIENT_DEFAULT_KEY_FORMAT: &str =
-    "#{?#{e|<:#{line},10},#{line},#{?#{e|<:#{line},36},M-#{a:#{e|+:97,#{e|-:#{line},10}}},}}";
+    "#{?#{e|<:#{line},10},#{line},#{e|<:#{line},36},M-#{a:#{e|+:97,#{e|-:#{line},10}}}}";
 
 static WINDOW_CLIENT_MENU_ITEMS: [menu_item; 8] = [
     menu_item::new("Detach", b'd' as _, null()),
@@ -83,6 +84,12 @@ pub struct window_client_modedata {
     format: *mut u8,
     key_format: *mut u8,
     command: *mut u8,
+
+    /// Leave the mode's own pane out of the preview (-h): the
+    /// client's last pane is shown instead, or no pane.
+    hide_this_pane: bool,
+    /// The preview shows the info view (-i, the i key).
+    preview_is_info: bool,
 }
 
 /// The client mode's build callback: the attached clients with a session
@@ -133,8 +140,48 @@ pub unsafe fn window_client_build(
     }
 }
 
+/// The info view of a client (`window_client_draw_info`): its
+/// terminal, its features and the options that need them, then the line
+/// after the keys down to the bottom.
+///
+/// # Safety
+/// `c` must be a live client with a session and `ctx` a started context
+/// with the cursor at the preview.
+unsafe fn window_client_draw_info(c: *mut client, ctx: *mut screen_write_ctx, sx: u32, sy: u32) {
+    unsafe {
+        let (cx, cy) = ((*(*ctx).s).cx, (*(*ctx).s).cy);
+        let w = winlink_window((*client_get_session(c)).curw_id());
+
+        let ft = format_create_defaults(null_mut(), c, null_mut(), None, null_mut());
+        let invalid = (*c).tty.term().flags.contains(term_flags::TERM_INVALIDMS);
+        format_add!(ft, "clipboard_invalid", "{}", invalid as i32);
+
+        let mut i = 0;
+        for line in tree_preview::info::CLIENT.iter().take(sy as usize) {
+            let expanded = crate::format_env::format_engine_expand(ft, line.as_bytes(), false);
+            screen_write_cursormove(ctx, cx as i32, (cy + i) as i32, 0);
+            format_draw(ctx, &GRID_DEFAULT_CELL, sx, &expanded, null_mut(), 0);
+            i += 1;
+        }
+        if sx > 14 && i < sy {
+            let mut gc = GRID_DEFAULT_CELL;
+            style_apply(&mut gc, (*w).options, "tree-mode-border-style", null_mut());
+            screen_write_cursormove(ctx, (cx + 14) as i32, (cy + i) as i32, 0);
+            screen_write_vline(ctx, sy - i, 0, 0, &gc);
+        }
+        format_free(ft);
+    }
+}
+
+/// Draws a client's preview: its active pane (with -h not the mode's
+/// own, its last pane then), the line under it and its status line, or
+/// its info view.
+///
+/// # Safety
+/// `data` must be the client mode's data and `ctx` a started context
+/// with the cursor at the preview.
 pub unsafe fn window_client_draw(
-    _data: NonNull<window_client_modedata>,
+    data: NonNull<window_client_modedata>,
     item: &window_client_itemdata,
     ctx: *mut screen_write_ctx,
     sx: u32,
@@ -153,7 +200,16 @@ pub unsafe fn window_client_draw(
         if client_get_session(c).is_null() || (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
             return;
         }
-        let wp = window_active_pane(winlink_window((*client_get_session(c)).curw_id()));
+        let data = data.as_ptr();
+        if (*data).preview_is_info {
+            window_client_draw_info(c, ctx, sx, sy);
+            return;
+        }
+        let w = winlink_window((*client_get_session(c)).curw_id());
+        let mut wp = window_active_pane(w);
+        if (*data).hide_this_pane && (*data).wp == Some(PaneId((*wp).id)) {
+            wp = window_pane_ptr((*w).state.panes.last_active());
+        }
 
         let mut lines = status_line_size(c);
         if lines >= sy {
@@ -162,14 +218,18 @@ pub unsafe fn window_client_draw(
         let at = if status_at_line(c) == 0 { lines } else { 0 };
 
         screen_write_cursormove(ctx, cx as i32, (cy + at) as i32, 0);
-        screen_write_preview(ctx, &raw mut (*wp).term.base, sx, sy - 2 - lines);
+        if !wp.is_null() {
+            screen_write_preview(ctx, &raw mut (*wp).term.base, sx, sy - 2 - lines);
+        }
 
         if at != 0 {
             screen_write_cursormove(ctx, cx as i32, (cy + 2) as i32, 0);
         } else {
             screen_write_cursormove(ctx, cx as i32, (cy + sy - 1 - lines) as i32, 0);
         }
-        screen_write_hline(ctx, sx, 0, 0, box_lines::BOX_LINES_DEFAULT, null());
+        let mut gc = GRID_DEFAULT_CELL;
+        style_apply(&mut gc, (*w).options, "tree-mode-border-style", null_mut());
+        screen_write_hline(ctx, sx, 0, 0, box_lines::BOX_LINES_DEFAULT, &gc);
 
         if at != 0 {
             screen_write_cursormove(ctx, cx as i32, cy as i32, 0);
@@ -224,6 +284,8 @@ pub unsafe fn window_client_init(
         // xcalloc returns zeroed memory, and a Vec is not valid when zeroed.
         (*wme.as_ptr()).data = data.cast();
         (*data).wp = pane_id_from_ptr(wp);
+        (*data).hide_this_pane = !args.is_null() && args_has(args, 'h');
+        (*data).preview_is_info = !args.is_null() && args_has(args, 'i');
 
         if args.is_null() || !args_has(args, 'F') {
             (*data).format = xstrdup__(WINDOW_CLIENT_DEFAULT_FORMAT);
@@ -260,7 +322,7 @@ pub unsafe fn window_client_init(
             &raw mut s,
         );
         mode_tree_zoom((*data).data, args);
-        mode_tree_view_name(&mut *(*data).data, "preview");
+        mode_tree_view_name(&mut *(*data).data, if (*data).preview_is_info { "info" } else { "preview" });
 
         mode_tree_build((*data).data);
         mode_tree_draw(&mut *(*data).data);
@@ -353,6 +415,11 @@ pub unsafe fn window_client_key(
             }
             b'D' | b'X' | b'Z' => {
                 mode_tree_each_tagged(mtd, window_client_do_detach, c, key, 0);
+                mode_tree_build(mtd);
+            }
+            b'i' => {
+                (*data).preview_is_info = !(*data).preview_is_info;
+                mode_tree_view_name(&mut *mtd, if (*data).preview_is_info { "info" } else { "preview" });
                 mode_tree_build(mtd);
             }
             b'\r' => {

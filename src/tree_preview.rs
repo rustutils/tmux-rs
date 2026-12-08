@@ -140,6 +140,14 @@ macro_rules! info_flag {
     };
 }
 
+/// A terminal feature of a client's info line, theme green when the
+/// terminal has it, padded to 15 columns (`WINDOW_CLIENT_FEATURE`).
+macro_rules! feature {
+    ($f:literal) => {
+        concat!("#{?#{I/f:", $f, "},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:", $f, "}}#[default]")
+    };
+}
+
 /// The info view's lines, formats expanded for the item
 /// (`window_tree_*_info_lines`).
 pub mod info {
@@ -217,6 +225,55 @@ pub mod info {
                 " ",
                 info_flag!("silence", "session_silence_flag")
             ),
+    ];
+
+    /// A client (`window_client_info_lines`): its terminal and the
+    /// options that need something of the terminal, red when they are on
+    /// but the terminal lacks it.
+    pub const CLIENT: &[&str] = &[
+            concat!(info_key!("Client Name   "), "#{client_name} #[fg=themelightgrey]#[fg=themelightgrey](PID #{client_pid})#[default]"),
+            concat!(info_key!("Session       "), "#{session_name}"),
+            concat!(info_key!("Attach Time   "), "#{t:client_created} #[fg=themelightgrey](#{t/r:client_created})#[default]"),
+            concat!(info_key!("Activity Time "), "#{t:client_activity} #[fg=themelightgrey](#{t/r:client_activity})#[default]"),
+            concat!(info_key!("Terminal Type "), "#{?client_termtype,#{client_termtype},Unknown}"),
+            concat!(info_key!("TERM          "), "#{client_termname}"),
+            concat!(info_key!("Size          "), "#{client_width}x#{client_height} #[fg=themelightgrey](cell #{client_cell_width}x#{client_cell_height})#[default]"),
+            concat!(info_key!("Bytes Written "), "#{client_written} #[fg=themelightgrey](#{client_discarded} discarded)#[default]"),
+            concat!(info_key!("Features      "), feature!("256"), " ", feature!("RGB"), " ", feature!("bpaste"), " ", feature!("ccolour")),
+            concat!("              #[#{E:tree-mode-border-style},acs]x#[default] ", feature!("clipboard"), " ", feature!("cstyle"), " ", feature!("extkeys"), " ", feature!("focus")),
+            concat!("              #[#{E:tree-mode-border-style},acs]x#[default] ", feature!("hyperlinks"), " ", feature!("ignorefkeys"), " ", feature!("margins"), " ", feature!("mouse")),
+            concat!("              #[#{E:tree-mode-border-style},acs]x#[default] ", feature!("osc7"), " ", feature!("overline"), " ", feature!("progressbar"), " ", feature!("rectfill")),
+            concat!("              #[#{E:tree-mode-border-style},acs]x#[default] ", feature!("sixel"), " ", feature!("strikethrough"), " ", feature!("sync"), " ", feature!("title")),
+            concat!("              #[#{E:tree-mode-border-style},acs]x#[default] ", feature!("usstyle"), " ", feature!("utf8")),
+            "#[#{E:tree-mode-border-style},acs]qqqqqqqqqqqqqqn#{R:q,#{window_width}}#[default]",
+            concat!(info_key!("prefix        "), "#{prefix}"),
+            concat!(
+                info_key!("mouse         "),
+                "#{?mouse,#{?#{I/c:kmous},,#[fg=themered]}on,#[fg=themelightgrey]off} ",
+                "#{?#{I/c:kmous},,#[align=right]unavailable: [kmous] missing}"
+            ),
+            concat!(
+                info_key!("set-clipboard "),
+                "#{?#{!=:#{set-clipboard},off},#{?#{I/c:Ms},,#[fg=themered]}#{set-clipboard},#[fg=themelightgrey]off} ",
+                "#{?#{I/c:Ms},,#[align=right]unavailable: [Ms] #{?clipboard_invalid,invalid,missing}}"
+            ),
+            concat!(
+                info_key!("get-clipboard "),
+                "#{?#{!=:#{get-clipboard},off},#{?#{I/c:Ms},,#[fg=themered]}#{get-clipboard},#[fg=themelightgrey]off} ",
+                "#{?#{I/c:Ms},,#[align=right]unavailable: [Ms] #{?clipboard_invalid,invalid,missing}}"
+            ),
+            concat!(
+                info_key!("focus-events  "),
+                "#{?focus-events,#{?#{I/f:focus},,#[fg=themered]}on,#[fg=themelightgrey]off} ",
+                "#{?#{I/f:focus},,#[align=right]unavailable: [Enfcs] or [Dcfcs] missing}"
+            ),
+            concat!(
+                info_key!("extended-keys "),
+                "#{?#{!=:#{extended-keys},off},#{?#{I/f:extkeys},,#[fg=themered]}#{extended-keys},#[fg=themelightgrey]off} ",
+                "#{?#{I/f:extkeys},,#[align=right]unavailable: [Eneks] or [Dseks] missing}"
+            ),
+            concat!(info_key!("set-titles    "), "#{?set-titles,on,#[fg=themelightgrey]off}"),
+            concat!(info_key!("escape-time   "), "#{escape-time} ms"),
     ];
 }
 
@@ -362,6 +419,37 @@ mod tests {
         for (got, want) in want {
             assert_eq!(got, want);
         }
+    }
+
+    #[test]
+    fn the_client_info_lines_are_3_8s() {
+        // Printed from 3.8's window-client.c.
+        let want: &[&str] = &[
+            "#[fg=themelightgrey]Client Name   #[#{E:tree-mode-border-style},acs]x#[default] #{client_name} #[fg=themelightgrey]#[fg=themelightgrey](PID #{client_pid})#[default]",
+            "#[fg=themelightgrey]Session       #[#{E:tree-mode-border-style},acs]x#[default] #{session_name}",
+            "#[fg=themelightgrey]Attach Time   #[#{E:tree-mode-border-style},acs]x#[default] #{t:client_created} #[fg=themelightgrey](#{t/r:client_created})#[default]",
+            "#[fg=themelightgrey]Activity Time #[#{E:tree-mode-border-style},acs]x#[default] #{t:client_activity} #[fg=themelightgrey](#{t/r:client_activity})#[default]",
+            "#[fg=themelightgrey]Terminal Type #[#{E:tree-mode-border-style},acs]x#[default] #{?client_termtype,#{client_termtype},Unknown}",
+            "#[fg=themelightgrey]TERM          #[#{E:tree-mode-border-style},acs]x#[default] #{client_termname}",
+            "#[fg=themelightgrey]Size          #[#{E:tree-mode-border-style},acs]x#[default] #{client_width}x#{client_height} #[fg=themelightgrey](cell #{client_cell_width}x#{client_cell_height})#[default]",
+            "#[fg=themelightgrey]Bytes Written #[#{E:tree-mode-border-style},acs]x#[default] #{client_written} #[fg=themelightgrey](#{client_discarded} discarded)#[default]",
+            "#[fg=themelightgrey]Features      #[#{E:tree-mode-border-style},acs]x#[default] #{?#{I/f:256},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:256}}#[default] #{?#{I/f:RGB},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:RGB}}#[default] #{?#{I/f:bpaste},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:bpaste}}#[default] #{?#{I/f:ccolour},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:ccolour}}#[default]",
+            "              #[#{E:tree-mode-border-style},acs]x#[default] #{?#{I/f:clipboard},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:clipboard}}#[default] #{?#{I/f:cstyle},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:cstyle}}#[default] #{?#{I/f:extkeys},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:extkeys}}#[default] #{?#{I/f:focus},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:focus}}#[default]",
+            "              #[#{E:tree-mode-border-style},acs]x#[default] #{?#{I/f:hyperlinks},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:hyperlinks}}#[default] #{?#{I/f:ignorefkeys},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:ignorefkeys}}#[default] #{?#{I/f:margins},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:margins}}#[default] #{?#{I/f:mouse},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:mouse}}#[default]",
+            "              #[#{E:tree-mode-border-style},acs]x#[default] #{?#{I/f:osc7},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:osc7}}#[default] #{?#{I/f:overline},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:overline}}#[default] #{?#{I/f:progressbar},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:progressbar}}#[default] #{?#{I/f:rectfill},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:rectfill}}#[default]",
+            "              #[#{E:tree-mode-border-style},acs]x#[default] #{?#{I/f:sixel},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:sixel}}#[default] #{?#{I/f:strikethrough},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:strikethrough}}#[default] #{?#{I/f:sync},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:sync}}#[default] #{?#{I/f:title},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:title}}#[default]",
+            "              #[#{E:tree-mode-border-style},acs]x#[default] #{?#{I/f:usstyle},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:usstyle}}#[default] #{?#{I/f:utf8},#[fg=themegreen],#[fg=themelightgrey]}#{p/15:#{l:utf8}}#[default]",
+            "#[#{E:tree-mode-border-style},acs]qqqqqqqqqqqqqqn#{R:q,#{window_width}}#[default]",
+            "#[fg=themelightgrey]prefix        #[#{E:tree-mode-border-style},acs]x#[default] #{prefix}",
+            "#[fg=themelightgrey]mouse         #[#{E:tree-mode-border-style},acs]x#[default] #{?mouse,#{?#{I/c:kmous},,#[fg=themered]}on,#[fg=themelightgrey]off} #{?#{I/c:kmous},,#[align=right]unavailable: [kmous] missing}",
+            "#[fg=themelightgrey]set-clipboard #[#{E:tree-mode-border-style},acs]x#[default] #{?#{!=:#{set-clipboard},off},#{?#{I/c:Ms},,#[fg=themered]}#{set-clipboard},#[fg=themelightgrey]off} #{?#{I/c:Ms},,#[align=right]unavailable: [Ms] #{?clipboard_invalid,invalid,missing}}",
+            "#[fg=themelightgrey]get-clipboard #[#{E:tree-mode-border-style},acs]x#[default] #{?#{!=:#{get-clipboard},off},#{?#{I/c:Ms},,#[fg=themered]}#{get-clipboard},#[fg=themelightgrey]off} #{?#{I/c:Ms},,#[align=right]unavailable: [Ms] #{?clipboard_invalid,invalid,missing}}",
+            "#[fg=themelightgrey]focus-events  #[#{E:tree-mode-border-style},acs]x#[default] #{?focus-events,#{?#{I/f:focus},,#[fg=themered]}on,#[fg=themelightgrey]off} #{?#{I/f:focus},,#[align=right]unavailable: [Enfcs] or [Dcfcs] missing}",
+            "#[fg=themelightgrey]extended-keys #[#{E:tree-mode-border-style},acs]x#[default] #{?#{!=:#{extended-keys},off},#{?#{I/f:extkeys},,#[fg=themered]}#{extended-keys},#[fg=themelightgrey]off} #{?#{I/f:extkeys},,#[align=right]unavailable: [Eneks] or [Dseks] missing}",
+            "#[fg=themelightgrey]set-titles    #[#{E:tree-mode-border-style},acs]x#[default] #{?set-titles,on,#[fg=themelightgrey]off}",
+            "#[fg=themelightgrey]escape-time   #[#{E:tree-mode-border-style},acs]x#[default] #{escape-time} ms",
+        ];
+        assert_eq!(info::CLIENT, want);
     }
 
     #[test]

@@ -1,5 +1,5 @@
-//! The net for the drawn choose modes (choose-tree, choose-buffer and
-//! customize-mode) against tmux 3.8, for the choose modes series (the
+//! The net for the drawn choose modes (choose-tree, choose-client,
+//! choose-buffer and customize-mode) against tmux 3.8, for the choose modes series (the
 //! Linear document "Choose modes design").
 //!
 //! Every case runs through the overlays net: a server of 3.8 and one of
@@ -22,9 +22,9 @@
 //!
 //! A case in KNOWN differs from 3.8 for the reason of its issue, and
 //! must differ (unless `TMUX_SERVER_BIN` makes both sides 3.8): remove
-//! it from the list in the commit that makes it match. choose-client is
-//! not here, its lines show terminal names that differ between runs (run
-//! D of the series).
+//! it from the list in the commit that makes it match. The choose-client
+//! cases are masked, as they show terminal names, times and byte counts
+//! that differ between runs.
 
 use crate::harness;
 use crate::overlays::{Case, Keys, PLAIN, Pause, Resize, Run, outcome};
@@ -94,9 +94,15 @@ const TREE: &[&[&str]] = &[
     &["set-buffer", "-b", "third", "three"],
 ];
 
-/// The setup of every case: the look, then the tree.
-fn setup() -> &'static [&'static [&'static str]] {
-    LOOK.iter().chain(TREE).copied().collect::<Vec<_>>().leak()
+/// The setup of a case: the look, the tree, then the case's own
+/// commands.
+fn setup(own: &'static [&'static [&'static str]]) -> &'static [&'static [&'static str]] {
+    LOOK.iter()
+        .chain(TREE)
+        .chain(own)
+        .copied()
+        .collect::<Vec<_>>()
+        .leak()
 }
 
 /// The modes' line formats without times, which may change between the
@@ -117,6 +123,9 @@ struct ModeCase {
     /// Runs of digits on the screen are compared as N, for views that
     /// show times, process IDs and terminal names.
     mask_numbers: bool,
+    /// Commands run before the client attaches, for options read only
+    /// then (terminal-overrides).
+    before_attach: &'static [&'static [&'static str]],
 }
 
 const fn case(
@@ -133,6 +142,7 @@ const fn case(
         answer: mode,
         rows: 24,
         mask_numbers: false,
+        before_attach: &[],
     }
 }
 
@@ -185,6 +195,7 @@ const fn chosen(
         answer: target,
         rows: 24,
         mask_numbers: false,
+        before_attach: &[],
     }
 }
 
@@ -237,6 +248,7 @@ const MANY_WINDOWS: &[&str] = &[
 const TREE_MODE: &str = "tree-mode";
 const BUFFER_MODE: &str = "buffer-mode";
 const OPTIONS_MODE: &str = "options-mode";
+const CLIENT_MODE: &str = "client-mode";
 
 /// Every case. The terminal is 80 by 24: in a pane of 12 rows or fewer
 /// 3.8's customize mode draws nothing (ENG-459).
@@ -834,6 +846,100 @@ const CASES: &[ModeCase] = &[
         &[],
         TREE_MODE,
     ),
+    // Client mode lists the client attached in the outer pane. Its
+    // terminal name, times and byte counts differ between runs.
+    masked(
+        "client_in_default_style",
+        &["choose-client", "-t", "0:0.0"],
+        &[],
+        CLIENT_MODE,
+    ),
+    masked(
+        "client_info",
+        &["choose-client", "-i", "-t", "0:0.0"],
+        &[],
+        CLIENT_MODE,
+    ),
+    // 52 rows show every line of a client's info.
+    ModeCase {
+        rows: 52,
+        ..masked(
+            "client_info_in_full",
+            &["choose-client", "-i", "-t", "0:0.0"],
+            &[],
+            CLIENT_MODE,
+        )
+    },
+    // An Ms that writes nothing is taken out (ENG-178): both clipboard
+    // lines say it is invalid.
+    ModeCase {
+        rows: 52,
+        before_attach: &[&["set", "-as", "terminal-overrides", ",*:Ms"]],
+        ..masked(
+            "client_info_with_an_invalid_ms",
+            &["choose-client", "-i", "-t", "0:0.0"],
+            &[],
+            CLIENT_MODE,
+        )
+    },
+    // Without Ms they say it is missing.
+    ModeCase {
+        rows: 52,
+        before_attach: &[&["set", "-as", "terminal-overrides", ",*:Ms@"]],
+        ..masked(
+            "client_info_without_ms",
+            &["choose-client", "-i", "-t", "0:0.0"],
+            &[],
+            CLIENT_MODE,
+        )
+    },
+    masked(
+        "client_info_toggled",
+        &["choose-client", "-t", "0:0.0"],
+        &["i"],
+        CLIENT_MODE,
+    ),
+    masked(
+        "client_info_toggled_back",
+        &["choose-client", "-i", "-t", "0:0.0"],
+        &["i"],
+        CLIENT_MODE,
+    ),
+    // The client shows the mode's pane, which -h leaves out: its last
+    // pane instead, or nothing.
+    masked(
+        "client_without_its_own_pane",
+        &["choose-client", "-h", "-t", "0:0.0"],
+        &[],
+        CLIENT_MODE,
+    ),
+    masked(
+        "client_without_its_own_pane_shows_the_last",
+        &[
+            "split-window",
+            "-h",
+            "-d",
+            "-t",
+            "0:0",
+            "printf 'second pane'; exec sleep 1000",
+            ";",
+            "select-pane",
+            "-t",
+            "0:0.1",
+            ";",
+            "select-pane",
+            "-t",
+            "0:0.0",
+            ";",
+            "choose-client",
+            "-h",
+            "-t",
+            "0:0.0",
+        ],
+        // Drawn again once the new pane has printed.
+        &["j"],
+        CLIENT_MODE,
+    ),
     chosen(
         "tree_after_the_killed_window",
         &["choose-tree", "-w", "-t", "0:0.0", CHOSEN],
@@ -871,7 +977,7 @@ fn net_case(c: &ModeCase) -> Case<'static> {
         Pause(200),
     ];
     Case {
-        setup: setup(),
+        setup: setup(c.before_attach),
         steps: steps.leak(),
         ask: c.ask,
         ..PLAIN
@@ -1044,6 +1150,15 @@ like_3_8! {
     tree_killed_without_asking_like_3_8 => "tree_killed_without_asking",
     tree_tagged_killed_without_asking_like_3_8 => "tree_tagged_killed_without_asking",
     tree_without_its_own_pane_like_3_8 => "tree_without_its_own_pane",
+    client_in_default_style_like_3_8 => "client_in_default_style",
+    client_info_like_3_8 => "client_info",
+    client_info_in_full_like_3_8 => "client_info_in_full",
+    client_info_with_an_invalid_ms_like_3_8 => "client_info_with_an_invalid_ms",
+    client_info_without_ms_like_3_8 => "client_info_without_ms",
+    client_info_toggled_like_3_8 => "client_info_toggled",
+    client_info_toggled_back_like_3_8 => "client_info_toggled_back",
+    client_without_its_own_pane_like_3_8 => "client_without_its_own_pane",
+    client_without_its_own_pane_shows_the_last_like_3_8 => "client_without_its_own_pane_shows_the_last",
     tree_without_its_own_pane_in_a_window_preview_like_3_8 => "tree_without_its_own_pane_in_a_window_preview",
     tree_without_its_own_pane_in_a_session_preview_like_3_8 => "tree_without_its_own_pane_in_a_session_preview",
     tree_last_window_killed_like_3_8 => "tree_last_window_killed",
@@ -1058,7 +1173,7 @@ fn customize_mode_draws_in_a_small_pane() {
         return;
     }
     let case = Case {
-        setup: setup(),
+        setup: setup(&[]),
         steps: &[
             Resize(40, 12),
             Run(&["customize-mode", "-t", "0:0.0"]),
