@@ -1,6 +1,6 @@
 //! Tests of the safe tree on string items, without a server.
 
-use super::tree::{ModeTree, SearchDir, TreeItemId, TreeKey, swap_partner};
+use super::tree::{ModeTree, Preview, SearchDir, TreeItemId, TreeKey, swap_partner};
 use crate::sort::SortCriteria;
 use crate::{KEYC_CTRL, KEYC_META, KEYC_NONE, key_code, keyc};
 
@@ -62,7 +62,7 @@ fn build_at(tree: &mut ModeTree<&'static str>, specs: &[Spec], height: u32) {
 }
 
 fn new_tree() -> ModeTree<&'static str> {
-    ModeTree::new(false, None, SortCriteria::default())
+    ModeTree::new(Preview::Off, None, SortCriteria::default())
 }
 
 fn built(specs: &[Spec]) -> ModeTree<&'static str> {
@@ -490,8 +490,13 @@ fn keys_that_need_the_mode_come_back() {
     assert_eq!(tree.key(ch('f'), false), TreeKey::FilterPrompt);
     assert_eq!(tree.key(ch('J'), false), TreeKey::Swap(1));
     assert_eq!(tree.key(ch('K'), false), TreeKey::Swap(-1));
+    // v goes from no preview to a big one, then normal, then none.
     assert_eq!(tree.key(ch('v'), false), TreeKey::Preview);
-    assert!(tree.preview);
+    assert_eq!(tree.preview, Preview::Big);
+    assert_eq!(tree.key(ch('v'), false), TreeKey::Preview);
+    assert_eq!(tree.preview, Preview::Normal);
+    assert_eq!(tree.key(ch('v'), false), TreeKey::Preview);
+    assert_eq!(tree.preview, Preview::Off);
     assert_eq!(tree.key(ch('O'), false), TreeKey::Rebuild);
     assert_eq!(tree.key(ch('r'), false), TreeKey::Rebuild);
     assert!(tree.sort_crit.reversed);
@@ -502,18 +507,47 @@ fn keys_that_need_the_mode_come_back() {
 fn the_height_leaves_room_for_the_preview() {
     let specs: Vec<Spec> = (0..50).map(|i| spec(&format!("i{i}"), i, vec![])).collect();
     let mut tree = built(&specs);
+    tree.preview = Preview::Normal;
     tree.set_height(30, None);
     assert_eq!(tree.height, 20);
     tree.set_height(30, Some(12));
     assert_eq!(tree.height, 18);
-    // Under 10 lines left, the tree takes the screen.
+    // Under 10 lines left, the tree takes the screen, also with the
+    // mode's rows (ENG-459).
     tree.set_height(12, None);
     assert_eq!(tree.height, 12);
     tree.set_height(12, Some(12));
     assert_eq!(tree.height, 12);
+    tree.set_height(12, Some(4));
+    assert_eq!(tree.height, 12);
     let mut few = built(&specs[..5]);
+    few.preview = Preview::Normal;
     few.set_height(30, None);
     assert_eq!(few.height, 15);
+
+    // A big preview leaves the tree a quarter, as many rows as it has
+    // lines when they are fewer, and at least 2.
+    tree.preview = Preview::Big;
+    tree.set_height(30, None);
+    assert_eq!(tree.height, 7);
+    few.preview = Preview::Big;
+    few.set_height(30, None);
+    assert_eq!(few.height, 5);
+    let mut one = built(&specs[..1]);
+    one.preview = Preview::Big;
+    one.set_height(30, None);
+    assert_eq!(one.height, 2);
+    // A preview of under 2 rows is not drawn.
+    one.set_height(3, None);
+    assert_eq!(one.height, 3);
+}
+
+#[test]
+fn the_preview_flag_counts_give_the_sizes() {
+    assert_eq!(Preview::from_flag_count(0), Preview::Normal);
+    assert_eq!(Preview::from_flag_count(1), Preview::Off);
+    assert_eq!(Preview::from_flag_count(2), Preview::Big);
+    assert_eq!(Preview::from_flag_count(3), Preview::Big);
 }
 
 /// Two sessions (depth 0), the first with three windows (depth 1),
@@ -799,7 +833,7 @@ mod drawing {
     fn tree() -> ModeTree<&'static str> {
         let specs = sessions();
         let mut tree = built(&specs);
-        tree.preview = false;
+        tree.preview = Preview::Off;
         tree.width = 40;
         tree
     }
@@ -880,7 +914,7 @@ mod drawing {
     #[test]
     fn the_preview_box_has_a_title_and_leaves_room_for_the_mode() {
         let mut tree = tree();
-        tree.preview = true;
+        tree.preview = Preview::Normal;
         tree.height = 12;
         tree.width = 70;
         tree.sort_crit.order_seq = &[crate::sort::SortOrder::Index, crate::sort::SortOrder::Name];
@@ -908,7 +942,7 @@ mod drawing {
     #[test]
     fn a_title_that_does_not_fit_is_left_out() {
         let mut tree = tree();
-        tree.preview = true;
+        tree.preview = Preview::Normal;
         tree.height = 12;
         let id = tree.lines[0].item;
         tree.item_mut(id).name = "x".repeat(30);

@@ -23,7 +23,7 @@ mod tree;
 #[cfg(test)]
 mod tests;
 
-pub use self::tree::{ModeTree, TreeItemId, TreeKey, contains as search_contains};
+pub use self::tree::{ModeTree, Preview, TreeItemId, TreeKey, contains as search_contains};
 use self::draw::{TreeHost, TreeLook};
 use crate::format_draw_::format_layout;
 use crate::format_env::format_engine_expand;
@@ -305,7 +305,11 @@ pub unsafe fn mode_tree_start<D, I: Clone>(
             cbs,
             dead: 0,
             zoomed: 0,
-            tree: ModeTree::new(!args_has(args, 'N'), filter, sort_crit),
+            tree: ModeTree::new(
+                Preview::from_flag_count((*args).tree.get(&b'N').map_or(0, |e| e.count)),
+                filter,
+                sort_crit,
+            ),
             screen: screen::new(
                 screen_size_x(&raw mut (*wp).term.base),
                 screen_size_y(&raw mut (*wp).term.base),
@@ -404,7 +408,7 @@ pub unsafe fn mode_tree_build<D, I: Clone>(mtd: *mut mode_tree_data<D, I>) {
         }
 
         (*mtd).tree.width = screen_size_x(s);
-        if (*mtd).tree.preview {
+        if (*mtd).tree.preview != Preview::Off {
             mode_tree_set_height(mtd);
         } else {
             (*mtd).tree.height = screen_size_y(s);
@@ -1071,7 +1075,7 @@ pub unsafe fn mode_tree_key<D, I: Clone>(mtd: *mut mode_tree_data<D, I>,
                 if *key == crate::key_codes::KEYC_MOUSEDOWN3_PANE {
                     mode_tree_display_menu(mtd, c, x, y, 1);
                 }
-                if !preview {
+                if preview == Preview::Off {
                     *key = KEYC_NONE;
                 }
                 return 0;
@@ -1144,7 +1148,7 @@ pub unsafe fn mode_tree_key<D, I: Clone>(mtd: *mut mode_tree_data<D, I>,
             }
             TreeKey::Preview => {
                 mode_tree_build(mtd);
-                if (*mtd).tree.preview {
+                if (*mtd).tree.preview != Preview::Off {
                     (*mtd).tree.check_selected();
                 }
             }

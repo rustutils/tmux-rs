@@ -38,7 +38,7 @@ use tmux_format::draw::Drawn;
 use tmux_format::format_width;
 use tmux_types::colour_theme;
 
-use super::tree::ModeTree;
+use super::tree::{ModeTree, Preview};
 use super::TreeItemId;
 use crate::screen_writer::{ScreenWriter, WriterSink};
 use crate::{GRID_DEFAULT_CELL, GridCell, KEYC_NONE, box_lines};
@@ -261,7 +261,7 @@ impl<T> ModeTree<T> {
             }
         }
 
-        if !self.preview {
+        if self.preview == Preview::Off {
             return None;
         }
         let sy = w.screen().grid.sy;

@@ -115,6 +115,38 @@ pub enum TreeKey {
     Preview,
 }
 
+/// How much room the preview takes (3.8's `MODE_TREE_PREVIEW_*`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Preview {
+    Off,
+    /// Two thirds of the screen are the tree, or half when it has few
+    /// lines.
+    Normal,
+    /// A quarter of the screen is the tree, or as much as its lines.
+    Big,
+}
+
+impl Preview {
+    /// The preview of a mode started with -N `n` times (`mode_tree_start`):
+    /// once turns it off, twice makes it big.
+    pub fn from_flag_count(n: u32) -> Self {
+        match n {
+            0 => Self::Normal,
+            1 => Self::Off,
+            _ => Self::Big,
+        }
+    }
+
+    /// The size after v: off, big, normal, off (3.8's order).
+    pub fn next(self) -> Self {
+        match self {
+            Self::Off => Self::Big,
+            Self::Normal => Self::Off,
+            Self::Big => Self::Normal,
+        }
+    }
+}
+
 /// The tree, its lines and the place in them.
 pub struct ModeTree<T> {
     items: Vec<Item<T>>,
@@ -132,7 +164,8 @@ pub struct ModeTree<T> {
     pub offset: u32,
     pub current: u32,
 
-    pub preview: bool,
+    /// How big the preview is.
+    pub preview: Preview,
     pub search: Option<CString>,
     /// The search is all lower case, so it ignores case (3.8).
     pub search_icase: bool,
@@ -146,7 +179,7 @@ pub struct ModeTree<T> {
 }
 
 impl<T> ModeTree<T> {
-    pub fn new(preview: bool, filter: Option<CString>, sort_crit: SortCriteria) -> Self {
+    pub fn new(preview: Preview, filter: Option<CString>, sort_crit: SortCriteria) -> Self {
         Self {
             items: Vec::new(),
             roots: Vec::new(),
@@ -403,26 +436,42 @@ impl<T> ModeTree<T> {
         }
     }
 
-    /// The lines the tree has on a screen of `sy` rows
-    /// (`mode_tree_set_height`): what the mode's `asked` rows of preview
-    /// leave, or two thirds (half when the lines are fewer), and the
-    /// whole screen when that is under 10 or leaves under 2.
+    /// The lines the tree has on a screen of `sy` rows with a preview
+    /// (`mode_tree_set_height`). With the rows of preview the mode
+    /// `asked` for, what they leave. Otherwise, for a normal preview two
+    /// thirds (half when the lines are fewer), for a big one a quarter (as
+    /// many as the lines when they are fewer, at least 2). The tree takes
+    /// the screen when a preview would leave it under 2 rows.
+    ///
+    /// Under 10 rows with a normal preview or the mode's rows the tree
+    /// takes the screen. 3.8 does that for a normal preview only, and a
+    /// mode's rows that leave nothing keep the height as it was, which
+    /// is 0 at the start: customize mode drew nothing in 12 rows
+    /// (ENG-459). This keeps 3.5a's rule for both.
     pub fn set_height(&mut self, sy: u32, asked: Option<u32>) {
-        match asked {
-            Some(height) => {
+        let lines = self.lines.len() as u32;
+        match (asked, self.preview) {
+            (Some(height), _) => {
                 if height < sy {
                     self.height = sy - height;
                 }
-            }
-            None => {
-                self.height = (sy / 3) * 2;
-                if self.height > self.lines.len() as u32 {
-                    self.height = sy / 2;
+                if self.height < 10 {
+                    self.height = sy;
                 }
             }
-        }
-        if self.height < 10 {
-            self.height = sy;
+            (None, Preview::Normal) => {
+                self.height = (sy / 3) * 2;
+                if self.height > lines {
+                    self.height = sy / 2;
+                }
+                if self.height < 10 {
+                    self.height = sy;
+                }
+            }
+            (None, Preview::Big) => {
+                self.height = (sy / 4).min(lines).max(2);
+            }
+            (None, Preview::Off) => self.height = sy,
         }
         if sy.wrapping_sub(self.height) < 2 {
             self.height = sy;
@@ -773,7 +822,7 @@ impl<T> ModeTree<T> {
                 return TreeKey::ClearFilter;
             }
             V => {
-                self.preview = !self.preview;
+                self.preview = self.preview.next();
                 return TreeKey::Preview;
             }
             _ => (),
