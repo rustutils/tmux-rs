@@ -2423,20 +2423,6 @@ pub(crate) unsafe fn cstr_to_str<'a>(ptr: *const u8) -> &'a str {
     unsafe { cstr_to_str_(ptr).expect("cstr_to_str: null or non-UTF-8 pointer") }
 }
 
-/// The bytes of a NUL-terminated string, without the NUL, or `None` for a
-/// null pointer.
-///
-/// # Safety
-/// `ptr` must be null or point to a NUL-terminated string that lives and
-/// does not change for `'a`.
-pub(crate) unsafe fn cstr_to_bytes<'a>(ptr: *const u8) -> Option<&'a [u8]> {
-    if ptr.is_null() {
-        return None;
-    }
-    // SAFETY: the caller guarantees a valid NUL-terminated string.
-    Some(unsafe { std::ffi::CStr::from_ptr(ptr.cast()) }.to_bytes())
-}
-
 /// A target argument (`-t` or `-s`) as a string for `cmd_find`. Bytes that
 /// are not UTF-8 are replaced, so the target names nothing and the lookup
 /// fails as it does in C. Treating it as missing would pick the current

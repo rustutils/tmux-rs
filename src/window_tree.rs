@@ -109,12 +109,15 @@ struct window_tree_itemdata {
     pane: i32,
 }
 
+/// The tree mode's tree.
+type WindowTree = mode_tree_data<window_tree_modedata, NonNull<window_tree_itemdata>>;
+
 struct window_tree_modedata {
     wp: Option<PaneId>,
     dead: i32,
     references: i32,
 
-    data: *mut mode_tree_data,
+    data: *mut WindowTree,
     format: *mut u8,
     key_format: *mut u8,
     command: *mut u8,
@@ -216,7 +219,7 @@ unsafe fn window_tree_build_pane(
     s: *mut session,
     wl: Winlink,
     wp: *mut window_pane,
-    modedata: NonNull<c_void>,
+    modedata: NonNull<window_tree_modedata>,
     parent: TreeItemId,
 ) {
     unsafe {
@@ -238,7 +241,7 @@ unsafe fn window_tree_build_pane(
         mode_tree_add(
             (*data.as_ptr()).data,
             Some(parent),
-            item.cast(),
+            NonNull::new(item).unwrap(),
             wp as u64,
             cstr_to_str(name),
             text,
@@ -279,7 +282,7 @@ unsafe fn window_tree_filter_pane(
 unsafe fn window_tree_build_window(
     s: *mut session,
     wl: Winlink,
-    modedata: NonNull<c_void>,
+    modedata: NonNull<window_tree_modedata>,
     sort_crit: &SortCriteria,
     parent: TreeItemId,
     filter: *const u8,
@@ -317,7 +320,7 @@ unsafe fn window_tree_build_window(
             mti = mode_tree_add(
                 (*data.as_ptr()).data,
                 Some(parent),
-                item.cast(),
+                NonNull::new(item).unwrap(),
                 window_tree_winlink_tag(wl.id),
                 cstr_to_str(name),
                 text,
@@ -366,7 +369,7 @@ unsafe fn window_tree_build_window(
 /// `s` must be a live session and `modedata` the tree mode's data.
 unsafe fn window_tree_build_session(
     s: *mut session,
-    modedata: NonNull<c_void>,
+    modedata: NonNull<window_tree_modedata>,
     sort_crit: &SortCriteria,
     filter: *const u8,
 ) {
@@ -393,7 +396,7 @@ unsafe fn window_tree_build_session(
         let mti = mode_tree_add(
             (*data).data,
             None,
-            item.cast(),
+            NonNull::new(item).unwrap(),
             s as u64,
             &(*s).name,
             text,
@@ -425,7 +428,7 @@ unsafe fn window_tree_build_session(
 /// # Safety
 /// `modedata` must be the tree mode's data and `tag` valid to write.
 unsafe fn window_tree_build(
-    modedata: NonNull<c_void>,
+    modedata: NonNull<window_tree_modedata>,
     sort_crit: &SortCriteria,
     tag: *mut u64,
     filter: *const u8,
@@ -828,30 +831,29 @@ unsafe fn window_tree_draw_window(
 }
 
 unsafe fn window_tree_draw(
-    modedata: *mut c_void,
-    itemdata: Option<NonNull<c_void>>,
+    modedata: NonNull<window_tree_modedata>,
+    &item: &NonNull<window_tree_itemdata>,
     ctx: *mut screen_write_ctx,
     sx: u32,
     sy: u32,
 ) {
     unsafe {
-        let item: Option<NonNull<window_tree_itemdata>> = itemdata.map(NonNull::cast);
         let mut sp: Option<NonNull<session>> = None;
         let mut wlp: Option<Winlink> = None;
         let mut wp: Option<NonNull<window_pane>> = None;
 
-        window_tree_pull_item(item.unwrap(), &raw mut sp, &raw mut wlp, &raw mut wp);
+        window_tree_pull_item(item, &raw mut sp, &raw mut wlp, &raw mut wp);
         let Some(wp) = wp else {
             return;
         };
 
-        match (*item.unwrap().as_ptr()).type_ {
+        match (*item.as_ptr()).type_ {
             window_tree_type::WINDOW_TREE_NONE => (),
             window_tree_type::WINDOW_TREE_SESSION => {
-                window_tree_draw_session(modedata.cast(), transmute_ptr(sp), ctx, sx, sy);
+                window_tree_draw_session(modedata.as_ptr(), transmute_ptr(sp), ctx, sx, sy);
             }
             window_tree_type::WINDOW_TREE_WINDOW => window_tree_draw_window(
-                modedata.cast(),
+                modedata.as_ptr(),
                 transmute_ptr(sp),
                 winlink_window(wlp.unwrap()),
                 ctx,
@@ -866,12 +868,12 @@ unsafe fn window_tree_draw(
 }
 
 unsafe fn window_tree_search(
-    _modedata: *mut c_void,
-    itemdata: NonNull<c_void>,
-    ss: *const u8,
+    _data: NonNull<window_tree_modedata>,
+    &item: &NonNull<window_tree_itemdata>,
+    ss: &CStr,
 ) -> bool {
     unsafe {
-        let item: NonNull<window_tree_itemdata> = itemdata.cast();
+        let search = ss.to_string_lossy();
         let mut s: Option<NonNull<session>> = None;
         let mut wl: Option<Winlink> = None;
         let mut wp: Option<NonNull<window_pane>> = None;
@@ -881,13 +883,13 @@ unsafe fn window_tree_search(
             window_tree_type::WINDOW_TREE_NONE => return false,
             window_tree_type::WINDOW_TREE_SESSION => {
                 if let Some(s) = s {
-                    return (*s.as_ptr()).name.find(cstr_to_str(ss)).is_some();
+                    return (*s.as_ptr()).name.contains(&*search);
                 }
             }
             window_tree_type::WINDOW_TREE_WINDOW => {
                 if let (Some(_s), Some(wl)) = (s, wl) {
                     return (*winlink_window(wl)).name.as_deref()
-                        .is_some_and(|n| n.contains(cstr_to_str(ss)));
+                        .is_some_and(|n| n.contains(&*search));
                 }
             }
             window_tree_type::WINDOW_TREE_PANE => {
@@ -897,7 +899,7 @@ unsafe fn window_tree_search(
                     if cmd.is_null() || *cmd == b'\0' {
                         return false;
                     } else {
-                        let retval = !libc::strstr(cmd, ss).is_null();
+                        let retval = !libc::strstr(cmd, ss.as_ptr().cast()).is_null();
                         free_(cmd);
                         return retval;
                     }
@@ -909,12 +911,11 @@ unsafe fn window_tree_search(
     }
 }
 
-unsafe fn window_tree_menu(modedata: NonNull<c_void>, c: *mut client, key: key_code) {
+unsafe fn window_tree_menu(data: NonNull<window_tree_modedata>, c: *mut client, key: key_code) {
     unsafe {
-        let data: NonNull<window_tree_modedata> = modedata.cast();
         let wp: NonNull<window_pane> = NonNull::new_unchecked(pane_ptr_from_id((*data.as_ptr()).wp));
         if let Some(wme) = (*wp.as_ptr()).modes.first().copied().and_then(NonNull::new)
-            && (*wme.as_ptr()).data == modedata.as_ptr()
+            && (*wme.as_ptr()).data == data.as_ptr().cast()
         {
             window_tree_key(wme, c, null_mut(), None, key, null_mut());
         }
@@ -931,14 +932,13 @@ unsafe fn window_tree_menu(modedata: NonNull<c_void>, c: *mut client, key: key_c
 /// # Safety
 /// Both must be the tree mode's item data.
 unsafe fn window_tree_swap(
-    cur_itemdata: NonNull<c_void>,
-    other_itemdata: NonNull<c_void>,
+    _data: NonNull<window_tree_modedata>,
+    &cur: &NonNull<window_tree_itemdata>,
+    &other: &NonNull<window_tree_itemdata>,
     sort_crit: &SortCriteria,
 ) -> bool {
     unsafe {
-        let cur: NonNull<window_tree_itemdata> = cur_itemdata.cast();
-        let other: NonNull<window_tree_itemdata> = other_itemdata.cast();
-        if (*cur.as_ptr()).type_ != (*other.as_ptr()).type_
+                if (*cur.as_ptr()).type_ != (*other.as_ptr()).type_
             || (*cur.as_ptr()).type_ != window_tree_type::WINDOW_TREE_WINDOW
         {
             return false;
@@ -990,13 +990,11 @@ unsafe fn window_tree_swap(
 }
 
 unsafe fn window_tree_get_key(
-    modedata: NonNull<c_void>,
-    itemdata: NonNull<c_void>,
+    data: NonNull<window_tree_modedata>,
+    &item: &NonNull<window_tree_itemdata>,
     line: u32,
 ) -> key_code {
     unsafe {
-        let data: NonNull<window_tree_modedata> = modedata.cast();
-        let item: NonNull<window_tree_itemdata> = itemdata.cast();
         // struct format_tree *ft;
 
         let mut s = None;
@@ -1067,14 +1065,16 @@ unsafe fn window_tree_init(
         (*data).data = mode_tree_start(
             wp,
             args,
-            Some(window_tree_build),
-            Some(window_tree_draw),
-            Some(window_tree_search),
-            Some(window_tree_menu),
-            None,
-            Some(window_tree_get_key),
-            Some(window_tree_swap),
-            data.cast(),
+            ModeTreeCallbacks {
+                build: window_tree_build,
+                draw: window_tree_draw,
+                search: Some(window_tree_search),
+                menu: Some(window_tree_menu),
+                height: None,
+                key: Some(window_tree_get_key),
+                swap: Some(window_tree_swap),
+            },
+            NonNull::new(data).unwrap(),
             WINDOW_TREE_MENU_ITEMS.as_slice(),
             &WINDOW_TREE_ORDER_SEQ,
             &raw mut s,
@@ -1190,17 +1190,15 @@ unsafe fn window_tree_get_target(
 }
 
 unsafe fn window_tree_command_each(
-    modedata: NonNull<c_void>,
-    itemdata: NonNull<c_void>,
+    data: NonNull<window_tree_modedata>,
+    &item: &NonNull<window_tree_itemdata>,
     c: *mut client,
     _key: key_code,
 ) {
     unsafe {
-        let item: NonNull<window_tree_itemdata> = itemdata.cast();
         let mut fs: cmd_find_state = zeroed();
 
         if let Some(name) = window_tree_get_target(item, &raw mut fs) {
-            let data: NonNull<window_tree_modedata> = modedata.cast();
             mode_tree_run_command(c, &raw mut fs, (*data.as_ptr()).entered, Some(&name));
         }
     }
@@ -1231,7 +1229,7 @@ unsafe fn window_tree_kill_current_done(item: *mut cmdq_item, modedata: *mut c_v
         let data: *mut window_tree_modedata = modedata.cast();
         if (*data).dead == 0 {
             let current = mode_tree_get_current((*data).data);
-            window_tree_kill_each(NonNull::new_unchecked(data).cast(), current, cmdq_get_client(item), KEYC_NONE);
+            window_tree_kill_each(NonNull::new_unchecked(data), &current, cmdq_get_client(item), KEYC_NONE);
             server_renumber_all();
         }
         window_tree_command_done(item, modedata)
@@ -1244,7 +1242,7 @@ unsafe fn window_tree_kill_tagged_done(item: *mut cmdq_item, modedata: *mut c_vo
     unsafe {
         let data: *mut window_tree_modedata = modedata.cast();
         if (*data).dead == 0 {
-            mode_tree_each_tagged((*data).data, Some(window_tree_kill_each), cmdq_get_client(item), KEYC_NONE, 1);
+            mode_tree_each_tagged((*data).data, window_tree_kill_each, cmdq_get_client(item), KEYC_NONE, 1);
             server_renumber_all();
         }
         window_tree_command_done(item, modedata)
@@ -1265,7 +1263,7 @@ unsafe fn window_tree_command_callback(
         (*data.as_ptr()).entered = s;
         mode_tree_each_tagged(
             (*data.as_ptr()).data,
-            Some(window_tree_command_each),
+            window_tree_command_each,
             c,
             KEYC_NONE,
             1,
@@ -1290,13 +1288,12 @@ unsafe fn window_tree_command_free(modedata: NonNull<window_tree_modedata>) {
 }
 
 unsafe fn window_tree_kill_each(
-    _: NonNull<c_void>,
-    itemdata: NonNull<c_void>,
+    _: NonNull<window_tree_modedata>,
+    &item: &NonNull<window_tree_itemdata>,
     _: *mut client,
     _: key_code,
 ) {
     unsafe {
-        let item: NonNull<window_tree_itemdata> = itemdata.cast();
 
         let mut s = None;
         let mut wl = None;
@@ -1469,13 +1466,12 @@ unsafe fn window_tree_key(
         let mut nwl = None;
         let mut nwp = None;
 
-        let mut item: NonNull<window_tree_itemdata> = mode_tree_get_current((*data).data).cast();
+        let mut item = mode_tree_get_current((*data).data);
 
         let mut finished = mode_tree_key((*data).data, c, &raw mut key, m, &raw mut x, &raw mut y);
 
         'again: loop {
-            let new_item: NonNull<window_tree_itemdata> =
-                mode_tree_get_current((*data).data).cast();
+            let new_item = mode_tree_get_current((*data).data);
             if item != new_item {
                 item = new_item;
                 (*data).offset = 0;

@@ -85,12 +85,15 @@ pub struct window_customize_itemdata {
     array_key: *mut u8,
 }
 
+/// The customize mode's tree. A category's item is null.
+type CustomizeTree = mode_tree_data<window_customize_modedata, *mut window_customize_itemdata>;
+
 pub struct window_customize_modedata {
     wp: Option<PaneId>,
     dead: i32,
     references: i32,
 
-    data: *mut mode_tree_data,
+    data: *mut CustomizeTree,
     format: *mut u8,
     hide_global: bool,
 
@@ -264,7 +267,7 @@ unsafe fn window_customize_build_array(
             mode_tree_add(
                 (*data).data,
                 Some(top),
-                item.cast(),
+                item,
                 tag,
                 &name,
                 text,
@@ -350,7 +353,7 @@ unsafe fn window_customize_build_option(
         let top = mode_tree_add(
             (*data).data,
             Some(top),
-            item.cast(),
+            item,
             tag,
             name,
             text,
@@ -520,7 +523,7 @@ unsafe fn window_customize_build_keys(
             let child = mode_tree_add(
                 (*data).data,
                 Some(top),
-                item.cast(),
+                item,
                 // C tags the item with the binding's address. The serial
                 // stands for it: kept by changes in place, new for a new
                 // binding.
@@ -538,7 +541,7 @@ unsafe fn window_customize_build_keys(
             let mut mti = mode_tree_add(
                 (*data).data,
                 Some(child),
-                item.cast(),
+                item,
                 tag | (bd.key << 3) | 1,
                 "Command",
                 text,
@@ -556,7 +559,7 @@ unsafe fn window_customize_build_keys(
             mti = mode_tree_add(
                 (*data).data,
                 Some(child),
-                item.cast(),
+                item,
                 tag | (bd.key << 3) | (1 << 1) | 1,
                 "Note",
                 text,
@@ -574,7 +577,7 @@ unsafe fn window_customize_build_keys(
             mti = mode_tree_add(
                 (*data).data,
                 Some(child),
-                item.cast(),
+                item,
                 tag | (bd.key << 3) | (2 << 1) | 1,
                 "Repeat",
                 flag,
@@ -590,13 +593,12 @@ unsafe fn window_customize_build_keys(
 }
 
 unsafe fn window_customize_build(
-    modedata: NonNull<c_void>,
+    data: NonNull<window_customize_modedata>,
     _: &SortCriteria,
     _: *mut u64,
     filter: *const u8,
 ) {
     unsafe {
-        let data: NonNull<window_customize_modedata> = modedata.cast();
         let data = data.as_ptr();
         let mut fs: cmd_find_state = zeroed();
 
@@ -1107,17 +1109,15 @@ unsafe fn window_customize_draw_option(
 }
 
 unsafe fn window_customize_draw(
-    modedata: *mut c_void,
-    itemdata: Option<NonNull<c_void>>,
+    data: NonNull<window_customize_modedata>,
+    item: &*mut window_customize_itemdata,
     ctx: *mut screen_write_ctx,
     sx: u32,
     sy: u32,
 ) {
     unsafe {
-        let data = modedata as *mut window_customize_modedata;
-        let item: Option<NonNull<window_customize_itemdata>> = itemdata.map(NonNull::cast);
-
-        let Some(item) = item else {
+        let data = data.as_ptr();
+        let Some(item) = NonNull::new(*item) else {
             return;
         };
 
@@ -1129,16 +1129,15 @@ unsafe fn window_customize_draw(
     }
 }
 
-unsafe fn window_customize_menu(modedata: NonNull<c_void>, c: *mut client, key: key_code) {
+unsafe fn window_customize_menu(data: NonNull<window_customize_modedata>, c: *mut client, key: key_code) {
     unsafe {
-        let data: NonNull<window_customize_modedata> = modedata.cast();
         let wp: *mut window_pane = pane_ptr_from_id((*data.as_ptr()).wp);
 
         let Some(wme) = (*wp).modes.first().copied().and_then(NonNull::new) else {
             return;
         };
 
-        if (*wme.as_ptr()).data != modedata.as_ptr() {
+        if (*wme.as_ptr()).data != data.as_ptr().cast() {
             return;
         }
 
@@ -1146,7 +1145,7 @@ unsafe fn window_customize_menu(modedata: NonNull<c_void>, c: *mut client, key: 
     }
 }
 
-unsafe fn window_customize_height(_modedata: *mut c_void, _height: u32) -> u32 {
+unsafe fn window_customize_height(_data: NonNull<window_customize_modedata>, _height: u32) -> u32 {
     12
 }
 
@@ -1175,14 +1174,16 @@ pub unsafe fn window_customize_init(
         (*data).data = mode_tree_start(
             wp,
             args,
-            Some(window_customize_build),
-            Some(window_customize_draw),
-            None,
-            Some(window_customize_menu),
-            Some(window_customize_height),
-            None,
-            None,
-            data.cast(),
+            ModeTreeCallbacks {
+                build: window_customize_build,
+                draw: window_customize_draw,
+                search: None,
+                menu: Some(window_customize_menu),
+                height: Some(window_customize_height),
+                key: None,
+                swap: None,
+            },
+            NonNull::new(data).unwrap(),
             WINDOW_CUSTOMIZE_MENU_ITEMS.as_slice(),
             &[],
             &raw mut s,
@@ -1465,7 +1466,7 @@ pub unsafe fn window_customize_unset_option(
             return;
         }
         let key = window_customize_item_key(item);
-        if key.is_some() && item.cast() == mode_tree_get_current_ptr((*data).data) {
+        if key.is_some() && item.cast() == mode_tree_get_current((*data).data) {
             mode_tree_up((*data).data, 0);
         }
         _ = options_remove_or_default(o, key.as_ref());
@@ -1660,7 +1661,7 @@ pub unsafe fn window_customize_unset_key(
             return;
         };
 
-        if item == mode_tree_get_current_ptr((*data).data).cast() {
+        if item == mode_tree_get_current((*data).data).cast() {
             mode_tree_collapse_current((*data).data);
             mode_tree_up((*data).data, 0);
         }
@@ -1684,7 +1685,7 @@ pub unsafe fn window_customize_reset_key(
         if dd.as_ref().is_some_and(|dd| dd.cmds.as_ptr() == bd.cmds.as_ptr()) {
             return;
         }
-        if dd.is_none() && item == mode_tree_get_current_ptr((*data).data).cast() {
+        if dd.is_none() && item == mode_tree_get_current((*data).data).cast() {
             mode_tree_collapse_current((*data).data);
             mode_tree_up((*data).data, 0);
         }
@@ -1693,17 +1694,13 @@ pub unsafe fn window_customize_reset_key(
 }
 
 pub unsafe fn window_customize_change_each(
-    modedata: NonNull<c_void>,
-    itemdata: NonNull<c_void>,
+    data: NonNull<window_customize_modedata>,
+    &item: &*mut window_customize_itemdata,
     _c: *mut client,
     _key: key_code,
 ) {
     unsafe {
-        let data: NonNull<window_customize_modedata> = modedata.cast();
-        let item: NonNull<window_customize_itemdata> = itemdata.cast();
-
         let data = data.as_ptr();
-        let item = item.as_ptr();
 
         match (*data).change {
             window_customize_change::WINDOW_CUSTOMIZE_UNSET => {
@@ -1743,7 +1740,7 @@ pub unsafe fn window_customize_change_current_callback(
             return 0;
         }
 
-        let item: *mut window_customize_itemdata = mode_tree_get_current_ptr((*data).data).cast();
+        let item: *mut window_customize_itemdata = mode_tree_get_current((*data).data).cast();
         // The prompt opens only on an item, where 3.8 reads it without a
         // check.
         if item.is_null() {
@@ -1794,7 +1791,7 @@ pub unsafe fn window_customize_change_tagged_callback(
 
         mode_tree_each_tagged(
             (*data).data,
-            Some(window_customize_change_each),
+            window_customize_change_each,
             c,
             KEYC_NONE,
             0,
@@ -1819,11 +1816,11 @@ pub unsafe fn window_customize_key(
         let wp: *mut window_pane = pane_ptr_from_id((*wme.as_ptr()).wp);
         let data: *mut window_customize_modedata = (*wme.as_ptr()).data.cast();
         // A category's line has no item.
-        let mut item: *mut window_customize_itemdata = mode_tree_get_current_ptr((*data).data).cast();
+        let mut item: *mut window_customize_itemdata = mode_tree_get_current((*data).data).cast();
         let prompt: *mut u8;
         let finished: i32 = mode_tree_key((*data).data, c, &raw mut key, m, null_mut(), null_mut());
 
-        let new_item: *mut window_customize_itemdata = mode_tree_get_current_ptr((*data).data).cast();
+        let new_item: *mut window_customize_itemdata = mode_tree_get_current((*data).data).cast();
         if item != new_item {
             item = new_item;
         }
