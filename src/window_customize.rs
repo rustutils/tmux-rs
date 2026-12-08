@@ -237,7 +237,7 @@ unsafe fn window_customize_free_item(item: *mut window_customize_itemdata) {
 
 unsafe fn window_customize_build_array(
     data: *mut window_customize_modedata,
-    top: *mut mode_tree_item,
+    top: TreeItemId,
     scope: window_customize_scope,
     o: *mut options_entry,
     ft: *mut format_tree,
@@ -263,7 +263,7 @@ unsafe fn window_customize_build_array(
             let tag = window_customize_get_tag(o, Some(&key), oe);
             mode_tree_add(
                 (*data).data,
-                top,
+                Some(top),
                 item.cast(),
                 tag,
                 &name,
@@ -277,7 +277,7 @@ unsafe fn window_customize_build_array(
 
 unsafe fn window_customize_build_option(
     data: *mut window_customize_modedata,
-    top: *mut mode_tree_item,
+    top: TreeItemId,
     scope: window_customize_scope,
     o: *mut options_entry,
     ft: *mut format_tree,
@@ -349,7 +349,7 @@ unsafe fn window_customize_build_option(
         let tag = window_customize_get_tag(o, None, oe);
         let top = mode_tree_add(
             (*data).data,
-            top,
+            Some(top),
             item.cast(),
             tag,
             name,
@@ -402,14 +402,14 @@ unsafe fn window_customize_build_options(
 
         let top = mode_tree_add(
             (*data).data,
-            null_mut(),
+            None,
             null_mut(),
             tag,
             cstr_to_str(title),
             null_mut(),
             Some(false),
         );
-        mode_tree_no_tag(top);
+        mode_tree_no_tag((*data).data, top);
 
         // We get the options from the first tree, but build it using the
         // values from the other two. Any tree can have user options so we need
@@ -481,14 +481,14 @@ unsafe fn window_customize_build_keys(
         let title: *mut u8 = format_nul!("Key Table - {}", String::from_utf8_lossy(kt));
         let top = mode_tree_add(
             (*data).data,
-            null_mut(),
+            None,
             null_mut(),
             tag,
             cstr_to_str(title),
             null_mut(),
             Some(false),
         );
-        mode_tree_no_tag(top);
+        mode_tree_no_tag((*data).data, top);
         free_(title);
 
         let ft = format_create_from_state(null_mut(), null_mut(), fs);
@@ -519,7 +519,7 @@ unsafe fn window_customize_build_keys(
             let expanded = format_expand(ft, (*data).format);
             let child = mode_tree_add(
                 (*data).data,
-                top,
+                Some(top),
                 item.cast(),
                 // C tags the item with the binding's address. The serial
                 // stands for it: kept by changes in place, new for a new
@@ -537,15 +537,15 @@ unsafe fn window_customize_build_keys(
             free_(tmp);
             let mut mti = mode_tree_add(
                 (*data).data,
-                child,
+                Some(child),
                 item.cast(),
                 tag | (bd.key << 3) | 1,
                 "Command",
                 text,
                 None,
             );
-            mode_tree_draw_as_parent(mti);
-            mode_tree_no_tag(mti);
+            mode_tree_draw_as_parent((*data).data, mti);
+            mode_tree_no_tag((*data).data, mti);
             free_(text);
 
             if let Some(note) = &bd.note {
@@ -555,15 +555,15 @@ unsafe fn window_customize_build_keys(
             }
             mti = mode_tree_add(
                 (*data).data,
-                child,
+                Some(child),
                 item.cast(),
                 tag | (bd.key << 3) | (1 << 1) | 1,
                 "Note",
                 text,
                 None,
             );
-            mode_tree_draw_as_parent(mti);
-            mode_tree_no_tag(mti);
+            mode_tree_draw_as_parent((*data).data, mti);
+            mode_tree_no_tag((*data).data, mti);
             free_(text);
 
             let flag = if bd.repeat {
@@ -573,15 +573,15 @@ unsafe fn window_customize_build_keys(
             };
             mti = mode_tree_add(
                 (*data).data,
-                child,
+                Some(child),
                 item.cast(),
                 tag | (bd.key << 3) | (2 << 1) | 1,
                 "Repeat",
                 flag,
                 None,
             );
-            mode_tree_draw_as_parent(mti);
-            mode_tree_no_tag(mti);
+            mode_tree_draw_as_parent((*data).data, mti);
+            mode_tree_no_tag((*data).data, mti);
 
         }
 
@@ -1587,9 +1587,9 @@ pub unsafe fn window_customize_set_key(
         let prompt: *mut u8;
         let value: *mut u8;
         let s = mode_tree_get_current_name((*data).data);
-        if streq_(s, "Repeat") {
+        if s == "Repeat" {
             key_bindings_set_repeat(&kt, bd.key, !bd.repeat);
-        } else if streq_(s, "Command") {
+        } else if s == "Command" {
             prompt = format_nul!("({}) ", key_string_lookup_key(key, 0));
             value = cmd_list_print(&*bd.cmds.as_ptr(), 0);
 
@@ -1617,7 +1617,7 @@ pub unsafe fn window_customize_set_key(
             );
             free_(prompt);
             free_(value);
-        } else if streq_(s, "Note") {
+        } else if s == "Note" {
             prompt = format_nul!("({}) ", key_string_lookup_key(key, 0));
 
             let new_item = Box::new(window_customize_itemdata {

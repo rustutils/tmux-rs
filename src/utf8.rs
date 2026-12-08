@@ -25,7 +25,7 @@
 //! - **vis-escape helpers** (`utf8_strvis`, `utf8_stravis`, `utf8_sanitize`):
 //!   they depend on `compat::vis` (the tmux-rs internal escaper) and
 //!   aren't part of the Unicode core.
-//! - **C-string helpers**: `utf8_fromcstr`, `utf8_tocstr`, `utf8_cstrwidth`,
+//! - **C-string helpers**: `utf8_fromcstr`, `utf8_tocstr`, `utf8_cstrwidth_`,
 //!   `utf8_padcstr`, `utf8_rpadcstr`, `utf8_strlen`, `utf8_strwidth`:
 //!   manipulate `*mut Utf8Data` arrays and C byte
 //!   strings. They are still useful inside tmux-rs while the rest of the codebase
@@ -241,15 +241,6 @@ pub fn utf8_cstrwidth_(s: &[u8]) -> u32 {
         i += 1;
     }
     width
-}
-
-/// Unsafe C-string wrapper over [`utf8_cstrwidth_`].
-///
-/// # Safety
-/// `s` must be a valid NUL-terminated byte string.
-pub unsafe fn utf8_cstrwidth(s: *const u8) -> u32 {
-    let bytes = unsafe { CStr::from_ptr(s.cast()).to_bytes() };
-    utf8_cstrwidth_(bytes)
 }
 
 /// Fuzz-friendly wrapper: feeds arbitrary bytes through the UTF-8 decoder

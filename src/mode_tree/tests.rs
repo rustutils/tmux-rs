@@ -1,0 +1,584 @@
+//! Tests of the safe tree on string items, without a server.
+
+use super::tree::{ModeTree, SearchDir, TreeItemId, TreeKey, swap_partner};
+use crate::sort::SortCriteria;
+use crate::{KEYC_CTRL, KEYC_META, KEYC_NONE, key_code, keyc};
+
+/// An item to build: its name, tag and children.
+#[derive(Clone)]
+struct Spec {
+    name: String,
+    tag: u64,
+    children: Vec<Spec>,
+}
+
+fn spec(name: &str, tag: u64, children: Vec<Spec>) -> Spec {
+    Spec { name: name.to_string(), tag, children }
+}
+
+/// Two sessions, the first with three windows, its second with two
+/// panes, the second with one window.
+fn sessions() -> Vec<Spec> {
+    vec![
+        spec(
+            "a",
+            1,
+            vec![
+                spec("a0", 10, vec![]),
+                spec("a1", 11, vec![spec("p0", 110, vec![]), spec("p1", 111, vec![])]),
+                spec("a2", 12, vec![]),
+            ],
+        ),
+        spec("b", 2, vec![spec("b0", 20, vec![])]),
+    ]
+}
+
+fn add_all(tree: &mut ModeTree<&'static str>, parent: Option<TreeItemId>, specs: &[Spec]) {
+    for s in specs {
+        let id = tree.add(parent, "", s.tag, &s.name, None, None);
+        add_all(tree, Some(id), &s.children);
+    }
+}
+
+/// Builds the tree from `specs` as `mode_tree_build` does on a screen of
+/// 24 rows without a preview.
+fn build(tree: &mut ModeTree<&'static str>, specs: &[Spec]) {
+    let tag = tree.current_tag();
+    tree.begin_build();
+    add_all(tree, None, specs);
+    tree.end_build();
+    tree.build_lines(None);
+    let tag = tag.or(tree.current_tag()).unwrap_or(u64::MAX);
+    tree.set_current(tag);
+    tree.width = 80;
+    tree.height = 24;
+    tree.check_selected();
+}
+
+fn new_tree() -> ModeTree<&'static str> {
+    ModeTree::new(false, None, SortCriteria::default())
+}
+
+fn built(specs: &[Spec]) -> ModeTree<&'static str> {
+    let mut tree = new_tree();
+    build(&mut tree, specs);
+    tree
+}
+
+/// The lines as text: indent for the depth, the name, * when tagged, +
+/// when collapsed with children.
+fn picture(tree: &ModeTree<&'static str>) -> Vec<String> {
+    tree.lines
+        .iter()
+        .map(|l| {
+            let item = tree.item(l.item);
+            format!(
+                "{}{}{}{}",
+                "  ".repeat(l.depth as usize),
+                item.name,
+                if item.tagged { "*" } else { "" },
+                if item.has_children() && !item.expanded { "+" } else { "" },
+            )
+        })
+        .collect()
+}
+
+fn current_name(tree: &ModeTree<&'static str>) -> String {
+    tree.item(tree.current_item().unwrap()).name.clone()
+}
+
+/// Presses a key and builds again when the tree asks, as the adapter
+/// does.
+fn press(tree: &mut ModeTree<&'static str>, specs: &[Spec], key: key_code) -> TreeKey {
+    let out = tree.key(key, false);
+    if matches!(out, TreeKey::Rebuild | TreeKey::Preview) {
+        build(tree, specs);
+    }
+    out
+}
+
+fn ch(c: char) -> key_code {
+    c as key_code
+}
+
+#[test]
+fn lines_follow_the_expanded_items() {
+    let tree = built(&sessions());
+    assert_eq!(picture(&tree), ["a", "  a0", "  a1", "    p0", "    p1", "  a2", "b", "  b0"]);
+    let lines: Vec<(u32, bool, bool)> = tree.lines.iter().map(|l| (l.depth, l.last, l.flat)).collect();
+    assert_eq!(
+        lines,
+        [
+            (0, false, false),
+            (1, false, false),
+            (1, false, false),
+            (2, false, true),
+            (2, true, true),
+            (1, true, false),
+            (0, true, false),
+            (1, true, true),
+        ]
+    );
+    for (i, l) in tree.lines.iter().enumerate() {
+        assert_eq!(tree.item(l.item).line, i as u32);
+    }
+}
+
+#[test]
+fn lines_get_keys_by_number_then_letter() {
+    let specs: Vec<Spec> = (0..40).map(|i| spec(&format!("i{i}"), i, vec![])).collect();
+    let tree = built(&specs);
+    let item = |line: usize| tree.item(tree.lines[line].item);
+    assert_eq!(item(0).key, ch('0'));
+    assert_eq!(item(0).keystr, "0");
+    assert_eq!(item(9).key, ch('9'));
+    assert_eq!(item(10).key, KEYC_META | ch('a'));
+    assert_eq!(item(10).keystr, "M-a");
+    assert_eq!(item(35).key, KEYC_META | ch('z'));
+    assert_eq!(item(36).key, KEYC_NONE);
+    assert_eq!(item(36).keystr, "");
+}
+
+#[test]
+fn a_mode_may_choose_its_keys() {
+    let mut tree = new_tree();
+    tree.begin_build();
+    tree.add(None, "x", 1, "one", None, None);
+    tree.add(None, "y", 2, "two", None, None);
+    let mut keys = |data: &&str, _line: u32| if *data == "x" { ch('x') } else { crate::KEYC_UNKNOWN };
+    tree.build_lines(Some(&mut keys));
+    assert_eq!(tree.item(tree.lines[0].item).key, ch('x'));
+    assert_eq!(tree.item(tree.lines[1].item).key, KEYC_NONE);
+}
+
+#[test]
+fn a_line_key_chooses_its_line() {
+    let specs = sessions();
+    let mut tree = built(&specs);
+    assert_eq!(tree.key(ch('3'), false), TreeKey::Choose);
+    assert_eq!(current_name(&tree), "p0");
+}
+
+#[test]
+fn a_rebuild_keeps_expanded_and_tagged_items() {
+    let specs = sessions();
+    let mut tree = built(&specs);
+    tree.key(ch('j'), false);
+    tree.key(ch('t'), false);
+    tree.key(ch('j'), false);
+    assert_eq!(current_name(&tree), "a1");
+    press(&mut tree, &specs, ch('h'));
+    assert_eq!(picture(&tree), ["a", "  a0*", "  a1+", "  a2", "b", "  b0"]);
+    assert_eq!(current_name(&tree), "a1");
+    build(&mut tree, &specs);
+    assert_eq!(picture(&tree), ["a", "  a0*", "  a1+", "  a2", "b", "  b0"]);
+    assert_eq!(current_name(&tree), "a1");
+}
+
+#[test]
+fn a_tag_under_a_collapsed_parent_is_dropped() {
+    let specs = sessions();
+    let mut tree = built(&specs);
+    tree.key(ch('3'), false);
+    tree.key(ch('t'), false);
+    assert_eq!(tree.count_tagged(), 1);
+    tree.key(ch('2'), false);
+    press(&mut tree, &specs, ch('h'));
+    press(&mut tree, &specs, ch('l'));
+    assert_eq!(picture(&tree), ["a", "  a0", "  a1", "    p0", "    p1", "  a2", "b", "  b0"]);
+}
+
+#[test]
+fn new_items_take_the_expanded_state_given() {
+    let mut tree = new_tree();
+    tree.begin_build();
+    let a = tree.add(None, "", 1, "a", None, Some(false));
+    tree.add(Some(a), "", 2, "a0", None, None);
+    tree.end_build();
+    tree.build_lines(None);
+    assert_eq!(picture(&tree), ["a+"]);
+}
+
+#[test]
+fn tagging_untags_parents_and_children() {
+    let specs = sessions();
+    let mut tree = built(&specs);
+    tree.key(ch('3'), false);
+    tree.key(ch('t'), false);
+    tree.key(ch('2'), false);
+    tree.key(ch('t'), false);
+    assert_eq!(picture(&tree)[2..5], ["  a1*", "    p0", "    p1"]);
+    tree.key(ch('0'), false);
+    tree.key(ch('t'), false);
+    assert_eq!(tree.count_tagged(), 1);
+    tree.key(ch('t'), false);
+    assert_eq!(tree.count_tagged(), 0);
+}
+
+#[test]
+fn tagging_with_the_mouse_moves_down() {
+    let specs = sessions();
+    let mut tree = built(&specs);
+    tree.key(ch('t'), true);
+    assert_eq!(current_name(&tree), "a0");
+}
+
+#[test]
+fn an_item_without_tags_is_never_tagged() {
+    let mut tree = new_tree();
+    tree.begin_build();
+    let top = tree.add(None, "", 1, "top", None, None);
+    tree.item_mut(top).no_tag = true;
+    tree.add(Some(top), "", 2, "child", None, None);
+    tree.add(None, "", 3, "other", None, None);
+    tree.end_build();
+    tree.build_lines(None);
+    tree.height = 24;
+    tree.key(ch('t'), false);
+    assert_eq!(tree.count_tagged(), 0);
+    tree.key(ch('t') | KEYC_CTRL, false);
+    assert_eq!(picture(&tree), ["top", "  child*", "other*"]);
+    assert_eq!(tree.tagged_or_current(false).len(), 2);
+    tree.key(ch('T'), false);
+    assert_eq!(tree.count_tagged(), 0);
+    assert_eq!(tree.tagged_or_current(false), []);
+    assert_eq!(tree.tagged_or_current(true), [top]);
+}
+
+#[test]
+fn left_collapses_then_goes_to_the_parent() {
+    let specs = sessions();
+    let mut tree = built(&specs);
+    tree.key(ch('3'), false);
+    assert_eq!(press(&mut tree, &specs, keyc::KEYC_LEFT as key_code), TreeKey::Rebuild);
+    assert_eq!(current_name(&tree), "a1");
+    assert_eq!(picture(&tree)[2], "  a1+");
+    press(&mut tree, &specs, ch('-'));
+    assert_eq!(current_name(&tree), "a");
+    assert_eq!(picture(&tree), ["a+", "b", "  b0"]);
+    // A top item collapsed already moves up.
+    assert_eq!(press(&mut tree, &specs, ch('h')), TreeKey::Pass);
+    assert_eq!(current_name(&tree), "a");
+}
+
+#[test]
+fn right_expands_then_moves_down() {
+    let specs = sessions();
+    let mut tree = built(&specs);
+    press(&mut tree, &specs, ch('-') | KEYC_META);
+    assert_eq!(picture(&tree), ["a+", "b+"]);
+    press(&mut tree, &specs, ch('l'));
+    assert_eq!(picture(&tree), ["a", "  a0", "  a1", "    p0", "    p1", "  a2", "b+"]);
+    press(&mut tree, &specs, ch('+'));
+    assert_eq!(current_name(&tree), "a0");
+    press(&mut tree, &specs, ch('+') | KEYC_META);
+    assert_eq!(tree.lines.len(), 8);
+}
+
+#[test]
+fn up_and_down_wrap() {
+    let specs = sessions();
+    let mut tree = built(&specs);
+    tree.height = 3;
+    tree.key(ch('k'), false);
+    assert_eq!(tree.current, 7);
+    assert_eq!(tree.offset, 5);
+    tree.key(ch('j'), false);
+    assert_eq!((tree.current, tree.offset), (0, 0));
+    assert!(!tree.down(false) || tree.current == 1);
+    tree.current = 7;
+    assert!(!tree.down(false));
+    tree.current = 0;
+    tree.up(false);
+    assert_eq!(tree.current, 0);
+}
+
+#[test]
+fn pages_home_and_end() {
+    let specs: Vec<Spec> = (0..50).map(|i| spec(&format!("i{i}"), i, vec![])).collect();
+    let mut tree = built(&specs);
+    tree.height = 10;
+    tree.key(keyc::KEYC_NPAGE as key_code, false);
+    assert_eq!((tree.current, tree.offset), (10, 1));
+    tree.key(ch('G'), false);
+    assert_eq!((tree.current, tree.offset), (49, 40));
+    tree.key(ch('b') | KEYC_CTRL, false);
+    assert_eq!((tree.current, tree.offset), (39, 39));
+    tree.key(ch('g'), false);
+    assert_eq!((tree.current, tree.offset), (0, 0));
+}
+
+#[test]
+fn set_current_scrolls_to_the_line() {
+    let specs: Vec<Spec> = (0..50).map(|i| spec(&format!("i{i}"), i, vec![])).collect();
+    let mut tree = built(&specs);
+    tree.height = 10;
+    assert!(tree.set_current(30));
+    assert_eq!((tree.current, tree.offset), (30, 21));
+    assert!(tree.set_current(3));
+    assert_eq!((tree.current, tree.offset), (3, 0));
+    assert!(!tree.set_current(99));
+    assert_eq!((tree.current, tree.offset), (0, 0));
+}
+
+#[test]
+fn removed_items_do_not_show() {
+    let mut tree = new_tree();
+    tree.begin_build();
+    let a = tree.add(None, "", 1, "a", None, None);
+    let a0 = tree.add(Some(a), "", 2, "a0", None, None);
+    tree.add(Some(a0), "", 3, "p", None, None);
+    tree.add(None, "", 4, "b", None, None);
+    tree.remove(a0);
+    tree.end_build();
+    tree.build_lines(None);
+    assert_eq!(picture(&tree), ["a", "b"]);
+    assert!(!tree.item(a).has_children());
+}
+
+#[test]
+fn search_walks_every_item_and_wraps() {
+    let specs = sessions();
+    let mut tree = built(&specs);
+    press(&mut tree, &specs, ch('-') | KEYC_META);
+    let by_name = |item: &super::tree::Item<&str>, search: &std::ffi::CString| {
+        item.name.contains(&*search.to_string_lossy())
+    };
+    assert_eq!(tree.search_next(by_name), None);
+    tree.search = Some(c"p".to_owned());
+    assert_eq!(tree.key(ch('n'), false), TreeKey::Search);
+    let found = tree.search_next(by_name).unwrap();
+    assert_eq!(tree.item(found).name, "p0");
+    tree.expand_parents(found);
+    let tag = tree.item(found).tag;
+    build(&mut tree, &specs);
+    tree.set_current(tag);
+    assert_eq!(current_name(&tree), "p0");
+    let found = tree.search_next(by_name).unwrap();
+    assert_eq!(tree.item(found).name, "p1");
+
+    tree.key(ch('N'), false);
+    assert_eq!(tree.search_dir, SearchDir::Backward);
+    let found = tree.search_next(by_name).unwrap();
+    assert_eq!(tree.item(found).name, "p1");
+    tree.set_current(0);
+    tree.search = Some(c"b0".to_owned());
+    let found = tree.search_next(by_name).unwrap();
+    assert_eq!(tree.item(found).name, "b0");
+    tree.search = Some(c"a".to_owned());
+    tree.set_current(1);
+    let found = tree.search_next(by_name).unwrap();
+    assert_eq!(tree.item(found).name, "a2");
+}
+
+#[test]
+fn search_finds_nothing_but_the_current_item() {
+    let specs = sessions();
+    let mut tree = built(&specs);
+    tree.search = Some(c"b0".to_owned());
+    tree.set_current(20);
+    assert_eq!(tree.search_next(|item, _| item.name == "b0"), None);
+}
+
+#[test]
+fn keys_that_need_the_mode_come_back() {
+    let specs = sessions();
+    let mut tree = built(&specs);
+    assert_eq!(tree.key(ch('q'), false), TreeKey::Close);
+    assert_eq!(tree.key(ch('/'), false), TreeKey::SearchPrompt);
+    assert_eq!(tree.key(ch('f'), false), TreeKey::FilterPrompt);
+    assert_eq!(tree.key(ch('J'), false), TreeKey::Swap(1));
+    assert_eq!(tree.key(ch('K'), false), TreeKey::Swap(-1));
+    assert_eq!(tree.key(ch('v'), false), TreeKey::Preview);
+    assert!(tree.preview);
+    assert_eq!(tree.key(ch('O'), false), TreeKey::Rebuild);
+    assert_eq!(tree.key(ch('r'), false), TreeKey::Rebuild);
+    assert!(tree.sort_crit.reversed);
+    assert_eq!(tree.key(ch('x'), false), TreeKey::Pass);
+}
+
+#[test]
+fn the_height_leaves_room_for_the_preview() {
+    let specs: Vec<Spec> = (0..50).map(|i| spec(&format!("i{i}"), i, vec![])).collect();
+    let mut tree = built(&specs);
+    tree.set_height(30, None);
+    assert_eq!(tree.height, 20);
+    tree.set_height(30, Some(12));
+    assert_eq!(tree.height, 18);
+    // Under 10 lines left, the tree takes the screen.
+    tree.set_height(12, None);
+    assert_eq!(tree.height, 12);
+    tree.set_height(12, Some(12));
+    assert_eq!(tree.height, 12);
+    let mut few = built(&specs[..5]);
+    few.set_height(30, None);
+    assert_eq!(few.height, 15);
+}
+
+/// Two sessions (depth 0), the first with three windows (depth 1),
+/// its second window with two panes (depth 2).
+const TREE: [u32; 8] = [0, 1, 1, 2, 2, 1, 0, 1];
+
+#[test]
+fn swaps_with_the_next_sibling() {
+    assert_eq!(swap_partner(&TREE, 1, 1), Some(2));
+    assert_eq!(swap_partner(&TREE, 2, -1), Some(1));
+    assert_eq!(swap_partner(&TREE, 3, 1), Some(4));
+    assert_eq!(swap_partner(&TREE, 0, 1), Some(6));
+    assert_eq!(swap_partner(&TREE, 6, -1), Some(0));
+}
+
+#[test]
+fn swaps_step_over_children() {
+    assert_eq!(swap_partner(&TREE, 2, 1), Some(5));
+    assert_eq!(swap_partner(&TREE, 5, -1), Some(2));
+}
+
+#[test]
+fn swaps_stop_at_a_parent_or_the_end() {
+    assert_eq!(swap_partner(&TREE, 1, -1), None);
+    assert_eq!(swap_partner(&TREE, 5, 1), None);
+    assert_eq!(swap_partner(&TREE, 4, 1), None);
+    assert_eq!(swap_partner(&TREE, 7, 1), None);
+    assert_eq!(swap_partner(&TREE, 0, -1), None);
+    assert_eq!(swap_partner(&TREE, 9, 1), None);
+    assert_eq!(swap_partner(&[], 0, 1), None);
+}
+
+/// A small generator of numbers from a seed (xorshift), so the random
+/// test runs the same every time.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+}
+
+/// A random tree of up to three levels. Tags are unique.
+/// Children may be empty, which `some_of` keeps (an empty list never
+/// reaches it at the top).
+fn random_specs(rng: &mut Rng, depth: u32, next_tag: &mut u64) -> Vec<Spec> {
+    let n = if depth == 0 { 1 + rng.below(6) } else { rng.below(5) };
+    (0..n)
+        .map(|_| {
+            *next_tag += 1;
+            let tag = *next_tag;
+            let children = if depth < 2 { random_specs(rng, depth + 1, next_tag) } else { vec![] };
+            spec(&format!("n{tag}"), tag, children)
+        })
+        .collect()
+}
+
+/// Some of the items of `all`, each left out with a chance of one in
+/// five (with what is under it). The top level keeps one at least.
+fn some_of(rng: &mut Rng, all: &[Spec]) -> Vec<Spec> {
+    let mut kept = some_of_children(rng, all);
+    if kept.is_empty() {
+        kept.push(all[0].clone());
+    }
+    kept
+}
+
+/// Some of the children, which may be none.
+fn some_of_children(rng: &mut Rng, all: &[Spec]) -> Vec<Spec> {
+    let mut kept = Vec::new();
+    for s in all {
+        if rng.below(5) != 0 {
+            kept.push(Spec { children: some_of_children(rng, &s.children), ..s.clone() });
+        }
+    }
+    kept
+}
+
+const KEYS: &[key_code] = &[
+    'q' as key_code,
+    'k' as key_code,
+    'j' as key_code,
+    'K' as key_code,
+    'J' as key_code,
+    'g' as key_code,
+    'G' as key_code,
+    't' as key_code,
+    'T' as key_code,
+    'h' as key_code,
+    'l' as key_code,
+    '-' as key_code,
+    '+' as key_code,
+    'n' as key_code,
+    'N' as key_code,
+    'v' as key_code,
+    '1' as key_code,
+    '5' as key_code,
+    keyc::KEYC_PPAGE as key_code,
+    keyc::KEYC_NPAGE as key_code,
+    keyc::KEYC_HOME as key_code,
+    keyc::KEYC_END as key_code,
+    't' as key_code | KEYC_CTRL,
+    '-' as key_code | KEYC_META,
+    '+' as key_code | KEYC_META,
+];
+
+/// Random trees, heights and keys, with a rebuild now and then from a
+/// tree that may have lost or gained items. After every step the
+/// current line shows and every shown item knows its line. An item may
+/// be tagged with one of its parents (as in 3.8: a tagged item under a
+/// collapsed item keeps its tag while its own parent is expanded, and
+/// C-t tags only lines), so that is not checked.
+#[test]
+fn random_keys_keep_the_tree_whole() {
+    let seeds: u64 = std::env::var("MODE_TREE_SEEDS").ok().and_then(|s| s.parse().ok()).unwrap_or(500);
+    for seed in 1..=seeds {
+        let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+        let mut next_tag = 0;
+        let all = random_specs(&mut rng, 0, &mut next_tag);
+        let mut specs = all.clone();
+        let mut tree = built(&specs);
+        let height = 1 + rng.below(12) as u32;
+        tree.height = height;
+        tree.check_selected();
+        for step in 0..200 {
+            let what = rng.below(20);
+            if what == 0 {
+                // Items come and go, as sessions, windows and panes do,
+                // but an item's place in the tree stays.
+                specs = some_of(&mut rng, &all);
+                build(&mut tree, &specs);
+                tree.height = height;
+                tree.check_selected();
+            } else {
+                let key = KEYS[rng.below(KEYS.len() as u64) as usize];
+                match tree.key(key, rng.below(4) == 0) {
+                    TreeKey::Rebuild | TreeKey::Preview => {
+                        build(&mut tree, &specs);
+                        tree.height = height;
+                        tree.check_selected();
+                    }
+                    // The mode acts on the line chosen and closes, the
+                    // view is not scrolled to it.
+                    TreeKey::Choose => {
+                        assert!((tree.current as usize) < tree.lines.len());
+                        break;
+                    }
+                    _ => (),
+                }
+            }
+            let at = format!("seed {seed} step {step}");
+            assert!(!tree.lines.is_empty(), "{at}");
+            assert!((tree.current as usize) < tree.lines.len(), "{at}: current {}", tree.current);
+            assert!(tree.offset <= tree.current, "{at}: offset {} current {}", tree.offset, tree.current);
+            assert!(tree.current < tree.offset + tree.height, "{at}: offset {} current {}", tree.offset, tree.current);
+            for (i, l) in tree.lines.iter().enumerate() {
+                let item = tree.item(l.item);
+                assert_eq!(item.line, i as u32, "{at}");
+            }
+        }
+    }
+}

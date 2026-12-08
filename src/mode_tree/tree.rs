@@ -1,0 +1,815 @@
+//! The tree of a choose mode (tree, client, buffer and customize mode):
+//! what mode-tree.c keeps besides the screen, the callbacks and the
+//! prompt, as safe code.
+//!
+//! Items live in a Vec and refer to their parent and children by
+//! [`TreeItemId`]. Each holds the mode's own value `T`. A mode builds the
+//! tree again whenever what it shows may have changed: [`ModeTree::begin_build`]
+//! keeps each tag's expanded and tagged state and drops the items, the
+//! mode adds its items again with [`ModeTree::add`], and
+//! [`ModeTree::build_lines`] lays the expanded part out as lines. The
+//! current line and the first line shown (`offset`) are line numbers.
+//!
+//! Keys that only move, tag, expand or collapse are carried out here.
+//! What needs the mode (building, swapping, searching with its callback,
+//! the prompts) comes back as a [`TreeKey`] for the adapter to do.
+
+#![forbid(unsafe_code)]
+
+use std::collections::HashMap;
+use std::ffi::CString;
+
+use crate::key_codes::{KEYC_WHEELDOWN_PANE, KEYC_WHEELUP_PANE};
+use crate::key_string::key_string_lookup_key;
+use crate::sort::SortCriteria;
+use crate::{KEYC_META, KEYC_NONE, KEYC_UNKNOWN, key_code};
+
+/// An item of the tree, valid until the next build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TreeItemId(usize);
+
+/// An item: the mode's value and what the tree knows about it.
+pub struct Item<T> {
+    parent: Option<TreeItemId>,
+    children: Vec<TreeItemId>,
+    /// The mode's value.
+    pub data: T,
+    /// The mode's key for the item, which keeps its state across builds.
+    pub tag: u64,
+    pub name: String,
+    /// The text after the name, a format drawn with its styles.
+    pub text: Option<Vec<u8>>,
+    pub expanded: bool,
+    pub tagged: bool,
+    /// The preview shows the parent's (customize mode's key lines).
+    pub draw_as_parent: bool,
+    /// May not be tagged.
+    pub no_tag: bool,
+    /// The item's line, when it is shown.
+    pub line: u32,
+    /// The key that chooses it, `KEYC_NONE` for none.
+    pub key: key_code,
+    /// The key's name, empty for none.
+    pub keystr: String,
+}
+
+impl<T> Item<T> {
+    pub fn parent(&self) -> Option<TreeItemId> {
+        self.parent
+    }
+
+    pub fn has_children(&self) -> bool {
+        !self.children.is_empty()
+    }
+}
+
+/// A line of the laid out tree.
+#[derive(Clone, Copy, Debug)]
+pub struct Line {
+    pub item: TreeItemId,
+    pub depth: u32,
+    /// The last of its siblings.
+    pub last: bool,
+    /// No sibling has children, so no expand marks are drawn.
+    pub flat: bool,
+}
+
+/// A mode's choice of key for an item on a line.
+pub type LineKeys<'a, T> = &'a mut dyn FnMut(&T, u32) -> key_code;
+
+/// Which way a search goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchDir {
+    Forward,
+    Backward,
+}
+
+/// What the adapter must do after [`ModeTree::key`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TreeKey {
+    /// Done, or not a key of the tree. The key goes on to the mode.
+    Pass,
+    /// The mode closes.
+    Close,
+    /// A line's key chose it: it is current, and the key goes on to the
+    /// mode as Enter.
+    Choose,
+    /// The tree is built again.
+    Rebuild,
+    /// The current line swaps with the next one at its depth, up for a
+    /// direction below 0, if the mode agrees.
+    Swap(i32),
+    /// The search prompt opens.
+    SearchPrompt,
+    /// The filter prompt opens.
+    FilterPrompt,
+    /// The search runs again in the direction set.
+    Search,
+    /// The preview was turned on or off: the tree is built again.
+    Preview,
+}
+
+/// The tree, its lines and the place in them.
+pub struct ModeTree<T> {
+    items: Vec<Item<T>>,
+    roots: Vec<TreeItemId>,
+    /// The expanded and tagged state of each tag before the build, the
+    /// first item found with the tag.
+    saved: HashMap<u64, (bool, bool)>,
+
+    pub lines: Vec<Line>,
+    /// The depth of the last list laid out (mode-tree.c's `depth`).
+    pub depth: u32,
+    pub width: u32,
+    /// The lines the tree has on the screen, the rest is the preview.
+    pub height: u32,
+    pub offset: u32,
+    pub current: u32,
+
+    pub preview: bool,
+    pub search: Option<CString>,
+    pub filter: Option<CString>,
+    /// The filter matched nothing, so the tree was built without it.
+    pub no_matches: bool,
+    pub search_dir: SearchDir,
+    /// How the items are sorted. Its `order_seq` is the mode's orders,
+    /// which O cycles through.
+    pub sort_crit: SortCriteria,
+}
+
+impl<T> ModeTree<T> {
+    pub fn new(preview: bool, filter: Option<CString>, sort_crit: SortCriteria) -> Self {
+        Self {
+            items: Vec::new(),
+            roots: Vec::new(),
+            saved: HashMap::new(),
+            lines: Vec::new(),
+            depth: 0,
+            width: 0,
+            height: 0,
+            offset: 0,
+            current: 0,
+            preview,
+            search: None,
+            filter,
+            no_matches: false,
+            search_dir: SearchDir::Forward,
+            sort_crit,
+        }
+    }
+
+    pub fn item(&self, id: TreeItemId) -> &Item<T> {
+        &self.items[id.0]
+    }
+
+    pub fn item_mut(&mut self, id: TreeItemId) -> &mut Item<T> {
+        &mut self.items[id.0]
+    }
+
+    /// Whether the tree has no items.
+    pub fn is_empty(&self) -> bool {
+        self.roots.is_empty()
+    }
+
+    /// The current line's item, None for no lines.
+    pub fn current_item(&self) -> Option<TreeItemId> {
+        self.lines.get(self.current as usize).map(|l| l.item)
+    }
+
+    /// The tag of the current line's item.
+    pub fn current_tag(&self) -> Option<u64> {
+        self.current_item().map(|id| self.item(id).tag)
+    }
+
+    /// Keeps each tag's state and drops every item and line, before the
+    /// mode adds its items again.
+    pub fn begin_build(&mut self) {
+        self.saved.clear();
+        let mut stack: Vec<TreeItemId> = self.roots.iter().rev().copied().collect();
+        while let Some(id) = stack.pop() {
+            let item = &self.items[id.0];
+            self.saved.entry(item.tag).or_insert((item.expanded, item.tagged));
+            stack.extend(item.children.iter().rev());
+        }
+        self.items.clear();
+        self.roots.clear();
+        self.lines.clear();
+    }
+
+    /// Drops every item and line (the mode is closing).
+    pub fn clear(&mut self) {
+        self.items.clear();
+        self.roots.clear();
+        self.lines.clear();
+        self.saved.clear();
+    }
+
+    /// Forgets the state kept by [`ModeTree::begin_build`].
+    pub fn end_build(&mut self) {
+        self.saved.clear();
+    }
+
+    /// Adds an item under `parent`, or at the top (`mode_tree_add`). An
+    /// item whose tag was in the tree before keeps its expanded state,
+    /// and its tag when the parent is expanded. A new one is expanded
+    /// unless `expanded` says otherwise.
+    pub fn add(
+        &mut self,
+        parent: Option<TreeItemId>,
+        data: T,
+        tag: u64,
+        name: &str,
+        text: Option<&[u8]>,
+        expanded: Option<bool>,
+    ) -> TreeItemId {
+        let (expanded, tagged) = match self.saved.get(&tag) {
+            Some(&(was_expanded, was_tagged)) => {
+                let parent_expanded = parent.is_none_or(|p| self.items[p.0].expanded);
+                (was_expanded, parent_expanded && was_tagged)
+            }
+            None => (expanded.unwrap_or(true), false),
+        };
+        let id = TreeItemId(self.items.len());
+        self.items.push(Item {
+            parent,
+            children: Vec::new(),
+            data,
+            tag,
+            name: name.to_string(),
+            text: text.map(<[u8]>::to_vec),
+            expanded,
+            tagged,
+            draw_as_parent: false,
+            no_tag: false,
+            line: 0,
+            key: KEYC_NONE,
+            keystr: String::new(),
+        });
+        match parent {
+            Some(p) => self.items[p.0].children.push(id),
+            None => self.roots.push(id),
+        }
+        id
+    }
+
+    /// Takes an item and what is under it out of the tree
+    /// (`mode_tree_remove`).
+    pub fn remove(&mut self, id: TreeItemId) {
+        match self.items[id.0].parent {
+            Some(p) => self.items[p.0].children.retain(|&c| c != id),
+            None => self.roots.retain(|&c| c != id),
+        }
+    }
+
+    /// The items at the level of `id`: its parent's children or the top.
+    fn siblings(&self, id: TreeItemId) -> &[TreeItemId] {
+        match self.items[id.0].parent {
+            Some(p) => &self.items[p.0].children,
+            None => &self.roots,
+        }
+    }
+
+    fn next_sibling(&self, id: TreeItemId) -> Option<TreeItemId> {
+        let siblings = self.siblings(id);
+        let i = siblings.iter().position(|&s| s == id)?;
+        siblings.get(i + 1).copied()
+    }
+
+    fn prev_sibling(&self, id: TreeItemId) -> Option<TreeItemId> {
+        let siblings = self.siblings(id);
+        let i = siblings.iter().position(|&s| s == id)?;
+        i.checked_sub(1).map(|i| siblings[i])
+    }
+
+    /// Lays the expanded part of the tree out as lines
+    /// (`mode_tree_build_lines`) and gives each line's item its key:
+    /// `keys` for a mode that picks its own (`KEYC_UNKNOWN` is none),
+    /// otherwise 0 to 9 and M-a to M-z.
+    pub fn build_lines(&mut self, mut keys: Option<LineKeys<'_, T>>) {
+        self.lines.clear();
+        let roots = self.roots.clone();
+        self.build_level(&roots, 0, &mut keys);
+    }
+
+    fn build_level(
+        &mut self,
+        level: &[TreeItemId],
+        depth: u32,
+        keys: &mut Option<LineKeys<'_, T>>,
+    ) {
+        let mut flat = true;
+        let last = level.last().copied();
+
+        self.depth = depth;
+        for &id in level {
+            self.lines.push(Line {
+                item: id,
+                depth,
+                last: Some(id) == last,
+                flat: false,
+            });
+            let line = self.lines.len() as u32 - 1;
+            self.items[id.0].line = line;
+            if !self.items[id.0].children.is_empty() {
+                flat = false;
+            }
+            if self.items[id.0].expanded {
+                let children = self.items[id.0].children.clone();
+                self.build_level(&children, depth + 1, keys);
+            }
+
+            let key = match keys {
+                Some(keys) => match keys(&self.items[id.0].data, line) {
+                    KEYC_UNKNOWN => KEYC_NONE,
+                    key => key,
+                },
+                None if line < 10 => key_code::from(b'0') + key_code::from(line),
+                None if line < 36 => KEYC_META | (key_code::from(b'a') + key_code::from(line - 10)),
+                None => KEYC_NONE,
+            };
+            let item = &mut self.items[id.0];
+            item.key = key;
+            item.keystr = if key == KEYC_NONE {
+                String::new()
+            } else {
+                key_string_lookup_key(key, 0)
+            };
+        }
+        for &id in level {
+            for line in &mut self.lines {
+                if line.item == id {
+                    line.flat = flat;
+                }
+            }
+        }
+    }
+
+    /// The line of the item with `tag` (`mode_tree_get_tag`).
+    pub fn find_tag(&self, tag: u64) -> Option<usize> {
+        self.lines.iter().position(|l| self.items[l.item.0].tag == tag)
+    }
+
+    /// Makes the line of the item with `tag` current, scrolled so it
+    /// shows (`mode_tree_set_current`), or the first line when there is
+    /// none. Says whether it was found.
+    pub fn set_current(&mut self, tag: u64) -> bool {
+        if let Some(found) = self.find_tag(tag) {
+            self.current = found as u32;
+            if self.current > self.height.saturating_sub(1) {
+                self.offset = self.current + 1 - self.height;
+            } else {
+                self.offset = 0;
+            }
+            return true;
+        }
+        self.current = 0;
+        self.offset = 0;
+        false
+    }
+
+    /// Scrolls so the current line shows after the height changed
+    /// (`mode_tree_check_selected`).
+    pub fn check_selected(&mut self) {
+        if self.current > self.height.wrapping_sub(1) {
+            self.offset = self.current + 1 - self.height;
+        }
+    }
+
+    /// The lines the tree has on a screen of `sy` rows
+    /// (`mode_tree_set_height`): what the mode's `asked` rows of preview
+    /// leave, or two thirds (half when the lines are fewer), and the
+    /// whole screen when that is under 10 or leaves under 2.
+    pub fn set_height(&mut self, sy: u32, asked: Option<u32>) {
+        match asked {
+            Some(height) => {
+                if height < sy {
+                    self.height = sy - height;
+                }
+            }
+            None => {
+                self.height = (sy / 3) * 2;
+                if self.height > self.lines.len() as u32 {
+                    self.height = sy / 2;
+                }
+            }
+        }
+        if self.height < 10 {
+            self.height = sy;
+        }
+        if sy.wrapping_sub(self.height) < 2 {
+            self.height = sy;
+        }
+    }
+
+    /// Moves up a line, to the last from the first with `wrap`
+    /// (`mode_tree_up`).
+    pub fn up(&mut self, wrap: bool) {
+        // An empty list has nothing to move to (upstream 2e9c6c25).
+        if self.lines.is_empty() {
+            return;
+        }
+        if self.current == 0 {
+            if wrap {
+                self.current = self.lines.len() as u32 - 1;
+                if self.lines.len() as u32 >= self.height {
+                    self.offset = self.lines.len() as u32 - self.height;
+                }
+            }
+        } else {
+            self.current -= 1;
+            if self.current < self.offset {
+                self.offset -= 1;
+            }
+        }
+    }
+
+    /// Moves down a line, to the first from the last with `wrap`
+    /// (`mode_tree_down`). Says whether it moved.
+    pub fn down(&mut self, wrap: bool) -> bool {
+        if self.lines.is_empty() {
+            return false;
+        }
+        if self.current == self.lines.len() as u32 - 1 {
+            if !wrap {
+                return false;
+            }
+            self.current = 0;
+            self.offset = 0;
+        } else {
+            self.current += 1;
+            if self.current > (self.offset + self.height).wrapping_sub(1) {
+                self.offset += 1;
+            }
+        }
+        true
+    }
+
+    /// Expands the current line's item. Says whether that changed it, and
+    /// so whether the tree is to be built again.
+    pub fn expand_current(&mut self) -> bool {
+        self.set_current_expanded(true)
+    }
+
+    /// Collapses the current line's item, as [`ModeTree::expand_current`].
+    pub fn collapse_current(&mut self) -> bool {
+        self.set_current_expanded(false)
+    }
+
+    fn set_current_expanded(&mut self, expanded: bool) -> bool {
+        let Some(id) = self.current_item() else {
+            return false;
+        };
+        let item = &mut self.items[id.0];
+        let changed = item.expanded != expanded;
+        item.expanded = expanded;
+        changed
+    }
+
+    /// Expands the item with `tag` if it shows (`mode_tree_expand`), as
+    /// [`ModeTree::expand_current`].
+    pub fn expand_tag(&mut self, tag: u64) -> bool {
+        let Some(found) = self.find_tag(tag) else {
+            return false;
+        };
+        let item = &mut self.items[self.lines[found].item.0];
+        let changed = !item.expanded;
+        item.expanded = true;
+        changed
+    }
+
+    /// How many lines are tagged (`mode_tree_count_tagged`).
+    pub fn count_tagged(&self) -> u32 {
+        self.lines.iter().filter(|l| self.items[l.item.0].tagged).count() as u32
+    }
+
+    /// The tagged lines' items in order, or the current one when none is
+    /// tagged and `current` is set (the items `mode_tree_each_tagged`
+    /// calls back for).
+    pub fn tagged_or_current(&self, current: bool) -> Vec<TreeItemId> {
+        let tagged: Vec<TreeItemId> = self
+            .lines
+            .iter()
+            .map(|l| l.item)
+            .filter(|&id| self.items[id.0].tagged)
+            .collect();
+        if tagged.is_empty() && current {
+            return self.current_item().into_iter().collect();
+        }
+        tagged
+    }
+
+    fn clear_tagged(&mut self, level: &[TreeItemId]) {
+        for &id in level {
+            self.items[id.0].tagged = false;
+            let children = self.items[id.0].children.clone();
+            self.clear_tagged(&children);
+        }
+    }
+
+    /// Tags or untags the current line's item (t). Parents and children
+    /// are never both tagged: tagging it untags its parents and what is
+    /// under it. With `then_down` (from the mouse) the next line becomes
+    /// current.
+    fn toggle_tag_current(&mut self, then_down: bool) {
+        let Some(id) = self.current_item() else {
+            return;
+        };
+        if self.items[id.0].no_tag {
+            return;
+        }
+        if self.items[id.0].tagged {
+            self.items[id.0].tagged = false;
+        } else {
+            let mut parent = self.items[id.0].parent;
+            while let Some(p) = parent {
+                self.items[p.0].tagged = false;
+                parent = self.items[p.0].parent;
+            }
+            let children = self.items[id.0].children.clone();
+            self.clear_tagged(&children);
+            self.items[id.0].tagged = true;
+        }
+        if then_down {
+            self.down(false);
+        }
+    }
+
+    /// The line the current one swaps with, `direction` lines at a time
+    /// (see [`swap_partner`]).
+    pub fn swap_target(&self, direction: i32) -> Option<usize> {
+        let depths: Vec<u32> = self.lines.iter().map(|l| l.depth).collect();
+        swap_partner(&depths, self.current as usize, direction)
+    }
+
+    /// The next item after the current line's that `matches`, in the
+    /// direction set, through every item whether it shows or not, and
+    /// round to the start (`mode_tree_search_forward` and `_backward`).
+    /// None without a search, or when only the current item matches.
+    pub fn search_next(&self, mut matches: impl FnMut(&Item<T>, &CString) -> bool) -> Option<TreeItemId> {
+        let search = self.search.as_ref()?;
+        let last = self.current_item()?;
+        let mut id = last;
+        loop {
+            id = match self.search_dir {
+                SearchDir::Forward => self.next_in_order(id),
+                SearchDir::Backward => self.prev_in_order(id),
+            }?;
+            if id == last {
+                return None;
+            }
+            if matches(&self.items[id.0], search) {
+                return Some(id);
+            }
+        }
+    }
+
+    /// The item after `id` in a walk of the whole tree, the first at the
+    /// end.
+    fn next_in_order(&self, mut id: TreeItemId) -> Option<TreeItemId> {
+        if let Some(&first) = self.items[id.0].children.first() {
+            return Some(first);
+        }
+        loop {
+            if let Some(next) = self.next_sibling(id) {
+                return Some(next);
+            }
+            match self.items[id.0].parent {
+                Some(p) => id = p,
+                None => return self.roots.first().copied(),
+            }
+        }
+    }
+
+    /// The item before `id` in a walk of the whole tree, the last at the
+    /// start.
+    fn prev_in_order(&self, id: TreeItemId) -> Option<TreeItemId> {
+        let prev = match self.prev_sibling(id) {
+            Some(prev) => Some(prev),
+            None => match self.items[id.0].parent {
+                Some(p) => return Some(p),
+                None => self.roots.last().copied(),
+            },
+        };
+        // The last item under it.
+        let mut id = prev?;
+        while let Some(&last) = self.items[id.0].children.last() {
+            id = last;
+        }
+        Some(id)
+    }
+
+    /// Expands every item above `id`, so it shows after a build.
+    pub fn expand_parents(&mut self, id: TreeItemId) {
+        let mut parent = self.items[id.0].parent;
+        while let Some(p) = parent {
+            self.items[p.0].expanded = true;
+            parent = self.items[p.0].parent;
+        }
+    }
+
+    /// Acts on a key that is not a mouse key (the tree part of
+    /// `mode_tree_key`), with `mouse` when it came with a mouse event.
+    /// The lines are not empty.
+    pub fn key(&mut self, key: key_code, mouse: bool) -> TreeKey {
+        use keys::*;
+        debug_assert!(!self.lines.is_empty());
+        let last = self.lines.len() as u32 - 1;
+
+        if let Some(choice) = self.lines.iter().position(|l| self.items[l.item.0].key == key) {
+            self.current = choice as u32;
+            return TreeKey::Choose;
+        }
+
+        let line = self.lines[self.current as usize];
+        let current = line.item;
+        match key {
+            Q | ESC | CTRL_G => return TreeKey::Close,
+            UP | K | KEYC_WHEELUP_PANE | CTRL_P => self.up(true),
+            DOWN | J | KEYC_WHEELDOWN_PANE | CTRL_N => {
+                self.down(true);
+            }
+            UP_SHIFT | UPPER_K => return TreeKey::Swap(-1),
+            DOWN_SHIFT | UPPER_J => return TreeKey::Swap(1),
+            PPAGE | CTRL_B => {
+                for _ in 0..self.height {
+                    if self.current == 0 {
+                        break;
+                    }
+                    self.up(true);
+                }
+            }
+            NPAGE | CTRL_F => {
+                for _ in 0..self.height {
+                    if self.current == last {
+                        break;
+                    }
+                    self.down(true);
+                }
+            }
+            HOME | G => {
+                self.current = 0;
+                self.offset = 0;
+            }
+            END | UPPER_G => {
+                self.current = last;
+                if self.current > self.height.wrapping_sub(1) {
+                    self.offset = self.current + 1 - self.height;
+                } else {
+                    self.offset = 0;
+                }
+            }
+            T => self.toggle_tag_current(mouse),
+            UPPER_T => {
+                for l in &self.lines {
+                    self.items[l.item.0].tagged = false;
+                }
+            }
+            CTRL_T => {
+                for i in 0..self.lines.len() {
+                    let id = self.lines[i].item;
+                    let tagged = match self.items[id.0].parent {
+                        None => !self.items[id.0].no_tag,
+                        Some(p) => self.items[p.0].no_tag,
+                    };
+                    self.items[id.0].tagged = tagged;
+                }
+            }
+            UPPER_O => {
+                self.sort_crit.next_order();
+                return TreeKey::Rebuild;
+            }
+            R => {
+                self.sort_crit.reversed = !self.sort_crit.reversed;
+                return TreeKey::Rebuild;
+            }
+            LEFT | H | MINUS => {
+                let target = if line.flat || !self.items[current.0].expanded {
+                    self.items[current.0].parent
+                } else {
+                    Some(current)
+                };
+                match target {
+                    None => self.up(false),
+                    Some(id) => {
+                        self.items[id.0].expanded = false;
+                        self.current = self.items[id.0].line;
+                        return TreeKey::Rebuild;
+                    }
+                }
+            }
+            RIGHT | L | PLUS => {
+                if line.flat || self.items[current.0].expanded {
+                    self.down(false);
+                } else {
+                    self.items[current.0].expanded = true;
+                    return TreeKey::Rebuild;
+                }
+            }
+            META_MINUS => {
+                for i in 0..self.roots.len() {
+                    let id = self.roots[i];
+                    self.items[id.0].expanded = false;
+                }
+                return TreeKey::Rebuild;
+            }
+            META_PLUS => {
+                for i in 0..self.roots.len() {
+                    let id = self.roots[i];
+                    self.items[id.0].expanded = true;
+                }
+                return TreeKey::Rebuild;
+            }
+            QUESTION | SLASH | CTRL_S => {
+                self.search_dir = SearchDir::Forward;
+                return TreeKey::SearchPrompt;
+            }
+            N => {
+                self.search_dir = SearchDir::Forward;
+                return TreeKey::Search;
+            }
+            UPPER_N => {
+                self.search_dir = SearchDir::Backward;
+                return TreeKey::Search;
+            }
+            F => return TreeKey::FilterPrompt,
+            V => {
+                self.preview = !self.preview;
+                return TreeKey::Preview;
+            }
+            _ => (),
+        }
+        TreeKey::Pass
+    }
+}
+
+/// The keys of the tree, as patterns.
+mod keys {
+    use crate::{KEYC_CTRL, KEYC_META, KEYC_SHIFT, key_code, keyc};
+
+    const fn k(c: u8) -> key_code {
+        c as key_code
+    }
+    pub const Q: key_code = k(b'q');
+    pub const ESC: key_code = k(b'\x1b');
+    pub const CTRL_G: key_code = k(b'g') | KEYC_CTRL;
+    pub const K: key_code = k(b'k');
+    pub const CTRL_P: key_code = k(b'p') | KEYC_CTRL;
+    pub const J: key_code = k(b'j');
+    pub const CTRL_N: key_code = k(b'n') | KEYC_CTRL;
+    pub const UPPER_K: key_code = k(b'K');
+    pub const UPPER_J: key_code = k(b'J');
+    pub const CTRL_B: key_code = k(b'b') | KEYC_CTRL;
+    pub const CTRL_F: key_code = k(b'f') | KEYC_CTRL;
+    pub const G: key_code = k(b'g');
+    pub const UPPER_G: key_code = k(b'G');
+    pub const T: key_code = k(b't');
+    pub const UPPER_T: key_code = k(b'T');
+    pub const CTRL_T: key_code = k(b't') | KEYC_CTRL;
+    pub const UPPER_O: key_code = k(b'O');
+    pub const R: key_code = k(b'r');
+    pub const H: key_code = k(b'h');
+    pub const L: key_code = k(b'l');
+    pub const MINUS: key_code = k(b'-');
+    pub const PLUS: key_code = k(b'+');
+    pub const META_MINUS: key_code = k(b'-') | KEYC_META;
+    pub const META_PLUS: key_code = k(b'+') | KEYC_META;
+    pub const QUESTION: key_code = k(b'?');
+    pub const SLASH: key_code = k(b'/');
+    pub const CTRL_S: key_code = k(b's') | KEYC_CTRL;
+    pub const N: key_code = k(b'n');
+    pub const UPPER_N: key_code = k(b'N');
+    pub const F: key_code = k(b'f');
+    pub const V: key_code = k(b'v');
+    pub const UP: key_code = keyc::KEYC_UP as key_code;
+    pub const DOWN: key_code = keyc::KEYC_DOWN as key_code;
+    pub const UP_SHIFT: key_code = keyc::KEYC_UP as key_code | KEYC_SHIFT;
+    pub const DOWN_SHIFT: key_code = keyc::KEYC_DOWN as key_code | KEYC_SHIFT;
+    pub const PPAGE: key_code = keyc::KEYC_PPAGE as key_code;
+    pub const NPAGE: key_code = keyc::KEYC_NPAGE as key_code;
+    pub const HOME: key_code = keyc::KEYC_HOME as key_code;
+    pub const END: key_code = keyc::KEYC_END as key_code;
+    pub const LEFT: key_code = keyc::KEYC_LEFT as key_code;
+    pub const RIGHT: key_code = keyc::KEYC_RIGHT as key_code;
+}
+
+/// The line `current` swaps with, given every line's depth: the next
+/// line at the same depth under the same parent, `direction` lines at a
+/// time, up when it is below 0. Deeper lines in between (children of a
+/// line passed) are stepped over. None when the walk leaves the list or
+/// reaches a line nearer the root first.
+pub fn swap_partner(depths: &[u32], current: usize, direction: i32) -> Option<usize> {
+    let current_depth = *depths.get(current)?;
+    let step = direction.unsigned_abs() as usize;
+    let mut i = current;
+    loop {
+        i = if direction < 0 {
+            i.checked_sub(step)?
+        } else {
+            Some(i + step).filter(|&i| i < depths.len())?
+        };
+        if depths[i] <= current_depth {
+            return (depths[i] == current_depth).then_some(i);
+        }
+    }
+}
+

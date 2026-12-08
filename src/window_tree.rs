@@ -217,7 +217,7 @@ unsafe fn window_tree_build_pane(
     wl: Winlink,
     wp: *mut window_pane,
     modedata: NonNull<c_void>,
-    parent: *mut mode_tree_item,
+    parent: TreeItemId,
 ) {
     unsafe {
         let data: NonNull<window_tree_modedata> = modedata.cast();
@@ -237,7 +237,7 @@ unsafe fn window_tree_build_pane(
 
         mode_tree_add(
             (*data.as_ptr()).data,
-            parent,
+            Some(parent),
             item.cast(),
             wp as u64,
             cstr_to_str(name),
@@ -281,14 +281,14 @@ unsafe fn window_tree_build_window(
     wl: Winlink,
     modedata: NonNull<c_void>,
     sort_crit: &SortCriteria,
-    parent: *mut mode_tree_item,
+    parent: TreeItemId,
     filter: *const u8,
 ) -> i32 {
     unsafe {
         let data: NonNull<window_tree_modedata> = modedata.cast();
         let item: *mut window_tree_itemdata;
 
-        let mti: *mut mode_tree_item;
+        let mti: TreeItemId;
         let name: *mut u8;
         let text: *mut u8;
 
@@ -316,7 +316,7 @@ unsafe fn window_tree_build_window(
 
             mti = mode_tree_add(
                 (*data.as_ptr()).data,
-                parent,
+                Some(parent),
                 item.cast(),
                 window_tree_winlink_tag(wl.id),
                 cstr_to_str(name),
@@ -392,7 +392,7 @@ unsafe fn window_tree_build_session(
         let expanded = (*data).type_ != window_tree_type::WINDOW_TREE_SESSION;
         let mti = mode_tree_add(
             (*data).data,
-            null_mut(),
+            None,
             item.cast(),
             s as u64,
             &(*s).name,

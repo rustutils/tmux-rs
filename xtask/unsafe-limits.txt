@@ -64,7 +64,7 @@
 25 src/menu_/mod.rs
 2 src/message_log/mod.rs
 4 src/mode_ops.rs
-112 src/mode_tree.rs
+86 src/mode_tree/mod.rs
 6 src/monitor/mod.rs
 9 src/names.rs
 4 src/options_/changes.rs
@@ -100,7 +100,7 @@
 11 src/tty_keys.rs
 20 src/tty_term_.rs
 5 src/utempter.rs
-11 src/utf8.rs
+9 src/utf8.rs
 2 src/wait_channel/mod.rs
 189 src/window_.rs
 12 src/window_border.rs
