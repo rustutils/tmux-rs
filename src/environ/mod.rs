@@ -32,6 +32,11 @@ pub fn global_environ_value(name: &[u8]) -> Option<Vec<u8>> {
     with_global_environ(|env| env.value(name).map(<[u8]>::to_vec))
 }
 
+/// A copy of the global environment, for code that lists it.
+pub fn global_environ_copy() -> Environ {
+    with_global_environ(|env| env.clone())
+}
+
 /// Sets `name` in the global environment.
 pub fn global_environ_set(name: &[u8], value: &[u8], flags: EnvironFlags) {
     with_global_environ(|env| env.set(name, value, flags));

@@ -253,6 +253,82 @@ const MANY_WINDOWS: &[&str] = &[
     "0:3",
 ];
 
+/// A hook set and fired once, and customize mode showing only it.
+const HOOK_SET: &[&str] = &[
+    "set-hook",
+    "-g",
+    "after-new-window",
+    "display hi",
+    ";",
+    "new-window",
+    "-d",
+    "-t",
+    "0:",
+    ";",
+    "customize-mode",
+    "-f",
+    "#{==:#{option_name},after-new-window}",
+    "-t",
+    "0:0.0",
+];
+
+/// A hook monitor and a user hook, and customize mode showing only
+/// them.
+const MONITOR_SET: &[&str] = &[
+    "set-hook",
+    "-g",
+    "-B",
+    "@mon::#{session_name}",
+    "display x",
+    ";",
+    "set-hook",
+    "-g",
+    "@usr",
+    "display y",
+    ";",
+    "customize-mode",
+    "-f",
+    "#{m:@*,#{option_name}}",
+    "-t",
+    "0:0.0",
+];
+
+/// Variables set, hidden and removed in the global environment, one set
+/// in session 0 too, and customize mode showing only them.
+const ENVIRONMENT_SET: &[&str] = &[
+    "set-environment",
+    "-g",
+    "TESTA",
+    "one",
+    ";",
+    "set-environment",
+    "-gh",
+    "TESTB",
+    "two",
+    ";",
+    "set-environment",
+    "-gr",
+    "TESTC",
+    ";",
+    "set-environment",
+    "-t",
+    "0",
+    "TESTA",
+    "local",
+    ";",
+    "set-environment",
+    "-t",
+    "0",
+    "-r",
+    "TESTD",
+    ";",
+    "customize-mode",
+    "-f",
+    "#{m:TEST*,#{environment_name}}",
+    "-t",
+    "0:0.0",
+];
+
 const TREE_MODE: &str = "tree-mode";
 const BUFFER_MODE: &str = "buffer-mode";
 const OPTIONS_MODE: &str = "options-mode";
@@ -753,6 +829,67 @@ const CASES: &[ModeCase] = &[
         &["j", "l", "j", "Enter", "C-u", "42", "Enter"],
         OPTIONS_MODE,
     ),
+    // A filter that matches nothing walks every key binding (3.8
+    // looped for ever there before de086f98).
+    case(
+        "customize_filtered_to_nothing",
+        &["customize-mode", "-f", "#{==:1,0}", "-t", "0:0.0"],
+        &[],
+        OPTIONS_MODE,
+    ),
+    // A hook that fired once: its category, the hook and its command
+    // with the fire count (the time masked).
+    masked(
+        "customize_hook",
+        HOOK_SET,
+        &["M-+", "C-s", "after-new-window", "Enter"],
+        OPTIONS_MODE,
+    ),
+    masked(
+        "customize_hook_command",
+        HOOK_SET,
+        &["M-+", "C-s", "after-new-window", "Enter", "j"],
+        OPTIONS_MODE,
+    ),
+    // A monitor and a user hook in the hook categories.
+    masked("customize_monitor", MONITOR_SET, &["M-+"], OPTIONS_MODE),
+    masked(
+        "customize_monitor_shown",
+        MONITOR_SET,
+        &["M-+", "C-s", "@mon", "Enter"],
+        OPTIONS_MODE,
+    ),
+    masked(
+        "customize_user_hook_shown",
+        MONITOR_SET,
+        &["M-+", "C-s", "@usr", "Enter"],
+        OPTIONS_MODE,
+    ),
+    // Variables set, hidden and removed, globally and in the session.
+    case(
+        "customize_environment",
+        ENVIRONMENT_SET,
+        &["M-+"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_environment_hidden",
+        ENVIRONMENT_SET,
+        &["M-+", "C-s", "TESTB", "Enter"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_environment_removed",
+        ENVIRONMENT_SET,
+        &["M-+", "C-s", "TESTC", "Enter"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_environment_of_the_session",
+        ENVIRONMENT_SET,
+        &["M-+", "G", "k"],
+        OPTIONS_MODE,
+    ),
     chosen(
         "tree_search_in_lower_case",
         &[
@@ -965,14 +1102,7 @@ const CASES: &[ModeCase] = &[
 /// The cases that differ from 3.8, with the issue that makes them match.
 /// The mode tree is drawn as 3.8 since run C and tree mode since run D.
 /// Customize mode differs by its own changes, run E.
-const KNOWN: &[(&str, &str)] = &[
-    ("customize_help", "ENG-174"),
-    ("customize_mode", "ENG-174"),
-    ("customize_mode_moved", "ENG-174"),
-    ("customize_flag_toggled", "ENG-174"),
-    ("customize_option_reset", "ENG-174"),
-    ("customize_option_set", "ENG-174"),
-];
+const KNOWN: &[(&str, &str)] = &[];
 
 /// The overlays net's case for `c`: an 80 column terminal, the mode
 /// opened, the keys typed, the pane's mode and the buffers asked.
@@ -1155,6 +1285,16 @@ like_3_8! {
     customize_flag_toggled_like_3_8 => "customize_flag_toggled",
     customize_option_reset_like_3_8 => "customize_option_reset",
     customize_option_set_like_3_8 => "customize_option_set",
+    customize_filtered_to_nothing_like_3_8 => "customize_filtered_to_nothing",
+    customize_hook_like_3_8 => "customize_hook",
+    customize_hook_command_like_3_8 => "customize_hook_command",
+    customize_monitor_like_3_8 => "customize_monitor",
+    customize_monitor_shown_like_3_8 => "customize_monitor_shown",
+    customize_user_hook_shown_like_3_8 => "customize_user_hook_shown",
+    customize_environment_like_3_8 => "customize_environment",
+    customize_environment_hidden_like_3_8 => "customize_environment_hidden",
+    customize_environment_removed_like_3_8 => "customize_environment_removed",
+    customize_environment_of_the_session_like_3_8 => "customize_environment_of_the_session",
     tree_search_in_lower_case_like_3_8 => "tree_search_in_lower_case",
     tree_search_with_upper_case_like_3_8 => "tree_search_with_upper_case",
     tree_filter_cleared_like_3_8 => "tree_filter_cleared",

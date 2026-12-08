@@ -13,6 +13,8 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use crate::cmd_::options_access::OptionTree;
 use crate::hook_monitor::option_tree_ptr;
+use crate::customize_preview::{self, EnvironFacts, KeyFacts, OptionFacts, OptionKind, Para};
+use crate::environ::Environ;
 use crate::sort::SortCriteria;
 use crate::*;
 use crate::options_::*;
@@ -20,10 +22,14 @@ use crate::options_::*;
 static WINDOW_CUSTOMIZE_DEFAULT_FORMAT: &str = concat!(
     "#{?is_option,",
     "#{?option_is_global,,#[reverse](#{option_scope})#[default] }",
-    "#[ignore]",
-    "#{option_value}#{?option_unit, #{option_unit},}",
+    "#[fg=themelightgrey]#[ignore]#{option_value}",
+    "#{?option_unit, #{option_unit},}",
+    ",",
+    "#{?is_environment,",
+    "#[fg=themelightgrey]#[ignore]#{environment_value}",
     ",",
     "#{key}",
+    "}",
     "}"
 );
 
@@ -65,6 +71,16 @@ enum window_customize_scope {
     WINDOW_CUSTOMIZE_GLOBAL_WINDOW,
     WINDOW_CUSTOMIZE_WINDOW,
     WINDOW_CUSTOMIZE_PANE,
+    WINDOW_CUSTOMIZE_GLOBAL_ENVIRONMENT,
+    WINDOW_CUSTOMIZE_SESSION_ENVIRONMENT,
+}
+
+/// Whether an option line is listed under the options or the hooks
+/// (`window_customize_option_type`).
+#[derive(Copy, Clone, Eq, PartialEq)]
+enum window_customize_option_type {
+    WINDOW_CUSTOMIZE_OPTIONS,
+    WINDOW_CUSTOMIZE_HOOKS,
 }
 
 #[repr(i32)]
@@ -74,12 +90,17 @@ enum window_customize_change {
     WINDOW_CUSTOMIZE_RESET,
 }
 
-/// A line of the customize mode: an option (or one item of an array
-/// option) in a tree, or a key binding (its key line and the lines under
-/// it share the value).
+/// A line of the customize mode: an option or hook (or one item of an
+/// array) in a tree, a key binding (its key line and the lines under it
+/// share the value), or an environment variable.
 #[derive(Clone, PartialEq, Eq)]
 pub struct window_customize_itemdata {
     scope: window_customize_scope,
+    /// Under the options or the hooks, for an option line.
+    option_type: window_customize_option_type,
+    /// The session of a session environment variable, as it was when the
+    /// tree was built.
+    environ_session: Option<SessionId>,
 
     /// The key table of a key binding.
     table: Vec<u8>,
@@ -115,6 +136,42 @@ pub struct window_customize_modedata {
 
     fs: cmd_find_state,
     change: window_customize_change,
+}
+
+impl window_customize_itemdata {
+    /// Whether the line is a key binding.
+    fn is_key(&self) -> bool {
+        self.scope == window_customize_scope::WINDOW_CUSTOMIZE_KEY
+    }
+
+    /// Whether the line is an environment variable.
+    fn is_environment(&self) -> bool {
+        matches!(
+            self.scope,
+            window_customize_scope::WINDOW_CUSTOMIZE_GLOBAL_ENVIRONMENT
+                | window_customize_scope::WINDOW_CUSTOMIZE_SESSION_ENVIRONMENT
+        )
+    }
+
+    /// A line of an option or hook in `tree`.
+    fn option(
+        scope: window_customize_scope,
+        option_type: window_customize_option_type,
+        tree: Option<OptionTree>,
+        name: &str,
+        array_key: Option<ArrayKey>,
+    ) -> Self {
+        window_customize_itemdata {
+            scope,
+            option_type,
+            environ_session: None,
+            table: Vec::new(),
+            key: 0,
+            tree,
+            name: name.to_string(),
+            array_key,
+        }
+    }
 }
 
 /// The array key of an item, None for a whole option.
@@ -174,6 +231,8 @@ unsafe fn window_customize_get_tree(scope: window_customize_scope, fs: *mut cmd_
             window_customize_scope::WINDOW_CUSTOMIZE_GLOBAL_WINDOW => Some(OptionTree::GlobalWindow),
             window_customize_scope::WINDOW_CUSTOMIZE_WINDOW => (*fs).w.map(OptionTree::Window),
             window_customize_scope::WINDOW_CUSTOMIZE_PANE => (*fs).wp.map(OptionTree::Pane),
+            window_customize_scope::WINDOW_CUSTOMIZE_GLOBAL_ENVIRONMENT
+            | window_customize_scope::WINDOW_CUSTOMIZE_SESSION_ENVIRONMENT => None,
         }
     }
 }
@@ -196,7 +255,11 @@ unsafe fn window_customize_check_item(
             cmd_find_from_pane(fsp, pane_ptr_from_id((*data).wp), cmd_find_flags::empty());
         }
 
-        item.tree == window_customize_get_tree(item.scope, fsp)
+        match item.scope {
+            window_customize_scope::WINDOW_CUSTOMIZE_GLOBAL_ENVIRONMENT => true,
+            window_customize_scope::WINDOW_CUSTOMIZE_SESSION_ENVIRONMENT => item.environ_session == (*fsp).s,
+            _ => item.tree == window_customize_get_tree(item.scope, fsp),
+        }
     }
 }
 
@@ -219,7 +282,8 @@ unsafe fn window_customize_scope_text(
                 window_pane_index((*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()), &raw mut idx);
                 format_nul!("pane {}", idx)
             }
-            window_customize_scope::WINDOW_CUSTOMIZE_SESSION => {
+            window_customize_scope::WINDOW_CUSTOMIZE_SESSION
+            | window_customize_scope::WINDOW_CUSTOMIZE_SESSION_ENVIRONMENT => {
                 format_nul!("session {}", (*(*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())).name)
             }
             window_customize_scope::WINDOW_CUSTOMIZE_WINDOW => {
@@ -230,10 +294,32 @@ unsafe fn window_customize_scope_text(
     }
 }
 
+/// How an option is listed: a hook of the table, an option with a
+/// monitor, a user option named after an event, or an option.
+///
+/// # Safety
+/// `o` must be a valid entry.
+unsafe fn window_customize_option_kind(o: *mut options_entry) -> OptionKind {
+    unsafe {
+        let oe = options_table_entry(o);
+        let name = options_name(o);
+        if !oe.is_null() && (*oe).flags & OPTIONS_TABLE_IS_HOOK != 0 {
+            OptionKind::Hook
+        } else if (*o).monitor().is_some() {
+            OptionKind::Monitor
+        } else if name.starts_with('@') && crate::hooks::hooks_is_event(name) {
+            OptionKind::UserHook
+        } else {
+            OptionKind::Option
+        }
+    }
+}
+
 unsafe fn window_customize_build_array(
     data: *mut window_customize_modedata,
     top: TreeItemId,
     scope: window_customize_scope,
+    option_type: window_customize_option_type,
     tree: Option<OptionTree>,
     o: *mut options_entry,
     ft: *mut format_tree,
@@ -248,14 +334,8 @@ unsafe fn window_customize_build_array(
             let value = options_to_string(o, Some(&key), false);
             format_add_bytes(ft, b"option_value", &value);
 
-            let item = window_customize_itemdata {
-                scope,
-                table: Vec::new(),
-                key: 0,
-                tree,
-                name: options_name(o).to_string(),
-                array_key: Some(key.clone()),
-            };
+            let item =
+                window_customize_itemdata::option(scope, option_type, tree, options_name(o), Some(key.clone()));
 
             let text: *mut u8 = format_expand(ft, (*data).format);
             let tag = window_customize_get_tag(o, Some(&key), oe);
@@ -281,6 +361,7 @@ unsafe fn window_customize_build_option(
     ft: *mut format_tree,
     filter: *const u8,
     fs: *mut cmd_find_state,
+    option_type: window_customize_option_type,
 ) {
     unsafe {
         let oe = options_table_entry(o);
@@ -289,7 +370,9 @@ unsafe fn window_customize_build_option(
         let mut global: i32 = 0;
         let mut array: i32 = 0;
 
-        if !oe.is_null() && (*oe).flags & OPTIONS_TABLE_IS_HOOK != 0 {
+        let kind = window_customize_option_kind(o);
+        let is_hook_type = option_type == window_customize_option_type::WINDOW_CUSTOMIZE_HOOKS;
+        if kind.is_hook() != is_hook_type {
             return;
         }
         if !oe.is_null() && (*oe).flags & OPTIONS_TABLE_IS_ARRAY != 0 {
@@ -309,6 +392,8 @@ unsafe fn window_customize_build_option(
         format_add!(ft, "option_name", "{}", name);
         format_add!(ft, "option_is_global", "{global}");
         format_add!(ft, "option_is_array", "{array}");
+        format_add!(ft, "option_is_hook", "{}", (kind == OptionKind::Hook) as i32);
+        format_add!(ft, "option_is_monitor", "{}", (kind == OptionKind::Monitor) as i32);
 
         let mut text = window_customize_scope_text(scope, fs);
         format_add!(ft, "option_scope", "{}", _s(text));
@@ -319,6 +404,13 @@ unsafe fn window_customize_build_option(
         } else {
             format_add!(ft, "option_unit", "{}", "");
         }
+
+        let monitor = if kind == OptionKind::Monitor {
+            crate::hook_monitor::hooks_monitor_to_string(o).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        format_add!(ft, "option_monitor", "{monitor}");
 
         if array == 0 {
             let value = options_to_string(o, None, false);
@@ -336,14 +428,7 @@ unsafe fn window_customize_build_option(
         // The tree the option was found in is the scope's.
         let tree = window_customize_get_tree(scope, fs);
         debug_assert_eq!(tree.map_or(null_mut(), |tree| option_tree_ptr(tree)), options_owner(o));
-        let item = window_customize_itemdata {
-            scope,
-            table: Vec::new(),
-            key: 0,
-            tree,
-            name: name.to_string(),
-            array_key: None,
-        };
+        let item = window_customize_itemdata::option(scope, option_type, tree, name, None);
 
         if array != 0 {
             text = null_mut();
@@ -363,7 +448,7 @@ unsafe fn window_customize_build_option(
         free_(text);
 
         if array != 0 {
-            window_customize_build_array(data, top, scope, tree, o, ft);
+            window_customize_build_array(data, top, scope, option_type, tree, o, ft);
         }
     }
 }
@@ -399,6 +484,7 @@ unsafe fn window_customize_build_options(
     ft: *mut format_tree,
     filter: *const u8,
     fs: *mut cmd_find_state,
+    option_type: window_customize_option_type,
 ) {
     unsafe {
         let mut list = Vec::new();
@@ -446,7 +532,7 @@ unsafe fn window_customize_build_options(
             } else {
                 scope0
             };
-            window_customize_build_option(data, top, scope, o, ft, filter, fs);
+            window_customize_build_option(data, top, scope, o, ft, filter, fs, option_type);
         }
 
         for loop_ in options_entries(oo0) {
@@ -468,7 +554,7 @@ unsafe fn window_customize_build_options(
             } else {
                 scope0
             };
-            window_customize_build_option(data, top, scope, o, ft, filter, fs);
+            window_customize_build_option(data, top, scope, o, ft, filter, fs, option_type);
         }
     }
 }
@@ -500,6 +586,7 @@ unsafe fn window_customize_build_keys(
         let ft = format_create_from_state(null_mut(), null_mut(), fs);
         format_add!(ft, "is_option", "0");
         format_add!(ft, "is_key", "1");
+        format_add!(ft, "is_environment", "0");
 
         for bd in key_bindings_list(kt) {
             format_add!(ft, "key", "{}", key_string_lookup_key(bd.key, 0),);
@@ -517,6 +604,8 @@ unsafe fn window_customize_build_keys(
 
             let item = window_customize_itemdata {
                 scope: window_customize_scope::WINDOW_CUSTOMIZE_KEY,
+                option_type: window_customize_option_type::WINDOW_CUSTOMIZE_OPTIONS,
+                environ_session: None,
                 table: kt.to_vec(),
                 key: bd.key,
                 tree: None,
@@ -541,7 +630,7 @@ unsafe fn window_customize_build_keys(
             free_(expanded);
 
             let tmp = cmd_list_print(&*bd.cmds.as_ptr(), 0);
-            let mut text = format_nul!("#[ignore]{}", _s(tmp));
+            let mut text = format_nul!("#[fg=themelightgrey]#[ignore]{}", _s(tmp));
             free_(tmp);
             let mut mti = mode_tree_add(
                 (*data).data,
@@ -557,7 +646,7 @@ unsafe fn window_customize_build_keys(
             free_(text);
 
             if let Some(note) = &bd.note {
-                text = format_nul!("#[ignore]{}", String::from_utf8_lossy(note));
+                text = format_nul!("#[fg=themelightgrey]#[ignore]{}", String::from_utf8_lossy(note));
             } else {
                 text = xstrdup(c!("")).as_ptr();
             }
@@ -574,27 +663,109 @@ unsafe fn window_customize_build_keys(
             mode_tree_no_tag((*data).data, mti);
             free_(text);
 
-            let flag = if bd.repeat {
-                c!("on")
-            } else {
-                c!("off")
-            };
+            let flag = if bd.repeat { "on" } else { "off" };
+            text = format_nul!("#[fg=themelightgrey]#[ignore]{flag}");
             mti = mode_tree_add(
                 (*data).data,
                 Some(child),
                 Some(item.clone()),
                 tag | (bd.key << 3) | (2 << 1) | 1,
                 "Repeat",
-                flag,
+                text,
                 None,
             );
             mode_tree_draw_as_parent((*data).data, mti);
             mode_tree_no_tag((*data).data, mti);
+            free_(text);
 
         }
 
         format_free(ft);
     }
+}
+
+/// A category of environment variables, global or of the target's
+/// session (`window_customize_build_environment`). A removed variable is
+/// listed as -NAME without a value.
+///
+/// # Safety
+/// `data` must be the mode's data, `ft` a format tree and `fs` a valid
+/// find state.
+unsafe fn window_customize_build_environment(
+    data: *mut window_customize_modedata,
+    title: &str,
+    tag: u64,
+    scope: window_customize_scope,
+    env: &Environ,
+    ft: *mut format_tree,
+    filter: *const u8,
+    fs: *mut cmd_find_state,
+) {
+    unsafe {
+        let top = mode_tree_add((*data).data, None, None, tag, title, null_mut(), Some(false));
+        mode_tree_no_tag((*data).data, top);
+
+        let global = scope == window_customize_scope::WINDOW_CUSTOMIZE_GLOBAL_ENVIRONMENT;
+        format_add!(ft, "is_option", "0");
+        format_add!(ft, "is_key", "0");
+        format_add!(ft, "is_environment", "1");
+        format_add!(ft, "environment_is_global", "{}", global as i32);
+        let text = window_customize_scope_text(scope, fs);
+        format_add!(ft, "environment_scope", "{}", _s(text));
+        free_(text);
+
+        for envent in env.iter() {
+            format_add_bytes(ft, b"environment_name", envent.name());
+            format_add!(ft, "environment_hidden", "{}", envent.is_hidden() as i32);
+            format_add!(ft, "environment_removed", "{}", envent.value().is_none() as i32);
+            format_add_bytes(ft, b"environment_value", envent.value().unwrap_or_default());
+
+            if !filter.is_null() {
+                let expanded = format_expand(ft, filter);
+                if !format_true(expanded) {
+                    free_(expanded);
+                    continue;
+                }
+                free_(expanded);
+            }
+
+            let name = String::from_utf8_lossy(envent.name()).into_owned();
+            let item = window_customize_itemdata {
+                scope,
+                option_type: window_customize_option_type::WINDOW_CUSTOMIZE_OPTIONS,
+                environ_session: if global { None } else { (*fs).s },
+                table: Vec::new(),
+                key: 0,
+                tree: None,
+                name: name.clone(),
+                array_key: None,
+            };
+            let (line, text) = match envent.value() {
+                None => (format!("-{name}"), null_mut()),
+                Some(_) => (name, format_expand(ft, (*data).format)),
+            };
+            mode_tree_add(
+                (*data).data,
+                Some(top),
+                Some(item),
+                window_customize_environ_tag(global, envent.name()),
+                &line,
+                text,
+                Some(false),
+            );
+            free_(text);
+        }
+    }
+}
+
+/// A tag for an environment variable that stays the same when the tree
+/// is built again: its name hashed, with the scope (C uses the entry's
+/// address). Bit 56 is never set in an option's tag.
+fn window_customize_environ_tag(global: bool, name: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    name.hash(&mut hasher);
+    (2u64 << 62) | (1 << 56) | (u64::from(global) << 55) | (hasher.finish() & 0xffff_ffff)
 }
 
 unsafe fn window_customize_build(
@@ -616,6 +787,12 @@ unsafe fn window_customize_build(
         let mut ft = format_create_from_state(null_mut(), null_mut(), &raw mut fs);
         format_add!(ft, "is_option", "1");
         format_add!(ft, "is_key", "0");
+        format_add!(ft, "is_environment", "0");
+        let options = window_customize_option_type::WINDOW_CUSTOMIZE_OPTIONS;
+        let hooks = window_customize_option_type::WINDOW_CUSTOMIZE_HOOKS;
+        let session_options = (*fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())).options;
+        let window_options = (*fs.w.and_then(|id| window_from_id(id)).unwrap_or(null_mut())).options;
+        let pane_options = (*fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())).options;
 
         window_customize_build_options(
             data,
@@ -630,6 +807,7 @@ unsafe fn window_customize_build(
             ft,
             filter,
             &raw mut fs,
+            options,
         );
         window_customize_build_options(
             data,
@@ -638,12 +816,13 @@ unsafe fn window_customize_build(
             window_customize_scope::WINDOW_CUSTOMIZE_GLOBAL_SESSION,
             GLOBAL_S_OPTIONS,
             window_customize_scope::WINDOW_CUSTOMIZE_SESSION,
-            (*fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())).options,
+            session_options,
             window_customize_scope::WINDOW_CUSTOMIZE_NONE,
             null_mut(),
             ft,
             filter,
             &raw mut fs,
+            options,
         );
         window_customize_build_options(
             data,
@@ -652,16 +831,71 @@ unsafe fn window_customize_build(
             window_customize_scope::WINDOW_CUSTOMIZE_GLOBAL_WINDOW,
             GLOBAL_W_OPTIONS,
             window_customize_scope::WINDOW_CUSTOMIZE_WINDOW,
-            (*fs.w.and_then(|id| window_from_id(id)).unwrap_or(null_mut())).options,
+            window_options,
             window_customize_scope::WINDOW_CUSTOMIZE_PANE,
-            (*fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())).options,
+            pane_options,
+            ft,
+            filter,
+            &raw mut fs,
+            options,
+        );
+        window_customize_build_options(
+            data,
+            c!("Session Hooks"),
+            (3u64 << 62) | (1 << 8) | ((OPTIONS_TABLE_SESSION as u64) << 1) | 1,
+            window_customize_scope::WINDOW_CUSTOMIZE_GLOBAL_SESSION,
+            GLOBAL_S_OPTIONS,
+            window_customize_scope::WINDOW_CUSTOMIZE_SESSION,
+            session_options,
+            window_customize_scope::WINDOW_CUSTOMIZE_NONE,
+            null_mut(),
+            ft,
+            filter,
+            &raw mut fs,
+            hooks,
+        );
+        window_customize_build_options(
+            data,
+            c!("Window & Pane Hooks"),
+            (3u64 << 62) | (1 << 8) | ((OPTIONS_TABLE_WINDOW as u64) << 1) | 1,
+            window_customize_scope::WINDOW_CUSTOMIZE_GLOBAL_WINDOW,
+            GLOBAL_W_OPTIONS,
+            window_customize_scope::WINDOW_CUSTOMIZE_WINDOW,
+            window_options,
+            window_customize_scope::WINDOW_CUSTOMIZE_PANE,
+            pane_options,
+            ft,
+            filter,
+            &raw mut fs,
+            hooks,
+        );
+        window_customize_build_environment(
+            data,
+            "Global Environment",
+            (3u64 << 62) | (2 << 8) | 1,
+            window_customize_scope::WINDOW_CUSTOMIZE_GLOBAL_ENVIRONMENT,
+            &crate::environ::global_environ_copy(),
             ft,
             filter,
             &raw mut fs,
         );
+        if let Some(s) = fs.s.and_then(|id| session_from_id(id)) {
+            let env = (*s).environ.clone();
+            window_customize_build_environment(
+                data,
+                "Session Environment",
+                (3u64 << 62) | (2 << 8) | 3,
+                window_customize_scope::WINDOW_CUSTOMIZE_SESSION_ENVIRONMENT,
+                &env,
+                ft,
+                filter,
+                &raw mut fs,
+            );
+        }
 
         format_free(ft);
         ft = format_create_from_state(null_mut(), null_mut(), &raw mut fs);
+        format_add!(ft, "is_environment", "0");
 
         let mut i = 0;
         for kt in key_bindings_table_names() {
@@ -678,117 +912,85 @@ unsafe fn window_customize_build(
     }
 }
 
-unsafe fn window_customize_draw_key(
-    _: *mut window_customize_modedata,
-    item: &window_customize_itemdata,
-    ctx: *mut screen_write_ctx,
-    sx: u32,
-    sy: u32,
-) {
+/// Writes the paragraphs of a preview from the cursor, one after the
+/// other, and stops at the first that does not fit in `sy` rows, as 3.8
+/// returns at the first write that fails. A value is in theme light grey,
+/// as 3.8's `window_customize_write_value` writes it.
+///
+/// # Safety
+/// `ctx` must be a started context with the cursor at the preview.
+unsafe fn window_customize_write(ctx: *mut screen_write_ctx, sx: u32, sy: u32, paras: &[Para]) {
     unsafe {
         let s = (*ctx).s;
-        let cx = (*s).cx;
-        let cy = (*s).cy;
+        let (cx, cy) = ((*s).cx, (*s).cy);
+        if sy == 0 {
+            return;
+        }
+        let mut grey = GRID_DEFAULT_CELL;
+        grey.fg = tmux_types::colour_theme(2);
+        // The rows left below the cursor.
+        let left = || sy.saturating_sub((*s).cy - cy);
 
-        let mut period = c!("");
-        let Some((kt, bd)) = window_customize_get_key(item) else {
-            return;
-        };
-
-        let note = bd.note.as_deref().map(String::from_utf8_lossy);
-        let note_str = note.as_deref().unwrap_or("There is no note for this key.");
-        if !note_str.is_empty() && !note_str.ends_with('.') {
-            period = c!(".");
-        }
-        if !screen_write_text!(
-            ctx,
-            cx,
-            sx,
-            sy,
-            0,
-            &GRID_DEFAULT_CELL,
-            "{}{}",
-            note_str,
-            _s(period),
-        ) {
-            return;
-        }
-        screen_write_cursormove(ctx, cx as i32, (*s).cy as i32 + 1, 0); /* skip line */
-        if (*s).cy >= cy + sy - 1 {
-            return;
-        }
-
-        if !screen_write_text!(
-            ctx,
-            cx,
-            sx,
-            sy - ((*s).cy - cy),
-            0,
-            &raw const GRID_DEFAULT_CELL,
-            "This key is in the {} table.",
-            String::from_utf8_lossy(&kt),
-        ) {
-            return;
-        }
-        if !screen_write_text!(
-            ctx,
-            cx,
-            sx,
-            sy - ((*s).cy - cy),
-            0,
-            &raw const GRID_DEFAULT_CELL,
-            "This key {} repeat.",
-            if bd.repeat {
-                "does"
-            } else {
-                "does not"
-            },
-        ) {
-            return;
-        }
-        screen_write_cursormove(ctx, cx as i32, (*s).cy as i32 + 1, 0); /* skip line */
-        if (*s).cy >= cy + sy - 1 {
-            return;
-        }
-
-        let cmd = cmd_list_print(&*bd.cmds.as_ptr(), 0);
-        if !screen_write_text!(
-            ctx,
-            cx,
-            sx,
-            sy - ((*s).cy - cy),
-            0,
-            &raw const GRID_DEFAULT_CELL,
-            "Command: {}",
-            _s(cmd),
-        ) {
-            free_(cmd);
-            return;
-        }
-        if let Some(default_bd) = key_bindings_get_default(&kt, bd.key) {
-            let default_cmd = cmd_list_print(&*default_bd.cmds.as_ptr(), 0);
-            if libc::strcmp(cmd, default_cmd) != 0
-                && !screen_write_text!(
-                    ctx,
-                    cx,
-                    sx,
-                    sy - ((*s).cy - cy),
-                    0,
-                    &GRID_DEFAULT_CELL,
-                    "The default is: {}",
-                    _s(default_cmd),
-                )
-            {
-                free_(default_cmd);
-                free_(cmd);
+        for para in paras {
+            let fits = match para {
+                Para::Text(text) => screen_write_text!(ctx, cx, sx, left(), 0, &GRID_DEFAULT_CELL, "{}", text),
+                Para::Value { label, value } => {
+                    let rows = left();
+                    let y = (*s).cy;
+                    rows != 0
+                        && screen_write_text!(ctx, cx, sx, rows, 1, &GRID_DEFAULT_CELL, "{}", label)
+                        && (*s).cy - y < rows
+                        && screen_write_text!(ctx, cx, sx, rows - ((*s).cy - y), 0, &grey, "{}", value)
+                }
+                Para::Example { label, cell } => {
+                    screen_write_text!(ctx, cx, sx, left(), 1, &GRID_DEFAULT_CELL, "{}", label)
+                        && screen_write_text!(ctx, cx, sx, left(), 0, cell, "EXAMPLE")
+                }
+                Para::Gap { past_last } => {
+                    screen_write_cursormove(ctx, cx as i32, (*s).cy as i32 + 1, 0);
+                    let last = cy + sy - 1;
+                    if *past_last { (*s).cy <= last } else { (*s).cy < last }
+                }
+            };
+            if !fits {
                 return;
             }
-            free_(default_cmd);
         }
-        free_(cmd);
     }
 }
 
+/// The preview of a key binding (`window_customize_draw_key`).
+///
+/// # Safety
+/// `ctx` must be a started context with the cursor at the preview.
+unsafe fn window_customize_draw_key(item: &window_customize_itemdata, ctx: *mut screen_write_ctx, sx: u32, sy: u32) {
+    unsafe {
+        let Some((kt, bd)) = window_customize_get_key(item) else {
+            return;
+        };
+        let print = |cmds: &CmdList| {
+            let cmd = cmd_list_print(&*cmds.as_ptr(), 0);
+            let text = cstr_to_string_lossy(cmd);
+            free_(cmd);
+            text
+        };
+        let facts = KeyFacts {
+            note: bd.note.as_deref().map(|n| String::from_utf8_lossy(n).into_owned()),
+            table: String::from_utf8_lossy(&kt).into_owned(),
+            repeat: bd.repeat,
+            command: print(&bd.cmds),
+            default_command: key_bindings_get_default(&kt, bd.key).map(|d| print(&d.cmds)),
+        };
+        window_customize_write(ctx, sx, sy, &customize_preview::key_paras(&facts));
+    }
+}
+
+/// The preview of an option or hook (`window_customize_draw_option`):
+/// the facts about it collected for `customize_preview`.
+///
+/// # Safety
+/// `data` must be the mode's data and `ctx` a started context with the
+/// cursor at the preview.
 unsafe fn window_customize_draw_option(
     data: *mut window_customize_modedata,
     item: &window_customize_itemdata,
@@ -797,308 +999,168 @@ unsafe fn window_customize_draw_option(
     sy: u32,
 ) {
     unsafe {
-        let s = (*ctx).s;
-        let cx = (*s).cx;
-        let cy = (*s).cy;
-
-        let mut gc: GridCell = zeroed();
-        let mut space = "";
-        let mut unit = "";
-
-        let expanded: *mut u8;
-        let mut value: *mut u8 = null_mut();
-        let mut default_value: *mut u8 = null_mut();
-
         let mut fs: cmd_find_state = zeroed();
-        let ft;
+        if !window_customize_check_item(data, item, &raw mut fs) {
+            return;
+        }
+        let name = item.name.as_str();
+        let key = window_customize_item_key(item);
+        let oo = window_customize_item_options(item);
+        if oo.is_null() {
+            return;
+        }
+        let o = options_get(&mut *oo, name);
+        if o.is_null() {
+            return;
+        }
+        let oe = options_table_entry(o).as_ref();
+        let kind = window_customize_option_kind(o);
+        let ft = format_create_from_state(null_mut(), null_mut(), &raw mut fs);
 
-        'out: {
-            if !window_customize_check_item(data, item, &raw mut fs) {
-                return;
+        let lossy = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        let value_bytes = options_to_string(o, key.as_ref(), false);
+        let mut facts = OptionFacts {
+            kind,
+            in_table: oe.is_some(),
+            description: oe.and_then(|oe| oe.text),
+            scope: match oe {
+                None => "user",
+                Some(oe) if oe.scope & (OPTIONS_TABLE_WINDOW | OPTIONS_TABLE_PANE)
+                    == (OPTIONS_TABLE_WINDOW | OPTIONS_TABLE_PANE) => "window and pane",
+                Some(oe) if oe.scope & OPTIONS_TABLE_WINDOW != 0 => "window",
+                Some(oe) if oe.scope & OPTIONS_TABLE_SESSION != 0 => "session",
+                Some(_) => "server",
+            },
+            monitor: crate::hook_monitor::hooks_monitor_to_string(o),
+            is_array: oe.is_some_and(|oe| oe.flags & OPTIONS_TABLE_IS_ARRAY != 0),
+            array_key: key.as_ref().map(ToString::to_string),
+            value: lossy(&value_bytes),
+            unit: oe.and_then(|oe| oe.unit),
+            ..Default::default()
+        };
+        if let Some(oe) = oe
+            && key.is_none()
+        {
+            facts.default_value = Some(options_default_to_string(oe).to_string());
+        }
+        if oe.is_none_or(|oe| oe.type_ == OptionType::String) {
+            let value = xstrdup_bytes(&value_bytes);
+            let expanded = format_expand(ft, value);
+            facts.expanded = Some(cstr_to_string_lossy(expanded));
+            free_(expanded);
+            free_(value);
+        }
+        if let Some(oe) = oe {
+            if oe.type_ == OptionType::Choice {
+                facts.choices = Some(oe.choices);
             }
-            let name = item.name.as_str();
-            let key = window_customize_item_key(item);
-
-            let o = options_get(&mut *window_customize_item_options(item), name);
-            if o.is_null() {
-                return;
+            if oe.type_ == OptionType::Colour {
+                let mut gc = GRID_DEFAULT_CELL;
+                gc.fg = options_get_number___::<i32>(&*oo, name);
+                facts.colour = Some(gc);
             }
-            let oe = options_table_entry(o);
-
-            if let Some(oe_unit) = oe.as_ref().and_then(|oe| oe.unit) {
-                space = " ";
-                unit = oe_unit;
+            if oe.flags & OPTIONS_TABLE_IS_COLOUR != 0 {
+                let mut gc = GRID_DEFAULT_CELL;
+                style_apply(&mut gc, oo, name, ft);
+                facts.colour_string = Some(gc);
             }
-            ft = format_create_from_state(null_mut(), null_mut(), &raw mut fs);
-
-            let mut text = oe
-                .as_ref()
-                .and_then(|oe| oe.text)
-                .unwrap_or("This option doesn't have a description.");
-
-            if !screen_write_text!(
-                ctx,
-                cx,
-                sx,
-                sy,
-                0,
-                &raw const GRID_DEFAULT_CELL,
-                "{}",
-                text,
-            ) {
-                break 'out;
+            if oe.flags & OPTIONS_TABLE_IS_STYLE != 0 {
+                let mut gc = GRID_DEFAULT_CELL;
+                style_apply(&mut gc, oo, name, ft);
+                facts.style = Some(gc);
             }
-            screen_write_cursormove(ctx, cx as i32, (*s).cy as i32 + 1, 0); /* skip line */
-            if (*s).cy >= cy + sy - 1 {
-                break 'out;
-            }
-
-            if oe.is_null() {
-                text = "user";
-            } else if ((*oe).scope & (OPTIONS_TABLE_WINDOW | OPTIONS_TABLE_PANE))
-                == (OPTIONS_TABLE_WINDOW | OPTIONS_TABLE_PANE)
-            {
-                text = "window and pane";
-            } else if (*oe).scope & OPTIONS_TABLE_WINDOW != 0 {
-                text = "window";
-            } else if (*oe).scope & OPTIONS_TABLE_SESSION != 0 {
-                text = "session";
+        }
+        if kind.is_hook() {
+            let (count, time) = if kind == OptionKind::Monitor {
+                crate::hook_monitor::hooks_monitor_fired(o)
             } else {
-                text = "server";
-            }
-            if !screen_write_text!(
-                ctx,
-                cx,
-                sx,
-                sy - ((*s).cy - cy),
-                0,
-                &raw const GRID_DEFAULT_CELL,
-                "This is a {} option.",
-                text,
-            ) {
-                break 'out;
-            }
-            if !oe.is_null() && (*oe).flags & OPTIONS_TABLE_IS_ARRAY != 0 {
-                if let Some(key) = &key {
-                    if !screen_write_text!(
-                        ctx,
-                        cx,
-                        sx,
-                        sy - ((*s).cy - cy),
-                        0,
-                        &raw const GRID_DEFAULT_CELL,
-                        "This is an array option, key {key}."
-                    ) {
-                        break 'out;
-                    }
-                } else if !screen_write_text!(
-                    ctx,
-                    cx,
-                    sx,
-                    sy - ((*s).cy - cy),
-                    0,
-                    &raw const GRID_DEFAULT_CELL,
-                    "This is an array option.",
-                ) {
-                    break 'out;
-                }
-                if key.is_none() {
-                    break 'out;
-                }
-            }
-            screen_write_cursormove(ctx, cx as i32, (*s).cy as i32 + 1, 0); /* skip line */
-            if (*s).cy >= cy + sy - 1 {
-                break 'out;
-            }
-
-            value = xstrdup_bytes(&options_to_string(o, key.as_ref(), false));
-            if !oe.is_null() && key.is_none() {
-                default_value = xstrdup__(&options_default_to_string(&*oe));
-                if libc::strcmp(default_value, value) == 0 {
-                    free_(default_value);
-                    default_value = null_mut();
-                }
-            }
-            if !screen_write_text!(
-                ctx,
-                cx,
-                sx,
-                sy - ((*s).cy - cy),
-                0,
-                &raw const GRID_DEFAULT_CELL,
-                "Option value: {}{}{}",
-                _s(value),
-                space,
-                unit,
-            ) {
-                break 'out;
-            }
-            if oe.is_null() || (*oe).type_ == OptionType::String {
-                expanded = format_expand(ft, value);
-                if libc::strcmp(expanded, value) != 0
-                    && !screen_write_text!(
-                        ctx,
-                        cx,
-                        sx,
-                        sy - ((*s).cy - cy),
-                        0,
-                        &raw const GRID_DEFAULT_CELL,
-                        "This expands to: {}",
-                        _s(expanded),
-                    )
-                {
-                    // Free the expansion when the text does not fit (upstream d8370864).
-                    free_(expanded);
-                    break 'out;
-                }
-                free_(expanded);
-            }
-
-            let mut choices = String::with_capacity(256);
-            if !oe.is_null() && (*oe).type_ == OptionType::Choice {
-                for &choice in (*oe).choices {
-                    choices.push_str(choice);
-                    choices.push_str(", ");
-                }
-                let choices = choices.strip_suffix(", ").unwrap();
-                if !screen_write_text!(
-                    ctx,
-                    cx,
-                    sx,
-                    sy - ((*s).cy - cy),
-                    0,
-                    &raw const GRID_DEFAULT_CELL,
-                    "Available values are: {}",
-                    choices
-                ) {
-                    break 'out;
-                }
-            }
-            if !oe.is_null() && (*oe).type_ == OptionType::Colour {
-                if !screen_write_text!(
-                    ctx,
-                    cx,
-                    sx,
-                    sy - ((*s).cy - cy),
-                    1,
-                    &raw const GRID_DEFAULT_CELL,
-                    "This is a colour option: ",
-                ) {
-                    break 'out;
-                }
-                memcpy__(&raw mut gc, &raw const GRID_DEFAULT_CELL);
-                gc.fg = options_get_number___(&*window_customize_item_options(item), name);
-                if !screen_write_text!(
-                    ctx,
-                    cx,
-                    sx,
-                    sy - ((*s).cy - cy),
-                    0,
-                    &raw const gc,
-                    "EXAMPLE",
-                ) {
-                    break 'out;
-                }
-            }
-            if !oe.is_null() && (*oe).flags & OPTIONS_TABLE_IS_STYLE != 0 {
-                if !screen_write_text!(
-                    ctx,
-                    cx,
-                    sx,
-                    sy - ((*s).cy - cy),
-                    1,
-                    &raw const GRID_DEFAULT_CELL,
-                    "This is a style option: "
-                ) {
-                    break 'out;
-                }
-                style_apply(&mut gc, window_customize_item_options(item), name, ft);
-                if !screen_write_text!(ctx, cx, sx, sy - ((*s).cy - cy), 0, &raw mut gc, "EXAMPLE")
-                {
-                    break 'out;
-                }
-            }
-            if !default_value.is_null()
-                && !screen_write_text!(
-                    ctx,
-                    cx,
-                    sx,
-                    sy - ((*s).cy - cy),
-                    0,
-                    &raw const GRID_DEFAULT_CELL,
-                    "The default is: {}{}{}",
-                    _s(default_value),
-                    space,
-                    unit,
-                )
-            {
-                break 'out;
-            }
-
-            screen_write_cursormove(ctx, cx as i32, (*s).cy as i32 + 1, 0); /* skip line */
-            if (*s).cy > cy + sy - 1 {
-                break 'out;
-            }
-            let (wo, go) = if !oe.is_null() && (*oe).flags & OPTIONS_TABLE_IS_ARRAY != 0 {
-                (null_mut(), null_mut())
-            } else {
-                match item.scope {
-                    window_customize_scope::WINDOW_CUSTOMIZE_PANE => {
-                        let wo = options_get_parent(window_customize_item_options(item));
-                        (wo, options_get_parent(wo))
-                    }
-                    window_customize_scope::WINDOW_CUSTOMIZE_WINDOW
-                    | window_customize_scope::WINDOW_CUSTOMIZE_SESSION => {
-                        (null_mut(), options_get_parent(window_customize_item_options(item)))
-                    }
-                    _ => (null_mut(), null_mut()),
-                }
+                ((*o).fire_count(), (*o).fire_time())
             };
-            if !wo.is_null() && options_owner(o) != wo {
-                let parent = options_get_only(wo, name);
-                if !parent.is_null() {
-                    value = xstrdup_bytes(&options_to_string(parent, None, false));
-                    if !screen_write_text!(
-                        ctx,
-                        (*s).cx,
-                        sx,
-                        sy - ((*s).cy - cy),
-                        0,
-                        &raw const GRID_DEFAULT_CELL,
-                        "Window value (from window {}): {}{}{}",
-                        winlink_of(fs.wl).idx,
-                        _s(value),
-                        space,
-                        unit,
-                    ) {
-                        break 'out;
-                    }
-                }
+            facts.fire_count = count;
+            if time != 0 {
+                let tft = format_create(null_mut(), null_mut(), FORMAT_NONE, format_flags::empty());
+                format_add_time(tft, b"hook_fire_time", time);
+                let text = format_expand(tft, c!("#{t/p:hook_fire_time}"));
+                facts.fire_time = Some(cstr_to_string_lossy(text));
+                free_(text);
+                format_free(tft);
             }
-            if !go.is_null() && options_owner(o) != go {
-                let parent = options_get_only(go, name);
-                if !parent.is_null() {
-                    value = xstrdup_bytes(&options_to_string(parent, None, false));
-                    if !screen_write_text!(
-                        ctx,
-                        (*s).cx,
-                        sx,
-                        sy - ((*s).cy - cy),
-                        0,
-                        &raw const GRID_DEFAULT_CELL,
-                        "Global value: {}{}{}",
-                        _s(value),
-                        space,
-                        unit,
-                    ) {
-                        break 'out;
-                    }
+        }
+
+        let (wo, go) = if facts.is_array {
+            (null_mut(), null_mut())
+        } else {
+            match item.scope {
+                window_customize_scope::WINDOW_CUSTOMIZE_PANE => {
+                    let wo = options_get_parent(oo);
+                    (wo, options_get_parent(wo))
                 }
+                window_customize_scope::WINDOW_CUSTOMIZE_WINDOW | window_customize_scope::WINDOW_CUSTOMIZE_SESSION => {
+                    (null_mut(), options_get_parent(oo))
+                }
+                _ => (null_mut(), null_mut()),
             }
-        } // 'out:
-        free_(value);
-        free_(default_value);
+        };
+        if !wo.is_null() && options_owner(o) != wo {
+            let parent = options_get_only(wo, name);
+            if !parent.is_null() {
+                facts.window_value = Some((winlink_of(fs.wl).idx as u32, lossy(&options_to_string(parent, None, false))));
+            }
+        }
+        if !go.is_null() && options_owner(o) != go {
+            let parent = options_get_only(go, name);
+            if !parent.is_null() {
+                facts.global_value = Some(lossy(&options_to_string(parent, None, false)));
+            }
+        }
+
+        window_customize_write(ctx, sx, sy, &customize_preview::option_paras(&facts));
         format_free(ft);
+    }
+}
+
+/// The preview of an environment variable
+/// (`window_customize_draw_environment`).
+///
+/// # Safety
+/// `data` must be the mode's data and `ctx` a started context with the
+/// cursor at the preview.
+unsafe fn window_customize_draw_environment(
+    data: *mut window_customize_modedata,
+    item: &window_customize_itemdata,
+    ctx: *mut screen_write_ctx,
+    sx: u32,
+    sy: u32,
+) {
+    unsafe {
+        let mut fs: cmd_find_state = zeroed();
+        if !window_customize_check_item(data, item, &raw mut fs) {
+            return;
+        }
+        let global = crate::environ::global_environ_copy();
+        let global_item = item.scope == window_customize_scope::WINDOW_CUSTOMIZE_GLOBAL_ENVIRONMENT;
+        let session_env;
+        let env: &Environ = if global_item {
+            &global
+        } else {
+            let Some(s) = item.environ_session.and_then(|id| session_from_id(id)) else {
+                return;
+            };
+            session_env = (*s).environ.clone();
+            &session_env
+        };
+        let name = item.name.as_bytes();
+        let Some(envent) = env.find(name) else {
+            return;
+        };
+        let lossy = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        let facts = EnvironFacts {
+            global: global_item,
+            hidden: envent.is_hidden(),
+            value: envent.value().map(lossy),
+            global_entry: global.find(name).map(|parent| parent.value().map(lossy)),
+        };
+        window_customize_write(ctx, sx, sy, &customize_preview::environ_paras(&facts));
     }
 }
 
@@ -1115,8 +1177,10 @@ unsafe fn window_customize_draw(
             return;
         };
 
-        if item.scope == window_customize_scope::WINDOW_CUSTOMIZE_KEY {
-            window_customize_draw_key(data, item, ctx, sx, sy);
+        if item.is_key() {
+            window_customize_draw_key(item, ctx, sx, sy);
+        } else if item.is_environment() {
+            window_customize_draw_environment(data, item, ctx, sx, sy);
         } else {
             window_customize_draw_option(data, item, ctx, sx, sy);
         }
@@ -1343,7 +1407,9 @@ pub unsafe fn window_customize_set_option(
                     | window_customize_scope::WINDOW_CUSTOMIZE_KEY
                     | window_customize_scope::WINDOW_CUSTOMIZE_SERVER
                     | window_customize_scope::WINDOW_CUSTOMIZE_GLOBAL_SESSION
-                    | window_customize_scope::WINDOW_CUSTOMIZE_GLOBAL_WINDOW => {
+                    | window_customize_scope::WINDOW_CUSTOMIZE_GLOBAL_WINDOW
+                    | window_customize_scope::WINDOW_CUSTOMIZE_GLOBAL_ENVIRONMENT
+                    | window_customize_scope::WINDOW_CUSTOMIZE_SESSION_ENVIRONMENT => {
                         scope = item.scope;
                     }
                     window_customize_scope::WINDOW_CUSTOMIZE_SESSION => {
@@ -1359,7 +1425,9 @@ pub unsafe fn window_customize_set_option(
                     window_customize_scope::WINDOW_CUSTOMIZE_NONE
                     | window_customize_scope::WINDOW_CUSTOMIZE_KEY
                     | window_customize_scope::WINDOW_CUSTOMIZE_SERVER
-                    | window_customize_scope::WINDOW_CUSTOMIZE_SESSION => scope = item.scope,
+                    | window_customize_scope::WINDOW_CUSTOMIZE_SESSION
+                    | window_customize_scope::WINDOW_CUSTOMIZE_GLOBAL_ENVIRONMENT
+                    | window_customize_scope::WINDOW_CUSTOMIZE_SESSION_ENVIRONMENT => scope = item.scope,
                     window_customize_scope::WINDOW_CUSTOMIZE_WINDOW
                     | window_customize_scope::WINDOW_CUSTOMIZE_PANE => {
                         if pane != 0 {
@@ -1425,14 +1493,7 @@ pub unsafe fn window_customize_set_option(
 
             let new_item = Box::new(window_customize_prompt {
                 data,
-                item: window_customize_itemdata {
-                    scope,
-                    tree,
-                    name: name.to_string(),
-                    array_key: key,
-                    table: Vec::new(),
-                    key: 0,
-                },
+                item: window_customize_itemdata::option(scope, item.option_type, tree, name, key),
             });
 
             (*data).references += 1;
@@ -1591,6 +1652,8 @@ pub unsafe fn window_customize_set_key(
                 data,
                 item: window_customize_itemdata {
                     scope: item.scope,
+                    option_type: item.option_type,
+                    environ_session: None,
                     table: item.table.clone(),
                     key,
                     tree: None,
@@ -1620,6 +1683,8 @@ pub unsafe fn window_customize_set_key(
                 data,
                 item: window_customize_itemdata {
                     scope: item.scope,
+                    option_type: item.option_type,
+                    environ_session: None,
                     table: item.table.clone(),
                     key,
                     tree: None,
@@ -1692,8 +1757,9 @@ pub unsafe fn window_customize_change_each(
 ) {
     unsafe {
         let data = data.as_ptr();
-        // A category's line cannot be tagged.
-        let Some(item) = item else {
+        // A category's line cannot be tagged. Nothing changes an
+        // environment variable yet (run E2).
+        let Some(item) = item.as_ref().filter(|item| !item.is_environment()) else {
             return;
         };
 
@@ -1811,9 +1877,10 @@ pub unsafe fn window_customize_key(
         let data: *mut window_customize_modedata = (*wme.as_ptr()).data.cast();
         let prompt: *mut u8;
         let finished: i32 = mode_tree_key((*data).data, c, &raw mut key, m, null_mut(), null_mut());
-        // A category's line has no item.
+        // A category's line has no item. The keys do nothing yet on an
+        // environment variable (run E2 of the choose modes series).
         let item = mode_tree_get_current((*data).data);
-        let item = item.as_ref();
+        let item = item.as_ref().filter(|item| !item.is_environment());
 
         // Keys that do not fit in a byte (with modifiers or special keys) must
         // not match by their low byte, C compares the whole key code.
