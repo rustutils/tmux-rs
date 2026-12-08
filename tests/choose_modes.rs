@@ -727,6 +727,33 @@ like_3_8! {
     tree_last_window_killed_like_3_8 => "tree_last_window_killed",
 }
 
+/// Customize mode in a pane of 12 rows takes the whole pane for its
+/// tree. 3.8 leaves the tree no rows there and draws nothing (ENG-459),
+/// so this runs this build only.
+#[test]
+fn customize_mode_draws_in_a_small_pane() {
+    if !harness::server_is_tmux_rs() {
+        return;
+    }
+    let case = Case {
+        setup: setup(),
+        steps: &[
+            Resize(40, 12),
+            Run(&["customize-mode", "-t", "0:0.0"]),
+            Pause(300),
+        ],
+        ask: "#{pane_mode}",
+        ..PLAIN
+    };
+    let got = outcome(&harness::server_bin(), &case);
+    assert_eq!(got.answer, OPTIONS_MODE);
+    assert!(
+        got.screen.iter().any(|l| l.contains("Server Options")),
+        "nothing drawn:\n{}",
+        got.screen.join("\n")
+    );
+}
+
 /// Every case on this build and on `TMUX_CHOOSE_BASE_BIN`, for commits
 /// that only move choose mode code: build the commit before in a
 /// worktree with its own target directory and copy its binary away.
