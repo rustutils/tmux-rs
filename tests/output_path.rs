@@ -1886,6 +1886,7 @@ like_3_8! {
     bytes_of_inserts_and_deletes_like_3_8 => "edit",
     bytes_of_inserts_and_deletes_in_a_bigger_window_like_3_8 => "bigger-edit",
     bytes_of_modes_like_3_8 => "modes",
+    bytes_of_the_tree_mode_like_3_8 => "tree",
     bytes_of_a_redraw_in_a_split_like_3_8 => "split-redraw",
     bytes_of_a_redraw_in_an_inactive_pane_like_3_8 => "inactive-redraw",
     bytes_of_inserts_and_deletes_in_a_split_like_3_8 => "split-edit",
