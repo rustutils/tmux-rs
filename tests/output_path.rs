@@ -990,8 +990,16 @@ fn client_bytes(bin: &Path, case: &ByteCase) -> Vec<u8> {
     }
 
     std::fs::write(&go, b"").expect("write go");
-    let mut out = read_until_quiet(&mut client, Duration::from_millis(500));
-    assert!(!out.is_empty(), "no output for the input");
+    // The pane's loop can take a while to see the file on a busy
+    // machine, so wait for the first bytes before waiting for quiet.
+    let start = Instant::now();
+    let mut out = Vec::new();
+    while out.is_empty() {
+        assert!(start.elapsed() < T, "no output for the input");
+        out = client.read_raw();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    out.extend(read_until_quiet(&mut client, Duration::from_millis(500)));
     let mut waiting = Vec::new();
     if !case.after.is_empty() {
         let name = h
