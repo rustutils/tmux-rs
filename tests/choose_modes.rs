@@ -114,6 +114,9 @@ struct ModeCase {
     answer: &'static str,
     /// The terminal's rows (80 columns).
     rows: u16,
+    /// Runs of digits on the screen are compared as N, for views that
+    /// show times, process IDs and terminal names.
+    mask_numbers: bool,
 }
 
 const fn case(
@@ -129,6 +132,21 @@ const fn case(
         ask: "#{pane_mode}",
         answer: mode,
         rows: 24,
+        mask_numbers: false,
+    }
+}
+
+/// A case whose screen shows times, process IDs and terminal names,
+/// which differ between the two servers: digits are compared as N.
+const fn masked(
+    name: &'static str,
+    open: &'static [&'static str],
+    keys: &'static [&'static str],
+    mode: &'static str,
+) -> ModeCase {
+    ModeCase {
+        mask_numbers: true,
+        ..case(name, open, keys, mode)
     }
 }
 
@@ -166,6 +184,7 @@ const fn chosen(
         ask: "#{pane_mode}#{@chosen}",
         answer: target,
         rows: 24,
+        mask_numbers: false,
     }
 }
 
@@ -512,6 +531,40 @@ const CASES: &[ModeCase] = &[
         &["M-+", "j", "k"],
         TREE_MODE,
     ),
+    masked(
+        "tree_info_of_a_session",
+        &["choose-tree", "-s", "-t", "0:0.0"],
+        &["i"],
+        TREE_MODE,
+    ),
+    masked(
+        "tree_info_of_a_window",
+        &["choose-tree", "-w", "-t", "0:0.0"],
+        &["M-+", "j", "i"],
+        TREE_MODE,
+    ),
+    // 40 rows show every line of a pane's info.
+    ModeCase {
+        rows: 40,
+        ..masked(
+            "tree_info_of_a_pane",
+            &["choose-tree", "-t", "0:0.0"],
+            &["j", "i"],
+            TREE_MODE,
+        )
+    },
+    masked(
+        "tree_info_cut_at_the_bottom",
+        &["choose-tree", "-t", "0:0.0"],
+        &["i"],
+        TREE_MODE,
+    ),
+    masked(
+        "tree_info_toggled_back",
+        &["choose-tree", "-t", "0:0.0"],
+        &["i", "i"],
+        TREE_MODE,
+    ),
     case("tree_quit", &["choose-tree", "-t", "0:0.0"], &["q"], ""),
     case(
         "buffers",
@@ -794,6 +847,31 @@ fn net_case(c: &ModeCase) -> Case<'static> {
     }
 }
 
+/// `line` with each run of digits as N, and the escape sequences of its
+/// styles kept.
+fn mask_numbers(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            // A style: keep it up to its final letter.
+            out.push(ch);
+            for c in chars.by_ref() {
+                out.push(c);
+                if c.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else if ch.is_ascii_digit() {
+            while chars.next_if(char::is_ascii_digit).is_some() {}
+            out.push('N');
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 fn find(name: &str) -> &'static ModeCase {
     CASES.iter().find(|c| c.name == name).expect("no such case")
 }
@@ -804,8 +882,13 @@ fn find(name: &str) -> &'static ModeCase {
 fn drawn_like_3_8(name: &str) {
     let c = find(name);
     let case = net_case(c);
-    let want = outcome(&harness::reference_bin(), &case);
-    let got = outcome(&harness::server_bin(), &case);
+    let mut want = outcome(&harness::reference_bin(), &case);
+    let mut got = outcome(&harness::server_bin(), &case);
+    if c.mask_numbers {
+        for o in [&mut want, &mut got] {
+            o.screen = o.screen.iter().map(|l| mask_numbers(l)).collect();
+        }
+    }
     if std::env::var_os("TMUX_NET_SHOW").is_some() {
         eprintln!(
             "3.8:\n{}\nthis:\n{}",
@@ -888,6 +971,11 @@ like_3_8! {
     tree_chosen_by_key_like_3_8 => "tree_chosen_by_key",
     tree_with_a_format_like_3_8 => "tree_with_a_format",
     tree_quit_like_3_8 => "tree_quit",
+    tree_info_of_a_session_like_3_8 => "tree_info_of_a_session",
+    tree_info_of_a_window_like_3_8 => "tree_info_of_a_window",
+    tree_info_of_a_pane_like_3_8 => "tree_info_of_a_pane",
+    tree_info_cut_at_the_bottom_like_3_8 => "tree_info_cut_at_the_bottom",
+    tree_info_toggled_back_like_3_8 => "tree_info_toggled_back",
     tree_with_a_job_in_the_format_like_3_8 => "tree_with_a_job_in_the_format",
     tree_preview_in_default_style_like_3_8 => "tree_preview_in_default_style",
     tree_preview_of_panes_in_default_style_like_3_8 => "tree_preview_of_panes_in_default_style",

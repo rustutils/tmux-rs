@@ -118,6 +118,8 @@ struct window_tree_modedata {
     key_format: *mut u8,
     command: *mut u8,
     squash_groups: bool,
+    /// The preview shows the info view (i).
+    preview_is_info: bool,
 
     entered: *const u8,
 
@@ -694,6 +696,68 @@ unsafe fn window_tree_draw_window(
 }
 
 
+/// The info view of an item: lines about the pane, its window and its
+/// session, with a rule between kinds (`window_tree_draw_info`).
+///
+/// # Safety
+/// `data` must be the tree mode's data on a live pane and `ctx` a
+/// started context with the cursor at the preview.
+unsafe fn window_tree_draw_info(
+    data: *mut window_tree_modedata,
+    item: window_tree_itemdata,
+    ctx: *mut screen_write_ctx,
+    sx: u32,
+    sy: u32,
+) {
+    unsafe {
+        let mut sp: Option<NonNull<session>> = None;
+        let mut wl: Option<Winlink> = None;
+        let mut wp: Option<NonNull<window_pane>> = None;
+        window_tree_pull_item(item, &raw mut sp, &raw mut wl, &raw mut wp);
+        if sp.is_none() || wp.is_none() {
+            return;
+        }
+        let kind = match item.type_ {
+            window_tree_type::WINDOW_TREE_PANE => tree_preview::InfoKind::Pane,
+            window_tree_type::WINDOW_TREE_WINDOW => tree_preview::InfoKind::Window,
+            _ => tree_preview::InfoKind::Session,
+        };
+        let (cx, cy) = ((*(*ctx).s).cx, (*(*ctx).s).cy);
+        let mode_options = (*window_pane_window(window_pane_ptr((*data).wp))).options;
+
+        let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, format_flags::empty());
+        format_defaults(ft, null_mut(), sp, wl.map(|wl| wl.id), wp);
+        let rows = tree_preview::info_rows(kind, sy);
+        for (i, row) in rows.iter().enumerate() {
+            let y = (cy + i as u32) as i32;
+            match *row {
+                tree_preview::InfoRow::Rule => {
+                    let mut gc = window_tree_border_cell(mode_options, null_mut());
+                    screen_write_cursormove(ctx, cx as i32, y, 0);
+                    screen_write_hline(ctx, sx, 0, 0, box_lines::BOX_LINES_DEFAULT, &gc);
+                    if sx > 14 {
+                        gc.attr |= GridAttr::GRID_ATTR_CHARSET;
+                        screen_write_cursormove(ctx, (cx + 14) as i32, y, 0);
+                        screen_write_putc(ctx, &gc, b'n');
+                    }
+                }
+                tree_preview::InfoRow::Line(line) => {
+                    let expanded = crate::format_env::format_engine_expand(ft, line.as_bytes(), false);
+                    screen_write_cursormove(ctx, cx as i32, y, 0);
+                    format_draw(ctx, &GRID_DEFAULT_CELL, sx, &expanded, null_mut(), 0);
+                }
+            }
+        }
+        let i = rows.len() as u32;
+        if sx > 14 && i < sy {
+            let gc = window_tree_border_cell(mode_options, null_mut());
+            screen_write_cursormove(ctx, (cx + 14) as i32, (cy + i) as i32, 0);
+            screen_write_vline(ctx, sy - i, 0, 0, &gc);
+        }
+        format_free(ft);
+    }
+}
+
 unsafe fn window_tree_draw(
     modedata: NonNull<window_tree_modedata>,
     &item: &window_tree_itemdata,
@@ -710,6 +774,11 @@ unsafe fn window_tree_draw(
         let Some(wp) = wp else {
             return;
         };
+
+        if (*modedata.as_ptr()).preview_is_info {
+            window_tree_draw_info(modedata.as_ptr(), item, ctx, sx, sy);
+            return;
+        }
 
         match item.type_ {
             window_tree_type::WINDOW_TREE_NONE => (),
@@ -1363,6 +1432,11 @@ unsafe fn window_tree_key(
                 b'M' => {
                     server_clear_marked();
                     mode_tree_build((*data).data);
+                }
+                b'i' => {
+                    (*data).preview_is_info = !(*data).preview_is_info;
+                    let view = if (*data).preview_is_info { "info" } else { "preview" };
+                    mode_tree_view_name(&mut *(*data).data, view);
                 }
                 b'x' => {
                     window_tree_pull_item(item, &raw mut ns, &raw mut nwl, &raw mut nwp);
