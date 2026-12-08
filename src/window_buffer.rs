@@ -191,13 +191,18 @@ unsafe fn window_buffer_draw(
 }
 
 /// Whether the search is in a buffer's name or contents.
-fn window_buffer_search(_data: NonNull<window_buffer_modedata>, item: &window_buffer_itemdata, ss: &CStr) -> bool {
+fn window_buffer_search(
+    _data: NonNull<window_buffer_modedata>,
+    item: &window_buffer_itemdata,
+    ss: &CStr,
+    icase: bool,
+) -> bool {
     let name = &item.name;
     let Some(pb) = paste_get_name(name) else {
         return false;
     };
     let s = ss.to_bytes();
-    memchr::memmem::find(name.as_bytes(), s).is_some() || memchr::memmem::find(pb.data(), s).is_some()
+    search_contains(name.as_bytes(), s, icase) || search_contains(pb.data(), s, icase)
 }
 
 unsafe fn window_buffer_menu(data: NonNull<window_buffer_modedata>, c: *mut client, key: key_code) {

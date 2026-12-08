@@ -341,8 +341,8 @@ fn search_walks_every_item_and_wraps() {
     let specs = sessions();
     let mut tree = built(&specs);
     press(&mut tree, &specs, ch('-') | KEYC_META);
-    let by_name = |item: &super::tree::Item<&str>, search: &std::ffi::CString| {
-        item.name.contains(&*search.to_string_lossy())
+    let by_name = |item: &super::tree::Item<&str>, search: &std::ffi::CStr, icase: bool| {
+        super::tree::contains(item.name.as_bytes(), search.to_bytes(), icase)
     };
     assert_eq!(tree.search_next(by_name), None);
     tree.search = Some(c"p".to_owned());
@@ -372,12 +372,36 @@ fn search_walks_every_item_and_wraps() {
 }
 
 #[test]
+fn a_search_in_lower_case_ignores_case() {
+    use super::tree::{contains, is_lowercase};
+    let specs = sessions();
+    let mut tree = built(&specs);
+    tree.set_search(Some(c"B0"));
+    assert!(!tree.search_icase);
+    tree.set_search(Some(c"b0"));
+    assert!(tree.search_icase);
+    tree.set_search(Some(c""));
+    assert_eq!(tree.search, None);
+    tree.set_search(None);
+    assert!(!tree.search_icase);
+
+    assert!(is_lowercase(b"main 1-\xc3\x89"));
+    assert!(!is_lowercase(b"Main"));
+    assert!(contains(b"My Session", b"session", true));
+    assert!(!contains(b"My Session", b"session", false));
+    assert!(contains(b"My Session", b"Session", false));
+    assert!(!contains(b"\xc3\x89t\xc3\xa9", b"\xc3\xa9t\xc3\xa9", true));
+    assert!(contains(b"abc", b"", true));
+    assert!(!contains(b"ab", b"abc", true));
+}
+
+#[test]
 fn search_finds_nothing_but_the_current_item() {
     let specs = sessions();
     let mut tree = built(&specs);
     tree.search = Some(c"b0".to_owned());
     tree.set_current(20);
-    assert_eq!(tree.search_next(|item, _| item.name == "b0"), None);
+    assert_eq!(tree.search_next(|item, _, _| item.name == "b0"), None);
 }
 
 #[test]

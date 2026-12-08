@@ -103,12 +103,14 @@ fn setup() -> &'static [&'static [&'static str]] {
 const BUFFER_FORMAT: &str = "#{buffer_size} bytes: #{buffer_sample}";
 
 /// A case: its name, the command that opens the mode on the first pane,
-/// the keys typed after and the mode it should be in at the end.
+/// the keys typed after, the format asked at the end and what 3.8
+/// answers (the mode it is in, or the target a chosen case chose).
 struct ModeCase {
     name: &'static str,
     open: &'static [&'static str],
     keys: &'static [&'static str],
-    mode: &'static str,
+    ask: &'static str,
+    answer: &'static str,
 }
 
 const fn case(
@@ -121,7 +123,30 @@ const fn case(
         name,
         open,
         keys,
-        mode,
+        ask: "#{pane_mode}",
+        answer: mode,
+    }
+}
+
+/// The template of a chosen case, which keeps the target of the line
+/// chosen. A screen is compared too, but the line the mode was on is
+/// clear from the target even where the drawing differs (ENG-401).
+const CHOSEN: &str = "set -g @chosen '%%'";
+
+/// A case whose keys end with choosing a line of a mode opened with the
+/// CHOSEN template, and the target 3.8 chooses.
+const fn chosen(
+    name: &'static str,
+    open: &'static [&'static str],
+    keys: &'static [&'static str],
+    target: &'static str,
+) -> ModeCase {
+    ModeCase {
+        name,
+        open,
+        keys,
+        ask: "#{pane_mode}#{@chosen}",
+        answer: target,
     }
 }
 
@@ -412,6 +437,40 @@ const CASES: &[ModeCase] = &[
         &["j", "l", "j", "Enter", "C-u", "42", "Enter"],
         OPTIONS_MODE,
     ),
+    chosen(
+        "tree_search_in_lower_case",
+        &[
+            "rename-window",
+            "-t",
+            "zed:0",
+            "Logs",
+            ";",
+            "choose-tree",
+            "-w",
+            "-t",
+            "0:0.0",
+            CHOSEN,
+        ],
+        &["/", "logs", "Enter", "Enter"],
+        "=zed:0.",
+    ),
+    chosen(
+        "tree_search_with_upper_case",
+        &[
+            "rename-window",
+            "-t",
+            "zed:0",
+            "Logs",
+            ";",
+            "choose-tree",
+            "-w",
+            "-t",
+            "0:0.0",
+            CHOSEN,
+        ],
+        &["/", "lOGS", "Enter", "Enter"],
+        "=0:0.",
+    ),
 ];
 
 /// The cases that differ from 3.8, with the issue that makes them match.
@@ -470,7 +529,7 @@ fn net_case(c: &ModeCase) -> Case<'static> {
     Case {
         setup: setup(),
         steps: steps.leak(),
-        ask: "#{pane_mode}",
+        ask: c.ask,
         ..PLAIN
     }
 }
@@ -495,8 +554,8 @@ fn drawn_like_3_8(name: &str) {
         );
     }
     assert_eq!(
-        want.answer, c.mode,
-        "{name}: 3.8 is not in the mode the case wants"
+        want.answer, c.answer,
+        "{name}: 3.8 does not answer what the case wants"
     );
     // With TMUX_SERVER_BIN set to 3.8 both sides are 3.8.
     let known = KNOWN
@@ -506,7 +565,7 @@ fn drawn_like_3_8(name: &str) {
     match known {
         Some((_, issue)) => {
             // Both are in the same mode, only the drawing differs.
-            assert_eq!(want.answer, got.answer, "{name}: the mode differs");
+            assert_eq!(want.answer, got.answer, "{name}: the answer differs");
             assert_ne!(
                 want, got,
                 "{name} matches 3.8 now: remove it from KNOWN ({issue})"
@@ -578,6 +637,8 @@ like_3_8! {
     customize_flag_toggled_like_3_8 => "customize_flag_toggled",
     customize_option_reset_like_3_8 => "customize_option_reset",
     customize_option_set_like_3_8 => "customize_option_set",
+    tree_search_in_lower_case_like_3_8 => "tree_search_in_lower_case",
+    tree_search_with_upper_case_like_3_8 => "tree_search_with_upper_case",
 }
 
 /// Every case on this build and on `TMUX_CHOOSE_BASE_BIN`, for commits

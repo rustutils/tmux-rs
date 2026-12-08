@@ -17,7 +17,7 @@
 #![forbid(unsafe_code)]
 
 use std::collections::HashMap;
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 
 use crate::key_codes::{KEYC_WHEELDOWN_PANE, KEYC_WHEELUP_PANE};
 use crate::key_string::key_string_lookup_key;
@@ -128,6 +128,8 @@ pub struct ModeTree<T> {
 
     pub preview: bool,
     pub search: Option<CString>,
+    /// The search is all lower case, so it ignores case (3.8).
+    pub search_icase: bool,
     pub filter: Option<CString>,
     /// The filter matched nothing, so the tree was built without it.
     pub no_matches: bool,
@@ -151,6 +153,7 @@ impl<T> ModeTree<T> {
             current: 0,
             preview,
             search: None,
+            search_icase: false,
             filter,
             no_matches: false,
             search_dir: SearchDir::Forward,
@@ -541,11 +544,19 @@ impl<T> ModeTree<T> {
         swap_partner(&depths, self.current as usize, direction)
     }
 
-    /// The next item after the current line's that `matches`, in the
-    /// direction set, through every item whether it shows or not, and
-    /// round to the start (`mode_tree_search_forward` and `_backward`).
+    /// Sets the search, or clears it for an empty one. A search in lower
+    /// case ignores case, as copy mode's does (3.8).
+    pub fn set_search(&mut self, search: Option<&CStr>) {
+        self.search = search.filter(|s| !s.is_empty()).map(CStr::to_owned);
+        self.search_icase = self.search.as_deref().is_some_and(|s| is_lowercase(s.to_bytes()));
+    }
+
+    /// The next item after the current line's that `matches` (given the
+    /// search and whether it ignores case), in the direction set, through
+    /// every item whether it shows or not, and round to the start
+    /// (`mode_tree_search_forward` and `_backward`).
     /// None without a search, or when only the current item matches.
-    pub fn search_next(&self, mut matches: impl FnMut(&Item<T>, &CString) -> bool) -> Option<TreeItemId> {
+    pub fn search_next(&self, mut matches: impl FnMut(&Item<T>, &CStr, bool) -> bool) -> Option<TreeItemId> {
         let search = self.search.as_ref()?;
         let last = self.current_item()?;
         let mut id = last;
@@ -557,7 +568,7 @@ impl<T> ModeTree<T> {
             if id == last {
                 return None;
             }
-            if matches(&self.items[id.0], search) {
+            if matches(&self.items[id.0], search, self.search_icase) {
                 return Some(id);
             }
         }
@@ -813,3 +824,19 @@ pub fn swap_partner(depths: &[u32], current: usize, direction: i32) -> Option<us
     }
 }
 
+
+/// Whether a search has no upper case letter, so that it ignores case
+/// (`mode_tree_is_lowercase`). Only ASCII letters have a case here, as
+/// for C's tolower on a byte in a UTF-8 locale.
+pub fn is_lowercase(search: &[u8]) -> bool {
+    !search.iter().any(u8::is_ascii_uppercase)
+}
+
+/// Whether `needle` is in `hay`, ignoring the case of ASCII letters with
+/// `icase` (strstr and strcasestr). An empty needle is in everything.
+pub fn contains(hay: &[u8], needle: &[u8], icase: bool) -> bool {
+    if !icase {
+        return memchr::memmem::find(hay, needle).is_some();
+    }
+    needle.is_empty() || hay.windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle))
+}

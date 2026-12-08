@@ -22,7 +22,7 @@ mod tree;
 #[cfg(test)]
 mod tests;
 
-pub use self::tree::{ModeTree, TreeItemId, TreeKey};
+pub use self::tree::{ModeTree, TreeItemId, TreeKey, contains as search_contains};
 
 /// What a mode gives its tree: callbacks that take the mode's data `D`
 /// and its item values `I`.
@@ -48,8 +48,9 @@ pub struct ModeTreeCallbacks<D, I> {
     pub swap: Option<SwapFn<D, I>>,
 }
 
-/// Whether an item matches a search.
-pub type SearchFn<D, I> = unsafe fn(NonNull<D>, &I, &CStr) -> bool;
+/// Whether an item matches a search, ignoring the case of ASCII letters
+/// when the last argument is set (the search is in lower case).
+pub type SearchFn<D, I> = unsafe fn(NonNull<D>, &I, &CStr, bool) -> bool;
 /// The key that chooses an item on a line.
 pub type KeyFn<D, I> = unsafe fn(NonNull<D>, &I, u32) -> key_code;
 /// Swaps the items of two lines.
@@ -887,10 +888,10 @@ pub unsafe fn mode_tree_search_set<D, I: Clone>(mtd: *mut mode_tree_data<D, I>) 
     unsafe {
         let searchcb = (*mtd).cbs.search;
         let modedata = (*mtd).modedata;
-        let found = (*mtd).tree.search_next(|item, search| match searchcb {
+        let found = (*mtd).tree.search_next(|item, search, icase| match searchcb {
             // SAFETY: the mode's search callback takes its data and items.
-            Some(searchcb) => searchcb(modedata, &item.data.clone(), search),
-            None => item.name.contains(&*search.to_string_lossy()),
+            Some(searchcb) => searchcb(modedata, &item.data.clone(), search, icase),
+            None => search_contains(item.name.as_bytes(), search.to_bytes(), icase),
         });
         let Some(id) = found else {
             return;
@@ -924,12 +925,10 @@ pub unsafe fn mode_tree_search_callback<D, I: Clone>(
             return 0;
         }
 
-        if s.is_null() || *s == b'\0' {
-            (*mtd).tree.search = None;
-            return 0;
+        (*mtd).tree.set_search((!s.is_null()).then(|| CStr::from_ptr(s.cast())));
+        if (*mtd).tree.search.is_some() {
+            mode_tree_search_set(mtd);
         }
-        (*mtd).tree.search = Some(CStr::from_ptr(s.cast()).to_owned());
-        mode_tree_search_set(mtd);
 
         0
     }
