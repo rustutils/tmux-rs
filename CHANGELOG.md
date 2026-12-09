@@ -40,6 +40,8 @@
 - `tmux-rs -h` and `--help` describe each flag, and `--version` is the same
   as `-V`. `-h` was missing (tmux 3.8 has it). A bad flag or a missing value
   now says what is wrong, still with the usage line and exit status 1.
+- Hyperlinks (OSC 8) reach terminals with the `hyperlinks` feature in
+  every build, as in tmux. The `hyperlinks` cargo feature is gone.
 
 ### Fixes
 

@@ -122,11 +122,8 @@ fn focus_outside_a_list_draws_the_rest() {
     n.wait_line(STATUS, |l| l == "abcdef");
 }
 
-/// Without the hyperlinks cargo feature tmux-rs sends no links to the
-/// terminal at all (panes neither), so this passes with
-/// `--features hyperlinks` or a C server.
+/// A link in the status line reaches the terminal.
 #[test]
-#[cfg_attr(not(feature = "hyperlinks"), ignore = "needs the hyperlinks feature")]
 fn links_are_drawn() {
     let n = with_format("a#[link=https://example.com/x]bc#[nolink]d", "abcd");
     let styled = n.styled(STATUS);

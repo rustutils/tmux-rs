@@ -1480,10 +1480,8 @@ fn the_clipboard_from_a_popup_like_3_8() {
 }
 
 /// A hyperlink printed in a popup reaches the terminal (3.8 draws the
-/// popup with its screen's links). Without the hyperlinks cargo feature
-/// tmux-rs sends no links at all (Deferred, F7).
+/// popup with its screen's links).
 #[test]
-#[cfg_attr(not(feature = "hyperlinks"), ignore = "needs the hyperlinks feature")]
 fn a_hyperlink_in_a_popup_like_3_8() {
     let popup: Vec<&str> = POPUP[..POPUP.len() - 1]
         .iter()

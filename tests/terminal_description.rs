@@ -109,11 +109,7 @@ fn described(bin: &Path, setup: Setup<'_>) -> Result<Described, String> {
 
 /// Capabilities that are left out of the comparison, with the reason.
 /// An entry goes when its difference does.
-const NOT_COMPARED: &[&str] = &[
-    // The hyperlinks feature has its capability only in a build with
-    // the hyperlinks cargo feature, which is off by default.
-    "Hls",
-];
+const NOT_COMPARED: &[&str] = &[];
 
 /// Wants the same description from tmux 3.8 and from this build.
 fn described_like_3_8(setup: Setup<'_>) {

@@ -68,14 +68,12 @@ static TTY_FEATURE_CLIPBOARD: tty_feature = tty_feature::new(
     term_flags::empty(),
 );
 
-// #if defined (__OpenBSD__) || (defined(NCURSES_VERSION_MAJOR) && (NCURSES_VERSION_MAJOR > 5 ||  (NCURSES_VERSION_MAJOR == 5 && NCURSES_VERSION_MINOR > 8)))
-
-/// Terminal supports OSC 8 hyperlinks.
-#[cfg(feature = "hyperlinks")]
+/// Terminal supports OSC 8 hyperlinks. 3.8 has the capability only with
+/// an ncurses of 5.9 or later (for its %l), which is every system it
+/// builds on today. tmux-rs expands the strings itself, so it is always
+/// there.
 static TTY_FEATURE_HYPERLINKS_CAPABILITIES: &[&str] =
     &["Hls=\\E]8;%?%p1%l%tid=%p1%s%;;%p2%s\\E\\\\"];
-#[cfg(not(feature = "hyperlinks"))]
-static TTY_FEATURE_HYPERLINKS_CAPABILITIES: &[&str] = &[];
 static TTY_FEATURE_HYPERLINKS: tty_feature = tty_feature::new(
     "hyperlinks",
     TTY_FEATURE_HYPERLINKS_CAPABILITIES,
