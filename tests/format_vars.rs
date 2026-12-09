@@ -2,9 +2,10 @@
 //!
 //! The same server is started on 3.8 and on this build: a session
 //! alpha with a client attached (a window of two panes, one marked and
-//! in copy mode, and a zoomed window), beta in a group with alpha, and
-//! gamma with a dead pane, a pane that rang the bell, a pipe and a pane
-//! that printed. Every name of 3.8's table is expanded with
+//! in copy mode, bigger than the client with its view moved, a zoomed
+//! window used last, and a window linked from gamma), beta in a group
+//! with alpha, and gamma with a dead pane, a pane that rang the bell, a
+//! window with activity, a pipe and a pane that printed. Every name of 3.8's table is expanded with
 //! display-message -p in several places, the buffer variables with
 //! list-buffers -F, and the mouse variables by bindings that store them
 //! when the client clicks. Each value is compared, apart from the
@@ -378,6 +379,24 @@ impl Server {
                 "printf '\\a'; exec sleep 1000",
             ],
             &["set", "-w", "-t", "gamma:plain", "monitor-activity", "on"],
+            &[
+                "new-window",
+                "-d",
+                "-t",
+                "gamma:",
+                "-n",
+                "busy",
+                "sleep 0.3; printf x; exec sleep 1000",
+            ],
+            &["set", "-w", "-t", "gamma:busy", "monitor-activity", "on"],
+            // A window bigger than the client, with its view moved.
+            &["set", "-w", "-t", "alpha:one", "window-size", "manual"],
+            &["resize-window", "-t", "alpha:one", "-x", "100", "-y", "30"],
+            // Window two was used last, then one again.
+            &["select-window", "-t", "alpha:two"],
+            &["select-window", "-t", "alpha:one"],
+            // Linked into a session of its own as well.
+            &["link-window", "-d", "-s", "gamma:plain", "-t", "alpha:7"],
             &["set-buffer", "-b", "first", "one line"],
             &[
                 "set-buffer",
@@ -422,6 +441,30 @@ impl Server {
             assert!(Instant::now() < deadline, "the client did not attach");
             std::thread::sleep(Duration::from_millis(50));
         };
+        // Move the client's view of the big window.
+        for args in [
+            ["refresh-client", "-t", client_name.as_str(), "-R", "7"],
+            ["refresh-client", "-t", client_name.as_str(), "-D", "3"],
+        ] {
+            tmux.cmd().args(args).run().assert_success();
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while tmux
+            .cmd()
+            .args([
+                "display",
+                "-p",
+                "-t",
+                "gamma:busy",
+                "#{window_activity_flag}",
+            ])
+            .run()
+            .stdout_trimmed()
+            != "1"
+        {
+            assert!(Instant::now() < deadline, "the activity was not seen");
+            std::thread::sleep(Duration::from_millis(50));
+        }
         // Let the pane print and the bell and activity be seen.
         let deadline = Instant::now() + Duration::from_secs(5);
         while tmux
@@ -530,6 +573,11 @@ impl Server {
             ("piped pane", &["display", "-p", "-t", "gamma:plain"]),
             ("dead pane", &["display", "-p", "-t", "gamma:dead"]),
             ("bell", &["display", "-p", "-t", "gamma:bell"]),
+            ("activity", &["display", "-p", "-t", "gamma:busy"]),
+            (
+                "linked window",
+                &["display", "-p", "-c", c, "-t", "alpha:7"],
+            ),
             ("buffers", &["list-buffers", "-F"]),
         ];
         let mut out = BTreeMap::new();
