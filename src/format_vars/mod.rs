@@ -1,0 +1,243 @@
+#![forbid(unsafe_code)]
+//! The format variables: `#{session_name}`, `#{pane_id}` and the rest of
+//! 3.8's table in format.c.
+//!
+//! A variable is a function of [`Vars`], what one lookup sees: the
+//! session, winlink, window, pane and client of the format tree as
+//! references, the paste buffer, the mouse event, and a [`VarsHost`]
+//! for what crosses to other entities or leaves the process (links,
+//! other clients, the marked pane, the mouse's pane, the OS). The
+//! adapter in `src/format.rs` resolves the tree's IDs and makes the
+//! references for one call only (`format_table_value`). No variable
+//! changes anything.
+//!
+//! Variables not converted yet are still the C-shaped callbacks of
+//! `src/format.rs`, listed in [`TABLE`] as [`Get::Tree`]. The format
+//! callbacks design (a Linear project document) moves them here by
+//! kind, in runs A to D.
+
+mod buffer;
+mod mouse;
+mod server;
+mod session_vars;
+mod table;
+
+#[cfg(test)]
+mod tests;
+
+use std::borrow::Cow;
+use std::ffi::CString;
+
+use crate::timestamp::Timestamp;
+use crate::{PasteBuffer, SessionId, StyleRange, Winlink, client, format_type, mouse_event, session, window, window_pane};
+
+pub use table::TABLE;
+
+/// What a variable gives: nothing (the variable is not set), bytes
+/// (which need not be UTF-8, as option values and pane titles may not
+/// be) or a time.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub enum VarValue {
+    #[default]
+    None,
+    Bytes(Cow<'static, [u8]>),
+    Time(Timestamp),
+}
+
+impl VarValue {
+    /// The value as bytes, empty for None and a time.
+    pub fn into_bytes(self) -> Vec<u8> {
+        match self {
+            Self::Bytes(b) => b.into_owned(),
+            Self::None | Self::Time(_) => Vec::new(),
+        }
+    }
+
+    /// "1" for true and "0" for false, as C's flag variables.
+    pub fn flag(set: bool) -> Self {
+        if set { "1" } else { "0" }.into()
+    }
+
+    /// A number in decimal.
+    pub fn number(n: impl std::fmt::Display) -> Self {
+        n.to_string().into()
+    }
+}
+
+impl From<Vec<u8>> for VarValue {
+    fn from(value: Vec<u8>) -> Self {
+        Self::Bytes(Cow::Owned(value))
+    }
+}
+
+impl From<&'static [u8]> for VarValue {
+    fn from(value: &'static [u8]) -> Self {
+        Self::Bytes(Cow::Borrowed(value))
+    }
+}
+
+impl From<String> for VarValue {
+    fn from(value: String) -> Self {
+        Self::Bytes(Cow::Owned(value.into_bytes()))
+    }
+}
+
+impl From<&'static str> for VarValue {
+    fn from(value: &'static str) -> Self {
+        Self::Bytes(Cow::Borrowed(value.as_bytes()))
+    }
+}
+
+/// What one lookup of a variable sees. The adapter makes it from a
+/// format tree for one call.
+pub struct Vars<'a> {
+    /// What the tree was made for (the `session_format`,
+    /// `window_format` and `pane_format` variables).
+    pub kind: format_type,
+    pub session: Option<&'a session>,
+    #[expect(dead_code, reason = "read by the winlink variables, run B")]
+    pub winlink: Option<Winlink>,
+    #[expect(dead_code, reason = "read by the window variables, run B")]
+    pub window: Option<&'a window>,
+    #[expect(dead_code, reason = "read by the pane variables, run C")]
+    pub pane: Option<&'a window_pane>,
+    /// The client `format_defaults` was given.
+    pub client: Option<&'a client>,
+    pub buffer: Option<&'a PasteBuffer>,
+    pub mouse: &'a mouse_event,
+    pub host: &'a dyn VarsHost,
+}
+
+/// A live client as the session variables see it.
+#[derive(Clone, Debug)]
+pub struct ClientSummary {
+    pub name: Vec<u8>,
+    /// Its session, when it has one that still exists.
+    pub session: Option<SessionId>,
+}
+
+/// A session group.
+#[derive(Clone, Debug)]
+pub struct SessionGroup {
+    pub name: String,
+    /// How many sessions the group holds.
+    pub size: usize,
+    /// Its sessions that exist, in the order they joined.
+    pub sessions: Vec<GroupMember>,
+}
+
+/// A session of a group.
+#[derive(Clone, Debug)]
+pub struct GroupMember {
+    pub id: SessionId,
+    pub name: String,
+    /// How many clients are attached to it.
+    pub attached: u32,
+}
+
+impl SessionGroup {
+    /// How many clients the group's sessions have together.
+    pub fn attached(&self) -> u32 {
+        self.sessions.iter().map(|m| m.attached).sum()
+    }
+}
+
+/// What a variable asks outside the entities of its lookup. The adapter
+/// answers from the registries, the links and the OS.
+pub trait VarsHost {
+    /// The host name, None when it cannot be read.
+    fn host_name(&self) -> Option<Vec<u8>>;
+    /// The server's process ID.
+    fn pid(&self) -> u32;
+    /// The server's user ID.
+    fn uid(&self) -> u32;
+    /// The server's user name, None when it cannot be looked up.
+    fn user(&self) -> Option<Vec<u8>>;
+    /// The server's socket.
+    fn socket_path(&self) -> Vec<u8>;
+    /// The version this build prints.
+    fn version(&self) -> &'static str;
+    /// When the server started.
+    fn start_time(&self) -> Timestamp;
+    /// The configuration files loaded at start.
+    fn config_files(&self) -> Vec<Vec<u8>>;
+    /// The number the next session gets.
+    fn next_session_id(&self) -> u32;
+    /// How many sessions there are.
+    fn session_count(&self) -> usize;
+
+    /// A session's winlinks in index order.
+    fn session_windows(&self, s: SessionId) -> Vec<Winlink>;
+    /// A session's current winlink.
+    fn session_current(&self, s: SessionId) -> Option<Winlink>;
+    /// The windows a session used before its current one, most recent
+    /// first.
+    fn session_last_windows(&self, s: SessionId) -> Vec<Winlink>;
+    /// The group a session is in.
+    fn session_group(&self, s: SessionId) -> Option<SessionGroup>;
+    /// The session of the marked pane, while the mark is valid.
+    fn marked_session(&self) -> Option<SessionId>;
+
+    /// Every live client, in the order of the server's list.
+    fn clients(&self) -> Vec<ClientSummary>;
+    /// A client's session, when it has one that still exists.
+    fn client_session(&self, c: &client) -> Option<SessionId>;
+
+    /// The pane a mouse event is for (`cmd_mouse_pane`).
+    fn mouse_pane(&self, m: &mouse_event) -> Option<&window_pane>;
+    /// The word at a position of a pane in copy or view mode, None in
+    /// any other mode.
+    fn mode_word(&self, wp: &window_pane, x: u32, y: u32) -> Option<String>;
+    /// The line at a row of a pane in copy or view mode, None in any
+    /// other mode.
+    fn mode_line(&self, wp: &window_pane, y: u32) -> Option<String>;
+    /// The characters that end a word (the word-separators option).
+    fn word_separators(&self) -> CString;
+    /// The URI of a hyperlink of the screen a pane shows.
+    fn hyperlink(&self, wp: &window_pane, link: u32) -> Option<String>;
+    /// The range of a client's status line at a column of a row.
+    fn status_range(&self, c: &client, x: u32, y: u32) -> Option<StyleRange>;
+}
+
+/// A converted variable.
+pub type VarFn = fn(&Vars<'_>) -> VarValue;
+
+/// A variable not converted yet: a callback of `src/format.rs`.
+pub type TreeFn = crate::format::format_cb;
+
+/// How a variable of the table is worked out.
+#[derive(Clone, Copy)]
+pub enum Get {
+    Vars(VarFn),
+    Tree(TreeFn),
+}
+
+/// A variable of the table, by name.
+pub struct Var {
+    pub name: &'static str,
+    pub get: Get,
+}
+
+impl Var {
+    /// A converted variable.
+    pub const fn vars(name: &'static str, get: VarFn) -> Self {
+        Self {
+            name,
+            get: Get::Vars(get),
+        }
+    }
+
+    /// A variable still worked out by a callback of `src/format.rs`.
+    pub const fn tree(name: &'static str, get: TreeFn) -> Self {
+        Self {
+            name,
+            get: Get::Tree(get),
+        }
+    }
+}
+
+/// The variable called `name`, if the table has one.
+pub fn find(name: &[u8]) -> Option<&'static Var> {
+    let i = TABLE.binary_search_by(|v| v.name.as_bytes().cmp(name)).ok()?;
+    Some(&TABLE[i])
+}

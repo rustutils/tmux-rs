@@ -44,7 +44,7 @@
 8 src/environ/mod.rs
 36 src/events/mod.rs
 64 src/file.rs
-453 src/format.rs
+390 src/format.rs
 6 src/format_draw_.rs
 56 src/format_env.rs
 22 src/hook_monitor.rs
@@ -88,7 +88,7 @@
 15 src/server_acl/mod.rs
 139 src/server_client.rs
 57 src/server_fn.rs
-68 src/session_.rs
+66 src/session_.rs
 10 src/session_ops.rs
 18 src/sort_get.rs
 8 src/spawn.rs

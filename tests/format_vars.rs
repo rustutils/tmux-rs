@@ -566,11 +566,15 @@ fn mask(name: &str, value: &str) -> String {
 /// the source, it is the one list of variables this build has.
 #[test]
 fn table_names_are_all_in_the_net() {
-    let source = include_str!("../src/format.rs");
+    let source = include_str!("../src/format_vars/table.rs");
     let mut missing = Vec::new();
     let mut count = 0;
     for line in source.lines() {
-        let Some(rest) = line.trim().strip_prefix("format_table_entry::new(\"") else {
+        let line = line.trim();
+        let Some(rest) = line
+            .strip_prefix("Var::vars(\"")
+            .or_else(|| line.strip_prefix("Var::tree(\""))
+        else {
             continue;
         };
         let name = rest.split('"').next().unwrap();

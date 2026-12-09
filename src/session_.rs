@@ -631,16 +631,6 @@ pub fn session_group_count(name: &str) -> u32 {
     with_links(|l| l.group_sessions(name).len() as u32)
 }
 
-/// Count number of clients attached to sessions in session group.
-pub unsafe fn session_group_attached_count(name: &str) -> u32 {
-    unsafe {
-        session_group_sessions(name)
-            .iter()
-            .map(|&s| (*s).attached)
-            .sum()
-    }
-}
-
 /// Synchronize a session to its session group.
 pub unsafe fn session_group_synchronize_to(s: *mut session) {
     unsafe {

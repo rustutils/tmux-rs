@@ -353,12 +353,6 @@ fn criteria(sort: LoopSort) -> SortCriteria {
     SortCriteria::new(Some(order), sort.reversed)
 }
 
-/// `format_table_get` by bytes.
-fn table_get(key: &[u8]) -> Option<&'static format_table_entry> {
-    let i = FORMAT_TABLE.binary_search_by(|e| e.key.as_bytes().cmp(key)).ok()?;
-    Some(&FORMAT_TABLE[i])
-}
-
 /// `format_find`'s lookup, before the modifiers.
 ///
 /// # Safety
@@ -397,8 +391,8 @@ unsafe fn format_lookup(ft: &format_tree, key: &[u8], for_time: bool) -> Option<
             }
         }
 
-        if let Some(fte) = table_get(key) {
-            return match (fte.cb)(ft) {
+        if let Some(var) = crate::format_vars::find(key) {
+            return match format_table_value(ft, var) {
                 format_table_type::Time(tv) => Some(Value::Time(tv.sec)),
                 format_table_type::Bytes(s) => Some(Value::Bytes(s.into_owned())),
                 format_table_type::None => None,

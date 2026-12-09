@@ -72,6 +72,7 @@ cfg_pub_mods! {
     mod format_draw_;
     mod format_env;
     mod format_jobs;
+    mod format_vars;
     mod fuzzy;
     mod hook_monitor;
     mod hooks;
