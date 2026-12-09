@@ -44,7 +44,7 @@
 8 src/environ/mod.rs
 36 src/events/mod.rs
 64 src/file.rs
-390 src/format.rs
+333 src/format.rs
 6 src/format_draw_.rs
 56 src/format_env.rs
 22 src/hook_monitor.rs
@@ -102,7 +102,7 @@
 5 src/utempter.rs
 9 src/utf8.rs
 2 src/wait_channel/mod.rs
-187 src/window_.rs
+185 src/window_.rs
 12 src/window_border.rs
 28 src/window_buffer.rs
 24 src/window_client.rs

@@ -122,12 +122,6 @@ impl session {
         with_links(|l| l.windows(sid))
     }
 
-    /// The last window stack, most recent first.
-    pub fn lastw(&self) -> Vec<Winlink> {
-        let sid = self.sid();
-        with_links(|l| l.last_stack(sid))
-    }
-
     unsafe fn create(
         prefix: *const u8,
         name: Option<&str>,

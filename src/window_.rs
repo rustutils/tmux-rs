@@ -1182,45 +1182,6 @@ pub unsafe fn window_destroy_panes(w: *mut window) {
     }
 }
 
-/// The window flags shown in the status line (`#!~*-MZ`). With `escape`,
-/// the activity flag is doubled so it survives format expansion.
-///
-/// # Safety
-/// The winlink's session and window must be valid or gone.
-pub unsafe fn window_printable_flags(wl: Winlink, escape: i32) -> String {
-    unsafe {
-        let s = session_from_id(wl.session).unwrap_or(null_mut());
-
-        let mut flags = String::new();
-        if wl.flags.intersects(winlink_flags::WINLINK_ACTIVITY) {
-            flags.push('#');
-            if escape != 0 {
-                flags.push('#');
-            }
-        }
-        if wl.flags.intersects(winlink_flags::WINLINK_BELL) {
-            flags.push('!');
-        }
-        if wl.flags.intersects(winlink_flags::WINLINK_SILENCE) {
-            flags.push('~');
-        }
-        if !s.is_null() && Some(wl.id) == (*s).curw_id() {
-            flags.push('*');
-        }
-        if !s.is_null() && Some(wl.id) == (*s).lastw().first().map(|l| l.id) {
-            flags.push('-');
-        }
-        if server_check_marked() && Some(wl.id) == MARKED_PANE.wl {
-            flags.push('M');
-        }
-        let w_zoom = winlink_window(wl);
-        if !w_zoom.is_null() && (*w_zoom).state.zoomed {
-            flags.push('Z');
-        }
-        flags
-    }
-}
-
 pub unsafe fn window_pane_find_by_id_str(s: &str) -> *mut window_pane {
     unsafe {
         if !s.starts_with('%') {

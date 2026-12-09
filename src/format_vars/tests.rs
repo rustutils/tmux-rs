@@ -16,6 +16,11 @@ struct TestHost {
     group: Option<SessionGroup>,
     marked: Option<SessionId>,
     clients: Vec<ClientSummary>,
+    session_names: Vec<(SessionId, String)>,
+    marked_winlink: Option<WinlinkId>,
+    window_links: Vec<Winlink>,
+    zoomed: bool,
+    window_size: i64,
 }
 
 impl VarsHost for TestHost {
@@ -61,8 +66,29 @@ impl VarsHost for TestHost {
     fn session_group(&self, _s: SessionId) -> Option<SessionGroup> {
         self.group.clone()
     }
+    fn session_name(&self, s: SessionId) -> Option<String> {
+        self.session_names.iter().find(|(id, _)| *id == s).map(|(_, n)| n.clone())
+    }
     fn marked_session(&self) -> Option<SessionId> {
         self.marked
+    }
+    fn marked_winlink(&self) -> Option<WinlinkId> {
+        self.marked_winlink
+    }
+    fn window_winlinks(&self, _w: WindowId) -> Vec<Winlink> {
+        self.window_links.clone()
+    }
+    fn window_linked_anywhere(&self, _w: WindowId) -> bool {
+        self.window_links.len() > 1
+    }
+    fn window_linked_sessions(&self, _w: WindowId) -> u32 {
+        self.window_links.len() as u32
+    }
+    fn window_zoomed(&self, _w: WindowId) -> bool {
+        self.zoomed
+    }
+    fn window_option(&self, _w: &window, _name: &str) -> i64 {
+        self.window_size
     }
     fn clients(&self) -> Vec<ClientSummary> {
         self.clients.clone()
@@ -358,5 +384,143 @@ fn mouse_variables_need_a_valid_event() {
         "mouse_status_range",
     ] {
         assert_eq!(get(name, None, &host), VarValue::None, "{name}");
+    }
+}
+
+/// A window with ID 7 and two panes' worth of nothing: only its size,
+/// name and zoom matter here.
+fn window(name: &str, zoomed: bool) -> window {
+    let mut state = crate::window_state::WindowState::new(120, 40, 8, 16);
+    state.zoomed = zoomed;
+    state.manual_sx = 90;
+    state.manual_sy = 30;
+    window {
+        id: 7,
+        latest: None,
+        name: Some(name.to_string()),
+        name_event: None,
+        name_time: Timestamp::default(),
+        alerts_timer: None,
+        offset_timer: None,
+        activity_time: Timestamp { sec: 500, usec: 0 },
+        creation_time: Timestamp::default(),
+        state,
+        redraw_scene_generation: std::cell::Cell::new(0),
+        menu: None,
+        menu_last_px: 0,
+        menu_last_py: 0,
+        inside_cell: crate::GRID_DEFAULT_CELL,
+        outside_cell: crate::GRID_DEFAULT_CELL,
+        flags: crate::window_flag::empty(),
+        alerts_queued: 0,
+        options: std::ptr::null_mut(),
+        references: 0,
+    }
+}
+
+/// The value of variable `name` for a window and its winlink.
+fn get_window(name: &str, w: &window, wl: Option<Winlink>, host: &TestHost) -> Option<String> {
+    let mouse = mouse_event::default();
+    let vars = Vars {
+        kind: format_type::FORMAT_TYPE_WINDOW,
+        session: None,
+        winlink: wl,
+        window: Some(w),
+        pane: None,
+        client: None,
+        buffer: None,
+        mouse: &mouse,
+        host,
+    };
+    match find(name.as_bytes()).unwrap().get {
+        Get::Vars(f) => text(f(&vars)),
+        Get::Tree(_) => panic!("{name} is not converted"),
+    }
+}
+
+#[test]
+fn window_variables() {
+    let w = window("editor", true);
+    let host = TestHost {
+        window_size: crate::window_size_option::WINDOW_SIZE_MANUAL as i64,
+        ..TestHost::default()
+    };
+    let cases = [
+        ("window_id", Some("@7")),
+        ("window_name", Some("editor")),
+        ("window_width", Some("120")),
+        ("window_height", Some("40")),
+        ("window_cell_width", Some("8")),
+        ("window_cell_height", Some("16")),
+        ("window_activity", Some("time 500")),
+        ("window_panes", Some("0")),
+        ("window_zoomed_flag", Some("1")),
+        ("window_format", Some("1")),
+        ("window_manual_width", Some("90")),
+        ("window_manual_height", Some("30")),
+        // Without a client there is no view, without a winlink no index.
+        ("window_bigger", None),
+        ("window_offset_x", None),
+        ("window_index", None),
+        ("window_flags", None),
+    ];
+    for (name, want) in cases {
+        assert_eq!(get_window(name, &w, None, &host).as_deref(), want, "{name}");
+    }
+    // Unless window-size is manual, the manual size is empty.
+    let latest = TestHost::default();
+    assert_eq!(get_window("window_manual_width", &w, None, &latest).as_deref(), Some(""));
+}
+
+#[test]
+fn winlink_variables() {
+    let w = window("editor", true);
+    let alerted = winlink(2, winlink_flags::WINLINK_ACTIVITY | winlink_flags::WINLINK_BELL);
+    let other = Winlink {
+        id: WinlinkId(40),
+        idx: 0,
+        session: SessionId(4),
+        window: WindowId(7),
+        flags: winlink_flags::empty(),
+    };
+    let host = TestHost {
+        windows: vec![winlink(0, winlink_flags::empty()), alerted, winlink(5, winlink_flags::empty())],
+        current: Some(winlink(5, winlink_flags::empty())),
+        last: vec![alerted, winlink(0, winlink_flags::empty())],
+        marked_winlink: Some(alerted.id),
+        zoomed: true,
+        window_links: vec![alerted, other],
+        session_names: vec![(SessionId(1), "one".to_string())],
+        clients: vec![ClientSummary {
+            name: b"c".to_vec(),
+            session: Some(SessionId(1)),
+        }],
+        ..TestHost::default()
+    };
+    let cases = [
+        ("window_index", Some("2")),
+        ("window_activity_flag", Some("1")),
+        ("window_bell_flag", Some("1")),
+        ("window_silence_flag", Some("0")),
+        ("window_active", Some("0")),
+        ("window_last_flag", Some("1")),
+        ("window_start_flag", Some("0")),
+        ("window_end_flag", Some("0")),
+        ("window_marked_flag", Some("1")),
+        ("window_stack_index", Some("1")),
+        ("window_flags", Some("##!-MZ")),
+        ("window_raw_flags", Some("#!-MZ")),
+        ("window_linked", Some("1")),
+        ("window_linked_sessions", Some("2")),
+        // Session 4 is gone: its name is empty.
+        ("window_linked_sessions_list", Some("one,")),
+        // The test host's current window is 5 in every session.
+        ("window_active_sessions", Some("0")),
+        ("window_active_sessions_list", None),
+        ("window_active_clients", Some("0")),
+        ("window_active_clients_list", None),
+    ];
+    for (name, want) in cases {
+        assert_eq!(get_window(name, &w, Some(alerted), &host).as_deref(), want, "{name}");
     }
 }

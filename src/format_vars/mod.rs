@@ -21,6 +21,7 @@ mod mouse;
 mod server;
 mod session_vars;
 mod table;
+mod window_vars;
 
 #[cfg(test)]
 mod tests;
@@ -29,7 +30,7 @@ use std::borrow::Cow;
 use std::ffi::CString;
 
 use crate::timestamp::Timestamp;
-use crate::{PasteBuffer, SessionId, StyleRange, Winlink, client, format_type, mouse_event, session, window, window_pane};
+use crate::{PasteBuffer, SessionId, StyleRange, WindowId, Winlink, WinlinkId, client, format_type, mouse_event, session, window, window_pane};
 
 pub use table::TABLE;
 
@@ -95,9 +96,7 @@ pub struct Vars<'a> {
     /// `window_format` and `pane_format` variables).
     pub kind: format_type,
     pub session: Option<&'a session>,
-    #[expect(dead_code, reason = "read by the winlink variables, run B")]
     pub winlink: Option<Winlink>,
-    #[expect(dead_code, reason = "read by the window variables, run B")]
     pub window: Option<&'a window>,
     #[expect(dead_code, reason = "read by the pane variables, run C")]
     pub pane: Option<&'a window_pane>,
@@ -175,8 +174,24 @@ pub trait VarsHost {
     fn session_last_windows(&self, s: SessionId) -> Vec<Winlink>;
     /// The group a session is in.
     fn session_group(&self, s: SessionId) -> Option<SessionGroup>;
+    /// A session's name, if it still exists.
+    fn session_name(&self, s: SessionId) -> Option<String>;
     /// The session of the marked pane, while the mark is valid.
     fn marked_session(&self) -> Option<SessionId>;
+    /// The winlink of the marked pane, while the mark is valid.
+    fn marked_winlink(&self) -> Option<WinlinkId>;
+
+    /// A window's winlinks, in the order they were linked.
+    fn window_winlinks(&self, w: WindowId) -> Vec<Winlink>;
+    /// Whether a window is linked more than once, in any sessions or
+    /// groups.
+    fn window_linked_anywhere(&self, w: WindowId) -> bool;
+    /// How many sessions a window is in, a group counted once.
+    fn window_linked_sessions(&self, w: WindowId) -> u32;
+    /// Whether a window is zoomed, false when it is gone.
+    fn window_zoomed(&self, w: WindowId) -> bool;
+    /// A number option of a window, from its options or the global ones.
+    fn window_option(&self, w: &window, name: &str) -> i64;
 
     /// Every live client, in the order of the server's list.
     fn clients(&self) -> Vec<ClientSummary>;
