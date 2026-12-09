@@ -7,9 +7,10 @@
 //! with alpha, and gamma with a dead pane, a pane that rang the bell, a
 //! window with activity, a pipe, a pane that printed, a pane whose
 //! program set modes, and a window of a pane with history over one
-//! with its input off under a pane status line. Every name of 3.8's
-//! table is expanded with
-//! display-message -p in several places, the buffer variables with
+//! with its input off under a pane status line. A second client is
+//! read-only on beta, in the prefix table, after a visit to alpha.
+//! Every name of 3.8's table is expanded with display-message -p in
+//! several places, the buffer variables with
 //! list-buffers -F, and the mouse variables by bindings that store them
 //! when the client clicks. Each value is compared, apart from the
 //! values that differ between any two servers (PIDs, times, terminals),
@@ -309,6 +310,9 @@ struct Server {
     tmux: TmuxTestHarness,
     client: PtyClient,
     client_name: String,
+    /// The read-only client on beta, in the prefix table.
+    second: PtyClient,
+    second_name: String,
 }
 
 impl Server {
@@ -522,6 +526,51 @@ impl Server {
             assert!(Instant::now() < deadline, "the client did not attach");
             std::thread::sleep(Duration::from_millis(50));
         };
+        // A read-only client on beta that came back from alpha, with
+        // flags and the prefix table on. Its size is ignored, so the
+        // windows keep the first client's.
+        let (second, _) = PtyClient::spawn_bin(
+            &tmux,
+            bin,
+            &[
+                "attach",
+                "-r",
+                "-f",
+                "ignore-size,active-pane",
+                "-t",
+                "beta",
+            ],
+            100,
+            30,
+            &[],
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let second_name = loop {
+            let out = tmux
+                .cmd()
+                .args(["list-clients", "-F", "#{client_session} #{client_name}"])
+                .run()
+                .stdout_str();
+            if let Some(name) = out.lines().find_map(|l| l.strip_prefix("beta ")) {
+                break name.to_string();
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the second client did not attach"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        for args in [
+            ["-c", second_name.as_str(), "-t", "alpha"],
+            ["-c", second_name.as_str(), "-t", "beta"],
+            ["-c", second_name.as_str(), "-T", "prefix"],
+        ] {
+            tmux.cmd()
+                .args(["switch-client"])
+                .args(args)
+                .run()
+                .assert_success();
+        }
         // Move the client's view of the big window.
         for args in [
             ["refresh-client", "-t", client_name.as_str(), "-R", "7"],
@@ -588,6 +637,8 @@ impl Server {
             tmux,
             client,
             client_name,
+            second,
+            second_name,
         }
     }
 
@@ -651,6 +702,7 @@ impl Server {
     /// Every value the net compares, keyed by place and name.
     fn outcome(&self) -> BTreeMap<String, String> {
         let c = self.client_name.as_str();
+        let second = self.second_name.as_str();
         let places: &[(&str, &[&str])] = &[
             (
                 "attached pane",
@@ -684,6 +736,10 @@ impl Server {
                 &["display", "-p", "-t", "gamma:history.1"],
             ),
             ("buffers", &["list-buffers", "-F"]),
+            (
+                "read-only client in the prefix table",
+                &["display", "-p", "-c", second],
+            ),
         ];
         let mut out = BTreeMap::new();
         for (place, args) in places {
@@ -703,6 +759,7 @@ impl Server {
 impl Drop for Server {
     fn drop(&mut self) {
         self.client.kill();
+        self.second.kill();
     }
 }
 
