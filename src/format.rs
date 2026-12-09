@@ -1734,13 +1734,14 @@ pub unsafe fn format_cb_pane_pb_state(ft: &format_tree) -> format_table_type {
     }
 }
 
-/// Callback for `pane_pid`.
+/// Callback for `pane_pid`: the pane's process while its terminal is
+/// open, nothing once it has exited (3.8).
 pub unsafe fn format_cb_pane_pid(ft: &format_tree) -> format_table_type {
     unsafe {
-        if ft.wp.is_some() {
-            return format!("{}", (*ft.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())).pid as i64).into();
+        match format_pane(ft) {
+            Some(wp) if wp.fd != -1 => format!("{}", wp.pid as i64).into(),
+            _ => format_table_type::None,
         }
-        format_table_type::None
     }
 }
 
