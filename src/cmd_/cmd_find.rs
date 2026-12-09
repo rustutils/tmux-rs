@@ -79,14 +79,13 @@ pub unsafe fn cmd_find_inside_pane(c: *mut client) -> *mut window_pane {
     }
 }
 
-pub unsafe fn cmd_find_client_better(c: *const client, than: *const client) -> i32 {
-    if than.is_null() {
-        return 1;
-    }
-    unsafe {
-        (*c).activity_time.cmp(&(*than).activity_time)
-            as i32
-    }
+/// Whether client `c` was active after `than`, or `than` is null.
+///
+/// # Safety
+/// `c` must be a valid client, `than` null or valid.
+pub unsafe fn cmd_find_client_better(c: *const client, than: *const client) -> bool {
+    // SAFETY: the caller passes valid clients.
+    than.is_null() || unsafe { (*c).activity_time > (*than).activity_time }
 }
 
 pub unsafe fn cmd_find_best_client(mut s: *const session) -> *mut client {
@@ -103,7 +102,7 @@ pub unsafe fn cmd_find_best_client(mut s: *const session) -> *mut client {
             if !s.is_null() && !std::ptr::eq(client_get_session(c_loop), s) {
                 continue;
             }
-            if cmd_find_client_better(c_loop, c) != 0 {
+            if cmd_find_client_better(c_loop, c) {
                 c = c_loop;
             }
         }
