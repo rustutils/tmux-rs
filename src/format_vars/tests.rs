@@ -140,16 +140,25 @@ impl VarsHost for TestHost {
     fn mouse_pane(&self, _m: &mouse_event) -> Option<&window_pane> {
         None
     }
-    fn mode_word(&self, _wp: &window_pane, _x: u32, _y: u32) -> Option<String> {
-        None
-    }
-    fn mode_line(&self, _wp: &window_pane, _y: u32) -> Option<String> {
+    fn copy_mode<'a>(&self, _wp: &'a window_pane) -> Option<&'a CopyMode> {
         None
     }
     fn word_separators(&self) -> CString {
         CString::default()
     }
-    fn hyperlink(&self, _wp: &window_pane, _link: u32) -> Option<String> {
+    fn hyperlink(&self, _s: &screen, _link: u32) -> Option<String> {
+        None
+    }
+    fn client_in_default_table(&self, _c: &client) -> bool {
+        true
+    }
+    fn client_last_session(&self, _c: &client) -> Option<String> {
+        None
+    }
+    fn client_uid(&self, _c: &client) -> Option<u32> {
+        None
+    }
+    fn client_user(&self, _c: &client) -> Option<Vec<u8>> {
         None
     }
     fn status_range(&self, _c: &client, _x: u32, _y: u32) -> Option<StyleRange> {
@@ -202,10 +211,7 @@ fn get(name: &str, s: Option<&session>, host: &TestHost) -> VarValue {
         mouse: &mouse,
         host,
     };
-    match find(name.as_bytes()).unwrap().get {
-        Get::Vars(f) => f(&vars),
-        Get::Tree(_) => panic!("{name} is not converted"),
-    }
+    (find(name.as_bytes()).unwrap().get)(&vars)
 }
 
 /// The value as text.
@@ -256,10 +262,8 @@ fn server_variables() {
 fn session_variables_need_a_session() {
     let host = TestHost::default();
     for var in TABLE {
-        if var.name.starts_with("session_")
-            && var.name != "session_format"
-            && let Get::Vars(f) = var.get
-        {
+        if var.name.starts_with("session_") && var.name != "session_format" {
+            let f = var.get;
             let mouse = mouse_event::default();
             let vars = Vars {
                 kind: format_type::FORMAT_TYPE_UNKNOWN,
@@ -400,10 +404,7 @@ fn buffer_variables() {
         mouse: &mouse,
         host: &host,
     };
-    let value = |name: &str| match find(name.as_bytes()).unwrap().get {
-        Get::Vars(f) => text(f(&vars)),
-        Get::Tree(_) => panic!("{name} is not converted"),
-    };
+    let value = |name: &str| text((find(name.as_bytes()).unwrap().get)(&vars));
     assert_eq!(value("buffer_name").as_deref(), Some("buffer0"));
     assert_eq!(value("buffer_size").as_deref(), Some("9"));
     assert_eq!(value("buffer_full").as_deref(), Some("two\nlines"));
@@ -473,10 +474,7 @@ fn get_window(name: &str, w: &window, wl: Option<Winlink>, host: &TestHost) -> O
         mouse: &mouse,
         host,
     };
-    match find(name.as_bytes()).unwrap().get {
-        Get::Vars(f) => text(f(&vars)),
-        Get::Tree(_) => panic!("{name} is not converted"),
-    }
+    text((find(name.as_bytes()).unwrap().get)(&vars))
 }
 
 #[test]
@@ -654,10 +652,7 @@ fn get_pane(name: &str, wp: &window_pane, host: &TestHost) -> Option<String> {
         mouse: &mouse,
         host,
     };
-    match find(name.as_bytes()).unwrap().get {
-        Get::Vars(f) => text(f(&vars)),
-        Get::Tree(_) => panic!("{name} is not converted"),
-    }
+    text((find(name.as_bytes()).unwrap().get)(&vars))
 }
 
 /// A window of 12 by 6 whose only pane is pane 3, with its layout.
@@ -691,9 +686,7 @@ fn pane_variables_need_a_pane() {
         if !pane_var || name == "pane_format" {
             continue;
         }
-        if let Get::Vars(f) = var.get {
-            assert_eq!(f(&vars), VarValue::None, "{name}");
-        }
+        assert_eq!((var.get)(&vars), VarValue::None, "{name}");
     }
 }
 
@@ -860,4 +853,51 @@ fn screen_variables() {
         assert_eq!(get_pane(name, &wp, &host).as_deref(), want, "{name}");
     }
     assert_eq!(super::pane_vars::private_modes_of(wp.term.base.mode), "7,25,1006");
+}
+
+#[test]
+fn client_variables_need_a_client() {
+    let host = TestHost::default();
+    let mouse = mouse_event::default();
+    let vars = Vars {
+        kind: format_type::FORMAT_TYPE_UNKNOWN,
+        session: None,
+        winlink: None,
+        window: None,
+        pane: None,
+        client: None,
+        buffer: None,
+        mouse: &mouse,
+        host: &host,
+    };
+    let mut count = 0;
+    for var in TABLE {
+        if var.name.starts_with("client_") && var.name != "client_mode_format" {
+            assert_eq!((var.get)(&vars), VarValue::None, "{}", var.name);
+            count += 1;
+        }
+    }
+    assert_eq!(count, 25);
+}
+
+#[test]
+fn copy_mode_variables_need_the_mode() {
+    let wp = pane();
+    let host = TestHost::default();
+    let mouse = mouse_event::default();
+    let vars = Vars {
+        kind: format_type::FORMAT_TYPE_PANE,
+        session: None,
+        winlink: None,
+        window: None,
+        pane: Some(&wp),
+        client: None,
+        buffer: None,
+        mouse: &mouse,
+        host: &host,
+    };
+    use crate::window_copy::formats;
+    for f in [formats::search_match, formats::cursor_word, formats::cursor_line, formats::cursor_hyperlink] {
+        assert_eq!(f(&vars), VarValue::None);
+    }
 }

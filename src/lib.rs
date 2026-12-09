@@ -1016,11 +1016,6 @@ enum pane_border_indicator {
     PANE_BORDER_BOTH,
 }
 
-// Mode returned by window_pane_mode function.
-const WINDOW_PANE_NO_MODE: i32 = 0;
-const WINDOW_PANE_COPY_MODE: i32 = 1;
-const WINDOW_PANE_VIEW_MODE: i32 = 2;
-
 // Screen redraw context.
 
 unsafe fn screen_size_x(s: *const screen) -> u32 {
@@ -2157,8 +2152,9 @@ struct client {
 
     ttyname: Option<String>,
     /// The name of the client's user, looked up once (getpwuid can be
-    /// slow), for `#{client_user}`.
-    user: Option<Vec<u8>>,
+    /// slow), for `#{client_user}`. A cell, so the format variable can
+    /// fill it through a shared reference.
+    user: std::cell::OnceCell<Vec<u8>>,
     tty: tty,
 
     redraw: usize,

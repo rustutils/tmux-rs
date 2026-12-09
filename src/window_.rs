@@ -2222,16 +2222,3 @@ pub unsafe fn screen_set_default_cursor(s: *mut screen, oo: *mut options) {
     }
 }
 
-pub unsafe fn window_pane_mode(wp: *mut window_pane) -> i32 {
-    unsafe {
-        if let Some(&wme) = (*wp).modes.first() {
-            if (*wme).mode.addr() == (&raw const WINDOW_COPY_MODE).addr() {
-                return WINDOW_PANE_COPY_MODE;
-            }
-            if (*wme).mode.addr() == (&raw const WINDOW_VIEW_MODE).addr() {
-                return WINDOW_PANE_VIEW_MODE;
-            }
-        }
-        WINDOW_PANE_NO_MODE
-    }
-}

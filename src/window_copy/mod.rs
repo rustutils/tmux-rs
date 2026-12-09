@@ -16,6 +16,7 @@ use std::time::Duration;
 mod command;
 mod copy;
 mod draw;
+pub(crate) mod formats;
 mod motion;
 mod mouse;
 mod refresh;
@@ -24,10 +25,12 @@ mod select;
 mod state;
 mod view;
 
+pub(crate) use self::state::CopyMode;
+
 use self::command::{Action, CommandInput};
 use self::search::SavedSearch;
 use self::state::{
-    CopyEffect, CopyHost, CopyLook, CopyMode, LineNumbers, clone_screen, window_copy,
+    CopyEffect, CopyHost, CopyLook, LineNumbers, clone_screen, window_copy,
 };
 use crate::options_::*;
 use crate::format_env::format_engine_expand;
@@ -462,67 +465,21 @@ pub unsafe fn window_copy_pagedown1(
     }
 }
 
-pub unsafe fn window_copy_get_word(wp: *mut window_pane, x: u32, y: u32) -> String {
+/// The copy or view mode pane `wp` is in, None in any other mode or
+/// none.
+///
+/// # Safety
+/// The pane's mode entries and their data must be valid, and must not
+/// change while the reference is held.
+pub unsafe fn window_copy_mode_of(wp: &window_pane) -> Option<&CopyMode> {
+    let wme = *wp.modes.first()?;
+    // SAFETY: the caller keeps the entry and its data valid.
     unsafe {
-        let wme: *mut window_mode_entry = (*wp).modes.first().copied().unwrap_or(null_mut());
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-        (*data).mode.word_at(x, y, format_word_separators())
-    }
-}
-
-pub unsafe fn window_copy_get_line(wp: *mut window_pane, y: u32) -> String {
-    unsafe {
-        let wme: *mut window_mode_entry = (*wp).modes.first().copied().unwrap_or(null_mut());
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-        (*data).mode.line_at(y)
-    }
-}
-
-pub unsafe fn window_copy_cursor_hyperlink_cb(ft: &format_tree) -> format_table_type {
-    unsafe {
-        let wp = format_get_pane(ft);
-        let wme = (*wp).modes.first().copied().unwrap_or(null_mut());
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let gd: *mut Grid = &raw mut *(*data).mode.screen.grid;
-
-        format_grid_hyperlink(
-            gd,
-            (*data).mode.cx,
-            (*gd).hsize + (*data).mode.cy,
-            &raw mut (*data).mode.screen,
-        )
-        .map(Into::into)
-        .unwrap_or_default()
-    }
-}
-
-pub unsafe fn window_copy_cursor_word_cb(ft: &format_tree) -> format_table_type {
-    unsafe {
-        let wp: *mut window_pane = format_get_pane(ft);
-        let wme: *mut window_mode_entry = (*wp).modes.first().copied().unwrap_or(null_mut());
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-
-        window_copy_get_word(wp, (*data).mode.cx, (*data).mode.cy).into()
-    }
-}
-
-pub unsafe fn window_copy_cursor_line_cb(ft: &format_tree) -> format_table_type {
-    unsafe {
-        let wp: *mut window_pane = format_get_pane(ft);
-        let wme: *mut window_mode_entry = (*wp).modes.first().copied().unwrap_or(null_mut());
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-
-        window_copy_get_line(wp, (*data).mode.cy).into()
-    }
-}
-
-pub unsafe fn window_copy_search_match_cb(ft: &format_tree) -> format_table_type {
-    unsafe {
-        let wp: *mut window_pane = format_get_pane(ft);
-        let wme: *mut window_mode_entry = (*wp).modes.first().copied().unwrap_or(null_mut());
-        let data: *mut window_copy_mode_data = (*wme).data.cast();
-
-        (*data).mode.match_at_cursor().map(Into::into).unwrap_or_default()
+        let mode = (*wme).mode;
+        if !std::ptr::eq(mode, &WINDOW_COPY_MODE) && !std::ptr::eq(mode, &WINDOW_VIEW_MODE) {
+            return None;
+        }
+        Some(&(*(*wme).data.cast::<window_copy_mode_data>()).mode)
     }
 }
 
@@ -538,15 +495,10 @@ pub unsafe fn window_copy_formats(wme: *mut window_mode_entry, ft: *mut format_t
         for (name, value) in (*data).mode.format_values(numbers) {
             format_add!(ft, name, "{}", value);
         }
-        format_add_cb(ft, c!("search_match"), window_copy_search_match_cb);
-
-        format_add_cb(ft, c!("copy_cursor_word"), window_copy_cursor_word_cb);
-        format_add_cb(ft, c!("copy_cursor_line"), window_copy_cursor_line_cb);
-        format_add_cb(
-            ft,
-            c!("copy_cursor_hyperlink"),
-            window_copy_cursor_hyperlink_cb,
-        );
+        format_add_cb(ft, b"search_match", formats::search_match);
+        format_add_cb(ft, b"copy_cursor_word", formats::cursor_word);
+        format_add_cb(ft, b"copy_cursor_line", formats::cursor_line);
+        format_add_cb(ft, b"copy_cursor_hyperlink", formats::cursor_hyperlink);
     }
 }
 

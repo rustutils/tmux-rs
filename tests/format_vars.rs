@@ -781,10 +781,7 @@ fn table_names_are_all_in_the_net() {
     let mut count = 0;
     for line in source.lines() {
         let line = line.trim();
-        let Some(rest) = line
-            .strip_prefix("Var::vars(\"")
-            .or_else(|| line.strip_prefix("Var::tree(\""))
-        else {
+        let Some(rest) = line.strip_prefix("Var::vars(\"") else {
             continue;
         };
         let name = rest.split('"').next().unwrap();

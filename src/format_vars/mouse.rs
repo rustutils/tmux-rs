@@ -81,7 +81,10 @@ pub fn word(v: &Vars<'_>) -> VarValue {
         return VarValue::None;
     };
     if !wp.modes.is_empty() {
-        return v.host.mode_word(wp, x, y).map_or(VarValue::None, Into::into);
+        return v
+            .host
+            .copy_mode(wp)
+            .map_or(VarValue::None, |m| m.word_at(x, y, &v.host.word_separators()).into());
     }
     let gd = &wp.term.base.grid;
     gd.word_at(x, gd.hsize + y, &v.host.word_separators()).into()
@@ -93,7 +96,7 @@ pub fn line(v: &Vars<'_>) -> VarValue {
         return VarValue::None;
     };
     if !wp.modes.is_empty() {
-        return v.host.mode_line(wp, y).map_or(VarValue::None, Into::into);
+        return v.host.copy_mode(wp).map_or(VarValue::None, |m| m.line_at(y).into());
     }
     let gd = &wp.term.base.grid;
     gd.line_text(gd.hsize + y).into()
@@ -109,7 +112,10 @@ pub fn hyperlink(v: &Vars<'_>) -> VarValue {
     if gc.flags.intersects(GridFlag::PADDING) || gc.link == 0 {
         return VarValue::None;
     }
-    v.host.hyperlink(wp, gc.link).map_or(VarValue::None, Into::into)
+    v.host
+        .pane_screen(wp)
+        .and_then(|s| v.host.hyperlink(s, gc.link))
+        .map_or(VarValue::None, Into::into)
 }
 
 /// `mouse_status_line`: the row of the status line the event is on.

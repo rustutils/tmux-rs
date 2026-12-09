@@ -43,6 +43,19 @@ use crate::global::with_loop_lists;
 use crate::sort::{SortCriteria, SortOrder, loop_list_store};
 use crate::*;
 
+/// The client with ID `id`, null for none or a client that is gone.
+/// For one call only.
+fn client_of(id: Option<ClientId>) -> *mut client {
+    // SAFETY: looking a client up by ID reads the registry only.
+    id.and_then(|id| unsafe { client_from_id(id) }).unwrap_or(null_mut())
+}
+
+/// The queue item with ID `id`, null for none or an item that is gone.
+/// For one call only.
+fn item_of(id: Option<ItemId>) -> *mut cmdq_item {
+    id.and_then(item_from_id).unwrap_or(null_mut())
+}
+
 /// Expands `fmt` with the tree `ft`: `format_expand`, or `format_expand_time`
 /// when `time` is set.
 ///
@@ -392,7 +405,7 @@ unsafe fn format_lookup(ft: &format_tree, key: &[u8], for_time: bool) -> Option<
         }
 
         if let Some(var) = crate::format_vars::find(key) {
-            return match format_table_value(ft, var) {
+            return match format_var_value(ft, var.get) {
                 format_table_type::Time(tv) => Some(Value::Time(tv.sec)),
                 format_table_type::Bytes(s) => Some(Value::Bytes(s.into_owned())),
                 format_table_type::None => None,
@@ -404,7 +417,7 @@ unsafe fn format_lookup(ft: &format_tree, key: &[u8], for_time: bool) -> Option<
                 format_entry::Time(t) => Value::Time(*t),
                 format_entry::Value(v) => Value::Bytes(v.clone()),
                 format_entry::Callback(cb, cached) => Value::Bytes(
-                    cached.get_or_init(|| cb(ft).into_bytes()).clone(),
+                    cached.get_or_init(|| format_var_value(ft, *cb).into_bytes()).clone(),
                 ),
             });
         }
@@ -517,7 +530,7 @@ impl TreeEnv {
         // registries and sort_get only hand out live entities.
         unsafe {
             let ft = self.ft;
-            format_create((*ft).client_ptr(), (*ft).item, FORMAT_NONE, (*ft).flags)
+            format_create(client_of((*ft).client), item_of((*ft).item), FORMAT_NONE, (*ft).flags)
         }
     }
 
@@ -529,7 +542,7 @@ impl TreeEnv {
             let ft = self.ft;
             let s = (*ft).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
             let wp = (*ft).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-            format_defaults(nft, (*ft).c_ptr(), NonNull::new(s), (*ft).wl.map(|wl| wl.id), NonNull::new(wp));
+            format_defaults(nft, client_of((*ft).c), NonNull::new(s), (*ft).wl.map(|wl| wl.id), NonNull::new(wp));
         }
     }
 
@@ -641,7 +654,7 @@ impl TreeEnv {
                     global_environ_change(|env| copy = Some(env.clone()));
                     copy
                 }
-                b"c" => (!(*ft).client_ptr().is_null()).then(|| (*(*(*ft).client_ptr()).environ).clone()),
+                b"c" => (!client_of((*ft).client).is_null()).then(|| (*(*client_of((*ft).client)).environ).clone()),
                 _ => None,
             };
             let Some(env) = env else {
@@ -720,8 +733,7 @@ impl FormatEnv for TreeEnv {
     }
 
     fn client_query(&self, query: ClientQuery, name: &[u8]) -> Option<Vec<u8>> {
-        // SAFETY: the pointer is used within this call only.
-        let c = unsafe { self.ft().c_ptr() };
+        let c = client_of(self.ft().c);
         // SAFETY: the tree's client is valid (TreeEnv's invariant), and an
         // attached client's terminal and environment are valid.
         unsafe {
@@ -738,8 +750,7 @@ impl FormatEnv for TreeEnv {
     }
 
     fn colour_escape(&self, colour: i32, background: bool) -> Option<Vec<u8>> {
-        // SAFETY: the pointer is used within this call only.
-        let c = unsafe { self.ft().c_ptr() };
+        let c = client_of(self.ft().c);
         let mut flags = term_flags::TERM_256COLOURS | term_flags::TERM_RGBCOLOURS;
         let mut theme = ThemeColours::terminal();
         // SAFETY: the tree's client is valid (TreeEnv's invariant), and an
@@ -763,10 +774,12 @@ impl FormatEnv for TreeEnv {
         let ft = self.ft();
         let message = String::from_utf8_lossy(message);
         log_debug!("format: {}", message);
-        if !ft.item.is_null() && ft.flags.intersects(format_flags::FORMAT_VERBOSE) {
+        if ft.flags.intersects(format_flags::FORMAT_VERBOSE)
+            && let Some(item) = ft.item.and_then(item_from_id)
+        {
             let spaces = &"          "[..(depth as usize).min(10)];
-            // SAFETY: the tree's item is valid (TreeEnv's invariant).
-            unsafe { cmdq_print!(ft.item, "#{spaces}{message}") };
+            // SAFETY: the registry hands out live items.
+            unsafe { cmdq_print!(item, "#{spaces}{message}") };
         }
     }
 
@@ -786,7 +799,7 @@ impl FormatEnv for TreeEnv {
         // SAFETY: the tree's client is found by ID, or null when it is
         // gone, and is used within this call only.
         unsafe {
-            let c = self.ft().client_ptr();
+            let c = client_of(self.ft().client);
             if !c.is_null() {
                 format_cycle_start_timer(c);
             }
@@ -844,11 +857,11 @@ impl LoopItem {
             let (nft, active, message) = match self.kind {
                 SortedLoop::Sessions => {
                     let s = with_loop_lists(|l| l.sessions.get(i).copied()).and_then(|id| session_from_id(id));
-                    let current = if (*ft).c_ptr().is_null() { null_mut() } else { client_get_session((*ft).c_ptr()) };
-                    let nft = format_create((*ft).client_ptr(), (*ft).item, FORMAT_NONE, (*ft).flags);
+                    let current = if client_of((*ft).c).is_null() { null_mut() } else { client_get_session(client_of((*ft).c)) };
+                    let nft = format_create(client_of((*ft).client), item_of((*ft).item), FORMAT_NONE, (*ft).flags);
                     format_add!(nft, "loop_index", "{i}");
                     format_add!(nft, "loop_last_flag", "{}", i32::from(i + 1 == n));
-                    format_defaults(nft, (*ft).c_ptr(), s.and_then(NonNull::new), None, None);
+                    format_defaults(nft, client_of((*ft).c), s.and_then(NonNull::new), None, None);
                     let active = s.is_some_and(|s| !current.is_null() && (*s).id == (*current).id);
                     let message = s.map_or(String::new(), |s| format!("session loop: ${}", (*s).id));
                     (nft, active, message)
@@ -865,7 +878,7 @@ impl LoopItem {
                     let curw = if s.is_null() { None } else { (*s).curw_id() };
                     let w = wl.map_or(null_mut(), |wl| winlink_window(wl));
                     let tag = if w.is_null() { FORMAT_NONE } else { FORMAT_WINDOW as i32 | (*w).id as i32 };
-                    let nft = format_create((*ft).client_ptr(), (*ft).item, tag, (*ft).flags);
+                    let nft = format_create(client_of((*ft).client), item_of((*ft).item), tag, (*ft).flags);
                     format_add!(nft, "loop_index", "{i}");
                     format_add!(nft, "loop_last_flag", "{}", i32::from(i + 1 == n));
                     let after = prev.is_some_and(|p| Some(p.id) == curw);
@@ -880,7 +893,7 @@ impl LoopItem {
                             add_window_neighbour(nft, prev, s, "prev");
                         }
                     }
-                    format_defaults(nft, (*ft).c_ptr(), NonNull::new(s), wl.map(|wl| wl.id), None);
+                    format_defaults(nft, client_of((*ft).c), NonNull::new(s), wl.map(|wl| wl.id), None);
                     let active = wl.is_some_and(|wl| Some(wl.id) == curw);
                     let message = match wl {
                         Some(wl) if !w.is_null() => format!("window loop: {} @{}", wl.idx, (*w).id),
@@ -892,12 +905,12 @@ impl LoopItem {
                     let wp = with_loop_lists(|l| l.panes.get(i).copied()).and_then(|id| pane_from_id(id));
                     let w = (*ft).w.and_then(|id| window_from_id(id));
                     let tag = wp.map_or(FORMAT_NONE, |wp| FORMAT_PANE as i32 | (*wp).id as i32);
-                    let nft = format_create((*ft).client_ptr(), (*ft).item, tag, (*ft).flags);
+                    let nft = format_create(client_of((*ft).client), item_of((*ft).item), tag, (*ft).flags);
                     format_add!(nft, "loop_index", "{i}");
                     format_add!(nft, "loop_last_flag", "{}", i32::from(i + 1 == n));
                     format_defaults(
                         nft,
-                        (*ft).c_ptr(),
+                        client_of((*ft).c),
                         s_parent.and_then(NonNull::new),
                         (*ft).wl.map(|wl| wl.id),
                         wp.and_then(NonNull::new),
@@ -911,7 +924,7 @@ impl LoopItem {
                         .and_then(|id| client_from_id(id))
                         .unwrap_or(null_mut());
                     let wp = (*ft).wp.and_then(|id| pane_from_id(id));
-                    let nft = format_create(c, (*ft).item, 0, (*ft).flags);
+                    let nft = format_create(c, item_of((*ft).item), 0, (*ft).flags);
                     format_add!(nft, "loop_index", "{i}");
                     format_add!(nft, "loop_last_flag", "{}", i32::from(i + 1 == n));
                     format_defaults(
@@ -1070,7 +1083,7 @@ unsafe fn format_job_get(ft: *mut format_tree, cmd: &[u8], expanded: &[u8]) -> O
             job_free(job);
         }
         if decision.start {
-            let cwd = server_client_get_cwd((*ft).client_ptr(), null_mut());
+            let cwd = server_client_get_cwd(client_of((*ft).client), null_mut());
             let cwd = CString::new(cwd.as_os_str().as_encoded_bytes()).unwrap_or_default();
             let command = CString::new(expanded).unwrap_or_default();
             let job = job_run(

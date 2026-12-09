@@ -8,15 +8,16 @@
 //! for what crosses to other entities or leaves the process (links,
 //! other clients, the marked pane, the mouse's pane, the OS). The
 //! adapter in `src/format.rs` resolves the tree's IDs and makes the
-//! references for one call only (`format_table_value`). No variable
+//! references for one call only (`format_var_value`). No variable
 //! changes anything.
 //!
-//! Variables not converted yet are still the C-shaped callbacks of
-//! `src/format.rs`, listed in [`TABLE`] as [`Get::Tree`]. The format
-//! callbacks design (a Linear project document) moves them here by
-//! kind, in runs A to D.
+//! Every variable of the table is here (runs 71 to 74, the Linear
+//! project document "Format callbacks design"). A mode adds its own
+//! variables to a tree as functions of the same type
+//! (`format_add_cb`).
 
 mod buffer;
+mod client_vars;
 mod mouse;
 mod pane_vars;
 mod screen_vars;
@@ -32,6 +33,7 @@ use std::borrow::Cow;
 use std::ffi::CString;
 
 use crate::timestamp::Timestamp;
+use crate::window_copy::CopyMode;
 use crate::{
     GridCell, PaneId, PasteBuffer, SessionId, StyleRange, WindowId, Winlink, WinlinkId, client, format_type, mouse_event,
     screen, session, window, window_mode, window_pane,
@@ -233,54 +235,40 @@ pub trait VarsHost {
 
     /// The pane a mouse event is for (`cmd_mouse_pane`).
     fn mouse_pane(&self, m: &mouse_event) -> Option<&window_pane>;
-    /// The word at a position of a pane in copy or view mode, None in
-    /// any other mode.
-    fn mode_word(&self, wp: &window_pane, x: u32, y: u32) -> Option<String>;
-    /// The line at a row of a pane in copy or view mode, None in any
-    /// other mode.
-    fn mode_line(&self, wp: &window_pane, y: u32) -> Option<String>;
+    /// The copy or view mode a pane is in, None in any other mode or
+    /// none.
+    fn copy_mode<'a>(&self, wp: &'a window_pane) -> Option<&'a CopyMode>;
     /// The characters that end a word (the word-separators option).
     fn word_separators(&self) -> CString;
-    /// The URI of a hyperlink of the screen a pane shows.
-    fn hyperlink(&self, wp: &window_pane, link: u32) -> Option<String>;
+    /// The URI of hyperlink `link` of screen `s`.
+    fn hyperlink(&self, s: &screen, link: u32) -> Option<String>;
     /// The range of a client's status line at a column of a row.
     fn status_range(&self, c: &client, x: u32, y: u32) -> Option<StyleRange>;
+    /// Whether a client's key table is its session's key-table (root
+    /// without a session).
+    fn client_in_default_table(&self, c: &client) -> bool;
+    /// The name of the session a client was in before, while it exists.
+    fn client_last_session(&self, c: &client) -> Option<String>;
+    /// The user ID of a client's process, None when it is not known.
+    fn client_uid(&self, c: &client) -> Option<u32>;
+    /// The name of that user. The host keeps it in the client once
+    /// found, because getpwuid can be slow (3.8).
+    fn client_user(&self, c: &client) -> Option<Vec<u8>>;
 }
 
 /// A converted variable.
 pub type VarFn = fn(&Vars<'_>) -> VarValue;
 
-/// A variable not converted yet: a callback of `src/format.rs`.
-pub type TreeFn = crate::format::format_cb;
-
-/// How a variable of the table is worked out.
-#[derive(Clone, Copy)]
-pub enum Get {
-    Vars(VarFn),
-    Tree(TreeFn),
-}
-
 /// A variable of the table, by name.
 pub struct Var {
     pub name: &'static str,
-    pub get: Get,
+    pub get: VarFn,
 }
 
 impl Var {
-    /// A converted variable.
+    /// The variable `name`, worked out by `get`.
     pub const fn vars(name: &'static str, get: VarFn) -> Self {
-        Self {
-            name,
-            get: Get::Vars(get),
-        }
-    }
-
-    /// A variable still worked out by a callback of `src/format.rs`.
-    pub const fn tree(name: &'static str, get: TreeFn) -> Self {
-        Self {
-            name,
-            get: Get::Tree(get),
-        }
+        Self { name, get }
     }
 }
 

@@ -233,7 +233,7 @@ pub unsafe fn server_client_create(fd: i32) -> *mut client {
         std::ptr::write(&raw mut (*c).redraw_scene, None);
         std::ptr::write(&raw mut (*c).ttyname, None);
         std::ptr::write(&raw mut (*c).name, String::new());
-        std::ptr::write(&raw mut (*c).user, None);
+        std::ptr::write(&raw mut (*c).user, std::cell::OnceCell::new());
         std::ptr::write(&raw mut (*c).title, None);
         std::ptr::write(&raw mut (*c).path, None);
         (*c).progress_bar = progress_bar::default();
