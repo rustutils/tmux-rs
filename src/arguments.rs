@@ -824,47 +824,6 @@ pub fn string_percentage(value: &[u8], minval: i64, maxval: i64, curval: i64) ->
     }
 }
 
-/// Convert a string to a number which may be a percentage, and expand formats.
-pub unsafe fn args_string_percentage_and_expand(
-    value: *const u8,
-    minval: i64,
-    maxval: i64,
-    curval: i64,
-    item: *mut cmdq_item,
-) -> Result<i64, String> {
-    unsafe {
-        let valuelen = strlen(value);
-        let ll;
-
-        // C reads the byte before an empty value. It is not taken as a
-        // '%' here, so an empty value is "invalid", as 3.8 says.
-        if valuelen != 0 && *value.add(valuelen - 1) == b'%' {
-            let copy = xstrdup(value).as_ptr();
-            *copy.add(valuelen - 1) = b'\0';
-
-            let f = format_single_from_target(item, copy);
-            let tmp = strtonum(f, 0, 1000);
-            free_(f);
-            free_(copy);
-            let pct = tmp.map_err(|errstr| errstr.to_string_lossy().into_owned())?;
-            ll = (curval * pct) / 100;
-            if ll < minval {
-                return Err("too small".into());
-            }
-            if ll > maxval {
-                return Err("too large".into());
-            }
-        } else {
-            let f = format_single_from_target(item, value);
-            let tmp = strtonum(f, minval, maxval);
-            free_(f);
-            ll = tmp.map_err(|errstr| errstr.to_string_lossy().into_owned())?;
-        }
-
-        Ok(ll)
-    }
-}
-
 /// A command argument kept to be parsed later (`args_make_commands_prepare`),
 /// owned: dropping it frees the state. Commands that wait hold one in
 /// their continuation and parse it when they go on.

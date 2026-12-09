@@ -94,7 +94,9 @@ pub struct ResizePane {
 
 /// The size of a new tiled pane (split-window and join-pane), as given:
 /// -l (cells, or a percentage with %) or -p (a percentage). Both are
-/// formats, expanded when the size is worked out.
+/// formats: the adapter expands [`TiledSize::template`] for the target
+/// before the window is unzoomed, and [`TiledSize::resolve`] turns the
+/// result into cells (3.8's `layout_get_tiled_cell`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TiledSize {
     Size(Vec<u8>),
@@ -111,6 +113,45 @@ impl TiledSize {
         } else {
             None
         }
+    }
+
+    /// Whether this is -l with a trailing %. 3.8 looks for it before
+    /// the expansion, so a format that makes a % is not a percentage.
+    fn is_percent(&self) -> bool {
+        matches!(self, Self::Size(v) if v.last() == Some(&b'%'))
+    }
+
+    /// The format to expand: the value, without the % of a -l
+    /// percentage.
+    pub fn template(&self) -> &[u8] {
+        match self {
+            Self::Size(v) if self.is_percent() => &v[..v.len() - 1],
+            Self::Size(v) | Self::Percentage(v) => v,
+        }
+    }
+
+    /// The size in cells from the expanded template, with `curval` the
+    /// size of the pane (or of the window for -f) in the direction of
+    /// the split. The error is what follows "invalid tiled geometry".
+    pub fn resolve(&self, expanded: &[u8], curval: u32) -> Result<i32, String> {
+        let number = |min: i64, max: i64| {
+            // A value that is not UTF-8 has no digits strtonum takes.
+            let text = std::str::from_utf8(expanded).unwrap_or("\u{fffd}");
+            tmux_compat::strtonum_(text, min, max).map_err(|e| e.to_string_lossy().into_owned())
+        };
+        let curval = i64::from(curval);
+        let cells = match self {
+            Self::Size(_) if self.is_percent() => {
+                let cells = curval * number(0, 1000)? / 100;
+                if cells > i64::from(i32::MAX) {
+                    return Err("too large".into());
+                }
+                cells
+            }
+            Self::Size(_) => number(0, i64::from(i32::MAX))?,
+            Self::Percentage(_) => curval * number(0, 100)? / 100,
+        };
+        Ok(i32::try_from(cells).expect("checked against i32::MAX"))
     }
 }
 
@@ -270,4 +311,49 @@ pub enum PaneOp {
         kill: bool,
         empty: bool,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TiledSize;
+
+    fn size(v: &str) -> TiledSize {
+        TiledSize::Size(v.as_bytes().to_vec())
+    }
+
+    fn percentage(v: &str) -> TiledSize {
+        TiledSize::Percentage(v.as_bytes().to_vec())
+    }
+
+    #[test]
+    fn a_trailing_percent_is_cut_before_the_expansion() {
+        assert_eq!(size("#{x}%").template(), b"#{x}");
+        assert_eq!(size("#{l:%}").template(), b"#{l:%}");
+        assert_eq!(size("%").template(), b"");
+        assert_eq!(size("").template(), b"");
+        assert_eq!(percentage("50%").template(), b"50%");
+    }
+
+    #[test]
+    fn sizes_in_cells_and_percentages() {
+        assert_eq!(size("12").resolve(b"12", 80), Ok(12));
+        assert_eq!(size("25%").resolve(b"25", 80), Ok(20));
+        assert_eq!(size("150%").resolve(b"150", 80), Ok(120));
+        assert_eq!(percentage("30").resolve(b"30", 24), Ok(7));
+        assert_eq!(size("1000%").resolve(b"1000", 10_000), Ok(100_000));
+    }
+
+    #[test]
+    fn invalid_sizes_give_strtonums_errors() {
+        assert_eq!(size("x").resolve(b"x", 80), Err("invalid".into()));
+        assert_eq!(size("").resolve(b"", 80), Err("invalid".into()));
+        assert_eq!(size("-5").resolve(b"-5", 80), Err("too small".into()));
+        assert_eq!(size("3000000000").resolve(b"3000000000", 80), Err("too large".into()));
+        assert_eq!(size("1001%").resolve(b"1001", 80), Err("too large".into()));
+        assert_eq!(size("%").resolve(b"", 80), Err("invalid".into()));
+        assert_eq!(size("10#{l:%}").resolve(b"10%", 80), Err("invalid".into()));
+        assert_eq!(percentage("101").resolve(b"101", 80), Err("too large".into()));
+        assert_eq!(percentage("").resolve(b"", 80), Err("invalid".into()));
+        assert_eq!(size("\u{ff}").resolve(b"\xff", 80), Err("invalid".into()));
+    }
 }

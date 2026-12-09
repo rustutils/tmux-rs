@@ -250,24 +250,15 @@ pub unsafe fn layout_get_tiled_cell(
         };
         let curval = if flags.intersects(SPAWN_FULLSIZE) { whole } else { pane };
 
-        // Arguments come from C strings and hold no NUL.
-        let value = |v: &[u8]| CString::new(v).expect("size with a NUL");
         let parsed = match size {
             None => Ok(-1),
-            Some(TiledSize::Size(v)) => {
-                let v = value(v);
-                args_string_percentage_and_expand(v.as_ptr().cast(), 0, i32::MAX as i64, curval as i64, item)
-                    .map(|v| v as i32)
-            }
-            Some(TiledSize::Percentage(v)) => {
-                let v = value(v);
-                let f = format_single_from_target(item, v.as_ptr().cast());
-                let n = strtonum(f, 0i64, 100);
+            Some(size) => {
+                // Arguments come from C strings and hold no NUL.
+                let template = CString::new(size.template()).expect("size with a NUL");
+                let f = format_single_from_target(item, template.as_ptr().cast());
+                let expanded = CStr::from_ptr(f.cast()).to_bytes().to_vec();
                 free_(f);
-                // C multiplies as unsigned: curval is at most PANE_MAXIMUM
-                // and the percentage at most 100, so this does not overflow.
-                n.map(|n| (curval as i64 * n / 100) as i32)
-                    .map_err(|errstr| errstr.to_string_lossy().into_owned())
+                size.resolve(&expanded, curval)
             }
         };
         let size = match parsed {
