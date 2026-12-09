@@ -15,6 +15,7 @@ mod cursor;
 mod display_panes;
 mod environment;
 mod format_strings;
+mod format_vars;
 mod formats;
 pub mod harness;
 mod hook_monitors;
