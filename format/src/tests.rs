@@ -1428,3 +1428,49 @@ fn fuzzy() {
     assert_eq!(ex(&env, "#{m/z:ac,abc}", PLAIN), "1");
     assert_eq!(ex(&env, "#{m/z:ca,abc}", PLAIN), "0");
 }
+
+/// C checks the time limit before it scans each argument of a
+/// modifier. Past it, it gives the modifiers up and reads the whole key
+/// as a name: here a user option called that. Earlier, an argument
+/// whose own expansion passes the limit is empty.
+#[test]
+fn time_limit_while_building_modifiers() {
+    let at = |step| {
+        let env = Fake::new()
+            .with_option("@a", "xax")
+            .with_option("s/a/b/:@a", "RAW")
+            .with_clock(0, step);
+        ex(&env, "#{s/a/b/:@a}", PLAIN)
+    };
+    assert_eq!(at(10), "xbx");
+    // The replacement b expands to nothing, then the pattern a.
+    assert_eq!(at(13), "xx");
+    assert_eq!(at(15), "xax");
+    assert_eq!(at(25), "RAW");
+    assert_eq!(at(50), "");
+}
+
+/// format_unescape and format_strip check the time limit once per 10000
+/// characters, and give nothing past it: l of a long text, and the
+/// format of t/f, which strips 9999 # and a Z to #Z.
+#[test]
+fn time_limit_in_long_text() {
+    let literal = |n: usize, step| {
+        let env = Fake::new().with_clock(0, step);
+        ex(&env, &format!("#{{l:{}}}", "y".repeat(n)), PLAIN).len()
+    };
+    assert_eq!(literal(10000, 30), 10000);
+    assert_eq!(literal(10000, 40), 0);
+    assert_eq!(literal(9999, 40), 9999);
+
+    let time = |hashes: usize, step| {
+        let env = Fake::new()
+            .with_option("@t", "1700000000")
+            .with_option("@h", &format!("{}Z", "#".repeat(hashes)))
+            .with_clock(0, step);
+        ex(&env, "#{t/f/#{@h}:@t}", PLAIN)
+    };
+    assert_eq!(time(9999, 10), "#Z");
+    assert_eq!(time(9999, 13), "");
+    assert_eq!(time(9998, 13), "#Z");
+}

@@ -105,6 +105,10 @@ pub(crate) struct Replace {
     cond: OnceCell<Vec<(Vec<u8>, Format)>>,
     /// `copy` unescaped (the `l` modifier).
     literal: OnceCell<Vec<u8>>,
+    /// The same key as if its modifiers had failed to build (C past the
+    /// time limit while it scans an argument): no modifiers, the whole
+    /// key as the text.
+    unbuilt: OnceCell<Box<Replace>>,
 }
 
 impl Replace {
@@ -137,6 +141,28 @@ impl Replace {
     /// The text unescaped, for `l`.
     pub(crate) fn literal(&self) -> &[u8] {
         self.literal.get_or_init(|| unescape(&self.copy))
+    }
+
+    /// This key with its modifiers dropped, as C reads it when it gives
+    /// up building them.
+    pub(crate) fn unbuilt(&self) -> &Replace {
+        self.unbuilt
+            .get_or_init(|| Box::new(Replace::new(self.key.clone(), Vec::new(), self.key.clone())))
+    }
+
+    /// A replacement of `key` with its modifiers and the text after them.
+    fn new(key: Vec<u8>, mods: Vec<Modifier>, copy: Vec<u8>) -> Self {
+        Replace {
+            key,
+            mods,
+            copy,
+            whole: OnceCell::new(),
+            choose: OnceCell::new(),
+            split: OnceCell::new(),
+            cond: OnceCell::new(),
+            literal: OnceCell::new(),
+            unbuilt: OnceCell::new(),
+        }
     }
 }
 
@@ -368,16 +394,7 @@ pub(crate) fn parse_replace(key: &[u8]) -> Replace {
         Some((mods, rest)) => (mods, key[rest..].to_vec()),
         None => (Vec::new(), key.to_vec()),
     };
-    Replace {
-        key: key.to_vec(),
-        mods,
-        copy,
-        whole: OnceCell::new(),
-        choose: OnceCell::new(),
-        split: OnceCell::new(),
-        cond: OnceCell::new(),
-        literal: OnceCell::new(),
-    }
+    Replace::new(key.to_vec(), mods, copy)
 }
 
 /// format_build_modifiers. Returns the modifiers and where the text after

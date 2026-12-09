@@ -48,6 +48,10 @@
 //!   condition or an operator). The tree was scanned when it was parsed,
 //!   so the evaluator checks at the same points instead. Past the limit
 //!   each level expands to nothing and the next `#{` stops the output.
+//!   Before each argument of a modifier C checks again, and past the
+//!   limit it gives the modifiers up and reads the whole key as a name.
+//!   Its loops over text (the `l` text, the format of `t/f`) check once
+//!   per 10000 characters and give nothing past the limit.
 //! - With [`FormatEnv::logging`] on, the engine logs the lines C's
 //!   format_log does (display -v), through [`FormatEnv::log`].
 //!

@@ -21,6 +21,11 @@ use crate::{ClientQuery, FormatEnv, Host, LoopKind, LoopSort, NameKind, SortOrde
 const LOOP_LIMIT: u32 = 100;
 /// How long one expansion may take, in milliseconds (FORMAT_TIME_LIMIT).
 const TIME_LIMIT: u64 = 100;
+
+/// How many characters C's loops over text (format_unescape,
+/// format_strip) go between two checks of the time limit
+/// (FORMAT_TIME_LOOP_CHECK). Text shorter than this is never checked.
+const TIME_LOOP_CHECK: usize = 10000;
 /// The largest width for `=` and `p` (FORMAT_MAX_WIDTH).
 const MAX_WIDTH: i64 = 10000;
 /// The most repeats for `R` (FORMAT_MAX_REPEAT).
@@ -322,6 +327,9 @@ struct Mods {
     marker: Option<usize>,
     width: i64,
     time_format: Option<Vec<u8>>,
+    /// The length of the time format before it was stripped: C checks
+    /// the time limit while it strips a long one.
+    time_format_len: usize,
 }
 
 impl Default for Mods {
@@ -372,6 +380,7 @@ impl Default for Mods {
             marker: None,
             width: 0,
             time_format: None,
+            time_format_len: 0,
         }
     }
 }
@@ -466,6 +475,7 @@ fn read_mods(r: &Replace, args: &[Vec<Vec<u8>>], sort: &mut LoopSort) -> Mods {
                     m.difference = true;
                 } else if a.len() >= 2 && has(b'f') {
                     m.time_format = Some(strip(&a[1]));
+                    m.time_format_len = a[1].len();
                 }
             }
             b"q" => {
@@ -518,12 +528,20 @@ fn read_mods(r: &Replace, args: &[Vec<Vec<u8>>], sort: &mut LoopSort) -> Mods {
 
 /// format_replace. None when it fails, which stops the expansion.
 fn replace(st: &State<'_>, r: &Replace) -> Option<Vec<u8>> {
-    // C expands every argument while it builds the list.
-    let args: Vec<Vec<Vec<u8>>> = r
-        .mods
-        .iter()
-        .map(|m| m.args.iter().map(|a| expand1(st, a)).collect())
-        .collect();
+    // C expands every argument while it builds the list. It checks the
+    // time limit before it scans each argument, and past it gives up the
+    // whole list and reads the key as a name.
+    let mut args: Vec<Vec<Vec<u8>>> = Vec::with_capacity(r.mods.len());
+    for md in &r.mods {
+        let mut expanded = Vec::with_capacity(md.args.len());
+        for a in &md.args {
+            if !st.check_time() {
+                return replace(st, r.unbuilt());
+            }
+            expanded.push(expand1(st, a));
+        }
+        args.push(expanded);
+    }
 
     // C sets the sort to its defaults first.
     let mut sort = LoopSort {
@@ -546,7 +564,11 @@ fn replace(st: &State<'_>, r: &Replace) -> Option<Vec<u8>> {
             }
         }
     }
-    let m = read_mods(r, &args, &mut sort);
+    let mut m = read_mods(r, &args, &mut sort);
+    // format_strip gives nothing when it passes the time limit.
+    if m.time_format.is_some() && m.time_format_len >= TIME_LOOP_CHECK && !st.check_time() {
+        m.time_format = Some(Vec::new());
+    }
 
     let Some(mut value) = value_of(st, r, &m, &args, sort) else {
         flog!(st, b"failed ", r.key);
@@ -669,6 +691,11 @@ fn value_of(
     // Is this a literal string?
     if m.literal {
         flog!(st, b"literal string is '", copy, b"'");
+        // format_unescape gives nothing when it passes the time limit,
+        // which it checks once per TIME_LOOP_CHECK characters it writes.
+        if r.literal().len() >= TIME_LOOP_CHECK && !st.check_time() {
+            return Some(Vec::new());
+        }
         return Some(r.literal().to_vec());
     }
 
