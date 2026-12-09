@@ -1751,30 +1751,14 @@ pub unsafe fn tty_window_default_style(gc: *mut GridCell, wp: *mut window_pane) 
 
 pub unsafe fn tty_default_colours(gc: *mut GridCell, wp: *mut window_pane) {
     unsafe {
-        let oo = (*wp).options;
-
         memcpy__(gc, &raw const GRID_DEFAULT_CELL);
 
         if (*wp).flags.intersects(window_pane_flags::PANE_STYLECHANGED) {
             // log_debug("%%%u: style changed", (*wp).id);
             (*wp).flags &= !window_pane_flags::PANE_STYLECHANGED;
-
-            let ft = format_create(
-                null_mut(),
-                null_mut(),
-                (FORMAT_PANE | (*wp).id) as i32,
-                format_flags::FORMAT_NOJOBS,
-            );
-            format_defaults(ft, null_mut(), None, None, NonNull::new(wp));
-            tty_window_default_style(&raw mut (*wp).cached_active_gc, wp);
-            style_add(&mut (*wp).cached_active_gc,
-                oo,
-                "window-active-style",
-                ft,
-            );
-            tty_window_default_style(&raw mut (*wp).cached_gc, wp);
-            style_add(&mut (*wp).cached_gc, oo, "window-style", ft);
-            format_free(ft);
+            let (active, normal) = crate::format::format_pane_styles(wp);
+            (*wp).cached_active_gc = active;
+            (*wp).cached_gc = normal;
         }
 
         if (*gc).fg == 8 {

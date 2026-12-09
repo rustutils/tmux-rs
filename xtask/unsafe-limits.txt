@@ -44,7 +44,7 @@
 8 src/environ/mod.rs
 36 src/events/mod.rs
 64 src/file.rs
-333 src/format.rs
+153 src/format.rs
 6 src/format_draw_.rs
 56 src/format_env.rs
 22 src/hook_monitor.rs

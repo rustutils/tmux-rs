@@ -21,6 +21,14 @@ struct TestHost {
     window_links: Vec<Winlink>,
     zoomed: bool,
     window_size: i64,
+    pane_window: Option<window>,
+    pane_mode: Option<&'static window_mode>,
+    pane_option: i64,
+    pane_styles: Option<(GridCell, GridCell)>,
+    argv: Vec<Vec<u8>>,
+    current_command: Option<Vec<u8>>,
+    marked_pane: Option<PaneId>,
+    now: Timestamp,
 }
 
 impl VarsHost for TestHost {
@@ -95,6 +103,39 @@ impl VarsHost for TestHost {
     }
     fn client_session(&self, _c: &client) -> Option<SessionId> {
         None
+    }
+    fn pane_window(&self, _wp: &window_pane) -> Option<&window> {
+        self.pane_window.as_ref()
+    }
+    fn pane_screen<'a>(&self, wp: &'a window_pane) -> Option<&'a screen> {
+        Some(&wp.term.base)
+    }
+    fn pane_mode(&self, _wp: &window_pane) -> Option<&'static window_mode> {
+        self.pane_mode
+    }
+    fn pane_option(&self, _wp: &window_pane, _name: &str) -> i64 {
+        self.pane_option
+    }
+    fn pane_styles(&self, _wp: &window_pane) -> (GridCell, GridCell) {
+        self.pane_styles.unwrap_or((crate::GRID_DEFAULT_CELL, crate::GRID_DEFAULT_CELL))
+    }
+    fn pane_start_command(&self, _wp: &window_pane) -> String {
+        self.argv.iter().map(|a| String::from_utf8_lossy(a)).collect::<Vec<_>>().join(" ")
+    }
+    fn pane_argv(&self, _wp: &window_pane) -> Vec<Vec<u8>> {
+        self.argv.clone()
+    }
+    fn pane_current_command(&self, _wp: &window_pane) -> Option<Vec<u8>> {
+        self.current_command.clone()
+    }
+    fn pane_current_path(&self, _wp: &window_pane) -> Option<Vec<u8>> {
+        None
+    }
+    fn marked_pane(&self) -> Option<PaneId> {
+        self.marked_pane
+    }
+    fn now(&self) -> Timestamp {
+        self.now
     }
     fn mouse_pane(&self, _m: &mouse_event) -> Option<&window_pane> {
         None
@@ -523,4 +564,300 @@ fn winlink_variables() {
     for (name, want) in cases {
         assert_eq!(get_window(name, &w, Some(alerted), &host).as_deref(), want, "{name}");
     }
+}
+
+/// Pane 3 at (2, 1) in a window, 10 by 4, with history 100.
+fn pane() -> window_pane {
+    let mut base = screen::new(10, 4, 100);
+    base.set_title(b"host", false);
+    window_pane {
+        id: 3,
+        active_point: 0,
+        window: Some(WindowId(7)),
+        options: std::ptr::null_mut(),
+        sx: 10,
+        sy: 4,
+        xoff: 2,
+        yoff: 1,
+        flags: crate::window_pane_flags::empty(),
+        argc: 0,
+        argv: std::ptr::null_mut(),
+        shell: None,
+        cwd: Some("/work".into()),
+        pid: 42,
+        tty: [0; crate::TTY_NAME_MAX],
+        status: 0,
+        dead_time: Timestamp { sec: 900, usec: 0 },
+        fd: 5,
+        event_input: tmux_event::Evbuffer::new(),
+        event_output: tmux_event::Evbuffer::new(),
+        event_read: None,
+        event_write: None,
+        offset: crate::window_pane_offset { used: 0 },
+        base_offset: 0,
+        resize_queue: Vec::new(),
+        resize_timer: None,
+        sync_timer: None,
+        last_theme: crate::colour::ClientTheme::Unknown,
+        last_prompt_time: 0,
+        cmd_start_time: 0,
+        cmd_end_time: 0,
+        cmd_status: -1,
+        input_timer: None,
+        request_timer: None,
+        output_generation: 6,
+        last_output_time: 0,
+        cached_gc: crate::GRID_DEFAULT_CELL,
+        cached_active_gc: crate::GRID_DEFAULT_CELL,
+        pipe_fd: -1,
+        pipe_pid: 0,
+        pipe_output: tmux_event::Evbuffer::new(),
+        pipe_input: tmux_event::Evbuffer::new(),
+        pipe_read: None,
+        pipe_write: None,
+        pipe_offset: crate::window_pane_offset { used: 0 },
+        screen: std::ptr::null_mut(),
+        term: crate::pane_terminal::PaneTerminal {
+            base,
+            palette: crate::colour::colour_palette_init(),
+            parser: crate::input_parser::InputParser::new(),
+            sync_dirty: crate::pane_terminal::SyncDirty::default(),
+        },
+        status_screen: screen::new(1, 1, 0),
+        status_size: 0,
+        status_ranges: Vec::new(),
+        modes: Vec::new(),
+        searchstr: None,
+        searchregex: 0,
+        border_gc_set: 0,
+        active_border_gc: crate::GRID_DEFAULT_CELL,
+        active_border_gc_set: 0,
+        border_gc: crate::GRID_DEFAULT_CELL,
+        control_bg: -1,
+        control_fg: -1,
+        prompt: None,
+        prompt_cx: 0,
+    }
+}
+
+/// The value of variable `name` for a pane.
+fn get_pane(name: &str, wp: &window_pane, host: &TestHost) -> Option<String> {
+    let mouse = mouse_event::default();
+    let vars = Vars {
+        kind: format_type::FORMAT_TYPE_PANE,
+        session: None,
+        winlink: None,
+        window: host.pane_window.as_ref(),
+        pane: Some(wp),
+        client: None,
+        buffer: None,
+        mouse: &mouse,
+        host,
+    };
+    match find(name.as_bytes()).unwrap().get {
+        Get::Vars(f) => text(f(&vars)),
+        Get::Tree(_) => panic!("{name} is not converted"),
+    }
+}
+
+/// A window of 12 by 6 whose only pane is pane 3, with its layout.
+fn pane_window() -> window {
+    let mut w = window("editor", false);
+    w.state = crate::window_state::WindowState::new(12, 6, 8, 16);
+    w.state.panes.push_back(PaneId(3));
+    w.state.active = Some(PaneId(3));
+    w
+}
+
+#[test]
+fn pane_variables_need_a_pane() {
+    let host = TestHost::default();
+    let mouse = mouse_event::default();
+    let vars = Vars {
+        kind: format_type::FORMAT_TYPE_PANE,
+        session: None,
+        winlink: None,
+        window: None,
+        pane: None,
+        client: None,
+        buffer: None,
+        mouse: &mouse,
+        host: &host,
+    };
+    for var in TABLE {
+        let name = var.name;
+        let pane_var = ["pane_", "cursor_", "history_", "alternate_", "scroll_region_"].iter().any(|p| name.starts_with(p))
+            || (name.ends_with("_flag") && !name.starts_with("window_") && !name.starts_with("session_"));
+        if !pane_var || name == "pane_format" {
+            continue;
+        }
+        if let Get::Vars(f) = var.get {
+            assert_eq!(f(&vars), VarValue::None, "{name}");
+        }
+    }
+}
+
+#[test]
+fn pane_variables() {
+    let wp = pane();
+    let host = TestHost {
+        pane_window: Some(pane_window()),
+        argv: vec![b"sh".to_vec(), b"-c".to_vec(), b"it's".to_vec()],
+        current_command: Some(b"vi".to_vec()),
+        now: Timestamp { sec: 1000, usec: 0 },
+        ..TestHost::default()
+    };
+    let cases = [
+        ("pane_id", Some("%3")),
+        ("pane_format", Some("1")),
+        ("pane_width", Some("10")),
+        ("pane_height", Some("4")),
+        ("pane_left", Some("2")),
+        ("pane_x", Some("2")),
+        ("pane_top", Some("1")),
+        ("pane_y", Some("1")),
+        ("pane_right", Some("11")),
+        ("pane_bottom", Some("4")),
+        ("pane_at_left", Some("0")),
+        ("pane_at_right", Some("1")),
+        ("pane_at_top", Some("0")),
+        ("pane_at_bottom", Some("0")),
+        ("pane_active", Some("1")),
+        ("pane_last", Some("0")),
+        ("pane_flags", Some("*")),
+        ("pane_index", Some("0")),
+        ("pane_marked", Some("0")),
+        ("pane_marked_set", Some("0")),
+        ("pane_in_mode", Some("0")),
+        ("pane_mode", None),
+        ("pane_key_mode", Some("VT10x")),
+        ("pane_fg", Some("default")),
+        ("pane_bg", Some("default")),
+        ("pane_title", Some("host")),
+        ("pane_path", Some("")),
+        ("pane_tabs", Some("8")),
+        ("pane_search_string", Some("")),
+        ("pane_pb_state", Some("hidden")),
+        ("pane_pid", Some("42")),
+        ("pane_tty", Some("")),
+        ("pane_dead", Some("0")),
+        ("pane_dead_status", None),
+        ("pane_dead_time", None),
+        ("pane_pipe", Some("0")),
+        ("pane_pipe_pid", None),
+        ("pane_start_command", Some("sh -c it's")),
+        ("pane_start_command_list", Some("'sh' '-c' 'it'\\''s'")),
+        ("pane_start_path", Some("/work")),
+        ("pane_current_command", Some("vi")),
+        ("pane_current_path", None),
+        ("pane_output_generation", Some("6")),
+        ("pane_last_output_time", None),
+        ("pane_command_duration", None),
+        ("pane_command_status", None),
+        ("pane_synchronized", Some("0")),
+        // No layout cell: nothing to say about the size without a zoom.
+        ("pane_unzoomed_width", None),
+    ];
+    for (name, want) in cases {
+        assert_eq!(get_pane(name, &wp, &host).as_deref(), want, "{name}");
+    }
+}
+
+#[test]
+fn pane_variables_of_a_finished_pane() {
+    let mut wp = pane();
+    wp.fd = -1;
+    wp.status = 3 << 8;
+    wp.flags = crate::window_pane_flags::PANE_STATUSREADY | crate::window_pane_flags::PANE_STATUSDRAWN;
+    wp.cmd_start_time = 100;
+    wp.cmd_end_time = 130;
+    wp.cmd_status = 2;
+    let host = TestHost {
+        pane_window: Some(pane_window()),
+        now: Timestamp { sec: 1000, usec: 0 },
+        marked_pane: Some(PaneId(9)),
+        ..TestHost::default()
+    };
+    let cases = [
+        ("pane_dead", Some("1")),
+        ("pane_dead_status", Some("3")),
+        ("pane_dead_signal", None),
+        ("pane_dead_time", Some("time 900")),
+        ("pane_pid", None),
+        ("pane_command_start_time", Some("time 100")),
+        ("pane_command_end_time", Some("time 130")),
+        ("pane_command_duration", Some("30")),
+        ("pane_command_status", Some("2")),
+        ("pane_marked", Some("0")),
+        ("pane_marked_set", Some("1")),
+    ];
+    for (name, want) in cases {
+        assert_eq!(get_pane(name, &wp, &host).as_deref(), want, "{name}");
+    }
+    // A command still running counts up to now.
+    wp.flags |= crate::window_pane_flags::PANE_CMDRUNNING;
+    assert_eq!(get_pane("pane_command_duration", &wp, &host).as_deref(), Some("900"));
+    assert_eq!(get_pane("pane_command_running", &wp, &host).as_deref(), Some("1"));
+}
+
+#[test]
+fn pane_colours_and_mode() {
+    let wp = pane();
+    let mut active = crate::GRID_DEFAULT_CELL;
+    active.fg = 1;
+    let mut normal = crate::GRID_DEFAULT_CELL;
+    normal.fg = 2;
+    normal.bg = 4;
+    let mut host = TestHost {
+        pane_window: Some(pane_window()),
+        pane_styles: Some((active, normal)),
+        pane_mode: Some(&crate::window_copy::WINDOW_COPY_MODE),
+        pane_option: 1,
+        marked_pane: Some(PaneId(3)),
+        ..TestHost::default()
+    };
+    // The active pane takes window-active-style where it sets a colour.
+    assert_eq!(get_pane("pane_fg", &wp, &host).as_deref(), Some("red"));
+    assert_eq!(get_pane("pane_bg", &wp, &host).as_deref(), Some("blue"));
+    assert_eq!(get_pane("pane_mode", &wp, &host).as_deref(), Some("copy-mode"));
+    assert_eq!(get_pane("pane_synchronized", &wp, &host).as_deref(), Some("1"));
+    assert_eq!(get_pane("pane_marked", &wp, &host).as_deref(), Some("1"));
+    // Another pane is active: window-style alone.
+    host.pane_window.as_mut().unwrap().state.active = Some(PaneId(8));
+    assert_eq!(get_pane("pane_fg", &wp, &host).as_deref(), Some("green"));
+    assert_eq!(get_pane("pane_flags", &wp, &host).as_deref(), Some(""));
+}
+
+#[test]
+fn screen_variables() {
+    let mut wp = pane();
+    wp.term.base.cx = 3;
+    wp.term.base.cy = 2;
+    wp.term.base.mode |= crate::mode_flag::MODE_INSERT | crate::mode_flag::MODE_MOUSE_SGR;
+    let host = TestHost {
+        pane_window: Some(pane_window()),
+        ..TestHost::default()
+    };
+    let cases = [
+        ("cursor_x", Some("3")),
+        ("cursor_y", Some("2")),
+        ("cursor_character", Some(" ")),
+        ("cursor_shape", Some("default")),
+        ("cursor_colour", Some("none")),
+        ("insert_flag", Some("1")),
+        ("mouse_sgr_flag", Some("1")),
+        ("mouse_any_flag", Some("0")),
+        ("wrap_flag", Some("1")),
+        ("alternate_on", Some("0")),
+        ("scroll_region_upper", Some("0")),
+        ("scroll_region_lower", Some("3")),
+        ("history_size", Some("0")),
+        ("history_limit", Some("100")),
+        ("history_bytes", Some("160")),
+        ("history_all_bytes", Some("4,160,0,0,0,0")),
+    ];
+    for (name, want) in cases {
+        assert_eq!(get_pane(name, &wp, &host).as_deref(), want, "{name}");
+    }
+    assert_eq!(super::pane_vars::private_modes_of(wp.term.base.mode), "7,25,1006");
 }

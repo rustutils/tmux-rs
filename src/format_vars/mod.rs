@@ -18,6 +18,8 @@
 
 mod buffer;
 mod mouse;
+mod pane_vars;
+mod screen_vars;
 mod server;
 mod session_vars;
 mod table;
@@ -30,7 +32,10 @@ use std::borrow::Cow;
 use std::ffi::CString;
 
 use crate::timestamp::Timestamp;
-use crate::{PasteBuffer, SessionId, StyleRange, WindowId, Winlink, WinlinkId, client, format_type, mouse_event, session, window, window_pane};
+use crate::{
+    GridCell, PaneId, PasteBuffer, SessionId, StyleRange, WindowId, Winlink, WinlinkId, client, format_type, mouse_event,
+    screen, session, window, window_mode, window_pane,
+};
 
 pub use table::TABLE;
 
@@ -98,7 +103,6 @@ pub struct Vars<'a> {
     pub session: Option<&'a session>,
     pub winlink: Option<Winlink>,
     pub window: Option<&'a window>,
-    #[expect(dead_code, reason = "read by the pane variables, run C")]
     pub pane: Option<&'a window_pane>,
     /// The client `format_defaults` was given.
     pub client: Option<&'a client>,
@@ -197,6 +201,35 @@ pub trait VarsHost {
     fn clients(&self) -> Vec<ClientSummary>;
     /// A client's session, when it has one that still exists.
     fn client_session(&self, c: &client) -> Option<SessionId>;
+
+    /// The window a pane is in.
+    fn pane_window(&self, wp: &window_pane) -> Option<&window>;
+    /// The screen a pane shows now: its mode's while it is in one, its
+    /// own otherwise (C's `wp->screen`).
+    fn pane_screen<'a>(&self, wp: &'a window_pane) -> Option<&'a screen>;
+    /// The mode a pane is in, the newest when there are several.
+    fn pane_mode(&self, wp: &window_pane) -> Option<&'static window_mode>;
+    /// A number option of a pane, from its options or those it inherits.
+    fn pane_option(&self, wp: &window_pane, name: &str) -> i64;
+    /// The cells window-active-style and window-style make for a pane,
+    /// in that order. The pane's cache is not changed: where it is out
+    /// of date the styles are worked out again.
+    fn pane_styles(&self, wp: &window_pane) -> (GridCell, GridCell);
+    /// A pane's command as one line, each argument escaped
+    /// (`cmd_stringify_argv`).
+    fn pane_start_command(&self, wp: &window_pane) -> String;
+    /// A pane's command, an item for each argument.
+    fn pane_argv(&self, wp: &window_pane) -> Vec<Vec<u8>>;
+    /// The name of the program in the foreground of a pane's terminal,
+    /// as automatic-rename names it, None for a pane without a shell.
+    fn pane_current_command(&self, wp: &window_pane) -> Option<Vec<u8>>;
+    /// The working directory of the program in the foreground of a
+    /// pane's terminal, None when it cannot be read.
+    fn pane_current_path(&self, wp: &window_pane) -> Option<Vec<u8>>;
+    /// The marked pane, while the mark is valid.
+    fn marked_pane(&self) -> Option<PaneId>;
+    /// The time now.
+    fn now(&self) -> Timestamp;
 
     /// The pane a mouse event is for (`cmd_mouse_pane`).
     fn mouse_pane(&self, m: &mouse_event) -> Option<&window_pane>;
