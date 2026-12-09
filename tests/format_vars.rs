@@ -5,7 +5,10 @@
 //! in copy mode, bigger than the client with its view moved, a zoomed
 //! window used last, and a window linked from gamma), beta in a group
 //! with alpha, and gamma with a dead pane, a pane that rang the bell, a
-//! window with activity, a pipe and a pane that printed. Every name of 3.8's table is expanded with
+//! window with activity, a pipe, a pane that printed, a pane whose
+//! program set modes, and a window of a pane with history over one
+//! with its input off under a pane status line. Every name of 3.8's
+//! table is expanded with
 //! display-message -p in several places, the buffer variables with
 //! list-buffers -F, and the mouse variables by bindings that store them
 //! when the client clicks. Each value is compared, apart from the
@@ -244,7 +247,8 @@ const NAMES: &[&str] = &[
 ];
 
 /// Values that differ between any two servers: process IDs, times,
-/// terminals, the socket and the version. They are compared only by
+/// terminals, the socket, the version and how many reads a pane's
+/// output took. They are compared only by
 /// whether they are empty.
 const SHAPE_ONLY: &[&str] = &[
     "buffer_created",
@@ -255,9 +259,13 @@ const SHAPE_ONLY: &[&str] = &[
     "client_pid",
     "client_tty",
     "client_written",
+    "pane_command_duration",
+    "pane_command_end_time",
     "pane_command_start_time",
     "pane_dead_time",
     "pane_last_output_time",
+    "pane_last_prompt_time",
+    "pane_output_generation",
     "pane_pid",
     "pane_pipe_pid",
     "pane_tty",
@@ -285,6 +293,13 @@ const KNOWN: &[(&str, &str)] = &[
     ("window_layout", "ENG-157, JSON layouts"),
     ("window_visible_layout", "ENG-157, JSON layouts"),
 ];
+
+/// What the modes pane runs: a line, then the alternate screen with
+/// insert, keypad, no wrap, mouse modes, bracketed paste, a hidden and
+/// blinking bar cursor in red, a scroll region, a path, two tab stops,
+/// focus events, a progress bar, shell marks, extended keys, origin
+/// mode, a wide character under the cursor and a title.
+const MODES_PROGRAM: &str = "printf 'before\\n\\033[?1049h\\033[4h\\033[?1h\\033=\\033[?7l\\033[?1002h\\033[?1006h\\033[?1005h\\033[?2004h\\033[?25l\\033[?12h\\033[5 q\\033]12;#ff0000\\007\\033[3;20r\\033]7;file://host/some/path\\007\\033[3g\\033[1;10H\\033H\\033[1;20H\\033H\\033[?1004h\\033]9;4;1;42\\007\\033]133;A\\007\\033]133;C\\007\\033]133;D;3\\007\\033[>4;1m\\033[?6h\\033[5;5H\\346\\274\\242ab\\033[5;5H\\033]2;the title\\007'; exec sleep 1000";
 
 /// The separator between the values of one expansion.
 const SEP: &str = "\u{1f}";
@@ -389,6 +404,72 @@ impl Server {
                 "sleep 0.3; printf x; exec sleep 1000",
             ],
             &["set", "-w", "-t", "gamma:busy", "monitor-activity", "on"],
+            // A program that sets modes, an alternate screen, a scroll
+            // region, tab stops, the cursor, a path, shell marks, a
+            // progress bar and last a title, which the setup waits for.
+            &["set", "-s", "extended-keys", "on"],
+            &[
+                "new-window",
+                "-d",
+                "-t",
+                "gamma:",
+                "-n",
+                "modes",
+                MODES_PROGRAM,
+            ],
+            // A pane with history above one under a top status line,
+            // with its input off.
+            &[
+                "new-window",
+                "-d",
+                "-t",
+                "gamma:",
+                "-n",
+                "history",
+                "sleep 1000",
+            ],
+            &["split-window", "-d", "-t", "gamma:history", "sleep 1000"],
+            &[
+                "set",
+                "-w",
+                "-t",
+                "gamma:history",
+                "pane-border-status",
+                "top",
+            ],
+            &[
+                "respawn-pane",
+                "-k",
+                "-t",
+                "gamma:history.0",
+                "seq 100; exec sleep 1000",
+            ],
+            &["select-pane", "-d", "-t", "gamma:history.1"],
+            &["select-pane", "-T", "named", "-t", "gamma:history.0"],
+            &[
+                "set",
+                "-p",
+                "-t",
+                "gamma:history.0",
+                "synchronize-panes",
+                "on",
+            ],
+            &[
+                "set",
+                "-p",
+                "-t",
+                "gamma:history.0",
+                "window-style",
+                "fg=red,bg=blue",
+            ],
+            &[
+                "send",
+                "-t",
+                "alpha:one.1",
+                "-X",
+                "search-backward",
+                "hello",
+            ],
             // A window bigger than the client, with its view moved.
             &["set", "-w", "-t", "alpha:one", "window-size", "manual"],
             &["resize-window", "-t", "alpha:one", "-x", "100", "-y", "30"],
@@ -476,6 +557,24 @@ impl Server {
         {
             assert!(Instant::now() < deadline, "the bell was not seen");
             std::thread::sleep(Duration::from_millis(50));
+        }
+        for (target, format, want) in [
+            ("gamma:modes", "#{pane_title}", "the title"),
+            ("gamma:history.0", "#{C:100}", "*"),
+        ] {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                let value = tmux
+                    .cmd()
+                    .args(["display", "-p", "-t", target, format])
+                    .run()
+                    .stdout_trimmed();
+                if value == want || (want == "*" && !value.is_empty() && value != "0") {
+                    break;
+                }
+                assert!(Instant::now() < deadline, "{target} did not print");
+                std::thread::sleep(Duration::from_millis(50));
+            }
         }
         std::thread::sleep(Duration::from_millis(700));
         // A click on "hello" in the first pane, then one on the status
@@ -577,6 +676,12 @@ impl Server {
             (
                 "linked window",
                 &["display", "-p", "-c", c, "-t", "alpha:7"],
+            ),
+            ("modes pane", &["display", "-p", "-t", "gamma:modes"]),
+            ("history pane", &["display", "-p", "-t", "gamma:history.0"]),
+            (
+                "input off under a status line",
+                &["display", "-p", "-t", "gamma:history.1"],
             ),
             ("buffers", &["list-buffers", "-F"]),
         ];
