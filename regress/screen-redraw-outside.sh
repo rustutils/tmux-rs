@@ -38,8 +38,11 @@ compare() {
 		cp $TMP "$RESULTS/$1.result" || exit 1
 		echo "generated $1"
 	else
-		cmp -s $TMP "$RESULTS/$1.result" || \
+		if ! cmp -s $TMP "$RESULTS/$1.result"; then
+			# Debug: show the whole screen, expected against captured.
+			diff -U20 "$RESULTS/$1.result" $TMP >&2
 			fail "scene $1 differs from $RESULTS/$1.result"
+		fi
 	fi
 }
 
