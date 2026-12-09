@@ -172,8 +172,8 @@ fn split_window_zoomed_like_3_8() {
     ]);
 }
 
-/// split-window unzooms before it works out the new pane's size, so a
-/// percentage is of the unzoomed cell (3.8).
+/// split-window works out the new pane's size before it unzooms, so a
+/// percentage is of the zoomed pane, the whole window (3.8).
 #[test]
 fn split_window_percentage_when_zoomed_like_3_8() {
     like_3_8(&[
@@ -183,6 +183,46 @@ fn split_window_percentage_when_zoomed_like_3_8() {
         &["resizep", "-Z", "-t", ":0.0"],
         &["splitw", "-t", ":0.0", "-p", "50"],
     ]);
+}
+
+/// -l and -p are formats, expanded before the unzoom, so the
+/// `pane_height` variable is the zoomed pane's. A trailing % is looked for
+/// before the expansion: a format that makes one is invalid (3.8).
+#[test]
+fn split_window_sizes_as_formats_like_3_8() {
+    let out = like_3_8(&[
+        &["splitw"],
+        &["resizep", "-Z", "-t", ":0.0"],
+        &[
+            "splitw",
+            "-d",
+            "-t",
+            ":0.0",
+            "-l",
+            "#{e|/:#{pane_height},3}",
+        ],
+        &["resizep", "-Z", "-t", ":0.0"],
+        &["splitw", "-d", "-t", ":0.0", "-p", "#{e|-:60,30}"],
+        &["splitw", "-d", "-h", "-t", ":0.0", "-l", "#{e|+:10,15}%"],
+        &["splitw", "-d", "-t", ":0.0", "-l", "10#{l:%}"],
+        &["splitw", "-d", "-t", ":0.0", "-l", "#{e|*:3,1000000000}"],
+        &[
+            "joinp",
+            "-d",
+            "-h",
+            "-s",
+            ":0.1",
+            "-t",
+            ":0.0",
+            "-l",
+            "#{e|/:#{pane_width},4}",
+        ],
+    ]);
+    let errors = out
+        .iter()
+        .filter(|l| l.contains("invalid tiled geometry"))
+        .count();
+    assert_eq!(errors, 2, "{out:#?}");
 }
 
 /// A split that fails after the unzoom leaves the window unzoomed, and
