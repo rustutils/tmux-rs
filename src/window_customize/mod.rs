@@ -200,17 +200,23 @@ unsafe fn window_customize_option_is_changed(o: *mut options_entry, key: Option<
     }
 }
 
-/// Whether a key binding differs from the table's default binding for
-/// its key (3.8's `window_customize_key_is_changed`).
-fn window_customize_key_is_changed(table: &[u8], bd: &KeyBinding) -> bool {
-    // SAFETY: a binding's list is live while the copy holds it, and
-    // cmd_list_print returns a new string, freed here.
-    let printed = |bd: &KeyBinding| unsafe {
-        let s = cmd_list_print(&*bd.cmds.as_ptr(), 0);
+/// A binding's commands as list-keys prints them. The printer escapes
+/// bytes that are not printable, so the text is ASCII.
+fn window_customize_print_commands(cmds: &CmdList) -> Vec<u8> {
+    // SAFETY: a binding's list is live while a copy of the binding holds
+    // it, and cmd_list_print returns a new string, freed here.
+    unsafe {
+        let s = cmd_list_print(&*cmds.as_ptr(), 0);
         let bytes = CStr::from_ptr(s.cast()).to_bytes().to_vec();
         free_(s);
         bytes
-    };
+    }
+}
+
+/// Whether a key binding differs from the table's default binding for
+/// its key (3.8's `window_customize_key_is_changed`).
+fn window_customize_key_is_changed(table: &[u8], bd: &KeyBinding) -> bool {
+    let printed = |bd: &KeyBinding| window_customize_print_commands(&bd.cmds);
     let command = printed(bd);
     let look = BindingLook {
         repeat: bd.repeat,
@@ -436,23 +442,14 @@ impl BuildHost for BuildServer {
         key_bindings_list(table)
             .into_iter()
             .map(|bd| {
-                // SAFETY: a binding's list is live while the copy holds
-                // it, and cmd_list_print returns a new string, freed here.
-                let command = unsafe {
-                    let s = cmd_list_print(&*bd.cmds.as_ptr(), 0);
-                    let bytes = CStr::from_ptr(s.cast()).to_bytes().to_vec();
-                    free_(s);
-                    bytes
-                };
+                let command = window_customize_print_commands(&bd.cmds);
                 BindingLine {
                     key: bd.key,
                     name: key_string_lookup_key(bd.key, 0),
                     note: bd.note.clone(),
                     repeat: bd.repeat,
                     serial: bd.serial,
-                    // 3.8 writes the bytes, this marks a list that is
-                    // not UTF-8 (ENG issue to come).
-                    command: String::from_utf8(command).unwrap_or_else(|_| "%s-invalid-utf8".to_string()),
+                    command: String::from_utf8_lossy(&command).into_owned(),
                     changed: window_customize_key_is_changed(table, &bd),
                 }
             })
@@ -565,12 +562,7 @@ unsafe fn window_customize_draw_key(item: &Item, ctx: *mut screen_write_ctx, sx:
         let Some((kt, bd)) = window_customize_get_key(item) else {
             return;
         };
-        let print = |cmds: &CmdList| {
-            let cmd = cmd_list_print(&*cmds.as_ptr(), 0);
-            let text = cstr_to_string_lossy(cmd);
-            free_(cmd);
-            text
-        };
+        let print = |cmds: &CmdList| String::from_utf8_lossy(&window_customize_print_commands(cmds)).into_owned();
         let facts = KeyFacts {
             note: bd.note.as_deref().map(|n| String::from_utf8_lossy(n).into_owned()),
             table: String::from_utf8_lossy(&kt).into_owned(),
@@ -984,16 +976,8 @@ impl CustomizeHost for AnswerHost {
 
     fn binding(&self, table: &[u8], key: key_code) -> Option<BindingView> {
         let bd = key_bindings_get_by_name(table, key)?;
-        // SAFETY: a binding's list is live while the copy holds it, and
-        // cmd_list_print returns a new string, freed here.
-        let command = unsafe {
-            let s = cmd_list_print(&*bd.cmds.as_ptr(), 0);
-            let bytes = CStr::from_ptr(s.cast()).to_bytes().to_vec();
-            free_(s);
-            bytes
-        };
         Some(BindingView {
-            command,
+            command: window_customize_print_commands(&bd.cmds),
             note: bd.note,
             repeat: bd.repeat,
         })
