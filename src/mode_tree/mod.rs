@@ -105,6 +105,13 @@ pub struct mode_tree_data<D, I> {
     view_name: Option<&'static str>,
 }
 
+impl<D, I> mode_tree_data<D, I> {
+    /// The tree, for a mode's build callback, which adds its items to it.
+    pub fn tree_mut(&mut self) -> &mut ModeTree<I> {
+        &mut self.tree
+    }
+}
+
 /// The owner of a tree mode's open menu: the tree, the client that
 /// opened it (by ID: a menu belongs to its window and can outlive the
 /// client) and the line it was opened on. It holds a reference on the
@@ -504,22 +511,6 @@ pub unsafe fn mode_tree_add<D, I: Clone>(mtd: *mut mode_tree_data<D, I>,
         let text = (!text.is_null()).then(|| CStr::from_ptr(text.cast()).to_bytes());
         (*mtd).tree.add(parent, itemdata, tag, name, text, expanded)
     }
-}
-
-/// Makes the preview of an item show its parent's.
-///
-/// # Safety
-/// `mtd` must be a valid mode tree being built.
-pub unsafe fn mode_tree_draw_as_parent<D, I: Clone>(mtd: *mut mode_tree_data<D, I>, id: TreeItemId) {
-    unsafe { (*mtd).tree.item_mut(id).draw_as_parent = true }
-}
-
-/// Makes an item one that cannot be tagged.
-///
-/// # Safety
-/// `mtd` must be a valid mode tree being built.
-pub unsafe fn mode_tree_no_tag<D, I: Clone>(mtd: *mut mode_tree_data<D, I>, id: TreeItemId) {
-    unsafe { (*mtd).tree.item_mut(id).no_tag = true }
 }
 
 /// Names what the preview shows, for its title (`mode_tree_view_name`).

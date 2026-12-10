@@ -10,7 +10,6 @@
 
 use crate::cmd_::options_access::OptionTree;
 use crate::options_::store::ArrayKey;
-use std::ffi::CString;
 
 use crate::{PaneId, SessionId, WindowId, WinlinkId, key_code, prompt_flags};
 
@@ -242,11 +241,6 @@ pub struct Customize {
 }
 
 impl Customize {
-    /// The template of a line, for `format_expand`.
-    pub fn template(&self) -> CString {
-        CString::new(self.format.clone()).unwrap_or_default()
-    }
-
     /// `PROMPT_ACCEPT` when the mode was started with -y.
     pub fn accept_flags(&self) -> prompt_flags {
         if self.accept {

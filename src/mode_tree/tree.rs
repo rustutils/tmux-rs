@@ -307,6 +307,18 @@ impl<T> ModeTree<T> {
         }
     }
 
+    /// Every item in the tree's order with its depth, expanded or not.
+    #[cfg(test)]
+    pub fn walk(&self) -> Vec<(u32, TreeItemId)> {
+        let mut out = Vec::new();
+        let mut stack: Vec<(u32, TreeItemId)> = self.roots.iter().rev().map(|&id| (0, id)).collect();
+        while let Some((depth, id)) = stack.pop() {
+            out.push((depth, id));
+            stack.extend(self.items[id.0].children.iter().rev().map(|&c| (depth + 1, c)));
+        }
+        out
+    }
+
     /// The items at the level of `id`: its parent's children or the top.
     fn siblings(&self, id: TreeItemId) -> &[TreeItemId] {
         match self.items[id.0].parent {

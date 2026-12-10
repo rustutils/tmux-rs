@@ -22,8 +22,10 @@ use crate::*;
 use crate::options_::*;
 
 mod answer;
+mod build;
 mod state;
 use self::answer::CustomizeHost;
+use self::build::{BindingLine, BuildHost, OptionLine};
 use crate::cmd_::options_access::OptionAccess;
 use crate::options_::access::ServerOptions;
 use self::state::{Change, Customize, Item, KeyAction, Listed, Scope, Target, set_scope};
@@ -93,34 +95,6 @@ fn window_customize_item_key(item: &Item) -> Option<ArrayKey> {
 /// As `option_tree_ptr`.
 unsafe fn window_customize_item_options(item: &Item) -> *mut options {
     unsafe { item.tree.map_or(null_mut(), |tree| option_tree_ptr(tree)) }
-}
-
-/// A tag for an option or array item that stays the same when the tree
-/// is built again. Numeric keys go in the low bits, named keys are
-/// hashed (C uses the address of the array item, which moves here).
-unsafe fn window_customize_get_tag(
-    o: *mut options_entry,
-    key: Option<&ArrayKey>,
-    oe: *const options_table_entry,
-) -> u64 {
-    unsafe {
-        let Some(oe) = NonNull::new(oe.cast_mut()) else {
-            return o.addr() as u64;
-        };
-        let offset = oe.offset_from_unsigned(
-            NonNull::new((&raw const OPTIONS_TABLE) as *mut options_table_entry).unwrap(),
-        ) as u64;
-        match key {
-            None => (2u64 << 62) | (offset << 32) | 1,
-            Some(ArrayKey::Number(n)) => (2u64 << 62) | (offset << 32) | ((u64::from(*n) + 1) << 1) | 1,
-            Some(ArrayKey::Name(name)) => {
-                use std::hash::{Hash, Hasher};
-                let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                name.hash(&mut hasher);
-                (3u64 << 62) | (offset << 32) | (hasher.finish() & 0xffff_ffff)
-            }
-        }
-    }
 }
 
 /// The target of a find state, by IDs.
@@ -341,468 +315,181 @@ unsafe fn window_customize_option_kind(o: *mut options_entry) -> OptionKind {
     }
 }
 
-unsafe fn window_customize_build_array(
-    data: *mut window_customize_modedata,
-    top: TreeItemId,
-    scope: Scope,
-    option_type: Listed,
-    tree: Option<OptionTree>,
-    o: *mut options_entry,
+/// The server as the build sees it, for the target in `fs`.
+struct BuildServer {
+    fs: cmd_find_state,
+    /// The format tree the lines are expanded in, null before the first
+    /// `start_formats`.
     ft: *mut format_tree,
-) -> u32 {
-    unsafe {
-        let oe = options_table_entry(o);
-        let mut count = 0;
-
-        for key in options_array_keys(o) {
-            if (*data).state.hide_default && !window_customize_option_is_changed(o, Some(&key)) {
-                continue;
-            }
-            let name: String = format!("{}[{}]", options_name(o), key);
-
-            format_add!(ft, "option_name", "{}", name);
-            let value = options_to_string(o, Some(&key), false);
-            format_add_bytes(ft, b"option_value", &value);
-
-            let item =
-                Item::option(scope, option_type, tree, options_name(o), Some(key.clone()));
-
-            let text: *mut u8 = format_expand(ft, (*data).state.template().as_ptr().cast());
-            let tag = window_customize_get_tag(o, Some(&key), oe);
-            mode_tree_add(
-                (*data).data,
-                Some(top),
-                Some(item),
-                tag,
-                &name,
-                text,
-                None,
-            );
-            free_(text);
-            count += 1;
-        }
-        count
-    }
 }
 
-unsafe fn window_customize_build_option(
-    data: *mut window_customize_modedata,
-    top: TreeItemId,
-    scope: Scope,
-    o: *mut options_entry,
-    ft: *mut format_tree,
-    filter: *const u8,
-    fs: *mut cmd_find_state,
-    option_type: Listed,
-) -> u32 {
-    unsafe {
-        let oe = options_table_entry(o);
-        let name: &str = options_name(o);
-
-        let mut global: i32 = 0;
-        let mut array: i32 = 0;
-
-        let kind = window_customize_option_kind(o);
-        let is_hook_type = option_type == Listed::Hooks;
-        if kind.is_hook() != is_hook_type {
-            return 0;
-        }
-        if !oe.is_null() && (*oe).flags & OPTIONS_TABLE_IS_ARRAY != 0 {
-            array = 1;
-        }
-
-        if scope == Scope::Server
-            || scope == Scope::GlobalSession
-            || scope == Scope::GlobalWindow
-        {
-            global = 1;
-        }
-        if (*data).state.hide_global && global != 0 {
-            return 0;
-        }
-        if (*data).state.hide_default && !window_customize_option_is_changed(o, None) {
-            return 0;
-        }
-
-        format_add!(ft, "option_name", "{}", name);
-        format_add!(ft, "option_is_global", "{global}");
-        format_add!(ft, "option_is_array", "{array}");
-        format_add!(ft, "option_is_hook", "{}", (kind == OptionKind::Hook) as i32);
-        format_add!(ft, "option_is_monitor", "{}", (kind == OptionKind::Monitor) as i32);
-
-        let mut text = window_customize_scope_text(scope, fs);
-        format_add!(ft, "option_scope", "{}", _s(text));
-        free_(text);
-
-        if let Some(unit) = oe.as_ref().and_then(|oe| oe.unit) {
-            format_add!(ft, "option_unit", "{}", unit);
-        } else {
-            format_add!(ft, "option_unit", "{}", "");
-        }
-
-        let monitor = if kind == OptionKind::Monitor {
-            crate::hook_monitor::hooks_monitor_to_string(o).unwrap_or_default()
-        } else {
-            String::new()
-        };
-        format_add!(ft, "option_monitor", "{monitor}");
-
-        if array == 0 {
-            let value = options_to_string(o, None, false);
-            format_add_bytes(ft, b"option_value", &value);
-        }
-
-        if !filter.is_null() {
-            let expanded = format_expand(ft, filter);
-            if !format_true(expanded) {
-                free_(expanded);
-                return 0;
-            }
-            free_(expanded);
-        }
-        // The tree the option was found in is the scope's.
-        let tree = window_customize_get_tree(scope, &*fs);
-        debug_assert_eq!(tree.map_or(null_mut(), |tree| option_tree_ptr(tree)), options_owner(o));
-        let item = Item::option(scope, option_type, tree, name, None);
-
-        if array != 0 {
-            text = null_mut();
-        } else {
-            text = format_expand(ft, (*data).state.template().as_ptr().cast());
-        }
-        let tag = window_customize_get_tag(o, None, oe);
-        let top = mode_tree_add(
-            (*data).data,
-            Some(top),
-            Some(item),
-            tag,
-            name,
-            text,
-            Some(false),
-        );
-        free_(text);
-
-        if array == 0 {
-            return 1;
-        }
-        1 + window_customize_build_array(data, top, scope, option_type, tree, o, ft)
-    }
-}
-
-unsafe fn window_customize_find_user_options(
-    oo: *mut options,
-    list: &mut Vec<&str>
-) {
-    unsafe {
-        for o in options_entries(oo) {
-            let name = options_name(o);
-            if !name.starts_with('@') {
-                continue;
-            }
-            if list.contains(&name) {
-                continue;
-            }
-            list.push(name);
+impl Drop for BuildServer {
+    fn drop(&mut self) {
+        if !self.ft.is_null() {
+            // SAFETY: the tree was made by format_create_from_state and
+            // is freed once.
+            unsafe { format_free(self.ft) }
         }
     }
 }
 
-unsafe fn window_customize_build_options(
-    data: *mut window_customize_modedata,
-    title: *const u8,
-    tag: u64,
-    scope0: Scope,
-    oo0: *mut options,
-    scope1: Scope,
-    oo1: *mut options,
-    scope2: Scope,
-    oo2: *mut options,
-    ft: *mut format_tree,
-    filter: *const u8,
-    fs: *mut cmd_find_state,
-    option_type: Listed,
-) {
-    unsafe {
-        let mut list = Vec::new();
-        let mut count = 0;
-
-        let top = mode_tree_add(
-            (*data).data,
-            None,
-            None,
-            tag,
-            cstr_to_str(title),
-            null_mut(),
-            Some(false),
-        );
-        mode_tree_no_tag((*data).data, top);
-
-        // We get the options from the first tree, but build it using the
-        // values from the other two. Any tree can have user options so we need
-        // to build a separate list of them.
-
-        window_customize_find_user_options(oo0, &mut list);
-        if !oo1.is_null() {
-            window_customize_find_user_options(oo1, &mut list);
-        }
-        if !oo2.is_null() {
-            window_customize_find_user_options(oo2, &mut list);
-        }
-
-        // Each user option is looked up from the most specific tree
-        // down, starting afresh for each name (3.8).
-        for li in list {
-            let mut o = null_mut();
-            if !oo2.is_null() {
-                o = options_get(&mut *oo2, li);
-            }
-            if o.is_null() && !oo1.is_null() {
-                o = options_get(&mut *oo1, li);
-            }
-            if o.is_null() {
-                o = options_get(&mut *oo0, li);
-            }
-            let scope = if options_owner(o) == oo2 {
-                scope2
-            } else if options_owner(o) == oo1 {
-                scope1
-            } else {
-                scope0
-            };
-            count += window_customize_build_option(data, top, scope, o, ft, filter, fs, option_type);
-        }
-
-        for loop_ in options_entries(oo0) {
-            let name = options_name(loop_);
-            if name.starts_with('@') {
-                continue;
-            }
-            let o = if !oo2.is_null() {
-                options_get(&mut *oo2, name)
-            } else if !oo1.is_null() {
-                options_get(&mut *oo1, name)
-            } else {
-                loop_
-            };
-            let scope = if options_owner(o) == oo2 {
-                scope2
-            } else if options_owner(o) == oo1 {
-                scope1
-            } else {
-                scope0
-            };
-            count += window_customize_build_option(data, top, scope, o, ft, filter, fs, option_type);
-        }
-        if (*data).state.hide_default && count == 0 {
-            mode_tree_remove((*data).data, top);
-        }
-    }
-}
-
-unsafe fn window_customize_build_keys(
-    data: *mut window_customize_modedata,
-    kt: &[u8],
-    _ft: *mut format_tree,
-    filter: *const u8,
-    fs: *mut cmd_find_state,
-    number: i32,
-) {
-    unsafe {
-        let tag: u64 = (1u64 << 62) | ((number as u64) << 54) | 1;
-
-        let title: *mut u8 = format_nul!("Key Table - {}", String::from_utf8_lossy(kt));
-        let top = mode_tree_add(
-            (*data).data,
-            None,
-            None,
-            tag,
-            cstr_to_str(title),
-            null_mut(),
-            Some(false),
-        );
-        mode_tree_no_tag((*data).data, top);
-        free_(title);
-
-        let ft = format_create_from_state(null_mut(), null_mut(), fs);
-        format_add!(ft, "is_option", "0");
-        format_add!(ft, "is_key", "1");
-        format_add!(ft, "is_environment", "0");
-
-        let mut count = 0;
-        for bd in key_bindings_list(kt) {
-            if (*data).state.hide_default && !window_customize_key_is_changed(kt, &bd) {
-                continue;
-            }
-            format_add!(ft, "key", "{}", key_string_lookup_key(bd.key, 0),);
-            if let Some(note) = &bd.note {
-                format_add_bytes(ft, b"key_note", note);
-            }
-            if !filter.is_null() {
-                let expanded = format_expand(ft, filter);
-                if !format_true(expanded) {
-                    free_(expanded);
-                    continue;
-                }
-                free_(expanded);
-            }
-
-            let item = Item::key(kt, bd.key, key_string_lookup_key(bd.key, 0));
-
-            let expanded = format_expand(ft, (*data).state.template().as_ptr().cast());
-            let child = mode_tree_add(
-                (*data).data,
-                Some(top),
-                Some(item.clone()),
-                // C tags the item with the binding's address. The serial
-                // stands for it: kept by changes in place, new for a new
-                // binding.
-                (1u64 << 63) | bd.serial,
-                // The format may expand to bytes that are not UTF-8.
-                &cstr_to_string_lossy(expanded),
-                null_mut(),
-                Some(false),
-            );
-            free_(expanded);
-
-            let tmp = cmd_list_print(&*bd.cmds.as_ptr(), 0);
-            let mut text = format_nul!("#[fg=themelightgrey]#[ignore]{}", _s(tmp));
-            free_(tmp);
-            let mut mti = mode_tree_add(
-                (*data).data,
-                Some(child),
-                Some(item.clone()),
-                tag | (bd.key << 3) | 1,
-                "Command",
-                text,
-                None,
-            );
-            mode_tree_draw_as_parent((*data).data, mti);
-            mode_tree_no_tag((*data).data, mti);
-            free_(text);
-
-            if let Some(note) = &bd.note {
-                text = format_nul!("#[fg=themelightgrey]#[ignore]{}", String::from_utf8_lossy(note));
-            } else {
-                text = xstrdup(c!("")).as_ptr();
-            }
-            mti = mode_tree_add(
-                (*data).data,
-                Some(child),
-                Some(item.clone()),
-                tag | (bd.key << 3) | (1 << 1) | 1,
-                "Note",
-                text,
-                None,
-            );
-            mode_tree_draw_as_parent((*data).data, mti);
-            mode_tree_no_tag((*data).data, mti);
-            free_(text);
-
-            let flag = if bd.repeat { "on" } else { "off" };
-            text = format_nul!("#[fg=themelightgrey]#[ignore]{flag}");
-            mti = mode_tree_add(
-                (*data).data,
-                Some(child),
-                Some(item.clone()),
-                tag | (bd.key << 3) | (2 << 1) | 1,
-                "Repeat",
-                text,
-                None,
-            );
-            mode_tree_draw_as_parent((*data).data, mti);
-            mode_tree_no_tag((*data).data, mti);
-            free_(text);
-            count += 1;
-        }
-
-        format_free(ft);
-        if (*data).state.hide_default && count == 0 {
-            mode_tree_remove((*data).data, top);
-        }
-    }
-}
-
-/// A category of environment variables, global or of the target's
-/// session (`window_customize_build_environment`). A removed variable is
-/// listed as -NAME without a value.
+/// An option entry as the build sees it, found `depth` up from the tree
+/// it was asked in.
 ///
 /// # Safety
-/// `data` must be the mode's data, `ft` a format tree and `fs` a valid
-/// find state.
-unsafe fn window_customize_build_environment(
-    data: *mut window_customize_modedata,
-    title: &str,
-    tag: u64,
-    scope: Scope,
-    env: &Environ,
-    ft: *mut format_tree,
-    filter: *const u8,
-    fs: *mut cmd_find_state,
-) {
+/// `o` must be a valid entry.
+unsafe fn window_customize_option_line(o: *mut options_entry, depth: usize) -> OptionLine {
     unsafe {
-        if (*data).state.hide_default {
-            return;
-        }
-        let top = mode_tree_add((*data).data, None, None, tag, title, null_mut(), Some(false));
-        mode_tree_no_tag((*data).data, top);
-
-        let global = scope == Scope::GlobalEnvironment;
-        format_add!(ft, "is_option", "0");
-        format_add!(ft, "is_key", "0");
-        format_add!(ft, "is_environment", "1");
-        format_add!(ft, "environment_is_global", "{}", global as i32);
-        let text = window_customize_scope_text(scope, fs);
-        format_add!(ft, "environment_scope", "{}", _s(text));
-        free_(text);
-
-        for envent in env.iter() {
-            format_add_bytes(ft, b"environment_name", envent.name());
-            format_add!(ft, "environment_hidden", "{}", envent.is_hidden() as i32);
-            format_add!(ft, "environment_removed", "{}", envent.value().is_none() as i32);
-            format_add_bytes(ft, b"environment_value", envent.value().unwrap_or_default());
-
-            if !filter.is_null() {
-                let expanded = format_expand(ft, filter);
-                if !format_true(expanded) {
-                    free_(expanded);
-                    continue;
-                }
-                free_(expanded);
-            }
-
-            let item = Item::environment(
-                scope,
-                if global { None } else { (*fs).s },
-                envent.name(),
-                envent.is_hidden(),
-            );
-            let name = item.name.clone();
-            let (line, text) = match envent.value() {
-                None => (format!("-{name}"), null_mut()),
-                Some(_) => (name, format_expand(ft, (*data).state.template().as_ptr().cast())),
-            };
-            mode_tree_add(
-                (*data).data,
-                Some(top),
-                Some(item),
-                window_customize_environ_tag(global, envent.name()),
-                &line,
-                text,
-                Some(false),
-            );
-            free_(text);
+        let oe = options_table_entry(o);
+        let kind = window_customize_option_kind(o);
+        let array = !oe.is_null() && (*oe).flags & OPTIONS_TABLE_IS_ARRAY != 0;
+        let items = if array {
+            options_array_keys(o)
+                .into_iter()
+                .map(|key| {
+                    let value = options_to_string(o, Some(&key), false);
+                    let changed = window_customize_option_is_changed(o, Some(&key));
+                    (key, value, changed)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let table_index = NonNull::new(oe.cast_mut()).map(|oe| {
+            oe.offset_from_unsigned(NonNull::new((&raw const OPTIONS_TABLE) as *mut options_table_entry).unwrap())
+        });
+        OptionLine {
+            name: options_name(o).to_string(),
+            table_index,
+            address: o.addr() as u64,
+            depth,
+            kind,
+            array,
+            unit: oe.as_ref().and_then(|oe| oe.unit),
+            monitor: (kind == OptionKind::Monitor)
+                .then(|| crate::hook_monitor::hooks_monitor_to_string(o).unwrap_or_default()),
+            value: options_to_string(o, None, false),
+            changed: window_customize_option_is_changed(o, None),
+            items,
         }
     }
 }
 
-/// A tag for an environment variable that stays the same when the tree
-/// is built again: its name hashed, with the scope (C uses the entry's
-/// address). Bit 56 is never set in an option's tag.
-fn window_customize_environ_tag(global: bool, name: &[u8]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    name.hash(&mut hasher);
-    (2u64 << 62) | (1 << 56) | (u64::from(global) << 55) | (hasher.finish() & 0xffff_ffff)
+impl BuildHost for BuildServer {
+    fn names(&self, tree: OptionTree) -> Vec<String> {
+        // SAFETY: a tree found by ID is live, its entries for the call.
+        unsafe {
+            let oo = option_tree_ptr(tree);
+            if oo.is_null() {
+                return Vec::new();
+            }
+            options_entries(oo).into_iter().map(|o| options_name(o).to_string()).collect()
+        }
+    }
+
+    fn lookup(&self, tree: OptionTree, name: &str) -> Option<OptionLine> {
+        // SAFETY: as names.
+        unsafe {
+            let oo = option_tree_ptr(tree);
+            if oo.is_null() {
+                return None;
+            }
+            let o = options_get(&mut *oo, name);
+            if o.is_null() {
+                return None;
+            }
+            let owner = options_owner(o);
+            let mut depth = 0;
+            let mut p = oo;
+            while !p.is_null() && p != owner {
+                p = options_get_parent(p);
+                depth += 1;
+            }
+            Some(window_customize_option_line(o, depth))
+        }
+    }
+
+    fn scope_text(&self, scope: Scope) -> String {
+        // SAFETY: the target was valid when the build started and the
+        // build runs no commands.
+        unsafe {
+            let mut fs = self.fs;
+            let text = window_customize_scope_text(scope, &raw mut fs);
+            let s = cstr_to_string_lossy(text);
+            free_(text);
+            s
+        }
+    }
+
+    fn environ(&self, scope: Scope) -> Option<Environ> {
+        match scope {
+            Scope::GlobalEnvironment => Some(crate::environ::global_environ_copy()),
+            // SAFETY: a session found by ID is live.
+            Scope::SessionEnvironment => unsafe {
+                self.fs.s.and_then(|id| session_from_id(id)).map(|s| (*(*s).environ).clone())
+            },
+            _ => None,
+        }
+    }
+
+    fn tables(&self) -> Vec<Vec<u8>> {
+        key_bindings_table_names()
+    }
+
+    fn bindings(&self, table: &[u8]) -> Vec<BindingLine> {
+        key_bindings_list(table)
+            .into_iter()
+            .map(|bd| {
+                // SAFETY: a binding's list is live while the copy holds
+                // it, and cmd_list_print returns a new string, freed here.
+                let command = unsafe {
+                    let s = cmd_list_print(&*bd.cmds.as_ptr(), 0);
+                    let bytes = CStr::from_ptr(s.cast()).to_bytes().to_vec();
+                    free_(s);
+                    bytes
+                };
+                BindingLine {
+                    key: bd.key,
+                    name: key_string_lookup_key(bd.key, 0),
+                    note: bd.note.clone(),
+                    repeat: bd.repeat,
+                    serial: bd.serial,
+                    // 3.8 writes the bytes, this marks a list that is
+                    // not UTF-8 (ENG issue to come).
+                    command: String::from_utf8(command).unwrap_or_else(|_| "%s-invalid-utf8".to_string()),
+                    changed: window_customize_key_is_changed(table, &bd),
+                }
+            })
+            .collect()
+    }
+
+    fn start_formats(&mut self) {
+        // SAFETY: the old tree is freed once, the new one made for the
+        // target.
+        unsafe {
+            if !self.ft.is_null() {
+                format_free(self.ft);
+            }
+            self.ft = format_create_from_state(null_mut(), null_mut(), &raw mut self.fs);
+        }
+    }
+
+    fn add(&mut self, name: &str, value: &[u8]) {
+        // SAFETY: start_formats made the tree.
+        unsafe { format_add_bytes(self.ft, name.as_bytes(), value) }
+    }
+
+    fn expand(&mut self, template: &[u8]) -> Vec<u8> {
+        let template = CString::new(template).unwrap_or_default();
+        // SAFETY: start_formats made the tree, format_expand returns a
+        // new string, freed here.
+        unsafe {
+            let text = format_expand(self.ft, template.as_ptr().cast());
+            let bytes = CStr::from_ptr(text.cast()).to_bytes().to_vec();
+            free_(text);
+            bytes
+        }
+    }
 }
 
 unsafe fn window_customize_build(
@@ -813,133 +500,16 @@ unsafe fn window_customize_build(
 ) {
     unsafe {
         let data = data.as_ptr();
-        let mut fs = window_customize_find_state(data);
-
-        let mut ft = format_create_from_state(null_mut(), null_mut(), &raw mut fs);
-        format_add!(ft, "is_option", "1");
-        format_add!(ft, "is_key", "0");
-        format_add!(ft, "is_environment", "0");
-        let options = Listed::Options;
-        let hooks = Listed::Hooks;
-        let session_options = (*fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())).options;
-        let window_options = (*fs.w.and_then(|id| window_from_id(id)).unwrap_or(null_mut())).options;
-        let pane_options = (*fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())).options;
-
-        window_customize_build_options(
-            data,
-            c!("Server Options"),
-            (3u64 << 62) | ((OPTIONS_TABLE_SERVER as u64) << 1) | 1,
-            Scope::Server,
-            GLOBAL_OPTIONS,
-            Scope::None,
-            null_mut(),
-            Scope::None,
-            null_mut(),
-            ft,
+        let fs = window_customize_find_state(data);
+        let filter = (!filter.is_null()).then(|| CStr::from_ptr(filter.cast()).to_bytes());
+        let mut host = BuildServer { fs, ft: null_mut() };
+        build::build(
+            (*(*data).data).tree_mut(),
+            &(*data).state,
+            window_customize_target_of(&fs),
             filter,
-            &raw mut fs,
-            options,
+            &mut host,
         );
-        window_customize_build_options(
-            data,
-            c!("Session Options"),
-            (3u64 << 62) | ((OPTIONS_TABLE_SESSION as u64) << 1) | 1,
-            Scope::GlobalSession,
-            GLOBAL_S_OPTIONS,
-            Scope::Session,
-            session_options,
-            Scope::None,
-            null_mut(),
-            ft,
-            filter,
-            &raw mut fs,
-            options,
-        );
-        window_customize_build_options(
-            data,
-            c!("Window & Pane Options"),
-            (3u64 << 62) | ((OPTIONS_TABLE_WINDOW as u64) << 1) | 1,
-            Scope::GlobalWindow,
-            GLOBAL_W_OPTIONS,
-            Scope::Window,
-            window_options,
-            Scope::Pane,
-            pane_options,
-            ft,
-            filter,
-            &raw mut fs,
-            options,
-        );
-        window_customize_build_options(
-            data,
-            c!("Session Hooks"),
-            (3u64 << 62) | (1 << 8) | ((OPTIONS_TABLE_SESSION as u64) << 1) | 1,
-            Scope::GlobalSession,
-            GLOBAL_S_OPTIONS,
-            Scope::Session,
-            session_options,
-            Scope::None,
-            null_mut(),
-            ft,
-            filter,
-            &raw mut fs,
-            hooks,
-        );
-        window_customize_build_options(
-            data,
-            c!("Window & Pane Hooks"),
-            (3u64 << 62) | (1 << 8) | ((OPTIONS_TABLE_WINDOW as u64) << 1) | 1,
-            Scope::GlobalWindow,
-            GLOBAL_W_OPTIONS,
-            Scope::Window,
-            window_options,
-            Scope::Pane,
-            pane_options,
-            ft,
-            filter,
-            &raw mut fs,
-            hooks,
-        );
-        window_customize_build_environment(
-            data,
-            "Global Environment",
-            (3u64 << 62) | (2 << 8) | 1,
-            Scope::GlobalEnvironment,
-            &crate::environ::global_environ_copy(),
-            ft,
-            filter,
-            &raw mut fs,
-        );
-        if let Some(s) = fs.s.and_then(|id| session_from_id(id)) {
-            let env = (*s).environ.clone();
-            window_customize_build_environment(
-                data,
-                "Session Environment",
-                (3u64 << 62) | (2 << 8) | 3,
-                Scope::SessionEnvironment,
-                &env,
-                ft,
-                filter,
-                &raw mut fs,
-            );
-        }
-
-        format_free(ft);
-        ft = format_create_from_state(null_mut(), null_mut(), &raw mut fs);
-        format_add!(ft, "is_environment", "0");
-
-        let mut i = 0;
-        for kt in key_bindings_table_names() {
-            if !key_bindings_list(&kt).is_empty() {
-                window_customize_build_keys(data, &kt, ft, filter, &raw mut fs, i);
-                i += 1;
-                if i == 256 {
-                    break;
-                }
-            }
-        }
-
-        format_free(ft);
     }
 }
 
