@@ -1698,7 +1698,44 @@ fn byte_cases() -> Vec<ByteCase> {
     let repeats =
         b"\x1b[2J\x1b[Habcdefgh\r\x1b[3P\r\n1\r\n2\r\n3\r\n4\r\n5\x1b[3;1H\x1b[2M\x1b[3L\x1b[1;1H\x1b[P"
             .to_vec();
+    // Links with and without an ID, one across a wrapped line, one
+    // left open, on a terminal that has the hyperlinks feature.
+    let links = concat!(
+        "\x1b]8;;http://a/\x1b\\anon\x1b]8;;\x1b\\ ",
+        "\x1b]8;id=one;http://b/\x1b\\named\x1b]8;;\x1b\\ ",
+        "\x1b]8;id=one;http://b/\x1b\\same\x1b]8;;\x1b\\\r\n",
+        "\x1b]8;id=w;http://wrap/\x1b\\",
+        "wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+        "\x1b]8;;\x1b\\\r\n\x1b]8;;http://open/\x1b\\left open\r\nnext",
+    )
+    .as_bytes()
+    .to_vec();
+    let hyperlinks = || {
+        vec![vec![
+            "set",
+            "-as",
+            "terminal-features",
+            ",tmux-256color:hyperlinks",
+        ]]
+    };
     cases.extend([
+        case("links", hyperlinks(), &links, (80, 24), false),
+        case(
+            "split-links",
+            [hyperlinks(), split()].concat(),
+            &links,
+            (80, 24),
+            false,
+        ),
+        ByteCase {
+            name: "links-redraw",
+            setup: hyperlinks(),
+            input: links.clone(),
+            size: (80, 24),
+            popup: false,
+            after: refresh(),
+            overlay: vec![],
+        },
         case(
             "repeats",
             vec![vec!["set", "-as", "terminal-overrides", ",*:dch@:dl@:il@"]],
@@ -1876,6 +1913,9 @@ like_3_8! {
     bytes_of_a_redraw_with_tabs_like_3_8 => "tabs-redraw",
     bytes_of_a_redraw_with_tabs_in_a_split_like_3_8 => "split-tabs-redraw",
     bytes_of_a_redraw_like_3_8 => "redraw",
+    bytes_of_links_like_3_8 => "links",
+    bytes_of_links_in_a_split_like_3_8 => "split-links",
+    bytes_of_a_redraw_with_links_like_3_8 => "links-redraw",
     bytes_of_a_redraw_in_a_bigger_window_like_3_8 => "bigger-redraw",
     bytes_of_broken_wide_characters_like_3_8 => "overwrite",
     bytes_of_broken_wide_characters_in_a_split_like_3_8 => "split-overwrite",

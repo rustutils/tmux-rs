@@ -20,6 +20,7 @@ mod formats;
 pub mod harness;
 mod hook_monitors;
 mod hooks;
+mod hyperlinks;
 mod input_keys;
 mod input_parser;
 mod jobs;
