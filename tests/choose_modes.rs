@@ -1043,6 +1043,23 @@ const CASES: &[ModeCase] = &[
         &["C-s", "mytable", "Enter", "Right"],
         OPTIONS_MODE,
     ),
+    // A command that is not UTF-8 in a key's Command line and preview.
+    case(
+        "customize_key_command_not_utf8",
+        &[
+            "bind",
+            "-T",
+            "mytable",
+            "a",
+            "display \"x\\377y\"",
+            ";",
+            "customize-mode",
+            "-t",
+            "0:0.0",
+        ],
+        &["C-s", "mytable", "Enter", "Right", "Down", "Right", "Down"],
+        OPTIONS_MODE,
+    ),
     // Every variable an environment's line has.
     case(
         "customize_environment_variables",
@@ -1846,6 +1863,7 @@ like_3_8! {
     customize_option_reset_like_3_8 => "customize_option_reset",
     customize_option_set_like_3_8 => "customize_option_set",
     customize_filtered_to_nothing_like_3_8 => "customize_filtered_to_nothing",
+    customize_key_command_not_utf8_like_3_8 => "customize_key_command_not_utf8",
     customize_choice_toggled_like_3_8 => "customize_choice_toggled",
     customize_choice_wraps_like_3_8 => "customize_choice_wraps",
     customize_choice_toggled_for_the_window_like_3_8 => "customize_choice_toggled_for_the_window",
