@@ -215,17 +215,6 @@ pub unsafe fn mode_tree_current_line<D, I: Clone>(mtd: *mut mode_tree_data<D, I>
     }
 }
 
-/// The name of the current line's item.
-///
-/// # Safety
-/// `mtd` must be a valid mode tree with a line.
-pub unsafe fn mode_tree_get_current_name<D, I: Clone>(mtd: *mut mode_tree_data<D, I>) -> String {
-    unsafe {
-        let tree = &(*mtd).tree;
-        tree.item(tree.current_item().unwrap()).name.clone()
-    }
-}
-
 /// Expands the current line's item and builds the tree again if that
 /// changed it.
 ///

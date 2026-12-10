@@ -22,13 +22,15 @@ use crate::*;
 use crate::options_::*;
 
 mod answer;
+mod ask;
 mod build;
 mod state;
-use self::answer::CustomizeHost;
+use self::answer::{BindingView, CustomizeHost};
+use self::ask::Asked;
 use self::build::{BindingLine, BuildHost, OptionLine};
 use crate::cmd_::options_access::OptionAccess;
 use crate::options_::access::ServerOptions;
-use self::state::{Customize, Item, KeyAction, Listed, Scope, Target, set_scope};
+use self::state::{Customize, Item, KeyAction, Scope, Target};
 
 static WINDOW_CUSTOMIZE_DEFAULT_FORMAT: &str = concat!(
     "#{?is_option,",
@@ -131,12 +133,6 @@ unsafe fn window_customize_find_state(data: *mut window_customize_modedata) -> c
         }
         fs
     }
-}
-
-/// The options tree of a scope for the target in `fs`, by IDs. None for
-/// no scope, a key binding, or a target without that part.
-fn window_customize_get_tree(scope: Scope, fs: &cmd_find_state) -> Option<OptionTree> {
-    window_customize_target_of(fs).tree(scope)
 }
 
 /// Whether `item` is still about the mode's target, and that target in
@@ -888,122 +884,6 @@ pub unsafe fn window_customize_resize(wme: NonNull<window_mode_entry>, sx: u32, 
     }
 }
 
-pub unsafe fn window_customize_set_option(
-    c: *mut client,
-    data: *mut window_customize_modedata,
-    item: &Item,
-    global: bool,
-    pane: bool,
-) {
-    unsafe {
-        let key = window_customize_item_key(item);
-
-        let name = item.name.as_str();
-        let mut fs: cmd_find_state = zeroed();
-
-        if !window_customize_check_item(data, item, &raw mut fs) {
-            return;
-        }
-        let oo = window_customize_item_options(item);
-        if oo.is_null() {
-            return;
-        }
-        let o = options_get(&mut *oo, name);
-        if o.is_null() {
-            return;
-        }
-
-        let oe = options_table_entry(o);
-        let pane = pane && (oe.is_null() || (*oe).scope & OPTIONS_TABLE_PANE != 0);
-        let (scope, tree) = if !oe.is_null() && (*oe).flags & OPTIONS_TABLE_IS_ARRAY != 0 {
-            (item.scope, item.tree)
-        } else {
-            let scope = set_scope(item.scope, global, pane);
-            let tree = if scope == item.scope {
-                item.tree
-            } else {
-                window_customize_get_tree(scope, &fs)
-            };
-            (scope, tree)
-        };
-        let oo = tree.map_or(null_mut(), |tree| option_tree_ptr(tree));
-        if oo.is_null() {
-            return;
-        }
-
-        if !oe.is_null() && (*oe).type_ == OptionType::Flag {
-            let flag: i32 = options_get_number___(&*oo, name);
-            options_set_number(oo, name, (flag == 0) as i64);
-        } else if !oe.is_null() && (*oe).type_ == OptionType::Choice {
-            let mut choice: u32 = options_get_number___(&*oo, name);
-            #[expect(clippy::needless_borrow, reason = "false positive")]
-            if choice as usize + 1 >= (&(*oe).choices).len() {
-                choice = 0;
-            } else {
-                choice += 1;
-            }
-            options_set_number(oo, name, choice as i64);
-        } else {
-            let text = window_customize_scope_text(scope, &raw mut fs);
-            let text_str = cstr_to_string_lossy(text);
-            free_(text);
-            let space = if !text_str.is_empty() {
-                ", for "
-            } else if scope != Scope::Server {
-                ", global"
-            } else {
-                ""
-            };
-            let prompt = if !oe.is_null() && (*oe).flags & OPTIONS_TABLE_IS_ARRAY != 0 {
-                match &key {
-                    None => format!("({name}[+]{space}{text_str}) "),
-                    Some(key) => format!("({name}[{key}]{space}{text_str}) "),
-                }
-            } else {
-                format!("({name}{space}{text_str}) ")
-            };
-            let value = options_to_string(o, key.as_ref(), false);
-            window_customize_prompt_for(
-                c,
-                data,
-                &prompt,
-                &value,
-                answer::set_option,
-                Item::option(scope, item.option_type, tree, name, key),
-            );
-        }
-    }
-}
-
-pub unsafe fn window_customize_set_key(
-    c: *mut client,
-    data: *mut window_customize_modedata,
-    item: &Item,
-) {
-    unsafe {
-        let key = item.key;
-        let Some((kt, bd)) = window_customize_get_key(item) else {
-            return;
-        };
-
-        let s = mode_tree_get_current_name((*data).data);
-        let name = key_string_lookup_key(key, 0);
-        let prompt = format!("({name}) ");
-        let new_item = Item::key(&item.table, key, name);
-        if s == "Repeat" {
-            key_bindings_set_repeat(&kt, bd.key, !bd.repeat);
-        } else if s == "Command" {
-            let value = cmd_list_print(&*bd.cmds.as_ptr(), 0);
-            let input = CStr::from_ptr(value.cast()).to_bytes().to_vec();
-            free_(value);
-            window_customize_prompt_for(c, data, &prompt, &input, answer::set_command, new_item);
-        } else if s == "Note" {
-            let note = bd.note.clone().unwrap_or_default();
-            window_customize_prompt_for(c, data, &prompt, &note, answer::set_note, new_item);
-        }
-    }
-}
-
 /// Builds the tree again and redraws after a prompt changed something.
 ///
 /// # Safety
@@ -1016,9 +896,18 @@ unsafe fn window_customize_changed(data: *mut window_customize_modedata) {
     }
 }
 
-/// How a prompt of the mode answers for the line it was opened on (one
-/// of the functions in [`answer`]): whether the answer changed something.
-type CustomizeAnswer = fn(&mut dyn CustomizeHost, &Item, Option<&[u8]>) -> bool;
+/// Opens the prompt a key asked for. A change made at once needs
+/// nothing here: the key handler builds the tree again after it.
+///
+/// # Safety
+/// `data` must be the mode's data, `c` null or a live client.
+unsafe fn window_customize_ask(c: *mut client, data: *mut window_customize_modedata, asked: Asked) {
+    unsafe {
+        if let Asked::Prompt(a) = asked {
+            window_customize_prompt_for(c, data, &a.prompt, &a.input, a.answer, a.item);
+        }
+    }
+}
 
 /// Opens a prompt of the mode that answers with `answer` for `item`.
 ///
@@ -1029,7 +918,7 @@ unsafe fn window_customize_prompt_for(
     data: *mut window_customize_modedata,
     prompt: &str,
     input: &[u8],
-    answer: CustomizeAnswer,
+    answer: ask::Answer,
     item: Item,
 ) {
     unsafe {
@@ -1064,9 +953,11 @@ unsafe fn window_customize_prompt_for(
 /// `data` must be the mode's data.
 unsafe fn window_customize_host(data: *mut window_customize_modedata, c: *mut client) -> AnswerHost {
     unsafe {
+        let fs = window_customize_find_state(data);
         AnswerHost {
             c,
-            target: window_customize_target_of(&window_customize_find_state(data)),
+            fs,
+            target: window_customize_target_of(&fs),
             options: ServerOptions,
         }
     }
@@ -1075,6 +966,8 @@ unsafe fn window_customize_host(data: *mut window_customize_modedata, c: *mut cl
 /// The server as the answers see it, for one answer from client `c`.
 struct AnswerHost {
     c: *mut client,
+    /// The mode's target when the host was made.
+    fs: cmd_find_state,
     /// The mode's target when the answer came.
     target: Target,
     options: ServerOptions,
@@ -1089,8 +982,37 @@ impl CustomizeHost for AnswerHost {
         self.target.holds(item)
     }
 
-    fn key_bound(&self, table: &[u8], key: key_code) -> bool {
-        key_bindings_get_by_name(table, key).is_some()
+    fn binding(&self, table: &[u8], key: key_code) -> Option<BindingView> {
+        let bd = key_bindings_get_by_name(table, key)?;
+        // SAFETY: a binding's list is live while the copy holds it, and
+        // cmd_list_print returns a new string, freed here.
+        let command = unsafe {
+            let s = cmd_list_print(&*bd.cmds.as_ptr(), 0);
+            let bytes = CStr::from_ptr(s.cast()).to_bytes().to_vec();
+            free_(s);
+            bytes
+        };
+        Some(BindingView {
+            command,
+            note: bd.note,
+            repeat: bd.repeat,
+        })
+    }
+
+    fn set_key_repeat(&mut self, table: &[u8], key: key_code, repeat: bool) {
+        key_bindings_set_repeat(table, key, repeat);
+    }
+
+    fn scope_text(&self, scope: Scope) -> String {
+        // SAFETY: the target was valid when the host was made, and the
+        // host runs no commands.
+        unsafe {
+            let mut fs = self.fs;
+            let text = window_customize_scope_text(scope, &raw mut fs);
+            let s = cstr_to_string_lossy(text);
+            free_(text);
+            s
+        }
     }
 
     fn lookup_key(&self, name: &[u8]) -> Option<key_code> {
@@ -1150,9 +1072,10 @@ impl CustomizeHost for AnswerHost {
         key_bindings_reset(table, key);
     }
 
-    fn environ_has(&self, item: &Item) -> bool {
+    fn environ_entry(&self, item: &Item) -> Option<(Option<Vec<u8>>, bool)> {
         // SAFETY: an item's session is found again by its ID.
-        unsafe { window_customize_item_environ(item).is_some_and(|env| env.find(&item.environ_name).is_some()) }
+        let env = unsafe { window_customize_item_environ(item)? };
+        env.find(&item.environ_name).map(|e| (e.value().map(<[u8]>::to_vec), e.is_hidden()))
     }
 }
 
@@ -1166,188 +1089,6 @@ fn window_customize_parse_commands(command: &[u8]) -> Result<CmdList, String> {
             Ok(cmdlist) => Ok(CmdList::from_raw(NonNull::new(cmdlist).expect("parsed commands"))),
             Err(error) => Err(error.to_string_lossy().into_owned()),
         }
-    }
-}
-
-/// s on a variable sets it where it is, S and W in the global
-/// environment (`window_customize_set_environment`).
-///
-/// # Safety
-/// `data` must be the mode's data, `c` null or a live client.
-unsafe fn window_customize_set_environment(
-    c: *mut client,
-    data: *mut window_customize_modedata,
-    item: &Item,
-    global: bool,
-) {
-    unsafe {
-        let mut fs: cmd_find_state = zeroed();
-        if !window_customize_check_item(data, item, &raw mut fs) {
-            return;
-        }
-        let Some(env) = window_customize_item_environ(item) else {
-            return;
-        };
-        let Some(envent) = env.find(&item.environ_name) else {
-            return;
-        };
-        let (scope, session) = if global {
-            (Scope::GlobalEnvironment, None)
-        } else {
-            (item.scope, item.environ_session)
-        };
-
-        let text = window_customize_scope_text(scope, &raw mut fs);
-        let text_str = cstr_to_string_lossy(text);
-        free_(text);
-        let space = if !text_str.is_empty() {
-            ", for "
-        } else if scope == Scope::GlobalEnvironment {
-            ", global"
-        } else {
-            ""
-        };
-        window_customize_prompt_for(
-            c,
-            data,
-            &format!("({}{space}{text_str}) ", item.name),
-            envent.value().unwrap_or_default(),
-            answer::set_environment,
-            Item::environment(scope, session, &item.environ_name, envent.is_hidden()),
-        );
-    }
-}
-
-/// s on Server Options and the other option and hook categories asks
-/// for a new user option or hook (`window_customize_add_option`).
-///
-/// # Safety
-/// `data` must be the mode's data, `c` null or a live client.
-unsafe fn window_customize_add_option(
-    c: *mut client,
-    data: *mut window_customize_modedata,
-    scope: Scope,
-    tree: Option<OptionTree>,
-    option_type: Listed,
-) {
-    unsafe {
-        let what = if option_type == Listed::Hooks {
-            "hook"
-        } else {
-            "option"
-        };
-        window_customize_prompt_for(
-            c,
-            data,
-            &format!("New user {what}: "),
-            b"@",
-            answer::add_option,
-            Item::option(scope, option_type, tree, "", None),
-        );
-    }
-}
-
-/// s on an environment's category asks for a new variable
-/// (`window_customize_add_environment`).
-///
-/// # Safety
-/// `data` must be the mode's data, `c` null or a live client.
-unsafe fn window_customize_add_environment(
-    c: *mut client,
-    data: *mut window_customize_modedata,
-    scope: Scope,
-    session: Option<SessionId>,
-) {
-    unsafe {
-        window_customize_prompt_for(
-            c,
-            data,
-            "New environment: ",
-            b"",
-            answer::add_environment,
-            Item::environment(scope, session, b"", false),
-        );
-    }
-}
-
-/// s on a key table asks for a new binding (`window_customize_add_key`).
-///
-/// # Safety
-/// `data` must be the mode's data, `c` null or a live client.
-unsafe fn window_customize_add_key(c: *mut client, data: *mut window_customize_modedata, table: &[u8]) {
-    unsafe {
-        window_customize_prompt_for(
-            c,
-            data,
-            &format!("New key in {}: ", String::from_utf8_lossy(table)),
-            b"",
-            answer::add_key,
-            Item::key(table, KEYC_NONE, key_string_lookup_key(KEYC_NONE, 0)),
-        );
-    }
-}
-
-/// a on an array item asks for its new key
-/// (`window_customize_set_array_key`).
-///
-/// # Safety
-/// `data` must be the mode's data, `c` null or a live client.
-unsafe fn window_customize_set_array_key(
-    c: *mut client,
-    data: *mut window_customize_modedata,
-    item: &Item,
-) {
-    unsafe {
-        let Some(key) = &item.array_key else {
-            return;
-        };
-        if !window_customize_check_item(data, item, null_mut()) {
-            return;
-        }
-        let key_text = key.to_string();
-        window_customize_prompt_for(
-            c,
-            data,
-            &format!("({}[{key_text}]) ", item.name),
-            key_text.as_bytes(),
-            answer::set_array_key,
-            Item::option(item.scope, item.option_type, item.tree, &item.name, Some(key.clone())),
-        );
-    }
-}
-
-/// s or Enter on a category's line asks for something new in it: a user
-/// option or hook, a variable, or a key binding
-/// (`window_customize_add_current`). Returns whether it opened a prompt.
-///
-/// # Safety
-/// `data` must be the mode's data, `c` null or a live client.
-unsafe fn window_customize_add_current(c: *mut client, data: *mut window_customize_modedata, name: &str) -> bool {
-    unsafe {
-        let fs = window_customize_find_state(data);
-        use Listed::{Hooks as HOOKS, Options as OPTIONS};
-        let session = fs.s.map(OptionTree::Session);
-        let pane = fs.wp.map(OptionTree::Pane);
-        match name {
-            "Server Options" => {
-                window_customize_add_option(c, data, Scope::Server, Some(OptionTree::Server), OPTIONS);
-            }
-            "Session Options" => window_customize_add_option(c, data, Scope::Session, session, OPTIONS),
-            "Window & Pane Options" => window_customize_add_option(c, data, Scope::Pane, pane, OPTIONS),
-            "Session Hooks" => window_customize_add_option(c, data, Scope::Session, session, HOOKS),
-            "Window & Pane Hooks" => window_customize_add_option(c, data, Scope::Pane, pane, HOOKS),
-            "Global Environment" => {
-                window_customize_add_environment(c, data, Scope::GlobalEnvironment, None);
-            }
-            "Session Environment" => {
-                window_customize_add_environment(c, data, Scope::SessionEnvironment, fs.s);
-            }
-            _ => match name.strip_prefix("Key Table - ") {
-                Some(table) => window_customize_add_key(c, data, table.as_bytes()),
-                None => return false,
-            },
-        }
-        true
     }
 }
 
@@ -1467,25 +1208,33 @@ pub unsafe fn window_customize_key(
         let current = mode_tree_current_line((*data).data);
         let line = current.as_ref().map(|(item, name)| (item.as_ref(), name.as_str()));
         let tagged = mode_tree_count_tagged((*data).data);
-        match (*data).state.key(key, line, tagged) {
+        let name = line.map(|(_, name)| name.to_string()).unwrap_or_default();
+        let action = (*data).state.key(key, line, tagged);
+        let mut host = window_customize_host(data, c);
+        match action {
             KeyAction::None => (),
             KeyAction::Rebuild => mode_tree_build((*data).data),
-            KeyAction::SetArrayKey(item) => window_customize_set_array_key(c, data, &item),
+            KeyAction::SetArrayKey(item) => {
+                window_customize_ask(c, data, ask::set_array_key(&host, &item));
+            }
             KeyAction::AddTo(name) => {
-                if window_customize_add_current(c, data, &name) {
+                if let Some(asked) = ask::add_current(host.target, &name) {
+                    window_customize_ask(c, data, Asked::Prompt(asked));
                     mode_tree_build((*data).data);
                 }
             }
             KeyAction::SetKey(item) => {
-                window_customize_set_key(c, data, &item);
+                window_customize_ask(c, data, ask::set_key(&mut host, &item, &name));
                 mode_tree_build((*data).data);
             }
             KeyAction::SetEnvironment { item, global } => {
-                window_customize_set_environment(c, data, &item, global);
+                window_customize_ask(c, data, ask::set_environment(&host, &item, global));
                 mode_tree_build((*data).data);
             }
             KeyAction::SetOption { item, global, pane } => {
-                window_customize_set_option(c, data, &item, global, pane);
+                let target = host.target;
+                let asked = ask::set_option(&mut host, target, &item, global, pane);
+                window_customize_ask(c, data, asked);
                 options_push_changes(item.name.as_str());
                 mode_tree_build((*data).data);
             }

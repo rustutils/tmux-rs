@@ -17,7 +17,7 @@ use crate::key_code;
 use crate::options_::options_match;
 use crate::options_::store::ArrayKey;
 
-use super::state::{Change, Item, Listed};
+use super::state::{Change, Item, Listed, Scope};
 
 /// What the answers ask of the server.
 pub trait CustomizeHost {
@@ -27,8 +27,15 @@ pub trait CustomizeHost {
     /// Whether `item` is still about the mode's target.
     fn item_live(&self, item: &Item) -> bool;
 
-    /// Whether key `key` is bound in table `table`.
-    fn key_bound(&self, table: &[u8], key: key_code) -> bool;
+    /// The binding of `key` in `table`, None when it is not bound.
+    fn binding(&self, table: &[u8], key: key_code) -> Option<BindingView>;
+
+    /// Sets whether `key` in `table` repeats.
+    fn set_key_repeat(&mut self, table: &[u8], key: key_code, repeat: bool);
+
+    /// How a line of `scope` names the mode's target ("session 0",
+    /// "pane 1"), empty for a global scope.
+    fn scope_text(&self, scope: Scope) -> String;
 
     /// The key a name stands for, None for no key or an unknown one.
     fn lookup_key(&self, name: &[u8]) -> Option<key_code>;
@@ -70,8 +77,18 @@ pub trait CustomizeHost {
     /// binding when there is no default.
     fn reset_key(&mut self, table: &[u8], key: key_code);
 
-    /// Whether the environment of `item` has its variable.
-    fn environ_has(&self, item: &Item) -> bool;
+    /// The variable of `item` in its environment: its value (None when
+    /// it is removed) and whether it is hidden. None when it is not
+    /// there.
+    fn environ_entry(&self, item: &Item) -> Option<(Option<Vec<u8>>, bool)>;
+}
+
+/// A key binding as the prompts start from it.
+pub struct BindingView {
+    /// The commands as list-keys prints them.
+    pub command: Vec<u8>,
+    pub note: Option<Vec<u8>>,
+    pub repeat: bool,
 }
 
 /// The answer as text, None when it is empty.
@@ -129,7 +146,7 @@ pub fn set_command(host: &mut dyn CustomizeHost, item: &Item, text: Option<&[u8]
     let Some(s) = given(text) else {
         return false;
     };
-    if !host.key_bound(&item.table, item.key) {
+    if !host.binding(&item.table, item.key).is_some() {
         return false;
     }
     match host.set_key_commands(&item.table, item.key, s) {
@@ -143,7 +160,7 @@ pub fn set_note(host: &mut dyn CustomizeHost, item: &Item, text: Option<&[u8]>) 
     let Some(s) = given(text) else {
         return false;
     };
-    if !host.key_bound(&item.table, item.key) {
+    if !host.binding(&item.table, item.key).is_some() {
         return false;
     }
     host.set_key_note(&item.table, item.key, s);
@@ -324,7 +341,7 @@ fn reset_option(host: &mut dyn CustomizeHost, item: &Item) {
 }
 
 fn unset_key(host: &mut dyn CustomizeHost, item: &Item, current: bool) -> bool {
-    if !host.key_bound(&item.table, item.key) {
+    if !host.binding(&item.table, item.key).is_some() {
         return false;
     }
     host.unset_key(&item.table, item.key);
@@ -333,7 +350,7 @@ fn unset_key(host: &mut dyn CustomizeHost, item: &Item, current: bool) -> bool {
 
 /// Puts a key's default binding back. A key without one goes away.
 fn reset_key(host: &mut dyn CustomizeHost, item: &Item, current: bool) -> bool {
-    if !host.key_bound(&item.table, item.key) {
+    if !host.binding(&item.table, item.key).is_some() {
         return false;
     }
     let default = host.key_is_default(&item.table, item.key);
@@ -345,7 +362,7 @@ fn reset_key(host: &mut dyn CustomizeHost, item: &Item, current: bool) -> bool {
 }
 
 fn unset_environment(host: &mut dyn CustomizeHost, item: &Item, current: bool) -> bool {
-    if !host.item_live(item) || !host.environ_has(item) {
+    if !host.item_live(item) || host.environ_entry(item).is_none() {
         return false;
     }
     host.change_environ(item, &mut |env| env.unset(&item.environ_name));
@@ -353,28 +370,28 @@ fn unset_environment(host: &mut dyn CustomizeHost, item: &Item, current: bool) -
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::cmd_::options_access::{OptionTree, OptionView, TestOptions};
-    use crate::window_customize::state::Scope;
 
     /// A binding: table, key, command and note.
-    type Binding = (Vec<u8>, key_code, Vec<u8>, Vec<u8>);
+    pub(in crate::window_customize) type Binding = (Vec<u8>, key_code, Vec<u8>, Vec<u8>);
 
     /// A host over maps: options in `TestOptions`, bindings as (table,
     /// key, command, note), one environment, and logs of what was asked.
     #[derive(Default)]
-    struct Host {
-        options: TestOptions,
-        gone: bool,
-        keys: Vec<Binding>,
-        environ: Environ,
-        errors: Vec<String>,
-        pushed: Vec<String>,
-        hooks: Vec<String>,
+    pub(in crate::window_customize) struct Host {
+        pub(in crate::window_customize) options: TestOptions,
+        pub(in crate::window_customize) gone: bool,
+        pub(in crate::window_customize) keys: Vec<Binding>,
+        pub(in crate::window_customize) environ: Environ,
+        pub(in crate::window_customize) errors: Vec<String>,
+        pub(in crate::window_customize) pushed: Vec<String>,
+        pub(in crate::window_customize) hooks: Vec<String>,
         /// Default bindings: table, key and whether the binding is it.
-        defaults: Vec<(Vec<u8>, key_code, bool)>,
-        reset: Vec<key_code>,
+        pub(in crate::window_customize) defaults: Vec<(Vec<u8>, key_code, bool)>,
+        pub(in crate::window_customize) reset: Vec<key_code>,
+        pub(in crate::window_customize) repeating: Vec<key_code>,
     }
 
     impl CustomizeHost for Host {
@@ -384,8 +401,26 @@ mod tests {
         fn item_live(&self, _item: &Item) -> bool {
             !self.gone
         }
-        fn key_bound(&self, table: &[u8], key: key_code) -> bool {
-            self.keys.iter().any(|k| k.0 == table && k.1 == key)
+        fn binding(&self, table: &[u8], key: key_code) -> Option<BindingView> {
+            self.keys.iter().find(|k| k.0 == table && k.1 == key).map(|k| BindingView {
+                command: k.2.clone(),
+                note: (!k.3.is_empty()).then(|| k.3.clone()),
+                repeat: self.repeating.contains(&key),
+            })
+        }
+        fn set_key_repeat(&mut self, _table: &[u8], key: key_code, repeat: bool) {
+            self.repeating.retain(|&k| k != key);
+            if repeat {
+                self.repeating.push(key);
+            }
+        }
+        fn scope_text(&self, scope: Scope) -> String {
+            match scope {
+                Scope::Session | Scope::SessionEnvironment => "session s".into(),
+                Scope::Window => "window 0".into(),
+                Scope::Pane => "pane 0".into(),
+                _ => String::new(),
+            }
         }
         fn lookup_key(&self, name: &[u8]) -> Option<key_code> {
             (name.len() == 1).then(|| key_code::from(name[0]))
@@ -430,12 +465,12 @@ mod tests {
                 self.unset_key(table, key);
             }
         }
-        fn environ_has(&self, item: &Item) -> bool {
-            self.environ.find(&item.environ_name).is_some()
+        fn environ_entry(&self, item: &Item) -> Option<(Option<Vec<u8>>, bool)> {
+            self.environ.find(&item.environ_name).map(|e| (e.value().map(<[u8]>::to_vec), e.is_hidden()))
         }
     }
 
-    fn array(name: &str, items: &[(u32, &str)]) -> OptionView {
+    pub(in crate::window_customize) fn array(name: &str, items: &[(u32, &str)]) -> OptionView {
         OptionView {
             name: name.to_string(),
             array: true,
@@ -444,7 +479,7 @@ mod tests {
         }
     }
 
-    fn plain(name: &str, value: &str) -> OptionView {
+    pub(in crate::window_customize) fn plain(name: &str, value: &str) -> OptionView {
         OptionView {
             name: name.to_string(),
             value: value.as_bytes().to_vec(),
@@ -452,7 +487,7 @@ mod tests {
         }
     }
 
-    fn option(name: &str, key: Option<u32>) -> Item {
+    pub(in crate::window_customize) fn option(name: &str, key: Option<u32>) -> Item {
         Item::option(Scope::Server, Listed::Options, Some(OptionTree::Server), name, key.map(ArrayKey::Number))
     }
 
