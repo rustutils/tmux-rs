@@ -527,16 +527,8 @@ impl format_vars::VarsHost for ServerVars {
     }
 
     fn hyperlink(&self, s: &screen, link: u32) -> Option<String> {
-        let links = s.hyperlinks_ptr()?;
-        let mut uri: *const u8 = null();
-        // SAFETY: the screen's hyperlinks are valid, and the URI is
-        // copied before anything can change them.
-        unsafe {
-            if !hyperlinks_get(links, link, &mut uri, null_mut(), null_mut()) {
-                return None;
-            }
-            Some(cstr_to_str(uri).to_string())
-        }
+        let link = s.hyperlinks()?.get(link)?;
+        Some(String::from_utf8_lossy(&link.uri).into_owned())
     }
 
     fn status_range(&self, c: &client, x: u32, y: u32) -> Option<StyleRange> {

@@ -177,7 +177,7 @@ use std::{
     rc::Rc,
     sync::{
         Mutex,
-        atomic::{self, AtomicBool, AtomicU32, AtomicU64},
+        atomic::{self, AtomicBool, AtomicU32},
     },
 };
 

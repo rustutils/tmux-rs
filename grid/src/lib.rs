@@ -89,6 +89,7 @@ pub const WHITESPACE: &std::ffi::CStr = c"\t ";
 use std::ffi::CStr;
 use std::mem::zeroed;
 use std::ptr::null_mut;
+use std::rc::Rc;
 
 use tmux_types::{
     COLOUR_DEFAULT, COLOUR_FLAG_256, COLOUR_FLAG_RGB, COLOUR_FLAG_THEME, colour_split_rgb,
@@ -143,33 +144,25 @@ pub struct GridReader<'a> {
 // `tmux-utf8` is a sibling crate.
 use tmux_utf8::{utf8_build_one, utf8_set, utf8_to_data};
 
-/// An OSC-8 hyperlink resolved from a [`GridCell::link`] id. Returned
-/// by [`HyperlinkLookup::hyperlink`] when the id is present in the
-/// caller's registry. Both fields are raw byte slices, not required to
-/// be UTF-8 (URIs are, in practice, but the Grid treats them opaquely).
-pub struct Hyperlink<'a> {
+/// An OSC-8 hyperlink resolved from a [`GridCell::link`] id, as
+/// [`HyperlinkLookup::hyperlink`] returns it. Both fields are bytes, not
+/// required to be UTF-8, and shared with the store that keeps the link.
+pub struct Hyperlink {
     /// Destination URL (the `uri=` part of the OSC-8 sequence).
-    pub uri: &'a [u8],
+    pub uri: Rc<[u8]>,
     /// The id the application gave in the `id=` parameter, empty when it
     /// gave none. This is what capture-pane prints, not the unique id
     /// tmux sends to terminals.
-    pub internal_id: &'a [u8],
+    pub internal_id: Rc<[u8]>,
 }
 
-/// Context trait: the Grid crate doesn't own the hyperlinks registry,
-/// so it asks the caller to resolve link ids via this trait. tmux-rs
-/// provides the impl on its `hyperlinks` struct. Using a trait here
-/// (rather than a function pointer or closure) keeps the call site
-/// readable (`ctx.hyperlink(id)`) and allows for multiple impls
-/// (e.g. a no-op stub for tests, a mock for integration tests, the
-/// real registry in production).
+/// The grid does not keep links, so it asks the caller to resolve a
+/// cell's link id through this trait. tmux-rs implements it on a
+/// screen's handle on its set of links, tests on a table.
 pub trait HyperlinkLookup {
     /// Resolve a cell's `link` id. Return `None` if the id is not in
     /// the registry or if hyperlinks are disabled for this context.
-    /// The returned [`Hyperlink`] borrows from the registry and must
-    /// outlive the call (normally trivial, since the registry is
-    /// longer-lived than any single `string_cells` invocation).
-    fn hyperlink(&self, id: u32) -> Option<Hyperlink<'_>>;
+    fn hyperlink(&self, id: u32) -> Option<Hyperlink>;
 }
 
 /// Default Grid cell data.
@@ -1937,7 +1930,7 @@ fn grid_string_cells_code(
         && lastgc.link != gc.link
     {
         if let Some(link) = lookup.hyperlink(gc.link) {
-            *has_link = grid_string_cells_add_hyperlink(buf, link.internal_id, link.uri, flags);
+            *has_link = grid_string_cells_add_hyperlink(buf, &link.internal_id, &link.uri, flags);
         } else if *has_link {
             grid_string_cells_add_hyperlink(buf, b"", b"", flags);
             *has_link = false;

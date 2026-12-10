@@ -455,22 +455,13 @@ unsafe fn input_effect(
                 }
             }
             InputEffect::Hyperlink { uri, id } => {
-                let hl: *mut hyperlinks = (*(*sctx).s).hyperlinks_ptr().unwrap_or(null_mut());
-                let uri = CString::new(uri).unwrap_or_default();
-                let id = id.map(|id| CString::new(id).unwrap_or_default());
-                let link = hyperlinks_put(
-                    hl,
-                    uri.as_ptr().cast(),
-                    id.as_ref().map_or(null(), |id| id.as_ptr().cast()),
-                );
+                let link = (*(*sctx).s)
+                    .hyperlinks()
+                    .map_or(0, |hl| hl.put(&uri, id.as_deref()));
+                let text = String::from_utf8_lossy(&uri);
                 match &id {
-                    None => log_debug!("hyperlink (anonymous) {} = {}", uri.to_string_lossy(), link),
-                    Some(id) => log_debug!(
-                        "hyperlink (id={}) {} = {}",
-                        id.to_string_lossy(),
-                        uri.to_string_lossy(),
-                        link
-                    ),
+                    None => log_debug!("hyperlink (anonymous) {text} = {link}"),
+                    Some(id) => log_debug!("hyperlink (id={}) {text} = {link}", String::from_utf8_lossy(id)),
                 }
                 (*parser).set_link(link);
             }
@@ -1177,15 +1168,9 @@ mod tests {
             assert_eq!((*p.screen).grid.get_cell(1, 0).link, link);
             assert_eq!((*p.screen).grid.get_cell(2, 0).link, 0);
 
-            let mut uri: *const u8 = null();
-            assert!(hyperlinks_get(
-                (*p.screen).hyperlinks_ptr().unwrap(),
-                link,
-                &raw mut uri,
-                null_mut(),
-                null_mut(),
-            ));
-            assert_eq!(cstr_to_str(uri), "http://example.org");
+            let stored = (*p.screen).hyperlinks().unwrap().get(link).unwrap();
+            assert_eq!(&*stored.uri, b"http://example.org");
+            assert_eq!(&*stored.internal_id, b"a");
         }
     }
 

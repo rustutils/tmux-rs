@@ -545,7 +545,7 @@ pub unsafe fn mode_tree_remove<D, I: Clone>(mtd: *mut mode_tree_data<D, I>, id: 
 /// prefixes and the layout of formats on the mode's screen.
 struct DrawFormats {
     ft: *mut format_tree,
-    hyperlinks: Option<*mut hyperlinks>,
+    hyperlinks: Option<HyperlinksRef>,
 }
 
 impl DrawFormats {
@@ -558,7 +558,7 @@ impl DrawFormats {
         unsafe {
             Self {
                 ft: format_create_defaults(null_mut(), null_mut(), null_mut(), None, wp),
-                hyperlinks: (*s).hyperlinks_ptr(),
+                hyperlinks: (*s).hyperlinks().cloned(),
             }
         }
     }
@@ -583,9 +583,7 @@ impl TreeHost for DrawFormats {
     }
 
     fn layout(&mut self, base: &GridCell, available: u32, text: &[u8], default_colours: bool) -> Drawn {
-        // SAFETY: the hyperlinks are the screen's, which outlives the
-        // value (new).
-        unsafe { format_layout(self.hyperlinks, base, available, text, default_colours) }
+        format_layout(self.hyperlinks.clone(), base, available, text, default_colours)
     }
 }
 

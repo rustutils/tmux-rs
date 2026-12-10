@@ -34,7 +34,7 @@ pub(crate) fn variation_selector_always_wide() -> bool {
 /// the screen drawn to and the server log.
 struct ScreenHost {
     /// The hyperlinks of the target screen, if it has them.
-    hyperlinks: Option<*mut hyperlinks>,
+    hyperlinks: Option<HyperlinksRef>,
     /// Whether the server logs.
     logging: bool,
 }
@@ -59,20 +59,15 @@ impl DrawHost for ScreenHost {
     }
 
     fn link(&mut self, link: u32) -> u32 {
-        let Some(hl) = self.hyperlinks else {
+        let Some(hl) = &self.hyperlinks else {
             return 0;
         };
         let Some(uri) = crate::global::with_style_links(|links| links.get(link).map(<[u8]>::to_vec)) else {
             return 0;
         };
-        let Ok(uri) = CString::new(uri) else {
-            return 0;
-        };
-        // SAFETY: hl is the hyperlinks set of the screen being drawn,
-        // which lives while format_draw runs. The URI doubles as the
-        // internal ID, so repeated links share one entry and the ID stays
-        // stable across redraws.
-        unsafe { hyperlinks_put(hl, uri.as_ptr().cast(), uri.as_ptr().cast()) }
+        // The URI doubles as the internal ID, so repeated links share one
+        // entry and the ID stays stable across redraws.
+        hl.put(&uri, Some(&uri))
     }
 
     fn logging(&self) -> bool {
@@ -104,7 +99,7 @@ pub unsafe fn format_draw(
     // a valid base cell and null or valid ranges.
     unsafe {
         let mut host = ScreenHost {
-            hyperlinks: (*(*octx).s).hyperlinks_ptr(),
+            hyperlinks: (*(*octx).s).hyperlinks().cloned(),
             logging: log_get_level() != 0,
         };
         let drawn = draw::draw(
@@ -130,11 +125,8 @@ pub unsafe fn format_draw(
 /// cell, the width and the expanded format, for a screen with these
 /// `hyperlinks`. The screen writer draws box titles and menu items with
 /// it.
-///
-/// # Safety
-/// The hyperlinks must stay valid while the returned function is used.
-pub(crate) unsafe fn format_drawer(
-    hyperlinks: Option<*mut hyperlinks>,
+pub(crate) fn format_drawer(
+    hyperlinks: Option<HyperlinksRef>,
 ) -> impl FnMut(&GridCell, u32, &str) -> Drawn {
     let mut host = ScreenHost {
         hyperlinks,
@@ -148,11 +140,8 @@ pub(crate) unsafe fn format_drawer(
 /// The layout of `format_draw` without ranges for a screen with these
 /// `hyperlinks`: `expanded` in `available` columns with `base` as the
 /// default cell, keeping the colours of `base` with `default_colours`.
-///
-/// # Safety
-/// The hyperlinks must be valid or None.
-pub(crate) unsafe fn format_layout(
-    hyperlinks: Option<*mut hyperlinks>,
+pub(crate) fn format_layout(
+    hyperlinks: Option<HyperlinksRef>,
     base: &GridCell,
     available: u32,
     expanded: &[u8],

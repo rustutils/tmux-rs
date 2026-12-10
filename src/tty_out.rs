@@ -8,6 +8,8 @@
 
 #![forbid(unsafe_code)]
 
+use std::rc::Rc;
+
 use tmux_grid::{
     GRID_ATTR_ALL_UNDERSCORE, GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag, grid_cells_equal,
 };
@@ -95,11 +97,18 @@ pub trait TtySink {
     fn must_arrive(&mut self);
 }
 
+/// What a terminal is told for a link.
+pub struct TtyLink {
+    /// The id to send, unique among tmux's links.
+    pub id: Rc<[u8]>,
+    /// The address.
+    pub uri: Rc<[u8]>,
+}
+
 /// Resolves the link number of a cell to what a terminal is told.
 pub trait TtyLinks {
-    /// The id to send (unique among tmux's links) and the address of
-    /// link `id`, None when there is no such link.
-    fn link(&self, id: u32) -> Option<(&[u8], &[u8])>;
+    /// Link `id`, None when there is no such link.
+    fn link(&self, id: u32) -> Option<TtyLink>;
 }
 
 /// What a writer knows about its client, read once before it starts.
@@ -1183,7 +1192,7 @@ impl<S: TtySink> TtyOut<'_, S> {
         };
 
         match (gc.link != 0).then(|| links.link(gc.link)).flatten() {
-            Some((id, uri)) => self.putcode_ss(tty_code_code::TTYC_HLS, id, uri),
+            Some(link) => self.putcode_ss(tty_code_code::TTYC_HLS, &link.id, &link.uri),
             None => self.putcode_ss(tty_code_code::TTYC_HLS, b"", b""),
         }
     }
@@ -2594,8 +2603,11 @@ pub(crate) mod tests {
     struct Links;
 
     impl TtyLinks for Links {
-        fn link(&self, id: u32) -> Option<(&[u8], &[u8])> {
-            (id == 7).then_some((&b"tmux1"[..], &b"https://example.org"[..]))
+        fn link(&self, id: u32) -> Option<TtyLink> {
+            (id == 7).then(|| TtyLink {
+                id: b"tmux1"[..].into(),
+                uri: b"https://example.org"[..].into(),
+            })
         }
     }
 

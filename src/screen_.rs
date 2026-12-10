@@ -168,10 +168,10 @@ impl Drop for screen {
 
 
 impl screen {
-    /// The screen's set of hyperlinks as the pointer the C-shaped
-    /// functions take, valid while the screen keeps the set.
-    pub fn hyperlinks_ptr(&self) -> Option<*mut hyperlinks> {
-        self.hyperlinks.as_ref().map(HyperlinksRef::as_ptr)
+    /// The screen's set of hyperlinks, None for a screen that holds
+    /// nothing (`screen_placeholder`).
+    pub fn hyperlinks(&self) -> Option<&HyperlinksRef> {
+        self.hyperlinks.as_ref()
     }
 
     /// Sets a tab stop every eight columns, as a new screen has them.

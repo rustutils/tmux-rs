@@ -788,10 +788,9 @@ unsafe fn window_copy_expand_search_string(
 struct CopyServerHost {
     /// The pane the mode is in.
     wp: *mut window_pane,
-    /// The hyperlinks of the mode's screen. The set lives in its own
-    /// allocation, not in the mode, so it may be changed while the core
-    /// holds the mode.
-    hyperlinks: Option<*mut hyperlinks>,
+    /// The hyperlinks of the mode's screen, a handle of its own, so the
+    /// set may be read and changed while the core holds the mode.
+    hyperlinks: Option<HyperlinksRef>,
     /// The session a pipe's job starts in, null for none.
     session: *mut session,
     /// What the core left to do, carried out when it is done.
@@ -905,7 +904,7 @@ impl CopyHost for CopyServerHost {
             if expanded.is_empty() {
                 return None;
             }
-            let mut layout = format_drawer(self.hyperlinks);
+            let mut layout = format_drawer(self.hyperlinks.clone());
             Some(layout(base, width, &String::from_utf8_lossy(&expanded)))
         }
     }
@@ -960,11 +959,8 @@ impl CopyHost for CopyServerHost {
     }
 
     fn hyperlink_uri(&self, link: u32) -> Option<String> {
-        let set = self.hyperlinks?;
-        // SAFETY: the set lives while the mode's screen holds its
-        // reference, and it is not changed during this call.
-        let found = unsafe { (*set).hyperlink(link) }?;
-        Some(String::from_utf8_lossy(found.uri).into_owned())
+        let found = self.hyperlinks.as_ref()?.get(link)?;
+        Some(String::from_utf8_lossy(&found.uri).into_owned())
     }
 }
 
@@ -1074,7 +1070,7 @@ unsafe fn window_copy_draw_in<R>(
         let mut sink = CtxSink::new(target, None);
         let host = CopyServerHost {
             wp,
-            hyperlinks: (*data).mode.screen.hyperlinks_ptr(),
+            hyperlinks: (*data).mode.screen.hyperlinks().cloned(),
             session: s,
             effects: RefCell::new(Vec::new()),
         };
@@ -1099,7 +1095,7 @@ unsafe fn window_copy_draw_screen<R>(
         let mut sink = CtxSink::new(WriteTarget::None, None);
         let host = CopyServerHost {
             wp: pane_ptr_from_id((*wme).wp),
-            hyperlinks: (*data).mode.screen.hyperlinks_ptr(),
+            hyperlinks: (*data).mode.screen.hyperlinks().cloned(),
             session: null_mut(),
             effects: RefCell::new(Vec::new()),
         };

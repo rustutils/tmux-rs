@@ -1142,7 +1142,7 @@ pub(crate) unsafe fn tty_write(
                 ..
             }
         );
-        let style = tty_out_style(&raw const defaults, palette, s.hyperlinks_ptr().unwrap_or(null_mut()));
+        let style = tty_out_style(&raw const defaults, palette, s.hyperlinks());
         tty_each_shown(target, geo, pos, invisible, |c, ctx| {
             // Nothing lies over a popup, anything else is drawn under
             // what lies over the client.
@@ -1724,18 +1724,18 @@ pub unsafe fn tty_cursor(tty: *mut tty, cx: u32, cy: u32) {
 /// The style context as the writer takes it.
 ///
 /// # Safety
-/// `defaults` must be a valid cell, and `palette` and `hl` NULL or
-/// valid, all for the lifetime of the result.
+/// `defaults` must be a valid cell and `palette` NULL or valid, both for
+/// the lifetime of the result.
 pub(crate) unsafe fn tty_out_style<'a>(
     defaults: *const GridCell,
     palette: *const colour_palette,
-    hl: *mut hyperlinks,
+    hl: Option<&'a HyperlinksRef>,
 ) -> OutStyle<'a> {
     unsafe {
         OutStyle {
             defaults: &*defaults,
             palette: ptr_to_ref(palette),
-            links: ptr_to_ref(hl.cast_const()).map(|hl| hl as &dyn tty_out::TtyLinks),
+            links: hl.map(|hl| hl as &dyn tty_out::TtyLinks),
         }
     }
 }

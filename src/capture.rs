@@ -177,7 +177,7 @@ fn line_hyperlinks(grid: &Grid, py: u32, links: Option<&dyn HyperlinkLookup>, se
         if !out.is_empty() {
             out.push(b' ');
         }
-        out.extend_from_slice(hyperlink.uri);
+        out.extend_from_slice(&hyperlink.uri);
     }
     out
 }
@@ -307,13 +307,16 @@ mod tests {
     struct Links;
 
     impl HyperlinkLookup for Links {
-        fn hyperlink(&self, id: u32) -> Option<tmux_grid::Hyperlink<'_>> {
+        fn hyperlink(&self, id: u32) -> Option<tmux_grid::Hyperlink> {
             let uri: &[u8] = match id {
                 1 => b"http://a/",
                 2 => b"http://b/",
                 _ => return None,
             };
-            Some(tmux_grid::Hyperlink { uri, internal_id: b"" })
+            Some(tmux_grid::Hyperlink {
+                uri: uri.into(),
+                internal_id: b""[..].into(),
+            })
         }
     }
 

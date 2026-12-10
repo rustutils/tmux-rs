@@ -44,12 +44,11 @@
 8 src/environ/mod.rs
 36 src/events/mod.rs
 64 src/file.rs
-94 src/format.rs
-6 src/format_draw_.rs
+93 src/format.rs
+3 src/format_draw_.rs
 55 src/format_env.rs
 22 src/hook_monitor.rs
 12 src/hooks.rs
-12 src/hyperlinks_.rs
 12 src/image_.rs
 32 src/image_sixel.rs
 73 src/input.rs
@@ -64,7 +63,7 @@
 25 src/menu_/mod.rs
 2 src/message_log/mod.rs
 4 src/mode_ops.rs
-88 src/mode_tree/mod.rs
+87 src/mode_tree/mod.rs
 6 src/monitor/mod.rs
 9 src/names.rs
 4 src/options_/changes.rs
@@ -107,7 +106,7 @@
 28 src/window_buffer.rs
 24 src/window_client.rs
 14 src/window_clock.rs
-89 src/window_copy/mod.rs
+88 src/window_copy/mod.rs
 118 src/window_customize.rs
 16 src/window_ops.rs
 28 src/window_panes/mod.rs

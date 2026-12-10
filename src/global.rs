@@ -40,6 +40,7 @@ use crate::environ::Environ;
 use crate::cmd_::CmdList;
 use crate::events::EventBus;
 use crate::format_jobs::FormatJobs;
+use crate::hyperlinks_::store::Hyperlinks;
 use crate::sort::LoopLists;
 use crate::{ClientId, PaneId, SessionId, WinlinkId};
 use crate::job_::JobId;
@@ -84,6 +85,22 @@ thread_local! {
     static FORMAT_ENGINE: tmux_format::Engine = tmux_format::Engine::new();
     /// The hyperlinks of styles (link=), by number.
     static STYLE_LINKS: RefCell<StyleLinks> = RefCell::new(StyleLinks::new());
+    /// The hyperlinks of every screen (OSC 8), by set.
+    static HYPERLINKS: RefCell<Hyperlinks> = RefCell::new(Hyperlinks::new());
+}
+
+/// Run `f` with the hyperlinks of every screen.
+///
+/// # Panics
+/// If `f` reaches the hyperlinks again (see the module rules).
+pub fn with_hyperlinks<R>(f: impl FnOnce(&mut Hyperlinks) -> R) -> R {
+    HYPERLINKS.with_borrow_mut(f)
+}
+
+/// As [`with_hyperlinks`], but None once the thread has dropped the
+/// store (a screen dropped while the thread ends).
+pub fn try_with_hyperlinks<R>(f: impl FnOnce(&mut Hyperlinks) -> R) -> Option<R> {
+    HYPERLINKS.try_with(|h| f(&mut h.borrow_mut())).ok()
 }
 
 /// Run `f` with the hyperlinks of styles.
