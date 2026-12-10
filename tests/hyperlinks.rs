@@ -276,7 +276,6 @@ fn a_reset_keeps_the_links_and_clear_history_forgets_them_like_3_8() {
 
 /// An address longer than 1024 bytes once escaped makes no link.
 #[test]
-#[ignore = "3.8's limit of 1024 bytes is not ported yet"]
 fn a_long_address_makes_no_link_like_3_8() {
     let long = |n: usize| format!("http://x/{}", "a".repeat(n - 9));
     let mut input = [

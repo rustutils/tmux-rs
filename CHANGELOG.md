@@ -14,6 +14,8 @@
   number, the time it went into the history or its flags.
 - `capture-pane -H` (tmux 3.8): the hyperlinks of the lines in place of
   their text.
+- A hyperlink whose address is longer than 1024 bytes once escaped is
+  dropped (tmux 3.8).
 - `capture-pane -M` (tmux 3.8): the screen the pane's copy mode shows.
 - `-k` of `copy-mode`, `choose-tree`, `choose-client`, `choose-buffer` and
   `customize-mode` (tmux 3.8): the pane is killed when the mode exits.

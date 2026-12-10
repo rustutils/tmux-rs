@@ -39,6 +39,9 @@ use std::rc::Rc;
 /// The number of links over every set at which the oldest goes.
 pub const MAX_LINKS: usize = 5000;
 
+/// The longest address, once escaped, that makes a link.
+pub const MAX_ADDRESS: usize = 1024;
+
 /// A set of links, as a screen holds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SetId(u64);
@@ -147,9 +150,13 @@ impl Hyperlinks {
     /// Adds a link with address `uri` and the ID `internal_id` (empty
     /// for none) to set `id`, both escaped already, and returns its
     /// number (`hyperlinks_put`). A link with the same ID and address
-    /// gives the number it had. A set that is gone makes no link: the
-    /// number is then 0, which is no link.
+    /// gives the number it had. An address longer than [`MAX_ADDRESS`]
+    /// makes no link, and so does a set that is gone: the number is
+    /// then 0, which is no link.
     pub fn put(&mut self, id: SetId, uri: &[u8], internal_id: &[u8]) -> u32 {
+        if uri.len() > MAX_ADDRESS {
+            return 0;
+        }
         let Some(set) = self.sets.get_mut(&id) else {
             return 0;
         };
@@ -269,6 +276,16 @@ mod tests {
         assert_eq!(s.len(), 5);
         assert_eq!(&*s.get(a, 1).unwrap().internal_id, b"x");
         s.check();
+    }
+
+    #[test]
+    fn a_long_address_makes_no_link() {
+        let mut s = Hyperlinks::new();
+        let a = s.add_set();
+        assert_eq!(s.put(a, &[b'a'; MAX_ADDRESS], b""), 1);
+        assert_eq!(s.put(a, &[b'a'; MAX_ADDRESS + 1], b""), 0);
+        assert_eq!(s.put(a, &[b'a'; MAX_ADDRESS + 1], b"id"), 0);
+        assert_eq!(s.len(), 1);
     }
 
     #[test]
