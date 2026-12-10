@@ -927,6 +927,49 @@ const CASES: &[ModeCase] = &[
         &[],
         OPTIONS_MODE,
     ),
+    // Enter on a choice option moves it to the next choice, after the
+    // last back to the first, and w does it for the window.
+    case(
+        "customize_choice_toggled",
+        &[
+            "customize-mode",
+            "-f",
+            "#{m:status-*,#{option_name}}",
+            "-t",
+            "0:0.0",
+        ],
+        &["M-+", "C-s", "status-position", "Enter", "Enter"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_choice_wraps",
+        &[
+            "set",
+            "-g",
+            "mode-keys",
+            "vi",
+            ";",
+            "customize-mode",
+            "-f",
+            "#{==:#{option_name},mode-keys}",
+            "-t",
+            "0:0.0",
+        ],
+        &["M-+", "C-s", "mode-keys", "Enter", "Enter"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_choice_toggled_for_the_window",
+        &[
+            "customize-mode",
+            "-f",
+            "#{==:#{option_name},mode-keys}",
+            "-t",
+            "0:0.0",
+        ],
+        &["M-+", "C-s", "mode-keys", "Enter", "w"],
+        OPTIONS_MODE,
+    ),
     // Every variable an option's line has, for options set in each
     // tree, an array and options with a unit. The filter keeps some of
     // them.
@@ -1803,6 +1846,9 @@ like_3_8! {
     customize_option_reset_like_3_8 => "customize_option_reset",
     customize_option_set_like_3_8 => "customize_option_set",
     customize_filtered_to_nothing_like_3_8 => "customize_filtered_to_nothing",
+    customize_choice_toggled_like_3_8 => "customize_choice_toggled",
+    customize_choice_wraps_like_3_8 => "customize_choice_wraps",
+    customize_choice_toggled_for_the_window_like_3_8 => "customize_choice_toggled_for_the_window",
     customize_option_variables_like_3_8 => "customize_option_variables",
     customize_key_variables_like_3_8 => "customize_key_variables",
     customize_environment_variables_like_3_8 => "customize_environment_variables",
