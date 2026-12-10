@@ -26,6 +26,7 @@
 //! removed or replaced, as in C. Array items are handed out as copies.
 //! What has to happen after an option changes is in [`changes`].
 
+pub mod access;
 pub mod changes;
 pub mod store;
 
