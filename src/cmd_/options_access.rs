@@ -125,6 +125,11 @@ impl OptionView {
 
 /// The option trees, as a command reaches them.
 pub trait OptionAccess {
+    /// The tree `tree` inherits from: the global session tree for a
+    /// session, the global window tree for a window, the pane's window
+    /// for a pane. None for the global trees, or a pane that has gone.
+    fn parent(&self, tree: OptionTree) -> Option<OptionTree>;
+
     /// The option called `name` set in `tree` itself.
     fn get_only(&self, tree: OptionTree, name: &str) -> Option<OptionView>;
 
@@ -272,20 +277,6 @@ impl TestOptions {
         self
     }
 
-    fn parent(&self, tree: OptionTree) -> Option<OptionTree> {
-        match tree {
-            OptionTree::Server | OptionTree::GlobalSession | OptionTree::GlobalWindow => None,
-            OptionTree::Session(_) => Some(OptionTree::GlobalSession),
-            OptionTree::Window(_) => Some(OptionTree::GlobalWindow),
-            OptionTree::Pane(p) => Some(
-                self.pane_windows
-                    .iter()
-                    .find(|(pane, _)| *pane == p)
-                    .map_or(OptionTree::GlobalWindow, |(_, w)| OptionTree::Window(*w)),
-            ),
-        }
-    }
-
     fn change(&mut self, tree: OptionTree, name: &str, text: String) -> Result<&mut OptionView, String> {
         if let Some(cause) = &self.fail {
             return Err(cause.clone());
@@ -307,6 +298,20 @@ impl TestOptions {
 
 #[cfg(test)]
 impl OptionAccess for TestOptions {
+    fn parent(&self, tree: OptionTree) -> Option<OptionTree> {
+        match tree {
+            OptionTree::Server | OptionTree::GlobalSession | OptionTree::GlobalWindow => None,
+            OptionTree::Session(_) => Some(OptionTree::GlobalSession),
+            OptionTree::Window(_) => Some(OptionTree::GlobalWindow),
+            OptionTree::Pane(p) => Some(
+                self.pane_windows
+                    .iter()
+                    .find(|(pane, _)| *pane == p)
+                    .map_or(OptionTree::GlobalWindow, |(_, w)| OptionTree::Window(*w)),
+            ),
+        }
+    }
+
     fn get_only(&self, tree: OptionTree, name: &str) -> Option<OptionView> {
         self.trees.get(&tree)?.iter().find(|v| v.name == name).cloned()
     }

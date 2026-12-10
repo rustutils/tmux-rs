@@ -66,7 +66,7 @@
 83 src/mode_tree/mod.rs
 6 src/monitor/mod.rs
 9 src/names.rs
-14 src/options_/access.rs
+15 src/options_/access.rs
 4 src/options_/changes.rs
 85 src/options_/mod.rs
 19 src/osdep.rs
@@ -108,7 +108,7 @@
 24 src/window_client.rs
 14 src/window_clock.rs
 88 src/window_copy/mod.rs
-101 src/window_customize/mod.rs
+94 src/window_customize/mod.rs
 16 src/window_ops.rs
 28 src/window_panes/mod.rs
 70 src/window_tree.rs

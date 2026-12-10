@@ -28,7 +28,7 @@ use self::answer::CustomizeHost;
 use self::build::{BindingLine, BuildHost, OptionLine};
 use crate::cmd_::options_access::OptionAccess;
 use crate::options_::access::ServerOptions;
-use self::state::{Change, Customize, Item, KeyAction, Listed, Scope, Target, set_scope};
+use self::state::{Customize, Item, KeyAction, Listed, Scope, Target, set_scope};
 
 static WINDOW_CUSTOMIZE_DEFAULT_FORMAT: &str = concat!(
     "#{?is_option,",
@@ -975,50 +975,6 @@ pub unsafe fn window_customize_set_option(
     }
 }
 
-pub unsafe fn window_customize_unset_option(
-    data: *mut window_customize_modedata,
-    item: &Item,
-) {
-    unsafe {
-        if !window_customize_check_item(data, item, null_mut()) {
-            return;
-        }
-
-        let o = options_get(&mut *window_customize_item_options(item), item.name.as_str());
-        if o.is_null() {
-            return;
-        }
-        let key = window_customize_item_key(item);
-        if key.is_some() && window_customize_is_current(data, item) {
-            mode_tree_up((*data).data, 0);
-        }
-        _ = options_remove_or_default(o, key.as_ref());
-    }
-}
-
-pub unsafe fn window_customize_reset_option(
-    data: *mut window_customize_modedata,
-    item: &Item,
-) {
-    unsafe {
-        if !window_customize_check_item(data, item, null_mut()) {
-            return;
-        }
-        if item.array_key.is_some() {
-            return;
-        }
-
-        let mut oo = window_customize_item_options(item);
-        while !oo.is_null() {
-            let o = options_get_only(oo, item.name.as_str());
-            if !o.is_null() {
-                _ = options_remove_or_default(o, None);
-            }
-            oo = options_get_parent(oo);
-        }
-    }
-}
-
 pub unsafe fn window_customize_set_key(
     c: *mut client,
     data: *mut window_customize_modedata,
@@ -1045,42 +1001,6 @@ pub unsafe fn window_customize_set_key(
             let note = bd.note.clone().unwrap_or_default();
             window_customize_prompt_for(c, data, &prompt, &note, answer::set_note, new_item);
         }
-    }
-}
-
-pub unsafe fn window_customize_unset_key(
-    data: *mut window_customize_modedata,
-    item: &Item,
-) {
-    unsafe {
-        let Some((kt, bd)) = window_customize_get_key(item) else {
-            return;
-        };
-
-        if window_customize_is_current(data, item) {
-            mode_tree_up((*data).data, 0);
-        }
-        key_bindings_remove(&kt, bd.key);
-    }
-}
-
-pub unsafe fn window_customize_reset_key(
-    data: *mut window_customize_modedata,
-    item: &Item,
-) {
-    unsafe {
-        let Some((kt, bd)) = window_customize_get_key(item) else {
-            return;
-        };
-
-        let dd = key_bindings_get_default(&kt, bd.key);
-        if dd.as_ref().is_some_and(|dd| dd.cmds.as_ptr() == bd.cmds.as_ptr()) {
-            return;
-        }
-        if dd.is_none() && window_customize_is_current(data, item) {
-            mode_tree_up((*data).data, 0);
-        }
-        key_bindings_reset(&kt, bd.key);
     }
 }
 
@@ -1128,17 +1048,27 @@ unsafe fn window_customize_prompt_for(
                 if (*data).dead {
                     return CallbackResult::Close;
                 }
-                let mut host = AnswerHost {
-                    c,
-                    target: window_customize_target_of(&window_customize_find_state(data)),
-                    options: ServerOptions,
-                };
+                let mut host = window_customize_host(data, c);
                 if answer(&mut host, &item, text) {
                     window_customize_changed(data);
                 }
                 CallbackResult::Close
             }),
         );
+    }
+}
+
+/// The server as the answers see it, for client `c` (null for none).
+///
+/// # Safety
+/// `data` must be the mode's data.
+unsafe fn window_customize_host(data: *mut window_customize_modedata, c: *mut client) -> AnswerHost {
+    unsafe {
+        AnswerHost {
+            c,
+            target: window_customize_target_of(&window_customize_find_state(data)),
+            options: ServerOptions,
+        }
     }
 }
 
@@ -1206,6 +1136,24 @@ impl CustomizeHost for AnswerHost {
     fn add_hook_event(&mut self, name: &str) {
         hooks_add_event(name);
     }
+
+    fn unset_key(&mut self, table: &[u8], key: key_code) {
+        key_bindings_remove(table, key);
+    }
+
+    fn key_is_default(&self, table: &[u8], key: key_code) -> Option<bool> {
+        let bd = key_bindings_get_by_name(table, key)?;
+        key_bindings_get_default(table, key).map(|dd| dd.cmds.as_ptr() == bd.cmds.as_ptr())
+    }
+
+    fn reset_key(&mut self, table: &[u8], key: key_code) {
+        key_bindings_reset(table, key);
+    }
+
+    fn environ_has(&self, item: &Item) -> bool {
+        // SAFETY: an item's session is found again by its ID.
+        unsafe { window_customize_item_environ(item).is_some_and(|env| env.find(&item.environ_name).is_some()) }
+    }
 }
 
 /// The commands parsed from `command`, or the parser's error.
@@ -1267,26 +1215,6 @@ unsafe fn window_customize_set_environment(
             answer::set_environment,
             Item::environment(scope, session, &item.environ_name, envent.is_hidden()),
         );
-    }
-}
-
-/// u on a variable takes it out of its environment
-/// (`window_customize_unset_environment`).
-///
-/// # Safety
-/// `data` must be the mode's data.
-unsafe fn window_customize_unset_environment(data: *mut window_customize_modedata, item: &Item) {
-    unsafe {
-        if !window_customize_check_item(data, item, null_mut()) {
-            return;
-        }
-        if window_customize_item_environ(item).is_none_or(|env| env.find(&item.environ_name).is_none()) {
-            return;
-        }
-        if window_customize_is_current(data, item) {
-            mode_tree_up((*data).data, 0);
-        }
-        window_customize_change_environ(item, |env| env.unset(&item.environ_name));
     }
 }
 
@@ -1431,26 +1359,10 @@ unsafe fn window_customize_add_current(c: *mut client, data: *mut window_customi
 /// `data` must be the mode's data.
 unsafe fn window_customize_change_item(data: *mut window_customize_modedata, item: &Item) {
     unsafe {
-        match (*data).state.change {
-            Change::Unset => {
-                if item.is_key() {
-                    window_customize_unset_key(data, item);
-                } else if item.is_environment() {
-                    window_customize_unset_environment(data, item);
-                } else {
-                    window_customize_unset_option(data, item);
-                }
-            }
-            Change::Reset => {
-                if item.is_key() {
-                    window_customize_reset_key(data, item);
-                } else if !item.is_environment() {
-                    window_customize_reset_option(data, item);
-                }
-            }
-        }
-        if !item.is_key() && !item.is_environment() {
-            options_push_changes(item.name.as_str());
+        let current = window_customize_is_current(data, item);
+        let mut host = window_customize_host(data, null_mut());
+        if answer::change(&mut host, item, (*data).state.change, current) {
+            mode_tree_up((*data).data, 0);
         }
     }
 }

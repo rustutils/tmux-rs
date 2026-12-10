@@ -110,6 +110,16 @@ unsafe fn option_or_empty(oo: *mut options, name: &str) -> Result<*mut options_e
 // reaches option trees, the registries hold valid entities, and no tree
 // is borrowed while a method runs.
 impl OptionAccess for ServerOptions {
+    fn parent(&self, tree: OptionTree) -> Option<OptionTree> {
+        match tree {
+            OptionTree::Server | OptionTree::GlobalSession | OptionTree::GlobalWindow => None,
+            OptionTree::Session(_) => Some(OptionTree::GlobalSession),
+            OptionTree::Window(_) => Some(OptionTree::GlobalWindow),
+            // SAFETY: see above.
+            OptionTree::Pane(id) => unsafe { pane_from_id(id).and_then(|wp| (*wp).window).map(OptionTree::Window) },
+        }
+    }
+
     fn get_only(&self, tree: OptionTree, name: &str) -> Option<OptionView> {
         // SAFETY: see above.
         unsafe {

@@ -17,7 +17,7 @@ use crate::key_code;
 use crate::options_::options_match;
 use crate::options_::store::ArrayKey;
 
-use super::state::{Item, Listed};
+use super::state::{Change, Item, Listed};
 
 /// What the answers ask of the server.
 pub trait CustomizeHost {
@@ -58,6 +58,20 @@ pub trait CustomizeHost {
 
     /// Registers the hooks sink for the user hook `name`.
     fn add_hook_event(&mut self, name: &str);
+
+    /// Removes the binding of `key` in `table`.
+    fn unset_key(&mut self, table: &[u8], key: key_code);
+
+    /// Whether `key` in `table` has a default binding, and if so whether
+    /// the binding is that default itself (`Some(true)`).
+    fn key_is_default(&self, table: &[u8], key: key_code) -> Option<bool>;
+
+    /// Puts the default binding of `key` in `table` back, or removes the
+    /// binding when there is no default.
+    fn reset_key(&mut self, table: &[u8], key: key_code);
+
+    /// Whether the environment of `item` has its variable.
+    fn environ_has(&self, item: &Item) -> bool;
 }
 
 /// The answer as text, None when it is empty.
@@ -257,6 +271,87 @@ pub fn set_array_key(host: &mut dyn CustomizeHost, item: &Item, text: Option<&[u
     true
 }
 
+/// Unsets or resets `item` (u, d and their tagged forms), and returns
+/// whether the cursor moves up first because the line goes away. `current`
+/// says whether `item` is on the current line. An option's changes are
+/// pushed after.
+pub fn change(host: &mut dyn CustomizeHost, item: &Item, change: Change, current: bool) -> bool {
+    let up = match change {
+        Change::Unset if item.is_key() => unset_key(host, item, current),
+        Change::Unset if item.is_environment() => unset_environment(host, item, current),
+        Change::Unset => unset_option(host, item, current),
+        Change::Reset if item.is_key() => reset_key(host, item, current),
+        Change::Reset if item.is_environment() => false,
+        Change::Reset => {
+            reset_option(host, item);
+            false
+        }
+    };
+    if !item.is_key() && !item.is_environment() {
+        host.push_changes(&item.name);
+    }
+    up
+}
+
+/// Unsets an option in its tree, or an array item. An array item's line
+/// goes away.
+fn unset_option(host: &mut dyn CustomizeHost, item: &Item, current: bool) -> bool {
+    let Some(tree) = item.tree.filter(|_| host.item_live(item)) else {
+        return false;
+    };
+    if host.options().get(tree, &item.name).is_none() {
+        return false;
+    }
+    let key = item.array_key.as_ref();
+    _ = host.options().remove_or_default(tree, &item.name, key);
+    key.is_some() && current
+}
+
+/// Unsets an option in its tree and every tree above it, which puts the
+/// global one back to its default. Not for an array item.
+fn reset_option(host: &mut dyn CustomizeHost, item: &Item) {
+    let Some(tree) = item.tree.filter(|_| host.item_live(item)) else {
+        return;
+    };
+    if item.array_key.is_some() {
+        return;
+    }
+    let mut t = Some(tree);
+    while let Some(tree) = t {
+        _ = host.options().remove_or_default(tree, &item.name, None);
+        t = host.options().parent(tree);
+    }
+}
+
+fn unset_key(host: &mut dyn CustomizeHost, item: &Item, current: bool) -> bool {
+    if !host.key_bound(&item.table, item.key) {
+        return false;
+    }
+    host.unset_key(&item.table, item.key);
+    current
+}
+
+/// Puts a key's default binding back. A key without one goes away.
+fn reset_key(host: &mut dyn CustomizeHost, item: &Item, current: bool) -> bool {
+    if !host.key_bound(&item.table, item.key) {
+        return false;
+    }
+    let default = host.key_is_default(&item.table, item.key);
+    if default == Some(true) {
+        return false;
+    }
+    host.reset_key(&item.table, item.key);
+    default.is_none() && current
+}
+
+fn unset_environment(host: &mut dyn CustomizeHost, item: &Item, current: bool) -> bool {
+    if !host.item_live(item) || !host.environ_has(item) {
+        return false;
+    }
+    host.change_environ(item, &mut |env| env.unset(&item.environ_name));
+    current
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -277,6 +372,9 @@ mod tests {
         errors: Vec<String>,
         pushed: Vec<String>,
         hooks: Vec<String>,
+        /// Default bindings: table, key and whether the binding is it.
+        defaults: Vec<(Vec<u8>, key_code, bool)>,
+        reset: Vec<key_code>,
     }
 
     impl CustomizeHost for Host {
@@ -319,6 +417,21 @@ mod tests {
         }
         fn add_hook_event(&mut self, name: &str) {
             self.hooks.push(name.to_string());
+        }
+        fn unset_key(&mut self, table: &[u8], key: key_code) {
+            self.keys.retain(|k| !(k.0 == table && k.1 == key));
+        }
+        fn key_is_default(&self, table: &[u8], key: key_code) -> Option<bool> {
+            self.defaults.iter().find(|d| d.0 == table && d.1 == key).map(|d| d.2)
+        }
+        fn reset_key(&mut self, table: &[u8], key: key_code) {
+            self.reset.push(key);
+            if self.key_is_default(table, key).is_none() {
+                self.unset_key(table, key);
+            }
+        }
+        fn environ_has(&self, item: &Item) -> bool {
+            self.environ.find(&item.environ_name).is_some()
         }
     }
 
@@ -479,5 +592,85 @@ mod tests {
         assert_eq!(h.environ.value(b"A"), None);
         assert!(h.environ.find(b"A").is_some());
         assert!(!add_environment(&mut h, &item, Some(b"")));
+    }
+
+    #[test]
+    fn unsetting_an_array_item_moves_up_from_its_line() {
+        let mut h = Host {
+            options: TestOptions::default().with(OptionTree::Server, array("command-alias", &[(0, "a"), (1, "b")])),
+            ..Host::default()
+        };
+        assert!(change(&mut h, &option("command-alias", Some(1)), Change::Unset, true));
+        assert!(!change(&mut h, &option("command-alias", Some(0)), Change::Unset, false));
+        assert!(!change(&mut h, &option("command-alias", None), Change::Unset, true));
+        assert_eq!(
+            h.options.changes,
+            ["Server command-alias[1] unset", "Server command-alias[0] unset", "Server command-alias unset"]
+        );
+        assert_eq!(h.pushed, ["command-alias"; 3]);
+    }
+
+    #[test]
+    fn resetting_an_option_unsets_it_in_every_tree_above() {
+        let pane = OptionTree::Pane(crate::PaneId(1));
+        let window = OptionTree::Window(crate::WindowId(1));
+        let mut options = TestOptions::default()
+            .with(pane, plain("remain-on-exit", "on"))
+            .with(window, plain("remain-on-exit", "off"))
+            .with(OptionTree::GlobalWindow, plain("remain-on-exit", "on"));
+        options.pane_windows.push((crate::PaneId(1), crate::WindowId(1)));
+        let mut h = Host { options, ..Host::default() };
+        let item = Item::option(Scope::Pane, Listed::Options, Some(pane), "remain-on-exit", None);
+        assert!(!change(&mut h, &item, Change::Reset, true));
+        assert_eq!(
+            h.options.changes,
+            ["Pane(PaneId(1)) remain-on-exit unset", "Window(WindowId(1)) remain-on-exit unset", "GlobalWindow remain-on-exit unset"]
+        );
+        // Not for an array item, nor for a target that has gone.
+        let mut h = Host::default();
+        assert!(!change(&mut h, &option("command-alias", Some(0)), Change::Reset, true));
+        h.gone = true;
+        assert!(!change(&mut h, &option("escape-time", None), Change::Reset, true));
+        assert!(h.options.changes.is_empty());
+    }
+
+    #[test]
+    fn a_key_goes_unless_it_has_a_default() {
+        let a = key_code::from(b'a');
+        let b = key_code::from(b'b');
+        let c = key_code::from(b'c');
+        let mut h = Host {
+            keys: vec![
+                (b"t".to_vec(), a, Vec::new(), Vec::new()),
+                (b"t".to_vec(), b, Vec::new(), Vec::new()),
+                (b"t".to_vec(), c, Vec::new(), Vec::new()),
+            ],
+            defaults: vec![(b"t".to_vec(), a, true), (b"t".to_vec(), b, false)],
+            ..Host::default()
+        };
+        let key = |k| Item::key(b"t", k, String::new());
+        // The default itself: nothing to do.
+        assert!(!change(&mut h, &key(a), Change::Reset, true));
+        // Another binding with a default: put back, the line stays.
+        assert!(!change(&mut h, &key(b), Change::Reset, true));
+        // No default: the binding goes, and with it the line.
+        assert!(change(&mut h, &key(c), Change::Reset, true));
+        assert_eq!(h.reset, [b, c]);
+        assert!(change(&mut h, &key(a), Change::Unset, true));
+        assert!(!change(&mut h, &key(a), Change::Unset, true));
+        assert_eq!(h.keys.len(), 1);
+        assert!(h.pushed.is_empty());
+    }
+
+    #[test]
+    fn a_variable_is_unset_and_never_reset() {
+        let mut h = Host::default();
+        h.environ.set(b"A", b"1".to_vec(), EnvironFlags::empty());
+        let item = Item::environment(Scope::GlobalEnvironment, None, b"A", false);
+        assert!(!change(&mut h, &item, Change::Reset, true));
+        assert!(h.environ.find(b"A").is_some());
+        assert!(change(&mut h, &item, Change::Unset, true));
+        assert!(h.environ.find(b"A").is_none());
+        assert!(!change(&mut h, &item, Change::Unset, true));
     }
 }
