@@ -1674,6 +1674,86 @@ const CASES: &[ModeCase] = &[
         &["G", "x", "y", "Enter"],
         "=zed:0.",
     ),
+    // x asks with what it kills: the session's name, the window's index
+    // or the pane's index in its window.
+    case(
+        "tree_kill_of_a_pane_asked",
+        &["choose-tree", "-t", "0:0.0"],
+        &["M-+", "G", "x"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_kill_of_a_session_asked",
+        &["choose-tree", "-s", "-t", "0:0.0"],
+        &["j", "x"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_kill_of_the_tagged_asked",
+        &["choose-tree", "-t", "0:0.0"],
+        &["t", "j", "t", "X"],
+        TREE_MODE,
+    ),
+    // X with nothing tagged asks nothing.
+    case(
+        "tree_kill_of_nothing_tagged",
+        &["choose-tree", "-t", "0:0.0"],
+        &["X"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_command_asked_for_the_tagged",
+        &["choose-tree", "-t", "0:0.0"],
+        &["t", "j", "t", ":"],
+        TREE_MODE,
+    ),
+    case(
+        "tree_command_asked_for_the_current",
+        &["choose-tree", "-t", "0:0.0"],
+        &[":"],
+        TREE_MODE,
+    ),
+    // The command typed at : runs with the current line's target, the
+    // mode's own pane after j.
+    ModeCase {
+        ask: "#{pane_mode}#{@chosen}",
+        answer: "tree-mode=0:0.%0",
+        ..case(
+            "tree_command_run",
+            &["choose-tree", "-t", "0:0.0"],
+            &["j", ":", "set -g @chosen '%%'", "Enter"],
+            TREE_MODE,
+        )
+    },
+    // m marks the current line's pane, the mode's own here, and M
+    // clears it.
+    ModeCase {
+        ask: "#{pane_mode}#{pane_marked_set}",
+        answer: "tree-mode1",
+        ..case(
+            "tree_marked",
+            &["choose-tree", "-t", "0:0.0"],
+            &["m"],
+            TREE_MODE,
+        )
+    },
+    ModeCase {
+        ask: "#{pane_mode}#{pane_marked_set}",
+        answer: "tree-mode0",
+        ..case(
+            "tree_mark_cleared",
+            &["choose-tree", "-t", "0:0.0"],
+            &["m", "M"],
+            TREE_MODE,
+        )
+    },
+    // H goes back to the mode's own pane.
+    case(
+        "tree_home",
+        &["choose-tree", "-s", "-t", "0:0.0"],
+        &["G", "H"],
+        TREE_MODE,
+    ),
 ];
 
 /// The cases that differ from 3.8, with the issue that makes them match.
@@ -1922,6 +2002,16 @@ like_3_8! {
     buffers_gone_closed_by_a_key_like_3_8 => "buffers_gone_closed_by_a_key",
     tree_after_the_killed_window_like_3_8 => "tree_after_the_killed_window",
     tree_killed_without_asking_like_3_8 => "tree_killed_without_asking",
+    tree_kill_of_a_pane_asked_like_3_8 => "tree_kill_of_a_pane_asked",
+    tree_kill_of_a_session_asked_like_3_8 => "tree_kill_of_a_session_asked",
+    tree_kill_of_the_tagged_asked_like_3_8 => "tree_kill_of_the_tagged_asked",
+    tree_kill_of_nothing_tagged_like_3_8 => "tree_kill_of_nothing_tagged",
+    tree_command_asked_for_the_tagged_like_3_8 => "tree_command_asked_for_the_tagged",
+    tree_command_asked_for_the_current_like_3_8 => "tree_command_asked_for_the_current",
+    tree_command_run_like_3_8 => "tree_command_run",
+    tree_marked_like_3_8 => "tree_marked",
+    tree_mark_cleared_like_3_8 => "tree_mark_cleared",
+    tree_home_like_3_8 => "tree_home",
     tree_tagged_killed_without_asking_like_3_8 => "tree_tagged_killed_without_asking",
     tree_without_its_own_pane_like_3_8 => "tree_without_its_own_pane",
     client_in_default_style_like_3_8 => "client_in_default_style",
@@ -2192,4 +2282,71 @@ fn cases_match_base_build() {
         }
     }
     assert!(differ.is_empty(), "differ from the base build: {differ:?}");
+}
+
+/// A click on a picture in a session's preview makes its window current
+/// and chooses it.
+#[test]
+fn tree_preview_picture_clicked_like_3_8() {
+    held_like_3_8(
+        "tree_preview_picture_clicked",
+        &HeldCase {
+            steps: &[
+                Resize(80, 24),
+                Run(&["choose-tree", "-s", "-t", "0:0.0", CHOSEN]),
+                Pause(300),
+                // In the second picture, window edit's.
+                Type("\x1b[<0;60;18M"),
+                Type("\x1b[<0;60;18m"),
+                Pause(500),
+            ],
+            ask: "#{pane_mode}#{@chosen}",
+            answer: "=0:1.",
+        },
+    );
+}
+
+/// A click on the left arrow of a preview with more windows than fit
+/// scrolls it as <.
+#[test]
+fn tree_preview_arrow_clicked_like_3_8() {
+    held_like_3_8(
+        "tree_preview_arrow_clicked",
+        &HeldCase {
+            steps: &[
+                Resize(80, 24),
+                Run(MANY_WINDOWS),
+                Pause(300),
+                Type("\x1b[<0;2;18M"),
+                Type("\x1b[<0;2;18m"),
+                Pause(500),
+            ],
+            ask: "#{pane_mode}",
+            answer: TREE_MODE,
+        },
+    );
+}
+
+/// A click on a picture in a window's preview makes its pane current and
+/// chooses it.
+#[test]
+fn tree_window_preview_picture_clicked_like_3_8() {
+    held_like_3_8(
+        "tree_window_preview_picture_clicked",
+        &HeldCase {
+            steps: &[
+                Resize(80, 24),
+                Run(&["choose-tree", "-w", "-t", "0:0.0", CHOSEN]),
+                Pause(300),
+                Keys(&["/", "logs", "Enter"]),
+                Pause(300),
+                // In the second picture, pane second's.
+                Type("\x1b[<0;60;18M"),
+                Type("\x1b[<0;60;18m"),
+                Pause(500),
+            ],
+            ask: "#{pane_mode}#{@chosen}",
+            answer: "=zed:0.%3",
+        },
+    );
 }
