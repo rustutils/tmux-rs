@@ -2137,6 +2137,32 @@ fn prompt_open_when_the_mode_went_away_like_3_8() {
     );
 }
 
+/// A tagged kill whose first item is the mode's own window: the mode
+/// goes away in the middle of the walk, and the other tagged window
+/// (alpha's only one) is killed too. 3.8 reads the freed tree there and
+/// crashes, so this runs this build only.
+#[test]
+fn tagged_kill_of_its_own_window() {
+    if !harness::server_is_tmux_rs() {
+        return;
+    }
+    let case = Case {
+        setup: setup(&[]),
+        steps: &[
+            Resize(80, 24),
+            Run(&["choose-tree", "-y", "-w", "-t", "0:0.0"]),
+            Pause(300),
+            // The own window, then alpha's work, the last line.
+            Keys(&["t", "G", "t", "X"]),
+            Pause(500),
+        ],
+        ask: "#{pane_mode}#{window_name}:#{S:#{session_name} }",
+        ..PLAIN
+    };
+    let got = outcome(&harness::server_bin(), &case);
+    assert_eq!(got.answer, "edit:0 zed");
+}
+
 /// Every case on this build and on `TMUX_CHOOSE_BASE_BIN`, for commits
 /// that only move choose mode code: build the commit before in a
 /// worktree with its own target directory and copy its binary away.

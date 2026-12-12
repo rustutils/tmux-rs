@@ -73,17 +73,9 @@ pub static WINDOW_CUSTOMIZE_MODE: window_mode = window_mode {
     formats: None,
 };
 
-/// The customize mode's tree. A category's line has no item.
-type CustomizeTree = mode_tree_data<window_customize_modedata, Option<Item>>;
-
-/// The mode's data: its state and the tree that shows it.
-pub struct window_customize_modedata {
-    /// The tree, made by `mode_tree_start` and freed with the mode.
-    data: *mut CustomizeTree,
-    /// Set when the mode is freed, for a prompt that answers late.
-    dead: bool,
-    state: Customize,
-}
+/// The customize mode: its state is the mode's data. A category's line
+/// has no item.
+type CustomizeMode = ChooseMode<Customize, Option<Item>>;
 
 /// The array key of an item, None for a whole option.
 fn window_customize_item_key(item: &Item) -> Option<ArrayKey> {
@@ -113,10 +105,10 @@ fn window_customize_target_of(fs: &cmd_find_state) -> Target {
 /// else its pane's.
 ///
 /// # Safety
-/// `data` must be the mode's data.
-unsafe fn window_customize_find_state(data: *mut window_customize_modedata) -> cmd_find_state {
+/// As `cmd_find_valid_state`.
+unsafe fn window_customize_find_state(state: &Customize) -> cmd_find_state {
     unsafe {
-        let target = (*data).state.target;
+        let target = state.target;
         let saved = cmd_find_state {
             s: target.session,
             wl: target.winlink,
@@ -129,7 +121,7 @@ unsafe fn window_customize_find_state(data: *mut window_customize_modedata) -> c
         if cmd_find_valid_state(&raw const saved) {
             cmd_find_copy_state(&raw mut fs, &raw const saved);
         } else {
-            cmd_find_from_pane(&raw mut fs, pane_ptr_from_id((*data).state.pane), cmd_find_flags::empty());
+            cmd_find_from_pane(&raw mut fs, pane_ptr_from_id(state.pane), cmd_find_flags::empty());
         }
         fs
     }
@@ -139,14 +131,14 @@ unsafe fn window_customize_find_state(data: *mut window_customize_modedata) -> c
 /// `fsp` when it is not null.
 ///
 /// # Safety
-/// `data` must be the mode's data, `fsp` null or valid.
+/// `fsp` must be null or valid.
 unsafe fn window_customize_check_item(
-    data: *mut window_customize_modedata,
+    state: &Customize,
     item: &Item,
     fsp: *mut cmd_find_state,
 ) -> bool {
     unsafe {
-        let fs = window_customize_find_state(data);
+        let fs = window_customize_find_state(state);
         if !fsp.is_null() {
             *fsp = fs;
         }
@@ -162,13 +154,8 @@ fn window_customize_get_key(item: &Item) -> Option<(Vec<u8>, KeyBinding)> {
 }
 
 /// Whether `item` is the current line's item.
-///
-/// # Safety
-/// `data` must be the mode's data.
-unsafe fn window_customize_is_current(data: *mut window_customize_modedata, item: &Item) -> bool {
-    unsafe {
-        mode_tree_current_line((*data).data).is_some_and(|(current, _)| current.as_ref() == Some(item))
-    }
+fn window_customize_is_current(mode: &CustomizeMode, item: &Item) -> bool {
+    mode_tree_current_line(mode).is_some_and(|(current, _)| current.as_ref() == Some(item))
 }
 
 /// Whether an option or one of its array items differs from its default
@@ -486,19 +473,20 @@ impl BuildHost for BuildServer {
 }
 
 unsafe fn window_customize_build(
-    data: NonNull<window_customize_modedata>,
+    mode: &CustomizeMode,
+    tree: &mut ModeTree<Option<Item>>,
     _: &SortCriteria,
-    _: *mut u64,
+    _: &mut u64,
     filter: *const u8,
 ) {
     unsafe {
-        let data = data.as_ptr();
-        let fs = window_customize_find_state(data);
+        let state = mode.data();
+        let fs = window_customize_find_state(&state);
         let filter = (!filter.is_null()).then(|| CStr::from_ptr(filter.cast()).to_bytes());
         let mut host = BuildServer { fs, ft: null_mut() };
         build::build(
-            (*(*data).data).tree_mut(),
-            &(*data).state,
+            tree,
+            &state,
             window_customize_target_of(&fs),
             filter,
             &mut host,
@@ -578,10 +566,9 @@ unsafe fn window_customize_draw_key(item: &Item, ctx: *mut screen_write_ctx, sx:
 /// the facts about it collected for `customize_preview`.
 ///
 /// # Safety
-/// `data` must be the mode's data and `ctx` a started context with the
-/// cursor at the preview.
+/// `ctx` must be a started context with the cursor at the preview.
 unsafe fn window_customize_draw_option(
-    data: *mut window_customize_modedata,
+    state: &Customize,
     item: &Item,
     ctx: *mut screen_write_ctx,
     sx: u32,
@@ -589,7 +576,7 @@ unsafe fn window_customize_draw_option(
 ) {
     unsafe {
         let mut fs: cmd_find_state = zeroed();
-        if !window_customize_check_item(data, item, &raw mut fs) {
+        if !window_customize_check_item(state, item, &raw mut fs) {
             return;
         }
         let name = item.name.as_str();
@@ -712,10 +699,9 @@ unsafe fn window_customize_draw_option(
 /// (`window_customize_draw_environment`).
 ///
 /// # Safety
-/// `data` must be the mode's data and `ctx` a started context with the
-/// cursor at the preview.
+/// `ctx` must be a started context with the cursor at the preview.
 unsafe fn window_customize_draw_environment(
-    data: *mut window_customize_modedata,
+    state: &Customize,
     item: &Item,
     ctx: *mut screen_write_ctx,
     sx: u32,
@@ -723,7 +709,7 @@ unsafe fn window_customize_draw_environment(
 ) {
     unsafe {
         let mut fs: cmd_find_state = zeroed();
-        if !window_customize_check_item(data, item, &raw mut fs) {
+        if !window_customize_check_item(state, item, &raw mut fs) {
             return;
         }
         let global = crate::environ::global_environ_copy();
@@ -754,37 +740,37 @@ unsafe fn window_customize_draw_environment(
 }
 
 unsafe fn window_customize_draw(
-    data: NonNull<window_customize_modedata>,
+    mode: &CustomizeMode,
     item: &Option<Item>,
     ctx: *mut screen_write_ctx,
     sx: u32,
     sy: u32,
 ) {
     unsafe {
-        let data = data.as_ptr();
         let Some(item) = item else {
             return;
         };
 
+        let state = mode.data();
         if item.is_key() {
             window_customize_draw_key(item, ctx, sx, sy);
         } else if item.is_environment() {
-            window_customize_draw_environment(data, item, ctx, sx, sy);
+            window_customize_draw_environment(&state, item, ctx, sx, sy);
         } else {
-            window_customize_draw_option(data, item, ctx, sx, sy);
+            window_customize_draw_option(&state, item, ctx, sx, sy);
         }
     }
 }
 
-unsafe fn window_customize_menu(data: NonNull<window_customize_modedata>, c: *mut client, key: key_code) {
+unsafe fn window_customize_menu(mode: &CustomizeMode, c: *mut client, key: key_code) {
     unsafe {
-        let wp: *mut window_pane = pane_ptr_from_id((*data.as_ptr()).state.pane);
+        let wp: *mut window_pane = pane_ptr_from_id(mode.data().pane);
 
         let Some(wme) = (*wp).modes.first().copied().and_then(NonNull::new) else {
             return;
         };
 
-        if (*wme.as_ptr()).data != data.as_ptr().cast() {
+        if !mode.is((*wme.as_ptr()).data) {
             return;
         }
 
@@ -792,7 +778,7 @@ unsafe fn window_customize_menu(data: NonNull<window_customize_modedata>, c: *mu
     }
 }
 
-unsafe fn window_customize_height(_data: NonNull<window_customize_modedata>, _height: u32) -> u32 {
+fn window_customize_height(_mode: &CustomizeMode, _height: u32) -> u32 {
     12
 }
 
@@ -803,7 +789,6 @@ pub unsafe fn window_customize_init(
 ) -> *mut screen {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
-        let mut s: *mut screen = null_mut();
 
         let format = if args.is_null() || !args_has(args, 'F') {
             WINDOW_CUSTOMIZE_DEFAULT_FORMAT.as_bytes().to_vec()
@@ -812,14 +797,8 @@ pub unsafe fn window_customize_init(
         };
         let accept = !args.is_null() && args_has(args, 'y');
         let state = Customize::new(pane_id_from_ptr(wp), window_customize_target_of(&*fs), format, accept);
-        let data = Box::into_raw(Box::new(window_customize_modedata {
-            data: null_mut(),
-            dead: false,
-            state,
-        }));
-        (*wme.as_ptr()).data = data.cast();
 
-        (*data).data = mode_tree_start(
+        let mode = mode_tree_start(
             wp,
             args,
             ModeTreeCallbacks {
@@ -832,59 +811,45 @@ pub unsafe fn window_customize_init(
                 swap: None,
                 help: Some(&crate::mode_tree::help::CUSTOMIZE),
             },
-            NonNull::new(data).unwrap(),
+            state,
             WINDOW_CUSTOMIZE_MENU_ITEMS.as_slice(),
             &[],
-            &raw mut s,
         );
-        mode_tree_zoom((*data).data, args);
+        let s = mode_tree_enter(wme, &mode);
+        mode_tree_zoom(&mode, args);
 
-        mode_tree_build((*data).data);
-        mode_tree_draw(&mut *(*data).data);
+        mode_tree_build(&mode);
+        mode_tree_draw(&mode);
 
         s
     }
 }
 
-/// Frees the mode's data.
-///
-/// # Safety
-/// `data` must come from `window_customize_init` and not be used after.
-pub unsafe fn window_customize_destroy(data: *mut window_customize_modedata) {
-    unsafe { drop(Box::from_raw(data)) }
-}
-
 pub unsafe fn window_customize_free(wme: NonNull<window_mode_entry>) {
     unsafe {
-        let data: *mut window_customize_modedata = (*wme.as_ptr()).data.cast();
-
-        if data.is_null() {
-            return;
+        if let Some(mode) = mode_tree_leave::<Customize, Option<Item>>(wme) {
+            mode_tree_free(&mode);
         }
-
-        (*data).dead = true;
-        mode_tree_free((*data).data);
-        window_customize_destroy(data);
     }
 }
 
 pub unsafe fn window_customize_resize(wme: NonNull<window_mode_entry>, sx: u32, sy: u32) {
     unsafe {
-        let data: *mut window_customize_modedata = (*wme.as_ptr()).data.cast();
-
-        mode_tree_resize((*data).data, sx, sy);
+        if let Some(mode) = mode_tree_of::<Customize, Option<Item>>(wme) {
+            mode_tree_resize(&mode, sx, sy);
+        }
     }
 }
 
 /// Builds the tree again and redraws after a prompt changed something.
 ///
 /// # Safety
-/// `data` must be the mode's data.
-unsafe fn window_customize_changed(data: *mut window_customize_modedata) {
+/// The mode's pane must be live.
+unsafe fn window_customize_changed(mode: &CustomizeMode) {
     unsafe {
-        mode_tree_build((*data).data);
-        mode_tree_draw(&mut *(*data).data);
-        (*pane_ptr_from_id((*data).state.pane)).flags |= window_pane_flags::PANE_REDRAW;
+        mode_tree_build(mode);
+        mode_tree_draw(mode);
+        (*pane_ptr_from_id(mode.pane())).flags |= window_pane_flags::PANE_REDRAW;
     }
 }
 
@@ -892,11 +857,11 @@ unsafe fn window_customize_changed(data: *mut window_customize_modedata) {
 /// nothing here: the key handler builds the tree again after it.
 ///
 /// # Safety
-/// `data` must be the mode's data, `c` null or a live client.
-unsafe fn window_customize_ask(c: *mut client, data: *mut window_customize_modedata, asked: Asked) {
+/// `c` must be null or a live client.
+unsafe fn window_customize_ask(c: *mut client, mode: &Rc<CustomizeMode>, asked: Asked) {
     unsafe {
         if let Asked::Prompt(a) = asked {
-            window_customize_prompt_for(c, data, &a.prompt, &a.input, a.answer, a.item);
+            window_customize_prompt_for(c, mode, &a.prompt, &a.input, a.answer, a.item);
         }
     }
 }
@@ -904,10 +869,10 @@ unsafe fn window_customize_ask(c: *mut client, data: *mut window_customize_moded
 /// Opens a prompt of the mode that answers with `answer` for `item`.
 ///
 /// # Safety
-/// `data` must be the mode's data, `c` null or a live client.
+/// `c` must be null or a live client.
 unsafe fn window_customize_prompt_for(
     c: *mut client,
-    data: *mut window_customize_modedata,
+    mode: &Rc<CustomizeMode>,
     prompt: &str,
     input: &[u8],
     answer: ask::Answer,
@@ -917,21 +882,21 @@ unsafe fn window_customize_prompt_for(
         let prompt = CString::new(prompt).unwrap_or_default();
         let input = CString::new(input).unwrap_or_default();
         mode_tree_set_prompt(
-            (*data).data,
+            mode,
             c,
             prompt.as_ptr().cast(),
             input.as_ptr().cast(),
             PromptType::Command,
             prompt_flags::PROMPT_NOFORMAT,
-            // The prompt is called only while the mode is live.
-            Box::new(move |_, data, c, text| {
-                let data = data.as_ptr();
-                if (*data).dead {
+            Box::new(move |mode, c, text| {
+                if mode.is_dead() {
                     return CallbackResult::Close;
                 }
-                let mut host = window_customize_host(data, c);
+                // The client that answered is null or live, and so is
+                // the mode's pane while the mode is.
+                let mut host = window_customize_host(mode, c);
                 if answer(&mut host, &item, text) {
-                    window_customize_changed(data);
+                    window_customize_changed(mode);
                 }
                 CallbackResult::Close
             }),
@@ -942,10 +907,10 @@ unsafe fn window_customize_prompt_for(
 /// The server as the answers see it, for client `c` (null for none).
 ///
 /// # Safety
-/// `data` must be the mode's data.
-unsafe fn window_customize_host(data: *mut window_customize_modedata, c: *mut client) -> AnswerHost {
+/// As `cmd_find_valid_state`.
+unsafe fn window_customize_host(mode: &CustomizeMode, c: *mut client) -> AnswerHost {
     unsafe {
-        let fs = window_customize_find_state(data);
+        let fs = window_customize_find_state(&mode.data());
         AnswerHost {
             c,
             fs,
@@ -1081,19 +1046,20 @@ fn window_customize_parse_commands(command: &[u8]) -> Result<CmdList, String> {
 /// option's changes are pushed after.
 ///
 /// # Safety
-/// `data` must be the mode's data.
-unsafe fn window_customize_change_item(data: *mut window_customize_modedata, item: &Item) {
+/// As `cmd_find_valid_state`.
+unsafe fn window_customize_change_item(mode: &CustomizeMode, item: &Item) {
     unsafe {
-        let current = window_customize_is_current(data, item);
-        let mut host = window_customize_host(data, null_mut());
-        if answer::change(&mut host, item, (*data).state.change, current) {
-            mode_tree_up((*data).data, 0);
+        let current = window_customize_is_current(mode, item);
+        let mut host = window_customize_host(mode, null_mut());
+        let change = mode.data().change;
+        if answer::change(&mut host, item, change, current) {
+            mode_tree_up(mode, 0);
         }
     }
 }
 
 pub unsafe fn window_customize_change_each(
-    data: NonNull<window_customize_modedata>,
+    mode: &CustomizeMode,
     item: &Option<Item>,
     _c: *mut client,
     _key: key_code,
@@ -1101,7 +1067,7 @@ pub unsafe fn window_customize_change_each(
     unsafe {
         // A category's line cannot be tagged.
         if let Some(item) = item {
-            window_customize_change_item(data.as_ptr(), item);
+            window_customize_change_item(mode, item);
         }
     }
 }
@@ -1109,22 +1075,22 @@ pub unsafe fn window_customize_change_each(
 /// The answer to d or u: y resets or unsets the current line.
 ///
 /// # Safety
-/// `data` must be the mode's live data.
+/// The mode's pane must be live while the mode is.
 unsafe fn window_customize_change_current_answer(
     _c: *mut client,
-    data: *mut window_customize_modedata,
+    mode: &CustomizeMode,
     text: Option<&[u8]>,
 ) -> CallbackResult {
     unsafe {
-        if (*data).dead || !answered_yes(text) {
+        if mode.is_dead() || !answered_yes(text) {
             return CallbackResult::Close;
         }
 
-        let Some((Some(item), _)) = mode_tree_current_line((*data).data) else {
+        let Some((Some(item), _)) = mode_tree_current_line(mode) else {
             return CallbackResult::Close;
         };
-        window_customize_change_item(data, &item);
-        window_customize_changed(data);
+        window_customize_change_item(mode, &item);
+        window_customize_changed(mode);
         CallbackResult::Close
     }
 }
@@ -1132,19 +1098,20 @@ unsafe fn window_customize_change_current_answer(
 /// The answer to D or U: y resets or unsets every tagged line.
 ///
 /// # Safety
-/// `data` must be the mode's live data, `c` null or a live client.
+/// `c` must be null or a live client, the mode's pane live while the
+/// mode is.
 unsafe fn window_customize_change_tagged_answer(
     c: *mut client,
-    data: *mut window_customize_modedata,
+    mode: &CustomizeMode,
     text: Option<&[u8]>,
 ) -> CallbackResult {
     unsafe {
-        if (*data).dead || !answered_yes(text) {
+        if mode.is_dead() || !answered_yes(text) {
             return CallbackResult::Close;
         }
 
-        mode_tree_each_tagged((*data).data, window_customize_change_each, c, KEYC_NONE, 0);
-        window_customize_changed(data);
+        mode_tree_each_tagged(mode, window_customize_change_each, c, KEYC_NONE, 0);
+        window_customize_changed(mode);
         CallbackResult::Close
     }
 }
@@ -1153,24 +1120,25 @@ unsafe fn window_customize_change_tagged_answer(
 /// once. The mode's state holds the change to make.
 ///
 /// # Safety
-/// `data` must be the mode's data, `c` null or a live client.
+/// `c` must be null or a live client.
 unsafe fn window_customize_confirm(
     c: *mut client,
-    data: *mut window_customize_modedata,
+    mode: &Rc<CustomizeMode>,
     prompt: &str,
-    answer: unsafe fn(*mut client, *mut window_customize_modedata, Option<&[u8]>) -> CallbackResult,
+    answer: unsafe fn(*mut client, &CustomizeMode, Option<&[u8]>) -> CallbackResult,
 ) {
     unsafe {
         let prompt = CString::new(prompt).unwrap_or_default();
+        let flags = mode.data().accept_flags();
         mode_tree_set_prompt(
-            (*data).data,
+            mode,
             c,
             prompt.as_ptr().cast(),
             c!(""),
             PromptType::Command,
-            prompt_flags::PROMPT_SINGLE | prompt_flags::PROMPT_NOFORMAT | (*data).state.accept_flags(),
-            // The prompt is called only while the mode is live.
-            Box::new(move |_, data, c, text| answer(c, data.as_ptr(), text)),
+            prompt_flags::PROMPT_SINGLE | prompt_flags::PROMPT_NOFORMAT | flags,
+            // The client that answered is null or live.
+            Box::new(move |mode, c, text| answer(c, mode, text)),
         );
     }
 }
@@ -1185,42 +1153,44 @@ pub unsafe fn window_customize_key(
 ) {
     unsafe {
         let wp: *mut window_pane = pane_ptr_from_id((*wme.as_ptr()).wp);
-        let data: *mut window_customize_modedata = (*wme.as_ptr()).data.cast();
-        let finished: i32 = mode_tree_key((*data).data, c, &raw mut key, m, null_mut(), null_mut());
+        let Some(mode) = mode_tree_of::<Customize, Option<Item>>(wme) else {
+            return;
+        };
+        let finished: i32 = mode_tree_key(&mode, c, &mut key, m, None, None);
         // A category's line has no item. With C and a filter that
         // matches nothing there may be no line at all.
-        let current = mode_tree_current_line((*data).data);
+        let current = mode_tree_current_line(&mode);
         let line = current.as_ref().map(|(item, name)| (item.as_ref(), name.as_str()));
-        let tagged = mode_tree_count_tagged((*data).data);
+        let tagged = mode_tree_count_tagged(&mode);
         let name = line.map(|(_, name)| name.to_string()).unwrap_or_default();
-        let action = (*data).state.key(key, line, tagged);
-        let mut host = window_customize_host(data, c);
+        let action = mode.data_mut().key(key, line, tagged);
+        let mut host = window_customize_host(&mode, c);
         match action {
             KeyAction::None => (),
-            KeyAction::Rebuild => mode_tree_build((*data).data),
+            KeyAction::Rebuild => mode_tree_build(&mode),
             KeyAction::SetArrayKey(item) => {
-                window_customize_ask(c, data, ask::set_array_key(&host, &item));
+                window_customize_ask(c, &mode, ask::set_array_key(&host, &item));
             }
             KeyAction::AddTo(name) => {
                 if let Some(asked) = ask::add_current(host.target, &name) {
-                    window_customize_ask(c, data, Asked::Prompt(asked));
-                    mode_tree_build((*data).data);
+                    window_customize_ask(c, &mode, Asked::Prompt(asked));
+                    mode_tree_build(&mode);
                 }
             }
             KeyAction::SetKey(item) => {
-                window_customize_ask(c, data, ask::set_key(&mut host, &item, &name));
-                mode_tree_build((*data).data);
+                window_customize_ask(c, &mode, ask::set_key(&mut host, &item, &name));
+                mode_tree_build(&mode);
             }
             KeyAction::SetEnvironment { item, global } => {
-                window_customize_ask(c, data, ask::set_environment(&host, &item, global));
-                mode_tree_build((*data).data);
+                window_customize_ask(c, &mode, ask::set_environment(&host, &item, global));
+                mode_tree_build(&mode);
             }
             KeyAction::SetOption { item, global, pane } => {
                 let target = host.target;
                 let asked = ask::set_option(&mut host, target, &item, global, pane);
-                window_customize_ask(c, data, asked);
+                window_customize_ask(c, &mode, asked);
                 options_push_changes(item.name.as_str());
-                mode_tree_build((*data).data);
+                mode_tree_build(&mode);
             }
             KeyAction::Confirm { prompt, tagged } => {
                 let answer = if tagged {
@@ -1228,13 +1198,13 @@ pub unsafe fn window_customize_key(
                 } else {
                     window_customize_change_current_answer
                 };
-                window_customize_confirm(c, data, &prompt, answer);
+                window_customize_confirm(c, &mode, &prompt, answer);
             }
         }
         if finished != 0 {
             window_pane_reset_mode(wp);
         } else {
-            mode_tree_draw(&mut *(*data).data);
+            mode_tree_draw(&mode);
             (*wp).flags |= window_pane_flags::PANE_REDRAW;
         }
     }

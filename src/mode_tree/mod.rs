@@ -30,23 +30,25 @@ use crate::format_draw_::format_layout;
 use crate::format_env::format_engine_expand;
 use crate::screen_write::with_writer;
 use tmux_format::draw::Drawn;
+use std::cell::{Cell, Ref, RefCell, RefMut, UnsafeCell};
+use std::rc::Rc;
 
-/// What a mode gives its tree: callbacks that take the mode's data `D`
-/// and its item values `I`.
+/// What a mode gives its tree: callbacks that get the mode, with its
+/// data `D`, and its item values `I`.
 pub struct ModeTreeCallbacks<D, I> {
-    /// Builds the mode's items with [`mode_tree_add`], sorted by the
-    /// criteria given (a copy of the tree's, so the callback may change
-    /// the tree), with the tag of the item to make current and the filter
-    /// (null for none).
-    pub build: unsafe fn(NonNull<D>, &SortCriteria, *mut u64, *const u8),
+    /// Builds the mode's items into the tree given (the mode's own,
+    /// borrowed for the call), sorted by the criteria given (a copy of
+    /// the tree's), with the tag of the item to make current and the
+    /// filter (null for none).
+    pub build: unsafe fn(&ChooseMode<D, I>, &mut ModeTree<I>, &SortCriteria, &mut u64, *const u8),
     /// Draws the preview of an item in the space given.
-    pub draw: unsafe fn(NonNull<D>, &I, *mut screen_write_ctx, u32, u32),
+    pub draw: unsafe fn(&ChooseMode<D, I>, &I, *mut screen_write_ctx, u32, u32),
     /// Whether an item matches a search. Without it the name is searched.
     pub search: Option<SearchFn<D, I>>,
     /// Runs a key chosen from the mode's menu.
-    pub menu: Option<unsafe fn(NonNull<D>, *mut client, key_code)>,
+    pub menu: Option<MenuFn<D, I>>,
     /// How many lines the preview wants on a screen of the height given.
-    pub height: Option<unsafe fn(NonNull<D>, u32) -> u32>,
+    pub height: Option<HeightFn<D, I>>,
     /// The key that chooses an item on a line (`KEYC_UNKNOWN` for none).
     /// Without it lines get 0 to 9 and M-a to M-z.
     pub key: Option<KeyFn<D, I>>,
@@ -57,82 +59,164 @@ pub struct ModeTreeCallbacks<D, I> {
     pub help: Option<&'static ModeHelp>,
 }
 
+/// Runs a key chosen from the mode's menu, for the client that chose.
+pub type MenuFn<D, I> = unsafe fn(&ChooseMode<D, I>, *mut client, key_code);
+/// How many lines the preview wants on a screen of the height given.
+pub type HeightFn<D, I> = fn(&ChooseMode<D, I>, u32) -> u32;
 /// Whether an item matches a search, ignoring the case of ASCII letters
 /// when the last argument is set (the search is in lower case).
-pub type SearchFn<D, I> = unsafe fn(NonNull<D>, &I, &CStr, bool) -> bool;
+pub type SearchFn<D, I> = unsafe fn(&ChooseMode<D, I>, &I, &CStr, bool) -> bool;
 /// The key that chooses an item on a line.
-pub type KeyFn<D, I> = unsafe fn(NonNull<D>, &I, u32) -> key_code;
+pub type KeyFn<D, I> = unsafe fn(&ChooseMode<D, I>, &I, u32) -> key_code;
 /// Swaps the items of two lines.
-pub type SwapFn<D, I> = unsafe fn(NonNull<D>, &I, &I, &SortCriteria) -> bool;
+pub type SwapFn<D, I> = unsafe fn(&ChooseMode<D, I>, &I, &I, &SortCriteria) -> bool;
 
 /// A function [`mode_tree_each_tagged`] calls for each item.
-pub type mode_tree_each_cb<D, I> = unsafe fn(NonNull<D>, &I, *mut client, key_code);
+pub type mode_tree_each_cb<D, I> = unsafe fn(&ChooseMode<D, I>, &I, *mut client, key_code);
 
-/// A choose mode's tree with what is not safe yet: the mode's callbacks
-/// and data (`D`), the screen, the prompt and the references held on it. The
-/// items, lines and keys are the safe [`ModeTree`] in `tree`.
-/// The callback of a prompt in a mode: gets the tree, the mode's data,
-/// the client that answered (null when none or gone) and the answer
-/// (`None` when the prompt was cancelled), and says whether the prompt
-/// stays. It is called only while the tree is live, and what it keeps
-/// is dropped with the prompt (3.8's free callback).
-pub type ModePromptCallback<D, I> =
-    dyn FnMut(*mut mode_tree_data<D, I>, NonNull<D>, *mut client, Option<&[u8]>) -> CallbackResult;
+/// The callback of a prompt in a mode: gets the mode, the client that
+/// answered (null when none or gone) and the answer (`None` when the
+/// prompt was cancelled), and says whether the prompt stays. What it
+/// keeps is dropped with the prompt (3.8's free callback).
+pub type ModePromptCallback<D, I> = dyn FnMut(&Rc<ChooseMode<D, I>>, *mut client, Option<&[u8]>) -> CallbackResult;
 
-pub struct mode_tree_data<D, I> {
-    dead: i32,
-    references: u32,
-    zoomed: i32,
+/// A prompt open in a mode.
+type ModePrompt<D, I> = OwnedPrompt<ModePromptCallback<D, I>>;
+
+/// A choose mode (customize, tree, client or buffer mode): its tree, its
+/// screen, its prompt and the mode's own data `D`, shared by handles.
+/// The mode's entry holds one until the mode is freed, and so do an open
+/// menu of the mode and the items it queued. A handle that outlives the
+/// mode finds it dead and does nothing (3.8 counts references by hand).
+///
+/// The tree and the data are borrowed for each use, never across a call
+/// that may come back to the mode: a wrong borrow panics.
+pub struct ChooseMode<D, I> {
+    /// Set when the mode is freed ([`mode_tree_free`]).
+    dead: Cell<bool>,
+    /// Whether the pane was zoomed before -Z (-1 without -Z).
+    zoomed: Cell<i32>,
 
     wp: Option<PaneId>,
-    modedata: NonNull<D>,
     menu: &'static [menu_item],
     cbs: ModeTreeCallbacks<D, I>,
 
     /// The items with the mode's values, the lines and the place in them.
-    tree: ModeTree<I>,
+    tree: RefCell<ModeTree<I>>,
 
-    screen: screen,
+    /// The screen the mode draws on. The pane reaches it through the
+    /// pointer of the mode's entry, and so it is never borrowed.
+    screen: UnsafeCell<screen>,
 
     /// A prompt open inside the mode, drawn on its last line, or its
     /// first with the status line at the top.
-    prompt: Option<Box<OwnedPrompt<ModePromptCallback<D, I>>>>,
+    prompt: RefCell<Option<Box<ModePrompt<D, I>>>>,
     /// The column of the prompt's cursor, set when it is drawn.
-    prompt_cx: u32,
+    prompt_cx: Cell<u32>,
     /// Whether the prompt is on the first line.
-    prompt_top: bool,
+    prompt_top: Cell<bool>,
     /// What the preview shows, named in its title (3.8).
-    view_name: Option<&'static str>,
+    view_name: Cell<Option<&'static str>>,
+
+    /// The mode's own data.
+    data: RefCell<D>,
 }
 
-impl<D, I> mode_tree_data<D, I> {
-    /// The tree, for a mode's build callback, which adds its items to it.
-    pub fn tree_mut(&mut self) -> &mut ModeTree<I> {
-        &mut self.tree
+impl<D, I> ChooseMode<D, I> {
+    /// The mode's data, borrowed.
+    pub fn data(&self) -> Ref<'_, D> {
+        self.data.borrow()
+    }
+
+    /// The mode's data, borrowed to change it.
+    pub fn data_mut(&self) -> RefMut<'_, D> {
+        self.data.borrow_mut()
+    }
+
+    /// Whether the mode was freed.
+    pub fn is_dead(&self) -> bool {
+        self.dead.get()
+    }
+
+    /// The pane the mode is in.
+    pub fn pane(&self) -> Option<PaneId> {
+        self.wp
+    }
+
+    /// The mode's screen.
+    pub fn screen(&self) -> *mut screen {
+        self.screen.get()
+    }
+
+    /// Whether `data` (a mode entry's) is this mode.
+    pub fn is(&self, data: *const c_void) -> bool {
+        std::ptr::eq(data.cast::<Self>(), self)
     }
 }
 
-/// The owner of a tree mode's open menu: the tree, the client that
-/// opened it (by ID: a menu belongs to its window and can outlive the
-/// client) and the line it was opened on. It holds a reference on the
-/// tree, given back by [`mode_tree_menu_done`].
+/// Puts `mode` in its entry, which holds a handle on it until
+/// [`mode_tree_leave`], and returns the screen for the entry.
+///
+/// # Safety
+/// `wme` must be a valid mode entry without data.
+pub unsafe fn mode_tree_enter<D, I>(wme: NonNull<window_mode_entry>, mode: &Rc<ChooseMode<D, I>>) -> *mut screen {
+    unsafe {
+        (*wme.as_ptr()).data = Rc::into_raw(Rc::clone(mode)).cast_mut().cast();
+    }
+    mode.screen()
+}
+
+/// A handle on the mode of an entry, None when it has none.
+///
+/// # Safety
+/// `wme` must be a valid mode entry whose data is null or was put there
+/// by [`mode_tree_enter`] with the same types.
+pub unsafe fn mode_tree_of<D, I>(wme: NonNull<window_mode_entry>) -> Option<Rc<ChooseMode<D, I>>> {
+    unsafe {
+        let data = (*wme.as_ptr()).data.cast::<ChooseMode<D, I>>().cast_const();
+        if data.is_null() {
+            return None;
+        }
+        Rc::increment_strong_count(data);
+        Some(Rc::from_raw(data))
+    }
+}
+
+/// Takes the entry's handle on its mode back, None when it has none.
+///
+/// # Safety
+/// As [`mode_tree_of`].
+pub unsafe fn mode_tree_leave<D, I>(wme: NonNull<window_mode_entry>) -> Option<Rc<ChooseMode<D, I>>> {
+    unsafe {
+        let data = std::mem::replace(&mut (*wme.as_ptr()).data, null_mut());
+        (!data.is_null()).then(|| Rc::from_raw(data.cast::<ChooseMode<D, I>>().cast_const()))
+    }
+}
+
+/// A choose mode as its open menu sees it, whatever its types.
+trait MenuMode {
+    /// Acts on what came of the menu, see [`mode_tree_menu_done`].
+    ///
+    /// # Safety
+    /// The menu's client and the mode's pane must be found by their IDs.
+    unsafe fn menu_done(self: Rc<Self>, c: Option<ClientId>, line: u32, outcome: MenuOutcome);
+}
+
+/// The owner of a tree mode's open menu: a handle on the mode, the
+/// client that opened it (by ID: a menu belongs to its window and can
+/// outlive the client) and the line it was opened on.
 pub struct TreeMenu {
-    /// The tree, a `mode_tree_data` of the mode's types.
-    data: *mut c_void,
-    /// [`mode_tree_menu_done_for`] for those types.
-    done: unsafe fn(*mut c_void, Option<ClientId>, u32, MenuOutcome),
+    mode: Option<Rc<dyn MenuMode>>,
     c: Option<ClientId>,
     line: u32,
 }
 
 #[cfg(test)]
 impl TreeMenu {
-    /// An owner with no tree, for tests that never tell it.
+    /// An owner with no mode, for tests that never tell it.
     pub fn detached() -> Self {
-        fn nothing(_: *mut c_void, _: Option<ClientId>, _: u32, _: MenuOutcome) {}
         TreeMenu {
-            data: null_mut(),
-            done: nothing,
+            mode: None,
             c: None,
             line: 0,
         }
@@ -152,79 +236,73 @@ static MODE_TREE_MENU_ITEMS: [menu_item; 4] = [
 /// The current line moves with the item and the tree is built again.
 ///
 /// # Safety
-/// `mtd` must be a live mode tree with its lines built.
-unsafe fn mode_tree_swap<D, I: Clone>(mtd: *mut mode_tree_data<D, I>, direction: i32) {
+/// The mode's callbacks must be able to run.
+unsafe fn mode_tree_swap<D, I: Clone>(mode: &ChooseMode<D, I>, direction: i32) {
     unsafe {
-        let Some(swapcb) = (*mtd).cbs.swap else {
+        let Some(swapcb) = mode.cbs.swap else {
             return;
         };
-        let tree = &(*mtd).tree;
-        let Some(swap_with) = tree.swap_target(direction) else {
-            return;
+        let (cur, other, crit, swap_with) = {
+            let tree = mode.tree.borrow();
+            let Some(swap_with) = tree.swap_target(direction) else {
+                return;
+            };
+            let cur = tree.item(tree.lines[tree.current as usize].item).data.clone();
+            let other = tree.item(tree.lines[swap_with].item).data.clone();
+            (cur, other, tree.sort_crit.clone(), swap_with)
         };
-
-        let crit = tree.sort_crit.clone();
-        let cur = tree.item(tree.lines[tree.current as usize].item).data.clone();
-        let other = tree.item(tree.lines[swap_with].item).data.clone();
-        if swapcb((*mtd).modedata, &cur, &other, &crit) {
-            (*mtd).tree.current = swap_with as u32;
-            mode_tree_build(mtd);
+        if swapcb(mode, &cur, &other, &crit) {
+            mode.tree.borrow_mut().current = swap_with as u32;
+            mode_tree_build(mode);
         }
     }
 }
 
 /// Moves up a line, to the last from the first when `wrap` is not 0.
-///
-/// # Safety
-/// `mtd` must be a valid mode tree.
-pub unsafe fn mode_tree_up<D, I: Clone>(mtd: *mut mode_tree_data<D, I>, wrap: i32) {
-    unsafe { (*mtd).tree.up(wrap != 0) }
+pub fn mode_tree_up<D, I>(mode: &ChooseMode<D, I>, wrap: i32) {
+    mode.tree.borrow_mut().up(wrap != 0);
 }
 
 /// Moves down a line, to the first from the last when `wrap` is not 0.
 /// Says whether it moved.
-///
-/// # Safety
-/// `mtd` must be a valid mode tree.
-pub unsafe fn mode_tree_down<D, I: Clone>(mtd: *mut mode_tree_data<D, I>, wrap: i32) -> bool {
-    unsafe { (*mtd).tree.down(wrap != 0) }
+pub fn mode_tree_down<D, I>(mode: &ChooseMode<D, I>, wrap: i32) -> bool {
+    mode.tree.borrow_mut().down(wrap != 0)
 }
 
 /// The value of the current line's item.
 ///
-/// # Safety
-/// `mtd` must be a valid mode tree with a line.
-pub unsafe fn mode_tree_get_current<D, I: Clone>(mtd: *mut mode_tree_data<D, I>) -> I {
-    unsafe {
-        let tree = &(*mtd).tree;
-        tree.item(tree.current_item().unwrap()).data.clone()
-    }
+/// # Panics
+/// If the tree has no lines.
+pub fn mode_tree_get_current<D, I: Clone>(mode: &ChooseMode<D, I>) -> I {
+    let tree = mode.tree.borrow();
+    tree.item(tree.current_item().expect("a current line")).data.clone()
+}
+
+/// Whether `item` is the current line's item (never in a tree without
+/// lines, as a dead mode's).
+pub fn mode_tree_is_current<D, I: PartialEq>(mode: &ChooseMode<D, I>, item: &I) -> bool {
+    let tree = mode.tree.borrow();
+    tree.current_item().is_some_and(|id| tree.item(id).data == *item)
 }
 
 /// The current line's item and name, None when the tree has no lines
 /// (customize mode with C and a filter that matches nothing, where 3.8
 /// reads past its list of lines).
-///
-/// # Safety
-/// `mtd` must be a valid mode tree.
-pub unsafe fn mode_tree_current_line<D, I: Clone>(mtd: *mut mode_tree_data<D, I>) -> Option<(I, String)> {
-    unsafe {
-        let tree = &(*mtd).tree;
-        let item = tree.item(tree.current_item()?);
-        Some((item.data.clone(), item.name.clone()))
-    }
+pub fn mode_tree_current_line<D, I: Clone>(mode: &ChooseMode<D, I>) -> Option<(I, String)> {
+    let tree = mode.tree.borrow();
+    let item = tree.item(tree.current_item()?);
+    Some((item.data.clone(), item.name.clone()))
 }
 
 /// Expands the current line's item and builds the tree again if that
 /// changed it.
 ///
 /// # Safety
-/// `mtd` must be a valid mode tree.
-pub unsafe fn mode_tree_expand_current<D, I: Clone>(mtd: *mut mode_tree_data<D, I>) {
-    unsafe {
-        if (*mtd).tree.expand_current() {
-            mode_tree_build(mtd);
-        }
+/// The mode's callbacks must be able to run.
+pub unsafe fn mode_tree_expand_current<D, I: Clone>(mode: &ChooseMode<D, I>) {
+    let changed = mode.tree.borrow_mut().expand_current();
+    if changed {
+        unsafe { mode_tree_build(mode) };
     }
 }
 
@@ -232,66 +310,93 @@ pub unsafe fn mode_tree_expand_current<D, I: Clone>(mtd: *mut mode_tree_data<D, 
 /// that changed it.
 ///
 /// # Safety
-/// `mtd` must be a valid mode tree.
-pub unsafe fn mode_tree_expand<D, I: Clone>(mtd: *mut mode_tree_data<D, I>, tag: u64) {
-    unsafe {
-        if (*mtd).tree.expand_tag(tag) {
-            mode_tree_build(mtd);
-        }
+/// The mode's callbacks must be able to run.
+pub unsafe fn mode_tree_expand<D, I: Clone>(mode: &ChooseMode<D, I>, tag: u64) {
+    let changed = mode.tree.borrow_mut().expand_tag(tag);
+    if changed {
+        unsafe { mode_tree_build(mode) };
     }
 }
 
 /// Makes the line of the item with `tag` current, or the first. Says
 /// whether it was found.
-///
-/// # Safety
-/// `mtd` must be a valid mode tree.
-pub unsafe fn mode_tree_set_current<D, I: Clone>(mtd: *mut mode_tree_data<D, I>, tag: u64) -> bool {
-    unsafe { (*mtd).tree.set_current(tag) }
+pub fn mode_tree_set_current<D, I>(mode: &ChooseMode<D, I>, tag: u64) -> bool {
+    mode.tree.borrow_mut().set_current(tag)
 }
 
 /// How many lines are tagged.
-///
-/// # Safety
-/// `mtd` must be a valid mode tree.
-pub unsafe fn mode_tree_count_tagged<D, I: Clone>(mtd: *mut mode_tree_data<D, I>) -> u32 {
-    unsafe { (*mtd).tree.count_tagged() }
+pub fn mode_tree_count_tagged<D, I>(mode: &ChooseMode<D, I>) -> u32 {
+    mode.tree.borrow().count_tagged()
 }
 
 /// Calls `cb` for every tagged line's item, or the current one when none
-/// is tagged and `current` is not 0.
+/// is tagged and `current` is not 0. The items are copied first: a
+/// callback may change the tree or end the mode (a tagged kill of the
+/// mode's own pane), and the rest are still called for.
 ///
 /// # Safety
-/// `mtd` must be a valid mode tree and `c` null or a valid client. `cb`
-/// must not build the tree.
-pub unsafe fn mode_tree_each_tagged<D, I: Clone>(mtd: *mut mode_tree_data<D, I>,
+/// `c` must be null or a valid client, and `cb` able to run.
+pub unsafe fn mode_tree_each_tagged<D, I: Clone>(
+    mode: &ChooseMode<D, I>,
     cb: mode_tree_each_cb<D, I>,
     c: *mut client,
     key: key_code,
     current: i32,
 ) {
+    let items: Vec<I> = {
+        let tree = mode.tree.borrow();
+        tree.tagged_or_current(current != 0)
+            .into_iter()
+            .map(|id| tree.item(id).data.clone())
+            .collect()
+    };
+    for item in &items {
+        unsafe { cb(mode, item, c, key) };
+    }
+}
+
+/// A copy of a mode's `-flag` when given, else of `default` (-F and -K).
+///
+/// # Safety
+/// `args` must be null or valid arguments.
+pub unsafe fn mode_tree_arg(args: *mut args, flag: char, default: &str) -> CString {
     unsafe {
-        for id in (*mtd).tree.tagged_or_current(current != 0) {
-            let item = (*mtd).tree.item(id).data.clone();
-            cb((*mtd).modedata, &item, c, key);
+        if args.is_null() || !args_has(args, flag) {
+            CString::new(default).unwrap_or_default()
+        } else {
+            CStr::from_ptr(args_get_(args, flag).cast()).to_owned()
+        }
+    }
+}
+
+/// A copy of a mode's template, its first argument, else of `default`.
+///
+/// # Safety
+/// `args` must be null or valid arguments.
+pub unsafe fn mode_tree_template(args: *mut args, default: &str) -> CString {
+    unsafe {
+        if args.is_null() || args_count(args) == 0 {
+            CString::new(default).unwrap_or_default()
+        } else {
+            CStr::from_ptr(args_string(args, 0).cast()).to_owned()
         }
     }
 }
 
 /// Starts a mode tree on pane `wp` with the mode's callbacks and data,
-/// reading -N, -O, -r and -f from `args`, and points `s` at its screen.
+/// reading -N, -O, -r and -f from `args`. The mode's entry takes its
+/// handle with [`mode_tree_enter`].
 ///
 /// # Safety
-/// `wp` must be a valid pane, `args` valid arguments and `s` writable.
+/// `wp` must be a valid pane and `args` valid arguments.
 pub unsafe fn mode_tree_start<D, I: Clone>(
     wp: *mut window_pane,
     args: *mut args,
     cbs: ModeTreeCallbacks<D, I>,
-    modedata: NonNull<D>,
+    data: D,
     menu: &'static [menu_item],
     order_seq: &'static [SortOrder],
-    s: *mut *mut screen,
-) -> *mut mode_tree_data<D, I> {
+) -> Rc<ChooseMode<D, I>> {
     unsafe {
         // An unknown -O was refused by the command, as 3.8's
         // sort_order_from_string gives SORT_END for it.
@@ -305,65 +410,50 @@ pub unsafe fn mode_tree_start<D, I: Clone>(
         } else {
             None
         };
-        let mut mtd = Box::new(mode_tree_data {
-            references: 1,
+        let mut screen = screen::new(
+            screen_size_x(&raw mut (*wp).term.base),
+            screen_size_y(&raw mut (*wp).term.base),
+            0,
+        );
+        screen.mode &= !mode_flag::MODE_CURSOR;
+        Rc::new(ChooseMode {
+            dead: Cell::new(false),
+            zoomed: Cell::new(0),
             wp: pane_id_from_ptr(wp),
-            modedata,
             menu,
             cbs,
-            dead: 0,
-            zoomed: 0,
-            tree: ModeTree::new(
+            tree: RefCell::new(ModeTree::new(
                 Preview::from_flag_count((*args).tree.get(&b'N').map_or(0, |e| e.count)),
                 filter,
                 sort_crit,
-            ),
-            screen: screen::new(
-                screen_size_x(&raw mut (*wp).term.base),
-                screen_size_y(&raw mut (*wp).term.base),
-                0,
-            ),
-            prompt: None,
-            prompt_cx: 0,
-            prompt_top: false,
-            view_name: None,
-        });
-        mtd.screen.mode &= !mode_flag::MODE_CURSOR;
-        *s = &raw mut mtd.screen;
-
-        Box::leak(mtd)
+            )),
+            screen: UnsafeCell::new(screen),
+            prompt: RefCell::new(None),
+            prompt_cx: Cell::new(0),
+            prompt_top: Cell::new(false),
+            view_name: Cell::new(None),
+            data: RefCell::new(data),
+        })
     }
 }
 
 /// Zooms the pane for -Z, remembering whether it was zoomed before.
 ///
 /// # Safety
-/// `mtd` must be a valid mode tree on a live pane, `args` valid.
-pub unsafe fn mode_tree_zoom<D, I: Clone>(mtd: *mut mode_tree_data<D, I>, args: *mut args) {
+/// The mode's pane must be live, `args` valid.
+pub unsafe fn mode_tree_zoom<D, I>(mode: &ChooseMode<D, I>, args: *mut args) {
     unsafe {
-        let wp: *mut window_pane = pane_ptr_from_id((*mtd).wp);
+        let wp: *mut window_pane = pane_ptr_from_id(mode.wp);
 
         if args_has(args, 'Z') {
-            (*mtd).zoomed = i32::from((*window_pane_window(wp)).state.zoomed);
-            if (*mtd).zoomed == 0 && window_zoom(wp) == 0 {
+            let zoomed = i32::from((*window_pane_window(wp)).state.zoomed);
+            mode.zoomed.set(zoomed);
+            if zoomed == 0 && window_zoom(wp) == 0 {
                 server_redraw_window(window_pane_window(wp));
             }
         } else {
-            (*mtd).zoomed = -1;
+            mode.zoomed.set(-1);
         }
-    }
-}
-
-/// Sets how many lines the tree has, the rest of the screen is the
-/// preview.
-///
-/// # Safety
-/// `mtd` must be a valid mode tree.
-pub unsafe fn mode_tree_set_height<D, I: Clone>(mtd: *mut mode_tree_data<D, I>) {
-    unsafe {
-        let sy = screen_size_y(&raw mut (*mtd).screen);
-        let asked = (*mtd).cbs.height.map(|height| height((*mtd).modedata, sy));
-        (*mtd).tree.set_height(sy, asked);
     }
 }
 
@@ -371,124 +461,110 @@ pub unsafe fn mode_tree_set_height<D, I: Clone>(mtd: *mut mode_tree_data<D, I>) 
 /// current item, expanded and tagged state, and lays it out.
 ///
 /// # Safety
-/// `mtd` must be a valid mode tree whose mode's callbacks may run.
-pub unsafe fn mode_tree_build<D, I: Clone>(mtd: *mut mode_tree_data<D, I>) {
+/// The mode's callbacks must be able to run.
+pub unsafe fn mode_tree_build<D, I: Clone>(mode: &ChooseMode<D, I>) {
     unsafe {
-        let s = &raw mut (*mtd).screen;
+        let s = mode.screen();
+        let mut tree = mode.tree.borrow_mut();
 
-        let mut tag = (*mtd).tree.current_tag().unwrap_or(u64::MAX);
-        (*mtd).tree.begin_build();
+        let mut tag = tree.current_tag().unwrap_or(u64::MAX);
+        tree.begin_build();
 
         // 3.8's sort callback: a mode with orders starts at its first.
-        let crit = &mut (*mtd).tree.sort_crit;
+        let crit = &mut tree.sort_crit;
         if crit.order.is_none() {
             crit.order = crit.order_seq.first().copied();
         }
         let crit = crit.clone();
-        let filter = (*mtd).tree.filter.clone();
-        ((*mtd).cbs.build)(
-            (*mtd).modedata,
+        let filter = tree.filter.clone();
+        (mode.cbs.build)(
+            mode,
+            &mut tree,
             &crit,
-            &raw mut tag,
+            &mut tag,
             filter.as_ref().map_or(null(), |f| f.as_ptr().cast()),
         );
-        (*mtd).tree.no_matches = (*mtd).tree.is_empty();
-        if (*mtd).tree.no_matches {
-            ((*mtd).cbs.build)((*mtd).modedata, &crit, &raw mut tag, null_mut());
+        tree.no_matches = tree.is_empty();
+        if tree.no_matches {
+            (mode.cbs.build)(mode, &mut tree, &crit, &mut tag, null());
         }
-        (*mtd).tree.end_build();
+        tree.end_build();
 
-        let modedata = (*mtd).modedata;
-        match (*mtd).cbs.key {
+        match mode.cbs.key {
             Some(keycb) => {
-                // SAFETY: the mode's key callback takes its data, which
-                // lives as long as the tree.
-                let mut keys = |item: &I, line: u32| -> key_code { keycb(modedata, item, line) };
-                (*mtd).tree.build_lines(Some(&mut keys));
+                // SAFETY: the mode's key callback reads its data, which
+                // is not borrowed while the tree is built.
+                let mut keys = |item: &I, line: u32| -> key_code { keycb(mode, item, line) };
+                tree.build_lines(Some(&mut keys));
             }
-            None => (*mtd).tree.build_lines(None),
+            None => tree.build_lines(None),
         }
 
         if tag == u64::MAX
-            && let Some(current) = (*mtd).tree.current_tag()
+            && let Some(current) = tree.current_tag()
         {
             tag = current;
         }
 
-        (*mtd).tree.width = screen_size_x(s);
-        if (*mtd).tree.preview != Preview::Off {
-            mode_tree_set_height(mtd);
+        tree.width = screen_size_x(s);
+        if tree.preview != Preview::Off {
+            let sy = screen_size_y(s);
+            let asked = mode.cbs.height.map(|height| height(mode, sy));
+            tree.set_height(sy, asked);
         } else {
-            (*mtd).tree.height = screen_size_y(s);
+            tree.height = screen_size_y(s);
         }
-        (*mtd).tree.set_current(tag);
-        (*mtd).tree.check_selected();
-    }
-}
-
-/// Gives back a reference, and frees the mode tree with the last.
-///
-/// # Safety
-/// `mtd` must be a mode tree on which the caller holds a reference.
-pub unsafe fn mode_tree_remove_ref<D, I: Clone>(mtd: *mut mode_tree_data<D, I>) {
-    unsafe {
-        (*mtd).references -= 1;
-        if (*mtd).references == 0 {
-            drop(Box::from_raw(mtd));
-        }
+        tree.set_current(tag);
+        tree.check_selected();
     }
 }
 
 /// Closes the mode tree: unzooms, closes the prompt, drops the items and
-/// marks it dead, then gives back the mode's reference.
+/// marks it dead. Handles that outlive it find it dead. The caller gives
+/// back the entry's handle ([`mode_tree_leave`]).
 ///
 /// # Safety
-/// `mtd` must be a valid mode tree, not used by the mode afterwards.
-pub unsafe fn mode_tree_free<D, I: Clone>(mtd: *mut mode_tree_data<D, I>) {
+/// The mode's pane must be live.
+pub unsafe fn mode_tree_free<D, I>(mode: &ChooseMode<D, I>) {
     unsafe {
-        let wp = pane_ptr_from_id((*mtd).wp);
+        let wp = pane_ptr_from_id(mode.wp);
 
-        if (*mtd).zoomed == 0 {
+        if mode.zoomed.get() == 0 {
             server_unzoom_window(window_pane_window(wp));
         }
-
-        mode_tree_clear_prompt(mtd);
-        (*mtd).tree.clear();
-        // The screen is dropped with the last reference, in
-        // mode_tree_remove_ref.
-
-        (*mtd).tree.search = None;
-        (*mtd).tree.filter = None;
-
-        (*mtd).dead = 1;
-        mode_tree_remove_ref(mtd);
     }
+
+    mode_tree_clear_prompt(mode);
+    let mut tree = mode.tree.borrow_mut();
+    tree.clear();
+    // The screen is dropped with the last handle.
+    tree.search = None;
+    tree.filter = None;
+    mode.dead.set(true);
 }
 
 /// Resizes the screen, builds and draws the tree again.
 ///
 /// # Safety
-/// `mtd` must be a valid mode tree on a live pane.
-pub unsafe fn mode_tree_resize<D, I: Clone>(mtd: *mut mode_tree_data<D, I>, sx: u32, sy: u32) {
+/// The mode's pane must be live.
+pub unsafe fn mode_tree_resize<D, I: Clone>(mode: &ChooseMode<D, I>, sx: u32, sy: u32) {
     unsafe {
-        let s: *mut screen = &raw mut (*mtd).screen;
+        screen_resize(mode.screen(), sx, sy, 0);
 
-        screen_resize(s, sx, sy, 0);
+        mode_tree_build(mode);
+        mode_tree_draw(mode);
 
-        mode_tree_build(mtd);
-        mode_tree_draw(&mut *mtd);
-
-        (*pane_ptr_from_id((*mtd).wp)).flags |= window_pane_flags::PANE_REDRAW;
+        (*pane_ptr_from_id(mode.wp)).flags |= window_pane_flags::PANE_REDRAW;
     }
 }
 
-/// Adds an item to the tree being built (see [`ModeTree::add`]). `text`
+/// Adds an item to a tree being built (see [`ModeTree::add`]). `text`
 /// is null or a NUL terminated format.
 ///
 /// # Safety
-/// `mtd` must be a valid mode tree being built and `text` null or NUL
-/// terminated.
-pub unsafe fn mode_tree_add<D, I: Clone>(mtd: *mut mode_tree_data<D, I>,
+/// `text` must be null or NUL terminated.
+pub unsafe fn mode_tree_add<I>(
+    tree: &mut ModeTree<I>,
     parent: Option<TreeItemId>,
     itemdata: I,
     tag: u64,
@@ -496,29 +572,13 @@ pub unsafe fn mode_tree_add<D, I: Clone>(mtd: *mut mode_tree_data<D, I>,
     text: *const u8,
     expanded: Option<bool>,
 ) -> TreeItemId {
-    unsafe {
-        let text = (!text.is_null()).then(|| CStr::from_ptr(text.cast()).to_bytes());
-        (*mtd).tree.add(parent, itemdata, tag, name, text, expanded)
-    }
+    let text = (!text.is_null()).then(|| unsafe { CStr::from_ptr(text.cast()) }.to_bytes());
+    tree.add(parent, itemdata, tag, name, text, expanded)
 }
 
 /// Names what the preview shows, for its title (`mode_tree_view_name`).
-pub fn mode_tree_view_name<D, I: Clone>(mtd: &mut mode_tree_data<D, I>, name: &'static str) {
-    mtd.view_name = Some(name);
-}
-
-/// Lines an item's name up with the names at its depth: 1 on the right,
-/// -1 on the left, 0 not at all (`mode_tree_align`).
-pub fn mode_tree_align<D, I: Clone>(mtd: &mut mode_tree_data<D, I>, id: TreeItemId, align: i32) {
-    mtd.tree.item_mut(id).align = align;
-}
-
-/// Takes an item out of the tree being built.
-///
-/// # Safety
-/// `mtd` must be a valid mode tree being built.
-pub unsafe fn mode_tree_remove<D, I: Clone>(mtd: *mut mode_tree_data<D, I>, id: TreeItemId) {
-    unsafe { (*mtd).tree.remove(id) }
+pub fn mode_tree_view_name<D, I>(mode: &ChooseMode<D, I>, name: &'static str) {
+    mode.view_name.set(Some(name));
 }
 
 /// The server side of the drawing: the pane's format tree for the
@@ -572,46 +632,50 @@ impl TreeHost for DrawFormats {
 /// then the mode's preview where it leaves room for one.
 ///
 /// # Safety
-/// `mtd` must be a valid mode tree on a live pane.
-pub unsafe fn mode_tree_draw<D, I: Clone>(mtd: &mut mode_tree_data<D, I>) {
+/// The mode's pane must be live and its callbacks able to run.
+pub unsafe fn mode_tree_draw<D, I: Clone>(mode: &ChooseMode<D, I>) {
     unsafe {
-        let wp = pane_ptr_from_id(mtd.wp);
-        let s = &raw mut mtd.screen;
+        let wp = pane_ptr_from_id(mode.wp);
+        let s = mode.screen();
         let oo = (*window_pane_window(wp)).options;
 
-        if mtd.tree.lines.is_empty() || mtd.tree.width == 0 || mtd.tree.height == 0 {
-            return;
-        }
-
         let mut look = TreeLook {
-            view_name: mtd.view_name,
+            view_name: mode.view_name.get(),
             ..TreeLook::default()
         };
+        {
+            let tree = mode.tree.borrow();
+            if tree.lines.is_empty() || tree.width == 0 || tree.height == 0 {
+                return;
+            }
+        }
         style_apply(&mut look.selection, oo, "tree-mode-selection-style", null_mut());
         style_apply(&mut look.border, oo, "tree-mode-border-style", null_mut());
 
         let mut ctx = screen_write_ctx::new();
         screen_write_start(&raw mut ctx, s);
-        let preview = {
+        let (preview, help, cursor_y) = {
             let mut host = DrawFormats::new(wp, s);
-            let tree = &mtd.tree;
-            with_writer(&raw mut ctx, |w| tree.draw(w, &look, &mut host))
+            let tree = mode.tree.borrow();
+            let preview = with_writer(&raw mut ctx, |w| tree.draw(w, &look, &mut host))
+                .map(|area| (tree.item(area.item).data.clone(), area.sx, area.sy));
+            (preview, tree.help, tree.current as i32 - tree.offset as i32)
         };
-        if let Some(area) = preview {
-            let item = mtd.tree.item(area.item).data.clone();
-            (mtd.cbs.draw)(mtd.modedata, &item, &raw mut ctx, area.sx, area.sy);
+        // The tree is not borrowed while the mode draws its preview.
+        if let Some((item, sx, sy)) = preview {
+            (mode.cbs.draw)(mode, &item, &raw mut ctx, sx, sy);
         }
-        if mtd.tree.help {
+        if help {
             let mut host = DrawFormats::new(wp, s);
-            let own = mtd.cbs.help;
+            let own = mode.cbs.help;
             with_writer(&raw mut ctx, |w| draw_help(w, own, &look.border, &mut host));
         }
 
-        if mtd.prompt.is_some() {
-            mode_tree_draw_prompt(mtd, &raw mut ctx);
+        if mode.prompt.borrow().is_some() {
+            mode_tree_draw_prompt(mode, &raw mut ctx);
         } else {
             (*s).mode &= !mode_flag::MODE_CURSOR;
-            screen_write_cursormove(&raw mut ctx, 0, mtd.tree.current as i32 - mtd.tree.offset as i32, 0);
+            screen_write_cursormove(&raw mut ctx, 0, cursor_y, 0);
         }
         screen_write_stop(&raw mut ctx);
     }
@@ -623,49 +687,46 @@ pub unsafe fn mode_tree_draw<D, I: Clone>(mtd: &mut mode_tree_data<D, I>) {
 ///
 /// # Safety
 /// `ctx` must be a started context on the mode's screen.
-unsafe fn mode_tree_draw_prompt<D, I: Clone>(mtd: &mut mode_tree_data<D, I>, ctx: *mut screen_write_ctx) {
+unsafe fn mode_tree_draw_prompt<D, I>(mode: &ChooseMode<D, I>, ctx: *mut screen_write_ctx) {
     unsafe {
-        let s = &raw mut mtd.screen;
+        let s = mode.screen();
         let (sx, sy) = (screen_size_x(s), screen_size_y(s));
         if sx == 0 || sy == 0 {
             return;
         }
-        let py = if mtd.prompt_top { 0 } else { sy - 1 };
-        let Some((pr, state)) = mtd.prompt.as_mut().map(|op| (&raw const op.prompt, &raw mut op.state)) else {
+        let py = if mode.prompt_top.get() { 0 } else { sy - 1 };
+        let mut prompt = mode.prompt.borrow_mut();
+        let Some(op) = prompt.as_mut() else {
             return;
         };
         (*s).mode |= mode_flag::MODE_CURSOR;
         // The prompt is not changed while it is drawn.
-        mtd.prompt_cx = prompt_draw(pr, state, ctx, 0, sx, py);
-        screen_write_cursormove(ctx, mtd.prompt_cx as i32, py as i32, 0);
+        let cx = prompt_draw(&raw const op.prompt, &raw mut op.state, ctx, 0, sx, py);
+        mode.prompt_cx.set(cx);
+        screen_write_cursormove(ctx, cx as i32, py as i32, 0);
     }
 }
 
 /// Closes the prompt in the mode, if there is one.
-///
-/// # Safety
-/// `mtd` must be a valid mode tree. It may be freed if the prompt held
-/// the last reference.
-pub unsafe fn mode_tree_clear_prompt<D, I: Clone>(mtd: *mut mode_tree_data<D, I>) {
-    unsafe {
-        let Some(op) = (*mtd).prompt.take() else {
-            return;
-        };
-        (*mtd).screen.mode &= !mode_flag::MODE_CURSOR;
-        drop(op);
-        mode_tree_remove_ref(mtd);
-    }
+pub fn mode_tree_clear_prompt<D, I>(mode: &ChooseMode<D, I>) {
+    // Taken out first: what the callback holds is dropped after.
+    let Some(op) = mode.prompt.borrow_mut().take() else {
+        return;
+    };
+    // SAFETY: the screen is only reached through the mode.
+    unsafe { (*mode.screen()).mode &= !mode_flag::MODE_CURSOR };
+    drop(op);
 }
 
 /// Opens a prompt inside the mode for client `c`, replacing any prompt
-/// it has (3.8's `mode_tree_set_prompt`). The prompt holds a reference
-/// to the mode, and calls `callback` for each answer.
+/// it has (3.8's `mode_tree_set_prompt`). The prompt calls `callback`
+/// for each answer.
 ///
 /// # Safety
-/// `mtd` must be a valid mode tree, `c` null or a valid client, `prompt`
+/// The mode's pane must be live, `c` null or a valid client, `prompt`
 /// and `input` null or NUL terminated.
-pub unsafe fn mode_tree_set_prompt<D, I: Clone>(
-    mtd: *mut mode_tree_data<D, I>,
+pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
+    mode: &Rc<ChooseMode<D, I>>,
     c: *mut client,
     prompt: *const u8,
     input: *const u8,
@@ -677,72 +738,60 @@ pub unsafe fn mode_tree_set_prompt<D, I: Clone>(
         let s = if c.is_null() { null_mut() } else { client_get_session(c) };
         let oo = if s.is_null() { GLOBAL_S_OPTIONS } else { (*s).options };
 
-        mode_tree_clear_prompt(mtd);
-        (*mtd).references += 1;
-        (*mtd).prompt_top = options_get_number_(oo, "status-position") == 0;
+        mode_tree_clear_prompt(mode);
+        mode.prompt_top.set(options_get_number_(oo, "status-position") == 0);
 
         let setup = prompt_setup(s, null_mut(), prompt, input, ty, flags | prompt_flags::PROMPT_ISMODE);
         let client = if c.is_null() { None } else { Some((*c).id) };
-        (*mtd).prompt = Some(Box::new(OwnedPrompt::new(setup, client, null_mut(), callback)));
+        *mode.prompt.borrow_mut() = Some(Box::new(OwnedPrompt::new(setup, client, null_mut(), callback)));
 
-        mode_tree_draw(&mut *mtd);
-        (*pane_ptr_from_id((*mtd).wp)).flags |= window_pane_flags::PANE_REDRAW;
+        mode_tree_draw(mode);
+        (*pane_ptr_from_id(mode.wp)).flags |= window_pane_flags::PANE_REDRAW;
 
         // A single key prompt with PROMPT_ACCEPT (the modes' -y) is
-        // answered y from the queue, after what queued it (3.8).
+        // answered y from the queue, after what queued it (3.8). The item
+        // holds a handle on the mode.
         if flags.contains(prompt_flags::PROMPT_SINGLE) && flags.contains(prompt_flags::PROMPT_ACCEPT) && !c.is_null() {
-            (*mtd).references += 1;
-            let accept = cmdq_get_callback1("mode_tree_prompt_accept", Some(mode_tree_prompt_accept::<D, I>), mtd.cast());
+            let mode = Rc::clone(mode);
+            // The item's client is null or live while it runs, and the
+            // item holds the mode.
+            let accept = cmdq_get_closure("mode_tree_prompt_accept", move |item| {
+                let c = cmdq_get_client(item);
+                let mut key = b'y' as key_code;
+                if mode.prompt.borrow().is_some() && !c.is_null() {
+                    mode_tree_key(&mode, c, &mut key, null_mut(), None, None);
+                }
+                cmd_retval::CMD_RETURN_NORMAL
+            });
             cmdq_append(c, accept);
         }
-    }
-}
-
-/// Answers the mode's prompt with y for the item's client
-/// (`mode_tree_prompt_accept`), then drops the reference taken when it
-/// was queued.
-///
-/// # Safety
-/// `data` must be the mode tree that queued the item, with that
-/// reference held.
-unsafe fn mode_tree_prompt_accept<D, I: Clone>(item: *mut cmdq_item, data: *mut c_void) -> cmd_retval {
-    unsafe {
-        let mtd: *mut mode_tree_data<D, I> = data.cast();
-        let c = cmdq_get_client(item);
-        let mut key = b'y' as key_code;
-        if (*mtd).prompt.is_some() && !c.is_null() {
-            mode_tree_key(mtd, c, &raw mut key, null_mut(), null_mut(), null_mut());
-        }
-        mode_tree_remove_ref(mtd);
-        cmd_retval::CMD_RETURN_NORMAL
     }
 }
 
 /// Fires the callback of the mode's prompt for `fire` and returns the
 /// key's result. The callback is taken out while it runs and put back
 /// if the prompt is still the same one, otherwise it is dropped.
-///
-/// # Safety
-/// `mtd` must be a valid mode tree with a reference held by the caller.
-unsafe fn mode_tree_prompt_fire<D, I: Clone>(mtd: *mut mode_tree_data<D, I>, fire: Fire, result: KeyResult) -> KeyResult {
-    unsafe {
-        let Some(op) = (*mtd).prompt.as_mut() else {
+fn mode_tree_prompt_fire<D, I>(mode: &Rc<ChooseMode<D, I>>, fire: Fire, result: KeyResult) -> KeyResult {
+    let (serial, client, mut callback) = {
+        let mut prompt = mode.prompt.borrow_mut();
+        let Some(op) = prompt.as_mut() else {
             return result;
         };
-        let (serial, client) = (op.serial(), op.client);
         // Out only while it runs, and nothing in it fires this prompt.
-        let Some(mut callback) = op.take_callback() else {
+        let Some(callback) = op.take_callback() else {
             return result;
         };
-        let c = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-        let said = callback(mtd, (*mtd).modedata, c, answer_text(&fire));
-        match (*mtd).prompt.as_mut() {
-            Some(op) if op.serial() == serial => {
-                op.restore_callback(callback);
-                op.prompt.fired(&fire, said, result)
-            }
-            _ => result,
+        (op.serial(), op.client, callback)
+    };
+    let c = client.and_then(|id| unsafe { client_from_id(id) }).unwrap_or(null_mut());
+    let said = callback(mode, c, answer_text(&fire));
+    let mut prompt = mode.prompt.borrow_mut();
+    match prompt.as_mut() {
+        Some(op) if op.serial() == serial => {
+            op.restore_callback(callback);
+            op.prompt.fired(&fire, said, result)
         }
+        _ => result,
     }
 }
 
@@ -750,29 +799,29 @@ unsafe fn mode_tree_prompt_fire<D, I: Clone>(mtd: *mut mode_tree_data<D, I>, fir
 /// `mode_tree_key`). A mouse key is a left click on the prompt line.
 ///
 /// # Safety
-/// `mtd` must be a valid mode tree with a prompt and a reference held by
-/// the caller, `c` null or a valid client, `m` null or the key's mouse
-/// event.
-unsafe fn mode_tree_prompt_key<D, I: Clone>(mtd: *mut mode_tree_data<D, I>,
+/// The mode's pane must be live, `c` null or a valid client, `m` null or
+/// the key's mouse event.
+unsafe fn mode_tree_prompt_key<D: 'static, I: Clone + 'static>(
+    mode: &Rc<ChooseMode<D, I>>,
     c: *mut client,
     key: key_code,
     m: *const mouse_event,
 ) -> KeyResult {
     unsafe {
-        let Some(op) = (*mtd).prompt.as_deref_mut() else {
-            return KeyResult::NotHandled;
+        let serial = {
+            let mut prompt = mode.prompt.borrow_mut();
+            let Some(op) = prompt.as_deref_mut() else {
+                return KeyResult::NotHandled;
+            };
+            op.client = if c.is_null() { None } else { Some((*c).id) };
+            op.serial()
         };
-        op.client = if c.is_null() { None } else { Some((*c).id) };
-        let serial = op.serial();
 
         let out = if KEYC_IS_MOUSE(key) {
-            let wp = pane_ptr_from_id((*mtd).wp);
-            let sx = screen_size_x(&raw mut (*mtd).screen);
-            let py = if (*mtd).prompt_top {
-                0
-            } else {
-                screen_size_y(&raw mut (*mtd).screen).saturating_sub(1)
-            };
+            let wp = pane_ptr_from_id(mode.wp);
+            let s = mode.screen();
+            let sx = screen_size_x(s);
+            let py = if mode.prompt_top.get() { 0 } else { screen_size_y(s).saturating_sub(1) };
             let mut x = 0;
             let mut y = 0;
             if m.is_null()
@@ -784,21 +833,19 @@ unsafe fn mode_tree_prompt_key<D, I: Clone>(mtd: *mut mode_tree_data<D, I>,
             {
                 None
             } else {
-                // The prompt is not changed while it is laid out.
-                let Some((pr, state)) =
-                    (*mtd).prompt.as_mut().map(|op| (&raw const op.prompt, &raw mut op.state))
-                else {
-                    return KeyResult::NotHandled;
-                };
-                let pl = prompt_layout(pr, state, 0, sx);
-                (*mtd).prompt.as_mut().map(|op| op.prompt.mouse(x, &pl))
+                let mut prompt = mode.prompt.borrow_mut();
+                prompt.as_mut().map(|op| {
+                    // The prompt is not changed while it is laid out.
+                    let pl = prompt_layout(&raw const op.prompt, &raw mut op.state, 0, sx);
+                    op.prompt.mouse(x, &pl)
+                })
             }
         } else {
             let mut env = prompt_env(key);
-            (*mtd).prompt.as_mut().map(|op| op.prompt.key(key, &mut env))
+            mode.prompt.borrow_mut().as_mut().map(|op| op.prompt.key(key, &mut env))
         };
         let Some(out) = out else {
-            if let Some(op) = (*mtd).prompt.as_mut() {
+            if let Some(op) = mode.prompt.borrow_mut().as_mut() {
                 op.client = None;
             }
             return KeyResult::NotHandled;
@@ -809,21 +856,27 @@ unsafe fn mode_tree_prompt_key<D, I: Clone>(mtd: *mut mode_tree_data<D, I>,
         }
         let mut result = out.result;
         for fire in out.fires {
-            result = mode_tree_prompt_fire(mtd, fire, result);
+            result = mode_tree_prompt_fire(mode, fire, result);
         }
 
-        let same = (*mtd).prompt.as_ref().is_some_and(|op| op.serial() == serial);
-        if same && let Some(op) = (*mtd).prompt.as_mut() {
-            op.client = None;
-        }
+        let (same, closed) = {
+            let mut prompt = mode.prompt.borrow_mut();
+            match prompt.as_mut() {
+                Some(op) if op.serial() == serial => {
+                    op.client = None;
+                    (true, op.prompt.closed())
+                }
+                _ => (false, false),
+            }
+        };
         // Only an explicit close or the prompt marking itself closed ends
         // it, cursor movement and editing keep it open.
-        if same && (result == KeyResult::Close || (*mtd).prompt.as_ref().is_some_and(|op| op.prompt.closed())) {
-            mode_tree_clear_prompt(mtd);
+        if same && (result == KeyResult::Close || closed) {
+            mode_tree_clear_prompt(mode);
         }
-        if (*mtd).dead == 0 && (out.redraw || !same || (*mtd).prompt.is_none()) {
-            mode_tree_draw(&mut *mtd);
-            let wp = pane_ptr_from_id((*mtd).wp);
+        if !mode.dead.get() && (out.redraw || !same || mode.prompt.borrow().is_none()) {
+            mode_tree_draw(mode);
+            let wp = pane_ptr_from_id(mode.wp);
             if !wp.is_null() {
                 (*wp).flags |= window_pane_flags::PANE_REDRAW;
             }
@@ -836,26 +889,29 @@ unsafe fn mode_tree_prompt_key<D, I: Clone>(mtd: *mut mode_tree_data<D, I>,
 /// expands what is above it, builds the tree and makes it current.
 ///
 /// # Safety
-/// `mtd` must be a valid mode tree with lines, on a live pane.
-pub unsafe fn mode_tree_search_set<D, I: Clone>(mtd: *mut mode_tree_data<D, I>) {
+/// The mode's pane must be live and its callbacks able to run.
+pub unsafe fn mode_tree_search_set<D, I: Clone>(mode: &ChooseMode<D, I>) {
     unsafe {
-        let searchcb = (*mtd).cbs.search;
-        let modedata = (*mtd).modedata;
-        let found = (*mtd).tree.search_next(|item, search, icase| match searchcb {
-            // SAFETY: the mode's search callback takes its data and items.
-            Some(searchcb) => searchcb(modedata, &item.data.clone(), search, icase),
-            None => search_contains(item.name.as_bytes(), search.to_bytes(), icase),
-        });
-        let Some(id) = found else {
-            return;
+        let searchcb = mode.cbs.search;
+        let tag = {
+            let mut tree = mode.tree.borrow_mut();
+            let found = tree.search_next(|item, search, icase| match searchcb {
+                // SAFETY: the mode's search callback reads its data, which
+                // is not borrowed while the tree searches.
+                Some(searchcb) => searchcb(mode, &item.data.clone(), search, icase),
+                None => search_contains(item.name.as_bytes(), search.to_bytes(), icase),
+            });
+            let Some(id) = found else {
+                return;
+            };
+            tree.expand_parents(id);
+            tree.item(id).tag
         };
-        let tag = (*mtd).tree.item(id).tag;
-        (*mtd).tree.expand_parents(id);
 
-        mode_tree_build(mtd);
-        mode_tree_set_current(mtd, tag);
-        mode_tree_draw(&mut *mtd);
-        (*pane_ptr_from_id((*mtd).wp)).flags |= window_pane_flags::PANE_REDRAW;
+        mode_tree_build(mode);
+        mode_tree_set_current(mode, tag);
+        mode_tree_draw(mode);
+        (*pane_ptr_from_id(mode.wp)).flags |= window_pane_flags::PANE_REDRAW;
     }
 }
 
@@ -863,122 +919,124 @@ pub unsafe fn mode_tree_search_set<D, I: Clone>(mtd: *mut mode_tree_data<D, I>) 
 /// match.
 ///
 /// # Safety
-/// `mtd` must be a live mode tree.
-unsafe fn mode_tree_search_answer<D, I: Clone>(mtd: *mut mode_tree_data<D, I>, text: Option<&[u8]>) -> CallbackResult {
-    unsafe {
-        if (*mtd).dead != 0 {
-            return CallbackResult::Close;
-        }
-
-        // The answer has no NUL (answer_text), so it is a C string.
-        let search = text.map(|t| CString::new(t).unwrap_or_default());
-        (*mtd).tree.set_search(search.as_deref());
-        if (*mtd).tree.search.is_some() {
-            mode_tree_search_set(mtd);
-        }
-
-        CallbackResult::Close
+/// As [`mode_tree_search_set`].
+unsafe fn mode_tree_search_answer<D, I: Clone>(mode: &ChooseMode<D, I>, text: Option<&[u8]>) -> CallbackResult {
+    if mode.dead.get() {
+        return CallbackResult::Close;
     }
+
+    // The answer has no NUL (answer_text), so it is a C string.
+    let search = text.map(|t| CString::new(t).unwrap_or_default());
+    let searching = {
+        let mut tree = mode.tree.borrow_mut();
+        tree.set_search(search.as_deref());
+        tree.search.is_some()
+    };
+    if searching {
+        unsafe { mode_tree_search_set(mode) };
+    }
+
+    CallbackResult::Close
 }
 
 /// The filter prompt's callback: sets or clears the filter and builds the
 /// tree again.
 ///
 /// # Safety
-/// `mtd` must be a live mode tree on a live pane.
-unsafe fn mode_tree_filter_answer<D, I: Clone>(mtd: *mut mode_tree_data<D, I>, text: Option<&[u8]>) -> CallbackResult {
+/// As [`mode_tree_search_set`].
+unsafe fn mode_tree_filter_answer<D, I: Clone>(mode: &ChooseMode<D, I>, text: Option<&[u8]>) -> CallbackResult {
     unsafe {
-        if (*mtd).dead != 0 {
+        if mode.dead.get() {
             return CallbackResult::Close;
         }
 
-        (*mtd).tree.filter = match text {
+        mode.tree.borrow_mut().filter = match text {
             None | Some([]) => None,
             Some(t) => Some(CString::new(t).unwrap_or_default()),
         };
 
-        mode_tree_build(mtd);
-        mode_tree_draw(&mut *mtd);
-        (*pane_ptr_from_id((*mtd).wp)).flags |= window_pane_flags::PANE_REDRAW;
+        mode_tree_build(mode);
+        mode_tree_draw(mode);
+        (*pane_ptr_from_id(mode.wp)).flags |= window_pane_flags::PANE_REDRAW;
 
         CallbackResult::Close
     }
 }
 
-/// Acts on what came of a tree mode's menu (`mode_tree_menu_callback`).
+/// Acts on what came of a tree mode's menu (`mode_tree_menu_callback`):
+/// a choice runs the mode's menu callback with the item's key on the
+/// line the menu was opened on, unless the mode has died or the line is
+/// gone. The menu's handle on the mode goes either way.
 ///
 /// # Safety
-/// `menu` must hold its reference on a tree that is still allocated.
+/// The mode's callbacks must be able to run.
 pub unsafe fn mode_tree_menu_done(menu: TreeMenu, outcome: MenuOutcome) {
-    unsafe { (menu.done)(menu.data, menu.c, menu.line, outcome) }
+    if let Some(mode) = menu.mode {
+        unsafe { mode.menu_done(menu.c, menu.line, outcome) }
+    }
 }
 
-/// [`mode_tree_menu_done`] for a tree of the mode's types: a choice runs
-/// the mode's menu callback with the item's key on the line the menu was
-/// opened on, unless the mode has died or the line is gone. Gives back
-/// the menu's reference on the tree either way.
-///
-/// # Safety
-/// `data` must be a `mode_tree_data<D, I>` on which the menu holds a
-/// reference.
-unsafe fn mode_tree_menu_done_for<D, I: Clone>(data: *mut c_void, c: Option<ClientId>, line: u32, outcome: MenuOutcome) {
-    unsafe {
-        let mtd: *mut mode_tree_data<D, I> = data.cast();
-        if let MenuOutcome::Chosen { key, .. } = outcome
-            && key != KEYC_NONE
-            && (*mtd).dead == 0
-            && line < (*mtd).tree.lines.len() as u32
-        {
-            (*mtd).tree.current = line;
-            // A client that is gone is no client, where 3.8 passes its
-            // freed pointer.
-            let c = c.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-            (*mtd).cbs.menu.unwrap()((*mtd).modedata, c, key);
+impl<D, I> MenuMode for ChooseMode<D, I> {
+    unsafe fn menu_done(self: Rc<Self>, c: Option<ClientId>, line: u32, outcome: MenuOutcome) {
+        let MenuOutcome::Chosen { key, .. } = outcome else {
+            return;
+        };
+        if key == KEYC_NONE || self.dead.get() {
+            return;
         }
-        mode_tree_remove_ref(mtd);
+        {
+            let mut tree = self.tree.borrow_mut();
+            if line >= tree.lines.len() as u32 {
+                return;
+            }
+            tree.current = line;
+        }
+        // A client that is gone is no client, where 3.8 passes its freed
+        // pointer.
+        let c = c.and_then(|id| unsafe { client_from_id(id) }).unwrap_or(null_mut());
+        unsafe { self.cbs.menu.expect("a mode with a menu has a menu callback")(&self, c, key) };
     }
 }
 
 /// Opens the menu of a tree mode for client `c` at `x`, `y` in the pane:
 /// the mode's own menu for the line there, or with `outside` the menu of
-/// the space outside the tree. The menu holds a reference on the mode
-/// until its callback runs.
+/// the space outside the tree. The menu holds a handle on the mode until
+/// it closes.
 ///
 /// # Safety
-/// `mtd` must be a valid mode and `c` a valid client with a session.
-pub unsafe fn mode_tree_display_menu<D, I: Clone>(mtd: *mut mode_tree_data<D, I>,
+/// `c` must be a valid client with a session.
+pub unsafe fn mode_tree_display_menu<D: 'static, I: Clone + 'static>(
+    mode: &Rc<ChooseMode<D, I>>,
     c: *mut client,
     mut x: u32,
     y: u32,
     outside: i32,
 ) {
     unsafe {
-        let tree = &(*mtd).tree;
-        let line = if tree.offset + y > tree.lines.len() as u32 - 1 {
-            tree.current
-        } else {
-            tree.offset + y
+        let (line, name) = {
+            let tree = mode.tree.borrow();
+            let line = if tree.offset + y > tree.lines.len() as u32 - 1 {
+                tree.current
+            } else {
+                tree.offset + y
+            };
+            (line, tree.item(tree.lines[line as usize].item).name.clone())
         };
-        let name = tree.item(tree.lines[line as usize].item).name.clone();
 
         let (items, title) = if outside == 0 {
-            (
-                (*mtd).menu,
-                format!("#[align=centre]{name}"),
-            )
+            (mode.menu, format!("#[align=centre]{name}"))
         } else {
             (MODE_TREE_MENU_ITEMS.as_slice(), String::new())
         };
         let mut menu = menu_create(&title);
         menu_add_items(&mut menu, items, null_mut(), c, null_mut());
 
+        let held: Rc<dyn MenuMode> = mode.clone();
         let owner = TreeMenu {
-            data: mtd.cast(),
-            done: mode_tree_menu_done_for::<D, I>,
+            mode: Some(held),
             c: client_to_id(c),
             line,
         };
-        (*mtd).references += 1;
 
         #[expect(clippy::manual_midpoint, reason = "not really being used as midpoint calculation")]
         if x >= (menu.width + 4) / 2 {
@@ -987,8 +1045,10 @@ pub unsafe fn mode_tree_display_menu<D, I: Clone>(mtd: *mut mode_tree_data<D, I>
             x = 0;
         }
         // The menu is placed in the window, the click was in the pane.
-        let (xoff, yoff) = (*mtd).wp.and_then(|id| pane_from_id(id)).map_or((0, 0), |wp| ((*wp).xoff, (*wp).yoff));
-        let opened = menu_display(
+        let (xoff, yoff) = mode.wp.and_then(|id| pane_from_id(id)).map_or((0, 0), |wp| ((*wp).xoff, (*wp).yoff));
+        // A menu that does not open never tells its owner, and its
+        // handle goes with the owner returned (upstream bec6ce54).
+        let _ = menu_display(
             menu,
             menu_flags::empty(),
             0,
@@ -1003,48 +1063,40 @@ pub unsafe fn mode_tree_display_menu<D, I: Clone>(mtd: *mut mode_tree_data<D, I>
             null_mut(),
             Some(MenuOwner::Tree(owner)),
         );
-        if let Err(Some(MenuOwner::Tree(owner))) = opened {
-            // The menu never tells its owner, so the reference on the
-            // mode is given back here (upstream bec6ce54).
-            mode_tree_remove_ref(owner.data.cast::<mode_tree_data<D, I>>());
-        }
     }
 }
 
 /// Handles a key in the mode tree: the prompt first, then the mouse, then
 /// the tree's own keys. Returns 1 when the mode is to close. A key that
 /// chose a line becomes Enter, one used up becomes `KEYC_NONE`, and the
-/// rest go on to the mode. `xp` and `yp` are where a mouse key was.
+/// rest go on to the mode. `xp` and `yp` get where a mouse key was.
 ///
 /// # Safety
-/// `mtd` must be a valid mode tree on a live pane, `c` null or a valid
-/// client, `m` null or the key's mouse event, `xp` and `yp` null or
-/// writable.
-pub unsafe fn mode_tree_key<D, I: Clone>(mtd: *mut mode_tree_data<D, I>,
+/// The mode's pane must be live, `c` null or a valid client, `m` null or
+/// the key's mouse event.
+pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
+    mode: &Rc<ChooseMode<D, I>>,
     c: *mut client,
-    key: *mut key_code,
+    key: &mut key_code,
     m: *mut mouse_event,
-    xp: *mut u32,
-    yp: *mut u32,
+    xp: Option<&mut u32>,
+    yp: Option<&mut u32>,
 ) -> i32 {
     unsafe {
         let mut x: u32 = 0;
         let mut y: u32 = 0;
 
         // Nothing to act on in an empty list (upstream 85d72b99).
-        if (*mtd).tree.lines.is_empty() {
+        if mode.tree.borrow().lines.is_empty() {
             *key = KEYC_NONE;
             return 1;
         }
 
-        // A prompt in the mode gets the key first. The mode stays alive
-        // while its callbacks run, they may kill its pane.
-        if (*mtd).prompt.is_some() {
-            (*mtd).references += 1;
-            let result = mode_tree_prompt_key(mtd, c, *key, m);
-            let dead = (*mtd).dead != 0;
-            mode_tree_remove_ref(mtd);
-            if dead || result != KeyResult::NotHandled {
+        // A prompt in the mode gets the key first. Its callbacks may kill
+        // the mode's pane, the caller's handle keeps the mode.
+        if mode.prompt.borrow().is_some() {
+            let result = mode_tree_prompt_key(mode, c, *key, m);
+            if mode.dead.get() || result != KeyResult::NotHandled {
                 *key = KEYC_NONE;
                 return 0;
             }
@@ -1052,102 +1104,104 @@ pub unsafe fn mode_tree_key<D, I: Clone>(mtd: *mut mode_tree_data<D, I>,
 
         // While the help shows, a key other than a mouse or focus key
         // closes it, and none goes on.
-        if (*mtd).tree.help {
-            if (*mtd).tree.help_key(*key) {
-                mode_tree_draw(&mut *mtd);
+        let help = mode.tree.borrow().help;
+        if help {
+            if mode.tree.borrow_mut().help_key(*key) {
+                mode_tree_draw(mode);
             }
             *key = KEYC_NONE;
             return 0;
         }
 
         if KEYC_IS_MOUSE(*key) && !m.is_null() {
-            if cmd_mouse_at(pane_ptr_from_id((*mtd).wp), &*m, &raw mut x, &raw mut y, 0) != 0 {
+            if cmd_mouse_at(pane_ptr_from_id(mode.wp), &*m, &raw mut x, &raw mut y, 0) != 0 {
                 *key = KEYC_NONE;
                 return 0;
             }
-            if !xp.is_null() {
+            if let Some(xp) = xp {
                 *xp = x;
             }
-            if !yp.is_null() {
+            if let Some(yp) = yp {
                 *yp = y;
             }
-            let tree = &mut (*mtd).tree;
-            if x > tree.width || y > tree.height {
-                // Read before the menu, which may drop the last
-                // reference on the mode (upstream b88c08f8).
-                let preview = tree.preview;
+            let (outside, preview) = {
+                let tree = mode.tree.borrow();
+                (x > tree.width || y > tree.height, tree.preview)
+            };
+            if outside {
                 if *key == crate::key_codes::KEYC_MOUSEDOWN3_PANE {
-                    mode_tree_display_menu(mtd, c, x, y, 1);
+                    mode_tree_display_menu(mode, c, x, y, 1);
                 }
                 if preview == Preview::Off {
                     *key = KEYC_NONE;
                 }
                 return 0;
             }
-            if tree.offset + y < tree.lines.len() as u32 {
-                if *key == crate::key_codes::KEYC_MOUSEDOWN1_PANE
-                    || *key == crate::key_codes::KEYC_MOUSEDOWN3_PANE
-                    || *key == crate::key_codes::KEYC_DOUBLECLICK1_PANE
+            let on_line = {
+                let mut tree = mode.tree.borrow_mut();
+                let on_line = tree.offset + y < tree.lines.len() as u32;
+                if on_line
+                    && (*key == crate::key_codes::KEYC_MOUSEDOWN1_PANE
+                        || *key == crate::key_codes::KEYC_MOUSEDOWN3_PANE
+                        || *key == crate::key_codes::KEYC_DOUBLECLICK1_PANE)
                 {
                     tree.current = tree.offset + y;
                 }
-                if *key == crate::key_codes::KEYC_DOUBLECLICK1_PANE {
-                    *key = b'\r' as u64;
-                } else {
-                    if *key == crate::key_codes::KEYC_MOUSEDOWN3_PANE {
-                        mode_tree_display_menu(mtd, c, x, y, 0);
-                    }
-                    *key = KEYC_NONE;
-                }
+                on_line
+            };
+            if on_line && *key == crate::key_codes::KEYC_DOUBLECLICK1_PANE {
+                *key = b'\r' as u64;
             } else {
                 if *key == crate::key_codes::KEYC_MOUSEDOWN3_PANE {
-                    mode_tree_display_menu(mtd, c, x, y, 0);
+                    mode_tree_display_menu(mode, c, x, y, 0);
                 }
                 *key = KEYC_NONE;
             }
             return 0;
         }
 
-        match (*mtd).tree.key(*key, !m.is_null()) {
+        let action = mode.tree.borrow_mut().key(*key, !m.is_null());
+        match action {
             TreeKey::Pass => (),
             TreeKey::Close => return 1,
             TreeKey::Choose => *key = b'\r' as u64,
-            TreeKey::Rebuild => mode_tree_build(mtd),
-            TreeKey::Swap(direction) => mode_tree_swap(mtd, direction),
+            TreeKey::Rebuild => mode_tree_build(mode),
+            TreeKey::Swap(direction) => mode_tree_swap(mode, direction),
             TreeKey::SearchPrompt => {
                 mode_tree_set_prompt(
-                    mtd,
+                    mode,
                     c,
                     c!("(search) "),
                     c!(""),
                     PromptType::Search,
                     prompt_flags::PROMPT_NOFORMAT,
-                    Box::new(|mtd, _, _, text| mode_tree_search_answer(mtd, text)),
+                    Box::new(|mode, _, text| mode_tree_search_answer(mode, text)),
                 );
             }
-            TreeKey::Search => mode_tree_search_set(mtd),
+            TreeKey::Search => mode_tree_search_set(mode),
             TreeKey::FilterPrompt => {
-                let filter = (*mtd).tree.filter.clone();
+                let filter = mode.tree.borrow().filter.clone();
                 mode_tree_set_prompt(
-                    mtd,
+                    mode,
                     c,
                     c!("(filter) "),
                     filter.as_ref().map_or(null(), |f| f.as_ptr().cast()),
                     PromptType::Search,
                     prompt_flags::PROMPT_NOFORMAT,
-                    Box::new(|mtd, _, _, text| mode_tree_filter_answer(mtd, text)),
+                    Box::new(|mode, _, text| mode_tree_filter_answer(mode, text)),
                 );
             }
             TreeKey::ClearFilter => {
-                mode_tree_clear_prompt(mtd);
-                mode_tree_build(mtd);
-                mode_tree_draw(&mut *mtd);
-                (*pane_ptr_from_id((*mtd).wp)).flags |= window_pane_flags::PANE_REDRAW;
+                mode_tree_clear_prompt(mode);
+                mode_tree_build(mode);
+                mode_tree_draw(mode);
+                (*pane_ptr_from_id(mode.wp)).flags |= window_pane_flags::PANE_REDRAW;
             }
             TreeKey::Preview => {
-                mode_tree_build(mtd);
-                if (*mtd).tree.preview != Preview::Off {
-                    (*mtd).tree.check_selected();
+                mode_tree_build(mode);
+                let mut tree = mode.tree.borrow_mut();
+                if tree.preview != Preview::Off {
+                    tree.check_selected();
                 }
             }
         }

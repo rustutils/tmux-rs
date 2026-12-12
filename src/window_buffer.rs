@@ -73,17 +73,15 @@ struct window_buffer_itemdata {
     order: u32,
 }
 
-/// The buffer mode's tree.
-type BufferTree = mode_tree_data<window_buffer_modedata, window_buffer_itemdata>;
+/// The buffer mode.
+type BufferMode = ChooseMode<window_buffer_modedata, window_buffer_itemdata>;
 
 struct window_buffer_modedata {
-    wp: Option<PaneId>,
     fs: cmd_find_state,
 
-    data: *mut BufferTree,
-    command: *mut u8,
-    format: *mut u8,
-    key_format: *mut u8,
+    command: CString,
+    format: CString,
+    key_format: CString,
 }
 
 pub struct window_buffer_editdata {
@@ -98,23 +96,22 @@ pub struct window_buffer_editdata {
 /// `sort_crit` (`sort_buffers`), filtered by `filter`.
 ///
 /// # Safety
-/// `modedata` must be the buffer mode's data.
+/// `filter` must be null or NUL terminated.
 unsafe fn window_buffer_build(
-    data: NonNull<window_buffer_modedata>,
+    mode: &BufferMode,
+    tree: &mut ModeTree<window_buffer_itemdata>,
     sort_crit: &SortCriteria,
-    _tag: *mut u64,
+    _tag: &mut u64,
     filter: *const u8,
 ) {
     unsafe {
-        let data = data.as_ptr();
-        let mut s = None;
-        let mut wl = None;
-        let mut wp = None;
-
-        if cmd_find_valid_state(&raw mut (*data).fs) {
-            s = NonNull::new((*data).fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()));
-            wl = (*data).fs.wl;
-            wp = NonNull::new((*data).fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()));
+        let data = mode.data();
+        let (mut s, mut wl, mut wp) = (None, None, None);
+        let mut fs = data.fs;
+        if cmd_find_valid_state(&raw mut fs) {
+            s = NonNull::new(fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()));
+            wl = fs.wl;
+            wp = NonNull::new(fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()));
         }
 
         for pb in sort_buffers(paste_list(), sort_crit) {
@@ -136,10 +133,10 @@ unsafe fn window_buffer_build(
                 free_(cp);
             }
 
-            let text = format_expand(ft, (*data).format);
+            let text = format_expand(ft, data.format.as_ptr().cast());
             let tag = u64::from(item.order);
             let name = item.name.clone();
-            mode_tree_add((*data).data, None, item, tag, &name, text, None);
+            mode_tree_add(tree, None, item, tag, &name, text, None);
             free_(text);
 
             format_free(ft);
@@ -148,7 +145,7 @@ unsafe fn window_buffer_build(
 }
 
 unsafe fn window_buffer_draw(
-    _data: NonNull<window_buffer_modedata>,
+    _mode: &BufferMode,
     item: &window_buffer_itemdata,
     ctx: *mut screen_write_ctx,
     sx: u32,
@@ -192,7 +189,7 @@ unsafe fn window_buffer_draw(
 
 /// Whether the search is in a buffer's name or contents.
 fn window_buffer_search(
-    _data: NonNull<window_buffer_modedata>,
+    _mode: &BufferMode,
     item: &window_buffer_itemdata,
     ss: &CStr,
     icase: bool,
@@ -205,12 +202,12 @@ fn window_buffer_search(
     search_contains(name.as_bytes(), s, icase) || search_contains(pb.data(), s, icase)
 }
 
-unsafe fn window_buffer_menu(data: NonNull<window_buffer_modedata>, c: *mut client, key: key_code) {
+unsafe fn window_buffer_menu(mode: &BufferMode, c: *mut client, key: key_code) {
     unsafe {
-        let wp: *mut window_pane = pane_ptr_from_id((*data.as_ptr()).wp);
+        let wp: *mut window_pane = pane_ptr_from_id(mode.pane());
 
         if let Some(wme) = (*wp).modes.first().copied().and_then(NonNull::new)
-            && (*wme.as_ptr()).data == data.as_ptr().cast()
+            && mode.is((*wme.as_ptr()).data)
         {
             window_buffer_key(wme, c, null_mut(), None, key, null_mut());
         }
@@ -218,19 +215,18 @@ unsafe fn window_buffer_menu(data: NonNull<window_buffer_modedata>, c: *mut clie
 }
 
 unsafe fn window_buffer_get_key(
-    data: NonNull<window_buffer_modedata>,
+    mode: &BufferMode,
     item: &window_buffer_itemdata,
     line: u32,
 ) -> key_code {
     unsafe {
-        let mut s = None;
-        let mut wl = None;
-        let mut wp = None;
-
-        if cmd_find_valid_state(&raw mut (*data.as_ptr()).fs) {
-            s = NonNull::new((*data.as_ptr()).fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()));
-            wl = (*data.as_ptr()).fs.wl;
-            wp = NonNull::new((*data.as_ptr()).fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()));
+        let data = mode.data();
+        let (mut s, mut wl, mut wp) = (None, None, None);
+        let mut fs = data.fs;
+        if cmd_find_valid_state(&raw mut fs) {
+            s = NonNull::new(fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()));
+            wl = fs.wl;
+            wp = NonNull::new(fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()));
         }
         let Some(pb) = paste_get_name(&item.name) else {
             return KEYC_NONE;
@@ -242,7 +238,7 @@ unsafe fn window_buffer_get_key(
         format_defaults_paste_buffer(ft, pb);
         format_add!(ft, "line", "{line}");
 
-        let expanded = format_expand(ft, (*data.as_ptr()).key_format);
+        let expanded = format_expand(ft, data.key_format.as_ptr().cast());
         let key = key_string_lookup_string(expanded);
         free_(expanded);
         format_free(ft);
@@ -256,30 +252,17 @@ pub unsafe fn window_buffer_init(
     args: *mut args,
 ) -> *mut screen {
     unsafe {
-        let mut s = null_mut();
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
-        let data = xcalloc1::<window_buffer_modedata>();
-        (*wme.as_ptr()).data = data as *mut window_buffer_modedata as *mut c_void;
-        data.wp = pane_id_from_ptr(wp);
-        cmd_find_copy_state(&raw mut data.fs, fs);
+        let mut target = cmd_find_state::default();
+        cmd_find_copy_state(&raw mut target, fs);
+        let data = window_buffer_modedata {
+            fs: target,
+            format: mode_tree_arg(args, 'F', WINDOW_BUFFER_DEFAULT_FORMAT),
+            key_format: mode_tree_arg(args, 'K', WINDOW_BUFFER_DEFAULT_KEY_FORMAT),
+            command: mode_tree_template(args, WINDOW_BUFFER_DEFAULT_COMMAND),
+        };
 
-        if args.is_null() || !args_has(args, 'F') {
-            data.format = xstrdup__(WINDOW_BUFFER_DEFAULT_FORMAT);
-        } else {
-            data.format = xstrdup(args_get_(args, 'F')).as_ptr();
-        }
-        if args.is_null() || !args_has(args, 'K') {
-            data.key_format = xstrdup__(WINDOW_BUFFER_DEFAULT_KEY_FORMAT);
-        } else {
-            data.key_format = xstrdup(args_get_(args, 'K')).as_ptr();
-        }
-        if args.is_null() || args_count(args) == 0 {
-            data.command = xstrdup__(WINDOW_BUFFER_DEFAULT_COMMAND);
-        } else {
-            data.command = xstrdup(args_string(args, 0)).as_ptr();
-        }
-
-        data.data = mode_tree_start(
+        let mode = mode_tree_start(
             wp,
             args,
             ModeTreeCallbacks {
@@ -292,15 +275,15 @@ pub unsafe fn window_buffer_init(
                 swap: None,
                 help: Some(&crate::mode_tree::help::BUFFER),
             },
-            NonNull::from(&mut *data),
+            data,
             WINDOW_BUFFER_MENU_ITEMS.as_slice(),
             &WINDOW_BUFFER_ORDER_SEQ,
-            &raw mut s,
         );
-        mode_tree_zoom(data.data, args);
+        let s = mode_tree_enter(wme, &mode);
+        mode_tree_zoom(&mode, args);
 
-        mode_tree_build(data.data);
-        mode_tree_draw(&mut *data.data);
+        mode_tree_build(&mode);
+        mode_tree_draw(&mode);
 
         s
     }
@@ -308,69 +291,59 @@ pub unsafe fn window_buffer_init(
 
 pub unsafe fn window_buffer_free(wme: NonNull<window_mode_entry>) {
     unsafe {
-        let data = (*wme.as_ptr()).data as *mut window_buffer_modedata;
-
-        if data.is_null() {
-            return;
+        if let Some(mode) = mode_tree_leave::<window_buffer_modedata, window_buffer_itemdata>(wme) {
+            mode_tree_free(&mode);
         }
-
-        mode_tree_free((*data).data);
-
-        free_((*data).format);
-        free_((*data).key_format);
-        free_((*data).command);
-
-        free_(data);
     }
 }
 
 pub unsafe fn window_buffer_resize(wme: NonNull<window_mode_entry>, sx: u32, sy: u32) {
     unsafe {
-        let data = (*wme.as_ptr()).data as *mut window_buffer_modedata;
-        mode_tree_resize((*data).data, sx, sy);
+        if let Some(mode) = mode_tree_of::<window_buffer_modedata, window_buffer_itemdata>(wme) {
+            mode_tree_resize(&mode, sx, sy);
+        }
     }
 }
 
 pub unsafe fn window_buffer_update(wme: NonNull<window_mode_entry>) {
     unsafe {
-        let data = (*wme.as_ptr()).data as *mut window_buffer_modedata;
+        let Some(mode) = mode_tree_of::<window_buffer_modedata, window_buffer_itemdata>(wme) else {
+            return;
+        };
 
-        mode_tree_build((*data).data);
-        mode_tree_draw(&mut *(*data).data);
-        (*pane_ptr_from_id((*data).wp)).flags |= window_pane_flags::PANE_REDRAW;
+        mode_tree_build(&mode);
+        mode_tree_draw(&mode);
+        (*pane_ptr_from_id(mode.pane())).flags |= window_pane_flags::PANE_REDRAW;
     }
 }
 
 unsafe fn window_buffer_do_delete(
-    data: NonNull<window_buffer_modedata>,
+    mode: &BufferMode,
     item: &window_buffer_itemdata,
     _c: *mut client,
     _key: key_code,
 ) {
-    unsafe {
-        if *item == mode_tree_get_current((*data.as_ptr()).data)
-            && !mode_tree_down((*data.as_ptr()).data, 0)
-        {
-            // If we were unable to select the item further down we are at
-            // the end of the list. Move one element up instead, to make
-            // sure that we preserve a valid selection or we risk having
-            // the tree build logic reset it to the first item.
-            mode_tree_up((*data.as_ptr()).data, 0);
-        }
-
-        paste_free(&item.name);
+    if mode_tree_is_current(mode, item) && !mode_tree_down(mode, 0) {
+        // If we were unable to select the item further down we are at
+        // the end of the list. Move one element up instead, to make
+        // sure that we preserve a valid selection or we risk having
+        // the tree build logic reset it to the first item.
+        mode_tree_up(mode, 0);
     }
+
+    unsafe { paste_free(&item.name) };
 }
 
 unsafe fn window_buffer_do_paste(
-    data: NonNull<window_buffer_modedata>,
+    mode: &BufferMode,
     item: &window_buffer_itemdata,
     c: *mut client,
     _key: key_code,
 ) {
     unsafe {
         if paste_get_name(&item.name).is_some() {
-            mode_tree_run_command(c, null_mut(), (*data.as_ptr()).command, Some(&item.name));
+            let command = mode.data().command.clone();
+            mode_tree_run_command(c, null_mut(), command.as_ptr().cast(), Some(&item.name));
         }
     }
 }
@@ -416,11 +389,12 @@ pub unsafe fn window_buffer_edit_close_cb(buf: *mut u8, len: usize, arg: *mut c_
 
         let wp = window_pane_find_by_id((*ed).wp_id);
         if !wp.is_null() {
-            let wme = (*wp).modes.first().copied().unwrap_or(null_mut());
-            if (*wme).mode == &raw const WINDOW_BUFFER_MODE {
-                let data = (*wme).data as *mut window_buffer_modedata;
-                mode_tree_build((*data).data);
-                mode_tree_draw(&mut *(*data).data);
+            if let Some(wme) = (*wp).modes.first().copied().and_then(NonNull::new)
+                && (*wme.as_ptr()).mode == &raw const WINDOW_BUFFER_MODE
+                && let Some(mode) = mode_tree_of::<window_buffer_modedata, window_buffer_itemdata>(wme)
+            {
+                mode_tree_build(&mode);
+                mode_tree_draw(&mode);
             }
             (*wp).flags |= window_pane_flags::PANE_REDRAW;
         }
@@ -429,7 +403,7 @@ pub unsafe fn window_buffer_edit_close_cb(buf: *mut u8, len: usize, arg: *mut c_
 }
 
 unsafe fn window_buffer_start_edit(
-    data: *mut window_buffer_modedata,
+    mode: &BufferMode,
     item: &window_buffer_itemdata,
     c: *mut client,
 ) {
@@ -439,7 +413,7 @@ unsafe fn window_buffer_start_edit(
         };
 
         let ed = Box::leak(Box::new(window_buffer_editdata {
-            wp_id: (*pane_ptr_from_id((*data).wp)).id,
+            wp_id: (*pane_ptr_from_id(mode.pane())).id,
             name: pb.name().to_string(),
             order: pb.order(),
         })) as *mut window_buffer_editdata;
@@ -460,8 +434,9 @@ pub unsafe fn window_buffer_key(
 ) {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
-        let data = (*wme.as_ptr()).data as *mut window_buffer_modedata;
-        let mtd = (*data).data;
+        let Some(mode) = mode_tree_of::<window_buffer_modedata, window_buffer_itemdata>(wme) else {
+            return;
+        };
         let mut finished;
 
         'out: {
@@ -470,30 +445,30 @@ pub unsafe fn window_buffer_key(
                 break 'out;
             }
 
-            finished = mode_tree_key(mtd, c, &raw mut key, m, null_mut(), null_mut()) != 0;
+            finished = mode_tree_key(&mode, c, &mut key, m, None, None) != 0;
             // Keys that do not fit in a byte (with modifiers or special keys) must
             // not match by their low byte, C compares the whole key code.
             match u8::try_from(key).unwrap_or(0) {
                 b'e' => {
-                    let item = mode_tree_get_current(mtd);
-                    window_buffer_start_edit(data, &item, c);
+                    let item = mode_tree_get_current(&mode);
+                    window_buffer_start_edit(&mode, &item, c);
                 }
                 b'd' => {
-                    let item = mode_tree_get_current(mtd);
-                    window_buffer_do_delete(NonNull::new(data).unwrap(), &item, c, key);
-                    mode_tree_build(mtd);
+                    let item = mode_tree_get_current(&mode);
+                    window_buffer_do_delete(&mode, &item, c, key);
+                    mode_tree_build(&mode);
                 }
                 b'D' => {
-                    mode_tree_each_tagged(mtd, window_buffer_do_delete, c, key, 0);
-                    mode_tree_build(mtd);
+                    mode_tree_each_tagged(&mode, window_buffer_do_delete, c, key, 0);
+                    mode_tree_build(&mode);
                 }
                 b'P' => {
-                    mode_tree_each_tagged(mtd, window_buffer_do_paste, c, key, 0);
+                    mode_tree_each_tagged(&mode, window_buffer_do_paste, c, key, 0);
                     finished = true;
                 }
                 b'p' | b'\r' => {
-                    let item = mode_tree_get_current(mtd);
-                    window_buffer_do_paste(NonNull::new(data).unwrap(), &item, c, key);
+                    let item = mode_tree_get_current(&mode);
+                    window_buffer_do_paste(&mode, &item, c, key);
                     finished = true;
                 }
                 _ => (),
@@ -503,7 +478,7 @@ pub unsafe fn window_buffer_key(
         if finished || paste_is_empty() {
             window_pane_reset_mode(wp);
         } else {
-            mode_tree_draw(&mut *mtd);
+            mode_tree_draw(&mode);
             (*wp).flags |= window_pane_flags::PANE_REDRAW;
         }
     }

@@ -105,6 +105,9 @@ pub enum ItemCallback {
     None,
     /// A C-shaped callback with its data. Never None.
     Fn(cmdq_cb, *mut c_void),
+    /// A closure, with what it holds. One that never runs is dropped
+    /// with its item, and what it holds with it.
+    Closure(Box<dyn FnOnce(*mut cmdq_item) -> cmd_retval>),
     /// A key from a client, for `server_client_key_callback`, with the
     /// bytes it was read from.
     Key(key_event, KeyBytes),
@@ -889,6 +892,24 @@ pub unsafe fn cmdq_get_callback1(name: &'static str, cb: cmdq_cb, data: *mut u8)
     }
 }
 
+/// Makes an item that calls `f` when it runs. What `f` holds is dropped
+/// when it has run, or with the item if it never runs.
+pub fn cmdq_get_closure(name: &'static str, f: impl FnOnce(*mut cmdq_item) -> cmd_retval + 'static) -> NewItems {
+    let state = Rc::new(RefCell::new(cmdq_state {
+        flags: cmdq_state_flags::empty(),
+        formats: null_mut(),
+        event: key_event::new(KEYC_NONE),
+        // A cleared target, as cmd_find_clear_state leaves it.
+        current: cmd_find_state {
+            idx: -1,
+            ..cmd_find_state::default()
+        },
+    }));
+    let mut item = item_new(name, cmdq_type::CMDQ_CALLBACK, state);
+    item.cb = ItemCallback::Closure(Box::new(f));
+    NewItems(vec![item_register(item)])
+}
+
 /// The callback of `cmdq_get_error`: reports its error, then frees it.
 pub unsafe fn cmdq_error_callback(item: *mut cmdq_item, data: *mut c_void) -> cmd_retval {
     let error = data as *mut u8;
@@ -930,6 +951,7 @@ pub unsafe fn cmdq_fire_callback(item: *mut cmdq_item) -> cmd_retval {
     unsafe {
         match std::mem::replace(&mut (*item).cb, ItemCallback::None) {
             ItemCallback::Fn(cb, data) => cb.expect("a callback item has a callback")(item, data),
+            ItemCallback::Closure(f) => f(item),
             ItemCallback::Key(event, bytes) => server_client_key_callback(item, event, &bytes),
             ItemCallback::None => unreachable!("a callback item fires once"),
         }
