@@ -173,16 +173,6 @@ unsafe fn status_pop_screen(c: *mut client) {
     }
 }
 
-/// Initialize status line. The client is zeroed memory.
-pub unsafe fn status_init(c: *mut client) {
-    unsafe {
-        std::ptr::write(&raw mut (*c).status_timer, None);
-        let base = status_new_screen((*c).tty.state.sx, 1);
-        // 3.8 starts with a zeroed style.
-        std::ptr::write(&raw mut (*c).status, status_line::StatusLine::new(base, zeroed()));
-    }
-}
-
 /// Free status line.
 pub unsafe fn status_free(c: *mut client) {
     unsafe {

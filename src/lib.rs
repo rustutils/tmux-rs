@@ -2272,7 +2272,6 @@ const WINDOW_MAXIMUM: u32 = 10_000;
 
 #[repr(i32)]
 enum exit_type {
-    #[expect(dead_code)]
     CLIENT_EXIT_RETURN,
     CLIENT_EXIT_SHUTDOWN,
     CLIENT_EXIT_DETACH,

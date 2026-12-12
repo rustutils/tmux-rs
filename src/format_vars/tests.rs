@@ -4,7 +4,7 @@ use std::rc::Rc;
 use super::*;
 use crate::environ::Environ;
 use crate::paste::store::PasteStore;
-use crate::{WindowId, WinlinkId, winlink_flags};
+use crate::{ClientId, WindowId, WinlinkId, client_flag, tty_flags, winlink_flags};
 
 /// A host that answers from its fields.
 #[derive(Default)]
@@ -899,5 +899,91 @@ fn copy_mode_variables_need_the_mode() {
     use crate::window_copy::formats;
     for f in [formats::search_match, formats::cursor_word, formats::cursor_line, formats::cursor_hyperlink] {
         assert_eq!(f(&vars), VarValue::None);
+    }
+}
+
+/// The value of variable `name` for client `c`.
+fn get_client(name: &str, c: &client, host: &TestHost) -> Option<String> {
+    let mouse = mouse_event::default();
+    let vars = Vars {
+        kind: format_type::FORMAT_TYPE_UNKNOWN,
+        session: None,
+        winlink: None,
+        window: None,
+        pane: None,
+        client: Some(c),
+        buffer: None,
+        mouse: &mouse,
+        host,
+    };
+    text((find(name.as_bytes()).unwrap().get)(&vars))
+}
+
+#[test]
+fn client_variables_of_a_new_client() {
+    let host = TestHost::default();
+    let c = client::new(ClientId(7));
+    let cases = [
+        ("client_name", Some("")),
+        ("client_width", Some("80")),
+        // The terminal has not started.
+        ("client_height", None),
+        ("client_cell_width", None),
+        ("client_flags", Some("focused")),
+        ("client_key_table", Some("root")),
+        ("client_prefix", Some("0")),
+        ("client_pid", Some("0")),
+        ("client_readonly", Some("0")),
+        ("client_utf8", Some("0")),
+        ("client_control_mode", Some("0")),
+        ("client_tty", Some("")),
+        ("client_termname", Some("")),
+        ("client_termtype", Some("")),
+        ("client_termfeatures", Some("")),
+        ("client_written", Some("0")),
+        ("client_discarded", Some("0")),
+        ("client_session", None),
+        ("client_last_session", None),
+    ];
+    for (name, want) in cases {
+        assert_eq!(get_client(name, &c, &host).as_deref(), want, "{name}");
+    }
+    assert!(get_client("client_created", &c, &host).is_some());
+    assert_eq!(get_client("client_created", &c, &host), get_client("client_activity", &c, &host));
+}
+
+#[test]
+fn client_variables_of_an_attached_client() {
+    let host = TestHost::default();
+    let mut c = client::new(ClientId(7));
+    c.name = "/dev/pts/3".to_string();
+    c.ttyname = Some("/dev/pts/3".to_string());
+    c.term_name = Some("xterm-256color".to_string());
+    c.pid = 4242;
+    c.flags |= client_flag::ATTACHED | client_flag::READONLY | client_flag::UTF8;
+    c.tty.flags |= tty_flags::TTY_STARTED;
+    c.tty.state.sx = 120;
+    c.tty.state.sy = 40;
+    c.tty.xpixel = 9;
+    c.tty.ypixel = 18;
+    c.tty.written = 1234;
+    c.tty.discarded_total = 5;
+    let cases = [
+        ("client_name", Some("/dev/pts/3")),
+        ("client_tty", Some("/dev/pts/3")),
+        ("client_termname", Some("xterm-256color")),
+        ("client_pid", Some("4242")),
+        ("client_flags", Some("attached,focused,read-only,UTF-8")),
+        ("client_readonly", Some("1")),
+        ("client_utf8", Some("1")),
+        ("client_width", Some("120")),
+        ("client_height", Some("40")),
+        ("client_cell_width", Some("9")),
+        ("client_cell_height", Some("18")),
+        ("client_written", Some("1234")),
+        ("client_discarded", Some("5")),
+    ];
+    for (name, want) in cases {
+        assert_eq!(get_client(name, &c, &host).as_deref(), want, "{name}");
     }
 }

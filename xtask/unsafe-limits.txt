@@ -86,13 +86,13 @@
 79 src/screen_write.rs
 38 src/server.rs
 15 src/server_acl/mod.rs
-139 src/server_client.rs
+138 src/server_client.rs
 57 src/server_fn.rs
-66 src/session_.rs
+64 src/session_.rs
 10 src/session_ops.rs
 18 src/sort_get.rs
 8 src/spawn.rs
-50 src/status.rs
+48 src/status.rs
 4 src/style_.rs
 23 src/tmux.rs
 134 src/tty_.rs
@@ -102,7 +102,7 @@
 5 src/utempter.rs
 9 src/utf8.rs
 2 src/wait_channel/mod.rs
-183 src/window_.rs
+179 src/window_.rs
 12 src/window_border.rs
 26 src/window_buffer/mod.rs
 24 src/window_client/mod.rs

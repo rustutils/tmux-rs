@@ -204,6 +204,119 @@ pub unsafe fn server_client_is_default_key_table(c: *mut client, table: &KeyTabl
     unsafe { server_client_with_default_key_table(c, |name| table.name == name) }
 }
 
+impl client {
+    /// A client with `id`, not connected to anything: no peer, no file
+    /// descriptors, an 80 by 24 terminal state that is not open, a one
+    /// row status line, the root key table, a new environment and its
+    /// creation time now. [`server_client_create`] makes one for each
+    /// connection; tests make them to ask about a client.
+    pub fn new(id: ClientId) -> Self {
+        let now = Timestamp::now();
+        // SAFETY: a TtyState, a termios and a grid cell are plain values
+        // valid when all their bytes are zero (C sets them up so).
+        let (state, tio, style) = unsafe {
+            (
+                zeroed::<tty_out::TtyState>(),
+                zeroed::<termios>(),
+                zeroed::<GridCell>(),
+            )
+        };
+        client {
+            id,
+            input_requests: Vec::new(),
+            source_file_depth: 0,
+            redraw_scene: None,
+            name: String::new(),
+            peer: PeerId::default(),
+            queue: cmdq_list::default(),
+            windows: BTreeMap::new(),
+            control_state: None,
+            pause_age: 0,
+            pid: 0,
+            fd: -1,
+            out_fd: -1,
+            retval: 0,
+            creation_time: now,
+            activity_time: now,
+            last_activity_time: Timestamp::default(),
+            environ: Box::new(Environ::new()),
+            jobs: None,
+            cycle_timer: None,
+            title: None,
+            path: None,
+            progress_bar: progress_bar::default(),
+            cwd: None,
+            term_name: None,
+            term_features: tty_features::Features::default(),
+            term_nofeatures: tty_features::Features::default(),
+            term_type: None,
+            term_caps: Vec::new(),
+            ttyname: None,
+            user: std::cell::OnceCell::new(),
+            tty: tty {
+                client: id,
+                fd: -1,
+                utf8: false,
+                written: 0,
+                start_timer: None,
+                size_timer: None,
+                clipboard_timer: None,
+                last_requests: 0,
+                state: tty_out::TtyState { sx: 80, sy: 24, ..state },
+                // The default colour, not black, until they are worked
+                // out.
+                theme_colours: ThemeColours::default(),
+                xpixel: 0,
+                ypixel: 0,
+                oflag: 0,
+                oox: 0,
+                ooy: 0,
+                osx: 0,
+                osy: 0,
+                event_in: None,
+                in_: evbuffer::new(),
+                event_out: None,
+                out: evbuffer::new(),
+                timer: None,
+                discarded: 0,
+                discarded_total: 0,
+                tio,
+                flags: tty_flags::empty(),
+                term: None,
+                key_timer: None,
+                key_parser: tty_keys::parser::KeyParser::default(),
+                queries: tty_keys::parser::Queries::default(),
+            },
+            redraw: 0,
+            repeat_timer: None,
+            click_timer: None,
+            mouse: ClientMouse::default(),
+            exit_timer: None,
+            // 3.8 starts with a zeroed style.
+            status: status_line::StatusLine::new(screen::new(80, 1, 0), style),
+            status_timer: None,
+            flags: client_flag::FOCUSED,
+            exit_type: exit_type::CLIENT_EXIT_RETURN,
+            exit_msgtype: msgtype::MSG_ZERO,
+            exit_session: None,
+            exit_message: None,
+            keys: ClientKeys::new(KeyTableRef::get_or_create(b"root")),
+            message_timer: None,
+            prompt: None,
+            prompt_state: cmd_find_state::default(),
+            prompt_wait: None,
+            session: None,
+            last_session: None,
+            pan_window: None,
+            pan_ox: 0,
+            pan_oy: 0,
+            overlay: None,
+            overlay_timer: None,
+            files: BTreeMap::new(),
+        }
+    }
+}
+
 /// Create a new client.
 ///
 /// Allocates the client in the global `CLIENT_REGISTRY` (as a `Box<client>`),
@@ -214,76 +327,15 @@ pub unsafe fn server_client_create(fd: i32) -> *mut client {
     unsafe {
         setblocking(fd, 0);
 
-        // Allocate and register with a unique ClientId.
-        // Uses xcalloc1 (zeroed malloc) for the allocation, same as before.
-        // The raw pointer is wrapped in a Box via from_raw so the registry
-        // owns the allocation. The Box uses the same allocator (libc malloc)
-        // as xcalloc1 via the global allocator, so this is safe.
         let id = ClientId(NEXT_CLIENT_ID);
         NEXT_CLIENT_ID += 1;
-        let c: *mut client = xcalloc1();
-        (*c).id = id;
-        // The default colour, not black, until they are worked out.
-        (*c).tty.theme_colours = ThemeColours::default();
-        // Explicitly initialize Option<String> fields. xcalloc1 zeroes the
-        // memory, but `Option<String>::None` is not guaranteed to be the
-        // all-zeros bit pattern unless the compiler decides to apply niche
-        // optimization through Vec → RawVec → NonNull. Belt-and-suspenders.
-        std::ptr::write(&raw mut (*c).input_requests, Vec::new());
-        std::ptr::write(&raw mut (*c).redraw_scene, None);
-        std::ptr::write(&raw mut (*c).ttyname, None);
-        std::ptr::write(&raw mut (*c).name, String::new());
-        std::ptr::write(&raw mut (*c).user, std::cell::OnceCell::new());
-        std::ptr::write(&raw mut (*c).title, None);
-        std::ptr::write(&raw mut (*c).path, None);
-        (*c).progress_bar = progress_bar::default();
-        std::ptr::write(&raw mut (*c).term_name, None);
-        std::ptr::write(&raw mut (*c).term_type, None);
-        std::ptr::write(&raw mut (*c).term_caps, Vec::new());
-        (*c).pan_window = None;
-        std::ptr::write(&raw mut (*c).prompt, None);
-        std::ptr::write(&raw mut (*c).prompt_wait, None);
-        std::ptr::write(&raw mut (*c).exit_session, None);
-        std::ptr::write(&raw mut (*c).exit_message, None);
-        std::ptr::write(&raw mut (*c).cwd, None);
-        let boxed = Box::from_raw(c);
+        let mut boxed = Box::new(client::new(id));
+        let c: *mut client = &raw mut *boxed;
         (*(&raw mut CLIENT_REGISTRY)).insert(id, boxed);
-        // c remains valid. Box::from_raw moved ownership to the registry,
-        // but the heap address is stable.
+        // c remains valid: the registry owns the box, whose heap address
+        // is stable.
 
         (*c).peer = proc_add_peer(SERVER_PROC, fd, PeerHandler::Server(id));
-
-        (*c).creation_time = Timestamp::now();
-        (*c).activity_time = (*c).creation_time;
-
-        std::ptr::write(&raw mut (*c).environ, Box::new(Environ::new()));
-
-        (*c).fd = -1;
-        (*c).tty.fd = -1;
-        (*c).out_fd = -1;
-
-        std::ptr::write(&raw mut (*c).queue, cmdq_list::default());
-        (*c).windows = BTreeMap::new();
-        (*c).files = BTreeMap::new();
-
-        (*c).tty.state.sx = 80;
-        (*c).tty.state.sy = 24;
-
-        status_init(c);
-        (*c).flags |= client_flag::FOCUSED;
-
-        std::ptr::write(
-            &raw mut (*c).keys,
-            ClientKeys::new(KeyTableRef::get_or_create(b"root")),
-        );
-
-        std::ptr::write(&raw mut (*c).repeat_timer, None);
-        std::ptr::write(&raw mut (*c).click_timer, None);
-        std::ptr::write(&raw mut (*c).mouse, ClientMouse::default());
-        std::ptr::write(&raw mut (*c).exit_timer, None);
-        std::ptr::write(&raw mut (*c).message_timer, None);
-        std::ptr::write(&raw mut (*c).overlay, None);
-        std::ptr::write(&raw mut (*c).overlay_timer, None);
 
         log_debug!("new client {:p} ({:?})", c, (*c).id);
         c
@@ -626,27 +678,6 @@ pub unsafe fn client_from_id(id: ClientId) -> Option<*mut client> {
         (*(&raw mut CLIENT_REGISTRY))
             .get_mut(&id)
             .map(|b| &mut **b as *mut client)
-    }
-}
-
-/// Look up a client by ID and return a shared reference, suitable for
-/// read-only access. Returns `None` if the client has been freed.
-///
-/// Part of the Phase 2.4 structural lift: callers that only read from a
-/// client should use this in preference to `client_from_id`. The returned
-/// reference borrows from the registry for `'static` (the registry lives
-/// for the program duration).
-///
-/// **Aliasing rule:** Multiple `&client` references can coexist freely,
-/// but the caller must not also hold a `*mut client` to the same ID and
-/// mutate through it while the reference is alive. There's no borrow
-/// checker enforcement of this in the current hybrid state, so be careful.
-#[expect(dead_code, reason = "Phase 2.4 hook; used opportunistically going forward")]
-pub unsafe fn client_ref(id: ClientId) -> Option<&'static client> {
-    unsafe {
-        (*(&raw const CLIENT_REGISTRY))
-            .get(&id)
-            .map(|b| &**b as &client)
     }
 }
 
