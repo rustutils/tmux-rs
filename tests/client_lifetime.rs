@@ -727,6 +727,15 @@ fn config_client_killed_while_loading() {
             .stderr(Stdio::null())
             .spawn()
             .expect("spawn the first client");
+        // The first client starts the server; on a busy machine that can
+        // take longer than a fixed pause, and the second client would
+        // then start a server of its own (ENG-359). Then a moment more
+        // for the first client to be the server's client.
+        let start = std::time::Instant::now();
+        while !socket.exists() {
+            assert!(start.elapsed() < Duration::from_secs(10), "no server");
+            pause(10);
+        }
         pause(500);
         if kill {
             a.kill().expect("kill the first client");
