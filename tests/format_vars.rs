@@ -819,9 +819,12 @@ fn variables_like_3_8() {
             "{key}:\n  3.8:        {want_value:?}\n  this build: {got_value:?}"
         ));
     }
+    // With TMUX_SERVER_BIN set to 3.8 both sides are 3.8, and the known
+    // differences cannot show.
     let fixed: Vec<_> = KNOWN
         .iter()
         .filter(|(n, _)| !known_differ.contains(n))
+        .filter(|_| harness::server_is_tmux_rs())
         .collect();
     assert!(
         differ.is_empty() && fixed.is_empty(),
