@@ -327,25 +327,17 @@ unsafe fn window_buffer_do_paste(
     }
 }
 
-/// Stores the text from the editor in the buffer being edited, if it is
-/// still the same one. Takes ownership of `buf` and of `arg`, the
-/// [`Edit`] that [`window_buffer_start_edit`] gave the popup.
+/// Stores the text the editor left (`new`, None when there is none) in
+/// the buffer of `ed`, if it is still the same one, and draws the mode
+/// again.
 ///
 /// # Safety
-/// `buf` must be null or `len` bytes from malloc, and `arg` the edit.
-pub unsafe fn window_buffer_edit_close_cb(buf: *mut u8, len: usize, arg: *mut c_void) {
+/// The panes in the registry must be valid.
+unsafe fn window_buffer_edited(ed: Edit, new: Option<Vec<u8>>) {
     unsafe {
-        let ed = Box::from_raw(arg.cast::<Edit>());
-        let new: Vec<u8> = if buf.is_null() {
-            Vec::new()
-        } else {
-            let new = std::slice::from_raw_parts(buf, len).to_vec();
-            free_(buf);
-            new
-        };
-        if new.is_empty() {
+        let Some(new) = new else {
             return;
-        }
+        };
         let Some(pb) = paste_get_name(&ed.name).filter(|pb| pb.order() == ed.order) else {
             return;
         };
@@ -379,14 +371,15 @@ unsafe fn window_buffer_start_edit(
         let Some(pane) = mode.pane() else {
             return;
         };
-        let ed = Box::into_raw(Box::new(Edit {
+        let ed = Edit {
             pane,
             name: pb.name().to_string(),
             order: pb.order(),
-        }));
-        if popup_editor(c, pb.data(), Some(window_buffer_edit_close_cb), ed.cast()) != 0 {
-            drop(Box::from_raw(ed));
-        }
+        };
+        // The popup runs this when it closes, from the server's loop.
+        let edited = Box::new(move |new| window_buffer_edited(ed, new));
+        // Without a popup the edit is dropped.
+        popup_editor(c, pb.data(), edited);
     }
 }
 

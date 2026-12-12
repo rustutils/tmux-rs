@@ -76,7 +76,7 @@
 8 src/pane_pipe.rs
 24 src/pane_prompt.rs
 14 src/paste/mod.rs
-44 src/popup/mod.rs
+38 src/popup/mod.rs
 38 src/proc.rs
 20 src/prompt_draw.rs
 12 src/prompt_history/mod.rs

@@ -166,8 +166,6 @@ pub unsafe fn popup_open(spec: PopupSpec, done: PopupDone) -> bool {
             s,
             c_ptr(&style),
             c_ptr(&border),
-            None,
-            null_mut(),
         ) == 0
     }
 }

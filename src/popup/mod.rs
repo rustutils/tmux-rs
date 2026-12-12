@@ -33,20 +33,21 @@ bitflags::bitflags! {
     }
 }
 
-pub type popup_close_cb = Option<unsafe fn(_: i32, _: *mut c_void)>;
-
 /// What runs when a popup closes, with its program's status: the
-/// continuation of the display-popup that waits for it.
+/// continuation of the display-popup that waits for it, or the end of
+/// an edit.
 pub type PopupDone = Box<dyn FnOnce(i32)>;
-pub type popup_finish_edit_cb = Option<unsafe fn(_: *mut u8, _: usize, _: *mut c_void)>;
+
+/// What runs when the editor's popup closes: the text the editor left,
+/// None when it failed or left nothing.
+pub type PopupEdited = Box<dyn FnOnce(Option<Vec<u8>>)>;
 
 pub struct popup_data {
     pub c: ClientId,
-    /// What runs when the popup closes (the display-popup waiting for
-    /// it). Written with `ptr::write`, the struct is zeroed.
+    /// What runs when the popup closes.
     pub done: Option<PopupDone>,
     pub flags: popup_flag,
-    pub title: *mut u8,
+    pub title: Option<CString>,
 
     /// The styles given to display-popup, applied over popup-style and
     /// popup-border-style at every draw (3.8).
@@ -61,11 +62,9 @@ pub struct popup_data {
     pub palette: colour_palette,
 
     pub job: Option<JobId>,
-    pub ictx: *mut input_ctx,
+    /// The parser of the program's output, once the program runs.
+    pub ictx: Option<Box<input_ctx>>,
     pub status: i32,
-    pub cb: popup_close_cb,
-    pub arg: *mut c_void,
-
 
     /// The place and size, wanted and now, and the drag.
     pub geo: PopupGeometry,
@@ -74,12 +73,6 @@ pub struct popup_data {
     pub lx: u32,
     pub ly: u32,
     pub lb: u32,
-}
-
-pub struct popup_editor {
-    pub path: *mut u8,
-    pub cb: popup_finish_edit_cb,
-    pub arg: *mut c_void,
 }
 
 /// Asks for the popup to be drawn again.
@@ -227,7 +220,7 @@ pub unsafe fn popup_draw_cb(c: *mut client, pd: *mut popup_data) {
                 sy,
                 (*pd).border_lines,
                 &(*pd).border_cell,
-                cstr_to_str_((*pd).title),
+                (*pd).title.as_deref().and_then(|t| t.to_str().ok()),
             );
             screen_write_cursormove(&raw mut ctx, 1, 1, 0);
             screen_write_fast_copy(
@@ -272,42 +265,22 @@ pub unsafe fn popup_draw_cb(c: *mut client, pd: *mut popup_data) {
 ///
 /// # Safety
 /// `pd` must be a valid popup, which is gone afterwards.
-pub unsafe fn popup_free_cb(pd: *mut popup_data) {
+pub unsafe fn popup_free_cb(mut pd: Box<popup_data>) {
     unsafe {
-        let done = (*pd).done.take();
-
-        if let Some(cb) = (*pd).cb {
-            cb((*pd).status, (*pd).arg);
-        }
-
-        if let Some(done) = done {
-            done((*pd).status);
+        if let Some(done) = pd.done.take() {
+            done(pd.status);
         }
         popup_free(pd);
     }
 }
 
-/// Free a popup and drop its reference to the client. Also used when
-/// creating the popup fails, so the input context may not exist yet.
-unsafe fn popup_free(pd: *mut popup_data) {
+/// Frees a popup: its program is stopped. Also used when creating the
+/// popup fails, before its program runs.
+unsafe fn popup_free(pd: Box<popup_data>) {
     unsafe {
-
-        if let Some(job) = (*pd).job {
+        if let Some(job) = pd.job {
             job_free(job);
         }
-        if !(*pd).ictx.is_null() {
-            input_free((*pd).ictx);
-        }
-
-        // free_ below runs no drops.
-        std::ptr::drop_in_place(&raw mut (*pd).s);
-        colour_palette_free(Some(&mut (*pd).palette));
-
-        free_((*pd).title);
-        (*pd).style = None;
-        (*pd).border_style = None;
-        (*pd).done = None;
-        free_(pd);
     }
 }
 
@@ -458,8 +431,11 @@ pub unsafe fn popup_job_update_cb(job: JobId) {
             return;
         }
 
+        let Some(ictx) = (*pd).ictx.as_deref_mut() else {
+            return;
+        };
         input_parse_screen(
-            (*pd).ictx,
+            ictx,
             s,
             WriteTarget::Popup((*pd).c),
             data,
@@ -511,15 +487,14 @@ pub unsafe fn popup_modify(
     flags: Option<popup_flag>,
 ) {
     unsafe {
-        let Some(ClientOverlay::Popup(pd)) = (*c).overlay else {
+        let Some(ClientOverlay::Popup(popup)) = (*c).overlay.as_mut() else {
             debug_assert!(false, "popup_modify without a popup");
             return;
         };
-        let pd = pd.as_ptr();
+        let pd: *mut popup_data = &raw mut **popup;
 
         if !title.is_null() {
-            free_((*pd).title);
-            (*pd).title = xstrdup(title).as_ptr();
+            (*pd).title = Some(CStr::from_ptr(title.cast()).to_owned());
         }
         // Applied now as C does, and again at the next draw.
         let apply = |gc: &mut GridCell, style: &CStr| {
@@ -583,8 +558,6 @@ pub unsafe fn popup_display(
     s: *mut session,
     style: *const u8,
     border_style: *const u8,
-    cb: popup_close_cb,
-    arg: *mut c_void,
 ) -> c_int {
     unsafe {
         let o = if !s.is_null() {
@@ -617,49 +590,53 @@ pub unsafe fn popup_display(
             return -1;
         }
 
-        let pd = xcalloc1::<popup_data>() as *mut popup_data;
-        std::ptr::write(&raw mut (*pd).done, done);
-        (*pd).flags = flags;
-        if !title.is_null() {
-            (*pd).title = xstrdup(title).as_ptr();
-        }
         let copy = |s: *const u8| (!s.is_null()).then(|| CStr::from_ptr(s.cast()).to_owned());
-        std::ptr::write(&raw mut (*pd).style, copy(style));
-        std::ptr::write(&raw mut (*pd).border_style, copy(border_style));
 
-        (*pd).c = (*c).id;
-
-        (*pd).cb = cb;
-        (*pd).arg = arg;
-        (*pd).status = 128 + SIGHUP;
-
-        (*pd).border_lines = lines;
-        style_apply(&mut (*pd).border_cell, o, "popup-border-style", null_mut());
+        let mut border_cell = GRID_DEFAULT_CELL;
+        style_apply(&mut border_cell, o, "popup-border-style", null_mut());
         if !border_style.is_null() {
             let text = CStr::from_ptr(border_style.cast()).to_bytes();
-            style_take_colours(&mut (*pd).border_cell, &GRID_DEFAULT_CELL, text);
+            style_take_colours(&mut border_cell, &GRID_DEFAULT_CELL, text);
         }
-        (*pd).border_cell.attr = GridAttr::empty();
+        border_cell.attr = GridAttr::empty();
 
-        // The popup is zeroed memory, so the screen is written, not
-        // assigned.
-        std::ptr::write(&raw mut (*pd).s, screen::new(jx, jy, 0));
-        screen_set_default_cursor(&raw mut (*pd).s, GLOBAL_W_OPTIONS);
-        // Use ptr::write to avoid dropping the zeroed colour_palette
-        // (Option<Box<[i32]>> fields are safe when zeroed, but be explicit).
-        std::ptr::write(&raw mut (*pd).palette, colour_palette_init());
-        colour_palette_from_option(Some(&mut (*pd).palette), GLOBAL_W_OPTIONS);
-
-        style_apply(&mut (*pd).defaults, o, "popup-style", null_mut());
+        let mut defaults = GRID_DEFAULT_CELL;
+        style_apply(&mut defaults, o, "popup-style", null_mut());
         if !style.is_null() {
             let text = CStr::from_ptr(style.cast()).to_bytes();
-            style_take_colours(&mut (*pd).defaults, &GRID_DEFAULT_CELL, text);
+            style_take_colours(&mut defaults, &GRID_DEFAULT_CELL, text);
         }
-        (*pd).defaults.attr = GridAttr::empty();
+        defaults.attr = GridAttr::empty();
 
-        (*pd).geo = PopupGeometry::new(px, py, sx, sy, lines != box_lines::BOX_LINES_NONE);
+        let mut palette = colour_palette_init();
+        colour_palette_from_option(Some(&mut palette), GLOBAL_W_OPTIONS);
 
-        (*pd).job = job_run(
+        let mut pd = Box::new(popup_data {
+            c: (*c).id,
+            done,
+            flags,
+            title: copy(title),
+            style: copy(style),
+            border_style: copy(border_style),
+            border_cell,
+            border_lines: lines,
+            s: screen::new(jx, jy, 0),
+            defaults,
+            palette,
+            job: None,
+            ictx: None,
+            status: 128 + SIGHUP,
+            geo: PopupGeometry::new(px, py, sx, sy, lines != box_lines::BOX_LINES_NONE),
+            lx: 0,
+            ly: 0,
+            lb: 0,
+        });
+        screen_set_default_cursor(&raw mut pd.s, GLOBAL_W_OPTIONS);
+        // The job's callbacks find the popup by its address, which the
+        // box keeps while the client holds it.
+        let pd_ptr: *mut popup_data = &raw mut *pd;
+
+        pd.job = job_run(
             shellcmd,
             argc,
             argv,
@@ -669,7 +646,7 @@ pub unsafe fn popup_display(
             Some(popup_job_update_cb),
             Some(popup_job_complete_cb),
             None,
-            pd.cast(),
+            pd_ptr.cast(),
             job_flag::JOB_NOWAIT
                 | job_flag::JOB_PTY
                 | job_flag::JOB_KEEPWRITE
@@ -679,60 +656,14 @@ pub unsafe fn popup_display(
         );
         // job_run fails if fork, forkpty or socketpair do (upstream
         // 67e6f824 and 65e81157).
-        let Some(job) = (*pd).job else {
+        let Some(job) = pd.job else {
             popup_free(pd);
             return -1;
         };
-        (*pd).ictx = input_init(job_get_output(job), &raw mut (*pd).palette, c);
+        pd.ictx = Some(Box::from_raw(input_init(job_get_output(job), &raw mut pd.palette, c)));
 
-        server_client_set_overlay(c, 0, ClientOverlay::Popup(NonNull::new_unchecked(pd)));
+        server_client_set_overlay(c, 0, ClientOverlay::Popup(pd));
         0
-    }
-}
-
-pub unsafe fn popup_editor_free(pe: *mut popup_editor) {
-    unsafe {
-        unlink((*pe).path.cast());
-        free_((*pe).path);
-        drop(Box::from_raw(pe));
-    }
-}
-
-pub unsafe fn popup_editor_close_cb(status: i32, arg: *mut c_void) {
-    unsafe {
-        let pe = arg as *mut popup_editor;
-        let mut buf: *mut u8 = null_mut();
-        let mut len: libc::off_t = 0;
-
-        if status != 0 {
-            ((*pe).cb.unwrap())(null_mut(), 0, (*pe).arg);
-            popup_editor_free(pe);
-            return;
-        }
-
-        let f = fopen((*pe).path, c!("r"));
-        if !f.is_null() {
-            fseeko(f, 0, SEEK_END);
-            len = ftello(f);
-            fseeko(f, 0, SEEK_SET);
-
-            // TODO SIZE_MAX is used in C, this check is essentially useless
-            if len == 0
-                || len as usize > usize::MAX
-                || {
-                    buf = malloc(len as usize).cast();
-                    buf.is_null()
-                }
-                || fread(buf.cast(), len as usize, 1, f) != 1
-            {
-                free_(buf);
-                buf = null_mut();
-                len = 0;
-            }
-            fclose(f);
-        }
-        ((*pe).cb.unwrap())(buf, len as usize, (*pe).arg); // callback now owns buffer
-        popup_editor_free(pe);
     }
 }
 
@@ -754,12 +685,14 @@ fn create_temp_file() -> std::path::PathBuf {
     std::env::temp_dir().join(filename)
 }
 
-pub unsafe fn popup_editor(
-    c: *mut client,
-    buf: &[u8],
-    cb: popup_finish_edit_cb,
-    arg: *mut c_void,
-) -> c_int {
+/// Opens `buf` in the editor in a popup on client `c`
+/// (`popup_editor`). `edited` is given the text left when the editor
+/// exits with status 0, None when it fails or leaves nothing. Returns
+/// -1 when no popup opens, and `edited` is dropped without a call.
+///
+/// # Safety
+/// `c` must be a valid client with a session.
+pub unsafe fn popup_editor(c: *mut client, buf: &[u8], edited: PopupEdited) -> c_int {
     unsafe {
         let editor = options_get_string_(GLOBAL_OPTIONS, "editor");
         if *editor == b'\0' {
@@ -771,31 +704,28 @@ pub unsafe fn popup_editor(
             return -1;
         }
 
-        let pe = Box::into_raw(Box::new(popup_editor {
-            path: xstrdup__(
-                path.to_str()
-                    .expect("fixme: temporary path SHOULD be valid string; or should store path buf"),
-            ),
-            cb,
-            arg,
-        }));
-
         let sx = (*c).tty.state.sx * 9 / 10;
         let sy = (*c).tty.state.sy * 9 / 10;
         let px = ((*c).tty.state.sx / 2).wrapping_sub(sx / 2);
         let py = ((*c).tty.state.sy / 2).wrapping_sub(sy / 2);
 
-        let cmd = format_nul!("{} {}", _s(editor), path.display());
+        let cmd = CString::new(format!("{} {}", _s(editor), path.display())).unwrap_or_default();
+        let read = path.clone();
+        let done: PopupDone = Box::new(move |status| {
+            let text = (status == 0).then(|| std::fs::read(&read).ok()).flatten();
+            let _ = std::fs::remove_file(&read);
+            edited(text.filter(|text| !text.is_empty()));
+        });
         if popup_display(
             popup_flag::POPUP_CLOSEEXIT,
             box_lines::BOX_LINES_DEFAULT,
-            None,
+            Some(done),
             px,
             py,
             sx,
             sy,
             None,
-            cmd,
+            cmd.as_ptr().cast(),
             0,
             null_mut(),
             c!("/tmp/"),
@@ -804,15 +734,11 @@ pub unsafe fn popup_editor(
             null_mut(),
             null(),
             null(),
-            Some(popup_editor_close_cb),
-            pe as *mut c_void,
         ) != 0
         {
-            popup_editor_free(pe);
-            free_(cmd);
+            let _ = std::fs::remove_file(&path);
             return -1;
         }
-        free_(cmd);
         0
     }
 }

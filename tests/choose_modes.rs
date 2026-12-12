@@ -1760,6 +1760,41 @@ const CASES: &[ModeCase] = &[
         &["e"],
         BUFFER_MODE,
     ),
+    // An editor that fails or leaves nothing changes nothing.
+    case(
+        "buffer_edit_failed",
+        &[
+            "set",
+            "-g",
+            "editor",
+            "printf 'new' > /dev/null; false",
+            ";",
+            "choose-buffer",
+            "-F",
+            BUFFER_FORMAT,
+            "-t",
+            "0:0.0",
+        ],
+        &["e"],
+        BUFFER_MODE,
+    ),
+    case(
+        "buffer_edit_emptied",
+        &[
+            "set",
+            "-g",
+            "editor",
+            ": >",
+            ";",
+            "choose-buffer",
+            "-F",
+            BUFFER_FORMAT,
+            "-t",
+            "0:0.0",
+        ],
+        &["e"],
+        BUFFER_MODE,
+    ),
     // x asks with what it kills: the session's name, the window's index
     // or the pane's index in its window.
     case(
@@ -2093,6 +2128,8 @@ like_3_8! {
     buffer_pasted_with_p_like_3_8 => "buffer_pasted_with_p",
     buffer_tagged_pasted_like_3_8 => "buffer_tagged_pasted",
     buffer_edited_like_3_8 => "buffer_edited",
+    buffer_edit_failed_like_3_8 => "buffer_edit_failed",
+    buffer_edit_emptied_like_3_8 => "buffer_edit_emptied",
     tree_kill_of_a_session_asked_like_3_8 => "tree_kill_of_a_session_asked",
     tree_kill_of_the_tagged_asked_like_3_8 => "tree_kill_of_the_tagged_asked",
     tree_kill_of_nothing_tagged_like_3_8 => "tree_kill_of_nothing_tagged",
