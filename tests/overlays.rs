@@ -109,8 +109,38 @@ fn with_client(args: &[&str], client: &str) -> Vec<String> {
     args.iter().map(|a| a.replace("CLIENT", client)).collect()
 }
 
-/// Waits until the outer pane's screen stays the same and returns it.
-fn settle(outer: &TmuxTestHarness, target: &str) -> String {
+/// The CPU time process `pid` has used, in clock ticks, None when it
+/// cannot be read (no /proc, or the process is gone).
+fn cpu_ticks(pid: u32) -> Option<u64> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // The fields after the name, which is in parentheses and may hold
+    // spaces: the state, then utime and stime as the 12th and 13th.
+    let fields: Vec<&str> = stat[stat.rfind(')')? + 2..].split(' ').collect();
+    Some(fields.get(11)?.parse::<u64>().ok()? + fields.get(12)?.parse::<u64>().ok()?)
+}
+
+/// The inner server's process and its clients', which `settle` waits on.
+fn inner_pids(inner: &TmuxTestHarness) -> Vec<u32> {
+    let pids = inner
+        .cmd()
+        .args(["list-clients", "-F", "#{pid} #{client_pid}"])
+        .run()
+        .stdout_str();
+    let mut pids: Vec<u32> = pids
+        .split_whitespace()
+        .filter_map(|p| p.parse().ok())
+        .collect();
+    pids.sort_unstable();
+    pids.dedup();
+    pids
+}
+
+/// Waits until the outer pane's screen stays the same while the
+/// processes `busy` (the inner server and clients) use no CPU, and
+/// returns it. A server still working on a key leaves the screen as it
+/// was, and under load (the address sanitizer in CI) a key can take
+/// longer than the screen is watched.
+fn settle(outer: &TmuxTestHarness, target: &str, busy: &[u32]) -> String {
     let capture = || {
         outer
             .cmd()
@@ -118,17 +148,21 @@ fn settle(outer: &TmuxTestHarness, target: &str) -> String {
             .run()
             .stdout_str()
     };
+    let ticks = || busy.iter().map(|&pid| cpu_ticks(pid)).collect::<Vec<_>>();
     let start = Instant::now();
     let mut last = capture();
+    let mut last_ticks = ticks();
     let mut same = 0;
     while same < 5 {
         std::thread::sleep(Duration::from_millis(40));
         let now = capture();
-        if now == last && !now.trim().is_empty() {
+        let now_ticks = ticks();
+        if now == last && now_ticks == last_ticks && !now.trim().is_empty() {
             same += 1;
         } else {
             same = 0;
             last = now;
+            last_ticks = now_ticks;
         }
         assert!(start.elapsed() < T, "the screen does not settle:\n{last}");
     }
@@ -166,7 +200,7 @@ pub(crate) fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
         .args(["list-clients", "-F", "#{client_name}"])
         .run()
         .stdout_trimmed();
-    settle(&outer, "one");
+    settle(&outer, "one", &inner_pids(&inner));
 
     let mut opened: Vec<Child> = Vec::new();
     let mut second = false;
@@ -259,9 +293,13 @@ pub(crate) fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
         }
     }
     std::thread::sleep(Duration::from_millis(200));
-    let screen = settle(&outer, "one");
+    let busy = inner_pids(&inner);
+    let screen = settle(&outer, "one", &busy);
     let second = if second {
-        settle(&outer, "two").lines().map(str::to_string).collect()
+        settle(&outer, "two", &busy)
+            .lines()
+            .map(str::to_string)
+            .collect()
     } else {
         Vec::new()
     };
