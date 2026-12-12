@@ -199,8 +199,8 @@ const fn tall(
 }
 
 /// The template of a chosen case, which keeps the target of the line
-/// chosen. A screen is compared too, but the line the mode was on is
-/// clear from the target even where the drawing differs (ENG-174).
+/// chosen, so the line the mode was on is clear from the answer as well
+/// as from the screen.
 const CHOSEN: &str = "set -g @chosen '%%'";
 
 /// A case whose keys end with choosing a line of a mode opened with the

@@ -203,7 +203,6 @@ regress! {
     check_names = "check-names";
     choose_buffer = "choose-buffer";
     choose_client = "choose-client";
-    #[ignore = "choose-tree draws fewer lines than 3.8"]
     choose_tree = "choose-tree";
     clear_on_attach = "clear-on-attach";
     client_key_order_focus = "client-key-order-focus";
