@@ -783,6 +783,7 @@ fn mode_tree_prompt_fire<D, I>(mode: &Rc<ChooseMode<D, I>>, fire: Fire, result: 
         };
         (op.serial(), op.client, callback)
     };
+    // SAFETY: a client is looked up by its ID, and is null when gone.
     let c = client.and_then(|id| unsafe { client_from_id(id) }).unwrap_or(null_mut());
     let said = callback(mode, c, answer_text(&fire));
     let mut prompt = mode.prompt.borrow_mut();
