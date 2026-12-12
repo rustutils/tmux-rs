@@ -173,7 +173,7 @@ pub unsafe fn server_lock_client(c: *mut client) {
             return;
         }
 
-        tty_stop_tty(&raw mut (*c).tty);
+        tty_stop_tty(&mut (*c).tty);
         tty_raw(
             &(*c).tty,
             tty_term_string((*c).tty.term(), tty_code_code::TTYC_SMCUP),

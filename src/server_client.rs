@@ -610,7 +610,7 @@ pub unsafe fn server_client_lost(c: *mut client) {
             control_stop(c);
         }
         if (*c).flags.intersects(client_flag::TERMINAL) {
-            tty_free(&raw mut (*c).tty);
+            tty_free(&mut (*c).tty);
         }
         // Note: ttyname, term_name, title and path are Option<String> and are
         // dropped automatically when the Box<client> is dropped in
@@ -743,7 +743,7 @@ pub unsafe fn server_client_suspend(c: *mut client) {
             return;
         }
 
-        tty_stop_tty(&raw mut (*c).tty);
+        tty_stop_tty(&mut (*c).tty);
         (*c).flags |= client_flag::SUSPENDED;
         proc_send((*c).peer, msgtype::MSG_SUSPEND, -1, null_mut(), 0);
     }
@@ -2216,7 +2216,7 @@ unsafe fn server_client_dispatch_message(c: *mut client, imsg: *mut imsg) -> i32
                     let (old_sx, old_sy) = ((*c).tty.state.sx, (*c).tty.state.sy);
                     server_client_update_latest(c);
                     tty_resize(&raw mut (*c).tty);
-                    tty_repeat_requests(&raw mut (*c).tty);
+                    tty_repeat_requests(&mut (*c).tty);
                     recalculate_sizes();
                     if !crate::overlay::overlay_resize(c) {
                         server_client_clear_overlay(c);
@@ -2233,7 +2233,7 @@ unsafe fn server_client_dispatch_message(c: *mut client, imsg: *mut imsg) -> i32
                 }
                 server_client_set_session(c, null_mut());
                 recalculate_sizes();
-                tty_close(&raw mut (*c).tty);
+                tty_close(&mut (*c).tty);
                 proc_send((*c).peer, msgtype::MSG_EXITED, -1, null_mut(), 0);
             }
             msgtype::MSG_WAKEUP | msgtype::MSG_UNLOCK => {
@@ -2316,7 +2316,7 @@ pub unsafe fn server_client_command_done(item: *mut cmdq_item, _data: *mut c_voi
             if (*c).flags.intersects(client_flag::CONTROL) {
                 control_ready(c);
             }
-            tty_send_requests(&raw mut (*c).tty);
+            tty_send_requests(&mut (*c).tty);
         }
         cmd_retval::CMD_RETURN_NORMAL
     }

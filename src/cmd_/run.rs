@@ -1863,7 +1863,7 @@ unsafe fn cmd_refresh_client_apply(tc: *mut client, change: ClientRefresh) {
                 tty_update_client_offset(tc);
                 server_redraw_client(tc);
             }
-            ClientRefresh::QueryClipboard => tty_clipboard_query(&raw mut (*tc).tty),
+            ClientRefresh::QueryClipboard => tty_clipboard_query(&mut (*tc).tty),
             ClientRefresh::SetFlags(flags) => {
                 if let Ok(flags) = CString::new(flags) {
                     server_client_set_flags(tc, flags.as_ptr().cast());
@@ -1916,7 +1916,7 @@ unsafe fn cmd_refresh_client_apply(tc: *mut client, change: ClientRefresh) {
                 }
             }
             ClientRefresh::Size(x, y) => {
-                tty_set_size(&raw mut (*tc).tty, x, y, 0, 0);
+                tty_set_size(&mut (*tc).tty, x, y, 0, 0);
                 (*tc).flags |= client_flag::SIZECHANGED;
                 recalculate_sizes_now(1);
             }

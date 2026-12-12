@@ -50,10 +50,8 @@ pub unsafe fn tty_keys_build(tty: *mut tty) {
 }
 
 /// Drops a terminal's key table (`tty_keys_free`).
-pub unsafe fn tty_keys_free(tty: *mut tty) {
-    unsafe {
-        (*tty).key_parser.set_table(KeyTable::new());
-    }
+pub fn tty_keys_free(tty: &mut tty) {
+    tty.key_parser.set_table(KeyTable::new());
 }
 
 /// Takes one key, mouse report or answer from what the terminal sent
@@ -297,7 +295,8 @@ unsafe fn tty_keys_answer(c: *mut client, answer: Answer) {
                 (*tty).queries.have_xda = true;
             }
             Answer::SizeInCells { sx, sy } => {
-                tty_set_size(tty, sx, sy, (*tty).xpixel, (*tty).ypixel);
+                let (xpixel, ypixel) = ((*tty).xpixel, (*tty).ypixel);
+                tty_set_size(&mut *tty, sx, sy, xpixel, ypixel);
             }
             Answer::SizeInPixels { xpixel, ypixel } => {
                 // The size of a cell. C's test for zero is kept, a
@@ -305,7 +304,7 @@ unsafe fn tty_keys_answer(c: *mut client, answer: Answer) {
                 let (sx, sy) = ((*tty).state.sx, (*tty).state.sy);
                 let char_x = if xpixel != 0 { xpixel.checked_div(sx).unwrap_or(0) } else { 0 };
                 let char_y = if ypixel != 0 { ypixel.checked_div(sy).unwrap_or(0) } else { 0 };
-                tty_set_size(tty, sx, sy, char_x, char_y);
+                tty_set_size(&mut *tty, sx, sy, char_x, char_y);
                 tty_invalidate(&mut *tty);
                 (*tty).queries.window_size = false;
                 (*tty).queries.window_size_given_up = false;
