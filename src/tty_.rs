@@ -137,7 +137,7 @@ pub unsafe fn tty_resize(tty: *mut tty) {
                     .as_deref()
                     .is_some_and(|term| term.flags.intersects(term_flags::TERM_VT100LIKE))
             {
-                tty_puts(tty, c!("\x1b[18t\x1b[14t"));
+                tty_puts(&mut *tty, b"\x1b[18t\x1b[14t");
                 (*tty).queries.window_size = true;
                 // 3.8 waits for this answer as long as the client
                 // lives, and waits 500 ms on every escape meanwhile.
@@ -156,7 +156,7 @@ pub unsafe fn tty_resize(tty: *mut tty) {
         }
         // log_debug("%s: %s now %ux%u (%ux%u)", __func__, (*c).name, sx, sy, xpixel, ypixel);
         tty_set_size(tty, sx, sy, xpixel, ypixel);
-        tty_invalidate(tty);
+        tty_invalidate(&mut *tty);
     }
 }
 
@@ -206,7 +206,7 @@ unsafe fn tty_timer_fire(cid: ClientId) {
 
         if (*tty).discarded < TTY_BLOCK_STOP(tty) as usize {
             (*tty).flags &= !tty_flags::TTY_BLOCK;
-            tty_invalidate(tty);
+            tty_invalidate(&mut *tty);
             return;
         }
         (*tty).discarded = 0;
@@ -281,21 +281,22 @@ unsafe fn tty_write_callback_fire(cid: ClientId) {
         }
 
         if !(*tty).out.is_empty() {
-            tty_arm_write(tty, cid);
+            tty_arm_write(&mut (*tty).event_out, (*tty).fd, cid);
         }
     }
 }
 
-/// Arm the one-shot write event for the tty.
-unsafe fn tty_arm_write(tty: *mut tty, cid: ClientId) {
-    unsafe {
-        if (*tty).event_out.is_none() {
-            (*tty).event_out = io_register(
-                (*tty).fd,
-                EV_WRITE,
-                Box::new(move |_fd, _events| tty_write_callback_fire(cid)),
-            );
-        }
+/// Arms the one-shot write event of the tty of client `cid`, on `fd`,
+/// unless `event_out` holds it already.
+fn tty_arm_write(event_out: &mut Option<IoHandle>, fd: c_int, cid: ClientId) {
+    if event_out.is_none() {
+        *event_out = io_register(
+            fd,
+            EV_WRITE,
+            // SAFETY: the callback runs from the event loop, outside any
+            // other use of the client, which it looks up by its ID.
+            Box::new(move |_fd, _events| unsafe { tty_write_callback_fire(cid) }),
+        );
     }
 }
 
@@ -434,13 +435,13 @@ pub unsafe fn tty_start_tty(c: *mut client) {
         }
 
         if options_get_number_(GLOBAL_OPTIONS, "clear-on-attach") != 0 {
-            tty_putcode(tty, tty_code_code::TTYC_SMCUP);
-            tty_putcode(tty, tty_code_code::TTYC_CLEAR);
+            tty_putcode(&mut *tty, tty_code_code::TTYC_SMCUP);
+            tty_putcode(&mut *tty, tty_code_code::TTYC_CLEAR);
         } else {
             // Stay on the terminal's own screen and scroll what it shows
             // away, so that it is kept in the terminal's scrollback.
             let sy = (*tty).state.sy as i32;
-            tty_out(tty, |o| {
+            tty_out(&mut *tty, |o| {
                 o.putcode_ii(tty_code_code::TTYC_CSR, 0, sy - 1);
                 o.putcode_ii(tty_code_code::TTYC_CUP, 0, sy - 1);
                 if o.term.has(tty_code_code::TTYC_INDN) {
@@ -454,19 +455,19 @@ pub unsafe fn tty_start_tty(c: *mut client) {
                 }
             });
         }
-        tty_putcode(tty, tty_code_code::TTYC_SMKX);
+        tty_putcode(&mut *tty, tty_code_code::TTYC_SMKX);
 
         if tty_acs_needed(tty) {
-            tty_putcode(tty, tty_code_code::TTYC_ENACS);
+            tty_putcode(&mut *tty, tty_code_code::TTYC_ENACS);
         }
 
-        tty_putcode(tty, tty_code_code::TTYC_CNORM);
+        tty_putcode(&mut *tty, tty_code_code::TTYC_CNORM);
         if tty_term_has((*tty).term(), tty_code_code::TTYC_KMOUS) {
-            tty_puts(tty, c!("\x1b[?1000l\x1b[?1002l\x1b[?1003l"));
-            tty_puts(tty, c!("\x1b[?1006l\x1b[?1005l"));
+            tty_puts(&mut *tty, b"\x1b[?1000l\x1b[?1002l\x1b[?1003l");
+            tty_puts(&mut *tty, b"\x1b[?1006l\x1b[?1005l");
         }
         if tty_term_has((*tty).term(), tty_code_code::TTYC_ENBP) {
-            tty_putcode(tty, tty_code_code::TTYC_ENBP);
+            tty_putcode(&mut *tty, tty_code_code::TTYC_ENBP);
         }
 
         let cid = (*tty).client;
@@ -476,10 +477,10 @@ pub unsafe fn tty_start_tty(c: *mut client) {
         );
 
         (*tty).flags |= tty_flags::TTY_STARTED;
-        tty_invalidate(tty);
+        tty_invalidate(&mut *tty);
 
         if (*tty).state.ccolour != -1 {
-            tty_out(tty, |o| o.force_cursor_colour(-1));
+            tty_out(&mut *tty, |o| o.force_cursor_colour(-1));
         }
 
         (*c).mouse.reset_drag();
@@ -494,19 +495,19 @@ pub unsafe fn tty_send_requests(tty: *mut tty) {
 
         if (*tty).term().flags.intersects(term_flags::TERM_VT100LIKE) {
             if !(*tty).queries.have_da {
-                tty_puts(tty, c!("\x1b[c"));
+                tty_puts(&mut *tty, b"\x1b[c");
             }
             if !(*tty).queries.have_da2 {
-                tty_puts(tty, c!("\x1b[>c"));
+                tty_puts(&mut *tty, b"\x1b[>c");
             }
             if !(*tty).queries.have_xda {
-                tty_puts(tty, c!("\x1b[>q"));
+                tty_puts(&mut *tty, b"\x1b[>q");
             }
             if !(*tty).queries.have_sync {
-                tty_puts(tty, c!("\x1b[?2026$p"));
+                tty_puts(&mut *tty, b"\x1b[?2026$p");
             }
-            tty_puts(tty, c!("\x1b]10;?\x1b\\"));
-            tty_puts(tty, c!("\x1b]11;?\x1b\\"));
+            tty_puts(&mut *tty, b"\x1b]10;?\x1b\\");
+            tty_puts(&mut *tty, b"\x1b]11;?\x1b\\");
             (*tty).queries.wait_fg = true;
             (*tty).queries.wait_bg = true;
         } else {
@@ -530,8 +531,8 @@ pub unsafe fn tty_repeat_requests(tty: *mut tty) {
         (*tty).last_requests = t;
 
         if (*tty).term().flags.intersects(term_flags::TERM_VT100LIKE) {
-            tty_puts(tty, c!("\x1b]10;?\x1b\\"));
-            tty_puts(tty, c!("\x1b]11;?\x1b\\"));
+            tty_puts(&mut *tty, b"\x1b]10;?\x1b\\");
+            tty_puts(&mut *tty, b"\x1b]11;?\x1b\\");
             (*tty).queries.wait_fg = true;
             (*tty).queries.wait_bg = true;
         }
@@ -567,7 +568,7 @@ pub unsafe fn tty_stop_tty(tty: *mut tty) {
         }
 
         tty_raw(
-            tty,
+            &*tty,
             &tty_term_string_ii(
                 (*tty).term(),
                 tty_code_code::TTYC_CSR,
@@ -576,48 +577,48 @@ pub unsafe fn tty_stop_tty(tty: *mut tty) {
             ),
         );
         if tty_acs_needed(tty) {
-            tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_RMACS));
+            tty_raw(&*tty, tty_term_string((*tty).term(), tty_code_code::TTYC_RMACS));
         }
-        tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_SGR0));
-        tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_RMKX));
+        tty_raw(&*tty, tty_term_string((*tty).term(), tty_code_code::TTYC_SGR0));
+        tty_raw(&*tty, tty_term_string((*tty).term(), tty_code_code::TTYC_RMKX));
         let clear_on_attach = options_get_number_(GLOBAL_OPTIONS, "clear-on-attach") != 0;
         if clear_on_attach {
-            tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_CLEAR));
+            tty_raw(&*tty, tty_term_string((*tty).term(), tty_code_code::TTYC_CLEAR));
         }
         if (*tty).state.cstyle != screen_cursor_style::SCREEN_CURSOR_DEFAULT {
             if tty_term_has((*tty).term(), tty_code_code::TTYC_SE) {
-                tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_SE));
+                tty_raw(&*tty, tty_term_string((*tty).term(), tty_code_code::TTYC_SE));
             } else if tty_term_has((*tty).term(), tty_code_code::TTYC_SS) {
                 tty_raw(
-                    tty,
+                    &*tty,
                     &tty_term_string_i((*tty).term(), tty_code_code::TTYC_SS, 0),
                 );
             }
         }
         if (*tty).state.ccolour != -1 {
-            tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_CR));
+            tty_raw(&*tty, tty_term_string((*tty).term(), tty_code_code::TTYC_CR));
         }
 
-        tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_CNORM));
+        tty_raw(&*tty, tty_term_string((*tty).term(), tty_code_code::TTYC_CNORM));
         if tty_term_has((*tty).term(), tty_code_code::TTYC_KMOUS) {
-            tty_raw(tty, b"\x1b[?1000l\x1b[?1002l\x1b[?1003l");
-            tty_raw(tty, b"\x1b[?1006l\x1b[?1005l");
+            tty_raw(&*tty, b"\x1b[?1000l\x1b[?1002l\x1b[?1003l");
+            tty_raw(&*tty, b"\x1b[?1006l\x1b[?1005l");
         }
         if tty_term_has((*tty).term(), tty_code_code::TTYC_DSBP) {
-            tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_DSBP));
+            tty_raw(&*tty, tty_term_string((*tty).term(), tty_code_code::TTYC_DSBP));
         }
 
-        tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_DSESC));
-        tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_DSFCS));
-        tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_DSEKS));
+        tty_raw(&*tty, tty_term_string((*tty).term(), tty_code_code::TTYC_DSESC));
+        tty_raw(&*tty, tty_term_string((*tty).term(), tty_code_code::TTYC_DSFCS));
+        tty_raw(&*tty, tty_term_string((*tty).term(), tty_code_code::TTYC_DSEKS));
 
         if tty_use_margin(tty) {
-            tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_DSMG));
+            tty_raw(&*tty, tty_term_string((*tty).term(), tty_code_code::TTYC_DSMG));
         }
         if clear_on_attach {
-            tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_RMCUP));
+            tty_raw(&*tty, tty_term_string((*tty).term(), tty_code_code::TTYC_RMCUP));
         } else {
-            tty_raw(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_CLEAR));
+            tty_raw(&*tty, tty_term_string((*tty).term(), tty_code_code::TTYC_CLEAR));
         }
 
         setblocking((*tty).fd, 1);
@@ -665,76 +666,108 @@ pub unsafe fn tty_update_features(c: *mut client) {
         tty_term_apply_client_features(c);
 
         if tty_use_margin(tty) {
-            tty_putcode(tty, tty_code_code::TTYC_ENMG);
+            tty_putcode(&mut *tty, tty_code_code::TTYC_ENMG);
         }
         if options_get_number_(GLOBAL_OPTIONS, "extended-keys") != 0 {
-            tty_puts_(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_ENEKS));
+            tty_puts_string(&mut *tty, tty_code_code::TTYC_ENEKS);
         }
         if options_get_number_(GLOBAL_OPTIONS, "focus-events") != 0 {
-            tty_puts_(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_ENFCS));
+            tty_puts_string(&mut *tty, tty_code_code::TTYC_ENFCS);
         }
-        tty_puts_(tty, tty_term_string((*tty).term(), tty_code_code::TTYC_ENESC));
+        tty_puts_string(&mut *tty, tty_code_code::TTYC_ENESC);
 
         // Features might have changed since the first draw during attach. For
         // example, this happens when DA responses are received.
         server_redraw_client(c);
 
-        tty_invalidate(tty);
+        tty_invalidate(&mut *tty);
     }
 }
 
-pub unsafe fn tty_raw(tty: *mut tty, mut s: &[u8]) {
-    unsafe {
-        for _ in 0..5 {
-            let n = libc::write((*tty).fd, s.as_ptr().cast(), s.len());
-            if n >= 0 {
-                s = &s[n as usize..];
-                if s.is_empty() {
-                    break;
-                }
-            } else if n == -1 && errno!() != libc::EAGAIN {
+/// Writes `s` to the terminal straight away, past the output buffer,
+/// trying a few times while it would block.
+pub fn tty_raw(tty: &tty, mut s: &[u8]) {
+    for _ in 0..5 {
+        // SAFETY: `s` is a valid buffer of its length; a bad fd only
+        // makes write fail.
+        let n = unsafe { libc::write(tty.fd, s.as_ptr().cast(), s.len()) };
+        if n >= 0 {
+            s = &s[n as usize..];
+            if s.is_empty() {
                 break;
             }
-            libc::usleep(100);
+        } else if std::io::Error::last_os_error().raw_os_error() != Some(libc::EAGAIN) {
+            break;
+        }
+        // SAFETY: usleep has no preconditions.
+        unsafe { libc::usleep(100) };
+    }
+}
+
+/// The sink of a tty's writer: the output buffer and what goes with it,
+/// borrowed apart from the state the writer holds.
+pub(crate) struct TtyBuffer<'a> {
+    client: ClientId,
+    fd: c_int,
+    utf8: bool,
+    flags: &'a mut tty_flags,
+    out: &'a mut evbuffer,
+    written: &'a mut usize,
+    discarded: &'a mut usize,
+    event_out: &'a mut Option<IoHandle>,
+}
+
+/// The sink of `$tty`, a `&mut tty`, borrowing only the fields it needs
+/// so that the state and the description can be borrowed beside it.
+macro_rules! tty_buffer {
+    ($tty:expr) => {
+        TtyBuffer {
+            client: $tty.client,
+            fd: $tty.fd,
+            utf8: $tty.utf8,
+            flags: &mut $tty.flags,
+            out: &mut $tty.out,
+            written: &mut $tty.written,
+            discarded: &mut $tty.discarded,
+            event_out: &mut $tty.event_out,
+        }
+    };
+}
+
+impl TtyBuffer<'_> {
+    /// Queues `bytes` for the terminal (`tty_add`). While the terminal
+    /// is blocked they are only counted.
+    fn add(&mut self, bytes: &[u8]) {
+        if self.flags.intersects(tty_flags::TTY_BLOCK) {
+            *self.discarded += bytes.len();
+            return;
+        }
+
+        self.out.add(bytes);
+        *self.written += bytes.len();
+
+        TTY_LOG.with_borrow_mut(|log| {
+            if let Some(log) = log {
+                _ = std::io::Write::write(log, bytes);
+            }
+        });
+        if self.flags.intersects(tty_flags::TTY_STARTED) {
+            tty_arm_write(self.event_out, self.fd, self.client);
         }
     }
 }
 
-/// The sink of a tty's writer: what `tty_add` does with bytes, and the
-/// option the writer asks for.
-pub(crate) struct TtyBuffer {
-    tty: *mut tty,
-}
-
-impl TtyBuffer {
-    /// A sink that writes to `tty`.
-    ///
-    /// # Safety
-    /// `tty` must be a valid tty with its client for as long as the sink
-    /// is used.
-    unsafe fn new(tty: *mut tty) -> Self {
-        Self { tty }
-    }
-}
-
-impl TtySink for TtyBuffer {
+impl TtySink for TtyBuffer<'_> {
     fn write(&mut self, bytes: &[u8]) {
-        // SAFETY: the tty is valid, as `new` asks. tty_add touches the
-        // output buffer, the counters and the write event, and never the
-        // state that the writer holds.
-        unsafe { tty_add(self.tty, bytes.as_ptr(), bytes.len()) }
+        self.add(bytes);
     }
 
     fn utf8(&self) -> bool {
-        // SAFETY: the tty is valid, as `new` asks. Its utf8 flag is not
-        // part of the state that the writer holds.
-        unsafe { (*self.tty).utf8 }
+        self.utf8
     }
 
     fn must_arrive(&mut self) {
-        // SAFETY: the tty is valid, as `new` asks. Its flags are not
-        // part of the state that the writer holds.
-        unsafe { (*self.tty).flags |= tty_flags::TTY_NOBLOCK };
+        *self.flags |= tty_flags::TTY_NOBLOCK;
     }
 
     fn italics_as_standout(&self) -> bool {
@@ -749,55 +782,41 @@ impl TtySink for TtyBuffer {
 /// Runs `f` with a writer over `tty`: its state, its description and
 /// what the client is like.
 ///
-/// # Safety
-/// `tty` must be a valid, open tty with its client. `f` must not reach
-/// the tty's state by another way.
+/// # Panics
+/// When the tty is not open.
 #[inline]
-pub(crate) unsafe fn tty_out<R>(tty: *mut tty, f: impl FnOnce(&mut TtyOut<'_, TtyBuffer>) -> R) -> R {
-    unsafe {
-        let env = TtyEnv {
-            blocked: (*tty).flags.intersects(tty_flags::TTY_BLOCK),
-            nocursor: (*tty).flags.intersects(tty_flags::TTY_NOCURSOR),
-            started: (*tty).flags.intersects(tty_flags::TTY_STARTED),
-            theme_colours: (*tty).theme_colours,
-        };
-        let mut sink = TtyBuffer::new(tty);
-        let mut out = TtyOut {
-            st: &mut (*tty).state,
-            term: (*tty).term(),
-            env,
-            sink: &mut sink,
-        };
-        f(&mut out)
-    }
+pub(crate) fn tty_out<R>(tty: &mut tty, f: impl FnOnce(&mut TtyOut<'_, TtyBuffer<'_>>) -> R) -> R {
+    let env = TtyEnv {
+        blocked: tty.flags.intersects(tty_flags::TTY_BLOCK),
+        nocursor: tty.flags.intersects(tty_flags::TTY_NOCURSOR),
+        started: tty.flags.intersects(tty_flags::TTY_STARTED),
+        theme_colours: tty.theme_colours,
+    };
+    let mut sink = tty_buffer!(tty);
+    let mut out = TtyOut {
+        st: &mut tty.state,
+        term: tty.term.as_deref().expect("the tty is open"),
+        env,
+        sink: &mut sink,
+    };
+    f(&mut out)
 }
 
 /// Writes a capability (`tty_putcode`).
-///
-/// # Safety
-/// `tty` must be a valid, open tty.
-pub unsafe fn tty_putcode(tty: *mut tty, code: tty_code_code) {
-    unsafe { tty_out(tty, |o| o.putcode(code)) }
+pub fn tty_putcode(tty: &mut tty, code: tty_code_code) {
+    tty_out(tty, |o| o.putcode(code));
 }
 
 /// Writes a capability with one number.
-///
-/// # Safety
-/// `tty` must be a valid, open tty.
-pub unsafe fn tty_putcode_i(tty: *mut tty, code: tty_code_code, a: i32) {
-    unsafe { tty_out(tty, |o| o.putcode_i(code, a)) }
+pub fn tty_putcode_i(tty: &mut tty, code: tty_code_code, a: i32) {
+    tty_out(tty, |o| o.putcode_i(code, a));
 }
 
-/// Writes a capability with two strings, nothing when one is NULL.
-///
-/// # Safety
-/// `tty` must be a valid, open tty and `a` and `b` NULL or C strings.
-pub unsafe fn tty_putcode_ss(tty: *mut tty, code: tty_code_code, a: *const u8, b: *const u8) {
-    unsafe {
-        if !a.is_null() && !b.is_null() {
-            let (a, b) = (CStr::from_ptr(a.cast()).to_bytes(), CStr::from_ptr(b.cast()).to_bytes());
-            tty_out(tty, |o| o.putcode_ss(code, a, b));
-        }
+/// Writes a capability with two strings.
+pub fn tty_putcode_ss(tty: &mut tty, code: tty_code_code, a: &[u8], b: &[u8]) {
+    tty_out(tty, |o| o.putcode_ss(code, a, b));
+    if tty.flags.intersects(tty_flags::TTY_STARTED) {
+        tty_arm_write(&mut tty.event_out, tty.fd, tty.client);
     }
 }
 
@@ -1156,7 +1175,7 @@ pub(crate) unsafe fn tty_write(
                 screen: s,
                 overlay: overlay.as_ref().map(|o| o as &dyn Overlay),
             };
-            if tty_out(&raw mut (*c).tty, |o| o.command(cmd, &draw)) == Outcome::Redraw {
+            if tty_out(&mut (*c).tty, |o| o.command(cmd, &draw)) == Outcome::Redraw {
                 tty_target_redraw(target);
             }
         });
@@ -1182,7 +1201,7 @@ pub(crate) unsafe fn tty_write_sync(
             // An overlay starts only if requested. A pane always starts
             // when an overlay lies over it.
             if sync || (!overlay && (*c).overlay.is_some()) {
-                tty_sync_start(&raw mut (*c).tty);
+                tty_sync_start(&mut (*c).tty);
             }
         });
     }
@@ -1298,13 +1317,13 @@ unsafe fn tty_sixelimage(tty: *mut tty, ctx: &TtyCtx, im: *mut image) {
         }
         if !data.is_null() {
             log_debug!("tty_cmd_sixelimage: {} bytes: {}", size, _s(data));
-            tty_region_off(tty);
-            tty_margin_off(tty);
-            tty_cursor(tty, at.x, at.y);
+            tty_region_off(&mut *tty);
+            tty_margin_off(&mut *tty);
+            tty_cursor(&mut *tty, at.x, at.y);
 
             (*tty).flags |= tty_flags::TTY_NOBLOCK;
-            tty_add(tty, data, size);
-            tty_invalidate(tty);
+            tty_add(&mut *tty, std::slice::from_raw_parts(data, size));
+            tty_invalidate(&mut *tty);
             free_(data);
         }
 
@@ -1320,118 +1339,76 @@ unsafe fn tty_sixelimage(tty: *mut tty, ctx: &TtyCtx, im: *mut image) {
 /// # Safety
 /// `tty` must be a valid tty, `flags` a C string and `buf` valid for
 /// `len` bytes.
-pub unsafe fn tty_set_selection(tty: *mut tty, flags: *const u8, buf: *const u8, len: usize) {
-    unsafe {
-        if !(*tty).flags.intersects(tty_flags::TTY_STARTED) {
-            return;
-        }
-        let flags = CStr::from_ptr(flags.cast()).to_bytes();
-        let data = std::slice::from_raw_parts(buf, len);
+/// Writes the string of capability `code` as it is, nothing when the
+/// terminal does not have it.
+fn tty_puts_string(tty: &mut tty, code: tty_code_code) {
+    let s = tty_term_string(tty.term(), code).to_vec();
+    tty_puts(tty, &s);
+}
+
+/// Sets the terminal's clipboard `flags` to `data`, when it is started.
+pub fn tty_set_selection(tty: &mut tty, flags: &[u8], data: &[u8]) {
+    if tty.flags.intersects(tty_flags::TTY_STARTED) {
         tty_out(tty, |o| o.set_selection(flags, data));
     }
 }
 
 
-pub unsafe fn tty_add(tty: *mut tty, buf: *const u8, len: usize) {
-    unsafe {
-        if (*tty).flags.intersects(tty_flags::TTY_BLOCK) {
-            (*tty).discarded += len;
-            return;
-        }
+/// Queues `bytes` for the terminal, or counts them while it is blocked.
+pub fn tty_add(tty: &mut tty, bytes: &[u8]) {
+    tty_buffer!(tty).add(bytes);
+}
 
-        (*tty).out.add(std::slice::from_raw_parts(buf, len));
-        (*tty).written += len;
-
-        TTY_LOG.with_borrow_mut(|log| {
-            if let Some(log) = log {
-                _ = std::io::Write::write(log, std::slice::from_raw_parts(buf, len));
-            }
-        });
-        if (*tty).flags.intersects(tty_flags::TTY_STARTED) {
-            tty_arm_write(tty, (*tty).client);
-        }
+/// Writes `s` as it is.
+pub fn tty_puts(tty: &mut tty, s: &[u8]) {
+    if !s.is_empty() {
+        tty_add(tty, s);
     }
 }
 
-pub unsafe fn tty_puts(tty: *mut tty, s: *const u8) {
-    unsafe {
-        if *s != b'\0' {
-            tty_add(tty, s, strlen(s));
-        }
-    }
+/// Sets the terminal's title, when it can.
+pub fn tty_set_title(tty: &mut tty, title: &[u8]) {
+    tty_set_string(tty, tty_code_code::TTYC_TSL, title);
 }
 
-pub unsafe fn tty_puts_(tty: *mut tty, s: &[u8]) {
-    unsafe {
-        if !s.is_empty() {
-            tty_add(tty, s.as_ptr(), s.len());
-        }
+/// Writes `string` between capability `code` and Fsl, when the terminal
+/// has both.
+fn tty_set_string(tty: &mut tty, code: tty_code_code, string: &[u8]) {
+    if !tty_term_has(tty.term(), code) || !tty_term_has(tty.term(), tty_code_code::TTYC_FSL) {
+        return;
     }
-}
-
-
-pub unsafe fn tty_set_title(tty: *mut tty, title: *const u8) {
-    unsafe {
-        if !tty_term_has((*tty).term(), tty_code_code::TTYC_TSL)
-            || !tty_term_has((*tty).term(), tty_code_code::TTYC_FSL)
-        {
-            return;
-        }
-
-        tty_putcode(tty, tty_code_code::TTYC_TSL);
-        tty_puts(tty, title);
-        tty_putcode(tty, tty_code_code::TTYC_FSL);
-    }
+    tty_putcode(tty, code);
+    tty_puts(tty, string);
+    tty_putcode(tty, tty_code_code::TTYC_FSL);
 }
 
 /// Tells the terminal a progress bar's state and progress, when it has
 /// the Spb capability (`tty_set_progress_bar`).
-///
-/// # Safety
-/// `tty` must be a valid, open tty.
-pub unsafe fn tty_set_progress_bar(tty: *mut tty, bar: progress_bar) {
-    unsafe {
-        tty_out(tty, |o| {
-            if o.term.has(tty_code_code::TTYC_SPB) {
-                o.putcode_ii(tty_code_code::TTYC_SPB, bar.state as i32, bar.progress);
-            }
-        });
-    }
-}
-
-pub unsafe fn tty_set_path(tty: *mut tty, title: *const u8) {
-    unsafe {
-        if !tty_term_has((*tty).term(), tty_code_code::TTYC_SWD)
-            || !tty_term_has((*tty).term(), tty_code_code::TTYC_FSL)
-        {
-            return;
+pub fn tty_set_progress_bar(tty: &mut tty, bar: progress_bar) {
+    tty_out(tty, |o| {
+        if o.term.has(tty_code_code::TTYC_SPB) {
+            o.putcode_ii(tty_code_code::TTYC_SPB, bar.state as i32, bar.progress);
         }
-
-        tty_putcode(tty, tty_code_code::TTYC_SWD);
-        tty_puts(tty, title);
-        tty_putcode(tty, tty_code_code::TTYC_FSL);
-    }
+    });
 }
 
+/// Sets the terminal's working directory, when it can.
+pub fn tty_set_path(tty: &mut tty, path: &[u8]) {
+    tty_set_string(tty, tty_code_code::TTYC_SWD, path);
+}
 
 /// Sets the terminal's modes to `mode`, with the cursor as screen `s`
-/// asks when it is not NULL (`tty_update_mode`).
-///
-/// # Safety
-/// `tty` must be a valid, open tty and `s` NULL or a valid screen.
-pub unsafe fn tty_update_mode(tty: *mut tty, mode: mode_flag, s: *mut screen) {
-    unsafe {
-        let look = (!s.is_null()).then(|| CursorLook {
-            ccolour: (*s).ccolour,
-            default_ccolour: (*s).default_ccolour,
-            cstyle: (*s).cstyle,
-            default_cstyle: (*s).default_cstyle,
-            default_mode: (*s).default_mode,
-        });
-        tty_out(tty, |o| o.update_mode(mode, look.as_ref()));
-    }
+/// asks when there is one (`tty_update_mode`).
+pub fn tty_update_mode(tty: &mut tty, mode: mode_flag, s: Option<&screen>) {
+    let look = s.map(|s| CursorLook {
+        ccolour: s.ccolour,
+        default_ccolour: s.default_ccolour,
+        cstyle: s.cstyle,
+        default_cstyle: s.default_cstyle,
+        default_mode: s.default_mode,
+    });
+    tty_out(tty, |o| o.update_mode(mode, look.as_ref()));
 }
-
 
 /// Is this window bigger than the terminal?
 pub unsafe fn tty_window_bigger(c: *mut client) -> bool {
@@ -1608,118 +1585,66 @@ pub unsafe fn tty_check_overlay_range(c: *mut client, px: u32, py: u32, nx: u32,
 }
 
 
-pub unsafe fn tty_sync_start(tty: *mut tty) {
-    unsafe {
-        if (*tty).flags.intersects(tty_flags::TTY_BLOCK) {
-            return;
-        }
-        if (*tty).flags.intersects(tty_flags::TTY_SYNCING) {
-            return;
-        }
-        (*tty).flags |= tty_flags::TTY_SYNCING;
-
-        if tty_term_has((*tty).term(), tty_code_code::TTYC_SYNC) {
-            
-            tty_putcode_i(tty, tty_code_code::TTYC_SYNC, 1);
-        }
+/// Starts synchronized output, when the terminal has it and it has not
+/// started yet.
+pub fn tty_sync_start(tty: &mut tty) {
+    if tty.flags.intersects(tty_flags::TTY_BLOCK | tty_flags::TTY_SYNCING) {
+        return;
+    }
+    tty.flags |= tty_flags::TTY_SYNCING;
+    if tty_term_has(tty.term(), tty_code_code::TTYC_SYNC) {
+        tty_putcode_i(tty, tty_code_code::TTYC_SYNC, 1);
     }
 }
 
-pub unsafe fn tty_sync_end(tty: *mut tty) {
-    unsafe {
-        if (*tty).flags.intersects(tty_flags::TTY_BLOCK) {
-            return;
-        }
-        if !(*tty).flags.intersects(tty_flags::TTY_SYNCING) {
-            return;
-        }
-        (*tty).flags &= !tty_flags::TTY_SYNCING;
-
-        if tty_term_has((*tty).term(), tty_code_code::TTYC_SYNC) {
-            
-            tty_putcode_i(tty, tty_code_code::TTYC_SYNC, 2);
-        }
+/// Ends synchronized output, when it was started.
+pub fn tty_sync_end(tty: &mut tty) {
+    if tty.flags.intersects(tty_flags::TTY_BLOCK) || !tty.flags.intersects(tty_flags::TTY_SYNCING) {
+        return;
+    }
+    tty.flags &= !tty_flags::TTY_SYNCING;
+    if tty_term_has(tty.term(), tty_code_code::TTYC_SYNC) {
+        tty_putcode_i(tty, tty_code_code::TTYC_SYNC, 2);
     }
 }
-
 
 /// Turns every style off (`tty_reset`).
-///
-/// # Safety
-/// `tty` must be a valid, open tty.
-pub unsafe fn tty_reset(tty: *mut tty) {
-    unsafe {
-        tty_out(tty, |o| {
-            o.reset();
-        });
-    }
+pub fn tty_reset(tty: &mut tty) {
+    tty_out(tty, |o| {
+        o.reset();
+    });
 }
-
 
 /// Forgets what tmux believes about the terminal and puts a started
 /// terminal into a known state (`tty_invalidate`).
-///
-/// # Safety
-/// `tty` must be a valid tty, open when it is started.
-pub unsafe fn tty_invalidate(tty: *mut tty) {
-    unsafe {
-        if (*tty).flags.intersects(tty_flags::TTY_STARTED) {
-            tty_out(tty, |o| o.invalidate(true));
-        } else {
-            // A tty that is not started may have no description.
-            (*tty).state.forget();
-            (*tty).state.mode = mode_flag::MODE_CURSOR;
-        }
+pub fn tty_invalidate(tty: &mut tty) {
+    if tty.flags.intersects(tty_flags::TTY_STARTED) {
+        tty_out(tty, |o| o.invalidate(true));
+    } else {
+        // A tty that is not started may have no description.
+        tty.state.forget();
+        tty.state.mode = mode_flag::MODE_CURSOR;
     }
 }
 
-
-/// Turn off the scroll region.
-///
-/// # Safety
-/// `tty` must be a valid, open tty.
-pub unsafe fn tty_region_off(tty: *mut tty) {
-    unsafe {
-        tty_out(tty, |o| {
-            o.region_off();
-        });
-    }
+/// Turns the scroll region off.
+pub fn tty_region_off(tty: &mut tty) {
+    tty_out(tty, |o| {
+        o.region_off();
+    });
 }
 
-
-/// Turn off margin.
-///
-/// # Safety
-/// `tty` must be a valid, open tty.
-pub unsafe fn tty_margin_off(tty: *mut tty) {
-    unsafe {
-        tty_out(tty, |o| {
-            o.margin_off();
-        });
-    }
+/// Turns the margins off.
+pub fn tty_margin_off(tty: &mut tty) {
+    tty_out(tty, |o| {
+        o.margin_off();
+    });
 }
-
-
-// Set margin at absolute position.
-
-
-// Move the cursor, unless it would wrap itself when the next character is
-// printed.
-
-
-// Move cursor inside pane.
-
-
-// Move cursor to absolute position.
 
 /// Moves the cursor to column `cx` of row `cy` (`tty_cursor`).
-///
-/// # Safety
-/// `tty` must be a valid, open tty.
-pub unsafe fn tty_cursor(tty: *mut tty, cx: u32, cy: u32) {
-    unsafe { tty_out(tty, |o| o.cursor(cx, cy)) }
+pub fn tty_cursor(tty: &mut tty, cx: u32, cy: u32) {
+    tty_out(tty, |o| o.cursor(cx, cy));
 }
-
 
 /// The style context as the writer takes it.
 ///
@@ -1796,7 +1721,7 @@ pub unsafe fn tty_clipboard_query(tty: *mut tty) {
         {
             return;
         }
-        tty_putcode_ss(tty, tty_code_code::TTYC_MS, c!(""), c!("?"));
+        tty_putcode_ss(&mut *tty, tty_code_code::TTYC_MS, b"", b"?");
 
         let cid = (*tty).client;
         (*tty).queries.clipboard = true;

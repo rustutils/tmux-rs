@@ -1689,8 +1689,8 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
         }
 
         // Reset region and margin.
-        tty_region_off(tty);
-        tty_margin_off(tty);
+        tty_region_off(&mut *tty);
+        tty_margin_off(&mut *tty);
 
         // Move cursor to pane cursor and offset.
         if (*c).prompt.is_some() {
@@ -1749,7 +1749,7 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
             s = null_mut();
         } else {
             // log_debug!("%s: cursor to %u,%u", __func__, cx, cy);
-            tty_cursor(tty, cx, cy);
+            tty_cursor(&mut *tty, cx, cy);
         }
 
         // Set mouse mode if requested. To support dragging, always use button
@@ -1779,11 +1779,11 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
         }
 
         // Set the terminal mode and reset attributes.
-        tty_update_mode(tty, mode, s);
-        tty_reset(tty);
+        tty_update_mode(&mut *tty, mode, s.as_ref());
+        tty_reset(&mut *tty);
 
         // All writing must be done, send a sync end (if it was started).
-        tty_sync_end(tty);
+        tty_sync_end(&mut *tty);
         (*tty).flags |= flags;
     }
 }
@@ -2069,7 +2069,7 @@ pub unsafe fn server_client_check_redraw(c: *mut client) {
         // Put the tty back how it was.
         (*tty).flags =
             ((*tty).flags & !tty_flags::TTY_NOCURSOR) | (tty_flags_ & tty_flags::TTY_NOCURSOR);
-        tty_update_mode(tty, mode, null_mut());
+        tty_update_mode(&mut *tty, mode, None);
         (*tty).flags = ((*tty).flags
             & !(tty_flags::TTY_BLOCK | tty_flags::TTY_FREEZE | tty_flags::TTY_NOCURSOR))
             | tty_flags_;
@@ -2098,7 +2098,7 @@ pub unsafe fn server_client_set_title(c: *mut client) {
         if (*c).title.as_deref() != Some(new_title.as_str()) {
             // Reuse the freshly-allocated C string for tty_set_title to avoid
             // an extra allocation, then store the owned String in the field.
-            tty_set_title(&raw mut (*c).tty, title_ptr);
+            tty_set_title(&mut (*c).tty, std::ffi::CStr::from_ptr(title_ptr.cast()).to_bytes());
             std::ptr::drop_in_place(&raw mut (*c).title);
             std::ptr::write(&raw mut (*c).title, Some(new_title));
         }
@@ -2125,7 +2125,7 @@ pub unsafe fn server_client_set_path(c: *mut client) {
             .to_string_lossy()
             .into_owned();
         if (*c).path.as_deref() != Some(new_path.as_str()) {
-            tty_set_path(&raw mut (*c).tty, path_ptr);
+            tty_set_path(&mut (*c).tty, std::ffi::CStr::from_ptr(path_ptr.cast()).to_bytes());
             std::ptr::drop_in_place(&raw mut (*c).path);
             std::ptr::write(&raw mut (*c).path, Some(new_path));
         }
@@ -2153,7 +2153,7 @@ pub unsafe fn server_client_set_progress_bar(c: *mut client) {
             return;
         }
         (*c).progress_bar = bar;
-        tty_set_progress_bar(&raw mut (*c).tty, bar);
+        tty_set_progress_bar(&mut (*c).tty, bar);
     }
 }
 

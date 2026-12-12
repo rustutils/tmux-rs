@@ -402,12 +402,7 @@ unsafe fn input_effect(
                     let Some(c) = target.client.and_then(|id| client_from_id(id)) else {
                         return;
                     };
-                    tty_set_selection(
-                        &raw mut (*c).tty,
-                        clip.as_ptr().cast(),
-                        data.as_ptr(),
-                        data.len(),
-                    );
+                    tty_set_selection(&mut (*c).tty, clip.as_bytes(), &data);
                     paste_add(None, data);
                     return;
                 }
@@ -826,15 +821,10 @@ unsafe fn input_add_request(
         });
         match kind {
             RequestKind::Palette => {
-                tty_puts_(&raw mut (*c).tty, format!("\x1b]4;{idx};?\x1b\\").as_bytes());
+                tty_puts(&mut (*c).tty, format!("\x1b]4;{idx};?\x1b\\").as_bytes());
             }
             RequestKind::Clipboard => {
-                tty_putcode_ss(
-                    &raw mut (*c).tty,
-                    tty_code_code::TTYC_MS,
-                    c!(""),
-                    c!("?"),
-                );
+                tty_putcode_ss(&mut (*c).tty, tty_code_code::TTYC_MS, b"", b"?");
             }
         }
     }

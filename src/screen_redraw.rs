@@ -399,7 +399,7 @@ unsafe fn redraw_draw_border_span(d: &mut DrawCtx, c: *mut client, span: &Span, 
             links: None,
         };
         // One writer draws the span.
-        tty_::tty_out(tty, |o| {
+        tty_::tty_out(&mut *tty, |o| {
             o.cursor(x, y);
             if isolates {
                 o.puts(END_ISOLATE);
@@ -642,8 +642,9 @@ unsafe fn redraw_draw(c: *mut client, wp: *mut window_pane, mut flags: RedrawFla
         }
 
         // The synchronized update ends in server_client_reset_state.
-        tty_sync_start(tty);
-        tty_update_mode(tty, (*tty).state.mode & !CURSOR_MODES, null_mut());
+        tty_sync_start(&mut *tty);
+        let mode = (*tty).state.mode & !CURSOR_MODES;
+        tty_update_mode(&mut *tty, mode, None);
 
         if wp.is_null() {
             redraw_draw_lines(&mut d, c);
@@ -685,7 +686,7 @@ unsafe fn redraw_draw(c: *mut client, wp: *mut window_pane, mut flags: RedrawFla
             crate::overlay::overlay_draw(c);
         }
 
-        tty_reset(tty);
+        tty_reset(&mut *tty);
 
         #[cfg(feature = "sixel")]
         for &loop_ in &panes {

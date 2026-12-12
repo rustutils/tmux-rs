@@ -53,7 +53,7 @@ pub unsafe fn tty_draw_line(
     unsafe {
         let overlay = overlay_cut(c).is_some();
         let tty = &raw mut (*c).tty;
-        tty_out(tty, |o| o.draw_line(&*s, px, py, nx, atx, aty, style, overlay));
+        tty_out(&mut *tty, |o| o.draw_line(&*s, px, py, nx, atx, aty, style, overlay));
     }
 }
 
@@ -98,6 +98,6 @@ pub unsafe fn tty_draw_line_cut(
 ) {
     unsafe {
         let tty = &raw mut (*c).tty;
-        tty_out(tty, |o| o.draw_line_visible(&*s, px, py, nx, atx, aty, style, overlay));
+        tty_out(&mut *tty, |o| o.draw_line_visible(&*s, px, py, nx, atx, aty, style, overlay));
     }
 }

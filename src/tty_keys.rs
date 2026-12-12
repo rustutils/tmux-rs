@@ -306,7 +306,7 @@ unsafe fn tty_keys_answer(c: *mut client, answer: Answer) {
                 let char_x = if xpixel != 0 { xpixel.checked_div(sx).unwrap_or(0) } else { 0 };
                 let char_y = if ypixel != 0 { ypixel.checked_div(sy).unwrap_or(0) } else { 0 };
                 tty_set_size(tty, sx, sy, char_x, char_y);
-                tty_invalidate(tty);
+                tty_invalidate(&mut *tty);
                 (*tty).queries.window_size = false;
                 (*tty).queries.window_size_given_up = false;
                 (*tty).size_timer = None;

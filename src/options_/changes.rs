@@ -34,7 +34,7 @@ pub unsafe fn options_push_changes(name: &str) {
             for c in clients_iter() {
                 server_client_update_theme_colours(c);
                 if (*c).tty.flags.intersects(tty_flags::TTY_OPENED) {
-                    tty_invalidate(&raw mut (*c).tty);
+                    tty_invalidate(&mut (*c).tty);
                 }
                 server_redraw_client(c);
             }

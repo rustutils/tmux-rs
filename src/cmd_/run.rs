@@ -914,7 +914,7 @@ unsafe fn cmd_apply_effects(
                         && !(*c).flags.intersects(client_flag::DEAD)
                         && !client_get_session(c).is_null()
                     {
-                        tty_set_selection(&raw mut (*c).tty, c!(""), data.as_ptr(), data.len());
+                        tty_set_selection(&mut (*c).tty, b"", &data);
                     }
                 }
                 CmdEffect::WritePane { pane, data } => {
