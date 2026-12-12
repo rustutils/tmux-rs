@@ -27,7 +27,7 @@
 //! that differ between runs.
 
 use crate::harness;
-use crate::overlays::{Case, Keys, PLAIN, Pause, Resize, Run, outcome};
+use crate::overlays::{Case, Keys, PLAIN, Pause, Resize, Run, Step, Type, outcome};
 
 /// The theme and the styles the modes draw with.
 pub(crate) const LOOK: &[&[&str]] = &[
@@ -1962,6 +1962,178 @@ fn customize_mode_draws_in_a_small_pane() {
         got.screen.iter().any(|l| l.contains("Server Options")),
         "nothing drawn:\n{}",
         got.screen.join("\n")
+    );
+}
+
+/// A respawn of the first pane, which takes its mode away and leaves
+/// the pane.
+const RESPAWN: &[&str] = &[
+    "respawn-pane",
+    "-k",
+    "-t",
+    "0:0.0",
+    "printf respawned; exec sleep 1000",
+];
+
+/// A case where something still holds a mode when the mode goes away:
+/// its steps on an 80 by 24 terminal with the mouse on, the format asked
+/// at the end and what 3.8 answers.
+struct HeldCase {
+    steps: &'static [Step<'static>],
+    ask: &'static str,
+    answer: &'static str,
+}
+
+/// Runs `held` on 3.8 and this build and wants the same outcome.
+/// `TMUX_NET_SHOW=1` prints both screens.
+fn held_like_3_8(name: &str, held: &HeldCase) {
+    let case = Case {
+        setup: setup(&[&["set", "-g", "mouse", "on"]]),
+        steps: held.steps,
+        ask: held.ask,
+        ..PLAIN
+    };
+    let want = outcome(&harness::reference_bin(), &case);
+    let got = outcome(&harness::server_bin(), &case);
+    if std::env::var_os("TMUX_NET_SHOW").is_some() {
+        eprintln!(
+            "3.8:\n{}\nthis:\n{}",
+            want.screen.join("\n"),
+            got.screen.join("\n")
+        );
+    }
+    assert_eq!(
+        want.answer, held.answer,
+        "{name}: 3.8 does not answer what the case wants"
+    );
+    assert_eq!(want, got, "{name} differs from 3.8");
+}
+
+/// A line's menu is open when the mode goes away, and an item is chosen
+/// after: the menu does nothing to the pane that had the mode.
+#[test]
+fn menu_chosen_after_the_mode_went_away_like_3_8() {
+    held_like_3_8(
+        "menu_chosen_after_the_mode_went_away",
+        &HeldCase {
+            steps: &[
+                Resize(80, 24),
+                Run(&["choose-tree", "-t", "0:0.0"]),
+                Pause(300),
+                // A right click on the third line opens its menu.
+                Type("\x1b[<2;5;3M"),
+                Pause(300),
+                Run(RESPAWN),
+                Pause(300),
+                Keys(&["t"]),
+                Pause(300),
+            ],
+            ask: "#{pane_mode}",
+            answer: "",
+        },
+    );
+}
+
+/// A line's menu is open when the mode goes away, and it is closed
+/// after.
+#[test]
+fn menu_closed_after_the_mode_went_away_like_3_8() {
+    held_like_3_8(
+        "menu_closed_after_the_mode_went_away",
+        &HeldCase {
+            steps: &[
+                Resize(80, 24),
+                Run(&["choose-buffer", "-t", "0:0.0"]),
+                Pause(300),
+                Type("\x1b[<2;5;2M"),
+                Pause(300),
+                Run(RESPAWN),
+                Pause(300),
+                Keys(&["q"]),
+                Pause(300),
+            ],
+            ask: "#{pane_mode}",
+            answer: "",
+        },
+    );
+}
+
+/// The y that -y queues for a kill prompt runs after the mode went
+/// away, in the same command list: nothing is killed.
+#[test]
+fn accepted_kill_after_the_mode_went_away_like_3_8() {
+    held_like_3_8(
+        "accepted_kill_after_the_mode_went_away",
+        &HeldCase {
+            steps: &[
+                Resize(80, 24),
+                Run(&[
+                    "choose-tree",
+                    "-y",
+                    "-w",
+                    "-t",
+                    "0:0.0",
+                    ";",
+                    "send-keys",
+                    "-t",
+                    "0:0.0",
+                    "j",
+                    "x",
+                    ";",
+                    "respawn-pane",
+                    "-k",
+                    "-t",
+                    "0:0.0",
+                    "printf respawned; exec sleep 1000",
+                ]),
+                Pause(500),
+            ],
+            ask: "#{pane_mode}#{session_windows}",
+            answer: "2",
+        },
+    );
+}
+
+/// A command typed at tree mode's : prompt kills the mode's own pane,
+/// so the mode is gone when the end of the command runs.
+#[test]
+fn command_killed_its_own_mode_like_3_8() {
+    held_like_3_8(
+        "command_killed_its_own_mode",
+        &HeldCase {
+            steps: &[
+                Resize(80, 24),
+                Run(&["choose-tree", "-t", "0:0.0"]),
+                Pause(300),
+                Keys(&[":", "kill-pane", "Enter"]),
+                Pause(500),
+            ],
+            ask: "#{pane_mode}#{window_name}#{session_windows}",
+            answer: "edit1",
+        },
+    );
+}
+
+/// A prompt of customize mode is open when the mode goes away.
+#[test]
+fn prompt_open_when_the_mode_went_away_like_3_8() {
+    held_like_3_8(
+        "prompt_open_when_the_mode_went_away",
+        &HeldCase {
+            steps: &[
+                Resize(80, 24),
+                Run(&["customize-mode", "-t", "0:0.0"]),
+                Pause(300),
+                Keys(&["/", "x"]),
+                Pause(300),
+                Run(RESPAWN),
+                Pause(300),
+                Keys(&["Enter"]),
+                Pause(300),
+            ],
+            ask: "#{pane_mode}",
+            answer: "",
+        },
     );
 }
 
