@@ -600,7 +600,7 @@ fn user_keys_like_3_8() {
 /// it to its tree, so what the byte after it in memory happens to be
 /// decides the outcome. On macOS it makes NUL the key User0 and the NUL
 /// is lost, and on Linux it sometimes does too (ENG-468). So this runs
-/// this build's server only, also with TMUX_SERVER_BIN set to 3.8.
+/// this build's server only, also with `TMUX_SERVER_BIN` set to 3.8.
 #[test]
 fn an_empty_user_key() {
     if !harness::server_is_tmux_rs() {
