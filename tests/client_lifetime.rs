@@ -462,6 +462,46 @@ fn choose_client_after_detach_all() {
     assert!(got.contains(&"first alive true".to_string()), "{got:?}");
 }
 
+/// choose-client from the first client showing only the second (a
+/// filter, as the clients' names differ between runs), then `keys`
+/// typed at the first: the state, and whether the second is alive. x
+/// and z are not tested: they hang up the client's parent (this test)
+/// and stop the client.
+fn choose_client_keys(s: &Server, keys: &[u8]) -> Vec<String> {
+    let (mut a, _) = s.attach("main");
+    let (mut b, name) = s.attach("main");
+    pause(300);
+    let filter = format!("#{{==:#{{client_name}},{name}}}");
+    s.run(&["choose-client", "-t", "main", "-f", &filter]);
+    pause(500);
+    a.write(keys);
+    pause(500);
+    let mut out = s.state();
+    out.push(format!("second alive {}", b.is_alive()));
+    out
+}
+
+/// d detaches the current client.
+#[test]
+fn choose_client_detaches_like_3_8() {
+    let got = like_3_8(|s| choose_client_keys(s, b"d"));
+    assert!(got.contains(&"second alive false".to_string()), "{got:?}");
+}
+
+/// D detaches the tagged clients.
+#[test]
+fn choose_client_detaches_the_tagged_like_3_8() {
+    let got = like_3_8(|s| choose_client_keys(s, b"tD"));
+    assert!(got.contains(&"second alive false".to_string()), "{got:?}");
+}
+
+/// D with nothing tagged detaches nothing.
+#[test]
+fn choose_client_detaches_nothing_untagged_like_3_8() {
+    let got = like_3_8(|s| choose_client_keys(s, b"D"));
+    assert!(got.contains(&"second alive true".to_string()), "{got:?}");
+}
+
 /// A #() job started for a client's status line, the client killed
 /// before the job ends.
 #[test]

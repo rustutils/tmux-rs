@@ -104,8 +104,8 @@
 2 src/wait_channel/mod.rs
 183 src/window_.rs
 12 src/window_border.rs
-28 src/window_buffer.rs
-24 src/window_client.rs
+26 src/window_buffer/mod.rs
+24 src/window_client/mod.rs
 14 src/window_clock.rs
 88 src/window_copy/mod.rs
 75 src/window_customize/mod.rs

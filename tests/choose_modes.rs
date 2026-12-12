@@ -1582,6 +1582,53 @@ const CASES: &[ModeCase] = &[
         &[],
         CLIENT_MODE,
     ),
+    // The preview copies the client's status line where it has it.
+    masked(
+        "client_status_line_at_the_bottom",
+        &[
+            "set",
+            "-g",
+            "status",
+            "on",
+            ";",
+            "choose-client",
+            "-t",
+            "0:0.0",
+        ],
+        &[],
+        CLIENT_MODE,
+    ),
+    masked(
+        "client_status_line_at_the_top",
+        &[
+            "set",
+            "-g",
+            "status",
+            "on",
+            ";",
+            "set",
+            "-g",
+            "status-position",
+            "top",
+            ";",
+            "choose-client",
+            "-t",
+            "0:0.0",
+        ],
+        &[],
+        CLIENT_MODE,
+    ),
+    // D with nothing tagged and d with a modifier do nothing.
+    ModeCase {
+        ask: "#{pane_mode}#{session_attached}",
+        answer: "client-mode1",
+        ..masked(
+            "client_nothing_detached",
+            &["choose-client", "-t", "0:0.0"],
+            &["D", "M-d"],
+            CLIENT_MODE,
+        )
+    },
     // 52 rows show every line of a client's info.
     ModeCase {
         rows: 52,
@@ -1673,6 +1720,45 @@ const CASES: &[ModeCase] = &[
         &["choose-tree", "-w", "-t", "0:0.0", CHOSEN],
         &["G", "x", "y", "Enter"],
         "=zed:0.",
+    ),
+    // Enter and p paste the current buffer into the pane, P the tagged
+    // ones, and the mode goes.
+    case(
+        "buffer_pasted",
+        &["choose-buffer", "-F", BUFFER_FORMAT, "-t", "0:0.0"],
+        &["Enter"],
+        "",
+    ),
+    case(
+        "buffer_pasted_with_p",
+        &["choose-buffer", "-F", BUFFER_FORMAT, "-t", "0:0.0"],
+        &["j", "p"],
+        "",
+    ),
+    case(
+        "buffer_tagged_pasted",
+        &["choose-buffer", "-F", BUFFER_FORMAT, "-t", "0:0.0"],
+        &["t", "j", "t", "P"],
+        "",
+    ),
+    // e edits the buffer in a popup: the editor's newline is dropped,
+    // as the buffer had none.
+    case(
+        "buffer_edited",
+        &[
+            "set",
+            "-g",
+            "editor",
+            "printf 'new\\n' >",
+            ";",
+            "choose-buffer",
+            "-F",
+            BUFFER_FORMAT,
+            "-t",
+            "0:0.0",
+        ],
+        &["e"],
+        BUFFER_MODE,
     ),
     // x asks with what it kills: the session's name, the window's index
     // or the pane's index in its window.
@@ -2003,6 +2089,10 @@ like_3_8! {
     tree_after_the_killed_window_like_3_8 => "tree_after_the_killed_window",
     tree_killed_without_asking_like_3_8 => "tree_killed_without_asking",
     tree_kill_of_a_pane_asked_like_3_8 => "tree_kill_of_a_pane_asked",
+    buffer_pasted_like_3_8 => "buffer_pasted",
+    buffer_pasted_with_p_like_3_8 => "buffer_pasted_with_p",
+    buffer_tagged_pasted_like_3_8 => "buffer_tagged_pasted",
+    buffer_edited_like_3_8 => "buffer_edited",
     tree_kill_of_a_session_asked_like_3_8 => "tree_kill_of_a_session_asked",
     tree_kill_of_the_tagged_asked_like_3_8 => "tree_kill_of_the_tagged_asked",
     tree_kill_of_nothing_tagged_like_3_8 => "tree_kill_of_nothing_tagged",
@@ -2016,6 +2106,9 @@ like_3_8! {
     tree_without_its_own_pane_like_3_8 => "tree_without_its_own_pane",
     client_in_default_style_like_3_8 => "client_in_default_style",
     client_info_like_3_8 => "client_info",
+    client_status_line_at_the_bottom_like_3_8 => "client_status_line_at_the_bottom",
+    client_status_line_at_the_top_like_3_8 => "client_status_line_at_the_top",
+    client_nothing_detached_like_3_8 => "client_nothing_detached",
     client_info_in_full_like_3_8 => "client_info_in_full",
     client_info_with_an_invalid_ms_like_3_8 => "client_info_with_an_invalid_ms",
     client_info_without_ms_like_3_8 => "client_info_without_ms",

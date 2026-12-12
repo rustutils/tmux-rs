@@ -15,6 +15,9 @@ use crate::sort::{SortCriteria, SortOrder};
 use crate::sort_get::sort_get_clients;
 use crate::*;
 
+mod state;
+use self::state::{Away, Clients, KeyAction, Layout, Line};
+
 static WINDOW_CLIENT_DEFAULT_COMMAND: &str = "detach-client -t '%%'";
 static WINDOW_CLIENT_DEFAULT_FORMAT: &str =
     "#[fg=themelightgrey]#{t/p:client_activity}: session #[default]#{session_name}";
@@ -57,39 +60,16 @@ static WINDOW_CLIENT_ORDER_SEQ: [SortOrder; 4] = [
     SortOrder::Activity,
 ];
 
-/// A line of the client tree: the client by ID and its terminal's name,
-/// copied when the line is built (the Enter command names the client by
-/// it, as 3.8's item->ttyname).
-#[derive(Clone, PartialEq, Eq)]
-pub struct window_client_itemdata {
-    c: ClientId,
-    ttyname: Option<String>,
-}
-
 /// The client of a line, or null when it is gone.
 ///
 /// # Safety
 /// As `client_from_id`.
-unsafe fn window_client_item_client(item: &window_client_itemdata) -> *mut client {
-    unsafe { client_from_id(item.c).unwrap_or(null_mut()) }
+unsafe fn window_client_item_client(item: &Line) -> *mut client {
+    unsafe { client_from_id(item.client).unwrap_or(null_mut()) }
 }
 
 /// The client mode.
-type ClientMode = ChooseMode<window_client_modedata, window_client_itemdata>;
-
-pub struct window_client_modedata {
-    wp: Option<PaneId>,
-
-    format: CString,
-    key_format: CString,
-    command: CString,
-
-    /// Leave the mode's own pane out of the preview (-h): the
-    /// client's last pane is shown instead, or no pane.
-    hide_this_pane: bool,
-    /// The preview shows the info view (-i, the i key).
-    preview_is_info: bool,
-}
+type ClientMode = ChooseMode<Clients, Line>;
 
 /// The client mode's build callback: the attached clients with a session
 /// in the order of `sort_crit` (`sort_get_clients`), filtered by `filter`.
@@ -98,7 +78,7 @@ pub struct window_client_modedata {
 /// `filter` must be null or NUL terminated.
 pub unsafe fn window_client_build(
     mode: &ClientMode,
-    tree: &mut ModeTree<window_client_itemdata>,
+    tree: &mut ModeTree<Line>,
     sort_crit: &SortCriteria,
     _tag: &mut u64,
     filter: *const u8,
@@ -110,8 +90,8 @@ pub unsafe fn window_client_build(
             if client_get_session(c).is_null() || (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
                 continue;
             }
-            let item = window_client_itemdata {
-                c: (*c).id,
+            let item = Line {
+                client: (*c).id,
                 ttyname: (*c).ttyname.clone(),
             };
 
@@ -181,7 +161,7 @@ unsafe fn window_client_draw_info(c: *mut client, ctx: *mut screen_write_ctx, sx
 /// `ctx` must be a started context with the cursor at the preview.
 pub unsafe fn window_client_draw(
     mode: &ClientMode,
-    item: &window_client_itemdata,
+    item: &Line,
     ctx: *mut screen_write_ctx,
     sx: u32,
     sy: u32,
@@ -199,46 +179,30 @@ pub unsafe fn window_client_draw(
         if client_get_session(c).is_null() || (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
             return;
         }
-        let (preview_is_info, hide_this_pane, own) = {
-            let data = mode.data();
-            (data.preview_is_info, data.hide_this_pane, data.wp)
-        };
-        if preview_is_info {
+        if mode.data().preview_is_info {
             window_client_draw_info(c, ctx, sx, sy);
             return;
         }
         let w = winlink_window((*client_get_session(c)).curw_id());
         let mut wp = window_active_pane(w);
-        if hide_this_pane && own == Some(PaneId((*wp).id)) {
+        if mode.data().hides(PaneId((*wp).id)) {
             wp = window_pane_ptr((*w).state.panes.last_active());
         }
 
-        let mut lines = status_line_size(c);
-        if lines >= sy {
-            lines = 0;
-        }
-        let at = if status_at_line(c) == 0 { lines } else { 0 };
+        let layout = Layout::new(sy, status_line_size(c), status_at_line(c) == 0);
 
-        screen_write_cursormove(ctx, cx as i32, (cy + at) as i32, 0);
+        screen_write_cursormove(ctx, cx as i32, (cy + layout.pane_at) as i32, 0);
         if !wp.is_null() {
-            screen_write_preview(ctx, &raw mut (*wp).term.base, sx, sy - 2 - lines);
+            screen_write_preview(ctx, &raw mut (*wp).term.base, sx, layout.pane_rows);
         }
 
-        if at != 0 {
-            screen_write_cursormove(ctx, cx as i32, (cy + 2) as i32, 0);
-        } else {
-            screen_write_cursormove(ctx, cx as i32, (cy + sy - 1 - lines) as i32, 0);
-        }
+        screen_write_cursormove(ctx, cx as i32, (cy + layout.rule_at) as i32, 0);
         let mut gc = GRID_DEFAULT_CELL;
         style_apply(&mut gc, (*w).options, "tree-mode-border-style", null_mut());
         screen_write_hline(ctx, sx, 0, 0, box_lines::BOX_LINES_DEFAULT, &gc);
 
-        if at != 0 {
-            screen_write_cursormove(ctx, cx as i32, cy as i32, 0);
-        } else {
-            screen_write_cursormove(ctx, cx as i32, (cy + sy - lines) as i32, 0);
-        }
-        screen_write_fast_copy(ctx, (*c).status.base_mut(), 0, 0, sx, lines);
+        screen_write_cursormove(ctx, cx as i32, (cy + layout.status_at) as i32, 0);
+        screen_write_fast_copy(ctx, (*c).status.base_mut(), 0, 0, sx, layout.status_rows);
     }
 }
 
@@ -256,7 +220,7 @@ pub unsafe fn window_client_menu(mode: &ClientMode, c: *mut client, key: key_cod
 
 pub unsafe fn window_client_get_key(
     mode: &ClientMode,
-    item: &window_client_itemdata,
+    item: &Line,
     line: u32,
 ) -> key_code {
     unsafe {
@@ -281,8 +245,8 @@ pub unsafe fn window_client_init(
         let wp: *mut window_pane = pane_ptr_from_id((*wme.as_ptr()).wp);
 
         let preview_is_info = !args.is_null() && args_has(args, 'i');
-        let data = window_client_modedata {
-            wp: pane_id_from_ptr(wp),
+        let data = Clients {
+            pane: pane_id_from_ptr(wp),
             format: mode_tree_arg(args, 'F', WINDOW_CLIENT_DEFAULT_FORMAT),
             key_format: mode_tree_arg(args, 'K', WINDOW_CLIENT_DEFAULT_KEY_FORMAT),
             command: mode_tree_template(args, WINDOW_CLIENT_DEFAULT_COMMAND),
@@ -309,7 +273,7 @@ pub unsafe fn window_client_init(
         );
         let s = mode_tree_enter(wme, &mode);
         mode_tree_zoom(&mode, args);
-        mode_tree_view_name(&mode, if preview_is_info { "info" } else { "preview" });
+        mode_tree_view_name(&mode, mode.data().view());
 
         mode_tree_build(&mode);
         mode_tree_draw(&mode);
@@ -320,7 +284,7 @@ pub unsafe fn window_client_init(
 
 pub unsafe fn window_client_free(wme: NonNull<window_mode_entry>) {
     unsafe {
-        if let Some(mode) = mode_tree_leave::<window_client_modedata, window_client_itemdata>(wme) {
+        if let Some(mode) = mode_tree_leave::<Clients, Line>(wme) {
             mode_tree_free(&mode);
         }
     }
@@ -328,7 +292,7 @@ pub unsafe fn window_client_free(wme: NonNull<window_mode_entry>) {
 
 pub unsafe fn window_client_resize(wme: NonNull<window_mode_entry>, sx: u32, sy: u32) {
     unsafe {
-        if let Some(mode) = mode_tree_of::<window_client_modedata, window_client_itemdata>(wme) {
+        if let Some(mode) = mode_tree_of::<Clients, Line>(wme) {
             mode_tree_resize(&mode, sx, sy);
         }
     }
@@ -336,7 +300,7 @@ pub unsafe fn window_client_resize(wme: NonNull<window_mode_entry>, sx: u32, sy:
 
 pub unsafe fn window_client_update(wme: NonNull<window_mode_entry>) {
     unsafe {
-        let Some(mode) = mode_tree_of::<window_client_modedata, window_client_itemdata>(wme) else {
+        let Some(mode) = mode_tree_of::<Clients, Line>(wme) else {
             return;
         };
 
@@ -348,7 +312,7 @@ pub unsafe fn window_client_update(wme: NonNull<window_mode_entry>) {
 
 pub unsafe fn window_client_do_detach(
     mode: &ClientMode,
-    item: &window_client_itemdata,
+    item: &Line,
     _c: *mut client,
     key: key_code,
 ) {
@@ -360,12 +324,11 @@ pub unsafe fn window_client_do_detach(
         if c.is_null() {
             return;
         }
-        if key == 'd' as key_code || key == 'D' as key_code {
-            server_client_detach(c, msgtype::MSG_DETACH);
-        } else if key == 'x' as key_code || key == 'X' as key_code {
-            server_client_detach(c, msgtype::MSG_DETACHKILL);
-        } else if key == 'z' as key_code || key == 'Z' as key_code {
-            server_client_suspend(c);
+        match Away::of(key) {
+            Some(Away::Detach) => server_client_detach(c, msgtype::MSG_DETACH),
+            Some(Away::Kill) => server_client_detach(c, msgtype::MSG_DETACHKILL),
+            Some(Away::Suspend) => server_client_suspend(c),
+            None => (),
         }
     }
 }
@@ -380,39 +343,34 @@ pub unsafe fn window_client_key(
 ) {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
-        let Some(mode) = mode_tree_of::<window_client_modedata, window_client_itemdata>(wme) else {
+        let Some(mode) = mode_tree_of::<Clients, Line>(wme) else {
             return;
         };
 
         let mut finished = mode_tree_key(&mode, c, &mut key, m, None, None) != 0;
-        // Keys that do not fit in a byte (with modifiers or special keys) must
-        // not match by their low byte, C compares the whole key code.
-        match u8::try_from(key).unwrap_or(0) {
-            b'd' | b'x' | b'z' => {
-                let item = mode_tree_get_current(&mode);
-                window_client_do_detach(&mode, &item, c, key);
+        let current = mode_tree_current_line(&mode).map(|(line, _)| line);
+        let action = mode.data_mut().key(key, current.as_ref());
+        match action {
+            KeyAction::None => (),
+            KeyAction::Detach { tagged: false, .. } => {
+                if let Some(current) = &current {
+                    window_client_do_detach(&mode, current, c, key);
+                }
                 mode_tree_build(&mode);
             }
-            b'D' | b'X' | b'Z' => {
+            KeyAction::Detach { tagged: true, .. } => {
                 mode_tree_each_tagged(&mode, window_client_do_detach, c, key, 0);
                 mode_tree_build(&mode);
             }
-            b'i' => {
-                let preview_is_info = {
-                    let mut data = mode.data_mut();
-                    data.preview_is_info = !data.preview_is_info;
-                    data.preview_is_info
-                };
-                mode_tree_view_name(&mode, if preview_is_info { "info" } else { "preview" });
+            KeyAction::View(view) => {
+                mode_tree_view_name(&mode, view);
                 mode_tree_build(&mode);
             }
-            b'\r' => {
-                let item = mode_tree_get_current(&mode);
+            KeyAction::Choose(ttyname) => {
                 let command = mode.data().command.clone();
-                mode_tree_run_command(c, null_mut(), command.as_ptr().cast(), item.ttyname.as_deref());
+                mode_tree_run_command(c, null_mut(), command.as_ptr().cast(), ttyname.as_deref());
                 finished = true;
             }
-            _ => (),
         }
 
         if finished || server_client_how_many() == 0 {
