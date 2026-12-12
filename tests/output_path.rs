@@ -80,6 +80,12 @@ type Rect = (usize, usize, usize, usize);
 /// in the middle of the client or without. With the popup also the
 /// rectangle it covers, as (left, top, right, bottom).
 fn screen_after(input: &[u8], popup: bool) -> (Vec<String>, Option<Rect>) {
+    screen_after_parts(&[input], popup)
+}
+
+/// As `screen_after`, with the pane printing `parts` one after another,
+/// pausing between them.
+fn screen_after_parts(parts: &[&[u8]], popup: bool) -> (Vec<String>, Option<Rect>) {
     let n = Nested::new(&[]);
     let mut child = None;
     let mut rect = None;
@@ -125,7 +131,7 @@ fn screen_after(input: &[u8], popup: bool) -> (Vec<String>, Option<Rect>) {
         }
     }
 
-    let payload = Payload::new(&[input]);
+    let payload = Payload::new(parts);
     n.run(&["respawn-pane", "-k", "-t", "0.0", &payload.command()]);
     n.wait_line(10, |l| l.starts_with("last"));
     // Let what follows the last text arrive too.
@@ -1831,10 +1837,11 @@ fn bytes_match_base_build() {
 /// writes exactly what 3.8 writes can be listed below, and only cases
 /// whose input usually arrives in one read (the long text case does
 /// not, and 3.8 does not even agree with itself there). The others
-/// differ in ways not ported yet: a region scrolled under a popup
-/// (3.8 writes the part beside the popup and a line feed), copy
-/// mode's drawing, and what follows from 3.8's theme colours (the
-/// cases set the menu and popup styles themselves).
+/// differ: a region scrolled under a popup, where 3.8 clears a line
+/// only left of the popup because its loop over the visible ranges
+/// overwrites them (ENG-139; tmux-rs clears the part right of it as
+/// well), copy mode's drawing, and what follows from 3.8's theme
+/// colours (the cases set the menu and popup styles themselves).
 fn bytes_like_3_8(name: &str) {
     let case = byte_cases()
         .into_iter()
@@ -2326,4 +2333,38 @@ fn a_pane_status_line_cut_at_the_right_does_not_crash() {
     h.cmd().args(["refresh-client", "-R", "5"]).run();
     read_until_quiet(&mut client, Duration::from_millis(300));
     assert_eq!(h.query("#{window_width}").trim(), "60");
+}
+
+/// A line erased under a popup is erased beside it too, on both sides.
+/// 3.8 erases only the part left of the popup: its loop over the visible
+/// ranges asks for the ranges of each part again, which overwrites the
+/// ranges it loops over, so text right of the popup stays (ENG-139). So
+/// this runs on this build's server only.
+#[test]
+fn a_line_erased_under_a_popup_is_erased_beside_it() {
+    if !harness::server_is_tmux_rs() {
+        return;
+    }
+    let mut full = b"\x1b[2J\x1b[H".to_vec();
+    for _ in 0..10 {
+        full.extend_from_slice(&[b'X'; 40]);
+        full.extend_from_slice(b"\r\n");
+    }
+    // A part of its own, so no redraw of the whole client follows the
+    // erases and draws over what they left.
+    let mut erase = Vec::new();
+    for y in 1..=10 {
+        erase.extend(format!("\x1b[{y};1Hy\x1b[K").into_bytes());
+    }
+    erase.extend_from_slice(b"\x1b[11;1Hlast");
+    let (covered, rect) = screen_after_parts(&[&full, &erase], true);
+    let (left, top, right, bottom) = rect.unwrap();
+    for (y, row) in covered.iter().enumerate().take(10) {
+        let beside: String = row.chars().skip(right + 1).collect();
+        assert!(beside.is_empty(), "row {y} beside the popup:\n{covered:#?}");
+        if !(top..=bottom).contains(&y) {
+            assert_eq!(row, "y", "row {y}:\n{covered:#?}");
+        }
+    }
+    assert!(left > 1, "{rect:?}");
 }
