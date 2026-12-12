@@ -53,7 +53,7 @@
 32 src/image_sixel.rs
 73 src/input.rs
 17 src/input_keys.rs
-27 src/job_/mod.rs
+26 src/job_/mod.rs
 10 src/key_bindings/mod.rs
 23 src/key_string.rs
 36 src/layout.rs

@@ -434,6 +434,7 @@ pub unsafe fn popup_key_cb(c: *mut client, pd: *mut popup_data, event: *mut key_
                     return 0;
                 }
                 input_key(&raw mut (*pd).s, job_get_output(job), (*event).key);
+                job_arm_write(job);
             }
             return 0;
         }
@@ -466,6 +467,8 @@ pub unsafe fn popup_job_update_cb(job: JobId) {
         );
 
         evbuffer_drain(evb, size);
+        // The program's queries are answered into the job's output.
+        job_arm_write(job);
     }
 }
 

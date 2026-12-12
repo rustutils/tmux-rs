@@ -380,8 +380,11 @@ unsafe fn job_read_fire(id: JobId) {
     }
 }
 
-/// Write callback: writes the job's output buffer to its descriptor.
-unsafe fn job_write_fire(id: JobId) {
+/// Write callback: writes the job's output buffer to its descriptor. A
+/// job that is gone is ignored.
+fn job_write_fire(id: JobId) {
+    // SAFETY: the job is found by its ID and lives for the call, its
+    // descriptor is its own.
     unsafe {
         let Some(job) = job_ptr(id) else {
             return;
@@ -404,8 +407,15 @@ unsafe fn job_write_fire(id: JobId) {
             (*job).info.pid,
             len,
         );
-        if len == 0 && !(*job).flags.intersects(job_flag::JOB_KEEPWRITE) {
-            shutdown((*job).info.fd, SHUT_WR);
+        // With nothing left to write the descriptor is no longer watched,
+        // as a bufferevent stops watching an empty output (a pty is
+        // nearly always writable, and the server woke without end while
+        // a popup was open). job_write watches it again. Only a job
+        // without JOB_KEEPWRITE has its writing side shut.
+        if len == 0 {
+            if !(*job).flags.intersects(job_flag::JOB_KEEPWRITE) {
+                shutdown((*job).info.fd, SHUT_WR);
+            }
             (*job).event_write = None;
         }
     }
@@ -510,14 +520,23 @@ pub unsafe fn job_write(id: JobId, data: *const c_void, size: usize) {
         }
         let slice = std::slice::from_raw_parts(data.cast::<u8>(), size);
         (*job).event_output.add(slice);
-        if (*job).event_write.is_none() && (*job).info.fd >= 0 {
-            (*job).event_write = io_register(
-                (*job).info.fd,
-                EV_WRITE,
-                Box::new(move |_fd, _events| job_write_fire(id)),
-            );
-        }
+        job_arm_write(id);
     }
+}
+
+/// Watches job `id`'s descriptor for writing when its output has
+/// something to write, after something was added to it (by
+/// [`job_write`], or through [`job_get_output`]), as a bufferevent
+/// starts writing when its output grows.
+pub fn job_arm_write(id: JobId) {
+    JOBS.with_borrow_mut(|(jobs, _)| {
+        let Some(job) = jobs.get_mut(&id) else {
+            return;
+        };
+        if job.event_write.is_none() && job.info.fd >= 0 && !job.event_output.is_empty() {
+            job.event_write = io_register(job.info.fd, EV_WRITE, Box::new(move |_fd, _events| job_write_fire(id)));
+        }
+    });
 }
 
 /// Sends SIGTERM to every job's process (server exit).
