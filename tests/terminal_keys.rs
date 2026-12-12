@@ -599,9 +599,13 @@ fn user_keys_like_3_8() {
 /// is not compared with 3.8: it reads past the empty string when it adds
 /// it to its tree, so what the byte after it in memory happens to be
 /// decides the outcome. On macOS it makes NUL the key User0 and the NUL
-/// is lost.
+/// is lost, and on Linux it sometimes does too (ENG-468). So this runs
+/// this build's server only, also with TMUX_SERVER_BIN set to 3.8.
 #[test]
 fn an_empty_user_key() {
+    if !harness::server_is_tmux_rs() {
+        return;
+    }
     let case = Case {
         setup: &[
             &["set", "-s", "user-keys[0]", ""],
