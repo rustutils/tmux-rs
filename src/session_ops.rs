@@ -15,11 +15,11 @@
 //! between the commands and the C-shaped session, client and
 //! spawn code.
 
+use crate::tty_fd::TtyFd;
 use crate::cmd_::session_op::{
     Attach, JoinGroup, NewSession, Others, SessionOp, SwitchClient, SwitchTo, may_change_read_only, read_only_may_go,
 };
 use crate::global::with_links;
-use crate::libc::tcgetattr;
 use crate::options_::*;
 use crate::pane_ops::{filter_true, print_created, spawn_context_for, spawn_context_free, spawn_cwd};
 use crate::*;
@@ -151,18 +151,17 @@ unsafe fn new_session(item: *mut cmdq_item, op: NewSession) -> Result<(), String
         // client is detached, tty_open won't be called. It must be done
         // before opening the terminal as that calls tcsetattr() to
         // prepare for tmux taking over.
-        let mut tio: termios = zeroed();
-        let tiop = if !detached && !already_attached && (*c).fd != -1 && !is_control {
+        let mut tio: Option<termios> = None;
+        if !detached && !already_attached && (*c).has_tty_fd() && !is_control {
             if server_client_check_nested(c) {
                 return Err("sessions should be nested with care, unset $TMUX to force".to_string());
             }
-            if tcgetattr((*c).fd, &raw mut tio) != 0 {
-                fatal("tcgetattr failed");
+            match (*c).with_tty(|tty| tty.fd.as_ref().map(TtyFd::termios)) {
+                Some(Ok(modes)) => tio = Some(modes),
+                _ => fatal("tcgetattr failed"),
             }
-            &raw mut tio
-        } else {
-            null_mut()
-        };
+        }
+        let tiop: *mut termios = tio.as_mut().map_or(null_mut(), |tio| tio);
 
         // Open the terminal if necessary.
         if !detached

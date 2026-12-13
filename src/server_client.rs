@@ -274,6 +274,12 @@ impl client {
         self.read_tty(|tty| tty.discarded_total)
     }
 
+    /// Whether the client's terminal has its fd: from when the client
+    /// identified as a terminal until it is lost.
+    pub fn has_tty_fd(&self) -> bool {
+        self.read_tty(|tty| tty.fd.is_some())
+    }
+
     /// Whether the client's terminal has a description, that is, it is
     /// open.
     pub fn has_tty_term(&self) -> bool {
@@ -733,11 +739,13 @@ pub unsafe fn server_client_lost(c: *mut client) {
         if (*c).out_fd != -1 {
             libc::close((*c).out_fd);
         }
+        // A control client's fd is the client's; a terminal client's is
+        // its tty's, closed as it lets it go.
         if (*c).fd != -1 {
             libc::close((*c).fd);
             (*c).fd = -1;
-            (*c).with_tty(|tty| tty.fd = -1);
         }
+        (*c).with_tty(|tty| tty.fd = None);
         server_client_free_when_done(c);
 
         server_add_accept(0); /* may be more file descriptors now */
@@ -2339,7 +2347,7 @@ unsafe fn server_client_dispatch_message(c: *mut client, imsg: *mut imsg) -> i32
                 }
                 (*c).flags &= !client_flag::SUSPENDED;
 
-                if (*c).fd == -1 || client_get_session(c).is_null() {
+                if !(*c).has_tty_fd() || client_get_session(c).is_null() {
                     return 0;
                 } /* exited already */
                 let s = client_get_session(c);
@@ -2652,12 +2660,12 @@ pub unsafe fn server_client_dispatch_identify(c: *mut client, imsg: *mut imsg) -
         if (*c).flags.intersects(client_flag::CONTROL) {
             control_start(c);
         } else if (*c).fd != -1 {
-            let fd = (*c).fd;
-            if (*c).with_tty(|tty| tty_init(tty, fd)).is_err() {
-                libc::close((*c).fd);
-                (*c).fd = -1;
-                (*c).with_tty(|tty| tty.fd = -1);
-            } else {
+            // The terminal goes to the tty, which closes it if it cannot
+            // be used.
+            // SAFETY: the fd came with MSG_IDENTIFY_STDIN and nothing
+            // else owns it; the client gives it up here.
+            let fd = <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(std::mem::replace(&mut (*c).fd, -1));
+            if (*c).with_tty(|tty| tty_init(tty, fd)).is_ok() {
                 (*c).with_tty(tty_resize);
                 (*c).flags |= client_flag::TERMINAL;
             }

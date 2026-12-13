@@ -139,6 +139,7 @@ cfg_pub_mods! {
     mod tty_out;
     mod tty_shown;
     mod tty_store;
+    mod tty_fd;
     mod redraw_scene;
     mod tty_draw;
     mod window_border;
@@ -1610,9 +1611,9 @@ pub struct TtySize {
 struct tty {
     /// The client this tty is a field of.
     client: ClientId,
-    /// The terminal: a copy of the client's fd (`client.fd`), which the
-    /// client received and closes. -1 when there is none.
-    fd: c_int,
+    /// The terminal, which the tty owns from `tty_init` until the
+    /// client is lost. None before and after.
+    fd: Option<tty_fd::TtyFd>,
     /// Whether the client has UTF-8 (`client_flag::UTF8`), copied when
     /// the tty opens and set with the flag when the utf8 feature comes
     /// on later (`tty_term_apply_client_features`).

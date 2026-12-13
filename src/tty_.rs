@@ -18,6 +18,8 @@ use crate::screen_writer::{TtyCmd, TtyPos};
 use crate::tty_cmd::{Draw, Outcome, Overlay};
 use crate::tty_out::{CursorLook, OutStyle, TtyCtx, TtyEnv, TtyOut, TtySink};
 use crate::global::{with_links, with_ttys};
+use crate::tty_fd::TtyFd;
+use std::os::fd::AsRawFd;
 use crate::tty_shown::{ShownClients, ShownKey};
 use crate::*;
 use crate::options_::*;
@@ -64,12 +66,18 @@ pub fn tty_create_log() {
 }
 
 impl tty {
+    /// The terminal's fd for the event loop and the buffers, -1 when it
+    /// has none.
+    pub(crate) fn raw_fd(&self) -> c_int {
+        self.fd.as_ref().map_or(-1, AsRawFd::as_raw_fd)
+    }
+
     /// The tty of client `id` before it has a terminal: no fd, an 80 by
     /// 24 state that is otherwise zero, nothing to read or write.
     pub fn new(id: ClientId) -> Self {
         tty {
             client: id,
-            fd: -1,
+            fd: None,
             utf8: false,
             written: 0,
             start_timer: None,
@@ -99,19 +107,17 @@ impl tty {
     }
 }
 
-/// Sets up `tty` over the terminal `fd`, a copy of its client's fd,
-/// and saves the terminal's modes to put back when it stops. Fails when
-/// the fd is not a terminal or its modes cannot be read.
-pub fn tty_init(tty: &mut tty, fd: c_int) -> std::io::Result<()> {
-    // SAFETY: isatty only looks at the fd; a bad one makes it fail.
-    if unsafe { libc::isatty(fd) } == 0 {
-        return Err(std::io::Error::last_os_error());
-    }
+/// Sets up `tty` over the terminal `fd`, which the tty owns from now
+/// on, and saves the terminal's modes to put back when it stops. Fails
+/// when the fd is not a terminal or its modes cannot be read; the fd is
+/// closed then.
+pub fn tty_init(tty: &mut tty, fd: std::os::fd::OwnedFd) -> std::io::Result<()> {
+    let fd = TtyFd::new(fd)?;
+    let tio = fd.termios();
 
     // 3.8 starts from a zeroed tty, so the size is 0 by 0 until it is
     // read.
     *tty = tty {
-        fd,
         state: tty_out::TtyState {
             cstyle: screen_cursor_style::SCREEN_CURSOR_DEFAULT,
             ccolour: -1,
@@ -121,26 +127,16 @@ pub fn tty_init(tty: &mut tty, fd: c_int) -> std::io::Result<()> {
         },
         ..tty::new(tty.client)
     };
-
-    // SAFETY: the all-zero termios is a valid value, which tcgetattr
-    // overwrites.
-    let mut tio: libc::termios = unsafe { zeroed() };
-    // SAFETY: `tio` is a termios; a bad fd only makes the call fail.
-    if unsafe { libc::tcgetattr(fd, &raw mut tio) } != 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    tty.tio = Some(tio);
+    tty.tio = Some(tio?);
+    tty.fd = Some(fd);
     Ok(())
 }
 
 /// Reads the terminal's size and sets it. A terminal that reports no
 /// pixel size is asked for it once.
 pub fn tty_resize(tty: &mut tty) {
-    let mut ws = libc::winsize { ws_row: 0, ws_col: 0, ws_xpixel: 0, ws_ypixel: 0 };
     let (sx, sy, xpixel, ypixel);
-    // SAFETY: TIOCGWINSZ writes a winsize, which `ws` is; a bad fd only
-    // makes the call fail.
-    if unsafe { libc::ioctl(tty.fd, libc::TIOCGWINSZ, &raw mut ws) } != -1 {
+    if let Some(ws) = tty.fd.as_ref().and_then(|fd| fd.window_size().ok()) {
         // A zero size means the terminal did not report one. Use 80x24
         // and no pixel size then.
         let cols = u32::from(ws.ws_col);
@@ -197,7 +193,7 @@ pub(crate) fn try_with_tty<R>(id: ClientId, f: impl FnOnce(&mut tty) -> R) -> Op
 fn tty_read(cid: ClientId) -> Option<bool> {
     try_with_tty(cid, |tty| {
         let size = tty.in_.len();
-        let nread = tty.in_.read_from_fd(tty.fd, -1);
+        let nread = tty.in_.read_from_fd(tty.raw_fd(), -1);
         if nread == 0 || nread == -1 {
             if nread == 0 {
                 log_debug!("{cid:?}: read closed");
@@ -291,7 +287,7 @@ fn tty_write_callback_fire(cid: ClientId) {
         tty.event_out = None;
 
         let size = tty.out.len();
-        let nwrite = tty.out.write_to_fd(tty.fd);
+        let nwrite = tty.out.write_to_fd(tty.raw_fd());
         if nwrite == -1 {
             return;
         }
@@ -305,7 +301,8 @@ fn tty_write_callback_fire(cid: ClientId) {
         }
 
         if !tty.out.is_empty() {
-            tty_arm_write(&mut tty.event_out, tty.fd, cid);
+            let fd = tty.raw_fd();
+            tty_arm_write(&mut tty.event_out, fd, cid);
         }
     });
 }
@@ -337,7 +334,7 @@ pub fn tty_open(tty: &mut tty, term: Box<tty_term_::Term>, utf8: bool) {
 
     let cid = tty.client;
     tty.event_in = io_register(
-        tty.fd,
+        tty.raw_fd(),
         EV_READ,
         Box::new(move |_fd, _events| tty_read_callback_fire(cid)),
     );
@@ -399,9 +396,9 @@ fn tty_acs_needed(tty: &tty) -> bool {
 /// Puts `tty` into the mode tmux draws in and asks it its questions.
 /// Its client also ends a mouse drag that was in progress.
 pub fn tty_start_tty(tty: &mut tty) {
-    // SAFETY: setblocking only changes the fd's flags; a bad fd makes
-    // it fail.
-    unsafe { setblocking(tty.fd, 0) };
+    if let Some(fd) = &tty.fd {
+        fd.set_blocking(false);
+    }
     // event_in is already registered (io_register in tty_open).
 
     if let Some(mut tio) = tty.tio {
@@ -425,11 +422,10 @@ pub fn tty_start_tty(tty: &mut tty) {
             | libc::ISIG);
         tio.c_cc[libc::VMIN] = 1;
         tio.c_cc[libc::VTIME] = 0;
-        // SAFETY: `tio` is a termios; a bad fd only makes the calls fail.
-        unsafe {
-            if libc::tcsetattr(tty.fd, libc::TCSANOW, &tio) == 0 {
-                libc::tcflush(tty.fd, libc::TCOFLUSH);
-            }
+        if let Some(fd) = &tty.fd
+            && fd.set_termios(&tio).is_ok()
+        {
+            let _ = fd.flush_output();
         }
     }
 
@@ -563,17 +559,12 @@ pub fn tty_stop_tty(tty: &mut tty) {
     // Be flexible about error handling and try not kill the server just
     // because the fd is invalid. Things like ssh -t can easily leave us
     // with a dead tty.
-    let mut ws = libc::winsize { ws_row: 0, ws_col: 0, ws_xpixel: 0, ws_ypixel: 0 };
-    // SAFETY: TIOCGWINSZ writes a winsize, which `ws` is; a bad fd only
-    // makes the call fail.
-    if unsafe { libc::ioctl(tty.fd, libc::TIOCGWINSZ, &raw mut ws) } == -1 {
+    let Some(fd) = &tty.fd else { return };
+    let Ok(ws) = fd.window_size() else { return };
+    if let Some(tio) = &tty.tio
+        && fd.set_termios(tio).is_err()
+    {
         return;
-    }
-    if let Some(tio) = &tty.tio {
-        // SAFETY: `tio` is a termios; a bad fd only makes the call fail.
-        if unsafe { libc::tcsetattr(tty.fd, libc::TCSANOW, tio) } == -1 {
-            return;
-        }
     }
 
     let term = tty.term();
@@ -621,8 +612,7 @@ pub fn tty_stop_tty(tty: &mut tty) {
         raw(tty_code_code::TTYC_CLEAR);
     }
 
-    // SAFETY: fcntl on a bad fd only fails.
-    unsafe { setblocking(tty.fd, 1) };
+    fd.set_blocking(true);
 }
 
 /// Stops the terminal and, when it is open, drops its input, output and
@@ -685,20 +675,19 @@ pub unsafe fn tty_update_features(c: *mut client) {
 /// Writes `s` to the terminal straight away, past the output buffer,
 /// trying a few times while it would block.
 pub fn tty_raw(tty: &tty, mut s: &[u8]) {
+    let Some(fd) = &tty.fd else { return };
     for _ in 0..5 {
-        // SAFETY: `s` is a valid buffer of its length; a bad fd only
-        // makes write fail.
-        let n = unsafe { libc::write(tty.fd, s.as_ptr().cast(), s.len()) };
-        if n >= 0 {
-            s = &s[n as usize..];
-            if s.is_empty() {
-                break;
+        match fd.write(s) {
+            Ok(n) => {
+                s = &s[n..];
+                if s.is_empty() {
+                    break;
+                }
             }
-        } else if std::io::Error::last_os_error().raw_os_error() != Some(libc::EAGAIN) {
-            break;
+            Err(e) if e.raw_os_error() == Some(libc::EAGAIN) => (),
+            Err(_) => break,
         }
-        // SAFETY: usleep has no preconditions.
-        unsafe { libc::usleep(100) };
+        std::thread::sleep(Duration::from_micros(100));
     }
 }
 
@@ -721,7 +710,7 @@ macro_rules! tty_buffer {
     ($tty:expr) => {
         TtyBuffer {
             client: $tty.client,
-            fd: $tty.fd,
+            fd: $tty.raw_fd(),
             utf8: $tty.utf8,
             flags: &mut $tty.flags,
             out: &mut $tty.out,
@@ -814,7 +803,8 @@ pub fn tty_putcode_i(tty: &mut tty, code: tty_code_code, a: i32) {
 pub fn tty_putcode_ss(tty: &mut tty, code: tty_code_code, a: &[u8], b: &[u8]) {
     tty_out(tty, |o| o.putcode_ss(code, a, b));
     if tty.flags.intersects(tty_flags::TTY_STARTED) {
-        tty_arm_write(&mut tty.event_out, tty.fd, tty.client);
+        let fd = tty.raw_fd();
+        tty_arm_write(&mut tty.event_out, fd, tty.client);
     }
 }
 
