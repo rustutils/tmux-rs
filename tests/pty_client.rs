@@ -232,3 +232,75 @@ fn a_resize_while_a_pane_floods_redraws_at_the_new_size() {
     );
     assert!(client.is_alive());
 }
+
+/// A paste much bigger than one read reaches the pane whole: the
+/// server takes many keys from each read of the terminal.
+#[test]
+fn a_large_paste_reaches_the_pane_whole() {
+    let mut tmux = TmuxTestHarness::new();
+    tmux.new_session()
+        .args([
+            "-x",
+            "80",
+            "-y",
+            "24",
+            "sh -c 'head -n 400 | wc -c; sleep 100'",
+        ])
+        .run()
+        .assert_success();
+    tmux.wait_ready(Duration::from_secs(5));
+    let mut client = PtyClient::attach(&tmux, 80, 24);
+    client.read_until_quiet(Duration::from_millis(300));
+
+    // In pieces of 20 lines, which the terminal's buffer takes; each
+    // is still many keys for one read.
+    let line = format!("{}\r", "x".repeat(50));
+    for _ in 0..20 {
+        client.write(line.repeat(20).as_bytes());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // 400 lines of 50 characters and a newline.
+    let start = std::time::Instant::now();
+    while !tmux.capture_pane().contains("20400") {
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "the paste did not arrive whole: {}",
+            tmux.capture_pane()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(client.is_alive());
+}
+
+/// Input that follows the detach key in the same read goes nowhere:
+/// the client detaches and the pane gets none of it, as with 3.8.
+#[test]
+fn input_after_the_detach_key_is_not_sent_to_the_pane() {
+    let mut tmux = TmuxTestHarness::new();
+    tmux.new_session()
+        .args(["-x", "80", "-y", "24"])
+        .run()
+        .assert_success();
+    tmux.wait_ready(Duration::from_secs(5));
+    let mut client = PtyClient::attach(&tmux, 80, 24);
+    client.read_until_quiet(Duration::from_millis(300));
+
+    client.write(b"\x02decho AFTER-$((2+3))\r");
+    let start = std::time::Instant::now();
+    while client.is_alive() {
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "the client did not detach"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let pane = tmux.capture_pane();
+    assert!(
+        !pane.contains("AFTER"),
+        "the pane got input after the detach key: {pane:?}"
+    );
+    assert_eq!(tmux.cmd().args(["list-clients"]).run().stdout_str(), "");
+    tmux.cmd().args(["has-session"]).run().assert_success();
+}

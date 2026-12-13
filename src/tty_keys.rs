@@ -13,7 +13,6 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::time::Duration;
 
-use crate::options_::option_id;
 use crate::compat::b64::b64_pton;
 use crate::*;
 use crate::key_bytes::KeyBytes;
@@ -48,164 +47,207 @@ pub fn tty_keys_free(tty: &mut tty) {
     tty.key_parser.set_table(KeyTable::new());
 }
 
-/// Takes one key, mouse report or answer from what the terminal sent
-/// (`tty_keys_next`). Returns 0 when there is nothing to take, also
-/// when what is there may be the start of something and the escape
-/// timer has to decide.
-///
-/// The parser says what stands at the start of the input. This
-/// function does the rest: the timer, what an answer changes, focus,
-/// and passing the key on.
-pub unsafe fn tty_keys_next(c: *mut client) -> i32 {
-    unsafe {
-        let tty = (*c).tty_ptr();
+/// What the key loop needs to know of a terminal's client, read before
+/// it parses.
+#[derive(Clone, Copy)]
+struct ParseEnv {
+    /// The client has a session to send input to.
+    has_session: bool,
+    /// A pane waits for an answer of the terminal.
+    requests_pending: bool,
+    /// The escape-time option, in milliseconds.
+    escape_time: i64,
+}
 
-        // Get key buffer.
-        if (*tty).in_.as_slice().is_empty() {
-            return 0;
-        }
-        log_debug!(
-            "{}: keys are {} ({:?})",
-            (*c).name,
-            (*tty).in_.len(),
-            String::from_utf8_lossy((*tty).in_.as_slice())
-        );
+/// What the key loop found at the start of a terminal's input.
+enum Parsed {
+    /// Nothing to take now: there is no input, or what is there may be
+    /// the start of something and the escape timer decides.
+    Wait,
+    /// Input was thrown away. Look again.
+    Again,
+    /// A key, mouse report or answer, already taken from the input.
+    Found {
+        key: key_code,
+        m: mouse_event,
+        bytes: KeyBytes,
+        answer: Option<Answer>,
+    },
+}
 
-        // If the client has no session, there is nowhere to send input.
-        if client_get_session(c).is_null() {
-            log_debug!("{}: discard keys with no session", (*c).name);
-            (*tty).key_timer = None;
-            (*tty).flags &= !tty_flags::TTY_TIMER;
-            let len = (*tty).in_.len();
-            (*tty).in_.drain(len);
-            return 1;
-        }
+/// The parse step of the key loop (the first half of 3.8's
+/// `tty_keys_next`): looks at the start of the input of `tty`, starts or
+/// waits for the escape timer, and takes what it found out of the
+/// input. What the client does with it is the rest of
+/// [`tty_keys_next`].
+fn tty_keys_parse(tty: &mut tty, env: ParseEnv) -> Parsed {
+    let cid = tty.client;
 
-        // The backspace key comes from termios VERASE. The terminfo kbs
-        // entry is extremely unreliable, so cannot be safely used.
-        let bspace: libc::cc_t = (*tty).tio.map_or(0, |tio| tio.c_cc[libc::VERASE]);
-        let cfg = KeyConfig {
-            erase: (bspace != libc::_POSIX_VDISABLE).then_some(bspace),
-        };
-        let queries = (*tty).queries;
+    // Get key buffer.
+    if tty.in_.as_slice().is_empty() {
+        return Parsed::Wait;
+    }
+    log_debug!(
+        "{cid:?}: keys are {} ({:?})",
+        tty.in_.len(),
+        String::from_utf8_lossy(tty.in_.as_slice())
+    );
 
-        let mut found = (*tty)
-            .key_parser
-            .next((*tty).in_.as_slice(), false, cfg, queries);
-        if found == Found::Partial {
-            log_debug!(
-                "{}: partial key {:?}",
-                (*c).name,
-                String::from_utf8_lossy((*tty).in_.as_slice())
+    // If the client has no session, there is nowhere to send input.
+    if !env.has_session {
+        log_debug!("{cid:?}: discard keys with no session");
+        tty.key_timer = None;
+        tty.flags &= !tty_flags::TTY_TIMER;
+        let len = tty.in_.len();
+        tty.in_.drain(len);
+        return Parsed::Again;
+    }
+
+    // The backspace key comes from termios VERASE. The terminfo kbs
+    // entry is extremely unreliable, so cannot be safely used.
+    let bspace: libc::cc_t = tty.tio.map_or(0, |tio| tio.c_cc[libc::VERASE]);
+    let cfg = KeyConfig {
+        erase: (bspace != libc::_POSIX_VDISABLE).then_some(bspace),
+    };
+    let queries = tty.queries;
+
+    let mut found = tty.key_parser.next(tty.in_.as_slice(), false, cfg, queries);
+    if found == Found::Partial {
+        log_debug!("{cid:?}: partial key {:?}", String::from_utf8_lossy(tty.in_.as_slice()));
+
+        if tty.flags.intersects(tty_flags::TTY_TIMER) {
+            // If the timer is going, wait for it. Its callback has
+            // cleared the handle when it has fired.
+            if tty.key_timer.is_some() {
+                return Parsed::Wait;
+            }
+            found = tty.key_parser.next(tty.in_.as_slice(), true, cfg, queries);
+        } else {
+            // Get the time period.
+            let mut delay = env.escape_time;
+            if delay == 0 {
+                delay = 1;
+            }
+            // Inside a paste, give the rest of the end marker time.
+            if delay < 500 && tty.key_parser.waits_for_paste_end(tty.in_.as_slice()) {
+                log_debug!("{cid:?}: increasing delay (partial paste end)");
+                delay = 500;
+            }
+            // While the terminal owes an answer to tmux or to a pane,
+            // give an answer that arrives in pieces time to end.
+            if (tty.queries.open() || env.requests_pending) && delay < 500 {
+                log_debug!("{cid:?}: increasing delay (active query)");
+                delay = 500;
+            }
+            // Start the timer.
+            tty.key_timer = timer_add(
+                Duration::from_millis(delay as u64),
+                Box::new(move || tty_keys_timer_fire(cid)),
             );
 
-            if (*tty).flags.intersects(tty_flags::TTY_TIMER) {
-                // If the timer is going, wait for it. Its callback has
-                // cleared the handle when it has fired.
-                if (*tty).key_timer.is_some() {
-                    return 0;
-                }
-                found = (*tty)
-                    .key_parser
-                    .next((*tty).in_.as_slice(), true, cfg, queries);
-            } else {
-                // Get the time period.
-                let mut delay = options_get_number_id(GLOBAL_OPTIONS, option_id!("escape-time"));
-                if delay == 0 {
-                    delay = 1;
-                }
-                // Inside a paste, give the rest of the end marker time.
-                if delay < 500 && (*tty).key_parser.waits_for_paste_end((*tty).in_.as_slice()) {
-                    log_debug!("{}: increasing delay (partial paste end)", (*c).name);
-                    delay = 500;
-                }
-                // While the terminal owes an answer to tmux or to a
-                // pane, give an answer that arrives in pieces time to
-                // end.
-                if ((*tty).queries.open() || !(*c).input_requests.is_empty()) && delay < 500 {
-                    log_debug!("{}: increasing delay (active query)", (*c).name);
-                    delay = 500;
-                }
-                // Start the timer.
-                (*tty).key_timer = None;
-                let cid = (*c).id;
-                (*tty).key_timer = timer_add(
-                    Duration::from_millis(delay as u64),
-                    Box::new(move || tty_keys_timer_fire(cid)),
-                );
-
-                (*tty).flags |= tty_flags::TTY_TIMER;
-                return 0;
-            }
+            tty.flags |= tty_flags::TTY_TIMER;
+            return Parsed::Wait;
         }
+    }
 
-        let mut m: mouse_event = zeroed();
-        let (key, size) = match found {
-            Found::Partial => {
-                debug_assert!(false, "the parser waits with the timer run out");
-                return 0;
-            }
-            Found::Discard { size } => {
-                log_debug!("{}: discard {} bytes", (*c).name, size);
-                (*tty).in_.drain(size);
-                return 1;
-            }
-            Found::Key { key, size } => (key, size),
-            Found::Mouse { report, size } => {
-                m.report = report;
-                (keyc::KEYC_MOUSE as key_code, size)
-            }
-            Found::Answer { answer, size } => {
-                tty_keys_answer(c, answer);
-                (KEYC_UNKNOWN, size)
-            }
+    let mut m = mouse_event::default();
+    let (key, size, answer) = match found {
+        Found::Partial => {
+            debug_assert!(false, "the parser waits with the timer run out");
+            return Parsed::Wait;
+        }
+        Found::Discard { size } => {
+            log_debug!("{cid:?}: discard {size} bytes");
+            tty.in_.drain(size);
+            return Parsed::Again;
+        }
+        Found::Key { key, size } => (key, size, None),
+        Found::Mouse { report, size } => {
+            m.report = report;
+            (keyc::KEYC_MOUSE as key_code, size, None)
+        }
+        Found::Answer { answer, size } => (KEYC_UNKNOWN, size, Some(answer)),
+    };
+    log_debug!(
+        "{cid:?}: complete key {:?} {:#x}",
+        String::from_utf8_lossy(&tty.in_.as_slice()[..size]),
+        key
+    );
+
+    // Remove key timer.
+    tty.key_timer = None;
+    tty.flags &= !tty_flags::TTY_TIMER;
+
+    // The key keeps the bytes it was read from, so a paste can be
+    // written to the pane as it was received. They leave the input
+    // now, before the client acts on the key (3.8 drains after).
+    let bytes = KeyBytes::new(&tty.in_.as_slice()[..size]);
+    tty.in_.drain(size);
+    Parsed::Found { key, m, bytes, answer }
+}
+
+/// Takes one key, mouse report or answer from what the terminal of
+/// client `c` sent (`tty_keys_next`). Returns 0 when there is nothing to
+/// take, also when what is there may be the start of something and the
+/// escape timer has to decide.
+///
+/// The parse step runs in one borrow of the tty; what the client does
+/// with what it found runs after, without one.
+///
+/// # Safety
+/// `c` must be a valid client with an open tty.
+pub unsafe fn tty_keys_next(c: *mut client) -> i32 {
+    unsafe {
+        let env = ParseEnv {
+            has_session: !client_get_session(c).is_null(),
+            requests_pending: !(*c).input_requests.is_empty(),
+            escape_time: global_option_number("escape-time"),
         };
-        log_debug!(
-            "{}: complete key {:?} {:#x}",
-            (*c).name,
-            String::from_utf8_lossy(&(*tty).in_.as_slice()[..size]),
-            key
-        );
+        match (*c).with_tty(|tty| tty_keys_parse(tty, env)) {
+            Parsed::Wait => 0,
+            Parsed::Again => 1,
+            // The dispatch step: what the client does with what was
+            // found, without a borrow of the tty.
+            Parsed::Found { key, m, bytes, answer } => {
+                if let Some(answer) = answer {
+                    tty_keys_answer(c, answer);
+                }
 
-        // Remove key timer.
-        (*tty).key_timer = None;
-        (*tty).flags &= !tty_flags::TTY_TIMER;
+                // Check for focus events.
+                if key == keyc::KEYC_FOCUS_OUT as u64 {
+                    (*c).flags &= !client_flag::FOCUSED;
+                    window_update_focus(winlink_window((*client_get_session(c)).curw_id()));
+                    events_fire_client("client-focus-out", c);
+                } else if key == keyc::KEYC_FOCUS_IN as u64 {
+                    (*c).flags |= client_flag::FOCUSED;
+                    events_fire_client("client-focus-in", c);
+                    window_update_focus(winlink_window((*client_get_session(c)).curw_id()));
+                }
 
-        // Check for focus events.
-        if key == keyc::KEYC_FOCUS_OUT as u64 {
-            (*c).flags &= !client_flag::FOCUSED;
-            window_update_focus(winlink_window((*client_get_session(c)).curw_id()));
-            events_fire_client("client-focus-out", c);
-        } else if key == keyc::KEYC_FOCUS_IN as u64 {
-            (*c).flags |= client_flag::FOCUSED;
-            events_fire_client("client-focus-in", c);
-            window_update_focus(winlink_window((*client_get_session(c)).curw_id()));
+                // Fire the key.
+                if key != KEYC_UNKNOWN {
+                    server_client_handle_key(c, key_event { client: None, key, m }, bytes);
+                }
+                1
+            }
         }
-
-        // Fire the key.
-        // The key keeps the bytes it was read from, so a paste can be
-        // written to the pane as it was received.
-        if key != KEYC_UNKNOWN {
-            let bytes = KeyBytes::new(&(*tty).in_.as_slice()[..size]);
-            server_client_handle_key(c, key_event { client: None, key, m }, bytes);
-        }
-
-        // Remove data from buffer.
-        (*tty).in_.drain(size);
-
-        1
     }
 }
 
 /// Key timer callback: the escape-time has elapsed, process the partial key.
-unsafe fn tty_keys_timer_fire(cid: ClientId) {
-    unsafe {
-        let Some(c) = client_from_id(cid) else { return };
-        let tty = (*c).tty_ptr();
-        // Clear the handle so the "expired" check (`key_timer.is_none()`) works.
-        (*tty).key_timer = None;
-        if (*tty).flags.intersects(tty_flags::TTY_TIMER) {
-            while tty_keys_next(c) != 0 {}
+fn tty_keys_timer_fire(cid: ClientId) {
+    // Clear the handle so the "expired" check (`key_timer.is_none()`) works.
+    let waiting = crate::tty_::try_with_tty(cid, |tty| {
+        tty.key_timer = None;
+        tty.flags.intersects(tty_flags::TTY_TIMER)
+    });
+    if waiting == Some(true) {
+        // SAFETY: the timer fires from the event loop, outside any other
+        // use of the client, which is looked up by its ID in this turn.
+        unsafe {
+            if let Some(c) = client_from_id(cid) {
+                while tty_keys_next(c) != 0 {}
+            }
         }
     }
 }
@@ -230,9 +272,11 @@ pub fn tty_keys_colours(buf: &[u8]) -> Option<(bool, i32)> {
 }
 
 /// Carries out what an answer of the terminal changes.
+///
+/// # Safety
+/// `c` must be a valid client with an open tty.
 unsafe fn tty_keys_answer(c: *mut client, answer: Answer) {
     unsafe {
-        let tty = (*c).tty_ptr();
         match answer {
             Answer::Nothing => (),
             Answer::Clipboard { clip, base64 } => {
@@ -253,10 +297,16 @@ unsafe fn tty_keys_answer(c: *mut client, answer: Answer) {
                 input_request_reply(c, &InputRequestData::Clipboard { buf: data, clip });
 
                 // Create a buffer if requested (refresh-client -l).
-                if (*tty).queries.clipboard {
+                let asked = (*c).with_tty(|tty| {
+                    let asked = tty.queries.clipboard;
+                    if asked {
+                        tty.clipboard_timer = None;
+                        tty.queries.clipboard = false;
+                    }
+                    asked
+                });
+                if asked {
                     paste_add(None, data);
-                    (*tty).clipboard_timer = None;
-                    (*tty).queries.clipboard = false;
                 }
             }
             Answer::Sync { supported } => {
@@ -264,21 +314,21 @@ unsafe fn tty_keys_answer(c: *mut client, answer: Answer) {
                     tty_parse_client_features(c, "sync", b",");
                     tty_update_features(c);
                 }
-                (*tty).queries.have_sync = true;
+                (*c).with_tty(|tty| tty.queries.have_sync = true);
             }
             Answer::DeviceAttributes { features } => {
                 for feature in features {
                     tty_parse_client_features(c, feature, b",");
                 }
                 tty_update_features(c);
-                (*tty).queries.have_da = true;
+                (*c).with_tty(|tty| tty.queries.have_da = true);
             }
             Answer::SecondaryDeviceAttributes { terminal } => {
                 if let Some(terminal) = terminal {
                     tty_default_features(c, terminal, 0);
                 }
                 tty_update_features(c);
-                (*tty).queries.have_da2 = true;
+                (*c).with_tty(|tty| tty.queries.have_da2 = true);
             }
             Answer::ExtendedDeviceAttributes { name, terminal } => {
                 if let Some(terminal) = terminal {
@@ -286,37 +336,45 @@ unsafe fn tty_keys_answer(c: *mut client, answer: Answer) {
                 }
                 (*c).term_type = Some(String::from_utf8_lossy(&name).into_owned());
                 tty_update_features(c);
-                (*tty).queries.have_xda = true;
+                (*c).with_tty(|tty| tty.queries.have_xda = true);
             }
             Answer::SizeInCells { sx, sy } => {
-                let (xpixel, ypixel) = ((*tty).xpixel, (*tty).ypixel);
-                tty_set_size(&mut *tty, sx, sy, xpixel, ypixel);
+                (*c).with_tty(|tty| {
+                    let (xpixel, ypixel) = (tty.xpixel, tty.ypixel);
+                    tty_set_size(tty, sx, sy, xpixel, ypixel);
+                });
             }
             Answer::SizeInPixels { xpixel, ypixel } => {
-                // The size of a cell. C's test for zero is kept, a
-                // terminal without columns has no cell size.
-                let (sx, sy) = ((*tty).state.sx, (*tty).state.sy);
-                let char_x = if xpixel != 0 { xpixel.checked_div(sx).unwrap_or(0) } else { 0 };
-                let char_y = if ypixel != 0 { ypixel.checked_div(sy).unwrap_or(0) } else { 0 };
-                tty_set_size(&mut *tty, sx, sy, char_x, char_y);
-                tty_invalidate(&mut *tty);
-                (*tty).queries.window_size = false;
-                (*tty).queries.window_size_given_up = false;
-                (*tty).size_timer = None;
+                (*c).with_tty(|tty| {
+                    // The size of a cell. C's test for zero is kept, a
+                    // terminal without columns has no cell size.
+                    let (sx, sy) = (tty.state.sx, tty.state.sy);
+                    let char_x = if xpixel != 0 { xpixel.checked_div(sx).unwrap_or(0) } else { 0 };
+                    let char_y = if ypixel != 0 { ypixel.checked_div(sy).unwrap_or(0) } else { 0 };
+                    tty_set_size(tty, sx, sy, char_x, char_y);
+                    tty_invalidate(tty);
+                    tty.queries.window_size = false;
+                    tty.queries.window_size_given_up = false;
+                    tty.size_timer = None;
+                });
             }
             Answer::Colour { foreground, text } => {
                 if let Some(colour) = tty_keys_colour(&text) {
-                    if foreground {
-                        (*tty).state.fg = colour;
-                        (*tty).queries.wait_fg = false;
-                    } else {
-                        let changed = (*tty).state.bg != colour;
-                        (*tty).state.bg = colour;
-                        (*tty).queries.wait_bg = false;
-                        // The background may make another theme.
-                        if changed {
-                            server_client_update_theme_colours(c);
+                    let changed = (*c).with_tty(|tty| {
+                        if foreground {
+                            tty.state.fg = colour;
+                            tty.queries.wait_fg = false;
+                            false
+                        } else {
+                            let changed = tty.state.bg != colour;
+                            tty.state.bg = colour;
+                            tty.queries.wait_bg = false;
+                            changed
                         }
+                    });
+                    // The background may make another theme.
+                    if changed {
+                        server_client_update_theme_colours(c);
                     }
                 }
             }
