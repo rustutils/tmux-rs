@@ -43,10 +43,10 @@ pub(crate) struct CtxSink {
     /// The geometry of the pane's window, read when the writer first
     /// asks what the pane may draw on.
     window: Option<WindowGeometry>,
-    /// The image `screen_write_sixelimage` is writing, which the sink
-    /// owns until it is stored in the screen. Null otherwise.
+    /// The image `screen_write_sixelimage` is writing, until it is
+    /// stored in the screen.
     #[cfg(feature = "sixel")]
-    image: *mut sixel_image,
+    image: Option<Box<SixelImage>>,
 }
 
 impl CtxSink {
@@ -70,7 +70,7 @@ impl CtxSink {
             geo,
             window: None,
             #[cfg(feature = "sixel")]
-            image: null_mut(),
+            image: None,
         }
     }
 
@@ -281,36 +281,24 @@ impl WriterSink for CtxSink {
 
     #[cfg(feature = "sixel")]
     fn image_size(&mut self) -> Option<(u32, u32)> {
-        // SAFETY: the image is null or the valid one the sink owns.
-        unsafe { self.image.as_ref() }.map(crate::image_sixel::sixel_size_in_cells)
+        self.image.as_ref().map(|si| si.size_in_cells())
     }
 
     #[cfg(feature = "sixel")]
     fn image_crop(&mut self, oy: u32, sx: u32, sy: u32) -> Option<(u32, u32)> {
-        use crate::image_sixel::{sixel_free, sixel_scale};
-        if self.image.is_null() {
-            return None;
-        }
-        // SAFETY: the sink owns the image. The scaled copy replaces it,
-        // and may be null when the image cannot be scaled.
-        unsafe {
-            let new = sixel_scale(self.image, 0, 0, 0, oy, sx, sy, 1);
-            sixel_free(self.image);
-            self.image = new;
-        }
+        self.image = self.image.take()?.scale(0, 0, 0, oy, sx, sy, true).map(Box::new);
         self.image_size()
     }
 
     #[cfg(feature = "sixel")]
     fn write_image(&mut self, pos: &TtyPos, s: &mut screen) {
-        if self.image.is_null() {
+        let Some(si) = self.image.take() else {
             return;
-        }
+        };
         // SAFETY: as in write. The screen takes the image over, and the
         // tty side reads the stored image during the call.
         unsafe {
-            let im = crate::image_::image_store(s, self.image);
-            self.image = null_mut();
+            let im = crate::image_::image_store(s, si);
             crate::tty_::tty_write_image(self.target, self.geo, pos, im);
         }
     }
@@ -645,17 +633,14 @@ pub unsafe fn screen_write_box(
 #[cfg(feature = "sixel")]
 pub(crate) unsafe fn screen_write_sixelimage(
     ctx: *mut screen_write_ctx,
-    si: *mut sixel_image,
+    si: SixelImage,
     bg: u32,
 ) {
     unsafe {
         let mut sink = CtxSink::of(ctx);
-        sink.image = si;
+        sink.image = Some(Box::new(si));
+        // Not written (a screen of one row), the image goes with the sink.
         ScreenWriter::new(&mut *(*ctx).s, &mut (*ctx).state, &mut sink).sixel_image(bg);
-        // Not written (a screen of one row): the image is still ours.
-        if !sink.image.is_null() {
-            crate::image_sixel::sixel_free(sink.image);
-        }
     }
 }
 

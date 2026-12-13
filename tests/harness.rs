@@ -889,11 +889,17 @@ impl PtyClient {
     /// a terminal emulator whose window changes size does. The client
     /// has no controlling terminal, so it gets its SIGWINCH from here.
     pub fn resize(&mut self, cols: u16, rows: u16) {
+        self.resize_pixels(cols, rows, 0, 0);
+    }
+
+    /// Resize the terminal as [`PtyClient::resize`] does, to `xpixel` by
+    /// `ypixel` pixels as well (0 for a terminal that does not say).
+    pub fn resize_pixels(&mut self, cols: u16, rows: u16, xpixel: u16, ypixel: u16) {
         let winsize = libc::winsize {
             ws_row: rows,
             ws_col: cols,
-            ws_xpixel: 0,
-            ws_ypixel: 0,
+            ws_xpixel: xpixel,
+            ws_ypixel: ypixel,
         };
         // SAFETY: the master is an open terminal fd and `winsize` a valid
         // struct. The child is ours and not yet waited for.

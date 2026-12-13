@@ -93,10 +93,6 @@ pub unsafe fn strchr(cs: *const u8, c: i32) -> *mut u8 {
     unsafe { ::libc::strchr(cs.cast(), c).cast() }
 }
 
-pub unsafe fn strtoul(s: *const u8, endp: *mut *mut u8, base: i32) -> u64 {
-    unsafe { ::libc::strtoul(s.cast(), endp.cast(), base) }
-}
-
 /// The time in seconds, as C's `time(NULL)`. glibc answers it from the
 /// vDSO's cached seconds, without reading a clock, so it costs almost
 /// nothing even where reading the clock is a system call (the hpet

@@ -1435,10 +1435,21 @@ fn a_string_that_may_be_sixel_is_handed_on() {
         p.feed(b"\x1b[44m\x1bPq#0;2;0;0;0#0~\x1b\\"),
         [InputEffect::Sixel {
             data: b"q#0;2;0;0;0#0~".to_vec(),
+            p2: 0,
             bg: 4
         }]
     );
     assert_eq!(Term::new(20, 5).feed(b"\x1bPq#0~\x1b\\"), []);
+}
+
+#[cfg(feature = "sixel")]
+#[test]
+fn a_sixel_string_hands_on_its_second_parameter() {
+    let mut p = Term::pane(20, 5);
+    assert_eq!(
+        p.feed(b"\x1bP0;1q#0~\x1b\\"),
+        [InputEffect::Sixel { data: b"q#0~".to_vec(), p2: 1, bg: 8 }]
+    );
 }
 
 #[test]

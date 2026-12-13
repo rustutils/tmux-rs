@@ -76,8 +76,10 @@ impl InputParser {
             if !self.split() {
                 return;
             }
+            let p2 = self.get(1, 0, 0).max(0) as u32;
             self.effects.push(InputEffect::Sixel {
                 data: self.input.clone(),
+                p2,
                 bg: self.cell.cell.bg as u32,
             });
         }

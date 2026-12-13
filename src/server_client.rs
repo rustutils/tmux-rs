@@ -316,13 +316,6 @@ impl client {
         self.with_tty(|tty| tty_::tty_out(tty, f))
     }
 
-    /// The client's tty as a pointer, for sixel drawing, which still
-    /// holds it across calls into the rest of the server (ENG-134). It
-    /// stays valid until the client is freed: the store keeps it boxed.
-    pub(crate) fn tty_ptr(&self) -> *mut tty {
-        self.with_tty(|tty| tty as *mut tty)
-    }
-
     /// A client with `id`, not connected to anything: no peer, no file
     /// descriptors, an 80 by 24 terminal state that is not open (kept
     /// in the tty store, in place of any tty `id` had), a one

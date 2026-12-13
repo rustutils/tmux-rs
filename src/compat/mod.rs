@@ -12,7 +12,7 @@
 // Public submodules for callers that reach in via
 // `crate::compat::b64::b64_ntop`, `crate::compat::recallocarray::recallocarray`, etc.
 pub use tmux_compat::{
-    b64, fdforkpty, getprogname, reallocarray, recallocarray, systemd,
+    b64, fdforkpty, getprogname, reallocarray, systemd,
 };
 
 // Flattened function re-exports preserving the old `crate::compat::foo`
@@ -23,7 +23,7 @@ pub use tmux_compat::{
     setproctitle::setproctitle_,
     strlcat::strlcat,
     strlcpy::strlcpy,
-    strtonum::{strtonum, strtonum_},
+    strtonum::strtonum_,
     unvis::strunvis_bytes,
     vis::*,
 };

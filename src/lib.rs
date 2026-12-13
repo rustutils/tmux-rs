@@ -198,7 +198,7 @@ use crate::{
     cmd_::{cmd_find::*, cmd_log_argv, cmd_queue::*, *},
     cmd_parse::*,
     colour::*,
-    compat::{imsg::imsg, strtonum, *}, // strtonum need to disambiguate from libc on macos
+    compat::{imsg::imsg, *},
     control::{control_write, *},
     control_notify::*,
     environ::*,
@@ -257,7 +257,6 @@ use crate::{
     tty_keys::*,
     tty_term_::*,
     utf8::*,
-
     window_::*,
     window_border::*,
     window_buffer::WINDOW_BUFFER_MODE,
@@ -274,7 +273,7 @@ mod image_;
 #[cfg(feature = "sixel")]
 mod image_sixel;
 #[cfg(feature = "sixel")]
-use image_sixel::sixel_image;
+use image_sixel::SixelImage;
 
 #[cfg(feature = "utempter")]
 mod utempter;
@@ -815,8 +814,9 @@ pub use tmux_style::{Align, DefaultType, List, RangeType, Style, StyleError, Sty
 #[cfg(feature = "sixel")]
 struct image {
     s: *mut screen,
-    data: *mut sixel_image,
-    fallback: *mut u8,
+    data: Box<SixelImage>,
+    /// The text drawn where a terminal cannot show the image.
+    fallback: Vec<u8>,
     px: u32,
     py: u32,
     sx: u32,

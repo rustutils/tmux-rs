@@ -949,6 +949,11 @@ fn client_bytes(bin: &Path, case: &ByteCase) -> Vec<u8> {
     }
     let mut client = PtyClient::attach(&h, case.size.0, case.size.1);
     read_until_quiet(&mut client, Duration::from_millis(300));
+    if let Some((xpixel, ypixel)) = case.pixels {
+        client.resize_pixels(case.size.0, case.size.1, xpixel, ypixel);
+        h.wait_for("#{client_cell_width}", |w| w != "0" && !w.is_empty(), T);
+        read_until_quiet(&mut client, Duration::from_millis(300));
+    }
     let mut popup = None;
     if case.popup {
         let name = h
@@ -1085,6 +1090,9 @@ struct ByteCase {
     /// before the pane prints, so the pane draws under it. It may run
     /// until the overlay closes.
     overlay: Vec<&'static str>,
+    /// The size of the client's terminal in pixels, set after it
+    /// attaches; none when not given, as most terminals.
+    pixels: Option<(u16, u16)>,
 }
 
 fn byte_cases() -> Vec<ByteCase> {
@@ -1158,6 +1166,7 @@ fn byte_cases() -> Vec<ByteCase> {
         popup,
         after: vec![],
         overlay: vec![],
+        pixels: None,
     };
     let after = |name, setup, input: &Vec<u8>, after| ByteCase {
         name,
@@ -1167,6 +1176,7 @@ fn byte_cases() -> Vec<ByteCase> {
         popup: false,
         after,
         overlay: vec![],
+        pixels: None,
     };
     // The pane prints under a popup in the middle of the client, which
     // covers parts of lines. (Under a menu nothing is drawn until the
@@ -1179,6 +1189,7 @@ fn byte_cases() -> Vec<ByteCase> {
         popup: false,
         after: vec![],
         overlay,
+        pixels: None,
     };
     let over_popup = || {
         vec![
@@ -1262,6 +1273,27 @@ fn byte_cases() -> Vec<ByteCase> {
     )
     .as_bytes()
     .to_vec();
+    // Sixel images on a terminal that has sixel and says its cell size
+    // (10 by 20 pixels): drawn as images, scaled and cut, not as the
+    // text that stands for them. The image is 12 by 12 pixels, two
+    // columns and one row.
+    let image =
+        "\x1bPq\"1;1;12;12#0;2;0;0;0#1;2;100;100;0#1~~@@vv@@~~@@~~$-#1??}}GG}}??}}??-\x1b\\";
+    let sixel_drawn = format!("before\r\n{image}after\r\n").into_bytes();
+    // Scrolled until only part of the image is left at the top.
+    let sixel_scrolled = format!("{image}\r\n{}", "\r\n".repeat(23)).into_bytes();
+    // At the last column, so only half of it fits.
+    let sixel_clipped = format!("\x1b[1;80H{image}after").into_bytes();
+    let sixel_case = |name, input: &Vec<u8>| ByteCase {
+        name,
+        setup: vec![vec!["set", "-as", "terminal-features", ",*:sixel"]],
+        input: input.clone(),
+        size: (80, 24),
+        popup: false,
+        after: vec![],
+        overlay: vec![],
+        pixels: Some((800, 480)),
+    };
     let panes = || vec![vec!["display-panes", "-d", "0"]];
     let clipboard = b"copy\x1b]52;c;aGVsbG8gd29ybGQ=\x07done".to_vec();
     let raw = b"raw\x1bPtmux;\x1b\x1b[31m\x1b\\red\x1b[0m".to_vec();
@@ -1405,6 +1437,7 @@ fn byte_cases() -> Vec<ByteCase> {
         popup: false,
         after: refresh(),
         overlay,
+        pixels: None,
     };
     // Borders. A pane prints a little, then the client is redrawn and
     // the commands of the case run, each of which redraws borders.
@@ -1442,6 +1475,7 @@ fn byte_cases() -> Vec<ByteCase> {
             popup: false,
             after,
             overlay: vec![],
+            pixels: None,
         }
     };
     let lines = |name, value: &'static str| {
@@ -1616,6 +1650,9 @@ fn byte_cases() -> Vec<ByteCase> {
         case("popup-edit", vec![], &edit, (80, 24), true),
         case("status", status(), &title, (80, 24), false),
         case("sixel", vec![], &sixel, (80, 24), false),
+        sixel_case("sixel-drawn", &sixel_drawn),
+        sixel_case("sixel-scrolled", &sixel_scrolled),
+        sixel_case("sixel-clipped", &sixel_clipped),
         case(
             "clipboard",
             vec![vec!["set", "-g", "set-clipboard", "on"]],
@@ -1741,6 +1778,7 @@ fn byte_cases() -> Vec<ByteCase> {
             popup: false,
             after: refresh(),
             overlay: vec![],
+            pixels: None,
         },
         case(
             "repeats",
@@ -1763,6 +1801,7 @@ fn byte_cases() -> Vec<ByteCase> {
             popup: false,
             after: refresh(),
             overlay: vec![],
+            pixels: None,
         },
         ByteCase {
             name: "split-tabs-redraw",
@@ -1772,6 +1811,7 @@ fn byte_cases() -> Vec<ByteCase> {
             popup: false,
             after: refresh(),
             overlay: vec![],
+            pixels: None,
         },
     ]);
     cases
@@ -1884,6 +1924,10 @@ macro_rules! like_3_8 {
 }
 
 like_3_8! {
+    bytes_of_a_sixel_image_as_text_like_3_8 => "sixel",
+    bytes_of_a_sixel_image_like_3_8 => "sixel-drawn",
+    bytes_of_a_scrolled_sixel_image_like_3_8 => "sixel-scrolled",
+    bytes_of_a_clipped_sixel_image_like_3_8 => "sixel-clipped",
     bytes_of_a_menu_like_3_8 => "menu",
     bytes_of_a_popup_like_3_8 => "popup",
     bytes_of_text_in_a_popup_like_3_8 => "popup-text",

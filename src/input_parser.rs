@@ -196,6 +196,8 @@ pub enum InputEffect {
     Sixel {
         /// The string, from the q.
         data: Vec<u8>,
+        /// The second parameter, which says how the background is drawn.
+        p2: u32,
         /// The background colour.
         bg: u32,
     },

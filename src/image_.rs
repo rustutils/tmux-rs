@@ -17,14 +17,15 @@ static mut ALL_IMAGES: Vec<*mut image> = Vec::new();
 
 static mut ALL_IMAGES_COUNT: u32 = 0;
 
+/// The images kept, on all screens: past it the oldest goes.
+const MAX_IMAGE_COUNT: u32 = 20;
+
 unsafe fn image_free_one(im: *mut image) {
     unsafe {
         (*(&raw mut ALL_IMAGES)).retain(|&p| p != im);
         ALL_IMAGES_COUNT -= 1;
 
-        crate::image_sixel::sixel_free((*im).data);
-        free_((*im).fallback);
-        free_(im);
+        drop(Box::from_raw(im));
     }
 }
 
@@ -36,69 +37,59 @@ pub unsafe fn image_free_all(s: *mut screen) -> bool {
             (*(&raw mut ALL_IMAGES)).retain(|&p| p != im);
             ALL_IMAGES_COUNT -= 1;
 
-            crate::image_sixel::sixel_free((*im).data);
-            free_((*im).fallback);
-            free_(im);
+            drop(Box::from_raw(im));
         }
         (*s).images.clear();
         redraw
     }
 }
 
-/// Create text placeholder for an image.
-pub fn image_fallback(sx: u32, sy: u32) -> CString {
+/// The text drawn for an image `sx` by `sy` cells where a terminal
+/// cannot show it: a label, then a row of `+` a cell, each line ending
+/// with CR LF (`image_fallback`).
+pub fn image_fallback(sx: u32, sy: u32) -> Vec<u8> {
+    if sy == 0 {
+        return Vec::new();
+    }
     let sx = sx as usize;
-    let sy = sy as usize;
+    let label = format!("SIXEL IMAGE ({sx}x{sy})\r\n");
 
-    let label = CString::new(format!("SIXEL IMAGE ({sx}x{sy})\r\n")).unwrap();
-
-    // Allocate first line.
-    let lsize = label.to_bytes_with_nul().len();
-    let size = if sx < lsize - 3 { lsize - 1 } else { sx + 2 };
-    // Remaining lines. Every placeholder line has \r\n at the end.
-    let size = size + (sx + 2) * (sy - 1) + 1;
-
-    let mut buf: Vec<u8> = Vec::with_capacity(size);
-
-    // Render first line.
-    if sx < lsize - 3 {
+    let mut buf = Vec::with_capacity(label.len().max(sx + 2) + (sx + 2) * (sy as usize - 1));
+    // The label, cut or filled out with + to the width when it is
+    // narrower.
+    let text = label.len() - 2;
+    if sx < text {
         buf.extend_from_slice(label.as_bytes());
     } else {
-        buf.extend_from_slice(&label.as_bytes()[..(lsize - 3)]);
-        buf.extend(std::iter::repeat_n(b'+', sx - lsize + 3));
-        buf.extend_from_slice("\r\n".as_bytes());
+        buf.extend_from_slice(&label.as_bytes()[..text]);
+        buf.extend(std::iter::repeat_n(b'+', sx - text));
+        buf.extend_from_slice(b"\r\n");
     }
-
-    // Remaining lines.
     for _ in 1..sy {
         buf.extend(std::iter::repeat_n(b'+', sx));
-        buf.extend_from_slice("\r\n".as_bytes());
+        buf.extend_from_slice(b"\r\n");
     }
-
-    CString::new(buf).unwrap()
+    buf
 }
 
-pub unsafe fn image_store(s: *mut screen, si: *mut sixel_image) -> *mut image {
+pub unsafe fn image_store(s: *mut screen, si: Box<SixelImage>) -> *mut image {
     unsafe {
-        let mut im = Box::new(image {
+        let (sx, sy) = si.size_in_cells();
+        let im = Box::new(image {
             s,
             data: si,
             px: (*s).cx,
             py: (*s).cy,
-            sx: 0,
-            sy: 0,
-            fallback: null_mut(),
+            sx,
+            sy,
+            fallback: image_fallback(sx, sy),
         });
-
-        (im.sx, im.sy) = crate::image_sixel::sixel_size_in_cells(&*si);
-
-        im.fallback = image_fallback(im.sx, im.sy).into_raw().cast();
 
         let im = Box::leak(im);
         (*s).images.push(im);
         (*(&raw mut ALL_IMAGES)).push(im);
         ALL_IMAGES_COUNT += 1;
-        if ALL_IMAGES_COUNT == 10 {
+        if ALL_IMAGES_COUNT == MAX_IMAGE_COUNT {
             let oldest = *(*(&raw mut ALL_IMAGES)).first().unwrap();
             let oldest_screen = (*oldest).s;
             (*oldest_screen).images.retain(|&p| p != oldest);
@@ -161,17 +152,17 @@ pub unsafe fn image_scroll_up(s: *mut screen, lines: u32) -> bool {
             let sx = (*im).sx;
             let sy = ((*im).py + (*im).sy) - lines;
 
-            let new =
-                crate::image_sixel::sixel_scale((*im).data, 0, 0, 0, (*im).sy - sy, sx, sy, 1);
-            crate::image_sixel::sixel_free((*im).data);
-            (*im).data = new;
+            redraw = true;
+            // The rows left are inside the image, so the part is there.
+            let Some(new) = (*im).data.scale(0, 0, 0, (*im).sy - sy, sx, sy, true) else {
+                image_free_one(im);
+                return false;
+            };
+            *(*im).data = new;
 
             (*im).py = 0;
-            ((*im).sx, (*im).sy) = crate::image_sixel::sixel_size_in_cells(&*(*im).data);
-
-            free_((*im).fallback);
-            (*im).fallback = image_fallback((*im).sx, (*im).sy).into_raw().cast();
-            redraw = true;
+            ((*im).sx, (*im).sy) = (*im).data.size_in_cells();
+            (*im).fallback = image_fallback((*im).sx, (*im).sy);
             true
         });
         redraw

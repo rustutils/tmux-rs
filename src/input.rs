@@ -460,20 +460,17 @@ unsafe fn input_effect(
                 }
                 (*parser).set_link(link);
             }
-            InputEffect::Sixel { data, bg } => {
+            InputEffect::Sixel { data, p2, bg } => {
                 #[cfg(feature = "sixel")]
                 if !wp.is_null() {
-                    use crate::image_sixel::sixel_parse;
-                    use crate::screen_write::screen_write_sixelimage;
-
                     let w = window_pane_window(wp);
-                    let si = sixel_parse(data.as_ptr(), data.len(), (*w).state.xpixel, (*w).state.ypixel);
-                    if !si.is_null() {
-                        screen_write_sixelimage(sctx, si, bg);
+                    let (xpixel, ypixel) = ((*w).state.xpixel, (*w).state.ypixel);
+                    if let Some(si) = crate::SixelImage::parse(&data, p2, xpixel, ypixel) {
+                        crate::screen_write::screen_write_sixelimage(sctx, si, bg);
                     }
                 }
                 #[cfg(not(feature = "sixel"))]
-                let _ = (data, bg);
+                let _ = (data, p2, bg);
             }
             InputEffect::SyncStart => screen_write_start_sync(wp),
             InputEffect::Shell(mark) => {

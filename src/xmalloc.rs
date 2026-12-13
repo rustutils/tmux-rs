@@ -17,7 +17,7 @@ use std::{
 };
 
 use crate::{
-    compat::{reallocarray::reallocarray, recallocarray::recallocarray},
+    compat::reallocarray::reallocarray,
     fatalx,
 };
 
@@ -87,17 +87,6 @@ pub unsafe fn xreallocarray_<T>(ptr: *mut T, nmemb: usize) -> NonNull<T> {
             Some(new_ptr) => new_ptr.cast(),
         }
     }
-}
-
-pub unsafe fn xrecallocarray__<T>(ptr: *mut T, oldnmemb: usize, nmemb: usize) -> NonNull<T> {
-    let size = size_of::<T>();
-    if nmemb == 0 || size == 0 {
-        panic!("xrecallocarray: zero size");
-    }
-
-    NonNull::new(unsafe { recallocarray(ptr as *mut c_void, oldnmemb, nmemb, size) })
-        .unwrap_or_else(|| panic!("xrecallocarray: allocating {nmemb} * {size}"))
-        .cast()
 }
 
 pub unsafe fn xstrdup(str: *const u8) -> NonNull<u8> {

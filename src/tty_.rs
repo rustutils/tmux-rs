@@ -1208,7 +1208,7 @@ pub(crate) unsafe fn tty_write_image(
 ) {
     unsafe {
         tty_each_shown(target, geo, pos, false, |c, ctx| {
-            tty_sixelimage((*c).tty_ptr(), &ctx, im);
+            (*c).with_tty(|tty| tty_sixelimage(tty, &ctx, &*im));
         });
     }
 }
@@ -1249,7 +1249,7 @@ pub unsafe fn tty_draw_images(c: *mut client, wp: *mut window_pane, s: *mut scre
             if status_at_line(c) == 0 {
                 ctx.yoff += status_line_size(c);
             }
-            tty_sixelimage((*c).tty_ptr(), &ctx, im);
+            (*c).with_tty(|tty| tty_sixelimage(tty, &ctx, &*im));
         }
     }
 }
@@ -1257,63 +1257,38 @@ pub unsafe fn tty_draw_images(c: *mut client, wp: *mut window_pane, s: *mut scre
 /// Draws image `im` at the place `ctx` gives on a terminal: as sixel
 /// where the terminal has it and its cell size is known, otherwise
 /// the image's text (`tty_cmd_sixelimage`).
-///
-/// # Safety
-/// `tty` must be a valid, open tty and `im` a valid image.
 #[cfg(feature = "sixel")]
-unsafe fn tty_sixelimage(tty: *mut tty, ctx: &TtyCtx, im: *mut image) {
-    use crate::image_sixel::{sixel_free, sixel_print, sixel_scale, sixel_size_in_cells};
+fn tty_sixelimage(tty: &mut tty, ctx: &TtyCtx, im: &image) {
+    let si = &im.data;
+    let fallback = (!tty.term().flags.intersects(term_flags::TERM_SIXEL)
+        && !tty_term_has(tty.term(), tty_code_code::TTYC_SXL))
+        || tty.xpixel == 0
+        || tty.ypixel == 0;
 
-    unsafe {
-        let si: *mut sixel_image = (*im).data;
-        let mut new: *mut sixel_image = null_mut();
-        let data: *mut u8;
-        let mut size = 0;
+    let (sx, sy) = si.size_in_cells();
+    log_debug!("tty_cmd_sixelimage: image is {sx}x{sy}");
+    let Some(at) = ctx.clamp_area(ctx.ocx, ctx.ocy, sx, sy) else {
+        return;
+    };
+    log_debug!("tty_cmd_sixelimage: clamping to {},{}-{},{}", at.i, at.j, at.rx, at.ry);
 
-        let fallback = (!(*tty).term().flags.intersects(term_flags::TERM_SIXEL)
-            && !tty_term_has((*tty).term(), tty_code_code::TTYC_SXL))
-            || (*tty).xpixel == 0
-            || (*tty).ypixel == 0;
-
-        let (sx, sy) = sixel_size_in_cells(&*si);
-        log_debug!("tty_cmd_sixelimage: image is {sx}x{sy}");
-        let Some(at) = ctx.clamp_area(ctx.ocx, ctx.ocy, sx, sy) else {
+    let data = if fallback {
+        Some(im.fallback.clone())
+    } else {
+        let Some(new) = si.scale(tty.xpixel, tty.ypixel, at.i, at.j, at.rx, at.ry, false) else {
             return;
         };
-        log_debug!(
-            "tty_cmd_sixelimage: clamping to {},{}-{},{} fallback={fallback}",
-            at.i,
-            at.j,
-            at.rx,
-            at.ry
-        );
+        new.print(Some(si))
+    };
+    if let Some(data) = data {
+        log_debug!("tty_cmd_sixelimage: {} bytes: {}", data.len(), String::from_utf8_lossy(&data));
+        tty_region_off(tty);
+        tty_margin_off(tty);
+        tty_cursor(tty, at.x, at.y);
 
-        if fallback {
-            data = xstrdup((*im).fallback).as_ptr();
-            size = strlen(data);
-        } else {
-            new = sixel_scale(si, (*tty).xpixel, (*tty).ypixel, at.i, at.j, at.rx, at.ry, 0);
-            if new.is_null() {
-                return;
-            }
-
-            data = sixel_print(new, si, &raw mut size);
-        }
-        if !data.is_null() {
-            log_debug!("tty_cmd_sixelimage: {} bytes: {}", size, _s(data));
-            tty_region_off(&mut *tty);
-            tty_margin_off(&mut *tty);
-            tty_cursor(&mut *tty, at.x, at.y);
-
-            (*tty).flags |= tty_flags::TTY_NOBLOCK;
-            tty_add(&mut *tty, std::slice::from_raw_parts(data, size));
-            tty_invalidate(&mut *tty);
-            free_(data);
-        }
-
-        if !fallback {
-            sixel_free(new);
-        }
+        tty.flags |= tty_flags::TTY_NOBLOCK;
+        tty_add(tty, &data);
+        tty_invalidate(tty);
     }
 }
 
