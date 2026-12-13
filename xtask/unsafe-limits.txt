@@ -95,7 +95,7 @@
 48 src/status.rs
 4 src/style_.rs
 23 src/tmux.rs
-70 src/tty_.rs
+57 src/tty_.rs
 10 src/tty_draw.rs
 7 src/tty_keys.rs
 20 src/tty_term_.rs

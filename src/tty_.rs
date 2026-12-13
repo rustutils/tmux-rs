@@ -17,7 +17,7 @@ use crate::pane_terminal::PaneGeometry;
 use crate::screen_writer::{TtyCmd, TtyPos};
 use crate::tty_cmd::{Draw, Outcome, Overlay};
 use crate::tty_out::{CursorLook, OutStyle, TtyCtx, TtyEnv, TtyOut, TtySink};
-use crate::global::with_links;
+use crate::global::{with_links, with_ttys};
 use crate::tty_shown::{ShownClients, ShownKey};
 use crate::*;
 use crate::options_::*;
@@ -185,54 +185,70 @@ pub fn tty_set_size(tty: &mut tty, sx: u32, sy: u32, xpixel: u32, ypixel: u32) {
     tty.ypixel = ypixel;
 }
 
-/// TTY read callback, invoked when the client fd has data to read.
-unsafe fn tty_read_callback_fire(cid: ClientId) {
-    unsafe {
-        let Some(c) = client_from_id(cid) else { return };
-        let tty = (*c).tty_ptr();
-        let size = (*tty).in_.len();
+/// `f` of the tty of client `id`, None once the client is freed. As
+/// with `client::with_tty`, `f` works on the tty only.
+pub(crate) fn try_with_tty<R>(id: ClientId, f: impl FnOnce(&mut tty) -> R) -> Option<R> {
+    with_ttys(|ttys| ttys.get_mut(id).map(f))
+}
 
-        let nread = (*tty).in_.read_from_fd((*tty).fd, -1);
+/// Reads what the terminal of client `cid` sent into its input buffer.
+/// False when the terminal is closed or the read failed: the client is
+/// lost then.
+fn tty_read(cid: ClientId) -> Option<bool> {
+    try_with_tty(cid, |tty| {
+        let size = tty.in_.len();
+        let nread = tty.in_.read_from_fd(tty.fd, -1);
         if nread == 0 || nread == -1 {
             if nread == 0 {
-                log_debug!("{}: read closed", (*c).name);
+                log_debug!("{cid:?}: read closed");
             } else {
-                log_debug!("{}: read error: {}", (*c).name, strerror(errno!()));
+                log_debug!("{cid:?}: read error: {}", std::io::Error::last_os_error());
             }
-            (*tty).event_in = None;
+            tty.event_in = None;
+            return false;
+        }
+        log_debug!("{cid:?}: read {nread} bytes (already {size})");
+        true
+    })
+}
+
+/// TTY read callback, invoked when the client fd has data to read.
+fn tty_read_callback_fire(cid: ClientId) {
+    let Some(read) = tty_read(cid) else { return };
+    // SAFETY: the callback runs from the event loop, outside any other
+    // use of the client, which is looked up by its ID in this turn.
+    unsafe {
+        let Some(c) = client_from_id(cid) else { return };
+        if !read {
             server_client_lost(c);
             return;
         }
-        log_debug!("{}: read {} bytes (already {})", (*c).name, nread, size);
-
         while tty_keys_next(c) != 0 {}
     }
 }
 
 /// Block-timer callback: checks discard level and re-arms if still above threshold.
-unsafe fn tty_timer_fire(cid: ClientId) {
+fn tty_timer_fire(cid: ClientId) {
+    // The client is redrawn whatever the tty decides.
+    // SAFETY: the timer fires from the event loop, outside any other use
+    // of the client, which is looked up by its ID in this turn, and only
+    // its flags are written.
     unsafe {
         let Some(c) = client_from_id(cid) else { return };
-        let tty = (*c).tty_ptr();
-
-        // log_debug("%s: %zu discarded", (*c).name, (*tty).discarded);
-
         (*c).flags |= CLIENT_ALLREDRAWFLAGS;
-        (*tty).discarded_total += (*tty).discarded;
+    }
+    try_with_tty(cid, |tty| {
+        log_debug!("{cid:?}: {} discarded", tty.discarded);
+        tty.discarded_total += tty.discarded;
 
-        if (*tty).discarded < tty_block_stop(&*tty) {
-            (*tty).flags &= !tty_flags::TTY_BLOCK;
-            tty_invalidate(&mut *tty);
+        if tty.discarded < tty_block_stop(tty) {
+            tty.flags &= !tty_flags::TTY_BLOCK;
+            tty_invalidate(tty);
             return;
         }
-        (*tty).discarded = 0;
-        // Cancel existing handle before re-arming.
-        (*tty).timer = None;
-        (*tty).timer = timer_add(
-            TTY_BLOCK_INTERVAL,
-            Box::new(move || tty_timer_fire(cid)),
-        );
-    }
+        tty.discarded = 0;
+        tty.timer = timer_add(TTY_BLOCK_INTERVAL, Box::new(move || tty_timer_fire(cid)));
+    });
 }
 
 /// Blocks the terminal when too much waits for it: what waits is thrown
@@ -263,46 +279,35 @@ pub fn tty_block_maybe(tty: &mut tty) -> bool {
     tty.discarded = 0;
     tty.timer = timer_add(
         TTY_BLOCK_INTERVAL,
-        // SAFETY: the timer fires from the event loop, outside any other
-        // use of the client, which it looks up by its ID.
-        Box::new(move || unsafe { tty_timer_fire(cid) }),
+        Box::new(move || tty_timer_fire(cid)),
     );
     true
 }
 
 /// TTY write callback, invoked when the client fd is writable.
-unsafe fn tty_write_callback_fire(cid: ClientId) {
-    unsafe {
-        let Some(c) = client_from_id(cid) else { return };
-        let tty = (*c).tty_ptr();
-
+fn tty_write_callback_fire(cid: ClientId) {
+    try_with_tty(cid, |tty| {
         // Drop the one-shot write handle so we stop getting write-ready events.
-        (*tty).event_out = None;
+        tty.event_out = None;
 
-        let nwrite: i32 = (*tty).out.write_to_fd((*tty).fd);
+        let size = tty.out.len();
+        let nwrite = tty.out.write_to_fd(tty.fd);
         if nwrite == -1 {
             return;
         }
+        log_debug!("{cid:?}: wrote {nwrite} bytes (of {size})");
 
-        if (*tty).redraw > 0 {
-            if nwrite as usize >= (*tty).redraw {
-                (*tty).redraw = 0;
-            } else {
-                (*tty).redraw -= nwrite as usize;
-            }
-            log_debug!(
-                "{}: waiting for redraw, {} bytes left",
-                (*c).name,
-                (*tty).redraw
-            );
-        } else if tty_block_maybe(&mut *tty) {
+        if tty.redraw > 0 {
+            tty.redraw = tty.redraw.saturating_sub(nwrite as usize);
+            log_debug!("{cid:?}: waiting for redraw, {} bytes left", tty.redraw);
+        } else if tty_block_maybe(tty) {
             return;
         }
 
-        if !(*tty).out.is_empty() {
-            tty_arm_write(&mut (*tty).event_out, (*tty).fd, cid);
+        if !tty.out.is_empty() {
+            tty_arm_write(&mut tty.event_out, tty.fd, cid);
         }
-    }
+    });
 }
 
 /// Arms the one-shot write event of the tty of client `cid`, on `fd`,
@@ -312,9 +317,7 @@ fn tty_arm_write(event_out: &mut Option<IoHandle>, fd: c_int, cid: ClientId) {
         *event_out = io_register(
             fd,
             EV_WRITE,
-            // SAFETY: the callback runs from the event loop, outside any
-            // other use of the client, which it looks up by its ID.
-            Box::new(move |_fd, _events| unsafe { tty_write_callback_fire(cid) }),
+            Box::new(move |_fd, _events| tty_write_callback_fire(cid)),
         );
     }
 }
@@ -336,9 +339,7 @@ pub fn tty_open(tty: &mut tty, term: Box<tty_term_::Term>, utf8: bool) {
     tty.event_in = io_register(
         tty.fd,
         EV_READ,
-        // SAFETY: the callback runs from the event loop, outside any
-        // other use of the client, which it looks up by its ID.
-        Box::new(move |_fd, _events| unsafe { tty_read_callback_fire(cid) }),
+        Box::new(move |_fd, _events| tty_read_callback_fire(cid)),
     );
     // Reset the buffers in case the tty is opened after a close.
     tty.in_ = evbuffer::new();
@@ -353,34 +354,34 @@ pub fn tty_open(tty: &mut tty, term: Box<tty_term_::Term>, utf8: bool) {
 /// The terminal did not say its size in time: an escape is no longer
 /// waited on for the answer. A late answer is still taken.
 fn tty_size_timer_fire(cid: ClientId) {
-    // SAFETY: the client is looked up by ID in this turn of the loop,
-    // and only plain fields of its tty are written.
-    unsafe {
-        if let Some(c) = client_from_id(cid) {
-            (*c).with_tty(|tty| {
-                tty.queries.window_size_given_up = true;
-                tty.size_timer = None;
-            });
-        }
-    }
+    try_with_tty(cid, |tty| {
+        tty.queries.window_size_given_up = true;
+        tty.size_timer = None;
+    });
 }
 
 /// Start-timer callback: fires once after terminal setup to finalize feature detection.
-unsafe fn tty_start_timer_fire(cid: ClientId) {
-    unsafe {
-        let Some(c) = client_from_id(cid) else { return };
-        let tty = (*c).tty_ptr();
-
-        log_debug!("{}: start timer fired", (*c).name);
-        // Answers update the features when they arrive. Without any
-        // the features are settled now.
-        if (*tty).queries.none_answered() {
-            tty_update_features(c);
+fn tty_start_timer_fire(cid: ClientId) {
+    let Some(none_answered) = try_with_tty(cid, |tty| tty.queries.none_answered()) else {
+        return;
+    };
+    log_debug!("{cid:?}: start timer fired");
+    // Answers update the features when they arrive. Without any the
+    // features are settled now.
+    if none_answered {
+        // SAFETY: the timer fires from the event loop, outside any other
+        // use of the client, which is looked up by its ID in this turn.
+        unsafe {
+            if let Some(c) = client_from_id(cid) {
+                tty_update_features(c);
+            }
         }
-        (*tty).queries.answer_all();
-        (*tty).queries.wait_fg = false;
-        (*tty).queries.wait_bg = false;
     }
+    try_with_tty(cid, |tty| {
+        tty.queries.answer_all();
+        tty.queries.wait_fg = false;
+        tty.queries.wait_bg = false;
+    });
 }
 
 /// Whether line drawing on `tty` goes through the terminal's alternate
@@ -471,9 +472,7 @@ pub fn tty_start_tty(tty: &mut tty) {
     let cid = tty.client;
     tty.start_timer = timer_add(
         Duration::from_secs(TTY_QUERY_TIMEOUT as u64),
-        // SAFETY: the timer fires from the event loop, outside any
-        // other use of the client, which it looks up by its ID.
-        Box::new(move || unsafe { tty_start_timer_fire(cid) }),
+        Box::new(move || tty_start_timer_fire(cid)),
     );
 
     tty.flags |= tty_flags::TTY_STARTED;
@@ -658,26 +657,28 @@ pub fn tty_free(tty: &mut tty) {
 /// `c` must be a valid client with an open tty.
 pub unsafe fn tty_update_features(c: *mut client) {
     unsafe {
-        let tty = (*c).tty_ptr();
-
         tty_term_apply_client_features(c);
 
-        if tty_use_margin(&*tty) {
-            tty_putcode(&mut *tty, tty_code_code::TTYC_ENMG);
-        }
-        if options_get_number_(GLOBAL_OPTIONS, "extended-keys") != 0 {
-            tty_puts_string(&mut *tty, tty_code_code::TTYC_ENEKS);
-        }
-        if options_get_number_(GLOBAL_OPTIONS, "focus-events") != 0 {
-            tty_puts_string(&mut *tty, tty_code_code::TTYC_ENFCS);
-        }
-        tty_puts_string(&mut *tty, tty_code_code::TTYC_ENESC);
+        let extended_keys = global_option_number("extended-keys") != 0;
+        let focus_events = global_option_number("focus-events") != 0;
+        (*c).with_tty(|tty| {
+            if tty_use_margin(tty) {
+                tty_putcode(tty, tty_code_code::TTYC_ENMG);
+            }
+            if extended_keys {
+                tty_puts_string(tty, tty_code_code::TTYC_ENEKS);
+            }
+            if focus_events {
+                tty_puts_string(tty, tty_code_code::TTYC_ENFCS);
+            }
+            tty_puts_string(tty, tty_code_code::TTYC_ENESC);
+        });
 
         // Features might have changed since the first draw during attach. For
         // example, this happens when DA responses are received.
         server_redraw_client(c);
 
-        tty_invalidate(&mut *tty);
+        (*c).with_tty(tty_invalidate);
     }
 }
 
@@ -1655,12 +1656,8 @@ pub unsafe fn tty_default_colours(gc: *mut GridCell, wp: *mut window_pane) {
 
 
 /// Clipboard query timeout callback: clears OSC 52 query state.
-unsafe fn tty_clipboard_query_fire(cid: ClientId) {
-    unsafe {
-        let Some(c) = client_from_id(cid) else { return };
-
-        (*c).with_tty(|tty| tty.queries.clipboard = false);
-    }
+fn tty_clipboard_query_fire(cid: ClientId) {
+    try_with_tty(cid, |tty| tty.queries.clipboard = false);
 }
 
 /// Asks a started terminal for its clipboard, once until it answers or
@@ -1675,8 +1672,6 @@ pub fn tty_clipboard_query(tty: &mut tty) {
     tty.queries.clipboard = true;
     tty.clipboard_timer = timer_add(
         Duration::from_secs(TTY_QUERY_TIMEOUT as u64),
-        // SAFETY: the timer fires from the event loop, outside any other
-        // use of the client, which it looks up by its ID.
-        Box::new(move || unsafe { tty_clipboard_query_fire(cid) }),
+        Box::new(move || tty_clipboard_query_fire(cid)),
     );
 }
