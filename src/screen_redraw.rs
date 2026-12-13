@@ -110,8 +110,8 @@ pub unsafe fn redraw_invalidate_all_scenes() {
 unsafe fn redraw_get_window_offset(c: *mut client) -> (u32, u32, u32, u32) {
     unsafe {
         let ClientView { ox, oy, sx, sy, .. } = (*c).view;
-        let tty_sx = (*c).tty.state.sx;
-        let tty_sy = (*c).tty.state.sy.saturating_sub(status_line_size(c));
+        let tty_sx = (*c).tty_size().sx;
+        let tty_sy = (*c).tty_size().sy.saturating_sub(status_line_size(c));
         (ox, oy, sx.max(tty_sx), sy.max(tty_sy))
     }
 }
@@ -675,10 +675,11 @@ unsafe fn redraw_draw(c: *mut client, wp: *mut window_pane, mut flags: RedrawFla
             if (*c).status.message().is_some() || (*c).prompt.is_some() {
                 lines = lines.max(1);
             }
-            let y = if d.status_top { 0 } else { (*tty).state.sy.saturating_sub(lines) };
+            let size = (*c).tty_size();
+            let y = if d.status_top { 0 } else { size.sy.saturating_sub(lines) };
             let sl: *mut screen = (*c).status.active_mut();
             for i in 0..lines {
-                tty_draw_line_visible(c, sl, 0, i, (*tty).state.sx, 0, y + i, &tty_style_plain(sl));
+                tty_draw_line_visible(c, sl, 0, i, size.sx, 0, y + i, &tty_style_plain(sl));
             }
         }
         if flags.intersects(RedrawFlags::OVERLAY) {

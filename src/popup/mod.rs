@@ -291,9 +291,8 @@ unsafe fn popup_free(pd: Box<popup_data>) {
 /// `pd` must be a valid popup.
 pub unsafe fn popup_resize_cb(pd: *mut popup_data) {
     unsafe {
-        let tty = &raw mut (*popup_client(pd)).tty;
-
-        (*pd).geo.fit((*tty).state.sx, (*tty).state.sy);
+        let size = (*popup_client(pd)).tty_size();
+        (*pd).geo.fit(size.sx, size.sy);
         popup_resize_screen(pd);
     }
 }
@@ -322,7 +321,7 @@ unsafe fn popup_resize_screen(pd: *mut popup_data) {
 /// mouse event.
 pub unsafe fn popup_handle_drag(c: *mut client, pd: *mut popup_data, m: *mut mouse_event) {
     unsafe {
-        let (tsx, tsy) = ((*c).tty.state.sx, (*c).tty.state.sy);
+        let (tsx, tsy) = ((*c).tty_size().sx, (*c).tty_size().sy);
         match (*pd).geo.drag((*m).report.x, (*m).report.y, MOUSE_DRAG((*m).report.b), tsx, tsy) {
             DragOutcome::Nothing | DragOutcome::Stopped => (),
             DragOutcome::Moved => server_redraw_client(c),
@@ -586,7 +585,7 @@ pub unsafe fn popup_display(
             (sx - 2, sy - 2)
         };
 
-        if (*c).tty.state.sx < sx || (*c).tty.state.sy < sy {
+        if (*c).tty_size().sx < sx || (*c).tty_size().sy < sy {
             return -1;
         }
 
@@ -704,10 +703,10 @@ pub unsafe fn popup_editor(c: *mut client, buf: &[u8], edited: PopupEdited) -> c
             return -1;
         }
 
-        let sx = (*c).tty.state.sx * 9 / 10;
-        let sy = (*c).tty.state.sy * 9 / 10;
-        let px = ((*c).tty.state.sx / 2).wrapping_sub(sx / 2);
-        let py = ((*c).tty.state.sy / 2).wrapping_sub(sy / 2);
+        let sx = (*c).tty_size().sx * 9 / 10;
+        let sy = (*c).tty_size().sy * 9 / 10;
+        let px = ((*c).tty_size().sx / 2).wrapping_sub(sx / 2);
+        let py = ((*c).tty_size().sy / 2).wrapping_sub(sy / 2);
 
         let cmd = CString::new(format!("{} {}", _s(editor), path.display())).unwrap_or_default();
         let read = path.clone();

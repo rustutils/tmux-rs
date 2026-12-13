@@ -141,7 +141,7 @@ pub unsafe fn menu_add_item(
             free_(s1);
             Some(command)
         };
-        menu.add_expanded(&name, item.key, command.as_deref(), (*c).tty.state.sx);
+        menu.add_expanded(&name, item.key, command.as_deref(), (*c).tty_size().sx);
     }
 }
 

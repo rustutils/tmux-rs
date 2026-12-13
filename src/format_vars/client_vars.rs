@@ -28,12 +28,12 @@ pub fn client_activity(v: &Vars<'_>) -> VarValue {
 
 /// `client_cell_height`: the height of a character cell in pixels.
 pub fn client_cell_height(v: &Vars<'_>) -> VarValue {
-    of_started(v, |c| VarValue::number(c.tty.ypixel))
+    of_started(v, |c| VarValue::number(c.tty_size().ypixel))
 }
 
 /// `client_cell_width`: the width of a character cell in pixels.
 pub fn client_cell_width(v: &Vars<'_>) -> VarValue {
-    of_started(v, |c| VarValue::number(c.tty.xpixel))
+    of_started(v, |c| VarValue::number(c.tty_size().xpixel))
 }
 
 /// `client_colours`: how many colours the terminal has, 16777216 for
@@ -80,12 +80,12 @@ pub fn client_flags(v: &Vars<'_>) -> VarValue {
 
 /// `client_height`.
 pub fn client_height(v: &Vars<'_>) -> VarValue {
-    of_started(v, |c| VarValue::number(c.tty.state.sy))
+    of_started(v, |c| VarValue::number(c.tty_size().sy))
 }
 
 /// `client_width`. Set also before the terminal starts, as in 3.8.
 pub fn client_width(v: &Vars<'_>) -> VarValue {
-    of_client(v, |c| VarValue::number(c.tty.state.sx))
+    of_client(v, |c| VarValue::number(c.tty_size().sx))
 }
 
 /// `client_key_table`: the table the next key is looked up in.

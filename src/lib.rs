@@ -1595,6 +1595,16 @@ pub struct ClientView {
     pub sy: u32,
 }
 
+/// The size of a client's terminal, in cells and in pixels per cell,
+/// copied out of its tty.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TtySize {
+    pub sx: u32,
+    pub sy: u32,
+    pub xpixel: u32,
+    pub ypixel: u32,
+}
+
 /// Client terminal.
 struct tty {
     /// The client this tty is a field of.

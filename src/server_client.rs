@@ -205,6 +205,16 @@ pub unsafe fn server_client_is_default_key_table(c: *mut client, table: &KeyTabl
 }
 
 impl client {
+    /// The size of the client's terminal.
+    pub fn tty_size(&self) -> TtySize {
+        TtySize {
+            sx: self.tty.state.sx,
+            sy: self.tty.state.sy,
+            xpixel: self.tty.xpixel,
+            ypixel: self.tty.ypixel,
+        }
+    }
+
     /// A client with `id`, not connected to anything: no peer, no file
     /// descriptors, an 80 by 24 terminal state that is not open, a one
     /// row status line, the root key table, a new environment and its
@@ -558,8 +568,8 @@ unsafe fn server_client_fire_session_changed(c: *mut client, old: *mut session) 
 unsafe fn server_client_fire_resized(c: *mut client, old_sx: u32, old_sy: u32) {
     unsafe {
         let mut payload = crate::events::payload_for_client(c);
-        payload.set_uint("width", (*c).tty.state.sx);
-        payload.set_uint("height", (*c).tty.state.sy);
+        payload.set_uint("width", (*c).tty_size().sx);
+        payload.set_uint("height", (*c).tty_size().sy);
         payload.set_uint("old_width", old_sx);
         payload.set_uint("old_height", old_sy);
         crate::events::events_fire("client-resized", payload, null_mut());
@@ -2203,7 +2213,7 @@ unsafe fn server_client_dispatch_message(c: *mut client, imsg: *mut imsg) -> i32
                 }
 
                 if !(*c).flags.intersects(client_flag::CONTROL) {
-                    let (old_sx, old_sy) = ((*c).tty.state.sx, (*c).tty.state.sy);
+                    let (old_sx, old_sy) = ((*c).tty_size().sx, (*c).tty_size().sy);
                     server_client_update_latest(c);
                     tty_resize(&raw mut (*c).tty);
                     tty_repeat_requests(&mut (*c).tty);

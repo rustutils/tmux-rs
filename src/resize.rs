@@ -105,9 +105,9 @@ unsafe fn size_clients(
                     // C's unsigned sum: a terminal no taller than its
                     // status lines wraps, and such a client is never
                     // the smallest.
-                    size: ((*c).tty.state.sx, (*c).tty.state.sy.wrapping_sub(status_line_size(c))),
+                    size: ((*c).tty_size().sx, (*c).tty_size().sy.wrapping_sub(status_line_size(c))),
                     window_size: (!cw.is_null()).then(|| ((*cw).sx, (*cw).sy)),
-                    pixels: ((*c).tty.xpixel, (*c).tty.ypixel),
+                    pixels: ((*c).tty_size().xpixel, (*c).tty_size().ypixel),
                 }
             })
             .collect()
@@ -240,7 +240,7 @@ pub unsafe fn recalculate_sizes_now(now: i32) {
             if ignore_client_size(c) {
                 continue;
             }
-            if (*c).tty.state.sy <= (*s).statuslines || ((*c).flags.intersects(client_flag::CONTROL)) {
+            if (*c).tty_size().sy <= (*s).statuslines || ((*c).flags.intersects(client_flag::CONTROL)) {
                 (*c).flags |= client_flag::STATUSOFF;
             } else {
                 (*c).flags &= !client_flag::STATUSOFF;

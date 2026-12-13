@@ -975,8 +975,8 @@ unsafe fn tty_target_shown(
                 let Some((x, y)) = popup_place(pd, c) else {
                     return Shown::Skip;
                 };
-                ctx.wsx = (*c).tty.state.sx;
-                ctx.wsy = (*c).tty.state.sy;
+                ctx.wsx = (*c).tty_size().sx;
+                ctx.wsy = (*c).tty_size().sy;
                 (ctx.xoff, ctx.rxoff) = (x, x);
                 (ctx.yoff, ctx.ryoff) = (y, y);
                 Shown::Draw(ctx)
@@ -1405,10 +1405,10 @@ pub fn tty_update_mode(tty: &mut tty, mode: mode_flag, s: Option<&screen>) {
 /// Is this window bigger than the terminal?
 pub unsafe fn tty_window_bigger(c: *mut client) -> bool {
     unsafe {
-        let tty = &raw mut (*c).tty;
+        let size = (*c).tty_size();
         let w = winlink_window((*client_get_session(c)).curw_id());
 
-        (*tty).state.sx < (*w).state.sx || (*tty).state.sy - status_line_size(c) < (*w).state.sy
+        size.sx < (*w).state.sx || size.sy - status_line_size(c) < (*w).state.sy
     }
 }
 
@@ -1422,7 +1422,7 @@ pub unsafe fn tty_window_offset1(c: *mut client) -> ClientView {
     unsafe {
         let w = winlink_window((*client_get_session(c)).curw_id());
         let wp = server_client_get_pane(c);
-        let (tsx, tsy) = ((*c).tty.state.sx, (*c).tty.state.sy);
+        let (tsx, tsy) = ((*c).tty_size().sx, (*c).tty_size().sy);
         let lines: u32 = status_line_size(c);
 
         if tsx >= (*w).state.sx && tsy - lines >= (*w).state.sy {

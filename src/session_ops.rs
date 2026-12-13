@@ -173,7 +173,7 @@ unsafe fn new_session(item: *mut cmdq_item, op: NewSession) -> Result<(), String
         }
 
         // Get the new session's size.
-        let client_size = (!c.is_null()).then(|| ((*c).tty.state.sx, (*c).tty.state.sy));
+        let client_size = (!c.is_null()).then(|| ((*c).tty_size().sx, (*c).tty_size().sy));
         let status = options_get_number___::<i64>(&*GLOBAL_S_OPTIONS, "status") != 0;
         let default_size = CStr::from_ptr(options_get_string_(GLOBAL_S_OPTIONS, "default-size").cast())
             .to_bytes()
