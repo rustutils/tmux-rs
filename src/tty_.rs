@@ -16,7 +16,7 @@ use std::time::Duration;
 use crate::pane_terminal::PaneGeometry;
 use crate::screen_writer::{TtyCmd, TtyPos};
 use crate::tty_cmd::{Draw, Outcome, Overlay};
-use crate::tty_out::{CursorLook, OutStyle, TtyCtx, TtyEnv, TtyOut, TtySink};
+use crate::tty_out::{CursorLook, DrawPlace, OutStyle, TtyCtx, TtyEnv, TtyOut, TtySink};
 use crate::global::{with_links, with_ttys};
 use crate::tty_fd::TtyFd;
 use std::os::fd::AsRawFd;
@@ -894,15 +894,7 @@ unsafe fn tty_target_shown(
     invisible: bool,
 ) -> Shown {
     unsafe {
-        let mut ctx = TtyCtx {
-            ocx: pos.ocx,
-            ocy: pos.ocy,
-            orupper: pos.orupper,
-            orlower: pos.orlower,
-            sx: pos.sx,
-            sy: pos.sy,
-            ..TtyCtx::default()
-        };
+        let mut ctx = TtyCtx { pos: *pos, ..TtyCtx::default() };
         match target {
             WriteTarget::None => Shown::Stop,
             WriteTarget::Pane(id) => {
@@ -914,7 +906,7 @@ unsafe fn tty_target_shown(
                 // started with, or from the pane.
                 let (rxoff, ryoff) = geo.map_or(((*wp).xoff, (*wp).yoff), |geo| (geo.xoff, geo.yoff));
                 debug_assert_eq!((rxoff, ryoff), ((*wp).xoff, (*wp).yoff));
-                (ctx.rxoff, ctx.ryoff) = (rxoff, ryoff);
+                (ctx.place.rxoff, ctx.place.ryoff) = (rxoff, ryoff);
 
                 if invisible {
                     return if session_has(client_get_session(c), &*window_pane_window(wp)) {
@@ -944,16 +936,11 @@ unsafe fn tty_target_shown(
                     return Shown::Stop;
                 }
 
-                ctx.bigger = {
-                    let v = (*c).view;
-                    (ctx.wox, ctx.woy, ctx.wsx, ctx.wsy) = (v.ox, v.oy, v.sx, v.sy);
-                    v.bigger
-                };
-
-                ctx.xoff = rxoff;
-                ctx.yoff = ryoff;
+                ctx.view = (*c).view;
+                ctx.place.xoff = rxoff;
+                ctx.place.yoff = ryoff;
                 if status_at_line(c) == 0 {
-                    ctx.yoff += status_line_size(c);
+                    ctx.place.yoff += status_line_size(c);
                 }
                 Shown::Draw(ctx)
             }
@@ -967,10 +954,9 @@ unsafe fn tty_target_shown(
                 let Some((x, y)) = popup_place(pd, c) else {
                     return Shown::Skip;
                 };
-                ctx.wsx = (*c).tty_size().sx;
-                ctx.wsy = (*c).tty_size().sy;
-                (ctx.xoff, ctx.rxoff) = (x, x);
-                (ctx.yoff, ctx.ryoff) = (y, y);
+                let size = (*c).tty_size();
+                ctx.view = ClientView { sx: size.sx, sy: size.sy, ..ClientView::default() };
+                ctx.place = DrawPlace { xoff: x, yoff: y, rxoff: x, ryoff: y };
                 Shown::Draw(ctx)
             }
         }
@@ -1223,26 +1209,14 @@ pub unsafe fn tty_draw_images(c: *mut client, wp: *mut window_pane, s: *mut scre
         }
         let (rlower, rupper) = ((*s).rlower, (*s).rupper);
         for im in crate::image_::image_list(&mut *s) {
+            let (xoff, yoff) = ((*wp).xoff, (*wp).yoff);
             let mut ctx = TtyCtx {
-                ocx: im.px,
-                ocy: im.py,
-                orlower: rlower,
-                orupper: rupper,
-                xoff: (*wp).xoff,
-                rxoff: (*wp).xoff,
-                yoff: (*wp).yoff,
-                ryoff: (*wp).yoff,
-                sx: (*wp).sx,
-                sy: (*wp).sy,
-                ..TtyCtx::default()
-            };
-            ctx.bigger = {
-                let v = (*c).view;
-                (ctx.wox, ctx.woy, ctx.wsx, ctx.wsy) = (v.ox, v.oy, v.sx, v.sy);
-                v.bigger
+                pos: TtyPos { ocx: im.px, ocy: im.py, orupper: rupper, orlower: rlower, sx: (*wp).sx, sy: (*wp).sy },
+                place: DrawPlace { xoff, yoff, rxoff: xoff, ryoff: yoff },
+                view: (*c).view,
             };
             if status_at_line(c) == 0 {
-                ctx.yoff += status_line_size(c);
+                ctx.place.yoff += status_line_size(c);
             }
             (*c).with_tty(|tty| tty_sixelimage(tty, &ctx, im));
         }
@@ -1262,7 +1236,7 @@ fn tty_sixelimage(tty: &mut tty, ctx: &TtyCtx, im: &image) {
 
     let (sx, sy) = si.size_in_cells();
     log_debug!("tty_cmd_sixelimage: image is {sx}x{sy}");
-    let Some(at) = ctx.clamp_area(ctx.ocx, ctx.ocy, sx, sy) else {
+    let Some(at) = ctx.clamp_area(ctx.pos.ocx, ctx.pos.ocy, sx, sy) else {
         return;
     };
     log_debug!("tty_cmd_sixelimage: clamping to {},{}-{},{}", at.i, at.j, at.rx, at.ry);

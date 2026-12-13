@@ -150,7 +150,7 @@ impl WriterState {
 /// Where a terminal command applies: the cursor and scroll region from
 /// before the screen changed, and the screen's size. The tty side adds
 /// the place on each client and makes a `TtyCtx` of it.
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct TtyPos {
     /// Cursor column.
     pub ocx: u32,

@@ -276,20 +276,20 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// (`tty_draw_pane`).
     fn draw_pane(&mut self, d: &Draw<'_>, py: u32) {
         let ctx = &d.ctx;
-        if !ctx.bigger {
+        if !ctx.view.bigger {
             self.draw_line_visible(
                 d.screen,
                 0,
                 py,
-                ctx.sx,
-                ctx.xoff,
-                ctx.yoff + py,
+                ctx.pos.sx,
+                ctx.place.xoff,
+                ctx.place.yoff + py,
                 &d.style,
                 d.overlay,
             );
             return;
         }
-        if let Some(c) = ctx.clamp_line(0, py, ctx.sx) {
+        if let Some(c) = ctx.clamp_line(0, py, ctx.pos.sx) {
             self.draw_line_visible(d.screen, c.i, py, c.rx, c.x, c.ry, &d.style, d.overlay);
         }
     }
@@ -303,7 +303,7 @@ impl<S: TtySink> TtyOut<'_, S> {
         if d.ctx.large_region() {
             return Outcome::Redraw;
         }
-        for py in d.ctx.orupper..=d.ctx.orlower {
+        for py in d.ctx.pos.orupper..=d.ctx.pos.orlower {
             self.draw_pane(d, py);
         }
         Outcome::Done
@@ -371,7 +371,7 @@ impl<S: TtySink> TtyOut<'_, S> {
             } => return self.cmd_cells(d, cell, wrapped, data),
             TtyCmd::ClearCharacter { bg, n } => {
                 self.default_attributes(&d.style, bg);
-                self.clear_pane_line(d, d.ctx.ocy, d.ctx.ocx, n, bg);
+                self.clear_pane_line(d, d.ctx.pos.ocy, d.ctx.pos.ocx, n, bg);
             }
             TtyCmd::ScrollUp { bg, n } => return self.cmd_scrollup(d, bg, n),
             TtyCmd::ClearEndOfScreen { bg } => self.cmd_clearendofscreen(d, bg),
@@ -399,11 +399,11 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// (`tty_cmd_redrawline`).
     fn cmd_redrawline(&mut self, d: &Draw<'_>, n: u32) {
         let ctx = &d.ctx;
-        if let Some(c) = ctx.clamp_line(ctx.ocx, ctx.ocy, n) {
+        if let Some(c) = ctx.clamp_line(ctx.pos.ocx, ctx.pos.ocy, n) {
             self.draw_line_visible(
                 d.screen,
-                ctx.ocx + c.i,
-                ctx.ocy,
+                ctx.pos.ocx + c.i,
+                ctx.pos.ocy,
                 c.rx,
                 c.x,
                 c.ry,
@@ -418,19 +418,19 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// (`tty_cmd_insertcharacter`, `tty_cmd_deletecharacter`).
     fn cmd_shift_cells(&mut self, d: &Draw<'_>, bg: u32, n: u32, code: tty_code_code, code1: tty_code_code) {
         let ctx = &d.ctx;
-        if ctx.bigger
+        if ctx.view.bigger
             || !self.full_width(ctx)
             || self.fake_bce(d.style.defaults, bg)
             || (!self.term.has(code) && !self.term.has(code1))
             || d.overlay.is_some()
         {
-            self.draw_pane(d, ctx.ocy);
+            self.draw_pane(d, ctx.pos.ocy);
             return;
         }
 
         self.default_attributes(&d.style, bg);
 
-        self.cursor_pane(ctx, ctx.ocx, ctx.ocy);
+        self.cursor_pane(ctx, ctx.pos.ocx, ctx.pos.ocy);
 
         self.emulate_repeat(code, code1, n);
     }
@@ -447,13 +447,13 @@ impl<S: TtySink> TtyOut<'_, S> {
         code1: tty_code_code,
     ) -> Outcome {
         let ctx = &d.ctx;
-        if ctx.bigger
+        if ctx.view.bigger
             || !self.full_width(ctx)
             || self.fake_bce(d.style.defaults, bg)
             || !self.term.has(tty_code_code::TTYC_CSR)
             || !self.term.has(code1)
-            || ctx.sx == 1
-            || ctx.sy == 1
+            || ctx.pos.sx == 1
+            || ctx.pos.sy == 1
             || d.overlay.is_some()
         {
             return self.redraw_region(d);
@@ -461,9 +461,9 @@ impl<S: TtySink> TtyOut<'_, S> {
 
         self.default_attributes(&d.style, bg);
 
-        self.region_pane(ctx, ctx.orupper, ctx.orlower);
+        self.region_pane(ctx, ctx.pos.orupper, ctx.pos.orlower);
         self.margin_off();
-        self.cursor_pane(ctx, ctx.ocx, ctx.ocy);
+        self.cursor_pane(ctx, ctx.pos.ocx, ctx.pos.ocy);
 
         self.emulate_repeat(code, code1, n);
         self.st.cx = u32::MAX;
@@ -478,13 +478,13 @@ impl<S: TtySink> TtyOut<'_, S> {
     fn cannot_scroll(&self, d: &Draw<'_>, reverse: bool) -> bool {
         use tty_code_code::*;
         let ctx = &d.ctx;
-        ctx.bigger
+        ctx.view.bigger
             || (!self.full_width(ctx) && !self.use_margin())
             || self.fake_bce(d.style.defaults, 8)
             || !self.term.has(TTYC_CSR)
             || (reverse && !self.term.has(TTYC_RI) && !self.term.has(TTYC_RIN))
-            || ctx.sx == 1
-            || ctx.sy == 1
+            || ctx.pos.sx == 1
+            || ctx.pos.sy == 1
             || d.overlay.is_some()
     }
 
@@ -493,7 +493,7 @@ impl<S: TtySink> TtyOut<'_, S> {
     fn cmd_reverseindex(&mut self, d: &Draw<'_>, bg: u32) -> Outcome {
         use tty_code_code::*;
         let ctx = &d.ctx;
-        if ctx.ocy != ctx.orupper {
+        if ctx.pos.ocy != ctx.pos.orupper {
             return Outcome::Done;
         }
 
@@ -503,9 +503,9 @@ impl<S: TtySink> TtyOut<'_, S> {
 
         self.default_attributes(&d.style, bg);
 
-        self.region_pane(ctx, ctx.orupper, ctx.orlower);
+        self.region_pane(ctx, ctx.pos.orupper, ctx.pos.orlower);
         self.margin_pane(ctx);
-        self.cursor_pane(ctx, ctx.ocx, ctx.orupper);
+        self.cursor_pane(ctx, ctx.pos.ocx, ctx.pos.orupper);
 
         if self.term.has(TTYC_RI) {
             self.putcode(TTYC_RI);
@@ -525,7 +525,7 @@ impl<S: TtySink> TtyOut<'_, S> {
 
         self.default_attributes(&d.style, bg);
 
-        self.region_pane(ctx, ctx.orupper, ctx.orlower);
+        self.region_pane(ctx, ctx.pos.orupper, ctx.pos.orlower);
         self.margin_pane(ctx);
 
         if n == 1 || !self.term.has(TTYC_INDN) {
@@ -558,9 +558,9 @@ impl<S: TtySink> TtyOut<'_, S> {
 
         self.default_attributes(&d.style, bg);
 
-        self.region_pane(ctx, ctx.orupper, ctx.orlower);
+        self.region_pane(ctx, ctx.pos.orupper, ctx.pos.orlower);
         self.margin_pane(ctx);
-        self.cursor_pane(ctx, ctx.ocx, ctx.orupper);
+        self.cursor_pane(ctx, ctx.pos.ocx, ctx.pos.orupper);
 
         if self.term.has(TTYC_RIN) {
             self.putcode_i(TTYC_RIN, n as i32);
@@ -578,11 +578,11 @@ impl<S: TtySink> TtyOut<'_, S> {
         let ctx = &d.ctx;
         self.default_attributes(&d.style, bg);
 
-        self.region_pane(ctx, 0, ctx.sy - 1);
+        self.region_pane(ctx, 0, ctx.pos.sy - 1);
         self.margin_off();
 
-        self.clear_pane_area(d, ctx.ocy + 1, ctx.sy - ctx.ocy - 1, 0, ctx.sx, bg);
-        self.clear_pane_line(d, ctx.ocy, ctx.ocx, ctx.sx - ctx.ocx, bg);
+        self.clear_pane_area(d, ctx.pos.ocy + 1, ctx.pos.sy - ctx.pos.ocy - 1, 0, ctx.pos.sx, bg);
+        self.clear_pane_line(d, ctx.pos.ocy, ctx.pos.ocx, ctx.pos.sx - ctx.pos.ocx, bg);
     }
 
     /// Clears from the start of the screen to the cursor
@@ -591,11 +591,11 @@ impl<S: TtySink> TtyOut<'_, S> {
         let ctx = &d.ctx;
         self.default_attributes(&d.style, bg);
 
-        self.region_pane(ctx, 0, ctx.sy - 1);
+        self.region_pane(ctx, 0, ctx.pos.sy - 1);
         self.margin_off();
 
-        self.clear_pane_area(d, 0, ctx.ocy, 0, ctx.sx, bg);
-        self.clear_pane_line(d, ctx.ocy, 0, ctx.ocx + 1, bg);
+        self.clear_pane_area(d, 0, ctx.pos.ocy, 0, ctx.pos.sx, bg);
+        self.clear_pane_line(d, ctx.pos.ocy, 0, ctx.pos.ocx + 1, bg);
     }
 
     /// Clears the screen (`tty_cmd_clearscreen`).
@@ -603,27 +603,27 @@ impl<S: TtySink> TtyOut<'_, S> {
         let ctx = &d.ctx;
         self.default_attributes(&d.style, bg);
 
-        self.region_pane(ctx, 0, ctx.sy - 1);
+        self.region_pane(ctx, 0, ctx.pos.sy - 1);
         self.margin_off();
 
-        self.clear_pane_area(d, 0, ctx.sy, 0, ctx.sx, bg);
+        self.clear_pane_area(d, 0, ctx.pos.sy, 0, ctx.pos.sx, bg);
     }
 
     /// Fills the screen with E (`tty_cmd_alignmenttest`).
     fn cmd_alignmenttest(&mut self, d: &Draw<'_>) -> Outcome {
         let ctx = &d.ctx;
-        if ctx.bigger {
+        if ctx.view.bigger {
             return Outcome::Redraw;
         }
 
         self.attributes(&GRID_DEFAULT_CELL, &d.style);
 
-        self.region_pane(ctx, 0, ctx.sy - 1);
+        self.region_pane(ctx, 0, ctx.pos.sy - 1);
         self.margin_off();
 
-        for j in 0..ctx.sy {
+        for j in 0..ctx.pos.sy {
             self.cursor_pane(ctx, 0, j);
-            for _ in 0..ctx.sx {
+            for _ in 0..ctx.pos.sx {
                 self.putc(b'E');
             }
         }
@@ -639,9 +639,9 @@ impl<S: TtySink> TtyOut<'_, S> {
 
         // The place on the terminal. It is only used when the cell is
         // in the client's view, and wraps as C's does when it is not.
-        let px = (ctx.xoff + ctx.ocx).wrapping_sub(ctx.wox);
-        let py = (ctx.yoff + ctx.ocy).wrapping_sub(ctx.woy);
-        if !ctx.is_visible(ctx.ocx, ctx.ocy, 1, 1) || (width == 1 && !d.shows(px, py)) {
+        let px = (ctx.place.xoff + ctx.pos.ocx).wrapping_sub(ctx.view.ox);
+        let py = (ctx.place.yoff + ctx.pos.ocy).wrapping_sub(ctx.view.oy);
+        if !ctx.is_visible(ctx.pos.ocx, ctx.pos.ocy, 1, 1) || (width == 1 && !d.shows(px, py)) {
             return;
         }
 
@@ -652,15 +652,15 @@ impl<S: TtySink> TtyOut<'_, S> {
             return;
         }
 
-        if px > self.st.sx - 1 && ctx.ocy == ctx.orlower && self.full_width(ctx) {
-            self.region_pane(ctx, ctx.orupper, ctx.orlower);
+        if px > self.st.sx - 1 && ctx.pos.ocy == ctx.pos.orlower && self.full_width(ctx) {
+            self.region_pane(ctx, ctx.pos.orupper, ctx.pos.orlower);
         }
 
         self.margin_off();
         if invalidate {
             self.invalidate(self.env.started);
         }
-        self.cursor_pane_unless_wrap(ctx, ctx.ocx, ctx.ocy, false);
+        self.cursor_pane_unless_wrap(ctx, ctx.pos.ocx, ctx.pos.ocy, false);
 
         self.cell(gc, &d.style);
 
@@ -676,45 +676,46 @@ impl<S: TtySink> TtyOut<'_, S> {
         let ctx = &d.ctx;
         let num = data.len() as u32;
 
-        if !ctx.is_visible(ctx.ocx, ctx.ocy, num, 1) {
+        if !ctx.is_visible(ctx.pos.ocx, ctx.pos.ocy, num, 1) {
             return Outcome::Done;
         }
 
-        if ctx.bigger && (ctx.xoff + ctx.ocx < ctx.wox || ctx.xoff + ctx.ocx + num > ctx.wox + ctx.wsx) {
+        let px = ctx.place.xoff + ctx.pos.ocx;
+        if ctx.view.bigger && (px < ctx.view.ox || px + num > ctx.view.ox + ctx.view.sx) {
             if !wrapped
                 || !self.full_width(ctx)
                 || self.term.flags.intersects(term_flags::TERM_NOAM)
-                || ctx.xoff + ctx.ocx != 0
-                || ctx.yoff + ctx.ocy != self.st.cy.wrapping_add(1)
+                || ctx.place.xoff + ctx.pos.ocx != 0
+                || ctx.place.yoff + ctx.pos.ocy != self.st.cy.wrapping_add(1)
                 || self.st.cx < self.st.sx
                 || self.st.cy == self.st.rlower
             {
-                self.draw_pane(d, ctx.ocy);
+                self.draw_pane(d, ctx.pos.ocy);
                 return Outcome::Done;
             }
             return Outcome::Redraw;
         }
 
         self.margin_off();
-        self.cursor_pane_unless_wrap(ctx, ctx.ocx, ctx.ocy, wrapped);
+        self.cursor_pane_unless_wrap(ctx, ctx.pos.ocx, ctx.pos.ocy, wrapped);
         self.attributes(gc, &d.style);
 
         // This runs for every run of text. Without an overlay the run
         // is written whole.
         if d.overlay.is_none() {
-            self.cursor_pane_unless_wrap(ctx, ctx.ocx, ctx.ocy, wrapped);
+            self.cursor_pane_unless_wrap(ctx, ctx.pos.ocx, ctx.pos.ocy, wrapped);
             self.putn(data, num);
             return Outcome::Done;
         }
 
         // Get tty position from pane position for overlay check.
-        let px = ctx.xoff + ctx.ocx - ctx.wox;
-        let py = ctx.yoff + ctx.ocy - ctx.woy;
+        let px = ctx.place.xoff + ctx.pos.ocx - ctx.view.ox;
+        let py = ctx.place.yoff + ctx.pos.ocy - ctx.view.oy;
 
         for ri in d.ranges(px, py, num).iter() {
             // Convert back to pane position for printing.
-            let cx = ri.px - ctx.xoff + ctx.wox;
-            self.cursor_pane_unless_wrap(ctx, cx, ctx.ocy, wrapped);
+            let cx = ri.px - ctx.place.xoff + ctx.view.ox;
+            self.cursor_pane_unless_wrap(ctx, cx, ctx.pos.ocy, wrapped);
             let from = (ri.px - px) as usize;
             self.putn(&data[from..from + ri.nx as usize], ri.nx);
         }
@@ -742,7 +743,9 @@ mod tests {
     use super::*;
     use crate::screen_writer::testing::screen;
     use crate::tty_out::tests::{Bytes, plain, state, term};
-    use crate::tty_out::{TtyEnv, TtyState};
+    use crate::ClientView;
+    use crate::screen_writer::TtyPos;
+    use crate::tty_out::{DrawPlace, TtyEnv, TtyState};
     use crate::tty_term_::desc::Term;
 
     /// A terminal with what the commands prefer: the test terminal of
@@ -787,25 +790,18 @@ mod tests {
     /// line, with the cursor at `ocx`, `ocy`.
     fn whole(ocx: u32, ocy: u32) -> TtyCtx {
         TtyCtx {
-            ocx,
-            ocy,
-            orlower: 23,
-            sx: 80,
-            sy: 24,
-            wsx: 80,
-            wsy: 24,
-            ..TtyCtx::default()
+            pos: TtyPos { ocx, ocy, orupper: 0, orlower: 23, sx: 80, sy: 24 },
+            place: DrawPlace::default(),
+            view: ClientView { sx: 80, sy: 24, ..ClientView::default() },
         }
     }
 
     /// The right pane of a split: 39 by 24 at column 41.
     fn right(ocx: u32, ocy: u32) -> TtyCtx {
-        TtyCtx {
-            sx: 39,
-            xoff: 41,
-            rxoff: 41,
-            ..whole(ocx, ocy)
-        }
+        let mut ctx = whole(ocx, ocy);
+        ctx.pos.sx = 39;
+        ctx.place = DrawPlace { xoff: 41, rxoff: 41, ..DrawPlace::default() };
+        ctx
     }
 
     /// A screen with a line of text on every row: row 3 is "row 3...".
@@ -861,7 +857,7 @@ mod tests {
 
     /// Runs `cmd` on a fresh terminal state over a screen of rows.
     fn run(term: &Term, ctx: TtyCtx, overlay: Option<&dyn Overlay>, cmd: TtyCmd<'_>) -> (String, Outcome) {
-        run_on(&mut state(), term, &rows(ctx.sx, ctx.sy), ctx, overlay, cmd)
+        run_on(&mut state(), term, &rows(ctx.pos.sx, ctx.pos.sy), ctx, overlay, cmd)
     }
 
     const SCROLL_UP: TtyCmd<'static> = TtyCmd::ScrollUp { bg: 8, n: 1 };
@@ -876,11 +872,7 @@ mod tests {
 
     /// A region of rows 1 to 4, small enough to be drawn line by line.
     fn small(ctx: TtyCtx) -> TtyCtx {
-        TtyCtx {
-            orupper: 1,
-            orlower: 4,
-            ..ctx
-        }
+        TtyCtx { pos: TtyPos { orupper: 1, orlower: 4, ..ctx.pos }, ..ctx }
     }
 
     #[test]
@@ -895,7 +887,8 @@ mod tests {
         assert_eq!(run(&t, whole(3, 2), None, cells).0, "^[[3;4Hhello world");
         assert_eq!(run(&t, right(3, 2), None, cells).0, "^[[3;45Hhello world");
         // Under a status line at the top the pane is a row lower.
-        let under = TtyCtx { yoff: 1, ..whole(3, 2) };
+        let mut under = whole(3, 2);
+        under.place.yoff = 1;
         assert_eq!(run(&t, under, None, cells).0, "^[[4;4Hhello world");
         // Only what an overlay leaves is written: columns 0 to 4.
         assert_eq!(run(&t, whole(0, 2), Some(&Box10), cells).0, "^[[2Bhello");
@@ -940,18 +933,17 @@ mod tests {
             data: b"hello world",
         };
         // The client shows window columns 5 to 44.
-        let view = TtyCtx {
-            bigger: true,
-            wox: 5,
-            wsx: 40,
-            ..whole(10, 2)
-        };
+        let mut view = whole(10, 2);
+        view.view.bigger = true;
+        view.view.ox = 5;
+        view.view.sx = 40;
         // All of the run is in the view.
         assert_eq!(run(&t, view, None, cells).0, "^[[3;6Hhello world");
         // None of it is.
-        assert_eq!(run(&t, TtyCtx { wox: 40, ..view }, None, cells), (String::new(), Outcome::Done));
+        let away = TtyCtx { view: ClientView { ox: 40, ..view.view }, ..view };
+        assert_eq!(run(&t, away, None, cells), (String::new(), Outcome::Done));
         // A part of it is: the row is drawn again from the screen.
-        let (text, outcome) = run(&t, TtyCtx { ocx: 0, ..view }, None, cells);
+        let (text, outcome) = run(&t, TtyCtx { pos: TtyPos { ocx: 0, ..view.pos }, ..view }, None, cells);
         assert_eq!(outcome, Outcome::Done);
         assert_eq!(text, "^[[?25l^[[3;40H^[[1K");
         // A wrapped run that the terminal would have wrapped by itself
@@ -964,11 +956,9 @@ mod tests {
             wrapped: true,
             data: b"hello world",
         };
-        let wide = TtyCtx {
-            bigger: true,
-            wsx: 5,
-            ..whole(0, 2)
-        };
+        let mut wide = whole(0, 2);
+        wide.view.bigger = true;
+        wide.view.sx = 5;
         assert_eq!(
             run_on(&mut st, &t, &s, wide, None, wrapped),
             (String::new(), Outcome::Redraw)
@@ -988,12 +978,10 @@ mod tests {
         // Under the overlay nothing is written.
         assert_eq!(run(&t, whole(6, 2), Some(&Box10), cell).0, "");
         // Outside the client's view neither.
-        let view = TtyCtx {
-            bigger: true,
-            wox: 5,
-            wsx: 40,
-            ..whole(3, 2)
-        };
+        let mut view = whole(3, 2);
+        view.view.bigger = true;
+        view.view.ox = 5;
+        view.view.sx = 40;
         assert_eq!(run(&t, view, None, cell).0, "");
         // A wide character that the overlay covers half of is drawn
         // from the screen, as far as it shows.
@@ -1131,13 +1119,12 @@ mod tests {
         // one column or one row.
         assert_eq!(run(&full(&["csr"]), whole(3, 2), None, SCROLL_UP).1, Outcome::Redraw);
         assert_eq!(run(&t, whole(3, 2), Some(&Box10), SCROLL_UP).1, Outcome::Redraw);
-        let column = TtyCtx { sx: 1, ..whole(0, 2) };
+        let mut column = whole(0, 2);
+        column.pos.sx = 1;
         assert_eq!(run(&t, column, None, SCROLL_UP).1, Outcome::Redraw);
         // In a window bigger than the client too.
-        let view = TtyCtx {
-            bigger: true,
-            ..whole(3, 2)
-        };
+        let mut view = whole(3, 2);
+        view.view.bigger = true;
         assert_eq!(run(&t, view, None, SCROLL_UP).1, Outcome::Redraw);
     }
 
@@ -1176,18 +1163,15 @@ mod tests {
     fn the_alignment_test_fills_the_screen() {
         let t = full(&[]);
         let ctx = TtyCtx {
-            sx: 3,
-            sy: 2,
-            orlower: 1,
-            xoff: 10,
-            rxoff: 10,
+            pos: TtyPos { sx: 3, sy: 2, orlower: 1, ..whole(0, 0).pos },
+            place: DrawPlace { xoff: 10, rxoff: 10, ..DrawPlace::default() },
             ..whole(0, 0)
         };
         assert_eq!(
             run(&t, ctx, None, TtyCmd::AlignmentTest).0,
             "^[[1;2r^[[1;11HEEE^[[2;11HEEE"
         );
-        let view = TtyCtx { bigger: true, ..ctx };
+        let view = TtyCtx { view: ClientView { bigger: true, ..ctx.view }, ..ctx };
         assert_eq!(
             run(&t, view, None, TtyCmd::AlignmentTest),
             (String::new(), Outcome::Redraw)

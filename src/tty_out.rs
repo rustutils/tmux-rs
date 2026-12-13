@@ -20,9 +20,10 @@ use crate::colour::{colour_256to16, colour_find_rgb, colour_force_rgb, colour_pa
 use crate::screen_::screen_mode_to_string;
 use crate::tty_acs::{acs_get, acs_needed};
 use crate::tty_term_::desc::Term;
+use crate::screen_writer::TtyPos;
 use crate::window_visible::VisibleRanges;
 use crate::{
-    ALL_MOUSE_MODES, CURSOR_MODES, colour_palette, mode_flag, screen, screen_cursor_style,
+    ALL_MOUSE_MODES, CURSOR_MODES, ClientView, colour_palette, mode_flag, screen, screen_cursor_style,
     term_flags, tty_code_code,
 };
 
@@ -158,26 +159,24 @@ pub struct OutStyle<'a> {
     pub links: Option<&'a dyn TtyLinks>,
 }
 
-/// Where and on what a terminal command works, for one client
-/// (what is left of tmux's `struct tty_ctx` once the command's own
-/// arguments and the callbacks are taken out): the cursor and the
-/// scroll region of the screen before the change, the screen's size,
-/// the place of what is drawn (a pane, a popup) and the part of the
-/// window that the client shows.
+/// Where a client draws a terminal command (`struct tty_ctx`, less the
+/// command's arguments and callbacks): the cursor, scroll region and
+/// size of the screen before the change, the place of what is drawn (a
+/// pane, a popup), and the part of the window that the client shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TtyCtx {
-    /// Cursor column before the change.
-    pub ocx: u32,
-    /// Cursor row before the change.
-    pub ocy: u32,
-    /// Top of the scroll region before the change.
-    pub orupper: u32,
-    /// Bottom of the scroll region before the change.
-    pub orlower: u32,
-    /// The screen's width.
-    pub sx: u32,
-    /// The screen's height.
-    pub sy: u32,
+    /// The cursor, region and size before the change.
+    pub pos: TtyPos,
+    /// Where what is drawn is.
+    pub place: DrawPlace,
+    /// The part of the window the client shows. For a popup, all of
+    /// the terminal.
+    pub view: ClientView,
+}
+
+/// Where what a command draws is, in the window and on the client.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DrawPlace {
     /// The column of what is drawn, as the client counts: in the
     /// window, or on the terminal for a popup.
     pub xoff: u32,
@@ -188,16 +187,6 @@ pub struct TtyCtx {
     pub rxoff: u32,
     /// Its row in the window.
     pub ryoff: u32,
-    /// The window column at the client's left edge.
-    pub wox: u32,
-    /// The window row at the client's top edge.
-    pub woy: u32,
-    /// How many columns of the window the client shows.
-    pub wsx: u32,
-    /// How many rows of the window the client shows.
-    pub wsy: u32,
-    /// The window is bigger than the client, which shows a part of it.
-    pub bigger: bool,
 }
 
 /// The part of a stretch of a row that a client shows
@@ -236,45 +225,45 @@ impl TtyCtx {
     /// of what is drawn is in the part of the window that the client
     /// shows (`tty_is_visible`).
     pub fn is_visible(&self, px: u32, py: u32, nx: u32, ny: u32) -> bool {
-        let xoff = self.rxoff + px;
-        let yoff = self.ryoff + py;
+        let xoff = self.place.rxoff + px;
+        let yoff = self.place.ryoff + py;
 
-        if !self.bigger {
+        if !self.view.bigger {
             return true;
         }
-        !(xoff + nx <= self.wox
-            || xoff >= self.wox + self.wsx
-            || yoff + ny <= self.woy
-            || yoff >= self.woy + self.wsy)
+        !(xoff + nx <= self.view.ox
+            || xoff >= self.view.ox + self.view.sx
+            || yoff + ny <= self.view.oy
+            || yoff >= self.view.oy + self.view.sy)
     }
 
     /// The columns of a stretch that show: how many are cut off at
     /// the start, the terminal column of the first that shows and how
     /// many show (the x half of `tty_clamp_line` and `tty_clamp_area`).
     fn clamp_columns(&self, px: u32, nx: u32) -> (u32, u32, u32) {
-        let xoff = self.rxoff + px;
+        let xoff = self.place.rxoff + px;
         let (i, x, rx);
 
-        if xoff >= self.wox && xoff + nx <= self.wox + self.wsx {
+        if xoff >= self.view.ox && xoff + nx <= self.view.ox + self.view.sx {
             // All visible.
             i = 0;
-            x = self.xoff + px - self.wox;
+            x = self.place.xoff + px - self.view.ox;
             rx = nx;
-        } else if xoff < self.wox && xoff + nx > self.wox + self.wsx {
+        } else if xoff < self.view.ox && xoff + nx > self.view.ox + self.view.sx {
             // Both left and right not visible.
-            i = self.wox;
+            i = self.view.ox;
             x = 0;
-            rx = self.wsx;
-        } else if xoff < self.wox {
+            rx = self.view.sx;
+        } else if xoff < self.view.ox {
             // Left not visible.
-            i = self.wox - (self.xoff + px);
+            i = self.view.ox - (self.place.xoff + px);
             x = 0;
             rx = nx - i;
         } else {
             // Right not visible.
             i = 0;
-            x = (self.xoff + px) - self.wox;
-            rx = self.wsx - x;
+            x = (self.place.xoff + px) - self.view.ox;
+            rx = self.view.sx - x;
         }
         assert!(rx <= nx, "tty_clamp_line: x too big, {rx} > {nx}");
         (i, x, rx)
@@ -287,7 +276,7 @@ impl TtyCtx {
         if !self.is_visible(px, py, nx, 1) {
             return None;
         }
-        let ry = self.yoff + py - self.woy;
+        let ry = self.place.yoff + py - self.view.oy;
         let (i, x, rx) = self.clamp_columns(px, nx);
         Some(LineClamp { i, x, rx, ry })
     }
@@ -296,36 +285,36 @@ impl TtyCtx {
     /// `py` that the client shows, None when it shows nothing of it
     /// (`tty_clamp_area`).
     pub fn clamp_area(&self, px: u32, py: u32, nx: u32, ny: u32) -> Option<AreaClamp> {
-        let yoff = self.ryoff + py;
+        let yoff = self.place.ryoff + py;
 
         if !self.is_visible(px, py, nx, ny) {
             return None;
         }
         let (i, x, rx) = self.clamp_columns(px, nx);
 
-        // yoff is in window coordinates. self.yoff - self.ryoff is the
+        // yoff is in window coordinates. self.place.yoff - self.place.ryoff is the
         // number of status lines above the window on the terminal.
         let (j, y, ry);
-        if yoff >= self.woy && yoff + ny <= self.woy + self.wsy {
+        if yoff >= self.view.oy && yoff + ny <= self.view.oy + self.view.sy {
             // All visible.
             j = 0;
-            y = self.yoff + py - self.woy;
+            y = self.place.yoff + py - self.view.oy;
             ry = ny;
-        } else if yoff < self.woy && yoff + ny > self.woy + self.wsy {
+        } else if yoff < self.view.oy && yoff + ny > self.view.oy + self.view.sy {
             // Both top and bottom not visible.
-            j = self.woy - yoff;
-            y = self.yoff - self.ryoff;
-            ry = self.wsy;
-        } else if yoff < self.woy {
+            j = self.view.oy - yoff;
+            y = self.place.yoff - self.place.ryoff;
+            ry = self.view.sy;
+        } else if yoff < self.view.oy {
             // Top not visible.
-            j = self.woy - yoff;
-            y = self.yoff - self.ryoff;
+            j = self.view.oy - yoff;
+            y = self.place.yoff - self.place.ryoff;
             ry = ny - j;
         } else {
             // Bottom not visible.
             j = 0;
-            y = (self.yoff + py) - self.woy;
-            ry = self.woy + self.wsy - yoff;
+            y = (self.place.yoff + py) - self.view.oy;
+            ry = self.view.oy + self.view.sy - yoff;
         }
         assert!(ry <= ny, "tty_clamp_area: y too big, {ry} > {ny}");
         Some(AreaClamp { i, j, x, y, rx, ry })
@@ -335,7 +324,7 @@ impl TtyCtx {
     /// that redrawing it line by line is not worth it
     /// (`tty_large_region`).
     pub fn large_region(&self) -> bool {
-        self.orlower - self.orupper >= self.sy / 2
+        self.pos.orlower - self.pos.orupper >= self.pos.sy / 2
     }
 }
 
@@ -1163,13 +1152,13 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// Whether the pane is as wide as the terminal and starts at its
     /// left edge (`tty_full_width`).
     pub fn full_width(&self, at: &TtyCtx) -> bool {
-        at.xoff == 0 && at.sx >= self.st.sx
+        at.place.xoff == 0 && at.pos.sx >= self.st.sx
     }
 
     /// Moves the cursor to column `cx` of row `cy` of a pane
     /// (`tty_cursor_pane`).
     pub fn cursor_pane(&mut self, at: &TtyCtx, cx: u32, cy: u32) {
-        self.cursor(at.xoff + cx - at.wox, at.yoff + cy - at.woy);
+        self.cursor(at.place.xoff + cx - at.view.ox, at.place.yoff + cy - at.view.oy);
     }
 
     /// Moves the cursor to a place in a pane, unless the text to come
@@ -1181,8 +1170,8 @@ impl<S: TtySink> TtyOut<'_, S> {
         if !wrapped
             || !self.full_width(at)
             || self.term.flags.intersects(term_flags::TERM_NOAM)
-            || at.xoff + cx != 0
-            || at.yoff + cy != self.st.cy.wrapping_add(1)
+            || at.place.xoff + cx != 0
+            || at.place.yoff + cy != self.st.cy.wrapping_add(1)
             || self.st.cx < self.st.sx
             || self.st.cy == self.st.rlower
         {
@@ -1192,12 +1181,12 @@ impl<S: TtySink> TtyOut<'_, S> {
 
     /// Sets the scroll region to rows of a pane (`tty_region_pane`).
     pub fn region_pane(&mut self, at: &TtyCtx, rupper: u32, rlower: u32) {
-        self.region(at.yoff + rupper - at.woy, at.yoff + rlower - at.woy);
+        self.region(at.place.yoff + rupper - at.view.oy, at.place.yoff + rlower - at.view.oy);
     }
 
     /// Sets the margins to a pane's columns (`tty_margin_pane`).
     pub fn margin_pane(&mut self, at: &TtyCtx) {
-        self.margin(at.xoff - at.wox, at.xoff + at.sx - 1 - at.wox);
+        self.margin(at.place.xoff - at.view.ox, at.place.xoff + at.pos.sx - 1 - at.view.ox);
     }
 
     /// Tells the terminal the link of cell `gc` when it differs from
@@ -2117,12 +2106,9 @@ pub(crate) mod tests {
         // A pane at 20,3 of a window whose column 10 and row 1 are the
         // client's top left.
         let at = TtyCtx {
-            xoff: 20,
-            yoff: 3,
-            sx: 30,
-            wox: 10,
-            woy: 1,
-            ..TtyCtx::default()
+            pos: TtyPos { sx: 30, ..TtyPos::default() },
+            place: DrawPlace { xoff: 20, yoff: 3, ..DrawPlace::default() },
+            view: ClientView { ox: 10, oy: 1, ..ClientView::default() },
         };
         let mut st = state();
         assert_eq!(written(&mut st, &term, |o| o.cursor_pane(&at, 5, 4)), "^[[7;16H");
@@ -2138,30 +2124,18 @@ pub(crate) mod tests {
     /// status line.
     fn shifted() -> TtyCtx {
         TtyCtx {
-            sx: 40,
-            sy: 10,
-            xoff: 30,
-            yoff: 6,
-            rxoff: 30,
-            ryoff: 5,
-            wox: 20,
-            woy: 2,
-            wsx: 50,
-            wsy: 8,
-            bigger: true,
-            ..TtyCtx::default()
+            pos: TtyPos { sx: 40, sy: 10, ..TtyPos::default() },
+            place: DrawPlace { xoff: 30, yoff: 6, rxoff: 30, ryoff: 5 },
+            view: ClientView { ox: 20, oy: 2, sx: 50, sy: 8, bigger: true },
         }
     }
 
     #[test]
     fn all_of_a_window_that_fits_is_visible() {
         let ctx = TtyCtx {
-            sx: 80,
-            sy: 24,
-            yoff: 1,
-            wsx: 80,
-            wsy: 24,
-            ..TtyCtx::default()
+            pos: TtyPos { sx: 80, sy: 24, ..TtyPos::default() },
+            place: DrawPlace { yoff: 1, ..DrawPlace::default() },
+            view: ClientView { sx: 80, sy: 24, ..ClientView::default() },
         };
         assert!(ctx.is_visible(0, 0, 80, 24));
         // Also what lies outside, which the caller never asks for.
@@ -2194,13 +2168,13 @@ pub(crate) mod tests {
         assert_eq!(ctx.clamp_line(0, 5, 40), None);
 
         // The view moved right: the pane's first 15 columns are cut.
-        let right = TtyCtx { wox: 45, ..ctx };
+        let right = TtyCtx { view: ClientView { ox: 45, ..ctx.view }, ..ctx };
         assert_eq!(right.clamp_line(0, 1, 40), Some(LineClamp { i: 15, x: 0, rx: 25, ry: 5 }));
         // A narrow view in the middle of the pane cuts both ends.
-        let narrow = TtyCtx { wox: 35, wsx: 10, ..ctx };
+        let narrow = TtyCtx { view: ClientView { ox: 35, sx: 10, ..ctx.view }, ..ctx };
         assert_eq!(narrow.clamp_line(0, 1, 40), Some(LineClamp { i: 35, x: 0, rx: 10, ry: 5 }));
         // The view ends inside the pane: the right end is cut.
-        let left = TtyCtx { wox: 0, wsx: 50, ..ctx };
+        let left = TtyCtx { view: ClientView { ox: 0, sx: 50, ..ctx.view }, ..ctx };
         assert_eq!(left.clamp_line(0, 1, 40), Some(LineClamp { i: 0, x: 30, rx: 20, ry: 5 }));
     }
 
@@ -2222,7 +2196,7 @@ pub(crate) mod tests {
         );
         // The view moved down: the pane's first three rows are cut, and
         // the rest starts under the status line.
-        let down = TtyCtx { woy: 8, ..ctx };
+        let down = TtyCtx { view: ClientView { oy: 8, ..ctx.view }, ..ctx };
         assert_eq!(
             down.clamp_area(0, 0, 40, 10),
             Some(AreaClamp {
@@ -2235,7 +2209,7 @@ pub(crate) mod tests {
             })
         );
         // A short view in the middle of the pane cuts top and bottom.
-        let short = TtyCtx { woy: 7, wsy: 3, ..ctx };
+        let short = TtyCtx { view: ClientView { oy: 7, sy: 3, ..ctx.view }, ..ctx };
         assert_eq!(
             short.clamp_area(0, 0, 40, 10),
             Some(AreaClamp {
@@ -2252,23 +2226,15 @@ pub(crate) mod tests {
 
     #[test]
     fn a_region_of_half_the_screen_is_large() {
-        let ctx = TtyCtx {
-            sy: 24,
-            orupper: 0,
-            orlower: 11,
-            ..TtyCtx::default()
-        };
+        let ctx = TtyCtx { pos: TtyPos { sy: 24, orupper: 0, orlower: 11, ..TtyPos::default() }, ..TtyCtx::default() };
         assert!(!ctx.large_region());
-        assert!(TtyCtx { orlower: 12, ..ctx }.large_region());
+        assert!(TtyCtx { pos: TtyPos { orlower: 12, ..ctx.pos }, ..ctx }.large_region());
     }
 
     #[test]
     fn a_wrapped_line_is_left_to_the_terminal() {
         let term = term(&[], "");
-        let at = TtyCtx {
-            sx: 80,
-            ..TtyCtx::default()
-        };
+        let at = TtyCtx { pos: TtyPos { sx: 80, ..TtyPos::default() }, ..TtyCtx::default() };
         // The cursor waits past the last column of the row above.
         let mut st = state();
         (st.cx, st.cy) = (80, 4);
@@ -2281,7 +2247,7 @@ pub(crate) mod tests {
         );
         // Not in a pane narrower than the terminal, at another column,
         // from another row, or on the last row of the region.
-        let narrow = TtyCtx { sx: 40, ..at };
+        let narrow = TtyCtx { pos: TtyPos { sx: 40, ..at.pos }, ..at };
         (st.cx, st.cy) = (80, 4);
         assert_eq!(
             written(&mut st, &term, |o| o.cursor_pane_unless_wrap(&narrow, 0, 5, true)),
