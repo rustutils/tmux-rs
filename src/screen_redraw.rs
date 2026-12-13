@@ -253,7 +253,6 @@ unsafe fn redraw_set_draw_context(c: *mut client, cs: Rc<ClientScene>, flags: Re
     unsafe {
         let s = client_get_session(c);
         let w = winlink_window((*s).curw_id());
-        let tty = &raw mut (*c).tty;
         let marked_wp = MARKED_PANE.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
         DrawCtx {
             w,
@@ -266,7 +265,7 @@ unsafe fn redraw_set_draw_context(c: *mut client, cs: Rc<ClientScene>, flags: Re
             },
             status_lines: status_line_size(c),
             status_top: options_get_number_((*s).options, "status-position") == 0,
-            isolates: (*c).flags.intersects(client_flag::UTF8) && tty_term_has((*tty).term(), tty_code_code::TTYC_BIDI),
+            isolates: (*c).flags.intersects(client_flag::UTF8) && (*c).with_tty_term(|t| tty_term_has(t, tty_code_code::TTYC_BIDI)),
             default_border: None,
             flags,
         }
@@ -355,7 +354,6 @@ unsafe fn redraw_draw_border_arrow(d: &DrawCtx, b: &Border, gc: &mut GridCell) {
 /// (`redraw_draw_border_span`).
 unsafe fn redraw_draw_border_span(d: &mut DrawCtx, c: *mut client, span: &Span, x: u32, y: u32, n: u32) {
     unsafe {
-        let tty = &raw mut (*c).tty;
         let border = match span.data {
             SpanData::Border(b) => Some(b),
             _ => None,
@@ -398,7 +396,7 @@ unsafe fn redraw_draw_border_span(d: &mut DrawCtx, c: *mut client, span: &Span, 
             links: None,
         };
         // One writer draws the span.
-        tty_::tty_out(&mut *tty, |o| {
+        (*c).with_tty_out(|o| {
             o.cursor(x, y);
             if isolates {
                 o.puts(END_ISOLATE);
@@ -566,7 +564,6 @@ unsafe fn redraw_draw(c: *mut client, wp: *mut window_pane, mut flags: RedrawFla
         }
         let all = flags == RedrawFlags::all();
         let w = winlink_window((*client_get_session(c)).curw_id());
-        let tty = &raw mut (*c).tty;
 
         if flags.intersects(RedrawFlags::STATUS) {
             let redraw = if (*c).status.message().is_some() {
@@ -641,9 +638,11 @@ unsafe fn redraw_draw(c: *mut client, wp: *mut window_pane, mut flags: RedrawFla
         }
 
         // The synchronized update ends in server_client_reset_state.
-        tty_sync_start(&mut *tty);
-        let mode = (*tty).state.mode & !CURSOR_MODES;
-        tty_update_mode(&mut *tty, mode, None);
+        (*c).with_tty(|tty| {
+            tty_sync_start(tty);
+            let mode = tty.state.mode & !CURSOR_MODES;
+            tty_update_mode(tty, mode, None);
+        });
 
         if wp.is_null() {
             redraw_draw_lines(&mut d, c);
@@ -686,7 +685,7 @@ unsafe fn redraw_draw(c: *mut client, wp: *mut window_pane, mut flags: RedrawFla
             crate::overlay::overlay_draw(c);
         }
 
-        tty_reset(&mut *tty);
+        (*c).with_tty(tty_reset);
 
         #[cfg(feature = "sixel")]
         for &loop_ in &panes {

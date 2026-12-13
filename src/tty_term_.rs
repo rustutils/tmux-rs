@@ -310,20 +310,19 @@ pub unsafe fn tty_term_print_summary(item: *mut cmdq_item, only: Option<ClientId
             if only.is_some_and(|id| (*c).id != id) {
                 continue;
             }
-            let Some(term) = (*c).tty.term.as_deref() else {
+            if !(*c).has_tty_term() {
                 continue;
-            };
-            cmdq_print!(
-                item,
-                "Terminal {}: {} for {}, flags=0x{:x}:",
-                n,
-                String::from_utf8_lossy(term.name()),
-                (*c).name,
-                term.flags,
-            );
+            }
+            // The lines are made first and printed after: printing may
+            // reach the client.
+            let (name, flags, lines) = (*c).with_tty_term(|term| {
+                let lines: Vec<String> = (0..NCODES).map(|i| term.describe_index(i).to_string()).collect();
+                (String::from_utf8_lossy(term.name()).into_owned(), term.flags, lines)
+            });
+            cmdq_print!(item, "Terminal {}: {} for {}, flags=0x{:x}:", n, name, (*c).name, flags);
             n += 1;
-            for i in 0..NCODES {
-                cmdq_print!(item, "{}", term.describe_index(i));
+            for line in lines {
+                cmdq_print!(item, "{}", line);
             }
         }
         n != 0
@@ -344,10 +343,7 @@ pub fn tty_term_has_name(term: &Term, name: &[u8]) -> bool {
 pub unsafe fn tty_feature_present(c: *mut client, name: &[u8]) -> bool {
     unsafe {
         let utf8 = (*c).flags.intersects(client_flag::UTF8);
-        (*c).tty
-            .term
-            .as_deref()
-            .is_some_and(|term| tty_features::present(term, name, utf8))
+        (*c).has_tty_term() && (*c).with_tty_term(|term| tty_features::present(term, name, utf8))
     }
 }
 

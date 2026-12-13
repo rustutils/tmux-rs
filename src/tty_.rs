@@ -993,7 +993,7 @@ unsafe fn tty_target_shown(
 /// `c` must be a valid client.
 pub unsafe fn tty_client_ready(c: *mut client, invisible: bool) -> bool {
     unsafe {
-        if client_get_session(c).is_null() || (*c).tty.term.is_none() {
+        if client_get_session(c).is_null() || !(*c).has_tty_term() {
             return false;
         }
         if (*c).flags.intersects(client_flag::SUSPENDED) {
@@ -1009,7 +1009,7 @@ pub unsafe fn tty_client_ready(c: *mut client, invisible: bool) -> bool {
         if (*c).flags.intersects(client_flag::REDRAWWINDOW) {
             return false;
         }
-        if (*c).tty.flags.intersects(tty_flags::TTY_FREEZE) {
+        if (*c).tty_flags().intersects(tty_flags::TTY_FREEZE) {
             return false;
         }
         true
@@ -1169,7 +1169,7 @@ pub(crate) unsafe fn tty_write(
                 screen: s,
                 overlay: overlay.as_ref().map(|o| o as &dyn Overlay),
             };
-            if tty_out(&mut (*c).tty, |o| o.command(cmd, &draw)) == Outcome::Redraw {
+            if (*c).with_tty_out(|o| o.command(cmd, &draw)) == Outcome::Redraw {
                 tty_target_redraw(target);
             }
         });
@@ -1195,7 +1195,7 @@ pub(crate) unsafe fn tty_write_sync(
             // An overlay starts only if requested. A pane always starts
             // when an overlay lies over it.
             if sync || (!overlay && (*c).overlay.is_some()) {
-                tty_sync_start(&mut (*c).tty);
+                (*c).with_tty(tty_sync_start);
             }
         });
     }

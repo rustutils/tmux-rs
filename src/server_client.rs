@@ -278,6 +278,24 @@ impl client {
         f(self.tty.term())
     }
 
+    /// `f` of the client's terminal. The closure works on the tty only:
+    /// it calls functions that take `&mut tty` and never reaches the
+    /// client or another tty.
+    pub fn with_tty<R>(&mut self, f: impl FnOnce(&mut tty) -> R) -> R {
+        f(&mut self.tty)
+    }
+
+    /// `f` with a writer over the client's terminal, as `with_tty`.
+    ///
+    /// # Panics
+    /// When the terminal is not open.
+    pub(crate) fn with_tty_out<R>(
+        &mut self,
+        f: impl FnOnce(&mut tty_out::TtyOut<'_, tty_::TtyBuffer<'_>>) -> R,
+    ) -> R {
+        tty_::tty_out(&mut self.tty, f)
+    }
+
     /// A client with `id`, not connected to anything: no peer, no file
     /// descriptors, an 80 by 24 terminal state that is not open, a one
     /// row status line, the root key table, a new environment and its
@@ -679,7 +697,7 @@ pub unsafe fn server_client_lost(c: *mut client) {
             control_stop(c);
         }
         if (*c).flags.intersects(client_flag::TERMINAL) {
-            tty_free(&mut (*c).tty);
+            (*c).with_tty(tty_free);
         }
         // Note: ttyname, term_name, title and path are Option<String> and are
         // dropped automatically when the Box<client> is dropped in
@@ -812,7 +830,7 @@ pub unsafe fn server_client_suspend(c: *mut client) {
             return;
         }
 
-        tty_stop_tty(&mut (*c).tty);
+        (*c).with_tty(tty_stop_tty);
         (*c).flags |= client_flag::SUSPENDED;
         proc_send((*c).peer, msgtype::MSG_SUSPEND, -1, null_mut(), 0);
     }
@@ -1704,7 +1722,6 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut window_pane) {
 /// things that are already in their default state.
 pub unsafe fn server_client_reset_state(c: *mut client) {
     unsafe {
-        let tty = &raw mut (*c).tty;
         let w = winlink_window((*client_get_session(c)).curw_id());
         let wp = server_client_get_pane(c);
         let mut s = null_mut();
@@ -1723,10 +1740,6 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
         {
             return;
         }
-
-        // Disable the block flag.
-        let flags = (*tty).flags & tty_flags::TTY_BLOCK;
-        (*tty).flags &= !tty_flags::TTY_BLOCK;
 
         // Get mode from overlay if any, then the window's menu, else from
         // screen.
@@ -1750,10 +1763,6 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
         if log_get_level() != 0 {
             // log_debug( "%s: client %s mode %s", __func__, (*c).name, screen_mode_to_string(mode),);
         }
-
-        // Reset region and margin.
-        tty_region_off(&mut *tty);
-        tty_margin_off(&mut *tty);
 
         // Move cursor to pane cursor and offset.
         if (*c).prompt.is_some() {
@@ -1804,15 +1813,11 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
                 mode &= !mode_flag::MODE_CURSOR;
             }
         }
-        if pane_mode.intersects(mode_flag::MODE_SYNC) {
-            // The pane holds its output back (synchronized output):
-            // leave the cursor where and how the terminal has it.
-            mode &= !CURSOR_MODES;
-            mode |= (*tty).state.mode & CURSOR_MODES;
+        // A pane that holds its output back (synchronized output) leaves
+        // the cursor where and how the terminal has it.
+        let sync = pane_mode.intersects(mode_flag::MODE_SYNC);
+        if sync {
             s = null_mut();
-        } else {
-            // log_debug!("%s: cursor to %u,%u", __func__, cx, cy);
-            tty_cursor(&mut *tty, cx, cy);
         }
 
         // Set mouse mode if requested. To support dragging, always use button
@@ -1841,13 +1846,34 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
             mode &= !mode_flag::MODE_BRACKETPASTE;
         }
 
-        // Set the terminal mode and reset attributes.
-        tty_update_mode(&mut *tty, mode, s.as_ref());
-        tty_reset(&mut *tty);
+        // Everything is worked out: now the terminal. The cursor modes
+        // that synchronized output keeps are apart from the mouse and
+        // paste modes set above.
+        let look = s.as_ref();
+        (*c).with_tty(|tty| {
+            // Disable the block flag.
+            let flags = tty.flags & tty_flags::TTY_BLOCK;
+            tty.flags &= !tty_flags::TTY_BLOCK;
 
-        // All writing must be done, send a sync end (if it was started).
-        tty_sync_end(&mut *tty);
-        (*tty).flags |= flags;
+            // Reset region and margin.
+            tty_region_off(tty);
+            tty_margin_off(tty);
+
+            if sync {
+                mode &= !CURSOR_MODES;
+                mode |= tty.state.mode & CURSOR_MODES;
+            } else {
+                tty_cursor(tty, cx, cy);
+            }
+
+            // Set the terminal mode and reset attributes.
+            tty_update_mode(tty, mode, look);
+            tty_reset(tty);
+
+            // All writing must be done, send a sync end (if it was started).
+            tty_sync_end(tty);
+            tty.flags |= flags;
+        });
     }
 }
 
@@ -2056,10 +2082,9 @@ pub unsafe fn server_client_check_modes(c: *mut client) {
 pub unsafe fn server_client_check_redraw(c: *mut client) {
     unsafe {
         let s = client_get_session(c);
-        let tty = &raw mut (*c).tty;
         let w = winlink_window((*client_get_session(c)).curw_id());
 
-        let mode = (*tty).state.mode;
+        let mode = (*c).with_tty(|tty| tty.state.mode);
         let mut client_flags: client_flag = client_flag::empty();
 
         if (*c)
@@ -2091,8 +2116,8 @@ pub unsafe fn server_client_check_redraw(c: *mut client) {
         // consumed. A timer gets us out of the event loop and back here.
         // A deferred client redraws the whole window rather than keeping
         // track of which panes changed (as tmux 3.8 does).
-        let left = (*tty).out.len();
-        if left != 0 || (*tty).flags.intersects(tty_flags::TTY_BLOCK) {
+        let (left, blocked) = (*c).with_tty(|tty| (tty.out.len(), tty.flags.intersects(tty_flags::TTY_BLOCK)));
+        if left != 0 || blocked {
             log_debug!("redraw deferred ({} left)", left);
             if REDRAW_TIMER.with_borrow(Option::is_none) {
                 log_debug!("redraw timer started");
@@ -2104,10 +2129,11 @@ pub unsafe fn server_client_check_redraw(c: *mut client) {
         }
 
         // Unfreeze the tty and turn off the cursor.
-        let tty_flags_ =
-            (*tty).flags & (tty_flags::TTY_BLOCK | tty_flags::TTY_FREEZE | tty_flags::TTY_NOCURSOR);
-        (*tty).flags = ((*tty).flags & !(tty_flags::TTY_BLOCK | tty_flags::TTY_FREEZE))
-            | tty_flags::TTY_NOCURSOR;
+        let tty_flags_ = (*c).with_tty(|tty| {
+            let saved = tty.flags & (tty_flags::TTY_BLOCK | tty_flags::TTY_FREEZE | tty_flags::TTY_NOCURSOR);
+            tty.flags = (tty.flags & !(tty_flags::TTY_BLOCK | tty_flags::TTY_FREEZE)) | tty_flags::TTY_NOCURSOR;
+            saved
+        });
 
         // If not redrawing the entire window, redraw each pane that needs it.
         if !(*c).flags.intersects(client_flag::REDRAWWINDOW) {
@@ -2129,18 +2155,18 @@ pub unsafe fn server_client_check_redraw(c: *mut client) {
             redraw_screen(c);
         }
 
-        // Put the tty back how it was.
-        (*tty).flags =
-            ((*tty).flags & !tty_flags::TTY_NOCURSOR) | (tty_flags_ & tty_flags::TTY_NOCURSOR);
-        tty_update_mode(&mut *tty, mode, None);
-        (*tty).flags = ((*tty).flags
-            & !(tty_flags::TTY_BLOCK | tty_flags::TTY_FREEZE | tty_flags::TTY_NOCURSOR))
-            | tty_flags_;
+        // Put the tty back how it was. The output buffer was empty, so
+        // record how many bytes the redraw generated.
+        (*c).with_tty(|tty| {
+            tty.flags = (tty.flags & !tty_flags::TTY_NOCURSOR) | (tty_flags_ & tty_flags::TTY_NOCURSOR);
+            tty_update_mode(tty, mode, None);
+            tty.flags =
+                (tty.flags & !(tty_flags::TTY_BLOCK | tty_flags::TTY_FREEZE | tty_flags::TTY_NOCURSOR)) | tty_flags_;
+            tty.redraw = tty.out.len();
+        });
 
-        // All the redraw flags can now be cleared. The output buffer was
-        // empty, so record how many bytes the redraw generated.
+        // All the redraw flags can now be cleared.
         (*c).flags &= !(CLIENT_ALLREDRAWFLAGS | client_flag::STATUSFORCE);
-        (*tty).redraw = (*tty).out.len();
     }
 }
 
@@ -2161,7 +2187,7 @@ pub unsafe fn server_client_set_title(c: *mut client) {
         if (*c).title.as_deref() != Some(new_title.as_str()) {
             // Reuse the freshly-allocated C string for tty_set_title to avoid
             // an extra allocation, then store the owned String in the field.
-            tty_set_title(&mut (*c).tty, std::ffi::CStr::from_ptr(title_ptr.cast()).to_bytes());
+            (*c).with_tty(|tty| tty_set_title(tty, std::ffi::CStr::from_ptr(title_ptr.cast()).to_bytes()));
             std::ptr::drop_in_place(&raw mut (*c).title);
             std::ptr::write(&raw mut (*c).title, Some(new_title));
         }
@@ -2188,7 +2214,7 @@ pub unsafe fn server_client_set_path(c: *mut client) {
             .to_string_lossy()
             .into_owned();
         if (*c).path.as_deref() != Some(new_path.as_str()) {
-            tty_set_path(&mut (*c).tty, std::ffi::CStr::from_ptr(path_ptr.cast()).to_bytes());
+            (*c).with_tty(|tty| tty_set_path(tty, std::ffi::CStr::from_ptr(path_ptr.cast()).to_bytes()));
             std::ptr::drop_in_place(&raw mut (*c).path);
             std::ptr::write(&raw mut (*c).path, Some(new_path));
         }
@@ -2216,7 +2242,7 @@ pub unsafe fn server_client_set_progress_bar(c: *mut client) {
             return;
         }
         (*c).progress_bar = bar;
-        tty_set_progress_bar(&mut (*c).tty, bar);
+        (*c).with_tty(|tty| tty_set_progress_bar(tty, bar));
     }
 }
 
@@ -2279,7 +2305,7 @@ unsafe fn server_client_dispatch_message(c: *mut client, imsg: *mut imsg) -> i32
                     let (old_sx, old_sy) = ((*c).tty_size().sx, (*c).tty_size().sy);
                     server_client_update_latest(c);
                     tty_resize(&raw mut (*c).tty);
-                    tty_repeat_requests(&mut (*c).tty);
+                    (*c).with_tty(tty_repeat_requests);
                     recalculate_sizes();
                     if !crate::overlay::overlay_resize(c) {
                         server_client_clear_overlay(c);
@@ -2296,7 +2322,7 @@ unsafe fn server_client_dispatch_message(c: *mut client, imsg: *mut imsg) -> i32
                 }
                 server_client_set_session(c, null_mut());
                 recalculate_sizes();
-                tty_close(&mut (*c).tty);
+                (*c).with_tty(tty_close);
                 proc_send((*c).peer, msgtype::MSG_EXITED, -1, null_mut(), 0);
             }
             msgtype::MSG_WAKEUP | msgtype::MSG_UNLOCK => {
@@ -2379,7 +2405,7 @@ pub unsafe fn server_client_command_done(item: *mut cmdq_item, _data: *mut c_voi
             if (*c).flags.intersects(client_flag::CONTROL) {
                 control_ready(c);
             }
-            tty_send_requests(&mut (*c).tty);
+            (*c).with_tty(tty_send_requests);
         }
         cmd_retval::CMD_RETURN_NORMAL
     }

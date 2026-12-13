@@ -299,7 +299,7 @@ unsafe fn alerts_set_message(wl: Winlink, type_: &str, option: &str) {
                 visual,
                 Ok(visual_option::VISUAL_OFF) | Ok(visual_option::VISUAL_BOTH)
             ) {
-                tty_putcode(&mut (*c).tty, tty_code_code::TTYC_BEL);
+                (*c).with_tty(|tty| tty_putcode(tty, tty_code_code::TTYC_BEL));
             }
             if matches!(visual, Ok(visual_option::VISUAL_OFF)) {
                 continue;

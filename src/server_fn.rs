@@ -173,19 +173,12 @@ pub unsafe fn server_lock_client(c: *mut client) {
             return;
         }
 
-        tty_stop_tty(&mut (*c).tty);
-        tty_raw(
-            &(*c).tty,
-            tty_term_string((*c).tty.term(), tty_code_code::TTYC_SMCUP),
-        );
-        tty_raw(
-            &(*c).tty,
-            tty_term_string((*c).tty.term(), tty_code_code::TTYC_CLEAR),
-        );
-        tty_raw(
-            &(*c).tty,
-            tty_term_string((*c).tty.term(), tty_code_code::TTYC_E3),
-        );
+        (*c).with_tty(|tty| {
+            tty_stop_tty(tty);
+            for code in [tty_code_code::TTYC_SMCUP, tty_code_code::TTYC_CLEAR, tty_code_code::TTYC_E3] {
+                tty_raw(tty, tty_term_string(tty.term(), code));
+            }
+        });
 
         (*c).flags |= client_flag::SUSPENDED;
         proc_send(

@@ -914,7 +914,7 @@ unsafe fn cmd_apply_effects(
                         && !(*c).flags.intersects(client_flag::DEAD)
                         && !client_get_session(c).is_null()
                     {
-                        tty_set_selection(&mut (*c).tty, b"", &data);
+                        (*c).with_tty(|tty| tty_set_selection(tty, b"", &data));
                     }
                 }
                 CmdEffect::WritePane { pane, data } => {
@@ -1863,7 +1863,7 @@ unsafe fn cmd_refresh_client_apply(tc: *mut client, change: ClientRefresh) {
                 tty_update_client_offset(tc);
                 server_redraw_client(tc);
             }
-            ClientRefresh::QueryClipboard => tty_clipboard_query(&mut (*tc).tty),
+            ClientRefresh::QueryClipboard => (*tc).with_tty(tty_clipboard_query),
             ClientRefresh::SetFlags(flags) => {
                 if let Ok(flags) = CString::new(flags) {
                     server_client_set_flags(tc, flags.as_ptr().cast());
@@ -1916,7 +1916,7 @@ unsafe fn cmd_refresh_client_apply(tc: *mut client, change: ClientRefresh) {
                 }
             }
             ClientRefresh::Size(x, y) => {
-                tty_set_size(&mut (*tc).tty, x, y, 0, 0);
+                (*tc).with_tty(|tty| tty_set_size(tty, x, y, 0, 0));
                 (*tc).flags |= client_flag::SIZECHANGED;
                 recalculate_sizes_now(1);
             }
