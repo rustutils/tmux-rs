@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 use super::set::{SetInput, LAYOUT_SETS};
-use super::tree::{Layout, LayoutCellId, LayoutEvent};
+use super::tree::{Geometry, Layout, LayoutCellId, LayoutEvent};
 use crate::{PaneId, layout_type, pane_status};
 
 const OFF: pane_status = pane_status::PANE_STATUS_OFF;
@@ -44,12 +44,16 @@ fn places(l: &Layout, panes: &[u32], status: pane_status) -> String {
 /// between each, and lie where their offsets say.
 fn fills(l: &Layout, id: LayoutCellId) -> Result<(), String> {
     let c = l.cell(id).unwrap();
-    if c.type_ == layout_type::LAYOUT_WINDOWPANE {
+    if c.type_ == layout_type::LAYOUT_WINDOWPANE || !l.has_tiled_child(id) {
         return Ok(());
     }
     let mut at = if c.type_ == LR { c.xoff } else { c.yoff };
     for &child in &c.cells {
         let k = l.cell(child).unwrap();
+        // Cells out of the tiled layout take no space.
+        if !l.is_tiled(child) && !l.has_tiled_child(child) {
+            continue;
+        }
         let (along, pos, across, other, kpos) = if c.type_ == LR {
             (k.sx, k.xoff, k.sy, c.sy, (k.yoff, c.yoff))
         } else {
@@ -152,9 +156,9 @@ fn a_cell_that_is_gone_is_not_found_again() {
 fn resizing_the_window_spreads_the_change_over_the_panes() {
     let mut l = one(80, 24);
     split(&mut l, 0, 1, LR, -1, false).unwrap();
-    let _ = l.resize(100, 30, OFF);
+    let _ = l.resize(100, 30, OFF, &[]);
     assert_eq!(places(&l, &[0, 1], OFF), "%0:0,0,50x30 %1:51,0,49x30");
-    let _ = l.resize(3, 2, OFF);
+    let _ = l.resize(3, 2, OFF, &[]);
     assert_eq!(places(&l, &[0, 1], OFF), "%0:0,0,1x2 %1:2,0,1x2");
     l.check().unwrap();
     fills(&l, l.root().unwrap()).unwrap();
@@ -423,7 +427,7 @@ fn random_operations_keep_the_layout_whole() {
                 3 => {
                     sx = 1 + rng.below(120) as u32;
                     sy = 1 + rng.below(50) as u32;
-                    let _ = l.resize(sx, sy, status);
+                    let _ = l.resize(sx, sy, status, &[]);
                 }
                 4 => {
                     let change = rng.below(30) as i32 - 15;
@@ -545,7 +549,7 @@ fn replay(case: &super::cases38::Case) -> Option<(String, String, String)> {
                 let _ = l.close_pane(pane(), status);
                 order.retain(|&q| q != pane());
                 if size != manual {
-                    let _ = l.resize(manual.0, manual.1, status);
+                    let _ = l.resize(manual.0, manual.1, status, &[]);
                     let root = l.cell(l.root().unwrap()).unwrap();
                     size = (manual.0.max(root.sx), manual.1.max(root.sy));
                 }
@@ -590,7 +594,7 @@ fn replay(case: &super::cases38::Case) -> Option<(String, String, String)> {
                 let (w, h) = words[1].split_once('x').unwrap();
                 let (w, h) = (w.parse().unwrap(), h.parse().unwrap());
                 manual = (w, h);
-                let _ = l.resize(w, h, status);
+                let _ = l.resize(w, h, status, &[]);
                 // The window is no smaller than the layout (resize_window).
                 let root = l.cell(l.root().unwrap()).unwrap();
                 size = (w.max(root.sx), h.max(root.sy));
@@ -627,4 +631,265 @@ fn sequences_from_3_8_give_the_same_panes() {
         }
     }
     assert!(failed.is_empty(), "{} of {} cases differ:\n{}", failed.len(), super::cases38::CASES.len(), failed.join("\n"));
+}
+
+/// Puts floating pane `new` next to the cell of `pane`, `sx` by `sy` at
+/// `x`, `y`.
+fn float(l: &mut Layout, pane: u32, new: u32, (x, y, sx, sy): (i32, i32, u32, u32)) -> LayoutCellId {
+    let lc = l.floating_pane(Some(p(pane)), Geometry { sx, sy, xoff: x, yoff: y });
+    let _ = l.assign_pane(lc, p(new), false);
+    l.check().unwrap();
+    lc
+}
+
+#[test]
+fn a_floating_pane_next_to_a_root_pane_gets_a_node_above_both() {
+    let mut l = one(80, 24);
+    let lc = float(&mut l, 0, 1, (4, 2, 40, 6));
+    let root = l.root().unwrap();
+    let r = l.cell(root).unwrap();
+    assert_eq!(r.type_, TB);
+    assert_eq!(r.cells, vec![l.pane_cell(p(0)).unwrap(), lc]);
+    assert!(l.cell(lc).unwrap().floating);
+    assert_eq!(places(&l, &[0, 1], OFF), "%0:0,0,80x24 %1:4,2,40x6");
+    assert_eq!(l.count_cells(root, false), 1);
+    assert_eq!(l.count_cells(root, true), 2);
+    // A floating pane gives no line to the status line, the tiled one
+    // still does.
+    let top = pane_status::PANE_STATUS_TOP;
+    assert_eq!(places(&l, &[0, 1], top), "%0:0,1,80x23 %1:4,2,40x6");
+    fills(&l, root).unwrap();
+}
+
+#[test]
+fn a_floating_pane_takes_no_space_from_the_tiled_panes() {
+    let mut l = one(80, 24);
+    float(&mut l, 0, 1, (4, 2, 40, 6));
+    // The split goes between the tiled pane and the floating one, and
+    // shares the space as if the floating one were not there.
+    split(&mut l, 0, 2, TB, -1, false).unwrap();
+    assert_eq!(places(&l, &[0, 2, 1], OFF), "%0:0,0,80x12 %2:0,13,80x11 %1:4,2,40x6");
+    let _ = l.resize(100, 30, OFF, &[(p(1), 1), (p(0), 1), (p(2), 1)]);
+    assert_eq!(places(&l, &[0, 2, 1], OFF), "%0:0,0,100x15 %2:0,16,100x14 %1:4,2,40x6");
+    // %2 is the last tiled cell, so its border is the one before it.
+    let _ = l.resize_pane_to(p(2), TB, 5, OFF);
+    assert_eq!(places(&l, &[0, 2, 1], OFF), "%0:0,0,100x24 %2:0,25,100x5 %1:4,2,40x6");
+    // The bottom tiled pane is at the bottom though a floating cell is
+    // after it.
+    let bottom = pane_status::PANE_STATUS_BOTTOM;
+    assert_eq!(places(&l, &[0, 2, 1], bottom), "%0:0,0,100x24 %2:0,25,100x4 %1:4,2,40x6");
+    l.check().unwrap();
+    fills(&l, l.root().unwrap()).unwrap();
+}
+
+#[test]
+fn spreading_out_skips_floating_panes() {
+    let mut l = one(80, 24);
+    split(&mut l, 0, 1, LR, 10, false).unwrap();
+    float(&mut l, 0, 2, (4, 2, 20, 5));
+    assert_eq!(l.spread_out(p(1), OFF), vec![LayoutEvent::FixPanes { skip: None }]);
+    assert_eq!(places(&l, &[0, 1, 2], OFF), "%0:0,0,40x24 %1:41,0,39x24 %2:4,2,20x5");
+    fills(&l, l.root().unwrap()).unwrap();
+}
+
+#[test]
+fn closing_a_floating_pane_leaves_the_tiled_panes_alone() {
+    let mut l = one(80, 24);
+    split(&mut l, 0, 1, LR, -1, false).unwrap();
+    float(&mut l, 1, 2, (4, 2, 20, 5));
+    let _ = l.close_pane(p(2), OFF);
+    assert_eq!(places(&l, &[0, 1], OFF), "%0:0,0,40x24 %1:41,0,39x24");
+    let root = l.root().unwrap();
+    assert_eq!(l.cell(root).unwrap().cells.len(), 2);
+    l.check().unwrap();
+
+    // With only a root pane the node made for the floating pane goes.
+    let mut l = one(80, 24);
+    float(&mut l, 0, 1, (4, 2, 20, 5));
+    let _ = l.close_pane(p(1), OFF);
+    assert_eq!(l.root(), l.pane_cell(p(0)));
+    assert_eq!(places(&l, &[0], OFF), "%0:0,0,80x24");
+    l.check().unwrap();
+}
+
+#[test]
+fn the_last_tiled_pane_closed_leaves_a_floating_root_which_is_kept_inside() {
+    let mut l = one(80, 24);
+    float(&mut l, 0, 1, (30, 2, 40, 6));
+    let _ = l.close_pane(p(0), OFF);
+    let root = l.root().unwrap();
+    assert_eq!(Some(root), l.pane_cell(p(1)));
+    assert!(l.cell(root).unwrap().floating);
+    // The floating root keeps its place.
+    assert_eq!(places(&l, &[1], OFF), "%1:30,2,40x6");
+    // A smaller window shrinks it to fit inside its border and moves it
+    // in.
+    let _ = l.resize(20, 10, OFF, &[(p(1), 1)]);
+    assert_eq!(places(&l, &[1], OFF), "%1:1,2,18x6");
+    // Without a border it may touch the edges.
+    let _ = l.resize(20, 5, OFF, &[(p(1), 0)]);
+    assert_eq!(places(&l, &[1], OFF), "%1:1,0,18x5");
+    l.check().unwrap();
+}
+
+#[test]
+fn a_floating_pane_outside_a_smaller_window_is_moved_in() {
+    let mut l = one(80, 24);
+    split(&mut l, 0, 1, LR, -1, false).unwrap();
+    float(&mut l, 1, 2, (50, 15, 20, 5));
+    // One over the left edge stays, as in 3.8. One wholly off it is
+    // moved to the right edge: 3.8's sum of its offset and size is
+    // unsigned and wraps.
+    float(&mut l, 1, 3, (-5, 2, 10, 5));
+    float(&mut l, 1, 4, (-50, 2, 10, 5));
+    let pads = [(p(4), 1), (p(3), 1), (p(2), 1), (p(0), 1), (p(1), 1)];
+    let _ = l.resize(60, 18, OFF, &pads);
+    assert_eq!(
+        places(&l, &[0, 1, 2, 3, 4], OFF),
+        "%0:0,0,30x18 %1:31,0,29x18 %2:39,12,20x5 %3:-5,2,10x5 %4:49,2,10x5"
+    );
+    l.check().unwrap();
+}
+
+#[test]
+fn a_tile_removed_gives_its_space_away_and_takes_half_when_put_back() {
+    let mut l = one(80, 24);
+    split(&mut l, 0, 1, LR, -1, false).unwrap();
+    let lc = l.pane_cell(p(1)).unwrap();
+    // As break-pane -f: out of the tiled layout, then floating.
+    assert!(l.remove_tile(lc, OFF));
+    l.set_floating(lc, true);
+    l.fix_offsets();
+    assert_eq!(places(&l, &[0], OFF), "%0:0,0,80x24");
+    assert!(!l.remove_tile(lc, OFF));
+    // As join-pane: back into the tiled layout, then not floating.
+    assert!(l.insert_tile(lc, 80, 24, OFF));
+    l.set_floating(lc, false);
+    l.fix_offsets();
+    assert_eq!(places(&l, &[0, 1], OFF), "%0:0,0,39x24 %1:40,0,40x24");
+    assert!(!l.insert_tile(lc, 80, 24, OFF));
+    l.check().unwrap();
+    fills(&l, l.root().unwrap()).unwrap();
+}
+
+#[test]
+fn a_floating_pane_resizes_alone() {
+    let mut l = one(80, 24);
+    float(&mut l, 0, 1, (4, 2, 20, 5));
+    assert_eq!(l.resize_floating_pane(p(1), LR, 3, true), Ok(true));
+    assert_eq!(places(&l, &[1], OFF), "%1:1,2,23x5");
+    assert_eq!(l.resize_floating_pane(p(1), TB, -4, false), Ok(true));
+    assert_eq!(places(&l, &[1], OFF), "%1:1,2,23x1");
+    assert!(l.resize_floating_pane(p(1), TB, -1, false).is_err());
+    assert_eq!(l.resize_floating_pane(p(1), TB, 0, false), Ok(false));
+    // A size counts the border unless the pane has none.
+    assert_eq!(l.resize_floating_pane_to(p(1), TB, 10, false), Ok(true));
+    assert_eq!(places(&l, &[1], OFF), "%1:1,2,23x8");
+    assert_eq!(l.resize_floating_pane_to(p(1), TB, 8, true), Ok(false));
+    assert!(l.resize_floating_pane_to(p(1), LR, 0, true).is_err());
+    assert_eq!(l.resize_floating_pane(p(0), LR, 1, false), Err("pane is not floating".to_string()));
+    assert_eq!(places(&l, &[0], OFF), "%0:0,0,80x24");
+}
+
+/// Random splits, floating panes, closes and resizes keep the layout
+/// whole and the tiled cells filling it, with the floating cells out of
+/// the way. Presets, layout strings and zoom do not know floating panes
+/// yet, so they are not among the operations.
+#[test]
+fn random_operations_with_floating_panes_keep_the_layout_whole() {
+    let seeds: u64 = std::env::var("LAYOUT_SEEDS").ok().and_then(|s| s.parse().ok()).unwrap_or(300);
+    for seed in 1..=seeds {
+        let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+        let (mut sx, mut sy) = (80u32, 24u32);
+        let mut l = one(sx, sy);
+        let mut panes = vec![p(0)];
+        let mut next = 1;
+        for step in 0..60 {
+            let status = match rng.below(3) {
+                0 => pane_status::PANE_STATUS_TOP,
+                1 => pane_status::PANE_STATUS_BOTTOM,
+                _ => OFF,
+            };
+            let pane = panes[rng.below(panes.len() as u64) as usize];
+            let floating = l.cell(l.pane_cell(pane).unwrap()).unwrap().floating;
+            let type_ = if rng.below(2) == 0 { LR } else { TB };
+            let what = rng.below(8);
+            let pads: Vec<_> = panes.iter().map(|&q| (q, rng.below(2) as u32)).collect();
+            let before = l.root().map(|root| l.describe(root));
+            let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match what {
+                0 if !floating => {
+                    let size = if rng.below(2) == 0 { -1 } else { rng.below(40) as i32 };
+                    if let Some(lc) = l.split_pane(pane, type_, size, rng.below(2) == 0, false, status) {
+                        let _ = l.assign_pane(lc, p(next), false);
+                        panes.push(p(next));
+                        next += 1;
+                    }
+                }
+                1 => {
+                    let g = Geometry {
+                        sx: 1 + rng.below(40) as u32,
+                        sy: 1 + rng.below(20) as u32,
+                        xoff: rng.below(100) as i32 - 10,
+                        yoff: rng.below(40) as i32 - 5,
+                    };
+                    let lc = l.floating_pane(Some(pane), g);
+                    let _ = l.assign_pane(lc, p(next), false);
+                    panes.push(p(next));
+                    next += 1;
+                }
+                2 if panes.len() > 1 => {
+                    let _ = l.close_pane(pane, status);
+                    panes.retain(|&q| q != pane);
+                }
+                3 => {
+                    sx = 1 + rng.below(120) as u32;
+                    sy = 1 + rng.below(50) as u32;
+                    let _ = l.resize(sx, sy, status, &pads);
+                }
+                4 if !floating => {
+                    let change = rng.below(30) as i32 - 15;
+                    let _ = l.resize_pane(pane, type_, change, rng.below(2) == 0, status);
+                }
+                5 if !floating => {
+                    let _ = l.resize_pane_to(pane, type_, rng.below(60) as u32, status);
+                }
+                6 if !floating => {
+                    let _ = l.spread_out(pane, status);
+                }
+                7 if floating => {
+                    let change = rng.below(10) as i32 - 5;
+                    let _ = l.resize_floating_pane(pane, type_, change, rng.below(2) == 0);
+                }
+                _ => (),
+            }));
+            if ran.is_err() {
+                panic!("seed {seed} step {step} op {what} on {before:#?} in {sx}x{sy}");
+            }
+            let at = || format!("seed {seed} step {step} op {what}");
+            l.check().unwrap_or_else(|e| panic!("{}: {e}", at()));
+            for &q in &panes {
+                assert!(l.pane_cell(q).is_some(), "{}: %{} has no cell", at(), q.0);
+            }
+            if what == 3 {
+                // After a resize no floating pane with its border goes
+                // past the right or bottom of the window, unless it
+                // cannot fit. 3.8 leaves one over the left or top edge,
+                // but moves one wholly off the window there (its sums
+                // are unsigned and wrap).
+                for &(q, pad) in &pads {
+                    let c = l.cell(l.pane_cell(q).unwrap()).unwrap();
+                    if c.floating && c.sx + 2 * pad <= sx && c.sy + 2 * pad <= sy {
+                        let right = i64::from(c.xoff) + i64::from(c.sx + pad);
+                        let bottom = i64::from(c.yoff) + i64::from(c.sy + pad);
+                        assert!((0..=i64::from(sx)).contains(&right), "{}: %{} {c:?}", at(), q.0);
+                        assert!((0..=i64::from(sy)).contains(&bottom), "{}: %{} {c:?}", at(), q.0);
+                    }
+                }
+            }
+            if let Err(e) = fills(&l, l.root().unwrap()) {
+                assert!(matches!(what, 6), "{}: {e}: {:#?} in {sx}x{sy}", at(), l.describe(l.root().unwrap()));
+                break;
+            }
+        }
+    }
 }

@@ -33,19 +33,35 @@
 //!
 //! Cell IDs are never reused, so an ID kept across a change finds
 //! nothing once its cell is gone, where C would read freed memory.
-//! Floating panes (ENG-116) are not here yet. When they come, a cell
-//! gets 3.8's floating flag and the walks below skip cells that are
-//! not tiled, as layout.c does.
+//!
+//! A floating pane's cell is a leaf flagged `floating`, a sibling of the
+//! cell of the pane it was made from. It takes no space from the tiled
+//! cells: the walks that share space out skip every cell that is not
+//! tiled and holds no tiled cell, as 3.8's layout.c does.
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
 
-use crate::{PANE_MINIMUM, PaneId, layout_type, pane_status};
+use crate::{PANE_MAXIMUM, PANE_MINIMUM, PaneId, layout_type, pane_status};
 
 /// A cell of a [`Layout`]. IDs are given out by one layout and are
 /// never reused, a cell that is gone is not found.
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct LayoutCellId(u64);
+
+/// A size and an offset (3.8's `struct layout_geometry`).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Geometry {
+    pub sx: u32,
+    pub sy: u32,
+    pub xoff: i32,
+    pub yoff: i32,
+}
+
+impl Geometry {
+    /// Nothing set yet (`layout_geometry_init`).
+    pub const UNSET: Self = Self { sx: u32::MAX, sy: u32::MAX, xoff: i32::MAX, yoff: i32::MAX };
+}
 
 /// One cell: a pane or a node with children.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,6 +80,10 @@ pub struct Cell {
     pub pane: Option<PaneId>,
     /// A node's children in order (left to right or top to bottom).
     pub cells: Vec<LayoutCellId>,
+    /// The cell of a floating pane (3.8's `LAYOUT_CELL_FLOATING`).
+    pub floating: bool,
+    /// Where a floating pane was while it is tiled (C's `fg`).
+    pub fg: Geometry,
 }
 
 /// What the window has to do after a change of its layout, in the order
@@ -171,6 +191,8 @@ impl Layout {
                 yoff: i32::MAX,
                 pane: None,
                 cells: Vec::new(),
+                floating: false,
+                fg: Geometry::UNSET,
             },
         );
         id
@@ -235,13 +257,14 @@ impl Layout {
         };
         let pane = lc.pane.map_or_else(|| "none".to_string(), |p| format!("%{}", p.0));
         lines.push(format!(
-            "{:indent$}{id:?} type {type_} [parent {:?}] {pane} [{},{} {}x{}]",
+            "{:indent$}{id:?} type {type_} [parent {:?}] {pane} [{},{} {}x{}]{}",
             "",
             lc.parent,
             lc.xoff,
             lc.yoff,
             lc.sx,
             lc.sy,
+            if lc.floating { " floating" } else { "" },
             indent = n * 2
         ));
         for child in &lc.cells {
@@ -294,6 +317,14 @@ impl Layout {
         lc.yoff = yoff;
     }
 
+    /// Flags a cell floating or tiled (C's `LAYOUT_CELL_FLOATING`). A
+    /// cell leaving the tiled layout gives its space up first with
+    /// `remove_tile`, one joining it takes some with `insert_tile`.
+    #[cfg_attr(not(test), expect(dead_code, reason = "used once panes float (ENG-152)"))]
+    pub fn set_floating(&mut self, id: LayoutCellId, floating: bool) {
+        self.cm(id).floating = floating;
+    }
+
     /// Makes a cell the leaf of `pane` (`layout_make_leaf`). Children it
     /// had are removed.
     pub fn make_leaf(&mut self, id: LayoutCellId, pane: PaneId) {
@@ -341,6 +372,89 @@ impl Layout {
         self.panes.insert(pane, id);
     }
 
+    /// Whether a cell is a pane of the tiled layout: a leaf that is not
+    /// floating (`layout_cell_is_tiled`). A node is not tiled.
+    pub fn is_tiled(&self, id: LayoutCellId) -> bool {
+        let lc = self.c(id);
+        lc.type_ == layout_type::LAYOUT_WINDOWPANE && !lc.floating
+    }
+
+    /// Whether a tiled cell is anywhere under node `id`
+    /// (`layout_cell_has_tiled_child`).
+    pub fn has_tiled_child(&self, id: LayoutCellId) -> bool {
+        let lc = self.c(id);
+        lc.type_ != layout_type::LAYOUT_WINDOWPANE
+            && lc.cells.iter().any(|&c| self.is_tiled(c) || self.has_tiled_child(c))
+    }
+
+    /// Whether a cell takes space in the tiled layout: it is tiled or
+    /// holds a tiled cell. The walks that share space skip the others.
+    fn takes_space(&self, id: LayoutCellId) -> bool {
+        self.is_tiled(id) || self.has_tiled_child(id)
+    }
+
+    /// Whether `id` is the first of its siblings that takes space, or a
+    /// tiled root (`layout_cell_is_first_tiled`).
+    fn is_first_tiled(&self, id: LayoutCellId) -> bool {
+        match self.parent(id) {
+            None => self.is_tiled(id),
+            Some(p) => self.c(p).cells.iter().copied().find(|&c| self.takes_space(c)) == Some(id),
+        }
+    }
+
+    /// Whether `id` is the last of its siblings that takes space, or a
+    /// tiled root (`layout_cell_is_last_tiled`).
+    fn is_last_tiled(&self, id: LayoutCellId) -> bool {
+        match self.parent(id) {
+            None => self.is_tiled(id),
+            Some(p) => self.c(p).cells.iter().rev().copied().find(|&c| self.takes_space(c)) == Some(id),
+        }
+    }
+
+    /// The first tiled cell at or under `id` (`layout_cell_get_first_tiled`).
+    #[cfg_attr(not(test), expect(dead_code, reason = "used once panes float (ENG-152)"))]
+    fn first_tiled(&self, id: LayoutCellId) -> Option<LayoutCellId> {
+        if self.is_tiled(id) {
+            return Some(id);
+        }
+        let lc = self.c(id);
+        if lc.type_ == layout_type::LAYOUT_WINDOWPANE {
+            return None;
+        }
+        for &child in &lc.cells {
+            if self.is_tiled(child) {
+                return Some(child);
+            }
+            if self.c(child).type_ != layout_type::LAYOUT_WINDOWPANE
+                && let Some(found) = self.first_tiled(child)
+            {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    /// The nearest sibling of `id` that takes space, after it with
+    /// `forward` or before it (`layout_cell_get_neighbour_dir`).
+    fn neighbour_dir(&self, id: LayoutCellId, forward: bool) -> Option<LayoutCellId> {
+        let mut n = id;
+        loop {
+            n = self.sibling(n, if forward { 1 } else { -1 })?;
+            if self.takes_space(n) {
+                return Some(n);
+            }
+        }
+    }
+
+    /// The nearest sibling of `id` that takes space, after it unless it
+    /// is the last cell (`layout_cell_get_neighbour`). This is the cell
+    /// that gets the space of a cell that leaves the tiled layout.
+    pub fn neighbour(&self, id: LayoutCellId) -> Option<LayoutCellId> {
+        let parent = self.parent(id)?;
+        let forward = self.c(parent).cells.last() != Some(&id);
+        self.neighbour_dir(id, forward).or_else(|| self.neighbour_dir(id, !forward))
+    }
+
     fn fix_offsets1(&mut self, id: LayoutCellId) {
         let (type_, xoff, yoff) = {
             let lc = self.c(id);
@@ -349,6 +463,9 @@ impl Layout {
         if type_ == layout_type::LAYOUT_LEFTRIGHT {
             let mut x = xoff;
             for child in self.children(id) {
+                if !self.takes_space(child) {
+                    continue;
+                }
                 let c = self.cm(child);
                 c.xoff = x;
                 c.yoff = yoff;
@@ -360,6 +477,9 @@ impl Layout {
         } else {
             let mut y = yoff;
             for child in self.children(id) {
+                if !self.takes_space(child) {
+                    continue;
+                }
                 let c = self.cm(child);
                 c.xoff = xoff;
                 c.yoff = y;
@@ -372,9 +492,12 @@ impl Layout {
     }
 
     /// Works the offsets of the cells out from their sizes, the root at
-    /// the top left (`layout_fix_offsets`).
+    /// the top left (`layout_fix_offsets`). Floating cells keep theirs.
     pub fn fix_offsets(&mut self) {
         let root = self.root.expect("a layout with a root");
+        if self.c(root).floating {
+            return;
+        }
         let lc = self.cm(root);
         lc.xoff = 0;
         lc.yoff = 0;
@@ -389,8 +512,7 @@ impl Layout {
             let Some(next) = self.parent(id) else {
                 return false;
             };
-            let n = self.c(next);
-            if n.type_ == layout_type::LAYOUT_TOPBOTTOM && n.cells.first() != Some(&id) {
+            if self.c(next).type_ == layout_type::LAYOUT_TOPBOTTOM && !self.is_first_tiled(id) {
                 return false;
             }
             id = next;
@@ -405,8 +527,7 @@ impl Layout {
             let Some(next) = self.parent(id) else {
                 return false;
             };
-            let n = self.c(next);
-            if n.type_ == layout_type::LAYOUT_TOPBOTTOM && n.cells.last() != Some(&id) {
+            if self.c(next).type_ == layout_type::LAYOUT_TOPBOTTOM && !self.is_last_tiled(id) {
                 return false;
             }
             id = next;
@@ -430,12 +551,12 @@ impl Layout {
     /// Where a pane goes and its size, from its cell, with `status` the
     /// pane status line the pane has (`window_pane_get_pane_status)`: the
     /// part of `layout_fix_panes` for one pane. `None` for a pane without
-    /// a cell.
+    /// a cell. A floating pane gives no line to the status line here.
     pub fn pane_place(&self, pane: PaneId, status: pane_status) -> Option<(i32, i32, u32, u32)> {
         let id = self.pane_cell(pane)?;
         let lc = self.c(id);
         let root = self.root.expect("a layout with a root");
-        if self.add_horizontal_border(root, id, status) {
+        if !lc.floating && self.add_horizontal_border(root, id, status) {
             let yoff = if status == pane_status::PANE_STATUS_TOP { lc.yoff + 1 } else { lc.yoff };
             // 3.8 keeps a line for a cell of one line.
             Some((lc.xoff, yoff, lc.sx, if lc.sy > 1 { lc.sy - 1 } else { lc.sy }))
@@ -444,19 +565,23 @@ impl Layout {
         }
     }
 
-    /// The number of panes the tree under `id` has room for
-    /// (`layout_count_cells`).
-    pub fn count_cells(&self, id: LayoutCellId) -> u32 {
+    /// The number of panes the tree under `id` has room for, floating
+    /// ones only `with_floating` (`layout_count_cells`).
+    pub fn count_cells(&self, id: LayoutCellId, with_floating: bool) -> u32 {
         let lc = self.c(id);
         match lc.type_ {
-            layout_type::LAYOUT_WINDOWPANE => 1,
-            _ => lc.cells.iter().map(|&c| self.count_cells(c)).sum(),
+            layout_type::LAYOUT_WINDOWPANE => u32::from(with_floating || !lc.floating),
+            _ => lc.cells.iter().map(|&c| self.count_cells(c, with_floating)).sum(),
         }
     }
 
     /// How much a cell can give up in direction `type_`
     /// (`layout_resize_check`).
     pub fn resize_check(&self, id: LayoutCellId, type_: layout_type, status: pane_status) -> u32 {
+        // Floating cells do not take space from the tiled layout.
+        if !self.takes_space(id) {
+            return 0;
+        }
         let lc = self.c(id);
         if lc.type_ == layout_type::LAYOUT_WINDOWPANE {
             // Space available in this cell only.
@@ -475,6 +600,7 @@ impl Layout {
             // Different type: the least any child can give.
             lc.cells
                 .iter()
+                .filter(|&&c| self.takes_space(c))
                 .map(|&c| self.resize_check(c, type_, status))
                 .min()
                 .unwrap_or(u32::MAX)
@@ -500,8 +626,15 @@ impl Layout {
         // Children run the other way: each changes by all of it.
         if lc.type_ != type_ {
             for child in self.children(id) {
-                self.resize_adjust(child, type_, change, status);
+                if self.takes_space(child) {
+                    self.resize_adjust(child, type_, change, status);
+                }
             }
+            return;
+        }
+
+        // A node with no tiled cell has nothing to share out.
+        if !self.has_tiled_child(id) {
             return;
         }
 
@@ -512,6 +645,9 @@ impl Layout {
             for child in self.children(id) {
                 if change == 0 {
                     break;
+                }
+                if !self.takes_space(child) {
+                    continue;
                 }
                 if change > 0 {
                     self.resize_adjust(child, type_, 1, status);
@@ -538,14 +674,6 @@ impl Layout {
         siblings.get(i.checked_add_signed(step)?).copied()
     }
 
-    fn next_sibling(&self, id: LayoutCellId) -> Option<LayoutCellId> {
-        self.sibling(id, 1)
-    }
-
-    fn prev_sibling(&self, id: LayoutCellId) -> Option<LayoutCellId> {
-        self.sibling(id, -1)
-    }
-
     /// Removes cell `id`, giving its space to a neighbour, from the tree
     /// whose root `root` holds (`layout_destroy_cell`). A node left with
     /// one child is replaced by it. `root` is set to `None` when the
@@ -559,14 +687,18 @@ impl Layout {
             return;
         };
 
-        // Merge the space into the next cell, or the previous one for the
-        // last cell (3.8's layout_cell_get_neighbour: every cell is tiled
-        // until floating panes come).
-        if let Some(other) = self.next_sibling(id).or_else(|| self.prev_sibling(id)) {
-            let ptype = self.c(parent).type_;
-            let lc = self.c(id);
-            let change = if ptype == layout_type::LAYOUT_LEFTRIGHT { lc.sx } else { lc.sy };
-            self.resize_adjust(other, ptype, change as i32 + 1, status);
+        // A cell that is not tiled has no space to give. Otherwise the
+        // space goes to the nearest neighbour, or with none the parent
+        // leaves the tiled layout too.
+        if self.is_tiled(id) {
+            if let Some(other) = self.neighbour(id) {
+                let ptype = self.c(parent).type_;
+                let lc = self.c(id);
+                let change = if ptype == layout_type::LAYOUT_LEFTRIGHT { lc.sx } else { lc.sy };
+                self.resize_adjust(other, ptype, change as i32 + 1, status);
+            } else {
+                self.remove_tile(parent, status);
+            }
         }
 
         // Take it out of the parent.
@@ -581,9 +713,12 @@ impl Layout {
             self.cm(only).parent = grandparent;
             match grandparent {
                 None => {
-                    let lc = self.cm(only);
-                    lc.xoff = 0;
-                    lc.yoff = 0;
+                    // A floating cell keeps its place.
+                    if self.is_tiled(only) {
+                        let lc = self.cm(only);
+                        lc.xoff = 0;
+                        lc.yoff = 0;
+                    }
                     *root = Some(only);
                 }
                 Some(g) => {
@@ -593,6 +728,132 @@ impl Layout {
                 }
             }
             self.free_cell(parent);
+        }
+    }
+
+    /// Takes cell `id` out of the tiled layout, giving its space to its
+    /// nearest neighbour, or with none taking its parent out too
+    /// (`layout_remove_tile`). The cell stays in the tree, of no size
+    /// unless it is the root. False for a floating cell, which is not in
+    /// the tiled layout.
+    pub fn remove_tile(&mut self, id: LayoutCellId, status: pane_status) -> bool {
+        if self.c(id).floating {
+            return false;
+        }
+        match self.neighbour(id) {
+            None => {
+                if let Some(parent) = self.parent(id) {
+                    self.remove_tile(parent, status);
+                }
+            }
+            Some(n) => {
+                if let Some(parent) = self.parent(n) {
+                    // The cell and its border go to the neighbour.
+                    let type_ = self.c(parent).type_;
+                    let lc = self.c(id);
+                    let change = if type_ == layout_type::LAYOUT_TOPBOTTOM { lc.sy } else { lc.sx };
+                    self.resize_adjust(n, type_, change as i32 + 1, status);
+                }
+            }
+        }
+
+        // No size until the cell is tiled again, unless it is the root.
+        if self.parent(id).is_some() {
+            self.set_size(id, 0, 0, 0, 0);
+        }
+        true
+    }
+
+    /// Puts cell `id` back into the tiled layout, taking half the space
+    /// of its nearest neighbour (`layout_insert_tile`). `sx` and `sy` are
+    /// the window's size, for a cell that is the root. False when the
+    /// cell is tiled already or there is no room.
+    ///
+    /// The cell must be a leaf: the floating flag is cleared by the
+    /// caller after this, as 3.8's join-pane does, so the cell is not
+    /// tiled while its place is worked out.
+    #[cfg_attr(not(test), expect(dead_code, reason = "used once panes float (ENG-152)"))]
+    pub fn insert_tile(&mut self, id: LayoutCellId, sx: u32, sy: u32, status: pane_status) -> bool {
+        if self.is_tiled(id) {
+            return false;
+        }
+        let Some(parent) = self.parent(id) else {
+            // The only pane in the layout.
+            self.set_size(id, sx, sy, 0, 0);
+            return true;
+        };
+
+        let ptype = self.c(parent).type_;
+        match self.neighbour(id) {
+            None => {
+                // The only cell of the parent that takes space: tile the
+                // parent, then give the cell the parent's size.
+                self.insert_tile(parent, sx, sy, status);
+                let p = self.c(parent);
+                let size = if ptype == layout_type::LAYOUT_LEFTRIGHT { p.sx } else { p.sy };
+                self.resize_set_size(id, ptype, size, status);
+            }
+            Some(n) => {
+                // For a node, a tiled cell under it says what the space
+                // is checked against.
+                if self.first_tiled(n).is_none() || !self.split_check_space(n, ptype, status) {
+                    return false;
+                }
+                let (size1, size2, _) = self.split_sizes(n, -1, false, ptype);
+                self.resize_set_size(id, ptype, size1, status);
+                self.resize_set_size(n, ptype, size2, status);
+            }
+        }
+
+        // The other way the cell is as big as its parent.
+        let p = self.c(parent);
+        let (size, type_) = if p.type_ == layout_type::LAYOUT_LEFTRIGHT {
+            (p.sy, layout_type::LAYOUT_TOPBOTTOM)
+        } else {
+            (p.sx, layout_type::LAYOUT_LEFTRIGHT)
+        };
+        self.resize_set_size(id, type_, size, status);
+        true
+    }
+
+    /// Changes a cell's size in direction `type_` to `size`
+    /// (`layout_resize_set_size`).
+    #[cfg_attr(not(test), expect(dead_code, reason = "used once panes float (ENG-152)"))]
+    pub fn resize_set_size(&mut self, id: LayoutCellId, type_: layout_type, size: u32, status: pane_status) {
+        let lc = self.c(id);
+        let current = if type_ == layout_type::LAYOUT_LEFTRIGHT { lc.sx } else { lc.sy };
+        // C's int change = size - lc->g.sx, with both unsigned.
+        let change = size.wrapping_sub(current) as i32;
+        self.resize_adjust(id, type_, change, status);
+    }
+
+    /// Moves and shrinks floating cells so they stay inside a window of
+    /// `sx` by `sy` (`layout_clamp_floating_panes`). `panes` are the
+    /// window's panes from the top, each with the width of its border:
+    /// one, or none for pane-border-lines none.
+    pub fn clamp_floating_panes(&mut self, panes: &[(PaneId, u32)], sx: u32, sy: u32) {
+        for &(pane, pad) in panes {
+            let Some(id) = self.pane_cell(pane) else {
+                continue;
+            };
+            if !self.c(id).floating {
+                continue;
+            }
+            let lc = self.cm(id);
+            let fit = |size: u32, window: u32| {
+                let avail = window.saturating_sub(2 * pad);
+                if size > avail { avail.max(PANE_MINIMUM) } else { size }
+            };
+            lc.sx = fit(lc.sx, sx);
+            lc.sy = fit(lc.sy, sy);
+
+            // C works these out as unsigned.
+            if (lc.xoff as u32).wrapping_add(lc.sx).wrapping_add(pad) > sx {
+                lc.xoff = if lc.sx + 2 * pad >= sx { pad as i32 } else { (sx - lc.sx - pad) as i32 };
+            }
+            if (lc.yoff as u32).wrapping_add(lc.sy).wrapping_add(pad) > sy {
+                lc.yoff = if lc.sy + 2 * pad >= sy { pad as i32 } else { (sy - lc.sy - pad) as i32 };
+            }
         }
     }
 
@@ -608,10 +869,15 @@ impl Layout {
     }
 
     /// Fits the layout to a new window size, never making a cell
-    /// smaller than the minimum (`layout_resize`).
+    /// smaller than the minimum, and keeps the floating cells inside it
+    /// (`layout_resize`). `panes` are as for `clamp_floating_panes`.
     #[must_use]
-    pub fn resize(&mut self, sx: u32, sy: u32, status: pane_status) -> Vec<LayoutEvent> {
+    pub fn resize(&mut self, sx: u32, sy: u32, status: pane_status, panes: &[(PaneId, u32)]) -> Vec<LayoutEvent> {
         let root = self.root.expect("a layout with a root");
+        if self.c(root).floating {
+            self.clamp_floating_panes(panes, sx, sy);
+            return vec![LayoutEvent::FixPanes { skip: None }];
+        }
 
         // Adjust horizontally. Do not attempt to reduce the layout lower
         // than the minimum (more than the amount returned by
@@ -643,6 +909,7 @@ impl Layout {
         }
 
         self.fix_offsets();
+        self.clamp_floating_panes(panes, sx, sy);
         vec![LayoutEvent::FixPanes { skip: None }]
     }
 
@@ -664,13 +931,13 @@ impl Layout {
     #[must_use]
     pub fn resize_pane_to(&mut self, pane: PaneId, type_: layout_type, new_size: u32, status: pane_status) -> Vec<LayoutEvent> {
         let id = self.pane_cell(pane).expect("a pane with a cell");
-        let Some((parent, lc)) = self.parent_of_type(id, type_) else {
+        let Some((_, lc)) = self.parent_of_type(id, type_) else {
             return Vec::new();
         };
 
         // Work out the size adjustment.
         let size = if type_ == layout_type::LAYOUT_LEFTRIGHT { self.c(lc).sx } else { self.c(lc).sy };
-        let change = if self.c(parent).cells.last() == Some(&lc) {
+        let change = if self.is_last_tiled(lc) {
             size as i32 - new_size as i32
         } else {
             new_size as i32 - size as i32
@@ -725,13 +992,16 @@ impl Layout {
         status: pane_status,
     ) -> Vec<LayoutEvent> {
         let id = self.pane_cell(pane).expect("a pane with a cell");
-        let Some((parent, mut lc)) = self.parent_of_type(id, type_) else {
+        let Some((_, mut lc)) = self.parent_of_type(id, type_) else {
             return Vec::new();
         };
 
-        // The last cell has no border after it: move back one.
-        if self.c(parent).cells.last() == Some(&lc) {
-            lc = self.prev_sibling(lc).expect("a node has two cells");
+        // The last tiled cell has no border after it: move back one.
+        if self.is_last_tiled(lc) {
+            let Some(prev) = self.neighbour_dir(lc, false) else {
+                return Vec::new();
+            };
+            lc = prev;
         }
 
         self.resize_layout(lc, type_, change, opposite, status)
@@ -744,24 +1014,24 @@ impl Layout {
         let mut size = 0;
 
         // Look towards the tail for a cell to take from.
-        let mut remove = self.next_sibling(id);
+        let mut remove = self.neighbour_dir(id, true);
         while let Some(r) = remove {
             size = self.resize_check(r, type_, status);
             if size > 0 {
                 break;
             }
-            remove = self.next_sibling(r);
+            remove = self.neighbour_dir(r, true);
         }
 
         // If none found, look towards the head.
         if opposite && remove.is_none() {
-            remove = self.prev_sibling(id);
+            remove = self.neighbour_dir(id, false);
             while let Some(r) = remove {
                 size = self.resize_check(r, type_, status);
                 if size > 0 {
                     break;
                 }
-                remove = self.prev_sibling(r);
+                remove = self.neighbour_dir(r, false);
             }
         }
         let Some(remove) = remove else {
@@ -789,14 +1059,14 @@ impl Layout {
             if size != 0 {
                 break;
             }
-            remove = self.prev_sibling(r);
+            remove = self.neighbour_dir(r, false);
         }
         let Some(remove) = remove else {
             return 0;
         };
 
         // And add onto the next cell (from the original cell).
-        let Some(add) = self.next_sibling(id) else {
+        let Some(add) = self.neighbour_dir(id, true) else {
             return 0;
         };
 
@@ -955,8 +1225,9 @@ impl Layout {
             return;
         }
 
-        // What is the current size used?
-        let children = self.children(id);
+        // What is the current size used? Only cells that take space
+        // count.
+        let children: Vec<_> = self.children(id).into_iter().filter(|&c| self.takes_space(c)).collect();
         let count = children.len() as u32;
         let mut previous: u32 = 0;
         for &child in &children {
@@ -967,7 +1238,7 @@ impl Layout {
                 previous += c.sy;
             }
         }
-        previous += count - 1;
+        previous = previous.wrapping_add(count.wrapping_sub(1));
 
         // And how much is available?
         let mut available = if type_ == layout_type::LAYOUT_LEFTRIGHT { sx } else { sy };
@@ -997,6 +1268,48 @@ impl Layout {
             }
             self.resize_child_cells(child, status);
         }
+    }
+
+    /// Whether cell `id` has room to be split in two in direction `type_`
+    /// (`layout_split_check_space`).
+    fn split_check_space(&self, id: LayoutCellId, type_: layout_type, status: pane_status) -> bool {
+        let lc = self.c(id);
+        assert!(!lc.floating, "floating cells cannot be split");
+        match type_ {
+            layout_type::LAYOUT_LEFTRIGHT => lc.sx > PANE_MINIMUM * 2,
+            layout_type::LAYOUT_TOPBOTTOM => {
+                let root = self.root.expect("a layout with a root");
+                let minimum = if self.add_horizontal_border(root, id, status) {
+                    PANE_MINIMUM * 2 + 2
+                } else {
+                    PANE_MINIMUM * 2 + 1
+                };
+                lc.sy >= minimum
+            }
+            layout_type::LAYOUT_WINDOWPANE => panic!("bad layout type"),
+        }
+    }
+
+    /// The sizes of the two cells splitting cell `id` in direction
+    /// `type_` makes, the top or left one first, and the size of the
+    /// cell (`layout_split_sizes`). `size` is the wanted size of the new
+    /// cell, after the old one or `before` it, or -1 for half.
+    fn split_sizes(&self, id: LayoutCellId, size: i32, before: bool, type_: layout_type) -> (u32, u32, u32) {
+        let lc = self.c(id);
+        let saved_size = if type_ == layout_type::LAYOUT_LEFTRIGHT { lc.sx } else { lc.sy };
+        let mut size2 = if size < 0 {
+            saved_size.div_ceil(2) - 1
+        } else if before {
+            saved_size.wrapping_sub(size as u32).wrapping_sub(1)
+        } else {
+            size as u32
+        };
+        if size2 < PANE_MINIMUM {
+            size2 = PANE_MINIMUM;
+        } else if size2 > saved_size - 2 {
+            size2 = saved_size - 2;
+        }
+        (saved_size - 1 - size2, size2, saved_size)
     }
 
     /// Splits the cell of `pane` (or with `full_size` the whole window)
@@ -1030,43 +1343,14 @@ impl Layout {
         };
 
         // Check there is enough space for the two new panes.
-        match type_ {
-            layout_type::LAYOUT_LEFTRIGHT => {
-                if sx < PANE_MINIMUM * 2 + 1 {
-                    return None;
-                }
-            }
-            layout_type::LAYOUT_TOPBOTTOM => {
-                let root = self.root.expect("a layout with a root");
-                let minimum = if self.add_horizontal_border(root, lc, status) {
-                    PANE_MINIMUM * 2 + 2
-                } else {
-                    PANE_MINIMUM * 2 + 1
-                };
-                if sy < minimum {
-                    return None;
-                }
-            }
-            layout_type::LAYOUT_WINDOWPANE => panic!("bad layout type"),
+        if !self.split_check_space(lc, type_, status) {
+            return None;
         }
 
         // Work out the new cell sizes. size is the wanted size or -1 for
         // the middle, size1 is the size of the top or left cell and size2
         // of the bottom or right one.
-        let saved_size = if type_ == layout_type::LAYOUT_LEFTRIGHT { sx } else { sy };
-        let mut size2 = if size < 0 {
-            saved_size.div_ceil(2) - 1
-        } else if before {
-            saved_size.wrapping_sub(size as u32).wrapping_sub(1)
-        } else {
-            size as u32
-        };
-        if size2 < PANE_MINIMUM {
-            size2 = PANE_MINIMUM;
-        } else if size2 > saved_size - 2 {
-            size2 = saved_size - 2;
-        }
-        let size1 = saved_size - 1 - size2;
+        let (size1, size2, saved_size) = self.split_sizes(lc, size, before, type_);
 
         // Which size are we using?
         let new_size = if before { size2 } else { size1 };
@@ -1120,21 +1404,7 @@ impl Layout {
         } else {
             // Otherwise a new node takes the cell's place, with the cell
             // and the new one in it.
-            let node = self.create_cell(parent);
-            self.make_node(node, type_);
-            self.set_size(node, sx, sy, xoff, yoff);
-            match parent {
-                None => self.root = Some(node),
-                Some(p) => {
-                    let cells = &mut self.cm(p).cells;
-                    let pos = cells.iter().position(|&c| c == lc).expect("a cell in its parent");
-                    cells[pos] = node;
-                }
-            }
-
-            // Insert the old cell.
-            self.cm(lc).parent = Some(node);
-            self.cm(node).cells.insert(0, lc);
+            let node = self.replace_with_node(lc, type_);
 
             // Create the new child cell.
             let new = self.create_cell(Some(node));
@@ -1172,6 +1442,120 @@ impl Layout {
         Some(new)
     }
 
+    /// A new floating cell `g`, next to the cell of `pane` or with none
+    /// next to the root, which `assign_pane` must fill
+    /// (`layout_floating_pane`). A root that is a pane gets a new
+    /// top-bottom node above it to hold both.
+    #[cfg_attr(not(test), expect(dead_code, reason = "used once panes float (ENG-152)"))]
+    pub fn floating_pane(&mut self, pane: Option<PaneId>, g: Geometry) -> LayoutCellId {
+        let lc = match pane {
+            Some(pane) => self.pane_cell(pane).expect("a pane with a cell"),
+            None => self.root.expect("a layout with a root"),
+        };
+        let parent = match self.parent(lc) {
+            Some(p) => p,
+            None => self.replace_with_node(lc, layout_type::LAYOUT_TOPBOTTOM),
+        };
+        let new = self.create_cell(Some(parent));
+        let cells = &mut self.cm(parent).cells;
+        let pos = cells.iter().position(|&c| c == lc).expect("a cell in its parent");
+        cells.insert(pos + 1, new);
+        self.cm(new).floating = true;
+        self.set_size(new, g.sx, g.sy, g.xoff, g.yoff);
+        new
+    }
+
+    /// Puts a new node of direction `type_` in the place of cell `id`,
+    /// with `id` in it, and returns the node
+    /// (`layout_replace_with_node`).
+    fn replace_with_node(&mut self, id: LayoutCellId, type_: layout_type) -> LayoutCellId {
+        let parent = self.parent(id);
+        let node = self.create_cell(parent);
+        self.make_node(node, type_);
+        let (sx, sy, xoff, yoff) = {
+            let c = self.c(id);
+            (c.sx, c.sy, c.xoff, c.yoff)
+        };
+        self.set_size(node, sx, sy, xoff, yoff);
+        match parent {
+            None => self.root = Some(node),
+            Some(p) => {
+                let cells = &mut self.cm(p).cells;
+                let pos = cells.iter().position(|&c| c == id).expect("a cell in its parent");
+                cells[pos] = node;
+            }
+        }
+        self.cm(id).parent = Some(node);
+        self.cm(node).cells.insert(0, id);
+        node
+    }
+
+    /// Sets a floating pane's size in direction `type_` to `size`, which
+    /// counts its border unless `no_lines` (`layout_resize_floating_pane_to`).
+    /// Returns whether it changed.
+    #[cfg_attr(not(test), expect(dead_code, reason = "used once panes float (ENG-152)"))]
+    pub fn resize_floating_pane_to(
+        &mut self,
+        pane: PaneId,
+        type_: layout_type,
+        mut size: u32,
+        no_lines: bool,
+    ) -> Result<bool, String> {
+        let id = self.pane_cell(pane).expect("a pane with a cell");
+        if !self.c(id).floating {
+            return Err("pane is not floating".to_string());
+        }
+        if !no_lines && size >= PANE_MINIMUM + 2 {
+            size -= 2;
+        }
+        if !(PANE_MINIMUM..=PANE_MAXIMUM).contains(&size) {
+            return Err("size is too big or too small".to_string());
+        }
+        let lc = self.cm(id);
+        let current = if type_ == layout_type::LAYOUT_TOPBOTTOM { &mut lc.sy } else { &mut lc.sx };
+        if *current == size {
+            return Ok(false);
+        }
+        *current = size;
+        Ok(true)
+    }
+
+    /// Changes a floating pane's size in direction `type_` by `change`,
+    /// moving its top or left edge with `opposite`
+    /// (`layout_resize_floating_pane`). Returns whether it changed.
+    #[cfg_attr(not(test), expect(dead_code, reason = "used once panes float (ENG-152)"))]
+    pub fn resize_floating_pane(
+        &mut self,
+        pane: PaneId,
+        type_: layout_type,
+        change: i32,
+        opposite: bool,
+    ) -> Result<bool, String> {
+        let id = self.pane_cell(pane).expect("a pane with a cell");
+        if !self.c(id).floating {
+            return Err("pane is not floating".to_string());
+        }
+        if change == 0 {
+            return Ok(false);
+        }
+        let lc = self.cm(id);
+        let (size, off) = if type_ == layout_type::LAYOUT_TOPBOTTOM {
+            (&mut lc.sy, &mut lc.yoff)
+        } else {
+            (&mut lc.sx, &mut lc.xoff)
+        };
+        // C's u_int size = lc->g.sy + change.
+        let new = size.wrapping_add_signed(change);
+        if !(PANE_MINIMUM..=PANE_MAXIMUM).contains(&new) {
+            return Err("change is too big or too small".to_string());
+        }
+        *size = new;
+        if opposite {
+            *off = off.wrapping_sub(change);
+        }
+        Ok(true)
+    }
+
     /// Removes the cell of a pane, giving its space to a neighbour
     /// (`layout_close_pane`).
     #[must_use]
@@ -1197,14 +1581,13 @@ impl Layout {
     /// taking what cannot be shared (`layout_spread_cell`). Returns whether
     /// a size changed.
     ///
-    /// As in 3.8, only cells that are panes count and change: a cell that
-    /// holds other cells keeps its size (3.8's `layout_cell_is_tiled` is
-    /// false for it, which looks unintended and is on the upstream report
+    /// As in 3.8, only tiled panes count and change: a cell that holds
+    /// other cells keeps its size (3.8's `layout_cell_is_tiled` is false
+    /// for it, which looks unintended and is on the upstream report
     /// list).
     pub fn spread_cell(&mut self, parent: LayoutCellId, status: pane_status) -> bool {
-        let is_pane = |l: &Self, c: LayoutCellId| l.c(c).type_ == layout_type::LAYOUT_WINDOWPANE;
         let children = self.children(parent);
-        let number = children.iter().filter(|&&c| is_pane(self, c)).count() as u32;
+        let number = children.iter().filter(|&&c| self.is_tiled(c)).count() as u32;
         if number <= 1 {
             return false;
         }
@@ -1239,7 +1622,7 @@ impl Layout {
 
         let mut changed = false;
         for lc in children {
-            if !is_pane(self, lc) {
+            if !self.is_tiled(lc) {
                 continue;
             }
             let extra = if remainder > 0 {
@@ -1359,6 +1742,9 @@ impl Layout {
                 }
                 if lc.pane.is_some() {
                     return Err(format!("node {id:?} has a pane"));
+                }
+                if lc.floating {
+                    return Err(format!("node {id:?} is floating"));
                 }
                 for &child in &lc.cells {
                     if self.cells.get(&child).and_then(|c| c.parent) != Some(id) {

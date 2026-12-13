@@ -276,6 +276,23 @@ pub unsafe fn window_pane_get_pane_status(wp: *mut window_pane) -> pane_status {
     }
 }
 
+/// Whether pane `pane` of window `w` is a floating pane
+/// (`window_pane_is_floating`).
+pub fn window_pane_is_floating(w: &window, pane: PaneId) -> bool {
+    let layout = &w.state.layout;
+    layout.pane_cell(pane).and_then(|id| layout.cell(id)).is_some_and(|lc| lc.floating)
+}
+
+/// The lines pane `wp` of window `w` has its border drawn with:
+/// pane-border-lines of the window, or of a floating pane its own
+/// (`window_pane_get_pane_lines`).
+pub fn window_pane_get_pane_lines(w: &window, wp: &window_pane) -> pane_lines {
+    let oo = if window_pane_is_floating(w, PaneId(wp.id)) { wp.options } else { w.options };
+    // SAFETY: a window's and a pane's options are allocated with them.
+    let lines: i32 = unsafe { options_get_number___(&*oo, "pane-border-lines") };
+    pane_lines::try_from(lines).unwrap_or_default()
+}
+
 /// Where the status lines of the panes window `w` shows are, for code
 /// that asks once for the window: as [`window_pane_get_pane_status`],
 /// because a zoomed window shows only its active pane, which is the

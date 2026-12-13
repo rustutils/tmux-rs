@@ -157,6 +157,13 @@ pub fn layout_free(w: &mut window) {
     w.state.layout.free();
 }
 
+/// `w`'s panes from the top, each with the width of its border, for
+/// [`Layout::clamp_floating_panes`]. Every pane has a border of one
+/// until pane-border-lines has 3.8's none, which has none.
+fn layout_floating_pads(w: &window) -> Vec<(PaneId, u32)> {
+    w.state.panes.ids().iter().map(|&id| (id, 1)).collect()
+}
+
 /// Fits `w`'s layout to a new size (`layout_resize`).
 ///
 /// # Safety
@@ -164,7 +171,8 @@ pub fn layout_free(w: &mut window) {
 pub unsafe fn layout_resize(w: *mut window, sx: c_uint, sy: c_uint) {
     unsafe {
         let status = window_get_pane_status(&*w);
-        let events = (*w).state.layout.resize(sx, sy, status);
+        let panes = layout_floating_pads(&*w);
+        let events = (*w).state.layout.resize(sx, sy, status, &panes);
         layout_apply(w, events);
     }
 }

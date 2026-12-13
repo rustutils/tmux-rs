@@ -246,7 +246,7 @@ impl Layout {
         // Check this window will fit into the layout.
         loop {
             let lc = root.expect("a layout with cells");
-            let ncells = self.count_cells(lc);
+            let ncells = self.count_cells(lc, false);
             if npanes > ncells {
                 return Err(format!("have {npanes} panes but need {ncells}"));
             }

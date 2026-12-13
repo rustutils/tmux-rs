@@ -94,18 +94,14 @@ pub unsafe fn window_get_border_cell(
 }
 
 /// Sets in `gc` the character of a border cell of pane `wp`, drawn with
-/// the pane's line style (`window_pane_get_border_cell`). 3.8 reads the
-/// style from a floating pane's own options. Panes here are tiled, so it
-/// is the window's.
+/// the pane's line style (`window_pane_get_border_cell`): a floating
+/// pane's own, a tiled pane's window's.
 ///
 /// # Safety
 /// `wp` must be a valid pane.
 pub unsafe fn window_pane_get_border_cell(wp: *mut window_pane, cell_type: cell_type, gc: &mut GridCell) {
     unsafe {
-        let oo = (*window_pane_window(wp)).options;
-        let lines =
-            pane_lines::try_from(crate::options_::options_get_number_(oo, "pane-border-lines") as i32)
-                .unwrap_or_default();
+        let lines = window_pane_get_pane_lines(&*window_pane_window(wp), &*wp);
         window_get_border_cell(wp, lines, cell_type, gc);
     }
 }
