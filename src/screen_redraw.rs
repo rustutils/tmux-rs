@@ -109,8 +109,7 @@ pub unsafe fn redraw_invalidate_all_scenes() {
 /// (`redraw_get_window_offset`).
 unsafe fn redraw_get_window_offset(c: *mut client) -> (u32, u32, u32, u32) {
     unsafe {
-        let (mut ox, mut oy, mut sx, mut sy) = (0, 0, 0, 0);
-        tty_window_offset(&raw mut (*c).tty, &raw mut ox, &raw mut oy, &raw mut sx, &raw mut sy);
+        let ClientView { ox, oy, sx, sy, .. } = (*c).view;
         let tty_sx = (*c).tty.state.sx;
         let tty_sy = (*c).tty.state.sy.saturating_sub(status_line_size(c));
         (ox, oy, sx.max(tty_sx), sy.max(tty_sy))

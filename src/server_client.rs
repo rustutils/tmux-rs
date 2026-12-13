@@ -268,11 +268,7 @@ impl client {
                 theme_colours: ThemeColours::default(),
                 xpixel: 0,
                 ypixel: 0,
-                oflag: 0,
-                oox: 0,
-                ooy: 0,
-                osx: 0,
-                osy: 0,
+                redraw: 0,
                 event_in: None,
                 in_: evbuffer::new(),
                 event_out: None,
@@ -287,7 +283,7 @@ impl client {
                 key_parser: tty_keys::parser::KeyParser::default(),
                 queries: tty_keys::parser::Queries::default(),
             },
-            redraw: 0,
+            view: ClientView::default(),
             repeat_timer: None,
             click_timer: None,
             mouse: ClientMouse::default(),
@@ -870,8 +866,7 @@ unsafe fn server_client_mouse_view(c: *mut client, s: *mut session) -> MouseView
             RangeType::Control => StatusHit::Control(sr.argument),
         };
         let w = winlink_window((*s).curw_id());
-        let (mut ox, mut oy, mut sx, mut sy) = (0, 0, 0, 0);
-        tty_window_offset(&raw mut (*c).tty, &raw mut ox, &raw mut oy, &raw mut sx, &raw mut sy);
+        let ClientView { ox, oy, sx, sy, .. } = (*c).view;
         let status = (*c)
             .status
             .entries()
@@ -1258,8 +1253,7 @@ unsafe fn server_client_handle_menu_key(c: *mut client, event: &key_event) -> bo
             m.statusat = status_at_line(c);
             m.statuslines = status_line_size(c);
 
-            let (mut ox, mut oy, mut sx, mut sy) = (0, 0, 0, 0);
-            tty_window_offset(&raw mut (*c).tty, &mut ox, &mut oy, &mut sx, &mut sy);
+            let ClientView { ox, oy, .. } = (*c).view;
             m.report.x = m.report.x.wrapping_add(ox);
             if m.statusat == 0 {
                 if m.report.y < m.statuslines {
@@ -1649,10 +1643,6 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
 
         let mut cx = 0;
         let mut cy = 0;
-        let mut ox = 0;
-        let mut oy = 0;
-        let mut sx = 0;
-        let mut sy = 0;
 
         if (*c)
             .flags
@@ -1699,7 +1689,7 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
         } else if (*c).overlay.is_none() && menu.is_some() {
             // The menu's cursor is in the window: on the terminal if the
             // client shows that part of the window.
-            tty_window_offset(tty, &raw mut ox, &raw mut oy, &raw mut sx, &raw mut sy);
+            let ClientView { ox, oy, sx, sy, .. } = (*c).view;
             if cx < ox || cx >= ox + sx || cy < oy || cy >= oy + sy {
                 mode &= !mode_flag::MODE_CURSOR;
             } else {
@@ -1722,7 +1712,7 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
         } else if (*c).overlay.is_none() {
             cursor = 0;
             pane_mode = (*s).mode;
-            tty_window_offset(tty, &raw mut ox, &raw mut oy, &raw mut sx, &raw mut sy);
+            let ClientView { ox, oy, sx, sy, .. } = (*c).view;
             if (*wp).xoff + (*s).cx >= ox
                 && (*wp).xoff + (*s).cx <= ox + sx
                 && (*wp).yoff + (*s).cy >= oy
@@ -2077,7 +2067,7 @@ pub unsafe fn server_client_check_redraw(c: *mut client) {
         // All the redraw flags can now be cleared. The output buffer was
         // empty, so record how many bytes the redraw generated.
         (*c).flags &= !(CLIENT_ALLREDRAWFLAGS | client_flag::STATUSFORCE);
-        (*c).redraw = (*tty).out.len();
+        (*tty).redraw = (*tty).out.len();
     }
 }
 

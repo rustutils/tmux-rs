@@ -349,11 +349,7 @@ pub unsafe fn server_client_prompt_cursor(c: *mut client, wp: *mut window_pane) 
         if !window_pane_has_prompt(wp) {
             return None;
         }
-        let mut ox = 0;
-        let mut oy = 0;
-        let mut sx = 0;
-        let mut sy = 0;
-        tty_window_offset(&raw mut (*c).tty, &raw mut ox, &raw mut oy, &raw mut sx, &raw mut sy);
+        let ClientView { ox, oy, sx, sy, .. } = (*c).view;
         let py = (*wp).yoff + window_pane_prompt_line(wp, c);
         let px = (*wp).xoff + (*wp).prompt_cx;
         if px < ox || px > ox + sx || py < oy || py > oy + sy {

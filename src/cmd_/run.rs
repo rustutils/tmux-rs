@@ -1845,19 +1845,19 @@ unsafe fn cmd_refresh_client_apply(tc: *mut client, change: ClientRefresh) {
             ClientRefresh::Pan(direction, adjust) => {
                 let s = client_get_session(tc);
                 if !s.is_null() {
-                    let tty = &raw mut (*tc).tty;
+                    let view = (*tc).view;
                     let w = winlink_window((*s).curw_id());
                     if (*tc).pan_window != Some(WindowId((*w).id)) {
                         (*tc).pan_window = Some(WindowId((*w).id));
-                        (*tc).pan_ox = (*tty).oox;
-                        (*tc).pan_oy = (*tty).ooy;
+                        (*tc).pan_ox = view.ox;
+                        (*tc).pan_oy = view.oy;
                     }
                     ((*tc).pan_ox, (*tc).pan_oy) = crate::cmd_::cmd_refresh_client::pan_offset(
                         direction,
                         adjust,
                         ((*tc).pan_ox, (*tc).pan_oy),
                         ((*w).state.sx, (*w).state.sy),
-                        ((*tty).osx, (*tty).osy),
+                        (view.sx, view.sy),
                     );
                 }
                 tty_update_client_offset(tc);

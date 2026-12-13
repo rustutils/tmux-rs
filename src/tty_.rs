@@ -265,16 +265,16 @@ unsafe fn tty_write_callback_fire(cid: ClientId) {
             return;
         }
 
-        if (*c).redraw > 0 {
-            if nwrite as usize >= (*c).redraw {
-                (*c).redraw = 0;
+        if (*tty).redraw > 0 {
+            if nwrite as usize >= (*tty).redraw {
+                (*tty).redraw = 0;
             } else {
-                (*c).redraw -= nwrite as usize;
+                (*tty).redraw -= nwrite as usize;
             }
             log_debug!(
                 "{}: waiting for redraw, {} bytes left",
                 (*c).name,
-                (*c).redraw
+                (*tty).redraw
             );
         } else if tty_block_maybe(&mut *tty) {
             return;
@@ -952,13 +952,11 @@ unsafe fn tty_target_shown(
                     return Shown::Stop;
                 }
 
-                ctx.bigger = tty_window_offset(
-                    &raw mut (*c).tty,
-                    &raw mut ctx.wox,
-                    &raw mut ctx.woy,
-                    &raw mut ctx.wsx,
-                    &raw mut ctx.wsy,
-                ) != 0;
+                ctx.bigger = {
+                    let v = (*c).view;
+                    (ctx.wox, ctx.woy, ctx.wsx, ctx.wsy) = (v.ox, v.oy, v.sx, v.sy);
+                    v.bigger
+                };
 
                 ctx.xoff = rxoff;
                 ctx.yoff = ryoff;
@@ -1251,13 +1249,11 @@ pub unsafe fn tty_draw_images(c: *mut client, wp: *mut window_pane, s: *mut scre
                 sy: (*wp).sy,
                 ..TtyCtx::default()
             };
-            ctx.bigger = tty_window_offset(
-                &raw mut (*c).tty,
-                &raw mut ctx.wox,
-                &raw mut ctx.woy,
-                &raw mut ctx.wsx,
-                &raw mut ctx.wsy,
-            ) != 0;
+            ctx.bigger = {
+                let v = (*c).view;
+                (ctx.wox, ctx.woy, ctx.wsx, ctx.wsy) = (v.ox, v.oy, v.sx, v.sy);
+                v.bigger
+            };
             if status_at_line(c) == 0 {
                 ctx.yoff += status_line_size(c);
             }
@@ -1416,97 +1412,66 @@ pub unsafe fn tty_window_bigger(c: *mut client) -> bool {
     }
 }
 
-/// What offset should this window be drawn at?
-pub unsafe fn tty_window_offset(
-    tty: *mut tty,
-    ox: *mut u32,
-    oy: *mut u32,
-    sx: *mut u32,
-    sy: *mut u32,
-) -> i32 {
+/// The part of its current window client `c` should show: all of it
+/// when it fits, else the part panned to or the part around the active
+/// pane's cursor (`tty_window_offset1`).
+///
+/// # Safety
+/// `c` must be a valid client with a current window.
+pub unsafe fn tty_window_offset1(c: *mut client) -> ClientView {
     unsafe {
-        *ox = (*tty).oox;
-        *oy = (*tty).ooy;
-        *sx = (*tty).osx;
-        *sy = (*tty).osy;
-
-        (*tty).oflag
-    }
-}
-
-/// What offset should this window be drawn at?
-pub unsafe fn tty_window_offset1(
-    c: *mut client,
-    ox: *mut u32,
-    oy: *mut u32,
-    sx: *mut u32,
-    sy: *mut u32,
-) -> i32 {
-    unsafe {
-        let tty = &raw mut (*c).tty;
         let w = winlink_window((*client_get_session(c)).curw_id());
         let wp = server_client_get_pane(c);
-        let cx: u32;
-        let cy: u32;
-
+        let (tsx, tsy) = ((*c).tty.state.sx, (*c).tty.state.sy);
         let lines: u32 = status_line_size(c);
 
-        if (*tty).state.sx >= (*w).state.sx && (*tty).state.sy - lines >= (*w).state.sy {
-            *ox = 0;
-            *oy = 0;
-            *sx = (*w).state.sx;
-            *sy = (*w).state.sy;
-
+        if tsx >= (*w).state.sx && tsy - lines >= (*w).state.sy {
             (*c).pan_window = None;
-            return 0;
+            return ClientView { bigger: false, ox: 0, oy: 0, sx: (*w).state.sx, sy: (*w).state.sy };
         }
 
-        *sx = (*tty).state.sx;
-        *sy = (*tty).state.sy - lines;
+        let sx = tsx;
+        let sy = tsy - lines;
 
         if (*c).pan_window == Some(WindowId((*w).id)) {
-            if *sx >= (*w).state.sx {
+            if sx >= (*w).state.sx {
                 (*c).pan_ox = 0;
-            } else if (*c).pan_ox + *sx > (*w).state.sx {
-                (*c).pan_ox = (*w).state.sx - *sx;
+            } else if (*c).pan_ox + sx > (*w).state.sx {
+                (*c).pan_ox = (*w).state.sx - sx;
             }
-            *ox = (*c).pan_ox;
-            if *sy >= (*w).state.sy {
+            if sy >= (*w).state.sy {
                 (*c).pan_oy = 0;
-            } else if (*c).pan_oy + *sy > (*w).state.sy {
-                (*c).pan_oy = (*w).state.sy - *sy;
+            } else if (*c).pan_oy + sy > (*w).state.sy {
+                (*c).pan_oy = (*w).state.sy - sy;
             }
-            *oy = (*c).pan_oy;
-            return 1;
+            return ClientView { bigger: true, ox: (*c).pan_ox, oy: (*c).pan_oy, sx, sy };
         }
 
-        if !(*(*wp).screen).mode.intersects(mode_flag::MODE_CURSOR) {
-            *ox = 0;
-            *oy = 0;
-        } else {
-            cx = (*wp).xoff + (*(*wp).screen).cx;
-            cy = (*wp).yoff + (*(*wp).screen).cy;
+        let (mut ox, mut oy) = (0, 0);
+        if (*(*wp).screen).mode.intersects(mode_flag::MODE_CURSOR) {
+            let cx = (*wp).xoff + (*(*wp).screen).cx;
+            let cy = (*wp).yoff + (*(*wp).screen).cy;
 
-            if cx < *sx {
-                *ox = 0;
-            } else if cx > (*w).state.sx - *sx {
-                *ox = (*w).state.sx - *sx;
+            if cx < sx {
+                ox = 0;
+            } else if cx > (*w).state.sx - sx {
+                ox = (*w).state.sx - sx;
             } else {
-                *ox = cx - *sx / 2;
+                ox = cx - sx / 2;
             }
 
-            if cy < *sy {
-                *oy = 0;
-            } else if cy > (*w).state.sy - *sy {
-                *oy = (*w).state.sy - *sy;
+            if cy < sy {
+                oy = 0;
+            } else if cy > (*w).state.sy - sy {
+                oy = (*w).state.sy - sy;
             } else {
                 // The cursor's row is the last one shown (3.8).
-                *oy = cy - *sy + 1;
+                oy = cy - sy + 1;
             }
         }
 
         (*c).pan_window = None;
-        1
+        ClientView { bigger: true, ox, oy, sx, sy }
     }
 }
 
@@ -1525,51 +1490,38 @@ pub unsafe fn tty_update_window_offset(w: *mut window) {
 }
 
 /// Update stored offsets for a client and redraw if necessary.
+///
+/// # Safety
+/// `c` must be a valid client.
 pub unsafe fn tty_update_client_offset(c: *mut client) {
     unsafe {
-        let mut ox: u32 = 0;
-        let mut oy: u32 = 0;
-        let mut sx: u32 = 0;
-        let mut sy: u32 = 0;
-
         if !(*c).flags.intersects(client_flag::TERMINAL) {
             return;
         }
 
-        (*c).tty.oflag = tty_window_offset1(
-            c,
-            &raw mut ox,
-            &raw mut oy,
-            &raw mut sx,
-            &raw mut sy,
-        );
-        if ox == (*c).tty.oox && oy == (*c).tty.ooy && sx == (*c).tty.osx && sy == (*c).tty.osy {
+        let old = (*c).view;
+        let new = tty_window_offset1(c);
+        (*c).view = new;
+        if (new.ox, new.oy, new.sx, new.sy) == (old.ox, old.oy, old.sx, old.sy) {
             return;
         }
 
         log_debug!(
-            "{}: {} offset has changed ({},{} {}x{} -> {},{} {}x{})",
-            "tty_update_client_offset",
+            "tty_update_client_offset: {} offset has changed ({},{} {}x{} -> {},{} {}x{})",
             (*c).name,
-            (*c).tty.oox,
-            (*c).tty.ooy,
-            (*c).tty.osx,
-            (*c).tty.osy,
-            ox,
-            oy,
-            sx,
-            sy,
+            old.ox,
+            old.oy,
+            old.sx,
+            old.sy,
+            new.ox,
+            new.oy,
+            new.sx,
+            new.sy,
         );
-
-        (*c).tty.oox = ox;
-        (*c).tty.ooy = oy;
-        (*c).tty.osx = sx;
-        (*c).tty.osy = sy;
 
         (*c).flags |= client_flag::REDRAWWINDOW | client_flag::REDRAWSTATUS;
     }
 }
-
 
 /// The parts of `nx` cells from `px` on row `py` of client `c` that its
 /// overlay leaves visible.

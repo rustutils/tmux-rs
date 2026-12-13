@@ -1581,6 +1581,20 @@ bitflags::bitflags! {
         const TTY_SYNCING = 0x400;
     }
 }
+/// The part of its current window a client shows: the offset and size,
+/// and whether the window is bigger than the client (`tty_window_offset`
+/// in C, which kept these in the tty).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClientView {
+    /// Whether the window is bigger than the client, so the view is a
+    /// part of it.
+    pub bigger: bool,
+    pub ox: u32,
+    pub oy: u32,
+    pub sx: u32,
+    pub sy: u32,
+}
+
 /// Client terminal.
 struct tty {
     /// The client this tty is a field of.
@@ -1613,11 +1627,9 @@ struct tty {
     xpixel: u32,
     ypixel: u32,
 
-    oflag: i32,
-    oox: u32,
-    ooy: u32,
-    osx: u32,
-    osy: u32,
+    /// Bytes of a redraw still to be written before the terminal may be
+    /// blocked again.
+    redraw: usize,
 
     event_in: Option<IoHandle>,
     in_: evbuffer,
@@ -2156,8 +2168,9 @@ struct client {
     /// fill it through a shared reference.
     user: std::cell::OnceCell<Vec<u8>>,
     tty: tty,
-
-    redraw: usize,
+    /// The part of the current window the client shows
+    /// (`tty_update_client_offset`).
+    view: ClientView,
 
     repeat_timer: Option<TimerHandle>,
 

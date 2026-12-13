@@ -203,8 +203,7 @@ pub unsafe fn place_view(tc: *mut client, item: *mut cmdq_item) -> PlaceView {
             }
         });
 
-        let (mut ox, mut oy, mut sx, mut sy) = (0, 0, 0, 0);
-        tty_window_offset(&raw mut (*tc).tty, &mut ox, &mut oy, &mut sx, &mut sy);
+        let ClientView { ox, oy, sx, sy, .. } = (*tc).view;
         let m = &(*event).m;
         PlaceView {
             term: ((*tc).tty.state.sx, (*tc).tty.state.sy),

@@ -104,8 +104,8 @@ pub fn manual_height(v: &Vars<'_>) -> VarValue {
 /// the client, and the offset of the part it shows
 /// (`tty_window_offset`).
 fn view(v: &Vars<'_>) -> Option<(bool, u32, u32)> {
-    let tty = &v.client?.tty;
-    Some((tty.oflag != 0, tty.oox, tty.ooy))
+    let view = v.client?.view;
+    Some((view.bigger, view.ox, view.oy))
 }
 
 /// `window_bigger`: whether the client's window is bigger than it.
