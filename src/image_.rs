@@ -11,37 +11,64 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::*;
+use std::cell::RefCell;
+use std::collections::{HashSet, VecDeque};
 
-static mut ALL_IMAGES: Vec<*mut image> = Vec::new();
-
-static mut ALL_IMAGES_COUNT: u32 = 0;
+use crate::{SixelImage, image, screen};
 
 /// The images kept, on all screens: past it the oldest goes.
-const MAX_IMAGE_COUNT: u32 = 20;
+const MAX_IMAGE_COUNT: usize = 20;
 
-unsafe fn image_free_one(im: *mut image) {
-    unsafe {
-        (*(&raw mut ALL_IMAGES)).retain(|&p| p != im);
-        ALL_IMAGES_COUNT -= 1;
-
-        drop(Box::from_raw(im));
-    }
+/// The images on all screens, oldest first, by id (`all_images`). When
+/// the oldest is on another screen than the one storing, it is marked
+/// gone here and its screen drops it before it next looks at its
+/// images, so it is never drawn again, as if it were freed at once.
+#[derive(Default)]
+struct AllImages {
+    next_id: u64,
+    live: VecDeque<u64>,
+    gone: HashSet<u64>,
 }
 
-pub unsafe fn image_free_all(s: *mut screen) -> bool {
-    unsafe {
-        let redraw = !(*s).images.is_empty();
+thread_local! {
+    static ALL_IMAGES: RefCell<AllImages> = RefCell::default();
+}
 
-        for &im in &(*s).images {
-            (*(&raw mut ALL_IMAGES)).retain(|&p| p != im);
-            ALL_IMAGES_COUNT -= 1;
+fn with_all_images<R>(f: impl FnOnce(&mut AllImages) -> R) -> R {
+    ALL_IMAGES.with_borrow_mut(f)
+}
 
-            drop(Box::from_raw(im));
+/// Takes the image out of the global list, as it is dropped.
+fn forget(im: &image) {
+    with_all_images(|all| all.live.retain(|&id| id != im.id));
+}
+
+/// Drops the screen's images that went for being the oldest.
+fn drop_gone(s: &mut screen) {
+    with_all_images(|all| {
+        if !all.gone.is_empty() {
+            s.images.retain(|im| !all.gone.remove(&im.id));
         }
-        (*s).images.clear();
-        redraw
+    });
+}
+
+/// The screen's images, to draw.
+pub fn image_list(s: &mut screen) -> &[image] {
+    drop_gone(s);
+    &s.images
+}
+
+/// Drops all the screen's images, true when it had any.
+pub fn image_free_all(s: &mut screen) -> bool {
+    drop_gone(s);
+    let redraw = !s.images.is_empty();
+    if redraw {
+        log_debug!("image_free_all");
     }
+    for im in s.images.drain(..) {
+        forget(&im);
+    }
+    redraw
 }
 
 /// The text drawn for an image `sx` by `sy` cells where a terminal
@@ -72,99 +99,164 @@ pub fn image_fallback(sx: u32, sy: u32) -> Vec<u8> {
     buf
 }
 
-pub unsafe fn image_store(s: *mut screen, si: Box<SixelImage>) -> *mut image {
-    unsafe {
-        let (sx, sy) = si.size_in_cells();
-        let im = Box::new(image {
-            s,
-            data: si,
-            px: (*s).cx,
-            py: (*s).cy,
-            sx,
-            sy,
-            fallback: image_fallback(sx, sy),
-        });
+/// Stores image `si` in screen `s` at the cursor, dropping the oldest
+/// image of all when there are too many, and gives the new one.
+pub fn image_store(s: &mut screen, si: Box<SixelImage>) -> &image {
+    drop_gone(s);
+    let (sx, sy) = si.size_in_cells();
+    let id = with_all_images(|all| {
+        all.next_id += 1;
+        all.next_id
+    });
+    s.images.push(image {
+        id,
+        data: si,
+        px: s.cx,
+        py: s.cy,
+        sx,
+        sy,
+        fallback: image_fallback(sx, sy),
+    });
 
-        let im = Box::leak(im);
-        (*s).images.push(im);
-        (*(&raw mut ALL_IMAGES)).push(im);
-        ALL_IMAGES_COUNT += 1;
-        if ALL_IMAGES_COUNT == MAX_IMAGE_COUNT {
-            let oldest = *(*(&raw mut ALL_IMAGES)).first().unwrap();
-            let oldest_screen = (*oldest).s;
-            (*oldest_screen).images.retain(|&p| p != oldest);
-            image_free_one(oldest);
+    let oldest = with_all_images(|all| {
+        all.live.push_back(id);
+        if all.live.len() == MAX_IMAGE_COUNT {
+            all.live.pop_front()
+        } else {
+            None
         }
-
-        im
+    });
+    if let Some(oldest) = oldest {
+        let before = s.images.len();
+        s.images.retain(|im| im.id != oldest);
+        if s.images.len() == before {
+            with_all_images(|all| all.gone.insert(oldest));
+        }
     }
+    s.images
+        .last()
+        .expect("the image just stored is the newest")
 }
 
-pub unsafe fn image_check_line(s: *mut screen, py: u32, ny: u32) -> bool {
-    unsafe {
-        let mut redraw = false;
-        (*s).images.retain(|&im| {
-            // Unsigned as in C: a count of u32::MAX wraps.
-            if py.wrapping_add(ny) > (*im).py && py < (*im).py + (*im).sy {
-                image_free_one(im);
-                redraw = true;
-                false
-            } else {
-                true
-            }
-        });
-        redraw
-    }
-}
-
-pub unsafe fn image_check_area(s: *mut screen, px: u32, py: u32, nx: u32, ny: u32) -> bool {
-    unsafe {
-        let mut redraw = false;
-        (*s).images.retain(|&im| {
-            if py + ny <= (*im).py || py >= (*im).py + (*im).sy {
-                return true;
-            }
-            if px + nx <= (*im).px || px >= (*im).px + (*im).sx {
-                return true;
-            }
-            image_free_one(im);
+/// Drops the images over rows `py` to `py + ny`, true when any were.
+pub fn image_check_line(s: &mut screen, py: u32, ny: u32) -> bool {
+    drop_gone(s);
+    let mut redraw = false;
+    s.images.retain(|im| {
+        // Unsigned as in C: a count of u32::MAX wraps.
+        let inside = py.wrapping_add(ny) > im.py && py < im.py + im.sy;
+        if inside {
+            forget(im);
             redraw = true;
-            false
-        });
-        redraw
-    }
+        }
+        !inside
+    });
+    redraw
 }
 
-pub unsafe fn image_scroll_up(s: *mut screen, lines: u32) -> bool {
-    unsafe {
-        let mut redraw = false;
-        (*s).images.retain(|&im| {
-            if (*im).py >= lines {
-                (*im).py -= lines;
-                redraw = true;
-                return true;
-            }
-            if (*im).py + (*im).sy <= lines {
-                image_free_one(im);
-                redraw = true;
-                return false;
-            }
-            let sx = (*im).sx;
-            let sy = ((*im).py + (*im).sy) - lines;
-
+/// Drops the images over the area `nx` by `ny` at `px`,`py`, true when
+/// any were.
+pub fn image_check_area(s: &mut screen, px: u32, py: u32, nx: u32, ny: u32) -> bool {
+    drop_gone(s);
+    let mut redraw = false;
+    s.images.retain(|im| {
+        let inside = py < im.py + im.sy && py + ny > im.py && px < im.px + im.sx && px + nx > im.px;
+        if inside {
+            forget(im);
             redraw = true;
-            // The rows left are inside the image, so the part is there.
-            let Some(new) = (*im).data.scale(0, 0, 0, (*im).sy - sy, sx, sy, true) else {
-                image_free_one(im);
-                return false;
-            };
-            *(*im).data = new;
+        }
+        !inside
+    });
+    redraw
+}
 
-            (*im).py = 0;
-            ((*im).sx, (*im).sy) = (*im).data.size_in_cells();
-            (*im).fallback = image_fallback((*im).sx, (*im).sy);
-            true
-        });
-        redraw
+/// Moves the images up `lines` rows as the screen scrolls: one that
+/// goes off the top is dropped, one partly off is cut to what is left.
+/// True when any image changed.
+pub fn image_scroll_up(s: &mut screen, lines: u32) -> bool {
+    drop_gone(s);
+    let mut redraw = false;
+    s.images.retain_mut(|im| {
+        redraw = true;
+        if im.py >= lines {
+            im.py -= lines;
+            return true;
+        }
+        let sy = (im.py + im.sy).saturating_sub(lines);
+        // The rows left are inside the image, so the part is there.
+        let new = (sy != 0)
+            .then(|| im.data.scale(0, 0, 0, im.sy - sy, im.sx, sy, true))
+            .flatten();
+        let Some(new) = new else {
+            forget(im);
+            return false;
+        };
+        *im.data = new;
+        im.py = 0;
+        (im.sx, im.sy) = im.data.size_in_cells();
+        im.fallback = image_fallback(im.sx, im.sy);
+        true
+    });
+    redraw
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store(s: &mut screen) -> u64 {
+        let si = SixelImage::parse(b"q#0~", 0, 10, 20).unwrap();
+        image_store(s, Box::new(si)).id
+    }
+
+    #[test]
+    fn the_oldest_image_goes_from_its_own_screen() {
+        let mut s = screen::new(80, 24, 0);
+        let first = store(&mut s);
+        for _ in 1..MAX_IMAGE_COUNT {
+            store(&mut s);
+        }
+        assert_eq!(s.images.len(), MAX_IMAGE_COUNT - 1);
+        assert!(image_list(&mut s).iter().all(|im| im.id != first));
+    }
+
+    #[test]
+    fn the_oldest_image_on_another_screen_is_no_longer_drawn() {
+        let mut a = screen::new(80, 24, 0);
+        let mut b = screen::new(80, 24, 0);
+        let first = store(&mut a);
+        let second = store(&mut a);
+        for _ in 2..MAX_IMAGE_COUNT {
+            store(&mut b);
+        }
+        let ids: Vec<u64> = image_list(&mut a).iter().map(|im| im.id).collect();
+        assert_eq!(ids, [second]);
+        assert!(with_all_images(
+            |all| all.gone.is_empty() && !all.live.contains(&first)
+        ));
+
+        // Dropping a screen takes its images out of the list.
+        drop(b);
+        assert!(with_all_images(|all| all.live == [second]));
+    }
+
+    #[test]
+    fn an_image_scrolled_partly_off_is_cut_and_one_scrolled_off_goes() {
+        let mut s = screen::new(80, 24, 0);
+        let si = SixelImage::parse(b"q\"1;1;10;40#0~", 0, 10, 20).unwrap();
+        image_store(&mut s, Box::new(si));
+        assert_eq!((s.images[0].sy, s.images[0].py), (2, 0));
+        assert!(image_scroll_up(&mut s, 1));
+        assert_eq!((s.images[0].sy, s.images[0].py), (1, 0));
+        assert!(image_scroll_up(&mut s, 1));
+        assert!(s.images.is_empty());
+        assert!(!image_scroll_up(&mut s, 1));
+    }
+
+    #[test]
+    fn a_fallback_is_a_label_and_a_row_of_plus_a_cell() {
+        assert_eq!(image_fallback(3, 2), b"SIXEL IMAGE (3x2)\r\n+++\r\n");
+        assert_eq!(image_fallback(20, 1), b"SIXEL IMAGE (20x1)++\r\n");
+        assert_eq!(image_fallback(5, 0), b"");
     }
 }

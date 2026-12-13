@@ -1197,18 +1197,12 @@ pub(crate) unsafe fn tty_write_sync(
 /// clients that show `target`.
 ///
 /// # Safety
-/// `im` must be a valid image, and the panes and clients in the
-/// registries valid.
+/// The panes and clients in the registries must be valid.
 #[cfg(feature = "sixel")]
-pub(crate) unsafe fn tty_write_image(
-    target: WriteTarget,
-    geo: Option<PaneGeometry>,
-    pos: &TtyPos,
-    im: *mut image,
-) {
+pub(crate) unsafe fn tty_write_image(target: WriteTarget, geo: Option<PaneGeometry>, pos: &TtyPos, im: &image) {
     unsafe {
         tty_each_shown(target, geo, pos, false, |c, ctx| {
-            (*c).with_tty(|tty| tty_sixelimage(tty, &ctx, &*im));
+            (*c).with_tty(|tty| tty_sixelimage(tty, &ctx, im));
         });
     }
 }
@@ -1227,12 +1221,13 @@ pub unsafe fn tty_draw_images(c: *mut client, wp: *mut window_pane, s: *mut scre
         if pane_layout_cell(wp).is_none() {
             return;
         }
-        for &im in &(*s).images {
+        let (rlower, rupper) = ((*s).rlower, (*s).rupper);
+        for im in crate::image_::image_list(&mut *s) {
             let mut ctx = TtyCtx {
-                ocx: (*im).px,
-                ocy: (*im).py,
-                orlower: (*s).rlower,
-                orupper: (*s).rupper,
+                ocx: im.px,
+                ocy: im.py,
+                orlower: rlower,
+                orupper: rupper,
                 xoff: (*wp).xoff,
                 rxoff: (*wp).xoff,
                 yoff: (*wp).yoff,
@@ -1249,7 +1244,7 @@ pub unsafe fn tty_draw_images(c: *mut client, wp: *mut window_pane, s: *mut scre
             if status_at_line(c) == 0 {
                 ctx.yoff += status_line_size(c);
             }
-            (*c).with_tty(|tty| tty_sixelimage(tty, &ctx, &*im));
+            (*c).with_tty(|tty| tty_sixelimage(tty, &ctx, im));
         }
     }
 }

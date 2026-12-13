@@ -813,7 +813,8 @@ pub use tmux_style::{Align, DefaultType, List, RangeType, Style, StyleError, Sty
 
 #[cfg(feature = "sixel")]
 struct image {
-    s: *mut screen,
+    /// Which image it is, in the list of all images.
+    id: u64,
     data: Box<SixelImage>,
     /// The text drawn where a terminal cannot show the image.
     fallback: Vec<u8>,
@@ -824,7 +825,7 @@ struct image {
 }
 
 #[cfg(feature = "sixel")]
-type images = Vec<*mut image>;
+type images = Vec<image>;
 
 /// Cursor style.
 #[repr(i32)]

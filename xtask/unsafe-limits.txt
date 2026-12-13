@@ -49,7 +49,6 @@
 55 src/format_env.rs
 22 src/hook_monitor.rs
 12 src/hooks.rs
-12 src/image_.rs
 73 src/input.rs
 17 src/input_keys.rs
 26 src/job_/mod.rs
@@ -80,9 +79,9 @@
 20 src/prompt_draw.rs
 12 src/prompt_history/mod.rs
 16 src/resize.rs
-8 src/screen_.rs
+7 src/screen_.rs
 44 src/screen_redraw.rs
-77 src/screen_write.rs
+76 src/screen_write.rs
 38 src/server.rs
 15 src/server_acl/mod.rs
 137 src/server_client.rs

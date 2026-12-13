@@ -146,21 +146,13 @@ impl screen {
     /// the sixel feature.
     fn free_images(&mut self) {
         #[cfg(feature = "sixel")]
-        // SAFETY: the pointers in `images` are put there only by
-        // image_store, which allocates each image for this screen and
-        // lists it in ALL_IMAGES as well. Nothing else frees one without
-        // taking it out of `images`, so each is live here and is freed
-        // once. The global list is touched only for a screen that has
-        // images, and those exist only on the server's thread.
-        unsafe {
-            crate::image_::image_free_all(self);
-        }
+        crate::image_::image_free_all(self);
     }
 }
 
 impl Drop for screen {
-    /// Frees the images, which the screen holds as raw pointers that are
-    /// also in the global image list. Every other field drops by itself.
+    /// Takes the images out of the global image list. Every field drops
+    /// by itself.
     fn drop(&mut self) {
         self.free_images();
     }

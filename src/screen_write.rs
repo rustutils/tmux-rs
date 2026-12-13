@@ -263,16 +263,13 @@ impl WriterSink for CtxSink {
     #[cfg_attr(not(feature = "sixel"), expect(unused_variables))]
     fn image(&mut self, s: &mut screen, op: ImageOp) -> bool {
         #[cfg(feature = "sixel")]
-        // SAFETY: the screen is borrowed mutably for the call, and its
-        // images are owned by it and the global image list.
-        unsafe {
+        {
             use crate::image_::{image_check_area, image_check_line, image_free_all, image_scroll_up};
-            let sp: *mut screen = s;
             match op {
-                ImageOp::CheckLine { py, ny } => image_check_line(sp, py, ny),
-                ImageOp::CheckArea { px, py, nx, ny } => image_check_area(sp, px, py, nx, ny),
-                ImageOp::ScrollUp { lines } => image_scroll_up(sp, lines),
-                ImageOp::FreeAll => image_free_all(sp),
+                ImageOp::CheckLine { py, ny } => image_check_line(s, py, ny),
+                ImageOp::CheckArea { px, py, nx, ny } => image_check_area(s, px, py, nx, ny),
+                ImageOp::ScrollUp { lines } => image_scroll_up(s, lines),
+                ImageOp::FreeAll => image_free_all(s),
             }
         }
         #[cfg(not(feature = "sixel"))]
@@ -295,12 +292,9 @@ impl WriterSink for CtxSink {
         let Some(si) = self.image.take() else {
             return;
         };
-        // SAFETY: as in write. The screen takes the image over, and the
-        // tty side reads the stored image during the call.
-        unsafe {
-            let im = crate::image_::image_store(s, si);
-            crate::tty_::tty_write_image(self.target, self.geo, pos, im);
-        }
+        let im = crate::image_::image_store(s, si);
+        // SAFETY: as in write.
+        unsafe { crate::tty_::tty_write_image(self.target, self.geo, pos, im) };
     }
 
     fn vs_always_wide(&mut self) -> bool {
