@@ -12,6 +12,7 @@
 use tmux_utf8::{Utf8Data, Utf8State};
 
 use super::table::{KeyTable, Lookup};
+use crate::tty_features::Features;
 use crate::{
     KEYC_CTRL, KEYC_IMPLIED_META, KEYC_IS_UNICODE, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_META, KEYC_SHIFT,
     MOUSE_PARAM_BTN_OFF, MOUSE_PARAM_POS_OFF, MOUSE_WHEEL, c0, key_code, keyc, wchar_t,
@@ -113,7 +114,7 @@ pub enum Answer {
     /// whether the terminal has the mode.
     Sync { supported: bool },
     /// Primary device attributes, with the features they stand for.
-    DeviceAttributes { features: Vec<&'static str> },
+    DeviceAttributes { features: Features },
     /// Secondary device attributes, with the terminal they name.
     SecondaryDeviceAttributes { terminal: Option<&'static str> },
     /// Extended device attributes: the terminal's own name and version,
@@ -862,17 +863,17 @@ impl KeyParser {
         let p = parameters(text);
 
         // Add terminal features.
-        let mut features = Vec::new();
+        let mut features = Features::empty();
         if matches!(p[0], 61..=65) {
             // level 1-5
             for &attribute in &p[1..] {
-                match attribute {
-                    4 => features.push("sixel"),
-                    21 => features.push("margins"),
-                    28 => features.push("rectfill"),
-                    52 => features.push("clipboard"),
-                    _ => (),
-                }
+                features |= Features::named(match attribute {
+                    4 => "sixel",
+                    21 => "margins",
+                    28 => "rectfill",
+                    52 => "clipboard",
+                    _ => continue,
+                });
             }
         }
         Seen::Yes(Answer::DeviceAttributes { features }, size)
@@ -1382,7 +1383,7 @@ mod tests {
             next(b"\x1b[?62;4;21;28c"),
             answer(
                 Answer::DeviceAttributes {
-                    features: vec!["sixel", "margins", "rectfill"]
+                    features: Features::named("sixel") | Features::named("margins") | Features::named("rectfill")
                 },
                 14
             )
@@ -1390,13 +1391,13 @@ mod tests {
         // Only levels 1 to 5 have features.
         assert_eq!(
             next(b"\x1b[?1;4c"),
-            answer(Answer::DeviceAttributes { features: vec![] }, 7)
+            answer(Answer::DeviceAttributes { features: Features::empty() }, 7)
         );
         assert_eq!(
             next(b"\x1b[?62;52c"),
             answer(
                 Answer::DeviceAttributes {
-                    features: vec!["clipboard"]
+                    features: Features::named("clipboard")
                 },
                 9
             )
@@ -1410,14 +1411,14 @@ mod tests {
             next(b"\x1b[?65;X;21c"),
             answer(
                 Answer::DeviceAttributes {
-                    features: vec!["margins"]
+                    features: Features::named("margins")
                 },
                 11
             )
         );
         assert_eq!(
             next(b"\x1b[?c"),
-            answer(Answer::DeviceAttributes { features: vec![] }, 4)
+            answer(Answer::DeviceAttributes { features: Features::empty() }, 4)
         );
     }
 

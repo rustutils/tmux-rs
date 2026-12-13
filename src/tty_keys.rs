@@ -317,9 +317,8 @@ unsafe fn tty_keys_answer(c: *mut client, answer: Answer) {
                 (*c).with_tty(|tty| tty.queries.have_sync = true);
             }
             Answer::DeviceAttributes { features } => {
-                for feature in features {
-                    tty_parse_client_features(c, feature, b",");
-                }
+                let disabled = (*c).term_nofeatures;
+                (*c).term_features.add_all(features, disabled);
                 tty_update_features(c);
                 (*c).with_tty(|tty| tty.queries.have_da = true);
             }

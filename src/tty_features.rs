@@ -335,6 +335,26 @@ impl Features {
         parse(s, separators, self, None);
     }
 
+    /// The feature named `name` alone, matched without case. Empty for
+    /// a name that is no feature.
+    pub fn named(name: &str) -> Features {
+        TTY_FEATURES
+            .iter()
+            .position(|tf| tf.name.eq_ignore_ascii_case(name))
+            .map_or(Features(0), |i| Features(1 << i))
+    }
+
+    /// Adds the features of `other` that are not in `disabled`, as
+    /// [`parse`] adds their names.
+    pub fn add_all(&mut self, other: Features, disabled: Features) {
+        for (i, tf) in TTY_FEATURES.iter().enumerate() {
+            if other.has(i) && !disabled.has(i) && !self.has(i) {
+                log_debug!("adding terminal feature: {}", tf.name);
+                self.0 |= 1 << i;
+            }
+        }
+    }
+
     /// The set without the features of `other`.
     pub fn without(self, other: Features) -> Features {
         Features(self.0 & !other.0)
@@ -572,6 +592,17 @@ mod tests {
 
     fn term() -> Term {
         Term::from_caps(b"test", &[b"clear=\x1b[H\x1b[J", b"cup=x"])
+    }
+
+    #[test]
+    fn a_set_adds_the_features_not_taken_out() {
+        let mut enabled = features("title");
+        let mut disabled = Features::empty();
+        parse("margins@", b",", &mut enabled, Some(&mut disabled));
+        enabled.add_all(features("sixel,margins,title"), disabled);
+        assert_eq!(enabled, features("sixel,title"));
+        assert_eq!(Features::named("SIXEL"), features("sixel"));
+        assert_eq!(Features::named("nothing"), Features::empty());
     }
 
     #[test]
