@@ -244,9 +244,9 @@ pub unsafe fn popup_draw_cb(c: *mut client, pd: *mut popup_data) {
 
         for i in 0..sy {
             tty_draw_line_cut(
-                c,
+                (*c).id,
                 None,
-                s,
+                &*s,
                 0,
                 i,
                 sx,

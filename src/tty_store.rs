@@ -30,8 +30,8 @@ use crate::{ClientId, tty};
 #[derive(Default)]
 pub struct TtyStore {
     /// Boxed, so that a tty stays where it is while others come and
-    /// go: the callbacks and the key loop still hold a pointer to it
-    /// across calls into the rest of the server.
+    /// go: sixel drawing still holds a pointer to it across calls into
+    /// the rest of the server (ENG-134).
     ttys: HashMap<ClientId, Box<tty>>,
 }
 

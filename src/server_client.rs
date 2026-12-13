@@ -310,8 +310,8 @@ impl client {
         self.with_tty(|tty| tty_::tty_out(tty, f))
     }
 
-    /// The client's tty, for the code that still holds it across calls
-    /// into the rest of the server (the callbacks and the key loop). It
+    /// The client's tty as a pointer, for sixel drawing, which still
+    /// holds it across calls into the rest of the server (ENG-134). It
     /// stays valid until the client is freed: the store keeps it boxed.
     pub(crate) fn tty_ptr(&self) -> *mut tty {
         self.with_tty(|tty| tty as *mut tty)

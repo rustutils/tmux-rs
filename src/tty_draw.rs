@@ -6,7 +6,7 @@
 
 pub mod line;
 
-use crate::tty_::tty_out_style;
+use crate::tty_::{try_with_tty, tty_out, tty_out_style};
 use crate::tty_cmd::Overlay;
 use crate::tty_out::OutStyle;
 use crate::*;
@@ -74,21 +74,23 @@ pub unsafe fn tty_draw_line_visible(
 ) {
     unsafe {
         let cut = overlay_cut(c);
-        tty_draw_line_cut(c, cut.as_ref().map(|o| o as &dyn Overlay), s, px, py, nx, atx, aty, style);
+        tty_draw_line_cut((*c).id, cut.as_ref().map(|o| o as &dyn Overlay), &*s, px, py, nx, atx, aty, style);
     }
 }
 
-/// Draws a line as [`tty_draw_line`] does, in the parts that `overlay`
-/// leaves visible: for what lies over the client's own overlay (the
-/// menu of a popup), or nothing for an overlay drawn whole.
+/// Draws a line of `screen` on the terminal of client `cid` as
+/// [`tty_draw_line`] does, in the parts that `overlay` leaves visible:
+/// for what lies over the client's own overlay (the menu of a popup),
+/// or nothing for an overlay drawn whole. Nothing is drawn once the
+/// client is freed.
 ///
-/// # Safety
-/// As [`tty_draw_line`], and `overlay` must not close the client.
+/// # Panics
+/// When the terminal is not open.
 #[expect(clippy::too_many_arguments, reason = "the arguments of the C function and the cut")]
-pub unsafe fn tty_draw_line_cut(
-    c: *mut client,
+pub fn tty_draw_line_cut(
+    cid: ClientId,
     overlay: Option<&dyn Overlay>,
-    s: *mut screen,
+    screen: &screen,
     px: u32,
     py: u32,
     nx: u32,
@@ -96,8 +98,7 @@ pub unsafe fn tty_draw_line_cut(
     aty: u32,
     style: &OutStyle<'_>,
 ) {
-    unsafe {
-        let screen = &*s;
-        (*c).with_tty_out(|o| o.draw_line_visible(screen, px, py, nx, atx, aty, style, overlay));
-    }
+    try_with_tty(cid, |tty| {
+        tty_out(tty, |o| o.draw_line_visible(screen, px, py, nx, atx, aty, style, overlay));
+    });
 }
