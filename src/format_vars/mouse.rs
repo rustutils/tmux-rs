@@ -32,7 +32,7 @@ fn in_pane<'a>(v: &'a Vars<'_>) -> Option<(&'a window_pane, u32, u32)> {
 /// The row of the status line the event is on, when it is on one and
 /// the client's terminal is running.
 fn status_row(m: &mouse_event, c: Option<&client>) -> Option<u32> {
-    if !c?.tty.flags.intersects(tty_flags::TTY_STARTED) {
+    if !c?.tty_flags().intersects(tty_flags::TTY_STARTED) {
         return None;
     }
     if m.statusat == 0 && m.report.y < m.statuslines {

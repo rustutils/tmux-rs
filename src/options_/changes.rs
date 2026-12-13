@@ -33,7 +33,7 @@ pub unsafe fn options_push_changes(name: &str) {
         if name == "theme" || name.starts_with("dark-theme-") || name.starts_with("light-theme-") {
             for c in clients_iter() {
                 server_client_update_theme_colours(c);
-                if (*c).tty.flags.intersects(tty_flags::TTY_OPENED) {
+                if (*c).tty_flags().intersects(tty_flags::TTY_OPENED) {
                     tty_invalidate(&mut (*c).tty);
                 }
                 server_redraw_client(c);
@@ -72,7 +72,7 @@ pub unsafe fn options_push_changes(name: &str) {
 
         if name == "user-keys" {
             for loop_ in clients_iter() {
-                if (*loop_).tty.flags.intersects(tty_flags::TTY_OPENED) {
+                if (*loop_).tty_flags().intersects(tty_flags::TTY_OPENED) {
                     tty_keys_build(&mut (*loop_).tty);
                 }
             }

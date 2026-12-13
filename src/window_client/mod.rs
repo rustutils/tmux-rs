@@ -133,7 +133,7 @@ unsafe fn window_client_draw_info(c: *mut client, ctx: *mut screen_write_ctx, sx
         let w = winlink_window((*client_get_session(c)).curw_id());
 
         let ft = format_create_defaults(null_mut(), c, null_mut(), None, null_mut());
-        let invalid = (*c).tty.term().flags.contains(term_flags::TERM_INVALIDMS);
+        let invalid = (*c).with_tty_term(|t| t.flags.contains(term_flags::TERM_INVALIDMS));
         format_add!(ft, "clipboard_invalid", "{}", invalid as i32);
 
         let mut i = 0;

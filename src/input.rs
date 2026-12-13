@@ -797,7 +797,7 @@ unsafe fn input_add_request(
                 {
                     continue;
                 }
-                if !(*loop_).tty.flags.intersects(tty_flags::TTY_STARTED) {
+                if !(*loop_).tty_flags().intersects(tty_flags::TTY_STARTED) {
                     continue;
                 }
                 if c.is_null() || (*loop_).activity_time > (*c).activity_time {

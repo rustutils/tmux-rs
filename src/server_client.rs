@@ -93,7 +93,7 @@ pub unsafe fn server_client_clear_overlay(c: *mut client) {
 
         crate::overlay::overlay_free(overlay);
 
-        (*c).tty.flags &= !(tty_flags::TTY_FREEZE | tty_flags::TTY_NOCURSOR);
+        (*c).clear_tty_flags(tty_flags::TTY_FREEZE | tty_flags::TTY_NOCURSOR);
         let s = client_get_session(c);
         if !s.is_null() {
             window_update_focus(winlink_window((*s).curw_id()));
@@ -213,6 +213,69 @@ impl client {
             xpixel: self.tty.xpixel,
             ypixel: self.tty.ypixel,
         }
+    }
+
+    /// The flags of the client's terminal.
+    pub fn tty_flags(&self) -> tty_flags {
+        self.tty.flags
+    }
+
+    /// Turns `flags` of the client's terminal on.
+    pub fn set_tty_flags(&mut self, flags: tty_flags) {
+        self.tty.flags |= flags;
+    }
+
+    /// Turns `flags` of the client's terminal off.
+    pub fn clear_tty_flags(&mut self, flags: tty_flags) {
+        self.tty.flags &= !flags;
+    }
+
+    /// The terminal's foreground colour as it reported it, -1 when it
+    /// has not.
+    pub fn tty_fg(&self) -> i32 {
+        self.tty.state.fg
+    }
+
+    /// The terminal's background colour as it reported it, -1 when it
+    /// has not.
+    pub fn tty_bg(&self) -> i32 {
+        self.tty.state.bg
+    }
+
+    /// The colours theme colours are drawn in on the client's terminal.
+    pub fn theme_colours(&self) -> ThemeColours {
+        self.tty.theme_colours
+    }
+
+    /// Sets the colours theme colours are drawn in.
+    pub fn set_theme_colours(&mut self, colours: ThemeColours) {
+        self.tty.theme_colours = colours;
+    }
+
+    /// How many bytes have been written to the client's terminal.
+    pub fn tty_written(&self) -> usize {
+        self.tty.written
+    }
+
+    /// How many bytes were thrown away because the terminal could not
+    /// keep up.
+    pub fn tty_discarded(&self) -> usize {
+        self.tty.discarded_total
+    }
+
+    /// Whether the client's terminal has a description, that is, it is
+    /// open.
+    pub fn has_tty_term(&self) -> bool {
+        self.tty.term.is_some()
+    }
+
+    /// `f` of the description of the client's terminal. Return owned
+    /// values, the description stays in the tty.
+    ///
+    /// # Panics
+    /// When the terminal is not open.
+    pub fn with_tty_term<R>(&self, f: impl FnOnce(&tty_term_::Term) -> R) -> R {
+        f(self.tty.term())
     }
 
     /// A client with `id`, not connected to anything: no peer, no file
@@ -404,7 +467,7 @@ pub unsafe fn server_client_update_theme_colours(c: *mut client) {
 
         let option = options_get_number_(GLOBAL_OPTIONS, "theme");
         if option == 1 {
-            (*c).tty.theme_colours = ThemeColours::terminal();
+            (*c).set_theme_colours(ThemeColours::terminal());
             return;
         }
 
@@ -414,7 +477,7 @@ pub unsafe fn server_client_update_theme_colours(c: *mut client) {
         let light = match option {
             2 => true,
             3 => false,
-            _ => colour::colour_totheme((*c).tty.state.bg) == colour::ClientTheme::Light,
+            _ => colour::colour_totheme((*c).tty_bg()) == colour::ClientTheme::Light,
         };
         let mut colours = ThemeColours::default();
         for (slot, colour) in COLOUR_THEME_TABLE.iter().zip(colours.0.iter_mut()) {
@@ -427,7 +490,7 @@ pub unsafe fn server_client_update_theme_colours(c: *mut client) {
                 *colour = parsed;
             }
         }
-        (*c).tty.theme_colours = colours;
+        (*c).set_theme_colours(colours);
 
         format_free(ft);
     }
@@ -964,7 +1027,7 @@ pub unsafe fn server_client_is_assume_paste(c: *mut client) -> bool {
         if t == 0 {
             return false;
         }
-        if tty_term_has((*c).tty.term(), tty_code_code::TTYC_ENBP) {
+        if (*c).with_tty_term(|t| tty_term_has(t, tty_code_code::TTYC_ENBP)) {
             return false;
         }
 

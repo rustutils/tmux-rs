@@ -737,12 +737,12 @@ impl FormatEnv for TreeEnv {
         // SAFETY: the tree's client is valid (TreeEnv's invariant), and an
         // attached client's terminal and environment are valid.
         unsafe {
-            if c.is_null() || (*c).tty.term.is_none() || (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
+            if c.is_null() || !(*c).has_tty_term() || (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
                 return None;
             }
             let flag = |b: bool| if b { b"1".to_vec() } else { b"0".to_vec() };
             Some(match query {
-                ClientQuery::Capability => flag(tty_term_has_name((*c).tty.term(), name)),
+                ClientQuery::Capability => flag((*c).with_tty_term(|t| tty_term_has_name(t, name))),
                 ClientQuery::Feature => flag(tty_feature_present(c, name)),
                 ClientQuery::Environ => (*c).environ.value(name).map(<[u8]>::to_vec).unwrap_or_default(),
             })
@@ -757,9 +757,9 @@ impl FormatEnv for TreeEnv {
         // opened tty has a valid terminal.
         unsafe {
             if !c.is_null() {
-                theme = (*c).tty.theme_colours;
-                if (*c).tty.flags.intersects(tty_flags::TTY_OPENED) && (*c).tty.term.is_some() {
-                    flags = (*c).tty.term().flags;
+                theme = (*c).theme_colours();
+                if (*c).tty_flags().intersects(tty_flags::TTY_OPENED) && (*c).has_tty_term() {
+                    flags = (*c).with_tty_term(|t| t.flags);
                 }
             }
         }

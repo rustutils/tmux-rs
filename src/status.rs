@@ -354,9 +354,9 @@ pub unsafe fn status_message_set_(
         (*c).status.set_message(message, delay != 0, ignore_keys);
 
         if !no_freeze {
-            (*c).tty.flags |= tty_flags::TTY_FREEZE;
+            (*c).set_tty_flags(tty_flags::TTY_FREEZE);
         }
-        (*c).tty.flags |= tty_flags::TTY_NOCURSOR;
+        (*c).set_tty_flags(tty_flags::TTY_NOCURSOR);
         (*c).flags |= client_flag::REDRAWSTATUS;
     }
 }
@@ -370,7 +370,7 @@ pub unsafe fn status_message_clear(c: NonNull<client>) {
         }
 
         if (*c).prompt.is_none() {
-            (*c).tty.flags &= !(tty_flags::TTY_NOCURSOR | tty_flags::TTY_FREEZE);
+            (*c).clear_tty_flags(tty_flags::TTY_NOCURSOR | tty_flags::TTY_FREEZE);
         }
         (*c).flags |= CLIENT_ALLREDRAWFLAGS; /* was frozen and may have changed */
 
@@ -459,7 +459,7 @@ pub unsafe fn status_prompt_set(
         (*c).prompt_wait = Some(wait);
 
         if !flags.intersects(prompt_flags::PROMPT_INCREMENTAL | prompt_flags::PROMPT_NOFREEZE) {
-            (*c).tty.flags |= tty_flags::TTY_FREEZE;
+            (*c).set_tty_flags(tty_flags::TTY_FREEZE);
         }
         (*c).flags |= client_flag::REDRAWSTATUS;
 
@@ -479,7 +479,7 @@ pub unsafe fn status_prompt_clear(c: *mut client) {
         // During an answer the wait is with the caller, which drops it.
         (*c).prompt_wait = None;
 
-        (*c).tty.flags &= !(tty_flags::TTY_NOCURSOR | tty_flags::TTY_FREEZE);
+        (*c).clear_tty_flags(tty_flags::TTY_NOCURSOR | tty_flags::TTY_FREEZE);
         (*c).flags |= CLIENT_ALLREDRAWFLAGS; /* was frozen and may have changed */
 
         status_pop_screen(c);

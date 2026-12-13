@@ -13,7 +13,7 @@ fn of_client(v: &Vars<'_>, f: impl FnOnce(&client) -> VarValue) -> VarValue {
 /// A value of the lookup's client while its terminal is started.
 fn of_started(v: &Vars<'_>, f: impl FnOnce(&client) -> VarValue) -> VarValue {
     of_client(v, |c| {
-        if c.tty.flags.intersects(tty_flags::TTY_STARTED) {
+        if c.tty_flags().intersects(tty_flags::TTY_STARTED) {
             f(c)
         } else {
             VarValue::None
@@ -40,18 +40,19 @@ pub fn client_cell_width(v: &Vars<'_>) -> VarValue {
 /// RGB, 256, or 16, 8 or 2 from its colors capability.
 pub fn client_colours(v: &Vars<'_>) -> VarValue {
     of_started(v, |c| {
-        let term = c.tty.term();
-        let colours = if term.flags.intersects(term_flags::TERM_RGBCOLOURS) {
-            16_777_216
-        } else if term.flags.intersects(term_flags::TERM_256COLOURS) {
-            256
-        } else {
-            match tty_term_number(term, tty_code_code::TTYC_COLORS) {
-                ..8 => 2,
-                8..16 => 8,
-                _ => 16,
+        let colours = c.with_tty_term(|term| {
+            if term.flags.intersects(term_flags::TERM_RGBCOLOURS) {
+                16_777_216
+            } else if term.flags.intersects(term_flags::TERM_256COLOURS) {
+                256
+            } else {
+                match tty_term_number(term, tty_code_code::TTYC_COLORS) {
+                    ..8 => 2,
+                    8..16 => 8,
+                    _ => 16,
+                }
             }
-        };
+        });
         VarValue::number(colours)
     })
 }
@@ -69,7 +70,7 @@ pub fn client_created(v: &Vars<'_>) -> VarValue {
 /// `client_discarded`: bytes thrown away because the terminal was too
 /// slow.
 pub fn client_discarded(v: &Vars<'_>) -> VarValue {
-    of_client(v, |c| VarValue::number(c.tty.discarded_total))
+    of_client(v, |c| VarValue::number(c.tty_discarded()))
 }
 
 /// `client_flags`: the client's flags by name, as list-clients shows
@@ -167,5 +168,5 @@ pub fn client_user(v: &Vars<'_>) -> VarValue {
 
 /// `client_written`: bytes written to the terminal.
 pub fn client_written(v: &Vars<'_>) -> VarValue {
-    of_client(v, |c| VarValue::number(c.tty.written))
+    of_client(v, |c| VarValue::number(c.tty_written()))
 }
