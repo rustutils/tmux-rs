@@ -189,7 +189,7 @@ pub fn tty_set_size(tty: &mut tty, sx: u32, sy: u32, xpixel: u32, ypixel: u32) {
 unsafe fn tty_read_callback_fire(cid: ClientId) {
     unsafe {
         let Some(c) = client_from_id(cid) else { return };
-        let tty = &raw mut (*c).tty;
+        let tty = (*c).tty_ptr();
         let size = (*tty).in_.len();
 
         let nread = (*tty).in_.read_from_fd((*tty).fd, -1);
@@ -213,7 +213,7 @@ unsafe fn tty_read_callback_fire(cid: ClientId) {
 unsafe fn tty_timer_fire(cid: ClientId) {
     unsafe {
         let Some(c) = client_from_id(cid) else { return };
-        let tty = &raw mut (*c).tty;
+        let tty = (*c).tty_ptr();
 
         // log_debug("%s: %zu discarded", (*c).name, (*tty).discarded);
 
@@ -274,7 +274,7 @@ pub fn tty_block_maybe(tty: &mut tty) -> bool {
 unsafe fn tty_write_callback_fire(cid: ClientId) {
     unsafe {
         let Some(c) = client_from_id(cid) else { return };
-        let tty = &raw mut (*c).tty;
+        let tty = (*c).tty_ptr();
 
         // Drop the one-shot write handle so we stop getting write-ready events.
         (*tty).event_out = None;
@@ -357,8 +357,10 @@ fn tty_size_timer_fire(cid: ClientId) {
     // and only plain fields of its tty are written.
     unsafe {
         if let Some(c) = client_from_id(cid) {
-            (*c).tty.queries.window_size_given_up = true;
-            (*c).tty.size_timer = None;
+            (*c).with_tty(|tty| {
+                tty.queries.window_size_given_up = true;
+                tty.size_timer = None;
+            });
         }
     }
 }
@@ -367,7 +369,7 @@ fn tty_size_timer_fire(cid: ClientId) {
 unsafe fn tty_start_timer_fire(cid: ClientId) {
     unsafe {
         let Some(c) = client_from_id(cid) else { return };
-        let tty = &raw mut (*c).tty;
+        let tty = (*c).tty_ptr();
 
         log_debug!("{}: start timer fired", (*c).name);
         // Answers update the features when they arrive. Without any
@@ -656,7 +658,7 @@ pub fn tty_free(tty: &mut tty) {
 /// `c` must be a valid client with an open tty.
 pub unsafe fn tty_update_features(c: *mut client) {
     unsafe {
-        let tty = &raw mut (*c).tty;
+        let tty = (*c).tty_ptr();
 
         tty_term_apply_client_features(c);
 
@@ -1215,7 +1217,7 @@ pub(crate) unsafe fn tty_write_image(
 ) {
     unsafe {
         tty_each_shown(target, geo, pos, false, |c, ctx| {
-            tty_sixelimage(&raw mut (*c).tty, &ctx, im);
+            tty_sixelimage((*c).tty_ptr(), &ctx, im);
         });
     }
 }
@@ -1256,7 +1258,7 @@ pub unsafe fn tty_draw_images(c: *mut client, wp: *mut window_pane, s: *mut scre
             if status_at_line(c) == 0 {
                 ctx.yoff += status_line_size(c);
             }
-            tty_sixelimage(&raw mut (*c).tty, &ctx, im);
+            tty_sixelimage((*c).tty_ptr(), &ctx, im);
         }
     }
 }
@@ -1657,7 +1659,7 @@ unsafe fn tty_clipboard_query_fire(cid: ClientId) {
     unsafe {
         let Some(c) = client_from_id(cid) else { return };
 
-        (*c).tty.queries.clipboard = false;
+        (*c).with_tty(|tty| tty.queries.clipboard = false);
     }
 }
 

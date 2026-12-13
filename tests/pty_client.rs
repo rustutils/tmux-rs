@@ -141,3 +141,94 @@ fn pty_client_new_session_creates_and_attaches() {
     let count = clients.stdout_trimmed().lines().count();
     assert!(count >= 1, "should have at least 1 attached client");
 }
+
+/// Floods the first pane of `tmux`: many lines and then a marker,
+/// which the shell prints as `END-OF-2` (the command line itself shows
+/// the sum unworked).
+fn flood(tmux: &TmuxTestHarness) {
+    tmux.send_keys(&["yes | head -n 300000; echo END-OF-$((1+1))", "Enter"])
+        .assert_success();
+}
+
+/// Attaches a client to a new 80 by 24 session and floods its pane
+/// while nothing reads the client's terminal, until the pane's shell
+/// has printed the end marker.
+fn flood_unread() -> (TmuxTestHarness, PtyClient) {
+    let mut tmux = TmuxTestHarness::new();
+    tmux.new_session()
+        .args(["-x", "80", "-y", "24"])
+        .run()
+        .assert_success();
+    tmux.wait_ready(Duration::from_secs(5));
+    let mut client = PtyClient::attach(&tmux, 80, 24);
+    client.read_until_quiet(Duration::from_millis(300));
+
+    flood(&tmux);
+    let start = std::time::Instant::now();
+    while !tmux.capture_pane().contains("END-OF-2") {
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "the flood did not end"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    (tmux, client)
+}
+
+/// A client that does not read its terminal while a pane floods
+/// catches up once it reads again: the terminal ends up showing the
+/// end of the flood.
+#[test]
+fn an_unread_terminal_catches_up_with_the_pane() {
+    let (_tmux, mut client) = flood_unread();
+    let screen = client.wait_for_text("END-OF-2", Duration::from_secs(10));
+    assert!(
+        screen.contains("END-OF-2"),
+        "the terminal shows the end of the flood: {screen:?}"
+    );
+    assert!(client.is_alive());
+}
+
+/// The server throws away what a terminal that cannot keep up does not
+/// take (it blocks the terminal), and redraws it after.
+#[test]
+#[ignore = "ENG-552: this build never blocks a terminal that falls behind"]
+fn a_blocked_terminal_discards_what_it_cannot_write() {
+    let (tmux, mut client) = flood_unread();
+    client.wait_for_text("END-OF-2", Duration::from_secs(10));
+    let discarded: u64 = tmux.query("#{client_discarded}").trim().parse().unwrap();
+    assert!(discarded > 0, "the server threw output away while blocked");
+}
+
+/// A resize that arrives while a pane floods the terminal: the client
+/// ends up at the new size and drawn at it.
+#[test]
+fn a_resize_while_a_pane_floods_redraws_at_the_new_size() {
+    let mut tmux = TmuxTestHarness::new();
+    tmux.new_session()
+        .args(["-x", "80", "-y", "24"])
+        .run()
+        .assert_success();
+    tmux.wait_ready(Duration::from_secs(5));
+    let mut client = PtyClient::attach(&tmux, 80, 24);
+    client.read_until_quiet(Duration::from_millis(300));
+
+    flood(&tmux);
+    std::thread::sleep(Duration::from_millis(50));
+    client.read_raw();
+    client.resize(100, 30);
+    client.read_raw();
+    client.resize(60, 20);
+
+    let screen = client.wait_for_text("END-OF-2", Duration::from_secs(30));
+    assert!(
+        screen.contains("END-OF-2"),
+        "the flood ends on the screen: {screen:?}"
+    );
+    tmux.wait_for(
+        "#{client_width}x#{client_height} #{window_width}x#{window_height}",
+        |size| size == "60x20 60x19",
+        Duration::from_secs(5),
+    );
+    assert!(client.is_alive());
+}

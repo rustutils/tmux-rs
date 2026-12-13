@@ -58,7 +58,7 @@ pub fn tty_keys_free(tty: &mut tty) {
 /// and passing the key on.
 pub unsafe fn tty_keys_next(c: *mut client) -> i32 {
     unsafe {
-        let tty = &raw mut (*c).tty;
+        let tty = (*c).tty_ptr();
 
         // Get key buffer.
         if (*tty).in_.as_slice().is_empty() {
@@ -201,7 +201,7 @@ pub unsafe fn tty_keys_next(c: *mut client) -> i32 {
 unsafe fn tty_keys_timer_fire(cid: ClientId) {
     unsafe {
         let Some(c) = client_from_id(cid) else { return };
-        let tty = &raw mut (*c).tty;
+        let tty = (*c).tty_ptr();
         // Clear the handle so the "expired" check (`key_timer.is_none()`) works.
         (*tty).key_timer = None;
         if (*tty).flags.intersects(tty_flags::TTY_TIMER) {
@@ -232,7 +232,7 @@ pub fn tty_keys_colours(buf: &[u8]) -> Option<(bool, i32)> {
 /// Carries out what an answer of the terminal changes.
 unsafe fn tty_keys_answer(c: *mut client, answer: Answer) {
     unsafe {
-        let tty = &raw mut (*c).tty;
+        let tty = (*c).tty_ptr();
         match answer {
             Answer::Nothing => (),
             Answer::Clipboard { clip, base64 } => {

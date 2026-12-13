@@ -885,6 +885,28 @@ impl PtyClient {
         }
     }
 
+    /// Resize the terminal to `cols` by `rows` and tell the client, as
+    /// a terminal emulator whose window changes size does. The client
+    /// has no controlling terminal, so it gets its SIGWINCH from here.
+    pub fn resize(&mut self, cols: u16, rows: u16) {
+        let winsize = libc::winsize {
+            ws_row: rows,
+            ws_col: cols,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        // SAFETY: the master is an open terminal fd and `winsize` a valid
+        // struct. The child is ours and not yet waited for.
+        unsafe {
+            libc::ioctl(
+                self.master.as_raw_fd(),
+                libc::TIOCSWINSZ,
+                &raw const winsize,
+            );
+            libc::kill(self.child.id() as libc::pid_t, libc::SIGWINCH);
+        }
+    }
+
     /// Check if the child process is still running.
     pub fn is_alive(&mut self) -> bool {
         self.child

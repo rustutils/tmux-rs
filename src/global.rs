@@ -51,6 +51,7 @@ use crate::message_log::MessageLog;
 use crate::paste::PasteStore;
 use crate::prompt_history::PromptHistory;
 use crate::server_acl::ServerAcl;
+use crate::tty_store::TtyStore;
 use tmux_style::StyleLinks;
 
 thread_local! {
@@ -87,6 +88,16 @@ thread_local! {
     static STYLE_LINKS: RefCell<StyleLinks> = RefCell::new(StyleLinks::new());
     /// The hyperlinks of every screen (OSC 8), by set.
     static HYPERLINKS: RefCell<Hyperlinks> = RefCell::new(Hyperlinks::new());
+    /// The terminals of the clients.
+    static TTYS: RefCell<TtyStore> = RefCell::new(TtyStore::new());
+}
+
+/// Run `f` with the terminals of the clients.
+///
+/// # Panics
+/// If `f` reaches a terminal again (see the module rules).
+pub fn with_ttys<R>(f: impl FnOnce(&mut TtyStore) -> R) -> R {
+    TTYS.with_borrow_mut(f)
 }
 
 /// Run `f` with the hyperlinks of every screen.

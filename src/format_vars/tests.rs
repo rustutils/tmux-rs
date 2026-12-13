@@ -961,13 +961,15 @@ fn client_variables_of_an_attached_client() {
     c.term_name = Some("xterm-256color".to_string());
     c.pid = 4242;
     c.flags |= client_flag::ATTACHED | client_flag::READONLY | client_flag::UTF8;
-    c.tty.flags |= tty_flags::TTY_STARTED;
-    c.tty.state.sx = 120;
-    c.tty.state.sy = 40;
-    c.tty.xpixel = 9;
-    c.tty.ypixel = 18;
-    c.tty.written = 1234;
-    c.tty.discarded_total = 5;
+    c.with_tty(|tty| {
+        tty.flags |= tty_flags::TTY_STARTED;
+        tty.state.sx = 120;
+        tty.state.sy = 40;
+        tty.xpixel = 9;
+        tty.ypixel = 18;
+        tty.written = 1234;
+        tty.discarded_total = 5;
+    });
     let cases = [
         ("client_name", Some("/dev/pts/3")),
         ("client_tty", Some("/dev/pts/3")),

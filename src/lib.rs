@@ -138,6 +138,7 @@ cfg_pub_mods! {
     mod tty_cmd;
     mod tty_out;
     mod tty_shown;
+    mod tty_store;
     mod redraw_scene;
     mod tty_draw;
     mod window_border;
@@ -2179,7 +2180,6 @@ struct client {
     /// slow), for `#{client_user}`. A cell, so the format variable can
     /// fill it through a shared reference.
     user: std::cell::OnceCell<Vec<u8>>,
-    tty: tty,
     /// The part of the current window the client shows
     /// (`tty_update_client_offset`).
     view: ClientView,

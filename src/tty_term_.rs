@@ -158,14 +158,19 @@ pub unsafe fn tty_default_features(c: *mut client, name: &str, version: u32) {
 pub unsafe fn tty_term_apply_client_features(c: *mut client) {
     unsafe {
         let feat = (*c).term_features.without((*c).term_nofeatures);
-        if let Some(term) = (*c).tty.term.as_deref_mut() {
+        let utf8 = (*c).with_tty(|tty| {
+            let term = tty.term.as_deref_mut()?;
             if tty_features::apply(term, feat) {
                 tty_term_apply_overrides(term);
             }
-            if term.features().has_utf8() {
-                (*c).flags |= client_flag::UTF8;
-                (*c).tty.utf8 = true;
+            let utf8 = term.features().has_utf8();
+            if utf8 {
+                tty.utf8 = true;
             }
+            Some(utf8)
+        });
+        if utf8 == Some(true) {
+            (*c).flags |= client_flag::UTF8;
         }
     }
 }

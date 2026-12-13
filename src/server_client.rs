@@ -13,6 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::time::Duration;
 
+use crate::global::with_ttys;
 use crate::*;
 use crate::client_keys::{Bound, ClientKeys, KeyAction, KeyEnv, KeyOptions};
 use crate::key_bytes::KeyBytes;
@@ -205,68 +206,78 @@ pub unsafe fn server_client_is_default_key_table(c: *mut client, table: &KeyTabl
 }
 
 impl client {
+    /// `f` of the client's terminal, to read.
+    ///
+    /// # Panics
+    /// When `f` reaches a terminal again, or the client has no tty
+    /// (every client made with [`client::new`] has one until it is
+    /// freed).
+    fn read_tty<R>(&self, f: impl FnOnce(&tty) -> R) -> R {
+        with_ttys(|ttys| f(ttys.get(self.id).expect("a client has a tty until it is freed")))
+    }
+
     /// The size of the client's terminal.
     pub fn tty_size(&self) -> TtySize {
-        TtySize {
-            sx: self.tty.state.sx,
-            sy: self.tty.state.sy,
-            xpixel: self.tty.xpixel,
-            ypixel: self.tty.ypixel,
-        }
+        self.read_tty(|tty| TtySize {
+            sx: tty.state.sx,
+            sy: tty.state.sy,
+            xpixel: tty.xpixel,
+            ypixel: tty.ypixel,
+        })
     }
 
     /// The flags of the client's terminal.
     pub fn tty_flags(&self) -> tty_flags {
-        self.tty.flags
+        self.read_tty(|tty| tty.flags)
     }
 
     /// Turns `flags` of the client's terminal on.
-    pub fn set_tty_flags(&mut self, flags: tty_flags) {
-        self.tty.flags |= flags;
+    pub fn set_tty_flags(&self, flags: tty_flags) {
+        self.with_tty(|tty| tty.flags |= flags);
     }
 
     /// Turns `flags` of the client's terminal off.
-    pub fn clear_tty_flags(&mut self, flags: tty_flags) {
-        self.tty.flags &= !flags;
+    pub fn clear_tty_flags(&self, flags: tty_flags) {
+        self.with_tty(|tty| tty.flags &= !flags);
     }
 
     /// The terminal's foreground colour as it reported it, -1 when it
     /// has not.
     pub fn tty_fg(&self) -> i32 {
-        self.tty.state.fg
+        self.read_tty(|tty| tty.state.fg)
     }
 
     /// The terminal's background colour as it reported it, -1 when it
     /// has not.
     pub fn tty_bg(&self) -> i32 {
-        self.tty.state.bg
+        self.read_tty(|tty| tty.state.bg)
     }
 
     /// The colours theme colours are drawn in on the client's terminal.
     pub fn theme_colours(&self) -> ThemeColours {
-        self.tty.theme_colours
+        self.read_tty(|tty| tty.theme_colours)
     }
 
     /// Sets the colours theme colours are drawn in.
-    pub fn set_theme_colours(&mut self, colours: ThemeColours) {
-        self.tty.theme_colours = colours;
+    pub fn set_theme_colours(&self, colours: ThemeColours) {
+        self.with_tty(|tty| tty.theme_colours = colours);
     }
 
     /// How many bytes have been written to the client's terminal.
     pub fn tty_written(&self) -> usize {
-        self.tty.written
+        self.read_tty(|tty| tty.written)
     }
 
     /// How many bytes were thrown away because the terminal could not
     /// keep up.
     pub fn tty_discarded(&self) -> usize {
-        self.tty.discarded_total
+        self.read_tty(|tty| tty.discarded_total)
     }
 
     /// Whether the client's terminal has a description, that is, it is
     /// open.
     pub fn has_tty_term(&self) -> bool {
-        self.tty.term.is_some()
+        self.read_tty(|tty| tty.term.is_some())
     }
 
     /// `f` of the description of the client's terminal. Return owned
@@ -275,34 +286,46 @@ impl client {
     /// # Panics
     /// When the terminal is not open.
     pub fn with_tty_term<R>(&self, f: impl FnOnce(&tty_term_::Term) -> R) -> R {
-        f(self.tty.term())
+        self.read_tty(|tty| f(tty.term()))
     }
 
     /// `f` of the client's terminal. The closure works on the tty only:
     /// it calls functions that take `&mut tty` and never reaches the
     /// client or another tty.
-    pub fn with_tty<R>(&mut self, f: impl FnOnce(&mut tty) -> R) -> R {
-        f(&mut self.tty)
+    ///
+    /// # Panics
+    /// When `f` reaches a terminal again.
+    pub fn with_tty<R>(&self, f: impl FnOnce(&mut tty) -> R) -> R {
+        with_ttys(|ttys| f(ttys.get_mut(self.id).expect("a client has a tty until it is freed")))
     }
 
     /// `f` with a writer over the client's terminal, as `with_tty`.
     ///
     /// # Panics
-    /// When the terminal is not open.
+    /// When the terminal is not open, or `f` reaches a terminal again.
     pub(crate) fn with_tty_out<R>(
-        &mut self,
+        &self,
         f: impl FnOnce(&mut tty_out::TtyOut<'_, tty_::TtyBuffer<'_>>) -> R,
     ) -> R {
-        tty_::tty_out(&mut self.tty, f)
+        self.with_tty(|tty| tty_::tty_out(tty, f))
+    }
+
+    /// The client's tty, for the code that still holds it across calls
+    /// into the rest of the server (the callbacks and the key loop). It
+    /// stays valid until the client is freed: the store keeps it boxed.
+    pub(crate) fn tty_ptr(&self) -> *mut tty {
+        self.with_tty(|tty| tty as *mut tty)
     }
 
     /// A client with `id`, not connected to anything: no peer, no file
-    /// descriptors, an 80 by 24 terminal state that is not open, a one
+    /// descriptors, an 80 by 24 terminal state that is not open (kept
+    /// in the tty store, in place of any tty `id` had), a one
     /// row status line, the root key table, a new environment and its
     /// creation time now. [`server_client_create`] makes one for each
     /// connection; tests make them to ask about a client.
     pub fn new(id: ClientId) -> Self {
         let now = Timestamp::now();
+        with_ttys(|ttys| ttys.insert(tty::new(id)));
         client {
             id,
             input_requests: Vec::new(),
@@ -335,7 +358,6 @@ impl client {
             term_caps: Vec::new(),
             ttyname: None,
             user: std::cell::OnceCell::new(),
-            tty: tty::new(id),
             view: ClientView::default(),
             repeat_timer: None,
             click_timer: None,
@@ -714,7 +736,7 @@ pub unsafe fn server_client_lost(c: *mut client) {
         if (*c).fd != -1 {
             libc::close((*c).fd);
             (*c).fd = -1;
-            (*c).tty.fd = -1;
+            (*c).with_tty(|tty| tty.fd = -1);
         }
         server_client_free_when_done(c);
 
@@ -797,6 +819,9 @@ unsafe fn server_client_free_deferred(cid: ClientId) {
         // Remove from the registry. The Box drop deallocates the client.
         let removed = (*(&raw mut CLIENT_REGISTRY)).remove(&cid);
         debug_assert!(removed.is_some(), "client {cid:?} not found in registry");
+        // The tty goes after the client, dropped outside the store.
+        let tty = with_ttys(|ttys| ttys.remove(cid));
+        drop(tty);
     }
 }
 
@@ -2631,7 +2656,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut client, imsg: *mut imsg) -
             if (*c).with_tty(|tty| tty_init(tty, fd)).is_err() {
                 libc::close((*c).fd);
                 (*c).fd = -1;
-                (*c).tty.fd = -1;
+                (*c).with_tty(|tty| tty.fd = -1);
             } else {
                 (*c).with_tty(tty_resize);
                 (*c).flags |= client_flag::TERMINAL;
