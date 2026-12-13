@@ -47,16 +47,6 @@ use crate::{
     grid_cells_equal, mode_flag, screen, screen_selected, screen_selected_cell,
 };
 
-/// A cell with every field zero, as C's memset leaves one.
-const ZERO_CELL: GridCell = GridCell::new(
-    Utf8Data::new([], 0, 0, 0),
-    GridAttr::empty(),
-    GridFlag::empty(),
-    0,
-    0,
-    0,
-    0,
-);
 
 /// Whether a cell is one plain ASCII character
 /// (`screen_write_cell_is_single`).
@@ -106,7 +96,7 @@ impl Default for CItem {
             wrapped: false,
             kind: CItemKind::Text,
             bg: 0,
-            gc: ZERO_CELL,
+            gc: GridCell::ZERO,
         }
     }
 }
@@ -433,7 +423,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
             if !cell_is_single(&gc) {
                 self.write(&at, TtyCmd::RedrawLine { n: 1 });
             } else if gc.flags.intersects(GridFlag::SELECTED) {
-                let mut ngc = ZERO_CELL;
+                let mut ngc = GridCell::ZERO;
                 screen_selected_cell(self.s, &mut ngc, &gc);
                 self.write(
                     &at,
@@ -1375,7 +1365,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         let (mut bx, mut bnx) = (0, 0);
         if cx != 0 {
             let mut xx = cx;
-            let mut gc = ZERO_CELL;
+            let mut gc = GridCell::ZERO;
             while xx > 0 {
                 gc = self.s.grid.view_get_cell(xx, cy);
                 if !gc.flags.intersects(GridFlag::PADDING) {

@@ -1652,7 +1652,9 @@ struct tty {
     /// `#{client_discarded}`.
     discarded_total: usize,
 
-    tio: termios,
+    /// The terminal's modes as tmux found them, put back when it stops.
+    /// None until `tty_init` reads them.
+    tio: Option<termios>,
 
     flags: tty_flags,
 

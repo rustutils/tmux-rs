@@ -24,6 +24,17 @@ pub struct GridCell {
 }
 
 impl GridCell {
+    /// A cell with every field zero, as C's memset leaves one.
+    pub const ZERO: GridCell = GridCell::new(
+        Utf8Data::new([], 0, 0, 0),
+        GridAttr::empty(),
+        GridFlag::empty(),
+        0,
+        0,
+        0,
+        0,
+    );
+
     /// Const constructor used by the `GRID_DEFAULT_CELL`, `PADDING_CELL`
     /// and `CLEARED_CELL` statics. All fields are positional to mirror the
     /// original C struct literal form.

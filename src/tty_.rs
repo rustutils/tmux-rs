@@ -63,99 +63,118 @@ pub fn tty_create_log() {
     TTY_LOG.set(file);
 }
 
-/// Sets up the tty of client `c` over the client's terminal fd, which
-/// the tty keeps a copy of. Returns -1 when the fd is not a terminal or
-/// its modes cannot be read.
-///
-/// # Safety
-/// `tty` must be `c`'s tty and `c` a valid client with its fd received.
-pub unsafe fn tty_init(tty: *mut tty, c: *mut client) -> i32 {
-    unsafe {
-        if libc::isatty((*c).fd) == 0 {
-            return -1;
+impl tty {
+    /// The tty of client `id` before it has a terminal: no fd, an 80 by
+    /// 24 state that is otherwise zero, nothing to read or write.
+    pub fn new(id: ClientId) -> Self {
+        tty {
+            client: id,
+            fd: -1,
+            utf8: false,
+            written: 0,
+            start_timer: None,
+            size_timer: None,
+            clipboard_timer: None,
+            last_requests: 0,
+            state: tty_out::TtyState { sx: 80, sy: 24, ..Default::default() },
+            // The default colour, not black, until they are worked out.
+            theme_colours: ThemeColours::default(),
+            xpixel: 0,
+            ypixel: 0,
+            redraw: 0,
+            event_in: None,
+            in_: evbuffer::new(),
+            event_out: None,
+            out: evbuffer::new(),
+            timer: None,
+            discarded: 0,
+            discarded_total: 0,
+            tio: None,
+            flags: tty_flags::empty(),
+            term: None,
+            key_timer: None,
+            key_parser: tty_keys::parser::KeyParser::default(),
+            queries: tty_keys::parser::Queries::default(),
         }
-
-        memset0(tty);
-        (*tty).client = (*c).id;
-        (*tty).fd = (*c).fd;
-
-        std::ptr::write(&raw mut (*tty).event_in, None);
-        std::ptr::write(&raw mut (*tty).in_, evbuffer::new());
-        std::ptr::write(&raw mut (*tty).event_out, None);
-        std::ptr::write(&raw mut (*tty).out, evbuffer::new());
-        std::ptr::write(&raw mut (*tty).start_timer, None);
-        std::ptr::write(&raw mut (*tty).size_timer, None);
-        std::ptr::write(&raw mut (*tty).clipboard_timer, None);
-        std::ptr::write(&raw mut (*tty).timer, None);
-        std::ptr::write(&raw mut (*tty).key_timer, None);
-        std::ptr::write(&raw mut (*tty).key_parser, tty_keys::parser::KeyParser::new());
-
-        (*tty).state.cstyle = screen_cursor_style::SCREEN_CURSOR_DEFAULT;
-        (*tty).state.ccolour = -1;
-        (*tty).state.fg = -1;
-        (*tty).state.bg = -1;
-        (*tty).theme_colours = ThemeColours::default();
-
-        if libc::tcgetattr((*tty).fd, &raw mut (*tty).tio) != 0 {
-            return -1;
-        }
-
-        0
     }
 }
 
-pub unsafe fn tty_resize(tty: *mut tty) {
-    unsafe {
-        let mut ws: libc::winsize = zeroed();
-        let mut sx: u32;
-        let mut sy: u32;
-        let xpixel: u32;
-        let ypixel: u32;
-
-        if libc::ioctl((*tty).fd, libc::TIOCGWINSZ, &raw mut ws) != -1 {
-            // A zero size means the terminal did not report one. Use 80x24
-            // and no pixel size then.
-            sx = ws.ws_col as u32;
-            xpixel = (ws.ws_xpixel as u32).checked_div(sx).unwrap_or(0);
-            if sx == 0 {
-                sx = 80;
-            }
-            sy = ws.ws_row as u32;
-            ypixel = (ws.ws_ypixel as u32).checked_div(sy).unwrap_or(0);
-            if sy == 0 {
-                sy = 24;
-            }
-            // A terminal that gives no size in pixels (some on Windows)
-            // is asked for its size in cells and in pixels, once.
-            if (xpixel == 0 || ypixel == 0)
-                && (*tty).flags.intersects(tty_flags::TTY_OPENED)
-                && !(*tty).queries.window_size
-                && (*tty)
-                    .term
-                    .as_deref()
-                    .is_some_and(|term| term.flags.intersects(term_flags::TERM_VT100LIKE))
-            {
-                tty_puts(&mut *tty, b"\x1b[18t\x1b[14t");
-                (*tty).queries.window_size = true;
-                // 3.8 waits for this answer as long as the client
-                // lives, and waits 500 ms on every escape meanwhile.
-                // Here the question is given up like the others.
-                let cid = (*tty).client;
-                (*tty).size_timer = timer_add(
-                    Duration::from_secs(TTY_QUERY_TIMEOUT as u64),
-                    Box::new(move || tty_size_timer_fire(cid)),
-                );
-            }
-        } else {
-            sx = 80;
-            sy = 24;
-            xpixel = 0;
-            ypixel = 0;
-        }
-        // log_debug("%s: %s now %ux%u (%ux%u)", __func__, (*c).name, sx, sy, xpixel, ypixel);
-        tty_set_size(&mut *tty, sx, sy, xpixel, ypixel);
-        tty_invalidate(&mut *tty);
+/// Sets up `tty` over the terminal `fd`, a copy of its client's fd,
+/// and saves the terminal's modes to put back when it stops. Fails when
+/// the fd is not a terminal or its modes cannot be read.
+pub fn tty_init(tty: &mut tty, fd: c_int) -> std::io::Result<()> {
+    // SAFETY: isatty only looks at the fd; a bad one makes it fail.
+    if unsafe { libc::isatty(fd) } == 0 {
+        return Err(std::io::Error::last_os_error());
     }
+
+    // 3.8 starts from a zeroed tty, so the size is 0 by 0 until it is
+    // read.
+    *tty = tty {
+        fd,
+        state: tty_out::TtyState {
+            cstyle: screen_cursor_style::SCREEN_CURSOR_DEFAULT,
+            ccolour: -1,
+            fg: -1,
+            bg: -1,
+            ..Default::default()
+        },
+        ..tty::new(tty.client)
+    };
+
+    // SAFETY: the all-zero termios is a valid value, which tcgetattr
+    // overwrites.
+    let mut tio: libc::termios = unsafe { zeroed() };
+    // SAFETY: `tio` is a termios; a bad fd only makes the call fail.
+    if unsafe { libc::tcgetattr(fd, &raw mut tio) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    tty.tio = Some(tio);
+    Ok(())
+}
+
+/// Reads the terminal's size and sets it. A terminal that reports no
+/// pixel size is asked for it once.
+pub fn tty_resize(tty: &mut tty) {
+    let mut ws = libc::winsize { ws_row: 0, ws_col: 0, ws_xpixel: 0, ws_ypixel: 0 };
+    let (sx, sy, xpixel, ypixel);
+    // SAFETY: TIOCGWINSZ writes a winsize, which `ws` is; a bad fd only
+    // makes the call fail.
+    if unsafe { libc::ioctl(tty.fd, libc::TIOCGWINSZ, &raw mut ws) } != -1 {
+        // A zero size means the terminal did not report one. Use 80x24
+        // and no pixel size then.
+        let cols = u32::from(ws.ws_col);
+        xpixel = u32::from(ws.ws_xpixel).checked_div(cols).unwrap_or(0);
+        sx = if cols == 0 { 80 } else { cols };
+        let rows = u32::from(ws.ws_row);
+        ypixel = u32::from(ws.ws_ypixel).checked_div(rows).unwrap_or(0);
+        sy = if rows == 0 { 24 } else { rows };
+        // A terminal that gives no size in pixels (some on Windows)
+        // is asked for its size in cells and in pixels, once.
+        if (xpixel == 0 || ypixel == 0)
+            && tty.flags.intersects(tty_flags::TTY_OPENED)
+            && !tty.queries.window_size
+            && tty
+                .term
+                .as_deref()
+                .is_some_and(|term| term.flags.intersects(term_flags::TERM_VT100LIKE))
+        {
+            tty_puts(tty, b"\x1b[18t\x1b[14t");
+            tty.queries.window_size = true;
+            // 3.8 waits for this answer as long as the client
+            // lives, and waits 500 ms on every escape meanwhile.
+            // Here the question is given up like the others.
+            let cid = tty.client;
+            tty.size_timer = timer_add(
+                Duration::from_secs(TTY_QUERY_TIMEOUT as u64),
+                Box::new(move || tty_size_timer_fire(cid)),
+            );
+        }
+    } else {
+        (sx, sy, xpixel, ypixel) = (80, 24, 0, 0);
+    }
+    tty_set_size(tty, sx, sy, xpixel, ypixel);
+    tty_invalidate(tty);
 }
 
 /// Sets the terminal's size in cells and in pixels.
@@ -300,54 +319,35 @@ fn tty_arm_write(event_out: &mut Option<IoHandle>, fd: c_int, cid: ClientId) {
     }
 }
 
-/// Opens the terminal of client `c`: its description, input and output.
-///
-/// # Safety
-/// `c` must be a valid client whose tty was set up with `tty_init`.
-pub unsafe fn tty_open(c: *mut client) -> Result<(), String> {
-    unsafe {
-        let tty = &raw mut (*c).tty;
+/// Opens `tty` over its description `term`: registers its input,
+/// starts it and builds its key table. `utf8` is whether the client
+/// has UTF-8.
+pub fn tty_open(tty: &mut tty, term: Box<tty_term_::Term>, utf8: bool) {
+    tty.utf8 = utf8;
+    tty.term = Some(term);
+    tty.flags |= tty_flags::TTY_OPENED;
 
-        match tty_term_create(c) {
-            Ok(term) => {
-                // The utf8 feature makes the client one with UTF-8.
-                if term.features().has_utf8() {
-                    (*c).flags |= client_flag::UTF8;
-                }
-                (*tty).utf8 = (*c).flags.intersects(client_flag::UTF8);
-                (*tty).term = Some(term);
-            }
-            Err(cause) => {
-                (*tty).term = None;
-                tty_close(&mut *tty);
-                return Err(cause);
-            }
-        }
-        (*tty).flags |= tty_flags::TTY_OPENED;
+    tty.flags &= !(tty_flags::TTY_NOCURSOR
+        | tty_flags::TTY_FREEZE
+        | tty_flags::TTY_BLOCK
+        | tty_flags::TTY_TIMER);
 
-        (*tty).flags &= !(tty_flags::TTY_NOCURSOR
-            | tty_flags::TTY_FREEZE
-            | tty_flags::TTY_BLOCK
-            | tty_flags::TTY_TIMER);
+    let cid = tty.client;
+    tty.event_in = io_register(
+        tty.fd,
+        EV_READ,
+        // SAFETY: the callback runs from the event loop, outside any
+        // other use of the client, which it looks up by its ID.
+        Box::new(move |_fd, _events| unsafe { tty_read_callback_fire(cid) }),
+    );
+    // Reset the buffers in case the tty is opened after a close.
+    tty.in_ = evbuffer::new();
+    tty.out = evbuffer::new();
 
-        let cid = (*c).id;
-        (*tty).event_in = io_register(
-            (*tty).fd,
-            EV_READ,
-            Box::new(move |_fd, _events| tty_read_callback_fire(cid)),
-        );
-        // in_ and out are owned Evbuffer fields, initialized by struct default.
-        // Reset them in case tty_open is called after a previous close.
-        (*tty).in_ = evbuffer::new();
-        (*tty).out = evbuffer::new();
+    // Timer is armed on demand (tty_block_maybe), not at open time.
 
-        // Timer is armed on demand (tty_block_maybe), not at open time.
-
-        tty_start_tty(c);
-        tty_keys_build(tty);
-
-        Ok(())
-    }
+    tty_start_tty(tty);
+    tty_keys_build(tty);
 }
 
 /// The terminal did not say its size in time: an escape is no longer
@@ -393,20 +393,15 @@ fn tty_acs_needed(tty: &tty) -> bool {
         .is_some_and(|term| crate::tty_acs::acs_needed(term, tty.utf8))
 }
 
-/// Puts client `c`'s terminal into the mode tmux draws in, asks it its
-/// questions and ends a mouse drag that was in progress.
-///
-/// # Safety
-/// `c` must be a valid client with an open tty.
-pub unsafe fn tty_start_tty(c: *mut client) {
-    unsafe {
-        let tty = &raw mut (*c).tty;
-        let mut tio: libc::termios = zeroed();
+/// Puts `tty` into the mode tmux draws in and asks it its questions.
+/// Its client also ends a mouse drag that was in progress.
+pub fn tty_start_tty(tty: &mut tty) {
+    // SAFETY: setblocking only changes the fd's flags; a bad fd makes
+    // it fail.
+    unsafe { setblocking(tty.fd, 0) };
+    // event_in is already registered (io_register in tty_open).
 
-        setblocking((*tty).fd, 0);
-        // event_in is already registered (io_register in tty_open).
-
-        memcpy__(&raw mut tio, &raw const (*tty).tio);
+    if let Some(mut tio) = tty.tio {
         tio.c_iflag &= !(libc::IXON
             | libc::IXOFF
             | libc::ICRNL
@@ -427,60 +422,63 @@ pub unsafe fn tty_start_tty(c: *mut client) {
             | libc::ISIG);
         tio.c_cc[libc::VMIN] = 1;
         tio.c_cc[libc::VTIME] = 0;
-        if libc::tcsetattr((*tty).fd, libc::TCSANOW, &raw mut tio) == 0 {
-            libc::tcflush((*tty).fd, libc::TCOFLUSH);
+        // SAFETY: `tio` is a termios; a bad fd only makes the calls fail.
+        unsafe {
+            if libc::tcsetattr(tty.fd, libc::TCSANOW, &tio) == 0 {
+                libc::tcflush(tty.fd, libc::TCOFLUSH);
+            }
         }
+    }
 
-        if options_get_number_(GLOBAL_OPTIONS, "clear-on-attach") != 0 {
-            tty_putcode(&mut *tty, tty_code_code::TTYC_SMCUP);
-            tty_putcode(&mut *tty, tty_code_code::TTYC_CLEAR);
-        } else {
-            // Stay on the terminal's own screen and scroll what it shows
-            // away, so that it is kept in the terminal's scrollback.
-            let sy = (*tty).state.sy as i32;
-            tty_out(&mut *tty, |o| {
-                o.putcode_ii(tty_code_code::TTYC_CSR, 0, sy - 1);
-                o.putcode_ii(tty_code_code::TTYC_CUP, 0, sy - 1);
-                if o.term.has(tty_code_code::TTYC_INDN) {
-                    o.putcode_i(tty_code_code::TTYC_INDN, sy + 1);
-                } else if o.term.has(tty_code_code::TTYC_IND) {
-                    for _ in 0..sy + 1 {
-                        o.putcode(tty_code_code::TTYC_IND);
-                    }
-                } else {
-                    o.putcode(tty_code_code::TTYC_CLEAR);
+    if global_option_number("clear-on-attach") != 0 {
+        tty_putcode(tty, tty_code_code::TTYC_SMCUP);
+        tty_putcode(tty, tty_code_code::TTYC_CLEAR);
+    } else {
+        // Stay on the terminal's own screen and scroll what it shows
+        // away, so that it is kept in the terminal's scrollback.
+        let sy = tty.state.sy as i32;
+        tty_out(tty, |o| {
+            o.putcode_ii(tty_code_code::TTYC_CSR, 0, sy - 1);
+            o.putcode_ii(tty_code_code::TTYC_CUP, 0, sy - 1);
+            if o.term.has(tty_code_code::TTYC_INDN) {
+                o.putcode_i(tty_code_code::TTYC_INDN, sy + 1);
+            } else if o.term.has(tty_code_code::TTYC_IND) {
+                for _ in 0..sy + 1 {
+                    o.putcode(tty_code_code::TTYC_IND);
                 }
-            });
-        }
-        tty_putcode(&mut *tty, tty_code_code::TTYC_SMKX);
+            } else {
+                o.putcode(tty_code_code::TTYC_CLEAR);
+            }
+        });
+    }
+    tty_putcode(tty, tty_code_code::TTYC_SMKX);
 
-        if tty_acs_needed(&*tty) {
-            tty_putcode(&mut *tty, tty_code_code::TTYC_ENACS);
-        }
+    if tty_acs_needed(tty) {
+        tty_putcode(tty, tty_code_code::TTYC_ENACS);
+    }
 
-        tty_putcode(&mut *tty, tty_code_code::TTYC_CNORM);
-        if tty_term_has((*tty).term(), tty_code_code::TTYC_KMOUS) {
-            tty_puts(&mut *tty, b"\x1b[?1000l\x1b[?1002l\x1b[?1003l");
-            tty_puts(&mut *tty, b"\x1b[?1006l\x1b[?1005l");
-        }
-        if tty_term_has((*tty).term(), tty_code_code::TTYC_ENBP) {
-            tty_putcode(&mut *tty, tty_code_code::TTYC_ENBP);
-        }
+    tty_putcode(tty, tty_code_code::TTYC_CNORM);
+    if tty_term_has(tty.term(), tty_code_code::TTYC_KMOUS) {
+        tty_puts(tty, b"\x1b[?1000l\x1b[?1002l\x1b[?1003l");
+        tty_puts(tty, b"\x1b[?1006l\x1b[?1005l");
+    }
+    if tty_term_has(tty.term(), tty_code_code::TTYC_ENBP) {
+        tty_putcode(tty, tty_code_code::TTYC_ENBP);
+    }
 
-        let cid = (*tty).client;
-        (*tty).start_timer = timer_add(
-            Duration::from_secs(TTY_QUERY_TIMEOUT as u64),
-            Box::new(move || tty_start_timer_fire(cid)),
-        );
+    let cid = tty.client;
+    tty.start_timer = timer_add(
+        Duration::from_secs(TTY_QUERY_TIMEOUT as u64),
+        // SAFETY: the timer fires from the event loop, outside any
+        // other use of the client, which it looks up by its ID.
+        Box::new(move || unsafe { tty_start_timer_fire(cid) }),
+    );
 
-        (*tty).flags |= tty_flags::TTY_STARTED;
-        tty_invalidate(&mut *tty);
+    tty.flags |= tty_flags::TTY_STARTED;
+    tty_invalidate(tty);
 
-        if (*tty).state.ccolour != -1 {
-            tty_out(&mut *tty, |o| o.force_cursor_colour(-1));
-        }
-
-        (*c).mouse.reset_drag();
+    if tty.state.ccolour != -1 {
+        tty_out(tty, |o| o.force_cursor_colour(-1));
     }
 }
 
@@ -570,9 +568,11 @@ pub fn tty_stop_tty(tty: &mut tty) {
     if unsafe { libc::ioctl(tty.fd, libc::TIOCGWINSZ, &raw mut ws) } == -1 {
         return;
     }
-    // SAFETY: `tio` is a termios; a bad fd only makes the call fail.
-    if unsafe { libc::tcsetattr(tty.fd, libc::TCSANOW, &tty.tio) } == -1 {
-        return;
+    if let Some(tio) = &tty.tio {
+        // SAFETY: `tio` is a termios; a bad fd only makes the call fail.
+        if unsafe { libc::tcsetattr(tty.fd, libc::TCSANOW, tio) } == -1 {
+            return;
+        }
     }
 
     let term = tty.term();
@@ -583,8 +583,7 @@ pub fn tty_stop_tty(tty: &mut tty) {
     }
     raw(tty_code_code::TTYC_SGR0);
     raw(tty_code_code::TTYC_RMKX);
-    // SAFETY: the global options live as long as the server.
-    let clear_on_attach = unsafe { options_get_number_(GLOBAL_OPTIONS, "clear-on-attach") } != 0;
+    let clear_on_attach = global_option_number("clear-on-attach") != 0;
     if clear_on_attach {
         raw(tty_code_code::TTYC_CLEAR);
     }

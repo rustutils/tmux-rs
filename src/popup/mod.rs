@@ -529,7 +529,7 @@ pub unsafe fn popup_modify(
             }
             (*pd).border_lines = lines;
             (*pd).geo.border = lines != box_lines::BOX_LINES_NONE;
-            tty_resize(&raw mut (*c).tty);
+            (*c).with_tty(tty_resize);
         }
         if let Some(flags) = flags {
             (*pd).flags = flags;

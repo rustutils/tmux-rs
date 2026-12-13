@@ -282,11 +282,6 @@ pub fn colour_answer(buf: &[u8]) -> Option<(bool, Vec<u8>)> {
 }
 
 impl KeyParser {
-    /// A parser without keys.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// Replaces the terminal's keys.
     pub fn set_table(&mut self, table: KeyTable) {
         self.table = table;
@@ -1093,7 +1088,7 @@ mod tests {
             b"xterm",
             &[b"kcuu1=\x1bOA", b"kf1=\x1bOP", b"kdch1=\x1b[3~", b"kLFT5=\x1b[1;5D"],
         );
-        let mut parser = KeyParser::new();
+        let mut parser = KeyParser::default();
         parser.set_table(KeyTable::build(&term, &[(3, b"\x1b[1".to_vec())]));
         parser
     }

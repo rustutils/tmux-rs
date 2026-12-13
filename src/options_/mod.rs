@@ -404,20 +404,45 @@ pub unsafe fn options_get_string_(oo: *const options, name: &str) -> *const u8 {
     }
 }
 
+/// Runs `f` on the server's global options. None before they exist (a
+/// client, or a unit test without them).
+fn with_global_options<R>(f: impl FnOnce(&options) -> R) -> Option<R> {
+    // SAFETY: GLOBAL_OPTIONS is null until the options are created at
+    // startup and valid from then on, and only one thread uses it. `f`
+    // only reads them, and nothing changes them while it runs.
+    unsafe { GLOBAL_OPTIONS.as_ref() }.map(f)
+}
+
 /// A number option of the server's global options, for safe code that
 /// has no option tree at hand. 0 before the global options exist (a
-/// client, or a unit test without them).
+/// client, or a unit test without them). Panics if it is missing or not
+/// a number, as `options_get_number_`.
 pub fn global_option_number(name: &str) -> i64 {
-    // SAFETY: GLOBAL_OPTIONS is null until the options are created at
-    // startup and valid from then on, and only one thread uses it.
-    unsafe {
-        let oo = GLOBAL_OPTIONS;
-        if oo.is_null() {
-            0
-        } else {
-            options_get_number_(oo, name)
+    with_global_options(|oo| {
+        let Some(o) = oo.store.get(OPTION_TABLE.key(name)) else {
+            fatalx_!("missing option {name}");
+        };
+        match o.number() {
+            Some(n) if o.is_number() => n,
+            _ => fatalx_!("option {name} is not a number"),
         }
-    }
+    })
+    .unwrap_or(0)
+}
+
+/// Copies of the items of a string array option of the server's global
+/// options, in key order. Empty before the global options exist or
+/// when there is no such option.
+pub fn global_option_array_strings(name: &str) -> Vec<(ArrayKey, CString)> {
+    with_global_options(|oo| {
+        oo.store.get(OPTION_TABLE.key(name)).map(|o| {
+            o.array_items()
+                .filter_map(|(k, v)| Some((k.clone(), v.as_string()?.to_owned())))
+                .collect()
+        })
+    })
+    .flatten()
+    .unwrap_or_default()
 }
 
 /// A number option by ID, from the tree or the nearest parent. Panics

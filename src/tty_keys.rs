@@ -31,22 +31,16 @@ use table::KeyTable;
 
 /// Builds a terminal's key table (`tty_keys_build`). The tty must be
 /// open, because the table has the keys of its description.
-pub unsafe fn tty_keys_build(tty: *mut tty) {
-    unsafe {
-        // Only numeric keys map to user keys.
-        let mut user_keys = Vec::new();
-        let o = options_get(&mut *GLOBAL_OPTIONS, "user-keys");
-        if !o.is_null() {
-            for (key, value) in options_array_strings(o) {
-                if let ArrayKey::Number(i) = key {
-                    user_keys.push((i, value.as_bytes().to_vec()));
-                }
-            }
-        }
-        (*tty)
-            .key_parser
-            .set_table(KeyTable::build((*tty).term(), &user_keys));
-    }
+pub fn tty_keys_build(tty: &mut tty) {
+    // Only numeric keys map to user keys.
+    let user_keys: Vec<(u32, Vec<u8>)> = global_option_array_strings("user-keys")
+        .into_iter()
+        .filter_map(|(key, value)| match key {
+            ArrayKey::Number(i) => Some((i, value.as_bytes().to_vec())),
+            _ => None,
+        })
+        .collect();
+    tty.key_parser.set_table(KeyTable::build(tty.term(), &user_keys));
 }
 
 /// Drops a terminal's key table (`tty_keys_free`).
@@ -89,7 +83,7 @@ pub unsafe fn tty_keys_next(c: *mut client) -> i32 {
 
         // The backspace key comes from termios VERASE. The terminfo kbs
         // entry is extremely unreliable, so cannot be safely used.
-        let bspace: libc::cc_t = (*tty).tio.c_cc[libc::VERASE];
+        let bspace: libc::cc_t = (*tty).tio.map_or(0, |tio| tio.c_cc[libc::VERASE]);
         let cfg = KeyConfig {
             erase: (bspace != libc::_POSIX_VDISABLE).then_some(bspace),
         };

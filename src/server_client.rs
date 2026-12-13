@@ -303,15 +303,6 @@ impl client {
     /// connection; tests make them to ask about a client.
     pub fn new(id: ClientId) -> Self {
         let now = Timestamp::now();
-        // SAFETY: a TtyState, a termios and a grid cell are plain values
-        // valid when all their bytes are zero (C sets them up so).
-        let (state, tio, style) = unsafe {
-            (
-                zeroed::<tty_out::TtyState>(),
-                zeroed::<termios>(),
-                zeroed::<GridCell>(),
-            )
-        };
         client {
             id,
             input_requests: Vec::new(),
@@ -344,43 +335,14 @@ impl client {
             term_caps: Vec::new(),
             ttyname: None,
             user: std::cell::OnceCell::new(),
-            tty: tty {
-                client: id,
-                fd: -1,
-                utf8: false,
-                written: 0,
-                start_timer: None,
-                size_timer: None,
-                clipboard_timer: None,
-                last_requests: 0,
-                state: tty_out::TtyState { sx: 80, sy: 24, ..state },
-                // The default colour, not black, until they are worked
-                // out.
-                theme_colours: ThemeColours::default(),
-                xpixel: 0,
-                ypixel: 0,
-                redraw: 0,
-                event_in: None,
-                in_: evbuffer::new(),
-                event_out: None,
-                out: evbuffer::new(),
-                timer: None,
-                discarded: 0,
-                discarded_total: 0,
-                tio,
-                flags: tty_flags::empty(),
-                term: None,
-                key_timer: None,
-                key_parser: tty_keys::parser::KeyParser::default(),
-                queries: tty_keys::parser::Queries::default(),
-            },
+            tty: tty::new(id),
             view: ClientView::default(),
             repeat_timer: None,
             click_timer: None,
             mouse: ClientMouse::default(),
             exit_timer: None,
             // 3.8 starts with a zeroed style.
-            status: status_line::StatusLine::new(screen::new(80, 1, 0), style),
+            status: status_line::StatusLine::new(screen::new(80, 1, 0), GridCell::ZERO),
             status_timer: None,
             flags: client_flag::FOCUSED,
             exit_type: exit_type::CLIENT_EXIT_RETURN,
@@ -461,7 +423,24 @@ pub unsafe fn server_client_open(c: *mut client) -> Result<(), String> {
             return Err("not a terminal".to_string());
         }
 
-        tty_open(c)?;
+        match tty_term_create(c) {
+            Ok(term) => {
+                // The utf8 feature makes the client one with UTF-8.
+                if term.features().has_utf8() {
+                    (*c).flags |= client_flag::UTF8;
+                }
+                let utf8 = (*c).flags.intersects(client_flag::UTF8);
+                (*c).with_tty(|tty| tty_open(tty, term, utf8));
+                (*c).mouse.reset_drag();
+            }
+            Err(cause) => {
+                (*c).with_tty(|tty| {
+                    tty.term = None;
+                    tty_close(tty);
+                });
+                return Err(cause);
+            }
+        }
         server_client_update_theme_colours(c);
         Ok(())
     }
@@ -2304,7 +2283,7 @@ unsafe fn server_client_dispatch_message(c: *mut client, imsg: *mut imsg) -> i32
                 if !(*c).flags.intersects(client_flag::CONTROL) {
                     let (old_sx, old_sy) = ((*c).tty_size().sx, (*c).tty_size().sy);
                     server_client_update_latest(c);
-                    tty_resize(&raw mut (*c).tty);
+                    (*c).with_tty(tty_resize);
                     (*c).with_tty(tty_repeat_requests);
                     recalculate_sizes();
                     if !crate::overlay::overlay_resize(c) {
@@ -2342,7 +2321,8 @@ unsafe fn server_client_dispatch_message(c: *mut client, imsg: *mut imsg) -> i32
 
                 (*c).activity_time = Timestamp::now();
 
-                tty_start_tty(c);
+                (*c).with_tty(tty_start_tty);
+                (*c).mouse.reset_drag();
                 server_redraw_client(c);
                 recalculate_sizes();
 
@@ -2647,12 +2627,13 @@ pub unsafe fn server_client_dispatch_identify(c: *mut client, imsg: *mut imsg) -
         if (*c).flags.intersects(client_flag::CONTROL) {
             control_start(c);
         } else if (*c).fd != -1 {
-            if tty_init(&raw mut (*c).tty, c) != 0 {
+            let fd = (*c).fd;
+            if (*c).with_tty(|tty| tty_init(tty, fd)).is_err() {
                 libc::close((*c).fd);
                 (*c).fd = -1;
                 (*c).tty.fd = -1;
             } else {
-                tty_resize(&raw mut (*c).tty);
+                (*c).with_tty(tty_resize);
                 (*c).flags |= client_flag::TERMINAL;
             }
             libc::close((*c).out_fd);

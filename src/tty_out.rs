@@ -29,8 +29,7 @@ use crate::{
 /// What tmux believes about a terminal. A value of `u32::MAX` for a
 /// position means that tmux does not know it and will set it outright.
 ///
-/// A tty is set up from zeroed memory, so every field must be valid
-/// when all its bytes are zero.
+/// The default has every field zero, as C's memset leaves a tty.
 #[derive(Clone, Copy)]
 pub struct TtyState {
     /// The width in columns.
@@ -72,6 +71,28 @@ pub struct TtyState {
     /// the palette changed its colours. Setting the same again is
     /// skipped.
     pub last_cell: GridCell,
+}
+
+impl Default for TtyState {
+    fn default() -> Self {
+        TtyState {
+            sx: 0,
+            sy: 0,
+            cx: 0,
+            cy: 0,
+            cstyle: screen_cursor_style::SCREEN_CURSOR_DEFAULT,
+            ccolour: 0,
+            mode: mode_flag::empty(),
+            fg: 0,
+            bg: 0,
+            rlower: 0,
+            rupper: 0,
+            rleft: 0,
+            rright: 0,
+            cell: GridCell::ZERO,
+            last_cell: GridCell::ZERO,
+        }
+    }
 }
 
 /// Where a writer's bytes go, and the one thing it asks that is no

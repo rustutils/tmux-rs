@@ -73,7 +73,7 @@ pub unsafe fn options_push_changes(name: &str) {
         if name == "user-keys" {
             for loop_ in clients_iter() {
                 if (*loop_).tty_flags().intersects(tty_flags::TTY_OPENED) {
-                    (*loop_).with_tty(|tty| tty_keys_build(tty));
+                    (*loop_).with_tty(tty_keys_build);
                 }
             }
         }
