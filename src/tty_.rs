@@ -1665,3 +1665,53 @@ pub fn tty_clipboard_query(tty: &mut tty) {
         Box::new(move || tty_clipboard_query_fire(cid)),
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A tty of 80 by 24 with `n` bytes waiting for the terminal.
+    fn behind_by(n: usize) -> tty {
+        let mut tty = tty::new(ClientId(1));
+        tty.out.add(&vec![b'x'; n]);
+        tty
+    }
+
+    #[test]
+    fn a_terminal_that_falls_behind_is_blocked_and_its_output_thrown_away() {
+        let start = tty_block_start(&behind_by(0));
+        let mut tty = behind_by(start);
+        assert!(tty_block_maybe(&mut tty));
+        assert!(tty.flags.intersects(tty_flags::TTY_BLOCK));
+        assert!(tty.out.is_empty());
+        assert_eq!(tty.discarded_total, start);
+
+        // While it is blocked, what is written is only counted.
+        tty_buffer!(tty).add(b"more");
+        assert!(tty.out.is_empty());
+        assert_eq!(tty.discarded, 4);
+        // Nothing waits, so there is nothing to block; the terminal stays
+        // blocked until the block timer finds it caught up.
+        assert!(!tty_block_maybe(&mut tty));
+        assert!(tty.flags.intersects(tty_flags::TTY_BLOCK));
+    }
+
+    #[test]
+    fn a_terminal_a_little_behind_is_not_blocked() {
+        let start = tty_block_start(&behind_by(0));
+        let mut tty = behind_by(start - 1);
+        assert!(!tty_block_maybe(&mut tty));
+        assert!(!tty.flags.intersects(tty_flags::TTY_BLOCK));
+        assert_eq!(tty.out.len(), start - 1);
+        assert_eq!(tty.discarded_total, 0);
+    }
+
+    #[test]
+    fn output_that_must_arrive_is_never_blocked() {
+        let start = tty_block_start(&behind_by(0));
+        let mut tty = behind_by(start);
+        tty.flags |= tty_flags::TTY_NOBLOCK;
+        assert!(!tty_block_maybe(&mut tty));
+        assert_eq!(tty.out.len(), start);
+    }
+}

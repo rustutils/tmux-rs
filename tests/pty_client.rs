@@ -189,17 +189,6 @@ fn an_unread_terminal_catches_up_with_the_pane() {
     assert!(client.is_alive());
 }
 
-/// The server throws away what a terminal that cannot keep up does not
-/// take (it blocks the terminal), and redraws it after.
-#[test]
-#[ignore = "ENG-552: this build never blocks a terminal that falls behind"]
-fn a_blocked_terminal_discards_what_it_cannot_write() {
-    let (tmux, mut client) = flood_unread();
-    client.wait_for_text("END-OF-2", Duration::from_secs(10));
-    let discarded: u64 = tmux.query("#{client_discarded}").trim().parse().unwrap();
-    assert!(discarded > 0, "the server threw output away while blocked");
-}
-
 /// A resize that arrives while a pane floods the terminal: the client
 /// ends up at the new size and drawn at it.
 #[test]
