@@ -827,19 +827,16 @@ pub unsafe fn cmd_mouse_at(
             y -= m.statuslines;
         }
 
-        if x < (*wp).xoff || x >= (*wp).xoff + (*wp).sx {
-            return -1;
-        }
-
-        if y < (*wp).yoff || y >= (*wp).yoff + (*wp).sy {
+        use crate::format_vars::mouse::inside;
+        if !inside(x, (*wp).xoff, (*wp).sx) || !inside(y, (*wp).yoff, (*wp).sy) {
             return -1;
         }
 
         if !xp.is_null() {
-            *xp = x - (*wp).xoff;
+            *xp = x.wrapping_sub((*wp).xoff as u32);
         }
         if !yp.is_null() {
-            *yp = y - (*wp).yoff;
+            *yp = y.wrapping_sub((*wp).yoff as u32);
         }
         0
     }

@@ -545,8 +545,8 @@ unsafe fn redraw_pane_status_line(scene: &Scene, wp: *mut window_pane, status: p
     unsafe {
         let wy = match status {
             pane_status::PANE_STATUS_OFF => return None,
-            pane_status::PANE_STATUS_TOP => (*wp).yoff as i32 - 1,
-            pane_status::PANE_STATUS_BOTTOM => ((*wp).yoff + (*wp).sy) as i32,
+            pane_status::PANE_STATUS_TOP => (*wp).yoff - 1,
+            pane_status::PANE_STATUS_BOTTOM => (*wp).yoff + (*wp).sy as i32,
         };
         if wy < 0 {
             return None;

@@ -42,7 +42,7 @@ pub struct PlaceView {
     /// The target window's size.
     pub window: (u32, u32),
     /// The target pane: offset and size in the window.
-    pub pane: (u32, u32, u32, u32),
+    pub pane: (i32, i32, u32, u32),
     /// The mouse event the command runs for, if there is one.
     pub mouse: Option<MousePlace>,
     /// Where the window's menu was last (`menu_last_px` and `_py`).
@@ -180,11 +180,11 @@ pub fn popup_values(v: &PlaceView, w: u32, h: u32) -> Option<Vec<Value>> {
     );
     // C adds and subtracts as int.
     let bottom = top
-        .wrapping_add(yoff as i32)
+        .wrapping_add(yoff)
         .wrapping_add(psy as i32)
         .wrapping_sub(oy as i32);
     add("popup_pane_bottom", bottom.to_string());
-    add("popup_pane_left", xoff.wrapping_sub(ox).to_string());
+    add("popup_pane_left", (xoff as u32).wrapping_sub(ox).to_string());
     let n = i64::from(xoff) + i64::from(psx) - i64::from(ox) - i64::from(w);
     add("popup_pane_right", n.max(0).to_string());
     Some(out)

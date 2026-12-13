@@ -102,8 +102,9 @@ fn map_cell(layout: &Layout, lc: LayoutCellId) -> MapCell {
     };
     MapCell {
         kind,
-        xoff: cell.xoff,
-        yoff: cell.yoff,
+        // Tiled cells are inside the window.
+        xoff: cell.xoff as u32,
+        yoff: cell.yoff as u32,
         sx: cell.sx,
         sy: cell.sy,
     }
@@ -123,7 +124,7 @@ unsafe fn map_panes(w: *mut window, root: LayoutCellId, status: pane_status) -> 
                     id: PaneId((*wp).id),
                     index: (window_pane_index(wp, &raw mut index) == 0).then_some(index),
                     visible: saved.is_some() || window_pane_visible(wp),
-                    cell: lc.and_then(|lc| layout.cell(lc)).map(|c| (c.xoff, c.yoff, c.sx, c.sy)),
+                    cell: lc.and_then(|lc| layout.cell(lc)).map(|c| (c.xoff as u32, c.yoff as u32, c.sx, c.sy)),
                     status_border: lc.is_some_and(|lc| layout.add_horizontal_border(root, lc, status)),
                 }
             })

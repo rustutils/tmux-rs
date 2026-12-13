@@ -34,8 +34,8 @@ pub enum Direction {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PaneSpot {
     pub id: PaneId,
-    pub xoff: u32,
-    pub yoff: u32,
+    pub xoff: i32,
+    pub yoff: i32,
     pub sx: u32,
     pub sy: u32,
     /// When the pane was last made active, larger is later.
@@ -643,8 +643,8 @@ mod tests {
             .enumerate()
             .map(|(i, &(xoff, yoff, sx, sy, active_point))| PaneSpot {
                 id: PaneId(i as u32),
-                xoff,
-                yoff,
+                xoff: xoff as i32,
+                yoff: yoff as i32,
                 sx,
                 sy,
                 active_point,

@@ -843,7 +843,7 @@ pub unsafe fn window_apply(w: *mut window, events: Vec<WindowEvent>) {
                 }
                 WindowEvent::PanesMoved(pairs) => {
                     // Every place as it was before any pane moved.
-                    let places: Vec<(u32, u32, u32, u32)> = pairs
+                    let places: Vec<(i32, i32, u32, u32)> = pairs
                         .iter()
                         .map(|&(_, from)| {
                             let from = window_pane_ptr(Some(from));
@@ -924,10 +924,12 @@ pub unsafe fn window_get_active_at(w: &window, x: u32, y: u32) -> *mut window_pa
             if !window_pane_visible(wp) {
                 continue;
             }
-            if x < (*wp).xoff || x > (*wp).xoff + (*wp).sx {
+            // As C: a signed test of the start, an unsigned one of the end.
+            let (xoff, yoff) = ((*wp).xoff, (*wp).yoff);
+            if (x as i32) < xoff || x > (xoff as u32).wrapping_add((*wp).sx) {
                 continue;
             }
-            if y < (*wp).yoff || y > (*wp).yoff + (*wp).sy {
+            if (y as i32) < yoff || y > (yoff as u32).wrapping_add((*wp).sy) {
                 continue;
             }
             return wp;

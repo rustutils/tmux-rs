@@ -56,8 +56,10 @@ pub struct Cell {
     pub parent: Option<LayoutCellId>,
     pub sx: u32,
     pub sy: u32,
-    pub xoff: u32,
-    pub yoff: u32,
+    /// The offsets, which a floating pane's may be left of or above the
+    /// window (`int` in 3.8).
+    pub xoff: i32,
+    pub yoff: i32,
     /// The pane of a leaf. A new leaf has none until a pane is assigned.
     pub pane: Option<PaneId>,
     /// A node's children in order (left to right or top to bottom).
@@ -165,8 +167,8 @@ impl Layout {
                 parent,
                 sx: u32::MAX,
                 sy: u32::MAX,
-                xoff: u32::MAX,
-                yoff: u32::MAX,
+                xoff: i32::MAX,
+                yoff: i32::MAX,
                 pane: None,
                 cells: Vec::new(),
             },
@@ -252,12 +254,13 @@ impl Layout {
     /// (`layout_search_by_border`).
     pub fn search_by_border(&self, id: LayoutCellId, x: u32, y: u32) -> Option<LayoutCellId> {
         let lc = self.c(id);
+        let (x, y) = (x as i32, y as i32);
         let mut last: Option<LayoutCellId> = None;
         for &child in &lc.cells {
             let c = self.c(child);
-            if x >= c.xoff && x < c.xoff + c.sx && y >= c.yoff && y < c.yoff + c.sy {
+            if x >= c.xoff && x < c.xoff + c.sx as i32 && y >= c.yoff && y < c.yoff + c.sy as i32 {
                 // Inside the cell: look in it.
-                return self.search_by_border(child, x, y);
+                return self.search_by_border(child, x as u32, y as u32);
             }
             let Some(l) = last else {
                 last = Some(child);
@@ -266,12 +269,12 @@ impl Layout {
             let l_cell = self.c(l);
             match lc.type_ {
                 layout_type::LAYOUT_LEFTRIGHT => {
-                    if x < c.xoff && x >= l_cell.xoff + l_cell.sx {
+                    if x < c.xoff && x >= l_cell.xoff + l_cell.sx as i32 {
                         return Some(l);
                     }
                 }
                 layout_type::LAYOUT_TOPBOTTOM => {
-                    if y < c.yoff && y >= l_cell.yoff + l_cell.sy {
+                    if y < c.yoff && y >= l_cell.yoff + l_cell.sy as i32 {
                         return Some(l);
                     }
                 }
@@ -283,7 +286,7 @@ impl Layout {
     }
 
     /// Sets a cell's size and offset (`layout_set_size`).
-    pub fn set_size(&mut self, id: LayoutCellId, sx: u32, sy: u32, xoff: u32, yoff: u32) {
+    pub fn set_size(&mut self, id: LayoutCellId, sx: u32, sy: u32, xoff: i32, yoff: i32) {
         let lc = self.cm(id);
         lc.sx = sx;
         lc.sy = sy;
@@ -349,7 +352,7 @@ impl Layout {
                 let c = self.cm(child);
                 c.xoff = x;
                 c.yoff = yoff;
-                x += c.sx + 1;
+                x += c.sx as i32 + 1;
                 if c.type_ != layout_type::LAYOUT_WINDOWPANE {
                     self.fix_offsets1(child);
                 }
@@ -360,7 +363,7 @@ impl Layout {
                 let c = self.cm(child);
                 c.xoff = xoff;
                 c.yoff = y;
-                y += c.sy + 1;
+                y += c.sy as i32 + 1;
                 if c.type_ != layout_type::LAYOUT_WINDOWPANE {
                     self.fix_offsets1(child);
                 }
@@ -428,7 +431,7 @@ impl Layout {
     /// pane status line the pane has (`window_pane_get_pane_status)`: the
     /// part of `layout_fix_panes` for one pane. `None` for a pane without
     /// a cell.
-    pub fn pane_place(&self, pane: PaneId, status: pane_status) -> Option<(u32, u32, u32, u32)> {
+    pub fn pane_place(&self, pane: PaneId, status: pane_status) -> Option<(i32, i32, u32, u32)> {
         let id = self.pane_cell(pane)?;
         let lc = self.c(id);
         let root = self.root.expect("a layout with a root");
@@ -1149,11 +1152,11 @@ impl Layout {
         // Set the new cell sizes.
         if !resize_first && type_ == layout_type::LAYOUT_LEFTRIGHT {
             self.set_size(lc1, size1, sy, xoff, yoff);
-            let x = xoff + self.c(lc1).sx + 1;
+            let x = xoff + self.c(lc1).sx as i32 + 1;
             self.set_size(lc2, size2, sy, x, yoff);
         } else if !resize_first && type_ == layout_type::LAYOUT_TOPBOTTOM {
             self.set_size(lc1, sx, size1, xoff, yoff);
-            let y = yoff + self.c(lc1).sy + 1;
+            let y = yoff + self.c(lc1).sy as i32 + 1;
             self.set_size(lc2, sx, size2, xoff, y);
         }
 

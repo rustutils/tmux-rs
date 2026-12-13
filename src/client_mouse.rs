@@ -158,8 +158,10 @@ pub struct PaneBox {
     pub id: i32,
     /// The pane's window.
     pub window: i32,
-    pub xoff: u32,
-    pub yoff: u32,
+    /// The offsets, which a floating pane's may be left of or above
+    /// the window.
+    pub xoff: i32,
+    pub yoff: i32,
     pub sx: u32,
     pub sy: u32,
     /// Not hidden by another pane's zoom.
@@ -229,7 +231,7 @@ impl MouseView {
     /// over the bottom border of the pane above.
     fn pane_at(&self, x: u32, y: u32) -> Option<&PaneBox> {
         let (x, y) = (i64::from(x), i64::from(y));
-        let left_right = |p: &PaneBox| x >= i64::from(p.xoff) && x <= i64::from(p.xoff + p.sx);
+        let left_right = |p: &PaneBox| x >= i64::from(p.xoff) && x <= i64::from(p.xoff) + i64::from(p.sx);
         let top = self.pane_status == pane_status::PANE_STATUS_TOP;
         if top
             && let Some(p) =
@@ -239,7 +241,7 @@ impl MouseView {
         }
         self.panes.iter().find(|p| {
             let first = if top { i64::from(p.yoff) - 1 } else { i64::from(p.yoff) };
-            p.visible && left_right(p) && y >= first && y <= i64::from(p.yoff + p.sy)
+            p.visible && left_right(p) && y >= first && y <= i64::from(p.yoff) + i64::from(p.sy)
         })
     }
 
@@ -280,13 +282,13 @@ impl MouseView {
         let line = match self.pane_status {
             pane_status::PANE_STATUS_OFF => return None,
             pane_status::PANE_STATUS_TOP => i64::from(wp.yoff) - 1,
-            pane_status::PANE_STATUS_BOTTOM => i64::from(wp.yoff + wp.sy),
+            pane_status::PANE_STATUS_BOTTOM => i64::from(wp.yoff) + i64::from(wp.sy),
         };
         if line != i64::from(py) {
             return None;
         }
         // The format starts two cells in, which the ranges leave out.
-        let x = px.checked_sub(wp.xoff)?.checked_sub(2)?;
+        let x = u32::try_from(i64::from(px) - i64::from(wp.xoff) - 2).ok()?;
         wp.ranges.iter().find(|r| x >= r.start && x < r.end).copied()
     }
 }

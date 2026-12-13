@@ -1054,8 +1054,9 @@ pub unsafe fn mode_tree_display_menu<D: 'static, I: Clone + 'static>(
             menu_flags::empty(),
             0,
             null_mut(),
-            x + xoff,
-            y + yoff,
+            // Unsigned as in C.
+            x.wrapping_add_signed(xoff),
+            y.wrapping_add_signed(yoff),
             c,
             box_lines::BOX_LINES_DEFAULT,
             null_mut(),

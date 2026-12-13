@@ -303,19 +303,22 @@ pub unsafe fn redraw_draw_pane_prompt(c: *mut client, view: &screen_redraw::Redr
         if (*wp).sx == 0 || (*wp).sy == 0 {
             return;
         }
-        let (ox, oy, sx, sy) = (view.ox, view.oy, view.sx, view.sy);
+        // Signed as in C: a floating pane may start outside the window.
+        let (ox, oy, sx, sy) = (view.ox as i32, view.oy as i32, view.sx as i32, view.sy as i32);
+        let (xoff, psx) = ((*wp).xoff, (*wp).sx as i32);
 
-        let wy = (*wp).yoff + window_pane_prompt_line(wp, c);
+        let wy = (*wp).yoff + window_pane_prompt_line(wp, c) as i32;
         if wy < oy || wy >= oy + sy {
             return;
         }
-        let line = wy - oy;
+        let line = (wy - oy) as u32;
         let cy = if view.status_top { view.status_lines + line } else { line };
-        if (*wp).xoff + (*wp).sx <= ox || (*wp).xoff >= ox + sx {
+        if xoff + psx <= ox || xoff >= ox + sx {
             return;
         }
-        let (offset, px) = if (*wp).xoff < ox { (ox - (*wp).xoff, 0) } else { (0, (*wp).xoff - ox) };
-        let width = ((*wp).sx - offset).min(sx - px);
+        let (offset, px) = if xoff < ox { (ox - xoff, 0) } else { (0, xoff - ox) };
+        let width = (psx - offset).min(sx - px);
+        let (offset, px, width) = (offset as u32, px as u32, width as u32);
 
         let mut screen = screen::new((*wp).sx, 1, 0);
         let mut sctx = screen_write_ctx::new();
@@ -350,15 +353,16 @@ pub unsafe fn server_client_prompt_cursor(c: *mut client, wp: *mut window_pane) 
             return None;
         }
         let ClientView { ox, oy, sx, sy, .. } = (*c).view;
-        let py = (*wp).yoff + window_pane_prompt_line(wp, c);
-        let px = (*wp).xoff + (*wp).prompt_cx;
-        if px < ox || px > ox + sx || py < oy || py > oy + sy {
+        // Signed as in C, the ends of the view as unsigned sums.
+        let py = (*wp).yoff + window_pane_prompt_line(wp, c) as i32;
+        let px = (*wp).xoff + (*wp).prompt_cx as i32;
+        if px < ox as i32 || px > ox.wrapping_add(sx) as i32 || py < oy as i32 || py > oy.wrapping_add(sy) as i32 {
             return Some((0, 0, false));
         }
-        let mut cy = py - oy;
+        let mut cy = (py as u32).wrapping_sub(oy);
         if status_at_line(c) == 0 {
             cy += status_line_size(c);
         }
-        Some((px - ox, cy, true))
+        Some(((px as u32).wrapping_sub(ox), cy, true))
     }
 }

@@ -101,12 +101,12 @@ pub fn top(v: &Vars<'_>) -> VarValue {
 
 /// `pane_right`: the pane's last column.
 pub fn right(v: &Vars<'_>) -> VarValue {
-    of_pane(v, |wp| VarValue::number((wp.xoff + wp.sx).wrapping_sub(1)))
+    of_pane(v, |wp| VarValue::number(wp.xoff.wrapping_add(wp.sx as i32).wrapping_sub(1)))
 }
 
 /// `pane_bottom`: the pane's last line.
 pub fn bottom(v: &Vars<'_>) -> VarValue {
-    of_pane(v, |wp| VarValue::number((wp.yoff + wp.sy).wrapping_sub(1)))
+    of_pane(v, |wp| VarValue::number(wp.yoff.wrapping_add(wp.sy as i32).wrapping_sub(1)))
 }
 
 /// `pane_at_left`.
@@ -116,14 +116,14 @@ pub fn at_left(v: &Vars<'_>) -> VarValue {
 
 /// `pane_at_right`.
 pub fn at_right(v: &Vars<'_>) -> VarValue {
-    of_pane_window(v, |wp, w| VarValue::flag(wp.xoff + wp.sx == w.state.sx))
+    of_pane_window(v, |wp, w| VarValue::flag(wp.xoff.wrapping_add(wp.sx as i32) == w.state.sx as i32))
 }
 
 /// `pane_at_top`: under a pane status line at the top, the first line
 /// is the status line's.
 pub fn at_top(v: &Vars<'_>) -> VarValue {
     of_pane_window(v, |wp, w| {
-        let top = u32::from(pane_status_of(v, wp, w) == pane_status::PANE_STATUS_TOP);
+        let top = i32::from(pane_status_of(v, wp, w) == pane_status::PANE_STATUS_TOP);
         VarValue::flag(wp.yoff == top)
     })
 }
@@ -132,12 +132,10 @@ pub fn at_top(v: &Vars<'_>) -> VarValue {
 /// line is the status line's.
 pub fn at_bottom(v: &Vars<'_>) -> VarValue {
     of_pane_window(v, |wp, w| {
-        let bottom = if pane_status_of(v, wp, w) == pane_status::PANE_STATUS_BOTTOM {
-            w.state.sy.wrapping_sub(1)
-        } else {
-            w.state.sy
-        };
-        VarValue::flag(wp.yoff + wp.sy == bottom)
+        // Signed as in C.
+        let sy = w.state.sy as i32;
+        let bottom = if pane_status_of(v, wp, w) == pane_status::PANE_STATUS_BOTTOM { sy.wrapping_sub(1) } else { sy };
+        VarValue::flag(wp.yoff.wrapping_add(wp.sy as i32) == bottom)
     })
 }
 

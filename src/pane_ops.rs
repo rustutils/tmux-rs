@@ -572,11 +572,11 @@ fn size_percentage(value: &[u8], whole: u32) -> Result<i32, String> {
 /// with pane-border-status top for a pane on the window's first line
 /// (`yoff` 1, the status line above it), bottom for one whose last line
 /// is the window's last but one.
-fn status_line_next_to(status: pane_status, yoff: u32, sy: u32, window_sy: u32) -> bool {
+fn status_line_next_to(status: pane_status, yoff: i32, sy: u32, window_sy: u32) -> bool {
     match status {
         pane_status::PANE_STATUS_TOP => yoff == 1,
         // C's unsigned sum: a window of no lines wraps and matches nothing.
-        pane_status::PANE_STATUS_BOTTOM => yoff + sy == window_sy.wrapping_sub(1),
+        pane_status::PANE_STATUS_BOTTOM => (yoff as u32).wrapping_add(sy) == window_sy.wrapping_sub(1),
         pane_status::PANE_STATUS_OFF => false,
     }
 }

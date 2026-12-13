@@ -13,10 +13,10 @@ fn position(m: &mouse_event, wp: &window_pane) -> Option<(u32, u32)> {
     if m.statusat == 0 && y >= m.statuslines {
         y -= m.statuslines;
     }
-    if x < wp.xoff || x >= wp.xoff + wp.sx || y < wp.yoff || y >= wp.yoff + wp.sy {
+    if !inside(x, wp.xoff, wp.sx) || !inside(y, wp.yoff, wp.sy) {
         return None;
     }
-    Some((x - wp.xoff, y - wp.yoff))
+    Some((x.wrapping_sub(wp.xoff as u32), y.wrapping_sub(wp.yoff as u32)))
 }
 
 /// The pane under a valid event and the position in it.
@@ -148,4 +148,12 @@ pub fn status_range(v: &Vars<'_>) -> VarValue {
         RangeType::User => sr.text().to_vec().into(),
         RangeType::Control => "control".into(),
     }
+}
+
+/// Whether `x` is in the `size` columns or rows from `off`, compared as
+/// signed numbers as `cmd_mouse_at` does: a floating pane may start left
+/// of or above its window.
+pub(crate) fn inside(x: u32, off: i32, size: u32) -> bool {
+    let x = x as i32;
+    x >= off && x < off.wrapping_add(size as i32)
 }

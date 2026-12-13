@@ -58,10 +58,10 @@ fn fills(l: &Layout, id: LayoutCellId) -> Result<(), String> {
         if pos != at || across != other || kpos.0 != kpos.1 {
             return Err(format!("{child:?} of {id:?} is out of place"));
         }
-        at += along + 1;
+        at += along as i32 + 1;
         fills(l, child)?;
     }
-    let size = if c.type_ == LR { c.xoff + c.sx } else { c.yoff + c.sy };
+    let size = if c.type_ == LR { c.xoff + c.sx as i32 } else { c.yoff + c.sy as i32 };
     if at - 1 != size {
         return Err(format!("children of {id:?} fill {} of {size}", at - 1));
     }
@@ -569,7 +569,7 @@ fn replay(case: &super::cases38::Case) -> Option<(String, String, String)> {
                     // edge of the window (src/pane_ops.rs).
                     let (_, yoff, _, sy) = l.pane_place(pane(), status).unwrap();
                     if (status == pane_status::PANE_STATUS_TOP && yoff == 1)
-                        || (status == pane_status::PANE_STATUS_BOTTOM && yoff + sy == size.1 - 1)
+                        || (status == pane_status::PANE_STATUS_BOTTOM && yoff + sy as i32 == size.1 as i32 - 1)
                     {
                         n += 1;
                     }

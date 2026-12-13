@@ -1800,15 +1800,14 @@ pub unsafe fn server_client_reset_state(c: *mut client) {
             cursor = 0;
             pane_mode = (*s).mode;
             let ClientView { ox, oy, sx, sy, .. } = (*c).view;
-            if (*wp).xoff + (*s).cx >= ox
-                && (*wp).xoff + (*s).cx <= ox + sx
-                && (*wp).yoff + (*s).cy >= oy
-                && (*wp).yoff + (*s).cy <= oy + sy
-            {
+            // Signed as in C.
+            let x = (*wp).xoff.wrapping_add((*s).cx as i32);
+            let y = (*wp).yoff.wrapping_add((*s).cy as i32);
+            if x >= ox as i32 && x <= ox as i32 + sx as i32 && y >= oy as i32 && y <= oy as i32 + sy as i32 {
                 cursor = 1;
 
-                cx = (*wp).xoff + (*s).cx - ox;
-                cy = (*wp).yoff + (*s).cy - oy;
+                cx = x.wrapping_sub(ox as i32) as u32;
+                cy = y.wrapping_sub(oy as i32) as u32;
 
                 if status_at_line(c) == 0 {
                     cy += status_line_size(c);

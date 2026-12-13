@@ -360,7 +360,7 @@ impl Layout {
         }
 
         let lc = self.create_cell(parent);
-        self.set_size(lc, sx, sy, xoff, yoff);
+        self.set_size(lc, sx, sy, xoff as i32, yoff as i32);
 
         let type_ = match at(*pos) {
             b',' | b'}' | b']' | b'\0' => return Some(lc),

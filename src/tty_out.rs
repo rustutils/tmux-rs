@@ -179,14 +179,14 @@ pub struct TtyCtx {
 pub struct DrawPlace {
     /// The column of what is drawn, as the client counts: in the
     /// window, or on the terminal for a popup.
-    pub xoff: u32,
+    pub xoff: i32,
     /// Its row as the client counts: the row in the window plus the
     /// status lines above the window.
-    pub yoff: u32,
+    pub yoff: i32,
     /// Its column in the window.
-    pub rxoff: u32,
+    pub rxoff: i32,
     /// Its row in the window.
-    pub ryoff: u32,
+    pub ryoff: i32,
 }
 
 /// The part of a stretch of a row that a client shows
@@ -221,50 +221,65 @@ pub struct AreaClamp {
 }
 
 impl TtyCtx {
+    /// Where column `px` of what is drawn is in the window, and on the
+    /// client, as C's unsigned sums of a signed offset (a floating pane
+    /// may start left of the window).
+    fn columns(&self, px: u32) -> (u32, u32) {
+        ((self.place.rxoff as u32).wrapping_add(px), (self.place.xoff as u32).wrapping_add(px))
+    }
+
+    /// Where column `px` of row `py` of what is drawn is on the client's
+    /// terminal, as C's unsigned sums: wrapped when it is outside.
+    pub fn on_client(&self, px: u32, py: u32) -> (u32, u32) {
+        let x = (self.place.xoff as u32).wrapping_add(px).wrapping_sub(self.view.ox);
+        let y = (self.place.yoff as u32).wrapping_add(py).wrapping_sub(self.view.oy);
+        (x, y)
+    }
+
     /// Whether any of the `nx` columns and `ny` rows from `px`, `py`
     /// of what is drawn is in the part of the window that the client
     /// shows (`tty_is_visible`).
     pub fn is_visible(&self, px: u32, py: u32, nx: u32, ny: u32) -> bool {
-        let xoff = self.place.rxoff + px;
-        let yoff = self.place.ryoff + py;
+        let v = &self.view;
+        let (xoff, _) = self.columns(px);
+        let yoff = (self.place.ryoff as u32).wrapping_add(py);
 
-        if !self.view.bigger {
+        if !v.bigger {
             return true;
         }
-        !(xoff + nx <= self.view.ox
-            || xoff >= self.view.ox + self.view.sx
-            || yoff + ny <= self.view.oy
-            || yoff >= self.view.oy + self.view.sy)
+        !(xoff.wrapping_add(nx) <= v.ox
+            || xoff >= v.ox.wrapping_add(v.sx)
+            || yoff.wrapping_add(ny) <= v.oy
+            || yoff >= v.oy.wrapping_add(v.sy))
     }
 
     /// The columns of a stretch that show: how many are cut off at
     /// the start, the terminal column of the first that shows and how
     /// many show (the x half of `tty_clamp_line` and `tty_clamp_area`).
-    fn clamp_columns(&self, px: u32, nx: u32) -> (u32, u32, u32) {
-        let xoff = self.place.rxoff + px;
-        let (i, x, rx);
+    /// `signed` is for `tty_clamp_line`, which compares the start with the
+    /// view's as signed numbers, where `tty_clamp_area` does not.
+    fn clamp_columns(&self, px: u32, nx: u32, signed: bool) -> (u32, u32, u32) {
+        let v = &self.view;
+        let (xoff, start) = self.columns(px);
+        let left_shows = if signed { xoff as i32 >= v.ox as i32 } else { xoff >= v.ox };
+        let end = xoff.wrapping_add(nx);
+        let view_end = v.ox.wrapping_add(v.sx);
 
-        if xoff >= self.view.ox && xoff + nx <= self.view.ox + self.view.sx {
+        let (i, x, rx) = if left_shows && end <= view_end {
             // All visible.
-            i = 0;
-            x = self.place.xoff + px - self.view.ox;
-            rx = nx;
-        } else if xoff < self.view.ox && xoff + nx > self.view.ox + self.view.sx {
+            (0, start.wrapping_sub(v.ox), nx)
+        } else if !left_shows && end > view_end {
             // Both left and right not visible.
-            i = self.view.ox;
-            x = 0;
-            rx = self.view.sx;
-        } else if xoff < self.view.ox {
+            (v.ox, 0, v.sx)
+        } else if !left_shows {
             // Left not visible.
-            i = self.view.ox - (self.place.xoff + px);
-            x = 0;
-            rx = nx - i;
+            let i = v.ox.wrapping_sub(start);
+            (i, 0, nx.wrapping_sub(i))
         } else {
             // Right not visible.
-            i = 0;
-            x = (self.place.xoff + px) - self.view.ox;
-            rx = self.view.sx - x;
-        }
+            let x = start.wrapping_sub(v.ox);
+            (0, x, v.sx.wrapping_sub(x))
+        };
         assert!(rx <= nx, "tty_clamp_line: x too big, {rx} > {nx}");
         (i, x, rx)
     }
@@ -276,8 +291,8 @@ impl TtyCtx {
         if !self.is_visible(px, py, nx, 1) {
             return None;
         }
-        let ry = self.place.yoff + py - self.view.oy;
-        let (i, x, rx) = self.clamp_columns(px, nx);
+        let ry = (self.place.yoff as u32).wrapping_add(py).wrapping_sub(self.view.oy);
+        let (i, x, rx) = self.clamp_columns(px, nx, true);
         Some(LineClamp { i, x, rx, ry })
     }
 
@@ -285,37 +300,34 @@ impl TtyCtx {
     /// `py` that the client shows, None when it shows nothing of it
     /// (`tty_clamp_area`).
     pub fn clamp_area(&self, px: u32, py: u32, nx: u32, ny: u32) -> Option<AreaClamp> {
-        let yoff = self.place.ryoff + py;
+        let v = &self.view;
+        let yoff = (self.place.ryoff as u32).wrapping_add(py);
 
         if !self.is_visible(px, py, nx, ny) {
             return None;
         }
-        let (i, x, rx) = self.clamp_columns(px, nx);
+        let (i, x, rx) = self.clamp_columns(px, nx, false);
 
-        // yoff is in window coordinates. self.place.yoff - self.place.ryoff is the
+        // yoff is in window coordinates. place.yoff - place.ryoff is the
         // number of status lines above the window on the terminal.
-        let (j, y, ry);
-        if yoff >= self.view.oy && yoff + ny <= self.view.oy + self.view.sy {
+        let start = (self.place.yoff as u32).wrapping_add(py);
+        let status = (self.place.yoff as u32).wrapping_sub(self.place.ryoff as u32);
+        let end = yoff.wrapping_add(ny);
+        let view_end = v.oy.wrapping_add(v.sy);
+        let (j, y, ry) = if yoff >= v.oy && end <= view_end {
             // All visible.
-            j = 0;
-            y = self.place.yoff + py - self.view.oy;
-            ry = ny;
-        } else if yoff < self.view.oy && yoff + ny > self.view.oy + self.view.sy {
+            (0, start.wrapping_sub(v.oy), ny)
+        } else if yoff < v.oy && end > view_end {
             // Both top and bottom not visible.
-            j = self.view.oy - yoff;
-            y = self.place.yoff - self.place.ryoff;
-            ry = self.view.sy;
-        } else if yoff < self.view.oy {
+            (v.oy.wrapping_sub(yoff), status, v.sy)
+        } else if yoff < v.oy {
             // Top not visible.
-            j = self.view.oy - yoff;
-            y = self.place.yoff - self.place.ryoff;
-            ry = ny - j;
+            let j = v.oy.wrapping_sub(yoff);
+            (j, status, ny.wrapping_sub(j))
         } else {
             // Bottom not visible.
-            j = 0;
-            y = (self.place.yoff + py) - self.view.oy;
-            ry = self.view.oy + self.view.sy - yoff;
-        }
+            (0, start.wrapping_sub(v.oy), view_end.wrapping_sub(yoff))
+        };
         assert!(ry <= ny, "tty_clamp_area: y too big, {ry} > {ny}");
         Some(AreaClamp { i, j, x, y, rx, ry })
     }
@@ -1158,7 +1170,8 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// Moves the cursor to column `cx` of row `cy` of a pane
     /// (`tty_cursor_pane`).
     pub fn cursor_pane(&mut self, at: &TtyCtx, cx: u32, cy: u32) {
-        self.cursor(at.place.xoff + cx - at.view.ox, at.place.yoff + cy - at.view.oy);
+        let (x, y) = at.on_client(cx, cy);
+        self.cursor(x, y);
     }
 
     /// Moves the cursor to a place in a pane, unless the text to come
@@ -1170,8 +1183,8 @@ impl<S: TtySink> TtyOut<'_, S> {
         if !wrapped
             || !self.full_width(at)
             || self.term.flags.intersects(term_flags::TERM_NOAM)
-            || at.place.xoff + cx != 0
-            || at.place.yoff + cy != self.st.cy.wrapping_add(1)
+            || (at.place.xoff as u32).wrapping_add(cx) != 0
+            || (at.place.yoff as u32).wrapping_add(cy) != self.st.cy.wrapping_add(1)
             || self.st.cx < self.st.sx
             || self.st.cy == self.st.rlower
         {
@@ -1181,12 +1194,17 @@ impl<S: TtySink> TtyOut<'_, S> {
 
     /// Sets the scroll region to rows of a pane (`tty_region_pane`).
     pub fn region_pane(&mut self, at: &TtyCtx, rupper: u32, rlower: u32) {
-        self.region(at.place.yoff + rupper - at.view.oy, at.place.yoff + rlower - at.view.oy);
+        let top = (at.place.yoff as u32).wrapping_sub(at.view.oy);
+        self.region(top.wrapping_add(rupper), top.wrapping_add(rlower));
     }
 
-    /// Sets the margins to a pane's columns (`tty_margin_pane`).
+    /// Sets the margins to a pane's columns, kept inside the part of the
+    /// window the client shows (`tty_margin_pane`).
     pub fn margin_pane(&mut self, at: &TtyCtx) {
-        self.margin(at.place.xoff - at.view.ox, at.place.xoff + at.pos.sx - 1 - at.view.ox);
+        let left = at.place.xoff.wrapping_sub(at.view.ox as i32);
+        let right = left.wrapping_add(at.pos.sx as i32).wrapping_sub(1);
+        let inside = |v: i32| v.clamp(0, at.view.sx as i32) as u32;
+        self.margin(inside(left), inside(right));
     }
 
     /// Tells the terminal the link of cell `gc` when it differs from
@@ -2108,13 +2126,16 @@ pub(crate) mod tests {
         let at = TtyCtx {
             pos: TtyPos { sx: 30, ..TtyPos::default() },
             place: DrawPlace { xoff: 20, yoff: 3, ..DrawPlace::default() },
-            view: ClientView { ox: 10, oy: 1, ..ClientView::default() },
+            view: ClientView { ox: 10, oy: 1, sx: 80, sy: 24, bigger: false },
         };
         let mut st = state();
         assert_eq!(written(&mut st, &term, |o| o.cursor_pane(&at, 5, 4)), "^[[7;16H");
         assert_eq!((st.cx, st.cy), (15, 6));
         assert_eq!(written(&mut st, &term, |o| o.region_pane(&at, 0, 9)), "^[[3;12r");
         assert_eq!(written(&mut st, &term, |o| o.margin_pane(&at)), "^[[3;12r^[[11;40s");
+        // Margins are kept in the part of the window the client shows.
+        let narrow = TtyCtx { view: ClientView { sx: 30, ..at.view }, ..at };
+        assert_eq!(written(&mut st, &term, |o| o.margin_pane(&narrow)), "^[[3;12r^[[11;31s");
         assert!(!TtyOut { st: &mut st, term: &term, env: TtyEnv::default(), sink: &mut Bytes::default() }
             .full_width(&at));
     }
@@ -2222,6 +2243,25 @@ pub(crate) mod tests {
             })
         );
         assert_eq!(ctx.clamp_area(0, 5, 40, 5), None);
+    }
+
+    #[test]
+    fn a_line_of_a_pane_left_of_the_window_is_cut() {
+        // A pane of 10 columns two columns left of the window.
+        let ctx = TtyCtx {
+            pos: TtyPos { sx: 10, sy: 3, ..TtyPos::default() },
+            place: DrawPlace { xoff: -2, yoff: 1, rxoff: -2, ryoff: 1 },
+            view: ClientView { ox: 0, oy: 0, sx: 80, sy: 24, bigger: false },
+        };
+        assert_eq!(ctx.clamp_line(0, 0, 10), Some(LineClamp { i: 2, x: 0, rx: 8, ry: 1 }));
+        // Columns that start in the window are not cut.
+        assert_eq!(ctx.clamp_line(4, 0, 6), Some(LineClamp { i: 0, x: 2, rx: 6, ry: 1 }));
+        assert_eq!(ctx.on_client(2, 1), (0, 2));
+        // In a window bigger than the client, 3.8's unsigned test takes
+        // the pane to be far right of the view: such a pane is redrawn
+        // as an obscured one instead.
+        let bigger = TtyCtx { view: ClientView { bigger: true, ..ctx.view }, ..ctx };
+        assert!(!bigger.is_visible(0, 0, 10, 1));
     }
 
     #[test]

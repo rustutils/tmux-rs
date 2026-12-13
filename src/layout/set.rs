@@ -151,7 +151,7 @@ impl Layout {
         for &pane in input.panes {
             let new = self.create_cell(Some(root));
             self.make_leaf(new, pane);
-            self.set_size(new, input.sx, input.sy, u32::MAX, u32::MAX);
+            self.set_size(new, input.sx, input.sy, i32::MAX, i32::MAX);
             self.push_child(root, new);
         }
 

@@ -97,10 +97,11 @@ impl SyncDirty {
 /// Where a pane is in its window.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct PaneGeometry {
-    /// Column of the pane's left edge.
-    pub xoff: u32,
+    /// Column of the pane's left edge, which a floating pane's may be
+    /// left of the window.
+    pub xoff: i32,
     /// Row of the pane's top edge.
-    pub yoff: u32,
+    pub yoff: i32,
     /// Width.
     pub sx: u32,
     /// Height.

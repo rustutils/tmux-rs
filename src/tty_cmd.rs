@@ -282,8 +282,8 @@ impl<S: TtySink> TtyOut<'_, S> {
                 0,
                 py,
                 ctx.pos.sx,
-                ctx.place.xoff,
-                ctx.place.yoff + py,
+                ctx.place.xoff as u32,
+                (ctx.place.yoff as u32).wrapping_add(py),
                 &d.style,
                 d.overlay,
             );
@@ -639,8 +639,7 @@ impl<S: TtySink> TtyOut<'_, S> {
 
         // The place on the terminal. It is only used when the cell is
         // in the client's view, and wraps as C's does when it is not.
-        let px = (ctx.place.xoff + ctx.pos.ocx).wrapping_sub(ctx.view.ox);
-        let py = (ctx.place.yoff + ctx.pos.ocy).wrapping_sub(ctx.view.oy);
+        let (px, py) = ctx.on_client(ctx.pos.ocx, ctx.pos.ocy);
         if !ctx.is_visible(ctx.pos.ocx, ctx.pos.ocy, 1, 1) || (width == 1 && !d.shows(px, py)) {
             return;
         }
@@ -680,13 +679,14 @@ impl<S: TtySink> TtyOut<'_, S> {
             return Outcome::Done;
         }
 
-        let px = ctx.place.xoff + ctx.pos.ocx;
-        if ctx.view.bigger && (px < ctx.view.ox || px + num > ctx.view.ox + ctx.view.sx) {
+        let px = (ctx.place.xoff as u32).wrapping_add(ctx.pos.ocx);
+        let py = (ctx.place.yoff as u32).wrapping_add(ctx.pos.ocy);
+        if ctx.view.bigger && (px < ctx.view.ox || px.wrapping_add(num) > ctx.view.ox.wrapping_add(ctx.view.sx)) {
             if !wrapped
                 || !self.full_width(ctx)
                 || self.term.flags.intersects(term_flags::TERM_NOAM)
-                || ctx.place.xoff + ctx.pos.ocx != 0
-                || ctx.place.yoff + ctx.pos.ocy != self.st.cy.wrapping_add(1)
+                || px != 0
+                || py != self.st.cy.wrapping_add(1)
                 || self.st.cx < self.st.sx
                 || self.st.cy == self.st.rlower
             {
@@ -709,12 +709,11 @@ impl<S: TtySink> TtyOut<'_, S> {
         }
 
         // Get tty position from pane position for overlay check.
-        let px = ctx.place.xoff + ctx.pos.ocx - ctx.view.ox;
-        let py = ctx.place.yoff + ctx.pos.ocy - ctx.view.oy;
+        let (px, py) = ctx.on_client(ctx.pos.ocx, ctx.pos.ocy);
 
-        for ri in d.ranges(px, py, num).iter() {
+        for ri in d.ranges(px, py, num).iter().filter(|ri| ri.nx != 0) {
             // Convert back to pane position for printing.
-            let cx = ri.px - ctx.place.xoff + ctx.view.ox;
+            let cx = ri.px.wrapping_sub(ctx.place.xoff as u32).wrapping_add(ctx.view.ox);
             self.cursor_pane_unless_wrap(ctx, cx, ctx.pos.ocy, wrapped);
             let from = (ri.px - px) as usize;
             self.putn(&data[from..from + ri.nx as usize], ri.nx);

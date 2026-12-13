@@ -18,7 +18,7 @@
 
 mod buffer;
 mod client_vars;
-mod mouse;
+pub(crate) mod mouse;
 mod pane_vars;
 mod screen_vars;
 mod server;

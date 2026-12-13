@@ -206,11 +206,11 @@ pub struct PaneRect {
 
 impl PaneRect {
     /// A tiled pane that is shown, without a scrollbar.
-    pub fn tiled(id: u32, xoff: u32, yoff: u32, sx: u32, sy: u32) -> Self {
+    pub fn tiled(id: u32, xoff: i32, yoff: i32, sx: u32, sy: u32) -> Self {
         Self {
             id,
-            xoff: xoff as i32,
-            yoff: yoff as i32,
+            xoff,
+            yoff,
             sx,
             sy,
             floating: false,

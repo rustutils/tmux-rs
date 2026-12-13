@@ -940,7 +940,7 @@ unsafe fn tty_target_shown(
                 ctx.place.xoff = rxoff;
                 ctx.place.yoff = ryoff;
                 if status_at_line(c) == 0 {
-                    ctx.place.yoff += status_line_size(c);
+                    ctx.place.yoff += status_line_size(c) as i32;
                 }
                 Shown::Draw(ctx)
             }
@@ -956,6 +956,7 @@ unsafe fn tty_target_shown(
                 };
                 let size = (*c).tty_size();
                 ctx.view = ClientView { sx: size.sx, sy: size.sy, ..ClientView::default() };
+                let (x, y) = (x as i32, y as i32);
                 ctx.place = DrawPlace { xoff: x, yoff: y, rxoff: x, ryoff: y };
                 Shown::Draw(ctx)
             }
@@ -1216,7 +1217,7 @@ pub unsafe fn tty_draw_images(c: *mut client, wp: *mut window_pane, s: *mut scre
                 view: (*c).view,
             };
             if status_at_line(c) == 0 {
-                ctx.place.yoff += status_line_size(c);
+                ctx.place.yoff += status_line_size(c) as i32;
             }
             (*c).with_tty(|tty| tty_sixelimage(tty, &ctx, im));
         }
@@ -1385,8 +1386,9 @@ pub unsafe fn tty_window_offset1(c: *mut client) -> ClientView {
 
         let (mut ox, mut oy) = (0, 0);
         if (*(*wp).screen).mode.intersects(mode_flag::MODE_CURSOR) {
-            let cx = (*wp).xoff + (*(*wp).screen).cx;
-            let cy = (*wp).yoff + (*(*wp).screen).cy;
+            // Unsigned as in C.
+            let cx = ((*wp).xoff as u32).wrapping_add((*(*wp).screen).cx);
+            let cy = ((*wp).yoff as u32).wrapping_add((*(*wp).screen).cy);
 
             if cx < sx {
                 ox = 0;

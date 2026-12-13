@@ -1179,8 +1179,8 @@ struct window_pane {
     sx: u32,
     sy: u32,
 
-    xoff: u32,
-    yoff: u32,
+    xoff: i32,
+    yoff: i32,
 
     flags: window_pane_flags,
 
