@@ -277,12 +277,19 @@ pub struct WindowGeometry {
 }
 
 impl WindowGeometry {
+    /// The pane at `x`, `y` when pane `modal` is modal: only it, where it
+    /// covers the place (`window_get_active_at` with `w->modal`).
+    pub fn modal_at(&self, modal: u32, x: u32, y: u32) -> Option<u32> {
+        let wp = self.panes.iter().find(|wp| wp.id == modal)?;
+        wp.contains(x, y, self.scrollbars_left).then_some(modal)
+    }
+
     /// The pane at `x`, `y` of the window, with its borders, `status`
     /// the window's pane-border-status (`window_get_active_at`). Floating
     /// panes are above the tiled ones and their status lines, so they
     /// come first. With the status lines at the top, a pane's status
-    /// line counts before the bottom border of the pane above it. 3.8's
-    /// modal pane is not ported.
+    /// line counts before the bottom border of the pane above it. With a
+    /// modal pane, see [`Self::modal_at`] instead.
     pub fn active_at(&self, x: u32, y: u32, status: crate::pane_status) -> Option<u32> {
         let left = self.scrollbars_left;
         if let Some(wp) = self.panes.iter().find(|wp| wp.floating && wp.contains(x, y, left)) {
@@ -556,6 +563,23 @@ mod tests {
             scrollbars_left: false,
             panes,
         }
+    }
+
+    #[test]
+    fn with_a_modal_pane_only_it_is_anywhere() {
+        let w = WindowGeometry {
+            sx: 80,
+            sy: 24,
+            scrollbars_left: false,
+            panes: vec![floating(2, 10, 3, 20, 5), floating(1, 40, 3, 20, 5), PaneRect::tiled(0, 0, 0, 80, 24)],
+        };
+        // With its border, and nothing outside it.
+        assert_eq!(w.modal_at(1, 39, 2), Some(1));
+        assert_eq!(w.modal_at(1, 45, 5), Some(1));
+        assert_eq!(w.modal_at(1, 15, 5), None);
+        assert_eq!(w.modal_at(1, 70, 20), None);
+        // A modal pane that is not there is nowhere.
+        assert_eq!(w.modal_at(9, 15, 5), None);
     }
 
     #[test]

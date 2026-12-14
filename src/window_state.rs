@@ -149,6 +149,12 @@ pub struct WindowState {
     /// Where the last new floating pane went, for the next one to go
     /// further down and right (`last_new_pane_x` and `_y`), 0 for none.
     pub last_new_pane: (i32, i32),
+    /// The modal pane, a floating pane that keeps the focus while it is
+    /// there (new-pane -O, 3.8's `modal`).
+    pub modal: Option<PaneId>,
+    /// The pane that was active when the modal pane came, active again
+    /// when it goes (`modal_last`).
+    pub modal_last: Option<PaneId>,
 }
 
 impl WindowState {
@@ -176,6 +182,8 @@ impl WindowState {
             was_zoomed_pane: None,
             resize_pending: false,
             last_new_pane: (0, 0),
+            modal: None,
+            modal_last: None,
         }
     }
 
@@ -190,11 +198,12 @@ impl WindowState {
     /// Makes `pane`, one of the window's panes, the active one (3.8's
     /// `window_set_active_pane`): the pane active before goes on top of
     /// the stack. Nothing happens when it is active already. A pane a
-    /// zoom hides unzooms the window first (3.8).
+    /// zoom hides unzooms the window first (3.8). While there is a modal
+    /// pane no other pane becomes active.
     pub fn set_active(&mut self, pane: PaneId, notify: bool) -> Vec<WindowEvent> {
         debug_assert!(self.panes.contains(pane), "{pane:?} is not in the window");
         let mut events = Vec::new();
-        if self.active == Some(pane) {
+        if self.active == Some(pane) || self.modal.is_some_and(|m| m != pane) {
             return events;
         }
         if self.zoomed && !self.is_visible(pane) {
@@ -379,12 +388,15 @@ impl WindowState {
     /// empty window, otherwise before or after `other` (the active pane
     /// when None), or at the start or the end for a full size split. A
     /// floating pane not `before` goes at the end. A tiled pane goes to
-    /// the bottom of the stacking order, a floating one to the top.
+    /// the bottom of the stacking order, a floating one to the top, under
+    /// the modal pane if there is one.
     pub fn add_pane(&mut self, pane: PaneId, other: Option<PaneId>, before: bool, full_size: bool, floating: bool) {
-        if floating {
-            self.panes.z_push_front(pane);
-        } else {
+        if !floating {
             self.panes.z_push_back(pane);
+        } else if let Some(modal) = self.modal {
+            self.panes.z_insert(modal, pane, false);
+        } else {
+            self.panes.z_push_front(pane);
         }
         let other = other.or(self.active);
         if self.panes.is_empty() || (before && full_size) {
@@ -402,16 +414,25 @@ impl WindowState {
     }
 
     /// `pane` leaves the window (3.8's `window_lost_pane`). It leaves the
-    /// stack, and when it was active the pane on top of the stack takes
-    /// its place, or the pane before it in the list, or the one after.
-    /// The pane stays in the list, the caller removes it.
+    /// stack, and when it was active the pane active before a modal pane
+    /// takes its place, or the pane on top of the stack, or the pane
+    /// before it in the list, or the one after. The pane stays in the
+    /// list, the caller removes it.
     pub fn lose_pane(&mut self, pane: PaneId) -> Vec<WindowEvent> {
         let mut events = Vec::new();
+        if self.modal_last == Some(pane) {
+            self.modal_last = None;
+        }
         self.stack_remove(pane, &mut events);
         if self.active == Some(pane) {
-            let next = self
-                .panes
-                .last_active()
+            let mut last = None;
+            if self.modal == Some(pane) {
+                last = self.modal_last.take();
+                self.modal = None;
+            }
+            let next = last
+                .filter(|&l| self.panes.contains(l))
+                .or_else(|| self.panes.last_active())
                 .or_else(|| self.panes.prev(pane))
                 .or_else(|| self.panes.next(pane));
             self.active = next;
@@ -419,8 +440,18 @@ impl WindowState {
                 self.stack_remove(next, &mut events);
                 events.push(WindowEvent::ActiveReplaced { active: next, lost: pane });
             }
+        } else if self.modal == Some(pane) {
+            self.modal = None;
+            self.modal_last = None;
         }
         events
+    }
+
+    /// Whether selecting `pane` needs no unzoom first: it is shown, or a
+    /// modal pane that is not `pane` keeps the focus anyway, so nothing
+    /// changes (select-pane and switch-client in 3.8).
+    pub fn shown_for_select(&self, pane: PaneId) -> bool {
+        self.modal.is_some_and(|m| m != pane) || self.is_visible(pane)
     }
 
     /// Whether the active pane floats over the zoom: the window is
@@ -984,6 +1015,41 @@ mod tests {
         s.add_pane(PaneId(8), Some(PaneId(1)), true, false, true);
         assert_eq!(s.panes.ids(), ids(&[0, 8, 1, 7]).as_slice());
         assert_eq!(s.panes.z_ids(), ids(&[8, 7, 0, 1]).as_slice());
+    }
+
+    #[test]
+    fn a_modal_pane_keeps_the_focus_and_the_top() {
+        let mut s = with_panes(2);
+        s.set_active(PaneId(1), false);
+        s.add_pane(PaneId(7), None, false, false, true);
+        s.modal_last = s.active;
+        s.modal = Some(PaneId(7));
+        s.set_active(PaneId(7), false);
+        // No other pane can be made active.
+        assert_eq!(s.set_active(PaneId(0), true), vec![]);
+        assert_eq!(s.active, Some(PaneId(7)));
+        assert!(s.shown_for_select(PaneId(0)) && s.shown_for_select(PaneId(7)));
+        // A new floating pane goes under it.
+        s.add_pane(PaneId(8), None, false, false, true);
+        assert_eq!(s.panes.z_ids(), ids(&[7, 8, 0, 1]).as_slice());
+        // When it goes, the pane active before it is again.
+        s.lose_pane(PaneId(7));
+        s.panes.remove(PaneId(7));
+        assert_eq!((s.active, s.modal, s.modal_last), (Some(PaneId(1)), None, None));
+    }
+
+    #[test]
+    fn a_modal_pane_that_was_not_active_just_goes() {
+        let mut s = with_panes(3);
+        s.add_pane(PaneId(7), None, false, false, true);
+        s.modal = Some(PaneId(7));
+        s.modal_last = Some(PaneId(2));
+        // The pane to go back to goes first.
+        s.lose_pane(PaneId(2));
+        s.panes.remove(PaneId(2));
+        assert_eq!(s.modal_last, None);
+        s.lose_pane(PaneId(7));
+        assert_eq!((s.modal, s.modal_last), (None, None));
     }
 
     #[test]

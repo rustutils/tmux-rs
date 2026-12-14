@@ -56,6 +56,11 @@ pub fn panes(v: &Vars<'_>) -> VarValue {
     of_window(v, |w| VarValue::number(window_count_panes(w)))
 }
 
+/// `window_modal_pane`: the window's modal pane, as `%id`.
+pub fn modal_pane(v: &Vars<'_>) -> VarValue {
+    of_window(v, |w| w.state.modal.map_or(VarValue::None, |m| format!("%{}", m.0).into()))
+}
+
 /// `window_zoomed_flag`.
 pub fn zoomed_flag(v: &Vars<'_>) -> VarValue {
     of_window(v, |w| VarValue::flag(w.state.zoomed))
@@ -195,7 +200,8 @@ pub fn stack_index(v: &Vars<'_>) -> VarValue {
 
 /// The flags of a winlink as the status line shows them
 /// (`window_printable_flags`): `#` (doubled when `escape`), `!`, `~`
-/// for the alerts, `*` current, `-` last, `M` marked, `Z` zoomed.
+/// for the alerts, `*` current, `-` last, `M` marked, `O` with a modal
+/// pane, `Z` zoomed.
 fn printable_flags(v: &Vars<'_>, wl: Winlink, escape: bool) -> String {
     let mut flags = String::new();
     if wl.flags.intersects(winlink_flags::WINLINK_ACTIVITY) {
@@ -218,6 +224,9 @@ fn printable_flags(v: &Vars<'_>, wl: Winlink, escape: bool) -> String {
     }
     if v.host.marked_winlink() == Some(wl.id) {
         flags.push('M');
+    }
+    if v.host.window_modal(wl.window) {
+        flags.push('O');
     }
     if v.host.window_zoomed(wl.window) {
         flags.push('Z');

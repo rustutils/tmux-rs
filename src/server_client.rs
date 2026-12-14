@@ -915,6 +915,12 @@ pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -
         if outcome.released == Some(MouseDrag::CopySelection) {
             window_copy_drag_release(c, m);
         }
+        if let Some(modal) = outcome.close_modal {
+            let wp = window_pane_find_by_id(modal as u32);
+            if !wp.is_null() {
+                server_kill_pane(wp);
+            }
+        }
 
         // focus-follows-mouse: moving into a pane selects it.
         if let Some(pane) = outcome.moved_into
@@ -1016,6 +1022,11 @@ unsafe fn server_client_mouse_view(c: *mut client, s: *mut session) -> MouseView
             pane_status: window_get_pane_status(&*w),
             panes,
             last_pane,
+            modal: (*w).state.modal.map(|m| m.0 as i32),
+            modal_close_on_click: (*w).state.modal.is_some_and(|m| {
+                let wp = window_pane_ptr(Some(m));
+                !wp.is_null() && (*wp).flags.intersects(window_pane_flags::PANE_CLOSEONCLICK)
+            }),
         }
     }
 }
@@ -1203,6 +1214,16 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, mut ev: key_event
                     && server_client_is_assume_paste(c)
                 {
                     paste = true;
+                    break 'forward_key;
+                }
+
+                // A pane that captures all keys gets them unbound.
+                if !wp.is_null()
+                    && (*wp).flags.intersects(window_pane_flags::PANE_CAPTUREALLKEYS)
+                    && !(*wp).flags.intersects(window_pane_flags::PANE_EXITED)
+                    && !KEYC_IS_MOUSE(key)
+                    && (*wp).modes.is_empty()
+                {
                     break 'forward_key;
                 }
 
@@ -1415,6 +1436,31 @@ unsafe fn server_client_handle_key0(
                 }
             }
             server_client_clear_overlay(c);
+
+            // A modal pane may close on Escape or C-c, and a pane that
+            // captures all keys gets them before the menu, the prompt and
+            // the key bindings.
+            let wl = (*s).curw_id();
+            let wp = window_active_pane(winlink_window(wl));
+            if !wp.is_null() {
+                let flags = (*wp).flags;
+                let modal = (*winlink_window(wl)).state.modal == Some(PaneId((*wp).id));
+                if modal
+                    && flags.intersects(window_pane_flags::PANE_CLOSEONCANCEL)
+                    && (event.key == 0o33 || event.key == b'c' as key_code | KEYC_CTRL)
+                {
+                    server_kill_pane(wp);
+                    return None;
+                }
+                if flags.intersects(window_pane_flags::PANE_CAPTUREALLKEYS)
+                    && (*wp).modes.is_empty()
+                    && !KEYC_IS_MOUSE(event.key)
+                    && !flags.intersects(window_pane_flags::PANE_EXITED)
+                {
+                    window_pane_key(wp, c, s, wl, event.key, &raw mut event.m);
+                    return None;
+                }
+            }
             if server_client_handle_menu_key(c, &event) {
                 return None;
             }

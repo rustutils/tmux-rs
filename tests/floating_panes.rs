@@ -18,14 +18,15 @@ const PANES: &[&str] = &[
     "-F",
     "#{window_index}.#{pane_index} #{pane_id} #{pane_left},#{pane_top} #{pane_width}x#{pane_height} \
      floating=#{pane_floating_flag} z=#{pane_z} flags=#{pane_flags} active=#{pane_active} \
-     at=#{pane_at_top}#{pane_at_bottom}",
+     at=#{pane_at_top}#{pane_at_bottom} modal=#{pane_modal_flag}",
 ];
 
 const WINDOWS: &[&str] = &[
     "list-windows",
     "-a",
     "-F",
-    "#{window_index} panes=#{window_panes} active=#{pane_id} zoomed=#{window_zoomed_flag} #{window_width}x#{window_height}",
+    "#{window_index} panes=#{window_panes} active=#{pane_id} zoomed=#{window_zoomed_flag} #{window_width}x#{window_height} \
+     modal=#{window_modal_pane} flags=#{window_flags}",
 ];
 
 /// Runs `steps` after SETUP on 3.8 and this build and wants the same
@@ -180,6 +181,13 @@ fn zooming_with_floating_panes_like_3_8() {
     like_3_8(
         "zoom-then-new",
         &format!("split-window\nresize-pane -Z\n{fp}"),
+    );
+    // A resize zooms the pane that was zoomed again, not the active
+    // pane over the zoom.
+    like_3_8(
+        "zoom-over-resize",
+        "set -g window-size manual\nsplit-window -h\nselect-pane -t 0\nresize-pane -Z\nnew-pane -A\n\
+         resize-window -y 20\n",
     );
     like_3_8(
         "zoom-floating",
@@ -460,15 +468,22 @@ fn layout_presets_with_floating_panes_like_3_8() {
 
 /// What `mouse_like_3_8` has `run -C` write into the recording pane
 /// at the end: the number of windows, and every pane's place and size,
-/// whether it floats and whether it is active.
+/// whether it floats, whether it is active and whether it is modal.
 const MOUSE_DUMP: &str = "send-keys -t %0 -l '#{session_windows} #{P:#{pane_id} #{pane_left}/#{pane_top} \
-                          #{pane_width}x#{pane_height} f#{pane_floating_flag} a#{pane_active}|}'";
+                          #{pane_width}x#{pane_height} f#{pane_floating_flag} a#{pane_active} \
+                          m#{pane_modal_flag}|}'";
 
 /// Sends the SGR mouse reports `reports` (counting from 1) to a client
 /// with the mouse on and a floating pane 18 by 4 at 11,6 (its borders on
 /// columns 10 and 29 and rows 5 and 10, from 0) above pane %0, on 3.8
 /// and this build, and wants the same panes after. `extra` runs before.
 fn mouse_like_3_8(extra: &[&[&str]], reports: &[&str]) -> String {
+    reports_like_3_8(extra, reports, 200)
+}
+
+/// `mouse_like_3_8` with `pause` milliseconds before the dump. A lone
+/// Escape takes longer than escape-time to arrive in both.
+fn reports_like_3_8(extra: &[&[&str]], reports: &[&str], pause: u64) -> String {
     use super::terminal_keys::{ANSWERS, Case, PLAIN, Pause, Run, Send, like_3_8};
 
     let mut setup: Vec<&[&str]> = vec![
@@ -484,7 +499,7 @@ fn mouse_like_3_8(extra: &[&[&str]], reports: &[&str]) -> String {
         steps.push(Send(report.as_bytes()));
         steps.push(Pause(50));
     }
-    steps.push(Pause(200));
+    steps.push(Pause(pause));
     steps.push(Run(&["run", "-C", MOUSE_DUMP]));
     like_3_8(&Case {
         setup: &setup,
@@ -745,4 +760,139 @@ fn the_mouse_on_a_floating_pane_without_a_border_like_3_8() {
             "\x1b[<16;60;15m",
         ],
     );
+}
+
+#[test]
+fn modal_panes_like_3_8() {
+    let panes = like_3_8("modal", "new-pane -O -x 20 -y 6\n");
+    assert!(panes.contains("modal=1"), "{panes}");
+    // Only the modal pane can be active.
+    like_3_8(
+        "modal-select",
+        "split-window\nnew-pane -O\nselect-pane -t 0\nselect-pane -l\nlast-pane\n",
+    );
+    like_3_8(
+        "modal-next",
+        "split-window\nnew-pane -O\nselect-pane -t :.+\n",
+    );
+    // New floating panes go under it.
+    like_3_8(
+        "modal-under",
+        "new-pane -O\nnew-pane\nnew-pane -d\nsplit-window -t 0\n",
+    );
+    // When it goes, the pane that was active before it is again.
+    like_3_8(
+        "modal-kill",
+        "split-window\nselect-pane -t 0\nnew-pane -O\nkill-pane\n",
+    );
+    like_3_8(
+        "modal-kill-other",
+        "split-window\nnew-pane -O\nkill-pane -t 1\n",
+    );
+    like_3_8(
+        "modal-zoomed",
+        "split-window\nresize-pane -Z\nnew-pane -O\n",
+    );
+}
+
+#[test]
+fn modal_pane_errors_like_3_8() {
+    like_3_8("modal-tiled", "new-pane -L -O\n");
+    like_3_8("modal-twice", "new-pane -O\nnew-pane -O\n");
+    like_3_8(
+        "modal-swap",
+        "split-window\nnew-pane -O\nswap-pane -s 2 -t 0\n",
+    );
+    like_3_8(
+        "modal-swap-to",
+        "split-window\nnew-pane -O\nswap-pane -s 0 -t 2\n",
+    );
+    like_3_8(
+        "modal-join",
+        "new-window\nnew-pane -O\njoin-pane -s 1.1 -t 0.0\n",
+    );
+    like_3_8(
+        "modal-break",
+        "split-window\nnew-pane -O\nbreak-pane -s 2\n",
+    );
+    like_3_8("modal-tile", "new-pane -O\nmove-pane -T\n");
+}
+
+/// A modal pane at 41,6 (inside 40,5 to 61,12) over the floating pane
+/// and %0 of `mouse_like_3_8`, with the flags of new-pane `flags`. Its
+/// program runs on after C-c.
+fn modal(flags: &'static str) -> Vec<&'static [&'static str]> {
+    let args: &'static [&'static str] = match flags {
+        "" => &[
+            "new-pane", "-O", "-x", "20", "-y", "6", "-X", "40", "-Y", "5", SLEEP_ON,
+        ],
+        "-C" => &[
+            "new-pane", "-OC", "-x", "20", "-y", "6", "-X", "40", "-Y", "5", SLEEP_ON,
+        ],
+        "-D" => &[
+            "new-pane", "-OD", "-x", "20", "-y", "6", "-X", "40", "-Y", "5", SLEEP_ON,
+        ],
+        "-K" => &[
+            "new-pane", "-OK", "-x", "20", "-y", "6", "-X", "40", "-Y", "5", SLEEP_ON,
+        ],
+        _ => unreachable!(),
+    };
+    vec![args]
+}
+
+/// A program that waits and that C-c does not end.
+const SLEEP_ON: &str = "sh -c \"trap '' INT; exec sleep 1000\"";
+
+/// Outside a modal pane the mouse does nothing, unless new-pane -C
+/// made a click there close it. A drag of the modal pane goes on
+/// outside it.
+#[test]
+fn the_mouse_with_a_modal_pane_like_3_8() {
+    // A click on the floating pane and on %0 does not select them.
+    let got = mouse_like_3_8(
+        &modal(""),
+        &[
+            "\x1b[<0;16;8M",
+            "\x1b[<0;16;8m",
+            "\x1b[<0;2;2M",
+            "\x1b[<0;2;2m",
+        ],
+    );
+    assert!(got.contains("m1"), "{got}");
+    // With -C a click outside closes it, a click inside does not.
+    let got = mouse_like_3_8(&modal("-C"), &["\x1b[<0;50;8M", "\x1b[<0;50;8m"]);
+    assert!(got.contains("m1"), "{got}");
+    let got = mouse_like_3_8(&modal("-C"), &["\x1b[<0;2;2M", "\x1b[<0;2;2m"]);
+    assert!(!got.contains("m1"), "{got}");
+    // A move of the modal pane that leaves it.
+    mouse_like_3_8(
+        &modal(""),
+        &[
+            "\x1b[<8;50;8M",
+            "\x1b[<40;45;9M",
+            "\x1b[<40;20;15M",
+            "\x1b[<8;20;15m",
+        ],
+    );
+    // A move of another pane does not start.
+    mouse_like_3_8(
+        &modal(""),
+        &["\x1b[<8;16;8M", "\x1b[<40;20;15M", "\x1b[<8;20;15m"],
+    );
+}
+
+/// new-pane -D: Escape and C-c close the modal pane. -K: the modal pane
+/// gets every key, the prefix too.
+#[test]
+fn keys_with_a_modal_pane_like_3_8() {
+    for key in ["\x1b", "\x03"] {
+        let got = reports_like_3_8(&modal("-D"), &[key], 1000);
+        assert!(!got.contains("m1"), "{got}");
+        let got = reports_like_3_8(&modal(""), &[key], 1000);
+        assert!(got.contains("m1"), "{got}");
+    }
+    let got = mouse_like_3_8(&modal("-K"), &["\x02c"]);
+    assert!(got.starts_with("1 "), "{got}");
+    let got = mouse_like_3_8(&modal(""), &["\x02c"]);
+    assert!(got.starts_with("2 "), "{got}");
 }

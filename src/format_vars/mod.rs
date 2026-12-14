@@ -196,6 +196,8 @@ pub trait VarsHost {
     fn window_linked_sessions(&self, w: WindowId) -> u32;
     /// Whether a window is zoomed, false when it is gone.
     fn window_zoomed(&self, w: WindowId) -> bool;
+    /// Whether a window has a modal pane, false when it is gone.
+    fn window_modal(&self, w: WindowId) -> bool;
     /// A number option of a window, from its options or the global ones.
     fn window_option(&self, w: &window, name: &str) -> i64;
 

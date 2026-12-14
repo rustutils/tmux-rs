@@ -285,10 +285,9 @@ const SHAPE_ONLY: &[&str] = &[
 
 /// Variables that cannot match 3.8 yet, with the issue that brings them.
 /// Each must differ somewhere: remove it in the commit that makes it
-/// match. `client_theme` (ENG-115) and `window_modal_pane` (ENG-116) are
-/// not in this build's table either, but both are empty on 3.8 here.
+/// match. `client_theme` (ENG-115) is not in this build's table either,
+/// but it is empty on 3.8 here.
 const KNOWN: &[(&str, &str)] = &[
-    ("pane_modal_flag", "ENG-116, floating panes"),
     ("window_layout", "ENG-157, JSON layouts"),
     ("window_visible_layout", "ENG-157, JSON layouts"),
 ];

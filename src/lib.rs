@@ -1169,6 +1169,13 @@ bitflags::bitflags! {
         const PANE_ACTIVITY = 0x40000;
         /// The pane floats over a zoom of its window (new-pane -A).
         const PANE_FLOATOVERZOOM = 0x200000;
+        /// A modal pane a click outside closes (new-pane -O -C).
+        const PANE_CLOSEONCLICK = 0x4000;
+        /// The pane gets every key, the key tables are not looked at
+        /// (new-pane -O -K).
+        const PANE_CAPTUREALLKEYS = 0x8000;
+        /// A modal pane Escape or C-c closes (new-pane -O -D).
+        const PANE_CLOSEONCANCEL = 0x400000;
     }
 }
 
@@ -2279,6 +2286,8 @@ bitflags::bitflags! {
         const SPAWN_SPLIT = 0x400;
         /// The new pane floats over a zoom (new-pane -A).
         const SPAWN_FLOATOVERZOOM = 0x1000;
+        /// The new pane is its window's modal pane (new-pane -O).
+        const SPAWN_MODAL = 0x800;
     }
 }
 

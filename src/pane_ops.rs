@@ -152,6 +152,10 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                 let dst_idx = winlink_of(Some(target)).idx;
                 let src_idx = winlink_of(Some(source)).idx;
 
+                if (*src_w).state.modal == Some(source_pane) || (*dst_w).state.modal == Some(target_pane) {
+                    return Err("pane is modal".into());
+                }
+
                 if window_push_zoom(dst_w, false, zoom) {
                     server_redraw_window(dst_w);
                 }
@@ -262,7 +266,7 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                     }
                     None => {
                         // Only a pane the zoom hides unzooms it (3.8).
-                        let visible = (*w).state.is_visible(last);
+                        let visible = (*w).state.shown_for_select(last);
                         if !visible && window_push_zoom(w, false, zoom) {
                             server_redraw_window(w);
                         }
@@ -469,7 +473,7 @@ unsafe fn select_pane(item: *mut cmdq_item, select: SelectPane) -> Result<(), St
             return Ok(());
         }
         // Only a pane the zoom hides unzooms it (3.8).
-        let visible = (*w).state.is_visible(PaneId((*wp).id));
+        let visible = (*w).state.shown_for_select(PaneId((*wp).id));
         if !visible && window_push_zoom(w, false, select.zoom) {
             server_redraw_window(w);
         }
@@ -920,11 +924,16 @@ unsafe fn join_pane(item: *mut cmdq_item, join: JoinPane) -> Result<(), String> 
         let dst_wp = window_pane_ptr(Some(join.target_pane));
         let dst_w = winlink_window(dst_wl);
         let dst_idx = winlink_of(dst_wl).idx;
-        server_unzoom_window(dst_w);
 
         let src_wl = Some(join.source);
         let src_wp = window_pane_ptr(Some(join.source_pane));
         let src_w = winlink_window(src_wl);
+
+        if (*src_w).state.modal == Some(join.source_pane) || (*dst_w).state.modal == Some(join.target_pane) {
+            return Err("pane is modal".into());
+        }
+
+        server_unzoom_window(dst_w);
         server_unzoom_window(src_w);
 
         if src_wp == dst_wp {
@@ -1161,6 +1170,10 @@ unsafe fn break_pane(item: *mut cmdq_item, op: BreakPane) -> Result<(), Box<dyn 
         let old_w = w;
         let old_idx = src_wl.idx;
 
+        if (*w).state.modal == Some(op.source_pane) {
+            return Err("pane is modal".into());
+        }
+
         if let Some(geometry) = &op.float {
             return Ok(float_pane(item, w, wp, geometry, op.detached)?);
         }
@@ -1372,6 +1385,20 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
                 window_pane_is_floating(&*w, split.pane)
             }
         };
+        // new-pane -O makes the window's modal pane, which floats.
+        let modal = match &split.kind {
+            SplitKind::NewPane { modal, .. } => *modal,
+            SplitKind::SplitWindow => None,
+        };
+        if modal.is_some() {
+            if !floating {
+                return Err("modal pane must be floating".into());
+            }
+            if (*w).state.modal.is_some() {
+                return Err("window already has a modal pane".into());
+            }
+        }
+
         if floating {
             flags |= SPAWN_FLOATING;
         }
@@ -1389,6 +1416,9 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
         }
         if split.empty {
             flags |= SPAWN_EMPTY;
+        }
+        if modal.is_some() {
+            flags |= spawn_flags::SPAWN_MODAL | SPAWN_FLOATOVERZOOM;
         }
         if floating && matches!(split.kind, SplitKind::NewPane { over_zoom: true, .. }) {
             flags |= SPAWN_FLOATOVERZOOM;
@@ -1459,6 +1489,17 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
                 return Err(format!("create pane failed: {cause}").into());
             }
         };
+        if let Some(modal) = modal {
+            for (on, flag) in [
+                (modal.capture_keys, window_pane_flags::PANE_CAPTUREALLKEYS),
+                (modal.close_on_click, window_pane_flags::PANE_CLOSEONCLICK),
+                (modal.close_on_cancel, window_pane_flags::PANE_CLOSEONCANCEL),
+            ] {
+                if on {
+                    (*new_wp).flags |= flag;
+                }
+            }
+        }
         if split.border_lines.is_some() {
             options_set_number((*new_wp).options, "pane-border-lines", lines as i64);
         }

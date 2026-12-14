@@ -378,8 +378,11 @@ impl format_vars::VarsHost for ServerVars {
     }
 
     fn window_zoomed(&self, w: WindowId) -> bool {
-        // SAFETY: the registry holds valid windows.
-        unsafe { window_from_id(w).is_some_and(|w| (*w).state.zoomed) }
+        window_state_has(w, |state| state.zoomed)
+    }
+
+    fn window_modal(&self, w: WindowId) -> bool {
+        window_state_has(w, |state| state.modal.is_some())
     }
 
     fn window_option(&self, w: &window, name: &str) -> i64 {
@@ -991,3 +994,8 @@ pub fn fuzz_format_expand(input: &[u8]) {
     }
 }
 
+/// Whether window `w` is there and its state has `what`.
+fn window_state_has(w: WindowId, what: impl FnOnce(&crate::window_state::WindowState) -> bool) -> bool {
+    // SAFETY: the registry holds valid windows.
+    unsafe { window_from_id(w).is_some_and(|w| what(&(*w).state)) }
+}

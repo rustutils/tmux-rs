@@ -282,6 +282,15 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
         'complete: {
             spawn_log("spawn_pane", sc);
 
+            if (*sc).flags.intersects(spawn_flags::SPAWN_MODAL) {
+                if !(*sc).flags.intersects(SPAWN_FLOATING) {
+                    return Err("modal pane must be floating".into());
+                }
+                if (*w).state.modal.is_some() {
+                    return Err("window already has a modal pane".into());
+                }
+            }
+
             let target_s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
             if !(*sc).cwd.is_null() {
                 // The directory may have bytes that are not UTF-8.
@@ -609,12 +618,17 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
         if (*sc).flags.intersects(SPAWN_RESPAWN) {
             return Ok(NonNull::new(new_wp).unwrap());
         }
-        if !(*sc).flags.intersects(SPAWN_DETACHED) || (*w).state.active.is_none() {
-            if (*sc).flags.intersects(SPAWN_NONOTIFY) {
-                window_set_active_pane(w, new_wp, 0);
-            } else {
-                window_set_active_pane(w, new_wp, 1);
-            }
+        let notify = i32::from(!(*sc).flags.intersects(SPAWN_NONOTIFY));
+        if (*sc).flags.intersects(spawn_flags::SPAWN_MODAL) {
+            // The pane active now is active again when the modal one goes.
+            (*w).state.modal_last = (*w).state.active;
+            (*w).state.modal = Some(PaneId((*new_wp).id));
+            window_redraw_active_switch(w, new_wp);
+            window_set_active_pane(w, new_wp, notify);
+        } else if (!(*sc).flags.intersects(SPAWN_DETACHED) || (*w).state.active.is_none())
+            && (*w).state.modal.is_none()
+        {
+            window_set_active_pane(w, new_wp, notify);
         }
         if !(*sc).flags.intersects(SPAWN_NONOTIFY) {
             events_fire_window("window-layout-changed", w);

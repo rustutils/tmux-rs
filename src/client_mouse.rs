@@ -202,6 +202,10 @@ pub struct MouseView {
     /// The pane in [`ClientMouse::last_pane`], wherever it is. None
     /// when there is none or it is gone.
     pub last_pane: Option<PaneBox>,
+    /// The window's modal pane (3.8's `w->modal`), and whether a click
+    /// outside it closes it (`PANE_CLOSEONCLICK`).
+    pub modal: Option<i32>,
+    pub modal_close_on_click: bool,
 }
 
 impl Default for MouseView {
@@ -219,6 +223,8 @@ impl Default for MouseView {
             pane_status: pane_status::PANE_STATUS_OFF,
             panes: Vec::new(),
             last_pane: None,
+            modal: None,
+            modal_close_on_click: false,
         }
     }
 }
@@ -240,6 +246,9 @@ impl MouseView {
     /// above.
     fn pane_at(&self, x: u32, y: u32) -> Option<&PaneBox> {
         let (x, y) = (i64::from(x), i64::from(y));
+        if let Some(modal) = self.modal {
+            return self.panes.iter().find(|p| p.id == modal && p.visible && Self::in_floating(p, x, y));
+        }
         if let Some(p) = self.panes.iter().find(|p| p.floating && p.visible && Self::in_floating(p, x, y)) {
             return Some(p);
         }
@@ -350,11 +359,13 @@ pub struct MouseOutcome {
     pub released: Option<MouseDrag>,
     /// The mouse moved in this pane (for focus-follows-mouse).
     pub moved_into: Option<i32>,
+    /// A click outside this modal pane closes it.
+    pub close_modal: Option<i32>,
 }
 
 impl MouseOutcome {
     fn unknown(timer: ClickTimer) -> Self {
-        MouseOutcome { key: KEYC_UNKNOWN, timer, released: None, moved_into: None }
+        MouseOutcome { key: KEYC_UNKNOWN, timer, released: None, moved_into: None, close_modal: None }
     }
 }
 
@@ -545,8 +556,7 @@ impl ClientMouse {
         }
 
         // Not on the status line: a pane, a border or empty space.
-        // Scrollbars (ENG-118) and modal panes (ENG-155) are not here
-        // yet.
+        // Scrollbars (ENG-118) are not here yet.
         let mut window_point = None;
         let mut pane = None;
         let location = match location {
@@ -568,12 +578,50 @@ impl ClientMouse {
                 let (px, py) = (px + m.ox, py + m.oy);
                 window_point = Some((px, py));
 
+                // Outside a modal pane only a drag that started in it
+                // goes on, still in it. Anything else is dropped, and a
+                // click may close the modal pane.
+                let mut modal_drag = false;
+                if let Some(modal) = view.modal
+                    && view.pane_at(px, py).is_none()
+                {
+                    match last {
+                        Some(lwp)
+                            if lwp.id == modal
+                                && self.drag_flag != 0
+                                && matches!(kind, KeyType::MouseDrag | KeyType::MouseUp) =>
+                        {
+                            modal_drag = true;
+                        }
+                        _ => {
+                            self.drag_update = None;
+                            self.drag_release = None;
+                            self.drag_flag = 0;
+                            self.last_pane = None;
+                            let click = matches!(
+                                kind,
+                                KeyType::MouseDown | KeyType::SecondClick | KeyType::TripleClick
+                            );
+                            let mut outcome = MouseOutcome::unknown(timer);
+                            if view.modal_close_on_click && click {
+                                outcome.close_modal = Some(modal);
+                            }
+                            return outcome;
+                        }
+                    }
+                }
+
                 // A drag stays with the pane it started in.
                 pane = match last {
-                    Some(lwp) if kind == KeyType::MouseDrag => Some(lwp),
+                    Some(lwp) if modal_drag || kind == KeyType::MouseDrag => Some(lwp),
                     _ => view.pane_at(px, py),
                 };
                 match pane {
+                    Some(wp) if modal_drag => {
+                        m.wp = wp.id;
+                        m.w = wp.window;
+                        Loc::of(MouseLocation::Pane)
+                    }
                     None => {
                         m.w = view.window;
                         log_debug!("mouse {x},{y} on empty area");
@@ -682,7 +730,7 @@ impl ClientMouse {
         if b & MOUSE_MASK_SHIFT != 0 {
             key |= KEYC_SHIFT;
         }
-        MouseOutcome { key, timer, released, moved_into }
+        MouseOutcome { key, timer, released, moved_into, close_modal: None }
     }
 }
 
@@ -1100,6 +1148,27 @@ mod tests {
         // A hidden floating pane is not there.
         f.view.panes[0].visible = false;
         assert_eq!(at(&mut f, 40, 7), ("MouseDown1Border".into(), 0));
+    }
+
+    #[test]
+    fn outside_a_modal_pane_the_mouse_does_nothing() {
+        let mut f = Feed::new();
+        with_floating(&mut f);
+        f.view.modal = Some(2);
+        assert_eq!(f.name(0, 15, 7, b'M'), "MouseDown1Pane");
+        assert_eq!(f.name(0, 15, 7, b'm'), "MouseUp1Pane");
+        f.mouse.click_timer_expired();
+        // On the tiled pane under it nothing happens.
+        let outcome = f.sgr(0, 40, 15, b'M');
+        assert_eq!((outcome.key, outcome.close_modal), (KEYC_UNKNOWN, None));
+        f.sgr(0, 40, 15, b'm');
+        // With new-pane -C a press closes it, a release does not.
+        f.view.modal_close_on_click = true;
+        assert_eq!(f.sgr(0, 40, 15, b'M').close_modal, Some(2));
+        assert_eq!(f.sgr(0, 40, 15, b'm').close_modal, None);
+        // A tiled pane's status line does not count either.
+        f.view.pane_status = pane_status::PANE_STATUS_TOP;
+        assert_eq!(f.sgr(0, 40, 0, b'M').close_modal, Some(2));
     }
 
     #[test]

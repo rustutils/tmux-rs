@@ -214,6 +214,17 @@ impl FloatingArgs {
     }
 }
 
+/// What new-pane -O makes of the modal pane.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ModalPane {
+    /// -C: a click outside closes it.
+    pub close_on_click: bool,
+    /// -D: Escape or C-c closes it.
+    pub close_on_cancel: bool,
+    /// -K: it gets every key, the key tables are not looked at.
+    pub capture_keys: bool,
+}
+
 /// Which command makes the pane.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SplitKind {
@@ -223,7 +234,14 @@ pub enum SplitKind {
     /// new-pane: a floating pane where `geometry` says, or with `tiled`
     /// (-L) a tiled one as split-window makes. A floating pane with
     /// `over_zoom` (-A) floats over a zoom.
-    NewPane { tiled: bool, over_zoom: bool, mouse: bool, geometry: FloatingArgs },
+    NewPane {
+        tiled: bool,
+        over_zoom: bool,
+        mouse: bool,
+        geometry: FloatingArgs,
+        /// -O: the window's modal pane, with what -C, -D and -K add.
+        modal: Option<ModalPane>,
+    },
 }
 
 /// What join-pane and move-pane do: split the target pane (below, or

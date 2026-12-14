@@ -17,7 +17,7 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
-use crate::cmd_::pane_op::{FloatingArgs, PaneOp, SpawnRequest, SplitKind, SplitWindow, TiledSize};
+use crate::cmd_::pane_op::{FloatingArgs, ModalPane, PaneOp, SpawnRequest, SplitKind, SplitWindow, TiledSize};
 use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_SPLIT_WINDOW_ENTRY: cmd_entry = cmd_entry {
@@ -38,8 +38,8 @@ pub static CMD_NEW_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "new-pane",
     alias: Some("newp"),
 
-    args: args_parse::new("AbB:c:de:fF:hIl:LMp:Pt:vx:X:y:Y:Z", 0, -1, None),
-    usage: "[-AbdefhILMPvZ] [-B border-lines] [-c start-directory] [-e environment] [-F format] [-l size] [-p percentage] \
+    args: args_parse::new("AbB:Cc:Dde:fF:hIKl:LMOp:Pt:vx:X:y:Y:Z", 0, -1, None),
+    usage: "[-AbCDdefhIKLMOPvZ] [-B border-lines] [-c start-directory] [-e environment] [-F format] [-l size] [-p percentage] \
             [-x width] [-y height] [-X x-position] [-Y y-position] [-t target-pane] [shell-command [argument ...]]",
 
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
@@ -56,14 +56,22 @@ pub static CMD_NEW_PANE_ENTRY: cmd_entry = cmd_entry {
 /// window and keeps it zoomed. With -M, run by a mouse drag, the
 /// floating pane spans from where the drag started to the mouse and
 /// follows it. -B gives the new pane its own pane-border-lines (none
-/// for no border). 3.8's modal panes (-O), border styles (-s, -S, -R)
-/// and the rest of its new flags are not here yet (ENG-155, ENG-170).
+/// for no border). With -O the pane is the window's modal pane: it
+/// floats over a zoom and keeps the focus until it goes, and a click
+/// outside (-C) or Escape or C-c (-D) closes it, and it may get every
+/// key (-K). 3.8's border styles (-s, -S, -R) and the rest of its new
+/// flags are not here yet (ENG-170).
 fn cmd_new_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let args = ctx.args();
     let kind = SplitKind::NewPane {
         tiled: args.has('L'),
         over_zoom: args.has('A'),
         mouse: args.has('M'),
+        modal: args.has('O').then(|| ModalPane {
+            close_on_click: args.has('C'),
+            close_on_cancel: args.has('D'),
+            capture_keys: args.has('K'),
+        }),
         geometry: FloatingArgs::from_args(args),
     };
     split(ctx, kind)

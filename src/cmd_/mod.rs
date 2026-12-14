@@ -894,6 +894,13 @@ pub unsafe fn cmd_mouse_pane(
                 return None;
             }
         }
+        // While there is a modal pane the mouse finds no other.
+        let modal = (*winlink_window(wl)).state.modal;
+        if let (Some(modal), Some(wp)) = (modal, wp)
+            && modal.0 != (*wp.as_ptr()).id
+        {
+            return None;
+        }
 
         if !wlp.is_null() {
             *wlp = Some(wl.id);

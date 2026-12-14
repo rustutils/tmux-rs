@@ -924,6 +924,9 @@ fn window_pane_get_palette(wp: Option<&window_pane>, c: i32) -> i32 {
 
 pub unsafe fn window_redraw_active_switch(w: *mut window, mut wp: *mut window_pane) {
     unsafe {
+        if (*w).state.modal.is_some_and(|m| m.0 != (*wp).id) {
+            return;
+        }
         if wp == window_active_pane(w) {
             return;
         }
@@ -968,7 +971,10 @@ pub unsafe fn window_redraw_active_switch(w: *mut window, mut wp: *mut window_pa
 pub unsafe fn window_get_active_at(w: &window, x: u32, y: u32) -> *mut window_pane {
     unsafe {
         let geometry = window_geometry(std::ptr::from_ref(w).cast_mut());
-        let id = geometry.active_at(x, y, window_get_pane_status(w));
+        let id = match w.state.modal {
+            Some(modal) => geometry.modal_at(modal.0, x, y),
+            None => geometry.active_at(x, y, window_get_pane_status(w)),
+        };
         pane_ptr_from_id(id.map(PaneId))
     }
 }

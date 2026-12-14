@@ -447,7 +447,7 @@ unsafe fn switch_client(item: *mut cmdq_item, op: SwitchClient) -> Result<(), St
                 if wl.is_some() && !wp.is_null() && wp != window_active_pane(winlink_window(wl)) {
                     let w = winlink_window(wl);
                     // Only a pane the zoom hides unzooms it (3.8).
-                    let visible = (*w).state.is_visible(PaneId((*wp).id));
+                    let visible = (*w).state.shown_for_select(PaneId((*wp).id));
                     if !visible && window_push_zoom(w, false, op.zoom) {
                         server_redraw_window(w);
                     }

@@ -95,6 +95,9 @@ impl VarsHost for TestHost {
     fn window_zoomed(&self, _w: WindowId) -> bool {
         self.zoomed
     }
+    fn window_modal(&self, _w: WindowId) -> bool {
+        false
+    }
     fn window_option(&self, _w: &window, _name: &str) -> i64 {
         self.window_size
     }
@@ -722,6 +725,7 @@ fn pane_variables() {
         ("pane_index", Some("0")),
         ("pane_marked", Some("0")),
         ("pane_marked_set", Some("0")),
+        ("pane_modal_flag", Some("0")),
         ("pane_in_mode", Some("0")),
         ("pane_mode", None),
         ("pane_key_mode", Some("VT10x")),
