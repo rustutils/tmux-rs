@@ -1025,13 +1025,12 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
             self.set_cursor(Some(0), Some(y));
             self.clear_visible(0, y, sx, bg);
         }
-        // Then the line with the cursor. As tmux 3.8 has it, the cursor
-        // was moved by the loop above, so this clears one column on the
-        // row the loop ended on and not the line up to the cursor
-        // (question 2 of run 24).
-        let row = self.s.cy;
-        self.set_cursor(Some(0), Some(row));
-        let nx = self.s.cx + 1;
+        // Then the line with the cursor, up to and with the cursor. tmux
+        // 3.8 reads the cursor after the loop above moved it, so it
+        // clears one column of the row above instead (question 2 of run
+        // 24, ENG-152): the cursor from before the loop is meant.
+        self.set_cursor(Some(0), Some(cy));
+        let nx = (cx + 1).min(sx);
         let (xoff, yoff) = self.offset();
         let mut r = VisibleRanges::new();
         self.sink
@@ -2367,20 +2366,18 @@ mod tests {
             [(3, 2, 4), (13, 2, 7), (0, 3, 7), (13, 3, 7), (0, 4, 20), (0, 5, 20)]
         );
 
-        // From the start of the screen to the cursor: the rows above
-        // it. The row of the cursor is not cleared on the terminal, as
-        // in tmux 3.8.
+        // From the start of the screen to the cursor: the rows above it,
+        // and the row of the cursor up to it (tmux 3.8 clears one column
+        // of the row above instead, ENG-152).
         let (mut st, mut sink) = (WriterState::new(), covered(&[floating(8, 1, 4, 2)]));
         let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
         w.set_cursor(Some(15), Some(2));
         w.clear_start_of_screen(8);
         assert_eq!((w.s.cx, w.s.cy), (15, 2));
         w.collect_flush(false, "test");
-        // (The one column that 3.8 clears again on the last of those
-        // rows shows as a cut in that row's first clear.)
         assert_eq!(
             clears(&sink),
-            [(0, 0, 7), (13, 0, 7), (0, 1, 1), (1, 1, 6), (13, 1, 7)]
+            [(0, 0, 7), (13, 0, 7), (0, 1, 7), (13, 1, 7), (0, 2, 7), (13, 2, 3)]
         );
 
         // A pane nothing covers clears with one operation.

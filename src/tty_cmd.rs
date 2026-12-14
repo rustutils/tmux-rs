@@ -299,7 +299,9 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// scroll a region, or the pane is not as wide as the terminal.
     fn redraw_region(&mut self, d: &Draw<'_>) -> Outcome {
         // If region is large, schedule a redraw. In most cases this is
-        // likely to be followed by some more scrolling.
+        // likely to be followed by some more scrolling. tmux 3.8 also
+        // redraws an obscured pane here, but none comes here: the screen
+        // writer draws such a pane's lines itself (`write_or_redraw`).
         if d.ctx.large_region() {
             return Outcome::Redraw;
         }

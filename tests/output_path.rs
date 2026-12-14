@@ -662,7 +662,28 @@ screens_like_3_8! {
         &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-status", "top"],
             &["set", "-g", "pane-border-format", " #{pane_index} #[fg=red]p "], &["set", "-g", "window-size", "manual"],
           &["resize-window", "-x", "60", "-y", "20"], &["select-pane", "-t", ":.2"]],
+    floating_panes_like_3_8 =>
+        &[SPLIT_H, FLOAT, &["new-pane", "-d", "-x", "12", "-y", "4", "-X", "20", "-Y", "6", "sleep 1000"]],
+    a_raised_floating_pane_like_3_8 =>
+        &[FLOAT, &["new-pane", "-x", "12", "-y", "4", "-X", "6", "-Y", "4", "sleep 1000"],
+          &["select-pane", "-t", ":.1"]],
+    only_floating_panes_left_like_3_8 =>
+        &[FLOAT, &["set", "-g", "fill-character", "#{?is_inside,i,o}"], &["kill-pane", "-t", ":.0"]],
 }
+
+/// A floating pane of 16 by 5 at 2,1 (ENG-152).
+const FLOAT: &[&str] = &[
+    "new-pane",
+    "-x",
+    "16",
+    "-y",
+    "5",
+    "-X",
+    "2",
+    "-Y",
+    "1",
+    "sleep 1000",
+];
 
 /// Lines with tabs: between words, first in a line, over cells with a
 /// background and after a cell with one.
