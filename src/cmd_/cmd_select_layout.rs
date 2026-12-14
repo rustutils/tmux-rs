@@ -70,7 +70,13 @@ fn layout(ctx: &mut CmdCtx<'_>, choice: LayoutChoice) -> CmdResult {
         return Ok(CmdFlow::Done);
     };
     let pane = ctx.target_pane().map(|p| p.id);
-    ctx.window_op(WindowOp::Layout { window, pane, choice });
+    let client = ctx.target_client().map(|c| c.id);
+    ctx.window_op(WindowOp::Layout {
+        window,
+        pane,
+        client,
+        choice,
+    });
     Ok(CmdFlow::Done)
 }
 

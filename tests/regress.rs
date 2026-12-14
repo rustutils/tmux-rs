@@ -320,7 +320,6 @@ regress! {
     json = "json";
     kill_session_process_exit = "kill-session-process-exit";
     kill_session_zoomed = "kill-session-zoomed";
-    #[ignore = "window_layout is not 3.8's JSON layout"]
     layout_custom = "layout-custom";
     layout_nesting_limit = "layout-nesting-limit";
     layout_set = "layout-set";

@@ -604,7 +604,6 @@ fn select_layout_steps_like_3_8() {
 }
 
 #[test]
-#[ignore = "3.8 keeps the old layout as JSON, which fires no event of its own (ENG-157)"]
 fn select_layout_undo_like_3_8() {
     like_3_8(&with_four(&[
         &["selectl", "tiled"],
@@ -690,5 +689,64 @@ fn select_layout_strings_like_3_8() {
         &["killp", "-t", ":0.1"],
         &["selectl"],
         &["selectl", "-t", ":9", "tiled"],
+    ]);
+}
+
+#[test]
+fn select_layout_json_like_3_8() {
+    const P: &str = "#{pane_index} #{pane_id} #{pane_left},#{pane_top} #{pane_width}x#{pane_height} f=#{pane_floating_flag} z=#{pane_z} a=#{pane_active} l=#{pane_last}";
+    // Panes are given to cells by index, the active and last panes and
+    // the floating order come back with them.
+    let two = r#"{"V":2,"L":{"t":"v","w":80,"h":24,"x":0,"y":0,"c":[{"t":"p","w":80,"h":11,"x":0,"y":0,"i":1,"l":0},{"t":"p","w":80,"h":12,"x":0,"y":12,"i":0,"a":true}]}}"#;
+    let floating = r#"{"V":2,"L":{"t":"v","w":80,"h":24,"x":0,"y":0,"c":[{"t":"p","w":80,"h":11,"x":0,"y":0,"i":0},{"t":"p","w":80,"h":12,"x":0,"y":12,"i":1},{"t":"p","w":20,"h":5,"x":3,"y":4,"i":2,"z":1,"a":true},{"t":"p","w":10,"h":4,"x":30,"y":2,"i":3,"z":0}]}}"#;
+    like_3_8(&[
+        &["splitw", "-d"],
+        &["display", "-p", "#{window_layout}"],
+        &["selectl", two],
+        &["lsp", "-F", P],
+        &["new-pane", "-d", "-x", "20", "-y", "5"],
+        &["new-pane", "-x", "10", "-y", "4"],
+        &["display", "-p", "#{window_layout} #{window_visible_layout}"],
+        &["selectl", floating],
+        &["lsp", "-F", P],
+        &["display", "-p", "#{window_layout}"],
+        &["selectl", "tiled"],
+        &["selectl", "-o"],
+        &["display", "-p", "#{window_layout}"],
+        &["resizep", "-Z", "-t", ":0.0"],
+        &["display", "-p", "#{window_layout} #{window_visible_layout}"],
+        &["resizep", "-Z", "-t", ":0.0"],
+        &["selectl", "bb62,80x24,0,0{40x24,0,0,1,39x24,41,0,2}"],
+        &["lsp", "-F", P],
+        &["selectl", r#"{"V":2}"#],
+        &[
+            "selectl",
+            r#"{"V":3,"L":{"t":"p","w":80,"h":24,"x":0,"y":0,"i":0}}"#,
+        ],
+        &[
+            "selectl",
+            r#"{"V":2,"L":{"t":"q","w":80,"h":24,"x":0,"y":0,"i":0}}"#,
+        ],
+        &[
+            "selectl",
+            r#"{"V":2,"L":{"t":"p","w":80,"h":24,"x":0,"y":0,"i":0,"a":1}}"#,
+        ],
+        &[
+            "selectl",
+            r#"{"V":2,"L":{"t":"v","w":80,"h":24,"x":0,"y":0}}"#,
+        ],
+        &[
+            "selectl",
+            r#"{"V":2,"L":{"t":"p","w":80,"h":24,"x":0,"y":0,"i":0}}"#,
+        ],
+        &[
+            "selectl",
+            r#"{"V":2,"L":{"t":"v","w":80,"h":24,"x":0,"y":0,"c":[{"t":"p","w":80,"h":11,"x":0,"y":0,"i":0},{"t":"p","w":80,"h":11,"x":0,"y":12,"i":1}]}}"#,
+        ],
+        &["selectl", r#"{"V":2,"L":[1,"#],
+        &[
+            "selectl",
+            r#"{"V":2,"L":{"t":"p","w":80,"h":24,"x":0,"y":0,"i":0}} x"#,
+        ],
     ]);
 }

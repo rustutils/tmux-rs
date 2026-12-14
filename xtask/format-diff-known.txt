@@ -4,8 +4,6 @@
 # are the names the report prints. Remove entries as they get fixed, the
 # report lists entries that matched nothing. Crashes are never listed
 # here: they are fixed.
-group	variable window_layout	3.8 layout strings are JSON
-group	variable window_visible_layout	3.8 layout strings are JSON
 group	modifier O	O/v lists the server options, 3.8 has options tmux-rs does not have yet (Track 3, see tests/parity_known.rs)
 group	variable pane-border-format	Track 3: floating panes (option default, see tests/parity_known.rs)
 group	variable status-format	Track 3: switch-mode and status lines (option default)

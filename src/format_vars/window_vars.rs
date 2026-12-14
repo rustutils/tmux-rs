@@ -3,7 +3,7 @@
 //! (`window_index`, the flags, the session's stack).
 
 use super::{VarValue, Vars};
-use crate::layout::layout_dump;
+use crate::layout::{layout_dump, layout_old_format};
 use crate::{Winlink, WindowId, window, window_count_panes, window_size_option, winlink_flags};
 
 /// A value of the lookup's window.
@@ -71,17 +71,22 @@ pub fn format(v: &Vars<'_>) -> VarValue {
     VarValue::flag(v.kind == crate::format_type::FORMAT_TYPE_WINDOW)
 }
 
+/// The layout under `root` of `w`: JSON, or the old format when the
+/// tree was created for a control client that has not asked for
+/// new-layouts.
+fn dump(v: &Vars<'_>, w: &window, root: Option<crate::layout::LayoutCellId>) -> VarValue {
+    let base = u32::try_from(v.host.window_option(w, "pane-base-index")).unwrap_or(0);
+    layout_dump(w, root, base, layout_old_format(v.creator)).map_or(VarValue::None, Into::into)
+}
+
 /// `window_layout`: the layout, the one a zoom put aside if there is.
 pub fn layout(v: &Vars<'_>) -> VarValue {
-    of_window(v, |w| {
-        let root = w.state.layout.saved_root().or(w.state.layout.root());
-        layout_dump(w, root).map(Into::into).unwrap_or_default()
-    })
+    of_window(v, |w| dump(v, w, w.state.layout.saved_root().or(w.state.layout.root())))
 }
 
 /// `window_visible_layout`: the layout as it shows now.
 pub fn visible_layout(v: &Vars<'_>) -> VarValue {
-    of_window(v, |w| layout_dump(w, w.state.layout.root()).map(Into::into).unwrap_or_default())
+    of_window(v, |w| dump(v, w, w.state.layout.root()))
 }
 
 /// The manual size `size` of the window, empty unless window-size is

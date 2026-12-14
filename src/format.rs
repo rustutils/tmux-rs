@@ -212,6 +212,7 @@ pub unsafe fn format_var_value(ft: &format_tree, get: format_vars::VarFn) -> for
             window: ft.w.and_then(|id| window_from_id(id)).map(|w| &*w),
             pane: ft.wp.and_then(|id| pane_from_id(id)).map(|wp| &*wp),
             client: ft.c.and_then(|id| client_from_id(id)).map(|c| &*c),
+            creator: ft.client.and_then(|id| client_from_id(id)).map(|c| &*c),
             buffer: ft.pb.as_ref(),
             mouse: &ft.m,
             host: &ServerVars,

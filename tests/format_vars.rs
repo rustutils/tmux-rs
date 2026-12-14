@@ -287,10 +287,7 @@ const SHAPE_ONLY: &[&str] = &[
 /// Each must differ somewhere: remove it in the commit that makes it
 /// match. `client_theme` (ENG-115) is not in this build's table either,
 /// but it is empty on 3.8 here.
-const KNOWN: &[(&str, &str)] = &[
-    ("window_layout", "ENG-157, JSON layouts"),
-    ("window_visible_layout", "ENG-157, JSON layouts"),
-];
+const KNOWN: &[(&str, &str)] = &[];
 
 /// What the modes pane runs: a line, then the alternate screen with
 /// insert, keypad, no wrap, mouse modes, bracketed paste, a hidden and

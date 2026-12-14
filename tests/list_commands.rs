@@ -159,7 +159,7 @@ impl Server {
 }
 
 /// Takes out what differs between any two servers: creation times
-/// printed by list-sessions, layouts, the numbers of terminals (on any
+/// printed by list-sessions, the numbers of terminals (on any
 /// system) and the
 /// process IDs in client names.
 fn normalise(text: &str) -> String {
@@ -173,20 +173,9 @@ fn normalise(text: &str) -> String {
         rest = &after[end..];
     }
     out.push_str(rest);
-    // 3.8 prints layouts as JSON, which this build has not ported.
-    let mut layouts = String::new();
-    let mut rest = out.as_str();
-    while let Some(at) = rest.find("[layout ") {
-        layouts.push_str(&rest[..at]);
-        let after = &rest[at..];
-        let end = after.find("] @").map_or(after.len(), |e| e + 1);
-        layouts.push_str("[layout L]");
-        rest = &after[end..];
-    }
-    layouts.push_str(rest);
     // Terminals are /dev/pts/N on Linux and FreeBSD, /dev/ttysN on
     // macOS.
-    let mut text = layouts;
+    let mut text = out;
     for prefix in ["/dev/pts/", "/dev/ttys"] {
         let mut numbered = String::new();
         let mut rest = text.as_str();

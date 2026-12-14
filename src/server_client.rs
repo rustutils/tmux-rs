@@ -2807,6 +2807,8 @@ pub unsafe fn server_client_control_flags(c: *mut client, next: *const u8) -> cl
             client_flag::CONTROL_NOOUTPUT
         } else if streq_(next, "wait-exit") {
             client_flag::CONTROL_WAITEXIT
+        } else if streq_(next, "new-layouts") {
+            client_flag::CONTROL_NEWLAYOUTS
         } else {
             client_flag::empty()
         }
@@ -2880,6 +2882,7 @@ pub fn server_client_get_flags(flags: client_flag, pause_age: c_uint) -> String 
         (client_flag::IGNORESIZE, "ignore-size"),
         (client_flag::CONTROL_NOOUTPUT, "no-output"),
         (client_flag::CONTROL_WAITEXIT, "wait-exit"),
+        (client_flag::CONTROL_NEWLAYOUTS, "new-layouts"),
     ] {
         if flags.intersects(flag) {
             names.push(name.to_string());

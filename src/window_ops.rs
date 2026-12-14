@@ -117,7 +117,12 @@ pub unsafe fn window_op_apply(item: *mut cmdq_item, op: WindowOp) -> Result<(), 
             WindowOp::Link(link) => link_window(link)?,
             WindowOp::Resize(resize) => resize_window(resize),
             WindowOp::New(new) => new_window(item, new)?,
-            WindowOp::Layout { window, pane, choice } => select_layout(window, pane, choice)?,
+            WindowOp::Layout {
+                window,
+                pane,
+                client,
+                choice,
+            } => select_layout(window, pane, client, choice)?,
             WindowOp::Renumber(session) => {
                 if let Some(s) = session_from_id(session) {
                     session_renumber_windows(s);
@@ -325,6 +330,7 @@ unsafe fn resize_window(resize: ResizeWindow) {
 unsafe fn select_layout(
     window: WindowId,
     pane: Option<PaneId>,
+    client: Option<ClientId>,
     choice: LayoutChoice,
 ) -> Result<(), Box<dyn std::error::Error>> {
     unsafe {
@@ -333,7 +339,12 @@ unsafe fn select_layout(
         };
         server_unzoom_window(w);
 
-        let oldlayout = (*w).state.keep_old_layout();
+        // A control client that has not asked for new-layouts keeps the
+        // layout in the old format.
+        let c = client.and_then(|c| client_from_id(c));
+        let old = layout_old_format(c.map(|c| &*c));
+        let base = options_get_number___::<u32>(&*(*w).options, "pane-base-index");
+        let oldlayout = (*w).state.keep_old_layout(base, old);
 
         match choice {
             LayoutChoice::Next => {

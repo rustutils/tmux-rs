@@ -108,6 +108,9 @@ pub struct Vars<'a> {
     pub pane: Option<&'a window_pane>,
     /// The client `format_defaults` was given.
     pub client: Option<&'a client>,
+    /// The client the tree was created for (3.8's `ft->client`), which
+    /// decides the format of layouts.
+    pub creator: Option<&'a client>,
     pub buffer: Option<&'a PasteBuffer>,
     pub mouse: &'a mouse_event,
     pub host: &'a dyn VarsHost,

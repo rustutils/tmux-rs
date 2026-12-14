@@ -15,6 +15,7 @@ use std::ffi::CString;
 
 use crate::layout::set::LAYOUT_SETS;
 use crate::layout::tree::Geometry;
+use crate::layout::custom::{PaneFacts, PaneOrder};
 use crate::layout::{Layout, LayoutCellId, LayoutEvent};
 use crate::pane_list::PaneList;
 use crate::window_size::Size;
@@ -766,10 +767,86 @@ impl WindowState {
     /// select-layout keeps the layout it is about to replace for -o, and
     /// returns the one kept before (put back with `old_layout` when the
     /// new layout cannot be parsed).
-    pub fn keep_old_layout(&mut self) -> Option<CString> {
+    pub fn keep_old_layout(&mut self, base: u32, old: bool) -> Option<CString> {
         let kept = self.old_layout.take();
-        self.old_layout = self.layout.root().and_then(|root| CString::new(self.layout.dump(root)).ok());
+        self.old_layout = self
+            .layout
+            .root()
+            .and_then(|root| self.dump_layout(root, base, old))
+            .and_then(|l| CString::new(l).ok());
         kept
+    }
+
+    /// Puts the panes in the order a JSON layout says, after its cells
+    /// are assigned (`layout_parse_apply_ctx`): the floating panes on top
+    /// of the stacking order as it lists them, the active pane, and the
+    /// stack of panes active before in its place of the old one.
+    pub fn apply_pane_order(&mut self, order: &PaneOrder) -> Vec<WindowEvent> {
+        let floating: Vec<PaneId> = self.panes.z_ids().iter().copied().filter(|&p| self.is_floating(p)).collect();
+        for p in floating {
+            self.panes.z_remove(p);
+        }
+        for &p in order.floating.iter().rev() {
+            self.panes.z_push_front(p);
+        }
+        let events = order.active.map(|a| self.set_active(a, true)).unwrap_or_default();
+        for p in self.panes.stack().to_vec() {
+            self.panes.stack_remove(p);
+        }
+        for &p in order.last.iter().rev() {
+            self.panes.stack_push(p);
+        }
+        events
+    }
+
+    /// The layout under `root` as a string (`layout_dump`): JSON, or
+    /// with `old` the old format. `base` is pane-base-index. None when
+    /// it cannot be written as JSON.
+    pub fn dump_layout(&self, root: LayoutCellId, base: u32, old: bool) -> Option<String> {
+        if old {
+            return Some(self.layout.dump(root));
+        }
+        let facts = |cell: LayoutCellId, pane: PaneId| {
+            Some(PaneFacts {
+                active: self.active == Some(pane),
+                last: self.panes.stack().iter().position(|&p| p == pane).map(|i| i as u32),
+                index: self.panes.index(pane, base)?,
+                z: self.layout_zindex(cell, pane),
+            })
+        };
+        self.layout.dump_json(root, &facts)
+    }
+
+    /// The place in the stacking order of floating pane `pane`, whose
+    /// cell in the layout being written is `cell`
+    /// (`layout_cell_zindex`): the floating panes above it, counted in
+    /// the tree that cell is in. While a floating pane is zoomed, its
+    /// cell in the tree put aside is above all the others.
+    fn layout_zindex(&self, cell: LayoutCellId, pane: PaneId) -> u32 {
+        let layout = &self.layout;
+        let saved = layout.saved_pane_cell(pane) == Some(cell);
+        let floating = |c: Option<LayoutCellId>| c.and_then(|c| layout.cell(c)).is_some_and(|lc| lc.floating);
+        let mut i = 0;
+        if saved
+            && let Some(active) = self.active
+            && self.zoomed_pane() == Some(active)
+            && floating(layout.saved_pane_cell(active))
+        {
+            if pane == active {
+                return 0;
+            }
+            i += 1;
+        }
+        for &p in self.panes.z_ids() {
+            if p == pane {
+                break;
+            }
+            let other = if saved { layout.saved_pane_cell(p) } else { layout.pane_cell(p) };
+            if floating(other) {
+                i += 1;
+            }
+        }
+        i
     }
 
     /// The preset next-layout arranges: the one after the last used,
@@ -1476,10 +1553,10 @@ mod tests {
         assert_eq!(s.pick_layout(None, true, Some(&named)), LayoutPick::Parse(named.clone()));
         assert_eq!(s.pick_layout(None, true, None), LayoutPick::Nothing);
         // What is kept is the layout before.
-        assert_eq!(s.keep_old_layout(), None);
+        assert_eq!(s.keep_old_layout(0, true), None);
         let kept = s.old_layout.clone().expect("a layout kept");
         assert!(kept.to_str().unwrap().contains("80x24"), "{kept:?}");
-        assert_eq!(s.keep_old_layout(), Some(kept));
+        assert_eq!(s.keep_old_layout(0, true), Some(kept));
     }
 
     #[test]

@@ -280,16 +280,12 @@ fn a_dump_parses_back_to_the_same_layout() {
     let mut m = one(80, 24);
     split(&mut m, 0, 1, TB, -1, false).unwrap();
     split(&mut m, 0, 2, TB, -1, false).unwrap();
-    let events = m.parse(dump.as_bytes(), &[p(0), p(1), p(2)], OFF).unwrap();
+    let parsed = m.parse(dump.as_bytes(), 0, &tiled(&[p(0), p(1), p(2)]), OFF).unwrap();
     assert_eq!(
-        events,
-        vec![
-            LayoutEvent::WindowSize { sx: 80, sy: 24 },
-            LayoutEvent::FixPanes { skip: None },
-            LayoutEvent::RecalculateSizes,
-            LayoutEvent::Changed,
-        ]
+        parsed.events,
+        vec![LayoutEvent::WindowSize { sx: 80, sy: 24 }, LayoutEvent::FixPanes { skip: None }]
     );
+    assert_eq!(parsed.order, None);
     assert_eq!(m.dump(m.root().unwrap()), dump);
     m.check().unwrap();
 }
@@ -298,9 +294,16 @@ fn a_dump_parses_back_to_the_same_layout() {
 fn a_layout_with_more_cells_than_panes_loses_the_bottom_right() {
     let mut l = one(80, 24);
     split(&mut l, 0, 1, LR, -1, false).unwrap();
-    let _ = l.parse(b"78ba,80x24,0,0{40x24,0,0,0,39x24,41,0[39x18,41,0,1,39x5,41,19,2]}", &[p(0), p(1)], OFF).unwrap();
+    let _ = l
+        .parse(b"78ba,80x24,0,0{40x24,0,0,0,39x24,41,0[39x18,41,0,1,39x5,41,19,2]}", 0, &tiled(&[p(0), p(1)]), OFF)
+        .unwrap();
     assert_eq!(places(&l, &[0, 1], OFF), "%0:0,0,40x24 %1:41,0,39x24");
     l.check().unwrap();
+}
+
+/// Panes that are all tiled, as parse takes them.
+fn tiled(panes: &[PaneId]) -> Vec<(PaneId, bool)> {
+    panes.iter().map(|&p| (p, false)).collect()
 }
 
 /// A layout string with its checksum.
@@ -313,7 +316,7 @@ fn a_layout_that_is_not_taken_leaves_the_old_one() {
     let mut l = one(80, 24);
     split(&mut l, 0, 1, LR, -1, false).unwrap();
     let before = l.dump(l.root().unwrap());
-    let panes = [p(0), p(1)];
+    let panes = tiled(&[p(0), p(1)]);
     let cases = [
         ("nonsense".to_string(), "malformed layout header"),
         ("1234,80x24,0,0".to_string(), "invalid layout checksum"),
@@ -324,7 +327,7 @@ fn a_layout_that_is_not_taken_leaves_the_old_one() {
         (with_csum("80x24,0,0{40x24,0,0,0,39x23,41,0,1}"), "size mismatch after applying layout"),
     ];
     for (layout, error) in cases {
-        assert_eq!(l.parse(layout.as_bytes(), &panes, OFF), Err(error.to_string()), "{layout}");
+        assert_eq!(l.parse(layout.as_bytes(), 0, &panes, OFF), Err(error.to_string()), "{layout}");
         assert_eq!(l.dump(l.root().unwrap()), before);
         l.check().unwrap();
     }
@@ -452,7 +455,7 @@ fn random_operations_keep_the_layout_whole() {
                 }
                 9 => {
                     let dump = l.dump(l.root().unwrap());
-                    l.parse(dump.as_bytes(), &panes, status)
+                    l.parse(dump.as_bytes(), 0, &tiled(&panes), status)
                         .unwrap_or_else(|e| panic!("seed {seed} step {step}: {dump}: {e}"));
                 }
                 _ => (),
@@ -486,7 +489,7 @@ fn a_full_size_split_does_not_wrap_a_size() {
     for q in 2..11 {
         split(&mut l, 0, q, TB, -1, false);
     }
-    l.parse(dump.as_bytes(), &panes, OFF).unwrap();
+    l.parse(dump.as_bytes(), 0, &tiled(&panes), OFF).unwrap();
     let lc = l.split_pane(p(0), LR, -1, false, true, OFF).unwrap();
     let _ = l.assign_pane(lc, p(99), false);
     l.check().unwrap();
@@ -920,5 +923,78 @@ fn presets_keep_floating_panes_where_they_float() {
             c.sx * c.sy
         }).sum();
         assert!(tiled > 80 * 24 / 2, "{name}: {tiled}");
+    }
+}
+
+/// What a JSON layout says of panes 0 to 2: pane 1 is active, pane 0 was
+/// active before, pane 2 floats on top.
+fn facts(_: LayoutCellId, pane: PaneId) -> Option<super::custom::PaneFacts> {
+    Some(super::custom::PaneFacts {
+        active: pane == p(1),
+        last: (pane == p(0)).then_some(0),
+        index: pane.0,
+        z: 0,
+    })
+}
+
+#[test]
+fn a_json_dump_parses_back_with_the_panes_in_order() {
+    let mut l = one(80, 24);
+    split(&mut l, 0, 1, LR, -1, false).unwrap();
+    float(&mut l, 0, 2, (4, 2, 20, 5));
+    let dump = l.dump_json(l.root().unwrap(), &facts).unwrap();
+    assert_eq!(
+        dump,
+        concat!(
+            r#"{"V":2,"L":{"t":"h","w":80,"h":24,"x":0,"y":0,"c":["#,
+            r#"{"t":"p","w":40,"h":24,"x":0,"y":0,"l":0,"i":0,"I":"%0"},"#,
+            r#"{"t":"p","w":20,"h":5,"x":4,"y":2,"i":2,"z":0,"I":"%2"},"#,
+            r#"{"t":"p","w":39,"h":24,"x":41,"y":0,"a":true,"i":1,"I":"%1"}]}}"#
+        )
+    );
+
+    // Another window's panes go to the cells by index, floating ones too.
+    let mut m = one(80, 24);
+    split(&mut m, 0, 1, TB, -1, false).unwrap();
+    split(&mut m, 1, 2, TB, -1, false).unwrap();
+    let parsed = m.parse(dump.as_bytes(), 0, &tiled(&[p(0), p(1), p(2)]), OFF).unwrap();
+    let order = parsed.order.expect("a JSON layout's order");
+    assert_eq!(order.active, Some(p(1)));
+    assert_eq!(order.floating, [p(2)]);
+    assert_eq!(order.last, [p(0)]);
+    assert_eq!(m.dump_json(m.root().unwrap(), &facts).unwrap(), dump);
+    m.check().unwrap();
+}
+
+#[test]
+fn the_old_format_leaves_floating_panes_out() {
+    let mut l = one(80, 24);
+    float(&mut l, 0, 1, (4, 2, 20, 5));
+    assert_eq!(l.dump(l.root().unwrap()), with_csum("80x24,0,0,0"));
+    split(&mut l, 0, 2, LR, -1, false).unwrap();
+    assert_eq!(l.dump(l.root().unwrap()), with_csum("80x24,0,0{40x24,0,0,0,39x24,41,0,2}"));
+}
+
+#[test]
+fn json_layouts_are_checked_before_they_are_taken() {
+    let mut l = one(80, 24);
+    split(&mut l, 0, 1, LR, -1, false).unwrap();
+    let before = l.dump(l.root().unwrap());
+    let panes = tiled(&[p(0), p(1)]);
+    let pane = |i: u32, extra: &str| format!(r#"{{"t":"p","w":40,"h":24,"x":0,"y":0,"i":{i}{extra}}}"#);
+    let node = |a: String, b: String| format!(r#"{{"V":2,"L":{{"t":"h","w":80,"h":24,"x":0,"y":0,"c":[{a},{b}]}}}}"#);
+    let cases = [
+        (r#"{"V":2"#.to_string(), "tokenization error: 2"),
+        (r#"{"L":{}}"#.to_string(), r#"key "V" not found"#),
+        (node(pane(0, ",\"a\":true"), pane(1, ",\"a\":true")), "more than one active pane"),
+        (node(pane(0, ""), pane(0, "")), "duplicate pane index"),
+        (node(pane(0, ",\"z\":1"), pane(1, ",\"z\":1")), "duplicate pane z-index"),
+        (node(pane(0, ",\"l\":0"), pane(1, ",\"l\":0")), "duplicate last pane index"),
+        (node(pane(0, ""), pane(1, "").replace("\"h\":24", "\"h\":23")), "size mismatch after applying layout"),
+    ];
+    for (layout, error) in cases {
+        assert_eq!(l.parse(layout.as_bytes(), 0, &panes, OFF), Err(error.to_string()), "{layout}");
+        assert_eq!(l.dump(l.root().unwrap()), before);
+        l.check().unwrap();
     }
 }

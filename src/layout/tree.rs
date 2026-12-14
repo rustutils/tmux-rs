@@ -152,14 +152,14 @@ impl Layout {
         self.saved_panes.get(&pane).copied()
     }
 
-    fn c(&self, id: LayoutCellId) -> &Cell {
+    pub(super) fn c(&self, id: LayoutCellId) -> &Cell {
         match self.cells.get(&id) {
             Some(cell) => cell,
             None => panic!("layout cell {id:?} is gone"),
         }
     }
 
-    fn cm(&mut self, id: LayoutCellId) -> &mut Cell {
+    pub(super) fn cm(&mut self, id: LayoutCellId) -> &mut Cell {
         match self.cells.get_mut(&id) {
             Some(cell) => cell,
             None => panic!("layout cell {id:?} is gone"),
@@ -394,7 +394,7 @@ impl Layout {
 
     /// Whether a cell takes space in the tiled layout: it is tiled or
     /// holds a tiled cell. The walks that share space skip the others.
-    fn takes_space(&self, id: LayoutCellId) -> bool {
+    pub(super) fn takes_space(&self, id: LayoutCellId) -> bool {
         self.is_tiled(id) || self.has_tiled_child(id)
     }
 

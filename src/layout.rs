@@ -423,9 +423,16 @@ pub fn layout_search_by_border(w: &window, x: u32, y: u32) -> Option<LayoutCellI
     w.state.layout.search_by_border(w.state.layout.root()?, x, y)
 }
 
-/// The layout under `root` of `w` as a string (`layout_dump`).
-pub fn layout_dump(w: &window, root: Option<LayoutCellId>) -> Option<String> {
-    Some(w.state.layout.dump(root?))
+/// Whether client `c` reads layouts in the old format: a control client
+/// that has not asked for new-layouts.
+pub fn layout_old_format(c: Option<&client>) -> bool {
+    c.is_some_and(|c| c.flags.contains(client_flag::CONTROL) && !c.flags.contains(client_flag::CONTROL_NEWLAYOUTS))
+}
+
+/// The layout under `root` of `w` as a string (`layout_dump`): JSON, or
+/// with `old` the old format. `base` is the window's pane-base-index.
+pub fn layout_dump(w: &window, root: Option<LayoutCellId>, base: u32, old: bool) -> Option<String> {
+    w.state.dump_layout(root?, base, old)
 }
 
 /// Makes `layout` the layout of `w` (`layout_parse`), with C's error.
@@ -435,9 +442,23 @@ pub fn layout_dump(w: &window, root: Option<LayoutCellId>) -> Option<String> {
 pub unsafe fn layout_parse(w: *mut window, layout: &[u8]) -> Result<(), String> {
     unsafe {
         let status = window_get_pane_status(&*w);
-        let events = (*w).state.layout.parse(layout, (*w).state.panes.ids(), status)?;
+        let state = &(*w).state;
+        let panes: Vec<(PaneId, bool)> = state.panes.ids().iter().map(|&p| (p, state.is_floating(p))).collect();
+        let parsed = (*w).state.layout.parse(layout, (*w).id, &panes, status)?;
+        layout_apply(w, parsed.events);
+        let after = match parsed.order {
+            // A JSON layout puts the panes in its order.
+            Some(order) => {
+                let events = (*w).state.apply_pane_order(&order);
+                window_apply(w, events);
+                vec![LayoutEvent::RecalculateSizes]
+            }
+            // An old style layout tells of the change itself (3.8 keeps
+            // this for compatibility).
+            None => vec![LayoutEvent::RecalculateSizes, LayoutEvent::Changed],
+        };
+        layout_apply(w, after);
         layout_print_cell(&*w, (*w).state.layout.root(), "layout_parse");
-        layout_apply(w, events);
         Ok(())
     }
 }

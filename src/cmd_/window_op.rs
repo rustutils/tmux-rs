@@ -260,6 +260,9 @@ pub enum WindowOp {
     Layout {
         window: WindowId,
         pane: Option<crate::PaneId>,
+        /// The target client, whose flags say which format the layout
+        /// kept for -o is in.
+        client: Option<crate::ClientId>,
         choice: LayoutChoice,
     },
     /// new-window.

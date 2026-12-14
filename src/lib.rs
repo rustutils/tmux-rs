@@ -82,6 +82,7 @@ cfg_pub_mods! {
     mod input_parser;
     mod input_keys;
     mod job_;
+    mod json;
     mod key_bindings;
     mod key_string;
     mod layout;

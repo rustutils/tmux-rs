@@ -26,12 +26,9 @@ const WINDOWS: &[&str] = &[
     "list-windows",
     "-a",
     "-F",
-    "#{window_index} #{window_id} panes=#{window_panes} active=#{pane_id} zoomed=#{window_zoomed_flag}",
+    "#{window_index} #{window_id} panes=#{window_panes} active=#{pane_id} zoomed=#{window_zoomed_flag} #{window_layout}",
 ];
 
-/// The layout string is left out: 3.8 prints it as JSON (ENG-157).
-/// The pane positions and sizes say the same.
-///
 /// Runs `config` on 3.8 and this build, asks `ask` and wants the same
 /// text, which it returns.
 fn like_3_8(name: &str, config: &str, ask: &[&[&str]]) -> Vec<String> {
