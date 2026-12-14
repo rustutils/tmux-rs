@@ -94,7 +94,6 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("differs:capture-pane", "Track 3: new command flags"),
     ("differs:copy-mode", "Track 3: new command flags"),
     ("differs:display-message", "Track 3: new command flags"),
-    ("differs:move-pane", "Track 3: move-pane -M (ENG-154)"),
     ("differs:new-pane", "Track 3: new command flags (ENG-170)"),
     ("differs:split-window", "Track 3: new command flags"),
     ("differs:swap-pane", "Track 3: new command flags"),
@@ -113,40 +112,12 @@ pub const KEY_BINDINGS: &[(&str, &str)] = &[
     ("missing:prefix BTab", "Track 3: switch-mode (ENG-158)"),
     ("missing:prefix Tab", "Track 3: switch-mode (ENG-158)"),
     (
-        "missing:root C-MouseDrag1Empty",
-        "Track 3: mouse on floating panes (ENG-154)",
-    ),
-    (
-        "missing:root C-MouseDrag1Pane",
-        "Track 3: mouse on floating panes (ENG-154)",
-    ),
-    (
-        "missing:root M-MouseDown3Empty",
-        "Track 3: mouse on floating panes (ENG-154)",
-    ),
-    (
-        "missing:root M-MouseDrag1Border",
-        "Track 3: mouse on floating panes (ENG-154)",
-    ),
-    (
-        "missing:root M-MouseDrag1Pane",
-        "Track 3: mouse on floating panes (ENG-154)",
-    ),
-    (
-        "missing:root MouseDown1Control7",
-        "Track 3: mouse on floating panes (ENG-154)",
-    ),
-    (
         "missing:root MouseDown1ScrollbarDown",
         "Track 3: pane scrollbars",
     ),
     (
         "missing:root MouseDown1ScrollbarUp",
         "Track 3: pane scrollbars",
-    ),
-    (
-        "missing:root MouseDown3Empty",
-        "Track 3: mouse on floating panes (ENG-154)",
     ),
     (
         "missing:root MouseDrag1ScrollbarSlider",

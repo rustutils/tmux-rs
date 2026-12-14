@@ -1526,6 +1526,14 @@ enum MouseDrag {
     ResizePane,
     /// Copy mode's selection follows the mouse and ends at the release.
     CopySelection,
+    /// resize-pane -M on a floating pane: a border or corner resizes
+    /// it, its top border moves it.
+    ResizeFloating,
+    /// move-pane -M: the floating pane follows the mouse.
+    MoveFloating,
+    /// new-pane -M: the new floating pane spans from where the drag
+    /// started to the mouse.
+    NewPane,
 }
 
 /// A key event: the key, its mouse event and, for a key queued after

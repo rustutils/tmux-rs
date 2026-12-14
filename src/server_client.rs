@@ -987,13 +987,15 @@ unsafe fn server_client_mouse_view(c: *mut client, s: *mut session) -> MouseView
             sx: (*wp).sx,
             sy: (*wp).sy,
             visible: window_pane_visible(wp),
+            floating: window_pane_is_floating(&*window_pane_window(wp), PaneId((*wp).id)),
             ranges: (*wp)
                 .status_ranges
                 .iter()
                 .map(|sr| PaneRange { start: sr.start, end: sr.end, argument: sr.argument })
                 .collect(),
         };
-        let panes = window_panes(w).map(&pane_box).collect();
+        // Top first, as 3.8 walks them.
+        let panes = (*w).state.panes.z_ids().iter().map(|&id| pane_box(window_pane_ptr(Some(id)))).collect();
         let last_pane = (*c).mouse.last_pane.and_then(|id| {
             let wp = window_pane_find_by_id(id as u32);
             (!wp.is_null()).then(|| pane_box(wp))
@@ -1160,6 +1162,11 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, mut ev: key_event
                                 crate::pane_ops::resize_pane_mouse_update(c, m);
                             }
                             Some(MouseDrag::CopySelection) => window_copy_drag_update(c, m),
+                            Some(MouseDrag::ResizeFloating) => {
+                                crate::pane_ops::resize_floating_mouse_update(c, m);
+                            }
+                            Some(MouseDrag::MoveFloating) => crate::pane_ops::move_floating_mouse_update(c, m),
+                            Some(MouseDrag::NewPane) => crate::pane_ops::new_pane_mouse_update(c, m),
                             None => unreachable!("a drag in progress has an update"),
                         }
                         break 'out;

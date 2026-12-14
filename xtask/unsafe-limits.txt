@@ -70,7 +70,7 @@
 19 src/osdep.rs
 19 src/overlay.rs
 10 src/overlay_ops.rs
-30 src/pane_ops.rs
+42 src/pane_ops.rs
 8 src/pane_pipe.rs
 24 src/pane_prompt.rs
 14 src/paste/mod.rs

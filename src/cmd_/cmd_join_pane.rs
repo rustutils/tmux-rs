@@ -43,8 +43,8 @@ pub static CMD_MOVE_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "move-pane",
     alias: Some("movep"),
 
-    args: args_parse::new("bdD::fhvl:L::P:R::s:t:U::X:Y:z:", 0, 0, None),
-    usage: "[-bdfhv] [-D lines] [-l size] [-L columns] [-P position] [-R columns] [-s src-pane] [-t dst-pane] \
+    args: args_parse::new("bdD::fhMvl:L::P:R::s:t:U::X:Y:z:", 0, 0, None),
+    usage: "[-bdfhMv] [-D lines] [-l size] [-L columns] [-P position] [-R columns] [-s src-pane] [-t dst-pane] \
             [-U lines] [-X x-position] [-Y y-position] [-z z-index]",
 
     source: cmd_entry_flag::new(
@@ -95,10 +95,14 @@ fn cmd_join_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 }
 
 /// move-pane: as join-pane, or with -P, -z, -X, -Y, -U, -D, -L or -R
-/// moves the target pane, which must float: see [`FloatingMove`]. 3.8's
-/// -M (moving with the mouse) is not here yet (ENG-154).
+/// moves the target pane, which must float: see [`FloatingMove`]. With
+/// -M a floating pane under the mouse follows it.
 fn cmd_move_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let args = ctx.args();
+    if args.has('M') {
+        ctx.pane_op(PaneOp::MoveByMouse);
+        return Ok(CmdFlow::Done);
+    }
     if !['P', 'z', 'X', 'Y', 'U', 'D', 'L', 'R'].iter().any(|&f| args.has(f)) {
         return join(ctx);
     }
@@ -179,6 +183,7 @@ mod tests {
     fn flags_and_sizes() {
         assert_eq!(run(cmd_join_pane_exec, &[]), join(|_| {}));
         assert_eq!(run(cmd_move_pane_exec, &[]), join(|_| {}));
+        assert_eq!(run(cmd_move_pane_exec, &[('M', None), ('X', Some("3"))]), PaneOp::MoveByMouse);
         assert_eq!(
             run(cmd_join_pane_exec, &[('h', None), ('b', None), ('f', None), ('d', None)]),
             join(|j| {

@@ -166,6 +166,8 @@ pub struct PaneBox {
     pub sy: u32,
     /// Not hidden by another pane's zoom.
     pub visible: bool,
+    /// A floating pane, whose border all round is its own.
+    pub floating: bool,
     /// The ranges of the pane's status line.
     pub ranges: Vec<PaneRange>,
 }
@@ -190,7 +192,7 @@ pub struct MouseView {
     /// Where the window's panes have their status lines
     /// (pane-border-status).
     pub pane_status: pane_status,
-    /// The window's panes, in its order.
+    /// The window's panes, top first (3.8's `z_index`).
     pub panes: Vec<PaneBox>,
     /// The pane in [`ClientMouse::last_pane`], wherever it is. None
     /// when there is none or it is gone.
@@ -224,30 +226,50 @@ impl MouseView {
         ranges.iter().find(|r| x >= r.start && x < r.end).map(|r| r.hit)
     }
 
-    /// The pane at (x, y) of the window (3.8's `window_get_active_at`
-    /// without floating panes): to and including its right border,
-    /// excluding the bottom one, with the status line above it when
-    /// pane-border-status is top. A pane's own top status line wins
-    /// over the bottom border of the pane above.
+    /// The pane at (x, y) of the window (3.8's `window_get_active_at`).
+    /// A floating pane is above every tiled pane and their status
+    /// lines, and has all its borders. A tiled pane goes to and
+    /// includes its right border, but not the bottom one, with the
+    /// status line above it when pane-border-status is top. A pane's
+    /// own top status line wins over the bottom border of the pane
+    /// above.
     fn pane_at(&self, x: u32, y: u32) -> Option<&PaneBox> {
         let (x, y) = (i64::from(x), i64::from(y));
+        if let Some(p) = self.panes.iter().find(|p| p.floating && p.visible && Self::in_floating(p, x, y)) {
+            return Some(p);
+        }
         let left_right = |p: &PaneBox| x >= i64::from(p.xoff) && x <= i64::from(p.xoff) + i64::from(p.sx);
         let top = self.pane_status == pane_status::PANE_STATUS_TOP;
         if top
-            && let Some(p) =
-                self.panes.iter().find(|p| p.visible && left_right(p) && y == i64::from(p.yoff) - 1)
+            && let Some(p) = self
+                .panes
+                .iter()
+                .find(|p| p.visible && !p.floating && left_right(p) && y == i64::from(p.yoff) - 1)
         {
             return Some(p);
         }
         self.panes.iter().find(|p| {
+            if !p.visible {
+                return false;
+            }
+            if p.floating {
+                return Self::in_floating(p, x, y);
+            }
             let first = if top { i64::from(p.yoff) - 1 } else { i64::from(p.yoff) };
-            p.visible && left_right(p) && y >= first && y <= i64::from(p.yoff) + i64::from(p.sy)
+            left_right(p) && y >= first && y <= i64::from(p.yoff) + i64::from(p.sy)
         })
     }
 
+    /// Whether (x, y) is in floating pane `p` or on its border. Every
+    /// floating pane has a border until pane-border-lines can be none
+    /// (ENG-156).
+    fn in_floating(p: &PaneBox, x: i64, y: i64) -> bool {
+        let (xoff, yoff) = (i64::from(p.xoff), i64::from(p.yoff));
+        x >= xoff - 1 && x <= xoff + i64::from(p.sx) && y >= yoff - 1 && y <= yoff + i64::from(p.sy)
+    }
+
     /// Whether (px, py) is inside pane `wp` or on a border (3.8's
-    /// `server_client_check_mouse_in_pane` without scrollbars and
-    /// floating panes).
+    /// `server_client_check_mouse_in_pane` without scrollbars).
     fn place_in_pane(&self, wp: &PaneBox, px: u32, py: u32) -> Loc {
         let (px, py) = (i64::from(px), i64::from(py));
         let (xoff, yoff) = (i64::from(wp.xoff), i64::from(wp.yoff));
@@ -263,14 +285,19 @@ impl MouseView {
             || (py >= yoff && py < yoff + sy))
             && px < xoff + sx
         {
+            // A floating pane's left, top or bottom border.
+            if wp.floating && (px == xoff - 1 || py == yoff - 1 || py == yoff + sy) {
+                return Loc::of(MouseLocation::Border);
+            }
             return Loc::of(MouseLocation::Pane);
         }
 
-        // Try the pane borders.
+        // Try the pane borders. 3.8 checks the left border of every
+        // pane when the pane under the mouse floats.
         let on_border = self.panes.iter().filter(|f| f.visible).any(|f| {
             let (fx, fy) = (i64::from(f.xoff), i64::from(f.yoff));
             let (fsx, fsy) = (i64::from(f.sx), i64::from(f.sy));
-            (py >= fy - 1 && py <= fy + fsy && px == fx + fsx)
+            (py >= fy - 1 && py <= fy + fsy && (px == fx + fsx || (wp.floating && px == fx - 1)))
                 || (px >= fx - 1 && px <= fx + fsx && (py == fy + fsy || py == fy - 1))
         });
         if on_border { Loc::of(MouseLocation::Border) } else { Loc::NOWHERE }
@@ -346,6 +373,12 @@ impl ClientMouse {
     /// Whether a drag is in progress (3.8's `mouse_drag_flag` not 0).
     pub fn dragging(&self) -> bool {
         self.drag_flag != 0
+    }
+
+    /// Where the drag in progress started, in the window (on the status
+    /// line when it started there).
+    pub fn drag_start(&self) -> (u32, u32) {
+        (self.drag_x, self.drag_y)
     }
 
     /// Forget the drag in progress (the terminal started again).
@@ -505,8 +538,8 @@ impl ClientMouse {
         }
 
         // Not on the status line: a pane, a border or empty space.
-        // Scrollbars (ENG-118) and floating and modal panes (ENG-116,
-        // ENG-155) are not here yet.
+        // Scrollbars (ENG-118) and modal panes (ENG-155) are not here
+        // yet.
         let mut window_point = None;
         let mut pane = None;
         let location = match location {
@@ -608,8 +641,11 @@ impl ClientMouse {
             // Begin a drag by setting the flag to a value that stands
             // for the button. A drag from the status line keeps where it
             // started.
-            if self.drag_flag == 0 && self.drag_status {
-                (self.drag_x, self.drag_y) = (x, y);
+            if self.drag_flag == 0 {
+                (self.drag_x, self.drag_y) = match window_point {
+                    Some(point) if !self.drag_status => point,
+                    _ => (x, y),
+                };
             }
             self.drag_flag = MOUSE_BUTTONS(b) + 1;
 
@@ -655,7 +691,7 @@ mod tests {
     /// (10 to 19), a range that takes no clicks (20 to 29) and a gone
     /// window (30 to 39).
     fn view() -> MouseView {
-        let pane = |id, xoff, sx| PaneBox { id, window: 3, xoff, yoff: 0, sx, sy: 22, visible: true, ranges: Vec::new() };
+        let pane = |id, xoff, sx| PaneBox { id, window: 3, xoff, yoff: 0, sx, sy: 22, visible: true, floating: false, ranges: Vec::new() };
         let range = |start, end, hit| StatusRange { start, end, hit };
         MouseView {
             session: 0,
@@ -956,8 +992,8 @@ mod tests {
         let mut f = Feed::new();
         f.view.pane_status = pane_status::PANE_STATUS_TOP;
         f.view.panes = vec![
-            PaneBox { id: 0, window: 3, xoff: 0, yoff: 1, sx: 80, sy: 10, visible: true, ranges: Vec::new() },
-            PaneBox { id: 1, window: 3, xoff: 0, yoff: 13, sx: 80, sy: 9, visible: true, ranges: Vec::new() },
+            PaneBox { id: 0, window: 3, xoff: 0, yoff: 1, sx: 80, sy: 10, visible: true, floating: false, ranges: Vec::new() },
+            PaneBox { id: 1, window: 3, xoff: 0, yoff: 13, sx: 80, sy: 9, visible: true, floating: false, ranges: Vec::new() },
         ];
         assert_eq!(f.name(0, 5, 12, b'M'), "MouseDown1Border");
         assert_eq!(f.event.wp, 1);
@@ -984,6 +1020,7 @@ mod tests {
             sx: 80,
             sy: 21,
             visible: true,
+            floating: false,
             ranges: vec![PaneRange { start: 70, end: 73, argument: 8 }, PaneRange { start: 73, end: 76, argument: 12 }],
         }];
         assert_eq!(f.name(0, 72, 21, b'M'), "MouseDown1Control8");
@@ -1007,5 +1044,71 @@ mod tests {
         let mut f = Feed::new();
         f.view.sx = 30;
         assert_eq!(f.name(0, 35, 2, b'M'), "unknown");
+    }
+
+    /// The view with a floating pane %2 on top: 18 by 4 at 10,5, its
+    /// borders on columns 9 and 28 and rows 4 and 9.
+    fn with_floating(f: &mut Feed) {
+        let floating = PaneBox {
+            id: 2,
+            window: 3,
+            xoff: 10,
+            yoff: 5,
+            sx: 18,
+            sy: 4,
+            visible: true,
+            floating: true,
+            ranges: Vec::new(),
+        };
+        f.view.panes.insert(0, floating);
+    }
+
+    #[test]
+    fn a_floating_pane_is_above_the_tiled_ones_with_its_borders() {
+        let mut f = Feed::new();
+        with_floating(&mut f);
+        fn at(f: &mut Feed, x: u32, y: u32) -> (String, i32) {
+            let key = f.name(0, x, y, b'M');
+            f.mouse.click_timer_expired();
+            (key, f.event.wp)
+        }
+        assert_eq!(at(&mut f, 15, 7), ("MouseDown1Pane".into(), 2));
+        for (x, y) in [(9, 7), (28, 7), (15, 4), (15, 9), (9, 4), (28, 9)] {
+            assert_eq!(at(&mut f, x, y), ("MouseDown1Border".into(), 2), "{x},{y}");
+        }
+        assert_eq!(at(&mut f, 29, 7), ("MouseDown1Pane".into(), 0));
+        assert_eq!(at(&mut f, 15, 10), ("MouseDown1Pane".into(), 0));
+        // The tiled border under the floating pane is the floating
+        // pane's, and beside it the tiled panes'.
+        f.view.panes[0].xoff = 35;
+        assert_eq!(at(&mut f, 40, 7), ("MouseDown1Pane".into(), 2));
+        assert_eq!(at(&mut f, 40, 12), ("MouseDown1Border".into(), 0));
+        // A hidden floating pane is not there.
+        f.view.panes[0].visible = false;
+        assert_eq!(at(&mut f, 40, 7), ("MouseDown1Border".into(), 0));
+    }
+
+    #[test]
+    fn where_no_pane_is_is_empty() {
+        let mut f = Feed::new();
+        with_floating(&mut f);
+        f.view.panes.truncate(1);
+        assert_eq!(f.name(2, 50, 15, b'M'), "MouseDown3Empty");
+        assert_eq!((f.event.wp, f.event.w), (-1, 3));
+        assert_eq!(f.name(2, 15, 7, b'M'), "MouseDown3Pane");
+    }
+
+    #[test]
+    fn a_drag_remembers_where_it_started_in_the_window() {
+        let mut f = Feed::new();
+        f.view.status_at = 0;
+        f.view.status_lines = 2;
+        f.view.ox = 4;
+        f.sgr(0, 15, 7, b'M');
+        assert_eq!(f.name(32, 17, 8, b'M'), "MouseDrag1Pane");
+        assert_eq!(f.mouse.drag_start(), (19, 5));
+        // Later updates leave it.
+        f.sgr(32, 20, 9, b'M');
+        assert_eq!(f.mouse.drag_start(), (19, 5));
     }
 }

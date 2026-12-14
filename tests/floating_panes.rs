@@ -456,3 +456,180 @@ fn layout_presets_with_floating_panes_like_3_8() {
         "split-window -h\nsplit-window\nbreak-pane -W\nselect-layout tiled\njoin-pane\n",
     );
 }
+
+/// What `mouse_like_3_8` has `run -C` write into the recording pane
+/// at the end: the number of windows, and every pane's place and size,
+/// whether it floats and whether it is active.
+const MOUSE_DUMP: &str = "send-keys -t %0 -l '#{session_windows} #{P:#{pane_id} #{pane_left}/#{pane_top} \
+                          #{pane_width}x#{pane_height} f#{pane_floating_flag} a#{pane_active}|}'";
+
+/// Sends the SGR mouse reports `reports` (counting from 1) to a client
+/// with the mouse on and a floating pane 18 by 4 at 11,6 (its borders on
+/// columns 10 and 29 and rows 5 and 10, from 0) above pane %0, on 3.8
+/// and this build, and wants the same panes after. `extra` runs before.
+fn mouse_like_3_8(extra: &[&[&str]], reports: &[&str]) -> String {
+    use super::terminal_keys::{ANSWERS, Case, PLAIN, Pause, Run, Send, like_3_8};
+
+    let mut setup: Vec<&[&str]> = vec![
+        &["set", "-g", "mouse", "on"],
+        &["set", "-g", "default-command", "exec sleep 1000"],
+        &[
+            "new-pane", "-d", "-x", "20", "-y", "6", "-X", "10", "-Y", "5",
+        ],
+    ];
+    setup.extend_from_slice(extra);
+    let mut steps = vec![Send(ANSWERS), Pause(300)];
+    for report in reports {
+        steps.push(Send(report.as_bytes()));
+        steps.push(Pause(50));
+    }
+    steps.push(Pause(200));
+    steps.push(Run(&["run", "-C", MOUSE_DUMP]));
+    like_3_8(&Case {
+        setup: &setup,
+        steps: &steps,
+        ..PLAIN
+    })
+    .pane
+}
+
+/// A drag with the meta key moves a floating pane, from inside it or
+/// from its border (move-pane -M). A tiled pane does not move.
+#[test]
+fn moving_a_floating_pane_with_the_mouse_like_3_8() {
+    // From inside, then from the top and the left border.
+    for start in [(16, 8), (16, 6), (11, 8)] {
+        let (x, y) = start;
+        let got = mouse_like_3_8(
+            &[],
+            &[
+                &format!("\x1b[<8;{x};{y}M"),
+                &format!("\x1b[<40;{};{}M", x + 2, y + 1),
+                &format!("\x1b[<40;{};{}M", x + 5, y + 4),
+                &format!("\x1b[<8;{};{}m", x + 5, y + 4),
+            ],
+        );
+        assert!(!got.contains("11/6 18x4"), "{got}");
+    }
+    // Up and left past the window's edge, and on the tiled pane.
+    mouse_like_3_8(
+        &[],
+        &[
+            "\x1b[<8;16;8M",
+            "\x1b[<40;14;7M",
+            "\x1b[<40;2;1M",
+            "\x1b[<8;2;1m",
+        ],
+    );
+    let got = mouse_like_3_8(
+        &[],
+        &["\x1b[<8;50;15M", "\x1b[<40;52;16M", "\x1b[<8;52;16m"],
+    );
+    assert!(got.contains("11/6 18x4"), "{got}");
+}
+
+/// A drag on a floating pane's border resizes it (resize-pane -M): a
+/// corner, or the cell next to one, both ways, a left, right or bottom
+/// border one way, and the top border moves it.
+#[test]
+fn resizing_a_floating_pane_with_the_mouse_like_3_8() {
+    let cases = [
+        // Corners: top left and the cell next to it, top right, bottom
+        // left, bottom right.
+        ((11, 6), (8, 4)),
+        ((12, 6), (8, 4)),
+        ((30, 6), (34, 3)),
+        ((31, 6), (34, 3)),
+        ((11, 11), (6, 14)),
+        ((30, 11), (36, 15)),
+        // Borders: right, left, bottom, top.
+        ((30, 8), (41, 9)),
+        ((11, 8), (5, 8)),
+        ((21, 11), (21, 16)),
+        ((21, 6), (31, 2)),
+        // Too small: nothing happens, or the minimum.
+        ((30, 8), (5, 8)),
+        ((21, 11), (21, 2)),
+        ((11, 6), (40, 20)),
+    ];
+    for ((x, y), (to_x, to_y)) in cases {
+        let got = mouse_like_3_8(
+            &[],
+            &[
+                &format!("\x1b[<0;{x};{y}M"),
+                &format!(
+                    "\x1b[<32;{};{}M",
+                    i32::midpoint(x, to_x),
+                    i32::midpoint(y, to_y)
+                ),
+                &format!("\x1b[<32;{to_x};{to_y}M"),
+                &format!("\x1b[<0;{to_x};{to_y}m"),
+            ],
+        );
+        assert!(!got.is_empty());
+    }
+}
+
+/// A drag with the control key makes a floating pane from where it
+/// started to the mouse, either way (new-pane -M), from a tiled or a
+/// floating pane.
+#[test]
+fn new_floating_panes_with_the_mouse_like_3_8() {
+    for ((x, y), (to_x, to_y)) in [
+        ((41, 4), (60, 15)),
+        ((60, 20), (45, 13)),
+        ((50, 3), (50, 3)),
+        ((20, 8), (40, 18)),
+    ] {
+        let got = mouse_like_3_8(
+            &[],
+            &[
+                &format!("\x1b[<16;{x};{y}M"),
+                &format!("\x1b[<48;{};{}M", x + 1, y),
+                &format!("\x1b[<48;{to_x};{to_y}M"),
+                &format!("\x1b[<16;{to_x};{to_y}m"),
+            ],
+        );
+        assert!(got.contains("%2"), "{got}");
+    }
+}
+
+/// With pane status lines and the mouse on, the first of the buttons at
+/// the right of a pane's status line floats a tiled pane (break-pane
+/// -W) and tiles a floating one (join-pane).
+#[test]
+fn the_float_button_like_3_8() {
+    let status: &[&[&str]] = &[&["set", "-g", "pane-border-status", "top"]];
+    // %0's [f] on the top row (and the cell before it), %1's [t] on
+    // its top border (and the cell before it).
+    let click = |x: u32, y: u32| {
+        mouse_like_3_8(
+            status,
+            &[&format!("\x1b[<0;{x};{y}M"), &format!("\x1b[<0;{x};{y}m")],
+        )
+    };
+    assert!(click(71, 1).contains("%0 0/1 80x23 f0"));
+    assert!(click(72, 1).contains("%0 4/2 40x6 f1"));
+    assert!(click(21, 6).contains("%1 11/6 18x4 f1"));
+    assert!(click(22, 6).contains("%1 0/12 80x12 f0"));
+}
+
+/// Where no pane is, the third button opens a menu whose first item
+/// makes a pane, and a drag with the control key makes a floating pane.
+#[test]
+fn the_empty_part_of_a_window_with_the_mouse_like_3_8() {
+    let float: &[&[&str]] = &[&["break-pane", "-W", "-s", "%0"]];
+    // The menu opens on the press, and stays open.
+    let got = mouse_like_3_8(float, &["\x1b[<2;70;20M", "p"]);
+    assert!(got.contains("%2 0/0 80x24 f0"), "{got}");
+    let got = mouse_like_3_8(
+        float,
+        &[
+            "\x1b[<16;60;15M",
+            "\x1b[<48;61;16M",
+            "\x1b[<48;75;21M",
+            "\x1b[<16;75;21m",
+        ],
+    );
+    assert!(got.contains("%2 60/15 14x5 f1"), "{got}");
+}

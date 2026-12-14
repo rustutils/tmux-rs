@@ -38,8 +38,8 @@ pub static CMD_NEW_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "new-pane",
     alias: Some("newp"),
 
-    args: args_parse::new("Abc:de:fF:hIl:Lp:Pt:vx:X:y:Y:Z", 0, -1, None),
-    usage: "[-AbdefhILPvZ] [-c start-directory] [-e environment] [-F format] [-l size] [-p percentage] \
+    args: args_parse::new("Abc:de:fF:hIl:LMp:Pt:vx:X:y:Y:Z", 0, -1, None),
+    usage: "[-AbdefhILMPvZ] [-c start-directory] [-e environment] [-F format] [-l size] [-p percentage] \
             [-x width] [-y height] [-X x-position] [-Y y-position] [-t target-pane] [shell-command [argument ...]]",
 
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
@@ -53,14 +53,17 @@ pub static CMD_NEW_PANE_ENTRY: cmd_entry = cmd_entry {
 /// ones, -x wide and -y high at -X, -Y (or half the window wide and a
 /// quarter high, each new one further down and right), unless -L asks
 /// for a tiled pane. With -A a floating pane floats over a zoomed
-/// window and keeps it zoomed. 3.8's modal panes (-O), mouse sizing
-/// (-M), border lines and styles (-B, -s, -S, -R) and the rest of its
-/// new flags are not here yet (ENG-155, ENG-170).
+/// window and keeps it zoomed. With -M, run by a mouse drag, the
+/// floating pane spans from where the drag started to the mouse and
+/// follows it. 3.8's modal panes (-O), border lines and styles (-B, -s,
+/// -S, -R) and the rest of its new flags are not here yet (ENG-155,
+/// ENG-170).
 fn cmd_new_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let args = ctx.args();
     let kind = SplitKind::NewPane {
         tiled: args.has('L'),
         over_zoom: args.has('A'),
+        mouse: args.has('M'),
         geometry: FloatingArgs::from_args(args),
     };
     split(ctx, kind)

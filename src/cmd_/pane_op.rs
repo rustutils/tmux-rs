@@ -223,7 +223,7 @@ pub enum SplitKind {
     /// new-pane: a floating pane where `geometry` says, or with `tiled`
     /// (-L) a tiled one as split-window makes. A floating pane with
     /// `over_zoom` (-A) floats over a zoom.
-    NewPane { tiled: bool, over_zoom: bool, geometry: FloatingArgs },
+    NewPane { tiled: bool, over_zoom: bool, mouse: bool, geometry: FloatingArgs },
 }
 
 /// What join-pane and move-pane do: split the target pane (below, or
@@ -387,8 +387,11 @@ pub enum PaneOp {
     /// (resize-pane -T).
     TrimHistory(PaneId),
     /// Start resizing panes with the mouse event of the command
-    /// (resize-pane -M).
+    /// (resize-pane -M): tiled panes by the borders under the mouse, a
+    /// floating pane by its own.
     ResizeByMouse,
+    /// Start moving the floating pane under the mouse (move-pane -M).
+    MoveByMouse,
     /// Unzoom the winlink's window, or zoom the pane (resize-pane -Z).
     ToggleZoom { winlink: WinlinkId, pane: PaneId },
     /// resize-pane without -T, -M or -Z.

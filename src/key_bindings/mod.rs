@@ -258,6 +258,12 @@ macro_rules! DEFAULT_MOVE_RESIZE_MENU {
     };
 }
 
+macro_rules! DEFAULT_EMPTY_MENU {
+    () => {
+        " 'New Pane' 'p' {new-pane; join-pane} 'New Window' 'w' {new-window}"
+    };
+}
+
 macro_rules! DEFAULT_PANE_MENU {
     () => {
         concat!(
@@ -302,7 +308,7 @@ macro_rules! DEFAULT_PANE_MENU {
 
 pub unsafe fn key_bindings_init() {
     #[rustfmt::skip]
-    static DEFAULTS: [&str; 296] = [
+    static DEFAULTS: [&str; 303] = [
         // Prefix keys.
         "bind -N 'Send the prefix key' C-b { send-prefix }",
         "bind -N 'Rotate through the panes' C-o { rotate-window }",
@@ -422,6 +428,9 @@ pub unsafe fn key_bindings_init() {
         "bind -n MouseDown1Pane { select-pane -t=; send -M }",
         /* Mouse button 1 drag on pane. */
         "bind -n MouseDrag1Pane { if -F '#{||:#{pane_in_mode},#{mouse_any_flag}}' { send -M } { copy-mode -M } }",
+        "bind -n C-MouseDrag1Pane { new-pane -M }",
+        "bind -n C-MouseDrag1Empty { new-pane -M }",
+        "bind -n M-MouseDrag1Pane { move-pane -M }",
         /* Mouse wheel up on pane. */
         "bind -n WheelUpPane { if -F '#{||:#{alternate_on},#{pane_in_mode},#{mouse_any_flag}}' { send -M } { copy-mode -e } }",
         /* Mouse button 2 down on pane. */
@@ -434,14 +443,14 @@ pub unsafe fn key_bindings_init() {
         "bind -n MouseDown1Border { select-pane -t= }",
         /* Mouse button 1 drag on border. */
         "bind -n MouseDrag1Border { resize-pane -M }",
+        "bind -n M-MouseDrag1Border { move-pane -M }",
         /* Mouse button 1 down on status line. */
         "bind -n MouseDown1Status { switch-client -t= }",
         "bind -n C-MouseDown1Status { swap-window -t@ }",
-        /* Mouse button 1 down on default pane-border-format. Control7
-         * (break-pane -W and join-pane of a floating pane) waits for
-         * floating panes (ENG-152). */
+        /* Mouse button 1 down on default pane-border-format. */
         "bind -n MouseDown1Control9 { display-menu -t= -xM -yM -O -T 'Kill pane #{pane_index}?' 'Yes' 'y' { kill-pane -t= } 'No' 'n' {}}",
         "bind -n MouseDown1Control8 { resize-pane -Z }",
+        "bind -n MouseDown1Control7 { if -Ft= '#{pane_floating_flag}' { join-pane } { break-pane -W } }",
         /* Mouse wheel down on status line. */
         "bind -n WheelDownStatus { next-window }",
         /* Mouse wheel up on status line. */
@@ -455,6 +464,8 @@ pub unsafe fn key_bindings_init() {
         /* Mouse button 3 down on pane. */
         concat!( "bind -n MouseDown3Pane { if -Ft= '#{||:#{mouse_any_flag},#{&&:#{pane_in_mode},#{?#{m/r:(copy|view)-mode,#{pane_mode}},0,1}}}' { select-pane -t=; send -M } { display-menu -t= -xM -yM -T '#[align=centre]#{pane_index} (#{pane_id})' ", DEFAULT_PANE_MENU!(), " } }"),
         concat!( "bind -n M-MouseDown3Pane { display-menu -t= -xM -yM -T '#[align=centre]#{pane_index} (#{pane_id})' ", DEFAULT_PANE_MENU!(), " }"),
+        concat!("bind -n MouseDown3Empty { display-menu -t= -xM -yM -T '#[align=centre]#{window_index}:#{window_name}' ", DEFAULT_EMPTY_MENU!(), " }"),
+        concat!("bind -n M-MouseDown3Empty { display-menu -t= -xM -yM -T '#[align=centre]#{window_index}:#{window_name}' ", DEFAULT_EMPTY_MENU!(), " }"),
         /* Copy mode (emacs) keys. */
         "bind -Tcopy-mode C-Space { send -X begin-selection }",
         "bind -Tcopy-mode C-a { send -X start-of-line }",
