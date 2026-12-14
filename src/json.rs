@@ -376,6 +376,51 @@ impl Parser<'_> {
 }
 
 impl Json {
+    /// The value as compact JSON (`json_to_string`): no spaces, an
+    /// object's fields in key order, strings with their escapes as
+    /// written.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        self.append(&mut out);
+        out
+    }
+
+    /// `json_string_append`.
+    fn append(&self, out: &mut Vec<u8>) {
+        match self {
+            Self::String(s) => {
+                out.push(b'"');
+                out.extend_from_slice(s);
+                out.push(b'"');
+            }
+            Self::Number(n) => out.extend_from_slice(n.to_string().as_bytes()),
+            Self::Boolean(b) => out.extend_from_slice(if *b { b"true" } else { b"false" }),
+            Self::Object(fields) => {
+                out.push(b'{');
+                for (i, (key, value)) in fields.iter().enumerate() {
+                    if i != 0 {
+                        out.push(b',');
+                    }
+                    out.push(b'"');
+                    out.extend_from_slice(key);
+                    out.extend_from_slice(b"\":");
+                    value.append(out);
+                }
+                out.push(b'}');
+            }
+            Self::Array(members) => {
+                out.push(b'[');
+                for (i, member) in members.iter().enumerate() {
+                    if i != 0 {
+                        out.push(b',');
+                    }
+                    member.append(out);
+                }
+                out.push(b']');
+            }
+        }
+    }
+
     /// The field `key` of an object (`json_find`), None for anything
     /// else.
     pub fn find(&self, key: &str) -> Option<&Json> {
@@ -437,6 +482,13 @@ mod tests {
 
     fn err(input: &str) -> String {
         parse(input.as_bytes()).expect_err(input)
+    }
+
+    #[test]
+    fn values_are_written_compact_with_fields_in_order() {
+        // Arrays hold objects only, as in 3.8.
+        let json = parse(br#"{ "b" : [{}, {"t": true, "n": 1}], "a": "x\"y", "c": [] }"#).unwrap();
+        assert_eq!(json.to_bytes(), br#"{"a":"x\"y","b":[{},{"n":1,"t":true}],"c":[]}"#);
     }
 
     #[test]

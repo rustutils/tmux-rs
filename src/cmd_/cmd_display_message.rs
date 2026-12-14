@@ -28,8 +28,8 @@ pub static CMD_DISPLAY_MESSAGE_ENTRY: cmd_entry = cmd_entry {
     name: "display-message",
     alias: Some("display"),
 
-    args: args_parse::new("aCc:d:lINpt:F:v", 0, 1, None),
-    usage: "[-aCIlNpv] [-c target-client] [-d delay] [-F format] [-t target-pane] [message]",
+    args: args_parse::new("aCc:d:jlINpt:F:v", 0, 1, None),
+    usage: "[-aCIjlNpv] [-c target-client] [-d delay] [-F format] [-t target-pane] [message]",
 
     target: cmd_entry_flag::new(
         b't',
@@ -56,6 +56,9 @@ pub enum DisplayError {
     /// A message for nobody: without a client the message is the error.
     #[error("{0}")]
     NoClient(String),
+    /// -j and a message that is not a JSON object.
+    #[error("{0}")]
+    Json(String),
 }
 
 /// Parses -d as C's strtonum from 0 to `UINT_MAX` does, giving its error
@@ -76,12 +79,17 @@ fn parse_delay(value: &[u8]) -> Result<u32, &'static str> {
 /// line (-d delay, -N keys go on to the client, -C output is not
 /// frozen). Without a client the message is the command's error.
 ///
+/// -j takes the message as JSON (an object, with no message an empty
+/// one, which is an error) and writes it back compact. -I and -a are
+/// ignored with -j.
+///
 /// -I copies the client's standard input into the target pane, which
 /// must be empty, and waits until it ends.
 fn cmd_display_message_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let args = ctx.args();
 
-    if args.has('I') {
+    let json = args.has('j');
+    if args.has('I') && !json {
         return Ok(match ctx.target_pane() {
             Some(pane) => CmdFlow::PaneInput(pane.id),
             None => CmdFlow::Done,
@@ -97,7 +105,10 @@ fn cmd_display_message_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         delay = parse_delay(value).map_err(DisplayError::Delay)? as i32;
     }
 
-    let template = args.string(0).or_else(|| args.get('F')).unwrap_or(DISPLAY_MESSAGE_TEMPLATE);
+    let template = args
+        .string(0)
+        .or_else(|| args.get('F'))
+        .unwrap_or(if json { b"" } else { DISPLAY_MESSAGE_TEMPLATE });
 
     let session = ctx.target_session().map(|s| s.id);
     let tc = ctx.target_client();
@@ -120,7 +131,7 @@ fn cmd_display_message_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         pane: ctx.target_pane().map(|p| p.id),
     };
 
-    if args.has('a') {
+    if args.has('a') && !json {
         for (key, value) in ctx.host().format_entries(&entities) {
             ctx.print([&key[..], b"=", &value].concat());
         }
@@ -131,6 +142,11 @@ fn cmd_display_message_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         template.to_vec()
     } else {
         ctx.host().expand_with_time(&entities, args.has('v'), template)
+    };
+    let msg = if json {
+        crate::json::parse(&msg).map_err(DisplayError::Json)?.to_bytes()
+    } else {
+        msg
     };
 
     if ctx.client().is_none() {

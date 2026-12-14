@@ -415,6 +415,40 @@ fn display_message_prints_like_3_8() {
     });
 }
 
+/// display-message -j: the message is a JSON object, written back
+/// compact with its fields in order. Anything else is an error, and -a
+/// and -I are ignored.
+#[test]
+fn display_message_json_like_3_8() {
+    like_3_8(&Case {
+        clients: ONE,
+        steps: &[
+            Step::Run(&["display-message", "-pj", "-t", "main"]),
+            Step::Run(&[
+                "display-message",
+                "-pj",
+                "-t",
+                "main",
+                r##"{ "z": ["a", "b\"c"], "s" : "#{session_name}", "o": {"t": true, "n": 12} }"##,
+            ]),
+            Step::Run(&[
+                "display-message",
+                "-pjl",
+                "-t",
+                "main",
+                r##"{"s":"#{session_name}"}"##,
+            ]),
+            Step::Run(&["display-message", "-pj", "-F", "[]", "-t", "main"]),
+            Step::Run(&["display-message", "-pj", "-t", "main", "not json"]),
+            Step::Run(&["display-message", "-pj", "-t", "main", r##"{"a":1,"a":2}"##]),
+            Step::Run(&["display-message", "-pja", "-t", "main", r##"{"a":1}"##]),
+            Step::Run(&["display-message", "-pjI", "-t", "main", r##"{"a":1}"##]),
+            Step::Run(&["display-message", "-j", "-t", "main", r##"{"a":"x"}"##]),
+        ],
+        ask: &[],
+    });
+}
+
 #[test]
 fn display_message_all_formats_like_3_8() {
     // The values differ between runs (times, PIDs, ttys), the names

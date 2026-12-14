@@ -53,8 +53,6 @@ pub const OPTIONS: &[(&str, &str)] = &[
 pub const COMMANDS: &[(&str, &str)] = &[
     ("differs:capture-pane", "Track 3: new command flags"),
     ("differs:copy-mode", "Track 3: new command flags"),
-    ("differs:display-message", "Track 3: new command flags"),
-    ("differs:swap-pane", "Track 3: new command flags"),
 ];
 
 pub const KEY_BINDINGS: &[(&str, &str)] = &[

@@ -25,7 +25,7 @@ pub static CMD_SWAP_PANE_ENTRY: cmd_entry = cmd_entry {
     alias: Some("swapp"),
 
     args: args_parse::new("dDs:t:UZ", 0, 0, None),
-    usage: "[-dDUZ] [-s src-window] [-t dst-window]",
+    usage: "[-dDUZ] [-s src-pane] [-t dst-pane]",
 
     source: cmd_entry_flag::new(
         b's',
