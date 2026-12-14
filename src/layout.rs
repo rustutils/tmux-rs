@@ -161,13 +161,6 @@ pub fn layout_free(w: &mut window) {
     w.state.layout.free();
 }
 
-/// `w`'s panes from the top, each with the width of its border, for
-/// [`Layout::clamp_floating_panes`]. Every pane has a border of one
-/// until pane-border-lines has 3.8's none, which has none.
-fn layout_floating_pads(w: &window) -> Vec<(PaneId, u32)> {
-    w.state.panes.z_ids().iter().map(|&id| (id, 1)).collect()
-}
-
 /// Fits `w`'s layout to a new size (`layout_resize`).
 ///
 /// # Safety
@@ -175,7 +168,15 @@ fn layout_floating_pads(w: &window) -> Vec<(PaneId, u32)> {
 pub unsafe fn layout_resize(w: *mut window, sx: c_uint, sy: c_uint) {
     unsafe {
         let status = window_get_pane_status(&*w);
-        let panes = layout_floating_pads(&*w);
+        // The panes from the top, each with the width of its border (one,
+        // or none for pane-border-lines none), for the floating ones.
+        let panes: Vec<(PaneId, u32)> = (*w)
+            .state
+            .panes
+            .z_ids()
+            .iter()
+            .map(|&id| (id, u32::from(window_pane_has_border(&*w, &*window_pane_ptr(Some(id))))))
+            .collect();
         let events = (*w).state.layout.resize(sx, sy, status, &panes);
         layout_apply(w, events);
     }
@@ -293,14 +294,15 @@ pub unsafe fn layout_get_tiled_cell(
 
 /// Where a pane floats in `w` with the -x, -y, -X and -Y of
 /// `geometry`, `item`'s command expanding them as formats, the rest from
-/// `start` (`layout_floating_args_parse`). Every pane has a border until
-/// pane-border-lines has 3.8's none.
+/// `start` (`layout_floating_args_parse`). The pane has a border unless
+/// `lines` are none.
 ///
 /// # Safety
 /// `item` must be a valid item and `w` a valid window.
 pub unsafe fn layout_floating_args_parse(
     item: *mut cmdq_item,
     geometry: &FloatingArgs,
+    lines: pane_lines,
     w: *mut window,
     start: layout::tree::Geometry,
 ) -> Result<layout::tree::Geometry, String> {
@@ -309,7 +311,7 @@ pub unsafe fn layout_floating_args_parse(
         let mut room = layout::floating::FloatingRoom {
             sx: state.sx,
             sy: state.sy,
-            border: true,
+            border: lines != pane_lines::PANE_LINES_NONE,
             last_x: state.last_new_pane.0,
             last_y: state.last_new_pane.1,
         };
@@ -337,8 +339,8 @@ pub unsafe fn layout_floating_args_parse(
 /// (`layout_get_floating_cell`): with `SPAWN_SPLIT` (split-window on a
 /// floating pane) next to it, the same size or sharing its space,
 /// otherwise where new-pane's `geometry` says. `item`'s command expands
-/// the values as formats. Every pane has a border until
-/// pane-border-lines has 3.8's none.
+/// the values as formats. The new pane has a border unless `lines` are
+/// none.
 ///
 /// # Safety
 /// `item` must be a valid item, `w` a valid window and `wp` one of its
@@ -346,6 +348,7 @@ pub unsafe fn layout_floating_args_parse(
 pub unsafe fn layout_get_floating_cell(
     item: *mut cmdq_item,
     geometry: &FloatingArgs,
+    lines: pane_lines,
     w: *mut window,
     wp: *mut window_pane,
     flags: spawn_flags,
@@ -362,11 +365,11 @@ pub unsafe fn layout_get_floating_cell(
                 before: flags.intersects(SPAWN_BEFORE),
                 full: flags.intersects(SPAWN_FULLSIZE),
             };
-            let (old, new) = layout::floating::split_geometry(old, state.sx, state.sy, true, how)?;
+            let (old, new) = layout::floating::split_geometry(old, state.sx, state.sy, lines != pane_lines::PANE_LINES_NONE, how)?;
             state.layout.set_size(lc, old.sx, old.sy, old.xoff, old.yoff);
             new
         } else {
-            layout_floating_args_parse(item, geometry, w, layout::tree::Geometry::UNSET)?
+            layout_floating_args_parse(item, geometry, lines, w, layout::tree::Geometry::UNSET)?
         };
 
         // A pane to float over the zoom, or next to one that does, keeps

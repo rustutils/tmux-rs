@@ -329,6 +329,8 @@ pub struct SplitWindow {
     pub detached: bool,
     /// -P with the -F format if given: print the new pane.
     pub print: Option<Option<Vec<u8>>>,
+    /// -B: the new pane's pane-border-lines, by name.
+    pub border_lines: Option<Vec<u8>>,
 }
 
 /// A change to panes that a pane command makes.

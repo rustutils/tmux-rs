@@ -126,6 +126,9 @@ unsafe fn redraw_check_two_pane_colours(w: *mut window) -> Option<layout_type> {
             let Some(lc) = pane_layout_cell(wp) else {
                 continue;
             };
+            if window_pane_is_floating(&*w, PaneId((*wp).id)) {
+                continue;
+            }
             count += 1;
             let layout = &(*w).state.layout;
             let parent = layout.cell(lc).and_then(|c| c.parent).and_then(|p| layout.cell(p));
@@ -143,8 +146,6 @@ unsafe fn redraw_scene_input(c: *mut client, w: *mut window) -> SceneInput {
     unsafe {
         let wo = (*w).options;
         let (ox, oy, sx, sy) = redraw_get_window_offset(c);
-        let lines = pane_lines::try_from(options_get_number_(wo, "pane-border-lines") as i32).unwrap_or_default();
-        let status = window_shown_pane_status(w);
         let indicators = pane_border_indicator::try_from(options_get_number_(wo, "pane-border-indicators") as i32)
             .unwrap_or(pane_border_indicator::PANE_BORDER_OFF);
         let geometry = window_geometry(w);
@@ -163,11 +164,16 @@ unsafe fn redraw_scene_input(c: *mut client, w: *mut window) -> SceneInput {
                 .panes
                 .iter()
                 .rev()
-                .map(|&rect| ScenePane {
-                    rect,
-                    lines,
-                    status,
-                    scrollbar_overlay: false,
+                .map(|&rect| {
+                    // Each pane has its own lines and status line: a
+                    // floating pane's may differ from its window's.
+                    let wp = window_pane_ptr(Some(PaneId(rect.id)));
+                    ScenePane {
+                        rect,
+                        lines: window_pane_get_pane_lines(&*w, &*wp),
+                        status: window_pane_get_pane_status(wp),
+                        scrollbar_overlay: false,
+                    }
                 })
                 .collect(),
             two_panes: redraw_check_two_pane_colours(w),
@@ -541,9 +547,9 @@ unsafe fn redraw_draw_lines(d: &mut DrawCtx, c: *mut client) {
 
 /// The line of the scene a pane's status line is on, when it shows
 /// (`redraw_pane_status_line`).
-unsafe fn redraw_pane_status_line(scene: &Scene, wp: *mut window_pane, status: pane_status) -> Option<usize> {
+unsafe fn redraw_pane_status_line(scene: &Scene, wp: *mut window_pane) -> Option<usize> {
     unsafe {
-        let wy = match status {
+        let wy = match window_pane_get_pane_status(wp) {
             pane_status::PANE_STATUS_OFF => return None,
             pane_status::PANE_STATUS_TOP => (*wp).yoff - 1,
             pane_status::PANE_STATUS_BOTTOM => (*wp).yoff + (*wp).sy as i32,
@@ -596,7 +602,6 @@ unsafe fn redraw_draw(c: *mut client, wp: *mut window_pane, mut flags: RedrawFla
         }
 
         if flags.intersects(RedrawFlags::PANE_STATUS) {
-            let status = window_shown_pane_status(w);
             let mut redraw = false;
             for &loop_ in &panes {
                 if all {
@@ -604,7 +609,7 @@ unsafe fn redraw_draw(c: *mut client, wp: *mut window_pane, mut flags: RedrawFla
                 } else {
                     (*loop_).flags &= !window_pane_flags::PANE_NEWSTATUS;
                 }
-                let Some(y) = redraw_pane_status_line(&cs.scene, loop_, status) else {
+                let Some(y) = redraw_pane_status_line(&cs.scene, loop_) else {
                     continue;
                 };
                 let id = (*loop_).id;

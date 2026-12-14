@@ -24,8 +24,8 @@ pub static CMD_SPLIT_WINDOW_ENTRY: cmd_entry = cmd_entry {
     name: "split-window",
     alias: Some("splitw"),
 
-    args: args_parse::new("bc:de:fF:hIl:p:Pt:vZ", 0, -1, None),
-    usage: "[-bdefhIPvZ] [-c start-directory] [-e environment] [-F format] [-l size] [-t target-pane][shell-command]",
+    args: args_parse::new("bB:c:de:fF:hIl:p:Pt:vZ", 0, -1, None),
+    usage: "[-bdefhIPvZ] [-B border-lines] [-c start-directory] [-e environment] [-F format] [-l size] [-t target-pane][shell-command]",
 
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
@@ -38,8 +38,8 @@ pub static CMD_NEW_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "new-pane",
     alias: Some("newp"),
 
-    args: args_parse::new("Abc:de:fF:hIl:LMp:Pt:vx:X:y:Y:Z", 0, -1, None),
-    usage: "[-AbdefhILMPvZ] [-c start-directory] [-e environment] [-F format] [-l size] [-p percentage] \
+    args: args_parse::new("AbB:c:de:fF:hIl:LMp:Pt:vx:X:y:Y:Z", 0, -1, None),
+    usage: "[-AbdefhILMPvZ] [-B border-lines] [-c start-directory] [-e environment] [-F format] [-l size] [-p percentage] \
             [-x width] [-y height] [-X x-position] [-Y y-position] [-t target-pane] [shell-command [argument ...]]",
 
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
@@ -55,9 +55,9 @@ pub static CMD_NEW_PANE_ENTRY: cmd_entry = cmd_entry {
 /// for a tiled pane. With -A a floating pane floats over a zoomed
 /// window and keeps it zoomed. With -M, run by a mouse drag, the
 /// floating pane spans from where the drag started to the mouse and
-/// follows it. 3.8's modal panes (-O), border lines and styles (-B, -s,
-/// -S, -R) and the rest of its new flags are not here yet (ENG-155,
-/// ENG-170).
+/// follows it. -B gives the new pane its own pane-border-lines (none
+/// for no border). 3.8's modal panes (-O), border styles (-s, -S, -R)
+/// and the rest of its new flags are not here yet (ENG-155, ENG-170).
 fn cmd_new_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let args = ctx.args();
     let kind = SplitKind::NewPane {
@@ -112,6 +112,7 @@ fn split(ctx: &mut CmdCtx<'_>, kind: SplitKind) -> CmdResult {
         command_with_empty: empty && args.count() != 0 && !blank,
         detached: args.has('d'),
         print: args.has('P').then(|| args.get('F').map(<[u8]>::to_vec)),
+        border_lines: args.get('B').map(<[u8]>::to_vec),
     }));
     Ok(CmdFlow::Done)
 }

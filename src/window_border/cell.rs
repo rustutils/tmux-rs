@@ -35,7 +35,7 @@ pub fn border_cell(lines: pane_lines, cell_type: cell_type, index: Option<u32>, 
             gc.attr &= !GridAttr::GRID_ATTR_CHARSET;
             gc.data = Utf8Data::single(SIMPLE_BORDERS[cell_type as usize]);
         }
-        pane_lines::PANE_LINES_SPACES => {
+        pane_lines::PANE_LINES_NONE | pane_lines::PANE_LINES_SPACES => {
             gc.attr &= !GridAttr::GRID_ATTR_CHARSET;
             gc.data = Utf8Data::single(b' ');
         }

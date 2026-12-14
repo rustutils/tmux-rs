@@ -8,7 +8,7 @@ use std::os::unix::ffi::OsStrExt as _;
 use super::{VarValue, Vars};
 use crate::layout::LayoutCellId;
 use crate::timestamp::Timestamp;
-use crate::{
+use crate::{floating_pane_status, pane_lines, window_pane_is_floating, 
     EXTENDED_KEY_MODES, PaneId, colour_tostring, format_type, mode_flag, pane_status, progress_bar_state, window,
     window_mode_flags, window_pane, window_pane_flags,
 };
@@ -35,8 +35,9 @@ fn window_status(v: &Vars<'_>, w: &window) -> pane_status {
         .unwrap_or(pane_status::PANE_STATUS_OFF)
 }
 
-/// Where pane `wp`'s status line is: its window's, or none for a
-/// zoomed pane whose mode hides it (`window_pane_get_pane_status`).
+/// Where pane `wp`'s status line is: none for a zoomed pane whose mode
+/// hides it, its window's for a tiled pane, and a floating pane's own
+/// (`window_pane_get_pane_status`).
 fn pane_status_of(v: &Vars<'_>, wp: &window_pane, w: &window) -> pane_status {
     let hides = v
         .host
@@ -45,7 +46,14 @@ fn pane_status_of(v: &Vars<'_>, wp: &window_pane, w: &window) -> pane_status {
     if hides && wp.flags.intersects(window_pane_flags::PANE_ZOOMED) {
         return pane_status::PANE_STATUS_OFF;
     }
-    window_status(v, w)
+    if !window_pane_is_floating(w, PaneId(wp.id)) {
+        return window_status(v, w);
+    }
+    let lines = i32::try_from(v.host.pane_option(wp, "pane-border-lines"))
+        .ok()
+        .and_then(|n| pane_lines::try_from(n).ok())
+        .unwrap_or_default();
+    floating_pane_status(lines, v.host.pane_option(wp, "pane-border-status"))
 }
 
 /// Whether `wp` is the active pane of `w`.

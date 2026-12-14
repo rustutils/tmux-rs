@@ -259,8 +259,9 @@ pub unsafe fn pane_ptr_from_id(id: Option<PaneId>) -> *mut window_pane {
 }
 
 /// Where pane `wp`'s status line is (`window_pane_get_pane_status`):
-/// its window's, or none for a zoomed pane whose mode hides it
-/// (panes-mode, `HIDE_PANE_STATUS`). Floating panes are not ported.
+/// none for a zoomed pane whose mode hides it (panes-mode,
+/// `HIDE_PANE_STATUS`), its window's for a tiled pane, and for a
+/// floating pane see [`floating_pane_status`].
 ///
 /// # Safety
 /// `wp` must be a valid pane of a valid window.
@@ -272,7 +273,31 @@ pub unsafe fn window_pane_get_pane_status(wp: *mut window_pane) -> pane_status {
         {
             return pane_status::PANE_STATUS_OFF;
         }
-        window_get_pane_status(&*window_pane_window(wp))
+        let w = &*window_pane_window(wp);
+        if !window_pane_is_floating(w, PaneId((*wp).id)) {
+            return window_get_pane_status(w);
+        }
+        let status = options_get_number___::<i64>(&*(*wp).options, "pane-border-status");
+        floating_pane_status(window_pane_get_pane_lines(w, &*wp), status)
+    }
+}
+
+/// Where a floating pane's status line is, from its pane-border-lines
+/// and pane-border-status (the floating part of
+/// `window_pane_get_pane_status`): none without a border, otherwise its
+/// pane-border-status, with top-floating and bottom-floating as top and
+/// bottom.
+pub fn floating_pane_status(lines: pane_lines, status: i64) -> pane_status {
+    if lines == pane_lines::PANE_LINES_NONE {
+        return pane_status::PANE_STATUS_OFF;
+    }
+    match status {
+        PANE_STATUS_TOP_FLOATING => pane_status::PANE_STATUS_TOP,
+        PANE_STATUS_BOTTOM_FLOATING => pane_status::PANE_STATUS_BOTTOM,
+        n => i32::try_from(n)
+            .ok()
+            .and_then(|n| pane_status::try_from(n).ok())
+            .unwrap_or(pane_status::PANE_STATUS_OFF),
     }
 }
 
@@ -293,27 +318,25 @@ pub fn window_pane_get_pane_lines(w: &window, wp: &window_pane) -> pane_lines {
     pane_lines::try_from(lines).unwrap_or_default()
 }
 
-/// Where the status lines of the panes window `w` shows are, for code
-/// that asks once for the window: as [`window_pane_get_pane_status`],
-/// because a zoomed window shows only its active pane, which is the
-/// only pane that can have `PANE_ZOOMED`.
-///
-/// # Safety
-/// `w` must be a valid window.
-pub unsafe fn window_shown_pane_status(w: *mut window) -> pane_status {
-    unsafe {
-        if (*w).state.zoomed
-            && let Some(wp) = (*w).state.active.and_then(|id| pane_from_id(id))
-        {
-            return window_pane_get_pane_status(wp);
-        }
-        window_get_pane_status(&*w)
-    }
+/// The lines window `w` draws its panes' borders with: its
+/// pane-border-lines (`window_get_pane_lines`). A new floating pane has
+/// a border unless they are none.
+pub fn window_get_pane_lines(w: &window) -> pane_lines {
+    // SAFETY: a window's options are allocated with it.
+    let lines: i32 = unsafe { options_get_number___(&*w.options, "pane-border-lines") };
+    pane_lines::try_from(lines).unwrap_or_default()
+}
+
+/// Whether pane `wp` of `w` has a border of one cell around it (its
+/// pane-border-lines are not none). This matters to floating panes: a
+/// tiled pane with none has its border drawn as spaces.
+pub fn window_pane_has_border(w: &window, wp: &window_pane) -> bool {
+    window_pane_get_pane_lines(w, wp) != pane_lines::PANE_LINES_NONE
 }
 
 /// Where window `w`'s pane status lines are (`window_get_pane_status`):
-/// its pane-border-status. 3.8's floating variants count as off there,
-/// floating panes are not ported.
+/// its pane-border-status, with top-floating and bottom-floating as off
+/// (they are for floating panes only).
 pub fn window_get_pane_status(w: &window) -> pane_status {
     // SAFETY: a window's options are allocated with it.
     let status: i32 = unsafe { options_get_number___(&*w.options, "pane-border-status") };
@@ -1979,9 +2002,7 @@ pub unsafe fn window_geometry(w: *mut window) -> window_visible::WindowGeometry 
                 window_visible::PaneRect {
                     visible: window_pane_visible(wp),
                     floating,
-                    // Until pane-border-lines has none, every pane has a
-                    // border.
-                    no_border: false,
+                    no_border: floating && window_pane_get_pane_lines(&*w, &*wp) == pane_lines::PANE_LINES_NONE,
                     ..window_visible::PaneRect::tiled(id.0, (*wp).xoff, (*wp).yoff, (*wp).sx, (*wp).sy)
                 }
             })
@@ -2242,3 +2263,22 @@ pub unsafe fn screen_set_default_cursor(s: *mut screen, oo: *mut options) {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_floating_pane_has_its_own_status_line() {
+        use pane_lines::{PANE_LINES_NONE, PANE_LINES_SINGLE};
+        use pane_status::{PANE_STATUS_BOTTOM, PANE_STATUS_OFF, PANE_STATUS_TOP};
+        assert_eq!(floating_pane_status(PANE_LINES_SINGLE, 0), PANE_STATUS_OFF);
+        assert_eq!(floating_pane_status(PANE_LINES_SINGLE, 1), PANE_STATUS_TOP);
+        assert_eq!(floating_pane_status(PANE_LINES_SINGLE, 2), PANE_STATUS_BOTTOM);
+        assert_eq!(floating_pane_status(PANE_LINES_SINGLE, PANE_STATUS_TOP_FLOATING), PANE_STATUS_TOP);
+        assert_eq!(floating_pane_status(PANE_LINES_SINGLE, PANE_STATUS_BOTTOM_FLOATING), PANE_STATUS_BOTTOM);
+        // Without a border there is nowhere to put it.
+        assert_eq!(floating_pane_status(PANE_LINES_NONE, PANE_STATUS_TOP_FLOATING), PANE_STATUS_OFF);
+        assert_eq!(floating_pane_status(PANE_LINES_SINGLE, 99), PANE_STATUS_OFF);
+    }
+}

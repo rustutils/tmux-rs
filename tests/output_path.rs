@@ -672,7 +672,39 @@ screens_like_3_8! {
           &["new-pane", "-A", "-x", "16", "-y", "5", "-X", "2", "-Y", "1", "sleep 1000"]],
     only_floating_panes_left_like_3_8 =>
         &[FLOAT, &["set", "-g", "fill-character", "#{?is_inside,i,o}"], &["kill-pane", "-t", ":.0"]],
+    a_floating_pane_without_a_border_like_3_8 =>
+        &[SPLIT_H, FLOAT_NONE, &["select-pane", "-t", ":.0"]],
+    a_floating_pane_without_a_border_on_top_like_3_8 =>
+        &[SPLIT_H, FLOAT, FLOAT_NONE],
+    tiled_panes_with_no_border_lines_like_3_8 =>
+        &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-lines", "none"]],
+    floating_status_lines_at_the_top_like_3_8 =>
+        &[SPLIT_H, FLOAT, FLOAT_NONE, &["set", "-g", "pane-border-status", "top-floating"]],
+    floating_status_lines_at_the_bottom_like_3_8 =>
+        &[SPLIT_H, FLOAT, &["set", "-g", "pane-border-status", "bottom-floating"]],
+    status_lines_of_floating_and_tiled_panes_like_3_8 =>
+        &[SPLIT_H, FLOAT, &["set", "-g", "pane-border-status", "top"]],
+    arrows_on_a_floating_pane_like_3_8 =>
+        &[SPLIT_H, FLOAT, &["set", "-g", "pane-border-indicators", "arrows"]],
+    a_floating_pane_with_its_own_border_lines_like_3_8 =>
+        &[SPLIT_H, &["new-pane", "-B", "double", "-x", "16", "-y", "5", "-X", "2", "-Y", "1", "sleep 1000"]],
 }
+
+/// A floating pane of 16 by 5 at 6,3 without a border (ENG-156).
+const FLOAT_NONE: &[&str] = &[
+    "new-pane",
+    "-B",
+    "none",
+    "-x",
+    "16",
+    "-y",
+    "5",
+    "-X",
+    "6",
+    "-Y",
+    "3",
+    "sleep 1000",
+];
 
 /// A floating pane of 16 by 5 at 2,1 (ENG-152).
 const FLOAT: &[&str] = &[

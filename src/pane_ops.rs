@@ -526,6 +526,7 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
             server_unzoom_window(w);
         }
         let floating = window_pane_is_floating(&*w, resize.pane);
+        let no_lines = !window_pane_has_border(&*w, &*wp);
 
         // A zoomed window was unzoomed, which may have replaced the
         // pane's cell.
@@ -534,7 +535,7 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
         if let Some(width) = &resize.width {
             x = size_percentage(width, (*w).state.sx).map_err(|cause| format!("width {cause}"))?;
             if floating {
-                resize_floating_to(&mut *w, resize.pane, layout_type::LAYOUT_LEFTRIGHT, x as u32)?;
+                resize_floating_to(&mut *w, resize.pane, layout_type::LAYOUT_LEFTRIGHT, x as u32, no_lines)?;
             } else {
                 layout_resize_pane_to(wp, layout_type::LAYOUT_LEFTRIGHT, x as u32);
             }
@@ -546,7 +547,7 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
                 y = y.saturating_add(1);
             }
             if floating {
-                resize_floating_to(&mut *w, resize.pane, layout_type::LAYOUT_TOPBOTTOM, y as u32)?;
+                resize_floating_to(&mut *w, resize.pane, layout_type::LAYOUT_TOPBOTTOM, y as u32, no_lines)?;
             } else {
                 layout_resize_pane_to(wp, layout_type::LAYOUT_TOPBOTTOM, y as u32);
             }
@@ -594,15 +595,14 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
     }
 }
 
-/// Sets floating pane `pane` of `w` to `size` cells with its border in
-/// direction `type_` (`layout_resize_floating_pane_to`).
-fn resize_floating_to(w: &mut window, pane: PaneId, type_: layout_type, size: u32) -> Result<(), String> {
-    // Every pane has a border until pane-border-lines has none
-    // (ENG-156).
+/// Sets floating pane `pane` of `w` to `size` cells in direction
+/// `type_`, with its border unless `no_lines`
+/// (`layout_resize_floating_pane_to`).
+fn resize_floating_to(w: &mut window, pane: PaneId, type_: layout_type, size: u32, no_lines: bool) -> Result<(), String> {
     let changed = w
         .state
         .layout
-        .resize_floating_pane_to(pane, type_, size, false)
+        .resize_floating_pane_to(pane, type_, size, no_lines)
         .map_err(|cause| format!("size {cause}"))?;
     if changed {
         redraw_invalidate_scene(w);
@@ -884,9 +884,7 @@ pub(crate) unsafe fn new_pane_mouse_update(c: *mut client, m: *mut mouse_event) 
         let ((x, y), _) = mouse_drag_points(&*m);
         let (start_x, start_y) = (*c).mouse.drag_start();
         let (start_x, start_y) = (start_x as i32, start_y as i32);
-        // Every pane has a border until pane-border-lines can be none
-        // (ENG-156).
-        let border = 1;
+        let border = i32::from(window_pane_has_border(&*w, &*wp));
 
         // C's unsigned sizes: a size of 0 wraps and is clamped below.
         let (xoff, mut sx) = if x >= start_x {
@@ -1041,7 +1039,7 @@ unsafe fn float_pane(
         }
         let layout = &(*w).state.layout;
         let start = layout.pane_cell(pane).and_then(|lc| layout.cell(lc)).expect("a pane with a cell").fg;
-        let g = layout_floating_args_parse(item, geometry, w, start)
+        let g = layout_floating_args_parse(item, geometry, window_get_pane_lines(&*w), w, start)
             .map_err(|cause| format!("failed to float pane: {cause}"))?;
         let status = window_get_pane_status(&*w);
         (*w).state.float_pane(pane, g, status);
@@ -1072,9 +1070,7 @@ unsafe fn move_floating(item: *mut cmdq_item, op: MoveFloating) -> Result<(), St
         let c = (*w).state.layout.cell(lc).expect("a cell");
         let (sx, sy, old_x, old_y) = (c.sx as i32, c.sy as i32, c.xoff, c.yoff);
         let (wx, wy) = ((*w).state.sx as i32, (*w).state.sy as i32);
-        // Every pane has a border until pane-border-lines has none
-        // (ENG-156).
-        let border = 1;
+        let border = i32::from(window_pane_has_border(&*w, &*window_pane_ptr(Some(op.pane))));
         let (mut xoff, mut yoff) = (old_x, old_y);
         match op.how {
             FloatingMove::Place(place) => {
@@ -1412,12 +1408,24 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
             return Err("command cannot be given for empty pane".into());
         }
 
+        // -B gives the pane its own border lines, else they are the
+        // window's.
+        let lines = match &split.border_lines {
+            None => window_get_pane_lines(&*w),
+            Some(name) => {
+                let name = String::from_utf8_lossy(name);
+                let entry = options_search("pane-border-lines").expect("pane-border-lines is in the table");
+                let n = entry.find_choice(&name).map_err(|cause| format!("pane-border-lines {cause}"))?;
+                pane_lines::try_from(n as i32).expect("a choice of pane-border-lines")
+            }
+        };
+
         let lc = if floating {
             let geometry = match &split.kind {
                 SplitKind::NewPane { geometry, .. } => geometry.clone(),
                 SplitKind::SplitWindow => FloatingArgs::default(),
             };
-            layout_get_floating_cell(item, &geometry, w, wp, flags)
+            layout_get_floating_cell(item, &geometry, lines, w, wp, flags)
         } else {
             layout_get_tiled_cell(item, split.size.as_ref(), w, wp, type_, flags)
         };
@@ -1451,6 +1459,9 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
                 return Err(format!("create pane failed: {cause}").into());
             }
         };
+        if split.border_lines.is_some() {
+            options_set_number((*new_wp).options, "pane-border-lines", lines as i64);
+        }
         if input {
             match window_pane_start_input(new_wp, item) {
                 Err(cause) => {

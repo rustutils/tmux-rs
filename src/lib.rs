@@ -1008,6 +1008,8 @@ enum pane_lines {
     PANE_LINES_SIMPLE,
     PANE_LINES_NUMBER,
     PANE_LINES_SPACES,
+    /// Spaces for a tiled pane, no border for a floating one.
+    PANE_LINES_NONE,
 }
 
 #[repr(i32)]
@@ -1381,6 +1383,12 @@ enum pane_status {
     PANE_STATUS_TOP,
     PANE_STATUS_BOTTOM,
 }
+
+/// pane-border-status values past [`pane_status`]: a status line at the
+/// top or bottom of floating panes only, off for tiled ones (3.8 has
+/// them as plain numbers too).
+const PANE_STATUS_TOP_FLOATING: i64 = 3;
+const PANE_STATUS_BOTTOM_FLOATING: i64 = 4;
 
 /// Layout direction.
 #[repr(i32)]

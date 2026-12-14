@@ -168,6 +168,11 @@ pub struct PaneBox {
     pub visible: bool,
     /// A floating pane, whose border all round is its own.
     pub floating: bool,
+    /// A floating pane without a border (pane-border-lines none).
+    pub no_border: bool,
+    /// Where the pane's own status line is
+    /// (`window_pane_get_pane_status`).
+    pub status: pane_status,
     /// The ranges of the pane's status line.
     pub ranges: Vec<PaneRange>,
 }
@@ -189,8 +194,8 @@ pub struct MouseView {
     pub sy: u32,
     /// The current window.
     pub window: i32,
-    /// Where the window's panes have their status lines
-    /// (pane-border-status).
+    /// Where the window's tiled panes have their status lines
+    /// (pane-border-status, `window_get_pane_status`).
     pub pane_status: pane_status,
     /// The window's panes, top first (3.8's `z_index`).
     pub panes: Vec<PaneBox>,
@@ -260,12 +265,14 @@ impl MouseView {
         })
     }
 
-    /// Whether (x, y) is in floating pane `p` or on its border. Every
-    /// floating pane has a border until pane-border-lines can be none
-    /// (ENG-156).
+    /// Whether (x, y) is in floating pane `p` or on its border, if it
+    /// has one.
     fn in_floating(p: &PaneBox, x: i64, y: i64) -> bool {
-        let (xoff, yoff) = (i64::from(p.xoff), i64::from(p.yoff));
-        x >= xoff - 1 && x <= xoff + i64::from(p.sx) && y >= yoff - 1 && y <= yoff + i64::from(p.sy)
+        let (xoff, yoff, sx, sy) = (i64::from(p.xoff), i64::from(p.yoff), i64::from(p.sx), i64::from(p.sy));
+        if p.no_border {
+            return x >= xoff && x < xoff + sx && y >= yoff && y < yoff + sy;
+        }
+        x >= xoff - 1 && x <= xoff + sx && y >= yoff - 1 && y <= yoff + sy
     }
 
     /// Whether (px, py) is inside pane `wp` or on a border (3.8's
@@ -274,19 +281,19 @@ impl MouseView {
         let (px, py) = (i64::from(px), i64::from(py));
         let (xoff, yoff) = (i64::from(wp.xoff), i64::from(wp.yoff));
         let (sx, sy) = (i64::from(wp.sx), i64::from(wp.sy));
-        let status_line = match self.pane_status {
+        let status_line = match wp.status {
             pane_status::PANE_STATUS_TOP => yoff - 1,
             pane_status::PANE_STATUS_BOTTOM => yoff + sy,
             pane_status::PANE_STATUS_OFF => -1,
         };
-        let status_on = self.pane_status != pane_status::PANE_STATUS_OFF;
+        let status_on = wp.status != pane_status::PANE_STATUS_OFF;
         if ((status_on && py != status_line && py != yoff + sy)
             || (yoff == 0 && py < sy)
             || (py >= yoff && py < yoff + sy))
             && px < xoff + sx
         {
             // A floating pane's left, top or bottom border.
-            if wp.floating && (px == xoff - 1 || py == yoff - 1 || py == yoff + sy) {
+            if wp.floating && !wp.no_border && (px == xoff - 1 || py == yoff - 1 || py == yoff + sy) {
                 return Loc::of(MouseLocation::Border);
             }
             return Loc::of(MouseLocation::Pane);
@@ -294,7 +301,7 @@ impl MouseView {
 
         // Try the pane borders. 3.8 checks the left border of every
         // pane when the pane under the mouse floats.
-        let on_border = self.panes.iter().filter(|f| f.visible).any(|f| {
+        let on_border = self.panes.iter().filter(|f| f.visible && !(f.floating && f.no_border)).any(|f| {
             let (fx, fy) = (i64::from(f.xoff), i64::from(f.yoff));
             let (fsx, fsy) = (i64::from(f.sx), i64::from(f.sy));
             (py >= fy - 1 && py <= fy + fsy && (px == fx + fsx || (wp.floating && px == fx - 1)))
@@ -306,7 +313,7 @@ impl MouseView {
     /// The range of pane `wp`'s status line at (px, py), if the line is
     /// there (3.8's `window_pane_status_get_range`).
     fn pane_range(&self, wp: &PaneBox, px: u32, py: u32) -> Option<PaneRange> {
-        let line = match self.pane_status {
+        let line = match wp.status {
             pane_status::PANE_STATUS_OFF => return None,
             pane_status::PANE_STATUS_TOP => i64::from(wp.yoff) - 1,
             pane_status::PANE_STATUS_BOTTOM => i64::from(wp.yoff) + i64::from(wp.sy),
@@ -691,7 +698,7 @@ mod tests {
     /// (10 to 19), a range that takes no clicks (20 to 29) and a gone
     /// window (30 to 39).
     fn view() -> MouseView {
-        let pane = |id, xoff, sx| PaneBox { id, window: 3, xoff, yoff: 0, sx, sy: 22, visible: true, floating: false, ranges: Vec::new() };
+        let pane = |id, xoff, sx| PaneBox { id, window: 3, xoff, yoff: 0, sx, sy: 22, visible: true, floating: false, no_border: false, status: pane_status::PANE_STATUS_OFF, ranges: Vec::new() };
         let range = |start, end, hit| StatusRange { start, end, hit };
         MouseView {
             session: 0,
@@ -992,9 +999,12 @@ mod tests {
         let mut f = Feed::new();
         f.view.pane_status = pane_status::PANE_STATUS_TOP;
         f.view.panes = vec![
-            PaneBox { id: 0, window: 3, xoff: 0, yoff: 1, sx: 80, sy: 10, visible: true, floating: false, ranges: Vec::new() },
-            PaneBox { id: 1, window: 3, xoff: 0, yoff: 13, sx: 80, sy: 9, visible: true, floating: false, ranges: Vec::new() },
+            PaneBox { id: 0, window: 3, xoff: 0, yoff: 1, sx: 80, sy: 10, visible: true, floating: false, no_border: false, status: pane_status::PANE_STATUS_OFF, ranges: Vec::new() },
+            PaneBox { id: 1, window: 3, xoff: 0, yoff: 13, sx: 80, sy: 9, visible: true, floating: false, no_border: false, status: pane_status::PANE_STATUS_OFF, ranges: Vec::new() },
         ];
+        for p in &mut f.view.panes {
+            p.status = pane_status::PANE_STATUS_TOP;
+        }
         assert_eq!(f.name(0, 5, 12, b'M'), "MouseDown1Border");
         assert_eq!(f.event.wp, 1);
         f.mouse.click_timer_expired();
@@ -1021,6 +1031,8 @@ mod tests {
             sy: 21,
             visible: true,
             floating: false,
+            no_border: false,
+            status: pane_status::PANE_STATUS_BOTTOM,
             ranges: vec![PaneRange { start: 70, end: 73, argument: 8 }, PaneRange { start: 73, end: 76, argument: 12 }],
         }];
         assert_eq!(f.name(0, 72, 21, b'M'), "MouseDown1Control8");
@@ -1058,6 +1070,8 @@ mod tests {
             sy: 4,
             visible: true,
             floating: true,
+            no_border: false,
+            status: pane_status::PANE_STATUS_OFF,
             ranges: Vec::new(),
         };
         f.view.panes.insert(0, floating);
@@ -1110,5 +1124,20 @@ mod tests {
         // Later updates leave it.
         f.sgr(32, 20, 9, b'M');
         assert_eq!(f.mouse.drag_start(), (19, 5));
+    }
+
+    #[test]
+    fn a_floating_pane_without_a_border_is_only_its_inside() {
+        let mut f = Feed::new();
+        with_floating(&mut f);
+        f.view.panes[0].no_border = true;
+        assert_eq!(f.name(0, 10, 5, b'M'), "MouseDown1Pane");
+        assert_eq!(f.event.wp, 2);
+        f.mouse.click_timer_expired();
+        for (x, y) in [(9, 7), (28, 7), (15, 4), (15, 9)] {
+            assert_eq!(f.name(0, x, y, b'M'), "MouseDown1Pane", "{x},{y}");
+            assert_eq!(f.event.wp, 0, "{x},{y}");
+            f.mouse.click_timer_expired();
+        }
     }
 }

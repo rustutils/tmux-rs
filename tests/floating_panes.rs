@@ -17,7 +17,8 @@ const PANES: &[&str] = &[
     "-a",
     "-F",
     "#{window_index}.#{pane_index} #{pane_id} #{pane_left},#{pane_top} #{pane_width}x#{pane_height} \
-     floating=#{pane_floating_flag} z=#{pane_z} flags=#{pane_flags} active=#{pane_active}",
+     floating=#{pane_floating_flag} z=#{pane_z} flags=#{pane_flags} active=#{pane_active} \
+     at=#{pane_at_top}#{pane_at_bottom}",
 ];
 
 const WINDOWS: &[&str] = &[
@@ -632,4 +633,116 @@ fn the_empty_part_of_a_window_with_the_mouse_like_3_8() {
         ],
     );
     assert!(got.contains("%2 60/15 14x5 f1"), "{got}");
+}
+
+/// pane-border-lines none, for a window or with new-pane -B for one
+/// pane, gives floating panes no border: their size, place, the cascade
+/// of new panes, moving, resizing, floating a tiled pane, splitting and
+/// a smaller window take none (ENG-156).
+#[test]
+fn floating_panes_without_a_border_like_3_8() {
+    like_3_8(
+        "b-sized",
+        "new-pane -B none -x 30 -y 10 -X 5 -Y 3\nnew-pane -B double -x 30 -y 10 -X 5 -Y 3\n",
+    );
+    like_3_8("b-bad", "new-pane -B nothing\n");
+    like_3_8(
+        "b-split",
+        "new-pane -B none -x 20 -y 6\nsplit-window -B heavy\nsplit-window -h -B none\n",
+    );
+    like_3_8("b-split-tiled", "split-window -B none\n");
+    like_3_8(
+        "none-cascade",
+        "set -g pane-border-lines none\nnew-pane\nnew-pane\nnew-pane\n",
+    );
+    like_3_8(
+        "none-split",
+        "set -g pane-border-lines none\nnew-pane -x 20 -y 6 -X 2 -Y 2\nsplit-window\nsplit-window -hb\n",
+    );
+    for place in ["top-left", "bottom-right", "centre"] {
+        like_3_8(
+            &format!("none-place-{place}"),
+            &format!("new-pane -B none -x 20 -y 6\nmove-pane -P {place}\n"),
+        );
+    }
+    like_3_8(
+        "none-move",
+        "new-pane -B none -x 20 -y 6\nmove-pane -X 0 -Y 0\nmove-pane -X 50% -Y 3 -R 2\n",
+    );
+    like_3_8(
+        "none-resize",
+        "new-pane -B none -x 20 -y 6\nresize-pane -x 30 -y 8\nresize-pane -x 2\n",
+    );
+    like_3_8(
+        "none-float",
+        "set -g pane-border-lines none\nsplit-window\nbreak-pane -W -x 30 -y 8 -X 0 -Y 0\n",
+    );
+    like_3_8(
+        "none-later",
+        "new-pane -x 20 -y 6\nset -p pane-border-lines none\nmove-pane -P top-left\n",
+    );
+    like_3_8(
+        "none-smaller",
+        "set -g window-size manual\nnew-pane -B none -x 70 -y 20 -X 5 -Y 3\nnew-pane -x 70 -y 20 -X 5 -Y 3\n\
+         resize-window -x 40 -y 12\n",
+    );
+}
+
+/// The floating values of pane-border-status give floating panes a
+/// status line and tiled ones none, and a floating pane without a
+/// border has none (ENG-156).
+#[test]
+fn floating_pane_status_lines_like_3_8() {
+    for status in ["top-floating", "bottom-floating", "top", "bottom"] {
+        let panes = like_3_8(
+            &format!("status-{status}"),
+            &format!(
+                "split-window\nnew-pane -x 20 -y 6\nnew-pane -B none -x 20 -y 6\nset -g pane-border-status {status}\n"
+            ),
+        );
+        assert!(panes.contains("floating=1"), "{panes}");
+    }
+    like_3_8(
+        "status-per-pane",
+        "new-pane -x 20 -y 6\nset -p pane-border-status top-floating\nselect-pane -t :.0\nset -p pane-border-status bottom\n",
+    );
+}
+
+/// The mouse on a floating pane without a border: where its border was
+/// is the pane below, a drag inside moves it, and a new pane made with
+/// the mouse has no border either when the window has none (ENG-156).
+#[test]
+fn the_mouse_on_a_floating_pane_without_a_border_like_3_8() {
+    let none: &[&[&str]] = &[&["set", "-p", "-t", "%1", "pane-border-lines", "none"]];
+    // A drag from where the left border was resizes nothing.
+    let got = mouse_like_3_8(
+        none,
+        &[
+            "\x1b[<0;11;8M",
+            "\x1b[<32;8;8M",
+            "\x1b[<32;5;8M",
+            "\x1b[<0;5;8m",
+        ],
+    );
+    assert!(got.contains("%1 11/6 18x4"), "{got}");
+    let got = mouse_like_3_8(
+        none,
+        &[
+            "\x1b[<8;16;8M",
+            "\x1b[<40;18;9M",
+            "\x1b[<40;21;12M",
+            "\x1b[<8;21;12m",
+        ],
+    );
+    assert!(got.contains("%1 16/10 18x4"), "{got}");
+    let window: &[&[&str]] = &[&["set", "-g", "pane-border-lines", "none"]];
+    mouse_like_3_8(
+        window,
+        &[
+            "\x1b[<16;41;4M",
+            "\x1b[<48;42;4M",
+            "\x1b[<48;60;15M",
+            "\x1b[<16;60;15m",
+        ],
+    );
 }

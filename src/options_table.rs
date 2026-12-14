@@ -55,12 +55,12 @@ static OPTIONS_TABLE_CURSOR_STYLE_LIST: [&str; 7] = [
     "blinking-bar",
     "bar",
 ];
-static OPTIONS_TABLE_PANE_STATUS_LIST: [&str; 3] = ["off", "top", "bottom"];
+static OPTIONS_TABLE_PANE_STATUS_LIST: [&str; 5] = ["off", "top", "bottom", "top-floating", "bottom-floating"];
 static OPTIONS_TABLE_PANE_BORDER_INDICATORS_LIST: [&str; 4] = ["off", "colour", "arrows", "both"];
-// tmux 3.8 also has "none", which changes the layout: panes then have
-// no border between them. That comes with floating panes.
-static OPTIONS_TABLE_PANE_BORDER_LINES_LIST: [&str; 6] =
-    ["single", "double", "heavy", "simple", "number", "spaces"];
+// "none" draws a tiled pane's border as spaces, and gives a floating
+// pane no border at all.
+static OPTIONS_TABLE_PANE_BORDER_LINES_LIST: [&str; 7] =
+    ["single", "double", "heavy", "simple", "number", "spaces", "none"];
 static OPTIONS_TABLE_POPUP_BORDER_LINES_LIST: [&str; 7] = [
     "single", "double", "heavy", "simple", "rounded", "padded", "none",
 ];
@@ -1601,7 +1601,7 @@ pub static OPTIONS_TABLE: [options_table_entry; 260] = [
     options_table_entry {
         name: "pane-border-lines",
         type_: OptionType::Choice,
-        scope: OPTIONS_TABLE_WINDOW,
+        scope: OPTIONS_TABLE_WINDOW | OPTIONS_TABLE_PANE,
         choices: &OPTIONS_TABLE_PANE_BORDER_LINES_LIST,
         default_num: pane_lines::PANE_LINES_SINGLE as i64,
         text: Some(
@@ -1612,7 +1612,7 @@ pub static OPTIONS_TABLE: [options_table_entry; 260] = [
     options_table_entry {
         name: "pane-border-status",
         type_: OptionType::Choice,
-        scope: OPTIONS_TABLE_WINDOW,
+        scope: OPTIONS_TABLE_WINDOW | OPTIONS_TABLE_PANE,
         choices: &OPTIONS_TABLE_PANE_STATUS_LIST,
         default_num: pane_status::PANE_STATUS_OFF as i64,
         text: Some("Position of the pane status lines."),

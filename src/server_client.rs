@@ -988,6 +988,9 @@ unsafe fn server_client_mouse_view(c: *mut client, s: *mut session) -> MouseView
             sy: (*wp).sy,
             visible: window_pane_visible(wp),
             floating: window_pane_is_floating(&*window_pane_window(wp), PaneId((*wp).id)),
+            no_border: window_pane_is_floating(&*window_pane_window(wp), PaneId((*wp).id))
+                && window_pane_get_pane_lines(&*window_pane_window(wp), &*wp) == pane_lines::PANE_LINES_NONE,
+            status: window_pane_get_pane_status(wp),
             ranges: (*wp)
                 .status_ranges
                 .iter()
@@ -1010,7 +1013,7 @@ unsafe fn server_client_mouse_view(c: *mut client, s: *mut session) -> MouseView
             sx,
             sy,
             window: (*w).id as i32,
-            pane_status: window_shown_pane_status(w),
+            pane_status: window_get_pane_status(&*w),
             panes,
             last_pane,
         }
