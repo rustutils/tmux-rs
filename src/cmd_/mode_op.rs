@@ -35,6 +35,8 @@ pub enum Mode {
     Buffer,
     /// customize-mode.
     Customize,
+    /// switch-mode.
+    Switch,
 }
 
 /// copy-mode, in C's order: the mode starts in `pane` showing

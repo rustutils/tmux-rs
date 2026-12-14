@@ -60,6 +60,7 @@ mod status_line;
 mod style;
 mod style_net;
 mod subscriptions;
+mod switch_mode;
 mod tabs;
 mod terminal;
 mod terminal_description;

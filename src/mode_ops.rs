@@ -45,6 +45,7 @@ pub unsafe fn mode_op_apply(item: *mut cmdq_item, op: ModeOp) {
                     }
                     Mode::Buffer => (&raw const WINDOW_BUFFER_MODE, target, args),
                     Mode::Customize => (&raw const WINDOW_CUSTOMIZE_MODE, target, args),
+                    Mode::Switch => (&raw const WINDOW_SWITCH_MODE, target, args),
                 };
                 window_pane_set_mode(wp, null_mut(), mode, target, args);
             }

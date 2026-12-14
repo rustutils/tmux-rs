@@ -80,6 +80,20 @@ pub static CMD_CUSTOMIZE_MODE_ENTRY: cmd_entry = cmd_entry {
     exec: cmd_customize_mode_exec,
 };
 
+pub static CMD_SWITCH_MODE_ENTRY: cmd_entry = cmd_entry {
+    name: "switch-mode",
+    alias: None,
+
+    args: args_parse::new("F:kst:wZ", 0, 1, Some(cmd_choose_tree_args_parse)),
+    usage: "[-kswZ] [-F format] [-t target-pane] [command]",
+
+    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
+    source: cmd_entry_flag::zeroed(),
+
+    flags: cmd_flag::empty(),
+    exec: cmd_switch_mode_exec,
+};
+
 /// The template is a command to run on the chosen item.
 fn cmd_choose_tree_args_parse(_args: CmdArgs<'_>, _idx: u32) -> args_parse_type {
     args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING
@@ -125,6 +139,11 @@ fn cmd_choose_buffer_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 /// customize-mode: the options and key bindings.
 fn cmd_customize_mode_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     choose(ctx, Mode::Customize)
+}
+
+/// switch-mode: the sessions, or the windows with -w, to search.
+fn cmd_switch_mode_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
+    choose(ctx, Mode::Switch)
 }
 
 #[cfg(test)]
@@ -173,6 +192,7 @@ mod tests {
         assert_eq!(run(cmd_choose_buffer_exec, &[], true), Ok(enter(Mode::Buffer)));
         assert_eq!(run(cmd_choose_buffer_exec, &[('O', Some("name"))], true), Ok(enter(Mode::Buffer)));
         assert_eq!(run(cmd_customize_mode_exec, &[], false), Ok(enter(Mode::Customize)));
+        assert_eq!(run(cmd_switch_mode_exec, &[], false), Ok(enter(Mode::Switch)));
     }
 
     #[test]

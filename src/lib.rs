@@ -161,6 +161,7 @@ mod key_codes;
     mod window_customize;
     mod window_ops;
     mod window_panes;
+    mod window_switch;
     mod window_tree;
     mod window_visible;
     mod xmalloc;
@@ -265,6 +266,7 @@ use crate::{
     window_clock::{WINDOW_CLOCK_MODE, WINDOW_CLOCK_TABLE},
     window_copy::{window_copy_add, *},
     window_customize::WINDOW_CUSTOMIZE_MODE,
+    window_switch::WINDOW_SWITCH_MODE,
     window_tree::WINDOW_TREE_MODE,
     xmalloc::*,
 };

@@ -456,6 +456,11 @@ pub unsafe fn screen_write_clearscreen(ctx: *mut screen_write_ctx, bg: u32) {
     unsafe { with_writer(ctx, |w| w.clear_screen(bg)) }
 }
 
+/// Clear to end of line from cursor.
+pub unsafe fn screen_write_clearendofline(ctx: *mut screen_write_ctx, bg: u32) {
+    unsafe { with_writer(ctx, |w| w.clear_end_of_line(bg)) }
+}
+
 /// Write cell data.
 pub unsafe fn screen_write_cell(ctx: *mut screen_write_ctx, gc: *const GridCell) {
     unsafe { with_writer(ctx, |w| w.cell(&*gc)) }

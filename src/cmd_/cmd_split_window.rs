@@ -24,7 +24,7 @@ pub static CMD_SPLIT_WINDOW_ENTRY: cmd_entry = cmd_entry {
     name: "split-window",
     alias: Some("splitw"),
 
-    args: args_parse::new("bB:c:de:fF:hIkl:m:p:Pt:vZ", 0, -1, None),
+    args: args_parse::new("bB:c:de:EfF:hIkl:m:p:Pt:vZ", 0, -1, None),
     usage: "[-bdefhIkPvZ] [-B border-lines] [-c start-directory] [-e environment] [-F format] [-l size] [-m message] [-t target-pane][shell-command]",
 
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
@@ -38,7 +38,7 @@ pub static CMD_NEW_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "new-pane",
     alias: Some("newp"),
 
-    args: args_parse::new("AbB:Cc:Dde:fF:hIKkl:LMm:Op:Pt:vx:X:y:Y:Z", 0, -1, None),
+    args: args_parse::new("AbB:Cc:Dde:EfF:hIKkl:LMm:Op:Pt:vx:X:y:Y:Z", 0, -1, None),
     usage: "[-AbCDdefhIkKLMOPvZ] [-B border-lines] [-c start-directory] [-e environment] [-F format] [-l size] [-m message] [-p percentage] \
             [-x width] [-y height] [-X x-position] [-Y y-position] [-t target-pane] [shell-command [argument ...]]",
 
@@ -83,7 +83,7 @@ fn cmd_new_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 /// starts the command (or the default command) in the new pane, in the
 /// -c directory with the -e variables. With -I and no command the pane
 /// is empty and gets the client's input (a command other than an
-/// empty one is an error then), an empty command leaves it empty. -d leaves the active pane as it is, -Z keeps a zoomed window
+/// empty one is an error then), an empty command or -E leaves it empty. -d leaves the active pane as it is, -Z keeps a zoomed window
 /// zoomed, -P prints the new pane with -F's format. A floating target
 /// gets a floating pane next to it. -k keeps the new pane after its
 /// command exits until a key is pressed, -m too and shows -m's message
@@ -102,10 +102,10 @@ fn split(ctx: &mut CmdCtx<'_>, kind: SplitKind) -> CmdResult {
     };
     let args = ctx.args();
     // 3.8: -I always reads the client's input, also with an empty
-    // command, and any other command with it is an error.
+    // command, and any other command with it (or with -E) is an error.
     let input = args.has('I');
     let blank = args.count() == 1 && args.string(0) == Some(b"");
-    let empty = input || blank;
+    let empty = input || blank || args.has('E');
     ctx.pane_op(PaneOp::Split(SplitWindow {
         kind,
         session: ctx.target_session().map(|s| s.id),
@@ -202,5 +202,10 @@ mod tests {
         assert!(blank.input && blank.empty && !blank.command_with_empty);
         let bad = run(&[('I', None)], &["sleep", "9"]);
         assert!(bad.command_with_empty);
+
+        // -E leaves the pane empty without reading the input.
+        let e = run(&[('E', None)], &[]);
+        assert!(!e.input && e.empty && !e.command_with_empty);
+        assert!(run(&[('E', None)], &["sleep", "9"]).command_with_empty);
     }
 }

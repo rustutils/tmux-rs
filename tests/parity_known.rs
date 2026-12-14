@@ -57,7 +57,6 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("differs:new-pane", "Track 3: new command flags (ENG-170)"),
     ("differs:split-window", "Track 3: new command flags"),
     ("differs:swap-pane", "Track 3: new command flags"),
-    ("missing:switch-mode", "Track 3: switch-mode"),
 ];
 
 pub const KEY_BINDINGS: &[(&str, &str)] = &[
@@ -69,8 +68,6 @@ pub const KEY_BINDINGS: &[(&str, &str)] = &[
         "differs:root MouseDown3StatusLeft",
         "Track 3: new format modifiers (! and loop_index in the menu)",
     ),
-    ("missing:prefix BTab", "Track 3: switch-mode (ENG-158)"),
-    ("missing:prefix Tab", "Track 3: switch-mode (ENG-158)"),
     (
         "missing:root MouseDown1ScrollbarDown",
         "Track 3: pane scrollbars",

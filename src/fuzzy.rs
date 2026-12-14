@@ -56,10 +56,6 @@ pub struct FuzzyMatch {
     /// A bit for each display column of a matched character.
     pub columns: BitStr,
     /// Higher is better, never below 0.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "switch-mode ranks its items by it (Track 3)")
-    )]
     pub score: u32,
 }
 

@@ -873,6 +873,10 @@ impl Prompt {
         if ![UP, DOWN, PPAGE, NPAGE, LEFT, RIGHT].contains(&key) {
             return None;
         }
+        // With PROMPT_EDITARROWS (switch-mode) Left and Right edit.
+        if (key == LEFT || key == RIGHT) && self.flags.intersects(prompt_flags::PROMPT_EDITARROWS) {
+            return None;
+        }
         Some(Fire {
             text: Some(self.input()),
             kind: KeyResult::Move,

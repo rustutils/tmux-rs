@@ -334,6 +334,14 @@ fn incremental() {
     // Other prompts keep them.
     let mut p = emacs("ab");
     assert_eq!(p.key(LEFT, &mut env).result, KeyResult::Handled);
+    // With PROMPT_EDITARROWS Left and Right edit, the others still leave.
+    let arrows = prompt_flags::PROMPT_INCREMENTAL | prompt_flags::PROMPT_EDITARROWS;
+    for key in [LEFT, RIGHT] {
+        let mut p = prompt(arrows, modekey::MODEKEY_EMACS, "");
+        assert_eq!(p.key(key, &mut env).result, KeyResult::Handled);
+    }
+    let mut p = prompt(arrows, modekey::MODEKEY_EMACS, "");
+    assert_eq!(p.key(UP, &mut env).result, KeyResult::Move);
 }
 
 #[test]
