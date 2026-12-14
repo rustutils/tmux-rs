@@ -762,6 +762,31 @@ fn the_mouse_on_a_floating_pane_without_a_border_like_3_8() {
     );
 }
 
+/// new-pane and split-window -k keep the new pane until a key is
+/// pressed after its command exits (remain-on-exit key), -m too, with
+/// its message as the pane's remain-on-exit-format.
+#[test]
+fn panes_kept_after_exit_like_3_8() {
+    const KEPT: &[&str] = &[
+        "list-panes",
+        "-a",
+        "-F",
+        "#{pane_index} remain=#{remain-on-exit} format=#{remain-on-exit-format}",
+    ];
+    let config = format!(
+        "{SETUP}new-pane -dk -x 20 -y 6\nnew-pane -d -m 'gone #{{pane_id}}' -x 20 -y 6\n\
+         split-window -dk\nsplit-window -d -m done\n"
+    );
+    let text = |bin| {
+        let out = outcome(bin, "fp-kept", &config, &[KEPT]);
+        (out.sourced, out.asked)
+    };
+    let want = text(reference_bin());
+    assert_eq!(text(cargo_bin()), want);
+    let kept = String::from_utf8_lossy(&want.1[0]).into_owned();
+    assert_eq!(kept.matches("remain=key").count(), 4, "{kept}");
+}
+
 #[test]
 fn modal_panes_like_3_8() {
     let panes = like_3_8("modal", "new-pane -O -x 20 -y 6\n");

@@ -349,6 +349,10 @@ pub struct SplitWindow {
     pub print: Option<Option<Vec<u8>>>,
     /// -B: the new pane's pane-border-lines, by name.
     pub border_lines: Option<Vec<u8>>,
+    /// -k or -m: the new pane stays after its command exits until a
+    /// key is pressed (remain-on-exit key), with -m's message (its
+    /// remain-on-exit-format) if given.
+    pub keep: Option<Option<Vec<u8>>>,
 }
 
 /// A change to panes that a pane command makes.

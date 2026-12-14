@@ -1503,6 +1503,13 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
         if split.border_lines.is_some() {
             options_set_number((*new_wp).options, "pane-border-lines", lines as i64);
         }
+        if let Some(message) = &split.keep {
+            // remain-on-exit key.
+            options_set_number((*new_wp).options, "remain-on-exit", 3);
+            if let Some(message) = message {
+                options_set_string_bytes((*new_wp).options, "remain-on-exit-format", message, false);
+            }
+        }
         if input {
             match window_pane_start_input(new_wp, item) {
                 Err(cause) => {
