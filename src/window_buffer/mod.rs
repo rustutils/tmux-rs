@@ -239,6 +239,7 @@ pub unsafe fn window_buffer_init(
             format: mode_tree_arg(args, 'F', WINDOW_BUFFER_DEFAULT_FORMAT),
             key_format: mode_tree_arg(args, 'K', WINDOW_BUFFER_DEFAULT_KEY_FORMAT),
             command: mode_tree_template(args, WINDOW_BUFFER_DEFAULT_COMMAND),
+            editor: None,
         };
 
         let mode = mode_tree_start(
@@ -271,6 +272,10 @@ pub unsafe fn window_buffer_init(
 pub unsafe fn window_buffer_free(wme: NonNull<window_mode_entry>) {
     unsafe {
         if let Some(mode) = mode_tree_leave::<Buffers, Line>(wme) {
+            // An editor still running no longer tells the mode.
+            if let Some(editor) = mode.data_mut().editor.take() {
+                spawn::spawn_cancel_editor(window_pane_find_by_id(editor.pane.0).as_mut());
+            }
             mode_tree_free(&mode);
         }
     }
@@ -292,7 +297,46 @@ pub unsafe fn window_buffer_update(wme: NonNull<window_mode_entry>) {
 
         mode_tree_build(&mode);
         mode_tree_draw(&mode);
+        window_buffer_draw_waiting(&mode);
         (*pane_ptr_from_id(mode.pane())).flags |= window_pane_flags::PANE_REDRAW;
+    }
+}
+
+/// While an editor runs, a box in the middle of the mode says so, with
+/// its process (`window_buffer_draw_waiting`).
+unsafe fn window_buffer_draw_waiting(mode: &BufferMode) {
+    unsafe {
+        let Some(editor) = mode.data().editor else {
+            return;
+        };
+        let s = mode.screen();
+        let (sx, sy) = ((*s).grid.sx, (*s).grid.sy);
+        if sx == 0 || sy == 0 {
+            return;
+        }
+        let text = if editor.pid == -1 {
+            "WAITING FOR EDITOR".to_string()
+        } else {
+            format!("WAITING FOR EDITOR (PID {})", editor.pid)
+        };
+        let len = text.len() as u32;
+        let (box_w, box_h) = (len + 4, 3);
+        if sx < box_w || sy < box_h {
+            return;
+        }
+        let (x, y) = ((sx - box_w) / 2, (sy - box_h) / 2);
+        let text_x = x + (box_w - len) / 2;
+
+        let gc = GRID_DEFAULT_CELL;
+        let mut ctx = screen_write_ctx::new();
+        screen_write_start(&raw mut ctx, s);
+        screen_write_cursormove(&raw mut ctx, x as i32, y as i32, 0);
+        screen_write_box(&raw mut ctx, box_w, box_h, box_lines::BOX_LINES_DEFAULT, &raw const gc, None);
+        screen_write_cursormove(&raw mut ctx, x as i32 + 1, y as i32 + 1, 0);
+        screen_write_clearcharacter(&raw mut ctx, box_w - 2, gc.bg as u32);
+        screen_write_cursormove(&raw mut ctx, text_x as i32, y as i32 + 1, 0);
+        screen_write_nputs!(&raw mut ctx, (box_w - 2) as isize, &raw const gc, "{}", text);
+        screen_write_stop(&raw mut ctx);
     }
 }
 
@@ -327,14 +371,25 @@ unsafe fn window_buffer_do_paste(
     }
 }
 
-/// Stores the text the editor left (`new`, None when there is none) in
-/// the buffer of `ed`, if it is still the same one, and draws the mode
-/// again.
+/// The editor of `ed` is done: the mode no longer waits for it. Stores
+/// the text it left (`new`, None when there is none) in the buffer of
+/// `ed`, if it is still the same one, and draws the mode again.
 ///
 /// # Safety
 /// The panes in the registry must be valid.
 unsafe fn window_buffer_edited(ed: Edit, new: Option<Vec<u8>>) {
     unsafe {
+        // The buffer mode in the pane, if it is in it. A mode that was
+        // left cancelled its editor, so this is the mode's own.
+        let wp = window_pane_find_by_id(ed.pane.0);
+        let mode = wp
+            .as_ref()
+            .and_then(|wp| wp.modes.first().copied().and_then(NonNull::new))
+            .filter(|wme| (*wme.as_ptr()).mode == &raw const WINDOW_BUFFER_MODE)
+            .and_then(|wme| mode_tree_of::<Buffers, Line>(wme));
+        if let Some(mode) = &mode {
+            mode.data_mut().editor = None;
+        }
         let Some(new) = new else {
             return;
         };
@@ -344,14 +399,11 @@ unsafe fn window_buffer_edited(ed: Edit, new: Option<Vec<u8>>) {
         if let Some(new) = state::edited(pb.data(), &new) {
             paste_replace(&ed.name, new);
         }
-        let wp = window_pane_find_by_id(ed.pane.0);
         if !wp.is_null() {
-            if let Some(wme) = (*wp).modes.first().copied().and_then(NonNull::new)
-                && (*wme.as_ptr()).mode == &raw const WINDOW_BUFFER_MODE
-                && let Some(mode) = mode_tree_of::<Buffers, Line>(wme)
-            {
-                mode_tree_build(&mode);
-                mode_tree_draw(&mode);
+            if let Some(mode) = &mode {
+                mode_tree_build(mode);
+                mode_tree_draw(mode);
+                window_buffer_draw_waiting(mode);
             }
             (*wp).flags |= window_pane_flags::PANE_REDRAW;
         }
@@ -364,6 +416,9 @@ unsafe fn window_buffer_start_edit(
     c: *mut client,
 ) {
     unsafe {
+        if mode.data().editor.is_some() {
+            return;
+        }
         let Some(pb) = paste_get_name(&item.name) else {
             return;
         };
@@ -376,10 +431,10 @@ unsafe fn window_buffer_start_edit(
             name: pb.name().to_string(),
             order: pb.order(),
         };
-        // The popup runs this when it closes, from the server's loop.
+        // The editor's pane runs this when it is done.
         let edited = Box::new(move |new| window_buffer_edited(ed, new));
-        // Without a popup the edit is dropped.
-        popup_editor(c, pb.data(), edited);
+        // Without an editor the edit is dropped.
+        mode.data_mut().editor = spawn::spawn_editor(c, pb.data(), edited);
     }
 }
 
@@ -401,6 +456,10 @@ pub unsafe fn window_buffer_key(
         'out: {
             if paste_is_empty() {
                 finished = true;
+                break 'out;
+            }
+            if mode.data().editor.is_some() {
+                finished = state::leaves_while_editing(key);
                 break 'out;
             }
 
@@ -436,6 +495,7 @@ pub unsafe fn window_buffer_key(
             window_pane_reset_mode(wp);
         } else {
             mode_tree_draw(&mode);
+            window_buffer_draw_waiting(&mode);
             (*wp).flags |= window_pane_flags::PANE_REDRAW;
         }
     }

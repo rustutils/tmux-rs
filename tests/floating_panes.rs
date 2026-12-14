@@ -896,3 +896,35 @@ fn keys_with_a_modal_pane_like_3_8() {
     let got = mouse_like_3_8(&modal(""), &["\x02c"]);
     assert!(got.starts_with("2 "), "{got}");
 }
+
+/// Buffer mode in the floating pane %1 of `mouse_like_3_8`, with an
+/// editor that runs until it is killed.
+const EDIT_BUFFER: &[&[&str]] = &[
+    &["set-buffer", "-b", "edited", "text"],
+    &["set", "-g", "editor", "sh -c 'exec sleep 1000' sh"],
+    &["select-pane", "-t", "%1"],
+    &["choose-buffer", "-t", "%1"],
+];
+
+/// e in buffer mode opens the editor in a modal pane, nine tenths of
+/// the window in its middle. While it runs, q leaves the mode and the
+/// editor stays, and other keys do nothing.
+#[test]
+fn the_buffer_editor_is_a_modal_pane_like_3_8() {
+    let got = mouse_like_3_8(EDIT_BUFFER, &["e"]);
+    assert!(got.contains("m1"), "{got}");
+    mouse_like_3_8(EDIT_BUFFER, &["e", "j", "e"]);
+    mouse_like_3_8(EDIT_BUFFER, &["e", "q"]);
+    // Zoomed, the editor floats over the zoom.
+    let mut zoomed = EDIT_BUFFER.to_vec();
+    zoomed.insert(0, &["resize-pane", "-Z", "-t", "%0"]);
+    mouse_like_3_8(&zoomed, &["e"]);
+    // With a modal pane in the window there is no editor.
+    let mut modal = EDIT_BUFFER.to_vec();
+    modal.push(&[
+        "new-pane", "-O", "-x", "20", "-y", "6", "-X", "40", "-Y", "5",
+    ]);
+    modal.push(&["choose-buffer"]);
+    let got = mouse_like_3_8(&modal, &["e"]);
+    assert_eq!(got.matches("f1").count(), 2, "{got}");
+}

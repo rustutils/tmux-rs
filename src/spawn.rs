@@ -28,7 +28,7 @@ pub unsafe fn spawn_log(from: &str, sc: *mut spawn_context) {
         let s = (*sc).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let wl = (*sc).wl.and_then(winlink_get);
         let wp0 = pane_ptr_from_id((*sc).wp0);
-        let name = cmdq_get_name((*sc).item);
+        let name = if (*sc).item.is_null() { "none".to_string() } else { cmdq_get_name((*sc).item) };
         type tmp_type = [u8; 128];
         let mut tmp = MaybeUninit::<tmp_type>::uninit();
 
@@ -257,9 +257,15 @@ unsafe fn spawn_fire_pane_created(sc: *mut spawn_context, wp: *mut window_pane) 
 pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>, String> {
     unsafe {
         let item = (*sc).item;
-        let target = cmdq_get_target(item);
-        let c = cmdq_get_client(item);
         let s = (*sc).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+        // Without an item (the editor) the target session is the spawn's
+        // and the client its own.
+        let (target_s, c) = if item.is_null() {
+            (s, (*sc).tc.and_then(|id| client_from_id(id)).unwrap_or(null_mut()))
+        } else {
+            let target = cmdq_get_target(item);
+            ((*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()), cmdq_get_client(item))
+        };
         let w = winlink_window(winlink_of((*sc).wl));
         let new_wp: *mut window_pane;
         let mut child: Environ;
@@ -291,10 +297,13 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
                 }
             }
 
-            let target_s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
             if !(*sc).cwd.is_null() {
                 // The directory may have bytes that are not UTF-8.
-                cwd = format_single_bytes(item, (*sc).cwd, c, target_s, None, null_mut());
+                cwd = if item.is_null() {
+                    xstrdup((*sc).cwd).as_ptr()
+                } else {
+                    format_single_bytes(item, (*sc).cwd, c, target_s, None, null_mut())
+                };
                 if *cwd != b'/' {
                     use std::os::unix::ffi::OsStrExt;
                     let base = server_client_get_cwd(c, target_s);
@@ -635,5 +644,128 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
         }
 
         Ok(NonNull::new(new_wp).unwrap())
+    }
+}
+
+/// What an editor started by [`spawn_editor`] is given when it is done:
+/// the text it left, None when it failed or left nothing.
+pub type EditorDone = Box<dyn FnOnce(Option<Vec<u8>>)>;
+
+/// An editor running in a modal pane (3.8's `spawn_editor_state`): the
+/// file it edits, its process, and what to do when it is done. The pane
+/// holds it.
+pub struct EditorState {
+    path: std::path::PathBuf,
+    done: Option<EditorDone>,
+}
+
+/// An editor [`spawn_editor`] started: its pane and its process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Editor {
+    pub pane: PaneId,
+    pub pid: pid_t,
+}
+
+/// The editor in pane `wp`, the pane of an [`Editor`] if it is still
+/// there, is done without telling anyone (`spawn_cancel_editor`): its
+/// file still goes when it does.
+pub fn spawn_cancel_editor(wp: Option<&mut window_pane>) {
+    if let Some(es) = wp.and_then(|wp| wp.editor.as_mut()) {
+        es.done = None;
+    }
+}
+
+/// The editor of pane `wp` is done, because its process exited or the
+/// pane goes (`spawn_editor_finish`). With exit status 0 its text is
+/// passed on, else None. The file is removed.
+pub fn spawn_editor_finish(wp: &mut window_pane) {
+    let Some(es) = wp.editor.take() else {
+        return;
+    };
+    let mut status = 128 + SIGHUP;
+    if wp.flags.intersects(window_pane_flags::PANE_STATUSREADY) {
+        if WIFEXITED(wp.status) {
+            status = WEXITSTATUS(wp.status);
+        } else if WIFSIGNALED(wp.status) {
+            status = WTERMSIG(wp.status) + 128;
+        }
+    }
+    if let Some(done) = es.done {
+        let text = (status == 0).then(|| std::fs::read(&es.path).ok()).flatten();
+        done(text.filter(|text| !text.is_empty()));
+    }
+    let _ = std::fs::remove_file(&es.path);
+}
+
+/// Opens `buf` in the editor option's program in a modal pane over the
+/// current window of client `c`, nine tenths of its size and in its
+/// middle (`spawn_editor`). `done` is called when the editor is done.
+/// None when there is no client, the window has a modal pane already or
+/// nothing could be started, and `done` is dropped without a call.
+pub unsafe fn spawn_editor(c: *mut client, buf: &[u8], done: EditorDone) -> Option<Editor> {
+    unsafe {
+        // A key with no client (send-keys from a file) opens nothing.
+        if c.is_null() {
+            return None;
+        }
+        let s = client_get_session(c);
+        if s.is_null() {
+            return None;
+        }
+        let wl = (*s).curw_id();
+        let w = winlink_window(wl);
+        if (*w).state.modal.is_some() {
+            return None;
+        }
+
+        let editor = options_get_string_(GLOBAL_OPTIONS, "editor");
+        let mut template = *b"/tmp/tmux.XXXXXXXX\0";
+        let fd = crate::libc::mkstemp(template.as_mut_ptr().cast());
+        if fd == -1 {
+            return None;
+        }
+        let path = std::path::PathBuf::from(std::ffi::OsStr::from_bytes(&template[..template.len() - 1]));
+        let written = {
+            use std::io::Write as _;
+            use std::os::fd::FromRawFd as _;
+            std::fs::File::from_raw_fd(fd).write_all(buf)
+        };
+        if written.is_err() {
+            let _ = std::fs::remove_file(&path);
+            return None;
+        }
+        let es = Box::new(EditorState { path, done: Some(done) });
+
+        let (wsx, wsy) = ((*w).state.sx, (*w).state.sy);
+        let (sx, sy) = (wsx * 9 / 10, wsy * 9 / 10);
+        let g = layout::tree::Geometry { sx, sy, xoff: (wsx / 2 - sx / 2) as i32, yoff: (wsy / 2 - sy / 2) as i32 };
+        window_push_zoom(w, false, true);
+        let lc = (*w).state.layout.floating_pane(None, g);
+
+        let cmd = CString::new(format!("{} {}", _s(editor), es.path.display())).unwrap_or_default();
+        let mut sc: spawn_context = zeroed();
+        sc.s = Some((*s).sid());
+        sc.wl = wl;
+        sc.tc = Some((*c).id);
+        sc.wp0 = (*w).state.active;
+        sc.lc = Some(lc);
+        let mut argv = [cmd.as_ptr().cast_mut().cast::<u8>()];
+        sc.argc = 1;
+        sc.argv = argv.as_mut_ptr();
+        sc.environ = Some(Box::new(Environ::new()));
+        sc.idx = -1;
+        sc.cwd = c!("/tmp/");
+        sc.flags = SPAWN_FLOATING | spawn_flags::SPAWN_MODAL | SPAWN_FLOATOVERZOOM;
+
+        let spawned = spawn_pane(&raw mut sc);
+        window_pop_zoom(w);
+        let Ok(wp) = spawned else {
+            let _ = std::fs::remove_file(&es.path);
+            return None;
+        };
+        let wp = wp.as_ptr();
+        options_set_number((*wp).options, "remain-on-exit", 0);
+        (*wp).editor = Some(es);
+        Some(Editor { pane: PaneId((*wp).id), pid: (*wp).pid })
     }
 }

@@ -34,13 +34,8 @@ bitflags::bitflags! {
 }
 
 /// What runs when a popup closes, with its program's status: the
-/// continuation of the display-popup that waits for it, or the end of
-/// an edit.
+/// continuation of the display-popup that waits for it.
 pub type PopupDone = Box<dyn FnOnce(i32)>;
-
-/// What runs when the editor's popup closes: the text the editor left,
-/// None when it failed or left nothing.
-pub type PopupEdited = Box<dyn FnOnce(Option<Vec<u8>>)>;
 
 pub struct popup_data {
     pub c: ClientId,
@@ -662,82 +657,6 @@ pub unsafe fn popup_display(
         pd.ictx = Some(Box::from_raw(input_init(job_get_output(job), &raw mut pd.palette, c)));
 
         server_client_set_overlay(c, 0, ClientOverlay::Popup(pd));
-        0
-    }
-}
-
-// https://blog.orhun.dev/zero-deps-random-in-rust/
-pub fn random_seed() -> u64 {
-    use std::collections::hash_map::RandomState;
-    use std::hash::{BuildHasher, Hasher};
-    RandomState::new().build_hasher().finish()
-}
-
-fn create_temp_file() -> std::path::PathBuf {
-    let mut seed = random_seed();
-    let mut filename = String::from("tmux.");
-    for _ in 0..8 {
-        let ch = (b'a' + (seed % 26) as u8) as char;
-        filename.push(ch);
-        seed = seed.wrapping_mul(1103515245).wrapping_add(12345);
-    }
-    std::env::temp_dir().join(filename)
-}
-
-/// Opens `buf` in the editor in a popup on client `c`
-/// (`popup_editor`). `edited` is given the text left when the editor
-/// exits with status 0, None when it fails or leaves nothing. Returns
-/// -1 when no popup opens, and `edited` is dropped without a call.
-///
-/// # Safety
-/// `c` must be a valid client with a session.
-pub unsafe fn popup_editor(c: *mut client, buf: &[u8], edited: PopupEdited) -> c_int {
-    unsafe {
-        let editor = options_get_string_(GLOBAL_OPTIONS, "editor");
-        if *editor == b'\0' {
-            return -1;
-        }
-
-        let path = create_temp_file();
-        if std::fs::write(&path, buf).is_err() {
-            return -1;
-        }
-
-        let sx = (*c).tty_size().sx * 9 / 10;
-        let sy = (*c).tty_size().sy * 9 / 10;
-        let px = ((*c).tty_size().sx / 2).wrapping_sub(sx / 2);
-        let py = ((*c).tty_size().sy / 2).wrapping_sub(sy / 2);
-
-        let cmd = CString::new(format!("{} {}", _s(editor), path.display())).unwrap_or_default();
-        let read = path.clone();
-        let done: PopupDone = Box::new(move |status| {
-            let text = (status == 0).then(|| std::fs::read(&read).ok()).flatten();
-            let _ = std::fs::remove_file(&read);
-            edited(text.filter(|text| !text.is_empty()));
-        });
-        if popup_display(
-            popup_flag::POPUP_CLOSEEXIT,
-            box_lines::BOX_LINES_DEFAULT,
-            Some(done),
-            px,
-            py,
-            sx,
-            sy,
-            None,
-            cmd.as_ptr().cast(),
-            0,
-            null_mut(),
-            c!("/tmp/"),
-            null(),
-            c,
-            null_mut(),
-            null(),
-            null(),
-        ) != 0
-        {
-            let _ = std::fs::remove_file(&path);
-            return -1;
-        }
         0
     }
 }

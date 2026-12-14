@@ -638,6 +638,7 @@ fn pane() -> window_pane {
         control_fg: -1,
         prompt: None,
         prompt_cx: 0,
+        editor: None,
     }
 }
 

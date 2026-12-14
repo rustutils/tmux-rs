@@ -1295,6 +1295,8 @@ struct window_pane {
     prompt: Option<Box<pane_prompt::PanePrompt>>,
     /// The column of the pane prompt's cursor, set when it is drawn.
     prompt_cx: u32,
+    /// The editor running in the pane (3.8's `wp->editor`).
+    editor: Option<Box<spawn::EditorState>>,
 }
 type window_pane_tree = BTreeMap<u32, *mut window_pane>;
 

@@ -583,8 +583,9 @@ pub unsafe fn window_pane_destroy_ready(wp: &window_pane) -> bool {
             return false;
         }
     }
-
-    true
+    // An editor's pane waits for its exit status, which says whether
+    // the edit is kept.
+    wp.editor.is_none() || wp.flags.intersects(window_pane_flags::PANE_STATUSREADY)
 }
 
 pub unsafe fn window_add_ref(w: *mut window, from: *const u8) {
@@ -1332,6 +1333,7 @@ pub unsafe fn window_pane_create(
 
 unsafe fn window_pane_destroy(wp: *mut window_pane) {
     unsafe {
+        crate::spawn::spawn_editor_finish(&mut *wp);
         // Closed without pane-prompt-closed, the pane is going.
         pane_prompt::window_pane_remove_prompt(wp, false);
         window_pane_clear_modes(wp);

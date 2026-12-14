@@ -32,9 +32,11 @@ pub struct Buffers {
     pub format: CString,
     /// The template of each line's key (-K).
     pub key_format: CString,
+    /// The editor a buffer is being edited in, while it runs.
+    pub editor: Option<crate::spawn::Editor>,
 }
 
-/// A buffer being edited in a popup: the mode's pane, and the buffer by
+/// A buffer being edited in a modal pane: the mode's pane, and the buffer by
 /// its name and order number, so the text is stored only if the buffer
 /// of that name is still the same one.
 pub struct Edit {
@@ -48,7 +50,7 @@ pub struct Edit {
 pub enum KeyAction {
     /// Nothing more.
     None,
-    /// e: edit the current buffer in a popup.
+    /// e: edit the current buffer in a modal pane.
     Edit,
     /// d or D: delete the current buffer or the tagged ones, then build
     /// the list again.
@@ -56,6 +58,12 @@ pub enum KeyAction {
     /// p, Enter or P: paste the current buffer or the tagged ones with
     /// the mode's command, then leave the mode.
     Paste { tagged: bool },
+}
+
+/// Whether `key` leaves the mode while an editor runs: q, Escape and
+/// C-c do, any other key does nothing.
+pub fn leaves_while_editing(key: key_code) -> bool {
+    matches!(key, 0x71 | 0x1b | 0x03)
 }
 
 /// What `key` does (`window_buffer_key` after `mode_tree_key`). Keys
@@ -95,6 +103,17 @@ mod tests {
         assert_eq!(key('\r' as key_code), KeyAction::Paste { tagged: false });
         assert_eq!(key('P' as key_code), KeyAction::Paste { tagged: true });
         assert_eq!(key('d' as key_code | KEYC_META), KeyAction::None);
+    }
+
+    #[test]
+    fn while_editing_only_q_escape_and_c_c_do_something() {
+        for key in ['q', '\x1b', '\x03'] {
+            assert!(leaves_while_editing(key as key_code), "{key:?}");
+        }
+        for key in ['e', 'p', '\r'] {
+            assert!(!leaves_while_editing(key as key_code), "{key:?}");
+        }
+        assert!(!leaves_while_editing('q' as key_code | KEYC_META));
     }
 
     #[test]

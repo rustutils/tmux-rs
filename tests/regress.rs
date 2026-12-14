@@ -328,7 +328,7 @@ regress! {
     list_commands = "list-commands";
     list_keys_sort_name = "list-keys-sort-name";
     menu_mouse = "menu-mouse";
-    #[ignore = "needs the buffer editor in a modal pane (ENG-155)"]
+    #[ignore = "needs the customize mode editor and new-pane -k (ENG-170)"]
     modal_pane = "modal-pane";
     mode_kill = "mode-kill";
     #[ignore = "the server panics on break-pane in customize mode"]
