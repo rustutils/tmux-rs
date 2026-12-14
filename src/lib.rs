@@ -1300,6 +1300,9 @@ struct window_pane {
     prompt_cx: u32,
     /// The editor running in the pane (3.8's `wp->editor`).
     editor: Option<Box<spawn::EditorState>>,
+    /// The item that split-window -W blocked until the pane's command
+    /// exits, and its client (3.8's `wp->wait_item`).
+    wait_item: Option<(ItemId, Option<ClientId>)>,
 }
 type window_pane_tree = BTreeMap<u32, *mut window_pane>;
 

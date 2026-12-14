@@ -24,8 +24,10 @@ pub static CMD_SPLIT_WINDOW_ENTRY: cmd_entry = cmd_entry {
     name: "split-window",
     alias: Some("splitw"),
 
-    args: args_parse::new("bB:c:de:EfF:hIkl:m:p:Pt:vZ", 0, -1, None),
-    usage: "[-bdefhIkPvZ] [-B border-lines] [-c start-directory] [-e environment] [-F format] [-l size] [-m message] [-t target-pane][shell-command]",
+    args: args_parse::new("bB:c:de:EfF:hIkl:m:p:PR:s:S:t:T:vWZ", 0, -1, None),
+    usage: "[-bdefhIklPvWZ] [-B border-lines] [-c start-directory] [-e environment] [-F format] [-l size] [-m message] \
+            [-p percentage] [-s style] [-S active-border-style] [-R inactive-border-style] [-T title] [-t target-pane] \
+            [shell-command [argument ...]]",
 
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
@@ -38,9 +40,9 @@ pub static CMD_NEW_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "new-pane",
     alias: Some("newp"),
 
-    args: args_parse::new("AbB:Cc:Dde:EfF:hIKkl:LMm:Op:Pt:vx:X:y:Y:Z", 0, -1, None),
-    usage: "[-AbCDdefhIkKLMOPvZ] [-B border-lines] [-c start-directory] [-e environment] [-F format] [-l size] [-m message] [-p percentage] \
-            [-x width] [-y height] [-X x-position] [-Y y-position] [-t target-pane] [shell-command [argument ...]]",
+    args: args_parse::new("AbB:Cc:Dde:EfF:hIkl:KLMm:Op:PR:s:S:t:T:vWx:X:y:Y:Z", 0, -1, None),
+    usage: "[-AbCDefhIkKLMOPvWZ] [-B border-lines] [-c start-directory] [-e environment] [-F format] [-l size] [-m message] [-p percentage] \
+            [-s style] [-S active-border-style] [-R inactive-border-style] [-T title] [-x width] [-y height] [-X x-position] [-Y y-position] [-t target-pane] [shell-command [argument ...]]",
 
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
 
@@ -60,8 +62,7 @@ pub static CMD_NEW_PANE_ENTRY: cmd_entry = cmd_entry {
 /// pressed, -m too and with -m's message. With -O the pane is the window's modal pane: it
 /// floats over a zoom and keeps the focus until it goes, and a click
 /// outside (-C) or Escape or C-c (-D) closes it, and it may get every
-/// key (-K). 3.8's border styles (-s, -S, -R) and the rest of its new
-/// flags are not here yet (ENG-170).
+/// key (-K). -s, -S, -R, -T and -W are as for split-window.
 fn cmd_new_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let args = ctx.args();
     let kind = SplitKind::NewPane {
@@ -87,8 +88,9 @@ fn cmd_new_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 /// zoomed, -P prints the new pane with -F's format. A floating target
 /// gets a floating pane next to it. -k keeps the new pane after its
 /// command exits until a key is pressed, -m too and shows -m's message
-/// there. 3.8's borders, styles and the rest
-/// of its new flags are not here yet (ENG-170).
+/// there. -s gives the new pane its own style, -S and -R its active and
+/// inactive border styles, -T its title (a format), and -W makes the
+/// command wait until the pane's command exits.
 fn cmd_split_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     split(ctx, SplitKind::SplitWindow)
 }
@@ -106,7 +108,7 @@ fn split(ctx: &mut CmdCtx<'_>, kind: SplitKind) -> CmdResult {
     let input = args.has('I');
     let blank = args.count() == 1 && args.string(0) == Some(b"");
     let empty = input || blank || args.has('E');
-    ctx.pane_op(PaneOp::Split(SplitWindow {
+    ctx.pane_op(PaneOp::Split(Box::new(SplitWindow {
         kind,
         session: ctx.target_session().map(|s| s.id),
         winlink,
@@ -125,7 +127,12 @@ fn split(ctx: &mut CmdCtx<'_>, kind: SplitKind) -> CmdResult {
         print: args.has('P').then(|| args.get('F').map(<[u8]>::to_vec)),
         border_lines: args.get('B').map(<[u8]>::to_vec),
         keep: (args.has('k') || args.has('m')).then(|| args.get('m').map(<[u8]>::to_vec)),
-    }));
+        style: args.get('s').map(<[u8]>::to_vec),
+        active_border_style: args.get('S').map(<[u8]>::to_vec),
+        inactive_border_style: args.get('R').map(<[u8]>::to_vec),
+        title: args.get('T').map(<[u8]>::to_vec),
+        wait: args.has('W'),
+    })));
     Ok(CmdFlow::Done)
 }
 
@@ -152,7 +159,7 @@ mod tests {
         let mut c = ctx_with(&a, p, TestHost::default());
         cmd_split_window_exec(&mut c).unwrap();
         match c.take_effects().as_slice() {
-            [CmdEffect::Pane(PaneOp::Split(split))] => split.clone(),
+            [CmdEffect::Pane(PaneOp::Split(split))] => (**split).clone(),
             _ => panic!("not one split"),
         }
     }
@@ -207,5 +214,26 @@ mod tests {
         let e = run(&[('E', None)], &[]);
         assert!(!e.input && e.empty && !e.command_with_empty);
         assert!(run(&[('E', None)], &["sleep", "9"]).command_with_empty);
+    }
+
+    #[test]
+    fn styles_title_and_wait() {
+        let none = run(&[], &[]);
+        assert_eq!((none.style, none.title, none.wait), (None, None, false));
+        let all = run(
+            &[
+                ('s', Some("bg=red")),
+                ('S', Some("fg=blue")),
+                ('R', Some("fg=green")),
+                ('T', Some("#{pane_id}")),
+                ('W', None),
+            ],
+            &[],
+        );
+        assert_eq!(all.style.as_deref(), Some(&b"bg=red"[..]));
+        assert_eq!(all.active_border_style.as_deref(), Some(&b"fg=blue"[..]));
+        assert_eq!(all.inactive_border_style.as_deref(), Some(&b"fg=green"[..]));
+        assert_eq!(all.title.as_deref(), Some(&b"#{pane_id}"[..]));
+        assert!(all.wait);
     }
 }

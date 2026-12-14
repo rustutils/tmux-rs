@@ -353,6 +353,16 @@ pub struct SplitWindow {
     /// key is pressed (remain-on-exit key), with -m's message (its
     /// remain-on-exit-format) if given.
     pub keep: Option<Option<Vec<u8>>>,
+    /// -s: the new pane's window-style and window-active-style.
+    pub style: Option<Vec<u8>>,
+    /// -S: the new pane's pane-active-border-style.
+    pub active_border_style: Option<Vec<u8>>,
+    /// -R: the new pane's pane-border-style.
+    pub inactive_border_style: Option<Vec<u8>>,
+    /// -T: the new pane's title, a format expanded for the target.
+    pub title: Option<Vec<u8>>,
+    /// -W: the command waits until the new pane's command exits.
+    pub wait: bool,
 }
 
 /// A change to panes that a pane command makes.
@@ -428,7 +438,7 @@ pub enum PaneOp {
     MoveFloating(MoveFloating),
     /// split-window. The command's item may wait after it (see
     /// `src/pane_ops.rs`).
-    Split(SplitWindow),
+    Split(Box<SplitWindow>),
     /// Start `spawn` in a pane again (respawn-pane), or with `empty`
     /// nothing (-E), killing what runs there first with `kill`, otherwise
     /// failing when something does. The session and winlink are the

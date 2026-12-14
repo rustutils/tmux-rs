@@ -583,9 +583,10 @@ pub unsafe fn window_pane_destroy_ready(wp: &window_pane) -> bool {
             return false;
         }
     }
-    // An editor's pane waits for its exit status, which says whether
-    // the edit is kept.
-    wp.editor.is_none() || wp.flags.intersects(window_pane_flags::PANE_STATUSREADY)
+    // A pane that a command item waits on, and an editor's pane, wait
+    // for the exit status: it is the client's exit status, and says
+    // whether the edit is kept.
+    (wp.wait_item.is_none() && wp.editor.is_none()) || wp.flags.intersects(window_pane_flags::PANE_STATUSREADY)
 }
 
 pub unsafe fn window_add_ref(w: *mut window, from: *const u8) {
@@ -1285,6 +1286,7 @@ pub unsafe fn window_pane_create(
         std::ptr::write(&raw mut (*wp).cwd, None);
         std::ptr::write(&raw mut (*wp).shell, None);
         std::ptr::write(&raw mut (*wp).searchstr, None);
+        std::ptr::write(&raw mut (*wp).wait_item, None);
 
         std::ptr::write(&raw mut (*wp).modes, Vec::new());
         std::ptr::write(&raw mut (*wp).status_ranges, Vec::new());
@@ -1331,8 +1333,36 @@ pub unsafe fn window_pane_create(
     }
 }
 
+/// Lets the item that split-window -W blocked on pane `wp` go on
+/// (`window_pane_wait_finish`). A client without a session exits with
+/// the pane's exit status, 128 and the signal for a signal, or 128 and
+/// SIGHUP when the pane went before its command exited.
+pub fn window_pane_wait_finish(wp: &mut window_pane) {
+    let Some((item, client)) = wp.wait_item.take() else {
+        return;
+    };
+    let mut retval = 128 + libc::SIGHUP;
+    if wp.flags.intersects(window_pane_flags::PANE_STATUSREADY) {
+        if libc::WIFEXITED(wp.status) {
+            retval = libc::WEXITSTATUS(wp.status);
+        } else if libc::WIFSIGNALED(wp.status) {
+            retval = libc::WTERMSIG(wp.status) + 128;
+        }
+    }
+    // SAFETY: a client the registry finds is live.
+    unsafe {
+        if let Some(c) = client.and_then(|id| crate::server_client::client_from_id(id))
+            && (*c).session.is_none()
+        {
+            (*c).retval = retval;
+        }
+    }
+    cmdq_continue(item);
+}
+
 unsafe fn window_pane_destroy(wp: *mut window_pane) {
     unsafe {
+        window_pane_wait_finish(&mut *wp);
         crate::spawn::spawn_editor_finish(&mut *wp);
         // Closed without pane-prompt-closed, the pane is going.
         pane_prompt::window_pane_remove_prompt(wp, false);

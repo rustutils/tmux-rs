@@ -643,6 +643,7 @@ fn pane() -> window_pane {
         prompt: None,
         prompt_cx: 0,
         editor: None,
+        wait_item: None,
     }
 }
 

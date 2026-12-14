@@ -94,7 +94,7 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
     debug_assert!(!item.is_null(), "pane commands do not run detached");
     unsafe {
         match op {
-            PaneOp::Split(split) => return split_window(item, split),
+            PaneOp::Split(split) => return split_window(item, *split),
             PaneOp::Kill(pane) => {
                 if let Some(wp) = pane_from_id(pane) {
                     server_kill_pane(wp);
@@ -1500,6 +1500,37 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
                 }
             }
         }
+        // As 3.8, a pane whose options cannot be set goes again.
+        let fail = |cause: String| {
+            window_remove_pane(window_pane_window(wp), new_wp);
+            if restore_zoom || !floating {
+                window_pop_zoom(window_pane_window(wp));
+            }
+            Err(cause.into())
+        };
+        let oo = (*new_wp).options;
+        if let Some(style) = &split.style {
+            let style = String::from_utf8_lossy(style);
+            if options_set_string!(oo, "window-style", false, "{}", style).is_null() {
+                return fail(format!("bad style: {style}"));
+            }
+            options_set_string!(oo, "window-active-style", false, "{}", style);
+            (*new_wp).flags |= window_pane_flags::PANE_REDRAW
+                | window_pane_flags::PANE_STYLECHANGED
+                | window_pane_flags::PANE_THEMECHANGED;
+        }
+        if let Some(style) = &split.active_border_style {
+            let style = String::from_utf8_lossy(style);
+            if options_set_string!(oo, "pane-active-border-style", false, "{}", style).is_null() {
+                return fail(format!("bad active border style: {style}"));
+            }
+        }
+        if let Some(style) = &split.inactive_border_style {
+            let style = String::from_utf8_lossy(style);
+            if options_set_string!(oo, "pane-border-style", false, "{}", style).is_null() {
+                return fail(format!("bad inactive border style: {style}"));
+            }
+        }
         if split.border_lines.is_some() {
             options_set_number((*new_wp).options, "pane-border-lines", lines as i64);
         }
@@ -1509,6 +1540,15 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
             if let Some(message) = message {
                 options_set_string_bytes((*new_wp).options, "remain-on-exit-format", message, false);
             }
+        }
+        if let Some(template) = &split.title {
+            // Arguments come from C strings and hold no NUL. 3.8 fires
+            // pane-title-changed whether or not the title changed.
+            let template = CString::new(template.as_slice()).expect("title with a NUL");
+            let title = format_single_from_target(item, template.as_ptr().cast());
+            (*new_wp).term.base.set_title(CStr::from_ptr(title.cast()).to_bytes(), false);
+            input_fire_pane_title_changed(new_wp, &cstr_to_string_lossy(title));
+            free_(title);
         }
         if input {
             match window_pane_start_input(new_wp, item) {
@@ -1547,7 +1587,16 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
         cmd_find_from_winlink_pane(&raw mut fs, wl, new_wp, cmd_find_flags::empty());
         cmdq_insert_hook!(s, item, &raw mut fs, "after-split-window");
 
-        Ok(if input { Applied::Wait } else { Applied::Done })
+        if input {
+            return Ok(Applied::Wait);
+        }
+        // -W: the pane's exit lets the item go on.
+        if split.wait {
+            let client = cmdq_get_client(item);
+            (*new_wp).wait_item = Some(((*item).id, (!client.is_null()).then(|| (*client).id)));
+            return Ok(Applied::Wait);
+        }
+        Ok(Applied::Done)
     }
 }
 

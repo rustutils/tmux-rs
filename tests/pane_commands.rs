@@ -245,6 +245,55 @@ fn split_window_failures_unzoom_like_3_8() {
 
 // kill-pane
 
+/// split-window and new-pane -s, -S and -R set the new pane's own
+/// style and border styles, and -T its title (a format, expanded for
+/// the target), firing pane-title-changed. 3.8 takes a style that does
+/// not parse as it is.
+#[test]
+fn split_window_styles_and_title_like_3_8() {
+    let out = like_3_8(&[
+        &[
+            "set-hook",
+            "-g",
+            "pane-title-changed",
+            "set -gaF @log 'title:#{hook_pane} '",
+        ],
+        &[
+            "splitw",
+            "-d",
+            "-s",
+            "bg=red",
+            "-S",
+            "fg=blue",
+            "-R",
+            "fg=green",
+            "-T",
+            "t#{pane_index}",
+        ],
+        &["show", "-p", "-t", ":0.1"],
+        &["splitw", "-dh", "-s", "nonsense", "-T", ""],
+        &["show", "-p", "-t", ":0.1"],
+        &[
+            "newp",
+            "-d",
+            "-x",
+            "20",
+            "-y",
+            "5",
+            "-R",
+            "fg=red",
+            "-T",
+            "float #{session_name}",
+        ],
+        &["show", "-p", "-t", ":0.3"],
+    ]);
+    assert!(out[2].contains("window-active-style bg=red"), "{out:?}");
+    assert!(
+        out.iter().any(|l| l.contains("title=float main")),
+        "{out:?}"
+    );
+}
+
 #[test]
 fn kill_pane_like_3_8() {
     like_3_8(&[

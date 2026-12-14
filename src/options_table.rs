@@ -1644,7 +1644,7 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
     options_table_entry {
         name: "pane-active-border-style",
         type_: OptionType::String,
-        scope: OPTIONS_TABLE_WINDOW,
+        scope: OPTIONS_TABLE_WINDOW | OPTIONS_TABLE_PANE,
         default_str: Some("#{?pane_in_mode,fg=yellow,#{?synchronize-panes,fg=red,fg=green}}"),
         flags: OPTIONS_TABLE_IS_STYLE,
         separator: Some(","),
@@ -1716,7 +1716,7 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
     options_table_entry {
         name: "pane-border-style",
         type_: OptionType::String,
-        scope: OPTIONS_TABLE_WINDOW,
+        scope: OPTIONS_TABLE_WINDOW | OPTIONS_TABLE_PANE,
         default_str: Some("default"),
         flags: OPTIONS_TABLE_IS_STYLE,
         separator: Some(","),

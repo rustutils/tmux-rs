@@ -703,6 +703,44 @@ fn wait_for_like_3_8() {
     assert_eq!(want[2][1], "log ok", "{want:?}");
 }
 
+/// split-window and new-pane -W: the command waits until the new
+/// pane's command exits and the client exits with its status (128 and
+/// the signal for a signal, 129 for a pane killed first), also with -d
+/// and with remain-on-exit.
+#[test]
+fn split_window_wait_like_3_8() {
+    let dir = files("splitw-wait", &[]);
+    let want = like_3_8(
+        &dir,
+        &[
+            &[Run(&[
+                "splitw", "-dW", "exit 7", ";", "set", "-ga", "@log", "after",
+            ])],
+            &[Run(&["splitw", "-W", "kill -TERM $$"])],
+            &[Run(&["splitw", "-dW", "true"])],
+            &[Run(&["newp", "-dW", "-x", "20", "-y", "5", "exit 4"])],
+            &[
+                Bg(&[
+                    "splitw", "-dW", "sleep 5", ";", "set", "-ga", "@log", "+late",
+                ]),
+                Run(&["set", "-ga", "@log", "+first"]),
+                Run(&["kill-pane", "-a", "-t", ":.0"]),
+            ],
+            &[
+                Run(&["set", "-g", "remain-on-exit", "on"]),
+                Run(&["splitw", "-dW", "exit 5"]),
+                Run(&["kill-pane", "-a", "-t", ":.0"]),
+                Run(&["set", "-gu", "remain-on-exit"]),
+            ],
+        ],
+    );
+    assert!(want[0][0].starts_with("status 7 "), "{want:?}");
+    assert!(
+        want[4].iter().any(|l| l.starts_with("bg status 129 ")),
+        "{want:?}"
+    );
+}
+
 /// confirm-before and command-prompt on the attached client: answers,
 /// templates, several prompts, the prompt types, and errors.
 #[test]
