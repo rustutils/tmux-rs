@@ -100,16 +100,22 @@ const TREE: &[&[&str]] = &[
 pub(crate) const NO_MOVE_TABLE: &[&str] = &["unbind", "-q", "-a", "-T", "move"];
 
 /// The setup of a case: the look, the tree, the move table removed,
-/// then the case's own commands.
+/// messages that stay, then the case's own commands.
 fn setup(own: &'static [&'static [&'static str]]) -> &'static [&'static [&'static str]] {
     LOOK.iter()
         .chain(TREE)
-        .chain([NO_MOVE_TABLE].iter())
+        .chain([NO_MOVE_TABLE, MESSAGES_STAY].iter())
         .chain(own)
         .copied()
         .collect::<Vec<_>>()
         .leak()
 }
+
+/// Messages stay until a key is pressed, so a case that ends on an
+/// error shows it on both builds however long the capture takes (with
+/// the default 750 ms a loaded machine captured one build's screen with
+/// the message and the other's after it had gone).
+const MESSAGES_STAY: &[&str] = &["set", "-g", "display-time", "0"];
 
 /// The modes' line formats without times, which may change between the
 /// runs on 3.8 and this build.
