@@ -18,7 +18,7 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
-use crate::cmd_::pane_op::{JoinPane, PaneOp, TiledSize};
+use crate::cmd_::pane_op::{Direction, FloatingMove, JoinPane, MoveFloating, PaneOp, TiledSize};
 use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_JOIN_PANE_ENTRY: cmd_entry = cmd_entry {
@@ -43,8 +43,9 @@ pub static CMD_MOVE_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "move-pane",
     alias: Some("movep"),
 
-    args: args_parse::new("bdfhvp:l:s:t:", 0, 0, None),
-    usage: "[-bdfhv] [-l size] [-s src-pane] [-t dst-pane]",
+    args: args_parse::new("bdD::fhvl:L::P:R::s:t:U::X:Y:z:", 0, 0, None),
+    usage: "[-bdfhv] [-D lines] [-l size] [-L columns] [-P position] [-R columns] [-s src-pane] [-t dst-pane] \
+            [-U lines] [-X x-position] [-Y y-position] [-z z-index]",
 
     source: cmd_entry_flag::new(
         b's',
@@ -93,10 +94,34 @@ fn cmd_join_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     join(ctx)
 }
 
-/// move-pane: as join-pane. 3.8's floating panes and their flags are
-/// not here yet (ENG-152).
+/// move-pane: as join-pane, or with -P, -z, -X, -Y, -U, -D, -L or -R
+/// moves the target pane, which must float: see [`FloatingMove`]. 3.8's
+/// -M (moving with the mouse) is not here yet (ENG-154).
 fn cmd_move_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
-    join(ctx)
+    let args = ctx.args();
+    if !['P', 'z', 'X', 'Y', 'U', 'D', 'L', 'R'].iter().any(|&f| args.has(f)) {
+        return join(ctx);
+    }
+    // A pane target without CANFAIL: the queue found one.
+    let (Some(winlink), Some(pane)) = (ctx.target_winlink(), ctx.target_pane()) else {
+        debug_assert!(false, "move-pane without a target pane");
+        return Ok(CmdFlow::Done);
+    };
+    let get = |f| args.get(f).map(<[u8]>::to_vec);
+    let how = if let Some(place) = get('P') {
+        FloatingMove::Place(place)
+    } else if let Some(z) = get('z') {
+        FloatingMove::ZIndex(z)
+    } else {
+        let edges = [('U', Direction::Up), ('D', Direction::Down), ('L', Direction::Left), ('R', Direction::Right)]
+            .into_iter()
+            .filter(|&(f, _)| args.has(f))
+            .map(|(f, d)| (d, get(f)))
+            .collect();
+        FloatingMove::Move { x: get('X'), y: get('Y'), edges }
+    };
+    ctx.pane_op(PaneOp::MoveFloating(MoveFloating { winlink, pane: pane.id, how }));
+    Ok(CmdFlow::Done)
 }
 
 #[cfg(test)]

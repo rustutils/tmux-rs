@@ -17,15 +17,16 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
-use crate::cmd_::pane_op::{BreakPane, PaneOp};
+use crate::cmd_::pane_op::{BreakPane, FloatingArgs, PaneOp};
 use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
 
 pub static CMD_BREAK_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "break-pane",
     alias: Some("breakp"),
 
-    args: args_parse::new("abdPF:n:s:t:", 0, 0, None),
-    usage: "[-abdP] [-F format] [-n window-name] [-s src-pane] [-t dst-window]",
+    args: args_parse::new("abdPF:n:s:t:Wx:X:y:Y:", 0, 0, None),
+    usage: "[-abdPW] [-F format] [-n window-name] [-s src-pane] [-t dst-window] [-x width] [-y height] \
+            [-X x-position] [-Y y-position]",
 
     source: cmd_entry_flag::new(b's', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
     target: cmd_entry_flag::new(
@@ -63,6 +64,7 @@ fn cmd_break_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         name: args.get('n').map(<[u8]>::to_vec),
         detached: args.has('d'),
         print: args.has('P').then(|| args.get('F').map(<[u8]>::to_vec)),
+        float: args.has('W').then(|| FloatingArgs::from_args(args)),
     }));
     Ok(CmdFlow::Done)
 }

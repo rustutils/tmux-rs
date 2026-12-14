@@ -291,6 +291,48 @@ pub unsafe fn layout_get_tiled_cell(
     }
 }
 
+/// Where a pane floats in `w` with the -x, -y, -X and -Y of
+/// `geometry`, `item`'s command expanding them as formats, the rest from
+/// `start` (`layout_floating_args_parse`). Every pane has a border until
+/// pane-border-lines has 3.8's none.
+///
+/// # Safety
+/// `item` must be a valid item and `w` a valid window.
+pub unsafe fn layout_floating_args_parse(
+    item: *mut cmdq_item,
+    geometry: &FloatingArgs,
+    w: *mut window,
+    start: layout::tree::Geometry,
+) -> Result<layout::tree::Geometry, String> {
+    unsafe {
+        let state = &mut (*w).state;
+        let mut room = layout::floating::FloatingRoom {
+            sx: state.sx,
+            sy: state.sy,
+            border: true,
+            last_x: state.last_new_pane.0,
+            last_y: state.last_new_pane.1,
+        };
+        let has_floating = state.has_floating_panes();
+        let result = layout::floating::args_geometry(&mut room, has_floating, start, |flag, min, max, curval| {
+            let Some(value) = geometry.value(flag) else {
+                return Ok(None);
+            };
+            let expand = |template: &[u8]| {
+                // Arguments come from C strings and hold no NUL.
+                let template = CString::new(template).expect("argument with a NUL");
+                let f = format_single_from_target(item, template.as_ptr().cast());
+                let expanded = CStr::from_ptr(f.cast()).to_bytes().to_vec();
+                free_(f);
+                expanded
+            };
+            percentage_and_expand(value, expand, min, max, curval).map(Some)
+        });
+        (*w).state.last_new_pane = (room.last_x, room.last_y);
+        result
+    }
+}
+
 /// The cell for a new floating pane next to `wp` in `w`
 /// (`layout_get_floating_cell`): with `SPAWN_SPLIT` (split-window on a
 /// floating pane) next to it, the same size or sharing its space,
@@ -324,31 +366,7 @@ pub unsafe fn layout_get_floating_cell(
             state.layout.set_size(lc, old.sx, old.sy, old.xoff, old.yoff);
             new
         } else {
-            let mut room = layout::floating::FloatingRoom {
-                sx: state.sx,
-                sy: state.sy,
-                border: true,
-                last_x: state.last_new_pane.0,
-                last_y: state.last_new_pane.1,
-            };
-            let has_floating = state.has_floating_panes();
-            let result = layout::floating::args_geometry(&mut room, has_floating, |flag, min, max, curval| {
-                let Some(value) = geometry.value(flag) else {
-                    return Ok(None);
-                };
-                let expand = |template: &[u8]| {
-                    // Arguments come from C strings and hold no NUL.
-                    let template = CString::new(template).expect("argument with a NUL");
-                    let f = format_single_from_target(item, template.as_ptr().cast());
-                    let expanded = CStr::from_ptr(f.cast()).to_bytes().to_vec();
-                    free_(f);
-                    expanded
-                };
-                percentage_and_expand(value, expand, min, max, curval).map(Some)
-            });
-            let state = &mut (*w).state;
-            state.last_new_pane = (room.last_x, room.last_y);
-            result?
+            layout_floating_args_parse(item, geometry, w, layout::tree::Geometry::UNSET)?
         };
 
         // A pane to float over the zoom, or next to one that does, keeps

@@ -222,6 +222,42 @@ macro_rules! DEFAULT_WINDOW_MENU {
     };
 }
 
+macro_rules! DEFAULT_MOVE_MENU {
+    () => {
+        concat!(
+            " 'Centre' 'c' {move-pane -P centre}",
+            " ''",
+            " 'Top Left' '1' {move-pane -P top-left}",
+            " 'Top Right' '2' {move-pane -P top-right}",
+            " 'Bottom Left' '3' {move-pane -P bottom-left}",
+            " 'Bottom Right' '4' {move-pane -P bottom-right}",
+            " ''",
+            " 'Top' 't' {move-pane -P top-centre}",
+            " 'Bottom' 'b' {move-pane -P bottom-centre}",
+            " 'Left' 'l' {move-pane -P centre-left}",
+            " 'Right' 'r' {move-pane -P centre-right}",
+        )
+    };
+}
+
+macro_rules! DEFAULT_MOVE_RESIZE_MENU {
+    () => {
+        concat!(
+            " 'Fill' '0' {resize-pane -x100% -y100%; move-pane -P top-left}",
+            " ''",
+            " 'Top Left' '1' {resize-pane -x50% -y50%; move-pane -P top-left}",
+            " 'Top Right' '2' {resize-pane -x50% -y50%; move-pane -P top-right}",
+            " 'Bottom Left' '3' {resize-pane -x50% -y50%; move-pane -P bottom-left}",
+            " 'Bottom Right' '4' {resize-pane -x50% -y50%; move-pane -P bottom-right}",
+            " ''",
+            " 'Top' 't' {resize-pane -x100% -y50%; move-pane -P top-centre}",
+            " 'Bottom' 'b' {resize-pane -x100% -y50%; move-pane -P bottom-centre}",
+            " 'Left' 'l' {resize-pane -x50% -y100%; move-pane -P centre-left}",
+            " 'Right' 'r' {resize-pane -x50% -y100%; move-pane -P centre-right}",
+        )
+    };
+}
+
 macro_rules! DEFAULT_PANE_MENU {
     () => {
         concat!(
@@ -231,6 +267,8 @@ macro_rules! DEFAULT_PANE_MENU {
             " '#{?#{==:#{pane_mode},copy-mode},#{?copy_line_numbers,Hide Line Numbers,Show Line Numbers},}' 'L' {send -X line-numbers-toggle}",
             " '#{?#{==:#{pane_mode},copy-mode},#{?refresh_active,Refresh Off,Refresh On},}' 'r' {send -X refresh-toggle}",
             " ''",
+            " '#{?#{&&:#{buffer_size},#{!:#{pane_in_mode}}},Paste #[underscore]#{=/9/...:buffer_sample},}' 'p' {paste-buffer}",
+            " ''",
             " '#{?mouse_word,Search For #[underscore]#{=/9/...:mouse_word},}' 'C-r' {if -F '#{?#{m/r:(copy|view)-mode,#{pane_mode}},0,1}' 'copy-mode -t='; send -Xt= search-backward -- \"#{q:mouse_word}\"}",
             " '#{?mouse_word,Type #[underscore]#{=/9/...:mouse_word},}' 'C-y' {copy-mode -q; send-keys -l -- \"#{q:mouse_word}\"}",
             " '#{?mouse_word,Copy #[underscore]#{=/9/...:mouse_word},}' 'c' {copy-mode -q; set-buffer -- \"#{q:mouse_word}\"}",
@@ -239,11 +277,19 @@ macro_rules! DEFAULT_PANE_MENU {
             " '#{?mouse_hyperlink,Type #[underscore]#{=/9/...:mouse_hyperlink},}' 'C-h' {copy-mode -q; send-keys -l -- \"#{q:mouse_hyperlink}\"}",
             " '#{?mouse_hyperlink,Copy #[underscore]#{=/9/...:mouse_hyperlink},}' 'h' {copy-mode -q; set-buffer -- \"#{q:mouse_hyperlink}\"}",
             " ''",
-            " 'Horizontal Split' 'h' {split-window -h}",
-            " 'Vertical Split' 'v' {split-window -v}",
+            " '#{?#{#{pane_floating_flag}},Move,}' '' {display-menu -xL -yL -T '#[align=centre]Move' ",
+            DEFAULT_MOVE_MENU!(),
+            " }",
+            " '#{?#{#{pane_floating_flag}},Move & Resize,}' '' {display-menu -xL -yL -T '#[align=centre]Move & Resize' ",
+            DEFAULT_MOVE_RESIZE_MENU!(),
+            " }",
+            " '#{?#{#{pane_floating_flag}},Tile,}' 't' { join-pane }",
+            " '#{?#{!:#{pane_floating_flag}},Float,}' 'f' { break-pane -W }",
+            " '#{?#{!:#{pane_floating_flag}},Horizontal Split,}' 'h' {split-window -h}",
+            " '#{?#{!:#{pane_floating_flag}},Vertical Split,}' 'v' {split-window -v}",
             " ''",
-            " '#{?#{>:#{window_panes},1},,-}Swap Up' 'u' {swap-pane -U}",
-            " '#{?#{>:#{window_panes},1},,-}Swap Down' 'd' {swap-pane -D}",
+            " '#{?#{&&:#{!:#{pane_floating_flag}},#{>:#{window_panes},1}},Swap Up,}' 'u' {swap-pane -U}",
+            " '#{?#{&&:#{!:#{pane_floating_flag}},#{>:#{window_panes},1}},Swap Down,}' 'd' {swap-pane -D}",
             " '#{?pane_marked_set,,-}Swap Marked' 's' {swap-pane}",
             " ''",
             " 'Kill' 'X' {kill-pane}",
@@ -256,7 +302,7 @@ macro_rules! DEFAULT_PANE_MENU {
 
 pub unsafe fn key_bindings_init() {
     #[rustfmt::skip]
-    static DEFAULTS: [&str; 274] = [
+    static DEFAULTS: [&str; 296] = [
         // Prefix keys.
         "bind -N 'Send the prefix key' C-b { send-prefix }",
         "bind -N 'Rotate through the panes' C-o { rotate-window }",
@@ -269,6 +315,8 @@ pub unsafe fn key_bindings_init() {
         "bind -N 'Split window horizontally' % { split-window -h }",
         "bind -N 'Kill current window' & { confirm-before -p\"kill-window #W? (y/n)\" kill-window }",
         "bind -N 'Prompt for window index to select' \"'\" { command-prompt -pindex { select-window -t ':%%' } }",
+        "bind -N 'New floating pane' * { new-pane }",
+        "bind -N 'Toggle pane between floating and tiled' @ { if -F '#{pane_floating_flag}' { join-pane } { break-pane -W } }",
         "bind -N 'Switch to previous client' ( { switch-client -p }",
         "bind -N 'Switch to next client' ) { switch-client -n }",
         "bind -N 'Rename current window' , { command-prompt -I'#W' { rename-window -- '%%' } }",
@@ -336,17 +384,40 @@ pub unsafe fn key_bindings_init() {
         "bind -N 'Move the visible part of the window left' -r S-Left { refresh-client -L 10 }",
         "bind -N 'Move the visible part of the window right' -r S-Right { refresh-client -R 10 }",
         "bind -N 'Reset so the visible part of the window follows the cursor' -r DC { refresh-client -c }",
-        "bind -N 'Resize the pane up by 5' -r M-Up { resize-pane -U 5 }",
+        // 3.8 tests floating_pane_flag, which no pane has, for
+        // pane_floating_flag: a floating pane is resized as a tiled one.
+        "bind -N 'Resize the pane up by 5' -r M-Up if -F '#{?floating_pane_flag}' { resizep -D-5 } { resize-pane -U 5 }",
         "bind -N 'Resize the pane down by 5' -r M-Down { resize-pane -D 5 }",
-        "bind -N 'Resize the pane left by 5' -r M-Left { resize-pane -L 5 }",
+        "bind -N 'Resize the pane left by 5' -r M-Left if -F '#{?floating_pane_flag}' { resizep -R-5 } { resize-pane -L 5 }",
         "bind -N 'Resize the pane right by 5' -r M-Right { resize-pane -R 5 }",
-        "bind -N 'Resize the pane up' -r C-Up { resize-pane -U }",
+        "bind -N 'Resize the pane up' -r C-Up if -F '#{?floating_pane_flag}' { resizep -D-1 } { resize-pane -U }",
         "bind -N 'Resize the pane down' -r C-Down { resize-pane -D }",
-        "bind -N 'Resize the pane left' -r C-Left { resize-pane -L }",
+        "bind -N 'Resize the pane left' -r C-Left if -F '#{?floating_pane_flag}' { resizep -R-1 } { resize-pane -L }",
         "bind -N 'Resize the pane right' -r C-Right { resize-pane -R }",
+        // Floating pane movement.
+        "bind -N 'Move a floating pane' g { switch-client -Tmove }",
+        "bind -Tmove -N 'Move pane to top-left corner' 1 { move-pane -P top-left }",
+        "bind -Tmove -N 'Move pane to top-right corner' 2 { move-pane -P top-right }",
+        "bind -Tmove -N 'Move pane to bottom-left corner' 3 { move-pane -P bottom-left }",
+        "bind -Tmove -N 'Move pane to bottom-right corner' 4 { move-pane -P bottom-right }",
+        "bind -Tmove -N 'Move pane to top-left corner and resize' M-1 { resize-pane -x50% -y50%; move-pane -P top-left }",
+        "bind -Tmove -N 'Move pane to top-right corner and resize' M-2 { resize-pane -x50% -y50%; move-pane -P top-right }",
+        "bind -Tmove -N 'Move pane to bottom-left corner and resize' M-3 { resize-pane -x50% -y50%; move-pane -P bottom-left }",
+        "bind -Tmove -N 'Move pane to bottom-right corner and resize' M-4 { resize-pane -x50% -y50%; move-pane -P bottom-right }",
+        "bind -Tmove -N 'Move pane to top' 'Up' { move-pane -P top-centre }",
+        "bind -Tmove -N 'Move pane to bottom' 'Down' { move-pane -P bottom-centre  }",
+        "bind -Tmove -N 'Move pane to left' 'Left' { move-pane -P centre-left }",
+        "bind -Tmove -N 'Move pane to right' 'Right' { move-pane -P centre-right }",
+        "bind -Tmove -N 'Move pane to top and resize' 'M-Up' { resizep -x100% -y50%; move-pane -P top-centre }",
+        "bind -Tmove -N 'Move pane to bottom and resize' 'M-Down' { resizep -x100% -y50%; move-pane -P bottom-centre  }",
+        "bind -Tmove -N 'Move pane to left and resize' 'M-Left' { resizep -x50% -y100%; move-pane -P centre-left }",
+        "bind -Tmove -N 'Move pane to right and resize' 'M-Right' { resizep -x50% -y100%; move-pane -P centre-right }",
+        "bind -Tmove -N 'Move pane to fill the window' 0 { resize-pane -x100% -y100%; move-pane -P top-left }",
+        concat!("bind -Tmove -N 'Display move menu' , { if -F '#{pane_floating_flag}' { display-menu -xP -yP -T '#[align=centre]Move' ", DEFAULT_MOVE_MENU!(), " } }"),
+        concat!("bind -Tmove -N 'Display move and resize menu' . { if -F '#{pane_floating_flag}' { display-menu -xP -yP -T '#[align=centre]Move & Resize' ", DEFAULT_MOVE_RESIZE_MENU!(), " } }"),
         /* Menu keys */
         concat!( "bind < { display-menu -xW -yW -T '#[align=centre]#{window_index}:#{window_name}' ", DEFAULT_WINDOW_MENU!(), " }"),
-        concat!( "bind > { display-menu -xP -yP -T '#[align=centre]#{pane_index} ", "(#{pane_id})' ", DEFAULT_PANE_MENU!(), " }"),
+        concat!( "bind -N 'Display pane menu' > { display-menu -xP -yP -T '#[align=centre]#{pane_index} ", "(#{pane_id})' ", DEFAULT_PANE_MENU!(), " }"),
         // Mouse button 1 down on pane.
         "bind -n MouseDown1Pane { select-pane -t=; send -M }",
         /* Mouse button 1 drag on pane. */

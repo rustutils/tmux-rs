@@ -14,6 +14,7 @@
 use std::ffi::CString;
 
 use crate::layout::set::LAYOUT_SETS;
+use crate::layout::tree::Geometry;
 use crate::layout::{Layout, LayoutCellId, LayoutEvent};
 use crate::pane_list::PaneList;
 use crate::window_size::Size;
@@ -240,6 +241,132 @@ impl WindowState {
             }
         }
         None
+    }
+
+    /// Whether `pane` floats, or would float when the zoom that hides
+    /// it ends (`window_pane_is_floating_with_hidden`).
+    pub fn is_floating_with_hidden(&self, pane: PaneId) -> bool {
+        let layout = &self.layout;
+        layout
+            .pane_cell(pane)
+            .or_else(|| layout.saved_pane_cell(pane))
+            .and_then(|id| layout.cell(id))
+            .is_some_and(|lc| lc.floating)
+    }
+
+    /// Takes tiled `pane` out of the tiled layout and floats it at `g`,
+    /// on top of the others (break-pane -W). Its neighbour takes its
+    /// space.
+    pub fn float_pane(&mut self, pane: PaneId, g: Geometry, status: pane_status) {
+        let lc = self.layout.pane_cell(pane).expect("a pane with a cell");
+        self.layout.set_fg(lc, g);
+        self.layout.remove_tile(lc, status);
+        self.layout.set_size(lc, g.sx, g.sy, g.xoff, g.yoff);
+        self.layout.set_floating(lc, true);
+        self.panes.z_push_front(pane);
+    }
+
+    /// Puts floating `pane` back into the tiled layout, under the
+    /// floating panes, half of its neighbour's space (join-pane on a
+    /// floating pane). Where it floated is kept for break-pane -W. An
+    /// error when there is no room.
+    pub fn tile_pane(&mut self, pane: PaneId, status: pane_status) -> Result<(), String> {
+        let lc = self.layout.pane_cell(pane).expect("a pane with a cell");
+        let c = self.layout.cell(lc).expect("a cell");
+        let g = Geometry { sx: c.sx, sy: c.sy, xoff: c.xoff, yoff: c.yoff };
+        self.layout.set_fg(lc, g);
+        if !self.layout.insert_tile(lc, self.sx, self.sy, status) {
+            return Err("no space for a new pane".to_string());
+        }
+        self.layout.set_floating(lc, false);
+        self.panes.z_push_back(pane);
+        Ok(())
+    }
+
+    /// The first pane in the stacking order, from the top, that neither
+    /// floats nor would float after a zoom, other than `pane`: the
+    /// floating panes go above it.
+    fn first_tiled_in_z(&self, pane: PaneId) -> Option<PaneId> {
+        self.panes.z_ids().iter().copied().find(|&p| p != pane && !self.is_floating_with_hidden(p))
+    }
+
+    /// Puts `pane` right above `below`, or at the bottom with None.
+    fn z_put_above(&mut self, pane: PaneId, below: Option<PaneId>) {
+        self.panes.z_remove(pane);
+        match below {
+            Some(b) => self.panes.z_insert(b, pane, true),
+            None => self.panes.z_push_back(pane),
+        }
+    }
+
+    /// The pane next to `pane` in the stacking order, above it with
+    /// `up`, that has a cell (a zoom hides the others).
+    fn z_shown_next(&self, pane: PaneId, up: bool) -> Option<PaneId> {
+        let z = self.panes.z_ids();
+        let i = z.iter().position(|&p| p == pane)?;
+        let shown = |&&p: &&PaneId| self.layout.pane_cell(p).is_some();
+        if up { z[..i].iter().rev().find(shown).copied() } else { z[i + 1..].iter().find(shown).copied() }
+    }
+
+    /// Moves floating `pane` in the stacking order as move-pane -P says
+    /// (`front`, `back`, `forward`, `backward`, `forward-loop` or
+    /// `backward-loop`, from `cmd_join_pane_place`). False for another
+    /// word.
+    pub fn restack(&mut self, pane: PaneId, how: &str) -> bool {
+        match how {
+            "front" => self.panes.z_push_front(pane),
+            "back" => self.z_put_above(pane, self.first_tiled_in_z(pane)),
+            "forward" => {
+                if let Some(above) = self.z_shown_next(pane, true) {
+                    self.z_put_above(pane, Some(above));
+                }
+            }
+            "backward" => {
+                if let Some(below) = self.z_shown_next(pane, false).filter(|&b| self.is_floating(b)) {
+                    self.panes.z_remove(pane);
+                    self.panes.z_insert(below, pane, false);
+                }
+            }
+            "forward-loop" => match self.z_shown_next(pane, true) {
+                Some(above) => self.z_put_above(pane, Some(above)),
+                None => self.z_put_above(pane, self.first_tiled_in_z(pane)),
+            },
+            "backward-loop" => match self.z_shown_next(pane, false).filter(|&b| self.is_floating(b)) {
+                Some(below) => {
+                    self.panes.z_remove(pane);
+                    self.panes.z_insert(below, pane, false);
+                }
+                None => self.panes.z_push_front(pane),
+            },
+            _ => return false,
+        }
+        true
+    }
+
+    /// Puts floating `pane` `z` floating panes from the top, among those
+    /// that show (move-pane -z, `cmd_join_pane_zindex`).
+    pub fn set_zindex(&mut self, pane: PaneId, z: u32) {
+        self.panes.z_remove(pane);
+        let mut n = 0;
+        let mut at = None;
+        for &p in self.panes.z_ids() {
+            if !self.is_floating_with_hidden(p) {
+                at = Some(p);
+                break;
+            }
+            if self.layout.pane_cell(p).is_none() {
+                continue;
+            }
+            if n >= z {
+                at = Some(p);
+                break;
+            }
+            n += 1;
+        }
+        match at {
+            Some(p) => self.panes.z_insert(p, pane, true),
+            None => self.panes.z_push_back(pane),
+        }
     }
 
     /// Whether `pane` shows: every pane does unless a zoom hides it
@@ -589,16 +716,20 @@ impl WindowState {
         self.panes.prev(active).or_else(|| self.panes.next(active))
     }
 
-    /// The pane after `pane` in the list, or the first after the last
-    /// (`forward`), or the one before it, or the last before the first:
-    /// the source of swap-pane -D and -U.
+    /// The tiled pane after `pane` in the list, or the first after the
+    /// last (`forward`), or the one before it, or the last before the
+    /// first, skipping floating panes: the source of swap-pane -D and
+    /// -U. `pane` is tiled, so there is one.
     pub fn neighbour(&self, pane: PaneId, forward: bool) -> PaneId {
+        let ids = self.panes.ids();
+        let i = self.panes.position(pane).expect("a pane of the window");
+        let tiled = |p: &&PaneId| self.layout.pane_cell(**p).is_some() && !self.is_floating(**p);
         let found = if forward {
-            self.panes.next(pane).or(self.panes.first())
+            ids[i + 1..].iter().find(tiled).or_else(|| ids.iter().find(tiled))
         } else {
-            self.panes.prev(pane).or(self.panes.back())
+            ids[..i].iter().rev().find(tiled).or_else(|| ids.iter().rev().find(tiled))
         };
-        found.expect("a window with panes")
+        *found.expect("a window with a tiled pane")
     }
 
     /// select-layout keeps the layout it is about to replace for -o, and
@@ -994,6 +1125,61 @@ mod tests {
         s.unzoom(true).unwrap();
         assert_eq!(s.panes.z_ids(), [PaneId(3), PaneId(2), PaneId(0), PaneId(1)]);
         s.layout.check().unwrap();
+    }
+
+    #[test]
+    fn a_pane_floats_and_tiles_again() {
+        let mut s = with_floating();
+        let g = Geometry { sx: 30, sy: 10, xoff: 5, yoff: 3 };
+        s.float_pane(PaneId(1), g, OFF);
+        assert!(s.is_floating(PaneId(1)));
+        assert_eq!(s.panes.z_ids()[0], PaneId(1));
+        // Pane 0 takes the whole window.
+        let c = s.layout.cell(s.layout.pane_cell(PaneId(0)).unwrap()).unwrap();
+        assert_eq!((c.sx, c.sy), (80, 24));
+        s.layout.check().unwrap();
+
+        s.tile_pane(PaneId(1), OFF).unwrap();
+        assert!(!s.is_floating(PaneId(1)));
+        assert_eq!(s.panes.z_ids().last(), Some(&PaneId(1)));
+        // It keeps where it floated, for the next float.
+        let c = s.layout.cell(s.layout.pane_cell(PaneId(1)).unwrap()).unwrap();
+        assert_eq!(c.fg, g);
+        s.layout.check().unwrap();
+        s.panes.check().unwrap();
+    }
+
+    #[test]
+    fn floating_panes_restack() {
+        let mut s = with_floating();
+        let z = |s: &WindowState| s.panes.z_ids().to_vec();
+        let (p0, p1, p2, p3) = (PaneId(0), PaneId(1), PaneId(2), PaneId(3));
+        assert_eq!(z(&s), [p3, p2, p0, p1]);
+        assert!(s.restack(p3, "back"));
+        assert_eq!(z(&s), [p2, p3, p0, p1]);
+        assert!(s.restack(p3, "forward"));
+        assert_eq!(z(&s), [p3, p2, p0, p1]);
+        // On top already: forward does nothing, forward-loop goes back.
+        assert!(s.restack(p3, "forward"));
+        assert_eq!(z(&s), [p3, p2, p0, p1]);
+        assert!(s.restack(p3, "forward-loop"));
+        assert_eq!(z(&s), [p2, p3, p0, p1]);
+        // At the back of the floating panes: backward-loop comes to the top.
+        assert!(s.restack(p3, "backward"));
+        assert_eq!(z(&s), [p2, p3, p0, p1]);
+        assert!(s.restack(p3, "backward-loop"));
+        assert_eq!(z(&s), [p3, p2, p0, p1]);
+        assert!(s.restack(p2, "front"));
+        assert_eq!(z(&s), [p2, p3, p0, p1]);
+        assert!(!s.restack(p2, "sideways"));
+
+        s.set_zindex(p2, 1);
+        assert_eq!(z(&s), [p3, p2, p0, p1]);
+        s.set_zindex(p2, 0);
+        assert_eq!(z(&s), [p2, p3, p0, p1]);
+        s.set_zindex(p2, 9);
+        assert_eq!(z(&s), [p3, p2, p0, p1]);
+        s.panes.check().unwrap();
     }
 
     #[test]

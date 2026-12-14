@@ -54,7 +54,7 @@
 26 src/job_/mod.rs
 10 src/key_bindings/mod.rs
 23 src/key_string.rs
-38 src/layout.rs
+40 src/layout.rs
 35 src/lib.rs
 64 src/libc.rs
 12 src/main.rs
@@ -70,7 +70,7 @@
 19 src/osdep.rs
 19 src/overlay.rs
 10 src/overlay_ops.rs
-24 src/pane_ops.rs
+30 src/pane_ops.rs
 8 src/pane_pipe.rs
 24 src/pane_prompt.rs
 14 src/paste/mod.rs

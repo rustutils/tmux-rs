@@ -17,8 +17,8 @@
 use std::ffi::CString;
 
 use crate::cmd_::pane_op::{
-    BreakPane, Direction, FloatingArgs, JoinPane, PaneOp, ResizePane, SelectPane, SpawnRequest, SplitKind,
-    SplitWindow, SwapWith,
+    BreakPane, Direction, FloatingArgs, FloatingMove, JoinPane, MoveFloating, PaneOp, ResizePane, SelectPane,
+    SpawnRequest, SplitKind, SplitWindow, SwapWith, percentage_and_expand,
 };
 use crate::options_::*;
 use crate::cmd_::context::QuietError;
@@ -158,6 +158,13 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
 
                 'out: {
                     if with != SwapWith::Source {
+                        if window_pane_is_floating(&*dst_w, target_pane) {
+                            let way = if with == SwapWith::Next { "down" } else { "up" };
+                            if window_pop_zoom(dst_w) {
+                                server_redraw_window(dst_w);
+                            }
+                            return Err(format!("cannot swap {way} on floating pane").into());
+                        }
                         src_w = dst_w;
                         let forward = with == SwapWith::Next;
                         src_wp = window_pane_ptr(Some((*dst_w).state.neighbour(target_pane, forward)));
@@ -324,6 +331,12 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                         server_status_window(window_pane_window(changed));
                     }
                 }
+                // Marking a floating pane brings it to the top (3.8).
+                let w = window_pane_window(wp);
+                if window_pane_is_floating(&*w, pane) {
+                    window_redraw_active_switch(w, wp);
+                    window_set_active_pane(w, wp, 1);
+                }
             }
             PaneOp::Select(select) => select_pane(item, select)?,
             PaneOp::TrimHistory(pane) => {
@@ -370,6 +383,7 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
             PaneOp::Resize(resize) => resize_pane(resize)?,
             PaneOp::Join(join) => join_pane(item, join)?,
             PaneOp::Break(op) => break_pane(item, op)?,
+            PaneOp::MoveFloating(op) => move_floating(item, op)?,
             PaneOp::Respawn {
                 session,
                 winlink,
@@ -714,6 +728,10 @@ unsafe fn join_pane(item: *mut cmdq_item, join: JoinPane) -> Result<(), String> 
         server_unzoom_window(src_w);
 
         if src_wp == dst_wp {
+            // A floating pane joins the tiled panes of its window.
+            if window_pane_is_floating(&*src_w, join.source_pane) {
+                return tile_pane(src_w, src_wp, join.detached);
+            }
             return Err("source and target panes must be different".into());
         }
 
@@ -772,6 +790,164 @@ unsafe fn join_pane(item: *mut cmdq_item, join: JoinPane) -> Result<(), String> 
     }
 }
 
+/// Puts floating pane `wp` of `w` into the tiled layout, and makes it
+/// active unless `detached` (join-pane on a floating pane,
+/// `cmd_join_pane_tile`).
+///
+/// # Safety
+/// `w` must be a valid window and `wp` one of its panes.
+unsafe fn tile_pane(w: *mut window, wp: *mut window_pane, detached: bool) -> Result<(), String> {
+    unsafe {
+        if (*w).state.zoomed {
+            return Err("can't tile a pane while window is zoomed".into());
+        }
+        let status = window_get_pane_status(&*w);
+        (*w).state.tile_pane(PaneId((*wp).id), status)?;
+        if !detached {
+            window_set_active_pane(w, wp, 1);
+        }
+        layout_fix_offsets(&mut *w);
+        layout_fix_panes(&*w, null_mut());
+        redraw_invalidate_scene(&*w);
+        events_fire_window("window-layout-changed", w);
+        server_redraw_window(w);
+        Ok(())
+    }
+}
+
+/// Floats tiled pane `wp` of `w` where `geometry` says, or where it
+/// floated last, and makes it active unless `detached` (break-pane -W,
+/// `cmd_break_pane_float`).
+///
+/// # Safety
+/// `item` must be the running item, `w` a valid window and `wp` one of
+/// its panes.
+unsafe fn float_pane(
+    item: *mut cmdq_item,
+    w: *mut window,
+    wp: *mut window_pane,
+    geometry: &FloatingArgs,
+    detached: bool,
+) -> Result<(), String> {
+    unsafe {
+        let pane = PaneId((*wp).id);
+        if window_pane_is_floating(&*w, pane) {
+            return Err("pane is already floating".into());
+        }
+        if (*w).state.zoomed {
+            return Err("can't float a pane while window is zoomed".into());
+        }
+        let layout = &(*w).state.layout;
+        let start = layout.pane_cell(pane).and_then(|lc| layout.cell(lc)).expect("a pane with a cell").fg;
+        let g = layout_floating_args_parse(item, geometry, w, start)
+            .map_err(|cause| format!("failed to float pane: {cause}"))?;
+        let status = window_get_pane_status(&*w);
+        (*w).state.float_pane(pane, g, status);
+        if !detached {
+            window_set_active_pane(w, wp, 1);
+        }
+        layout_fix_offsets(&mut *w);
+        layout_fix_panes(&*w, null_mut());
+        events_fire_window("window-layout-changed", w);
+        server_redraw_window(w);
+        Ok(())
+    }
+}
+
+/// move-pane on a floating pane (see [`FloatingMove`]):
+/// `cmd_join_pane_place`, `_zindex` and `_move`.
+///
+/// # Safety
+/// `item` must be the running item and the pane and winlink of `op`
+/// must exist.
+unsafe fn move_floating(item: *mut cmdq_item, op: MoveFloating) -> Result<(), String> {
+    unsafe {
+        let w = winlink_window(Some(op.winlink));
+        if !window_pane_is_floating(&*w, op.pane) {
+            return Err("pane is not floating".into());
+        }
+        let lc = (*w).state.layout.pane_cell(op.pane).expect("a floating pane has a cell");
+        let c = (*w).state.layout.cell(lc).expect("a cell");
+        let (sx, sy, old_x, old_y) = (c.sx as i32, c.sy as i32, c.xoff, c.yoff);
+        let (wx, wy) = ((*w).state.sx as i32, (*w).state.sy as i32);
+        // Every pane has a border until pane-border-lines has none
+        // (ENG-156).
+        let border = 1;
+        let (mut xoff, mut yoff) = (old_x, old_y);
+        match op.how {
+            FloatingMove::Place(place) => {
+                let place = String::from_utf8_lossy(&place);
+                match layout::floating::place(&place, wx, wy, sx, sy, border) {
+                    Some((x, y)) => (xoff, yoff) = (x, y),
+                    None => {
+                        if !(*w).state.restack(op.pane, &place) {
+                            return Err(format!("unknown position: {place}"));
+                        }
+                    }
+                }
+                if (xoff, yoff) != (old_x, old_y) {
+                    (*w).state.layout.set_size(lc, sx as u32, sy as u32, xoff, yoff);
+                    layout_fix_panes(&*w, null_mut());
+                }
+                redraw_invalidate_scene(&*w);
+                events_fire_window("window-layout-changed", w);
+                server_redraw_window(w);
+            }
+            FloatingMove::ZIndex(z) => {
+                // Bytes that are not UTF-8 are not a number, as in C.
+                let text = std::str::from_utf8(&z).unwrap_or("\u{fffd}");
+                let z = tmux_compat::strtonum_(text, 0, i64::from(u32::MAX))
+                    .map_err(|errstr| format!("z-index {}", errstr.to_string_lossy()))?;
+                (*w).state.set_zindex(op.pane, z as u32);
+                redraw_invalidate_scene(&*w);
+                events_fire_window("window-layout-changed", w);
+                server_redraw_window(w);
+            }
+            FloatingMove::Move { x, y, edges } => {
+                let expand = |template: &[u8]| {
+                    // Arguments come from C strings and hold no NUL.
+                    let template = CString::new(template).expect("argument with a NUL");
+                    let f = format_single_from_target(item, template.as_ptr().cast());
+                    let expanded = CStr::from_ptr(f.cast()).to_bytes().to_vec();
+                    free_(f);
+                    expanded
+                };
+                if let Some(x) = x {
+                    let v = percentage_and_expand(&x, expand, -i64::from(wx), i64::from(wx), i64::from(wx))
+                        .map_err(|cause| format!("position {cause}"))?;
+                    xoff = v as i32 + border;
+                }
+                if let Some(y) = y {
+                    let v = percentage_and_expand(&y, expand, -i64::from(wy), i64::from(wy), i64::from(wy))
+                        .map_err(|cause| format!("position {cause}"))?;
+                    yoff = v as i32 + border;
+                }
+                for (direction, value) in edges {
+                    let value = value.unwrap_or_else(|| b"1".to_vec());
+                    // Bytes that are not UTF-8 are not a number, as in C.
+                    let text = std::str::from_utf8(&value).unwrap_or("\u{fffd}");
+                    let adjust = tmux_compat::strtonum_(text, i32::MIN, i32::MAX)
+                        .map_err(|errstr| format!("offset {}", errstr.to_string_lossy()))?;
+                    // C's int sums.
+                    match direction {
+                        Direction::Up => yoff = yoff.wrapping_sub(adjust),
+                        Direction::Down => yoff = yoff.wrapping_add(adjust),
+                        Direction::Left => xoff = xoff.wrapping_sub(adjust),
+                        Direction::Right => xoff = xoff.wrapping_add(adjust),
+                    }
+                }
+                if (xoff, yoff) != (old_x, old_y) {
+                    (*w).state.layout.set_size(lc, sx as u32, sy as u32, xoff, yoff);
+                    layout_fix_panes(&*w, null_mut());
+                    events_fire_window("window-layout-changed", w);
+                    server_redraw_window(w);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 /// break-pane (see [`BreakPane`]), in C's order.
 unsafe fn break_pane(item: *mut cmdq_item, op: BreakPane) -> Result<(), Box<dyn std::error::Error>> {
     unsafe {
@@ -786,6 +962,10 @@ unsafe fn break_pane(item: *mut cmdq_item, op: BreakPane) -> Result<(), Box<dyn 
         let mut w = winlink_window(src_wl);
         let old_w = w;
         let old_idx = src_wl.idx;
+
+        if let Some(geometry) = &op.float {
+            return Ok(float_pane(item, w, wp, geometry, op.detached)?);
+        }
 
         let mut idx = op.index.unwrap_or(-1);
 

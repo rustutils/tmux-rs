@@ -259,3 +259,145 @@ fn zooming_with_floating_panes_like_3_8() {
         "new-pane -A\nsplit-window\nresize-pane -Z\n",
     );
 }
+
+#[test]
+fn floating_and_tiling_panes_like_3_8() {
+    like_3_8("float", "split-window -h\nbreak-pane -W\n");
+    like_3_8(
+        "float-at",
+        "split-window -h\nbreak-pane -W -x 30 -y 10 -X 5 -Y 3\n",
+    );
+    like_3_8("float-detached", "split-window -h\nbreak-pane -dW -s 0\n");
+    like_3_8("float-only-pane", "break-pane -W\n");
+    like_3_8("float-again", "new-pane\nbreak-pane -W\n");
+    like_3_8(
+        "float-zoomed",
+        "split-window\nresize-pane -Z\nbreak-pane -W\n",
+    );
+    like_3_8("float-bad", "split-window\nbreak-pane -W -x 1\n");
+    like_3_8("float-bad-place", "split-window\nbreak-pane -W -X 1000\n");
+    like_3_8("tile", "split-window -h\nnew-pane\njoin-pane\n");
+    like_3_8(
+        "tile-detached",
+        "split-window -h\nnew-pane\nselect-pane -t 0\njoin-pane -d -s %2 -t %2\n",
+    );
+    like_3_8("tile-tiled", "split-window\njoin-pane -s %1 -t %1\n");
+    like_3_8(
+        "float-and-tile",
+        "split-window -h\nsplit-window\nbreak-pane -W\njoin-pane\n",
+    );
+    like_3_8(
+        "float-tile-float",
+        "split-window -h\nbreak-pane -W -x 30 -y 10 -X 5 -Y 3\njoin-pane\nbreak-pane -W\n",
+    );
+    like_3_8(
+        "tile-zoomed",
+        "split-window\nnew-pane\nselect-pane -t 0\nresize-pane -Z\njoin-pane -s %2 -t %2\n",
+    );
+    like_3_8(
+        "join-floating-into",
+        "split-window -h\nnew-pane\njoin-pane -s %2 -t %0\n",
+    );
+    like_3_8(
+        "join-into-floating",
+        "split-window -h\nnew-pane\njoin-pane -s %1 -t %2\n",
+    );
+    like_3_8(
+        "float-only-tiled",
+        "new-pane\nkill-pane -t %0\nnew-pane\nbreak-pane -W -s %1\n",
+    );
+}
+
+#[test]
+fn moving_floating_panes_like_3_8() {
+    let fp = "new-pane -x 20 -y 8 -X 10 -Y 5\n";
+    for place in [
+        "top-left",
+        "top-centre",
+        "top-center",
+        "top-right",
+        "centre-left",
+        "center",
+        "centre-right",
+        "bottom-left",
+        "bottom-centre",
+        "bottom-right",
+        "top-left-centre",
+        "top-right-center",
+        "bottom-left-centre",
+        "bottom-right-centre",
+        "nowhere",
+    ] {
+        like_3_8(
+            &format!("place-{place}"),
+            &format!("{fp}move-pane -P {place}\n"),
+        );
+    }
+    let three = format!("{fp}{fp}{fp}split-window -h -t %0\n");
+    for place in [
+        "front",
+        "back",
+        "forward",
+        "backward",
+        "forward-loop",
+        "backward-loop",
+    ] {
+        for pane in ["%1", "%2", "%3"] {
+            like_3_8(
+                &format!("stack-{place}-{pane}"),
+                &format!("{three}move-pane -t {pane} -P {place}\n"),
+            );
+        }
+    }
+    for z in ["0", "1", "2", "5", "-1", "x"] {
+        like_3_8(
+            &format!("z-{z}"),
+            &format!("{three}move-pane -t %3 -z {z}\n"),
+        );
+    }
+    like_3_8("move-to", &format!("{fp}move-pane -X 30 -Y 2\n"));
+    like_3_8("move-percent", &format!("{fp}move-pane -X 50% -Y -10%\n"));
+    like_3_8(
+        "move-by",
+        &format!("{fp}move-pane -U 2 -L 3\nmove-pane -D\nmove-pane -R -7\n"),
+    );
+    like_3_8("move-both", &format!("{fp}move-pane -X 30 -R 5\n"));
+    like_3_8("move-far", &format!("{fp}move-pane -X -100\n"));
+    like_3_8("move-bad", &format!("{fp}move-pane -U abc\n"));
+    like_3_8("move-tiled", "split-window\nmove-pane -U 2\n");
+    like_3_8(
+        "move-zoomed",
+        "split-window\nresize-pane -Z\nnew-pane -A\nmove-pane -X 3\n",
+    );
+    like_3_8("move-pane-p", "split-window\nmove-pane -p 30 -s %1 -t %0\n");
+}
+
+#[test]
+fn swapping_and_marking_with_floating_panes_like_3_8() {
+    let fp = "new-pane -x 20 -y 8 -X 10 -Y 5\n";
+    like_3_8(
+        "swap-down-floating",
+        &format!("split-window\n{fp}swap-pane -D\n"),
+    );
+    like_3_8(
+        "swap-up-floating",
+        &format!("split-window\n{fp}swap-pane -U\n"),
+    );
+    like_3_8(
+        "swap-down-past",
+        &format!("split-window -h\n{fp}split-window -t %0\nswap-pane -D -t %0\n"),
+    );
+    like_3_8(
+        "swap-up-past",
+        &format!("split-window -h\n{fp}select-pane -t %0\nswap-pane -U\n"),
+    );
+    like_3_8(
+        "swap-floating-tiled",
+        &format!("split-window\n{fp}swap-pane -s %2 -t %0\n"),
+    );
+    like_3_8(
+        "swap-zoomed",
+        &format!("split-window\n{fp}select-pane -t %0\nresize-pane -Z\nswap-pane -Z -D -t %2\n"),
+    );
+    like_3_8("mark-floating", &format!("{fp}{fp}select-pane -m -t %1\n"));
+}

@@ -81,7 +81,7 @@ pub const OPTIONS: &[(&str, &str)] = &[
     ),
     (
         "missing:-gw tiled-layout-max-columns",
-        "Track 3: floating panes",
+        "Track 3: layout presets (ENG-153)",
     ),
     (
         "missing:-gw window-pane-current-status-format",
@@ -95,11 +95,10 @@ pub const OPTIONS: &[(&str, &str)] = &[
 ];
 
 pub const COMMANDS: &[(&str, &str)] = &[
-    ("differs:break-pane", "Track 3: new command flags"),
     ("differs:capture-pane", "Track 3: new command flags"),
     ("differs:copy-mode", "Track 3: new command flags"),
     ("differs:display-message", "Track 3: new command flags"),
-    ("differs:move-pane", "Track 3: new command flags"),
+    ("differs:move-pane", "Track 3: move-pane -M (ENG-154)"),
     ("differs:new-pane", "Track 3: new command flags (ENG-170)"),
     ("differs:split-window", "Track 3: new command flags"),
     ("differs:swap-pane", "Track 3: new command flags"),
@@ -107,53 +106,39 @@ pub const COMMANDS: &[(&str, &str)] = &[
 ];
 
 pub const KEY_BINDINGS: &[(&str, &str)] = &[
-    ("differs:prefix >", "Track 3: floating panes"),
-    ("differs:prefix C-Left", "Track 3: floating panes"),
-    ("differs:prefix C-Up", "Track 3: floating panes"),
-    ("differs:prefix M-Left", "Track 3: floating panes"),
-    ("differs:prefix M-Up", "Track 3: floating panes"),
-    ("differs:root M-MouseDown3Pane", "Track 3: floating panes"),
     (
         "differs:root M-MouseDown3StatusLeft",
         "Track 3: new format modifiers (! and loop_index in the menu)",
     ),
-    ("differs:root MouseDown3Pane", "Track 3: floating panes"),
     (
         "differs:root MouseDown3StatusLeft",
         "Track 3: new format modifiers (! and loop_index in the menu)",
     ),
-    ("missing:move ,", "Track 3: floating panes"),
-    ("missing:move .", "Track 3: floating panes"),
-    ("missing:move 0", "Track 3: floating panes"),
-    ("missing:move 1", "Track 3: floating panes"),
-    ("missing:move 2", "Track 3: floating panes"),
-    ("missing:move 3", "Track 3: floating panes"),
-    ("missing:move 4", "Track 3: floating panes"),
-    ("missing:move Down", "Track 3: floating panes"),
-    ("missing:move Left", "Track 3: floating panes"),
-    ("missing:move M-1", "Track 3: floating panes"),
-    ("missing:move M-2", "Track 3: floating panes"),
-    ("missing:move M-3", "Track 3: floating panes"),
-    ("missing:move M-4", "Track 3: floating panes"),
-    ("missing:move M-Down", "Track 3: floating panes"),
-    ("missing:move M-Left", "Track 3: floating panes"),
-    ("missing:move M-Right", "Track 3: floating panes"),
-    ("missing:move M-Up", "Track 3: floating panes"),
-    ("missing:move Right", "Track 3: floating panes"),
-    ("missing:move Up", "Track 3: floating panes"),
-    ("missing:prefix *", "Track 3: floating panes"),
-    ("missing:prefix @", "Track 3: floating panes"),
-    ("missing:prefix BTab", "Track 3: floating panes"),
-    ("missing:prefix Tab", "Track 3: floating panes"),
-    ("missing:prefix g", "Track 3: floating panes"),
-    ("missing:root C-MouseDrag1Empty", "Track 3: floating panes"),
-    ("missing:root C-MouseDrag1Pane", "Track 3: floating panes"),
-    ("missing:root M-MouseDown3Empty", "Track 3: floating panes"),
-    ("missing:root M-MouseDrag1Border", "Track 3: floating panes"),
-    ("missing:root M-MouseDrag1Pane", "Track 3: floating panes"),
+    ("missing:prefix BTab", "Track 3: switch-mode (ENG-158)"),
+    ("missing:prefix Tab", "Track 3: switch-mode (ENG-158)"),
+    (
+        "missing:root C-MouseDrag1Empty",
+        "Track 3: mouse on floating panes (ENG-154)",
+    ),
+    (
+        "missing:root C-MouseDrag1Pane",
+        "Track 3: mouse on floating panes (ENG-154)",
+    ),
+    (
+        "missing:root M-MouseDown3Empty",
+        "Track 3: mouse on floating panes (ENG-154)",
+    ),
+    (
+        "missing:root M-MouseDrag1Border",
+        "Track 3: mouse on floating panes (ENG-154)",
+    ),
+    (
+        "missing:root M-MouseDrag1Pane",
+        "Track 3: mouse on floating panes (ENG-154)",
+    ),
     (
         "missing:root MouseDown1Control7",
-        "Track 3: floating panes (ENG-152)",
+        "Track 3: mouse on floating panes (ENG-154)",
     ),
     (
         "missing:root MouseDown1ScrollbarDown",
@@ -163,7 +148,10 @@ pub const KEY_BINDINGS: &[(&str, &str)] = &[
         "missing:root MouseDown1ScrollbarUp",
         "Track 3: pane scrollbars",
     ),
-    ("missing:root MouseDown3Empty", "Track 3: floating panes"),
+    (
+        "missing:root MouseDown3Empty",
+        "Track 3: mouse on floating panes (ENG-154)",
+    ),
     (
         "missing:root MouseDrag1ScrollbarSlider",
         "Track 3: pane scrollbars",

@@ -268,6 +268,34 @@ pub struct BreakPane {
     pub detached: bool,
     /// -P with the -F format if given: print the new pane.
     pub print: Option<Option<Vec<u8>>>,
+    /// -W: float the pane in its window instead, where -x, -y, -X and
+    /// -Y say, or where it floated last.
+    pub float: Option<FloatingArgs>,
+}
+
+/// What move-pane does to a floating pane with its new flags.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FloatingMove {
+    /// -P: a place in the window (`top-left`, `centre` and the rest) or
+    /// in the stacking order (`front`, `back` and the rest).
+    Place(Vec<u8>),
+    /// -z: how many floating panes are above it.
+    ZIndex(Vec<u8>),
+    /// -X and -Y: where it goes, then -U, -D, -L and -R (each with its
+    /// value or 1, in C's order U, D, L, R): how far it moves.
+    Move {
+        x: Option<Vec<u8>>,
+        y: Option<Vec<u8>>,
+        edges: Vec<(Direction, Option<Vec<u8>>)>,
+    },
+}
+
+/// move-pane on a floating pane: see [`FloatingMove`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MoveFloating {
+    pub winlink: WinlinkId,
+    pub pane: PaneId,
+    pub how: FloatingMove,
 }
 
 /// What split-window does: splits the target pane (below, or beside it
@@ -369,6 +397,8 @@ pub enum PaneOp {
     Join(JoinPane),
     /// break-pane.
     Break(BreakPane),
+    /// move-pane with -P, -z, -X, -Y, -U, -D, -L or -R.
+    MoveFloating(MoveFloating),
     /// split-window. The command's item may wait after it (see
     /// `src/pane_ops.rs`).
     Split(SplitWindow),

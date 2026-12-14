@@ -317,6 +317,12 @@ impl Layout {
         lc.yoff = yoff;
     }
 
+    /// Sets the geometry a cell floats with when it floats again
+    /// (C's `fg`).
+    pub fn set_fg(&mut self, id: LayoutCellId, g: Geometry) {
+        self.cm(id).fg = g;
+    }
+
     /// Flags a cell floating or tiled (C's `LAYOUT_CELL_FLOATING`). A
     /// cell leaving the tiled layout gives its space up first with
     /// `remove_tile`, one joining it takes some with `insert_tile`.
@@ -411,7 +417,6 @@ impl Layout {
     }
 
     /// The first tiled cell at or under `id` (`layout_cell_get_first_tiled`).
-    #[cfg_attr(not(test), expect(dead_code, reason = "used once panes float (ENG-152)"))]
     fn first_tiled(&self, id: LayoutCellId) -> Option<LayoutCellId> {
         if self.is_tiled(id) {
             return Some(id);
@@ -771,7 +776,6 @@ impl Layout {
     /// The cell must be a leaf: the floating flag is cleared by the
     /// caller after this, as 3.8's join-pane does, so the cell is not
     /// tiled while its place is worked out.
-    #[cfg_attr(not(test), expect(dead_code, reason = "used once panes float (ENG-152)"))]
     pub fn insert_tile(&mut self, id: LayoutCellId, sx: u32, sy: u32, status: pane_status) -> bool {
         if self.is_tiled(id) {
             return false;
@@ -817,7 +821,6 @@ impl Layout {
 
     /// Changes a cell's size in direction `type_` to `size`
     /// (`layout_resize_set_size`).
-    #[cfg_attr(not(test), expect(dead_code, reason = "used once panes float (ENG-152)"))]
     pub fn resize_set_size(&mut self, id: LayoutCellId, type_: layout_type, size: u32, status: pane_status) {
         let lc = self.c(id);
         let current = if type_ == layout_type::LAYOUT_LEFTRIGHT { lc.sx } else { lc.sy };

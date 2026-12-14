@@ -40,26 +40,30 @@ pub struct FloatingRoom {
 /// (`layout_floating_args_parse`). `value(flag, min, max, curval)` is
 /// the argument `flag` (one of `x`, `y`, `X`, `Y`) as a number, a
 /// percentage of `curval` or a format, between `min` and `max`
-/// (`args_percentage_and_expand`), None when it is not given. Without
-/// -x and -y the pane is half the window wide and a quarter high;
-/// without -X and -Y it goes 4 columns and 2 lines further than the
-/// last new floating pane, back to 4 and 2 when it would not fit.
+/// (`args_percentage_and_expand`), None when it is not given. What is
+/// not given comes from `start`, the geometry the pane floated with
+/// last ([`Geometry::UNSET`] for a new pane). Without a width and a
+/// height the pane is half the window wide and a quarter high; without
+/// a place it goes 4 columns and 2 lines further than the last new
+/// floating pane, back to 4 and 2 when it would not fit.
 /// `room.last_x` and `last_y` are updated as 3.8 updates the window's,
 /// also when the geometry is refused.
 pub fn args_geometry(
     room: &mut FloatingRoom,
     has_floating: bool,
+    start: Geometry,
     mut value: impl FnMut(u8, i64, i64, i64) -> Result<Option<i64>, String>,
 ) -> Result<Geometry, String> {
     let border = i32::from(room.border);
     let (wsx, wsy) = (room.sx as i32, room.sy as i32);
     let position = |e: String| format!("position {e}");
 
-    let mut sx = wsx / 2;
+    // C's int of a u_int size.
+    let mut sx = if start.sx == u32::MAX { wsx / 2 } else { start.sx as i32 };
     if let Some(v) = value(b'x', 0, i64::from(PANE_MAXIMUM), i64::from(room.sx)).map_err(position)? {
         sx = v as i32 - 2 * border;
     }
-    let mut sy = wsy / 4;
+    let mut sy = if start.sy == u32::MAX { wsy / 4 } else { start.sy as i32 };
     if let Some(v) = value(b'y', 0, i64::from(PANE_MAXIMUM), i64::from(room.sy)).map_err(position)? {
         sy = v as i32 - 2 * border;
     }
@@ -82,13 +86,17 @@ pub fn args_geometry(
         *last = off;
         off
     };
-    let xoff = match ox {
-        None => cascade(&mut room.last_x, 4, sx, wsx),
-        Some(v) => v as i32 + border,
+    // A place given is inside the border; one kept is where it was.
+    let place = |given: Option<i64>, kept: i32| given.map_or(kept, |v| v as i32);
+    let xoff = match place(ox, start.xoff) {
+        i32::MAX => cascade(&mut room.last_x, 4, sx, wsx),
+        v if ox.is_some() => v + border,
+        v => v,
     };
-    let yoff = match oy {
-        None => cascade(&mut room.last_y, 2, sy, wsy),
-        Some(v) => v as i32 + border,
+    let yoff = match place(oy, start.yoff) {
+        i32::MAX => cascade(&mut room.last_y, 2, sy, wsy),
+        v if oy.is_some() => v + border,
+        v => v,
     };
 
     let fits = |v: i32| (PANE_MINIMUM as i32..=PANE_MAXIMUM as i32).contains(&v);
@@ -99,6 +107,34 @@ pub fn args_geometry(
         return Err("invalid height".to_string());
     }
     Ok(Geometry { sx: sx as u32, sy: sy as u32, xoff, yoff })
+}
+
+/// Where move-pane -P puts a floating pane of `px` by `py` in a window
+/// of `wx` by `wy` (`cmd_join_pane_place`): its offsets for a place in
+/// the window, `border` inside the edge, None for any other word.
+pub fn place(name: &str, wx: i32, wy: i32, px: i32, py: i32, border: i32) -> Option<(i32, i32)> {
+    let (left, right, centre_x) = (border, wx - px - border, (wx - px) / 2);
+    let (top, bottom, centre_y) = (border, wy - py - border, (wy - py) / 2);
+    let (q1x, q3x) = (wx / 4 - px / 2, (3 * wx) / 4 - px / 2);
+    let (q1y, q3y) = (wy / 4 - py / 2, (3 * wy) / 4 - py / 2);
+    // 3.8 takes both spellings of centre.
+    let name = name.replace("center", "centre");
+    Some(match name.as_str() {
+        "top-left" => (left, top),
+        "top-centre" => (centre_x, top),
+        "top-right" => (right, top),
+        "centre-left" => (left, centre_y),
+        "centre" => (centre_x, centre_y),
+        "centre-right" => (right, centre_y),
+        "bottom-left" => (left, bottom),
+        "bottom-centre" => (centre_x, bottom),
+        "bottom-right" => (right, bottom),
+        "top-left-centre" => (q1x, q1y),
+        "top-right-centre" => (q3x, q1y),
+        "bottom-left-centre" => (q1x, q3y),
+        "bottom-right-centre" => (q3x, q3y),
+        _ => return None,
+    })
 }
 
 /// How split-window splits a floating pane.
@@ -242,14 +278,14 @@ mod tests {
     #[test]
     fn new_panes_cascade_down_and_right_until_they_do_not_fit() {
         let mut r = room();
-        assert_eq!(args_geometry(&mut r, false, none), Ok(g(4, 2, 40, 6)));
-        assert_eq!(args_geometry(&mut r, true, none), Ok(g(8, 4, 40, 6)));
+        assert_eq!(args_geometry(&mut r, false, Geometry::UNSET, none), Ok(g(4, 2, 40, 6)));
+        assert_eq!(args_geometry(&mut r, true, Geometry::UNSET, none), Ok(g(8, 4, 40, 6)));
         assert_eq!((r.last_x, r.last_y), (8, 4));
         // Without floating panes the cascade starts again.
-        assert_eq!(args_geometry(&mut r, false, none), Ok(g(4, 2, 40, 6)));
+        assert_eq!(args_geometry(&mut r, false, Geometry::UNSET, none), Ok(g(4, 2, 40, 6)));
         // Too far right: back to the start.
         r.last_x = 36;
-        assert_eq!(args_geometry(&mut r, true, none), Ok(g(4, 4, 40, 6)));
+        assert_eq!(args_geometry(&mut r, true, Geometry::UNSET, none), Ok(g(4, 4, 40, 6)));
     }
 
     #[test]
@@ -265,24 +301,24 @@ mod tests {
                 _ => None,
             })
         };
-        assert_eq!(args_geometry(&mut r, false, v), Ok(g(-2, 1, 18, 8)));
+        assert_eq!(args_geometry(&mut r, false, Geometry::UNSET, v), Ok(g(-2, 1, 18, 8)));
         // Offsets given leave the cascade alone.
         assert_eq!((r.last_x, r.last_y), (0, 0));
         r.border = false;
-        assert_eq!(args_geometry(&mut r, false, v), Ok(g(-3, 0, 20, 10)));
+        assert_eq!(args_geometry(&mut r, false, Geometry::UNSET, v), Ok(g(-3, 0, 20, 10)));
     }
 
     #[test]
     fn a_size_too_small_or_an_argument_refused_is_an_error() {
         let mut r = room();
         let one = |f: u8, _: i64, _: i64, _: i64| Ok((f == b'x').then_some(1));
-        assert_eq!(args_geometry(&mut r, false, one), Err("invalid width".to_string()));
+        assert_eq!(args_geometry(&mut r, false, Geometry::UNSET, one), Err("invalid width".to_string()));
         // The cascade moved all the same, as in 3.8.
         assert_eq!(r.last_x, 4);
         let bad = |_: u8, _: i64, _: i64, _: i64| Err("too large".to_string());
-        assert_eq!(args_geometry(&mut r, false, bad), Err("position too large".to_string()));
+        assert_eq!(args_geometry(&mut r, false, Geometry::UNSET, bad), Err("position too large".to_string()));
         let mut small = FloatingRoom { sx: 2, sy: 3, ..room() };
-        assert_eq!(args_geometry(&mut small, false, none), Err("invalid height".to_string()));
+        assert_eq!(args_geometry(&mut small, false, Geometry::UNSET, none), Err("invalid height".to_string()));
     }
 
     #[test]
@@ -303,5 +339,33 @@ mod tests {
         assert_eq!(split_geometry(g(10, 3, 20, 5), 80, 24, true, full), Ok((g(10, 3, 20, 5), g(4, 10, 72, 12))));
         // Without room for both.
         assert_eq!(split_geometry(g(4, 2, 4, 2), 12, 6, true, below), Err("no space for a new pane".to_string()));
+    }
+
+    #[test]
+    fn a_pane_floats_again_where_it_floated_last() {
+        let mut r = FloatingRoom { sx: 80, sy: 24, border: true, last_x: 0, last_y: 0 };
+        let none = |_, _, _, _| Ok(None);
+        // Its size and place are kept; a place is not moved inside the border.
+        assert_eq!(args_geometry(&mut r, true, g(6, 4, 28, 8), none), Ok(g(6, 4, 28, 8)));
+        assert_eq!((r.last_x, r.last_y), (0, 0));
+        // What is given replaces what was kept.
+        let x = |f, _, _, _| Ok((f == b'X').then_some(20));
+        assert_eq!(args_geometry(&mut r, true, g(6, 4, 28, 8), x), Ok(g(21, 4, 28, 8)));
+        // A size kept with no place cascades.
+        let start = Geometry { xoff: i32::MAX, yoff: i32::MAX, ..g(0, 0, 28, 8) };
+        assert_eq!(args_geometry(&mut r, false, start, none), Ok(g(4, 2, 28, 8)));
+    }
+
+    #[test]
+    fn places_in_the_window() {
+        let at = |name| place(name, 80, 24, 20, 6, 1);
+        assert_eq!(at("top-left"), Some((1, 1)));
+        assert_eq!(at("top-center"), Some((30, 1)));
+        assert_eq!(at("bottom-right"), Some((59, 17)));
+        assert_eq!(at("centre"), Some((30, 9)));
+        assert_eq!(at("top-right-centre"), Some((50, 3)));
+        assert_eq!(at("bottom-left-center"), Some((10, 15)));
+        assert_eq!(at("front"), None);
+        assert_eq!(at("middle"), None);
     }
 }
