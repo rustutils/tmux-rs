@@ -1198,6 +1198,7 @@ impl Grid {
             dstl.extddata = srcl.extddata.clone();
             dstl.flags = srcl.flags;
             dstl.time = srcl.time;
+            dstl.osc133 = srcl.osc133;
 
             sy += 1;
             dy += 1;

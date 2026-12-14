@@ -794,8 +794,11 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         let line = self.s.grid.hsize + cy;
         let marks = self.s.grid.line(line).flags
             & GridLineFlag::OSC133;
+        let osc133 = self.s.grid.line(line).osc133;
         self.s.grid.view_clear(0, cy, sx, 1, bg);
-        self.s.grid.get_line(line).flags |= marks;
+        let gl = self.s.grid.get_line(line);
+        gl.flags |= marks;
+        gl.osc133 = osc133;
 
         self.collect_clear(cy, 1);
         let ci = self.clear_item(0, sx, bg);

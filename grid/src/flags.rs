@@ -11,12 +11,13 @@ bitflags::bitflags! {
         const EXTENDED     = 1 << 1; // 0x2
         const DEAD         = 1 << 2; // 0x4
         const START_PROMPT = 1 << 3; // 0x8
-        const START_OUTPUT = 1 << 4; // 0x10
         /// A continuation prompt starts on the line (OSC 133 P with
         /// k=s).
-        const SECOND_PROMPT = 1 << 5; // 0x20
+        const SECOND_PROMPT = 1 << 4; // 0x10
         /// The command the user typed starts on the line (OSC 133 B).
-        const START_COMMAND = 1 << 6; // 0x40
+        const START_COMMAND = 1 << 5; // 0x20
+        /// A command's output starts on the line (OSC 133 C).
+        const START_OUTPUT = 1 << 6; // 0x40
         /// A command's output ends on the line (OSC 133 D).
         const END_OUTPUT = 1 << 7; // 0x80
         /// A cell of the line has a hyperlink (3.8, capture-pane -F

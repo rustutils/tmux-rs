@@ -50,10 +50,7 @@ pub const OPTIONS: &[(&str, &str)] = &[
     ("missing:-s codepoint-widths", "Track 3: new options"),
 ];
 
-pub const COMMANDS: &[(&str, &str)] = &[
-    ("differs:capture-pane", "Track 3: new command flags"),
-    ("differs:copy-mode", "Track 3: new command flags"),
-];
+pub const COMMANDS: &[(&str, &str)] = &[("differs:copy-mode", "Track 3: new command flags")];
 
 pub const KEY_BINDINGS: &[(&str, &str)] = &[
     (

@@ -227,6 +227,33 @@ fn capture_pane_hyperlinks_like_3_8() {
     );
 }
 
+/// -R dumps every line and cell of the pane's screen: line flags and
+/// OSC 133 marks with their columns and exit status, and each cell's
+/// text, flags, attributes, colours and hyperlink. It ignores -S, -E
+/// and modes.
+#[test]
+fn capture_pane_grid_dump_like_3_8() {
+    const OSC133: &str = "printf '\\033]133;A\\007$ \\033]133;B\\007ls\\n\\033]133;C\\007out\\n\\033]133;D;7\\007\\n\\033]133;A\\007> \\033]133;P;k=s\\007x\\n'; sleep 1000";
+    let seen = like_3_8(&[
+        &["capturep", "-p", "-R", "-t", "main:1"],
+        &["neww", "-d", "-n", "osc", OSC133],
+        &["PAUSE", "300"],
+        &["capturep", "-p", "-R", "-S", "1", "-E", "2", "-t", "main:2"],
+        &["copy-mode", "-t", "main:2"],
+        &["capturep", "-R", "-b", "dump", "-t", "main:2"],
+    ]);
+    assert!(
+        seen[2].contains("flags=START_PROMPT,START_COMMAND[28] 4/20 osc133=0,2,0,0,0"),
+        "{}",
+        seen[2]
+    );
+    assert!(
+        seen[2].contains("flags=END_OUTPUT[80] 0/0 osc133=0,0,0,0,7"),
+        "{}",
+        seen[2]
+    );
+}
+
 /// -M takes the screen copy mode shows, the copy it made when it
 /// started (of the -s pane), and the pane's own in other modes.
 #[test]

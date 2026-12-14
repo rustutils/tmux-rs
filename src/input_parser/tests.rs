@@ -1377,6 +1377,26 @@ fn shell_marks_flag_the_line_and_tell_the_pane() {
 }
 
 #[test]
+fn shell_marks_keep_their_columns_and_the_exit_status() {
+    use tmux_grid::Osc133Data;
+    let mut p = Term::pane(20, 6);
+    let data = |p: &mut Term, y: u32| p.screen.grid.get_line(y).osc133;
+    p.feed(b"ab\x1b]133;A\x07$ \x1b]133;B\x07ls\x1b]133;C\x07\r\nout\x1b]133;D;300\x07");
+    assert_eq!(
+        data(&mut p, 0),
+        Osc133Data { prompt_col: 2, cmd_col: 4, out_start_col: 6, ..Osc133Data::default() }
+    );
+    assert_eq!(data(&mut p, 1), Osc133Data { out_end_col: 3, exit_status: 255, ..Osc133Data::default() });
+    // A new prompt on the line starts its data again.
+    p.feed(b"\x1b]133;N\x07");
+    assert_eq!(data(&mut p, 1), Osc133Data { prompt_col: 3, ..Osc133Data::default() });
+    // A prompt line cleared to be drawn again keeps its marks.
+    p.feed(b"\r\x1b[2K");
+    assert_eq!(data(&mut p, 1).prompt_col, 3);
+    assert!(p.screen.grid.get_line(1).flags.contains(GridLineFlag::START_PROMPT));
+}
+
+#[test]
 fn the_exit_status_of_a_command_is_read() {
     let status = |bytes: &[u8]| match Term::pane(20, 5).feed(bytes).as_slice() {
         [InputEffect::Shell(ShellMark::CommandFinished(status))] => *status,

@@ -540,6 +540,19 @@ impl CmdHost for ItemHost {
         unsafe { pane_from_id(pane).map(|wp| input_pending(wp)).unwrap_or_default() }
     }
 
+    fn dump_grid(&mut self, pane: PaneId) -> Vec<u8> {
+        // SAFETY: the registry holds valid panes while a command runs,
+        // and nothing else runs while the screen is borrowed.
+        unsafe {
+            let Some(wp) = pane_from_id(pane) else {
+                return Vec::new();
+            };
+            let base = &(*wp).term.base;
+            let links = base.hyperlinks();
+            crate::capture::dump_grid(&base.grid, links.map(|h| h as &dyn HyperlinkLookup))
+        }
+    }
+
     fn can_print(&mut self, client: ClientId) -> bool {
         // SAFETY: the registry holds valid clients while a command runs.
         unsafe { client_from_id(client).is_some_and(|c| file_can_print(c)) }

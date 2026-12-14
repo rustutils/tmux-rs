@@ -594,14 +594,21 @@ impl InputParser {
     fn osc_133<S: WriterSink>(&mut self, p: &[u8], cfg: &InputConfig, w: &mut ScreenWriter<'_, S>) {
         let s = w.screen_mut();
         let line = s.cy + s.grid.hsize;
-        let mut flag = |flag: GridLineFlag| {
-            if line < s.grid.hsize + s.grid.sy {
-                s.grid.get_line(line).flags |= flag;
+        // The column is kept in a u_short in 3.8.
+        let cx = s.cx as u16;
+        let mut gl = (line < s.grid.hsize + s.grid.sy).then(|| s.grid.get_line(line));
+        let mut mark_line = |flag: GridLineFlag, set: &dyn Fn(&mut tmux_grid::Osc133Data)| {
+            if let Some(gl) = gl.as_deref_mut() {
+                gl.flags |= flag;
+                set(&mut gl.osc133);
             }
         };
         let mark = match p.first() {
             Some(b'A' | b'N') => {
-                flag(GridLineFlag::START_PROMPT);
+                mark_line(GridLineFlag::START_PROMPT, &|od| {
+                    *od = tmux_grid::Osc133Data::default();
+                    od.prompt_col = cx;
+                });
                 Some(ShellMark::Prompt)
             }
             Some(b'P') => {
@@ -610,24 +617,30 @@ impl InputParser {
                     .windows(4)
                     .position(|w| w == b";k=s")
                     .is_some_and(|i| matches!(p.get(i + 4), None | Some(b';')));
-                flag(if second {
+                let flag = if second {
                     GridLineFlag::SECOND_PROMPT
                 } else {
                     GridLineFlag::START_PROMPT
-                });
+                };
+                mark_line(flag, &|od| od.prompt_col = cx);
                 None
             }
             Some(b'B' | b'I') => {
-                flag(GridLineFlag::START_COMMAND);
+                mark_line(GridLineFlag::START_COMMAND, &|od| od.cmd_col = cx);
                 None
             }
             Some(b'C') => {
-                flag(GridLineFlag::START_OUTPUT);
+                mark_line(GridLineFlag::START_OUTPUT, &|od| od.out_start_col = cx);
                 Some(ShellMark::CommandStarted)
             }
             Some(b'D') => {
-                flag(GridLineFlag::END_OUTPUT);
-                Some(ShellMark::CommandFinished(osc_133_exit_status(p)))
+                let status = osc_133_exit_status(p);
+                mark_line(GridLineFlag::END_OUTPUT, &|od| {
+                    od.out_end_col = cx;
+                    // 3.8 keeps it in a u_char.
+                    od.exit_status = status as u8;
+                });
+                Some(ShellMark::CommandFinished(status))
             }
             _ => None,
         };

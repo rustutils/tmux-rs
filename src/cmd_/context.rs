@@ -565,6 +565,10 @@ pub trait CmdHost {
     /// The input `pane` has received and not parsed yet.
     fn pending_input(&mut self, pane: PaneId) -> Vec<u8>;
 
+    /// Every line and cell of `pane`'s screen, as capture-pane -R dumps
+    /// them (`crate::capture::dump_grid`).
+    fn dump_grid(&mut self, pane: PaneId) -> Vec<u8>;
+
     /// Whether output can be written to `client` (`file_can_print`): it
     /// is not attached and has not gone away.
     fn can_print(&mut self, client: ClientId) -> bool;
@@ -1561,6 +1565,8 @@ pub(crate) mod testing {
         pub capture_requests: std::rc::Rc<std::cell::RefCell<Vec<(PaneId, crate::capture::CaptureRequest)>>>,
         /// What `pending_input` returns.
         pub pending: Vec<u8>,
+        /// What `dump_grid` returns.
+        pub grid_dump: Vec<u8>,
         /// Whether every client can be printed to.
         pub can_print: bool,
         /// What `find_target` finds, whatever it is asked.
@@ -1666,6 +1672,10 @@ pub(crate) mod testing {
 
         fn pending_input(&mut self, _pane: PaneId) -> Vec<u8> {
             self.pending.clone()
+        }
+
+        fn dump_grid(&mut self, _pane: PaneId) -> Vec<u8> {
+            self.grid_dump.clone()
         }
 
         fn can_print(&mut self, _client: ClientId) -> bool {

@@ -30,8 +30,8 @@ pub static CMD_CAPTURE_PANE_ENTRY: cmd_entry = cmd_entry {
     name: "capture-pane",
     alias: Some("capturep"),
 
-    args: args_parse::new("ab:CeE:FHIJLMNpPqS:Tt:", 0, 0, None),
-    usage: "[-aCeFHIJLMNpPqT] [-b buffer-name] [-E end-line] [-S start-line] [-t target-pane]",
+    args: args_parse::new("ab:CeE:FHIJLMNpPqRS:Tt:", 0, 0, None),
+    usage: "[-aCeFHIJLMNpPqRT] [-b buffer-name] [-E end-line] [-S start-line] [-t target-pane]",
 
     source: cmd_entry_flag::zeroed(),
     target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
@@ -83,7 +83,8 @@ fn bound(ctx: &mut CmdCtx<'_>, flag: char) -> Bound {
 /// capture-pane: the lines between -S and -E of the target (with -a of
 /// the screen the alternate screen saved, with -M of the screen its
 /// copy mode shows, with -H their hyperlinks),
-/// or with -P and without -H the input not parsed yet. -p writes them to the client, otherwise they go into a
+/// or with -P and without -H the input not parsed yet, or with -R every
+/// line and cell of the pane's screen, with their flags and colours. -p writes them to the client, otherwise they go into a
 /// new buffer (-b names it).
 fn cmd_capture_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     // A pane target without CANFAIL: the queue found one.
@@ -92,7 +93,9 @@ fn cmd_capture_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         return Ok(CmdFlow::Done);
     };
     let args = ctx.args();
-    let mut data = if args.has('P') && !args.has('H') {
+    let mut data = if args.has('R') {
+        ctx.host().dump_grid(pane)
+    } else if args.has('P') && !args.has('H') {
         escape_pending(&ctx.host().pending_input(pane), args.has('C'))
     } else {
         let start = bound(ctx, 'S');

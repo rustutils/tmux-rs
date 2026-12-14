@@ -8,6 +8,17 @@
 
 use crate::{GridCellEntry, GridExtdEntry, GridLineFlag};
 
+/// Where on a line the marks of OSC 133 were set, and the exit status
+/// of the command whose output ended there (3.8's `osc133_data`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Osc133Data {
+    pub prompt_col: u16,
+    pub cmd_col: u16,
+    pub out_start_col: u16,
+    pub out_end_col: u16,
+    pub exit_status: u8,
+}
+
 /// One row of cells. Lines are stored contiguously in
 /// `Grid.linedata: Vec<GridLine>`. Logical "scrollback" is just the
 /// prefix `0..hsize` and the visible screen is `hsize..hsize+sy`.
@@ -24,6 +35,8 @@ pub struct GridLine {
     /// Wall-clock timestamp when this line was scrolled into history.
     /// `0` for lines that are still in the visible area.
     pub time: i64,
+    /// Where OSC 133 marked the line.
+    pub osc133: Osc133Data,
 }
 
 impl GridLine {
@@ -36,6 +49,7 @@ impl GridLine {
             extddata: Vec::new(),
             flags: GridLineFlag::empty(),
             time: 0,
+            osc133: Osc133Data::default(),
         }
     }
 
@@ -49,6 +63,7 @@ impl GridLine {
             extddata: Vec::new(),
             flags: GridLineFlag::DEAD,
             time: 0,
+            osc133: Osc133Data::default(),
         }
     }
 }

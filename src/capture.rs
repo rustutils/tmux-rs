@@ -21,7 +21,7 @@
 use std::fmt::Write as _;
 use std::io::Write as _;
 
-use tmux_grid::{Grid, GridCell, GridLineFlag, GridStringFlags, HyperlinkLookup};
+use tmux_grid::{Grid, GridAttr, GridCell, GridFlag, GridLineFlag, GridStringFlags, HyperlinkLookup};
 
 /// One end of the lines to capture, as -S or -E gives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,6 +152,153 @@ pub fn capture(grid: &mut Grid, sx: u32, request: &CaptureRequest, links: Option
     buf
 }
 
+/// The names of a line's flags (`grid_line_flags_string`).
+pub fn line_flags_string(flags: GridLineFlag) -> String {
+    names(&[
+        (flags.intersects(GridLineFlag::WRAPPED), "WRAPPED"),
+        (flags.intersects(GridLineFlag::EXTENDED), "EXTENDED"),
+        (flags.intersects(GridLineFlag::DEAD), "DEAD"),
+        (flags.intersects(GridLineFlag::START_PROMPT), "START_PROMPT"),
+        (flags.intersects(GridLineFlag::SECOND_PROMPT), "SECOND_PROMPT"),
+        (flags.intersects(GridLineFlag::START_COMMAND), "START_COMMAND"),
+        (flags.intersects(GridLineFlag::START_OUTPUT), "START_OUTPUT"),
+        (flags.intersects(GridLineFlag::END_OUTPUT), "END_OUTPUT"),
+        (flags.intersects(GridLineFlag::HYPERLINK), "HYPERLINK"),
+    ])
+}
+
+/// The names of a cell's flags (`grid_cell_flags_string`).
+pub fn cell_flags_string(flags: GridFlag) -> String {
+    names(&[
+        (flags.intersects(GridFlag::FG256), "FG256"),
+        (flags.intersects(GridFlag::BG256), "BG256"),
+        (flags.intersects(GridFlag::PADDING), "PADDING"),
+        (flags.intersects(GridFlag::EXTENDED), "EXTENDED"),
+        (flags.intersects(GridFlag::SELECTED), "SELECTED"),
+        (flags.intersects(GridFlag::CLEARED), "CLEARED"),
+        (flags.intersects(GridFlag::TAB), "TAB"),
+        (flags.intersects(GridFlag::NOPALETTE), "NOPALETTE"),
+    ])
+}
+
+/// The names of a cell's attributes (`grid_cell_attr_string`).
+pub fn cell_attr_string(attr: GridAttr) -> String {
+    names(&[
+        (attr.intersects(GridAttr::GRID_ATTR_CHARSET), "CHARSET"),
+        (attr.intersects(GridAttr::GRID_ATTR_BRIGHT), "BRIGHT"),
+        (attr.intersects(GridAttr::GRID_ATTR_DIM), "DIM"),
+        (attr.intersects(GridAttr::GRID_ATTR_UNDERSCORE), "UNDERSCORE"),
+        (attr.intersects(GridAttr::GRID_ATTR_BLINK), "BLINK"),
+        (attr.intersects(GridAttr::GRID_ATTR_REVERSE), "REVERSE"),
+        (attr.intersects(GridAttr::GRID_ATTR_HIDDEN), "HIDDEN"),
+        (attr.intersects(GridAttr::GRID_ATTR_ITALICS), "ITALICS"),
+        (attr.intersects(GridAttr::GRID_ATTR_STRIKETHROUGH), "STRIKETHROUGH"),
+        (attr.intersects(GridAttr::GRID_ATTR_UNDERSCORE_2), "UNDERSCORE_2"),
+        (attr.intersects(GridAttr::GRID_ATTR_UNDERSCORE_3), "UNDERSCORE_3"),
+        (attr.intersects(GridAttr::GRID_ATTR_UNDERSCORE_4), "UNDERSCORE_4"),
+        (attr.intersects(GridAttr::GRID_ATTR_UNDERSCORE_5), "UNDERSCORE_5"),
+        (attr.intersects(GridAttr::GRID_ATTR_OVERLINE), "OVERLINE"),
+    ])
+}
+
+/// The names that are set, joined by commas, or NONE.
+fn names(set: &[(bool, &str)]) -> String {
+    let names: Vec<&str> = set.iter().filter(|(on, _)| *on).map(|&(_, name)| name).collect();
+    if names.is_empty() { "NONE".to_string() } else { names.join(",") }
+}
+
+/// Every line and cell of `grid` as capture-pane -R dumps them
+/// (`cmd_capture_pane_grid`): the grid's size and history, then each
+/// line with its flags, its used and stored cells and, if OSC 133
+/// marked it, where and with what status; then each of its cells, with
+/// its text, flags, attributes, colours and hyperlink.
+pub fn dump_grid(grid: &Grid, links: Option<&dyn HyperlinkLookup>) -> Vec<u8> {
+    let mut buf = Vec::new();
+    _ = writeln!(buf, "G {}x{} ({}/{})", grid.sx, grid.sy, grid.hsize, grid.hlimit);
+    for yy in 0..grid.hsize + grid.sy {
+        let gl = grid.line(yy);
+        let p = if yy < grid.hsize {
+            "-".to_string()
+        } else {
+            (yy - grid.hsize).to_string()
+        };
+        _ = write!(
+            buf,
+            "\tL {yy} ({p}) flags={}[{:x}] {}/{}",
+            line_flags_string(gl.flags),
+            gl.flags.bits(),
+            gl.cellused,
+            gl.celldata.len()
+        );
+        if gl.flags.intersects(GridLineFlag::OSC133) {
+            let od = &gl.osc133;
+            _ = write!(
+                buf,
+                " osc133={},{},{},{},{}",
+                od.prompt_col, od.cmd_col, od.out_start_col, od.out_end_col, od.exit_status
+            );
+        }
+        buf.push(b'\n');
+        for xx in 0..grid.sx {
+            dump_cell(&mut buf, &grid.get_cell(xx, yy), xx, yy, links);
+        }
+    }
+    buf
+}
+
+/// One cell of [`dump_grid`] (`cmd_capture_pane_cell`).
+fn dump_cell(buf: &mut Vec<u8>, gc: &GridCell, xx: u32, yy: u32, links: Option<&dyn HyperlinkLookup>) {
+    use crate::vis_flags;
+    use tmux_types::{COLOUR_FLAG_256, colour_tostring};
+
+    // C copies the bytes into a string, which ends at a NUL.
+    let bytes = &gc.data.data[..usize::from(gc.data.size)];
+    let bytes = bytes.split(|&b| b == 0).next().unwrap_or_default();
+    let data = crate::utf8::utf8_stravis_(
+        bytes,
+        vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE | vis_flags::VIS_TAB | vis_flags::VIS_NL,
+    );
+
+    let (link, linkid) = match links.filter(|_| gc.link != 0).and_then(|l| l.hyperlink(gc.link)) {
+        Some(h) => {
+            let id = if h.internal_id.is_empty() { b"NONE".to_vec() } else { h.internal_id.to_vec() };
+            (h.uri.to_vec(), id)
+        }
+        None => (b"NONE".to_vec(), b"NONE".to_vec()),
+    };
+
+    let mut flags = gc.flags;
+    if gc.fg & COLOUR_FLAG_256 != 0 {
+        flags |= GridFlag::FG256;
+    }
+    if gc.bg & COLOUR_FLAG_256 != 0 {
+        flags |= GridFlag::BG256;
+    }
+    let colour = |c: i32| format!("{}[{:x}]", colour_tostring(c), c);
+
+    _ = write!(
+        buf,
+        "\t\tC {yy},{xx} data=({},{},",
+        gc.data.width, gc.data.size
+    );
+    buf.extend_from_slice(&data);
+    _ = write!(
+        buf,
+        ") flags={}[{:x}] attr={}[{:x}] fg={} bg={} us={} link=",
+        cell_flags_string(flags),
+        flags.bits(),
+        cell_attr_string(gc.attr),
+        gc.attr.bits(),
+        colour(gc.fg),
+        colour(gc.bg),
+        colour(gc.us)
+    );
+    buf.extend_from_slice(&link);
+    buf.extend_from_slice(b" linkid=");
+    buf.extend_from_slice(&linkid);
+    buf.push(b'\n');
+}
+
 /// The hyperlinks of line `py` not in `seen` yet, separated by spaces,
 /// and added to `seen`. At most as many as the grid is wide are kept,
 /// and once that many are seen a line lists no more (3.8).
@@ -226,6 +373,40 @@ pub fn escape_pending(pending: &[u8], escape: bool) -> Vec<u8> {
 mod tests {
     use super::*;
     use tmux_grid::GRID_DEFAULT_CELL;
+
+    #[test]
+    fn flags_and_attributes_by_name() {
+        assert_eq!(line_flags_string(GridLineFlag::empty()), "NONE");
+        assert_eq!(
+            line_flags_string(GridLineFlag::WRAPPED | GridLineFlag::START_COMMAND | GridLineFlag::HYPERLINK),
+            "WRAPPED,START_COMMAND,HYPERLINK"
+        );
+        assert_eq!(cell_flags_string(GridFlag::TAB | GridFlag::FG256), "FG256,TAB");
+        // CHARSET comes first, as in 3.8.
+        assert_eq!(
+            cell_attr_string(GridAttr::GRID_ATTR_BRIGHT | GridAttr::GRID_ATTR_CHARSET),
+            "CHARSET,BRIGHT"
+        );
+        assert_eq!(cell_attr_string(GridAttr::empty()), "NONE");
+    }
+
+    #[test]
+    fn a_grid_dump_has_every_line_and_cell() {
+        let mut g = Grid::new(2, 1, 10);
+        g.set_cell(0, 0, &GRID_DEFAULT_CELL);
+        g.get_line(0).flags |= GridLineFlag::END_OUTPUT;
+        g.get_line(0).osc133.exit_status = 3;
+        let dump = String::from_utf8(dump_grid(&g, None)).unwrap();
+        let lines: Vec<&str> = dump.lines().collect();
+        assert_eq!(lines[0], "G 2x1 (0/10)");
+        assert_eq!(lines[1], "\tL 0 (0) flags=END_OUTPUT[80] 1/2 osc133=0,0,0,0,3");
+        assert_eq!(
+            lines[2],
+            "\t\tC 0,0 data=(1,1, ) flags=NONE[0] attr=NONE[0] fg=default[8] bg=default[8] us=default[8] \
+             link=NONE linkid=NONE"
+        );
+        assert_eq!(lines.len(), 4);
+    }
 
     #[test]
     fn ranges_as_capture_pane_takes_them() {
