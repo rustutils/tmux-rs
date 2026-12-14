@@ -107,7 +107,7 @@ pub const OPTIONS_TABLE_STATUS_FORMAT1: &str = concat!(
     "#{T:window-status-format}",
     "#[pop-default]",
     "#[norange default]",
-    "#{?window_end_flag,,#{window-status-separator}}",
+    "#{?loop_last_flag,,#{E:window-status-separator}}",
     ",",
     "#[range=window|#{window_index} list=focus ",
     "#{?#{!=:#{E:window-status-current-style},default},",
@@ -134,7 +134,7 @@ pub const OPTIONS_TABLE_STATUS_FORMAT1: &str = concat!(
     "#{T:window-status-current-format}",
     "#[pop-default]",
     "#[norange list=on default]",
-    "#{?window_end_flag,,#{window-status-separator}}",
+    "#{?loop_last_flag,,#{E:window-status-separator}}",
     "}",
     "#[nolist align=right range=right #{E:status-right-style}]",
     "#[push-default]",
@@ -143,14 +143,69 @@ pub const OPTIONS_TABLE_STATUS_FORMAT1: &str = concat!(
     "#[norange default]"
 );
 
-/// Second status line format, the pane list.
+/// Second status line format, the panes of the window.
 pub const OPTIONS_TABLE_STATUS_FORMAT2: &str = concat!(
-    "#[align=centre]#{P:#{?pane_active,#[reverse],}",
-    "#{pane_index}[#{pane_width}x#{pane_height}]#[default] }"
+    "#[align=left]",
+    "#{R: ,#{e|-:#{w;T;=/#{status-left-length}:status-left},3}}P: ",
+    "#[norange default]",
+    "#[list=on align=#{status-justify}]",
+    "#[list=left-marker]<#[list=right-marker]>#[list=on]",
+    "#{P:",
+    "#[range=pane|#{pane_id} ",
+    "#{E:pane-status-style}",
+    "]",
+    "#[push-default]",
+    "#{T:window-pane-status-format}",
+    "#[pop-default]",
+    "#[norange list=on default]",
+    "#{?loop_last_flag,,#{E:window-status-separator}}",
+    ",",
+    "#[range=pane|#{pane_id} list=focus ",
+    "#{?#{!=:#{E:pane-status-current-style},default},",
+    "#{E:pane-status-current-style},",
+    "#{E:pane-status-style}",
+    "}",
+    "]",
+    "#[push-default]",
+    "#{T:window-pane-current-status-format}",
+    "#[pop-default]",
+    "#[norange list=on default]",
+    "#{?loop_last_flag,,#{E:window-status-separator}}",
+    "}"
+);
+
+/// Third status line format, the sessions.
+pub const OPTIONS_TABLE_STATUS_FORMAT3: &str = concat!(
+    "#[align=left]",
+    "#{R: ,#{e|-:#{w;T;=/#{status-left-length}:status-left},3}}S: ",
+    "#[norange default]",
+    "#[list=on align=#{status-justify}]",
+    "#[list=left-marker]<#[list=right-marker]>#[list=on]",
+    "#{S:",
+    "#[range=session|#{session_id} ",
+    "#{E:session-status-style}",
+    "]",
+    "#[push-default]",
+    "#S#{q/h:session_alert}",
+    "#[pop-default]",
+    "#[norange list=on default]  ",
+    ",",
+    "#[range=session|#{session_id} list=focus ",
+    "#{?#{!=:#{E:session-status-current-style},default},",
+    "#{E:session-status-current-style},",
+    "#{E:session-status-style}",
+    "}",
+    "]",
+    "#[push-default]",
+    "#S*#{q/h:session_alert}",
+    "#[pop-default]",
+    "#[norange list=on default] ",
+    "}"
 );
 
 /// Default of status-format.
-pub const OPTIONS_TABLE_STATUS_FORMAT_DEFAULT: &[&str] = &[OPTIONS_TABLE_STATUS_FORMAT1, OPTIONS_TABLE_STATUS_FORMAT2];
+pub const OPTIONS_TABLE_STATUS_FORMAT_DEFAULT: &[&str] =
+    &[OPTIONS_TABLE_STATUS_FORMAT1, OPTIONS_TABLE_STATUS_FORMAT2, OPTIONS_TABLE_STATUS_FORMAT3];
 
 // Helpers for hook options.
 macro_rules! options_table_hook {
@@ -198,7 +253,7 @@ macro_rules! options_table_window_hook {
     };
 }
 
-pub static OPTIONS_TABLE: [options_table_entry; 260] = [
+pub static OPTIONS_TABLE: [options_table_entry; 267] = [
     options_table_entry {
         name: "backspace",
         type_: OptionType::Key,
@@ -1166,6 +1221,46 @@ pub static OPTIONS_TABLE: [options_table_entry; 260] = [
         ..options_table_entry::const_default()
     },
     options_table_entry {
+        name: "pane-status-current-style",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_WINDOW,
+        default_str: Some("underscore"),
+        flags: OPTIONS_TABLE_IS_STYLE,
+        separator: Some(","),
+        text: Some("Style of the current pane in the status line."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "pane-status-style",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_WINDOW,
+        default_str: Some("default"),
+        flags: OPTIONS_TABLE_IS_STYLE,
+        separator: Some(","),
+        text: Some("Style of panes in the status line, except the current pane."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "session-status-current-style",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_WINDOW,
+        default_str: Some("underscore"),
+        flags: OPTIONS_TABLE_IS_STYLE,
+        separator: Some(","),
+        text: Some("Style of the current session in the status line."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "session-status-style",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_WINDOW,
+        default_str: Some("default"),
+        flags: OPTIONS_TABLE_IS_STYLE,
+        separator: Some(","),
+        text: Some("Style of sessions in the status line, except the current session."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
         name: "update-environment",
         type_: OptionType::String,
         scope: OPTIONS_TABLE_SESSION,
@@ -1702,6 +1797,16 @@ pub static OPTIONS_TABLE: [options_table_entry; 260] = [
         ..options_table_entry::const_default()
     },
     options_table_entry {
+        name: "switch-mode-match-style",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_WINDOW | OPTIONS_TABLE_PANE,
+        default_str: Some("bg=cyan fg=black"),
+        flags: OPTIONS_TABLE_IS_STYLE,
+        separator: Some(","),
+        text: Some("Style of matched characters in switch mode."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
         name: "synchronize-panes",
         type_: OptionType::Flag,
         scope: OPTIONS_TABLE_WINDOW | OPTIONS_TABLE_PANE,
@@ -1767,6 +1872,22 @@ pub static OPTIONS_TABLE: [options_table_entry; 260] = [
         flags: OPTIONS_TABLE_IS_STYLE,
         separator: Some(","),
         text: Some("Default style of the active pane."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "window-pane-current-status-format",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_WINDOW,
+        default_str: Some("#P:[#T]#{?pane_flags,#{pane_flags}, }"),
+        text: Some("Format of the current window pane in the status line."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "window-pane-status-format",
+        type_: OptionType::String,
+        scope: OPTIONS_TABLE_WINDOW,
+        default_str: Some("#P:[#T]#{?pane_flags,#{pane_flags}, }"),
+        text: Some("Format of window panes in the status line, except the current pane."),
         ..options_table_entry::const_default()
     },
     options_table_entry {

@@ -1789,9 +1789,7 @@ fn repeat() {
 }
 
 /// 3.8's status-format has three lines, so the array loop of `O:` finds
-/// three keys. tmux-rs still has 3.5's default (Track 3, switch-mode and
-/// the status lines).
-#[ignore = "3.8 status-format default: Track 3, formats run"]
+/// three keys.
 #[test]
 fn options_loop_status_format() {
     let tmux = server();

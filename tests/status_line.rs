@@ -781,3 +781,24 @@ fn prompt_cut_to_a_right_area_like_3_8() {
     );
     lacks(&out, "a-long-prompt-text");
 }
+
+#[test]
+fn default_three_status_lines_like_3_8() {
+    // The windows, the panes of the window and the sessions, each in the
+    // list of its line, the current one underlined.
+    let out = status_like_3_8(
+        &[
+            &["set", "-g", "status", "3"],
+            &["set", "-g", "status-left-length", "20"],
+            &["set", "-g", "pane-status-current-style", "bold"],
+            &["set", "-g", "session-status-style", "fg=red"],
+            &["neww", "-d"],
+            &["splitw", "-d"],
+            &["new", "-d", "-s", "other"],
+        ],
+        &[],
+        "",
+    );
+    shows(&out, "P: ");
+    shows(&out, "S: ");
+}

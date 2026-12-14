@@ -8,14 +8,6 @@
 pub const OPTIONS: &[(&str, &str)] = &[
     ("differs:-g message-command-style", "Track 3: themes"),
     ("differs:-g message-style", "Track 3: themes"),
-    (
-        "differs:-g status-format[0]",
-        "Track 3: switch-mode and status lines",
-    ),
-    (
-        "differs:-g status-format[1]",
-        "Track 3: switch-mode and status lines",
-    ),
     ("differs:-g status-style", "Track 3: themes"),
     ("differs:-gw clock-mode-colour", "Track 3: themes"),
     (
@@ -38,10 +30,6 @@ pub const OPTIONS: &[(&str, &str)] = &[
     ("differs:-gw popup-border-style", "Track 3: themes"),
     ("differs:-gw popup-style", "Track 3: themes"),
     (
-        "missing:-g status-format[2]",
-        "Track 3: switch-mode and status lines",
-    ),
-    (
         "differs:-gw copy-mode-current-line-number-style",
         "Track 3: themes",
     ),
@@ -58,34 +46,6 @@ pub const OPTIONS: &[(&str, &str)] = &[
     (
         "missing:-gw pane-scrollbars-timeout",
         "Track 3: pane scrollbars",
-    ),
-    (
-        "missing:-gw pane-status-current-style",
-        "Track 3: switch-mode and status lines",
-    ),
-    (
-        "missing:-gw pane-status-style",
-        "Track 3: switch-mode and status lines",
-    ),
-    (
-        "missing:-gw session-status-current-style",
-        "Track 3: switch-mode and status lines",
-    ),
-    (
-        "missing:-gw session-status-style",
-        "Track 3: switch-mode and status lines",
-    ),
-    (
-        "missing:-gw switch-mode-match-style",
-        "Track 3: switch-mode and status lines",
-    ),
-    (
-        "missing:-gw window-pane-current-status-format",
-        "Track 3: switch-mode and status lines",
-    ),
-    (
-        "missing:-gw window-pane-status-format",
-        "Track 3: switch-mode and status lines",
     ),
     ("missing:-s codepoint-widths", "Track 3: new options"),
 ];
