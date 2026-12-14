@@ -114,6 +114,9 @@ pub unsafe fn layout_fix_panes(w: &window, skip: *mut window_pane) {
             if let Err(e) = w.state.layout.check() {
                 panic!("layout of @{}: {e}", w.id);
             }
+            if let Err(e) = w.state.panes.check() {
+                panic!("panes of @{}: {e}", w.id);
+            }
         }
 
         for wp in window_panes(w) {
@@ -161,7 +164,7 @@ pub fn layout_free(w: &mut window) {
 /// [`Layout::clamp_floating_panes`]. Every pane has a border of one
 /// until pane-border-lines has 3.8's none, which has none.
 fn layout_floating_pads(w: &window) -> Vec<(PaneId, u32)> {
-    w.state.panes.ids().iter().map(|&id| (id, 1)).collect()
+    w.state.panes.z_ids().iter().map(|&id| (id, 1)).collect()
 }
 
 /// Fits `w`'s layout to a new size (`layout_resize`).

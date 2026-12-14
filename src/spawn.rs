@@ -110,7 +110,10 @@ pub unsafe fn spawn_window(sc: *mut spawn_context) -> Result<WinlinkId, String> 
             layout_free(&mut *w);
             window_destroy_panes(w);
 
+            // 3.8 takes the first pane out of the order only, so it is
+            // the one pane left in the stacking order.
             (*w).state.panes.push_front(PaneId((*wp0_new).id));
+            (*w).state.panes.z_push_back(PaneId((*wp0_new).id));
             window_pane_resize(wp0_new, (*w).state.sx, (*w).state.sy);
 
             layout_init(w, wp0_new);

@@ -928,30 +928,25 @@ pub unsafe fn window_redraw_active_switch(w: *mut window, mut wp: *mut window_pa
             if wp == window_active_pane(w) {
                 break;
             }
-            // 3.8 moves a floating pane to the front here and marks the
-            // window's redraw scenes out of date.
+            // A floating pane comes to the top.
+            let id = PaneId((*wp).id);
+            if window_pane_is_floating(&*w, id) {
+                (*w).state.panes.z_push_front(id);
+                (*wp).flags |= window_pane_flags::PANE_REDRAW;
+                redraw_invalidate_scene(&*w);
+            }
             wp = window_active_pane(w);
         }
     }
 }
 
+/// The pane at `x`, `y` of window `w` with its borders, floating panes
+/// first (`window_get_active_at`). Null when there is none.
 pub unsafe fn window_get_active_at(w: &window, x: u32, y: u32) -> *mut window_pane {
     unsafe {
-        for wp in window_panes(w) {
-            if !window_pane_visible(wp) {
-                continue;
-            }
-            // As C: a signed test of the start, an unsigned one of the end.
-            let (xoff, yoff) = ((*wp).xoff, (*wp).yoff);
-            if (x as i32) < xoff || x > (xoff as u32).wrapping_add((*wp).sx) {
-                continue;
-            }
-            if (y as i32) < yoff || y > (yoff as u32).wrapping_add((*wp).sy) {
-                continue;
-            }
-            return wp;
-        }
-        null_mut()
+        let geometry = window_geometry(std::ptr::from_ref(w).cast_mut());
+        let id = geometry.active_at(x, y, window_get_pane_status(w));
+        pane_ptr_from_id(id.map(PaneId))
     }
 }
 
@@ -1791,10 +1786,10 @@ pub unsafe fn window_pane_key(
 
 pub unsafe fn window_pane_visible(wp: *const window_pane) -> bool {
     unsafe {
-        if !(*window_pane_window(wp as *mut window_pane)).state.zoomed {
-            return true;
-        }
-        std::ptr::eq(wp, window_active_pane(window_pane_window(wp as *mut window_pane)))
+        // While zoomed the panes shown are those with a cell
+        // (`window_pane_is_visible`).
+        let w = window_pane_window(wp.cast_mut());
+        (*w).state.is_visible(PaneId((*wp).id))
     }
 }
 
@@ -1943,22 +1938,27 @@ pub unsafe fn window_pane_send_theme_update(wp: *mut window_pane) {
     }
 }
 
-/// A window's size and the rectangle of each of its panes, for the
-/// visible ranges (`window_visible.rs`). tmux-rs has no floating panes
-/// and no scrollbars yet, so every pane is tiled and their order does
-/// not matter.
+/// A window's size and the rectangle of each of its panes in stacking
+/// order, the top one first, for the visible ranges and the pane at a
+/// place (`window_visible.rs`). tmux-rs has no scrollbars yet.
 pub unsafe fn window_geometry(w: *mut window) -> window_visible::WindowGeometry {
     unsafe {
-        let panes = window_panes(w)
-            .map(|wp| window_visible::PaneRect {
-                visible: window_pane_visible(wp),
-                ..window_visible::PaneRect::tiled(
-                    (*wp).id,
-                    (*wp).xoff,
-                    (*wp).yoff,
-                    (*wp).sx,
-                    (*wp).sy,
-                )
+        let panes = (*w)
+            .state
+            .panes
+            .z_ids()
+            .iter()
+            .map(|&id| {
+                let wp = window_pane_ptr(Some(id));
+                let floating = window_pane_is_floating(&*w, id);
+                window_visible::PaneRect {
+                    visible: window_pane_visible(wp),
+                    floating,
+                    // Until pane-border-lines has none, every pane has a
+                    // border.
+                    no_border: false,
+                    ..window_visible::PaneRect::tiled(id.0, (*wp).xoff, (*wp).yoff, (*wp).sx, (*wp).sy)
+                }
             })
             .collect();
         window_visible::WindowGeometry {

@@ -660,6 +660,7 @@ fn pane_window() -> window {
     let mut w = window("editor", false);
     w.state = crate::window_state::WindowState::new(12, 6, 8, 16);
     w.state.panes.push_back(PaneId(3));
+    w.state.panes.z_push_back(PaneId(3));
     w.state.active = Some(PaneId(3));
     w
 }

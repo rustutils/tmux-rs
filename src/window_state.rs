@@ -215,8 +215,11 @@ impl WindowState {
 
     /// Puts a new pane in the list (3.8's `window_add_pane`): first in an
     /// empty window, otherwise before or after `other` (the active pane
-    /// when None), or at the start or the end for a full size split.
+    /// when None), or at the start or the end for a full size split. It
+    /// goes to the bottom of the stacking order, below the floating
+    /// panes, as a tiled pane does.
     pub fn add_pane(&mut self, pane: PaneId, other: Option<PaneId>, before: bool, full_size: bool) {
+        self.panes.z_push_back(pane);
         let other = other.or(self.active);
         if self.panes.is_empty() || (before && full_size) {
             self.panes.push_front(pane);
@@ -352,12 +355,8 @@ impl WindowState {
     pub fn rotate(&mut self, down: bool) -> (Vec<WindowEvent>, PaneId) {
         let moved = if down { self.panes.back() } else { self.panes.first() };
         let moved = moved.expect("a window with panes");
-        self.panes.remove(moved);
-        if down {
-            self.panes.push_front(moved);
-        } else {
-            self.panes.push_back(moved);
-        }
+        // 3.8 leaves the stacking order alone.
+        self.panes.move_in_order(moved, down);
         let order = self.panes.ids().to_vec();
         let n = order.len();
         // Pairs (pane, the pane whose cell and place it takes), in C's
@@ -385,6 +384,8 @@ impl WindowState {
     /// `src` after the pane before `dst`).
     pub fn swap_panes(&mut self, src: PaneId, dst: PaneId) -> Vec<WindowEvent> {
         let mut after = self.panes.prev(dst);
+        let mut above = self.panes.z_prev(dst);
+        // Out of the order and the stacking order.
         self.panes.remove(dst);
         self.panes.replace(src, dst);
         if after == Some(src) {
@@ -393,6 +394,15 @@ impl WindowState {
         match after {
             Some(after) => self.panes.insert_after(after, src),
             None => self.panes.push_front(src),
+        }
+        // The same steps in the stacking order.
+        self.panes.z_replace(src, dst);
+        if above == Some(src) {
+            above = Some(dst);
+        }
+        match above {
+            Some(above) => self.panes.z_insert(above, src, false),
+            None => self.panes.z_push_front(src),
         }
         let (src_lc, dst_lc) = (self.layout.pane_cell(src), self.layout.pane_cell(dst));
         self.layout.give_cell(src, dst_lc);
@@ -405,11 +415,19 @@ impl WindowState {
     /// panes and stacks are the caller's to fix, as in 3.8.
     pub fn swap_panes_with(&mut self, src: PaneId, other: &mut WindowState, dst: PaneId) -> Vec<WindowEvent> {
         let after = other.panes.prev(dst);
+        let above = other.panes.z_prev(dst);
+        // Out of the order and the stacking order.
         other.panes.remove(dst);
         self.panes.replace(src, dst);
         match after {
             Some(after) => other.panes.insert_after(after, src),
             None => other.panes.push_front(src),
+        }
+        // The same steps in the stacking orders.
+        self.panes.z_replace(src, dst);
+        match above {
+            Some(above) => other.panes.z_insert(above, src, false),
+            None => other.panes.z_push_front(src),
         }
         let (src_lc, dst_lc) = (self.layout.pane_cell(src), other.layout.pane_cell(dst));
         self.layout.give_cell(dst, src_lc);
@@ -440,6 +458,8 @@ impl WindowState {
         } else {
             self.panes.insert_after(next_to, pane);
         }
+        // Next to it in the stacking order too.
+        self.panes.z_insert(next_to, pane, before);
         vec![WindowEvent::Layout(self.layout.assign_pane(cell, pane, false))]
     }
 
@@ -534,6 +554,7 @@ impl WindowState {
     pub fn first_pane(&mut self, pane: PaneId) {
         debug_assert!(self.panes.is_empty(), "the window has panes");
         self.panes.push_front(pane);
+        self.panes.z_push_front(pane);
         self.active = Some(pane);
     }
 
@@ -652,6 +673,7 @@ mod tests {
             .collect();
         for spot in &spots {
             s.panes.push_back(spot.id);
+            s.panes.z_push_back(spot.id);
         }
         (s, spots)
     }
@@ -1080,6 +1102,7 @@ mod tests {
     /// the layout (zoomed: only the active pane has a cell, every pane
     /// has a saved one; not zoomed: every pane has a cell).
     fn check(s: &WindowState) -> Result<(), String> {
+        s.panes.check()?;
         let panes = s.panes.ids();
         let active = s.active.ok_or("no active pane")?;
         if !panes.contains(&active) {

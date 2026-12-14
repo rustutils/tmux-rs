@@ -9,9 +9,10 @@
 //! [`WindowGeometry`] is what the question needs to know about a
 //! window: its size and the rectangle of every pane, from the top one
 //! down. It is a plain value that the adapter fills from a window, so
-//! the functions here need no pane and no window. tmux-rs has no
-//! floating panes yet (Track 3). Until it has, no pane covers another
-//! and every answer is the whole stretch, cut to the window.
+//! the functions here need no pane and no window. It also answers
+//! which pane is at a place in the window (`window_get_active_at`).
+//! Until panes float (ENG-152), no pane covers another and every
+//! answer is the whole stretch, cut to the window.
 
 #![forbid(unsafe_code)]
 
@@ -205,6 +206,33 @@ pub struct PaneRect {
 }
 
 impl PaneRect {
+    /// The pane's place and size with its scrollbar
+    /// (`window_pane_full_size_offset`).
+    fn full_size(&self, scrollbars_left: bool) -> (i32, i32, u32, u32) {
+        let xoff = if scrollbars_left { self.xoff - self.scrollbar as i32 } else { self.xoff };
+        (xoff, self.yoff, self.sx + self.scrollbar, self.sy)
+    }
+
+    /// Whether the pane covers `x`, `y` (`window_pane_contains`): a
+    /// tiled pane up to and with the border on its right and below it,
+    /// a floating one with the border all round unless it has none.
+    fn contains(&self, x: u32, y: u32, scrollbars_left: bool) -> bool {
+        if !self.visible {
+            return false;
+        }
+        let (xoff, yoff, sx, sy) = self.full_size(scrollbars_left);
+        // C compares the start signed and the end mostly unsigned.
+        let past = |v: u32, off: i32, size: u32| v > (off as u32).wrapping_add(size);
+        let (xi, yi) = (x as i32, y as i32);
+        if !self.floating {
+            !(xi < xoff || past(x, xoff, sx) || yi < yoff || past(y, yoff, sy))
+        } else if self.no_border {
+            !(xi < xoff || xi >= xoff + sx as i32 || yi < yoff || yi >= yoff + sy as i32)
+        } else {
+            !(xi < xoff - 1 || past(x, xoff, sx) || yi < yoff - 1 || past(y, yoff, sy))
+        }
+    }
+
     /// A tiled pane that is shown, without a scrollbar.
     pub fn tiled(id: u32, xoff: i32, yoff: i32, sx: u32, sy: u32) -> Self {
         Self {
@@ -249,6 +277,62 @@ pub struct WindowGeometry {
 }
 
 impl WindowGeometry {
+    /// The pane at `x`, `y` of the window, with its borders, `status`
+    /// the window's pane-border-status (`window_get_active_at`). Floating
+    /// panes are above the tiled ones and their status lines, so they
+    /// come first. With the status lines at the top, a pane's status
+    /// line counts before the bottom border of the pane above it. 3.8's
+    /// modal pane is not ported.
+    pub fn active_at(&self, x: u32, y: u32, status: crate::pane_status) -> Option<u32> {
+        let left = self.scrollbars_left;
+        if let Some(wp) = self.panes.iter().find(|wp| wp.floating && wp.contains(x, y, left)) {
+            return Some(wp.id);
+        }
+
+        let past = |v: u32, off: i32, size: u32| v > (off as u32).wrapping_add(size);
+        let (xi, yi) = (x as i32, y as i32);
+        let top = status == crate::pane_status::PANE_STATUS_TOP;
+        if top {
+            // A pane's own status line first.
+            for wp in &self.panes {
+                if !wp.visible || wp.floating {
+                    continue;
+                }
+                let (xoff, yoff, sx, _) = wp.full_size(left);
+                if xi < xoff || past(x, xoff, sx) {
+                    continue;
+                }
+                if yi == yoff - 1 {
+                    return Some(wp.id);
+                }
+            }
+        }
+
+        for wp in &self.panes {
+            if !wp.visible {
+                continue;
+            }
+            if wp.floating {
+                if wp.contains(x, y, left) {
+                    return Some(wp.id);
+                }
+                continue;
+            }
+            // Tiled: to and with the border on the right and below, and
+            // with the status line above when it is at the top.
+            let (xoff, yoff, sx, sy) = wp.full_size(left);
+            if xi < xoff || past(x, xoff, sx) {
+                continue;
+            }
+            let start = if top { yoff - 1 } else { yoff };
+            if yi < start || past(y, yoff, sy) {
+                continue;
+            }
+            return Some(wp.id);
+        }
+        None
+    }
+
     /// Where pane `id` is in the list.
     fn position(&self, id: u32) -> Option<usize> {
         self.panes.iter().position(|p| p.id == id)
@@ -472,6 +556,52 @@ mod tests {
             scrollbars_left: false,
             panes,
         }
+    }
+
+    #[test]
+    fn the_pane_at_a_place_is_the_top_one() {
+        let top = crate::pane_status::PANE_STATUS_TOP;
+        let off = crate::pane_status::PANE_STATUS_OFF;
+        // Two tiled panes above each other, the border at row 12.
+        let mut w = WindowGeometry {
+            sx: 80,
+            sy: 24,
+            scrollbars_left: false,
+            panes: vec![PaneRect::tiled(0, 0, 0, 80, 12), PaneRect::tiled(1, 0, 13, 80, 11)],
+        };
+        assert_eq!(w.active_at(5, 5, off), Some(0));
+        // The border below a pane is the pane's.
+        assert_eq!(w.active_at(5, 12, off), Some(0));
+        assert_eq!(w.active_at(5, 13, off), Some(1));
+        // With the status lines at the top, the line above pane 1 is
+        // its status line, before pane 0's border.
+        w.panes[1].yoff = 14;
+        w.panes[1].sy = 10;
+        w.panes[0].yoff = 1;
+        w.panes[0].sy = 11;
+        assert_eq!(w.active_at(5, 13, top), Some(1));
+        assert_eq!(w.active_at(5, 0, top), Some(0));
+        // Without them the line is nobody's in this geometry.
+        assert_eq!(w.active_at(5, 13, off), None);
+
+        // A floating pane on top takes its border too, even over a status
+        // line.
+        w.panes.insert(0, floating(2, 10, 3, 20, 5));
+        assert_eq!(w.active_at(9, 2, top), Some(2));
+        assert_eq!(w.active_at(30, 8, top), Some(2));
+        assert_eq!(w.active_at(31, 8, top), Some(0));
+        assert_eq!(w.active_at(8, 2, top), Some(0));
+        // Without a border only its inside.
+        w.panes[0].no_border = true;
+        assert_eq!(w.active_at(9, 2, top), Some(0));
+        assert_eq!(w.active_at(10, 3, top), Some(2));
+        assert_eq!(w.active_at(29, 7, top), Some(2));
+        assert_eq!(w.active_at(30, 7, top), Some(0));
+        // A pane that is not shown is not found.
+        w.panes[0].visible = false;
+        assert_eq!(w.active_at(10, 3, top), Some(0));
+        // Outside every pane.
+        assert_eq!(w.active_at(100, 3, top), None);
     }
 
     /// The ranges pane 0 can draw on in a line, as (start, length).
