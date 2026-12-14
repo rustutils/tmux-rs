@@ -354,7 +354,12 @@ fn copy_mode_from_a_pane_with_empty_lines_like_3_8() {
 /// refreshed.
 #[test]
 fn copy_mode_refresh_now_like_3_8() {
-    const LATE: &str = "seq 1 30; sleep 1; seq 31 40; exec sleep 1000";
+    // The later output is written to the panes' ttys by steps rather
+    // than printed after a sleep, so it comes after every copy mode has
+    // started however slow the clients are (on a loaded machine the
+    // view of the bottom pane started after the sleep on one build and
+    // before it on the other).
+    const LATE: &str = "seq 1 30; exec sleep 1000";
     const ASK: &str = "#{scroll_position} #{copy_cursor_x},#{copy_cursor_y} \
                        [#{copy_cursor_line}] #{copy_position_limit} #{pane_unseen_changes}";
     let seen = like_3_8(&[
@@ -366,7 +371,9 @@ fn copy_mode_refresh_now_like_3_8() {
         &["send", "-t", "main:top", "-X", "history-top"],
         &["copy-mode", "-t", "main:bottom"],
         &["copy-mode", "-t", "main:other", "-s", "main:bottom"],
-        &["PAUSE", "1200"],
+        &["run", "-t", "main:top", "seq 31 40 >#{pane_tty}"],
+        &["run", "-t", "main:bottom", "seq 31 40 >#{pane_tty}"],
+        &["PAUSE", "600"],
         &["display", "-p", "-t", "main:top", ASK],
         &["display", "-p", "-t", "main:bottom", ASK],
         &["send", "-t", "main:top", "-X", "refresh-now"],
@@ -379,7 +386,7 @@ fn copy_mode_refresh_now_like_3_8() {
         &["display", "-p", "-t", "main:top", ASK],
     ]);
     // The history grew from 7 to 17 lines in the refreshed modes.
-    assert!(seen[12].ends_with("ok [17 0,0 [1] 17 0] []"), "{seen:#?}");
+    assert!(seen[14].ends_with("ok [17 0,0 [1] 17 0] []"), "{seen:#?}");
 }
 
 /// refresh-on brings late output in by itself, but not while a
