@@ -80,10 +80,6 @@ pub const OPTIONS: &[(&str, &str)] = &[
         "Track 3: switch-mode and status lines",
     ),
     (
-        "missing:-gw tiled-layout-max-columns",
-        "Track 3: layout presets (ENG-153)",
-    ),
-    (
         "missing:-gw window-pane-current-status-format",
         "Track 3: switch-mode and status lines",
     ),

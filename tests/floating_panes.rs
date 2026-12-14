@@ -401,3 +401,58 @@ fn swapping_and_marking_with_floating_panes_like_3_8() {
     );
     like_3_8("mark-floating", &format!("{fp}{fp}select-pane -m -t %1\n"));
 }
+
+#[test]
+fn layout_presets_with_floating_panes_like_3_8() {
+    let fp = "new-pane -x 20 -y 8 -X 10 -Y 5\n";
+    let fp2 = "new-pane -x 16 -y 6 -X 40 -Y 12\n";
+    for preset in [
+        "even-horizontal",
+        "even-vertical",
+        "main-horizontal",
+        "main-horizontal-mirrored",
+        "main-vertical",
+        "main-vertical-mirrored",
+        "tiled",
+    ] {
+        // Floating panes before, among and after the tiled ones.
+        like_3_8(
+            &format!("{preset}-mixed"),
+            &format!(
+                "{fp}split-window -h -t %0\n{fp2}split-window -t %0\nselect-layout {preset}\n"
+            ),
+        );
+        // One other tiled pane.
+        like_3_8(
+            &format!("{preset}-two"),
+            &format!("split-window\n{fp}{fp2}select-layout {preset}\n"),
+        );
+        // A single tiled pane: nothing changes.
+        like_3_8(
+            &format!("{preset}-one"),
+            &format!("{fp}select-layout {preset}\n"),
+        );
+    }
+    like_3_8(
+        "next-layout",
+        &format!("{fp}split-window -h -t %0\nsplit-window -t %0\nnext-layout\nnext-layout\n"),
+    );
+    like_3_8(
+        "spread",
+        &format!("split-window -h\n{fp}split-window -t %0\nselect-layout -E\n"),
+    );
+    like_3_8(
+        "tiled-max-columns",
+        "set -w tiled-layout-max-columns 1\nsplit-window -h\nsplit-window -h\nsplit-window -h\nselect-layout tiled\n",
+    );
+    like_3_8(
+        "tiled-max-columns-1",
+        &format!(
+            "set -w tiled-layout-max-columns 1\nsplit-window\n{fp}split-window\nselect-layout tiled\n"
+        ),
+    );
+    like_3_8(
+        "tiled-after-float",
+        "split-window -h\nsplit-window\nbreak-pane -W\nselect-layout tiled\njoin-pane\n",
+    );
+}

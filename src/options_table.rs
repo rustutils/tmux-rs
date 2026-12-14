@@ -198,7 +198,7 @@ macro_rules! options_table_window_hook {
     };
 }
 
-pub static OPTIONS_TABLE: [options_table_entry; 259] = [
+pub static OPTIONS_TABLE: [options_table_entry; 260] = [
     options_table_entry {
         name: "backspace",
         type_: OptionType::Key,
@@ -1707,6 +1707,16 @@ pub static OPTIONS_TABLE: [options_table_entry; 259] = [
         scope: OPTIONS_TABLE_WINDOW | OPTIONS_TABLE_PANE,
         default_num: 0,
         text: Some("Whether typing should be sent to all panes simultaneously."),
+        ..options_table_entry::const_default()
+    },
+    options_table_entry {
+        name: "tiled-layout-max-columns",
+        type_: OptionType::Number,
+        scope: OPTIONS_TABLE_WINDOW,
+        minimum: 0,
+        maximum: u16::MAX as u32,
+        default_num: 0,
+        text: Some("Maximum number of columns in the 'tiled' layout. A value of 0 means no limit."),
         ..options_table_entry::const_default()
     },
     options_table_entry {

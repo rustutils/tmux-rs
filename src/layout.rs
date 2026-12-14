@@ -501,6 +501,7 @@ unsafe fn layout_set_arrange(w: *mut window, layout: usize) {
             main_pane_width: &main_pane_width,
             other_pane_height: &other_pane_height,
             other_pane_width: &other_pane_width,
+            max_columns: options_get_number___::<i64>(&*options, "tiled-layout-max-columns") as u32,
         };
         let events = (*w).state.layout.set_select(layout, &input);
         if !events.is_empty() {

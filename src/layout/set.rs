@@ -18,7 +18,7 @@
 //! in list order, then asks for the window to be resized to it.
 #![forbid(unsafe_code)]
 
-use super::tree::{Layout, LayoutEvent};
+use super::tree::{Geometry, Layout, LayoutCellId, LayoutEvent};
 use crate::arguments::string_percentage;
 use crate::{PANE_MINIMUM, PaneId, layout_type, pane_status};
 
@@ -47,6 +47,16 @@ pub struct SetInput<'a> {
     pub main_pane_width: &'a [u8],
     pub other_pane_height: &'a [u8],
     pub other_pane_width: &'a [u8],
+    /// tiled-layout-max-columns, 0 for no limit.
+    pub max_columns: u32,
+}
+
+/// A pane as a preset takes it: tiled, or floating with the geometry
+/// and the saved floating geometry of its cell, which it keeps.
+#[derive(Copy, Clone, Debug)]
+enum SetPane {
+    Tiled(PaneId),
+    Floating(PaneId, Geometry, Geometry),
 }
 
 /// The index of the preset `name` names, exactly or as the start of only
@@ -111,6 +121,51 @@ impl Layout {
         }
     }
 
+    /// The panes of `input` in their order, as the preset takes them,
+    /// read before the old tree goes.
+    fn set_panes(&self, input: &SetInput<'_>) -> Vec<SetPane> {
+        input
+            .panes
+            .iter()
+            .map(|&pane| match self.pane_cell(pane).and_then(|id| self.cell(id)) {
+                Some(c) if c.floating => {
+                    let g = Geometry { sx: c.sx, sy: c.sy, xoff: c.xoff, yoff: c.yoff };
+                    SetPane::Floating(pane, g, c.fg)
+                }
+                _ => SetPane::Tiled(pane),
+            })
+            .collect()
+    }
+
+    /// Puts pane `p` in node `parent`: a floating pane where it floated,
+    /// a tiled one of `sx` by `sy`.
+    fn set_add(&mut self, parent: LayoutCellId, p: SetPane, sx: u32, sy: u32) {
+        let new = self.create_cell(Some(parent));
+        match p {
+            SetPane::Tiled(pane) => {
+                self.make_leaf(new, pane);
+                self.set_size(new, sx, sy, 0, 0);
+            }
+            SetPane::Floating(pane, g, fg) => {
+                self.make_leaf(new, pane);
+                self.set_size(new, g.sx, g.sy, g.xoff, g.yoff);
+                self.set_fg(new, fg);
+                self.set_floating(new, true);
+            }
+        }
+        self.push_child(parent, new);
+    }
+
+    /// Puts the floating panes of `panes` at the end of `root`, after
+    /// the tiled ones (`layout_set_link_floating`).
+    fn set_link_floating(&mut self, root: LayoutCellId, panes: &[SetPane]) {
+        for &p in panes {
+            if matches!(p, SetPane::Floating(..)) {
+                self.set_add(root, p, 0, 0);
+            }
+        }
+    }
+
     /// The events at the end of every preset.
     fn set_done(&self) -> Vec<LayoutEvent> {
         let root = self.cell(self.root().expect("a new root")).expect("a new root");
@@ -135,7 +190,8 @@ impl Layout {
     /// even-horizontal and even-vertical (`layout_set_even)`: every pane
     /// side by side, the same size.
     fn set_even(&mut self, type_: layout_type, input: &SetInput<'_>) -> Vec<LayoutEvent> {
-        let n = input.panes.len() as u32;
+        let panes = self.set_panes(input);
+        let n = panes.iter().filter(|p| matches!(p, SetPane::Tiled(_))).count() as u32;
         if n <= 1 {
             return Vec::new();
         }
@@ -146,13 +202,11 @@ impl Layout {
             (input.sx, (n * (PANE_MINIMUM + 1) - 1).max(input.sy))
         };
 
-        // A new root, then a leaf for each pane.
+        // A new root, then a leaf for each pane, the floating ones among
+        // them where they were.
         let root = self.set_root(type_, sx, sy);
-        for &pane in input.panes {
-            let new = self.create_cell(Some(root));
-            self.make_leaf(new, pane);
-            self.set_size(new, input.sx, input.sy, i32::MAX, i32::MAX);
-            self.push_child(root, new);
+        for &p in &panes {
+            self.set_add(root, p, input.sx, input.sy);
         }
 
         // Spread out the cells.
@@ -168,7 +222,15 @@ impl Layout {
     /// puts the others first. `type_` is the root's direction:
     /// top-bottom for main-horizontal.
     fn set_main(&mut self, type_: layout_type, mirrored: bool, input: &SetInput<'_>) -> Vec<LayoutEvent> {
-        let n = input.panes.len() as u32;
+        let panes = self.set_panes(input);
+        let tiled: Vec<PaneId> = panes
+            .iter()
+            .filter_map(|p| match *p {
+                SetPane::Tiled(pane) => Some(pane),
+                SetPane::Floating(..) => None,
+            })
+            .collect();
+        let n = tiled.len() as u32;
         if n <= 1 {
             return Vec::new();
         }
@@ -196,7 +258,8 @@ impl Layout {
         let root = self.set_root(type_, sx, sy);
         let size = |along: u32| if horizontal { (across, along) } else { (along, across) };
 
-        let main = input.panes[0];
+        // The main pane is the first tiled one.
+        let main = tiled[0];
         let add_main = |l: &mut Self| {
             let lcmain = l.create_cell(Some(root));
             let (x, y) = size(mainsize);
@@ -213,25 +276,30 @@ impl Layout {
         let (x, y) = size(othersize);
         self.set_size(lcother, x, y, 0, 0);
         if n == 1 {
-            self.make_leaf(lcother, input.panes[1]);
+            self.make_leaf(lcother, tiled[1]);
             self.push_child(root, lcother);
         } else {
             let other_type = if horizontal { layout_type::LAYOUT_LEFTRIGHT } else { layout_type::LAYOUT_TOPBOTTOM };
             self.make_node(lcother, other_type);
             self.push_child(root, lcother);
 
-            for &pane in &input.panes[1..] {
-                let child = self.create_cell(Some(lcother));
+            // Every pane but the main one, the floating ones among them.
+            for &p in &panes {
+                if matches!(p, SetPane::Tiled(pane) if pane == main) {
+                    continue;
+                }
                 let (x, y) = if horizontal { (PANE_MINIMUM, othersize) } else { (othersize, PANE_MINIMUM) };
-                self.set_size(child, x, y, 0, 0);
-                self.make_leaf(child, pane);
-                self.push_child(lcother, child);
+                self.set_add(lcother, p, x, y);
             }
             self.spread_cell(lcother, input.status);
         }
 
         if mirrored {
             add_main(self);
+        }
+        // With one other pane, the floating panes go last.
+        if n == 1 {
+            self.set_link_floating(root, &panes);
         }
 
         self.fix_offsets();
@@ -241,17 +309,26 @@ impl Layout {
     /// tiled (`layout_set_tiled)`: rows and columns of the same size, the
     /// last cell of a row and the last row taking what is left.
     fn set_tiled(&mut self, input: &SetInput<'_>) -> Vec<LayoutEvent> {
-        let n = input.panes.len() as u32;
+        let all = self.set_panes(input);
+        let tiled: Vec<PaneId> = all
+            .iter()
+            .filter_map(|p| match *p {
+                SetPane::Tiled(pane) => Some(pane),
+                SetPane::Floating(..) => None,
+            })
+            .collect();
+        let n = tiled.len() as u32;
         if n <= 1 {
             return Vec::new();
         }
 
-        // How many rows and columns are wanted?
+        // How many rows and columns are wanted, with no more columns
+        // than tiled-layout-max-columns unless it is 0?
         let mut rows = 1;
         let mut columns = 1;
         while rows * columns < n {
             rows += 1;
-            if rows * columns < n {
+            if rows * columns < n && (input.max_columns == 0 || columns < input.max_columns) {
                 columns += 1;
             }
         }
@@ -269,7 +346,7 @@ impl Layout {
         let root = self.set_root(layout_type::LAYOUT_TOPBOTTOM, sx, sy);
 
         // Make a grid of the cells.
-        let mut panes = input.panes.iter().copied().peekable();
+        let mut panes = tiled.iter().copied().peekable();
         for j in 0..rows {
             let Some(&first) = panes.peek() else {
                 break;
@@ -321,6 +398,7 @@ impl Layout {
             self.resize_adjust(last, layout_type::LAYOUT_TOPBOTTOM, (input.sy - used) as i32, input.status);
         }
 
+        self.set_link_floating(root, &all);
         self.fix_offsets();
         self.set_done()
     }

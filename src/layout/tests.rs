@@ -82,6 +82,7 @@ fn input<'a>(panes: &'a [PaneId], sx: u32, sy: u32) -> SetInput<'a> {
         main_pane_width: b"80",
         other_pane_height: b"0",
         other_pane_width: b"0",
+        max_columns: 0,
     }
 }
 
@@ -891,5 +892,33 @@ fn random_operations_with_floating_panes_keep_the_layout_whole() {
                 break;
             }
         }
+    }
+}
+
+#[test]
+fn presets_keep_floating_panes_where_they_float() {
+    for (i, name) in LAYOUT_SETS.iter().enumerate() {
+        let mut l = one(80, 24);
+        split(&mut l, 0, 1, LR, -1, false).unwrap();
+        split(&mut l, 1, 2, TB, -1, false).unwrap();
+        let g = Geometry { sx: 20, sy: 6, xoff: 10, yoff: 4 };
+        let fg = Geometry { sx: 30, sy: 8, xoff: 2, yoff: 2 };
+        let lc = l.floating_pane(Some(p(1)), g);
+        let _ = l.assign_pane(lc, p(3), false);
+        l.set_fg(lc, fg);
+        let panes = [p(0), p(3), p(1), p(2)];
+        let _ = l.set_select(i, &input(&panes, 80, 24));
+        l.check().unwrap_or_else(|e| panic!("{name}: {e}"));
+        let c = l.cell(l.pane_cell(p(3)).unwrap()).unwrap();
+        assert!(c.floating, "{name}");
+        assert_eq!(Geometry { sx: c.sx, sy: c.sy, xoff: c.xoff, yoff: c.yoff }, g, "{name}");
+        assert_eq!(c.fg, fg, "{name}");
+        // The three tiled panes fill the window.
+        let tiled: u32 = [0, 1, 2].iter().map(|&n| {
+            let c = l.cell(l.pane_cell(p(n)).unwrap()).unwrap();
+            assert!(!c.floating, "{name}");
+            c.sx * c.sy
+        }).sum();
+        assert!(tiled > 80 * 24 / 2, "{name}: {tiled}");
     }
 }
