@@ -2256,6 +2256,9 @@ bitflags::bitflags! {
         const SPAWN_FULLSIZE = 0x20;
         const SPAWN_EMPTY = 0x40;
         const SPAWN_ZOOM = 0x80;
+        const SPAWN_FLOATING = 0x100;
+        const SPAWN_HORIZONTAL = 0x200;
+        const SPAWN_SPLIT = 0x400;
     }
 }
 
@@ -2268,6 +2271,9 @@ const SPAWN_NONOTIFY: spawn_flags = spawn_flags::SPAWN_NONOTIFY;
 const SPAWN_FULLSIZE: spawn_flags = spawn_flags::SPAWN_FULLSIZE;
 const SPAWN_EMPTY: spawn_flags = spawn_flags::SPAWN_EMPTY;
 const SPAWN_ZOOM: spawn_flags = spawn_flags::SPAWN_ZOOM;
+const SPAWN_FLOATING: spawn_flags = spawn_flags::SPAWN_FLOATING;
+const SPAWN_HORIZONTAL: spawn_flags = spawn_flags::SPAWN_HORIZONTAL;
+const SPAWN_SPLIT: spawn_flags = spawn_flags::SPAWN_SPLIT;
 
 /// Spawn common context.
 struct spawn_context {

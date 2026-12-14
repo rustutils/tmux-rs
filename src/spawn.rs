@@ -338,6 +338,11 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
                 new_wp = window_add_pane(w, null_mut(), hlimit, (*sc).flags);
                 layout_init(w, new_wp);
             }
+            if (*sc).flags.intersects(SPAWN_FLOATING)
+                && let Some(lc) = (*w).state.layout.pane_cell(PaneId((*new_wp).id))
+            {
+                (*w).state.layout.set_floating(lc, true);
+            }
 
             // Now we have a pane with nothing running in it ready for the new
             // process. Work out the command and arguments and store the working

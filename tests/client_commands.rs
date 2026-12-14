@@ -432,9 +432,9 @@ fn display_message_all_formats_like_3_8() {
             .map(|l| l.split_once('=').map_or(l.as_str(), |(n, _)| n).to_string())
             .collect::<Vec<_>>()
     };
-    // Floating panes and their formats are not ported (ENG-116, the same
-    // names are known in xtask/format-diff-known.txt).
-    const MISSING: &[&str] = &["pane_floating_flag", "pane_modal_flag", "pane_z"];
+    // Modal panes are not ported (ENG-116, the same name is known in
+    // xtask/format-diff-known.txt).
+    const MISSING: &[&str] = &["pane_modal_flag"];
     let mut want = names(&harness::reference_bin());
     want.retain(|n| !MISSING.contains(&n.as_str()));
     let got = names(&harness::cargo_bin());

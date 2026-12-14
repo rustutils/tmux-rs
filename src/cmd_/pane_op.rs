@@ -155,6 +155,76 @@ impl TiledSize {
     }
 }
 
+/// A number as a command's argument may give it, with its format
+/// expanded by `expand` first: cells between `min` and `max`, or with a
+/// trailing % that much of `curval` (`args_string_percentage_and_expand`).
+/// The error is strtonum's or "too small" or "too large".
+pub fn percentage_and_expand(
+    value: &[u8],
+    expand: impl FnOnce(&[u8]) -> Vec<u8>,
+    min: i64,
+    max: i64,
+    curval: i64,
+) -> Result<i64, String> {
+    let number = |text: &[u8], min: i64, max: i64| {
+        // A value that is not UTF-8 has no digits strtonum takes.
+        let text = std::str::from_utf8(text).unwrap_or("\u{fffd}");
+        tmux_compat::strtonum_(text, min, max).map_err(|e| e.to_string_lossy().into_owned())
+    };
+    if let Some(template) = value.strip_suffix(b"%") {
+        let n = curval * number(&expand(template), 0, 1000)? / 100;
+        if n < min {
+            return Err("too small".to_string());
+        }
+        if n > max {
+            return Err("too large".to_string());
+        }
+        Ok(n)
+    } else {
+        number(&expand(value), min, max)
+    }
+}
+
+/// new-pane's -x, -y, -X and -Y as given: a floating pane's width,
+/// height and place.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FloatingArgs {
+    pub width: Option<Vec<u8>>,
+    pub height: Option<Vec<u8>>,
+    pub x: Option<Vec<u8>>,
+    pub y: Option<Vec<u8>>,
+}
+
+impl FloatingArgs {
+    /// A command's -x, -y, -X and -Y.
+    pub fn from_args(args: CmdArgs<'_>) -> Self {
+        let get = |f| args.get(f).map(<[u8]>::to_vec);
+        Self { width: get('x'), height: get('y'), x: get('X'), y: get('Y') }
+    }
+
+    /// The value of new-pane's flag `flag` (`x`, `y`, `X` or `Y`).
+    pub fn value(&self, flag: u8) -> Option<&[u8]> {
+        match flag {
+            b'x' => self.width.as_deref(),
+            b'y' => self.height.as_deref(),
+            b'X' => self.x.as_deref(),
+            b'Y' => self.y.as_deref(),
+            _ => None,
+        }
+    }
+}
+
+/// Which command makes the pane.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SplitKind {
+    /// split-window: a tiled pane, or next to a floating target a
+    /// floating one.
+    SplitWindow,
+    /// new-pane: a floating pane where `geometry` says, or with `tiled`
+    /// (-L) a tiled one as split-window makes.
+    NewPane { tiled: bool, geometry: FloatingArgs },
+}
+
 /// What join-pane and move-pane do: split the target pane (below, or
 /// beside it with `horizontal`, before it with `before`, across the
 /// whole window with `full`, `size` big) and move the source pane into
@@ -205,6 +275,8 @@ pub struct BreakPane {
 /// empty, reading the client's input into it with `input`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SplitWindow {
+    /// split-window or new-pane.
+    pub kind: SplitKind,
     pub session: Option<SessionId>,
     pub winlink: WinlinkId,
     pub pane: PaneId,

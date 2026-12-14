@@ -143,6 +143,9 @@ pub struct WindowState {
     pub was_zoomed: bool,
     /// A resize is waiting for `new_sx` and the rest (`WINDOW_RESIZE`).
     pub resize_pending: bool,
+    /// Where the last new floating pane went, for the next one to go
+    /// further down and right (`last_new_pane_x` and `_y`), 0 for none.
+    pub last_new_pane: (i32, i32),
 }
 
 impl WindowState {
@@ -168,6 +171,7 @@ impl WindowState {
             zoomed: false,
             was_zoomed: false,
             resize_pending: false,
+            last_new_pane: (0, 0),
         }
     }
 
@@ -207,6 +211,34 @@ impl WindowState {
         events
     }
 
+    /// Whether `pane` is a floating pane (`window_pane_is_floating`).
+    pub fn is_floating(&self, pane: PaneId) -> bool {
+        let layout = &self.layout;
+        layout.pane_cell(pane).and_then(|id| layout.cell(id)).is_some_and(|lc| lc.floating)
+    }
+
+    /// Whether any pane floats (`window_has_floating_panes`).
+    pub fn has_floating_panes(&self) -> bool {
+        self.panes.ids().iter().any(|&p| self.is_floating(p))
+    }
+
+    /// Where `pane` is in the stacking order, for `pane_z`
+    /// (`window_pane_zindex`): a floating pane counts the floating panes
+    /// above it, a tiled one is under all of them.
+    pub fn zindex(&self, pane: PaneId) -> Option<u32> {
+        let mut i = 0;
+        for &p in self.panes.z_ids() {
+            let floating = self.is_floating(p);
+            if p == pane {
+                return Some(if floating { i } else { i + 1 });
+            }
+            if floating {
+                i += 1;
+            }
+        }
+        None
+    }
+
     /// Whether `pane` shows: every pane does unless a zoom hides it
     /// (3.8's `window_pane_is_visible` for tiled panes).
     pub fn is_visible(&self, pane: PaneId) -> bool {
@@ -215,15 +247,19 @@ impl WindowState {
 
     /// Puts a new pane in the list (3.8's `window_add_pane`): first in an
     /// empty window, otherwise before or after `other` (the active pane
-    /// when None), or at the start or the end for a full size split. It
-    /// goes to the bottom of the stacking order, below the floating
-    /// panes, as a tiled pane does.
-    pub fn add_pane(&mut self, pane: PaneId, other: Option<PaneId>, before: bool, full_size: bool) {
-        self.panes.z_push_back(pane);
+    /// when None), or at the start or the end for a full size split. A
+    /// floating pane not `before` goes at the end. A tiled pane goes to
+    /// the bottom of the stacking order, a floating one to the top.
+    pub fn add_pane(&mut self, pane: PaneId, other: Option<PaneId>, before: bool, full_size: bool, floating: bool) {
+        if floating {
+            self.panes.z_push_front(pane);
+        } else {
+            self.panes.z_push_back(pane);
+        }
         let other = other.or(self.active);
         if self.panes.is_empty() || (before && full_size) {
             self.panes.push_front(pane);
-        } else if full_size {
+        } else if !before && (full_size || floating) {
             self.panes.push_back(pane);
         } else {
             let other = other.expect("a window with panes has an active pane");
@@ -690,7 +726,7 @@ mod tests {
     fn with_panes(n: u32) -> WindowState {
         let mut s = WindowState::new(80, 24, 0, 0);
         for i in 0..n {
-            s.add_pane(PaneId(i), None, false, true);
+            s.add_pane(PaneId(i), None, false, true, false);
         }
         s.set_active(PaneId(0), false);
         s
@@ -724,7 +760,7 @@ mod tests {
     #[test]
     fn set_active_on_a_pane_from_elsewhere_looks_in_other_stacks() {
         let mut s = WindowState::new(80, 24, 0, 0);
-        s.add_pane(PaneId(5), None, false, false);
+        s.add_pane(PaneId(5), None, false, false, false);
         let events = s.set_active(PaneId(5), true);
         assert_eq!(events[0], WindowEvent::LeaveOtherStack(PaneId(5)));
     }
@@ -732,13 +768,25 @@ mod tests {
     #[test]
     fn add_pane_goes_beside_the_other_or_the_active_pane() {
         let mut s = with_panes(2);
-        s.add_pane(PaneId(7), None, false, false);
+        s.add_pane(PaneId(7), None, false, false, false);
         assert_eq!(s.panes.ids(), ids(&[0, 7, 1]).as_slice());
-        s.add_pane(PaneId(8), Some(PaneId(1)), true, false);
+        s.add_pane(PaneId(8), Some(PaneId(1)), true, false, false);
         assert_eq!(s.panes.ids(), ids(&[0, 7, 8, 1]).as_slice());
-        s.add_pane(PaneId(9), Some(PaneId(1)), true, true);
-        s.add_pane(PaneId(10), Some(PaneId(1)), false, true);
+        s.add_pane(PaneId(9), Some(PaneId(1)), true, true, false);
+        s.add_pane(PaneId(10), Some(PaneId(1)), false, true, false);
         assert_eq!(s.panes.ids(), ids(&[9, 0, 7, 8, 1, 10]).as_slice());
+    }
+
+    #[test]
+    fn a_floating_pane_goes_at_the_end_and_on_top() {
+        let mut s = with_panes(2);
+        s.add_pane(PaneId(7), None, false, false, true);
+        assert_eq!(s.panes.ids(), ids(&[0, 1, 7]).as_slice());
+        assert_eq!(s.panes.z_ids(), ids(&[7, 0, 1]).as_slice());
+        // Before another pane it goes before it, as 3.8 does.
+        s.add_pane(PaneId(8), Some(PaneId(1)), true, false, true);
+        assert_eq!(s.panes.ids(), ids(&[0, 8, 1, 7]).as_slice());
+        assert_eq!(s.panes.z_ids(), ids(&[8, 7, 0, 1]).as_slice());
     }
 
     #[test]
@@ -784,7 +832,7 @@ mod tests {
     /// active.
     fn laid_out(n: u32) -> WindowState {
         let mut s = WindowState::new(80, 24, 0, 0);
-        s.add_pane(PaneId(0), None, false, false);
+        s.add_pane(PaneId(0), None, false, false, false);
         let _ = s.layout.init(PaneId(0), 80, 24);
         s.set_active(PaneId(0), false);
         for i in 1..n {
@@ -793,7 +841,7 @@ mod tests {
                 .split_pane(PaneId(i - 1), crate::layout_type::LAYOUT_LEFTRIGHT, -1, false, false, OFF)
                 .expect("room");
             let _ = s.layout.assign_pane(lc, PaneId(i), false);
-            s.add_pane(PaneId(i), Some(PaneId(i - 1)), false, false);
+            s.add_pane(PaneId(i), Some(PaneId(i - 1)), false, false, false);
         }
         s
     }
@@ -890,7 +938,7 @@ mod tests {
     fn swap_across_windows_moves_each_pane_into_the_other() {
         let mut a = laid_out(2);
         let mut b = WindowState::new(80, 24, 0, 0);
-        b.add_pane(PaneId(10), None, false, false);
+        b.add_pane(PaneId(10), None, false, false, false);
         let _ = b.layout.init(PaneId(10), 80, 24);
         b.set_active(PaneId(10), false);
         let (ca, cb) = (a.layout.pane_cell(PaneId(1)), b.layout.pane_cell(PaneId(10)));
@@ -936,7 +984,7 @@ mod tests {
         a.set_active(PaneId(2), false);
         a.set_active(PaneId(1), false);
         let mut b = WindowState::new(80, 24, 0, 0);
-        b.add_pane(PaneId(10), None, false, false);
+        b.add_pane(PaneId(10), None, false, false, false);
         let _ = b.layout.init(PaneId(10), 80, 24);
         b.set_active(PaneId(10), false);
         let events = changes(a.take_pane(PaneId(1), true, OFF));
@@ -1143,7 +1191,7 @@ mod tests {
             let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
             let (sx, sy) = (10 + rng.below(150) as u32, 5 + rng.below(45) as u32);
             let mut s = WindowState::new(sx, sy, 0, 0);
-            s.add_pane(PaneId(0), None, false, false);
+            s.add_pane(PaneId(0), None, false, false, false);
             let _ = s.layout.init(PaneId(0), sx, sy);
             s.set_active(PaneId(0), false);
             let mut next = 1;
@@ -1166,7 +1214,7 @@ mod tests {
                         if let Some(lc) = s.layout.split_pane(at, type_, -1, before, full, OFF) {
                             let new = PaneId(next);
                             next += 1;
-                            s.add_pane(new, Some(at), before, full);
+                            s.add_pane(new, Some(at), before, full, false);
                             let _ = s.layout.assign_pane(lc, new, false);
                             if rng.below(2) == 0 {
                                 s.set_active(new, true);

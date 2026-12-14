@@ -191,8 +191,9 @@ pub fn last(v: &Vars<'_>) -> VarValue {
 }
 
 /// `pane_flags`: `*` for the active pane, `-` for the last one, `Z`
-/// when zoomed (`window_pane_printable_flags`). 3.8's F, A and O are
-/// for floating and modal panes, which are not ported (ENG-116).
+/// when zoomed, `F` when floating (`window_pane_printable_flags`).
+/// 3.8's A and O are for panes over a zoom and modal panes, which are
+/// not ported.
 pub fn flags(v: &Vars<'_>) -> VarValue {
     of_pane_window(v, |wp, w| {
         let mut flags = String::new();
@@ -205,8 +206,22 @@ pub fn flags(v: &Vars<'_>) -> VarValue {
         if wp.flags.intersects(window_pane_flags::PANE_ZOOMED) {
             flags.push('Z');
         }
+        if w.state.is_floating(PaneId(wp.id)) {
+            flags.push('F');
+        }
         flags.into()
     })
+}
+
+/// `pane_floating_flag`: whether the pane floats.
+pub fn floating_flag(v: &Vars<'_>) -> VarValue {
+    of_pane_window(v, |wp, w| VarValue::flag(w.state.is_floating(PaneId(wp.id))))
+}
+
+/// `pane_z`: where the pane is in its window's stacking order, the
+/// floating panes from 0 at the top and the tiled ones under them.
+pub fn z(v: &Vars<'_>) -> VarValue {
+    of_pane_window(v, |wp, w| w.state.zindex(PaneId(wp.id)).map_or(VarValue::None, |i| i.to_string().into()))
 }
 
 /// `pane_zoomed_flag`.

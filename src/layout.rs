@@ -23,12 +23,13 @@
 //! [`LayoutEvent`]s it returns in order with [`layout_apply`]. Cells are
 //! named by [`LayoutCellId`], which find nothing once the cell is gone.
 use crate::*;
-use crate::cmd_::pane_op::TiledSize;
+use crate::cmd_::pane_op::{FloatingArgs, TiledSize, percentage_and_expand};
 use crate::options_::*;
 use std::ffi::CString;
 
 pub mod custom;
 pub mod set;
+pub mod floating;
 pub mod tree;
 
 #[cfg(test)]
@@ -235,8 +236,8 @@ pub unsafe fn layout_assign_pane(lc: LayoutCellId, wp: *mut window_pane, do_not_
 }
 
 /// The cell for a new tiled pane next to `wp` in `w`, 3.8's
-/// `layout_get_tiled_cell` for split-window and join-pane (floating
-/// panes are not here yet). `size` is the -l (a number or a percentage)
+/// `layout_get_tiled_cell` for split-window, new-pane -L and join-pane.
+/// A floating pane cannot be split this way. `size` is the -l (a number or a percentage)
 /// or -p (a percentage) value, expanded as a format for the command of
 /// `item`, of the pane or, with `SPAWN_FULLSIZE`, of the window. The
 /// window is unzoomed first, and is zoomed again afterwards when
@@ -255,6 +256,9 @@ pub unsafe fn layout_get_tiled_cell(
     flags: spawn_flags,
 ) -> Result<LayoutCellId, String> {
     unsafe {
+        if window_pane_is_floating(&*w, PaneId((*wp).id)) {
+            return Err("can't split a floating pane".to_string());
+        }
         let (pane, whole) = match type_ {
             layout_type::LAYOUT_TOPBOTTOM => ((*wp).sy, (*w).state.sy),
             _ => ((*wp).sx, (*w).state.sx),
@@ -279,6 +283,73 @@ pub unsafe fn layout_get_tiled_cell(
 
         window_push_zoom(w, true, flags.intersects(SPAWN_ZOOM));
         layout_split_pane(wp, type_, size, flags).ok_or_else(|| "no space for a new pane".to_string())
+    }
+}
+
+/// The cell for a new floating pane next to `wp` in `w`
+/// (`layout_get_floating_cell`): with `SPAWN_SPLIT` (split-window on a
+/// floating pane) next to it, the same size or sharing its space,
+/// otherwise where new-pane's `geometry` says. `item`'s command expands
+/// the values as formats. Every pane has a border until
+/// pane-border-lines has 3.8's none.
+///
+/// # Safety
+/// `item` must be a valid item, `w` a valid window and `wp` one of its
+/// panes.
+pub unsafe fn layout_get_floating_cell(
+    item: *mut cmdq_item,
+    geometry: &FloatingArgs,
+    w: *mut window,
+    wp: *mut window_pane,
+    flags: spawn_flags,
+) -> Result<LayoutCellId, String> {
+    unsafe {
+        let pane = PaneId((*wp).id);
+        let state = &mut (*w).state;
+        let fg = if flags.intersects(SPAWN_SPLIT) {
+            let lc = state.layout.pane_cell(pane).expect("a pane with a cell");
+            let c = state.layout.cell(lc).expect("a cell");
+            let old = layout::tree::Geometry { sx: c.sx, sy: c.sy, xoff: c.xoff, yoff: c.yoff };
+            let how = layout::floating::FloatingSplit {
+                horizontal: flags.intersects(SPAWN_HORIZONTAL),
+                before: flags.intersects(SPAWN_BEFORE),
+                full: flags.intersects(SPAWN_FULLSIZE),
+            };
+            let (old, new) = layout::floating::split_geometry(old, state.sx, state.sy, true, how)?;
+            state.layout.set_size(lc, old.sx, old.sy, old.xoff, old.yoff);
+            new
+        } else {
+            let mut room = layout::floating::FloatingRoom {
+                sx: state.sx,
+                sy: state.sy,
+                border: true,
+                last_x: state.last_new_pane.0,
+                last_y: state.last_new_pane.1,
+            };
+            let has_floating = state.has_floating_panes();
+            let result = layout::floating::args_geometry(&mut room, has_floating, |flag, min, max, curval| {
+                let Some(value) = geometry.value(flag) else {
+                    return Ok(None);
+                };
+                let expand = |template: &[u8]| {
+                    // Arguments come from C strings and hold no NUL.
+                    let template = CString::new(template).expect("argument with a NUL");
+                    let f = format_single_from_target(item, template.as_ptr().cast());
+                    let expanded = CStr::from_ptr(f.cast()).to_bytes().to_vec();
+                    free_(f);
+                    expanded
+                };
+                percentage_and_expand(value, expand, min, max, curval).map(Some)
+            });
+            let state = &mut (*w).state;
+            state.last_new_pane = (room.last_x, room.last_y);
+            result?
+        };
+
+        // 3.8 keeps a zoom for a pane floating over it (-A), which is not
+        // ported: the window is unzoomed.
+        window_push_zoom(w, true, flags.intersects(SPAWN_ZOOM));
+        Ok((*w).state.layout.floating_pane(Some(pane), fg))
     }
 }
 

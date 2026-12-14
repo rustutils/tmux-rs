@@ -166,14 +166,14 @@ use cmd_show_options::CMD_SHOW_OPTIONS_ENTRY;
 use cmd_show_options::CMD_SHOW_WINDOW_OPTIONS_ENTRY;
 use cmd_show_prompt_history::{CMD_CLEAR_PROMPT_HISTORY_ENTRY, CMD_SHOW_PROMPT_HISTORY_ENTRY};
 use cmd_source_file::CMD_SOURCE_FILE_ENTRY;
-use cmd_split_window::CMD_SPLIT_WINDOW_ENTRY;
+use cmd_split_window::{CMD_NEW_PANE_ENTRY, CMD_SPLIT_WINDOW_ENTRY};
 use cmd_swap_pane::CMD_SWAP_PANE_ENTRY;
 use cmd_swap_window::CMD_SWAP_WINDOW_ENTRY;
 use cmd_switch_client::CMD_SWITCH_CLIENT_ENTRY;
 use cmd_unbind_key::CMD_UNBIND_KEY_ENTRY;
 use cmd_wait_for::CMD_WAIT_FOR_ENTRY;
 
-pub static CMD_TABLE: [&cmd_entry; 90] = [
+pub static CMD_TABLE: [&cmd_entry; 91] = [
     &CMD_ATTACH_SESSION_ENTRY,
     &CMD_BIND_KEY_ENTRY,
     &CMD_BREAK_PANE_ENTRY,
@@ -218,6 +218,7 @@ pub static CMD_TABLE: [&cmd_entry; 90] = [
     &CMD_LOCK_SESSION_ENTRY,
     &CMD_MOVE_PANE_ENTRY,
     &CMD_MOVE_WINDOW_ENTRY,
+    &CMD_NEW_PANE_ENTRY,
     &CMD_NEW_SESSION_ENTRY,
     &CMD_NEW_WINDOW_ENTRY,
     &CMD_NEXT_LAYOUT_ENTRY,

@@ -1080,6 +1080,7 @@ pub unsafe fn window_add_pane(
             pane_id_from_ptr(other),
             flags.intersects(SPAWN_BEFORE),
             flags.intersects(SPAWN_FULLSIZE),
+            flags.intersects(SPAWN_FLOATING),
         );
         redraw_invalidate_scene(&*w);
 

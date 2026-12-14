@@ -320,7 +320,6 @@ impl Layout {
     /// Flags a cell floating or tiled (C's `LAYOUT_CELL_FLOATING`). A
     /// cell leaving the tiled layout gives its space up first with
     /// `remove_tile`, one joining it takes some with `insert_tile`.
-    #[cfg_attr(not(test), expect(dead_code, reason = "used once panes float (ENG-152)"))]
     pub fn set_floating(&mut self, id: LayoutCellId, floating: bool) {
         self.cm(id).floating = floating;
     }
@@ -1446,7 +1445,6 @@ impl Layout {
     /// next to the root, which `assign_pane` must fill
     /// (`layout_floating_pane`). A root that is a pane gets a new
     /// top-bottom node above it to hold both.
-    #[cfg_attr(not(test), expect(dead_code, reason = "used once panes float (ENG-152)"))]
     pub fn floating_pane(&mut self, pane: Option<PaneId>, g: Geometry) -> LayoutCellId {
         let lc = match pane {
             Some(pane) => self.pane_cell(pane).expect("a pane with a cell"),

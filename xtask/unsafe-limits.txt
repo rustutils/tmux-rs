@@ -54,7 +54,7 @@
 26 src/job_/mod.rs
 10 src/key_bindings/mod.rs
 23 src/key_string.rs
-36 src/layout.rs
+38 src/layout.rs
 35 src/lib.rs
 64 src/libc.rs
 12 src/main.rs

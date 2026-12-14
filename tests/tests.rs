@@ -14,6 +14,7 @@ mod copy_mode_net;
 mod cursor;
 mod display_panes;
 mod environment;
+mod floating_panes;
 mod format_strings;
 mod format_vars;
 mod formats;
