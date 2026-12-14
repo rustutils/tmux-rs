@@ -45,8 +45,8 @@ pub trait CustomizeHost {
     /// The error is the parser's.
     fn set_key_commands(&mut self, table: &[u8], key: key_code, command: &[u8]) -> Result<(), String>;
 
-    /// Sets the note of `key` in `table`.
-    fn set_key_note(&mut self, table: &[u8], key: key_code, note: &[u8]);
+    /// Sets the note of `key` in `table`; None removes it.
+    fn set_key_note(&mut self, table: &[u8], key: key_code, note: Option<&[u8]>);
 
     /// Binds `key` in `table` to the commands parsed from `command`, as
     /// a new binding without a note. The error is the parser's.
@@ -114,31 +114,38 @@ pub fn set_option(host: &mut dyn CustomizeHost, item: &Item, text: Option<&[u8]>
     let Some(s) = given(text) else {
         return false;
     };
+    match option_value(host, item, s) {
+        Ok(done) => done,
+        Err(err) => fail(host, &err),
+    }
+}
+
+/// Sets the option of `item` to `s` (`window_customize_set_option_value`):
+/// false when the option or the target has gone, the error when the
+/// value is not one.
+pub(super) fn option_value(host: &mut dyn CustomizeHost, item: &Item, s: &[u8]) -> Result<bool, String> {
     let Some(tree) = item.tree.filter(|_| host.item_live(item)) else {
-        return false;
+        return Ok(false);
     };
     let name = item.name.as_str();
     // 3.8 looks the option up in the item's tree and its parents.
     let Some(view) = host.options().get(tree, name) else {
-        return false;
+        return Ok(false);
     };
-    let result = if view.array {
+    if view.array {
         let key = item.array_key.clone().unwrap_or_else(|| {
             let free = (0..u32::MAX).find(|&i| !view.items.iter().any(|(k, _)| *k == ArrayKey::Number(i)));
             ArrayKey::Number(free.unwrap_or(u32::MAX))
         });
-        host.options().array_set(tree, name, &key, s, false)
+        host.options().array_set(tree, name, &key, s, false)?;
     } else {
-        host.options().set_from_string(tree, name, Some(s), false)
-    };
-    if let Err(err) = result {
-        return fail(host, &err);
+        host.options().set_from_string(tree, name, Some(s), false)?;
     }
     if item.option_type == Listed::Hooks && name.starts_with('@') {
         host.add_hook_event(name);
     }
     host.push_changes(name);
-    true
+    Ok(true)
 }
 
 /// Binds the key of `item` to the commands in the answer.
@@ -146,13 +153,21 @@ pub fn set_command(host: &mut dyn CustomizeHost, item: &Item, text: Option<&[u8]
     let Some(s) = given(text) else {
         return false;
     };
-    if !host.binding(&item.table, item.key).is_some() {
-        return false;
-    }
-    match host.set_key_commands(&item.table, item.key, s) {
-        Ok(()) => true,
+    match command_value(host, item, s) {
+        Ok(done) => done,
         Err(err) => fail(host, &err),
     }
+}
+
+/// Binds the key of `item` to the commands in `s`
+/// (`window_customize_set_command_value`): false when the binding has
+/// gone, the parser's error when they do not parse.
+pub(super) fn command_value(host: &mut dyn CustomizeHost, item: &Item, s: &[u8]) -> Result<bool, String> {
+    if host.binding(&item.table, item.key).is_none() {
+        return Ok(false);
+    }
+    host.set_key_commands(&item.table, item.key, s)?;
+    Ok(true)
 }
 
 /// Sets the note of the key of `item` to the answer.
@@ -163,7 +178,7 @@ pub fn set_note(host: &mut dyn CustomizeHost, item: &Item, text: Option<&[u8]>) 
     if !host.binding(&item.table, item.key).is_some() {
         return false;
     }
-    host.set_key_note(&item.table, item.key, s);
+    host.set_key_note(&item.table, item.key, Some(s));
     true
 }
 
@@ -433,9 +448,9 @@ pub(super) mod tests {
             k.2 = command.to_vec();
             Ok(())
         }
-        fn set_key_note(&mut self, table: &[u8], key: key_code, note: &[u8]) {
+        fn set_key_note(&mut self, table: &[u8], key: key_code, note: Option<&[u8]>) {
             let k = self.keys.iter_mut().find(|k| k.0 == table && k.1 == key).expect("bound");
-            k.3 = note.to_vec();
+            k.3 = note.unwrap_or_default().to_vec();
         }
         fn add_key(&mut self, table: &[u8], key: key_code, command: &[u8]) -> Result<(), String> {
             self.keys.push((table.to_vec(), key, command.to_vec(), Vec::new()));

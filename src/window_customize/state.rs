@@ -213,6 +213,8 @@ pub enum KeyAction {
     /// s, Enter, w, S and W on an option: set it with these flags, then
     /// push the option's change and build the tree again.
     SetOption { item: Item, global: bool, pane: bool },
+    /// e: edit the line in an editor.
+    Edit(Item),
     /// d, D, u or U: ask before the mode's change is made to the current
     /// line, or to every tagged line with `tagged`.
     Confirm { prompt: String, tagged: bool },
@@ -238,6 +240,8 @@ pub struct Customize {
     pub target: Target,
     /// What the open confirm prompt does.
     pub change: Change,
+    /// The editor e started, while it runs.
+    pub editor: Option<crate::spawn::Editor>,
 }
 
 impl Customize {
@@ -260,6 +264,7 @@ impl Customize {
             accept,
             target,
             change: Change::Unset,
+            editor: None,
         }
     }
 
@@ -276,6 +281,10 @@ impl Customize {
             KeyAction::Confirm { prompt, tagged }
         };
         match u8::try_from(key).unwrap_or(0) {
+            b'e' => match item {
+                Some(item) => KeyAction::Edit(item.clone()),
+                None => KeyAction::None,
+            },
             b'a' => match option {
                 Some(item) => KeyAction::SetArrayKey(item.clone()),
                 None => KeyAction::None,
@@ -360,6 +369,15 @@ mod tests {
 
     fn key(c: u8) -> key_code {
         key_code::from(c)
+    }
+
+    #[test]
+    fn e_edits_a_line_with_an_item() {
+        let mut m = mode();
+        let item = option("status");
+        assert_eq!(m.key(key(b'e'), Some((Some(&item), "status")), 0), KeyAction::Edit(item));
+        assert_eq!(m.key(key(b'e'), Some((None, "Options")), 0), KeyAction::None);
+        assert_eq!(m.key(key(b'e'), None, 0), KeyAction::None);
     }
 
     #[test]

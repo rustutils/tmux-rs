@@ -166,6 +166,12 @@ pub fn key_bindings_set_repeat(name: &[u8], key: key_code, repeat: bool) {
     with_key_tables(|t| t.set_repeat(name, key & !KEYC_MASK_FLAGS, repeat));
 }
 
+/// Sets the note of the binding of `key` in the table called `name`;
+/// None removes it (customize mode's editor).
+pub fn key_bindings_set_note(name: &[u8], key: key_code, note: Option<&[u8]>) {
+    with_key_tables(|t| t.set_note(name, key & !KEYC_MASK_FLAGS, note));
+}
+
 /// Removes the table called `name` with its defaults, and moves the
 /// clients in it to their default table.
 ///

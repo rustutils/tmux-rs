@@ -24,6 +24,7 @@ use crate::options_::*;
 mod answer;
 mod ask;
 mod build;
+mod edit;
 mod state;
 use self::answer::{BindingView, CustomizeHost};
 use self::ask::Asked;
@@ -66,7 +67,7 @@ pub static WINDOW_CUSTOMIZE_MODE: window_mode = window_mode {
     free: window_customize_free,
     resize: window_customize_resize,
     key: Some(window_customize_key),
-    update: None,
+    update: Some(window_customize_update),
     style_changed: None,
     key_table: None,
     command: None,
@@ -828,6 +829,10 @@ pub unsafe fn window_customize_init(
 pub unsafe fn window_customize_free(wme: NonNull<window_mode_entry>) {
     unsafe {
         if let Some(mode) = mode_tree_leave::<Customize, Option<Item>>(wme) {
+            // An editor still running no longer tells the mode.
+            if let Some(editor) = mode.data_mut().editor.take() {
+                spawn::spawn_cancel_editor(window_pane_find_by_id(editor.pane.0).as_mut());
+            }
             mode_tree_free(&mode);
         }
     }
@@ -837,6 +842,44 @@ pub unsafe fn window_customize_resize(wme: NonNull<window_mode_entry>, sx: u32, 
     unsafe {
         if let Some(mode) = mode_tree_of::<Customize, Option<Item>>(wme) {
             mode_tree_resize(&mode, sx, sy);
+        }
+    }
+}
+
+/// Draws the editor's waiting box again (`window_customize_update`).
+pub unsafe fn window_customize_update(wme: NonNull<window_mode_entry>) {
+    unsafe {
+        if let Some(mode) = mode_tree_of::<Customize, Option<Item>>(wme) {
+            spawn::spawn_draw_editor_waiting(mode.screen(), mode.data().editor);
+        }
+    }
+}
+
+/// The editor of `edit` started from the mode in `pane` is done: the
+/// mode no longer waits for it, and the text it left (None when there
+/// is none) is set (`window_customize_edit_close_cb`).
+///
+/// # Safety
+/// The panes in the registry must be valid.
+unsafe fn window_customize_edited(pane: PaneId, edit: &edit::Edit, text: Option<Vec<u8>>) {
+    unsafe {
+        // The customize mode in the pane, if it is in it. A mode that
+        // was left cancelled its editor, so this is the mode's own.
+        let mode = window_pane_find_by_id(pane.0)
+            .as_ref()
+            .and_then(|wp| wp.modes.first().copied().and_then(NonNull::new))
+            .filter(|wme| (*wme.as_ptr()).mode == &raw const WINDOW_CUSTOMIZE_MODE)
+            .and_then(|wme| mode_tree_of::<Customize, Option<Item>>(wme));
+        let Some(mode) = mode else {
+            return;
+        };
+        mode.data_mut().editor = None;
+        let Some(text) = text else {
+            return;
+        };
+        let mut host = window_customize_host(&mode, null_mut());
+        if edit::finish(&mut host, edit, &text) {
+            window_customize_changed(&mode);
         }
     }
 }
@@ -978,8 +1021,8 @@ impl CustomizeHost for AnswerHost {
         Ok(())
     }
 
-    fn set_key_note(&mut self, table: &[u8], key: key_code, note: &[u8]) {
-        key_bindings_add(table, key, Some(note), false, None);
+    fn set_key_note(&mut self, table: &[u8], key: key_code, note: Option<&[u8]>) {
+        key_bindings_set_note(table, key, note);
     }
 
     fn add_key(&mut self, table: &[u8], key: key_code, command: &[u8]) -> Result<(), String> {
@@ -1156,6 +1199,17 @@ pub unsafe fn window_customize_key(
         let Some(mode) = mode_tree_of::<Customize, Option<Item>>(wme) else {
             return;
         };
+        // While an editor runs only q, Escape and C-c do something.
+        if mode.data().editor.is_some() {
+            if spawn::spawn_editor_leaves_mode(key) {
+                window_pane_reset_mode(wp);
+            } else {
+                mode_tree_draw(&mode);
+                window_customize_update(wme);
+                (*wp).flags |= window_pane_flags::PANE_REDRAW;
+            }
+            return;
+        }
         let finished: i32 = mode_tree_key(&mode, c, &mut key, m, None, None);
         // A category's line has no item. With C and a filter that
         // matches nothing there may be no line at all.
@@ -1168,6 +1222,21 @@ pub unsafe fn window_customize_key(
         match action {
             KeyAction::None => (),
             KeyAction::Rebuild => mode_tree_build(&mode),
+            // e: an editor with the line's value
+            // (`window_customize_start_edit`). Without an editor the
+            // edit is dropped.
+            KeyAction::Edit(item) => {
+                // The mode's state is not borrowed across the editor's start.
+                let pane = mode.data().pane;
+                if let Some(pane) = pane
+                    && let Some((edit, text)) = edit::start(&mut host, &item, &name)
+                {
+                    // The editor's pane runs this when it is done.
+                    let edited = Box::new(move |text| window_customize_edited(pane, &edit, text));
+                    let editor = spawn::spawn_editor(c, &text, edited);
+                    mode.data_mut().editor = editor;
+                }
+            }
             KeyAction::SetArrayKey(item) => {
                 window_customize_ask(c, &mode, ask::set_array_key(&host, &item));
             }
@@ -1205,6 +1274,7 @@ pub unsafe fn window_customize_key(
             window_pane_reset_mode(wp);
         } else {
             mode_tree_draw(&mode);
+            window_customize_update(wme);
             (*wp).flags |= window_pane_flags::PANE_REDRAW;
         }
     }

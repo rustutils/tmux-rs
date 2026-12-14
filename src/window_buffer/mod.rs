@@ -302,42 +302,9 @@ pub unsafe fn window_buffer_update(wme: NonNull<window_mode_entry>) {
     }
 }
 
-/// While an editor runs, a box in the middle of the mode says so, with
-/// its process (`window_buffer_draw_waiting`).
+/// The editor's waiting box over the mode (`window_buffer_draw_waiting`).
 unsafe fn window_buffer_draw_waiting(mode: &BufferMode) {
-    unsafe {
-        let Some(editor) = mode.data().editor else {
-            return;
-        };
-        let s = mode.screen();
-        let (sx, sy) = ((*s).grid.sx, (*s).grid.sy);
-        if sx == 0 || sy == 0 {
-            return;
-        }
-        let text = if editor.pid == -1 {
-            "WAITING FOR EDITOR".to_string()
-        } else {
-            format!("WAITING FOR EDITOR (PID {})", editor.pid)
-        };
-        let len = text.len() as u32;
-        let (box_w, box_h) = (len + 4, 3);
-        if sx < box_w || sy < box_h {
-            return;
-        }
-        let (x, y) = ((sx - box_w) / 2, (sy - box_h) / 2);
-        let text_x = x + (box_w - len) / 2;
-
-        let gc = GRID_DEFAULT_CELL;
-        let mut ctx = screen_write_ctx::new();
-        screen_write_start(&raw mut ctx, s);
-        screen_write_cursormove(&raw mut ctx, x as i32, y as i32, 0);
-        screen_write_box(&raw mut ctx, box_w, box_h, box_lines::BOX_LINES_DEFAULT, &raw const gc, None);
-        screen_write_cursormove(&raw mut ctx, x as i32 + 1, y as i32 + 1, 0);
-        screen_write_clearcharacter(&raw mut ctx, box_w - 2, gc.bg as u32);
-        screen_write_cursormove(&raw mut ctx, text_x as i32, y as i32 + 1, 0);
-        screen_write_nputs!(&raw mut ctx, (box_w - 2) as isize, &raw const gc, "{}", text);
-        screen_write_stop(&raw mut ctx);
-    }
+    unsafe { spawn::spawn_draw_editor_waiting(mode.screen(), mode.data().editor) }
 }
 
 unsafe fn window_buffer_do_delete(
@@ -459,7 +426,7 @@ pub unsafe fn window_buffer_key(
                 break 'out;
             }
             if mode.data().editor.is_some() {
-                finished = state::leaves_while_editing(key);
+                finished = spawn::spawn_editor_leaves_mode(key);
                 break 'out;
             }
 

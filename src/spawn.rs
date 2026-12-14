@@ -666,6 +666,53 @@ pub struct Editor {
     pub pid: pid_t,
 }
 
+/// Whether `key` leaves a mode while its editor runs: q, Escape and C-c
+/// do, any other key does nothing.
+pub fn spawn_editor_leaves_mode(key: key_code) -> bool {
+    matches!(key, 0x71 | 0x1b | 0x03)
+}
+
+/// While an editor runs, a box in the middle of a mode's screen `s` says
+/// so, with its process (3.8's `window_buffer_draw_waiting` and
+/// `window_customize_draw_waiting`).
+///
+/// # Safety
+/// `s` must be a valid screen.
+pub unsafe fn spawn_draw_editor_waiting(s: *mut screen, editor: Option<Editor>) {
+    unsafe {
+        let Some(editor) = editor else {
+            return;
+        };
+        let (sx, sy) = ((*s).grid.sx, (*s).grid.sy);
+        if sx == 0 || sy == 0 {
+            return;
+        }
+        let text = if editor.pid == -1 {
+            "WAITING FOR EDITOR".to_string()
+        } else {
+            format!("WAITING FOR EDITOR (PID {})", editor.pid)
+        };
+        let len = text.len() as u32;
+        let (box_w, box_h) = (len + 4, 3);
+        if sx < box_w || sy < box_h {
+            return;
+        }
+        let (x, y) = ((sx - box_w) / 2, (sy - box_h) / 2);
+        let text_x = x + (box_w - len) / 2;
+
+        let gc = GRID_DEFAULT_CELL;
+        let mut ctx = screen_write_ctx::new();
+        screen_write_start(&raw mut ctx, s);
+        screen_write_cursormove(&raw mut ctx, x as i32, y as i32, 0);
+        screen_write_box(&raw mut ctx, box_w, box_h, box_lines::BOX_LINES_DEFAULT, &raw const gc, None);
+        screen_write_cursormove(&raw mut ctx, x as i32 + 1, y as i32 + 1, 0);
+        screen_write_clearcharacter(&raw mut ctx, box_w - 2, gc.bg as u32);
+        screen_write_cursormove(&raw mut ctx, text_x as i32, y as i32 + 1, 0);
+        screen_write_nputs!(&raw mut ctx, (box_w - 2) as isize, &raw const gc, "{}", text);
+        screen_write_stop(&raw mut ctx);
+    }
+}
+
 /// The editor in pane `wp`, the pane of an [`Editor`] if it is still
 /// there, is done without telling anyone (`spawn_cancel_editor`): its
 /// file still goes when it does.
@@ -767,5 +814,21 @@ pub unsafe fn spawn_editor(c: *mut client, buf: &[u8], done: EditorDone) -> Opti
         options_set_number((*wp).options, "remain-on-exit", 0);
         (*wp).editor = Some(es);
         Some(Editor { pane: PaneId((*wp).id), pid: (*wp).pid })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn while_editing_only_q_escape_and_c_c_do_something() {
+        for key in ['q', '\x1b', '\x03'] {
+            assert!(spawn_editor_leaves_mode(key as key_code), "{key:?}");
+        }
+        for key in ['e', 'p', '\r'] {
+            assert!(!spawn_editor_leaves_mode(key as key_code), "{key:?}");
+        }
+        assert!(!spawn_editor_leaves_mode('q' as key_code | KEYC_META));
     }
 }

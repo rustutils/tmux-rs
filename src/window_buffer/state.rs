@@ -60,12 +60,6 @@ pub enum KeyAction {
     Paste { tagged: bool },
 }
 
-/// Whether `key` leaves the mode while an editor runs: q, Escape and
-/// C-c do, any other key does nothing.
-pub fn leaves_while_editing(key: key_code) -> bool {
-    matches!(key, 0x71 | 0x1b | 0x03)
-}
-
 /// What `key` does (`window_buffer_key` after `mode_tree_key`). Keys
 /// with modifiers or outside a byte do nothing, as 3.8 compares the
 /// whole key code.
@@ -103,17 +97,6 @@ mod tests {
         assert_eq!(key('\r' as key_code), KeyAction::Paste { tagged: false });
         assert_eq!(key('P' as key_code), KeyAction::Paste { tagged: true });
         assert_eq!(key('d' as key_code | KEYC_META), KeyAction::None);
-    }
-
-    #[test]
-    fn while_editing_only_q_escape_and_c_c_do_something() {
-        for key in ['q', '\x1b', '\x03'] {
-            assert!(leaves_while_editing(key as key_code), "{key:?}");
-        }
-        for key in ['e', 'p', '\r'] {
-            assert!(!leaves_while_editing(key as key_code), "{key:?}");
-        }
-        assert!(!leaves_while_editing('q' as key_code | KEYC_META));
     }
 
     #[test]

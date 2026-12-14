@@ -89,7 +89,7 @@
 64 src/session_.rs
 10 src/session_ops.rs
 18 src/sort_get.rs
-10 src/spawn.rs
+12 src/spawn.rs
 48 src/status.rs
 4 src/style_.rs
 23 src/tmux.rs
@@ -107,7 +107,7 @@
 24 src/window_client/mod.rs
 14 src/window_clock.rs
 88 src/window_copy/mod.rs
-75 src/window_customize/mod.rs
+79 src/window_customize/mod.rs
 16 src/window_ops.rs
 28 src/window_panes/mod.rs
 68 src/window_tree/mod.rs

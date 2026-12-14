@@ -269,6 +269,14 @@ impl<C: Clone> KeyTables<C> {
         }
     }
 
+    /// Sets the note of the binding of `key` in the table called `name`,
+    /// in place; None removes it.
+    pub fn set_note(&mut self, name: &[u8], key: KeyCode, note: Option<&[u8]>) {
+        if let Some(bd) = self.by_name_mut(name).and_then(|t| t.bindings.get_mut(&key)) {
+            bd.note = note.map(<[u8]>::to_vec);
+        }
+    }
+
     /// Removes the table called `name` with its defaults. Returns its ID,
     /// so the caller can move the clients that are in it.
     pub fn remove_table(&mut self, name: &[u8]) -> Option<KeyTableId> {

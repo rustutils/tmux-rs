@@ -1365,6 +1365,174 @@ const CASES: &[ModeCase] = &[
         &["M-+", "C-s", "Note", "Enter", "s", "a note", "Enter"],
         OPTIONS_MODE,
     ),
+    // e edits the line's value in an editor in a modal pane: an option,
+    // a key's command or note, a variable. The editor's newline is
+    // dropped, a value that does not take is dropped without a word.
+    case(
+        "customize_option_edited",
+        &[
+            "set",
+            "-g",
+            "editor",
+            "printf '42\\n' >",
+            ";",
+            "customize-mode",
+            "-f",
+            "#{==:#{option_name},status-left-length}",
+            "-t",
+            "0:0.0",
+        ],
+        &["j", "l", "j", "e"],
+        OPTIONS_MODE,
+    ),
+    masked(
+        "customize_option_edit_refused",
+        &[
+            "set",
+            "-g",
+            "editor",
+            "printf 'many\\n' >",
+            ";",
+            "customize-mode",
+            "-f",
+            "#{==:#{option_name},status-left-length}",
+            "-t",
+            "0:0.0",
+        ],
+        &["j", "l", "j", "e"],
+        OPTIONS_MODE,
+    ),
+    // A flag is not edited.
+    case(
+        "customize_flag_not_edited",
+        &[
+            "set",
+            "-g",
+            "editor",
+            "printf 'off\\n' >",
+            ";",
+            "customize-mode",
+            "-f",
+            "#{==:#{option_name},renumber-windows}",
+            "-t",
+            "0:0.0",
+        ],
+        &["j", "l", "j", "e"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_key_command_edited",
+        &[
+            "set",
+            "-g",
+            "editor",
+            "printf 'display y\\n' >",
+            ";",
+            "bind",
+            "-n",
+            "F12",
+            "display",
+            "x",
+            ";",
+            "customize-mode",
+            "-f",
+            "#{==:#{key},F12}",
+            "-t",
+            "0:0.0",
+        ],
+        &["M-+", "C-s", "Command", "Enter", "e"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_key_note_edited",
+        &[
+            "set",
+            "-g",
+            "editor",
+            "printf 'a note\\n' >",
+            ";",
+            "bind",
+            "-n",
+            "F12",
+            "display",
+            "x",
+            ";",
+            "customize-mode",
+            "-f",
+            "#{==:#{key},F12}",
+            "-t",
+            "0:0.0",
+        ],
+        &["M-+", "C-s", "Note", "Enter", "e"],
+        OPTIONS_MODE,
+    ),
+    // A lone newline takes the note away.
+    case(
+        "customize_key_note_cleared",
+        &[
+            "set",
+            "-g",
+            "editor",
+            "printf '\\n' >",
+            ";",
+            "bind",
+            "-n",
+            "-N",
+            "old note",
+            "F12",
+            "display",
+            "x",
+            ";",
+            "customize-mode",
+            "-f",
+            "#{==:#{key},F12}",
+            "-t",
+            "0:0.0",
+        ],
+        &["M-+", "C-s", "Note", "Enter", "e"],
+        OPTIONS_MODE,
+    ),
+    case(
+        "customize_environment_edited",
+        &[
+            "set",
+            "-g",
+            "editor",
+            "printf 'new\\n' >",
+            ";",
+            "set-environment",
+            "-gh",
+            "TESTB",
+            "two",
+            ";",
+            "customize-mode",
+            "-f",
+            "#{m:TEST*,#{environment_name}}",
+            "-t",
+            "0:0.0",
+        ],
+        &["M-+", "C-s", "TESTB", "Enter", "e"],
+        OPTIONS_MODE,
+    ),
+    // The editor is a modal pane: the keys after e go to it, and the
+    // mode waits under it with a box that says so.
+    masked(
+        "customize_waiting_for_editor",
+        &[
+            "set",
+            "-g",
+            "editor",
+            "sh -c 'exec sleep 1000' sh",
+            ";",
+            "customize-mode",
+            "-f",
+            "#{==:#{option_name},status-left-length}",
+            "-t",
+            "0:0.0",
+        ],
+        &["j", "l", "j", "e", "j", "e"],
+        "",
+    ),
     case(
         "customize_key_repeat_toggled",
         CHANGED_SHOWN,
@@ -2109,6 +2277,14 @@ like_3_8! {
     customize_option_set_for_the_window_like_3_8 => "customize_option_set_for_the_window",
     customize_key_command_set_like_3_8 => "customize_key_command_set",
     customize_key_note_set_like_3_8 => "customize_key_note_set",
+    customize_option_edited_like_3_8 => "customize_option_edited",
+    customize_option_edit_refused_like_3_8 => "customize_option_edit_refused",
+    customize_flag_not_edited_like_3_8 => "customize_flag_not_edited",
+    customize_key_command_edited_like_3_8 => "customize_key_command_edited",
+    customize_key_note_edited_like_3_8 => "customize_key_note_edited",
+    customize_key_note_cleared_like_3_8 => "customize_key_note_cleared",
+    customize_environment_edited_like_3_8 => "customize_environment_edited",
+    customize_waiting_for_editor_like_3_8 => "customize_waiting_for_editor",
     customize_key_repeat_toggled_like_3_8 => "customize_key_repeat_toggled",
     customize_key_reset_like_3_8 => "customize_key_reset",
     customize_key_unset_like_3_8 => "customize_key_unset",
@@ -2162,6 +2338,57 @@ like_3_8! {
     tree_without_its_own_pane_in_a_window_preview_like_3_8 => "tree_without_its_own_pane_in_a_window_preview",
     tree_without_its_own_pane_in_a_session_preview_like_3_8 => "tree_without_its_own_pane_in_a_session_preview",
     tree_last_window_killed_like_3_8 => "tree_last_window_killed",
+}
+
+/// While its editor runs, customize mode takes no keys sent to its pane
+/// but q and Escape, which leave the mode with the editor running. C-c
+/// would too, but send-keys sends it as c with Ctrl, not as the byte 3.8
+/// compares.
+#[test]
+fn customize_keys_while_editing_like_3_8() {
+    const OPEN: &[&str] = &[
+        "set",
+        "-g",
+        "editor",
+        "sh -c 'exec sleep 1000' sh",
+        ";",
+        "customize-mode",
+        "-f",
+        "#{==:#{option_name},status-left-length}",
+        "-t",
+        "0:0.0",
+    ];
+    for key in ["j", "e", "q", "Escape", "C-c"] {
+        let sent: &'static [&'static str] = vec!["send-keys", "-t", "0:0.0", key].leak();
+        let steps = vec![
+            Resize(80, 24),
+            Run(OPEN),
+            Pause(300),
+            Keys(&["j", "l", "j", "e"]),
+            Pause(300),
+            Run(sent),
+            Pause(300),
+        ];
+        let case = Case {
+            setup: setup(&[]),
+            steps: steps.leak(),
+            ask: "#{P:#{pane_index}=#{pane_mode}/#{pane_modal_flag} }",
+            ..PLAIN
+        };
+        let mut want = outcome(&harness::reference_bin(), &case);
+        let mut got = outcome(&harness::server_bin(), &case);
+        for o in [&mut want, &mut got] {
+            o.screen = o.screen.iter().map(|l| mask_numbers(l)).collect();
+        }
+        assert_eq!(want, got, "{key} differs from 3.8");
+        let leaves = key == "q" || key == "Escape";
+        assert_eq!(
+            want.answer.contains("options-mode"),
+            !leaves,
+            "{key}: {}",
+            want.answer
+        );
+    }
 }
 
 /// Customize mode in a pane of 12 rows takes the whole pane for its
