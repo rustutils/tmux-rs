@@ -199,8 +199,11 @@ pub unsafe fn server_kill_pane(wp: *mut window_pane) {
             server_kill_window(w, 1);
             recalculate_sizes();
         } else {
-            server_unzoom_window(w);
+            // A pane floating over the zoom goes and leaves it zoomed.
+            let over = (*wp).flags.intersects(window_pane_flags::PANE_FLOATOVERZOOM);
+            window_push_zoom(w, false, over);
             window_remove_pane(w, wp);
+            window_pop_zoom(w);
             server_redraw_window(w);
         }
     }
@@ -424,12 +427,14 @@ pub unsafe fn server_destroy_pane(wp: *mut window_pane, notify: i32) {
             server_fire_pane_exit("pane-exited", wp);
         }
 
-        server_unzoom_window(w);
+        let over = (*wp).flags.intersects(window_pane_flags::PANE_FLOATOVERZOOM);
+        window_push_zoom(w, false, over);
         window_remove_pane(w, wp);
 
         if (*w).state.panes.is_empty() {
             server_kill_window(w, 1);
         } else {
+            window_pop_zoom(w);
             server_redraw_window(w);
         }
     }

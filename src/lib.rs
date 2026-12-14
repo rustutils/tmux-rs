@@ -1165,6 +1165,8 @@ bitflags::bitflags! {
         const PANE_CMDRUNNING = 0x100000;
         /// pane-activity fired since the last redraw loop.
         const PANE_ACTIVITY = 0x40000;
+        /// The pane floats over a zoom of its window (new-pane -A).
+        const PANE_FLOATOVERZOOM = 0x200000;
     }
 }
 
@@ -2259,6 +2261,8 @@ bitflags::bitflags! {
         const SPAWN_FLOATING = 0x100;
         const SPAWN_HORIZONTAL = 0x200;
         const SPAWN_SPLIT = 0x400;
+        /// The new pane floats over a zoom (new-pane -A).
+        const SPAWN_FLOATOVERZOOM = 0x1000;
     }
 }
 
@@ -2274,6 +2278,7 @@ const SPAWN_ZOOM: spawn_flags = spawn_flags::SPAWN_ZOOM;
 const SPAWN_FLOATING: spawn_flags = spawn_flags::SPAWN_FLOATING;
 const SPAWN_HORIZONTAL: spawn_flags = spawn_flags::SPAWN_HORIZONTAL;
 const SPAWN_SPLIT: spawn_flags = spawn_flags::SPAWN_SPLIT;
+const SPAWN_FLOATOVERZOOM: spawn_flags = spawn_flags::SPAWN_FLOATOVERZOOM;
 
 /// Spawn common context.
 struct spawn_context {

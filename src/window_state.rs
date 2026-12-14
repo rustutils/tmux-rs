@@ -141,6 +141,8 @@ pub struct WindowState {
     /// The window was zoomed before a command unzoomed it for a while,
     /// and `pop_zoom` will zoom it again (`WINDOW_WASZOOMED`).
     pub was_zoomed: bool,
+    /// The pane that was zoomed then (`was_zoomed`).
+    pub was_zoomed_pane: Option<PaneId>,
     /// A resize is waiting for `new_sx` and the rest (`WINDOW_RESIZE`).
     pub resize_pending: bool,
     /// Where the last new floating pane went, for the next one to go
@@ -170,6 +172,7 @@ impl WindowState {
             layout: Layout::new(),
             zoomed: false,
             was_zoomed: false,
+            was_zoomed_pane: None,
             resize_pending: false,
             last_new_pane: (0, 0),
         }
@@ -293,51 +296,114 @@ impl WindowState {
         events
     }
 
+    /// Whether the active pane floats over the zoom: the window is
+    /// zoomed, and the active pane is in `over` (its pane has
+    /// `PANE_FLOATOVERZOOM`) and floats (3.8's
+    /// `window_active_pane_is_over_zoom`).
+    pub fn active_is_over_zoom(&self, over: &[PaneId]) -> bool {
+        self.zoomed && self.active.is_some_and(|a| over.contains(&a) && self.is_floating(a))
+    }
+
+    /// The pane a zoom shows, the lowest tiled pane with a cell in the
+    /// stacking order (3.8's `window_zoomed_pane`). None unless zoomed.
+    pub fn zoomed_pane(&self) -> Option<PaneId> {
+        if !self.zoomed {
+            return None;
+        }
+        self.panes
+            .z_ids()
+            .iter()
+            .rev()
+            .copied()
+            .find(|&p| self.layout.pane_cell(p).is_some() && !self.is_floating(p))
+    }
+
     /// Zooms `pane` (3.8's `window_zoom`): it becomes the active pane
-    /// and the only cell of the layout, the tree is set aside. None when
-    /// the window is zoomed already or has one pane.
-    pub fn zoom(&mut self, pane: PaneId) -> Option<Vec<WindowEvent>> {
+    /// and the only tiled cell of the layout, the tree is set aside. The
+    /// floating panes of `over` (each with `PANE_FLOATOVERZOOM`) float
+    /// over it, and an active one of them stays active. A floating
+    /// `pane` goes to the bottom of the stacking order while zoomed.
+    /// None when the window is zoomed already or has one pane.
+    pub fn zoom(&mut self, pane: PaneId, over: &[PaneId]) -> Option<Vec<WindowEvent>> {
         if self.zoomed || self.panes.len() == 1 {
             return None;
         }
         let mut events = Vec::new();
-        if self.active != Some(pane) {
+        let active_over = self.active.is_some_and(|a| over.contains(&a) && self.is_floating(a));
+        if self.active != Some(pane) && !active_over {
             events.extend(self.set_active(pane, true));
         }
-        let layout = self.layout.zoom(pane, self.sx, self.sy);
+        let was_floating = self.is_floating(pane);
+        // 3.8 goes through the panes in their order.
+        let over: Vec<PaneId> = self.panes.ids().iter().copied().filter(|p| over.contains(p)).collect();
+        let layout = self.layout.zoom(pane, self.sx, self.sy, &over);
+        if was_floating {
+            self.panes.z_push_back(pane);
+        }
         self.zoomed = true;
         events.push(WindowEvent::Zoomed { pane, layout });
         Some(events)
     }
 
     /// Puts the layout a zoom set aside back (3.8's `window_unzoom`).
-    /// None when the window is not zoomed.
+    /// The panes that floated over the zoom keep where they went. A
+    /// floating pane that was zoomed goes back on top when active,
+    /// otherwise above the tiled panes. None when the window is not
+    /// zoomed.
     pub fn unzoom(&mut self, notify: bool) -> Option<Vec<WindowEvent>> {
         if !self.zoomed {
             return None;
         }
+        let target = self.zoomed_pane();
         self.zoomed = false;
-        let layout = self.layout.unzoom();
+        let layout = self.layout.unzoom(target);
+        if let Some(target) = target.filter(|&t| self.is_floating(t)) {
+            if self.active == Some(target) {
+                self.panes.z_push_front(target);
+            } else {
+                let tiled = self.panes.z_ids().iter().copied().find(|&p| p != target && !self.is_floating(p));
+                match tiled {
+                    Some(tiled) => {
+                        self.panes.z_remove(target);
+                        self.panes.z_insert(tiled, target, true);
+                    }
+                    None => self.panes.z_push_back(target),
+                }
+            }
+        }
         Some(vec![WindowEvent::Unzoomed { layout, notify }])
     }
 
     /// Unzooms for a command that needs every pane in its place (3.8's
     /// `window_push_zoom`), remembering whether `pop_zoom` should zoom
-    /// again: when `flag` is set and the window is zoomed, or `always`.
+    /// again, and which pane: when `flag` is set and the window is
+    /// zoomed, or `always`.
     pub fn push_zoom(&mut self, always: bool, flag: bool) -> Option<Vec<WindowEvent>> {
         self.was_zoomed = flag && (always || self.zoomed);
+        self.was_zoomed_pane = if self.was_zoomed { self.zoomed_pane() } else { None };
         self.unzoom(true)
     }
 
-    /// Zooms the active pane again after `push_zoom` when it asked for
-    /// that (3.8's `window_pop_zoom`). None when nothing was zoomed.
-    pub fn pop_zoom(&mut self) -> Option<Vec<WindowEvent>> {
+    /// Zooms again after `push_zoom` when it asked for that (3.8's
+    /// `window_pop_zoom`): the active pane, or the pane zoomed before
+    /// when the active pane floats over the zoom (is in `over`). None
+    /// when nothing was zoomed.
+    pub fn pop_zoom(&mut self, over: &[PaneId]) -> Option<Vec<WindowEvent>> {
         if !self.was_zoomed {
             return None;
         }
         // 3.8 forgets it once used.
         self.was_zoomed = false;
-        self.zoom(self.active?)
+        let mut pane = self.was_zoomed_pane.take();
+        if let Some(active) = self.active
+            && (!over.contains(&active) || !self.is_floating(active))
+        {
+            pane = Some(active);
+        }
+        if pane.is_none_or(|p| !self.panes.contains(p)) {
+            pane = self.active;
+        }
+        self.zoom(pane?, over)
     }
 
     /// Takes the size `sx` by `sy`, and cells of `xpixel` by `ypixel`
@@ -849,7 +915,7 @@ mod tests {
     #[test]
     fn zoom_makes_the_pane_active_and_the_only_cell() {
         let mut s = laid_out(3);
-        let events = changes(s.zoom(PaneId(2)).expect("zooms"));
+        let events = changes(s.zoom(PaneId(2), &[]).expect("zooms"));
         assert!(s.zoomed);
         assert_eq!(s.active, Some(PaneId(2)));
         assert!(matches!(events[0], WindowEvent::ActiveChanged { active: PaneId(2), notify: true, .. }));
@@ -857,7 +923,7 @@ mod tests {
         assert_eq!(s.layout.pane_cell(PaneId(0)), None);
         assert!(s.layout.saved_pane_cell(PaneId(0)).is_some());
         // Not twice.
-        assert_eq!(s.zoom(PaneId(1)), None);
+        assert_eq!(s.zoom(PaneId(1), &[]), None);
         s.layout.check().unwrap();
 
         let events = s.unzoom(false).expect("unzooms");
@@ -868,10 +934,89 @@ mod tests {
         s.layout.check().unwrap();
     }
 
+    /// `laid_out(2)` with floating panes 2 and 3 above them, 3 on top
+    /// and active.
+    fn with_floating() -> WindowState {
+        let mut s = laid_out(2);
+        for (i, x) in [(2, 10), (3, 40)] {
+            let g = crate::layout::tree::Geometry { sx: 20, sy: 6, xoff: x, yoff: 4 };
+            let lc = s.layout.floating_pane(Some(PaneId(0)), g);
+            let _ = s.layout.assign_pane(lc, PaneId(i), false);
+            s.add_pane(PaneId(i), Some(PaneId(0)), false, false, true);
+        }
+        s.set_active(PaneId(3), false);
+        s
+    }
+
+    #[test]
+    fn a_zoom_hides_floating_panes_but_those_over_it() {
+        let mut s = with_floating();
+        // Pane 3 floats over the zoom and stays active; 2 is hidden.
+        let over = [PaneId(3)];
+        s.zoom(PaneId(1), &over).unwrap();
+        assert_eq!(s.active, Some(PaneId(3)));
+        assert!(s.active_is_over_zoom(&over));
+        assert!(!s.active_is_over_zoom(&[]));
+        assert!(s.is_floating(PaneId(3)));
+        assert!(!s.is_visible(PaneId(2)) && !s.is_floating(PaneId(2)));
+        assert_eq!(s.zoomed_pane(), Some(PaneId(1)));
+        s.layout.check().unwrap();
+
+        // It moves while zoomed and keeps the place after.
+        let lc = s.layout.pane_cell(PaneId(3)).unwrap();
+        s.layout.set_size(lc, 25, 6, 30, 2);
+        s.unzoom(true).unwrap();
+        let c = s.layout.cell(s.layout.pane_cell(PaneId(3)).unwrap()).unwrap();
+        assert_eq!((c.sx, c.sy, c.xoff, c.yoff), (25, 6, 30, 2));
+        assert!(s.is_floating(PaneId(2)));
+        assert_eq!(s.zoomed_pane(), None);
+        s.layout.check().unwrap();
+        s.panes.check().unwrap();
+    }
+
+    #[test]
+    fn a_zoomed_floating_pane_goes_below_and_comes_back_up() {
+        let mut s = with_floating();
+        assert_eq!(s.panes.z_ids(), [PaneId(3), PaneId(2), PaneId(0), PaneId(1)]);
+        s.zoom(PaneId(2), &[]).unwrap();
+        assert_eq!(s.active, Some(PaneId(2)));
+        assert_eq!(s.panes.z_ids(), [PaneId(3), PaneId(0), PaneId(1), PaneId(2)]);
+        assert_eq!(s.zoomed_pane(), Some(PaneId(2)));
+        // Active, it goes back on top.
+        s.unzoom(true).unwrap();
+        assert_eq!(s.panes.z_ids(), [PaneId(2), PaneId(3), PaneId(0), PaneId(1)]);
+        s.panes.check().unwrap();
+
+        // Not active, it goes back above the tiled panes.
+        let mut s = with_floating();
+        s.zoom(PaneId(2), &[PaneId(3)]).unwrap();
+        assert_eq!(s.active, Some(PaneId(3)));
+        s.unzoom(true).unwrap();
+        assert_eq!(s.panes.z_ids(), [PaneId(3), PaneId(2), PaneId(0), PaneId(1)]);
+        s.layout.check().unwrap();
+    }
+
+    #[test]
+    fn a_pop_zooms_the_pane_zoomed_before_under_a_pane_over_it() {
+        let over = [PaneId(3)];
+        let mut s = with_floating();
+        s.zoom(PaneId(1), &over).unwrap();
+        s.push_zoom(false, true).unwrap();
+        assert_eq!(s.was_zoomed_pane, Some(PaneId(1)));
+        s.pop_zoom(&over).unwrap();
+        assert_eq!(s.zoomed_pane(), Some(PaneId(1)));
+        assert_eq!(s.active, Some(PaneId(3)));
+        // Without a pane over it, the active pane is zoomed.
+        s.push_zoom(false, true).unwrap();
+        s.pop_zoom(&[]).unwrap();
+        assert_eq!(s.zoomed_pane(), Some(PaneId(3)));
+        s.layout.check().unwrap();
+    }
+
     #[test]
     fn making_a_hidden_pane_active_unzooms() {
         let mut s = laid_out(3);
-        s.zoom(PaneId(0)).unwrap();
+        s.zoom(PaneId(0), &[]).unwrap();
         assert!(s.is_visible(PaneId(0)) && !s.is_visible(PaneId(1)));
         let events = changes(s.set_active(PaneId(1), true));
         assert!(matches!(events[0], WindowEvent::Unzoomed { notify: true, .. }));
@@ -1088,28 +1233,28 @@ mod tests {
     #[test]
     fn a_window_of_one_pane_does_not_zoom() {
         let mut s = laid_out(1);
-        assert_eq!(s.zoom(PaneId(0)), None);
+        assert_eq!(s.zoom(PaneId(0), &[]), None);
         assert!(!s.zoomed);
     }
 
     #[test]
     fn push_and_pop_zoom_again_the_active_pane() {
         let mut s = laid_out(3);
-        s.zoom(PaneId(1)).unwrap();
+        s.zoom(PaneId(1), &[]).unwrap();
         // Unzoomed for the command, zoomed again after.
         assert!(s.push_zoom(false, true).is_some());
         assert!(s.was_zoomed && !s.zoomed);
         s.set_active(PaneId(2), false);
-        let events = s.pop_zoom().expect("zooms again");
+        let events = s.pop_zoom(&[]).expect("zooms again");
         assert!(matches!(events[..], [WindowEvent::Zoomed { pane: PaneId(2), .. }]));
         // Once only.
         assert!(!s.was_zoomed);
         // Without the flag nothing zooms again.
         assert!(s.push_zoom(false, false).is_some());
-        assert_eq!(s.pop_zoom(), None);
+        assert_eq!(s.pop_zoom(&[]), None);
         // A window that was not zoomed is zoomed with always.
         assert_eq!(s.push_zoom(true, true), None);
-        assert!(s.pop_zoom().is_some());
+        assert!(s.pop_zoom(&[]).is_some());
         assert!(s.zoomed);
     }
 
@@ -1234,7 +1379,7 @@ mod tests {
                     }
                     4 => {
                         let to = pick(&mut rng, &s);
-                        let _ = s.zoom(to);
+                        let _ = s.zoom(to, &[]);
                     }
                     5 => {
                         let _ = s.unzoom(true);
@@ -1244,7 +1389,7 @@ mod tests {
                         let _ = s.push_zoom(false, rng.below(2) == 0);
                         let (_, next) = s.rotate(rng.below(2) == 0);
                         s.set_active(next, true);
-                        let _ = s.pop_zoom();
+                        let _ = s.pop_zoom(&[]);
                     }
                     7 => {
                         let _ = s.push_zoom(false, rng.below(2) == 0);
@@ -1253,7 +1398,7 @@ mod tests {
                             s.swap_panes(a, b);
                             s.set_active(b, true);
                         }
-                        let _ = s.pop_zoom();
+                        let _ = s.pop_zoom(&[]);
                     }
                     8 if s.panes.len() > 1 => {
                         // join-pane within the window unzooms first.
@@ -1282,7 +1427,7 @@ mod tests {
                         let _ = s.push_zoom(rng.below(2) == 0, rng.below(2) == 0);
                         let to = pick(&mut rng, &s);
                         s.set_active(to, true);
-                        let _ = s.pop_zoom();
+                        let _ = s.pop_zoom(&[]);
                     }
                 }
                 if let Err(e) = check(&s) {

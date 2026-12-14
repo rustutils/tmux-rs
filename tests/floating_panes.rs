@@ -138,3 +138,124 @@ fn moving_panes_with_floating_ones_like_3_8() {
     like_3_8("rotate", "split-window\nnew-pane\nrotate-window\n");
     like_3_8("break", "split-window\nnew-pane\nbreak-pane -s 2\n");
 }
+
+#[test]
+fn resizing_a_floating_pane_like_3_8() {
+    let fp = "new-pane -x 20 -y 8 -X 10 -Y 5\n";
+    like_3_8("resize-to", &format!("{fp}resize-pane -x 30 -y 50%\n"));
+    like_3_8(
+        "resize-edges",
+        &format!("{fp}resize-pane -L 3\nresize-pane -U 2\nresize-pane -R -4\nresize-pane -D 1\n"),
+    );
+    like_3_8(
+        "resize-arg",
+        &format!("{fp}resize-pane -L 3\nresize-pane -R 5\n"),
+    );
+    like_3_8("resize-too-small", &format!("{fp}resize-pane -x 2\n"));
+    like_3_8("resize-too-much", &format!("{fp}resize-pane -L -100\n"));
+    like_3_8("resize-not-a-number", &format!("{fp}resize-pane -L abc\n"));
+    like_3_8(
+        "resize-off-the-window",
+        &format!("{fp}resize-pane -L 30\nresize-pane -x 200\n"),
+    );
+    // A floating pane over a zoomed window keeps the zoom.
+    like_3_8(
+        "resize-zoomed",
+        &format!("split-window\n{fp}select-pane -t 0\nresize-pane -Z\nresize-pane -t %2 -x 25\n"),
+    );
+    like_3_8(
+        "resize-tiled-zoomed",
+        &format!("split-window\n{fp}select-pane -t 0\nresize-pane -Z\nresize-pane -t 0 -y 5\n"),
+    );
+}
+
+#[test]
+fn zooming_with_floating_panes_like_3_8() {
+    let fp = "new-pane -x 20 -y 8 -X 10 -Y 5\n";
+    like_3_8(
+        "zoom-tiled",
+        &format!("split-window\n{fp}select-pane -t 0\nresize-pane -Z\n"),
+    );
+    like_3_8(
+        "zoom-then-new",
+        &format!("split-window\nresize-pane -Z\n{fp}"),
+    );
+    like_3_8(
+        "zoom-floating",
+        &format!("split-window\n{fp}resize-pane -Z\n"),
+    );
+    like_3_8(
+        "zoom-floating-back",
+        &format!("split-window\n{fp}{fp}select-pane -t 2\nresize-pane -Z\nresize-pane -Z\n"),
+    );
+    like_3_8(
+        "zoom-select-hidden",
+        &format!("split-window\n{fp}select-pane -t 0\nresize-pane -Z\nselect-pane -t %2\n"),
+    );
+    like_3_8(
+        "zoom-new-z",
+        &format!("split-window\n{fp}select-pane -t 0\nresize-pane -Z\nnew-pane -Z\n"),
+    );
+    like_3_8("zoom-over", "split-window\nresize-pane -Z\nnew-pane -A\n");
+    like_3_8(
+        "zoom-over-unzoom",
+        "split-window\nresize-pane -Z\nnew-pane -A\nresize-pane -Z\n",
+    );
+    like_3_8(
+        "zoom-over-kill",
+        "split-window\nresize-pane -Z\nnew-pane -A\nkill-pane\n",
+    );
+    like_3_8(
+        "zoom-over-split",
+        "split-window\nresize-pane -Z\nnew-pane -A\nsplit-window\n",
+    );
+    like_3_8(
+        "zoom-over-tiled",
+        "split-window\nresize-pane -Z\nnew-pane -A\nselect-pane -t 0\nsplit-window\n",
+    );
+    let over = "split-window\nresize-pane -Z\nnew-pane -A -x 20 -y 6 -X 30 -Y 4\n";
+    like_3_8(
+        "zoom-over-moved",
+        &format!("{over}resize-pane -L 4\nresize-pane -Z\n"),
+    );
+    like_3_8(
+        "zoom-over-zoom-it",
+        &format!("{over}resize-pane -Z -t %2\n"),
+    );
+    like_3_8(
+        "zoom-over-zoom-it-back",
+        &format!("{over}resize-pane -Z -t %2\nresize-pane -Z\n"),
+    );
+    like_3_8(
+        "zoom-over-select",
+        &format!("{over}select-pane -t %1\nselect-pane -t %2\n"),
+    );
+    like_3_8(
+        "zoom-over-select-hidden",
+        &format!("{over}select-pane -t %0\n"),
+    );
+    like_3_8("zoom-over-kill-zoomed", &format!("{over}kill-pane -t %1\n"));
+    like_3_8(
+        "zoom-over-two",
+        &format!("{over}new-pane -A\nkill-pane -t %2\n"),
+    );
+    like_3_8("zoom-over-plain", &format!("{over}new-pane\n"));
+    like_3_8("zoom-over-detached", &format!("{over}new-pane -A -d\n"));
+    like_3_8("zoom-over-tiled-new", &format!("{over}new-pane -L\n"));
+    like_3_8(
+        "zoom-over-split-z",
+        &format!("{over}select-pane -t %1\nsplit-window -Z\n"),
+    );
+    like_3_8(
+        "zoom-over-last",
+        &format!("{over}select-pane -t %1\nselect-pane -l\nselect-pane -l\n"),
+    );
+    like_3_8(
+        "zoom-over-unzoom-moved",
+        &format!("{over}resize-pane -R 6\nresize-pane -D 2\nresize-pane -Z\n"),
+    );
+    like_3_8(
+        "over-not-zoomed",
+        "new-pane -A\nsplit-window\nresize-pane -Z\n",
+    );
+}

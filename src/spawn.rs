@@ -343,6 +343,9 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
             {
                 (*w).state.layout.set_floating(lc, true);
             }
+            if (*sc).flags.intersects(SPAWN_FLOATOVERZOOM) {
+                (*new_wp).flags |= window_pane_flags::PANE_FLOATOVERZOOM;
+            }
 
             // Now we have a pane with nothing running in it ready for the new
             // process. Work out the command and arguments and store the working

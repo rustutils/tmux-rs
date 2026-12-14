@@ -281,7 +281,12 @@ pub unsafe fn layout_get_tiled_cell(
             Err(error) => return Err(format!("invalid tiled geometry {error}")),
         };
 
-        window_push_zoom(w, true, flags.intersects(SPAWN_ZOOM));
+        // A pane floating over the zoom keeps the window zoomed.
+        if window_active_pane_is_over_zoom(w) {
+            window_push_zoom(w, false, true);
+        } else {
+            window_push_zoom(w, true, flags.intersects(SPAWN_ZOOM));
+        }
         layout_split_pane(wp, type_, size, flags).ok_or_else(|| "no space for a new pane".to_string())
     }
 }
@@ -346,9 +351,13 @@ pub unsafe fn layout_get_floating_cell(
             result?
         };
 
-        // 3.8 keeps a zoom for a pane floating over it (-A), which is not
-        // ported: the window is unzoomed.
-        window_push_zoom(w, true, flags.intersects(SPAWN_ZOOM));
+        // A pane to float over the zoom, or next to one that does, keeps
+        // the window zoomed.
+        if flags.intersects(SPAWN_FLOATOVERZOOM) || window_active_pane_is_over_zoom(w) {
+            window_push_zoom(w, false, true);
+        } else {
+            window_push_zoom(w, true, flags.intersects(SPAWN_ZOOM));
+        }
         Ok((*w).state.layout.floating_pane(Some(pane), fg))
     }
 }

@@ -205,6 +205,12 @@ impl PaneList {
         self.z.push(id);
     }
 
+    /// Takes `id` out of the stacking order, for a caller that puts it
+    /// back.
+    pub fn z_remove(&mut self, id: PaneId) {
+        self.z.retain(|&p| p != id);
+    }
+
     /// Puts `id`, which is not in the stacking order, just above or
     /// just below `other` (`TAILQ_INSERT_BEFORE` and `_AFTER`).
     pub fn z_insert(&mut self, other: PaneId, id: PaneId, above: bool) {

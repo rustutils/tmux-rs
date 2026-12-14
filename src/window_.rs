@@ -994,12 +994,35 @@ pub unsafe fn window_find_string(w: &window, s: &str) -> *mut window_pane {
     }
 }
 
+/// The panes of `w` that float over a zoom (`PANE_FLOATOVERZOOM`).
+///
+/// # Safety
+/// `w` must be a valid window.
+pub unsafe fn window_over_zoom_panes(w: *mut window) -> Vec<PaneId> {
+    unsafe {
+        window_panes(w)
+            .filter(|&wp| (*wp).flags.intersects(window_pane_flags::PANE_FLOATOVERZOOM))
+            .map(|wp| PaneId((*wp).id))
+            .collect()
+    }
+}
+
+/// Whether the active pane of `w` floats over its zoom
+/// (`window_active_pane_is_over_zoom`).
+///
+/// # Safety
+/// `w` must be a valid window.
+pub unsafe fn window_active_pane_is_over_zoom(w: *mut window) -> bool {
+    unsafe { (*w).state.active_is_over_zoom(&window_over_zoom_panes(w)) }
+}
+
 /// Zooms `wp` (`WindowState::zoom`). Returns -1 when the window is
 /// zoomed already or has one pane.
 pub unsafe fn window_zoom(wp: *mut window_pane) -> i32 {
     unsafe {
         let w = window_pane_window(wp);
-        match (*w).state.zoom(PaneId((*wp).id)) {
+        let over = window_over_zoom_panes(w);
+        match (*w).state.zoom(PaneId((*wp).id), &over) {
             Some(events) => {
                 window_apply(w, events);
                 0
@@ -1050,7 +1073,8 @@ pub unsafe fn window_pop_zoom(w: *mut window) -> bool {
             (*w).id,
             (*w).state.was_zoomed as i32,
         );
-        let events = (*w).state.pop_zoom();
+        let over = window_over_zoom_panes(w);
+        let events = (*w).state.pop_zoom(&over);
         let zoomed = events.is_some();
         window_apply(w, events.unwrap_or_default());
         zoomed

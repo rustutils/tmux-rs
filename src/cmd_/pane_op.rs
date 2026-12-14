@@ -221,8 +221,9 @@ pub enum SplitKind {
     /// floating one.
     SplitWindow,
     /// new-pane: a floating pane where `geometry` says, or with `tiled`
-    /// (-L) a tiled one as split-window makes.
-    NewPane { tiled: bool, geometry: FloatingArgs },
+    /// (-L) a tiled one as split-window makes. A floating pane with
+    /// `over_zoom` (-A) floats over a zoom.
+    NewPane { tiled: bool, over_zoom: bool, geometry: FloatingArgs },
 }
 
 /// What join-pane and move-pane do: split the target pane (below, or

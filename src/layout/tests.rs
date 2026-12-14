@@ -184,11 +184,11 @@ fn zoom_puts_the_layout_aside_and_unzoom_brings_it_back() {
     split(&mut l, 0, 1, LR, -1, false).unwrap();
     let before = l.dump(l.root().unwrap());
     let cell0 = l.pane_cell(p(0));
-    let _ = l.zoom(p(1), 80, 24);
+    let _ = l.zoom(p(1), 80, 24, &[]);
     assert_eq!(places(&l, &[0, 1], OFF), "%0:none %1:0,0,80x24");
     assert_eq!(l.saved_pane_cell(p(0)), cell0);
     l.check().unwrap();
-    let _ = l.unzoom();
+    let _ = l.unzoom(None);
     assert_eq!(l.dump(l.root().unwrap()), before);
     assert_eq!(l.pane_cell(p(0)), cell0);
     assert_eq!(l.saved_root(), None);
@@ -349,7 +349,7 @@ fn tiled_in_a_window_of_one_line_takes_the_smallest_panes() {
 fn closing_a_pane_without_a_cell_changes_nothing() {
     let mut l = one(80, 24);
     split(&mut l, 0, 1, LR, -1, false).unwrap();
-    let _ = l.zoom(p(1), 80, 24);
+    let _ = l.zoom(p(1), 80, 24, &[]);
     assert_eq!(l.close_pane(p(0), OFF), vec![]);
     l.check().unwrap();
 }
@@ -442,9 +442,9 @@ fn random_operations_keep_the_layout_whole() {
                     let _ = l.set_select(rng.below(7) as usize, &input);
                 }
                 7 if panes.len() > 1 => {
-                    let _ = l.zoom(pane, sx, sy);
+                    let _ = l.zoom(pane, sx, sy, &[]);
                     l.check().unwrap_or_else(|e| panic!("seed {seed} step {step} zoomed: {e}"));
-                    let _ = l.unzoom();
+                    let _ = l.unzoom(None);
                 }
                 8 => {
                     let _ = l.spread_out(pane, status);

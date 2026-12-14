@@ -667,6 +667,9 @@ screens_like_3_8! {
     a_raised_floating_pane_like_3_8 =>
         &[FLOAT, &["new-pane", "-x", "12", "-y", "4", "-X", "6", "-Y", "4", "sleep 1000"],
           &["select-pane", "-t", ":.1"]],
+    a_pane_floating_over_a_zoom_like_3_8 =>
+        &[SPLIT_H, &["resize-pane", "-Z"],
+          &["new-pane", "-A", "-x", "16", "-y", "5", "-X", "2", "-Y", "1", "sleep 1000"]],
     only_floating_panes_left_like_3_8 =>
         &[FLOAT, &["set", "-g", "fill-character", "#{?is_inside,i,o}"], &["kill-pane", "-t", ":.0"]],
 }

@@ -254,7 +254,9 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                         server_status_window(window_pane_window(lastwp));
                     }
                     None => {
-                        if window_push_zoom(w, false, zoom) {
+                        // Only a pane the zoom hides unzooms it (3.8).
+                        let visible = (*w).state.is_visible(last);
+                        if !visible && window_push_zoom(w, false, zoom) {
                             server_redraw_window(w);
                         }
                         window_redraw_active_switch(w, lastwp);
@@ -262,7 +264,7 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                             cmd_find_from_winlink(current, wl, cmd_find_flags::empty());
                             select_pane_redraw(w);
                         }
-                        if window_pop_zoom(w) {
+                        if !visible && window_pop_zoom(w) {
                             server_redraw_window(w);
                         }
                     }
@@ -466,7 +468,9 @@ unsafe fn select_pane(item: *mut cmdq_item, select: SelectPane) -> Result<(), St
         if wp == window_active_pane(w) {
             return Ok(());
         }
-        if window_push_zoom(w, false, select.zoom) {
+        // Only a pane the zoom hides unzooms it (3.8).
+        let visible = (*w).state.is_visible(PaneId((*wp).id));
+        if !visible && window_push_zoom(w, false, select.zoom) {
             server_redraw_window(w);
         }
         window_redraw_active_switch(w, wp);
@@ -475,7 +479,7 @@ unsafe fn select_pane(item: *mut cmdq_item, select: SelectPane) -> Result<(), St
         }
         cmdq_insert_hook!(s, item, current, "after-select-pane");
         select_pane_redraw(w);
-        if window_pop_zoom(w) {
+        if !visible && window_pop_zoom(w) {
             server_redraw_window(w);
         }
         Ok(())
@@ -515,7 +519,13 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
         let wp = window_pane_ptr(Some(resize.pane));
         let x: i32;
         let mut y: i32;
-        server_unzoom_window(w);
+        // A floating pane is resized over a zoomed window (3.8). A zoom
+        // hides the floating panes, so this unzooms for one of those,
+        // which floats once it is shown.
+        if !window_pane_is_floating(&*w, resize.pane) {
+            server_unzoom_window(w);
+        }
+        let floating = window_pane_is_floating(&*w, resize.pane);
 
         // A zoomed window was unzoomed, which may have replaced the
         // pane's cell.
@@ -523,7 +533,11 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
 
         if let Some(width) = &resize.width {
             x = size_percentage(width, (*w).state.sx).map_err(|cause| format!("width {cause}"))?;
-            layout_resize_pane_to(wp, layout_type::LAYOUT_LEFTRIGHT, x as u32);
+            if floating {
+                resize_floating_to(&mut *w, resize.pane, layout_type::LAYOUT_LEFTRIGHT, x as u32)?;
+            } else {
+                layout_resize_pane_to(wp, layout_type::LAYOUT_LEFTRIGHT, x as u32);
+            }
         }
         if let Some(height) = &resize.height {
             y = size_percentage(height, (*w).state.sy).map_err(|cause| format!("height {cause}"))?;
@@ -531,7 +545,11 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
             if status_line_next_to(window_get_pane_status(&*w), (*wp).yoff, (*wp).sy, (*w).state.sy) {
                 y = y.saturating_add(1);
             }
-            layout_resize_pane_to(wp, layout_type::LAYOUT_TOPBOTTOM, y as u32);
+            if floating {
+                resize_floating_to(&mut *w, resize.pane, layout_type::LAYOUT_TOPBOTTOM, y as u32)?;
+            } else {
+                layout_resize_pane_to(wp, layout_type::LAYOUT_TOPBOTTOM, y as u32);
+            }
         }
 
         // Each direction given moves the pane's edge, in C's order U, D,
@@ -545,7 +563,21 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
                 Direction::Left | Direction::Right => layout_type::LAYOUT_LEFTRIGHT,
                 Direction::Up | Direction::Down => layout_type::LAYOUT_TOPBOTTOM,
             };
-            if matches!(direction, Direction::Left | Direction::Up) {
+            let opposite = matches!(direction, Direction::Left | Direction::Up);
+            if floating {
+                // A floating pane grows by the adjustment, at its left or
+                // top edge for -L and -U.
+                let changed = (*w)
+                    .state
+                    .layout
+                    .resize_floating_pane(resize.pane, type_, adjust, opposite)
+                    .map_err(|cause| format!("adjustment {cause}"))?;
+                if changed {
+                    redraw_invalidate_scene(&*w);
+                }
+                continue;
+            }
+            if opposite {
                 // C negates an int: INT_MIN stays INT_MIN.
                 adjust = adjust.wrapping_neg();
             }
@@ -560,6 +592,22 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
         server_redraw_window(w);
         Ok(())
     }
+}
+
+/// Sets floating pane `pane` of `w` to `size` cells with its border in
+/// direction `type_` (`layout_resize_floating_pane_to`).
+fn resize_floating_to(w: &mut window, pane: PaneId, type_: layout_type, size: u32) -> Result<(), String> {
+    // Every pane has a border until pane-border-lines has none
+    // (ENG-156).
+    let changed = w
+        .state
+        .layout
+        .resize_floating_pane_to(pane, type_, size, false)
+        .map_err(|cause| format!("size {cause}"))?;
+    if changed {
+        redraw_invalidate_scene(w);
+    }
+    Ok(())
 }
 
 /// A size of resize-pane -x or -y: cells, or a percentage of `whole`,
@@ -927,16 +975,21 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
         let mut input = split.input;
         let mut flags = spawn_flags::empty();
 
-        // 3.8 keeps a zoom for a pane floating over it (-A), which is not
-        // ported, so restore_zoom is never set.
+        // With the active pane floating over a zoom, the zoom is kept.
+        let mut restore_zoom = window_active_pane_is_over_zoom(w);
         let floating = match &split.kind {
             SplitKind::NewPane { tiled, .. } => !tiled,
             SplitKind::SplitWindow => {
-                // 3.8 unzooms before anything else, so sizes are of the
-                // panes as they are tiled and a split that fails leaves
-                // the window unzoomed. -Z zooms it again after
-                // (layout_get_tiled_cell).
-                window_unzoom(w, 1);
+                // Otherwise 3.8 unzooms before anything else, so sizes
+                // are of the panes as they are tiled and a split that
+                // fails leaves the window unzoomed. -Z zooms it again
+                // after (layout_get_tiled_cell).
+                if !(*w).state.is_visible(split.pane) {
+                    restore_zoom = false;
+                }
+                if !restore_zoom {
+                    window_unzoom(w, 1);
+                }
                 flags |= SPAWN_SPLIT;
                 window_pane_is_floating(&*w, split.pane)
             }
@@ -959,6 +1012,12 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
         if split.empty {
             flags |= SPAWN_EMPTY;
         }
+        if floating && matches!(split.kind, SplitKind::NewPane { over_zoom: true, .. }) {
+            flags |= SPAWN_FLOATOVERZOOM;
+        }
+        if (*w).state.zoomed && flags.intersects(SPAWN_FLOATOVERZOOM) {
+            restore_zoom = true;
+        }
 
         if split.command_with_empty {
             return Err("command cannot be given for empty pane".into());
@@ -969,9 +1028,18 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
                 SplitKind::NewPane { geometry, .. } => geometry.clone(),
                 SplitKind::SplitWindow => FloatingArgs::default(),
             };
-            layout_get_floating_cell(item, &geometry, w, wp, flags)?
+            layout_get_floating_cell(item, &geometry, w, wp, flags)
         } else {
-            layout_get_tiled_cell(item, split.size.as_ref(), w, wp, type_, flags)?
+            layout_get_tiled_cell(item, split.size.as_ref(), w, wp, type_, flags)
+        };
+        let lc = match lc {
+            Ok(lc) => lc,
+            Err(cause) => {
+                if restore_zoom {
+                    window_pop_zoom(w);
+                }
+                return Err(cause.into());
+            }
         };
 
         let cwd = spawn_cwd(&split.spawn);
@@ -988,7 +1056,7 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
         let new_wp = match spawned {
             Ok(wp) => wp.as_ptr(),
             Err(cause) => {
-                if !floating {
+                if restore_zoom || !floating {
                     window_pop_zoom(window_pane_window(wp));
                 }
                 return Err(format!("create pane failed: {cause}").into());
@@ -998,7 +1066,7 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
             match window_pane_start_input(new_wp, item) {
                 Err(cause) => {
                     window_remove_pane(window_pane_window(wp), new_wp);
-                    if !floating {
+                    if restore_zoom || !floating {
                         window_pop_zoom(window_pane_window(wp));
                     }
                     return Err(cause.into());
@@ -1010,7 +1078,7 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
         if !split.detached {
             cmd_find_from_winlink_pane(current, wl, new_wp, cmd_find_flags::empty());
         }
-        if !floating {
+        if restore_zoom || !floating {
             window_pop_zoom(window_pane_window(wp));
             server_redraw_window(window_pane_window(wp));
         }

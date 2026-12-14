@@ -37,8 +37,8 @@ pub static CMD_RESIZE_PANE_ENTRY: cmd_entry = cmd_entry {
 /// resize-pane: drops the history below the cursor (-T), resizes with
 /// the mouse (-M), toggles zoom (-Z), or sets the target pane's width
 /// and height (-x, -y) and moves its edges (-U, -D, -L, -R, each by its
-/// own value, the argument, or 1). 3.8's floating panes are not here
-/// yet (ENG-152).
+/// own value, the argument, or 1). A floating pane grows or shrinks by
+/// the value at that edge.
 fn cmd_resize_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     // A pane target without CANFAIL: the queue found one.
     let (Some(winlink), Some(pane)) = (ctx.target_winlink(), ctx.target_pane()) else {

@@ -1491,7 +1491,6 @@ impl Layout {
     /// Sets a floating pane's size in direction `type_` to `size`, which
     /// counts its border unless `no_lines` (`layout_resize_floating_pane_to`).
     /// Returns whether it changed.
-    #[cfg_attr(not(test), expect(dead_code, reason = "used once panes float (ENG-152)"))]
     pub fn resize_floating_pane_to(
         &mut self,
         pane: PaneId,
@@ -1521,7 +1520,6 @@ impl Layout {
     /// Changes a floating pane's size in direction `type_` by `change`,
     /// moving its top or left edge with `opposite`
     /// (`layout_resize_floating_pane`). Returns whether it changed.
-    #[cfg_attr(not(test), expect(dead_code, reason = "used once panes float (ENG-152)"))]
     pub fn resize_floating_pane(
         &mut self,
         pane: PaneId,
@@ -1666,19 +1664,47 @@ impl Layout {
 
     /// Zooms `pane`: the tree and the panes' cells are put aside and a
     /// layout of one cell for the pane, the size of the window, takes
-    /// their place (the layout part of `window_zoom`).
+    /// their place (the layout part of `window_zoom`). The floating
+    /// panes in `over` float over it where they were, each put just
+    /// after the zoomed cell, so the last ends first.
     #[must_use]
-    pub fn zoom(&mut self, pane: PaneId, sx: u32, sy: u32) -> Vec<LayoutEvent> {
+    pub fn zoom(&mut self, pane: PaneId, sx: u32, sy: u32, over: &[PaneId]) -> Vec<LayoutEvent> {
         debug_assert!(self.saved_root.is_none(), "a zoomed layout zoomed again");
+        let over: Vec<(PaneId, Geometry)> = over
+            .iter()
+            .filter(|&&p| p != pane)
+            .filter_map(|&p| {
+                let c = self.cell(self.pane_cell(p)?)?;
+                c.floating.then_some((p, Geometry { sx: c.sx, sy: c.sy, xoff: c.xoff, yoff: c.yoff }))
+            })
+            .collect();
         self.saved_panes = std::mem::take(&mut self.panes);
         self.saved_root = self.root.take();
-        self.init(pane, sx, sy)
+        let events = self.init(pane, sx, sy);
+        for (p, g) in over {
+            let lc = self.floating_pane(Some(pane), g);
+            self.make_leaf(lc, p);
+        }
+        events
     }
 
     /// Puts back the tree and the cells set aside by zoom (the layout
-    /// part of `window_unzoom`).
+    /// part of `window_unzoom`). A pane floating over the zoom, any but
+    /// `zoomed`, keeps where it went and its size.
     #[must_use]
-    pub fn unzoom(&mut self) -> Vec<LayoutEvent> {
+    pub fn unzoom(&mut self, zoomed: Option<PaneId>) -> Vec<LayoutEvent> {
+        let moved: Vec<(LayoutCellId, LayoutCellId)> = self
+            .panes
+            .iter()
+            .filter(|&(&p, &now)| Some(p) != zoomed && self.c(now).floating)
+            .filter_map(|(p, &now)| Some((now, *self.saved_panes.get(p)?)))
+            .collect();
+        for (now, saved) in moved {
+            let c = self.c(now);
+            let (sx, sy, xoff, yoff, fg) = (c.sx, c.sy, c.xoff, c.yoff, c.fg);
+            let s = self.cm(saved);
+            (s.sx, s.sy, s.xoff, s.yoff, s.fg) = (sx, sy, xoff, yoff, fg);
+        }
         self.free();
         self.root = self.saved_root.take();
         self.panes = std::mem::take(&mut self.saved_panes);

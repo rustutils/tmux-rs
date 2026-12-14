@@ -446,12 +446,14 @@ unsafe fn switch_client(item: *mut cmdq_item, op: SwitchClient) -> Result<(), St
                 }
                 if wl.is_some() && !wp.is_null() && wp != window_active_pane(winlink_window(wl)) {
                     let w = winlink_window(wl);
-                    if window_push_zoom(w, false, op.zoom) {
+                    // Only a pane the zoom hides unzooms it (3.8).
+                    let visible = (*w).state.is_visible(PaneId((*wp).id));
+                    if !visible && window_push_zoom(w, false, op.zoom) {
                         server_redraw_window(w);
                     }
                     window_redraw_active_switch(w, wp);
                     window_set_active_pane(w, wp, 1);
-                    if window_pop_zoom(w) {
+                    if !visible && window_pop_zoom(w) {
                         server_redraw_window(w);
                     }
                 }
