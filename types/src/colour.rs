@@ -1,5 +1,9 @@
 //! Colour constants and tiny pure helpers shared across subsystems.
 //!
+//! A colour is a [`Colour`], which keeps tmux's encoding in an `i32`
+//! and has the flag logic as methods. The `colour_*` functions on a
+//! bare `i32` wrap it until the callers move over (ENG-143).
+//!
 //! Colours in tmux are encoded in a single `i32`: the low 24 bits hold the
 //! value, and one of three high flag bits distinguishes a 256-colour palette
 //! index (`COLOUR_FLAG_256`) from a full RGB triplet (`COLOUR_FLAG_RGB`)
@@ -15,6 +19,7 @@
 //! escape sequences for a terminal stay in tmux-rs's colour.rs.
 
 use std::borrow::Cow;
+use std::fmt;
 
 use tmux_compat::strtonum_;
 
@@ -115,7 +120,7 @@ pub const COLOUR_THEME_TABLE: [ThemeSlot; COLOUR_THEME_COUNT] = [
 
 /// The theme colour of slot `n` (`n | COLOUR_FLAG_THEME`).
 pub const fn colour_theme(n: usize) -> i32 {
-    n as i32 | COLOUR_FLAG_THEME
+    Colour::theme(n).raw()
 }
 
 /// The ANSI colour slot `n` stands for on a plain terminal, 8 (the
@@ -159,6 +164,264 @@ impl ThemeColours {
     }
 }
 
+/// A colour as tmux encodes it: 0 to 7 and 90 to 97 the ANSI colours,
+/// 8 the default and 9 the terminal's, an index of the 256 colour
+/// palette with [`COLOUR_FLAG_256`], an RGB triplet with
+/// [`COLOUR_FLAG_RGB`] or a theme slot with [`COLOUR_FLAG_THEME`]. -1,
+/// [`Colour::NONE`], is no colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(transparent)]
+pub struct Colour(i32);
+
+impl Colour {
+    /// No colour (-1).
+    pub const NONE: Self = Self(-1);
+    /// The default colour (8).
+    pub const DEFAULT: Self = Self(8);
+    /// The terminal's own default colour (9).
+    pub const TERMINAL: Self = Self(9);
+
+    /// The colour encoded as `c`.
+    pub const fn from_raw(c: i32) -> Self {
+        Self(c)
+    }
+
+    /// The encoding of the colour.
+    pub const fn raw(self) -> i32 {
+        self.0
+    }
+
+    /// Entry `n` of the 256 colour palette.
+    pub const fn palette(n: u8) -> Self {
+        Self(n as i32 | COLOUR_FLAG_256)
+    }
+
+    /// An RGB colour.
+    pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
+        Self(((r as i32) << 16) | ((g as i32) << 8) | (b as i32) | COLOUR_FLAG_RGB)
+    }
+
+    /// The theme colour of slot `n`.
+    pub const fn theme(n: usize) -> Self {
+        Self(n as i32 | COLOUR_FLAG_THEME)
+    }
+
+    /// Whether this is no colour.
+    pub const fn is_none(self) -> bool {
+        self.0 == -1
+    }
+
+    /// Whether this is the default (8) or the terminal's colour (9),
+    /// which draw as the terminal's default (`COLOUR_DEFAULT`).
+    pub const fn is_default(self) -> bool {
+        self.0 == 8 || self.0 == 9
+    }
+
+    /// Whether this is an entry of the 256 colour palette.
+    pub const fn is_256(self) -> bool {
+        self.0 & COLOUR_FLAG_256 != 0
+    }
+
+    /// Whether this is an RGB colour.
+    pub const fn is_rgb(self) -> bool {
+        self.0 & COLOUR_FLAG_RGB != 0
+    }
+
+    /// Whether this is a theme colour.
+    pub const fn is_theme(self) -> bool {
+        self.0 & COLOUR_FLAG_THEME != 0
+    }
+
+    /// The low byte: the palette entry or theme slot.
+    pub const fn index(self) -> u8 {
+        (self.0 & 0xff) as u8
+    }
+
+    /// The red, green and blue of an RGB colour. Does not check that it
+    /// is one.
+    pub const fn split_rgb(self) -> (u8, u8, u8) {
+        (
+            ((self.0 >> 16) & 0xff) as u8,
+            ((self.0 >> 8) & 0xff) as u8,
+            (self.0 & 0xff) as u8,
+        )
+    }
+
+    /// The entry of the 256 colour palette nearest an RGB colour
+    /// (`colour_find_rgb`).
+    pub fn nearest_256(r: u8, g: u8, b: u8) -> Self {
+        Self(find_rgb(r, g, b))
+    }
+
+    /// The RGB of the palette entry in the low byte
+    /// (`colour_256toRGB`).
+    pub fn palette_rgb(self) -> Self {
+        Self(palette_rgb(self.index()) | COLOUR_FLAG_RGB)
+    }
+
+    /// The 16 colour (0 to 15) nearest the palette entry in the low
+    /// byte (`colour_256to16`).
+    pub fn to_16(self) -> u8 {
+        palette_to_16(self.index())
+    }
+
+    /// The colour as RGB (`colour_force_rgb`): [`Colour::NONE`] for one
+    /// that has no RGB, the default and theme colours.
+    pub fn force_rgb(self) -> Self {
+        if self.is_rgb() {
+            self
+        } else if self.is_256() || (0..=7).contains(&self.0) {
+            self.palette_rgb()
+        } else if (90..=97).contains(&self.0) {
+            Self(8 + self.0 - 90).palette_rgb()
+        } else {
+            Self::NONE
+        }
+    }
+
+    /// The colour darkened by `dim` percent (`colour_dim`): a default or
+    /// theme colour stays as it is, and 100 or more is black.
+    /// [`Colour::NONE`] for a colour that has no RGB.
+    pub fn dim(self, dim: u32) -> Self {
+        if dim == 0 || self.is_default() || self.is_theme() {
+            return self;
+        }
+        if dim >= 100 {
+            return Self::rgb(0, 0, 0);
+        }
+        let c = self.force_rgb();
+        if c.is_none() {
+            return Self::NONE;
+        }
+        let (r, g, b) = c.split_rgb();
+        let scale = |v: u8| (u32::from(v) * (100 - dim) / 100) as u8;
+        Self::rgb(scale(r), scale(g), scale(b))
+    }
+
+    /// The colour's name in styles and options (`colour_tostring`).
+    pub fn name(self) -> Cow<'static, str> {
+        let c = self.0;
+        if self.is_none() {
+            return Cow::Borrowed("none");
+        }
+        if self.is_theme() {
+            return Cow::Borrowed(
+                COLOUR_THEME_TABLE
+                    .get(usize::from(self.index()))
+                    .map_or("invalid", |slot| slot.name),
+            );
+        }
+        if self.is_rgb() {
+            let (r, g, b) = self.split_rgb();
+            return Cow::Owned(format!("#{r:02x}{g:02x}{b:02x}"));
+        }
+        if self.is_256() {
+            return Cow::Owned(format!("colour{}", self.index()));
+        }
+        Cow::Borrowed(match c {
+            0 => "black",
+            1 => "red",
+            2 => "green",
+            3 => "yellow",
+            4 => "blue",
+            5 => "magenta",
+            6 => "cyan",
+            7 => "white",
+            8 => "default",
+            9 => "terminal",
+            90 => "brightblack",
+            91 => "brightred",
+            92 => "brightgreen",
+            93 => "brightyellow",
+            94 => "brightblue",
+            95 => "brightmagenta",
+            96 => "brightcyan",
+            97 => "brightwhite",
+            _ => "invalid",
+        })
+    }
+
+    /// The colour named `s` in a style or option (`colour_fromstring`),
+    /// or None if it names none.
+    pub fn parse(s: &str) -> Option<Self> {
+        if s.as_bytes().first() == Some(&b'#') && s.len() == 7 && s.is_ascii() {
+            let hex = |at: usize| u8::from_str_radix(&s[at..at + 2], 16).ok();
+            return Some(Self::rgb(hex(1)?, hex(3)?, hex(5)?));
+        }
+
+        for prefix in ["colour", "color"] {
+            if s.len() > prefix.len()
+                && s.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes())
+            {
+                let n = strtonum_(s.get(prefix.len()..)?, 0i32, 255).ok()?;
+                return Some(Self::palette(n as u8));
+            }
+        }
+
+        const ANSI: [(&str, i32); 18] = [
+            ("default", 8),
+            ("terminal", 9),
+            ("black", 0),
+            ("red", 1),
+            ("green", 2),
+            ("yellow", 3),
+            ("blue", 4),
+            ("magenta", 5),
+            ("cyan", 6),
+            ("white", 7),
+            ("brightblack", 90),
+            ("brightred", 91),
+            ("brightgreen", 92),
+            ("brightyellow", 93),
+            ("brightblue", 94),
+            ("brightmagenta", 95),
+            ("brightcyan", 96),
+            ("brightwhite", 97),
+        ];
+
+        // The numbers of the ANSI colours, as they are written.
+        if let Ok(n) = s.parse::<i32>()
+            && n.to_string() == s
+            && ((0..=7).contains(&n) || (90..=97).contains(&n))
+        {
+            return Some(Self(n));
+        }
+
+        if let Some(&(_, code)) = ANSI.iter().find(|(name, _)| s.eq_ignore_ascii_case(name)) {
+            return Some(Self(code));
+        }
+
+        // 3.8 looks for the theme names after default and terminal and
+        // before black. No name is in both lists, so the order is the same.
+        if let Some(n) = COLOUR_THEME_TABLE
+            .iter()
+            .position(|slot| s.eq_ignore_ascii_case(slot.name))
+        {
+            return Some(Self::theme(n));
+        }
+
+        by_name(s)
+    }
+
+    /// An X11 colour name, or greyN or grayN with N a percentage, as RGB
+    /// (`colour_byname`).
+    pub fn by_name(name: &str) -> Option<Self> {
+        by_name(name)
+    }
+}
+
+impl From<Colour> for i32 {
+    fn from(c: Colour) -> i32 {
+        c.0
+    }
+}
+
+impl fmt::Display for Colour {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.name())
+    }
+}
+
 /// Return `true` if `c` represents the terminal's *default* foreground or
 /// background colour (ANSI "default-fg" 9 / "default-bg" 9, or the tmux
 /// internal sentinel 8 for "no colour change"). Used by renderers to
@@ -166,7 +429,7 @@ impl ThemeColours {
 #[expect(non_snake_case)]
 #[inline]
 pub fn COLOUR_DEFAULT(c: i32) -> bool {
-    c == 8 || c == 9
+    Colour(c).is_default()
 }
 
 /// Extract the (r, g, b) bytes from a packed RGB colour. Does **not**
@@ -174,18 +437,14 @@ pub fn COLOUR_DEFAULT(c: i32) -> bool {
 /// form must check first.
 #[inline]
 pub fn colour_split_rgb(c: i32) -> (u8, u8, u8) {
-    (
-        ((c >> 16) & 0xff) as u8,
-        ((c >> 8) & 0xff) as u8,
-        (c & 0xff) as u8,
-    )
+    Colour(c).split_rgb()
 }
 
 /// Pack an RGB triplet into the `i32` colour encoding and set the
 /// `COLOUR_FLAG_RGB` tag. Inverse of [`colour_split_rgb`].
 #[inline]
 pub fn colour_join_rgb(r: u8, g: u8, b: u8) -> i32 {
-    (((r as i32) << 16) | ((g as i32) << 8) | (b as i32)) | COLOUR_FLAG_RGB
+    Colour::rgb(r, g, b).raw()
 }
 
 fn colour_dist_sq(r1: i32, g1: i32, b1: i32, r2: i32, g2: i32, b2: i32) -> i32 {
@@ -213,6 +472,10 @@ fn colour_to_6cube(v: i32) -> i32 {
 /// (95), 0x87 (135), 0xaf (175), 0xd7 (215) and 0xff (255). Greys are more
 /// evenly spread (8, 18, 28 ... 238).
 pub fn colour_find_rgb(r: u8, g: u8, b: u8) -> i32 {
+    Colour::nearest_256(r, g, b).raw()
+}
+
+fn find_rgb(r: u8, g: u8, b: u8) -> i32 {
     // convert to i32 to better match c's integer promotion rules
     let r = r as i32;
     let g = g as i32;
@@ -257,169 +520,31 @@ pub fn colour_find_rgb(r: u8, g: u8, b: u8) -> i32 {
 /// theme colour stays as it is, and 100 or more is black. -1 for a
 /// colour that has no RGB.
 pub fn colour_dim(c: i32, dim: u32) -> i32 {
-    if dim == 0 || COLOUR_DEFAULT(c) || c & COLOUR_FLAG_THEME != 0 {
-        return c;
-    }
-    if dim >= 100 {
-        return colour_join_rgb(0, 0, 0);
-    }
-    let c = colour_force_rgb(c);
-    if c == -1 {
-        return -1;
-    }
-    let (r, g, b) = colour_split_rgb(c);
-    let scale = |v: u8| (u32::from(v) * (100 - dim) / 100) as u8;
-    colour_join_rgb(scale(r), scale(g), scale(b))
+    Colour(c).dim(dim).raw()
 }
 
 /// Force colour to RGB if not already.
 pub fn colour_force_rgb(c: i32) -> i32 {
-    if c & COLOUR_FLAG_RGB != 0 {
-        c
-    } else if c & COLOUR_FLAG_256 != 0 || (0..=7).contains(&c) {
-        colour_256_to_rgb(c)
-    } else if (90..=97).contains(&c) {
-        colour_256_to_rgb(8 + c - 90)
-    } else {
-        -1
-    }
+    Colour(c).force_rgb().raw()
 }
 
 /// Convert colour to a string.
 pub fn colour_tostring(c: i32) -> Cow<'static, str> {
-    if c == -1 {
-        return Cow::Borrowed("none");
-    }
-
-    if c & COLOUR_FLAG_THEME != 0 {
-        return Cow::Borrowed(
-            COLOUR_THEME_TABLE
-                .get((c & 0xff) as usize)
-                .map_or("invalid", |slot| slot.name),
-        );
-    }
-
-    if c & COLOUR_FLAG_RGB != 0 {
-        let (r, g, b) = colour_split_rgb(c);
-        return Cow::Owned(format!("#{r:02x}{g:02x}{b:02x}"));
-    }
-
-    if c & COLOUR_FLAG_256 != 0 {
-        return Cow::Owned(format!("colour{}", c & 0xff));
-    }
-
-    Cow::Borrowed(match c {
-        0 => "black",
-        1 => "red",
-        2 => "green",
-        3 => "yellow",
-        4 => "blue",
-        5 => "magenta",
-        6 => "cyan",
-        7 => "white",
-        8 => "default",
-        9 => "terminal",
-        90 => "brightblack",
-        91 => "brightred",
-        92 => "brightgreen",
-        93 => "brightyellow",
-        94 => "brightblue",
-        95 => "brightmagenta",
-        96 => "brightcyan",
-        97 => "brightwhite",
-        _ => "invalid",
-    })
+    Colour(c).name()
 }
 
 /// Convert colour from string.
 pub fn colour_fromstring(s: &str) -> i32 {
-    if s.as_bytes().first() == Some(&b'#') && s.len() == 7 && s.is_ascii() {
-        if let (Ok(r), Ok(g), Ok(b)) = (
-            u8::from_str_radix(&s[1..3], 16),
-            u8::from_str_radix(&s[3..5], 16),
-            u8::from_str_radix(&s[5..7], 16),
-        ) {
-            return colour_join_rgb(r, g, b);
-        } else {
-            return -1;
-        }
-    }
-
-    if s.len() > 6 && s.as_bytes()[..6].eq_ignore_ascii_case(b"colour") {
-        let Some(rest) = s.get(6..) else { return -1 };
-        let Ok(n) = strtonum_(rest, 0i32, 255) else {
-            return -1;
-        };
-        return n | COLOUR_FLAG_256;
-    }
-
-    if s.len() > 5 && s.as_bytes()[..5].eq_ignore_ascii_case(b"color") {
-        let Some(rest) = s.get(5..) else { return -1 };
-        let Ok(n) = strtonum_(rest, 0i32, 255) else {
-            return -1;
-        };
-        return n | COLOUR_FLAG_256;
-    }
-
-    match s {
-        "0" => return 0,
-        "1" => return 1,
-        "2" => return 2,
-        "3" => return 3,
-        "4" => return 4,
-        "5" => return 5,
-        "6" => return 6,
-        "7" => return 7,
-        "90" => return 90,
-        "91" => return 91,
-        "92" => return 92,
-        "93" => return 93,
-        "94" => return 94,
-        "95" => return 95,
-        "96" => return 96,
-        "97" => return 97,
-        _ => (),
-    }
-
-    for (colour_name, colour_code) in [
-        ("default", 8),
-        ("terminal", 9),
-        ("black", 0),
-        ("red", 1),
-        ("green", 2),
-        ("yellow", 3),
-        ("blue", 4),
-        ("magenta", 5),
-        ("cyan", 6),
-        ("white", 7),
-        ("brightblack", 90),
-        ("brightred", 91),
-        ("brightgreen", 92),
-        ("brightyellow", 93),
-        ("brightblue", 94),
-        ("brightmagenta", 95),
-        ("brightcyan", 96),
-        ("brightwhite", 97),
-    ] {
-        if s.eq_ignore_ascii_case(colour_name) {
-            return colour_code;
-        }
-    }
-
-    // 3.8 looks for the theme names after default and terminal and
-    // before black. No name is in both lists, so the order is the same.
-    if let Some(n) = COLOUR_THEME_TABLE
-        .iter()
-        .position(|slot| s.eq_ignore_ascii_case(slot.name))
-    {
-        return colour_theme(n);
-    }
-
-    colour_byname(s)
+    Colour::parse(s).map_or(-1, Colour::raw)
 }
 
 /// Convert 256 colour to RGB colour.
 pub fn colour_256_to_rgb(c: i32) -> i32 {
+    Colour(c).palette_rgb().raw()
+}
+
+/// The RGB of entry `n` of the 256 colour palette, without a flag.
+fn palette_rgb(n: u8) -> i32 {
     const TABLE: [i32; 256] = [
         0x000000, 0x800000, 0x008000, 0x808000, 0x000080, 0x800080, 0x008080, 0xc0c0c0, 0x808080,
         0xff0000, 0x00ff00, 0xffff00, 0x0000ff, 0xff00ff, 0x00ffff, 0xffffff, 0x000000, 0x00005f,
@@ -452,10 +577,15 @@ pub fn colour_256_to_rgb(c: i32) -> i32 {
         0xd0d0d0, 0xdadada, 0xe4e4e4, 0xeeeeee,
     ];
 
-    TABLE[c as u8 as usize] | COLOUR_FLAG_RGB
+    TABLE[usize::from(n)]
 }
 
 pub fn colour_256to16(c: i32) -> i32 {
+    i32::from(Colour(c).to_16())
+}
+
+/// The 16 colour (0 to 15) nearest entry `n` of the 256 colour palette.
+fn palette_to_16(n: u8) -> u8 {
     const TABLE: [u8; 256] = [
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0, 4, 4, 4, 12, 12, 2, 6, 4, 4, 12,
         12, 2, 2, 6, 4, 12, 12, 2, 2, 2, 6, 12, 12, 10, 10, 10, 10, 14, 12, 10, 10, 10, 10, 10, 14,
@@ -468,10 +598,15 @@ pub fn colour_256to16(c: i32) -> i32 {
         9, 9, 9, 9, 13, 9, 9, 9, 9, 9, 13, 9, 9, 9, 9, 9, 13, 11, 11, 11, 11, 11, 15, 0, 0, 0, 0,
         0, 0, 8, 8, 8, 8, 8, 8, 7, 7, 7, 7, 7, 7, 15, 15, 15, 15, 15, 15,
     ];
-    TABLE[c as u8 as usize] as i32
+    TABLE[usize::from(n)]
 }
 
 pub fn colour_byname(name: &str) -> i32 {
+    Colour::by_name(name).map_or(-1, Colour::raw)
+}
+
+/// An X11 colour name, or greyN or grayN with N a percentage, as RGB.
+fn by_name(name: &str) -> Option<Colour> {
     const COLOURS: [(&str, i32); 578] = [
         ("AliceBlue", 0xf0f8ff),
         ("AntiqueWhite", 0xfaebd7),
@@ -1059,34 +1194,97 @@ pub fn colour_byname(name: &str) -> i32 {
     let prefix = name.get(..4).unwrap_or("");
     if prefix.eq_ignore_ascii_case("grey") || prefix.eq_ignore_ascii_case("gray") {
         if name.len() == 4 {
-            return 0xbebebe | COLOUR_FLAG_RGB;
+            return Some(Colour(0xbebebe | COLOUR_FLAG_RGB));
         }
 
         let Ok(c) = strtonum_(&name[4..], 0, 100) else {
-            return -1;
+            return None;
         };
         let c = (2.55f64 * f64::from(c)).round() as i32;
 
         if !(0..=255).contains(&c) {
-            return -1;
+            return None;
         }
 
         let c = c as u8;
-        return colour_join_rgb(c, c, c);
+        return Some(Colour::rgb(c, c, c));
     }
 
     for (color_name, color_hex) in &COLOURS {
         if color_name.eq_ignore_ascii_case(name) {
-            return color_hex | COLOUR_FLAG_RGB;
+            return Some(Colour(color_hex | COLOUR_FLAG_RGB));
         }
     }
 
-    -1
+    None
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn colours_know_their_kind() {
+        assert!(Colour::NONE.is_none());
+        assert!(Colour::DEFAULT.is_default() && Colour::TERMINAL.is_default());
+        assert!(!Colour::from_raw(7).is_default());
+        assert!(Colour::palette(200).is_256() && Colour::palette(200).index() == 200);
+        assert!(Colour::rgb(1, 2, 3).is_rgb());
+        assert_eq!(Colour::rgb(1, 2, 3).split_rgb(), (1, 2, 3));
+        assert!(Colour::theme(4).is_theme() && Colour::theme(4).index() == 4);
+        assert_eq!(
+            Colour::rgb(0x12, 0x34, 0x56).raw(),
+            0x123456 | COLOUR_FLAG_RGB
+        );
+    }
+
+    #[test]
+    fn colours_parse_and_name_each_other() {
+        for name in [
+            "black",
+            "brightwhite",
+            "default",
+            "terminal",
+            "colour0",
+            "colour255",
+            "#0a0b0c",
+            "themered",
+            "none",
+        ] {
+            let c = Colour::parse(name).unwrap_or(Colour::NONE);
+            assert_eq!(c.to_string(), name, "{name}");
+        }
+        assert_eq!(Colour::parse("Color12"), Some(Colour::palette(12)));
+        assert_eq!(Colour::parse("97"), Some(Colour::from_raw(97)));
+        for bad in [
+            "8",
+            "07",
+            "+1",
+            "colour256",
+            "colourful",
+            "#12345",
+            "#12345g",
+            "nosuch",
+        ] {
+            assert_eq!(Colour::parse(bad), None, "{bad}");
+        }
+        assert_eq!(
+            Colour::parse("AliceBlue"),
+            Some(Colour::rgb(0xf0, 0xf8, 0xff))
+        );
+        assert_eq!(Colour::parse("grey"), Some(Colour::rgb(0xbe, 0xbe, 0xbe)));
+    }
+
+    #[test]
+    fn colours_convert() {
+        assert_eq!(Colour::from_raw(1).force_rgb(), Colour::rgb(0x80, 0, 0));
+        assert_eq!(Colour::from_raw(91).force_rgb(), Colour::rgb(0xff, 0, 0));
+        assert_eq!(Colour::DEFAULT.force_rgb(), Colour::NONE);
+        assert_eq!(Colour::palette(196).to_16(), 9);
+        assert_eq!(Colour::rgb(200, 100, 50).dim(50), Colour::rgb(100, 50, 25));
+        assert_eq!(Colour::theme(1).dim(50), Colour::theme(1));
+        assert_eq!(Colour::nearest_256(0xff, 0, 0), Colour::palette(196));
+    }
 
     #[test]
     fn theme_colours_have_names() {
