@@ -164,34 +164,20 @@ pub unsafe fn cmd_find_best_session(
 pub unsafe fn cmd_find_best_session_with_window(fs: *mut cmd_find_state) -> i32 {
     let __func__ = "cmd_find_best_session_with_window";
     unsafe {
-        let mut slist: *mut *mut session = null_mut();
         let fs_w = (*fs).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
         log_debug!("{}: window is @{}", __func__, (*fs_w).id);
 
-        'fail: {
-            let mut ssize: u32 = 0;
-            for s in sessions_iter() {
-                if !session_has(s, &*fs_w) {
-                    continue;
-                }
-                slist = xreallocarray_(slist, ssize as usize + 1).as_ptr();
-                *slist.add(ssize as usize) = s;
-                ssize += 1;
-            }
-            if ssize == 0 {
-                break 'fail;
-            }
-            (*fs).s = { let __p = cmd_find_best_session(slist, ssize, (*fs).flags); if __p.is_null() { None } else { Some(SessionId((*__p).id)) } };
-            if (*fs).s.is_none() {
-                break 'fail;
-            }
-            free_(slist);
-            return cmd_find_best_winlink_with_window(fs);
+        let slist: Vec<*mut session> = sessions_iter().filter(|&s| session_has(s, &*fs_w)).collect();
+        if slist.is_empty() {
+            return -1;
         }
-
-        // fail:
-        free_(slist);
-        -1
+        let best = cmd_find_best_session(slist.as_ptr(), slist.len() as u32, (*fs).flags);
+        if best.is_null() {
+            (*fs).s = None;
+            return -1;
+        }
+        (*fs).s = Some(SessionId((*best).id));
+        cmd_find_best_winlink_with_window(fs)
     }
 }
 

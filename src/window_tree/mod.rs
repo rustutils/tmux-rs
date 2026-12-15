@@ -752,15 +752,8 @@ unsafe fn window_tree_search(
             }
             Kind::Pane => {
                 if let (Some(_s), Some(_wl), Some(wp)) = (s, wl, wp) {
-                    let cmd: *mut u8 =
-                        osdep_get_name((*wp.as_ptr()).fd, (&raw const (*wp.as_ptr()).tty).cast());
-                    if cmd.is_null() || *cmd == b'\0' {
-                        return false;
-                    } else {
-                        let retval = search_contains(CStr::from_ptr(cmd.cast()).to_bytes(), search, icase);
-                        free_(cmd);
-                        return retval;
-                    }
+                    let cmd = osdep_get_name((*wp.as_ptr()).fd, (&raw const (*wp.as_ptr()).tty).cast());
+                    return cmd.is_some_and(|cmd| !cmd.is_empty() && search_contains(&cmd, search, icase));
                 }
             }
         }

@@ -15,44 +15,22 @@
 use crate::libc;
 use crate::*;
 
+/// The name of the foreground process of the terminal `fd`: the first
+/// word of its command line. None when there is none.
+///
+/// # Safety
+/// Takes `_tty` as the other platforms do; it is not read here.
 #[cfg(target_os = "linux")]
-pub unsafe fn osdep_get_name(fd: i32, _tty: *const u8) -> *mut u8 {
-    unsafe {
-        let pgrp = libc::tcgetpgrp(fd);
-        if pgrp == -1 {
-            return null_mut();
-        }
-
-        let path = format_nul!("/proc/{pgrp}/cmdline");
-        let f = fopen(path, c!("r"));
-        if f.is_null() {
-            free_(path);
-            return null_mut();
-        }
-        free_(path);
-
-        let mut len = 0;
-        let mut buf: *mut u8 = null_mut();
-
-        loop {
-            let ch = libc::fgetc(f);
-            if ch == libc::EOF {
-                break;
-            }
-            if ch == b'\0' as i32 {
-                break;
-            }
-            buf = xrealloc_(buf, len + 2).as_ptr();
-            *buf.add(len) = ch as u8;
-            len += 1;
-        }
-        if !buf.is_null() {
-            *buf.add(len) = b'\0';
-        }
-
-        fclose(f);
-        buf
+pub unsafe fn osdep_get_name(fd: i32, _tty: *const u8) -> Option<Vec<u8>> {
+    // SAFETY: tcgetpgrp only queries the descriptor.
+    let pgrp = unsafe { libc::tcgetpgrp(fd) };
+    if pgrp == -1 {
+        return None;
     }
+    let mut cmdline = std::fs::read(format!("/proc/{pgrp}/cmdline")).ok()?;
+    let end = cmdline.iter().position(|&b| b == 0).unwrap_or(cmdline.len());
+    cmdline.truncate(end);
+    Some(cmdline)
 }
 
 /// The working directory of the foreground process group of the terminal
@@ -93,7 +71,7 @@ pub unsafe fn osdep_event_init() -> *mut event_base {
 // osdep darwin
 
 #[cfg(target_os = "macos")]
-pub unsafe fn osdep_get_name(fd: i32, _tty: *const u8) -> *mut u8 {
+pub unsafe fn osdep_get_name(fd: i32, _tty: *const u8) -> Option<Vec<u8>> {
     // note only bothering to port the version for > Mac OS X 10.7 SDK or later
     unsafe {
         use libc::proc_pidinfo;
@@ -101,7 +79,7 @@ pub unsafe fn osdep_get_name(fd: i32, _tty: *const u8) -> *mut u8 {
         let mut bsdinfo: proc_bsdshortinfo = zeroed();
         let pgrp: pid_t = libc::tcgetpgrp(fd);
         if pgrp == -1 {
-            return null_mut();
+            return None;
         }
 
         const PROC_PIDT_SHORTBSDINFO: i32 = 13;
@@ -121,9 +99,11 @@ pub unsafe fn osdep_get_name(fd: i32, _tty: *const u8) -> *mut u8 {
             size_of::<proc_bsdshortinfo>() as _,
         );
         if ret == size_of::<proc_bsdshortinfo>() as _ && bsdinfo.pbsi_comm[0] != b'\0' {
-            return libc::strdup((&raw const bsdinfo.pbsi_comm).cast());
+            let comm = &bsdinfo.pbsi_comm;
+            let end = comm.iter().position(|&b| b == 0).unwrap_or(comm.len());
+            return Some(comm[..end].to_vec());
         }
-        null_mut()
+        None
     }
 }
 
@@ -217,22 +197,22 @@ fn osdep_cmp_procs<'a>(p1: &'a libc::kinfo_proc, p2: &'a libc::kinfo_proc) -> &'
 /// device is `tty`: of the processes in its foreground process group on
 /// that terminal, the one `osdep_cmp_procs` picks.
 #[cfg(target_os = "freebsd")]
-pub unsafe fn osdep_get_name(fd: i32, tty: *const u8) -> *mut u8 {
+pub unsafe fn osdep_get_name(fd: i32, tty: *const u8) -> Option<Vec<u8>> {
     unsafe {
         let mut sb: libc::stat = zeroed();
         if libc::stat(tty.cast(), &raw mut sb) == -1 {
-            return null_mut();
+            return None;
         }
         let pgrp = libc::tcgetpgrp(fd);
         if pgrp == -1 {
-            return null_mut();
+            return None;
         }
         let mib = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_PGRP, pgrp];
 
         let procs: Vec<libc::kinfo_proc> = loop {
             let mut len: usize = 0;
             if libc::sysctl(mib.as_ptr(), 4, null_mut(), &raw mut len, std::ptr::null(), 0) == -1 {
-                return null_mut();
+                return None;
             }
             // Room for processes that start between the two calls.
             let count = (len * 5 / 4).div_ceil(size_of::<libc::kinfo_proc>());
@@ -242,7 +222,7 @@ pub unsafe fn osdep_get_name(fd: i32, tty: *const u8) -> *mut u8 {
                 if errno!() == libc::ENOMEM {
                     continue;
                 }
-                return null_mut();
+                return None;
             }
             // The kernel filled len bytes of whole entries.
             buf.set_len(len / size_of::<libc::kinfo_proc>());
@@ -260,8 +240,8 @@ pub unsafe fn osdep_get_name(fd: i32, tty: *const u8) -> *mut u8 {
             });
         }
         match best {
-            Some(p) => libc::strdup(p.ki_comm.as_ptr().cast()).cast(),
-            None => null_mut(),
+            Some(p) => Some(std::ffi::CStr::from_ptr(p.ki_comm.as_ptr()).to_bytes().to_vec()),
+            None => None,
         }
     }
 }

@@ -477,21 +477,17 @@ impl format_vars::VarsHost for ServerVars {
     fn pane_current_command(&self, wp: &window_pane) -> Option<Vec<u8>> {
         let shell = wp.shell.as_deref()?;
         // SAFETY: the pane's terminal name and arguments are valid C
-        // strings, and every string made here is freed here.
+        // strings.
         unsafe {
-            let mut cmd = osdep_get_name(wp.fd, wp.tty.as_ptr());
-            if cmd.is_null() || *cmd == b'\0' {
-                free_(cmd);
-                cmd = CString::new(cmd_stringify_argv(wp.argc, wp.argv)).unwrap().into_raw().cast();
-                if *cmd == b'\0' {
-                    drop(CString::from_raw(cmd.cast()));
-                    let shell = CString::new(shell.as_os_str().as_bytes()).unwrap();
-                    cmd = xstrdup(shell.as_ptr().cast()).as_ptr().cast();
-                }
+            let mut cmd = osdep_get_name(wp.fd, wp.tty.as_ptr()).unwrap_or_default();
+            if cmd.is_empty() {
+                cmd = cmd_stringify_argv(wp.argc, wp.argv).into();
             }
-            let value = parse_window_name(cmd);
-            free_(cmd);
-            Some(value.into_bytes())
+            if cmd.is_empty() {
+                cmd = shell.as_os_str().as_bytes().to_vec();
+            }
+            let cmd = CString::new(cmd).unwrap();
+            Some(parse_window_name(cmd.as_ptr().cast()).into_bytes())
         }
     }
 
