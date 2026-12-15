@@ -585,14 +585,9 @@ unsafe fn control_read_fire(cid: ClientId) {
         let buffer = &raw mut (*cs).read_input;
         let mut error = null_mut();
 
-        loop {
-            let line = evbuffer_readln(buffer, null_mut(), evbuffer_eol_style::EVBUFFER_EOL_LF);
-            if line.is_null() {
-                break;
-            }
-            log_debug!("{}: {}: {}", __func__, (*c).name, _s(line));
-            if *line == b'\0' {
-                free_(line);
+        while let Some(line) = evbuffer_readline(buffer) {
+            log_debug!("{}: {}: {}", __func__, (*c).name, String::from_utf8_lossy(&line));
+            if line.is_empty() {
                 (*c).flags |= client_flag::EXIT;
                 break;
             }
@@ -601,7 +596,7 @@ unsafe fn control_read_fire(cid: ClientId) {
                 cmdq_new_state(null_mut(), null_mut(), cmdq_state_flags::CMDQ_STATE_CONTROL);
             let status = cmd_parse_and_append(
                 // A control client may send bytes that are not UTF-8.
-                CStr::from_ptr(line.cast()).to_bytes(),
+                &line,
                 None,
                 c,
                 Some(&state),
@@ -611,8 +606,6 @@ unsafe fn control_read_fire(cid: ClientId) {
                 cmdq_append(c, cmdq_get_callback!(control_error, error));
             }
             drop(state);
-
-            free_(line);
         }
     }
 }

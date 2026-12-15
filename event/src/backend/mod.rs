@@ -21,7 +21,6 @@ pub use event_impl::*;
 // ---------------------------------------------------------------------------
 // Evbuffer shim functions that bridge the C-shaped API to Evbuffer methods.
 // ---------------------------------------------------------------------------
-use super::evbuffer_eol_style;
 
 pub fn evbuffer_new() -> *mut evbuffer {
     Box::into_raw(Box::new(Evbuffer::new()))
@@ -69,41 +68,19 @@ pub unsafe fn evbuffer_pullup(buf: *mut evbuffer, _size: isize) -> *mut u8 {
     unsafe { (*buf).as_mut_ptr() }
 }
 
-pub unsafe fn evbuffer_readln(
-    buffer: *mut evbuffer,
-    n_read_out: *mut usize,
-    _eol_style: evbuffer_eol_style,
-) -> *mut u8 {
-    if buffer.is_null() {
-        return std::ptr::null_mut();
+/// Reads and removes a line ending in `\n`, without the `\n`. The line
+/// ends at its first NUL, as the C string libevent returns would. None
+/// when there is no complete line.
+///
+/// # Safety
+/// `buffer` must be null or a live evbuffer.
+pub unsafe fn evbuffer_readline(buffer: *mut evbuffer) -> Option<Vec<u8>> {
+    // SAFETY: the caller passes null or a live evbuffer.
+    let mut line = unsafe { buffer.as_mut() }?.readln_lf()?;
+    if let Some(nul) = line.iter().position(|&b| b == 0) {
+        line.truncate(nul);
     }
-    unsafe {
-        match (*buffer).readln_lf() {
-            Some(line) => {
-                if !n_read_out.is_null() {
-                    *n_read_out = line.len();
-                }
-                let out = libc::malloc(line.len() + 1) as *mut u8;
-                if !out.is_null() {
-                    std::ptr::copy_nonoverlapping(line.as_ptr(), out, line.len());
-                    *out.add(line.len()) = 0;
-                }
-                out
-            }
-            None => std::ptr::null_mut(),
-        }
-    }
-}
-
-/// Read and remove a line (NUL-terminated), legacy API.
-pub unsafe fn evbuffer_readline(buffer: *mut evbuffer) -> *mut u8 {
-    unsafe {
-        evbuffer_readln(
-            buffer,
-            std::ptr::null_mut(),
-            evbuffer_eol_style::EVBUFFER_EOL_ANY,
-        )
-    }
+    Some(line)
 }
 
 pub unsafe fn evbuffer_read(buffer: *mut evbuffer, fd: c_int, howmuch: c_int) -> c_int {

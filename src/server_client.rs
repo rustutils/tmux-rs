@@ -3029,16 +3029,8 @@ pub unsafe fn server_client_print(c: *mut client, parse: i32, evb: *mut evbuffer
 
             let Some(wp) = window_copy_view_mode(server_client_get_pane(c)) else { break 'out };
             if parse != 0 {
-                loop {
-                    let line =
-                        evbuffer_readln(evb, null_mut(), evbuffer_eol_style::EVBUFFER_EOL_LF);
-                    if !line.is_null() {
-                        window_copy_add(wp, true, CStr::from_ptr(line.cast()).to_bytes());
-                        free_(line);
-                    }
-                    if line.is_null() {
-                        break;
-                    }
+                while let Some(line) = evbuffer_readline(evb) {
+                    window_copy_add(wp, true, &line);
                 }
 
                 size = EVBUFFER_LENGTH(evb);

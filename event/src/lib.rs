@@ -49,15 +49,6 @@ pub const EV_WRITE: i16 = 0x04;
 // Shared types
 // ---------------------------------------------------------------------------
 
-#[repr(u32)]
-pub enum evbuffer_eol_style {
-    EVBUFFER_EOL_ANY = 0,
-    EVBUFFER_EOL_CRLF = 1,
-    EVBUFFER_EOL_CRLF_STRICT = 2,
-    EVBUFFER_EOL_LF = 3,
-    EVBUFFER_EOL_NUL = 4,
-}
-
 pub type event_log_cb = Option<unsafe extern "C-unwind" fn(severity: c_int, msg: *const u8)>;
 
 // ---------------------------------------------------------------------------

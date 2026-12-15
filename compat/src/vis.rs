@@ -230,6 +230,19 @@ pub unsafe fn strvis(mut dst: *mut u8, mut src: *const u8, flag: vis_flags) -> i
     }
 }
 
+/// `src` with its characters encoded as [`vis__`] does (BSD's `stravis`,
+/// without the allocation). `src` ends at a NUL if it has one.
+pub fn stravis_bytes(src: &[u8], flag: vis_flags) -> Vec<u8> {
+    let end = src.iter().position(|&b| b == 0).unwrap_or(src.len());
+    let src = &src[..end];
+    let mut out = Vec::with_capacity(src.len());
+    for (i, &c) in src.iter().enumerate() {
+        let next = src.get(i + 1).copied().unwrap_or(0);
+        vis__(&mut out, c_int::from(c), flag, c_int::from(next));
+    }
+    out
+}
+
 /// `src` with its characters encoded as [`vis__`] does, cut so that the
 /// result with a NUL would fit a buffer of `dlen` bytes (OpenBSD's
 /// `strnvis`). A character whose encoding does not fit any more ends
@@ -251,24 +264,6 @@ pub fn strnvis_bytes(src: &[u8], dlen: usize, flag: vis_flags) -> Vec<u8> {
         out.extend_from_slice(&one);
     }
     out
-}
-
-pub unsafe fn stravis(outp: *mut *mut u8, src: *const u8, flag: vis_flags) -> i32 {
-    unsafe {
-        let buf: *mut u8 = libc::calloc(4, libc::strlen(src.cast()) + 1).cast();
-        if buf.is_null() {
-            return -1;
-        }
-        let len = strvis(buf, src, flag);
-        let serrno = crate::errno!();
-        *outp = libc::realloc(buf.cast(), len as usize + 1).cast();
-        if (*outp).is_null() {
-            *outp = buf;
-            crate::errno!() = serrno;
-        }
-
-        len
-    }
 }
 
 pub unsafe fn vis(dst: *mut u8, c: c_int, flag: vis_flags, nextc: c_int) -> *mut u8 {
@@ -371,6 +366,38 @@ mod test {
 #[cfg(test)]
 mod strnvis_tests {
     use super::*;
+
+    #[test]
+    fn stravis_bytes_matches_strvis() {
+        // Every byte but NUL, each followed by every other, so the
+        // encodings that look at the next character are covered too.
+        let src: Vec<u8> = (1..=u8::MAX)
+            .chain((1..=u8::MAX).rev())
+            .chain(*b"0a\\")
+            .collect();
+        for flag in [
+            vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE | vis_flags::VIS_TAB | vis_flags::VIS_NL,
+            vis_flags::VIS_OCTAL | vis_flags::VIS_DQ,
+            vis_flags::VIS_CSTYLE | vis_flags::VIS_NOSLASH,
+        ] {
+            let mut c_src = src.clone();
+            c_src.push(0);
+            let mut dst = vec![0u8; 4 * c_src.len()];
+            // SAFETY: c_src is NUL terminated and dst has room for four
+            // bytes for each of its characters.
+            let len = unsafe { strvis(dst.as_mut_ptr(), c_src.as_ptr(), flag) };
+            assert_eq!(
+                stravis_bytes(&src, flag),
+                dst[..len as usize],
+                "{:#x}",
+                flag.bits()
+            );
+        }
+        assert_eq!(
+            stravis_bytes(b"a\tb\0c", vis_flags::VIS_CSTYLE | vis_flags::VIS_TAB),
+            b"a\\tb"
+        );
+    }
 
     #[test]
     fn strnvis_bytes_cuts_at_a_whole_character() {

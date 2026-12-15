@@ -1145,9 +1145,8 @@ pub unsafe fn format_job_update(job: JobId) {
     unsafe {
         let evb = job_get_input(job);
         let mut line = None;
-        while let Some(next) = NonNull::new(evbuffer_readline(evb)) {
-            line = Some(CStr::from_ptr(next.as_ptr().cast()).to_bytes().to_vec());
-            free_(next.as_ptr());
+        while let Some(next) = evbuffer_readline(evb) {
+            line = Some(next);
         }
         let Some(line) = line else {
             return;
@@ -1170,15 +1169,10 @@ pub unsafe fn format_job_update(job: JobId) {
 pub unsafe fn format_job_complete(job: JobId) {
     unsafe {
         let evb = job_get_input(job);
-        let line = evbuffer_readline(evb);
-        let out = if line.is_null() {
+        let out = evbuffer_readline(evb).unwrap_or_else(|| {
             let len = EVBUFFER_LENGTH(evb);
             if len == 0 { Vec::new() } else { std::slice::from_raw_parts(EVBUFFER_DATA(evb), len).to_vec() }
-        } else {
-            let v = CStr::from_ptr(line.cast()).to_bytes().to_vec();
-            free_(line);
-            v
-        };
+        });
         let Some(owner) = job_owner(job) else {
             return;
         };

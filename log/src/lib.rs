@@ -28,17 +28,15 @@
 //! parent may still own after fork) and instead flushes and forgets.
 
 use core::ffi::CStr;
-use std::ffi::CString;
 use std::fs::File;
 use std::io::{LineWriter, Write};
-use std::ptr::null_mut;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicI32, Ordering};
 
-use tmux_compat::vis::{stravis, vis_flags};
+use tmux_compat::vis::{stravis_bytes, vis_flags};
 
 /// Log a debug message with the calling `file:line`. Formatted via
-/// `format_args!`, sanitized via `stravis(VIS_OCTAL|VIS_CSTYLE|VIS_TAB|VIS_NL)`.
+/// `format_args!`, sanitized via `stravis_bytes(VIS_OCTAL|VIS_CSTYLE|VIS_TAB|VIS_NL)`.
 ///
 /// Writes nothing if no log file is currently open.
 #[macro_export]
@@ -153,32 +151,17 @@ fn log_write_at(args: std::fmt::Arguments, prefix: &str, file: &str, line: u32) 
         return;
     }
 
-    let msg = CString::new(format!("{args}")).unwrap();
-    let mut out = null_mut();
-    // SAFETY: msg is NUL terminated. stravis allocates out with malloc.
-    let ret = unsafe {
-        stravis(
-            &mut out,
-            msg.as_ptr().cast(),
-            vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE | vis_flags::VIS_TAB | vis_flags::VIS_NL,
-        )
-    };
-    if ret == -1 {
-        return;
-    }
+    let out = stravis_bytes(
+        format!("{args}").as_bytes(),
+        vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE | vis_flags::VIS_TAB | vis_flags::VIS_NL,
+    );
     let duration = std::time::SystemTime::now()
         .duration_since(std::time::SystemTime::UNIX_EPOCH)
         .unwrap_or_default();
     let secs = duration.as_secs();
     let micros = duration.subsec_micros();
 
-    // SAFETY: stravis succeeded, so out is a NUL terminated string from
-    // malloc. It is copied before it is freed.
-    let str_out = unsafe { CStr::from_ptr(out.cast()) }
-        .to_string_lossy()
-        .into_owned();
-    // SAFETY: out came from malloc and is not used after this.
-    unsafe { libc::free(out.cast()) };
+    let str_out = String::from_utf8_lossy(&out);
     if let Some(f) = LOG_FILE.lock().unwrap().as_mut() {
         let _ = f.write_fmt(format_args!(
             "{secs}.{micros:06} {file}:{line} {prefix}{str_out}\n"
