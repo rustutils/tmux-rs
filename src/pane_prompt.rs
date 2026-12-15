@@ -329,13 +329,13 @@ pub unsafe fn redraw_draw_pane_prompt(c: *mut client, view: &screen_redraw::Redr
 
         tty_draw_line_visible(
             c,
-            &raw mut screen,
+            &screen,
             offset,
             0,
             width,
             px,
             cy,
-            &tty_style_plain(&raw const screen),
+            &tty_style_plain(&screen),
         );
     }
 }

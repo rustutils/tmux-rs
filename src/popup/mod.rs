@@ -247,7 +247,7 @@ pub unsafe fn popup_draw_cb(c: *mut client, pd: *mut popup_data) {
                 sx,
                 px,
                 py + i,
-                &tty_style_of(s, defaults, palette),
+                &tty_style_of(&*s, &*defaults, palette.as_ref()),
             );
         }
 

@@ -293,9 +293,9 @@ unsafe fn redraw_draw_pane_span(d: &DrawCtx, c: *mut client, span: &Span, x: u32
         let dim = tty_default_colours(&raw mut defaults, wp);
         let style = tty_out::OutStyle {
             dim,
-            ..tty_style_of(s, &raw const defaults, &raw const (*wp).term.palette)
+            ..tty_style_of(&*s, &defaults, Some(&(*wp).term.palette))
         };
-        tty_draw_line(c, s, px + (x - span.x), py, n, x, y, &style);
+        tty_draw_line(c, &*s, px + (x - span.x), py, n, x, y, &style);
     }
 }
 
@@ -436,7 +436,7 @@ unsafe fn redraw_draw_status_span(d: &DrawCtx, c: *mut client, span: &Span, x: u
         let px = offset + (x - span.x);
         if px < sx {
             n = n.min(sx - px);
-            tty_draw_line(c, s, px, 0, n, x, y, &tty_style_plain(s));
+            tty_draw_line(c, &*s, px, 0, n, x, y, &tty_style_plain(&*s));
         }
     }
 }
@@ -452,7 +452,7 @@ unsafe fn redraw_draw_menu_span(d: &DrawCtx, c: *mut client, span: &Span, x: u32
             return;
         };
         let s = &raw mut (*md).s;
-        tty_draw_line(c, s, px + (x - span.x), py, n, x, y, &tty_style_plain(s));
+        tty_draw_line(c, &*s, px + (x - span.x), py, n, x, y, &tty_style_plain(&*s));
     }
 }
 
@@ -687,7 +687,7 @@ unsafe fn redraw_draw(c: *mut client, wp: *mut window_pane, mut flags: RedrawFla
             let y = if d.status_top { 0 } else { size.sy.saturating_sub(lines) };
             let sl: *mut screen = (*c).status.active_mut();
             for i in 0..lines {
-                tty_draw_line_visible(c, sl, 0, i, size.sx, 0, y + i, &tty_style_plain(sl));
+                tty_draw_line_visible(c, &*sl, 0, i, size.sx, 0, y + i, &tty_style_plain(&*sl));
             }
         }
         if flags.intersects(RedrawFlags::OVERLAY) {

@@ -94,7 +94,7 @@
 4 src/style_.rs
 23 src/tmux.rs
 44 src/tty_.rs
-8 src/tty_draw.rs
+4 src/tty_draw.rs
 6 src/tty_keys.rs
 4 src/tty_term_.rs
 5 src/utempter.rs

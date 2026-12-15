@@ -6,32 +6,30 @@
 
 pub mod line;
 
-use crate::tty_::{try_with_tty, tty_out, tty_out_style};
+use crate::tty_::{try_with_tty, tty_out};
 use crate::tty_cmd::Overlay;
 use crate::tty_out::OutStyle;
 use crate::*;
 
 /// What screen `s` is drawn against: `defaults` for its default
-/// colours, `palette` (or null) and the screen's hyperlinks.
-///
-/// # Safety
-/// `s` must be a valid screen and `defaults` a valid cell, `palette`
-/// null or valid, all for as long as the result is used.
-pub unsafe fn tty_style_of<'a>(
-    s: *const screen,
-    defaults: *const GridCell,
-    palette: *const colour_palette,
+/// colours, `palette` if any and the screen's hyperlinks.
+pub fn tty_style_of<'a>(
+    s: &'a screen,
+    defaults: &'a GridCell,
+    palette: Option<&'a colour_palette>,
 ) -> OutStyle<'a> {
-    unsafe { tty_out_style(defaults, palette, (*s).hyperlinks()) }
+    OutStyle {
+        defaults,
+        palette,
+        links: s.hyperlinks().map(|hl| hl as &dyn crate::tty_out::TtyLinks),
+        dim: 0,
+    }
 }
 
 /// The style tmux uses when a caller has none: the default cell, no
 /// palette and the screen's hyperlinks.
-///
-/// # Safety
-/// `s` must be a valid screen for as long as the result is used.
-pub unsafe fn tty_style_plain<'a>(s: *const screen) -> OutStyle<'a> {
-    unsafe { tty_style_of(s, &raw const GRID_DEFAULT_CELL, null()) }
+pub fn tty_style_plain(s: &screen) -> OutStyle<'_> {
+    tty_style_of(s, &GRID_DEFAULT_CELL, None)
 }
 
 /// Draws `nx` cells of row `py` of screen `s` from column `px` on the
@@ -39,10 +37,10 @@ pub unsafe fn tty_style_plain<'a>(s: *const screen) -> OutStyle<'a> {
 /// under an overlay uses [`tty_draw_line_visible`].
 ///
 /// # Safety
-/// `tty` (with its client and terminal) and `s` must be valid.
+/// `c` (with its terminal) must be valid.
 pub unsafe fn tty_draw_line(
     c: *mut client,
-    s: *mut screen,
+    screen: &screen,
     px: u32,
     py: u32,
     nx: u32,
@@ -52,7 +50,6 @@ pub unsafe fn tty_draw_line(
 ) {
     unsafe {
         let overlay = overlay_cut(c).is_some();
-        let screen = &*s;
         (*c).with_tty_out(|o| o.draw_line(screen, px, py, nx, atx, aty, style, overlay));
     }
 }
@@ -64,7 +61,7 @@ pub unsafe fn tty_draw_line(
 /// As [`tty_draw_line`].
 pub unsafe fn tty_draw_line_visible(
     c: *mut client,
-    s: *mut screen,
+    screen: &screen,
     px: u32,
     py: u32,
     nx: u32,
@@ -74,7 +71,7 @@ pub unsafe fn tty_draw_line_visible(
 ) {
     unsafe {
         let cut = overlay_cut(c);
-        tty_draw_line_cut((*c).id, cut.as_ref().map(|o| o as &dyn Overlay), &*s, px, py, nx, atx, aty, style);
+        tty_draw_line_cut((*c).id, cut.as_ref().map(|o| o as &dyn Overlay), screen, px, py, nx, atx, aty, style);
     }
 }
 
