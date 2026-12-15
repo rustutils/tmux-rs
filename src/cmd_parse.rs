@@ -90,7 +90,8 @@ pub struct cmd_parse_state<'a> {
     pub input: Option<&'a cmd_parse_input<'a>>,
     pub escapes: u32,
 
-    pub error: *mut u8,
+    /// The first error of the parse, with its file and line.
+    pub error: Option<CString>,
 
     pub scope: Option<bool>,
     pub stack: Vec<bool>,
@@ -155,7 +156,7 @@ pub unsafe fn cstr_to_owned_vec(ptr: *mut u8) -> Vec<u8> {
     }
 }
 
-pub unsafe fn cmd_parse_get_error(file: Option<&str>, line: u32, error: &dyn std::fmt::Display) -> CString {
+pub fn cmd_parse_get_error(file: Option<&str>, line: u32, error: &dyn std::fmt::Display) -> CString {
     // Bytes, as 3.8 keeps them: a command name need not be UTF-8.
     let text = match file {
         None => crate::text_bytes::text_bytes(format_args!("{error}")),
@@ -199,25 +200,21 @@ pub unsafe fn cmd_parse_print_commands(pi: &cmd_parse_input, cmdlist: &cmd_list)
 pub unsafe fn cmd_parse_run_parser(
     ps: &mut cmd_parse_state,
 ) -> Result<Vec<ParsedCommand>, CString> {
-    unsafe {
-        let retval = yyparse(ps);
-        ps.stack.clear();
+    let retval = yyparse(ps);
+    ps.stack.clear();
 
-        match retval {
-            Ok(Some(cmds)) => Ok(cmds),
-            Ok(None) => Ok(Vec::new()),
-            Err(()) => {
-                if ps.error.is_null() {
-                    let pi = ps.input.as_ref().unwrap();
-                    Err(cmd_parse_get_error(
-                        pi.file,
-                        pi.line.load(atomic::Ordering::SeqCst),
-                        &"syntax error",
-                    ))
-                } else {
-                    Err(CString::from_raw(ps.error.cast()))
-                }
-            }
+    match retval {
+        Ok(Some(cmds)) => Ok(cmds),
+        Ok(None) => Ok(Vec::new()),
+        Err(()) => {
+            Err(ps.error.take().unwrap_or_else(|| {
+                let pi = ps.input.as_ref().unwrap();
+                cmd_parse_get_error(
+                    pi.file,
+                    pi.line.load(atomic::Ordering::SeqCst),
+                    &"syntax error",
+                )
+            }))
         }
     }
 }
@@ -233,7 +230,7 @@ fn new_cmd_parse_state<'a>() -> Box<cmd_parse_state<'a>> {
         eof: 0,
         input: None,
         escapes: 0,
-        error: null_mut(),
+        error: None,
         scope: None,
         stack: Vec::new(),
     })
@@ -744,21 +741,18 @@ macro_rules! yyerror {
         crate::cmd_parse::yyerror_(&mut *$ps, format_args!($fmt $(, $args)*))
     };
 }
-unsafe fn yyerror_(ps: &mut cmd_parse_state, args: std::fmt::Arguments) -> i32 {
-    unsafe {
-        if !ps.error.is_null() {
-            return 0;
-        }
-
-        let pi = ps.input.as_mut().unwrap();
-
-        let error = args.to_string();
-
-        ps.error = cmd_parse_get_error(pi.file, pi.line.load(atomic::Ordering::SeqCst), &error)
-            .into_raw()
-            .cast();
-        0
+fn yyerror_(ps: &mut cmd_parse_state, args: std::fmt::Arguments) -> i32 {
+    if ps.error.is_some() {
+        return 0;
     }
+
+    let pi = ps.input.as_mut().unwrap();
+    ps.error = Some(cmd_parse_get_error(
+        pi.file,
+        pi.line.load(atomic::Ordering::SeqCst),
+        &args.to_string(),
+    ));
+    0
 }
 
 fn yylex_is_var(ch: u8, first: bool) -> bool {
@@ -1048,55 +1042,53 @@ unsafe fn yylex_format(ps: &mut cmd_parse_state) -> Option<Vec<u8>> {
 }
 
 unsafe fn yylex_token_variable(ps: &mut cmd_parse_state, buf: &mut Vec<u8>) -> bool {
-    unsafe {
-        let mut namelen: usize = 0;
-        let mut name: [u8; 1024] = [0; 1024];
-        const SIZEOF_NAME: usize = 1024;
-        let mut brackets = 0;
+    let mut namelen: usize = 0;
+    let mut name: [u8; 1024] = [0; 1024];
+    const SIZEOF_NAME: usize = 1024;
+    let mut brackets = 0;
 
-        let mut ch = yylex_getc(ps);
-        if ch == libc::EOF {
-            return false;
+    let mut ch = yylex_getc(ps);
+    if ch == libc::EOF {
+        return false;
+    }
+    if ch == '{' as i32 {
+        brackets = 1;
+    } else {
+        if !yylex_is_var(ch as u8, true) {
+            yylex_append1(buf, b'$');
+            yylex_ungetc(ps, ch);
+            return true;
         }
-        if ch == '{' as i32 {
-            brackets = 1;
-        } else {
-            if !yylex_is_var(ch as u8, true) {
-                yylex_append1(buf, b'$');
+        name[namelen] = ch as u8;
+        namelen += 1;
+    }
+
+    loop {
+        ch = yylex_getc(ps);
+        if brackets != 0 && ch == '}' as i32 {
+            break;
+        }
+        if ch == libc::EOF || !yylex_is_var(ch as u8, false) {
+            if brackets == 0 {
                 yylex_ungetc(ps, ch);
-                return true;
-            }
-            name[namelen] = ch as u8;
-            namelen += 1;
-        }
-
-        loop {
-            ch = yylex_getc(ps);
-            if brackets != 0 && ch == '}' as i32 {
                 break;
             }
-            if ch == libc::EOF || !yylex_is_var(ch as u8, false) {
-                if brackets == 0 {
-                    yylex_ungetc(ps, ch);
-                    break;
-                }
-                yyerror!(ps, "invalid environment variable");
-                return false;
-            }
-            if namelen == SIZEOF_NAME - 2 {
-                yyerror!(ps, "environment variable is too long");
-                return false;
-            }
-            name[namelen] = ch as u8;
-            namelen += 1;
+            yyerror!(ps, "invalid environment variable");
+            return false;
         }
-        name[namelen] = b'\0';
-
-        if let Some(value) = global_environ_value(&name[..namelen]) {
-            yylex_append(buf, &value);
+        if namelen == SIZEOF_NAME - 2 {
+            yyerror!(ps, "environment variable is too long");
+            return false;
         }
-        true
+        name[namelen] = ch as u8;
+        namelen += 1;
     }
+    name[namelen] = b'\0';
+
+    if let Some(value) = global_environ_value(&name[..namelen]) {
+        yylex_append(buf, &value);
+    }
+    true
 }
 
 unsafe fn yylex_token_tilde(ps: &mut cmd_parse_state, buf: &mut Vec<u8>) -> bool {

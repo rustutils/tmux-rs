@@ -19,7 +19,9 @@ use crate::*;
 
 pub struct control_block {
     pub size: usize,
-    pub line: *mut u8,
+    /// A line to write, without its newline. Empty for a block of pane
+    /// output.
+    pub line: Vec<u8>,
     pub t: u64,
 }
 
@@ -121,7 +123,6 @@ pub const CONTROL_IGNORE_FLAGS: client_flag =
 
 pub unsafe fn control_free_block(cs: *mut control_state, cb: *mut control_block) {
     unsafe {
-        free_((*cb).line);
         (*cs).all_blocks.retain(|&p| p != cb);
         drop(Box::from_raw(cb));
     }
@@ -398,11 +399,9 @@ pub unsafe fn control_write_(c: *mut client, args: std::fmt::Arguments) {
         }
 
         // Bytes, as 3.8 writes them: a name need not be UTF-8.
-        let mut value = crate::text_bytes::text_bytes(args);
-        value.push(b'\0');
         let cb = Box::into_raw(Box::new(control_block {
             size: 0,
-            line: value.leak().as_mut_ptr(),
+            line: crate::text_bytes::text_bytes(args),
             t: get_timer(),
         }));
         (*cs).all_blocks.push(cb);
@@ -411,7 +410,7 @@ pub unsafe fn control_write_(c: *mut client, args: std::fmt::Arguments) {
             "{}: {}: storing line: {}",
             "control_write",
             (*c).name,
-            _s((*cb).line)
+            String::from_utf8_lossy(&(*cb).line)
         );
         control_arm_write(c);
     }
@@ -508,7 +507,7 @@ pub unsafe fn control_write_output(c: *mut client, wp: *mut window_pane) {
 
             let cb = Box::into_raw(Box::new(control_block {
                 size: new_size,
-                line: null_mut(),
+                line: Vec::new(),
                 t: get_timer(),
             }));
             (*cs).all_blocks.push(cb);
@@ -648,13 +647,11 @@ pub unsafe fn control_flush_all_blocks(c: *mut client) {
                 "{}: {}: flushing line: {}",
                 __func__,
                 (*c).name,
-                _s((*cb).line)
+                String::from_utf8_lossy(&(*cb).line)
             );
 
-            let line_data = std::slice::from_raw_parts((*cb).line, strlen((*cb).line));
-            (*cs).write_output.add(line_data);
+            (*cs).write_output.add(&(*cb).line);
             (*cs).write_output.add(b"\n");
-            free_((*cb).line);
             (*cs).all_blocks.remove(0);
             drop(Box::from_raw(cb));
         }
@@ -970,7 +967,6 @@ pub unsafe fn control_stop(c: *mut client) {
         (*cs).subs_timer = None;
 
         for &cb in &(*cs).all_blocks {
-            free_((*cb).line);
             drop(Box::from_raw(cb));
         }
         (*cs).all_blocks.clear();

@@ -28,7 +28,8 @@ use crate::libc::{
 use crate::*;
 
 pub struct tmuxproc {
-    pub name: *const u8,
+    /// "client" or "server", for the log.
+    pub name: &'static CStr,
     pub exit: i32,
 
     pub signalcb: Option<unsafe fn(i32)>,
@@ -243,11 +244,14 @@ pub unsafe fn proc_send(
     }
 }
 
-pub unsafe fn proc_start(name: &CStr) -> *mut tmuxproc {
+pub unsafe fn proc_start(name: &'static CStr) -> *mut tmuxproc {
     unsafe {
         log_open(name);
-        let name: *const u8 = name.as_ptr().cast();
-        setproctitle_(c"%s (%s)".as_ptr().cast(), name, socket_path().as_ptr().cast());
+        setproctitle_(
+            c"%s (%s)".as_ptr().cast(),
+            name.as_ptr().cast::<u8>(),
+            socket_path().as_ptr().cast(),
+        );
 
         let mut u = MaybeUninit::<utsname>::uninit();
         if uname(u.as_mut_ptr()) < 0 {
@@ -257,7 +261,7 @@ pub unsafe fn proc_start(name: &CStr) -> *mut tmuxproc {
 
         log_debug!(
             "{} started ({}): version {}, socket {}, protocol {}",
-            _s(name),
+            name.to_string_lossy(),
             std::process::id(),
             getversion(),
             socket_path().to_string_lossy(),
@@ -279,25 +283,27 @@ pub unsafe fn proc_start(name: &CStr) -> *mut tmuxproc {
             log_debug!("using utf8proc {}", _s(utf8proc_version()));
         }
 
-        let tp = xcalloc1::<tmuxproc>();
-        tp.name = xstrdup(name).as_ptr();
-        std::ptr::write(&raw mut tp.peers, Vec::new());
-        std::ptr::write(&raw mut tp.ev_sigint, None);
-        std::ptr::write(&raw mut tp.ev_sighup, None);
-        std::ptr::write(&raw mut tp.ev_sigchld, None);
-        std::ptr::write(&raw mut tp.ev_sigcont, None);
-        std::ptr::write(&raw mut tp.ev_sigterm, None);
-        std::ptr::write(&raw mut tp.ev_sigusr1, None);
-        std::ptr::write(&raw mut tp.ev_sigusr2, None);
-        std::ptr::write(&raw mut tp.ev_sigwinch, None);
-
-        tp
+        // Lives as long as the process: CLIENT_PROC and SERVER_PROC keep it.
+        Box::leak(Box::new(tmuxproc {
+            name,
+            exit: 0,
+            signalcb: None,
+            ev_sigint: None,
+            ev_sighup: None,
+            ev_sigchld: None,
+            ev_sigcont: None,
+            ev_sigterm: None,
+            ev_sigusr1: None,
+            ev_sigusr2: None,
+            ev_sigwinch: None,
+            peers: Vec::new(),
+        }))
     }
 }
 
 pub unsafe fn proc_loop(tp: *mut tmuxproc, loopcb: Option<unsafe fn() -> i32>) {
     unsafe {
-        log_debug!("{} loop enter", _s((*tp).name));
+        log_debug!("{} loop enter", (*tp).name.to_string_lossy());
         match loopcb {
             None => loop {
                 event_loop(EVLOOP_ONCE);
@@ -318,7 +324,7 @@ pub unsafe fn proc_loop(tp: *mut tmuxproc, loopcb: Option<unsafe fn() -> i32>) {
                 }
             },
         }
-        log_debug!("{} loop exit", _s((*tp).name));
+        log_debug!("{} loop exit", (*tp).name.to_string_lossy());
     }
 }
 
@@ -528,7 +534,7 @@ pub unsafe fn proc_flush_peer(id: PeerId) {
 
 pub unsafe fn proc_toggle_log(tp: *mut tmuxproc) {
     unsafe {
-        log_toggle(CStr::from_ptr((*tp).name.cast()));
+        log_toggle((*tp).name);
     }
 }
 

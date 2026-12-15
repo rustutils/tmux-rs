@@ -265,6 +265,17 @@ fn prompt_shows_the_terminal_cursor() {
     n.wait_line(STATUS, |l| l.starts_with("[0]"));
 }
 
+/// Without -p, the prompt names the first command of the template, up
+/// to its first space or comma, as 3.8 does.
+#[test]
+fn prompt_names_the_first_command() {
+    let n = Nested::new(&[]);
+    n.prompt(&["kill-window -a, set -g @r 1"]);
+    let line = n.wait_line(STATUS, |l| l.starts_with('('));
+    assert_eq!(line.trim_end(), "(kill-window)");
+    n.keys(&["C-c"]);
+}
+
 #[test]
 fn prompt_cursor_style_and_colour() {
     let n = Nested::new(&[

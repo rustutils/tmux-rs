@@ -273,7 +273,8 @@ pub struct cmd {
     pub entry: &'static cmd_entry,
     pub args: *mut args,
     pub group: u32,
-    pub file: *mut u8,
+    /// The file the command was read from, if any.
+    pub file: Option<String>,
     pub line: u32,
     /// The flags of the parse that made the command (empty for a copy),
     /// so source-file -v reaches the files a verbose file sources.
@@ -441,13 +442,9 @@ pub unsafe fn cmd_get_group(cmd: *const cmd) -> c_uint {
     unsafe { (*cmd).group }
 }
 
-pub unsafe fn cmd_get_source(cmd: *mut cmd, file: *mut *const u8, line: &AtomicU32) {
-    unsafe {
-        if !file.is_null() {
-            *file = (*cmd).file;
-        }
-        line.store((*cmd).line, std::sync::atomic::Ordering::SeqCst);
-    }
+/// The file and line the command was read from.
+pub unsafe fn cmd_get_source<'a>(cmd: *mut cmd) -> (Option<&'a str>, u32) {
+    unsafe { ((*cmd).file.as_deref(), (*cmd).line) }
 }
 
 pub unsafe fn cmd_get_alias(name: *const u8) -> *mut u8 {
@@ -549,18 +546,10 @@ pub unsafe fn cmd_parse(
             entry,
             args,
             group: 0,
-            file: null_mut(),
-            line: 0,
-            parse_flags: cmd_parse_input_flags::empty(),
+            file: file.map(str::to_string),
+            line,
+            parse_flags,
         }));
-
-        if let Some(file) = file {
-            let mut file = file.to_string();
-            file.push('\0');
-            (*cmd).file = file.leak().as_mut_ptr().cast();
-        }
-        (*cmd).line = line;
-        (*cmd).parse_flags = parse_flags;
 
         Ok(cmd)
     }
@@ -568,10 +557,8 @@ pub unsafe fn cmd_parse(
 
 pub unsafe fn cmd_free(cmd: *mut cmd) {
     unsafe {
-        free((*cmd).file as _);
-
         args_free((*cmd).args);
-        free(cmd as _);
+        drop(Box::from_raw(cmd));
     }
 }
 
@@ -581,15 +568,10 @@ pub unsafe fn cmd_copy(cmd: *mut cmd, argc: c_int, argv: *mut *mut u8) -> *mut c
             entry: (*cmd).entry,
             args: args_copy((*cmd).args, argc, argv),
             group: 0,
-            file: null_mut(),
-            line: 0,
+            file: (*cmd).file.clone(),
+            line: (*cmd).line,
             parse_flags: cmd_parse_input_flags::empty(),
         }));
-
-        if !(*cmd).file.is_null() {
-            (*new_cmd).file = xstrdup((*cmd).file).as_ptr();
-        }
-        (*new_cmd).line = (*cmd).line;
 
         new_cmd
     }

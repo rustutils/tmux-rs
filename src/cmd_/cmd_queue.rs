@@ -1142,8 +1142,6 @@ pub unsafe fn cmdq_error_(item: *mut cmdq_item, args: std::fmt::Arguments) {
     unsafe {
         let c = cmdq_get_client(item);
         let cmd = (*item).cmd;
-        let mut file = null();
-        let line = AtomicU32::new(0);
 
         // The bytes as 3.8 prints them: a name that is not UTF-8 stays
         // as it is.
@@ -1156,16 +1154,13 @@ pub unsafe fn cmdq_error_(item: *mut cmdq_item, args: std::fmt::Arguments) {
             // While the configuration loads the error is a cause, shown
             // when it is done. Later it goes to the message log. A
             // callback item has no command and so no source.
-            if !cmd.is_null() {
-                cmd_get_source(cmd, &raw mut file, &line);
-            }
-            let line = line.into_inner();
+            let (file, line) = if cmd.is_null() { (None, 0) } else { cmd_get_source(cmd) };
             let finished = CFG_FINISHED.load(atomic::Ordering::Acquire);
-            match (finished, file.is_null()) {
-                (false, false) => cfg_add_cause!("{}:{}: {}", _s(file), line, text),
-                (false, true) => cfg_add_cause!("{}", text),
-                (true, false) => server_add_message!("message: {}:{}: {}", _s(file), line, text),
-                (true, true) => server_add_message!("message: {}", text),
+            match (finished, file) {
+                (false, Some(file)) => cfg_add_cause!("{}:{}: {}", file, line, text),
+                (false, None) => cfg_add_cause!("{}", text),
+                (true, Some(file)) => server_add_message!("message: {}:{}: {}", file, line, text),
+                (true, None) => server_add_message!("message: {}", text),
             }
         } else if client_get_session(c).is_null() || (*c).flags.intersects(client_flag::CONTROL) {
             server_add_message!("{} message: {}", (*c).name, text);

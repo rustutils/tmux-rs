@@ -49,7 +49,8 @@ pub struct args {
 
 pub struct args_command_state<'a> {
     pub cmdlist: *mut cmd_list,
-    pub cmd: *mut u8,
+    /// The command as a string, when it is not a command block.
+    pub cmd: Vec<u8>,
     pub pi: cmd_parse_input<'a>,
     /// Whether the commands are parsed for the item that runs on when
     /// they are made (the waiting command's), as C keeps `pi.item`.
@@ -651,7 +652,12 @@ pub unsafe fn args_make_commands_prepare<'a>(
         let target = cmdq_get_target(item);
         let tc = cmdq_get_target_client(item);
 
-        let state = xcalloc1::<args_command_state>() as *mut args_command_state;
+        let state = Box::into_raw(Box::new(args_command_state {
+            cmdlist: null_mut(),
+            cmd: Vec::new(),
+            pi: cmd_parse_input::default(),
+            wait: false,
+        }));
 
         let cmd = if (idx as usize) < (*args).values.len() {
             let value = &(&(*args).values)[idx as usize];
@@ -677,18 +683,20 @@ pub unsafe fn args_make_commands_prepare<'a>(
         };
 
         if expand {
-            (*state).cmd = format_single_from_target(item, cmd);
+            let expanded = format_single_from_target(item, cmd);
+            (*state).cmd = CStr::from_ptr(expanded.cast()).to_bytes().to_vec();
+            free_(expanded);
         } else {
-            (*state).cmd = xstrdup(cmd).as_ptr();
+            (*state).cmd = CStr::from_ptr(cmd.cast()).to_bytes().to_vec();
         }
-        log_debug!("{}: {}", __func__, _s((*state).cmd));
+        log_debug!("{}: {}", __func__, String::from_utf8_lossy(&(*state).cmd));
 
         (*state).wait = wait;
-        let mut file = null();
-        cmd_get_source(self_, &raw mut file, &(*state).pi.line);
-        if !file.is_null() {
-            (*state).pi.file = Some(cstr_to_str(xstrdup(file).as_ptr()));
-        }
+        let (file, line) = cmd_get_source(self_);
+        (*state).pi.line.store(line, atomic::Ordering::SeqCst);
+        // Leaked here and taken back by args_make_commands_free: the
+        // parse input borrows it for as long as the state lives.
+        (*state).pi.file = file.map(|f| &*Box::leak(Box::<str>::from(f)));
         (*state).pi.c = client_to_id(tc);
         cmd_find_copy_state(&raw mut (*state).pi.fs, target);
 
@@ -715,30 +723,28 @@ pub unsafe fn args_make_commands(
             return cmd_list_copy(&*(*state).cmdlist, argc, argv);
         }
 
-        let mut cmd = xstrdup((*state).cmd).as_ptr();
-        log_debug!("{}: {}", __func__, _s(cmd));
+        let mut cmd = (*state).cmd.clone();
+        log_debug!("{}: {}", __func__, String::from_utf8_lossy(&cmd));
         cmd_log_argv!(argc, argv, "args_make_commands");
         for i in 0..argc {
-            let new_cmd = cmd_template_replace(cmd, cstr_to_str_(*argv.add(i as usize)), i + 1);
+            let arg = CStr::from_ptr((*argv.add(i as usize)).cast()).to_bytes();
+            cmd = template_replace(&cmd, arg, i + 1);
             log_debug!(
                 "{}: %%{} {}: {}",
                 __func__,
                 i + 1,
-                _s(*argv.add(i as usize)),
-                _s(new_cmd)
+                String::from_utf8_lossy(arg),
+                String::from_utf8_lossy(&cmd)
             );
-            free_(cmd);
-            cmd = new_cmd;
         }
-        log_debug!("{}: {}", __func__, _s(cmd));
+        log_debug!("{}: {}", __func__, String::from_utf8_lossy(&cmd));
 
         // The item is lent to the parser for this call only.
         if (*state).wait {
             (*state).pi.item = item;
         }
-        let pr = cmd_parse_from_string(CStr::from_ptr(cmd.cast()).to_bytes(), Some(&(*state).pi));
+        let pr = cmd_parse_from_string(&cmd, Some(&(*state).pi));
         (*state).pi.item = null_mut();
-        free_(cmd);
 
         match pr {
             Err(err) => {
@@ -750,41 +756,33 @@ pub unsafe fn args_make_commands(
     }
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "this usage is okay, getting pointer to call free"
-)]
 /// Free commands state.
 pub unsafe fn args_make_commands_free(state: *mut args_command_state) {
     unsafe {
         if !(*state).cmdlist.is_null() {
             cmd_list_free((*state).cmdlist);
         }
-        free_(
-            (*state)
-                .pi
-                .file
-                .map(str::as_ptr)
-                .unwrap_or_default()
-                .cast_mut(),
-        ); // TODO casting away const
-        free_((*state).cmd);
-        free_(state);
+        if let Some(file) = (*state).pi.file.take() {
+            drop(Box::from_raw(std::ptr::from_ref(file).cast_mut()));
+        }
+        drop(Box::from_raw(state));
     }
 }
 
 /// Get prepared command.
-pub unsafe fn args_make_commands_get_command(state: *mut args_command_state) -> *mut u8 {
+pub unsafe fn args_make_commands_get_command(state: *mut args_command_state) -> Vec<u8> {
     unsafe {
         if !(*state).cmdlist.is_null() {
             let first = cmd_list_commands((*state).cmdlist).first().copied().unwrap_or(null_mut());
             if first.is_null() {
-                return xstrdup_(c"").as_ptr();
+                return Vec::new();
             }
-            return xstrdup__(cmd_get_entry(first).name);
+            return cmd_get_entry(first).name.as_bytes().to_vec();
         }
-        let n = libc::strcspn((*state).cmd, c!(" ,"));
-        format_nul!("{1:0$}", n, _s((*state).cmd))
+        // Up to the first space or comma.
+        let cmd = &(*state).cmd;
+        let n = cmd.iter().position(|b| b" ,".contains(b)).unwrap_or(cmd.len());
+        cmd[..n].to_vec()
     }
 }
 
@@ -887,14 +885,8 @@ impl CommandsState {
 
     /// The name of the first command, for a prompt (`args_make_commands_get_command`).
     pub fn command_name(&self) -> Vec<u8> {
-        // SAFETY: the state is owned and valid, and the result is a C
-        // string that is freed here.
-        unsafe {
-            let name = args_make_commands_get_command(self.0.as_ptr());
-            let bytes = CStr::from_ptr(name.cast()).to_bytes().to_vec();
-            free_(name);
-            bytes
-        }
+        // SAFETY: the state is owned and valid.
+        unsafe { args_make_commands_get_command(self.0.as_ptr()) }
     }
 }
 
