@@ -151,6 +151,16 @@ pub fn client_termtype(v: &Vars<'_>) -> VarValue {
     of_client(v, |c| c.term_type.clone().unwrap_or_default().into())
 }
 
+/// `client_theme`: dark or light as the client's terminal reported it,
+/// not set before it reports.
+pub fn client_theme(v: &Vars<'_>) -> VarValue {
+    of_client(v, |c| match c.theme {
+        crate::colour::ClientTheme::Dark => "dark".into(),
+        crate::colour::ClientTheme::Light => "light".into(),
+        crate::colour::ClientTheme::Unknown => VarValue::None,
+    })
+}
+
 /// `client_tty`.
 pub fn client_tty(v: &Vars<'_>) -> VarValue {
     of_client(v, |c| c.ttyname.clone().unwrap_or_default().into())

@@ -376,6 +376,9 @@ unsafe fn tty_keys_answer(c: *mut client, answer: Answer) {
                         server_client_update_theme_colours(c);
                     }
                 }
+                // Programs that asked are told the theme again now that
+                // the colours are known.
+                session_theme_changed(client_get_session(c));
             }
             Answer::Palette { index, text } => {
                 if let Some(colour) = tty_keys_colour(&text) {

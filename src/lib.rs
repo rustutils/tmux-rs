@@ -2181,6 +2181,9 @@ struct client {
     fd: c_int,
     out_fd: c_int,
     retval: c_int,
+    /// The theme the client's terminal reported (DSR 997), Unknown
+    /// until it reports one.
+    theme: colour::ClientTheme,
 
     creation_time: Timestamp,
     activity_time: Timestamp,

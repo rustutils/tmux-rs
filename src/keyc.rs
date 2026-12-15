@@ -78,6 +78,10 @@ pub(crate) enum keyc {
     KEYC_KP_ZERO,
     KEYC_KP_PERIOD,
 
+    // Theme reporting.
+    KEYC_REPORT_DARK_THEME,
+    KEYC_REPORT_LIGHT_THEME,
+
     // Mouse keys that are not made from a location.
     KEYC_MOUSE,       // unclassified mouse event
     KEYC_DRAGGING,    // dragging in progress

@@ -340,6 +340,7 @@ impl client {
             fd: -1,
             out_fd: -1,
             retval: 0,
+            theme: colour::ClientTheme::Unknown,
             creation_time: now,
             activity_time: now,
             last_activity_time: Timestamp::default(),
@@ -492,10 +493,15 @@ pub unsafe fn server_client_update_theme_colours(c: *mut client) {
         let ft = format_create(c, null_mut(), FORMAT_NONE, format_flags::FORMAT_NOJOBS);
         format_defaults(ft, c, None, None, None);
 
+        // The theme the terminal reported, else the one its background
+        // suggests.
         let light = match option {
             2 => true,
             3 => false,
-            _ => colour::colour_totheme((*c).tty_bg()) == colour::ClientTheme::Light,
+            _ => match (*c).theme {
+                colour::ClientTheme::Unknown => colour::colour_totheme((*c).tty_bg()) == colour::ClientTheme::Light,
+                theme => theme == colour::ClientTheme::Light,
+            },
         };
         let mut colours = ThemeColours::default();
         for (slot, colour) in COLOUR_THEME_TABLE.iter().zip(colours.0.iter_mut()) {
@@ -511,6 +517,38 @@ pub unsafe fn server_client_update_theme_colours(c: *mut client) {
         (*c).set_theme_colours(colours);
 
         format_free(ft);
+    }
+}
+
+/// The client's terminal reported its theme (DSR 997): fires
+/// client-light-theme or client-dark-theme, and with a new theme
+/// updates the theme colours and redraws the client. The terminal's
+/// colours are asked for again, and panes are not told of the theme
+/// until they come (`server_client_report_theme`).
+///
+/// # Safety
+/// `c` must be a valid client.
+unsafe fn server_client_report_theme(c: *mut client, theme: colour::ClientTheme) {
+    unsafe {
+        let old = (*c).theme;
+        (*c).theme = theme;
+        if theme == colour::ClientTheme::Light {
+            events_fire_client("client-light-theme", c);
+        } else {
+            events_fire_client("client-dark-theme", c);
+        }
+
+        if (*c).theme != old {
+            server_client_update_theme_colours(c);
+            (*c).with_tty(|tty| {
+                if tty.flags.intersects(tty_flags::TTY_OPENED) {
+                    tty_invalidate(tty);
+                }
+            });
+            server_redraw_client(c);
+        }
+
+        (*c).with_tty(|tty| tty_repeat_requests(tty, true));
     }
 }
 
@@ -611,6 +649,7 @@ pub unsafe fn server_client_set_session(c: *mut client, s: *mut session) {
             recalculate_sizes();
             window_update_focus(winlink_window((*s).curw_id()));
             session_update_activity(s, None);
+            session_theme_changed(s);
             (*s).last_attached_time = Timestamp::now();
             winlink_remove_flags((*s).curw_id().expect("current window"), WINLINK_ALERTFLAGS);
             alerts_check_session(&*s);
@@ -1413,6 +1452,17 @@ unsafe fn server_client_handle_key0(
 
         // Check the client is good to accept input.
         if s.is_null() || (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
+            return None;
+        }
+
+        // Theme reports are handled before overlays, so they work also
+        // when a popup is open.
+        if event.key == keyc::KEYC_REPORT_LIGHT_THEME as key_code {
+            server_client_report_theme(c, colour::ClientTheme::Light);
+            return None;
+        }
+        if event.key == keyc::KEYC_REPORT_DARK_THEME as key_code {
+            server_client_report_theme(c, colour::ClientTheme::Dark);
             return None;
         }
 
@@ -2365,7 +2415,7 @@ unsafe fn server_client_dispatch_message(c: *mut client, imsg: *mut imsg) -> i32
                     let (old_sx, old_sy) = ((*c).tty_size().sx, (*c).tty_size().sy);
                     server_client_update_latest(c);
                     (*c).with_tty(tty_resize);
-                    (*c).with_tty(tty_repeat_requests);
+                    (*c).with_tty(|tty| tty_repeat_requests(tty, false));
                     recalculate_sizes();
                     if !crate::overlay::overlay_resize(c) {
                         server_client_clear_overlay(c);

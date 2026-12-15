@@ -334,6 +334,8 @@ pub fn key_string_lookup_key(mut key: key_code, with_flags: i32) -> String {
             _ if key == keyc::KEYC_FOCUS_OUT as u64 => Some("FocusOut"),
             _ if key == keyc::KEYC_PASTE_START as u64 => Some("PasteStart"),
             _ if key == keyc::KEYC_PASTE_END as u64 => Some("PasteEnd"),
+            _ if key == keyc::KEYC_REPORT_DARK_THEME as u64 => Some("ReportDarkTheme"),
+            _ if key == keyc::KEYC_REPORT_LIGHT_THEME as u64 => Some("ReportLightTheme"),
             _ if key == keyc::KEYC_MOUSE as u64 => Some("Mouse"),
             _ if key == keyc::KEYC_DRAGGING as u64 => Some("Dragging"),
             _ => None,

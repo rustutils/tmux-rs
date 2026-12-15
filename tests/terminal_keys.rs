@@ -61,7 +61,8 @@ pub(super) const ANSWERS: &[u8] = b"\x1b[?62;1c\x1b[>1;10;0c\x1bP>|test 1.0\x1b\
 
 /// The formats of the client an outcome holds.
 const FORMATS: &str = "features=#{client_termfeatures} type=#{client_termtype} flags=#{client_flags} \
-                       size=#{client_width}x#{client_height} cell=#{client_cell_width}x#{client_cell_height}";
+                       size=#{client_width}x#{client_height} cell=#{client_cell_width}x#{client_cell_height} \
+                       theme=#{client_theme} hooks=#{@hooks}";
 
 /// What a case left behind.
 #[derive(Debug, Eq, PartialEq)]
@@ -193,6 +194,57 @@ pub(super) fn like_3_8(case: &Case<'_>) -> Outcome {
     let got = outcome(&harness::server_bin(), case);
     assert!(want == got, "differs\n3.8:  {want:?}\nthis: {got:?}");
     want
+}
+
+/// The terminal reports its theme (DSR 997): the client keeps it, fires
+/// client-light-theme or client-dark-theme, and a pane that asked for
+/// theme updates (mode 2031) is told the new theme. A report is not a
+/// key, and works while a popup is open.
+#[test]
+fn theme_reports_like_3_8() {
+    const HOOKS: &[&[&str]] = &[
+        &["set", "-g", "@hooks", ""],
+        &["set-hook", "-g", "client-light-theme", "set -ga @hooks L"],
+        &["set-hook", "-g", "client-dark-theme", "set -ga @hooks D"],
+    ];
+    // The terminal's background, black: a theme it reports wins over
+    // the guess from it.
+    const BLACK: &[u8] = b"\x1b]11;rgb:0000/0000/0000\x1b\\";
+    let got = like_3_8(&Case {
+        setup: HOOKS,
+        modes: b"\x1b[?2031h",
+        steps: &[
+            Send(ANSWERS),
+            Pause(300),
+            // Not told before the colours come.
+            Send(b"\x1b[?997;2n"),
+            WaitFor("#{client_theme}", "light"),
+            Pause(200),
+            Send(b"a"),
+            Send(BLACK),
+            Pause(200),
+            // The same theme again is not told again.
+            Send(b"b\x1b[?997;2n"),
+            Send(BLACK),
+            Pause(200),
+            Send(b"c\x1b[?997;1n"),
+            WaitFor("#{client_theme}", "dark"),
+            Send(BLACK),
+            Pause(200),
+            Send(b"d"),
+            Run(&["display-popup", "-E", "sleep 5"]),
+            Pause(200),
+            Send(b"\x1b[?997;2n"),
+            WaitFor("#{client_theme}", "light"),
+            Pause(200),
+        ],
+        ..PLAIN
+    });
+    assert!(got.client.contains("theme=light hooks=LLDL"), "{got:?}");
+    assert!(
+        got.pane.starts_with("a\\x1b[?997;2nbc\\x1b[?997;1nd"),
+        "{got:?}"
+    );
 }
 
 /// Sends `input` in one piece after the terminal's answers.

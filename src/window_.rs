@@ -1981,6 +1981,34 @@ pub unsafe fn window_pane_get_theme(wp: *mut window_pane) -> colour::ClientTheme
         if wp.is_null() {
             return colour::ClientTheme::Unknown;
         }
+        let w = window_pane_window(wp);
+
+        // A theme reported by an attached client showing the window wins:
+        // the terminal knows its own light or dark mode.
+        let (mut found_light, mut found_dark) = (false, false);
+        for c in clients_iter() {
+            if (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
+                continue;
+            }
+            let s = client_get_session(c);
+            if s.is_null() || !session_has(s, &*w) {
+                continue;
+            }
+            match (*c).theme {
+                colour::ClientTheme::Light => found_light = true,
+                colour::ClientTheme::Dark => found_dark = true,
+                colour::ClientTheme::Unknown => (),
+            }
+        }
+        if found_dark && !found_light {
+            return colour::ClientTheme::Dark;
+        }
+        if found_light && !found_dark {
+            return colour::ClientTheme::Light;
+        }
+
+        // Otherwise a guess from the pane's background, for terminals
+        // that report no theme.
         colour::colour_totheme(window_pane_get_bg(wp))
     }
 }

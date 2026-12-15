@@ -411,6 +411,25 @@ pub unsafe fn session_has(s: *mut session, w: &window) -> bool {
     with_links(|l| l.has(sid, wid))
 }
 
+/// Flags every pane of every window of `s` as having a new theme, so
+/// the programs that asked are told it (`session_theme_changed`). A null
+/// session changes nothing.
+///
+/// # Safety
+/// `s` must be null or a valid session.
+pub unsafe fn session_theme_changed(s: *mut session) {
+    if s.is_null() {
+        return;
+    }
+    unsafe {
+        for wl in (*s).windows() {
+            for wp in window_panes(winlink_window(wl.id)) {
+                (*wp).flags |= window_pane_flags::PANE_THEMECHANGED;
+            }
+        }
+    }
+}
+
 /// Return if a window is linked outside this session (not including
 /// session groups). The window must be in this session. Like 3.8 this
 /// compares the window's reference count with the group size.

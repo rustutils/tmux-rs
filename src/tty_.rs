@@ -465,11 +465,12 @@ pub fn tty_start_tty(tty: &mut tty) {
         tty_putcode(tty, tty_code_code::TTYC_ENBP);
     }
 
-    let cid = tty.client;
-    tty.start_timer = timer_add(
-        Duration::from_secs(TTY_QUERY_TIMEOUT as u64),
-        Box::new(move || tty_start_timer_fire(cid)),
-    );
+    if tty.term().flags.intersects(term_flags::TERM_VT100LIKE) {
+        // Subscribe to theme changes and ask for the theme now.
+        tty_puts(tty, b"\x1b[?2031h\x1b[?996n");
+    }
+
+    tty_start_start_timer(tty);
 
     tty.flags |= tty_flags::TTY_STARTED;
     tty_invalidate(tty);
@@ -508,16 +509,27 @@ pub fn tty_send_requests(tty: &mut tty) {
     tty.last_requests = now_secs();
 }
 
+/// (Re)starts the timer after which a terminal that has not answered
+/// its questions is taken as it is (`tty_start_start_timer`).
+fn tty_start_start_timer(tty: &mut tty) {
+    let cid = tty.client;
+    log_debug!("{cid:?}: start timer started");
+    tty.start_timer = timer_add(
+        Duration::from_secs(TTY_QUERY_TIMEOUT as u64),
+        Box::new(move || tty_start_timer_fire(cid)),
+    );
+}
+
 /// Asks a started terminal for its colours again, at most once in
-/// `TTY_REQUEST_LIMIT` seconds.
-pub fn tty_repeat_requests(tty: &mut tty) {
+/// `TTY_REQUEST_LIMIT` seconds unless `force`.
+pub fn tty_repeat_requests(tty: &mut tty, force: bool) {
     let t = now_secs();
 
     if !tty.flags.intersects(tty_flags::TTY_STARTED) {
         return;
     }
 
-    if t - tty.last_requests <= TTY_REQUEST_LIMIT as time_t {
+    if !force && t - tty.last_requests <= TTY_REQUEST_LIMIT as time_t {
         return;
     }
     tty.last_requests = t;
@@ -528,6 +540,7 @@ pub fn tty_repeat_requests(tty: &mut tty) {
         tty.queries.wait_fg = true;
         tty.queries.wait_bg = true;
     }
+    tty_start_start_timer(tty);
 }
 
 /// The time in seconds since the epoch, as `time(NULL)`.
@@ -610,6 +623,10 @@ pub fn tty_stop_tty(tty: &mut tty) {
         raw(tty_code_code::TTYC_RMCUP);
     } else {
         raw(tty_code_code::TTYC_CLEAR);
+    }
+
+    if term.flags.intersects(term_flags::TERM_VT100LIKE) {
+        tty_raw(tty, b"\x1b[?2031l");
     }
 
     fd.set_blocking(true);

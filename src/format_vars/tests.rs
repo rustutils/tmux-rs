@@ -891,7 +891,7 @@ fn client_variables_need_a_client() {
             count += 1;
         }
     }
-    assert_eq!(count, 25);
+    assert_eq!(count, 26);
 }
 
 #[test]
@@ -955,6 +955,8 @@ fn client_variables_of_a_new_client() {
         ("client_tty", Some("")),
         ("client_termname", Some("")),
         ("client_termtype", Some("")),
+        // No theme reported yet.
+        ("client_theme", None),
         ("client_termfeatures", Some("")),
         ("client_written", Some("0")),
         ("client_discarded", Some("0")),

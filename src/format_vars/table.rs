@@ -36,6 +36,7 @@ pub static TABLE: &[Var] = &[
     Var::vars("client_termfeatures", client::client_termfeatures),
     Var::vars("client_termname", client::client_termname),
     Var::vars("client_termtype", client::client_termtype),
+    Var::vars("client_theme", client::client_theme),
     Var::vars("client_tty", client::client_tty),
     Var::vars("client_uid", client::client_uid),
     Var::vars("client_user", client::client_user),
