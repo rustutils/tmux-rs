@@ -258,23 +258,23 @@ unsafe fn window_customize_change_environ(item: &Item, f: impl FnOnce(&mut Envir
 unsafe fn window_customize_scope_text(
     scope: Scope,
     fs: *mut cmd_find_state,
-) -> *mut u8 {
+) -> String {
     unsafe {
         let mut idx: u32 = 0;
 
         match scope {
             Scope::Pane => {
                 window_pane_index((*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()), &raw mut idx);
-                format_nul!("pane {}", idx)
+                format!("pane {idx}")
             }
             Scope::Session
             | Scope::SessionEnvironment => {
-                format_nul!("session {}", (*(*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())).name)
+                format!("session {}", (*(*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())).name)
             }
             Scope::Window => {
-                format_nul!("window {}", winlink_of((*fs).wl).idx)
+                format!("window {}", winlink_of((*fs).wl).idx)
             }
-            _ => xstrdup_(c"").as_ptr(),
+            _ => String::new(),
         }
     }
 }
@@ -399,10 +399,7 @@ impl BuildHost for BuildServer {
         // build runs no commands.
         unsafe {
             let mut fs = self.fs;
-            let text = window_customize_scope_text(scope, &raw mut fs);
-            let s = cstr_to_string_lossy(text);
-            free_(text);
-            s
+            window_customize_scope_text(scope, &raw mut fs)
         }
     }
 
@@ -614,10 +611,9 @@ unsafe fn window_customize_draw_option(
             facts.default_value = Some(options_default_to_string(oe).to_string());
         }
         if oe.is_none_or(|oe| oe.type_ == OptionType::String) {
-            let value = xstrdup_bytes(&value_bytes);
-            let expanded = format_expand(ft, value);
+            let value = crate::format_env::format_to_cstring(value_bytes.clone());
+            let expanded = format_expand(ft, value.as_ptr().cast());
             facts.expanded = Some(expanded.to_string_lossy().into_owned());
-            free_(value);
         }
         if let Some(oe) = oe {
             if oe.type_ == OptionType::Choice {
@@ -991,10 +987,7 @@ impl CustomizeHost for AnswerHost {
         // host runs no commands.
         unsafe {
             let mut fs = self.fs;
-            let text = window_customize_scope_text(scope, &raw mut fs);
-            let s = cstr_to_string_lossy(text);
-            free_(text);
-            s
+            window_customize_scope_text(scope, &raw mut fs)
         }
     }
 

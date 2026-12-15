@@ -271,7 +271,6 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
         let mut child: Environ;
         let argv: *mut *mut u8;
         let argvp: *mut *mut u8;
-        let argv0: *mut u8;
         let cwd: Option<Vec<u8>>;
         let mut cmd: *const u8;
         let argc;
@@ -576,28 +575,25 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
 
             // If one argument, pass it to $SHELL -c. Otherwise create a login
             // shell.
-            let shell_path = (*new_wp).shell.as_deref().unwrap();
-            let shell_str = shell_path.to_string_lossy();
-            let shell_c = std::ffi::CString::new(shell_str.as_bytes()).unwrap();
-            let basename = shell_path
-                .file_name()
-                .map(|f| f.to_string_lossy().into_owned())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| shell_str.into_owned());
+            let shell = {
+                use std::os::unix::ffi::OsStrExt;
+                (*new_wp).shell.as_deref().unwrap().as_os_str().as_bytes()
+            };
+            let shell_c = CString::new(shell).unwrap();
             if (*new_wp).argc == 1 {
                 let tmp = *(*new_wp).argv;
-                argv0 = format_nul!("{}", basename);
+                let argv0 = shell_argv0(shell, false);
                 execl(
                     shell_c.as_ptr().cast(),
-                    argv0.cast(),
+                    argv0.as_ptr().cast(),
                     c!("-c"),
                     tmp,
                     null_mut::<u8>(),
                 );
                 _exit(1);
             }
-            argv0 = format_nul!("-{}", basename);
-            execl(shell_c.as_ptr().cast(), argv0.cast(), null_mut::<u8>());
+            let argv0 = shell_argv0(shell, true);
+            execl(shell_c.as_ptr().cast(), argv0.as_ptr().cast(), null_mut::<u8>());
             _exit(1);
         }
 
@@ -605,10 +601,9 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
         #[cfg(feature = "utempter")]
         {
             if !(*new_wp).flags.intersects(window_pane_flags::PANE_EMPTY) {
-                let cp = format_nul!("tmux({}).%{}", std::process::id() as c_long, (*new_wp).id);
-                utempter_add_record((*new_wp).fd, cp);
+                let cp = CString::new(format!("tmux({}).%{}", std::process::id(), (*new_wp).id)).unwrap();
+                utempter_add_record((*new_wp).fd, cp.as_ptr());
                 kill(std::process::id() as i32, SIGCHLD);
-                free_(cp);
             }
         }
 

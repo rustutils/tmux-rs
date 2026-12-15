@@ -11,7 +11,7 @@
 // called by a name other than "ssh" or "Secure Shell".
 #![expect(clippy::panic)]
 use std::{
-    ffi::{CStr, c_void},
+    ffi::c_void,
 
     ptr::NonNull,
 };
@@ -51,29 +51,10 @@ pub unsafe fn xstrdup(str: *const u8) -> NonNull<u8> {
     NonNull::new(unsafe { crate::libc::strdup(str) }).unwrap()
 }
 
-pub fn xstrdup_(str: &CStr) -> NonNull<u8> {
+#[cfg(test)]
+pub fn xstrdup_(str: &std::ffi::CStr) -> NonNull<u8> {
     // SAFETY: a CStr is NUL terminated.
     unsafe { xstrdup(str.as_ptr().cast()) }
-}
-
-/// Copies bytes into a new NUL terminated string. The bytes hold no NUL.
-pub fn xstrdup_bytes(bytes: &[u8]) -> *mut u8 {
-    debug_assert!(!bytes.contains(&0), "xstrdup_bytes: NUL in the bytes");
-    let mut out = bytes.to_vec();
-    out.push(0);
-    out.leak().as_mut_ptr()
-}
-
-macro_rules! format_nul {
-   ($fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::xmalloc::format_nul_(format_args!($fmt $(, $args)*))
-    };
-}
-pub(crate) use format_nul;
-pub(crate) fn format_nul_(args: std::fmt::Arguments) -> *mut u8 {
-    let mut s = args.to_string();
-    s.push('\0');
-    s.leak().as_mut_ptr()
 }
 
 macro_rules! xsnprintf_ {

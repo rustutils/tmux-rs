@@ -2095,14 +2095,15 @@ pub unsafe fn window_pane_search(
     unsafe {
         let s: *mut screen = &raw mut (*wp).term.base;
         let mut r: regex_t = zeroed();
-        let mut new: *mut u8 = null_mut();
+        // The fnmatch pattern: the term with a * on each side.
+        let mut new = CString::default();
         let mut flags = 0;
 
         if regex == 0 {
             if ignore != 0 {
                 flags |= FNM_CASEFOLD;
             }
-            new = format_nul!("*{}*", _s(term));
+            new = CString::new([b"*", CStr::from_ptr(term.cast()).to_bytes(), b"*"].concat()).unwrap();
         } else {
             if ignore != 0 {
                 flags |= REG_ICASE;
@@ -2131,7 +2132,7 @@ pub unsafe fn window_pane_search(
             let cline = CString::new(line).unwrap_or_default();
             log_debug!("{}: {}", "window_pane_search", _s(cline.as_ptr().cast::<u8>()));
             let found = if regex == 0 {
-                fnmatch(new, cline.as_ptr().cast(), flags) == 0
+                fnmatch(new.as_ptr().cast(), cline.as_ptr().cast(), flags) == 0
             } else {
                 regexec(&r, cline.as_ptr().cast(), 0, null_mut(), 0) == 0
             };
@@ -2142,9 +2143,7 @@ pub unsafe fn window_pane_search(
             i += 1;
         }
 
-        if regex == 0 {
-            free(new as _);
-        } else {
+        if regex != 0 {
             regfree(&raw mut r);
         }
 
