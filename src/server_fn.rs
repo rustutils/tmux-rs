@@ -29,7 +29,7 @@ pub unsafe fn server_status_client(c: *mut Client) {
     }
 }
 
-pub unsafe fn server_redraw_session(s: *mut session) {
+pub unsafe fn server_redraw_session(s: *mut Session) {
     unsafe {
         for c in clients_iter() {
             if client_get_session(c) == s {
@@ -39,7 +39,7 @@ pub unsafe fn server_redraw_session(s: *mut session) {
     }
 }
 
-pub unsafe fn server_redraw_session_group(s: *mut session) {
+pub unsafe fn server_redraw_session_group(s: *mut Session) {
     unsafe {
         match session_group_contains(s) {
             None => server_redraw_session(s),
@@ -52,7 +52,7 @@ pub unsafe fn server_redraw_session_group(s: *mut session) {
     }
 }
 
-pub unsafe fn server_status_session(s: *mut session) {
+pub unsafe fn server_status_session(s: *mut Session) {
     unsafe {
         for c in clients_iter() {
             if client_get_session(c) == s {
@@ -62,7 +62,7 @@ pub unsafe fn server_status_session(s: *mut session) {
     }
 }
 
-pub unsafe fn server_status_session_group(s: *mut session) {
+pub unsafe fn server_status_session_group(s: *mut Session) {
     unsafe {
         match session_group_contains(s) {
             None => server_status_session(s),
@@ -80,7 +80,7 @@ pub unsafe fn server_status_session_group(s: *mut session) {
 ///
 /// # Safety
 /// `w` must be a valid window.
-pub unsafe fn server_redraw_window_menu(w: *mut window) {
+pub unsafe fn server_redraw_window_menu(w: *mut Window) {
     unsafe {
         for c in clients_iter() {
             let s = client_get_session(c);
@@ -94,7 +94,7 @@ pub unsafe fn server_redraw_window_menu(w: *mut window) {
     }
 }
 
-pub unsafe fn server_redraw_window(w: *mut window) {
+pub unsafe fn server_redraw_window(w: *mut Window) {
     unsafe {
         for c in clients_iter() {
             // A session can be without a current window (upstream 77ce0a83).
@@ -109,7 +109,7 @@ pub unsafe fn server_redraw_window(w: *mut window) {
     }
 }
 
-pub unsafe fn server_redraw_window_borders(w: *mut window) {
+pub unsafe fn server_redraw_window_borders(w: *mut Window) {
     unsafe {
         for c in clients_iter() {
             // A session can be without a current window (upstream 77ce0a83).
@@ -124,7 +124,7 @@ pub unsafe fn server_redraw_window_borders(w: *mut window) {
     }
 }
 
-pub unsafe fn server_status_window(w: *mut window) {
+pub unsafe fn server_status_window(w: *mut Window) {
     unsafe {
         // This is slightly different. We want to redraw the status line of any
         // clients containing this window rather than anywhere it is the
@@ -148,7 +148,7 @@ pub unsafe fn server_lock() {
     }
 }
 
-pub unsafe fn server_lock_session(s: *mut session) {
+pub unsafe fn server_lock_session(s: *mut Session) {
     unsafe {
         for c in clients_iter() {
             if client_get_session(c) == s {
@@ -191,7 +191,7 @@ pub unsafe fn server_lock_client(c: *mut Client) {
     }
 }
 
-pub unsafe fn server_kill_pane(wp: *mut window_pane) {
+pub unsafe fn server_kill_pane(wp: *mut WindowPane) {
     unsafe {
         let w = window_pane_window(wp);
 
@@ -200,7 +200,7 @@ pub unsafe fn server_kill_pane(wp: *mut window_pane) {
             recalculate_sizes();
         } else {
             // A pane floating over the zoom goes and leaves it zoomed.
-            let over = (*wp).flags.intersects(window_pane_flags::PANE_FLOATOVERZOOM);
+            let over = (*wp).flags.intersects(WindowPaneFlags::PANE_FLOATOVERZOOM);
             window_push_zoom(w, false, over);
             window_remove_pane(w, wp);
             window_pop_zoom(w);
@@ -213,10 +213,10 @@ pub unsafe fn server_kill_pane(wp: *mut window_pane) {
 /// left without windows. Holds a reference to the window meanwhile, as 3.8
 /// does, so detaching its last winlink does not free it while the loop
 /// still looks for more.
-pub unsafe fn server_kill_window(w: *mut window, renumber: i32) {
+pub unsafe fn server_kill_window(w: *mut Window, renumber: i32) {
     unsafe {
         window_add_ref(w, c!("server_kill_window"));
-        let sessions: Vec<*mut session> =
+        let sessions: Vec<*mut Session> =
             sessions_iter().collect();
         for s in sessions {
             if !session_has(s, &*w) {
@@ -242,7 +242,7 @@ pub unsafe fn server_kill_window(w: *mut window, renumber: i32) {
     }
 }
 
-pub unsafe fn server_renumber_session(s: *mut session) {
+pub unsafe fn server_renumber_session(s: *mut Session) {
     unsafe {
         if options_get_number_((*s).options, "renumber-windows") != 0 {
             match session_group_contains(s) {
@@ -266,9 +266,9 @@ pub unsafe fn server_renumber_all() {
 }
 
 pub unsafe fn server_link_window(
-    src: *mut session,
+    src: *mut Session,
     srcwl: Winlink,
-    dst: *mut session,
+    dst: *mut Session,
     mut dstidx: i32,
     killflag: bool,
     mut selectflag: bool,
@@ -318,7 +318,7 @@ pub unsafe fn server_link_window(
     }
 }
 
-pub unsafe fn server_unlink_window(s: *mut session, wl: WinlinkId) {
+pub unsafe fn server_unlink_window(s: *mut Session, wl: WinlinkId) {
     unsafe {
         if session_detach(s, wl) != 0 {
             server_destroy_session_group(s);
@@ -332,7 +332,7 @@ pub unsafe fn server_unlink_window(s: *mut session, wl: WinlinkId) {
 ///
 /// # Safety
 /// `wp` must be a valid pane in a valid window.
-unsafe fn server_fire_pane_exit(name: &str, wp: *mut window_pane) {
+unsafe fn server_fire_pane_exit(name: &str, wp: *mut WindowPane) {
     unsafe {
         let status = (*wp).status;
         let mut payload = crate::events::payload_for_pane(wp);
@@ -348,7 +348,7 @@ unsafe fn server_fire_pane_exit(name: &str, wp: *mut window_pane) {
     }
 }
 
-pub unsafe fn server_destroy_pane(wp: *mut window_pane, notify: i32) {
+pub unsafe fn server_destroy_pane(wp: *mut WindowPane, notify: i32) {
     unsafe {
         let w = window_pane_window(wp);
         let mut write_ctx = screen_write_ctx::new();
@@ -372,7 +372,7 @@ pub unsafe fn server_destroy_pane(wp: *mut window_pane, notify: i32) {
         }
 
         let remain_on_exit = options_get_number_((*wp).options, "remain-on-exit");
-        if remain_on_exit != 0 && !(*wp).flags.intersects(window_pane_flags::PANE_STATUSREADY) {
+        if remain_on_exit != 0 && !(*wp).flags.intersects(WindowPaneFlags::PANE_STATUSREADY) {
             return;
         }
         'out: {
@@ -388,10 +388,10 @@ pub unsafe fn server_destroy_pane(wp: *mut window_pane, notify: i32) {
                     {
                         break 'out;
                     }
-                    if (*wp).flags.intersects(window_pane_flags::PANE_STATUSDRAWN) {
+                    if (*wp).flags.intersects(WindowPaneFlags::PANE_STATUSDRAWN) {
                         return;
                     }
-                    (*wp).flags |= window_pane_flags::PANE_STATUSDRAWN;
+                    (*wp).flags |= WindowPaneFlags::PANE_STATUSDRAWN;
 
                     (*wp).dead_time = Timestamp::now();
                     if notify != 0 {
@@ -415,7 +415,7 @@ pub unsafe fn server_destroy_pane(wp: *mut window_pane, notify: i32) {
                     }
                     (*wp).term.base.mode &= !mode_flag::MODE_CURSOR;
 
-                    (*wp).flags |= window_pane_flags::PANE_REDRAW;
+                    (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
                     return;
                 }
                 _ => (),
@@ -426,7 +426,7 @@ pub unsafe fn server_destroy_pane(wp: *mut window_pane, notify: i32) {
             server_fire_pane_exit("pane-exited", wp);
         }
 
-        let over = (*wp).flags.intersects(window_pane_flags::PANE_FLOATOVERZOOM);
+        let over = (*wp).flags.intersects(WindowPaneFlags::PANE_FLOATOVERZOOM);
         window_push_zoom(w, false, over);
         window_remove_pane(w, wp);
 
@@ -439,7 +439,7 @@ pub unsafe fn server_destroy_pane(wp: *mut window_pane, notify: i32) {
     }
 }
 
-pub unsafe fn server_destroy_session_group(sess: *mut session) {
+pub unsafe fn server_destroy_session_group(sess: *mut Session) {
     unsafe {
         match session_group_contains(sess) {
             None => {
@@ -457,11 +457,11 @@ pub unsafe fn server_destroy_session_group(sess: *mut session) {
 }
 
 pub unsafe fn server_find_session(
-    s: *mut session,
-    f: unsafe fn(*mut session, *mut session) -> i32,
-) -> *mut session {
+    s: *mut Session,
+    f: unsafe fn(*mut Session, *mut Session) -> i32,
+) -> *mut Session {
     unsafe {
-        let mut s_out: *mut session = null_mut();
+        let mut s_out: *mut Session = null_mut();
         for s_loop in sessions_iter() {
             if s_loop != s && f(s_loop, s_out) != 0 {
                 s_out = s_loop;
@@ -473,7 +473,7 @@ pub unsafe fn server_find_session(
 
 /// Whether `s_loop` is a better choice than `s_out`, the best so far or
 /// null: any session beats none, otherwise the most recently active wins.
-pub unsafe fn server_newer_session(s_loop: *mut session, s_out: *mut session) -> i32 {
+pub unsafe fn server_newer_session(s_loop: *mut Session, s_out: *mut Session) -> i32 {
     unsafe {
         if s_out.is_null() {
             return 1;
@@ -483,7 +483,7 @@ pub unsafe fn server_newer_session(s_loop: *mut session, s_out: *mut session) ->
     }
 }
 
-pub unsafe fn server_newer_detached_session(s_loop: *mut session, s_out: *mut session) -> i32 {
+pub unsafe fn server_newer_detached_session(s_loop: *mut Session, s_out: *mut Session) -> i32 {
     unsafe {
         if (*s_loop).attached != 0 {
             return 0;
@@ -492,12 +492,12 @@ pub unsafe fn server_newer_detached_session(s_loop: *mut session, s_out: *mut se
     }
 }
 
-pub unsafe fn server_destroy_session(s: *mut session) {
+pub unsafe fn server_destroy_session(s: *mut Session) {
     unsafe {
         let detach_on_destroy = options_get_number_((*s).options, "detach-on-destroy");
         let by_name = SortCriteria::new(Some(SortOrder::Name), false);
 
-        let mut s_new: *mut session = if detach_on_destroy == 0 {
+        let mut s_new: *mut Session = if detach_on_destroy == 0 {
             server_find_session(s, server_newer_session)
         } else if detach_on_destroy == 2 {
             server_find_session(s, server_newer_detached_session)
@@ -530,7 +530,7 @@ pub unsafe fn server_destroy_session(s: *mut session) {
 
 pub unsafe fn server_check_unattached() {
     unsafe {
-        let sessions: Vec<*mut session> =
+        let sessions: Vec<*mut Session> =
             sessions_iter().collect();
         for s in sessions {
             if (*s).attached != 0 {
@@ -560,7 +560,7 @@ pub unsafe fn server_check_unattached() {
     }
 }
 
-pub unsafe fn server_unzoom_window(w: *mut window) {
+pub unsafe fn server_unzoom_window(w: *mut Window) {
     unsafe {
         if window_unzoom(w, 1) == 0 {
             server_redraw_window(w);

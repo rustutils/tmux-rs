@@ -228,7 +228,7 @@ pub unsafe fn format_var_value(ft: &format_tree, get: format_vars::VarFn) -> for
 /// # Safety
 /// `wp` must be a valid pane of a valid window. Nothing in it is
 /// changed.
-pub unsafe fn format_pane_styles(wp: *mut window_pane) -> ((GridCell, u32), (GridCell, u32)) {
+pub unsafe fn format_pane_styles(wp: *mut WindowPane) -> ((GridCell, u32), (GridCell, u32)) {
     unsafe {
         let oo = (*wp).options;
         let ft = format_create(
@@ -387,7 +387,7 @@ impl format_vars::VarsHost for ServerVars {
         window_state_has(w, |state| state.modal.is_some())
     }
 
-    fn window_option(&self, w: &window, name: &str) -> i64 {
+    fn window_option(&self, w: &Window, name: &str) -> i64 {
         // SAFETY: a window's options live as long as the window.
         unsafe { options_get_number___(&*w.options, name) }
     }
@@ -421,37 +421,37 @@ impl format_vars::VarsHost for ServerVars {
         c.session.filter(|&id| unsafe { session_from_id(id) }.is_some())
     }
 
-    fn pane_window(&self, wp: &window_pane) -> Option<&window> {
+    fn pane_window(&self, wp: &WindowPane) -> Option<&Window> {
         // SAFETY: the registry holds valid windows, and nothing changes
         // them while a variable runs.
         unsafe { wp.window.and_then(|id| window_from_id(id)).map(|w| &*w) }
     }
 
-    fn pane_screen<'a>(&self, wp: &'a window_pane) -> Option<&'a screen> {
+    fn pane_screen<'a>(&self, wp: &'a WindowPane) -> Option<&'a screen> {
         // SAFETY: a pane's screen pointer is its own screen or its
         // mode's, both valid while the pane lives.
         unsafe { wp.screen.as_ref() }
     }
 
-    fn pane_mode(&self, wp: &window_pane) -> Option<&'static window_mode> {
+    fn pane_mode(&self, wp: &WindowPane) -> Option<&'static WindowMode> {
         // SAFETY: a pane's mode entries are valid while it is in the
         // modes, and their modes are statics.
         wp.modes.first().map(|&wme| unsafe { &*(*wme).mode })
     }
 
-    fn pane_option(&self, wp: &window_pane, name: &str) -> i64 {
+    fn pane_option(&self, wp: &WindowPane, name: &str) -> i64 {
         // SAFETY: a pane's options live as long as the pane.
         unsafe { options_get_number___(&*wp.options, name) }
     }
 
-    fn pane_styles(&self, wp: &window_pane) -> (GridCell, GridCell) {
+    fn pane_styles(&self, wp: &WindowPane) -> (GridCell, GridCell) {
         thread_local! {
             /// Set while the styles are worked out, so a style that
             /// names pane_fg or pane_bg reads the cache and does not
             /// recurse.
             static WORKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         }
-        if !wp.flags.intersects(window_pane_flags::PANE_STYLECHANGED) || WORKING.get() {
+        if !wp.flags.intersects(WindowPaneFlags::PANE_STYLECHANGED) || WORKING.get() {
             return (wp.cached_active_gc, wp.cached_gc);
         }
         WORKING.set(true);
@@ -462,15 +462,15 @@ impl format_vars::VarsHost for ServerVars {
         (active, normal)
     }
 
-    fn pane_start_command(&self, wp: &window_pane) -> String {
+    fn pane_start_command(&self, wp: &WindowPane) -> String {
         cmd_stringify_argv(&wp.argv)
     }
 
-    fn pane_argv(&self, wp: &window_pane) -> Vec<Vec<u8>> {
+    fn pane_argv(&self, wp: &WindowPane) -> Vec<Vec<u8>> {
         wp.argv.iter().map(|arg| arg.to_bytes().to_vec()).collect()
     }
 
-    fn pane_current_command(&self, wp: &window_pane) -> Option<Vec<u8>> {
+    fn pane_current_command(&self, wp: &WindowPane) -> Option<Vec<u8>> {
         let shell = wp.shell.as_deref()?;
         // SAFETY: the pane's terminal name is a valid C string.
         unsafe {
@@ -485,7 +485,7 @@ impl format_vars::VarsHost for ServerVars {
         }
     }
 
-    fn pane_current_path(&self, wp: &window_pane) -> Option<Vec<u8>> {
+    fn pane_current_path(&self, wp: &WindowPane) -> Option<Vec<u8>> {
         osdep_get_cwd(wp.fd).map(|cwd| cwd.into_os_string().into_vec())
     }
 
@@ -504,13 +504,13 @@ impl format_vars::VarsHost for ServerVars {
         Timestamp::now()
     }
 
-    fn mouse_pane(&self, m: &mouse_event) -> Option<&window_pane> {
+    fn mouse_pane(&self, m: &mouse_event) -> Option<&WindowPane> {
         // SAFETY: the pane is in its registry for the lookup this host
         // answers, and nothing changes it meanwhile.
         unsafe { cmd_mouse_pane(m, null_mut(), null_mut()).map(|wp| &*wp.as_ptr()) }
     }
 
-    fn copy_mode<'a>(&self, wp: &'a window_pane) -> Option<&'a window_copy::CopyMode> {
+    fn copy_mode<'a>(&self, wp: &'a WindowPane) -> Option<&'a window_copy::CopyMode> {
         // SAFETY: a pane's mode entries and their data are valid while it
         // is in the modes, and nothing changes them while a variable runs.
         unsafe { window_copy::window_copy_mode_of(wp) }
@@ -667,9 +667,9 @@ pub unsafe fn format_single(
     item: *mut cmdq_item,
     fmt: &str,
     c: *mut Client,
-    s: *mut session,
+    s: *mut Session,
     wl: Option<WinlinkId>,
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
 ) -> CString {
     unsafe {
         let fmt = CString::new(fmt).unwrap(); // TODO shim to not have to rewrite
@@ -687,9 +687,9 @@ pub unsafe fn format_single_bytes(
     item: *mut cmdq_item,
     fmt: *const u8,
     c: *mut Client,
-    s: *mut session,
+    s: *mut Session,
     wl: Option<WinlinkId>,
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
 ) -> CString {
     unsafe {
         let ft = format_create_defaults(item, c, s, wl, wp);
@@ -743,9 +743,9 @@ pub unsafe fn format_single_from_target(item: *mut cmdq_item, fmt: *const u8) ->
 pub unsafe fn format_create_defaults(
     item: *mut cmdq_item,
     c: *mut Client,
-    s: *mut session,
+    s: *mut Session,
     wl: Option<WinlinkId>,
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
 ) -> *mut format_tree {
     unsafe {
         let ft = if !item.is_null() {
@@ -785,9 +785,9 @@ pub unsafe fn format_create_from_target(item: *mut cmdq_item) -> *mut format_tre
 pub unsafe fn format_defaults(
     ft: *mut format_tree,
     c: *mut Client,
-    s: Option<NonNull<session>>,
+    s: Option<NonNull<Session>>,
     wl: Option<WinlinkId>,
-    wp: Option<NonNull<window_pane>>,
+    wp: Option<NonNull<WindowPane>>,
 ) {
     unsafe {
         let mut s = transmute_ptr(s);
@@ -864,7 +864,7 @@ pub unsafe fn format_defaults(
 }
 
 /// Set default format keys for a session.
-pub unsafe fn format_defaults_session(ft: *mut format_tree, s: *mut session) {
+pub unsafe fn format_defaults_session(ft: *mut format_tree, s: *mut Session) {
     unsafe {
         (*ft).s = if s.is_null() { None } else { Some(SessionId((*s).id)) };
     }
@@ -882,7 +882,7 @@ pub unsafe fn format_defaults_client(ft: *mut format_tree, c: *mut Client) {
 }
 
 /// Set default format keys for a window.
-pub unsafe fn format_defaults_window(ft: *mut format_tree, w: *mut window) {
+pub unsafe fn format_defaults_window(ft: *mut format_tree, w: *mut Window) {
     unsafe {
         (*ft).w = if w.is_null() { None } else { Some(WindowId((*w).id)) };
     }
@@ -900,7 +900,7 @@ pub unsafe fn format_defaults_winlink(ft: *mut format_tree, wl: Winlink) {
 }
 
 /// Set default format keys for a window pane.
-pub unsafe fn format_defaults_pane(ft: *mut format_tree, wp: *mut window_pane) {
+pub unsafe fn format_defaults_pane(ft: *mut format_tree, wp: *mut WindowPane) {
     unsafe {
         if (*ft).w.is_none() {
             format_defaults_window(ft, window_pane_window(wp));

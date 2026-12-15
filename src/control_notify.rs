@@ -186,7 +186,7 @@ pub unsafe fn control_notify_event(name: &str, payload: &Payload) {
 ///
 /// # Safety
 /// `w` must be a valid window and the client registry hold valid clients.
-unsafe fn control_notify_layout_changed(w: *mut window) {
+unsafe fn control_notify_layout_changed(w: *mut Window) {
     const TEMPLATE: &[u8] =
         b"%layout-change #{window_id} #{window_layout} #{window_visible_layout} #{window_raw_flags}\0";
     unsafe {
@@ -215,7 +215,7 @@ unsafe fn control_notify_layout_changed(w: *mut window) {
 ///
 /// # Safety
 /// `w` must be a valid window and the client registry hold valid clients.
-unsafe fn control_notify_window(event: &str, w: *mut window) {
+unsafe fn control_notify_window(event: &str, w: *mut Window) {
     unsafe {
         let (kind, suffix) = match event {
             "window-linked" => ("window-add", String::new()),

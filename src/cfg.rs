@@ -344,7 +344,7 @@ pub unsafe fn cfg_print_causes(item: *mut cmdq_item) {
     }
 }
 
-pub unsafe fn cfg_show_causes(mut s: *mut session) {
+pub unsafe fn cfg_show_causes(mut s: *mut Session) {
     unsafe {
         let c = clients_iter().next().unwrap_or(null_mut());
 

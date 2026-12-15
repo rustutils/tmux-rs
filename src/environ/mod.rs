@@ -143,7 +143,7 @@ pub fn environ_log_(env: &Environ, args: std::fmt::Arguments) {
 /// # Safety
 /// `s` must be null or a valid session, and the global options must
 /// exist.
-pub unsafe fn environ_for_session(s: *mut session, no_term: bool) -> Environ {
+pub unsafe fn environ_for_session(s: *mut Session, no_term: bool) -> Environ {
     unsafe {
         let term = (!no_term).then(|| options_get_string_(GLOBAL_OPTIONS, "default-terminal"));
         let idx = if s.is_null() { -1 } else { (*s).id as i32 };

@@ -47,7 +47,7 @@ pub unsafe fn options_push_changes(name: &str) {
                     continue;
                 }
                 if options_get_number_((*w).options, name) != 0 {
-                    (*active).flags |= window_pane_flags::PANE_CHANGED;
+                    (*active).flags |= WindowPaneFlags::PANE_CHANGED;
                 }
             }
         }
@@ -97,7 +97,7 @@ pub unsafe fn options_push_changes(name: &str) {
         if name == "window-style" || name == "window-active-style" {
             for wp in all_panes() {
                 (*wp).flags |=
-                    window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
+                    WindowPaneFlags::PANE_STYLECHANGED | WindowPaneFlags::PANE_THEMECHANGED;
             }
         }
 
@@ -105,7 +105,7 @@ pub unsafe fn options_push_changes(name: &str) {
         // changes.
         if name.starts_with('@') {
             for wp in all_panes() {
-                (*wp).flags |= window_pane_flags::PANE_STYLECHANGED;
+                (*wp).flags |= WindowPaneFlags::PANE_STYLECHANGED;
             }
         }
 
@@ -142,6 +142,6 @@ pub unsafe fn options_push_changes(name: &str) {
 }
 
 /// Every pane, collected first so the loops above can change panes.
-unsafe fn all_panes() -> Vec<*mut window_pane> {
+unsafe fn all_panes() -> Vec<*mut WindowPane> {
     unsafe { (*(&raw mut ALL_WINDOW_PANES)).values().copied().collect() }
 }

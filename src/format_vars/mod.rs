@@ -36,7 +36,7 @@ use crate::timestamp::Timestamp;
 use crate::window_copy::CopyMode;
 use crate::{
     GridCell, PaneId, PasteBuffer, SessionId, StyleRange, WindowId, Winlink, WinlinkId, Client, format_type, mouse_event,
-    screen, session, window, window_mode, window_pane,
+    screen, Session, Window, WindowMode, WindowPane,
 };
 
 pub use table::TABLE;
@@ -102,10 +102,10 @@ pub struct Vars<'a> {
     /// What the tree was made for (the `session_format`,
     /// `window_format` and `pane_format` variables).
     pub kind: format_type,
-    pub session: Option<&'a session>,
+    pub session: Option<&'a Session>,
     pub winlink: Option<Winlink>,
-    pub window: Option<&'a window>,
-    pub pane: Option<&'a window_pane>,
+    pub window: Option<&'a Window>,
+    pub pane: Option<&'a WindowPane>,
     /// The client `format_defaults` was given.
     pub client: Option<&'a Client>,
     /// The client the tree was created for (3.8's `ft->client`), which
@@ -202,7 +202,7 @@ pub trait VarsHost {
     /// Whether a window has a modal pane, false when it is gone.
     fn window_modal(&self, w: WindowId) -> bool;
     /// A number option of a window, from its options or the global ones.
-    fn window_option(&self, w: &window, name: &str) -> i64;
+    fn window_option(&self, w: &Window, name: &str) -> i64;
 
     /// Every live client, in the order of the server's list.
     fn clients(&self) -> Vec<ClientSummary>;
@@ -210,39 +210,39 @@ pub trait VarsHost {
     fn client_session(&self, c: &Client) -> Option<SessionId>;
 
     /// The window a pane is in.
-    fn pane_window(&self, wp: &window_pane) -> Option<&window>;
+    fn pane_window(&self, wp: &WindowPane) -> Option<&Window>;
     /// The screen a pane shows now: its mode's while it is in one, its
     /// own otherwise (C's `wp->screen`).
-    fn pane_screen<'a>(&self, wp: &'a window_pane) -> Option<&'a screen>;
+    fn pane_screen<'a>(&self, wp: &'a WindowPane) -> Option<&'a screen>;
     /// The mode a pane is in, the newest when there are several.
-    fn pane_mode(&self, wp: &window_pane) -> Option<&'static window_mode>;
+    fn pane_mode(&self, wp: &WindowPane) -> Option<&'static WindowMode>;
     /// A number option of a pane, from its options or those it inherits.
-    fn pane_option(&self, wp: &window_pane, name: &str) -> i64;
+    fn pane_option(&self, wp: &WindowPane, name: &str) -> i64;
     /// The cells window-active-style and window-style make for a pane,
     /// in that order. The pane's cache is not changed: where it is out
     /// of date the styles are worked out again.
-    fn pane_styles(&self, wp: &window_pane) -> (GridCell, GridCell);
+    fn pane_styles(&self, wp: &WindowPane) -> (GridCell, GridCell);
     /// A pane's command as one line, each argument escaped
     /// (`cmd_stringify_argv`).
-    fn pane_start_command(&self, wp: &window_pane) -> String;
+    fn pane_start_command(&self, wp: &WindowPane) -> String;
     /// A pane's command, an item for each argument.
-    fn pane_argv(&self, wp: &window_pane) -> Vec<Vec<u8>>;
+    fn pane_argv(&self, wp: &WindowPane) -> Vec<Vec<u8>>;
     /// The name of the program in the foreground of a pane's terminal,
     /// as automatic-rename names it, None for a pane without a shell.
-    fn pane_current_command(&self, wp: &window_pane) -> Option<Vec<u8>>;
+    fn pane_current_command(&self, wp: &WindowPane) -> Option<Vec<u8>>;
     /// The working directory of the program in the foreground of a
     /// pane's terminal, None when it cannot be read.
-    fn pane_current_path(&self, wp: &window_pane) -> Option<Vec<u8>>;
+    fn pane_current_path(&self, wp: &WindowPane) -> Option<Vec<u8>>;
     /// The marked pane, while the mark is valid.
     fn marked_pane(&self) -> Option<PaneId>;
     /// The time now.
     fn now(&self) -> Timestamp;
 
     /// The pane a mouse event is for (`cmd_mouse_pane`).
-    fn mouse_pane(&self, m: &mouse_event) -> Option<&window_pane>;
+    fn mouse_pane(&self, m: &mouse_event) -> Option<&WindowPane>;
     /// The copy or view mode a pane is in, None in any other mode or
     /// none.
-    fn copy_mode<'a>(&self, wp: &'a window_pane) -> Option<&'a CopyMode>;
+    fn copy_mode<'a>(&self, wp: &'a WindowPane) -> Option<&'a CopyMode>;
     /// The characters that end a word (the word-separators option).
     fn word_separators(&self) -> CString;
     /// The URI of hyperlink `link` of screen `s`.

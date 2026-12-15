@@ -90,7 +90,7 @@ pub struct ClientScene {
 
 /// Marks a window's cached redraw scenes as out of date. Called where
 /// panes move, change size, come or go.
-pub fn redraw_invalidate_scene(w: &window) {
+pub fn redraw_invalidate_scene(w: &Window) {
     w.redraw_scene_generation.set(w.redraw_scene_generation.get() + 1);
 }
 
@@ -118,7 +118,7 @@ unsafe fn redraw_get_window_offset(c: *mut Client) -> (u32, u32, u32, u32) {
 
 /// When the window has exactly two tiled panes: how their parent lays
 /// them out (`redraw_check_two_pane_colours`).
-unsafe fn redraw_check_two_pane_colours(w: *mut window) -> Option<layout_type> {
+unsafe fn redraw_check_two_pane_colours(w: *mut Window) -> Option<layout_type> {
     unsafe {
         let mut count = 0;
         let mut kind = None;
@@ -142,7 +142,7 @@ unsafe fn redraw_check_two_pane_colours(w: *mut window) -> Option<layout_type> {
 }
 
 /// Collects what a scene of window `w` for client `c` is built from.
-unsafe fn redraw_scene_input(c: *mut Client, w: *mut window) -> SceneInput {
+unsafe fn redraw_scene_input(c: *mut Client, w: *mut Window) -> SceneInput {
     unsafe {
         let wo = (*w).options;
         let (ox, oy, sx, sy) = redraw_get_window_offset(c);
@@ -222,19 +222,19 @@ pub unsafe fn redraw_get_scene(c: *mut Client) -> std::rc::Rc<ClientScene> {
 
 /// The pane a scene's number stands for, when it still exists and is
 /// in window `w`.
-unsafe fn redraw_pane_of(w: *mut window, id: u32) -> Option<*mut window_pane> {
+unsafe fn redraw_pane_of(w: *mut Window, id: u32) -> Option<*mut WindowPane> {
     unsafe { window_panes(w).find(|&wp| (*wp).id == id) }
 }
 
 /// What a redraw needs besides the scene. The client is a parameter of
 /// the drawing functions, the context keeps no pointer to it.
 struct DrawCtx {
-    w: *mut window,
+    w: *mut Window,
     cs: Rc<ClientScene>,
     /// The window's active pane.
-    active: *mut window_pane,
+    active: *mut WindowPane,
     /// The marked pane, when it is in this window.
-    marked: *mut window_pane,
+    marked: *mut WindowPane,
     /// How many lines the client's status line has.
     status_lines: u32,
     /// Whether the status line is at the top.
@@ -321,7 +321,7 @@ unsafe fn redraw_get_default_border_style(d: &mut DrawCtx, c: *mut Client) -> (G
 /// The pane whose border style colours a border cell: the one the scene
 /// chose, else the active pane when the cell is next to it, else any
 /// pane next to it (`redraw_get_pane_for_border_style`).
-unsafe fn redraw_get_pane_for_border_style(d: &DrawCtx, b: &Border) -> Option<*mut window_pane> {
+unsafe fn redraw_get_pane_for_border_style(d: &DrawCtx, b: &Border) -> Option<*mut WindowPane> {
     unsafe {
         let id = if b.style.is_some() {
             b.style
@@ -476,7 +476,7 @@ unsafe fn redraw_draw_span(d: &mut DrawCtx, c: *mut Client, span: &Span, y: u32)
         if let SpanData::Status { pane, .. } = span.data {
             // A status line that has not changed is left as it is.
             match redraw_pane_of(d.w, pane) {
-                Some(wp) if (*wp).flags.intersects(window_pane_flags::PANE_NEWSTATUS) => {}
+                Some(wp) if (*wp).flags.intersects(WindowPaneFlags::PANE_NEWSTATUS) => {}
                 _ => return,
             }
         }
@@ -499,7 +499,7 @@ unsafe fn redraw_draw_span(d: &mut DrawCtx, c: *mut Client, span: &Span, y: u32)
 }
 
 /// Draws the lines of one pane: its contents (`redraw_draw_pane_lines`).
-unsafe fn redraw_draw_pane_lines(d: &mut DrawCtx, c: *mut Client, wp: *mut window_pane) {
+unsafe fn redraw_draw_pane_lines(d: &mut DrawCtx, c: *mut Client, wp: *mut WindowPane) {
     unsafe {
         let cs = d.cs.clone();
         let scene = &cs.scene;
@@ -551,7 +551,7 @@ unsafe fn redraw_draw_lines(d: &mut DrawCtx, c: *mut Client) {
 
 /// The line of the scene a pane's status line is on, when it shows
 /// (`redraw_pane_status_line`).
-unsafe fn redraw_pane_status_line(scene: &Scene, wp: *mut window_pane) -> Option<usize> {
+unsafe fn redraw_pane_status_line(scene: &Scene, wp: *mut WindowPane) -> Option<usize> {
     unsafe {
         let wy = match window_pane_get_pane_status(wp) {
             pane_status::PANE_STATUS_OFF => return None,
@@ -567,7 +567,7 @@ unsafe fn redraw_pane_status_line(scene: &Scene, wp: *mut window_pane) -> Option
 
 /// Draws what `flags` asks for of the client's view: all of it, or with
 /// `wp` only that pane (`redraw_draw`).
-unsafe fn redraw_draw(c: *mut Client, wp: *mut window_pane, mut flags: RedrawFlags) {
+unsafe fn redraw_draw(c: *mut Client, wp: *mut WindowPane, mut flags: RedrawFlags) {
     unsafe {
         if (*c).flags.intersects(ClientFlag::SUSPENDED) {
             return;
@@ -593,7 +593,7 @@ unsafe fn redraw_draw(c: *mut Client, wp: *mut window_pane, mut flags: RedrawFla
 
         let cs = redraw_get_scene(c);
         let mut d = redraw_set_draw_context(c, cs.clone(), flags);
-        let panes: Vec<*mut window_pane> = window_panes(w).collect();
+        let panes: Vec<*mut WindowPane> = window_panes(w).collect();
         if let Some(md) = window_menu(w) {
             menu_update(md);
         }
@@ -609,9 +609,9 @@ unsafe fn redraw_draw(c: *mut Client, wp: *mut window_pane, mut flags: RedrawFla
             let mut redraw = false;
             for &loop_ in &panes {
                 if all {
-                    (*loop_).flags |= window_pane_flags::PANE_NEWSTATUS;
+                    (*loop_).flags |= WindowPaneFlags::PANE_NEWSTATUS;
                 } else {
-                    (*loop_).flags &= !window_pane_flags::PANE_NEWSTATUS;
+                    (*loop_).flags &= !WindowPaneFlags::PANE_NEWSTATUS;
                 }
                 let Some(y) = redraw_pane_status_line(&cs.scene, loop_) else {
                     continue;
@@ -622,7 +622,7 @@ unsafe fn redraw_draw(c: *mut Client, wp: *mut window_pane, mut flags: RedrawFla
                     continue;
                 }
                 if window_make_pane_status(loop_, c, width, |x| cs.scene.status_cell_type(y, id, x)) {
-                    (*loop_).flags |= window_pane_flags::PANE_NEWSTATUS;
+                    (*loop_).flags |= WindowPaneFlags::PANE_NEWSTATUS;
                     redraw = true;
                 }
             }
@@ -737,7 +737,7 @@ pub unsafe fn redraw_screen(c: *mut Client) {
 }
 
 /// Draws a single pane (`redraw_pane`).
-pub unsafe fn redraw_pane(c: *mut Client, wp: *mut window_pane) {
+pub unsafe fn redraw_pane(c: *mut Client, wp: *mut WindowPane) {
     unsafe {
         redraw_draw(c, wp, RedrawFlags::PANE | RedrawFlags::PANE_SCROLLBAR);
         if client_menu(c).is_some() {

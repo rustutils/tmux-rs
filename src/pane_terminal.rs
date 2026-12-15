@@ -8,13 +8,13 @@
 //! and the parser ([`InputParser`]), which it owns. [`PaneView`] is the
 //! split borrow of one
 //! pane: the terminal mutably, the geometry as a value, the flags
-//! mutably. It is built from `&mut window_pane` by destructuring, so the
+//! mutably. It is built from `&mut WindowPane` by destructuring, so the
 //! compiler checks that the parts do not overlap.
 
 #![forbid(unsafe_code)]
 
 use crate::input_parser::InputParser;
-use crate::{colour_palette, mode_flag, screen, window_pane, window_pane_flags};
+use crate::{colour_palette, mode_flag, screen, WindowPane, WindowPaneFlags};
 
 /// What the pane's program changes.
 pub struct PaneTerminal {
@@ -116,13 +116,13 @@ pub struct PaneView<'a> {
     /// The geometry.
     pub geo: PaneGeometry,
     /// The pane's flags (redraw, changed, activity).
-    pub flags: &'a mut window_pane_flags,
+    pub flags: &'a mut WindowPaneFlags,
 }
 
 impl<'a> PaneView<'a> {
     /// The view of `wp`.
-    pub fn of(wp: &'a mut window_pane) -> Self {
-        let window_pane {
+    pub fn of(wp: &'a mut WindowPane) -> Self {
+        let WindowPane {
             term,
             flags,
             xoff,

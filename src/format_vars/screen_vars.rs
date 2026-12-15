@@ -6,7 +6,7 @@
 
 use super::pane_vars::of_pane;
 use super::{VarValue, Vars};
-use crate::{ALL_MOUSE_MODES, Colour, GridFlag, mode_flag, screen, screen_cursor_style, window_pane};
+use crate::{ALL_MOUSE_MODES, Colour, GridFlag, mode_flag, screen, screen_cursor_style, WindowPane};
 
 /// A value of the screen the lookup's pane shows now.
 fn of_shown(v: &Vars<'_>, f: impl FnOnce(&screen) -> VarValue) -> VarValue {
@@ -18,7 +18,7 @@ fn of_shown(v: &Vars<'_>, f: impl FnOnce(&screen) -> VarValue) -> VarValue {
 
 /// A value of the lookup's pane's own screen.
 fn of_base(v: &Vars<'_>, f: impl FnOnce(&screen) -> VarValue) -> VarValue {
-    of_pane(v, |wp: &window_pane| f(&wp.term.base))
+    of_pane(v, |wp: &WindowPane| f(&wp.term.base))
 }
 
 /// Whether a mode of the pane's own screen is on.

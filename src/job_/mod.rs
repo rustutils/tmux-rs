@@ -82,7 +82,7 @@ pub unsafe fn job_run(
     cmd: *const u8,
     argv: &[CString],
     e: Option<&Environ>,
-    s: *mut session,
+    s: *mut Session,
     cwd: *const u8,
     updatecb: job_update_cb,
     completecb: job_complete_cb,

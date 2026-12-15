@@ -4,10 +4,10 @@
 
 use super::{VarValue, Vars};
 use crate::layout::{layout_dump, layout_old_format};
-use crate::{Winlink, WindowId, window, window_count_panes, window_size_option, winlink_flags};
+use crate::{Winlink, WindowId, Window, window_count_panes, window_size_option, WinlinkFlags};
 
 /// A value of the lookup's window.
-fn of_window(v: &Vars<'_>, f: impl FnOnce(&window) -> VarValue) -> VarValue {
+fn of_window(v: &Vars<'_>, f: impl FnOnce(&Window) -> VarValue) -> VarValue {
     v.window.map_or(VarValue::None, f)
 }
 
@@ -74,7 +74,7 @@ pub fn format(v: &Vars<'_>) -> VarValue {
 /// The layout under `root` of `w`: JSON, or the old format when the
 /// tree was created for a control client that has not asked for
 /// new-layouts.
-fn dump(v: &Vars<'_>, w: &window, root: Option<crate::layout::LayoutCellId>) -> VarValue {
+fn dump(v: &Vars<'_>, w: &Window, root: Option<crate::layout::LayoutCellId>) -> VarValue {
     let base = u32::try_from(v.host.window_option(w, "pane-base-index")).unwrap_or(0);
     layout_dump(w, root, base, layout_old_format(v.creator)).map_or(VarValue::None, Into::into)
 }
@@ -91,7 +91,7 @@ pub fn visible_layout(v: &Vars<'_>) -> VarValue {
 
 /// The manual size `size` of the window, empty unless window-size is
 /// manual.
-fn manual(v: &Vars<'_>, size: impl FnOnce(&window) -> u32) -> VarValue {
+fn manual(v: &Vars<'_>, size: impl FnOnce(&Window) -> u32) -> VarValue {
     of_window(v, |w| {
         if v.host.window_option(w, "window-size") != window_size_option::WINDOW_SIZE_MANUAL as i64 {
             return "".into();
@@ -147,23 +147,23 @@ pub fn index(v: &Vars<'_>) -> VarValue {
 }
 
 /// "1" if the winlink has `flag`.
-fn has_flag(v: &Vars<'_>, flag: winlink_flags) -> VarValue {
+fn has_flag(v: &Vars<'_>, flag: WinlinkFlags) -> VarValue {
     of_winlink(v, |wl| VarValue::flag(wl.flags.intersects(flag)))
 }
 
 /// `window_activity_flag`.
 pub fn activity_flag(v: &Vars<'_>) -> VarValue {
-    has_flag(v, winlink_flags::WINLINK_ACTIVITY)
+    has_flag(v, WinlinkFlags::WINLINK_ACTIVITY)
 }
 
 /// `window_bell_flag`.
 pub fn bell_flag(v: &Vars<'_>) -> VarValue {
-    has_flag(v, winlink_flags::WINLINK_BELL)
+    has_flag(v, WinlinkFlags::WINLINK_BELL)
 }
 
 /// `window_silence_flag`.
 pub fn silence_flag(v: &Vars<'_>) -> VarValue {
-    has_flag(v, winlink_flags::WINLINK_SILENCE)
+    has_flag(v, WinlinkFlags::WINLINK_SILENCE)
 }
 
 /// `window_active`: whether it is its session's current window.
@@ -209,16 +209,16 @@ pub fn stack_index(v: &Vars<'_>) -> VarValue {
 /// pane, `Z` zoomed.
 fn printable_flags(v: &Vars<'_>, wl: Winlink, escape: bool) -> String {
     let mut flags = String::new();
-    if wl.flags.intersects(winlink_flags::WINLINK_ACTIVITY) {
+    if wl.flags.intersects(WinlinkFlags::WINLINK_ACTIVITY) {
         flags.push('#');
         if escape {
             flags.push('#');
         }
     }
-    if wl.flags.intersects(winlink_flags::WINLINK_BELL) {
+    if wl.flags.intersects(WinlinkFlags::WINLINK_BELL) {
         flags.push('!');
     }
-    if wl.flags.intersects(winlink_flags::WINLINK_SILENCE) {
+    if wl.flags.intersects(WinlinkFlags::WINLINK_SILENCE) {
         flags.push('~');
     }
     if v.host.session_current(wl.session).map(|c| c.id) == Some(wl.id) {

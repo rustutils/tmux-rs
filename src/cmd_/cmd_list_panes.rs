@@ -151,7 +151,7 @@ mod tests {
     use crate::cmd_::context::{CmdCtxParts, SessionInfo};
     use crate::environ::Environ;
     use crate::links::Winlink;
-    use crate::{PaneId, WindowId, winlink_flags};
+    use crate::{PaneId, WindowId, WinlinkFlags};
 
     fn winlink(id: u32, session: u32) -> Winlink {
         Winlink {
@@ -159,7 +159,7 @@ mod tests {
             idx: 0,
             session: SessionId(session),
             window: WindowId(id),
-            flags: winlink_flags::empty(),
+            flags: WinlinkFlags::empty(),
         }
     }
 

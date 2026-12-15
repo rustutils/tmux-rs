@@ -139,7 +139,7 @@ pub fn menu_create(title: &str) -> Menu {
 ///
 /// # Safety
 /// `w` must be a valid window.
-pub unsafe fn window_menu(w: *mut window) -> Option<*mut menu_data> {
+pub unsafe fn window_menu(w: *mut Window) -> Option<*mut menu_data> {
     unsafe { (*w).menu.as_deref_mut().map(|md| md as *mut menu_data) }
 }
 
@@ -272,7 +272,7 @@ unsafe fn menu_free_data(md: Box<menu_data>) {
 ///
 /// # Safety
 /// `w` must be a valid window.
-pub unsafe fn menu_close(w: *mut window) {
+pub unsafe fn menu_close(w: *mut Window) {
     unsafe {
         if let Some(md) = (*w).menu.take() {
             menu_free_data(md);
@@ -287,7 +287,7 @@ pub unsafe fn menu_close(w: *mut window) {
 ///
 /// # Safety
 /// `w` must be a valid window.
-pub unsafe fn menu_destroy(w: *mut window) {
+pub unsafe fn menu_destroy(w: *mut Window) {
     unsafe {
         if let Some(md) = (*w).menu.take() {
             menu_free_data(md);
@@ -297,7 +297,7 @@ pub unsafe fn menu_destroy(w: *mut window) {
 
 /// Moves the menu of window `w` in after the window changed its size
 /// (`menu_resize`).
-pub fn menu_resize(w: &mut window) {
+pub fn menu_resize(w: &mut Window) {
     let (sx, sy) = (w.state.sx, w.state.sy);
     if let Some(md) = w.menu.as_deref_mut() {
         md.state.resize(sx, sy);

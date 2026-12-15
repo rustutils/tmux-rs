@@ -668,7 +668,7 @@ pub unsafe fn cmd_list_any_have(cmdlist: *mut CmdListInner, flag: cmd_flag) -> b
 }
 
 pub unsafe fn cmd_mouse_at(
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
     m: &mouse_event,
     xp: *mut c_uint,
     yp: *mut c_uint,
@@ -714,10 +714,10 @@ pub unsafe fn cmd_mouse_at(
 
 pub unsafe fn cmd_mouse_window(
     m: &mouse_event,
-    sp: *mut *mut session,
+    sp: *mut *mut Session,
 ) -> Option<Winlink> {
     unsafe {
-        let s: *mut session;
+        let s: *mut Session;
 
         if !m.valid {
             return None;
@@ -748,9 +748,9 @@ pub unsafe fn cmd_mouse_window(
 
 pub unsafe fn cmd_mouse_pane(
     m: &mouse_event,
-    sp: *mut *mut session,
+    sp: *mut *mut Session,
     wlp: *mut Option<WinlinkId>,
-) -> Option<NonNull<window_pane>> {
+) -> Option<NonNull<WindowPane>> {
     unsafe {
         let wl = cmd_mouse_window(m, sp)?;
         let wp;

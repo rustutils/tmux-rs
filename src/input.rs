@@ -70,7 +70,7 @@ pub struct input_ctx {
 #[derive(Copy, Clone)]
 struct Target {
     /// The pane, or null.
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
     /// Where answers go, or null.
     event: *mut Evbuffer,
     /// The palette, or null.
@@ -157,10 +157,10 @@ impl InputHost for PaletteHost {
                 palette.bg = Colour::from_raw(c);
             }
             if !self.target.wp.is_null() {
-                (*self.target.wp).flags |= window_pane_flags::PANE_STYLECHANGED;
+                (*self.target.wp).flags |= WindowPaneFlags::PANE_STYLECHANGED;
                 // A new background may be a new theme.
                 if !fg {
-                    (*self.target.wp).flags |= window_pane_flags::PANE_THEMECHANGED;
+                    (*self.target.wp).flags |= WindowPaneFlags::PANE_THEMECHANGED;
                 }
             }
             true
@@ -196,7 +196,7 @@ unsafe fn input_timer_fire(pane_id: PaneId) {
 /// Starts or stops the pane's timer as its parser asked. The timer gives
 /// up on a string (OSC, DCS, APC, rename) that has not ended after five
 /// seconds.
-unsafe fn input_apply_timer(wp: *mut window_pane) {
+unsafe fn input_apply_timer(wp: *mut WindowPane) {
     unsafe {
         match (*wp).term.parser.take_timer() {
             Some(true) => {
@@ -236,7 +236,7 @@ pub unsafe fn input_free(ictx: *mut input_ctx) {
 }
 
 /// Gives a pane a new parser, when its program starts.
-pub unsafe fn input_init_pane(wp: *mut window_pane) {
+pub unsafe fn input_init_pane(wp: *mut WindowPane) {
     unsafe {
         input_forget_requests(wp);
         (*wp).term.parser = InputParser::new();
@@ -247,7 +247,7 @@ pub unsafe fn input_init_pane(wp: *mut window_pane) {
 /// Ends a pane's parsing, when its program is replaced or the pane
 /// goes: its requests are forgotten, synchronized output ends and the
 /// timers stop.
-pub unsafe fn input_free_pane(wp: *mut window_pane) {
+pub unsafe fn input_free_pane(wp: *mut WindowPane) {
     unsafe {
         input_forget_requests(wp);
         screen_write_stop_sync(wp);
@@ -257,7 +257,7 @@ pub unsafe fn input_free_pane(wp: *mut window_pane) {
 
 /// Forgets every request of a pane's parser, also at the clients whose
 /// terminals were asked.
-unsafe fn input_forget_requests(wp: *mut window_pane) {
+unsafe fn input_forget_requests(wp: *mut WindowPane) {
     unsafe {
         let Some(id) = pane_id_from_ptr(wp) else {
             return;
@@ -271,7 +271,7 @@ unsafe fn input_forget_requests(wp: *mut window_pane) {
 }
 
 /// Resets a pane's parser, and with `clear` its screen too.
-pub unsafe fn input_reset_pane(wp: *mut window_pane, clear: bool) {
+pub unsafe fn input_reset_pane(wp: *mut WindowPane, clear: bool) {
     unsafe {
         (*wp).term.parser.reset();
         input_apply_timer(wp);
@@ -291,13 +291,13 @@ pub unsafe fn input_reset_pane(wp: *mut window_pane, clear: bool) {
 
 /// The bytes a pane received since its parser was last in the ground
 /// state: the start of a sequence that has not ended.
-pub unsafe fn input_pending(wp: *const window_pane) -> Vec<u8> {
+pub unsafe fn input_pending(wp: *const WindowPane) -> Vec<u8> {
     unsafe { (*wp).term.parser.pending().to_vec() }
 }
 
 /// What the parser knows without asking, for a pane or (null) for a
 /// screen without one.
-unsafe fn input_config(wp: *mut window_pane) -> InputConfig {
+unsafe fn input_config(wp: *mut WindowPane) -> InputConfig {
     unsafe {
         if wp.is_null() {
             return InputConfig::default();
@@ -362,7 +362,7 @@ unsafe fn input_effect(
                     events_fire_pane("pane-bell", wp);
                     alerts_queue(
                         NonNull::new(window_pane_window(wp)).unwrap(),
-                        window_flag::BELL,
+                        WindowFlag::BELL,
                     );
                 }
             }
@@ -475,13 +475,13 @@ unsafe fn input_effect(
                     ShellMark::CommandStarted => {
                         (*wp).cmd_start_time = now;
                         (*wp).cmd_end_time = 0;
-                        (*wp).flags |= window_pane_flags::PANE_CMDRUNNING;
+                        (*wp).flags |= WindowPaneFlags::PANE_CMDRUNNING;
                         (*wp).cmd_status = -1;
                         input_fire_command_event(wp, "pane-command-started");
                     }
                     ShellMark::CommandFinished(status) => {
                         (*wp).cmd_end_time = now;
-                        (*wp).flags &= !window_pane_flags::PANE_CMDRUNNING;
+                        (*wp).flags &= !WindowPaneFlags::PANE_CMDRUNNING;
                         (*wp).cmd_status = status;
                         input_fire_command_event(wp, "pane-command-finished");
                     }
@@ -494,7 +494,7 @@ unsafe fn input_effect(
                 if request != ThemeRequest::NoUpdates {
                     (*wp).last_theme = window_pane_get_theme(wp);
                 }
-                (*wp).flags &= !window_pane_flags::PANE_THEMECHANGED;
+                (*wp).flags &= !WindowPaneFlags::PANE_THEMECHANGED;
                 if request == ThemeRequest::Report && !target.event.is_null() {
                     match (*wp).last_theme {
                         colour::ClientTheme::Dark => (*target.event).add(b"\x1b[?997;1n"),
@@ -509,7 +509,7 @@ unsafe fn input_effect(
 
 /// Fires an event for a command of the pane's shell (OSC 133), with the
 /// command's status, times and duration as far as they are known.
-unsafe fn input_fire_command_event(wp: *mut window_pane, name: &str) {
+unsafe fn input_fire_command_event(wp: *mut WindowPane, name: &str) {
     unsafe {
         let (tstart, tend) = ((*wp).cmd_start_time, (*wp).cmd_end_time);
 
@@ -533,7 +533,7 @@ unsafe fn input_fire_command_event(wp: *mut window_pane, name: &str) {
             payload.set_time("command_end_time", tend);
         }
         if tstart != 0 {
-            let end = if (*wp).flags.intersects(window_pane_flags::PANE_CMDRUNNING) {
+            let end = if (*wp).flags.intersects(WindowPaneFlags::PANE_CMDRUNNING) {
                 libc::time(null_mut())
             } else {
                 tend
@@ -547,7 +547,7 @@ unsafe fn input_fire_command_event(wp: *mut window_pane, name: &str) {
 
 /// The rename sequence: names the pane's window and turns its automatic
 /// name off, or with an empty name gives it back to automatic-rename.
-unsafe fn input_rename(wp: *mut window_pane, name: &[u8]) {
+unsafe fn input_rename(wp: *mut WindowPane, name: &[u8]) {
     unsafe {
         let w = window_pane_window(wp);
 
@@ -569,7 +569,7 @@ unsafe fn input_rename(wp: *mut window_pane, name: &[u8]) {
 }
 
 /// Parse input from pane.
-pub unsafe fn input_parse_pane(wp: *mut window_pane) {
+pub unsafe fn input_parse_pane(wp: *mut WindowPane) {
     unsafe {
         let mut new_size: usize = 0;
         let new_data = window_pane_get_new_data(wp, &raw mut (*wp).offset, &raw mut new_size);
@@ -582,7 +582,7 @@ pub unsafe fn input_parse_pane(wp: *mut window_pane) {
 }
 
 /// Parse given input.
-pub unsafe fn input_parse_buffer(wp: *mut window_pane, buf: *mut u8, len: usize) {
+pub unsafe fn input_parse_buffer(wp: *mut WindowPane, buf: *mut u8, len: usize) {
     unsafe {
         if len == 0 {
             return;
@@ -598,8 +598,8 @@ pub unsafe fn input_parse_buffer(wp: *mut window_pane, buf: *mut u8, len: usize)
         // only until the next call into code that may reach the pane.
         let first_activity = {
             let view = PaneView::of(&mut *wp);
-            let first = !view.flags.intersects(window_pane_flags::PANE_ACTIVITY);
-            *view.flags |= window_pane_flags::PANE_ACTIVITY;
+            let first = !view.flags.intersects(WindowPaneFlags::PANE_ACTIVITY);
+            *view.flags |= WindowPaneFlags::PANE_ACTIVITY;
             first
         };
         if first_activity {
@@ -607,10 +607,10 @@ pub unsafe fn input_parse_buffer(wp: *mut window_pane, buf: *mut u8, len: usize)
         }
         let (s, geo) = {
             let view = PaneView::of(&mut *wp);
-            *view.flags |= window_pane_flags::PANE_CHANGED;
+            *view.flags |= WindowPaneFlags::PANE_CHANGED;
             // Flag new input while in a mode.
             if in_mode {
-                *view.flags |= window_pane_flags::PANE_UNSEENCHANGES;
+                *view.flags |= WindowPaneFlags::PANE_UNSEENCHANGES;
             }
             (&raw mut view.term.base, view.geo)
         };
@@ -684,7 +684,7 @@ pub unsafe fn input_parse_screen(
 ///
 /// # Safety
 /// `wp` must be a valid pane in a valid window.
-pub unsafe fn input_fire_pane_title_changed(wp: *mut window_pane, title: &str) {
+pub unsafe fn input_fire_pane_title_changed(wp: *mut WindowPane, title: &str) {
     unsafe {
         let mut payload = crate::events::payload_for_pane(wp);
         payload.set_string("new_title", title);
@@ -695,7 +695,7 @@ pub unsafe fn input_fire_pane_title_changed(wp: *mut window_pane, title: &str) {
 /// The foreground colour a pane's program is told when it asks (OSC
 /// 10): what a control client gave, the pane's style, or the terminal's
 /// own colour of an attached client. -1 when none is known.
-unsafe fn input_default_fg(wp: *mut window_pane) -> i32 {
+unsafe fn input_default_fg(wp: *mut WindowPane) -> i32 {
     unsafe {
         let mut c = window_pane_get_fg_control_client(wp);
         if c == -1 {
@@ -753,7 +753,7 @@ pub enum InputRequestData<'a> {
 /// that showed the pane's window and was used last. When there is no
 /// such client the request is taken back.
 unsafe fn input_add_request(
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
     parser: *mut InputParser,
     id: u64,
     kind: RequestKind,
@@ -807,7 +807,7 @@ unsafe fn input_add_request(
 }
 
 /// Writes an answer to a pane's program, outside a parse.
-unsafe fn input_write_reply(wp: *mut window_pane, reply: &[u8]) {
+unsafe fn input_write_reply(wp: *mut WindowPane, reply: &[u8]) {
     unsafe {
         if wp.is_null() {
             return;
@@ -823,7 +823,7 @@ unsafe fn input_write_reply(wp: *mut window_pane, reply: &[u8]) {
 /// clients. `answer` is what the terminal said to the request that was
 /// answered.
 unsafe fn input_release(
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
     released: Vec<Released>,
     answer: Option<&InputRequestData>,
 ) {
@@ -915,7 +915,7 @@ pub unsafe fn input_cancel_requests(c: *mut Client) {
 
 /// Starts the pane's request timer when its parser has requests and the
 /// timer is not running.
-unsafe fn input_start_request_timer(wp: *mut window_pane) {
+unsafe fn input_start_request_timer(wp: *mut WindowPane) {
     unsafe {
         if (*wp).request_timer.is_some() || !(*wp).term.parser.has_requests() {
             return;

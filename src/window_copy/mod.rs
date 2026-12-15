@@ -38,9 +38,9 @@ use crate::screen_write::CtxSink;
 use tmux_format::draw::Drawn;
 use crate::*;
 
-pub static WINDOW_COPY_MODE: window_mode = window_mode {
+pub static WINDOW_COPY_MODE: WindowMode = WindowMode {
     name: "copy-mode",
-    flags: window_mode_flags::empty(),
+    flags: WindowModeFlags::empty(),
     init: window_copy_init,
     free: window_copy_free,
     resize: window_copy_resize,
@@ -56,7 +56,7 @@ pub static WINDOW_COPY_MODE: window_mode = window_mode {
 /// The screen copy or view mode shows a part of (3.8's `get_screen` of
 /// the two modes): the clone of the pane's screen it was started on.
 /// None for a mode that is neither.
-pub unsafe fn window_copy_get_screen(wme: *mut window_mode_entry) -> Option<*mut screen> {
+pub unsafe fn window_copy_get_screen(wme: *mut WindowModeEntry) -> Option<*mut screen> {
     unsafe {
         let mode = (*wme).mode;
         if !std::ptr::eq(mode, &WINDOW_COPY_MODE) && !std::ptr::eq(mode, &WINDOW_VIEW_MODE) {
@@ -66,9 +66,9 @@ pub unsafe fn window_copy_get_screen(wme: *mut window_mode_entry) -> Option<*mut
     }
 }
 
-pub static WINDOW_VIEW_MODE: window_mode = window_mode {
+pub static WINDOW_VIEW_MODE: WindowMode = WindowMode {
     name: "view-mode",
-    flags: window_mode_flags::empty(),
+    flags: WindowModeFlags::empty(),
     init: window_copy_view_init,
     free: window_copy_free,
     resize: window_copy_resize,
@@ -140,7 +140,7 @@ const WINDOW_COPY_REFRESH_INTERVAL: Duration = Duration::from_millis(50);
 ///
 /// # Safety
 /// `wme` must be a valid copy mode entry.
-unsafe fn window_copy_refresh_arm(wme: *mut window_mode_entry) {
+unsafe fn window_copy_refresh_arm(wme: *mut WindowModeEntry) {
     unsafe {
         let data: *mut window_copy_mode_data = (*wme).data.cast();
         if !(*data).mode.refresh_active {
@@ -177,7 +177,7 @@ unsafe fn window_copy_refresh_timer(pane_id: PaneId, entry: usize) {
             return;
         }
 
-        if (*wp).flags.intersects(window_pane_flags::PANE_UNSEENCHANGES) && (*data).mode.refresh_may_run() {
+        if (*wp).flags.intersects(WindowPaneFlags::PANE_UNSEENCHANGES) && (*data).mode.refresh_may_run() {
             let follow = (*data).mode.refresh_follows();
             // Refresh is only on for a mode that shows its own pane, whose
             // screen is another object than the mode.
@@ -187,8 +187,8 @@ unsafe fn window_copy_refresh_timer(pane_id: PaneId, entry: usize) {
             });
             window_copy_redraw_screen(wme);
             // The timer runs outside key handling, so force a repaint.
-            (*wp).flags |= window_pane_flags::PANE_REDRAW;
-            (*wp).flags &= !window_pane_flags::PANE_UNSEENCHANGES;
+            (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
+            (*wp).flags &= !WindowPaneFlags::PANE_UNSEENCHANGES;
         }
 
         window_copy_refresh_arm(wme);
@@ -232,7 +232,7 @@ unsafe fn window_copy_scroll_timer_fire(pane_id: PaneId) {
 /// Make the data of a mode that shows `backing` and hang it on the mode
 /// entry. The caller gives it back to `window_copy_free`.
 pub unsafe fn window_copy_common_init(
-    wme: *mut window_mode_entry,
+    wme: *mut WindowModeEntry,
     backing: Box<screen>,
 ) -> *mut window_copy_mode_data {
     unsafe {
@@ -274,7 +274,7 @@ pub unsafe fn window_copy_common_init(
 }
 
 pub unsafe fn window_copy_init(
-    wme: NonNull<window_mode_entry>,
+    wme: NonNull<WindowModeEntry>,
     _fs: *mut cmd_find_state,
     args: *mut args,
 ) -> *mut screen {
@@ -325,7 +325,7 @@ pub unsafe fn window_copy_init(
 }
 
 pub unsafe fn window_copy_view_init(
-    wme: NonNull<window_mode_entry>,
+    wme: NonNull<WindowModeEntry>,
     _fs: *mut cmd_find_state,
     _args: *mut args,
 ) -> *mut screen {
@@ -350,7 +350,7 @@ pub unsafe fn window_copy_view_init(
     }
 }
 
-pub unsafe fn window_copy_free(wme: NonNull<window_mode_entry>) {
+pub unsafe fn window_copy_free(wme: NonNull<WindowModeEntry>) {
     unsafe {
         let wme = wme.as_ptr();
         let data: *mut window_copy_mode_data = (*wme).data.cast();
@@ -372,7 +372,7 @@ pub unsafe fn window_copy_free(wme: NonNull<window_mode_entry>) {
 ///
 /// # Safety
 /// `wp` must be a registered pane.
-pub unsafe fn window_copy_view_mode(wp: *mut window_pane) -> Option<*mut window_pane> {
+pub unsafe fn window_copy_view_mode(wp: *mut WindowPane) -> Option<*mut WindowPane> {
     unsafe {
         let id = pane_id_from_ptr(wp);
         let wme = (*wp).modes.first().copied().unwrap_or(null_mut());
@@ -391,9 +391,9 @@ pub unsafe fn window_copy_view_mode(wp: *mut window_pane) -> Option<*mut window_
 ///
 /// # Safety
 /// `wp` must be a registered pane whose first mode is view mode.
-pub unsafe fn window_copy_add(wp: *mut window_pane, parse: bool, text: &[u8]) {
+pub unsafe fn window_copy_add(wp: *mut WindowPane, parse: bool, text: &[u8]) {
     unsafe {
-        let wme: *mut window_mode_entry = (*wp).modes.first().copied().unwrap_or(null_mut());
+        let wme: *mut WindowModeEntry = (*wp).modes.first().copied().unwrap_or(null_mut());
         debug_assert!(!wme.is_null() && std::ptr::eq((*wme).mode, &raw const WINDOW_VIEW_MODE));
         let data: *mut window_copy_mode_data = (*wme).data.cast();
 
@@ -423,7 +423,7 @@ pub unsafe fn window_copy_add(wp: *mut window_pane, parse: bool, text: &[u8]) {
 ///
 /// # Safety
 /// `wp` must be a registered pane.
-pub unsafe fn window_copy_set_line_numbers(wp: *mut window_pane, enabled: bool) {
+pub unsafe fn window_copy_set_line_numbers(wp: *mut WindowPane, enabled: bool) {
     unsafe {
         let wme = (*wp).modes.first().copied().unwrap_or(null_mut());
         if wme.is_null() || !std::ptr::eq((*wme).mode, &raw const WINDOW_COPY_MODE) {
@@ -435,14 +435,14 @@ pub unsafe fn window_copy_set_line_numbers(wp: *mut window_pane, enabled: bool) 
     }
 }
 
-pub unsafe fn window_copy_pageup(wp: *mut window_pane, half_page: i32) {
+pub unsafe fn window_copy_pageup(wp: *mut WindowPane, half_page: i32) {
     unsafe {
         window_copy_pageup1((*wp).modes.first().copied().unwrap_or(null_mut()), half_page);
     }
 }
 
 /// Moves a page, or with `half_page` half a page, into the history.
-pub unsafe fn window_copy_pageup1(wme: *mut window_mode_entry, half_page: i32) {
+pub unsafe fn window_copy_pageup1(wme: *mut WindowModeEntry, half_page: i32) {
     unsafe {
         window_copy_draw(wme, |mode, sink, look, host| {
             mode.pageup(sink, look, host, half_page != 0);
@@ -450,7 +450,7 @@ pub unsafe fn window_copy_pageup1(wme: *mut window_mode_entry, half_page: i32) {
     }
 }
 
-pub unsafe fn window_copy_pagedown(wp: *mut window_pane, half_page: i32, scroll_exit: bool) {
+pub unsafe fn window_copy_pagedown(wp: *mut WindowPane, half_page: i32, scroll_exit: bool) {
     unsafe {
         if window_copy_pagedown1((*wp).modes.first().copied().unwrap_or(null_mut()), half_page, scroll_exit) {
             window_pane_reset_mode(wp);
@@ -462,7 +462,7 @@ pub unsafe fn window_copy_pagedown(wp: *mut window_pane, half_page: i32, scroll_
 /// Returns true when the mode is to end: `scroll_exit` is set and the
 /// view reached the end.
 pub unsafe fn window_copy_pagedown1(
-    wme: *mut window_mode_entry,
+    wme: *mut WindowModeEntry,
     half_page: i32,
     scroll_exit: bool,
 ) -> bool {
@@ -479,7 +479,7 @@ pub unsafe fn window_copy_pagedown1(
 /// # Safety
 /// The pane's mode entries and their data must be valid, and must not
 /// change while the reference is held.
-pub unsafe fn window_copy_mode_of(wp: &window_pane) -> Option<&CopyMode> {
+pub unsafe fn window_copy_mode_of(wp: &WindowPane) -> Option<&CopyMode> {
     let wme = *wp.modes.first()?;
     // SAFETY: the caller keeps the entry and its data valid.
     unsafe {
@@ -494,7 +494,7 @@ pub unsafe fn window_copy_mode_of(wp: &window_pane) -> Option<&CopyMode> {
 /// Adds the mode's formats to `ft` (`window_copy_formats`): the values
 /// the core works out, and callbacks for the word, line, hyperlink and
 /// match under the cursor.
-pub unsafe fn window_copy_formats(wme: *mut window_mode_entry, ft: *mut format_tree) {
+pub unsafe fn window_copy_formats(wme: *mut WindowModeEntry, ft: *mut format_tree) {
     unsafe {
         let data: *mut window_copy_mode_data = (*wme).data.cast();
         let oo = (*window_pane_window(pane_ptr_from_id((*wme).wp))).options;
@@ -510,13 +510,13 @@ pub unsafe fn window_copy_formats(wme: *mut window_mode_entry, ft: *mut format_t
     }
 }
 
-pub unsafe fn window_copy_size_changed(wme: *mut window_mode_entry) {
+pub unsafe fn window_copy_size_changed(wme: *mut WindowModeEntry) {
     unsafe {
         window_copy_draw(wme, CopyMode::size_changed);
     }
 }
 
-pub unsafe fn window_copy_resize(wme: NonNull<window_mode_entry>, sx: u32, sy: u32) {
+pub unsafe fn window_copy_resize(wme: NonNull<WindowModeEntry>, sx: u32, sy: u32) {
     unsafe {
         let wme = wme.as_ptr();
         let data: *mut window_copy_mode_data = (*wme).data.cast();
@@ -557,7 +557,7 @@ pub unsafe fn window_copy_resize(wme: NonNull<window_mode_entry>, sx: u32, sy: u
     }
 }
 
-pub unsafe fn window_copy_key_table(wme: *mut window_mode_entry) -> *const u8 {
+pub unsafe fn window_copy_key_table(wme: *mut WindowModeEntry) -> *const u8 {
     unsafe {
         if matches!(
             modekey::try_from(
@@ -577,9 +577,9 @@ pub unsafe fn window_copy_key_table(wme: *mut window_mode_entry) -> *const u8 {
 /// others in the adapter. After it the search marks are cleared as the
 /// table says, and the mode is drawn again or left.
 pub unsafe fn window_copy_command(
-    wme: NonNull<window_mode_entry>,
+    wme: NonNull<WindowModeEntry>,
     c: *mut Client,
-    s: *mut session,
+    s: *mut Session,
     wl: Option<WinlinkId>,
     args: *mut args,
     m: *mut mouse_event,
@@ -658,9 +658,9 @@ pub unsafe fn window_copy_command(
 /// a valid session or null, `args` the arguments of send-keys and
 /// `wargs` the command's arguments parsed with its template.
 unsafe fn window_copy_run_core(
-    wme: *mut window_mode_entry,
+    wme: *mut WindowModeEntry,
     c: *mut Client,
-    s: *mut session,
+    s: *mut Session,
     wl: Option<WinlinkId>,
     args: *mut args,
     wargs: *mut args,
@@ -752,7 +752,7 @@ unsafe fn window_copy_run_core(
         }
         // What refresh-now showed is seen.
         if cmd == C::RefreshNow && (*data).mode.refresh_allowed() {
-            (*wp).flags &= !window_pane_flags::PANE_UNSEENCHANGES;
+            (*wp).flags &= !WindowPaneFlags::PANE_UNSEENCHANGES;
         }
         action
     }
@@ -766,7 +766,7 @@ unsafe fn window_copy_run_core(
 /// `wme` must be a valid copy mode entry and `args` the arguments of
 /// send-keys.
 unsafe fn window_copy_expand_search_string(
-    wme: *mut window_mode_entry,
+    wme: *mut WindowModeEntry,
     args: *mut args,
     arg: Option<&[u8]>,
 ) -> Option<Vec<u8>> {
@@ -793,12 +793,12 @@ unsafe fn window_copy_expand_search_string(
 /// What the core asks the server, for the mode of one pane.
 struct CopyServerHost {
     /// The pane the mode is in.
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
     /// The hyperlinks of the mode's screen, a handle of its own, so the
     /// set may be read and changed while the core holds the mode.
     hyperlinks: Option<HyperlinksRef>,
     /// The session a pipe's job starts in, null for none.
-    session: *mut session,
+    session: *mut Session,
     /// What the core left to do, carried out when it is done.
     effects: RefCell<Vec<CopyEffect>>,
 }
@@ -875,7 +875,7 @@ impl CopyServerHost {
 ///
 /// # Safety
 /// `wp` must be a registered pane. Free the tree with `format_free`.
-unsafe fn window_copy_format_tree(wp: *mut window_pane) -> *mut format_tree {
+unsafe fn window_copy_format_tree(wp: *mut WindowPane) -> *mut format_tree {
     unsafe {
         let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, format_flags::FORMAT_NOMODE);
         format_defaults(ft, null_mut(), None, None, NonNull::new(wp));
@@ -941,8 +941,8 @@ impl CopyHost for CopyServerHost {
         // SAFETY: the pane is registered while its mode runs. Its flags
         // are not part of the mode.
         unsafe {
-            let had = (*self.wp).flags.intersects(window_pane_flags::PANE_REDRAW);
-            (*self.wp).flags &= !window_pane_flags::PANE_REDRAW;
+            let had = (*self.wp).flags.intersects(WindowPaneFlags::PANE_REDRAW);
+            (*self.wp).flags &= !WindowPaneFlags::PANE_REDRAW;
             had
         }
     }
@@ -950,7 +950,7 @@ impl CopyHost for CopyServerHost {
     fn restore_redraw(&self) {
         // SAFETY: as for take_redraw.
         unsafe {
-            (*self.wp).flags |= window_pane_flags::PANE_REDRAW;
+            (*self.wp).flags |= WindowPaneFlags::PANE_REDRAW;
         }
     }
 
@@ -974,9 +974,9 @@ impl CopyHost for CopyServerHost {
 ///
 /// # Safety
 /// `wme` must be a valid mode entry of a pane that is registered.
-unsafe fn window_copy_look(wme: *mut window_mode_entry) -> CopyLook {
+unsafe fn window_copy_look(wme: *mut WindowModeEntry) -> CopyLook {
     unsafe {
-        let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
+        let wp: *mut WindowPane = pane_ptr_from_id((*wme).wp);
         let oo: *mut Options = (*window_pane_window(wp)).options;
         let ft = window_copy_format_tree(wp);
         let cell = |name: &str| {
@@ -1022,7 +1022,7 @@ unsafe fn window_copy_look(wme: *mut window_mode_entry) -> CopyLook {
 ///
 /// # Safety
 /// `wme` must be a valid mode entry of a pane that is registered.
-unsafe fn window_copy_keys(wme: *mut window_mode_entry) -> modekey {
+unsafe fn window_copy_keys(wme: *mut WindowModeEntry) -> modekey {
     unsafe {
         let oo = (*window_pane_window(pane_ptr_from_id((*wme).wp))).options;
         modekey::try_from(options_get_number_(oo, "mode-keys") as i32).expect("invalid modekey")
@@ -1034,7 +1034,7 @@ unsafe fn window_copy_keys(wme: *mut window_mode_entry) -> modekey {
 ///
 /// # Safety
 /// `wme` must be a valid mode entry of a pane that is registered.
-unsafe fn window_copy_line_numbers_option(wme: *mut window_mode_entry) -> LineNumbers {
+unsafe fn window_copy_line_numbers_option(wme: *mut WindowModeEntry) -> LineNumbers {
     unsafe {
         let oo = (*window_pane_window(pane_ptr_from_id((*wme).wp))).options;
         LineNumbers::from_option(options_get_number_(oo, "copy-mode-line-numbers"))
@@ -1050,7 +1050,7 @@ unsafe fn window_copy_line_numbers_option(wme: *mut window_mode_entry) -> LineNu
 /// # Safety
 /// `wme` must be a valid copy mode entry, the first mode of its pane.
 unsafe fn window_copy_draw<R>(
-    wme: *mut window_mode_entry,
+    wme: *mut WindowModeEntry,
     f: impl FnOnce(&mut CopyMode, &mut CtxSink, &CopyLook, &CopyServerHost) -> R,
 ) -> R {
     unsafe { window_copy_draw_in(wme, null_mut(), f) }
@@ -1061,12 +1061,12 @@ unsafe fn window_copy_draw<R>(
 /// # Safety
 /// As `window_copy_draw`, and `s` must be a valid session or null.
 unsafe fn window_copy_draw_in<R>(
-    wme: *mut window_mode_entry,
-    s: *mut session,
+    wme: *mut WindowModeEntry,
+    s: *mut Session,
     f: impl FnOnce(&mut CopyMode, &mut CtxSink, &CopyLook, &CopyServerHost) -> R,
 ) -> R {
     unsafe {
-        let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
+        let wp: *mut WindowPane = pane_ptr_from_id((*wme).wp);
         let data: *mut window_copy_mode_data = (*wme).data.cast();
         // The pane shows the mode's screen: C wrote to the pane's screen.
         debug_assert!(std::ptr::eq((*wp).screen, &raw const (*data).mode.screen));
@@ -1091,7 +1091,7 @@ unsafe fn window_copy_draw_in<R>(
 /// # Safety
 /// `wme` must be a valid copy mode entry.
 unsafe fn window_copy_draw_screen<R>(
-    wme: *mut window_mode_entry,
+    wme: *mut WindowModeEntry,
     f: impl FnOnce(&mut CopyMode, &mut CtxSink, &CopyLook, &CopyServerHost) -> R,
 ) -> R {
     unsafe {
@@ -1114,7 +1114,7 @@ unsafe fn window_copy_draw_screen<R>(
 
 
 /// Draws `ny` rows from row `py`.
-pub unsafe fn window_copy_redraw_lines(wme: *mut window_mode_entry, py: u32, ny: u32) {
+pub unsafe fn window_copy_redraw_lines(wme: *mut WindowModeEntry, py: u32, ny: u32) {
     unsafe {
         window_copy_draw(wme, |mode, sink, look, host| {
             mode.redraw_lines(sink, look, host, py, ny);
@@ -1124,7 +1124,7 @@ pub unsafe fn window_copy_redraw_lines(wme: *mut window_mode_entry, py: u32, ny:
 
 /// Redraw after a style change, recomputing the selection so it uses the
 /// new mode-style.
-pub unsafe fn window_copy_style_changed(wme: NonNull<window_mode_entry>) {
+pub unsafe fn window_copy_style_changed(wme: NonNull<WindowModeEntry>) {
     unsafe {
         let wme = wme.as_ptr();
         let data: *mut window_copy_mode_data = (*wme).data.cast();
@@ -1136,7 +1136,7 @@ pub unsafe fn window_copy_style_changed(wme: NonNull<window_mode_entry>) {
 }
 
 /// Draws every row of the mode's screen.
-pub unsafe fn window_copy_redraw_screen(wme: *mut window_mode_entry) {
+pub unsafe fn window_copy_redraw_screen(wme: *mut WindowModeEntry) {
     unsafe {
         window_copy_draw(wme, |mode, sink, look, host| {
             mode.redraw_screen(sink, look, host);
@@ -1147,7 +1147,7 @@ pub unsafe fn window_copy_redraw_screen(wme: *mut window_mode_entry) {
 
 
 /// Moves the cursor to `cx`, `cy`.
-pub unsafe fn window_copy_update_cursor(wme: *mut window_mode_entry, cx: u32, cy: u32) {
+pub unsafe fn window_copy_update_cursor(wme: *mut WindowModeEntry, cx: u32, cy: u32) {
     unsafe {
         window_copy_draw(wme, |mode, sink, look, host| {
             mode.update_cursor(sink, look, host, cx, cy);
@@ -1159,7 +1159,7 @@ pub unsafe fn window_copy_update_cursor(wme: *mut window_mode_entry, cx: u32, cy
 /// Moves the selection's end to the cursor and sets the selection on the
 /// mode's screen. Returns 1 when it is set.
 pub unsafe fn window_copy_set_selection(
-    wme: *mut window_mode_entry,
+    wme: *mut WindowModeEntry,
     may_redraw: i32,
     no_reset: i32,
 ) -> i32 {
@@ -1236,7 +1236,7 @@ pub unsafe fn window_copy_drag_update(c: *mut Client, m: *mut mouse_event) {
         let Some(wp) = cmd_mouse_pane(&*m, null_mut(), null_mut()) else {
             return;
         };
-        let wme: *mut window_mode_entry = (*wp.as_ptr()).modes.first().copied().unwrap_or(null_mut());
+        let wme: *mut WindowModeEntry = (*wp.as_ptr()).modes.first().copied().unwrap_or(null_mut());
         if wme.is_null() {
             return;
         }

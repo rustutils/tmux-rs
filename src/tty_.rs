@@ -885,7 +885,7 @@ pub(crate) unsafe fn tty_target_redraw(target: WriteTarget) {
             WriteTarget::Pane(id) => {
                 let wp = pane_ptr_from_id(Some(id));
                 if !wp.is_null() {
-                    (*wp).flags |= window_pane_flags::PANE_REDRAW;
+                    (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
                 }
             }
             WriteTarget::Popup(cid) => {
@@ -946,14 +946,14 @@ unsafe fn tty_target_shown(
 
                 if (*wp)
                     .flags
-                    .intersects(window_pane_flags::PANE_REDRAW | window_pane_flags::PANE_DROP)
+                    .intersects(WindowPaneFlags::PANE_REDRAW | WindowPaneFlags::PANE_DROP)
                 {
                     return Shown::Stop;
                 }
                 if (*c).flags.intersects(ClientFlag::REDRAWWINDOW) {
                     // Redraw is already deferred to redraw the window,
                     // which will redraw this pane too.
-                    (*wp).flags |= window_pane_flags::PANE_REDRAW;
+                    (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
                     return Shown::Stop;
                 }
 
@@ -1224,7 +1224,7 @@ pub(crate) unsafe fn tty_write_image(target: WriteTarget, geo: Option<PaneGeomet
 /// # Safety
 /// `c`, `wp` and `s` must be valid.
 #[cfg(feature = "sixel")]
-pub unsafe fn tty_draw_images(c: *mut Client, wp: *mut window_pane, s: *mut screen) {
+pub unsafe fn tty_draw_images(c: *mut Client, wp: *mut WindowPane, s: *mut screen) {
     unsafe {
         if winlink_window((*client_get_session(c)).curw_id()) != window_pane_window(wp) {
             return;
@@ -1438,7 +1438,7 @@ pub unsafe fn tty_window_offset1(c: *mut Client) -> ClientView {
 }
 
 /// Update stored offsets for a window and redraw if necessary.
-pub unsafe fn tty_update_window_offset(w: *mut window) {
+pub unsafe fn tty_update_window_offset(w: *mut Window) {
     unsafe {
         for c in clients_iter() {
             if !client_get_session(c).is_null()
@@ -1577,7 +1577,7 @@ pub(crate) unsafe fn tty_out_style<'a>(
 }
 
 
-pub unsafe fn tty_window_default_style(gc: *mut GridCell, wp: *mut window_pane) {
+pub unsafe fn tty_window_default_style(gc: *mut GridCell, wp: *mut WindowPane) {
     unsafe {
         memcpy__(gc, &raw const GRID_DEFAULT_CELL);
         (*gc).fg = (*wp).term.palette.fg;
@@ -1591,13 +1591,13 @@ pub unsafe fn tty_window_default_style(gc: *mut GridCell, wp: *mut window_pane) 
 ///
 /// # Safety
 /// `gc` must be valid to write and `wp` a valid pane of a valid window.
-pub unsafe fn tty_default_colours(gc: *mut GridCell, wp: *mut window_pane) -> u32 {
+pub unsafe fn tty_default_colours(gc: *mut GridCell, wp: *mut WindowPane) -> u32 {
     unsafe {
         memcpy__(gc, &raw const GRID_DEFAULT_CELL);
 
-        if (*wp).flags.intersects(window_pane_flags::PANE_STYLECHANGED) {
+        if (*wp).flags.intersects(WindowPaneFlags::PANE_STYLECHANGED) {
             // log_debug("%%%u: style changed", (*wp).id);
-            (*wp).flags &= !window_pane_flags::PANE_STYLECHANGED;
+            (*wp).flags &= !WindowPaneFlags::PANE_STYLECHANGED;
             let ((active, active_dim), (normal, dim)) = crate::format::format_pane_styles(wp);
             (*wp).cached_active_gc = active;
             (*wp).cached_active_dim = active_dim;

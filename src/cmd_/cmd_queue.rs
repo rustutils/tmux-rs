@@ -508,7 +508,7 @@ pub(crate) use cmdq_insert_hook;
 /// with its arguments and flags in the payload, unless its state says
 /// no hooks.
 pub unsafe fn cmdq_insert_hook_(
-    _s: *mut session,
+    _s: *mut Session,
     item: *mut cmdq_item,
     current: *mut cmd_find_state,
     format_args: std::fmt::Arguments,

@@ -74,7 +74,7 @@ pub unsafe fn payload_client(c: *mut Client) -> PayloadValue {
 ///
 /// # Safety
 /// `s` must be a valid session.
-pub unsafe fn payload_session(s: *mut session) -> PayloadValue {
+pub unsafe fn payload_session(s: *mut Session) -> PayloadValue {
     unsafe {
         PayloadValue::Session {
             id: SessionId((*s).id),
@@ -87,7 +87,7 @@ pub unsafe fn payload_session(s: *mut session) -> PayloadValue {
 ///
 /// # Safety
 /// `w` must be a valid window.
-pub unsafe fn payload_window(w: *mut window) -> PayloadValue {
+pub unsafe fn payload_window(w: *mut Window) -> PayloadValue {
     unsafe {
         PayloadValue::Window {
             id: WindowId((*w).id),
@@ -100,7 +100,7 @@ pub unsafe fn payload_window(w: *mut window) -> PayloadValue {
 ///
 /// # Safety
 /// `wp` must be a valid pane.
-pub unsafe fn payload_pane(wp: *mut window_pane) -> PayloadValue {
+pub unsafe fn payload_pane(wp: *mut WindowPane) -> PayloadValue {
     unsafe { PayloadValue::Pane(PaneId((*wp).id)) }
 }
 
@@ -302,7 +302,7 @@ pub unsafe fn events_fire_client(name: &str, c: *mut Client) {
 ///
 /// # Safety
 /// `s` must be a valid session.
-pub unsafe fn payload_for_session(s: *mut session) -> Payload {
+pub unsafe fn payload_for_session(s: *mut Session) -> Payload {
     unsafe {
         let mut payload = Payload::new();
         if session_alive(s) {
@@ -319,7 +319,7 @@ pub unsafe fn payload_for_session(s: *mut session) -> Payload {
 ///
 /// # Safety
 /// `s` must be a valid session.
-pub unsafe fn events_fire_session(name: &str, s: *mut session) {
+pub unsafe fn events_fire_session(name: &str, s: *mut Session) {
     unsafe { events_fire(name, payload_for_session(s), null_mut()) }
 }
 
@@ -327,7 +327,7 @@ pub unsafe fn events_fire_session(name: &str, s: *mut session) {
 ///
 /// # Safety
 /// `w` must be a valid window.
-pub unsafe fn payload_for_window(w: *mut window) -> Payload {
+pub unsafe fn payload_for_window(w: *mut Window) -> Payload {
     unsafe {
         let mut fs: cmd_find_state = zeroed();
         cmd_find_from_window(&raw mut fs, w, cmd_find_flags::empty());
@@ -342,7 +342,7 @@ pub unsafe fn payload_for_window(w: *mut window) -> Payload {
 ///
 /// # Safety
 /// `w` must be a valid window.
-pub unsafe fn events_fire_window(name: &str, w: *mut window) {
+pub unsafe fn events_fire_window(name: &str, w: *mut Window) {
     unsafe { events_fire(name, payload_for_window(w), null_mut()) }
 }
 
@@ -350,7 +350,7 @@ pub unsafe fn events_fire_window(name: &str, w: *mut window) {
 ///
 /// # Safety
 /// `wp` must be a valid pane in a valid window.
-pub unsafe fn payload_for_pane(wp: *mut window_pane) -> Payload {
+pub unsafe fn payload_for_pane(wp: *mut WindowPane) -> Payload {
     unsafe {
         let mut fs: cmd_find_state = zeroed();
         cmd_find_from_pane(&raw mut fs, wp, cmd_find_flags::empty());
@@ -368,7 +368,7 @@ pub unsafe fn payload_for_pane(wp: *mut window_pane) -> Payload {
 ///
 /// # Safety
 /// `wp` must be a valid pane in a valid window.
-pub unsafe fn events_fire_pane(name: &str, wp: *mut window_pane) {
+pub unsafe fn events_fire_pane(name: &str, wp: *mut WindowPane) {
     unsafe { events_fire(name, payload_for_pane(wp), null_mut()) }
 }
 

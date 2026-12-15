@@ -1051,7 +1051,7 @@ bitflags::bitflags! {
     /// What a mode asks of the pane and window it is in (3.8's
     /// WINDOW_MODE_* flags).
     #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-    pub struct window_mode_flags: u32 {
+    pub struct WindowModeFlags: u32 {
         /// A zoomed pane in the mode shows no pane status line.
         const HIDE_PANE_STATUS = 0x1;
         /// Another mode replaces the mode instead of stacking on it.
@@ -1067,49 +1067,49 @@ bitflags::bitflags! {
 #[expect(clippy::type_complexity)]
 /// Window mode. Windows can be in several modes and this is used to call the
 /// right function to handle input and output.
-struct window_mode {
+struct WindowMode {
     name: &'static str,
-    flags: window_mode_flags,
+    flags: WindowModeFlags,
     default_format: Option<&'static str>,
 
-    init: unsafe fn(NonNull<window_mode_entry>, *mut cmd_find_state, *mut args) -> *mut screen,
-    free: unsafe fn(NonNull<window_mode_entry>),
-    resize: unsafe fn(NonNull<window_mode_entry>, u32, u32),
-    update: Option<unsafe fn(NonNull<window_mode_entry>)>,
+    init: unsafe fn(NonNull<WindowModeEntry>, *mut cmd_find_state, *mut args) -> *mut screen,
+    free: unsafe fn(NonNull<WindowModeEntry>),
+    resize: unsafe fn(NonNull<WindowModeEntry>, u32, u32),
+    update: Option<unsafe fn(NonNull<WindowModeEntry>)>,
     /// Called when the pane's styles may have changed, so the mode can
     /// redraw what it drew with them.
-    style_changed: Option<unsafe fn(NonNull<window_mode_entry>)>,
+    style_changed: Option<unsafe fn(NonNull<WindowModeEntry>)>,
     key: Option<
         unsafe fn(
-            NonNull<window_mode_entry>,
+            NonNull<WindowModeEntry>,
             *mut Client,
-            *mut session,
+            *mut Session,
             Option<WinlinkId>,
             KeyCode,
             *mut mouse_event,
         ),
     >,
 
-    key_table: Option<unsafe fn(*mut window_mode_entry) -> *const u8>,
+    key_table: Option<unsafe fn(*mut WindowModeEntry) -> *const u8>,
     command: Option<
         unsafe fn(
-            NonNull<window_mode_entry>,
+            NonNull<WindowModeEntry>,
             *mut Client,
-            *mut session,
+            *mut Session,
             Option<WinlinkId>,
             *mut args,
             *mut mouse_event,
         ),
     >,
-    formats: Option<unsafe fn(*mut window_mode_entry, *mut format_tree)>,
+    formats: Option<unsafe fn(*mut WindowModeEntry, *mut format_tree)>,
 }
 
 // Active window mode.
-struct window_mode_entry {
+struct WindowModeEntry {
     wp: Option<PaneId>,
     swp: Option<PaneId>,
 
-    mode: *const window_mode,
+    mode: *const WindowMode,
     data: *mut c_void,
 
     screen: *mut screen,
@@ -1125,24 +1125,24 @@ struct window_mode_entry {
 /// Offsets into pane buffer.
 
 #[derive(Copy, Clone)]
-struct window_pane_offset {
+struct WindowPaneOffset {
     used: usize,
 }
 
 /// Queued pane resize.
 #[derive(Copy, Clone)]
-struct window_pane_resize {
+struct WindowPaneResize {
     sx: u32,
     sy: u32,
     osx: u32,
     osy: u32,
 }
-type window_pane_resizes = Vec<window_pane_resize>;
+type WindowPaneResizes = Vec<WindowPaneResize>;
 
 bitflags::bitflags! {
     #[repr(transparent)]
     #[derive(Copy, Clone, Eq, PartialEq)]
-    struct window_pane_flags : i32 {
+    struct WindowPaneFlags : i32 {
         const PANE_REDRAW = 0x1;
         const PANE_DROP = 0x2;
         const PANE_FOCUSED = 0x4;
@@ -1179,7 +1179,7 @@ bitflags::bitflags! {
 }
 
 /// Child window structure.
-struct window_pane {
+struct WindowPane {
     id: u32,
     active_point: u32,
 
@@ -1192,7 +1192,7 @@ struct window_pane {
     xoff: i32,
     yoff: i32,
 
-    flags: window_pane_flags,
+    flags: WindowPaneFlags,
 
     /// The command the pane runs, empty for the default shell.
     argv: Vec<CString>,
@@ -1214,10 +1214,10 @@ struct window_pane {
     /// Calloop write registration for the PTY fd.
     event_write: Option<IoHandle>,
 
-    offset: window_pane_offset,
+    offset: WindowPaneOffset,
     base_offset: usize,
 
-    resize_queue: window_pane_resizes,
+    resize_queue: WindowPaneResizes,
     resize_timer: Option<TimerHandle>,
     /// Ends synchronized output (`MODE_SYNC`) a second after the
     /// program turned it on.
@@ -1266,7 +1266,7 @@ struct window_pane {
     pipe_read: Option<IoHandle>,
     /// Calloop write registration for the pipe fd.
     pipe_write: Option<IoHandle>,
-    pipe_offset: window_pane_offset,
+    pipe_offset: WindowPaneOffset,
 
     screen: *mut screen,
     /// What the pane's program changes: its screen and palette
@@ -1279,7 +1279,7 @@ struct window_pane {
     /// format (two cells in). The mouse finds control ranges with them.
     status_ranges: Vec<StyleRange>,
 
-    modes: Vec<*mut window_mode_entry>,
+    modes: Vec<*mut WindowModeEntry>,
 
     searchstr: Option<String>,
     searchregex: i32,
@@ -1304,23 +1304,23 @@ struct window_pane {
     /// exits, and its client (3.8's `wp->wait_item`).
     wait_item: Option<(ItemId, Option<ClientId>)>,
 }
-type window_pane_tree = BTreeMap<u32, *mut window_pane>;
+type WindowPaneTree = BTreeMap<u32, *mut WindowPane>;
 
 bitflags::bitflags! {
     #[repr(transparent)]
     #[derive(Copy, Clone, Eq, PartialEq)]
-    struct window_flag: i32 {
+    struct WindowFlag: i32 {
         const BELL = 0x1;
         const ACTIVITY = 0x2;
         const SILENCE = 0x4;
     }
 }
-const WINDOW_ALERTFLAGS: window_flag = window_flag::BELL
-    .union(window_flag::ACTIVITY)
-    .union(window_flag::SILENCE);
+const WINDOW_ALERTFLAGS: WindowFlag = WindowFlag::BELL
+    .union(WindowFlag::ACTIVITY)
+    .union(WindowFlag::SILENCE);
 
 /// Window structure.
-struct window {
+struct Window {
     id: u32,
     /// The client that used the window last, for window-size latest.
     latest: Option<ClientId>,
@@ -1353,7 +1353,7 @@ struct window {
     inside_cell: GridCell,
     /// The cell that fills what a client shows outside the window.
     outside_cell: GridCell,
-    flags: window_flag,
+    flags: WindowFlag,
 
     alerts_queued: i32,
 
@@ -1361,21 +1361,21 @@ struct window {
 
     references: u32,
 }
-type windows = BTreeMap<u32, *mut window>;
+type Windows = BTreeMap<u32, *mut Window>;
 
 bitflags::bitflags! {
     #[repr(transparent)]
     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-    struct winlink_flags: i32 {
+    struct WinlinkFlags: i32 {
         const WINLINK_BELL = 0x1;
         const WINLINK_ACTIVITY = 0x2;
         const WINLINK_SILENCE = 0x4;
         const WINLINK_VISITED = 0x8;
     }
 }
-const WINLINK_ALERTFLAGS: winlink_flags = winlink_flags::WINLINK_BELL
-    .union(winlink_flags::WINLINK_ACTIVITY)
-    .union(winlink_flags::WINLINK_SILENCE);
+const WINLINK_ALERTFLAGS: WinlinkFlags = WinlinkFlags::WINLINK_BELL
+    .union(WinlinkFlags::WINLINK_ACTIVITY)
+    .union(WinlinkFlags::WINLINK_SILENCE);
 
 // A winlink (a window in a session at an index) is links::Winlink, kept in
 // the Links store and named by WinlinkId.
@@ -1437,7 +1437,7 @@ pub struct WindowId(pub u32);
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PaneId(pub u32);
 
-struct session {
+struct Session {
     id: u32,
     name: Cow<'static, str>,
     cwd: Option<PathBuf>,
@@ -1465,7 +1465,7 @@ struct session {
     /// `Rc::make_mut`.
     environ: Rc<Environ>,
 }
-type sessions = BTreeMap<String, *mut session>;
+type Sessions = BTreeMap<String, *mut Session>;
 
 const MOUSE_MASK_BUTTONS: u32 = 195;
 const MOUSE_MASK_SHIFT: u32 = 4;

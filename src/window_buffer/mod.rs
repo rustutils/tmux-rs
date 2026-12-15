@@ -47,9 +47,9 @@ static WINDOW_BUFFER_MENU_ITEMS: [ModeMenuItem; 11] = [
     ModeMenuItem::new("Cancel", 'q' as u64),
 ];
 
-pub static WINDOW_BUFFER_MODE: window_mode = window_mode {
+pub static WINDOW_BUFFER_MODE: WindowMode = WindowMode {
     name: "buffer-mode",
-    flags: window_mode_flags::empty(),
+    flags: WindowModeFlags::empty(),
     default_format: Some(WINDOW_BUFFER_DEFAULT_FORMAT),
 
     init: window_buffer_init,
@@ -180,7 +180,7 @@ fn window_buffer_search(
 
 unsafe fn window_buffer_menu(mode: &BufferMode, c: *mut Client, key: KeyCode) {
     unsafe {
-        let wp: *mut window_pane = pane_ptr_from_id(mode.pane());
+        let wp: *mut WindowPane = pane_ptr_from_id(mode.pane());
 
         if let Some(wme) = (*wp).modes.first().copied().and_then(NonNull::new)
             && mode.is((*wme.as_ptr()).data)
@@ -222,7 +222,7 @@ unsafe fn window_buffer_get_key(
 }
 
 pub unsafe fn window_buffer_init(
-    wme: NonNull<window_mode_entry>,
+    wme: NonNull<WindowModeEntry>,
     fs: *mut cmd_find_state,
     args: *mut args,
 ) -> *mut screen {
@@ -265,7 +265,7 @@ pub unsafe fn window_buffer_init(
     }
 }
 
-pub unsafe fn window_buffer_free(wme: NonNull<window_mode_entry>) {
+pub unsafe fn window_buffer_free(wme: NonNull<WindowModeEntry>) {
     unsafe {
         if let Some(mode) = mode_tree_leave::<Buffers, Line>(wme) {
             // An editor still running no longer tells the mode.
@@ -277,7 +277,7 @@ pub unsafe fn window_buffer_free(wme: NonNull<window_mode_entry>) {
     }
 }
 
-pub unsafe fn window_buffer_resize(wme: NonNull<window_mode_entry>, sx: u32, sy: u32) {
+pub unsafe fn window_buffer_resize(wme: NonNull<WindowModeEntry>, sx: u32, sy: u32) {
     unsafe {
         if let Some(mode) = mode_tree_of::<Buffers, Line>(wme) {
             mode_tree_resize(&mode, sx, sy);
@@ -285,7 +285,7 @@ pub unsafe fn window_buffer_resize(wme: NonNull<window_mode_entry>, sx: u32, sy:
     }
 }
 
-pub unsafe fn window_buffer_update(wme: NonNull<window_mode_entry>) {
+pub unsafe fn window_buffer_update(wme: NonNull<WindowModeEntry>) {
     unsafe {
         let Some(mode) = mode_tree_of::<Buffers, Line>(wme) else {
             return;
@@ -294,7 +294,7 @@ pub unsafe fn window_buffer_update(wme: NonNull<window_mode_entry>) {
         mode_tree_build(&mode);
         mode_tree_draw(&mode);
         window_buffer_draw_waiting(&mode);
-        (*pane_ptr_from_id(mode.pane())).flags |= window_pane_flags::PANE_REDRAW;
+        (*pane_ptr_from_id(mode.pane())).flags |= WindowPaneFlags::PANE_REDRAW;
     }
 }
 
@@ -368,7 +368,7 @@ unsafe fn window_buffer_edited(ed: Edit, new: Option<Vec<u8>>) {
                 mode_tree_draw(mode);
                 window_buffer_draw_waiting(mode);
             }
-            (*wp).flags |= window_pane_flags::PANE_REDRAW;
+            (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
         }
     }
 }
@@ -402,9 +402,9 @@ unsafe fn window_buffer_start_edit(
 }
 
 pub unsafe fn window_buffer_key(
-    wme: NonNull<window_mode_entry>,
+    wme: NonNull<WindowModeEntry>,
     c: *mut Client,
-    _s: *mut session,
+    _s: *mut Session,
     _wl: Option<WinlinkId>,
     mut key: KeyCode,
     m: *mut mouse_event,
@@ -459,7 +459,7 @@ pub unsafe fn window_buffer_key(
         } else {
             mode_tree_draw(&mode);
             window_buffer_draw_waiting(&mode);
-            (*wp).flags |= window_pane_flags::PANE_REDRAW;
+            (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
         }
     }
 }

@@ -41,7 +41,7 @@ pub type PanePrompt = OwnedPrompt<PanePromptCallback>;
 ///
 /// # Safety
 /// `wp` must be a valid pane in a valid window.
-unsafe fn window_fire_pane_prompt(name: &str, wp: *mut window_pane, ty: PromptType) {
+unsafe fn window_fire_pane_prompt(name: &str, wp: *mut WindowPane, ty: PromptType) {
     unsafe {
         let mut payload = payload_for_pane(wp);
         payload.set_string("prompt_type", ty.name());
@@ -58,7 +58,7 @@ unsafe fn window_fire_pane_prompt(name: &str, wp: *mut window_pane, ty: PromptTy
 /// terminated.
 #[expect(clippy::too_many_arguments, reason = "3.8's window_pane_set_prompt")]
 pub unsafe fn window_pane_set_prompt(
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
     c: *mut Client,
     fs: *mut cmd_find_state,
     msg: *const u8,
@@ -74,7 +74,7 @@ pub unsafe fn window_pane_set_prompt(
         let setup = prompt_setup(s, fs, msg, input, ty, flags);
         let client = if c.is_null() { None } else { Some((*c).id) };
         (*wp).prompt = Some(Box::new(OwnedPrompt::new(setup, client, fs, callback)));
-        (*wp).flags |= window_pane_flags::PANE_REDRAW;
+        (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
 
         let pane = PaneId((*wp).id);
         let start = (*wp).prompt.as_ref().and_then(|pp| pp.prompt.incremental_start());
@@ -92,7 +92,7 @@ pub unsafe fn window_pane_set_prompt(
 ///
 /// # Safety
 /// `wp` must be a valid pane in a valid window.
-pub unsafe fn window_pane_clear_prompt(wp: *mut window_pane) {
+pub unsafe fn window_pane_clear_prompt(wp: *mut WindowPane) {
     unsafe { window_pane_remove_prompt(wp, true) }
 }
 
@@ -101,12 +101,12 @@ pub unsafe fn window_pane_clear_prompt(wp: *mut window_pane) {
 ///
 /// # Safety
 /// `wp` must be a valid pane, in a valid window if `fire`.
-pub unsafe fn window_pane_remove_prompt(wp: *mut window_pane, fire: bool) {
+pub unsafe fn window_pane_remove_prompt(wp: *mut WindowPane, fire: bool) {
     unsafe {
         let Some(pp) = (*wp).prompt.take() else {
             return;
         };
-        (*wp).flags |= window_pane_flags::PANE_REDRAW;
+        (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
         let ty = pp.ty;
         drop(pp);
         if fire && pane_from_id(PaneId((*wp).id)).is_some() {
@@ -119,7 +119,7 @@ pub unsafe fn window_pane_remove_prompt(wp: *mut window_pane, fire: bool) {
 ///
 /// # Safety
 /// `wp` must be a valid pane.
-pub unsafe fn window_pane_has_prompt(wp: *const window_pane) -> bool {
+pub unsafe fn window_pane_has_prompt(wp: *const WindowPane) -> bool {
     unsafe { (*wp).prompt.is_some() }
 }
 
@@ -128,7 +128,7 @@ pub unsafe fn window_pane_has_prompt(wp: *const window_pane) -> bool {
 ///
 /// # Safety
 /// `wp` must be a valid pane, `msg` and `input` null or NUL terminated.
-pub unsafe fn window_pane_update_prompt(wp: *mut window_pane, msg: *const u8, input: *const u8) {
+pub unsafe fn window_pane_update_prompt(wp: *mut WindowPane, msg: *const u8, input: *const u8) {
     unsafe {
         let Some(pp) = (*wp).prompt.as_mut() else {
             return;
@@ -138,7 +138,7 @@ pub unsafe fn window_pane_update_prompt(wp: *mut window_pane, msg: *const u8, in
         if let Some(pp) = (*wp).prompt.as_mut() {
             pp.prompt.update(setup.message, &setup.input);
         }
-        (*wp).flags |= window_pane_flags::PANE_REDRAW;
+        (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
     }
 }
 
@@ -174,7 +174,7 @@ unsafe fn window_pane_prompt_fire(pane: PaneId, fire: prompt::Fire, result: KeyR
             Some(pp) if pp.serial() == serial => {
                 pp.restore_callback(callback);
                 let result = pp.prompt.fired(&fire, said, result);
-                (*wp).flags |= window_pane_flags::PANE_REDRAW;
+                (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
                 result
             }
             _ => result,
@@ -187,7 +187,7 @@ unsafe fn window_pane_prompt_fire(pane: PaneId, fire: prompt::Fire, result: KeyR
 ///
 /// # Safety
 /// `c` must be null or a valid client with a session.
-unsafe fn window_pane_prompt_line(wp: *const window_pane, c: *mut Client) -> u32 {
+unsafe fn window_pane_prompt_line(wp: *const WindowPane, c: *mut Client) -> u32 {
     unsafe {
         if !c.is_null() && status_at_line(c) == 0 {
             0
@@ -205,7 +205,7 @@ unsafe fn window_pane_prompt_line(wp: *const window_pane, c: *mut Client) -> u32
 /// `wp` must be a valid pane in a valid window, `c` a valid client with
 /// a session, `m` null or the key's mouse event.
 pub unsafe fn window_pane_prompt_key(
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
     c: *mut Client,
     key: KeyCode,
     m: *const mouse_event,
@@ -270,7 +270,7 @@ pub unsafe fn window_pane_prompt_key(
             window_pane_clear_prompt(wp);
         }
         if out.redraw || !same {
-            (*wp).flags |= window_pane_flags::PANE_REDRAW;
+            (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
         }
         result
     }
@@ -280,7 +280,7 @@ pub unsafe fn window_pane_prompt_key(
 ///
 /// # Safety
 /// `wp` must be a valid pane. The pointer is valid while the prompt is.
-unsafe fn window_pane_prompt_state(wp: *mut window_pane) -> *mut cmd_find_state {
+unsafe fn window_pane_prompt_state(wp: *mut WindowPane) -> *mut cmd_find_state {
     unsafe {
         match (*wp).prompt.as_mut() {
             Some(pp) => &raw mut pp.state,
@@ -295,7 +295,7 @@ unsafe fn window_pane_prompt_state(wp: *mut window_pane) -> *mut cmd_find_state 
 ///
 /// # Safety
 /// `c` must be a valid client and `wp` a visible pane of its window.
-pub unsafe fn redraw_draw_pane_prompt(c: *mut Client, view: &screen_redraw::RedrawView, wp: *mut window_pane) {
+pub unsafe fn redraw_draw_pane_prompt(c: *mut Client, view: &screen_redraw::RedrawView, wp: *mut WindowPane) {
     unsafe {
         let Some(pr) = (*wp).prompt.as_ref().map(|pp| &raw const pp.prompt) else {
             return;
@@ -347,7 +347,7 @@ pub unsafe fn redraw_draw_pane_prompt(c: *mut Client, view: &screen_redraw::Redr
 /// # Safety
 /// `c` must be a valid client with a session and `wp` a valid pane of
 /// its window.
-pub unsafe fn server_client_prompt_cursor(c: *mut Client, wp: *mut window_pane) -> Option<(u32, u32, bool)> {
+pub unsafe fn server_client_prompt_cursor(c: *mut Client, wp: *mut WindowPane) -> Option<(u32, u32, bool)> {
     unsafe {
         if !window_pane_has_prompt(wp) {
             return None;

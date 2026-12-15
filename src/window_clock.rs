@@ -16,9 +16,9 @@ use std::time::Duration;
 use crate::options_::*;
 use crate::*;
 
-pub static WINDOW_CLOCK_MODE: window_mode = window_mode {
+pub static WINDOW_CLOCK_MODE: WindowMode = WindowMode {
     name: "clock-mode",
-    flags: window_mode_flags::empty(),
+    flags: WindowModeFlags::empty(),
 
     init: window_clock_init,
     free: window_clock_free,
@@ -191,17 +191,17 @@ unsafe fn window_clock_timer_fire(pane_id: PaneId, entry: usize) {
         (*data).tim = t;
 
         window_clock_draw_screen(NonNull::new_unchecked(wme));
-        (*wp).flags |= window_pane_flags::PANE_REDRAW;
+        (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
     }
 }
 
 pub unsafe fn window_clock_init(
-    wme: NonNull<window_mode_entry>,
+    wme: NonNull<WindowModeEntry>,
     _fs: *mut cmd_find_state,
     _args: *mut args,
 ) -> *mut screen {
     unsafe {
-        let wp: *mut window_pane = pane_ptr_from_id((*wme.as_ptr()).wp);
+        let wp: *mut WindowPane = pane_ptr_from_id((*wme.as_ptr()).wp);
 
         let data = Box::leak(Box::new(window_clock_mode_data {
             screen: screen_placeholder(),
@@ -228,7 +228,7 @@ pub unsafe fn window_clock_init(
     }
 }
 
-pub unsafe fn window_clock_free(wme: NonNull<window_mode_entry>) {
+pub unsafe fn window_clock_free(wme: NonNull<WindowModeEntry>) {
     unsafe {
         let data = (*wme.as_ptr()).data as *mut window_clock_mode_data;
 
@@ -239,7 +239,7 @@ pub unsafe fn window_clock_free(wme: NonNull<window_mode_entry>) {
     }
 }
 
-pub unsafe fn window_clock_resize(wme: NonNull<window_mode_entry>, sx: u32, sy: u32) {
+pub unsafe fn window_clock_resize(wme: NonNull<WindowModeEntry>, sx: u32, sy: u32) {
     unsafe {
         let data = (*wme.as_ptr()).data as *mut window_clock_mode_data;
         let s = &raw mut (*data).screen;
@@ -250,9 +250,9 @@ pub unsafe fn window_clock_resize(wme: NonNull<window_mode_entry>, sx: u32, sy: 
 }
 
 pub unsafe fn window_clock_key(
-    wme: NonNull<window_mode_entry>,
+    wme: NonNull<WindowModeEntry>,
     _c: *mut Client,
-    _s: *mut session,
+    _s: *mut Session,
     _wl: Option<WinlinkId>,
     _key: KeyCode,
     _m: *mut mouse_event,
@@ -262,7 +262,7 @@ pub unsafe fn window_clock_key(
     }
 }
 
-pub unsafe fn window_clock_draw_screen(wme: NonNull<window_mode_entry>) {
+pub unsafe fn window_clock_draw_screen(wme: NonNull<WindowModeEntry>) {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
         let data = (*wme.as_ptr()).data as *mut window_clock_mode_data;

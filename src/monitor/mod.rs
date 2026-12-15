@@ -57,9 +57,9 @@ pub fn monitor_items(set: &MonitorSet) -> Vec<MonitorItem> {
 /// `c` must be null or valid, the others null or valid.
 unsafe fn monitor_create_formats(
     c: *mut Client,
-    s: *mut session,
+    s: *mut Session,
     wl: Option<WinlinkId>,
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
 ) -> *mut format_tree {
     unsafe {
         let ft = format_create(null_mut(), null_mut(), 0, format_flags::FORMAT_NOJOBS);
@@ -90,7 +90,7 @@ unsafe fn monitor_expand(ft: *mut format_tree, format: &str) -> String {
 pub unsafe fn monitor_observe(
     items: &[MonitorItem],
     c: *mut Client,
-    s: *mut session,
+    s: *mut Session,
 ) -> Vec<Observation> {
     unsafe {
         let mut out = Vec::new();

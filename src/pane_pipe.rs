@@ -34,7 +34,7 @@ use crate::*;
 ///
 /// # Safety
 /// `wp` must be a valid pane that has not exited.
-pub unsafe fn pane_pipe_open(wp: *mut window_pane, start: Option<PipeStart>) -> Result<(), String> {
+pub unsafe fn pane_pipe_open(wp: *mut WindowPane, start: Option<PipeStart>) -> Result<(), String> {
     unsafe {
         let wpo = &raw mut (*wp).pipe_offset;
         let mut pipe_fd: [i32; 2] = [0; 2];
@@ -231,7 +231,7 @@ pub unsafe fn pane_pipe_write_fire(pid: PaneId) {
 }
 
 /// Error and EOF handler for the pipe fd.
-unsafe fn pane_pipe_error_fire(wp: *mut window_pane) {
+unsafe fn pane_pipe_error_fire(wp: *mut WindowPane) {
     unsafe {
         log_debug!("%%{} pipe error", (*wp).id);
 

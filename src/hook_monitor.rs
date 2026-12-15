@@ -106,7 +106,7 @@ unsafe fn hooks_monitor_entry(id: u32) -> Option<*mut options_entry> {
 
 /// The session a monitor watches: its own while it is alive, the first by
 /// name for a global hook. Null for none.
-unsafe fn hooks_monitor_session(session: Option<SessionId>) -> *mut session {
+unsafe fn hooks_monitor_session(session: Option<SessionId>) -> *mut Session {
     unsafe {
         match session {
             Some(id) => sessions_iter().find(|&s| (*s).id == id.0).unwrap_or(null_mut()),
@@ -149,10 +149,10 @@ unsafe fn hooks_monitor_tick(id: u32) {
 
 /// Fires the event for a change, with the target and payload of
 /// `hooks_monitor_cb`.
-unsafe fn hooks_monitor_report(id: u32, s: *mut session, change: &MonitorChange) {
+unsafe fn hooks_monitor_report(id: u32, s: *mut Session, change: &MonitorChange) {
     unsafe {
         let mut wl: Option<Winlink> = None;
-        let mut wp: *mut window_pane = null_mut();
+        let mut wp: *mut WindowPane = null_mut();
         match change.key {
             MonitorKey::Session => {}
             MonitorKey::Pane { pane, index } => {

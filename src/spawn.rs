@@ -86,7 +86,7 @@ pub unsafe fn spawn_window(sc: *mut spawn_context) -> Result<WinlinkId, String> 
     unsafe {
         let s = (*sc).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let mut idx = (*sc).idx;
-        let mut w: *mut window;
+        let mut w: *mut Window;
         spawn_log("spawn_window", sc);
 
         // If the window already exists, we are respawning, so destroy all the
@@ -219,7 +219,7 @@ pub unsafe fn spawn_window(sc: *mut spawn_context) -> Result<WinlinkId, String> 
 /// # Safety
 /// `sc` must be a valid spawn context with a valid winlink, `wp` a valid
 /// pane in a valid window.
-unsafe fn spawn_fire_pane_created(sc: *mut spawn_context, wp: *mut window_pane) {
+unsafe fn spawn_fire_pane_created(sc: *mut spawn_context, wp: *mut WindowPane) {
     unsafe {
         let wl = winlink_of((*sc).wl);
         let mut fs: cmd_find_state = zeroed();
@@ -250,7 +250,7 @@ unsafe fn spawn_fire_pane_created(sc: *mut spawn_context, wp: *mut window_pane) 
     }
 }
 
-pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>, String> {
+pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<WindowPane>, String> {
     unsafe {
         let item = (*sc).item;
         let s = (*sc).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
@@ -263,7 +263,7 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
             ((*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()), cmdq_get_client(item))
         };
         let w = winlink_window(winlink_of((*sc).wl));
-        let new_wp: *mut window_pane;
+        let new_wp: *mut WindowPane;
         let mut child: Environ;
         let cwd: Option<Vec<u8>>;
         let mut idx: u32 = 0;
@@ -335,7 +335,7 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
                 input_free_pane(wp0);
                 new_wp = wp0;
                 (*new_wp).flags &=
-                    !(window_pane_flags::PANE_STATUSREADY | window_pane_flags::PANE_STATUSDRAWN);
+                    !(WindowPaneFlags::PANE_STATUSREADY | WindowPaneFlags::PANE_STATUSDRAWN);
             } else if let Some(lc) = (*sc).lc {
                 new_wp = window_add_pane(w, wp0, hlimit, (*sc).flags);
                 layout_assign_pane(lc, new_wp, (*sc).flags.intersects(SPAWN_ZOOM));
@@ -349,7 +349,7 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
                 (*w).state.layout.set_floating(lc, true);
             }
             if (*sc).flags.intersects(SPAWN_FLOATOVERZOOM) {
-                (*new_wp).flags |= window_pane_flags::PANE_FLOATOVERZOOM;
+                (*new_wp).flags |= WindowPaneFlags::PANE_FLOATOVERZOOM;
             }
 
             // Now we have a pane with nothing running in it ready for the new
@@ -446,13 +446,13 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
 
             // If the command is empty, don't fork a child process.
             if (*sc).flags.intersects(SPAWN_EMPTY) {
-                (*new_wp).flags |= window_pane_flags::PANE_EMPTY;
+                (*new_wp).flags |= WindowPaneFlags::PANE_EMPTY;
                 (*new_wp).term.base.mode &= !mode_flag::MODE_CURSOR;
                 (*new_wp).term.base.mode |= mode_flag::MODE_CRLF;
                 break 'complete;
             }
             // A pane respawned with a program is not empty any more.
-            (*new_wp).flags &= !window_pane_flags::PANE_EMPTY;
+            (*new_wp).flags &= !WindowPaneFlags::PANE_EMPTY;
 
             // Change to the new working directory before forking and back
             // in the parent afterwards. Changing it in the child would race
@@ -598,7 +598,7 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
             }
         }
 
-        (*new_wp).flags &= !window_pane_flags::PANE_EXITED;
+        (*new_wp).flags &= !WindowPaneFlags::PANE_EXITED;
 
         sigprocmask(SIG_SETMASK, &raw mut oldset, null_mut());
         window_pane_set_event(new_wp);
@@ -745,7 +745,7 @@ pub unsafe fn spawn_draw_editor_waiting(s: *mut screen, editor: Option<Editor>) 
 /// The editor in pane `wp`, the pane of an [`Editor`] if it is still
 /// there, is done without telling anyone (`spawn_cancel_editor`): its
 /// file still goes when it does.
-pub fn spawn_cancel_editor(wp: Option<&mut window_pane>) {
+pub fn spawn_cancel_editor(wp: Option<&mut WindowPane>) {
     if let Some(es) = wp.and_then(|wp| wp.editor.as_mut()) {
         es.done = None;
     }
@@ -754,12 +754,12 @@ pub fn spawn_cancel_editor(wp: Option<&mut window_pane>) {
 /// The editor of pane `wp` is done, because its process exited or the
 /// pane goes (`spawn_editor_finish`). With exit status 0 its text is
 /// passed on, else None. The file is removed.
-pub fn spawn_editor_finish(wp: &mut window_pane) {
+pub fn spawn_editor_finish(wp: &mut WindowPane) {
     let Some(es) = wp.editor.take() else {
         return;
     };
     let mut status = 128 + SIGHUP;
-    if wp.flags.intersects(window_pane_flags::PANE_STATUSREADY) {
+    if wp.flags.intersects(WindowPaneFlags::PANE_STATUSREADY) {
         if WIFEXITED(wp.status) {
             status = WEXITSTATUS(wp.status);
         } else if WIFSIGNALED(wp.status) {

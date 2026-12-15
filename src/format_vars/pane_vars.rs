@@ -10,17 +10,17 @@ use super::{VarValue, Vars};
 use crate::layout::LayoutCellId;
 use crate::timestamp::Timestamp;
 use crate::{floating_pane_status, pane_lines, window_pane_is_floating, 
-    EXTENDED_KEY_MODES, PaneId, format_type, mode_flag, pane_status, progress_bar_state, window,
-    window_mode_flags, window_pane, window_pane_flags,
+    EXTENDED_KEY_MODES, PaneId, format_type, mode_flag, pane_status, progress_bar_state, Window,
+    WindowModeFlags, WindowPane, WindowPaneFlags,
 };
 
 /// A value of the lookup's pane.
-pub(super) fn of_pane(v: &Vars<'_>, f: impl FnOnce(&window_pane) -> VarValue) -> VarValue {
+pub(super) fn of_pane(v: &Vars<'_>, f: impl FnOnce(&WindowPane) -> VarValue) -> VarValue {
     v.pane.map_or(VarValue::None, f)
 }
 
 /// A value of the lookup's pane and the window it is in.
-fn of_pane_window(v: &Vars<'_>, f: impl FnOnce(&window_pane, &window) -> VarValue) -> VarValue {
+fn of_pane_window(v: &Vars<'_>, f: impl FnOnce(&WindowPane, &Window) -> VarValue) -> VarValue {
     match v.pane {
         Some(wp) => v.host.pane_window(wp).map_or(VarValue::None, |w| f(wp, w)),
         None => VarValue::None,
@@ -28,7 +28,7 @@ fn of_pane_window(v: &Vars<'_>, f: impl FnOnce(&window_pane, &window) -> VarValu
 }
 
 /// Where the pane status lines of window `w` are (pane-border-status).
-fn window_status(v: &Vars<'_>, w: &window) -> pane_status {
+fn window_status(v: &Vars<'_>, w: &Window) -> pane_status {
     let n = v.host.window_option(w, "pane-border-status");
     i32::try_from(n)
         .ok()
@@ -39,12 +39,12 @@ fn window_status(v: &Vars<'_>, w: &window) -> pane_status {
 /// Where pane `wp`'s status line is: none for a zoomed pane whose mode
 /// hides it, its window's for a tiled pane, and a floating pane's own
 /// (`window_pane_get_pane_status`).
-fn pane_status_of(v: &Vars<'_>, wp: &window_pane, w: &window) -> pane_status {
+fn pane_status_of(v: &Vars<'_>, wp: &WindowPane, w: &Window) -> pane_status {
     let hides = v
         .host
         .pane_mode(wp)
-        .is_some_and(|mode| mode.flags.intersects(window_mode_flags::HIDE_PANE_STATUS));
-    if hides && wp.flags.intersects(window_pane_flags::PANE_ZOOMED) {
+        .is_some_and(|mode| mode.flags.intersects(WindowModeFlags::HIDE_PANE_STATUS));
+    if hides && wp.flags.intersects(WindowPaneFlags::PANE_ZOOMED) {
         return pane_status::PANE_STATUS_OFF;
     }
     if !window_pane_is_floating(w, PaneId(wp.id)) {
@@ -58,12 +58,12 @@ fn pane_status_of(v: &Vars<'_>, wp: &window_pane, w: &window) -> pane_status {
 }
 
 /// Whether `wp` is the active pane of `w`.
-fn is_active(wp: &window_pane, w: &window) -> bool {
+fn is_active(wp: &WindowPane, w: &Window) -> bool {
     w.state.active == Some(PaneId(wp.id))
 }
 
 /// Whether `wp` is the pane of `w` that was active last.
-fn is_last(wp: &window_pane, w: &window) -> bool {
+fn is_last(wp: &WindowPane, w: &Window) -> bool {
     w.state.panes.last_active() == Some(PaneId(wp.id))
 }
 
@@ -150,7 +150,7 @@ pub fn at_bottom(v: &Vars<'_>) -> VarValue {
 
 /// The layout cell of pane `wp` before a zoom, the saved one when the
 /// window is zoomed, and whether it was the saved one.
-fn unzoomed_cell(wp: &window_pane, w: &window) -> Option<(LayoutCellId, bool)> {
+fn unzoomed_cell(wp: &WindowPane, w: &Window) -> Option<(LayoutCellId, bool)> {
     let layout = &w.state.layout;
     if let Some(saved) = layout.saved_pane_cell(PaneId(wp.id)) {
         return Some((saved, true));
@@ -211,13 +211,13 @@ pub fn flags(v: &Vars<'_>) -> VarValue {
         if is_last(wp, w) {
             flags.push('-');
         }
-        if wp.flags.intersects(window_pane_flags::PANE_ZOOMED) {
+        if wp.flags.intersects(WindowPaneFlags::PANE_ZOOMED) {
             flags.push('Z');
         }
         if w.state.is_floating(PaneId(wp.id)) {
             flags.push('F');
         }
-        if wp.flags.intersects(window_pane_flags::PANE_FLOATOVERZOOM) {
+        if wp.flags.intersects(WindowPaneFlags::PANE_FLOATOVERZOOM) {
             flags.push('A');
         }
         if w.state.modal == Some(PaneId(wp.id)) {
@@ -245,7 +245,7 @@ pub fn z(v: &Vars<'_>) -> VarValue {
 
 /// `pane_zoomed_flag`.
 pub fn zoomed_flag(v: &Vars<'_>) -> VarValue {
-    of_pane(v, |wp| VarValue::flag(wp.flags.intersects(window_pane_flags::PANE_ZOOMED)))
+    of_pane(v, |wp| VarValue::flag(wp.flags.intersects(WindowPaneFlags::PANE_ZOOMED)))
 }
 
 /// `pane_marked`: whether this is the marked pane.
@@ -260,12 +260,12 @@ pub fn marked_set(v: &Vars<'_>) -> VarValue {
 
 /// `pane_input_off`: whether input to the pane is off (select-pane -d).
 pub fn input_off(v: &Vars<'_>) -> VarValue {
-    of_pane(v, |wp| VarValue::flag(wp.flags.intersects(window_pane_flags::PANE_INPUTOFF)))
+    of_pane(v, |wp| VarValue::flag(wp.flags.intersects(WindowPaneFlags::PANE_INPUTOFF)))
 }
 
 /// `pane_unseen_changes`: whether the pane changed while a mode hid it.
 pub fn unseen_changes(v: &Vars<'_>) -> VarValue {
-    of_pane(v, |wp| VarValue::flag(wp.flags.intersects(window_pane_flags::PANE_UNSEENCHANGES)))
+    of_pane(v, |wp| VarValue::flag(wp.flags.intersects(WindowPaneFlags::PANE_UNSEENCHANGES)))
 }
 
 /// `pane_synchronized`: the pane's synchronize-panes.
@@ -303,7 +303,7 @@ pub fn key_mode(v: &Vars<'_>) -> VarValue {
 /// The colours of the pane's default cell: window-active-style's for
 /// the active pane where it sets them, window-style's otherwise
 /// (`tty_default_colours`).
-fn default_colours(v: &Vars<'_>, wp: &window_pane) -> (Colour, Colour) {
+fn default_colours(v: &Vars<'_>, wp: &WindowPane) -> (Colour, Colour) {
     let (active_style, style) = v.host.pane_styles(wp);
     let active = v.host.pane_window(wp).is_some_and(|w| is_active(wp, w));
     let pick = |a: Colour, n: Colour| if active && a != Colour::DEFAULT { a } else { n };
@@ -428,13 +428,13 @@ pub fn tty(v: &Vars<'_>) -> VarValue {
 /// is in (3.8). A pane made with split-window -I has no program and is
 /// not dead.
 pub fn dead(v: &Vars<'_>) -> VarValue {
-    of_pane(v, |wp| VarValue::flag(wp.fd == -1 && wp.flags.intersects(window_pane_flags::PANE_STATUSREADY)))
+    of_pane(v, |wp| VarValue::flag(wp.fd == -1 && wp.flags.intersects(WindowPaneFlags::PANE_STATUSREADY)))
 }
 
 /// `pane_dead_signal`: the signal that ended the pane's program.
 pub fn dead_signal(v: &Vars<'_>) -> VarValue {
     of_pane(v, |wp| {
-        if wp.flags.intersects(window_pane_flags::PANE_STATUSREADY) && libc::WIFSIGNALED(wp.status) {
+        if wp.flags.intersects(WindowPaneFlags::PANE_STATUSREADY) && libc::WIFSIGNALED(wp.status) {
             VarValue::number(libc::WTERMSIG(wp.status))
         } else {
             VarValue::None
@@ -445,7 +445,7 @@ pub fn dead_signal(v: &Vars<'_>) -> VarValue {
 /// `pane_dead_status`: the exit status of the pane's program.
 pub fn dead_status(v: &Vars<'_>) -> VarValue {
     of_pane(v, |wp| {
-        if wp.flags.intersects(window_pane_flags::PANE_STATUSREADY) && libc::WIFEXITED(wp.status) {
+        if wp.flags.intersects(WindowPaneFlags::PANE_STATUSREADY) && libc::WIFEXITED(wp.status) {
             VarValue::number(libc::WEXITSTATUS(wp.status))
         } else {
             VarValue::None
@@ -457,7 +457,7 @@ pub fn dead_status(v: &Vars<'_>) -> VarValue {
 /// line was drawn.
 pub fn dead_time(v: &Vars<'_>) -> VarValue {
     of_pane(v, |wp| {
-        if wp.flags.intersects(window_pane_flags::PANE_STATUSDRAWN) {
+        if wp.flags.intersects(WindowPaneFlags::PANE_STATUSDRAWN) {
             VarValue::Time(wp.dead_time)
         } else {
             VarValue::None
@@ -561,7 +561,7 @@ pub fn command_end_time(v: &Vars<'_>) -> VarValue {
 /// `pane_command_running`: whether a command of the pane's shell runs
 /// (between OSC 133 C and D).
 pub fn command_running(v: &Vars<'_>) -> VarValue {
-    of_pane(v, |wp| VarValue::flag(wp.flags.intersects(window_pane_flags::PANE_CMDRUNNING)))
+    of_pane(v, |wp| VarValue::flag(wp.flags.intersects(WindowPaneFlags::PANE_CMDRUNNING)))
 }
 
 /// `pane_command_duration`: the seconds the last command of the pane's
@@ -571,7 +571,7 @@ pub fn command_duration(v: &Vars<'_>) -> VarValue {
         if wp.cmd_start_time == 0 {
             return VarValue::None;
         }
-        let end = if wp.flags.intersects(window_pane_flags::PANE_CMDRUNNING) {
+        let end = if wp.flags.intersects(WindowPaneFlags::PANE_CMDRUNNING) {
             v.host.now().sec
         } else {
             wp.cmd_end_time

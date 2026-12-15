@@ -2,13 +2,13 @@
 //! session (`active_window_index`, `last_window_index`).
 
 use super::{VarValue, Vars};
-use crate::winlink_flags;
+use crate::WinlinkFlags;
 
 /// The alert flags of a winlink, in the order C prints them.
-const ALERTS: [(winlink_flags, char); 3] = [
-    (winlink_flags::WINLINK_ACTIVITY, '#'),
-    (winlink_flags::WINLINK_BELL, '!'),
-    (winlink_flags::WINLINK_SILENCE, '~'),
+const ALERTS: [(WinlinkFlags, char); 3] = [
+    (WinlinkFlags::WINLINK_ACTIVITY, '#'),
+    (WinlinkFlags::WINLINK_BELL, '!'),
+    (WinlinkFlags::WINLINK_SILENCE, '~'),
 ];
 
 /// Items joined with commas, or nothing when there are none (C's
@@ -166,7 +166,7 @@ pub fn alert(v: &Vars<'_>) -> VarValue {
         return VarValue::None;
     };
     let mut out = String::new();
-    let mut seen = winlink_flags::empty();
+    let mut seen = WinlinkFlags::empty();
     for wl in v.host.session_windows(s.sid()) {
         for (flag, c) in ALERTS {
             if wl.flags.intersects(flag) && !seen.intersects(flag) {
@@ -179,7 +179,7 @@ pub fn alert(v: &Vars<'_>) -> VarValue {
 }
 
 /// "1" if a window of the session has `flag`, "0" if none has.
-fn any_window(v: &Vars<'_>, flag: winlink_flags) -> VarValue {
+fn any_window(v: &Vars<'_>, flag: WinlinkFlags) -> VarValue {
     let Some(s) = v.session else {
         return VarValue::None;
     };
@@ -188,17 +188,17 @@ fn any_window(v: &Vars<'_>, flag: winlink_flags) -> VarValue {
 
 /// `session_activity_flag`.
 pub fn activity_flag(v: &Vars<'_>) -> VarValue {
-    any_window(v, winlink_flags::WINLINK_ACTIVITY)
+    any_window(v, WinlinkFlags::WINLINK_ACTIVITY)
 }
 
 /// `session_bell_flag`.
 pub fn bell_flag(v: &Vars<'_>) -> VarValue {
-    any_window(v, winlink_flags::WINLINK_BELL)
+    any_window(v, WinlinkFlags::WINLINK_BELL)
 }
 
 /// `session_silence_flag`.
 pub fn silence_flag(v: &Vars<'_>) -> VarValue {
-    any_window(v, winlink_flags::WINLINK_SILENCE)
+    any_window(v, WinlinkFlags::WINLINK_SILENCE)
 }
 
 /// `session_grouped`: whether it is in a group.

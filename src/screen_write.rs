@@ -75,7 +75,7 @@ impl CtxSink {
     }
 
     /// The pane, or null.
-    fn pane(&self) -> *mut window_pane {
+    fn pane(&self) -> *mut WindowPane {
         // SAFETY: a lookup in the pane registry, null when gone.
         unsafe { pane_ptr_from_id(self.wp) }
     }
@@ -164,7 +164,7 @@ impl WriterSink for CtxSink {
         if !wp.is_null() {
             // SAFETY: the pane is registered. Its flags are not part of
             // the screen the writer holds.
-            unsafe { (*wp).flags |= window_pane_flags::PANE_REDRAW };
+            unsafe { (*wp).flags |= WindowPaneFlags::PANE_REDRAW };
         }
     }
 
@@ -200,7 +200,7 @@ impl WriterSink for CtxSink {
         // SAFETY: the pane is registered. Its flags are not part of the
         // screen the writer holds.
         let flags = unsafe { (*wp).flags };
-        flags.intersects(window_pane_flags::PANE_REDRAW | window_pane_flags::PANE_DROP)
+        flags.intersects(WindowPaneFlags::PANE_REDRAW | WindowPaneFlags::PANE_DROP)
     }
 
     fn mark_dirty(&mut self, y: u32, ny: u32, sy: u32) {
@@ -369,7 +369,7 @@ unsafe fn screen_write_init(ctx: *mut screen_write_ctx, s: *mut screen) {
 /// Initialize writing with a pane.
 pub unsafe fn screen_write_start_pane(
     ctx: *mut screen_write_ctx,
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
     mut s: *mut screen,
 ) {
     unsafe {
@@ -646,7 +646,7 @@ pub(crate) unsafe fn screen_write_sixelimage(
 /// Starts synchronized output for a pane (DECSET 2026): its changes are
 /// not drawn until the program ends the mode or a second has passed.
 /// `wp` may be null.
-pub unsafe fn screen_write_start_sync(wp: *mut window_pane) {
+pub unsafe fn screen_write_start_sync(wp: *mut WindowPane) {
     unsafe {
         let Some(id) = pane_id_from_ptr(wp) else {
             return;
@@ -665,7 +665,7 @@ pub unsafe fn screen_write_start_sync(wp: *mut window_pane) {
 /// Ends synchronized output for a pane, if it is on, and draws the lines
 /// that changed. Also what the timer does after a second. `wp` may be
 /// null.
-pub unsafe fn screen_write_stop_sync(wp: *mut window_pane) {
+pub unsafe fn screen_write_stop_sync(wp: *mut WindowPane) {
     unsafe {
         if wp.is_null() {
             return;

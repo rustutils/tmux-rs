@@ -50,7 +50,7 @@ fn name_time_left(name_time: Timestamp, now: Timestamp) -> Duration {
 
 /// Check if the active pane's command has changed and update the window name.
 /// Rate-limited by `NAME_INTERVAL` to avoid excessive renames.
-pub unsafe fn check_window_name(w: *mut window) {
+pub unsafe fn check_window_name(w: *mut Window) {
     unsafe {
         let active = window_active_pane(w);
         if active.is_null() {
@@ -63,7 +63,7 @@ pub unsafe fn check_window_name(w: *mut window) {
 
         if !(*active)
             .flags
-            .intersects(window_pane_flags::PANE_CHANGED)
+            .intersects(WindowPaneFlags::PANE_CHANGED)
         {
             // log_debug!("@{} pane not changed", (*w).id);
             return;
@@ -91,7 +91,7 @@ pub unsafe fn check_window_name(w: *mut window) {
         (*w).name_time = now;
         (*w).name_event = None;
 
-        (*active).flags &= !window_pane_flags::PANE_CHANGED;
+        (*active).flags &= !WindowPaneFlags::PANE_CHANGED;
 
         let name = format_window_name(w);
         let name_str = name.to_string_lossy();
@@ -109,7 +109,7 @@ pub unsafe fn check_window_name(w: *mut window) {
 }
 
 /// Returns the default name for a window based on the active pane's command.
-pub unsafe fn default_window_name(w: *mut window) -> String {
+pub unsafe fn default_window_name(w: *mut Window) -> String {
     unsafe {
         let active = window_active_pane(w);
         if active.is_null() {
@@ -128,7 +128,7 @@ pub unsafe fn default_window_name(w: *mut window) -> String {
     }
 }
 
-unsafe fn format_window_name(w: *mut window) -> CString {
+unsafe fn format_window_name(w: *mut Window) -> CString {
     unsafe {
         let ft = format_create(
             null_mut(),

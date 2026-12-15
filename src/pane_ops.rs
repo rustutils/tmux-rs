@@ -179,11 +179,11 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                     window_pane_set_window(src_wp, dst_w);
                     options_set_parent(&mut *(*src_wp).options, (*dst_w).options);
                     (*src_wp).flags |=
-                        window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
+                        WindowPaneFlags::PANE_STYLECHANGED | WindowPaneFlags::PANE_THEMECHANGED;
                     window_pane_set_window(dst_wp, src_w);
                     options_set_parent(&mut *(*dst_wp).options, (*src_w).options);
                     (*dst_wp).flags |=
-                        window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
+                        WindowPaneFlags::PANE_STYLECHANGED | WindowPaneFlags::PANE_THEMECHANGED;
 
                     window_apply(src_w, events);
 
@@ -240,9 +240,9 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                 match input {
                     Some(on) => {
                         if on {
-                            (*lastwp).flags &= !window_pane_flags::PANE_INPUTOFF;
+                            (*lastwp).flags &= !WindowPaneFlags::PANE_INPUTOFF;
                         } else {
-                            (*lastwp).flags |= window_pane_flags::PANE_INPUTOFF;
+                            (*lastwp).flags |= WindowPaneFlags::PANE_INPUTOFF;
                         }
                         server_redraw_window_borders(window_pane_window(lastwp));
                         server_status_window(window_pane_window(lastwp));
@@ -311,9 +311,9 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
 
                 for changed in [lastwp, markedwp] {
                     if !changed.is_null() {
-                        (*changed).flags |= window_pane_flags::PANE_REDRAW
-                            | window_pane_flags::PANE_STYLECHANGED
-                            | window_pane_flags::PANE_THEMECHANGED;
+                        (*changed).flags |= WindowPaneFlags::PANE_REDRAW
+                            | WindowPaneFlags::PANE_STYLECHANGED
+                            | WindowPaneFlags::PANE_THEMECHANGED;
                         server_redraw_window_borders(window_pane_window(changed));
                         server_status_window(window_pane_window(changed));
                     }
@@ -340,7 +340,7 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                 }
                 (*gd).remove_history(adjust);
                 (*wp).term.base.cy += adjust;
-                (*wp).flags |= window_pane_flags::PANE_REDRAW;
+                (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
             }
             PaneOp::ResizeByMouse => start_mouse_drag(item, true),
             PaneOp::MoveByMouse => start_mouse_drag(item, false),
@@ -382,7 +382,7 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                     return Err(format!("respawn pane failed: {cause}").into());
                 }
                 if let Some(wp) = pane_from_id(pane) {
-                    (*wp).flags |= window_pane_flags::PANE_REDRAW;
+                    (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
                     server_redraw_window_borders(window_pane_window(wp));
                     server_status_window(window_pane_window(wp));
                 }
@@ -409,9 +409,9 @@ unsafe fn select_pane(item: *mut cmdq_item, select: SelectPane) -> Result<(), St
                 return Err(format!("bad style: {style}"));
             }
             options_set_string!(oo, "window-active-style", false, "{}", style);
-            (*wp).flags |= window_pane_flags::PANE_REDRAW
-                | window_pane_flags::PANE_STYLECHANGED
-                | window_pane_flags::PANE_THEMECHANGED;
+            (*wp).flags |= WindowPaneFlags::PANE_REDRAW
+                | WindowPaneFlags::PANE_STYLECHANGED
+                | WindowPaneFlags::PANE_THEMECHANGED;
         }
         if select.print_style {
             cmdq_print!(item, "{}", _s(options_get_string_(oo, "window-style")));
@@ -429,9 +429,9 @@ unsafe fn select_pane(item: *mut cmdq_item, select: SelectPane) -> Result<(), St
 
         if let Some(on) = select.input {
             if on {
-                (*wp).flags &= !window_pane_flags::PANE_INPUTOFF;
+                (*wp).flags &= !WindowPaneFlags::PANE_INPUTOFF;
             } else {
-                (*wp).flags |= window_pane_flags::PANE_INPUTOFF;
+                (*wp).flags |= WindowPaneFlags::PANE_INPUTOFF;
             }
             server_redraw_window_borders(window_pane_window(wp));
             server_status_window(window_pane_window(wp));
@@ -475,7 +475,7 @@ unsafe fn select_pane(item: *mut cmdq_item, select: SelectPane) -> Result<(), St
 /// that shows `w` and is smaller than it all of it (the offset may
 /// change), otherwise the borders, and the status lines of clients
 /// whose session has `w`.
-unsafe fn select_pane_redraw(w: *mut window) {
+unsafe fn select_pane_redraw(w: *mut Window) {
     unsafe {
         for c in clients_iter() {
             if client_get_session(c).is_null() || ((*c).flags.intersects(ClientFlag::CONTROL)) {
@@ -583,7 +583,7 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
 /// Sets floating pane `pane` of `w` to `size` cells in direction
 /// `type_`, with its border unless `no_lines`
 /// (`layout_resize_floating_pane_to`).
-fn resize_floating_to(w: &mut window, pane: PaneId, type_: layout_type, size: u32, no_lines: bool) -> Result<(), String> {
+fn resize_floating_to(w: &mut Window, pane: PaneId, type_: layout_type, size: u32, no_lines: bool) -> Result<(), String> {
     let changed = w
         .state
         .layout
@@ -630,7 +630,7 @@ pub(crate) unsafe fn resize_pane_mouse_update(c: *mut Client, m: *mut mouse_even
             (*c).mouse.drag_update = None;
             return;
         };
-        let w: *mut window = winlink_window(wl);
+        let w: *mut Window = winlink_window(wl);
 
         y = (*m).report.y + (*m).oy;
         let x: u32 = (*m).report.x + (*m).ox;
@@ -748,7 +748,7 @@ fn mouse_drag_points(m: &mouse_event) -> ((i32, i32), (i32, i32)) {
 /// The floating pane under the mouse of a drag, its window and its cell.
 /// None stops the drag: the pane is gone or no longer floats (3.8 would
 /// resize whatever cell it has then).
-unsafe fn mouse_floating_pane(c: *mut Client, m: *mut mouse_event) -> Option<(*mut window_pane, *mut window, LayoutCellId)> {
+unsafe fn mouse_floating_pane(c: *mut Client, m: *mut mouse_event) -> Option<(*mut WindowPane, *mut Window, LayoutCellId)> {
     unsafe {
         let mut wl = None;
         let found = cmd_mouse_pane(&*m, null_mut(), &raw mut wl).and_then(|wp| {
@@ -767,7 +767,7 @@ unsafe fn mouse_floating_pane(c: *mut Client, m: *mut mouse_event) -> Option<(*m
 }
 
 /// Sets the size and place of floating cell `lc` of `w` and redraws.
-unsafe fn mouse_set_floating(w: *mut window, lc: LayoutCellId, sx: i32, sy: i32, xoff: i32, yoff: i32) {
+unsafe fn mouse_set_floating(w: *mut Window, lc: LayoutCellId, sx: i32, sy: i32, xoff: i32, yoff: i32) {
     unsafe {
         (*w).state.layout.set_size(lc, sx as u32, sy as u32, xoff, yoff);
         layout_fix_panes(&*w, null_mut());
@@ -949,7 +949,7 @@ unsafe fn join_pane(item: *mut cmdq_item, join: JoinPane) -> Result<(), String> 
         window_pane_set_window(src_wp, dst_w);
         options_set_parent(&mut *(*src_wp).options, (*dst_w).options);
         (*src_wp).flags |=
-            window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
+            WindowPaneFlags::PANE_STYLECHANGED | WindowPaneFlags::PANE_THEMECHANGED;
         window_apply(dst_w, (*dst_w).state.join_in(src, join.target_pane, join.before, lc));
         colour_palette_from_option(Some(&mut (*src_wp).term.palette), (*src_wp).options);
 
@@ -986,7 +986,7 @@ unsafe fn join_pane(item: *mut cmdq_item, join: JoinPane) -> Result<(), String> 
 ///
 /// # Safety
 /// `w` must be a valid window and `wp` one of its panes.
-unsafe fn tile_pane(w: *mut window, wp: *mut window_pane, detached: bool) -> Result<(), String> {
+unsafe fn tile_pane(w: *mut Window, wp: *mut WindowPane, detached: bool) -> Result<(), String> {
     unsafe {
         if (*w).state.zoomed {
             return Err("can't tile a pane while window is zoomed".into());
@@ -1014,8 +1014,8 @@ unsafe fn tile_pane(w: *mut window, wp: *mut window_pane, detached: bool) -> Res
 /// its panes.
 unsafe fn float_pane(
     item: *mut cmdq_item,
-    w: *mut window,
-    wp: *mut window_pane,
+    w: *mut Window,
+    wp: *mut WindowPane,
     geometry: &FloatingArgs,
     detached: bool,
 ) -> Result<(), String> {
@@ -1219,7 +1219,7 @@ unsafe fn break_pane(item: *mut cmdq_item, op: BreakPane) -> Result<(), Box<dyn 
         w = new_w;
 
         options_set_parent(&mut *(*wp).options, (*w).options);
-        (*wp).flags |= window_pane_flags::PANE_STYLECHANGED | window_pane_flags::PANE_THEMECHANGED;
+        (*wp).flags |= WindowPaneFlags::PANE_STYLECHANGED | WindowPaneFlags::PANE_THEMECHANGED;
         (*w).state.first_pane(pane);
         (*w).latest = client_to_id(tc);
 
@@ -1236,7 +1236,7 @@ unsafe fn break_pane(item: *mut cmdq_item, op: BreakPane) -> Result<(), Box<dyn 
         window_set_fill_cells(w);
 
         layout_init(w, wp);
-        (*wp).flags |= window_pane_flags::PANE_CHANGED;
+        (*wp).flags |= WindowPaneFlags::PANE_CHANGED;
         colour_palette_from_option(Some(&mut (*wp).term.palette), (*wp).options);
 
         if idx == -1 {
@@ -1277,9 +1277,9 @@ unsafe fn break_pane(item: *mut cmdq_item, op: BreakPane) -> Result<(), Box<dyn 
 pub(crate) unsafe fn filter_true(
     item: *mut cmdq_item,
     filter: Option<&CString>,
-    s: *mut session,
+    s: *mut Session,
     wl: Option<WinlinkId>,
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
 ) -> bool {
     let Some(filter) = filter else {
         return true;
@@ -1309,9 +1309,9 @@ pub(crate) unsafe fn print_created(
     item: *mut cmdq_item,
     template: Option<&[u8]>,
     tc: *mut Client,
-    s: *mut session,
+    s: *mut Session,
     wl: Option<WinlinkId>,
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
 ) {
     unsafe {
         // Arguments come from C strings and hold no NUL.
@@ -1467,9 +1467,9 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
         };
         if let Some(modal) = modal {
             for (on, flag) in [
-                (modal.capture_keys, window_pane_flags::PANE_CAPTUREALLKEYS),
-                (modal.close_on_click, window_pane_flags::PANE_CLOSEONCLICK),
-                (modal.close_on_cancel, window_pane_flags::PANE_CLOSEONCANCEL),
+                (modal.capture_keys, WindowPaneFlags::PANE_CAPTUREALLKEYS),
+                (modal.close_on_click, WindowPaneFlags::PANE_CLOSEONCLICK),
+                (modal.close_on_cancel, WindowPaneFlags::PANE_CLOSEONCANCEL),
             ] {
                 if on {
                     (*new_wp).flags |= flag;
@@ -1491,9 +1491,9 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
                 return fail(format!("bad style: {style}"));
             }
             options_set_string!(oo, "window-active-style", false, "{}", style);
-            (*new_wp).flags |= window_pane_flags::PANE_REDRAW
-                | window_pane_flags::PANE_STYLECHANGED
-                | window_pane_flags::PANE_THEMECHANGED;
+            (*new_wp).flags |= WindowPaneFlags::PANE_REDRAW
+                | WindowPaneFlags::PANE_STYLECHANGED
+                | WindowPaneFlags::PANE_THEMECHANGED;
         }
         if let Some(style) = &split.active_border_style {
             let style = String::from_utf8_lossy(style);

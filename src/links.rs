@@ -17,7 +17,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::{SessionId, WINLINK_ALERTFLAGS, WindowId, winlink_flags};
+use crate::{SessionId, WINLINK_ALERTFLAGS, WindowId, WinlinkFlags};
 
 /// Identifies a winlink. Never reused.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -33,7 +33,7 @@ pub struct Winlink {
     pub window: WindowId,
     /// Alert flags, and `WINLINK_VISITED` while it is on the session's last
     /// window stack.
-    pub flags: winlink_flags,
+    pub flags: WinlinkFlags,
 }
 
 /// The links of one session.
@@ -302,7 +302,7 @@ impl Links {
             idx,
             session: s,
             window: w,
-            flags: winlink_flags::empty(),
+            flags: WinlinkFlags::empty(),
         };
         self.winlinks.insert(id, wl);
         self.sessions.entry(s).or_default().windows.insert(idx, id);
@@ -331,14 +331,14 @@ impl Links {
     }
 
     /// Sets flags on a winlink.
-    pub fn add_flags(&mut self, id: WinlinkId, flags: winlink_flags) {
+    pub fn add_flags(&mut self, id: WinlinkId, flags: WinlinkFlags) {
         if let Some(wl) = self.winlinks.get_mut(&id) {
             wl.flags |= flags;
         }
     }
 
     /// Clears flags on a winlink.
-    pub fn clear_flags(&mut self, id: WinlinkId, flags: winlink_flags) {
+    pub fn clear_flags(&mut self, id: WinlinkId, flags: WinlinkFlags) {
         if let Some(wl) = self.winlinks.get_mut(&id) {
             wl.flags &= !flags;
         }
@@ -431,7 +431,7 @@ impl Links {
 
         let old_last = std::mem::take(&mut self.sessions.get_mut(&s).expect("session").lastw);
         for id in &old_last {
-            self.clear_flags(*id, winlink_flags::WINLINK_VISITED);
+            self.clear_flags(*id, WinlinkFlags::WINLINK_VISITED);
         }
         for id in old_last {
             let w = self.winlinks[&id].window;
@@ -439,7 +439,7 @@ impl Links {
             let sl = self.sessions.get_mut(&s).expect("session");
             if !sl.lastw.contains(&first) {
                 sl.lastw.push(first);
-                self.add_flags(first, winlink_flags::WINLINK_VISITED);
+                self.add_flags(first, WinlinkFlags::WINLINK_VISITED);
             }
         }
     }
@@ -451,7 +451,7 @@ impl Links {
         self.stack_remove(s, id);
         let sl = self.sessions.get_mut(&s).expect("session");
         sl.lastw.insert(0, id);
-        self.winlinks.get_mut(&id).expect("winlink").flags |= winlink_flags::WINLINK_VISITED;
+        self.winlinks.get_mut(&id).expect("winlink").flags |= WinlinkFlags::WINLINK_VISITED;
     }
 
     /// Takes a winlink off its session's stack (`winlink_stack_remove`).
@@ -459,8 +459,8 @@ impl Links {
         let Some(wl) = self.winlinks.get_mut(&id) else {
             return;
         };
-        if wl.flags.intersects(winlink_flags::WINLINK_VISITED) {
-            wl.flags &= !winlink_flags::WINLINK_VISITED;
+        if wl.flags.intersects(WinlinkFlags::WINLINK_VISITED) {
+            wl.flags &= !WinlinkFlags::WINLINK_VISITED;
             if let Some(sl) = self.sessions.get_mut(&s) {
                 sl.lastw.retain(|&x| x != id);
             }
@@ -712,7 +712,7 @@ impl Links {
         for wl in old_last {
             if let Some(new) = self.find_by_index(s, wl.idx) {
                 self.sessions.get_mut(&s).expect("session").lastw.push(new.id);
-                self.add_flags(new.id, winlink_flags::WINLINK_VISITED);
+                self.add_flags(new.id, WinlinkFlags::WINLINK_VISITED);
             }
         }
 
@@ -756,7 +756,7 @@ impl Links {
     /// Checks the store's invariants, for tests.
     #[cfg(test)]
     fn check(&self) {
-        let visited = winlink_flags::WINLINK_VISITED;
+        let visited = WinlinkFlags::WINLINK_VISITED;
         for (id, wl) in &self.winlinks {
             assert_eq!(*id, wl.id);
             let sl = &self.sessions[&wl.session];
@@ -855,8 +855,8 @@ mod tests {
     fn generation_moves_with_what_sessions_show() {
         let (mut l, ids) = three();
         let g = l.generation();
-        l.add_flags(ids[1], winlink_flags::WINLINK_BELL);
-        l.clear_flags(ids[1], winlink_flags::WINLINK_BELL);
+        l.add_flags(ids[1], WinlinkFlags::WINLINK_BELL);
+        l.clear_flags(ids[1], WinlinkFlags::WINLINK_BELL);
         assert_eq!(l.generation(), g, "flags show nothing new");
         l.set_current(A, ids[1]);
         let g2 = l.generation();
@@ -907,7 +907,7 @@ mod tests {
         l.add(B, 0, w(2)).unwrap();
         l.set_current(B, l.first(B).unwrap().id);
         for wl in l.window_links(w(2)) {
-            l.add_flags(wl.id, winlink_flags::WINLINK_BELL);
+            l.add_flags(wl.id, WinlinkFlags::WINLINK_BELL);
         }
         let change = l.set_current(A, ids[1]).unwrap();
         assert_eq!(change.cleared, [A, B]);
@@ -920,7 +920,7 @@ mod tests {
         assert_eq!(l.next_target(A, false), Some(ids[1]));
         assert_eq!(l.previous_target(A, false), Some(ids[2]));
         assert_eq!(l.next_target(A, true), None);
-        l.add_flags(ids[2], winlink_flags::WINLINK_ACTIVITY);
+        l.add_flags(ids[2], WinlinkFlags::WINLINK_ACTIVITY);
         assert_eq!(l.next_target(A, true), Some(ids[2]));
         assert_eq!(l.previous_target(A, true), Some(ids[2]));
         assert_eq!(l.next_by_number(ids[2], 2).unwrap().id, ids[1]);
@@ -1163,7 +1163,7 @@ mod tests {
                 }
                 Op::Alert(n) => {
                     if let Some(wl) = pick(l, n) {
-                        l.add_flags(wl.id, winlink_flags::WINLINK_BELL);
+                        l.add_flags(wl.id, WinlinkFlags::WINLINK_BELL);
                     }
                 }
                 Op::Group(s, g) => {

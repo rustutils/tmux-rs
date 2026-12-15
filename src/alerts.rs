@@ -29,7 +29,7 @@ pub(crate) enum alert_option {
 static ALERTS_FIRED: atomic::AtomicI32 = atomic::AtomicI32::new(0);
 
 thread_local! {
-    static ALERTS_LIST: RefCell<LinkedList<NonNull<window>>> = const { RefCell::new(LinkedList::new()) };
+    static ALERTS_LIST: RefCell<LinkedList<NonNull<Window>>> = const { RefCell::new(LinkedList::new()) };
 }
 
 /// Alerts timer callback: fires when silence timeout expires.
@@ -37,7 +37,7 @@ unsafe fn alerts_timer_fire(wid: WindowId) {
     unsafe {
         let Some(w) = window_from_id(wid) else { return };
         log_debug!("@{} alerts timer expired", (*w).id);
-        alerts_queue(NonNull::new_unchecked(w), window_flag::SILENCE);
+        alerts_queue(NonNull::new_unchecked(w), WindowFlag::SILENCE);
     }
 }
 
@@ -75,11 +75,11 @@ unsafe fn alerts_action_applies(wl: Winlink, name: &str) -> bool {
     }
 }
 
-unsafe fn alerts_check_all(w: &window) -> window_flag {
+unsafe fn alerts_check_all(w: &Window) -> WindowFlag {
     unsafe { alerts_check_bell(w) | alerts_check_activity(w) | alerts_check_silence(w) }
 }
 
-pub(crate) unsafe fn alerts_check_session(s: &session) {
+pub(crate) unsafe fn alerts_check_session(s: &Session) {
     unsafe {
         for wl in s.windows() {
             let w = winlink_window(wl);
@@ -88,19 +88,19 @@ pub(crate) unsafe fn alerts_check_session(s: &session) {
     }
 }
 
-unsafe fn alerts_enabled(w: &window, flags: window_flag) -> bool {
+unsafe fn alerts_enabled(w: &Window, flags: WindowFlag) -> bool {
     unsafe {
-        if flags.intersects(window_flag::BELL)
+        if flags.intersects(WindowFlag::BELL)
             && options_get_number___::<i64>(&*w.options, "monitor-bell") != 0
         {
             return true;
         }
-        if flags.intersects(window_flag::ACTIVITY)
+        if flags.intersects(WindowFlag::ACTIVITY)
             && options_get_number___::<i64>(&*w.options, "monitor-activity") != 0
         {
             return true;
         }
-        if flags.intersects(window_flag::SILENCE)
+        if flags.intersects(WindowFlag::SILENCE)
             && options_get_number___::<i64>(&*w.options, "monitor-silence") != 0
         {
             return true;
@@ -118,10 +118,10 @@ pub(crate) unsafe fn alerts_reset_all() {
     }
 }
 
-unsafe fn alerts_reset(w: NonNull<window>) {
+unsafe fn alerts_reset(w: NonNull<Window>) {
     unsafe {
         let w = w.as_ptr();
-        (*w).flags &= !window_flag::SILENCE;
+        (*w).flags &= !WindowFlag::SILENCE;
 
         // Cancel any existing timer.
         (*w).alerts_timer = None;
@@ -138,7 +138,7 @@ unsafe fn alerts_reset(w: NonNull<window>) {
     }
 }
 
-pub(crate) unsafe fn alerts_queue(w: NonNull<window>, flags: window_flag) {
+pub(crate) unsafe fn alerts_queue(w: NonNull<Window>, flags: WindowFlag) {
     unsafe {
         alerts_reset(w);
         let w = w.as_ptr();
@@ -166,13 +166,13 @@ pub(crate) unsafe fn alerts_queue(w: NonNull<window>, flags: window_flag) {
     }
 }
 
-unsafe fn alerts_check_bell(w: &window) -> window_flag {
+unsafe fn alerts_check_bell(w: &Window) -> WindowFlag {
     unsafe {
-        if !w.flags.intersects(window_flag::BELL) {
-            return window_flag::empty();
+        if !w.flags.intersects(WindowFlag::BELL) {
+            return WindowFlag::empty();
         }
         if options_get_number___::<i64>(&*w.options, "monitor-bell") == 0 {
-            return window_flag::empty();
+            return WindowFlag::empty();
         }
 
         for wl in w.winlinks() {
@@ -186,7 +186,7 @@ unsafe fn alerts_check_bell(w: &window) -> window_flag {
             let s = session_from_id(wl.session).unwrap_or(null_mut());
             if s.is_null() { continue; }
             if (*s).curw_id() != Some(wl.id) || (*s).attached == 0 {
-                winlink_add_flags(wl.id, winlink_flags::WINLINK_BELL);
+                winlink_add_flags(wl.id, WinlinkFlags::WINLINK_BELL);
                 server_status_session(s);
             }
             if !alerts_action_applies(wl, "bell-action") {
@@ -202,16 +202,16 @@ unsafe fn alerts_check_bell(w: &window) -> window_flag {
             alerts_set_message(wl, "Bell", "visual-bell");
         }
     }
-    window_flag::BELL
+    WindowFlag::BELL
 }
 
-unsafe fn alerts_check_activity(w: &window) -> window_flag {
+unsafe fn alerts_check_activity(w: &Window) -> WindowFlag {
     unsafe {
-        if !w.flags.intersects(window_flag::ACTIVITY) {
-            return window_flag::empty();
+        if !w.flags.intersects(WindowFlag::ACTIVITY) {
+            return WindowFlag::empty();
         }
         if options_get_number___::<i64>(&*w.options, "monitor-activity") == 0 {
-            return window_flag::empty();
+            return WindowFlag::empty();
         }
 
         for wl in w.winlinks() {
@@ -223,7 +223,7 @@ unsafe fn alerts_check_activity(w: &window) -> window_flag {
             let s = session_from_id(wl.session).unwrap_or(null_mut());
             if s.is_null() { continue; }
             if (*s).curw_id() != Some(wl.id) || (*s).attached == 0 {
-                winlink_add_flags(wl.id, winlink_flags::WINLINK_ACTIVITY);
+                winlink_add_flags(wl.id, WinlinkFlags::WINLINK_ACTIVITY);
                 server_status_session(s);
             }
             if !alerts_action_applies(wl, "activity-action") {
@@ -239,16 +239,16 @@ unsafe fn alerts_check_activity(w: &window) -> window_flag {
             alerts_set_message(wl, "Activity", "visual-activity");
         }
     }
-    window_flag::ACTIVITY
+    WindowFlag::ACTIVITY
 }
 
-unsafe fn alerts_check_silence(w: &window) -> window_flag {
+unsafe fn alerts_check_silence(w: &Window) -> WindowFlag {
     unsafe {
-        if !w.flags.intersects(window_flag::SILENCE) {
-            return window_flag::empty();
+        if !w.flags.intersects(WindowFlag::SILENCE) {
+            return WindowFlag::empty();
         }
         if options_get_number___::<i64>(&*w.options, "monitor-silence") == 0 {
-            return window_flag::empty();
+            return WindowFlag::empty();
         }
 
         for wl in w.winlinks() {
@@ -257,13 +257,13 @@ unsafe fn alerts_check_silence(w: &window) -> window_flag {
         }
 
         for wl in w.winlinks() {
-            if wl.flags.intersects(winlink_flags::WINLINK_SILENCE) {
+            if wl.flags.intersects(WinlinkFlags::WINLINK_SILENCE) {
                 continue;
             }
             let s = session_from_id(wl.session).unwrap_or(null_mut());
             if s.is_null() { continue; }
             if (*s).curw_id() != Some(wl.id) || (*s).attached == 0 {
-                winlink_add_flags(wl.id, winlink_flags::WINLINK_SILENCE);
+                winlink_add_flags(wl.id, WinlinkFlags::WINLINK_SILENCE);
                 server_status_session(s);
             }
             if !alerts_action_applies(wl, "silence-action") {
@@ -280,7 +280,7 @@ unsafe fn alerts_check_silence(w: &window) -> window_flag {
         }
     }
 
-    window_flag::SILENCE
+    WindowFlag::SILENCE
 }
 
 unsafe fn alerts_set_message(wl: Winlink, type_: &str, option: &str) {

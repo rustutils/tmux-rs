@@ -551,7 +551,7 @@ pub unsafe fn popup_display(
     cwd: *const u8,
     title: *const u8,
     c: *mut Client,
-    s: *mut session,
+    s: *mut Session,
     style: *const u8,
     border_style: *const u8,
 ) -> c_int {

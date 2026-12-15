@@ -15,7 +15,7 @@ use crate::*;
 ///
 /// # Safety
 /// `w` must be a valid window.
-unsafe fn window_set_fill_cell(w: *mut window, inside: bool) -> GridCell {
+unsafe fn window_set_fill_cell(w: *mut Window, inside: bool) -> GridCell {
     unsafe {
         let mut gc = cell::default_fill();
 
@@ -61,7 +61,7 @@ unsafe fn window_set_fill_cell(w: *mut window, inside: bool) -> GridCell {
 ///
 /// # Safety
 /// `w` must be a valid window.
-pub unsafe fn window_set_fill_cells(w: *mut window) {
+pub unsafe fn window_set_fill_cells(w: *mut Window) {
     unsafe {
         (*w).inside_cell = window_set_fill_cell(w, true);
         (*w).outside_cell = window_set_fill_cell(w, false);
@@ -70,7 +70,7 @@ pub unsafe fn window_set_fill_cells(w: *mut window) {
 
 /// Puts a window's fill cell over the style in `gc`: the inside one or
 /// the outside one.
-pub fn window_get_fill_cell(w: &window, inside: bool, gc: &mut GridCell) {
+pub fn window_get_fill_cell(w: &Window, inside: bool, gc: &mut GridCell) {
     let fill = if inside { &w.inside_cell } else { &w.outside_cell };
     cell::merge_fill(gc, fill);
 }
@@ -81,7 +81,7 @@ pub fn window_get_fill_cell(w: &window, inside: bool, gc: &mut GridCell) {
 /// # Safety
 /// `wp` must be null or a valid pane.
 pub unsafe fn window_get_border_cell(
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
     lines: pane_lines,
     cell_type: cell_type,
     gc: &mut GridCell,
@@ -98,7 +98,7 @@ pub unsafe fn window_get_border_cell(
 ///
 /// # Safety
 /// `wp` must be a valid pane.
-pub unsafe fn window_pane_get_border_cell(wp: *mut window_pane, cell_type: cell_type, gc: &mut GridCell) {
+pub unsafe fn window_pane_get_border_cell(wp: *mut WindowPane, cell_type: cell_type, gc: &mut GridCell) {
     unsafe {
         let lines = window_pane_get_pane_lines(&*window_pane_window(wp), &*wp);
         window_get_border_cell(wp, lines, cell_type, gc);
@@ -113,7 +113,7 @@ pub unsafe fn window_pane_get_border_cell(wp: *mut window_pane, cell_type: cell_
 ///
 /// # Safety
 /// `wp` must be a valid pane and `c` a valid client with a session.
-pub unsafe fn window_pane_get_border_style(wp: *mut window_pane, c: *mut Client) -> GridCell {
+pub unsafe fn window_pane_get_border_style(wp: *mut WindowPane, c: *mut Client) -> GridCell {
     unsafe {
         let s = client_get_session(c);
         let active = window_active_pane(winlink_window((*s).curw_id()));
@@ -145,7 +145,7 @@ pub unsafe fn window_pane_get_border_style(wp: *mut window_pane, c: *mut Client)
 /// # Safety
 /// `wp` must be a valid pane and `c` a valid client with a session.
 pub unsafe fn window_make_pane_status(
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
     c: *mut Client,
     width: u32,
     cell_type_at: impl Fn(u32) -> cell_type,

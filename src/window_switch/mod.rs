@@ -48,9 +48,9 @@ const WINDOW_SWITCH_DEFAULT_FORMAT: &str = concat!(
     "}"
 );
 
-pub static WINDOW_SWITCH_MODE: window_mode = window_mode {
+pub static WINDOW_SWITCH_MODE: WindowMode = WindowMode {
     name: "switch-mode",
-    flags: window_mode_flags::empty(),
+    flags: WindowModeFlags::empty(),
     default_format: Some(WINDOW_SWITCH_DEFAULT_FORMAT),
 
     init: window_switch_init,
@@ -82,7 +82,7 @@ struct SwitchData {
 ///
 /// # Safety
 /// `wme` must be a switch-mode entry whose init has run.
-unsafe fn switch_data<'a>(wme: NonNull<window_mode_entry>) -> &'a mut SwitchData {
+unsafe fn switch_data<'a>(wme: NonNull<WindowModeEntry>) -> &'a mut SwitchData {
     unsafe { &mut *(*wme.as_ptr()).data.cast::<SwitchData>() }
 }
 
@@ -105,7 +105,7 @@ fn switch_match(filter: &[u8], text: &[u8], sx: u32) -> Option<FuzzyMatch> {
 ///
 /// # Safety
 /// `s` must be a valid session and `format` hold no NUL.
-unsafe fn switch_expand(format: &CStr, s: *mut session, wl: Option<WinlinkId>) -> Vec<u8> {
+unsafe fn switch_expand(format: &CStr, s: *mut Session, wl: Option<WinlinkId>) -> Vec<u8> {
     unsafe {
         let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, format_flags::empty());
         format_defaults(ft, null_mut(), NonNull::new(s), wl, None);
@@ -246,12 +246,12 @@ unsafe fn switch_draw(data: &mut SwitchData) {
 unsafe fn switch_redraw(data: &mut SwitchData) {
     unsafe {
         switch_draw(data);
-        (*pane_ptr_from_id(Some(data.wp))).flags |= window_pane_flags::PANE_REDRAW;
+        (*pane_ptr_from_id(Some(data.wp))).flags |= WindowPaneFlags::PANE_REDRAW;
     }
 }
 
 /// Starts the mode on the pane (`window_switch_init`).
-unsafe fn window_switch_init(wme: NonNull<window_mode_entry>, fs: *mut cmd_find_state, args: *mut args) -> *mut screen {
+unsafe fn window_switch_init(wme: NonNull<WindowModeEntry>, fs: *mut cmd_find_state, args: *mut args) -> *mut screen {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
         let has = |flag| !args.is_null() && args_has(args, flag);
@@ -306,7 +306,7 @@ unsafe fn window_switch_init(wme: NonNull<window_mode_entry>, fs: *mut cmd_find_
 
 /// Ends the mode, unzooming the window if the mode zoomed it
 /// (`window_switch_free`).
-unsafe fn window_switch_free(wme: NonNull<window_mode_entry>) {
+unsafe fn window_switch_free(wme: NonNull<WindowModeEntry>) {
     unsafe {
         let data = Box::from_raw((*wme.as_ptr()).data.cast::<SwitchData>());
         (*wme.as_ptr()).data = null_mut();
@@ -319,7 +319,7 @@ unsafe fn window_switch_free(wme: NonNull<window_mode_entry>) {
 
 /// The pane's size changed: the list is built and drawn again
 /// (`window_switch_resize`).
-unsafe fn window_switch_resize(wme: NonNull<window_mode_entry>, sx: u32, sy: u32) {
+unsafe fn window_switch_resize(wme: NonNull<WindowModeEntry>, sx: u32, sy: u32) {
     unsafe {
         let data = switch_data(wme);
         screen_resize(&mut data.screen, sx, sy, 0);
@@ -365,9 +365,9 @@ unsafe fn switch_run_command(data: &SwitchData, c: *mut Client) -> bool {
 
 /// A key or the mouse (`window_switch_key`).
 unsafe fn window_switch_key(
-    wme: NonNull<window_mode_entry>,
+    wme: NonNull<WindowModeEntry>,
     c: *mut Client,
-    _s: *mut session,
+    _s: *mut Session,
     _wl: Option<WinlinkId>,
     key: KeyCode,
     m: *mut mouse_event,

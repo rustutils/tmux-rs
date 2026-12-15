@@ -58,9 +58,9 @@ static WINDOW_CUSTOMIZE_MENU_ITEMS: [ModeMenuItem; 8] = [
     ModeMenuItem::new("Cancel", 'q' as KeyCode),
 ];
 
-pub static WINDOW_CUSTOMIZE_MODE: window_mode = window_mode {
+pub static WINDOW_CUSTOMIZE_MODE: WindowMode = WindowMode {
     name: "options-mode",
-    flags: window_mode_flags::empty(),
+    flags: WindowModeFlags::empty(),
     default_format: Some(WINDOW_CUSTOMIZE_DEFAULT_FORMAT),
 
     init: window_customize_init,
@@ -752,7 +752,7 @@ unsafe fn window_customize_draw(
 
 unsafe fn window_customize_menu(mode: &CustomizeMode, c: *mut Client, key: KeyCode) {
     unsafe {
-        let wp: *mut window_pane = pane_ptr_from_id(mode.data().pane);
+        let wp: *mut WindowPane = pane_ptr_from_id(mode.data().pane);
 
         let Some(wme) = (*wp).modes.first().copied().and_then(NonNull::new) else {
             return;
@@ -771,7 +771,7 @@ fn window_customize_height(_mode: &CustomizeMode, _height: u32) -> u32 {
 }
 
 pub unsafe fn window_customize_init(
-    wme: NonNull<window_mode_entry>,
+    wme: NonNull<WindowModeEntry>,
     fs: *mut cmd_find_state,
     args: *mut args,
 ) -> *mut screen {
@@ -813,7 +813,7 @@ pub unsafe fn window_customize_init(
     }
 }
 
-pub unsafe fn window_customize_free(wme: NonNull<window_mode_entry>) {
+pub unsafe fn window_customize_free(wme: NonNull<WindowModeEntry>) {
     unsafe {
         if let Some(mode) = mode_tree_leave::<Customize, Option<Item>>(wme) {
             // An editor still running no longer tells the mode.
@@ -825,7 +825,7 @@ pub unsafe fn window_customize_free(wme: NonNull<window_mode_entry>) {
     }
 }
 
-pub unsafe fn window_customize_resize(wme: NonNull<window_mode_entry>, sx: u32, sy: u32) {
+pub unsafe fn window_customize_resize(wme: NonNull<WindowModeEntry>, sx: u32, sy: u32) {
     unsafe {
         if let Some(mode) = mode_tree_of::<Customize, Option<Item>>(wme) {
             mode_tree_resize(&mode, sx, sy);
@@ -834,7 +834,7 @@ pub unsafe fn window_customize_resize(wme: NonNull<window_mode_entry>, sx: u32, 
 }
 
 /// Draws the editor's waiting box again (`window_customize_update`).
-pub unsafe fn window_customize_update(wme: NonNull<window_mode_entry>) {
+pub unsafe fn window_customize_update(wme: NonNull<WindowModeEntry>) {
     unsafe {
         if let Some(mode) = mode_tree_of::<Customize, Option<Item>>(wme) {
             spawn::spawn_draw_editor_waiting(mode.screen(), mode.data().editor);
@@ -879,7 +879,7 @@ unsafe fn window_customize_changed(mode: &CustomizeMode) {
     unsafe {
         mode_tree_build(mode);
         mode_tree_draw(mode);
-        (*pane_ptr_from_id(mode.pane())).flags |= window_pane_flags::PANE_REDRAW;
+        (*pane_ptr_from_id(mode.pane())).flags |= WindowPaneFlags::PANE_REDRAW;
     }
 }
 
@@ -1171,15 +1171,15 @@ unsafe fn window_customize_confirm(
 }
 
 pub unsafe fn window_customize_key(
-    wme: NonNull<window_mode_entry>,
+    wme: NonNull<WindowModeEntry>,
     c: *mut Client,
-    __s: *mut session,
+    __s: *mut Session,
     _wl: Option<WinlinkId>,
     mut key: KeyCode,
     m: *mut mouse_event,
 ) {
     unsafe {
-        let wp: *mut window_pane = pane_ptr_from_id((*wme.as_ptr()).wp);
+        let wp: *mut WindowPane = pane_ptr_from_id((*wme.as_ptr()).wp);
         let Some(mode) = mode_tree_of::<Customize, Option<Item>>(wme) else {
             return;
         };
@@ -1190,7 +1190,7 @@ pub unsafe fn window_customize_key(
             } else {
                 mode_tree_draw(&mode);
                 window_customize_update(wme);
-                (*wp).flags |= window_pane_flags::PANE_REDRAW;
+                (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
             }
             return;
         }
@@ -1259,7 +1259,7 @@ pub unsafe fn window_customize_key(
         } else {
             mode_tree_draw(&mode);
             window_customize_update(wme);
-            (*wp).flags |= window_pane_flags::PANE_REDRAW;
+            (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
         }
     }
 }

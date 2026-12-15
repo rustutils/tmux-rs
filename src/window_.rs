@@ -27,31 +27,31 @@ use crate::options_::{options_create, options_free, options_get_number___, optio
 pub const DEFAULT_XPIXEL: u32 = 16;
 pub const DEFAULT_YPIXEL: u32 = 32;
 
-pub static mut WINDOWS: windows = BTreeMap::new();
+pub static mut WINDOWS: Windows = BTreeMap::new();
 
-/// Central registry owning all window allocations. `Box<window>` provides a
-/// stable heap address, so `*mut window` pointers derived from it remain valid
+/// Central registry owning all window allocations. `Box<Window>` provides a
+/// stable heap address, so `*mut Window` pointers derived from it remain valid
 /// for the lifetime of the registry entry.
-pub static mut WINDOW_REGISTRY: BTreeMap<WindowId, Box<window>> = BTreeMap::new();
+pub static mut WINDOW_REGISTRY: BTreeMap<WindowId, Box<Window>> = BTreeMap::new();
 
 pub static NEXT_WINDOW_ID: AtomicU32 = AtomicU32::new(0);
 
-pub static mut ALL_WINDOW_PANES: window_pane_tree = BTreeMap::new();
+pub static mut ALL_WINDOW_PANES: WindowPaneTree = BTreeMap::new();
 
-/// Central registry owning all `window_pane` allocations. `Box<window_pane>`
-/// provides a stable heap address, so `*mut window_pane` pointers derived
+/// Central registry owning all `window_pane` allocations. `Box<WindowPane>`
+/// provides a stable heap address, so `*mut WindowPane` pointers derived
 /// from it remain valid for the lifetime of the registry entry.
-pub static mut PANE_REGISTRY: BTreeMap<PaneId, Box<window_pane>> = BTreeMap::new();
+pub static mut PANE_REGISTRY: BTreeMap<PaneId, Box<WindowPane>> = BTreeMap::new();
 
 pub static NEXT_WINDOW_PANE_ID: AtomicU32 = AtomicU32::new(0);
 
-/// Iterate over all **alive** panes as `*mut window_pane` pointers.
+/// Iterate over all **alive** panes as `*mut WindowPane` pointers.
 ///
 /// Uses `ALL_WINDOW_PANES` (alive set), not `PANE_REGISTRY`, because
 /// destroyed panes remain in the registry until reclaimed.
 #[expect(dead_code, reason = "not used yet")]
 #[inline]
-pub unsafe fn panes_iter() -> impl Iterator<Item = *mut window_pane> {
+pub unsafe fn panes_iter() -> impl Iterator<Item = *mut WindowPane> {
     unsafe {
         (*(&raw mut ALL_WINDOW_PANES))
             .values()
@@ -67,21 +67,21 @@ pub unsafe fn panes_iter() -> impl Iterator<Item = *mut window_pane> {
 /// for that ID. Note: the returned pointer may refer to a destroyed pane that
 /// hasn't yet been reclaimed. Use `ALL_WINDOW_PANES` lookup if you need an
 /// *alive* pane.
-pub unsafe fn pane_from_id(id: PaneId) -> Option<*mut window_pane> {
+pub unsafe fn pane_from_id(id: PaneId) -> Option<*mut WindowPane> {
     unsafe {
         (*(&raw mut PANE_REGISTRY))
             .get_mut(&id)
-            .map(|b| &mut **b as *mut window_pane)
+            .map(|b| &mut **b as *mut WindowPane)
     }
 }
 
-/// Iterate over all **alive** windows as `*mut window` pointers.
+/// Iterate over all **alive** windows as `*mut Window` pointers.
 ///
 /// Uses the `WINDOWS` id index (not `WINDOW_REGISTRY`), because destroyed
 /// windows remain in the registry until their reference count drains.
 /// Callers expect to only see live, usable windows.
 #[inline]
-pub unsafe fn windows_iter() -> impl Iterator<Item = *mut window> {
+pub unsafe fn windows_iter() -> impl Iterator<Item = *mut Window> {
     unsafe {
         (*(&raw mut WINDOWS))
             .values()
@@ -97,23 +97,23 @@ pub unsafe fn windows_iter() -> impl Iterator<Item = *mut window> {
 /// for that ID. Note: the returned pointer may refer to a destroyed window
 /// whose reference count has not yet drained. Use `WINDOWS` lookup if you
 /// need an *alive* window.
-pub unsafe fn window_from_id(id: WindowId) -> Option<*mut window> {
+pub unsafe fn window_from_id(id: WindowId) -> Option<*mut Window> {
     unsafe {
         (*(&raw mut WINDOW_REGISTRY))
             .get_mut(&id)
-            .map(|b| &mut **b as *mut window)
+            .map(|b| &mut **b as *mut Window)
     }
 }
 
 #[derive(Copy, Clone)]
-pub struct window_pane_input_data {
+pub struct WindowPaneInputData {
     /// The waiting item, continued when the input ends.
     item: ItemId,
     wp: u32,
     file: *mut ClientFile,
 }
 
-impl window {
+impl Window {
     /// The window's winlinks, in the order they were linked.
     pub fn winlinks(&self) -> Vec<Winlink> {
         let wid = WindowId(self.id);
@@ -204,7 +204,7 @@ impl WinlinkRef for Option<WinlinkId> {
 /// The window of a winlink, or null if the window is gone.
 #[inline]
 #[track_caller]
-pub unsafe fn winlink_window(wl: impl WinlinkRef) -> *mut window {
+pub unsafe fn winlink_window(wl: impl WinlinkRef) -> *mut Window {
     unsafe { window_from_id(wl.winlink().window).unwrap_or(null_mut()) }
 }
 
@@ -214,7 +214,7 @@ pub unsafe fn winlink_window(wl: impl WinlinkRef) -> *mut window {
 /// has been reclaimed. Most callers can assume non-null since panes are
 /// always created against a window.
 #[inline]
-pub unsafe fn window_pane_window(wp: *mut window_pane) -> *mut window {
+pub unsafe fn window_pane_window(wp: *mut WindowPane) -> *mut Window {
     unsafe {
         (*wp).window
             .and_then(|id| window_from_id(id))
@@ -222,9 +222,9 @@ pub unsafe fn window_pane_window(wp: *mut window_pane) -> *mut window {
     }
 }
 
-/// Set a `window_pane`'s owner window field from a `*mut window` (possibly null).
+/// Set a `window_pane`'s owner window field from a `*mut Window` (possibly null).
 #[inline]
-pub unsafe fn window_pane_set_window(wp: *mut window_pane, w: *mut window) {
+pub unsafe fn window_pane_set_window(wp: *mut WindowPane, w: *mut Window) {
     unsafe {
         (*wp).window = if w.is_null() { None } else { Some(WindowId((*w).id)) };
     }
@@ -235,7 +235,7 @@ pub unsafe fn window_pane_set_window(wp: *mut window_pane, w: *mut window) {
 /// Returns null if the window has no active pane (None) or the pane's
 /// allocation has been reclaimed.
 #[inline]
-pub unsafe fn window_active_pane(w: *mut window) -> *mut window_pane {
+pub unsafe fn window_active_pane(w: *mut Window) -> *mut WindowPane {
     unsafe {
         (*w).state.active
             .and_then(|id| pane_from_id(id))
@@ -243,18 +243,18 @@ pub unsafe fn window_active_pane(w: *mut window) -> *mut window_pane {
     }
 }
 
-/// Convert a `*mut window_pane` (possibly null) to `Option<PaneId>`.
+/// Convert a `*mut WindowPane` (possibly null) to `Option<PaneId>`.
 #[inline]
-pub unsafe fn pane_id_from_ptr(wp: *mut window_pane) -> Option<PaneId> {
+pub unsafe fn pane_id_from_ptr(wp: *mut WindowPane) -> Option<PaneId> {
     unsafe {
         if wp.is_null() { None } else { Some(PaneId((*wp).id)) }
     }
 }
 
-/// Resolve `Option<PaneId>` to a `*mut window_pane`, returning null if None or
+/// Resolve `Option<PaneId>` to a `*mut WindowPane`, returning null if None or
 /// the allocation has been reclaimed.
 #[inline]
-pub unsafe fn pane_ptr_from_id(id: Option<PaneId>) -> *mut window_pane {
+pub unsafe fn pane_ptr_from_id(id: Option<PaneId>) -> *mut WindowPane {
     unsafe { id.and_then(|i| pane_from_id(i)).unwrap_or(null_mut()) }
 }
 
@@ -265,11 +265,11 @@ pub unsafe fn pane_ptr_from_id(id: Option<PaneId>) -> *mut window_pane {
 ///
 /// # Safety
 /// `wp` must be a valid pane of a valid window.
-pub unsafe fn window_pane_get_pane_status(wp: *mut window_pane) -> pane_status {
+pub unsafe fn window_pane_get_pane_status(wp: *mut WindowPane) -> pane_status {
     unsafe {
         if let Some(&wme) = (*wp).modes.first()
-            && (*(*wme).mode).flags.intersects(window_mode_flags::HIDE_PANE_STATUS)
-            && (*wp).flags.intersects(window_pane_flags::PANE_ZOOMED)
+            && (*(*wme).mode).flags.intersects(WindowModeFlags::HIDE_PANE_STATUS)
+            && (*wp).flags.intersects(WindowPaneFlags::PANE_ZOOMED)
         {
             return pane_status::PANE_STATUS_OFF;
         }
@@ -303,7 +303,7 @@ pub fn floating_pane_status(lines: pane_lines, status: i64) -> pane_status {
 
 /// Whether pane `pane` of window `w` is a floating pane
 /// (`window_pane_is_floating`).
-pub fn window_pane_is_floating(w: &window, pane: PaneId) -> bool {
+pub fn window_pane_is_floating(w: &Window, pane: PaneId) -> bool {
     let layout = &w.state.layout;
     layout.pane_cell(pane).and_then(|id| layout.cell(id)).is_some_and(|lc| lc.floating)
 }
@@ -311,7 +311,7 @@ pub fn window_pane_is_floating(w: &window, pane: PaneId) -> bool {
 /// The lines pane `wp` of window `w` has its border drawn with:
 /// pane-border-lines of the window, or of a floating pane its own
 /// (`window_pane_get_pane_lines`).
-pub fn window_pane_get_pane_lines(w: &window, wp: &window_pane) -> pane_lines {
+pub fn window_pane_get_pane_lines(w: &Window, wp: &WindowPane) -> pane_lines {
     let oo = if window_pane_is_floating(w, PaneId(wp.id)) { wp.options } else { w.options };
     // SAFETY: a window's and a pane's options are allocated with them.
     let lines: i32 = unsafe { options_get_number___(&*oo, "pane-border-lines") };
@@ -321,7 +321,7 @@ pub fn window_pane_get_pane_lines(w: &window, wp: &window_pane) -> pane_lines {
 /// The lines window `w` draws its panes' borders with: its
 /// pane-border-lines (`window_get_pane_lines`). A new floating pane has
 /// a border unless they are none.
-pub fn window_get_pane_lines(w: &window) -> pane_lines {
+pub fn window_get_pane_lines(w: &Window) -> pane_lines {
     // SAFETY: a window's options are allocated with it.
     let lines: i32 = unsafe { options_get_number___(&*w.options, "pane-border-lines") };
     pane_lines::try_from(lines).unwrap_or_default()
@@ -330,14 +330,14 @@ pub fn window_get_pane_lines(w: &window) -> pane_lines {
 /// Whether pane `wp` of `w` has a border of one cell around it (its
 /// pane-border-lines are not none). This matters to floating panes: a
 /// tiled pane with none has its border drawn as spaces.
-pub fn window_pane_has_border(w: &window, wp: &window_pane) -> bool {
+pub fn window_pane_has_border(w: &Window, wp: &WindowPane) -> bool {
     window_pane_get_pane_lines(w, wp) != pane_lines::PANE_LINES_NONE
 }
 
 /// Where window `w`'s pane status lines are (`window_get_pane_status`):
 /// its pane-border-status, with top-floating and bottom-floating as off
 /// (they are for floating panes only).
-pub fn window_get_pane_status(w: &window) -> pane_status {
+pub fn window_get_pane_status(w: &Window) -> pane_status {
     // SAFETY: a window's options are allocated with it.
     let status: i32 = unsafe { options_get_number___(&*w.options, "pane-border-status") };
     pane_status::try_from(status).unwrap_or(pane_status::PANE_STATUS_OFF)
@@ -352,7 +352,7 @@ pub fn winlink_free_index(s: SessionId, idx: i32) -> Option<i32> {
 /// Links a window into a session (`winlink_add` and `winlink_set_window`),
 /// taking a window reference. None if the index is taken. The caller fires
 /// window-linked.
-pub unsafe fn winlink_add(s: SessionId, idx: i32, w: *mut window) -> Option<Winlink> {
+pub unsafe fn winlink_add(s: SessionId, idx: i32, w: *mut Window) -> Option<Winlink> {
     unsafe {
         let wid = WindowId((*w).id);
         let wl = with_links(|l| l.add(s, idx, wid))?;
@@ -391,16 +391,16 @@ pub fn winlink_swap_windows(a: WinlinkId, b: WinlinkId) {
 }
 
 /// Sets flags on a winlink.
-pub fn winlink_add_flags(wl: WinlinkId, flags: winlink_flags) {
+pub fn winlink_add_flags(wl: WinlinkId, flags: WinlinkFlags) {
     with_links(|l| l.add_flags(wl, flags));
 }
 
 /// Clears flags on a winlink.
-pub fn winlink_remove_flags(wl: WinlinkId, flags: winlink_flags) {
+pub fn winlink_remove_flags(wl: WinlinkId, flags: WinlinkFlags) {
     with_links(|l| l.clear_flags(wl, flags));
 }
 
-pub unsafe fn window_find_by_id_str(s: &str) -> *mut window {
+pub unsafe fn window_find_by_id_str(s: &str) -> *mut Window {
     unsafe {
         if !s.starts_with('@') {
             return null_mut();
@@ -414,7 +414,7 @@ pub unsafe fn window_find_by_id_str(s: &str) -> *mut window {
     }
 }
 
-pub unsafe fn window_find_by_id(id: u32) -> *mut window {
+pub unsafe fn window_find_by_id(id: u32) -> *mut Window {
     unsafe {
         (*(&raw mut WINDOWS))
             .get(&id)
@@ -423,16 +423,16 @@ pub unsafe fn window_find_by_id(id: u32) -> *mut window {
     }
 }
 
-pub unsafe fn window_update_activity(w: NonNull<window>) {
+pub unsafe fn window_update_activity(w: NonNull<Window>) {
     unsafe {
         (*w.as_ptr()).activity_time = Timestamp::now();
-        alerts_queue(w, window_flag::ACTIVITY);
+        alerts_queue(w, WindowFlag::ACTIVITY);
     }
 }
 
 /// The pane `id` of a window's pane list, null for None. A window holds
 /// only panes that exist, so a missing one is a bug and panics.
-pub unsafe fn window_pane_ptr(id: Option<PaneId>) -> *mut window_pane {
+pub unsafe fn window_pane_ptr(id: Option<PaneId>) -> *mut WindowPane {
     let Some(id) = id else { return null_mut() };
     match unsafe { pane_from_id(id) } {
         Some(wp) => wp,
@@ -445,16 +445,16 @@ pub unsafe fn window_pane_ptr(id: Option<PaneId>) -> *mut window_pane {
 /// pane taken out of the window before the walk reaches it is still
 /// yielded, so a caller that removes other panes than the current one
 /// must check each pane again.
-pub unsafe fn window_panes(w: *const window) -> impl Iterator<Item = *mut window_pane> {
+pub unsafe fn window_panes(w: *const Window) -> impl Iterator<Item = *mut WindowPane> {
     unsafe { (*w).state.panes.ids().to_vec().into_iter().map(|id| window_pane_ptr(Some(id))) }
 }
 
 /// Create a new window.
 ///
 /// Allocates the window in `WINDOW_REGISTRY`. The `Box` in the registry
-/// provides a stable heap address, so the returned `*mut window` is valid
+/// provides a stable heap address, so the returned `*mut Window` is valid
 /// for the lifetime of the registry entry.
-pub unsafe fn window_create(sx: u32, sy: u32, mut xpixel: u32, mut ypixel: u32) -> *mut window {
+pub unsafe fn window_create(sx: u32, sy: u32, mut xpixel: u32, mut ypixel: u32) -> *mut Window {
     if xpixel == 0 {
         xpixel = DEFAULT_XPIXEL;
     }
@@ -462,8 +462,8 @@ pub unsafe fn window_create(sx: u32, sy: u32, mut xpixel: u32, mut ypixel: u32) 
         ypixel = DEFAULT_YPIXEL;
     }
     unsafe {
-        let mut boxed: Box<window> = Box::new(MaybeUninit::<window>::zeroed().assume_init_read());
-        let w: *mut window = &mut *boxed;
+        let mut boxed: Box<Window> = Box::new(MaybeUninit::<Window>::zeroed().assume_init_read());
+        let w: *mut Window = &mut *boxed;
 
         // xcalloc'd zero bytes are NOT a guaranteed-valid `Option<String>::None`.
         // Write None explicitly so reads of `name` don't observe a "zeroed Some".
@@ -472,7 +472,7 @@ pub unsafe fn window_create(sx: u32, sy: u32, mut xpixel: u32, mut ypixel: u32) 
         std::ptr::write(&raw mut (*w).alerts_timer, None);
         std::ptr::write(&raw mut (*w).offset_timer, None);
         std::ptr::write(&raw mut (*w).menu, None);
-        (*w).flags = window_flag::empty();
+        (*w).flags = WindowFlag::empty();
 
         // Zeroed bytes are not a valid state (its maps and lists), so
         // write one.
@@ -487,7 +487,7 @@ pub unsafe fn window_create(sx: u32, sy: u32, mut xpixel: u32, mut ypixel: u32) 
 
         // Insert into the registry (owns the Box) and the alive set.
         let entry = (*(&raw mut WINDOW_REGISTRY)).entry(id).or_insert(boxed);
-        let w_stable: *mut window = &mut **entry;
+        let w_stable: *mut Window = &mut **entry;
         (*(&raw mut WINDOWS)).insert((*w_stable).id, w_stable);
 
         window_set_fill_cells(w_stable);
@@ -509,11 +509,11 @@ pub unsafe fn window_create(sx: u32, sy: u32, mut xpixel: u32, mut ypixel: u32) 
 
 /// Free a window after its reference count drains.
 ///
-/// Removes the window from `WINDOW_REGISTRY`, which drops the `Box<window>`
+/// Removes the window from `WINDOW_REGISTRY`, which drops the `Box<Window>`
 /// and reclaims the allocation. Field cleanup that the old `free()` path did
 /// (panes, layout, options, events) is performed first while the box is still
 /// in the registry.
-unsafe fn window_destroy(w: *mut window) {
+unsafe fn window_destroy(w: *mut Window) {
     unsafe {
         log_debug!(
             "window @{} destroyed ({} references)",
@@ -551,7 +551,7 @@ unsafe fn window_destroy(w: *mut window) {
 /// everything it wrote has been read and piped. Output still waiting on
 /// the pty must be read first, or the end of it is lost (upstream
 /// 9e3653a6, which checks every pane, not only piped ones).
-pub unsafe fn window_pane_destroy_ready(wp: &window_pane) -> bool {
+pub unsafe fn window_pane_destroy_ready(wp: &WindowPane) -> bool {
     let mut n = 0;
     unsafe {
         if wp.pipe_fd != -1 && !wp.pipe_output.is_empty() {
@@ -579,17 +579,17 @@ pub unsafe fn window_pane_destroy_ready(wp: &window_pane) -> bool {
             return false;
         }
 
-        if !wp.flags.intersects(window_pane_flags::PANE_EXITED) {
+        if !wp.flags.intersects(WindowPaneFlags::PANE_EXITED) {
             return false;
         }
     }
     // A pane that a command item waits on, and an editor's pane, wait
     // for the exit status: it is the client's exit status, and says
     // whether the edit is kept.
-    (wp.wait_item.is_none() && wp.editor.is_none()) || wp.flags.intersects(window_pane_flags::PANE_STATUSREADY)
+    (wp.wait_item.is_none() && wp.editor.is_none()) || wp.flags.intersects(WindowPaneFlags::PANE_STATUSREADY)
 }
 
-pub unsafe fn window_add_ref(w: *mut window, from: *const u8) {
+pub unsafe fn window_add_ref(w: *mut Window, from: *const u8) {
     unsafe {
         (*w).references += 1;
         log_debug!(
@@ -602,7 +602,7 @@ pub unsafe fn window_add_ref(w: *mut window, from: *const u8) {
     }
 }
 
-pub unsafe fn window_remove_ref(w: *mut window, from: *const u8) {
+pub unsafe fn window_remove_ref(w: *mut Window, from: *const u8) {
     unsafe {
         if (*w).references == 1 {
             events_fire_window("window-closed", w);
@@ -626,7 +626,7 @@ pub unsafe fn window_remove_ref(w: *mut window, from: *const u8) {
 ///
 /// # Safety
 /// `w` and `wp` must be valid, `lastwp` null or a valid pane.
-unsafe fn window_fire_pane_changed(w: *mut window, wp: *mut window_pane, lastwp: *mut window_pane) {
+unsafe fn window_fire_pane_changed(w: *mut Window, wp: *mut WindowPane, lastwp: *mut WindowPane) {
     unsafe {
         let mut payload = crate::events::payload_for_pane(wp);
         payload.set("window", crate::events::payload_window(w));
@@ -644,10 +644,10 @@ unsafe fn window_fire_pane_changed(w: *mut window, wp: *mut window_pane, lastwp:
 /// # Safety
 /// `wp`, `old_w` and `new_w` must be valid.
 pub unsafe fn window_fire_pane_moved(
-    wp: *mut window_pane,
-    old_w: *mut window,
+    wp: *mut WindowPane,
+    old_w: *mut Window,
     old_idx: i32,
-    new_w: *mut window,
+    new_w: *mut Window,
     new_idx: i32,
 ) {
     unsafe {
@@ -670,7 +670,7 @@ pub unsafe fn window_fire_pane_moved(
 /// names are (`clean_name`), and one that is not printable UTF-8 is not
 /// taken. `untrusted` is for a name that comes from a program in a
 /// pane.
-pub unsafe fn window_set_name(w: *mut window, new_name: *const u8, untrusted: bool) {
+pub unsafe fn window_set_name(w: *mut Window, new_name: *const u8, untrusted: bool) {
     unsafe {
         let Some(name) =
             clean_name::clean_name(CStr::from_ptr(new_name.cast()).to_bytes(), untrusted)
@@ -685,7 +685,7 @@ pub unsafe fn window_set_name(w: *mut window, new_name: *const u8, untrusted: bo
     }
 }
 
-pub unsafe fn window_resize(w: *mut window, sx: u32, sy: u32, mut xpixel: i32, mut ypixel: i32) {
+pub unsafe fn window_resize(w: *mut Window, sx: u32, sy: u32, mut xpixel: i32, mut ypixel: i32) {
     if xpixel == 0 {
         xpixel = DEFAULT_XPIXEL as i32;
     }
@@ -726,7 +726,7 @@ pub unsafe fn window_resize(w: *mut window, sx: u32, sy: u32, mut xpixel: i32, m
     }
 }
 
-pub unsafe fn window_pane_send_resize(wp: *mut window_pane, sx: u32, sy: u32) {
+pub unsafe fn window_pane_send_resize(wp: *mut WindowPane, sx: u32, sy: u32) {
     unsafe {
         let w = window_pane_window(wp);
         let mut ws: winsize = core::mem::zeroed();
@@ -759,11 +759,11 @@ pub unsafe fn window_pane_send_resize(wp: *mut window_pane, sx: u32, sy: u32) {
 }
 
 /// Whether `wp` is one of the panes of `w` (false for None).
-pub fn window_has_pane(w: &window, wp: Option<PaneId>) -> bool {
+pub fn window_has_pane(w: &Window, wp: Option<PaneId>) -> bool {
     wp.is_some_and(|id| w.state.panes.contains(id))
 }
 
-pub unsafe fn window_update_focus(w: *mut window) {
+pub unsafe fn window_update_focus(w: *mut Window) {
     unsafe {
         if !w.is_null() {
             log_debug!("{}: @{}", "window_update_focus", (*w).id);
@@ -772,11 +772,11 @@ pub unsafe fn window_update_focus(w: *mut window) {
     }
 }
 
-pub unsafe fn window_pane_update_focus(wp: *mut window_pane) {
+pub unsafe fn window_pane_update_focus(wp: *mut WindowPane) {
     unsafe {
         let mut focused = false;
 
-        if !wp.is_null() && !(*wp).flags.intersects(window_pane_flags::PANE_EXITED) {
+        if !wp.is_null() && !(*wp).flags.intersects(WindowPaneFlags::PANE_EXITED) {
             if wp != window_active_pane(window_pane_window(wp)) {
                 focused = false;
             } else {
@@ -795,22 +795,22 @@ pub unsafe fn window_pane_update_focus(wp: *mut window_pane) {
                     }
                 }
             }
-            if !focused && (*wp).flags.intersects(window_pane_flags::PANE_FOCUSED) {
+            if !focused && (*wp).flags.intersects(WindowPaneFlags::PANE_FOCUSED) {
                 log_debug!("{}: %%{} focus out", "window_pane_update_focus", (*wp).id);
                 if (*wp).term.base.mode.intersects(mode_flag::MODE_FOCUSON) {
                     (*wp).event_output.add(b"\x1b[O");
                     window_pane_arm_write(wp);
                 }
                 events_fire_pane("pane-focus-out", wp);
-                (*wp).flags &= !window_pane_flags::PANE_FOCUSED;
-            } else if focused && !(*wp).flags.intersects(window_pane_flags::PANE_FOCUSED) {
+                (*wp).flags &= !WindowPaneFlags::PANE_FOCUSED;
+            } else if focused && !(*wp).flags.intersects(WindowPaneFlags::PANE_FOCUSED) {
                 log_debug!("{}: %%{} focus in", "window_pane_update_focus", (*wp).id);
                 if (*wp).term.base.mode.intersects(mode_flag::MODE_FOCUSON) {
                     (*wp).event_output.add(b"\x1b[I");
                     window_pane_arm_write(wp);
                 }
                 events_fire_pane("pane-focus-in", wp);
-                (*wp).flags |= window_pane_flags::PANE_FOCUSED;
+                (*wp).flags |= WindowPaneFlags::PANE_FOCUSED;
             } else {
                 log_debug!(
                     "{}: %%{} focus unchanged",
@@ -824,7 +824,7 @@ pub unsafe fn window_pane_update_focus(wp: *mut window_pane) {
 
 /// Makes `wp` the active pane of `w` (`WindowState::set_active`, then
 /// what it sets off). Returns 1 when the active pane changed.
-pub unsafe fn window_set_active_pane(w: *mut window, wp: *mut window_pane, notify: i32) -> i32 {
+pub unsafe fn window_set_active_pane(w: *mut Window, wp: *mut WindowPane, notify: i32) -> i32 {
     unsafe {
         log_debug!("{}: pane %%{}", "window_set_active_pane", (*wp).id);
         let events = (*w).state.set_active(PaneId((*wp).id), notify != 0);
@@ -838,7 +838,7 @@ pub unsafe fn window_set_active_pane(w: *mut window, wp: *mut window_pane, notif
 
 /// Carries out what a change of a window's state set off, in order
 /// (as `links_apply` does for links).
-pub unsafe fn window_apply(w: *mut window, events: Vec<WindowEvent>) {
+pub unsafe fn window_apply(w: *mut Window, events: Vec<WindowEvent>) {
     static NEXT_ACTIVE_POINT: AtomicU32 = AtomicU32::new(0);
     unsafe {
         for event in events {
@@ -854,7 +854,7 @@ pub unsafe fn window_apply(w: *mut window, events: Vec<WindowEvent>) {
                     let wp = window_pane_ptr(Some(active));
                     let lastwp = window_pane_ptr(last);
                     (*wp).active_point = NEXT_ACTIVE_POINT.fetch_add(1, atomic::Ordering::Relaxed);
-                    (*wp).flags |= window_pane_flags::PANE_CHANGED;
+                    (*wp).flags |= WindowPaneFlags::PANE_CHANGED;
 
                     if options_get_number___::<i64>(&*GLOBAL_OPTIONS, "focus-events") != 0 {
                         window_pane_update_focus(lastwp);
@@ -871,13 +871,13 @@ pub unsafe fn window_apply(w: *mut window, events: Vec<WindowEvent>) {
                 }
                 WindowEvent::ActiveReplaced { active, lost } => {
                     let wp = window_pane_ptr(Some(active));
-                    (*wp).flags |= window_pane_flags::PANE_CHANGED;
+                    (*wp).flags |= WindowPaneFlags::PANE_CHANGED;
                     window_fire_pane_changed(w, wp, window_pane_ptr(Some(lost)));
                     window_update_focus(w);
                 }
                 WindowEvent::Zoomed { pane, layout } => {
                     let wp = window_pane_ptr(Some(pane));
-                    (*wp).flags |= window_pane_flags::PANE_ZOOMED;
+                    (*wp).flags |= WindowPaneFlags::PANE_ZOOMED;
                     layout_apply(w, layout);
                     events_fire_window("window-zoomed", w);
                     events_fire_window("window-layout-changed", w);
@@ -902,7 +902,7 @@ pub unsafe fn window_apply(w: *mut window, events: Vec<WindowEvent>) {
                 WindowEvent::Layout(layout) => layout_apply(w, layout),
                 WindowEvent::Unzoomed { layout, notify } => {
                     for wp in window_panes(w) {
-                        (*wp).flags &= !window_pane_flags::PANE_ZOOMED;
+                        (*wp).flags &= !WindowPaneFlags::PANE_ZOOMED;
                     }
                     layout_apply(w, layout);
                     if notify {
@@ -916,7 +916,7 @@ pub unsafe fn window_apply(w: *mut window, events: Vec<WindowEvent>) {
     }
 }
 
-fn window_pane_get_palette(wp: Option<&window_pane>, c: i32) -> i32 {
+fn window_pane_get_palette(wp: Option<&WindowPane>, c: i32) -> i32 {
     if let Some(wp) = wp {
         colour_palette_get(Some(&wp.term.palette), Colour::from_raw(c)).map_or(-1, Colour::raw)
     } else {
@@ -924,7 +924,7 @@ fn window_pane_get_palette(wp: Option<&window_pane>, c: i32) -> i32 {
     }
 }
 
-pub unsafe fn window_redraw_active_switch(w: *mut window, mut wp: *mut window_pane) {
+pub unsafe fn window_redraw_active_switch(w: *mut Window, mut wp: *mut WindowPane) {
     unsafe {
         if (*w).state.modal.is_some_and(|m| m.0 != (*wp).id) {
             return;
@@ -939,17 +939,17 @@ pub unsafe fn window_redraw_active_switch(w: *mut window, mut wp: *mut window_pa
             let gc1 = &raw mut (*wp).cached_gc;
             let gc2 = &raw mut (*wp).cached_active_gc;
             if !grid_cells_look_equal(&*gc1, &*gc2) || (*wp).cached_dim != (*wp).cached_active_dim {
-                (*wp).flags |= window_pane_flags::PANE_REDRAW;
+                (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
             } else {
                 let mut c1 = window_pane_get_palette(ptr_to_ref(wp), (*gc1).fg.raw());
                 let mut c2 = window_pane_get_palette(ptr_to_ref(wp), (*gc2).fg.raw());
                 if c1 != c2 {
-                    (*wp).flags |= window_pane_flags::PANE_REDRAW;
+                    (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
                 } else {
                     c1 = window_pane_get_palette(ptr_to_ref(wp), (*gc1).bg.raw());
                     c2 = window_pane_get_palette(ptr_to_ref(wp), (*gc2).bg.raw());
                     if c1 != c2 {
-                        (*wp).flags |= window_pane_flags::PANE_REDRAW;
+                        (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
                     }
                 }
             }
@@ -960,7 +960,7 @@ pub unsafe fn window_redraw_active_switch(w: *mut window, mut wp: *mut window_pa
             let id = PaneId((*wp).id);
             if window_pane_is_floating(&*w, id) {
                 (*w).state.panes.z_push_front(id);
-                (*wp).flags |= window_pane_flags::PANE_REDRAW;
+                (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
                 redraw_invalidate_scene(&*w);
             }
             wp = window_active_pane(w);
@@ -970,7 +970,7 @@ pub unsafe fn window_redraw_active_switch(w: *mut window, mut wp: *mut window_pa
 
 /// The pane at `x`, `y` of window `w` with its borders, floating panes
 /// first (`window_get_active_at`). Null when there is none.
-pub unsafe fn window_get_active_at(w: &window, x: u32, y: u32) -> *mut window_pane {
+pub unsafe fn window_get_active_at(w: &Window, x: u32, y: u32) -> *mut WindowPane {
     unsafe {
         let geometry = window_geometry(std::ptr::from_ref(w).cast_mut());
         let id = match w.state.modal {
@@ -981,7 +981,7 @@ pub unsafe fn window_get_active_at(w: &window, x: u32, y: u32) -> *mut window_pa
     }
 }
 
-pub unsafe fn window_find_string(w: &window, s: &str) -> *mut window_pane {
+pub unsafe fn window_find_string(w: &Window, s: &str) -> *mut WindowPane {
     unsafe {
         let mut top: u32 = 0;
         let mut bottom: u32 = w.state.sy - 1;
@@ -1029,10 +1029,10 @@ pub unsafe fn window_find_string(w: &window, s: &str) -> *mut window_pane {
 ///
 /// # Safety
 /// `w` must be a valid window.
-pub unsafe fn window_over_zoom_panes(w: *mut window) -> Vec<PaneId> {
+pub unsafe fn window_over_zoom_panes(w: *mut Window) -> Vec<PaneId> {
     unsafe {
         window_panes(w)
-            .filter(|&wp| (*wp).flags.intersects(window_pane_flags::PANE_FLOATOVERZOOM))
+            .filter(|&wp| (*wp).flags.intersects(WindowPaneFlags::PANE_FLOATOVERZOOM))
             .map(|wp| PaneId((*wp).id))
             .collect()
     }
@@ -1043,13 +1043,13 @@ pub unsafe fn window_over_zoom_panes(w: *mut window) -> Vec<PaneId> {
 ///
 /// # Safety
 /// `w` must be a valid window.
-pub unsafe fn window_active_pane_is_over_zoom(w: *mut window) -> bool {
+pub unsafe fn window_active_pane_is_over_zoom(w: *mut Window) -> bool {
     unsafe { (*w).state.active_is_over_zoom(&window_over_zoom_panes(w)) }
 }
 
 /// Zooms `wp` (`WindowState::zoom`). Returns -1 when the window is
 /// zoomed already or has one pane.
-pub unsafe fn window_zoom(wp: *mut window_pane) -> i32 {
+pub unsafe fn window_zoom(wp: *mut WindowPane) -> i32 {
     unsafe {
         let w = window_pane_window(wp);
         let over = window_over_zoom_panes(w);
@@ -1065,7 +1065,7 @@ pub unsafe fn window_zoom(wp: *mut window_pane) -> i32 {
 
 /// Unzooms `w` (`WindowState::unzoom`), firing the hooks when
 /// `notify`. Returns -1 when it was not zoomed.
-pub unsafe fn window_unzoom(w: *mut window, notify: i32) -> i32 {
+pub unsafe fn window_unzoom(w: *mut Window, notify: i32) -> i32 {
     unsafe {
         match (*w).state.unzoom(notify != 0) {
             Some(events) => {
@@ -1079,7 +1079,7 @@ pub unsafe fn window_unzoom(w: *mut window, notify: i32) -> i32 {
 
 /// Unzooms `w` for a command and remembers whether to zoom again
 /// (`WindowState::push_zoom`). True when it was zoomed.
-pub unsafe fn window_push_zoom(w: *mut window, always: bool, flag: bool) -> bool {
+pub unsafe fn window_push_zoom(w: *mut Window, always: bool, flag: bool) -> bool {
     unsafe {
         log_debug!(
             "{}: @{} {}",
@@ -1096,7 +1096,7 @@ pub unsafe fn window_push_zoom(w: *mut window, always: bool, flag: bool) -> bool
 
 /// Zooms `w` again after [`window_push_zoom`] when it asked for that
 /// (`WindowState::pop_zoom`). True when it zoomed.
-pub unsafe fn window_pop_zoom(w: *mut window) -> bool {
+pub unsafe fn window_pop_zoom(w: *mut Window) -> bool {
     unsafe {
         log_debug!(
             "{}: @{} {}",
@@ -1115,11 +1115,11 @@ pub unsafe fn window_pop_zoom(w: *mut window) -> bool {
 /// Makes a pane for `w` and puts it in the list beside `other` (the
 /// active pane when null), as `WindowState::add_pane` decides.
 pub unsafe fn window_add_pane(
-    w: *mut window,
-    other: *mut window_pane,
+    w: *mut Window,
+    other: *mut WindowPane,
     hlimit: u32,
     flags: spawn_flags,
-) -> *mut window_pane {
+) -> *mut WindowPane {
     let func = "window_add_pane";
     unsafe {
         let wp = window_pane_create(w, (*w).state.sx, (*w).state.sy, hlimit);
@@ -1150,7 +1150,7 @@ pub unsafe fn window_add_pane(
 ///
 /// # Safety
 /// `wp` must be a valid pane of the valid window `w`.
-pub unsafe fn window_take_pane(w: *mut window, wp: *mut window_pane, lose: bool) {
+pub unsafe fn window_take_pane(w: *mut Window, wp: *mut WindowPane, lose: bool) {
     unsafe {
         let pane = PaneId((*wp).id);
         log_debug!("{}: @{} pane %%{}", "window_take_pane", (*w).id, pane.0);
@@ -1169,14 +1169,14 @@ pub unsafe fn window_take_pane(w: *mut window, wp: *mut window_pane, lose: bool)
 ///
 /// # Safety
 /// `wp` must be a valid pane of the valid window `w`.
-pub unsafe fn window_remove_pane(w: *mut window, wp: *mut window_pane) {
+pub unsafe fn window_remove_pane(w: *mut Window, wp: *mut WindowPane) {
     unsafe {
         window_take_pane(w, wp, true);
         window_pane_destroy(wp);
     }
 }
 
-pub unsafe fn window_pane_at_index(w: &window, idx: u32) -> *mut window_pane {
+pub unsafe fn window_pane_at_index(w: &Window, idx: u32) -> *mut WindowPane {
     unsafe {
         let base: u32 = options_get_number___::<u32>(&*w.options, "pane-base-index");
         window_pane_ptr(w.state.panes.at_index(idx, base))
@@ -1184,22 +1184,22 @@ pub unsafe fn window_pane_at_index(w: &window, idx: u32) -> *mut window_pane {
 }
 
 pub unsafe fn window_pane_next_by_number(
-    w: *mut window,
-    wp: *mut window_pane,
+    w: *mut Window,
+    wp: *mut WindowPane,
     n: u32,
-) -> *mut window_pane {
+) -> *mut WindowPane {
     unsafe { window_pane_ptr(Some((*w).state.panes.next_by(PaneId((*wp).id), n))) }
 }
 
 pub unsafe fn window_pane_previous_by_number(
-    w: *mut window,
-    wp: *mut window_pane,
+    w: *mut Window,
+    wp: *mut WindowPane,
     n: u32,
-) -> *mut window_pane {
+) -> *mut WindowPane {
     unsafe { window_pane_ptr(Some((*w).state.panes.prev_by(PaneId((*wp).id), n))) }
 }
 
-pub unsafe fn window_pane_index(wp: *mut window_pane, i: *mut u32) -> i32 {
+pub unsafe fn window_pane_index(wp: *mut WindowPane, i: *mut u32) -> i32 {
     unsafe {
         let w = window_pane_window(wp);
 
@@ -1214,11 +1214,11 @@ pub unsafe fn window_pane_index(wp: *mut window_pane, i: *mut u32) -> i32 {
     }
 }
 
-pub fn window_count_panes(w: &window) -> u32 {
+pub fn window_count_panes(w: &Window) -> u32 {
     w.state.panes.len() as u32
 }
 
-pub unsafe fn window_destroy_panes(w: *mut window) {
+pub unsafe fn window_destroy_panes(w: *mut Window) {
     unsafe {
         // From the first, as 3.8. Destroying a pane does not look at the
         // others, so the order is not seen.
@@ -1228,7 +1228,7 @@ pub unsafe fn window_destroy_panes(w: *mut window) {
     }
 }
 
-pub unsafe fn window_pane_find_by_id_str(s: &str) -> *mut window_pane {
+pub unsafe fn window_pane_find_by_id_str(s: &str) -> *mut WindowPane {
     unsafe {
         if !s.starts_with('%') {
             return null_mut();
@@ -1241,7 +1241,7 @@ pub unsafe fn window_pane_find_by_id_str(s: &str) -> *mut window_pane {
     }
 }
 
-pub unsafe fn window_pane_find_by_id(id: u32) -> *mut window_pane {
+pub unsafe fn window_pane_find_by_id(id: u32) -> *mut WindowPane {
     unsafe {
         (*(&raw mut ALL_WINDOW_PANES))
             .get(&id)
@@ -1253,30 +1253,30 @@ pub unsafe fn window_pane_find_by_id(id: u32) -> *mut window_pane {
 /// Create a new `window_pane`.
 ///
 /// Allocates the pane in `PANE_REGISTRY`. The `Box` in the registry
-/// provides a stable heap address, so the returned `*mut window_pane`
+/// provides a stable heap address, so the returned `*mut WindowPane`
 /// is valid for the lifetime of the registry entry.
 pub unsafe fn window_pane_create(
-    w: *mut window,
+    w: *mut Window,
     sx: u32,
     sy: u32,
     hlimit: u32,
-) -> *mut window_pane {
+) -> *mut WindowPane {
     unsafe {
         let mut host: [u8; HOST_NAME_MAX + 1] = zeroed();
-        let mut boxed: Box<window_pane> =
-            Box::new(MaybeUninit::<window_pane>::zeroed().assume_init_read());
-        let wp: *mut window_pane = &mut *boxed;
+        let mut boxed: Box<WindowPane> =
+            Box::new(MaybeUninit::<WindowPane>::zeroed().assume_init_read());
+        let wp: *mut WindowPane = &mut *boxed;
 
         window_pane_set_window(wp, w);
         (*wp).options = options_create((*w).options);
-        (*wp).flags = window_pane_flags::PANE_STYLECHANGED;
+        (*wp).flags = WindowPaneFlags::PANE_STYLECHANGED;
 
         (*wp).id = NEXT_WINDOW_PANE_ID.fetch_add(1, atomic::Ordering::Relaxed);
         let pid = PaneId((*wp).id);
 
         // Insert into the registry (owns the Box) and the alive set.
         let entry = (*(&raw mut PANE_REGISTRY)).entry(pid).or_insert(boxed);
-        let wp: *mut window_pane = &mut **entry;
+        let wp: *mut WindowPane = &mut **entry;
         (*(&raw mut ALL_WINDOW_PANES)).insert((*wp).id, wp);
 
         (*wp).fd = -1;
@@ -1338,12 +1338,12 @@ pub unsafe fn window_pane_create(
 /// (`window_pane_wait_finish`). A client without a session exits with
 /// the pane's exit status, 128 and the signal for a signal, or 128 and
 /// SIGHUP when the pane went before its command exited.
-pub fn window_pane_wait_finish(wp: &mut window_pane) {
+pub fn window_pane_wait_finish(wp: &mut WindowPane) {
     let Some((item, client)) = wp.wait_item.take() else {
         return;
     };
     let mut retval = 128 + libc::SIGHUP;
-    if wp.flags.intersects(window_pane_flags::PANE_STATUSREADY) {
+    if wp.flags.intersects(WindowPaneFlags::PANE_STATUSREADY) {
         if libc::WIFEXITED(wp.status) {
             retval = libc::WEXITSTATUS(wp.status);
         } else if libc::WIFSIGNALED(wp.status) {
@@ -1361,7 +1361,7 @@ pub fn window_pane_wait_finish(wp: &mut window_pane) {
     cmdq_continue(item);
 }
 
-unsafe fn window_pane_destroy(wp: *mut window_pane) {
+unsafe fn window_pane_destroy(wp: *mut WindowPane) {
     unsafe {
         window_pane_wait_finish(&mut *wp);
         crate::spawn::spawn_editor_finish(&mut *wp);
@@ -1424,14 +1424,14 @@ unsafe fn window_pane_read_fire(pid: PaneId) {
             }
             // EOF or error on the PTY.
             log_debug!("%%{} error", (*wp).id);
-            (*wp).flags |= window_pane_flags::PANE_EXITED;
+            (*wp).flags |= WindowPaneFlags::PANE_EXITED;
             if window_pane_destroy_ready(&*wp) {
                 server_destroy_pane(wp, 1);
             }
             return;
         }
 
-        let wpo: *mut window_pane_offset = &raw mut (*wp).pipe_offset;
+        let wpo: *mut WindowPaneOffset = &raw mut (*wp).pipe_offset;
         let size = (*wp).event_input.len();
         let mut new_size: usize = 0;
 
@@ -1474,7 +1474,7 @@ unsafe fn window_pane_read_fire(pid: PaneId) {
 }
 
 /// Arm the read `IoHandle` for a pane's PTY fd.
-pub unsafe fn window_pane_arm_read(wp: *mut window_pane) {
+pub unsafe fn window_pane_arm_read(wp: *mut WindowPane) {
     unsafe {
         if (*wp).event_read.is_none() && (*wp).fd >= 0 {
             let pid = PaneId((*wp).id);
@@ -1489,7 +1489,7 @@ pub unsafe fn window_pane_arm_read(wp: *mut window_pane) {
 
 /// Write data to a pane's PTY output buffer and arm the write `IoHandle`.
 /// Drop-in replacement for `bufferevent_write((*wp).event, data, size)`.
-pub unsafe fn window_pane_write_to_pty(wp: *mut window_pane, data: *const c_void, size: usize) {
+pub unsafe fn window_pane_write_to_pty(wp: *mut WindowPane, data: *const c_void, size: usize) {
     unsafe {
         let slice = std::slice::from_raw_parts(data.cast::<u8>(), size);
         (*wp).event_output.add(slice);
@@ -1498,7 +1498,7 @@ pub unsafe fn window_pane_write_to_pty(wp: *mut window_pane, data: *const c_void
 }
 
 /// Arm the write `IoHandle` for a pane's PTY fd.
-pub unsafe fn window_pane_arm_write(wp: *mut window_pane) {
+pub unsafe fn window_pane_arm_write(wp: *mut WindowPane) {
     unsafe {
         if (*wp).event_write.is_none() && (*wp).fd >= 0 {
             let pid = PaneId((*wp).id);
@@ -1523,7 +1523,7 @@ unsafe fn window_pane_write_fire(pid: PaneId) {
                     return;
                 }
                 // Write error, so treat it as pane exit.
-                (*wp).flags |= window_pane_flags::PANE_EXITED;
+                (*wp).flags |= WindowPaneFlags::PANE_EXITED;
                 if window_pane_destroy_ready(&*wp) {
                     server_destroy_pane(wp, 1);
                 }
@@ -1537,7 +1537,7 @@ unsafe fn window_pane_write_fire(pid: PaneId) {
     }
 }
 
-pub unsafe fn window_pane_set_event(wp: *mut window_pane) {
+pub unsafe fn window_pane_set_event(wp: *mut WindowPane) {
     unsafe {
         setblocking((*wp).fd, 0);
 
@@ -1548,7 +1548,7 @@ pub unsafe fn window_pane_set_event(wp: *mut window_pane) {
     }
 }
 
-pub unsafe fn window_pane_resize(wp: *mut window_pane, sx: u32, sy: u32) {
+pub unsafe fn window_pane_resize(wp: *mut WindowPane, sx: u32, sy: u32) {
     unsafe {
         if sx == (*wp).sx && sy == (*wp).sy {
             return;
@@ -1556,7 +1556,7 @@ pub unsafe fn window_pane_resize(wp: *mut window_pane, sx: u32, sy: u32) {
 
         screen_write_stop_sync(wp);
 
-        (*wp).resize_queue.push(window_pane_resize {
+        (*wp).resize_queue.push(WindowPaneResize {
             sx,
             sy,
             osx: (*wp).sx,
@@ -1602,7 +1602,7 @@ pub unsafe fn window_pane_resize(wp: *mut window_pane, sx: u32, sy: u32) {
 /// `wp` must be a valid pane in a valid window.
 unsafe fn window_fire_pane_mode_changed(
     name: &str,
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
     previous: Option<&str>,
     current: Option<&str>,
     entered: bool,
@@ -1621,9 +1621,9 @@ unsafe fn window_fire_pane_mode_changed(
 }
 
 pub unsafe fn window_pane_set_mode(
-    wp: *mut window_pane,
-    swp: *mut window_pane,
-    mode: *const window_mode,
+    wp: *mut WindowPane,
+    swp: *mut WindowPane,
+    mode: *const WindowMode,
     fs: *mut cmd_find_state,
     args: *mut args,
 ) -> i32 {
@@ -1637,9 +1637,9 @@ pub unsafe fn window_pane_set_mode(
 /// # Safety
 /// `wp` must be a valid pane, `swp`, `fs` and `args` valid or null.
 pub unsafe fn window_pane_set_mode_with(
-    wp: *mut window_pane,
-    swp: *mut window_pane,
-    mode: *const window_mode,
+    wp: *mut WindowPane,
+    swp: *mut WindowPane,
+    mode: *const WindowMode,
     fs: *mut cmd_find_state,
     args: *mut args,
     start: Option<Box<dyn std::any::Any>>,
@@ -1652,7 +1652,7 @@ pub unsafe fn window_pane_set_mode_with(
         // was started with -k that kills the pane, and 3.8 goes on with
         // the freed pane: here nothing starts.
         if let Some(&first) = (*wp).modes.first()
-            && (*(*first).mode).flags.intersects(window_mode_flags::NO_STACK)
+            && (*(*first).mode).flags.intersects(WindowModeFlags::NO_STACK)
             && window_pane_reset_mode(wp)
         {
             return 1;
@@ -1672,7 +1672,7 @@ pub unsafe fn window_pane_set_mode_with(
             wme = (*wp).modes.remove(idx);
             (*wp).modes.insert(0, wme);
         } else {
-            wme = Box::into_raw(Box::new(window_mode_entry {
+            wme = Box::into_raw(Box::new(WindowModeEntry {
                 wp: pane_id_from_ptr(wp),
                 swp: pane_id_from_ptr(swp),
                 mode,
@@ -1694,7 +1694,7 @@ pub unsafe fn window_pane_set_mode_with(
 
         (*wme).kill = !args.is_null() && args_has(args, 'k');
         (*wp).screen = (*wme).screen;
-        (*wp).flags |= window_pane_flags::PANE_REDRAW | window_pane_flags::PANE_CHANGED;
+        (*wp).flags |= WindowPaneFlags::PANE_REDRAW | WindowPaneFlags::PANE_CHANGED;
 
         server_redraw_window_borders(window_pane_window(wp));
         server_status_window(window_pane_window(wp));
@@ -1709,7 +1709,7 @@ pub unsafe fn window_pane_set_mode_with(
 /// Leaves the pane's first mode and shows the next one, if any. When
 /// the mode was started with -k the pane is killed after it and true
 /// returned: the caller must not use `wp` again.
-pub unsafe fn window_pane_reset_mode(wp: *mut window_pane) -> bool {
+pub unsafe fn window_pane_reset_mode(wp: *mut WindowPane) -> bool {
     let func = "window_pane_reset_mode";
     unsafe {
         if (*wp).modes.is_empty() {
@@ -1728,11 +1728,11 @@ pub unsafe fn window_pane_reset_mode(wp: *mut window_pane) -> bool {
             (*wp).screen = (*next.as_ptr()).screen;
             ((*(*next.as_ptr()).mode).resize)(next, (*wp).sx, (*wp).sy);
         } else {
-            (*wp).flags &= !window_pane_flags::PANE_UNSEENCHANGES;
+            (*wp).flags &= !WindowPaneFlags::PANE_UNSEENCHANGES;
             log_debug!("{}: no next mode", func);
             (*wp).screen = &raw mut (*wp).term.base;
         }
-        (*wp).flags |= window_pane_flags::PANE_REDRAW | window_pane_flags::PANE_CHANGED;
+        (*wp).flags |= WindowPaneFlags::PANE_REDRAW | WindowPaneFlags::PANE_CHANGED;
 
         server_redraw_window_borders(window_pane_window(wp));
         server_status_window(window_pane_window(wp));
@@ -1749,7 +1749,7 @@ pub unsafe fn window_pane_reset_mode(wp: *mut window_pane) -> bool {
 
 /// Leaves every mode of the pane, and stops when one started with -k
 /// killed it (3.8 goes on with the freed pane).
-pub unsafe fn window_pane_reset_mode_all(wp: *mut window_pane) {
+pub unsafe fn window_pane_reset_mode_all(wp: *mut WindowPane) {
     unsafe {
         while !(*wp).modes.is_empty() {
             if window_pane_reset_mode(wp) {
@@ -1762,7 +1762,7 @@ pub unsafe fn window_pane_reset_mode_all(wp: *mut window_pane) {
 /// Leaves every mode of a pane that is going away or starts again,
 /// without killing it for a mode started with -k. 3.8 kills it there
 /// and crashes on a respawn.
-pub unsafe fn window_pane_clear_modes(wp: *mut window_pane) {
+pub unsafe fn window_pane_clear_modes(wp: *mut WindowPane) {
     unsafe {
         for &wme in &(*wp).modes {
             (*wme).kill = false;
@@ -1771,13 +1771,13 @@ pub unsafe fn window_pane_clear_modes(wp: *mut window_pane) {
     }
 }
 
-unsafe fn window_pane_copy_key(wp: *mut window_pane, key: KeyCode) {
+unsafe fn window_pane_copy_key(wp: *mut WindowPane, key: KeyCode) {
     unsafe {
         for loop_ in window_panes(window_pane_window(wp)) {
             if loop_ != wp
                 && (*loop_).modes.is_empty()
                 && (*loop_).fd != -1
-                && !(*loop_).flags.intersects(window_pane_flags::PANE_INPUTOFF)
+                && !(*loop_).flags.intersects(WindowPaneFlags::PANE_INPUTOFF)
                 && window_pane_visible(loop_)
                 && options_get_number_id((*loop_).options, option_id!("synchronize-panes")) != 0
             {
@@ -1788,13 +1788,13 @@ unsafe fn window_pane_copy_key(wp: *mut window_pane, key: KeyCode) {
 }
 
 /// Write pasted bytes to the other synchronized panes of the window.
-unsafe fn window_pane_copy_paste(wp: *mut window_pane, buf: &[u8]) {
+unsafe fn window_pane_copy_paste(wp: *mut WindowPane, buf: &[u8]) {
     unsafe {
         for loop_ in window_panes(window_pane_window(wp)) {
             if loop_ != wp
                 && (*loop_).modes.is_empty()
                 && (*loop_).fd != -1
-                && !(*loop_).flags.intersects(window_pane_flags::PANE_INPUTOFF)
+                && !(*loop_).flags.intersects(WindowPaneFlags::PANE_INPUTOFF)
                 && window_pane_visible(loop_)
                 && options_get_number_id((*loop_).options, option_id!("synchronize-panes")) != 0
             {
@@ -1808,12 +1808,12 @@ unsafe fn window_pane_copy_paste(wp: *mut window_pane, buf: &[u8]) {
 /// without key processing. The bracketed paste start and end sequences
 /// only go to a pane that turned bracketed paste on. Panes in a mode get
 /// nothing, like C tmux.
-pub unsafe fn window_pane_paste(wp: *mut window_pane, key: KeyCode, buf: &[u8]) {
+pub unsafe fn window_pane_paste(wp: *mut WindowPane, key: KeyCode, buf: &[u8]) {
     unsafe {
         if !(*wp).modes.is_empty() {
             return;
         }
-        if (*wp).fd == -1 || (*wp).flags.intersects(window_pane_flags::PANE_INPUTOFF) {
+        if (*wp).fd == -1 || (*wp).flags.intersects(WindowPaneFlags::PANE_INPUTOFF) {
             return;
         }
         let k = key & KEYC_MASK_KEY;
@@ -1830,9 +1830,9 @@ pub unsafe fn window_pane_paste(wp: *mut window_pane, key: KeyCode, buf: &[u8]) 
 }
 
 pub unsafe fn window_pane_key(
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
     c: *mut Client,
-    s: *mut session,
+    s: *mut Session,
     wl: Option<WinlinkId>,
     mut key: KeyCode,
     m: *mut mouse_event,
@@ -1851,7 +1851,7 @@ pub unsafe fn window_pane_key(
             return 0;
         }
 
-        if (*wp).fd == -1 || (*wp).flags.intersects(window_pane_flags::PANE_INPUTOFF) {
+        if (*wp).fd == -1 || (*wp).flags.intersects(WindowPaneFlags::PANE_INPUTOFF) {
             return 0;
         }
 
@@ -1870,7 +1870,7 @@ pub unsafe fn window_pane_key(
     0
 }
 
-pub unsafe fn window_pane_visible(wp: *const window_pane) -> bool {
+pub unsafe fn window_pane_visible(wp: *const WindowPane) -> bool {
     unsafe {
         // While zoomed the panes shown are those with a cell
         // (`window_pane_is_visible`).
@@ -1882,7 +1882,7 @@ pub unsafe fn window_pane_visible(wp: *const window_pane) -> bool {
 /// The background colour behind a pane: what a control client gave, the
 /// pane's style, or the terminal's own colour of an attached client. -1
 /// when none is known.
-pub unsafe fn window_pane_get_bg(wp: *mut window_pane) -> i32 {
+pub unsafe fn window_pane_get_bg(wp: *mut WindowPane) -> i32 {
     unsafe {
         let mut c = window_pane_get_bg_control_client(wp);
         if c == -1 {
@@ -1899,7 +1899,7 @@ pub unsafe fn window_pane_get_bg(wp: *mut window_pane) -> i32 {
 }
 
 /// Get a client with a background for the pane.
-pub unsafe fn window_get_bg_client(wp: *mut window_pane) -> i32 {
+pub unsafe fn window_get_bg_client(wp: *mut WindowPane) -> i32 {
     unsafe {
         let w = window_pane_window(wp);
 
@@ -1921,7 +1921,7 @@ pub unsafe fn window_get_bg_client(wp: *mut window_pane) -> i32 {
 
 /// If any control mode client exists that has provided a bg color, return it.
 /// Otherwise, return -1.
-pub unsafe fn window_pane_get_bg_control_client(wp: *mut window_pane) -> i32 {
+pub unsafe fn window_pane_get_bg_control_client(wp: *mut WindowPane) -> i32 {
     unsafe {
         if (*wp).control_bg == -1 {
             return -1;
@@ -1937,7 +1937,7 @@ pub unsafe fn window_pane_get_bg_control_client(wp: *mut window_pane) -> i32 {
 
 /// Get a client with a foreground for the pane. There isn't much to choose
 /// between them so just use the first.
-pub unsafe fn window_pane_get_fg(wp: *mut window_pane) -> i32 {
+pub unsafe fn window_pane_get_fg(wp: *mut WindowPane) -> i32 {
     unsafe {
         let w = window_pane_window(wp);
         for loop_ in clients_iter() {
@@ -1959,7 +1959,7 @@ pub unsafe fn window_pane_get_fg(wp: *mut window_pane) -> i32 {
 
 /// If any control mode client exists that has provided a fg color, return it.
 /// Otherwise, return -1.
-pub unsafe fn window_pane_get_fg_control_client(wp: *mut window_pane) -> i32 {
+pub unsafe fn window_pane_get_fg_control_client(wp: *mut WindowPane) -> i32 {
     unsafe {
         if (*wp).control_fg == -1 {
             return -1;
@@ -1976,7 +1976,7 @@ pub unsafe fn window_pane_get_fg_control_client(wp: *mut window_pane) -> i32 {
 /// its background colour. tmux 3.8 asks the attached terminals first,
 /// which report their own theme. tmux-rs does not read those reports
 /// yet (Track 3, themes).
-pub unsafe fn window_pane_get_theme(wp: *mut window_pane) -> colour::ClientTheme {
+pub unsafe fn window_pane_get_theme(wp: *mut WindowPane) -> colour::ClientTheme {
     unsafe {
         if wp.is_null() {
             return colour::ClientTheme::Unknown;
@@ -2015,12 +2015,12 @@ pub unsafe fn window_pane_get_theme(wp: *mut window_pane) -> colour::ClientTheme
 
 /// Tells a pane's program the theme when it asked for updates (mode
 /// 2031) and the theme is not the one it was told last.
-pub unsafe fn window_pane_send_theme_update(wp: *mut window_pane) {
+pub unsafe fn window_pane_send_theme_update(wp: *mut WindowPane) {
     unsafe {
         if wp.is_null() || window_pane_exited(wp) {
             return;
         }
-        if !(*wp).flags.intersects(window_pane_flags::PANE_THEMECHANGED) {
+        if !(*wp).flags.intersects(WindowPaneFlags::PANE_THEMECHANGED) {
             return;
         }
         if !(*(*wp).screen).mode.intersects(mode_flag::MODE_THEME_UPDATES) {
@@ -2032,7 +2032,7 @@ pub unsafe fn window_pane_send_theme_update(wp: *mut window_pane) {
             return;
         }
         (*wp).last_theme = theme;
-        (*wp).flags &= !window_pane_flags::PANE_THEMECHANGED;
+        (*wp).flags &= !WindowPaneFlags::PANE_THEMECHANGED;
 
         match theme {
             colour::ClientTheme::Light => {
@@ -2055,7 +2055,7 @@ pub unsafe fn window_pane_send_theme_update(wp: *mut window_pane) {
 /// A window's size and the rectangle of each of its panes in stacking
 /// order, the top one first, for the visible ranges and the pane at a
 /// place (`window_visible.rs`). tmux-rs has no scrollbars yet.
-pub unsafe fn window_geometry(w: *mut window) -> window_visible::WindowGeometry {
+pub unsafe fn window_geometry(w: *mut Window) -> window_visible::WindowGeometry {
     unsafe {
         let panes = (*w)
             .state
@@ -2082,12 +2082,12 @@ pub unsafe fn window_geometry(w: *mut window) -> window_visible::WindowGeometry 
     }
 }
 
-pub unsafe fn window_pane_exited(wp: *mut window_pane) -> bool {
-    unsafe { (*wp).fd == -1 || (*wp).flags.intersects(window_pane_flags::PANE_EXITED) }
+pub unsafe fn window_pane_exited(wp: *mut WindowPane) -> bool {
+    unsafe { (*wp).fd == -1 || (*wp).flags.intersects(WindowPaneFlags::PANE_EXITED) }
 }
 
 pub unsafe fn window_pane_search(
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
     term: *const u8,
     regex: i32,
     ignore: i32,
@@ -2158,7 +2158,7 @@ pub unsafe fn window_pane_search(
 /// The pane next to `wp` in `dir` (3.8's `window_pane_find_up`, down,
 /// left and right), decided by `WindowState::pane_in_direction` over
 /// the places of the window's panes. None for a null pane.
-pub unsafe fn window_pane_find(wp: *mut window_pane, dir: Direction) -> Option<PaneId> {
+pub unsafe fn window_pane_find(wp: *mut WindowPane, dir: Direction) -> Option<PaneId> {
     if wp.is_null() {
         return None;
     }
@@ -2184,7 +2184,7 @@ pub unsafe fn window_pane_find(wp: *mut window_pane, dir: Direction) -> Option<P
 /// it: 3.8's `TAILQ_REMOVE` unlinks a pane from whichever list holds it
 /// (its `PANE_VISITED` flag says it is in one), so a pane that moved away
 /// leaves its old window's stack. Null does nothing.
-pub unsafe fn window_pane_stack_remove(w: *mut window, wp: *mut window_pane) {
+pub unsafe fn window_pane_stack_remove(w: *mut Window, wp: *mut WindowPane) {
     unsafe {
         if wp.is_null() {
             return;
@@ -2201,7 +2201,7 @@ pub unsafe fn window_pane_stack_remove(w: *mut window, wp: *mut window_pane) {
 }
 
 /// Shuffle window indexes up. Returns the free index, or -1.
-pub unsafe fn winlink_shuffle_up(s: *mut session, wl: Option<WinlinkId>, before: bool) -> i32 {
+pub unsafe fn winlink_shuffle_up(s: *mut Session, wl: Option<WinlinkId>, before: bool) -> i32 {
     let Some(wl) = wl else {
         return -1;
     };
@@ -2218,7 +2218,7 @@ unsafe fn window_pane_input_callback(
     data: *mut c_void,
 ) {
     unsafe {
-        let cdata: *mut window_pane_input_data = data as *mut window_pane_input_data;
+        let cdata: *mut WindowPaneInputData = data as *mut WindowPaneInputData;
         let buf: *mut c_uchar = EVBUFFER_DATA(buffer);
         let len: usize = EVBUFFER_LENGTH(buffer);
 
@@ -2247,13 +2247,13 @@ unsafe fn window_pane_input_callback(
 }
 
 pub unsafe fn window_pane_start_input(
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
     item: *mut cmdq_item,
 ) -> Result<i32, String> {
     unsafe {
         let c: *mut Client = cmdq_get_client(item);
 
-        if !(*wp).flags.intersects(window_pane_flags::PANE_EMPTY) {
+        if !(*wp).flags.intersects(WindowPaneFlags::PANE_EMPTY) {
             return Err("pane is not empty".to_string());
         }
         if (*c)
@@ -2266,11 +2266,11 @@ pub unsafe fn window_pane_start_input(
             return Ok(1);
         }
 
-        let cdata = Box::leak(Box::new(window_pane_input_data {
+        let cdata = Box::leak(Box::new(WindowPaneInputData {
             item: (*item).id,
             wp: (*wp).id,
             file: null_mut(),
-        })) as *mut window_pane_input_data;
+        })) as *mut WindowPaneInputData;
         (*cdata).file = file_read(c, c!("-"), Some(window_pane_input_callback), cdata as _);
 
         Ok(0)
@@ -2278,8 +2278,8 @@ pub unsafe fn window_pane_start_input(
 }
 
 pub unsafe fn window_pane_get_new_data(
-    wp: *mut window_pane,
-    wpo: *mut window_pane_offset,
+    wp: *mut WindowPane,
+    wpo: *mut WindowPaneOffset,
     size: *mut usize,
 ) -> *mut c_void {
     unsafe {
@@ -2291,8 +2291,8 @@ pub unsafe fn window_pane_get_new_data(
 }
 
 pub unsafe fn window_pane_update_used_data(
-    wp: *mut window_pane,
-    wpo: *mut window_pane_offset,
+    wp: *mut WindowPane,
+    wpo: *mut WindowPaneOffset,
     mut size: usize,
 ) {
     unsafe {
@@ -2307,7 +2307,7 @@ pub unsafe fn window_pane_update_used_data(
 
 /// Sets the pane screen's cursor colour and style from the pane's
 /// options.
-pub unsafe fn window_pane_default_cursor(wp: *mut window_pane) {
+pub unsafe fn window_pane_default_cursor(wp: *mut WindowPane) {
     unsafe {
         screen_set_default_cursor((*wp).screen, (*wp).options);
     }

@@ -19,22 +19,22 @@ use crate::sort::SortCriteria;
 use crate::options_::*;
 use crate::global::with_links;
 
-pub static mut SESSIONS: sessions = BTreeMap::new();
+pub static mut SESSIONS: Sessions = BTreeMap::new();
 
-/// Central registry owning all session allocations. `Box<session>` provides a
-/// stable heap address, so `*mut session` pointers derived from it remain valid
+/// Central registry owning all session allocations. `Box<Session>` provides a
+/// stable heap address, so `*mut Session` pointers derived from it remain valid
 /// for the lifetime of the registry entry.
-pub static mut SESSION_REGISTRY: BTreeMap<SessionId, Box<session>> = BTreeMap::new();
+pub static mut SESSION_REGISTRY: BTreeMap<SessionId, Box<Session>> = BTreeMap::new();
 
 pub static NEXT_SESSION_ID: AtomicU32 = AtomicU32::new(0);
 
-/// Iterate over all **alive** sessions as `*mut session` pointers.
+/// Iterate over all **alive** sessions as `*mut Session` pointers.
 ///
 /// Uses the `SESSIONS` name index (not `SESSION_REGISTRY`), because
 /// destroyed sessions remain in the registry until their reference count
 /// drains. Callers expect to only see live, usable sessions.
 #[inline]
-pub unsafe fn sessions_iter() -> impl Iterator<Item = *mut session> {
+pub unsafe fn sessions_iter() -> impl Iterator<Item = *mut Session> {
     unsafe {
         (*(&raw mut SESSIONS))
             .values()
@@ -45,11 +45,11 @@ pub unsafe fn sessions_iter() -> impl Iterator<Item = *mut session> {
 }
 
 /// Look up a session by ID in the global registry.
-pub unsafe fn session_from_id(id: SessionId) -> Option<*mut session> {
+pub unsafe fn session_from_id(id: SessionId) -> Option<*mut Session> {
     unsafe {
         (*(&raw mut SESSION_REGISTRY))
             .get_mut(&id)
-            .map(|b| &mut **b as *mut session)
+            .map(|b| &mut **b as *mut Session)
     }
 }
 
@@ -58,17 +58,17 @@ pub unsafe fn session_from_id(id: SessionId) -> Option<*mut session> {
 /// Uses the `SESSIONS` name index, not `SESSION_REGISTRY`, because a destroyed
 /// session remains in the registry until its reference count reaches zero and
 /// `session_free` runs.
-pub unsafe fn session_alive(s: *mut session) -> bool {
+pub unsafe fn session_alive(s: *mut Session) -> bool {
     unsafe { (*(&raw mut SESSIONS)).values().any(|&s_ptr| s_ptr == s) }
 }
 
 /// Find session by name.
-pub unsafe fn session_find(name: &str) -> *mut session {
+pub unsafe fn session_find(name: &str) -> *mut Session {
     unsafe { (*(&raw mut SESSIONS)).get(name).copied().unwrap_or(null_mut()) }
 }
 
 /// Find session by id parsed from a string.
-pub unsafe fn session_find_by_id_str(s: &str) -> *mut session {
+pub unsafe fn session_find_by_id_str(s: &str) -> *mut Session {
     unsafe {
         if !s.starts_with('$') {
             return null_mut();
@@ -82,11 +82,11 @@ pub unsafe fn session_find_by_id_str(s: &str) -> *mut session {
 }
 
 /// Find session by id. O(log n) via `SESSION_REGISTRY`.
-pub unsafe fn session_find_by_id(id: u32) -> Option<NonNull<session>> {
+pub unsafe fn session_find_by_id(id: u32) -> Option<NonNull<Session>> {
     unsafe { session_from_id(SessionId(id)).and_then(NonNull::new) }
 }
 
-impl session {
+impl Session {
     /// The session's ID.
     pub fn sid(&self) -> SessionId {
         SessionId(self.id)
@@ -119,7 +119,7 @@ impl session {
         tio: Option<rustix::termios::Termios>,
     ) -> Box<Self> {
         unsafe {
-            let mut s: Box<session> = Box::new(MaybeUninit::<session>::zeroed().assume_init_read());
+            let mut s: Box<Session> = Box::new(MaybeUninit::<Session>::zeroed().assume_init_read());
             s.flags = 0;
 
             // xcalloc'd zero bytes are NOT a guaranteed-valid Option<PathBuf>::None,
@@ -172,7 +172,7 @@ impl session {
 /// Create a new session.
 ///
 /// Allocates the session in `SESSION_REGISTRY`. The `Box` in the registry
-/// provides a stable heap address, so the returned `*mut session` is valid
+/// provides a stable heap address, so the returned `*mut Session` is valid
 /// for the lifetime of the registry entry.
 pub unsafe fn session_create(
     prefix: *const u8,
@@ -181,12 +181,12 @@ pub unsafe fn session_create(
     env: Environ,
     oo: *mut Options,
     tio: Option<rustix::termios::Termios>,
-) -> *mut session {
+) -> *mut Session {
     unsafe {
-        let boxed = session::create(prefix, name, cwd, env, oo, tio);
+        let boxed = Session::create(prefix, name, cwd, env, oo, tio);
         let id = SessionId(boxed.id);
         let s = (*(&raw mut SESSION_REGISTRY)).entry(id).or_insert(boxed);
-        &mut **s as *mut session
+        &mut **s as *mut Session
     }
 }
 
@@ -195,7 +195,7 @@ pub unsafe fn session_create(
 /// returns. Nothing keeps a session across the loop: everything else
 /// holds its ID, and a stale ID finds nothing.
 ///
-/// Removes the session from `SESSION_REGISTRY`, which drops the `Box<session>`
+/// Removes the session from `SESSION_REGISTRY`, which drops the `Box<Session>`
 /// and deallocates the memory.
 unsafe fn session_free_deferred(sid: SessionId) {
     unsafe {
@@ -212,7 +212,7 @@ unsafe fn session_free_deferred(sid: SessionId) {
 }
 
 /// Destroy a session.
-pub unsafe fn session_destroy(s: *mut session, notify: i32, from: *const u8) {
+pub unsafe fn session_destroy(s: *mut Session, notify: i32, from: *const u8) {
     let __func__ = c!("session_destroy");
     unsafe {
         log_debug!("session {} destroyed ({})", (*s).name, _s(from));
@@ -250,7 +250,7 @@ pub unsafe fn session_destroy(s: *mut session, notify: i32, from: *const u8) {
 
 /// Sets the session's activity time to `from`, or to now, and restarts
 /// its lock timer (lock-after-time) when it is attached.
-pub unsafe fn session_update_activity(s: *mut session, from: Option<Timestamp>) {
+pub unsafe fn session_update_activity(s: *mut Session, from: Option<Timestamp>) {
     unsafe {
         (*s).activity_time = from.unwrap_or_else(Timestamp::now);
 
@@ -292,7 +292,7 @@ pub unsafe fn session_update_activity(s: *mut session, from: Option<Timestamp>) 
 
 /// The session before or after `s` in `l`, wrapping around. This is `s`
 /// itself when it is the only one, and null when `s` is not in `l`.
-fn session_neighbour(l: &[*mut session], s: *mut session, forward: bool) -> *mut session {
+fn session_neighbour(l: &[*mut Session], s: *mut Session, forward: bool) -> *mut Session {
     let Some(i) = l.iter().position(|&x| x == s) else {
         debug_assert!(false, "session not found in sorted list");
         return null_mut();
@@ -306,7 +306,7 @@ fn session_neighbour(l: &[*mut session], s: *mut session, forward: bool) -> *mut
 ///
 /// # Safety
 /// `s` must be null or a valid session.
-pub unsafe fn session_next_session(s: *mut session, criteria: &SortCriteria) -> *mut session {
+pub unsafe fn session_next_session(s: *mut Session, criteria: &SortCriteria) -> *mut Session {
     unsafe {
         if (*(&raw const SESSIONS)).is_empty() || !session_alive(s) {
             return null_mut();
@@ -320,7 +320,7 @@ pub unsafe fn session_next_session(s: *mut session, criteria: &SortCriteria) -> 
 ///
 /// # Safety
 /// `s` must be null or a valid session.
-pub unsafe fn session_previous_session(s: *mut session, criteria: &SortCriteria) -> *mut session {
+pub unsafe fn session_previous_session(s: *mut Session, criteria: &SortCriteria) -> *mut Session {
     unsafe {
         if (*(&raw const SESSIONS)).is_empty() || !session_alive(s) {
             return null_mut();
@@ -359,8 +359,8 @@ pub fn session_set_curw_only(s: SessionId, wl: Option<WinlinkId>) {
 
 /// Attach a window to a session.
 pub unsafe fn session_attach(
-    s: *mut session,
-    w: *mut window,
+    s: *mut Session,
+    w: *mut Window,
     idx: i32,
 ) -> Result<WinlinkId, String> {
     unsafe {
@@ -377,7 +377,7 @@ pub unsafe fn session_attach(
 /// Detach a window from a session. Returns 1 if the window has not been
 /// detached because it is the session's only one: the caller must destroy
 /// the session.
-pub unsafe fn session_detach(s: *mut session, wl: WinlinkId) -> i32 {
+pub unsafe fn session_detach(s: *mut Session, wl: WinlinkId) -> i32 {
     unsafe {
         let mut events = Vec::new();
         if !with_links(|l| l.detach_prepare(wl, &mut events)) {
@@ -401,7 +401,7 @@ pub unsafe fn session_detach(s: *mut session, wl: WinlinkId) -> i32 {
 ///
 /// `s` may be null (e.g. when called with `client_get_session()` for an
 /// unattached client). In that case the answer is always `false`.
-pub unsafe fn session_has(s: *mut session, w: &window) -> bool {
+pub unsafe fn session_has(s: *mut Session, w: &Window) -> bool {
     if s.is_null() {
         return false;
     }
@@ -416,14 +416,14 @@ pub unsafe fn session_has(s: *mut session, w: &window) -> bool {
 ///
 /// # Safety
 /// `s` must be null or a valid session.
-pub unsafe fn session_theme_changed(s: *mut session) {
+pub unsafe fn session_theme_changed(s: *mut Session) {
     if s.is_null() {
         return;
     }
     unsafe {
         for wl in (*s).windows() {
             for wp in window_panes(winlink_window(wl.id)) {
-                (*wp).flags |= window_pane_flags::PANE_THEMECHANGED;
+                (*wp).flags |= WindowPaneFlags::PANE_THEMECHANGED;
             }
         }
     }
@@ -432,7 +432,7 @@ pub unsafe fn session_theme_changed(s: *mut session) {
 /// Return if a window is linked outside this session (not including
 /// session groups). The window must be in this session. Like 3.8 this
 /// compares the window's reference count with the group size.
-pub unsafe fn session_is_linked(s: *mut session, w: &window) -> bool {
+pub unsafe fn session_is_linked(s: *mut Session, w: &Window) -> bool {
     unsafe {
         match session_group_contains(s) {
             Some(name) => w.references != session_group_count(&name),
@@ -478,7 +478,7 @@ pub unsafe fn links_apply(events: Vec<LinkEvent>) {
 ///
 /// # Safety
 /// `s` must be a valid live session.
-pub unsafe fn session_step(s: *mut session, step: crate::cmd_::window_op::Step) -> bool {
+pub unsafe fn session_step(s: *mut Session, step: crate::cmd_::window_op::Step) -> bool {
     unsafe {
         let sid = (*s).sid();
         match with_links(|l| step.target(l, sid)) {
@@ -489,7 +489,7 @@ pub unsafe fn session_step(s: *mut session, step: crate::cmd_::window_op::Step) 
 }
 
 /// Move session to specific window.
-pub unsafe fn session_select(s: *mut session, idx: i32) -> i32 {
+pub unsafe fn session_select(s: *mut Session, idx: i32) -> i32 {
     unsafe {
         let wl = winlink_find_by_index((*s).sid(), idx);
         session_set_current(s, wl.map(|wl| wl.id))
@@ -498,7 +498,7 @@ pub unsafe fn session_select(s: *mut session, idx: i32) -> i32 {
 
 /// Set current winlink to wl. Returns -1 if it is missing, 1 if it is
 /// current already.
-pub unsafe fn session_set_current(s: *mut session, wl: Option<WinlinkId>) -> i32 {
+pub unsafe fn session_set_current(s: *mut Session, wl: Option<WinlinkId>) -> i32 {
     unsafe {
         let Some(wl) = wl else {
             return -1;
@@ -553,7 +553,7 @@ unsafe fn session_current_changed(change: crate::links::CurrentChange) {
 ///
 /// # Safety
 /// `s` must be valid.
-unsafe fn session_fire_window_changed(s: *mut session, wl: Winlink, old: Option<Winlink>) {
+unsafe fn session_fire_window_changed(s: *mut Session, wl: Winlink, old: Option<Winlink>) {
     unsafe {
         let mut fs: cmd_find_state = zeroed();
         cmd_find_from_winlink(&raw mut fs, wl, cmd_find_flags::empty());
@@ -574,7 +574,7 @@ unsafe fn session_fire_window_changed(s: *mut session, wl: Winlink, old: Option<
 }
 
 /// The name of the session group containing a session.
-pub unsafe fn session_group_contains(target: *mut session) -> Option<String> {
+pub unsafe fn session_group_contains(target: *mut Session) -> Option<String> {
     if target.is_null() {
         return None;
     }
@@ -583,7 +583,7 @@ pub unsafe fn session_group_contains(target: *mut session) -> Option<String> {
 }
 
 /// The sessions of a group, in the order they joined.
-pub unsafe fn session_group_sessions(name: &str) -> Vec<*mut session> {
+pub unsafe fn session_group_sessions(name: &str) -> Vec<*mut Session> {
     let ids = with_links(|l| l.group_sessions(name));
     ids.into_iter()
         .filter_map(|id| unsafe { session_from_id(id) })
@@ -594,7 +594,7 @@ pub unsafe fn session_group_sessions(name: &str) -> Vec<*mut session> {
 ///
 /// # Safety
 /// `s` must be valid.
-unsafe fn session_group_fire(event: &str, name: &str, s: *mut session) {
+unsafe fn session_group_fire(event: &str, name: &str, s: *mut Session) {
     unsafe {
         let mut payload = crate::events::payload_for_session(s);
         payload.set_string("group", name);
@@ -605,7 +605,7 @@ unsafe fn session_group_fire(event: &str, name: &str, s: *mut session) {
 
 /// Add a session to a session group, creating the group if needed
 /// (`session_group_new` and `session_group_add`).
-pub unsafe fn session_group_add(name: &str, s: *mut session) {
+pub unsafe fn session_group_add(name: &str, s: *mut Session) {
     unsafe {
         let sid = (*s).sid();
         if with_links(|l| l.group_add(name, sid)) {
@@ -615,7 +615,7 @@ pub unsafe fn session_group_add(name: &str, s: *mut session) {
 }
 
 /// Remove a session from its group and destroy the group if empty.
-pub unsafe fn session_group_remove(s: *mut session) {
+pub unsafe fn session_group_remove(s: *mut Session) {
     unsafe {
         let Some(name) = session_group_contains(s) else {
             return;
@@ -632,7 +632,7 @@ pub fn session_group_count(name: &str) -> u32 {
 }
 
 /// Synchronize a session to its session group.
-pub unsafe fn session_group_synchronize_to(s: *mut session) {
+pub unsafe fn session_group_synchronize_to(s: *mut Session) {
     unsafe {
         let sid = (*s).sid();
         let mut events = Vec::new();
@@ -642,7 +642,7 @@ pub unsafe fn session_group_synchronize_to(s: *mut session) {
 }
 
 /// Synchronize a session group to a session.
-pub unsafe fn session_group_synchronize_from(target: *mut session) {
+pub unsafe fn session_group_synchronize_from(target: *mut Session) {
     unsafe {
         let sid = (*target).sid();
         let mut events = Vec::new();
@@ -653,7 +653,7 @@ pub unsafe fn session_group_synchronize_from(target: *mut session) {
 
 /// Renumber the windows across winlinks attached to a specific session.
 /// The winlinks keep their IDs, so the marked pane needs no fixing.
-pub unsafe fn session_renumber_windows(s: *mut session) {
+pub unsafe fn session_renumber_windows(s: *mut Session) {
     unsafe {
         let base = options_get_number_((*s).options, "base-index") as i32;
         let sid = (*s).sid();
@@ -666,7 +666,7 @@ pub unsafe fn session_renumber_windows(s: *mut session) {
 ///
 /// # Safety
 /// `s` must be a valid live session.
-pub unsafe fn session_update_history(s: *mut session) {
+pub unsafe fn session_update_history(s: *mut Session) {
     unsafe {
         let limit: u32 = options_get_number___(&*(*s).options, "history-limit");
         for wl in (*s).windows() {

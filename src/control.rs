@@ -31,8 +31,8 @@ pub const CONTROL_PANE_PAUSED: i32 = 2;
 pub struct control_pane {
     pub pane: u32,
 
-    pub offset: window_pane_offset,
-    pub queued: window_pane_offset,
+    pub offset: WindowPaneOffset,
+    pub queued: WindowPaneOffset,
 
     pub flags: i32,
 
@@ -128,7 +128,7 @@ pub unsafe fn control_free_block(cs: *mut control_state, cb: *mut control_block)
     }
 }
 
-pub unsafe fn control_get_pane(c: *mut Client, wp: *mut window_pane) -> *mut control_pane {
+pub unsafe fn control_get_pane(c: *mut Client, wp: *mut WindowPane) -> *mut control_pane {
     unsafe {
         let Some(cs) = (*c).control_state.as_mut() else {
             return null_mut();
@@ -142,7 +142,7 @@ pub unsafe fn control_get_pane(c: *mut Client, wp: *mut window_pane) -> *mut con
 
 pub unsafe fn control_add_pane(
     c: *mut Client,
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
 ) -> Option<NonNull<control_pane>> {
     unsafe {
         let cs_box = (*c).control_state.as_mut()?;
@@ -178,7 +178,7 @@ pub unsafe fn control_discard_pane(c: *mut Client, cp: *mut control_pane) {
     }
 }
 
-pub unsafe fn control_window_pane(c: *mut Client, pane: u32) -> Option<NonNull<window_pane>> {
+pub unsafe fn control_window_pane(c: *mut Client, pane: u32) -> Option<NonNull<WindowPane>> {
     unsafe {
         if client_get_session(c).is_null() {
             return None;
@@ -221,9 +221,9 @@ pub unsafe fn control_reset_offsets(c: *mut Client) {
 
 pub unsafe fn control_pane_offset(
     c: *mut Client,
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
     off: *mut i32,
-) -> *mut window_pane_offset {
+) -> *mut WindowPaneOffset {
     unsafe {
         let Some(cs_box) = (*c).control_state.as_mut() else {
             *off = 0;
@@ -250,7 +250,7 @@ pub unsafe fn control_pane_offset(
     }
 }
 
-pub unsafe fn control_set_pane_on(c: *mut Client, wp: *mut window_pane) {
+pub unsafe fn control_set_pane_on(c: *mut Client, wp: *mut WindowPane) {
     unsafe {
         let cp = control_get_pane(c, wp);
         if !cp.is_null() && (*cp).flags & CONTROL_PANE_OFF != 0 {
@@ -261,7 +261,7 @@ pub unsafe fn control_set_pane_on(c: *mut Client, wp: *mut window_pane) {
     }
 }
 
-pub unsafe fn control_set_pane_off(c: *mut Client, wp: *mut window_pane) {
+pub unsafe fn control_set_pane_off(c: *mut Client, wp: *mut WindowPane) {
     unsafe {
         let Some(cp) = control_add_pane(c, wp) else {
             return;
@@ -270,7 +270,7 @@ pub unsafe fn control_set_pane_off(c: *mut Client, wp: *mut window_pane) {
     }
 }
 
-pub unsafe fn control_continue_pane(c: *mut Client, wp: *mut window_pane) {
+pub unsafe fn control_continue_pane(c: *mut Client, wp: *mut WindowPane) {
     unsafe {
         let cp = control_get_pane(c, wp);
         if !cp.is_null() && ((*cp).flags & CONTROL_PANE_PAUSED) != 0 {
@@ -282,7 +282,7 @@ pub unsafe fn control_continue_pane(c: *mut Client, wp: *mut window_pane) {
     }
 }
 
-pub unsafe fn control_pause_pane(c: *mut Client, wp: *mut window_pane) {
+pub unsafe fn control_pause_pane(c: *mut Client, wp: *mut WindowPane) {
     unsafe {
         let Some(cp) = control_add_pane(c, wp) else {
             return;
@@ -418,7 +418,7 @@ pub unsafe fn control_write_(c: *mut Client, args: std::fmt::Arguments) {
 
 pub unsafe fn control_check_age(
     c: *mut Client,
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
     cp: *mut control_pane,
 ) -> i32 {
     let __func__ = "control_check_age";
@@ -461,7 +461,7 @@ pub unsafe fn control_check_age(
     1
 }
 
-pub unsafe fn control_write_output(c: *mut Client, wp: *mut window_pane) {
+pub unsafe fn control_write_output(c: *mut Client, wp: *mut WindowPane) {
     let __func__ = "control_write_output";
     unsafe {
         let Some(cs_box) = (*c).control_state.as_mut() else {
@@ -647,7 +647,7 @@ pub unsafe fn control_append_data(
     cp: *mut control_pane,
     age: u64,
     mut message: *mut Evbuffer,
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
     size: usize,
 ) -> *mut Evbuffer {
     unsafe {
@@ -969,7 +969,7 @@ pub unsafe fn control_stop(c: *mut Client) {
 /// exist (it was just checked).
 unsafe fn control_sub_change(
     c: *mut Client,
-    s: *mut session,
+    s: *mut Session,
     change: &crate::monitor::MonitorChange,
 ) {
     use crate::monitor::MonitorKey;

@@ -5,7 +5,7 @@ use std::rc::Rc;
 use super::*;
 use crate::environ::Environ;
 use crate::paste::store::PasteStore;
-use crate::{ClientId, WindowId, WinlinkId, ClientFlag, tty_flags, winlink_flags};
+use crate::{ClientId, WindowId, WinlinkId, ClientFlag, tty_flags, WinlinkFlags};
 
 /// A host that answers from its fields.
 #[derive(Default)]
@@ -22,8 +22,8 @@ struct TestHost {
     window_links: Vec<Winlink>,
     zoomed: bool,
     window_size: i64,
-    pane_window: Option<window>,
-    pane_mode: Option<&'static window_mode>,
+    pane_window: Option<Window>,
+    pane_mode: Option<&'static WindowMode>,
     pane_option: i64,
     pane_styles: Option<(GridCell, GridCell)>,
     argv: Vec<Vec<u8>>,
@@ -99,7 +99,7 @@ impl VarsHost for TestHost {
     fn window_modal(&self, _w: WindowId) -> bool {
         false
     }
-    fn window_option(&self, _w: &window, _name: &str) -> i64 {
+    fn window_option(&self, _w: &Window, _name: &str) -> i64 {
         self.window_size
     }
     fn clients(&self) -> Vec<ClientSummary> {
@@ -108,31 +108,31 @@ impl VarsHost for TestHost {
     fn client_session(&self, _c: &Client) -> Option<SessionId> {
         None
     }
-    fn pane_window(&self, _wp: &window_pane) -> Option<&window> {
+    fn pane_window(&self, _wp: &WindowPane) -> Option<&Window> {
         self.pane_window.as_ref()
     }
-    fn pane_screen<'a>(&self, wp: &'a window_pane) -> Option<&'a screen> {
+    fn pane_screen<'a>(&self, wp: &'a WindowPane) -> Option<&'a screen> {
         Some(&wp.term.base)
     }
-    fn pane_mode(&self, _wp: &window_pane) -> Option<&'static window_mode> {
+    fn pane_mode(&self, _wp: &WindowPane) -> Option<&'static WindowMode> {
         self.pane_mode
     }
-    fn pane_option(&self, _wp: &window_pane, _name: &str) -> i64 {
+    fn pane_option(&self, _wp: &WindowPane, _name: &str) -> i64 {
         self.pane_option
     }
-    fn pane_styles(&self, _wp: &window_pane) -> (GridCell, GridCell) {
+    fn pane_styles(&self, _wp: &WindowPane) -> (GridCell, GridCell) {
         self.pane_styles.unwrap_or((crate::GRID_DEFAULT_CELL, crate::GRID_DEFAULT_CELL))
     }
-    fn pane_start_command(&self, _wp: &window_pane) -> String {
+    fn pane_start_command(&self, _wp: &WindowPane) -> String {
         self.argv.iter().map(|a| String::from_utf8_lossy(a)).collect::<Vec<_>>().join(" ")
     }
-    fn pane_argv(&self, _wp: &window_pane) -> Vec<Vec<u8>> {
+    fn pane_argv(&self, _wp: &WindowPane) -> Vec<Vec<u8>> {
         self.argv.clone()
     }
-    fn pane_current_command(&self, _wp: &window_pane) -> Option<Vec<u8>> {
+    fn pane_current_command(&self, _wp: &WindowPane) -> Option<Vec<u8>> {
         self.current_command.clone()
     }
-    fn pane_current_path(&self, _wp: &window_pane) -> Option<Vec<u8>> {
+    fn pane_current_path(&self, _wp: &WindowPane) -> Option<Vec<u8>> {
         None
     }
     fn marked_pane(&self) -> Option<PaneId> {
@@ -141,10 +141,10 @@ impl VarsHost for TestHost {
     fn now(&self) -> Timestamp {
         self.now
     }
-    fn mouse_pane(&self, _m: &mouse_event) -> Option<&window_pane> {
+    fn mouse_pane(&self, _m: &mouse_event) -> Option<&WindowPane> {
         None
     }
-    fn copy_mode<'a>(&self, _wp: &'a window_pane) -> Option<&'a CopyMode> {
+    fn copy_mode<'a>(&self, _wp: &'a WindowPane) -> Option<&'a CopyMode> {
         None
     }
     fn word_separators(&self) -> CString {
@@ -171,8 +171,8 @@ impl VarsHost for TestHost {
 }
 
 /// A session with ID 1, named `name`, with `attached` clients.
-fn session(name: &'static str, attached: u32) -> session {
-    session {
+fn session(name: &'static str, attached: u32) -> Session {
+    Session {
         id: 1,
         name: Cow::Borrowed(name),
         cwd: Some("/tmp".into()),
@@ -191,7 +191,7 @@ fn session(name: &'static str, attached: u32) -> session {
 }
 
 /// A winlink of session 1 at `idx` with `flags`.
-fn winlink(idx: i32, flags: winlink_flags) -> Winlink {
+fn winlink(idx: i32, flags: WinlinkFlags) -> Winlink {
     Winlink {
         id: WinlinkId(idx as u32),
         idx,
@@ -202,7 +202,7 @@ fn winlink(idx: i32, flags: winlink_flags) -> Winlink {
 }
 
 /// The value of variable `name` for a session and host.
-fn get(name: &str, s: Option<&session>, host: &TestHost) -> VarValue {
+fn get(name: &str, s: Option<&Session>, host: &TestHost) -> VarValue {
     let mouse = mouse_event::default();
     let vars = Vars {
         kind: format_type::FORMAT_TYPE_SESSION,
@@ -292,12 +292,12 @@ fn session_variables() {
     let s = session("alpha", 2);
     let host = TestHost {
         windows: vec![
-            winlink(0, winlink_flags::empty()),
-            winlink(1, winlink_flags::WINLINK_BELL | winlink_flags::WINLINK_ACTIVITY),
-            winlink(4, winlink_flags::WINLINK_SILENCE),
+            winlink(0, WinlinkFlags::empty()),
+            winlink(1, WinlinkFlags::WINLINK_BELL | WinlinkFlags::WINLINK_ACTIVITY),
+            winlink(4, WinlinkFlags::WINLINK_SILENCE),
         ],
-        current: Some(winlink(0, winlink_flags::empty())),
-        last: vec![winlink(4, winlink_flags::empty()), winlink(1, winlink_flags::empty())],
+        current: Some(winlink(0, WinlinkFlags::empty())),
+        last: vec![winlink(4, WinlinkFlags::empty()), winlink(1, WinlinkFlags::empty())],
         marked: Some(SessionId(1)),
         clients: vec![
             ClientSummary {
@@ -438,12 +438,12 @@ fn mouse_variables_need_a_valid_event() {
 
 /// A window with ID 7 and two panes' worth of nothing: only its size,
 /// name and zoom matter here.
-fn window(name: &str, zoomed: bool) -> window {
+fn window(name: &str, zoomed: bool) -> Window {
     let mut state = crate::window_state::WindowState::new(120, 40, 8, 16);
     state.zoomed = zoomed;
     state.manual_sx = 90;
     state.manual_sy = 30;
-    window {
+    Window {
         id: 7,
         latest: None,
         name: Some(name.to_string()),
@@ -460,7 +460,7 @@ fn window(name: &str, zoomed: bool) -> window {
         menu_last_py: 0,
         inside_cell: crate::GRID_DEFAULT_CELL,
         outside_cell: crate::GRID_DEFAULT_CELL,
-        flags: crate::window_flag::empty(),
+        flags: crate::WindowFlag::empty(),
         alerts_queued: 0,
         options: std::ptr::null_mut(),
         references: 0,
@@ -468,7 +468,7 @@ fn window(name: &str, zoomed: bool) -> window {
 }
 
 /// The value of variable `name` for a window and its winlink.
-fn get_window(name: &str, w: &window, wl: Option<Winlink>, host: &TestHost) -> Option<String> {
+fn get_window(name: &str, w: &Window, wl: Option<Winlink>, host: &TestHost) -> Option<String> {
     let mouse = mouse_event::default();
     let vars = Vars {
         kind: format_type::FORMAT_TYPE_WINDOW,
@@ -522,18 +522,18 @@ fn window_variables() {
 #[test]
 fn winlink_variables() {
     let w = window("editor", true);
-    let alerted = winlink(2, winlink_flags::WINLINK_ACTIVITY | winlink_flags::WINLINK_BELL);
+    let alerted = winlink(2, WinlinkFlags::WINLINK_ACTIVITY | WinlinkFlags::WINLINK_BELL);
     let other = Winlink {
         id: WinlinkId(40),
         idx: 0,
         session: SessionId(4),
         window: WindowId(7),
-        flags: winlink_flags::empty(),
+        flags: WinlinkFlags::empty(),
     };
     let host = TestHost {
-        windows: vec![winlink(0, winlink_flags::empty()), alerted, winlink(5, winlink_flags::empty())],
-        current: Some(winlink(5, winlink_flags::empty())),
-        last: vec![alerted, winlink(0, winlink_flags::empty())],
+        windows: vec![winlink(0, WinlinkFlags::empty()), alerted, winlink(5, WinlinkFlags::empty())],
+        current: Some(winlink(5, WinlinkFlags::empty())),
+        last: vec![alerted, winlink(0, WinlinkFlags::empty())],
         marked_winlink: Some(alerted.id),
         zoomed: true,
         window_links: vec![alerted, other],
@@ -573,10 +573,10 @@ fn winlink_variables() {
 }
 
 /// Pane 3 at (2, 1) in a window, 10 by 4, with history 100.
-fn pane() -> window_pane {
+fn pane() -> WindowPane {
     let mut base = screen::new(10, 4, 100);
     base.set_title(b"host", false);
-    window_pane {
+    WindowPane {
         id: 3,
         active_point: 0,
         window: Some(WindowId(7)),
@@ -585,7 +585,7 @@ fn pane() -> window_pane {
         sy: 4,
         xoff: 2,
         yoff: 1,
-        flags: crate::window_pane_flags::empty(),
+        flags: crate::WindowPaneFlags::empty(),
         argv: Vec::new(),
         shell: None,
         cwd: Some("/work".into()),
@@ -598,7 +598,7 @@ fn pane() -> window_pane {
         event_output: tmux_event::Evbuffer::new(),
         event_read: None,
         event_write: None,
-        offset: crate::window_pane_offset { used: 0 },
+        offset: crate::WindowPaneOffset { used: 0 },
         base_offset: 0,
         resize_queue: Vec::new(),
         resize_timer: None,
@@ -622,7 +622,7 @@ fn pane() -> window_pane {
         pipe_input: tmux_event::Evbuffer::new(),
         pipe_read: None,
         pipe_write: None,
-        pipe_offset: crate::window_pane_offset { used: 0 },
+        pipe_offset: crate::WindowPaneOffset { used: 0 },
         screen: std::ptr::null_mut(),
         term: crate::pane_terminal::PaneTerminal {
             base,
@@ -650,7 +650,7 @@ fn pane() -> window_pane {
 }
 
 /// The value of variable `name` for a pane.
-fn get_pane(name: &str, wp: &window_pane, host: &TestHost) -> Option<String> {
+fn get_pane(name: &str, wp: &WindowPane, host: &TestHost) -> Option<String> {
     let mouse = mouse_event::default();
     let vars = Vars {
         kind: format_type::FORMAT_TYPE_PANE,
@@ -668,7 +668,7 @@ fn get_pane(name: &str, wp: &window_pane, host: &TestHost) -> Option<String> {
 }
 
 /// A window of 12 by 6 whose only pane is pane 3, with its layout.
-fn pane_window() -> window {
+fn pane_window() -> Window {
     let mut w = window("editor", false);
     w.state = crate::window_state::WindowState::new(12, 6, 8, 16);
     w.state.panes.push_back(PaneId(3));
@@ -776,7 +776,7 @@ fn pane_variables_of_a_finished_pane() {
     let mut wp = pane();
     wp.fd = -1;
     wp.status = 3 << 8;
-    wp.flags = crate::window_pane_flags::PANE_STATUSREADY | crate::window_pane_flags::PANE_STATUSDRAWN;
+    wp.flags = crate::WindowPaneFlags::PANE_STATUSREADY | crate::WindowPaneFlags::PANE_STATUSDRAWN;
     wp.cmd_start_time = 100;
     wp.cmd_end_time = 130;
     wp.cmd_status = 2;
@@ -803,7 +803,7 @@ fn pane_variables_of_a_finished_pane() {
         assert_eq!(get_pane(name, &wp, &host).as_deref(), want, "{name}");
     }
     // A command still running counts up to now.
-    wp.flags |= crate::window_pane_flags::PANE_CMDRUNNING;
+    wp.flags |= crate::WindowPaneFlags::PANE_CMDRUNNING;
     assert_eq!(get_pane("pane_command_duration", &wp, &host).as_deref(), Some("900"));
     assert_eq!(get_pane("pane_command_running", &wp, &host).as_deref(), Some("1"));
 }

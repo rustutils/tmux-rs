@@ -210,7 +210,7 @@ unsafe fn cmd_ctx_parts(item: *mut cmdq_item) -> CmdCtxParts {
             Some(PaneInfo {
                 id,
                 exited: window_pane_exited(wp),
-                input_off: (*wp).flags.intersects(window_pane_flags::PANE_INPUTOFF),
+                input_off: (*wp).flags.intersects(WindowPaneFlags::PANE_INPUTOFF),
                 bracket_paste: (*(*wp).screen)
                     .mode
                     .intersects(mode_flag::MODE_BRACKETPASTE),
@@ -1115,9 +1115,9 @@ unsafe fn cmd_apply_effects(
                     if let Some(wp) = pane_from_id(pane) {
                         colour_palette_clear(Some(&mut (*wp).term.palette));
                         input_reset_pane(wp, true);
-                        (*wp).flags |= window_pane_flags::PANE_STYLECHANGED
-                            | window_pane_flags::PANE_THEMECHANGED
-                            | window_pane_flags::PANE_REDRAW;
+                        (*wp).flags |= WindowPaneFlags::PANE_STYLECHANGED
+                            | WindowPaneFlags::PANE_THEMECHANGED
+                            | WindowPaneFlags::PANE_REDRAW;
                     }
                 }
                 CmdEffect::PipePane { pane, start } => {
@@ -1886,7 +1886,7 @@ unsafe fn cmd_refresh_client_apply(tc: *mut Client, change: ClientRefresh) {
                 } else {
                     // A new background may be a new theme for the pane.
                     if colour != (*wp).control_bg {
-                        (*wp).flags |= window_pane_flags::PANE_THEMECHANGED;
+                        (*wp).flags |= WindowPaneFlags::PANE_THEMECHANGED;
                     }
                     (*wp).control_bg = colour;
                 }

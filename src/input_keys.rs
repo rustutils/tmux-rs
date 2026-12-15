@@ -191,7 +191,7 @@ pub fn input_key_build() {
 }
 
 /// Translate a key code into an output key sequence for a pane.
-pub unsafe fn input_key_pane(wp: *mut window_pane, key: KeyCode, m: *mut mouse_event) -> i32 {
+pub unsafe fn input_key_pane(wp: *mut WindowPane, key: KeyCode, m: *mut mouse_event) -> i32 {
     unsafe {
         if log_get_level() != 0 {
             log_debug!(
@@ -655,7 +655,7 @@ pub unsafe fn input_key_get_mouse(s: *mut screen, m: *mut mouse_event, x: u32, y
 }
 
 /// Translate mouse and output.
-pub unsafe fn input_key_mouse(wp: *mut window_pane, m: *mut mouse_event) {
+pub unsafe fn input_key_mouse(wp: *mut WindowPane, m: *mut mouse_event) {
     let __func__ = c!("input_key_mouse");
     unsafe {
         let s = (*wp).screen;

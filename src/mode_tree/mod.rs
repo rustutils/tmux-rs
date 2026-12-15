@@ -159,7 +159,7 @@ impl<D, I> ChooseMode<D, I> {
 ///
 /// # Safety
 /// `wme` must be a valid mode entry without data.
-pub unsafe fn mode_tree_enter<D, I>(wme: NonNull<window_mode_entry>, mode: &Rc<ChooseMode<D, I>>) -> *mut screen {
+pub unsafe fn mode_tree_enter<D, I>(wme: NonNull<WindowModeEntry>, mode: &Rc<ChooseMode<D, I>>) -> *mut screen {
     unsafe {
         (*wme.as_ptr()).data = Rc::into_raw(Rc::clone(mode)).cast_mut().cast();
     }
@@ -171,7 +171,7 @@ pub unsafe fn mode_tree_enter<D, I>(wme: NonNull<window_mode_entry>, mode: &Rc<C
 /// # Safety
 /// `wme` must be a valid mode entry whose data is null or was put there
 /// by [`mode_tree_enter`] with the same types.
-pub unsafe fn mode_tree_of<D, I>(wme: NonNull<window_mode_entry>) -> Option<Rc<ChooseMode<D, I>>> {
+pub unsafe fn mode_tree_of<D, I>(wme: NonNull<WindowModeEntry>) -> Option<Rc<ChooseMode<D, I>>> {
     unsafe {
         let data = (*wme.as_ptr()).data.cast::<ChooseMode<D, I>>().cast_const();
         if data.is_null() {
@@ -186,7 +186,7 @@ pub unsafe fn mode_tree_of<D, I>(wme: NonNull<window_mode_entry>) -> Option<Rc<C
 ///
 /// # Safety
 /// As [`mode_tree_of`].
-pub unsafe fn mode_tree_leave<D, I>(wme: NonNull<window_mode_entry>) -> Option<Rc<ChooseMode<D, I>>> {
+pub unsafe fn mode_tree_leave<D, I>(wme: NonNull<WindowModeEntry>) -> Option<Rc<ChooseMode<D, I>>> {
     unsafe {
         let data = std::mem::replace(&mut (*wme.as_ptr()).data, null_mut());
         (!data.is_null()).then(|| Rc::from_raw(data.cast::<ChooseMode<D, I>>().cast_const()))
@@ -390,7 +390,7 @@ pub unsafe fn mode_tree_template(args: *mut args, default: &str) -> CString {
 /// # Safety
 /// `wp` must be a valid pane and `args` valid arguments.
 pub unsafe fn mode_tree_start<D, I: Clone>(
-    wp: *mut window_pane,
+    wp: *mut WindowPane,
     args: *mut args,
     cbs: ModeTreeCallbacks<D, I>,
     data: D,
@@ -443,7 +443,7 @@ pub unsafe fn mode_tree_start<D, I: Clone>(
 /// The mode's pane must be live, `args` valid.
 pub unsafe fn mode_tree_zoom<D, I>(mode: &ChooseMode<D, I>, args: *mut args) {
     unsafe {
-        let wp: *mut window_pane = pane_ptr_from_id(mode.wp);
+        let wp: *mut WindowPane = pane_ptr_from_id(mode.wp);
 
         if args_has(args, 'Z') {
             let zoomed = i32::from((*window_pane_window(wp)).state.zoomed);
@@ -554,7 +554,7 @@ pub unsafe fn mode_tree_resize<D, I: Clone>(mode: &ChooseMode<D, I>, sx: u32, sy
         mode_tree_build(mode);
         mode_tree_draw(mode);
 
-        (*pane_ptr_from_id(mode.wp)).flags |= window_pane_flags::PANE_REDRAW;
+        (*pane_ptr_from_id(mode.wp)).flags |= WindowPaneFlags::PANE_REDRAW;
     }
 }
 
@@ -594,7 +594,7 @@ impl DrawFormats {
     /// # Safety
     /// `wp` must be a live pane and `s` a valid screen that outlives the
     /// value.
-    unsafe fn new(wp: *mut window_pane, s: *mut screen) -> Self {
+    unsafe fn new(wp: *mut WindowPane, s: *mut screen) -> Self {
         unsafe {
             Self {
                 ft: format_create_defaults(null_mut(), null_mut(), null_mut(), None, wp),
@@ -746,7 +746,7 @@ pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
         *mode.prompt.borrow_mut() = Some(Box::new(OwnedPrompt::new(setup, client, null_mut(), callback)));
 
         mode_tree_draw(mode);
-        (*pane_ptr_from_id(mode.wp)).flags |= window_pane_flags::PANE_REDRAW;
+        (*pane_ptr_from_id(mode.wp)).flags |= WindowPaneFlags::PANE_REDRAW;
 
         // A single key prompt with PROMPT_ACCEPT (the modes' -y) is
         // answered y from the queue, after what queued it (3.8). The item
@@ -879,7 +879,7 @@ unsafe fn mode_tree_prompt_key<D: 'static, I: Clone + 'static>(
             mode_tree_draw(mode);
             let wp = pane_ptr_from_id(mode.wp);
             if !wp.is_null() {
-                (*wp).flags |= window_pane_flags::PANE_REDRAW;
+                (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
             }
         }
         result
@@ -912,7 +912,7 @@ pub unsafe fn mode_tree_search_set<D, I: Clone>(mode: &ChooseMode<D, I>) {
         mode_tree_build(mode);
         mode_tree_set_current(mode, tag);
         mode_tree_draw(mode);
-        (*pane_ptr_from_id(mode.wp)).flags |= window_pane_flags::PANE_REDRAW;
+        (*pane_ptr_from_id(mode.wp)).flags |= WindowPaneFlags::PANE_REDRAW;
     }
 }
 
@@ -958,7 +958,7 @@ unsafe fn mode_tree_filter_answer<D, I: Clone>(mode: &ChooseMode<D, I>, text: Op
 
         mode_tree_build(mode);
         mode_tree_draw(mode);
-        (*pane_ptr_from_id(mode.wp)).flags |= window_pane_flags::PANE_REDRAW;
+        (*pane_ptr_from_id(mode.wp)).flags |= WindowPaneFlags::PANE_REDRAW;
 
         CallbackResult::Close
     }
@@ -1197,7 +1197,7 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
                 mode_tree_clear_prompt(mode);
                 mode_tree_build(mode);
                 mode_tree_draw(mode);
-                (*pane_ptr_from_id(mode.wp)).flags |= window_pane_flags::PANE_REDRAW;
+                (*pane_ptr_from_id(mode.wp)).flags |= WindowPaneFlags::PANE_REDRAW;
             }
             TreeKey::Preview => {
                 mode_tree_build(mode);

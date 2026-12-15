@@ -78,7 +78,7 @@ pub static mut SERVER_EV_TIDY: Option<TimerHandle> = None;
 pub static mut MARKED_PANE: cmd_find_state = unsafe { zeroed() };
 pub static mut CURRENT_TIME: time_t = unsafe { zeroed() };
 
-pub unsafe fn server_set_marked(s: *mut session, wl: Option<WinlinkId>, wp: *mut window_pane) {
+pub unsafe fn server_set_marked(s: *mut Session, wl: Option<WinlinkId>, wp: *mut WindowPane) {
     unsafe {
         cmd_find_clear_state(&raw mut MARKED_PANE, cmd_find_flags::empty());
         MARKED_PANE.s = if s.is_null() { None } else { Some(SessionId((*s).id)) };
@@ -94,7 +94,7 @@ pub unsafe fn server_clear_marked() {
     }
 }
 
-pub unsafe fn server_is_marked(s: *mut session, wl: Option<WinlinkId>, wp: *mut window_pane) -> bool {
+pub unsafe fn server_is_marked(s: *mut Session, wl: Option<WinlinkId>, wp: *mut WindowPane) -> bool {
     if s.is_null() || wl.is_none() || wp.is_null() {
         return false;
     }
@@ -414,7 +414,7 @@ unsafe fn server_send_exit() {
             clients_moved();
         }
 
-        let sessions: Vec<*mut session> =
+        let sessions: Vec<*mut Session> =
             sessions_iter().collect();
         for s in sessions {
             session_destroy(s, 1, c!("server_send_exit"));
@@ -594,10 +594,10 @@ unsafe fn server_child_exited(pid: pid_t, status: i32) {
             for wp in window_panes(w) {
                 if (*wp).pid == pid {
                     (*wp).status = status;
-                    (*wp).flags |= window_pane_flags::PANE_STATUSREADY;
+                    (*wp).flags |= WindowPaneFlags::PANE_STATUSREADY;
 
                     log_debug!("%%{} exited", (*wp).id);
-                    (*wp).flags |= window_pane_flags::PANE_EXITED;
+                    (*wp).flags |= WindowPaneFlags::PANE_EXITED;
 
                     window_pane_wait_finish(&mut *wp);
                     spawn::spawn_editor_finish(&mut *wp);

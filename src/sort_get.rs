@@ -74,7 +74,7 @@ pub unsafe fn sort_get_clients(criteria: &SortCriteria) -> Vec<*mut Client> {
 ///
 /// # Safety
 /// `s` must be a valid session.
-unsafe fn session_key(s: *mut session) -> SessionKey {
+unsafe fn session_key(s: *mut Session) -> SessionKey {
     unsafe {
         SessionKey {
             id: (*s).id,
@@ -89,9 +89,9 @@ unsafe fn session_key(s: *mut session) -> SessionKey {
 ///
 /// # Safety
 /// The session registry must hold valid sessions.
-pub unsafe fn sort_get_sessions(criteria: &SortCriteria) -> Vec<*mut session> {
+pub unsafe fn sort_get_sessions(criteria: &SortCriteria) -> Vec<*mut Session> {
     unsafe {
-        let mut l: Vec<(SessionKey, *mut session)> =
+        let mut l: Vec<(SessionKey, *mut Session)> =
             sessions_iter().map(|s| (session_key(s), s)).collect();
         sort_by(&mut l, criteria, |(key, _)| key);
         l.into_iter().map(|(_, s)| s).collect()
@@ -102,9 +102,9 @@ pub unsafe fn sort_get_sessions(criteria: &SortCriteria) -> Vec<*mut session> {
 ///
 /// # Safety
 /// `w` must be a valid window whose panes are valid.
-pub unsafe fn sort_get_panes_window(w: *mut window, criteria: &SortCriteria) -> Vec<*mut window_pane> {
+pub unsafe fn sort_get_panes_window(w: *mut Window, criteria: &SortCriteria) -> Vec<*mut WindowPane> {
     unsafe {
-        let mut l: Vec<(PaneKey, *mut window_pane)> = window_panes(w)
+        let mut l: Vec<(PaneKey, *mut WindowPane)> = window_panes(w)
             .zip(0u32..)
             .map(|(wp, index)| {
                 let key = PaneKey {
@@ -195,7 +195,7 @@ pub unsafe fn sort_get_winlinks(criteria: &SortCriteria) -> Vec<Winlink> {
 ///
 /// # Safety
 /// `s` must be a valid session.
-pub unsafe fn sort_get_winlinks_session(s: *mut session, criteria: &SortCriteria) -> Vec<Winlink> {
+pub unsafe fn sort_get_winlinks_session(s: *mut Session, criteria: &SortCriteria) -> Vec<Winlink> {
     unsafe {
         let all = (*s).windows();
         sort_winlinks(all.into_iter(), criteria)

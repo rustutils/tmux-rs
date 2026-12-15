@@ -19,7 +19,7 @@ use crate::window_state::SizeChange;
 use crate::*;
 use crate::options_::*;
 
-pub unsafe fn resize_window(w: *mut window, mut sx: u32, mut sy: u32, xpixel: i32, ypixel: i32) {
+pub unsafe fn resize_window(w: *mut Window, mut sx: u32, mut sy: u32, xpixel: i32, ypixel: i32) {
     unsafe {
         let (old_sx, old_sy) = ((*w).state.sx, (*w).state.sy);
 
@@ -86,7 +86,7 @@ pub unsafe fn resize_window(w: *mut window, mut sx: u32, mut sy: u32, xpixel: i3
 /// clients it does not ignore.
 unsafe fn size_clients(
     given: *mut Client,
-    w: *mut window,
+    w: *mut Window,
     skip: impl Fn(*mut Client) -> bool,
 ) -> Vec<SizeClient> {
     unsafe {
@@ -131,8 +131,8 @@ pub unsafe fn ignore_client_size(c: *mut Client) -> bool {
 /// `type_` is window-size when not given.
 pub unsafe fn default_window_size(
     c: *mut Client,
-    s: *mut session,
-    w: *mut window,
+    s: *mut Session,
+    w: *mut Window,
     type_: Option<window_size_option>,
 ) -> Size {
     unsafe {
@@ -162,7 +162,7 @@ pub unsafe fn default_window_size(
 /// Whether `loop_` does not count for window `w`: its session has no
 /// current window, or, with aggressive-resize (`current`), `w` is not
 /// its current window, or else its session does not have `w`.
-unsafe fn recalculate_size_skip_client(loop_: *mut Client, current: bool, w: *mut window) -> bool {
+unsafe fn recalculate_size_skip_client(loop_: *mut Client, current: bool, w: *mut Window) -> bool {
     unsafe {
         let s = client_get_session(loop_);
         if (*s).curw().is_none() {
@@ -177,7 +177,7 @@ unsafe fn recalculate_size_skip_client(loop_: *mut Client, current: bool, w: *mu
 
 /// Works out the size of `w` from its clients and resizes it now
 /// (`now`, or window-size manual) or later (`WindowState::size_change`).
-pub unsafe fn recalculate_size(w: *mut window, now: i32) {
+pub unsafe fn recalculate_size(w: *mut Window, now: i32) {
     let __func__ = "recalculate_size";
     unsafe {
         // Do not attempt to resize windows which have no pane, they must be on

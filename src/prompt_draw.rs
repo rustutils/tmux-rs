@@ -100,7 +100,7 @@ pub unsafe fn prompt_env(key: KeyCode) -> PromptEnvAdapter {
 /// # Safety
 /// `s` must be null or a valid session, and the global options must
 /// exist.
-pub unsafe fn prompt_look(s: *mut session) -> PromptLook {
+pub unsafe fn prompt_look(s: *mut Session) -> PromptLook {
     unsafe {
         let oo = if s.is_null() { GLOBAL_S_OPTIONS } else { (*s).options };
         let bytes = |name: &str| CStr::from_ptr(options_get_string_(oo, name).cast()).to_bytes().to_vec();
@@ -138,7 +138,7 @@ pub unsafe fn prompt_look(s: *mut session) -> PromptLook {
 /// `s` must be null or a valid session, `fs` null or a valid find state,
 /// `msg` and `input` null or NUL terminated.
 pub unsafe fn prompt_setup(
-    s: *mut session,
+    s: *mut Session,
     fs: *mut cmd_find_state,
     msg: *const u8,
     input: *const u8,

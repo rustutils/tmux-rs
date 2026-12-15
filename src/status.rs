@@ -26,7 +26,7 @@ use crate::options_::*;
 unsafe fn status_timer_fire(cid: ClientId) {
     unsafe {
         let Some(c) = client_from_id(cid) else { return };
-        let s: *mut session = client_get_session(c);
+        let s: *mut Session = client_get_session(c);
 
         // Cancel existing timer before potentially re-arming.
         (*c).status_timer = None;
@@ -54,7 +54,7 @@ unsafe fn status_timer_fire(cid: ClientId) {
 pub unsafe fn status_timer_start(c: NonNull<Client>) {
     unsafe {
         let c = c.as_ptr();
-        let s: *mut session = client_get_session(c);
+        let s: *mut Session = client_get_session(c);
 
         // Cancel any existing timer.
         (*c).status_timer = None;
@@ -75,7 +75,7 @@ pub unsafe fn status_timer_start_all() {
 }
 
 /// Update status cache.
-pub unsafe fn status_update_cache(s: *mut session) {
+pub unsafe fn status_update_cache(s: *mut Session) {
     unsafe {
         (*s).statuslines = options_get_number_((*s).options, "status") as u32;
         if (*s).statuslines == 0 {
@@ -91,7 +91,7 @@ pub unsafe fn status_update_cache(s: *mut session) {
 /// Get screen line of status line. -1 means off.
 pub unsafe fn status_at_line(c: *mut Client) -> i32 {
     unsafe {
-        let s: *mut session = client_get_session(c);
+        let s: *mut Session = client_get_session(c);
         let off = (*c).flags.intersects(ClientFlag::STATUSOFF | ClientFlag::CONTROL);
         if off {
             return -1;
@@ -104,7 +104,7 @@ pub unsafe fn status_at_line(c: *mut Client) -> i32 {
 /// Get size of status line for client's session. 0 means off.
 pub unsafe fn status_line_size(c: *mut Client) -> u32 {
     unsafe {
-        let s: *mut session = client_get_session(c);
+        let s: *mut Session = client_get_session(c);
 
         if (*c)
             .flags

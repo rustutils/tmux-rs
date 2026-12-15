@@ -230,7 +230,7 @@ unsafe fn select_window(
 /// kill-window -a: kills every window of `s` but `w` that `filter` is
 /// true for, then `w` if `s` has it more than once and the filter is
 /// true for one of its winlinks.
-unsafe fn kill_other_windows(item: *mut cmdq_item, s: *mut session, w: *mut window, filter: Option<&CString>) {
+unsafe fn kill_other_windows(item: *mut cmdq_item, s: *mut Session, w: *mut Window, filter: Option<&CString>) {
     unsafe {
         if winlink_count((*s).sid()) <= 1 {
             return;

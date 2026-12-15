@@ -440,7 +440,7 @@ unsafe fn format_lookup(ft: &format_tree, key: &[u8], for_time: bool) -> Option<
 ///
 /// # Safety
 /// `nft` must be a valid tree, `s` a valid session.
-unsafe fn add_window_neighbour(nft: *mut format_tree, wl: Winlink, s: *mut session, prefix: &str) {
+unsafe fn add_window_neighbour(nft: *mut format_tree, wl: Winlink, s: *mut Session, prefix: &str) {
     unsafe {
         format_add!(nft, &format!("{prefix}_window_index"), "{}", wl.idx);
         format_add!(

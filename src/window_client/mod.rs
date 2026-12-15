@@ -35,9 +35,9 @@ static WINDOW_CLIENT_MENU_ITEMS: [ModeMenuItem; 8] = [
     ModeMenuItem::new("Cancel", b'q' as _),
 ];
 
-pub static WINDOW_CLIENT_MODE: window_mode = window_mode {
+pub static WINDOW_CLIENT_MODE: WindowMode = WindowMode {
     name: "client-mode",
-    flags: window_mode_flags::empty(),
+    flags: WindowModeFlags::empty(),
     default_format: Some(WINDOW_CLIENT_DEFAULT_FORMAT),
 
     init: window_client_init,
@@ -205,7 +205,7 @@ pub unsafe fn window_client_draw(
 
 pub unsafe fn window_client_menu(mode: &ClientMode, c: *mut Client, key: KeyCode) {
     unsafe {
-        let wp: *mut window_pane = pane_ptr_from_id(mode.pane());
+        let wp: *mut WindowPane = pane_ptr_from_id(mode.pane());
 
         if let Some(wme) = (*wp).modes.first().copied().and_then(NonNull::new)
             && mode.is((*wme.as_ptr()).data)
@@ -233,12 +233,12 @@ pub unsafe fn window_client_get_key(
 }
 
 pub unsafe fn window_client_init(
-    wme: NonNull<window_mode_entry>,
+    wme: NonNull<WindowModeEntry>,
     _fs: *mut cmd_find_state,
     args: *mut args,
 ) -> *mut screen {
     unsafe {
-        let wp: *mut window_pane = pane_ptr_from_id((*wme.as_ptr()).wp);
+        let wp: *mut WindowPane = pane_ptr_from_id((*wme.as_ptr()).wp);
 
         let preview_is_info = !args.is_null() && args_has(args, 'i');
         let data = Clients {
@@ -278,7 +278,7 @@ pub unsafe fn window_client_init(
     }
 }
 
-pub unsafe fn window_client_free(wme: NonNull<window_mode_entry>) {
+pub unsafe fn window_client_free(wme: NonNull<WindowModeEntry>) {
     unsafe {
         if let Some(mode) = mode_tree_leave::<Clients, Line>(wme) {
             mode_tree_free(&mode);
@@ -286,7 +286,7 @@ pub unsafe fn window_client_free(wme: NonNull<window_mode_entry>) {
     }
 }
 
-pub unsafe fn window_client_resize(wme: NonNull<window_mode_entry>, sx: u32, sy: u32) {
+pub unsafe fn window_client_resize(wme: NonNull<WindowModeEntry>, sx: u32, sy: u32) {
     unsafe {
         if let Some(mode) = mode_tree_of::<Clients, Line>(wme) {
             mode_tree_resize(&mode, sx, sy);
@@ -294,7 +294,7 @@ pub unsafe fn window_client_resize(wme: NonNull<window_mode_entry>, sx: u32, sy:
     }
 }
 
-pub unsafe fn window_client_update(wme: NonNull<window_mode_entry>) {
+pub unsafe fn window_client_update(wme: NonNull<WindowModeEntry>) {
     unsafe {
         let Some(mode) = mode_tree_of::<Clients, Line>(wme) else {
             return;
@@ -302,7 +302,7 @@ pub unsafe fn window_client_update(wme: NonNull<window_mode_entry>) {
 
         mode_tree_build(&mode);
         mode_tree_draw(&mode);
-        (*pane_ptr_from_id(mode.pane())).flags |= window_pane_flags::PANE_REDRAW;
+        (*pane_ptr_from_id(mode.pane())).flags |= WindowPaneFlags::PANE_REDRAW;
     }
 }
 
@@ -330,9 +330,9 @@ pub unsafe fn window_client_do_detach(
 }
 
 pub unsafe fn window_client_key(
-    wme: NonNull<window_mode_entry>,
+    wme: NonNull<WindowModeEntry>,
     c: *mut Client,
-    _: *mut session,
+    _: *mut Session,
     _wl: Option<WinlinkId>,
     mut key: KeyCode,
     m: *mut mouse_event,
@@ -373,7 +373,7 @@ pub unsafe fn window_client_key(
             window_pane_reset_mode(wp);
         } else {
             mode_tree_draw(&mode);
-            (*wp).flags |= window_pane_flags::PANE_REDRAW;
+            (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
         }
     }
 }

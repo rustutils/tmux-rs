@@ -332,7 +332,7 @@ mod tests {
 
         // With alert only windows with an alert count.
         assert_eq!(Step::Next { alert: true }.target(&links, s), None);
-        links.add_flags(c, crate::winlink_flags::WINLINK_BELL);
+        links.add_flags(c, crate::WinlinkFlags::WINLINK_BELL);
         assert_eq!(Step::Next { alert: true }.target(&links, s), Some(c));
         assert_eq!(Step::Previous { alert: true }.target(&links, s), Some(c));
 
