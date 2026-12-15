@@ -14,7 +14,7 @@
 use crate::options_::option_id;
 use crate::compat::HOST_NAME_MAX;
 use crate::libc::{
-    FIONREAD, FNM_CASEFOLD, TIOCSWINSZ, close, fnmatch, free, gethostname, ioctl,
+    FIONREAD, FNM_CASEFOLD, TIOCSWINSZ, close, fnmatch, gethostname, ioctl,
     isspace, memset, regcomp, regex_t, regexec, regfree, winsize,
 };
 #[cfg(feature = "utempter")]
@@ -2237,7 +2237,8 @@ unsafe fn window_pane_input_callback(
             if !c.is_null() {
                 cmdq_continue((*cdata).item);
             }
-            free(cdata as _);
+            // Made with Box::leak in window_pane_start_input.
+            drop(Box::from_raw(cdata));
         } else {
             input_parse_buffer(wp, buf, len);
             evbuffer_drain(buffer, len);
