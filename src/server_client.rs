@@ -2517,7 +2517,7 @@ pub unsafe fn server_client_dispatch_command(c: *mut client, imsg: *mut imsg) ->
         let len: usize;
         let mut argc;
         let mut argv: *mut *mut u8 = null_mut();
-        let cause: *mut u8;
+        let cause: CString;
         let values;
         let new_item;
 
@@ -2542,7 +2542,7 @@ pub unsafe fn server_client_dispatch_command(c: *mut client, imsg: *mut imsg) ->
             // must not free it again.
             argc = 0;
             if cmd_unpack_argv(buf, len, data.argc, &raw mut argv) != 0 {
-                cause = xstrdup(c!("command too long")).as_ptr();
+                cause = c"command too long".to_owned();
                 break 'error;
             }
             argc = data.argc;
@@ -2561,7 +2561,7 @@ pub unsafe fn server_client_dispatch_command(c: *mut client, imsg: *mut imsg) ->
             let cmdlist = match cmd_parse_from_arguments(&values, None) {
                 Ok(cmdlist) => cmdlist,
                 Err(err) => {
-                    cause = err.into_raw().cast();
+                    cause = err;
                     break 'error;
                 }
             };
@@ -2587,8 +2587,7 @@ pub unsafe fn server_client_dispatch_command(c: *mut client, imsg: *mut imsg) ->
         // error:
         cmd_free_argv(argc, argv);
 
-        cmdq_append(c, cmdq_get_error(cause));
-        free_(cause);
+        cmdq_append(c, cmdq_get_error(cause.as_ptr().cast()));
 
         (*c).flags |= client_flag::EXIT;
         0
@@ -2855,20 +2854,16 @@ pub unsafe fn server_client_control_flags(c: *mut client, next: *const u8) -> cl
 /// Set client flags.
 pub unsafe fn server_client_set_flags(c: *mut client, flags: *const u8) {
     unsafe {
-        let mut next;
         let mut flag: client_flag;
-        let mut not;
 
-        let copy = xstrdup(flags).as_ptr();
-        let mut s = copy;
-        while {
-            next = strsep(&raw mut s, c!(","));
-            !next.is_null()
-        } {
-            not = *next == b'!';
-            if not {
-                next = next.add(1);
-            }
+        for token in CStr::from_ptr(flags.cast()).to_bytes().split(|&b| b == b',') {
+            let (not, name) = match token.strip_prefix(b"!") {
+                Some(name) => (true, name),
+                None => (false, token),
+            };
+            // A piece of a C string holds no NUL.
+            let name = CString::new(name).unwrap();
+            let next: *const u8 = name.as_ptr().cast();
 
             if (*c).flags.intersects(client_flag::CONTROL) {
                 flag = server_client_control_flags(c, next);
@@ -2897,7 +2892,6 @@ pub unsafe fn server_client_set_flags(c: *mut client, flags: *const u8) {
                 control_reset_offsets(c);
             }
         }
-        free_(copy);
         proc_send(
             (*c).peer,
             msgtype::MSG_FLAGS,
@@ -2977,6 +2971,8 @@ pub unsafe fn server_client_print(c: *mut client, parse: i32, evb: *mut evbuffer
         let data = EVBUFFER_DATA(evb);
         let mut size = EVBUFFER_LENGTH(evb);
         let msg: *mut u8;
+        // The escaped copy msg points into when parse is 0.
+        let escaped: CString;
 
         'out: {
             if parse == 0 {
@@ -2985,10 +2981,8 @@ pub unsafe fn server_client_print(c: *mut client, parse: i32, evb: *mut evbuffer
                     size,
                     vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE | vis_flags::VIS_NOSLASH,
                 );
-                let cs = CString::new(v).unwrap_or_default();
-                // Hand out an xmalloc'd copy so the `free_(msg)` at the
-                // end of the `parse == 0` path still balances.
-                msg = xstrdup(cs.as_ptr().cast()).as_ptr();
+                escaped = CString::new(v).unwrap_or_default();
+                msg = escaped.as_ptr().cast_mut().cast();
             } else if size == 0 {
                 msg = c!("").cast_mut();
             } else {
@@ -3040,8 +3034,5 @@ pub unsafe fn server_client_print(c: *mut client, parse: i32, evb: *mut evbuffer
                 window_copy_add(wp, false, CStr::from_ptr(msg.cast()).to_bytes());
             }
         } // out:
-        if parse == 0 {
-            free_(msg);
-        }
     }
 }

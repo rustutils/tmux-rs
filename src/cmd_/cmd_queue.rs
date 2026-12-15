@@ -716,20 +716,20 @@ pub unsafe fn cmdq_add_message(item: *mut cmdq_item) {
             if uid != -1i32 as uid_t && uid != getuid() {
                 let pw = getpwuid(uid);
                 if !pw.is_null() {
-                    user = format_nul!("[{}]", _s((*pw).pw_name));
+                    let name = CStr::from_ptr((*pw).pw_name.cast()).to_bytes();
+                    user = ByteText([b"[", name, b"]"].concat());
                 } else {
-                    user = xstrdup(c!("[unknown]")).as_ptr();
+                    user = ByteText::from("[unknown]");
                 }
             } else {
-                user = xstrdup(c!("")).as_ptr();
+                user = ByteText::default();
             }
             if !client_get_session(c).is_null() && (*state.as_ptr()).event.key != KEYC_NONE {
                 let key = key_string_lookup_key((*state.as_ptr()).event.key, 0);
-                server_add_message!("{}{} key {}: {}", (*c).name, _s(user), key, tmp);
+                server_add_message!("{}{} key {}: {}", (*c).name, user, key, tmp);
             } else {
-                server_add_message!("{}{} command: {}", (*c).name, _s(user), tmp);
+                server_add_message!("{}{} command: {}", (*c).name, user, tmp);
             }
-            free_(user);
         } else {
             server_add_message!("command: {}", tmp);
         }
@@ -917,21 +917,15 @@ pub fn cmdq_get_closure(name: &'static str, f: impl FnOnce(*mut cmdq_item) -> cm
     NewItems(vec![item_register(item)])
 }
 
-/// The callback of `cmdq_get_error`: reports its error, then frees it.
-pub unsafe fn cmdq_error_callback(item: *mut cmdq_item, data: *mut c_void) -> cmd_retval {
-    let error = data as *mut u8;
-
-    unsafe {
-        cmdq_error!(item, "{}", _s(error));
-        free_(error);
-    }
-
-    cmd_retval::CMD_RETURN_NORMAL
-}
-
 /// A callback item that reports `error` when it runs.
 pub unsafe fn cmdq_get_error(error: *const u8) -> NewItems {
-    unsafe { cmdq_get_callback!(cmdq_error_callback, xstrdup(error).as_ptr()) }
+    // SAFETY: the caller passes a C string.
+    let error = ByteText(unsafe { CStr::from_ptr(error.cast()) }.to_bytes().to_vec());
+    cmdq_get_closure("cmdq_error_callback", move |item| {
+        // SAFETY: the queue passes the running item.
+        unsafe { cmdq_error!(item, "{}", error) };
+        cmd_retval::CMD_RETURN_NORMAL
+    })
 }
 
 /// Makes the item that handles a key read from a client (or sent with

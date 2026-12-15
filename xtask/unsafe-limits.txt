@@ -33,7 +33,7 @@
 21 src/cfg_.rs
 34 src/client_.rs
 60 src/cmd_/cmd_find.rs
-79 src/cmd_/cmd_queue.rs
+78 src/cmd_/cmd_queue.rs
 63 src/cmd_/mod.rs
 92 src/cmd_/run.rs
 121 src/cmd_parse.rs

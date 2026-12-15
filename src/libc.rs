@@ -11,7 +11,6 @@ pub type time_t = i64;
 
 unsafe extern "C" {
     pub static mut environ: *mut *mut u8;
-    pub fn strsep(_: *mut *mut u8, _delim: *const u8) -> *mut u8;
 }
 
 pub unsafe fn free_<T>(p: *mut T) {
