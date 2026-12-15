@@ -33,11 +33,6 @@ pub fn xcalloc_<T>(nmemb: usize) -> NonNull<T> {
     xcalloc(nmemb, size_of::<T>()).cast()
 }
 
-pub unsafe fn xcalloc1<'a, T>() -> &'a mut T {
-    let mut ptr: NonNull<T> = xcalloc(1, size_of::<T>()).cast();
-    unsafe { ptr.as_mut() }
-}
-
 pub unsafe fn xreallocarray_<T>(ptr: *mut T, nmemb: usize) -> NonNull<T> {
     let size = size_of::<T>();
     unsafe {

@@ -57,8 +57,8 @@ pub const PEER_BAD: i32 = 0x1;
 pub struct PeerId(pub u32);
 
 thread_local! {
-    /// Every peer of the process by ID. The peers are allocated with
-    /// xcalloc1 and freed by proc_remove_peer.
+    /// Every peer of the process by ID. The peers are boxed by
+    /// proc_add_peer and dropped by proc_remove_peer.
     static PEERS: std::cell::RefCell<BTreeMap<PeerId, *mut tmuxpeer>> =
         const { std::cell::RefCell::new(BTreeMap::new()) };
     /// The ID of the next peer.
@@ -463,7 +463,14 @@ pub unsafe fn proc_add_peer(tp: *mut tmuxproc, fd: i32, handler: PeerHandler) ->
     unsafe {
         let id = PeerId(NEXT_PEER.get());
         NEXT_PEER.set(id.0 + 1);
-        let peer = xcalloc1::<tmuxpeer>() as *mut tmuxpeer;
+        // Zeroed, then every field that zero is not valid for is written
+        // before the peer is used: the handler, the event and the imsgbuf.
+        // Allocated as Box would, so proc_remove_peer drops it as a Box.
+        let layout = std::alloc::Layout::new::<tmuxpeer>();
+        let peer = std::alloc::alloc_zeroed(layout).cast::<tmuxpeer>();
+        if peer.is_null() {
+            std::alloc::handle_alloc_error(layout);
+        }
         (*peer).id = id;
         (*peer).parent = tp;
 
@@ -499,14 +506,11 @@ pub unsafe fn proc_remove_peer(id: PeerId) {
         (*(*peer).parent).peers.retain(|&p| p != id);
         log_debug!("remove peer {:p}", peer);
 
-        std::ptr::drop_in_place(&raw mut (*peer).event);
+        (*peer).event = None;
         imsg_clear(&raw mut (*peer).ibuf);
 
         close((*peer).ibuf.fd);
-        // Drop Vec fields before freeing the struct
-        std::ptr::drop_in_place(&raw mut (*peer).ibuf.fds);
-        std::ptr::drop_in_place(&raw mut (*peer).ibuf.w.bufs);
-        free_(peer);
+        drop(Box::from_raw(peer));
     }
 }
 
