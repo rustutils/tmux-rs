@@ -35,17 +35,11 @@ const THREE: &[&[&str]] = &[
 /// is zoomed, how many panes and @x (set by templates and hooks).
 const ASK: &str = "#{pane_index} #{pane_mode} #{window_zoomed_flag} #{window_panes} #{@x}";
 
-/// The border style of the map (3.8's default is theme colours).
-const BORDER: &[&str] = &["set", "-g", "display-panes-border-style", "fg=cyan"];
-
 /// The first pane prints "zero" and the setup's panes are made, after
 /// the map's border style is set.
 fn case<'a>(setup: &'a [&'a [&'a str]], steps: &'a [Step<'a>]) -> Case<'a> {
-    let setup: Vec<&'a [&'a str]> = std::iter::once(BORDER)
-        .chain(setup.iter().copied())
-        .collect();
     Case {
-        setup: setup.leak(),
+        setup,
         pane: "printf zero; exec sleep 1000",
         steps,
         ask: ASK,
@@ -414,9 +408,8 @@ fn display_panes_time_like_3_8() {
 fn another_mode_replaces_it_like_3_8() {
     // NO_STACK: copy mode takes its place (and the panes mode's end
     // unzooms the window), and leaving copy mode leaves no mode behind.
-    // mode-style is set, its default is a theme colour in 3.8.
     let o = three_like_3_8(
-        &[&["set", "-gw", "mode-style", "fg=black,bg=yellow"]],
+        &[],
         &[
             SHOW,
             Pause(300),

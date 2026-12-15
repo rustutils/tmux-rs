@@ -132,19 +132,8 @@ fn outcome(bin: &Path, keys: &str, steps: &[&str]) -> Outcome {
         let r = h.cmd().args(args).run();
         format!("{}{}", r.stdout_str(), r.stderr_str())
     };
-    // 3.8's default styles are theme colours, and it has styles this
-    // build lacks (-q), so every style is set.
-    for (name, value) in [
-        ("mode-keys", keys),
-        ("mode-style", "bg=yellow,fg=black"),
-        ("copy-mode-selection-style", "bg=yellow,fg=black"),
-        ("copy-mode-position-style", "bg=yellow,fg=black"),
-        ("copy-mode-match-style", "bg=cyan,fg=black"),
-        ("copy-mode-current-match-style", "bg=magenta,fg=black"),
-        ("copy-mode-mark-style", "bg=red,fg=black"),
-    ] {
-        run(&["set", "-gq", name, value]);
-    }
+    // The styles are 3.8's defaults, its theme colours.
+    run(&["set", "-g", "mode-keys", keys]);
     let mut state = Vec::new();
     if !enters_mode(steps) {
         run(&["copy-mode"]);

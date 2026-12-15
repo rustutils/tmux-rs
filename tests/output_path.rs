@@ -277,8 +277,7 @@ fn the_space_outside_a_window_is_filled_like_3_8() {
 /// What a 40x12 client of `bin` shows, with styles, after `setup` ran
 /// on its server: the screen of the pane of a tmux 3.8 server that the
 /// client is attached in. The status line is off and the borders have
-/// colours of our own (3.8's defaults are theme colours). The pane's
-/// program runs `print` first.
+/// 3.8's default styles. The pane's program runs `print` first.
 pub(crate) fn nested_screen_of(bin: &Path, print: &str, setup: &[&[&str]]) -> Vec<String> {
     let mut inner = TmuxTestHarness::with_bin(bin);
     inner
@@ -290,11 +289,9 @@ pub(crate) fn nested_screen_of(bin: &Path, print: &str, setup: &[&[&str]]) -> Ve
     inner.wait_ready(T);
     // The setup may enter a mode, which shows the pane as it is then.
     inner.wait_for("#{cursor_x},#{cursor_y}", |v| v != "0,0", T);
-    let base: [&[&str]; 4] = [
+    let base: [&[&str]; 2] = [
         &["set", "-g", "status", "off"],
         &["set", "-g", "automatic-rename", "off"],
-        &["set", "-g", "pane-border-style", "fg=blue"],
-        &["set", "-g", "pane-active-border-style", "fg=green"],
     ];
     for args in base.iter().chain(setup) {
         inner.cmd().args(*args).run().assert_success();
@@ -978,28 +975,6 @@ fn client_bytes(bin: &Path, case: &ByteCase) -> Vec<u8> {
         .args(["set", "-g", "automatic-rename", "off"])
         .run()
         .assert_success();
-    // Border, menu and popup colours of our own: 3.8's defaults are
-    // theme colours, which tmux-rs does not have.
-    for (option, value) in [
-        ("pane-border-style", "fg=blue"),
-        ("pane-active-border-style", "fg=green"),
-        ("menu-style", "fg=white,bg=blue"),
-        ("menu-selected-style", "fg=black,bg=yellow"),
-        ("menu-border-style", "fg=cyan,bg=blue"),
-        ("popup-style", "fg=white,bg=black"),
-        ("popup-border-style", "fg=magenta"),
-        ("mode-style", "fg=black,bg=yellow"),
-        ("copy-mode-selection-style", "fg=white,bg=blue"),
-        ("copy-mode-position-style", "fg=black,bg=green"),
-        ("copy-mode-match-style", "fg=black,bg=cyan"),
-        ("copy-mode-current-match-style", "fg=black,bg=magenta"),
-        ("copy-mode-mark-style", "fg=black,bg=red"),
-    ] {
-        h.cmd()
-            .args(["set", "-g", option, value])
-            .run()
-            .assert_success();
-    }
     for args in &case.setup {
         h.cmd().args(args).run().assert_success();
     }
@@ -1633,8 +1608,6 @@ fn byte_cases() -> Vec<ByteCase> {
             with(
                 three(),
                 vec![
-                    // 3.8's default has a theme colour.
-                    vec!["set", "-g", "fill-character", "x"],
                     vec!["set", "-g", "window-size", "manual"],
                     vec!["resize-window", "-x", "60", "-y", "16"],
                 ],

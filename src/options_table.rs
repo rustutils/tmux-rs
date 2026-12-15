@@ -442,7 +442,7 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
         type_: OptionType::String,
         scope: OPTIONS_TABLE_WINDOW,
         flags: OPTIONS_TABLE_IS_STYLE,
-        default_str: Some("default"),
+        default_str: Some("bg=themedarkgrey,fg=themewhite"),
         separator: Some(","),
         text: Some("Default style of menu."),
         ..options_table_entry::const_default()
@@ -452,7 +452,7 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
         type_: OptionType::String,
         scope: OPTIONS_TABLE_WINDOW,
         flags: OPTIONS_TABLE_IS_STYLE,
-        default_str: Some("bg=yellow,fg=black"),
+        default_str: Some("bg=themeyellow,fg=themeblack"),
         separator: Some(","),
         text: Some("Default style of selected menu item."),
         ..options_table_entry::const_default()
@@ -461,7 +461,7 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
         name: "menu-border-style",
         type_: OptionType::String,
         scope: OPTIONS_TABLE_WINDOW,
-        default_str: Some("default"),
+        default_str: Some("bg=themedarkgrey,fg=themelightgrey"),
         flags: OPTIONS_TABLE_IS_STYLE,
         separator: Some(","),
         text: Some("Default style of menu borders."),
@@ -960,11 +960,8 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
         name: "message-command-style",
         type_: OptionType::String,
         scope: OPTIONS_TABLE_SESSION,
-        // 3.8's default with plain colours: the theme colours are Track 3.
         // The line is filled except for prompts in panes and modes.
-        default_str: Some(
-            "bg=black,fg=yellow,#{?#{m/r:(^|#,)IS(PANE|MODE)($|#,),#{prompt_flags}},,fill=black}"
-        ),
+        default_str: Some("bg=themeblack,fg=themeyellow,#{?#{m/r:(^|#,)IS(PANE|MODE)($|#,),#{prompt_flags}},,fill=themeblack}"),
         flags: OPTIONS_TABLE_IS_STYLE,
         separator: Some(","),
         text: Some(
@@ -997,10 +994,7 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
         name: "message-style",
         type_: OptionType::String,
         scope: OPTIONS_TABLE_SESSION,
-        // 3.8's default with plain colours, see message-command-style.
-        default_str: Some(
-            "bg=yellow,fg=black,#{?#{m/r:(^|#,)IS(PANE|MODE)($|#,),#{prompt_flags}},,fill=yellow}"
-        ),
+        default_str: Some("bg=themeyellow,fg=themeblack,#{?#{m/r:(^|#,)IS(PANE|MODE)($|#,),#{prompt_flags}},,fill=themeyellow}"),
         flags: OPTIONS_TABLE_IS_STYLE,
         separator: Some(","),
         text: Some("Style of messages and the command prompt."),
@@ -1217,7 +1211,7 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
         name: "status-style",
         type_: OptionType::String,
         scope: OPTIONS_TABLE_SESSION,
-        default_str: Some("bg=green,fg=black"),
+        default_str: Some("bg=themegreen,fg=themeblack"),
         flags: OPTIONS_TABLE_IS_STYLE,
         separator: Some(","),
         text: Some("Style of the status line."),
@@ -1418,7 +1412,7 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
         name: "display-panes-border-style",
         type_: OptionType::String,
         scope: OPTIONS_TABLE_WINDOW,
-        default_str: Some("default"),
+        default_str: Some("bg=themedarkgrey,fg=themelightgrey"),
         flags: OPTIONS_TABLE_IS_STYLE,
         separator: Some(","),
         text: Some("Style of the pane borders in 'display-panes'."),
@@ -1456,7 +1450,7 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
         name: "copy-mode-match-style",
         type_: OptionType::String,
         scope: OPTIONS_TABLE_WINDOW,
-        default_str: Some("bg=cyan,fg=black"),
+        default_str: Some("bg=themecyan,fg=themeblack"),
         flags: OPTIONS_TABLE_IS_STYLE,
         separator: Some(","),
         text: Some("Style of search matches in copy mode."),
@@ -1466,7 +1460,7 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
         name: "copy-mode-current-match-style",
         type_: OptionType::String,
         scope: OPTIONS_TABLE_WINDOW,
-        default_str: Some("bg=magenta,fg=black"),
+        default_str: Some("bg=thememagenta,fg=themeblack"),
         flags: OPTIONS_TABLE_IS_STYLE,
         separator: Some(","),
         text: Some("Style of the current search match in copy mode."),
@@ -1476,7 +1470,7 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
         name: "copy-mode-mark-style",
         type_: OptionType::String,
         scope: OPTIONS_TABLE_WINDOW,
-        default_str: Some("bg=red,fg=black"),
+        default_str: Some("bg=themeyellow,fg=themeblack"),
         flags: OPTIONS_TABLE_IS_STYLE,
         separator: Some(","),
         text: Some("Style of the marked line in copy mode."),
@@ -1515,7 +1509,7 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
         type_: OptionType::String,
         scope: OPTIONS_TABLE_WINDOW,
         // tmux 3.8 has the theme's yellow.
-        default_str: Some("fg=yellow"),
+        default_str: Some("fg=themeyellow"),
         flags: OPTIONS_TABLE_IS_STYLE,
         separator: Some(","),
         text: Some("Style of current line number in copy mode."),
@@ -1536,7 +1530,7 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
         type_: OptionType::String,
         scope: OPTIONS_TABLE_WINDOW,
         // tmux 3.8 has the theme's light grey.
-        default_str: Some("fg=white,dim"),
+        default_str: Some("fg=themelightgrey,dim"),
         flags: OPTIONS_TABLE_IS_STYLE,
         separator: Some(","),
         text: Some("Style of line numbers in copy mode."),
@@ -1557,7 +1551,7 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
         scope: OPTIONS_TABLE_WINDOW,
         // tmux 3.8 adds theme colours: a dark grey background inside
         // and a light grey character outside.
-        default_str: Some("#{?is_inside, ,#[acs]~}"),
+        default_str: Some("#{?is_inside,#[bg=themedarkgrey] ,#[fg=themelightgrey]#[acs]~}"),
         text: Some("Format used to fill unused parts of window."),
         ..options_table_entry::const_default()
     },
@@ -1595,7 +1589,7 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
         type_: OptionType::String,
         scope: OPTIONS_TABLE_WINDOW,
         flags: OPTIONS_TABLE_IS_STYLE,
-        default_str: Some("bg=yellow,fg=black"),
+        default_str: Some("noattr,bg=themeyellow,fg=themeblack"),
         separator: Some(","),
         text: Some("Style of indicators and highlighting in modes."),
         ..options_table_entry::const_default()
@@ -1650,7 +1644,7 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
         name: "pane-active-border-style",
         type_: OptionType::String,
         scope: OPTIONS_TABLE_WINDOW | OPTIONS_TABLE_PANE,
-        default_str: Some("#{?pane_in_mode,fg=yellow,#{?synchronize-panes,fg=red,fg=green}}"),
+        default_str: Some("fg=#{?pane_modal_flag,themeblue,#{?pane_marked,thememagenta,#{?synchronize-panes,themered,#{?pane_in_mode,themeyellow,themegreen}}}}"),
         flags: OPTIONS_TABLE_IS_STYLE,
         separator: Some(","),
         text: Some("Style of the active pane border."),
@@ -1722,7 +1716,7 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
         name: "pane-border-style",
         type_: OptionType::String,
         scope: OPTIONS_TABLE_WINDOW | OPTIONS_TABLE_PANE,
-        default_str: Some("default"),
+        default_str: Some("fg=themelightgrey"),
         flags: OPTIONS_TABLE_IS_STYLE,
         separator: Some(","),
         text: Some("Style of the pane status lines."),
@@ -1741,7 +1735,7 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
         name: "popup-style",
         type_: OptionType::String,
         scope: OPTIONS_TABLE_WINDOW,
-        default_str: Some("default"),
+        default_str: Some("bg=themedarkgrey,fg=themewhite"),
         flags: OPTIONS_TABLE_IS_STYLE,
         separator: Some(","),
         text: Some("Default style of popups."),
@@ -1751,7 +1745,7 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
         name: "popup-border-style",
         type_: OptionType::String,
         scope: OPTIONS_TABLE_WINDOW,
-        default_str: Some("default"),
+        default_str: Some("bg=themedarkgrey,fg=themelightgrey"),
         flags: OPTIONS_TABLE_IS_STYLE,
         separator: Some(","),
         text: Some("Default style of popup borders."),

@@ -6,30 +6,6 @@
 //! as they get fixed, parity.rs fails until you do.
 
 pub const OPTIONS: &[(&str, &str)] = &[
-    ("differs:-g message-command-style", "Track 3: themes"),
-    ("differs:-g message-style", "Track 3: themes"),
-    ("differs:-g status-style", "Track 3: themes"),
-    (
-        "differs:-gw copy-mode-current-match-style",
-        "Track 3: themes",
-    ),
-    ("differs:-gw copy-mode-mark-style", "Track 3: themes"),
-    ("differs:-gw copy-mode-match-style", "Track 3: themes"),
-    ("differs:-gw fill-character", "Track 3: themes"),
-    ("differs:-gw menu-border-style", "Track 3: themes"),
-    ("differs:-gw menu-selected-style", "Track 3: themes"),
-    ("differs:-gw menu-style", "Track 3: themes"),
-    ("differs:-gw mode-style", "Track 3: themes"),
-    ("differs:-gw pane-active-border-style", "Track 3: themes"),
-    ("differs:-gw pane-border-style", "Track 3: themes"),
-    ("differs:-gw popup-border-style", "Track 3: themes"),
-    ("differs:-gw popup-style", "Track 3: themes"),
-    (
-        "differs:-gw copy-mode-current-line-number-style",
-        "Track 3: themes",
-    ),
-    ("differs:-gw copy-mode-line-number-style", "Track 3: themes"),
-    ("differs:-gw display-panes-border-style", "Track 3: themes"),
     ("missing:-gw pane-scrollbars", "Track 3: pane scrollbars"),
     (
         "missing:-gw pane-scrollbars-position",

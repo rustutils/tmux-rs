@@ -299,9 +299,18 @@ mod tests {
 
     #[test]
     fn test_colour_byname_grey_without_number() {
-        // "grey" alone (without a number) should return -1
-        assert_eq!(colour_byname("grey"), -1);
-        assert_eq!(colour_byname("gray"), -1);
+        // "grey" alone is X11's grey, as in 3.8.
+        assert_eq!(colour_byname("grey"), 0xbebebe | COLOUR_FLAG_RGB);
+        assert_eq!(colour_byname("Gray"), 0xbebebe | COLOUR_FLAG_RGB);
+    }
+
+    #[test]
+    fn grey_percentages_round_as_in_c() {
+        // 2.55 * 90 is a little under 229.5 in double.
+        assert_eq!(colour_byname("gray90"), colour_join_rgb(229, 229, 229));
+        assert_eq!(colour_byname("GREY50"), colour_join_rgb(127, 127, 127));
+        assert_eq!(colour_byname("grey100"), colour_join_rgb(255, 255, 255));
+        assert_eq!(colour_byname("grey101"), -1);
     }
 
     #[test]

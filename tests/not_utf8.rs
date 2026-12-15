@@ -308,8 +308,8 @@ fn plain(line: &str) -> String {
 /// Opens a mode from a configuration on an attached client, on 3.8 and
 /// this build. Both servers must still answer, and the texts the rows
 /// show from `marker` on (the expanded format) must be the same. The rest
-/// of a mode's screen differs from 3.8 today (theme colours, ENG-149,
-/// and the tree's layout), so it is not compared.
+/// of a mode's screen differs from 3.8 today (the tree's layout), so it
+/// is not compared.
 fn mode_like_3_8(name: &str, config: &str, marker: &str) -> std::collections::BTreeSet<String> {
     let path = step_config(name, config);
     let source = ["source-file", path.as_str()];

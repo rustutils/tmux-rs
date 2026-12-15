@@ -1034,15 +1034,19 @@ pub fn colour_byname(name: &str) -> i32 {
         ("yellow4", 0x8b8b00),
     ];
 
-    if name.starts_with("grey") || name.starts_with("gray") {
+    // greyN and grayN in any case, N a percentage; computed in double
+    // as C does, so gray90 is 229 (2.55 * 90 is a little under 229.5).
+    // Without N it is X11's grey.
+    let prefix = name.get(..4).unwrap_or("");
+    if prefix.eq_ignore_ascii_case("grey") || prefix.eq_ignore_ascii_case("gray") {
         if name.len() == 4 {
-            return -1;
+            return 0xbebebe | COLOUR_FLAG_RGB;
         }
 
         let Ok(c) = strtonum_(&name[4..], 0, 100) else {
             return -1;
         };
-        let c = (2.55f32 * (c as f32)).round() as i32;
+        let c = (2.55f64 * f64::from(c)).round() as i32;
 
         if !(0..=255).contains(&c) {
             return -1;
@@ -1410,9 +1414,10 @@ mod tests {
         let c = colour_byname("grey100");
         assert_eq!(c, colour_join_rgb(255, 255, 255));
 
-        // grey50 => round(2.55*50) = round(127.5) = 128
+        // grey50 => round(2.55*50) in double, as C computes it: 2.55*50
+        // is 127.49999999999999, so 127.
         let c = colour_byname("grey50");
-        assert_eq!(c, colour_join_rgb(128, 128, 128));
+        assert_eq!(c, colour_join_rgb(127, 127, 127));
     }
 
     #[test]

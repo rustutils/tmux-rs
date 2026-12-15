@@ -17,8 +17,8 @@ const STATUS_FORMAT_38: &str = "#[align=left range=left #{E:status-left-style}]#
 /// A client drawing `format` as its status line, which it waits for to
 /// start with `first`.
 fn with_format(format: &str, first: &str) -> Nested {
-    // 3.8's default status-style is a theme colour tmux-rs does not have
-    // yet (Track 3), so set the 3.5 one.
+    // Some cases check the bytes, so the status line has plain ANSI
+    // colours (3.5's default) rather than 3.8's theme colours.
     let n = Nested::new(&[&["set", "-g", "status-style", "bg=green,fg=black"]]);
     n.run(&["set", "-g", "status-format[0]", format]);
     n.wait_line(STATUS, |l| l.starts_with(first));

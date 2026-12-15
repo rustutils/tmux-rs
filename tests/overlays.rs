@@ -9,9 +9,8 @@
 //! terminal. The screen of the outer pane with its styles, its cursor and
 //! a format of the inner server are what must be the same.
 //!
-//! Every style an overlay draws with is set here, because 3.8's defaults
-//! are theme colours. Panes and popups run explicit commands, never a
-//! shell.
+//! Overlays draw with 3.8's default styles, its theme colours. Panes and
+//! popups run explicit commands, never a shell.
 
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -88,20 +87,12 @@ pub(crate) struct Outcome {
     pub(crate) tried: Vec<String>,
 }
 
-/// Styles of our own for everything that is drawn.
+/// Settings that keep the screens steady. The styles are 3.8's
+/// defaults, its theme colours.
 const STYLES: &[&[&str]] = &[
     &["set", "-g", "status", "off"],
     &["set", "-g", "automatic-rename", "off"],
     &["set", "-s", "escape-time", "10"],
-    &["set", "-g", "pane-border-style", "fg=blue"],
-    &["set", "-g", "pane-active-border-style", "fg=green"],
-    &["set", "-g", "menu-style", "fg=white,bg=blue"],
-    &["set", "-g", "menu-selected-style", "fg=black,bg=yellow"],
-    &["set", "-g", "menu-border-style", "fg=cyan,bg=blue"],
-    &["set", "-g", "popup-style", "fg=white,bg=black"],
-    &["set", "-g", "popup-border-style", "fg=magenta"],
-    &["set", "-g", "display-panes-colour", "red"],
-    &["set", "-g", "display-panes-active-colour", "yellow"],
 ];
 
 /// Replaces CLIENT in `args` with the client's name.
