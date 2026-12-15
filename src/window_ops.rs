@@ -22,7 +22,7 @@ use crate::global::with_links;
 use crate::cmd_::window_op::{Fit, LayoutChoice, LinkWindow, NewWindow, ResizeWindow, Step, WindowOp};
 use crate::options_::*;
 use crate::window_state::LayoutPick;
-use crate::pane_ops::{filter_true, print_created, spawn_context_for, spawn_context_free, spawn_cwd};
+use crate::pane_ops::{filter_true, print_created, spawn_context_for, spawn_cwd};
 use crate::*;
 
 /// Carries out `op` for the queue item `item`. An error is the
@@ -76,7 +76,6 @@ pub unsafe fn window_op_apply(item: *mut cmdq_item, op: WindowOp) -> Result<(), 
                 sc.wl = Some(winlink);
                 sc.tc = client;
                 let spawned = spawn_window(&raw mut sc);
-                spawn_context_free(&mut sc);
                 if let Err(cause) = spawned {
                     return Err(format!("respawn window failed: {cause}").into());
                 }
@@ -456,7 +455,6 @@ unsafe fn new_window(item: *mut cmdq_item, new: NewWindow) -> Result<(), Box<dyn
         sc.name = wname.as_ref().map_or(null(), |n| n.as_ptr().cast());
         sc.idx = idx;
         let spawned = spawn_window(&raw mut sc);
-        spawn_context_free(&mut sc);
         let new_wl = match spawned {
             Ok(wl) => winlink_of(Some(wl)),
             Err(cause) => return Err(format!("create window failed: {cause}").into()),

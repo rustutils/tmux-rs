@@ -21,7 +21,7 @@ use crate::cmd_::session_op::{
 };
 use crate::global::with_links;
 use crate::options_::*;
-use crate::pane_ops::{filter_true, print_created, spawn_context_for, spawn_context_free, spawn_cwd};
+use crate::pane_ops::{filter_true, print_created, spawn_context_for, spawn_cwd};
 use crate::*;
 
 /// Carries out `op` for the queue item `item`. An error is the
@@ -209,7 +209,6 @@ unsafe fn new_session(item: *mut cmdq_item, op: NewSession) -> Result<(), ByteTe
         let window_name = op.window_name.map(|n| CString::new(n).unwrap_or_default());
         sc.name = window_name.as_ref().map_or(null(), |n| n.as_ptr().cast());
         let spawned = spawn_window(&raw mut sc);
-        spawn_context_free(&mut sc);
         if let Err(cause) = spawned {
             session_destroy(s, 0, c!("cmd_new_session_exec"));
             return Err(format!("create window failed: {cause}").into());

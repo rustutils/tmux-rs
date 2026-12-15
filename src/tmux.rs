@@ -327,7 +327,7 @@ pub fn getversion() -> &'static str {
 ///
 /// This code is work in progress. There is no guarantee that the code is safe.
 /// This function should only be called by the tmux binary crate to start tmux.
-pub unsafe fn tmux_main(mut argc: i32, mut argv: *mut *mut u8, _env: *mut *mut u8) {
+pub unsafe fn tmux_main(argc: i32, argv: *mut *mut u8, _env: *mut *mut u8) {
     std::panic::set_hook(Box::new(|_panic_info| {
         let backtrace = std::backtrace::Backtrace::capture();
         let err_str = format!("{backtrace:#?}");
@@ -434,18 +434,12 @@ pub unsafe fn tmux_main(mut argc: i32, mut argv: *mut *mut u8, _env: *mut *mut u
             log_add_level();
         }
         // The command is what is left of argv after the flags.
-        let rest = cli.command.len();
-        argv = argv.add(argc as usize - rest);
-        argc = rest as i32;
-        debug_assert!(
-            (0..rest).all(|i| CStr::from_ptr((*argv.add(i)).cast()).to_bytes() == bytes(&cli.command[i])),
-            "the command is not the end of argv"
-        );
+        let command: Vec<CString> = cli.command.iter().map(cstring).collect();
 
         if let Some(command) = shell_command {
             _ = SHELL_COMMAND.set(command);
         }
-        if flags.intersects(client_flag::NOFORK) && argc != 0 {
+        if flags.intersects(client_flag::NOFORK) && !command.is_empty() {
             usage();
         }
 
@@ -552,7 +546,7 @@ pub unsafe fn tmux_main(mut argc: i32, mut argv: *mut *mut u8, _env: *mut *mut u
         _ = SOCKET_PATH.set(path);
 
         // Pass control to the client.
-        std::process::exit(client_main(osdep_event_init(), argc, argv, flags, feat.bits()))
+        std::process::exit(client_main(osdep_event_init(), &command, flags, feat.bits()))
     }
 }
 

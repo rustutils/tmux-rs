@@ -116,7 +116,7 @@ pub unsafe fn default_window_name(w: *mut window) -> String {
             return String::new();
         }
 
-        let cmd = cmd_stringify_argv((*active).argc, (*active).argv);
+        let cmd = cmd_stringify_argv(&(*active).argv);
         if !cmd.is_empty() {
             parse_window_name(cmd.as_bytes())
         } else {

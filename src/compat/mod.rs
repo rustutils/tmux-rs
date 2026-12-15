@@ -1,7 +1,7 @@
 //! Re-export shim for the `tmux-compat` crate.
 //!
 //! Most BSD and libc compatibility helpers (b64, vis, unvis, strlcat, strlcpy,
-//! strtonum, reallocarray, closefrom, getpeereid,
+//! strtonum, closefrom, getpeereid,
 //! setproctitle, getprogname, fdforkpty, ntohll, systemd) live in the
 //! `tmux-compat` workspace crate. Re-exported here so existing
 //! `use crate::compat::*` call sites resolve unchanged.
@@ -10,9 +10,9 @@
 //! re-exports of the `tmux-protocol` crate (see `protocol/`).
 
 // Public submodules for callers that reach in via
-// `crate::compat::b64::b64_ntop`, `crate::compat::reallocarray::reallocarray`, etc.
+// `crate::compat::b64::b64_ntop`, etc.
 pub use tmux_compat::{
-    b64, fdforkpty, getprogname, reallocarray, systemd,
+    b64, fdforkpty, getprogname, systemd,
 };
 
 // Flattened function re-exports preserving the old `crate::compat::foo`

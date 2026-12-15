@@ -1288,6 +1288,7 @@ pub unsafe fn window_pane_create(
         std::ptr::write(&raw mut (*wp).searchstr, None);
         std::ptr::write(&raw mut (*wp).wait_item, None);
 
+        std::ptr::write(&raw mut (*wp).argv, Vec::new());
         std::ptr::write(&raw mut (*wp).modes, Vec::new());
         std::ptr::write(&raw mut (*wp).status_ranges, Vec::new());
 
@@ -1400,7 +1401,6 @@ unsafe fn window_pane_destroy(wp: *mut window_pane) {
         options_free((*wp).options);
         // `cwd` and `shell` are `Option<PathBuf>` and are dropped automatically
         // by Box drop when we remove from PANE_REGISTRY below.
-        cmd_free_argv((*wp).argc, (*wp).argv);
         colour_palette_free(Some(&mut (*wp).term.palette));
 
         // Drop the Box from the registry. This deallocates the pane.

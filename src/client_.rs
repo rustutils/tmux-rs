@@ -211,10 +211,9 @@ unsafe fn client_exit() {
 }
 
 #[expect(clippy::deref_addrof)]
-pub unsafe extern "C-unwind" fn client_main(
+pub unsafe fn client_main(
     base: *mut event_base,
-    argc: i32,
-    argv: *mut *mut u8,
+    argv: &[CString],
     mut flags: client_flag,
     feat: i32,
 ) -> i32 {
@@ -230,13 +229,13 @@ pub unsafe extern "C-unwind" fn client_main(
         if shell_command().is_some() {
             msg = msgtype::MSG_SHELL;
             flags |= client_flag::STARTSERVER;
-        } else if argc == 0 {
+        } else if argv.is_empty() {
             msg = msgtype::MSG_COMMAND;
             flags |= client_flag::STARTSERVER;
         } else {
             msg = msgtype::MSG_COMMAND;
 
-            values = args_from_vector(argc, argv);
+            values = args_from_vector(argv);
             match cmd_parse_from_arguments(&values, None) {
                 Ok(cmdlist) => {
                     if cmd_list_any_have(cmdlist, cmd_flag::CMD_STARTSERVER) {
@@ -353,22 +352,15 @@ pub unsafe extern "C-unwind" fn client_main(
         proc_flush_peer(CLIENT_PEER);
 
         if msg == msgtype::MSG_COMMAND {
-            let mut size = 0;
-            for i in 0..argc {
-                size += strlen(*argv.add(i as _)) + 1;
-            }
-            if size > MAX_IMSGSIZE - size_of::<msg_command>() {
+            let packed = cmd_pack_argv(argv);
+            if packed.len() > MAX_IMSGSIZE - size_of::<msg_command>() {
                 eprintln!("command too long");
                 return 1;
             }
             // A msg_command header (argc) followed by the packed argv.
-            let header = size_of::<msg_command>();
-            let mut data = vec![0u8; header + size];
-            data[..header].copy_from_slice(&argc.to_ne_bytes());
-            if cmd_pack_argv(argc, argv, data[header..].as_mut_ptr(), size) != 0 {
-                eprintln!("command too long");
-                return 1;
-            }
+            let argc = argv.len() as i32;
+            let mut data = argc.to_ne_bytes().to_vec();
+            data.extend_from_slice(&packed);
 
             if proc_send(CLIENT_PEER, msg, -1, data.as_ptr().cast(), data.len()) != 0 {
                 eprintln!("failed to send command");

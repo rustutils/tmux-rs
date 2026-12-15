@@ -1086,8 +1086,7 @@ unsafe fn format_job_get(ft: *mut format_tree, cmd: &[u8], expanded: &[u8]) -> O
             let command = CString::new(expanded).unwrap_or_default();
             let job = job_run(
                 command.as_ptr().cast(),
-                0,
-                null_mut(),
+                &[],
                 None,
                 null_mut(),
                 cwd.as_ptr().cast(),

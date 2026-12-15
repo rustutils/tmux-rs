@@ -235,11 +235,7 @@ unsafe fn spawn_fire_pane_created(sc: *mut spawn_context, wp: *mut window_pane) 
         payload.set_int("window_index", wl.idx);
         payload.set("pane", crate::events::payload_pane(wp));
 
-        let cmd = if (*wp).argc != 0 {
-            cmd_stringify_argv((*wp).argc, (*wp).argv)
-        } else {
-            String::new()
-        };
+        let cmd = cmd_stringify_argv(&(*wp).argv);
         if !cmd.is_empty() {
             payload.set_string("pane_command", cmd);
         } else if let Some(shell) = &(*wp).shell {
@@ -269,11 +265,7 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
         let w = winlink_window(winlink_of((*sc).wl));
         let new_wp: *mut window_pane;
         let mut child: Environ;
-        let argv: *mut *mut u8;
-        let argvp: *mut *mut u8;
         let cwd: Option<Vec<u8>>;
-        let mut cmd: *const u8;
-        let argc;
         let mut idx: u32 = 0;
         let mut now: libc::termios = zeroed();
         let hlimit: u32;
@@ -363,29 +355,24 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
             // Now we have a pane with nothing running in it ready for the new
             // process. Work out the command and arguments and store the working
             // directory.
-            if (*sc).argc == 0 && !(*sc).flags.intersects(SPAWN_RESPAWN) {
-                cmd = options_get_string_((*s).options, "default-command");
+            let argv: Vec<CString> = if (*sc).argv.is_empty() && !(*sc).flags.intersects(SPAWN_RESPAWN) {
+                let cmd = options_get_string_((*s).options, "default-command");
                 if !cmd.is_null() && *cmd != b'\0' {
-                    argc = 1;
-                    argv = &raw mut cmd as *mut *mut u8;
+                    vec![CStr::from_ptr(cmd.cast()).to_owned()]
                 } else {
-                    argc = 0;
-                    argv = null_mut();
+                    Vec::new()
                 }
             } else {
-                argc = (*sc).argc;
-                argv = (*sc).argv;
-            }
+                (*sc).argv.clone()
+            };
             if let Some(cwd) = cwd {
                 (*new_wp).cwd = Some(path_from_bytes(&cwd));
             }
 
             // Replace the stored arguments if there are new ones. If not, the
             // existing ones will be used (they will only exist for respawn).
-            if argc > 0 {
-                cmd_free_argv((*new_wp).argc, (*new_wp).argv);
-                (*new_wp).argc = argc;
-                (*new_wp).argv = cmd_copy_argv(argc, argv);
+            if !argv.is_empty() {
+                (*new_wp).argv = argv;
             }
 
             // Create an environment for this pane.
@@ -438,12 +425,12 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
 
             // Log the arguments we are going to use.
             log_debug!("spawn_pane: shell={}", shell_display);
-            if (*new_wp).argc != 0 {
-                let cp = cmd_stringify_argv((*new_wp).argc, (*new_wp).argv);
+            if !(*new_wp).argv.is_empty() {
+                let cp = cmd_stringify_argv(&(*new_wp).argv);
                 log_debug!("spawn_pane: cmd={}", cp);
             }
             log_debug!("spawn_pane: cwd={}", (*new_wp).cwd.as_deref().map(|p| p.display().to_string()).unwrap_or_default());
-            cmd_log_argv!((*new_wp).argc, (*new_wp).argv, "spawn_pan");
+            cmd_log_argv!(&(*new_wp).argv, "spawn_pan");
             environ_log!(&child, "spawn_pan: environment ");
 
             // Initialize the window size.
@@ -488,6 +475,11 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
                     let _ = std::env::set_current_dir("/");
                 }
             };
+
+            // The execvp() arguments, made before the fork as the child
+            // must not allocate.
+            let argvp: Vec<*const u8> =
+                (*new_wp).argv.iter().map(|arg| arg.as_ptr().cast()).chain(std::iter::once(null())).collect();
 
             // Fork the new process.
             (*new_wp).pid = fdforkpty(
@@ -565,11 +557,10 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
             log_close();
             environ_push(&child);
 
-            // If given multiple arguments, use execvp(). Copy the arguments to
-            // ensure they end in a NULL.
-            if (*new_wp).argc != 0 && (*new_wp).argc != 1 {
-                argvp = cmd_copy_argv((*new_wp).argc, (*new_wp).argv);
-                execvp((*argvp).cast(), argvp.cast());
+            // If given multiple arguments, use execvp(), with the
+            // pointers made before the fork.
+            if (*new_wp).argv.len() > 1 {
+                execvp(argvp[0].cast(), argvp.as_ptr().cast());
                 _exit(1);
             }
 
@@ -580,8 +571,8 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
                 (*new_wp).shell.as_deref().unwrap().as_os_str().as_bytes()
             };
             let shell_c = CString::new(shell).unwrap();
-            if (*new_wp).argc == 1 {
-                let tmp = *(*new_wp).argv;
+            if let [tmp] = (*new_wp).argv.as_slice() {
+                let tmp = tmp.as_ptr();
                 let argv0 = shell_argv0(shell, false);
                 execl(
                     shell_c.as_ptr().cast(),
@@ -828,15 +819,13 @@ pub unsafe fn spawn_editor(c: *mut client, buf: &[u8], done: EditorDone) -> Opti
         let lc = (*w).state.layout.floating_pane(None, g);
 
         let cmd = CString::new(format!("{} {}", _s(editor), es.path.display())).unwrap_or_default();
-        let mut sc: spawn_context = zeroed();
+        let mut sc = spawn_context::new();
         sc.s = Some((*s).sid());
         sc.wl = wl;
         sc.tc = Some((*c).id);
         sc.wp0 = (*w).state.active;
         sc.lc = Some(lc);
-        let mut argv = [cmd.as_ptr().cast_mut().cast::<u8>()];
-        sc.argc = 1;
-        sc.argv = argv.as_mut_ptr();
+        sc.argv = vec![cmd];
         sc.environ = Some(Box::new(Environ::new()));
         sc.idx = -1;
         sc.cwd = c!("/tmp/");

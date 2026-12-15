@@ -11,9 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::compat::strlcpy;
 use crate::libc::{strchr, strlen, strncmp};
-use crate::xmalloc::xreallocarray_;
 use crate::*;
 use crate::options_::*;
 
@@ -285,147 +283,67 @@ pub struct cmd {
 static CMD_LIST_NEXT_GROUP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
 
 macro_rules! cmd_log_argv {
-   ($argc:expr, $argv:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::cmd_::cmd_log_argv_($argc, $argv, format_args!($fmt $(, $args)*))
+   ($argv:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
+        crate::cmd_::cmd_log_argv_($argv, format_args!($fmt $(, $args)*))
     };
 }
 pub(crate) use cmd_log_argv;
 
-// Log an argument vector.
-pub unsafe fn cmd_log_argv_(argc: i32, argv: *mut *mut u8, args: std::fmt::Arguments) {
-    unsafe {
-        let prefix = args.to_string();
-        for i in 0..argc {
-            log_debug!("{}: argv[{}]{}", prefix, i, _s(*argv.add(i as usize)));
-        }
+/// Logs an argument vector.
+pub fn cmd_log_argv_(argv: &[CString], args: std::fmt::Arguments) {
+    let prefix = args.to_string();
+    for (i, arg) in argv.iter().enumerate() {
+        log_debug!("{}: argv[{}]{}", prefix, i, ByteText::from(arg.to_bytes()));
     }
 }
 
-pub unsafe fn cmd_append_argv(argc: *mut c_int, argv: *mut *mut *mut u8, arg: *const u8) {
-    unsafe {
-        *argv = xreallocarray_::<*mut u8>(*argv, (*argc) as usize + 1).as_ptr();
-        *(*argv).add((*argc) as usize) = xstrdup(arg).as_ptr();
-        *argc += 1;
-    }
+/// Packs `argv` for a command message: each argument followed by a NUL.
+pub fn cmd_pack_argv(argv: &[CString]) -> Vec<u8> {
+    cmd_log_argv!(argv, "cmd_pack_argv");
+    argv.iter().flat_map(CString::as_bytes_with_nul).copied().collect()
 }
 
-pub unsafe fn cmd_pack_argv(
-    argc: c_int,
-    argv: *mut *mut u8,
-    mut buf: *mut u8,
-    mut len: usize,
-) -> c_int {
-    unsafe {
-        //
-        if argc == 0 {
-            return 0;
-        }
-        cmd_log_argv!(argc, argv, "cmd_pack_argv");
-
-        *buf = b'\0';
-        for i in 0..argc {
-            if strlcpy(buf, *argv.add(i as usize), len) >= len {
-                return -1;
-            }
-            let arglen = strlen(*argv.add(i as usize)) + 1;
-            buf = buf.add(arglen);
-            len -= arglen;
-        }
-
-        0
+/// Unpacks `argc` arguments from a command message's `buf`, or None if
+/// they do not fit or there are too many.
+pub fn cmd_unpack_argv(buf: &[u8], argc: c_int) -> Option<Vec<CString>> {
+    if argc == 0 {
+        return Some(Vec::new());
     }
+    // The count comes from the client, so limit it like tmux 3.8. An
+    // empty buffer cannot hold any arguments (C tmux 3.8 would write
+    // before the buffer here).
+    if !(0..=1000).contains(&argc) || buf.is_empty() {
+        return None;
+    }
+    let mut rest = buf;
+    let mut argv = Vec::with_capacity(argc as usize);
+    for _ in 0..argc {
+        if rest.is_empty() {
+            return None;
+        }
+        // The last byte counts as a NUL, as tmux 3.8 writes one there.
+        let last = rest.len() - 1;
+        let n = rest[..last].iter().position(|&b| b == 0).unwrap_or(last);
+        argv.push(CString::new(&rest[..n]).expect("cut at the first NUL"));
+        rest = &rest[n + 1..];
+    }
+    cmd_log_argv!(&argv, "cmd_unpack_argv");
+    Some(argv)
 }
 
-pub unsafe fn cmd_unpack_argv(
-    mut buf: *mut u8,
-    mut len: usize,
-    argc: c_int,
-    argv: *mut *mut *mut u8,
-) -> c_int {
-    unsafe {
-        if argc == 0 {
-            return 0;
+/// The arguments escaped and joined with spaces, as a pane's command
+/// shows.
+pub fn cmd_stringify_argv(argv: &[CString]) -> String {
+    let mut buf = String::new();
+    for (i, arg) in argv.iter().enumerate() {
+        let s = args_escape(arg.to_bytes());
+        log_debug!("{}: {} {} = {}", "cmd_stringify_argv", i, ByteText::from(arg.to_bytes()), s);
+        if i != 0 {
+            buf.push(' ');
         }
-        // The count comes from the client, so limit it like tmux 3.8. An
-        // empty buffer cannot hold any arguments (C tmux 3.8 would write
-        // before the buffer here).
-        if !(0..=1000).contains(&argc) || len == 0 {
-            return -1;
-        }
-        *argv = xcalloc_::<*mut u8>(argc as usize).as_ptr();
-
-        *buf.add(len - 1) = b'\0';
-        for i in 0..argc {
-            if len == 0 {
-                cmd_free_argv(argc, *argv);
-                return -1;
-            }
-
-            let arglen = strlen(buf) + 1;
-            *(*argv).add(i as usize) = xstrdup(buf).as_ptr();
-
-            buf = buf.add(arglen);
-            len -= arglen;
-        }
-        cmd_log_argv!(argc, *argv, "cmd_unpack_argv");
-
-        0
+        buf.push_str(&s);
     }
-}
-
-pub unsafe fn cmd_copy_argv(argc: c_int, argv: *const *mut u8) -> *mut *mut u8 {
-    unsafe {
-        if argc == 0 {
-            return null_mut();
-        }
-        let new_argv: *mut *mut u8 = xcalloc(argc as usize + 1, size_of::<*mut u8>())
-            .cast()
-            .as_ptr();
-        for i in 0..argc {
-            if !(*argv.add(i as usize)).is_null() {
-                *new_argv.add(i as usize) = xstrdup(*argv.add(i as usize)).as_ptr();
-            }
-        }
-        new_argv
-    }
-}
-
-pub unsafe fn cmd_free_argv(argc: c_int, argv: *mut *mut u8) {
-    unsafe {
-        if argc == 0 {
-            return;
-        }
-        for i in 0..argc {
-            free(*argv.add(i as usize) as _);
-        }
-        free(argv as _);
-    }
-}
-
-pub unsafe fn cmd_stringify_argv(argc: c_int, argv: *mut *mut u8) -> String {
-    unsafe {
-        if argc == 0 {
-            return String::new();
-        }
-
-        let mut buf = String::new();
-        for i in 0..argc {
-            let s = args_escape(CStr::from_ptr((*argv.add(i as usize)).cast()).to_bytes());
-            log_debug!(
-                "{}: {} {} = {}",
-                "cmd_stringify_argv",
-                i,
-                _s(*argv.add(i as usize)),
-                s
-            );
-
-            if i != 0 {
-                buf.push(' ');
-            }
-            buf.push_str(&s);
-        }
-        buf
-    }
+    buf
 }
 
 pub unsafe fn cmd_get_entry(cmd: *const cmd) -> &'static cmd_entry {
@@ -560,11 +478,11 @@ pub unsafe fn cmd_free(cmd: *mut cmd) {
     }
 }
 
-pub unsafe fn cmd_copy(cmd: *mut cmd, argc: c_int, argv: *mut *mut u8) -> *mut cmd {
+pub unsafe fn cmd_copy(cmd: *mut cmd, argv: &[CString]) -> *mut cmd {
     unsafe {
         let new_cmd: *mut cmd = Box::leak(Box::new(cmd {
             entry: (*cmd).entry,
-            args: args_copy((*cmd).args, argc, argv),
+            args: args_copy((*cmd).args, argv),
             group: 0,
             file: (*cmd).file.clone(),
             line: (*cmd).line,
@@ -684,8 +602,7 @@ pub unsafe fn cmd_list_free(cmdlist: *mut cmd_list) {
 
 pub unsafe fn cmd_list_copy(
     cmdlist: &cmd_list,
-    argc: c_int,
-    argv: *mut *mut u8,
+    argv: &[CString],
 ) -> *mut cmd_list {
     unsafe {
         let mut group: u32 = cmdlist.group;
@@ -699,7 +616,7 @@ pub unsafe fn cmd_list_copy(
                     CMD_LIST_NEXT_GROUP.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 group = (*cmd).group;
             }
-            let new_cmd = cmd_copy(cmd, argc, argv);
+            let new_cmd = cmd_copy(cmd, argv);
             cmd_list_append(new_cmdlist, new_cmd);
         }
 
@@ -983,6 +900,27 @@ mod test {
     #[test]
     fn template_keeps_utf8() {
         assert_eq!(tr("'%%'", "s\u{e9}ance \u{1f600}", 1), "'s\u{e9}ance \u{1f600}'");
+    }
+
+    /// Arguments packed by the client unpack the same on the server.
+    #[test]
+    fn packed_arguments_unpack_the_same() {
+        let argv = [c"new-session".to_owned(), c"".to_owned(), c"\xff".to_owned()];
+        let packed = cmd_pack_argv(&argv);
+        assert_eq!(packed, b"new-session\0\0\xff\0");
+        assert_eq!(cmd_unpack_argv(&packed, 3).as_deref(), Some(&argv[..]));
+        assert_eq!(cmd_unpack_argv(b"", 0), Some(Vec::new()));
+    }
+
+    /// A message that holds fewer arguments than it says, or too many,
+    /// is refused. The last byte counts as a NUL, as in tmux 3.8.
+    #[test]
+    fn unpacking_checks_the_count() {
+        assert_eq!(cmd_unpack_argv(b"a\0", 2), None);
+        assert_eq!(cmd_unpack_argv(b"", 1), None);
+        assert_eq!(cmd_unpack_argv(b"a\0", -1), None);
+        assert_eq!(cmd_unpack_argv(&[0; 1001], 1001), None);
+        assert_eq!(cmd_unpack_argv(b"ab", 1), Some(vec![c"a".to_owned()]));
     }
 
     // <https://github.com/richardscollin/tmux-rs/issues/50>

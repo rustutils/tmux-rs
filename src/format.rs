@@ -463,25 +463,20 @@ impl format_vars::VarsHost for ServerVars {
     }
 
     fn pane_start_command(&self, wp: &window_pane) -> String {
-        // SAFETY: a pane's arguments are valid C strings while it lives.
-        unsafe { cmd_stringify_argv(wp.argc, wp.argv) }
+        cmd_stringify_argv(&wp.argv)
     }
 
     fn pane_argv(&self, wp: &window_pane) -> Vec<Vec<u8>> {
-        let argc = usize::try_from(wp.argc).unwrap_or(0);
-        // SAFETY: a pane's arguments are argc valid C strings while it
-        // lives.
-        (0..argc).map(|i| unsafe { CStr::from_ptr((*wp.argv.add(i)).cast()).to_bytes().to_vec() }).collect()
+        wp.argv.iter().map(|arg| arg.to_bytes().to_vec()).collect()
     }
 
     fn pane_current_command(&self, wp: &window_pane) -> Option<Vec<u8>> {
         let shell = wp.shell.as_deref()?;
-        // SAFETY: the pane's terminal name and arguments are valid C
-        // strings.
+        // SAFETY: the pane's terminal name is a valid C string.
         unsafe {
             let mut cmd = osdep_get_name(wp.fd, wp.tty.as_ptr()).unwrap_or_default();
             if cmd.is_empty() {
-                cmd = cmd_stringify_argv(wp.argc, wp.argv).into();
+                cmd = cmd_stringify_argv(&wp.argv).into();
             }
             if cmd.is_empty() {
                 cmd = shell.as_os_str().as_bytes().to_vec();

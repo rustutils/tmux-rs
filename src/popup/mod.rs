@@ -547,8 +547,7 @@ pub unsafe fn popup_display(
     sy: c_uint,
     env: Option<&Environ>,
     shellcmd: *const u8,
-    argc: c_int,
-    argv: *mut *mut u8,
+    argv: &[CString],
     cwd: *const u8,
     title: *const u8,
     c: *mut client,
@@ -635,7 +634,6 @@ pub unsafe fn popup_display(
 
         pd.job = job_run(
             shellcmd,
-            argc,
             argv,
             env,
             s,

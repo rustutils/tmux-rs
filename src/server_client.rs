@@ -2515,8 +2515,6 @@ pub unsafe fn server_client_dispatch_command(c: *mut client, imsg: *mut imsg) ->
         let mut data: msg_command = zeroed();
         let buf;
         let len: usize;
-        let mut argc;
-        let mut argv: *mut *mut u8 = null_mut();
         let cause: CString;
         let values;
         let new_item;
@@ -2537,17 +2535,12 @@ pub unsafe fn server_client_dispatch_command(c: *mut client, imsg: *mut imsg) ->
                 return -1;
             }
 
-            // argc stays 0 until unpacking worked: on failure
-            // cmd_unpack_argv has already freed argv, so the error path
-            // must not free it again.
-            argc = 0;
-            if cmd_unpack_argv(buf, len, data.argc, &raw mut argv) != 0 {
+            let Some(argv) = cmd_unpack_argv(std::slice::from_raw_parts(buf, len), data.argc) else {
                 cause = c"command too long".to_owned();
                 break 'error;
-            }
-            argc = data.argc;
+            };
 
-            if argc == 0 {
+            if argv.is_empty() {
                 // default-client-command, read when the item runs.
                 cmdq_append(c, cmdq_get_callback!(server_client_default_command, null_mut()));
                 cmdq_append(
@@ -2557,7 +2550,7 @@ pub unsafe fn server_client_dispatch_command(c: *mut client, imsg: *mut imsg) ->
                 return 0;
             }
 
-            values = args_from_vector(argc, argv);
+            values = args_from_vector(&argv);
             let cmdlist = match cmd_parse_from_arguments(&values, None) {
                 Ok(cmdlist) => cmdlist,
                 Err(err) => {
@@ -2566,7 +2559,7 @@ pub unsafe fn server_client_dispatch_command(c: *mut client, imsg: *mut imsg) ->
                 }
             };
             drop(values);
-            cmd_free_argv(argc, argv);
+            drop(argv);
 
             if (*c).flags.intersects(client_flag::READONLY)
                 && !cmd_list_all_have(cmdlist, cmd_flag::CMD_READONLY)
@@ -2585,8 +2578,6 @@ pub unsafe fn server_client_dispatch_command(c: *mut client, imsg: *mut imsg) ->
             return 0;
         }
         // error:
-        cmd_free_argv(argc, argv);
-
         cmdq_append(c, cmdq_get_error(cause.as_ptr().cast()));
 
         (*c).flags |= client_flag::EXIT;

@@ -80,8 +80,7 @@ fn job_take(id: JobId) -> Option<Box<job>> {
 
 pub unsafe fn job_run(
     cmd: *const u8,
-    argc: c_int,
-    argv: *mut *mut u8,
+    argv: &[CString],
     e: Option<&Environ>,
     s: *mut session,
     cwd: *const u8,
@@ -104,7 +103,9 @@ pub unsafe fn job_run(
         let mut set = MaybeUninit::<sigset_t>::uninit();
         let mut oldset = MaybeUninit::<sigset_t>::uninit();
         let mut ws = MaybeUninit::<winsize>::uninit();
-        let argvp: *mut *mut u8;
+        // The execvp() arguments, made before the fork as the child must
+        // not allocate.
+        let argvp: Vec<*const u8> = argv.iter().map(|arg| arg.as_ptr().cast()).chain(std::iter::once(null())).collect();
         // let mut tty = MaybeUninit::<[c_char; TTY_NAME_MAX]>::uninit();
         let mut tty = [0i8; 64];
         let argv0: CString;
@@ -153,7 +154,7 @@ pub unsafe fn job_run(
             }
 
             if cmd.is_null() {
-                cmd_log_argv!(argc, argv, "{__func__}");
+                cmd_log_argv!(argv, "{__func__}");
                 log_debug!(
                     "{} cwd={} shell={}",
                     __func__,
@@ -254,8 +255,7 @@ pub unsafe fn job_run(
                         );
                         libc::_exit(1);
                     } else {
-                        argvp = cmd_copy_argv(argc, argv);
-                        execvp((*argvp).cast(), argvp.cast());
+                        execvp(argvp[0].cast(), argvp.as_ptr().cast());
                         libc::_exit(1);
                     }
                 }
@@ -265,7 +265,7 @@ pub unsafe fn job_run(
             sigprocmask(SIG_SETMASK, oldset.as_ptr(), null_mut());
 
             let cmd_bytes = if cmd.is_null() {
-                cmd_stringify_argv(argc, argv).into_bytes()
+                cmd_stringify_argv(argv).into_bytes()
             } else {
                 CStr::from_ptr(cmd.cast()).to_bytes().to_vec()
             };

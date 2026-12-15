@@ -1573,8 +1573,7 @@ unsafe fn cmd_start_job(place: Place, job: JobSpec, then: JobThen) -> Result<(),
         }));
         let started = job_run(
             command.as_ptr().cast(),
-            0,
-            null_mut(),
+            &[],
             None,
             s,
             cwd.as_ptr().cast(),

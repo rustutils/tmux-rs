@@ -26,33 +26,27 @@ use crate::*;
 
 /// The spawn context for `req` from the command of `item`, with
 /// `flags`. The directory is in `cwd`, which must live until the spawn
-/// is done. The argument vector is allocated as `args_to_vector`'s, free
-/// it with `spawn_context_free`.
-pub(crate) unsafe fn spawn_context_for(
+/// is done.
+pub(crate) fn spawn_context_for(
     item: *mut cmdq_item,
     req: &SpawnRequest,
     cwd: &Option<CString>,
     flags: spawn_flags,
 ) -> spawn_context {
-    unsafe {
-        let mut sc: spawn_context = zeroed();
-        sc.item = item;
-        for arg in &req.argv {
-            // Arguments come from C strings and hold no NUL.
-            let arg = CString::new(arg.as_slice()).expect("argument with a NUL");
-            cmd_append_argv(&raw mut sc.argc, &raw mut sc.argv, arg.as_ptr().cast());
-        }
-        let mut extra = Environ::new();
-        for var in &req.environ {
-            extra.put(var, EnvironFlags::empty());
-        }
-        sc.environ = Some(Box::new(extra));
-        sc.idx = -1;
-        sc.cwd = cwd.as_ref().map_or(null(), |c| c.as_ptr().cast());
-        sc.flags = flags;
-        sc.lc = None;
-        sc
+    let mut sc = spawn_context::new();
+    sc.item = item;
+    // Arguments come from C strings and hold no NUL.
+    sc.argv = req.argv.iter().map(|arg| CString::new(arg.as_slice()).expect("argument with a NUL")).collect();
+    let mut extra = Environ::new();
+    for var in &req.environ {
+        extra.put(var, EnvironFlags::empty());
     }
+    sc.environ = Some(Box::new(extra));
+    sc.idx = -1;
+    sc.cwd = cwd.as_ref().map_or(null(), |c| c.as_ptr().cast());
+    sc.flags = flags;
+    sc.lc = None;
+    sc
 }
 
 /// The directory of `req` as `spawn_pane` takes it.
@@ -60,17 +54,6 @@ pub(crate) fn spawn_cwd(req: &SpawnRequest) -> Option<CString> {
     req.cwd
         .as_ref()
         .map(|c| CString::new(c.as_slice()).expect("directory with a NUL"))
-}
-
-/// Frees what `spawn_context_for` allocated.
-pub(crate) unsafe fn spawn_context_free(sc: &mut spawn_context) {
-    unsafe {
-        if !sc.argv.is_null() {
-            cmd_free_argv(sc.argc, sc.argv);
-            sc.argv = null_mut();
-            sc.argc = 0;
-        }
-    }
 }
 
 /// What carrying out a [`PaneOp`] left the command's item to do.
@@ -395,7 +378,6 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                 sc.wl = winlink;
                 sc.wp0 = Some(pane);
                 let spawned = spawn_pane(&raw mut sc);
-                spawn_context_free(&mut sc);
                 if let Err(cause) = spawned {
                     return Err(format!("respawn pane failed: {cause}").into());
                 }
@@ -1474,7 +1456,6 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
         sc.wp0 = Some(split.pane);
         sc.lc = Some(lc);
         let spawned = spawn_pane(&raw mut sc);
-        spawn_context_free(&mut sc);
         let new_wp = match spawned {
             Ok(wp) => wp.as_ptr(),
             Err(cause) => {

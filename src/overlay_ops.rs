@@ -136,8 +136,6 @@ pub unsafe fn popup_open(spec: PopupSpec, done: PopupDone) -> bool {
             (None, PopupProgram::Argv(argv)) => (None, argv.into_iter().map(|a| CString::new(a).unwrap_or_default()).collect()),
             (None, _) => (None, Vec::new()),
         };
-        let mut argv_ptrs: Vec<*mut u8> = argv.iter().map(|a| a.as_ptr().cast_mut().cast()).collect();
-        argv_ptrs.push(null_mut());
 
         let env = spec.environment.map(|values| {
             let mut env = Environ::new();
@@ -158,8 +156,7 @@ pub unsafe fn popup_open(spec: PopupSpec, done: PopupDone) -> bool {
             spec.size.1,
             env.as_ref(),
             shellcmd.as_ref().map_or(null(), |c| c.as_ptr().cast()),
-            argv.len() as i32,
-            argv_ptrs.as_mut_ptr(),
+            &argv,
             cwd.as_ptr().cast(),
             title.as_ptr().cast(),
             tc,

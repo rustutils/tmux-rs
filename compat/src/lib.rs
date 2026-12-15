@@ -24,20 +24,8 @@
 //! - `closefrom`, `daemon`, `fdforkpty`, `getpeereid`, `getprogname`,
 //!   `setproctitle`, `systemd`: platform feature shims
 //! - `ntohll`: 64-bit network-to-host
-//! - `reallocarray`: overflow-checked allocation
 //! - `strlcat`, `strlcpy`, `strtonum`: safer string and number helpers
 //! - `vis`, `unvis`: BSD `vis(3)` and `unvis(3)` escape format
-
-// errno, for the reallocarray macOS lacks. Matches the main crate's
-// `crate::errno!()` macro.
-#[cfg(target_os = "macos")]
-macro_rules! errno {
-    () => {
-        *::libc::__error()
-    };
-}
-#[cfg(target_os = "macos")]
-pub(crate) use errno;
 
 pub mod b64;
 pub mod closefrom;
@@ -46,7 +34,6 @@ pub mod fdforkpty;
 pub mod getpeereid;
 pub mod getprogname;
 pub mod ntohll;
-pub mod reallocarray;
 pub mod setproctitle;
 pub mod strlcat;
 pub mod strlcpy;

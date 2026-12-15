@@ -325,35 +325,30 @@ pub unsafe fn args_parse(
 }
 
 /// Copy an `args_value` while expanding `%N` template references.
-unsafe fn args_copy_value_expanded(
-    from: &args_value,
-    argc: i32,
-    argv: *mut *mut u8,
-) -> args_value {
+unsafe fn args_copy_value_expanded(from: &args_value, argv: &[CString]) -> args_value {
     unsafe {
         match from {
             args_value::None => args_value::None,
             args_value::String { string } => {
                 let mut expanded = string.clone();
-                for i in 0..argc {
+                for (i, arg) in (1..).zip(argv) {
                     // The argument's bytes, as 3.8 puts them in.
-                    let arg = CStr::from_ptr((*argv.add(i as usize)).cast()).to_bytes();
-                    expanded = template_replace_cstring(expanded.as_bytes(), arg, i + 1);
+                    expanded = template_replace_cstring(expanded.as_bytes(), arg.to_bytes(), i);
                 }
                 args_value::new_string(expanded)
             }
             args_value::Commands { cmdlist, .. } => {
-                args_value::new_commands(cmd_list_copy(&**cmdlist, argc, argv))
+                args_value::new_commands(cmd_list_copy(&**cmdlist, argv))
             }
         }
     }
 }
 
 /// Copy an arguments set.
-pub unsafe fn args_copy(args: *mut args, argc: i32, argv: *mut *mut u8) -> *mut args {
+pub unsafe fn args_copy(args: *mut args, argv: &[CString]) -> *mut args {
     let __func__ = "args_copy";
     unsafe {
-        cmd_log_argv!(argc, argv, "{__func__}");
+        cmd_log_argv!(argv, "{__func__}");
 
         let new_args = args_create();
         for entry in (*args).tree.values() {
@@ -364,14 +359,14 @@ pub unsafe fn args_copy(args: *mut args, argc: i32, argv: *mut *mut u8) -> *mut 
                 continue;
             }
             for value in &entry.values {
-                let new_value = args_copy_value_expanded(value, argc, argv);
+                let new_value = args_copy_value_expanded(value, argv);
                 args_set(new_args, entry.flag, Some(new_value), 0);
             }
         }
         for value in &(*args).values {
             new_args
                 .values
-                .push(args_copy_value_expanded(value, argc, argv));
+                .push(args_copy_value_expanded(value, argv));
         }
 
         new_args
@@ -385,14 +380,8 @@ pub unsafe fn args_free(args: *mut args) {
     }
 }
 
-pub unsafe fn args_from_vector(argc: i32, argv: *const *mut u8) -> Vec<args_value> {
-    unsafe {
-        let mut values = Vec::with_capacity(argc as usize);
-        for i in 0..argc {
-            values.push(args_value::new_string(CStr::from_ptr((*argv.add(i as usize)).cast()).to_owned()));
-        }
-        values
-    }
+pub fn args_from_vector(argv: &[CString]) -> Vec<args_value> {
+    argv.iter().cloned().map(args_value::new_string).collect()
 }
 
 /// Appends a value to a printed argument list, with a space before it
@@ -676,31 +665,30 @@ pub unsafe fn args_make_commands_prepare<'a>(
 pub unsafe fn args_make_commands(
     state: *mut args_command_state,
     item: *mut cmdq_item,
-    argc: i32,
-    argv: *mut *mut u8,
+    argv: &[CString],
     error: *mut *mut u8,
 ) -> *mut cmd_list {
     let __func__ = "args_make_commands";
     unsafe {
         // The caller always gets its own reference to the list.
         if !(*state).cmdlist.is_null() {
-            if argc == 0 {
+            if argv.is_empty() {
                 (*(*state).cmdlist).references += 1;
                 return (*state).cmdlist;
             }
-            return cmd_list_copy(&*(*state).cmdlist, argc, argv);
+            return cmd_list_copy(&*(*state).cmdlist, argv);
         }
 
         let mut cmd = (*state).cmd.clone();
         log_debug!("{}: {}", __func__, String::from_utf8_lossy(&cmd));
-        cmd_log_argv!(argc, argv, "args_make_commands");
-        for i in 0..argc {
-            let arg = CStr::from_ptr((*argv.add(i as usize)).cast()).to_bytes();
-            cmd = template_replace(&cmd, arg, i + 1);
+        cmd_log_argv!(argv, "args_make_commands");
+        for (i, arg) in (1..).zip(argv) {
+            let arg = arg.to_bytes();
+            cmd = template_replace(&cmd, arg, i);
             log_debug!(
                 "{}: %%{} {}: {}",
                 __func__,
-                i + 1,
+                i,
                 String::from_utf8_lossy(arg),
                 String::from_utf8_lossy(&cmd)
             );
@@ -827,15 +815,8 @@ impl CommandsState {
                 .iter()
                 .map(|a| CString::new(a.as_slice()).unwrap_or_default())
                 .collect();
-            let mut ptrs: Vec<*mut u8> = strings.iter().map(|s| s.as_ptr().cast_mut().cast()).collect();
             let mut error: *mut u8 = null_mut();
-            let list = args_make_commands(
-                self.0.as_ptr(),
-                item,
-                ptrs.len() as i32,
-                ptrs.as_mut_ptr(),
-                &raw mut error,
-            );
+            let list = args_make_commands(self.0.as_ptr(), item, &strings, &raw mut error);
             match NonNull::new(list) {
                 Some(list) => Ok(CmdList::from_raw(list)),
                 None => {
@@ -891,13 +872,9 @@ mod tests {
     #[test]
     fn copy_expanded_puts_in_the_argument_bytes() {
         let from = args_value::new_string(c"echo %1 %2".to_owned());
-        let mut argv = [c"one".to_owned().into_raw().cast::<u8>(), c"\xfftwo".to_owned().into_raw().cast()];
-        // SAFETY: argv holds two C strings, freed again below.
-        let copy = unsafe { args_copy_value_expanded(&from, 2, argv.as_mut_ptr()) };
-        for p in argv {
-            // SAFETY: each came from into_raw above.
-            drop(unsafe { CString::from_raw(p.cast()) });
-        }
+        let argv = [c"one".to_owned(), c"\xfftwo".to_owned()];
+        // SAFETY: a string value holds no command list.
+        let copy = unsafe { args_copy_value_expanded(&from, &argv) };
         let args_value::String { string } = &copy else { panic!("not a string") };
         assert_eq!(string.as_bytes(), b"echo one \xfftwo");
     }

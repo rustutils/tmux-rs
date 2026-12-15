@@ -9,7 +9,6 @@
 2 compat/src/fdforkpty.rs
 8 compat/src/getpeereid.rs
 6 compat/src/getprogname.rs
-2 compat/src/reallocarray.rs
 5 compat/src/setproctitle.rs
 4 compat/src/strlcat.rs
 2 compat/src/strlcpy.rs
@@ -29,12 +28,12 @@
 109 protocol/src/imsg_buffer.rs
 13 regsub/src/lib.rs
 26 src/alerts.rs
-72 src/arguments.rs
+69 src/arguments.rs
 21 src/cfg_.rs
 34 src/client_.rs
 60 src/cmd_/cmd_find.rs
 78 src/cmd_/cmd_queue.rs
-63 src/cmd_/mod.rs
+49 src/cmd_/mod.rs
 92 src/cmd_/run.rs
 120 src/cmd_parse.rs
 4 src/colour.rs
@@ -43,7 +42,7 @@
 8 src/environ/mod.rs
 36 src/events/mod.rs
 64 src/file.rs
-93 src/format.rs
+91 src/format.rs
 3 src/format_draw_.rs
 54 src/format_env.rs
 22 src/hook_monitor.rs
@@ -69,7 +68,7 @@
 19 src/osdep.rs
 19 src/overlay.rs
 10 src/overlay_ops.rs
-42 src/pane_ops.rs
+38 src/pane_ops.rs
 8 src/pane_pipe.rs
 24 src/pane_prompt.rs
 14 src/paste/mod.rs
@@ -110,5 +109,5 @@
 28 src/window_panes/mod.rs
 24 src/window_switch/mod.rs
 68 src/window_tree/mod.rs
-8 src/xmalloc.rs
+5 src/xmalloc.rs
 51 utf8/src/lib.rs

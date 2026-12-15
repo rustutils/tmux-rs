@@ -1200,8 +1200,8 @@ struct window_pane {
 
     flags: window_pane_flags,
 
-    argc: i32,
-    argv: *mut *mut u8,
+    /// The command the pane runs, empty for the default shell.
+    argv: Vec<CString>,
     shell: Option<PathBuf>,
     cwd: Option<PathBuf>,
 
@@ -2332,8 +2332,7 @@ struct spawn_context {
     lc: Option<LayoutCellId>,
 
     name: *const u8,
-    argv: *mut *mut u8,
-    argc: i32,
+    argv: Vec<CString>,
     /// The -e variables, None when there are none.
     environ: Option<Box<Environ>>,
 
@@ -2341,6 +2340,26 @@ struct spawn_context {
     cwd: *const u8,
 
     flags: spawn_flags,
+}
+
+impl spawn_context {
+    /// A context with nothing set.
+    fn new() -> Self {
+        Self {
+            item: null_mut(),
+            s: None,
+            wl: None,
+            tc: None,
+            wp0: None,
+            lc: None,
+            name: null(),
+            argv: Vec::new(),
+            environ: None,
+            idx: 0,
+            cwd: null(),
+            flags: spawn_flags::empty(),
+        }
+    }
 }
 
 const WINDOW_MINIMUM: u32 = PANE_MINIMUM;

@@ -9,43 +9,7 @@
 // software must be clearly marked as such, and if the derived work is
 // incompatible with the protocol description in the RFC file, it must be
 // called by a name other than "ssh" or "Secure Shell".
-#![expect(clippy::panic)]
-use std::{
-    ffi::c_void,
-
-    ptr::NonNull,
-};
-
-use crate::{
-    compat::reallocarray::reallocarray,
-    fatalx,
-};
-
-pub fn xcalloc(nmemb: usize, size: usize) -> NonNull<c_void> {
-    debug_assert!(size != 0 && nmemb != 0, "xcalloc: zero size");
-
-    // SAFETY: calloc has no preconditions. Null is handled below.
-    NonNull::new(unsafe { ::libc::calloc(nmemb, size) })
-        .unwrap_or_else(|| panic!("xcalloc: allocating {nmemb} * {size}"))
-}
-
-pub fn xcalloc_<T>(nmemb: usize) -> NonNull<T> {
-    xcalloc(nmemb, size_of::<T>()).cast()
-}
-
-pub unsafe fn xreallocarray_<T>(ptr: *mut T, nmemb: usize) -> NonNull<T> {
-    let size = size_of::<T>();
-    unsafe {
-        if nmemb == 0 || size == 0 {
-            fatalx("xreallocarray: zero size");
-        }
-
-        match NonNull::new(reallocarray(ptr as _, nmemb, size)) {
-            None => fatalx("xreallocarray: allocating"),
-            Some(new_ptr) => new_ptr.cast(),
-        }
-    }
-}
+use std::ptr::NonNull;
 
 pub unsafe fn xstrdup(str: *const u8) -> NonNull<u8> {
     NonNull::new(unsafe { crate::libc::strdup(str) }).unwrap()
