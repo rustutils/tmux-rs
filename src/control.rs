@@ -646,10 +646,10 @@ pub unsafe fn control_append_data(
     c: *mut client,
     cp: *mut control_pane,
     age: u64,
-    mut message: *mut evbuffer,
+    mut message: *mut Evbuffer,
     wp: *mut window_pane,
     size: usize,
-) -> *mut evbuffer {
+) -> *mut Evbuffer {
     unsafe {
         if message.is_null() {
             message = evbuffer_new();
@@ -681,7 +681,7 @@ pub unsafe fn control_append_data(
     }
 }
 
-pub unsafe fn control_write_data(c: *mut client, message: *mut evbuffer) {
+pub unsafe fn control_write_data(c: *mut client, message: *mut Evbuffer) {
     unsafe {
         let Some(cs_box) = (*c).control_state.as_mut() else {
             evbuffer_free(message);
@@ -712,7 +712,7 @@ pub unsafe fn control_write_pending(c: *mut client, cp: *mut control_pane, limit
             return 0;
         };
         let cs = &raw mut **cs_box;
-        let mut message: *mut evbuffer = null_mut();
+        let mut message: *mut Evbuffer = null_mut();
         let mut used = 0;
         let mut size;
         let mut cb;

@@ -689,7 +689,7 @@ unsafe fn client_file_check_cb(
     _path: *mut u8,
     _error: i32,
     _closed: i32,
-    _buffer: *mut evbuffer,
+    _buffer: *mut Evbuffer,
     _data: *mut c_void,
 ) {
     unsafe {

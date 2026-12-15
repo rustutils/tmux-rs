@@ -2957,7 +2957,7 @@ pub unsafe fn server_client_get_pane(c: *mut client) -> *mut window_pane {
 }
 
 /// Print to a client.
-pub unsafe fn server_client_print(c: *mut client, parse: i32, evb: *mut evbuffer) {
+pub unsafe fn server_client_print(c: *mut client, parse: i32, evb: *mut Evbuffer) {
     unsafe {
         let data = EVBUFFER_DATA(evb);
         let mut size = EVBUFFER_LENGTH(evb);

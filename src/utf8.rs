@@ -102,7 +102,7 @@ pub fn utf8_stravis_(src: &[u8], flag: vis_flags) -> Vec<u8> {
 }
 
 /// Explicit-length variant of [`utf8_stravis_`], useful when `src`
-/// isn't NUL-terminated (e.g. lives inside an `evbuffer`). Returns an
+/// isn't NUL-terminated (e.g. lives inside an `Evbuffer`). Returns an
 /// owned `Vec<u8>`.
 ///
 /// # Safety

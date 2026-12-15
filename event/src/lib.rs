@@ -57,10 +57,6 @@ pub type event_log_cb = Option<unsafe extern "C-unwind" fn(severity: c_int, msg:
 
 mod buf;
 pub use buf::Evbuffer;
-// Legacy lowercase alias, matches the original C type spelling used across
-// tmux-rs call sites.
-#[allow(non_camel_case_types)]
-pub type evbuffer = Evbuffer;
 
 // ---------------------------------------------------------------------------
 // Backend: calloop-based event loop (named `backend` to avoid the clash
@@ -74,7 +70,7 @@ pub use backend::*;
 // Shared helpers
 // ---------------------------------------------------------------------------
 
-/// Format into an evbuffer (`format_args!`-based). Convenience macro that
+/// Format into an Evbuffer (`format_args!`-based). Convenience macro that
 /// expands to `$crate::evbuffer_add_vprintf(buf, format_args!(...))`.
 #[macro_export]
 macro_rules! evbuffer_add_printf {
@@ -84,19 +80,19 @@ macro_rules! evbuffer_add_printf {
 }
 
 #[expect(clippy::disallowed_methods)]
-pub unsafe fn evbuffer_add_vprintf(buf: *mut evbuffer, args: std::fmt::Arguments) -> i32 {
+pub unsafe fn evbuffer_add_vprintf(buf: *mut Evbuffer, args: std::fmt::Arguments) -> i32 {
     let s = args.to_string();
     unsafe { evbuffer_add(buf, s.as_ptr().cast(), s.len()) }
 }
 
 #[expect(non_snake_case)]
 #[inline]
-pub unsafe fn EVBUFFER_LENGTH(x: *mut evbuffer) -> usize {
+pub unsafe fn EVBUFFER_LENGTH(x: *mut Evbuffer) -> usize {
     unsafe { evbuffer_get_length(x) }
 }
 
 #[expect(non_snake_case)]
 #[inline]
-pub unsafe fn EVBUFFER_DATA(x: *mut evbuffer) -> *mut u8 {
+pub unsafe fn EVBUFFER_DATA(x: *mut Evbuffer) -> *mut u8 {
     unsafe { evbuffer_pullup(x, -1) }
 }

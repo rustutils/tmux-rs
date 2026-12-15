@@ -93,9 +93,9 @@ impl tty {
             ypixel: 0,
             redraw: 0,
             event_in: None,
-            in_: evbuffer::new(),
+            in_: Evbuffer::new(),
             event_out: None,
-            out: evbuffer::new(),
+            out: Evbuffer::new(),
             timer: None,
             discarded: 0,
             discarded_total: 0,
@@ -341,8 +341,8 @@ pub fn tty_open(tty: &mut tty, term: Box<tty_term::Term>, utf8: bool) {
         Box::new(move |_fd, _events| tty_read_callback_fire(cid)),
     );
     // Reset the buffers in case the tty is opened after a close.
-    tty.in_ = evbuffer::new();
-    tty.out = evbuffer::new();
+    tty.in_ = Evbuffer::new();
+    tty.out = Evbuffer::new();
 
     // Timer is armed on demand (tty_block_maybe), not at open time.
 
@@ -642,9 +642,9 @@ pub fn tty_close(tty: &mut tty) {
     tty_stop_tty(tty);
 
     if tty.flags.intersects(tty_flags::TTY_OPENED) {
-        tty.in_ = evbuffer::new(); // drop and reset
+        tty.in_ = Evbuffer::new(); // drop and reset
         tty.event_in = None;
-        tty.out = evbuffer::new(); // drop and reset
+        tty.out = Evbuffer::new(); // drop and reset
         tty.event_out = None;
 
         log_debug!("removing term {}", String::from_utf8_lossy(tty.term().name()));
@@ -718,7 +718,7 @@ pub(crate) struct TtyBuffer<'a> {
     fd: c_int,
     utf8: bool,
     flags: &'a mut tty_flags,
-    out: &'a mut evbuffer,
+    out: &'a mut Evbuffer,
     written: &'a mut usize,
     discarded: &'a mut usize,
     event_out: &'a mut Option<IoHandle>,

@@ -2214,7 +2214,7 @@ unsafe fn window_pane_input_callback(
     _path: *mut u8,
     error: i32,
     closed: i32,
-    buffer: *mut evbuffer,
+    buffer: *mut Evbuffer,
     data: *mut c_void,
 ) {
     unsafe {

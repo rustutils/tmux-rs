@@ -1456,7 +1456,7 @@ unsafe fn cmd_file_done(
     path: *mut u8,
     error: i32,
     closed: i32,
-    buffer: *mut evbuffer,
+    buffer: *mut Evbuffer,
     data: *mut c_void,
 ) {
     if closed == 0 {

@@ -1072,7 +1072,7 @@ pub unsafe fn cmdq_guard(item: *mut cmdq_item, guard: *const u8, flags: bool) {
 
 /// Show output from a command to the item's client. Since 3.8 the output
 /// is shown as it is, without escaping.
-pub unsafe fn cmdq_print_data(item: *mut cmdq_item, evb: *mut evbuffer) {
+pub unsafe fn cmdq_print_data(item: *mut cmdq_item, evb: *mut Evbuffer) {
     unsafe {
         server_client_print(cmdq_get_client(item), 1, evb);
     }

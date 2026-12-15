@@ -72,7 +72,7 @@ struct Target {
     /// The pane, or null.
     wp: *mut window_pane,
     /// Where answers go, or null.
-    event: *mut evbuffer,
+    event: *mut Evbuffer,
     /// The palette, or null.
     palette: *mut colour_palette,
     /// The client of a popup.
@@ -648,7 +648,7 @@ pub unsafe fn input_parse_screen(
     ictx: *mut input_ctx,
     s: *mut screen,
     write_target: WriteTarget,
-    answers: Option<&mut evbuffer>,
+    answers: Option<&mut Evbuffer>,
     palette: Option<&mut colour_palette>,
     buf: *mut u8,
     len: usize,
@@ -714,7 +714,7 @@ unsafe fn input_default_fg(wp: *mut window_pane) -> i32 {
 /// Writes the answer to a clipboard query (OSC 52) to `evb`: the
 /// clipboard's letter when one is known (`clip`, 0 for none), the data in
 /// base64, and the terminator the query had.
-pub unsafe fn input_reply_clipboard(evb: *mut evbuffer, data: &[u8], end: InputEnd, clip: u8) {
+pub unsafe fn input_reply_clipboard(evb: *mut Evbuffer, data: &[u8], end: InputEnd, clip: u8) {
     unsafe {
         if data.len() >= (i32::MAX as usize * 3 / 4) - 1 {
             return;
@@ -1050,7 +1050,7 @@ mod tests {
         ictx: *mut input_ctx,
         screen: *mut screen,
         palette: *mut colour_palette,
-        answers: *mut evbuffer,
+        answers: *mut Evbuffer,
         _guard: std::sync::MutexGuard<'static, ()>,
     }
 

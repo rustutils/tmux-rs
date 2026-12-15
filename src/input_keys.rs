@@ -222,7 +222,7 @@ pub unsafe fn input_key_pane(wp: *mut window_pane, key: key_code, m: *mut mouse_
 
 pub unsafe fn input_key_write(
     from: *const u8,
-    bev: *mut evbuffer,
+    bev: *mut Evbuffer,
     data: *const u8,
     size: usize,
 ) {
@@ -233,7 +233,7 @@ pub unsafe fn input_key_write(
     }
 }
 
-pub unsafe fn input_key_extended(bev: *mut evbuffer, mut key: key_code) -> i32 {
+pub unsafe fn input_key_extended(bev: *mut Evbuffer, mut key: key_code) -> i32 {
     let __func__ = c!("input_key_extended");
     unsafe {
         let sizeof_tmp = 64;
@@ -305,7 +305,7 @@ static STANDARD_MAP: [SyncCharPtr; 2] = [
 /// Outputs the key in the "standard" mode. This is by far the most
 /// complicated output mode, with a lot of remapping in order to
 /// emulate quirks of terminals that today can be only found in museums.
-pub unsafe fn input_key_vt10x(bev: *mut evbuffer, mut key: key_code) -> i32 {
+pub unsafe fn input_key_vt10x(bev: *mut Evbuffer, mut key: key_code) -> i32 {
     let __func__ = c!("input_key_vt10x");
     unsafe {
         let mut ud: Utf8Data = zeroed(); // TODO use uninit
@@ -367,7 +367,7 @@ pub unsafe fn input_key_vt10x(bev: *mut evbuffer, mut key: key_code) -> i32 {
 }
 
 /// Pick keys that are reported as vt10x keys in modifyOtherKeys=1 mode.
-pub unsafe fn input_key_mode1(bev: *mut evbuffer, key: key_code) -> i32 {
+pub unsafe fn input_key_mode1(bev: *mut Evbuffer, key: key_code) -> i32 {
     unsafe {
         log_debug!("{}: key in {}", "input_key_mode1", key);
 
@@ -414,7 +414,7 @@ fn backspace_byte(newkey: key_code) -> Option<u8> {
 }
 
 /// Translate a key code into an output key sequence.
-pub unsafe fn input_key(s: *mut screen, bev: *mut evbuffer, mut key: key_code) -> i32 {
+pub unsafe fn input_key(s: *mut screen, bev: *mut Evbuffer, mut key: key_code) -> i32 {
     let __func__ = c!("input_key");
     unsafe {
         let mut ike: Option<&CStr> = None;

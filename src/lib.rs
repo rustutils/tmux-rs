@@ -1689,9 +1689,9 @@ struct tty {
     redraw: usize,
 
     event_in: Option<IoHandle>,
-    in_: evbuffer,
+    in_: Evbuffer,
     event_out: Option<IoHandle>,
-    out: evbuffer,
+    out: Evbuffer,
     timer: Option<TimerHandle>,
     /// Bytes thrown away since the terminal was blocked.
     discarded: usize,
@@ -2003,7 +2003,7 @@ struct cmd_entry {
 }
 
 // File in client.
-type client_file_cb = Option<unsafe fn(*mut client, *mut u8, i32, i32, *mut evbuffer, *mut c_void)>;
+type client_file_cb = Option<unsafe fn(*mut client, *mut u8, i32, i32, *mut Evbuffer, *mut c_void)>;
 struct client_file {
     /// The server's client the file belongs to, by ID. None in the client
     /// process and for a file without a client.
@@ -2015,7 +2015,7 @@ struct client_file {
     stream: i32,
 
     path: CString,
-    buffer: *mut evbuffer,
+    buffer: *mut Evbuffer,
 
     /// I/O buffer for local file operations (output in write mode, input in read mode).
     event_buf: tmux_event::Evbuffer,
