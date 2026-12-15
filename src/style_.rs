@@ -77,11 +77,12 @@ pub fn fuzz_style_parse(input: &[u8]) -> i32 {
 /// `style_add`: puts the colours and attributes of the style option `name`
 /// of `oo` on `gc` (attributes are added). A style with formats is
 /// expanded with `ft`, or a tree made for the call when `ft` is null.
+/// Returns the style, for what a cell does not hold (such as `dim=`).
 ///
 /// # Safety
 ///
 /// `oo` must be a valid option tree and `ft` null or a valid format tree.
-pub unsafe fn style_add(gc: &mut GridCell, oo: *mut options, name: &str, ft: *mut format_tree) {
+pub unsafe fn style_add(gc: &mut GridCell, oo: *mut options, name: &str, ft: *mut format_tree) -> Style {
     unsafe {
         let mut ft0: *mut format_tree = null_mut();
         let ft = if ft.is_null() {
@@ -95,6 +96,7 @@ pub unsafe fn style_add(gc: &mut GridCell, oo: *mut options, name: &str, ft: *mu
         if !ft0.is_null() {
             format_free(ft0);
         }
+        sy
     }
 }
 
@@ -106,7 +108,7 @@ pub unsafe fn style_add(gc: &mut GridCell, oo: *mut options, name: &str, ft: *mu
 /// As [`style_add`].
 pub unsafe fn style_apply(gc: &mut GridCell, oo: *mut options, name: &str, ft: *mut format_tree) {
     *gc = GRID_DEFAULT_CELL;
-    unsafe { style_add(gc, oo, name, ft) }
+    unsafe { style_add(gc, oo, name, ft) };
 }
 
 #[cfg(test)]

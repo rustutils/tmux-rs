@@ -290,8 +290,11 @@ unsafe fn redraw_draw_pane_span(d: &DrawCtx, c: *mut client, span: &Span, x: u32
         };
         let s = (*wp).screen;
         let mut defaults: GridCell = zeroed();
-        tty_default_colours(&raw mut defaults, wp);
-        let style = tty_style_of(s, &raw const defaults, &raw const (*wp).term.palette);
+        let dim = tty_default_colours(&raw mut defaults, wp);
+        let style = tty_out::OutStyle {
+            dim,
+            ..tty_style_of(s, &raw const defaults, &raw const (*wp).term.palette)
+        };
         tty_draw_line(c, s, px + (x - span.x), py, n, x, y, &style);
     }
 }
@@ -400,6 +403,7 @@ unsafe fn redraw_draw_border_span(d: &mut DrawCtx, c: *mut client, span: &Span, 
             defaults: &GRID_DEFAULT_CELL,
             palette: None,
             links: None,
+            dim: 0,
         };
         // One writer draws the span.
         (*c).with_tty_out(|o| {

@@ -1253,6 +1253,10 @@ struct window_pane {
 
     cached_gc: GridCell,
     cached_active_gc: GridCell,
+    /// The `dim=` of window-style and window-active-style, cached with
+    /// their cells.
+    cached_dim: u32,
+    cached_active_dim: u32,
 
     pipe_fd: i32,
     /// The process pipe-pane started, valid while `pipe_fd` is not -1
@@ -1669,6 +1673,9 @@ struct tty {
     /// `server_client_update_theme_colours`. The tty keeps them because
     /// it never looks up its client.
     theme_colours: ThemeColours,
+    /// The theme the terminal reported (`client.theme` in 3.8), kept
+    /// here for the same reason.
+    theme: colour::ClientTheme,
 
     xpixel: u32,
     ypixel: u32,

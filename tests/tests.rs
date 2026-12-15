@@ -12,6 +12,7 @@ mod copy_mode_draw;
 mod copy_mode_mouse;
 mod copy_mode_net;
 mod cursor;
+mod dim;
 mod display_panes;
 mod environment;
 mod floating_panes;

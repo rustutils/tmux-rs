@@ -14,9 +14,11 @@ use tmux_grid::{
     GRID_ATTR_ALL_UNDERSCORE, GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag, grid_cells_equal,
 };
 use tmux_log::log_get_level;
-use tmux_types::{COLOUR_DEFAULT, COLOUR_FLAG_256, COLOUR_FLAG_RGB, ThemeColours, colour_split_rgb};
+use tmux_types::{
+    COLOUR_DEFAULT, COLOUR_FLAG_256, COLOUR_FLAG_RGB, ThemeColours, colour_dim, colour_split_rgb,
+};
 
-use crate::colour::{colour_256to16, colour_find_rgb, colour_force_rgb, colour_palette_get};
+use crate::colour::{ClientTheme, colour_256to16, colour_find_rgb, colour_force_rgb, colour_palette_get};
 use crate::screen_::screen_mode_to_string;
 use crate::tty_acs::{acs_get, acs_needed};
 use crate::tty_term_::desc::Term;
@@ -146,6 +148,9 @@ pub struct TtyEnv {
     pub started: bool,
     /// The colours theme colours are drawn in (3.8).
     pub theme_colours: ThemeColours,
+    /// The theme the terminal reported (`client.theme`), for dimming
+    /// default colours.
+    pub theme: ClientTheme,
 }
 
 /// What a cell's colours and link mean where it is drawn.
@@ -157,6 +162,9 @@ pub struct OutStyle<'a> {
     pub palette: Option<&'a colour_palette>,
     /// The links that cells refer to, if there are any.
     pub links: Option<&'a dyn TtyLinks>,
+    /// How much the colours are darkened, in percent (a pane style's
+    /// `dim=`), 0 for not at all.
+    pub dim: u32,
 }
 
 /// Where a client draws a terminal command (`struct tty_ctx`, less the
@@ -1225,6 +1233,27 @@ impl<S: TtySink> TtyOut<'_, S> {
         }
     }
 
+    /// The colour a default colour `c` is dimmed from
+    /// (`tty_dim_default_colour`): the terminal's own colour if it said,
+    /// or white on black (black on white for a light theme) if it
+    /// reported its theme. Any other colour is `c`.
+    fn dim_default_colour(&self, c: i32, foreground: bool) -> i32 {
+        if !COLOUR_DEFAULT(c) {
+            return c;
+        }
+        if foreground && self.st.fg != -1 {
+            return self.st.fg;
+        }
+        if !foreground && self.st.bg != -1 {
+            return self.st.bg;
+        }
+        match (self.env.theme, foreground) {
+            (ClientTheme::Dark, true) | (ClientTheme::Light, false) => 7,
+            (ClientTheme::Dark, false) | (ClientTheme::Light, true) => 0,
+            (ClientTheme::Unknown, _) => c,
+        }
+    }
+
     /// Sets the style of cell `gc` (`tty_attributes`): its colours as
     /// the terminal can show them, its attributes and its link. Only
     /// what differs from the style that is on is written, with a reset
@@ -1243,6 +1272,18 @@ impl<S: TtySink> TtyOut<'_, S> {
         gc2.fg = self.env.theme_colours.map(gc2.fg);
         gc2.bg = self.env.theme_colours.map(gc2.bg);
         gc2.us = self.env.theme_colours.map(gc2.us);
+        if style.dim != 0 {
+            gc2.fg = self.dim_default_colour(gc2.fg, true);
+            gc2.bg = self.dim_default_colour(gc2.bg, false);
+            let changed = colour_dim(gc2.fg, style.dim);
+            if changed != -1 {
+                gc2.fg = changed;
+            }
+            let changed = colour_dim(gc2.bg, style.dim);
+            if changed != -1 {
+                gc2.bg = changed;
+            }
+        }
 
         // Ignore cell if it is the same as the last one.
         let last = &self.st.last_cell;
@@ -2357,6 +2398,7 @@ pub(crate) mod tests {
             defaults: &GRID_DEFAULT_CELL,
             palette: None,
             links: None,
+            dim: 0,
         }
     }
 
@@ -2418,6 +2460,7 @@ pub(crate) mod tests {
             defaults: &defaults,
             palette: None,
             links: None,
+            dim: 0,
         };
         assert_eq!(
             written(&mut st, &term, |o| o.attributes(&GRID_DEFAULT_CELL, &style)),

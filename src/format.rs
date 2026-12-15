@@ -222,12 +222,13 @@ pub unsafe fn format_var_value(ft: &format_tree, get: format_vars::VarFn) -> for
 }
 
 /// The cells window-active-style and window-style make for pane `wp`
-/// over its palette's colours, in that order, worked out now.
+/// over its palette's colours, in that order, worked out now, each with
+/// its style's `dim=`.
 ///
 /// # Safety
 /// `wp` must be a valid pane of a valid window. Nothing in it is
 /// changed.
-pub unsafe fn format_pane_styles(wp: *mut window_pane) -> (GridCell, GridCell) {
+pub unsafe fn format_pane_styles(wp: *mut window_pane) -> ((GridCell, u32), (GridCell, u32)) {
     unsafe {
         let oo = (*wp).options;
         let ft = format_create(
@@ -239,12 +240,12 @@ pub unsafe fn format_pane_styles(wp: *mut window_pane) -> (GridCell, GridCell) {
         format_defaults(ft, null_mut(), None, None, NonNull::new(wp));
         let mut active = GRID_DEFAULT_CELL;
         crate::tty_::tty_window_default_style(&raw mut active, wp);
-        style_add(&mut active, oo, "window-active-style", ft);
+        let active_dim = style_add(&mut active, oo, "window-active-style", ft).dim;
         let mut normal = GRID_DEFAULT_CELL;
         crate::tty_::tty_window_default_style(&raw mut normal, wp);
-        style_add(&mut normal, oo, "window-style", ft);
+        let dim = style_add(&mut normal, oo, "window-style", ft).dim;
         format_free(ft);
-        (active, normal)
+        ((active, active_dim.unsigned_abs()), (normal, dim.unsigned_abs()))
     }
 }
 
@@ -456,9 +457,9 @@ impl format_vars::VarsHost for ServerVars {
         WORKING.set(true);
         // SAFETY: the pane is live, and working the styles out changes
         // nothing in it.
-        let styles = unsafe { format_pane_styles((&raw const *wp).cast_mut()) };
+        let ((active, _), (normal, _)) = unsafe { format_pane_styles((&raw const *wp).cast_mut()) };
         WORKING.set(false);
-        styles
+        (active, normal)
     }
 
     fn pane_start_command(&self, wp: &window_pane) -> String {

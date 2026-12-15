@@ -87,6 +87,7 @@ impl tty {
             state: tty_out::TtyState { sx: 80, sy: 24, ..Default::default() },
             // The default colour, not black, until they are worked out.
             theme_colours: ThemeColours::default(),
+            theme: crate::colour::ClientTheme::Unknown,
             xpixel: 0,
             ypixel: 0,
             redraw: 0,
@@ -795,6 +796,7 @@ pub(crate) fn tty_out<R>(tty: &mut tty, f: impl FnOnce(&mut TtyOut<'_, TtyBuffer
         nocursor: tty.flags.intersects(tty_flags::TTY_NOCURSOR),
         started: tty.flags.intersects(tty_flags::TTY_STARTED),
         theme_colours: tty.theme_colours,
+        theme: tty.theme,
     };
     let mut sink = tty_buffer!(tty);
     let mut out = TtyOut {
@@ -835,12 +837,12 @@ enum Shown {
     Stop,
 }
 
-/// The defaults and the palette that a target's cells are drawn with,
-/// None for a target that no terminal shows.
+/// The defaults, the palette and the dim that a target's cells are drawn
+/// with, None for a target that no terminal shows.
 ///
 /// # Safety
 /// The panes and clients in the registries must be valid.
-unsafe fn tty_target_style(target: WriteTarget) -> Option<(GridCell, *const colour_palette)> {
+unsafe fn tty_target_style(target: WriteTarget) -> Option<(GridCell, *const colour_palette, u32)> {
     unsafe {
         match target {
             WriteTarget::None => None,
@@ -850,8 +852,8 @@ unsafe fn tty_target_style(target: WriteTarget) -> Option<(GridCell, *const colo
                     return None;
                 }
                 let mut defaults = GRID_DEFAULT_CELL;
-                tty_default_colours(&raw mut defaults, wp);
-                Some((defaults, &raw const (*wp).term.palette))
+                let dim = tty_default_colours(&raw mut defaults, wp);
+                Some((defaults, &raw const (*wp).term.palette, dim))
             }
             WriteTarget::Popup(cid) => {
                 let pd = crate::overlay::client_popup(cid)?;
@@ -863,7 +865,7 @@ unsafe fn tty_target_style(target: WriteTarget) -> Option<(GridCell, *const colo
                 if defaults.bg == 8 {
                     defaults.bg = (*palette).bg;
                 }
-                Some((defaults, palette))
+                Some((defaults, palette, 0))
             }
         }
     }
@@ -1141,7 +1143,7 @@ pub(crate) unsafe fn tty_write(
     s: &screen,
 ) {
     unsafe {
-        let Some((defaults, palette)) = tty_target_style(target) else {
+        let Some((defaults, palette, dim)) = tty_target_style(target) else {
             return;
         };
         let invisible = matches!(
@@ -1151,7 +1153,10 @@ pub(crate) unsafe fn tty_write(
                 ..
             }
         );
-        let style = tty_out_style(&raw const defaults, palette, s.hyperlinks());
+        let style = OutStyle {
+            dim,
+            ..tty_out_style(&raw const defaults, palette, s.hyperlinks())
+        };
         tty_each_shown(target, geo, pos, invisible, |c, ctx| {
             // Nothing lies over a popup, anything else is drawn under
             // what lies over the client.
@@ -1564,6 +1569,7 @@ pub(crate) unsafe fn tty_out_style<'a>(
             defaults: &*defaults,
             palette: ptr_to_ref(palette),
             links: hl.map(|hl| hl as &dyn tty_out::TtyLinks),
+            dim: 0,
         }
     }
 }
@@ -1577,16 +1583,24 @@ pub unsafe fn tty_window_default_style(gc: *mut GridCell, wp: *mut window_pane) 
     }
 }
 
-pub unsafe fn tty_default_colours(gc: *mut GridCell, wp: *mut window_pane) {
+/// Sets `gc` to the default colours of pane `wp`
+/// (`tty_default_colours`): its active or other window style over its
+/// palette. Returns the style's `dim=`.
+///
+/// # Safety
+/// `gc` must be valid to write and `wp` a valid pane of a valid window.
+pub unsafe fn tty_default_colours(gc: *mut GridCell, wp: *mut window_pane) -> u32 {
     unsafe {
         memcpy__(gc, &raw const GRID_DEFAULT_CELL);
 
         if (*wp).flags.intersects(window_pane_flags::PANE_STYLECHANGED) {
             // log_debug("%%%u: style changed", (*wp).id);
             (*wp).flags &= !window_pane_flags::PANE_STYLECHANGED;
-            let (active, normal) = crate::format::format_pane_styles(wp);
+            let ((active, active_dim), (normal, dim)) = crate::format::format_pane_styles(wp);
             (*wp).cached_active_gc = active;
+            (*wp).cached_active_dim = active_dim;
             (*wp).cached_gc = normal;
+            (*wp).cached_dim = dim;
         }
 
         if (*gc).fg == 8 {
@@ -1603,6 +1617,12 @@ pub unsafe fn tty_default_colours(gc: *mut GridCell, wp: *mut window_pane) {
             } else {
                 (*gc).bg = (*wp).cached_gc.bg;
             }
+        }
+
+        if wp == window_active_pane(window_pane_window(wp)) {
+            (*wp).cached_active_dim
+        } else {
+            (*wp).cached_dim
         }
     }
 }

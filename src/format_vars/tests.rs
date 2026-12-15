@@ -614,6 +614,8 @@ fn pane() -> window_pane {
         last_output_time: 0,
         cached_gc: crate::GRID_DEFAULT_CELL,
         cached_active_gc: crate::GRID_DEFAULT_CELL,
+        cached_dim: 0,
+        cached_active_dim: 0,
         pipe_fd: -1,
         pipe_pid: 0,
         pipe_output: tmux_event::Evbuffer::new(),

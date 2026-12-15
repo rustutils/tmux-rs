@@ -532,6 +532,7 @@ unsafe fn server_client_report_theme(c: *mut client, theme: colour::ClientTheme)
     unsafe {
         let old = (*c).theme;
         (*c).theme = theme;
+        (*c).with_tty(|tty| tty.theme = theme);
         if theme == colour::ClientTheme::Light {
             events_fire_client("client-light-theme", c);
         } else {

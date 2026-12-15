@@ -253,6 +253,25 @@ pub fn colour_find_rgb(r: u8, g: u8, b: u8) -> i32 {
     idx | COLOUR_FLAG_256
 }
 
+/// Colour `c` darkened by `dim` percent (`colour_dim`): a default or
+/// theme colour stays as it is, and 100 or more is black. -1 for a
+/// colour that has no RGB.
+pub fn colour_dim(c: i32, dim: u32) -> i32 {
+    if dim == 0 || COLOUR_DEFAULT(c) || c & COLOUR_FLAG_THEME != 0 {
+        return c;
+    }
+    if dim >= 100 {
+        return colour_join_rgb(0, 0, 0);
+    }
+    let c = colour_force_rgb(c);
+    if c == -1 {
+        return -1;
+    }
+    let (r, g, b) = colour_split_rgb(c);
+    let scale = |v: u8| (u32::from(v) * (100 - dim) / 100) as u8;
+    colour_join_rgb(scale(r), scale(g), scale(b))
+}
+
 /// Force colour to RGB if not already.
 pub fn colour_force_rgb(c: i32) -> i32 {
     if c & COLOUR_FLAG_RGB != 0 {
@@ -1402,6 +1421,27 @@ mod tests {
         let c1 = colour_byname("AliceBlue");
         let c2 = colour_byname("aliceblue");
         assert_eq!(c1, c2);
+    }
+
+    #[test]
+    fn colour_dim_darkens_by_a_percentage() {
+        // Default and theme colours stay, 0 changes nothing.
+        assert_eq!(colour_dim(8, 50), 8);
+        assert_eq!(colour_dim(9, 50), 9);
+        assert_eq!(colour_dim(colour_theme(2), 50), colour_theme(2));
+        assert_eq!(colour_dim(1, 0), 1);
+        // ANSI and 256 colours become RGB, scaled down and truncated.
+        assert_eq!(colour_dim(1, 50), colour_join_rgb(64, 0, 0));
+        assert_eq!(colour_dim(7, 50), colour_join_rgb(96, 96, 96));
+        assert_eq!(
+            colour_dim(colour_join_rgb(200, 100, 51), 50),
+            colour_join_rgb(100, 50, 25)
+        );
+        // 100 and more is black.
+        assert_eq!(
+            colour_dim(colour_join_rgb(255, 255, 255), 100),
+            colour_join_rgb(0, 0, 0)
+        );
     }
 
     #[test]
