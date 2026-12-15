@@ -11,7 +11,6 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::libc::{strchr, strlen, strncmp};
 use crate::*;
 use crate::options_::*;
 
@@ -363,26 +362,18 @@ pub unsafe fn cmd_get_source<'a>(cmd: *mut cmd) -> (Option<&'a str>, u32) {
     unsafe { ((*cmd).file.as_deref(), (*cmd).line) }
 }
 
-pub unsafe fn cmd_get_alias(name: *const u8) -> *mut u8 {
+/// The command `name` is an alias for in command-alias, if any.
+pub unsafe fn cmd_get_alias(name: &[u8]) -> Option<Vec<u8>> {
     unsafe {
         let o = options_get_only(GLOBAL_OPTIONS, "command-alias");
         if o.is_null() {
-            return null_mut();
+            return None;
         }
-        let wanted = strlen(name);
-
-        for (_, value) in options_array_strings(o) {
-            let value: *const u8 = value.as_ptr().cast();
-
-            let equals = strchr(value, b'=' as i32);
-            if !equals.is_null() {
-                let n = equals.addr() - value.addr();
-                if n == wanted && strncmp(name, value, n) == 0 {
-                    return xstrdup(equals.add(1)).as_ptr();
-                }
-            }
-        }
-        null_mut()
+        options_array_strings(o).into_iter().find_map(|(_, value)| {
+            let value = value.to_bytes();
+            let equals = value.iter().position(|&b| b == b'=')?;
+            (value[..equals] == *name).then(|| value[equals + 1..].to_vec())
+        })
     }
 }
 

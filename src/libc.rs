@@ -54,10 +54,6 @@ pub unsafe fn strftime(s: *mut u8, max: usize, format: *const u8, tm: *const tm)
     unsafe { ::libc::strftime(s.cast(), max, format.cast(), tm.cast()) }
 }
 
-pub unsafe fn strdup(cs: *const u8) -> *mut u8 {
-    unsafe { ::libc::strdup(cs.cast()).cast() }
-}
-
 pub unsafe fn strlen(cs: *const u8) -> usize {
     unsafe { ::libc::strlen(cs.cast()) }
 }

@@ -1870,15 +1870,6 @@ enum cmd_retval {
     CMD_RETURN_STOP,
 }
 
-// Command parse result.
-#[repr(i32)]
-#[derive(Copy, Clone, Default, Eq, PartialEq)]
-enum cmd_parse_status {
-    #[default]
-    CMD_PARSE_ERROR,
-    CMD_PARSE_SUCCESS,
-}
-
 type cmd_parse_result = Result<*mut cmd_list, CString>;
 
 bitflags::bitflags! {

@@ -32,7 +32,7 @@
 21 src/cfg_.rs
 34 src/client_.rs
 60 src/cmd_/cmd_find.rs
-78 src/cmd_/cmd_queue.rs
+76 src/cmd_/cmd_queue.rs
 49 src/cmd_/mod.rs
 92 src/cmd_/run.rs
 120 src/cmd_parse.rs
@@ -54,7 +54,7 @@
 23 src/key_string.rs
 40 src/layout.rs
 31 src/lib.rs
-60 src/libc.rs
+58 src/libc.rs
 12 src/main.rs
 25 src/menu_/mod.rs
 2 src/message_log/mod.rs
@@ -109,5 +109,5 @@
 28 src/window_panes/mod.rs
 24 src/window_switch/mod.rs
 68 src/window_tree/mod.rs
-5 src/xmalloc.rs
+3 src/xmalloc.rs
 51 utf8/src/lib.rs

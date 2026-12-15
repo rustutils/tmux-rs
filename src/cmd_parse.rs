@@ -296,23 +296,20 @@ pub unsafe fn cmd_parse_expand_alias<'a>(
             return true;
         };
 
-        let alias = cmd_get_alias(name.as_ptr());
-        if alias.is_null() {
+        // The argument ends in a NUL, the name is what comes before it.
+        let name_bytes = name.split(|&b| b == 0).next().unwrap_or_default();
+        let Some(alias) = cmd_get_alias(name_bytes) else {
             return false;
-        }
+        };
         log_debug!(
             "{}: {} alias {} = {}",
             __func__,
             pi.line.load(atomic::Ordering::SeqCst),
             _s(name.as_ptr()),
-            _s(alias)
+            ByteText::from(alias.as_slice())
         );
 
-        let result = cmd_parse_do_buffer(
-            std::slice::from_raw_parts(alias.cast(), libc::strlen(alias)),
-            pi,
-        );
-        free_(alias);
+        let result = cmd_parse_do_buffer(&alias, pi);
         let mut cmds = match result {
             Ok(cmds) => cmds,
             Err(cause) => {
@@ -513,29 +510,19 @@ pub unsafe fn cmd_parse_from_string(s: &(impl AsRef<[u8]> + ?Sized), pi: Option<
 }
 
 /// Parses `s` (bytes, which need not be UTF-8) and appends the commands
-/// to the queue of `c`.
+/// to the queue of `c`, or returns the parse error.
 pub unsafe fn cmd_parse_and_append(
     s: &(impl AsRef<[u8]> + ?Sized),
     pi: Option<&cmd_parse_input>,
     c: *mut client,
     state: Option<&CmdqState>,
-    error: *mut *mut u8,
-) -> cmd_parse_status {
+) -> Result<(), CString> {
     unsafe {
-        match cmd_parse_from_string(s, pi) {
-            Err(err) => {
-                if !error.is_null() {
-                    *error = err.into_raw().cast();
-                }
-                cmd_parse_status::CMD_PARSE_ERROR
-            }
-            Ok(cmdlist) => {
-                let item = cmdq_get_command(cmdlist, state);
-                cmdq_append(c, item);
-                cmd_list_free(cmdlist);
-                cmd_parse_status::CMD_PARSE_SUCCESS
-            }
-        }
+        let cmdlist = cmd_parse_from_string(s, pi)?;
+        let item = cmdq_get_command(cmdlist, state);
+        cmdq_append(c, item);
+        cmd_list_free(cmdlist);
+        Ok(())
     }
 }
 
@@ -2054,17 +2041,8 @@ pub(crate) mod tests {
     fn parse_and_append_error() {
         unsafe {
             init_globals();
-            let mut error: *mut u8 = null_mut();
-            let status = cmd_parse_and_append(
-                "this-does-not-exist",
-                None,
-                null_mut(),
-                None,
-                &raw mut error,
-            );
-            assert!(matches!(status, cmd_parse_status::CMD_PARSE_ERROR));
-            assert!(!error.is_null());
-            free_(error);
+            let error = cmd_parse_and_append("this-does-not-exist", None, null_mut(), None).unwrap_err();
+            assert!(!error.is_empty());
         }
     }
 }

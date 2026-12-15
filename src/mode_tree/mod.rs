@@ -1218,18 +1218,17 @@ pub unsafe fn mode_tree_run_command(
     name: Option<&str>,
 ) {
     unsafe {
-        let mut error: *mut u8 = null_mut();
-
         let command = cmd_template_replace(template, name, 1);
         if !command.is_empty() {
             let state = cmdq_new_state(fs, null_mut(), cmdq_state_flags::empty());
-            let status = cmd_parse_and_append(command.to_bytes(), None, c, Some(&state), &raw mut error);
-            if status == cmd_parse_status::CMD_PARSE_ERROR {
-                if !c.is_null() {
-                    *error = (*error).to_ascii_uppercase();
-                    status_message_set!(c, -1, 1, false, false, "{}", _s(error));
+            if let Err(error) = cmd_parse_and_append(command.to_bytes(), None, c, Some(&state))
+                && !c.is_null()
+            {
+                let mut error = error.into_bytes();
+                if let Some(first) = error.first_mut() {
+                    *first = first.to_ascii_uppercase();
                 }
-                free_(error);
+                status_message_set!(c, -1, 1, false, false, "{}", ByteText::from(error));
             }
             drop(state);
         }

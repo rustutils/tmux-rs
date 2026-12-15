@@ -666,17 +666,16 @@ pub unsafe fn args_make_commands(
     state: *mut args_command_state,
     item: *mut cmdq_item,
     argv: &[CString],
-    error: *mut *mut u8,
-) -> *mut cmd_list {
+) -> cmd_parse_result {
     let __func__ = "args_make_commands";
     unsafe {
         // The caller always gets its own reference to the list.
         if !(*state).cmdlist.is_null() {
             if argv.is_empty() {
                 (*(*state).cmdlist).references += 1;
-                return (*state).cmdlist;
+                return Ok((*state).cmdlist);
             }
-            return cmd_list_copy(&*(*state).cmdlist, argv);
+            return Ok(cmd_list_copy(&*(*state).cmdlist, argv));
         }
 
         let mut cmd = (*state).cmd.clone();
@@ -701,14 +700,7 @@ pub unsafe fn args_make_commands(
         }
         let pr = cmd_parse_from_string(&cmd, Some(&(*state).pi));
         (*state).pi.item = null_mut();
-
-        match pr {
-            Err(err) => {
-                *error = err.into_raw().cast();
-                null_mut()
-            }
-            Ok(cmdlist) => cmdlist,
-        }
+        pr
     }
 }
 
@@ -808,26 +800,15 @@ impl CommandsState {
     /// `item` must be null or a valid queue item.
     pub unsafe fn make_for(&self, item: *mut cmdq_item, argv: &[Vec<u8>]) -> Result<CmdList, String> {
         // SAFETY: the state is owned and valid until drop, the caller
-        // passes a valid item or null. The argv strings live until the
-        // call returns, and the error is a C string that is freed here.
+        // passes a valid item or null.
         unsafe {
             let strings: Vec<CString> = argv
                 .iter()
                 .map(|a| CString::new(a.as_slice()).unwrap_or_default())
                 .collect();
-            let mut error: *mut u8 = null_mut();
-            let list = args_make_commands(self.0.as_ptr(), item, &strings, &raw mut error);
-            match NonNull::new(list) {
-                Some(list) => Ok(CmdList::from_raw(list)),
-                None => {
-                    let text = if error.is_null() {
-                        String::new()
-                    } else {
-                        String::from_utf8_lossy(CStr::from_ptr(error.cast()).to_bytes()).into_owned()
-                    };
-                    free_(error);
-                    Err(text)
-                }
+            match args_make_commands(self.0.as_ptr(), item, &strings) {
+                Ok(list) => Ok(CmdList::from_raw(NonNull::new(list).expect("a parsed list"))),
+                Err(error) => Err(String::from_utf8_lossy(error.as_bytes()).into_owned()),
             }
         }
     }

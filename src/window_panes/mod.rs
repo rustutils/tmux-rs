@@ -438,8 +438,7 @@ unsafe fn panes_run_command(data: &PanesData, c: *mut client, target: *mut windo
                 }
             }
             Err(error) => {
-                let error = CString::new(error).unwrap_or_default();
-                cmdq_append(c, cmdq_get_error(error.as_ptr().cast()));
+                cmdq_append(c, cmdq_get_error(error.as_bytes()));
             }
         }
     }

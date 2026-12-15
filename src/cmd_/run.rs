@@ -1004,8 +1004,7 @@ unsafe fn cmd_apply_effects(
                 }
                 CmdEffect::QueueError { client, text } => {
                     let c = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-                    let text = CString::new(text).unwrap_or_default();
-                    cmdq_append(c, cmdq_get_error(text.as_ptr().cast()));
+                    cmdq_append(c, cmdq_get_error(&text));
                 }
                 CmdEffect::ClientRetval(retval) => {
                     if !item.is_null() {

@@ -9,12 +9,6 @@
 // software must be clearly marked as such, and if the derived work is
 // incompatible with the protocol description in the RFC file, it must be
 // called by a name other than "ssh" or "Secure Shell".
-use std::ptr::NonNull;
-
-pub unsafe fn xstrdup(str: *const u8) -> NonNull<u8> {
-    NonNull::new(unsafe { crate::libc::strdup(str) }).unwrap()
-}
-
 macro_rules! xsnprintf_ {
    ($out:expr, $len:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
         crate::xmalloc::xsnprintf__($out, $len, format_args!($fmt $(, $args)*))

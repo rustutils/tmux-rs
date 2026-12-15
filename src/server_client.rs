@@ -2578,7 +2578,7 @@ pub unsafe fn server_client_dispatch_command(c: *mut client, imsg: *mut imsg) ->
             return 0;
         }
         // error:
-        cmdq_append(c, cmdq_get_error(cause.as_ptr().cast()));
+        cmdq_append(c, cmdq_get_error(cause.as_bytes()));
 
         (*c).flags |= client_flag::EXIT;
         0

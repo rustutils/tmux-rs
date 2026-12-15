@@ -547,16 +547,14 @@ pub unsafe fn control_write_output(c: *mut client, wp: *mut window_pane) {
     }
 }
 
-pub unsafe fn control_error(item: *mut cmdq_item, data: *mut c_void) -> cmd_retval {
+/// Reports a command line that did not parse, in a guard block.
+unsafe fn control_error(item: *mut cmdq_item, error: &ByteText) -> cmd_retval {
     unsafe {
         let c = cmdq_get_client(item);
-        let error = data as *mut u8;
 
         cmdq_guard(item, c!("begin"), true);
-        control_write!(c, "parse error: {}", _s(error));
+        control_write!(c, "parse error: {}", error);
         cmdq_guard(item, c!("error"), true);
-
-        free_(error);
     }
     cmd_retval::CMD_RETURN_NORMAL
 }
@@ -583,8 +581,6 @@ unsafe fn control_read_fire(cid: ClientId) {
         }
 
         let buffer = &raw mut (*cs).read_input;
-        let mut error = null_mut();
-
         while let Some(line) = evbuffer_readline(buffer) {
             log_debug!("{}: {}: {}", __func__, (*c).name, String::from_utf8_lossy(&line));
             if line.is_empty() {
@@ -594,16 +590,11 @@ unsafe fn control_read_fire(cid: ClientId) {
 
             let state =
                 cmdq_new_state(null_mut(), null_mut(), cmdq_state_flags::CMDQ_STATE_CONTROL);
-            let status = cmd_parse_and_append(
-                // A control client may send bytes that are not UTF-8.
-                &line,
-                None,
-                c,
-                Some(&state),
-                &raw mut error,
-            );
-            if status == cmd_parse_status::CMD_PARSE_ERROR {
-                cmdq_append(c, cmdq_get_callback!(control_error, error));
+            // A control client may send bytes that are not UTF-8.
+            if let Err(error) = cmd_parse_and_append(&line, None, c, Some(&state)) {
+                let error = ByteText::from(error.into_bytes());
+                // The queue passes the running item.
+                cmdq_append(c, cmdq_get_closure("control_error", move |item| control_error(item, &error)));
             }
             drop(state);
         }

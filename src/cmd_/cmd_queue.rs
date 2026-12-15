@@ -918,9 +918,8 @@ pub fn cmdq_get_closure(name: &'static str, f: impl FnOnce(*mut cmdq_item) -> cm
 }
 
 /// A callback item that reports `error` when it runs.
-pub unsafe fn cmdq_get_error(error: *const u8) -> NewItems {
-    // SAFETY: the caller passes a C string.
-    let error = ByteText(unsafe { CStr::from_ptr(error.cast()) }.to_bytes().to_vec());
+pub fn cmdq_get_error(error: &[u8]) -> NewItems {
+    let error = ByteText::from(error);
     cmdq_get_closure("cmdq_error_callback", move |item| {
         // SAFETY: the queue passes the running item.
         unsafe { cmdq_error!(item, "{}", error) };
