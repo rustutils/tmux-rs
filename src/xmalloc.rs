@@ -50,27 +50,6 @@ pub unsafe fn xcalloc1<'a, T>() -> &'a mut T {
     unsafe { ptr.as_mut() }
 }
 
-pub unsafe fn xrealloc(ptr: *mut c_void, size: usize) -> NonNull<c_void> {
-    unsafe { xrealloc_(ptr, size) }
-}
-
-pub unsafe fn xrealloc_<T>(ptr: *mut T, size: usize) -> NonNull<T> {
-    unsafe { xreallocarray_old(ptr, 1, size) }
-}
-
-pub unsafe fn xreallocarray_old<T>(ptr: *mut T, nmemb: usize, size: usize) -> NonNull<T> {
-    unsafe {
-        if nmemb == 0 || size == 0 {
-            fatalx("xreallocarray: zero size");
-        }
-
-        match NonNull::new(reallocarray(ptr as _, nmemb, size)) {
-            None => fatalx("xreallocarray: allocating "),
-            Some(new_ptr) => new_ptr.cast(),
-        }
-    }
-}
-
 pub unsafe fn xreallocarray_<T>(ptr: *mut T, nmemb: usize) -> NonNull<T> {
     let size = size_of::<T>();
     unsafe {

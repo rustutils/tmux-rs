@@ -86,14 +86,8 @@ impl OptionsExt for COptions {
     }
 
     fn print_command(cmd: &CmdList) -> String {
-        // SAFETY: the command list is valid while the option holds it, and
-        // cmd_list_print returns a new string, freed here.
-        unsafe {
-            let s = cmd_list_print(&*cmd.as_ptr(), 0);
-            let out = cstr_to_string_lossy(s);
-            free_(s);
-            out
-        }
+        // SAFETY: the command list is valid while the option holds it.
+        unsafe { cmd_list_print(&*cmd.as_ptr(), 0) }
     }
 
     fn parse_key(s: &str) -> Option<i64> {

@@ -620,17 +620,14 @@ impl CmdHost for ItemHost {
             .into_iter()
             .map(|tb| {
                 // SAFETY: the binding's command list is held by its
-                // CmdList, and cmd_list_print returns a C string that is
-                // freed here.
+                // CmdList.
                 let command = unsafe {
-                    let printed = cmd_list_print(
+                    cmd_list_print(
                         &*tb.bd.cmds.as_ptr(),
                         CMD_LIST_PRINT_ESCAPED | CMD_LIST_PRINT_NO_GROUPS,
-                    );
-                    let bytes = CStr::from_ptr(printed.cast()).to_bytes().to_vec();
-                    free_(printed);
-                    bytes
-                };
+                    )
+                }
+                .into_bytes();
                 ListedBinding {
                     table: tb.table,
                     key: tb.bd.key,

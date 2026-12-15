@@ -192,13 +192,8 @@ unsafe fn window_customize_option_is_changed(o: *mut options_entry, key: Option<
 /// bytes that are not printable, so the text is ASCII.
 fn window_customize_print_commands(cmds: &CmdList) -> Vec<u8> {
     // SAFETY: a binding's list is live while a copy of the binding holds
-    // it, and cmd_list_print returns a new string, freed here.
-    unsafe {
-        let s = cmd_list_print(&*cmds.as_ptr(), 0);
-        let bytes = CStr::from_ptr(s.cast()).to_bytes().to_vec();
-        free_(s);
-        bytes
-    }
+    // it.
+    unsafe { cmd_list_print(&*cmds.as_ptr(), 0) }.into_bytes()
 }
 
 /// Whether a key binding differs from the table's default binding for

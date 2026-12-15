@@ -183,17 +183,16 @@ pub unsafe fn cmd_parse_print_commands(pi: &cmd_parse_input, cmdlist: &cmd_list)
                 "{}:{}: {}",
                 file,
                 pi.line.load(atomic::Ordering::SeqCst),
-                _s(s)
+                s
             );
         } else {
             cmdq_print!(
                 item,
                 "{}: {}",
                 pi.line.load(atomic::Ordering::SeqCst),
-                _s(s)
+                s
             );
         }
-        free_(s);
     }
 }
 
@@ -274,8 +273,7 @@ pub unsafe fn cmd_parse_log_commands(cmds: &[ParsedCommand], prefix: &str) {
                     }
                     ParsedArgument::ParsedCommands(cmdlist) => {
                         let s = cmd_list_print(&**cmdlist, 0);
-                        log_debug!("{} {}:{}: {}", prefix, i, j, _s(s));
-                        free_(s);
+                        log_debug!("{} {}:{}: {}", prefix, i, j, s);
                     }
                 }
             }
@@ -490,8 +488,7 @@ pub unsafe fn cmd_parse_build_commands(
         }
 
         let s = cmd_list_print(result, 0);
-        log_debug!("cmd_parse_build_commands: {}", _s(s));
-        free_(s);
+        log_debug!("cmd_parse_build_commands: {}", s);
 
         *pr = Ok(result);
     }
@@ -1422,9 +1419,7 @@ pub(crate) mod tests {
         unsafe {
             match cmd_parse_from_string(input, None) {
                 Ok(cmdlist) => {
-                    let printed = cmd_list_print(&*cmdlist, 0);
-                    let s = cstr_to_str(printed).to_string();
-                    free_(printed);
+                    let s = cmd_list_print(&*cmdlist, 0);
                     cmd_list_free(cmdlist);
                     Ok(s)
                 }
@@ -1595,9 +1590,7 @@ pub(crate) mod tests {
             let result = cmd_parse_from_buffer(input, None);
             assert!(result.is_ok(), "expected Ok, got: {:?}", result.err());
             let cmdlist = result.unwrap();
-            let printed = cmd_list_print(&*cmdlist, 0);
-            let s = cstr_to_str(printed).to_string();
-            free_(printed);
+            let s = cmd_list_print(&*cmdlist, 0);
             assert!(s.contains("set-option"), "expected set-option in: {s}");
             assert!(s.contains("status"), "expected status in: {s}");
             cmd_list_free(cmdlist);
@@ -1634,9 +1627,7 @@ pub(crate) mod tests {
             init_globals();
             match cmd_parse_from_buffer(input, None) {
                 Ok(cmdlist) => {
-                    let printed = cmd_list_print(&*cmdlist, 0);
-                    let s = cstr_to_str(printed).to_string();
-                    free_(printed);
+                    let s = cmd_list_print(&*cmdlist, 0);
                     cmd_list_free(cmdlist);
                     Ok(s)
                 }

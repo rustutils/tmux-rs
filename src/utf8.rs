@@ -50,7 +50,7 @@ use tmux_utf8::{utf8_append, utf8_open};
 
 // `utf8_strvis` (buf-writing variant) has been removed. It was the
 // only caller writing into a pre-allocated C-style buffer and returning
-// a length. The remaining vis helpers (`utf8_stravis`, `utf8_stravisx` and
+// a length. The remaining vis helpers (`utf8_stravisx` and
 // `utf8_stravis_`) cover every shape we actually use.
 
 /// Walk `src` as UTF-8 and append each character to `dst`, escaping
@@ -92,16 +92,6 @@ pub fn utf8_strvis_(dst: &mut Vec<u8>, src: &[u8], flag: vis_flags) {
     }
 }
 
-/// Unsafe wrapper over [`utf8_stravis_`] for callers that hold a raw
-/// NUL-terminated `*const u8`. Returns an owned `Vec<u8>`.
-///
-/// # Safety
-/// `src` must be a valid NUL-terminated byte string.
-pub unsafe fn utf8_stravis(src: *const u8, flag: vis_flags) -> Vec<u8> {
-    let bytes = unsafe { CStr::from_ptr(src.cast()).to_bytes() };
-    utf8_stravis_(bytes, flag)
-}
-
 /// Owning counterpart of [`utf8_strvis_`]: allocate a `Vec<u8>`, run
 /// the vis-escape pass on `src`, and return the result.
 pub fn utf8_stravis_(src: &[u8], flag: vis_flags) -> Vec<u8> {
@@ -111,7 +101,7 @@ pub fn utf8_stravis_(src: &[u8], flag: vis_flags) -> Vec<u8> {
     buf
 }
 
-/// Explicit-length variant of [`utf8_stravis`], useful when `src`
+/// Explicit-length variant of [`utf8_stravis_`], useful when `src`
 /// isn't NUL-terminated (e.g. lives inside an `evbuffer`). Returns an
 /// owned `Vec<u8>`.
 ///

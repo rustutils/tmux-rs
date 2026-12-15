@@ -530,9 +530,7 @@ pub unsafe fn cmdq_insert_hook_(
             payload.set_target(crate::events::payload_target(current));
         }
 
-        let arguments = args_print(args);
-        payload.set_string("arguments", cstr_to_string_lossy(arguments));
-        free_(arguments);
+        payload.set_string("arguments", args_print(args));
 
         for i in 0..args_count(args) {
             payload.set_string(&format!("argument_{i}"), cstr_to_string_lossy(args_string(args, i)));
@@ -727,15 +725,14 @@ pub unsafe fn cmdq_add_message(item: *mut cmdq_item) {
             }
             if !client_get_session(c).is_null() && (*state.as_ptr()).event.key != KEYC_NONE {
                 let key = key_string_lookup_key((*state.as_ptr()).event.key, 0);
-                server_add_message!("{}{} key {}: {}", (*c).name, _s(user), key, _s(tmp));
+                server_add_message!("{}{} key {}: {}", (*c).name, _s(user), key, tmp);
             } else {
-                server_add_message!("{}{} command: {}", (*c).name, _s(user), _s(tmp));
+                server_add_message!("{}{} command: {}", (*c).name, _s(user), tmp);
             }
             free_(user);
         } else {
-            server_add_message!("command: {}", _s(tmp));
+            server_add_message!("command: {}", tmp);
         }
-        free_(tmp);
     }
 }
 
@@ -771,8 +768,7 @@ pub unsafe fn cmdq_fire_command(item: *mut cmdq_item) -> cmd_retval {
             }
             if log_get_level() > 1 {
                 let tmp = cmd_print(cmd);
-                log_debug!("{} {}: ({}) {}", __func__, name, (*item).group, _s(tmp));
-                free_(tmp);
+                log_debug!("{} {}: ({}) {}", __func__, name, (*item).group, tmp);
             }
 
             flags = state

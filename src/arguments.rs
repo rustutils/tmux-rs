@@ -87,10 +87,7 @@ pub unsafe fn args_value_as_string(value: &args_value) -> *const u8 {
             args_value::String { string } => string.as_ptr().cast(),
             args_value::Commands { cmdlist, cached } => cached
                 .get_or_init(|| {
-                    let p = cmd_list_print(&**cmdlist, 0);
-                    let cs = CStr::from_ptr(p.cast()).to_owned();
-                    free_(p);
-                    cs
+                    CString::new(cmd_list_print(&**cmdlist, 0)).unwrap_or_default()
                 })
                 .as_ptr()
                 .cast(),
@@ -399,51 +396,32 @@ pub unsafe fn args_from_vector(argc: i32, argv: *const *mut u8) -> Vec<args_valu
     }
 }
 
-// TODO change this to use &mut String
-macro_rules! args_print_add {
-   ($buf:expr, $len:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::arguments::args_print_add_($buf, $len, format_args!($fmt $(, $args)*))
-    };
-}
-pub unsafe fn args_print_add_(buf: *mut *mut u8, len: *mut usize, fmt: std::fmt::Arguments) {
-    unsafe {
-        let s = CString::new(fmt.to_string()).unwrap();
-
-        *len += s.as_bytes().len();
-        *buf = xrealloc(*buf as *mut c_void, *len).cast().as_ptr();
-
-        strlcat(*buf, s.as_ptr().cast(), *len);
+/// Appends a value to a printed argument list, with a space before it
+/// unless the list is empty.
+fn args_print_add_value(buf: &mut String, value: &args_value) {
+    if !buf.is_empty() {
+        buf.push(' ');
+    }
+    match value {
+        args_value::None => (),
+        args_value::Commands { cmdlist, .. } => {
+            // SAFETY: a value's command list is live while the value is.
+            let printed = unsafe { cmd_list_print(&**cmdlist, 0) };
+            buf.push_str("{ ");
+            buf.push_str(&printed);
+            buf.push_str(" }");
+        }
+        args_value::String { string } => buf.push_str(&args_escape(string.as_bytes())),
     }
 }
 
-pub unsafe fn args_print_add_value(buf: *mut *mut u8, len: *mut usize, value: &args_value) {
+/// Prints the flags and arguments of `args` as a command line would have
+/// them: flags without values first, then flags with values, then the
+/// arguments.
+pub unsafe fn args_print(args: *mut args) -> String {
     unsafe {
-        if **buf != b'\0' {
-            args_print_add!(buf, len, " ");
-        }
-
-        match value {
-            args_value::None => (),
-            args_value::Commands { cmdlist, .. } => {
-                let expanded = cmd_list_print(&**cmdlist, 0);
-                args_print_add!(buf, len, "{{ {} }}", _s(expanded));
-                free_(expanded);
-            }
-            args_value::String { string } => {
-                let expanded = args_escape(string.as_ptr().cast());
-                args_print_add!(buf, len, "{}", _s(expanded));
-                free_(expanded);
-            }
-        }
-    }
-}
-
-pub unsafe fn args_print(args: *mut args) -> *mut u8 {
-    unsafe {
-        let mut last: *mut args_entry = null_mut();
-
-        let mut len: usize = 1;
-        let mut buf: *mut u8 = xcalloc(1, len).cast().as_ptr();
+        let mut last: Option<&args_entry> = None;
+        let mut buf = String::new();
 
         // Process the flags first.
         for entry in (*args).tree.values() {
@@ -454,95 +432,87 @@ pub unsafe fn args_print(args: *mut args) -> *mut u8 {
                 continue;
             }
 
-            if *buf == b'\0' {
-                args_print_add!(&raw mut buf, &raw mut len, "-");
+            if buf.is_empty() {
+                buf.push('-');
             }
             for _ in 0..entry.count {
-                args_print_add!(&raw mut buf, &raw mut len, "{}", entry.flag as char);
+                buf.push(entry.flag as char);
             }
         }
 
         // Then the flags with arguments.
         for entry in (*args).tree.values() {
-            let entry_ptr = &**entry as *const args_entry as *mut args_entry;
             if entry.flags & ARGS_ENTRY_OPTIONAL_VALUE != 0 {
-                if *buf != b'\0' {
-                    args_print_add!(&raw mut buf, &raw mut len, " -{}", entry.flag as char);
-                } else {
-                    args_print_add!(&raw mut buf, &raw mut len, "-{}", entry.flag as char,);
+                if !buf.is_empty() {
+                    buf.push(' ');
                 }
-                last = entry_ptr;
+                buf.push('-');
+                buf.push(entry.flag as char);
+                last = Some(entry);
                 continue;
             }
             if entry.values.is_empty() {
                 continue;
             }
             for value in &entry.values {
-                if *buf != b'\0' {
-                    args_print_add!(&raw mut buf, &raw mut len, " -{}", entry.flag as char,);
-                } else {
-                    args_print_add!(&raw mut buf, &raw mut len, "-{}", entry.flag as char,);
+                if !buf.is_empty() {
+                    buf.push(' ');
                 }
-                args_print_add_value(&raw mut buf, &raw mut len, value);
+                buf.push('-');
+                buf.push(entry.flag as char);
+                args_print_add_value(&mut buf, value);
             }
-            last = entry_ptr;
+            last = Some(entry);
         }
-        if !last.is_null() && ((*last).flags & ARGS_ENTRY_OPTIONAL_VALUE != 0) {
-            args_print_add!(&raw mut buf, &raw mut len, " --");
+        if last.is_some_and(|last| last.flags & ARGS_ENTRY_OPTIONAL_VALUE != 0) {
+            buf.push_str(" --");
         }
 
         // And finally the argument vector.
         for value in &(*args).values {
-            args_print_add_value(&raw mut buf, &raw mut len, value);
+            args_print_add_value(&mut buf, value);
         }
 
         buf
     }
 }
 
-/// Escape an argument.
-pub unsafe fn args_escape(s: *const u8) -> *mut u8 {
-    unsafe {
-        let dquoted: *const u8 = c!(" #';${}%");
-        let squoted: *const u8 = c!(" \"");
+/// Escapes an argument so that parsing it gives it back: quoted when it
+/// has characters the parser treats specially, and with characters that
+/// are not printable made visible.
+pub fn args_escape(s: &[u8]) -> String {
+    const DQUOTED: &[u8] = b" #';${}%";
+    const SQUOTED: &[u8] = b" \"";
 
-        if *s == b'\0' {
-            return format_nul!("''");
-        }
-        let quotes = if *s.add(libc::strcspn(s, dquoted)) != b'\0' {
-            Some('"')
-        } else if *s.add(libc::strcspn(s, squoted)) != b'\0' {
-            Some('\'')
-        } else {
-            None
-        };
+    if s.is_empty() {
+        return "''".to_string();
+    }
+    let quotes = if s.iter().any(|b| DQUOTED.contains(b)) {
+        Some('"')
+    } else if s.iter().any(|b| SQUOTED.contains(b)) {
+        Some('\'')
+    } else {
+        None
+    };
 
-        if *s != b' ' && *s.add(1) == b'\0' && (quotes.is_some() || *s == b'~') {
-            return format_nul!("\\{}", *s as char);
-        }
+    if s.len() == 1 && s[0] != b' ' && (quotes.is_some() || s[0] == b'~') {
+        return format!("\\{}", s[0] as char);
+    }
 
-        let mut flags =
-            vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE | vis_flags::VIS_TAB | vis_flags::VIS_NL;
-        if quotes == Some('"') {
-            flags |= vis_flags::VIS_DQ;
-        }
-        let escaped_v = utf8_stravis(s, flags);
-        let escaped = CString::new(escaped_v).unwrap_or_default();
-        let first = escaped.as_bytes().first().copied().unwrap_or(0);
+    let mut flags =
+        vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE | vis_flags::VIS_TAB | vis_flags::VIS_NL;
+    if quotes == Some('"') {
+        flags |= vis_flags::VIS_DQ;
+    }
+    let escaped = String::from_utf8_lossy(&utf8_stravis_(s, flags)).into_owned();
+    let tilde = escaped.starts_with('~');
 
-        if quotes == Some('\'') {
-            format_nul!("'{}'", _s(escaped.as_ptr().cast::<u8>()))
-        } else if quotes == Some('"') {
-            if first == b'~' {
-                format_nul!("\"\\{}\"", _s(escaped.as_ptr().cast::<u8>()))
-            } else {
-                format_nul!("\"{}\"", _s(escaped.as_ptr().cast::<u8>()))
-            }
-        } else if first == b'~' {
-            format_nul!("\\{}", _s(escaped.as_ptr().cast::<u8>()))
-        } else {
-            xstrdup(escaped.as_ptr().cast()).as_ptr()
-        }
+    match quotes {
+        Some('\'') => format!("'{escaped}'"),
+        Some(_) if tilde => format!("\"\\{escaped}\""),
+        Some(_) => format!("\"{escaped}\""),
+        None if tilde => format!("\\{escaped}"),
+        None => escaped,
     }
 }
 
@@ -930,9 +900,7 @@ mod tests {
             args_set(args, b'P', None, 0);
             args_set(args, b'I', Some(args_value::new_string(xstrdup_(c"1").as_ptr())), 0);
             args_set(args, b'N', None, 0);
-            let printed = args_print(args);
-            assert_eq!(cstr_to_str(printed), "-NP -I 1 -p x");
-            free_(printed);
+            assert_eq!(args_print(args), "-NP -I 1 -p x");
             args_free(args);
         }
     }
@@ -1047,57 +1015,32 @@ mod tests {
 
     #[test]
     fn escape_empty_string() {
-        unsafe {
-            let s = CString::new("").unwrap();
-            let result = args_escape(s.as_ptr().cast());
-            let escaped = CStr::from_ptr(result.cast()).to_str().unwrap().to_string();
-            assert_eq!(escaped, "''");
-            free_(result);
-        }
+        let escaped = args_escape(b"");
+        assert_eq!(escaped, "''");
     }
 
     #[test]
     fn escape_simple_word() {
-        unsafe {
-            let s = CString::new("hello").unwrap();
-            let result = args_escape(s.as_ptr().cast());
-            let escaped = CStr::from_ptr(result.cast()).to_str().unwrap().to_string();
-            assert_eq!(escaped, "hello");
-            free_(result);
-        }
+        let escaped = args_escape(b"hello");
+        assert_eq!(escaped, "hello");
     }
 
     #[test]
     fn escape_word_with_space() {
-        unsafe {
-            let s = CString::new("hello world").unwrap();
-            let result = args_escape(s.as_ptr().cast());
-            let escaped = CStr::from_ptr(result.cast()).to_str().unwrap().to_string();
-            assert!(escaped.starts_with('\'') || escaped.starts_with('"'), "expected quoted: {escaped}");
-            free_(result);
-        }
+        let escaped = args_escape(b"hello world");
+        assert!(escaped.starts_with('\'') || escaped.starts_with('"'), "expected quoted: {escaped}");
     }
 
     #[test]
     fn escape_single_special_char() {
-        unsafe {
-            let s = CString::new("#").unwrap();
-            let result = args_escape(s.as_ptr().cast());
-            let escaped = CStr::from_ptr(result.cast()).to_str().unwrap().to_string();
-            assert_eq!(escaped, "\\#");
-            free_(result);
-        }
+        let escaped = args_escape(b"#");
+        assert_eq!(escaped, "\\#");
     }
 
     #[test]
     fn escape_tilde() {
-        unsafe {
-            let s = CString::new("~").unwrap();
-            let result = args_escape(s.as_ptr().cast());
-            let escaped = CStr::from_ptr(result.cast()).to_str().unwrap().to_string();
-            assert_eq!(escaped, "\\~");
-            free_(result);
-        }
+        let escaped = args_escape(b"~");
+        assert_eq!(escaped, "\\~");
     }
 
     /// Helper to create an `args_value` Vec from `&CStr` slices.

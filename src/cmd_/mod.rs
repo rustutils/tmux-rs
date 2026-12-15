@@ -11,9 +11,9 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::compat::{strlcat, strlcpy};
+use crate::compat::strlcpy;
 use crate::libc::{strchr, strlen, strncmp};
-use crate::xmalloc::{xrealloc_, xreallocarray_};
+use crate::xmalloc::xreallocarray_;
 use crate::*;
 use crate::options_::*;
 
@@ -410,21 +410,19 @@ pub unsafe fn cmd_stringify_argv(argc: c_int, argv: *mut *mut u8) -> String {
 
         let mut buf = String::new();
         for i in 0..argc {
-            let s = args_escape(*argv.add(i as usize));
+            let s = args_escape(CStr::from_ptr((*argv.add(i as usize)).cast()).to_bytes());
             log_debug!(
                 "{}: {} {} = {}",
                 "cmd_stringify_argv",
                 i,
                 _s(*argv.add(i as usize)),
-                _s(s)
+                s
             );
 
             if i != 0 {
                 buf.push(' ');
             }
-            buf.push_str(cstr_to_str(s));
-
-            free(s as _);
+            buf.push_str(&s);
         }
         buf
     }
@@ -577,17 +575,15 @@ pub unsafe fn cmd_copy(cmd: *mut cmd, argc: c_int, argv: *mut *mut u8) -> *mut c
     }
 }
 
-pub unsafe fn cmd_print(cmd: *mut cmd) -> *mut u8 {
+/// Prints a command as text: its name, then its arguments.
+pub unsafe fn cmd_print(cmd: *mut cmd) -> String {
     unsafe {
-        let s = args_print((*cmd).args);
-        let out = if *s != b'\0' {
-            format_nul!("{} {}", (*cmd).entry.name, _s(s))
+        let args = args_print((*cmd).args);
+        if args.is_empty() {
+            (*cmd).entry.name.to_string()
         } else {
-            xstrdup__((*cmd).entry.name)
-        };
-        free(s as _);
-
-        out
+            format!("{} {args}", (*cmd).entry.name)
+        }
     }
 }
 
@@ -694,8 +690,7 @@ pub unsafe fn cmd_list_copy(
     unsafe {
         let mut group: u32 = cmdlist.group;
         let s = cmd_list_print(cmdlist, 0);
-        log_debug!("{}: {}", "cmd_list_copy", _s(s));
-        free(s as _);
+        log_debug!("{}: {}", "cmd_list_copy", s);
 
         let new_cmdlist = cmd_list_new();
         for &cmd in &cmdlist.list {
@@ -709,8 +704,7 @@ pub unsafe fn cmd_list_copy(
         }
 
         let s = cmd_list_print(new_cmdlist, 0);
-        log_debug!("{}: {}", "cmd_list_copy", _s(s));
-        free(s as _);
+        log_debug!("{}: {}", "cmd_list_copy", s);
 
         new_cmdlist
     }
@@ -724,42 +718,28 @@ pub const CMD_LIST_PRINT_NO_GROUPS: c_int = 0x2;
 
 /// Prints a command list as text. Groups are separated by a double
 /// semicolon unless `flags` has [`CMD_LIST_PRINT_NO_GROUPS`].
-pub unsafe fn cmd_list_print(cmdlist: &cmd_list, flags: c_int) -> *mut u8 {
-    let escaped = flags & CMD_LIST_PRINT_ESCAPED;
+pub unsafe fn cmd_list_print(cmdlist: &cmd_list, flags: c_int) -> String {
+    let escaped = flags & CMD_LIST_PRINT_ESCAPED != 0;
     let no_groups = flags & CMD_LIST_PRINT_NO_GROUPS != 0;
+    let single_separator = if escaped { " \\; " } else { " ; " };
+    let double_separator = if escaped { " \\;\\; " } else { " ;; " };
+
+    let mut buf = String::new();
+    // SAFETY: the commands of a live list are live.
     unsafe {
-        let mut len = 1;
-        let mut buf: *mut u8 = xcalloc(1, len).cast().as_ptr();
-
-        let single_separator = if escaped != 0 { c!(" \\; ") } else { c!(" ; ") };
-        let double_separator = if escaped != 0 {
-            c!(" \\;\\; ")
-        } else {
-            c!(" ;; ")
-        };
-
         for (idx, &cmd) in cmdlist.list.iter().enumerate() {
-            let this = cmd_print(cmd);
-
-            len += strlen(this) + 6;
-            buf = xrealloc_(buf, len).as_ptr();
-
-            strlcat(buf, this, len);
+            buf.push_str(&cmd_print(cmd));
 
             if let Some(&next) = cmdlist.list.get(idx + 1) {
-                let separator = if !no_groups && (*cmd).group != (*next).group {
+                buf.push_str(if !no_groups && (*cmd).group != (*next).group {
                     double_separator
                 } else {
                     single_separator
-                };
-                strlcat(buf, separator, len);
+                });
             }
-
-            free_(this);
         }
-
-        buf
     }
+    buf
 }
 
 /// Get the commands in the list as a slice.

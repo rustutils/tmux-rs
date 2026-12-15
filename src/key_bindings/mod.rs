@@ -105,17 +105,15 @@ pub fn key_bindings_add(
 ) {
     let key = key & !KEYC_MASK_FLAGS;
     if let Some(cmds) = &cmds {
-        // SAFETY: the list is live while `cmds` holds it, and
-        // cmd_list_print returns a new string, freed here.
+        // SAFETY: the list is live while `cmds` holds it.
         unsafe {
             let s = cmd_list_print(&*cmds.as_ptr(), 0);
             log_debug!(
                 "key_bindings_add: {:#x} {} = {}",
                 key,
                 key_string_lookup_key(key, 1),
-                _s(s),
+                s,
             );
-            free_(s);
         }
     }
     // The replaced binding is dropped outside the store, its command list

@@ -30,7 +30,7 @@
 109 protocol/src/imsg_buffer.rs
 13 regsub/src/lib.rs
 26 src/alerts.rs
-82 src/arguments.rs
+72 src/arguments.rs
 21 src/cfg_.rs
 34 src/client_.rs
 60 src/cmd_/cmd_find.rs
@@ -98,7 +98,7 @@
 6 src/tty_keys.rs
 4 src/tty_term_.rs
 5 src/utempter.rs
-7 src/utf8.rs
+5 src/utf8.rs
 2 src/wait_channel/mod.rs
 184 src/window_.rs
 12 src/window_border.rs
@@ -111,5 +111,5 @@
 28 src/window_panes/mod.rs
 24 src/window_switch/mod.rs
 68 src/window_tree/mod.rs
-19 src/xmalloc.rs
+13 src/xmalloc.rs
 51 utf8/src/lib.rs

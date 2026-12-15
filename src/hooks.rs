@@ -96,8 +96,7 @@ unsafe fn hooks_insert_one(
         }
         if log_get_level() != 0 {
             let s = cmd_list_print(&*cmdlist, 0);
-            log_debug!("hooks_insert_one: hook {} is: {}", hd.name, _s(s));
-            free_(s);
+            log_debug!("hooks_insert_one: hook {} is: {}", hd.name, s);
         }
         let new_item = cmdq_get_command(cmdlist, Some(state));
         if !item.is_null() {
