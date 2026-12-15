@@ -985,8 +985,7 @@ pub fn fuzz_format_expand(input: &[u8]) {
             format_flags::FORMAT_NOJOBS,
         );
         format_defaults(ft, null_mut(), None, None, None);
-        let result = format_expand(ft, cstr.as_ptr());
-        free_(result);
+        drop(format_expand(ft, cstr.as_ptr()));
         format_free(ft);
     }
 }
