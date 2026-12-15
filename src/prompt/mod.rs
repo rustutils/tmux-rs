@@ -32,7 +32,7 @@ use std::rc::Rc;
 
 use crate::key_string::key_string_lookup_key;
 use crate::prompt_history::{HistoryPositions, PromptType};
-use crate::utf8::{Utf8Data, Utf8State};
+use crate::utf8::{Utf8Data, utf8_decode};
 use crate::{
     GRID_DEFAULT_CELL, GridCell, KEYC_CTRL, KEYC_IS_UNICODE, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_META,
     KEYC_VI, key_code, keyc, modekey, prompt_flags,
@@ -243,32 +243,6 @@ pub struct Prompt {
     complete: Vec<String>,
     closed: bool,
     look: PromptLook,
-}
-
-/// Decodes `s` into characters as `utf8_fromcstr` does: bytes that are not
-/// part of a valid sequence become characters of their own.
-pub fn utf8_decode(s: &[u8]) -> Vec<Utf8Data> {
-    let mut out = Vec::with_capacity(s.len());
-    let mut i = 0;
-    while i < s.len() {
-        let mut ud = Utf8Data::empty();
-        let mut more = ud.open(s[i]);
-        if more == Utf8State::More {
-            let mut j = i + 1;
-            while j < s.len() && more == Utf8State::More {
-                more = ud.append(s[j]);
-                j += 1;
-            }
-            if more == Utf8State::Done {
-                out.push(ud);
-                i = j;
-                continue;
-            }
-        }
-        out.push(Utf8Data::single(s[i]));
-        i += 1;
-    }
-    out
 }
 
 /// The bytes of `buffer`.

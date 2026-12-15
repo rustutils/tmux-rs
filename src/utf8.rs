@@ -25,11 +25,8 @@
 //! - **vis-escape helpers** (`utf8_strvis`, `utf8_stravis`, `utf8_sanitize`):
 //!   they depend on `compat::vis` (the tmux-rs internal escaper) and
 //!   aren't part of the Unicode core.
-//! - **C-string helpers**: `utf8_fromcstr`, `utf8_tocstr`, `utf8_cstrwidth_`,
-//!   `utf8_padcstr`, `utf8_rpadcstr`, `utf8_strlen`, `utf8_strwidth`:
-//!   manipulate `*mut Utf8Data` arrays and C byte
-//!   strings. They are still useful inside tmux-rs while the rest of the codebase
-//!   migrates to safer idioms.
+//! - **byte string helpers**: `utf8_decode` (C's `utf8_fromcstr`, as a
+//!   `Vec`) and `utf8_cstrwidth_`.
 
 use crate::*;
 
@@ -37,16 +34,9 @@ use crate::*;
 // now use the safe method API (`Utf8Data::single`, `.encode()`, etc.).
 // The freestanding underscore-prefix fns are kept only for use inside
 // this file's own vis and cstring helpers.
-pub(crate) use tmux_utf8::{
-    Utf8Data, Utf8State, utf8_append, utf8_open,
-    utf8_set,
-};
-
-// Shorthand constants for the state values used inside the remaining
-// sentinel-walking helpers below. Path-through-enum
-// (`Utf8State::UTF8_MORE`) also works.
-pub(crate) const UTF8_MORE: Utf8State = Utf8State::More;
-pub(crate) const UTF8_DONE: Utf8State = Utf8State::Done;
+pub(crate) use tmux_utf8::{Utf8Data, Utf8State, utf8_set};
+#[cfg(fuzzing)]
+use tmux_utf8::{utf8_append, utf8_open};
 
 // ---------------------------------------------------------------
 // vis-escape helpers
@@ -175,40 +165,31 @@ pub unsafe fn utf8_sanitize(src: *const u8) -> Vec<u8> {
     utf8_sanitize_(bytes)
 }
 
-// ---------------------------------------------------------------
-// Sentinel-terminated Utf8Data array helpers
-// ---------------------------------------------------------------
-
-pub unsafe fn utf8_fromcstr(mut src: *const u8) -> *mut Utf8Data {
-    unsafe {
-        let mut dst: *mut Utf8Data = null_mut();
-        let mut n = 0;
-
-        while *src != b'\0' {
-            dst = xreallocarray_(dst, n + 1).as_ptr();
-            let mut more = utf8_open(dst.add(n), *src);
-            if more == UTF8_MORE {
-                while {
-                    src = src.add(1);
-                    *src != b'\0' && more == UTF8_MORE
-                } {
-                    more = utf8_append(dst.add(n), *src);
-                }
-                if more == UTF8_DONE {
-                    n += 1;
-                    continue;
-                }
-                src = src.sub((*dst.add(n)).have as usize);
+/// Decodes `s` into characters as C's `utf8_fromcstr` does: a valid
+/// UTF-8 sequence is one character, and a byte that does not start one
+/// is a character on its own (the bytes after it are read again).
+pub fn utf8_decode(s: &[u8]) -> Vec<Utf8Data> {
+    let mut out = Vec::with_capacity(s.len());
+    let mut i = 0;
+    while i < s.len() {
+        let mut ud = Utf8Data::empty();
+        let mut more = ud.open(s[i]);
+        if more == Utf8State::More {
+            let mut j = i + 1;
+            while j < s.len() && more == Utf8State::More {
+                more = ud.append(s[j]);
+                j += 1;
             }
-            utf8_set(dst.add(n), *src);
-            n += 1;
-            src = src.add(1);
+            if more == Utf8State::Done {
+                out.push(ud);
+                i = j;
+                continue;
+            }
         }
-        dst = xreallocarray_(dst, n + 1).as_ptr();
-        (*dst.add(n)).size = 0;
-
-        dst
+        out.push(Utf8Data::single(s[i]));
+        i += 1;
     }
+    out
 }
 
 /// Compute the display width (in terminal columns) of a byte slice,

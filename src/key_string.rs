@@ -227,16 +227,12 @@ pub unsafe fn key_string_lookup_string(mut string: *const u8) -> key_code {
             if mlen <= 0 || mlen > MB_LEN_MAX as i32 {
                 return KEYC_UNKNOWN;
             }
-            m[mlen as usize].write(b'\0');
-
-            let udp: *mut Utf8Data = utf8_fromcstr(m.as_slice().as_ptr().cast());
-            if udp.is_null() || (*udp).size == 0 || (*udp.add(1)).size != 0 {
-                free_(udp);
+            let bytes = std::slice::from_raw_parts(m.as_ptr().cast::<u8>(), mlen as usize);
+            // One whole character, or the key is unknown.
+            let [ud] = utf8_decode(bytes)[..] else {
                 return KEYC_UNKNOWN;
-            }
-            let encoded = (*udp).encode();
-            free_(udp);
-            match encoded {
+            };
+            match ud.encode() {
                 Ok(uc_val) => return uc_val as u64,
                 Err(_) => return KEYC_UNKNOWN,
             }

@@ -6,7 +6,7 @@ use tmux_format::draw::Drawn;
 
 use super::{ScreenWriter, TtyCmd, TtyPos, WriterSink};
 use crate::VisibleRanges;
-use crate::prompt::utf8_decode;
+use crate::utf8::utf8_decode;
 use crate::tty_acs::{tty_acs_double_borders, tty_acs_heavy_borders, tty_acs_rounded_borders};
 use crate::menu_::Menu;
 use crate::{

@@ -26,7 +26,7 @@ use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, SentKey};
 use crate::cmd_::options_access::OptionTree;
 use crate::compat::strtonum_;
 use crate::key_string::{key_string_lookup_bytes, key_string_lookup_name};
-use crate::utf8::{Utf8Data, Utf8State};
+use crate::utf8::utf8_decode;
 use crate::{KEYC_LITERAL, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag, key_code};
 
 pub static CMD_SEND_KEYS_ENTRY: cmd_entry = cmd_entry {
@@ -144,43 +144,10 @@ fn hex_byte(text: &[u8]) -> Option<u8> {
     }
 }
 
-/// The characters of `text` as `utf8_fromcstr` splits them: a valid UTF-8
-/// sequence is one character, any other byte is one on its own.
-fn characters(text: &[u8]) -> Vec<Utf8Data> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < text.len() {
-        let mut ud = Utf8Data::empty();
-        let mut more = ud.open(text[i]);
-        if more == Utf8State::More {
-            loop {
-                i += 1;
-                if i >= text.len() || more != Utf8State::More {
-                    break;
-                }
-                more = ud.append(text[i]);
-            }
-            if more == Utf8State::Done {
-                out.push(ud);
-                continue;
-            }
-            i -= usize::from(ud.have);
-        }
-        let mut one = Utf8Data::empty();
-        one.data[0] = text[i];
-        one.have = 1;
-        one.size = 1;
-        one.width = 1;
-        out.push(one);
-        i += 1;
-    }
-    out
-}
-
 /// The keys of each character of `text`, as send-keys -l sends them.
 /// A character that is no Unicode character is left out.
 fn literal_keys(text: &[u8]) -> Vec<key_code> {
-    characters(text)
+    utf8_decode(text)
         .iter()
         .filter_map(|ud| {
             if ud.size == 1 && ud.data[0] <= 0x7f {
@@ -398,20 +365,20 @@ mod tests {
     }
 
     #[test]
-    fn characters_as_utf8_fromcstr_splits_them() {
+    fn literal_keys_split_characters_as_utf8_fromcstr() {
         crate::screen_write::test_utf8_locale();
         let one = |bytes: &[u8]| {
-            let ud = characters(bytes);
+            let ud = utf8_decode(bytes);
             assert_eq!(ud.len(), 1, "{bytes:?}");
             key_code::from(ud[0].encode().unwrap())
         };
         assert_eq!(literal_keys(b"ab"), [0x61, 0x62]);
         // é is one key, its packed character.
-        assert_eq!(characters("é".as_bytes())[0].size, 2);
+        assert_eq!(utf8_decode("é".as_bytes())[0].size, 2);
         assert_eq!(literal_keys("é".as_bytes()), [one("é".as_bytes())]);
         // A cut sequence: the lead byte is a character on its own and the
         // byte after it is read again.
-        let cut = characters(b"\xc3a");
+        let cut = utf8_decode(b"\xc3a");
         assert_eq!((cut.len(), cut[0].size, cut[0].data[0]), (2, 1, 0xc3));
         assert_eq!(literal_keys(b"\xc3a")[1], 0x61);
     }
