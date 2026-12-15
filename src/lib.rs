@@ -2032,7 +2032,7 @@ struct client_file {
     references: i32,
     stream: i32,
 
-    path: *mut u8,
+    path: CString,
     buffer: *mut evbuffer,
 
     /// I/O buffer for local file operations (output in write mode, input in read mode).

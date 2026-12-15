@@ -22,18 +22,18 @@ use crate::*;
 
 pub static FILE_NEXT_STREAM: atomic::AtomicI32 = atomic::AtomicI32::new(3);
 
-pub unsafe fn file_get_path(c: *mut client, file: *const u8) -> NonNull<u8> {
+/// `file` as an absolute path: as it is if it starts with `/`, otherwise
+/// under the client's working directory.
+pub unsafe fn file_get_path(c: *mut client, file: *const u8) -> CString {
     unsafe {
-        if *file == b'/' {
-            xstrdup(file)
+        let file = CStr::from_ptr(file.cast());
+        if file.to_bytes().starts_with(b"/") {
+            file.to_owned()
         } else {
-            let base = server_client_get_cwd(c, null_mut());
-            NonNull::new(format_nul!(
-                "{}/{}",
-                base.display(),
-                _s(file)
-            ))
-            .unwrap()
+            let mut path = std::os::unix::ffi::OsStringExt::into_vec(server_client_get_cwd(c, null_mut()).into_os_string());
+            path.push(b'/');
+            path.extend_from_slice(file.to_bytes());
+            CString::new(path).unwrap()
         }
     }
 }
@@ -60,7 +60,7 @@ pub unsafe fn file_create_with_peer(
             data: cbdata,
             peer,
             tree: files,
-            path: null_mut(),
+            path: CString::default(),
             event_buf: tmux_event::Evbuffer::new(),
             event_io: None,
             fd: 0,
@@ -101,7 +101,7 @@ pub unsafe fn file_create_with_client(
             data: cbdata,
             peer,
             tree,
-            path: null_mut(),
+            path: CString::default(),
             event_buf: tmux_event::Evbuffer::new(),
             event_io: None,
             fd: 0,
@@ -149,7 +149,6 @@ pub unsafe fn file_free(cf: *mut client_file) {
         }
 
         evbuffer_free((*cf).buffer);
-        free_((*cf).path);
 
         let c = file_client(cf);
         let tree = (*cf).tree;
@@ -176,7 +175,7 @@ unsafe fn file_fire_done_cb(cf: *mut client_file) {
         if let Some(cb) = (*cf).cb
             && ((*cf).closed != 0 || !file_client_dead(cf))
         {
-            cb(c, (*cf).path, (*cf).error, 1, (*cf).buffer, (*cf).data);
+            cb(c, (*cf).path.as_ptr().cast_mut().cast(), (*cf).error, 1, (*cf).buffer, (*cf).data);
         }
         file_free(cf);
     }
@@ -191,7 +190,7 @@ pub unsafe fn file_fire_read(cf: *mut client_file) {
         if let Some(cb) = (*cf).cb {
             cb(
                 file_client(cf),
-                (*cf).path,
+                (*cf).path.as_ptr().cast_mut().cast(),
                 (*cf).error,
                 0,
                 (*cf).buffer,
@@ -228,7 +227,7 @@ pub unsafe fn file_vprint(c: *mut client, args: std::fmt::Arguments) {
             file_push(cf);
         } else {
             let cf = file_create_with_client(c, 1, None, null_mut());
-            (*cf).path = xstrdup(c!("-")).as_ptr();
+            c"-".clone_into(&mut (*cf).path);
 
             // TODO
             evbuffer_add_vprintf((*cf).buffer, args);
@@ -260,7 +259,7 @@ pub unsafe fn file_print_buffer(c: *mut client, data: *mut c_void, size: usize) 
             file_push(cf);
         } else {
             let cf = file_create_with_client(c, 1, None, null_mut());
-            (*cf).path = xstrdup(c!("-")).as_ptr();
+            c"-".clone_into(&mut (*cf).path);
 
             evbuffer_add((*cf).buffer, data, size);
 
@@ -299,7 +298,7 @@ pub unsafe fn file_error_(c: *mut client, args: std::fmt::Arguments) {
             file_push(cf);
         } else {
             let cf = file_create_with_client(c, 2, None, null_mut());
-            (*cf).path = xstrdup(c!("-")).as_ptr();
+            c"-".clone_into(&mut (*cf).path);
 
             evbuffer_add((*cf).buffer, text.as_ptr().cast(), text.len());
 
@@ -339,7 +338,7 @@ pub unsafe fn file_write(
             'skip: {
                 if streq_(path, "-") {
                     cf = file_create_with_client(c, stream as i32, cb, cbdata);
-                    (*cf).path = xstrdup_(c"-").as_ptr();
+                    c"-".clone_into(&mut (*cf).path);
 
                     fd = STDOUT_FILENO;
                     if c.is_null()
@@ -353,7 +352,7 @@ pub unsafe fn file_write(
                 }
 
                 cf = file_create_with_client(c, stream as i32, cb, cbdata);
-                (*cf).path = file_get_path(c, path).as_ptr();
+                (*cf).path = file_get_path(c, path);
 
                 if c.is_null() || (*c).flags.intersects(client_flag::ATTACHED) {
                     if flags & O_APPEND != 0 {
@@ -361,7 +360,7 @@ pub unsafe fn file_write(
                     } else {
                         mode = c!("wb");
                     }
-                    f = fopen((*cf).path, mode);
+                    f = fopen((*cf).path.as_ptr().cast(), mode);
                     if f.is_null() {
                         (*cf).error = errno!();
                         break 'done;
@@ -379,7 +378,7 @@ pub unsafe fn file_write(
             // skip:
             evbuffer_add((*cf).buffer, bdata, bsize);
 
-            msglen = strlen((*cf).path) + 1 + size_of::<msg_write_open>();
+            msglen = (*cf).path.as_bytes_with_nul().len() + size_of::<msg_write_open>();
             if msglen > MAX_IMSGSIZE - IMSG_HEADER_SIZE {
                 (*cf).error = E2BIG;
                 break 'done;
@@ -389,7 +388,7 @@ pub unsafe fn file_write(
             for field in [(*cf).stream, fd, flags] {
                 msg.extend_from_slice(&field.to_ne_bytes());
             }
-            msg.extend_from_slice(CStr::from_ptr((*cf).path.cast()).to_bytes_with_nul());
+            msg.extend_from_slice((*cf).path.as_bytes_with_nul());
             if proc_send((*cf).peer, msgtype::MSG_WRITE_OPEN, -1, msg.as_ptr().cast(), msglen) != 0 {
                 (*cf).error = EINVAL;
                 break 'done;
@@ -421,7 +420,7 @@ pub unsafe fn file_read(
             'skip: {
                 if streq_(path, "-") {
                     cf = file_create_with_client(c, stream as i32, cb, cbdata);
-                    (*cf).path = xstrdup_(c"-").as_ptr();
+                    c"-".clone_into(&mut (*cf).path);
 
                     fd = STDIN_FILENO;
                     if c.is_null()
@@ -435,10 +434,10 @@ pub unsafe fn file_read(
                 }
 
                 cf = file_create_with_client(c, stream as i32, cb, cbdata);
-                (*cf).path = file_get_path(c, path).as_ptr();
+                (*cf).path = file_get_path(c, path);
 
                 if c.is_null() || (*c).flags.intersects(client_flag::ATTACHED) {
-                    f = fopen((*cf).path, c!("rb"));
+                    f = fopen((*cf).path.as_ptr().cast(), c!("rb"));
                     if f.is_null() {
                         (*cf).error = errno!();
                         break 'done;
@@ -462,7 +461,7 @@ pub unsafe fn file_read(
             }
 
             // skip:
-            msglen = strlen((*cf).path) + 1 + size_of::<msg_read_open>();
+            msglen = (*cf).path.as_bytes_with_nul().len() + size_of::<msg_read_open>();
             if msglen > MAX_IMSGSIZE - IMSG_HEADER_SIZE {
                 (*cf).error = E2BIG;
                 break 'done;
@@ -472,7 +471,7 @@ pub unsafe fn file_read(
             for field in [(*cf).stream, fd] {
                 msg.extend_from_slice(&field.to_ne_bytes());
             }
-            msg.extend_from_slice(CStr::from_ptr((*cf).path.cast()).to_bytes_with_nul());
+            msg.extend_from_slice((*cf).path.as_bytes_with_nul());
             if proc_send((*cf).peer, msgtype::MSG_READ_OPEN, -1, msg.as_ptr().cast(), msglen) != 0 {
                 (*cf).error = EINVAL;
                 break 'done;
