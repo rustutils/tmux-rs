@@ -341,7 +341,7 @@ pub unsafe fn window_copy_view_init(
         (*data).mode.viewmode = true;
         (*data).mode.line_numbers = 0;
 
-        (*data).ictx = input_init(null_mut(), null_mut(), null_mut());
+        (*data).ictx = input_init(null_mut());
         (*data).mode.mx = (*data).mode.cx;
         (*data).mode.my = (*data).mode.backing.grid.hsize + (*data).mode.cy - (*data).mode.oy;
         (*data).mode.showmark = false;
@@ -401,7 +401,15 @@ pub unsafe fn window_copy_add(wp: *mut window_pane, parse: bool, text: &[u8]) {
         if parse {
             let backing: *mut screen = &raw mut *(*data).mode.backing;
             let mut text = text.to_vec();
-            input_parse_screen((*data).ictx, backing, WriteTarget::None, text.as_mut_ptr(), text.len());
+            input_parse_screen(
+                (*data).ictx,
+                backing,
+                WriteTarget::None,
+                None,
+                None,
+                text.as_mut_ptr(),
+                text.len(),
+            );
         } else {
             window_copy_draw(wme, |mode, sink, _, _| mode.view_put(sink, text));
         }

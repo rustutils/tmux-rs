@@ -60,11 +60,6 @@ use crate::*;
 /// copy mode keeps a pane's output in. Made by [`input_init`].
 pub struct input_ctx {
     parser: InputParser,
-    /// Where answers to the program go (a popup job's output), or null.
-    /// Borrowed, not owned.
-    event: *mut evbuffer,
-    /// The colours the program sets, or null.
-    palette: *mut colour_palette,
     /// The client a popup is shown on, whose terminal gets the
     /// clipboard the popup's program sets.
     client: Option<ClientId>,
@@ -220,17 +215,11 @@ unsafe fn input_apply_timer(wp: *mut window_pane) {
 }
 
 /// Makes a parser for a screen without a pane (a popup, copy mode).
-/// Answers go to `evb` and colours to `palette`, either may be null.
-/// `c` is the client a popup is shown on, or null.
-pub unsafe fn input_init(
-    evb: *mut evbuffer,
-    palette: *mut colour_palette,
-    c: *mut client,
-) -> *mut input_ctx {
+/// `c` is the client a popup is shown on, or null. Where answers and
+/// colours go is given to each [`input_parse_screen`].
+pub unsafe fn input_init(c: *mut client) -> *mut input_ctx {
     Box::into_raw(Box::new(input_ctx {
         parser: InputParser::new(),
-        event: evb,
-        palette,
         client: if c.is_null() {
             None
         } else {
@@ -652,11 +641,15 @@ pub unsafe fn input_parse_buffer(wp: *mut window_pane, buf: *mut u8, len: usize)
     }
 }
 
-/// Parse given input for screen.
+/// Parse given input for screen. Answers to the program go to
+/// `answers` (a popup job's output) and the colours it sets to
+/// `palette`, both borrowed for this call only.
 pub unsafe fn input_parse_screen(
     ictx: *mut input_ctx,
     s: *mut screen,
     write_target: WriteTarget,
+    answers: Option<&mut evbuffer>,
+    palette: Option<&mut colour_palette>,
     buf: *mut u8,
     len: usize,
 ) {
@@ -670,8 +663,8 @@ pub unsafe fn input_parse_screen(
         screen_write_start_target(sctx, s, write_target);
         let target = Target {
             wp: null_mut(),
-            event: (*ictx).event,
-            palette: (*ictx).palette,
+            event: answers.map_or(null_mut(), std::ptr::from_mut),
+            palette: palette.map_or(null_mut(), std::ptr::from_mut),
             client: (*ictx).client,
         };
         input_run(
@@ -980,6 +973,7 @@ pub fn fuzz_input_parse(data: &[u8]) {
     // allocation overhead per call. The parser is reset between calls.
     static mut ICTX: *mut input_ctx = std::ptr::null_mut();
     static mut SCREEN: *mut screen = std::ptr::null_mut();
+    static mut PALETTE: *mut colour_palette = std::ptr::null_mut();
 
     INIT.call_once(|| unsafe {
         // Input parser needs global options for some escape sequence handling.
@@ -1002,8 +996,8 @@ pub fn fuzz_input_parse(data: &[u8]) {
             }
         }
 
-        let palette = Box::leak(Box::new(crate::colour::colour_palette_init()));
-        ICTX = input_init(null_mut(), &raw mut *palette, null_mut());
+        PALETTE = Box::into_raw(Box::new(crate::colour::colour_palette_init()));
+        ICTX = input_init(null_mut());
 
         SCREEN = Box::into_raw(Box::new(screen::new(80, 24, 1000)));
     });
@@ -1020,6 +1014,8 @@ pub fn fuzz_input_parse(data: &[u8]) {
             ICTX,
             SCREEN,
             WriteTarget::None,
+            None,
+            PALETTE.as_mut(),
             data.as_ptr() as *mut u8,
             data.len(),
         );
@@ -1084,7 +1080,7 @@ mod tests {
                 let answers = Box::into_raw(Box::new(Evbuffer::new()));
                 let screen = Box::into_raw(Box::new(screen::new(cols, rows, 0)));
                 Popup {
-                    ictx: input_init(answers, palette, null_mut()),
+                    ictx: input_init(null_mut()),
                     screen,
                     palette,
                     answers,
@@ -1099,6 +1095,8 @@ mod tests {
                     self.ictx,
                     self.screen,
                     WriteTarget::None,
+                    self.answers.as_mut(),
+                    self.palette.as_mut(),
                     bytes.as_ptr().cast_mut(),
                     bytes.len(),
                 );

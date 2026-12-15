@@ -428,10 +428,13 @@ pub unsafe fn popup_job_update_cb(job: JobId) {
         let Some(ictx) = (*pd).ictx.as_deref_mut() else {
             return;
         };
+        // The program's answers go to the job's output.
         input_parse_screen(
             ictx,
             s,
             WriteTarget::Popup((*pd).c),
+            job_get_output(job).as_mut(),
+            Some(&mut (*pd).palette),
             data,
             size,
         );
@@ -650,11 +653,11 @@ pub unsafe fn popup_display(
         );
         // job_run fails if fork, forkpty or socketpair do (upstream
         // 67e6f824 and 65e81157).
-        let Some(job) = pd.job else {
+        if pd.job.is_none() {
             popup_free(pd);
             return -1;
-        };
-        pd.ictx = Some(Box::from_raw(input_init(job_get_output(job), &raw mut pd.palette, c)));
+        }
+        pd.ictx = Some(Box::from_raw(input_init(c)));
 
         server_client_set_overlay(c, 0, ClientOverlay::Popup(pd));
         0
