@@ -19,13 +19,13 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::window_op::WindowOp;
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_KILL_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "kill-window",
     alias: Some("killw"),
 
-    args: args_parse::new("af:t:", 0, 0, None),
+    args: ArgsParse::new("af:t:", 0, 0, None),
     usage: "[-a] [-f filter] [-t target-window]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),
@@ -39,7 +39,7 @@ pub static CMD_UNLINK_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "unlink-window",
     alias: Some("unlinkw"),
 
-    args: args_parse::new("kt:", 0, 0, None),
+    args: ArgsParse::new("kt:", 0, 0, None),
     usage: "[-k] [-t target-window]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),

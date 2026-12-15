@@ -18,13 +18,13 @@
 
 use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::pane_op::{Direction, PaneOp, SelectPane};
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_SELECT_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "select-pane",
     alias: Some("selectp"),
 
-    args: args_parse::new("DdegLlMmP:RT:t:UZ", 0, 0, None), // -P and -g deprecated
+    args: ArgsParse::new("DdegLlMmP:RT:t:UZ", 0, 0, None), // -P and -g deprecated
     usage: "[-DdeLlMmRUZ] [-T title] [-t target-pane]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
@@ -38,7 +38,7 @@ pub static CMD_LAST_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "last-pane",
     alias: Some("lastp"),
 
-    args: args_parse::new("det:Z", 0, 0, None),
+    args: ArgsParse::new("det:Z", 0, 0, None),
     usage: "[-deZ] [-t target-window]",
 
     target: CmdEntryFlag::new(

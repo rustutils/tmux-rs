@@ -19,13 +19,13 @@
 use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, QuietError};
 use crate::key_string::key_string_lookup_bytes;
-use crate::{KEYC_MASK_FLAGS, args_parse, CmdEntry, CmdEntryFlag, CmdFlag};
+use crate::{KEYC_MASK_FLAGS, ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_UNBIND_KEY_ENTRY: CmdEntry = CmdEntry {
     name: "unbind-key",
     alias: Some("unbind"),
 
-    args: args_parse::new("anqT:", 0, 1, None),
+    args: ArgsParse::new("anqT:", 0, 1, None),
     usage: "[-anq] [-T key-table] key",
 
     flags: CmdFlag::CMD_AFTERHOOK,

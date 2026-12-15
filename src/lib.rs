@@ -1072,7 +1072,7 @@ struct WindowMode {
     flags: WindowModeFlags,
     default_format: Option<&'static str>,
 
-    init: unsafe fn(NonNull<WindowModeEntry>, *mut CmdFindState, *mut args) -> *mut Screen,
+    init: unsafe fn(NonNull<WindowModeEntry>, *mut CmdFindState, *mut Args) -> *mut Screen,
     free: unsafe fn(NonNull<WindowModeEntry>),
     resize: unsafe fn(NonNull<WindowModeEntry>, u32, u32),
     update: Option<unsafe fn(NonNull<WindowModeEntry>)>,
@@ -1097,7 +1097,7 @@ struct WindowMode {
             *mut Client,
             *mut Session,
             Option<WinlinkId>,
-            *mut args,
+            *mut Args,
             *mut MouseEvent,
         ),
     >,
@@ -1716,7 +1716,7 @@ struct Tty {
 /// Replaces the C-style `args_type` and `args_value_union` pair. The string variant
 /// owns its allocation via `CString`. The commands variant carries a refcounted
 /// `*mut CmdListInner` and a lazily-populated cached printable form.
-enum args_value {
+enum ArgsValue {
     #[cfg_attr(not(test), expect(dead_code, reason = "only the tests construct it"))]
     None,
     String {
@@ -1728,33 +1728,33 @@ enum args_value {
     },
 }
 
-impl args_value {
+impl ArgsValue {
     /// Create a `String` variant holding `string`.
     fn new_string(string: std::ffi::CString) -> Self {
-        args_value::String { string }
+        ArgsValue::String { string }
     }
 
     /// Create a `Commands` variant. Does NOT bump the refcount. The caller is
     /// responsible for ensuring the cmdlist refcount accounts for this owner.
     fn new_commands(cmdlist: *mut CmdListInner) -> Self {
-        args_value::Commands {
+        ArgsValue::Commands {
             cmdlist,
             cached: std::cell::OnceCell::new(),
         }
     }
 }
 
-impl Clone for args_value {
+impl Clone for ArgsValue {
     fn clone(&self) -> Self {
         unsafe {
             match self {
-                args_value::None => args_value::None,
-                args_value::String { string } => args_value::String {
+                ArgsValue::None => ArgsValue::None,
+                ArgsValue::String { string } => ArgsValue::String {
                     string: string.clone(),
                 },
-                args_value::Commands { cmdlist, .. } => {
+                ArgsValue::Commands { cmdlist, .. } => {
                     (**cmdlist).references += 1;
-                    args_value::Commands {
+                    ArgsValue::Commands {
                         cmdlist: *cmdlist,
                         cached: std::cell::OnceCell::new(),
                     }
@@ -1764,11 +1764,11 @@ impl Clone for args_value {
     }
 }
 
-impl Drop for args_value {
+impl Drop for ArgsValue {
     fn drop(&mut self) {
         // CString and OnceCell<CString> handle their own deallocation.
         // Only the cmdlist needs manual cleanup.
-        if let args_value::Commands { cmdlist, .. } = self {
+        if let ArgsValue::Commands { cmdlist, .. } = self {
             unsafe {
                 cmd_list_free(*cmdlist);
             }
@@ -1779,7 +1779,7 @@ impl Drop for args_value {
 /// Arguments parsing type.
 
 #[derive(Eq, PartialEq)]
-enum args_parse_type {
+enum ArgsParseType {
     ARGS_PARSE_INVALID,
     ARGS_PARSE_STRING,
     ARGS_PARSE_COMMANDS_OR_STRING,
@@ -1790,17 +1790,17 @@ enum args_parse_type {
 /// A command's argument parse callback: given the arguments parsed so far
 /// (the flags and the values before this one) and the index of the value,
 /// says what kind of value it may be.
-type args_parse_cb = Option<fn(crate::cmd_::context::CmdArgs<'_>, u32) -> args_parse_type>;
+type ArgsParseCb = Option<fn(crate::cmd_::context::CmdArgs<'_>, u32) -> ArgsParseType>;
 
-struct args_parse {
+struct ArgsParse {
     template: &'static str,
     lower: i32,
     upper: i32,
-    cb: args_parse_cb,
+    cb: ArgsParseCb,
 }
 
-impl args_parse {
-    const fn new(template: &'static str, lower: i32, upper: i32, cb: args_parse_cb) -> Self {
+impl ArgsParse {
+    const fn new(template: &'static str, lower: i32, upper: i32, cb: ArgsParseCb) -> Self {
         Self {
             template,
             lower,
@@ -1985,7 +1985,7 @@ struct CmdEntry {
     name: &'static str,
     alias: Option<&'static str>,
 
-    args: args_parse,
+    args: ArgsParse,
     usage: &'static str,
 
     source: CmdEntryFlag,
@@ -2371,8 +2371,8 @@ bitflags::bitflags! {
     }
 }
 
-// unsafe fn args_get(_: *mut args, _: c_uchar) -> *const c_char;
-unsafe fn args_get_(args: *mut args, flag: char) -> *const u8 {
+// unsafe fn args_get(_: *mut Args, _: c_uchar) -> *const c_char;
+unsafe fn args_get_(args: *mut Args, flag: char) -> *const u8 {
     debug_assert!(flag.is_ascii());
     unsafe { args_get(args, flag as u8) }
 }

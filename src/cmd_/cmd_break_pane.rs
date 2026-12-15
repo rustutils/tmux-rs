@@ -18,13 +18,13 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::pane_op::{BreakPane, FloatingArgs, PaneOp};
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_BREAK_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "break-pane",
     alias: Some("breakp"),
 
-    args: args_parse::new("abdPF:n:s:t:Wx:X:y:Y:", 0, 0, None),
+    args: ArgsParse::new("abdPF:n:s:t:Wx:X:y:Y:", 0, 0, None),
     usage: "[-abdPW] [-F format] [-n window-name] [-s src-pane] [-t dst-window] [-x width] [-y height] \
             [-X x-position] [-Y y-position]",
 

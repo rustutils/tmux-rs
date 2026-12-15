@@ -545,7 +545,7 @@ pub unsafe fn cmdq_insert_hook_(
                 payload.set_string(&key, cstr_to_string_lossy(value));
             }
             for (i, av) in args_flag_values(args, flag).iter().enumerate() {
-                if let args_value::String { string } = av {
+                if let ArgsValue::String { string } = av {
                     payload.set_string(
                         &format!("flag_{}_{i}", flag as char),
                         string.to_string_lossy(),

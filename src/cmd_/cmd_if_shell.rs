@@ -25,7 +25,7 @@
 use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::wait::{JobDone, JobSpec, PreparedCommands, WaitOn};
 use crate::{
-    args_parse, args_parse_type, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType,
+    ArgsParse, ArgsParseType, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType,
     CmdFlag,
 };
 
@@ -33,7 +33,7 @@ pub static CMD_IF_SHELL_ENTRY: CmdEntry = CmdEntry {
     name: "if-shell",
     alias: Some("if"),
 
-    args: args_parse::new("bFt:", 2, 3, Some(cmd_if_shell_args_parse)),
+    args: ArgsParse::new("bFt:", 2, 3, Some(cmd_if_shell_args_parse)),
     usage: "[-bF] [-t target-pane] shell-command command [command]",
 
     target: CmdEntryFlag::new(
@@ -48,11 +48,11 @@ pub static CMD_IF_SHELL_ENTRY: CmdEntry = CmdEntry {
 };
 
 /// The two commands may be command blocks.
-fn cmd_if_shell_args_parse(_: CmdArgs<'_>, idx: u32) -> args_parse_type {
+fn cmd_if_shell_args_parse(_: CmdArgs<'_>, idx: u32) -> ArgsParseType {
     if idx == 1 || idx == 2 {
-        args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING
+        ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING
     } else {
-        args_parse_type::ARGS_PARSE_STRING
+        ArgsParseType::ARGS_PARSE_STRING
     }
 }
 

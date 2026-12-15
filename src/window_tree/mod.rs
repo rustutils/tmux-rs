@@ -862,7 +862,7 @@ unsafe fn window_tree_get_key(
 unsafe fn window_tree_init(
     wme: NonNull<WindowModeEntry>,
     fs: *mut CmdFindState,
-    args: *mut args,
+    args: *mut Args,
 ) -> *mut Screen {
     unsafe {
         let wp: *mut WindowPane = pane_ptr_from_id((*wme.as_ptr()).wp);

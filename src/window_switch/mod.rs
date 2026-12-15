@@ -251,7 +251,7 @@ unsafe fn switch_redraw(data: &mut SwitchData) {
 }
 
 /// Starts the mode on the pane (`window_switch_init`).
-unsafe fn window_switch_init(wme: NonNull<WindowModeEntry>, fs: *mut CmdFindState, args: *mut args) -> *mut Screen {
+unsafe fn window_switch_init(wme: NonNull<WindowModeEntry>, fs: *mut CmdFindState, args: *mut Args) -> *mut Screen {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
         let has = |flag| !args.is_null() && args_has(args, flag);

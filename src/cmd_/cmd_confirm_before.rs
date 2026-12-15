@@ -25,13 +25,13 @@
 use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::wait::{ParsedCommands, PromptAnswer, PromptReply, PromptSpec, WaitOn};
 use crate::prompt_history::PromptType;
-use crate::{args_parse, args_parse_type, CmdEntry, CmdEntryFlag, CmdFlag, prompt_flags};
+use crate::{ArgsParse, ArgsParseType, CmdEntry, CmdEntryFlag, CmdFlag, prompt_flags};
 
 pub static CMD_CONFIRM_BEFORE_ENTRY: CmdEntry = CmdEntry {
     name: "confirm-before",
     alias: Some("confirm"),
 
-    args: args_parse::new("bc:p:t:y", 1, 1, Some(cmd_confirm_before_args_parse)),
+    args: ArgsParse::new("bc:p:t:y", 1, 1, Some(cmd_confirm_before_args_parse)),
     usage: "[-by] [-c confirm-key] [-p prompt] [-t target-client] command",
 
     flags: CmdFlag::CMD_CLIENT_TFLAG,
@@ -41,8 +41,8 @@ pub static CMD_CONFIRM_BEFORE_ENTRY: CmdEntry = CmdEntry {
 };
 
 /// The command may be a command block.
-fn cmd_confirm_before_args_parse(_: CmdArgs<'_>, _: u32) -> args_parse_type {
-    args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING
+fn cmd_confirm_before_args_parse(_: CmdArgs<'_>, _: u32) -> ArgsParseType {
+    ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING
 }
 
 /// confirm-before's errors.

@@ -19,13 +19,13 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::pane_op::{Direction, FloatingMove, JoinPane, MoveFloating, PaneOp, TiledSize};
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_JOIN_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "join-pane",
     alias: Some("joinp"),
 
-    args: args_parse::new("bdfhvp:l:s:t:", 0, 0, None),
+    args: ArgsParse::new("bdfhvp:l:s:t:", 0, 0, None),
     usage: "[-bdfhv] [-l size] [-s src-pane] [-t dst-pane]",
 
     source: CmdEntryFlag::new(
@@ -43,7 +43,7 @@ pub static CMD_MOVE_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "move-pane",
     alias: Some("movep"),
 
-    args: args_parse::new("bdD::fhMvl:L::P:R::s:t:U::X:Y:z:", 0, 0, None),
+    args: ArgsParse::new("bdD::fhMvl:L::P:R::s:t:U::X:Y:z:", 0, 0, None),
     usage: "[-bdfhMv] [-D lines] [-l size] [-L columns] [-P position] [-R columns] [-s src-pane] [-t dst-pane] \
             [-U lines] [-X x-position] [-Y y-position] [-z z-index]",
 

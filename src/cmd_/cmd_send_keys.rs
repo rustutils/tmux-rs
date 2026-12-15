@@ -27,13 +27,13 @@ use crate::cmd_::options_access::OptionTree;
 use crate::compat::strtonum_;
 use crate::key_string::{key_string_lookup_bytes, key_string_lookup_name};
 use crate::utf8::utf8_decode;
-use crate::{KEYC_LITERAL, args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag, KeyCode};
+use crate::{KEYC_LITERAL, ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag, KeyCode};
 
 pub static CMD_SEND_KEYS_ENTRY: CmdEntry = CmdEntry {
     name: "send-keys",
     alias: Some("send"),
 
-    args: args_parse::new("c:FHKlMN:Rt:X", 0, -1, None),
+    args: ArgsParse::new("c:FHKlMN:Rt:X", 0, -1, None),
     usage: "[-FHKlMRX] [-c target-client] [-N repeat-count] [-t target-pane] [key ...]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
@@ -51,7 +51,7 @@ pub static CMD_SEND_PREFIX_ENTRY: CmdEntry = CmdEntry {
     name: "send-prefix",
     alias: None,
 
-    args: args_parse::new("2t:", 0, 0, None),
+    args: ArgsParse::new("2t:", 0, 0, None),
     usage: "[-2] [-t target-pane]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),

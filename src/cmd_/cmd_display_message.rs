@@ -19,7 +19,7 @@
 use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, MessageLook};
 use crate::compat::strtonum_;
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 /// The message without -F or an argument.
 const DISPLAY_MESSAGE_TEMPLATE: &[u8] =
@@ -29,7 +29,7 @@ pub static CMD_DISPLAY_MESSAGE_ENTRY: CmdEntry = CmdEntry {
     name: "display-message",
     alias: Some("display"),
 
-    args: args_parse::new("aCc:d:jlINpt:F:v", 0, 1, None),
+    args: ArgsParse::new("aCc:d:jlINpt:F:v", 0, 1, None),
     usage: "[-aCIjlNpv] [-c target-client] [-d delay] [-F format] [-t target-pane] [message]",
 
     target: CmdEntryFlag::new(

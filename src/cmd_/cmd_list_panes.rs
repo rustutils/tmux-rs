@@ -20,7 +20,7 @@
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope, FormatValue};
 use crate::sort::SortCriteria;
 use crate::{
-    SessionId, WinlinkId, args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags,
+    SessionId, WinlinkId, ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags,
     CmdFindType, CmdFlag,
 };
 
@@ -28,7 +28,7 @@ pub static CMD_LIST_PANES_ENTRY: CmdEntry = CmdEntry {
     name: "list-panes",
     alias: Some("lsp"),
 
-    args: args_parse::new("aF:f:O:rst:", 0, 0, None),
+    args: ArgsParse::new("aF:f:O:rst:", 0, 0, None),
     usage: "[-asr] [-F format] [-f filter] [-O order][-t target-window]",
 
     target: CmdEntryFlag::new(

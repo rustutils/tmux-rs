@@ -18,13 +18,13 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::pane_op::{Direction, PaneOp, ResizePane};
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_RESIZE_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "resize-pane",
     alias: Some("resizep"),
 
-    args: args_parse::new("D::L::MR::Tt:U::x:y:Z", 0, 1, None),
+    args: ArgsParse::new("D::L::MR::Tt:U::x:y:Z", 0, 1, None),
     usage: "[-MTZ] [-D lines] [-L columns] [-R columns] [-U lines] [-x width] [-y height] [-t target-pane]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),

@@ -24,13 +24,13 @@ use crate::cmd_::options_access::{OptionTree, OptionView, scope_from_flags, scop
 use crate::options_::store::{ArrayKey, MatchError};
 use crate::options_::options_match;
 use crate::options_table::OPTIONS_TABLE;
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_SHOW_OPTIONS_ENTRY: CmdEntry = CmdEntry {
     name: "show-options",
     alias: Some("show"),
 
-    args: args_parse::new("AgF:Hpqst:vw", 0, 1, None),
+    args: ArgsParse::new("AgF:Hpqst:vw", 0, 1, None),
     usage: "[-AgHpqsvw] [-F format] [-t target-pane] [option]",
 
     target: CmdEntryFlag::new(
@@ -48,7 +48,7 @@ pub static CMD_SHOW_WINDOW_OPTIONS_ENTRY: CmdEntry = CmdEntry {
     name: "show-window-options",
     alias: Some("showw"),
 
-    args: args_parse::new("F:gvt:", 0, 1, None),
+    args: ArgsParse::new("F:gvt:", 0, 1, None),
     usage: "[-gv] [-F format] [-t target-window] [option]",
 
     target: CmdEntryFlag::new(
@@ -67,7 +67,7 @@ pub static CMD_SHOW_HOOKS_ENTRY: CmdEntry = CmdEntry {
     name: "show-hooks",
     alias: None,
 
-    args: args_parse::new("BF:gpt:w", 0, 1, None),
+    args: ArgsParse::new("BF:gpt:w", 0, 1, None),
     usage: "[-Bgpw] [-F format] [-t target-pane] [hook]",
 
     target: CmdEntryFlag::new(

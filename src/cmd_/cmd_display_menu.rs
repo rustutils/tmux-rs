@@ -32,14 +32,14 @@ use crate::menu::{Menu, menu_flags};
 use crate::options_::{OPTION_TABLE, OptionId, option_id};
 use crate::placement::{self, Placed};
 use crate::{
-    args_parse, args_parse_type, box_lines, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag,
+    ArgsParse, ArgsParseType, box_lines, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag,
 };
 
 pub static CMD_DISPLAY_MENU_ENTRY: CmdEntry = CmdEntry {
     name: "display-menu",
     alias: Some("menu"),
 
-    args: args_parse::new(
+    args: ArgsParse::new(
         "b:c:C:H:s:S:MOt:T:x:y:",
         1,
         -1,
@@ -57,7 +57,7 @@ pub static CMD_DISPLAY_POPUP_ENTRY: CmdEntry = CmdEntry {
     name: "display-popup",
     alias: Some("popup"),
 
-    args: args_parse::new("Bb:Cc:d:e:Eh:kNs:S:t:T:w:x:y:", 0, -1, None),
+    args: ArgsParse::new("Bb:Cc:d:e:Eh:kNs:S:t:T:w:x:y:", 0, -1, None),
     usage: "[-BCEkN] [-b border-lines] [-c target-client] [-d start-directory] [-e environment] [-h height] [-s style] [-S border-style] [-t target-pane] [-T title] [-w width] [-x position] [-y position] [shell-command [argument ...]]",
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
 
@@ -69,12 +69,12 @@ pub static CMD_DISPLAY_POPUP_ENTRY: CmdEntry = CmdEntry {
 /// The arguments are items of three: a name, a key and a command, which
 /// may be a command block. An empty name is a separator, which has no key
 /// or command.
-fn cmd_display_menu_args_parse(args: CmdArgs<'_>, idx: u32) -> args_parse_type {
+fn cmd_display_menu_args_parse(args: CmdArgs<'_>, idx: u32) -> ArgsParseType {
     let mut i: u32 = 0;
 
     let mut type_;
     loop {
-        type_ = args_parse_type::ARGS_PARSE_STRING;
+        type_ = ArgsParseType::ARGS_PARSE_STRING;
         if i == idx {
             break;
         }
@@ -86,13 +86,13 @@ fn cmd_display_menu_args_parse(args: CmdArgs<'_>, idx: u32) -> args_parse_type {
         }
         i += 1;
 
-        type_ = args_parse_type::ARGS_PARSE_STRING;
+        type_ = ArgsParseType::ARGS_PARSE_STRING;
         if i == idx {
             break;
         }
         i += 1;
 
-        type_ = args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING;
+        type_ = ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING;
         if i == idx {
             break;
         }
@@ -367,7 +367,7 @@ mod tests {
             .map(|i| {
                 matches!(
                     cmd_display_menu_args_parse(CmdArgs::new(&t), i),
-                    args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING
+                    ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING
                 )
             })
             .collect()

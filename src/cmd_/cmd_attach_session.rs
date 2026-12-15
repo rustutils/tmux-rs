@@ -20,13 +20,13 @@
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, QuietError};
 use crate::cmd_::session_op::{Attach, Others, SessionOp};
 use crate::sort::SortCriteria;
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_ATTACH_SESSION_ENTRY: CmdEntry = CmdEntry {
     name: "attach-session",
     alias: Some("attach"),
 
-    args: args_parse::new("c:dEf:rt:x", 0, 0, None),
+    args: ArgsParse::new("c:dEf:rt:x", 0, 0, None),
     usage: "[-dErx] [-c working-directory] [-f flags] [-t target-session]",
 
     flags: CmdFlag::CMD_STARTSERVER.union(CmdFlag::CMD_READONLY),

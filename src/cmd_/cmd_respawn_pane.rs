@@ -18,13 +18,13 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::pane_op::{PaneOp, SpawnRequest};
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_RESPAWN_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "respawn-pane",
     alias: Some("respawnp"),
 
-    args: args_parse::new("c:e:Ekt:", 0, -1, None),
+    args: ArgsParse::new("c:e:Ekt:", 0, -1, None),
     usage: "[-Ek] [-c start-directory] [-e environment] [-t target-pane] [shell-command [argument ...]]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),

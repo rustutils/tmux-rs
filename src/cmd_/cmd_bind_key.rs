@@ -19,13 +19,13 @@
 use crate::ByteText;
 use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::key_string::key_string_lookup_bytes;
-use crate::{args_parse, args_parse_type, CmdEntry, CmdEntryFlag, CmdFlag};
+use crate::{ArgsParse, ArgsParseType, CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_BIND_KEY_ENTRY: CmdEntry = CmdEntry {
     name: "bind-key",
     alias: Some("bind"),
 
-    args: args_parse::new("nrN:T:", 1, -1, Some(cmd_bind_key_args_parse)),
+    args: ArgsParse::new("nrN:T:", 1, -1, Some(cmd_bind_key_args_parse)),
     usage: "[-nr] [-T key-table] [-N note] key [command [argument ...]]",
 
     flags: CmdFlag::CMD_AFTERHOOK,
@@ -35,8 +35,8 @@ pub static CMD_BIND_KEY_ENTRY: CmdEntry = CmdEntry {
 };
 
 /// The command may be a command block.
-fn cmd_bind_key_args_parse(_args: CmdArgs<'_>, _idx: u32) -> args_parse_type {
-    args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING
+fn cmd_bind_key_args_parse(_args: CmdArgs<'_>, _idx: u32) -> ArgsParseType {
+    ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING
 }
 
 /// Errors of bind-key, with C's messages.

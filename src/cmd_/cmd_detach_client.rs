@@ -17,13 +17,13 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
-use crate::{ClientId, args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ClientId, ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_DETACH_CLIENT_ENTRY: CmdEntry = CmdEntry {
     name: "detach-client",
     alias: Some("detach"),
 
-    args: args_parse::new("aE:s:t:P", 0, 0, None),
+    args: ArgsParse::new("aE:s:t:P", 0, 0, None),
     usage: "[-aP] [-E shell-command] [-s target-session] [-t target-client]",
 
     source: CmdEntryFlag::new(
@@ -41,7 +41,7 @@ pub static CMD_SUSPEND_CLIENT_ENTRY: CmdEntry = CmdEntry {
     name: "suspend-client",
     alias: Some("suspendc"),
 
-    args: args_parse::new("t:", 0, 0, None),
+    args: ArgsParse::new("t:", 0, 0, None),
     usage: "[-t target-client]",
 
     flags: CmdFlag::CMD_CLIENT_TFLAG,

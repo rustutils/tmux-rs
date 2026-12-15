@@ -235,7 +235,7 @@ pub unsafe fn window_client_get_key(
 pub unsafe fn window_client_init(
     wme: NonNull<WindowModeEntry>,
     _fs: *mut CmdFindState,
-    args: *mut args,
+    args: *mut Args,
 ) -> *mut Screen {
     unsafe {
         let wp: *mut WindowPane = pane_ptr_from_id((*wme.as_ptr()).wp);

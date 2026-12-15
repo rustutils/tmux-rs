@@ -144,18 +144,18 @@ unsafe fn cmd_with_ctx<R>(
 ) -> (R, Result<(), Box<dyn std::error::Error>>) {
     unsafe {
         let item = if place.item.is_some() { waiter_item(place.item) } else { null_mut() };
-        let empty = args {
+        let empty = Args {
             tree: std::collections::BTreeMap::default(),
             values: Vec::new(),
         };
-        let args: *const args = if item.is_null() {
+        let args: *const Args = if item.is_null() {
             &raw const empty
         } else {
             let args = cmd_get_args((*item).cmd);
             // Command blocks among the arguments are printed into their
             // cache, so CmdArgs::string can return them.
             for value in &(*args).values {
-                if matches!(value, args_value::Commands { .. }) {
+                if matches!(value, ArgsValue::Commands { .. }) {
                     args_value_as_string(value);
                 }
             }
@@ -800,7 +800,7 @@ impl CmdHost for ItemHost {
             let args = cmd_get_args((*self.item).cmd);
             let count = args_count(args) as usize;
             if count == from + 1
-                && let Some(args_value::Commands { cmdlist, .. }) = args_value(args, from as u32)
+                && let Some(ArgsValue::Commands { cmdlist, .. }) = args_value(args, from as u32)
             {
                 (**cmdlist).references += 1;
                 let list = CmdList::from_raw(NonNull::new(*cmdlist).expect("parsed commands"));

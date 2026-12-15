@@ -24,7 +24,7 @@ use crate::cmd_::{CMD_TABLE, cmd_find};
 use crate::key_string::{key_string_lookup_key, key_string_lookup_name};
 use crate::utf8::utf8_cstrwidth_;
 use crate::{
-    KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_NONE, KEYC_UNKNOWN, args_parse, CmdEntry,
+    KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_NONE, KEYC_UNKNOWN, ArgsParse, CmdEntry,
     CmdEntryFlag, CmdFlag,
 };
 
@@ -51,7 +51,7 @@ pub static CMD_LIST_KEYS_ENTRY: CmdEntry = CmdEntry {
     name: "list-keys",
     alias: Some("lsk"),
 
-    args: args_parse::new("1aF:NO:P:rT:", 0, 1, None),
+    args: ArgsParse::new("1aF:NO:P:rT:", 0, 1, None),
     usage: "[-1aNr] [-F format] [-O order] [-P prefix-string][-T key-table] [key]",
 
     flags: CmdFlag::CMD_STARTSERVER.union(CmdFlag::CMD_AFTERHOOK),
@@ -64,7 +64,7 @@ pub static CMD_LIST_COMMANDS_ENTRY: CmdEntry = CmdEntry {
     name: "list-commands",
     alias: Some("lscm"),
 
-    args: args_parse::new("F:", 0, 1, None),
+    args: ArgsParse::new("F:", 0, 1, None),
     usage: "[-F format] [command]",
 
     flags: CmdFlag::CMD_STARTSERVER.union(CmdFlag::CMD_AFTERHOOK),

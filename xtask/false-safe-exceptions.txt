@@ -13,8 +13,8 @@ src/utf8.rs:fuzz_utf8_decode
 # Clone and Drop cannot be unsafe. They rely on the Commands variant
 # holding a live, reference counted command list, which the public
 # variant cannot enforce. Goes away when cmd_list is owned (F8).
-src/lib.rs:args_value::clone
-src/lib.rs:args_value::drop
+src/lib.rs:ArgsValue::clone
+src/lib.rs:ArgsValue::drop
 
 # Drop cannot be unsafe. The variant holds a reference counted command
 # list. Goes away when cmd_list is owned (F8).

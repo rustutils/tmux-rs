@@ -276,7 +276,7 @@ pub unsafe fn window_copy_common_init(
 pub unsafe fn window_copy_init(
     wme: NonNull<WindowModeEntry>,
     _fs: *mut CmdFindState,
-    args: *mut args,
+    args: *mut Args,
 ) -> *mut Screen {
     let wme = wme.as_ptr();
     unsafe {
@@ -327,7 +327,7 @@ pub unsafe fn window_copy_init(
 pub unsafe fn window_copy_view_init(
     wme: NonNull<WindowModeEntry>,
     _fs: *mut CmdFindState,
-    _args: *mut args,
+    _args: *mut Args,
 ) -> *mut Screen {
     let wme = wme.as_ptr();
     unsafe {
@@ -581,7 +581,7 @@ pub unsafe fn window_copy_command(
     c: *mut Client,
     s: *mut Session,
     wl: Option<WinlinkId>,
-    args: *mut args,
+    args: *mut Args,
     m: *mut MouseEvent,
 ) {
     unsafe {
@@ -662,8 +662,8 @@ unsafe fn window_copy_run_core(
     c: *mut Client,
     s: *mut Session,
     wl: Option<WinlinkId>,
-    args: *mut args,
-    wargs: *mut args,
+    args: *mut Args,
+    wargs: *mut Args,
     cmd: command::CoreCommand,
 ) -> Action {
     unsafe {
@@ -767,7 +767,7 @@ unsafe fn window_copy_run_core(
 /// send-keys.
 unsafe fn window_copy_expand_search_string(
     wme: *mut WindowModeEntry,
-    args: *mut args,
+    args: *mut Args,
     arg: Option<&[u8]>,
 ) -> Option<Vec<u8>> {
     unsafe {

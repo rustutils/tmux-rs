@@ -224,7 +224,7 @@ unsafe fn window_buffer_get_key(
 pub unsafe fn window_buffer_init(
     wme: NonNull<WindowModeEntry>,
     fs: *mut CmdFindState,
-    args: *mut args,
+    args: *mut Args,
 ) -> *mut Screen {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);

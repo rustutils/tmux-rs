@@ -19,13 +19,13 @@ use crate::ByteText;
 use crate::cmd_::cmd_set_environment::{EnvironError, environ_session};
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::environ::EnvironEntry;
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_SHOW_ENVIRONMENT_ENTRY: CmdEntry = CmdEntry {
     name: "show-environment",
     alias: Some("showenv"),
 
-    args: args_parse::new("hgst:", 0, 1, None),
+    args: ArgsParse::new("hgst:", 0, 1, None),
     usage: "[-hgs] [-t target-session] [variable]",
 
     target: CmdEntryFlag::new(

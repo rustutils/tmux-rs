@@ -18,13 +18,13 @@
 use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FileDone};
 use crate::paste::PasteBuffer;
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_SAVE_BUFFER_ENTRY: CmdEntry = CmdEntry {
     name: "save-buffer",
     alias: Some("saveb"),
 
-    args: args_parse::new("ab:", 1, 1, None),
+    args: ArgsParse::new("ab:", 1, 1, None),
     usage: "[-a] [-b buffer-name] path",
 
     flags: CmdFlag::CMD_AFTERHOOK,
@@ -37,7 +37,7 @@ pub static CMD_SHOW_BUFFER_ENTRY: CmdEntry = CmdEntry {
     name: "show-buffer",
     alias: Some("showb"),
 
-    args: args_parse::new("b:", 0, 0, None),
+    args: ArgsParse::new("b:", 0, 0, None),
     usage: "[-b buffer-name]",
 
     flags: CmdFlag::CMD_AFTERHOOK,

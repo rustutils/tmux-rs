@@ -18,13 +18,13 @@
 use std::rc::Rc;
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FileDone};
-use crate::{ClientId, args_parse, CmdEntry, CmdEntryFlag, CmdFlag};
+use crate::{ClientId, ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_LOAD_BUFFER_ENTRY: CmdEntry = CmdEntry {
     name: "load-buffer",
     alias: Some("loadb"),
 
-    args: args_parse::new("b:t:w", 1, 1, None),
+    args: ArgsParse::new("b:t:w", 1, 1, None),
     usage: "[-b buffer-name] [-t target-client] path",
 
     flags: CmdFlag::CMD_AFTERHOOK

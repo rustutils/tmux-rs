@@ -18,7 +18,7 @@
 use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, EnvironChange};
 use crate::{
-    SessionId, args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType,
+    SessionId, ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType,
     CmdFlag,
 };
 
@@ -26,7 +26,7 @@ pub static CMD_SET_ENVIRONMENT_ENTRY: CmdEntry = CmdEntry {
     name: "set-environment",
     alias: Some("setenv"),
 
-    args: args_parse::new("Fhgrt:u", 1, 2, None),
+    args: ArgsParse::new("Fhgrt:u", 1, 2, None),
     usage: "[-Fhgru] [-t target-session] variable [value]",
 
     target: CmdEntryFlag::new(

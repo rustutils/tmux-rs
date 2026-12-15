@@ -20,13 +20,13 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::window_op::{Step, WindowOp};
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_SELECT_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "select-window",
     alias: Some("selectw"),
 
-    args: args_parse::new("lnpTt:", 0, 0, None),
+    args: ArgsParse::new("lnpTt:", 0, 0, None),
     usage: "[-lnpT] [-t target-window]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),
@@ -40,7 +40,7 @@ pub static CMD_NEXT_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "next-window",
     alias: Some("next"),
 
-    args: args_parse::new("at:", 0, 0, None),
+    args: ArgsParse::new("at:", 0, 0, None),
     usage: "[-a] [-t target-session]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_SESSION, CmdFindFlags::empty()),
@@ -54,7 +54,7 @@ pub static CMD_PREVIOUS_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "previous-window",
     alias: Some("prev"),
 
-    args: args_parse::new("at:", 0, 0, None),
+    args: ArgsParse::new("at:", 0, 0, None),
     usage: "[-a] [-t target-session]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_SESSION, CmdFindFlags::empty()),
@@ -68,7 +68,7 @@ pub static CMD_LAST_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "last-window",
     alias: Some("last"),
 
-    args: args_parse::new("t:", 0, 0, None),
+    args: ArgsParse::new("t:", 0, 0, None),
     usage: "[-t target-session]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_SESSION, CmdFindFlags::empty()),

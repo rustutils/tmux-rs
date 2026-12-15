@@ -18,7 +18,7 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope, FormatValue};
 use crate::{
-    args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag,
+    ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag,
 };
 
 const LIST_WINDOWS_TEMPLATE: &[u8] = b"#{window_index}: #{window_name}#{window_raw_flags} (#{window_panes} panes) [#{window_width}x#{window_height}] [layout #{window_layout}] #{window_id}#{?window_active, (active),}";
@@ -28,7 +28,7 @@ pub static CMD_LIST_WINDOWS_ENTRY: CmdEntry = CmdEntry {
     name: "list-windows",
     alias: Some("lsw"),
 
-    args: args_parse::new("aF:f:O:rt:", 0, 0, None),
+    args: ArgsParse::new("aF:f:O:rt:", 0, 0, None),
     usage: "[-ar] [-F format] [-f filter] [-O order][-t target-session]",
 
     target: CmdEntryFlag::new(

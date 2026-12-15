@@ -33,13 +33,13 @@ use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue}
 use crate::events::Payload;
 use crate::hooks::hooks_valid_event_name;
 use crate::wait_channel::NotLocked;
-use crate::{ClientId, args_parse, CmdEntry, CmdEntryFlag, CmdFlag};
+use crate::{ClientId, ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_WAIT_FOR_ENTRY: CmdEntry = CmdEntry {
     name: "wait-for",
     alias: Some("wait"),
 
-    args: args_parse::new("EF:LSUlvw:", 1, 1, None),
+    args: ArgsParse::new("EF:LSUlvw:", 1, 1, None),
     usage: "[-ELSUlv] [-F format] [-w waiter] name",
 
     flags: CmdFlag::empty(),

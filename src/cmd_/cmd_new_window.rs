@@ -20,13 +20,13 @@ use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope};
 use crate::cmd_::pane_op::SpawnRequest;
 use crate::cmd_::window_op::{NewWindow, WindowOp};
-use crate::{args_parse, clean_name, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, clean_name, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_NEW_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "new-window",
     alias: Some("neww"),
 
-    args: args_parse::new("abc:de:EF:kn:PSt:", 0, -1, None),
+    args: ArgsParse::new("abc:de:EF:kn:PSt:", 0, -1, None),
     usage: "[-abdEkPS] [-c start-directory] [-e environment] [-F format] [-n window-name] [-t target-window] [shell-command [argument ...]]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::CMD_FIND_WINDOW_INDEX),

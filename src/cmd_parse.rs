@@ -344,7 +344,7 @@ pub unsafe fn cmd_parse_build_command(
     pr: &mut CmdParseResult,
 ) {
     unsafe {
-        let mut values: Vec<args_value> = Vec::new();
+        let mut values: Vec<ArgsValue> = Vec::new();
         *pr = CmdParseResult::Err(CString::default());
 
         // Check alias first. This needs a mutable copy of arguments
@@ -375,20 +375,20 @@ pub unsafe fn cmd_parse_build_command(
             for arg in &cmd.arguments {
                 match arg {
                     ParsedArgument::String(string) => {
-                        values.push(args_value::new_string(CStr::from_ptr(string.as_ptr().cast()).to_owned()));
+                        values.push(ArgsValue::new_string(CStr::from_ptr(string.as_ptr().cast()).to_owned()));
                     }
                     ParsedArgument::CommandBlock(commands) => {
                         cmd_parse_build_commands(commands, pi, pr);
                         match *pr {
                             Err(_) => break 'out,
                             Ok(cmdlist) => {
-                                values.push(args_value::new_commands(cmdlist));
+                                values.push(ArgsValue::new_commands(cmdlist));
                             }
                         }
                     }
                     ParsedArgument::ParsedCommands(cmdlist) => {
                         (**cmdlist).references += 1;
-                        values.push(args_value::new_commands(*cmdlist));
+                        values.push(ArgsValue::new_commands(*cmdlist));
                     }
                 }
             }
@@ -543,7 +543,7 @@ pub unsafe fn cmd_parse_from_buffer(buf: &[u8], pi: Option<&CmdParseInput>) -> C
 }
 
 pub unsafe fn cmd_parse_from_arguments(
-    values: &[args_value],
+    values: &[ArgsValue],
     pi: Option<&mut CmdParseInput>,
 ) -> CmdParseResult {
     unsafe {
@@ -559,7 +559,7 @@ pub unsafe fn cmd_parse_from_arguments(
         for value in values {
             let mut end = false;
             match value {
-                args_value::String { string } => {
+                ArgsValue::String { string } => {
                     let src = string.as_bytes();
                     let mut bytes: Vec<u8> = src.to_vec();
                     if !bytes.is_empty() && *bytes.last().unwrap() == b';' {
@@ -575,13 +575,13 @@ pub unsafe fn cmd_parse_from_arguments(
                         current.arguments.push(ParsedArgument::String(bytes));
                     }
                 }
-                args_value::Commands { cmdlist, .. } => {
+                ArgsValue::Commands { cmdlist, .. } => {
                     (**cmdlist).references += 1;
                     current
                         .arguments
                         .push(ParsedArgument::ParsedCommands(*cmdlist));
                 }
-                args_value::None => fatalx("unknown argument type"),
+                ArgsValue::None => fatalx("unknown argument type"),
             }
             if end {
                 cmds.push(current);
@@ -1920,11 +1920,11 @@ pub(crate) mod tests {
     // cmd_parse_from_arguments
     // ---------------------------------------------------------------
 
-    /// Build a `Vec<args_value>` of String variants from NUL-terminated byte slices.
-    unsafe fn make_string_values(words: &[&[u8]]) -> Vec<args_value> {
+    /// Build a `Vec<ArgsValue>` of String variants from NUL-terminated byte slices.
+    unsafe fn make_string_values(words: &[&[u8]]) -> Vec<ArgsValue> {
         words
             .iter()
-            .map(|w| args_value::new_string(CStr::from_bytes_until_nul(w).unwrap().to_owned()))
+            .map(|w| ArgsValue::new_string(CStr::from_bytes_until_nul(w).unwrap().to_owned()))
             .collect()
     }
 

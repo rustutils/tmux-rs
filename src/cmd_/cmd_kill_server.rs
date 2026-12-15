@@ -16,13 +16,13 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_KILL_SERVER_ENTRY: CmdEntry = CmdEntry {
     name: "kill-server",
     alias: None,
 
-    args: args_parse::new("", 0, 0, None),
+    args: ArgsParse::new("", 0, 0, None),
     usage: "",
 
     flags: CmdFlag::empty(),
@@ -34,7 +34,7 @@ pub static CMD_KILL_SERVER_ENTRY: CmdEntry = CmdEntry {
 pub static CMD_START_SERVER_ENTRY: CmdEntry = CmdEntry {
     name: "start-server",
     alias: Some("start"),
-    args: args_parse::new("", 0, 0, None),
+    args: ArgsParse::new("", 0, 0, None),
     usage: "",
     flags: CmdFlag::CMD_STARTSERVER,
     exec: cmd_start_server_exec,

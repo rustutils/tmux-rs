@@ -20,13 +20,13 @@ use std::rc::Rc;
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::paste::PasteBuffer;
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_SET_BUFFER_ENTRY: CmdEntry = CmdEntry {
     name: "set-buffer",
     alias: Some("setb"),
 
-    args: args_parse::new("ab:t:n:w", 0, 1, None),
+    args: ArgsParse::new("ab:t:n:w", 0, 1, None),
     usage: "[-aw] [-b buffer-name] [-n new-buffer-name] [-t target-client] [data]",
 
     flags: CmdFlag::CMD_AFTERHOOK
@@ -41,7 +41,7 @@ pub static CMD_DELETE_BUFFER_ENTRY: CmdEntry = CmdEntry {
     name: "delete-buffer",
     alias: Some("deleteb"),
 
-    args: args_parse::new("b:", 0, 0, None),
+    args: ArgsParse::new("b:", 0, 0, None),
     usage: "[-b buffer-name]",
 
     flags: CmdFlag::CMD_AFTERHOOK,

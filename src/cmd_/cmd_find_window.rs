@@ -18,13 +18,13 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::mode_op::ModeOp;
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_FIND_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "find-window",
     alias: Some("findw"),
 
-    args: args_parse::new("CiNrt:TZ", 1, 1, None),
+    args: ArgsParse::new("CiNrt:TZ", 1, 1, None),
     usage: "[-CiNrTZ] [-t target-pane] match-string",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),

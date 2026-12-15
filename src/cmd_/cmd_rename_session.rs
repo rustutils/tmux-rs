@@ -20,13 +20,13 @@ use crate::ByteText;
 use crate::clean_name::clean_name;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::session_op::SessionOp;
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_RENAME_SESSION_ENTRY: CmdEntry = CmdEntry {
     name: "rename-session",
     alias: Some("rename"),
 
-    args: args_parse::new("t:", 1, 1, None),
+    args: ArgsParse::new("t:", 1, 1, None),
     usage: "[-t target-session] new-name",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_SESSION, CmdFindFlags::empty()),

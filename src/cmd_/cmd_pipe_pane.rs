@@ -17,13 +17,13 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, PipeStart};
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_PIPE_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "pipe-pane",
     alias: Some("pipep"),
 
-    args: args_parse::new("IOot:", 0, 1, None),
+    args: ArgsParse::new("IOot:", 0, 1, None),
     usage: "[-IOo] [-t target-pane] [shell-command]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),

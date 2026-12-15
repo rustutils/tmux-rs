@@ -18,13 +18,13 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, QuietError};
 use crate::cmd_::window_op::{LinkWindow, WindowOp};
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_MOVE_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "move-window",
     alias: Some("movew"),
 
-    args: args_parse::new("abdkrs:t:", 0, 0, None),
+    args: ArgsParse::new("abdkrs:t:", 0, 0, None),
     usage: "[-abdkr] [-s src-window] [-t dst-window]",
 
     source: CmdEntryFlag::new(b's', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),
@@ -38,7 +38,7 @@ pub static CMD_LINK_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "link-window",
     alias: Some("linkw"),
 
-    args: args_parse::new("abdks:t:", 0, 0, None),
+    args: ArgsParse::new("abdks:t:", 0, 0, None),
     usage: "[-abdk] [-s src-window] [-t dst-window]",
 
     source: CmdEntryFlag::new(b's', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),

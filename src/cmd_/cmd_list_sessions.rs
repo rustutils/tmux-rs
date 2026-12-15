@@ -17,13 +17,13 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope, FormatValue};
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_LIST_SESSIONS_ENTRY: CmdEntry = CmdEntry {
     name: "list-sessions",
     alias: Some("ls"),
 
-    args: args_parse::new("F:f:O:r", 0, 0, None),
+    args: ArgsParse::new("F:f:O:r", 0, 0, None),
     usage: "[-r] [-F format] [-f filter] [-O order]",
 
     flags: CmdFlag::CMD_AFTERHOOK,

@@ -26,7 +26,7 @@ use crate::monitor::{MonitorFlags, monitor_parse};
 use crate::options_::options_match;
 use crate::options_::store::{MatchError, OPTIONS_TABLE_WINDOW};
 use crate::{
-    args_parse, args_parse_type, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType,
+    ArgsParse, ArgsParseType, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType,
     CmdFlag,
 };
 
@@ -34,7 +34,7 @@ pub static CMD_SET_OPTION_ENTRY: CmdEntry = CmdEntry {
     name: "set-option",
     alias: Some("set"),
 
-    args: args_parse::new("aFgopqst:uUw", 1, 2, Some(cmd_set_option_args_parse)),
+    args: ArgsParse::new("aFgopqst:uUw", 1, 2, Some(cmd_set_option_args_parse)),
     usage: "[-aFgopqsuUw] [-t target-pane] option [value]",
 
     target: CmdEntryFlag::new(
@@ -52,7 +52,7 @@ pub static CMD_SET_WINDOW_OPTION_ENTRY: CmdEntry = CmdEntry {
     name: "set-window-option",
     alias: Some("setw"),
 
-    args: args_parse::new("aFgoqt:u", 1, 2, Some(cmd_set_option_args_parse)),
+    args: ArgsParse::new("aFgoqt:u", 1, 2, Some(cmd_set_option_args_parse)),
     usage: "[-aFgoqu] [-t target-window] option [value]",
 
     target: CmdEntryFlag::new(
@@ -70,7 +70,7 @@ pub static CMD_SET_HOOK_ENTRY: CmdEntry = CmdEntry {
     name: "set-hook",
     alias: None,
 
-    args: args_parse::new("agpERTt:uB:w", 0, 2, Some(cmd_set_option_args_parse)),
+    args: ArgsParse::new("agpERTt:uB:w", 0, 2, Some(cmd_set_option_args_parse)),
     usage: "[-agpERTuw] [-B name:what:format] [-t target-pane] [hook] [command]",
 
     target: CmdEntryFlag::new(
@@ -86,13 +86,13 @@ pub static CMD_SET_HOOK_ENTRY: CmdEntry = CmdEntry {
 
 /// The value of set-option and the command of set-hook may be a command
 /// block. With set-hook -B the only argument is the command.
-fn cmd_set_option_args_parse(args: CmdArgs<'_>, idx: u32) -> args_parse_type {
+fn cmd_set_option_args_parse(args: CmdArgs<'_>, idx: u32) -> ArgsParseType {
     if args.has('B') {
-        return args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING;
+        return ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING;
     }
     match idx {
-        1 => args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING,
-        _ => args_parse_type::ARGS_PARSE_STRING,
+        1 => ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING,
+        _ => ArgsParseType::ARGS_PARSE_STRING,
     }
 }
 

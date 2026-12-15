@@ -69,11 +69,11 @@ pub unsafe fn mode_op_apply(item: *mut CmdqItem, op: ModeOp) {
                 // The filter is made of the command's arguments, which
                 // hold no NUL.
                 let filter = CString::new(filter).expect("filter with a NUL");
-                let new_args: *mut args = args_create();
+                let new_args: *mut Args = args_create();
                 if zoom {
                     args_set(new_args, b'Z', None, 0);
                 }
-                args_set(new_args, b'f', Some(args_value::String { string: filter }), 0);
+                args_set(new_args, b'f', Some(ArgsValue::String { string: filter }), 0);
                 window_pane_set_mode(wp, null_mut(), &raw const WINDOW_TREE_MODE, cmdq_get_target(item), new_args);
                 args_free(new_args);
             }

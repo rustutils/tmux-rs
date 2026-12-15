@@ -18,13 +18,13 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::pane_op::{PaneOp, SwapWith};
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_SWAP_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "swap-pane",
     alias: Some("swapp"),
 
-    args: args_parse::new("dDs:t:UZ", 0, 0, None),
+    args: ArgsParse::new("dDs:t:UZ", 0, 0, None),
     usage: "[-dDUZ] [-s src-pane] [-t dst-pane]",
 
     source: CmdEntryFlag::new(

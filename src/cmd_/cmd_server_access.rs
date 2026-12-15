@@ -20,13 +20,13 @@
 use crate::ByteText;
 use crate::cmd_::context::{AclChange, CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope};
 use crate::server_acl::AclId;
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_SERVER_ACCESS_ENTRY: CmdEntry = CmdEntry {
     name: "server-access",
     alias: None,
 
-    args: args_parse::new("adglrw", 0, 1, None),
+    args: ArgsParse::new("adglrw", 0, 1, None),
     usage: "[-adglrw] [-t target-pane] [user|group]",
 
     flags: CmdFlag::CMD_CLIENT_CANFAIL,

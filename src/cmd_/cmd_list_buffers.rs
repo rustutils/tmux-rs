@@ -17,13 +17,13 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatScope};
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_LIST_BUFFERS_ENTRY: CmdEntry = CmdEntry {
     name: "list-buffers",
     alias: Some("lsb"),
 
-    args: args_parse::new("F:f:O:r", 0, 0, None),
+    args: ArgsParse::new("F:f:O:r", 0, 0, None),
     usage: "[-F format] [-f filter] [-O order]",
 
     flags: CmdFlag::CMD_AFTERHOOK,

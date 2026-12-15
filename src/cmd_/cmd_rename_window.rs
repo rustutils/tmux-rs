@@ -19,13 +19,13 @@
 use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::window_op::WindowOp;
-use crate::{args_parse, clean_name, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, clean_name, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_RENAME_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "rename-window",
     alias: Some("renamew"),
 
-    args: args_parse::new("t:", 1, 1, None),
+    args: ArgsParse::new("t:", 1, 1, None),
     usage: "[-t target-window] new-name",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),

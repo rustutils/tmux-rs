@@ -20,14 +20,14 @@ use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::compat::vis_flags;
 use crate::utf8::utf8_strvis_;
 use crate::{
-    args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag,
+    ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag,
 };
 
 pub static CMD_PASTE_BUFFER_ENTRY: CmdEntry = CmdEntry {
     name: "paste-buffer",
     alias: Some("pasteb"),
 
-    args: args_parse::new("db:prSs:t:", 0, 0, None),
+    args: ArgsParse::new("db:prSs:t:", 0, 0, None),
     usage: "[-dprS] [-s separator] [-b buffer-name] [-t target-pane]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),

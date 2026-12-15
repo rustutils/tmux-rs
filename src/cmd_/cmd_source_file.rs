@@ -31,7 +31,7 @@ use crate::cfg::SOURCE_FILE_DEPTH_LIMIT;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FileDone, QuietError};
 use crate::text_bytes::ByteText;
 use crate::{
-    ClientId, args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType,
+    ClientId, ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType,
     CmdFlag, CmdParseInputFlags,
 };
 
@@ -39,7 +39,7 @@ pub static CMD_SOURCE_FILE_ENTRY: CmdEntry = CmdEntry {
     name: "source-file",
     alias: Some("source"),
 
-    args: args_parse::new("t:Fnqv", 1, -1, None),
+    args: ArgsParse::new("t:Fnqv", 1, -1, None),
     usage: "[-Fnqv] [-t target-pane] path ...",
 
     target: CmdEntryFlag::new(

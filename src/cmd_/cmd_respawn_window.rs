@@ -19,13 +19,13 @@
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::pane_op::SpawnRequest;
 use crate::cmd_::window_op::WindowOp;
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_RESPAWN_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "respawn-window",
     alias: Some("respawnw"),
 
-    args: args_parse::new("c:e:Ekt:", 0, -1, None),
+    args: ArgsParse::new("c:e:Ekt:", 0, -1, None),
     usage: "[-Ek] [-c start-directory] [-e environment] [-t target-window] [shell-command [argument ...]]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),

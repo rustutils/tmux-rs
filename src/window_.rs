@@ -1625,7 +1625,7 @@ pub unsafe fn window_pane_set_mode(
     swp: *mut WindowPane,
     mode: *const WindowMode,
     fs: *mut CmdFindState,
-    args: *mut args,
+    args: *mut Args,
 ) -> i32 {
     unsafe { window_pane_set_mode_with(wp, swp, mode, fs, args, None) }
 }
@@ -1641,7 +1641,7 @@ pub unsafe fn window_pane_set_mode_with(
     swp: *mut WindowPane,
     mode: *const WindowMode,
     fs: *mut CmdFindState,
-    args: *mut args,
+    args: *mut Args,
     start: Option<Box<dyn std::any::Any>>,
 ) -> i32 {
     unsafe {

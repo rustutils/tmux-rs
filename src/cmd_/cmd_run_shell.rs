@@ -31,7 +31,7 @@ use std::time::Duration;
 use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
 use crate::cmd_::wait::{JobDone, JobSpec, PreparedCommands, WaitOn};
 use crate::{
-    PaneId, args_parse, args_parse_type, CmdEntry, CmdEntryFlag, CmdFindFlags,
+    PaneId, ArgsParse, ArgsParseType, CmdEntry, CmdEntryFlag, CmdFindFlags,
     CmdFindType, CmdFlag,
 };
 
@@ -39,7 +39,7 @@ pub static CMD_RUN_SHELL_ENTRY: CmdEntry = CmdEntry {
     name: "run-shell",
     alias: Some("run"),
 
-    args: args_parse::new("bd:Ct:Ec:", 0, -1, Some(cmd_run_shell_args_parse)),
+    args: ArgsParse::new("bd:Ct:Ec:", 0, -1, Some(cmd_run_shell_args_parse)),
     usage: "[-bCE] [-c start-directory] [-d delay] [-t target-pane] [shell-command [argument ...]]",
 
     target: CmdEntryFlag::new(
@@ -54,11 +54,11 @@ pub static CMD_RUN_SHELL_ENTRY: CmdEntry = CmdEntry {
 };
 
 /// With -C the command may be a command block, otherwise it is a string.
-fn cmd_run_shell_args_parse(args: CmdArgs<'_>, _idx: u32) -> args_parse_type {
+fn cmd_run_shell_args_parse(args: CmdArgs<'_>, _idx: u32) -> ArgsParseType {
     if args.has('C') {
-        args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING
+        ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING
     } else {
-        args_parse_type::ARGS_PARSE_STRING
+        ArgsParseType::ARGS_PARSE_STRING
     }
 }
 
@@ -274,12 +274,12 @@ mod tests {
         let t = args(&[('C', None)], &[]);
         assert!(matches!(
             cmd_run_shell_args_parse(CmdArgs::new(&t), 0),
-            args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING
+            ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING
         ));
         let t = args(&[('b', None)], &[]);
         assert!(matches!(
             cmd_run_shell_args_parse(CmdArgs::new(&t), 0),
-            args_parse_type::ARGS_PARSE_STRING
+            ArgsParseType::ARGS_PARSE_STRING
         ));
     }
 

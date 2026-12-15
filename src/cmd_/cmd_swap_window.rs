@@ -19,13 +19,13 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::window_op::WindowOp;
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_SWAP_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "swap-window",
     alias: Some("swapw"),
 
-    args: args_parse::new("ds:t:", 0, 0, None),
+    args: ArgsParse::new("ds:t:", 0, 0, None),
     usage: "[-d] [-s src-window] [-t dst-window]",
 
     source: CmdEntryFlag::new(b's', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::CMD_FIND_DEFAULT_MARKED),

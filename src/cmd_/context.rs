@@ -63,7 +63,7 @@ use crate::cmd_::wait::{ParsedCommands, PreparedCommands, WaitOn};
 use crate::cmd_::options_access::{OptionAccess, OptionTree};
 use crate::monitor::store::{MonitorFlags, MonitorTarget};
 use crate::{
-    ClientId, ItemId, PaneId, SessionId, WindowId, WinlinkId, args, args_value, CmdFindFlags, CmdFindType,
+    ClientId, ItemId, PaneId, SessionId, WindowId, WinlinkId, Args, ArgsValue, CmdFindFlags, CmdFindType,
     CmdParseInputFlags, KeyCode,
 };
 
@@ -749,14 +749,14 @@ pub struct FoundTarget {
 /// A command's parsed arguments.
 #[derive(Clone, Copy)]
 pub struct CmdArgs<'a> {
-    args: &'a args,
+    args: &'a Args,
 }
 
 impl<'a> CmdArgs<'a> {
     /// Wraps parsed arguments. Command blocks among the values must have
     /// been printed already (see `args_value_as_string`), or they read as
     /// missing.
-    pub fn new(args: &'a args) -> Self {
+    pub fn new(args: &'a Args) -> Self {
         Self { args }
     }
 
@@ -787,7 +787,7 @@ impl<'a> CmdArgs<'a> {
     pub fn get(self, flag: char) -> Option<&'a [u8]> {
         debug_assert!(flag.is_ascii());
         match self.args.tree.get(&(flag as u8))?.values.last()? {
-            args_value::String { string } => Some(string.to_bytes()),
+            ArgsValue::String { string } => Some(string.to_bytes()),
             _ => None,
         }
     }
@@ -801,7 +801,7 @@ impl<'a> CmdArgs<'a> {
             .into_iter()
             .flat_map(|entry| entry.values.iter())
             .filter_map(|value| match value {
-                args_value::String { string } => Some(string.to_bytes()),
+                ArgsValue::String { string } => Some(string.to_bytes()),
                 _ => None,
             })
     }
@@ -826,7 +826,7 @@ impl<'a> CmdArgs<'a> {
             .values
             .iter()
             .enumerate()
-            .filter(|(_, value)| !matches!(value, args_value::None))
+            .filter(|(_, value)| !matches!(value, ArgsValue::None))
             .filter_map(|(i, _)| self.string(i).map(<[u8]>::to_vec))
             .collect()
     }
@@ -834,9 +834,9 @@ impl<'a> CmdArgs<'a> {
     /// Argument `idx` after the flags, as `args_string`.
     pub fn string(self, idx: usize) -> Option<&'a [u8]> {
         match self.args.values.get(idx)? {
-            args_value::None => Some(b""),
-            args_value::String { string } => Some(string.to_bytes()),
-            args_value::Commands { cached, .. } => {
+            ArgsValue::None => Some(b""),
+            ArgsValue::String { string } => Some(string.to_bytes()),
+            ArgsValue::Commands { cached, .. } => {
                 debug_assert!(cached.get().is_some(), "command block not printed");
                 cached.get().map(|c| c.to_bytes())
             }
@@ -1516,7 +1516,7 @@ pub(crate) mod testing {
     use crate::paste::PasteEvent;
     use crate::sort::SortCriteria;
     use crate::{
-        ClientId, PaneId, SessionId, WindowId, WinlinkId, args, args_entry, args_value, CmdParseInputFlags,
+        ClientId, PaneId, SessionId, WindowId, WinlinkId, Args, ArgsEntry, ArgsValue, CmdParseInputFlags,
         KeyCode,
     };
 
@@ -1865,11 +1865,11 @@ pub(crate) mod testing {
 
     /// Parsed arguments: `flags` are flags with an optional value, then
     /// `values` after them.
-    pub fn args(flags: &[(char, Option<&str>)], values: &[&str]) -> args {
+    pub fn args(flags: &[(char, Option<&str>)], values: &[&str]) -> Args {
         let mut tree = BTreeMap::new();
         for &(flag, value) in flags {
             let entry = tree.entry(flag as u8).or_insert_with(|| {
-                Box::new(args_entry {
+                Box::new(ArgsEntry {
                     flag: flag as u8,
                     values: Vec::new(),
                     count: 0,
@@ -1878,18 +1878,18 @@ pub(crate) mod testing {
             });
             entry.count += 1;
             if let Some(value) = value {
-                entry.values.push(args_value::String {
+                entry.values.push(ArgsValue::String {
                     string: CString::new(value).unwrap(),
                 });
             }
         }
         let values = values
             .iter()
-            .map(|v| args_value::String {
+            .map(|v| ArgsValue::String {
                 string: CString::new(*v).unwrap(),
             })
             .collect();
-        args { tree, values }
+        Args { tree, values }
     }
 
     /// Context parts with no client or target, buffer-limit 50 and time
@@ -1917,7 +1917,7 @@ pub(crate) mod testing {
 
     /// A context for `args` with an empty test host whose expansions
     /// are the templates as they are.
-    pub fn ctx(args: &args, parts: CmdCtxParts) -> CmdCtx<'_> {
+    pub fn ctx(args: &Args, parts: CmdCtxParts) -> CmdCtx<'_> {
         let host = TestHost {
             plain: true,
             ..TestHost::default()
@@ -1926,7 +1926,7 @@ pub(crate) mod testing {
     }
 
     /// A context for `args` with `host`.
-    pub fn ctx_with(args: &args, parts: CmdCtxParts, host: TestHost) -> CmdCtx<'_> {
+    pub fn ctx_with(args: &Args, parts: CmdCtxParts, host: TestHost) -> CmdCtx<'_> {
         CmdCtx::new(CmdArgs::new(args), parts, Box::new(host))
     }
 

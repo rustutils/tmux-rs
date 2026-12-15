@@ -224,7 +224,7 @@ pub unsafe fn client_main(
         let mut tio: termios = zeroed();
         let mut saved_tio: termios = zeroed();
         let mut caps = Vec::new();
-        let values: Vec<args_value>;
+        let values: Vec<ArgsValue>;
 
         if shell_command().is_some() {
             msg = msgtype::MSG_SHELL;

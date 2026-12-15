@@ -18,7 +18,7 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope, FormatValue};
 use crate::{
-    args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag,
+    ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag,
 };
 
 const LIST_CLIENTS_TEMPLATE: &[u8] = b"#{client_name}: #{session_name} [#{client_width}x#{client_height} #{client_termname}] #{?#{!=:#{client_uid},#{uid}},[user #{?client_user,#{client_user},#{client_uid},}] ,}#{?client_flags,(,}#{client_flags}#{?client_flags,),}";
@@ -27,7 +27,7 @@ pub static CMD_LIST_CLIENTS_ENTRY: CmdEntry = CmdEntry {
     name: "list-clients",
     alias: Some("lsc"),
 
-    args: args_parse::new("F:f:O:rt:", 0, 0, None),
+    args: ArgsParse::new("F:f:O:rt:", 0, 0, None),
     usage: "[-F format] [-f filter] [-O order][-t target-session]",
 
     target: CmdEntryFlag::new(

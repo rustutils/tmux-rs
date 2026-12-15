@@ -773,7 +773,7 @@ fn window_customize_height(_mode: &CustomizeMode, _height: u32) -> u32 {
 pub unsafe fn window_customize_init(
     wme: NonNull<WindowModeEntry>,
     fs: *mut CmdFindState,
-    args: *mut args,
+    args: *mut Args,
 ) -> *mut Screen {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);

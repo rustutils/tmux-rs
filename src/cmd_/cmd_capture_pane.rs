@@ -24,13 +24,13 @@ use tmux_compat::strtonum_;
 use crate::capture::{Bound, CaptureRequest, CaptureScreen, escape_pending};
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::mode_op::ModeOp;
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_CAPTURE_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "capture-pane",
     alias: Some("capturep"),
 
-    args: args_parse::new("ab:CeE:FHIJLMNpPqRS:Tt:", 0, 0, None),
+    args: ArgsParse::new("ab:CeE:FHIJLMNpPqRS:Tt:", 0, 0, None),
     usage: "[-aCeFHIJLMNpPqRT] [-b buffer-name] [-E end-line] [-S start-line] [-t target-pane]",
 
     source: CmdEntryFlag::zeroed(),
@@ -44,7 +44,7 @@ pub static CMD_CLEAR_HISTORY_ENTRY: CmdEntry = CmdEntry {
     name: "clear-history",
     alias: Some("clearhist"),
 
-    args: args_parse::new("Ht:", 0, 0, None),
+    args: ArgsParse::new("Ht:", 0, 0, None),
     usage: "[-H] [-t target-pane]",
 
     source: CmdEntryFlag::zeroed(),

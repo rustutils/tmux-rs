@@ -18,13 +18,13 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::pane_op::PaneOp;
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_KILL_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "kill-pane",
     alias: Some("killp"),
 
-    args: args_parse::new("af:t:", 0, 0, None),
+    args: ArgsParse::new("af:t:", 0, 0, None),
     usage: "[-a] [-f filter] [-t target-pane]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),

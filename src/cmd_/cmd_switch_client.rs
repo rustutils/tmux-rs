@@ -18,13 +18,13 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, QuietError};
 use crate::cmd_::session_op::{SessionOp, SwitchClient, SwitchTo};
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_SWITCH_CLIENT_ENTRY: CmdEntry = CmdEntry {
     name: "switch-client",
     alias: Some("switchc"),
 
-    args: args_parse::new("lc:EFnO:pt:rT:Z", 0, 0, None),
+    args: ArgsParse::new("lc:EFnO:pt:rT:Z", 0, 0, None),
     usage: "[-ElnprZ] [-c target-client] [-t target-session] [-T key-table] [-O order]",
 
     flags: CmdFlag::CMD_READONLY.union(CmdFlag::CMD_CLIENT_CFLAG),

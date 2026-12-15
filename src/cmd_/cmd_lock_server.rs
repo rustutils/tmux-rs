@@ -18,13 +18,13 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, LockTarget};
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_LOCK_SERVER_ENTRY: CmdEntry = CmdEntry {
     name: "lock-server",
     alias: Some("lock"),
 
-    args: args_parse::new("", 0, 0, None),
+    args: ArgsParse::new("", 0, 0, None),
     usage: "",
 
     flags: CmdFlag::CMD_AFTERHOOK,
@@ -37,7 +37,7 @@ pub static CMD_LOCK_SESSION_ENTRY: CmdEntry = CmdEntry {
     name: "lock-session",
     alias: Some("locks"),
 
-    args: args_parse::new("t:", 0, 0, None),
+    args: ArgsParse::new("t:", 0, 0, None),
     usage: "[-t target-session]",
 
     target: CmdEntryFlag::new(
@@ -55,7 +55,7 @@ pub static CMD_LOCK_CLIENT_ENTRY: CmdEntry = CmdEntry {
     name: "lock-client",
     alias: Some("lockc"),
 
-    args: args_parse::new("t:", 0, 0, None),
+    args: ArgsParse::new("t:", 0, 0, None),
     usage: "[-t target-client]",
 
     flags: CmdFlag::CMD_AFTERHOOK.union(CmdFlag::CMD_CLIENT_TFLAG),

@@ -268,7 +268,7 @@ pub static CMD_TABLE: [&CmdEntry; 92] = [
 // Instance of a command.
 pub struct Cmd {
     pub entry: &'static CmdEntry,
-    pub args: *mut args,
+    pub args: *mut Args,
     pub group: u32,
     /// The file the command was read from, if any.
     pub file: Option<String>,
@@ -349,7 +349,7 @@ pub unsafe fn cmd_get_entry(cmd: *const Cmd) -> &'static CmdEntry {
     unsafe { (*cmd).entry }
 }
 
-pub unsafe fn cmd_get_args(cmd: *mut Cmd) -> *mut args {
+pub unsafe fn cmd_get_args(cmd: *mut Cmd) -> *mut Args {
     unsafe { (*cmd).args }
 }
 
@@ -425,16 +425,16 @@ pub fn cmd_find(name: &[u8]) -> Result<&'static CmdEntry, ByteText> {
 }
 
 pub unsafe fn cmd_parse(
-    values: &[args_value],
+    values: &[ArgsValue],
     file: Option<&str>,
     line: c_uint,
     parse_flags: CmdParseInputFlags,
 ) -> Result<*mut Cmd, ByteText> {
     unsafe {
-        if values.is_empty() || !matches!(&values[0], args_value::String { .. }) {
+        if values.is_empty() || !matches!(&values[0], ArgsValue::String { .. }) {
             return Err("no command".into());
         }
-        let args_value::String { string } = &values[0] else { unreachable!() };
+        let ArgsValue::String { string } = &values[0] else { unreachable!() };
         // The name may hold bytes that are not UTF-8: they match no
         // command, and the error shows them as they are, as in 3.8.
         let entry = cmd_find(string.as_bytes())?;

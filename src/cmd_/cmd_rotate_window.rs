@@ -18,13 +18,13 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::pane_op::PaneOp;
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_ROTATE_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "rotate-window",
     alias: Some("rotatew"),
 
-    args: args_parse::new("Dt:UZ", 0, 0, None),
+    args: ArgsParse::new("Dt:UZ", 0, 0, None),
     usage: "[-DUZ] [-t target-window]",
 
     target: CmdEntryFlag::new(

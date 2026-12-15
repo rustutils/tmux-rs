@@ -20,7 +20,7 @@ use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::window_op::{Edge, Fit, ResizeWindow, WindowOp};
 use crate::compat::strtonum_;
 use crate::{
-    WINDOW_MAXIMUM, WINDOW_MINIMUM, args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType,
+    WINDOW_MAXIMUM, WINDOW_MINIMUM, ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType,
     CmdFlag,
 };
 
@@ -28,7 +28,7 @@ pub static CMD_RESIZE_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "resize-window",
     alias: Some("resizew"),
 
-    args: args_parse::new("aADLRt:Ux:y:", 0, 1, None),
+    args: ArgsParse::new("aADLRt:Ux:y:", 0, 1, None),
     usage: "[-aADLRU] [-x width] [-y height] [-t target-window] [adjustment]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),

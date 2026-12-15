@@ -19,13 +19,13 @@
 use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::prompt_history::PromptType;
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_SHOW_PROMPT_HISTORY_ENTRY: CmdEntry = CmdEntry {
     name: "show-prompt-history",
     alias: Some("showphist"),
 
-    args: args_parse::new("T:", 0, 0, None),
+    args: ArgsParse::new("T:", 0, 0, None),
     usage: "[-T prompt-type]",
 
     flags: CmdFlag::CMD_AFTERHOOK,
@@ -38,7 +38,7 @@ pub static CMD_CLEAR_PROMPT_HISTORY_ENTRY: CmdEntry = CmdEntry {
     name: "clear-prompt-history",
     alias: Some("clearphist"),
 
-    args: args_parse::new("T:", 0, 0, None),
+    args: ArgsParse::new("T:", 0, 0, None),
     usage: "[-T prompt-type]",
 
     flags: CmdFlag::CMD_AFTERHOOK,

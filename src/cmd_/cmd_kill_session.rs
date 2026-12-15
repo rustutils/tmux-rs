@@ -18,13 +18,13 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::session_op::SessionOp;
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_KILL_SESSION_ENTRY: CmdEntry = CmdEntry {
     name: "kill-session",
     alias: None,
 
-    args: args_parse::new("aCgf:t:", 0, 0, None),
+    args: ArgsParse::new("aCgf:t:", 0, 0, None),
     usage: "[-aCg] [-f filter] [-t target-session]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_SESSION, CmdFindFlags::empty()),

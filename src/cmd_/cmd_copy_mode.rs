@@ -18,13 +18,13 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::mode_op::{CopyMode, Mode, ModeOp};
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_COPY_MODE_ENTRY: CmdEntry = CmdEntry {
     name: "copy-mode",
     alias: None,
 
-    args: args_parse::new("dekHMqs:t:u", 0, 0, None),
+    args: ArgsParse::new("dekHMqs:t:u", 0, 0, None),
     usage: "[-dekHMqu] [-s src-pane] [-t target-pane]",
 
     source: CmdEntryFlag::new(b's', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
@@ -38,7 +38,7 @@ pub static CMD_CLOCK_MODE_ENTRY: CmdEntry = CmdEntry {
     name: "clock-mode",
     alias: None,
 
-    args: args_parse::new("t:", 0, 0, None),
+    args: ArgsParse::new("t:", 0, 0, None),
     usage: "[-t target-pane]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),

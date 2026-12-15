@@ -18,13 +18,13 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::window_op::{LayoutChoice, WindowOp};
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_SELECT_LAYOUT_ENTRY: CmdEntry = CmdEntry {
     name: "select-layout",
     alias: Some("selectl"),
 
-    args: args_parse::new("Enopt:", 0, 1, None),
+    args: ArgsParse::new("Enopt:", 0, 1, None),
     usage: "[-Enop] [-t target-pane] [layout-name]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
@@ -38,7 +38,7 @@ pub static CMD_NEXT_LAYOUT_ENTRY: CmdEntry = CmdEntry {
     name: "next-layout",
     alias: Some("nextl"),
 
-    args: args_parse::new("t:", 0, 0, None),
+    args: ArgsParse::new("t:", 0, 0, None),
     usage: "[-t target-window]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),
@@ -52,7 +52,7 @@ pub static CMD_PREVIOUS_LAYOUT_ENTRY: CmdEntry = CmdEntry {
     name: "previous-layout",
     alias: Some("prevl"),
 
-    args: args_parse::new("t:", 0, 0, None),
+    args: ArgsParse::new("t:", 0, 0, None),
     usage: "[-t target-window]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),

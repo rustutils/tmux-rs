@@ -359,7 +359,7 @@ pub unsafe fn mode_tree_each_tagged<D, I: Clone>(
 ///
 /// # Safety
 /// `args` must be null or valid arguments.
-pub unsafe fn mode_tree_arg(args: *mut args, flag: char, default: &str) -> CString {
+pub unsafe fn mode_tree_arg(args: *mut Args, flag: char, default: &str) -> CString {
     unsafe {
         if args.is_null() || !args_has(args, flag) {
             CString::new(default).unwrap_or_default()
@@ -373,7 +373,7 @@ pub unsafe fn mode_tree_arg(args: *mut args, flag: char, default: &str) -> CStri
 ///
 /// # Safety
 /// `args` must be null or valid arguments.
-pub unsafe fn mode_tree_template(args: *mut args, default: &str) -> CString {
+pub unsafe fn mode_tree_template(args: *mut Args, default: &str) -> CString {
     unsafe {
         if args.is_null() || args_count(args) == 0 {
             CString::new(default).unwrap_or_default()
@@ -391,7 +391,7 @@ pub unsafe fn mode_tree_template(args: *mut args, default: &str) -> CString {
 /// `wp` must be a valid pane and `args` valid arguments.
 pub unsafe fn mode_tree_start<D, I: Clone>(
     wp: *mut WindowPane,
-    args: *mut args,
+    args: *mut Args,
     cbs: ModeTreeCallbacks<D, I>,
     data: D,
     menu: &'static [ModeMenuItem],
@@ -441,7 +441,7 @@ pub unsafe fn mode_tree_start<D, I: Clone>(
 ///
 /// # Safety
 /// The mode's pane must be live, `args` valid.
-pub unsafe fn mode_tree_zoom<D, I>(mode: &ChooseMode<D, I>, args: *mut args) {
+pub unsafe fn mode_tree_zoom<D, I>(mode: &ChooseMode<D, I>, args: *mut Args) {
     unsafe {
         let wp: *mut WindowPane = pane_ptr_from_id(mode.wp);
 

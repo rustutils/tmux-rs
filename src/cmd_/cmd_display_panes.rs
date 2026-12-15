@@ -28,7 +28,7 @@ pub static CMD_DISPLAY_PANES_ENTRY: CmdEntry = CmdEntry {
     name: "display-panes",
     alias: Some("displayp"),
 
-    args: args_parse::new("d:kNs:t:Z", 0, 1, Some(cmd_display_panes_args_parse)),
+    args: ArgsParse::new("d:kNs:t:Z", 0, 1, Some(cmd_display_panes_args_parse)),
     usage: "[-kNZ] [-d duration] [-s source-window] [-t target-pane] [template]",
 
     source: CmdEntryFlag::new(b's', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),
@@ -38,8 +38,8 @@ pub static CMD_DISPLAY_PANES_ENTRY: CmdEntry = CmdEntry {
     exec: cmd_display_panes_exec,
 };
 
-fn cmd_display_panes_args_parse(_: CmdArgs<'_>, _: u32) -> args_parse_type {
-    args_parse_type::ARGS_PARSE_COMMANDS_OR_STRING
+fn cmd_display_panes_args_parse(_: CmdArgs<'_>, _: u32) -> ArgsParseType {
+    ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING
 }
 
 /// The template run for the chosen pane without one.

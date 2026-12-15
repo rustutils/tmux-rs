@@ -18,7 +18,7 @@
 use std::time::UNIX_EPOCH;
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
-use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
 
 /// How each message is shown.
 const SHOW_MESSAGES_TEMPLATE: &[u8] = b"#{t/p:message_time}: #{message_text}";
@@ -27,7 +27,7 @@ pub static CMD_SHOW_MESSAGES_ENTRY: CmdEntry = CmdEntry {
     name: "show-messages",
     alias: Some("showmsgs"),
 
-    args: args_parse::new("JTt:", 0, 0, None),
+    args: ArgsParse::new("JTt:", 0, 0, None),
     usage: "[-JT] [-t target-client]",
 
     flags: CmdFlag::CMD_AFTERHOOK
