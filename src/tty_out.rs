@@ -19,7 +19,7 @@ use tmux_types::{COLOUR_FLAG_256, Colour, ThemeColours};
 use crate::colour::{ClientTheme, colour_palette_get};
 use crate::screen_::screen_mode_to_string;
 use crate::tty_acs::{acs_get, acs_needed};
-use crate::tty_term_::desc::Term;
+use crate::tty_term::desc::Term;
 use crate::screen_writer::TtyPos;
 use crate::window_visible::VisibleRanges;
 use crate::{

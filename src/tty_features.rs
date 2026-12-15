@@ -20,7 +20,7 @@
 #![forbid(unsafe_code)]
 
 use crate::term_flags;
-use crate::tty_term_::desc::Term;
+use crate::tty_term::desc::Term;
 
 /// One feature: its name, the capabilities it adds (in the form of
 /// terminal-overrides) and the flags it sets.

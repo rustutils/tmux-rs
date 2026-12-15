@@ -29,7 +29,7 @@
 
 use tmux_utf8::Utf8Data;
 
-use crate::tty_term_::desc::Term;
+use crate::tty_term::desc::Term;
 use crate::{cell_type, tty_code_code};
 
 /// Forward ACS table entry: maps an ACS key byte to a NUL-terminated UTF-8 sequence.

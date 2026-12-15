@@ -16,7 +16,7 @@ use std::time::Duration;
 use crate::options_::options_get_number_;
 use crate::pane_terminal::PaneGeometry;
 use crate::window_visible::{PaneFrame, WindowGeometry};
-use crate::format_draw_::format_drawer;
+use crate::format_draw::format_drawer;
 use crate::screen_writer::{
     ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, make_collect_list,
 };
@@ -298,7 +298,7 @@ impl WriterSink for CtxSink {
     }
 
     fn vs_always_wide(&mut self) -> bool {
-        crate::format_draw_::variation_selector_always_wide()
+        crate::format_draw::variation_selector_always_wide()
     }
 
     fn scroll_on_clear(&mut self) -> bool {

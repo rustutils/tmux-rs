@@ -17,7 +17,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::menu_::{Menu, menu_flags};
+use crate::menu::{Menu, menu_flags};
 use crate::popup::popup_flag;
 use crate::{ClientId, SessionId, box_lines};
 

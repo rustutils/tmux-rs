@@ -8,7 +8,7 @@ use super::{ScreenWriter, TtyCmd, TtyPos, WriterSink};
 use crate::VisibleRanges;
 use crate::utf8::utf8_decode;
 use crate::tty_acs::{tty_acs_double_borders, tty_acs_heavy_borders, tty_acs_rounded_borders};
-use crate::menu_::Menu;
+use crate::menu::Menu;
 use crate::{
     CELL_BORDERS, GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag, PADDED_BORDERS, SIMPLE_BORDERS,
     Utf8Data, Utf8State, box_lines, cell_type, mode_flag, screen,
@@ -755,7 +755,7 @@ mod tests {
         let mut st = WriterState::new();
         let mut sink = Recorder::default();
         let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
-        let item = |name: &str| crate::menu_::MenuItem {
+        let item = |name: &str| crate::menu::MenuItem {
             name: name.into(),
             ..Default::default()
         };

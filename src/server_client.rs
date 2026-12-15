@@ -291,7 +291,7 @@ impl client {
     ///
     /// # Panics
     /// When the terminal is not open.
-    pub fn with_tty_term<R>(&self, f: impl FnOnce(&tty_term_::Term) -> R) -> R {
+    pub fn with_tty_term<R>(&self, f: impl FnOnce(&tty_term::Term) -> R) -> R {
         self.read_tty(|tty| f(tty.term()))
     }
 

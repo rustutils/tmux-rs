@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 //! What lies over a client's windows: a popup. A menu belongs to its
-//! window since 3.8 (`src/menu_/mod.rs`) and display-panes is a pane mode
+//! window since 3.8 (`src/menu/mod.rs`) and display-panes is a pane mode
 //! (`src/window_panes/mod.rs`).
 //!
 //! C keeps six callbacks and a void pointer in the client for this

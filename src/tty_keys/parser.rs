@@ -1054,7 +1054,7 @@ impl KeyParser {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tty_term_::desc::Term;
+    use crate::tty_term::desc::Term;
     use crate::{KEYC_CURSOR, KEYC_USER};
 
     const ERASE: KeyConfig = KeyConfig { erase: Some(0x7f) };

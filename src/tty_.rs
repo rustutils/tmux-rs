@@ -324,7 +324,7 @@ fn tty_arm_write(event_out: &mut Option<IoHandle>, fd: c_int, cid: ClientId) {
 /// Opens `tty` over its description `term`: registers its input,
 /// starts it and builds its key table. `utf8` is whether the client
 /// has UTF-8.
-pub fn tty_open(tty: &mut tty, term: Box<tty_term_::Term>, utf8: bool) {
+pub fn tty_open(tty: &mut tty, term: Box<tty_term::Term>, utf8: bool) {
     tty.utf8 = utf8;
     tty.term = Some(term);
     tty.flags |= tty_flags::TTY_OPENED;

@@ -747,7 +747,7 @@ mod tests {
     use crate::ClientView;
     use crate::screen_writer::TtyPos;
     use crate::tty_out::{DrawPlace, TtyEnv, TtyState};
-    use crate::tty_term_::desc::Term;
+    use crate::tty_term::desc::Term;
 
     /// A terminal with what the commands prefer: the test terminal of
     /// the writer with inserts, deletes and reverse scrolls.

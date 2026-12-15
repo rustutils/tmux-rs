@@ -172,7 +172,7 @@ mod tests {
 
     /// Times drawing 3.8's default status line into a 120 column screen
     /// with ranges. Run with `cargo test --release --lib
-    /// format_draw_::tests::draw_status_cost -- --ignored --nocapture`.
+    /// format_draw::tests::draw_status_cost -- --ignored --nocapture`.
     #[test]
     #[ignore = "timing, run by hand"]
     fn draw_status_cost() {

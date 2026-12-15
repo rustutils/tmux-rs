@@ -7,7 +7,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::tty_term_::desc::Term;
+use crate::tty_term::desc::Term;
 use crate::{
     KEYC_CTRL, KEYC_CURSOR, KEYC_IMPLIED_META, KEYC_KEYPAD, KEYC_META, KEYC_NUSER, KEYC_SHIFT, KEYC_USER, key_code,
     keyc, tty_code_code,

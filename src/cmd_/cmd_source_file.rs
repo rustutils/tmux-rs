@@ -27,7 +27,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::cfg_::SOURCE_FILE_DEPTH_LIMIT;
+use crate::cfg::SOURCE_FILE_DEPTH_LIMIT;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FileDone, QuietError};
 use crate::text_bytes::ByteText;
 use crate::{

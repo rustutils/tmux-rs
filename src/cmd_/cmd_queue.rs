@@ -11,7 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::cfg_::cfg_add_cause;
+use crate::cfg::cfg_add_cause;
 use crate::text_bytes::ByteText;
 use crate::utf8::utf8_sanitize_;
 use crate::key_bytes::KeyBytes;

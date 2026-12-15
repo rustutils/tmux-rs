@@ -26,7 +26,7 @@ mod tests;
 pub use self::tree::{ModeTree, Preview, TreeItemId, TreeKey, contains as search_contains};
 use self::draw::{TreeHost, TreeLook, draw_help};
 pub use self::draw::{ModeHelp, help};
-use crate::format_draw_::format_layout;
+use crate::format_draw::format_layout;
 use crate::format_env::format_engine_expand;
 use crate::screen_write::with_writer;
 use tmux_format::draw::Drawn;

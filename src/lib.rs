@@ -54,7 +54,7 @@ cfg_pub_mods! {
     mod alerts;
     mod arguments;
     mod bitstr;
-    mod cfg_;
+    mod cfg;
     mod capture;
     mod placement;
     mod clean_name;
@@ -70,7 +70,7 @@ cfg_pub_mods! {
     mod events;
     mod file;
     mod format;
-    mod format_draw_;
+    mod format_draw;
     mod format_env;
     mod format_jobs;
     mod format_vars;
@@ -78,7 +78,7 @@ cfg_pub_mods! {
     mod hook_monitor;
     mod hooks;
     mod global;
-    mod hyperlinks_;
+    mod hyperlinks;
     mod input;
     mod input_parser;
     mod input_keys;
@@ -89,7 +89,7 @@ cfg_pub_mods! {
     mod layout;
     mod message_log;
     mod monitor;
-    mod menu_;
+    mod menu;
     mod mode_tree;
     mod names;
     mod options_;
@@ -153,7 +153,7 @@ cfg_pub_mods! {
     mod status_line;
 mod key_codes;
     mod tty_keys;
-    mod tty_term_;
+    mod tty_term;
     mod utf8;
     mod window_;
     mod window_buffer;
@@ -197,7 +197,7 @@ use crate::{
     alerts::*,
     arguments::*,
     bitstr::*,
-    cfg_::*,
+    cfg::*,
     client_::*,
     cmd_::{cmd_find::*, cmd_log_argv, cmd_queue::*, *},
     cmd_parse::*,
@@ -212,10 +212,10 @@ use crate::{
     },
     file::*,
     format::*,
-    format_draw_::*,
+    format_draw::*,
     format_env::{format_lost_client, format_tidy_jobs},
     hooks::*,
-    hyperlinks_::*,
+    hyperlinks::*,
     input::*,
     input_keys::*,
     job_::*,
@@ -223,7 +223,7 @@ use crate::{
     key_string::*,
     layout::*,
     links::{LinkEvent, Winlink, WinlinkId},
-    menu_::*,
+    menu::*,
     message_log::*,
     mode_tree::*,
     names::*,
@@ -259,7 +259,7 @@ use crate::{
     tty_::*,
     tty_draw::*,
     tty_keys::*,
-    tty_term_::*,
+    tty_term::*,
     utf8::*,
     window_::*,
     window_border::*,
@@ -1706,7 +1706,7 @@ struct tty {
     flags: tty_flags,
 
     /// The terminal's description, while the tty is open.
-    term: Option<Box<tty_term_::Term>>,
+    term: Option<Box<tty_term::Term>>,
 
     key_timer: Option<TimerHandle>,
     /// The parser of what the terminal sends. It has the keys the

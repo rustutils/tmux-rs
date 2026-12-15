@@ -40,7 +40,7 @@ use crate::environ::Environ;
 use crate::cmd_::CmdList;
 use crate::events::EventBus;
 use crate::format_jobs::FormatJobs;
-use crate::hyperlinks_::store::Hyperlinks;
+use crate::hyperlinks::store::Hyperlinks;
 use crate::sort::LoopLists;
 use crate::{ClientId, PaneId, SessionId, WinlinkId};
 use crate::job_::JobId;

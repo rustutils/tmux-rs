@@ -21,7 +21,7 @@
 //! and the owner does the rest: draw again, close, or run the item.
 #![forbid(unsafe_code)]
 
-use crate::menu_::menu_flags;
+use crate::menu::menu_flags;
 use crate::key_string::key_string_lookup_key;
 use crate::{
     KEYC_CTRL, KEYC_IS_MOUSE, KEYC_MASK_FLAGS, KEYC_NONE, KEYC_UNKNOWN, MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG,

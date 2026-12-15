@@ -26,9 +26,9 @@ use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult, FormatScope, For
 use crate::cmd_::overlay_op::{MenuOpen, OverlayOp, OverlayState, PopupModify, PopupProgram, PopupSpec};
 use crate::cmd_::wait::WaitOn;
 use crate::popup::popup_flag;
-use crate::format_draw_::format_width;
+use crate::format_draw::format_width;
 use crate::key_string::key_string_lookup_name;
-use crate::menu_::{Menu, menu_flags};
+use crate::menu::{Menu, menu_flags};
 use crate::options_::{OPTION_TABLE, OptionId, option_id};
 use crate::placement::{self, Placed};
 use crate::{
