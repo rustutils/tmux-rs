@@ -52,7 +52,7 @@ pub static mut CLIENT_EXITFLAG: i32 = 0;
 pub static mut CLIENT_EXITVAL: i32 = 0;
 static mut CLIENT_EXITTYPE: msgtype = msgtype::MSG_ZERO; // TODO
 static mut CLIENT_EXITSESSION: *mut u8 = null_mut();
-static mut CLIENT_EXITMESSAGE: *mut u8 = null_mut();
+static mut CLIENT_EXITMESSAGE: Option<String> = None;
 static mut CLIENT_EXECSHELL: *mut u8 = null_mut();
 static mut CLIENT_EXECCMD: *mut u8 = null_mut();
 static mut CLIENT_ATTACHED: i32 = 0;
@@ -198,7 +198,7 @@ pub unsafe fn client_exit_message() -> Cow<'static, str> {
         client_exitreason::CLIENT_EXIT_EXITED => "exited".into(),
         client_exitreason::CLIENT_EXIT_SERVER_EXITED => "server exited".into(),
         client_exitreason::CLIENT_EXIT_MESSAGE_PROVIDED => unsafe {
-            cstr_to_str(CLIENT_EXITMESSAGE).to_string().into()
+            (*&raw const CLIENT_EXITMESSAGE).clone().unwrap_or_default().into()
         },
         client_exitreason::CLIENT_EXIT_NONE => "unknown reason".into(),
     }
@@ -221,7 +221,6 @@ pub unsafe extern "C-unwind" fn client_main(
     feat: i32,
 ) -> i32 {
     unsafe {
-        let data: *mut msg_command;
         let fd;
         let mut ttynam: *const u8;
         let msg: msgtype;
@@ -364,23 +363,19 @@ pub unsafe extern "C-unwind" fn client_main(
                 eprintln!("command too long");
                 return 1;
             }
-            data = xmalloc(size_of::<msg_command>() + size).cast().as_ptr();
-
-            (*data).argc = argc;
-            // TODO this cast seems fishy
-            if cmd_pack_argv(argc, argv, data.add(1).cast(), size) != 0 {
+            // A msg_command header (argc) followed by the packed argv.
+            let header = size_of::<msg_command>();
+            let mut data = vec![0u8; header + size];
+            data[..header].copy_from_slice(&argc.to_ne_bytes());
+            if cmd_pack_argv(argc, argv, data[header..].as_mut_ptr(), size) != 0 {
                 eprintln!("command too long");
-                free_(data);
                 return 1;
             }
-            size += size_of::<msg_command>();
 
-            if proc_send(CLIENT_PEER, msg, -1, data as _, size) != 0 {
+            if proc_send(CLIENT_PEER, msg, -1, data.as_ptr().cast(), data.len()) != 0 {
                 eprintln!("failed to send command");
-                free_(data);
                 return 1;
             }
-            free_(data);
         } else if msg == msgtype::MSG_SHELL {
             proc_send(CLIENT_PEER, msg, -1, null_mut(), 0);
         }
@@ -754,9 +749,11 @@ unsafe fn client_dispatch_exit_message(mut data: *const u8, mut datalen: usize) 
             datalen -= SIZE_OF_RETVAL;
             data = data.add(SIZE_OF_RETVAL);
 
-            CLIENT_EXITMESSAGE = xmalloc(datalen).cast().as_ptr();
-            memcpy(CLIENT_EXITMESSAGE as _, data as _, datalen);
-            *CLIENT_EXITMESSAGE.add(datalen - 1) = b'\0';
+            // The message ends at its first NUL; the last byte is always
+            // taken as one.
+            let bytes = std::slice::from_raw_parts(data, datalen - 1);
+            let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+            CLIENT_EXITMESSAGE = Some(String::from_utf8_lossy(&bytes[..end]).into_owned());
 
             CLIENT_EXITREASON = client_exitreason::CLIENT_EXIT_MESSAGE_PROVIDED;
         }

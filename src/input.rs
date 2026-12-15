@@ -45,7 +45,7 @@
 //! mode has an `input_ctx` of its own.
 use std::time::Duration;
 
-use crate::compat::b64::b64_ntop;
+use crate::compat::b64::b64_encode;
 use crate::input_parser::{
     InputConfig, InputEffect, InputEnd, InputHost, InputOption, InputParser, Released, RequestKind,
     ShellMark, ThemeRequest, osc_colour_reply,
@@ -716,33 +716,18 @@ unsafe fn input_default_fg(wp: *mut window_pane) -> i32 {
 /// base64, and the terminator the query had.
 pub unsafe fn input_reply_clipboard(evb: *mut evbuffer, data: &[u8], end: InputEnd, clip: u8) {
     unsafe {
-        let mut out: *mut u8 = null_mut();
-        let mut outlen: i32 = 0;
-
-        if !data.is_empty() {
-            if data.len() >= (i32::MAX as usize * 3 / 4) - 1 {
-                return;
-            }
-            outlen = 4 * ((data.len() as i32 + 2) / 3) + 1;
-            out = xmalloc(outlen as usize).as_ptr().cast();
-
-            outlen = b64_ntop(data.as_ptr(), data.len(), out, outlen as usize);
-            if outlen == -1 {
-                free_(out);
-                return;
-            }
+        if data.len() >= (i32::MAX as usize * 3 / 4) - 1 {
+            return;
         }
+        let out = b64_encode(data);
 
         (*evb).add(b"\x1b]52;");
         if clip != 0 {
             (*evb).add(&[clip]);
         }
         (*evb).add(b";");
-        if outlen != 0 {
-            (*evb).add(std::slice::from_raw_parts(out, outlen as usize));
-        }
+        (*evb).add(&out);
         (*evb).add(end.bytes());
-        free_(out);
     }
 }
 

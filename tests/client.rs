@@ -518,3 +518,23 @@ fn server_survives_bad_command_argument_counts() {
         assert!(alive.success(), "{what}: server died");
     }
 }
+
+/// `detach-client -E` sends the client the command and the shell to run
+/// it with, and the client runs it in place of itself.
+#[test]
+fn detach_client_e_runs_the_command_in_the_client() {
+    let mut tmux = TmuxTestHarness::new();
+    tmux.new_session()
+        .args(["-x", "80", "-y", "24", "exec sleep 1000"])
+        .run()
+        .assert_success();
+    tmux.wait_ready(Duration::from_secs(5));
+    let mut client = PtyClient::attach(&tmux, 80, 24);
+    tmux.wait_for("#{session_attached}", |s| s == "1", Duration::from_secs(5));
+
+    tmux.cmd()
+        .args(["detach-client", "-E", "echo exec-$((6 * 7))"])
+        .run()
+        .assert_success();
+    client.wait_for_text("exec-42", Duration::from_secs(5));
+}

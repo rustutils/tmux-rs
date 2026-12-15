@@ -16,7 +16,7 @@ use crate::errno;
 use crate::libc::{
     BUFSIZ, E2BIG, EBADF, EINVAL, EIO, ENOMEM, O_APPEND, O_CREAT, O_NONBLOCK, O_RDONLY, O_WRONLY,
     STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO, close, dup, fclose, ferror, fopen, fread, fwrite,
-    memcpy, open,
+    open,
 };
 use crate::*;
 
@@ -329,7 +329,6 @@ pub unsafe fn file_write(
 ) {
     unsafe {
         let cf: *mut client_file;
-        let msg: *mut msg_write_open;
         let msglen: usize;
         let mut fd = -1;
         let stream: u32 = FILE_NEXT_STREAM.fetch_add(1, atomic::Ordering::Relaxed) as u32;
@@ -385,21 +384,16 @@ pub unsafe fn file_write(
                 (*cf).error = E2BIG;
                 break 'done;
             }
-            msg = xmalloc(msglen).as_ptr().cast();
-            (*msg).stream = (*cf).stream;
-            (*msg).fd = fd;
-            (*msg).flags = flags;
-            memcpy(
-                msg.add(1).cast(),
-                (*cf).path.cast(),
-                msglen - size_of::<msg_write_open>(),
-            );
-            if proc_send((*cf).peer, msgtype::MSG_WRITE_OPEN, -1, msg.cast(), msglen) != 0 {
-                free_(msg);
+            // A msg_write_open followed by the path and its NUL.
+            let mut msg = Vec::with_capacity(msglen);
+            for field in [(*cf).stream, fd, flags] {
+                msg.extend_from_slice(&field.to_ne_bytes());
+            }
+            msg.extend_from_slice(CStr::from_ptr((*cf).path.cast()).to_bytes_with_nul());
+            if proc_send((*cf).peer, msgtype::MSG_WRITE_OPEN, -1, msg.as_ptr().cast(), msglen) != 0 {
                 (*cf).error = EINVAL;
                 break 'done;
             }
-            free_(msg);
             return;
         }
 
@@ -416,7 +410,6 @@ pub unsafe fn file_read(
 ) -> *mut client_file {
     unsafe {
         let cf;
-        let msg: *mut msg_read_open;
         let msglen: usize;
         let mut fd: i32 = -1;
         let stream: u32 = FILE_NEXT_STREAM.fetch_add(1, atomic::Ordering::Relaxed) as u32;
@@ -474,20 +467,16 @@ pub unsafe fn file_read(
                 (*cf).error = E2BIG;
                 break 'done;
             }
-            msg = xmalloc(msglen).as_ptr().cast();
-            (*msg).stream = (*cf).stream;
-            (*msg).fd = fd;
-            memcpy(
-                msg.add(1).cast(),
-                (*cf).path.cast(),
-                msglen - size_of::<msg_read_open>(),
-            );
-            if proc_send((*cf).peer, msgtype::MSG_READ_OPEN, -1, msg.cast(), msglen) != 0 {
-                free_(msg);
+            // A msg_read_open followed by the path and its NUL.
+            let mut msg = Vec::with_capacity(msglen);
+            for field in [(*cf).stream, fd] {
+                msg.extend_from_slice(&field.to_ne_bytes());
+            }
+            msg.extend_from_slice(CStr::from_ptr((*cf).path.cast()).to_bytes_with_nul());
+            if proc_send((*cf).peer, msgtype::MSG_READ_OPEN, -1, msg.as_ptr().cast(), msglen) != 0 {
                 (*cf).error = EINVAL;
                 break 'done;
             }
-            free_(msg);
             return cf;
         }
 

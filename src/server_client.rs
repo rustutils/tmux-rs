@@ -919,18 +919,12 @@ pub unsafe fn server_client_exec(c: *mut client, cmd: *const u8) {
         }
         let shellsize = strlen(shell) + 1;
 
-        let msg: *mut u8 = xmalloc(cmdsize + shellsize).as_ptr().cast();
-        libc::memcpy(msg.cast(), cmd.cast(), cmdsize);
-        libc::memcpy(msg.add(cmdsize).cast(), shell.cast(), shellsize);
+        // The command and the shell, each with its NUL.
+        let mut msg = Vec::with_capacity(cmdsize + shellsize);
+        msg.extend_from_slice(std::slice::from_raw_parts(cmd, cmdsize));
+        msg.extend_from_slice(std::slice::from_raw_parts(shell, shellsize));
 
-        proc_send(
-            (*c).peer,
-            msgtype::MSG_EXEC,
-            -1,
-            msg.cast(),
-            cmdsize + shellsize,
-        );
-        free_(msg);
+        proc_send((*c).peer, msgtype::MSG_EXEC, -1, msg.as_ptr().cast(), msg.len());
     }
 }
 
@@ -2119,19 +2113,11 @@ pub unsafe fn server_client_check_exit(c: *mut client, force: bool) {
                     .exit_message
                     .as_deref()
                     .map(|s| std::ffi::CString::new(s).unwrap_or_default());
-                let msize = msg_with_nul.as_ref().map_or(0, |c| c.as_bytes_with_nul().len());
-                let size = size_of::<i32>() + msize;
-                let data = xmalloc(size).as_ptr();
-                libc::memcpy(data, (&raw mut (*c).retval).cast(), size_of::<i32>());
+                let mut data = (*c).retval.to_ne_bytes().to_vec();
                 if let Some(ref m) = msg_with_nul {
-                    libc::memcpy(
-                        data.add(size_of::<i32>()).cast(),
-                        m.as_ptr().cast(),
-                        msize,
-                    );
+                    data.extend_from_slice(m.as_bytes_with_nul());
                 }
-                proc_send((*c).peer, msgtype::MSG_EXIT, -1, data, size);
-                free_(data);
+                proc_send((*c).peer, msgtype::MSG_EXIT, -1, data.as_ptr().cast(), data.len());
             }
             exit_type::CLIENT_EXIT_SHUTDOWN => {
                 proc_send((*c).peer, msgtype::MSG_SHUTDOWN, -1, null(), 0);
