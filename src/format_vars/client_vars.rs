@@ -3,15 +3,15 @@
 //! tree was given (`format_defaults`), and are not set without one.
 
 use super::{VarValue, Vars};
-use crate::{client, client_flag, server_client_get_flags, term_flags, tty_code_code, tty_flags, tty_term_number};
+use crate::{Client, ClientFlag, server_client_get_flags, term_flags, tty_code_code, tty_flags, tty_term_number};
 
 /// A value of the lookup's client.
-fn of_client(v: &Vars<'_>, f: impl FnOnce(&client) -> VarValue) -> VarValue {
+fn of_client(v: &Vars<'_>, f: impl FnOnce(&Client) -> VarValue) -> VarValue {
     v.client.map_or(VarValue::None, f)
 }
 
 /// A value of the lookup's client while its terminal is started.
-fn of_started(v: &Vars<'_>, f: impl FnOnce(&client) -> VarValue) -> VarValue {
+fn of_started(v: &Vars<'_>, f: impl FnOnce(&Client) -> VarValue) -> VarValue {
     of_client(v, |c| {
         if c.tty_flags().intersects(tty_flags::TTY_STARTED) {
             f(c)
@@ -59,7 +59,7 @@ pub fn client_colours(v: &Vars<'_>) -> VarValue {
 
 /// `client_control_mode`.
 pub fn client_control_mode(v: &Vars<'_>) -> VarValue {
-    of_client(v, |c| VarValue::flag(c.flags.intersects(client_flag::CONTROL)))
+    of_client(v, |c| VarValue::flag(c.flags.intersects(ClientFlag::CONTROL)))
 }
 
 /// `client_created`.
@@ -128,12 +128,12 @@ pub fn client_pid(v: &Vars<'_>) -> VarValue {
 
 /// `client_readonly`.
 pub fn client_readonly(v: &Vars<'_>) -> VarValue {
-    of_client(v, |c| VarValue::flag(c.flags.intersects(client_flag::READONLY)))
+    of_client(v, |c| VarValue::flag(c.flags.intersects(ClientFlag::READONLY)))
 }
 
 /// `client_utf8`.
 pub fn client_utf8(v: &Vars<'_>) -> VarValue {
-    of_client(v, |c| VarValue::flag(c.flags.intersects(client_flag::UTF8)))
+    of_client(v, |c| VarValue::flag(c.flags.intersects(ClientFlag::UTF8)))
 }
 
 /// `client_termfeatures`: the terminal's features by name.

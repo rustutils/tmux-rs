@@ -59,7 +59,7 @@ unsafe fn window_fire_pane_prompt(name: &str, wp: *mut window_pane, ty: PromptTy
 #[expect(clippy::too_many_arguments, reason = "3.8's window_pane_set_prompt")]
 pub unsafe fn window_pane_set_prompt(
     wp: *mut window_pane,
-    c: *mut client,
+    c: *mut Client,
     fs: *mut cmd_find_state,
     msg: *const u8,
     input: *const u8,
@@ -187,7 +187,7 @@ unsafe fn window_pane_prompt_fire(pane: PaneId, fire: prompt::Fire, result: KeyR
 ///
 /// # Safety
 /// `c` must be null or a valid client with a session.
-unsafe fn window_pane_prompt_line(wp: *const window_pane, c: *mut client) -> u32 {
+unsafe fn window_pane_prompt_line(wp: *const window_pane, c: *mut Client) -> u32 {
     unsafe {
         if !c.is_null() && status_at_line(c) == 0 {
             0
@@ -206,7 +206,7 @@ unsafe fn window_pane_prompt_line(wp: *const window_pane, c: *mut client) -> u32
 /// a session, `m` null or the key's mouse event.
 pub unsafe fn window_pane_prompt_key(
     wp: *mut window_pane,
-    c: *mut client,
+    c: *mut Client,
     key: KeyCode,
     m: *const mouse_event,
 ) -> KeyResult {
@@ -295,7 +295,7 @@ unsafe fn window_pane_prompt_state(wp: *mut window_pane) -> *mut cmd_find_state 
 ///
 /// # Safety
 /// `c` must be a valid client and `wp` a visible pane of its window.
-pub unsafe fn redraw_draw_pane_prompt(c: *mut client, view: &screen_redraw::RedrawView, wp: *mut window_pane) {
+pub unsafe fn redraw_draw_pane_prompt(c: *mut Client, view: &screen_redraw::RedrawView, wp: *mut window_pane) {
     unsafe {
         let Some(pr) = (*wp).prompt.as_ref().map(|pp| &raw const pp.prompt) else {
             return;
@@ -347,7 +347,7 @@ pub unsafe fn redraw_draw_pane_prompt(c: *mut client, view: &screen_redraw::Redr
 /// # Safety
 /// `c` must be a valid client with a session and `wp` a valid pane of
 /// its window.
-pub unsafe fn server_client_prompt_cursor(c: *mut client, wp: *mut window_pane) -> Option<(u32, u32, bool)> {
+pub unsafe fn server_client_prompt_cursor(c: *mut Client, wp: *mut window_pane) -> Option<(u32, u32, bool)> {
     unsafe {
         if !window_pane_has_prompt(wp) {
             return None;

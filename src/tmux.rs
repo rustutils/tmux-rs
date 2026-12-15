@@ -345,7 +345,7 @@ pub unsafe fn tmux_main(args: Vec<std::ffi::OsString>) {
         let mut path: Option<CString> = None;
         let mut label: Option<CString> = None;
         let mut feat = tty_features::Features::empty();
-        let mut flags: client_flag = client_flag::empty();
+        let mut flags: ClientFlag = ClientFlag::empty();
 
         if setlocale(LC_CTYPE, c!("en_US.UTF-8")).is_null()
             && setlocale(LC_CTYPE, c!("C.UTF-8")).is_null()
@@ -366,7 +366,7 @@ pub unsafe fn tmux_main(args: Vec<std::ffi::OsString>) {
 
         // A login shell is started with a name that begins with '-'.
         if args.first().is_some_and(|name| name.as_bytes().starts_with(b"-")) {
-            flags = client_flag::LOGIN;
+            flags = ClientFlag::LOGIN;
         }
 
 
@@ -401,12 +401,12 @@ pub unsafe fn tmux_main(args: Vec<std::ffi::OsString>) {
         }
         let shell_command = cli.shell_command.as_ref().map(cstring);
         if cli.no_fork {
-            flags |= client_flag::NOFORK;
+            flags |= ClientFlag::NOFORK;
         }
         match cli.control {
             0 => (),
-            1 => flags |= client_flag::CONTROL,
-            _ => flags |= client_flag::CONTROL | client_flag::CONTROLCONTROL,
+            1 => flags |= ClientFlag::CONTROL,
+            _ => flags |= ClientFlag::CONTROL | ClientFlag::CONTROLCONTROL,
         }
         if !cli.files.is_empty() {
             let mut files = CFG_FILES.lock().unwrap();
@@ -415,19 +415,19 @@ pub unsafe fn tmux_main(args: Vec<std::ffi::OsString>) {
             CFG_QUIET.store(false, atomic::Ordering::Relaxed);
         }
         if cli.login {
-            flags |= client_flag::LOGIN;
+            flags |= ClientFlag::LOGIN;
         }
         if let Some(name) = &cli.label {
             label = Some(cstring(name));
         }
         if cli.no_start_server {
-            flags |= client_flag::NOSTARTSERVER;
+            flags |= ClientFlag::NOSTARTSERVER;
         }
         if let Some(socket) = &cli.path {
             path = Some(cstring(socket));
         }
         if cli.utf8 {
-            flags |= client_flag::UTF8;
+            flags |= ClientFlag::UTF8;
         }
         for _ in 0..cli.verbose {
             log_add_level();
@@ -438,7 +438,7 @@ pub unsafe fn tmux_main(args: Vec<std::ffi::OsString>) {
         if let Some(command) = shell_command {
             _ = SHELL_COMMAND.set(command);
         }
-        if flags.intersects(client_flag::NOFORK) && !command.is_empty() {
+        if flags.intersects(ClientFlag::NOFORK) && !command.is_empty() {
             usage();
         }
 
@@ -462,7 +462,7 @@ pub unsafe fn tmux_main(args: Vec<std::ffi::OsString>) {
         // terminal, or if not they know that output from UTF-8-capable
         // programs may be wrong.
         if std::env::var("TMUX").is_ok() {
-            flags |= client_flag::UTF8;
+            flags |= ClientFlag::UTF8;
         } else {
             let s = std::env::var("LC_ALL")
                 .or_else(|_| std::env::var("LC_CTYPE"))
@@ -471,7 +471,7 @@ pub unsafe fn tmux_main(args: Vec<std::ffi::OsString>) {
                 .to_ascii_lowercase();
 
             if s.contains("utf-8") || s.contains("utf8") {
-                flags |= client_flag::UTF8;
+                flags |= ClientFlag::UTF8;
             }
         }
 
@@ -535,7 +535,7 @@ pub unsafe fn tmux_main(args: Vec<std::ffi::OsString>) {
         let path = match path {
             Some(path) => path,
             None => {
-                flags |= client_flag::DEFAULTSOCKET;
+                flags |= ClientFlag::DEFAULTSOCKET;
                 make_label(label.as_deref()).unwrap_or_else(|cause| {
                     eprintln!("{cause}");
                     std::process::exit(1);

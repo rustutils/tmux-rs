@@ -42,7 +42,7 @@ static CMD_FIND_PANE_TABLE: [[&str; 2]; 15] = [
     ["{right-of}", "{right-of}"],
 ];
 
-pub unsafe fn cmd_find_inside_pane(c: *mut client) -> *mut window_pane {
+pub unsafe fn cmd_find_inside_pane(c: *mut Client) -> *mut window_pane {
     let __func__ = "cmd_find_inside_pane";
     unsafe {
         if c.is_null() {
@@ -83,12 +83,12 @@ pub unsafe fn cmd_find_inside_pane(c: *mut client) -> *mut window_pane {
 ///
 /// # Safety
 /// `c` must be a valid client, `than` null or valid.
-pub unsafe fn cmd_find_client_better(c: *const client, than: *const client) -> bool {
+pub unsafe fn cmd_find_client_better(c: *const Client, than: *const Client) -> bool {
     // SAFETY: the caller passes valid clients.
     than.is_null() || unsafe { (*c).activity_time > (*than).activity_time }
 }
 
-pub unsafe fn cmd_find_best_client(mut s: *const session) -> *mut client {
+pub unsafe fn cmd_find_best_client(mut s: *const session) -> *mut Client {
     unsafe {
         if (*s).attached == 0 {
             s = null();
@@ -953,7 +953,7 @@ pub unsafe fn cmd_find_from_mouse(
 
 pub unsafe fn cmd_find_from_client(
     fs: *mut cmd_find_state,
-    c: *mut client,
+    c: *mut Client,
     flags: cmd_find_flags,
 ) -> i32 {
     let __func__ = c!("cmd_find_from_client");
@@ -1409,10 +1409,10 @@ pub unsafe fn cmd_find_target(
     }
 }
 
-pub unsafe fn cmd_find_current_client(item: *mut cmdq_item, quiet: i32) -> *mut client {
+pub unsafe fn cmd_find_current_client(item: *mut cmdq_item, quiet: i32) -> *mut Client {
     let __func__ = "cmd_find_current_client";
     unsafe {
-        let mut c: *mut client = null_mut();
+        let mut c: *mut Client = null_mut();
         let wp;
         let mut fs: cmd_find_state = zeroed();
 
@@ -1423,7 +1423,7 @@ pub unsafe fn cmd_find_current_client(item: *mut cmdq_item, quiet: i32) -> *mut 
             return c;
         }
 
-        let mut found: *mut client = null_mut();
+        let mut found: *mut Client = null_mut();
         if !c.is_null()
             && ({
                 wp = cmd_find_inside_pane(c);
@@ -1453,7 +1453,7 @@ pub unsafe fn cmd_find_client(
     item: *mut cmdq_item,
     target: Option<&[u8]>,
     quiet: i32,
-) -> *mut client {
+) -> *mut Client {
     let __func__ = "cmd_find_client";
     unsafe {
         // struct client *c;

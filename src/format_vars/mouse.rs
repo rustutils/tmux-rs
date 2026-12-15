@@ -3,7 +3,7 @@
 //! `mouse_hyperlink`) and which status line and range it hit.
 
 use super::{VarValue, Vars};
-use crate::{GridFlag, RangeType, client, mouse_event, tty_flags, window_pane};
+use crate::{GridFlag, RangeType, Client, mouse_event, tty_flags, window_pane};
 
 /// The pane the event is in and the position in it, as C's
 /// `cmd_mouse_at` (without `last`).
@@ -31,7 +31,7 @@ fn in_pane<'a>(v: &'a Vars<'_>) -> Option<(&'a window_pane, u32, u32)> {
 
 /// The row of the status line the event is on, when it is on one and
 /// the client's terminal is running.
-fn status_row(m: &mouse_event, c: Option<&client>) -> Option<u32> {
+fn status_row(m: &mouse_event, c: Option<&Client>) -> Option<u32> {
     if !c?.tty_flags().intersects(tty_flags::TTY_STARTED) {
         return None;
     }

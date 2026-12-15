@@ -23,8 +23,8 @@ use crate::libc::{
 use crate::*;
 use crate::options_::*;
 
-/// The registry owns every client, by ID. `Box<client>` gives a stable
-/// heap address, so a `*mut client` from it is valid while the entry is
+/// The registry owns every client, by ID. `Box<Client>` gives a stable
+/// heap address, so a `*mut Client` from it is valid while the entry is
 /// there.
 ///
 /// The lifecycle: `server_client_create` adds a client.
@@ -35,23 +35,23 @@ use crate::options_::*;
 /// waiting in a dead client's queue keeps it for good, as in 3.8.
 /// Nothing else holds a client: whatever remembers one keeps its
 /// `ClientId` and finds nothing after the free, so never keep a
-/// `*mut client` across a turn of the event loop.
-pub static mut CLIENT_REGISTRY: BTreeMap<ClientId, Box<client>> = BTreeMap::new();
+/// `*mut Client` across a turn of the event loop.
+pub static mut CLIENT_REGISTRY: BTreeMap<ClientId, Box<Client>> = BTreeMap::new();
 /// Monotonically increasing counter for generating unique `ClientId` values.
 pub static mut NEXT_CLIENT_ID: u64 = 1;
 
-/// Iterate over all live clients as `*mut client` pointers.
+/// Iterate over all live clients as `*mut Client` pointers.
 ///
 /// A lost client stays in `CLIENT_REGISTRY` until nothing waits on it,
 /// but C takes it off the client list at once, so dead clients are
 /// skipped. The pointers are collected first, so the loop body may add or
 /// free clients.
-pub unsafe fn clients_iter() -> impl Iterator<Item = *mut client> {
+pub unsafe fn clients_iter() -> impl Iterator<Item = *mut Client> {
     unsafe {
         (*(&raw mut CLIENT_REGISTRY))
             .values_mut()
-            .filter(|c| !c.flags.intersects(client_flag::DEAD))
-            .map(|b| &mut **b as *mut client)
+            .filter(|c| !c.flags.intersects(ClientFlag::DEAD))
+            .map(|b| &mut **b as *mut Client)
             .collect::<Vec<_>>()
             .into_iter()
     }
@@ -62,13 +62,13 @@ pub unsafe fn clients_count() -> usize {
     unsafe {
         (*(&raw const CLIENT_REGISTRY))
             .values()
-            .filter(|c| !c.flags.intersects(client_flag::DEAD))
+            .filter(|c| !c.flags.intersects(ClientFlag::DEAD))
             .count()
     }
 }
 pub static mut SERVER_PROC: *mut tmuxproc = null_mut();
 pub static mut SERVER_FD: c_int = -1;
-pub static mut SERVER_CLIENT_FLAGS: client_flag = client_flag::empty();
+pub static mut SERVER_CLIENT_FLAGS: ClientFlag = ClientFlag::empty();
 pub static mut SERVER_EXIT: c_int = 0;
 /// Accept event: either an `IoHandle` (listening for connections) or `TimerHandle` (retry timeout).
 pub static mut SERVER_EV_ACCEPT_IO: Option<IoHandle> = None;
@@ -115,7 +115,7 @@ pub unsafe fn server_check_marked() -> bool {
     unsafe { cmd_find_valid_state(&raw mut MARKED_PANE) }
 }
 
-pub unsafe fn server_create_socket(flags: client_flag) -> Result<c_int, String> {
+pub unsafe fn server_create_socket(flags: ClientFlag) -> Result<c_int, String> {
     unsafe {
         'fail: {
             let mut sa: sockaddr_un = zeroed();
@@ -136,7 +136,7 @@ pub unsafe fn server_create_socket(flags: client_flag) -> Result<c_int, String> 
                 break 'fail;
             }
 
-            let mask = if flags.intersects(client_flag::DEFAULTSOCKET) {
+            let mask = if flags.intersects(ClientFlag::DEFAULTSOCKET) {
                 umask(S_IXUSR | S_IXGRP | S_IRWXO)
             } else {
                 umask(S_IXUSR | S_IRWXG | S_IRWXO)
@@ -199,7 +199,7 @@ unsafe fn server_tidy_fire() {
 
 pub unsafe fn server_start(
     client: *mut tmuxproc,
-    flags: client_flag,
+    flags: ClientFlag,
     base: *mut event_base,
     lockfd: c_int,
     lockfile: Option<&CStr>,
@@ -209,13 +209,13 @@ pub unsafe fn server_start(
         let mut set: sigset_t = zeroed();
         let mut oldset: sigset_t = zeroed();
 
-        let mut c: *mut client = null_mut();
+        let mut c: *mut Client = null_mut();
         let mut cause: Option<String> = None;
 
         sigfillset(&raw mut set);
         sigprocmask(SIG_BLOCK, &raw const set, &raw mut oldset);
 
-        if !flags.intersects(client_flag::NOFORK) && proc_fork_and_daemon(&raw mut fd) != 0 {
+        if !flags.intersects(ClientFlag::NOFORK) && proc_fork_and_daemon(&raw mut fd) != 0 {
             // in parent process i.e. client
             sigprocmask(SIG_SETMASK, &raw mut oldset, null_mut());
             return fd;
@@ -308,7 +308,7 @@ pub unsafe fn server_start(
         if SERVER_FD != -1 {
             server_update_socket();
         }
-        if !flags.intersects(client_flag::NOFORK) {
+        if !flags.intersects(ClientFlag::NOFORK) {
             c = server_client_create(fd);
         } else {
             options_set_number(GLOBAL_OPTIONS, "exit-empty", 0);
@@ -325,7 +325,7 @@ pub unsafe fn server_start(
             if !c.is_null() {
                 (*c).exit_message = Some(cause);
                 (*c).retval = 1;
-                (*c).flags |= client_flag::EXIT;
+                (*c).flags |= ClientFlag::EXIT;
             } else {
                 eprintln!("{cause}");
                 libc::exit(1);
@@ -356,7 +356,7 @@ pub unsafe fn server_loop() -> i32 {
         loop {
             let mut items = cmdq_next(null_mut());
             for c in clients_iter() {
-                if (*c).flags.intersects(client_flag::IDENTIFIED) {
+                if (*c).flags.intersects(ClientFlag::IDENTIFIED) {
                     items += cmdq_next(c);
                 }
             }
@@ -404,10 +404,10 @@ unsafe fn server_send_exit() {
         crate::wait_channel::wait_for_flush();
 
         for c in clients_iter() {
-            if (*c).flags.intersects(client_flag::SUSPENDED) {
+            if (*c).flags.intersects(ClientFlag::SUSPENDED) {
                 server_client_lost(c);
             } else {
-                (*c).flags |= client_flag::EXIT;
+                (*c).flags |= ClientFlag::EXIT;
                 (*c).exit_type = exit_type::CLIENT_EXIT_SHUTDOWN;
             }
             (*c).session = None;
@@ -497,7 +497,7 @@ unsafe fn server_accept_fire(readable: bool) {
         if !server_acl_join(c) {
             (*c).exit_message = Some("access not allowed".to_string());
             (*c).retval = 1;
-            (*c).flags |= client_flag::EXIT;
+            (*c).flags |= ClientFlag::EXIT;
         }
     }
 }

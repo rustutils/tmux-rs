@@ -1082,7 +1082,7 @@ struct window_mode {
     key: Option<
         unsafe fn(
             NonNull<window_mode_entry>,
-            *mut client,
+            *mut Client,
             *mut session,
             Option<WinlinkId>,
             KeyCode,
@@ -1094,7 +1094,7 @@ struct window_mode {
     command: Option<
         unsafe fn(
             NonNull<window_mode_entry>,
-            *mut client,
+            *mut Client,
             *mut session,
             Option<WinlinkId>,
             *mut args,
@@ -1650,7 +1650,7 @@ struct tty {
     /// The terminal, which the tty owns from `tty_init` until the
     /// client is lost. None before and after.
     fd: Option<tty_fd::TtyFd>,
-    /// Whether the client has UTF-8 (`client_flag::UTF8`), copied when
+    /// Whether the client has UTF-8 (`ClientFlag::UTF8`), copied when
     /// the tty opens and set with the flag when the utf8 feature comes
     /// on later (`tty_term_apply_client_features`).
     utf8: bool,
@@ -1998,13 +1998,13 @@ struct cmd_entry {
 }
 
 // File in client.
-type client_file_cb = Option<unsafe fn(*mut client, *mut u8, i32, i32, *mut Evbuffer, *mut c_void)>;
-struct client_file {
+type ClientFileCb = Option<unsafe fn(*mut Client, *mut u8, i32, i32, *mut Evbuffer, *mut c_void)>;
+struct ClientFile {
     /// The server's client the file belongs to, by ID. None in the client
     /// process and for a file without a client.
     c: Option<ClientId>,
     peer: PeerId,
-    tree: *mut client_files,
+    tree: *mut ClientFiles,
 
     references: i32,
     stream: i32,
@@ -2021,17 +2021,17 @@ struct client_file {
     error: i32,
     closed: i32,
 
-    cb: client_file_cb,
+    cb: ClientFileCb,
     data: *mut c_void,
 }
-type client_files = BTreeMap<i32, Box<client_file>>;
+type ClientFiles = BTreeMap<i32, Box<ClientFile>>;
 
 // Client window.
-struct client_window {
+struct ClientWindow {
     sx: u32,
     sy: u32,
 }
-type client_windows = BTreeMap<u32, client_window>;
+type ClientWindows = BTreeMap<u32, ClientWindow>;
 
 bitflags::bitflags! {
     /// Client state flags. The whole word is exchanged with the peer in
@@ -2040,7 +2040,7 @@ bitflags::bitflags! {
     /// are, like C does.
     #[repr(transparent)]
     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-    struct client_flag: u64 {
+    struct ClientFlag: u64 {
         const TERMINAL           = 0x0000000001u64;
         const LOGIN              = 0x0000000002u64;
         const EXIT               = 0x0000000004u64;
@@ -2087,19 +2087,19 @@ bitflags::bitflags! {
     }
 }
 
-const CLIENT_ALLREDRAWFLAGS: client_flag = client_flag::REDRAWWINDOW
-    .union(client_flag::REDRAWSTATUS)
-    .union(client_flag::REDRAWSTATUSALWAYS)
-    .union(client_flag::REDRAWBORDERS)
-    .union(client_flag::REDRAWOVERLAY)
-    .union(client_flag::REDRAWMENU);
-const CLIENT_UNATTACHEDFLAGS: client_flag = client_flag::DEAD
-    .union(client_flag::SUSPENDED)
-    .union(client_flag::EXIT);
-const CLIENT_NODETACHFLAGS: client_flag = client_flag::DEAD.union(client_flag::EXIT);
-const CLIENT_NOSIZEFLAGS: client_flag = client_flag::DEAD
-    .union(client_flag::SUSPENDED)
-    .union(client_flag::EXIT);
+const CLIENT_ALLREDRAWFLAGS: ClientFlag = ClientFlag::REDRAWWINDOW
+    .union(ClientFlag::REDRAWSTATUS)
+    .union(ClientFlag::REDRAWSTATUSALWAYS)
+    .union(ClientFlag::REDRAWBORDERS)
+    .union(ClientFlag::REDRAWOVERLAY)
+    .union(ClientFlag::REDRAWMENU);
+const CLIENT_UNATTACHEDFLAGS: ClientFlag = ClientFlag::DEAD
+    .union(ClientFlag::SUSPENDED)
+    .union(ClientFlag::EXIT);
+const CLIENT_NODETACHFLAGS: ClientFlag = ClientFlag::DEAD.union(ClientFlag::EXIT);
+const CLIENT_NOSIZEFLAGS: ClientFlag = ClientFlag::DEAD
+    .union(ClientFlag::SUSPENDED)
+    .union(ClientFlag::EXIT);
 
 bitflags::bitflags! {
     #[repr(transparent)]
@@ -2130,7 +2130,7 @@ pub struct ClientId(pub u64);
 /// a palette entry or the clipboard. The terminal's answer finds the
 /// pane and the request in its parser through this.
 #[derive(Copy, Clone)]
-struct client_input_request {
+struct ClientInputRequest {
     /// The pane whose program asked.
     pane: PaneId,
     /// The request's number in the pane's parser.
@@ -2141,12 +2141,12 @@ struct client_input_request {
     idx: i32,
 }
 
-struct client {
+struct Client {
     /// Unique identifier for this client in the global registry.
     id: ClientId,
     /// The requests of panes this client's terminal has not answered,
     /// oldest first.
-    input_requests: Vec<client_input_request>,
+    input_requests: Vec<ClientInputRequest>,
     /// How deep the client's source-file commands are nested.
     source_file_depth: u32,
     /// The redraw scene of what this client shows, kept until the
@@ -2160,7 +2160,7 @@ struct client {
     /// The client's command queue.
     queue: cmdq_list,
 
-    windows: client_windows,
+    windows: ClientWindows,
 
     control_state: Option<Box<control_state>>,
     pause_age: c_uint,
@@ -2226,7 +2226,7 @@ struct client {
     /// Redraws the status line every status-interval seconds.
     status_timer: Option<TimerHandle>,
 
-    flags: client_flag,
+    flags: ClientFlag,
 
     exit_type: exit_type,
     exit_msgtype: msgtype,
@@ -2262,7 +2262,7 @@ struct client {
     overlay: Option<ClientOverlay>,
     overlay_timer: Option<TimerHandle>,
 
-    files: client_files,
+    files: ClientFiles,
 }
 
 // Option table entries, defined in options/store.rs.

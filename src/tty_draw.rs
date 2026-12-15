@@ -39,7 +39,7 @@ pub fn tty_style_plain(s: &screen) -> OutStyle<'_> {
 /// # Safety
 /// `c` (with its terminal) must be valid.
 pub unsafe fn tty_draw_line(
-    c: *mut client,
+    c: *mut Client,
     screen: &screen,
     px: u32,
     py: u32,
@@ -60,7 +60,7 @@ pub unsafe fn tty_draw_line(
 /// # Safety
 /// As [`tty_draw_line`].
 pub unsafe fn tty_draw_line_visible(
-    c: *mut client,
+    c: *mut Client,
     screen: &screen,
     px: u32,
     py: u32,

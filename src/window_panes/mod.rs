@@ -428,7 +428,7 @@ unsafe fn window_panes_resize(wme: NonNull<window_mode_entry>, sx: u32, sy: u32)
 
 /// Runs the template for pane `target` in client `c`'s queue
 /// (`window_panes_run_command`).
-unsafe fn panes_run_command(data: &PanesData, c: *mut client, target: *mut window_pane) {
+unsafe fn panes_run_command(data: &PanesData, c: *mut Client, target: *mut window_pane) {
     unsafe {
         let pane = format!("%{}", (*target).id).into_bytes();
         match data.template.make(&[pane]) {
@@ -478,7 +478,7 @@ unsafe fn panes_target(wme: NonNull<window_mode_entry>, key: KeyCode, m: *mut mo
 /// (`window_panes_key`).
 unsafe fn window_panes_key(
     wme: NonNull<window_mode_entry>,
-    c: *mut client,
+    c: *mut Client,
     _s: *mut session,
     _wl: Option<WinlinkId>,
     key: KeyCode,

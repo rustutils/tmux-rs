@@ -291,7 +291,7 @@ unsafe fn alerts_set_message(wl: Winlink, type_: &str, option: &str) {
             visual_option::try_from(options_get_number___::<i32>(&*(*s).options, option));
 
         for c in clients_iter() {
-            if client_get_session(c) != s || (*c).flags.intersects(client_flag::CONTROL) {
+            if client_get_session(c) != s || (*c).flags.intersects(ClientFlag::CONTROL) {
                 continue;
             }
 

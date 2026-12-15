@@ -184,7 +184,7 @@ pub fn tty_set_size(tty: &mut tty, sx: u32, sy: u32, xpixel: u32, ypixel: u32) {
 }
 
 /// `f` of the tty of client `id`, None once the client is freed. As
-/// with `client::with_tty`, `f` works on the tty only.
+/// with `Client::with_tty`, `f` works on the tty only.
 pub(crate) fn try_with_tty<R>(id: ClientId, f: impl FnOnce(&mut tty) -> R) -> Option<R> {
     with_ttys(|ttys| ttys.get_mut(id).map(f))
 }
@@ -665,7 +665,7 @@ pub fn tty_free(tty: &mut tty) {
 ///
 /// # Safety
 /// `c` must be a valid client with an open tty.
-pub unsafe fn tty_update_features(c: *mut client) {
+pub unsafe fn tty_update_features(c: *mut Client) {
     unsafe {
         tty_term_apply_client_features(&mut *c);
 
@@ -911,7 +911,7 @@ unsafe fn tty_target_shown(
     target: WriteTarget,
     geo: Option<PaneGeometry>,
     pos: &TtyPos,
-    c: *mut client,
+    c: *mut Client,
     invisible: bool,
 ) -> Shown {
     unsafe {
@@ -950,7 +950,7 @@ unsafe fn tty_target_shown(
                 {
                     return Shown::Stop;
                 }
-                if (*c).flags.intersects(client_flag::REDRAWWINDOW) {
+                if (*c).flags.intersects(ClientFlag::REDRAWWINDOW) {
                     // Redraw is already deferred to redraw the window,
                     // which will redraw this pane too.
                     (*wp).flags |= window_pane_flags::PANE_REDRAW;
@@ -991,12 +991,12 @@ unsafe fn tty_target_shown(
 ///
 /// # Safety
 /// `c` must be a valid client.
-pub unsafe fn tty_client_ready(c: *mut client, invisible: bool) -> bool {
+pub unsafe fn tty_client_ready(c: *mut Client, invisible: bool) -> bool {
     unsafe {
         if client_get_session(c).is_null() || !(*c).has_tty_term() {
             return false;
         }
-        if (*c).flags.intersects(client_flag::SUSPENDED) {
+        if (*c).flags.intersects(ClientFlag::SUSPENDED) {
             return false;
         }
 
@@ -1006,7 +1006,7 @@ pub unsafe fn tty_client_ready(c: *mut client, invisible: bool) -> bool {
             return true;
         }
 
-        if (*c).flags.intersects(client_flag::REDRAWWINDOW) {
+        if (*c).flags.intersects(ClientFlag::REDRAWWINDOW) {
             return false;
         }
         if (*c).tty_flags().intersects(tty_flags::TTY_FREEZE) {
@@ -1025,7 +1025,7 @@ thread_local! {
 ///
 /// # Safety
 /// `c` must be a valid client.
-unsafe fn tty_client_window(c: *mut client) -> Option<WindowId> {
+unsafe fn tty_client_window(c: *mut Client) -> Option<WindowId> {
     unsafe {
         let s = client_get_session(c);
         if s.is_null() {
@@ -1063,7 +1063,7 @@ unsafe fn tty_shown_clients(w: WindowId) -> Rc<[ClientId]> {
             let kept: Vec<ClientId> = shown
                 .iter()
                 .copied()
-                .filter(|&id| client_from_id(id).is_some_and(|c| !(*c).flags.intersects(client_flag::DEAD)))
+                .filter(|&id| client_from_id(id).is_some_and(|c| !(*c).flags.intersects(ClientFlag::DEAD)))
                 .collect();
             debug_assert_eq!(kept, walked, "the clients showing @{} are out of date", w.0);
         }
@@ -1084,10 +1084,10 @@ unsafe fn tty_each_shown(
     geo: Option<PaneGeometry>,
     pos: &TtyPos,
     invisible: bool,
-    mut f: impl FnMut(*mut client, TtyCtx),
+    mut f: impl FnMut(*mut Client, TtyCtx),
 ) {
     unsafe {
-        let mut each = |c: *mut client| -> bool {
+        let mut each = |c: *mut Client| -> bool {
             if !tty_client_ready(c, invisible) {
                 return true;
             }
@@ -1112,7 +1112,7 @@ unsafe fn tty_each_shown(
                 let w = WindowId((*window_pane_window(wp)).id);
                 for &cid in tty_shown_clients(w).iter() {
                     let Some(c) = client_from_id(cid) else { continue };
-                    if (*c).flags.intersects(client_flag::DEAD) {
+                    if (*c).flags.intersects(ClientFlag::DEAD) {
                         continue;
                     }
                     if !each(c) {
@@ -1224,7 +1224,7 @@ pub(crate) unsafe fn tty_write_image(target: WriteTarget, geo: Option<PaneGeomet
 /// # Safety
 /// `c`, `wp` and `s` must be valid.
 #[cfg(feature = "sixel")]
-pub unsafe fn tty_draw_images(c: *mut client, wp: *mut window_pane, s: *mut screen) {
+pub unsafe fn tty_draw_images(c: *mut Client, wp: *mut window_pane, s: *mut screen) {
     unsafe {
         if winlink_window((*client_get_session(c)).curw_id()) != window_pane_window(wp) {
             return;
@@ -1364,7 +1364,7 @@ pub fn tty_update_mode(tty: &mut tty, mode: mode_flag, s: Option<&screen>) {
 }
 
 /// Is this window bigger than the terminal?
-pub unsafe fn tty_window_bigger(c: *mut client) -> bool {
+pub unsafe fn tty_window_bigger(c: *mut Client) -> bool {
     unsafe {
         let size = (*c).tty_size();
         let w = winlink_window((*client_get_session(c)).curw_id());
@@ -1379,7 +1379,7 @@ pub unsafe fn tty_window_bigger(c: *mut client) -> bool {
 ///
 /// # Safety
 /// `c` must be a valid client with a current window.
-pub unsafe fn tty_window_offset1(c: *mut client) -> ClientView {
+pub unsafe fn tty_window_offset1(c: *mut Client) -> ClientView {
     unsafe {
         let w = winlink_window((*client_get_session(c)).curw_id());
         let wp = server_client_get_pane(c);
@@ -1455,9 +1455,9 @@ pub unsafe fn tty_update_window_offset(w: *mut window) {
 ///
 /// # Safety
 /// `c` must be a valid client.
-pub unsafe fn tty_update_client_offset(c: *mut client) {
+pub unsafe fn tty_update_client_offset(c: *mut Client) {
     unsafe {
-        if !(*c).flags.intersects(client_flag::TERMINAL) {
+        if !(*c).flags.intersects(ClientFlag::TERMINAL) {
             return;
         }
 
@@ -1481,7 +1481,7 @@ pub unsafe fn tty_update_client_offset(c: *mut client) {
             new.sy,
         );
 
-        (*c).flags |= client_flag::REDRAWWINDOW | client_flag::REDRAWSTATUS;
+        (*c).flags |= ClientFlag::REDRAWWINDOW | ClientFlag::REDRAWSTATUS;
     }
 }
 
@@ -1490,7 +1490,7 @@ pub unsafe fn tty_update_client_offset(c: *mut client) {
 ///
 /// # Safety
 /// `c` must be a valid client.
-pub unsafe fn tty_check_overlay_range(c: *mut client, px: u32, py: u32, nx: u32, r: &mut VisibleRanges) {
+pub unsafe fn tty_check_overlay_range(c: *mut Client, px: u32, py: u32, nx: u32, r: &mut VisibleRanges) {
     unsafe { crate::overlay::overlay_visible(c, px, py, nx, r) }
 }
 

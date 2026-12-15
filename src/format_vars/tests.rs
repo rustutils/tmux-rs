@@ -5,7 +5,7 @@ use std::rc::Rc;
 use super::*;
 use crate::environ::Environ;
 use crate::paste::store::PasteStore;
-use crate::{ClientId, WindowId, WinlinkId, client_flag, tty_flags, winlink_flags};
+use crate::{ClientId, WindowId, WinlinkId, ClientFlag, tty_flags, winlink_flags};
 
 /// A host that answers from its fields.
 #[derive(Default)]
@@ -105,7 +105,7 @@ impl VarsHost for TestHost {
     fn clients(&self) -> Vec<ClientSummary> {
         self.clients.clone()
     }
-    fn client_session(&self, _c: &client) -> Option<SessionId> {
+    fn client_session(&self, _c: &Client) -> Option<SessionId> {
         None
     }
     fn pane_window(&self, _wp: &window_pane) -> Option<&window> {
@@ -153,19 +153,19 @@ impl VarsHost for TestHost {
     fn hyperlink(&self, _s: &screen, _link: u32) -> Option<String> {
         None
     }
-    fn client_in_default_table(&self, _c: &client) -> bool {
+    fn client_in_default_table(&self, _c: &Client) -> bool {
         true
     }
-    fn client_last_session(&self, _c: &client) -> Option<String> {
+    fn client_last_session(&self, _c: &Client) -> Option<String> {
         None
     }
-    fn client_uid(&self, _c: &client) -> Option<u32> {
+    fn client_uid(&self, _c: &Client) -> Option<u32> {
         None
     }
-    fn client_user(&self, _c: &client) -> Option<Vec<u8>> {
+    fn client_user(&self, _c: &Client) -> Option<Vec<u8>> {
         None
     }
-    fn status_range(&self, _c: &client, _x: u32, _y: u32) -> Option<StyleRange> {
+    fn status_range(&self, _c: &Client, _x: u32, _y: u32) -> Option<StyleRange> {
         None
     }
 }
@@ -920,7 +920,7 @@ fn copy_mode_variables_need_the_mode() {
 }
 
 /// The value of variable `name` for client `c`.
-fn get_client(name: &str, c: &client, host: &TestHost) -> Option<String> {
+fn get_client(name: &str, c: &Client, host: &TestHost) -> Option<String> {
     let mouse = mouse_event::default();
     let vars = Vars {
         kind: format_type::FORMAT_TYPE_UNKNOWN,
@@ -940,7 +940,7 @@ fn get_client(name: &str, c: &client, host: &TestHost) -> Option<String> {
 #[test]
 fn client_variables_of_a_new_client() {
     let host = TestHost::default();
-    let c = client::new(ClientId(7));
+    let c = Client::new(ClientId(7));
     let cases = [
         ("client_name", Some("")),
         ("client_width", Some("80")),
@@ -975,12 +975,12 @@ fn client_variables_of_a_new_client() {
 #[test]
 fn client_variables_of_an_attached_client() {
     let host = TestHost::default();
-    let mut c = client::new(ClientId(7));
+    let mut c = Client::new(ClientId(7));
     c.name = "/dev/pts/3".to_string();
     c.ttyname = Some("/dev/pts/3".to_string());
     c.term_name = Some("xterm-256color".to_string());
     c.pid = 4242;
-    c.flags |= client_flag::ATTACHED | client_flag::READONLY | client_flag::UTF8;
+    c.flags |= ClientFlag::ATTACHED | ClientFlag::READONLY | ClientFlag::UTF8;
     c.with_tty(|tty| {
         tty.flags |= tty_flags::TTY_STARTED;
         tty.state.sx = 120;

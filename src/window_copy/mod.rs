@@ -578,7 +578,7 @@ pub unsafe fn window_copy_key_table(wme: *mut window_mode_entry) -> *const u8 {
 /// table says, and the mode is drawn again or left.
 pub unsafe fn window_copy_command(
     wme: NonNull<window_mode_entry>,
-    c: *mut client,
+    c: *mut Client,
     s: *mut session,
     wl: Option<WinlinkId>,
     args: *mut args,
@@ -603,7 +603,7 @@ pub unsafe fn window_copy_command(
         let mut action = Action::Move;
         let mut clear = false;
         if let Some(entry) = command::find(command) {
-            if !c.is_null() && (*c).flags.intersects(client_flag::READONLY) && !entry.readonly {
+            if !c.is_null() && (*c).flags.intersects(ClientFlag::READONLY) && !entry.readonly {
                 status_message_set!(c, -1, 1, false, false, "client is read-only");
                 return;
             }
@@ -659,7 +659,7 @@ pub unsafe fn window_copy_command(
 /// `wargs` the command's arguments parsed with its template.
 unsafe fn window_copy_run_core(
     wme: *mut window_mode_entry,
-    c: *mut client,
+    c: *mut Client,
     s: *mut session,
     wl: Option<WinlinkId>,
     args: *mut args,
@@ -1195,7 +1195,7 @@ pub unsafe fn window_copy_move_mouse(m: *mut mouse_event) {
     }
 }
 
-pub unsafe fn window_copy_start_drag(c: *mut client, m: *mut mouse_event) {
+pub unsafe fn window_copy_start_drag(c: *mut Client, m: *mut mouse_event) {
     unsafe {
         if c.is_null() {
             return;
@@ -1224,7 +1224,7 @@ pub unsafe fn window_copy_start_drag(c: *mut client, m: *mut mouse_event) {
     }
 }
 
-pub unsafe fn window_copy_drag_update(c: *mut client, m: *mut mouse_event) {
+pub unsafe fn window_copy_drag_update(c: *mut Client, m: *mut mouse_event) {
     unsafe {
         let mut x: u32 = 0;
         let mut y: u32 = 0;
@@ -1256,7 +1256,7 @@ pub unsafe fn window_copy_drag_update(c: *mut client, m: *mut mouse_event) {
     }
 }
 
-pub unsafe fn window_copy_drag_release(c: *mut client, m: *mut mouse_event) {
+pub unsafe fn window_copy_drag_release(c: *mut Client, m: *mut mouse_event) {
     unsafe {
         if c.is_null() {
             return;

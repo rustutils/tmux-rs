@@ -672,14 +672,14 @@ pub unsafe fn key_bindings_read_only(item: *mut cmdq_item, _data: *mut c_void) -
 pub unsafe fn key_bindings_dispatch(
     bd: &KeyBinding,
     item: *mut cmdq_item,
-    c: *mut client,
+    c: *mut Client,
     event: *mut key_event,
     fs: *mut cmd_find_state,
 ) -> *mut cmdq_item {
     unsafe {
         let mut flags = cmdq_state_flags::empty();
 
-        let readonly = if c.is_null() || !(*c).flags.intersects(client_flag::READONLY) {
+        let readonly = if c.is_null() || !(*c).flags.intersects(ClientFlag::READONLY) {
             true
         } else {
             cmd_list_all_have(bd.cmds.as_ptr(), cmd_flag::CMD_READONLY)

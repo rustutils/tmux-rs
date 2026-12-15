@@ -64,7 +64,7 @@ static WINDOW_CLIENT_ORDER_SEQ: [SortOrder; 4] = [
 ///
 /// # Safety
 /// As `client_from_id`.
-unsafe fn window_client_item_client(item: &Line) -> *mut client {
+unsafe fn window_client_item_client(item: &Line) -> *mut Client {
     unsafe { client_from_id(item.client).unwrap_or(null_mut()) }
 }
 
@@ -124,7 +124,7 @@ pub unsafe fn window_client_build(
 /// # Safety
 /// `c` must be a live client with a session and `ctx` a started context
 /// with the cursor at the preview.
-unsafe fn window_client_draw_info(c: *mut client, ctx: *mut screen_write_ctx, sx: u32, sy: u32) {
+unsafe fn window_client_draw_info(c: *mut Client, ctx: *mut screen_write_ctx, sx: u32, sy: u32) {
     unsafe {
         let (cx, cy) = ((*(*ctx).s).cx, (*(*ctx).s).cy);
         let w = winlink_window((*client_get_session(c)).curw_id());
@@ -203,7 +203,7 @@ pub unsafe fn window_client_draw(
     }
 }
 
-pub unsafe fn window_client_menu(mode: &ClientMode, c: *mut client, key: KeyCode) {
+pub unsafe fn window_client_menu(mode: &ClientMode, c: *mut Client, key: KeyCode) {
     unsafe {
         let wp: *mut window_pane = pane_ptr_from_id(mode.pane());
 
@@ -309,7 +309,7 @@ pub unsafe fn window_client_update(wme: NonNull<window_mode_entry>) {
 pub unsafe fn window_client_do_detach(
     mode: &ClientMode,
     item: &Line,
-    _c: *mut client,
+    _c: *mut Client,
     key: KeyCode,
 ) {
     unsafe {
@@ -331,7 +331,7 @@ pub unsafe fn window_client_do_detach(
 
 pub unsafe fn window_client_key(
     wme: NonNull<window_mode_entry>,
-    c: *mut client,
+    c: *mut Client,
     _: *mut session,
     _wl: Option<WinlinkId>,
     mut key: KeyCode,

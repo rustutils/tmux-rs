@@ -85,7 +85,7 @@ pub unsafe fn menu_add_items(
     menu: &mut Menu,
     items: &[ModeMenuItem],
     qitem: *mut cmdq_item,
-    c: *mut client,
+    c: *mut Client,
     fs: *mut cmd_find_state,
 ) {
     for loop_ in items {
@@ -107,7 +107,7 @@ pub unsafe fn menu_add_item(
     menu: &mut Menu,
     item: Option<&ModeMenuItem>,
     qitem: *mut cmdq_item,
-    c: *mut client,
+    c: *mut Client,
     fs: *mut cmd_find_state,
 ) {
     unsafe {
@@ -147,7 +147,7 @@ pub unsafe fn window_menu(w: *mut window) -> Option<*mut menu_data> {
 ///
 /// # Safety
 /// `c` must be a valid client with a session.
-pub unsafe fn client_menu(c: *mut client) -> Option<*mut menu_data> {
+pub unsafe fn client_menu(c: *mut Client) -> Option<*mut menu_data> {
     unsafe {
         let s = client_get_session(c);
         let curw = (*s).curw()?;
@@ -311,7 +311,7 @@ pub fn menu_resize(w: &mut window) {
 /// # Safety
 /// `c` must be a valid client, `md` a valid menu and `event` a valid
 /// event.
-pub unsafe fn menu_key(c: *mut client, md: *mut menu_data, event: *const key_event) -> i32 {
+pub unsafe fn menu_key(c: *mut Client, md: *mut menu_data, event: *const key_event) -> i32 {
     unsafe {
         let m = &(*event).m;
         let mouse = MenuMouse { x: m.report.x, y: m.report.y, b: m.report.b };
@@ -376,7 +376,7 @@ pub unsafe fn menu_display(
     item: *mut cmdq_item,
     px: u32,
     py: u32,
-    c: *mut client,
+    c: *mut Client,
     mut lines: box_lines,
     style: *const u8,
     selected_style: *const u8,

@@ -38,7 +38,7 @@ pub enum ClientOverlay {
 ///
 /// # Safety
 /// `c` must be a valid client.
-unsafe fn overlay_of(c: *mut client) -> Option<NonNull<popup_data>> {
+unsafe fn overlay_of(c: *mut Client) -> Option<NonNull<popup_data>> {
     unsafe {
         match (*c).overlay.as_mut()? {
             ClientOverlay::Popup(pd) => Some(NonNull::from(&mut **pd)),
@@ -62,7 +62,7 @@ pub(crate) unsafe fn client_popup(cid: ClientId) -> Option<*mut popup_data> {
 ///
 /// # Safety
 /// `c` must be a valid client.
-pub(crate) unsafe fn overlay_cut(c: *mut client) -> Option<OverlayCut> {
+pub(crate) unsafe fn overlay_cut(c: *mut Client) -> Option<OverlayCut> {
     unsafe {
         overlay_of(c).map(OverlayCut::Popup)
     }
@@ -95,7 +95,7 @@ impl Overlay for OverlayCut {
 ///
 /// # Safety
 /// `c` must be a valid client.
-pub unsafe fn overlay_visible(c: *mut client, px: u32, py: u32, nx: u32, r: &mut VisibleRanges) {
+pub unsafe fn overlay_visible(c: *mut Client, px: u32, py: u32, nx: u32, r: &mut VisibleRanges) {
     unsafe {
         match overlay_cut(c) {
             Some(cut) => cut.visible(px, py, nx, r),
@@ -110,7 +110,7 @@ pub unsafe fn overlay_visible(c: *mut client, px: u32, py: u32, nx: u32, r: &mut
 ///
 /// # Safety
 /// `c` must be a valid client.
-pub unsafe fn overlay_mode(c: *mut client) -> Option<(*mut screen, u32, u32)> {
+pub unsafe fn overlay_mode(c: *mut Client) -> Option<(*mut screen, u32, u32)> {
     unsafe {
         let (mut cx, mut cy) = (0, 0);
         let s = popup_mode_cb(overlay_of(c)?.as_ptr(), &mut cx, &mut cy);
@@ -122,7 +122,7 @@ pub unsafe fn overlay_mode(c: *mut client) -> Option<(*mut screen, u32, u32)> {
 ///
 /// # Safety
 /// `c` must be a valid client with a session.
-pub unsafe fn overlay_draw(c: *mut client) {
+pub unsafe fn overlay_draw(c: *mut Client) {
     unsafe {
         if let Some(pd) = overlay_of(c) {
             popup_draw_cb(c, pd.as_ptr());
@@ -137,7 +137,7 @@ pub unsafe fn overlay_draw(c: *mut client) {
 ///
 /// # Safety
 /// `c` must be a valid client with a session and `event` a valid event.
-pub unsafe fn overlay_key(c: *mut client, event: *mut key_event) -> Option<i32> {
+pub unsafe fn overlay_key(c: *mut Client, event: *mut key_event) -> Option<i32> {
     unsafe {
         Some(popup_key_cb(c, overlay_of(c)?.as_ptr(), event))
     }
@@ -161,7 +161,7 @@ pub unsafe fn overlay_free(overlay: ClientOverlay) {
 ///
 /// # Safety
 /// `c` must be a valid client.
-pub unsafe fn overlay_resize(c: *mut client) -> bool {
+pub unsafe fn overlay_resize(c: *mut Client) -> bool {
     unsafe {
         match overlay_of(c) {
             Some(pd) => {

@@ -103,7 +103,7 @@ pub unsafe fn start_cfg() {
 
 pub unsafe fn load_cfg(
     path: &str,
-    c: *mut client,
+    c: *mut Client,
     item: *mut cmdq_item,
     current: *mut cmd_find_state,
     flags: cmd_parse_input_flags,
@@ -181,7 +181,7 @@ pub unsafe fn load_cfg(
 pub unsafe fn cfg_parse_buffer(
     buf: &[u8],
     path: &str,
-    c: *mut client,
+    c: *mut Client,
     item: *mut cmdq_item,
     flags: cmd_parse_input_flags,
 ) -> Result<Option<CmdList>, String> {
@@ -333,7 +333,7 @@ pub unsafe fn cfg_print_causes(item: *mut cmdq_item) {
     let causes: Vec<_> = CFG_CAUSES.lock().unwrap().drain(..).collect();
     unsafe {
         let c = cmdq_get_client(item);
-        let control = !c.is_null() && (*c).flags.intersects(client_flag::CONTROL);
+        let control = !c.is_null() && (*c).flags.intersects(ClientFlag::CONTROL);
         for cause in causes {
             if control {
                 control_notify_write!(c, "%config-error {}", cause.to_string_lossy());
@@ -352,7 +352,7 @@ pub unsafe fn cfg_show_causes(mut s: *mut session) {
             return;
         }
 
-        if !c.is_null() && (*c).flags.intersects(client_flag::CONTROL) {
+        if !c.is_null() && (*c).flags.intersects(ClientFlag::CONTROL) {
             let causes: Vec<_> = CFG_CAUSES.lock().unwrap().drain(..).collect();
             for cause in causes {
                 control_notify_write!(c, "%config-error {}", cause.to_string_lossy());

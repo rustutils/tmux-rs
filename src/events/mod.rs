@@ -61,7 +61,7 @@ pub fn events_has_sink(name: &str, sink: Sink) -> bool {
 ///
 /// # Safety
 /// `c` must be a valid client.
-pub unsafe fn payload_client(c: *mut client) -> PayloadValue {
+pub unsafe fn payload_client(c: *mut Client) -> PayloadValue {
     unsafe {
         PayloadValue::Client {
             id: (*c).id,
@@ -250,7 +250,7 @@ pub unsafe fn events_fire(name: &str, mut payload: Payload, item: *mut cmdq_item
 /// `fs` must be a valid find state and `c` null or a valid client.
 pub unsafe fn payload_add_find_state(
     payload: &mut Payload,
-    c: *mut client,
+    c: *mut Client,
     fs: *const cmd_find_state,
 ) {
     unsafe {
@@ -278,7 +278,7 @@ pub unsafe fn payload_add_find_state(
 ///
 /// # Safety
 /// `c` must be a valid client.
-pub unsafe fn payload_for_client(c: *mut client) -> Payload {
+pub unsafe fn payload_for_client(c: *mut Client) -> Payload {
     unsafe {
         let mut fs: cmd_find_state = zeroed();
         cmd_find_from_client(&raw mut fs, c, cmd_find_flags::empty());
@@ -293,7 +293,7 @@ pub unsafe fn payload_for_client(c: *mut client) -> Payload {
 ///
 /// # Safety
 /// `c` must be a valid client.
-pub unsafe fn events_fire_client(name: &str, c: *mut client) {
+pub unsafe fn events_fire_client(name: &str, c: *mut Client) {
     unsafe { events_fire(name, payload_for_client(c), null_mut()) }
 }
 

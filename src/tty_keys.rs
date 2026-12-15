@@ -197,7 +197,7 @@ fn tty_keys_parse(tty: &mut tty, env: ParseEnv) -> Parsed {
 ///
 /// # Safety
 /// `c` must be a valid client with an open tty.
-pub unsafe fn tty_keys_next(c: *mut client) -> i32 {
+pub unsafe fn tty_keys_next(c: *mut Client) -> i32 {
     unsafe {
         let env = ParseEnv {
             has_session: !client_get_session(c).is_null(),
@@ -216,11 +216,11 @@ pub unsafe fn tty_keys_next(c: *mut client) -> i32 {
 
                 // Check for focus events.
                 if key == keyc::KEYC_FOCUS_OUT as u64 {
-                    (*c).flags &= !client_flag::FOCUSED;
+                    (*c).flags &= !ClientFlag::FOCUSED;
                     window_update_focus(winlink_window((*client_get_session(c)).curw_id()));
                     events_fire_client("client-focus-out", c);
                 } else if key == keyc::KEYC_FOCUS_IN as u64 {
-                    (*c).flags |= client_flag::FOCUSED;
+                    (*c).flags |= ClientFlag::FOCUSED;
                     events_fire_client("client-focus-in", c);
                     window_update_focus(winlink_window((*client_get_session(c)).curw_id()));
                 }
@@ -276,7 +276,7 @@ pub fn tty_keys_colours(buf: &[u8]) -> Option<(bool, i32)> {
 ///
 /// # Safety
 /// `c` must be a valid client with an open tty.
-unsafe fn tty_keys_answer(c: *mut client, answer: Answer) {
+unsafe fn tty_keys_answer(c: *mut Client, answer: Answer) {
     unsafe {
         match answer {
             Answer::Nothing => (),

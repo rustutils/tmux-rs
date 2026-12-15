@@ -45,7 +45,7 @@ use crate::*;
 
 /// The client with ID `id`, null for none or a client that is gone.
 /// For one call only.
-fn client_of(id: Option<ClientId>) -> *mut client {
+fn client_of(id: Option<ClientId>) -> *mut Client {
     // SAFETY: looking a client up by ID reads the registry only.
     id.and_then(|id| unsafe { client_from_id(id) }).unwrap_or(null_mut())
 }
@@ -1014,7 +1014,7 @@ const FORMAT_CYCLE_PERIOD: u64 = 100;
 ///
 /// # Safety
 /// `c` must be a valid client.
-unsafe fn format_cycle_start_timer(c: *mut client) {
+unsafe fn format_cycle_start_timer(c: *mut Client) {
     unsafe {
         if (*c).cycle_timer.is_some() {
             return;
@@ -1028,7 +1028,7 @@ unsafe fn format_cycle_start_timer(c: *mut client) {
                 };
                 (*c).cycle_timer = None;
                 if (*c).status.message().is_none() && (*c).prompt.is_none() {
-                    (*c).flags |= client_flag::REDRAWSTATUS;
+                    (*c).flags |= ClientFlag::REDRAWSTATUS;
                 }
             }),
         );
@@ -1207,7 +1207,7 @@ pub unsafe fn format_tidy_jobs() {
 ///
 /// # Safety
 /// `c` must be a valid client.
-pub unsafe fn format_lost_client(c: *mut client) {
+pub unsafe fn format_lost_client(c: *mut Client) {
     unsafe {
         if let Some(mut jobs) = (*c).jobs.take() {
             for job in jobs.tidy(::libc::time(null_mut()), true) {

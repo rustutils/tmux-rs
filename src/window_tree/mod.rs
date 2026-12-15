@@ -751,7 +751,7 @@ unsafe fn window_tree_search(
     }
 }
 
-unsafe fn window_tree_menu(mode: &TreeMode, c: *mut client, key: KeyCode) {
+unsafe fn window_tree_menu(mode: &TreeMode, c: *mut Client, key: KeyCode) {
     unsafe {
         let wp: NonNull<window_pane> = NonNull::new_unchecked(pane_ptr_from_id(mode.pane()));
         if let Some(wme) = (*wp.as_ptr()).modes.first().copied().and_then(NonNull::new)
@@ -972,7 +972,7 @@ unsafe fn window_tree_found(item: Line) -> (Option<Found>, Option<Winlink>, Opti
 unsafe fn window_tree_command_each(
     mode: &TreeMode,
     &item: &Line,
-    c: *mut client,
+    c: *mut Client,
     _key: KeyCode,
 ) {
     unsafe {
@@ -1059,7 +1059,7 @@ fn window_tree_queued(
 /// `c` must be null or a live client.
 unsafe fn window_tree_command_answer(
     mode: &Rc<TreeMode>,
-    c: *mut client,
+    c: *mut Client,
     text: Option<&[u8]>,
 ) -> CallbackResult {
     unsafe {
@@ -1087,7 +1087,7 @@ unsafe fn window_tree_command_answer(
 unsafe fn window_tree_kill_each(
     _: &TreeMode,
     &item: &Line,
-    _: *mut client,
+    _: *mut Client,
     _: KeyCode,
 ) {
     unsafe {
@@ -1125,7 +1125,7 @@ unsafe fn window_tree_kill_each(
 /// `c` must be null or a live client.
 unsafe fn window_tree_kill_current_answer(
     mode: &Rc<TreeMode>,
-    c: *mut client,
+    c: *mut Client,
     text: Option<&[u8]>,
 ) -> CallbackResult {
     if mode.is_dead() || !answered_yes(text) {
@@ -1145,7 +1145,7 @@ unsafe fn window_tree_kill_current_answer(
 /// `c` must be null or a live client.
 unsafe fn window_tree_kill_tagged_answer(
     mode: &Rc<TreeMode>,
-    c: *mut client,
+    c: *mut Client,
     text: Option<&[u8]>,
 ) -> CallbackResult {
     if mode.is_dead() || !answered_yes(text) {
@@ -1161,7 +1161,7 @@ unsafe fn window_tree_kill_tagged_answer(
 
 unsafe fn window_tree_key(
     wme: NonNull<window_mode_entry>,
-    c: *mut client,
+    c: *mut Client,
     _: *mut session,
     _: Option<WinlinkId>,
     mut key: KeyCode,

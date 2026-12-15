@@ -197,12 +197,12 @@ unsafe fn cmd_with_ctx<R>(
 /// `item` must be a valid queue item, and the global options must exist.
 unsafe fn cmd_ctx_parts(item: *mut cmdq_item) -> CmdCtxParts {
     unsafe {
-        let client_info = |c: *mut client| {
+        let client_info = |c: *mut Client| {
             (!c.is_null()).then(|| ClientInfo {
                 id: (*c).id,
                 attached: !client_get_session(c).is_null(),
-                control: (*c).flags.intersects(client_flag::CONTROL),
-                read_only: (*c).flags.intersects(client_flag::READONLY),
+                control: (*c).flags.intersects(ClientFlag::CONTROL),
+                read_only: (*c).flags.intersects(ClientFlag::READONLY),
             })
         };
         let pane_info = |id: PaneId| {
@@ -262,8 +262,8 @@ unsafe fn cmd_detached_parts(client: Option<ClientId>) -> CmdCtxParts {
         let info = client.and_then(|id| client_from_id(id)).map(|c| ClientInfo {
             id: (*c).id,
             attached: !client_get_session(c).is_null(),
-            control: (*c).flags.intersects(client_flag::CONTROL),
-            read_only: (*c).flags.intersects(client_flag::READONLY),
+            control: (*c).flags.intersects(ClientFlag::CONTROL),
+            read_only: (*c).flags.intersects(ClientFlag::READONLY),
         });
         CmdCtxParts {
             client: info,
@@ -292,7 +292,7 @@ unsafe fn cmd_detached_parts(client: Option<ClientId>) -> CmdCtxParts {
 /// and it is dropped before that returns.
 struct ItemHost {
     item: *mut cmdq_item,
-    client: *mut client,
+    client: *mut Client,
     /// The queue cursor (`Place::after`): where a configuration file's
     /// commands go, and the item they are parsed for, as C's after
     /// pointer.
@@ -918,7 +918,7 @@ unsafe fn cmd_apply_effects(
                 },
                 CmdEffect::SetSelection { client, data } => {
                     if let Some(c) = client_from_id(client)
-                        && !(*c).flags.intersects(client_flag::DEAD)
+                        && !(*c).flags.intersects(ClientFlag::DEAD)
                         && !client_get_session(c).is_null()
                     {
                         (*c).with_tty(|tty| tty_set_selection(tty, b"", &data));
@@ -1146,7 +1146,7 @@ unsafe fn cmd_apply_effects(
                 CmdEffect::Overlay(op) => crate::overlay_ops::overlay_op_apply(item, op),
                 CmdEffect::ClientOutput { client, data } => {
                     if let Some(c) = client_from_id(client) {
-                        if (*c).flags.intersects(client_flag::CONTROL) {
+                        if (*c).flags.intersects(ClientFlag::CONTROL) {
                             control_write!(c, "{}", String::from_utf8_lossy(&data));
                         } else {
                             file_print_buffer(c, data.as_ptr().cast_mut().cast(), data.len());
@@ -1452,7 +1452,7 @@ unsafe fn cmd_resume(mut place: Place, f: impl FnOnce(&mut CmdCtx<'_>) -> CmdRes
 /// `data` is the [`FileWait`] given to `file_read` or `file_write`, and is
 /// freed here once the file is closed.
 unsafe fn cmd_file_done(
-    _c: *mut client,
+    _c: *mut Client,
     path: *mut u8,
     error: i32,
     closed: i32,
@@ -1692,7 +1692,7 @@ unsafe fn cmd_start_prompt(place: Place, target: *mut cmd_find_state, prompt: Pr
 /// # Safety
 /// `c` must be null or a valid client and `wait` valid for the call.
 pub unsafe fn cmd_prompt_answer(
-    c: *mut client,
+    c: *mut Client,
     wait: *mut PromptWait,
     text: Option<Vec<u8>>,
     kind: KeyResult,
@@ -1707,7 +1707,7 @@ pub unsafe fn cmd_prompt_answer(
             text,
             kind,
             client,
-            client_dead: !c.is_null() && (*c).flags.intersects(client_flag::DEAD),
+            client_dead: !c.is_null() && (*c).flags.intersects(ClientFlag::DEAD),
         };
         let then = &mut (*wait).then;
         let (reply, failed) = cmd_with_ctx(&mut place, |ctx| then(ctx, answer));
@@ -1752,7 +1752,7 @@ pub unsafe fn cmd_prompt_answer(
 unsafe fn cmd_send_keys(
     item: *mut cmdq_item,
     pane: PaneId,
-    tc: *mut client,
+    tc: *mut Client,
     through_client: bool,
     keys: &[SentKey],
     repeat: u32,
@@ -1797,7 +1797,7 @@ unsafe fn cmd_send_keys_inject_key(
     item: *mut cmdq_item,
     mut after: *mut cmdq_item,
     pane: PaneId,
-    tc: *mut client,
+    tc: *mut Client,
     through_client: bool,
     key: KeyCode,
 ) -> *mut cmdq_item {
@@ -1840,7 +1840,7 @@ unsafe fn cmd_send_keys_inject_key(
 ///
 /// # Safety
 /// `tc` must be a valid client.
-unsafe fn cmd_refresh_client_apply(tc: *mut client, change: ClientRefresh) {
+unsafe fn cmd_refresh_client_apply(tc: *mut Client, change: ClientRefresh) {
     unsafe {
         let pane = |id: PaneId| window_pane_find_by_id(id.0);
         match change {
@@ -1910,7 +1910,7 @@ unsafe fn cmd_refresh_client_apply(tc: *mut client, change: ClientRefresh) {
                 let cw = server_client_add_client_window(tc, window).as_ptr();
                 (*cw).sx = x;
                 (*cw).sy = y;
-                (*tc).flags |= client_flag::WINDOWSIZECHANGED;
+                (*tc).flags |= ClientFlag::WINDOWSIZECHANGED;
                 recalculate_sizes_now(1);
             }
             ClientRefresh::WindowSize { window, size: None } => {
@@ -1924,11 +1924,11 @@ unsafe fn cmd_refresh_client_apply(tc: *mut client, change: ClientRefresh) {
             }
             ClientRefresh::Size(x, y) => {
                 (*tc).with_tty(|tty| tty_set_size(tty, x, y, 0, 0));
-                (*tc).flags |= client_flag::SIZECHANGED;
+                (*tc).flags |= ClientFlag::SIZECHANGED;
                 recalculate_sizes_now(1);
             }
             ClientRefresh::Redraw { status_only } => {
-                (*tc).flags |= client_flag::STATUSFORCE;
+                (*tc).flags |= ClientFlag::STATUSFORCE;
                 if status_only {
                     server_status_client(tc);
                 } else {

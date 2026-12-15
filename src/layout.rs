@@ -422,8 +422,8 @@ pub fn layout_search_by_border(w: &window, x: u32, y: u32) -> Option<LayoutCellI
 
 /// Whether client `c` reads layouts in the old format: a control client
 /// that has not asked for new-layouts.
-pub fn layout_old_format(c: Option<&client>) -> bool {
-    c.is_some_and(|c| c.flags.contains(client_flag::CONTROL) && !c.flags.contains(client_flag::CONTROL_NEWLAYOUTS))
+pub fn layout_old_format(c: Option<&Client>) -> bool {
+    c.is_some_and(|c| c.flags.contains(ClientFlag::CONTROL) && !c.flags.contains(ClientFlag::CONTROL_NEWLAYOUTS))
 }
 
 /// The layout under `root` of `w` as a string (`layout_dump`): JSON, or

@@ -85,9 +85,9 @@ pub unsafe fn resize_window(w: *mut window, mut sx: u32, mut sy: u32, xpixel: i3
 /// is asked only for clients with a session, as C asks it only for
 /// clients it does not ignore.
 unsafe fn size_clients(
-    given: *mut client,
+    given: *mut Client,
     w: *mut window,
-    skip: impl Fn(*mut client) -> bool,
+    skip: impl Fn(*mut Client) -> bool,
 ) -> Vec<SizeClient> {
     unsafe {
         clients_iter()
@@ -118,7 +118,7 @@ unsafe fn size_clients(
 }
 
 /// Whether client `c` does not count for sizes (`window_size::ignores_size`).
-pub unsafe fn ignore_client_size(c: *mut client) -> bool {
+pub unsafe fn ignore_client_size(c: *mut Client) -> bool {
     unsafe {
         let all = size_clients(null_mut(), null_mut(), |_| false);
         let me = clients_iter().position(|loop_| loop_ == c);
@@ -130,7 +130,7 @@ pub unsafe fn ignore_client_size(c: *mut client) -> bool {
 /// -A and -a), from client `c` and the others (`window_size::default_size`).
 /// `type_` is window-size when not given.
 pub unsafe fn default_window_size(
-    c: *mut client,
+    c: *mut Client,
     s: *mut session,
     w: *mut window,
     type_: Option<window_size_option>,
@@ -162,7 +162,7 @@ pub unsafe fn default_window_size(
 /// Whether `loop_` does not count for window `w`: its session has no
 /// current window, or, with aggressive-resize (`current`), `w` is not
 /// its current window, or else its session does not have `w`.
-unsafe fn recalculate_size_skip_client(loop_: *mut client, current: bool, w: *mut window) -> bool {
+unsafe fn recalculate_size_skip_client(loop_: *mut Client, current: bool, w: *mut window) -> bool {
     unsafe {
         let s = client_get_session(loop_);
         if (*s).curw().is_none() {
@@ -243,10 +243,10 @@ pub unsafe fn recalculate_sizes_now(now: i32) {
             if ignore_client_size(c) {
                 continue;
             }
-            if (*c).tty_size().sy <= (*s).statuslines || ((*c).flags.intersects(client_flag::CONTROL)) {
-                (*c).flags |= client_flag::STATUSOFF;
+            if (*c).tty_size().sy <= (*s).statuslines || ((*c).flags.intersects(ClientFlag::CONTROL)) {
+                (*c).flags |= ClientFlag::STATUSOFF;
             } else {
-                (*c).flags &= !client_flag::STATUSOFF;
+                (*c).flags &= !ClientFlag::STATUSOFF;
             }
         }
 

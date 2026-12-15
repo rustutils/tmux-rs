@@ -121,7 +121,7 @@ pub unsafe fn format_create_add_item(ft: *mut format_tree, item: *mut cmdq_item)
         let m = &(*event).m;
         let c = cmdq_get_client(item);
 
-        if !c.is_null() && (*c).flags.intersects(client_flag::READONLY) {
+        if !c.is_null() && (*c).flags.intersects(ClientFlag::READONLY) {
             (*ft).flags |= format_flags::FORMAT_NOJOBS;
         }
         cmdq_merge_formats(item, ft);
@@ -135,7 +135,7 @@ pub unsafe fn format_create_add_item(ft: *mut format_tree, item: *mut cmdq_item)
 /// # Safety
 /// `c` and `item` must be null or valid.
 pub unsafe fn format_create(
-    c: *mut client,
+    c: *mut Client,
     item: *mut cmdq_item,
     tag: i32,
     flags: format_flags,
@@ -415,7 +415,7 @@ impl format_vars::VarsHost for ServerVars {
         }
     }
 
-    fn client_session(&self, c: &client) -> Option<SessionId> {
+    fn client_session(&self, c: &Client) -> Option<SessionId> {
         // SAFETY: looking a session up by ID has no preconditions
         // beyond a valid registry.
         c.session.filter(|&id| unsafe { session_from_id(id) }.is_some())
@@ -526,18 +526,18 @@ impl format_vars::VarsHost for ServerVars {
         Some(String::from_utf8_lossy(&link.uri).into_owned())
     }
 
-    fn status_range(&self, c: &client, x: u32, y: u32) -> Option<StyleRange> {
+    fn status_range(&self, c: &Client, x: u32, y: u32) -> Option<StyleRange> {
         // SAFETY: the client is live, and looking a range up reads only.
         unsafe { status_get_range((&raw const *c).cast_mut(), x, y) }
     }
 
-    fn client_in_default_table(&self, c: &client) -> bool {
+    fn client_in_default_table(&self, c: &Client) -> bool {
         // SAFETY: the client is live, and reading its session's options
         // changes nothing.
         unsafe { server_client_is_default_key_table((&raw const *c).cast_mut(), &c.keys.table) }
     }
 
-    fn client_last_session(&self, c: &client) -> Option<String> {
+    fn client_last_session(&self, c: &Client) -> Option<String> {
         // SAFETY: the registry holds valid sessions, and session_alive
         // only compares pointers.
         unsafe {
@@ -546,12 +546,12 @@ impl format_vars::VarsHost for ServerVars {
         }
     }
 
-    fn client_uid(&self, c: &client) -> Option<u32> {
+    fn client_uid(&self, c: &Client) -> Option<u32> {
         let uid = proc_get_peer_uid(c.peer);
         (uid != -1_i32 as uid_t).then_some(uid)
     }
 
-    fn client_user(&self, c: &client) -> Option<Vec<u8>> {
+    fn client_user(&self, c: &Client) -> Option<Vec<u8>> {
         if let Some(user) = c.user.get() {
             return Some(user.clone());
         }
@@ -666,7 +666,7 @@ pub unsafe fn format_expand(ft: *mut format_tree, fmt: *const u8) -> CString {
 pub unsafe fn format_single(
     item: *mut cmdq_item,
     fmt: &str,
-    c: *mut client,
+    c: *mut Client,
     s: *mut session,
     wl: Option<WinlinkId>,
     wp: *mut window_pane,
@@ -686,7 +686,7 @@ pub unsafe fn format_single(
 pub unsafe fn format_single_bytes(
     item: *mut cmdq_item,
     fmt: *const u8,
-    c: *mut client,
+    c: *mut Client,
     s: *mut session,
     wl: Option<WinlinkId>,
     wp: *mut window_pane,
@@ -705,7 +705,7 @@ pub unsafe fn format_single_bytes(
 pub unsafe fn format_single_from_state(
     item: *mut cmdq_item,
     fmt: &[u8],
-    c: *mut client,
+    c: *mut Client,
     fs: *mut cmd_find_state,
 ) -> CString {
     let end = fmt.iter().position(|&b| b == 0).unwrap_or(fmt.len());
@@ -742,7 +742,7 @@ pub unsafe fn format_single_from_target(item: *mut cmdq_item, fmt: *const u8) ->
 /// Create and add defaults.
 pub unsafe fn format_create_defaults(
     item: *mut cmdq_item,
-    c: *mut client,
+    c: *mut Client,
     s: *mut session,
     wl: Option<WinlinkId>,
     wp: *mut window_pane,
@@ -766,7 +766,7 @@ pub unsafe fn format_create_defaults(
 /// Create and add defaults using state.
 pub unsafe fn format_create_from_state(
     item: *mut cmdq_item,
-    c: *mut client,
+    c: *mut Client,
     fs: *mut cmd_find_state,
 ) -> *mut format_tree {
     unsafe { format_create_defaults(item, c, (*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()), (*fs).wl, (*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())) }
@@ -784,7 +784,7 @@ pub unsafe fn format_create_from_target(item: *mut cmdq_item) -> *mut format_tre
 /// Set defaults for any of arguments that are not NULL.
 pub unsafe fn format_defaults(
     ft: *mut format_tree,
-    c: *mut client,
+    c: *mut Client,
     s: Option<NonNull<session>>,
     wl: Option<WinlinkId>,
     wp: Option<NonNull<window_pane>>,
@@ -871,7 +871,7 @@ pub unsafe fn format_defaults_session(ft: *mut format_tree, s: *mut session) {
 }
 
 /// Set default format keys for a client.
-pub unsafe fn format_defaults_client(ft: *mut format_tree, c: *mut client) {
+pub unsafe fn format_defaults_client(ft: *mut format_tree, c: *mut Client) {
     unsafe {
         if (*ft).s.is_none() {
             let s = client_get_session(c);

@@ -24,7 +24,7 @@ pub static FILE_NEXT_STREAM: atomic::AtomicI32 = atomic::AtomicI32::new(3);
 
 /// `file` as an absolute path: as it is if it starts with `/`, otherwise
 /// under the client's working directory.
-pub unsafe fn file_get_path(c: *mut client, file: *const u8) -> CString {
+pub unsafe fn file_get_path(c: *mut Client, file: *const u8) -> CString {
     unsafe {
         let file = CStr::from_ptr(file.cast());
         if file.to_bytes().starts_with(b"/") {
@@ -40,18 +40,18 @@ pub unsafe fn file_get_path(c: *mut client, file: *const u8) -> CString {
 
 pub unsafe fn file_create_with_peer(
     peer: PeerId,
-    files: *mut client_files,
+    files: *mut ClientFiles,
     stream: c_int,
-    cb: client_file_cb,
+    cb: ClientFileCb,
     cbdata: *mut c_void,
-) -> *mut client_file {
+) -> *mut ClientFile {
     unsafe {
         let buffer = evbuffer_new();
         if buffer.is_null() {
             fatalx("out of memory");
         }
 
-        let cf = Box::new(client_file {
+        let cf = Box::new(ClientFile {
             c: None,
             references: 1,
             stream,
@@ -69,18 +69,18 @@ pub unsafe fn file_create_with_peer(
         });
         (*files).insert(stream, cf);
         
-        &mut **(*files).get_mut(&stream).unwrap() as *mut client_file
+        &mut **(*files).get_mut(&stream).unwrap() as *mut ClientFile
     }
 }
 
 pub unsafe fn file_create_with_client(
-    mut c: *mut client,
+    mut c: *mut Client,
     stream: c_int,
-    cb: client_file_cb,
+    cb: ClientFileCb,
     cbdata: *mut c_void,
-) -> *mut client_file {
+) -> *mut ClientFile {
     unsafe {
-        if !c.is_null() && (*c).flags.intersects(client_flag::ATTACHED) {
+        if !c.is_null() && (*c).flags.intersects(ClientFlag::ATTACHED) {
             c = null_mut();
         }
 
@@ -92,7 +92,7 @@ pub unsafe fn file_create_with_client(
         let peer = if !c.is_null() { (*c).peer } else { PeerId::default() };
         let tree = if !c.is_null() { &raw mut (*c).files } else { null_mut() };
 
-        let cf = Box::new(client_file {
+        let cf = Box::new(ClientFile {
             c: client_to_id(c),
             references: 1,
             stream,
@@ -115,7 +115,7 @@ pub unsafe fn file_create_with_client(
             Box::into_raw(cf)
         } else {
             (*c).files.insert(stream, cf);
-            &mut **(*c).files.get_mut(&stream).unwrap() as *mut client_file
+            &mut **(*c).files.get_mut(&stream).unwrap() as *mut ClientFile
         }
     }
 }
@@ -124,7 +124,7 @@ pub unsafe fn file_create_with_client(
 ///
 /// # Safety
 /// `cf` must be a valid file.
-unsafe fn file_client(cf: *const client_file) -> *mut client {
+unsafe fn file_client(cf: *const ClientFile) -> *mut Client {
     unsafe { (*cf).c.and_then(|id| client_from_id(id)).unwrap_or(null_mut()) }
 }
 
@@ -132,16 +132,16 @@ unsafe fn file_client(cf: *const client_file) -> *mut client {
 ///
 /// # Safety
 /// `cf` must be a valid file.
-unsafe fn file_client_dead(cf: *const client_file) -> bool {
+unsafe fn file_client_dead(cf: *const ClientFile) -> bool {
     unsafe {
         match (*cf).c {
             None => false,
-            Some(id) => client_from_id(id).is_none_or(|c| (*c).flags.intersects(client_flag::DEAD)),
+            Some(id) => client_from_id(id).is_none_or(|c| (*c).flags.intersects(ClientFlag::DEAD)),
         }
     }
 }
 
-pub unsafe fn file_free(cf: *mut client_file) {
+pub unsafe fn file_free(cf: *mut ClientFile) {
     unsafe {
         (*cf).references -= 1;
         if (*cf).references != 0 {
@@ -168,7 +168,7 @@ pub unsafe fn file_free(cf: *mut client_file) {
     }
 }
 
-unsafe fn file_fire_done_cb(cf: *mut client_file) {
+unsafe fn file_fire_done_cb(cf: *mut ClientFile) {
     unsafe {
         let c = file_client(cf);
 
@@ -181,11 +181,11 @@ unsafe fn file_fire_done_cb(cf: *mut client_file) {
     }
 }
 
-pub unsafe fn file_fire_done(cf: *mut client_file) {
+pub unsafe fn file_fire_done(cf: *mut ClientFile) {
     defer(Box::new(move || unsafe { file_fire_done_cb(cf) }));
 }
 
-pub unsafe fn file_fire_read(cf: *mut client_file) {
+pub unsafe fn file_fire_read(cf: *mut ClientFile) {
     unsafe {
         if let Some(cb) = (*cf).cb {
             cb(
@@ -200,11 +200,11 @@ pub unsafe fn file_fire_read(cf: *mut client_file) {
     }
 }
 
-pub unsafe fn file_can_print(c: *mut client) -> bool {
+pub unsafe fn file_can_print(c: *mut Client) -> bool {
     unsafe {
         !(c.is_null()
-            || (*c).flags.intersects(client_flag::ATTACHED)
-            || (*c).flags.intersects(client_flag::CONTROL))
+            || (*c).flags.intersects(ClientFlag::ATTACHED)
+            || (*c).flags.intersects(ClientFlag::CONTROL))
     }
 }
 
@@ -215,14 +215,14 @@ macro_rules! file_print {
 }
 pub(crate) use file_print;
 
-pub unsafe fn file_vprint(c: *mut client, args: std::fmt::Arguments) {
+pub unsafe fn file_vprint(c: *mut Client, args: std::fmt::Arguments) {
     unsafe {
         if !file_can_print(c) {
             return;
         }
 
         if let Some(cf) = (*c).files.get_mut(&1) {
-            let cf = &mut **cf as *mut client_file;
+            let cf = &mut **cf as *mut ClientFile;
             evbuffer_add_vprintf((*cf).buffer, args);
             file_push(cf);
         } else {
@@ -247,14 +247,14 @@ pub unsafe fn file_vprint(c: *mut client, args: std::fmt::Arguments) {
     }
 }
 
-pub unsafe fn file_print_buffer(c: *mut client, data: *mut c_void, size: usize) {
+pub unsafe fn file_print_buffer(c: *mut Client, data: *mut c_void, size: usize) {
     unsafe {
         if !file_can_print(c) {
             return;
         }
 
         if let Some(cf) = (*c).files.get_mut(&1) {
-            let cf = &mut **cf as *mut client_file;
+            let cf = &mut **cf as *mut ClientFile;
             evbuffer_add((*cf).buffer, data, size);
             file_push(cf);
         } else {
@@ -284,7 +284,7 @@ macro_rules! file_error {
     };
 }
 pub(crate) use file_error;
-pub unsafe fn file_error_(c: *mut client, args: std::fmt::Arguments) {
+pub unsafe fn file_error_(c: *mut Client, args: std::fmt::Arguments) {
     unsafe {
         if !file_can_print(c) {
             return;
@@ -293,7 +293,7 @@ pub unsafe fn file_error_(c: *mut client, args: std::fmt::Arguments) {
         // Bytes, as 3.8 writes them: a name need not be UTF-8.
         let text = crate::text_bytes::text_bytes(args);
         if let Some(cf) = (*c).files.get_mut(&2) {
-            let cf = &mut **cf as *mut client_file;
+            let cf = &mut **cf as *mut ClientFile;
             evbuffer_add((*cf).buffer, text.as_ptr().cast(), text.len());
             file_push(cf);
         } else {
@@ -318,16 +318,16 @@ pub unsafe fn file_error_(c: *mut client, args: std::fmt::Arguments) {
 }
 
 pub unsafe fn file_write(
-    c: *mut client,
+    c: *mut Client,
     path: *const u8,
     flags: c_int,
     bdata: *const c_void,
     bsize: usize,
-    cb: client_file_cb,
+    cb: ClientFileCb,
     cbdata: *mut c_void,
 ) {
     unsafe {
-        let cf: *mut client_file;
+        let cf: *mut ClientFile;
         let msglen: usize;
         let mut fd = -1;
         let stream: u32 = FILE_NEXT_STREAM.fetch_add(1, atomic::Ordering::Relaxed) as u32;
@@ -342,8 +342,8 @@ pub unsafe fn file_write(
 
                     fd = STDOUT_FILENO;
                     if c.is_null()
-                        || ((*c).flags.intersects(client_flag::ATTACHED))
-                        || ((*c).flags.intersects(client_flag::CONTROL))
+                        || ((*c).flags.intersects(ClientFlag::ATTACHED))
+                        || ((*c).flags.intersects(ClientFlag::CONTROL))
                     {
                         (*cf).error = EBADF;
                         break 'done;
@@ -354,7 +354,7 @@ pub unsafe fn file_write(
                 cf = file_create_with_client(c, stream as i32, cb, cbdata);
                 (*cf).path = file_get_path(c, path);
 
-                if c.is_null() || (*c).flags.intersects(client_flag::ATTACHED) {
+                if c.is_null() || (*c).flags.intersects(ClientFlag::ATTACHED) {
                     if flags & O_APPEND != 0 {
                         mode = c!("ab");
                     } else {
@@ -402,11 +402,11 @@ pub unsafe fn file_write(
 }
 
 pub unsafe fn file_read(
-    c: *mut client,
+    c: *mut Client,
     path: *const u8,
-    cb: client_file_cb,
+    cb: ClientFileCb,
     cbdata: *mut c_void,
-) -> *mut client_file {
+) -> *mut ClientFile {
     unsafe {
         let cf;
         let msglen: usize;
@@ -424,8 +424,8 @@ pub unsafe fn file_read(
 
                     fd = STDIN_FILENO;
                     if c.is_null()
-                        || ((*c).flags.intersects(client_flag::ATTACHED))
-                        || ((*c).flags.intersects(client_flag::CONTROL))
+                        || ((*c).flags.intersects(ClientFlag::ATTACHED))
+                        || ((*c).flags.intersects(ClientFlag::CONTROL))
                     {
                         (*cf).error = EBADF;
                         break 'done;
@@ -436,7 +436,7 @@ pub unsafe fn file_read(
                 cf = file_create_with_client(c, stream as i32, cb, cbdata);
                 (*cf).path = file_get_path(c, path);
 
-                if c.is_null() || (*c).flags.intersects(client_flag::ATTACHED) {
+                if c.is_null() || (*c).flags.intersects(ClientFlag::ATTACHED) {
                     f = fopen((*cf).path.as_ptr().cast(), c!("rb"));
                     if f.is_null() {
                         (*cf).error = errno!();
@@ -488,7 +488,7 @@ pub unsafe fn file_read(
     }
 }
 
-pub unsafe fn file_cancel(cf: *mut client_file) {
+pub unsafe fn file_cancel(cf: *mut ClientFile) {
     unsafe {
         log_debug!("read cancel file {}", (*cf).stream);
 
@@ -510,7 +510,7 @@ pub unsafe fn file_cancel(cf: *mut client_file) {
     }
 }
 
-unsafe fn file_push_cb(cf: *mut client_file) {
+unsafe fn file_push_cb(cf: *mut ClientFile) {
 
     unsafe {
         if !file_client_dead(cf) {
@@ -520,7 +520,7 @@ unsafe fn file_push_cb(cf: *mut client_file) {
     }
 }
 
-pub unsafe fn file_push(cf: *mut client_file) {
+pub unsafe fn file_push(cf: *mut ClientFile) {
     unsafe {
         let mut msglen: usize;
         let mut sent: usize;
@@ -577,14 +577,14 @@ pub unsafe fn file_push(cf: *mut client_file) {
             // A client with WRITE_ACK reports completion (and any write
             // error) with MSG_WRITE_DONE, see file_write_done.
             let c = file_client(cf);
-            if c.is_null() || !(*c).flags.intersects(client_flag::WRITE_ACK) {
+            if c.is_null() || !(*c).flags.intersects(ClientFlag::WRITE_ACK) {
                 file_fire_done(cf);
             }
         }
     }
 }
 
-pub unsafe fn file_write_left(files: *mut client_files) -> c_int {
+pub unsafe fn file_write_left(files: *mut ClientFiles) -> c_int {
     let mut left;
     let mut waiting: i32 = 0;
 
@@ -607,7 +607,7 @@ pub unsafe fn file_write_left(files: *mut client_files) -> c_int {
 /// Finish a write stream on the client: close the fd, report completion
 /// and any error to the server with `MSG_WRITE_DONE`, call the callback and
 /// free the file.
-unsafe fn file_write_finished(cf: *mut client_file) {
+unsafe fn file_write_finished(cf: *mut ClientFile) {
     unsafe {
         (*cf).event_io = None;
         if (*cf).fd != -1 {
@@ -639,7 +639,7 @@ unsafe fn file_write_finished(cf: *mut client_file) {
 /// Write callback on the client: drains `event_buf` to the file fd. Once
 /// the server has closed the stream and everything is written, or on a
 /// write error, the stream is finished with `file_write_finished`.
-unsafe fn file_write_fire(cf: *mut client_file) {
+unsafe fn file_write_fire(cf: *mut ClientFile) {
     unsafe {
         if !(*cf).event_buf.is_empty() {
             let n = (*cf).event_buf.write_to_fd((*cf).fd);
@@ -680,12 +680,12 @@ unsafe fn file_write_fire(cf: *mut client_file) {
 }
 
 pub unsafe fn file_write_open(
-    files: *mut client_files,
+    files: *mut ClientFiles,
     peer: PeerId,
     imsg: *mut imsg,
     allow_streams: i32,
     close_received: i32,
-    cb: client_file_cb,
+    cb: ClientFileCb,
     cbdata: *mut c_void,
 ) {
     unsafe {
@@ -759,7 +759,7 @@ pub unsafe fn file_write_open(
     }
 }
 
-pub unsafe fn file_write_data(files: *mut client_files, imsg: *mut imsg) {
+pub unsafe fn file_write_data(files: *mut ClientFiles, imsg: *mut imsg) {
     unsafe {
         let msg = (*imsg).data as *mut msg_write_data;
         let msglen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
@@ -770,7 +770,7 @@ pub unsafe fn file_write_data(files: *mut client_files, imsg: *mut imsg) {
         }
         let cf = (*files)
             .get_mut(&(*msg).stream)
-            .map_or(null_mut(), |cf| &mut **cf as *mut client_file);
+            .map_or(null_mut(), |cf| &mut **cf as *mut ClientFile);
         if cf.is_null() {
             fatalx("unknown stream number");
         }
@@ -792,7 +792,7 @@ pub unsafe fn file_write_data(files: *mut client_files, imsg: *mut imsg) {
     }
 }
 
-pub unsafe fn file_write_close(files: *mut client_files, imsg: *mut imsg) {
+pub unsafe fn file_write_close(files: *mut ClientFiles, imsg: *mut imsg) {
     unsafe {
         let msg = (*imsg).data as *mut msg_write_close;
         let msglen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
@@ -802,7 +802,7 @@ pub unsafe fn file_write_close(files: *mut client_files, imsg: *mut imsg) {
         }
         let cf = (*files)
             .get_mut(&(*msg).stream)
-            .map_or(null_mut(), |cf| &mut **cf as *mut client_file);
+            .map_or(null_mut(), |cf| &mut **cf as *mut ClientFile);
         if cf.is_null() {
             fatalx("unknown stream number");
         }
@@ -819,7 +819,7 @@ pub unsafe fn file_write_close(files: *mut client_files, imsg: *mut imsg) {
 /// A read that failed (`failed`, reading a directory) is sent as EIO, as
 /// C's bufferevent error callback does, an end of file or a cancel as no
 /// error.
-unsafe fn file_read_error_fire(cf: *mut client_file, failed: bool) {
+unsafe fn file_read_error_fire(cf: *mut ClientFile, failed: bool) {
     unsafe {
         log_debug!("read error file {}", (*cf).stream);
 
@@ -843,7 +843,7 @@ unsafe fn file_read_error_fire(cf: *mut client_file, failed: bool) {
 
 /// Read callback: reads data from the file fd into `event_buf`,
 /// then sends it via IPC in `MSG_READ` chunks.
-unsafe fn file_read_fire(cf: *mut client_file) {
+unsafe fn file_read_fire(cf: *mut ClientFile) {
     unsafe {
         let n = (*cf).event_buf.read_from_fd((*cf).fd, 4096);
         if n <= 0 {
@@ -900,19 +900,19 @@ unsafe fn file_read_fire(cf: *mut client_file) {
 }
 
 pub unsafe fn file_read_open(
-    files: *mut client_files,
+    files: *mut ClientFiles,
     peer: PeerId,
     imsg: *mut imsg,
     allow_streams: c_int,
     close_received: c_int,
-    cb: client_file_cb,
+    cb: ClientFileCb,
     cbdata: *mut c_void,
 ) {
     unsafe {
         let msg = (*imsg).data as *mut msg_read_open;
         let msglen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
         let path: *const u8;
-        let cf: *mut client_file;
+        let cf: *mut ClientFile;
         let flags = O_NONBLOCK | O_RDONLY;
         let error;
 
@@ -980,7 +980,7 @@ pub unsafe fn file_read_open(
     }
 }
 
-pub unsafe fn file_read_cancel(files: *mut client_files, imsg: *mut imsg) {
+pub unsafe fn file_read_cancel(files: *mut ClientFiles, imsg: *mut imsg) {
     unsafe {
         let msg = (*imsg).data as *mut msg_read_cancel;
         let msglen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
@@ -990,7 +990,7 @@ pub unsafe fn file_read_cancel(files: *mut client_files, imsg: *mut imsg) {
         }
         let cf = (*files)
             .get_mut(&(*msg).stream)
-            .map_or(null_mut(), |cf| &mut **cf as *mut client_file);
+            .map_or(null_mut(), |cf| &mut **cf as *mut ClientFile);
         if cf.is_null() {
             fatalx("unknown stream number");
         }
@@ -1004,7 +1004,7 @@ pub unsafe fn file_read_cancel(files: *mut client_files, imsg: *mut imsg) {
 /// once a stream is fully written and closed. If the client set `WRITE_ACK`,
 /// `file_push` left the stream open waiting for this, so finish it now with
 /// the error the client reported. Returns -1 for a malformed message.
-pub unsafe fn file_write_done(files: *mut client_files, imsg: *mut imsg) -> i32 {
+pub unsafe fn file_write_done(files: *mut ClientFiles, imsg: *mut imsg) -> i32 {
     unsafe {
         let msglen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
         if msglen != size_of::<msg_write_done>() {
@@ -1014,9 +1014,9 @@ pub unsafe fn file_write_done(files: *mut client_files, imsg: *mut imsg) -> i32 
         let Some(cf_box) = (*files).get_mut(&(*msg).stream) else {
             return 0;
         };
-        let cf: *mut client_file = &mut **cf_box;
+        let cf: *mut ClientFile = &mut **cf_box;
         let c = file_client(cf);
-        if c.is_null() || !(*c).flags.intersects(client_flag::WRITE_ACK) {
+        if c.is_null() || !(*c).flags.intersects(ClientFlag::WRITE_ACK) {
             return 0;
         }
 
@@ -1029,7 +1029,7 @@ pub unsafe fn file_write_done(files: *mut client_files, imsg: *mut imsg) -> i32 
 
 /// Handle `MSG_WRITE_READY` from a client (server side). Returns -1 for a
 /// malformed message.
-pub unsafe fn file_write_ready(files: *mut client_files, imsg: *mut imsg) -> i32 {
+pub unsafe fn file_write_ready(files: *mut ClientFiles, imsg: *mut imsg) -> i32 {
     unsafe {
         let msg = (*imsg).data as *mut msg_write_ready;
         let msglen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
@@ -1039,7 +1039,7 @@ pub unsafe fn file_write_ready(files: *mut client_files, imsg: *mut imsg) -> i32
         }
         let cf = (*files)
             .get_mut(&(*msg).stream)
-            .map_or(null_mut(), |cf| &mut **cf as *mut client_file);
+            .map_or(null_mut(), |cf| &mut **cf as *mut ClientFile);
         if cf.is_null() {
             return 0;
         }
@@ -1055,7 +1055,7 @@ pub unsafe fn file_write_ready(files: *mut client_files, imsg: *mut imsg) -> i32
 
 /// Handle `MSG_READ` data from a client (server side). Returns -1 for a
 /// malformed message.
-pub unsafe fn file_read_data(files: *mut client_files, imsg: *mut imsg) -> i32 {
+pub unsafe fn file_read_data(files: *mut ClientFiles, imsg: *mut imsg) -> i32 {
     unsafe {
         let msg = (*imsg).data as *mut msg_read_data;
         let msglen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
@@ -1067,7 +1067,7 @@ pub unsafe fn file_read_data(files: *mut client_files, imsg: *mut imsg) -> i32 {
         let bsize = msglen - size_of::<msg_read_data>();
         let cf = (*files)
             .get_mut(&(*msg).stream)
-            .map_or(null_mut(), |cf| &mut **cf as *mut client_file);
+            .map_or(null_mut(), |cf| &mut **cf as *mut ClientFile);
         if cf.is_null() {
             return 0;
         }
@@ -1087,7 +1087,7 @@ pub unsafe fn file_read_data(files: *mut client_files, imsg: *mut imsg) -> i32 {
 
 /// Handle `MSG_READ_DONE` from a client (server side). Returns -1 for a
 /// malformed message.
-pub unsafe fn file_read_done(files: *mut client_files, imsg: *mut imsg) -> i32 {
+pub unsafe fn file_read_done(files: *mut ClientFiles, imsg: *mut imsg) -> i32 {
     unsafe {
         let msg = (*imsg).data as *mut msg_read_done;
         let msglen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
@@ -1097,7 +1097,7 @@ pub unsafe fn file_read_done(files: *mut client_files, imsg: *mut imsg) -> i32 {
         }
         let cf = (*files)
             .get_mut(&(*msg).stream)
-            .map_or(null_mut(), |cf| &mut **cf as *mut client_file);
+            .map_or(null_mut(), |cf| &mut **cf as *mut ClientFile);
         if cf.is_null() {
             return 0;
         }

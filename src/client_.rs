@@ -30,12 +30,12 @@ use crate::options_::options_free;
 
 pub static mut CLIENT_PROC: *mut tmuxproc = null_mut();
 pub static mut CLIENT_PEER: PeerId = PeerId(0);
-pub static mut CLIENT_FLAGS: client_flag = client_flag::empty();
+pub static mut CLIENT_FLAGS: ClientFlag = ClientFlag::empty();
 pub static mut CLIENT_SUSPENDED: i32 = 0;
 
 #[repr(i32)]
 #[derive(Copy, Clone, Eq, PartialEq)]
-pub enum client_exitreason {
+pub enum ClientExitReason {
     CLIENT_EXIT_NONE,
     CLIENT_EXIT_DETACHED,
     CLIENT_EXIT_DETACHED_HUP,
@@ -47,7 +47,7 @@ pub enum client_exitreason {
     CLIENT_EXIT_MESSAGE_PROVIDED,
 }
 
-pub static mut CLIENT_EXITREASON: client_exitreason = client_exitreason::CLIENT_EXIT_NONE;
+pub static mut CLIENT_EXITREASON: ClientExitReason = ClientExitReason::CLIENT_EXIT_NONE;
 pub static mut CLIENT_EXITFLAG: i32 = 0;
 pub static mut CLIENT_EXITVAL: i32 = 0;
 static mut CLIENT_EXITTYPE: msgtype = msgtype::MSG_ZERO; // TODO
@@ -56,7 +56,7 @@ static mut CLIENT_EXITMESSAGE: Option<String> = None;
 static mut CLIENT_EXECSHELL: Option<CString> = None;
 static mut CLIENT_EXECCMD: Option<CString> = None;
 static mut CLIENT_ATTACHED: i32 = 0;
-static mut CLIENT_FILES: client_files = BTreeMap::new();
+static mut CLIENT_FILES: ClientFiles = BTreeMap::new();
 
 pub unsafe fn client_get_lock(lockfile: &CStr) -> i32 {
     unsafe {
@@ -83,7 +83,7 @@ pub unsafe fn client_get_lock(lockfile: &CStr) -> i32 {
     }
 }
 
-pub unsafe fn client_connect(base: *mut event_base, path: *const u8, flags: client_flag) -> i32 {
+pub unsafe fn client_connect(base: *mut event_base, path: *const u8, flags: ClientFlag) -> i32 {
     unsafe {
         let mut sa: sockaddr_un = zeroed();
         let mut fd;
@@ -117,10 +117,10 @@ pub unsafe fn client_connect(base: *mut event_base, path: *const u8, flags: clie
                     if errno!() != ECONNREFUSED && errno!() != ENOENT {
                         break 'failed;
                     }
-                    if flags.intersects(client_flag::NOSTARTSERVER) {
+                    if flags.intersects(ClientFlag::NOSTARTSERVER) {
                         break 'failed;
                     }
-                    if !flags.intersects(client_flag::STARTSERVER) {
+                    if !flags.intersects(ClientFlag::STARTSERVER) {
                         break 'failed;
                     }
                     close(fd);
@@ -174,7 +174,7 @@ pub unsafe fn client_connect(base: *mut event_base, path: *const u8, flags: clie
 
 pub unsafe fn client_exit_message() -> Cow<'static, str> {
     match unsafe { CLIENT_EXITREASON } {
-        client_exitreason::CLIENT_EXIT_DETACHED => {
+        ClientExitReason::CLIENT_EXIT_DETACHED => {
             unsafe {
                 if let Some(session) = &*&raw const CLIENT_EXITSESSION {
                     return format!("detached (from session {session})").into();
@@ -182,7 +182,7 @@ pub unsafe fn client_exit_message() -> Cow<'static, str> {
             }
             "detached".into()
         }
-        client_exitreason::CLIENT_EXIT_DETACHED_HUP => {
+        ClientExitReason::CLIENT_EXIT_DETACHED_HUP => {
             unsafe {
                 if let Some(session) = &*&raw const CLIENT_EXITSESSION {
                     return format!("detached and SIGHUP (from session {session})").into();
@@ -190,15 +190,15 @@ pub unsafe fn client_exit_message() -> Cow<'static, str> {
             }
             "detached and SIGHUP".into()
         }
-        client_exitreason::CLIENT_EXIT_LOST_TTY => "lost tty".into(),
-        client_exitreason::CLIENT_EXIT_TERMINATED => "terminated".into(),
-        client_exitreason::CLIENT_EXIT_LOST_SERVER => "server exited unexpectedly".into(),
-        client_exitreason::CLIENT_EXIT_EXITED => "exited".into(),
-        client_exitreason::CLIENT_EXIT_SERVER_EXITED => "server exited".into(),
-        client_exitreason::CLIENT_EXIT_MESSAGE_PROVIDED => unsafe {
+        ClientExitReason::CLIENT_EXIT_LOST_TTY => "lost tty".into(),
+        ClientExitReason::CLIENT_EXIT_TERMINATED => "terminated".into(),
+        ClientExitReason::CLIENT_EXIT_LOST_SERVER => "server exited unexpectedly".into(),
+        ClientExitReason::CLIENT_EXIT_EXITED => "exited".into(),
+        ClientExitReason::CLIENT_EXIT_SERVER_EXITED => "server exited".into(),
+        ClientExitReason::CLIENT_EXIT_MESSAGE_PROVIDED => unsafe {
             (*&raw const CLIENT_EXITMESSAGE).clone().unwrap_or_default().into()
         },
-        client_exitreason::CLIENT_EXIT_NONE => "unknown reason".into(),
+        ClientExitReason::CLIENT_EXIT_NONE => "unknown reason".into(),
     }
 }
 
@@ -214,7 +214,7 @@ unsafe fn client_exit() {
 pub unsafe fn client_main(
     base: *mut event_base,
     argv: &[CString],
-    mut flags: client_flag,
+    mut flags: ClientFlag,
     feat: i32,
 ) -> i32 {
     unsafe {
@@ -228,10 +228,10 @@ pub unsafe fn client_main(
 
         if shell_command().is_some() {
             msg = msgtype::MSG_SHELL;
-            flags |= client_flag::STARTSERVER;
+            flags |= ClientFlag::STARTSERVER;
         } else if argv.is_empty() {
             msg = msgtype::MSG_COMMAND;
-            flags |= client_flag::STARTSERVER;
+            flags |= ClientFlag::STARTSERVER;
         } else {
             msg = msgtype::MSG_COMMAND;
 
@@ -239,7 +239,7 @@ pub unsafe fn client_main(
             match cmd_parse_from_arguments(&values, None) {
                 Ok(cmdlist) => {
                     if cmd_list_any_have(cmdlist, cmd_flag::CMD_STARTSERVER) {
-                        flags |= client_flag::STARTSERVER;
+                        flags |= ClientFlag::STARTSERVER;
                     }
                     cmd_list_free(cmdlist);
                 }
@@ -253,7 +253,7 @@ pub unsafe fn client_main(
 
         // Like tmux 3.8, ask the server to wait for MSG_WRITE_DONE before it
         // treats a file write as finished, so write errors reach it.
-        CLIENT_FLAGS = flags | client_flag::WRITE_ACK;
+        CLIENT_FLAGS = flags | ClientFlag::WRITE_ACK;
         log_debug!(
             "flags are {:#x}",
             (*&raw mut CLIENT_FLAGS).bits() as c_ulonglong
@@ -328,7 +328,7 @@ pub unsafe fn client_main(
         options_free(GLOBAL_S_OPTIONS);
         options_free(GLOBAL_W_OPTIONS);
 
-        if (*&raw const CLIENT_FLAGS).intersects(client_flag::CONTROLCONTROL) {
+        if (*&raw const CLIENT_FLAGS).intersects(ClientFlag::CONTROLCONTROL) {
             if tcgetattr(STDIN_FILENO, &raw mut saved_tio) != 0 {
                 eprintln!("tcgetattr failed: {}", strerror(errno!()));
                 return 1;
@@ -373,7 +373,7 @@ pub unsafe fn client_main(
         proc_loop(CLIENT_PROC, None);
 
         if CLIENT_EXITTYPE == msgtype::MSG_EXEC {
-            if (*&raw const CLIENT_FLAGS).intersects(client_flag::CONTROLCONTROL) {
+            if (*&raw const CLIENT_FLAGS).intersects(ClientFlag::CONTROLCONTROL) {
                 tcsetattr(STDOUT_FILENO, TCSAFLUSH, &saved_tio);
             }
             if let (Some(shell), Some(cmd)) = (&*&raw const CLIENT_EXECSHELL, &*&raw const CLIENT_EXECCMD) {
@@ -388,7 +388,7 @@ pub unsafe fn client_main(
         // first, the exit message is written to the fd directly.
         let _ = std::io::Write::flush(&mut std::io::stdout());
         if CLIENT_ATTACHED != 0 {
-            if CLIENT_EXITREASON != client_exitreason::CLIENT_EXIT_NONE {
+            if CLIENT_EXITREASON != ClientExitReason::CLIENT_EXIT_NONE {
                 client_write_all(STDOUT_FILENO, format!("[{}]\n", client_exit_message()).as_bytes());
             }
 
@@ -396,20 +396,20 @@ pub unsafe fn client_main(
             if CLIENT_EXITTYPE == msgtype::MSG_DETACHKILL && ppid > 1 {
                 kill(ppid, SIGHUP);
             }
-        } else if (*&raw const CLIENT_FLAGS).intersects(client_flag::CONTROL) {
-            if CLIENT_EXITREASON != client_exitreason::CLIENT_EXIT_NONE {
+        } else if (*&raw const CLIENT_FLAGS).intersects(ClientFlag::CONTROL) {
+            if CLIENT_EXITREASON != ClientExitReason::CLIENT_EXIT_NONE {
                 client_write_all(STDOUT_FILENO, format!("%exit {}\n", client_exit_message()).as_bytes());
             } else {
                 client_write_all(STDOUT_FILENO, b"%exit\n");
             }
-            if (*&raw const CLIENT_FLAGS).intersects(client_flag::CONTROL_WAITEXIT) {
+            if (*&raw const CLIENT_FLAGS).intersects(ClientFlag::CONTROL_WAITEXIT) {
                 client_wait_exit(STDIN_FILENO);
             }
-            if (*&raw const CLIENT_FLAGS).intersects(client_flag::CONTROLCONTROL) {
+            if (*&raw const CLIENT_FLAGS).intersects(ClientFlag::CONTROLCONTROL) {
                 client_write_all(STDOUT_FILENO, b"\x1b\\");
                 tcsetattr(STDOUT_FILENO, TCSAFLUSH, &raw mut saved_tio);
             }
-        } else if CLIENT_EXITREASON != client_exitreason::CLIENT_EXIT_NONE {
+        } else if CLIENT_EXITREASON != ClientExitReason::CLIENT_EXIT_NONE {
             client_write_all(STDERR_FILENO, format!("{}\n", client_exit_message()).as_bytes());
         }
 
@@ -502,7 +502,7 @@ unsafe fn client_send_identify(
     mut feat: i32,
 ) {
     unsafe {
-        let mut flags: client_flag = CLIENT_FLAGS;
+        let mut flags: ClientFlag = CLIENT_FLAGS;
 
         proc_send(
             CLIENT_PEER,
@@ -602,7 +602,7 @@ unsafe fn client_exec(shell: &CStr, shellcmd: Option<&CStr>) {
         log_debug!("shell {}, command {:?}", shell.to_string_lossy(), shellcmd);
         let argv0 = shell_argv0(
             shell.to_bytes(),
-            (*&raw const CLIENT_FLAGS).intersects(client_flag::LOGIN),
+            (*&raw const CLIENT_FLAGS).intersects(ClientFlag::LOGIN),
         );
 
         std::env::set_var("SHELL", <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(shell.to_bytes()));
@@ -653,13 +653,13 @@ unsafe fn client_signal(sig: i32) {
         } else {
             match sig {
                 SIGHUP => {
-                    CLIENT_EXITREASON = client_exitreason::CLIENT_EXIT_LOST_TTY;
+                    CLIENT_EXITREASON = ClientExitReason::CLIENT_EXIT_LOST_TTY;
                     CLIENT_EXITVAL = 1;
                     proc_send(CLIENT_PEER, msgtype::MSG_EXITING, -1, null_mut(), 0);
                 }
                 SIGTERM => {
                     if CLIENT_SUSPENDED == 0 {
-                        CLIENT_EXITREASON = client_exitreason::CLIENT_EXIT_TERMINATED;
+                        CLIENT_EXITREASON = ClientExitReason::CLIENT_EXIT_TERMINATED;
                     }
                     CLIENT_EXITVAL = 1;
                     proc_send(CLIENT_PEER, msgtype::MSG_EXITING, -1, null_mut(), 0);
@@ -685,7 +685,7 @@ unsafe fn client_signal(sig: i32) {
 }
 
 unsafe fn client_file_check_cb(
-    _c: *mut client,
+    _c: *mut Client,
     _path: *mut u8,
     _error: i32,
     _closed: i32,
@@ -707,7 +707,7 @@ pub(crate) unsafe fn client_dispatch(imsg: *mut imsg) {
     unsafe {
         if imsg.is_null() {
             if CLIENT_EXITFLAG == 0 {
-                CLIENT_EXITREASON = client_exitreason::CLIENT_EXIT_LOST_SERVER;
+                CLIENT_EXITREASON = ClientExitReason::CLIENT_EXIT_LOST_SERVER;
                 CLIENT_EXITVAL = 1;
             }
             proc_exit(CLIENT_PROC);
@@ -746,7 +746,7 @@ unsafe fn client_dispatch_exit_message(mut data: *const u8, mut datalen: usize) 
             let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
             CLIENT_EXITMESSAGE = Some(String::from_utf8_lossy(&bytes[..end]).into_owned());
 
-            CLIENT_EXITREASON = client_exitreason::CLIENT_EXIT_MESSAGE_PROVIDED;
+            CLIENT_EXITREASON = ClientExitReason::CLIENT_EXIT_MESSAGE_PROVIDED;
         }
     }
 }
@@ -833,7 +833,7 @@ unsafe fn client_dispatch_wait(imsg: *mut imsg) {
                     CLIENT_PEER,
                     imsg,
                     1,
-                    !(*&raw const CLIENT_FLAGS).intersects(client_flag::CONTROL) as i32,
+                    !(*&raw const CLIENT_FLAGS).intersects(ClientFlag::CONTROL) as i32,
                     Some(client_file_check_cb),
                     null_mut(),
                 );
@@ -845,7 +845,7 @@ unsafe fn client_dispatch_wait(imsg: *mut imsg) {
                     CLIENT_PEER,
                     imsg,
                     1,
-                    !(*&raw const CLIENT_FLAGS).intersects(client_flag::CONTROL) as i32,
+                    !(*&raw const CLIENT_FLAGS).intersects(ClientFlag::CONTROL) as i32,
                     Some(client_file_check_cb),
                     null_mut(),
                 );
@@ -898,9 +898,9 @@ unsafe fn client_dispatch_attached(imsg: *mut imsg) {
                 CLIENT_EXITSESSION = Some(CStr::from_ptr(data.cast()).to_string_lossy().into_owned());
                 CLIENT_EXITTYPE = mht;
                 if (*imsg).hdr.type_ == msgtype::MSG_DETACHKILL as u32 {
-                    CLIENT_EXITREASON = client_exitreason::CLIENT_EXIT_DETACHED_HUP;
+                    CLIENT_EXITREASON = ClientExitReason::CLIENT_EXIT_DETACHED_HUP;
                 } else {
-                    CLIENT_EXITREASON = client_exitreason::CLIENT_EXIT_DETACHED;
+                    CLIENT_EXITREASON = ClientExitReason::CLIENT_EXIT_DETACHED;
                 }
                 proc_send(CLIENT_PEER, msgtype::MSG_EXITING, -1, null_mut(), 0);
             }
@@ -916,8 +916,8 @@ unsafe fn client_dispatch_attached(imsg: *mut imsg) {
             }
             msgtype::MSG_EXIT => {
                 client_dispatch_exit_message(data, datalen);
-                if CLIENT_EXITREASON == client_exitreason::CLIENT_EXIT_NONE {
-                    CLIENT_EXITREASON = client_exitreason::CLIENT_EXIT_EXITED;
+                if CLIENT_EXITREASON == ClientExitReason::CLIENT_EXIT_NONE {
+                    CLIENT_EXITREASON = ClientExitReason::CLIENT_EXIT_EXITED;
                 }
                 proc_send(CLIENT_PEER, msgtype::MSG_EXITING, -1, null_mut(), 0);
             }
@@ -934,7 +934,7 @@ unsafe fn client_dispatch_attached(imsg: *mut imsg) {
                 }
 
                 proc_send(CLIENT_PEER, msgtype::MSG_EXITING, -1, null_mut(), 0);
-                CLIENT_EXITREASON = client_exitreason::CLIENT_EXIT_SERVER_EXITED;
+                CLIENT_EXITREASON = ClientExitReason::CLIENT_EXIT_SERVER_EXITED;
                 CLIENT_EXITVAL = 1;
             }
             msgtype::MSG_SUSPEND => {

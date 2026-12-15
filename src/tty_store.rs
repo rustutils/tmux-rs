@@ -17,7 +17,7 @@
 //!
 //! Each client has one tty from when it is made until it is freed.
 //! Code reaches it with `with_ttys` (global.rs) or through its client's
-//! methods (`client::with_tty`). A closure on one tty works on that tty
+//! methods (`Client::with_tty`). A closure on one tty works on that tty
 //! only: it calls functions that take `&mut tty`, `&tty` or a writer,
 //! and never reaches a client or another tty.
 #![forbid(unsafe_code)]

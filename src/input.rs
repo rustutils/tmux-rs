@@ -217,7 +217,7 @@ unsafe fn input_apply_timer(wp: *mut window_pane) {
 /// Makes a parser for a screen without a pane (a popup, copy mode).
 /// `c` is the client a popup is shown on, or null. Where answers and
 /// colours go is given to each [`input_parse_screen`].
-pub unsafe fn input_init(c: *mut client) -> *mut input_ctx {
+pub unsafe fn input_init(c: *mut Client) -> *mut input_ctx {
     Box::into_raw(Box::new(input_ctx {
         parser: InputParser::new(),
         client: if c.is_null() {
@@ -760,7 +760,7 @@ unsafe fn input_add_request(
     idx: i32,
 ) {
     unsafe {
-        let mut c: *mut client = null_mut();
+        let mut c: *mut Client = null_mut();
         if !wp.is_null() {
             let w = window_pane_window(wp);
             for loop_ in clients_iter() {
@@ -788,7 +788,7 @@ unsafe fn input_add_request(
             return;
         };
 
-        (*c).input_requests.push(client_input_request {
+        (*c).input_requests.push(ClientInputRequest {
             pane,
             id,
             kind,
@@ -866,9 +866,9 @@ unsafe fn input_release(
 /// A client's terminal answered a request: the oldest request of this
 /// kind (and for a palette entry of this index) is the one. Requests
 /// before it at this client get no answer any more.
-pub unsafe fn input_request_reply(c: *mut client, data: &InputRequestData) {
+pub unsafe fn input_request_reply(c: *mut Client, data: &InputRequestData) {
     unsafe {
-        let mut found: Option<client_input_request> = None;
+        let mut found: Option<ClientInputRequest> = None;
         while !(*c).input_requests.is_empty() {
             let r = (*c).input_requests.remove(0);
             let matches = match data {
@@ -902,7 +902,7 @@ pub unsafe fn input_request_reply(c: *mut client, data: &InputRequestData) {
 
 /// Forgets the requests a client's terminal has not answered, when the
 /// client goes.
-pub unsafe fn input_cancel_requests(c: *mut client) {
+pub unsafe fn input_cancel_requests(c: *mut Client) {
     unsafe {
         for r in std::mem::take(&mut (*c).input_requests) {
             let wp = pane_ptr_from_id(Some(r.pane));

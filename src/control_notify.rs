@@ -53,10 +53,10 @@ pub fn control_build_events() {
 ///
 /// # Safety
 /// `c` must be a valid client.
-unsafe fn control_should_notify(c: *mut client) -> bool {
+unsafe fn control_should_notify(c: *mut Client) -> bool {
     unsafe {
-        (*c).flags.intersects(client_flag::CONTROL)
-            && !(*c).flags.intersects(client_flag::EXIT)
+        (*c).flags.intersects(ClientFlag::CONTROL)
+            && !(*c).flags.intersects(ClientFlag::EXIT)
             && (*c).control_state.is_some()
     }
 }
@@ -66,7 +66,7 @@ unsafe fn control_should_notify(c: *mut client) -> bool {
 ///
 /// # Safety
 /// The client registry must hold valid clients.
-unsafe fn control_clients(need_session: bool) -> Vec<*mut client> {
+unsafe fn control_clients(need_session: bool) -> Vec<*mut Client> {
     unsafe {
         clients_iter()
             .filter(|&c| control_should_notify(c))

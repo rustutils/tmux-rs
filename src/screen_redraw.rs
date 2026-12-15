@@ -107,7 +107,7 @@ pub unsafe fn redraw_invalidate_all_scenes() {
 /// size made as large as the client where the window is smaller, so
 /// that what is outside the window is covered too
 /// (`redraw_get_window_offset`).
-unsafe fn redraw_get_window_offset(c: *mut client) -> (u32, u32, u32, u32) {
+unsafe fn redraw_get_window_offset(c: *mut Client) -> (u32, u32, u32, u32) {
     unsafe {
         let ClientView { ox, oy, sx, sy, .. } = (*c).view;
         let tty_sx = (*c).tty_size().sx;
@@ -142,7 +142,7 @@ unsafe fn redraw_check_two_pane_colours(w: *mut window) -> Option<layout_type> {
 }
 
 /// Collects what a scene of window `w` for client `c` is built from.
-unsafe fn redraw_scene_input(c: *mut client, w: *mut window) -> SceneInput {
+unsafe fn redraw_scene_input(c: *mut Client, w: *mut window) -> SceneInput {
     unsafe {
         let wo = (*w).options;
         let (ox, oy, sx, sy) = redraw_get_window_offset(c);
@@ -189,7 +189,7 @@ unsafe fn redraw_scene_input(c: *mut client, w: *mut window) -> SceneInput {
 /// The client's cached redraw scene, built again when it is missing or
 /// out of date: for another window, another generation of the window's
 /// layout, or another offset or size (`redraw_get_scene`).
-pub unsafe fn redraw_get_scene(c: *mut client) -> std::rc::Rc<ClientScene> {
+pub unsafe fn redraw_get_scene(c: *mut Client) -> std::rc::Rc<ClientScene> {
     unsafe {
         let w = winlink_window((*client_get_session(c)).curw_id());
         let (ox, oy, sx, sy) = redraw_get_window_offset(c);
@@ -255,7 +255,7 @@ impl DrawCtx {
 }
 
 /// Sets up the context of a redraw (`redraw_set_draw_context`).
-unsafe fn redraw_set_draw_context(c: *mut client, cs: Rc<ClientScene>, flags: RedrawFlags) -> DrawCtx {
+unsafe fn redraw_set_draw_context(c: *mut Client, cs: Rc<ClientScene>, flags: RedrawFlags) -> DrawCtx {
     unsafe {
         let s = client_get_session(c);
         let w = winlink_window((*s).curw_id());
@@ -271,7 +271,7 @@ unsafe fn redraw_set_draw_context(c: *mut client, cs: Rc<ClientScene>, flags: Re
             },
             status_lines: status_line_size(c),
             status_top: options_get_number_((*s).options, "status-position") == 0,
-            isolates: (*c).flags.intersects(client_flag::UTF8) && (*c).with_tty_term(|t| tty_term_has(t, tty_code_code::TTYC_BIDI)),
+            isolates: (*c).flags.intersects(ClientFlag::UTF8) && (*c).with_tty_term(|t| tty_term_has(t, tty_code_code::TTYC_BIDI)),
             default_border: None,
             flags,
         }
@@ -280,7 +280,7 @@ unsafe fn redraw_set_draw_context(c: *mut client, cs: Rc<ClientScene>, flags: Re
 
 /// Draws `n` cells of a pane span at column `x` of terminal row `y`
 /// (`redraw_draw_pane_span`).
-unsafe fn redraw_draw_pane_span(d: &DrawCtx, c: *mut client, span: &Span, x: u32, y: u32, n: u32) {
+unsafe fn redraw_draw_pane_span(d: &DrawCtx, c: *mut Client, span: &Span, x: u32, y: u32, n: u32) {
     unsafe {
         let SpanData::Pane { pane, px, py } = span.data else {
             return;
@@ -301,7 +301,7 @@ unsafe fn redraw_draw_pane_span(d: &DrawCtx, c: *mut client, span: &Span, x: u32
 
 /// The style and line style of border cells that belong to no pane
 /// (`redraw_get_default_border_style`).
-unsafe fn redraw_get_default_border_style(d: &mut DrawCtx, c: *mut client) -> (GridCell, pane_lines) {
+unsafe fn redraw_get_default_border_style(d: &mut DrawCtx, c: *mut Client) -> (GridCell, pane_lines) {
     unsafe {
         if let Some(found) = d.default_border {
             return found;
@@ -361,7 +361,7 @@ unsafe fn redraw_draw_border_arrow(d: &DrawCtx, b: &Border, gc: &mut GridCell) {
 /// Draws `n` cells of a border span, or of a span outside the window
 /// or with nothing in it, at column `x` of terminal row `y`
 /// (`redraw_draw_border_span`).
-unsafe fn redraw_draw_border_span(d: &mut DrawCtx, c: *mut client, span: &Span, x: u32, y: u32, n: u32) {
+unsafe fn redraw_draw_border_span(d: &mut DrawCtx, c: *mut Client, span: &Span, x: u32, y: u32, n: u32) {
     unsafe {
         let border = match span.data {
             SpanData::Border(b) => Some(b),
@@ -423,7 +423,7 @@ unsafe fn redraw_draw_border_span(d: &mut DrawCtx, c: *mut client, span: &Span, 
 
 /// Draws `n` cells of a pane status span at column `x` of terminal row
 /// `y` (`redraw_draw_status_span`).
-unsafe fn redraw_draw_status_span(d: &DrawCtx, c: *mut client, span: &Span, x: u32, y: u32, mut n: u32) {
+unsafe fn redraw_draw_status_span(d: &DrawCtx, c: *mut Client, span: &Span, x: u32, y: u32, mut n: u32) {
     unsafe {
         let SpanData::Status { pane, offset, .. } = span.data else {
             return;
@@ -443,7 +443,7 @@ unsafe fn redraw_draw_status_span(d: &DrawCtx, c: *mut client, span: &Span, x: u
 
 /// Draws the cells of a menu span from column `x` on terminal row `y`
 /// (`redraw_draw_menu_span`).
-unsafe fn redraw_draw_menu_span(d: &DrawCtx, c: *mut client, span: &Span, x: u32, y: u32, n: u32) {
+unsafe fn redraw_draw_menu_span(d: &DrawCtx, c: *mut Client, span: &Span, x: u32, y: u32, n: u32) {
     unsafe {
         let SpanData::Menu { px, py } = span.data else {
             return;
@@ -457,7 +457,7 @@ unsafe fn redraw_draw_menu_span(d: &DrawCtx, c: *mut client, span: &Span, x: u32
 }
 
 /// Draws the menu spans of the scene (`redraw_draw_menu_lines`).
-unsafe fn redraw_draw_menu_lines(d: &mut DrawCtx, c: *mut client) {
+unsafe fn redraw_draw_menu_lines(d: &mut DrawCtx, c: *mut Client) {
     unsafe {
         let cs = d.cs.clone();
         for (y, line) in cs.scene.lines().iter().enumerate() {
@@ -471,7 +471,7 @@ unsafe fn redraw_draw_menu_lines(d: &mut DrawCtx, c: *mut client) {
 
 /// Draws a span on terminal row `y`, in the parts an overlay leaves
 /// visible (`redraw_draw_span`).
-unsafe fn redraw_draw_span(d: &mut DrawCtx, c: *mut client, span: &Span, y: u32) {
+unsafe fn redraw_draw_span(d: &mut DrawCtx, c: *mut Client, span: &Span, y: u32) {
     unsafe {
         if let SpanData::Status { pane, .. } = span.data {
             // A status line that has not changed is left as it is.
@@ -499,7 +499,7 @@ unsafe fn redraw_draw_span(d: &mut DrawCtx, c: *mut client, span: &Span, y: u32)
 }
 
 /// Draws the lines of one pane: its contents (`redraw_draw_pane_lines`).
-unsafe fn redraw_draw_pane_lines(d: &mut DrawCtx, c: *mut client, wp: *mut window_pane) {
+unsafe fn redraw_draw_pane_lines(d: &mut DrawCtx, c: *mut Client, wp: *mut window_pane) {
     unsafe {
         let cs = d.cs.clone();
         let scene = &cs.scene;
@@ -521,7 +521,7 @@ unsafe fn redraw_draw_pane_lines(d: &mut DrawCtx, c: *mut client, wp: *mut windo
 
 /// Draws the lines of the scene, each kind of span that `flags` asks
 /// for (`redraw_draw_lines`).
-unsafe fn redraw_draw_lines(d: &mut DrawCtx, c: *mut client) {
+unsafe fn redraw_draw_lines(d: &mut DrawCtx, c: *mut Client) {
     unsafe {
         let cs = d.cs.clone();
         let scene = &cs.scene;
@@ -567,9 +567,9 @@ unsafe fn redraw_pane_status_line(scene: &Scene, wp: *mut window_pane) -> Option
 
 /// Draws what `flags` asks for of the client's view: all of it, or with
 /// `wp` only that pane (`redraw_draw`).
-unsafe fn redraw_draw(c: *mut client, wp: *mut window_pane, mut flags: RedrawFlags) {
+unsafe fn redraw_draw(c: *mut Client, wp: *mut window_pane, mut flags: RedrawFlags) {
     unsafe {
-        if (*c).flags.intersects(client_flag::SUSPENDED) {
+        if (*c).flags.intersects(ClientFlag::SUSPENDED) {
             return;
         }
         let all = flags == RedrawFlags::all();
@@ -706,28 +706,28 @@ unsafe fn redraw_draw(c: *mut client, wp: *mut window_pane, mut flags: RedrawFla
 }
 
 /// Draws what the client's redraw flags ask for (`redraw_screen`).
-pub unsafe fn redraw_screen(c: *mut client) {
+pub unsafe fn redraw_screen(c: *mut Client) {
     unsafe {
         let cf = (*c).flags;
-        if cf.intersects(client_flag::REDRAWWINDOW) {
+        if cf.intersects(ClientFlag::REDRAWWINDOW) {
             let mut flags = RedrawFlags::all();
-            if !cf.intersects(client_flag::REDRAWOVERLAY) {
+            if !cf.intersects(ClientFlag::REDRAWOVERLAY) {
                 flags.remove(RedrawFlags::OVERLAY);
             }
             redraw_draw(c, null_mut(), flags);
             return;
         }
         let mut flags = RedrawFlags::empty();
-        if cf.intersects(client_flag::REDRAWBORDERS) {
+        if cf.intersects(ClientFlag::REDRAWBORDERS) {
             flags |= RedrawFlags::PANE_BORDER | RedrawFlags::PANE_STATUS;
         }
-        if cf.intersects(client_flag::REDRAWSTATUS | client_flag::REDRAWSTATUSALWAYS) {
+        if cf.intersects(ClientFlag::REDRAWSTATUS | ClientFlag::REDRAWSTATUSALWAYS) {
             flags |= RedrawFlags::STATUS | RedrawFlags::PANE_STATUS;
         }
-        if cf.intersects(client_flag::REDRAWOVERLAY) {
+        if cf.intersects(ClientFlag::REDRAWOVERLAY) {
             flags |= RedrawFlags::OVERLAY;
         }
-        if cf.intersects(client_flag::REDRAWMENU) || client_menu(c).is_some() {
+        if cf.intersects(ClientFlag::REDRAWMENU) || client_menu(c).is_some() {
             flags |= RedrawFlags::MENU;
         }
         if !flags.is_empty() {
@@ -737,7 +737,7 @@ pub unsafe fn redraw_screen(c: *mut client) {
 }
 
 /// Draws a single pane (`redraw_pane`).
-pub unsafe fn redraw_pane(c: *mut client, wp: *mut window_pane) {
+pub unsafe fn redraw_pane(c: *mut Client, wp: *mut window_pane) {
     unsafe {
         redraw_draw(c, wp, RedrawFlags::PANE | RedrawFlags::PANE_SCROLLBAR);
         if client_menu(c).is_some() {

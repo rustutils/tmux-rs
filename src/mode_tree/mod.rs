@@ -60,7 +60,7 @@ pub struct ModeTreeCallbacks<D, I> {
 }
 
 /// Runs a key chosen from the mode's menu, for the client that chose.
-pub type MenuFn<D, I> = unsafe fn(&ChooseMode<D, I>, *mut client, KeyCode);
+pub type MenuFn<D, I> = unsafe fn(&ChooseMode<D, I>, *mut Client, KeyCode);
 /// How many lines the preview wants on a screen of the height given.
 pub type HeightFn<D, I> = fn(&ChooseMode<D, I>, u32) -> u32;
 /// Whether an item matches a search, ignoring the case of ASCII letters
@@ -72,13 +72,13 @@ pub type KeyFn<D, I> = unsafe fn(&ChooseMode<D, I>, &I, u32) -> KeyCode;
 pub type SwapFn<D, I> = unsafe fn(&ChooseMode<D, I>, &I, &I, &SortCriteria) -> bool;
 
 /// A function [`mode_tree_each_tagged`] calls for each item.
-pub type mode_tree_each_cb<D, I> = unsafe fn(&ChooseMode<D, I>, &I, *mut client, KeyCode);
+pub type mode_tree_each_cb<D, I> = unsafe fn(&ChooseMode<D, I>, &I, *mut Client, KeyCode);
 
 /// The callback of a prompt in a mode: gets the mode, the client that
 /// answered (null when none or gone) and the answer (`None` when the
 /// prompt was cancelled), and says whether the prompt stays. What it
 /// keeps is dropped with the prompt (3.8's free callback).
-pub type ModePromptCallback<D, I> = dyn FnMut(&Rc<ChooseMode<D, I>>, *mut client, Option<&[u8]>) -> CallbackResult;
+pub type ModePromptCallback<D, I> = dyn FnMut(&Rc<ChooseMode<D, I>>, *mut Client, Option<&[u8]>) -> CallbackResult;
 
 /// A prompt open in a mode.
 type ModePrompt<D, I> = OwnedPrompt<ModePromptCallback<D, I>>;
@@ -339,7 +339,7 @@ pub fn mode_tree_count_tagged<D, I>(mode: &ChooseMode<D, I>) -> u32 {
 pub unsafe fn mode_tree_each_tagged<D, I: Clone>(
     mode: &ChooseMode<D, I>,
     cb: mode_tree_each_cb<D, I>,
-    c: *mut client,
+    c: *mut Client,
     key: KeyCode,
     current: i32,
 ) {
@@ -727,7 +727,7 @@ pub fn mode_tree_clear_prompt<D, I>(mode: &ChooseMode<D, I>) {
 /// and `input` null or NUL terminated.
 pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
     mode: &Rc<ChooseMode<D, I>>,
-    c: *mut client,
+    c: *mut Client,
     prompt: *const u8,
     input: *const u8,
     ty: PromptType,
@@ -804,7 +804,7 @@ fn mode_tree_prompt_fire<D, I>(mode: &Rc<ChooseMode<D, I>>, fire: Fire, result: 
 /// the key's mouse event.
 unsafe fn mode_tree_prompt_key<D: 'static, I: Clone + 'static>(
     mode: &Rc<ChooseMode<D, I>>,
-    c: *mut client,
+    c: *mut Client,
     key: KeyCode,
     m: *const mouse_event,
 ) -> KeyResult {
@@ -1008,7 +1008,7 @@ impl<D, I> MenuMode for ChooseMode<D, I> {
 /// `c` must be a valid client with a session.
 pub unsafe fn mode_tree_display_menu<D: 'static, I: Clone + 'static>(
     mode: &Rc<ChooseMode<D, I>>,
-    c: *mut client,
+    c: *mut Client,
     mut x: u32,
     y: u32,
     outside: i32,
@@ -1078,7 +1078,7 @@ pub unsafe fn mode_tree_display_menu<D: 'static, I: Clone + 'static>(
 /// the key's mouse event.
 pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
     mode: &Rc<ChooseMode<D, I>>,
-    c: *mut client,
+    c: *mut Client,
     key: &mut KeyCode,
     m: *mut mouse_event,
     xp: Option<&mut u32>,
@@ -1212,7 +1212,7 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
 }
 
 pub unsafe fn mode_tree_run_command(
-    c: *mut client,
+    c: *mut Client,
     fs: *mut cmd_find_state,
     template: *const u8,
     name: Option<&str>,

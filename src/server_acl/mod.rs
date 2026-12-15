@@ -27,7 +27,7 @@ pub use store::{Access, AclEvent, AclId, ServerAcl};
 
 use crate::global::with_acl;
 use crate::{
-    client, client_flag, clients_iter, proc_get_peer_gid, proc_get_peer_uid,
+    Client, ClientFlag, clients_iter, proc_get_peer_gid, proc_get_peer_uid,
 };
 
 /// The user and group ID of a client's peer, None where they could not
@@ -35,7 +35,7 @@ use crate::{
 ///
 /// # Safety
 /// `c` must be a valid client with a valid peer.
-unsafe fn server_acl_peer_ids(c: *mut client) -> (Option<u32>, Option<u32>) {
+unsafe fn server_acl_peer_ids(c: *mut Client) -> (Option<u32>, Option<u32>) {
     unsafe {
         let uid = proc_get_peer_uid((*c).peer);
         let gid = proc_get_peer_gid((*c).peer);
@@ -51,15 +51,15 @@ unsafe fn server_acl_peer_ids(c: *mut client) -> (Option<u32>, Option<u32>) {
 ///
 /// # Safety
 /// `c` must be a valid client.
-unsafe fn server_acl_apply(c: *mut client, access: Option<Access>) {
+unsafe fn server_acl_apply(c: *mut Client, access: Option<Access>) {
     unsafe {
         match access {
             None => {
                 (*c).exit_message = Some("access not allowed".to_string());
-                (*c).flags |= client_flag::EXIT;
+                (*c).flags |= ClientFlag::EXIT;
             }
-            Some(Access::ReadOnly) => (*c).flags |= client_flag::READONLY,
-            Some(Access::ReadWrite) => (*c).flags &= !client_flag::READONLY,
+            Some(Access::ReadOnly) => (*c).flags |= ClientFlag::READONLY,
+            Some(Access::ReadWrite) => (*c).flags &= !ClientFlag::READONLY,
         }
     }
 }
@@ -73,7 +73,7 @@ unsafe fn server_acl_update(event: Option<AclEvent>) {
         return;
     };
     unsafe {
-        let clients: Vec<(*mut client, Option<u32>, Option<u32>)> = clients_iter()
+        let clients: Vec<(*mut Client, Option<u32>, Option<u32>)> = clients_iter()
             .map(|c| {
                 let (uid, gid) = server_acl_peer_ids(c);
                 (c, uid, gid)
@@ -138,14 +138,14 @@ pub unsafe fn server_acl_deny_write(id: AclId) {
 ///
 /// # Safety
 /// `c` must be a valid client with a valid peer.
-pub unsafe fn server_acl_join(c: *mut client) -> bool {
+pub unsafe fn server_acl_join(c: *mut Client) -> bool {
     unsafe {
         let (uid, gid) = server_acl_peer_ids(c);
         let Some(access) = with_acl(|acl| acl.check(uid, gid)) else {
             return false;
         };
         if access == Access::ReadOnly {
-            (*c).flags |= client_flag::READONLY;
+            (*c).flags |= ClientFlag::READONLY;
         }
         true
     }

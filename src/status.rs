@@ -36,7 +36,7 @@ unsafe fn status_timer_fire(cid: ClientId) {
         }
 
         if (*c).status.message().is_none() && (*c).prompt.is_none() {
-            (*c).flags |= client_flag::REDRAWSTATUS;
+            (*c).flags |= ClientFlag::REDRAWSTATUS;
         }
 
         let interval = options_get_number_((*s).options, "status-interval");
@@ -51,7 +51,7 @@ unsafe fn status_timer_fire(cid: ClientId) {
 }
 
 /// Start status timer for client.
-pub unsafe fn status_timer_start(c: NonNull<client>) {
+pub unsafe fn status_timer_start(c: NonNull<Client>) {
     unsafe {
         let c = c.as_ptr();
         let s: *mut session = client_get_session(c);
@@ -89,10 +89,10 @@ pub unsafe fn status_update_cache(s: *mut session) {
 }
 
 /// Get screen line of status line. -1 means off.
-pub unsafe fn status_at_line(c: *mut client) -> i32 {
+pub unsafe fn status_at_line(c: *mut Client) -> i32 {
     unsafe {
         let s: *mut session = client_get_session(c);
-        let off = (*c).flags.intersects(client_flag::STATUSOFF | client_flag::CONTROL);
+        let off = (*c).flags.intersects(ClientFlag::STATUSOFF | ClientFlag::CONTROL);
         if off {
             return -1;
         }
@@ -102,13 +102,13 @@ pub unsafe fn status_at_line(c: *mut client) -> i32 {
 }
 
 /// Get size of status line for client's session. 0 means off.
-pub unsafe fn status_line_size(c: *mut client) -> u32 {
+pub unsafe fn status_line_size(c: *mut Client) -> u32 {
     unsafe {
         let s: *mut session = client_get_session(c);
 
         if (*c)
             .flags
-            .intersects(client_flag::STATUSOFF | client_flag::CONTROL)
+            .intersects(ClientFlag::STATUSOFF | ClientFlag::CONTROL)
         {
             return 0;
         }
@@ -120,7 +120,7 @@ pub unsafe fn status_line_size(c: *mut client) -> u32 {
 }
 
 /// Get the prompt line number for client's session. 1 means at the bottom.
-unsafe fn status_prompt_line_at(c: *mut client) -> u32 {
+unsafe fn status_prompt_line_at(c: *mut Client) -> u32 {
     unsafe {
         let s = client_get_session(c);
         let lines = status_line_size(c);
@@ -137,7 +137,7 @@ unsafe fn status_prompt_line_at(c: *mut client) -> u32 {
 ///
 /// # Safety
 /// `c` must be a valid client with a session.
-pub unsafe fn status_prompt_screen_line(c: *mut client) -> u32 {
+pub unsafe fn status_prompt_screen_line(c: *mut Client) -> u32 {
     unsafe {
         let top = options_get_number_((*client_get_session(c)).options, "status-position") == 0;
         status_line::prompt_screen_line(top, (*c).tty_size().sy, status_line_size(c), status_prompt_line_at(c))
@@ -149,7 +149,7 @@ pub unsafe fn status_prompt_screen_line(c: *mut client) -> u32 {
 /// # Safety
 ///
 /// `c` must be a valid client.
-pub unsafe fn status_get_range(c: *mut client, x: u32, y: u32) -> Option<StyleRange> {
+pub unsafe fn status_get_range(c: *mut Client, x: u32, y: u32) -> Option<StyleRange> {
     unsafe { (*c).status.range_at(x, y) }
 }
 
@@ -159,7 +159,7 @@ fn status_new_screen(sx: u32, sy: u32) -> screen {
 }
 
 /// Save old status line.
-unsafe fn status_push_screen(c: *mut client) {
+unsafe fn status_push_screen(c: *mut Client) {
     unsafe {
         let (sx, lines) = ((*c).tty_size().sx, status_line_size(c));
         (*c).status.push(|| status_new_screen(sx, lines));
@@ -167,14 +167,14 @@ unsafe fn status_push_screen(c: *mut client) {
 }
 
 /// Restore old status line.
-unsafe fn status_pop_screen(c: *mut client) {
+unsafe fn status_pop_screen(c: *mut Client) {
     unsafe {
         drop((*c).status.pop());
     }
 }
 
 /// Free status line.
-pub unsafe fn status_free(c: *mut client) {
+pub unsafe fn status_free(c: *mut Client) {
     unsafe {
         (*c).status_timer = None;
 
@@ -185,7 +185,7 @@ pub unsafe fn status_free(c: *mut client) {
 }
 
 /// Draw status line for client.
-pub unsafe fn status_redraw(c: *mut client) -> i32 {
+pub unsafe fn status_redraw(c: *mut Client) -> i32 {
     unsafe {
         let s = client_get_session(c);
         let mut ctx = screen_write_ctx::new();
@@ -220,7 +220,7 @@ pub unsafe fn status_redraw(c: *mut client) -> i32 {
 
         // Create format tree.
         let mut flags = format_flags::FORMAT_STATUS;
-        if (*c).flags.intersects(client_flag::STATUSFORCE) {
+        if (*c).flags.intersects(ClientFlag::STATUSFORCE) {
             flags |= format_flags::FORMAT_FORCE;
         }
         let ft = format_create(c, null_mut(), FORMAT_NONE, flags);
@@ -311,7 +311,7 @@ pub(crate) use status_message_set;
 /// # Safety
 /// `c` must be null or a valid client.
 pub unsafe fn status_message_set_(
-    c: *mut client,
+    c: *mut Client,
     mut delay: i32,
     ignore_styles: i32,
     ignore_keys: bool,
@@ -356,12 +356,12 @@ pub unsafe fn status_message_set_(
             (*c).set_tty_flags(tty_flags::TTY_FREEZE);
         }
         (*c).set_tty_flags(tty_flags::TTY_NOCURSOR);
-        (*c).flags |= client_flag::REDRAWSTATUS;
+        (*c).flags |= ClientFlag::REDRAWSTATUS;
     }
 }
 
 /// Clear status line message.
-pub unsafe fn status_message_clear(c: NonNull<client>) {
+pub unsafe fn status_message_clear(c: NonNull<Client>) {
     unsafe {
         let c = c.as_ptr();
         if (*c).status.take_message().is_none() {
@@ -386,7 +386,7 @@ unsafe fn status_message_timer_fire(cid: ClientId) {
 }
 
 /// Draw client message on status line of present else on last line.
-pub unsafe fn status_message_redraw(c: *mut client) -> i32 {
+pub unsafe fn status_message_redraw(c: *mut Client) -> i32 {
     unsafe {
         let mut ctx = screen_write_ctx::new();
         let s = client_get_session(c);
@@ -435,7 +435,7 @@ pub unsafe fn status_message_redraw(c: *mut client) -> i32 {
 
 /// Enable status line prompt.
 pub unsafe fn status_prompt_set(
-    c: *mut client,
+    c: *mut Client,
     fs: *mut cmd_find_state,
     msg: *const u8,
     input: *const u8,
@@ -459,7 +459,7 @@ pub unsafe fn status_prompt_set(
         if !flags.intersects(prompt_flags::PROMPT_INCREMENTAL | prompt_flags::PROMPT_NOFREEZE) {
             (*c).set_tty_flags(tty_flags::TTY_FREEZE);
         }
-        (*c).flags |= client_flag::REDRAWSTATUS;
+        (*c).flags |= ClientFlag::REDRAWSTATUS;
 
         let start = (*c).prompt.as_ref().and_then(|p| p.incremental_start());
         if let Some(fire) = start {
@@ -469,7 +469,7 @@ pub unsafe fn status_prompt_set(
 }
 
 /// Remove status line prompt.
-pub unsafe fn status_prompt_clear(c: *mut client) {
+pub unsafe fn status_prompt_clear(c: *mut Client) {
     unsafe {
         if (*c).prompt.take().is_none() {
             return;
@@ -485,7 +485,7 @@ pub unsafe fn status_prompt_clear(c: *mut client) {
 }
 
 /// Update status line prompt with a new prompt string.
-pub unsafe fn status_prompt_update(c: *mut client, msg: *const u8, input: *const u8) {
+pub unsafe fn status_prompt_update(c: *mut Client, msg: *const u8, input: *const u8) {
     unsafe {
         if (*c).prompt.is_none() {
             return;
@@ -503,7 +503,7 @@ pub unsafe fn status_prompt_update(c: *mut client, msg: *const u8, input: *const
         if let Some(prompt) = (*c).prompt.as_mut() {
             prompt.update(setup.message, &setup.input);
         }
-        (*c).flags |= client_flag::REDRAWSTATUS;
+        (*c).flags |= ClientFlag::REDRAWSTATUS;
     }
 }
 
@@ -512,7 +512,7 @@ pub unsafe fn status_prompt_update(c: *mut client, msg: *const u8, input: *const
 ///
 /// # Safety
 /// `c` must be a valid client.
-unsafe fn status_prompt_fire(c: *mut client, fire: Fire, result: KeyResult) -> KeyResult {
+unsafe fn status_prompt_fire(c: *mut Client, fire: Fire, result: KeyResult) -> KeyResult {
     unsafe {
         // The wait is taken out for the answer, so a command that clears
         // the prompt does not drop it while it runs. It goes back if the
@@ -534,7 +534,7 @@ unsafe fn status_prompt_fire(c: *mut client, fire: Fire, result: KeyResult) -> K
             Some(prompt) => {
                 let result = prompt.fired(&fire, said, result);
                 if said == CallbackResult::Continue {
-                    (*c).flags |= client_flag::REDRAWSTATUS;
+                    (*c).flags |= ClientFlag::REDRAWSTATUS;
                 }
                 result
             }
@@ -549,7 +549,7 @@ unsafe fn status_prompt_fire(c: *mut client, fire: Fire, result: KeyResult) -> K
 /// # Safety
 /// `c` must be a valid client with a session, `m` null or the key's
 /// mouse event.
-pub unsafe fn status_prompt_key(c: *mut client, key: KeyCode, m: *const mouse_event) -> KeyResult {
+pub unsafe fn status_prompt_key(c: *mut Client, key: KeyCode, m: *const mouse_event) -> KeyResult {
     unsafe {
         let Some(pr) = (*c).prompt.as_deref().map(|p| p as *const Prompt) else {
             return KeyResult::NotHandled;
@@ -586,7 +586,7 @@ pub unsafe fn status_prompt_key(c: *mut client, key: KeyCode, m: *const mouse_ev
             result = status_prompt_fire(c, fire, result);
         }
         if out.redraw && (*c).prompt.is_some() {
-            (*c).flags |= client_flag::REDRAWSTATUS;
+            (*c).flags |= ClientFlag::REDRAWSTATUS;
         }
         if (*c).prompt.as_ref().is_some_and(|p| p.closed()) {
             status_prompt_clear(c);
@@ -596,7 +596,7 @@ pub unsafe fn status_prompt_key(c: *mut client, key: KeyCode, m: *const mouse_ev
 }
 
 /// Draw client prompt on status line of present else on last line.
-pub unsafe fn status_prompt_redraw(c: *mut client) -> i32 {
+pub unsafe fn status_prompt_redraw(c: *mut Client) -> i32 {
     unsafe {
         let mut ctx = screen_write_ctx::new();
 
@@ -636,7 +636,7 @@ pub unsafe fn status_prompt_redraw(c: *mut client) -> i32 {
 ///
 /// # Safety
 /// `c` must be a valid client with a session.
-unsafe fn status_message_area(c: *mut client) -> (u32, u32) {
+unsafe fn status_message_area(c: *mut Client) -> (u32, u32) {
     unsafe {
         let s = client_get_session(c);
         let sy = options_string_to_style((*s).options, "message-style", null_mut());

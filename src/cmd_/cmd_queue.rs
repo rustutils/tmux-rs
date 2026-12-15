@@ -261,18 +261,18 @@ unsafe fn with_queue<R>(queue: QueueRef, f: impl FnOnce(&mut cmdq_list) -> R) ->
 ///
 /// # Safety
 /// `c` must be null or a client in the registry.
-unsafe fn queue_ref(c: *mut client) -> QueueRef {
+unsafe fn queue_ref(c: *mut Client) -> QueueRef {
     unsafe { client_to_id(c).map_or(QueueRef::Global, QueueRef::Client) }
 }
 
 /// Name of a command queue for logs: the client name in angle brackets,
 /// or `<global>`.
-pub fn cmdq_name(c: Option<&client>) -> String {
+pub fn cmdq_name(c: Option<&Client>) -> String {
     let Some(c) = c else {
         return "<global>".to_string();
     };
     if c.name.is_empty() {
-        format!("<{:p}>", c as *const client)
+        format!("<{:p}>", c as *const Client)
     } else {
         format!("<{}>", c.name)
     }
@@ -289,7 +289,7 @@ pub unsafe fn cmdq_get_name(item: *mut cmdq_item) -> String {
 
 /// The client the item runs for: its queue's client, or the client a
 /// global queue item took when it fired. Null when there is none.
-pub unsafe fn cmdq_get_client(item: *mut cmdq_item) -> *mut client {
+pub unsafe fn cmdq_get_client(item: *mut cmdq_item) -> *mut Client {
     unsafe {
         (*item)
             .client
@@ -299,7 +299,7 @@ pub unsafe fn cmdq_get_client(item: *mut cmdq_item) -> *mut client {
 }
 
 /// The client -t named (or the item's client), set when the item fires.
-pub unsafe fn cmdq_get_target_client(item: *mut cmdq_item) -> *mut client {
+pub unsafe fn cmdq_get_target_client(item: *mut cmdq_item) -> *mut Client {
     unsafe {
         (*item)
             .target_client
@@ -437,7 +437,7 @@ pub unsafe fn cmdq_merge_formats(item: *mut cmdq_item, ft: *mut format_tree) {
 ///
 /// # Safety
 /// `c` must be null or a client in the registry.
-pub unsafe fn cmdq_append(c: *mut client, items: NewItems) -> *mut cmdq_item {
+pub unsafe fn cmdq_append(c: *mut Client, items: NewItems) -> *mut cmdq_item {
     let __func__ = "cmdq_append";
 
     unsafe {
@@ -757,7 +757,7 @@ pub unsafe fn cmdq_fire_command(item: *mut cmdq_item) -> cmd_retval {
 
         // Commands of a client that has gone away do not run.
         if let Some(c) = (*item).client.and_then(|id| client_from_id(id))
-            && (*c).flags.intersects(client_flag::DEAD)
+            && (*c).flags.intersects(ClientFlag::DEAD)
         {
             return cmd_retval::CMD_RETURN_ERROR;
         }
@@ -781,7 +781,7 @@ pub unsafe fn cmdq_fire_command(item: *mut cmdq_item) -> cmd_retval {
             // read-only (upstream 610bf013, after 3.8).
             if flags
                 && let Some(c) = saved.and_then(|id| client_from_id(id))
-                && (*c).flags.intersects(client_flag::READONLY)
+                && (*c).flags.intersects(ClientFlag::READONLY)
                 && !entry.flags.intersects(cmd_flag::CMD_READONLY)
             {
                 cmdq_error!(item, "client is read-only");
@@ -960,7 +960,7 @@ pub unsafe fn cmdq_fire_callback(item: *mut cmdq_item) -> cmd_retval {
 
 /// Runs the items of a client's queue (or the global queue when null)
 /// until it is empty or an item waits. Returns how many ran.
-pub unsafe fn cmdq_next(c: *mut client) -> u32 {
+pub unsafe fn cmdq_next(c: *mut Client) -> u32 {
     let __func__ = "cmdq_next";
     thread_local! {
         /// Number of the last command item run, for logs.
@@ -1045,7 +1045,7 @@ pub unsafe fn cmdq_next(c: *mut client) -> u32 {
 
 /// The item a queue is running now, or null when it runs nothing or the
 /// item waits.
-pub unsafe fn cmdq_running(c: *mut client) -> *mut cmdq_item {
+pub unsafe fn cmdq_running(c: *mut Client) -> *mut cmdq_item {
     unsafe {
         let Some(item) = with_queue(queue_ref(c), |q| q.item).and_then(item_from_id) else {
             return null_mut();
@@ -1064,7 +1064,7 @@ pub unsafe fn cmdq_guard(item: *mut cmdq_item, guard: *const u8, flags: bool) {
         let t = (*item).time;
         let number = (*item).number;
 
-        if !c.is_null() && (*c).flags.intersects(client_flag::CONTROL) {
+        if !c.is_null() && (*c).flags.intersects(ClientFlag::CONTROL) {
             control_write_guard(c, cstr_to_str(guard), t, number, flags);
         }
     }
@@ -1151,13 +1151,13 @@ pub unsafe fn cmdq_error_(item: *mut cmdq_item, args: std::fmt::Arguments) {
                 (true, Some(file)) => server_add_message!("message: {}:{}: {}", file, line, text),
                 (true, None) => server_add_message!("message: {}", text),
             }
-        } else if client_get_session(c).is_null() || (*c).flags.intersects(client_flag::CONTROL) {
+        } else if client_get_session(c).is_null() || (*c).flags.intersects(ClientFlag::CONTROL) {
             server_add_message!("{} message: {}", (*c).name, text);
-            if !(*c).flags.intersects(client_flag::UTF8) {
+            if !(*c).flags.intersects(ClientFlag::UTF8) {
                 msg = utf8_sanitize_(&msg);
             }
             let msg = ByteText(msg);
-            if (*c).flags.intersects(client_flag::CONTROL) {
+            if (*c).flags.intersects(ClientFlag::CONTROL) {
                 control_write!(c, "{}", msg);
             } else {
                 file_error!(c, "{}\n", msg);

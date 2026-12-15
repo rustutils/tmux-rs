@@ -47,12 +47,12 @@ pub fn sort_buffers(buffers: Vec<PasteBuffer>, criteria: &SortCriteria) -> Vec<P
 ///
 /// # Safety
 /// The client registry must hold valid clients.
-pub unsafe fn sort_get_clients(criteria: &SortCriteria) -> Vec<*mut client> {
+pub unsafe fn sort_get_clients(criteria: &SortCriteria) -> Vec<*mut Client> {
     unsafe {
-        let mut l: Vec<(ClientKey, *mut client)> = clients_iter()
+        let mut l: Vec<(ClientKey, *mut Client)> = clients_iter()
             .filter(|&c| {
                 !(*c).flags.intersects(CLIENT_UNATTACHEDFLAGS)
-                    && (*c).flags.contains(client_flag::ATTACHED)
+                    && (*c).flags.contains(ClientFlag::ATTACHED)
             })
             .map(|c| {
                 let key = ClientKey {

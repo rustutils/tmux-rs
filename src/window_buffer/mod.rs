@@ -178,7 +178,7 @@ fn window_buffer_search(
     search_contains(name.as_bytes(), s, icase) || search_contains(pb.data(), s, icase)
 }
 
-unsafe fn window_buffer_menu(mode: &BufferMode, c: *mut client, key: KeyCode) {
+unsafe fn window_buffer_menu(mode: &BufferMode, c: *mut Client, key: KeyCode) {
     unsafe {
         let wp: *mut window_pane = pane_ptr_from_id(mode.pane());
 
@@ -306,7 +306,7 @@ unsafe fn window_buffer_draw_waiting(mode: &BufferMode) {
 unsafe fn window_buffer_do_delete(
     mode: &BufferMode,
     item: &Line,
-    _c: *mut client,
+    _c: *mut Client,
     _key: KeyCode,
 ) {
     if mode_tree_is_current(mode, item) && !mode_tree_down(mode, 0) {
@@ -323,7 +323,7 @@ unsafe fn window_buffer_do_delete(
 unsafe fn window_buffer_do_paste(
     mode: &BufferMode,
     item: &Line,
-    c: *mut client,
+    c: *mut Client,
     _key: KeyCode,
 ) {
     unsafe {
@@ -376,7 +376,7 @@ unsafe fn window_buffer_edited(ed: Edit, new: Option<Vec<u8>>) {
 unsafe fn window_buffer_start_edit(
     mode: &BufferMode,
     item: &Line,
-    c: *mut client,
+    c: *mut Client,
 ) {
     unsafe {
         if mode.data().editor.is_some() {
@@ -403,7 +403,7 @@ unsafe fn window_buffer_start_edit(
 
 pub unsafe fn window_buffer_key(
     wme: NonNull<window_mode_entry>,
-    c: *mut client,
+    c: *mut Client,
     _s: *mut session,
     _wl: Option<WinlinkId>,
     mut key: KeyCode,

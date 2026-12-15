@@ -335,7 +335,7 @@ unsafe fn window_switch_resize(wme: NonNull<window_mode_entry>, sx: u32, sy: u32
 ///
 /// # Safety
 /// `c` must be null or a valid client.
-unsafe fn switch_run_command(data: &SwitchData, c: *mut client) -> bool {
+unsafe fn switch_run_command(data: &SwitchData, c: *mut Client) -> bool {
     unsafe {
         let Some(item) = data.list.selected() else {
             return false;
@@ -366,7 +366,7 @@ unsafe fn switch_run_command(data: &SwitchData, c: *mut client) -> bool {
 /// A key or the mouse (`window_switch_key`).
 unsafe fn window_switch_key(
     wme: NonNull<window_mode_entry>,
-    c: *mut client,
+    c: *mut Client,
     _s: *mut session,
     _wl: Option<WinlinkId>,
     key: KeyCode,

@@ -74,7 +74,7 @@ pub fn tty_term_apply_overrides(term: &mut Term) {
 ///
 /// # Safety
 /// `c` must be a valid client and the global options set up.
-pub unsafe fn tty_term_create(c: *mut client) -> Result<Box<Term>, String> {
+pub unsafe fn tty_term_create(c: *mut Client) -> Result<Box<Term>, String> {
     unsafe {
         let name = (*c).term_name.as_deref().unwrap_or("").as_bytes().to_vec();
         let caps: Vec<&[u8]> = (*c).term_caps.iter().map(Vec::as_slice).collect();
@@ -105,13 +105,13 @@ pub unsafe fn tty_term_create(c: *mut client) -> Result<Box<Term>, String> {
 /// Reads a list of feature names for client `c`
 /// (`tty_parse_client_features`): a feature that a name with `@` took
 /// out stays out for this client.
-pub fn tty_parse_client_features(c: &mut client, s: &str, separators: &[u8]) {
+pub fn tty_parse_client_features(c: &mut Client, s: &str, separators: &[u8]) {
     tty_features::parse(s, separators, &mut c.term_features, Some(&mut c.term_nofeatures));
 }
 
 /// Adds the features a terminal is known to have by the name and
 /// version it reports to client `c` (`tty_default_features`).
-pub fn tty_default_features(c: &mut client, name: &str, version: u32) {
+pub fn tty_default_features(c: &mut Client, name: &str, version: u32) {
     if let Some(list) = tty_features::defaults(name, version) {
         tty_parse_client_features(c, list, b",");
     }
@@ -122,7 +122,7 @@ pub fn tty_default_features(c: &mut client, name: &str, version: u32) {
 /// (`tty_apply_features` with its caller's `tty_term_apply_overrides`).
 /// The utf8 feature makes the client one with UTF-8, in its flags and
 /// in its tty's copy.
-pub fn tty_term_apply_client_features(c: &mut client) {
+pub fn tty_term_apply_client_features(c: &mut Client) {
     let feat = c.term_features.without(c.term_nofeatures);
     let utf8 = c.with_tty(|tty| {
         let term = tty.term.as_deref_mut()?;
@@ -136,7 +136,7 @@ pub fn tty_term_apply_client_features(c: &mut client) {
         Some(utf8)
     });
     if utf8 == Some(true) {
-        c.flags |= client_flag::UTF8;
+        c.flags |= ClientFlag::UTF8;
     }
 }
 
@@ -276,8 +276,8 @@ pub fn tty_term_has_name(term: &Term, name: &[u8]) -> bool {
 
 /// Whether the terminal has the feature called `name`
 /// (`tty_feature_present`). `utf8` asks the client.
-pub fn tty_feature_present(c: &client, name: &[u8]) -> bool {
-    let utf8 = c.flags.intersects(client_flag::UTF8);
+pub fn tty_feature_present(c: &Client, name: &[u8]) -> bool {
+    let utf8 = c.flags.intersects(ClientFlag::UTF8);
     c.has_tty_term() && c.with_tty_term(|term| tty_features::present(term, name, utf8))
 }
 

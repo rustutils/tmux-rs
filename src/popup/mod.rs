@@ -76,7 +76,7 @@ pub struct popup_data {
 /// `pd` must be a valid popup.
 pub unsafe fn popup_redraw(pd: *mut popup_data) {
     unsafe {
-        (*popup_client(pd)).flags |= client_flag::REDRAWOVERLAY;
+        (*popup_client(pd)).flags |= ClientFlag::REDRAWOVERLAY;
     }
 }
 
@@ -86,7 +86,7 @@ pub unsafe fn popup_redraw(pd: *mut popup_data) {
 ///
 /// # Safety
 /// `pd` must be a valid popup.
-pub unsafe fn popup_client(pd: *const popup_data) -> *mut client {
+pub unsafe fn popup_client(pd: *const popup_data) -> *mut Client {
     unsafe { client_from_id((*pd).c).expect("a popup's client outlives the popup") }
 }
 
@@ -95,12 +95,12 @@ pub unsafe fn popup_client(pd: *const popup_data) -> *mut client {
 ///
 /// # Safety
 /// `pd` must be a valid popup and `c` a valid client.
-pub unsafe fn popup_place(pd: *mut popup_data, c: *mut client) -> Option<(u32, u32)> {
+pub unsafe fn popup_place(pd: *mut popup_data, c: *mut Client) -> Option<(u32, u32)> {
     unsafe {
         if (*c).id != (*pd).c {
             return None;
         }
-        if (*c).flags.intersects(client_flag::REDRAWOVERLAY) {
+        if (*c).flags.intersects(ClientFlag::REDRAWOVERLAY) {
             return None;
         }
 
@@ -187,7 +187,7 @@ unsafe fn popup_reapply_styles(pd: *mut popup_data) {
 ///
 /// # Safety
 /// `c` must be a valid client and `pd` a valid popup on it.
-pub unsafe fn popup_draw_cb(c: *mut client, pd: *mut popup_data) {
+pub unsafe fn popup_draw_cb(c: *mut Client, pd: *mut popup_data) {
     unsafe {
         let mut ctx = screen_write_ctx::new();
         let (px, py, sx, sy) = (*pd).geo.rect();
@@ -314,7 +314,7 @@ unsafe fn popup_resize_screen(pd: *mut popup_data) {
 /// # Safety
 /// `c` must be a valid client, `pd` a valid popup on it and `m` a valid
 /// mouse event.
-pub unsafe fn popup_handle_drag(c: *mut client, pd: *mut popup_data, m: *mut mouse_event) {
+pub unsafe fn popup_handle_drag(c: *mut Client, pd: *mut popup_data, m: *mut mouse_event) {
     unsafe {
         let (tsx, tsy) = ((*c).tty_size().sx, (*c).tty_size().sy);
         match (*pd).geo.drag((*m).report.x, (*m).report.y, MOUSE_DRAG((*m).report.b), tsx, tsy) {
@@ -334,7 +334,7 @@ pub unsafe fn popup_handle_drag(c: *mut client, pd: *mut popup_data, m: *mut mou
 /// # Safety
 /// `c` must be a valid client, `pd` a valid popup on it and `event` a
 /// valid event.
-pub unsafe fn popup_key_cb(c: *mut client, pd: *mut popup_data, event: *mut key_event) -> i32 {
+pub unsafe fn popup_key_cb(c: *mut Client, pd: *mut popup_data, event: *mut key_event) -> i32 {
     unsafe {
         let m = &raw mut (*event).m;
 
@@ -476,7 +476,7 @@ pub unsafe fn popup_job_complete_cb(job: JobId) {
 /// `c` must be a valid client with a popup open, the strings valid or
 /// null.
 pub unsafe fn popup_modify(
-    c: *mut client,
+    c: *mut Client,
     title: *const u8,
     style: *const u8,
     border_style: *const u8,
@@ -550,7 +550,7 @@ pub unsafe fn popup_display(
     argv: &[CString],
     cwd: *const u8,
     title: *const u8,
-    c: *mut client,
+    c: *mut Client,
     s: *mut session,
     style: *const u8,
     border_style: *const u8,

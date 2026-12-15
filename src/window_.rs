@@ -110,7 +110,7 @@ pub struct window_pane_input_data {
     /// The waiting item, continued when the input ends.
     item: ItemId,
     wp: u32,
-    file: *mut client_file,
+    file: *mut ClientFile,
 }
 
 impl window {
@@ -783,7 +783,7 @@ pub unsafe fn window_pane_update_focus(wp: *mut window_pane) {
                 for c in clients_iter() {
                     if !client_get_session(c).is_null()
                         && (*client_get_session(c)).attached != 0
-                        && (*c).flags.intersects(client_flag::FOCUSED)
+                        && (*c).flags.intersects(ClientFlag::FOCUSED)
                         && winlink_window((*client_get_session(c)).curw_id()) == window_pane_window(wp)
                         && (*window_pane_window(wp)).menu.is_none()
                         // A popup takes the focus (3.8). display-panes
@@ -1457,7 +1457,7 @@ unsafe fn window_pane_read_fire(pid: PaneId) {
 
         log_debug!("%%{} has {} bytes", (*wp).id, size);
         for c in clients_iter() {
-            if !client_get_session(c).is_null() && (*c).flags.intersects(client_flag::CONTROL) {
+            if !client_get_session(c).is_null() && (*c).flags.intersects(ClientFlag::CONTROL) {
                 control_write_output(c, wp);
             }
         }
@@ -1831,7 +1831,7 @@ pub unsafe fn window_pane_paste(wp: *mut window_pane, key: KeyCode, buf: &[u8]) 
 
 pub unsafe fn window_pane_key(
     wp: *mut window_pane,
-    c: *mut client,
+    c: *mut Client,
     s: *mut session,
     wl: Option<WinlinkId>,
     mut key: KeyCode,
@@ -1927,7 +1927,7 @@ pub unsafe fn window_pane_get_bg_control_client(wp: *mut window_pane) -> i32 {
             return -1;
         }
 
-        if clients_iter().any(|c| (*c).flags.intersects(client_flag::CONTROL)) {
+        if clients_iter().any(|c| (*c).flags.intersects(ClientFlag::CONTROL)) {
             return (*wp).control_bg;
         }
     }
@@ -1965,7 +1965,7 @@ pub unsafe fn window_pane_get_fg_control_client(wp: *mut window_pane) -> i32 {
             return -1;
         }
 
-        if clients_iter().any(|c| (*c).flags.intersects(client_flag::CONTROL)) {
+        if clients_iter().any(|c| (*c).flags.intersects(ClientFlag::CONTROL)) {
             return (*wp).control_fg;
         }
     }
@@ -2210,7 +2210,7 @@ pub unsafe fn winlink_shuffle_up(s: *mut session, wl: Option<WinlinkId>, before:
 }
 
 unsafe fn window_pane_input_callback(
-    c: *mut client,
+    c: *mut Client,
     _path: *mut u8,
     error: i32,
     closed: i32,
@@ -2224,11 +2224,11 @@ unsafe fn window_pane_input_callback(
 
         let wp = window_pane_find_by_id((*cdata).wp);
         // A client that is gone (null) counts as dead.
-        let dead = c.is_null() || (*c).flags.intersects(client_flag::DEAD);
+        let dead = c.is_null() || (*c).flags.intersects(ClientFlag::DEAD);
         if !(*cdata).file.is_null() && (wp.is_null() || dead) {
             if wp.is_null() && !c.is_null() {
                 (*c).retval = 1;
-                (*c).flags |= client_flag::EXIT;
+                (*c).flags |= ClientFlag::EXIT;
             }
             file_cancel((*cdata).file);
         } else if (*cdata).file.is_null() || closed != 0 || error != 0 {
@@ -2251,14 +2251,14 @@ pub unsafe fn window_pane_start_input(
     item: *mut cmdq_item,
 ) -> Result<i32, String> {
     unsafe {
-        let c: *mut client = cmdq_get_client(item);
+        let c: *mut Client = cmdq_get_client(item);
 
         if !(*wp).flags.intersects(window_pane_flags::PANE_EMPTY) {
             return Err("pane is not empty".to_string());
         }
         if (*c)
             .flags
-            .intersects(client_flag::DEAD | client_flag::EXITED)
+            .intersects(ClientFlag::DEAD | ClientFlag::EXITED)
         {
             return Ok(1);
         }

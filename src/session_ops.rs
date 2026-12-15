@@ -121,7 +121,7 @@ unsafe fn new_session(item: *mut cmdq_item, op: NewSession) -> Result<(), ByteTe
         let mut is_control = false;
         if c.is_null() {
             detached = true;
-        } else if (*c).flags.intersects(client_flag::CONTROL) {
+        } else if (*c).flags.intersects(ClientFlag::CONTROL) {
             is_control = true;
         }
 
@@ -235,7 +235,7 @@ unsafe fn new_session(item: *mut cmdq_item, op: NewSession) -> Result<(), ByteTe
                 server_client_set_flags(c, flags.as_ptr().cast());
             }
             if !already_attached {
-                if !(*c).flags.intersects(client_flag::CONTROL) {
+                if !(*c).flags.intersects(ClientFlag::CONTROL) {
                     proc_send((*c).peer, msgtype::MSG_READY, -1, null(), 0);
                 }
             } else if !client_get_session(c).is_null() {
@@ -254,7 +254,7 @@ unsafe fn new_session(item: *mut cmdq_item, op: NewSession) -> Result<(), ByteTe
         }
 
         if !detached {
-            (*c).flags |= client_flag::ATTACHED;
+            (*c).flags |= ClientFlag::ATTACHED;
         }
         if !op.detached {
             cmd_find_from_session(current, s, cmd_find_flags::empty());
@@ -319,7 +319,7 @@ unsafe fn attach_client(item: *mut cmdq_item, op: Attach) -> Result<(), String> 
             if !may_change_read_only(op.read_only, proc_get_peer_uid((*c).peer), libc::getuid()) {
                 return Err("client is read-only".to_string());
             }
-            (*c).flags |= client_flag::READONLY | client_flag::IGNORESIZE;
+            (*c).flags |= ClientFlag::READONLY | ClientFlag::IGNORESIZE;
         }
 
         (*c).last_session = (*c).session;
@@ -341,7 +341,7 @@ unsafe fn attach_client(item: *mut cmdq_item, op: Attach) -> Result<(), String> 
             }
         }
         // A read-only client leaves the session's environment alone.
-        if op.update_environ && !(*c).flags.intersects(client_flag::READONLY) {
+        if op.update_environ && !(*c).flags.intersects(ClientFlag::READONLY) {
             environ_update((*s).options, &(*c).environ, Rc::make_mut(&mut (*s).environ));
         }
 
@@ -352,11 +352,11 @@ unsafe fn attach_client(item: *mut cmdq_item, op: Attach) -> Result<(), String> 
             }
         } else {
             server_client_set_key_table(c, None);
-            if !(*c).flags.intersects(client_flag::CONTROL) {
+            if !(*c).flags.intersects(ClientFlag::CONTROL) {
                 proc_send((*c).peer, msgtype::MSG_READY, -1, null_mut(), 0);
             }
             events_fire_client("client-attached", c);
-            (*c).flags |= client_flag::ATTACHED;
+            (*c).flags |= ClientFlag::ATTACHED;
             if CFG_FINISHED.load(atomic::Ordering::Acquire) {
                 cfg_show_causes(s);
             }
@@ -395,13 +395,13 @@ unsafe fn switch_client(item: *mut cmdq_item, op: SwitchClient) -> Result<(), St
                 Some(c) => proc_get_peer_uid((*c).peer),
                 None => libc::getuid(),
             };
-            if !may_change_read_only((*tc).flags.intersects(client_flag::READONLY), uid, libc::getuid()) {
+            if !may_change_read_only((*tc).flags.intersects(ClientFlag::READONLY), uid, libc::getuid()) {
                 return Err("client is read-only".to_string());
             }
-            if (*tc).flags.intersects(client_flag::READONLY) {
-                (*tc).flags &= !(client_flag::READONLY | client_flag::IGNORESIZE);
+            if (*tc).flags.intersects(ClientFlag::READONLY) {
+                (*tc).flags &= !(ClientFlag::READONLY | ClientFlag::IGNORESIZE);
             } else {
-                (*tc).flags |= client_flag::READONLY | client_flag::IGNORESIZE;
+                (*tc).flags |= ClientFlag::READONLY | ClientFlag::IGNORESIZE;
             }
         }
 
@@ -459,7 +459,7 @@ unsafe fn switch_client(item: *mut cmdq_item, op: SwitchClient) -> Result<(), St
             }
         }
 
-        if op.update_environ && !(*tc).flags.intersects(client_flag::READONLY) {
+        if op.update_environ && !(*tc).flags.intersects(ClientFlag::READONLY) {
             environ_update((*s).options, &(*tc).environ, Rc::make_mut(&mut (*s).environ));
         }
 

@@ -251,7 +251,7 @@ pub unsafe fn window_clock_resize(wme: NonNull<window_mode_entry>, sx: u32, sy: 
 
 pub unsafe fn window_clock_key(
     wme: NonNull<window_mode_entry>,
-    _c: *mut client,
+    _c: *mut Client,
     _s: *mut session,
     _wl: Option<WinlinkId>,
     _key: KeyCode,

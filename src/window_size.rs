@@ -11,14 +11,14 @@
 
 #![forbid(unsafe_code)]
 
-use crate::{CLIENT_NOSIZEFLAGS, WINDOW_MAXIMUM, WINDOW_MINIMUM, client_flag, window_size_option};
+use crate::{CLIENT_NOSIZEFLAGS, WINDOW_MAXIMUM, WINDOW_MINIMUM, ClientFlag, window_size_option};
 
 /// What sizing needs to know of one client.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SizeClient {
     /// The client has a session.
     pub attached: bool,
-    pub flags: client_flag,
+    pub flags: ClientFlag,
     /// This is the client the caller asks for (the one making a new
     /// window): it counts even when ignored or skipped.
     pub given: bool,
@@ -56,18 +56,18 @@ pub fn ignores_size(c: &SizeClient, all: &[SizeClient]) -> bool {
     if !c.attached || c.flags.intersects(CLIENT_NOSIZEFLAGS) {
         return true;
     }
-    if c.flags.intersects(client_flag::IGNORESIZE)
+    if c.flags.intersects(ClientFlag::IGNORESIZE)
         && all.iter().any(|o| {
             o.attached
                 && !o.flags.intersects(CLIENT_NOSIZEFLAGS)
-                && !o.flags.intersects(client_flag::IGNORESIZE)
+                && !o.flags.intersects(ClientFlag::IGNORESIZE)
         })
     {
         return true;
     }
-    c.flags.intersects(client_flag::CONTROL)
-        && !c.flags.intersects(client_flag::SIZECHANGED)
-        && !c.flags.intersects(client_flag::WINDOWSIZECHANGED)
+    c.flags.intersects(ClientFlag::CONTROL)
+        && !c.flags.intersects(ClientFlag::SIZECHANGED)
+        && !c.flags.intersects(ClientFlag::WINDOWSIZECHANGED)
 }
 
 /// Whether `c` takes part: the given client always, the others unless
@@ -132,7 +132,7 @@ pub fn calculate_size(
     // No size may be larger than a client's own size for the window.
     if has_window {
         for c in clients.iter().filter(|c| counts(c, clients)) {
-            if !c.flags.intersects(client_flag::WINDOWSIZECHANGED) {
+            if !c.flags.intersects(ClientFlag::WINDOWSIZECHANGED) {
                 continue;
             }
             let Some((wx, wy)) = c.window_size else { continue };
@@ -173,7 +173,7 @@ pub fn default_size(
             ypixel: c.pixels.1,
         },
         _ => {
-            let control_given = given.is_some_and(|c| c.flags.intersects(client_flag::CONTROL));
+            let control_given = given.is_some_and(|c| c.flags.intersects(ClientFlag::CONTROL));
             let clients: Vec<SizeClient> = clients
                 .iter()
                 .map(|c| SizeClient {
@@ -226,7 +226,7 @@ mod tests {
     fn client(sx: u32, sy: u32) -> SizeClient {
         SizeClient {
             attached: true,
-            flags: client_flag::empty(),
+            flags: ClientFlag::empty(),
             given: false,
             skipped: false,
             has_window: true,
@@ -267,7 +267,7 @@ mod tests {
         let mut clients = [client(100, 30)];
         assert_eq!(cells(calculate_size(WINDOW_SIZE_MANUAL, Some((60, 15)), &clients)), Some((60, 15)));
         assert_eq!(calculate_size(WINDOW_SIZE_MANUAL, None, &clients), None);
-        clients[0].flags = client_flag::WINDOWSIZECHANGED;
+        clients[0].flags = ClientFlag::WINDOWSIZECHANGED;
         clients[0].window_size = Some((50, 0));
         assert_eq!(cells(calculate_size(WINDOW_SIZE_MANUAL, Some((60, 15)), &clients)), Some((50, 15)));
     }
@@ -275,7 +275,7 @@ mod tests {
     #[test]
     fn a_window_size_of_a_client_replaces_and_clamps() {
         let mut big = client(100, 30);
-        big.flags = client_flag::CONTROL | client_flag::WINDOWSIZECHANGED;
+        big.flags = ClientFlag::CONTROL | ClientFlag::WINDOWSIZECHANGED;
         big.window_size = Some((60, 15));
         let clients = [big, client(120, 40)];
         // Its own size for the window replaces its terminal's, and no
@@ -288,11 +288,11 @@ mod tests {
     #[test]
     fn clients_that_do_not_count() {
         let mut gone = client(200, 60);
-        gone.flags = client_flag::SUSPENDED;
+        gone.flags = ClientFlag::SUSPENDED;
         let mut detached = client(200, 60);
         detached.attached = false;
         let mut control = client(200, 60);
-        control.flags = client_flag::CONTROL;
+        control.flags = ClientFlag::CONTROL;
         let mut skipped = client(200, 60);
         skipped.skipped = true;
         let mut clients = [gone, detached, control, skipped, client(90, 25)];
@@ -305,7 +305,7 @@ mod tests {
     #[test]
     fn ignore_size_counts_only_when_every_client_has_it() {
         let mut ignoring = client(200, 60);
-        ignoring.flags = client_flag::IGNORESIZE;
+        ignoring.flags = ClientFlag::IGNORESIZE;
         let both = [ignoring, client(90, 25)];
         assert!(ignores_size(&both[0], &both));
         assert_eq!(cells(calculate_size(WINDOW_SIZE_LARGEST, Some((80, 24)), &both)), Some((90, 25)));
@@ -336,7 +336,7 @@ mod tests {
         assert_eq!((size.sx, size.sy), (80, 24));
         // A control client is never the given one.
         let mut control = given;
-        control.flags = client_flag::CONTROL;
+        control.flags = ClientFlag::CONTROL;
         let size = default_size(WINDOW_SIZE_SMALLEST, None, &[control], b"50x12");
         assert_eq!((size.sx, size.sy), (50, 12));
         // The limits hold.

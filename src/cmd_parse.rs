@@ -514,7 +514,7 @@ pub unsafe fn cmd_parse_from_string(s: &(impl AsRef<[u8]> + ?Sized), pi: Option<
 pub unsafe fn cmd_parse_and_append(
     s: &(impl AsRef<[u8]> + ?Sized),
     pi: Option<&cmd_parse_input>,
-    c: *mut client,
+    c: *mut Client,
     state: Option<&SharedCmdqState>,
 ) -> Result<(), CString> {
     unsafe {

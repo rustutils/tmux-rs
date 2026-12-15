@@ -17,15 +17,15 @@ use crate::*;
 use crate::sort::{SortCriteria, SortOrder};
 use crate::options_::*;
 
-pub unsafe fn server_redraw_client(c: *mut client) {
+pub unsafe fn server_redraw_client(c: *mut Client) {
     unsafe {
         (*c).flags |= CLIENT_ALLREDRAWFLAGS;
     }
 }
 
-pub unsafe fn server_status_client(c: *mut client) {
+pub unsafe fn server_status_client(c: *mut Client) {
     unsafe {
-        (*c).flags |= client_flag::REDRAWSTATUS;
+        (*c).flags |= ClientFlag::REDRAWSTATUS;
     }
 }
 
@@ -88,7 +88,7 @@ pub unsafe fn server_redraw_window_menu(w: *mut window) {
                 && let Some(curw) = (*s).curw()
                 && winlink_window(curw) == w
             {
-                (*c).flags |= client_flag::REDRAWMENU;
+                (*c).flags |= ClientFlag::REDRAWMENU;
             }
         }
     }
@@ -118,7 +118,7 @@ pub unsafe fn server_redraw_window_borders(w: *mut window) {
                 && let Some(curw) = (*s).curw()
                 && winlink_window(curw) == w
             {
-                (*c).flags |= client_flag::REDRAWBORDERS;
+                (*c).flags |= ClientFlag::REDRAWBORDERS;
             }
         }
     }
@@ -158,13 +158,13 @@ pub unsafe fn server_lock_session(s: *mut session) {
     }
 }
 
-pub unsafe fn server_lock_client(c: *mut client) {
+pub unsafe fn server_lock_client(c: *mut Client) {
     unsafe {
-        if (*c).flags.intersects(client_flag::CONTROL) {
+        if (*c).flags.intersects(ClientFlag::CONTROL) {
             return;
         }
 
-        if (*c).flags.intersects(client_flag::SUSPENDED) {
+        if (*c).flags.intersects(ClientFlag::SUSPENDED) {
             return;
         }
 
@@ -180,7 +180,7 @@ pub unsafe fn server_lock_client(c: *mut client) {
             }
         });
 
-        (*c).flags |= client_flag::SUSPENDED;
+        (*c).flags |= ClientFlag::SUSPENDED;
         proc_send(
             (*c).peer,
             msgtype::MSG_LOCK,
@@ -521,7 +521,7 @@ pub unsafe fn server_destroy_session(s: *mut session) {
             (*c).last_session = None;
             server_client_set_session(c, s_new);
             if s_new.is_null() {
-                (*c).flags |= client_flag::EXIT;
+                (*c).flags |= ClientFlag::EXIT;
             }
         }
         recalculate_sizes();

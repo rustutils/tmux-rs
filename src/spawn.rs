@@ -778,7 +778,7 @@ pub fn spawn_editor_finish(wp: &mut window_pane) {
 /// middle (`spawn_editor`). `done` is called when the editor is done.
 /// None when there is no client, the window has a modal pane already or
 /// nothing could be started, and `done` is dropped without a call.
-pub unsafe fn spawn_editor(c: *mut client, buf: &[u8], done: EditorDone) -> Option<Editor> {
+pub unsafe fn spawn_editor(c: *mut Client, buf: &[u8], done: EditorDone) -> Option<Editor> {
     unsafe {
         // A key with no client (send-keys from a file) opens nothing.
         if c.is_null() {

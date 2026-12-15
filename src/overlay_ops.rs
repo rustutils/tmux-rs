@@ -173,7 +173,7 @@ pub unsafe fn popup_open(spec: PopupSpec, done: PopupDone) -> bool {
 /// # Safety
 /// `tc` must be a valid client with a session, `item` a valid queue item
 /// with a target pane.
-pub unsafe fn place_view(tc: *mut client, item: *mut cmdq_item) -> PlaceView {
+pub unsafe fn place_view(tc: *mut Client, item: *mut cmdq_item) -> PlaceView {
     unsafe {
         let target = cmdq_get_target(item);
         let event = cmdq_get_event(item);

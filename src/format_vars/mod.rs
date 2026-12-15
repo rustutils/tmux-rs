@@ -35,7 +35,7 @@ use std::ffi::CString;
 use crate::timestamp::Timestamp;
 use crate::window_copy::CopyMode;
 use crate::{
-    GridCell, PaneId, PasteBuffer, SessionId, StyleRange, WindowId, Winlink, WinlinkId, client, format_type, mouse_event,
+    GridCell, PaneId, PasteBuffer, SessionId, StyleRange, WindowId, Winlink, WinlinkId, Client, format_type, mouse_event,
     screen, session, window, window_mode, window_pane,
 };
 
@@ -107,10 +107,10 @@ pub struct Vars<'a> {
     pub window: Option<&'a window>,
     pub pane: Option<&'a window_pane>,
     /// The client `format_defaults` was given.
-    pub client: Option<&'a client>,
+    pub client: Option<&'a Client>,
     /// The client the tree was created for (3.8's `ft->client`), which
     /// decides the format of layouts.
-    pub creator: Option<&'a client>,
+    pub creator: Option<&'a Client>,
     pub buffer: Option<&'a PasteBuffer>,
     pub mouse: &'a mouse_event,
     pub host: &'a dyn VarsHost,
@@ -207,7 +207,7 @@ pub trait VarsHost {
     /// Every live client, in the order of the server's list.
     fn clients(&self) -> Vec<ClientSummary>;
     /// A client's session, when it has one that still exists.
-    fn client_session(&self, c: &client) -> Option<SessionId>;
+    fn client_session(&self, c: &Client) -> Option<SessionId>;
 
     /// The window a pane is in.
     fn pane_window(&self, wp: &window_pane) -> Option<&window>;
@@ -248,17 +248,17 @@ pub trait VarsHost {
     /// The URI of hyperlink `link` of screen `s`.
     fn hyperlink(&self, s: &screen, link: u32) -> Option<String>;
     /// The range of a client's status line at a column of a row.
-    fn status_range(&self, c: &client, x: u32, y: u32) -> Option<StyleRange>;
+    fn status_range(&self, c: &Client, x: u32, y: u32) -> Option<StyleRange>;
     /// Whether a client's key table is its session's key-table (root
     /// without a session).
-    fn client_in_default_table(&self, c: &client) -> bool;
+    fn client_in_default_table(&self, c: &Client) -> bool;
     /// The name of the session a client was in before, while it exists.
-    fn client_last_session(&self, c: &client) -> Option<String>;
+    fn client_last_session(&self, c: &Client) -> Option<String>;
     /// The user ID of a client's process, None when it is not known.
-    fn client_uid(&self, c: &client) -> Option<u32>;
+    fn client_uid(&self, c: &Client) -> Option<u32>;
     /// The name of that user. The host keeps it in the client once
     /// found, because getpwuid can be slow (3.8).
-    fn client_user(&self, c: &client) -> Option<Vec<u8>>;
+    fn client_user(&self, c: &Client) -> Option<Vec<u8>>;
 }
 
 /// A converted variable.
