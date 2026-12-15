@@ -41,12 +41,11 @@ unsafe fn window_set_fill_cell(w: *mut window, inside: bool) -> GridCell {
             &raw const GRID_DEFAULT_CELL,
             1,
             // The option may hold bytes that are not UTF-8.
-            cstr_to_string_lossy(expanded).as_bytes(),
+            expanded.to_string_lossy().as_bytes(),
             null_mut(),
             0,
         );
         screen_write_stop(&raw mut ctx);
-        free_(expanded);
 
         let new_gc = s.grid.view_get_cell(0, 0);
         if new_gc.data.width == 1 {
@@ -190,13 +189,12 @@ pub unsafe fn window_make_pane_status(
             &raw const gc,
             width,
             // The format may hold bytes that are not UTF-8.
-            cstr_to_string_lossy(expanded).as_bytes(),
+            expanded.to_string_lossy().as_bytes(),
             &raw mut (*wp).status_ranges,
             0,
         );
         screen_write_stop(&raw mut ctx);
 
-        free_(expanded);
         format_free(ft);
 
         !(*wp).status_screen.grid.visible_eq(&old_grid)

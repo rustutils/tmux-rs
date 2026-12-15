@@ -460,12 +460,11 @@ unsafe fn select_pane(item: *mut cmdq_item, select: SelectPane) -> Result<(), St
             // Arguments come from C strings and hold no NUL.
             let template = CString::new(template.as_slice()).expect("title with a NUL");
             let title = format_single_from_target(item, template.as_ptr().cast());
-            if (*wp).term.base.set_title(CStr::from_ptr(title.cast()).to_bytes(), false) {
-                input_fire_pane_title_changed(wp, &cstr_to_string_lossy(title));
+            if (*wp).term.base.set_title(title.to_bytes(), false) {
+                input_fire_pane_title_changed(wp, &title.to_string_lossy());
                 server_redraw_window_borders(window_pane_window(wp));
                 server_status_window(window_pane_window(wp));
             }
-            free_(title);
             return Ok(());
         }
 
@@ -1115,9 +1114,7 @@ unsafe fn move_floating(item: *mut cmdq_item, op: MoveFloating) -> Result<(), St
                     // Arguments come from C strings and hold no NUL.
                     let template = CString::new(template).expect("argument with a NUL");
                     let f = format_single_from_target(item, template.as_ptr().cast());
-                    let expanded = CStr::from_ptr(f.cast()).to_bytes().to_vec();
-                    free_(f);
-                    expanded
+                    f.to_bytes().to_vec()
                 };
                 if let Some(x) = x {
                     let v = percentage_and_expand(&x, expand, -i64::from(wx), i64::from(wx), i64::from(wx))
@@ -1309,8 +1306,7 @@ pub(crate) unsafe fn filter_true(
         let ft = format_create(cmdq_get_client(item), item, FORMAT_NONE, format_flags::empty());
         format_defaults(ft, null_mut(), NonNull::new(s), wl, NonNull::new(wp));
         let expanded = format_expand(ft, filter.as_ptr().cast());
-        let flag = format_true(expanded);
-        free_(expanded);
+        let flag = format_true(expanded.as_ptr().cast());
         format_free(ft);
         flag
     }
@@ -1339,8 +1335,7 @@ pub(crate) unsafe fn print_created(
         // Arguments come from C strings and hold no NUL.
         let template = CString::new(template.unwrap_or(CREATED_TEMPLATE)).expect("format with a NUL");
         let cp = format_single_bytes(item, template.as_ptr().cast(), tc, s, wl, wp);
-        cmdq_print_bytes(item, CStr::from_ptr(cp.cast()).to_bytes());
-        free_(cp);
+        cmdq_print_bytes(item, cp.to_bytes());
     }
 }
 
@@ -1546,9 +1541,8 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
             // pane-title-changed whether or not the title changed.
             let template = CString::new(template.as_slice()).expect("title with a NUL");
             let title = format_single_from_target(item, template.as_ptr().cast());
-            (*new_wp).term.base.set_title(CStr::from_ptr(title.cast()).to_bytes(), false);
-            input_fire_pane_title_changed(new_wp, &cstr_to_string_lossy(title));
-            free_(title);
+            (*new_wp).term.base.set_title(title.to_bytes(), false);
+            input_fire_pane_title_changed(new_wp, &title.to_string_lossy());
         }
         if input {
             match window_pane_start_input(new_wp, item) {

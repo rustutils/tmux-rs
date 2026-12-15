@@ -586,9 +586,7 @@ pub unsafe fn options_string_to_style(oo: *mut options, name: &str, ft: *mut for
 
         let parsed = if !ft.is_null() && !cache {
             let expanded = format_expand(ft, s.as_ptr().cast());
-            let parsed = parse(&mut sy, &GRID_DEFAULT_CELL, CStr::from_ptr(expanded.cast()).to_bytes());
-            free_(expanded);
-            parsed
+            parse(&mut sy, &GRID_DEFAULT_CELL, expanded.to_bytes())
         } else {
             parse(&mut sy, &GRID_DEFAULT_CELL, s.to_bytes())
         };

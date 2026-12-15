@@ -12,7 +12,7 @@
 #![expect(clippy::panic)]
 use std::{
     ffi::{CStr, c_void},
-    mem::MaybeUninit,
+
     ptr::NonNull,
 };
 
@@ -20,18 +20,6 @@ use crate::{
     compat::reallocarray::reallocarray,
     fatalx,
 };
-
-pub fn xmalloc(size: usize) -> NonNull<c_void> {
-    debug_assert_ne!(size, 0, "xmalloc: zero size");
-
-    // Allocate using max_align_t to have the same allignment as malloc.
-    // We allocate a bit too much when size is not a multiple of max_align_t.
-    let count = size.div_ceil(size_of::<libc::max_align_t>());
-    let alloc = vec![MaybeUninit::<libc::max_align_t>::uninit(); count].into_boxed_slice();
-    NonNull::new(Box::into_raw(alloc))
-        .expect("box pointer is not null")
-        .cast()
-}
 
 pub fn xcalloc(nmemb: usize, size: usize) -> NonNull<c_void> {
     debug_assert!(size != 0 && nmemb != 0, "xcalloc: zero size");

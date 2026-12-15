@@ -159,8 +159,7 @@ pub unsafe fn prompt_setup(
         } else {
             let ft = prompt_state_format_tree(fs);
             let expanded = format_expand_time(ft, input);
-            let out = CStr::from_ptr(expanded.cast()).to_bytes().to_vec();
-            free_(expanded);
+            let out = expanded.to_bytes().to_vec();
             format_free(ft);
             out
         };
@@ -207,9 +206,7 @@ unsafe fn prompt_expand_bytes(ft: *mut format_tree, s: &[u8]) -> Vec<u8> {
             return Vec::new();
         };
         let expanded = format_expand_time(ft, s.as_ptr().cast());
-        let out = CStr::from_ptr(expanded.cast()).to_bytes().to_vec();
-        free_(expanded);
-        out
+        expanded.to_bytes().to_vec()
     }
 }
 

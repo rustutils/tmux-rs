@@ -461,9 +461,7 @@ impl BuildHost for BuildServer {
         // new string, freed here.
         unsafe {
             let text = format_expand(self.ft, template.as_ptr().cast());
-            let bytes = CStr::from_ptr(text.cast()).to_bytes().to_vec();
-            free_(text);
-            bytes
+            text.to_bytes().to_vec()
         }
     }
 }
@@ -618,8 +616,7 @@ unsafe fn window_customize_draw_option(
         if oe.is_none_or(|oe| oe.type_ == OptionType::String) {
             let value = xstrdup_bytes(&value_bytes);
             let expanded = format_expand(ft, value);
-            facts.expanded = Some(cstr_to_string_lossy(expanded));
-            free_(expanded);
+            facts.expanded = Some(expanded.to_string_lossy().into_owned());
             free_(value);
         }
         if let Some(oe) = oe {
@@ -653,8 +650,7 @@ unsafe fn window_customize_draw_option(
                 let tft = format_create(null_mut(), null_mut(), FORMAT_NONE, format_flags::empty());
                 format_add_time(tft, b"hook_fire_time", time);
                 let text = format_expand(tft, c!("#{t/p:hook_fire_time}"));
-                facts.fire_time = Some(cstr_to_string_lossy(text));
-                free_(text);
+                facts.fire_time = Some(text.to_string_lossy().into_owned());
                 format_free(tft);
             }
         }

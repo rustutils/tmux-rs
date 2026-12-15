@@ -403,8 +403,7 @@ unsafe fn new_window(item: *mut cmdq_item, new: NewWindow) -> Result<(), Box<dyn
             && let Some(wname) = wname.as_ref()
         {
             let expanded = format_single_bytes(item, wname.as_ptr().cast(), c, s, None, null_mut());
-            let expanded_bytes = CStr::from_ptr(expanded.cast()).to_bytes().to_vec();
-            free_(expanded);
+            let expanded_bytes = expanded.to_bytes().to_vec();
             for wl in (*s).windows() {
                 if (*winlink_window(wl)).name.as_deref().map(str::as_bytes) != Some(expanded_bytes.as_slice()) {
                     continue;

@@ -156,7 +156,7 @@ unsafe fn window_tree_expand(
     s: *mut session,
     wl: Option<WinlinkId>,
     wp: *mut window_pane,
-) -> *mut u8 {
+) -> CString {
     unsafe {
         let ft = format_create(null_mut(), null_mut(), tag, format_flags::empty());
         format_defaults(ft, null_mut(), NonNull::new(s), wl, NonNull::new(wp));
@@ -194,19 +194,17 @@ unsafe fn window_tree_build_pane(
 
         let tag = (FORMAT_PANE | (*wp).id) as i32;
         let text = window_tree_expand(data.format.as_ptr().cast(), tag, s, Some(wl.id), wp);
-        let name = format_nul!("{idx}");
+        let name = idx.to_string();
 
         let mti = mode_tree_add(
             tree,
             Some(parent),
             item,
             pane_tag(PaneId((*wp).id)),
-            cstr_to_str(name),
-            text,
+            &name,
+            text.as_ptr().cast(),
             None,
         );
-        free_(text);
-        free_(name);
         tree.item_mut(mti).align = 1;
     }
 }
@@ -222,11 +220,8 @@ unsafe fn window_tree_filter_pane(
             return true;
         };
 
-        let cp: *mut u8 = format_single(null_mut(), filter, null_mut(), s, Some(wl.id), wp);
-        let result = format_true(cp);
-        free_(cp);
-
-        result
+        let cp = format_single(null_mut(), filter, null_mut(), s, Some(wl.id), wp);
+        format_true(cp.as_ptr().cast())
     }
 }
 
@@ -249,8 +244,6 @@ unsafe fn window_tree_build_window(
 ) -> i32 {
     unsafe {
         let mti: TreeItemId;
-        let name: *mut u8;
-        let text: *mut u8;
 
         'empty: {
             let item = Line {
@@ -260,14 +253,14 @@ unsafe fn window_tree_build_window(
                 pane: -1,
             };
 
-            text = window_tree_expand(
+            let text = window_tree_expand(
                 data.format.as_ptr().cast(),
                 window_tree_active_tag(&*winlink_window(wl)),
                 s,
                 Some(wl.id),
                 null_mut(),
             );
-            name = format_nul!("{}", wl.idx);
+            let name = wl.idx.to_string();
 
             let expanded = data.expanded(Kind::Window);
 
@@ -276,12 +269,10 @@ unsafe fn window_tree_build_window(
                 Some(parent),
                 item,
                 winlink_tag(wl.id),
-                cstr_to_str(name),
-                text,
+                &name,
+                text.as_ptr().cast(),
                 Some(expanded),
             );
-            free_(text);
-            free_(name);
             tree.item_mut(mti).align = 1;
 
             let mut found = false;
@@ -337,10 +328,9 @@ unsafe fn window_tree_build_session(
             item,
             session_tag(SessionId((*s).id)),
             &(*s).name,
-            text,
+            text.as_ptr().cast(),
             Some(expanded),
         );
-        free_(text);
 
         let winlink_list = sort_get_winlinks_session(s, sort_crit);
         let n = winlink_list.len();
@@ -516,11 +506,10 @@ unsafe fn window_tree_draw_picture(
         let format = options_get_string_(oo, "tree-mode-preview-format");
         if *format != b'\0' {
             let label = format_expand(ft, format);
-            if *label != b'\0' {
-                let bytes = CStr::from_ptr(label.cast()).to_bytes();
+            if !label.is_empty() {
+                let bytes = label.to_bytes();
                 window_tree_draw_label(ctx, cx + offset, cy, width, sy, &gc, &label_gc, bytes);
             }
-            free_(label);
         }
 
         if at != strip.end - 1 {
@@ -864,8 +853,7 @@ unsafe fn window_tree_get_key(
         format_add!(ft, "line", "{line}");
 
         let expanded = format_expand(ft, mode.data().key_format.as_ptr().cast());
-        let key = key_string_lookup_string(expanded);
-        free_(expanded);
+        let key = key_string_lookup_string(expanded.as_ptr().cast());
         format_free(ft);
         key
     }

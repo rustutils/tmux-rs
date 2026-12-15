@@ -76,9 +76,7 @@ unsafe fn monitor_expand(ft: *mut format_tree, format: &str) -> String {
     unsafe {
         let format = CString::new(format).unwrap_or_default();
         let value = format_expand(ft, format.as_ptr().cast());
-        let out = cstr_to_string_lossy(value);
-        free_(value);
-        out
+        value.to_string_lossy().into_owned()
     }
 }
 

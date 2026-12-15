@@ -133,9 +133,7 @@ unsafe fn new_session(item: *mut cmdq_item, op: NewSession) -> Result<(), ByteTe
             Some(template) => {
                 let template = CString::new(template.as_slice()).unwrap_or_default();
                 let expanded = format_single_bytes(item, template.as_ptr().cast(), c, null_mut(), None, null_mut());
-                let cwd = CStr::from_ptr(expanded.cast()).to_owned();
-                free_(expanded);
-                cwd
+                expanded.as_c_str().to_owned()
             }
             None => {
                 let p = server_client_get_cwd(c, null_mut());
@@ -310,8 +308,7 @@ unsafe fn attach_client(item: *mut cmdq_item, op: Attach) -> Result<(), String> 
         if let Some(template) = op.cwd {
             let template = CString::new(template).unwrap_or_default();
             let cwd = format_single_bytes(item, template.as_ptr().cast(), c, s, wl, wp);
-            (*s).cwd = Some(path_from_bytes(CStr::from_ptr(cwd.cast()).to_bytes()));
-            free_(cwd);
+            (*s).cwd = Some(path_from_bytes(cwd.to_bytes()));
         }
         if let Some(flags) = op.flags {
             let flags = CString::new(flags).unwrap_or_default();

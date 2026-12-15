@@ -168,12 +168,11 @@ unsafe fn panes_draw_format(data: &PanesData, ctx: *mut screen_write_ctx, wp: *m
         }
         let format = CStr::from_ptr(format.cast()).to_string_lossy();
         let expanded = format_single(null_mut(), &format, null_mut(), s, wl, wp);
-        let bytes = CStr::from_ptr(expanded.cast()).to_bytes();
+        let bytes = expanded.to_bytes();
         if !bytes.is_empty() {
             screen_write_cursormove(ctx, area.x as i32, area.y as i32, 0);
             format_draw(ctx, gc, area.sx, bytes, null_mut(), 0);
         }
-        free_(expanded);
     }
 }
 

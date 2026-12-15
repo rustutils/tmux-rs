@@ -111,9 +111,7 @@ unsafe fn switch_expand(format: &CStr, s: *mut session, wl: Option<WinlinkId>) -
         format_defaults(ft, null_mut(), NonNull::new(s), wl, None);
         let expanded = format_expand(ft, format.as_ptr().cast());
         format_free(ft);
-        let text = CStr::from_ptr(expanded.cast()).to_bytes().to_vec();
-        free_(expanded);
-        text
+        expanded.to_bytes().to_vec()
     }
 }
 

@@ -689,8 +689,7 @@ unsafe fn window_copy_run_core(
                 return None;
             }
             let expanded = format_single_bytes(null_mut(), a, c, s, wl, wp);
-            let text = CStr::from_ptr(expanded.cast()).to_bytes().to_vec();
-            free_(expanded);
+            let text = expanded.to_bytes().to_vec();
             Some(text)
         };
         let (copy_prefix, pipe_command) = match cmd {
@@ -785,8 +784,7 @@ unsafe fn window_copy_expand_search_string(
             None,
             pane_ptr_from_id((*wme).wp),
         );
-        let text = CStr::from_ptr(expanded.cast()).to_bytes().to_vec();
-        free_(expanded);
+        let text = expanded.into_bytes();
         (!text.is_empty()).then_some(text)
     }
 }

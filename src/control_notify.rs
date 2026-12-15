@@ -205,8 +205,7 @@ unsafe fn control_notify_layout_changed(w: *mut window) {
             format_defaults(ft, c, NonNull::new(s), Some(wl.id), None);
             let cp = format_expand(ft, TEMPLATE.as_ptr());
             format_free(ft);
-            control_notify_write!(c, "{}", _s(cp));
-            free_(cp);
+            control_notify_write!(c, "{}", cp.to_string_lossy());
         }
     }
 }

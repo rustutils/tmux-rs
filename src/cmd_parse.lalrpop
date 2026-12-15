@@ -2,7 +2,7 @@ use crate::*;
 
 use std::sync::atomic::Ordering;
 
-use crate::cmd_parse::{ParsedCommand, ParsedArgument, ElifResult, cmd_parse_state, cstr_to_owned_vec};
+use crate::cmd_parse::{ParsedCommand, ParsedArgument, ElifResult, cmd_parse_state};
 use crate::cmd_parse::{ps_scope_active, ps_current_line, token_bytes, ps_push_scope, ps_pop_scope, ps_set_scope, ps_scope_flag};
 
 use crate::cmd_parse::lexer::Tok;
@@ -59,7 +59,8 @@ pub Expanded: Vec<u8> = {
       let value = format_expand(ft, arg1.as_ptr());
       format_free(ft);
       drop(arg1);
-      cstr_to_owned_vec(value)
+      // The value keeps its NUL, as the parser's other words do.
+      value.into_bytes_with_nul()
     }
 };
 

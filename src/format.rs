@@ -16,7 +16,7 @@ use std::ffi::CStr;
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 
 use crate::global::with_links;
-use crate::format_env::{format_bytes, format_engine_expand, format_to_c};
+use crate::format_env::{format_bytes, format_engine_expand, format_to_cstring};
 
 use crate::compat::HOST_NAME_MAX;
 use crate::libc::{getpwuid, getuid};
@@ -659,13 +659,13 @@ pub unsafe fn format_true(s: *const u8) -> bool {
 }
 
 /// Expand keys in a template, passing through strftime first.
-pub unsafe fn format_expand_time(ft: *mut format_tree, fmt: *const u8) -> *mut u8 {
-    unsafe { format_to_c(&format_engine_expand(ft, format_bytes(fmt), true)) }
+pub unsafe fn format_expand_time(ft: *mut format_tree, fmt: *const u8) -> CString {
+    unsafe { format_to_cstring(format_engine_expand(ft, format_bytes(fmt), true)) }
 }
 
 /// Expand keys in a template.
-pub unsafe fn format_expand(ft: *mut format_tree, fmt: *const u8) -> *mut u8 {
-    unsafe { format_to_c(&format_engine_expand(ft, format_bytes(fmt), false)) }
+pub unsafe fn format_expand(ft: *mut format_tree, fmt: *const u8) -> CString {
+    unsafe { format_to_cstring(format_engine_expand(ft, format_bytes(fmt), false)) }
 }
 
 /// Expand a single string.
@@ -676,7 +676,7 @@ pub unsafe fn format_single(
     s: *mut session,
     wl: Option<WinlinkId>,
     wp: *mut window_pane,
-) -> *mut u8 {
+) -> CString {
     unsafe {
         let fmt = CString::new(fmt).unwrap(); // TODO shim to not have to rewrite
                                                        // format_expand now, remove later
@@ -696,10 +696,10 @@ pub unsafe fn format_single_bytes(
     s: *mut session,
     wl: Option<WinlinkId>,
     wp: *mut window_pane,
-) -> *mut u8 {
+) -> CString {
     unsafe {
         let ft = format_create_defaults(item, c, s, wl, wp);
-        let expanded: *mut u8 = format_expand(ft, fmt);
+        let expanded = format_expand(ft, fmt);
         format_free(ft);
         expanded
     }
@@ -713,7 +713,7 @@ pub unsafe fn format_single_from_state(
     fmt: &[u8],
     c: *mut client,
     fs: *mut cmd_find_state,
-) -> *mut u8 {
+) -> CString {
     let end = fmt.iter().position(|&b| b == 0).unwrap_or(fmt.len());
     // No NUL inside after the cut.
     let fmt = CString::new(&fmt[..end]).unwrap_or_default();
@@ -730,7 +730,7 @@ pub unsafe fn format_single_from_state(
 }
 
 /// Expand a single string using target.
-pub unsafe fn format_single_from_target(item: *mut cmdq_item, fmt: *const u8) -> *mut u8 {
+pub unsafe fn format_single_from_target(item: *mut cmdq_item, fmt: *const u8) -> CString {
     unsafe {
         let tc = cmdq_get_target_client(item);
         let fs = cmdq_get_target(item);

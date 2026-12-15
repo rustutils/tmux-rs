@@ -1230,18 +1230,13 @@ pub unsafe fn format_bytes<'a>(fmt: *const u8) -> &'a [u8] {
     unsafe { CStr::from_ptr(fmt.cast()).to_bytes() }
 }
 
-/// A malloc'd C string of `v`, cut at a NUL if it has one, for the
-/// C-shaped callers that free_ what `format_expand` returns.
-pub fn format_to_c(v: &[u8]) -> *mut u8 {
-    let n = v.iter().position(|&b| b == 0).unwrap_or(v.len());
-    // SAFETY: xmalloc returns at least n + 1 writable bytes, which are
-    // filled from `v` and terminated.
-    unsafe {
-        let p = xmalloc(n + 1).as_ptr().cast::<u8>();
-        std::ptr::copy_nonoverlapping(v.as_ptr(), p, n);
-        *p.add(n) = 0;
-        p
+/// `v` as a C string, cut at its first NUL if it has one, as the C
+/// string `format_expand` returned in C would be.
+pub fn format_to_cstring(mut v: Vec<u8>) -> CString {
+    if let Some(nul) = v.iter().position(|&b| b == 0) {
+        v.truncate(nul);
     }
+    CString::new(v).unwrap_or_default()
 }
 
 #[cfg(test)]

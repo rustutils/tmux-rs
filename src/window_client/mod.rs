@@ -97,11 +97,9 @@ pub unsafe fn window_client_build(
 
             if !filter.is_null() {
                 let cp = format_single_bytes(null_mut(), filter, c, null_mut(), None, null_mut());
-                if !format_true(cp) {
-                    free_(cp);
+                if !format_true(cp.as_ptr().cast()) {
                     continue;
                 }
-                free_(cp);
             }
 
             let text = format_single_bytes(
@@ -114,8 +112,7 @@ pub unsafe fn window_client_build(
             );
             // The client's ID is its tag, which keeps its tagged state
             // (3.8 uses its address).
-            mode_tree_add(tree, None, item, (*c).id.0, (*c).name.as_str(), text, None);
-            free_(text);
+            mode_tree_add(tree, None, item, (*c).id.0, (*c).name.as_str(), text.as_ptr().cast(), None);
         }
     }
 }
@@ -229,8 +226,7 @@ pub unsafe fn window_client_get_key(
         format_add!(ft, "line", "{line}");
 
         let expanded = format_expand(ft, mode.data().key_format.as_ptr().cast());
-        let key = key_string_lookup_string(expanded);
-        free_(expanded);
+        let key = key_string_lookup_string(expanded.as_ptr().cast());
         format_free(ft);
         key
     }

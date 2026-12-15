@@ -272,8 +272,7 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
         let argv: *mut *mut u8;
         let argvp: *mut *mut u8;
         let argv0: *mut u8;
-        let mut cwd: *mut u8;
-        let new_cwd: *mut u8;
+        let cwd: Option<Vec<u8>>;
         let mut cmd: *const u8;
         let argc;
         let mut idx: u32 = 0;
@@ -299,28 +298,26 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
 
             if !(*sc).cwd.is_null() {
                 // The directory may have bytes that are not UTF-8.
-                cwd = if item.is_null() {
-                    xstrdup((*sc).cwd).as_ptr()
+                let dir = if item.is_null() {
+                    CStr::from_ptr((*sc).cwd.cast()).to_bytes().to_vec()
                 } else {
-                    format_single_bytes(item, (*sc).cwd, c, target_s, None, null_mut())
+                    format_single_bytes(item, (*sc).cwd, c, target_s, None, null_mut()).into_bytes()
                 };
-                if *cwd != b'/' {
+                cwd = Some(if dir.starts_with(b"/") {
+                    dir
+                } else {
                     use std::os::unix::ffi::OsStrExt;
                     let base = server_client_get_cwd(c, target_s);
                     let mut joined = base.as_os_str().as_bytes().to_vec();
                     joined.push(b'/');
-                    joined.extend_from_slice(CStr::from_ptr(cwd.cast()).to_bytes());
-                    let joined = CString::new(joined).unwrap_or_default();
-                    new_cwd = xstrdup(joined.as_ptr().cast()).as_ptr();
-                    free_(cwd);
-                    cwd = new_cwd;
-                }
+                    joined.extend_from_slice(&dir);
+                    joined
+                });
             } else if !(*sc).flags.intersects(SPAWN_RESPAWN) {
-                let base = server_client_get_cwd(c, target_s);
-                let base_c = std::ffi::CString::new(base.to_string_lossy().as_bytes()).unwrap_or_default();
-                cwd = xstrdup(base_c.as_ptr().cast()).as_ptr();
+                use std::os::unix::ffi::OsStringExt;
+                cwd = Some(server_client_get_cwd(c, target_s).into_os_string().into_vec());
             } else {
-                cwd = null_mut();
+                cwd = None;
             }
 
             // If we are respawning then get rid of the old process. Otherwise
@@ -335,7 +332,6 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
                         winlink_of((*sc).wl).idx,
                         idx
                     );
-                    free_(cwd);
                     return Err(msg);
                 }
                 if (*wp0).fd != -1 {
@@ -381,9 +377,8 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
                 argc = (*sc).argc;
                 argv = (*sc).argv;
             }
-            if !cwd.is_null() {
-                (*new_wp).cwd = Some(path_from_bytes(CStr::from_ptr(cwd.cast()).to_bytes()));
-                free_(cwd);
+            if let Some(cwd) = cwd {
+                (*new_wp).cwd = Some(path_from_bytes(&cwd));
             }
 
             // Replace the stored arguments if there are new ones. If not, the

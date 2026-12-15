@@ -146,15 +146,6 @@ pub unsafe fn ps_scope_flag(ps: NonNull<cmd_parse_state>) -> bool {
     unsafe { (*ps.as_ptr()).scope.unwrap() }
 }
 
-/// Convert a *mut u8 C string to an owned Vec<u8> (NUL-terminated). Frees the original.
-pub unsafe fn cstr_to_owned_vec(ptr: *mut u8) -> Vec<u8> {
-    unsafe {
-        let len = strlen(ptr) + 1; // include NUL
-        let vec = std::slice::from_raw_parts(ptr, len).to_vec();
-        free_(ptr);
-        vec
-    }
-}
 
 pub fn cmd_parse_get_error(file: Option<&str>, line: u32, error: &dyn std::fmt::Display) -> CString {
     // Bytes, as 3.8 keeps them: a command name need not be UTF-8.

@@ -409,8 +409,7 @@ pub unsafe fn server_destroy_pane(wp: *mut window_pane, notify: i32) {
                         // The option may hold bytes that are not UTF-8, which
                         // are expanded and drawn as they are.
                         let expanded = format_single_bytes(null_mut(), s, null_mut(), null_mut(), None, wp);
-                        format_draw(ctx, gc, sx, CStr::from_ptr(expanded.cast()).to_bytes(), null_mut(), 0);
-                        free_(expanded);
+                        format_draw(ctx, gc, sx, expanded.to_bytes(), null_mut(), 0);
 
                         screen_write_stop(ctx);
                     }

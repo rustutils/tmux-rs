@@ -72,9 +72,7 @@ unsafe fn hooks_parse(hd: &HookData, fs: &cmd_find_state, value: &str) -> cmd_pa
         let value = CString::new(value).unwrap_or_default();
         let expanded = format_expand(ft, value.as_ptr().cast());
         format_free(ft);
-        let result = cmd_parse_from_string(&cstr_to_string_lossy(expanded), None);
-        free_(expanded);
-        result
+        cmd_parse_from_string(&expanded.to_string_lossy().into_owned(), None)
     }
 }
 

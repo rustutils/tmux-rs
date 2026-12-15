@@ -266,8 +266,7 @@ pub unsafe fn status_redraw(c: *mut client) -> i32 {
                     continue;
                 };
                 let expanded = format_expand_time(ft, value.as_ptr().cast());
-                let text = CStr::from_ptr(expanded.cast()).to_bytes().to_vec();
-                free_(expanded);
+                let text = expanded.to_bytes().to_vec();
                 let Some(line_ranges) = (*c).status.update_line(i as usize, text, force) else {
                     continue;
                 };
@@ -418,8 +417,7 @@ pub unsafe fn status_message_redraw(c: *mut client) -> i32 {
         format_add!(ft, "message", "{msg}");
         format_add!(ft, "command_prompt", "0");
         let expanded = format_expand_time(ft, options_get_string_((*s).options, "message-format"));
-        let expanded_str = cstr_to_string_lossy(expanded);
-        free_(expanded);
+        let expanded_str = expanded.to_string_lossy().into_owned();
         format_free(ft);
 
         screen_write_start(&raw mut ctx, active);

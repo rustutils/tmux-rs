@@ -378,9 +378,7 @@ impl CmdHost for ItemHost {
             let expand = |text: &[u8]| {
                 let text = CString::new(text).unwrap_or_default();
                 let expanded = format_expand(ft, text.as_ptr().cast());
-                let bytes = CStr::from_ptr(expanded.cast()).to_bytes().to_vec();
-                free_(expanded);
-                bytes
+                expanded.to_bytes().to_vec()
             };
             let show = filter.is_none_or(|filter| {
                 let expanded = expand(filter);

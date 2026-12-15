@@ -36,7 +36,7 @@
 79 src/cmd_/cmd_queue.rs
 63 src/cmd_/mod.rs
 92 src/cmd_/run.rs
-123 src/cmd_parse.rs
+121 src/cmd_parse.rs
 4 src/colour.rs
 72 src/control.rs
 12 src/control_notify.rs
@@ -45,7 +45,7 @@
 64 src/file.rs
 93 src/format.rs
 3 src/format_draw_.rs
-55 src/format_env.rs
+54 src/format_env.rs
 22 src/hook_monitor.rs
 12 src/hooks.rs
 73 src/input.rs

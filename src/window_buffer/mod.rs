@@ -104,19 +104,16 @@ unsafe fn window_buffer_build(
 
             if !filter.is_null() {
                 let cp = format_expand(ft, filter);
-                if !format_true(cp) {
-                    free_(cp);
+                if !format_true(cp.as_ptr().cast()) {
                     format_free(ft);
                     continue;
                 }
-                free_(cp);
             }
 
             let text = format_expand(ft, data.format.as_ptr().cast());
             let tag = u64::from(item.order);
             let name = item.name.clone();
-            mode_tree_add(tree, None, item, tag, &name, text, None);
-            free_(text);
+            mode_tree_add(tree, None, item, tag, &name, text.as_ptr().cast(), None);
 
             format_free(ft);
         }
@@ -218,8 +215,7 @@ unsafe fn window_buffer_get_key(
         format_add!(ft, "line", "{line}");
 
         let expanded = format_expand(ft, data.key_format.as_ptr().cast());
-        let key = key_string_lookup_string(expanded);
-        free_(expanded);
+        let key = key_string_lookup_string(expanded.as_ptr().cast());
         format_free(ft);
         key
     }

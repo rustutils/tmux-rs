@@ -121,8 +121,7 @@ pub unsafe fn menu_add_item(
         } else {
             format_single(qitem, &item.name, c, null_mut(), None, null_mut())
         };
-        let name = CStr::from_ptr(s0.cast()).to_bytes().to_vec();
-        free_(s0);
+        let name = s0.into_bytes();
         // The command is expanded only for a name that is not empty.
         if name.is_empty() {
             return;
@@ -137,9 +136,7 @@ pub unsafe fn menu_add_item(
             } else {
                 format_single_bytes(qitem, cmd, c, null_mut(), None, null_mut())
             };
-            let command = CStr::from_ptr(s1.cast()).to_bytes().to_vec();
-            free_(s1);
-            Some(command)
+            Some(s1.into_bytes())
         };
         menu.add_expanded(&name, item.key, command.as_deref(), (*c).tty_size().sx);
     }

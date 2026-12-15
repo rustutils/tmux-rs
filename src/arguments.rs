@@ -654,8 +654,7 @@ pub unsafe fn args_make_commands_prepare<'a>(
 
         if expand {
             let expanded = format_single_from_target(item, cmd);
-            (*state).cmd = CStr::from_ptr(expanded.cast()).to_bytes().to_vec();
-            free_(expanded);
+            (*state).cmd = expanded.to_bytes().to_vec();
         } else {
             (*state).cmd = CStr::from_ptr(cmd.cast()).to_bytes().to_vec();
         }

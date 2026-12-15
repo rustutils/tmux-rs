@@ -508,8 +508,7 @@ pub unsafe fn server_client_update_theme_colours(c: *mut client) {
             let name = if light { slot.light_option } else { slot.dark_option };
             let value = options_get_string_(GLOBAL_OPTIONS, name);
             let expanded = format_expand(ft, value);
-            let parsed = Colour::parse(&cstr_to_string_lossy(expanded));
-            free_(expanded);
+            let parsed = Colour::parse(&expanded.to_string_lossy());
             if let Some(parsed) = parsed
                 && !parsed.is_theme()
             {
@@ -2280,17 +2279,16 @@ pub unsafe fn server_client_set_title(c: *mut client) {
         format_defaults(ft, c, None, None, None);
 
         let title_ptr = format_expand_time(ft, template);
-        let new_title = std::ffi::CStr::from_ptr(title_ptr.cast())
+        let new_title = title_ptr.as_c_str()
             .to_string_lossy()
             .into_owned();
         if (*c).title.as_deref() != Some(new_title.as_str()) {
             // Reuse the freshly-allocated C string for tty_set_title to avoid
             // an extra allocation, then store the owned String in the field.
-            (*c).with_tty(|tty| tty_set_title(tty, std::ffi::CStr::from_ptr(title_ptr.cast()).to_bytes()));
+            (*c).with_tty(|tty| tty_set_title(tty, title_ptr.to_bytes()));
             std::ptr::drop_in_place(&raw mut (*c).title);
             std::ptr::write(&raw mut (*c).title, Some(new_title));
         }
-        free_(title_ptr);
 
         format_free(ft);
     }

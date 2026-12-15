@@ -272,8 +272,7 @@ pub unsafe fn layout_get_tiled_cell(
                 // Arguments come from C strings and hold no NUL.
                 let template = CString::new(size.template()).expect("size with a NUL");
                 let f = format_single_from_target(item, template.as_ptr().cast());
-                let expanded = CStr::from_ptr(f.cast()).to_bytes().to_vec();
-                free_(f);
+                let expanded = f.to_bytes().to_vec();
                 size.resolve(&expanded, curval)
             }
         };
@@ -324,9 +323,7 @@ pub unsafe fn layout_floating_args_parse(
                 // Arguments come from C strings and hold no NUL.
                 let template = CString::new(template).expect("argument with a NUL");
                 let f = format_single_from_target(item, template.as_ptr().cast());
-                let expanded = CStr::from_ptr(f.cast()).to_bytes().to_vec();
-                free_(f);
-                expanded
+                f.to_bytes().to_vec()
             };
             percentage_and_expand(value, expand, min, max, curval).map(Some)
         });
