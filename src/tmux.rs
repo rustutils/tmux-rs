@@ -13,6 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::borrow::Cow;
 use std::path::PathBuf;
+use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 use std::sync::OnceLock;
 
 
@@ -20,7 +21,7 @@ use crate::compat::{S_ISDIR, fdforkpty::getptmfd, getprogname::getprogname};
 use crate::libc::{
     CLOCK_MONOTONIC, CLOCK_REALTIME, CODESET, EEXIST, F_GETFL, F_SETFL, LC_CTYPE, LC_TIME,
     O_NONBLOCK, S_IRWXO, S_IRWXU, X_OK, access, clock_gettime, fcntl, getpwuid, getuid, lstat,
-    mkdir, nl_langinfo, setlocale, stat, strchr, strcspn, strerror, strncmp, strrchr, timespec,
+    mkdir, nl_langinfo, setlocale, stat, strerror, strrchr, timespec,
 };
 use crate::*;
 use crate::options_::{options, options_create, options_default, options_set_number, options_set_string};
@@ -135,141 +136,104 @@ unsafe fn areshell(shell: &CStr) -> bool {
     }
 }
 
-unsafe fn expand_path(path: *const u8, home: Option<&CStr>) -> Option<CString> {
-    unsafe {
-        if strncmp(path, c!("~/"), 2) == 0 {
-            return Some(
-                CString::new(format!("{}{}", home?.to_str().unwrap(), _s(path.add(1)))).unwrap(),
-            );
-        }
-
-        if *path == b'$' {
-            let mut end: *const u8 = strchr(path, b'/' as i32).cast();
-            let name: *mut u8 = if end.is_null() {
-                xstrdup(path.add(1)).cast().as_ptr()
-            } else {
-                xstrndup(path.add(1), end.addr() - path.addr() - 1)
-                    .cast()
-                    .as_ptr()
-            };
-            let value = global_environ_value(std::ffi::CStr::from_ptr(name.cast()).to_bytes());
-            free_(name);
-            let val = String::from_utf8_lossy(value.as_ref()?);
-            if end.is_null() {
-                end = c!("");
-            }
-            return Some(
-                CString::new(format!("{}{}", val, _s(end))).unwrap(),
-            );
-        }
-
-        Some(CString::new(cstr_to_str(path)).unwrap())
+/// `path` with a leading `~/` made the home directory and a leading
+/// `$NAME` made the value of NAME in the global environment. None when
+/// the home directory or the variable is not known.
+fn expand_path(path: &[u8], home: Option<&CStr>) -> Option<CString> {
+    if path.starts_with(b"~/") {
+        let mut out = home?.to_bytes().to_vec();
+        out.extend_from_slice(&path[1..]);
+        return CString::new(out).ok();
     }
-}
 
-unsafe fn expand_paths(s: &str, paths: &mut Vec<CString>, ignore_errors: i32) {
-    unsafe {
-        let home = find_home();
-        let mut path: CString;
-
-        let func = "expand_paths";
-
-        paths.clear();
-
-        let mut next: *const u8;
-        let mut tmp: *mut u8 = xstrdup__(s);
-        let copy = tmp;
-        while {
-            next = strsep(&raw mut tmp as _, c!(":").cast());
-            !next.is_null()
-        } {
-            let Some(expanded) = expand_path(next, home) else {
-                log_debug!("{func}: invalid path: {}", _s(next));
-                continue;
-            };
-
-            match PathBuf::from(expanded.to_str().unwrap()).canonicalize() {
-                Ok(resolved) => {
-                    path = CString::new(resolved.into_os_string().into_string().unwrap()).unwrap();
-                    // free_(expanded);
-                }
-                Err(_) => {
-                    log_debug!(
-                        "{func}: realpath(\"{}\") failed: {}",
-                        expanded.to_string_lossy(),
-                        strerror(errno!()),
-                    );
-                    if ignore_errors != 0 {
-                        // free_(expanded);
-                        continue;
-                    }
-                    path = expanded;
-                }
-            }
-
-            if paths.contains(&path) {
-                log_debug!("{func}: duplicate path: {}", path.to_string_lossy());
-                // free_(path);
-                continue;
-            }
-
-            paths.push(path);
-        }
-        free_(copy);
-    }
-}
-
-unsafe fn make_label(mut label: *const u8) -> Result<*const u8, String> {
-    let mut paths: Vec<CString> = Vec::new();
-    let base: *mut u8;
-    let mut sb: stat = unsafe { zeroed() }; // TODO use uninit
-
-    unsafe {
-        if label.is_null() {
-            label = c!("default");
-        }
-        let uid = getuid();
-
-        expand_paths(TMUX_SOCK, &mut paths, 1);
-        if paths.is_empty() {
-            return Err("no suitable socket path".to_string());
-        }
-
-        paths.truncate(1);
-        let mut path = paths.pop().unwrap(); /* can only have one socket! */
-
-        base = format_nul!("{}/tmux-rs-{}", path.to_string_lossy(), uid);
-        let err: Option<String> = 'check: {
-            if mkdir(base.cast(), S_IRWXU) != 0 && errno!() != EEXIST {
-                break 'check Some(format!(
-                    "couldn't create directory {} ({})",
-                    _s(base),
-                    strerror(errno!())
-                ));
-            }
-            if lstat(base.cast(), &raw mut sb) != 0 {
-                break 'check Some(format!(
-                    "couldn't read directory {} ({})",
-                    _s(base),
-                    strerror(errno!()),
-                ));
-            }
-            if !S_ISDIR(sb.st_mode) {
-                break 'check Some(format!("{} is not a directory", _s(base)));
-            }
-            if sb.st_uid != uid || (sb.st_mode & S_IRWXO) != 0 {
-                break 'check Some(format!("directory {} has unsafe permissions", _s(base)));
-            }
-            None
+    if let Some(rest) = path.strip_prefix(b"$") {
+        let (name, end) = match rest.iter().position(|&b| b == b'/') {
+            Some(slash) => rest.split_at(slash),
+            None => (rest, &b""[..]),
         };
-        if let Some(msg) = err {
-            free_(base);
-            return Err(msg);
-        }
-        path = CString::new(format!("{}/{}", _s(base), _s(label))).unwrap();
-        free_(base);
-        Ok(path.into_raw().cast())
+        let mut out = global_environ_value(name)?;
+        out.extend_from_slice(end);
+        return CString::new(out).ok();
     }
+
+    CString::new(path).ok()
+}
+
+/// Fills `paths` with the paths of the colon separated list `s`,
+/// expanded and resolved, without duplicates. A path that cannot be
+/// resolved is left out if `ignore_errors` is set and kept as it is
+/// otherwise.
+fn expand_paths(s: &str, paths: &mut Vec<CString>, ignore_errors: i32) {
+    let home = find_home();
+    let func = "expand_paths";
+
+    paths.clear();
+
+    for next in s.split(':') {
+        let Some(expanded) = expand_path(next.as_bytes(), home) else {
+            log_debug!("{func}: invalid path: {next}");
+            continue;
+        };
+
+        let path = match std::path::Path::new(std::ffi::OsStr::from_bytes(expanded.to_bytes())).canonicalize() {
+            Ok(resolved) => CString::new(resolved.into_os_string().into_vec()).unwrap(),
+            Err(e) => {
+                log_debug!("{func}: realpath(\"{}\") failed: {e}", expanded.to_string_lossy());
+                if ignore_errors != 0 {
+                    continue;
+                }
+                expanded
+            }
+        };
+
+        if paths.contains(&path) {
+            log_debug!("{func}: duplicate path: {}", path.to_string_lossy());
+            continue;
+        }
+
+        paths.push(path);
+    }
+}
+
+/// The path of the socket for `label` ("default" if none) in this
+/// user's directory under the first usable socket directory, making
+/// that directory if it is missing and checking its permissions.
+fn make_label(label: Option<&CStr>) -> Result<CString, String> {
+    let label = label.unwrap_or(c"default");
+    // SAFETY: getuid cannot fail.
+    let uid = unsafe { getuid() };
+
+    let mut paths: Vec<CString> = Vec::new();
+    expand_paths(TMUX_SOCK, &mut paths, 1);
+    let Some(path) = paths.into_iter().next() else {
+        return Err("no suitable socket path".to_string());
+    };
+
+    let mut base = path.into_bytes();
+    base.extend_from_slice(format!("/tmux-rs-{uid}").as_bytes());
+    let base = CString::new(base).unwrap();
+    let shown = base.to_string_lossy();
+    // SAFETY: base is a C string, and an all zero stat is valid.
+    unsafe {
+        let mut sb: stat = zeroed();
+        if mkdir(base.as_ptr().cast(), S_IRWXU) != 0 && errno!() != EEXIST {
+            return Err(format!("couldn't create directory {shown} ({})", strerror(errno!())));
+        }
+        if lstat(base.as_ptr().cast(), &raw mut sb) != 0 {
+            return Err(format!("couldn't read directory {shown} ({})", strerror(errno!())));
+        }
+        if !S_ISDIR(sb.st_mode) {
+            return Err(format!("{shown} is not a directory"));
+        }
+        if sb.st_uid != uid || (sb.st_mode & S_IRWXO) != 0 {
+            return Err(format!("directory {shown} has unsafe permissions"));
+        }
+    }
+
+    let mut out = base.into_bytes();
+    out.push(b'/');
+    out.extend_from_slice(label.to_bytes());
+    Ok(CString::new(out).unwrap())
 }
 
 /// The argv[0] to run `shell` with: its last path component, after a
@@ -378,8 +342,8 @@ pub unsafe fn tmux_main(mut argc: i32, mut argv: *mut *mut u8, _env: *mut *mut u
 
     unsafe {
         // setproctitle_init(argc, argv.cast(), env.cast());
-        let mut path: *const u8 = null_mut();
-        let mut label: *mut u8 = null_mut();
+        let mut path: Option<CString> = None;
+        let mut label: Option<CString> = None;
         let mut feat = tty_features::Features::empty();
         let mut flags: client_flag = client_flag::empty();
 
@@ -455,13 +419,13 @@ pub unsafe fn tmux_main(mut argc: i32, mut argv: *mut *mut u8, _env: *mut *mut u
             flags |= client_flag::LOGIN;
         }
         if let Some(name) = &cli.label {
-            label = xstrdup(cstring(name).as_ptr().cast()).cast().as_ptr();
+            label = Some(cstring(name));
         }
         if cli.no_start_server {
             flags |= client_flag::NOSTARTSERVER;
         }
         if let Some(socket) = &cli.path {
-            path = xstrdup(cstring(socket).as_ptr().cast()).cast().as_ptr();
+            path = Some(cstring(socket));
         }
         if cli.utf8 {
             flags |= client_flag::UTF8;
@@ -565,28 +529,27 @@ pub unsafe fn tmux_main(mut argc: i32, mut argv: *mut *mut u8, _env: *mut *mut u
         // If socket is specified on the command-line with -S or -L, it is
         // used. Otherwise, $TMUX is checked and if that fails "default" is
         // used.
-        if path.is_null()
-            && label.is_null()
-            && let Ok(s) = std::env::var("TMUX")
+        if path.is_none()
+            && label.is_none()
+            && let Some(s) = std::env::var_os("TMUX")
             && !s.is_empty()
             && s.as_bytes()[0] != b','
         {
-            let tmp: *mut u8 = xstrdup__(&s);
-            *tmp.add(strcspn(tmp, c!(","))) = b'\0';
-            path = tmp;
+            let s = s.as_bytes();
+            let end = s.iter().position(|&b| b == b',').unwrap_or(s.len());
+            path = CString::new(&s[..end]).ok();
         }
-        if path.is_null() {
-            match make_label(label.cast()) {
-                Ok(p) => path = p,
-                Err(cause) => {
+        let path = match path {
+            Some(path) => path,
+            None => {
+                flags |= client_flag::DEFAULTSOCKET;
+                make_label(label.as_deref()).unwrap_or_else(|cause| {
                     eprintln!("{cause}");
                     std::process::exit(1);
-                }
+                })
             }
-            flags |= client_flag::DEFAULTSOCKET;
-        }
-        _ = SOCKET_PATH.set(CStr::from_ptr(path.cast()).to_owned());
-        free_(label);
+        };
+        _ = SOCKET_PATH.set(path);
 
         // Pass control to the client.
         std::process::exit(client_main(osdep_event_init(), argc, argv, flags, feat.bits()))
@@ -596,6 +559,16 @@ pub unsafe fn tmux_main(mut argc: i32, mut argv: *mut *mut u8, _env: *mut *mut u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expand_path_replaces_a_leading_home() {
+        let home = Some(c"/home/u");
+        assert_eq!(expand_path(b"~/.tmux.conf", home).unwrap().as_bytes(), b"/home/u/.tmux.conf");
+        assert_eq!(expand_path(b"~/x", None), None);
+        // Only "~/" is the home directory.
+        assert_eq!(expand_path(b"~x/y", home).unwrap().as_bytes(), b"~x/y");
+        assert_eq!(expand_path(b"/etc/tmux.conf", None).unwrap().as_bytes(), b"/etc/tmux.conf");
+    }
 
     #[test]
     fn shell_argv0_is_the_last_component() {
