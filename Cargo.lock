@@ -961,6 +961,7 @@ dependencies = [
  "nix",
  "num_enum",
  "proptest",
+ "rustix",
  "tempfile",
  "terminfo-lean",
  "thiserror",

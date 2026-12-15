@@ -546,7 +546,7 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
                 _exit(1);
             }
             if let Some(ref tio) = (*s).tio {
-                memcpy__(now.c_cc.as_mut_ptr(), tio.c_cc.as_ptr());
+                copy_control_chars(&mut now, tio);
             }
             key = options_get_number_(GLOBAL_OPTIONS, "backspace") as u64;
             if key >= 0x7f {
@@ -649,6 +649,53 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
 
 /// What an editor started by [`spawn_editor`] is given when it is done:
 /// the text it left, None when it failed or left nothing.
+/// Copies the control characters of `from` into `to`, as 3.8 copies
+/// `c_cc` from the session's terminal into a new pane's.
+fn copy_control_chars(to: &mut termios, from: &rustix::termios::Termios) {
+    use rustix::termios::SpecialCodeIndex as Code;
+    let codes = [
+        (VINTR, Code::VINTR),
+        (VQUIT, Code::VQUIT),
+        (VERASE, Code::VERASE),
+        (VKILL, Code::VKILL),
+        (VEOF, Code::VEOF),
+        (VTIME, Code::VTIME),
+        (VMIN, Code::VMIN),
+        (VSTART, Code::VSTART),
+        (VSTOP, Code::VSTOP),
+        (VSUSP, Code::VSUSP),
+        (VEOL, Code::VEOL),
+        (VREPRINT, Code::VREPRINT),
+        (VDISCARD, Code::VDISCARD),
+        (VWERASE, Code::VWERASE),
+        (VLNEXT, Code::VLNEXT),
+        (VEOL2, Code::VEOL2),
+        #[cfg(target_os = "linux")]
+        (VSWTC, Code::VSWTC),
+        #[cfg(any(
+            target_os = "macos",
+            target_os = "freebsd",
+            target_os = "openbsd",
+            target_os = "netbsd",
+            target_os = "dragonfly"
+        ))]
+        (VDSUSP, Code::VDSUSP),
+        #[cfg(any(
+            target_os = "macos",
+            target_os = "freebsd",
+            target_os = "openbsd",
+            target_os = "netbsd",
+            target_os = "dragonfly"
+        ))]
+        (VSTATUS, Code::VSTATUS),
+        #[cfg(any(target_os = "freebsd", target_os = "dragonfly"))]
+        (VERASE2, Code::VERASE2),
+    ];
+    for (at, code) in codes {
+        to.c_cc[at] = from.special_codes[code];
+    }
+}
+
 pub type EditorDone = Box<dyn FnOnce(Option<Vec<u8>>)>;
 
 /// An editor running in a modal pane (3.8's `spawn_editor_state`): the

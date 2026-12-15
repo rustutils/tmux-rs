@@ -19,6 +19,7 @@ use crate::tty_cmd::{Draw, Outcome, Overlay};
 use crate::tty_out::{CursorLook, DrawPlace, OutStyle, TtyCtx, TtyEnv, TtyOut, TtySink};
 use crate::global::{with_links, with_ttys};
 use crate::tty_fd::TtyFd;
+use rustix::termios::{InputModes, LocalModes, OutputModes, SpecialCodeIndex};
 use std::os::fd::AsRawFd;
 use crate::tty_shown::{ShownClients, ShownKey};
 use crate::*;
@@ -402,27 +403,28 @@ pub fn tty_start_tty(tty: &mut tty) {
     }
     // event_in is already registered (io_register in tty_open).
 
-    if let Some(mut tio) = tty.tio {
-        tio.c_iflag &= !(libc::IXON
-            | libc::IXOFF
-            | libc::ICRNL
-            | libc::INLCR
-            | libc::IGNCR
-            | libc::IMAXBEL
-            | libc::ISTRIP);
-        tio.c_iflag |= libc::IGNBRK;
-        tio.c_oflag &= !(libc::OPOST | libc::ONLCR | libc::OCRNL | libc::ONLRET);
-        tio.c_lflag &= !(libc::IEXTEN
-            | libc::ICANON
-            | libc::ECHO
-            | libc::ECHOE
-            | libc::ECHONL
-            | libc::ECHOCTL
-            | libc::ECHOPRT
-            | libc::ECHOKE
-            | libc::ISIG);
-        tio.c_cc[libc::VMIN] = 1;
-        tio.c_cc[libc::VTIME] = 0;
+    if let Some(mut tio) = tty.tio.clone() {
+        tio.input_modes -= InputModes::IXON
+            | InputModes::IXOFF
+            | InputModes::ICRNL
+            | InputModes::INLCR
+            | InputModes::IGNCR
+            | InputModes::IMAXBEL
+            | InputModes::ISTRIP;
+        tio.input_modes |= InputModes::IGNBRK;
+        tio.output_modes -=
+            OutputModes::OPOST | OutputModes::ONLCR | OutputModes::OCRNL | OutputModes::ONLRET;
+        tio.local_modes -= LocalModes::IEXTEN
+            | LocalModes::ICANON
+            | LocalModes::ECHO
+            | LocalModes::ECHOE
+            | LocalModes::ECHONL
+            | LocalModes::ECHOCTL
+            | LocalModes::ECHOPRT
+            | LocalModes::ECHOKE
+            | LocalModes::ISIG;
+        tio.special_codes[SpecialCodeIndex::VMIN] = 1;
+        tio.special_codes[SpecialCodeIndex::VTIME] = 0;
         if let Some(fd) = &tty.fd
             && fd.set_termios(&tio).is_ok()
         {

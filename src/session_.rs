@@ -116,7 +116,7 @@ impl session {
         cwd: *const u8,
         env: Environ,
         oo: *mut options,
-        tio: *mut termios,
+        tio: Option<rustix::termios::Termios>,
     ) -> Box<Self> {
         unsafe {
             let mut s: Box<session> = Box::new(MaybeUninit::<session>::zeroed().assume_init_read());
@@ -136,8 +136,7 @@ impl session {
 
             status_update_cache(s.as_mut());
 
-            std::ptr::write(&raw mut s.tio,
-                if !tio.is_null() { Some(Box::new(*tio)) } else { None });
+            std::ptr::write(&raw mut s.tio, tio.map(Box::new));
 
 
             if let Some(name) = name {
@@ -181,7 +180,7 @@ pub unsafe fn session_create(
     cwd: *const u8,
     env: Environ,
     oo: *mut options,
-    tio: *mut termios,
+    tio: Option<rustix::termios::Termios>,
 ) -> *mut session {
     unsafe {
         let boxed = session::create(prefix, name, cwd, env, oo, tio);

@@ -151,7 +151,7 @@ unsafe fn new_session(item: *mut cmdq_item, op: NewSession) -> Result<(), ByteTe
         // client is detached, tty_open won't be called. It must be done
         // before opening the terminal as that calls tcsetattr() to
         // prepare for tmux taking over.
-        let mut tio: Option<termios> = None;
+        let mut tio = None;
         if !detached && !already_attached && (*c).has_tty_fd() && !is_control {
             if server_client_check_nested(c) {
                 return Err("sessions should be nested with care, unset $TMUX to force".into());
@@ -161,7 +161,6 @@ unsafe fn new_session(item: *mut cmdq_item, op: NewSession) -> Result<(), ByteTe
                 _ => fatal("tcgetattr failed"),
             }
         }
-        let tiop: *mut termios = tio.as_mut().map_or(null_mut(), |tio| tio);
 
         // Open the terminal if necessary.
         if !detached
@@ -197,7 +196,7 @@ unsafe fn new_session(item: *mut cmdq_item, op: NewSession) -> Result<(), ByteTe
             cwd.as_ptr().cast(),
             env,
             oo,
-            tiop,
+            tio,
         );
 
         // Spawn the initial window. -e is in the session's environment

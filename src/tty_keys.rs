@@ -105,7 +105,8 @@ fn tty_keys_parse(tty: &mut tty, env: ParseEnv) -> Parsed {
 
     // The backspace key comes from termios VERASE. The terminfo kbs
     // entry is extremely unreliable, so cannot be safely used.
-    let bspace: libc::cc_t = tty.tio.map_or(0, |tio| tio.c_cc[libc::VERASE]);
+    let bspace: libc::cc_t =
+        tty.tio.as_ref().map_or(0, |tio| tio.special_codes[rustix::termios::SpecialCodeIndex::VERASE]);
     let cfg = KeyConfig {
         erase: (bspace != libc::_POSIX_VDISABLE).then_some(bspace),
     };

@@ -1463,7 +1463,9 @@ struct session {
 
     attached: u32,
 
-    tio: Option<Box<termios>>,
+    /// The modes of the terminal that made the session, whose control
+    /// characters its panes start with.
+    tio: Option<Box<rustix::termios::Termios>>,
 
     /// Shared, so a command can take a snapshot cheaply. Changed with
     /// `Rc::make_mut`.
@@ -1699,7 +1701,7 @@ struct tty {
 
     /// The terminal's modes as tmux found them, put back when it stops.
     /// None until `tty_init` reads them.
-    tio: Option<termios>,
+    tio: Option<rustix::termios::Termios>,
 
     flags: tty_flags,
 
