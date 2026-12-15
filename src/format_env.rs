@@ -743,7 +743,7 @@ impl FormatEnv for TreeEnv {
             let flag = |b: bool| if b { b"1".to_vec() } else { b"0".to_vec() };
             Some(match query {
                 ClientQuery::Capability => flag((*c).with_tty_term(|t| tty_term_has_name(t, name))),
-                ClientQuery::Feature => flag(tty_feature_present(c, name)),
+                ClientQuery::Feature => flag(tty_feature_present(&*c, name)),
                 ClientQuery::Environ => (*c).environ.value(name).map(<[u8]>::to_vec).unwrap_or_default(),
             })
         }

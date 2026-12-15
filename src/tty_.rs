@@ -667,7 +667,7 @@ pub fn tty_free(tty: &mut tty) {
 /// `c` must be a valid client with an open tty.
 pub unsafe fn tty_update_features(c: *mut client) {
     unsafe {
-        tty_term_apply_client_features(c);
+        tty_term_apply_client_features(&mut *c);
 
         let extended_keys = global_option_number("extended-keys") != 0;
         let focus_events = global_option_number("focus-events") != 0;

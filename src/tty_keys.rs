@@ -312,7 +312,7 @@ unsafe fn tty_keys_answer(c: *mut client, answer: Answer) {
             }
             Answer::Sync { supported } => {
                 if supported {
-                    tty_parse_client_features(c, "sync", b",");
+                    tty_parse_client_features(&mut *c, "sync", b",");
                     tty_update_features(c);
                 }
                 (*c).with_tty(|tty| tty.queries.have_sync = true);
@@ -325,14 +325,14 @@ unsafe fn tty_keys_answer(c: *mut client, answer: Answer) {
             }
             Answer::SecondaryDeviceAttributes { terminal } => {
                 if let Some(terminal) = terminal {
-                    tty_default_features(c, terminal, 0);
+                    tty_default_features(&mut *c, terminal, 0);
                 }
                 tty_update_features(c);
                 (*c).with_tty(|tty| tty.queries.have_da2 = true);
             }
             Answer::ExtendedDeviceAttributes { name, terminal } => {
                 if let Some(terminal) = terminal {
-                    tty_default_features(c, terminal, 0);
+                    tty_default_features(&mut *c, terminal, 0);
                 }
                 (*c).term_type = Some(String::from_utf8_lossy(&name).into_owned());
                 tty_update_features(c);

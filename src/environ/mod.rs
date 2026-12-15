@@ -75,7 +75,7 @@ pub unsafe fn environ_update(oo: *mut options, src: &Environ, dst: &mut Environ)
 
 /// fnmatch(3) with no flags on byte strings. Neither can contain NUL: a
 /// pattern comes from a C string option and a name from a C environment.
-fn fnmatch_bytes(pattern: &[u8], name: &[u8]) -> bool {
+pub(crate) fn fnmatch_bytes(pattern: &[u8], name: &[u8]) -> bool {
     let (Ok(pattern), Ok(name)) = (CString::new(pattern), CString::new(name)) else {
         return false;
     };

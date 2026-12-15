@@ -227,8 +227,7 @@ pub unsafe extern "C-unwind" fn client_main(
         let msg: msgtype;
         let mut tio: termios = zeroed();
         let mut saved_tio: termios = zeroed();
-        let mut caps: *mut *mut u8 = null_mut();
-        let mut ncaps: u32 = 0;
+        let mut caps = Vec::new();
         let values: Vec<args_value>;
 
         if shell_command().is_some() {
@@ -316,15 +315,14 @@ pub unsafe extern "C-unwind" fn client_main(
 
         if isatty(STDIN_FILENO) != 0
             && !termname.is_empty()
-            && let Err(cause) = tty_term_read_list(
-                termname.as_ptr().cast(),
-                STDIN_FILENO,
-                &raw mut caps,
-                &raw mut ncaps,
-            )
         {
-            eprintln!("{cause}");
-            return 1;
+            match tty_term_read_list(&termname) {
+                Ok(list) => caps = list,
+                Err(cause) => {
+                    eprintln!("{cause}");
+                    return 1;
+                }
+            }
         }
 
         if ptm_fd() != -1 {
@@ -354,8 +352,7 @@ pub unsafe extern "C-unwind" fn client_main(
             tcsetattr(STDIN_FILENO, TCSANOW, &tio);
         }
 
-        client_send_identify(ttynam, &termname, caps, ncaps, cwd, feat);
-        tty_term_free_list(caps, ncaps);
+        client_send_identify(ttynam, &termname, &caps, cwd, feat);
         proc_flush_peer(CLIENT_PEER);
 
         if msg == msgtype::MSG_COMMAND {
@@ -513,8 +510,7 @@ fn client_wait_exit(fd: i32) {
 unsafe fn client_send_identify(
     ttynam: *const u8,
     termname: &CStr,
-    caps: *const *mut u8,
-    ncaps: u32,
+    caps: &[CString],
     cwd: &CStr,
     mut feat: i32,
 ) {
@@ -566,14 +562,9 @@ unsafe fn client_send_identify(
             cwd.to_bytes_with_nul().len(),
         );
 
-        for i in 0..ncaps {
-            proc_send(
-                CLIENT_PEER,
-                msgtype::MSG_IDENTIFY_TERMINFO,
-                -1,
-                *caps.add(i as usize) as _,
-                strlen(*caps.add(i as usize)) + 1,
-            );
+        for cap in caps {
+            let cap = cap.as_bytes_with_nul();
+            proc_send(CLIENT_PEER, msgtype::MSG_IDENTIFY_TERMINFO, -1, cap.as_ptr().cast(), cap.len());
         }
 
         let fd = dup(STDIN_FILENO);

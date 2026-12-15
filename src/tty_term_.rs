@@ -21,7 +21,7 @@
 use terminfo_lean::locate::locate;
 use terminfo_lean::parse::parse;
 
-use crate::libc::fnmatch;
+use crate::environ::fnmatch_bytes;
 use crate::options_::*;
 use crate::*;
 
@@ -44,41 +44,25 @@ impl tty {
 /// pattern, matches the terminal `name`, each without that field
 /// (terminal-features and terminal-overrides are lists of
 /// `pattern:value:value`).
-///
-/// # Safety
-/// The global options must be set up.
-unsafe fn tty_term_matching(option: &str, name: &[u8]) -> Vec<String> {
-    unsafe {
-        let Ok(name) = CString::new(name) else {
-            return Vec::new();
+fn tty_term_matching(option: &str, name: &[u8]) -> Vec<String> {
+    let mut matching = Vec::new();
+    for (_, value) in global_option_array_strings(option) {
+        let s = value.to_bytes();
+        let mut offset = 0;
+        let Some(first) = override_next(s, &mut offset) else {
+            continue;
         };
-        let mut matching = Vec::new();
-        let o = options_get_only(GLOBAL_OPTIONS, option);
-        for (_, value) in options_array_strings(o) {
-            let s = value.to_bytes();
-            let mut offset = 0;
-            let Some(first) = override_next(s, &mut offset) else {
-                continue;
-            };
-            let Ok(pattern) = CString::new(first) else {
-                continue;
-            };
-            if fnmatch(pattern.as_ptr().cast(), name.as_ptr().cast(), 0) == 0 {
-                matching.push(String::from_utf8_lossy(&s[offset..]).into_owned());
-            }
+        if fnmatch_bytes(&first, name) {
+            matching.push(String::from_utf8_lossy(&s[offset..]).into_owned());
         }
-        matching
     }
+    matching
 }
 
 /// Applies terminal-overrides to `term` again and works out its flags
 /// and line drawing set (`tty_term_apply_overrides`).
-///
-/// # Safety
-/// The global options must be set up.
-pub unsafe fn tty_term_apply_overrides(term: &mut Term) {
-    // SAFETY: the caller has the options set up.
-    let overrides = unsafe { tty_term_matching("terminal-overrides", term.name()) };
+pub fn tty_term_apply_overrides(term: &mut Term) {
+    let overrides = tty_term_matching("terminal-overrides", term.name());
     let overrides: Vec<&str> = overrides.iter().map(String::as_str).collect();
     term.apply_overrides(&overrides);
 }
@@ -121,29 +105,15 @@ pub unsafe fn tty_term_create(c: *mut client) -> Result<Box<Term>, String> {
 /// Reads a list of feature names for client `c`
 /// (`tty_parse_client_features`): a feature that a name with `@` took
 /// out stays out for this client.
-///
-/// # Safety
-/// `c` must be a valid client.
-pub unsafe fn tty_parse_client_features(c: *mut client, s: &str, separators: &[u8]) {
-    unsafe {
-        tty_features::parse(
-            s,
-            separators,
-            &mut (*c).term_features,
-            Some(&mut (*c).term_nofeatures),
-        );
-    }
+pub fn tty_parse_client_features(c: &mut client, s: &str, separators: &[u8]) {
+    tty_features::parse(s, separators, &mut c.term_features, Some(&mut c.term_nofeatures));
 }
 
 /// Adds the features a terminal is known to have by the name and
 /// version it reports to client `c` (`tty_default_features`).
-///
-/// # Safety
-/// `c` must be a valid client.
-pub unsafe fn tty_default_features(c: *mut client, name: &str, version: u32) {
+pub fn tty_default_features(c: &mut client, name: &str, version: u32) {
     if let Some(list) = tty_features::defaults(name, version) {
-        // SAFETY: the caller passes a valid client.
-        unsafe { tty_parse_client_features(c, list, b",") };
+        tty_parse_client_features(c, list, b",");
     }
 }
 
@@ -152,126 +122,90 @@ pub unsafe fn tty_default_features(c: *mut client, name: &str, version: u32) {
 /// (`tty_apply_features` with its caller's `tty_term_apply_overrides`).
 /// The utf8 feature makes the client one with UTF-8, in its flags and
 /// in its tty's copy.
-///
-/// # Safety
-/// `c` must be a valid client with an open terminal.
-pub unsafe fn tty_term_apply_client_features(c: *mut client) {
-    unsafe {
-        let feat = (*c).term_features.without((*c).term_nofeatures);
-        let utf8 = (*c).with_tty(|tty| {
-            let term = tty.term.as_deref_mut()?;
-            if tty_features::apply(term, feat) {
-                tty_term_apply_overrides(term);
-            }
-            let utf8 = term.features().has_utf8();
-            if utf8 {
-                tty.utf8 = true;
-            }
-            Some(utf8)
-        });
-        if utf8 == Some(true) {
-            (*c).flags |= client_flag::UTF8;
+pub fn tty_term_apply_client_features(c: &mut client) {
+    let feat = c.term_features.without(c.term_nofeatures);
+    let utf8 = c.with_tty(|tty| {
+        let term = tty.term.as_deref_mut()?;
+        if tty_features::apply(term, feat) {
+            tty_term_apply_overrides(term);
         }
+        let utf8 = term.features().has_utf8();
+        if utf8 {
+            tty.utf8 = true;
+        }
+        Some(utf8)
+    });
+    if utf8 == Some(true) {
+        c.flags |= client_flag::UTF8;
     }
 }
 
 /// Reads the capabilities of terminal `name` from terminfo, on the
 /// client, as the `name=value` strings sent to the server
 /// (`tty_term_read_list`).
-///
-/// # Safety
-/// `name` must be a valid C string and `caps` and `ncaps` writable.
-pub unsafe fn tty_term_read_list(
-    name: *const u8,
-    _fd: i32,
-    caps: *mut *mut *mut u8,
-    ncaps: *mut u32,
-) -> Result<(), String> {
-    unsafe {
-        // setupterm's errors, as tty-term.c words them: no entry for the
-        // name is "missing or unsuitable", and a hardcopy terminal is
-        // refused by name.
-        let Ok(terminfo_path) = locate(cstr_to_str(name)) else {
-            return Err(format!("missing or unsuitable terminal: {}", _s(name)));
-        };
+pub fn tty_term_read_list(name: &CStr) -> Result<Vec<CString>, String> {
+    let shown = String::from_utf8_lossy(name.to_bytes());
+    // setupterm's errors, as tty-term.c words them: no entry for the
+    // name is "missing or unsuitable", and a hardcopy terminal is
+    // refused by name.
+    let Some(terminfo_path) = name.to_str().ok().and_then(|n| locate(n).ok()) else {
+        return Err(format!("missing or unsuitable terminal: {shown}"));
+    };
 
-        let Ok(terminfo_buffer) = std::fs::read(terminfo_path) else {
-            return Err(format!(
-                "can't read terminfo database for terminal: {}",
-                _s(name)
-            ));
-        };
+    let Ok(terminfo_buffer) = std::fs::read(terminfo_path) else {
+        return Err(format!("can't read terminfo database for terminal: {shown}"));
+    };
 
-        let Ok(terminfo) = parse(&terminfo_buffer) else {
-            return Err(format!(
-                "can't parse terminfo database for terminal: {}",
-                _s(name)
-            ));
-        };
+    let Ok(terminfo) = parse(&terminfo_buffer) else {
+        return Err(format!("can't parse terminfo database for terminal: {shown}"));
+    };
 
-        // With 3.8 and ncurses a generic terminal (gn) gets the hardcopy
-        // message too, which the test pins.
-        if terminfo.booleans.contains("hc") || terminfo.booleans.contains("gn") {
-            return Err(format!("can't use hardcopy terminal: {}", _s(name)));
-        }
-
-        *ncaps = 0;
-        *caps = null_mut();
-
-        for ent in &CODES {
-            let value: Vec<u8> = match ent.kind {
-                CodeKind::None => continue,
-                CodeKind::String => {
-                    let Some(s) = terminfo.strings.get(ent.name) else {
-                        continue;
-                    };
-                    s.to_vec()
-                }
-                CodeKind::Number => {
-                    let Some(n) = terminfo.numbers.get(ent.name) else {
-                        continue;
-                    };
-                    n.to_string().into_bytes()
-                }
-                CodeKind::Flag => {
-                    if terminfo.booleans.contains(ent.name) {
-                        b"1".to_vec()
-                    } else if STANDARD_FLAGS.contains(&ent.name) {
-                        // tigetflag gives 0 for a flag of terminfo's own
-                        // that the terminal lacks, and tmux sends that.
-                        // A flag terminfo does not know is left out.
-                        b"0".to_vec()
-                    } else {
-                        continue;
-                    }
-                }
-            };
-            let mut line = ent.name.as_bytes().to_vec();
-            line.push(b'=');
-            line.extend_from_slice(&value);
-            line.push(0);
-            *caps = xreallocarray((*caps).cast(), (*ncaps) as usize + 1, size_of::<*mut u8>())
-                .as_ptr()
-                .cast();
-            *(*caps).add(*ncaps as usize) = xstrdup(line.as_ptr()).as_ptr();
-            (*ncaps) += 1;
-        }
-
-        Ok(())
+    // With 3.8 and ncurses a generic terminal (gn) gets the hardcopy
+    // message too, which the test pins.
+    if terminfo.booleans.contains("hc") || terminfo.booleans.contains("gn") {
+        return Err(format!("can't use hardcopy terminal: {shown}"));
     }
-}
 
-/// Frees a list from [`tty_term_read_list`].
-///
-/// # Safety
-/// `caps` must be such a list of `ncaps` strings, not freed yet.
-pub unsafe fn tty_term_free_list(caps: *mut *mut u8, ncaps: u32) {
-    unsafe {
-        for i in 0..ncaps {
-            free_(*caps.add(i as usize));
-        }
-        free_(caps);
+    let mut caps = Vec::new();
+
+    for ent in &CODES {
+        let value: Vec<u8> = match ent.kind {
+            CodeKind::None => continue,
+            CodeKind::String => {
+                let Some(s) = terminfo.strings.get(ent.name) else {
+                    continue;
+                };
+                s.to_vec()
+            }
+            CodeKind::Number => {
+                let Some(n) = terminfo.numbers.get(ent.name) else {
+                    continue;
+                };
+                n.to_string().into_bytes()
+            }
+            CodeKind::Flag => {
+                if terminfo.booleans.contains(ent.name) {
+                    b"1".to_vec()
+                } else if STANDARD_FLAGS.contains(&ent.name) {
+                    // tigetflag gives 0 for a flag of terminfo's own
+                    // that the terminal lacks, and tmux sends that.
+                    // A flag terminfo does not know is left out.
+                    b"0".to_vec()
+                } else {
+                    continue;
+                }
+            }
+        };
+        let mut line = ent.name.as_bytes().to_vec();
+        line.push(b'=');
+        line.extend_from_slice(&value);
+        // A capability with a NUL in it is cut there, as C's
+        // strlen would.
+        line.truncate(line.iter().position(|&b| b == 0).unwrap_or(line.len()));
+        caps.push(CString::new(line).expect("cut at the first NUL"));
     }
+
+    Ok(caps)
 }
 
 /// Whether the terminal has the capability (`tty_term_has`).
@@ -342,14 +276,9 @@ pub fn tty_term_has_name(term: &Term, name: &[u8]) -> bool {
 
 /// Whether the terminal has the feature called `name`
 /// (`tty_feature_present`). `utf8` asks the client.
-///
-/// # Safety
-/// `c` must be a valid client with an open terminal.
-pub unsafe fn tty_feature_present(c: *mut client, name: &[u8]) -> bool {
-    unsafe {
-        let utf8 = (*c).flags.intersects(client_flag::UTF8);
-        (*c).has_tty_term() && (*c).with_tty_term(|term| tty_features::present(term, name, utf8))
-    }
+pub fn tty_feature_present(c: &client, name: &[u8]) -> bool {
+    let utf8 = c.flags.intersects(client_flag::UTF8);
+    c.has_tty_term() && c.with_tty_term(|term| tty_features::present(term, name, utf8))
 }
 
 
