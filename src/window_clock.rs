@@ -290,8 +290,12 @@ pub unsafe fn window_clock_draw_screen(wme: NonNull<window_mode_entry>) {
         // 12 or 24 hours, with seconds as 12-with-seconds (2) and
         // 24-with-seconds (3).
         if style == 0 || style == 2 {
-            let format = if style == 2 { c!("%l:%M:%S ") } else { c!("%l:%M ") };
+            // %l as %I with its leading zero a space: musl has no %l.
+            let format = if style == 2 { c!("%I:%M:%S ") } else { c!("%I:%M ") };
             libc::strftime(&raw mut tim as _, SIZEOF_TIM, format, libc::localtime(&raw mut t));
+            if tim[0] == b'0' {
+                tim[0] = b' ';
+            }
             if (*tm).tm_hour >= 12 {
                 strlcat(&raw mut tim as _, c!("PM"), SIZEOF_TIM);
             } else {
