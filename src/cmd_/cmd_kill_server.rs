@@ -16,30 +16,30 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFlag};
 
-pub static CMD_KILL_SERVER_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_KILL_SERVER_ENTRY: CmdEntry = CmdEntry {
     name: "kill-server",
     alias: None,
 
     args: args_parse::new("", 0, 0, None),
     usage: "",
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_kill_server_exec,
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
-pub static CMD_START_SERVER_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_START_SERVER_ENTRY: CmdEntry = CmdEntry {
     name: "start-server",
     alias: Some("start"),
     args: args_parse::new("", 0, 0, None),
     usage: "",
-    flags: cmd_flag::CMD_STARTSERVER,
+    flags: CmdFlag::CMD_STARTSERVER,
     exec: cmd_start_server_exec,
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
 /// kill-server: the server exits, as on SIGTERM, once the command

@@ -548,7 +548,7 @@ pub unsafe fn control_write_output(c: *mut Client, wp: *mut WindowPane) {
 }
 
 /// Reports a command line that did not parse, in a guard block.
-unsafe fn control_error(item: *mut cmdq_item, error: &ByteText) -> cmd_retval {
+unsafe fn control_error(item: *mut CmdqItem, error: &ByteText) -> CmdRetval {
     unsafe {
         let c = cmdq_get_client(item);
 
@@ -556,7 +556,7 @@ unsafe fn control_error(item: *mut cmdq_item, error: &ByteText) -> cmd_retval {
         control_write!(c, "parse error: {}", error);
         cmdq_guard(item, c!("error"), true);
     }
-    cmd_retval::CMD_RETURN_NORMAL
+    CmdRetval::CMD_RETURN_NORMAL
 }
 
 /// Read callback: reads data from the control client fd, parses lines as commands.
@@ -589,7 +589,7 @@ unsafe fn control_read_fire(cid: ClientId) {
             }
 
             let state =
-                cmdq_new_state(null_mut(), null_mut(), cmdq_state_flags::CMDQ_STATE_CONTROL);
+                cmdq_new_state(null_mut(), null_mut(), CmdqStateFlags::CMDQ_STATE_CONTROL);
             // A control client may send bytes that are not UTF-8.
             if let Err(error) = cmd_parse_and_append(&line, None, c, Some(&state)) {
                 let error = ByteText::from(error.into_bytes());

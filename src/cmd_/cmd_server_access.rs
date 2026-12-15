@@ -20,19 +20,19 @@
 use crate::ByteText;
 use crate::cmd_::context::{AclChange, CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope};
 use crate::server_acl::AclId;
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFlag};
 
-pub static CMD_SERVER_ACCESS_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SERVER_ACCESS_ENTRY: CmdEntry = CmdEntry {
     name: "server-access",
     alias: None,
 
     args: args_parse::new("adglrw", 0, 1, None),
     usage: "[-adglrw] [-t target-pane] [user|group]",
 
-    flags: cmd_flag::CMD_CLIENT_CANFAIL,
+    flags: CmdFlag::CMD_CLIENT_CANFAIL,
     exec: cmd_server_access_exec,
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
 /// What server-access reports, with C's messages. `kind` is "user" or

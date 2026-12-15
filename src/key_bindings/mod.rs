@@ -188,9 +188,9 @@ pub unsafe fn key_bindings_remove_table(name: &[u8]) {
     }
 }
 
-unsafe fn key_bindings_init_done(_item: *mut cmdq_item, _data: *mut c_void) -> cmd_retval {
+unsafe fn key_bindings_init_done(_item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
     with_key_tables(KeyTables::snapshot_defaults);
-    cmd_retval::CMD_RETURN_NORMAL
+    CmdRetval::CMD_RETURN_NORMAL
 }
 
 macro_rules! DEFAULT_SESSION_MENU {
@@ -662,27 +662,27 @@ pub unsafe fn key_bindings_init() {
     }
 }
 
-pub unsafe fn key_bindings_read_only(item: *mut cmdq_item, _data: *mut c_void) -> cmd_retval {
+pub unsafe fn key_bindings_read_only(item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
     unsafe {
         cmdq_error!(item, "client is read-only");
     }
-    cmd_retval::CMD_RETURN_ERROR
+    CmdRetval::CMD_RETURN_ERROR
 }
 
 pub unsafe fn key_bindings_dispatch(
     bd: &KeyBinding,
-    item: *mut cmdq_item,
+    item: *mut CmdqItem,
     c: *mut Client,
     event: *mut KeyEvent,
-    fs: *mut cmd_find_state,
-) -> *mut cmdq_item {
+    fs: *mut CmdFindState,
+) -> *mut CmdqItem {
     unsafe {
-        let mut flags = cmdq_state_flags::empty();
+        let mut flags = CmdqStateFlags::empty();
 
         let readonly = if c.is_null() || !(*c).flags.intersects(ClientFlag::READONLY) {
             true
         } else {
-            cmd_list_all_have(bd.cmds.as_ptr(), cmd_flag::CMD_READONLY)
+            cmd_list_all_have(bd.cmds.as_ptr(), CmdFlag::CMD_READONLY)
         };
 
         let new_items;
@@ -690,7 +690,7 @@ pub unsafe fn key_bindings_dispatch(
             new_items = cmdq_get_callback!(key_bindings_read_only, null_mut());
         } else {
             if bd.repeat {
-                flags |= cmdq_state_flags::CMDQ_STATE_REPEAT;
+                flags |= CmdqStateFlags::CMDQ_STATE_REPEAT;
             }
             let new_state = cmdq_new_state(fs, event, flags);
             new_items = cmdq_get_command(bd.cmds.as_ptr(), Some(&new_state));

@@ -1072,7 +1072,7 @@ struct WindowMode {
     flags: WindowModeFlags,
     default_format: Option<&'static str>,
 
-    init: unsafe fn(NonNull<WindowModeEntry>, *mut cmd_find_state, *mut args) -> *mut Screen,
+    init: unsafe fn(NonNull<WindowModeEntry>, *mut CmdFindState, *mut args) -> *mut Screen,
     free: unsafe fn(NonNull<WindowModeEntry>),
     resize: unsafe fn(NonNull<WindowModeEntry>, u32, u32),
     update: Option<unsafe fn(NonNull<WindowModeEntry>)>,
@@ -1813,7 +1813,7 @@ impl args_parse {
 /// Command find structures.
 
 #[derive(Copy, Clone, Default)]
-enum cmd_find_type {
+enum CmdFindType {
     #[default]
     CMD_FIND_PANE,
     CMD_FIND_WINDOW,
@@ -1821,9 +1821,9 @@ enum cmd_find_type {
 }
 
 #[derive(Copy, Clone, Default)]
-struct cmd_find_state {
-    flags: cmd_find_flags,
-    current: *mut cmd_find_state,
+struct CmdFindState {
+    flags: CmdFindFlags,
+    current: *mut CmdFindState,
 
     s: Option<SessionId>,
     wl: Option<WinlinkId>,
@@ -1836,7 +1836,7 @@ bitflags::bitflags! {
     // Command find flags.
     #[repr(transparent)]
     #[derive(Copy, Clone, Default, Eq, PartialEq)]
-    struct cmd_find_flags: i32 {
+    struct CmdFindFlags: i32 {
         const CMD_FIND_PREFER_UNATTACHED = 0x1;
         const CMD_FIND_QUIET = 0x2;
         const CMD_FIND_WINDOW_INDEX = 0x4;
@@ -1852,25 +1852,25 @@ bitflags::bitflags! {
 struct CmdListInner {
     references: i32,
     group: u32,
-    list: Vec<*mut cmd>,
+    list: Vec<*mut Cmd>,
 }
 
 // Command return values.
 #[repr(i32)]
 #[derive(Copy, Clone, Eq, PartialEq)]
-enum cmd_retval {
+enum CmdRetval {
     CMD_RETURN_ERROR = -1,
     CMD_RETURN_NORMAL = 0,
     CMD_RETURN_WAIT,
     CMD_RETURN_STOP,
 }
 
-type cmd_parse_result = Result<*mut CmdListInner, CString>;
+type CmdParseResult = Result<*mut CmdListInner, CString>;
 
 bitflags::bitflags! {
     #[repr(transparent)]
     #[derive(Copy, Clone, Eq, PartialEq)]
-    struct cmd_parse_input_flags: i32 {
+    struct CmdParseInputFlags: i32 {
         const CMD_PARSE_QUIET = 0x1;
         const CMD_PARSE_PARSEONLY = 0x2;
         const CMD_PARSE_NOALIAS = 0x4;
@@ -1882,38 +1882,38 @@ bitflags::bitflags! {
 #[repr(transparent)]
 #[derive(Default)]
 struct AtomicCmdParseInputFlags(std::sync::atomic::AtomicI32);
-impl From<cmd_parse_input_flags> for AtomicCmdParseInputFlags {
-    fn from(value: cmd_parse_input_flags) -> Self {
+impl From<CmdParseInputFlags> for AtomicCmdParseInputFlags {
+    fn from(value: CmdParseInputFlags) -> Self {
         Self(std::sync::atomic::AtomicI32::new(value.bits()))
     }
 }
 impl AtomicCmdParseInputFlags {
     /// The flags as they are now.
-    fn get(&self) -> cmd_parse_input_flags {
-        cmd_parse_input_flags::from_bits_retain(self.0.load(std::sync::atomic::Ordering::SeqCst))
+    fn get(&self) -> CmdParseInputFlags {
+        CmdParseInputFlags::from_bits_retain(self.0.load(std::sync::atomic::Ordering::SeqCst))
     }
 
-    fn intersects(&self, rhs: cmd_parse_input_flags) -> bool {
-        cmd_parse_input_flags::from_bits(self.0.load(std::sync::atomic::Ordering::SeqCst))
+    fn intersects(&self, rhs: CmdParseInputFlags) -> bool {
+        CmdParseInputFlags::from_bits(self.0.load(std::sync::atomic::Ordering::SeqCst))
             .unwrap()
             .intersects(rhs)
     }
 }
-impl std::ops::BitOrAssign<cmd_parse_input_flags> for &AtomicCmdParseInputFlags {
-    fn bitor_assign(&mut self, rhs: cmd_parse_input_flags) {
+impl std::ops::BitOrAssign<CmdParseInputFlags> for &AtomicCmdParseInputFlags {
+    fn bitor_assign(&mut self, rhs: CmdParseInputFlags) {
         self.0
             .fetch_or(rhs.bits(), std::sync::atomic::Ordering::SeqCst);
     }
 }
-impl std::ops::BitAndAssign<cmd_parse_input_flags> for &AtomicCmdParseInputFlags {
-    fn bitand_assign(&mut self, rhs: cmd_parse_input_flags) {
+impl std::ops::BitAndAssign<CmdParseInputFlags> for &AtomicCmdParseInputFlags {
+    fn bitand_assign(&mut self, rhs: CmdParseInputFlags) {
         self.0
             .fetch_and(rhs.bits(), std::sync::atomic::Ordering::SeqCst);
     }
 }
 
 #[derive(Default)]
-struct cmd_parse_input<'a> {
+struct CmdParseInput<'a> {
     flags: AtomicCmdParseInputFlags,
 
     file: Option<&'a str>,
@@ -1923,17 +1923,17 @@ struct cmd_parse_input<'a> {
     /// a tree with it and source-file -v prints to it. Set only for the
     /// call that parses, null otherwise (a prepared command keeps only
     /// whether it parses for its item, `args_command_state.wait`).
-    item: *mut cmdq_item,
+    item: *mut CmdqItem,
     /// The client the commands come from, by ID.
     c: Option<ClientId>,
-    fs: cmd_find_state,
+    fs: CmdFindState,
 }
 
 bitflags::bitflags! {
     /// Command queue flags.
     #[repr(transparent)]
     #[derive(Copy, Clone, Eq, PartialEq)]
-    struct cmdq_state_flags: i32 {
+    struct CmdqStateFlags: i32 {
         const CMDQ_STATE_REPEAT = 0x1;
         const CMDQ_STATE_CONTROL = 0x2;
         const CMDQ_STATE_NOHOOKS = 0x4;
@@ -1941,27 +1941,27 @@ bitflags::bitflags! {
 }
 
 // Command queue callback.
-type cmdq_cb = Option<unsafe fn(*mut cmdq_item, *mut c_void) -> cmd_retval>;
+type CmdqCb = Option<unsafe fn(*mut CmdqItem, *mut c_void) -> CmdRetval>;
 
 // Command definition flag.
 
 #[derive(Copy, Clone, Default)]
-struct cmd_entry_flag {
+struct CmdEntryFlag {
     flag: u8,
-    type_: cmd_find_type,
-    flags: cmd_find_flags,
+    type_: CmdFindType,
+    flags: CmdFindFlags,
 }
 
-impl cmd_entry_flag {
-    const fn new(flag: u8, type_: cmd_find_type, flags: cmd_find_flags) -> Self {
+impl CmdEntryFlag {
+    const fn new(flag: u8, type_: CmdFindType, flags: CmdFindFlags) -> Self {
         Self { flag, type_, flags }
     }
 
     const fn zeroed() -> Self {
         Self {
             flag: b'\0',
-            type_: cmd_find_type::CMD_FIND_PANE,
-            flags: cmd_find_flags::empty(),
+            type_: CmdFindType::CMD_FIND_PANE,
+            flags: CmdFindFlags::empty(),
         }
     }
 }
@@ -1969,7 +1969,7 @@ impl cmd_entry_flag {
 bitflags::bitflags! {
     #[repr(transparent)]
     #[derive(Copy, Clone, Eq, PartialEq)]
-    struct cmd_flag: i32 {
+    struct CmdFlag: i32 {
         const CMD_STARTSERVER = 0x1;
         const CMD_READONLY = 0x2;
         const CMD_AFTERHOOK = 0x4;
@@ -1981,17 +1981,17 @@ bitflags::bitflags! {
 
 // Command definition.
 
-struct cmd_entry {
+struct CmdEntry {
     name: &'static str,
     alias: Option<&'static str>,
 
     args: args_parse,
     usage: &'static str,
 
-    source: cmd_entry_flag,
-    target: cmd_entry_flag,
+    source: CmdEntryFlag,
+    target: CmdEntryFlag,
 
-    flags: cmd_flag,
+    flags: CmdFlag,
 
     /// What the command does, run in a [`cmd_::context::CmdCtx`].
     exec: cmd_::context::CmdExecFn,
@@ -2158,7 +2158,7 @@ struct Client {
     name: String,
     peer: PeerId,
     /// The client's command queue.
-    queue: cmdq_list,
+    queue: CmdqList,
 
     windows: ClientWindows,
 
@@ -2243,7 +2243,7 @@ struct Client {
     /// its answers is `prompt_wait`.
     prompt: Option<Box<prompt::Prompt>>,
     /// The target the prompt was opened with, for expanding its message.
-    prompt_state: cmd_find_state,
+    prompt_state: CmdFindState,
     /// The command waiting for the answers of the status line prompt.
     prompt_wait: Option<Box<cmd_::run::PromptWait>>,
 
@@ -2306,7 +2306,7 @@ const SPAWN_FLOATOVERZOOM: spawn_flags = spawn_flags::SPAWN_FLOATOVERZOOM;
 
 /// Spawn common context.
 struct spawn_context {
-    item: *mut cmdq_item,
+    item: *mut CmdqItem,
 
     s: Option<SessionId>,
     wl: Option<WinlinkId>,

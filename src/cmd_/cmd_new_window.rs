@@ -20,20 +20,20 @@ use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope};
 use crate::cmd_::pane_op::SpawnRequest;
 use crate::cmd_::window_op::{NewWindow, WindowOp};
-use crate::{args_parse, clean_name, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, clean_name, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
-pub static CMD_NEW_WINDOW_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_NEW_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "new-window",
     alias: Some("neww"),
 
     args: args_parse::new("abc:de:EF:kn:PSt:", 0, -1, None),
     usage: "[-abdEkPS] [-c start-directory] [-e environment] [-F format] [-n window-name] [-t target-window] [shell-command [argument ...]]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::CMD_FIND_WINDOW_INDEX),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::CMD_FIND_WINDOW_INDEX),
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_new_window_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
 /// new-window's errors, with C's messages.

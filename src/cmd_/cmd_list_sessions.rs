@@ -17,19 +17,19 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope, FormatValue};
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFlag};
 
-pub static CMD_LIST_SESSIONS_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_LIST_SESSIONS_ENTRY: CmdEntry = CmdEntry {
     name: "list-sessions",
     alias: Some("ls"),
 
     args: args_parse::new("F:f:O:r", 0, 0, None),
     usage: "[-r] [-F format] [-f filter] [-O order]",
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_list_sessions_exec,
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
 const LIST_SESSIONS_TEMPLATE: &[u8] = b"#{session_name}: #{session_windows} windows (created #{t:session_created})#{?session_grouped, (group ,}#{session_group}#{?session_grouped,),}#{?session_attached, (attached),}";

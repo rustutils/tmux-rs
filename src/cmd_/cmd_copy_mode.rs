@@ -18,33 +18,33 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::mode_op::{CopyMode, Mode, ModeOp};
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
-pub static CMD_COPY_MODE_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_COPY_MODE_ENTRY: CmdEntry = CmdEntry {
     name: "copy-mode",
     alias: None,
 
     args: args_parse::new("dekHMqs:t:u", 0, 0, None),
     usage: "[-dekHMqu] [-s src-pane] [-t target-pane]",
 
-    source: cmd_entry_flag::new(b's', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
+    source: CmdEntryFlag::new(b's', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
 
-    flags: cmd_flag::CMD_AFTERHOOK.union(cmd_flag::CMD_READONLY),
+    flags: CmdFlag::CMD_AFTERHOOK.union(CmdFlag::CMD_READONLY),
     exec: cmd_copy_mode_exec,
 };
 
-pub static CMD_CLOCK_MODE_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_CLOCK_MODE_ENTRY: CmdEntry = CmdEntry {
     name: "clock-mode",
     alias: None,
 
     args: args_parse::new("t:", 0, 0, None),
     usage: "[-t target-pane]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
-    source: cmd_entry_flag::zeroed(),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    source: CmdEntryFlag::zeroed(),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_clock_mode_exec,
 };
 

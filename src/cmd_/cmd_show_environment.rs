@@ -19,24 +19,24 @@ use crate::ByteText;
 use crate::cmd_::cmd_set_environment::{EnvironError, environ_session};
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::environ::EnvironEntry;
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
-pub static CMD_SHOW_ENVIRONMENT_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SHOW_ENVIRONMENT_ENTRY: CmdEntry = CmdEntry {
     name: "show-environment",
     alias: Some("showenv"),
 
     args: args_parse::new("hgst:", 0, 1, None),
     usage: "[-hgs] [-t target-session] [variable]",
 
-    target: cmd_entry_flag::new(
+    target: CmdEntryFlag::new(
         b't',
-        cmd_find_type::CMD_FIND_SESSION,
-        cmd_find_flags::CMD_FIND_CANFAIL,
+        CmdFindType::CMD_FIND_SESSION,
+        CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_show_environment_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
 /// Escapes a value for double quotes in a POSIX shell: `$`, `` ` ``, `"`

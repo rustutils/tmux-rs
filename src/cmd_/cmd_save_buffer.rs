@@ -18,32 +18,32 @@
 use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FileDone};
 use crate::paste::PasteBuffer;
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFlag};
 
-pub static CMD_SAVE_BUFFER_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SAVE_BUFFER_ENTRY: CmdEntry = CmdEntry {
     name: "save-buffer",
     alias: Some("saveb"),
 
     args: args_parse::new("ab:", 1, 1, None),
     usage: "[-a] [-b buffer-name] path",
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_save_buffer_exec,
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
-pub static CMD_SHOW_BUFFER_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SHOW_BUFFER_ENTRY: CmdEntry = CmdEntry {
     name: "show-buffer",
     alias: Some("showb"),
 
     args: args_parse::new("b:", 0, 0, None),
     usage: "[-b buffer-name]",
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_show_buffer_exec,
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
 /// Errors of save-buffer and show-buffer, with C's messages.

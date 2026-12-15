@@ -332,7 +332,7 @@ unsafe fn panes_data<'a>(wme: NonNull<WindowModeEntry>) -> &'a mut PanesData {
 
 /// Starts the mode with what the command worked out (`window_panes_init`).
 /// Without it (another caller) the mode does not start.
-unsafe fn window_panes_init(wme: NonNull<WindowModeEntry>, _fs: *mut cmd_find_state, _args: *mut args) -> *mut Screen {
+unsafe fn window_panes_init(wme: NonNull<WindowModeEntry>, _fs: *mut CmdFindState, _args: *mut args) -> *mut Screen {
     unsafe {
         let Some(start) = (*wme.as_ptr()).start.take() else {
             return null_mut();

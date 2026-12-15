@@ -18,26 +18,26 @@
 use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, EnvironChange};
 use crate::{
-    SessionId, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type,
-    cmd_flag,
+    SessionId, args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType,
+    CmdFlag,
 };
 
-pub static CMD_SET_ENVIRONMENT_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SET_ENVIRONMENT_ENTRY: CmdEntry = CmdEntry {
     name: "set-environment",
     alias: Some("setenv"),
 
     args: args_parse::new("Fhgrt:u", 1, 2, None),
     usage: "[-Fhgru] [-t target-session] variable [value]",
 
-    target: cmd_entry_flag::new(
+    target: CmdEntryFlag::new(
         b't',
-        cmd_find_type::CMD_FIND_SESSION,
-        cmd_find_flags::CMD_FIND_CANFAIL,
+        CmdFindType::CMD_FIND_SESSION,
+        CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_set_environment_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
 /// Errors of set-environment and show-environment, with C's messages.

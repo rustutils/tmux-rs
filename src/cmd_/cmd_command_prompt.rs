@@ -31,19 +31,19 @@ use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::wait::{PreparedCommands, PromptAnswer, PromptReply, PromptSpec, WaitOn};
 use crate::prompt::KeyResult;
 use crate::prompt_history::PromptType;
-use crate::{args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_flag, prompt_flags};
+use crate::{args_parse, args_parse_type, CmdEntry, CmdEntryFlag, CmdFlag, prompt_flags};
 
-pub static CMD_COMMAND_PROMPT_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_COMMAND_PROMPT_ENTRY: CmdEntry = CmdEntry {
     name: "command-prompt",
     alias: None,
 
     args: args_parse::new("1CbeFiklI:NPp:t:T:", 0, 1, Some(cmd_command_prompt_args_parse)),
     usage: "[-1CbeFiklNP] [-I inputs] [-p prompts] [-t target-client] [-T prompt-type] [template]",
 
-    flags: cmd_flag::CMD_CLIENT_TFLAG,
+    flags: CmdFlag::CMD_CLIENT_TFLAG,
     exec: cmd_command_prompt_exec,
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
 /// The template may be a command block.

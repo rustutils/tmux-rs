@@ -31,26 +31,26 @@ use crate::cfg::SOURCE_FILE_DEPTH_LIMIT;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FileDone, QuietError};
 use crate::text_bytes::ByteText;
 use crate::{
-    ClientId, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type,
-    cmd_flag, cmd_parse_input_flags,
+    ClientId, args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType,
+    CmdFlag, CmdParseInputFlags,
 };
 
-pub static CMD_SOURCE_FILE_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SOURCE_FILE_ENTRY: CmdEntry = CmdEntry {
     name: "source-file",
     alias: Some("source"),
 
     args: args_parse::new("t:Fnqv", 1, -1, None),
     usage: "[-Fnqv] [-t target-pane] path ...",
 
-    target: cmd_entry_flag::new(
+    target: CmdEntryFlag::new(
         b't',
-        cmd_find_type::CMD_FIND_PANE,
-        cmd_find_flags::CMD_FIND_CANFAIL,
+        CmdFindType::CMD_FIND_PANE,
+        CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_source_file_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
 /// source-file's errors.
@@ -67,7 +67,7 @@ struct Sourcing {
     /// The client whose depth the command raised, None for the commands
     /// without one.
     client: Option<ClientId>,
-    flags: cmd_parse_input_flags,
+    flags: CmdParseInputFlags,
     /// The files to read, in order.
     files: Vec<Vec<u8>>,
     /// The file being read.
@@ -99,19 +99,19 @@ fn cmd_source_file_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     }
     ctx.enter_source(client_id);
 
-    let mut flags = cmd_parse_input_flags::empty();
+    let mut flags = CmdParseInputFlags::empty();
     if args.has('q') {
-        flags |= cmd_parse_input_flags::CMD_PARSE_QUIET;
+        flags |= CmdParseInputFlags::CMD_PARSE_QUIET;
     }
     if args.has('n') {
-        flags |= cmd_parse_input_flags::CMD_PARSE_PARSEONLY;
+        flags |= CmdParseInputFlags::CMD_PARSE_PARSEONLY;
     }
     // Verbose reaches the files a verbose file sources, but not for a
     // control client.
     if !client.is_some_and(|c| c.control)
-        && (args.has('v') || ctx.parse_flags().intersects(cmd_parse_input_flags::CMD_PARSE_VERBOSE))
+        && (args.has('v') || ctx.parse_flags().intersects(CmdParseInputFlags::CMD_PARSE_VERBOSE))
     {
-        flags |= cmd_parse_input_flags::CMD_PARSE_VERBOSE;
+        flags |= CmdParseInputFlags::CMD_PARSE_VERBOSE;
     }
 
     let cwd = quote_for_glob(&ctx.host().cwd(client_id, None));
@@ -135,7 +135,7 @@ fn cmd_source_file_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         match ctx.host().glob(&pattern) {
             Ok(paths) => files.extend(paths),
             Err(error) => {
-                if !error.no_match || !flags.intersects(cmd_parse_input_flags::CMD_PARSE_QUIET) {
+                if !error.no_match || !flags.intersects(CmdParseInputFlags::CMD_PARSE_QUIET) {
                     ctx.error(ByteText::format(format_args!("{}: {}", error.message, ByteText(path.clone()))));
                     failed = true;
                 }
@@ -375,7 +375,7 @@ mod tests {
         let (effects, _, _) = run(&[('v', None)], &["-"], parts(), host(), read());
         assert_eq!(effects[1], "queue -: verbose: set @a 1");
         let mut nested = parts();
-        nested.parse_flags = cmd_parse_input_flags::CMD_PARSE_VERBOSE;
+        nested.parse_flags = CmdParseInputFlags::CMD_PARSE_VERBOSE;
         let (effects, _, _) = run(&[], &["-"], nested, host(), read());
         assert_eq!(effects[1], "queue -: verbose: set @a 1");
         let (effects, _, _) = run(&[('v', None)], &["-"], with_client(true), host(), read());

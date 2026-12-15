@@ -21,76 +21,76 @@ use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::mode_op::{Mode, ModeOp};
 use crate::sort::{SortError, SortOrder};
 use crate::{
-    args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag,
+    args_parse, args_parse_type, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag,
 };
 
-pub static CMD_CHOOSE_TREE_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_CHOOSE_TREE_ENTRY: CmdEntry = CmdEntry {
     name: "choose-tree",
     alias: None,
 
     args: args_parse::new("F:f:GhK:kNO:rst:wyZ", 0, 1, Some(cmd_choose_tree_args_parse)),
     usage: "[-GhkNrswZ] [-F format] [-f filter] [-K key-format] [-O sort-order] [-t target-pane] [template]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
-    source: cmd_entry_flag::zeroed(),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    source: CmdEntryFlag::zeroed(),
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_choose_tree_exec,
 };
 
-pub static CMD_CHOOSE_CLIENT_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_CHOOSE_CLIENT_ENTRY: CmdEntry = CmdEntry {
     name: "choose-client",
     alias: None,
 
     args: args_parse::new("F:f:hiK:kNO:rt:yZ", 0, 1, Some(cmd_choose_tree_args_parse)),
     usage: "[-hikNrZ] [-F format] [-f filter] [-K key-format] [-O sort-order] [-t target-pane] [template]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
-    source: cmd_entry_flag::zeroed(),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    source: CmdEntryFlag::zeroed(),
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_choose_client_exec,
 };
 
-pub static CMD_CHOOSE_BUFFER_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_CHOOSE_BUFFER_ENTRY: CmdEntry = CmdEntry {
     name: "choose-buffer",
     alias: None,
 
     args: args_parse::new("F:f:K:kNO:rt:yZ", 0, 1, Some(cmd_choose_tree_args_parse)),
     usage: "[-kNrZ] [-F format] [-f filter] [-K key-format] [-O sort-order] [-t target-pane] [template]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
-    source: cmd_entry_flag::zeroed(),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    source: CmdEntryFlag::zeroed(),
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_choose_buffer_exec,
 };
 
-pub static CMD_CUSTOMIZE_MODE_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_CUSTOMIZE_MODE_ENTRY: CmdEntry = CmdEntry {
     name: "customize-mode",
     alias: None,
 
     args: args_parse::new("F:f:kNt:yZ", 0, 0, None),
     usage: "[-kNZ] [-F format] [-f filter] [-t target-pane]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
-    source: cmd_entry_flag::zeroed(),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    source: CmdEntryFlag::zeroed(),
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_customize_mode_exec,
 };
 
-pub static CMD_SWITCH_MODE_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SWITCH_MODE_ENTRY: CmdEntry = CmdEntry {
     name: "switch-mode",
     alias: None,
 
     args: args_parse::new("F:kst:wZ", 0, 1, Some(cmd_choose_tree_args_parse)),
     usage: "[-kswZ] [-F format] [-t target-pane] [command]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
-    source: cmd_entry_flag::zeroed(),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    source: CmdEntryFlag::zeroed(),
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_switch_mode_exec,
 };
 

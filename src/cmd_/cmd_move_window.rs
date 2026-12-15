@@ -18,34 +18,34 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, QuietError};
 use crate::cmd_::window_op::{LinkWindow, WindowOp};
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
-pub static CMD_MOVE_WINDOW_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_MOVE_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "move-window",
     alias: Some("movew"),
 
     args: args_parse::new("abdkrs:t:", 0, 0, None),
     usage: "[-abdkr] [-s src-window] [-t dst-window]",
 
-    source: cmd_entry_flag::new(b's', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
+    source: CmdEntryFlag::new(b's', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_move_window_exec,
-    target: cmd_entry_flag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
-pub static CMD_LINK_WINDOW_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_LINK_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "link-window",
     alias: Some("linkw"),
 
     args: args_parse::new("abdks:t:", 0, 0, None),
     usage: "[-abdk] [-s src-window] [-t dst-window]",
 
-    source: cmd_entry_flag::new(b's', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
+    source: CmdEntryFlag::new(b's', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_link_window_exec,
-    target: cmd_entry_flag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
 /// Finds -t (as a window index) and records the link, a move when
@@ -59,7 +59,7 @@ fn link(ctx: &mut CmdCtx<'_>, unlink_source: bool) -> CmdResult {
     let args = ctx.args();
     let found = ctx
         .host()
-        .find_target(args.get('t'), cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::CMD_FIND_WINDOW_INDEX)
+        .find_target(args.get('t'), CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::CMD_FIND_WINDOW_INDEX)
         .ok_or(QuietError)?;
     let Some(target_session) = found.session else {
         debug_assert!(false, "a window target without a session");
@@ -88,7 +88,7 @@ fn cmd_move_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         let target = ctx.args().get('t');
         let found = ctx
             .host()
-            .find_target(target, cmd_find_type::CMD_FIND_SESSION, cmd_find_flags::CMD_FIND_QUIET)
+            .find_target(target, CmdFindType::CMD_FIND_SESSION, CmdFindFlags::CMD_FIND_QUIET)
             .ok_or(QuietError)?;
         let Some(session) = found.session else {
             debug_assert!(false, "a session target without a session");

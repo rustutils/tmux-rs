@@ -223,12 +223,12 @@ unsafe fn window_buffer_get_key(
 
 pub unsafe fn window_buffer_init(
     wme: NonNull<WindowModeEntry>,
-    fs: *mut cmd_find_state,
+    fs: *mut CmdFindState,
     args: *mut args,
 ) -> *mut Screen {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
-        let mut target = cmd_find_state::default();
+        let mut target = CmdFindState::default();
         cmd_find_copy_state(&raw mut target, fs);
         let data = Buffers {
             target,

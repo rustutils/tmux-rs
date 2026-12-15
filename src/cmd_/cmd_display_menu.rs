@@ -32,10 +32,10 @@ use crate::menu::{Menu, menu_flags};
 use crate::options_::{OPTION_TABLE, OptionId, option_id};
 use crate::placement::{self, Placed};
 use crate::{
-    args_parse, args_parse_type, box_lines, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag,
+    args_parse, args_parse_type, box_lines, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag,
 };
 
-pub static CMD_DISPLAY_MENU_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_DISPLAY_MENU_ENTRY: CmdEntry = CmdEntry {
     name: "display-menu",
     alias: Some("menu"),
 
@@ -46,24 +46,24 @@ pub static CMD_DISPLAY_MENU_ENTRY: cmd_entry = cmd_entry {
         Some(cmd_display_menu_args_parse),
     ),
     usage: "[-MO] [-b border-lines] [-c target-client] [-C starting-choice] [-H selected-style] [-s style] [-S border-style] [-t target-pane] [-T title] [-x position] [-y position] name [key] [command] ...",
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
 
-    flags: cmd_flag::CMD_AFTERHOOK.union(cmd_flag::CMD_CLIENT_CFLAG),
+    flags: CmdFlag::CMD_AFTERHOOK.union(CmdFlag::CMD_CLIENT_CFLAG),
     exec: cmd_display_menu_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
-pub static CMD_DISPLAY_POPUP_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_DISPLAY_POPUP_ENTRY: CmdEntry = CmdEntry {
     name: "display-popup",
     alias: Some("popup"),
 
     args: args_parse::new("Bb:Cc:d:e:Eh:kNs:S:t:T:w:x:y:", 0, -1, None),
     usage: "[-BCEkN] [-b border-lines] [-c target-client] [-d start-directory] [-e environment] [-h height] [-s style] [-S border-style] [-t target-pane] [-T title] [-w width] [-x position] [-y position] [shell-command [argument ...]]",
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
 
-    flags: cmd_flag::CMD_AFTERHOOK.union(cmd_flag::CMD_CLIENT_CFLAG),
+    flags: CmdFlag::CMD_AFTERHOOK.union(CmdFlag::CMD_CLIENT_CFLAG),
     exec: cmd_display_popup_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
 /// The arguments are items of three: a name, a key and a command, which

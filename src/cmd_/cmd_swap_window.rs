@@ -19,19 +19,19 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::window_op::WindowOp;
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
-pub static CMD_SWAP_WINDOW_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SWAP_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "swap-window",
     alias: Some("swapw"),
 
     args: args_parse::new("ds:t:", 0, 0, None),
     usage: "[-d] [-s src-window] [-t dst-window]",
 
-    source: cmd_entry_flag::new(b's', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::CMD_FIND_DEFAULT_MARKED),
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
+    source: CmdEntryFlag::new(b's', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::CMD_FIND_DEFAULT_MARKED),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_swap_window_exec,
 };
 

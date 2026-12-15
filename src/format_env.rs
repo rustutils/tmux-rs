@@ -52,7 +52,7 @@ fn client_of(id: Option<ClientId>) -> *mut Client {
 
 /// The queue item with ID `id`, null for none or an item that is gone.
 /// For one call only.
-fn item_of(id: Option<ItemId>) -> *mut cmdq_item {
+fn item_of(id: Option<ItemId>) -> *mut CmdqItem {
     id.and_then(item_from_id).unwrap_or(null_mut())
 }
 

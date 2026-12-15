@@ -18,19 +18,19 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::session_op::SessionOp;
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
-pub static CMD_KILL_SESSION_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_KILL_SESSION_ENTRY: CmdEntry = CmdEntry {
     name: "kill-session",
     alias: None,
 
     args: args_parse::new("aCgf:t:", 0, 0, None),
     usage: "[-aCg] [-f filter] [-t target-session]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_SESSION, cmd_find_flags::empty()),
-    source: cmd_entry_flag::zeroed(),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_SESSION, CmdFindFlags::empty()),
+    source: CmdEntryFlag::zeroed(),
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_kill_session_exec,
 };
 

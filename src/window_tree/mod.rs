@@ -861,7 +861,7 @@ unsafe fn window_tree_get_key(
 
 unsafe fn window_tree_init(
     wme: NonNull<WindowModeEntry>,
-    fs: *mut cmd_find_state,
+    fs: *mut CmdFindState,
     args: *mut args,
 ) -> *mut Screen {
     unsafe {
@@ -976,14 +976,14 @@ unsafe fn window_tree_command_each(
     _key: KeyCode,
 ) {
     unsafe {
-        let mut fs: cmd_find_state = zeroed();
+        let mut fs: CmdFindState = zeroed();
 
         let Some(entered) = mode.data().entered.clone() else {
             return;
         };
         let (found, wl, wp) = window_tree_found(item);
         if let (Some(name), Some(wl)) = (item.target(found.as_ref()), wl) {
-            cmd_find_from_winlink_pane(&raw mut fs, wl, transmute_ptr(wp), cmd_find_flags::empty());
+            cmd_find_from_winlink_pane(&raw mut fs, wl, transmute_ptr(wp), CmdFindFlags::empty());
             mode_tree_run_command(c, &raw mut fs, entered.as_ptr().cast(), Some(&name));
         }
     }
@@ -994,7 +994,7 @@ unsafe fn window_tree_command_each(
 ///
 /// # Safety
 /// The mode's pane must be live while the mode is.
-unsafe fn window_tree_command_done(mode: &TreeMode) -> cmd_retval {
+unsafe fn window_tree_command_done(mode: &TreeMode) -> CmdRetval {
     unsafe {
         if !mode.is_dead() {
             mode_tree_build(mode);
@@ -1002,7 +1002,7 @@ unsafe fn window_tree_command_done(mode: &TreeMode) -> cmd_retval {
             (*pane_ptr_from_id(mode.pane())).flags |= WindowPaneFlags::PANE_REDRAW;
         }
 
-        cmd_retval::CMD_RETURN_NORMAL
+        CmdRetval::CMD_RETURN_NORMAL
     }
 }
 
@@ -1014,7 +1014,7 @@ unsafe fn window_tree_command_done(mode: &TreeMode) -> cmd_retval {
 ///
 /// # Safety
 /// `item` must be the running item.
-unsafe fn window_tree_kill_current_done(mode: &TreeMode, item: *mut cmdq_item) -> cmd_retval {
+unsafe fn window_tree_kill_current_done(mode: &TreeMode, item: *mut CmdqItem) -> CmdRetval {
     unsafe {
         if !mode.is_dead() {
             let current = mode_tree_get_current(mode);
@@ -1030,7 +1030,7 @@ unsafe fn window_tree_kill_current_done(mode: &TreeMode, item: *mut cmdq_item) -
 ///
 /// # Safety
 /// `item` must be the running item.
-unsafe fn window_tree_kill_tagged_done(mode: &TreeMode, item: *mut cmdq_item) -> cmd_retval {
+unsafe fn window_tree_kill_tagged_done(mode: &TreeMode, item: *mut CmdqItem) -> CmdRetval {
     unsafe {
         if !mode.is_dead() {
             mode_tree_each_tagged(mode, window_tree_kill_each, cmdq_get_client(item), KEYC_NONE, 1);
@@ -1045,7 +1045,7 @@ unsafe fn window_tree_kill_tagged_done(mode: &TreeMode, item: *mut cmdq_item) ->
 fn window_tree_queued(
     mode: &Rc<TreeMode>,
     name: &'static str,
-    done: unsafe fn(&TreeMode, *mut cmdq_item) -> cmd_retval,
+    done: unsafe fn(&TreeMode, *mut CmdqItem) -> CmdRetval,
 ) -> NewItems {
     let mode = Rc::clone(mode);
     // SAFETY: the item runs from the queue, with the mode held.

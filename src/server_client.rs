@@ -332,7 +332,7 @@ impl Client {
             redraw_scene: None,
             name: String::new(),
             peer: PeerId::default(),
-            queue: cmdq_list::default(),
+            queue: CmdqList::default(),
             windows: BTreeMap::new(),
             control_state: None,
             pause_age: 0,
@@ -374,7 +374,7 @@ impl Client {
             keys: ClientKeys::new(KeyTableRef::get_or_create(b"root")),
             message_timer: None,
             prompt: None,
-            prompt_state: cmd_find_state::default(),
+            prompt_state: CmdFindState::default(),
             prompt_wait: None,
             session: None,
             last_session: None,
@@ -1151,7 +1151,7 @@ pub unsafe fn server_client_update_latest(c: *mut Client) {
 ///
 /// # Safety
 /// `item` must be the running key item.
-pub unsafe fn server_client_key_callback(item: *mut cmdq_item, mut ev: KeyEvent, bytes: &KeyBytes) -> cmd_retval {
+pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, bytes: &KeyBytes) -> CmdRetval {
     unsafe {
         // The event changes on the way (a mouse key is worked out) and
         // goes by pointer to code that is not converted yet.
@@ -1161,7 +1161,7 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, mut ev: KeyEvent,
         let ec = match (*event).client {
             Some(id) => match client_from_id(id) {
                 Some(ec) => ec,
-                None => return cmd_retval::CMD_RETURN_NORMAL,
+                None => return CmdRetval::CMD_RETURN_NORMAL,
             },
             None => null_mut(),
         };
@@ -1171,7 +1171,7 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, mut ev: KeyEvent,
         let s = client_get_session(c);
 
         let wme: *mut WindowModeEntry;
-        let mut fs: cmd_find_state = zeroed();
+        let mut fs: CmdFindState = zeroed();
         let wl: Option<WinlinkId>;
         let wp: *mut WindowPane;
         let mut paste = false;
@@ -1225,9 +1225,9 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, mut ev: KeyEvent,
 
                 // Find affected pane.
                 if !KEYC_IS_MOUSE(key)
-                    || cmd_find_from_mouse(&raw mut fs, m, cmd_find_flags::empty()) != 0
+                    || cmd_find_from_mouse(&raw mut fs, m, CmdFindFlags::empty()) != 0
                 {
-                    cmd_find_from_client(&raw mut fs, c, cmd_find_flags::empty());
+                    cmd_find_from_client(&raw mut fs, c, CmdFindFlags::empty());
                 }
                 wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
 
@@ -1340,7 +1340,7 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, mut ev: KeyEvent,
         if !s.is_null() && key != keyc::KEYC_FOCUS_OUT as u64 {
             server_client_update_latest(c);
         }
-        cmd_retval::CMD_RETURN_NORMAL
+        CmdRetval::CMD_RETURN_NORMAL
     }
 }
 
@@ -1389,8 +1389,8 @@ pub unsafe fn server_client_handle_key(c: *mut Client, event: KeyEvent, bytes: K
 pub unsafe fn server_client_handle_key_after(
     c: *mut Client,
     event: KeyEvent,
-    after: *mut cmdq_item,
-) -> Option<*mut cmdq_item> {
+    after: *mut CmdqItem,
+) -> Option<*mut CmdqItem> {
     unsafe { server_client_handle_key0(c, event, KeyBytes::default(), after) }
 }
 
@@ -1441,8 +1441,8 @@ unsafe fn server_client_handle_key0(
     c: *mut Client,
     mut event: KeyEvent,
     bytes: KeyBytes,
-    after: *mut cmdq_item,
-) -> Option<*mut cmdq_item> {
+    after: *mut CmdqItem,
+) -> Option<*mut CmdqItem> {
     unsafe {
         let s = client_get_session(c);
 
@@ -2466,34 +2466,34 @@ unsafe fn server_client_dispatch_message(c: *mut Client, imsg: *mut imsg) -> i32
 }
 
 /// Callback when command is not allowed.
-pub unsafe fn server_client_read_only(item: *mut cmdq_item, _data: *mut c_void) -> cmd_retval {
+pub unsafe fn server_client_read_only(item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
     unsafe {
         cmdq_error!(item, "client is read-only");
-        cmd_retval::CMD_RETURN_ERROR
+        CmdRetval::CMD_RETURN_ERROR
     }
 }
 
 /// Runs default-client-command for a client that was started without a
 /// command: its list goes into the queue after this item, unless the
 /// client is read-only and a command in it is not allowed for that.
-unsafe fn server_client_default_command(item: *mut cmdq_item, _data: *mut c_void) -> cmd_retval {
+unsafe fn server_client_default_command(item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
     unsafe {
         let c = cmdq_get_client(item);
         let cmdlist = options_get_command(GLOBAL_OPTIONS, "default-client-command");
         let new_item = if (*c).flags.intersects(ClientFlag::READONLY)
-            && !cmd_list_all_have(cmdlist.as_ptr(), cmd_flag::CMD_READONLY)
+            && !cmd_list_all_have(cmdlist.as_ptr(), CmdFlag::CMD_READONLY)
         {
             cmdq_get_callback!(server_client_read_only, null_mut())
         } else {
             cmdq_get_command(cmdlist.as_ptr(), None)
         };
         cmdq_insert_after(item, new_item);
-        cmd_retval::CMD_RETURN_NORMAL
+        CmdRetval::CMD_RETURN_NORMAL
     }
 }
 
 /// Callback when command is done.
-pub unsafe fn server_client_command_done(item: *mut cmdq_item, _data: *mut c_void) -> cmd_retval {
+pub unsafe fn server_client_command_done(item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
     unsafe {
         let c = cmdq_get_client(item);
 
@@ -2505,7 +2505,7 @@ pub unsafe fn server_client_command_done(item: *mut cmdq_item, _data: *mut c_voi
             }
             (*c).with_tty(tty_send_requests);
         }
-        cmd_retval::CMD_RETURN_NORMAL
+        CmdRetval::CMD_RETURN_NORMAL
     }
 }
 
@@ -2562,7 +2562,7 @@ pub unsafe fn server_client_dispatch_command(c: *mut Client, imsg: *mut imsg) ->
             drop(argv);
 
             if (*c).flags.intersects(ClientFlag::READONLY)
-                && !cmd_list_all_have(cmdlist, cmd_flag::CMD_READONLY)
+                && !cmd_list_all_have(cmdlist, CmdFlag::CMD_READONLY)
             {
                 new_item = cmdq_get_callback!(server_client_read_only, null_mut());
             } else {

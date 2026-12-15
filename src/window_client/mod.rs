@@ -234,7 +234,7 @@ pub unsafe fn window_client_get_key(
 
 pub unsafe fn window_client_init(
     wme: NonNull<WindowModeEntry>,
-    _fs: *mut cmd_find_state,
+    _fs: *mut CmdFindState,
     args: *mut args,
 ) -> *mut Screen {
     unsafe {

@@ -555,8 +555,8 @@ unsafe fn session_current_changed(change: crate::links::CurrentChange) {
 /// `s` must be valid.
 unsafe fn session_fire_window_changed(s: *mut Session, wl: Winlink, old: Option<Winlink>) {
     unsafe {
-        let mut fs: cmd_find_state = zeroed();
-        cmd_find_from_winlink(&raw mut fs, wl, cmd_find_flags::empty());
+        let mut fs: CmdFindState = zeroed();
+        cmd_find_from_winlink(&raw mut fs, wl, CmdFindFlags::empty());
         let mut payload = crate::events::Payload::new();
         payload.set_target(crate::events::payload_target(&raw const fs));
         payload.set("session", crate::events::payload_session(s));

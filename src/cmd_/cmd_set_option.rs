@@ -26,62 +26,62 @@ use crate::monitor::{MonitorFlags, monitor_parse};
 use crate::options_::options_match;
 use crate::options_::store::{MatchError, OPTIONS_TABLE_WINDOW};
 use crate::{
-    args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type,
-    cmd_flag,
+    args_parse, args_parse_type, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType,
+    CmdFlag,
 };
 
-pub static CMD_SET_OPTION_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SET_OPTION_ENTRY: CmdEntry = CmdEntry {
     name: "set-option",
     alias: Some("set"),
 
     args: args_parse::new("aFgopqst:uUw", 1, 2, Some(cmd_set_option_args_parse)),
     usage: "[-aFgopqsuUw] [-t target-pane] option [value]",
 
-    target: cmd_entry_flag::new(
+    target: CmdEntryFlag::new(
         b't',
-        cmd_find_type::CMD_FIND_PANE,
-        cmd_find_flags::CMD_FIND_CANFAIL,
+        CmdFindType::CMD_FIND_PANE,
+        CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_set_option_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
-pub static CMD_SET_WINDOW_OPTION_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SET_WINDOW_OPTION_ENTRY: CmdEntry = CmdEntry {
     name: "set-window-option",
     alias: Some("setw"),
 
     args: args_parse::new("aFgoqt:u", 1, 2, Some(cmd_set_option_args_parse)),
     usage: "[-aFgoqu] [-t target-window] option [value]",
 
-    target: cmd_entry_flag::new(
+    target: CmdEntryFlag::new(
         b't',
-        cmd_find_type::CMD_FIND_WINDOW,
-        cmd_find_flags::CMD_FIND_CANFAIL,
+        CmdFindType::CMD_FIND_WINDOW,
+        CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_set_window_option_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
-pub static CMD_SET_HOOK_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SET_HOOK_ENTRY: CmdEntry = CmdEntry {
     name: "set-hook",
     alias: None,
 
     args: args_parse::new("agpERTt:uB:w", 0, 2, Some(cmd_set_option_args_parse)),
     usage: "[-agpERTuw] [-B name:what:format] [-t target-pane] [hook] [command]",
 
-    target: cmd_entry_flag::new(
+    target: CmdEntryFlag::new(
         b't',
-        cmd_find_type::CMD_FIND_PANE,
-        cmd_find_flags::CMD_FIND_CANFAIL,
+        CmdFindType::CMD_FIND_PANE,
+        CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_set_hook_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
 /// The value of set-option and the command of set-hook may be a command

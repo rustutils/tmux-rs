@@ -27,7 +27,7 @@ mod lalrpop {
 }
 use lalrpop::cmd_parse;
 
-fn yyparse(ps: &mut cmd_parse_state) -> Result<Option<Vec<ParsedCommand>>, ()> {
+fn yyparse(ps: &mut CmdParseState) -> Result<Option<Vec<ParsedCommand>>, ()> {
     let parser = cmd_parse::LinesParser::new();
 
     let ps = NonNull::new(ps).unwrap();
@@ -77,7 +77,7 @@ pub struct ElifResult {
     pub commands: Vec<ParsedCommand>,
 }
 
-pub struct cmd_parse_state<'a> {
+pub struct CmdParseState<'a> {
     pub f: Option<&'a mut std::io::BufReader<std::fs::File>>,
     pub unget_buf: Option<i32>,
 
@@ -87,7 +87,7 @@ pub struct cmd_parse_state<'a> {
     pub condition: i32,
     pub eol: i32,
     pub eof: i32,
-    pub input: Option<&'a cmd_parse_input<'a>>,
+    pub input: Option<&'a CmdParseInput<'a>>,
     pub escapes: u32,
 
     /// The first error of the parse, with its file and line.
@@ -100,12 +100,12 @@ pub struct cmd_parse_state<'a> {
 // --- Helpers for grammar actions. ps must point to the live parse state. ---
 
 /// Check if the current scope is active (no scope, or scope flag is true).
-pub unsafe fn ps_scope_active(ps: NonNull<cmd_parse_state>) -> bool {
+pub unsafe fn ps_scope_active(ps: NonNull<CmdParseState>) -> bool {
     unsafe { (*ps.as_ptr()).scope.is_none_or(|flag| flag) }
 }
 
 /// Get the current line number from the parser input.
-pub unsafe fn ps_current_line(ps: NonNull<cmd_parse_state>) -> u32 {
+pub unsafe fn ps_current_line(ps: NonNull<CmdParseState>) -> u32 {
     unsafe {
         (*ps.as_ptr())
             .input
@@ -117,7 +117,7 @@ pub unsafe fn ps_current_line(ps: NonNull<cmd_parse_state>) -> u32 {
 }
 
 /// Push the current scope onto the stack and set a new scope flag.
-pub unsafe fn ps_push_scope(ps: NonNull<cmd_parse_state>, flag: bool) {
+pub unsafe fn ps_push_scope(ps: NonNull<CmdParseState>, flag: bool) {
     unsafe {
         let ps = &mut *ps.as_ptr();
         if let Some(current) = ps.scope {
@@ -128,21 +128,21 @@ pub unsafe fn ps_push_scope(ps: NonNull<cmd_parse_state>, flag: bool) {
 }
 
 /// Pop the scope stack, restoring the previous scope.
-pub unsafe fn ps_pop_scope(ps: NonNull<cmd_parse_state>) {
+pub unsafe fn ps_pop_scope(ps: NonNull<CmdParseState>) {
     unsafe {
         (*ps.as_ptr()).scope = (*ps.as_ptr()).stack.pop();
     }
 }
 
 /// Replace the current scope flag (for %else and %elif).
-pub unsafe fn ps_set_scope(ps: NonNull<cmd_parse_state>, flag: bool) {
+pub unsafe fn ps_set_scope(ps: NonNull<CmdParseState>, flag: bool) {
     unsafe {
         (*ps.as_ptr()).scope = Some(flag);
     }
 }
 
 /// Get the current scope flag (for %else inversion).
-pub unsafe fn ps_scope_flag(ps: NonNull<cmd_parse_state>) -> bool {
+pub unsafe fn ps_scope_flag(ps: NonNull<CmdParseState>) -> bool {
     unsafe { (*ps.as_ptr()).scope.unwrap() }
 }
 
@@ -156,12 +156,12 @@ pub fn cmd_parse_get_error(file: Option<&str>, line: u32, error: &dyn std::fmt::
     CString::new(text).unwrap()
 }
 
-pub unsafe fn cmd_parse_print_commands(pi: &cmd_parse_input, cmdlist: &CmdListInner) {
+pub unsafe fn cmd_parse_print_commands(pi: &CmdParseInput, cmdlist: &CmdListInner) {
     let item = pi.item;
     if item.is_null()
         || !pi
             .flags
-            .intersects(cmd_parse_input_flags::CMD_PARSE_VERBOSE)
+            .intersects(CmdParseInputFlags::CMD_PARSE_VERBOSE)
     {
         return;
     }
@@ -188,7 +188,7 @@ pub unsafe fn cmd_parse_print_commands(pi: &cmd_parse_input, cmdlist: &CmdListIn
 }
 
 pub unsafe fn cmd_parse_run_parser(
-    ps: &mut cmd_parse_state,
+    ps: &mut CmdParseState,
 ) -> Result<Vec<ParsedCommand>, CString> {
     let retval = yyparse(ps);
     ps.stack.clear();
@@ -209,8 +209,8 @@ pub unsafe fn cmd_parse_run_parser(
     }
 }
 
-fn new_cmd_parse_state<'a>() -> Box<cmd_parse_state<'a>> {
-    Box::new(cmd_parse_state {
+fn new_cmd_parse_state<'a>() -> Box<CmdParseState<'a>> {
+    Box::new(CmdParseState {
         f: None,
         unget_buf: None,
         buf: None,
@@ -228,7 +228,7 @@ fn new_cmd_parse_state<'a>() -> Box<cmd_parse_state<'a>> {
 
 pub unsafe fn cmd_parse_do_file<'a>(
     f: &'a mut std::io::BufReader<std::fs::File>,
-    pi: &'a cmd_parse_input<'a>,
+    pi: &'a CmdParseInput<'a>,
 ) -> Result<Vec<ParsedCommand>, CString> {
     unsafe {
         let mut ps = new_cmd_parse_state();
@@ -240,7 +240,7 @@ pub unsafe fn cmd_parse_do_file<'a>(
 
 pub unsafe fn cmd_parse_do_buffer<'a>(
     buf: &'a [u8],
-    pi: &'a cmd_parse_input<'a>,
+    pi: &'a CmdParseInput<'a>,
 ) -> Result<Vec<ParsedCommand>, CString> {
     unsafe {
         let mut ps = new_cmd_parse_state();
@@ -274,14 +274,14 @@ pub unsafe fn cmd_parse_log_commands(cmds: &[ParsedCommand], prefix: &str) {
 
 pub unsafe fn cmd_parse_expand_alias<'a>(
     cmd: &mut ParsedCommand,
-    pi: &'a cmd_parse_input<'a>,
-    pr: &mut cmd_parse_result,
+    pi: &'a CmdParseInput<'a>,
+    pr: &mut CmdParseResult,
 ) -> bool {
     let __func__ = "cmd_parse_expand_alias";
     unsafe {
         if pi
             .flags
-            .intersects(cmd_parse_input_flags::CMD_PARSE_NOALIAS)
+            .intersects(CmdParseInputFlags::CMD_PARSE_NOALIAS)
         {
             return false;
         }
@@ -331,21 +331,21 @@ pub unsafe fn cmd_parse_expand_alias<'a>(
         }
         cmd_parse_log_commands(&cmds, __func__);
 
-        (&pi.flags).bitor_assign(cmd_parse_input_flags::CMD_PARSE_NOALIAS);
+        (&pi.flags).bitor_assign(CmdParseInputFlags::CMD_PARSE_NOALIAS);
         cmd_parse_build_commands(&cmds, pi, pr);
-        (&pi.flags).bitand_assign(!cmd_parse_input_flags::CMD_PARSE_NOALIAS);
+        (&pi.flags).bitand_assign(!CmdParseInputFlags::CMD_PARSE_NOALIAS);
         true
     }
 }
 
 pub unsafe fn cmd_parse_build_command(
     cmd: &ParsedCommand,
-    pi: &cmd_parse_input,
-    pr: &mut cmd_parse_result,
+    pi: &CmdParseInput,
+    pr: &mut CmdParseResult,
 ) {
     unsafe {
         let mut values: Vec<args_value> = Vec::new();
-        *pr = cmd_parse_result::Err(CString::default());
+        *pr = CmdParseResult::Err(CString::default());
 
         // Check alias first. This needs a mutable copy of arguments
         {
@@ -420,8 +420,8 @@ pub unsafe fn cmd_parse_build_command(
 
 pub unsafe fn cmd_parse_build_commands(
     cmds: &[ParsedCommand],
-    pi: &cmd_parse_input,
-    pr: &mut cmd_parse_result,
+    pi: &CmdParseInput,
+    pr: &mut CmdParseResult,
 ) {
     unsafe {
         let mut line = u32::MAX;
@@ -439,7 +439,7 @@ pub unsafe fn cmd_parse_build_commands(
         for cmd in cmds {
             if !pi
                 .flags
-                .intersects(cmd_parse_input_flags::CMD_PARSE_ONEGROUP)
+                .intersects(CmdParseInputFlags::CMD_PARSE_ONEGROUP)
                 && cmd.line != line
             {
                 if !current.is_null() {
@@ -484,10 +484,10 @@ pub unsafe fn cmd_parse_build_commands(
 
 pub unsafe fn cmd_parse_from_file<'a>(
     f: &'a mut std::io::BufReader<std::fs::File>,
-    pi: Option<&'a cmd_parse_input<'a>>,
-) -> cmd_parse_result {
+    pi: Option<&'a CmdParseInput<'a>>,
+) -> CmdParseResult {
     unsafe {
-        let input: cmd_parse_input = zeroed();
+        let input: CmdParseInput = zeroed();
         let pi = pi.unwrap_or(&input);
 
         let cmds = cmd_parse_do_file(f, pi)?;
@@ -499,12 +499,12 @@ pub unsafe fn cmd_parse_from_file<'a>(
 
 /// Parses `s` as one group of commands. `s` is bytes, which need not be
 /// UTF-8 (a command string from a client).
-pub unsafe fn cmd_parse_from_string(s: &(impl AsRef<[u8]> + ?Sized), pi: Option<&cmd_parse_input>) -> cmd_parse_result {
+pub unsafe fn cmd_parse_from_string(s: &(impl AsRef<[u8]> + ?Sized), pi: Option<&CmdParseInput>) -> CmdParseResult {
     unsafe {
-        let input: cmd_parse_input = cmd_parse_input::default();
+        let input: CmdParseInput = CmdParseInput::default();
         let pi = pi.unwrap_or(&input);
 
-        (&pi.flags).bitor_assign(cmd_parse_input_flags::CMD_PARSE_ONEGROUP);
+        (&pi.flags).bitor_assign(CmdParseInputFlags::CMD_PARSE_ONEGROUP);
         cmd_parse_from_buffer(s.as_ref(), Some(pi))
     }
 }
@@ -513,7 +513,7 @@ pub unsafe fn cmd_parse_from_string(s: &(impl AsRef<[u8]> + ?Sized), pi: Option<
 /// to the queue of `c`, or returns the parse error.
 pub unsafe fn cmd_parse_and_append(
     s: &(impl AsRef<[u8]> + ?Sized),
-    pi: Option<&cmd_parse_input>,
+    pi: Option<&CmdParseInput>,
     c: *mut Client,
     state: Option<&SharedCmdqState>,
 ) -> Result<(), CString> {
@@ -526,9 +526,9 @@ pub unsafe fn cmd_parse_and_append(
     }
 }
 
-pub unsafe fn cmd_parse_from_buffer(buf: &[u8], pi: Option<&cmd_parse_input>) -> cmd_parse_result {
+pub unsafe fn cmd_parse_from_buffer(buf: &[u8], pi: Option<&CmdParseInput>) -> CmdParseResult {
     unsafe {
-        let input: cmd_parse_input = zeroed();
+        let input: CmdParseInput = zeroed();
         let pi = pi.unwrap_or(&input);
 
         if buf.is_empty() {
@@ -544,10 +544,10 @@ pub unsafe fn cmd_parse_from_buffer(buf: &[u8], pi: Option<&cmd_parse_input>) ->
 
 pub unsafe fn cmd_parse_from_arguments(
     values: &[args_value],
-    pi: Option<&mut cmd_parse_input>,
-) -> cmd_parse_result {
+    pi: Option<&mut CmdParseInput>,
+) -> CmdParseResult {
     unsafe {
-        let mut input: cmd_parse_input = zeroed();
+        let mut input: CmdParseInput = zeroed();
         let pi = pi.unwrap_or(&mut input);
         let mut cmds: Vec<ParsedCommand> = Vec::new();
 
@@ -638,13 +638,13 @@ pub fn fuzz_cmd_parse(input: &[u8]) {
 }
 
 mod lexer {
-    use crate::cmd_parse_state;
+    use crate::CmdParseState;
 
     pub struct Lexer<'a> {
-        ps: std::ptr::NonNull<cmd_parse_state<'a>>,
+        ps: std::ptr::NonNull<CmdParseState<'a>>,
     }
     impl<'a> Lexer<'a> {
-        pub fn new(ps: std::ptr::NonNull<cmd_parse_state<'a>>) -> Self {
+        pub fn new(ps: std::ptr::NonNull<CmdParseState<'a>>) -> Self {
             Lexer { ps }
         }
     }
@@ -716,7 +716,7 @@ macro_rules! yyerror {
         crate::cmd_parse::yyerror_(&mut *$ps, format_args!($fmt $(, $args)*))
     };
 }
-fn yyerror_(ps: &mut cmd_parse_state, args: std::fmt::Arguments) -> i32 {
+fn yyerror_(ps: &mut CmdParseState, args: std::fmt::Arguments) -> i32 {
     if ps.error.is_some() {
         return 0;
     }
@@ -749,7 +749,7 @@ fn yylex_append1(buf: &mut Vec<u8>, add: u8) {
     yylex_append(buf, &[add]);
 }
 
-fn yylex_getc1(ps: &mut cmd_parse_state) -> i32 {
+fn yylex_getc1(ps: &mut CmdParseState) -> i32 {
     let ch;
     if let Some(f) = ps.f.as_mut() {
         if let Some(c) = ps.unget_buf.take() {
@@ -779,7 +779,7 @@ fn yylex_getc1(ps: &mut cmd_parse_state) -> i32 {
     ch
 }
 
-fn yylex_ungetc(ps: &mut cmd_parse_state, ch: i32) {
+fn yylex_ungetc(ps: &mut CmdParseState, ch: i32) {
     if let Some(_f) = ps.f.as_mut() {
         ps.unget_buf = Some(ch);
     } else if ps.off > 0 && ch != libc::EOF {
@@ -787,7 +787,7 @@ fn yylex_ungetc(ps: &mut cmd_parse_state, ch: i32) {
     }
 }
 
-fn yylex_getc(ps: &mut cmd_parse_state) -> i32 {
+fn yylex_getc(ps: &mut CmdParseState) -> i32 {
     if ps.escapes != 0 {
         ps.escapes -= 1;
         return '\\' as i32;
@@ -817,7 +817,7 @@ fn yylex_getc(ps: &mut cmd_parse_state) -> i32 {
     }
 }
 
-unsafe fn yylex_get_word(ps: &mut cmd_parse_state, mut ch: i32) -> Vec<u8> {
+unsafe fn yylex_get_word(ps: &mut CmdParseState, mut ch: i32) -> Vec<u8> {
     unsafe {
         let mut buf = Vec::new();
 
@@ -838,7 +838,7 @@ unsafe fn yylex_get_word(ps: &mut cmd_parse_state, mut ch: i32) -> Vec<u8> {
 
 use lexer::Tok;
 
-unsafe fn yylex_(ps: &mut cmd_parse_state) -> Option<Tok> {
+unsafe fn yylex_(ps: &mut CmdParseState) -> Option<Tok> {
     unsafe {
         if ps.eol != 0 {
             ps.input
@@ -972,7 +972,7 @@ unsafe fn yylex_(ps: &mut cmd_parse_state) -> Option<Tok> {
     }
 }
 
-unsafe fn yylex_format(ps: &mut cmd_parse_state) -> Option<Vec<u8>> {
+unsafe fn yylex_format(ps: &mut CmdParseState) -> Option<Vec<u8>> {
     let mut brackets = 1;
     let mut buf = Vec::new();
 
@@ -1016,7 +1016,7 @@ unsafe fn yylex_format(ps: &mut cmd_parse_state) -> Option<Vec<u8>> {
     None
 }
 
-unsafe fn yylex_token_variable(ps: &mut cmd_parse_state, buf: &mut Vec<u8>) -> bool {
+unsafe fn yylex_token_variable(ps: &mut CmdParseState, buf: &mut Vec<u8>) -> bool {
     let mut namelen: usize = 0;
     let mut name: [u8; 1024] = [0; 1024];
     const SIZEOF_NAME: usize = 1024;
@@ -1066,7 +1066,7 @@ unsafe fn yylex_token_variable(ps: &mut cmd_parse_state, buf: &mut Vec<u8>) -> b
     true
 }
 
-unsafe fn yylex_token_tilde(ps: &mut cmd_parse_state, buf: &mut Vec<u8>) -> bool {
+unsafe fn yylex_token_tilde(ps: &mut CmdParseState, buf: &mut Vec<u8>) -> bool {
     unsafe {
         let mut home: *const u8 = null();
         let mut namelen: usize = 0;
@@ -1125,7 +1125,7 @@ pub(crate) fn token_bytes(token: &[u8]) -> &[u8] {
     token.strip_suffix(&[0]).unwrap_or(token)
 }
 
-unsafe fn yylex_token(ps: &mut cmd_parse_state, mut ch: i32) -> Option<Vec<u8>> {
+unsafe fn yylex_token(ps: &mut CmdParseState, mut ch: i32) -> Option<Vec<u8>> {
     unsafe {
         #[derive(Copy, Clone, Eq, PartialEq)]
         enum State {
@@ -1261,7 +1261,7 @@ unsafe fn yylex_token(ps: &mut cmd_parse_state, mut ch: i32) -> Option<Vec<u8>> 
     }
 }
 
-unsafe fn yylex_token_escape(ps: &mut cmd_parse_state, buf: &mut Vec<u8>) -> bool {
+unsafe fn yylex_token_escape(ps: &mut CmdParseState, buf: &mut Vec<u8>) -> bool {
     unsafe {
         // MB_LEN_MAX, the longest multibyte character. It is 16 on glibc,
         // 6 on macOS and 4 on musl, so 16 is enough everywhere.

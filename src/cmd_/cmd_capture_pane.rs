@@ -24,33 +24,33 @@ use tmux_compat::strtonum_;
 use crate::capture::{Bound, CaptureRequest, CaptureScreen, escape_pending};
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::mode_op::ModeOp;
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
-pub static CMD_CAPTURE_PANE_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_CAPTURE_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "capture-pane",
     alias: Some("capturep"),
 
     args: args_parse::new("ab:CeE:FHIJLMNpPqRS:Tt:", 0, 0, None),
     usage: "[-aCeFHIJLMNpPqRT] [-b buffer-name] [-E end-line] [-S start-line] [-t target-pane]",
 
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_capture_pane_exec,
 };
 
-pub static CMD_CLEAR_HISTORY_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_CLEAR_HISTORY_ENTRY: CmdEntry = CmdEntry {
     name: "clear-history",
     alias: Some("clearhist"),
 
     args: args_parse::new("Ht:", 0, 0, None),
     usage: "[-H] [-t target-pane]",
 
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_clear_history_exec,
 };
 

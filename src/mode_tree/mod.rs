@@ -761,7 +761,7 @@ pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
                 if mode.prompt.borrow().is_some() && !c.is_null() {
                     mode_tree_key(&mode, c, &mut key, null_mut(), None, None);
                 }
-                cmd_retval::CMD_RETURN_NORMAL
+                CmdRetval::CMD_RETURN_NORMAL
             });
             cmdq_append(c, accept);
         }
@@ -1213,14 +1213,14 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
 
 pub unsafe fn mode_tree_run_command(
     c: *mut Client,
-    fs: *mut cmd_find_state,
+    fs: *mut CmdFindState,
     template: *const u8,
     name: Option<&str>,
 ) {
     unsafe {
         let command = cmd_template_replace(template, name, 1);
         if !command.is_empty() {
-            let state = cmdq_new_state(fs, null_mut(), cmdq_state_flags::empty());
+            let state = cmdq_new_state(fs, null_mut(), CmdqStateFlags::empty());
             if let Err(error) = cmd_parse_and_append(command.to_bytes(), None, c, Some(&state))
                 && !c.is_null()
             {

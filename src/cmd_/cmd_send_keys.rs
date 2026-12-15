@@ -27,38 +27,38 @@ use crate::cmd_::options_access::OptionTree;
 use crate::compat::strtonum_;
 use crate::key_string::{key_string_lookup_bytes, key_string_lookup_name};
 use crate::utf8::utf8_decode;
-use crate::{KEYC_LITERAL, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag, KeyCode};
+use crate::{KEYC_LITERAL, args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag, KeyCode};
 
-pub static CMD_SEND_KEYS_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SEND_KEYS_ENTRY: CmdEntry = CmdEntry {
     name: "send-keys",
     alias: Some("send"),
 
     args: args_parse::new("c:FHKlMN:Rt:X", 0, -1, None),
     usage: "[-FHKlMRX] [-c target-client] [-N repeat-count] [-t target-pane] [key ...]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
 
-    flags: cmd_flag::CMD_AFTERHOOK
-        .union(cmd_flag::CMD_CLIENT_CFLAG)
-        .union(cmd_flag::CMD_CLIENT_CANFAIL)
-        .union(cmd_flag::CMD_READONLY),
+    flags: CmdFlag::CMD_AFTERHOOK
+        .union(CmdFlag::CMD_CLIENT_CFLAG)
+        .union(CmdFlag::CMD_CLIENT_CANFAIL)
+        .union(CmdFlag::CMD_READONLY),
     exec: cmd_send_keys_exec,
 
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
-pub static CMD_SEND_PREFIX_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SEND_PREFIX_ENTRY: CmdEntry = CmdEntry {
     name: "send-prefix",
     alias: None,
 
     args: args_parse::new("2t:", 0, 0, None),
     usage: "[-2] [-t target-pane]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_send_prefix_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
 /// What send-keys refuses, with C's messages.

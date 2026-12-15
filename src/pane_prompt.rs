@@ -60,7 +60,7 @@ unsafe fn window_fire_pane_prompt(name: &str, wp: *mut WindowPane, ty: PromptTyp
 pub unsafe fn window_pane_set_prompt(
     wp: *mut WindowPane,
     c: *mut Client,
-    fs: *mut cmd_find_state,
+    fs: *mut CmdFindState,
     msg: *const u8,
     input: *const u8,
     callback: Box<PanePromptCallback>,
@@ -280,7 +280,7 @@ pub unsafe fn window_pane_prompt_key(
 ///
 /// # Safety
 /// `wp` must be a valid pane. The pointer is valid while the prompt is.
-unsafe fn window_pane_prompt_state(wp: *mut WindowPane) -> *mut cmd_find_state {
+unsafe fn window_pane_prompt_state(wp: *mut WindowPane) -> *mut CmdFindState {
     unsafe {
         match (*wp).prompt.as_mut() {
             Some(pp) => &raw mut pp.state,

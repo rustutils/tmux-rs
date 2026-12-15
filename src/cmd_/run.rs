@@ -78,7 +78,7 @@ impl Place {
     ///
     /// # Safety
     /// `item` must be a valid queue item.
-    unsafe fn item(item: *mut cmdq_item) -> Self {
+    unsafe fn item(item: *mut CmdqItem) -> Self {
         // SAFETY: the caller passes a valid item.
         let id = unsafe { (*item).id };
         Self {
@@ -106,9 +106,9 @@ impl Place {
 /// # Safety
 /// `item` must be a valid queue item whose command is being fired.
 pub unsafe fn cmd_run(
-    item: *mut cmdq_item,
+    item: *mut CmdqItem,
     f: impl FnOnce(&mut CmdCtx<'_>) -> CmdResult,
-) -> cmd_retval {
+) -> CmdRetval {
     unsafe {
         let mut place = Place::item(item);
         let result = cmd_with_ctx_result(&mut place, f);
@@ -195,7 +195,7 @@ unsafe fn cmd_with_ctx<R>(
 ///
 /// # Safety
 /// `item` must be a valid queue item, and the global options must exist.
-unsafe fn cmd_ctx_parts(item: *mut cmdq_item) -> CmdCtxParts {
+unsafe fn cmd_ctx_parts(item: *mut CmdqItem) -> CmdCtxParts {
     unsafe {
         let client_info = |c: *mut Client| {
             (!c.is_null()).then(|| ClientInfo {
@@ -279,7 +279,7 @@ unsafe fn cmd_detached_parts(client: Option<ClientId>) -> CmdCtxParts {
             source_window: None,
             now: now(),
             buffer_limit: buffer_limit(),
-            parse_flags: cmd_parse_input_flags::empty(),
+            parse_flags: CmdParseInputFlags::empty(),
             event_key: KEYC_NONE,
             in_global_queue: false,
         }
@@ -291,7 +291,7 @@ unsafe fn cmd_detached_parts(client: Option<ClientId>) -> CmdCtxParts {
 /// [`cmd_with_ctx`] makes one, from a valid item or client (or null),
 /// and it is dropped before that returns.
 struct ItemHost {
-    item: *mut cmdq_item,
+    item: *mut CmdqItem,
     client: *mut Client,
     /// The queue cursor (`Place::after`): where a configuration file's
     /// commands go, and the item they are parsed for, as C's after
@@ -556,14 +556,14 @@ impl CmdHost for ItemHost {
         unsafe { client_from_id(client).is_some_and(|c| file_can_print(c)) }
     }
 
-    fn find_target(&mut self, target: Option<&[u8]>, kind: cmd_find_type, flags: cmd_find_flags) -> Option<FoundTarget> {
+    fn find_target(&mut self, target: Option<&[u8]>, kind: CmdFindType, flags: CmdFindFlags) -> Option<FoundTarget> {
         if self.item.is_null() {
             return None;
         }
         // SAFETY: the item is valid while the command runs (see ItemHost),
         // and cmd_find_target fills a state of its own.
         unsafe {
-            let mut fs: cmd_find_state = zeroed();
+            let mut fs: CmdFindState = zeroed();
             if cmd_find_target(&raw mut fs, self.item, target, kind, flags) != 0 {
                 return None;
             }
@@ -837,7 +837,7 @@ impl CmdHost for ItemHost {
         &mut self,
         data: &[u8],
         path: &str,
-        flags: cmd_parse_input_flags,
+        flags: CmdParseInputFlags,
     ) -> Result<Option<ParsedCommands>, String> {
         // SAFETY: the item and client are valid while the command runs,
         // and the cursor is a live item or gone.
@@ -872,7 +872,7 @@ impl CmdHost for ItemHost {
 /// # Safety
 /// `item` must be null or a valid queue item.
 unsafe fn cmd_apply_effects(
-    item: *mut cmdq_item,
+    item: *mut CmdqItem,
     place: &mut Place,
     effects: Vec<CmdEffect>,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -1186,7 +1186,7 @@ unsafe fn cmd_apply_effects(
 ///
 /// # Safety
 /// `item` must be null or a valid queue item.
-unsafe fn cmd_show_in_pane(item: *mut cmdq_item, client: Option<ClientId>, pane: Option<PaneId>, text: &[u8]) {
+unsafe fn cmd_show_in_pane(item: *mut CmdqItem, client: Option<ClientId>, pane: Option<PaneId>, text: &[u8]) {
     unsafe {
         let mut wp = pane.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
         if wp.is_null() {
@@ -1198,8 +1198,8 @@ unsafe fn cmd_show_in_pane(item: *mut cmdq_item, client: Option<ClientId>, pane:
             if !c.is_null() && !client_get_session(c).is_null() {
                 wp = window_active_pane(winlink_window((*client_get_session(c)).curw_id()));
             }
-            let mut fs: cmd_find_state = zeroed();
-            if wp.is_null() && cmd_find_from_nothing(&raw mut fs, cmd_find_flags::empty()) == 0 {
+            let mut fs: CmdFindState = zeroed();
+            if wp.is_null() && cmd_find_from_nothing(&raw mut fs, CmdFindFlags::empty()) == 0 {
                 wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
             }
             if wp.is_null() {
@@ -1276,31 +1276,31 @@ unsafe fn cmd_report_error(place: Place, error: &dyn std::fmt::Display) {
 ///
 /// # Safety
 /// The item of `place` must be valid or gone.
-unsafe fn cmd_finish(place: Place, result: CmdResult) -> cmd_retval {
+unsafe fn cmd_finish(place: Place, result: CmdResult) -> CmdRetval {
     unsafe {
         let item = waiter_item(place.item);
         let file_path = |path: Vec<u8>| CString::new(path).unwrap_or_default();
         match result {
-            Err(error) if error.is::<QuietError>() => cmd_retval::CMD_RETURN_ERROR,
+            Err(error) if error.is::<QuietError>() => CmdRetval::CMD_RETURN_ERROR,
             Err(error) => {
                 cmd_report_error(place, &error);
-                cmd_retval::CMD_RETURN_ERROR
+                CmdRetval::CMD_RETURN_ERROR
             }
-            Ok(CmdFlow::Done) if place.waits => cmd_retval::CMD_RETURN_WAIT,
-            Ok(CmdFlow::Done) => cmd_retval::CMD_RETURN_NORMAL,
-            Ok(CmdFlow::Stop) => cmd_retval::CMD_RETURN_STOP,
+            Ok(CmdFlow::Done) if place.waits => CmdRetval::CMD_RETURN_WAIT,
+            Ok(CmdFlow::Done) => CmdRetval::CMD_RETURN_NORMAL,
+            Ok(CmdFlow::Stop) => CmdRetval::CMD_RETURN_STOP,
             Ok(CmdFlow::PaneInput(pane)) => {
                 debug_assert!(!item.is_null(), "a detached context reads no input");
                 let Some(wp) = pane_from_id(pane) else {
-                    return cmd_retval::CMD_RETURN_NORMAL;
+                    return CmdRetval::CMD_RETURN_NORMAL;
                 };
                 match window_pane_start_input(wp, item) {
                     Err(cause) => {
                         cmdq_error!(item, "{}", cause);
-                        cmd_retval::CMD_RETURN_ERROR
+                        CmdRetval::CMD_RETURN_ERROR
                     }
-                    Ok(0) => cmd_retval::CMD_RETURN_WAIT,
-                    Ok(_) => cmd_retval::CMD_RETURN_NORMAL,
+                    Ok(0) => CmdRetval::CMD_RETURN_WAIT,
+                    Ok(_) => CmdRetval::CMD_RETURN_NORMAL,
                 }
             }
             Ok(CmdFlow::ReadFile { path, then }) => {
@@ -1313,7 +1313,7 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> cmd_retval {
                     Some(cmd_file_done),
                     wait.cast(),
                 );
-                cmd_retval::CMD_RETURN_WAIT
+                CmdRetval::CMD_RETURN_WAIT
             }
             Ok(CmdFlow::WriteFile {
                 path,
@@ -1334,7 +1334,7 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> cmd_retval {
                     Some(cmd_file_done),
                     wait.cast(),
                 );
-                cmd_retval::CMD_RETURN_WAIT
+                CmdRetval::CMD_RETURN_WAIT
             }
             Ok(CmdFlow::Wait { on, background }) => {
                 // In the background the continuation runs detached, for
@@ -1359,25 +1359,25 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> cmd_retval {
                         } else {
                             cmdq_error!(item, "{error}");
                         }
-                        cmd_retval::CMD_RETURN_ERROR
+                        CmdRetval::CMD_RETURN_ERROR
                     }
-                    Ok(true) if waits => cmd_retval::CMD_RETURN_WAIT,
-                    Ok(_) => cmd_retval::CMD_RETURN_NORMAL,
+                    Ok(true) if waits => CmdRetval::CMD_RETURN_WAIT,
+                    Ok(_) => CmdRetval::CMD_RETURN_NORMAL,
                 }
             }
             Ok(CmdFlow::Channel { name, lock }) => {
                 let c = if item.is_null() { null_mut() } else { cmdq_get_client(item) };
                 debug_assert!(!c.is_null(), "wait-for checks for a client");
                 if c.is_null() {
-                    return cmd_retval::CMD_RETURN_ERROR;
+                    return CmdRetval::CMD_RETURN_ERROR;
                 }
                 let waiter = Waiter {
                     item: (*item).id,
                     client: (*c).id,
                 };
                 match wait_channel_start(waiter, &name, lock) {
-                    WaitOutcome::Done => cmd_retval::CMD_RETURN_NORMAL,
-                    WaitOutcome::Wait => cmd_retval::CMD_RETURN_WAIT,
+                    WaitOutcome::Done => CmdRetval::CMD_RETURN_NORMAL,
+                    WaitOutcome::Wait => CmdRetval::CMD_RETURN_WAIT,
                 }
             }
             Ok(CmdFlow::Event {
@@ -1388,10 +1388,10 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> cmd_retval {
                 let c = if item.is_null() { null_mut() } else { cmdq_get_client(item) };
                 debug_assert!(!c.is_null(), "wait-for checks for a client");
                 if c.is_null() {
-                    return cmd_retval::CMD_RETURN_ERROR;
+                    return CmdRetval::CMD_RETURN_ERROR;
                 }
                 wait_event_start((*item).id, (*c).id, &name, filter, verbose);
-                cmd_retval::CMD_RETURN_WAIT
+                CmdRetval::CMD_RETURN_WAIT
             }
         }
     }
@@ -1438,7 +1438,7 @@ unsafe fn cmd_resume(mut place: Place, f: impl FnOnce(&mut CmdCtx<'_>) -> CmdRes
         let result = cmd_with_ctx_result(&mut place, f);
         let retval = cmd_finish(place, result);
         if let Some(id) = place.item
-            && retval != cmd_retval::CMD_RETURN_WAIT
+            && retval != CmdRetval::CMD_RETURN_WAIT
         {
             cmdq_continue(id);
         }
@@ -1498,7 +1498,7 @@ thread_local! {
 ///
 /// # Safety
 /// `target` must be null or valid.
-unsafe fn cmd_start_wait(place: Place, target: *mut cmd_find_state, on: WaitOn) -> Result<bool, ByteText> {
+unsafe fn cmd_start_wait(place: Place, target: *mut CmdFindState, on: WaitOn) -> Result<bool, ByteText> {
     unsafe {
         match on {
             WaitOn::Delay { delay, then } => {
@@ -1641,7 +1641,7 @@ pub struct PromptWait {
 ///
 /// # Safety
 /// `target` must be null or valid.
-unsafe fn cmd_start_prompt(place: Place, target: *mut cmd_find_state, prompt: PromptSpec, then: PromptThen) {
+unsafe fn cmd_start_prompt(place: Place, target: *mut CmdFindState, prompt: PromptSpec, then: PromptThen) {
     unsafe {
         let Some(c) = client_from_id(prompt.client) else {
             return;
@@ -1750,7 +1750,7 @@ pub unsafe fn cmd_prompt_answer(
 /// # Safety
 /// `item` must be a valid queue item, `tc` null or a valid client.
 unsafe fn cmd_send_keys(
-    item: *mut cmdq_item,
+    item: *mut CmdqItem,
     pane: PaneId,
     tc: *mut Client,
     through_client: bool,
@@ -1794,13 +1794,13 @@ unsafe fn cmd_send_keys(
 /// `item` must be a valid queue item, `after` null or valid, `tc` null
 /// or a valid client.
 unsafe fn cmd_send_keys_inject_key(
-    item: *mut cmdq_item,
-    mut after: *mut cmdq_item,
+    item: *mut CmdqItem,
+    mut after: *mut CmdqItem,
     pane: PaneId,
     tc: *mut Client,
     through_client: bool,
     key: KeyCode,
-) -> *mut cmdq_item {
+) -> *mut CmdqItem {
     unsafe {
         let target = cmdq_get_target(item);
         if through_client {

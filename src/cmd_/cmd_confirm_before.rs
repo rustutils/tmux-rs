@@ -25,19 +25,19 @@
 use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::wait::{ParsedCommands, PromptAnswer, PromptReply, PromptSpec, WaitOn};
 use crate::prompt_history::PromptType;
-use crate::{args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_flag, prompt_flags};
+use crate::{args_parse, args_parse_type, CmdEntry, CmdEntryFlag, CmdFlag, prompt_flags};
 
-pub static CMD_CONFIRM_BEFORE_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_CONFIRM_BEFORE_ENTRY: CmdEntry = CmdEntry {
     name: "confirm-before",
     alias: Some("confirm"),
 
     args: args_parse::new("bc:p:t:y", 1, 1, Some(cmd_confirm_before_args_parse)),
     usage: "[-by] [-c confirm-key] [-p prompt] [-t target-client] command",
 
-    flags: cmd_flag::CMD_CLIENT_TFLAG,
+    flags: CmdFlag::CMD_CLIENT_TFLAG,
     exec: cmd_confirm_before_exec,
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
 /// The command may be a command block.

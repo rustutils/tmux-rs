@@ -513,8 +513,8 @@ unsafe fn input_fire_command_event(wp: *mut WindowPane, name: &str) {
     unsafe {
         let (tstart, tend) = ((*wp).cmd_start_time, (*wp).cmd_end_time);
 
-        let mut fs: cmd_find_state = zeroed();
-        cmd_find_from_pane(&raw mut fs, wp, cmd_find_flags::empty());
+        let mut fs: CmdFindState = zeroed();
+        cmd_find_from_pane(&raw mut fs, wp, CmdFindFlags::empty());
         let mut payload = crate::events::payload_for_pane(wp);
         if let Some(s) = fs.s.and_then(|id| session_from_id(id)) {
             payload.set("session", crate::events::payload_session(s));

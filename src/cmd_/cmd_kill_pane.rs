@@ -18,20 +18,20 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::pane_op::PaneOp;
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
-pub static CMD_KILL_PANE_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_KILL_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "kill-pane",
     alias: Some("killp"),
 
     args: args_parse::new("af:t:", 0, 0, None),
     usage: "[-a] [-f filter] [-t target-pane]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_kill_pane_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
 /// kill-pane's errors, with C's messages.

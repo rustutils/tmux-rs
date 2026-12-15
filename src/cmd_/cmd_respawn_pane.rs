@@ -18,20 +18,20 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::pane_op::{PaneOp, SpawnRequest};
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
-pub static CMD_RESPAWN_PANE_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_RESPAWN_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "respawn-pane",
     alias: Some("respawnp"),
 
     args: args_parse::new("c:e:Ekt:", 0, -1, None),
     usage: "[-Ek] [-c start-directory] [-e environment] [-t target-pane] [shell-command [argument ...]]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_respawn_pane_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
 /// respawn-pane: starts the command (or the pane's own command) in the

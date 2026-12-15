@@ -19,19 +19,19 @@
 use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, QuietError};
 use crate::key_string::key_string_lookup_bytes;
-use crate::{KEYC_MASK_FLAGS, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
+use crate::{KEYC_MASK_FLAGS, args_parse, CmdEntry, CmdEntryFlag, CmdFlag};
 
-pub static CMD_UNBIND_KEY_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_UNBIND_KEY_ENTRY: CmdEntry = CmdEntry {
     name: "unbind-key",
     alias: Some("unbind"),
 
     args: args_parse::new("anqT:", 0, 1, None),
     usage: "[-anq] [-T key-table] key",
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_unbind_key_exec,
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
 /// Errors of unbind-key, with C's messages.

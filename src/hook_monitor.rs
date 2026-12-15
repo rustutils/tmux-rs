@@ -164,19 +164,19 @@ unsafe fn hooks_monitor_report(id: u32, s: *mut Session, change: &MonitorChange)
             }
         }
 
-        let mut fs: cmd_find_state = zeroed();
-        cmd_find_clear_state(&raw mut fs, cmd_find_flags::empty());
+        let mut fs: CmdFindState = zeroed();
+        cmd_find_clear_state(&raw mut fs, CmdFindFlags::empty());
         if let Some(wl) = wl
             && !wp.is_null()
             && winlink_window(wl) == window_pane_window(wp)
         {
-            cmd_find_from_winlink_pane(&raw mut fs, wl, wp, cmd_find_flags::empty());
+            cmd_find_from_winlink_pane(&raw mut fs, wl, wp, CmdFindFlags::empty());
         } else if let Some(wl) = wl {
-            cmd_find_from_winlink(&raw mut fs, wl, cmd_find_flags::empty());
+            cmd_find_from_winlink(&raw mut fs, wl, CmdFindFlags::empty());
         } else if !wp.is_null() {
-            cmd_find_from_pane(&raw mut fs, wp, cmd_find_flags::empty());
+            cmd_find_from_pane(&raw mut fs, wp, CmdFindFlags::empty());
         } else {
-            cmd_find_from_session(&raw mut fs, s, cmd_find_flags::empty());
+            cmd_find_from_session(&raw mut fs, s, CmdFindFlags::empty());
         }
 
         let mut payload = Payload::new();

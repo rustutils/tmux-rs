@@ -1624,7 +1624,7 @@ pub unsafe fn window_pane_set_mode(
     wp: *mut WindowPane,
     swp: *mut WindowPane,
     mode: *const WindowMode,
-    fs: *mut cmd_find_state,
+    fs: *mut CmdFindState,
     args: *mut args,
 ) -> i32 {
     unsafe { window_pane_set_mode_with(wp, swp, mode, fs, args, None) }
@@ -1640,7 +1640,7 @@ pub unsafe fn window_pane_set_mode_with(
     wp: *mut WindowPane,
     swp: *mut WindowPane,
     mode: *const WindowMode,
-    fs: *mut cmd_find_state,
+    fs: *mut CmdFindState,
     args: *mut args,
     start: Option<Box<dyn std::any::Any>>,
 ) -> i32 {
@@ -2248,7 +2248,7 @@ unsafe fn window_pane_input_callback(
 
 pub unsafe fn window_pane_start_input(
     wp: *mut WindowPane,
-    item: *mut cmdq_item,
+    item: *mut CmdqItem,
 ) -> Result<i32, String> {
     unsafe {
         let c: *mut Client = cmdq_get_client(item);

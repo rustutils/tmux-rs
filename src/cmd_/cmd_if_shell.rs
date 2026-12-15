@@ -25,26 +25,26 @@
 use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::wait::{JobDone, JobSpec, PreparedCommands, WaitOn};
 use crate::{
-    args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type,
-    cmd_flag,
+    args_parse, args_parse_type, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType,
+    CmdFlag,
 };
 
-pub static CMD_IF_SHELL_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_IF_SHELL_ENTRY: CmdEntry = CmdEntry {
     name: "if-shell",
     alias: Some("if"),
 
     args: args_parse::new("bFt:", 2, 3, Some(cmd_if_shell_args_parse)),
     usage: "[-bF] [-t target-pane] shell-command command [command]",
 
-    target: cmd_entry_flag::new(
+    target: CmdEntryFlag::new(
         b't',
-        cmd_find_type::CMD_FIND_PANE,
-        cmd_find_flags::CMD_FIND_CANFAIL,
+        CmdFindType::CMD_FIND_PANE,
+        CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_if_shell_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
 /// The two commands may be command blocks.

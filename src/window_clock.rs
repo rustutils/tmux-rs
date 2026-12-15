@@ -197,7 +197,7 @@ unsafe fn window_clock_timer_fire(pane_id: PaneId, entry: usize) {
 
 pub unsafe fn window_clock_init(
     wme: NonNull<WindowModeEntry>,
-    _fs: *mut cmd_find_state,
+    _fs: *mut CmdFindState,
     _args: *mut args,
 ) -> *mut Screen {
     unsafe {

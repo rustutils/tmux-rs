@@ -18,9 +18,9 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::pane_op::{FloatingArgs, ModalPane, PaneOp, SpawnRequest, SplitKind, SplitWindow, TiledSize};
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
-pub static CMD_SPLIT_WINDOW_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SPLIT_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "split-window",
     alias: Some("splitw"),
 
@@ -29,14 +29,14 @@ pub static CMD_SPLIT_WINDOW_ENTRY: cmd_entry = cmd_entry {
             [-p percentage] [-s style] [-S active-border-style] [-R inactive-border-style] [-T title] [-t target-pane] \
             [shell-command [argument ...]]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_split_window_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
-pub static CMD_NEW_PANE_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_NEW_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "new-pane",
     alias: Some("newp"),
 
@@ -44,11 +44,11 @@ pub static CMD_NEW_PANE_ENTRY: cmd_entry = cmd_entry {
     usage: "[-AbCDefhIkKLMOPvWZ] [-B border-lines] [-c start-directory] [-e environment] [-F format] [-l size] [-m message] [-p percentage] \
             [-s style] [-S active-border-style] [-R inactive-border-style] [-T title] [-x width] [-y height] [-X x-position] [-Y y-position] [-t target-pane] [shell-command [argument ...]]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_new_pane_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
 /// new-pane: as split-window, but the new pane floats above the tiled

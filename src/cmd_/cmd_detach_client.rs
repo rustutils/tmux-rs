@@ -17,37 +17,37 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
-use crate::{ClientId, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{ClientId, args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
-pub static CMD_DETACH_CLIENT_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_DETACH_CLIENT_ENTRY: CmdEntry = CmdEntry {
     name: "detach-client",
     alias: Some("detach"),
 
     args: args_parse::new("aE:s:t:P", 0, 0, None),
     usage: "[-aP] [-E shell-command] [-s target-session] [-t target-client]",
 
-    source: cmd_entry_flag::new(
+    source: CmdEntryFlag::new(
         b's',
-        cmd_find_type::CMD_FIND_SESSION,
-        cmd_find_flags::CMD_FIND_CANFAIL,
+        CmdFindType::CMD_FIND_SESSION,
+        CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 
-    flags: cmd_flag::CMD_READONLY.union(cmd_flag::CMD_CLIENT_TFLAG),
+    flags: CmdFlag::CMD_READONLY.union(CmdFlag::CMD_CLIENT_TFLAG),
     exec: cmd_detach_client_exec,
-    target: cmd_entry_flag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
-pub static CMD_SUSPEND_CLIENT_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SUSPEND_CLIENT_ENTRY: CmdEntry = CmdEntry {
     name: "suspend-client",
     alias: Some("suspendc"),
 
     args: args_parse::new("t:", 0, 0, None),
     usage: "[-t target-client]",
 
-    flags: cmd_flag::CMD_CLIENT_TFLAG,
+    flags: CmdFlag::CMD_CLIENT_TFLAG,
     exec: cmd_suspend_client_exec,
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
 /// What detach-client refuses.

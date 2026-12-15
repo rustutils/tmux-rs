@@ -19,19 +19,19 @@ use crate::cmd_::context::{ClientRefresh, CmdCtx, CmdFlow, CmdResult, PanDirecti
 use crate::compat::strtonum_;
 use crate::monitor::monitor_parse;
 use crate::tty_keys::tty_keys_colours;
-use crate::{PaneId, WINDOW_MAXIMUM, WINDOW_MINIMUM, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
+use crate::{PaneId, WINDOW_MAXIMUM, WINDOW_MINIMUM, args_parse, CmdEntry, CmdEntryFlag, CmdFlag};
 
-pub static CMD_REFRESH_CLIENT_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_REFRESH_CLIENT_ENTRY: CmdEntry = CmdEntry {
     name: "refresh-client",
     alias: Some("refresh"),
 
     args: args_parse::new("A:B:cC:Df:r:F:lLRSt:U", 0, 1, None),
     usage: "[-cDlLRSU] [-A pane:state] [-B name:what:format] [-C XxY] [-f flags] [-r pane:report] [-t target-client] [adjustment]",
 
-    flags: cmd_flag::CMD_AFTERHOOK.union(cmd_flag::CMD_CLIENT_TFLAG),
+    flags: CmdFlag::CMD_AFTERHOOK.union(CmdFlag::CMD_CLIENT_TFLAG),
     exec: cmd_refresh_client_exec,
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
 /// What refresh-client refuses, with C's messages.

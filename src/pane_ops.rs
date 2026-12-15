@@ -28,7 +28,7 @@ use crate::*;
 /// `flags`. The directory is in `cwd`, which must live until the spawn
 /// is done.
 pub(crate) fn spawn_context_for(
-    item: *mut cmdq_item,
+    item: *mut CmdqItem,
     req: &SpawnRequest,
     cwd: &Option<CString>,
     flags: spawn_flags,
@@ -73,7 +73,7 @@ pub enum Applied {
 /// # Safety
 ///
 /// `item` is the live item of the command that recorded `op`.
-pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied, Box<dyn std::error::Error>> {
+pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, Box<dyn std::error::Error>> {
     debug_assert!(!item.is_null(), "pane commands do not run detached");
     unsafe {
         match op {
@@ -114,7 +114,7 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                 let wp = window_pane_ptr(Some(next));
 
                 window_set_active_pane(w, wp, 1);
-                cmd_find_from_winlink_pane(current, wl, wp, cmd_find_flags::empty());
+                cmd_find_from_winlink_pane(current, wl, wp, CmdFindFlags::empty());
                 window_pop_zoom(w);
                 redraw_invalidate_scene(&*w);
                 server_redraw_window(w);
@@ -255,7 +255,7 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
                         }
                         window_redraw_active_switch(w, lastwp);
                         if window_set_active_pane(w, lastwp, 1) != 0 {
-                            cmd_find_from_winlink(current, wl, cmd_find_flags::empty());
+                            cmd_find_from_winlink(current, wl, CmdFindFlags::empty());
                             select_pane_redraw(w);
                         }
                         if !visible && window_pop_zoom(w) {
@@ -393,7 +393,7 @@ pub unsafe fn pane_op_apply(item: *mut cmdq_item, op: PaneOp) -> Result<Applied,
 }
 
 /// select-pane without -l, -m or -M, in C's order (see [`SelectPane`]).
-unsafe fn select_pane(item: *mut cmdq_item, select: SelectPane) -> Result<(), String> {
+unsafe fn select_pane(item: *mut CmdqItem, select: SelectPane) -> Result<(), String> {
     unsafe {
         let current = cmdq_get_current(item);
         let wl = select.winlink;
@@ -460,7 +460,7 @@ unsafe fn select_pane(item: *mut cmdq_item, select: SelectPane) -> Result<(), St
         }
         window_redraw_active_switch(w, wp);
         if window_set_active_pane(w, wp, 1) != 0 {
-            cmd_find_from_winlink_pane(current, wl, wp, cmd_find_flags::empty());
+            cmd_find_from_winlink_pane(current, wl, wp, CmdFindFlags::empty());
         }
         cmdq_insert_hook!(s, item, current, "after-select-pane");
         select_pane_redraw(w);
@@ -684,7 +684,7 @@ pub(crate) unsafe fn resize_pane_mouse_update(c: *mut Client, m: *mut MouseEvent
 /// on with the pane under the mouse. Tiled panes are resized by the
 /// borders under the mouse, a floating pane resized or moved by its own
 /// (3.8's `cmd_resize_pane_mouse_update` and `cmd_join_pane_mouse_update`).
-unsafe fn start_mouse_drag(item: *mut cmdq_item, resize: bool) {
+unsafe fn start_mouse_drag(item: *mut CmdqItem, resize: bool) {
     unsafe {
         let event = cmdq_get_event(item);
         let c = cmdq_get_client(item);
@@ -896,7 +896,7 @@ pub(crate) unsafe fn new_pane_mouse_update(c: *mut Client, m: *mut MouseEvent) {
 
 /// join-pane and move-pane (see [`JoinPane`]), in C's order: both
 /// windows are unzoomed before the checks.
-unsafe fn join_pane(item: *mut cmdq_item, join: JoinPane) -> Result<(), String> {
+unsafe fn join_pane(item: *mut CmdqItem, join: JoinPane) -> Result<(), String> {
     unsafe {
         let current = cmdq_get_current(item);
 
@@ -963,7 +963,7 @@ unsafe fn join_pane(item: *mut cmdq_item, join: JoinPane) -> Result<(), String> 
         if !join.detached {
             window_set_active_pane(dst_w, src_wp, 1);
             session_select(dst_s, dst_idx);
-            cmd_find_from_session(current, dst_s, cmd_find_flags::empty());
+            cmd_find_from_session(current, dst_s, CmdFindFlags::empty());
             server_redraw_session(dst_s);
         } else {
             server_status_session(dst_s);
@@ -1013,7 +1013,7 @@ unsafe fn tile_pane(w: *mut Window, wp: *mut WindowPane, detached: bool) -> Resu
 /// `item` must be the running item, `w` a valid window and `wp` one of
 /// its panes.
 unsafe fn float_pane(
-    item: *mut cmdq_item,
+    item: *mut CmdqItem,
     w: *mut Window,
     wp: *mut WindowPane,
     geometry: &FloatingArgs,
@@ -1050,7 +1050,7 @@ unsafe fn float_pane(
 /// # Safety
 /// `item` must be the running item and the pane and winlink of `op`
 /// must exist.
-unsafe fn move_floating(item: *mut cmdq_item, op: MoveFloating) -> Result<(), String> {
+unsafe fn move_floating(item: *mut CmdqItem, op: MoveFloating) -> Result<(), String> {
     unsafe {
         let w = winlink_window(Some(op.winlink));
         if !window_pane_is_floating(&*w, op.pane) {
@@ -1135,7 +1135,7 @@ unsafe fn move_floating(item: *mut cmdq_item, op: MoveFloating) -> Result<(), St
 }
 
 /// break-pane (see [`BreakPane`]), in C's order.
-unsafe fn break_pane(item: *mut cmdq_item, op: BreakPane) -> Result<(), Box<dyn std::error::Error>> {
+unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn std::error::Error>> {
     unsafe {
         let current = cmdq_get_current(item);
         let tc = op.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
@@ -1247,7 +1247,7 @@ unsafe fn break_pane(item: *mut cmdq_item, op: BreakPane) -> Result<(), Box<dyn 
         window_fire_pane_moved(wp, old_w, old_idx, w, wl.idx);
         if !op.detached {
             session_select(dst_s, wl.idx);
-            cmd_find_from_session(current, dst_s, cmd_find_flags::empty());
+            cmd_find_from_session(current, dst_s, CmdFindFlags::empty());
         }
 
         server_redraw_session(src_s);
@@ -1275,7 +1275,7 @@ unsafe fn break_pane(item: *mut cmdq_item, op: BreakPane) -> Result<(), Box<dyn 
 ///
 /// `item` is a live item, `s` and `wp` live or null.
 pub(crate) unsafe fn filter_true(
-    item: *mut cmdq_item,
+    item: *mut CmdqItem,
     filter: Option<&CString>,
     s: *mut Session,
     wl: Option<WinlinkId>,
@@ -1306,7 +1306,7 @@ const CREATED_TEMPLATE: &[u8] = b"#{session_name}:#{window_index}.#{pane_index}"
 ///
 /// `item` is a live item, `tc`, `s` and `wp` live or null.
 pub(crate) unsafe fn print_created(
-    item: *mut cmdq_item,
+    item: *mut CmdqItem,
     template: Option<&[u8]>,
     tc: *mut Client,
     s: *mut Session,
@@ -1326,7 +1326,7 @@ pub(crate) unsafe fn print_created(
 /// pane, the redraw, -P's print and the after-split-window hook for the
 /// new pane. The item waits when the input is read. split-window
 /// unzooms first; a floating pane leaves the window unzoomed after.
-unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Applied, Box<dyn std::error::Error>> {
+unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applied, Box<dyn std::error::Error>> {
     unsafe {
         let current = cmdq_get_current(item);
         let tc = split.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
@@ -1539,7 +1539,7 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
             }
         }
         if !split.detached {
-            cmd_find_from_winlink_pane(current, wl, new_wp, cmd_find_flags::empty());
+            cmd_find_from_winlink_pane(current, wl, new_wp, CmdFindFlags::empty());
         }
         if restore_zoom || !floating {
             window_pop_zoom(window_pane_window(wp));
@@ -1558,8 +1558,8 @@ unsafe fn split_window(item: *mut cmdq_item, split: SplitWindow) -> Result<Appli
             print_created(item, template.as_deref(), tc, s, wl, new_wp);
         }
 
-        let mut fs: cmd_find_state = zeroed();
-        cmd_find_from_winlink_pane(&raw mut fs, wl, new_wp, cmd_find_flags::empty());
+        let mut fs: CmdFindState = zeroed();
+        cmd_find_from_winlink_pane(&raw mut fs, wl, new_wp, CmdFindFlags::empty());
         cmdq_insert_hook!(s, item, &raw mut fs, "after-split-window");
 
         if input {

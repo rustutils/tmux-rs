@@ -18,48 +18,48 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::window_op::{LayoutChoice, WindowOp};
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
-pub static CMD_SELECT_LAYOUT_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SELECT_LAYOUT_ENTRY: CmdEntry = CmdEntry {
     name: "select-layout",
     alias: Some("selectl"),
 
     args: args_parse::new("Enopt:", 0, 1, None),
     usage: "[-Enop] [-t target-pane] [layout-name]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_select_layout_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
-pub static CMD_NEXT_LAYOUT_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_NEXT_LAYOUT_ENTRY: CmdEntry = CmdEntry {
     name: "next-layout",
     alias: Some("nextl"),
 
     args: args_parse::new("t:", 0, 0, None),
     usage: "[-t target-window]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_next_layout_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
-pub static CMD_PREVIOUS_LAYOUT_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_PREVIOUS_LAYOUT_ENTRY: CmdEntry = CmdEntry {
     name: "previous-layout",
     alias: Some("prevl"),
 
     args: args_parse::new("t:", 0, 0, None),
     usage: "[-t target-window]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_previous_layout_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
 /// Records the layout change for the target window.

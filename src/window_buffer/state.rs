@@ -10,7 +10,7 @@
 
 use std::ffi::CString;
 
-use crate::{PaneId, cmd_find_state, KeyCode};
+use crate::{PaneId, CmdFindState, KeyCode};
 
 /// A line of the buffer mode: a paste buffer by its name, and its order
 /// number, which tells a buffer from a later one of the same name.
@@ -25,7 +25,7 @@ pub struct Line {
 pub struct Buffers {
     /// The target the mode was started for, whose session, window and
     /// pane the formats see while it is valid.
-    pub target: cmd_find_state,
+    pub target: CmdFindState,
     /// The command template that Enter and p run.
     pub command: CString,
     /// The template of each line (-F).

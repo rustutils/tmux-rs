@@ -139,7 +139,7 @@ pub unsafe fn prompt_look(s: *mut Session) -> PromptLook {
 /// `msg` and `input` null or NUL terminated.
 pub unsafe fn prompt_setup(
     s: *mut Session,
-    fs: *mut cmd_find_state,
+    fs: *mut CmdFindState,
     msg: *const u8,
     input: *const u8,
     ty: PromptType,
@@ -186,7 +186,7 @@ pub unsafe fn prompt_setup(
 ///
 /// # Safety
 /// `fs` must be null or point to a find state.
-unsafe fn prompt_state_format_tree(fs: *mut cmd_find_state) -> *mut format_tree {
+unsafe fn prompt_state_format_tree(fs: *mut CmdFindState) -> *mut format_tree {
     unsafe {
         if !fs.is_null() && cmd_find_valid_state(fs) {
             format_create_from_state(null_mut(), null_mut(), fs)
@@ -224,7 +224,7 @@ struct Expanded {
 /// # Safety
 /// `pr` must be valid for the call and not change during it, `fs` null or
 /// a find state.
-unsafe fn prompt_expand(pr: *const Prompt, fs: *mut cmd_find_state) -> Expanded {
+unsafe fn prompt_expand(pr: *const Prompt, fs: *mut CmdFindState) -> Expanded {
     unsafe {
         let input = (*pr).input();
         let flags = (*pr).flags_string();
@@ -278,7 +278,7 @@ fn prompt_align(sy: &Style) -> Align {
 ///
 /// # Safety
 /// As [`prompt_expand`].
-pub unsafe fn prompt_layout(pr: *const Prompt, fs: *mut cmd_find_state, ax: u32, aw: u32) -> Layout {
+pub unsafe fn prompt_layout(pr: *const Prompt, fs: *mut CmdFindState, ax: u32, aw: u32) -> Layout {
     unsafe {
         let e = prompt_expand(pr, fs);
         let label_width = if aw == 0 { 0 } else { format_width(&e.label) };
@@ -297,7 +297,7 @@ pub unsafe fn prompt_layout(pr: *const Prompt, fs: *mut cmd_find_state, ax: u32,
 /// a find state, `ctx` a started `screen_write` context.
 pub unsafe fn prompt_draw(
     pr: *const Prompt,
-    fs: *mut cmd_find_state,
+    fs: *mut CmdFindState,
     ctx: *mut ScreenWriteCtx,
     ax: u32,
     aw: u32,
@@ -365,7 +365,7 @@ pub fn answer_text(fire: &Fire) -> Option<&[u8]> {
 pub struct OwnedPrompt<F: ?Sized> {
     pub prompt: Prompt,
     /// The target, for expanding the message.
-    pub state: cmd_find_state,
+    pub state: CmdFindState,
     /// The client passed to the callback: the one that opened the
     /// prompt, then the one typing during a key and none after it.
     pub client: Option<ClientId>,
@@ -385,12 +385,12 @@ impl<F: ?Sized> OwnedPrompt<F> {
     ///
     /// # Safety
     /// `fs` must be null or a find state.
-    pub unsafe fn new(setup: PromptSetup, client: Option<ClientId>, fs: *mut cmd_find_state, callback: Box<F>) -> Self {
+    pub unsafe fn new(setup: PromptSetup, client: Option<ClientId>, fs: *mut CmdFindState, callback: Box<F>) -> Self {
         let ty = setup.ty;
         Self {
             prompt: Prompt::new(setup),
             // SAFETY: the caller passes null or a find state.
-            state: if fs.is_null() { cmd_find_state::default() } else { unsafe { *fs } },
+            state: if fs.is_null() { CmdFindState::default() } else { unsafe { *fs } },
             client,
             ty,
             serial: NEXT_SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed),

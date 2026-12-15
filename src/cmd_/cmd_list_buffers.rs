@@ -17,19 +17,19 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatScope};
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFlag};
 
-pub static CMD_LIST_BUFFERS_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_LIST_BUFFERS_ENTRY: CmdEntry = CmdEntry {
     name: "list-buffers",
     alias: Some("lsb"),
 
     args: args_parse::new("F:f:O:r", 0, 0, None),
     usage: "[-F format] [-f filter] [-O order]",
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_list_buffers_exec,
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
 /// The line printed for each buffer without -F.

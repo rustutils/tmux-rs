@@ -20,21 +20,21 @@ use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::compat::vis_flags;
 use crate::utf8::utf8_strvis_;
 use crate::{
-    args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag,
+    args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag,
 };
 
-pub static CMD_PASTE_BUFFER_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_PASTE_BUFFER_ENTRY: CmdEntry = CmdEntry {
     name: "paste-buffer",
     alias: Some("pasteb"),
 
     args: args_parse::new("db:prSs:t:", 0, 0, None),
     usage: "[-dprS] [-s separator] [-b buffer-name] [-t target-pane]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_paste_buffer_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
 /// Errors of paste-buffer, with C's messages.

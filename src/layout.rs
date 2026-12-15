@@ -249,7 +249,7 @@ pub unsafe fn layout_assign_pane(lc: LayoutCellId, wp: *mut WindowPane, do_not_r
 /// `w` must be a valid window, `wp` one of its panes and `item` the
 /// queue item running.
 pub unsafe fn layout_get_tiled_cell(
-    item: *mut cmdq_item,
+    item: *mut CmdqItem,
     size: Option<&TiledSize>,
     w: *mut Window,
     wp: *mut WindowPane,
@@ -299,7 +299,7 @@ pub unsafe fn layout_get_tiled_cell(
 /// # Safety
 /// `item` must be a valid item and `w` a valid window.
 pub unsafe fn layout_floating_args_parse(
-    item: *mut cmdq_item,
+    item: *mut CmdqItem,
     geometry: &FloatingArgs,
     lines: pane_lines,
     w: *mut Window,
@@ -343,7 +343,7 @@ pub unsafe fn layout_floating_args_parse(
 /// `item` must be a valid item, `w` a valid window and `wp` one of its
 /// panes.
 pub unsafe fn layout_get_floating_cell(
-    item: *mut cmdq_item,
+    item: *mut CmdqItem,
     geometry: &FloatingArgs,
     lines: pane_lines,
     w: *mut Window,

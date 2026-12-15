@@ -436,7 +436,7 @@ pub unsafe fn status_message_redraw(c: *mut Client) -> i32 {
 /// Enable status line prompt.
 pub unsafe fn status_prompt_set(
     c: *mut Client,
-    fs: *mut cmd_find_state,
+    fs: *mut CmdFindState,
     msg: *const u8,
     input: *const u8,
     wait: Box<PromptWait>,
@@ -452,7 +452,7 @@ pub unsafe fn status_prompt_set(
 
         let setup = prompt_setup(client_get_session(c), fs, msg, input, prompt_type, flags);
         (*c).prompt = Some(Box::new(Prompt::new(setup)));
-        (*c).prompt_state = if fs.is_null() { cmd_find_state::default() } else { *fs };
+        (*c).prompt_state = if fs.is_null() { CmdFindState::default() } else { *fs };
 
         (*c).prompt_wait = Some(wait);
 

@@ -93,7 +93,7 @@ unsafe fn window_customize_item_options(item: &Item) -> *mut Options {
 }
 
 /// The target of a find state, by IDs.
-fn window_customize_target_of(fs: &cmd_find_state) -> Target {
+fn window_customize_target_of(fs: &CmdFindState) -> Target {
     Target {
         session: fs.s,
         winlink: fs.wl,
@@ -107,10 +107,10 @@ fn window_customize_target_of(fs: &cmd_find_state) -> Target {
 ///
 /// # Safety
 /// As `cmd_find_valid_state`.
-unsafe fn window_customize_find_state(state: &Customize) -> cmd_find_state {
+unsafe fn window_customize_find_state(state: &Customize) -> CmdFindState {
     unsafe {
         let target = state.target;
-        let saved = cmd_find_state {
+        let saved = CmdFindState {
             s: target.session,
             wl: target.winlink,
             w: target.window,
@@ -118,11 +118,11 @@ unsafe fn window_customize_find_state(state: &Customize) -> cmd_find_state {
             idx: -1,
             ..Default::default()
         };
-        let mut fs = cmd_find_state::default();
+        let mut fs = CmdFindState::default();
         if cmd_find_valid_state(&raw const saved) {
             cmd_find_copy_state(&raw mut fs, &raw const saved);
         } else {
-            cmd_find_from_pane(&raw mut fs, pane_ptr_from_id(state.pane), cmd_find_flags::empty());
+            cmd_find_from_pane(&raw mut fs, pane_ptr_from_id(state.pane), CmdFindFlags::empty());
         }
         fs
     }
@@ -136,7 +136,7 @@ unsafe fn window_customize_find_state(state: &Customize) -> cmd_find_state {
 unsafe fn window_customize_check_item(
     state: &Customize,
     item: &Item,
-    fsp: *mut cmd_find_state,
+    fsp: *mut CmdFindState,
 ) -> bool {
     unsafe {
         let fs = window_customize_find_state(state);
@@ -257,7 +257,7 @@ unsafe fn window_customize_change_environ(item: &Item, f: impl FnOnce(&mut Envir
 
 unsafe fn window_customize_scope_text(
     scope: Scope,
-    fs: *mut cmd_find_state,
+    fs: *mut CmdFindState,
 ) -> String {
     unsafe {
         let mut idx: u32 = 0;
@@ -302,7 +302,7 @@ unsafe fn window_customize_option_kind(o: *mut options_entry) -> OptionKind {
 
 /// The server as the build sees it, for the target in `fs`.
 struct BuildServer {
-    fs: cmd_find_state,
+    fs: CmdFindState,
     /// The format tree the lines are expanded in, null before the first
     /// `start_formats`.
     ft: *mut format_tree,
@@ -566,7 +566,7 @@ unsafe fn window_customize_draw_option(
     sy: u32,
 ) {
     unsafe {
-        let mut fs: cmd_find_state = zeroed();
+        let mut fs: CmdFindState = zeroed();
         if !window_customize_check_item(state, item, &raw mut fs) {
             return;
         }
@@ -696,7 +696,7 @@ unsafe fn window_customize_draw_environment(
     sy: u32,
 ) {
     unsafe {
-        let mut fs: cmd_find_state = zeroed();
+        let mut fs: CmdFindState = zeroed();
         if !window_customize_check_item(state, item, &raw mut fs) {
             return;
         }
@@ -772,7 +772,7 @@ fn window_customize_height(_mode: &CustomizeMode, _height: u32) -> u32 {
 
 pub unsafe fn window_customize_init(
     wme: NonNull<WindowModeEntry>,
-    fs: *mut cmd_find_state,
+    fs: *mut CmdFindState,
     args: *mut args,
 ) -> *mut Screen {
     unsafe {
@@ -954,7 +954,7 @@ unsafe fn window_customize_host(mode: &CustomizeMode, c: *mut Client) -> AnswerH
 struct AnswerHost {
     c: *mut Client,
     /// The mode's target when the host was made.
-    fs: cmd_find_state,
+    fs: CmdFindState,
     /// The mode's target when the answer came.
     target: Target,
     options: ServerOptions,

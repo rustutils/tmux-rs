@@ -24,17 +24,17 @@ use crate::cmd_::options_access::OptionTree;
 use crate::compat::strtonum_;
 use crate::*;
 
-pub static CMD_DISPLAY_PANES_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_DISPLAY_PANES_ENTRY: CmdEntry = CmdEntry {
     name: "display-panes",
     alias: Some("displayp"),
 
     args: args_parse::new("d:kNs:t:Z", 0, 1, Some(cmd_display_panes_args_parse)),
     usage: "[-kNZ] [-d duration] [-s source-window] [-t target-pane] [template]",
 
-    source: cmd_entry_flag::new(b's', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
+    source: CmdEntryFlag::new(b's', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_display_panes_exec,
 };
 

@@ -56,7 +56,7 @@ pub struct menu_data {
 
     /// The target the chosen command runs with, and the styles are
     /// expanded with.
-    pub fs: cmd_find_state,
+    pub fs: CmdFindState,
     /// The key and mouse event that opened the menu, given to the
     /// chosen command. `KEYC_NONE` for none.
     pub key: KeyCode,
@@ -84,9 +84,9 @@ pub enum MenuOwner {
 pub unsafe fn menu_add_items(
     menu: &mut Menu,
     items: &[ModeMenuItem],
-    qitem: *mut cmdq_item,
+    qitem: *mut CmdqItem,
     c: *mut Client,
-    fs: *mut cmd_find_state,
+    fs: *mut CmdFindState,
 ) {
     for loop_ in items {
         unsafe {
@@ -106,9 +106,9 @@ pub unsafe fn menu_add_items(
 pub unsafe fn menu_add_item(
     menu: &mut Menu,
     item: Option<&ModeMenuItem>,
-    qitem: *mut cmdq_item,
+    qitem: *mut CmdqItem,
     c: *mut Client,
-    fs: *mut cmd_find_state,
+    fs: *mut CmdFindState,
 ) {
     unsafe {
         let Some(item) = item.filter(|item| !item.name.is_empty()) else {
@@ -341,7 +341,7 @@ pub unsafe fn menu_key(c: *mut Client, md: *mut menu_data, event: *const KeyEven
             m: (*md).m,
         };
         let event: *const KeyEvent = if (*md).key != KEYC_NONE { &saved } else { null() };
-        let state = cmdq_new_state(&raw mut (*md).fs, event, cmdq_state_flags::empty());
+        let state = cmdq_new_state(&raw mut (*md).fs, event, CmdqStateFlags::empty());
 
         let command = item.command.as_deref().unwrap_or_default();
         if let Err(error) = cmd_parse_and_append(command, None, c, Some(&state)) {
@@ -373,7 +373,7 @@ pub unsafe fn menu_display(
     menu: Menu,
     flags: menu_flags,
     starting_choice: i32,
-    item: *mut cmdq_item,
+    item: *mut CmdqItem,
     px: u32,
     py: u32,
     c: *mut Client,
@@ -381,7 +381,7 @@ pub unsafe fn menu_display(
     style: *const u8,
     selected_style: *const u8,
     border_style: *const u8,
-    fs: *mut cmd_find_state,
+    fs: *mut CmdFindState,
     owner: Option<MenuOwner>,
 ) -> Result<(), Option<MenuOwner>> {
     unsafe {
@@ -423,7 +423,7 @@ pub unsafe fn menu_display(
             border_style_gc: GRID_DEFAULT_CELL,
             selected_style_gc: GRID_DEFAULT_CELL,
             border_lines: lines,
-            fs: cmd_find_state::default(),
+            fs: CmdFindState::default(),
             key,
             m,
             s: Screen::new(sx, sy, 0),
@@ -433,8 +433,8 @@ pub unsafe fn menu_display(
 
         if !fs.is_null() {
             cmd_find_copy_state(&raw mut (*md).fs, fs);
-        } else if cmd_find_from_window(&raw mut (*md).fs, w, cmd_find_flags::empty()) != 0 {
-            cmd_find_clear_state(&raw mut (*md).fs, cmd_find_flags::empty());
+        } else if cmd_find_from_window(&raw mut (*md).fs, w, CmdFindFlags::empty()) != 0 {
+            cmd_find_clear_state(&raw mut (*md).fs, CmdFindFlags::empty());
         }
         if !flags.intersects(menu_flags::MENU_NOMOUSE) {
             (*md).s.mode |= mode_flag::MODE_MOUSE_ALL | mode_flag::MODE_MOUSE_BUTTON;
@@ -460,7 +460,7 @@ mod tests {
     /// (ENG-224).
     #[test]
     fn a_menu_without_a_window_does_not_open() {
-        let mut fs = cmd_find_state {
+        let mut fs = CmdFindState {
             w: Some(WindowId(u32::MAX)),
             ..Default::default()
         };

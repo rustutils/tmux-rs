@@ -32,18 +32,18 @@ pub static CFG_QUIET: AtomicBool = AtomicBool::new(true);
 
 pub static CFG_FILES: Mutex<Vec<CString>> = Mutex::new(Vec::new());
 
-fn cfg_client_done(_item: *mut cmdq_item, _data: *mut c_void) -> cmd_retval {
+fn cfg_client_done(_item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
     if !CFG_FINISHED.load(atomic::Ordering::Acquire) {
-        cmd_retval::CMD_RETURN_WAIT
+        CmdRetval::CMD_RETURN_WAIT
     } else {
-        cmd_retval::CMD_RETURN_NORMAL
+        CmdRetval::CMD_RETURN_NORMAL
     }
 }
 
-unsafe fn cfg_done(_item: *mut cmdq_item, _data: *mut c_void) -> cmd_retval {
+unsafe fn cfg_done(_item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
     unsafe {
         if CFG_FINISHED.load(atomic::Ordering::Acquire) {
-            return cmd_retval::CMD_RETURN_NORMAL;
+            return CmdRetval::CMD_RETURN_NORMAL;
         }
         CFG_FINISHED.store(true, atomic::Ordering::Release);
 
@@ -55,7 +55,7 @@ unsafe fn cfg_done(_item: *mut cmdq_item, _data: *mut c_void) -> cmd_retval {
 
         crate::prompt_history::prompt_history_load();
 
-        cmd_retval::CMD_RETURN_NORMAL
+        CmdRetval::CMD_RETURN_NORMAL
     }
 }
 
@@ -77,10 +77,10 @@ pub unsafe fn start_cfg() {
             CFG_ITEM.set(Some((*item).id));
         }
 
-        let flags: cmd_parse_input_flags = if CFG_QUIET.load(atomic::Ordering::Relaxed) {
-            cmd_parse_input_flags::CMD_PARSE_QUIET
+        let flags: CmdParseInputFlags = if CFG_QUIET.load(atomic::Ordering::Relaxed) {
+            CmdParseInputFlags::CMD_PARSE_QUIET
         } else {
-            cmd_parse_input_flags::empty()
+            CmdParseInputFlags::empty()
         };
 
         for file in CFG_FILES.lock().unwrap().iter() {
@@ -104,10 +104,10 @@ pub unsafe fn start_cfg() {
 pub unsafe fn load_cfg(
     path: &str,
     c: *mut Client,
-    item: *mut cmdq_item,
-    current: *mut cmd_find_state,
-    flags: cmd_parse_input_flags,
-    new_item: *mut *mut cmdq_item,
+    item: *mut CmdqItem,
+    current: *mut CmdFindState,
+    flags: CmdParseInputFlags,
+    new_item: *mut *mut CmdqItem,
 ) -> c_int {
     unsafe {
         if !new_item.is_null() {
@@ -119,7 +119,7 @@ pub unsafe fn load_cfg(
             Ok(f) => std::io::BufReader::new(f),
             Err(err) => {
                 if matches!(err.kind(), std::io::ErrorKind::NotFound)
-                    && flags.intersects(cmd_parse_input_flags::CMD_PARSE_QUIET)
+                    && flags.intersects(CmdParseInputFlags::CMD_PARSE_QUIET)
                 {
                     return 0;
                 }
@@ -128,7 +128,7 @@ pub unsafe fn load_cfg(
             }
         };
 
-        let mut pi: cmd_parse_input = zeroed();
+        let mut pi: CmdParseInput = zeroed();
         pi.flags = flags.into();
         pi.file = Some(path);
         pi.line = AtomicU32::new(1);
@@ -144,7 +144,7 @@ pub unsafe fn load_cfg(
             }
             Ok(cmdlist) => cmdlist,
         };
-        if flags.intersects(cmd_parse_input_flags::CMD_PARSE_PARSEONLY) {
+        if flags.intersects(CmdParseInputFlags::CMD_PARSE_PARSEONLY) {
             cmd_list_free(cmdlist);
             return 0;
         }
@@ -152,7 +152,7 @@ pub unsafe fn load_cfg(
         let state = if !item.is_null() {
             cmdq_copy_state(&cmdq_get_state(item), current)
         } else {
-            cmdq_new_state(null_mut(), null_mut(), cmdq_state_flags::empty())
+            cmdq_new_state(null_mut(), null_mut(), CmdqStateFlags::empty())
         };
         cmdq_add_format!(&state, c!("current_file"), "{}", pi.file.as_ref().unwrap());
 
@@ -182,13 +182,13 @@ pub unsafe fn cfg_parse_buffer(
     buf: &[u8],
     path: &str,
     c: *mut Client,
-    item: *mut cmdq_item,
-    flags: cmd_parse_input_flags,
+    item: *mut CmdqItem,
+    flags: CmdParseInputFlags,
 ) -> Result<Option<CmdList>, String> {
     unsafe {
         log_debug!("loading {}", path);
 
-        let mut pi: cmd_parse_input = zeroed();
+        let mut pi: CmdParseInput = zeroed();
         pi.flags = flags.into();
         pi.file = Some(path);
         pi.line = AtomicU32::new(1);
@@ -197,7 +197,7 @@ pub unsafe fn cfg_parse_buffer(
 
         let cmdlist = cmd_parse_from_buffer(buf, Some(&pi)).map_err(|e| e.to_string_lossy().into_owned())?;
         let list = CmdList::from_raw(NonNull::new(cmdlist).expect("a parsed list"));
-        if flags.intersects(cmd_parse_input_flags::CMD_PARSE_PARSEONLY) {
+        if flags.intersects(CmdParseInputFlags::CMD_PARSE_PARSEONLY) {
             return Ok(None);
         }
         Ok(Some(list))
@@ -213,14 +213,14 @@ pub unsafe fn cfg_parse_buffer(
 pub unsafe fn cfg_queue(
     list: &CmdList,
     path: &str,
-    item: *mut cmdq_item,
-    current: *mut cmd_find_state,
-) -> *mut cmdq_item {
+    item: *mut CmdqItem,
+    current: *mut CmdFindState,
+) -> *mut CmdqItem {
     unsafe {
         let state = if !item.is_null() {
             cmdq_copy_state(&cmdq_get_state(item), current)
         } else {
-            cmdq_new_state(null_mut(), null_mut(), cmdq_state_flags::empty())
+            cmdq_new_state(null_mut(), null_mut(), CmdqStateFlags::empty())
         };
         cmdq_add_format!(&state, c!("current_file"), "{}", path);
 
@@ -291,7 +291,7 @@ pub fn source_file_done_item(client: Option<ClientId>) -> NewItems {
 /// Runs after the commands of every file: lowers the depth the command
 /// raised and prints the configuration's errors. `data` is the boxed
 /// client ID from `source_file_done_item`.
-unsafe fn source_file_done_cb(item: *mut cmdq_item, data: *mut c_void) -> cmd_retval {
+unsafe fn source_file_done_cb(item: *mut CmdqItem, data: *mut c_void) -> CmdRetval {
     unsafe {
         let client = *Box::from_raw(data.cast::<Option<ClientId>>());
         match client {
@@ -308,7 +308,7 @@ unsafe fn source_file_done_cb(item: *mut cmdq_item, data: *mut c_void) -> cmd_re
             }
         }
         cfg_print_causes(item);
-        cmd_retval::CMD_RETURN_NORMAL
+        CmdRetval::CMD_RETURN_NORMAL
     }
 }
 
@@ -329,7 +329,7 @@ pub fn cfg_add_cause_(args: std::fmt::Arguments) {
 /// Prints the configuration's errors and forgets them. A control client
 /// gets them as %config-error notifications, held while a %begin block
 /// is open.
-pub unsafe fn cfg_print_causes(item: *mut cmdq_item) {
+pub unsafe fn cfg_print_causes(item: *mut CmdqItem) {
     let causes: Vec<_> = CFG_CAUSES.lock().unwrap().drain(..).collect();
     unsafe {
         let c = cmdq_get_client(item);

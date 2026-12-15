@@ -18,24 +18,24 @@
 use std::time::UNIX_EPOCH;
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFlag};
 
 /// How each message is shown.
 const SHOW_MESSAGES_TEMPLATE: &[u8] = b"#{t/p:message_time}: #{message_text}";
 
-pub static CMD_SHOW_MESSAGES_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SHOW_MESSAGES_ENTRY: CmdEntry = CmdEntry {
     name: "show-messages",
     alias: Some("showmsgs"),
 
     args: args_parse::new("JTt:", 0, 0, None),
     usage: "[-JT] [-t target-client]",
 
-    flags: cmd_flag::CMD_AFTERHOOK
-        .union(cmd_flag::CMD_CLIENT_TFLAG)
-        .union(cmd_flag::CMD_CLIENT_CANFAIL),
+    flags: CmdFlag::CMD_AFTERHOOK
+        .union(CmdFlag::CMD_CLIENT_TFLAG)
+        .union(CmdFlag::CMD_CLIENT_CANFAIL),
     exec: cmd_show_messages_exec,
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
 /// show-messages: the terminals in use (-T) and the jobs (-J), or else

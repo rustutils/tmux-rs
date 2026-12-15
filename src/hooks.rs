@@ -39,7 +39,7 @@ use crate::*;
 /// What `hooks_insert` needs to queue a hook's commands.
 struct HookData<'a> {
     name: &'a str,
-    fs: cmd_find_state,
+    fs: CmdFindState,
     /// The hook_* variables for the commands.
     formats: *mut format_tree,
     /// The tree the hook is in, or null to look for it from the target.
@@ -57,7 +57,7 @@ struct HookData<'a> {
 /// # Safety
 /// The target in `fs` must name live entities or be empty, `hd.formats`
 /// valid or null.
-unsafe fn hooks_parse(hd: &HookData, fs: &cmd_find_state, value: &str) -> cmd_parse_result {
+unsafe fn hooks_parse(hd: &HookData, fs: &CmdFindState, value: &str) -> CmdParseResult {
     unsafe {
         if !hd.expand {
             return cmd_parse_from_string(value, None);
@@ -83,11 +83,11 @@ unsafe fn hooks_parse(hd: &HookData, fs: &cmd_find_state, value: &str) -> cmd_pa
 /// # Safety
 /// `item` must be null or valid, `cmdlist` and `state` valid or null.
 unsafe fn hooks_insert_one(
-    item: *mut cmdq_item,
+    item: *mut CmdqItem,
     hd: &HookData,
     cmdlist: *mut CmdListInner,
     state: &SharedCmdqState,
-) -> *mut cmdq_item {
+) -> *mut CmdqItem {
     unsafe {
         if cmdlist.is_null() {
             return item;
@@ -110,15 +110,15 @@ unsafe fn hooks_insert_one(
 /// # Safety
 /// `item` must be null or valid. The target in `hd` must be empty or
 /// name live entities.
-unsafe fn hooks_insert(mut item: *mut cmdq_item, hd: &mut HookData) {
+unsafe fn hooks_insert(mut item: *mut CmdqItem, hd: &mut HookData) {
     let __func__ = "hooks_insert";
     unsafe {
         log_debug!("{}: inserting hook {}", __func__, hd.name);
 
-        let mut fs: cmd_find_state = zeroed();
-        cmd_find_clear_state(&raw mut fs, cmd_find_flags::empty());
+        let mut fs: CmdFindState = zeroed();
+        cmd_find_clear_state(&raw mut fs, CmdFindFlags::empty());
         if cmd_find_empty_state(&raw const hd.fs) != 0 || !cmd_find_valid_state(&raw const hd.fs) {
-            cmd_find_from_nothing(&raw mut fs, cmd_find_flags::empty());
+            cmd_find_from_nothing(&raw mut fs, CmdFindFlags::empty());
         } else {
             cmd_find_copy_state(&raw mut fs, &raw const hd.fs);
         }
@@ -156,7 +156,7 @@ unsafe fn hooks_insert(mut item: *mut cmdq_item, hd: &mut HookData) {
         } else {
             cmdq_get_event(item)
         };
-        let state = cmdq_new_state(&raw mut fs, event, cmdq_state_flags::CMDQ_STATE_NOHOOKS);
+        let state = cmdq_new_state(&raw mut fs, event, CmdqStateFlags::CMDQ_STATE_NOHOOKS);
         cmdq_add_formats(&state, hd.formats);
 
         if hd.name.starts_with('@') {
@@ -190,7 +190,7 @@ unsafe fn hooks_insert(mut item: *mut cmdq_item, hd: &mut HookData) {
 /// `item` must be null or valid, and the payload's entities valid or gone
 /// from their registries.
 pub(crate) unsafe fn hooks_insert_event(
-    item: *mut cmdq_item,
+    item: *mut CmdqItem,
     name: &str,
     payload: &Payload,
     oo: *mut Options,
@@ -198,7 +198,7 @@ pub(crate) unsafe fn hooks_insert_event(
 ) {
     unsafe {
         if !item.is_null()
-            && cmdq_get_flags(item).intersects(cmdq_state_flags::CMDQ_STATE_NOHOOKS)
+            && cmdq_get_flags(item).intersects(CmdqStateFlags::CMDQ_STATE_NOHOOKS)
         {
             return;
         }
@@ -222,7 +222,7 @@ pub(crate) unsafe fn hooks_insert_event(
             client: client_to_id(c),
             expand,
         };
-        cmd_find_clear_state(&raw mut hd.fs, cmd_find_flags::empty());
+        cmd_find_clear_state(&raw mut hd.fs, CmdFindFlags::empty());
         payload_get_target(payload, &raw mut hd.fs);
 
         hooks_insert(item, &mut hd);
@@ -239,7 +239,7 @@ pub(crate) unsafe fn hooks_insert_event(
 /// # Safety
 /// `item` must be null or valid, and the payload's entities valid or gone
 /// from their registries.
-pub unsafe fn hooks_event(name: &str, payload: &Payload, item: *mut cmdq_item) {
+pub unsafe fn hooks_event(name: &str, payload: &Payload, item: *mut CmdqItem) {
     unsafe {
         // Monitor events go to the monitor's own sink.
         if payload.get("_hooks_monitor").is_some() {
@@ -251,7 +251,7 @@ pub unsafe fn hooks_event(name: &str, payload: &Payload, item: *mut cmdq_item) {
         }
         let running = cmdq_running(null_mut());
         if running.is_null()
-            || !cmdq_get_flags(running).intersects(cmdq_state_flags::CMDQ_STATE_NOHOOKS)
+            || !cmdq_get_flags(running).intersects(CmdqStateFlags::CMDQ_STATE_NOHOOKS)
         {
             hooks_insert_event(null_mut(), name, payload, null_mut(), false);
         }
@@ -291,7 +291,7 @@ pub fn hooks_build_events() {
 ///
 /// # Safety
 /// `item` must be a valid command queue item.
-pub unsafe fn hooks_run(item: *mut cmdq_item, name: &str) {
+pub unsafe fn hooks_run(item: *mut CmdqItem, name: &str) {
     unsafe {
         let mut hd = HookData {
             name,

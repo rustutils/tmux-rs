@@ -20,22 +20,22 @@ use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::window_op::{Edge, Fit, ResizeWindow, WindowOp};
 use crate::compat::strtonum_;
 use crate::{
-    WINDOW_MAXIMUM, WINDOW_MINIMUM, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type,
-    cmd_flag,
+    WINDOW_MAXIMUM, WINDOW_MINIMUM, args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType,
+    CmdFlag,
 };
 
-pub static CMD_RESIZE_WINDOW_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_RESIZE_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "resize-window",
     alias: Some("resizew"),
 
     args: args_parse::new("aADLRt:Ux:y:", 0, 1, None),
     usage: "[-aADLRU] [-x width] [-y height] [-t target-window] [adjustment]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_WINDOW, cmd_find_flags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_resize_window_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
 /// resize-window's errors, with C's messages (strtonum's reason after

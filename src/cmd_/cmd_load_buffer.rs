@@ -18,21 +18,21 @@
 use std::rc::Rc;
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FileDone};
-use crate::{ClientId, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
+use crate::{ClientId, args_parse, CmdEntry, CmdEntryFlag, CmdFlag};
 
-pub static CMD_LOAD_BUFFER_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_LOAD_BUFFER_ENTRY: CmdEntry = CmdEntry {
     name: "load-buffer",
     alias: Some("loadb"),
 
     args: args_parse::new("b:t:w", 1, 1, None),
     usage: "[-b buffer-name] [-t target-client] path",
 
-    flags: cmd_flag::CMD_AFTERHOOK
-        .union(cmd_flag::CMD_CLIENT_TFLAG)
-        .union(cmd_flag::CMD_CLIENT_CANFAIL),
+    flags: CmdFlag::CMD_AFTERHOOK
+        .union(CmdFlag::CMD_CLIENT_TFLAG)
+        .union(CmdFlag::CMD_CLIENT_CANFAIL),
     exec: cmd_load_buffer_exec,
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
 /// load-buffer: read a client file (the path expanded as a format) into

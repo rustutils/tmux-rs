@@ -24,8 +24,8 @@ use crate::cmd_::{CMD_TABLE, cmd_find};
 use crate::key_string::{key_string_lookup_key, key_string_lookup_name};
 use crate::utf8::utf8_cstrwidth_;
 use crate::{
-    KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_NONE, KEYC_UNKNOWN, args_parse, cmd_entry,
-    cmd_entry_flag, cmd_flag,
+    KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_NONE, KEYC_UNKNOWN, args_parse, CmdEntry,
+    CmdEntryFlag, CmdFlag,
 };
 
 /// The default list-keys format: a bind-key command per binding, or with
@@ -47,30 +47,30 @@ const LIST_KEYS_TEMPLATE: &[u8] = concat!(
 const LIST_COMMANDS_TEMPLATE: &[u8] =
     b"#{command_list_name}#{?command_list_alias, (#{command_list_alias}),} #{command_list_usage}";
 
-pub static CMD_LIST_KEYS_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_LIST_KEYS_ENTRY: CmdEntry = CmdEntry {
     name: "list-keys",
     alias: Some("lsk"),
 
     args: args_parse::new("1aF:NO:P:rT:", 0, 1, None),
     usage: "[-1aNr] [-F format] [-O order] [-P prefix-string][-T key-table] [key]",
 
-    flags: cmd_flag::CMD_STARTSERVER.union(cmd_flag::CMD_AFTERHOOK),
+    flags: CmdFlag::CMD_STARTSERVER.union(CmdFlag::CMD_AFTERHOOK),
     exec: cmd_list_keys_exec,
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
-pub static CMD_LIST_COMMANDS_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_LIST_COMMANDS_ENTRY: CmdEntry = CmdEntry {
     name: "list-commands",
     alias: Some("lscm"),
 
     args: args_parse::new("F:", 0, 1, None),
     usage: "[-F format] [command]",
 
-    flags: cmd_flag::CMD_STARTSERVER.union(cmd_flag::CMD_AFTERHOOK),
+    flags: CmdFlag::CMD_STARTSERVER.union(CmdFlag::CMD_AFTERHOOK),
     exec: cmd_list_commands_exec,
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
 /// What list-keys reports, with C's messages. Names that are not UTF-8
@@ -210,7 +210,7 @@ fn cmd_list_keys_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 fn cmd_list_commands_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let args = ctx.args();
     let template = args.get('F').unwrap_or(LIST_COMMANDS_TEMPLATE);
-    let entries: Vec<&cmd_entry> = match args.string(0) {
+    let entries: Vec<&CmdEntry> = match args.string(0) {
         None => CMD_TABLE.to_vec(),
         Some(name) => vec![cmd_find(name).map_err(UnknownCommand)?],
     };

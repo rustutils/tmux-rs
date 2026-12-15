@@ -24,62 +24,62 @@ use crate::cmd_::options_access::{OptionTree, OptionView, scope_from_flags, scop
 use crate::options_::store::{ArrayKey, MatchError};
 use crate::options_::options_match;
 use crate::options_table::OPTIONS_TABLE;
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
-pub static CMD_SHOW_OPTIONS_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SHOW_OPTIONS_ENTRY: CmdEntry = CmdEntry {
     name: "show-options",
     alias: Some("show"),
 
     args: args_parse::new("AgF:Hpqst:vw", 0, 1, None),
     usage: "[-AgHpqsvw] [-F format] [-t target-pane] [option]",
 
-    target: cmd_entry_flag::new(
+    target: CmdEntryFlag::new(
         b't',
-        cmd_find_type::CMD_FIND_PANE,
-        cmd_find_flags::CMD_FIND_CANFAIL,
+        CmdFindType::CMD_FIND_PANE,
+        CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_show_options_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
-pub static CMD_SHOW_WINDOW_OPTIONS_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SHOW_WINDOW_OPTIONS_ENTRY: CmdEntry = CmdEntry {
     name: "show-window-options",
     alias: Some("showw"),
 
     args: args_parse::new("F:gvt:", 0, 1, None),
     usage: "[-gv] [-F format] [-t target-window] [option]",
 
-    target: cmd_entry_flag::new(
+    target: CmdEntryFlag::new(
         b't',
-        cmd_find_type::CMD_FIND_WINDOW,
-        cmd_find_flags::CMD_FIND_CANFAIL,
+        CmdFindType::CMD_FIND_WINDOW,
+        CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_show_window_options_exec,
 
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
-pub static CMD_SHOW_HOOKS_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SHOW_HOOKS_ENTRY: CmdEntry = CmdEntry {
     name: "show-hooks",
     alias: None,
 
     args: args_parse::new("BF:gpt:w", 0, 1, None),
     usage: "[-Bgpw] [-F format] [-t target-pane] [hook]",
 
-    target: cmd_entry_flag::new(
+    target: CmdEntryFlag::new(
         b't',
-        cmd_find_type::CMD_FIND_PANE,
-        cmd_find_flags::CMD_FIND_CANFAIL,
+        CmdFindType::CMD_FIND_PANE,
+        CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_show_hooks_exec,
 
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
 /// How show-options prints an option without -F: the value only with

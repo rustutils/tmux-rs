@@ -18,28 +18,28 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope, FormatValue};
 use crate::{
-    args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag,
+    args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag,
 };
 
 const LIST_WINDOWS_TEMPLATE: &[u8] = b"#{window_index}: #{window_name}#{window_raw_flags} (#{window_panes} panes) [#{window_width}x#{window_height}] [layout #{window_layout}] #{window_id}#{?window_active, (active),}";
 const LIST_WINDOWS_WITH_SESSION_TEMPLATE: &[u8] = b"#{session_name}:#{window_index}: #{window_name}#{window_raw_flags} (#{window_panes} panes) [#{window_width}x#{window_height}] ";
 
-pub static CMD_LIST_WINDOWS_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_LIST_WINDOWS_ENTRY: CmdEntry = CmdEntry {
     name: "list-windows",
     alias: Some("lsw"),
 
     args: args_parse::new("aF:f:O:rt:", 0, 0, None),
     usage: "[-ar] [-F format] [-f filter] [-O order][-t target-session]",
 
-    target: cmd_entry_flag::new(
+    target: CmdEntryFlag::new(
         b't',
-        cmd_find_type::CMD_FIND_SESSION,
-        cmd_find_flags::empty(),
+        CmdFindType::CMD_FIND_SESSION,
+        CmdFindFlags::empty(),
     ),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_list_windows_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
 /// Prints a line for each window, expanded for the command's client, the

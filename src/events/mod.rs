@@ -110,7 +110,7 @@ pub unsafe fn payload_pane(wp: *mut WindowPane) -> PayloadValue {
 ///
 /// # Safety
 /// `fs` must be a valid find state whose winlink, if any, is valid.
-pub unsafe fn payload_target(fs: *const cmd_find_state) -> Target {
+pub unsafe fn payload_target(fs: *const CmdFindState) -> Target {
     unsafe {
         let mut t = Target {
             session: (*fs).s,
@@ -140,7 +140,7 @@ pub unsafe fn payload_target(fs: *const cmd_find_state) -> Target {
 /// # Safety
 /// `fs` must point to a find state that can be overwritten. Its flags are
 /// kept.
-pub unsafe fn payload_get_target(payload: &Payload, fs: *mut cmd_find_state) -> bool {
+pub unsafe fn payload_get_target(payload: &Payload, fs: *mut CmdFindState) -> bool {
     unsafe {
         let t = payload.target();
         let flags = (*fs).flags;
@@ -219,7 +219,7 @@ pub unsafe fn payload_get_target(payload: &Payload, fs: *mut cmd_find_state) -> 
 /// # Safety
 /// The sinks run unconverted code: every entity the payload names must be
 /// valid or gone from its registry, and `item` must be null or valid.
-pub unsafe fn events_fire(name: &str, mut payload: Payload, item: *mut cmdq_item) {
+pub unsafe fn events_fire(name: &str, mut payload: Payload, item: *mut CmdqItem) {
     payload.set_string("event", name);
     log_debug!("events_fire: {}: {}", name, payload);
 
@@ -251,7 +251,7 @@ pub unsafe fn events_fire(name: &str, mut payload: Payload, item: *mut cmdq_item
 pub unsafe fn payload_add_find_state(
     payload: &mut Payload,
     c: *mut Client,
-    fs: *const cmd_find_state,
+    fs: *const CmdFindState,
 ) {
     unsafe {
         if !c.is_null() {
@@ -280,8 +280,8 @@ pub unsafe fn payload_add_find_state(
 /// `c` must be a valid client.
 pub unsafe fn payload_for_client(c: *mut Client) -> Payload {
     unsafe {
-        let mut fs: cmd_find_state = zeroed();
-        cmd_find_from_client(&raw mut fs, c, cmd_find_flags::empty());
+        let mut fs: CmdFindState = zeroed();
+        cmd_find_from_client(&raw mut fs, c, CmdFindFlags::empty());
         let mut payload = Payload::new();
         payload.set_target(payload_target(&raw const fs));
         payload_add_find_state(&mut payload, c, &raw const fs);
@@ -306,8 +306,8 @@ pub unsafe fn payload_for_session(s: *mut Session) -> Payload {
     unsafe {
         let mut payload = Payload::new();
         if session_alive(s) {
-            let mut fs: cmd_find_state = zeroed();
-            cmd_find_from_session(&raw mut fs, s, cmd_find_flags::empty());
+            let mut fs: CmdFindState = zeroed();
+            cmd_find_from_session(&raw mut fs, s, CmdFindFlags::empty());
             payload.set_target(payload_target(&raw const fs));
         }
         payload.set("session", payload_session(s));
@@ -329,8 +329,8 @@ pub unsafe fn events_fire_session(name: &str, s: *mut Session) {
 /// `w` must be a valid window.
 pub unsafe fn payload_for_window(w: *mut Window) -> Payload {
     unsafe {
-        let mut fs: cmd_find_state = zeroed();
-        cmd_find_from_window(&raw mut fs, w, cmd_find_flags::empty());
+        let mut fs: CmdFindState = zeroed();
+        cmd_find_from_window(&raw mut fs, w, CmdFindFlags::empty());
         let mut payload = Payload::new();
         payload.set_target(payload_target(&raw const fs));
         payload.set("window", payload_window(w));
@@ -352,8 +352,8 @@ pub unsafe fn events_fire_window(name: &str, w: *mut Window) {
 /// `wp` must be a valid pane in a valid window.
 pub unsafe fn payload_for_pane(wp: *mut WindowPane) -> Payload {
     unsafe {
-        let mut fs: cmd_find_state = zeroed();
-        cmd_find_from_pane(&raw mut fs, wp, cmd_find_flags::empty());
+        let mut fs: CmdFindState = zeroed();
+        cmd_find_from_pane(&raw mut fs, wp, CmdFindFlags::empty());
         let mut payload = Payload::new();
         payload.set_target(payload_target(&raw const fs));
         payload.set("pane", payload_pane(wp));
@@ -380,8 +380,8 @@ pub unsafe fn events_fire_pane(name: &str, wp: *mut WindowPane) {
 /// registries.
 pub unsafe fn payload_for_winlink(wl: Winlink) -> Payload {
     unsafe {
-        let mut fs: cmd_find_state = zeroed();
-        cmd_find_from_winlink(&raw mut fs, wl, cmd_find_flags::empty());
+        let mut fs: CmdFindState = zeroed();
+        cmd_find_from_winlink(&raw mut fs, wl, CmdFindFlags::empty());
         let mut payload = Payload::new();
         let mut target = payload_target(&raw const fs);
         target.index = Some(wl.idx);

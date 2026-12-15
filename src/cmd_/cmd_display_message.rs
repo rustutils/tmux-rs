@@ -19,30 +19,30 @@
 use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, MessageLook};
 use crate::compat::strtonum_;
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 /// The message without -F or an argument.
 const DISPLAY_MESSAGE_TEMPLATE: &[u8] =
     b"[#{session_name}] #{window_index}:#{window_name}, current pane #{pane_index} - (%H:%M %d-%b-%y)";
 
-pub static CMD_DISPLAY_MESSAGE_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_DISPLAY_MESSAGE_ENTRY: CmdEntry = CmdEntry {
     name: "display-message",
     alias: Some("display"),
 
     args: args_parse::new("aCc:d:jlINpt:F:v", 0, 1, None),
     usage: "[-aCIjlNpv] [-c target-client] [-d delay] [-F format] [-t target-pane] [message]",
 
-    target: cmd_entry_flag::new(
+    target: CmdEntryFlag::new(
         b't',
-        cmd_find_type::CMD_FIND_PANE,
-        cmd_find_flags::CMD_FIND_CANFAIL,
+        CmdFindType::CMD_FIND_PANE,
+        CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 
-    flags: cmd_flag::CMD_AFTERHOOK
-        .union(cmd_flag::CMD_CLIENT_CFLAG)
-        .union(cmd_flag::CMD_CLIENT_CANFAIL),
+    flags: CmdFlag::CMD_AFTERHOOK
+        .union(CmdFlag::CMD_CLIENT_CFLAG)
+        .union(CmdFlag::CMD_CLIENT_CANFAIL),
     exec: cmd_display_message_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
 /// Prints one variable for -a as `name=value`, keeping the bytes.

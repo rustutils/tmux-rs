@@ -18,38 +18,38 @@
 
 use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::pane_op::{Direction, PaneOp, SelectPane};
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
-pub static CMD_SELECT_PANE_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SELECT_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "select-pane",
     alias: Some("selectp"),
 
     args: args_parse::new("DdegLlMmP:RT:t:UZ", 0, 0, None), // -P and -g deprecated
     usage: "[-DdeLlMmRUZ] [-T title] [-t target-pane]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_select_pane_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
-pub static CMD_LAST_PANE_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_LAST_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "last-pane",
     alias: Some("lastp"),
 
     args: args_parse::new("det:Z", 0, 0, None),
     usage: "[-deZ] [-t target-window]",
 
-    target: cmd_entry_flag::new(
+    target: CmdEntryFlag::new(
         b't',
-        cmd_find_type::CMD_FIND_WINDOW,
-        cmd_find_flags::empty(),
+        CmdFindType::CMD_FIND_WINDOW,
+        CmdFindFlags::empty(),
     ),
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_last_pane_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
 /// -e (input on) or -d (input off), -e first as C checks it.

@@ -554,7 +554,7 @@ pub fn job_still_running() -> bool {
 }
 
 /// The lines of show-messages -J, newest job first.
-pub unsafe fn job_print_summary(item: *mut cmdq_item, mut blank: i32) {
+pub unsafe fn job_print_summary(item: *mut CmdqItem, mut blank: i32) {
     unsafe {
         let lines: Vec<Vec<u8>> = job_ids()
             .into_iter()

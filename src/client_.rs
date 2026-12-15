@@ -238,7 +238,7 @@ pub unsafe fn client_main(
             values = args_from_vector(argv);
             match cmd_parse_from_arguments(&values, None) {
                 Ok(cmdlist) => {
-                    if cmd_list_any_have(cmdlist, cmd_flag::CMD_STARTSERVER) {
+                    if cmd_list_any_have(cmdlist, CmdFlag::CMD_STARTSERVER) {
                         flags |= ClientFlag::STARTSERVER;
                     }
                     cmd_list_free(cmdlist);

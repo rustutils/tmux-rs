@@ -75,12 +75,12 @@ pub static mut SERVER_EV_ACCEPT_IO: Option<IoHandle> = None;
 pub static mut SERVER_EV_ACCEPT_TIMER: Option<TimerHandle> = None;
 /// Hourly tidy timer.
 pub static mut SERVER_EV_TIDY: Option<TimerHandle> = None;
-pub static mut MARKED_PANE: cmd_find_state = unsafe { zeroed() };
+pub static mut MARKED_PANE: CmdFindState = unsafe { zeroed() };
 pub static mut CURRENT_TIME: time_t = unsafe { zeroed() };
 
 pub unsafe fn server_set_marked(s: *mut Session, wl: Option<WinlinkId>, wp: *mut WindowPane) {
     unsafe {
-        cmd_find_clear_state(&raw mut MARKED_PANE, cmd_find_flags::empty());
+        cmd_find_clear_state(&raw mut MARKED_PANE, CmdFindFlags::empty());
         MARKED_PANE.s = if s.is_null() { None } else { Some(SessionId((*s).id)) };
         MARKED_PANE.wl = wl;
         MARKED_PANE.w = wl.and_then(winlink_get).map(|wl| wl.window);
@@ -90,7 +90,7 @@ pub unsafe fn server_set_marked(s: *mut Session, wl: Option<WinlinkId>, wp: *mut
 
 pub unsafe fn server_clear_marked() {
     unsafe {
-        cmd_find_clear_state(&raw mut MARKED_PANE, cmd_find_flags::empty());
+        cmd_find_clear_state(&raw mut MARKED_PANE, CmdFindFlags::empty());
     }
 }
 

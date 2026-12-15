@@ -275,7 +275,7 @@ pub unsafe fn window_copy_common_init(
 
 pub unsafe fn window_copy_init(
     wme: NonNull<WindowModeEntry>,
-    _fs: *mut cmd_find_state,
+    _fs: *mut CmdFindState,
     args: *mut args,
 ) -> *mut Screen {
     let wme = wme.as_ptr();
@@ -326,7 +326,7 @@ pub unsafe fn window_copy_init(
 
 pub unsafe fn window_copy_view_init(
     wme: NonNull<WindowModeEntry>,
-    _fs: *mut cmd_find_state,
+    _fs: *mut CmdFindState,
     _args: *mut args,
 ) -> *mut Screen {
     let wme = wme.as_ptr();

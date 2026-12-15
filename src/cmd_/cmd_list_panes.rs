@@ -20,26 +20,26 @@
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope, FormatValue};
 use crate::sort::SortCriteria;
 use crate::{
-    SessionId, WinlinkId, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags,
-    cmd_find_type, cmd_flag,
+    SessionId, WinlinkId, args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags,
+    CmdFindType, CmdFlag,
 };
 
-pub static CMD_LIST_PANES_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_LIST_PANES_ENTRY: CmdEntry = CmdEntry {
     name: "list-panes",
     alias: Some("lsp"),
 
     args: args_parse::new("aF:f:O:rst:", 0, 0, None),
     usage: "[-asr] [-F format] [-f filter] [-O order][-t target-window]",
 
-    target: cmd_entry_flag::new(
+    target: CmdEntryFlag::new(
         b't',
-        cmd_find_type::CMD_FIND_WINDOW,
-        cmd_find_flags::empty(),
+        CmdFindType::CMD_FIND_WINDOW,
+        CmdFindFlags::empty(),
     ),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_list_panes_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
 /// The default template for the panes of one window.

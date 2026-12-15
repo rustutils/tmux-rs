@@ -19,32 +19,32 @@
 use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::prompt_history::PromptType;
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFlag};
 
-pub static CMD_SHOW_PROMPT_HISTORY_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SHOW_PROMPT_HISTORY_ENTRY: CmdEntry = CmdEntry {
     name: "show-prompt-history",
     alias: Some("showphist"),
 
     args: args_parse::new("T:", 0, 0, None),
     usage: "[-T prompt-type]",
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_show_prompt_history_exec,
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
-pub static CMD_CLEAR_PROMPT_HISTORY_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_CLEAR_PROMPT_HISTORY_ENTRY: CmdEntry = CmdEntry {
     name: "clear-prompt-history",
     alias: Some("clearphist"),
 
     args: args_parse::new("T:", 0, 0, None),
     usage: "[-T prompt-type]",
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_clear_prompt_history_exec,
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
 /// Errors of the prompt history commands, with C's messages.

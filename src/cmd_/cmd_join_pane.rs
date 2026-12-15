@@ -19,27 +19,27 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::pane_op::{Direction, FloatingMove, JoinPane, MoveFloating, PaneOp, TiledSize};
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
-pub static CMD_JOIN_PANE_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_JOIN_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "join-pane",
     alias: Some("joinp"),
 
     args: args_parse::new("bdfhvp:l:s:t:", 0, 0, None),
     usage: "[-bdfhv] [-l size] [-s src-pane] [-t dst-pane]",
 
-    source: cmd_entry_flag::new(
+    source: CmdEntryFlag::new(
         b's',
-        cmd_find_type::CMD_FIND_PANE,
-        cmd_find_flags::CMD_FIND_DEFAULT_MARKED,
+        CmdFindType::CMD_FIND_PANE,
+        CmdFindFlags::CMD_FIND_DEFAULT_MARKED,
     ),
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_join_pane_exec,
 };
 
-pub static CMD_MOVE_PANE_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_MOVE_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "move-pane",
     alias: Some("movep"),
 
@@ -47,14 +47,14 @@ pub static CMD_MOVE_PANE_ENTRY: cmd_entry = cmd_entry {
     usage: "[-bdfhMv] [-D lines] [-l size] [-L columns] [-P position] [-R columns] [-s src-pane] [-t dst-pane] \
             [-U lines] [-X x-position] [-Y y-position] [-z z-index]",
 
-    source: cmd_entry_flag::new(
+    source: CmdEntryFlag::new(
         b's',
-        cmd_find_type::CMD_FIND_PANE,
-        cmd_find_flags::CMD_FIND_DEFAULT_MARKED,
+        CmdFindType::CMD_FIND_PANE,
+        CmdFindFlags::CMD_FIND_DEFAULT_MARKED,
     ),
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_move_pane_exec,
 };
 

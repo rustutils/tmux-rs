@@ -17,19 +17,19 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, PipeStart};
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
-pub static CMD_PIPE_PANE_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_PIPE_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "pipe-pane",
     alias: Some("pipep"),
 
     args: args_parse::new("IOot:", 0, 1, None),
     usage: "[-IOo] [-t target-pane] [shell-command]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
-    source: cmd_entry_flag::zeroed(),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    source: CmdEntryFlag::zeroed(),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_pipe_pane_exec,
 };
 

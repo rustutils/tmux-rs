@@ -20,20 +20,20 @@
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, QuietError};
 use crate::cmd_::session_op::{Attach, Others, SessionOp};
 use crate::sort::SortCriteria;
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
-pub static CMD_ATTACH_SESSION_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_ATTACH_SESSION_ENTRY: CmdEntry = CmdEntry {
     name: "attach-session",
     alias: Some("attach"),
 
     args: args_parse::new("c:dEf:rt:x", 0, 0, None),
     usage: "[-dErx] [-c working-directory] [-f flags] [-t target-session]",
 
-    flags: cmd_flag::CMD_STARTSERVER.union(cmd_flag::CMD_READONLY),
+    flags: CmdFlag::CMD_STARTSERVER.union(CmdFlag::CMD_READONLY),
     exec: cmd_attach_session_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
     // -t is looked up by the command: what it names decides its type.
-    target: cmd_entry_flag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
 /// attach-session's errors, with C's messages.
@@ -112,9 +112,9 @@ pub fn attach(ctx: &mut CmdCtx<'_>, request: &AttachRequest<'_>) -> CmdResult {
     }
 
     let (kind, flags) = if request.target.is_some_and(|t| t.iter().any(|b| b":.".contains(b))) {
-        (cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty())
+        (CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty())
     } else {
-        (cmd_find_type::CMD_FIND_SESSION, cmd_find_flags::CMD_FIND_PREFER_UNATTACHED)
+        (CmdFindType::CMD_FIND_SESSION, CmdFindFlags::CMD_FIND_PREFER_UNATTACHED)
     };
     let Some(found) = ctx.host().find_target(request.target, kind, flags) else {
         return Err(QuietError.into());

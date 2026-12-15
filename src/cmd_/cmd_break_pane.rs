@@ -18,9 +18,9 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::pane_op::{BreakPane, FloatingArgs, PaneOp};
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
-pub static CMD_BREAK_PANE_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_BREAK_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "break-pane",
     alias: Some("breakp"),
 
@@ -28,14 +28,14 @@ pub static CMD_BREAK_PANE_ENTRY: cmd_entry = cmd_entry {
     usage: "[-abdPW] [-F format] [-n window-name] [-s src-pane] [-t dst-window] [-x width] [-y height] \
             [-X x-position] [-Y y-position]",
 
-    source: cmd_entry_flag::new(b's', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
-    target: cmd_entry_flag::new(
+    source: CmdEntryFlag::new(b's', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(
         b't',
-        cmd_find_type::CMD_FIND_WINDOW,
-        cmd_find_flags::CMD_FIND_WINDOW_INDEX,
+        CmdFindType::CMD_FIND_WINDOW,
+        CmdFindFlags::CMD_FIND_WINDOW_INDEX,
     ),
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_break_pane_exec,
 };
 

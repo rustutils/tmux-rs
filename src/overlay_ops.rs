@@ -28,7 +28,7 @@ use crate::*;
 ///
 /// # Safety
 /// `item` must be a valid queue item.
-pub unsafe fn overlay_op_apply(item: *mut cmdq_item, op: OverlayOp) {
+pub unsafe fn overlay_op_apply(item: *mut CmdqItem, op: OverlayOp) {
     debug_assert!(!item.is_null(), "overlay commands do not run detached");
     unsafe {
         match op {
@@ -46,7 +46,7 @@ pub unsafe fn overlay_op_apply(item: *mut cmdq_item, op: OverlayOp) {
 /// Opens a menu for display-menu. A menu that does not open is not an
 /// error (3.8): it belongs to the window, runs its command itself, and
 /// nothing waits for it.
-unsafe fn menu_open(item: *mut cmdq_item, open: MenuOpen) {
+unsafe fn menu_open(item: *mut CmdqItem, open: MenuOpen) {
     unsafe {
         let Some(tc) = client_from_id(open.client) else { return };
         let (style, selected, border) = (c_string(&open.style), c_string(&open.selected_style), c_string(&open.border_style));
@@ -173,7 +173,7 @@ pub unsafe fn popup_open(spec: PopupSpec, done: PopupDone) -> bool {
 /// # Safety
 /// `tc` must be a valid client with a session, `item` a valid queue item
 /// with a target pane.
-pub unsafe fn place_view(tc: *mut Client, item: *mut cmdq_item) -> PlaceView {
+pub unsafe fn place_view(tc: *mut Client, item: *mut CmdqItem) -> PlaceView {
     unsafe {
         let target = cmdq_get_target(item);
         let event = cmdq_get_event(item);

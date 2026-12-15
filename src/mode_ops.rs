@@ -21,7 +21,7 @@ use crate::*;
 
 /// Carries out `op` for the command of `item`, whose arguments the
 /// mode reads when it starts.
-pub unsafe fn mode_op_apply(item: *mut cmdq_item, op: ModeOp) {
+pub unsafe fn mode_op_apply(item: *mut CmdqItem, op: ModeOp) {
     debug_assert!(!item.is_null(), "mode commands do not run detached");
     unsafe {
         match op {
@@ -94,7 +94,7 @@ pub unsafe fn mode_op_apply(item: *mut cmdq_item, op: ModeOp) {
 }
 
 /// copy-mode's steps after the checks.
-unsafe fn copy_mode(item: *mut cmdq_item, copy: CopyMode) {
+unsafe fn copy_mode(item: *mut CmdqItem, copy: CopyMode) {
     unsafe {
         let Some(wp) = pane_from_id(copy.pane) else { return };
         let swp = pane_from_id(copy.source).unwrap_or(wp);

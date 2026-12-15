@@ -18,50 +18,50 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, LockTarget};
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
-pub static CMD_LOCK_SERVER_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_LOCK_SERVER_ENTRY: CmdEntry = CmdEntry {
     name: "lock-server",
     alias: Some("lock"),
 
     args: args_parse::new("", 0, 0, None),
     usage: "",
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_lock_server_exec,
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
-pub static CMD_LOCK_SESSION_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_LOCK_SESSION_ENTRY: CmdEntry = CmdEntry {
     name: "lock-session",
     alias: Some("locks"),
 
     args: args_parse::new("t:", 0, 0, None),
     usage: "[-t target-session]",
 
-    target: cmd_entry_flag::new(
+    target: CmdEntryFlag::new(
         b't',
-        cmd_find_type::CMD_FIND_SESSION,
-        cmd_find_flags::empty(),
+        CmdFindType::CMD_FIND_SESSION,
+        CmdFindFlags::empty(),
     ),
 
-    flags: cmd_flag::CMD_AFTERHOOK,
+    flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_lock_session_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
-pub static CMD_LOCK_CLIENT_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_LOCK_CLIENT_ENTRY: CmdEntry = CmdEntry {
     name: "lock-client",
     alias: Some("lockc"),
 
     args: args_parse::new("t:", 0, 0, None),
     usage: "[-t target-client]",
 
-    flags: cmd_flag::CMD_AFTERHOOK.union(cmd_flag::CMD_CLIENT_TFLAG),
+    flags: CmdFlag::CMD_AFTERHOOK.union(CmdFlag::CMD_CLIENT_TFLAG),
     exec: cmd_lock_client_exec,
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
 /// lock-server: locks every attached client.

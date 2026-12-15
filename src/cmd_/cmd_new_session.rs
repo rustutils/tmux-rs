@@ -22,35 +22,35 @@ use crate::cmd_::cmd_attach_session::{AttachRequest, attach};
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope};
 use crate::cmd_::pane_op::SpawnRequest;
 use crate::cmd_::session_op::{NewSession, Others, SessionOp};
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
-pub static CMD_NEW_SESSION_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_NEW_SESSION_ENTRY: CmdEntry = CmdEntry {
     name: "new-session",
     alias: Some("new"),
 
     args: args_parse::new("Ac:dDe:EF:f:n:Ps:t:x:Xy:", 0, -1, None),
     usage: "[-AdDEPX] [-c start-directory] [-e environment] [-F format] [-f flags] [-n window-name] [-s session-name] [-t target-session] [-x width] [-y height] [shell-command [argument ...]]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_SESSION, cmd_find_flags::CMD_FIND_CANFAIL),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_SESSION, CmdFindFlags::CMD_FIND_CANFAIL),
 
-    flags: cmd_flag::CMD_STARTSERVER,
+    flags: CmdFlag::CMD_STARTSERVER,
     exec: cmd_new_session_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
-pub static CMD_HAS_SESSION_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_HAS_SESSION_ENTRY: CmdEntry = CmdEntry {
     name: "has-session",
     alias: Some("has"),
 
     args: args_parse::new("t:", 0, 0, None),
     usage: "[-t target-session]",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_SESSION, cmd_find_flags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_SESSION, CmdFindFlags::empty()),
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_has_session_exec,
 
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
 /// new-session's errors, with C's messages.

@@ -33,7 +33,7 @@ use crate::*;
 /// # Safety
 ///
 /// `item` is the live item of the command that recorded `op`.
-pub unsafe fn window_op_apply(item: *mut cmdq_item, op: WindowOp) -> Result<(), Box<dyn std::error::Error>> {
+pub unsafe fn window_op_apply(item: *mut CmdqItem, op: WindowOp) -> Result<(), Box<dyn std::error::Error>> {
     debug_assert!(!item.is_null(), "window commands do not run detached");
     unsafe {
         match op {
@@ -184,7 +184,7 @@ unsafe fn swap_window(
 /// does them: a `step`, or else the `target` winlink with whether -T was
 /// given.
 unsafe fn select_window(
-    item: *mut cmdq_item,
+    item: *mut CmdqItem,
     session: SessionId,
     target: Option<(WinlinkId, bool)>,
     step: Option<Step>,
@@ -200,7 +200,7 @@ unsafe fn select_window(
             if !session_step(s, step) {
                 return Err(step.error().into());
             }
-            cmd_find_from_session(current, s, cmd_find_flags::empty());
+            cmd_find_from_session(current, s, CmdFindFlags::empty());
             server_redraw_session(s);
             cmdq_insert_hook!(s, item, current, "after-select-window");
         } else if let Some((wl, toggle)) = target {
@@ -210,11 +210,11 @@ unsafe fn select_window(
                     return Err(Step::Last.error().into());
                 }
                 if (*current).s == Some(session) {
-                    cmd_find_from_session(current, s, cmd_find_flags::empty());
+                    cmd_find_from_session(current, s, CmdFindFlags::empty());
                 }
                 server_redraw_session(s);
             } else if session_select(s, winlink_of(Some(wl)).idx) == 0 {
-                cmd_find_from_session(current, s, cmd_find_flags::empty());
+                cmd_find_from_session(current, s, CmdFindFlags::empty());
                 server_redraw_session(s);
             }
             cmdq_insert_hook!(s, item, current, "after-select-window");
@@ -230,7 +230,7 @@ unsafe fn select_window(
 /// kill-window -a: kills every window of `s` but `w` that `filter` is
 /// true for, then `w` if `s` has it more than once and the filter is
 /// true for one of its winlinks.
-unsafe fn kill_other_windows(item: *mut cmdq_item, s: *mut Session, w: *mut Window, filter: Option<&CString>) {
+unsafe fn kill_other_windows(item: *mut CmdqItem, s: *mut Session, w: *mut Window, filter: Option<&CString>) {
     unsafe {
         if winlink_count((*s).sid()) <= 1 {
             return;
@@ -381,7 +381,7 @@ unsafe fn select_layout(
 
 /// new-window as C does it, from -S on (the name was checked by the
 /// command).
-unsafe fn new_window(item: *mut cmdq_item, new: NewWindow) -> Result<(), Box<dyn std::error::Error>> {
+unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn std::error::Error>> {
     unsafe {
         let Some(s) = session_from_id(new.session) else {
             return Ok(());
@@ -461,7 +461,7 @@ unsafe fn new_window(item: *mut cmdq_item, new: NewWindow) -> Result<(), Box<dyn
         };
 
         if !new.detached || Some(new_wl.id) == (*s).curw_id() {
-            cmd_find_from_winlink(current, new_wl, cmd_find_flags::empty());
+            cmd_find_from_winlink(current, new_wl, CmdFindFlags::empty());
             server_redraw_session_group(s);
         } else {
             server_status_session_group(s);
@@ -478,8 +478,8 @@ unsafe fn new_window(item: *mut cmdq_item, new: NewWindow) -> Result<(), Box<dyn
             );
         }
 
-        let mut fs: cmd_find_state = zeroed();
-        cmd_find_from_winlink(&raw mut fs, new_wl, cmd_find_flags::empty());
+        let mut fs: CmdFindState = zeroed();
+        cmd_find_from_winlink(&raw mut fs, new_wl, CmdFindFlags::empty());
         cmdq_insert_hook!(s, item, &raw mut fs, "after-new-window");
         Ok(())
     }

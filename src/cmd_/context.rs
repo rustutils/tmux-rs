@@ -63,8 +63,8 @@ use crate::cmd_::wait::{ParsedCommands, PreparedCommands, WaitOn};
 use crate::cmd_::options_access::{OptionAccess, OptionTree};
 use crate::monitor::store::{MonitorFlags, MonitorTarget};
 use crate::{
-    ClientId, ItemId, PaneId, SessionId, WindowId, WinlinkId, args, args_value, cmd_find_flags, cmd_find_type,
-    cmd_parse_input_flags, KeyCode,
+    ClientId, ItemId, PaneId, SessionId, WindowId, WinlinkId, args, args_value, CmdFindFlags, CmdFindType,
+    CmdParseInputFlags, KeyCode,
 };
 
 /// What a command returns.
@@ -579,7 +579,7 @@ pub trait CmdHost {
     /// wants a session): `target` is the text given, None for the
     /// default. A target that is not found is None, and its error has
     /// been printed as C prints it (none with `CMD_FIND_QUIET`).
-    fn find_target(&mut self, target: Option<&[u8]>, kind: cmd_find_type, flags: cmd_find_flags) -> Option<FoundTarget>;
+    fn find_target(&mut self, target: Option<&[u8]>, kind: CmdFindType, flags: CmdFindFlags) -> Option<FoundTarget>;
 
     /// Expands `template` with strftime conversions, as
     /// `format_expand_time` does: in a tree of the command's client with
@@ -653,7 +653,7 @@ pub trait CmdHost {
 
     /// Parses a configuration file's contents for the command's client,
     /// after the commands queued so far. None with -n (parse only).
-    fn parse_config(&mut self, data: &[u8], path: &str, flags: cmd_parse_input_flags) -> Result<Option<ParsedCommands>, String>;
+    fn parse_config(&mut self, data: &[u8], path: &str, flags: CmdParseInputFlags) -> Result<Option<ParsedCommands>, String>;
 
     /// The name of a client, None when it has gone.
     fn client_name(&mut self, client: ClientId) -> Option<Vec<u8>>;
@@ -861,7 +861,7 @@ pub struct CmdCtx<'a> {
     source_window: Option<WindowId>,
     now: i64,
     buffer_limit: u32,
-    parse_flags: cmd_parse_input_flags,
+    parse_flags: CmdParseInputFlags,
     event_key: KeyCode,
     in_global_queue: bool,
     effects: Vec<CmdEffect>,
@@ -898,7 +898,7 @@ pub struct CmdCtxParts {
     /// The buffer-limit option.
     pub buffer_limit: u32,
     /// The flags the command was parsed with.
-    pub parse_flags: cmd_parse_input_flags,
+    pub parse_flags: CmdParseInputFlags,
     /// The key of the event that ran the command (a binding's key), or
     /// `KEYC_NONE`.
     pub event_key: KeyCode,
@@ -1204,7 +1204,7 @@ impl<'a> CmdCtx<'a> {
 
     /// The flags the command was parsed with (source-file's verbose
     /// reaches the files a verbose file sources).
-    pub fn parse_flags(&self) -> cmd_parse_input_flags {
+    pub fn parse_flags(&self) -> CmdParseInputFlags {
         self.parse_flags
     }
 
@@ -1509,14 +1509,14 @@ pub(crate) mod testing {
         CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdHost, FormatEntities, FormatScope, FormatValue, FoundTarget,
         GlobFailed, ListedBinding,
     };
-    use crate::{cmd_find_flags, cmd_find_type};
+    use crate::{CmdFindFlags, CmdFindType};
     use crate::cmd_::options_access::{OptionAccess, TestOptions};
     use crate::cmd_::wait::{ParsedCommands, PreparedCommands};
     use crate::links::Winlink;
     use crate::paste::PasteEvent;
     use crate::sort::SortCriteria;
     use crate::{
-        ClientId, PaneId, SessionId, WindowId, WinlinkId, args, args_entry, args_value, cmd_parse_input_flags,
+        ClientId, PaneId, SessionId, WindowId, WinlinkId, args, args_entry, args_value, CmdParseInputFlags,
         KeyCode,
     };
 
@@ -1686,8 +1686,8 @@ pub(crate) mod testing {
         fn find_target(
             &mut self,
             _target: Option<&[u8]>,
-            _kind: cmd_find_type,
-            _flags: cmd_find_flags,
+            _kind: CmdFindType,
+            _flags: CmdFindFlags,
         ) -> Option<FoundTarget> {
             self.found
         }
@@ -1797,15 +1797,15 @@ pub(crate) mod testing {
             &mut self,
             data: &[u8],
             path: &str,
-            flags: cmd_parse_input_flags,
+            flags: CmdParseInputFlags,
         ) -> Result<Option<ParsedCommands>, String> {
             if data.starts_with(b"bad") {
                 return Err(format!("{path}:1: {}", String::from_utf8_lossy(data).trim_end()));
             }
-            if flags.intersects(cmd_parse_input_flags::CMD_PARSE_PARSEONLY) {
+            if flags.intersects(CmdParseInputFlags::CMD_PARSE_PARSEONLY) {
                 return Ok(None);
             }
-            if flags.intersects(cmd_parse_input_flags::CMD_PARSE_VERBOSE) {
+            if flags.intersects(CmdParseInputFlags::CMD_PARSE_VERBOSE) {
                 let text = [&b"verbose: "[..], data].concat();
                 return PreparedCommands::text(&text).make(&[]).map(Some);
             }
@@ -1909,7 +1909,7 @@ pub(crate) mod testing {
             source_window: None,
             now: 1000,
             buffer_limit: 50,
-            parse_flags: cmd_parse_input_flags::empty(),
+            parse_flags: CmdParseInputFlags::empty(),
             event_key: crate::KEYC_NONE,
             in_global_queue: false,
         }

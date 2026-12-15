@@ -18,20 +18,20 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::mode_op::ModeOp;
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
-pub static CMD_FIND_WINDOW_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_FIND_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "find-window",
     alias: Some("findw"),
 
     args: args_parse::new("CiNrt:TZ", 1, 1, None),
     usage: "[-CiNrTZ] [-t target-pane] match-string",
 
-    target: cmd_entry_flag::new(b't', cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_find_window_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
 /// Where find-window looks for the match string.

@@ -170,7 +170,7 @@ use cmd_switch_client::CMD_SWITCH_CLIENT_ENTRY;
 use cmd_unbind_key::CMD_UNBIND_KEY_ENTRY;
 use cmd_wait_for::CMD_WAIT_FOR_ENTRY;
 
-pub static CMD_TABLE: [&cmd_entry; 92] = [
+pub static CMD_TABLE: [&CmdEntry; 92] = [
     &CMD_ATTACH_SESSION_ENTRY,
     &CMD_BIND_KEY_ENTRY,
     &CMD_BREAK_PANE_ENTRY,
@@ -266,8 +266,8 @@ pub static CMD_TABLE: [&cmd_entry; 92] = [
 ];
 
 // Instance of a command.
-pub struct cmd {
-    pub entry: &'static cmd_entry,
+pub struct Cmd {
+    pub entry: &'static CmdEntry,
     pub args: *mut args,
     pub group: u32,
     /// The file the command was read from, if any.
@@ -275,7 +275,7 @@ pub struct cmd {
     pub line: u32,
     /// The flags of the parse that made the command (empty for a copy),
     /// so source-file -v reaches the files a verbose file sources.
-    pub parse_flags: cmd_parse_input_flags,
+    pub parse_flags: CmdParseInputFlags,
 }
 
 /// Next group number for new command list.
@@ -345,20 +345,20 @@ pub fn cmd_stringify_argv(argv: &[CString]) -> String {
     buf
 }
 
-pub unsafe fn cmd_get_entry(cmd: *const cmd) -> &'static cmd_entry {
+pub unsafe fn cmd_get_entry(cmd: *const Cmd) -> &'static CmdEntry {
     unsafe { (*cmd).entry }
 }
 
-pub unsafe fn cmd_get_args(cmd: *mut cmd) -> *mut args {
+pub unsafe fn cmd_get_args(cmd: *mut Cmd) -> *mut args {
     unsafe { (*cmd).args }
 }
 
-pub unsafe fn cmd_get_group(cmd: *const cmd) -> c_uint {
+pub unsafe fn cmd_get_group(cmd: *const Cmd) -> c_uint {
     unsafe { (*cmd).group }
 }
 
 /// The file and line the command was read from.
-pub unsafe fn cmd_get_source<'a>(cmd: *mut cmd) -> (Option<&'a str>, u32) {
+pub unsafe fn cmd_get_source<'a>(cmd: *mut Cmd) -> (Option<&'a str>, u32) {
     unsafe { ((*cmd).file.as_deref(), (*cmd).line) }
 }
 
@@ -377,7 +377,7 @@ pub unsafe fn cmd_get_alias(name: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-pub fn cmd_find(name: &[u8]) -> Result<&'static cmd_entry, ByteText> {
+pub fn cmd_find(name: &[u8]) -> Result<&'static CmdEntry, ByteText> {
     let mut found = None;
     let mut ambiguous: bool = false;
 
@@ -428,8 +428,8 @@ pub unsafe fn cmd_parse(
     values: &[args_value],
     file: Option<&str>,
     line: c_uint,
-    parse_flags: cmd_parse_input_flags,
-) -> Result<*mut cmd, ByteText> {
+    parse_flags: CmdParseInputFlags,
+) -> Result<*mut Cmd, ByteText> {
     unsafe {
         if values.is_empty() || !matches!(&values[0], args_value::String { .. }) {
             return Err("no command".into());
@@ -449,7 +449,7 @@ pub unsafe fn cmd_parse(
             }
         };
 
-        let cmd: *mut cmd = Box::leak(Box::new(cmd {
+        let cmd: *mut Cmd = Box::leak(Box::new(Cmd {
             entry,
             args,
             group: 0,
@@ -462,22 +462,22 @@ pub unsafe fn cmd_parse(
     }
 }
 
-pub unsafe fn cmd_free(cmd: *mut cmd) {
+pub unsafe fn cmd_free(cmd: *mut Cmd) {
     unsafe {
         args_free((*cmd).args);
         drop(Box::from_raw(cmd));
     }
 }
 
-pub unsafe fn cmd_copy(cmd: *mut cmd, argv: &[CString]) -> *mut cmd {
+pub unsafe fn cmd_copy(cmd: *mut Cmd, argv: &[CString]) -> *mut Cmd {
     unsafe {
-        let new_cmd: *mut cmd = Box::leak(Box::new(cmd {
+        let new_cmd: *mut Cmd = Box::leak(Box::new(Cmd {
             entry: (*cmd).entry,
             args: args_copy((*cmd).args, argv),
             group: 0,
             file: (*cmd).file.clone(),
             line: (*cmd).line,
-            parse_flags: cmd_parse_input_flags::empty(),
+            parse_flags: CmdParseInputFlags::empty(),
         }));
 
         new_cmd
@@ -485,7 +485,7 @@ pub unsafe fn cmd_copy(cmd: *mut cmd, argv: &[CString]) -> *mut cmd {
 }
 
 /// Prints a command as text: its name, then its arguments.
-pub unsafe fn cmd_print(cmd: *mut cmd) -> String {
+pub unsafe fn cmd_print(cmd: *mut Cmd) -> String {
     unsafe {
         let args = args_print((*cmd).args);
         if args.is_empty() {
@@ -506,7 +506,7 @@ pub fn cmd_list_new<'a>() -> &'a mut CmdListInner {
     }))
 }
 
-pub unsafe fn cmd_list_append(cmdlist: *mut CmdListInner, cmd: *mut cmd) {
+pub unsafe fn cmd_list_append(cmdlist: *mut CmdListInner, cmd: *mut Cmd) {
     unsafe {
         (*cmd).group = (*cmdlist).group;
         (*cmdlist).list.push(cmd);
@@ -651,17 +651,17 @@ pub unsafe fn cmd_list_print(cmdlist: &CmdListInner, flags: c_int) -> String {
 }
 
 /// Get the commands in the list as a slice.
-pub unsafe fn cmd_list_commands(cmdlist: *mut CmdListInner) -> &'static [*mut cmd] {
+pub unsafe fn cmd_list_commands(cmdlist: *mut CmdListInner) -> &'static [*mut Cmd] {
     unsafe { &(*cmdlist).list }
 }
 
-pub unsafe fn cmd_list_all_have(cmdlist: *mut CmdListInner, flag: cmd_flag) -> bool {
+pub unsafe fn cmd_list_all_have(cmdlist: *mut CmdListInner, flag: CmdFlag) -> bool {
     unsafe {
         (*cmdlist).list.iter().all(|&cmd| (*cmd).entry.flags.intersects(flag))
     }
 }
 
-pub unsafe fn cmd_list_any_have(cmdlist: *mut CmdListInner, flag: cmd_flag) -> bool {
+pub unsafe fn cmd_list_any_have(cmdlist: *mut CmdListInner, flag: CmdFlag) -> bool {
     unsafe {
         (*cmdlist).list.iter().any(|&cmd| (*cmd).entry.flags.intersects(flag))
     }

@@ -18,20 +18,20 @@
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, QuietError};
 use crate::cmd_::session_op::{SessionOp, SwitchClient, SwitchTo};
-use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
+use crate::{args_parse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
-pub static CMD_SWITCH_CLIENT_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_SWITCH_CLIENT_ENTRY: CmdEntry = CmdEntry {
     name: "switch-client",
     alias: Some("switchc"),
 
     args: args_parse::new("lc:EFnO:pt:rT:Z", 0, 0, None),
     usage: "[-ElnprZ] [-c target-client] [-t target-session] [-T key-table] [-O order]",
 
-    flags: cmd_flag::CMD_READONLY.union(cmd_flag::CMD_CLIENT_CFLAG),
+    flags: CmdFlag::CMD_READONLY.union(CmdFlag::CMD_CLIENT_CFLAG),
     exec: cmd_switch_client_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
     // -t is looked up by the command: what it names decides its type.
-    target: cmd_entry_flag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
 /// switch-client's errors, with C's messages.
@@ -62,9 +62,9 @@ fn cmd_switch_client_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 
     let target = args.get('t');
     let (kind, flags) = if target.is_some_and(|t| t.iter().any(|b| b":.%".contains(b)) || t == b"=") {
-        (cmd_find_type::CMD_FIND_PANE, cmd_find_flags::empty())
+        (CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty())
     } else {
-        (cmd_find_type::CMD_FIND_SESSION, cmd_find_flags::CMD_FIND_PREFER_UNATTACHED)
+        (CmdFindType::CMD_FIND_SESSION, CmdFindFlags::CMD_FIND_PREFER_UNATTACHED)
     };
     let Some(found) = ctx.host().find_target(target, kind, flags) else {
         return Err(QuietError.into());

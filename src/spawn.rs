@@ -222,8 +222,8 @@ pub unsafe fn spawn_window(sc: *mut spawn_context) -> Result<WinlinkId, String> 
 unsafe fn spawn_fire_pane_created(sc: *mut spawn_context, wp: *mut WindowPane) {
     unsafe {
         let wl = winlink_of((*sc).wl);
-        let mut fs: cmd_find_state = zeroed();
-        cmd_find_from_winlink_pane(&raw mut fs, wl, wp, cmd_find_flags::empty());
+        let mut fs: CmdFindState = zeroed();
+        cmd_find_from_winlink_pane(&raw mut fs, wl, wp, CmdFindFlags::empty());
         let mut payload = crate::events::Payload::new();
         payload.set_target(crate::events::payload_target(&raw const fs));
         if let Some(s) = (*sc).s.and_then(|id| session_from_id(id)) {

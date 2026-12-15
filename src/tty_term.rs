@@ -240,7 +240,7 @@ pub fn tty_term_number(term: &Term, code: tty_code_code) -> i32 {
 ///
 /// # Safety
 /// `item` must be a valid queue item.
-pub unsafe fn tty_term_print_summary(item: *mut cmdq_item, only: Option<ClientId>) -> bool {
+pub unsafe fn tty_term_print_summary(item: *mut CmdqItem, only: Option<ClientId>) -> bool {
     unsafe {
         let mut n = 0u32;
         // Every open terminal belongs to a client, in the order the

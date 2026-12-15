@@ -51,7 +51,7 @@ pub struct args_command_state<'a> {
     pub cmdlist: *mut CmdListInner,
     /// The command as a string, when it is not a command block.
     pub cmd: Vec<u8>,
-    pub pi: cmd_parse_input<'a>,
+    pub pi: CmdParseInput<'a>,
     /// Whether the commands are parsed for the item that runs on when
     /// they are made (the waiting command's), as C keeps `pi.item`.
     pub wait: bool,
@@ -597,8 +597,8 @@ pub unsafe fn args_string(args: *mut args, idx: u32) -> *const u8 {
 
 /// Save bits to make a command later.
 pub unsafe fn args_make_commands_prepare<'a>(
-    self_: *mut cmd,
-    item: *mut cmdq_item,
+    self_: *mut Cmd,
+    item: *mut CmdqItem,
     idx: u32,
     default_command: *const u8,
     wait: bool,
@@ -613,7 +613,7 @@ pub unsafe fn args_make_commands_prepare<'a>(
         let state = Box::into_raw(Box::new(args_command_state {
             cmdlist: null_mut(),
             cmd: Vec::new(),
-            pi: cmd_parse_input::default(),
+            pi: CmdParseInput::default(),
             wait: false,
         }));
 
@@ -664,9 +664,9 @@ pub unsafe fn args_make_commands_prepare<'a>(
 /// Return argument as command.
 pub unsafe fn args_make_commands(
     state: *mut args_command_state,
-    item: *mut cmdq_item,
+    item: *mut CmdqItem,
     argv: &[CString],
-) -> cmd_parse_result {
+) -> CmdParseResult {
     let __func__ = "args_make_commands";
     unsafe {
         // The caller always gets its own reference to the list.
@@ -798,7 +798,7 @@ impl CommandsState {
     ///
     /// # Safety
     /// `item` must be null or a valid queue item.
-    pub unsafe fn make_for(&self, item: *mut cmdq_item, argv: &[Vec<u8>]) -> Result<CmdList, String> {
+    pub unsafe fn make_for(&self, item: *mut CmdqItem, argv: &[Vec<u8>]) -> Result<CmdList, String> {
         // SAFETY: the state is owned and valid until drop, the caller
         // passes a valid item or null.
         unsafe {

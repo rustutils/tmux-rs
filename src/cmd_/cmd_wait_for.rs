@@ -33,19 +33,19 @@ use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue}
 use crate::events::Payload;
 use crate::hooks::hooks_valid_event_name;
 use crate::wait_channel::NotLocked;
-use crate::{ClientId, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
+use crate::{ClientId, args_parse, CmdEntry, CmdEntryFlag, CmdFlag};
 
-pub static CMD_WAIT_FOR_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_WAIT_FOR_ENTRY: CmdEntry = CmdEntry {
     name: "wait-for",
     alias: Some("wait"),
 
     args: args_parse::new("EF:LSUlvw:", 1, 1, None),
     usage: "[-ELSUlv] [-F format] [-w waiter] name",
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_wait_for_exec,
-    source: cmd_entry_flag::zeroed(),
-    target: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::zeroed(),
 };
 
 /// wait-for's errors.

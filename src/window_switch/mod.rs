@@ -75,7 +75,7 @@ struct SwitchData {
     list: Switch,
     prompt: Prompt,
     /// The target, for expanding the prompt.
-    state: cmd_find_state,
+    state: CmdFindState,
 }
 
 /// The mode's data.
@@ -251,7 +251,7 @@ unsafe fn switch_redraw(data: &mut SwitchData) {
 }
 
 /// Starts the mode on the pane (`window_switch_init`).
-unsafe fn window_switch_init(wme: NonNull<WindowModeEntry>, fs: *mut cmd_find_state, args: *mut args) -> *mut Screen {
+unsafe fn window_switch_init(wme: NonNull<WindowModeEntry>, fs: *mut CmdFindState, args: *mut args) -> *mut Screen {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
         let has = |flag| !args.is_null() && args_has(args, flag);
@@ -279,7 +279,7 @@ unsafe fn window_switch_init(wme: NonNull<WindowModeEntry>, fs: *mut cmd_find_st
             command: mode_tree_template(args, WINDOW_SWITCH_DEFAULT_COMMAND),
             list: Switch::new(kind),
             prompt,
-            state: if fs.is_null() { cmd_find_state::default() } else { *fs },
+            state: if fs.is_null() { CmdFindState::default() } else { *fs },
         });
 
         // The data is the entry's before the zoom, which may resize the
@@ -343,18 +343,18 @@ unsafe fn switch_run_command(data: &SwitchData, c: *mut Client) -> bool {
         let Some(s) = session_from_id(item.session) else {
             return false;
         };
-        let mut fs = cmd_find_state::default();
-        cmd_find_clear_state(&raw mut fs, cmd_find_flags::empty());
+        let mut fs = CmdFindState::default();
+        cmd_find_clear_state(&raw mut fs, CmdFindFlags::empty());
         let target = match item.winlink {
             None => {
-                cmd_find_from_session(&raw mut fs, s, cmd_find_flags::empty());
+                cmd_find_from_session(&raw mut fs, s, CmdFindFlags::empty());
                 format!("={}:", (*s).name)
             }
             Some(idx) => {
                 let Some(wl) = winlink_find_by_index(item.session, idx) else {
                     return false;
                 };
-                cmd_find_from_winlink(&raw mut fs, wl, cmd_find_flags::empty());
+                cmd_find_from_winlink(&raw mut fs, wl, CmdFindFlags::empty());
                 format!("={}:{}.", (*s).name, wl.idx)
             }
         };

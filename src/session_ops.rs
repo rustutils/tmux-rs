@@ -32,7 +32,7 @@ use crate::*;
 /// # Safety
 ///
 /// `item` is the live item of the command that recorded `op`.
-pub unsafe fn session_op_apply(item: *mut cmdq_item, op: SessionOp) -> Result<(), Box<dyn std::error::Error>> {
+pub unsafe fn session_op_apply(item: *mut CmdqItem, op: SessionOp) -> Result<(), Box<dyn std::error::Error>> {
     debug_assert!(!item.is_null(), "session commands do not run detached");
     // A session destroyed earlier in the command list stays in the
     // registry until the end of the loop's turn, so each op looks for a
@@ -94,7 +94,7 @@ pub unsafe fn session_op_apply(item: *mut cmdq_item, op: SessionOp) -> Result<()
 const NEW_SESSION_TEMPLATE: &[u8] = b"#{session_name}:";
 
 /// new-session once the names were checked (see [`NewSession`]).
-unsafe fn new_session(item: *mut cmdq_item, op: NewSession) -> Result<(), ByteText> {
+unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteText> {
     unsafe {
         let current = cmdq_get_current(item);
         let c = match op.client {
@@ -242,7 +242,7 @@ unsafe fn new_session(item: *mut cmdq_item, op: NewSession) -> Result<(), ByteTe
                 (*c).last_session = (*c).session;
             }
             server_client_set_session(c, s);
-            if !cmdq_get_flags(item).intersects(cmdq_state_flags::CMDQ_STATE_REPEAT) {
+            if !cmdq_get_flags(item).intersects(CmdqStateFlags::CMDQ_STATE_REPEAT) {
                 server_client_set_key_table(c, None);
             }
         }
@@ -257,11 +257,11 @@ unsafe fn new_session(item: *mut cmdq_item, op: NewSession) -> Result<(), ByteTe
             (*c).flags |= ClientFlag::ATTACHED;
         }
         if !op.detached {
-            cmd_find_from_session(current, s, cmd_find_flags::empty());
+            cmd_find_from_session(current, s, CmdFindFlags::empty());
         }
 
-        let mut fs: cmd_find_state = zeroed();
-        cmd_find_from_session(&raw mut fs, s, cmd_find_flags::empty());
+        let mut fs: CmdFindState = zeroed();
+        cmd_find_from_session(&raw mut fs, s, CmdFindFlags::empty());
         cmdq_insert_hook!(s, item, &raw mut fs, "after-new-session");
 
         if CFG_FINISHED.load(atomic::Ordering::Acquire) {
@@ -272,7 +272,7 @@ unsafe fn new_session(item: *mut cmdq_item, op: NewSession) -> Result<(), ByteTe
 }
 
 /// attach-session after the target was found.
-unsafe fn attach_client(item: *mut cmdq_item, op: Attach) -> Result<(), String> {
+unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
     unsafe {
         let Some(c) = client_from_id(op.client) else {
             return Ok(());
@@ -298,9 +298,9 @@ unsafe fn attach_client(item: *mut cmdq_item, op: Attach) -> Result<(), String> 
             }
             session_set_current(s, Some(wl.id));
             if wp.is_null() {
-                cmd_find_from_winlink(current, wl, cmd_find_flags::empty());
+                cmd_find_from_winlink(current, wl, CmdFindFlags::empty());
             } else {
-                cmd_find_from_winlink_pane(current, wl, wp, cmd_find_flags::empty());
+                cmd_find_from_winlink_pane(current, wl, wp, CmdFindFlags::empty());
             }
         }
 
@@ -347,7 +347,7 @@ unsafe fn attach_client(item: *mut cmdq_item, op: Attach) -> Result<(), String> 
 
         server_client_set_session(c, s);
         if attached {
-            if !cmdq_get_flags(item).intersects(cmdq_state_flags::CMDQ_STATE_REPEAT) {
+            if !cmdq_get_flags(item).intersects(CmdqStateFlags::CMDQ_STATE_REPEAT) {
                 server_client_set_key_table(c, None);
             }
         } else {
@@ -366,7 +366,7 @@ unsafe fn attach_client(item: *mut cmdq_item, op: Attach) -> Result<(), String> 
 }
 
 /// switch-client after the target was found.
-unsafe fn switch_client(item: *mut cmdq_item, op: SwitchClient) -> Result<(), String> {
+unsafe fn switch_client(item: *mut CmdqItem, op: SwitchClient) -> Result<(), String> {
     unsafe {
         let Some(tc) = client_from_id(op.client) else {
             return Ok(());
@@ -454,7 +454,7 @@ unsafe fn switch_client(item: *mut cmdq_item, op: SwitchClient) -> Result<(), St
                 }
                 if wl.is_some() {
                     session_set_current(s, wl);
-                    cmd_find_from_session(cmdq_get_current(item), s, cmd_find_flags::empty());
+                    cmd_find_from_session(cmdq_get_current(item), s, CmdFindFlags::empty());
                 }
             }
         }
@@ -464,7 +464,7 @@ unsafe fn switch_client(item: *mut cmdq_item, op: SwitchClient) -> Result<(), St
         }
 
         server_client_set_session(tc, s);
-        if !cmdq_get_flags(item).intersects(cmdq_state_flags::CMDQ_STATE_REPEAT) {
+        if !cmdq_get_flags(item).intersects(CmdqStateFlags::CMDQ_STATE_REPEAT) {
             server_client_set_key_table(tc, None);
         }
     }

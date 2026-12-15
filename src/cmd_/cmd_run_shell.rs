@@ -31,26 +31,26 @@ use std::time::Duration;
 use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
 use crate::cmd_::wait::{JobDone, JobSpec, PreparedCommands, WaitOn};
 use crate::{
-    PaneId, args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_find_flags,
-    cmd_find_type, cmd_flag,
+    PaneId, args_parse, args_parse_type, CmdEntry, CmdEntryFlag, CmdFindFlags,
+    CmdFindType, CmdFlag,
 };
 
-pub static CMD_RUN_SHELL_ENTRY: cmd_entry = cmd_entry {
+pub static CMD_RUN_SHELL_ENTRY: CmdEntry = CmdEntry {
     name: "run-shell",
     alias: Some("run"),
 
     args: args_parse::new("bd:Ct:Ec:", 0, -1, Some(cmd_run_shell_args_parse)),
     usage: "[-bCE] [-c start-directory] [-d delay] [-t target-pane] [shell-command [argument ...]]",
 
-    target: cmd_entry_flag::new(
+    target: CmdEntryFlag::new(
         b't',
-        cmd_find_type::CMD_FIND_PANE,
-        cmd_find_flags::CMD_FIND_CANFAIL,
+        CmdFindType::CMD_FIND_PANE,
+        CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 
-    flags: cmd_flag::empty(),
+    flags: CmdFlag::empty(),
     exec: cmd_run_shell_exec,
-    source: cmd_entry_flag::zeroed(),
+    source: CmdEntryFlag::zeroed(),
 };
 
 /// With -C the command may be a command block, otherwise it is a string.
