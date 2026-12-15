@@ -327,7 +327,8 @@ pub fn getversion() -> &'static str {
 ///
 /// This code is work in progress. There is no guarantee that the code is safe.
 /// This function should only be called by the tmux binary crate to start tmux.
-pub unsafe fn tmux_main(argc: i32, argv: *mut *mut u8, _env: *mut *mut u8) {
+/// `args` are the program's arguments, starting with its name.
+pub unsafe fn tmux_main(args: Vec<std::ffi::OsString>) {
     std::panic::set_hook(Box::new(|_panic_info| {
         let backtrace = std::backtrace::Backtrace::capture();
         let err_str = format!("{backtrace:#?}");
@@ -341,7 +342,6 @@ pub unsafe fn tmux_main(argc: i32, argv: *mut *mut u8, _env: *mut *mut u8) {
     tmux_log::log_install_logger();
 
     unsafe {
-        // setproctitle_init(argc, argv.cast(), env.cast());
         let mut path: Option<CString> = None;
         let mut label: Option<CString> = None;
         let mut feat = tty_features::Features::empty();
@@ -364,7 +364,8 @@ pub unsafe fn tmux_main(argc: i32, argv: *mut *mut u8, _env: *mut *mut u8) {
         setlocale(LC_TIME, c!(""));
         tzset();
 
-        if **argv == b'-' {
+        // A login shell is started with a name that begins with '-'.
+        if args.first().is_some_and(|name| name.as_bytes().starts_with(b"-")) {
             flags = client_flag::LOGIN;
         }
 
@@ -384,9 +385,7 @@ pub unsafe fn tmux_main(argc: i32, argv: *mut *mut u8, _env: *mut *mut u8) {
         }
         expand_paths(TMUX_CONF, &mut CFG_FILES.lock().unwrap(), 1);
 
-        let cli = crate::cli::Cli::parse_args_or_exit((0..argc as usize).map(|i| {
-            std::os::unix::ffi::OsStringExt::from_vec(CStr::from_ptr((*argv.add(i)).cast()).to_bytes().to_vec())
-        }));
+        let cli = crate::cli::Cli::parse_args_or_exit(args);
         if cli.version {
             println!("tmux-rs {}", getversion());
             std::process::exit(0);
