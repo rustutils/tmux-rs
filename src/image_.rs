@@ -14,7 +14,7 @@
 use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
 
-use crate::{SixelImage, image, screen};
+use crate::{Image, Screen, SixelImage};
 
 /// The images kept, on all screens: past it the oldest goes.
 const MAX_IMAGE_COUNT: usize = 20;
@@ -39,12 +39,12 @@ fn with_all_images<R>(f: impl FnOnce(&mut AllImages) -> R) -> R {
 }
 
 /// Takes the image out of the global list, as it is dropped.
-fn forget(im: &image) {
+fn forget(im: &Image) {
     with_all_images(|all| all.live.retain(|&id| id != im.id));
 }
 
 /// Drops the screen's images that went for being the oldest.
-fn drop_gone(s: &mut screen) {
+fn drop_gone(s: &mut Screen) {
     with_all_images(|all| {
         if !all.gone.is_empty() {
             s.images.retain(|im| !all.gone.remove(&im.id));
@@ -53,13 +53,13 @@ fn drop_gone(s: &mut screen) {
 }
 
 /// The screen's images, to draw.
-pub fn image_list(s: &mut screen) -> &[image] {
+pub fn image_list(s: &mut Screen) -> &[Image] {
     drop_gone(s);
     &s.images
 }
 
 /// Drops all the screen's images, true when it had any.
-pub fn image_free_all(s: &mut screen) -> bool {
+pub fn image_free_all(s: &mut Screen) -> bool {
     drop_gone(s);
     let redraw = !s.images.is_empty();
     if redraw {
@@ -101,14 +101,14 @@ pub fn image_fallback(sx: u32, sy: u32) -> Vec<u8> {
 
 /// Stores image `si` in screen `s` at the cursor, dropping the oldest
 /// image of all when there are too many, and gives the new one.
-pub fn image_store(s: &mut screen, si: Box<SixelImage>) -> &image {
+pub fn image_store(s: &mut Screen, si: Box<SixelImage>) -> &Image {
     drop_gone(s);
     let (sx, sy) = si.size_in_cells();
     let id = with_all_images(|all| {
         all.next_id += 1;
         all.next_id
     });
-    s.images.push(image {
+    s.images.push(Image {
         id,
         data: si,
         px: s.cx,
@@ -139,7 +139,7 @@ pub fn image_store(s: &mut screen, si: Box<SixelImage>) -> &image {
 }
 
 /// Drops the images over rows `py` to `py + ny`, true when any were.
-pub fn image_check_line(s: &mut screen, py: u32, ny: u32) -> bool {
+pub fn image_check_line(s: &mut Screen, py: u32, ny: u32) -> bool {
     drop_gone(s);
     let mut redraw = false;
     s.images.retain(|im| {
@@ -156,7 +156,7 @@ pub fn image_check_line(s: &mut screen, py: u32, ny: u32) -> bool {
 
 /// Drops the images over the area `nx` by `ny` at `px`,`py`, true when
 /// any were.
-pub fn image_check_area(s: &mut screen, px: u32, py: u32, nx: u32, ny: u32) -> bool {
+pub fn image_check_area(s: &mut Screen, px: u32, py: u32, nx: u32, ny: u32) -> bool {
     drop_gone(s);
     let mut redraw = false;
     s.images.retain(|im| {
@@ -173,7 +173,7 @@ pub fn image_check_area(s: &mut screen, px: u32, py: u32, nx: u32, ny: u32) -> b
 /// Moves the images up `lines` rows as the screen scrolls: one that
 /// goes off the top is dropped, one partly off is cut to what is left.
 /// True when any image changed.
-pub fn image_scroll_up(s: &mut screen, lines: u32) -> bool {
+pub fn image_scroll_up(s: &mut Screen, lines: u32) -> bool {
     drop_gone(s);
     let mut redraw = false;
     s.images.retain_mut(|im| {
@@ -204,14 +204,14 @@ pub fn image_scroll_up(s: &mut screen, lines: u32) -> bool {
 mod tests {
     use super::*;
 
-    fn store(s: &mut screen) -> u64 {
+    fn store(s: &mut Screen) -> u64 {
         let si = SixelImage::parse(b"q#0~", 0, 10, 20).unwrap();
         image_store(s, Box::new(si)).id
     }
 
     #[test]
     fn the_oldest_image_goes_from_its_own_screen() {
-        let mut s = screen::new(80, 24, 0);
+        let mut s = Screen::new(80, 24, 0);
         let first = store(&mut s);
         for _ in 1..MAX_IMAGE_COUNT {
             store(&mut s);
@@ -222,8 +222,8 @@ mod tests {
 
     #[test]
     fn the_oldest_image_on_another_screen_is_no_longer_drawn() {
-        let mut a = screen::new(80, 24, 0);
-        let mut b = screen::new(80, 24, 0);
+        let mut a = Screen::new(80, 24, 0);
+        let mut b = Screen::new(80, 24, 0);
         let first = store(&mut a);
         let second = store(&mut a);
         for _ in 2..MAX_IMAGE_COUNT {
@@ -242,7 +242,7 @@ mod tests {
 
     #[test]
     fn an_image_scrolled_partly_off_is_cut_and_one_scrolled_off_goes() {
-        let mut s = screen::new(80, 24, 0);
+        let mut s = Screen::new(80, 24, 0);
         let si = SixelImage::parse(b"q\"1;1;10;40#0~", 0, 10, 20).unwrap();
         image_store(&mut s, Box::new(si));
         assert_eq!((s.images[0].sy, s.images[0].py), (2, 0));

@@ -112,7 +112,7 @@ pub enum ItemCallback {
     Closure(Box<dyn FnOnce(*mut cmdq_item) -> cmd_retval>),
     /// A key from a client, for `server_client_key_callback`, with the
     /// bytes it was read from.
-    Key(key_event, KeyBytes),
+    Key(KeyEvent, KeyBytes),
 }
 
 /// What the items of one command list share: flags, the formats added
@@ -123,7 +123,7 @@ pub struct CmdqState {
 
     pub formats: *mut format_tree,
 
-    pub event: key_event,
+    pub event: KeyEvent,
     pub current: cmd_find_state,
 }
 
@@ -325,7 +325,7 @@ pub unsafe fn cmdq_get_source(item: *mut cmdq_item) -> *mut cmd_find_state {
 
 /// The key event that queued the item. The pointer is into the shared
 /// state and valid while the item is.
-pub unsafe fn cmdq_get_event(item: *mut cmdq_item) -> *mut key_event {
+pub unsafe fn cmdq_get_event(item: *mut cmdq_item) -> *mut KeyEvent {
     unsafe { &raw mut (*(*item).state.as_ptr()).event }
 }
 
@@ -347,14 +347,14 @@ pub unsafe fn cmdq_get_flags(item: *const cmdq_item) -> cmdq_state_flags {
 /// `current` and `event` must be null or valid.
 pub unsafe fn cmdq_new_state(
     current: *const cmd_find_state,
-    event: *const key_event,
+    event: *const KeyEvent,
     flags: cmdq_state_flags,
 ) -> SharedCmdqState {
     unsafe {
         let mut state = CmdqState {
             flags,
             formats: null_mut(),
-            event: event.as_ref().copied().unwrap_or(key_event::new(KEYC_NONE)),
+            event: event.as_ref().copied().unwrap_or(KeyEvent::new(KEYC_NONE)),
             current: cmd_find_state::default(),
         };
         if !current.is_null() && cmd_find_valid_state(current) {
@@ -905,7 +905,7 @@ pub fn cmdq_get_closure(name: &'static str, f: impl FnOnce(*mut cmdq_item) -> cm
     let state = Rc::new(RefCell::new(CmdqState {
         flags: cmdq_state_flags::empty(),
         formats: null_mut(),
-        event: key_event::new(KEYC_NONE),
+        event: KeyEvent::new(KEYC_NONE),
         // A cleared target, as cmd_find_clear_state leaves it.
         current: cmd_find_state {
             idx: -1,
@@ -929,11 +929,11 @@ pub fn cmdq_get_error(error: &[u8]) -> NewItems {
 
 /// Makes the item that handles a key read from a client (or sent with
 /// send-keys -K) when it runs, after the commands queued before it.
-pub fn cmdq_get_key(event: key_event, bytes: KeyBytes) -> NewItems {
+pub fn cmdq_get_key(event: KeyEvent, bytes: KeyBytes) -> NewItems {
     let state = Rc::new(RefCell::new(CmdqState {
         flags: cmdq_state_flags::empty(),
         formats: null_mut(),
-        event: key_event::new(KEYC_NONE),
+        event: KeyEvent::new(KEYC_NONE),
         // A cleared target, as cmd_find_clear_state leaves it.
         current: cmd_find_state {
             idx: -1,

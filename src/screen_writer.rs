@@ -2,7 +2,7 @@
 //! what a terminal must do to show each change.
 //!
 //! A [`ScreenWriter`] is a view of split borrows: the screen it changes
-//! (`&mut screen`), the writer's own state between operations
+//! (`&mut Screen`), the writer's own state between operations
 //! ([`WriterState`], kept in `screen_write_ctx` by the C-shaped callers),
 //! and a [`WriterSink`] that does what the writer cannot: draw on the
 //! clients' terminals, mark the pane for a redraw, arm the window's
@@ -45,7 +45,7 @@ use tmux_utf8::combined::{Combine, utf8_combine};
 use crate::window_visible::{PaneFrame, VisibleRanges};
 use crate::{
     GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag, GridLineFlag, GridFlags,
-    grid_cells_equal, mode_flag, screen, screen_selected, screen_selected_cell,
+    grid_cells_equal, mode_flag, Screen, screen_selected, screen_selected_cell,
 };
 
 
@@ -241,9 +241,9 @@ pub trait WriterSink {
     /// Start a synchronized update on the terminals that show this screen
     /// (the first `screen_write_initctx` of a writer). `sync` is whether
     /// the command moves the cursor.
-    fn sync_start(&mut self, pos: &TtyPos, sync: bool, s: &screen);
+    fn sync_start(&mut self, pos: &TtyPos, sync: bool, s: &Screen);
     /// Show a change on the terminals. `s` is the screen after it.
-    fn write(&mut self, pos: &TtyPos, cmd: TtyCmd<'_>, s: &screen);
+    fn write(&mut self, pos: &TtyPos, cmd: TtyCmd<'_>, s: &Screen);
     /// The cursor moved (a pane arms its window's offset timer).
     fn cursor_moved(&mut self);
     /// The pane must be redrawn (nothing without a pane).
@@ -275,7 +275,7 @@ pub trait WriterSink {
     fn sync_end(&mut self, on: bool, sy: u32) -> Option<Vec<u32>>;
     /// Everything that shows the screen must be drawn again: the pane, or
     /// the popup.
-    fn full_redraw(&mut self, pos: &TtyPos, s: &screen);
+    fn full_redraw(&mut self, pos: &TtyPos, s: &Screen);
     /// Whether the alternate screen may be used (the pane's
     /// alternate-screen option, true without a pane).
     fn alternate_screen(&mut self) -> bool;
@@ -284,13 +284,13 @@ pub trait WriterSink {
     /// Returns whether it switched: false when it already was there.
     fn alternate(
         &mut self,
-        s: &mut screen,
+        s: &mut Screen,
         on: bool,
         gc: Option<&mut GridCell>,
         cursor: bool,
     ) -> bool;
     /// Checks the screen's images, returning whether any changed.
-    fn image(&mut self, s: &mut screen, op: ImageOp) -> bool;
+    fn image(&mut self, s: &mut Screen, op: ImageOp) -> bool;
     /// The size in cells of the sixel image being written, None without
     /// one.
     #[cfg(feature = "sixel")]
@@ -303,7 +303,7 @@ pub trait WriterSink {
     /// Stores the image being written in the screen at its cursor and
     /// draws it on the terminals (`image_store`, `tty_cmd_sixelimage`).
     #[cfg(feature = "sixel")]
-    fn write_image(&mut self, pos: &TtyPos, s: &mut screen);
+    fn write_image(&mut self, pos: &TtyPos, s: &mut Screen);
     /// The variation-selector-always-wide option: whether variation
     /// selector 16 makes the character before it two columns wide.
     fn vs_always_wide(&mut self) -> bool;
@@ -316,14 +316,14 @@ pub trait WriterSink {
 /// A writer for one screen: the screen, the state kept between
 /// operations, and the sink.
 pub struct ScreenWriter<'a, S: WriterSink> {
-    s: &'a mut screen,
+    s: &'a mut Screen,
     st: &'a mut WriterState,
     sink: &'a mut S,
 }
 
 impl<'a, S: WriterSink> ScreenWriter<'a, S> {
     /// A writer over `s`. The screen must have its collect list.
-    pub fn new(s: &'a mut screen, st: &'a mut WriterState, sink: &'a mut S) -> Self {
+    pub fn new(s: &'a mut Screen, st: &'a mut WriterState, sink: &'a mut S) -> Self {
         debug_assert!(s.write_list.is_some());
         Self { s, st, sink }
     }
@@ -519,13 +519,13 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
     }
 
     /// The screen.
-    pub fn screen(&self) -> &screen {
+    pub fn screen(&self) -> &Screen {
         self.s
     }
 
     /// The screen, for what has no writer operation: tab stops, the
     /// title and path, the cursor's style and colour, line flags.
-    pub fn screen_mut(&mut self) -> &mut screen {
+    pub fn screen_mut(&mut self) -> &mut Screen {
         self.s
     }
 
@@ -1313,7 +1313,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
                     }
                     CItemKind::Text => {
                         let pos = self.init_ctx(false);
-                        let s: &screen = self.s;
+                        let s: &Screen = self.s;
                         let line = &s.write_list.as_ref().expect("collect list")[y as usize];
                         let data = &line.data[w_start as usize..(w_start + w_length) as usize];
                         let cmd = TtyCmd::Cells {
@@ -1898,11 +1898,11 @@ pub(crate) mod testing {
     }
 
     impl WriterSink for Recorder {
-        fn sync_start(&mut self, _pos: &TtyPos, sync: bool, _s: &screen) {
+        fn sync_start(&mut self, _pos: &TtyPos, sync: bool, _s: &Screen) {
             self.recs.push(Rec::Sync { sync });
         }
 
-        fn write(&mut self, pos: &TtyPos, cmd: TtyCmd<'_>, _s: &screen) {
+        fn write(&mut self, pos: &TtyPos, cmd: TtyCmd<'_>, _s: &Screen) {
             let at = (pos.ocx, pos.ocy);
             self.recs.push(match cmd {
                 TtyCmd::Cell { cell, invalidate } => Rec::Cell {
@@ -1986,7 +1986,7 @@ pub(crate) mod testing {
             if on { self.dirty.take(sy) } else { None }
         }
 
-        fn full_redraw(&mut self, _pos: &TtyPos, _s: &screen) {
+        fn full_redraw(&mut self, _pos: &TtyPos, _s: &Screen) {
             self.recs.push(Rec::FullRedraw);
         }
 
@@ -1996,7 +1996,7 @@ pub(crate) mod testing {
 
         fn alternate(
             &mut self,
-            _s: &mut screen,
+            _s: &mut Screen,
             on: bool,
             _gc: Option<&mut GridCell>,
             _cursor: bool,
@@ -2007,7 +2007,7 @@ pub(crate) mod testing {
             switched
         }
 
-        fn image(&mut self, _s: &mut screen, _op: ImageOp) -> bool {
+        fn image(&mut self, _s: &mut Screen, _op: ImageOp) -> bool {
             false
         }
 
@@ -2024,7 +2024,7 @@ pub(crate) mod testing {
         }
 
         #[cfg(feature = "sixel")]
-        fn write_image(&mut self, pos: &TtyPos, _s: &mut screen) {
+        fn write_image(&mut self, pos: &TtyPos, _s: &mut Screen) {
             self.recs.push(Rec::Image {
                 at: (pos.ocx, pos.ocy),
             });
@@ -2044,7 +2044,7 @@ pub(crate) mod testing {
     }
 
     /// A screen of `sx` by `sy` in wrap mode, with its collect list.
-    pub(crate) fn screen(sx: u32, sy: u32) -> screen {
+    pub(crate) fn screen(sx: u32, sy: u32) -> Screen {
         let mut s = screen_placeholder();
         s.grid = Box::new(Grid::new(sx, sy, 0));
         s.rlower = sy - 1;
@@ -2088,7 +2088,7 @@ mod tests {
         w.collect_end();
     }
 
-    fn row(s: &screen, y: u32) -> String {
+    fn row(s: &Screen, y: u32) -> String {
         (0..s.grid.sx)
             .map(|x| {
                 let gc = s.grid.view_get_cell(x, y);

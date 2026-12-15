@@ -14,7 +14,7 @@ use crate::*;
 /// What screen `s` is drawn against: `defaults` for its default
 /// colours, `palette` if any and the screen's hyperlinks.
 pub fn tty_style_of<'a>(
-    s: &'a screen,
+    s: &'a Screen,
     defaults: &'a GridCell,
     palette: Option<&'a colour_palette>,
 ) -> OutStyle<'a> {
@@ -28,7 +28,7 @@ pub fn tty_style_of<'a>(
 
 /// The style tmux uses when a caller has none: the default cell, no
 /// palette and the screen's hyperlinks.
-pub fn tty_style_plain(s: &screen) -> OutStyle<'_> {
+pub fn tty_style_plain(s: &Screen) -> OutStyle<'_> {
     tty_style_of(s, &GRID_DEFAULT_CELL, None)
 }
 
@@ -40,7 +40,7 @@ pub fn tty_style_plain(s: &screen) -> OutStyle<'_> {
 /// `c` (with its terminal) must be valid.
 pub unsafe fn tty_draw_line(
     c: *mut Client,
-    screen: &screen,
+    screen: &Screen,
     px: u32,
     py: u32,
     nx: u32,
@@ -61,7 +61,7 @@ pub unsafe fn tty_draw_line(
 /// As [`tty_draw_line`].
 pub unsafe fn tty_draw_line_visible(
     c: *mut Client,
-    screen: &screen,
+    screen: &Screen,
     px: u32,
     py: u32,
     nx: u32,
@@ -87,7 +87,7 @@ pub unsafe fn tty_draw_line_visible(
 pub fn tty_draw_line_cut(
     cid: ClientId,
     overlay: Option<&dyn Overlay>,
-    screen: &screen,
+    screen: &Screen,
     px: u32,
     py: u32,
     nx: u32,

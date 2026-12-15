@@ -492,7 +492,7 @@ unsafe fn window_customize_build(
 ///
 /// # Safety
 /// `ctx` must be a started context with the cursor at the preview.
-unsafe fn window_customize_write(ctx: *mut screen_write_ctx, sx: u32, sy: u32, paras: &[Para]) {
+unsafe fn window_customize_write(ctx: *mut ScreenWriteCtx, sx: u32, sy: u32, paras: &[Para]) {
     unsafe {
         let s = (*ctx).s;
         let (cx, cy) = ((*s).cx, (*s).cy);
@@ -536,7 +536,7 @@ unsafe fn window_customize_write(ctx: *mut screen_write_ctx, sx: u32, sy: u32, p
 ///
 /// # Safety
 /// `ctx` must be a started context with the cursor at the preview.
-unsafe fn window_customize_draw_key(item: &Item, ctx: *mut screen_write_ctx, sx: u32, sy: u32) {
+unsafe fn window_customize_draw_key(item: &Item, ctx: *mut ScreenWriteCtx, sx: u32, sy: u32) {
     unsafe {
         let Some((kt, bd)) = window_customize_get_key(item) else {
             return;
@@ -561,7 +561,7 @@ unsafe fn window_customize_draw_key(item: &Item, ctx: *mut screen_write_ctx, sx:
 unsafe fn window_customize_draw_option(
     state: &Customize,
     item: &Item,
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     sx: u32,
     sy: u32,
 ) {
@@ -691,7 +691,7 @@ unsafe fn window_customize_draw_option(
 unsafe fn window_customize_draw_environment(
     state: &Customize,
     item: &Item,
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     sx: u32,
     sy: u32,
 ) {
@@ -730,7 +730,7 @@ unsafe fn window_customize_draw_environment(
 unsafe fn window_customize_draw(
     mode: &CustomizeMode,
     item: &Option<Item>,
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     sx: u32,
     sy: u32,
 ) {
@@ -774,7 +774,7 @@ pub unsafe fn window_customize_init(
     wme: NonNull<WindowModeEntry>,
     fs: *mut cmd_find_state,
     args: *mut args,
-) -> *mut screen {
+) -> *mut Screen {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
 
@@ -1176,7 +1176,7 @@ pub unsafe fn window_customize_key(
     __s: *mut Session,
     _wl: Option<WinlinkId>,
     mut key: KeyCode,
-    m: *mut mouse_event,
+    m: *mut MouseEvent,
 ) {
     unsafe {
         let wp: *mut WindowPane = pane_ptr_from_id((*wme.as_ptr()).wp);

@@ -154,8 +154,8 @@ pub unsafe fn status_get_range(c: *mut Client, x: u32, y: u32) -> Option<StyleRa
 }
 
 /// A new screen `sx` by `sy`.
-fn status_new_screen(sx: u32, sy: u32) -> screen {
-    screen::new(sx, sy, 0)
+fn status_new_screen(sx: u32, sy: u32) -> Screen {
+    Screen::new(sx, sy, 0)
 }
 
 /// Save old status line.
@@ -188,7 +188,7 @@ pub unsafe fn status_free(c: *mut Client) {
 pub unsafe fn status_redraw(c: *mut Client) -> i32 {
     unsafe {
         let s = client_get_session(c);
-        let mut ctx = screen_write_ctx::new();
+        let mut ctx = ScreenWriteCtx::new();
         let mut gc: GridCell = zeroed();
 
         // u_int lines, i, n;
@@ -241,7 +241,7 @@ pub unsafe fn status_redraw(c: *mut Client) -> i32 {
         }
 
         // Resize the target screen.
-        let base: *mut screen = (*c).status.base_mut();
+        let base: *mut Screen = (*c).status.base_mut();
         if screen_size_x(base) != width || screen_size_y(base) != lines {
             screen_resize(base, width, lines, 0);
             changed = true;
@@ -353,9 +353,9 @@ pub unsafe fn status_message_set_(
         (*c).status.set_message(message, delay != 0, ignore_keys);
 
         if !no_freeze {
-            (*c).set_tty_flags(tty_flags::TTY_FREEZE);
+            (*c).set_tty_flags(TtyFlags::TTY_FREEZE);
         }
-        (*c).set_tty_flags(tty_flags::TTY_NOCURSOR);
+        (*c).set_tty_flags(TtyFlags::TTY_NOCURSOR);
         (*c).flags |= ClientFlag::REDRAWSTATUS;
     }
 }
@@ -369,7 +369,7 @@ pub unsafe fn status_message_clear(c: NonNull<Client>) {
         }
 
         if (*c).prompt.is_none() {
-            (*c).clear_tty_flags(tty_flags::TTY_NOCURSOR | tty_flags::TTY_FREEZE);
+            (*c).clear_tty_flags(TtyFlags::TTY_NOCURSOR | TtyFlags::TTY_FREEZE);
         }
         (*c).flags |= CLIENT_ALLREDRAWFLAGS; /* was frozen and may have changed */
 
@@ -388,7 +388,7 @@ unsafe fn status_message_timer_fire(cid: ClientId) {
 /// Draw client message on status line of present else on last line.
 pub unsafe fn status_message_redraw(c: *mut Client) -> i32 {
     unsafe {
-        let mut ctx = screen_write_ctx::new();
+        let mut ctx = ScreenWriteCtx::new();
         let s = client_get_session(c);
         let mut gc: GridCell = zeroed();
 
@@ -400,11 +400,11 @@ pub unsafe fn status_message_redraw(c: *mut Client) -> i32 {
         let (base, Some(active)) = (*c).status.base_and_active() else {
             return 0;
         };
-        let (base, active): (*mut screen, *mut screen) = (base, active);
+        let (base, active): (*mut Screen, *mut Screen) = (base, active);
         // Snapshot the old Grid before reinit overwrites it.
         let old_grid = std::mem::replace(&mut (*active).grid, Box::new(Grid::new(0, 0, 0)));
         // The assignment drops the screen that was there.
-        *active = screen::new((*c).tty_size().sx, lines, 0);
+        *active = Screen::new((*c).tty_size().sx, lines, 0);
 
         let (ax, aw) = status_message_area(c);
 
@@ -457,7 +457,7 @@ pub unsafe fn status_prompt_set(
         (*c).prompt_wait = Some(wait);
 
         if !flags.intersects(prompt_flags::PROMPT_INCREMENTAL | prompt_flags::PROMPT_NOFREEZE) {
-            (*c).set_tty_flags(tty_flags::TTY_FREEZE);
+            (*c).set_tty_flags(TtyFlags::TTY_FREEZE);
         }
         (*c).flags |= ClientFlag::REDRAWSTATUS;
 
@@ -477,7 +477,7 @@ pub unsafe fn status_prompt_clear(c: *mut Client) {
         // During an answer the wait is with the caller, which drops it.
         (*c).prompt_wait = None;
 
-        (*c).clear_tty_flags(tty_flags::TTY_NOCURSOR | tty_flags::TTY_FREEZE);
+        (*c).clear_tty_flags(TtyFlags::TTY_NOCURSOR | TtyFlags::TTY_FREEZE);
         (*c).flags |= CLIENT_ALLREDRAWFLAGS; /* was frozen and may have changed */
 
         status_pop_screen(c);
@@ -549,7 +549,7 @@ unsafe fn status_prompt_fire(c: *mut Client, fire: Fire, result: KeyResult) -> K
 /// # Safety
 /// `c` must be a valid client with a session, `m` null or the key's
 /// mouse event.
-pub unsafe fn status_prompt_key(c: *mut Client, key: KeyCode, m: *const mouse_event) -> KeyResult {
+pub unsafe fn status_prompt_key(c: *mut Client, key: KeyCode, m: *const MouseEvent) -> KeyResult {
     unsafe {
         let Some(pr) = (*c).prompt.as_deref().map(|p| p as *const Prompt) else {
             return KeyResult::NotHandled;
@@ -598,7 +598,7 @@ pub unsafe fn status_prompt_key(c: *mut Client, key: KeyCode, m: *const mouse_ev
 /// Draw client prompt on status line of present else on last line.
 pub unsafe fn status_prompt_redraw(c: *mut Client) -> i32 {
     unsafe {
-        let mut ctx = screen_write_ctx::new();
+        let mut ctx = ScreenWriteCtx::new();
 
         let Some(pr) = (*c).prompt.as_deref().map(|p| p as *const Prompt) else {
             return 0;
@@ -612,11 +612,11 @@ pub unsafe fn status_prompt_redraw(c: *mut Client) -> i32 {
         let (base, Some(active)) = (*c).status.base_and_active() else {
             return 0;
         };
-        let (base, active): (*mut screen, *mut screen) = (base, active);
+        let (base, active): (*mut Screen, *mut Screen) = (base, active);
         // Snapshot the old Grid before reinit overwrites it.
         let old_grid = std::mem::replace(&mut (*active).grid, Box::new(Grid::new(0, 0, 0)));
         // The assignment drops the screen that was there.
-        *active = screen::new((*c).tty_size().sx, lines, 0);
+        *active = Screen::new((*c).tty_size().sx, lines, 0);
 
         screen_write_start(&raw mut ctx, active);
         screen_write_fast_copy(&raw mut ctx, base, 0, 0, (*c).tty_size().sx, lines);

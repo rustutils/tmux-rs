@@ -91,7 +91,7 @@ pub struct format_tree {
     pub flags: format_flags,
     pub tag: u32,
 
-    pub m: mouse_event,
+    pub m: MouseEvent,
 
     /// The `format_add` entries by name, in name order as C's tree.
     pub tree: BTreeMap<Vec<u8>, format_entry>,
@@ -157,7 +157,7 @@ pub unsafe fn format_create(
         client,
         flags,
         tag: tag as u32,
-        m: mouse_event::default(),
+        m: MouseEvent::default(),
         tree: BTreeMap::new(),
     }));
     if !item.is_null() {
@@ -427,7 +427,7 @@ impl format_vars::VarsHost for ServerVars {
         unsafe { wp.window.and_then(|id| window_from_id(id)).map(|w| &*w) }
     }
 
-    fn pane_screen<'a>(&self, wp: &'a WindowPane) -> Option<&'a screen> {
+    fn pane_screen<'a>(&self, wp: &'a WindowPane) -> Option<&'a Screen> {
         // SAFETY: a pane's screen pointer is its own screen or its
         // mode's, both valid while the pane lives.
         unsafe { wp.screen.as_ref() }
@@ -504,7 +504,7 @@ impl format_vars::VarsHost for ServerVars {
         Timestamp::now()
     }
 
-    fn mouse_pane(&self, m: &mouse_event) -> Option<&WindowPane> {
+    fn mouse_pane(&self, m: &MouseEvent) -> Option<&WindowPane> {
         // SAFETY: the pane is in its registry for the lookup this host
         // answers, and nothing changes it meanwhile.
         unsafe { cmd_mouse_pane(m, null_mut(), null_mut()).map(|wp| &*wp.as_ptr()) }
@@ -521,7 +521,7 @@ impl format_vars::VarsHost for ServerVars {
         unsafe { format_word_separators().to_owned() }
     }
 
-    fn hyperlink(&self, s: &screen, link: u32) -> Option<String> {
+    fn hyperlink(&self, s: &Screen, link: u32) -> Option<String> {
         let link = s.hyperlinks()?.get(link)?;
         Some(String::from_utf8_lossy(&link.uri).into_owned())
     }

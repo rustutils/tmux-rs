@@ -927,7 +927,7 @@ pub unsafe fn cmd_find_from_nothing(fs: *mut cmd_find_state, flags: cmd_find_fla
 
 pub unsafe fn cmd_find_from_mouse(
     fs: *mut cmd_find_state,
-    m: *mut mouse_event,
+    m: *mut MouseEvent,
     flags: cmd_find_flags,
 ) -> i32 {
     unsafe {
@@ -1022,7 +1022,7 @@ pub unsafe fn cmd_find_target(
     }
 
     unsafe {
-        let m: *mut mouse_event;
+        let m: *mut MouseEvent;
         let mut current: cmd_find_state = zeroed();
 
         let sizeof_tmp = 256;

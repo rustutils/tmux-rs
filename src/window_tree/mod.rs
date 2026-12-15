@@ -393,7 +393,7 @@ unsafe fn window_tree_build(
 /// # Safety
 /// `ctx` must be a started context.
 unsafe fn window_tree_draw_label(
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     px: u32,
     py: u32,
     sx: u32,
@@ -448,7 +448,7 @@ unsafe fn window_tree_border_cell(oo: *mut Options, ft: *mut format_tree) -> Gri
 /// context with the cursor at the strip's top left.
 unsafe fn window_tree_draw_arrows(
     data: &mut Tree,
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     strip: &tree_preview::Strip,
     sx: u32,
     sy: u32,
@@ -484,14 +484,14 @@ unsafe fn window_tree_draw_arrows(
 /// valid format tree and `src` a valid screen other than the context's.
 #[expect(clippy::too_many_arguments)]
 unsafe fn window_tree_draw_picture(
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     strip: &tree_preview::Strip,
     at: u32,
     (cx, cy): (u32, u32),
     sy: u32,
     oo: *mut Options,
     ft: *mut format_tree,
-    src: *mut screen,
+    src: *mut Screen,
 ) {
     unsafe {
         let gc = window_tree_border_cell(oo, ft);
@@ -528,7 +528,7 @@ unsafe fn window_tree_draw_picture(
 unsafe fn window_tree_draw_session(
     data: &mut Tree,
     s: *mut Session,
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     sx: u32,
     sy: u32,
 ) {
@@ -572,7 +572,7 @@ unsafe fn window_tree_draw_window(
     data: &mut Tree,
     s: *mut Session,
     wl: Winlink,
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     sx: u32,
     sy: u32,
 ) {
@@ -615,7 +615,7 @@ unsafe fn window_tree_draw_window(
 unsafe fn window_tree_draw_info(
     data: &Tree,
     item: Line,
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     sx: u32,
     sy: u32,
 ) {
@@ -671,7 +671,7 @@ unsafe fn window_tree_draw_info(
 unsafe fn window_tree_draw(
     mode: &TreeMode,
     &item: &Line,
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     sx: u32,
     sy: u32,
 ) {
@@ -863,7 +863,7 @@ unsafe fn window_tree_init(
     wme: NonNull<WindowModeEntry>,
     fs: *mut cmd_find_state,
     args: *mut args,
-) -> *mut screen {
+) -> *mut Screen {
     unsafe {
         let wp: *mut WindowPane = pane_ptr_from_id((*wme.as_ptr()).wp);
 
@@ -1165,7 +1165,7 @@ unsafe fn window_tree_key(
     _: *mut Session,
     _: Option<WinlinkId>,
     mut key: KeyCode,
-    m: *mut mouse_event,
+    m: *mut MouseEvent,
 ) {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);

@@ -33,7 +33,7 @@ pub static WINDOW_CLOCK_MODE: WindowMode = WindowMode {
 };
 
 pub struct window_clock_mode_data {
-    pub screen: screen,
+    pub screen: Screen,
     pub tim: time_t,
     pub timer: Option<TimerHandle>,
 }
@@ -199,7 +199,7 @@ pub unsafe fn window_clock_init(
     wme: NonNull<WindowModeEntry>,
     _fs: *mut cmd_find_state,
     _args: *mut args,
-) -> *mut screen {
+) -> *mut Screen {
     unsafe {
         let wp: *mut WindowPane = pane_ptr_from_id((*wme.as_ptr()).wp);
 
@@ -215,7 +215,7 @@ pub unsafe fn window_clock_init(
 
         let s = &raw mut (*data).screen;
         // The placeholder the data was made with is dropped here.
-        *s = screen::new(
+        *s = Screen::new(
             screen_size_x(&raw mut (*wp).term.base),
             screen_size_y(&raw mut (*wp).term.base),
             0,
@@ -255,7 +255,7 @@ pub unsafe fn window_clock_key(
     _s: *mut Session,
     _wl: Option<WinlinkId>,
     _key: KeyCode,
-    _m: *mut mouse_event,
+    _m: *mut MouseEvent,
 ) {
     unsafe {
         window_pane_reset_mode(pane_ptr_from_id((*wme.as_ptr()).wp));
@@ -266,7 +266,7 @@ pub unsafe fn window_clock_draw_screen(wme: NonNull<WindowModeEntry>) {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
         let data = (*wme.as_ptr()).data as *mut window_clock_mode_data;
-        let mut ctx = screen_write_ctx::new();
+        let mut ctx = ScreenWriteCtx::new();
         let s = &raw mut (*data).screen;
         const SIZEOF_TIM: usize = 64;
         let mut tim: [u8; 64] = [0; 64];

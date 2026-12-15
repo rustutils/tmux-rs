@@ -14,7 +14,7 @@
 #![forbid(unsafe_code)]
 
 use super::state::{CopyHost, CopyLook, CopyMode, clone_screen, cursordrag};
-use crate::screen;
+use crate::Screen;
 use crate::screen_writer::WriterSink;
 use tmux_grid::Grid;
 
@@ -58,7 +58,7 @@ impl CopyMode {
     /// (`window_copy_sync_backing`). Returns false when it cannot and
     /// the whole screen must be copied: another pane, another size, a
     /// cleared or reflowed history, or counters that do not add up.
-    fn sync_backing(&mut self, src: &screen) -> bool {
+    fn sync_backing(&mut self, src: &Screen) -> bool {
         if !self.refresh_allowed() {
             return false;
         }
@@ -109,7 +109,7 @@ impl CopyMode {
         sink: &mut S,
         look: &CopyLook,
         host: &H,
-        src: &screen,
+        src: &Screen,
         follow: bool,
     ) {
         let hsize = self.backing.grid.hsize;
@@ -148,13 +148,13 @@ mod tests {
 
     /// A pane's screen of `sx` by `sy` that has printed `lines`, with a
     /// history of up to 100 lines.
-    fn pane(sx: u32, sy: u32, lines: &[&str]) -> Box<screen> {
+    fn pane(sx: u32, sy: u32, lines: &[&str]) -> Box<Screen> {
         let m = mode(sx, sy, lines);
         m.backing
     }
 
     /// Prints `lines` at the bottom of `pane`, scrolling as a pane does.
-    fn print(pane: &mut screen, lines: &[&str]) {
+    fn print(pane: &mut Screen, lines: &[&str]) {
         let more = mode(pane.grid.sx, 1, lines);
         for y in 0..lines.len() as u32 {
             pane.grid.collect_history();
@@ -165,17 +165,17 @@ mod tests {
     }
 
     /// Copy mode started on `pane`, as the adapter starts it.
-    fn copy_mode_of(pane: &screen) -> CopyMode {
+    fn copy_mode_of(pane: &Screen) -> CopyMode {
         let (sx, sy) = (pane.grid.sx, pane.grid.sy);
         let (backing, _) = clone_screen(pane, sx, sy, false, false);
-        let mut m = CopyMode::new(crate::screen::new(sx, sy, 0), backing, modekey::MODEKEY_VI);
+        let mut m = CopyMode::new(crate::Screen::new(sx, sy, 0), backing, modekey::MODEKEY_VI);
         m.sync_snapshot(&pane.grid);
         // No position line, so the top row shows the text.
         m.hide_position = true;
         m
     }
 
-    fn refresh(m: &mut CopyMode, pane: &screen) {
+    fn refresh(m: &mut CopyMode, pane: &Screen) {
         let follow = m.refresh_follows();
         let l = look(modekey::MODEKEY_VI);
         m.do_refresh(&mut Recorder::default(), &l, &TestHost::default(), pane, follow);

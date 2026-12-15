@@ -88,7 +88,7 @@ impl DrawHost for ScreenHost {
 /// `octx` must have been started on a valid screen, `base` must be
 /// valid, and `srs` null or valid.
 pub unsafe fn format_draw(
-    octx: *mut screen_write_ctx,
+    octx: *mut ScreenWriteCtx,
     base: *const GridCell,
     available: c_uint,
     expanded: &[u8],
@@ -181,9 +181,9 @@ mod tests {
         // this test.
         unsafe {
             crate::screen_::tests::init_globals();
-            let mut drawn = screen::new(120, 1, 0);
+            let mut drawn = Screen::new(120, 1, 0);
             let s = &raw mut drawn;
-            let mut ctx = screen_write_ctx::new();
+            let mut ctx = ScreenWriteCtx::new();
             let mut ranges: Vec<StyleRange> = Vec::new();
             let start = std::time::Instant::now();
             for _ in 0..n {

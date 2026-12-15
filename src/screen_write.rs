@@ -55,7 +55,7 @@ impl CtxSink {
     /// # Safety
     ///
     /// `ctx` must be valid.
-    unsafe fn of(ctx: *const screen_write_ctx) -> Self {
+    unsafe fn of(ctx: *const ScreenWriteCtx) -> Self {
         unsafe { Self::new((*ctx).target, (*ctx).geo) }
     }
 
@@ -130,12 +130,12 @@ impl CtxSink {
 }
 
 impl WriterSink for CtxSink {
-    fn sync_start(&mut self, pos: &TtyPos, sync: bool, _s: &screen) {
+    fn sync_start(&mut self, pos: &TtyPos, sync: bool, _s: &Screen) {
         // SAFETY: the target is valid as `CtxSink::of` asks.
         unsafe { self.sync(pos, sync) }
     }
 
-    fn write(&mut self, pos: &TtyPos, cmd: TtyCmd<'_>, s: &screen) {
+    fn write(&mut self, pos: &TtyPos, cmd: TtyCmd<'_>, s: &Screen) {
         // SAFETY: the target is valid as `CtxSink::of` asks. The tty
         // side only reads the screen.
         unsafe { tty_write(self.target, self.geo, pos, &cmd, s) }
@@ -234,7 +234,7 @@ impl WriterSink for CtxSink {
         }
     }
 
-    fn full_redraw(&mut self, _pos: &TtyPos, _s: &screen) {
+    fn full_redraw(&mut self, _pos: &TtyPos, _s: &Screen) {
         // SAFETY: the target is valid as `CtxSink::of` asks.
         unsafe { tty_target_redraw(self.target) }
     }
@@ -245,7 +245,7 @@ impl WriterSink for CtxSink {
 
     fn alternate(
         &mut self,
-        s: &mut screen,
+        s: &mut Screen,
         on: bool,
         gc: Option<&mut GridCell>,
         cursor: bool,
@@ -261,7 +261,7 @@ impl WriterSink for CtxSink {
     }
 
     #[cfg_attr(not(feature = "sixel"), expect(unused_variables))]
-    fn image(&mut self, s: &mut screen, op: ImageOp) -> bool {
+    fn image(&mut self, s: &mut Screen, op: ImageOp) -> bool {
         #[cfg(feature = "sixel")]
         {
             use crate::image_::{image_check_area, image_check_line, image_free_all, image_scroll_up};
@@ -288,7 +288,7 @@ impl WriterSink for CtxSink {
     }
 
     #[cfg(feature = "sixel")]
-    fn write_image(&mut self, pos: &TtyPos, s: &mut screen) {
+    fn write_image(&mut self, pos: &TtyPos, s: &mut Screen) {
         let Some(si) = self.image.take() else {
             return;
         };
@@ -335,7 +335,7 @@ pub(crate) fn test_utf8_locale() {
 /// valid and not used through another pointer while `f` runs.
 #[inline]
 pub(crate) unsafe fn with_writer<R>(
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     f: impl FnOnce(&mut ScreenWriter<'_, CtxSink>) -> R,
 ) -> R {
     unsafe {
@@ -346,19 +346,19 @@ pub(crate) unsafe fn with_writer<R>(
 }
 
 /// Make write list.
-pub unsafe fn screen_write_make_list(s: *mut screen) {
+pub unsafe fn screen_write_make_list(s: *mut Screen) {
     unsafe {
         (*s).write_list = Some(make_collect_list(screen_size_y(s)));
     }
 }
 
 /// Set up for writing.
-unsafe fn screen_write_init(ctx: *mut screen_write_ctx, s: *mut screen) {
+unsafe fn screen_write_init(ctx: *mut ScreenWriteCtx, s: *mut Screen) {
     unsafe {
         // The target is set by the caller after this, if there is one.
-        ctx.write(screen_write_ctx {
+        ctx.write(ScreenWriteCtx {
             s,
-            ..screen_write_ctx::new()
+            ..ScreenWriteCtx::new()
         });
         if (*s).write_list.is_none() {
             screen_write_make_list(s);
@@ -368,9 +368,9 @@ unsafe fn screen_write_init(ctx: *mut screen_write_ctx, s: *mut screen) {
 
 /// Initialize writing with a pane.
 pub unsafe fn screen_write_start_pane(
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     wp: *mut WindowPane,
-    mut s: *mut screen,
+    mut s: *mut Screen,
 ) {
     unsafe {
         if s.is_null() {
@@ -382,7 +382,7 @@ pub unsafe fn screen_write_start_pane(
 }
 
 /// Initialize writing on a target that is not a pane.
-pub unsafe fn screen_write_start_target(ctx: *mut screen_write_ctx, s: *mut screen, target: WriteTarget) {
+pub unsafe fn screen_write_start_target(ctx: *mut ScreenWriteCtx, s: *mut Screen, target: WriteTarget) {
     unsafe {
         screen_write_init(ctx, s);
         (*ctx).target = target;
@@ -390,14 +390,14 @@ pub unsafe fn screen_write_start_target(ctx: *mut screen_write_ctx, s: *mut scre
 }
 
 /// Initialize writing.
-pub unsafe fn screen_write_start(ctx: *mut screen_write_ctx, s: *mut screen) {
+pub unsafe fn screen_write_start(ctx: *mut ScreenWriteCtx, s: *mut Screen) {
     unsafe {
         screen_write_init(ctx, s);
     }
 }
 
 /// Finish writing.
-pub unsafe fn screen_write_stop(ctx: *mut screen_write_ctx) {
+pub unsafe fn screen_write_stop(ctx: *mut ScreenWriteCtx) {
     unsafe {
         with_writer(ctx, |w| {
             w.collect_end();
@@ -441,43 +441,43 @@ pub(crate) use screen_write_vnputs;
 // names for the C-shaped callers. Each builds a writer for the call.
 
 /// Move cursor to px,py. -1 keeps a coordinate.
-pub unsafe fn screen_write_cursormove(ctx: *mut screen_write_ctx, px: i32, py: i32, origin: i32) {
+pub unsafe fn screen_write_cursormove(ctx: *mut ScreenWriteCtx, px: i32, py: i32, origin: i32) {
     let opt = |v: i32| (v != -1).then_some(v as u32);
     unsafe { with_writer(ctx, |w| w.cursor_move(opt(px), opt(py), origin != 0)) }
 }
 
 /// Line feed.
-pub unsafe fn screen_write_linefeed(ctx: *mut screen_write_ctx, wrapped: bool, bg: u32) {
+pub unsafe fn screen_write_linefeed(ctx: *mut ScreenWriteCtx, wrapped: bool, bg: u32) {
     unsafe { with_writer(ctx, |w| w.linefeed(wrapped, bg)) }
 }
 
 /// Clear entire screen.
-pub unsafe fn screen_write_clearscreen(ctx: *mut screen_write_ctx, bg: u32) {
+pub unsafe fn screen_write_clearscreen(ctx: *mut ScreenWriteCtx, bg: u32) {
     unsafe { with_writer(ctx, |w| w.clear_screen(bg)) }
 }
 
 /// Clear to end of line from cursor.
-pub unsafe fn screen_write_clearendofline(ctx: *mut screen_write_ctx, bg: u32) {
+pub unsafe fn screen_write_clearendofline(ctx: *mut ScreenWriteCtx, bg: u32) {
     unsafe { with_writer(ctx, |w| w.clear_end_of_line(bg)) }
 }
 
 /// Write cell data.
-pub unsafe fn screen_write_cell(ctx: *mut screen_write_ctx, gc: *const GridCell) {
+pub unsafe fn screen_write_cell(ctx: *mut ScreenWriteCtx, gc: *const GridCell) {
     unsafe { with_writer(ctx, |w| w.cell(&*gc)) }
 }
 
 /// Clear nx characters.
-pub unsafe fn screen_write_clearcharacter(ctx: *mut screen_write_ctx, nx: u32, bg: u32) {
+pub unsafe fn screen_write_clearcharacter(ctx: *mut ScreenWriteCtx, nx: u32, bg: u32) {
     unsafe { with_writer(ctx, |w| w.clear_character(nx, bg)) }
 }
 
 /// Set scroll region.
-pub unsafe fn screen_write_scrollregion(ctx: *mut screen_write_ctx, rupper: u32, rlower: u32) {
+pub unsafe fn screen_write_scrollregion(ctx: *mut ScreenWriteCtx, rupper: u32, rlower: u32) {
     unsafe { with_writer(ctx, |w| w.scroll_region(rupper, rlower)) }
 }
 
 /// Reset screen state.
-pub unsafe fn screen_write_reset(ctx: *mut screen_write_ctx) {
+pub unsafe fn screen_write_reset(ctx: *mut ScreenWriteCtx) {
     unsafe {
         let extended_keys = options_get_number_(GLOBAL_OPTIONS, "extended-keys") == 2;
         with_writer(ctx, |w| w.reset(extended_keys));
@@ -486,7 +486,7 @@ pub unsafe fn screen_write_reset(ctx: *mut screen_write_ctx) {
 
 /// Set external clipboard. `flags` is a C string naming the clipboard.
 pub unsafe fn screen_write_setselection(
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     flags: *const u8,
     str: *mut u8,
     len: u32,
@@ -508,13 +508,13 @@ unsafe fn cell_ref<'a>(gc: *const GridCell) -> Option<&'a GridCell> {
 }
 
 /// Write character.
-pub unsafe fn screen_write_putc(ctx: *mut screen_write_ctx, gcp: *const GridCell, ch: u8) {
+pub unsafe fn screen_write_putc(ctx: *mut ScreenWriteCtx, gcp: *const GridCell, ch: u8) {
     unsafe { with_writer(ctx, |w| w.putc(&*gcp, ch)) }
 }
 
 /// Write string wrapped over lines.
 pub unsafe fn screen_write_text_(
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     cx: u32,
     width: u32,
     lines: u32,
@@ -532,7 +532,7 @@ pub unsafe fn screen_write_text_(
 
 /// Write string with length limit (-1 for unlimited).
 pub(crate) unsafe fn screen_write_vnputs_(
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     maxlen: isize,
     gcp: *const GridCell,
     args: std::fmt::Arguments,
@@ -545,8 +545,8 @@ pub(crate) unsafe fn screen_write_vnputs_(
 /// target region is already big enough. `src` must not be the screen
 /// written to.
 pub unsafe fn screen_write_fast_copy(
-    ctx: *mut screen_write_ctx,
-    src: *mut screen,
+    ctx: *mut ScreenWriteCtx,
+    src: *mut Screen,
     px: u32,
     py: u32,
     nx: u32,
@@ -560,7 +560,7 @@ pub unsafe fn screen_write_fast_copy(
 
 /// Write a preview version of a window. Assumes target area is big enough
 /// and already cleared. `src` must not be the screen written to.
-pub unsafe fn screen_write_preview(ctx: *mut screen_write_ctx, src: *mut screen, nx: u32, ny: u32) {
+pub unsafe fn screen_write_preview(ctx: *mut ScreenWriteCtx, src: *mut Screen, nx: u32, ny: u32) {
     unsafe {
         debug_assert!(!std::ptr::eq(src, (*ctx).s));
         with_writer(ctx, |w| w.preview(&*src, nx, ny));
@@ -569,7 +569,7 @@ pub unsafe fn screen_write_preview(ctx: *mut screen_write_ctx, src: *mut screen,
 
 /// Draw a horizontal line on screen. `border_gc` may be null.
 pub unsafe fn screen_write_hline(
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     nx: u32,
     left: i32,
     right: i32,
@@ -584,7 +584,7 @@ pub unsafe fn screen_write_hline(
 
 /// Draw a vertical line on screen in `border_gc`, which may be null for
 /// the default cell.
-pub unsafe fn screen_write_vline(ctx: *mut screen_write_ctx, ny: u32, top: i32, bottom: i32, border_gc: *const GridCell) {
+pub unsafe fn screen_write_vline(ctx: *mut ScreenWriteCtx, ny: u32, top: i32, bottom: i32, border_gc: *const GridCell) {
     unsafe {
         let border_gc = cell_ref(border_gc);
         with_writer(ctx, |w| w.vline(ny, top != 0, bottom != 0, border_gc));
@@ -593,7 +593,7 @@ pub unsafe fn screen_write_vline(ctx: *mut screen_write_ctx, ny: u32, top: i32, 
 
 /// Draw a menu on screen. `border_gc` may be null.
 pub unsafe fn screen_write_menu(
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     menu: &Menu,
     choice: i32,
     lines: box_lines,
@@ -614,7 +614,7 @@ pub unsafe fn screen_write_menu(
 
 /// Draw a box on screen. `gcp` may be null.
 pub unsafe fn screen_write_box(
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     nx: u32,
     ny: u32,
     lines: box_lines,
@@ -631,7 +631,7 @@ pub unsafe fn screen_write_box(
 /// Write a SIXEL image. The image is consumed.
 #[cfg(feature = "sixel")]
 pub(crate) unsafe fn screen_write_sixelimage(
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     si: SixelImage,
     bg: u32,
 ) {
@@ -680,7 +680,7 @@ pub unsafe fn screen_write_stop_sync(wp: *mut WindowPane) {
             lines.len()
         );
 
-        let mut ctx = screen_write_ctx::new();
+        let mut ctx = ScreenWriteCtx::new();
         screen_write_start_pane(&raw mut ctx, wp, &raw mut (*wp).term.base);
         with_writer(&raw mut ctx, |w| w.redraw_lines(&lines));
         screen_write_stop(&raw mut ctx);

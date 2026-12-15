@@ -92,15 +92,15 @@ impl CopyMode {
 mod tests {
     use super::super::state::testing::{TestHost, look, rows};
     use super::*;
-    use crate::screen;
+    use crate::Screen;
     use crate::screen_writer::testing::Recorder;
     use crate::{GridLineFlag, modekey};
 
     /// An empty view mode of `sx` by `sy`.
     fn view(sx: u32, sy: u32) -> CopyMode {
         let mut m = CopyMode::new(
-            screen::new(sx, sy, 0),
-            Box::new(screen::new(sx, sy, u32::MAX)),
+            Screen::new(sx, sy, 0),
+            Box::new(Screen::new(sx, sy, u32::MAX)),
             modekey::MODEKEY_VI,
         );
         m.viewmode = true;

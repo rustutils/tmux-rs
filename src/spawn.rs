@@ -707,7 +707,7 @@ pub fn spawn_editor_leaves_mode(key: KeyCode) -> bool {
 ///
 /// # Safety
 /// `s` must be a valid screen.
-pub unsafe fn spawn_draw_editor_waiting(s: *mut screen, editor: Option<Editor>) {
+pub unsafe fn spawn_draw_editor_waiting(s: *mut Screen, editor: Option<Editor>) {
     unsafe {
         let Some(editor) = editor else {
             return;
@@ -730,7 +730,7 @@ pub unsafe fn spawn_draw_editor_waiting(s: *mut screen, editor: Option<Editor>) 
         let text_x = x + (box_w - len) / 2;
 
         let gc = GRID_DEFAULT_CELL;
-        let mut ctx = screen_write_ctx::new();
+        let mut ctx = ScreenWriteCtx::new();
         screen_write_start(&raw mut ctx, s);
         screen_write_cursormove(&raw mut ctx, x as i32, y as i32, 0);
         screen_write_box(&raw mut ctx, box_w, box_h, box_lines::BOX_LINES_DEFAULT, &raw const gc, None);

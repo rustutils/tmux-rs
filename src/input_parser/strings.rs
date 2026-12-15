@@ -108,7 +108,7 @@ impl InputParser {
     /// (`DCS $ q SP q ST`), answered with its DECSCUSR number. Anything
     /// else gets the answer for a query that is not recognised.
     fn decrqss<S: WriterSink, H: InputHost>(&mut self, w: &ScreenWriter<'_, S>, host: &mut H) {
-        use crate::screen_cursor_style::{
+        use crate::ScreenCursorStyle::{
             SCREEN_CURSOR_BAR, SCREEN_CURSOR_BLOCK, SCREEN_CURSOR_UNDERLINE,
         };
 

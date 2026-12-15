@@ -208,7 +208,7 @@ pub unsafe fn window_pane_prompt_key(
     wp: *mut WindowPane,
     c: *mut Client,
     key: KeyCode,
-    m: *const mouse_event,
+    m: *const MouseEvent,
 ) -> KeyResult {
     unsafe {
         let pane = PaneId((*wp).id);
@@ -320,8 +320,8 @@ pub unsafe fn redraw_draw_pane_prompt(c: *mut Client, view: &screen_redraw::Redr
         let width = (psx - offset).min(sx - px);
         let (offset, px, width) = (offset as u32, px as u32, width as u32);
 
-        let mut screen = screen::new((*wp).sx, 1, 0);
-        let mut sctx = screen_write_ctx::new();
+        let mut screen = Screen::new((*wp).sx, 1, 0);
+        let mut sctx = ScreenWriteCtx::new();
         screen_write_start(&raw mut sctx, &raw mut screen);
         // The prompt is not changed while it is drawn.
         (*wp).prompt_cx = prompt_draw(pr, window_pane_prompt_state(wp), &raw mut sctx, 0, (*wp).sx, 0);

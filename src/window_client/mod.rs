@@ -124,7 +124,7 @@ pub unsafe fn window_client_build(
 /// # Safety
 /// `c` must be a live client with a session and `ctx` a started context
 /// with the cursor at the preview.
-unsafe fn window_client_draw_info(c: *mut Client, ctx: *mut screen_write_ctx, sx: u32, sy: u32) {
+unsafe fn window_client_draw_info(c: *mut Client, ctx: *mut ScreenWriteCtx, sx: u32, sy: u32) {
     unsafe {
         let (cx, cy) = ((*(*ctx).s).cx, (*(*ctx).s).cy);
         let w = winlink_window((*client_get_session(c)).curw_id());
@@ -159,7 +159,7 @@ unsafe fn window_client_draw_info(c: *mut Client, ctx: *mut screen_write_ctx, sx
 pub unsafe fn window_client_draw(
     mode: &ClientMode,
     item: &Line,
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     sx: u32,
     sy: u32,
 ) {
@@ -236,7 +236,7 @@ pub unsafe fn window_client_init(
     wme: NonNull<WindowModeEntry>,
     _fs: *mut cmd_find_state,
     args: *mut args,
-) -> *mut screen {
+) -> *mut Screen {
     unsafe {
         let wp: *mut WindowPane = pane_ptr_from_id((*wme.as_ptr()).wp);
 
@@ -335,7 +335,7 @@ pub unsafe fn window_client_key(
     _: *mut Session,
     _wl: Option<WinlinkId>,
     mut key: KeyCode,
-    m: *mut mouse_event,
+    m: *mut MouseEvent,
 ) {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);

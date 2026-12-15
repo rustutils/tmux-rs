@@ -52,7 +52,7 @@ pub struct popup_data {
     pub border_cell: GridCell,
     pub border_lines: box_lines,
 
-    pub s: screen,
+    pub s: Screen,
     pub defaults: GridCell,
     pub palette: colour_palette,
 
@@ -113,7 +113,7 @@ pub unsafe fn popup_place(pd: *mut popup_data, c: *mut Client) -> Option<(u32, u
 ///
 /// # Safety
 /// `pd` must be a valid popup.
-pub unsafe fn popup_mode_cb(pd: *mut popup_data, cx: *mut u32, cy: *mut u32) -> *mut screen {
+pub unsafe fn popup_mode_cb(pd: *mut popup_data, cx: *mut u32, cy: *mut u32) -> *mut Screen {
     unsafe {
 
         let (x, y) = (*pd).geo.origin();
@@ -189,15 +189,15 @@ unsafe fn popup_reapply_styles(pd: *mut popup_data) {
 /// `c` must be a valid client and `pd` a valid popup on it.
 pub unsafe fn popup_draw_cb(c: *mut Client, pd: *mut popup_data) {
     unsafe {
-        let mut ctx = screen_write_ctx::new();
+        let mut ctx = ScreenWriteCtx::new();
         let (px, py, sx, sy) = (*pd).geo.rect();
         let palette = &raw mut (*pd).palette;
         let mut defaults = MaybeUninit::<GridCell>::uninit();
         let defaults = defaults.as_mut_ptr();
 
         popup_reapply_styles(pd);
-        let mut drawn = screen::new(sx, sy, 0);
-        let s: *mut screen = &raw mut drawn;
+        let mut drawn = Screen::new(sx, sy, 0);
+        let s: *mut Screen = &raw mut drawn;
         // The links the program printed, so the cells drawn keep them.
         if let Some(hl) = &(*pd).s.hyperlinks {
             (*s).hyperlinks = Some(hl.clone());
@@ -314,7 +314,7 @@ unsafe fn popup_resize_screen(pd: *mut popup_data) {
 /// # Safety
 /// `c` must be a valid client, `pd` a valid popup on it and `m` a valid
 /// mouse event.
-pub unsafe fn popup_handle_drag(c: *mut Client, pd: *mut popup_data, m: *mut mouse_event) {
+pub unsafe fn popup_handle_drag(c: *mut Client, pd: *mut popup_data, m: *mut MouseEvent) {
     unsafe {
         let (tsx, tsy) = ((*c).tty_size().sx, (*c).tty_size().sy);
         match (*pd).geo.drag((*m).report.x, (*m).report.y, MOUSE_DRAG((*m).report.b), tsx, tsy) {
@@ -334,7 +334,7 @@ pub unsafe fn popup_handle_drag(c: *mut Client, pd: *mut popup_data, m: *mut mou
 /// # Safety
 /// `c` must be a valid client, `pd` a valid popup on it and `event` a
 /// valid event.
-pub unsafe fn popup_key_cb(c: *mut Client, pd: *mut popup_data, event: *mut key_event) -> i32 {
+pub unsafe fn popup_key_cb(c: *mut Client, pd: *mut popup_data, event: *mut KeyEvent) -> i32 {
     unsafe {
         let m = &raw mut (*event).m;
 
@@ -616,7 +616,7 @@ pub unsafe fn popup_display(
             border_style: copy(border_style),
             border_cell,
             border_lines: lines,
-            s: screen::new(jx, jy, 0),
+            s: Screen::new(jx, jy, 0),
             defaults,
             palette,
             job: None,

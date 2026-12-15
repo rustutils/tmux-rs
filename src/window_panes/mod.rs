@@ -60,10 +60,10 @@ struct PanesData {
     session: Option<SessionId>,
     source_session: Option<SessionId>,
     source_window: WindowId,
-    screen: screen,
+    screen: Screen,
     /// The pane's screen as it was before the zoom, drawn for the pane
     /// itself when it fits.
-    preview: Option<Box<screen>>,
+    preview: Option<Box<Screen>>,
     timer: Option<TimerHandle>,
     template: PreparedCommands,
     ignore_keys: bool,
@@ -138,8 +138,8 @@ unsafe fn panes_set_preview(data: &mut PanesData, wp: *mut WindowPane) {
     unsafe {
         let src = &raw mut (*wp).term.base;
         let (sx, sy) = (screen_size_x(src), screen_size_y(src));
-        let mut dst = Box::new(screen::new(sx, sy, 0));
-        let mut ctx = screen_write_ctx::new();
+        let mut dst = Box::new(Screen::new(sx, sy, 0));
+        let mut ctx = ScreenWriteCtx::new();
         screen_write_start(&raw mut ctx, &mut *dst);
         screen_write_fast_copy(&raw mut ctx, src, 0, (*src).grid.hsize, sx, sy);
         screen_write_stop(&raw mut ctx);
@@ -152,7 +152,7 @@ unsafe fn panes_set_preview(data: &mut PanesData, wp: *mut WindowPane) {
 
 /// display-panes-format expanded for pane `wp`, drawn at `x`, `y` in
 /// `sx` columns (`window_panes_draw_format`).
-unsafe fn panes_draw_format(data: &PanesData, ctx: *mut screen_write_ctx, wp: *mut WindowPane, area: Area, gc: &GridCell) {
+unsafe fn panes_draw_format(data: &PanesData, ctx: *mut ScreenWriteCtx, wp: *mut WindowPane, area: Area, gc: &GridCell) {
     unsafe {
         if area.sx == 0 {
             return;
@@ -177,7 +177,7 @@ unsafe fn panes_draw_format(data: &PanesData, ctx: *mut screen_write_ctx, wp: *m
 }
 
 /// Draws pane `wp`'s number `pane` in `area` (`window_panes_draw_number`).
-unsafe fn panes_draw_number(data: &PanesData, ctx: *mut screen_write_ctx, wp: *mut WindowPane, pane: u32, area: Area) {
+unsafe fn panes_draw_number(data: &PanesData, ctx: *mut ScreenWriteCtx, wp: *mut WindowPane, pane: u32, area: Area) {
     unsafe {
         let mode_wp = pane_ptr_from_id(Some(data.wp));
         let oo = (*window_pane_window(mode_wp)).options;
@@ -237,7 +237,7 @@ unsafe fn panes_draw_number(data: &PanesData, ctx: *mut screen_write_ctx, wp: *m
 /// (`window_panes_draw_pane`).
 unsafe fn panes_draw_pane(
     data: &mut PanesData,
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     pane: &MapPane,
     status: StatusAt,
     scale: Scale,
@@ -293,7 +293,7 @@ unsafe fn panes_draw_screen(data: &mut PanesData) {
         let panes = map_panes(w, root, pane_status);
 
         data.areas.clear();
-        let mut ctx = screen_write_ctx::new();
+        let mut ctx = ScreenWriteCtx::new();
         screen_write_start(&raw mut ctx, &mut data.screen);
         screen_write_clearscreen(&raw mut ctx, 8);
         for pane in &panes {
@@ -332,7 +332,7 @@ unsafe fn panes_data<'a>(wme: NonNull<WindowModeEntry>) -> &'a mut PanesData {
 
 /// Starts the mode with what the command worked out (`window_panes_init`).
 /// Without it (another caller) the mode does not start.
-unsafe fn window_panes_init(wme: NonNull<WindowModeEntry>, _fs: *mut cmd_find_state, _args: *mut args) -> *mut screen {
+unsafe fn window_panes_init(wme: NonNull<WindowModeEntry>, _fs: *mut cmd_find_state, _args: *mut args) -> *mut Screen {
     unsafe {
         let Some(start) = (*wme.as_ptr()).start.take() else {
             return null_mut();
@@ -350,7 +350,7 @@ unsafe fn window_panes_init(wme: NonNull<WindowModeEntry>, _fs: *mut cmd_find_st
             session: start.session,
             source_session: start.source_session,
             source_window: start.source_window,
-            screen: screen::new(sx, sy, 0),
+            screen: Screen::new(sx, sy, 0),
             preview: None,
             timer: None,
             template: start.template,
@@ -446,7 +446,7 @@ unsafe fn panes_run_command(data: &PanesData, c: *mut Client, target: *mut Windo
 
 /// The pane a key or a click picks, None with -N
 /// (`window_panes_get_target`).
-unsafe fn panes_target(wme: NonNull<WindowModeEntry>, key: KeyCode, m: *mut mouse_event) -> *mut WindowPane {
+unsafe fn panes_target(wme: NonNull<WindowModeEntry>, key: KeyCode, m: *mut MouseEvent) -> *mut WindowPane {
     unsafe {
         let data = panes_data(wme);
         if data.ignore_keys {
@@ -482,7 +482,7 @@ unsafe fn window_panes_key(
     _s: *mut Session,
     _wl: Option<WinlinkId>,
     key: KeyCode,
-    m: *mut mouse_event,
+    m: *mut MouseEvent,
 ) {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);

@@ -817,7 +817,7 @@ pub use tmux_grid::{
 pub use tmux_style::{Align, DefaultType, List, RangeType, Style, StyleError, StyleRange};
 
 #[cfg(feature = "sixel")]
-struct image {
+struct Image {
     /// Which image it is, in the list of all images.
     id: u64,
     data: Box<SixelImage>,
@@ -830,12 +830,12 @@ struct image {
 }
 
 #[cfg(feature = "sixel")]
-type images = Vec<image>;
+type Images = Vec<Image>;
 
 /// Cursor style.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-enum screen_cursor_style {
+enum ScreenCursorStyle {
     SCREEN_CURSOR_DEFAULT,
     SCREEN_CURSOR_BLOCK,
     SCREEN_CURSOR_UNDERLINE,
@@ -843,7 +843,7 @@ enum screen_cursor_style {
 }
 
 /// Virtual screen.
-struct screen {
+struct Screen {
     title: CString,
     path: Option<CString>,
     titles: Vec<CString>,
@@ -857,8 +857,8 @@ struct screen {
     cy: u32,
 
     /// cursor style
-    cstyle: screen_cursor_style,
-    default_cstyle: screen_cursor_style,
+    cstyle: ScreenCursorStyle,
+    default_cstyle: ScreenCursorStyle,
     /// cursor colour
     ccolour: i32,
     /// default cursor colour
@@ -879,10 +879,10 @@ struct screen {
     saved_flags: GridFlags,
 
     tabs: Option<Rc<RefCell<BitStr>>>,
-    sel: Option<Box<screen_sel>>,
+    sel: Option<Box<ScreenSel>>,
 
     #[cfg(feature = "sixel")]
-    images: images,
+    images: Images,
 
     /// What the writer collected and has not written yet, one line per
     /// row (`screen_writer.rs`).
@@ -959,12 +959,12 @@ impl WriteTarget {
 
 /// Screen write context: what the C-shaped callers keep for a
 /// [`screen_writer::ScreenWriter`] between calls. It starts as
-/// `screen_write_ctx::new()`, and `screen_write_start` (or one of its
+/// `ScreenWriteCtx::new()`, and `screen_write_start` (or one of its
 /// forms) sets it up for a screen.
-struct screen_write_ctx {
+struct ScreenWriteCtx {
     /// What the screen is drawn on.
     target: WriteTarget,
-    s: *mut screen,
+    s: *mut Screen,
 
     /// The writer's state between operations.
     state: screen_writer::WriterState,
@@ -975,7 +975,7 @@ struct screen_write_ctx {
     geo: Option<pane_terminal::PaneGeometry>,
 }
 
-impl screen_write_ctx {
+impl ScreenWriteCtx {
     /// A context that is not started: no screen and no target.
     fn new() -> Self {
         Self {
@@ -1028,10 +1028,10 @@ enum pane_border_indicator {
 
 // Screen redraw context.
 
-unsafe fn screen_size_x(s: *const screen) -> u32 {
+unsafe fn screen_size_x(s: *const Screen) -> u32 {
     unsafe { (*s).grid.sx }
 }
-unsafe fn screen_size_y(s: *const screen) -> u32 {
+unsafe fn screen_size_y(s: *const Screen) -> u32 {
     unsafe { (*s).grid.sy }
 }
 
@@ -1072,7 +1072,7 @@ struct WindowMode {
     flags: WindowModeFlags,
     default_format: Option<&'static str>,
 
-    init: unsafe fn(NonNull<WindowModeEntry>, *mut cmd_find_state, *mut args) -> *mut screen,
+    init: unsafe fn(NonNull<WindowModeEntry>, *mut cmd_find_state, *mut args) -> *mut Screen,
     free: unsafe fn(NonNull<WindowModeEntry>),
     resize: unsafe fn(NonNull<WindowModeEntry>, u32, u32),
     update: Option<unsafe fn(NonNull<WindowModeEntry>)>,
@@ -1086,7 +1086,7 @@ struct WindowMode {
             *mut Session,
             Option<WinlinkId>,
             KeyCode,
-            *mut mouse_event,
+            *mut MouseEvent,
         ),
     >,
 
@@ -1098,7 +1098,7 @@ struct WindowMode {
             *mut Session,
             Option<WinlinkId>,
             *mut args,
-            *mut mouse_event,
+            *mut MouseEvent,
         ),
     >,
     formats: Option<unsafe fn(*mut WindowModeEntry, *mut format_tree)>,
@@ -1112,7 +1112,7 @@ struct WindowModeEntry {
     mode: *const WindowMode,
     data: *mut c_void,
 
-    screen: *mut screen,
+    screen: *mut Screen,
     prefix: u32,
     /// -k: the pane is killed when the mode exits (3.8).
     kill: bool,
@@ -1268,12 +1268,12 @@ struct WindowPane {
     pipe_write: Option<IoHandle>,
     pipe_offset: WindowPaneOffset,
 
-    screen: *mut screen,
+    screen: *mut Screen,
     /// What the pane's program changes: its screen and palette
     /// (`pane_terminal.rs`).
     term: pane_terminal::PaneTerminal,
 
-    status_screen: screen,
+    status_screen: Screen,
     status_size: usize,
     /// The ranges of the pane's status line, from the start of its
     /// format (two cells in). The mouse finds control ranges with them.
@@ -1514,7 +1514,7 @@ fn MOUSE_RELEASE(b: u32) -> bool {
 /// A mouse event: the report as the terminal sent it, and what the
 /// classification (`server_client_check_mouse`) worked out from it.
 #[derive(Copy, Clone, Default)]
-struct mouse_event {
+struct MouseEvent {
     /// Whether this event came from the mouse (a key event without one
     /// has a default, invalid event).
     valid: bool,
@@ -1566,22 +1566,22 @@ enum MouseDrag {
 /// it with the bytes it was read from (`key_bytes::KeyBytes`), and command
 /// lists run by a binding keep a copy in their state.
 #[derive(Copy, Clone)]
-struct key_event {
+struct KeyEvent {
     /// The client to handle the key for, when the key was queued after
     /// another item instead of on the client's own queue (send-keys -K).
     /// None otherwise.
     client: Option<ClientId>,
     key: KeyCode,
-    m: mouse_event,
+    m: MouseEvent,
 }
 
-impl key_event {
+impl KeyEvent {
     /// A key with no mouse event, for no client in particular.
     fn new(key: KeyCode) -> Self {
         Self {
             client: None,
             key,
-            m: mouse_event::default(),
+            m: MouseEvent::default(),
         }
     }
 }
@@ -1608,7 +1608,7 @@ bitflags::bitflags! {
 bitflags::bitflags! {
     #[repr(transparent)]
     #[derive(Copy, Clone)]
-    struct tty_flags: i32 {
+    struct TtyFlags: i32 {
         const TTY_NOCURSOR = 0x1;
         const TTY_FREEZE = 0x2;
         const TTY_TIMER = 0x4;
@@ -1644,7 +1644,7 @@ pub struct TtySize {
 }
 
 /// Client terminal.
-struct tty {
+struct Tty {
     /// The client this tty is a field of.
     client: ClientId,
     /// The terminal, which the tty owns from `tty_init` until the
@@ -1697,7 +1697,7 @@ struct tty {
     /// None until `tty_init` reads them.
     tio: Option<rustix::termios::Termios>,
 
-    flags: tty_flags,
+    flags: TtyFlags,
 
     /// The terminal's description, while the tty is open.
     term: Option<Box<tty_term::Term>>,
@@ -2222,7 +2222,7 @@ struct Client {
     exit_timer: Option<TimerHandle>,
 
     /// The status line: its screens, lines, ranges and message.
-    status: status_line::StatusLine<screen>,
+    status: status_line::StatusLine<Screen>,
     /// Redraws the status line every status-interval seconds.
     status_timer: Option<TimerHandle>,
 

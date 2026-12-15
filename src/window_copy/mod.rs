@@ -56,7 +56,7 @@ pub static WINDOW_COPY_MODE: WindowMode = WindowMode {
 /// The screen copy or view mode shows a part of (3.8's `get_screen` of
 /// the two modes): the clone of the pane's screen it was started on.
 /// None for a mode that is neither.
-pub unsafe fn window_copy_get_screen(wme: *mut WindowModeEntry) -> Option<*mut screen> {
+pub unsafe fn window_copy_get_screen(wme: *mut WindowModeEntry) -> Option<*mut Screen> {
     unsafe {
         let mode = (*wme).mode;
         if !std::ptr::eq(mode, &WINDOW_COPY_MODE) && !std::ptr::eq(mode, &WINDOW_VIEW_MODE) {
@@ -233,7 +233,7 @@ unsafe fn window_copy_scroll_timer_fire(pane_id: PaneId) {
 /// entry. The caller gives it back to `window_copy_free`.
 pub unsafe fn window_copy_common_init(
     wme: *mut WindowModeEntry,
-    backing: Box<screen>,
+    backing: Box<Screen>,
 ) -> *mut window_copy_mode_data {
     unsafe {
         let wp = pane_ptr_from_id((*wme).wp);
@@ -250,7 +250,7 @@ pub unsafe fn window_copy_common_init(
         )
         .expect("invalid modekey");
         let mut mode = CopyMode::new(
-            screen::new(screen_size_x(base), screen_size_y(base), 0),
+            Screen::new(screen_size_x(base), screen_size_y(base), 0),
             backing,
             modekeys,
         );
@@ -277,7 +277,7 @@ pub unsafe fn window_copy_init(
     wme: NonNull<WindowModeEntry>,
     _fs: *mut cmd_find_state,
     args: *mut args,
-) -> *mut screen {
+) -> *mut Screen {
     let wme = wme.as_ptr();
     unsafe {
         let wp = pane_ptr_from_id((*wme).swp);
@@ -328,15 +328,15 @@ pub unsafe fn window_copy_view_init(
     wme: NonNull<WindowModeEntry>,
     _fs: *mut cmd_find_state,
     _args: *mut args,
-) -> *mut screen {
+) -> *mut Screen {
     let wme = wme.as_ptr();
     unsafe {
         let wp = pane_ptr_from_id((*wme).wp);
         // struct window_copy_mode_data *data;
-        let base: *mut screen = &raw mut (*wp).term.base;
+        let base: *mut Screen = &raw mut (*wp).term.base;
         let sx = screen_size_x(base);
 
-        let backing = Box::new(screen::new(sx, screen_size_y(base), u32::MAX));
+        let backing = Box::new(Screen::new(sx, screen_size_y(base), u32::MAX));
         let data = window_copy_common_init(wme, backing);
         (*data).mode.viewmode = true;
         (*data).mode.line_numbers = 0;
@@ -399,7 +399,7 @@ pub unsafe fn window_copy_add(wp: *mut WindowPane, parse: bool, text: &[u8]) {
 
         let line = window_copy_draw(wme, |mode, sink, _, _| mode.view_start_line(sink));
         if parse {
-            let backing: *mut screen = &raw mut *(*data).mode.backing;
+            let backing: *mut Screen = &raw mut *(*data).mode.backing;
             let mut text = text.to_vec();
             input_parse_screen(
                 (*data).ictx,
@@ -520,7 +520,7 @@ pub unsafe fn window_copy_resize(wme: NonNull<WindowModeEntry>, sx: u32, sy: u32
     unsafe {
         let wme = wme.as_ptr();
         let data: *mut window_copy_mode_data = (*wme).data.cast();
-        let s: *mut screen = &raw mut (*data).mode.screen;
+        let s: *mut Screen = &raw mut (*data).mode.screen;
         let gd: *mut Grid = &raw mut *(*data).mode.backing.grid;
         let mut wx = 0;
         let mut wy = 0;
@@ -582,7 +582,7 @@ pub unsafe fn window_copy_command(
     s: *mut Session,
     wl: Option<WinlinkId>,
     args: *mut args,
-    m: *mut mouse_event,
+    m: *mut MouseEvent,
 ) {
     unsafe {
         let wme = wme.as_ptr();
@@ -1170,7 +1170,7 @@ pub unsafe fn window_copy_set_selection(
     }
 }
 
-pub unsafe fn window_copy_move_mouse(m: *mut mouse_event) {
+pub unsafe fn window_copy_move_mouse(m: *mut MouseEvent) {
     unsafe {
         let Some(wp) = cmd_mouse_pane(&*m, null_mut(), null_mut()) else {
             return;
@@ -1195,7 +1195,7 @@ pub unsafe fn window_copy_move_mouse(m: *mut mouse_event) {
     }
 }
 
-pub unsafe fn window_copy_start_drag(c: *mut Client, m: *mut mouse_event) {
+pub unsafe fn window_copy_start_drag(c: *mut Client, m: *mut MouseEvent) {
     unsafe {
         if c.is_null() {
             return;
@@ -1224,7 +1224,7 @@ pub unsafe fn window_copy_start_drag(c: *mut Client, m: *mut mouse_event) {
     }
 }
 
-pub unsafe fn window_copy_drag_update(c: *mut Client, m: *mut mouse_event) {
+pub unsafe fn window_copy_drag_update(c: *mut Client, m: *mut MouseEvent) {
     unsafe {
         let mut x: u32 = 0;
         let mut y: u32 = 0;
@@ -1256,7 +1256,7 @@ pub unsafe fn window_copy_drag_update(c: *mut Client, m: *mut mouse_event) {
     }
 }
 
-pub unsafe fn window_copy_drag_release(c: *mut Client, m: *mut mouse_event) {
+pub unsafe fn window_copy_drag_release(c: *mut Client, m: *mut MouseEvent) {
     unsafe {
         if c.is_null() {
             return;

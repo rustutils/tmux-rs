@@ -17,7 +17,7 @@ use crate::screen_writer::{
     ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, WriterState, make_collect_list,
 };
 use crate::window_visible::{PaneFrame, VisibleRanges, WindowGeometry};
-use crate::{GRID_DEFAULT_CELL, GridCell, GridFlag, modekey, screen};
+use crate::{GRID_DEFAULT_CELL, GridCell, GridFlag, modekey, Screen};
 
 /// A sink for drawing on the mode's screen without a terminal, over the
 /// pane's sink (where 3.8 calls `screen_write_start` without a pane and
@@ -26,9 +26,9 @@ use crate::{GRID_DEFAULT_CELL, GridCell, GridFlag, modekey, screen};
 pub(super) struct Offline<'a, S: WriterSink>(pub(super) &'a mut S);
 
 impl<S: WriterSink> WriterSink for Offline<'_, S> {
-    fn sync_start(&mut self, _pos: &TtyPos, _sync: bool, _s: &screen) {}
+    fn sync_start(&mut self, _pos: &TtyPos, _sync: bool, _s: &Screen) {}
 
-    fn write(&mut self, _pos: &TtyPos, _cmd: TtyCmd<'_>, _s: &screen) {}
+    fn write(&mut self, _pos: &TtyPos, _cmd: TtyCmd<'_>, _s: &Screen) {}
 
     fn cursor_moved(&mut self) {}
 
@@ -60,7 +60,7 @@ impl<S: WriterSink> WriterSink for Offline<'_, S> {
         None
     }
 
-    fn full_redraw(&mut self, _pos: &TtyPos, _s: &screen) {}
+    fn full_redraw(&mut self, _pos: &TtyPos, _s: &Screen) {}
 
     fn alternate_screen(&mut self) -> bool {
         true
@@ -68,7 +68,7 @@ impl<S: WriterSink> WriterSink for Offline<'_, S> {
 
     fn alternate(
         &mut self,
-        s: &mut screen,
+        s: &mut Screen,
         on: bool,
         gc: Option<&mut GridCell>,
         cursor: bool,
@@ -76,7 +76,7 @@ impl<S: WriterSink> WriterSink for Offline<'_, S> {
         self.0.alternate(s, on, gc, cursor)
     }
 
-    fn image(&mut self, s: &mut screen, op: ImageOp) -> bool {
+    fn image(&mut self, s: &mut Screen, op: ImageOp) -> bool {
         self.0.image(s, op)
     }
 
@@ -91,7 +91,7 @@ impl<S: WriterSink> WriterSink for Offline<'_, S> {
     }
 
     #[cfg(feature = "sixel")]
-    fn write_image(&mut self, _pos: &TtyPos, _s: &mut screen) {}
+    fn write_image(&mut self, _pos: &TtyPos, _s: &mut Screen) {}
 
     fn vs_always_wide(&mut self) -> bool {
         self.0.vs_always_wide()

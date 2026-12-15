@@ -1548,7 +1548,7 @@ mod tests {
 
     use super::super::state::testing::{TestHost, look, marks_made, rows, unmade_marks};
     use super::*;
-    use crate::screen;
+    use crate::Screen;
     use crate::screen_writer::testing::{Recorder, cell};
     use crate::screen_writer::{ScreenWriter, WriterState, make_collect_list};
 
@@ -1557,7 +1557,7 @@ mod tests {
     /// wraps, a tab is a tab cell and a character that is not ASCII is
     /// two columns wide. Lines above the last `sy` are history.
     fn text_mode(sx: u32, sy: u32, text: &str) -> CopyMode {
-        let mut backing = Box::new(screen::new(sx, sy, 1000));
+        let mut backing = Box::new(Screen::new(sx, sy, 1000));
         backing.write_list = Some(make_collect_list(sy));
         {
             let mut st = WriterState::new();
@@ -1585,7 +1585,7 @@ mod tests {
             w.collect_end();
             w.collect_flush(false, "test");
         }
-        CopyMode::new(screen::new(sx, sy, 0), backing, modekey::MODEKEY_VI)
+        CopyMode::new(Screen::new(sx, sy, 0), backing, modekey::MODEKEY_VI)
     }
 
     /// A mode with what its methods are called with.

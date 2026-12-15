@@ -30,7 +30,7 @@ pub mod desc;
 pub use desc::Term;
 use desc::{CODES, CodeKind, NCODES, STANDARD_FLAGS, TermInput, override_next};
 
-impl tty {
+impl Tty {
     /// The description of an open terminal.
     ///
     /// # Panics

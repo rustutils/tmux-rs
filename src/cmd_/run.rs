@@ -1807,7 +1807,7 @@ unsafe fn cmd_send_keys_inject_key(
             if tc.is_null() {
                 return item;
             }
-            let event = key_event::new(key | KEYC_SENT);
+            let event = KeyEvent::new(key | KEYC_SENT);
             if after.is_null() {
                 server_client_handle_key(tc, event, KeyBytes::default());
             } else if let Some(new_after) = server_client_handle_key_after(tc, event, after) {

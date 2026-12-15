@@ -351,7 +351,7 @@ unsafe fn server_fire_pane_exit(name: &str, wp: *mut WindowPane) {
 pub unsafe fn server_destroy_pane(wp: *mut WindowPane, notify: i32) {
     unsafe {
         let w = window_pane_window(wp);
-        let mut write_ctx = screen_write_ctx::new();
+        let mut write_ctx = ScreenWriteCtx::new();
         let ctx = &raw mut write_ctx;
 
         let mut gc: MaybeUninit<GridCell> = MaybeUninit::<GridCell>::uninit();

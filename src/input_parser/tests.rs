@@ -8,7 +8,7 @@ use crate::screen_writer::testing::{Rec, Recorder, cell, screen};
 use crate::screen_writer::{ScreenWriter, WriterState};
 use crate::{
     COLOUR_FLAG_256, GRID_ATTR_ALL_UNDERSCORE, GridLineFlag,
-    screen as Screen,
+    Screen,
 };
 
 /// A host with a palette of its own and a parser for `#rrggbb` and
@@ -1785,7 +1785,7 @@ fn extended_keys_follow_the_option() {
 
 #[test]
 fn the_cursor_style_sets_shape_and_blinking() {
-    use crate::screen_cursor_style::*;
+    use crate::ScreenCursorStyle::*;
     let mut p = Term::new(20, 5);
     p.feed(b"\x1b[3 q");
     assert!(p.screen.cstyle == SCREEN_CURSOR_UNDERLINE);

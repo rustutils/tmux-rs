@@ -390,7 +390,7 @@ mod tests {
     use super::super::testing::*;
     use super::super::*;
 
-    fn row(s: &screen, y: u32) -> String {
+    fn row(s: &Screen, y: u32) -> String {
         (0..s.grid.sx)
             .map(|x| {
                 let gc = s.grid.view_get_cell(x, y);
@@ -402,7 +402,7 @@ mod tests {
     }
 
     /// Puts `text` on row `y` without the terminal side.
-    fn fill(s: &mut screen, y: u32, text: &str) {
+    fn fill(s: &mut Screen, y: u32, text: &str) {
         for (x, b) in (0..).zip(text.bytes()) {
             s.grid.view_set_cell(x, y, &cell(&[b], 1));
         }

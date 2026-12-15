@@ -756,7 +756,7 @@ impl FormatEnv for TreeEnv {
         unsafe {
             if !c.is_null() {
                 theme = (*c).theme_colours();
-                if (*c).tty_flags().intersects(tty_flags::TTY_OPENED) && (*c).has_tty_term() {
+                if (*c).tty_flags().intersects(TtyFlags::TTY_OPENED) && (*c).has_tty_term() {
                     flags = (*c).with_tty_term(|t| t.flags);
                 }
             }

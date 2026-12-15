@@ -685,7 +685,7 @@ unsafe fn redraw_draw(c: *mut Client, wp: *mut WindowPane, mut flags: RedrawFlag
             }
             let size = (*c).tty_size();
             let y = if d.status_top { 0 } else { size.sy.saturating_sub(lines) };
-            let sl: *mut screen = (*c).status.active_mut();
+            let sl: *mut Screen = (*c).status.active_mut();
             for i in 0..lines {
                 tty_draw_line_visible(c, &*sl, 0, i, size.sx, 0, y + i, &tty_style_plain(&*sl));
             }

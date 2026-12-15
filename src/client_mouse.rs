@@ -41,7 +41,7 @@ use crate::{
     MOUSE_BUTTON_3, MOUSE_BUTTON_6, MOUSE_BUTTON_7, MOUSE_BUTTON_8, MOUSE_BUTTON_9,
     MOUSE_BUTTON_10, MOUSE_BUTTON_11, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_MASK_CTRL, MOUSE_MASK_META,
     MOUSE_MASK_SHIFT, MOUSE_RELEASE, MOUSE_WHEEL, MOUSE_WHEEL_UP, MouseDrag, KeyCode, keyc,
-    mouse_event, pane_status,
+    MouseEvent, pane_status,
 };
 
 /// Where the click sequence is: the timer of a click runs until it
@@ -93,7 +93,7 @@ pub struct ClientMouse {
     click_pane: i32,
     /// The event of the last click, which the timer sends again as a
     /// double click.
-    click_event: mouse_event,
+    click_event: MouseEvent,
     /// The button of the drag in progress plus one, 0 for none (3.8's
     /// `mouse_drag_flag`).
     drag_flag: u32,
@@ -425,7 +425,7 @@ impl ClientMouse {
 
     /// The click timer fired: the event to send again as a double click,
     /// if the sequence was at a second click. The sequence ends.
-    pub fn click_timer_expired(&mut self) -> Option<mouse_event> {
+    pub fn click_timer_expired(&mut self) -> Option<MouseEvent> {
         let event = (self.click == Click::Two).then_some(self.click_event);
         self.click = Click::None;
         event
@@ -435,7 +435,7 @@ impl ClientMouse {
     /// `server_client_check_mouse` does, fill in the session, window,
     /// pane and the rest of `m`, and return the key it is.
     /// `double_click` is set for the event the click timer sends.
-    pub fn classify(&mut self, m: &mut mouse_event, double_click: bool, view: &MouseView) -> MouseOutcome {
+    pub fn classify(&mut self, m: &mut MouseEvent, double_click: bool, view: &MouseView) -> MouseOutcome {
         let r = m.report;
         let mut timer = ClickTimer::Leave;
         let mut ignore = 0;
@@ -772,12 +772,12 @@ mod tests {
         mouse: ClientMouse,
         last: MouseReport,
         view: MouseView,
-        event: mouse_event,
+        event: MouseEvent,
     }
 
     impl Feed {
         fn new() -> Self {
-            Feed { mouse: ClientMouse::default(), last: MouseReport::default(), view: view(), event: mouse_event::default() }
+            Feed { mouse: ClientMouse::default(), last: MouseReport::default(), view: view(), event: MouseEvent::default() }
         }
 
         /// An SGR report: `M` for a press, a drag or the wheel, `m` for a
@@ -794,7 +794,7 @@ mod tests {
                 sgr_b: b,
             };
             self.last = report;
-            self.event = mouse_event { report, ..mouse_event::default() };
+            self.event = MouseEvent { report, ..MouseEvent::default() };
             self.mouse.classify(&mut self.event, false, &self.view)
         }
 

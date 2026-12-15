@@ -110,7 +110,7 @@ pub unsafe fn overlay_visible(c: *mut Client, px: u32, py: u32, nx: u32, r: &mut
 ///
 /// # Safety
 /// `c` must be a valid client.
-pub unsafe fn overlay_mode(c: *mut Client) -> Option<(*mut screen, u32, u32)> {
+pub unsafe fn overlay_mode(c: *mut Client) -> Option<(*mut Screen, u32, u32)> {
     unsafe {
         let (mut cx, mut cy) = (0, 0);
         let s = popup_mode_cb(overlay_of(c)?.as_ptr(), &mut cx, &mut cy);
@@ -137,7 +137,7 @@ pub unsafe fn overlay_draw(c: *mut Client) {
 ///
 /// # Safety
 /// `c` must be a valid client with a session and `event` a valid event.
-pub unsafe fn overlay_key(c: *mut Client, event: *mut key_event) -> Option<i32> {
+pub unsafe fn overlay_key(c: *mut Client, event: *mut KeyEvent) -> Option<i32> {
     unsafe {
         Some(popup_key_cb(c, overlay_of(c)?.as_ptr(), event))
     }

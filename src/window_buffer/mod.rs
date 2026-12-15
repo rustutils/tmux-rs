@@ -123,7 +123,7 @@ unsafe fn window_buffer_build(
 unsafe fn window_buffer_draw(
     _mode: &BufferMode,
     item: &Line,
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     sx: u32,
     sy: u32,
 ) {
@@ -225,7 +225,7 @@ pub unsafe fn window_buffer_init(
     wme: NonNull<WindowModeEntry>,
     fs: *mut cmd_find_state,
     args: *mut args,
-) -> *mut screen {
+) -> *mut Screen {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
         let mut target = cmd_find_state::default();
@@ -407,7 +407,7 @@ pub unsafe fn window_buffer_key(
     _s: *mut Session,
     _wl: Option<WinlinkId>,
     mut key: KeyCode,
-    m: *mut mouse_event,
+    m: *mut MouseEvent,
 ) {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);

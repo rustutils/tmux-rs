@@ -31,7 +31,7 @@ thread_local! {
 }
 
 /// Whether the terminal has left and right margins.
-fn tty_use_margin(tty: &tty) -> bool {
+fn tty_use_margin(tty: &Tty) -> bool {
     tty.term().flags.intersects(term_flags::TERM_DECSLRM)
 }
 
@@ -42,12 +42,12 @@ const TTY_QUERY_TIMEOUT: i32 = 5;
 const TTY_REQUEST_LIMIT: i32 = 30;
 
 /// How many bytes may wait for the terminal before it is blocked.
-fn tty_block_start(tty: &tty) -> usize {
+fn tty_block_start(tty: &Tty) -> usize {
     1 + (tty.state.sx * tty.state.sy) as usize * 8
 }
 
 /// How few bytes must wait for a blocked terminal before it is not.
-fn tty_block_stop(tty: &tty) -> usize {
+fn tty_block_stop(tty: &Tty) -> usize {
     1 + (tty.state.sx * tty.state.sy) as usize / 8
 }
 
@@ -66,7 +66,7 @@ pub fn tty_create_log() {
     TTY_LOG.set(file);
 }
 
-impl tty {
+impl Tty {
     /// The terminal's fd for the event loop and the buffers, -1 when it
     /// has none.
     pub(crate) fn raw_fd(&self) -> c_int {
@@ -76,7 +76,7 @@ impl tty {
     /// The tty of client `id` before it has a terminal: no fd, an 80 by
     /// 24 state that is otherwise zero, nothing to read or write.
     pub fn new(id: ClientId) -> Self {
-        tty {
+        Tty {
             client: id,
             fd: None,
             utf8: false,
@@ -100,7 +100,7 @@ impl tty {
             discarded: 0,
             discarded_total: 0,
             tio: None,
-            flags: tty_flags::empty(),
+            flags: TtyFlags::empty(),
             term: None,
             key_timer: None,
             key_parser: tty_keys::parser::KeyParser::default(),
@@ -113,21 +113,21 @@ impl tty {
 /// on, and saves the terminal's modes to put back when it stops. Fails
 /// when the fd is not a terminal or its modes cannot be read; the fd is
 /// closed then.
-pub fn tty_init(tty: &mut tty, fd: std::os::fd::OwnedFd) -> std::io::Result<()> {
+pub fn tty_init(tty: &mut Tty, fd: std::os::fd::OwnedFd) -> std::io::Result<()> {
     let fd = TtyFd::new(fd)?;
     let tio = fd.termios();
 
     // 3.8 starts from a zeroed tty, so the size is 0 by 0 until it is
     // read.
-    *tty = tty {
+    *tty = Tty {
         state: tty_out::TtyState {
-            cstyle: screen_cursor_style::SCREEN_CURSOR_DEFAULT,
+            cstyle: ScreenCursorStyle::SCREEN_CURSOR_DEFAULT,
             ccolour: -1,
             fg: -1,
             bg: -1,
             ..Default::default()
         },
-        ..tty::new(tty.client)
+        ..Tty::new(tty.client)
     };
     tty.tio = Some(tio?);
     tty.fd = Some(fd);
@@ -136,7 +136,7 @@ pub fn tty_init(tty: &mut tty, fd: std::os::fd::OwnedFd) -> std::io::Result<()> 
 
 /// Reads the terminal's size and sets it. A terminal that reports no
 /// pixel size is asked for it once.
-pub fn tty_resize(tty: &mut tty) {
+pub fn tty_resize(tty: &mut Tty) {
     let (sx, sy, xpixel, ypixel);
     if let Some(ws) = tty.fd.as_ref().and_then(|fd| fd.window_size().ok()) {
         // A zero size means the terminal did not report one. Use 80x24
@@ -150,7 +150,7 @@ pub fn tty_resize(tty: &mut tty) {
         // A terminal that gives no size in pixels (some on Windows)
         // is asked for its size in cells and in pixels, once.
         if (xpixel == 0 || ypixel == 0)
-            && tty.flags.intersects(tty_flags::TTY_OPENED)
+            && tty.flags.intersects(TtyFlags::TTY_OPENED)
             && !tty.queries.window_size
             && tty
                 .term
@@ -176,7 +176,7 @@ pub fn tty_resize(tty: &mut tty) {
 }
 
 /// Sets the terminal's size in cells and in pixels.
-pub fn tty_set_size(tty: &mut tty, sx: u32, sy: u32, xpixel: u32, ypixel: u32) {
+pub fn tty_set_size(tty: &mut Tty, sx: u32, sy: u32, xpixel: u32, ypixel: u32) {
     tty.state.sx = sx;
     tty.state.sy = sy;
     tty.xpixel = xpixel;
@@ -185,7 +185,7 @@ pub fn tty_set_size(tty: &mut tty, sx: u32, sy: u32, xpixel: u32, ypixel: u32) {
 
 /// `f` of the tty of client `id`, None once the client is freed. As
 /// with `Client::with_tty`, `f` works on the tty only.
-pub(crate) fn try_with_tty<R>(id: ClientId, f: impl FnOnce(&mut tty) -> R) -> Option<R> {
+pub(crate) fn try_with_tty<R>(id: ClientId, f: impl FnOnce(&mut Tty) -> R) -> Option<R> {
     with_ttys(|ttys| ttys.get_mut(id).map(f))
 }
 
@@ -240,7 +240,7 @@ fn tty_timer_fire(cid: ClientId) {
         tty.discarded_total += tty.discarded;
 
         if tty.discarded < tty_block_stop(tty) {
-            tty.flags &= !tty_flags::TTY_BLOCK;
+            tty.flags &= !TtyFlags::TTY_BLOCK;
             tty_invalidate(tty);
             return;
         }
@@ -252,12 +252,12 @@ fn tty_timer_fire(cid: ClientId) {
 /// Blocks the terminal when too much waits for it: what waits is thrown
 /// away and the terminal is redrawn when it catches up. True when it is
 /// blocked.
-pub fn tty_block_maybe(tty: &mut tty) -> bool {
+pub fn tty_block_maybe(tty: &mut Tty) -> bool {
     let size = tty.out.len();
 
     if size == 0 {
-        tty.flags &= !tty_flags::TTY_NOBLOCK;
-    } else if tty.flags.intersects(tty_flags::TTY_NOBLOCK) {
+        tty.flags &= !TtyFlags::TTY_NOBLOCK;
+    } else if tty.flags.intersects(TtyFlags::TTY_NOBLOCK) {
         return false;
     }
 
@@ -265,10 +265,10 @@ pub fn tty_block_maybe(tty: &mut tty) -> bool {
         return false;
     }
 
-    if tty.flags.intersects(tty_flags::TTY_BLOCK) {
+    if tty.flags.intersects(TtyFlags::TTY_BLOCK) {
         return true;
     }
-    tty.flags |= tty_flags::TTY_BLOCK;
+    tty.flags |= TtyFlags::TTY_BLOCK;
 
     tty.out.drain(size);
     tty.discarded_total += size;
@@ -324,15 +324,15 @@ fn tty_arm_write(event_out: &mut Option<IoHandle>, fd: c_int, cid: ClientId) {
 /// Opens `tty` over its description `term`: registers its input,
 /// starts it and builds its key table. `utf8` is whether the client
 /// has UTF-8.
-pub fn tty_open(tty: &mut tty, term: Box<tty_term::Term>, utf8: bool) {
+pub fn tty_open(tty: &mut Tty, term: Box<tty_term::Term>, utf8: bool) {
     tty.utf8 = utf8;
     tty.term = Some(term);
-    tty.flags |= tty_flags::TTY_OPENED;
+    tty.flags |= TtyFlags::TTY_OPENED;
 
-    tty.flags &= !(tty_flags::TTY_NOCURSOR
-        | tty_flags::TTY_FREEZE
-        | tty_flags::TTY_BLOCK
-        | tty_flags::TTY_TIMER);
+    tty.flags &= !(TtyFlags::TTY_NOCURSOR
+        | TtyFlags::TTY_FREEZE
+        | TtyFlags::TTY_BLOCK
+        | TtyFlags::TTY_TIMER);
 
     let cid = tty.client;
     tty.event_in = io_register(
@@ -389,7 +389,7 @@ fn tty_start_timer_fire(cid: ClientId) {
 /// # Safety
 /// `tty` must be a valid tty.
 /// Whether line drawing needs the terminal's ACS characters.
-fn tty_acs_needed(tty: &tty) -> bool {
+fn tty_acs_needed(tty: &Tty) -> bool {
     tty.term
         .as_deref()
         .is_some_and(|term| crate::tty_acs::acs_needed(term, tty.utf8))
@@ -397,7 +397,7 @@ fn tty_acs_needed(tty: &tty) -> bool {
 
 /// Puts `tty` into the mode tmux draws in and asks it its questions.
 /// Its client also ends a mouse drag that was in progress.
-pub fn tty_start_tty(tty: &mut tty) {
+pub fn tty_start_tty(tty: &mut Tty) {
     if let Some(fd) = &tty.fd {
         fd.set_blocking(false);
     }
@@ -475,7 +475,7 @@ pub fn tty_start_tty(tty: &mut tty) {
 
     tty_start_start_timer(tty);
 
-    tty.flags |= tty_flags::TTY_STARTED;
+    tty.flags |= TtyFlags::TTY_STARTED;
     tty_invalidate(tty);
 
     if tty.state.ccolour != -1 {
@@ -484,8 +484,8 @@ pub fn tty_start_tty(tty: &mut tty) {
 }
 
 /// Asks a started terminal what it is and its colours.
-pub fn tty_send_requests(tty: &mut tty) {
-    if !tty.flags.intersects(tty_flags::TTY_STARTED) {
+pub fn tty_send_requests(tty: &mut Tty) {
+    if !tty.flags.intersects(TtyFlags::TTY_STARTED) {
         return;
     }
 
@@ -514,7 +514,7 @@ pub fn tty_send_requests(tty: &mut tty) {
 
 /// (Re)starts the timer after which a terminal that has not answered
 /// its questions is taken as it is (`tty_start_start_timer`).
-fn tty_start_start_timer(tty: &mut tty) {
+fn tty_start_start_timer(tty: &mut Tty) {
     let cid = tty.client;
     log_debug!("{cid:?}: start timer started");
     tty.start_timer = timer_add(
@@ -525,10 +525,10 @@ fn tty_start_start_timer(tty: &mut tty) {
 
 /// Asks a started terminal for its colours again, at most once in
 /// `TTY_REQUEST_LIMIT` seconds unless `force`.
-pub fn tty_repeat_requests(tty: &mut tty, force: bool) {
+pub fn tty_repeat_requests(tty: &mut Tty, force: bool) {
     let t = now_secs();
 
-    if !tty.flags.intersects(tty_flags::TTY_STARTED) {
+    if !tty.flags.intersects(TtyFlags::TTY_STARTED) {
         return;
     }
 
@@ -557,17 +557,17 @@ fn now_secs() -> time_t {
 /// scroll region whole, the alternate screen left or the screen
 /// cleared, and its fd blocking again. Writes straight to the terminal,
 /// past the output buffer.
-pub fn tty_stop_tty(tty: &mut tty) {
-    if !tty.flags.intersects(tty_flags::TTY_STARTED) {
+pub fn tty_stop_tty(tty: &mut Tty) {
+    if !tty.flags.intersects(TtyFlags::TTY_STARTED) {
         return;
     }
-    tty.flags &= !tty_flags::TTY_STARTED;
+    tty.flags &= !TtyFlags::TTY_STARTED;
 
     tty.start_timer = None;
     tty.size_timer = None;
 
     tty.timer = None;
-    tty.flags &= !tty_flags::TTY_BLOCK;
+    tty.flags &= !TtyFlags::TTY_BLOCK;
 
     tty.event_in = None;
     tty.event_out = None;
@@ -595,7 +595,7 @@ pub fn tty_stop_tty(tty: &mut tty) {
     if clear_on_attach {
         raw(tty_code_code::TTYC_CLEAR);
     }
-    if tty.state.cstyle != screen_cursor_style::SCREEN_CURSOR_DEFAULT {
+    if tty.state.cstyle != ScreenCursorStyle::SCREEN_CURSOR_DEFAULT {
         if tty_term_has(term, tty_code_code::TTYC_SE) {
             raw(tty_code_code::TTYC_SE);
         } else if tty_term_has(term, tty_code_code::TTYC_SS) {
@@ -637,11 +637,11 @@ pub fn tty_stop_tty(tty: &mut tty) {
 
 /// Stops the terminal and, when it is open, drops its input, output and
 /// description.
-pub fn tty_close(tty: &mut tty) {
+pub fn tty_close(tty: &mut Tty) {
     tty.key_timer = None;
     tty_stop_tty(tty);
 
-    if tty.flags.intersects(tty_flags::TTY_OPENED) {
+    if tty.flags.intersects(TtyFlags::TTY_OPENED) {
         tty.in_ = Evbuffer::new(); // drop and reset
         tty.event_in = None;
         tty.out = Evbuffer::new(); // drop and reset
@@ -651,12 +651,12 @@ pub fn tty_close(tty: &mut tty) {
         tty.term = None;
         tty_keys_free(tty);
 
-        tty.flags &= !tty_flags::TTY_OPENED;
+        tty.flags &= !TtyFlags::TTY_OPENED;
     }
 }
 
 /// Closes the terminal for good.
-pub fn tty_free(tty: &mut tty) {
+pub fn tty_free(tty: &mut Tty) {
     tty_close(tty);
 }
 
@@ -694,7 +694,7 @@ pub unsafe fn tty_update_features(c: *mut Client) {
 
 /// Writes `s` to the terminal straight away, past the output buffer,
 /// trying a few times while it would block.
-pub fn tty_raw(tty: &tty, mut s: &[u8]) {
+pub fn tty_raw(tty: &Tty, mut s: &[u8]) {
     let Some(fd) = &tty.fd else { return };
     for _ in 0..5 {
         match fd.write(s) {
@@ -717,14 +717,14 @@ pub(crate) struct TtyBuffer<'a> {
     client: ClientId,
     fd: c_int,
     utf8: bool,
-    flags: &'a mut tty_flags,
+    flags: &'a mut TtyFlags,
     out: &'a mut Evbuffer,
     written: &'a mut usize,
     discarded: &'a mut usize,
     event_out: &'a mut Option<IoHandle>,
 }
 
-/// The sink of `$tty`, a `&mut tty`, borrowing only the fields it needs
+/// The sink of `$tty`, a `&mut Tty`, borrowing only the fields it needs
 /// so that the state and the description can be borrowed beside it.
 macro_rules! tty_buffer {
     ($tty:expr) => {
@@ -745,7 +745,7 @@ impl TtyBuffer<'_> {
     /// Queues `bytes` for the terminal (`tty_add`). While the terminal
     /// is blocked they are only counted.
     fn add(&mut self, bytes: &[u8]) {
-        if self.flags.intersects(tty_flags::TTY_BLOCK) {
+        if self.flags.intersects(TtyFlags::TTY_BLOCK) {
             *self.discarded += bytes.len();
             return;
         }
@@ -758,7 +758,7 @@ impl TtyBuffer<'_> {
                 _ = std::io::Write::write(log, bytes);
             }
         });
-        if self.flags.intersects(tty_flags::TTY_STARTED) {
+        if self.flags.intersects(TtyFlags::TTY_STARTED) {
             tty_arm_write(self.event_out, self.fd, self.client);
         }
     }
@@ -774,7 +774,7 @@ impl TtySink for TtyBuffer<'_> {
     }
 
     fn must_arrive(&mut self) {
-        *self.flags |= tty_flags::TTY_NOBLOCK;
+        *self.flags |= TtyFlags::TTY_NOBLOCK;
     }
 
     fn italics_as_standout(&self) -> bool {
@@ -792,11 +792,11 @@ impl TtySink for TtyBuffer<'_> {
 /// # Panics
 /// When the tty is not open.
 #[inline]
-pub(crate) fn tty_out<R>(tty: &mut tty, f: impl FnOnce(&mut TtyOut<'_, TtyBuffer<'_>>) -> R) -> R {
+pub(crate) fn tty_out<R>(tty: &mut Tty, f: impl FnOnce(&mut TtyOut<'_, TtyBuffer<'_>>) -> R) -> R {
     let env = TtyEnv {
-        blocked: tty.flags.intersects(tty_flags::TTY_BLOCK),
-        nocursor: tty.flags.intersects(tty_flags::TTY_NOCURSOR),
-        started: tty.flags.intersects(tty_flags::TTY_STARTED),
+        blocked: tty.flags.intersects(TtyFlags::TTY_BLOCK),
+        nocursor: tty.flags.intersects(TtyFlags::TTY_NOCURSOR),
+        started: tty.flags.intersects(TtyFlags::TTY_STARTED),
         theme_colours: tty.theme_colours,
         theme: tty.theme,
     };
@@ -811,19 +811,19 @@ pub(crate) fn tty_out<R>(tty: &mut tty, f: impl FnOnce(&mut TtyOut<'_, TtyBuffer
 }
 
 /// Writes a capability (`tty_putcode`).
-pub fn tty_putcode(tty: &mut tty, code: tty_code_code) {
+pub fn tty_putcode(tty: &mut Tty, code: tty_code_code) {
     tty_out(tty, |o| o.putcode(code));
 }
 
 /// Writes a capability with one number.
-pub fn tty_putcode_i(tty: &mut tty, code: tty_code_code, a: i32) {
+pub fn tty_putcode_i(tty: &mut Tty, code: tty_code_code, a: i32) {
     tty_out(tty, |o| o.putcode_i(code, a));
 }
 
 /// Writes a capability with two strings.
-pub fn tty_putcode_ss(tty: &mut tty, code: tty_code_code, a: &[u8], b: &[u8]) {
+pub fn tty_putcode_ss(tty: &mut Tty, code: tty_code_code, a: &[u8], b: &[u8]) {
     tty_out(tty, |o| o.putcode_ss(code, a, b));
-    if tty.flags.intersects(tty_flags::TTY_STARTED) {
+    if tty.flags.intersects(TtyFlags::TTY_STARTED) {
         let fd = tty.raw_fd();
         tty_arm_write(&mut tty.event_out, fd, tty.client);
     }
@@ -1009,7 +1009,7 @@ pub unsafe fn tty_client_ready(c: *mut Client, invisible: bool) -> bool {
         if (*c).flags.intersects(ClientFlag::REDRAWWINDOW) {
             return false;
         }
-        if (*c).tty_flags().intersects(tty_flags::TTY_FREEZE) {
+        if (*c).tty_flags().intersects(TtyFlags::TTY_FREEZE) {
             return false;
         }
         true
@@ -1142,7 +1142,7 @@ pub(crate) unsafe fn tty_write(
     geo: Option<PaneGeometry>,
     pos: &TtyPos,
     cmd: &TtyCmd<'_>,
-    s: &screen,
+    s: &Screen,
 ) {
     unsafe {
         let Some((defaults, palette, dim)) = tty_target_style(target) else {
@@ -1210,7 +1210,7 @@ pub(crate) unsafe fn tty_write_sync(
 /// # Safety
 /// The panes and clients in the registries must be valid.
 #[cfg(feature = "sixel")]
-pub(crate) unsafe fn tty_write_image(target: WriteTarget, geo: Option<PaneGeometry>, pos: &TtyPos, im: &image) {
+pub(crate) unsafe fn tty_write_image(target: WriteTarget, geo: Option<PaneGeometry>, pos: &TtyPos, im: &Image) {
     unsafe {
         tty_each_shown(target, geo, pos, false, |c, ctx| {
             (*c).with_tty(|tty| tty_sixelimage(tty, &ctx, im));
@@ -1224,7 +1224,7 @@ pub(crate) unsafe fn tty_write_image(target: WriteTarget, geo: Option<PaneGeomet
 /// # Safety
 /// `c`, `wp` and `s` must be valid.
 #[cfg(feature = "sixel")]
-pub unsafe fn tty_draw_images(c: *mut Client, wp: *mut WindowPane, s: *mut screen) {
+pub unsafe fn tty_draw_images(c: *mut Client, wp: *mut WindowPane, s: *mut Screen) {
     unsafe {
         if winlink_window((*client_get_session(c)).curw_id()) != window_pane_window(wp) {
             return;
@@ -1252,7 +1252,7 @@ pub unsafe fn tty_draw_images(c: *mut Client, wp: *mut WindowPane, s: *mut scree
 /// where the terminal has it and its cell size is known, otherwise
 /// the image's text (`tty_cmd_sixelimage`).
 #[cfg(feature = "sixel")]
-fn tty_sixelimage(tty: &mut tty, ctx: &TtyCtx, im: &image) {
+fn tty_sixelimage(tty: &mut Tty, ctx: &TtyCtx, im: &Image) {
     let si = &im.data;
     let fallback = (!tty.term().flags.intersects(term_flags::TERM_SIXEL)
         && !tty_term_has(tty.term(), tty_code_code::TTYC_SXL))
@@ -1280,7 +1280,7 @@ fn tty_sixelimage(tty: &mut tty, ctx: &TtyCtx, im: &image) {
         tty_margin_off(tty);
         tty_cursor(tty, at.x, at.y);
 
-        tty.flags |= tty_flags::TTY_NOBLOCK;
+        tty.flags |= TtyFlags::TTY_NOBLOCK;
         tty_add(tty, &data);
         tty_invalidate(tty);
     }
@@ -1294,39 +1294,39 @@ fn tty_sixelimage(tty: &mut tty, ctx: &TtyCtx, im: &image) {
 /// `len` bytes.
 /// Writes the string of capability `code` as it is, nothing when the
 /// terminal does not have it.
-fn tty_puts_string(tty: &mut tty, code: tty_code_code) {
+fn tty_puts_string(tty: &mut Tty, code: tty_code_code) {
     let s = tty_term_string(tty.term(), code).to_vec();
     tty_puts(tty, &s);
 }
 
 /// Sets the terminal's clipboard `flags` to `data`, when it is started.
-pub fn tty_set_selection(tty: &mut tty, flags: &[u8], data: &[u8]) {
-    if tty.flags.intersects(tty_flags::TTY_STARTED) {
+pub fn tty_set_selection(tty: &mut Tty, flags: &[u8], data: &[u8]) {
+    if tty.flags.intersects(TtyFlags::TTY_STARTED) {
         tty_out(tty, |o| o.set_selection(flags, data));
     }
 }
 
 
 /// Queues `bytes` for the terminal, or counts them while it is blocked.
-pub fn tty_add(tty: &mut tty, bytes: &[u8]) {
+pub fn tty_add(tty: &mut Tty, bytes: &[u8]) {
     tty_buffer!(tty).add(bytes);
 }
 
 /// Writes `s` as it is.
-pub fn tty_puts(tty: &mut tty, s: &[u8]) {
+pub fn tty_puts(tty: &mut Tty, s: &[u8]) {
     if !s.is_empty() {
         tty_add(tty, s);
     }
 }
 
 /// Sets the terminal's title, when it can.
-pub fn tty_set_title(tty: &mut tty, title: &[u8]) {
+pub fn tty_set_title(tty: &mut Tty, title: &[u8]) {
     tty_set_string(tty, tty_code_code::TTYC_TSL, title);
 }
 
 /// Writes `string` between capability `code` and Fsl, when the terminal
 /// has both.
-fn tty_set_string(tty: &mut tty, code: tty_code_code, string: &[u8]) {
+fn tty_set_string(tty: &mut Tty, code: tty_code_code, string: &[u8]) {
     if !tty_term_has(tty.term(), code) || !tty_term_has(tty.term(), tty_code_code::TTYC_FSL) {
         return;
     }
@@ -1337,7 +1337,7 @@ fn tty_set_string(tty: &mut tty, code: tty_code_code, string: &[u8]) {
 
 /// Tells the terminal a progress bar's state and progress, when it has
 /// the Spb capability (`tty_set_progress_bar`).
-pub fn tty_set_progress_bar(tty: &mut tty, bar: progress_bar) {
+pub fn tty_set_progress_bar(tty: &mut Tty, bar: progress_bar) {
     tty_out(tty, |o| {
         if o.term.has(tty_code_code::TTYC_SPB) {
             o.putcode_ii(tty_code_code::TTYC_SPB, bar.state as i32, bar.progress);
@@ -1346,13 +1346,13 @@ pub fn tty_set_progress_bar(tty: &mut tty, bar: progress_bar) {
 }
 
 /// Sets the terminal's working directory, when it can.
-pub fn tty_set_path(tty: &mut tty, path: &[u8]) {
+pub fn tty_set_path(tty: &mut Tty, path: &[u8]) {
     tty_set_string(tty, tty_code_code::TTYC_SWD, path);
 }
 
 /// Sets the terminal's modes to `mode`, with the cursor as screen `s`
 /// asks when there is one (`tty_update_mode`).
-pub fn tty_update_mode(tty: &mut tty, mode: mode_flag, s: Option<&screen>) {
+pub fn tty_update_mode(tty: &mut Tty, mode: mode_flag, s: Option<&Screen>) {
     let look = s.map(|s| CursorLook {
         ccolour: s.ccolour,
         default_ccolour: s.default_ccolour,
@@ -1497,29 +1497,29 @@ pub unsafe fn tty_check_overlay_range(c: *mut Client, px: u32, py: u32, nx: u32,
 
 /// Starts synchronized output, when the terminal has it and it has not
 /// started yet.
-pub fn tty_sync_start(tty: &mut tty) {
-    if tty.flags.intersects(tty_flags::TTY_BLOCK | tty_flags::TTY_SYNCING) {
+pub fn tty_sync_start(tty: &mut Tty) {
+    if tty.flags.intersects(TtyFlags::TTY_BLOCK | TtyFlags::TTY_SYNCING) {
         return;
     }
-    tty.flags |= tty_flags::TTY_SYNCING;
+    tty.flags |= TtyFlags::TTY_SYNCING;
     if tty_term_has(tty.term(), tty_code_code::TTYC_SYNC) {
         tty_putcode_i(tty, tty_code_code::TTYC_SYNC, 1);
     }
 }
 
 /// Ends synchronized output, when it was started.
-pub fn tty_sync_end(tty: &mut tty) {
-    if tty.flags.intersects(tty_flags::TTY_BLOCK) || !tty.flags.intersects(tty_flags::TTY_SYNCING) {
+pub fn tty_sync_end(tty: &mut Tty) {
+    if tty.flags.intersects(TtyFlags::TTY_BLOCK) || !tty.flags.intersects(TtyFlags::TTY_SYNCING) {
         return;
     }
-    tty.flags &= !tty_flags::TTY_SYNCING;
+    tty.flags &= !TtyFlags::TTY_SYNCING;
     if tty_term_has(tty.term(), tty_code_code::TTYC_SYNC) {
         tty_putcode_i(tty, tty_code_code::TTYC_SYNC, 2);
     }
 }
 
 /// Turns every style off (`tty_reset`).
-pub fn tty_reset(tty: &mut tty) {
+pub fn tty_reset(tty: &mut Tty) {
     tty_out(tty, |o| {
         o.reset();
     });
@@ -1527,8 +1527,8 @@ pub fn tty_reset(tty: &mut tty) {
 
 /// Forgets what tmux believes about the terminal and puts a started
 /// terminal into a known state (`tty_invalidate`).
-pub fn tty_invalidate(tty: &mut tty) {
-    if tty.flags.intersects(tty_flags::TTY_STARTED) {
+pub fn tty_invalidate(tty: &mut Tty) {
+    if tty.flags.intersects(TtyFlags::TTY_STARTED) {
         tty_out(tty, |o| o.invalidate(true));
     } else {
         // A tty that is not started may have no description.
@@ -1538,21 +1538,21 @@ pub fn tty_invalidate(tty: &mut tty) {
 }
 
 /// Turns the scroll region off.
-pub fn tty_region_off(tty: &mut tty) {
+pub fn tty_region_off(tty: &mut Tty) {
     tty_out(tty, |o| {
         o.region_off();
     });
 }
 
 /// Turns the margins off.
-pub fn tty_margin_off(tty: &mut tty) {
+pub fn tty_margin_off(tty: &mut Tty) {
     tty_out(tty, |o| {
         o.margin_off();
     });
 }
 
 /// Moves the cursor to column `cx` of row `cy` (`tty_cursor`).
-pub fn tty_cursor(tty: &mut tty, cx: u32, cy: u32) {
+pub fn tty_cursor(tty: &mut Tty, cx: u32, cy: u32) {
     tty_out(tty, |o| o.cursor(cx, cy));
 }
 
@@ -1637,8 +1637,8 @@ fn tty_clipboard_query_fire(cid: ClientId) {
 
 /// Asks a started terminal for its clipboard, once until it answers or
 /// the query times out.
-pub fn tty_clipboard_query(tty: &mut tty) {
-    if !tty.flags.intersects(tty_flags::TTY_STARTED) || tty.queries.clipboard {
+pub fn tty_clipboard_query(tty: &mut Tty) {
+    if !tty.flags.intersects(TtyFlags::TTY_STARTED) || tty.queries.clipboard {
         return;
     }
     tty_putcode_ss(tty, tty_code_code::TTYC_MS, b"", b"?");
@@ -1656,8 +1656,8 @@ mod tests {
     use super::*;
 
     /// A tty of 80 by 24 with `n` bytes waiting for the terminal.
-    fn behind_by(n: usize) -> tty {
-        let mut tty = tty::new(ClientId(1));
+    fn behind_by(n: usize) -> Tty {
+        let mut tty = Tty::new(ClientId(1));
         tty.out.add(&vec![b'x'; n]);
         tty
     }
@@ -1667,7 +1667,7 @@ mod tests {
         let start = tty_block_start(&behind_by(0));
         let mut tty = behind_by(start);
         assert!(tty_block_maybe(&mut tty));
-        assert!(tty.flags.intersects(tty_flags::TTY_BLOCK));
+        assert!(tty.flags.intersects(TtyFlags::TTY_BLOCK));
         assert!(tty.out.is_empty());
         assert_eq!(tty.discarded_total, start);
 
@@ -1678,7 +1678,7 @@ mod tests {
         // Nothing waits, so there is nothing to block; the terminal stays
         // blocked until the block timer finds it caught up.
         assert!(!tty_block_maybe(&mut tty));
-        assert!(tty.flags.intersects(tty_flags::TTY_BLOCK));
+        assert!(tty.flags.intersects(TtyFlags::TTY_BLOCK));
     }
 
     #[test]
@@ -1686,7 +1686,7 @@ mod tests {
         let start = tty_block_start(&behind_by(0));
         let mut tty = behind_by(start - 1);
         assert!(!tty_block_maybe(&mut tty));
-        assert!(!tty.flags.intersects(tty_flags::TTY_BLOCK));
+        assert!(!tty.flags.intersects(TtyFlags::TTY_BLOCK));
         assert_eq!(tty.out.len(), start - 1);
         assert_eq!(tty.discarded_total, 0);
     }
@@ -1695,7 +1695,7 @@ mod tests {
     fn output_that_must_arrive_is_never_blocked() {
         let start = tty_block_start(&behind_by(0));
         let mut tty = behind_by(start);
-        tty.flags |= tty_flags::TTY_NOBLOCK;
+        tty.flags |= TtyFlags::TTY_NOBLOCK;
         assert!(!tty_block_maybe(&mut tty));
         assert_eq!(tty.out.len(), start);
     }

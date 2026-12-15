@@ -3,7 +3,7 @@
 //! tree was given (`format_defaults`), and are not set without one.
 
 use super::{VarValue, Vars};
-use crate::{Client, ClientFlag, server_client_get_flags, term_flags, tty_code_code, tty_flags, tty_term_number};
+use crate::{Client, ClientFlag, server_client_get_flags, term_flags, tty_code_code, TtyFlags, tty_term_number};
 
 /// A value of the lookup's client.
 fn of_client(v: &Vars<'_>, f: impl FnOnce(&Client) -> VarValue) -> VarValue {
@@ -13,7 +13,7 @@ fn of_client(v: &Vars<'_>, f: impl FnOnce(&Client) -> VarValue) -> VarValue {
 /// A value of the lookup's client while its terminal is started.
 fn of_started(v: &Vars<'_>, f: impl FnOnce(&Client) -> VarValue) -> VarValue {
     of_client(v, |c| {
-        if c.tty_flags().intersects(tty_flags::TTY_STARTED) {
+        if c.tty_flags().intersects(TtyFlags::TTY_STARTED) {
             f(c)
         } else {
             VarValue::None

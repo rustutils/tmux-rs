@@ -23,7 +23,7 @@ use crate::tty_term::desc::Term;
 use crate::screen_writer::TtyPos;
 use crate::window_visible::VisibleRanges;
 use crate::{
-    ALL_MOUSE_MODES, CURSOR_MODES, ClientView, colour_palette, mode_flag, screen, screen_cursor_style,
+    ALL_MOUSE_MODES, CURSOR_MODES, ClientView, colour_palette, mode_flag, Screen, ScreenCursorStyle,
     term_flags, tty_code_code,
 };
 
@@ -44,7 +44,7 @@ pub struct TtyState {
     /// The cursor's row.
     pub cy: u32,
     /// The cursor's style.
-    pub cstyle: screen_cursor_style,
+    pub cstyle: ScreenCursorStyle,
     /// The cursor's colour, -1 for the terminal's own.
     pub ccolour: i32,
 
@@ -81,7 +81,7 @@ impl Default for TtyState {
             sy: 0,
             cx: 0,
             cy: 0,
-            cstyle: screen_cursor_style::SCREEN_CURSOR_DEFAULT,
+            cstyle: ScreenCursorStyle::SCREEN_CURSOR_DEFAULT,
             ccolour: 0,
             mode: mode_flag::empty(),
             fg: 0,
@@ -354,16 +354,16 @@ pub struct CursorLook {
     /// The colour from the cursor-colour option.
     pub default_ccolour: i32,
     /// The style the program set.
-    pub cstyle: screen_cursor_style,
+    pub cstyle: ScreenCursorStyle,
     /// The style from the cursor-style option.
-    pub default_cstyle: screen_cursor_style,
+    pub default_cstyle: ScreenCursorStyle,
     /// The modes from the cursor-style option (blinking).
     pub default_mode: mode_flag,
 }
 
 impl CursorLook {
     /// How screen `s` wants the cursor to look.
-    pub fn of(s: &screen) -> Self {
+    pub fn of(s: &Screen) -> Self {
         Self {
             ccolour: s.ccolour,
             default_ccolour: s.default_ccolour,
@@ -599,7 +599,7 @@ impl<S: TtySink> TtyOut<'_, S> {
             None => self.st.cstyle,
             Some(look) => {
                 let mut cstyle = look.cstyle;
-                if cstyle == screen_cursor_style::SCREEN_CURSOR_DEFAULT {
+                if cstyle == ScreenCursorStyle::SCREEN_CURSOR_DEFAULT {
                     if !cmode.intersects(mode_flag::MODE_CURSOR_BLINKING_SET) {
                         if look.default_mode.intersects(mode_flag::MODE_CURSOR_BLINKING) {
                             cmode |= mode_flag::MODE_CURSOR_BLINKING;
@@ -627,8 +627,8 @@ impl<S: TtySink> TtyOut<'_, S> {
         self.putcode(tty_code_code::TTYC_CNORM);
         let blinking = cmode.intersects(mode_flag::MODE_CURSOR_BLINKING);
         match cstyle {
-            screen_cursor_style::SCREEN_CURSOR_DEFAULT => {
-                if self.st.cstyle != screen_cursor_style::SCREEN_CURSOR_DEFAULT {
+            ScreenCursorStyle::SCREEN_CURSOR_DEFAULT => {
+                if self.st.cstyle != ScreenCursorStyle::SCREEN_CURSOR_DEFAULT {
                     if self.term.has(tty_code_code::TTYC_SE) {
                         self.putcode(tty_code_code::TTYC_SE);
                     } else {
@@ -641,14 +641,14 @@ impl<S: TtySink> TtyOut<'_, S> {
                     self.putcode(tty_code_code::TTYC_CVVIS);
                 }
             }
-            screen_cursor_style::SCREEN_CURSOR_BLOCK
-            | screen_cursor_style::SCREEN_CURSOR_UNDERLINE
-            | screen_cursor_style::SCREEN_CURSOR_BAR => {
+            ScreenCursorStyle::SCREEN_CURSOR_BLOCK
+            | ScreenCursorStyle::SCREEN_CURSOR_UNDERLINE
+            | ScreenCursorStyle::SCREEN_CURSOR_BAR => {
                 // The number DECSCUSR takes for the blinking form. The
                 // steady form is one more.
                 let n = match cstyle {
-                    screen_cursor_style::SCREEN_CURSOR_BLOCK => 1,
-                    screen_cursor_style::SCREEN_CURSOR_UNDERLINE => 3,
+                    ScreenCursorStyle::SCREEN_CURSOR_BLOCK => 1,
+                    ScreenCursorStyle::SCREEN_CURSOR_UNDERLINE => 3,
                     _ => 5,
                 };
                 if self.term.has(tty_code_code::TTYC_SS) {
@@ -1810,7 +1810,7 @@ pub(crate) mod tests {
             sy: 24,
             cx: 0,
             cy: 0,
-            cstyle: screen_cursor_style::SCREEN_CURSOR_DEFAULT,
+            cstyle: ScreenCursorStyle::SCREEN_CURSOR_DEFAULT,
             ccolour: -1,
             mode: mode_flag::MODE_CURSOR,
             fg: -1,
@@ -2761,8 +2761,8 @@ pub(crate) mod tests {
         let mut look = CursorLook {
             ccolour: -1,
             default_ccolour: -1,
-            cstyle: screen_cursor_style::SCREEN_CURSOR_BAR,
-            default_cstyle: screen_cursor_style::SCREEN_CURSOR_DEFAULT,
+            cstyle: ScreenCursorStyle::SCREEN_CURSOR_BAR,
+            default_cstyle: ScreenCursorStyle::SCREEN_CURSOR_DEFAULT,
             default_mode: mode_flag::empty(),
         };
         let cursor = mode_flag::MODE_CURSOR;
@@ -2771,15 +2771,15 @@ pub(crate) mod tests {
             written(&mut st, &term, |o| o.update_mode(cursor, Some(&look))),
             "^[[?25h^[[6 q"
         );
-        assert_eq!(st.cstyle, screen_cursor_style::SCREEN_CURSOR_BAR);
+        assert_eq!(st.cstyle, ScreenCursorStyle::SCREEN_CURSOR_BAR);
         assert_eq!(
             written(&mut st, &term, |o| o
                 .update_mode(cursor | mode_flag::MODE_CURSOR_BLINKING, Some(&look))),
             "^[[?25h^[[5 q"
         );
         // Back to the default style, which the option makes a block.
-        look.cstyle = screen_cursor_style::SCREEN_CURSOR_DEFAULT;
-        look.default_cstyle = screen_cursor_style::SCREEN_CURSOR_BLOCK;
+        look.cstyle = ScreenCursorStyle::SCREEN_CURSOR_DEFAULT;
+        look.default_cstyle = ScreenCursorStyle::SCREEN_CURSOR_BLOCK;
         assert_eq!(
             written(&mut st, &term, |o| o.update_mode(cursor, Some(&look))),
             "^[[?25h^[[2 q"
@@ -2799,7 +2799,7 @@ pub(crate) mod tests {
         // Without Ss a blinking cursor is the very visible one.
         let none = self::term(&["Ss", "Se"], "");
         let mut st = state();
-        look.default_cstyle = screen_cursor_style::SCREEN_CURSOR_UNDERLINE;
+        look.default_cstyle = ScreenCursorStyle::SCREEN_CURSOR_UNDERLINE;
         look.default_mode = mode_flag::MODE_CURSOR_BLINKING;
         assert_eq!(
             written(&mut st, &none, |o| o

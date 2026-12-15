@@ -35,8 +35,8 @@ use std::ffi::CString;
 use crate::timestamp::Timestamp;
 use crate::window_copy::CopyMode;
 use crate::{
-    GridCell, PaneId, PasteBuffer, SessionId, StyleRange, WindowId, Winlink, WinlinkId, Client, format_type, mouse_event,
-    screen, Session, Window, WindowMode, WindowPane,
+    GridCell, PaneId, PasteBuffer, SessionId, StyleRange, WindowId, Winlink, WinlinkId, Client, format_type, MouseEvent,
+    Screen, Session, Window, WindowMode, WindowPane,
 };
 
 pub use table::TABLE;
@@ -112,7 +112,7 @@ pub struct Vars<'a> {
     /// decides the format of layouts.
     pub creator: Option<&'a Client>,
     pub buffer: Option<&'a PasteBuffer>,
-    pub mouse: &'a mouse_event,
+    pub mouse: &'a MouseEvent,
     pub host: &'a dyn VarsHost,
 }
 
@@ -213,7 +213,7 @@ pub trait VarsHost {
     fn pane_window(&self, wp: &WindowPane) -> Option<&Window>;
     /// The screen a pane shows now: its mode's while it is in one, its
     /// own otherwise (C's `wp->screen`).
-    fn pane_screen<'a>(&self, wp: &'a WindowPane) -> Option<&'a screen>;
+    fn pane_screen<'a>(&self, wp: &'a WindowPane) -> Option<&'a Screen>;
     /// The mode a pane is in, the newest when there are several.
     fn pane_mode(&self, wp: &WindowPane) -> Option<&'static WindowMode>;
     /// A number option of a pane, from its options or those it inherits.
@@ -239,14 +239,14 @@ pub trait VarsHost {
     fn now(&self) -> Timestamp;
 
     /// The pane a mouse event is for (`cmd_mouse_pane`).
-    fn mouse_pane(&self, m: &mouse_event) -> Option<&WindowPane>;
+    fn mouse_pane(&self, m: &MouseEvent) -> Option<&WindowPane>;
     /// The copy or view mode a pane is in, None in any other mode or
     /// none.
     fn copy_mode<'a>(&self, wp: &'a WindowPane) -> Option<&'a CopyMode>;
     /// The characters that end a word (the word-separators option).
     fn word_separators(&self) -> CString;
     /// The URI of hyperlink `link` of screen `s`.
-    fn hyperlink(&self, s: &screen, link: u32) -> Option<String>;
+    fn hyperlink(&self, s: &Screen, link: u32) -> Option<String>;
     /// The range of a client's status line at a column of a row.
     fn status_range(&self, c: &Client, x: u32, y: u32) -> Option<StyleRange>;
     /// Whether a client's key table is its session's key-table (root

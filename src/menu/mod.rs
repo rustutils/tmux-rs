@@ -60,9 +60,9 @@ pub struct menu_data {
     /// The key and mouse event that opened the menu, given to the
     /// chosen command. `KEYC_NONE` for none.
     pub key: KeyCode,
-    pub m: mouse_event,
+    pub m: MouseEvent,
     /// The menu as drawn, at the size of the menu.
-    pub s: screen,
+    pub s: Screen,
 
     /// Who is told what came of the menu instead of running the chosen
     /// item's command. Taken when told, so it is told once.
@@ -219,7 +219,7 @@ pub unsafe fn menu_update(md: *mut menu_data) {
         menu_reapply_styles(md);
 
         let s = &raw mut (*md).s;
-        let mut write_ctx = screen_write_ctx::new();
+        let mut write_ctx = ScreenWriteCtx::new();
         let ctx = &raw mut write_ctx;
         let (sx, sy) = (*md).state.size();
         let choice = (*md).state.choice.map_or(-1, |n| n as i32);
@@ -311,7 +311,7 @@ pub fn menu_resize(w: &mut Window) {
 /// # Safety
 /// `c` must be a valid client, `md` a valid menu and `event` a valid
 /// event.
-pub unsafe fn menu_key(c: *mut Client, md: *mut menu_data, event: *const key_event) -> i32 {
+pub unsafe fn menu_key(c: *mut Client, md: *mut menu_data, event: *const KeyEvent) -> i32 {
     unsafe {
         let m = &(*event).m;
         let mouse = MenuMouse { x: m.report.x, y: m.report.y, b: m.report.b };
@@ -335,12 +335,12 @@ pub unsafe fn menu_key(c: *mut Client, md: *mut menu_data, event: *const key_eve
         }
 
         // The command runs with the event that opened the menu.
-        let saved = key_event {
+        let saved = KeyEvent {
             client: None,
             key: (*md).key,
             m: (*md).m,
         };
-        let event: *const key_event = if (*md).key != KEYC_NONE { &saved } else { null() };
+        let event: *const KeyEvent = if (*md).key != KEYC_NONE { &saved } else { null() };
         let state = cmdq_new_state(&raw mut (*md).fs, event, cmdq_state_flags::empty());
 
         let command = item.command.as_deref().unwrap_or_default();
@@ -405,7 +405,7 @@ pub unsafe fn menu_display(
         }
 
         let (key, m) = if item.is_null() {
-            (KEYC_NONE, mouse_event::default())
+            (KEYC_NONE, MouseEvent::default())
         } else {
             let event = cmdq_get_event(item);
             ((*event).key, (*event).m)
@@ -426,7 +426,7 @@ pub unsafe fn menu_display(
             fs: cmd_find_state::default(),
             key,
             m,
-            s: screen::new(sx, sy, 0),
+            s: Screen::new(sx, sy, 0),
             owner,
         });
         let md = Box::into_raw(md);

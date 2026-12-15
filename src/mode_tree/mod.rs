@@ -42,7 +42,7 @@ pub struct ModeTreeCallbacks<D, I> {
     /// filter (null for none).
     pub build: unsafe fn(&ChooseMode<D, I>, &mut ModeTree<I>, &SortCriteria, &mut u64, *const u8),
     /// Draws the preview of an item in the space given.
-    pub draw: unsafe fn(&ChooseMode<D, I>, &I, *mut screen_write_ctx, u32, u32),
+    pub draw: unsafe fn(&ChooseMode<D, I>, &I, *mut ScreenWriteCtx, u32, u32),
     /// Whether an item matches a search. Without it the name is searched.
     pub search: Option<SearchFn<D, I>>,
     /// Runs a key chosen from the mode's menu.
@@ -106,7 +106,7 @@ pub struct ChooseMode<D, I> {
 
     /// The screen the mode draws on. The pane reaches it through the
     /// pointer of the mode's entry, and so it is never borrowed.
-    screen: UnsafeCell<screen>,
+    screen: UnsafeCell<Screen>,
 
     /// A prompt open inside the mode, drawn on its last line, or its
     /// first with the status line at the top.
@@ -144,7 +144,7 @@ impl<D, I> ChooseMode<D, I> {
     }
 
     /// The mode's screen.
-    pub fn screen(&self) -> *mut screen {
+    pub fn screen(&self) -> *mut Screen {
         self.screen.get()
     }
 
@@ -159,7 +159,7 @@ impl<D, I> ChooseMode<D, I> {
 ///
 /// # Safety
 /// `wme` must be a valid mode entry without data.
-pub unsafe fn mode_tree_enter<D, I>(wme: NonNull<WindowModeEntry>, mode: &Rc<ChooseMode<D, I>>) -> *mut screen {
+pub unsafe fn mode_tree_enter<D, I>(wme: NonNull<WindowModeEntry>, mode: &Rc<ChooseMode<D, I>>) -> *mut Screen {
     unsafe {
         (*wme.as_ptr()).data = Rc::into_raw(Rc::clone(mode)).cast_mut().cast();
     }
@@ -410,7 +410,7 @@ pub unsafe fn mode_tree_start<D, I: Clone>(
         } else {
             None
         };
-        let mut screen = screen::new(
+        let mut screen = Screen::new(
             screen_size_x(&raw mut (*wp).term.base),
             screen_size_y(&raw mut (*wp).term.base),
             0,
@@ -594,7 +594,7 @@ impl DrawFormats {
     /// # Safety
     /// `wp` must be a live pane and `s` a valid screen that outlives the
     /// value.
-    unsafe fn new(wp: *mut WindowPane, s: *mut screen) -> Self {
+    unsafe fn new(wp: *mut WindowPane, s: *mut Screen) -> Self {
         unsafe {
             Self {
                 ft: format_create_defaults(null_mut(), null_mut(), null_mut(), None, wp),
@@ -652,7 +652,7 @@ pub unsafe fn mode_tree_draw<D, I: Clone>(mode: &ChooseMode<D, I>) {
         style_apply(&mut look.selection, oo, "tree-mode-selection-style", null_mut());
         style_apply(&mut look.border, oo, "tree-mode-border-style", null_mut());
 
-        let mut ctx = screen_write_ctx::new();
+        let mut ctx = ScreenWriteCtx::new();
         screen_write_start(&raw mut ctx, s);
         let (preview, help, cursor_y) = {
             let mut host = DrawFormats::new(wp, s);
@@ -687,7 +687,7 @@ pub unsafe fn mode_tree_draw<D, I: Clone>(mode: &ChooseMode<D, I>) {
 ///
 /// # Safety
 /// `ctx` must be a started context on the mode's screen.
-unsafe fn mode_tree_draw_prompt<D, I>(mode: &ChooseMode<D, I>, ctx: *mut screen_write_ctx) {
+unsafe fn mode_tree_draw_prompt<D, I>(mode: &ChooseMode<D, I>, ctx: *mut ScreenWriteCtx) {
     unsafe {
         let s = mode.screen();
         let (sx, sy) = (screen_size_x(s), screen_size_y(s));
@@ -806,7 +806,7 @@ unsafe fn mode_tree_prompt_key<D: 'static, I: Clone + 'static>(
     mode: &Rc<ChooseMode<D, I>>,
     c: *mut Client,
     key: KeyCode,
-    m: *const mouse_event,
+    m: *const MouseEvent,
 ) -> KeyResult {
     unsafe {
         let serial = {
@@ -1080,7 +1080,7 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
     mode: &Rc<ChooseMode<D, I>>,
     c: *mut Client,
     key: &mut KeyCode,
-    m: *mut mouse_event,
+    m: *mut MouseEvent,
     xp: Option<&mut u32>,
     yp: Option<&mut u32>,
 ) -> i32 {

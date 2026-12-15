@@ -6,10 +6,10 @@
 
 use super::pane_vars::of_pane;
 use super::{VarValue, Vars};
-use crate::{ALL_MOUSE_MODES, Colour, GridFlag, mode_flag, screen, screen_cursor_style, WindowPane};
+use crate::{ALL_MOUSE_MODES, Colour, GridFlag, mode_flag, Screen, ScreenCursorStyle, WindowPane};
 
 /// A value of the screen the lookup's pane shows now.
-fn of_shown(v: &Vars<'_>, f: impl FnOnce(&screen) -> VarValue) -> VarValue {
+fn of_shown(v: &Vars<'_>, f: impl FnOnce(&Screen) -> VarValue) -> VarValue {
     match v.pane {
         Some(wp) => v.host.pane_screen(wp).map_or(VarValue::None, f),
         None => VarValue::None,
@@ -17,7 +17,7 @@ fn of_shown(v: &Vars<'_>, f: impl FnOnce(&screen) -> VarValue) -> VarValue {
 }
 
 /// A value of the lookup's pane's own screen.
-fn of_base(v: &Vars<'_>, f: impl FnOnce(&screen) -> VarValue) -> VarValue {
+fn of_base(v: &Vars<'_>, f: impl FnOnce(&Screen) -> VarValue) -> VarValue {
     of_pane(v, |wp: &WindowPane| f(&wp.term.base))
 }
 
@@ -84,10 +84,10 @@ pub fn cursor_colour(v: &Vars<'_>) -> VarValue {
 pub fn cursor_shape(v: &Vars<'_>) -> VarValue {
     of_shown(v, |s| {
         match s.cstyle {
-            screen_cursor_style::SCREEN_CURSOR_BLOCK => "block",
-            screen_cursor_style::SCREEN_CURSOR_UNDERLINE => "underline",
-            screen_cursor_style::SCREEN_CURSOR_BAR => "bar",
-            screen_cursor_style::SCREEN_CURSOR_DEFAULT => "default",
+            ScreenCursorStyle::SCREEN_CURSOR_BLOCK => "block",
+            ScreenCursorStyle::SCREEN_CURSOR_UNDERLINE => "underline",
+            ScreenCursorStyle::SCREEN_CURSOR_BAR => "bar",
+            ScreenCursorStyle::SCREEN_CURSOR_DEFAULT => "default",
         }
         .into()
     })
@@ -221,7 +221,7 @@ const C_GRID_LINE_SIZE: usize = 40;
 
 /// The lines, cells and extended cells of a screen's grid, history
 /// included.
-fn grid_counts(s: &screen) -> (usize, usize, usize) {
+fn grid_counts(s: &Screen) -> (usize, usize, usize) {
     let lines = s.grid.hsize + s.grid.sy;
     let mut cells = 0;
     let mut extended = 0;

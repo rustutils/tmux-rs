@@ -673,7 +673,7 @@ pub unsafe fn key_bindings_dispatch(
     bd: &KeyBinding,
     item: *mut cmdq_item,
     c: *mut Client,
-    event: *mut key_event,
+    event: *mut KeyEvent,
     fs: *mut cmd_find_state,
 ) -> *mut cmdq_item {
     unsafe {

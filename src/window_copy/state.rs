@@ -19,7 +19,7 @@
 use std::ffi::{CStr, CString};
 
 use super::search::SavedSearch;
-use crate::{GridCell, GridFlag, GridFlags, Utf8Data, modekey, screen};
+use crate::{GridCell, GridFlag, GridFlags, Utf8Data, modekey, Screen};
 use tmux_format::draw::Drawn;
 
 /// The kind of the last search or jump.
@@ -222,10 +222,10 @@ pub(crate) enum Recentre {
 /// first, and line `hsize - oy` is the top row of the shown screen.
 pub(crate) struct CopyMode {
     /// The screen the mode draws, a window onto `backing`.
-    pub(crate) screen: screen,
+    pub(crate) screen: Screen,
 
     /// The whole content the mode shows, with its history.
-    pub(crate) backing: Box<screen>,
+    pub(crate) backing: Box<Screen>,
 
     /// This is view mode.
     pub(crate) viewmode: bool,
@@ -371,12 +371,12 @@ pub(crate) fn window_copy_mark(marks: Option<&[u8]>, at: usize) -> u8 {
 /// it returns where `src`'s cursor is in the copy, as a column and an
 /// absolute line, wrapped again when the width differs.
 pub(crate) fn clone_screen(
-    src: &screen,
+    src: &Screen,
     sx: u32,
     sy: u32,
     cursor: bool,
     trim: bool,
-) -> (Box<screen>, Option<(u32, u32)>) {
+) -> (Box<Screen>, Option<(u32, u32)>) {
     let hsize = src.grid.hsize;
     let mut lines = hsize + src.grid.sy;
     if trim {
@@ -387,7 +387,7 @@ pub(crate) fn clone_screen(
             }
         }
     }
-    let mut dst = Box::new(screen::new(src.grid.sx, lines, src.grid.hlimit));
+    let mut dst = Box::new(Screen::new(src.grid.sx, lines, src.grid.hlimit));
 
     // Ensure history is on for the backing grid so lines are not
     // deleted during resizing.
@@ -421,7 +421,7 @@ pub(crate) fn clone_screen(
 impl CopyMode {
     /// A mode that shows `backing` on `screen`, at the bottom, with the
     /// cursor at the top left, no selection, no mark and no search.
-    pub(crate) fn new(screen: screen, backing: Box<screen>, modekeys: modekey) -> Self {
+    pub(crate) fn new(screen: Screen, backing: Box<Screen>, modekeys: modekey) -> Self {
         Self {
             screen,
             backing,
@@ -914,7 +914,7 @@ pub(crate) mod testing {
     /// starts at the bottom with the cursor at the top left, and nothing
     /// is drawn yet.
     pub(crate) fn mode(sx: u32, sy: u32, lines: &[&str]) -> CopyMode {
-        let mut backing = Box::new(screen::new(sx, sy, 1000));
+        let mut backing = Box::new(Screen::new(sx, sy, 1000));
         backing.write_list = Some(make_collect_list(sy));
         {
             let mut st = WriterState::new();
@@ -933,7 +933,7 @@ pub(crate) mod testing {
             w.collect_end();
             w.collect_flush(false, "test");
         }
-        CopyMode::new(screen::new(sx, sy, 0), backing, modekey::MODEKEY_VI)
+        CopyMode::new(Screen::new(sx, sy, 0), backing, modekey::MODEKEY_VI)
     }
 
     /// Row `y` of the shown screen as text, without trailing spaces.
@@ -966,7 +966,7 @@ mod tests {
     use crate::modekey;
 
     /// The text of the absolute line `y` of `s`.
-    fn line(s: &crate::screen, y: u32) -> String {
+    fn line(s: &crate::Screen, y: u32) -> String {
         (0..s.grid.sx)
             .map(|x| {
                 let gc = s.grid.get_cell(x, y);

@@ -11,7 +11,7 @@ use crate::tty_acs::{tty_acs_double_borders, tty_acs_heavy_borders, tty_acs_roun
 use crate::menu::Menu;
 use crate::{
     CELL_BORDERS, GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag, PADDED_BORDERS, SIMPLE_BORDERS,
-    Utf8Data, Utf8State, box_lines, cell_type, mode_flag, screen,
+    Utf8Data, Utf8State, box_lines, cell_type, mode_flag, Screen,
 };
 
 /// A coordinate C passes as an int: -1, which an unsigned sum reaches
@@ -247,7 +247,7 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
     /// line are copied as long as the target line has cells there, so
     /// what was on the target is replaced. The cursor stays. The target
     /// must be large enough.
-    pub fn fast_copy(&mut self, src: &screen, px: u32, py: u32, nx: u32, ny: u32) {
+    pub fn fast_copy(&mut self, src: &Screen, px: u32, py: u32, nx: u32, ny: u32) {
         let gd = &src.grid;
         if nx == 0 || ny == 0 {
             return;
@@ -313,7 +313,7 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
     /// the area around its cursor, which is shown reversed, or its top
     /// left when its cursor is off (`screen_write_preview`). The target
     /// must be big enough and cleared.
-    pub fn preview(&mut self, src: &screen, nx: u32, ny: u32) {
+    pub fn preview(&mut self, src: &Screen, nx: u32, ny: u32) {
         let (cx, cy) = (self.s.cx, self.s.cy);
         let (ssx, ssy) = (src.grid.sx, src.grid.sy);
         let cursor = src.mode.intersects(mode_flag::MODE_CURSOR);
@@ -597,7 +597,7 @@ mod tests {
     use super::super::*;
     use super::*;
 
-    fn row(s: &screen, y: u32) -> String {
+    fn row(s: &Screen, y: u32) -> String {
         (0..s.grid.sx)
             .map(|x| {
                 let gc = s.grid.view_get_cell(x, y);
@@ -612,7 +612,7 @@ mod tests {
             .to_string()
     }
 
-    fn rows(s: &screen) -> Vec<String> {
+    fn rows(s: &Screen) -> Vec<String> {
         (0..s.grid.sy).map(|y| row(s, y)).collect()
     }
 

@@ -191,7 +191,7 @@ pub fn input_key_build() {
 }
 
 /// Translate a key code into an output key sequence for a pane.
-pub unsafe fn input_key_pane(wp: *mut WindowPane, key: KeyCode, m: *mut mouse_event) -> i32 {
+pub unsafe fn input_key_pane(wp: *mut WindowPane, key: KeyCode, m: *mut MouseEvent) -> i32 {
     unsafe {
         if log_get_level() != 0 {
             log_debug!(
@@ -414,7 +414,7 @@ fn backspace_byte(newkey: KeyCode) -> Option<u8> {
 }
 
 /// Translate a key code into an output key sequence.
-pub unsafe fn input_key(s: *mut screen, bev: *mut Evbuffer, mut key: KeyCode) -> i32 {
+pub unsafe fn input_key(s: *mut Screen, bev: *mut Evbuffer, mut key: KeyCode) -> i32 {
     let __func__ = c!("input_key");
     unsafe {
         let mut ike: Option<&CStr> = None;
@@ -569,7 +569,7 @@ pub unsafe fn input_key(s: *mut screen, bev: *mut Evbuffer, mut key: KeyCode) ->
 ///
 /// # Safety
 /// `s` and `m` must be valid.
-pub unsafe fn input_key_get_mouse(s: *mut screen, m: *mut mouse_event, x: u32, y: u32) -> Option<Vec<u8>> {
+pub unsafe fn input_key_get_mouse(s: *mut Screen, m: *mut MouseEvent, x: u32, y: u32) -> Option<Vec<u8>> {
     unsafe {
         // If this pane is not in button or all mode, discard motion events.
         if MOUSE_DRAG((*m).report.b) && !(*s).mode.intersects(MOTION_MOUSE_MODES) {
@@ -655,7 +655,7 @@ pub unsafe fn input_key_get_mouse(s: *mut screen, m: *mut mouse_event, x: u32, y
 }
 
 /// Translate mouse and output.
-pub unsafe fn input_key_mouse(wp: *mut WindowPane, m: *mut mouse_event) {
+pub unsafe fn input_key_mouse(wp: *mut WindowPane, m: *mut MouseEvent) {
     let __func__ = c!("input_key_mouse");
     unsafe {
         let s = (*wp).screen;
@@ -688,14 +688,14 @@ mod tests {
         s.mode = mode;
         // SAFETY: both pointers are to locals.
         unsafe {
-            let mut m = mouse_event {
+            let mut m = MouseEvent {
                 report: crate::tty_keys::parser::MouseReport {
                     b,
                     sgr_b: b,
                     sgr_type,
                     ..Default::default()
                 },
-                ..mouse_event::default()
+                ..MouseEvent::default()
             };
             input_key_get_mouse(&raw mut s, &raw mut m, x, y)
         }

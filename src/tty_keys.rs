@@ -30,7 +30,7 @@ use table::KeyTable;
 
 /// Builds a terminal's key table (`tty_keys_build`). The tty must be
 /// open, because the table has the keys of its description.
-pub fn tty_keys_build(tty: &mut tty) {
+pub fn tty_keys_build(tty: &mut Tty) {
     // Only numeric keys map to user keys.
     let user_keys: Vec<(u32, Vec<u8>)> = global_option_array_strings("user-keys")
         .into_iter()
@@ -43,7 +43,7 @@ pub fn tty_keys_build(tty: &mut tty) {
 }
 
 /// Drops a terminal's key table (`tty_keys_free`).
-pub fn tty_keys_free(tty: &mut tty) {
+pub fn tty_keys_free(tty: &mut Tty) {
     tty.key_parser.set_table(KeyTable::new());
 }
 
@@ -69,7 +69,7 @@ enum Parsed {
     /// A key, mouse report or answer, already taken from the input.
     Found {
         key: KeyCode,
-        m: mouse_event,
+        m: MouseEvent,
         bytes: KeyBytes,
         answer: Option<Answer>,
     },
@@ -80,7 +80,7 @@ enum Parsed {
 /// waits for the escape timer, and takes what it found out of the
 /// input. What the client does with it is the rest of
 /// [`tty_keys_next`].
-fn tty_keys_parse(tty: &mut tty, env: ParseEnv) -> Parsed {
+fn tty_keys_parse(tty: &mut Tty, env: ParseEnv) -> Parsed {
     let cid = tty.client;
 
     // Get key buffer.
@@ -97,7 +97,7 @@ fn tty_keys_parse(tty: &mut tty, env: ParseEnv) -> Parsed {
     if !env.has_session {
         log_debug!("{cid:?}: discard keys with no session");
         tty.key_timer = None;
-        tty.flags &= !tty_flags::TTY_TIMER;
+        tty.flags &= !TtyFlags::TTY_TIMER;
         let len = tty.in_.len();
         tty.in_.drain(len);
         return Parsed::Again;
@@ -116,7 +116,7 @@ fn tty_keys_parse(tty: &mut tty, env: ParseEnv) -> Parsed {
     if found == Found::Partial {
         log_debug!("{cid:?}: partial key {:?}", String::from_utf8_lossy(tty.in_.as_slice()));
 
-        if tty.flags.intersects(tty_flags::TTY_TIMER) {
+        if tty.flags.intersects(TtyFlags::TTY_TIMER) {
             // If the timer is going, wait for it. Its callback has
             // cleared the handle when it has fired.
             if tty.key_timer.is_some() {
@@ -146,12 +146,12 @@ fn tty_keys_parse(tty: &mut tty, env: ParseEnv) -> Parsed {
                 Box::new(move || tty_keys_timer_fire(cid)),
             );
 
-            tty.flags |= tty_flags::TTY_TIMER;
+            tty.flags |= TtyFlags::TTY_TIMER;
             return Parsed::Wait;
         }
     }
 
-    let mut m = mouse_event::default();
+    let mut m = MouseEvent::default();
     let (key, size, answer) = match found {
         Found::Partial => {
             debug_assert!(false, "the parser waits with the timer run out");
@@ -177,7 +177,7 @@ fn tty_keys_parse(tty: &mut tty, env: ParseEnv) -> Parsed {
 
     // Remove key timer.
     tty.key_timer = None;
-    tty.flags &= !tty_flags::TTY_TIMER;
+    tty.flags &= !TtyFlags::TTY_TIMER;
 
     // The key keeps the bytes it was read from, so a paste can be
     // written to the pane as it was received. They leave the input
@@ -227,7 +227,7 @@ pub unsafe fn tty_keys_next(c: *mut Client) -> i32 {
 
                 // Fire the key.
                 if key != KEYC_UNKNOWN {
-                    server_client_handle_key(c, key_event { client: None, key, m }, bytes);
+                    server_client_handle_key(c, KeyEvent { client: None, key, m }, bytes);
                 }
                 1
             }
@@ -240,7 +240,7 @@ fn tty_keys_timer_fire(cid: ClientId) {
     // Clear the handle so the "expired" check (`key_timer.is_none()`) works.
     let waiting = crate::tty_::try_with_tty(cid, |tty| {
         tty.key_timer = None;
-        tty.flags.intersects(tty_flags::TTY_TIMER)
+        tty.flags.intersects(TtyFlags::TTY_TIMER)
     });
     if waiting == Some(true) {
         // SAFETY: the timer fires from the event loop, outside any other

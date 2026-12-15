@@ -298,7 +298,7 @@ pub unsafe fn prompt_layout(pr: *const Prompt, fs: *mut cmd_find_state, ax: u32,
 pub unsafe fn prompt_draw(
     pr: *const Prompt,
     fs: *mut cmd_find_state,
-    ctx: *mut screen_write_ctx,
+    ctx: *mut ScreenWriteCtx,
     ax: u32,
     aw: u32,
     py: u32,
@@ -306,7 +306,7 @@ pub unsafe fn prompt_draw(
     unsafe {
         let s = (*ctx).s;
         let (cursor_style, cursor_colour) = (*pr).cursor();
-        (*s).default_cstyle = screen_cursor_style::SCREEN_CURSOR_DEFAULT;
+        (*s).default_cstyle = ScreenCursorStyle::SCREEN_CURSOR_DEFAULT;
         (*s).default_mode = mode_flag::empty();
         crate::screen_::cursor_style(cursor_style, &mut (*s).default_cstyle, &mut (*s).default_mode);
         (*s).default_ccolour = cursor_colour;

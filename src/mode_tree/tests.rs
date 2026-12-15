@@ -758,7 +758,7 @@ mod drawing {
     use crate::screen_writer::testing::Recorder;
     use crate::screen_writer::{ScreenWriter, WriterState};
     use crate::style_::style_parse;
-    use crate::{GRID_DEFAULT_CELL, GridAttr, GridCell, screen};
+    use crate::{GRID_DEFAULT_CELL, GridAttr, GridCell, Screen};
 
 
     /// A format tree holding only the values the drawing adds.
@@ -808,7 +808,7 @@ mod drawing {
 
     /// Draws `tree` on a screen of `sx` by `sy` and returns the screen
     /// and the preview's place.
-    fn draw(tree: &ModeTree<&'static str>, look: &TreeLook, sx: u32, sy: u32) -> (screen, Option<PreviewArea>) {
+    fn draw(tree: &ModeTree<&'static str>, look: &TreeLook, sx: u32, sy: u32) -> (Screen, Option<PreviewArea>) {
         let mut s = crate::screen_writer::testing::screen(sx, sy);
         let mut st = WriterState::new();
         let mut sink = Recorder::default();
@@ -819,13 +819,13 @@ mod drawing {
         (s, preview)
     }
 
-    fn cell(s: &screen, x: u32, y: u32) -> GridCell {
+    fn cell(s: &Screen, x: u32, y: u32) -> GridCell {
         s.grid.view_get_cell(x, y)
     }
 
     /// Row `y` as text, line drawing characters as the box characters
     /// they stand for.
-    fn row(s: &screen, y: u32) -> String {
+    fn row(s: &Screen, y: u32) -> String {
         (0..s.grid.sx)
             .map(|x| {
                 let gc = cell(s, x, y);
@@ -851,7 +851,7 @@ mod drawing {
             .to_string()
     }
 
-    fn rows(s: &screen, n: u32) -> Vec<String> {
+    fn rows(s: &Screen, n: u32) -> Vec<String> {
         (0..n).map(|y| row(s, y)).collect()
     }
 
@@ -998,7 +998,7 @@ mod drawing {
     }
 
     /// Draws the help of `own` over `tree` on a screen of `sx` by `sy`.
-    fn draw_with_help(own: Option<&ModeHelp>, sx: u32, sy: u32) -> screen {
+    fn draw_with_help(own: Option<&ModeHelp>, sx: u32, sy: u32) -> Screen {
         let mut tree = tree();
         tree.width = sx;
         tree.help = true;

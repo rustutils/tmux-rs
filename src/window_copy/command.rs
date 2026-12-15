@@ -14,7 +14,7 @@ use std::ffi::CStr;
 
 use super::state::{CopyHost, CopyLook, CopyMode, cursordrag, line_sel, selflag, window_copy};
 use crate::screen_writer::WriterSink;
-use crate::{Utf8Data, args_parse, modekey, screen};
+use crate::{Utf8Data, args_parse, modekey, Screen};
 use tmux_utf8::Utf8State;
 
 /// What the adapter does once a command ran (C's
@@ -439,7 +439,7 @@ pub(crate) struct CommandInput<'a> {
     /// The command has a session, which copying needs.
     pub(crate) has_session: bool,
     /// The screen of the pane the mode shows, for refresh-now.
-    pub(crate) source: Option<&'a screen>,
+    pub(crate) source: Option<&'a Screen>,
 }
 
 impl CommandInput<'_> {

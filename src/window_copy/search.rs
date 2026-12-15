@@ -21,7 +21,7 @@ use super::command::{Action, CommandInput};
 use super::draw::Offline;
 use super::state::{CopyHost, CopyLook, CopyMode, window_copy, window_copy_mark};
 use crate::screen_writer::{ScreenWriter, WriterSink, WriterState, make_collect_list};
-use crate::{GRID_DEFAULT_CELL, Grid, GridFlag, GridLine, GridLineFlag, modekey, screen};
+use crate::{GRID_DEFAULT_CELL, Grid, GridFlag, GridLine, GridLineFlag, modekey, Screen};
 use tmux_regsub::Regex;
 
 /// How long a search may take in all, in milliseconds.
@@ -434,7 +434,7 @@ fn search_back_overlap(
 /// end of the line before at the start of a line
 /// (`window_copy_move_left`). At the top left it stays unless `wrap`,
 /// which goes to the bottom right.
-fn move_left(s: &screen, fx: &mut u32, fy: &mut u32, wrap: bool) {
+fn move_left(s: &Screen, fx: &mut u32, fy: &mut u32, wrap: bool) {
     let gd = &s.grid;
     if *fx == 0 {
         // left
@@ -456,7 +456,7 @@ fn move_left(s: &screen, fx: &mut u32, fy: &mut u32, wrap: bool) {
 /// Moves `fx`, `fy` one cell right over the whole grid of `s`
 /// (`window_copy_move_right`). At the bottom right it stays unless
 /// `wrap`, which goes to the top left.
-fn move_right(s: &screen, fx: &mut u32, fy: &mut u32, wrap: bool) {
+fn move_right(s: &Screen, fx: &mut u32, fy: &mut u32, wrap: bool) {
     let gd = &s.grid;
     if *fx == gd.sx - 1 {
         // right
@@ -497,9 +497,9 @@ fn compile(sgd: &Grid, cis: bool) -> Option<Regex> {
 /// `text` laid out on a screen of one line as wide as it is
 /// (`screen_write_nputs` on a screen of `screen_write_strlen` columns),
 /// written without a terminal over `sink`.
-fn text_screen<S: WriterSink>(sink: &mut S, text: &str) -> screen {
+fn text_screen<S: WriterSink>(sink: &mut S, text: &str) -> Screen {
     let width = crate::screen_writer::text_width(text.as_bytes()) as u32;
-    let mut ss = screen::new(width, 1, 0);
+    let mut ss = Screen::new(width, 1, 0);
     ss.write_list = Some(make_collect_list(1));
     let mut st = WriterState::new();
     let mut offline = Offline(sink);
@@ -849,7 +849,7 @@ impl CopyMode {
         &mut self,
         sink: &mut S,
         host: &H,
-        ssp: Option<&screen>,
+        ssp: Option<&Screen>,
         regex: i32,
         visible_only: bool,
     ) -> bool {

@@ -5,7 +5,7 @@ use std::rc::Rc;
 use super::*;
 use crate::environ::Environ;
 use crate::paste::store::PasteStore;
-use crate::{ClientId, WindowId, WinlinkId, ClientFlag, tty_flags, WinlinkFlags};
+use crate::{ClientId, WindowId, WinlinkId, ClientFlag, TtyFlags, WinlinkFlags};
 
 /// A host that answers from its fields.
 #[derive(Default)]
@@ -111,7 +111,7 @@ impl VarsHost for TestHost {
     fn pane_window(&self, _wp: &WindowPane) -> Option<&Window> {
         self.pane_window.as_ref()
     }
-    fn pane_screen<'a>(&self, wp: &'a WindowPane) -> Option<&'a screen> {
+    fn pane_screen<'a>(&self, wp: &'a WindowPane) -> Option<&'a Screen> {
         Some(&wp.term.base)
     }
     fn pane_mode(&self, _wp: &WindowPane) -> Option<&'static WindowMode> {
@@ -141,7 +141,7 @@ impl VarsHost for TestHost {
     fn now(&self) -> Timestamp {
         self.now
     }
-    fn mouse_pane(&self, _m: &mouse_event) -> Option<&WindowPane> {
+    fn mouse_pane(&self, _m: &MouseEvent) -> Option<&WindowPane> {
         None
     }
     fn copy_mode<'a>(&self, _wp: &'a WindowPane) -> Option<&'a CopyMode> {
@@ -150,7 +150,7 @@ impl VarsHost for TestHost {
     fn word_separators(&self) -> CString {
         CString::default()
     }
-    fn hyperlink(&self, _s: &screen, _link: u32) -> Option<String> {
+    fn hyperlink(&self, _s: &Screen, _link: u32) -> Option<String> {
         None
     }
     fn client_in_default_table(&self, _c: &Client) -> bool {
@@ -203,7 +203,7 @@ fn winlink(idx: i32, flags: WinlinkFlags) -> Winlink {
 
 /// The value of variable `name` for a session and host.
 fn get(name: &str, s: Option<&Session>, host: &TestHost) -> VarValue {
-    let mouse = mouse_event::default();
+    let mouse = MouseEvent::default();
     let vars = Vars {
         kind: format_type::FORMAT_TYPE_SESSION,
         session: s,
@@ -269,7 +269,7 @@ fn session_variables_need_a_session() {
     for var in TABLE {
         if var.name.starts_with("session_") && var.name != "session_format" {
             let f = var.get;
-            let mouse = mouse_event::default();
+            let mouse = MouseEvent::default();
             let vars = Vars {
                 kind: format_type::FORMAT_TYPE_UNKNOWN,
                 session: None,
@@ -398,7 +398,7 @@ fn buffer_variables() {
     store.add("buffer", &b"two\nlines"[..], 50, 1234);
     let pb = store.top().unwrap().clone();
     let host = TestHost::default();
-    let mouse = mouse_event::default();
+    let mouse = MouseEvent::default();
     let vars = Vars {
         kind: format_type::FORMAT_TYPE_UNKNOWN,
         session: None,
@@ -469,7 +469,7 @@ fn window(name: &str, zoomed: bool) -> Window {
 
 /// The value of variable `name` for a window and its winlink.
 fn get_window(name: &str, w: &Window, wl: Option<Winlink>, host: &TestHost) -> Option<String> {
-    let mouse = mouse_event::default();
+    let mouse = MouseEvent::default();
     let vars = Vars {
         kind: format_type::FORMAT_TYPE_WINDOW,
         session: None,
@@ -574,7 +574,7 @@ fn winlink_variables() {
 
 /// Pane 3 at (2, 1) in a window, 10 by 4, with history 100.
 fn pane() -> WindowPane {
-    let mut base = screen::new(10, 4, 100);
+    let mut base = Screen::new(10, 4, 100);
     base.set_title(b"host", false);
     WindowPane {
         id: 3,
@@ -630,7 +630,7 @@ fn pane() -> WindowPane {
             parser: crate::input_parser::InputParser::new(),
             sync_dirty: crate::pane_terminal::SyncDirty::default(),
         },
-        status_screen: screen::new(1, 1, 0),
+        status_screen: Screen::new(1, 1, 0),
         status_size: 0,
         status_ranges: Vec::new(),
         modes: Vec::new(),
@@ -651,7 +651,7 @@ fn pane() -> WindowPane {
 
 /// The value of variable `name` for a pane.
 fn get_pane(name: &str, wp: &WindowPane, host: &TestHost) -> Option<String> {
-    let mouse = mouse_event::default();
+    let mouse = MouseEvent::default();
     let vars = Vars {
         kind: format_type::FORMAT_TYPE_PANE,
         session: None,
@@ -680,7 +680,7 @@ fn pane_window() -> Window {
 #[test]
 fn pane_variables_need_a_pane() {
     let host = TestHost::default();
-    let mouse = mouse_event::default();
+    let mouse = MouseEvent::default();
     let vars = Vars {
         kind: format_type::FORMAT_TYPE_PANE,
         session: None,
@@ -873,7 +873,7 @@ fn screen_variables() {
 #[test]
 fn client_variables_need_a_client() {
     let host = TestHost::default();
-    let mouse = mouse_event::default();
+    let mouse = MouseEvent::default();
     let vars = Vars {
         kind: format_type::FORMAT_TYPE_UNKNOWN,
         session: None,
@@ -900,7 +900,7 @@ fn client_variables_need_a_client() {
 fn copy_mode_variables_need_the_mode() {
     let wp = pane();
     let host = TestHost::default();
-    let mouse = mouse_event::default();
+    let mouse = MouseEvent::default();
     let vars = Vars {
         kind: format_type::FORMAT_TYPE_PANE,
         session: None,
@@ -921,7 +921,7 @@ fn copy_mode_variables_need_the_mode() {
 
 /// The value of variable `name` for client `c`.
 fn get_client(name: &str, c: &Client, host: &TestHost) -> Option<String> {
-    let mouse = mouse_event::default();
+    let mouse = MouseEvent::default();
     let vars = Vars {
         kind: format_type::FORMAT_TYPE_UNKNOWN,
         session: None,
@@ -982,7 +982,7 @@ fn client_variables_of_an_attached_client() {
     c.pid = 4242;
     c.flags |= ClientFlag::ATTACHED | ClientFlag::READONLY | ClientFlag::UTF8;
     c.with_tty(|tty| {
-        tty.flags |= tty_flags::TTY_STARTED;
+        tty.flags |= TtyFlags::TTY_STARTED;
         tty.state.sx = 120;
         tty.state.sy = 40;
         tty.xpixel = 9;

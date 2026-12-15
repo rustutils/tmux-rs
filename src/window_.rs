@@ -1320,11 +1320,11 @@ pub unsafe fn window_pane_create(
 
         // The pane is zeroed memory, so the screens are written, not
         // assigned.
-        std::ptr::write(&raw mut (*wp).term.base, screen::new(sx, sy, hlimit));
+        std::ptr::write(&raw mut (*wp).term.base, Screen::new(sx, sy, hlimit));
         (*wp).screen = &raw mut (*wp).term.base;
         window_pane_default_cursor(wp);
 
-        std::ptr::write(&raw mut (*wp).status_screen, screen::new(1, 1, 0));
+        std::ptr::write(&raw mut (*wp).status_screen, Screen::new(1, 1, 0));
 
         if gethostname(host.as_mut_ptr(), size_of_val(&host)) == 0 {
             (*wp).term.base.set_title(CStr::from_ptr(host.as_ptr().cast()).to_bytes(), false);
@@ -1835,7 +1835,7 @@ pub unsafe fn window_pane_key(
     s: *mut Session,
     wl: Option<WinlinkId>,
     mut key: KeyCode,
-    m: *mut mouse_event,
+    m: *mut MouseEvent,
 ) -> i32 {
     if KEYC_IS_MOUSE(key) && m.is_null() {
         return -1;
@@ -2093,7 +2093,7 @@ pub unsafe fn window_pane_search(
     ignore: i32,
 ) -> u32 {
     unsafe {
-        let s: *mut screen = &raw mut (*wp).term.base;
+        let s: *mut Screen = &raw mut (*wp).term.base;
         let mut r: regex_t = zeroed();
         // The fnmatch pattern: the term with a * on each side.
         let mut new = CString::default();
@@ -2319,7 +2319,7 @@ pub unsafe fn window_pane_default_cursor(wp: *mut WindowPane) {
 ///
 /// # Safety
 /// `s` must be a valid screen and `oo` valid options.
-pub unsafe fn screen_set_default_cursor(s: *mut screen, oo: *mut Options) {
+pub unsafe fn screen_set_default_cursor(s: *mut Screen, oo: *mut Options) {
     unsafe {
         let mut gc = GRID_DEFAULT_CELL;
         style_apply(&mut gc, oo, "cursor-colour", null_mut());

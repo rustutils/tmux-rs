@@ -277,7 +277,7 @@ pub unsafe fn input_reset_pane(wp: *mut WindowPane, clear: bool) {
         input_apply_timer(wp);
 
         if clear {
-            let mut ctx = screen_write_ctx::new();
+            let mut ctx = ScreenWriteCtx::new();
             if (*wp).modes.is_empty() {
                 screen_write_start_pane(&raw mut ctx, wp, &raw mut (*wp).term.base);
             } else {
@@ -319,7 +319,7 @@ unsafe fn input_config(wp: *mut WindowPane) -> InputConfig {
 /// started, and the target's pointers valid or null.
 unsafe fn input_run(
     parser: *mut InputParser,
-    sctx: *mut screen_write_ctx,
+    sctx: *mut ScreenWriteCtx,
     target: Target,
     bytes: &[u8],
 ) {
@@ -345,7 +345,7 @@ unsafe fn input_run(
 /// Carries out one effect of the parser.
 unsafe fn input_effect(
     parser: *mut InputParser,
-    sctx: *mut screen_write_ctx,
+    sctx: *mut ScreenWriteCtx,
     target: Target,
     effect: InputEffect,
 ) {
@@ -395,7 +395,7 @@ unsafe fn input_effect(
                     paste_add(None, data);
                     return;
                 }
-                let mut ctx = screen_write_ctx::new();
+                let mut ctx = ScreenWriteCtx::new();
                 screen_write_start_pane(&raw mut ctx, wp, null_mut());
                 screen_write_setselection(
                     &raw mut ctx,
@@ -587,8 +587,8 @@ pub unsafe fn input_parse_buffer(wp: *mut WindowPane, buf: *mut u8, len: usize) 
         if len == 0 {
             return;
         }
-        let mut ctx = screen_write_ctx::new();
-        let sctx: *mut screen_write_ctx = &raw mut ctx;
+        let mut ctx = ScreenWriteCtx::new();
+        let sctx: *mut ScreenWriteCtx = &raw mut ctx;
 
         (*wp).output_generation = (*wp).output_generation.wrapping_add(1);
         window_update_activity(NonNull::new(window_pane_window(wp)).unwrap());
@@ -646,7 +646,7 @@ pub unsafe fn input_parse_buffer(wp: *mut WindowPane, buf: *mut u8, len: usize) 
 /// `palette`, both borrowed for this call only.
 pub unsafe fn input_parse_screen(
     ictx: *mut input_ctx,
-    s: *mut screen,
+    s: *mut Screen,
     write_target: WriteTarget,
     answers: Option<&mut Evbuffer>,
     palette: Option<&mut colour_palette>,
@@ -657,8 +657,8 @@ pub unsafe fn input_parse_screen(
         return;
     }
     unsafe {
-        let mut ctx = screen_write_ctx::new();
-        let sctx: *mut screen_write_ctx = &raw mut ctx;
+        let mut ctx = ScreenWriteCtx::new();
+        let sctx: *mut ScreenWriteCtx = &raw mut ctx;
 
         screen_write_start_target(sctx, s, write_target);
         let target = Target {
@@ -772,7 +772,7 @@ unsafe fn input_add_request(
                 {
                     continue;
                 }
-                if !(*loop_).tty_flags().intersects(tty_flags::TTY_STARTED) {
+                if !(*loop_).tty_flags().intersects(TtyFlags::TTY_STARTED) {
                     continue;
                 }
                 if c.is_null() || (*loop_).activity_time > (*c).activity_time {
@@ -957,7 +957,7 @@ pub fn fuzz_input_parse(data: &[u8]) {
     // This is intentional: the fuzzer runs millions of iterations and we don't want
     // allocation overhead per call. The parser is reset between calls.
     static mut ICTX: *mut input_ctx = std::ptr::null_mut();
-    static mut SCREEN: *mut screen = std::ptr::null_mut();
+    static mut SCREEN: *mut Screen = std::ptr::null_mut();
     static mut PALETTE: *mut colour_palette = std::ptr::null_mut();
 
     INIT.call_once(|| unsafe {
@@ -984,7 +984,7 @@ pub fn fuzz_input_parse(data: &[u8]) {
         PALETTE = Box::into_raw(Box::new(crate::colour::colour_palette_init()));
         ICTX = input_init(null_mut());
 
-        SCREEN = Box::into_raw(Box::new(screen::new(80, 24, 1000)));
+        SCREEN = Box::into_raw(Box::new(Screen::new(80, 24, 1000)));
     });
 
     if data.is_empty() {
@@ -1048,7 +1048,7 @@ mod tests {
     /// and a palette, as a popup has.
     struct Popup {
         ictx: *mut input_ctx,
-        screen: *mut screen,
+        screen: *mut Screen,
         palette: *mut colour_palette,
         answers: *mut Evbuffer,
         _guard: std::sync::MutexGuard<'static, ()>,
@@ -1063,7 +1063,7 @@ mod tests {
                 init_globals();
                 let palette = Box::into_raw(Box::new(colour_palette_init()));
                 let answers = Box::into_raw(Box::new(Evbuffer::new()));
-                let screen = Box::into_raw(Box::new(screen::new(cols, rows, 0)));
+                let screen = Box::into_raw(Box::new(Screen::new(cols, rows, 0)));
                 Popup {
                     ictx: input_init(null_mut()),
                     screen,

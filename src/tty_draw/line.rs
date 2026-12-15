@@ -7,7 +7,7 @@
 //! [`LineSink`]'s business, so nothing here knows a terminal.
 #![forbid(unsafe_code)]
 
-use crate::{Colour, GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag, GridLineFlag, screen, screen_selected_cell};
+use crate::{Colour, GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag, GridLineFlag, Screen, screen_selected_cell};
 
 /// The most bytes of text collected before a run is written. tmux uses a
 /// buffer of this size.
@@ -109,7 +109,7 @@ fn empty_columns(gc: &GridCell, last: &GridCell, nx: u32) -> u32 {
 }
 
 /// Draws the part `span` of a row of `s` through `sink`.
-pub fn draw_line(s: &screen, span: Span, sink: &mut impl LineSink) {
+pub fn draw_line(s: &Screen, span: Span, sink: &mut impl LineSink) {
     let gd = &s.grid;
     let Span {
         mut px,
@@ -328,7 +328,7 @@ mod tests {
     }
 
     /// Sets `text` on row `y` from column `x`, one cell per byte.
-    fn put(s: &mut screen, x: u32, y: u32, text: &[u8], style: &GridCell) {
+    fn put(s: &mut Screen, x: u32, y: u32, text: &[u8], style: &GridCell) {
         for (i, &b) in text.iter().enumerate() {
             let mut gc = *style;
             gc.data = cell(&[b], 1).data;
@@ -337,14 +337,14 @@ mod tests {
     }
 
     /// Sets a wide character at `x` with its padding cell.
-    fn put_wide(s: &mut screen, x: u32, y: u32, bg: Colour) {
+    fn put_wide(s: &mut Screen, x: u32, y: u32, bg: Colour) {
         let mut gc = cell("\u{4e2d}".as_bytes(), 2);
         gc.bg = bg;
         s.grid.view_set_cell(x, y, &gc);
         s.grid.view_set_padding(x + 1, y, bg);
     }
 
-    fn draw(s: &screen, span: Span) -> Vec<Run> {
+    fn draw(s: &Screen, span: Span) -> Vec<Run> {
         let mut sink = Recorder::default();
         draw_line(s, span, &mut sink);
         sink.runs
@@ -399,7 +399,7 @@ mod tests {
     }
 
     /// Sets a tab `width` columns wide at `x` with its padding.
-    fn put_tab(s: &mut screen, x: u32, width: u32, style: &GridCell) {
+    fn put_tab(s: &mut Screen, x: u32, width: u32, style: &GridCell) {
         let mut gc = *style;
         gc.set_tab(width);
         s.grid.view_set_cell(x, 0, &gc);

@@ -94,7 +94,7 @@ pub unsafe fn server_client_clear_overlay(c: *mut Client) {
 
         crate::overlay::overlay_free(overlay);
 
-        (*c).clear_tty_flags(tty_flags::TTY_FREEZE | tty_flags::TTY_NOCURSOR);
+        (*c).clear_tty_flags(TtyFlags::TTY_FREEZE | TtyFlags::TTY_NOCURSOR);
         let s = client_get_session(c);
         if !s.is_null() {
             window_update_focus(winlink_window((*s).curw_id()));
@@ -212,7 +212,7 @@ impl Client {
     /// When `f` reaches a terminal again, or the client has no tty
     /// (every client made with [`Client::new`] has one until it is
     /// freed).
-    fn read_tty<R>(&self, f: impl FnOnce(&tty) -> R) -> R {
+    fn read_tty<R>(&self, f: impl FnOnce(&Tty) -> R) -> R {
         with_ttys(|ttys| f(ttys.get(self.id).expect("a client has a tty until it is freed")))
     }
 
@@ -227,17 +227,17 @@ impl Client {
     }
 
     /// The flags of the client's terminal.
-    pub fn tty_flags(&self) -> tty_flags {
+    pub fn tty_flags(&self) -> TtyFlags {
         self.read_tty(|tty| tty.flags)
     }
 
     /// Turns `flags` of the client's terminal on.
-    pub fn set_tty_flags(&self, flags: tty_flags) {
+    pub fn set_tty_flags(&self, flags: TtyFlags) {
         self.with_tty(|tty| tty.flags |= flags);
     }
 
     /// Turns `flags` of the client's terminal off.
-    pub fn clear_tty_flags(&self, flags: tty_flags) {
+    pub fn clear_tty_flags(&self, flags: TtyFlags) {
         self.with_tty(|tty| tty.flags &= !flags);
     }
 
@@ -296,12 +296,12 @@ impl Client {
     }
 
     /// `f` of the client's terminal. The closure works on the tty only:
-    /// it calls functions that take `&mut tty` and never reaches the
+    /// it calls functions that take `&mut Tty` and never reaches the
     /// client or another tty.
     ///
     /// # Panics
     /// When `f` reaches a terminal again.
-    pub fn with_tty<R>(&self, f: impl FnOnce(&mut tty) -> R) -> R {
+    pub fn with_tty<R>(&self, f: impl FnOnce(&mut Tty) -> R) -> R {
         with_ttys(|ttys| f(ttys.get_mut(self.id).expect("a client has a tty until it is freed")))
     }
 
@@ -324,7 +324,7 @@ impl Client {
     /// connection; tests make them to ask about a client.
     pub fn new(id: ClientId) -> Self {
         let now = Timestamp::now();
-        with_ttys(|ttys| ttys.insert(tty::new(id)));
+        with_ttys(|ttys| ttys.insert(Tty::new(id)));
         Client {
             id,
             input_requests: Vec::new(),
@@ -364,7 +364,7 @@ impl Client {
             mouse: ClientMouse::default(),
             exit_timer: None,
             // 3.8 starts with a zeroed style.
-            status: status_line::StatusLine::new(screen::new(80, 1, 0), GridCell::ZERO),
+            status: status_line::StatusLine::new(Screen::new(80, 1, 0), GridCell::ZERO),
             status_timer: None,
             flags: ClientFlag::FOCUSED,
             exit_type: exit_type::CLIENT_EXIT_RETURN,
@@ -543,7 +543,7 @@ unsafe fn server_client_report_theme(c: *mut Client, theme: colour::ClientTheme)
         if (*c).theme != old {
             server_client_update_theme_colours(c);
             (*c).with_tty(|tty| {
-                if tty.flags.intersects(tty_flags::TTY_OPENED) {
+                if tty.flags.intersects(TtyFlags::TTY_OPENED) {
                     tty_invalidate(tty);
                 }
             });
@@ -928,7 +928,7 @@ pub unsafe fn server_client_exec(c: *mut Client, cmd: *const u8) {
 }
 
 /// Check for mouse keys.
-pub unsafe fn server_client_check_mouse(c: *mut Client, event: *mut key_event) -> KeyCode {
+pub unsafe fn server_client_check_mouse(c: *mut Client, event: *mut KeyEvent) -> KeyCode {
     unsafe {
         let m = &raw mut (*event).m;
         let s = client_get_session(c);
@@ -1151,11 +1151,11 @@ pub unsafe fn server_client_update_latest(c: *mut Client) {
 ///
 /// # Safety
 /// `item` must be the running key item.
-pub unsafe fn server_client_key_callback(item: *mut cmdq_item, mut ev: key_event, bytes: &KeyBytes) -> cmd_retval {
+pub unsafe fn server_client_key_callback(item: *mut cmdq_item, mut ev: KeyEvent, bytes: &KeyBytes) -> cmd_retval {
     unsafe {
         // The event changes on the way (a mouse key is worked out) and
         // goes by pointer to code that is not converted yet.
-        let event: *mut key_event = &raw mut ev;
+        let event: *mut KeyEvent = &raw mut ev;
         // A client named by the event that is gone does nothing, as C's
         // dead client (unattached) did.
         let ec = match (*event).client {
@@ -1375,7 +1375,7 @@ unsafe fn server_client_handle_dead_key(wp: *mut WindowPane, key: KeyCode) -> bo
 ///
 /// # Safety
 /// `c` must be a valid client.
-pub unsafe fn server_client_handle_key(c: *mut Client, event: key_event, bytes: KeyBytes) -> bool {
+pub unsafe fn server_client_handle_key(c: *mut Client, event: KeyEvent, bytes: KeyBytes) -> bool {
     unsafe { server_client_handle_key0(c, event, bytes, null_mut()).is_some() }
 }
 
@@ -1388,7 +1388,7 @@ pub unsafe fn server_client_handle_key(c: *mut Client, event: key_event, bytes: 
 /// `c` must be a valid client and `after` a valid item.
 pub unsafe fn server_client_handle_key_after(
     c: *mut Client,
-    event: key_event,
+    event: KeyEvent,
     after: *mut cmdq_item,
 ) -> Option<*mut cmdq_item> {
     unsafe { server_client_handle_key0(c, event, KeyBytes::default(), after) }
@@ -1402,7 +1402,7 @@ pub unsafe fn server_client_handle_key_after(
 ///
 /// # Safety
 /// `c` must be a valid client with a session and `event` a valid event.
-unsafe fn server_client_handle_menu_key(c: *mut Client, event: &key_event) -> bool {
+unsafe fn server_client_handle_menu_key(c: *mut Client, event: &KeyEvent) -> bool {
     unsafe {
         let w = winlink_window((*client_get_session(c)).curw_id());
         let Some(md) = window_menu(w) else {
@@ -1439,7 +1439,7 @@ unsafe fn server_client_handle_menu_key(c: *mut Client, event: &key_event) -> bo
 
 unsafe fn server_client_handle_key0(
     c: *mut Client,
-    mut event: key_event,
+    mut event: KeyEvent,
     bytes: KeyBytes,
     after: *mut cmdq_item,
 ) -> Option<*mut cmdq_item> {
@@ -1958,8 +1958,8 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
         let look = s.as_ref();
         (*c).with_tty(|tty| {
             // Disable the block flag.
-            let flags = tty.flags & tty_flags::TTY_BLOCK;
-            tty.flags &= !tty_flags::TTY_BLOCK;
+            let flags = tty.flags & TtyFlags::TTY_BLOCK;
+            tty.flags &= !TtyFlags::TTY_BLOCK;
 
             // Reset region and margin.
             tty_region_off(tty);
@@ -2018,7 +2018,7 @@ unsafe fn server_client_click_timer_fire(cid: ClientId) {
         log_debug!("click timer expired");
         (*c).click_timer = None;
         if let Some(m) = (*c).mouse.click_timer_expired() {
-            let event = key_event {
+            let event = KeyEvent {
                 client: None,
                 key: keyc::KEYC_DOUBLECLICK as u64,
                 m,
@@ -2214,7 +2214,7 @@ pub unsafe fn server_client_check_redraw(c: *mut Client) {
         // consumed. A timer gets us out of the event loop and back here.
         // A deferred client redraws the whole window rather than keeping
         // track of which panes changed (as tmux 3.8 does).
-        let (left, blocked) = (*c).with_tty(|tty| (tty.out.len(), tty.flags.intersects(tty_flags::TTY_BLOCK)));
+        let (left, blocked) = (*c).with_tty(|tty| (tty.out.len(), tty.flags.intersects(TtyFlags::TTY_BLOCK)));
         if left != 0 || blocked {
             log_debug!("redraw deferred ({} left)", left);
             if REDRAW_TIMER.with_borrow(Option::is_none) {
@@ -2228,8 +2228,8 @@ pub unsafe fn server_client_check_redraw(c: *mut Client) {
 
         // Unfreeze the tty and turn off the cursor.
         let tty_flags_ = (*c).with_tty(|tty| {
-            let saved = tty.flags & (tty_flags::TTY_BLOCK | tty_flags::TTY_FREEZE | tty_flags::TTY_NOCURSOR);
-            tty.flags = (tty.flags & !(tty_flags::TTY_BLOCK | tty_flags::TTY_FREEZE)) | tty_flags::TTY_NOCURSOR;
+            let saved = tty.flags & (TtyFlags::TTY_BLOCK | TtyFlags::TTY_FREEZE | TtyFlags::TTY_NOCURSOR);
+            tty.flags = (tty.flags & !(TtyFlags::TTY_BLOCK | TtyFlags::TTY_FREEZE)) | TtyFlags::TTY_NOCURSOR;
             saved
         });
 
@@ -2256,10 +2256,10 @@ pub unsafe fn server_client_check_redraw(c: *mut Client) {
         // Put the tty back how it was. The output buffer was empty, so
         // record how many bytes the redraw generated.
         (*c).with_tty(|tty| {
-            tty.flags = (tty.flags & !tty_flags::TTY_NOCURSOR) | (tty_flags_ & tty_flags::TTY_NOCURSOR);
+            tty.flags = (tty.flags & !TtyFlags::TTY_NOCURSOR) | (tty_flags_ & TtyFlags::TTY_NOCURSOR);
             tty_update_mode(tty, mode, None);
             tty.flags =
-                (tty.flags & !(tty_flags::TTY_BLOCK | tty_flags::TTY_FREEZE | tty_flags::TTY_NOCURSOR)) | tty_flags_;
+                (tty.flags & !(TtyFlags::TTY_BLOCK | TtyFlags::TTY_FREEZE | TtyFlags::TTY_NOCURSOR)) | tty_flags_;
             tty.redraw = tty.out.len();
         });
 

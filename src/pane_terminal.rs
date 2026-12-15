@@ -14,12 +14,12 @@
 #![forbid(unsafe_code)]
 
 use crate::input_parser::InputParser;
-use crate::{colour_palette, mode_flag, screen, WindowPane, WindowPaneFlags};
+use crate::{colour_palette, mode_flag, Screen, WindowPane, WindowPaneFlags};
 
 /// What the pane's program changes.
 pub struct PaneTerminal {
     /// The pane's own screen (modes draw on other screens).
-    pub base: screen,
+    pub base: Screen,
     /// The colours the program set.
     pub palette: colour_palette,
     /// The parser of the program's output. A new one when a program

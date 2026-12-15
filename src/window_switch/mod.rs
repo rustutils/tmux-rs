@@ -67,7 +67,7 @@ pub static WINDOW_SWITCH_MODE: WindowMode = WindowMode {
 /// The mode's data (`window_switch_modedata`).
 struct SwitchData {
     wp: PaneId,
-    screen: screen,
+    screen: Screen,
     /// -1 without -Z, otherwise whether the window was zoomed already.
     zoomed: i32,
     format: CString,
@@ -193,7 +193,7 @@ unsafe fn switch_draw(data: &mut SwitchData) {
         let s = &raw mut data.screen;
         let (sx, sy) = (screen_size_x(s), screen_size_y(s));
 
-        let mut ctx = screen_write_ctx::new();
+        let mut ctx = ScreenWriteCtx::new();
         screen_write_start(&raw mut ctx, s);
         screen_write_clearscreen(&raw mut ctx, 8);
         if sy <= 1 {
@@ -251,7 +251,7 @@ unsafe fn switch_redraw(data: &mut SwitchData) {
 }
 
 /// Starts the mode on the pane (`window_switch_init`).
-unsafe fn window_switch_init(wme: NonNull<WindowModeEntry>, fs: *mut cmd_find_state, args: *mut args) -> *mut screen {
+unsafe fn window_switch_init(wme: NonNull<WindowModeEntry>, fs: *mut cmd_find_state, args: *mut args) -> *mut Screen {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
         let has = |flag| !args.is_null() && args_has(args, flag);
@@ -273,7 +273,7 @@ unsafe fn window_switch_init(wme: NonNull<WindowModeEntry>, fs: *mut cmd_find_st
         let base = &raw const (*wp).term.base;
         let data = Box::new(SwitchData {
             wp: PaneId((*wp).id),
-            screen: screen::new(screen_size_x(base), screen_size_y(base), 0),
+            screen: Screen::new(screen_size_x(base), screen_size_y(base), 0),
             zoomed: -1,
             format: mode_tree_arg(args, 'F', WINDOW_SWITCH_DEFAULT_FORMAT),
             command: mode_tree_template(args, WINDOW_SWITCH_DEFAULT_COMMAND),
@@ -370,7 +370,7 @@ unsafe fn window_switch_key(
     _s: *mut Session,
     _wl: Option<WinlinkId>,
     key: KeyCode,
-    m: *mut mouse_event,
+    m: *mut MouseEvent,
 ) {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);

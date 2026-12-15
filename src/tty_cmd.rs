@@ -23,7 +23,7 @@ use crate::tty_acs::acs_reverse_get;
 use crate::tty_draw::line::{self, LineSink, Span};
 use crate::tty_out::{CursorLook, OutStyle, TtyCtx, TtyOut, TtySink};
 use crate::window_visible::VisibleRanges;
-use crate::{screen, term_flags, tty_code_code};
+use crate::{Screen, term_flags, tty_code_code};
 
 /// What lies over a client's terminal (a popup, a menu).
 pub trait Overlay {
@@ -41,7 +41,7 @@ pub struct Draw<'a> {
     /// What default colours, palette colours and links mean there.
     pub style: OutStyle<'a>,
     /// The screen, as it is after the change.
-    pub screen: &'a screen,
+    pub screen: &'a Screen,
     /// What lies over the terminal, if anything does.
     pub overlay: Option<&'a dyn Overlay>,
 }
@@ -198,7 +198,7 @@ impl<S: TtySink> TtyOut<'_, S> {
     #[expect(clippy::too_many_arguments, reason = "the arguments of the C function")]
     pub fn draw_line(
         &mut self,
-        s: &screen,
+        s: &Screen,
         px: u32,
         py: u32,
         mut nx: u32,
@@ -251,7 +251,7 @@ impl<S: TtySink> TtyOut<'_, S> {
     #[expect(clippy::too_many_arguments, reason = "the arguments of the C function")]
     pub fn draw_line_visible(
         &mut self,
-        s: &screen,
+        s: &Screen,
         px: u32,
         py: u32,
         nx: u32,
@@ -806,7 +806,7 @@ mod tests {
     }
 
     /// A screen with a line of text on every row: row 3 is "row 3...".
-    fn rows(sx: u32, sy: u32) -> screen {
+    fn rows(sx: u32, sy: u32) -> Screen {
         let mut s = screen(sx, sy);
         (s.ccolour, s.default_ccolour) = (-1, -1);
         for y in 0..sy {
@@ -824,7 +824,7 @@ mod tests {
     fn run_on(
         st: &mut TtyState,
         term: &Term,
-        s: &screen,
+        s: &Screen,
         ctx: TtyCtx,
         overlay: Option<&dyn Overlay>,
         cmd: TtyCmd<'_>,

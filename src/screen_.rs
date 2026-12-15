@@ -16,7 +16,7 @@ use crate::options_::*;
 
 /// Selected area in screen.
 #[derive(Clone)]
-pub struct screen_sel {
+pub struct ScreenSel {
     pub hidden: i32,
     pub rectangle: i32,
     pub modekeys: modekey,
@@ -38,23 +38,23 @@ pub struct screen_sel {
 ///
 /// It is a valid value that drops like any other. It exists so that a
 /// struct literal can have a `screen` field before the real screen is
-/// known. Assign a [`screen::new`] over it before the screen is used.
-pub fn screen_placeholder() -> screen {
-    screen::with_grid(Grid::new(0, 0, 0))
+/// known. Assign a [`Screen::new`] over it before the screen is used.
+pub fn screen_placeholder() -> Screen {
+    Screen::with_grid(Grid::new(0, 0, 0))
 }
 
-impl screen {
+impl Screen {
     /// A screen over `grid` with every other field empty or zero.
-    fn with_grid(grid: Grid) -> screen {
-        screen {
+    fn with_grid(grid: Grid) -> Screen {
+        Screen {
             title: CString::default(),
             path: None,
             titles: Vec::new(),
             grid: Box::new(grid),
             cx: 0,
             cy: 0,
-            cstyle: screen_cursor_style::SCREEN_CURSOR_DEFAULT,
-            default_cstyle: screen_cursor_style::SCREEN_CURSOR_DEFAULT,
+            cstyle: ScreenCursorStyle::SCREEN_CURSOR_DEFAULT,
+            default_cstyle: ScreenCursorStyle::SCREEN_CURSOR_DEFAULT,
             ccolour: 0,
             default_ccolour: 0,
             rupper: 0,
@@ -82,8 +82,8 @@ impl screen {
     /// `hlimit` lines of history (`screen_init`). It is empty, with the
     /// cursor at the top left, default tab stops and its own set of
     /// hyperlinks. Dropping it frees everything it holds.
-    pub fn new(sx: u32, sy: u32, hlimit: u32) -> screen {
-        let mut s = screen::with_grid(Grid::new(sx, sy, hlimit));
+    pub fn new(sx: u32, sy: u32, hlimit: u32) -> Screen {
+        let mut s = Screen::with_grid(Grid::new(sx, sy, hlimit));
         s.ccolour = -1;
         s.default_ccolour = -1;
         s.mode = mode_flag::MODE_CURSOR;
@@ -150,7 +150,7 @@ impl screen {
     }
 }
 
-impl Drop for screen {
+impl Drop for Screen {
     /// Takes the images out of the global image list. Every field drops
     /// by itself.
     fn drop(&mut self) {
@@ -159,7 +159,7 @@ impl Drop for screen {
 }
 
 
-impl screen {
+impl Screen {
     /// The screen's set of hyperlinks, None for a screen that holds
     /// nothing (`screen_placeholder`).
     pub fn hyperlinks(&self) -> Option<&HyperlinksRef> {
@@ -177,7 +177,7 @@ impl screen {
     }
 }
 
-impl screen {
+impl Screen {
     /// Sets the progress bar's state, and its progress unless `p` is
     /// negative or the state is indeterminate.
     pub fn set_progress_bar(&mut self, state: progress_bar_state, p: i32) {
@@ -207,7 +207,7 @@ impl screen {
         true
     }
 
-    /// Sets the path, checked and cleaned as [`screen::set_title`] does.
+    /// Sets the path, checked and cleaned as [`Screen::set_title`] does.
     pub fn set_path(&mut self, path: &[u8], untrusted: bool) -> bool {
         let Some(path) = crate::clean_name::clean_name(path, untrusted) else {
             return false;
@@ -234,38 +234,38 @@ impl screen {
 }
 
 /// The cursor style and blinking mode of a DECSCUSR parameter.
-pub fn cursor_style(style: u32, cstyle: &mut screen_cursor_style, mode: &mut mode_flag) {
+pub fn cursor_style(style: u32, cstyle: &mut ScreenCursorStyle, mode: &mut mode_flag) {
     match style {
-        0 => *cstyle = screen_cursor_style::SCREEN_CURSOR_DEFAULT,
+        0 => *cstyle = ScreenCursorStyle::SCREEN_CURSOR_DEFAULT,
         1 => {
-            *cstyle = screen_cursor_style::SCREEN_CURSOR_BLOCK;
+            *cstyle = ScreenCursorStyle::SCREEN_CURSOR_BLOCK;
             *mode |= mode_flag::MODE_CURSOR_BLINKING;
         }
         2 => {
-            *cstyle = screen_cursor_style::SCREEN_CURSOR_BLOCK;
+            *cstyle = ScreenCursorStyle::SCREEN_CURSOR_BLOCK;
             *mode &= !mode_flag::MODE_CURSOR_BLINKING;
         }
         3 => {
-            *cstyle = screen_cursor_style::SCREEN_CURSOR_UNDERLINE;
+            *cstyle = ScreenCursorStyle::SCREEN_CURSOR_UNDERLINE;
             *mode |= mode_flag::MODE_CURSOR_BLINKING;
         }
         4 => {
-            *cstyle = screen_cursor_style::SCREEN_CURSOR_UNDERLINE;
+            *cstyle = ScreenCursorStyle::SCREEN_CURSOR_UNDERLINE;
             *mode &= !mode_flag::MODE_CURSOR_BLINKING;
         }
         5 => {
-            *cstyle = screen_cursor_style::SCREEN_CURSOR_BAR;
+            *cstyle = ScreenCursorStyle::SCREEN_CURSOR_BAR;
             *mode |= mode_flag::MODE_CURSOR_BLINKING;
         }
         6 => {
-            *cstyle = screen_cursor_style::SCREEN_CURSOR_BAR;
+            *cstyle = ScreenCursorStyle::SCREEN_CURSOR_BAR;
             *mode &= !mode_flag::MODE_CURSOR_BLINKING;
         }
         _ => (),
     }
 }
 
-impl screen {
+impl Screen {
     /// Resizes the screen to `sx` by `sy` (at least one by one). With
     /// `reflow`, wrapped lines are joined and split again when the width
     /// changes. `eat_empty` lets a screen that loses rows give up the
@@ -445,7 +445,7 @@ impl screen {
         modekeys: modekey,
         gc: &GridCell,
     ) {
-        self.sel = Some(Box::new(screen_sel {
+        self.sel = Some(Box::new(ScreenSel {
             hidden: 0,
             rectangle: rectangle as i32,
             modekeys,
@@ -472,19 +472,19 @@ impl screen {
 }
 
 /// Resize screen.
-pub unsafe fn screen_resize(s: *mut screen, sx: u32, sy: u32, reflow: i32) {
+pub unsafe fn screen_resize(s: *mut Screen, sx: u32, sy: u32, reflow: i32) {
     unsafe { (*s).resize(sx, sy, reflow != 0) }
 }
 
 
 /// Whether the cell at `px`, `py` is in the screen's selection (not when
 /// the selection is hidden).
-pub fn screen_selected(s: &screen, px: u32, py: u32) -> bool {
+pub fn screen_selected(s: &Screen, px: u32, py: u32) -> bool {
     screen_check_selection(s, px, py) != 0
 }
 
 /// `screen_check_selection`: 1 when the cell is selected.
-fn screen_check_selection(s: &screen, px: u32, py: u32) -> c_int {
+fn screen_check_selection(s: &Screen, px: u32, py: u32) -> c_int {
     {
         let sel = match s.sel.as_ref() {
             Some(sel) if sel.hidden == 0 => sel,
@@ -624,7 +624,7 @@ fn screen_check_selection(s: &screen, px: u32, py: u32) -> c_int {
 /// a visible selection (`screen_select_cell`, 3.8). The text keeps its
 /// colours where the style's are default, and its attributes unless the
 /// style says noattr, which keeps only the character set.
-pub fn screen_selected_cell(s: &screen, dst: &mut GridCell, src: &GridCell) {
+pub fn screen_selected_cell(s: &Screen, dst: &mut GridCell, src: &GridCell) {
     let sel = match s.sel.as_ref() {
         Some(sel) if sel.hidden == 0 => sel,
         _ => return,
@@ -647,7 +647,7 @@ pub fn screen_selected_cell(s: &screen, dst: &mut GridCell, src: &GridCell) {
     }
 }
 
-impl screen {
+impl Screen {
     /// Reflows wrapped lines to the width `new_x`. `cx` and `cy` are the
     /// cursor's column and absolute line: with `cursor` they follow the
     /// text, without it they become the start of the first visible line.
@@ -840,7 +840,7 @@ pub(crate) mod tests {
 
     #[test]
     fn screen_init_sets_dimensions() {
-        let s = screen::new(80, 24, 0);
+        let s = Screen::new(80, 24, 0);
         assert_eq!(s.grid.sx, 80);
         assert_eq!(s.grid.sy, 24);
         assert_eq!(s.cx, 0);
@@ -849,27 +849,27 @@ pub(crate) mod tests {
 
     #[test]
     fn screen_init_sets_scroll_region() {
-        let s = screen::new(80, 24, 0);
+        let s = Screen::new(80, 24, 0);
         assert_eq!(s.rupper, 0);
         assert_eq!(s.rlower, 23);
     }
 
     #[test]
     fn screen_init_sets_cursor_mode() {
-        let s = screen::new(80, 24, 0);
+        let s = Screen::new(80, 24, 0);
         assert!(s.mode.contains(mode_flag::MODE_CURSOR));
     }
 
     #[test]
     fn screen_init_creates_grid() {
-        let s = screen::new(40, 10, 0);
+        let s = Screen::new(40, 10, 0);
         assert_eq!(s.grid.sx, 40);
         assert_eq!(s.grid.sy, 10);
     }
 
     #[test]
     fn a_screen_drops() {
-        let mut s = screen::new(80, 24, 100);
+        let mut s = Screen::new(80, 24, 100);
         assert!(s.alternate_on(&GRID_DEFAULT_CELL, true));
         s.push_title();
         drop(s);
@@ -883,7 +883,7 @@ pub(crate) mod tests {
 
     #[test]
     fn screen_reset_tabs_sets_every_eighth() {
-        let s = screen::new(80, 24, 0);
+        let s = Screen::new(80, 24, 0);
         let tabs = s.tabs.as_ref().unwrap().borrow();
         // Tab stops at 8, 16, 24, ..., 72. Not at 0.
         assert!(!tabs.bit_test(0));
@@ -897,7 +897,7 @@ pub(crate) mod tests {
 
     #[test]
     fn screen_reset_tabs_small_screen() {
-        let s = screen::new(5, 5, 0);
+        let s = Screen::new(5, 5, 0);
         // Screen too narrow for any tab stop.
         let tabs = s.tabs.as_ref().unwrap().borrow();
         assert!(!tabs.bit_test(0));
@@ -911,7 +911,7 @@ pub(crate) mod tests {
 
     #[test]
     fn screen_set_title_stores_title() {
-        let mut s = screen::new(80, 24, 0);
+        let mut s = Screen::new(80, 24, 0);
         assert!(s.set_title(b"hello", false));
         let title = &s.title;
         assert_eq!(title.to_str().unwrap(), "hello");
@@ -919,7 +919,7 @@ pub(crate) mod tests {
 
     #[test]
     fn screen_set_title_replaces_previous() {
-        let mut s = screen::new(80, 24, 0);
+        let mut s = Screen::new(80, 24, 0);
         assert!(s.set_title(b"first", false));
         assert!(s.set_title(b"second", false));
         let title = &s.title;
@@ -928,7 +928,7 @@ pub(crate) mod tests {
 
     #[test]
     fn screen_push_pop_title_stack() {
-        let mut s = screen::new(80, 24, 0);
+        let mut s = Screen::new(80, 24, 0);
 
         assert!(s.set_title(b"base", false));
         s.push_title();
@@ -947,7 +947,7 @@ pub(crate) mod tests {
 
     #[test]
     fn screen_pop_title_on_empty_stack_does_nothing() {
-        let mut s = screen::new(80, 24, 0);
+        let mut s = Screen::new(80, 24, 0);
         assert!(s.set_title(b"keep", false));
         s.pop_title(); // No stack, so this should be a no-op.
         let title = &s.title;
@@ -956,7 +956,7 @@ pub(crate) mod tests {
 
     #[test]
     fn screen_push_multiple_pop_in_order() {
-        let mut s = screen::new(80, 24, 0);
+        let mut s = Screen::new(80, 24, 0);
 
         assert!(s.set_title(b"A", false));
         s.push_title();
@@ -982,41 +982,41 @@ pub(crate) mod tests {
 
     #[test]
     fn screen_set_cursor_style_mappings() {
-        let mut style = screen_cursor_style::SCREEN_CURSOR_DEFAULT;
+        let mut style = ScreenCursorStyle::SCREEN_CURSOR_DEFAULT;
         let mut mode = mode_flag::empty();
 
         // Style 0 → DEFAULT
         cursor_style(0, &mut style, &mut mode);
-        assert_eq!(style, screen_cursor_style::SCREEN_CURSOR_DEFAULT);
+        assert_eq!(style, ScreenCursorStyle::SCREEN_CURSOR_DEFAULT);
 
         // Style 1 → BLOCK with BLINKING
         cursor_style(1, &mut style, &mut mode);
-        assert_eq!(style, screen_cursor_style::SCREEN_CURSOR_BLOCK);
+        assert_eq!(style, ScreenCursorStyle::SCREEN_CURSOR_BLOCK);
         assert!(mode.contains(mode_flag::MODE_CURSOR_BLINKING));
 
         // Style 2 → BLOCK, no blinking
         cursor_style(2, &mut style, &mut mode);
-        assert_eq!(style, screen_cursor_style::SCREEN_CURSOR_BLOCK);
+        assert_eq!(style, ScreenCursorStyle::SCREEN_CURSOR_BLOCK);
         assert!(!mode.contains(mode_flag::MODE_CURSOR_BLINKING));
 
         // Style 3 → UNDERLINE with BLINKING
         cursor_style(3, &mut style, &mut mode);
-        assert_eq!(style, screen_cursor_style::SCREEN_CURSOR_UNDERLINE);
+        assert_eq!(style, ScreenCursorStyle::SCREEN_CURSOR_UNDERLINE);
         assert!(mode.contains(mode_flag::MODE_CURSOR_BLINKING));
 
         // Style 4 → UNDERLINE, no blinking
         cursor_style(4, &mut style, &mut mode);
-        assert_eq!(style, screen_cursor_style::SCREEN_CURSOR_UNDERLINE);
+        assert_eq!(style, ScreenCursorStyle::SCREEN_CURSOR_UNDERLINE);
         assert!(!mode.contains(mode_flag::MODE_CURSOR_BLINKING));
 
         // Style 5 → BAR with BLINKING
         cursor_style(5, &mut style, &mut mode);
-        assert_eq!(style, screen_cursor_style::SCREEN_CURSOR_BAR);
+        assert_eq!(style, ScreenCursorStyle::SCREEN_CURSOR_BAR);
         assert!(mode.contains(mode_flag::MODE_CURSOR_BLINKING));
 
         // Style 6 → BAR, no blinking
         cursor_style(6, &mut style, &mut mode);
-        assert_eq!(style, screen_cursor_style::SCREEN_CURSOR_BAR);
+        assert_eq!(style, ScreenCursorStyle::SCREEN_CURSOR_BAR);
         assert!(!mode.contains(mode_flag::MODE_CURSOR_BLINKING));
 
         // Style 99 → no change (unknown)
@@ -1031,7 +1031,7 @@ pub(crate) mod tests {
 
     #[test]
     fn screen_set_and_check_selection_rectangle() {
-        let mut s = screen::new(80, 24, 0);
+        let mut s = Screen::new(80, 24, 0);
         let gc = GRID_DEFAULT_CELL;
 
         // Set a rectangular selection from (2,1) to (5,3).
@@ -1053,7 +1053,7 @@ pub(crate) mod tests {
 
     #[test]
     fn screen_clear_selection_removes_it() {
-        let mut s = screen::new(80, 24, 0);
+        let mut s = Screen::new(80, 24, 0);
         let gc = GRID_DEFAULT_CELL;
 
         s.set_selection(0, 0, 10, 10, 1, 0, modekey::MODEKEY_EMACS, &gc);
@@ -1066,7 +1066,7 @@ pub(crate) mod tests {
 
     #[test]
     fn screen_hide_selection_hides_it() {
-        let mut s = screen::new(80, 24, 0);
+        let mut s = Screen::new(80, 24, 0);
         let gc = GRID_DEFAULT_CELL;
 
         s.set_selection(0, 0, 10, 10, 1, 0, modekey::MODEKEY_EMACS, &gc);
@@ -1079,7 +1079,7 @@ pub(crate) mod tests {
 
     #[test]
     fn screen_check_selection_linear_downward() {
-        let mut s = screen::new(80, 24, 0);
+        let mut s = Screen::new(80, 24, 0);
         let gc = GRID_DEFAULT_CELL;
 
         // Linear (non-rectangle) selection from (5,2) to (10,4) in vi mode.
@@ -1108,7 +1108,7 @@ pub(crate) mod tests {
 
     #[test]
     fn screen_resize_changes_dimensions() {
-        let mut s = screen::new(80, 24, 0);
+        let mut s = Screen::new(80, 24, 0);
 
         s.resize(40, 12, false);
         assert_eq!(s.grid.sx, 40);
@@ -1118,7 +1118,7 @@ pub(crate) mod tests {
 
     #[test]
     fn screen_resize_updates_scroll_region() {
-        let mut s = screen::new(80, 24, 0);
+        let mut s = Screen::new(80, 24, 0);
 
         s.resize(80, 10, false);
         assert_eq!(s.rupper, 0);
@@ -1128,7 +1128,7 @@ pub(crate) mod tests {
 
     #[test]
     fn screen_resize_grow_then_shrink() {
-        let mut s = screen::new(80, 24, 0);
+        let mut s = Screen::new(80, 24, 0);
 
         // Grow.
         s.resize(120, 40, false);
@@ -1144,7 +1144,7 @@ pub(crate) mod tests {
 
     #[test]
     fn screen_resize_minimum_1x1() {
-        let mut s = screen::new(80, 24, 0);
+        let mut s = Screen::new(80, 24, 0);
 
         s.resize(0, 0, false);
         // Should clamp to 1x1.
@@ -1159,7 +1159,7 @@ pub(crate) mod tests {
 
     #[test]
     fn screen_reinit_resets_cursor() {
-        let mut s = screen::new(80, 24, 0);
+        let mut s = Screen::new(80, 24, 0);
         s.cx = 40;
         s.cy = 12;
 
@@ -1195,11 +1195,11 @@ pub(crate) mod tests {
     /// missing option tree reads as 0.
     #[test]
     fn a_new_screen_is_the_same_with_and_without_options() {
-        let before = screen::new(80, 24, 0);
+        let before = Screen::new(80, 24, 0);
         // SAFETY: the test runs in its own process under nextest, and
         // the options are created once.
         unsafe { init_globals() };
-        let after = screen::new(80, 24, 0);
+        let after = Screen::new(80, 24, 0);
         assert_eq!(before.mode.bits(), after.mode.bits());
         assert_eq!(
             before.mode.bits(),
@@ -1210,7 +1210,7 @@ pub(crate) mod tests {
 
     #[test]
     fn alternate_screen_saves_and_restores() {
-        let mut s = screen::new(10, 4, 100);
+        let mut s = Screen::new(10, 4, 100);
         let mut cell = GRID_DEFAULT_CELL;
         cell.data = Utf8Data::single(b'x');
         s.grid.view_set_cell(2, 1, &cell);
@@ -1243,7 +1243,7 @@ pub(crate) mod tests {
 
     #[test]
     fn reinit_leaves_the_alternate_screen() {
-        let mut s = screen::new(10, 4, 0);
+        let mut s = Screen::new(10, 4, 0);
         assert!(s.alternate_on(&GRID_DEFAULT_CELL, false));
         s.reinit();
         assert!(s.saved_grid.is_none());
