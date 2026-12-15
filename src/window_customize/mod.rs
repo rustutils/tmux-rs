@@ -48,14 +48,14 @@ static WINDOW_CUSTOMIZE_DEFAULT_FORMAT: &str = concat!(
 );
 
 static WINDOW_CUSTOMIZE_MENU_ITEMS: [menu_item; 8] = [
-    menu_item::new("Select", '\r' as key_code, null_mut()),
-    menu_item::new("Expand", keyc::KEYC_RIGHT as key_code, null_mut()),
+    menu_item::new("Select", '\r' as KeyCode, null_mut()),
+    menu_item::new("Expand", keyc::KEYC_RIGHT as KeyCode, null_mut()),
     menu_item::new("", KEYC_NONE, null_mut()),
-    menu_item::new("Tag", 't' as key_code, null_mut()),
-    menu_item::new("Tag All", '\x14' as key_code, null_mut()),
-    menu_item::new("Tag None", 'T' as key_code, null_mut()),
+    menu_item::new("Tag", 't' as KeyCode, null_mut()),
+    menu_item::new("Tag All", '\x14' as KeyCode, null_mut()),
+    menu_item::new("Tag None", 'T' as KeyCode, null_mut()),
     menu_item::new("", KEYC_NONE, null_mut()),
-    menu_item::new("Cancel", 'q' as key_code, null_mut()),
+    menu_item::new("Cancel", 'q' as KeyCode, null_mut()),
 ];
 
 pub static WINDOW_CUSTOMIZE_MODE: window_mode = window_mode {
@@ -750,7 +750,7 @@ unsafe fn window_customize_draw(
     }
 }
 
-unsafe fn window_customize_menu(mode: &CustomizeMode, c: *mut client, key: key_code) {
+unsafe fn window_customize_menu(mode: &CustomizeMode, c: *mut client, key: KeyCode) {
     unsafe {
         let wp: *mut window_pane = pane_ptr_from_id(mode.data().pane);
 
@@ -969,7 +969,7 @@ impl CustomizeHost for AnswerHost {
         self.target.holds(item)
     }
 
-    fn binding(&self, table: &[u8], key: key_code) -> Option<BindingView> {
+    fn binding(&self, table: &[u8], key: KeyCode) -> Option<BindingView> {
         let bd = key_bindings_get_by_name(table, key)?;
         Some(BindingView {
             command: window_customize_print_commands(&bd.cmds),
@@ -978,7 +978,7 @@ impl CustomizeHost for AnswerHost {
         })
     }
 
-    fn set_key_repeat(&mut self, table: &[u8], key: key_code, repeat: bool) {
+    fn set_key_repeat(&mut self, table: &[u8], key: KeyCode, repeat: bool) {
         key_bindings_set_repeat(table, key, repeat);
     }
 
@@ -991,7 +991,7 @@ impl CustomizeHost for AnswerHost {
         }
     }
 
-    fn lookup_key(&self, name: &[u8]) -> Option<key_code> {
+    fn lookup_key(&self, name: &[u8]) -> Option<KeyCode> {
         let name = CString::new(name).ok()?;
         // SAFETY: the name is a NUL terminated string that lives for the
         // call.
@@ -999,17 +999,17 @@ impl CustomizeHost for AnswerHost {
         (key != KEYC_NONE && key != KEYC_UNKNOWN).then_some(key)
     }
 
-    fn set_key_commands(&mut self, table: &[u8], key: key_code, command: &[u8]) -> Result<(), String> {
+    fn set_key_commands(&mut self, table: &[u8], key: KeyCode, command: &[u8]) -> Result<(), String> {
         let cmds = window_customize_parse_commands(command)?;
         key_bindings_set_commands(table, key, cmds);
         Ok(())
     }
 
-    fn set_key_note(&mut self, table: &[u8], key: key_code, note: Option<&[u8]>) {
+    fn set_key_note(&mut self, table: &[u8], key: KeyCode, note: Option<&[u8]>) {
         key_bindings_set_note(table, key, note);
     }
 
-    fn add_key(&mut self, table: &[u8], key: key_code, command: &[u8]) -> Result<(), String> {
+    fn add_key(&mut self, table: &[u8], key: KeyCode, command: &[u8]) -> Result<(), String> {
         let cmds = window_customize_parse_commands(command)?;
         key_bindings_add(table, key, None, false, Some(cmds));
         Ok(())
@@ -1035,16 +1035,16 @@ impl CustomizeHost for AnswerHost {
         hooks_add_event(name);
     }
 
-    fn unset_key(&mut self, table: &[u8], key: key_code) {
+    fn unset_key(&mut self, table: &[u8], key: KeyCode) {
         key_bindings_remove(table, key);
     }
 
-    fn key_is_default(&self, table: &[u8], key: key_code) -> Option<bool> {
+    fn key_is_default(&self, table: &[u8], key: KeyCode) -> Option<bool> {
         let bd = key_bindings_get_by_name(table, key)?;
         key_bindings_get_default(table, key).map(|dd| dd.cmds.as_ptr() == bd.cmds.as_ptr())
     }
 
-    fn reset_key(&mut self, table: &[u8], key: key_code) {
+    fn reset_key(&mut self, table: &[u8], key: KeyCode) {
         key_bindings_reset(table, key);
     }
 
@@ -1089,7 +1089,7 @@ pub unsafe fn window_customize_change_each(
     mode: &CustomizeMode,
     item: &Option<Item>,
     _c: *mut client,
-    _key: key_code,
+    _key: KeyCode,
 ) {
     unsafe {
         // A category's line cannot be tagged.
@@ -1175,7 +1175,7 @@ pub unsafe fn window_customize_key(
     c: *mut client,
     __s: *mut session,
     _wl: Option<WinlinkId>,
-    mut key: key_code,
+    mut key: KeyCode,
     m: *mut mouse_event,
 ) {
     unsafe {

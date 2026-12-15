@@ -203,7 +203,7 @@ pub unsafe fn window_client_draw(
     }
 }
 
-pub unsafe fn window_client_menu(mode: &ClientMode, c: *mut client, key: key_code) {
+pub unsafe fn window_client_menu(mode: &ClientMode, c: *mut client, key: KeyCode) {
     unsafe {
         let wp: *mut window_pane = pane_ptr_from_id(mode.pane());
 
@@ -219,7 +219,7 @@ pub unsafe fn window_client_get_key(
     mode: &ClientMode,
     item: &Line,
     line: u32,
-) -> key_code {
+) -> KeyCode {
     unsafe {
         let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, format_flags::empty());
         format_defaults(ft, window_client_item_client(item), None, None, None);
@@ -310,7 +310,7 @@ pub unsafe fn window_client_do_detach(
     mode: &ClientMode,
     item: &Line,
     _c: *mut client,
-    key: key_code,
+    key: KeyCode,
 ) {
     unsafe {
         if mode_tree_is_current(mode, item) {
@@ -334,7 +334,7 @@ pub unsafe fn window_client_key(
     c: *mut client,
     _: *mut session,
     _wl: Option<WinlinkId>,
-    mut key: key_code,
+    mut key: KeyCode,
     m: *mut mouse_event,
 ) {
     unsafe {

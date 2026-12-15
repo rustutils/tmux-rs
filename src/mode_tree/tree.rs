@@ -22,7 +22,7 @@ use std::ffi::{CStr, CString};
 use crate::key_codes::{KEYC_WHEELDOWN_PANE, KEYC_WHEELUP_PANE};
 use crate::key_string::key_string_lookup_key;
 use crate::sort::SortCriteria;
-use crate::{KEYC_META, KEYC_NONE, KEYC_UNKNOWN, key_code};
+use crate::{KEYC_META, KEYC_NONE, KEYC_UNKNOWN, KeyCode};
 
 /// An item of the tree, valid until the next build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -51,7 +51,7 @@ pub struct Item<T> {
     /// The item's line, when it is shown.
     pub line: u32,
     /// The key that chooses it, `KEYC_NONE` for none.
-    pub key: key_code,
+    pub key: KeyCode,
     /// The key's name, empty for none.
     pub keystr: String,
 }
@@ -78,7 +78,7 @@ pub struct Line {
 }
 
 /// A mode's choice of key for an item on a line.
-pub type LineKeys<'a, T> = &'a mut dyn FnMut(&T, u32) -> key_code;
+pub type LineKeys<'a, T> = &'a mut dyn FnMut(&T, u32) -> KeyCode;
 
 /// Which way a search goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -381,8 +381,8 @@ impl<T> ModeTree<T> {
                     KEYC_UNKNOWN => KEYC_NONE,
                     key => key,
                 },
-                None if line < 10 => key_code::from(b'0') + key_code::from(line),
-                None if line < 36 => KEYC_META | (key_code::from(b'a') + key_code::from(line - 10)),
+                None if line < 10 => KeyCode::from(b'0') + KeyCode::from(line),
+                None if line < 36 => KEYC_META | (KeyCode::from(b'a') + KeyCode::from(line - 10)),
                 None => KEYC_NONE,
             };
             let item = &mut self.items[id.0];
@@ -705,11 +705,11 @@ impl<T> ModeTree<T> {
     /// A key while the help shows (3.8's `mode_tree_key`): mouse and
     /// focus keys are ignored, any other key closes the help and is used
     /// up. Returns whether the help closed.
-    pub fn help_key(&mut self, key: key_code) -> bool {
+    pub fn help_key(&mut self, key: KeyCode) -> bool {
         debug_assert!(self.help);
         if crate::KEYC_IS_MOUSE(key)
-            || key == crate::keyc::KEYC_FOCUS_IN as key_code
-            || key == crate::keyc::KEYC_FOCUS_OUT as key_code
+            || key == crate::keyc::KEYC_FOCUS_IN as KeyCode
+            || key == crate::keyc::KEYC_FOCUS_OUT as KeyCode
         {
             return false;
         }
@@ -720,7 +720,7 @@ impl<T> ModeTree<T> {
     /// Acts on a key that is not a mouse key (the tree part of
     /// `mode_tree_key`), with `mouse` when it came with a mouse event.
     /// The lines are not empty.
-    pub fn key(&mut self, key: key_code, mouse: bool) -> TreeKey {
+    pub fn key(&mut self, key: KeyCode, mouse: bool) -> TreeKey {
         use keys::*;
         debug_assert!(!self.lines.is_empty());
         let last = self.lines.len() as u32 - 1;
@@ -859,57 +859,57 @@ impl<T> ModeTree<T> {
 
 /// The keys of the tree, as patterns.
 mod keys {
-    use crate::{KEYC_CTRL, KEYC_META, KEYC_SHIFT, key_code, keyc};
+    use crate::{KEYC_CTRL, KEYC_META, KEYC_SHIFT, KeyCode, keyc};
 
-    const fn k(c: u8) -> key_code {
-        c as key_code
+    const fn k(c: u8) -> KeyCode {
+        c as KeyCode
     }
-    pub const Q: key_code = k(b'q');
-    pub const ESC: key_code = k(b'\x1b');
-    pub const CTRL_G: key_code = k(b'g') | KEYC_CTRL;
-    pub const F1: key_code = keyc::KEYC_F1 as key_code;
-    pub const CTRL_H: key_code = k(b'h') | KEYC_CTRL;
+    pub const Q: KeyCode = k(b'q');
+    pub const ESC: KeyCode = k(b'\x1b');
+    pub const CTRL_G: KeyCode = k(b'g') | KEYC_CTRL;
+    pub const F1: KeyCode = keyc::KEYC_F1 as KeyCode;
+    pub const CTRL_H: KeyCode = k(b'h') | KEYC_CTRL;
     /// C-[, which a terminal with extended keys sends apart from Escape.
-    pub const CTRL_LBRACKET: key_code = k(b'[') | KEYC_CTRL;
-    pub const K: key_code = k(b'k');
-    pub const CTRL_P: key_code = k(b'p') | KEYC_CTRL;
-    pub const J: key_code = k(b'j');
-    pub const CTRL_N: key_code = k(b'n') | KEYC_CTRL;
-    pub const UPPER_K: key_code = k(b'K');
-    pub const UPPER_J: key_code = k(b'J');
-    pub const CTRL_B: key_code = k(b'b') | KEYC_CTRL;
-    pub const CTRL_F: key_code = k(b'f') | KEYC_CTRL;
-    pub const G: key_code = k(b'g');
-    pub const UPPER_G: key_code = k(b'G');
-    pub const T: key_code = k(b't');
-    pub const UPPER_T: key_code = k(b'T');
-    pub const CTRL_T: key_code = k(b't') | KEYC_CTRL;
-    pub const UPPER_O: key_code = k(b'O');
-    pub const R: key_code = k(b'r');
-    pub const H: key_code = k(b'h');
-    pub const L: key_code = k(b'l');
-    pub const MINUS: key_code = k(b'-');
-    pub const PLUS: key_code = k(b'+');
-    pub const META_MINUS: key_code = k(b'-') | KEYC_META;
-    pub const META_PLUS: key_code = k(b'+') | KEYC_META;
-    pub const QUESTION: key_code = k(b'?');
-    pub const SLASH: key_code = k(b'/');
-    pub const CTRL_S: key_code = k(b's') | KEYC_CTRL;
-    pub const N: key_code = k(b'n');
-    pub const UPPER_N: key_code = k(b'N');
-    pub const F: key_code = k(b'f');
-    pub const C: key_code = k(b'c');
-    pub const V: key_code = k(b'v');
-    pub const UP: key_code = keyc::KEYC_UP as key_code;
-    pub const DOWN: key_code = keyc::KEYC_DOWN as key_code;
-    pub const UP_SHIFT: key_code = keyc::KEYC_UP as key_code | KEYC_SHIFT;
-    pub const DOWN_SHIFT: key_code = keyc::KEYC_DOWN as key_code | KEYC_SHIFT;
-    pub const PPAGE: key_code = keyc::KEYC_PPAGE as key_code;
-    pub const NPAGE: key_code = keyc::KEYC_NPAGE as key_code;
-    pub const HOME: key_code = keyc::KEYC_HOME as key_code;
-    pub const END: key_code = keyc::KEYC_END as key_code;
-    pub const LEFT: key_code = keyc::KEYC_LEFT as key_code;
-    pub const RIGHT: key_code = keyc::KEYC_RIGHT as key_code;
+    pub const CTRL_LBRACKET: KeyCode = k(b'[') | KEYC_CTRL;
+    pub const K: KeyCode = k(b'k');
+    pub const CTRL_P: KeyCode = k(b'p') | KEYC_CTRL;
+    pub const J: KeyCode = k(b'j');
+    pub const CTRL_N: KeyCode = k(b'n') | KEYC_CTRL;
+    pub const UPPER_K: KeyCode = k(b'K');
+    pub const UPPER_J: KeyCode = k(b'J');
+    pub const CTRL_B: KeyCode = k(b'b') | KEYC_CTRL;
+    pub const CTRL_F: KeyCode = k(b'f') | KEYC_CTRL;
+    pub const G: KeyCode = k(b'g');
+    pub const UPPER_G: KeyCode = k(b'G');
+    pub const T: KeyCode = k(b't');
+    pub const UPPER_T: KeyCode = k(b'T');
+    pub const CTRL_T: KeyCode = k(b't') | KEYC_CTRL;
+    pub const UPPER_O: KeyCode = k(b'O');
+    pub const R: KeyCode = k(b'r');
+    pub const H: KeyCode = k(b'h');
+    pub const L: KeyCode = k(b'l');
+    pub const MINUS: KeyCode = k(b'-');
+    pub const PLUS: KeyCode = k(b'+');
+    pub const META_MINUS: KeyCode = k(b'-') | KEYC_META;
+    pub const META_PLUS: KeyCode = k(b'+') | KEYC_META;
+    pub const QUESTION: KeyCode = k(b'?');
+    pub const SLASH: KeyCode = k(b'/');
+    pub const CTRL_S: KeyCode = k(b's') | KEYC_CTRL;
+    pub const N: KeyCode = k(b'n');
+    pub const UPPER_N: KeyCode = k(b'N');
+    pub const F: KeyCode = k(b'f');
+    pub const C: KeyCode = k(b'c');
+    pub const V: KeyCode = k(b'v');
+    pub const UP: KeyCode = keyc::KEYC_UP as KeyCode;
+    pub const DOWN: KeyCode = keyc::KEYC_DOWN as KeyCode;
+    pub const UP_SHIFT: KeyCode = keyc::KEYC_UP as KeyCode | KEYC_SHIFT;
+    pub const DOWN_SHIFT: KeyCode = keyc::KEYC_DOWN as KeyCode | KEYC_SHIFT;
+    pub const PPAGE: KeyCode = keyc::KEYC_PPAGE as KeyCode;
+    pub const NPAGE: KeyCode = keyc::KEYC_NPAGE as KeyCode;
+    pub const HOME: KeyCode = keyc::KEYC_HOME as KeyCode;
+    pub const END: KeyCode = keyc::KEYC_END as KeyCode;
+    pub const LEFT: KeyCode = keyc::KEYC_LEFT as KeyCode;
+    pub const RIGHT: KeyCode = keyc::KEYC_RIGHT as KeyCode;
 }
 
 /// The line `current` swaps with, given every line's depth: the next

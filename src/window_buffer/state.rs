@@ -10,7 +10,7 @@
 
 use std::ffi::CString;
 
-use crate::{PaneId, cmd_find_state, key_code};
+use crate::{PaneId, cmd_find_state, KeyCode};
 
 /// A line of the buffer mode: a paste buffer by its name, and its order
 /// number, which tells a buffer from a later one of the same name.
@@ -63,7 +63,7 @@ pub enum KeyAction {
 /// What `key` does (`window_buffer_key` after `mode_tree_key`). Keys
 /// with modifiers or outside a byte do nothing, as 3.8 compares the
 /// whole key code.
-pub fn key(key: key_code) -> KeyAction {
+pub fn key(key: KeyCode) -> KeyAction {
     match u8::try_from(key).unwrap_or(0) {
         b'e' => KeyAction::Edit,
         b'd' => KeyAction::Delete { tagged: false },
@@ -92,11 +92,11 @@ mod tests {
 
     #[test]
     fn keys_edit_delete_and_paste() {
-        assert_eq!(key('e' as key_code), KeyAction::Edit);
-        assert_eq!(key('D' as key_code), KeyAction::Delete { tagged: true });
-        assert_eq!(key('\r' as key_code), KeyAction::Paste { tagged: false });
-        assert_eq!(key('P' as key_code), KeyAction::Paste { tagged: true });
-        assert_eq!(key('d' as key_code | KEYC_META), KeyAction::None);
+        assert_eq!(key('e' as KeyCode), KeyAction::Edit);
+        assert_eq!(key('D' as KeyCode), KeyAction::Delete { tagged: true });
+        assert_eq!(key('\r' as KeyCode), KeyAction::Paste { tagged: false });
+        assert_eq!(key('P' as KeyCode), KeyAction::Paste { tagged: true });
+        assert_eq!(key('d' as KeyCode | KEYC_META), KeyAction::None);
     }
 
     #[test]

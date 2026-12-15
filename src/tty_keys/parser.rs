@@ -15,7 +15,7 @@ use super::table::{KeyTable, Lookup};
 use crate::tty_features::Features;
 use crate::{
     KEYC_CTRL, KEYC_IMPLIED_META, KEYC_IS_UNICODE, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_META, KEYC_SHIFT,
-    MOUSE_PARAM_BTN_OFF, MOUSE_PARAM_POS_OFF, MOUSE_WHEEL, c0, key_code, keyc, wchar_t,
+    MOUSE_PARAM_BTN_OFF, MOUSE_PARAM_POS_OFF, MOUSE_WHEEL, c0, KeyCode, keyc, wchar_t,
 };
 
 /// What the parser may know about the terminal besides its bytes.
@@ -140,7 +140,7 @@ pub enum Found {
     /// The start of something. More bytes or the escape timer decide.
     Partial,
     /// A key made of the first `size` bytes.
-    Key { key: key_code, size: usize },
+    Key { key: KeyCode, size: usize },
     /// A mouse report.
     Mouse { report: MouseReport, size: usize },
     /// Bytes to drop: a mouse report that makes no sense.
@@ -412,15 +412,15 @@ impl KeyParser {
     }
 
     /// A key of the table, or one UTF-8 character (`tty_keys_next1`).
-    fn key(&mut self, buf: &[u8], expired: bool) -> Seen<key_code> {
+    fn key(&mut self, buf: &[u8], expired: bool) -> Seen<KeyCode> {
         // Is this a known key?
         if let Lookup::Key { key, size, longer } = self.table.lookup(buf) {
             if longer && !expired {
                 return Seen::Partial;
             }
-            if (key & KEYC_MASK_KEY) == keyc::KEYC_PASTE_START as key_code {
+            if (key & KEYC_MASK_KEY) == keyc::KEYC_PASTE_START as KeyCode {
                 self.pasting = true;
-            } else if (key & KEYC_MASK_KEY) == keyc::KEYC_PASTE_END as key_code {
+            } else if (key & KEYC_MASK_KEY) == keyc::KEYC_PASTE_END as KeyCode {
                 self.pasting = false;
             }
             return Seen::Yes(key, size);
@@ -457,7 +457,7 @@ impl KeyParser {
     /// Extended key input (`tty_keys_extended_key`). It has two forms:
     /// \x1b[27;m;k~ and \x1b[k;mu, where k is the key as a number and m
     /// a modifier.
-    fn extended_key(buf: &[u8], cfg: KeyConfig) -> Seen<key_code> {
+    fn extended_key(buf: &[u8], cfg: KeyConfig) -> Seen<KeyCode> {
         const TMP: usize = 64;
         let len = buf.len();
 
@@ -507,16 +507,16 @@ impl KeyParser {
 
         // Store the key.
         let is_erase = cfg.erase.is_some_and(|erase| number == u32::from(erase));
-        let mut nkey: key_code = if is_erase {
-            keyc::KEYC_BSPACE as key_code
+        let mut nkey: KeyCode = if is_erase {
+            keyc::KEYC_BSPACE as KeyCode
         } else {
-            key_code::from(number)
+            KeyCode::from(number)
         };
 
         // Convert UTF-32 codepoint into internal representation.
-        if nkey != keyc::KEYC_BSPACE as key_code && (nkey & !0x7f) != 0 {
+        if nkey != keyc::KEYC_BSPACE as KeyCode && (nkey & !0x7f) != 0 {
             match Utf8Data::from_wchar(nkey as wchar_t).and_then(|d| d.encode().ok()) {
-                Some(enc) => nkey = key_code::from(enc),
+                Some(enc) => nkey = KeyCode::from(enc),
                 None => return Seen::No,
             }
         }
@@ -555,7 +555,7 @@ impl KeyParser {
         //
         // That still leaves some ambiguity, such as C-S-A vs. C-A, but
         // that's OK, and applications can handle that.
-        let onlykey: key_code = nkey & KEYC_MASK_KEY;
+        let onlykey: KeyCode = nkey & KEYC_MASK_KEY;
         if ((onlykey > 0x20 && onlykey < 0x7f) || KEYC_IS_UNICODE(nkey))
             && (nkey & KEYC_MASK_MODIFIERS) == KEYC_SHIFT
         {
@@ -1102,7 +1102,7 @@ mod tests {
         parser().next(buf, true, ERASE, ASKED)
     }
 
-    fn key(key: key_code, size: usize) -> Found {
+    fn key(key: KeyCode, size: usize) -> Found {
         Found::Key { key, size }
     }
 

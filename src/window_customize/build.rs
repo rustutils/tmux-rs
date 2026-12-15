@@ -17,7 +17,7 @@ use std::hash::{Hash, Hasher};
 use crate::cmd_::options_access::OptionTree;
 use crate::customize_preview::OptionKind;
 use crate::environ::Environ;
-use crate::key_code;
+use crate::KeyCode;
 use crate::mode_tree::{ModeTree, TreeItemId};
 use crate::options_::store::{ArrayKey, OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW};
 
@@ -55,7 +55,7 @@ pub struct OptionLine {
 /// A key binding as the build sees it.
 #[derive(Clone, Debug, Default)]
 pub struct BindingLine {
-    pub key: key_code,
+    pub key: KeyCode,
     /// The key's name.
     pub name: String,
     pub note: Option<Vec<u8>>,
@@ -709,7 +709,7 @@ mod tests {
     #[test]
     fn a_key_without_a_note_shows_the_note_before_it() {
         let binding = |key: u8, note: Option<&str>| BindingLine {
-            key: key_code::from(key),
+            key: KeyCode::from(key),
             name: (key as char).to_string(),
             note: note.map(|n| n.as_bytes().to_vec()),
             command: format!("display {}", key as char),

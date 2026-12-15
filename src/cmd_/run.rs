@@ -637,9 +637,9 @@ impl CmdHost for ItemHost {
             .collect()
     }
 
-    fn prefix_key(&mut self) -> key_code {
+    fn prefix_key(&mut self) -> KeyCode {
         // SAFETY: the global session options exist while a command runs.
-        unsafe { options_get_number_id(GLOBAL_S_OPTIONS, option_id!("prefix")) as key_code }
+        unsafe { options_get_number_id(GLOBAL_S_OPTIONS, option_id!("prefix")) as KeyCode }
     }
 
     fn user_by_name(&mut self, name: &[u8]) -> Option<(u32, Vec<u8>)> {
@@ -1799,7 +1799,7 @@ unsafe fn cmd_send_keys_inject_key(
     pane: PaneId,
     tc: *mut client,
     through_client: bool,
-    key: key_code,
+    key: KeyCode,
 ) -> *mut cmdq_item {
     unsafe {
         let target = cmdq_get_target(item);

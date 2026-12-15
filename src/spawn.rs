@@ -272,7 +272,7 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
         let mut ws: libc::winsize = zeroed();
         let mut set: libc::sigset_t = zeroed();
         let mut oldset: libc::sigset_t = zeroed();
-        let key: key_code;
+        let key: KeyCode;
 
         let wp0 = pane_ptr_from_id((*sc).wp0);
         'complete: {
@@ -697,7 +697,7 @@ pub struct Editor {
 
 /// Whether `key` leaves a mode while its editor runs: q, Escape and C-c
 /// do, any other key does nothing.
-pub fn spawn_editor_leaves_mode(key: key_code) -> bool {
+pub fn spawn_editor_leaves_mode(key: KeyCode) -> bool {
     matches!(key, 0x71 | 0x1b | 0x03)
 }
 
@@ -851,11 +851,11 @@ mod tests {
     #[test]
     fn while_editing_only_q_escape_and_c_c_do_something() {
         for key in ['q', '\x1b', '\x03'] {
-            assert!(spawn_editor_leaves_mode(key as key_code), "{key:?}");
+            assert!(spawn_editor_leaves_mode(key as KeyCode), "{key:?}");
         }
         for key in ['e', 'p', '\r'] {
-            assert!(!spawn_editor_leaves_mode(key as key_code), "{key:?}");
+            assert!(!spawn_editor_leaves_mode(key as KeyCode), "{key:?}");
         }
-        assert!(!spawn_editor_leaves_mode('q' as key_code | KEYC_META));
+        assert!(!spawn_editor_leaves_mode('q' as KeyCode | KEYC_META));
     }
 }

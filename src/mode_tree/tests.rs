@@ -3,7 +3,7 @@
 use crate::Colour;
 use super::tree::{ModeTree, Preview, SearchDir, TreeItemId, TreeKey, swap_partner};
 use crate::sort::SortCriteria;
-use crate::{KEYC_CTRL, KEYC_META, KEYC_NONE, key_code, keyc};
+use crate::{KEYC_CTRL, KEYC_META, KEYC_NONE, KeyCode, keyc};
 
 /// An item to build: its name, tag and children.
 #[derive(Clone)]
@@ -96,7 +96,7 @@ fn current_name(tree: &ModeTree<&'static str>) -> String {
 
 /// Presses a key and builds again when the tree asks, as the adapter
 /// does.
-fn press(tree: &mut ModeTree<&'static str>, specs: &[Spec], key: key_code) -> TreeKey {
+fn press(tree: &mut ModeTree<&'static str>, specs: &[Spec], key: KeyCode) -> TreeKey {
     let out = tree.key(key, false);
     if matches!(out, TreeKey::Rebuild | TreeKey::Preview) {
         build(tree, specs);
@@ -104,8 +104,8 @@ fn press(tree: &mut ModeTree<&'static str>, specs: &[Spec], key: key_code) -> Tr
     out
 }
 
-fn ch(c: char) -> key_code {
-    c as key_code
+fn ch(c: char) -> KeyCode {
+    c as KeyCode
 }
 
 #[test]
@@ -257,7 +257,7 @@ fn left_collapses_then_goes_to_the_parent() {
     let specs = sessions();
     let mut tree = built(&specs);
     tree.key(ch('3'), false);
-    assert_eq!(press(&mut tree, &specs, keyc::KEYC_LEFT as key_code), TreeKey::Rebuild);
+    assert_eq!(press(&mut tree, &specs, keyc::KEYC_LEFT as KeyCode), TreeKey::Rebuild);
     assert_eq!(current_name(&tree), "a1");
     assert_eq!(picture(&tree)[2], "  a1+");
     press(&mut tree, &specs, ch('-'));
@@ -305,7 +305,7 @@ fn pages_home_and_end() {
     let specs: Vec<Spec> = (0..50).map(|i| spec(&format!("i{i}"), i, vec![])).collect();
     let mut tree = built(&specs);
     tree.height = 10;
-    tree.key(keyc::KEYC_NPAGE as key_code, false);
+    tree.key(keyc::KEYC_NPAGE as KeyCode, false);
     assert_eq!((tree.current, tree.offset), (10, 1));
     tree.key(ch('G'), false);
     assert_eq!((tree.current, tree.offset), (49, 40));
@@ -486,7 +486,7 @@ fn keys_that_need_the_mode_come_back() {
     let specs = sessions();
     let mut tree = built(&specs);
     assert_eq!(tree.key(ch('q'), false), TreeKey::Close);
-    for close in [0x1b, b'[' as key_code | KEYC_CTRL, b'g' as key_code | KEYC_CTRL] {
+    for close in [0x1b, b'[' as KeyCode | KEYC_CTRL, b'g' as KeyCode | KEYC_CTRL] {
         assert_eq!(tree.key(close, false), TreeKey::Close);
     }
     assert_eq!(tree.key(ch('/'), false), TreeKey::SearchPrompt);
@@ -510,14 +510,14 @@ fn keys_that_need_the_mode_come_back() {
 fn the_help_opens_with_f1_and_c_h_and_any_other_key_closes_it() {
     let specs = sessions();
     let mut tree = built(&specs);
-    for open in [keyc::KEYC_F1 as key_code, b'h' as key_code | KEYC_CTRL] {
+    for open in [keyc::KEYC_F1 as KeyCode, b'h' as KeyCode | KEYC_CTRL] {
         assert_eq!(tree.key(open, false), TreeKey::Pass);
         assert!(tree.help);
         // Mouse and focus keys leave it open.
         for ignored in [
             crate::key_codes::KEYC_MOUSEDOWN1_PANE,
-            keyc::KEYC_FOCUS_IN as key_code,
-            keyc::KEYC_FOCUS_OUT as key_code,
+            keyc::KEYC_FOCUS_IN as KeyCode,
+            keyc::KEYC_FOCUS_OUT as KeyCode,
         ] {
             assert!(!tree.help_key(ignored));
             assert!(tree.help);
@@ -659,32 +659,32 @@ fn some_of_children(rng: &mut Rng, all: &[Spec]) -> Vec<Spec> {
     kept
 }
 
-const KEYS: &[key_code] = &[
-    'q' as key_code,
-    'k' as key_code,
-    'j' as key_code,
-    'K' as key_code,
-    'J' as key_code,
-    'g' as key_code,
-    'G' as key_code,
-    't' as key_code,
-    'T' as key_code,
-    'h' as key_code,
-    'l' as key_code,
-    '-' as key_code,
-    '+' as key_code,
-    'n' as key_code,
-    'N' as key_code,
-    'v' as key_code,
-    '1' as key_code,
-    '5' as key_code,
-    keyc::KEYC_PPAGE as key_code,
-    keyc::KEYC_NPAGE as key_code,
-    keyc::KEYC_HOME as key_code,
-    keyc::KEYC_END as key_code,
-    't' as key_code | KEYC_CTRL,
-    '-' as key_code | KEYC_META,
-    '+' as key_code | KEYC_META,
+const KEYS: &[KeyCode] = &[
+    'q' as KeyCode,
+    'k' as KeyCode,
+    'j' as KeyCode,
+    'K' as KeyCode,
+    'J' as KeyCode,
+    'g' as KeyCode,
+    'G' as KeyCode,
+    't' as KeyCode,
+    'T' as KeyCode,
+    'h' as KeyCode,
+    'l' as KeyCode,
+    '-' as KeyCode,
+    '+' as KeyCode,
+    'n' as KeyCode,
+    'N' as KeyCode,
+    'v' as KeyCode,
+    '1' as KeyCode,
+    '5' as KeyCode,
+    keyc::KEYC_PPAGE as KeyCode,
+    keyc::KEYC_NPAGE as KeyCode,
+    keyc::KEYC_HOME as KeyCode,
+    keyc::KEYC_END as KeyCode,
+    't' as KeyCode | KEYC_CTRL,
+    '-' as KeyCode | KEYC_META,
+    '+' as KeyCode | KEYC_META,
 ];
 
 /// Random trees, heights and keys, with a rebuild now and then from a

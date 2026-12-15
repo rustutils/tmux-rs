@@ -64,7 +64,7 @@ use crate::cmd_::options_access::{OptionAccess, OptionTree};
 use crate::monitor::store::{MonitorFlags, MonitorTarget};
 use crate::{
     ClientId, ItemId, PaneId, SessionId, WindowId, WinlinkId, args, args_value, cmd_find_flags, cmd_find_type,
-    cmd_parse_input_flags, key_code,
+    cmd_parse_input_flags, KeyCode,
 };
 
 /// What a command returns.
@@ -177,7 +177,7 @@ pub enum CmdEffect {
     /// Bind a key (bind-key).
     BindKey {
         table: Vec<u8>,
-        key: key_code,
+        key: KeyCode,
         note: Option<Vec<u8>>,
         repeat: bool,
         commands: Option<ParsedCommands>,
@@ -371,11 +371,11 @@ pub enum PaneOutputState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SentKey {
     /// One key. A failure moves the queue place to the end.
-    Key(key_code),
+    Key(KeyCode),
     /// A key by its name, with the keys of the name's characters sent
     /// instead when the pane refuses the key (which depends on the
     /// pane's modes when it is sent, so the adapter decides).
-    Named { key: key_code, fallback: Vec<key_code> },
+    Named { key: KeyCode, fallback: Vec<KeyCode> },
     /// Nothing sent, the queue place goes back to the command's item
     /// (C returns the item for a -H value that is not a byte).
     Skip,
@@ -492,7 +492,7 @@ impl FormatValue {
 pub struct ListedBinding {
     /// The name of its table.
     pub table: Vec<u8>,
-    pub key: key_code,
+    pub key: KeyCode,
     pub note: Option<Vec<u8>>,
     /// Whether it repeats (bind-key -r).
     pub repeat: bool,
@@ -596,7 +596,7 @@ pub trait CmdHost {
     fn key_bindings(&mut self, table: Option<&[u8]>, criteria: &SortCriteria) -> Vec<ListedBinding>;
 
     /// The prefix option.
-    fn prefix_key(&mut self) -> key_code;
+    fn prefix_key(&mut self) -> KeyCode;
 
     /// The user called `name`: its ID and name as the database spells
     /// it.
@@ -862,7 +862,7 @@ pub struct CmdCtx<'a> {
     now: i64,
     buffer_limit: u32,
     parse_flags: cmd_parse_input_flags,
-    event_key: key_code,
+    event_key: KeyCode,
     in_global_queue: bool,
     effects: Vec<CmdEffect>,
 }
@@ -901,7 +901,7 @@ pub struct CmdCtxParts {
     pub parse_flags: cmd_parse_input_flags,
     /// The key of the event that ran the command (a binding's key), or
     /// `KEYC_NONE`.
-    pub event_key: key_code,
+    pub event_key: KeyCode,
     /// Whether the command's item is the one the global queue is
     /// running (`cmdq_running(NULL) == item`): a hook or the
     /// configuration, not a client's own command.
@@ -1097,7 +1097,7 @@ impl<'a> CmdCtx<'a> {
     }
 
     /// The key of the event that ran the command, `KEYC_NONE` if none.
-    pub fn event_key(&self) -> key_code {
+    pub fn event_key(&self) -> KeyCode {
         self.event_key
     }
 
@@ -1517,7 +1517,7 @@ pub(crate) mod testing {
     use crate::sort::SortCriteria;
     use crate::{
         ClientId, PaneId, SessionId, WindowId, WinlinkId, args, args_entry, args_value, cmd_parse_input_flags,
-        key_code,
+        KeyCode,
     };
 
     /// A host that answers from tables. An expansion is the template
@@ -1536,7 +1536,7 @@ pub(crate) mod testing {
         pub panes: Vec<(WinlinkId, Vec<PaneId>)>,
         pub clients: Vec<(ClientId, Option<SessionId>)>,
         pub bindings: Vec<ListedBinding>,
-        pub prefix: key_code,
+        pub prefix: KeyCode,
         pub users: Vec<(u32, Vec<u8>)>,
         pub groups: Vec<(u32, Vec<u8>)>,
         pub uid: u32,
@@ -1719,7 +1719,7 @@ pub(crate) mod testing {
                 .collect()
         }
 
-        fn prefix_key(&mut self) -> key_code {
+        fn prefix_key(&mut self) -> KeyCode {
             self.prefix
         }
 

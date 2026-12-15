@@ -18,7 +18,7 @@
 
 use crate::bitstr::BitStr;
 use crate::fuzzy::FuzzyMatch;
-use crate::{KEYC_CTRL, SessionId, key_code, keyc};
+use crate::{KEYC_CTRL, SessionId, KeyCode, keyc};
 
 /// What the mode lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,29 +48,29 @@ pub enum Action {
     /// Escape, C-[, C-c or C-g: leave.
     Leave,
     /// Anything else, with C-p and C-k made Up and C-n and C-j Down.
-    Key(key_code),
+    Key(KeyCode),
 }
 
-const UP: key_code = keyc::KEYC_UP as key_code;
-const DOWN: key_code = keyc::KEYC_DOWN as key_code;
-const PPAGE: key_code = keyc::KEYC_PPAGE as key_code;
-const NPAGE: key_code = keyc::KEYC_NPAGE as key_code;
-const HOME: key_code = keyc::KEYC_HOME as key_code;
-const END: key_code = keyc::KEYC_END as key_code;
+const UP: KeyCode = keyc::KEYC_UP as KeyCode;
+const DOWN: KeyCode = keyc::KEYC_DOWN as KeyCode;
+const PPAGE: KeyCode = keyc::KEYC_PPAGE as KeyCode;
+const NPAGE: KeyCode = keyc::KEYC_NPAGE as KeyCode;
+const HOME: KeyCode = keyc::KEYC_HOME as KeyCode;
+const END: KeyCode = keyc::KEYC_END as KeyCode;
 
-const fn ctrl(c: u8) -> key_code {
-    c as key_code | KEYC_CTRL
+const fn ctrl(c: u8) -> KeyCode {
+    c as KeyCode | KEYC_CTRL
 }
 
 /// What `key` does before the prompt sees it.
-pub fn action(key: key_code) -> Action {
+pub fn action(key: KeyCode) -> Action {
     let key = match key {
         k if k == ctrl(b'p') || k == ctrl(b'k') => UP,
         k if k == ctrl(b'n') || k == ctrl(b'j') => DOWN,
         k => k,
     };
     match key {
-        k if k == b'\r' as key_code => Action::Run,
+        k if k == b'\r' as KeyCode => Action::Run,
         k if k == 0x1b || k == ctrl(b'[') || k == ctrl(b'c') || k == ctrl(b'g') => Action::Leave,
         k => Action::Key(k),
     }
@@ -186,7 +186,7 @@ impl Switch {
     /// Moves for a key the prompt left (the end of `window_switch_key`):
     /// Up and Down wrap round, Page Up and Page Down move by a screen,
     /// Home and End go to the ends.
-    pub fn navigate(&mut self, key: key_code, sy: u32) {
+    pub fn navigate(&mut self, key: KeyCode, sy: u32) {
         let (current, size) = (self.current, self.len());
         match key {
             UP if size != 0 => self.set_current(if current == 0 { size - 1 } else { current - 1 }, sy),
@@ -270,7 +270,7 @@ mod tests {
 
     #[test]
     fn keys_before_the_prompt() {
-        assert_eq!(action(b'\r' as key_code), Action::Run);
+        assert_eq!(action(b'\r' as KeyCode), Action::Run);
         for k in [0x1b, ctrl(b'['), ctrl(b'c'), ctrl(b'g')] {
             assert_eq!(action(k), Action::Leave);
         }
@@ -278,7 +278,7 @@ mod tests {
         assert_eq!(action(ctrl(b'k')), Action::Key(UP));
         assert_eq!(action(ctrl(b'n')), Action::Key(DOWN));
         assert_eq!(action(ctrl(b'j')), Action::Key(DOWN));
-        assert_eq!(action(b'q' as key_code), Action::Key(b'q' as key_code));
+        assert_eq!(action(b'q' as KeyCode), Action::Key(b'q' as KeyCode));
     }
 
     #[test]

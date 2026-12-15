@@ -171,7 +171,7 @@ struct TablesEnv {
 impl KeyEnv for TablesEnv {
     type Binding = KeyBinding;
 
-    fn binding(&mut self, table: &KeyTableRef, key: key_code) -> Option<Bound<KeyBinding>> {
+    fn binding(&mut self, table: &KeyTableRef, key: KeyCode) -> Option<Bound<KeyBinding>> {
         key_bindings_get(table, key).map(|bd| Bound {
             repeat: bd.repeat,
             key: bd.key,
@@ -928,7 +928,7 @@ pub unsafe fn server_client_exec(c: *mut client, cmd: *const u8) {
 }
 
 /// Check for mouse keys.
-pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -> key_code {
+pub unsafe fn server_client_check_mouse(c: *mut client, event: *mut key_event) -> KeyCode {
     unsafe {
         let m = &raw mut (*event).m;
         let s = client_get_session(c);
@@ -1069,7 +1069,7 @@ unsafe fn server_client_mouse_view(c: *mut client, s: *mut session) -> MouseView
 
 /// Track bracketed paste. The start and end keys turn it on and off and
 /// are handled as ordinary keys. Returns whether `key` is inside a paste.
-pub unsafe fn server_client_is_bracket_paste(c: *mut client, key: key_code) -> bool {
+pub unsafe fn server_client_is_bracket_paste(c: *mut client, key: KeyCode) -> bool {
     unsafe {
         if key & KEYC_MASK_KEY == keyc::KEYC_PASTE_START as u64 {
             (*c).flags |= client_flag::BRACKETPASTING;
@@ -1285,8 +1285,8 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, mut ev: key_event
                 };
                 let so = (*s).options;
                 let options = KeyOptions {
-                    prefix: options_get_number_id(so, option_id!("prefix")) as key_code,
-                    prefix2: options_get_number_id(so, option_id!("prefix2")) as key_code,
+                    prefix: options_get_number_id(so, option_id!("prefix")) as KeyCode,
+                    prefix2: options_get_number_id(so, option_id!("prefix2")) as KeyCode,
                     prefix_timeout: options_get_number_id(GLOBAL_OPTIONS, option_id!("prefix-timeout"))
                         as u64,
                     repeat_time: options_get_number_id(so, option_id!("repeat-time")) as u32,
@@ -1350,7 +1350,7 @@ pub unsafe fn server_client_key_callback(item: *mut cmdq_item, mut ev: key_event
 ///
 /// # Safety
 /// `wp` must be null or a valid pane.
-unsafe fn server_client_handle_dead_key(wp: *mut window_pane, key: key_code) -> bool {
+unsafe fn server_client_handle_dead_key(wp: *mut window_pane, key: KeyCode) -> bool {
     unsafe {
         if wp.is_null()
             || !(*wp).flags.intersects(window_pane_flags::PANE_EXITED)
@@ -1453,11 +1453,11 @@ unsafe fn server_client_handle_key0(
 
         // Theme reports are handled before overlays, so they work also
         // when a popup is open.
-        if event.key == keyc::KEYC_REPORT_LIGHT_THEME as key_code {
+        if event.key == keyc::KEYC_REPORT_LIGHT_THEME as KeyCode {
             server_client_report_theme(c, colour::ClientTheme::Light);
             return None;
         }
-        if event.key == keyc::KEYC_REPORT_DARK_THEME as key_code {
+        if event.key == keyc::KEYC_REPORT_DARK_THEME as KeyCode {
             server_client_report_theme(c, colour::ClientTheme::Dark);
             return None;
         }
@@ -1493,7 +1493,7 @@ unsafe fn server_client_handle_key0(
                 let modal = (*winlink_window(wl)).state.modal == Some(PaneId((*wp).id));
                 if modal
                     && flags.intersects(window_pane_flags::PANE_CLOSEONCANCEL)
-                    && (event.key == 0o33 || event.key == b'c' as key_code | KEYC_CTRL)
+                    && (event.key == 0o33 || event.key == b'c' as KeyCode | KEYC_CTRL)
                 {
                     server_kill_pane(wp);
                     return None;

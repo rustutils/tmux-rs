@@ -230,7 +230,7 @@ mod tests {
     use crate::environ::EnvironFlags;
     use crate::options_::store::ArrayKey;
     use crate::window_customize::answer::tests::{Host, array, option, plain};
-    use crate::{PaneId, SessionId, WindowId, WinlinkId, key_code};
+    use crate::{PaneId, SessionId, WindowId, WinlinkId, KeyCode};
 
     const TARGET: Target = Target {
         session: Some(SessionId(1)),
@@ -313,7 +313,7 @@ mod tests {
 
     #[test]
     fn a_key_s_lines() {
-        let a = key_code::from(b'a');
+        let a = KeyCode::from(b'a');
         let mut h = Host {
             keys: vec![(b"t".to_vec(), a, b"display a".to_vec(), b"a note".to_vec())],
             ..Host::default()
@@ -325,7 +325,7 @@ mod tests {
         assert_eq!(ask.input, b"a note");
         assert!(matches!(set_key(&mut h, &item, "Repeat"), Asked::Changed));
         assert_eq!(h.repeating, [a]);
-        let unbound = Item::key(b"t", key_code::from(b'b'), "b".into());
+        let unbound = Item::key(b"t", KeyCode::from(b'b'), "b".into());
         assert!(matches!(set_key(&mut h, &unbound, "Command"), Asked::Nothing));
     }
 

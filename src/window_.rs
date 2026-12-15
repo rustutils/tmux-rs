@@ -1771,7 +1771,7 @@ pub unsafe fn window_pane_clear_modes(wp: *mut window_pane) {
     }
 }
 
-unsafe fn window_pane_copy_key(wp: *mut window_pane, key: key_code) {
+unsafe fn window_pane_copy_key(wp: *mut window_pane, key: KeyCode) {
     unsafe {
         for loop_ in window_panes(window_pane_window(wp)) {
             if loop_ != wp
@@ -1808,7 +1808,7 @@ unsafe fn window_pane_copy_paste(wp: *mut window_pane, buf: &[u8]) {
 /// without key processing. The bracketed paste start and end sequences
 /// only go to a pane that turned bracketed paste on. Panes in a mode get
 /// nothing, like C tmux.
-pub unsafe fn window_pane_paste(wp: *mut window_pane, key: key_code, buf: &[u8]) {
+pub unsafe fn window_pane_paste(wp: *mut window_pane, key: KeyCode, buf: &[u8]) {
     unsafe {
         if !(*wp).modes.is_empty() {
             return;
@@ -1834,7 +1834,7 @@ pub unsafe fn window_pane_key(
     c: *mut client,
     s: *mut session,
     wl: Option<WinlinkId>,
-    mut key: key_code,
+    mut key: KeyCode,
     m: *mut mouse_event,
 ) -> i32 {
     if KEYC_IS_MOUSE(key) && m.is_null() {

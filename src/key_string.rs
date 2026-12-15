@@ -18,11 +18,11 @@ unsafe impl Sync for key_string_table_entry {}
 #[derive(Copy, Clone)]
 struct key_string_table_entry {
     string: &'static str,
-    key: key_code,
+    key: KeyCode,
 }
 
 impl key_string_table_entry {
-    const fn new(string: &'static str, key: key_code) -> Self {
+    const fn new(string: &'static str, key: KeyCode) -> Self {
         Self { string, key }
     }
 }
@@ -56,7 +56,7 @@ static KEY_STRING_TABLE: [key_string_table_entry; 79] = [
         key_string_table_entry::new("PageUp", keyc::KEYC_PPAGE as u64 | KEYC_IMPLIED_META),
         key_string_table_entry::new("PgUp", keyc::KEYC_PPAGE as u64 | KEYC_IMPLIED_META),
         key_string_table_entry::new("BTab", keyc::KEYC_BTAB as u64),
-        key_string_table_entry::new("Space", ' ' as key_code),
+        key_string_table_entry::new("Space", ' ' as KeyCode),
         key_string_table_entry::new("BSpace", keyc::KEYC_BSPACE as u64),
         // C0 control characters, with the exception of Tab, Enter,
         // and Esc, should never appear as keys. We still render them,
@@ -127,7 +127,7 @@ static KEY_STRING_TABLE: [key_string_table_entry; 79] = [
 ];
 
 /// Find key string in table.
-pub unsafe fn key_string_search_table(string: *const u8) -> key_code {
+pub unsafe fn key_string_search_table(string: *const u8) -> KeyCode {
     unsafe {
         for key_string in &KEY_STRING_TABLE {
             if strcaseeq_(string, key_string.string) {
@@ -149,9 +149,9 @@ pub unsafe fn key_string_search_table(string: *const u8) -> key_code {
 }
 
 /// Find modifiers.
-pub unsafe fn key_string_get_modifiers(string: *mut *const u8) -> key_code {
+pub unsafe fn key_string_get_modifiers(string: *mut *const u8) -> KeyCode {
     unsafe {
-        let mut modifiers: key_code = 0;
+        let mut modifiers: KeyCode = 0;
 
         while **string != b'\0' && *(*string).add(1) == b'-' {
             match **string {
@@ -181,7 +181,7 @@ const MB_LEN_MAX: usize = 16;
 
 /// The key named by `name` (`key_string_lookup_string` on bytes): None for a
 /// name that is no key or holds a NUL.
-pub fn key_string_lookup_bytes(name: &[u8]) -> Option<key_code> {
+pub fn key_string_lookup_bytes(name: &[u8]) -> Option<KeyCode> {
     let key = key_string_lookup_name(name);
     (key != KEYC_NONE && key != KEYC_UNKNOWN).then_some(key)
 }
@@ -189,7 +189,7 @@ pub fn key_string_lookup_bytes(name: &[u8]) -> Option<key_code> {
 /// The key named by `name` as `key_string_lookup_string` returns it:
 /// `KEYC_UNKNOWN` for a name that is no key or holds a NUL, `KEYC_NONE` for
 /// "None".
-pub fn key_string_lookup_name(name: &[u8]) -> key_code {
+pub fn key_string_lookup_name(name: &[u8]) -> KeyCode {
     let Ok(name) = CString::new(name) else {
         return KEYC_UNKNOWN;
     };
@@ -198,10 +198,10 @@ pub fn key_string_lookup_name(name: &[u8]) -> key_code {
 }
 
 /// Lookup a string and convert to a key value.
-pub unsafe fn key_string_lookup_string(mut string: *const u8) -> key_code {
+pub unsafe fn key_string_lookup_string(mut string: *const u8) -> KeyCode {
     unsafe {
-        let mut key: key_code;
-        let mut modifiers: key_code = 0;
+        let mut key: KeyCode;
+        let mut modifiers: KeyCode = 0;
         let mut u: u32 = 0;
         let mut ud: Utf8Data = Utf8Data::empty();
 
@@ -212,7 +212,7 @@ pub unsafe fn key_string_lookup_string(mut string: *const u8) -> key_code {
             return KEYC_NONE;
         }
         if strcaseeq_(string, "Any") {
-            return keyc::KEYC_ANY as key_code;
+            return keyc::KEYC_ANY as KeyCode;
         }
 
         // Is this a hexadecimal value?
@@ -295,7 +295,7 @@ pub unsafe fn key_string_lookup_string(mut string: *const u8) -> key_code {
 ///
 /// A literal key (from send-keys -H) is its byte. C prints a byte above
 /// 0x7f as it is, here it becomes U+FFFD so the name is valid UTF-8.
-pub fn key_string_lookup_key(mut key: key_code, with_flags: i32) -> String {
+pub fn key_string_lookup_key(mut key: KeyCode, with_flags: i32) -> String {
     let saved = key;
     let mut out = String::new();
 
@@ -415,12 +415,12 @@ mod tests {
     #[test]
     fn lookup_single_ascii_chars() {
         unsafe {
-            assert_eq!(key_string_lookup_string(c"a".as_ptr().cast()), b'a' as key_code);
+            assert_eq!(key_string_lookup_string(c"a".as_ptr().cast()), b'a' as KeyCode);
             // User keys go up to User1000, as in 3.8.
             assert_eq!(key_string_lookup_string(c"User1000".as_ptr().cast()), KEYC_USER + 1000);
             assert_eq!(key_string_lookup_string(c"User1001".as_ptr().cast()), KEYC_UNKNOWN);
-            assert_eq!(key_string_lookup_string(c"z".as_ptr().cast()), b'z' as key_code);
-            assert_eq!(key_string_lookup_string(c"0".as_ptr().cast()), b'0' as key_code);
+            assert_eq!(key_string_lookup_string(c"z".as_ptr().cast()), b'z' as KeyCode);
+            assert_eq!(key_string_lookup_string(c"0".as_ptr().cast()), b'0' as KeyCode);
         }
     }
 
@@ -428,14 +428,14 @@ mod tests {
     fn lookup_control_keys() {
         unsafe {
             let key = key_string_lookup_string(c"C-a".as_ptr().cast());
-            assert_eq!(key, b'a' as key_code | KEYC_CTRL);
+            assert_eq!(key, b'a' as KeyCode | KEYC_CTRL);
 
             let key = key_string_lookup_string(c"C-z".as_ptr().cast());
-            assert_eq!(key, b'z' as key_code | KEYC_CTRL);
+            assert_eq!(key, b'z' as KeyCode | KEYC_CTRL);
 
             // C-Space should parse: Space maps to ' ' with KEYC_CTRL
             let key = key_string_lookup_string(c"C-Space".as_ptr().cast());
-            assert_eq!(key, b' ' as key_code | KEYC_CTRL);
+            assert_eq!(key, b' ' as KeyCode | KEYC_CTRL);
         }
     }
 
@@ -443,11 +443,11 @@ mod tests {
     fn lookup_meta_keys() {
         unsafe {
             let key = key_string_lookup_string(c"M-a".as_ptr().cast());
-            assert_eq!(key, b'a' as key_code | KEYC_META);
+            assert_eq!(key, b'a' as KeyCode | KEYC_META);
 
             // M-C-a should have both meta and control
             let key = key_string_lookup_string(c"M-C-a".as_ptr().cast());
-            assert_eq!(key, b'a' as key_code | KEYC_META | KEYC_CTRL);
+            assert_eq!(key, b'a' as KeyCode | KEYC_META | KEYC_CTRL);
         }
     }
 
@@ -455,19 +455,19 @@ mod tests {
     fn lookup_special_keys() {
         unsafe {
             let key = key_string_lookup_string(c"Enter".as_ptr().cast());
-            assert_eq!(key, c0::C0_CR as key_code);
+            assert_eq!(key, c0::C0_CR as KeyCode);
 
             let key = key_string_lookup_string(c"Tab".as_ptr().cast());
-            assert_eq!(key, c0::C0_HT as key_code);
+            assert_eq!(key, c0::C0_HT as KeyCode);
 
             let key = key_string_lookup_string(c"Escape".as_ptr().cast());
-            assert_eq!(key, c0::C0_ESC as key_code);
+            assert_eq!(key, c0::C0_ESC as KeyCode);
 
             let key = key_string_lookup_string(c"Space".as_ptr().cast());
-            assert_eq!(key, b' ' as key_code);
+            assert_eq!(key, b' ' as KeyCode);
 
             let key = key_string_lookup_string(c"BSpace".as_ptr().cast());
-            assert_eq!(key, keyc::KEYC_BSPACE as key_code);
+            assert_eq!(key, keyc::KEYC_BSPACE as KeyCode);
         }
     }
 
@@ -530,31 +530,31 @@ mod tests {
 
     #[test]
     fn lookup_key_single_char() {
-        let s = key_string_lookup_key(b'a' as key_code, 0);
+        let s = key_string_lookup_key(b'a' as KeyCode, 0);
         assert_eq!(s, "a");
     }
 
     #[test]
     fn lookup_key_special() {
-        let s = key_string_lookup_key(c0::C0_CR as key_code, 0);
+        let s = key_string_lookup_key(c0::C0_CR as KeyCode, 0);
         assert_eq!(s, "Enter");
 
-        let s = key_string_lookup_key(c0::C0_HT as key_code, 0);
+        let s = key_string_lookup_key(c0::C0_HT as KeyCode, 0);
         assert_eq!(s, "Tab");
 
-        let s = key_string_lookup_key(c0::C0_ESC as key_code, 0);
+        let s = key_string_lookup_key(c0::C0_ESC as KeyCode, 0);
         assert_eq!(s, "Escape");
     }
 
     #[test]
     fn lookup_key_with_modifiers() {
-        let s = key_string_lookup_key(b'a' as key_code | KEYC_CTRL, 0);
+        let s = key_string_lookup_key(b'a' as KeyCode | KEYC_CTRL, 0);
         assert_eq!(s, "C-a");
 
-        let s = key_string_lookup_key(b'a' as key_code | KEYC_META, 0);
+        let s = key_string_lookup_key(b'a' as KeyCode | KEYC_META, 0);
         assert_eq!(s, "M-a");
 
-        let s = key_string_lookup_key(b'a' as key_code | KEYC_CTRL | KEYC_META, 0);
+        let s = key_string_lookup_key(b'a' as KeyCode | KEYC_CTRL | KEYC_META, 0);
         assert_eq!(s, "C-M-a");
     }
 
@@ -671,7 +671,7 @@ mod tests {
             for &b in &bytes[1..] {
                 ud.append(b);
             }
-            let key = ud.encode().unwrap() as key_code;
+            let key = ud.encode().unwrap() as KeyCode;
             assert_eq!(key_string_lookup_key(key, 0), name);
             assert_eq!(key_string_lookup_key(key | KEYC_META, 0), format!("M-{name}"));
         }
@@ -686,15 +686,15 @@ mod tests {
         assert_eq!(key_string_lookup_key(127, 0), "C-?");
         // Keys above 0x7f are packed characters, not code points (see
         // unicode_keys_print_as_their_character).
-        assert_eq!(key_string_lookup_key(KEYC_LITERAL | b'x' as key_code, 0), "x");
+        assert_eq!(key_string_lookup_key(KEYC_LITERAL | b'x' as KeyCode, 0), "x");
         assert_eq!(key_string_lookup_key(KEYC_UNKNOWN, 0), "Unknown");
     }
 
     #[test]
     fn lookup_key_with_flags() {
-        let key = b'a' as key_code | KEYC_META | KEYC_IMPLIED_META | KEYC_SENT;
+        let key = b'a' as KeyCode | KEYC_META | KEYC_IMPLIED_META | KEYC_SENT;
         assert_eq!(key_string_lookup_key(key, 0), "M-a");
         assert_eq!(key_string_lookup_key(key, 1), "M-a[IS]");
-        assert_eq!(key_string_lookup_key(KEYC_LITERAL | b'x' as key_code, 1), "x[L]");
+        assert_eq!(key_string_lookup_key(KEYC_LITERAL | b'x' as KeyCode, 1), "x[L]");
     }
 }

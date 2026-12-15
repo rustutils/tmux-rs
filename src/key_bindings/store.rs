@@ -35,8 +35,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-/// A key code with its flags masked off.
-pub type KeyCode = u64;
+use crate::KeyCode;
 
 /// Identifies a key table. Never reused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

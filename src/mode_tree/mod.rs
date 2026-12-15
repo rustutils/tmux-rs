@@ -60,19 +60,19 @@ pub struct ModeTreeCallbacks<D, I> {
 }
 
 /// Runs a key chosen from the mode's menu, for the client that chose.
-pub type MenuFn<D, I> = unsafe fn(&ChooseMode<D, I>, *mut client, key_code);
+pub type MenuFn<D, I> = unsafe fn(&ChooseMode<D, I>, *mut client, KeyCode);
 /// How many lines the preview wants on a screen of the height given.
 pub type HeightFn<D, I> = fn(&ChooseMode<D, I>, u32) -> u32;
 /// Whether an item matches a search, ignoring the case of ASCII letters
 /// when the last argument is set (the search is in lower case).
 pub type SearchFn<D, I> = unsafe fn(&ChooseMode<D, I>, &I, &CStr, bool) -> bool;
 /// The key that chooses an item on a line.
-pub type KeyFn<D, I> = unsafe fn(&ChooseMode<D, I>, &I, u32) -> key_code;
+pub type KeyFn<D, I> = unsafe fn(&ChooseMode<D, I>, &I, u32) -> KeyCode;
 /// Swaps the items of two lines.
 pub type SwapFn<D, I> = unsafe fn(&ChooseMode<D, I>, &I, &I, &SortCriteria) -> bool;
 
 /// A function [`mode_tree_each_tagged`] calls for each item.
-pub type mode_tree_each_cb<D, I> = unsafe fn(&ChooseMode<D, I>, &I, *mut client, key_code);
+pub type mode_tree_each_cb<D, I> = unsafe fn(&ChooseMode<D, I>, &I, *mut client, KeyCode);
 
 /// The callback of a prompt in a mode: gets the mode, the client that
 /// answered (null when none or gone) and the answer (`None` when the
@@ -340,7 +340,7 @@ pub unsafe fn mode_tree_each_tagged<D, I: Clone>(
     mode: &ChooseMode<D, I>,
     cb: mode_tree_each_cb<D, I>,
     c: *mut client,
-    key: key_code,
+    key: KeyCode,
     current: i32,
 ) {
     let items: Vec<I> = {
@@ -494,7 +494,7 @@ pub unsafe fn mode_tree_build<D, I: Clone>(mode: &ChooseMode<D, I>) {
             Some(keycb) => {
                 // SAFETY: the mode's key callback reads its data, which
                 // is not borrowed while the tree is built.
-                let mut keys = |item: &I, line: u32| -> key_code { keycb(mode, item, line) };
+                let mut keys = |item: &I, line: u32| -> KeyCode { keycb(mode, item, line) };
                 tree.build_lines(Some(&mut keys));
             }
             None => tree.build_lines(None),
@@ -757,7 +757,7 @@ pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
             // item holds the mode.
             let accept = cmdq_get_closure("mode_tree_prompt_accept", move |item| {
                 let c = cmdq_get_client(item);
-                let mut key = b'y' as key_code;
+                let mut key = b'y' as KeyCode;
                 if mode.prompt.borrow().is_some() && !c.is_null() {
                     mode_tree_key(&mode, c, &mut key, null_mut(), None, None);
                 }
@@ -805,7 +805,7 @@ fn mode_tree_prompt_fire<D, I>(mode: &Rc<ChooseMode<D, I>>, fire: Fire, result: 
 unsafe fn mode_tree_prompt_key<D: 'static, I: Clone + 'static>(
     mode: &Rc<ChooseMode<D, I>>,
     c: *mut client,
-    key: key_code,
+    key: KeyCode,
     m: *const mouse_event,
 ) -> KeyResult {
     unsafe {
@@ -1079,7 +1079,7 @@ pub unsafe fn mode_tree_display_menu<D: 'static, I: Clone + 'static>(
 pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
     mode: &Rc<ChooseMode<D, I>>,
     c: *mut client,
-    key: &mut key_code,
+    key: &mut KeyCode,
     m: *mut mouse_event,
     xp: Option<&mut u32>,
     yp: Option<&mut u32>,

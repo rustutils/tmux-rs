@@ -35,7 +35,7 @@ use crate::prompt_history::{HistoryPositions, PromptType};
 use crate::utf8::{Utf8Data, utf8_decode};
 use crate::{
     GRID_DEFAULT_CELL, GridCell, KEYC_CTRL, KEYC_IS_UNICODE, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_META,
-    KEYC_VI, key_code, keyc, modekey, prompt_flags,
+    KEYC_VI, KeyCode, keyc, modekey, prompt_flags,
 };
 
 /// What a key did, as the owner sees it.
@@ -315,40 +315,40 @@ fn is_space(ud: Option<&Utf8Data>) -> bool {
 }
 
 /// The text a keypad key inserts, or the key itself.
-fn keypad_key(key: key_code) -> key_code {
+fn keypad_key(key: KeyCode) -> KeyCode {
     if key & KEYC_MASK_MODIFIERS != 0 {
         return key;
     }
     let text = match key {
-        k if k == keyc::KEYC_KP_SLASH as key_code => b'/',
-        k if k == keyc::KEYC_KP_STAR as key_code => b'*',
-        k if k == keyc::KEYC_KP_MINUS as key_code => b'-',
-        k if k == keyc::KEYC_KP_SEVEN as key_code => b'7',
-        k if k == keyc::KEYC_KP_EIGHT as key_code => b'8',
-        k if k == keyc::KEYC_KP_NINE as key_code => b'9',
-        k if k == keyc::KEYC_KP_PLUS as key_code => b'+',
-        k if k == keyc::KEYC_KP_FOUR as key_code => b'4',
-        k if k == keyc::KEYC_KP_FIVE as key_code => b'5',
-        k if k == keyc::KEYC_KP_SIX as key_code => b'6',
-        k if k == keyc::KEYC_KP_ONE as key_code => b'1',
-        k if k == keyc::KEYC_KP_TWO as key_code => b'2',
-        k if k == keyc::KEYC_KP_THREE as key_code => b'3',
-        k if k == keyc::KEYC_KP_ENTER as key_code => b'\r',
-        k if k == keyc::KEYC_KP_ZERO as key_code => b'0',
-        k if k == keyc::KEYC_KP_PERIOD as key_code => b'.',
+        k if k == keyc::KEYC_KP_SLASH as KeyCode => b'/',
+        k if k == keyc::KEYC_KP_STAR as KeyCode => b'*',
+        k if k == keyc::KEYC_KP_MINUS as KeyCode => b'-',
+        k if k == keyc::KEYC_KP_SEVEN as KeyCode => b'7',
+        k if k == keyc::KEYC_KP_EIGHT as KeyCode => b'8',
+        k if k == keyc::KEYC_KP_NINE as KeyCode => b'9',
+        k if k == keyc::KEYC_KP_PLUS as KeyCode => b'+',
+        k if k == keyc::KEYC_KP_FOUR as KeyCode => b'4',
+        k if k == keyc::KEYC_KP_FIVE as KeyCode => b'5',
+        k if k == keyc::KEYC_KP_SIX as KeyCode => b'6',
+        k if k == keyc::KEYC_KP_ONE as KeyCode => b'1',
+        k if k == keyc::KEYC_KP_TWO as KeyCode => b'2',
+        k if k == keyc::KEYC_KP_THREE as KeyCode => b'3',
+        k if k == keyc::KEYC_KP_ENTER as KeyCode => b'\r',
+        k if k == keyc::KEYC_KP_ZERO as KeyCode => b'0',
+        k if k == keyc::KEYC_KP_PERIOD as KeyCode => b'.',
         _ => return key,
     };
-    key_code::from(text)
+    KeyCode::from(text)
 }
 
 /// A key with Ctrl.
-const fn ctrl(c: u8) -> key_code {
-    c as key_code | KEYC_CTRL
+const fn ctrl(c: u8) -> KeyCode {
+    c as KeyCode | KEYC_CTRL
 }
 
 /// A key with Meta.
-const fn meta(c: u8) -> key_code {
-    c as key_code | KEYC_META
+const fn meta(c: u8) -> KeyCode {
+    c as KeyCode | KEYC_META
 }
 
 /// The vi translation of a key.
@@ -356,22 +356,22 @@ enum Translated {
     /// Drop the key.
     Drop,
     /// Handle this key as an emacs key.
-    Process(key_code),
+    Process(KeyCode),
     /// Insert this key.
-    Append(key_code),
+    Append(KeyCode),
 }
 
-const UP: key_code = keyc::KEYC_UP as key_code;
-const DOWN: key_code = keyc::KEYC_DOWN as key_code;
-const LEFT: key_code = keyc::KEYC_LEFT as key_code;
-const RIGHT: key_code = keyc::KEYC_RIGHT as key_code;
-const HOME: key_code = keyc::KEYC_HOME as key_code;
-const END: key_code = keyc::KEYC_END as key_code;
-const BSPACE: key_code = keyc::KEYC_BSPACE as key_code;
-const DC: key_code = keyc::KEYC_DC as key_code;
-const PPAGE: key_code = keyc::KEYC_PPAGE as key_code;
-const NPAGE: key_code = keyc::KEYC_NPAGE as key_code;
-const ESCAPE: key_code = 0x1b;
+const UP: KeyCode = keyc::KEYC_UP as KeyCode;
+const DOWN: KeyCode = keyc::KEYC_DOWN as KeyCode;
+const LEFT: KeyCode = keyc::KEYC_LEFT as KeyCode;
+const RIGHT: KeyCode = keyc::KEYC_RIGHT as KeyCode;
+const HOME: KeyCode = keyc::KEYC_HOME as KeyCode;
+const END: KeyCode = keyc::KEYC_END as KeyCode;
+const BSPACE: KeyCode = keyc::KEYC_BSPACE as KeyCode;
+const DC: KeyCode = keyc::KEYC_DC as KeyCode;
+const PPAGE: KeyCode = keyc::KEYC_PPAGE as KeyCode;
+const NPAGE: KeyCode = keyc::KEYC_NPAGE as KeyCode;
+const ESCAPE: KeyCode = 0x1b;
 
 impl Prompt {
     pub fn new(setup: PromptSetup) -> Self {
@@ -749,7 +749,7 @@ impl Prompt {
 
     /// Translates a vi key. Switching between insert and command mode
     /// asks for a redraw.
-    fn translate_vi(&mut self, key: key_code, redraw: &mut bool) -> Translated {
+    fn translate_vi(&mut self, key: KeyCode, redraw: &mut bool) -> Translated {
         if !self.command_mode {
             return match key {
                 k if [
@@ -758,7 +758,7 @@ impl Prompt {
                     ctrl(b'e'),
                     ctrl(b'g'),
                     ctrl(b'h'),
-                    b'\t' as key_code,
+                    b'\t' as KeyCode,
                     ctrl(b'k'),
                     ctrl(b'n'),
                     ctrl(b'p'),
@@ -767,8 +767,8 @@ impl Prompt {
                     ctrl(b'v'),
                     ctrl(b'w'),
                     ctrl(b'y'),
-                    b'\n' as key_code,
-                    b'\r' as key_code,
+                    b'\n' as KeyCode,
+                    b'\r' as KeyCode,
                     LEFT | KEYC_CTRL,
                     RIGHT | KEYC_CTRL,
                     BSPACE,
@@ -797,17 +797,17 @@ impl Prompt {
         match key {
             BSPACE => return Translated::Process(LEFT),
             k if k == ESCAPE || k == ctrl(b'[') => return Translated::Drop,
-            k if k == b'i' as key_code => {
+            k if k == b'i' as KeyCode => {
                 self.command_mode = false;
                 *redraw = true;
                 return Translated::Drop;
             }
-            k if k == b'S' as key_code => {
+            k if k == b'S' as KeyCode => {
                 self.command_mode = false;
                 *redraw = true;
                 return Translated::Process(ctrl(b'u'));
             }
-            k if b"AICsa".map(key_code::from).contains(&k) => {
+            k if b"AICsa".map(KeyCode::from).contains(&k) => {
                 self.command_mode = false;
                 *redraw = true;
             }
@@ -815,32 +815,32 @@ impl Prompt {
         }
 
         let process = match key {
-            k if k == b'A' as key_code || k == b'$' as key_code => END,
-            k if k == b'I' as key_code || k == b'0' as key_code || k == b'^' as key_code => HOME,
-            k if k == b'C' as key_code || k == b'D' as key_code => ctrl(b'k'),
-            k if k == b'X' as key_code => BSPACE,
-            k if k == b'b' as key_code => meta(b'b'),
-            k if k == b'B' as key_code => b'B' as key_code | KEYC_VI,
-            k if k == b'd' as key_code => ctrl(b'u'),
-            k if k == b'e' as key_code => b'e' as key_code | KEYC_VI,
-            k if k == b'E' as key_code => b'E' as key_code | KEYC_VI,
-            k if k == b'w' as key_code => b'w' as key_code | KEYC_VI,
-            k if k == b'W' as key_code => b'W' as key_code | KEYC_VI,
-            k if k == b'p' as key_code => ctrl(b'y'),
-            k if k == b'q' as key_code => ctrl(b'c'),
-            k if k == b's' as key_code || k == DC || k == b'x' as key_code => DC,
-            k if k == DOWN || k == b'j' as key_code => DOWN,
-            k if k == LEFT || k == b'h' as key_code => LEFT,
-            k if k == b'a' as key_code || k == RIGHT || k == b'l' as key_code => RIGHT,
-            k if k == UP || k == b'k' as key_code => UP,
-            k if k == ctrl(b'h') || k == ctrl(b'c') || k == b'\n' as key_code || k == b'\r' as key_code => k,
+            k if k == b'A' as KeyCode || k == b'$' as KeyCode => END,
+            k if k == b'I' as KeyCode || k == b'0' as KeyCode || k == b'^' as KeyCode => HOME,
+            k if k == b'C' as KeyCode || k == b'D' as KeyCode => ctrl(b'k'),
+            k if k == b'X' as KeyCode => BSPACE,
+            k if k == b'b' as KeyCode => meta(b'b'),
+            k if k == b'B' as KeyCode => b'B' as KeyCode | KEYC_VI,
+            k if k == b'd' as KeyCode => ctrl(b'u'),
+            k if k == b'e' as KeyCode => b'e' as KeyCode | KEYC_VI,
+            k if k == b'E' as KeyCode => b'E' as KeyCode | KEYC_VI,
+            k if k == b'w' as KeyCode => b'w' as KeyCode | KEYC_VI,
+            k if k == b'W' as KeyCode => b'W' as KeyCode | KEYC_VI,
+            k if k == b'p' as KeyCode => ctrl(b'y'),
+            k if k == b'q' as KeyCode => ctrl(b'c'),
+            k if k == b's' as KeyCode || k == DC || k == b'x' as KeyCode => DC,
+            k if k == DOWN || k == b'j' as KeyCode => DOWN,
+            k if k == LEFT || k == b'h' as KeyCode => LEFT,
+            k if k == b'a' as KeyCode || k == RIGHT || k == b'l' as KeyCode => RIGHT,
+            k if k == UP || k == b'k' as KeyCode => UP,
+            k if k == ctrl(b'h') || k == ctrl(b'c') || k == b'\n' as KeyCode || k == b'\r' as KeyCode => k,
             _ => return Translated::Drop,
         };
         Translated::Process(process)
     }
 
     /// A cursor key in an incremental prompt fires a move.
-    fn check_move(&self, key: key_code) -> Option<Fire> {
+    fn check_move(&self, key: KeyCode) -> Option<Fire> {
         if !self.flags.intersects(prompt_flags::PROMPT_INCREMENTAL) {
             return None;
         }
@@ -859,7 +859,7 @@ impl Prompt {
     }
 
     /// Handles a key.
-    pub fn key(&mut self, key: key_code, env: &mut dyn PromptEnv) -> KeyOutcome {
+    pub fn key(&mut self, key: KeyCode, env: &mut dyn PromptEnv) -> KeyOutcome {
         self.closed = false;
         // Tab builds the completions again if it still applies.
         self.complete.clear();
@@ -877,7 +877,7 @@ impl Prompt {
         let mut key = keypad_key(key & !KEYC_MASK_FLAGS);
 
         if self.flags.intersects(prompt_flags::PROMPT_NUMERIC) {
-            if (key_code::from(b'0')..=key_code::from(b'9')).contains(&key) {
+            if (KeyCode::from(b'0')..=KeyCode::from(b'9')).contains(&key) {
                 return self.append(key, b'=');
             }
             let mut out = KeyOutcome::new(KeyResult::NotHandled);
@@ -946,7 +946,7 @@ impl Prompt {
                 self.index = size;
                 false
             }
-            k if k == b'\t' as key_code => self.replace_complete(None, Some(env)),
+            k if k == b'\t' as KeyCode => self.replace_complete(None, Some(env)),
             k if (k == BSPACE || k == ctrl(b'h'))
                 && size == 0
                 && self.flags.intersects(prompt_flags::PROMPT_BSPACE_EXIT) =>
@@ -995,25 +995,25 @@ impl Prompt {
                 self.forward_word(false, &separators);
                 true
             }
-            k if k == b'E' as key_code | KEYC_VI => {
+            k if k == b'E' as KeyCode | KEYC_VI => {
                 self.end_word(b"");
                 true
             }
-            k if k == b'e' as key_code | KEYC_VI => {
+            k if k == b'e' as KeyCode | KEYC_VI => {
                 let separators = self.word_separators.clone();
                 self.end_word(&separators);
                 true
             }
-            k if k == b'W' as key_code | KEYC_VI => {
+            k if k == b'W' as KeyCode | KEYC_VI => {
                 self.forward_word(true, b"");
                 true
             }
-            k if k == b'w' as key_code | KEYC_VI => {
+            k if k == b'w' as KeyCode | KEYC_VI => {
                 let separators = self.word_separators.clone();
                 self.forward_word(true, &separators);
                 true
             }
-            k if k == b'B' as key_code | KEYC_VI => {
+            k if k == b'B' as KeyCode | KEYC_VI => {
                 self.backward_word(b"");
                 true
             }
@@ -1045,7 +1045,7 @@ impl Prompt {
                     false
                 }
             }
-            k if k == b'\r' as key_code || k == b'\n' as key_code => {
+            k if k == b'\r' as KeyCode || k == b'\n' as KeyCode => {
                 let text = self.input();
                 let mut out = KeyOutcome::new(KeyResult::Handled);
                 if !text.is_empty() {
@@ -1100,7 +1100,7 @@ impl Prompt {
     }
 
     /// Inserts `key` at the cursor. A single key prompt is then done.
-    fn append(&mut self, key: key_code, prefix: u8) -> KeyOutcome {
+    fn append(&mut self, key: KeyCode, prefix: u8) -> KeyOutcome {
         let ud = if key <= 0x7f {
             let mut ud = Utf8Data::single(key as u8);
             if key <= 0x1f || key == 0x7f {

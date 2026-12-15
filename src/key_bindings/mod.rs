@@ -52,17 +52,17 @@ impl KeyTableRef {
 }
 
 /// The binding of `key` (flags masked off) in table `table`.
-pub fn key_bindings_get(table: &KeyTableRef, key: key_code) -> Option<KeyBinding> {
+pub fn key_bindings_get(table: &KeyTableRef, key: KeyCode) -> Option<KeyBinding> {
     with_key_tables(|t| t.get(table.id, key & !KEYC_MASK_FLAGS))
 }
 
 /// The binding of `key` in the table called `name`.
-pub fn key_bindings_get_by_name(name: &[u8], key: key_code) -> Option<KeyBinding> {
+pub fn key_bindings_get_by_name(name: &[u8], key: KeyCode) -> Option<KeyBinding> {
     with_key_tables(|t| t.get_by_name(name, key & !KEYC_MASK_FLAGS))
 }
 
 /// The default binding of `key` in the table called `name`.
-pub fn key_bindings_get_default(name: &[u8], key: key_code) -> Option<KeyBinding> {
+pub fn key_bindings_get_default(name: &[u8], key: KeyCode) -> Option<KeyBinding> {
     with_key_tables(|t| t.get_default(name, key & !KEYC_MASK_FLAGS))
 }
 
@@ -98,7 +98,7 @@ pub fn key_table_touch(table: &KeyTableRef) {
 /// `cmds`, an existing binding only gets the note and the repeat flag.
 pub fn key_bindings_add(
     name: &[u8],
-    key: key_code,
+    key: KeyCode,
     note: Option<&[u8]>,
     repeat: bool,
     cmds: Option<CmdList>,
@@ -126,7 +126,7 @@ pub fn key_bindings_add(
 }
 
 /// Unbinds `key` in the table called `name`.
-pub fn key_bindings_remove(name: &[u8], key: key_code) {
+pub fn key_bindings_remove(name: &[u8], key: KeyCode) {
     let key = key & !KEYC_MASK_FLAGS;
     let old = with_key_tables(|t| {
         let old = t.get_by_name(name, key);
@@ -140,7 +140,7 @@ pub fn key_bindings_remove(name: &[u8], key: key_code) {
 
 /// Puts `key` in the table called `name` back to its default binding, or
 /// unbinds it if it has none.
-pub fn key_bindings_reset(name: &[u8], key: key_code) {
+pub fn key_bindings_reset(name: &[u8], key: KeyCode) {
     let key = key & !KEYC_MASK_FLAGS;
     let _old = with_key_tables(|t| {
         let old = t.get_by_name(name, key);
@@ -151,7 +151,7 @@ pub fn key_bindings_reset(name: &[u8], key: key_code) {
 
 /// Replaces the commands of the binding of `key` in the table called
 /// `name`, keeping the binding (customize mode).
-pub fn key_bindings_set_commands(name: &[u8], key: key_code, cmds: CmdList) {
+pub fn key_bindings_set_commands(name: &[u8], key: KeyCode, cmds: CmdList) {
     // The old commands are dropped outside the store, they may be freed.
     let old = with_key_tables(|t| t.get_by_name(name, key & !KEYC_MASK_FLAGS));
     with_key_tables(|t| t.set_commands(name, key & !KEYC_MASK_FLAGS, cmds));
@@ -160,13 +160,13 @@ pub fn key_bindings_set_commands(name: &[u8], key: key_code, cmds: CmdList) {
 
 /// Sets or clears the repeat flag of the binding of `key` in the table
 /// called `name` (customize mode).
-pub fn key_bindings_set_repeat(name: &[u8], key: key_code, repeat: bool) {
+pub fn key_bindings_set_repeat(name: &[u8], key: KeyCode, repeat: bool) {
     with_key_tables(|t| t.set_repeat(name, key & !KEYC_MASK_FLAGS, repeat));
 }
 
 /// Sets the note of the binding of `key` in the table called `name`;
 /// None removes it (customize mode's editor).
-pub fn key_bindings_set_note(name: &[u8], key: key_code, note: Option<&[u8]>) {
+pub fn key_bindings_set_note(name: &[u8], key: KeyCode, note: Option<&[u8]>) {
     with_key_tables(|t| t.set_note(name, key & !KEYC_MASK_FLAGS, note));
 }
 

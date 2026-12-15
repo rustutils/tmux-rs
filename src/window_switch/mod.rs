@@ -369,7 +369,7 @@ unsafe fn window_switch_key(
     c: *mut client,
     _s: *mut session,
     _wl: Option<WinlinkId>,
-    key: key_code,
+    key: KeyCode,
     m: *mut mouse_event,
 ) {
     unsafe {

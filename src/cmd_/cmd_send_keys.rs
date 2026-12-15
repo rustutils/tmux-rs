@@ -27,7 +27,7 @@ use crate::cmd_::options_access::OptionTree;
 use crate::compat::strtonum_;
 use crate::key_string::{key_string_lookup_bytes, key_string_lookup_name};
 use crate::utf8::utf8_decode;
-use crate::{KEYC_LITERAL, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag, key_code};
+use crate::{KEYC_LITERAL, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag, KeyCode};
 
 pub static CMD_SEND_KEYS_ENTRY: cmd_entry = cmd_entry {
     name: "send-keys",
@@ -146,14 +146,14 @@ fn hex_byte(text: &[u8]) -> Option<u8> {
 
 /// The keys of each character of `text`, as send-keys -l sends them.
 /// A character that is no Unicode character is left out.
-fn literal_keys(text: &[u8]) -> Vec<key_code> {
+fn literal_keys(text: &[u8]) -> Vec<KeyCode> {
     utf8_decode(text)
         .iter()
         .filter_map(|ud| {
             if ud.size == 1 && ud.data[0] <= 0x7f {
-                Some(key_code::from(ud.data[0]))
+                Some(KeyCode::from(ud.data[0]))
             } else {
-                ud.encode().ok().map(key_code::from)
+                ud.encode().ok().map(KeyCode::from)
             }
         })
         .collect()
@@ -163,7 +163,7 @@ fn literal_keys(text: &[u8]) -> Vec<key_code> {
 fn argument_keys(text: &[u8], hex: bool, literal: bool) -> Vec<SentKey> {
     if hex {
         return vec![match hex_byte(text) {
-            Some(byte) => SentKey::Key(KEYC_LITERAL | key_code::from(byte)),
+            Some(byte) => SentKey::Key(KEYC_LITERAL | KeyCode::from(byte)),
             None => SentKey::Skip,
         }];
     }
@@ -370,7 +370,7 @@ mod tests {
         let one = |bytes: &[u8]| {
             let ud = utf8_decode(bytes);
             assert_eq!(ud.len(), 1, "{bytes:?}");
-            key_code::from(ud[0].encode().unwrap())
+            KeyCode::from(ud[0].encode().unwrap())
         };
         assert_eq!(literal_keys(b"ab"), [0x61, 0x62]);
         // é is one key, its packed character.

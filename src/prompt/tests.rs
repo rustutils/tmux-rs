@@ -48,10 +48,10 @@ fn vi(input: &str) -> Prompt {
     prompt(prompt_flags::empty(), modekey::MODEKEY_VI, input)
 }
 
-const ENTER: key_code = b'\r' as key_code;
+const ENTER: KeyCode = b'\r' as KeyCode;
 
 /// Types `keys` and returns the outcome of the last.
-fn press(p: &mut Prompt, env: &mut Env, keys: &[key_code]) -> KeyOutcome {
+fn press(p: &mut Prompt, env: &mut Env, keys: &[KeyCode]) -> KeyOutcome {
     let mut last = None;
     for &k in keys {
         last = Some(p.key(k, env));
@@ -59,8 +59,8 @@ fn press(p: &mut Prompt, env: &mut Env, keys: &[key_code]) -> KeyOutcome {
     last.expect("a key")
 }
 
-fn text(keys: &str) -> Vec<key_code> {
-    keys.chars().map(|c| c as key_code).collect()
+fn text(keys: &str) -> Vec<KeyCode> {
+    keys.chars().map(|c| c as KeyCode).collect()
 }
 
 fn input(p: &Prompt) -> String {
@@ -109,7 +109,7 @@ fn cancel() {
 fn emacs_editing() {
     let mut env = Env::default();
     let mut p = emacs("bcd");
-    press(&mut p, &mut env, &[ctrl(b'a'), b'a' as key_code, ctrl(b'e'), b'e' as key_code, LEFT, LEFT]);
+    press(&mut p, &mut env, &[ctrl(b'a'), b'a' as KeyCode, ctrl(b'e'), b'e' as KeyCode, LEFT, LEFT]);
     press(&mut p, &mut env, &text("X"));
     assert_eq!(input(&p), "abcXde");
     assert_eq!(p.index(), 4);
@@ -122,7 +122,7 @@ fn emacs_editing() {
     assert_eq!(input(&p), "cd");
 
     let mut p = emacs("one two three");
-    press(&mut p, &mut env, &[meta(b'b'), meta(b'b'), b'X' as key_code, meta(b'f'), b'Y' as key_code]);
+    press(&mut p, &mut env, &[meta(b'b'), meta(b'b'), b'X' as KeyCode, meta(b'f'), b'Y' as KeyCode]);
     assert_eq!(input(&p), "one XtwoY three");
     // Back two words to the start, forward to the end of "one".
     press(&mut p, &mut env, &[LEFT | KEYC_CTRL, LEFT | KEYC_CTRL, RIGHT | KEYC_CTRL]);
@@ -215,7 +215,7 @@ fn quoted_and_keypad_keys() {
     let mut p = emacs("a");
     press(&mut p, &mut env, &[ctrl(b'v')]);
     assert!(p.quote_next());
-    press(&mut p, &mut env, &[ctrl(b'a'), b'b' as key_code]);
+    press(&mut p, &mut env, &[ctrl(b'a'), b'b' as KeyCode]);
     assert_eq!(input(&p), "a\u{1}b");
     assert_eq!(p.buffer()[1].width, 2, "drawn as ^A");
 
@@ -223,7 +223,7 @@ fn quoted_and_keypad_keys() {
     press(
         &mut p,
         &mut env,
-        &[keyc::KEYC_KP_ONE as key_code, keyc::KEYC_KP_PLUS as key_code, keyc::KEYC_KP_PERIOD as key_code],
+        &[keyc::KEYC_KP_ONE as KeyCode, keyc::KEYC_KP_PLUS as KeyCode, keyc::KEYC_KP_PERIOD as KeyCode],
     );
     assert_eq!(input(&p), "1+.");
 }
@@ -251,16 +251,16 @@ fn completion() {
         ..Env::default()
     };
     let mut p = emacs("set-b");
-    press(&mut p, &mut env, &[b'\t' as key_code]);
+    press(&mut p, &mut env, &[b'\t' as KeyCode]);
     assert_eq!(submit(&mut p, &mut env), "set-buffer ");
 
     // Several matches with a longer common prefix complete to it.
     let mut p = emacs("li");
-    press(&mut p, &mut env, &[b'\t' as key_code]);
+    press(&mut p, &mut env, &[b'\t' as KeyCode]);
     assert_eq!(input(&p), "list-");
     assert_eq!(p.completion_display(), None);
     // Then nothing more to insert: they are shown after the input.
-    press(&mut p, &mut env, &[b'\t' as key_code]);
+    press(&mut p, &mut env, &[b'\t' as KeyCode]);
     assert_eq!(input(&p), "list-");
     assert_eq!(p.completion_display().as_deref(), Some(" list-buffers list-clients"));
     // Any key clears them.
@@ -269,7 +269,7 @@ fn completion() {
 
     // Only the first word of a command prompt completes.
     let mut p = emacs("set-buffer set-b");
-    press(&mut p, &mut env, &[b'\t' as key_code]);
+    press(&mut p, &mut env, &[b'\t' as KeyCode]);
     assert_eq!(input(&p), "set-buffer set-b");
     let mut p = prompt(prompt_flags::empty(), modekey::MODEKEY_EMACS, "");
     p.ty = PromptType::Search;
@@ -281,7 +281,7 @@ fn completion() {
 fn single_numeric_and_key_prompts() {
     let mut env = Env::default();
     let mut p = prompt(prompt_flags::PROMPT_SINGLE, modekey::MODEKEY_EMACS, "");
-    let out = p.key(b'q' as key_code, &mut env);
+    let out = p.key(b'q' as KeyCode, &mut env);
     assert_eq!(out.fires[0].text.as_deref(), Some(&b"q"[..]));
     assert_eq!(p.fired(&out.fires[0], CallbackResult::Continue, out.result), KeyResult::Handled);
     // Control keys come through as their character.
@@ -291,7 +291,7 @@ fn single_numeric_and_key_prompts() {
 
     let mut p = prompt(prompt_flags::PROMPT_NUMERIC, modekey::MODEKEY_EMACS, "");
     press(&mut p, &mut env, &text("42"));
-    let out = p.key(b'x' as key_code, &mut env);
+    let out = p.key(b'x' as KeyCode, &mut env);
     assert_eq!(out.fires[0].text.as_deref(), Some(&b"42"[..]));
     assert_eq!(p.fired(&out.fires[0], CallbackResult::Continue, out.result), KeyResult::NotHandled);
     assert!(p.closed(), "closes whatever the callback says");
@@ -309,7 +309,7 @@ fn incremental() {
     assert_eq!(input(&p), "", "the input is kept for C-r and C-s");
     assert_eq!(p.incremental_start().unwrap().text.as_deref(), Some(&b"="[..]));
 
-    let out = p.key(b'a' as key_code, &mut env);
+    let out = p.key(b'a' as KeyCode, &mut env);
     assert_eq!(out.fires[0].text.as_deref(), Some(&b"=a"[..]));
     assert_eq!(p.fired(&out.fires[0], CallbackResult::Continue, out.result), KeyResult::Handled);
     let out = p.key(ctrl(b'r'), &mut env);
@@ -437,7 +437,7 @@ fn completion_cells_follow_the_cursor() {
         ..Env::default()
     };
     let mut p = emacs("li");
-    press(&mut p, &mut env, &[b'\t' as key_code]);
+    press(&mut p, &mut env, &[b'\t' as KeyCode]);
     let pl = p.layout(0, 40, 2, Align::Left);
     assert_eq!(pl.cursor_x, 4);
     assert_eq!(pl.content_width, 4 + " link-window list-buffers".len() as u32);
@@ -449,7 +449,7 @@ fn completion_cells_follow_the_cursor() {
     assert_eq!(cells_text(&p.completion_cells(&pl).expect("completions")), " link-");
 
     // Not shown when the cursor is not at the end.
-    press(&mut p, &mut env, &[b'\t' as key_code, LEFT]);
+    press(&mut p, &mut env, &[b'\t' as KeyCode, LEFT]);
     assert!(p.completion_cells(&p.layout(0, 40, 2, Align::Left)).is_none());
 }
 
@@ -500,7 +500,7 @@ fn mouse_picks_a_completion() {
         ..Env::default()
     };
     let mut p = emacs("li");
-    press(&mut p, &mut env, &[b'\t' as key_code]);
+    press(&mut p, &mut env, &[b'\t' as KeyCode]);
     // " link-window list-buffers" from column 4: list-buffers is 17 to 28.
     let pl = p.layout(0, 40, 2, Align::Left);
     let out = p.mouse(19, &pl);
@@ -510,7 +510,7 @@ fn mouse_picks_a_completion() {
 
     // The space between two completions is taken but picks nothing.
     let mut p = emacs("li");
-    press(&mut p, &mut env, &[b'\t' as key_code]);
+    press(&mut p, &mut env, &[b'\t' as KeyCode]);
     let out = p.mouse(16, &p.layout(0, 40, 2, Align::Left));
     assert_eq!((out.result, input(&p).as_str()), (KeyResult::Handled, "li"));
 }

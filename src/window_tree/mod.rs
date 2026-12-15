@@ -51,18 +51,18 @@ const WINDOW_TREE_DEFAULT_KEY_FORMAT: &CStr = cstring_concat!(
 );
 
 static WINDOW_TREE_MENU_ITEMS: [menu_item; 12] = [
-    menu_item::new("Select", b'\r' as key_code, null()),
-    menu_item::new("Expand", keyc::KEYC_RIGHT as key_code, null()),
-    menu_item::new("Mark", 'm' as key_code, null()),
+    menu_item::new("Select", b'\r' as KeyCode, null()),
+    menu_item::new("Expand", keyc::KEYC_RIGHT as KeyCode, null()),
+    menu_item::new("Mark", 'm' as KeyCode, null()),
     menu_item::new("", KEYC_NONE, null()),
-    menu_item::new("Tag", b't' as key_code, null()),
-    menu_item::new("Tag All", b'\x14' as key_code, null()),
-    menu_item::new("Tag None", b'T' as key_code, null()),
+    menu_item::new("Tag", b't' as KeyCode, null()),
+    menu_item::new("Tag All", b'\x14' as KeyCode, null()),
+    menu_item::new("Tag None", b'T' as KeyCode, null()),
     menu_item::new("", KEYC_NONE, null()),
-    menu_item::new("Kill", b'x' as key_code, null()),
-    menu_item::new("Kill Tagged", b'X' as key_code, null()),
+    menu_item::new("Kill", b'x' as KeyCode, null()),
+    menu_item::new("Kill Tagged", b'X' as KeyCode, null()),
     menu_item::new("", KEYC_NONE, null()),
-    menu_item::new("Cancel", b'q' as key_code, null()),
+    menu_item::new("Cancel", b'q' as KeyCode, null()),
 ];
 
 pub static WINDOW_TREE_MODE: window_mode = window_mode {
@@ -751,7 +751,7 @@ unsafe fn window_tree_search(
     }
 }
 
-unsafe fn window_tree_menu(mode: &TreeMode, c: *mut client, key: key_code) {
+unsafe fn window_tree_menu(mode: &TreeMode, c: *mut client, key: KeyCode) {
     unsafe {
         let wp: NonNull<window_pane> = NonNull::new_unchecked(pane_ptr_from_id(mode.pane()));
         if let Some(wme) = (*wp.as_ptr()).modes.first().copied().and_then(NonNull::new)
@@ -833,7 +833,7 @@ unsafe fn window_tree_get_key(
     mode: &TreeMode,
     &item: &Line,
     line: u32,
-) -> key_code {
+) -> KeyCode {
     unsafe {
         // struct format_tree *ft;
 
@@ -973,7 +973,7 @@ unsafe fn window_tree_command_each(
     mode: &TreeMode,
     &item: &Line,
     c: *mut client,
-    _key: key_code,
+    _key: KeyCode,
 ) {
     unsafe {
         let mut fs: cmd_find_state = zeroed();
@@ -1088,7 +1088,7 @@ unsafe fn window_tree_kill_each(
     _: &TreeMode,
     &item: &Line,
     _: *mut client,
-    _: key_code,
+    _: KeyCode,
 ) {
     unsafe {
 
@@ -1164,7 +1164,7 @@ unsafe fn window_tree_key(
     c: *mut client,
     _: *mut session,
     _: Option<WinlinkId>,
-    mut key: key_code,
+    mut key: KeyCode,
     m: *mut mouse_event,
 ) {
     unsafe {
@@ -1189,8 +1189,8 @@ unsafe fn window_tree_key(
         if KEYC_IS_MOUSE(key) && !m.is_null() {
             key = match mode.data().click(key == crate::key_codes::KEYC_MOUSEDOWN1_PANE, x) {
                 Click::None => KEYC_NONE,
-                Click::Left => '<' as key_code,
-                Click::Right => '>' as key_code,
+                Click::Left => '<' as KeyCode,
+                Click::Right => '>' as KeyCode,
                 Click::Pick(at) => {
                     let at = at as usize;
                     let (mut s, mut wl, mut wp) = (None, None, None);
@@ -1214,7 +1214,7 @@ unsafe fn window_tree_key(
                             if let Some(tag) = picked {
                                 mode_tree_set_current(&mode, tag);
                             }
-                            '\r' as key_code
+                            '\r' as KeyCode
                         }
                     }
                 }

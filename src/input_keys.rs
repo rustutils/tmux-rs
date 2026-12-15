@@ -18,18 +18,18 @@ use crate::*;
 
 // Entry in the key tree.
 pub struct input_key_entry {
-    pub key: key_code,
+    pub key: KeyCode,
     pub data: &'static CStr,
 }
 
 impl input_key_entry {
-    const fn new(key: key_code, data: &'static CStr) -> Self {
+    const fn new(key: KeyCode, data: &'static CStr) -> Self {
         Self { key, data }
     }
 }
 
 /// Output sequences by key, built once from [`INPUT_KEY_DEFAULTS`].
-static INPUT_KEY_TREE: std::sync::LazyLock<BTreeMap<key_code, CString>> =
+static INPUT_KEY_TREE: std::sync::LazyLock<BTreeMap<KeyCode, CString>> =
     std::sync::LazyLock::new(input_key_build_tree);
 
 /// The keys tmux sends sequences for. Keys with `KEYC_BUILD_MODIFIERS` stand
@@ -127,7 +127,7 @@ static INPUT_KEY_DEFAULTS: [input_key_entry; 85] = [
     input_key_entry::new(keyc::KEYC_DC as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[3;_~"),
 ];
 
-static INPUT_KEY_MODIFIERS: [key_code; 9] = [
+static INPUT_KEY_MODIFIERS: [KeyCode; 9] = [
     0,
     0,
     KEYC_SHIFT,
@@ -140,7 +140,7 @@ static INPUT_KEY_MODIFIERS: [key_code; 9] = [
 ];
 
 /// The output sequence for `key`, if it has one.
-pub fn input_key_get(key: key_code) -> Option<&'static CStr> {
+pub fn input_key_get(key: KeyCode) -> Option<&'static CStr> {
     INPUT_KEY_TREE.get(&key).map(CString::as_c_str)
 }
 
@@ -156,7 +156,7 @@ pub fn input_key_split2(c: u32, dst: &mut Vec<u8>) {
 }
 
 /// Build the key tree from the defaults.
-fn input_key_build_tree() -> BTreeMap<key_code, CString> {
+fn input_key_build_tree() -> BTreeMap<KeyCode, CString> {
     let mut tree = BTreeMap::new();
     for ike in &INPUT_KEY_DEFAULTS {
         if ike.key & KEYC_BUILD_MODIFIERS == 0 {
@@ -191,7 +191,7 @@ pub fn input_key_build() {
 }
 
 /// Translate a key code into an output key sequence for a pane.
-pub unsafe fn input_key_pane(wp: *mut window_pane, key: key_code, m: *mut mouse_event) -> i32 {
+pub unsafe fn input_key_pane(wp: *mut window_pane, key: KeyCode, m: *mut mouse_event) -> i32 {
     unsafe {
         if log_get_level() != 0 {
             log_debug!(
@@ -233,7 +233,7 @@ pub unsafe fn input_key_write(
     }
 }
 
-pub unsafe fn input_key_extended(bev: *mut Evbuffer, mut key: key_code) -> i32 {
+pub unsafe fn input_key_extended(bev: *mut Evbuffer, mut key: KeyCode) -> i32 {
     let __func__ = c!("input_key_extended");
     unsafe {
         let sizeof_tmp = 64;
@@ -305,7 +305,7 @@ static STANDARD_MAP: [SyncCharPtr; 2] = [
 /// Outputs the key in the "standard" mode. This is by far the most
 /// complicated output mode, with a lot of remapping in order to
 /// emulate quirks of terminals that today can be only found in museums.
-pub unsafe fn input_key_vt10x(bev: *mut Evbuffer, mut key: key_code) -> i32 {
+pub unsafe fn input_key_vt10x(bev: *mut Evbuffer, mut key: KeyCode) -> i32 {
     let __func__ = c!("input_key_vt10x");
     unsafe {
         let mut ud: Utf8Data = zeroed(); // TODO use uninit
@@ -328,7 +328,7 @@ pub unsafe fn input_key_vt10x(bev: *mut Evbuffer, mut key: key_code) -> i32 {
 
         // Prevent TAB, CR and LF from being swallowed by the C0 remapping
         // logic.
-        let onlykey: key_code = key & KEYC_MASK_KEY;
+        let onlykey: KeyCode = key & KEYC_MASK_KEY;
         if onlykey == b'\r' as u64 || onlykey == b'\n' as u64 || onlykey == b'\t' as u64 {
             key &= !KEYC_CTRL;
         }
@@ -367,7 +367,7 @@ pub unsafe fn input_key_vt10x(bev: *mut Evbuffer, mut key: key_code) -> i32 {
 }
 
 /// Pick keys that are reported as vt10x keys in modifyOtherKeys=1 mode.
-pub unsafe fn input_key_mode1(bev: *mut Evbuffer, key: key_code) -> i32 {
+pub unsafe fn input_key_mode1(bev: *mut Evbuffer, key: KeyCode) -> i32 {
     unsafe {
         log_debug!("{}: key in {}", "input_key_mode1", key);
 
@@ -396,7 +396,7 @@ pub unsafe fn input_key_mode1(bev: *mut Evbuffer, key: key_code) -> i32 {
 /// The one byte a pane gets for backspace without modifiers, from the
 /// key in the backspace option: an ASCII key as it is, a Ctrl form as its
 /// C0 byte (C-? is DEL). None for any other key, which goes on as a key.
-fn backspace_byte(newkey: key_code) -> Option<u8> {
+fn backspace_byte(newkey: KeyCode) -> Option<u8> {
     let modifiers = newkey & KEYC_MASK_MODIFIERS;
     let base = newkey & KEYC_MASK_KEY;
     if modifiers == 0 && newkey & !KEYC_MASK_KEY == 0 && base < 0x80 {
@@ -414,7 +414,7 @@ fn backspace_byte(newkey: key_code) -> Option<u8> {
 }
 
 /// Translate a key code into an output key sequence.
-pub unsafe fn input_key(s: *mut screen, bev: *mut Evbuffer, mut key: key_code) -> i32 {
+pub unsafe fn input_key(s: *mut screen, bev: *mut Evbuffer, mut key: KeyCode) -> i32 {
     let __func__ = c!("input_key");
     unsafe {
         let mut ike: Option<&CStr> = None;
@@ -441,7 +441,7 @@ pub unsafe fn input_key(s: *mut screen, bev: *mut Evbuffer, mut key: key_code) -
         // difference. With modifiers, the option's key takes them and
         // goes on as a key, as in 3.8.
         if (key & KEYC_MASK_KEY) == keyc::KEYC_BSPACE as u64 {
-            let newkey = options_get_number_id(GLOBAL_OPTIONS, option_id!("backspace")) as key_code;
+            let newkey = options_get_number_id(GLOBAL_OPTIONS, option_id!("backspace")) as KeyCode;
             if key & KEYC_MASK_MODIFIERS == 0
                 && let Some(byte) = backspace_byte(newkey)
             {

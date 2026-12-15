@@ -376,38 +376,38 @@ const KEYC_NUSER: c_ulonglong = 1000;
 /// Whether `key` is the start or the end of a bracketed paste.
 #[expect(non_snake_case)]
 #[inline]
-fn KEYC_IS_PASTE(key: key_code) -> bool {
+fn KEYC_IS_PASTE(key: KeyCode) -> bool {
     let key = key & KEYC_MASK_KEY;
-    key == keyc::KEYC_PASTE_START as key_code || key == keyc::KEYC_PASTE_END as key_code
+    key == keyc::KEYC_PASTE_START as KeyCode || key == keyc::KEYC_PASTE_END as KeyCode
 }
 
 /// Whether `key` is a mouse key: the unclassified mouse event, or a key
 /// of one of the mouse types.
 #[expect(non_snake_case)]
 #[inline]
-fn KEYC_IS_MOUSE(key: key_code) -> bool {
-    (key & KEYC_MASK_KEY) == keyc::KEYC_MOUSE as key_code
+fn KEYC_IS_MOUSE(key: KeyCode) -> bool {
+    (key & KEYC_MASK_KEY) == keyc::KEYC_MOUSE as KeyCode
         || key_codes::KeyType::of(key).is_some_and(key_codes::KeyType::is_mouse)
 }
 
 /// Whether `key` is a character outside ASCII (a packed `utf8_char`).
 #[expect(non_snake_case)]
 #[inline]
-fn KEYC_IS_UNICODE(key: key_code) -> bool {
+fn KEYC_IS_UNICODE(key: KeyCode) -> bool {
     (key & KEYC_MASK_TYPE) == key_codes::KeyType::Unicode.base() && (key & KEYC_MASK_KEY) > 0x7f
 }
 
 /// Whether `key` is a user key (User0 to User1000).
 #[expect(non_snake_case)]
 #[inline]
-fn KEYC_IS_USER(key: key_code) -> bool {
+fn KEYC_IS_USER(key: KeyCode) -> bool {
     (key & KEYC_MASK_TYPE) == KEYC_USER
 }
 
 /// Whether `key` is a special key (the function type: the keyc enum).
 #[expect(non_snake_case)]
 #[inline]
-fn KEYC_IS_SPECIAL(key: key_code) -> bool {
+fn KEYC_IS_SPECIAL(key: KeyCode) -> bool {
     (key & KEYC_MASK_TYPE) == key_codes::KeyType::Function.base()
 }
 
@@ -415,7 +415,7 @@ const KEYC_CLICK_TIMEOUT: i32 = 300;
 
 /// A single key: a type, the key, modifiers and flags (the layout is in
 /// `key_codes.rs`).
-type key_code = core::ffi::c_ulonglong;
+type KeyCode = u64;
 
 // skipped C0 control characters
 
@@ -1040,11 +1040,11 @@ unsafe fn screen_size_y(s: *const screen) -> u32 {
 #[derive(Default)]
 struct menu_item {
     name: Cow<'static, str>,
-    key: key_code,
+    key: KeyCode,
     command: SyncCharPtr,
 }
 impl menu_item {
-    const fn new(name: &'static str, key: key_code, command: *const u8) -> Self {
+    const fn new(name: &'static str, key: KeyCode, command: *const u8) -> Self {
         Self {
             name: Cow::Borrowed(name),
             key,
@@ -1091,7 +1091,7 @@ struct window_mode {
             *mut client,
             *mut session,
             Option<WinlinkId>,
-            key_code,
+            KeyCode,
             *mut mouse_event,
         ),
     >,
@@ -1529,7 +1529,7 @@ struct mouse_event {
     ignore: i32,
 
     /// The key the event became.
-    key: key_code,
+    key: KeyCode,
 
     /// The report: where and which buttons, and the report before it.
     report: tty_keys::parser::MouseReport,
@@ -1577,13 +1577,13 @@ struct key_event {
     /// another item instead of on the client's own queue (send-keys -K).
     /// None otherwise.
     client: Option<ClientId>,
-    key: key_code,
+    key: KeyCode,
     m: mouse_event,
 }
 
 impl key_event {
     /// A key with no mouse event, for no client in particular.
-    fn new(key: key_code) -> Self {
+    fn new(key: KeyCode) -> Self {
         Self {
             client: None,
             key,

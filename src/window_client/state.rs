@@ -10,7 +10,7 @@
 
 use std::ffi::CString;
 
-use crate::{ClientId, PaneId, key_code};
+use crate::{ClientId, PaneId, KeyCode};
 
 /// A line of the client list: the client by ID and its terminal's name,
 /// copied when the line is built (the Enter command names the client by
@@ -34,7 +34,7 @@ pub enum Away {
 
 impl Away {
     /// What `key` does to a client, either case of the letter.
-    pub fn of(key: key_code) -> Option<Self> {
+    pub fn of(key: KeyCode) -> Option<Self> {
         match u8::try_from(key).ok()?.to_ascii_lowercase() {
             b'd' => Some(Away::Detach),
             b'x' => Some(Away::Kill),
@@ -125,7 +125,7 @@ impl Clients {
     /// list is empty (`window_client_key` after `mode_tree_key`). Keys
     /// with modifiers or outside a byte do nothing, as 3.8 compares the
     /// whole key code.
-    pub fn key(&mut self, key: key_code, current: Option<&Line>) -> KeyAction {
+    pub fn key(&mut self, key: KeyCode, current: Option<&Line>) -> KeyAction {
         let byte = u8::try_from(key).unwrap_or(0);
         if let Some(how) = Away::of(key)
             && (current.is_some() || byte.is_ascii_uppercase())
@@ -170,18 +170,18 @@ mod tests {
             ttyname: Some("/dev/pts/3".into()),
         };
         let detach = |how, tagged| KeyAction::Detach { how, tagged };
-        assert_eq!(m.key('d' as key_code, Some(&line)), detach(Away::Detach, false));
-        assert_eq!(m.key('X' as key_code, Some(&line)), detach(Away::Kill, true));
-        assert_eq!(m.key('z' as key_code, Some(&line)), detach(Away::Suspend, false));
-        assert_eq!(m.key('d' as key_code | KEYC_META, Some(&line)), KeyAction::None);
-        assert_eq!(m.key('i' as key_code, Some(&line)), KeyAction::View("info"));
-        assert_eq!(m.key('i' as key_code, Some(&line)), KeyAction::View("preview"));
-        assert_eq!(m.key('\r' as key_code, Some(&line)), KeyAction::Choose(Some("/dev/pts/3".into())));
-        assert_eq!(m.key('d' as key_code, None), KeyAction::None);
-        assert_eq!(m.key('D' as key_code, None), detach(Away::Detach, true));
-        assert_eq!(m.key('\r' as key_code, None), KeyAction::Choose(None));
-        assert_eq!(Away::of('Z' as key_code), Some(Away::Suspend));
-        assert_eq!(Away::of('q' as key_code), None);
+        assert_eq!(m.key('d' as KeyCode, Some(&line)), detach(Away::Detach, false));
+        assert_eq!(m.key('X' as KeyCode, Some(&line)), detach(Away::Kill, true));
+        assert_eq!(m.key('z' as KeyCode, Some(&line)), detach(Away::Suspend, false));
+        assert_eq!(m.key('d' as KeyCode | KEYC_META, Some(&line)), KeyAction::None);
+        assert_eq!(m.key('i' as KeyCode, Some(&line)), KeyAction::View("info"));
+        assert_eq!(m.key('i' as KeyCode, Some(&line)), KeyAction::View("preview"));
+        assert_eq!(m.key('\r' as KeyCode, Some(&line)), KeyAction::Choose(Some("/dev/pts/3".into())));
+        assert_eq!(m.key('d' as KeyCode, None), KeyAction::None);
+        assert_eq!(m.key('D' as KeyCode, None), detach(Away::Detach, true));
+        assert_eq!(m.key('\r' as KeyCode, None), KeyAction::Choose(None));
+        assert_eq!(Away::of('Z' as KeyCode), Some(Away::Suspend));
+        assert_eq!(Away::of('q' as KeyCode), None);
         assert!(m.hides(PaneId(2)) && !m.hides(PaneId(3)));
     }
 

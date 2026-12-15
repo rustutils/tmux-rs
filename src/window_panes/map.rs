@@ -23,7 +23,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::{PaneId, cell_type, key_code};
+use crate::{PaneId, cell_type, KeyCode};
 
 /// A cell of the window's layout, as the map reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -442,17 +442,17 @@ pub fn number_look(pane: u32, area: Area, has_format: bool) -> NumberLook {
 
 /// The index of the pane a key picks: a digit, or a letter without
 /// modifiers for 10 on (`window_panes_key_pane`).
-pub fn key_index(key: key_code) -> Option<u32> {
-    if (key_code::from(b'0')..=key_code::from(b'9')).contains(&key) {
-        return Some((key - key_code::from(b'0')) as u32);
+pub fn key_index(key: KeyCode) -> Option<u32> {
+    if (KeyCode::from(b'0')..=KeyCode::from(b'9')).contains(&key) {
+        return Some((key - KeyCode::from(b'0')) as u32);
     }
     if key & crate::KEYC_MASK_MODIFIERS != 0 {
         return None;
     }
     let key = key & crate::KEYC_MASK_KEY;
-    (key_code::from(b'a')..=key_code::from(b'z'))
+    (KeyCode::from(b'a')..=KeyCode::from(b'z'))
         .contains(&key)
-        .then(|| 10 + (key - key_code::from(b'a')) as u32)
+        .then(|| 10 + (key - KeyCode::from(b'a')) as u32)
 }
 
 /// The areas panes were drawn in, in the order they were drawn.
@@ -636,12 +636,12 @@ mod tests {
 
     #[test]
     fn keys_pick_panes() {
-        assert_eq!(key_index(key_code::from(b'0')), Some(0));
-        assert_eq!(key_index(key_code::from(b'9')), Some(9));
-        assert_eq!(key_index(key_code::from(b'a')), Some(10));
-        assert_eq!(key_index(key_code::from(b'z')), Some(35));
-        assert_eq!(key_index(key_code::from(b'A')), None);
-        assert_eq!(key_index(key_code::from(b'a') | crate::KEYC_META), None);
+        assert_eq!(key_index(KeyCode::from(b'0')), Some(0));
+        assert_eq!(key_index(KeyCode::from(b'9')), Some(9));
+        assert_eq!(key_index(KeyCode::from(b'a')), Some(10));
+        assert_eq!(key_index(KeyCode::from(b'z')), Some(35));
+        assert_eq!(key_index(KeyCode::from(b'A')), None);
+        assert_eq!(key_index(KeyCode::from(b'a') | crate::KEYC_META), None);
     }
 
     #[test]

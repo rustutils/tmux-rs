@@ -13,7 +13,7 @@
 use crate::cmd_::options_access::OptionAccess;
 use crate::customize_input::{self, EnvironInput};
 use crate::environ::{Environ, EnvironEntry, EnvironFlags};
-use crate::key_code;
+use crate::KeyCode;
 use crate::options_::options_match;
 use crate::options_::store::ArrayKey;
 
@@ -28,29 +28,29 @@ pub trait CustomizeHost {
     fn item_live(&self, item: &Item) -> bool;
 
     /// The binding of `key` in `table`, None when it is not bound.
-    fn binding(&self, table: &[u8], key: key_code) -> Option<BindingView>;
+    fn binding(&self, table: &[u8], key: KeyCode) -> Option<BindingView>;
 
     /// Sets whether `key` in `table` repeats.
-    fn set_key_repeat(&mut self, table: &[u8], key: key_code, repeat: bool);
+    fn set_key_repeat(&mut self, table: &[u8], key: KeyCode, repeat: bool);
 
     /// How a line of `scope` names the mode's target ("session 0",
     /// "pane 1"), empty for a global scope.
     fn scope_text(&self, scope: Scope) -> String;
 
     /// The key a name stands for, None for no key or an unknown one.
-    fn lookup_key(&self, name: &[u8]) -> Option<key_code>;
+    fn lookup_key(&self, name: &[u8]) -> Option<KeyCode>;
 
     /// Binds `key` in `table` to the commands parsed from `command`,
     /// keeping its note and repeat flag (`key_bindings_set_commands`).
     /// The error is the parser's.
-    fn set_key_commands(&mut self, table: &[u8], key: key_code, command: &[u8]) -> Result<(), String>;
+    fn set_key_commands(&mut self, table: &[u8], key: KeyCode, command: &[u8]) -> Result<(), String>;
 
     /// Sets the note of `key` in `table`; None removes it.
-    fn set_key_note(&mut self, table: &[u8], key: key_code, note: Option<&[u8]>);
+    fn set_key_note(&mut self, table: &[u8], key: KeyCode, note: Option<&[u8]>);
 
     /// Binds `key` in `table` to the commands parsed from `command`, as
     /// a new binding without a note. The error is the parser's.
-    fn add_key(&mut self, table: &[u8], key: key_code, command: &[u8]) -> Result<(), String>;
+    fn add_key(&mut self, table: &[u8], key: KeyCode, command: &[u8]) -> Result<(), String>;
 
     /// Changes the environment an environment item is in. Nothing
     /// happens for a session that has gone.
@@ -67,15 +67,15 @@ pub trait CustomizeHost {
     fn add_hook_event(&mut self, name: &str);
 
     /// Removes the binding of `key` in `table`.
-    fn unset_key(&mut self, table: &[u8], key: key_code);
+    fn unset_key(&mut self, table: &[u8], key: KeyCode);
 
     /// Whether `key` in `table` has a default binding, and if so whether
     /// the binding is that default itself (`Some(true)`).
-    fn key_is_default(&self, table: &[u8], key: key_code) -> Option<bool>;
+    fn key_is_default(&self, table: &[u8], key: KeyCode) -> Option<bool>;
 
     /// Puts the default binding of `key` in `table` back, or removes the
     /// binding when there is no default.
-    fn reset_key(&mut self, table: &[u8], key: key_code);
+    fn reset_key(&mut self, table: &[u8], key: KeyCode);
 
     /// The variable of `item` in its environment: its value (None when
     /// it is removed) and whether it is hidden. None when it is not
@@ -390,7 +390,7 @@ pub(super) mod tests {
     use crate::cmd_::options_access::{OptionTree, OptionView, TestOptions};
 
     /// A binding: table, key, command and note.
-    pub(in crate::window_customize) type Binding = (Vec<u8>, key_code, Vec<u8>, Vec<u8>);
+    pub(in crate::window_customize) type Binding = (Vec<u8>, KeyCode, Vec<u8>, Vec<u8>);
 
     /// A host over maps: options in `TestOptions`, bindings as (table,
     /// key, command, note), one environment, and logs of what was asked.
@@ -404,9 +404,9 @@ pub(super) mod tests {
         pub(in crate::window_customize) pushed: Vec<String>,
         pub(in crate::window_customize) hooks: Vec<String>,
         /// Default bindings: table, key and whether the binding is it.
-        pub(in crate::window_customize) defaults: Vec<(Vec<u8>, key_code, bool)>,
-        pub(in crate::window_customize) reset: Vec<key_code>,
-        pub(in crate::window_customize) repeating: Vec<key_code>,
+        pub(in crate::window_customize) defaults: Vec<(Vec<u8>, KeyCode, bool)>,
+        pub(in crate::window_customize) reset: Vec<KeyCode>,
+        pub(in crate::window_customize) repeating: Vec<KeyCode>,
     }
 
     impl CustomizeHost for Host {
@@ -416,14 +416,14 @@ pub(super) mod tests {
         fn item_live(&self, _item: &Item) -> bool {
             !self.gone
         }
-        fn binding(&self, table: &[u8], key: key_code) -> Option<BindingView> {
+        fn binding(&self, table: &[u8], key: KeyCode) -> Option<BindingView> {
             self.keys.iter().find(|k| k.0 == table && k.1 == key).map(|k| BindingView {
                 command: k.2.clone(),
                 note: (!k.3.is_empty()).then(|| k.3.clone()),
                 repeat: self.repeating.contains(&key),
             })
         }
-        fn set_key_repeat(&mut self, _table: &[u8], key: key_code, repeat: bool) {
+        fn set_key_repeat(&mut self, _table: &[u8], key: KeyCode, repeat: bool) {
             self.repeating.retain(|&k| k != key);
             if repeat {
                 self.repeating.push(key);
@@ -437,10 +437,10 @@ pub(super) mod tests {
                 _ => String::new(),
             }
         }
-        fn lookup_key(&self, name: &[u8]) -> Option<key_code> {
-            (name.len() == 1).then(|| key_code::from(name[0]))
+        fn lookup_key(&self, name: &[u8]) -> Option<KeyCode> {
+            (name.len() == 1).then(|| KeyCode::from(name[0]))
         }
-        fn set_key_commands(&mut self, table: &[u8], key: key_code, command: &[u8]) -> Result<(), String> {
+        fn set_key_commands(&mut self, table: &[u8], key: KeyCode, command: &[u8]) -> Result<(), String> {
             if command.starts_with(b"bad") {
                 return Err("unknown command: bad".into());
             }
@@ -448,11 +448,11 @@ pub(super) mod tests {
             k.2 = command.to_vec();
             Ok(())
         }
-        fn set_key_note(&mut self, table: &[u8], key: key_code, note: Option<&[u8]>) {
+        fn set_key_note(&mut self, table: &[u8], key: KeyCode, note: Option<&[u8]>) {
             let k = self.keys.iter_mut().find(|k| k.0 == table && k.1 == key).expect("bound");
             k.3 = note.unwrap_or_default().to_vec();
         }
-        fn add_key(&mut self, table: &[u8], key: key_code, command: &[u8]) -> Result<(), String> {
+        fn add_key(&mut self, table: &[u8], key: KeyCode, command: &[u8]) -> Result<(), String> {
             self.keys.push((table.to_vec(), key, command.to_vec(), Vec::new()));
             Ok(())
         }
@@ -468,13 +468,13 @@ pub(super) mod tests {
         fn add_hook_event(&mut self, name: &str) {
             self.hooks.push(name.to_string());
         }
-        fn unset_key(&mut self, table: &[u8], key: key_code) {
+        fn unset_key(&mut self, table: &[u8], key: KeyCode) {
             self.keys.retain(|k| !(k.0 == table && k.1 == key));
         }
-        fn key_is_default(&self, table: &[u8], key: key_code) -> Option<bool> {
+        fn key_is_default(&self, table: &[u8], key: KeyCode) -> Option<bool> {
             self.defaults.iter().find(|d| d.0 == table && d.1 == key).map(|d| d.2)
         }
-        fn reset_key(&mut self, table: &[u8], key: key_code) {
+        fn reset_key(&mut self, table: &[u8], key: KeyCode) {
             self.reset.push(key);
             if self.key_is_default(table, key).is_none() {
                 self.unset_key(table, key);
@@ -595,15 +595,15 @@ pub(super) mod tests {
     #[test]
     fn a_key_s_command_and_note_are_set() {
         let mut h = Host::default();
-        h.keys.push((b"root".to_vec(), key_code::from(b'a'), b"old".to_vec(), Vec::new()));
-        let item = Item::key(b"root", key_code::from(b'a'), "a".into());
+        h.keys.push((b"root".to_vec(), KeyCode::from(b'a'), b"old".to_vec(), Vec::new()));
+        let item = Item::key(b"root", KeyCode::from(b'a'), "a".into());
         assert!(set_command(&mut h, &item, Some(b"new")));
         assert!(set_note(&mut h, &item, Some(b"a note")));
         assert!(!set_command(&mut h, &item, Some(b"bad")));
         assert_eq!(h.keys[0].2, b"new");
         assert_eq!(h.keys[0].3, b"a note");
         assert_eq!(h.errors, ["Unknown command: bad"]);
-        let unbound = Item::key(b"root", key_code::from(b'b'), "b".into());
+        let unbound = Item::key(b"root", KeyCode::from(b'b'), "b".into());
         assert!(!set_command(&mut h, &unbound, Some(b"new")));
     }
 
@@ -614,7 +614,7 @@ pub(super) mod tests {
         assert!(add_key(&mut h, &item, Some(b"x new-window")));
         assert!(!add_key(&mut h, &item, Some(b"x")));
         assert!(!add_key(&mut h, &item, Some(b"long-name new-window")));
-        assert_eq!(h.keys, [(b"root".to_vec(), key_code::from(b'x'), b"new-window".to_vec(), Vec::new())]);
+        assert_eq!(h.keys, [(b"root".to_vec(), KeyCode::from(b'x'), b"new-window".to_vec(), Vec::new())]);
         assert_eq!(h.errors, ["Key binding must be key command", "Unknown key: long-name"]);
     }
 
@@ -686,9 +686,9 @@ pub(super) mod tests {
 
     #[test]
     fn a_key_goes_unless_it_has_a_default() {
-        let a = key_code::from(b'a');
-        let b = key_code::from(b'b');
-        let c = key_code::from(b'c');
+        let a = KeyCode::from(b'a');
+        let b = KeyCode::from(b'b');
+        let c = KeyCode::from(b'c');
         let mut h = Host {
             keys: vec![
                 (b"t".to_vec(), a, Vec::new(), Vec::new()),

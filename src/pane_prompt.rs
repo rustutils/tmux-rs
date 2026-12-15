@@ -207,7 +207,7 @@ unsafe fn window_pane_prompt_line(wp: *const window_pane, c: *mut client) -> u32
 pub unsafe fn window_pane_prompt_key(
     wp: *mut window_pane,
     c: *mut client,
-    key: key_code,
+    key: KeyCode,
     m: *const mouse_event,
 ) -> KeyResult {
     unsafe {

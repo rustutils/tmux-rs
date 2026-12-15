@@ -25,7 +25,7 @@ use crate::menu::menu_flags;
 use crate::key_string::key_string_lookup_key;
 use crate::{
     KEYC_CTRL, KEYC_IS_MOUSE, KEYC_MASK_FLAGS, KEYC_NONE, KEYC_UNKNOWN, MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG,
-    MOUSE_RELEASE, MOUSE_WHEEL, key_code, keyc,
+    MOUSE_RELEASE, MOUSE_WHEEL, KeyCode, keyc,
 };
 
 /// One line of a menu.
@@ -35,7 +35,7 @@ pub struct MenuItem {
     /// name that starts with `-` is a disabled item.
     pub name: String,
     /// The key that chooses the item.
-    pub key: key_code,
+    pub key: KeyCode,
     /// The command run when the item is chosen, if the menu has no
     /// callback.
     pub command: Option<String>,
@@ -90,7 +90,7 @@ impl Menu {
     /// nothing adds nothing. The name is cut to fit, with a `>` when it
     /// was cut, and the key's name goes on the right if there is room
     /// for it. A disabled item (a name starting with `-`) shows no key.
-    pub fn add_expanded(&mut self, name: &[u8], key: key_code, command: Option<&[u8]>, client_sx: u32) {
+    pub fn add_expanded(&mut self, name: &[u8], key: KeyCode, command: Option<&[u8]>, client_sx: u32) {
         if name.is_empty() {
             return;
         }
@@ -166,7 +166,7 @@ pub enum MenuAction {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuOutcome {
     /// Item `index` was chosen, which has `key`.
-    Chosen { index: usize, key: key_code },
+    Chosen { index: usize, key: KeyCode },
     /// The menu closed without a choice (a key, a click outside, its
     /// window went, another menu took its place).
     Closed,
@@ -294,7 +294,7 @@ impl MenuState {
 
     /// Handles `key`, with `mouse` in window coordinates for a mouse key
     /// (`menu_key`).
-    pub fn key(&mut self, key: key_code, mouse: MenuMouse) -> MenuAction {
+    pub fn key(&mut self, key: KeyCode, mouse: MenuMouse) -> MenuAction {
         let n = self.menu.items.len();
         if n == 0 {
             return MenuAction::Close;
@@ -311,27 +311,27 @@ impl MenuState {
             }
         }
 
-        const UP: key_code = keyc::KEYC_UP as key_code;
-        const DOWN: key_code = keyc::KEYC_DOWN as key_code;
-        const BTAB: key_code = keyc::KEYC_BTAB as key_code;
-        const BSPACE: key_code = keyc::KEYC_BSPACE as key_code;
-        const HOME: key_code = keyc::KEYC_HOME as key_code;
-        const END: key_code = keyc::KEYC_END as key_code;
-        const NPAGE: key_code = keyc::KEYC_NPAGE as key_code;
-        const PPAGE: key_code = keyc::KEYC_PPAGE as key_code;
-        const TAB: key_code = b'\t' as key_code;
-        const ESCAPE: key_code = b'\x1b' as key_code;
-        const RETURN: key_code = b'\r' as key_code;
-        const CTRL_B: key_code = b'b' as key_code | KEYC_CTRL;
-        const CTRL_C: key_code = b'c' as key_code | KEYC_CTRL;
-        const CTRL_LBRACKET: key_code = b'[' as key_code | KEYC_CTRL;
-        const CTRL_F: key_code = b'f' as key_code | KEYC_CTRL;
-        const CTRL_G: key_code = b'g' as key_code | KEYC_CTRL;
-        const G: key_code = b'g' as key_code;
-        const G_UPPER: key_code = b'G' as key_code;
-        const J: key_code = b'j' as key_code;
-        const K: key_code = b'k' as key_code;
-        const Q: key_code = b'q' as key_code;
+        const UP: KeyCode = keyc::KEYC_UP as KeyCode;
+        const DOWN: KeyCode = keyc::KEYC_DOWN as KeyCode;
+        const BTAB: KeyCode = keyc::KEYC_BTAB as KeyCode;
+        const BSPACE: KeyCode = keyc::KEYC_BSPACE as KeyCode;
+        const HOME: KeyCode = keyc::KEYC_HOME as KeyCode;
+        const END: KeyCode = keyc::KEYC_END as KeyCode;
+        const NPAGE: KeyCode = keyc::KEYC_NPAGE as KeyCode;
+        const PPAGE: KeyCode = keyc::KEYC_PPAGE as KeyCode;
+        const TAB: KeyCode = b'\t' as KeyCode;
+        const ESCAPE: KeyCode = b'\x1b' as KeyCode;
+        const RETURN: KeyCode = b'\r' as KeyCode;
+        const CTRL_B: KeyCode = b'b' as KeyCode | KEYC_CTRL;
+        const CTRL_C: KeyCode = b'c' as KeyCode | KEYC_CTRL;
+        const CTRL_LBRACKET: KeyCode = b'[' as KeyCode | KEYC_CTRL;
+        const CTRL_F: KeyCode = b'f' as KeyCode | KEYC_CTRL;
+        const CTRL_G: KeyCode = b'g' as KeyCode | KEYC_CTRL;
+        const G: KeyCode = b'g' as KeyCode;
+        const G_UPPER: KeyCode = b'G' as KeyCode;
+        const J: KeyCode = b'j' as KeyCode;
+        const K: KeyCode = b'k' as KeyCode;
+        const Q: KeyCode = b'q' as KeyCode;
 
         let tab = self.flags.intersects(menu_flags::MENU_TAB);
         match key & !KEYC_MASK_FLAGS {
@@ -538,13 +538,13 @@ mod tests {
     use super::*;
     use crate::{KEYC_IMPLIED_META, KEYC_KEYPAD, KEYC_META};
 
-    const MOUSE: key_code = keyc::KEYC_MOUSE as key_code;
-    const UP: key_code = keyc::KEYC_UP as key_code;
-    const DOWN: key_code = keyc::KEYC_DOWN as key_code;
-    const HOME: key_code = keyc::KEYC_HOME as key_code;
-    const END: key_code = keyc::KEYC_END as key_code;
-    const NPAGE: key_code = keyc::KEYC_NPAGE as key_code;
-    const PPAGE: key_code = keyc::KEYC_PPAGE as key_code;
+    const MOUSE: KeyCode = keyc::KEYC_MOUSE as KeyCode;
+    const UP: KeyCode = keyc::KEYC_UP as KeyCode;
+    const DOWN: KeyCode = keyc::KEYC_DOWN as KeyCode;
+    const HOME: KeyCode = keyc::KEYC_HOME as KeyCode;
+    const END: KeyCode = keyc::KEYC_END as KeyCode;
+    const NPAGE: KeyCode = keyc::KEYC_NPAGE as KeyCode;
+    const PPAGE: KeyCode = keyc::KEYC_PPAGE as KeyCode;
     const NO_MOUSE: MenuMouse = MenuMouse { x: 0, y: 0, b: 0 };
     const PRESS: u32 = 0;
     const RELEASE: u32 = 3;
@@ -553,16 +553,16 @@ mod tests {
     #[test]
     fn an_expanded_item_shows_its_key_where_there_is_room() {
         let mut m = Menu::new(String::new(), 0);
-        m.add_expanded(b"first", b'a' as key_code, Some(b"run a"), 40);
+        m.add_expanded(b"first", b'a' as KeyCode, Some(b"run a"), 40);
         assert_eq!(m.items[0].name, "first#[default] #[align=right](a)");
         assert_eq!(m.items[0].command.as_deref(), Some("run a"));
         // The styles take no columns.
         assert_eq!(m.width, 9);
         // Disabled: no key, the dash does not count.
-        m.add_expanded(b"-off", b'b' as key_code, None, 40);
+        m.add_expanded(b"-off", b'b' as KeyCode, None, 40);
         assert_eq!(m.items[1].name, "-off");
         // Nothing for an empty name.
-        m.add_expanded(b"", b'c' as key_code, None, 40);
+        m.add_expanded(b"", b'c' as KeyCode, None, 40);
         assert_eq!(m.items.len(), 2);
     }
 
@@ -571,7 +571,7 @@ mod tests {
         let mut m = Menu::new(String::new(), 0);
         // 14 columns leave 10, too few for the name and the key's
         // "(a)", and the name keeps its last 9 columns and a ">" (3.8).
-        m.add_expanded(b"abcdefghijkl", b'a' as key_code, None, 14);
+        m.add_expanded(b"abcdefghijkl", b'a' as KeyCode, None, 14);
         assert_eq!(m.items[0].name, "defghijkl>");
         assert_eq!(m.width, 10);
     }
@@ -585,7 +585,7 @@ mod tests {
                 m.add_line();
                 continue;
             }
-            let key = name.trim_start_matches('-').as_bytes()[0] as key_code;
+            let key = name.trim_start_matches('-').as_bytes()[0] as KeyCode;
             let item = MenuItem {
                 name: (*name).into(),
                 key,
@@ -600,7 +600,7 @@ mod tests {
         MenuState::new(menu(names), flags, 3, 2, 80, 24)
     }
 
-    fn key(st: &mut MenuState, key: key_code) -> MenuAction {
+    fn key(st: &mut MenuState, key: KeyCode) -> MenuAction {
         st.key(key, NO_MOUSE)
     }
 
@@ -626,21 +626,21 @@ mod tests {
     #[test]
     fn keys_are_compared_without_their_flags() {
         let mut st = open(&["one", "two"], menu_flags::empty());
-        assert_eq!(key(&mut st, b't' as key_code | KEYC_KEYPAD), MenuAction::Choose(1));
+        assert_eq!(key(&mut st, b't' as KeyCode | KEYC_KEYPAD), MenuAction::Choose(1));
         // An item's key with a flag is chosen by the key without it.
         let mut m = menu(&["one"]);
         m.items[0].key |= KEYC_IMPLIED_META;
         let mut st = MenuState::new(m, menu_flags::empty(), 3, 2, 80, 24);
-        assert_eq!(key(&mut st, b'o' as key_code), MenuAction::Choose(0));
+        assert_eq!(key(&mut st, b'o' as KeyCode), MenuAction::Choose(0));
         // A modifier is part of the key.
         let mut st = open(&["one"], menu_flags::empty());
-        assert_eq!(key(&mut st, b'o' as key_code | KEYC_META), MenuAction::Stay);
+        assert_eq!(key(&mut st, b'o' as KeyCode | KEYC_META), MenuAction::Stay);
     }
 
     #[test]
     fn ctrl_left_bracket_closes() {
         let mut st = open(&["one"], menu_flags::empty());
-        assert_eq!(key(&mut st, b'[' as key_code | KEYC_CTRL), MenuAction::Close);
+        assert_eq!(key(&mut st, b'[' as KeyCode | KEYC_CTRL), MenuAction::Close);
     }
 
     #[test]
@@ -682,11 +682,11 @@ mod tests {
         assert_eq!(st.choice, Some(0));
         key(&mut st, DOWN);
         assert_eq!(st.choice, Some(3));
-        key(&mut st, b'j' as key_code);
+        key(&mut st, b'j' as KeyCode);
         assert_eq!(st.choice, Some(0));
         key(&mut st, UP);
         assert_eq!(st.choice, Some(3));
-        key(&mut st, b'k' as key_code);
+        key(&mut st, b'k' as KeyCode);
         assert_eq!(st.choice, Some(0));
     }
 
@@ -704,7 +704,7 @@ mod tests {
             assert_eq!(key(&mut st, k), MenuAction::Redraw);
             assert!(st.choice.is_some_and(|c| c < 3));
         }
-        assert_eq!(key(&mut st, b'\r' as key_code), MenuAction::Close);
+        assert_eq!(key(&mut st, b'\r' as KeyCode), MenuAction::Close);
     }
 
     #[test]
@@ -714,9 +714,9 @@ mod tests {
         assert_eq!(st.choice, Some(1));
         key(&mut st, END);
         assert_eq!(st.choice, Some(2));
-        key(&mut st, b'g' as key_code);
+        key(&mut st, b'g' as KeyCode);
         assert_eq!(st.choice, Some(1));
-        key(&mut st, b'G' as key_code);
+        key(&mut st, b'G' as KeyCode);
         assert_eq!(st.choice, Some(2));
     }
 
@@ -742,34 +742,34 @@ mod tests {
     #[test]
     fn an_item_key_chooses_the_item() {
         let mut st = open(&["one", "-two", "three"], menu_flags::empty());
-        assert_eq!(key(&mut st, b't' as key_code), MenuAction::Choose(2));
+        assert_eq!(key(&mut st, b't' as KeyCode), MenuAction::Choose(2));
         // A disabled item's key is not looked at.
         let mut st = open(&["-two", "one"], menu_flags::empty());
-        assert_eq!(key(&mut st, b't' as key_code), MenuAction::Stay);
+        assert_eq!(key(&mut st, b't' as KeyCode), MenuAction::Stay);
     }
 
     #[test]
     fn enter_chooses_and_the_close_keys_close() {
         let mut st = open(&["one", "two"], menu_flags::empty());
-        assert_eq!(key(&mut st, b'\r' as key_code), MenuAction::Close);
+        assert_eq!(key(&mut st, b'\r' as KeyCode), MenuAction::Close);
         key(&mut st, DOWN);
-        assert_eq!(key(&mut st, b'\r' as key_code), MenuAction::Choose(0));
-        for k in [0x1b, b'q' as key_code, b'c' as key_code | KEYC_CTRL, b'g' as key_code | KEYC_CTRL] {
+        assert_eq!(key(&mut st, b'\r' as KeyCode), MenuAction::Choose(0));
+        for k in [0x1b, b'q' as KeyCode, b'c' as KeyCode | KEYC_CTRL, b'g' as KeyCode | KEYC_CTRL] {
             assert_eq!(key(&mut st, k), MenuAction::Close);
         }
-        assert_eq!(key(&mut st, b'x' as key_code), MenuAction::Stay);
+        assert_eq!(key(&mut st, b'x' as KeyCode), MenuAction::Stay);
     }
 
     #[test]
     fn tab_and_backspace_only_with_menu_tab() {
         let mut st = open(&["one", "two"], menu_flags::empty());
-        assert_eq!(key(&mut st, b'\t' as key_code), MenuAction::Stay);
-        assert_eq!(key(&mut st, keyc::KEYC_BSPACE as key_code), MenuAction::Stay);
+        assert_eq!(key(&mut st, b'\t' as KeyCode), MenuAction::Stay);
+        assert_eq!(key(&mut st, keyc::KEYC_BSPACE as KeyCode), MenuAction::Stay);
         let mut st = open(&["one", "two"], menu_flags::MENU_TAB);
-        assert_eq!(key(&mut st, b'\t' as key_code), MenuAction::Redraw);
-        key(&mut st, b'\t' as key_code);
-        assert_eq!(key(&mut st, b'\t' as key_code), MenuAction::Close);
-        assert_eq!(key(&mut st, keyc::KEYC_BSPACE as key_code), MenuAction::Close);
+        assert_eq!(key(&mut st, b'\t' as KeyCode), MenuAction::Redraw);
+        key(&mut st, b'\t' as KeyCode);
+        assert_eq!(key(&mut st, b'\t' as KeyCode), MenuAction::Close);
+        assert_eq!(key(&mut st, keyc::KEYC_BSPACE as KeyCode), MenuAction::Close);
     }
 
     #[test]

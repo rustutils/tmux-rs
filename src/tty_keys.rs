@@ -68,7 +68,7 @@ enum Parsed {
     Again,
     /// A key, mouse report or answer, already taken from the input.
     Found {
-        key: key_code,
+        key: KeyCode,
         m: mouse_event,
         bytes: KeyBytes,
         answer: Option<Answer>,
@@ -165,7 +165,7 @@ fn tty_keys_parse(tty: &mut tty, env: ParseEnv) -> Parsed {
         Found::Key { key, size } => (key, size, None),
         Found::Mouse { report, size } => {
             m.report = report;
-            (keyc::KEYC_MOUSE as key_code, size, None)
+            (keyc::KEYC_MOUSE as KeyCode, size, None)
         }
         Found::Answer { answer, size } => (KEYC_UNKNOWN, size, Some(answer)),
     };

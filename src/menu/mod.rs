@@ -59,7 +59,7 @@ pub struct menu_data {
     pub fs: cmd_find_state,
     /// The key and mouse event that opened the menu, given to the
     /// chosen command. `KEYC_NONE` for none.
-    pub key: key_code,
+    pub key: KeyCode,
     pub m: mouse_event,
     /// The menu as drawn, at the size of the menu.
     pub s: screen,

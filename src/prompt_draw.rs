@@ -83,9 +83,9 @@ unsafe fn prompt_aliases() -> Vec<String> {
 ///
 /// # Safety
 /// The global options must exist.
-pub unsafe fn prompt_env(key: key_code) -> PromptEnvAdapter {
+pub unsafe fn prompt_env(key: KeyCode) -> PromptEnvAdapter {
     unsafe {
-        let aliases = if key & KEYC_MASK_KEY == b'\t' as key_code {
+        let aliases = if key & KEYC_MASK_KEY == b'\t' as KeyCode {
             prompt_aliases()
         } else {
             Vec::new()

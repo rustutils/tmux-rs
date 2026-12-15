@@ -549,7 +549,7 @@ unsafe fn status_prompt_fire(c: *mut client, fire: Fire, result: KeyResult) -> K
 /// # Safety
 /// `c` must be a valid client with a session, `m` null or the key's
 /// mouse event.
-pub unsafe fn status_prompt_key(c: *mut client, key: key_code, m: *const mouse_event) -> KeyResult {
+pub unsafe fn status_prompt_key(c: *mut client, key: KeyCode, m: *const mouse_event) -> KeyResult {
     unsafe {
         let Some(pr) = (*c).prompt.as_deref().map(|p| p as *const Prompt) else {
             return KeyResult::NotHandled;

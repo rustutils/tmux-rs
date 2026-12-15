@@ -32,7 +32,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::{KEYC_MASK_TYPE, key_code};
+use crate::{KEYC_MASK_TYPE, KeyCode};
 
 /// What the low 32 bits of a key code are (3.8's `enum key_code_type`).
 /// The order is 3.8's: list-keys sorts by it.
@@ -73,12 +73,12 @@ impl KeyType {
     ];
 
     /// The type bits of a key of this type (3.8's `KEYC_SHIFT_TYPE`).
-    pub const fn base(self) -> key_code {
+    pub const fn base(self) -> KeyCode {
         (self as u64) << 32
     }
 
     /// The type of `key`, if it is one of the known types.
-    pub fn of(key: key_code) -> Option<KeyType> {
+    pub fn of(key: KeyCode) -> Option<KeyType> {
         let n = (key & KEYC_MASK_TYPE) >> 32;
         Self::ALL.get(usize::try_from(n).ok()?).copied()
     }
@@ -204,20 +204,20 @@ const NAMED_BUTTONS: [u32; 9] = [1, 2, 3, 6, 7, 8, 9, 10, 11];
 
 /// The mouse key of a type, button (0 for none) and location (3.8's
 /// `KEYC_MAKE_MOUSE_KEY`).
-pub const fn mouse_key(kind: KeyType, button: u32, location: MouseLocation) -> key_code {
+pub const fn mouse_key(kind: KeyType, button: u32, location: MouseLocation) -> KeyCode {
     mouse_key_at(kind, button, location as u64)
 }
 
 /// The mouse key of a type, button and location number, which may be
 /// past the last location (3.8 makes such keys, see `client_mouse.rs`).
-pub const fn mouse_key_at(kind: KeyType, button: u32, location: u64) -> key_code {
+pub const fn mouse_key_at(kind: KeyType, button: u32, location: u64) -> KeyCode {
     kind.base() | ((button as u64) << BUTTON_SHIFT) | (location << LOCATION_SHIFT)
 }
 
 /// The type, button and location of a mouse key, without its modifiers
 /// and flags. None for a key that is not a mouse key of a known
 /// location.
-pub fn mouse_key_parts(key: key_code) -> Option<(KeyType, u32, MouseLocation)> {
+pub fn mouse_key_parts(key: KeyCode) -> Option<(KeyType, u32, MouseLocation)> {
     let kind = KeyType::of(key)?;
     if !kind.is_mouse() {
         return None;
@@ -235,7 +235,7 @@ pub fn mouse_key_parts(key: key_code) -> Option<(KeyType, u32, MouseLocation)> {
 /// without one) and any location. `MouseMove` keys are not in the table,
 /// but 3.8 prints five of them by hand: Pane, Status, `StatusLeft`,
 /// `StatusRight` and Border. Any other key is None.
-pub fn mouse_key_name(key: key_code) -> Option<String> {
+pub fn mouse_key_name(key: KeyCode) -> Option<String> {
     let (kind, button, location) = mouse_key_parts(key)?;
     let prefix = kind.mouse_name()?;
     match kind {
@@ -259,7 +259,7 @@ pub fn mouse_key_name(key: key_code) -> Option<String> {
 
 /// The mouse key a name stands for, case ignored as 3.8's table lookup
 /// does. `MouseMove` keys have no name to look up (3.8 cannot bind them).
-pub fn mouse_key_lookup(name: &[u8]) -> Option<key_code> {
+pub fn mouse_key_lookup(name: &[u8]) -> Option<KeyCode> {
     for kind in KeyType::ALL {
         if kind == KeyType::MouseMove {
             continue;
@@ -298,17 +298,17 @@ fn strip_prefix_ignore_case<'a>(name: &'a [u8], prefix: &[u8]) -> Option<&'a [u8
 }
 
 // The mouse keys code asks for by name (3.8 has a constant for each).
-pub const KEYC_MOUSEMOVE_PANE: key_code = mouse_key(KeyType::MouseMove, 0, MouseLocation::Pane);
-pub const KEYC_MOUSEMOVE_STATUS: key_code = mouse_key(KeyType::MouseMove, 0, MouseLocation::Status);
-pub const KEYC_MOUSEMOVE_STATUS_LEFT: key_code = mouse_key(KeyType::MouseMove, 0, MouseLocation::StatusLeft);
-pub const KEYC_MOUSEMOVE_STATUS_RIGHT: key_code = mouse_key(KeyType::MouseMove, 0, MouseLocation::StatusRight);
-pub const KEYC_MOUSEMOVE_STATUS_DEFAULT: key_code = mouse_key(KeyType::MouseMove, 0, MouseLocation::StatusDefault);
-pub const KEYC_MOUSEMOVE_BORDER: key_code = mouse_key(KeyType::MouseMove, 0, MouseLocation::Border);
-pub const KEYC_MOUSEDOWN1_PANE: key_code = mouse_key(KeyType::MouseDown, 1, MouseLocation::Pane);
-pub const KEYC_MOUSEDOWN3_PANE: key_code = mouse_key(KeyType::MouseDown, 3, MouseLocation::Pane);
-pub const KEYC_DOUBLECLICK1_PANE: key_code = mouse_key(KeyType::DoubleClick, 1, MouseLocation::Pane);
-pub const KEYC_WHEELUP_PANE: key_code = mouse_key(KeyType::WheelUp, 0, MouseLocation::Pane);
-pub const KEYC_WHEELDOWN_PANE: key_code = mouse_key(KeyType::WheelDown, 0, MouseLocation::Pane);
+pub const KEYC_MOUSEMOVE_PANE: KeyCode = mouse_key(KeyType::MouseMove, 0, MouseLocation::Pane);
+pub const KEYC_MOUSEMOVE_STATUS: KeyCode = mouse_key(KeyType::MouseMove, 0, MouseLocation::Status);
+pub const KEYC_MOUSEMOVE_STATUS_LEFT: KeyCode = mouse_key(KeyType::MouseMove, 0, MouseLocation::StatusLeft);
+pub const KEYC_MOUSEMOVE_STATUS_RIGHT: KeyCode = mouse_key(KeyType::MouseMove, 0, MouseLocation::StatusRight);
+pub const KEYC_MOUSEMOVE_STATUS_DEFAULT: KeyCode = mouse_key(KeyType::MouseMove, 0, MouseLocation::StatusDefault);
+pub const KEYC_MOUSEMOVE_BORDER: KeyCode = mouse_key(KeyType::MouseMove, 0, MouseLocation::Border);
+pub const KEYC_MOUSEDOWN1_PANE: KeyCode = mouse_key(KeyType::MouseDown, 1, MouseLocation::Pane);
+pub const KEYC_MOUSEDOWN3_PANE: KeyCode = mouse_key(KeyType::MouseDown, 3, MouseLocation::Pane);
+pub const KEYC_DOUBLECLICK1_PANE: KeyCode = mouse_key(KeyType::DoubleClick, 1, MouseLocation::Pane);
+pub const KEYC_WHEELUP_PANE: KeyCode = mouse_key(KeyType::WheelUp, 0, MouseLocation::Pane);
+pub const KEYC_WHEELDOWN_PANE: KeyCode = mouse_key(KeyType::WheelDown, 0, MouseLocation::Pane);
 
 #[cfg(test)]
 mod tests {

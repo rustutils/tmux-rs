@@ -11,7 +11,7 @@
 use crate::cmd_::options_access::OptionTree;
 use crate::options_::store::ArrayKey;
 
-use crate::{PaneId, SessionId, WindowId, WinlinkId, key_code, prompt_flags};
+use crate::{PaneId, SessionId, WindowId, WinlinkId, KeyCode, prompt_flags};
 
 /// Where a line's option, binding or variable is.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -66,7 +66,7 @@ pub struct Item {
 
     /// The key table of a key binding.
     pub table: Vec<u8>,
-    pub key: key_code,
+    pub key: KeyCode,
 
     /// The tree of an option, by IDs, as it was when the tree was built.
     /// None for a key binding.
@@ -116,7 +116,7 @@ impl Item {
     }
 
     /// A line of key binding `key` in `table`, called `name`.
-    pub fn key(table: &[u8], key: key_code, name: String) -> Self {
+    pub fn key(table: &[u8], key: KeyCode, name: String) -> Self {
         Item {
             table: table.to_vec(),
             key,
@@ -273,7 +273,7 @@ impl Customize {
     /// category) and name, None when there is no line, and `tagged` how
     /// many lines are tagged. Keys with modifiers or outside a byte do
     /// nothing, as 3.8 compares the whole key code.
-    pub fn key(&mut self, key: key_code, line: Option<(Option<&Item>, &str)>, tagged: u32) -> KeyAction {
+    pub fn key(&mut self, key: KeyCode, line: Option<(Option<&Item>, &str)>, tagged: u32) -> KeyAction {
         let item = line.and_then(|(item, _)| item);
         let option = item.filter(|item| item.is_option());
         let confirm = |this: &mut Self, prompt: String, change: Change, tagged: bool| {
@@ -367,8 +367,8 @@ mod tests {
         Item::option(Scope::Session, Listed::Options, Some(OptionTree::Session(SessionId(1))), name, None)
     }
 
-    fn key(c: u8) -> key_code {
-        key_code::from(c)
+    fn key(c: u8) -> KeyCode {
+        KeyCode::from(c)
     }
 
     #[test]

@@ -103,7 +103,7 @@ mod tests {
     use super::*;
     use crate::cmd_::options_access::{OptionTree, TestOptions};
     use crate::environ::{EnvironEntry, EnvironFlags};
-    use crate::key_code;
+    use crate::KeyCode;
     use crate::window_customize::answer::tests::{Host, array, option, plain};
     use crate::window_customize::state::Scope;
 
@@ -177,8 +177,8 @@ mod tests {
     #[test]
     fn a_key_s_command_and_note_lines_are_edited() {
         let mut h = Host::default();
-        h.keys.push((b"root".to_vec(), key_code::from(b'a'), b"old".to_vec(), Vec::new()));
-        let item = Item::key(b"root", key_code::from(b'a'), "a".into());
+        h.keys.push((b"root".to_vec(), KeyCode::from(b'a'), b"old".to_vec(), Vec::new()));
+        let item = Item::key(b"root", KeyCode::from(b'a'), "a".into());
         assert!(start(&mut h, &item, "a").is_none());
         assert!(start(&mut h, &item, "Repeat").is_none());
 

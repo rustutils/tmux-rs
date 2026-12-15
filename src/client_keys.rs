@@ -33,7 +33,7 @@
 
 use crate::key_bindings::KeyTableRef;
 use crate::keyc;
-use crate::{KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, key_code};
+use crate::{KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KeyCode};
 
 /// What a client remembers between keys.
 #[derive(Debug)]
@@ -46,14 +46,14 @@ pub struct ClientKeys {
     pub repeating: bool,
     /// The key of the last repeating binding, to tell a press of another
     /// repeating key (initial-repeat-time) from the same key again.
-    pub last_key: key_code,
+    pub last_key: KeyCode,
 }
 
 /// The options the decision reads.
 #[derive(Clone, Copy, Debug)]
 pub struct KeyOptions {
-    pub prefix: key_code,
-    pub prefix2: key_code,
+    pub prefix: KeyCode,
+    pub prefix2: KeyCode,
     /// prefix-timeout in milliseconds, 0 for none.
     pub prefix_timeout: u64,
     pub repeat_time: u32,
@@ -65,14 +65,14 @@ pub struct Bound<B> {
     pub binding: B,
     pub repeat: bool,
     /// The key the binding is for (the repeat compares it).
-    pub key: key_code,
+    pub key: KeyCode,
 }
 
 /// What the decision asks about the key tables and the client.
 pub trait KeyEnv {
     type Binding;
     /// The binding of `key` in `table`.
-    fn binding(&mut self, table: &KeyTableRef, key: key_code) -> Option<Bound<Self::Binding>>;
+    fn binding(&mut self, table: &KeyTableRef, key: KeyCode) -> Option<Bound<Self::Binding>>;
     /// Enters the table called `name` now: creates it if needed and
     /// records when it was entered.
     fn enter(&mut self, name: &[u8]) -> KeyTableRef;
@@ -112,11 +112,11 @@ pub struct KeyOutcome<B> {
 /// repeat-time after it.
 pub fn repeat_time(
     bound_repeat: bool,
-    key: key_code,
+    key: KeyCode,
     repeat: u32,
     initial: u32,
     repeating: bool,
-    last_key: key_code,
+    last_key: KeyCode,
 ) -> u32 {
     if !bound_repeat || repeat == 0 {
         return 0;
@@ -129,7 +129,7 @@ pub fn repeat_time(
 
 /// Mouse movement keys are only reported when a program asks for them,
 /// so binding them is useless and they do not leave a table.
-fn is_mouse_move(key: key_code) -> bool {
+fn is_mouse_move(key: KeyCode) -> bool {
     [
         crate::key_codes::KEYC_MOUSEMOVE_PANE,
         crate::key_codes::KEYC_MOUSEMOVE_STATUS,
@@ -162,7 +162,7 @@ impl ClientKeys {
     pub fn decide<E: KeyEnv>(
         &mut self,
         env: &mut E,
-        key: key_code,
+        key: KeyCode,
         mode_table: Option<KeyTableRef>,
         options: KeyOptions,
     ) -> KeyOutcome<E::Binding> {
@@ -245,8 +245,8 @@ impl ClientKeys {
                 }
 
                 // No match: try the Any key.
-                if key0 != keyc::KEYC_ANY as key_code {
-                    key0 = keyc::KEYC_ANY as key_code;
+                if key0 != keyc::KEYC_ANY as KeyCode {
+                    key0 = keyc::KEYC_ANY as KeyCode;
                     continue;
                 }
 
@@ -311,7 +311,7 @@ mod tests {
     struct Env {
         ids: BTreeMap<Vec<u8>, KeyTableId>,
         /// (table, key) -> (name, repeat).
-        bindings: BTreeMap<(Vec<u8>, key_code), (&'static str, bool)>,
+        bindings: BTreeMap<(Vec<u8>, KeyCode), (&'static str, bool)>,
         default: Vec<u8>,
         in_table_ms: u64,
         entered: Vec<Vec<u8>>,
@@ -336,14 +336,14 @@ mod tests {
 
         fn bind(&mut self, table: &[u8], key: u8, name: &'static str, repeat: bool) {
             self.bindings
-                .insert((table.to_vec(), key_code::from(key)), (name, repeat));
+                .insert((table.to_vec(), KeyCode::from(key)), (name, repeat));
         }
     }
 
     impl KeyEnv for Env {
         type Binding = &'static str;
 
-        fn binding(&mut self, table: &KeyTableRef, key: key_code) -> Option<Bound<&'static str>> {
+        fn binding(&mut self, table: &KeyTableRef, key: KeyCode) -> Option<Bound<&'static str>> {
             self.bindings
                 .get(&(table.name.clone(), key))
                 .map(|&(binding, repeat)| Bound { binding, repeat, key })
@@ -369,7 +369,7 @@ mod tests {
         }
     }
 
-    const C_B: key_code = 0x02;
+    const C_B: KeyCode = 0x02;
     const OPTIONS: KeyOptions = KeyOptions {
         prefix: C_B,
         prefix2: 0x1_0000_0000_0000,
@@ -384,14 +384,14 @@ mod tests {
         (env, ClientKeys::new(root))
     }
 
-    fn key(env: &mut Env, keys: &mut ClientKeys, k: key_code) -> KeyAction<&'static str> {
+    fn key(env: &mut Env, keys: &mut ClientKeys, k: KeyCode) -> KeyAction<&'static str> {
         keys.decide(env, k, None, OPTIONS).action
     }
 
     #[test]
     fn a_key_bound_nowhere_goes_to_the_pane() {
         let (mut env, mut keys) = setup();
-        let out = keys.decide(&mut env, key_code::from(b'a'), None, OPTIONS);
+        let out = keys.decide(&mut env, KeyCode::from(b'a'), None, OPTIONS);
         assert_eq!(out, KeyOutcome { action: KeyAction::Forward, status: false });
     }
 
@@ -402,7 +402,7 @@ mod tests {
         let out = keys.decide(&mut env, C_B, None, OPTIONS);
         assert_eq!(out, KeyOutcome { action: KeyAction::Done, status: true });
         assert!(keys.table.is(b"prefix"));
-        assert_eq!(key(&mut env, &mut keys, key_code::from(b'c')), KeyAction::Run { binding: "new-window", repeat_ms: None });
+        assert_eq!(key(&mut env, &mut keys, KeyCode::from(b'c')), KeyAction::Run { binding: "new-window", repeat_ms: None });
         assert!(keys.table.is(b"root"));
     }
 
@@ -410,7 +410,7 @@ mod tests {
     fn a_key_after_the_prefix_bound_nowhere_is_dropped() {
         let (mut env, mut keys) = setup();
         key(&mut env, &mut keys, C_B);
-        assert_eq!(key(&mut env, &mut keys, key_code::from(b'z')), KeyAction::Done);
+        assert_eq!(key(&mut env, &mut keys, KeyCode::from(b'z')), KeyAction::Done);
         assert!(keys.table.is(b"root"));
     }
 
@@ -419,7 +419,7 @@ mod tests {
         let (mut env, mut keys) = setup();
         env.bind(b"root", b'y', "root-y", false);
         key(&mut env, &mut keys, C_B);
-        assert_eq!(key(&mut env, &mut keys, key_code::from(b'y')), KeyAction::Run { binding: "root-y", repeat_ms: None });
+        assert_eq!(key(&mut env, &mut keys, KeyCode::from(b'y')), KeyAction::Run { binding: "root-y", repeat_ms: None });
     }
 
     #[test]
@@ -427,12 +427,12 @@ mod tests {
         let (mut env, mut keys) = setup();
         env.bind(b"prefix", b'x', "x", true);
         key(&mut env, &mut keys, C_B);
-        assert_eq!(key(&mut env, &mut keys, key_code::from(b'x')), KeyAction::Run { binding: "x", repeat_ms: Some(500) });
+        assert_eq!(key(&mut env, &mut keys, KeyCode::from(b'x')), KeyAction::Run { binding: "x", repeat_ms: Some(500) });
         assert!(keys.repeating && keys.table.is(b"prefix"));
-        assert_eq!(key(&mut env, &mut keys, key_code::from(b'x')), KeyAction::Run { binding: "x", repeat_ms: Some(500) });
+        assert_eq!(key(&mut env, &mut keys, KeyCode::from(b'x')), KeyAction::Run { binding: "x", repeat_ms: Some(500) });
         // A key not in the prefix table ends the repeat and goes on to
         // the pane through the root table.
-        assert_eq!(key(&mut env, &mut keys, key_code::from(b'q')), KeyAction::Forward);
+        assert_eq!(key(&mut env, &mut keys, KeyCode::from(b'q')), KeyAction::Forward);
         assert!(!keys.repeating && keys.table.is(b"root"));
     }
 
@@ -442,9 +442,9 @@ mod tests {
         env.bind(b"prefix", b'x', "x", true);
         env.bind(b"prefix", b'y', "y", false);
         key(&mut env, &mut keys, C_B);
-        key(&mut env, &mut keys, key_code::from(b'x'));
+        key(&mut env, &mut keys, KeyCode::from(b'x'));
         // y is looked up again in the root table, where it is not bound.
-        assert_eq!(key(&mut env, &mut keys, key_code::from(b'y')), KeyAction::Forward);
+        assert_eq!(key(&mut env, &mut keys, KeyCode::from(b'y')), KeyAction::Forward);
         assert!(!keys.repeating);
     }
 
@@ -454,9 +454,9 @@ mod tests {
         env.bind(b"prefix", b'x', "x", true);
         let options = KeyOptions { initial_repeat_time: 900, ..OPTIONS };
         keys.decide(&mut env, C_B, None, options);
-        let first = keys.decide(&mut env, key_code::from(b'x'), None, options).action;
+        let first = keys.decide(&mut env, KeyCode::from(b'x'), None, options).action;
         assert_eq!(first, KeyAction::Run { binding: "x", repeat_ms: Some(900) });
-        let again = keys.decide(&mut env, key_code::from(b'x'), None, options).action;
+        let again = keys.decide(&mut env, KeyCode::from(b'x'), None, options).action;
         assert_eq!(again, KeyAction::Run { binding: "x", repeat_ms: Some(500) });
     }
 
@@ -465,7 +465,7 @@ mod tests {
         let (mut env, mut keys) = setup();
         env.bind(b"prefix", b'x', "x", true);
         key(&mut env, &mut keys, C_B);
-        key(&mut env, &mut keys, key_code::from(b'x'));
+        key(&mut env, &mut keys, KeyCode::from(b'x'));
         assert!(keys.repeat_expired(&mut env));
         assert!(keys.table.is(b"root") && !keys.repeating);
         assert!(!keys.repeat_expired(&mut env));
@@ -478,7 +478,7 @@ mod tests {
         let options = KeyOptions { prefix_timeout: 300, ..OPTIONS };
         keys.decide(&mut env, C_B, None, options);
         env.in_table_ms = 301;
-        let out = keys.decide(&mut env, key_code::from(b'c'), None, options);
+        let out = keys.decide(&mut env, KeyCode::from(b'c'), None, options);
         assert_eq!(out, KeyOutcome { action: KeyAction::Forward, status: true });
         assert!(keys.table.is(b"root"));
     }
@@ -489,9 +489,9 @@ mod tests {
         env.bind(b"mine", b'x', "mine-x", false);
         env.bind(b"root", b'y', "root-y", false);
         keys.table = env.table(b"mine");
-        assert_eq!(key(&mut env, &mut keys, key_code::from(b'y')), KeyAction::Run { binding: "root-y", repeat_ms: None });
+        assert_eq!(key(&mut env, &mut keys, KeyCode::from(b'y')), KeyAction::Run { binding: "root-y", repeat_ms: None });
         keys.table = env.table(b"mine");
-        assert_eq!(key(&mut env, &mut keys, key_code::from(b'x')), KeyAction::Run { binding: "mine-x", repeat_ms: None });
+        assert_eq!(key(&mut env, &mut keys, KeyCode::from(b'x')), KeyAction::Run { binding: "mine-x", repeat_ms: None });
         assert!(keys.table.is(b"root"));
     }
 
@@ -500,19 +500,19 @@ mod tests {
         let (mut env, mut keys) = setup();
         env.bind(b"copy-mode", b'q', "cancel", false);
         let mode = env.table(b"copy-mode");
-        let out = keys.decide(&mut env, key_code::from(b'q'), Some(mode.clone()), OPTIONS);
+        let out = keys.decide(&mut env, KeyCode::from(b'q'), Some(mode.clone()), OPTIONS);
         assert_eq!(out.action, KeyAction::Run { binding: "cancel", repeat_ms: None });
         // Not while the client is in another table.
         keys.table = env.table(b"prefix");
-        let out = keys.decide(&mut env, key_code::from(b'q'), Some(mode), OPTIONS);
+        let out = keys.decide(&mut env, KeyCode::from(b'q'), Some(mode), OPTIONS);
         assert_eq!(out.action, KeyAction::Done);
     }
 
     #[test]
     fn the_any_key_catches_what_is_not_bound() {
         let (mut env, mut keys) = setup();
-        env.bindings.insert((b"root".to_vec(), keyc::KEYC_ANY as key_code), ("any", false));
-        assert_eq!(key(&mut env, &mut keys, key_code::from(b'a')), KeyAction::Run { binding: "any", repeat_ms: None });
+        env.bindings.insert((b"root".to_vec(), keyc::KEYC_ANY as KeyCode), ("any", false));
+        assert_eq!(key(&mut env, &mut keys, KeyCode::from(b'a')), KeyAction::Run { binding: "any", repeat_ms: None });
     }
 
     #[test]
@@ -524,8 +524,8 @@ mod tests {
         assert!(keys.table.is(b"prefix"));
     }
 
-    const X: key_code = b'x' as key_code;
-    const Y: key_code = b'y' as key_code;
+    const X: KeyCode = b'x' as KeyCode;
+    const Y: KeyCode = b'y' as KeyCode;
 
     #[test]
     fn repeat_time_uses_the_initial_time_for_a_first_press() {

@@ -12,7 +12,7 @@
 use std::ffi::CString;
 
 use crate::tree_preview::Strip;
-use crate::{PaneId, SessionId, WinlinkId, key_code, prompt_flags};
+use crate::{PaneId, SessionId, WinlinkId, KeyCode, prompt_flags};
 
 /// What a line of the tree is.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -302,7 +302,7 @@ impl Tree {
     /// they are gone) and `tagged` how many lines are tagged. Keys with
     /// modifiers or outside a byte do nothing, as 3.8 compares the whole
     /// key code.
-    pub fn key(&mut self, key: key_code, line: &Line, found: Option<&Found>, tagged: u32) -> KeyAction {
+    pub fn key(&mut self, key: KeyCode, line: &Line, found: Option<&Found>, tagged: u32) -> KeyAction {
         match u8::try_from(key).unwrap_or(0) {
             b'<' => {
                 self.offset -= 1;
@@ -401,16 +401,16 @@ mod tests {
         let flags = prompt_flags::PROMPT_SINGLE | prompt_flags::PROMPT_NOFORMAT;
         assert!(t.kill_flags() == flags);
         assert_eq!(
-            t.key('x' as key_code, &line(Kind::Window), Some(&f), 0),
+            t.key('x' as KeyCode, &line(Kind::Window), Some(&f), 0),
             KeyAction::Kill {
                 prompt: "Kill window 2? ".into(),
                 tagged: false,
             }
         );
-        assert_eq!(t.key('X' as key_code, &line(Kind::Window), Some(&f), 0), KeyAction::None);
+        assert_eq!(t.key('X' as KeyCode, &line(Kind::Window), Some(&f), 0), KeyAction::None);
         t.accept = true;
         assert_eq!(
-            t.key('X' as key_code, &line(Kind::Window), Some(&f), 3),
+            t.key('X' as KeyCode, &line(Kind::Window), Some(&f), 3),
             KeyAction::Kill {
                 prompt: "Kill 3 tagged? ".into(),
                 tagged: true,
@@ -423,28 +423,28 @@ mod tests {
     fn keys_change_the_view_and_scroll() {
         let mut t = tree();
         let l = line(Kind::Pane);
-        assert_eq!(t.key('i' as key_code, &l, None, 0), KeyAction::View("info"));
-        assert_eq!(t.key('i' as key_code, &l, None, 0), KeyAction::View("preview"));
-        t.key('<' as key_code, &l, None, 0);
-        t.key('<' as key_code, &l, None, 0);
-        t.key('>' as key_code, &l, None, 0);
+        assert_eq!(t.key('i' as KeyCode, &l, None, 0), KeyAction::View("info"));
+        assert_eq!(t.key('i' as KeyCode, &l, None, 0), KeyAction::View("preview"));
+        t.key('<' as KeyCode, &l, None, 0);
+        t.key('<' as KeyCode, &l, None, 0);
+        t.key('>' as KeyCode, &l, None, 0);
         assert_eq!(t.offset, -1);
         t.moved();
         assert_eq!(t.offset, 0);
-        assert_eq!(t.key('i' as key_code | KEYC_META, &l, None, 0), KeyAction::None);
+        assert_eq!(t.key('i' as KeyCode | KEYC_META, &l, None, 0), KeyAction::None);
         assert_eq!(
-            t.key(':' as key_code, &l, None, 2),
+            t.key(':' as KeyCode, &l, None, 2),
             KeyAction::Command {
                 prompt: "(2 tagged) ".into()
             }
         );
         assert_eq!(
-            t.key(':' as key_code, &l, None, 0),
+            t.key(':' as KeyCode, &l, None, 0),
             KeyAction::Command {
                 prompt: "(current) ".into()
             }
         );
-        assert_eq!(t.key('\r' as key_code, &l, None, 0), KeyAction::Choose(None));
+        assert_eq!(t.key('\r' as KeyCode, &l, None, 0), KeyAction::Choose(None));
     }
 
     #[test]

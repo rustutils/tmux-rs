@@ -178,7 +178,7 @@ fn window_buffer_search(
     search_contains(name.as_bytes(), s, icase) || search_contains(pb.data(), s, icase)
 }
 
-unsafe fn window_buffer_menu(mode: &BufferMode, c: *mut client, key: key_code) {
+unsafe fn window_buffer_menu(mode: &BufferMode, c: *mut client, key: KeyCode) {
     unsafe {
         let wp: *mut window_pane = pane_ptr_from_id(mode.pane());
 
@@ -194,7 +194,7 @@ unsafe fn window_buffer_get_key(
     mode: &BufferMode,
     item: &Line,
     line: u32,
-) -> key_code {
+) -> KeyCode {
     unsafe {
         let data = mode.data();
         let (mut s, mut wl, mut wp) = (None, None, None);
@@ -307,7 +307,7 @@ unsafe fn window_buffer_do_delete(
     mode: &BufferMode,
     item: &Line,
     _c: *mut client,
-    _key: key_code,
+    _key: KeyCode,
 ) {
     if mode_tree_is_current(mode, item) && !mode_tree_down(mode, 0) {
         // If we were unable to select the item further down we are at
@@ -324,7 +324,7 @@ unsafe fn window_buffer_do_paste(
     mode: &BufferMode,
     item: &Line,
     c: *mut client,
-    _key: key_code,
+    _key: KeyCode,
 ) {
     unsafe {
         if paste_get_name(&item.name).is_some() {
@@ -406,7 +406,7 @@ pub unsafe fn window_buffer_key(
     c: *mut client,
     _s: *mut session,
     _wl: Option<WinlinkId>,
-    mut key: key_code,
+    mut key: KeyCode,
     m: *mut mouse_event,
 ) {
     unsafe {
