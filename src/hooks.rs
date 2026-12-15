@@ -85,7 +85,7 @@ unsafe fn hooks_parse(hd: &HookData, fs: &cmd_find_state, value: &str) -> cmd_pa
 unsafe fn hooks_insert_one(
     item: *mut cmdq_item,
     hd: &HookData,
-    cmdlist: *mut cmd_list,
+    cmdlist: *mut CmdListInner,
     state: &CmdqState,
 ) -> *mut cmdq_item {
     unsafe {

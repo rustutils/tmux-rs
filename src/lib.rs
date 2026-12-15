@@ -1721,7 +1721,7 @@ struct tty {
 ///
 /// Replaces the C-style `args_type` and `args_value_union` pair. The string variant
 /// owns its allocation via `CString`. The commands variant carries a refcounted
-/// `*mut cmd_list` and a lazily-populated cached printable form.
+/// `*mut CmdListInner` and a lazily-populated cached printable form.
 enum args_value {
     #[cfg_attr(not(test), expect(dead_code, reason = "only the tests construct it"))]
     None,
@@ -1729,7 +1729,7 @@ enum args_value {
         string: std::ffi::CString,
     },
     Commands {
-        cmdlist: *mut cmd_list,
+        cmdlist: *mut CmdListInner,
         cached: std::cell::OnceCell<std::ffi::CString>,
     },
 }
@@ -1742,7 +1742,7 @@ impl args_value {
 
     /// Create a `Commands` variant. Does NOT bump the refcount. The caller is
     /// responsible for ensuring the cmdlist refcount accounts for this owner.
-    fn new_commands(cmdlist: *mut cmd_list) -> Self {
+    fn new_commands(cmdlist: *mut CmdListInner) -> Self {
         args_value::Commands {
             cmdlist,
             cached: std::cell::OnceCell::new(),
@@ -1853,8 +1853,9 @@ bitflags::bitflags! {
     }
 }
 
-/// List of commands.
-struct cmd_list {
+/// A list of commands, shared through counted references. Callers hold
+/// it as a [`CmdList`](crate::cmd_::CmdList).
+struct CmdListInner {
     references: i32,
     group: u32,
     list: Vec<*mut cmd>,
@@ -1870,7 +1871,7 @@ enum cmd_retval {
     CMD_RETURN_STOP,
 }
 
-type cmd_parse_result = Result<*mut cmd_list, CString>;
+type cmd_parse_result = Result<*mut CmdListInner, CString>;
 
 bitflags::bitflags! {
     #[repr(transparent)]

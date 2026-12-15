@@ -55,7 +55,7 @@ pub enum ParsedArgument {
     /// Command block from { ... } braces.
     CommandBlock(Vec<ParsedCommand>),
     /// Pre-parsed command list (reference-counted, from `cmd_parse_from_arguments`).
-    ParsedCommands(*mut cmd_list),
+    ParsedCommands(*mut CmdListInner),
 }
 
 impl Drop for ParsedArgument {
@@ -156,7 +156,7 @@ pub fn cmd_parse_get_error(file: Option<&str>, line: u32, error: &dyn std::fmt::
     CString::new(text).unwrap()
 }
 
-pub unsafe fn cmd_parse_print_commands(pi: &cmd_parse_input, cmdlist: &cmd_list) {
+pub unsafe fn cmd_parse_print_commands(pi: &cmd_parse_input, cmdlist: &CmdListInner) {
     let item = pi.item;
     if item.is_null()
         || !pi
@@ -425,7 +425,7 @@ pub unsafe fn cmd_parse_build_commands(
 ) {
     unsafe {
         let mut line = u32::MAX;
-        let mut current: *mut cmd_list = null_mut();
+        let mut current: *mut CmdListInner = null_mut();
 
         *pr = Err(CString::default());
 

@@ -320,7 +320,7 @@ pub unsafe fn options_array_numbers(o: *const options_entry) -> Vec<(ArrayKey, i
 
 /// The command lists of a command array option (hooks), in key order.
 /// They stay valid while the option is not changed.
-pub unsafe fn options_array_commands(o: *const options_entry) -> Vec<(ArrayKey, *mut cmd_list)> {
+pub unsafe fn options_array_commands(o: *const options_entry) -> Vec<(ArrayKey, *mut CmdListInner)> {
     unsafe {
         (*o).array_items()
             .filter_map(|(k, v)| Some((k.clone(), v.as_command()?.as_ptr())))

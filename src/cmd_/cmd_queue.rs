@@ -94,7 +94,7 @@ pub struct cmdq_item {
     pub source: cmd_find_state,
     pub target: cmd_find_state,
 
-    pub cmdlist: *mut cmd_list,
+    pub cmdlist: *mut CmdListInner,
     pub cmd: *mut cmd,
 
     /// What a callback item runs, taken out when it fires.
@@ -651,7 +651,7 @@ pub unsafe fn cmdq_empty_command(_item: *mut cmdq_item, _data: *mut c_void) -> c
 ///
 /// # Safety
 /// `cmdlist` must be a valid command list and `state` null or valid.
-pub unsafe fn cmdq_get_command(cmdlist: *mut cmd_list, state: Option<&CmdqState>) -> NewItems {
+pub unsafe fn cmdq_get_command(cmdlist: *mut CmdListInner, state: Option<&CmdqState>) -> NewItems {
     unsafe {
         let mut items = Vec::new();
 

@@ -48,7 +48,7 @@ pub struct args {
 }
 
 pub struct args_command_state<'a> {
-    pub cmdlist: *mut cmd_list,
+    pub cmdlist: *mut CmdListInner,
     /// The command as a string, when it is not a command block.
     pub cmd: Vec<u8>,
     pub pi: cmd_parse_input<'a>,

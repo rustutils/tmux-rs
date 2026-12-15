@@ -496,24 +496,24 @@ pub unsafe fn cmd_print(cmd: *mut cmd) -> String {
     }
 }
 
-pub fn cmd_list_new<'a>() -> &'a mut cmd_list {
+pub fn cmd_list_new<'a>() -> &'a mut CmdListInner {
     let group = CMD_LIST_NEXT_GROUP.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 
-    Box::leak(Box::new(cmd_list {
+    Box::leak(Box::new(CmdListInner {
         references: 1,
         group,
         list: Vec::new(),
     }))
 }
 
-pub unsafe fn cmd_list_append(cmdlist: *mut cmd_list, cmd: *mut cmd) {
+pub unsafe fn cmd_list_append(cmdlist: *mut CmdListInner, cmd: *mut cmd) {
     unsafe {
         (*cmd).group = (*cmdlist).group;
         (*cmdlist).list.push(cmd);
     }
 }
 
-pub unsafe fn cmd_list_append_all(cmdlist: *mut cmd_list, from: *mut cmd_list) {
+pub unsafe fn cmd_list_append_all(cmdlist: *mut CmdListInner, from: *mut CmdListInner) {
     unsafe {
         for &cmd in &(*from).list {
             (*cmd).group = (*cmdlist).group;
@@ -522,7 +522,7 @@ pub unsafe fn cmd_list_append_all(cmdlist: *mut cmd_list, from: *mut cmd_list) {
     }
 }
 
-pub unsafe fn cmd_list_move(cmdlist: *mut cmd_list, from: *mut cmd_list) {
+pub unsafe fn cmd_list_move(cmdlist: *mut CmdListInner, from: *mut CmdListInner) {
     unsafe {
         (*cmdlist).list.append(&mut (*from).list);
         (*cmdlist).group = CMD_LIST_NEXT_GROUP.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -531,7 +531,7 @@ pub unsafe fn cmd_list_move(cmdlist: *mut cmd_list, from: *mut cmd_list) {
 
 /// A reference to a command list. Cloning takes another reference,
 /// dropping gives it back, so the list lives while any clone does.
-pub struct CmdList(NonNull<cmd_list>);
+pub struct CmdList(NonNull<CmdListInner>);
 
 impl CmdList {
     /// Takes over one reference to `list`.
@@ -539,12 +539,12 @@ impl CmdList {
     /// # Safety
     /// `list` must be a live command list, and the caller gives up one
     /// reference it holds.
-    pub unsafe fn from_raw(list: NonNull<cmd_list>) -> Self {
+    pub unsafe fn from_raw(list: NonNull<CmdListInner>) -> Self {
         Self(list)
     }
 
     /// The command list, valid while this value lives.
-    pub fn as_ptr(&self) -> *mut cmd_list {
+    pub fn as_ptr(&self) -> *mut CmdListInner {
         self.0.as_ptr()
     }
 
@@ -576,7 +576,7 @@ impl Drop for CmdList {
     }
 }
 
-pub unsafe fn cmd_list_free(cmdlist: *mut cmd_list) {
+pub unsafe fn cmd_list_free(cmdlist: *mut CmdListInner) {
     unsafe {
         (*cmdlist).references -= 1;
         if (*cmdlist).references != 0 {
@@ -592,9 +592,9 @@ pub unsafe fn cmd_list_free(cmdlist: *mut cmd_list) {
 }
 
 pub unsafe fn cmd_list_copy(
-    cmdlist: &cmd_list,
+    cmdlist: &CmdListInner,
     argv: &[CString],
-) -> *mut cmd_list {
+) -> *mut CmdListInner {
     unsafe {
         let mut group: u32 = cmdlist.group;
         let s = cmd_list_print(cmdlist, 0);
@@ -626,7 +626,7 @@ pub const CMD_LIST_PRINT_NO_GROUPS: c_int = 0x2;
 
 /// Prints a command list as text. Groups are separated by a double
 /// semicolon unless `flags` has [`CMD_LIST_PRINT_NO_GROUPS`].
-pub unsafe fn cmd_list_print(cmdlist: &cmd_list, flags: c_int) -> String {
+pub unsafe fn cmd_list_print(cmdlist: &CmdListInner, flags: c_int) -> String {
     let escaped = flags & CMD_LIST_PRINT_ESCAPED != 0;
     let no_groups = flags & CMD_LIST_PRINT_NO_GROUPS != 0;
     let single_separator = if escaped { " \\; " } else { " ; " };
@@ -651,17 +651,17 @@ pub unsafe fn cmd_list_print(cmdlist: &cmd_list, flags: c_int) -> String {
 }
 
 /// Get the commands in the list as a slice.
-pub unsafe fn cmd_list_commands(cmdlist: *mut cmd_list) -> &'static [*mut cmd] {
+pub unsafe fn cmd_list_commands(cmdlist: *mut CmdListInner) -> &'static [*mut cmd] {
     unsafe { &(*cmdlist).list }
 }
 
-pub unsafe fn cmd_list_all_have(cmdlist: *mut cmd_list, flag: cmd_flag) -> bool {
+pub unsafe fn cmd_list_all_have(cmdlist: *mut CmdListInner, flag: cmd_flag) -> bool {
     unsafe {
         (*cmdlist).list.iter().all(|&cmd| (*cmd).entry.flags.intersects(flag))
     }
 }
 
-pub unsafe fn cmd_list_any_have(cmdlist: *mut cmd_list, flag: cmd_flag) -> bool {
+pub unsafe fn cmd_list_any_have(cmdlist: *mut CmdListInner, flag: cmd_flag) -> bool {
     unsafe {
         (*cmdlist).list.iter().any(|&cmd| (*cmd).entry.flags.intersects(flag))
     }
