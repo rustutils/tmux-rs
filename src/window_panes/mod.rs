@@ -188,16 +188,23 @@ unsafe fn panes_draw_number(data: &PanesData, ctx: *mut screen_write_ctx, wp: *m
             return;
         }
 
-        // The colours are colour options here, strings with formats in
-        // 3.8 (where style_apply reads them as a colour, the foreground).
+        // The colours are formats, expanded for the source session and
+        // winlink (its current one if none) and the pane.
+        let (s, wl) = match panes_source(data) {
+            Some((s, wl, _)) if !s.is_null() => (s, wl.or((*s).curw_id())),
+            Some((s, wl, _)) => (s, wl),
+            None => (null_mut(), None),
+        };
         let w = window_pane_window(wp);
         let name = if (*w).state.active == Some(PaneId((*wp).id)) {
             "display-panes-active-colour"
         } else {
             "display-panes-colour"
         };
+        let ft = format_create_defaults(null_mut(), null_mut(), s, wl, wp);
         let mut fgc = GRID_DEFAULT_CELL;
-        fgc.fg = options_get_number_(oo, name) as i32;
+        style_apply(&mut fgc, oo, name, ft);
+        format_free(ft);
         let mut bgc = GRID_DEFAULT_CELL;
         bgc.bg = fgc.fg;
 

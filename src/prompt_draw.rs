@@ -108,14 +108,11 @@ pub unsafe fn prompt_look(s: *mut session) -> PromptLook {
         style_apply(&mut style, oo, "message-style", null_mut());
         let mut command_style: GridCell = GRID_DEFAULT_CELL;
         style_apply(&mut command_style, oo, "message-command-style", null_mut());
-        // 3.8 applies the colours as styles, so an empty or default
-        // colour leaves the cursor colour alone (-1).
+        // The foreground of the colour applied as a style.
         let colour = |name: &str| {
-            let value = String::from_utf8_lossy(&bytes(name)).into_owned();
-            match colour_fromstring(&value) {
-                8 => -1,
-                c => c,
-            }
+            let mut gc = GRID_DEFAULT_CELL;
+            style_apply(&mut gc, oo, name, null_mut());
+            gc.fg
         };
         let cursor_colour = colour("prompt-cursor-colour");
         let command_cursor_colour = colour("prompt-command-cursor-colour");

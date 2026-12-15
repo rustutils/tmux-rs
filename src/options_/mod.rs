@@ -584,14 +584,20 @@ pub unsafe fn options_string_to_style(oo: *mut options, name: &str, ft: *mut for
         // expanded again each time. As C, the cache is kept even when the
         // style does not parse.
         let cache = !s.to_bytes().windows(2).any(|w| w == b"#{");
+        // A colour option is one colour, taken as the foreground.
+        let parse = if (*o).table().is_some_and(OptionTableEntry::is_colour) {
+            style_parse_colour
+        } else {
+            style_parse
+        };
 
         let parsed = if !ft.is_null() && !cache {
             let expanded = format_expand(ft, s.as_ptr().cast());
-            let parsed = style_parse(&mut sy, &GRID_DEFAULT_CELL, CStr::from_ptr(expanded.cast()).to_bytes());
+            let parsed = parse(&mut sy, &GRID_DEFAULT_CELL, CStr::from_ptr(expanded.cast()).to_bytes());
             free_(expanded);
             parsed
         } else {
-            style_parse(&mut sy, &GRID_DEFAULT_CELL, s.to_bytes())
+            parse(&mut sy, &GRID_DEFAULT_CELL, s.to_bytes())
         };
         let sy = *(*o).store_style(sy, cache);
         parsed.ok().map(|()| sy)

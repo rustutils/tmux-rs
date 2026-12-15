@@ -274,8 +274,12 @@ pub unsafe fn window_clock_draw_screen(wme: NonNull<window_mode_entry>) {
         let y: u32;
         let mut idx: u32;
 
-        let colour: i32 =
-            options_get_number_((*window_pane_window(wp)).options, "clock-mode-colour") as i32;
+        // A format for the pane, expanded to a colour.
+        let ft = format_create_defaults(null_mut(), null_mut(), null_mut(), None, wp);
+        let mut gc = GRID_DEFAULT_CELL;
+        style_apply(&mut gc, (*window_pane_window(wp)).options, "clock-mode-colour", ft);
+        format_free(ft);
+        let colour = gc.fg;
         let style: i32 =
             options_get_number_((*window_pane_window(wp)).options, "clock-mode-style") as i32;
 

@@ -31,6 +31,23 @@ pub fn style_parse(sy: &mut Style, base: &GridCell, text: &[u8]) -> Result<(), S
     crate::global::with_style_links(|links| sy.parse(base, text, links))
 }
 
+/// `style_parse_colour`: `sy` becomes the style of `base` with `text` as
+/// its foreground colour. Empty text is no colour (-1), and `default`
+/// keeps the base's foreground. On error `sy` is still reset.
+pub fn style_parse_colour(sy: &mut Style, base: &GridCell, text: &[u8]) -> Result<(), StyleError> {
+    *sy = Style::new(base);
+    if text.is_empty() {
+        sy.cell.fg = -1;
+        return Ok(());
+    }
+    let c = crate::colour::colour_fromstring(&String::from_utf8_lossy(text));
+    if c == -1 {
+        return Err(StyleError);
+    }
+    sy.cell.fg = if c == 8 { base.fg } else { c };
+    Ok(())
+}
+
 /// Parses `text` over a style made from `start` with `gc` as the base,
 /// and on success gives `gc` the style's colours. This is what the -s
 /// and -S flags of menus and popups do to the cell from their option.

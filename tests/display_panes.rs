@@ -69,6 +69,46 @@ fn the_map_of_three_panes_like_3_8() {
     assert!(o.answer.starts_with("0 panes-mode 1 3"), "{}", o.answer);
 }
 
+/// The number colours are formats: 3.8's theme colours by default
+/// (themeblue and themered), or a format expanded for each pane.
+#[test]
+fn number_colours_are_formats_like_3_8() {
+    three_like_3_8(
+        &[
+            &["set", "-gu", "display-panes-colour"],
+            &["set", "-gu", "display-panes-active-colour"],
+        ],
+        &[SHOW, Pause(300)],
+    );
+    three_like_3_8(
+        &[&[
+            "set",
+            "-g",
+            "display-panes-colour",
+            "#{?#{==:#{pane_index},2},green,magenta}",
+        ]],
+        &[SHOW, Pause(300)],
+    );
+}
+
+/// The clock's colour is a format for its pane too.
+#[test]
+fn the_clock_colour_is_a_format_like_3_8() {
+    like_3_8(case(
+        &[&[
+            "set",
+            "-g",
+            "clock-mode-colour",
+            "#{?pane_active,red,green}",
+        ]],
+        &[Run(&["clock-mode", "-t", "main"]), Pause(300)],
+    ));
+    like_3_8(case(
+        &[&["set", "-gu", "clock-mode-colour"]],
+        &[Run(&["clock-mode", "-t", "main"]), Pause(300)],
+    ));
+}
+
 /// 3.8's clock styles with seconds, in a pane too narrow for the big
 /// clock, so the time is text with seconds (and AM or PM). The seconds
 /// change while the screens are taken, so each digit is masked.

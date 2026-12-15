@@ -313,9 +313,10 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
     },
     options_table_entry {
         name: "cursor-colour",
-        type_: OptionType::Colour,
+        type_: OptionType::String,
         scope: OPTIONS_TABLE_WINDOW | OPTIONS_TABLE_PANE,
-        default_num: -1,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some(""),
         text: Some("Colour of the cursor."),
         ..options_table_entry::const_default()
     },
@@ -500,12 +501,13 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
         ),
         ..options_table_entry::const_default()
     },
-    // 3.8 checks the two colours with a colour flag on a string option,
-    // which waits for Track 3 (themes). Until then any string is taken.
+    // The two colours are strings with a colour flag, as in 3.8: a value
+    // must be a colour, or a format that is expanded to one.
     options_table_entry {
         name: "prompt-cursor-colour",
         type_: OptionType::String,
         scope: OPTIONS_TABLE_SESSION,
+        flags: OPTIONS_TABLE_IS_COLOUR,
         default_str: Some(""),
         text: Some("Colour of the cursor when in the command prompt."),
         ..options_table_entry::const_default()
@@ -514,6 +516,7 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
         name: "prompt-command-cursor-colour",
         type_: OptionType::String,
         scope: OPTIONS_TABLE_SESSION,
+        flags: OPTIONS_TABLE_IS_COLOUR,
         default_str: Some(""),
         text: Some(
             "Colour of the cursor in the command prompt when in command mode, if 'status-keys' is set to 'vi'."
@@ -1382,9 +1385,10 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
     },
     options_table_entry {
         name: "clock-mode-colour",
-        type_: OptionType::Colour,
+        type_: OptionType::String,
         scope: OPTIONS_TABLE_WINDOW,
-        default_num: 4,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("themeblue"),
         text: Some("Colour of the clock in clock mode."),
         ..options_table_entry::const_default()
     },
@@ -1398,15 +1402,15 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
         ..options_table_entry::const_default()
     },
     // The display-panes options are window options in 3.8 (panes-mode
-    // reads them from the pane's window). Their 3.8 defaults are theme
-    // colours, and the colours are strings there that may hold formats
-    // (OPTIONS_TABLE_IS_COLOUR). Until themes come (ENG-115) they keep
-    // the colours they had and the border style is "default".
+    // reads them from the pane's window). The colours are strings that
+    // may hold formats (OPTIONS_TABLE_IS_COLOUR), with 3.8's theme
+    // colours as defaults.
     options_table_entry {
         name: "display-panes-active-colour",
-        type_: OptionType::Colour,
+        type_: OptionType::String,
         scope: OPTIONS_TABLE_WINDOW,
-        default_num: 1,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("themered"),
         text: Some("Colour of the active pane for 'display-panes'."),
         ..options_table_entry::const_default()
     },
@@ -1422,9 +1426,10 @@ pub static OPTIONS_TABLE: [options_table_entry; 267] = [
     },
     options_table_entry {
         name: "display-panes-colour",
-        type_: OptionType::Colour,
+        type_: OptionType::String,
         scope: OPTIONS_TABLE_WINDOW,
-        default_num: 4,
+        flags: OPTIONS_TABLE_IS_COLOUR,
+        default_str: Some("themeblue"),
         text: Some("Colour of not active panes for 'display-panes'."),
         ..options_table_entry::const_default()
     },
