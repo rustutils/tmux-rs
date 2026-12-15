@@ -872,15 +872,18 @@ pub unsafe fn cmd_mouse_pane(
 
 /// Replace the first `%%` and every `%idx` in `template` by `s`, returning
 /// a new string allocated with xmalloc. See `template_replace`.
-pub unsafe fn cmd_template_replace(template: *const u8, s: Option<&str>, idx: c_int) -> *mut u8 {
+pub unsafe fn cmd_template_replace(template: *const u8, s: Option<&str>, idx: c_int) -> CString {
     unsafe {
         let template = std::ffi::CStr::from_ptr(template.cast()).to_bytes();
-        let mut out = template_replace(template, s.unwrap_or("").as_bytes(), idx);
-        // The result goes back to C-style callers, it cannot hold a NUL.
-        out.retain(|&b| b != 0);
-        let out = std::ffi::CString::new(out).unwrap();
-        xstrdup(out.as_ptr().cast()).as_ptr()
+        template_replace_cstring(template, s.unwrap_or("").as_bytes(), idx)
     }
+}
+
+/// [`template_replace`] as a C string, without any NUL `s` brought in.
+pub fn template_replace_cstring(template: &[u8], s: &[u8], idx: c_int) -> CString {
+    let mut out = template_replace(template, s, idx);
+    out.retain(|&b| b != 0);
+    CString::new(out).unwrap()
 }
 
 /// Replace the first `%%` and every `%idx` (a digit 1 to 9 equal to
@@ -987,15 +990,7 @@ mod test {
     fn test_template_replace() {
         unsafe {
             let out = cmd_template_replace(c"%1".as_ptr().cast(), Some("resize-pane -D 3"), 1);
-
-            let m = libc::strlen(b"resize-pane -D 3\0junk".as_ptr().cast());
-
-            // note the real test is that the return value is properly nul terminated
-            let n = libc::strlen(out);
-
-            free_(out);
-
-            assert_eq!(n, m);
+            assert_eq!(out.as_bytes(), b"resize-pane -D 3");
         }
     }
 }

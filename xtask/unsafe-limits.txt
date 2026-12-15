@@ -36,7 +36,7 @@
 78 src/cmd_/cmd_queue.rs
 63 src/cmd_/mod.rs
 92 src/cmd_/run.rs
-121 src/cmd_parse.rs
+120 src/cmd_parse.rs
 4 src/colour.rs
 72 src/control.rs
 12 src/control_notify.rs
@@ -54,7 +54,7 @@
 10 src/key_bindings/mod.rs
 23 src/key_string.rs
 40 src/layout.rs
-33 src/lib.rs
+31 src/lib.rs
 60 src/libc.rs
 12 src/main.rs
 25 src/menu_/mod.rs
@@ -110,5 +110,5 @@
 28 src/window_panes/mod.rs
 24 src/window_switch/mod.rs
 68 src/window_tree/mod.rs
-9 src/xmalloc.rs
+8 src/xmalloc.rs
 51 utf8/src/lib.rs

@@ -378,7 +378,7 @@ pub unsafe fn cmd_parse_build_command(
             for arg in &cmd.arguments {
                 match arg {
                     ParsedArgument::String(string) => {
-                        values.push(args_value::new_string(xstrdup(string.as_ptr()).as_ptr()));
+                        values.push(args_value::new_string(CStr::from_ptr(string.as_ptr().cast()).to_owned()));
                     }
                     ParsedArgument::CommandBlock(commands) => {
                         cmd_parse_build_commands(commands, pi, pr);
@@ -1935,12 +1935,10 @@ pub(crate) mod tests {
 
     /// Build a `Vec<args_value>` of String variants from NUL-terminated byte slices.
     unsafe fn make_string_values(words: &[&[u8]]) -> Vec<args_value> {
-        unsafe {
-            words
-                .iter()
-                .map(|w| args_value::new_string(xstrdup(w.as_ptr()).as_ptr()))
-                .collect()
-        }
+        words
+            .iter()
+            .map(|w| args_value::new_string(CStr::from_bytes_until_nul(w).unwrap().to_owned()))
+            .collect()
     }
 
     #[test]

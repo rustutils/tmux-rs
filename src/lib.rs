@@ -1735,18 +1735,9 @@ enum args_value {
 }
 
 impl args_value {
-    /// Create a `String` variant by taking ownership of a raw `*mut u8` produced
-    /// by `xstrdup` or `xmalloc`. The pointer must be NUL-terminated. The returned
-    /// `args_value`'s `Drop` will `free()` the underlying allocation via the
-    /// `CString` destructor (the global allocator wraps libc malloc and free).
-    ///
-    /// # Safety
-    /// `ptr` must be a valid, NUL-terminated, malloc-allocated C string with
-    /// no other owner.
-    unsafe fn new_string(ptr: *mut u8) -> Self {
-        args_value::String {
-            string: unsafe { std::ffi::CString::from_raw(ptr.cast()) },
-        }
+    /// Create a `String` variant holding `string`.
+    fn new_string(string: std::ffi::CString) -> Self {
+        args_value::String { string }
     }
 
     /// Create a `Commands` variant. Does NOT bump the refcount. The caller is

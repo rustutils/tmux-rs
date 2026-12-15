@@ -118,7 +118,7 @@ pub unsafe fn args_parse_flag_argument(
 ) -> Result<(), String> {
     unsafe {
         let value = if *string != b'\0' {
-            args_value::new_string(xstrdup(string).as_ptr())
+            args_value::new_string(CStr::from_ptr(string.cast()).to_owned())
         } else {
             let argument = if *i >= values.len() {
                 None
@@ -334,12 +334,11 @@ unsafe fn args_copy_value_expanded(
         match from {
             args_value::None => args_value::None,
             args_value::String { string } => {
-                let mut expanded = xstrdup(string.as_ptr().cast()).as_ptr();
+                let mut expanded = string.clone();
                 for i in 0..argc {
-                    let s =
-                        cmd_template_replace(expanded, cstr_to_str_(*argv.add(i as usize)), i + 1);
-                    free_(expanded);
-                    expanded = s;
+                    // The argument's bytes, as 3.8 puts them in.
+                    let arg = CStr::from_ptr((*argv.add(i as usize)).cast()).to_bytes();
+                    expanded = template_replace_cstring(expanded.as_bytes(), arg, i + 1);
                 }
                 args_value::new_string(expanded)
             }
@@ -390,7 +389,7 @@ pub unsafe fn args_from_vector(argc: i32, argv: *const *mut u8) -> Vec<args_valu
     unsafe {
         let mut values = Vec::with_capacity(argc as usize);
         for i in 0..argc {
-            values.push(args_value::new_string(xstrdup(*argv.add(i as usize)).as_ptr()));
+            values.push(args_value::new_string(CStr::from_ptr((*argv.add(i as usize)).cast()).to_owned()));
         }
         values
     }
@@ -873,10 +872,8 @@ mod tests {
     #[test]
     fn type_to_string() {
         assert_eq!(args_type_to_string(&args_value::None), "NONE");
-        unsafe {
-            let s = args_value::new_string(xstrdup_(c"x").as_ptr());
-            assert_eq!(args_type_to_string(&s), "STRING");
-        }
+        let s = args_value::new_string(c"x".to_owned());
+        assert_eq!(args_type_to_string(&s), "STRING");
     }
 
     #[test]
@@ -889,15 +886,31 @@ mod tests {
         }
     }
 
+    /// A value copied with arguments gets each argument's bytes in place
+    /// of its %N, also when they are not UTF-8.
+    #[test]
+    fn copy_expanded_puts_in_the_argument_bytes() {
+        let from = args_value::new_string(c"echo %1 %2".to_owned());
+        let mut argv = [c"one".to_owned().into_raw().cast::<u8>(), c"\xfftwo".to_owned().into_raw().cast()];
+        // SAFETY: argv holds two C strings, freed again below.
+        let copy = unsafe { args_copy_value_expanded(&from, 2, argv.as_mut_ptr()) };
+        for p in argv {
+            // SAFETY: each came from into_raw above.
+            drop(unsafe { CString::from_raw(p.cast()) });
+        }
+        let args_value::String { string } = &copy else { panic!("not a string") };
+        assert_eq!(string.as_bytes(), b"echo one \xfftwo");
+    }
+
     /// Flags print in byte order, single flags first, as C tmux does,
     /// whatever order they were set in.
     #[test]
     fn print_orders_flags_like_c() {
         unsafe {
             let args = args_create();
-            args_set(args, b'p', Some(args_value::new_string(xstrdup_(c"x").as_ptr())), 0);
+            args_set(args, b'p', Some(args_value::new_string(c"x".to_owned())), 0);
             args_set(args, b'P', None, 0);
-            args_set(args, b'I', Some(args_value::new_string(xstrdup_(c"1").as_ptr())), 0);
+            args_set(args, b'I', Some(args_value::new_string(c"1".to_owned())), 0);
             args_set(args, b'N', None, 0);
             assert_eq!(args_print(args), "-NP -I 1 -p x");
             args_free(args);
@@ -931,7 +944,7 @@ mod tests {
     fn set_and_get_flag_value() {
         unsafe {
             let args = args_create();
-            let value = args_value::new_string(xstrdup_(c"hello").as_ptr());
+            let value = args_value::new_string(c"hello".to_owned());
             args_set(args, b't', Some(value), 0);
 
             let got = args_get(args, b't');
@@ -954,7 +967,7 @@ mod tests {
     fn positional_args() {
         unsafe {
             let args = args_create();
-            args.values.push(args_value::new_string(xstrdup_(c"target").as_ptr()));
+            args.values.push(args_value::new_string(c"target".to_owned()));
 
             assert_eq!(args_count(args), 1);
             assert!(args_value(args, 0).is_some());
@@ -1044,11 +1057,9 @@ mod tests {
 
     /// Helper to create an `args_value` Vec from `&CStr` slices.
     unsafe fn make_values(strs: &[&CStr]) -> Vec<args_value> {
-        unsafe {
-            strs.iter()
-                .map(|s| args_value::new_string(xstrdup(s.as_ptr().cast()).cast().as_ptr()))
-                .collect()
-        }
+        strs.iter()
+            .map(|s| args_value::new_string((*s).to_owned()))
+            .collect()
     }
 
     #[test]

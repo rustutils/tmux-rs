@@ -51,12 +51,6 @@ pub unsafe fn xstrdup(str: *const u8) -> NonNull<u8> {
     NonNull::new(unsafe { crate::libc::strdup(str) }).unwrap()
 }
 
-#[cfg(test)]
-pub fn xstrdup_(str: &std::ffi::CStr) -> NonNull<u8> {
-    // SAFETY: a CStr is NUL terminated.
-    unsafe { xstrdup(str.as_ptr().cast()) }
-}
-
 macro_rules! xsnprintf_ {
    ($out:expr, $len:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
         crate::xmalloc::xsnprintf__($out, $len, format_args!($fmt $(, $args)*))
