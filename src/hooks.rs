@@ -86,7 +86,7 @@ unsafe fn hooks_insert_one(
     item: *mut cmdq_item,
     hd: &HookData,
     cmdlist: *mut CmdListInner,
-    state: &CmdqState,
+    state: &SharedCmdqState,
 ) -> *mut cmdq_item {
     unsafe {
         if cmdlist.is_null() {

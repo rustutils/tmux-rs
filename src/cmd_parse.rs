@@ -515,7 +515,7 @@ pub unsafe fn cmd_parse_and_append(
     s: &(impl AsRef<[u8]> + ?Sized),
     pi: Option<&cmd_parse_input>,
     c: *mut client,
-    state: Option<&CmdqState>,
+    state: Option<&SharedCmdqState>,
 ) -> Result<(), CString> {
     unsafe {
         let cmdlist = cmd_parse_from_string(s, pi)?;
