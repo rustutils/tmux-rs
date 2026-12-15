@@ -13,10 +13,6 @@ unsafe extern "C" {
     pub static mut environ: *mut *mut u8;
 }
 
-pub unsafe fn free_<T>(p: *mut T) {
-    unsafe { ::libc::free(p as *mut c_void) }
-}
-
 #[allow(clippy::allow_attributes)]
 #[allow(
     clippy::unnecessary_cast,

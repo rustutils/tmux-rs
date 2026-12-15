@@ -515,7 +515,7 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
                             _s(__func__),
                             _s(cg_cause)
                         );
-                        free_(cg_cause);
+                        ::libc::free(cg_cause.cast());
                     }
                 }
                 break 'complete;

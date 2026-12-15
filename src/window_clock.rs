@@ -232,10 +232,10 @@ pub unsafe fn window_clock_free(wme: NonNull<window_mode_entry>) {
     unsafe {
         let data = (*wme.as_ptr()).data as *mut window_clock_mode_data;
 
-        std::ptr::drop_in_place(&raw mut (*data).timer);
-        // free_ runs no drops.
-        std::ptr::drop_in_place(&raw mut (*data).screen);
-        free_(data);
+        // Stop the timer before the screen goes, as before. The data was
+        // made with Box::leak in window_clock_init.
+        (*data).timer = None;
+        drop(Box::from_raw(data));
     }
 }
 

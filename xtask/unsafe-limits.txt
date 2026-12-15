@@ -54,7 +54,7 @@
 23 src/key_string.rs
 40 src/layout.rs
 31 src/lib.rs
-58 src/libc.rs
+56 src/libc.rs
 12 src/main.rs
 25 src/menu_/mod.rs
 2 src/message_log/mod.rs

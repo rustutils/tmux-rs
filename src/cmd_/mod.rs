@@ -583,11 +583,11 @@ pub unsafe fn cmd_list_free(cmdlist: *mut cmd_list) {
             return;
         }
 
-        for &cmd in &(*cmdlist).list {
+        // The list was made with Box::leak in cmd_list_new.
+        let cmdlist = Box::from_raw(cmdlist);
+        for &cmd in &cmdlist.list {
             cmd_free(cmd);
         }
-        std::ptr::drop_in_place(&raw mut (*cmdlist).list);
-        free_(cmdlist);
     }
 }
 

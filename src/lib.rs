@@ -29,7 +29,7 @@ use std::collections::BTreeMap;
 mod libc;
 pub(crate) use crate::libc::errno;
 pub(crate) use crate::libc::*;
-pub(crate) use crate::libc::{free_, memcpy_, memcpy__, streq_};
+pub(crate) use crate::libc::{memcpy_, memcpy__, streq_};
 pub(crate) use crate::prompt_history::PromptType;
 pub(crate) use crate::text_bytes::ByteText;
 pub(crate) use crate::window_visible::VisibleRanges;
