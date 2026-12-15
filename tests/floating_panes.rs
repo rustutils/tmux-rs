@@ -548,27 +548,44 @@ fn moving_a_floating_pane_with_the_mouse_like_3_8() {
 /// corner, or the cell next to one, both ways, a left, right or bottom
 /// border one way, and the top border moves it.
 #[test]
-fn resizing_a_floating_pane_with_the_mouse_like_3_8() {
-    let cases = [
-        // Corners: top left and the cell next to it, top right, bottom
-        // left, bottom right.
+fn resizing_a_floating_pane_by_its_corners_like_3_8() {
+    // Top left and the cell next to it, top right, bottom left, bottom
+    // right.
+    resizes_like_3_8(&[
         ((11, 6), (8, 4)),
         ((12, 6), (8, 4)),
         ((30, 6), (34, 3)),
         ((31, 6), (34, 3)),
         ((11, 11), (6, 14)),
         ((30, 11), (36, 15)),
-        // Borders: right, left, bottom, top.
+    ]);
+}
+
+/// The right, left, bottom and top borders.
+#[test]
+fn resizing_a_floating_pane_by_its_borders_like_3_8() {
+    resizes_like_3_8(&[
         ((30, 8), (41, 9)),
         ((11, 8), (5, 8)),
         ((21, 11), (21, 16)),
         ((21, 6), (31, 2)),
-        // Too small: nothing happens, or the minimum.
-        ((30, 8), (5, 8)),
-        ((21, 11), (21, 2)),
-        ((11, 6), (40, 20)),
-    ];
-    for ((x, y), (to_x, to_y)) in cases {
+    ]);
+}
+
+/// Too small: nothing happens, or the minimum.
+#[test]
+fn resizing_a_floating_pane_too_small_like_3_8() {
+    resizes_like_3_8(&[((30, 8), (5, 8)), ((21, 11), (21, 2)), ((11, 6), (40, 20))]);
+}
+
+/// A drag from a cell to another.
+type Drag = ((i32, i32), (i32, i32));
+
+/// Each drag from a place on the floating pane to another, by way of
+/// the cell half way between. The cases are split over a few tests, as
+/// each runs on two servers and they are slow under `ASan`.
+fn resizes_like_3_8(cases: &[Drag]) {
+    for &((x, y), (to_x, to_y)) in cases {
         let got = mouse_like_3_8(
             &[],
             &[
@@ -615,7 +632,13 @@ fn new_floating_panes_with_the_mouse_like_3_8() {
 /// -W) and tiles a floating one (join-pane).
 #[test]
 fn the_float_button_like_3_8() {
-    let status: &[&[&str]] = &[&["set", "-g", "pane-border-status", "top"]];
+    // The titles are fixed: the default is the host name, and %1's
+    // status line is full, so the title's length moves its buttons.
+    let status: &[&[&str]] = &[
+        &["set", "-g", "pane-border-status", "top"],
+        &["select-pane", "-t", "%0", "-T", "pane"],
+        &["select-pane", "-t", "%1", "-T", "pane"],
+    ];
     // %0's [f] on the top row (and the cell before it), %1's [t] on
     // its top border (and the cell before it).
     let click = |x: u32, y: u32| {
@@ -624,10 +647,15 @@ fn the_float_button_like_3_8() {
             &[&format!("\x1b[<0;{x};{y}M"), &format!("\x1b[<0;{x};{y}m")],
         )
     };
-    assert!(click(71, 1).contains("%0 0/1 80x23 f0"));
-    assert!(click(72, 1).contains("%0 4/2 40x6 f1"));
-    assert!(click(21, 6).contains("%1 11/6 18x4 f1"));
-    assert!(click(22, 6).contains("%1 0/12 80x12 f0"));
+    for ((x, y), want) in [
+        ((71, 1), "%0 0/1 80x23 f0"),
+        ((72, 1), "%0 4/2 40x6 f1"),
+        ((21, 6), "%1 11/6 18x4 f1"),
+        ((22, 6), "%1 0/12 80x12 f0"),
+    ] {
+        let got = click(x, y);
+        assert!(got.contains(want), "click at {x},{y}: {got}");
+    }
 }
 
 /// Where no pane is, the third button opens a menu whose first item

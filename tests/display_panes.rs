@@ -85,22 +85,40 @@ fn number_colours_are_formats_like_3_8() {
     );
 }
 
-/// The clock's colour is a format for its pane too.
+/// The clock's colour is a format for its pane too. The time may move
+/// on between the two runs, so what is compared is the set of styles
+/// the screen draws with, and that the big digits are there.
 #[test]
 fn the_clock_colour_is_a_format_like_3_8() {
-    like_3_8(case(
-        &[&[
+    use std::collections::BTreeSet;
+
+    use crate::harness;
+    use crate::overlays::outcome;
+    let styles = |bin: &std::path::Path, case: &Case<'_>| {
+        let screen = outcome(bin, case).screen.join("\n");
+        assert!(screen.contains('#'), "{screen:?}");
+        screen
+            .split('\x1b')
+            .skip(1)
+            .filter_map(|e| e.find('m').map(|end| e[..=end].to_string()))
+            .collect::<BTreeSet<_>>()
+    };
+    let colours: [&[&str]; 2] = [
+        &[
             "set",
             "-g",
             "clock-mode-colour",
             "#{?pane_active,red,green}",
-        ]],
-        &[Run(&["clock-mode", "-t", "main"]), Pause(300)],
-    ));
-    like_3_8(case(
-        &[&["set", "-gu", "clock-mode-colour"]],
-        &[Run(&["clock-mode", "-t", "main"]), Pause(300)],
-    ));
+        ],
+        &["set", "-gu", "clock-mode-colour"],
+    ];
+    for colour in colours {
+        let setup = [colour];
+        let steps = [Run(&["clock-mode", "-t", "main"]), Pause(300)];
+        let case = case(&setup, &steps);
+        let want = styles(&harness::reference_bin(), &case);
+        assert_eq!(styles(&harness::server_bin(), &case), want);
+    }
 }
 
 /// 3.8's clock styles with seconds, in a pane too narrow for the big
