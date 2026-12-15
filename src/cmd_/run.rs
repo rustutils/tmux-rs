@@ -562,12 +562,11 @@ impl CmdHost for ItemHost {
         if self.item.is_null() {
             return None;
         }
-        let target = target.map(String::from_utf8_lossy);
         // SAFETY: the item is valid while the command runs (see ItemHost),
         // and cmd_find_target fills a state of its own.
         unsafe {
             let mut fs: cmd_find_state = zeroed();
-            if cmd_find_target(&raw mut fs, self.item, target.as_deref(), kind, flags) != 0 {
+            if cmd_find_target(&raw mut fs, self.item, target, kind, flags) != 0 {
                 return None;
             }
             Some(FoundTarget {
@@ -1261,7 +1260,7 @@ struct FileWait {
 ///
 /// # Safety
 /// The item of `place` must be valid or gone.
-unsafe fn cmd_report_error(place: Place, error: &str) {
+unsafe fn cmd_report_error(place: Place, error: &dyn std::fmt::Display) {
     unsafe {
         let item = waiter_item(place.item);
         if !item.is_null() {
@@ -1269,11 +1268,10 @@ unsafe fn cmd_report_error(place: Place, error: &str) {
             return;
         }
         let c = place.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-        let mut chars = error.chars();
-        let text: String = match chars.next() {
-            Some(first) => first.to_ascii_uppercase().to_string() + chars.as_str(),
-            None => String::new(),
-        };
+        let mut text = ByteText::format(format_args!("{error}"));
+        if let Some(first) = text.0.first_mut() {
+            *first = first.to_ascii_uppercase();
+        }
         status_message_set!(c, -1, 1, false, false, "{}", text);
     }
 }
@@ -1291,7 +1289,7 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> cmd_retval {
         match result {
             Err(error) if error.is::<QuietError>() => cmd_retval::CMD_RETURN_ERROR,
             Err(error) => {
-                cmd_report_error(place, &error.to_string());
+                cmd_report_error(place, &error);
                 cmd_retval::CMD_RETURN_ERROR
             }
             Ok(CmdFlow::Done) if place.waits => cmd_retval::CMD_RETURN_WAIT,
@@ -1474,9 +1472,9 @@ unsafe fn cmd_file_done(
         let FileWait { place, then } = *Box::from_raw(data.cast::<FileWait>());
         let done = if error != 0 {
             let path = if path.is_null() {
-                String::new()
+                ByteText::default()
             } else {
-                String::from_utf8_lossy(CStr::from_ptr(path.cast()).to_bytes()).into_owned()
+                CStr::from_ptr(path.cast()).to_bytes().into()
             };
             Err(FileError {
                 message: strerror(error).to_string(),
@@ -1506,7 +1504,7 @@ thread_local! {
 ///
 /// # Safety
 /// `target` must be null or valid.
-unsafe fn cmd_start_wait(place: Place, target: *mut cmd_find_state, on: WaitOn) -> Result<bool, String> {
+unsafe fn cmd_start_wait(place: Place, target: *mut cmd_find_state, on: WaitOn) -> Result<bool, ByteText> {
     unsafe {
         match on {
             WaitOn::Delay { delay, then } => {
@@ -1562,7 +1560,7 @@ struct JobWait {
 ///
 /// # Safety
 /// The registries must hold valid sessions.
-unsafe fn cmd_start_job(place: Place, job: JobSpec, then: JobThen) -> Result<(), String> {
+unsafe fn cmd_start_job(place: Place, job: JobSpec, then: JobThen) -> Result<(), ByteText> {
     unsafe {
         let command = CString::new(job.command.clone()).unwrap_or_default();
         let cwd = CString::new(job.cwd).unwrap_or_default();
@@ -1595,7 +1593,10 @@ unsafe fn cmd_start_job(place: Place, job: JobSpec, then: JobThen) -> Result<(),
         );
         if started.is_none() {
             drop(Box::from_raw(wait));
-            return Err(format!("failed to run command: {}", String::from_utf8_lossy(&job.command)));
+            return Err(ByteText::format(format_args!(
+                "failed to run command: {}",
+                ByteText(job.command)
+            )));
         }
         Ok(())
     }
@@ -1720,7 +1721,7 @@ pub unsafe fn cmd_prompt_answer(
         if let Err(error) = failed
             && !error.is::<QuietError>()
         {
-            cmd_report_error(place, &error.to_string());
+            cmd_report_error(place, &error);
         }
         (*wait).place.after = place.after;
         match reply {

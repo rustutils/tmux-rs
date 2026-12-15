@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, QuietError};
 use crate::key_string::key_string_lookup_bytes;
 use crate::{KEYC_MASK_FLAGS, args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
@@ -41,9 +42,9 @@ pub enum UnbindKeyError {
     #[error("missing key")]
     MissingKey,
     #[error("unknown key: {0}")]
-    UnknownKey(String),
+    UnknownKey(ByteText),
     #[error("table {0} doesn't exist")]
-    NoTable(String),
+    NoTable(ByteText),
 }
 
 /// unbind-key: remove one binding, or a whole table with -a. With -q an
@@ -57,7 +58,6 @@ fn cmd_unbind_key_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
             Err(error.into())
         }
     };
-    let lossy = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
     let default_table: &[u8] = if args.has('n') { b"root" } else { b"prefix" };
     let keystr = args.string(0);
 
@@ -67,7 +67,7 @@ fn cmd_unbind_key_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         }
         let table = args.get('T').unwrap_or(default_table);
         if !ctx.has_key_table(table) {
-            return fail(UnbindKeyError::NoTable(lossy(table)));
+            return fail(UnbindKeyError::NoTable(ByteText::from(table)));
         }
         ctx.remove_key_table(table);
         return Ok(CmdFlow::Done);
@@ -77,12 +77,12 @@ fn cmd_unbind_key_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         return fail(UnbindKeyError::MissingKey);
     };
     let Some(key) = key_string_lookup_bytes(keystr) else {
-        return fail(UnbindKeyError::UnknownKey(lossy(keystr)));
+        return fail(UnbindKeyError::UnknownKey(ByteText::from(keystr)));
     };
     let table = match args.get('T') {
         Some(table) => {
             if !ctx.has_key_table(table) {
-                return fail(UnbindKeyError::NoTable(lossy(table)));
+                return fail(UnbindKeyError::NoTable(ByteText::from(table)));
             }
             table
         }

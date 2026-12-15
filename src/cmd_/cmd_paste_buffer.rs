@@ -15,6 +15,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::compat::vis_flags;
 use crate::utf8::utf8_strvis_;
@@ -44,7 +45,7 @@ pub enum PasteBufferError {
     PaneExited,
     /// -b names a buffer that does not exist.
     #[error("no buffer {0}")]
-    NoBuffer(String),
+    NoBuffer(ByteText),
 }
 
 /// What paste-buffer writes to the pane for `data`: each line followed
@@ -97,7 +98,7 @@ fn cmd_paste_buffer_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         Some(name) => Some(
             ctx.paste()
                 .get(name)
-                .ok_or_else(|| PasteBufferError::NoBuffer(String::from_utf8_lossy(name).into()))?,
+                .ok_or_else(|| PasteBufferError::NoBuffer(ByteText::from(name)))?,
         ),
         None => ctx.paste().top(),
     };

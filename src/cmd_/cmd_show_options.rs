@@ -18,6 +18,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
 use crate::cmd_::options_access::{OptionTree, OptionView, scope_from_flags, scope_from_name};
 use crate::options_::store::{ArrayKey, MatchError};
@@ -97,9 +98,9 @@ pub enum ShowOptionsError {
     #[error("{0}")]
     Scope(String),
     #[error("ambiguous option: {0}")]
-    Ambiguous(String),
+    Ambiguous(ByteText),
     #[error("invalid option: {0}")]
-    Invalid(String),
+    Invalid(ByteText),
 }
 
 /// Which of the three commands runs.
@@ -150,12 +151,14 @@ fn show(ctx: &mut CmdCtx<'_>, which: Show) -> CmdResult {
         show_all(ctx, which, scope, tree);
         return Ok(CmdFlow::Done);
     };
-    let argument = String::from_utf8_lossy(&ctx.expand_target(argument)).into_owned();
+    // Looked up as text; an error shows the bytes as given.
+    let raw = ctx.expand_target(argument);
+    let argument = String::from_utf8_lossy(&raw).into_owned();
 
     let (name, key) = match options_match(&argument) {
         Ok(found) => found,
-        Err(MatchError::Ambiguous) => return fail(ShowOptionsError::Ambiguous(argument)),
-        Err(MatchError::Invalid) => return fail(ShowOptionsError::Invalid(argument)),
+        Err(MatchError::Ambiguous) => return fail(ShowOptionsError::Ambiguous(raw.into())),
+        Err(MatchError::Invalid) => return fail(ShowOptionsError::Invalid(raw.into())),
     };
     let tree = match scope_from_name(ctx, window, &name) {
         Ok((_, tree)) => tree,
@@ -176,7 +179,7 @@ fn show(ctx: &mut CmdCtx<'_>, which: Show) -> CmdResult {
             }
             print(ctx, which, &view, key.as_ref(), parent);
         }
-        None if name.starts_with('@') => return fail(ShowOptionsError::Invalid(argument)),
+        None if name.starts_with('@') => return fail(ShowOptionsError::Invalid(raw.into())),
         None => {}
     }
     Ok(CmdFlow::Done)

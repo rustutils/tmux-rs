@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ByteText;
 use crate::cmd_::context::{
     CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope, FormatValue, ListedBinding,
 };
@@ -77,17 +78,17 @@ pub static CMD_LIST_COMMANDS_ENTRY: cmd_entry = cmd_entry {
 #[derive(Debug, thiserror::Error)]
 enum ListKeysError {
     #[error("invalid key: {0}")]
-    InvalidKey(String),
+    InvalidKey(ByteText),
     #[error("unknown key: {0}")]
-    UnknownKey(String),
+    UnknownKey(ByteText),
     #[error("table {0} doesn't exist")]
-    NoTable(String),
+    NoTable(ByteText),
 }
 
 /// A command list-commands cannot find, with `cmd_find`'s message.
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
-struct UnknownCommand(String);
+struct UnknownCommand(ByteText);
 
 /// The prefix shown with -N: the -P argument as given (bytes, it need
 /// not be UTF-8), or the name of the prefix key.
@@ -127,7 +128,7 @@ fn cmd_list_keys_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     if let Some(keystr) = keystr {
         only = key_string_lookup_name(keystr);
         if only == KEYC_UNKNOWN {
-            return Err(ListKeysError::InvalidKey(String::from_utf8_lossy(keystr).into_owned()).into());
+            return Err(ListKeysError::InvalidKey(ByteText::from(keystr)).into());
         }
         only &= KEYC_MASK_KEY | KEYC_MASK_MODIFIERS;
     }
@@ -138,7 +139,7 @@ fn cmd_list_keys_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     if let Some(name) = table
         && !ctx.has_key_table(name)
     {
-        return Err(ListKeysError::NoTable(String::from_utf8_lossy(name).into_owned()).into());
+        return Err(ListKeysError::NoTable(ByteText::from(name)).into());
     }
 
     let prefix = cmd_list_keys_get_prefix(ctx);
@@ -166,7 +167,7 @@ fn cmd_list_keys_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         && filter_key
         && l.is_empty()
     {
-        return Err(ListKeysError::UnknownKey(String::from_utf8_lossy(keystr).into_owned()).into());
+        return Err(ListKeysError::UnknownKey(ByteText::from(keystr)).into());
     }
     if single {
         l.truncate(1);
@@ -211,7 +212,7 @@ fn cmd_list_commands_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let template = args.get('F').unwrap_or(LIST_COMMANDS_TEMPLATE);
     let entries: Vec<&cmd_entry> = match args.string(0) {
         None => CMD_TABLE.to_vec(),
-        Some(name) => vec![cmd_find(&String::from_utf8_lossy(name)).map_err(UnknownCommand)?],
+        Some(name) => vec![cmd_find(name).map_err(UnknownCommand)?],
     };
 
     let scope = FormatScope::Entities(FormatEntities::default());

@@ -15,6 +15,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, EnvironChange};
 use crate::{
     SessionId, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type,
@@ -52,11 +53,11 @@ pub enum EnvironError {
     NoValue,
     /// -t names no session.
     #[error("no such session: {0}")]
-    NoSuchSession(String),
+    NoSuchSession(ByteText),
     #[error("no current session")]
     NoCurrentSession,
     #[error("unknown variable: {0}")]
-    UnknownVariable(String),
+    UnknownVariable(ByteText),
 }
 
 /// The session whose environment a command changes or shows: None with
@@ -67,9 +68,7 @@ pub fn environ_session(ctx: &CmdCtx<'_>) -> Result<Option<SessionId>, EnvironErr
     }
     match (ctx.target_session(), ctx.args().get('t')) {
         (Some(s), _) => Ok(Some(s.id)),
-        (None, Some(t)) => Err(EnvironError::NoSuchSession(
-            String::from_utf8_lossy(t).into_owned(),
-        )),
+        (None, Some(t)) => Err(EnvironError::NoSuchSession(ByteText::from(t))),
         (None, None) => Err(EnvironError::NoCurrentSession),
     }
 }

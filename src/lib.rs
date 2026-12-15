@@ -31,6 +31,7 @@ pub(crate) use crate::libc::errno;
 pub(crate) use crate::libc::*;
 pub(crate) use crate::libc::{free_, memcpy_, memcpy__, streq_};
 pub(crate) use crate::prompt_history::PromptType;
+pub(crate) use crate::text_bytes::ByteText;
 pub(crate) use crate::window_visible::VisibleRanges;
 
 #[macro_use] // evbuffer_add_printf!
@@ -134,6 +135,7 @@ cfg_pub_mods! {
     mod style_;
     mod tmux;
     mod tmux_protocol;
+    mod text_bytes;
     mod tty_;
     mod tty_acs;
     mod tty_cmd;
@@ -2449,6 +2451,11 @@ impl std::fmt::Display for DisplayCStrPtr {
             };
             std::slice::from_raw_parts(self.0, len)
         };
+        // Rendered into bytes (an error or message), the string goes as
+        // it is, as C prints it.
+        if crate::text_bytes::write_raw(s) {
+            return Ok(());
+        }
         let s = std::str::from_utf8(s).unwrap_or("%s-invalid-utf8");
         f.write_str(s)
     }
@@ -2497,22 +2504,6 @@ pub(crate) fn path_from_bytes(bytes: &[u8]) -> PathBuf {
 
 pub(crate) unsafe fn cstr_to_str<'a>(ptr: *const u8) -> &'a str {
     unsafe { cstr_to_str_(ptr).expect("cstr_to_str: null or non-UTF-8 pointer") }
-}
-
-/// A target argument (`-t` or `-s`) as a string for `cmd_find`. Bytes that
-/// are not UTF-8 are replaced, so the target names nothing and the lookup
-/// fails as it does in C. Treating it as missing would pick the current
-/// session instead.
-///
-/// # Safety
-/// `ptr` must be null or a valid C string.
-pub(crate) unsafe fn cstr_to_target(ptr: *const u8) -> Option<String> {
-    unsafe {
-        if ptr.is_null() {
-            return None;
-        }
-        Some(CStr::from_ptr(ptr.cast()).to_string_lossy().into_owned())
-    }
 }
 
 pub(crate) unsafe fn cstr_to_str_<'a>(ptr: *const u8) -> Option<&'a str> {

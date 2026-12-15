@@ -17,6 +17,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ByteText;
 use crate::cmd_::context::{AclChange, CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope};
 use crate::server_acl::AclId;
 use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
@@ -41,7 +42,7 @@ enum ServerAccessError {
     #[error("missing user or group argument")]
     MissingArgument,
     #[error("unknown {kind}: {name}")]
-    Unknown { kind: &'static str, name: String },
+    Unknown { kind: &'static str, name: ByteText },
     #[error("{0} owns the server, can't change access")]
     Owner(String),
     #[error("-a and -d cannot be used together")]
@@ -98,8 +99,7 @@ fn cmd_server_access_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         ctx.host().user_by_name(&arg).map(|(uid, name)| (AclId::User(uid), name))
     };
     let Some((id, name)) = found else {
-        let name = String::from_utf8_lossy(&arg).into_owned();
-        return Err(ServerAccessError::Unknown { kind, name }.into());
+        return Err(ServerAccessError::Unknown { kind, name: ByteText::from(arg) }.into());
     };
     let name = String::from_utf8_lossy(&name).into_owned();
 

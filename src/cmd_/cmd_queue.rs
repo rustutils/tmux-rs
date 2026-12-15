@@ -12,6 +12,8 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use crate::cfg_::cfg_add_cause;
+use crate::text_bytes::ByteText;
+use crate::utf8::utf8_sanitize_;
 use crate::key_bytes::KeyBytes;
 use crate::*;
 use std::cell::{Cell, RefCell};
@@ -693,7 +695,8 @@ pub unsafe fn cmdq_find_flag(
         }
 
         let value = args_get(cmd_get_args((*item).cmd), (*flag).flag);
-        if cmd_find_target(fs, item, cstr_to_target(value).as_deref(), (*flag).type_, (*flag).flags) != 0 {
+        let value = (!value.is_null()).then(|| CStr::from_ptr(value.cast()).to_bytes());
+        if cmd_find_target(fs, item, value, (*flag).type_, (*flag).flags) != 0 {
             cmd_find_clear_state(fs, cmd_find_flags::empty());
             return cmd_retval::CMD_RETURN_ERROR;
         }
@@ -798,13 +801,21 @@ pub unsafe fn cmdq_fire_command(item: *mut cmdq_item) -> cmd_retval {
                 quiet = 1;
             }
             if entry.flags.intersects(cmd_flag::CMD_CLIENT_CFLAG) {
-                tc = cmd_find_client(item, cstr_to_str_(args_get_(args, 'c')), quiet);
+                tc = {
+                    let value = args_get_(args, 'c');
+                    let value = (!value.is_null()).then(|| CStr::from_ptr(value.cast()).to_bytes());
+                    cmd_find_client(item, value, quiet)
+                };
                 if tc.is_null() && quiet == 0 {
                     retval = cmd_retval::CMD_RETURN_ERROR;
                     break 'out;
                 }
             } else if entry.flags.intersects(cmd_flag::CMD_CLIENT_TFLAG) {
-                tc = cmd_find_client(item, cstr_to_str_(args_get_(args, 't')), quiet);
+                tc = {
+                    let value = args_get_(args, 't');
+                    let value = (!value.is_null()).then(|| CStr::from_ptr(value.cast()).to_bytes());
+                    cmd_find_client(item, value, quiet)
+                };
                 if tc.is_null() && quiet == 0 {
                     retval = cmd_retval::CMD_RETURN_ERROR;
                     break 'out;
@@ -1134,11 +1145,12 @@ pub unsafe fn cmdq_error_(item: *mut cmdq_item, args: std::fmt::Arguments) {
         let mut file = null();
         let line = AtomicU32::new(0);
 
-        let mut msg = args.to_string();
-        msg.push('\0');
-        let mut msg = msg.leak().as_mut_ptr().cast();
+        // The bytes as 3.8 prints them: a name that is not UTF-8 stays
+        // as it is.
+        let mut msg = crate::text_bytes::text_bytes(args);
+        let text = ByteText(msg.clone());
 
-        log_debug!("cmdq_error: {}", _s(msg));
+        log_debug!("cmdq_error: {}", text);
 
         if c.is_null() {
             // While the configuration loads the error is a cause, shown
@@ -1150,33 +1162,29 @@ pub unsafe fn cmdq_error_(item: *mut cmdq_item, args: std::fmt::Arguments) {
             let line = line.into_inner();
             let finished = CFG_FINISHED.load(atomic::Ordering::Acquire);
             match (finished, file.is_null()) {
-                (false, false) => cfg_add_cause!("{}:{}: {}", _s(file), line, _s(msg)),
-                (false, true) => cfg_add_cause!("{}", _s(msg)),
-                (true, false) => server_add_message!("message: {}:{}: {}", _s(file), line, _s(msg)),
-                (true, true) => server_add_message!("message: {}", _s(msg)),
+                (false, false) => cfg_add_cause!("{}:{}: {}", _s(file), line, text),
+                (false, true) => cfg_add_cause!("{}", text),
+                (true, false) => server_add_message!("message: {}:{}: {}", _s(file), line, text),
+                (true, true) => server_add_message!("message: {}", text),
             }
         } else if client_get_session(c).is_null() || (*c).flags.intersects(client_flag::CONTROL) {
-            server_add_message!("{} message: {}", (*c).name, _s(msg));
+            server_add_message!("{} message: {}", (*c).name, text);
             if !(*c).flags.intersects(client_flag::UTF8) {
-                let tmp = msg;
-                let sanitized = utf8_sanitize(tmp);
-                free_(tmp);
-                msg = CString::new(sanitized).map_or(null_mut(), |cs| {
-                    xstrdup(cs.as_ptr().cast()).as_ptr()
-                });
+                msg = utf8_sanitize_(&msg);
             }
+            let msg = ByteText(msg);
             if (*c).flags.intersects(client_flag::CONTROL) {
-                control_write!(c, "{}", _s(msg));
+                control_write!(c, "{}", msg);
             } else {
-                file_error!(c, "{}\n", _s(msg));
+                file_error!(c, "{}\n", msg);
             }
             (*c).retval = 1;
         } else {
-            *msg = (*msg).to_ascii_uppercase();
-            status_message_set!(c, -1, 1, false, false, "{}", _s(msg));
+            if let Some(first) = msg.first_mut() {
+                *first = first.to_ascii_uppercase();
+            }
+            status_message_set!(c, -1, 1, false, false, "{}", ByteText(msg));
         }
-
-        free_(msg);
     }
 }
 

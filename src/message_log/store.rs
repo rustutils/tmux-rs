@@ -26,14 +26,14 @@ use std::time::SystemTime;
 /// One logged message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
-    text: String,
+    text: Vec<u8>,
     number: u32,
     time: SystemTime,
 }
 
 impl Message {
-    /// The message text.
-    pub fn text(&self) -> &str {
+    /// The message text, bytes as it was given.
+    pub fn text(&self) -> &[u8] {
         &self.text
     }
 
@@ -66,7 +66,7 @@ impl MessageLog {
     ///
     /// The numbers wrap like C's unsigned counter, and so does the limit
     /// check.
-    pub fn add(&mut self, text: String, time: SystemTime, limit: u32) -> u32 {
+    pub fn add(&mut self, text: Vec<u8>, time: SystemTime, limit: u32) -> u32 {
         let number = self.next;
         self.next = self.next.wrapping_add(1);
         self.messages.push_back(Message { text, number, time });
@@ -96,7 +96,7 @@ mod tests {
     }
 
     fn texts(log: &MessageLog) -> Vec<&str> {
-        log.iter().map(Message::text).collect()
+        log.iter().map(|m| std::str::from_utf8(m.text()).expect("UTF-8")).collect()
     }
 
     #[test]
@@ -121,7 +121,7 @@ mod tests {
     fn keeps_limit_messages() {
         let mut log = MessageLog::new();
         for i in 0..5 {
-            log.add(format!("m{i}"), at(i), 3);
+            log.add(format!("m{i}").into_bytes(), at(i), 3);
         }
         assert_eq!(texts(&log), ["m4", "m3", "m2"]);
     }
@@ -139,7 +139,7 @@ mod tests {
     fn lower_limit_drops_on_next_add() {
         let mut log = MessageLog::new();
         for i in 0..5 {
-            log.add(format!("m{i}"), at(i), 100);
+            log.add(format!("m{i}").into_bytes(), at(i), 100);
         }
         assert_eq!(texts(&log).len(), 5);
         log.add("m5".into(), at(5), 1);

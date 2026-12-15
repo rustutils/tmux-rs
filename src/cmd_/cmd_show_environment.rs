@@ -15,6 +15,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ByteText;
 use crate::cmd_::cmd_set_environment::{EnvironError, environ_session};
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::environ::EnvironEntry;
@@ -93,7 +94,7 @@ fn cmd_show_environment_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     if let Some(t) = args.get('t')
         && ctx.target_session().is_none()
     {
-        return Err(EnvironError::NoSuchSession(String::from_utf8_lossy(t).into_owned()).into());
+        return Err(EnvironError::NoSuchSession(ByteText::from(t)).into());
     }
     let env = match environ_session(ctx)? {
         None => ctx.global_environ(),
@@ -106,7 +107,7 @@ fn cmd_show_environment_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 
     if let Some(name) = args.string(0) {
         let entry = env.find(name).ok_or_else(|| {
-            EnvironError::UnknownVariable(String::from_utf8_lossy(name).into_owned())
+            EnvironError::UnknownVariable(ByteText::from(name))
         })?;
         if let Some(out) = line(entry, hidden, shell) {
             ctx.print(out);

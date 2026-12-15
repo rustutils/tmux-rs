@@ -58,7 +58,7 @@ fn cmd_show_messages_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     for msg in ctx.messages() {
         let time = msg.time().duration_since(UNIX_EPOCH).unwrap_or_default();
         let values = [
-            ("message_text", FormatValue::Bytes(msg.text().as_bytes().to_vec())),
+            ("message_text", FormatValue::Bytes(msg.text().to_vec())),
             ("message_number", FormatValue::number(msg.number())),
             (
                 "message_time",

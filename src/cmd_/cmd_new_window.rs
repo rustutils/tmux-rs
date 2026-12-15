@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope};
 use crate::cmd_::pane_op::SpawnRequest;
 use crate::cmd_::window_op::{NewWindow, WindowOp};
@@ -40,8 +41,8 @@ pub static CMD_NEW_WINDOW_ENTRY: cmd_entry = cmd_entry {
 enum NewWindowError {
     #[error("command cannot be given for empty pane")]
     CommandForEmptyPane,
-    #[error("invalid window name: {}", String::from_utf8_lossy(.0))]
-    InvalidName(Vec<u8>),
+    #[error("invalid window name: {0}")]
+    InvalidName(ByteText),
 }
 
 /// new-window: makes a window in the target session at the target index
@@ -79,10 +80,10 @@ fn cmd_new_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
             });
             let expanded = ctx.host().expand(&scope, &[], None, template).unwrap_or_default();
             if !clean_name::check_name(&expanded) {
-                return Err(NewWindowError::InvalidName(expanded).into());
+                return Err(NewWindowError::InvalidName(expanded.into()).into());
             }
             let Some(cleaned) = clean_name::clean_name(&expanded, false) else {
-                return Err(NewWindowError::InvalidName(expanded).into());
+                return Err(NewWindowError::InvalidName(expanded.into()).into());
             };
             Some(cleaned.into_bytes())
         }

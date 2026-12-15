@@ -323,7 +323,7 @@ pub fn cfg_add_cause_(args: std::fmt::Arguments) {
     CFG_CAUSES
         .lock()
         .unwrap()
-        .push(CString::new(args.to_string()).unwrap());
+        .push(CString::new(crate::text_bytes::text_bytes(args)).unwrap());
 }
 
 /// Prints the configuration's errors and forgets them. A control client

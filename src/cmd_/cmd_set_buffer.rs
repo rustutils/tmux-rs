@@ -15,6 +15,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ByteText;
 use std::rc::Rc;
 
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
@@ -55,7 +56,7 @@ pub static CMD_DELETE_BUFFER_ENTRY: cmd_entry = cmd_entry {
 pub enum SetBufferError {
     /// -b names a buffer that does not exist.
     #[error("unknown buffer: {0}")]
-    UnknownBuffer(String),
+    UnknownBuffer(ByteText),
     /// There is no automatic buffer to use without -b.
     #[error("no buffer")]
     NoBuffer,
@@ -72,7 +73,7 @@ fn named_or_top(ctx: &mut CmdCtx<'_>, name: Option<&[u8]>) -> Result<PasteBuffer
         Some(name) => ctx
             .paste()
             .get(name)
-            .ok_or_else(|| SetBufferError::UnknownBuffer(String::from_utf8_lossy(name).into())),
+            .ok_or_else(|| SetBufferError::UnknownBuffer(ByteText::from(name))),
         None => ctx.paste().top().ok_or(SetBufferError::NoBuffer),
     }
 }

@@ -25,6 +25,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ByteText;
 use std::time::Duration;
 
 use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
@@ -66,7 +67,7 @@ fn cmd_run_shell_args_parse(args: CmdArgs<'_>, _idx: u32) -> args_parse_type {
 pub enum RunShellError {
     /// -d is not a number.
     #[error("invalid delay time: {0}")]
-    InvalidDelay(String),
+    InvalidDelay(ByteText),
     /// The -C commands did not parse.
     #[error("{0}")]
     Parse(String),
@@ -175,7 +176,7 @@ enum After {
 fn cmd_run_shell_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let args = ctx.args();
     let seconds = match args.get('d') {
-        Some(d) => parse_delay(d).ok_or_else(|| RunShellError::InvalidDelay(String::from_utf8_lossy(d).into_owned()))?,
+        Some(d) => parse_delay(d).ok_or_else(|| RunShellError::InvalidDelay(ByteText::from(d)))?,
         None if args.count() == 0 => return Ok(CmdFlow::Done),
         None => 0.0,
     };

@@ -19,6 +19,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ByteText;
 use crate::clean_name::clean_name;
 use crate::cmd_::pane_op::SpawnRequest;
 use crate::links::Links;
@@ -151,7 +152,7 @@ impl JoinGroup {
     /// group's name, or for a new group of the name given that name
     /// cleaned. A name that is not UTF-8 finds no group and fails with
     /// C's error.
-    pub fn decide(group: &[u8], with: Option<(SessionId, &str)>, links: &Links) -> Result<(Self, String), String> {
+    pub fn decide(group: &[u8], with: Option<(SessionId, &str)>, links: &Links) -> Result<(Self, String), ByteText> {
         if let Some((id, name)) = with {
             return Ok(match links.group_of(id) {
                 Some(existing) => (Self::Existing(existing.to_string()), existing.to_string()),
@@ -164,10 +165,10 @@ impl JoinGroup {
         }
         match (raw, clean_name(group, false)) {
             (Some(raw), Some(prefix)) => Ok((Self::New(raw.to_string()), prefix)),
-            _ => Err(format!(
+            _ => Err(ByteText::format(format_args!(
                 "invalid session group name: {}",
-                String::from_utf8_lossy(group)
-            )),
+                ByteText::from(group)
+            ))),
         }
     }
 
@@ -406,11 +407,11 @@ mod tests {
         // Control characters are not valid in a name.
         assert_eq!(
             JoinGroup::decide(b"a\tb", None, &links),
-            Err("invalid session group name: a\tb".into())
+            Err(ByteText::from("invalid session group name: a\tb"))
         );
         assert_eq!(
             JoinGroup::decide(&[0xff], None, &links),
-            Err("invalid session group name: \u{fffd}".into())
+            Err(ByteText::from(&b"invalid session group name: \xff"[..]))
         );
     }
 

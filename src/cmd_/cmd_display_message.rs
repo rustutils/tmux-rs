@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, MessageLook};
 use crate::compat::strtonum_;
 use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
@@ -55,7 +56,7 @@ pub enum DisplayError {
     Delay(&'static str),
     /// A message for nobody: without a client the message is the error.
     #[error("{0}")]
-    NoClient(String),
+    NoClient(ByteText),
     /// -j and a message that is not a JSON object.
     #[error("{0}")]
     Json(String),
@@ -150,7 +151,7 @@ fn cmd_display_message_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     };
 
     if ctx.client().is_none() {
-        return Err(DisplayError::NoClient(String::from_utf8_lossy(&msg).into_owned()).into());
+        return Err(DisplayError::NoClient(ByteText::from(msg)).into());
     }
     if args.has('p') {
         ctx.print(msg);

@@ -42,6 +42,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ByteText;
 use std::rc::Rc;
 
 use crate::environ::Environ;
@@ -134,8 +135,8 @@ pub type FileDone = Result<Vec<u8>, FileError>;
 pub struct FileError {
     /// The strerror text.
     pub message: String,
-    /// The path the client used.
-    pub path: String,
+    /// The path the client used, as its bytes.
+    pub path: ByteText,
 }
 
 /// Work for unconverted parts of tmux, done by the dispatcher after the
@@ -213,7 +214,7 @@ pub enum CmdEffect {
     },
     /// Prints an error for the item without failing the command
     /// (source-file goes on after a file it cannot read).
-    Error(String),
+    Error(crate::text_bytes::ByteText),
     /// Adds an error to the configuration's causes, printed when
     /// source-file ends.
     ConfigCause(String),
@@ -1209,8 +1210,8 @@ impl<'a> CmdCtx<'a> {
 
     /// Prints `text` as an error once the command returns, without
     /// failing it.
-    pub fn error(&mut self, text: String) {
-        self.effects.push(CmdEffect::Error(text));
+    pub fn error(&mut self, text: impl Into<crate::text_bytes::ByteText>) {
+        self.effects.push(CmdEffect::Error(text.into()));
     }
 
     /// Adds `text` to the configuration's causes.

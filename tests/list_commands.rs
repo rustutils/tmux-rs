@@ -134,18 +134,21 @@ impl Server {
         let args: Vec<&OsStr> = args.iter().map(|a| OsStr::from_bytes(a)).collect();
         let result = self.tmux.cmd().args(args).run();
         let out = &result.output;
-        // Output is compared byte for byte. Errors, and the message log
-        // that holds them, are compared as text: this build cannot print
-        // bytes that are not UTF-8 in an error yet and shows U+FFFD.
+        // Output, errors and the message log are compared byte for byte.
         let stdout = if first == b"show-messages" {
             // Each message starts with its time.
-            String::from_utf8_lossy(&out.stdout)
-                .lines()
-                .map(|l| l.split_once(": ").map_or(l, |(_, text)| text))
+            out.stdout
+                .split(|&b| b == b'\n')
+                .filter(|l| !l.is_empty())
+                .map(|l| {
+                    let text = l
+                        .windows(2)
+                        .position(|w| w == b": ")
+                        .map_or(l, |at| &l[at + 2..]);
+                    text.escape_ascii().to_string()
+                })
                 .collect::<Vec<_>>()
-                .join("\n")
-                .escape_debug()
-                .to_string()
+                .join("\\n")
         } else {
             out.stdout.escape_ascii().to_string()
         };
@@ -153,7 +156,7 @@ impl Server {
             "status {}\nout {}\nerr {}",
             out.status.code().unwrap_or(-1),
             stdout,
-            String::from_utf8_lossy(&out.stderr).escape_debug(),
+            out.stderr.escape_ascii(),
         ))
     }
 }
@@ -453,5 +456,25 @@ fn server_access_like_3_8() {
         &[b"server-access", b"-l"],
         &[b"server-access", b"-d", b"nobody"],
         &[b"server-access", b"-l"],
+    ]);
+}
+
+/// Errors print the bytes they were given, as 3.8 does, both on the
+/// command line and in the message log.
+#[test]
+fn errors_keep_their_bytes_like_3_8() {
+    like_3_8(&[
+        &[b"show-options", b"-g", b"nosuch\xff"],
+        &[b"set-option", b"-g", b"nosuch\xff", b"1"],
+        &[b"bind-key", b"\xff\xfe", b"list-keys"],
+        &[b"rename-session", b"a\x01\xff"],
+        &[b"zz\xff"],
+        &[b"refresh-client", b"-t", b"cl\xff"],
+        &[b"source-file", b"/nonexistent\xff"],
+        &[b"run-shell", b"-d", b"x\xff", b"true"],
+        &[b"has-session", b"-t", b"x\xfe"],
+        &[b"kill-window", b"-t", b":\xff"],
+        &[b"kill-pane", b"-t", b"a\xff:b\xfe.c"],
+        &[b"show-messages"],
     ]);
 }

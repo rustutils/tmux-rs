@@ -26,6 +26,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ByteText;
 use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::wait::{PreparedCommands, PromptAnswer, PromptReply, PromptSpec, WaitOn};
 use crate::prompt::KeyResult;
@@ -55,7 +56,7 @@ fn cmd_command_prompt_args_parse(_: CmdArgs<'_>, _: u32) -> args_parse_type {
 pub enum CommandPromptError {
     /// -T is not a prompt type.
     #[error("unknown type: {0}")]
-    UnknownType(String),
+    UnknownType(ByteText),
 }
 
 /// One prompt and the input it starts with.
@@ -189,7 +190,7 @@ fn cmd_command_prompt_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let prompts = prompts(args.get('p'), args.get('I'), args.has('l'), command);
     let ty = match args.get('T') {
         Some(name) => PromptType::from_name(name)
-            .ok_or_else(|| CommandPromptError::UnknownType(String::from_utf8_lossy(name).into_owned()))?,
+            .ok_or_else(|| CommandPromptError::UnknownType(ByteText::from(name)))?,
         None => PromptType::Command,
     };
     let first = prompts[0].clone();

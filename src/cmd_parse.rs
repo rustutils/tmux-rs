@@ -155,11 +155,13 @@ pub unsafe fn cstr_to_owned_vec(ptr: *mut u8) -> Vec<u8> {
     }
 }
 
-pub unsafe fn cmd_parse_get_error(file: Option<&str>, line: u32, error: &str) -> CString {
-    match file {
-        None => CString::new(error).unwrap(),
-        Some(file) => CString::new(format!("{file}:{line}: {error}")).unwrap(),
-    }
+pub unsafe fn cmd_parse_get_error(file: Option<&str>, line: u32, error: &dyn std::fmt::Display) -> CString {
+    // Bytes, as 3.8 keeps them: a command name need not be UTF-8.
+    let text = match file {
+        None => crate::text_bytes::text_bytes(format_args!("{error}")),
+        Some(file) => crate::text_bytes::text_bytes(format_args!("{file}:{line}: {error}")),
+    };
+    CString::new(text).unwrap()
 }
 
 pub unsafe fn cmd_parse_print_commands(pi: &cmd_parse_input, cmdlist: &cmd_list) {
@@ -210,7 +212,7 @@ pub unsafe fn cmd_parse_run_parser(
                     Err(cmd_parse_get_error(
                         pi.file,
                         pi.line.load(atomic::Ordering::SeqCst),
-                        "syntax error",
+                        &"syntax error",
                     ))
                 } else {
                     Err(CString::from_raw(ps.error.cast()))

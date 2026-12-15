@@ -29,6 +29,7 @@
 
 use crate::cfg_::SOURCE_FILE_DEPTH_LIMIT;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FileDone, QuietError};
+use crate::text_bytes::ByteText;
 use crate::{
     ClientId, args_parse, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type,
     cmd_flag, cmd_parse_input_flags,
@@ -135,7 +136,7 @@ fn cmd_source_file_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
             Ok(paths) => files.extend(paths),
             Err(error) => {
                 if !error.no_match || !flags.intersects(cmd_parse_input_flags::CMD_PARSE_QUIET) {
-                    ctx.error(format!("{}: {}", error.message, String::from_utf8_lossy(&path)));
+                    ctx.error(ByteText::format(format_args!("{}: {}", error.message, ByteText(path.clone()))));
                     failed = true;
                 }
             }
@@ -173,7 +174,7 @@ fn file_done(ctx: &mut CmdCtx<'_>, mut state: Sourcing, done: FileDone) -> CmdRe
     match done {
         // As 3.8, a file that cannot be read is an error message but does
         // not fail the command.
-        Err(error) => ctx.error(error.to_string()),
+        Err(error) => ctx.error(ByteText::format(format_args!("{error}"))),
         Ok(data) if data.is_empty() => {}
         Ok(data) => {
             let path = String::from_utf8_lossy(&state.files[state.current]).into_owned();
@@ -329,7 +330,7 @@ mod tests {
             vec![
                 Err(FileError {
                     message: "Is a directory".to_string(),
-                    path: "/etc/1.conf".to_string(),
+                    path: "/etc/1.conf".into(),
                 }),
                 Ok(b"bad".to_vec()),
             ],

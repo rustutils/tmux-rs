@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::prompt_history::PromptType;
 use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
@@ -51,7 +52,7 @@ pub static CMD_CLEAR_PROMPT_HISTORY_ENTRY: cmd_entry = cmd_entry {
 pub enum PromptHistoryError {
     /// -T names no prompt type.
     #[error("invalid type: {0}")]
-    InvalidType(String),
+    InvalidType(ByteText),
 }
 
 /// The types -T names: one, or all without -T.
@@ -60,7 +61,7 @@ fn types(ctx: &CmdCtx<'_>) -> Result<Vec<PromptType>, PromptHistoryError> {
         None => Ok(PromptType::ALL.to_vec()),
         Some(name) => PromptType::from_name(name)
             .map(|ty| vec![ty])
-            .ok_or_else(|| PromptHistoryError::InvalidType(String::from_utf8_lossy(name).into())),
+            .ok_or_else(|| PromptHistoryError::InvalidType(ByteText::from(name))),
     }
 }
 

@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ByteText;
 use crate::clean_name::clean_name;
 use crate::cmd_::cmd_attach_session::{AttachRequest, attach};
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope};
@@ -57,10 +58,10 @@ pub static CMD_HAS_SESSION_ENTRY: cmd_entry = cmd_entry {
 enum NewSessionError {
     #[error("command or window name given with target")]
     WithTarget,
-    #[error("invalid window name: {}", String::from_utf8_lossy(.0))]
-    InvalidWindowName(Vec<u8>),
-    #[error("invalid session name: {}", String::from_utf8_lossy(.0))]
-    InvalidSessionName(Vec<u8>),
+    #[error("invalid window name: {0}")]
+    InvalidWindowName(ByteText),
+    #[error("invalid session name: {0}")]
+    InvalidSessionName(ByteText),
     #[error("duplicate session: {0}")]
     Duplicate(String),
 }
@@ -98,7 +99,7 @@ fn cmd_new_session_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         Some(template) => {
             let expanded = ctx.host().expand(&scope, &[], None, template).unwrap_or_default();
             let Some(cleaned) = clean_name(&expanded, false) else {
-                return Err(NewSessionError::InvalidWindowName(expanded).into());
+                return Err(NewSessionError::InvalidWindowName(expanded.into()).into());
             };
             Some(cleaned)
         }
@@ -108,7 +109,7 @@ fn cmd_new_session_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         Some(template) => {
             let expanded = ctx.host().expand(&scope, &[], None, template).unwrap_or_default();
             let Some(cleaned) = clean_name(&expanded, false) else {
-                return Err(NewSessionError::InvalidSessionName(expanded).into());
+                return Err(NewSessionError::InvalidSessionName(expanded.into()).into());
             };
             Some(cleaned)
         }

@@ -44,8 +44,9 @@ pub(crate) use server_add_message;
 /// # Safety
 /// The global options must be initialized.
 pub unsafe fn server_add_message_(args: std::fmt::Arguments) {
-    let text = args.to_string();
-    log_debug!("message: {}", text);
+    // Bytes, as 3.8 keeps them: a name need not be UTF-8.
+    let text = crate::text_bytes::text_bytes(args);
+    log_debug!("message: {}", String::from_utf8_lossy(&text));
     // SAFETY: the caller guarantees the global options exist.
     let limit = unsafe { options_get_number_(GLOBAL_OPTIONS, "message-limit") };
     let limit = u32::try_from(limit).unwrap_or(u32::MAX);

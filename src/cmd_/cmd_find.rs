@@ -218,6 +218,49 @@ pub unsafe fn cmd_find_best_winlink_with_window(fs: *mut cmd_find_state) -> i32 
     0
 }
 
+/// The bytes of `piece`, a part of `lossy` (`raw` made text with
+/// U+FFFD for what is not UTF-8) or a name from a table, for an error:
+/// the part of `raw` it came from, or the table's name.
+fn raw_piece(raw: &[u8], lossy: &str, piece: &str) -> ByteText {
+    let whole = lossy.as_bytes().as_ptr_range();
+    let at = piece.as_bytes().as_ptr();
+    if !whole.contains(&at) && at != whole.end {
+        return ByteText::from(piece);
+    }
+    let start = at as usize - whole.start as usize;
+    let end = start + piece.len();
+    // Walk the chunks of `raw`: a valid part is the same in both, each
+    // run of bad bytes is one U+FFFD (three bytes) in `lossy`.
+    let mut raw_at = 0;
+    let mut lossy_at = 0;
+    let (mut raw_start, mut raw_end) = (None, None);
+    let mut map = |lossy_off: usize, raw_off: usize| {
+        if lossy_off == start && raw_start.is_none() {
+            raw_start = Some(raw_off);
+        }
+        if lossy_off == end && raw_end.is_none() {
+            raw_end = Some(raw_off);
+        }
+    };
+    for chunk in raw.utf8_chunks() {
+        for i in 0..=chunk.valid().len() {
+            map(lossy_at + i, raw_at + i);
+        }
+        raw_at += chunk.valid().len();
+        lossy_at += chunk.valid().len();
+        if !chunk.invalid().is_empty() {
+            raw_at += chunk.invalid().len();
+            lossy_at += '\u{fffd}'.len_utf8();
+            map(lossy_at, raw_at);
+        }
+    }
+    map(lossy_at, raw_at);
+    match (raw_start, raw_end) {
+        (Some(s), Some(e)) if s <= e => ByteText::from(&raw[s..e]),
+        _ => ByteText::from(piece),
+    }
+}
+
 pub fn cmd_find_map_table<'a>(table: &[[&'static str; 2]], s: &'a str) -> &'a str {
     for entry in table {
         if s == entry[0] {
@@ -245,7 +288,7 @@ pub unsafe fn cmd_find_get_session(fs: *mut cmd_find_state, session: &str) -> i3
             return 0;
         }
 
-        let c = cmd_find_client(null_mut(), Some(session), 1);
+        let c = cmd_find_client(null_mut(), Some(session.as_bytes()), 1);
         if !c.is_null() && !client_get_session(c).is_null() {
             (*fs).s = { let __p = client_get_session(c); if __p.is_null() { None } else { Some(SessionId((*__p).id)) } };
             return 0;
@@ -976,7 +1019,7 @@ pub unsafe fn cmd_find_from_client(
 pub unsafe fn cmd_find_target(
     fs: *mut cmd_find_state,
     item: *mut cmdq_item,
-    target: Option<&str>,
+    target: Option<&[u8]>,
     type_: cmd_find_type,
     mut flags: cmd_find_flags,
 ) -> i32 {
@@ -1042,7 +1085,7 @@ pub unsafe fn cmd_find_target(
         log_debug!(
             "{}: target {}, type {}, item {:p}, flags {}",
             __func__,
-            target.unwrap_or("none"),
+            target.map_or(std::borrow::Cow::Borrowed("none"), String::from_utf8_lossy),
             s,
             item,
             _s(tmp.as_ptr()),
@@ -1069,10 +1112,13 @@ pub unsafe fn cmd_find_target(
             fatalx("invalid current find state");
         }
 
-        // An empty or NULL target is the current.
-        let Some(target) = target else {
+        // An empty or NULL target is the current. The target is looked
+        // up as text; an error shows the bytes it was given.
+        let Some(raw_target) = target else {
             current!(fs, flags);
         };
+        let lossy = String::from_utf8_lossy(raw_target);
+        let target: &str = &lossy;
         if target.is_empty() {
             current!(fs, flags);
         }
@@ -1251,7 +1297,7 @@ pub unsafe fn cmd_find_target(
 
         if let Some(session) = session {
             if cmd_find_get_session(fs, session) != 0 {
-                no_session!(item, session, fs, flags);
+                no_session!(item, raw_piece(raw_target, target, session), fs, flags);
             }
 
             match (window, pane) {
@@ -1265,7 +1311,7 @@ pub unsafe fn cmd_find_target(
                 }
                 (Some(window), None) => {
                     if cmd_find_get_window_with_session(fs, window) != 0 {
-                        no_window!(item, window, fs, flags);
+                        no_window!(item, raw_piece(raw_target, target, window), fs, flags);
                     }
                     if (*fs).wl.is_some() {
                         let w_pane = Some(winlink_of((*fs).wl).window).and_then(|id| window_from_id(id)).unwrap_or(null_mut());
@@ -1275,16 +1321,16 @@ pub unsafe fn cmd_find_target(
                 }
                 (None, Some(pane)) => {
                     if cmd_find_get_pane_with_session(fs, pane) != 0 {
-                        no_pane!(item, pane, fs, flags);
+                        no_pane!(item, raw_piece(raw_target, target, pane), fs, flags);
                     }
                     found!(fs);
                 }
                 (Some(window), Some(pane)) => {
                     if cmd_find_get_window_with_session(fs, window) != 0 {
-                        no_window!(item, window, fs, flags);
+                        no_window!(item, raw_piece(raw_target, target, window), fs, flags);
                     }
                     if cmd_find_get_pane_with_window(fs, pane) != 0 {
-                        no_pane!(item, pane, fs, flags);
+                        no_pane!(item, raw_piece(raw_target, target, pane), fs, flags);
                     }
                     found!(fs);
                 }
@@ -1294,16 +1340,16 @@ pub unsafe fn cmd_find_target(
         match (window, pane) {
             (Some(window), Some(pane)) => {
                 if cmd_find_get_window(fs, window, window_only) != 0 {
-                    no_window!(item, window, fs, flags);
+                    no_window!(item, raw_piece(raw_target, target, window), fs, flags);
                 }
                 if cmd_find_get_pane_with_window(fs, pane) != 0 {
-                    no_pane!(item, pane, fs, flags);
+                    no_pane!(item, raw_piece(raw_target, target, pane), fs, flags);
                 }
                 found!(fs);
             }
             (Some(window), None) => {
                 if cmd_find_get_window(fs, window, window_only) != 0 {
-                    no_window!(item, window, fs, flags);
+                    no_window!(item, raw_piece(raw_target, target, window), fs, flags);
                 }
                 if (*fs).wl.is_some() {
                     let w_p = winlink_window(winlink_of((*fs).wl));
@@ -1313,7 +1359,7 @@ pub unsafe fn cmd_find_target(
             }
             (None, Some(pane)) => {
                 if cmd_find_get_pane(fs, pane, pane_only) != 0 {
-                    no_pane!(item, pane, fs, flags);
+                    no_pane!(item, raw_piece(raw_target, target, pane), fs, flags);
                 }
                 found!(fs);
             }
@@ -1419,7 +1465,7 @@ pub unsafe fn cmd_find_current_client(item: *mut cmdq_item, quiet: i32) -> *mut 
 
 pub unsafe fn cmd_find_client(
     item: *mut cmdq_item,
-    target: Option<&str>,
+    target: Option<&[u8]>,
     quiet: i32,
 ) -> *mut client {
     let __func__ = "cmd_find_client";
@@ -1434,7 +1480,7 @@ pub unsafe fn cmd_find_client(
         };
 
         // Trim a single trailing colon if any.
-        let copy = target.strip_suffix(':').unwrap_or(target);
+        let copy = target.strip_suffix(b":").unwrap_or(target);
 
         // Check name and path of each client. Use Iterator::find so the
         // result is None when no client matches. A Rust for-loop would
@@ -1445,7 +1491,7 @@ pub unsafe fn cmd_find_client(
                 if client_get_session(c).is_null() {
                     return false;
                 }
-                if (*c).name == copy {
+                if (*c).name.as_bytes() == copy {
                     return true;
                 }
                 let Some(tn) = (*c).ttyname.as_deref() else {
@@ -1454,13 +1500,13 @@ pub unsafe fn cmd_find_client(
                 if tn.is_empty() {
                     return false;
                 }
-                if tn == copy {
+                if tn.as_bytes() == copy {
                     return true;
                 }
                 // Try matching against the tty path with the leading
                 // "/dev/" stripped.
                 if let Some(stripped) = tn.strip_prefix("/dev/")
-                    && stripped == copy
+                    && stripped.as_bytes() == copy
                 {
                     return true;
                 }
@@ -1469,10 +1515,15 @@ pub unsafe fn cmd_find_client(
             .unwrap_or(null_mut());
 
         if c.is_null() && quiet == 0 {
-            cmdq_error!(item, "can't find client: {}", copy);
+            cmdq_error!(item, "can't find client: {}", ByteText::from(copy));
         }
 
-        log_debug!("{}: target {}, return {:p}", __func__, target, c);
+        log_debug!(
+            "{}: target {}, return {:p}",
+            __func__,
+            String::from_utf8_lossy(target),
+            c
+        );
         c
     }
 }

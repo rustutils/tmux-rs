@@ -19,6 +19,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ByteText;
 use crate::cmd_::context::{CmdArgs, CmdCtx, CmdEffect, CmdFlow, CmdResult};
 use crate::cmd_::options_access::{OptionTree, scope_from_name};
 use crate::monitor::{MonitorFlags, monitor_parse};
@@ -109,9 +110,9 @@ pub enum SetOptionError {
     #[error("event name must start with @")]
     EventName,
     #[error("ambiguous option: {0}")]
-    Ambiguous(String),
+    Ambiguous(ByteText),
     #[error("invalid option: {0}")]
-    Invalid(String),
+    Invalid(ByteText),
     #[error("not an array: {0}")]
     NotAnArray(String),
     #[error("already set: {0}")]
@@ -231,7 +232,9 @@ fn set(ctx: &mut CmdCtx<'_>, which: Set) -> CmdResult {
     let Some(argument) = args.string(0) else {
         return Err(SetOptionError::MissingArgument.into());
     };
-    let argument = String::from_utf8_lossy(&ctx.expand_target(argument)).into_owned();
+    // Looked up as text; an error shows the bytes as given.
+    let raw = ctx.expand_target(argument);
+    let argument = String::from_utf8_lossy(&raw).into_owned();
 
     // If set-hook -R, fire the hook straight away.
     if which == Set::Hook && args.has('R') {
@@ -239,7 +242,7 @@ fn set(ctx: &mut CmdCtx<'_>, which: Set) -> CmdResult {
         return Ok(CmdFlow::Done);
     }
 
-    match change(ctx, which, &argument) {
+    match change(ctx, which, &argument, &raw) {
         Ok(()) | Err(None) => Ok(CmdFlow::Done),
         Err(Some(error)) => Err(error.into()),
     }
@@ -254,7 +257,7 @@ fn value(ctx: &mut CmdCtx<'_>, args: CmdArgs<'_>) -> Option<Vec<u8>> {
 /// Changes option `argument` (`name` or `name[key]`). The error is None
 /// to stop quietly (-q, or -u on an option that is not set). Options are
 /// pushed only after a change.
-fn change(ctx: &mut CmdCtx<'_>, which: Set, argument: &str) -> Result<(), Option<SetOptionError>> {
+fn change(ctx: &mut CmdCtx<'_>, which: Set, argument: &str, raw: &[u8]) -> Result<(), Option<SetOptionError>> {
     let args = ctx.args();
     let append = args.has('a');
     let quietly = |error: SetOptionError| if args.has('q') { None } else { Some(error) };
@@ -262,8 +265,8 @@ fn change(ctx: &mut CmdCtx<'_>, which: Set, argument: &str) -> Result<(), Option
     // Parse option name and array key.
     let (name, key) = options_match(argument).map_err(|e| {
         quietly(match e {
-            MatchError::Ambiguous => SetOptionError::Ambiguous(argument.to_string()),
-            MatchError::Invalid => SetOptionError::Invalid(argument.to_string()),
+            MatchError::Ambiguous => SetOptionError::Ambiguous(raw.into()),
+            MatchError::Invalid => SetOptionError::Invalid(raw.into()),
         })
     })?;
     let value = value(ctx, args);

@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ByteText;
 use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::key_string::key_string_lookup_bytes;
 use crate::{args_parse, args_parse_type, cmd_entry, cmd_entry_flag, cmd_flag};
@@ -42,7 +43,7 @@ fn cmd_bind_key_args_parse(_args: CmdArgs<'_>, _idx: u32) -> args_parse_type {
 #[derive(Debug, thiserror::Error)]
 pub enum BindKeyError {
     #[error("unknown key: {0}")]
-    UnknownKey(String),
+    UnknownKey(ByteText),
     /// The command did not parse.
     #[error("{0}")]
     Parse(String),
@@ -56,7 +57,7 @@ fn cmd_bind_key_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let args = ctx.args();
     let keystr = args.string(0).unwrap_or_default();
     let Some(key) = key_string_lookup_bytes(keystr) else {
-        return Err(BindKeyError::UnknownKey(String::from_utf8_lossy(keystr).into_owned()).into());
+        return Err(BindKeyError::UnknownKey(ByteText::from(keystr)).into());
     };
     let table: &[u8] = match args.get('T') {
         Some(table) => table,

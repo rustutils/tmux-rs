@@ -291,15 +291,17 @@ pub unsafe fn file_error_(c: *mut client, args: std::fmt::Arguments) {
             return;
         }
 
+        // Bytes, as 3.8 writes them: a name need not be UTF-8.
+        let text = crate::text_bytes::text_bytes(args);
         if let Some(cf) = (*c).files.get_mut(&2) {
             let cf = &mut **cf as *mut client_file;
-            evbuffer_add_vprintf((*cf).buffer, args);
+            evbuffer_add((*cf).buffer, text.as_ptr().cast(), text.len());
             file_push(cf);
         } else {
             let cf = file_create_with_client(c, 2, None, null_mut());
             (*cf).path = xstrdup(c!("-")).as_ptr();
 
-            evbuffer_add_vprintf((*cf).buffer, args);
+            evbuffer_add((*cf).buffer, text.as_ptr().cast(), text.len());
 
             let mut msg: msg_write_open = zeroed();
             msg.stream = 2;

@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::window_op::WindowOp;
 use crate::{args_parse, clean_name, cmd_entry, cmd_entry_flag, cmd_find_flags, cmd_find_type, cmd_flag};
@@ -37,8 +38,8 @@ pub static CMD_RENAME_WINDOW_ENTRY: cmd_entry = cmd_entry {
 /// rename-window's errors, with C's messages.
 #[derive(Debug, thiserror::Error)]
 enum RenameWindowError {
-    #[error("invalid window name: {}", String::from_utf8_lossy(.0))]
-    InvalidName(Vec<u8>),
+    #[error("invalid window name: {0}")]
+    InvalidName(ByteText),
 }
 
 /// rename-window: expands the new name as a format for the target and
@@ -52,7 +53,7 @@ fn cmd_rename_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let template = ctx.args().string(0).unwrap_or_default().to_vec();
     let name = ctx.expand_target(&template);
     if !clean_name::check_name(&name) {
-        return Err(RenameWindowError::InvalidName(name).into());
+        return Err(RenameWindowError::InvalidName(name.into()).into());
     }
     ctx.window_op(WindowOp::Rename { window, name });
     Ok(CmdFlow::Done)

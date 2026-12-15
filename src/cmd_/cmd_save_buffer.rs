@@ -15,6 +15,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult, FileDone};
 use crate::paste::PasteBuffer;
 use crate::{args_parse, cmd_entry, cmd_entry_flag, cmd_flag};
@@ -50,7 +51,7 @@ pub static CMD_SHOW_BUFFER_ENTRY: cmd_entry = cmd_entry {
 pub enum SaveBufferError {
     /// -b names a buffer that does not exist.
     #[error("no buffer {0}")]
-    NoBuffer(String),
+    NoBuffer(ByteText),
     /// There is no automatic buffer to use without -b.
     #[error("no buffers")]
     NoBuffers,
@@ -62,7 +63,7 @@ fn named_or_top(ctx: &mut CmdCtx<'_>) -> Result<PasteBuffer, SaveBufferError> {
         Some(name) => ctx
             .paste()
             .get(name)
-            .ok_or_else(|| SaveBufferError::NoBuffer(String::from_utf8_lossy(name).into())),
+            .ok_or_else(|| SaveBufferError::NoBuffer(ByteText::from(name))),
         None => ctx.paste().top().ok_or(SaveBufferError::NoBuffers),
     }
 }

@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ByteText;
 use crate::clean_name::clean_name;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::session_op::SessionOp;
@@ -38,8 +39,8 @@ pub static CMD_RENAME_SESSION_ENTRY: cmd_entry = cmd_entry {
 /// rename-session's errors, with C's messages.
 #[derive(Debug, thiserror::Error)]
 enum RenameSessionError {
-    #[error("invalid session name: {}", String::from_utf8_lossy(.0))]
-    InvalidName(Vec<u8>),
+    #[error("invalid session name: {0}")]
+    InvalidName(ByteText),
 }
 
 /// rename-session: expands the new name as a format for the target,
@@ -54,7 +55,7 @@ fn cmd_rename_session_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let template = ctx.args().string(0).unwrap_or_default().to_vec();
     let expanded = ctx.expand_target(&template);
     let Some(name) = clean_name(&expanded, false) else {
-        return Err(RenameSessionError::InvalidName(expanded).into());
+        return Err(RenameSessionError::InvalidName(expanded.into()).into());
     };
     ctx.session_op(SessionOp::Rename { session, name });
     Ok(CmdFlow::Done)

@@ -94,7 +94,7 @@ pub unsafe fn session_op_apply(item: *mut cmdq_item, op: SessionOp) -> Result<()
 const NEW_SESSION_TEMPLATE: &[u8] = b"#{session_name}:";
 
 /// new-session once the names were checked (see [`NewSession`]).
-unsafe fn new_session(item: *mut cmdq_item, op: NewSession) -> Result<(), String> {
+unsafe fn new_session(item: *mut cmdq_item, op: NewSession) -> Result<(), ByteText> {
     unsafe {
         let current = cmdq_get_current(item);
         let c = match op.client {
@@ -154,7 +154,7 @@ unsafe fn new_session(item: *mut cmdq_item, op: NewSession) -> Result<(), String
         let mut tio: Option<termios> = None;
         if !detached && !already_attached && (*c).has_tty_fd() && !is_control {
             if server_client_check_nested(c) {
-                return Err("sessions should be nested with care, unset $TMUX to force".to_string());
+                return Err("sessions should be nested with care, unset $TMUX to force".into());
             }
             match (*c).with_tty(|tty| tty.fd.as_ref().map(TtyFd::termios)) {
                 Some(Ok(modes)) => tio = Some(modes),
@@ -168,7 +168,7 @@ unsafe fn new_session(item: *mut cmdq_item, op: NewSession) -> Result<(), String
             && !already_attached
             && let Err(cause) = server_client_open(c)
         {
-            return Err(format!("open terminal failed: {cause}"));
+            return Err(format!("open terminal failed: {cause}").into());
         }
 
         // Get the new session's size.
@@ -215,7 +215,7 @@ unsafe fn new_session(item: *mut cmdq_item, op: NewSession) -> Result<(), String
         spawn_context_free(&mut sc);
         if let Err(cause) = spawned {
             session_destroy(s, 0, c!("cmd_new_session_exec"));
-            return Err(format!("create window failed: {cause}"));
+            return Err(format!("create window failed: {cause}").into());
         }
 
         // If a target session is given, this is to be part of a session

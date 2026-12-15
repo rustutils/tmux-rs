@@ -473,52 +473,50 @@ pub unsafe fn cmd_get_alias(name: *const u8) -> *mut u8 {
     }
 }
 
-pub fn cmd_find(name: &str) -> Result<&'static cmd_entry, String> {
+pub fn cmd_find(name: &[u8]) -> Result<&'static cmd_entry, ByteText> {
     let mut found = None;
     let mut ambiguous: bool = false;
 
     for entry in CMD_TABLE {
-        if entry.alias.is_some_and(|alias| alias == name) {
+        if entry.alias.is_some_and(|alias| alias.as_bytes() == name) {
             ambiguous = false;
             found = Some(entry);
             break;
         }
 
-        if entry.name.starts_with(name) {
+        if entry.name.as_bytes().starts_with(name) {
             if found.is_some() {
                 ambiguous = true;
             }
             found = Some(entry);
 
-            if entry.name == name {
+            if entry.name.as_bytes() == name {
                 break;
             }
         }
     }
 
+    // The name is shown as it was given, bytes that are not UTF-8
+    // included, as in 3.8.
+    let name = ByteText::from(name);
     if !ambiguous {
         match found {
             Some(value) => {
                 log_debug!("cmd_find: {name} found");
                 Ok(value)
             }
-            None => Err(format!("unknown command: {name}")),
+            None => Err(ByteText::format(format_args!("unknown command: {name}"))),
         }
     } else {
-        let mut msg = format!("ambiguous command: {name}, could be: ");
-
-        // TODO, once https://github.com/rust-lang/rust/issues/79524 is stabilized rewrite
-        for entry in CMD_TABLE {
-            if entry.name.starts_with(name) {
-                msg.push_str(entry.name);
-                msg.push_str(", ");
-            }
-        }
-
-        // remove last ", "
-        msg.truncate(msg.len() - 2);
-
-        Err(msg)
+        let could_be: Vec<&str> = CMD_TABLE
+            .iter()
+            .filter(|entry| entry.name.as_bytes().starts_with(name.0.as_slice()))
+            .map(|entry| entry.name)
+            .collect();
+        Err(ByteText::format(format_args!(
+            "ambiguous command: {name}, could be: {}",
+            could_be.join(", ")
+        )))
     }
 }
 
@@ -527,23 +525,23 @@ pub unsafe fn cmd_parse(
     file: Option<&str>,
     line: c_uint,
     parse_flags: cmd_parse_input_flags,
-) -> Result<*mut cmd, String> {
+) -> Result<*mut cmd, ByteText> {
     unsafe {
         if values.is_empty() || !matches!(&values[0], args_value::String { .. }) {
-            return Err("no command".to_string());
+            return Err("no command".into());
         }
         let args_value::String { string } = &values[0] else { unreachable!() };
-        // The name may hold bytes that are not UTF-8, which match no
-        // command and are shown as U+FFFD in the error, as in 3.8.
-        let entry = cmd_find(&cstr_to_string_lossy(string.as_ptr().cast()))?;
+        // The name may hold bytes that are not UTF-8: they match no
+        // command, and the error shows them as they are, as in 3.8.
+        let entry = cmd_find(string.as_bytes())?;
 
         let args = match args_parse(&entry.args, values) {
             Ok(args) => args,
             Err(None) => {
-                return Err(format!("usage: {} {}", entry.name, entry.usage));
+                return Err(format!("usage: {} {}", entry.name, entry.usage).into());
             }
             Err(Some(error)) => {
-                return Err(format!("command {}: {}", entry.name, error));
+                return Err(format!("command {}: {}", entry.name, error).into());
             }
         };
 

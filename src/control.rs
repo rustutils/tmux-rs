@@ -301,23 +301,18 @@ pub unsafe fn control_vwrite(c: *mut client, args: std::fmt::Arguments) {
             return;
         };
 
-        let mut s = args.to_string();
-        s.push('\0');
-        let s_ptr: *mut u8 = s.as_mut_ptr().cast();
+        // Bytes, as 3.8 writes them: a name need not be UTF-8.
+        let data = crate::text_bytes::text_bytes(args);
 
         log_debug!(
             "{}: {}: writing line: {}",
             "control_vwrite",
             (*c).name,
-            _s(s_ptr)
+            String::from_utf8_lossy(&data)
         );
 
-        let len = strlen(s_ptr);
-        let data = std::slice::from_raw_parts(s_ptr, len);
-        control_write_bytes(c, data);
+        control_write_bytes(c, &data);
         control_write_bytes(c, b"\n");
-        // `s` (the String) is dropped here, freeing the buffer.
-        // Do NOT call free_() because the memory is owned by the Rust String.
     }
 }
 
@@ -402,11 +397,12 @@ pub unsafe fn control_write_(c: *mut client, args: std::fmt::Arguments) {
             return;
         }
 
-        let mut value = args.to_string();
-        value.push('\0');
+        // Bytes, as 3.8 writes them: a name need not be UTF-8.
+        let mut value = crate::text_bytes::text_bytes(args);
+        value.push(b'\0');
         let cb = Box::into_raw(Box::new(control_block {
             size: 0,
-            line: value.leak().as_mut_ptr().cast(),
+            line: value.leak().as_mut_ptr(),
             t: get_timer(),
         }));
         (*cs).all_blocks.push(cb);
