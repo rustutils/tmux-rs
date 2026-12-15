@@ -326,6 +326,7 @@ pub fn message_area(sx: u32, style: Option<&Style>) -> (u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Colour;
     use crate::{GRID_DEFAULT_CELL, RangeType};
 
     fn range(kind: RangeType, start: u32, end: u32) -> StyleRange {
@@ -406,7 +407,7 @@ mod tests {
         let mut sl = line();
         let mut gc = GRID_DEFAULT_CELL;
         assert!(!sl.set_style(gc));
-        gc.fg = 2;
+        gc.fg = Colour::from_raw(2);
         assert!(sl.set_style(gc));
         assert!(!sl.set_style(gc));
     }

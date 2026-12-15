@@ -2,7 +2,7 @@
 
 use tmux_utf8::Utf8Char;
 
-use crate::GridFlag;
+use crate::{Colour, GridFlag};
 
 /// Side-table entry for cells whose style overflows the packed form
 /// (RGB colours, extended attributes, hyperlinks). Indexed by
@@ -12,9 +12,9 @@ pub struct GridExtdEntry {
     pub data: Utf8Char,
     pub attr: u16,
     pub flags: u8,
-    pub fg: i32,
-    pub bg: i32,
-    pub us: i32,
+    pub fg: Colour,
+    pub bg: Colour,
+    pub us: Colour,
     pub link: u32,
 }
 

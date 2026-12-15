@@ -470,6 +470,7 @@ impl CopyMode {
 mod tests {
     use super::super::state::testing::{TestHost, look, mode, rows};
     use super::*;
+    use crate::Colour;
     use crate::screen_::screen_selected;
     use crate::screen_writer::testing::Recorder;
 
@@ -521,7 +522,7 @@ mod tests {
             ["..##############", "####............", "................"]
         );
         // The selection is in the mode style.
-        assert_eq!(m.screen.sel.as_ref().unwrap().cell.fg, 1);
+        assert_eq!(m.screen.sel.as_ref().unwrap().cell.fg, Colour::from_raw(1));
     }
 
     #[test]

@@ -38,6 +38,7 @@ mod edit;
 
 pub use draw::text_width;
 
+use crate::Colour;
 use tmux_utf8::Utf8Data;
 use tmux_utf8::combined::{Combine, utf8_combine};
 
@@ -1450,18 +1451,18 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
     fn insert_clears(&mut self, px: u32, nx: u32) {
         let cy = self.s.cy;
         let mut start = px;
-        let mut bg = 8;
+        let mut bg = Colour::DEFAULT;
         for xx in px..px + nx {
             let cell_bg = self.s.grid.view_get_cell(xx, cy).bg;
             if xx == start {
                 bg = cell_bg;
             } else if cell_bg != bg {
-                self.collect_insert_clear(start, xx - start, bg as u32);
+                self.collect_insert_clear(start, xx - start, bg.raw() as u32);
                 start = xx;
                 bg = cell_bg;
             }
         }
-        self.collect_insert_clear(start, px + nx - start, bg as u32);
+        self.collect_insert_clear(start, px + nx - start, bg.raw() as u32);
     }
 
     /// Adds a character to the run being collected, or writes it as a
@@ -1592,8 +1593,8 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
                     Some(d) => {
                         if gc.flags != gce.flags
                             || gc.attr.bits() != u16::from(d.attr)
-                            || gc.fg != i32::from(d.fg)
-                            || gc.bg != i32::from(d.bg)
+                            || gc.fg.raw() != i32::from(d.fg)
+                            || gc.bg.raw() != i32::from(d.bg)
                             || gc.data.width != 1
                             || gc.data.size != 1
                             || d.data != gc.data.data[0]
@@ -2647,9 +2648,9 @@ mod tests {
         // Two wide characters with different backgrounds, then "x" over
         // the second half of the first and the first half of the second.
         let mut a = cell("\u{4e2d}".as_bytes(), 2);
-        a.bg = 4;
+        a.bg = Colour::from_raw(4);
         let mut b = cell("\u{6587}".as_bytes(), 2);
-        b.bg = 2;
+        b.bg = Colour::from_raw(2);
         w.cell(&a);
         w.cell(&b);
         w.set_cursor(Some(1), Some(0));
@@ -2659,7 +2660,7 @@ mod tests {
         w.collect_flush(false, "test");
 
         // The halves left over are blanks in their old colours.
-        let bg = |x| s.grid.view_get_cell(x, 0).bg;
+        let bg = |x| s.grid.view_get_cell(x, 0).bg.raw();
         assert_eq!(row(&s, 0), " xy");
         assert_eq!((bg(0), bg(1), bg(2), bg(3)), (4, 8, 8, 2));
         assert_eq!(

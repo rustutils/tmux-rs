@@ -14,11 +14,9 @@ use tmux_grid::{
     GRID_ATTR_ALL_UNDERSCORE, GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag, grid_cells_equal,
 };
 use tmux_log::log_get_level;
-use tmux_types::{
-    COLOUR_DEFAULT, COLOUR_FLAG_256, COLOUR_FLAG_RGB, ThemeColours, colour_dim, colour_split_rgb,
-};
+use tmux_types::{COLOUR_FLAG_256, Colour, ThemeColours};
 
-use crate::colour::{ClientTheme, colour_256to16, colour_find_rgb, colour_force_rgb, colour_palette_get};
+use crate::colour::{ClientTheme, colour_palette_get};
 use crate::screen_::screen_mode_to_string;
 use crate::tty_acs::{acs_get, acs_needed};
 use crate::tty_term_::desc::Term;
@@ -384,7 +382,7 @@ pub fn fake_bce(term: &Term, defaults: &GridCell, bg: u32) -> bool {
     if term.flag(tty_code_code::TTYC_BCE) {
         false
     } else {
-        !COLOUR_DEFAULT(bg as i32) || !COLOUR_DEFAULT(defaults.bg)
+        !Colour::from_raw(bg as i32).is_default() || !defaults.bg.is_default()
     }
 }
 
@@ -557,8 +555,7 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// (`tty_force_cursor_colour`).
     pub fn force_cursor_colour(&mut self, mut c: i32) {
         if c != -1 {
-            c = self.env.theme_colours.map(c);
-            c = colour_force_rgb(c);
+            c = self.env.theme_colours.map(Colour::from_raw(c)).force_rgb().raw();
         }
         if c == self.st.ccolour {
             return;
@@ -566,7 +563,7 @@ impl<S: TtySink> TtyOut<'_, S> {
         if c == -1 {
             self.putcode(tty_code_code::TTYC_CR);
         } else {
-            let (r, g, b) = colour_split_rgb(c);
+            let (r, g, b) = Colour::from_raw(c).split_rgb();
             let s = format!("rgb:{r:02x}/{g:02x}/{b:02x}");
             self.putcode_s(tty_code_code::TTYC_CS, s.as_bytes());
         }
@@ -877,7 +874,7 @@ impl<S: TtySink> TtyOut<'_, S> {
             // On VT420 compatible terminals we can use DECFRA if the
             // background colour isn't default (because it doesn't work
             // after SGR 0).
-            if self.term.flags.intersects(term_flags::TERM_DECFRA) && !COLOUR_DEFAULT(bg as i32) {
+            if self.term.flags.intersects(term_flags::TERM_DECFRA) && !Colour::from_raw(bg as i32).is_default() {
                 let s = format!("\x1b[32;{};{};{};{}$x", py + 1, px + 1, py + ny, px + nx);
                 self.puts(s.as_bytes());
                 return;
@@ -1237,19 +1234,19 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// (`tty_dim_default_colour`): the terminal's own colour if it said,
     /// or white on black (black on white for a light theme) if it
     /// reported its theme. Any other colour is `c`.
-    fn dim_default_colour(&self, c: i32, foreground: bool) -> i32 {
-        if !COLOUR_DEFAULT(c) {
+    fn dim_default_colour(&self, c: Colour, foreground: bool) -> Colour {
+        if !c.is_default() {
             return c;
         }
         if foreground && self.st.fg != -1 {
-            return self.st.fg;
+            return Colour::from_raw(self.st.fg);
         }
         if !foreground && self.st.bg != -1 {
-            return self.st.bg;
+            return Colour::from_raw(self.st.bg);
         }
         match (self.env.theme, foreground) {
-            (ClientTheme::Dark, true) | (ClientTheme::Light, false) => 7,
-            (ClientTheme::Dark, false) | (ClientTheme::Light, true) => 0,
+            (ClientTheme::Dark, true) | (ClientTheme::Light, false) => Colour::from_raw(7),
+            (ClientTheme::Dark, false) | (ClientTheme::Light, true) => Colour::from_raw(0),
             (ClientTheme::Unknown, _) => c,
         }
     }
@@ -1262,10 +1259,10 @@ impl<S: TtySink> TtyOut<'_, S> {
         // Copy cell and update default colours.
         let mut gc2 = *gc;
         if !gc.flags.intersects(GridFlag::NOPALETTE) {
-            if gc2.fg == 8 {
+            if gc2.fg == Colour::DEFAULT {
                 gc2.fg = style.defaults.fg;
             }
-            if gc2.bg == 8 {
+            if gc2.bg == Colour::DEFAULT {
                 gc2.bg = style.defaults.bg;
             }
         }
@@ -1275,12 +1272,12 @@ impl<S: TtySink> TtyOut<'_, S> {
         if style.dim != 0 {
             gc2.fg = self.dim_default_colour(gc2.fg, true);
             gc2.bg = self.dim_default_colour(gc2.bg, false);
-            let changed = colour_dim(gc2.fg, style.dim);
-            if changed != -1 {
+            let changed = gc2.fg.dim(style.dim);
+            if !changed.is_none() {
                 gc2.fg = changed;
             }
-            let changed = colour_dim(gc2.bg, style.dim);
-            if changed != -1 {
+            let changed = gc2.bg.dim(style.dim);
+            if !changed.is_none() {
                 gc2.bg = changed;
             }
         }
@@ -1301,10 +1298,10 @@ impl<S: TtySink> TtyOut<'_, S> {
         // any serious harm and makes a couple of applications happier.
         if !self.term.has(tty_code_code::TTYC_SETAB) {
             if gc2.attr.intersects(GridAttr::GRID_ATTR_REVERSE) {
-                if gc2.fg != 7 && !COLOUR_DEFAULT(gc2.fg) {
+                if gc2.fg != Colour::from_raw(7) && !gc2.fg.is_default() {
                     gc2.attr &= !GridAttr::GRID_ATTR_REVERSE;
                 }
-            } else if gc2.bg != 0 && !COLOUR_DEFAULT(gc2.bg) {
+            } else if gc2.bg != Colour::from_raw(0) && !gc2.bg.is_default() {
                 gc2.attr |= GridAttr::GRID_ATTR_REVERSE;
             }
         }
@@ -1316,7 +1313,7 @@ impl<S: TtySink> TtyOut<'_, S> {
 
         // If any bits are being cleared or the underline colour is now default,
         // reset everything.
-        if self.st.cell.attr.intersects(!gc2.attr) || self.st.cell.us != gc2.us && gc2.us == 0 {
+        if self.st.cell.attr.intersects(!gc2.attr) || self.st.cell.us != gc2.us && gc2.us == Colour::from_raw(0) {
             self.reset();
         }
 
@@ -1387,7 +1384,7 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// (`tty_default_attributes`).
     pub fn default_attributes(&mut self, style: &OutStyle<'_>, bg: u32) {
         let mut gc = GRID_DEFAULT_CELL;
-        gc.bg = bg as i32;
+        gc.bg = Colour::from_raw(bg as i32);
         self.attributes(&gc, style);
     }
 
@@ -1403,17 +1400,17 @@ impl<S: TtySink> TtyOut<'_, S> {
         // best solution might be to reset both colours to default, in which
         // case if only one is default need to fall onward to set the other
         // colour.
-        if COLOUR_DEFAULT(gc.fg) || COLOUR_DEFAULT(gc.bg) {
+        if gc.fg.is_default() || gc.bg.is_default() {
             // If don't have AX, send sgr0. This resets both colours to default.
             // Otherwise, try to set the default colour only as needed.
             if !self.term.flag(tty_code_code::TTYC_AX) {
                 self.reset();
             } else {
-                if COLOUR_DEFAULT(gc.fg) && !COLOUR_DEFAULT(self.st.cell.fg) {
+                if gc.fg.is_default() && !self.st.cell.fg.is_default() {
                     self.puts(b"\x1b[39m");
                     self.st.cell.fg = gc.fg;
                 }
-                if COLOUR_DEFAULT(gc.bg) && !COLOUR_DEFAULT(self.st.cell.bg) {
+                if gc.bg.is_default() && !self.st.cell.bg.is_default() {
                     self.puts(b"\x1b[49m");
                     self.st.cell.bg = gc.bg;
                 }
@@ -1421,13 +1418,13 @@ impl<S: TtySink> TtyOut<'_, S> {
         }
 
         // Set the foreground colour.
-        if !COLOUR_DEFAULT(gc.fg) && gc.fg != self.st.cell.fg {
+        if !gc.fg.is_default() && gc.fg != self.st.cell.fg {
             self.colours_fg(gc);
         }
 
         // Set the background colour. This must come after the foreground as
         // tty_colours_fg() can call tty_reset().
-        if !COLOUR_DEFAULT(gc.bg) && gc.bg != self.st.cell.bg {
+        if !gc.bg.is_default() && gc.bg != self.st.cell.bg {
             self.colours_bg(gc);
         }
 
@@ -1455,7 +1452,7 @@ impl<S: TtySink> TtyOut<'_, S> {
         // attribute is set and Nobr is not present, use the bright entry in
         // the palette by changing to the aixterm colour
         if !gc.flags.intersects(GridFlag::NOPALETTE) {
-            let mut c = gc.fg;
+            let mut c = gc.fg.raw();
             if c < 8
                 && gc.attr.intersects(GridAttr::GRID_ATTR_BRIGHT)
                 && !self.term.has(tty_code_code::TTYC_NOBR)
@@ -1464,42 +1461,41 @@ impl<S: TtySink> TtyOut<'_, S> {
             }
             c = colour_palette_get(palette, c);
             if c != -1 {
-                gc.fg = c;
+                gc.fg = Colour::from_raw(c);
             }
         }
         gc.fg = self.env.theme_colours.map(gc.fg);
 
         // Is this a 24-bit colour?
-        if gc.fg & COLOUR_FLAG_RGB != 0 {
+        if gc.fg.is_rgb() {
             // Not a 24-bit terminal? Translate to 256-colour palette.
             if self.term.flags.intersects(term_flags::TERM_RGBCOLOURS) {
                 return;
             }
-            let (r, g, b) = colour_split_rgb(gc.fg);
-            gc.fg = colour_find_rgb(r, g, b);
+            let (r, g, b) = gc.fg.split_rgb();
+            gc.fg = Colour::nearest_256(r, g, b);
         }
 
         // How many colours does this terminal have?
         let colours = self.colour_count();
 
         // Is this a 256-colour colour?
-        if gc.fg & COLOUR_FLAG_256 != 0 {
+        if gc.fg.is_256() {
             // And not a 256 colour mode?
             if colours < 256 {
-                gc.fg = colour_256to16(gc.fg);
-                if (gc.fg & 8) != 0 {
-                    gc.fg &= 7;
-                    if colours >= 16 {
-                        gc.fg += 90;
-                    }
-                }
+                let c = i32::from(gc.fg.to_16());
+                gc.fg = Colour::from_raw(match c & 8 {
+                    0 => c,
+                    _ if colours >= 16 => (c & 7) + 90,
+                    _ => c & 7,
+                });
             }
             return;
         }
 
         // Is this an aixterm colour?
-        if gc.fg >= 90 && gc.fg <= 97 && colours < 16 {
-            gc.fg -= 90;
+        if gc.fg.is_bright() && colours < 16 {
+            gc.fg = Colour::from_raw(gc.fg.raw() - 90);
             gc.attr |= GridAttr::GRID_ATTR_BRIGHT;
         }
     }
@@ -1509,46 +1505,45 @@ impl<S: TtySink> TtyOut<'_, S> {
     pub fn check_bg(&self, palette: Option<&colour_palette>, gc: &mut GridCell) {
         // Perform substitution if this pane has a palette.
         if !gc.flags.intersects(GridFlag::NOPALETTE) {
-            let c = colour_palette_get(palette, gc.bg);
+            let c = colour_palette_get(palette, gc.bg.raw());
             if c != -1 {
-                gc.bg = c;
+                gc.bg = Colour::from_raw(c);
             }
         }
         gc.bg = self.env.theme_colours.map(gc.bg);
 
         // Is this a 24-bit colour?
-        if gc.bg & COLOUR_FLAG_RGB != 0 {
+        if gc.bg.is_rgb() {
             // Not a 24-bit terminal? Translate to 256-colour palette.
             if self.term.flags.intersects(term_flags::TERM_RGBCOLOURS) {
                 return;
             }
-            let (r, g, b) = colour_split_rgb(gc.bg);
-            gc.bg = colour_find_rgb(r, g, b);
+            let (r, g, b) = gc.bg.split_rgb();
+            gc.bg = Colour::nearest_256(r, g, b);
         }
 
         // How many colours does this terminal have?
         let colours = self.colour_count();
 
         // Is this a 256-colour colour?
-        if gc.bg & COLOUR_FLAG_256 != 0 {
+        if gc.bg.is_256() {
             // And not a 256 colour mode? Translate to 16-colour
             // palette. Bold background doesn't exist portably, so just
             // discard the bold bit if set.
             if colours < 256 {
-                gc.bg = colour_256to16(gc.bg);
-                if gc.bg & 8 != 0 {
-                    gc.bg &= 7;
-                    if colours >= 16 {
-                        gc.bg += 90;
-                    }
-                }
+                let c = i32::from(gc.bg.to_16());
+                gc.bg = Colour::from_raw(match c & 8 {
+                    0 => c,
+                    _ if colours >= 16 => (c & 7) + 90,
+                    _ => c & 7,
+                });
             }
             return;
         }
 
         // Is this an aixterm colour?
-        if gc.bg >= 90 && gc.bg <= 97 && colours < 16 {
-            gc.bg -= 90;
+        if gc.bg.is_bright() && colours < 16 {
+            gc.bg = Colour::from_raw(gc.bg.raw() - 90);
         }
     }
 
@@ -1557,21 +1552,17 @@ impl<S: TtySink> TtyOut<'_, S> {
     pub fn check_us(&self, palette: Option<&colour_palette>, gc: &mut GridCell) {
         // Perform substitution if this pane has a palette.
         if !gc.flags.intersects(GridFlag::NOPALETTE) {
-            let c = colour_palette_get(palette, gc.us);
+            let c = colour_palette_get(palette, gc.us.raw());
             if c != -1 {
-                gc.us = c;
+                gc.us = Colour::from_raw(c);
             }
         }
         gc.us = self.env.theme_colours.map(gc.us);
 
         // Convert underscore colour if only RGB can be supported.
         if !self.term.has(tty_code_code::TTYC_SETULC1) {
-            let c = colour_force_rgb(gc.us);
-            if c == -1 {
-                gc.us = 8;
-            } else {
-                gc.us = c;
-            }
+            let c = gc.us.force_rgb();
+            gc.us = if c.is_none() { Colour::DEFAULT } else { c };
         }
     }
 
@@ -1580,27 +1571,27 @@ impl<S: TtySink> TtyOut<'_, S> {
         // If the current colour is an aixterm bright colour and the new is not,
         // reset because some terminals do not clear bright correctly. (The
         // second test reads the background, as tmux's does.)
-        if self.st.cell.fg >= 90 && self.st.cell.bg <= 97 && (gc.fg < 90 || gc.fg > 97) {
+        if self.st.cell.fg.raw() >= 90 && self.st.cell.bg.raw() <= 97 && !gc.fg.is_bright() {
             self.reset();
         }
 
         // Is this a 24-bit or 256-colour colour?
-        if gc.fg & COLOUR_FLAG_RGB != 0 || gc.fg & COLOUR_FLAG_256 != 0 {
+        if gc.fg.is_rgb() || gc.fg.is_256() {
             if !self.try_colour(gc.fg, true) {
                 // Should not get here, already converted in tty_check_fg.
                 return;
             }
-        } else if gc.fg >= 90 && gc.fg <= 97 {
+        } else if gc.fg.is_bright() {
             // Is this an aixterm bright colour?
             if self.term.flags.intersects(term_flags::TERM_256COLOURS) {
-                let s = format!("\x1b[{}m", gc.fg);
+                let s = format!("\x1b[{}m", gc.fg.raw());
                 self.puts(s.as_bytes());
             } else {
-                self.putcode_i(tty_code_code::TTYC_SETAF, gc.fg - 90 + 8);
+                self.putcode_i(tty_code_code::TTYC_SETAF, gc.fg.raw() - 90 + 8);
             }
         } else {
             // Otherwise set the foreground colour.
-            self.putcode_i(tty_code_code::TTYC_SETAF, gc.fg);
+            self.putcode_i(tty_code_code::TTYC_SETAF, gc.fg.raw());
         }
 
         // Save the new values in the terminal current cell.
@@ -1610,22 +1601,22 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// Writes the background colour of `gc` (`tty_colours_bg`).
     fn colours_bg(&mut self, gc: &GridCell) {
         // Is this a 24-bit or 256-colour colour?
-        if gc.bg & COLOUR_FLAG_RGB != 0 || gc.bg & COLOUR_FLAG_256 != 0 {
+        if gc.bg.is_rgb() || gc.bg.is_256() {
             if !self.try_colour(gc.bg, false) {
                 // Should not get here, already converted in tty_check_bg.
                 return;
             }
-        } else if gc.bg >= 90 && gc.bg <= 97 {
+        } else if gc.bg.is_bright() {
             // Is this an aixterm bright colour?
             if self.term.flags.intersects(term_flags::TERM_256COLOURS) {
-                let s = format!("\x1b[{}m", gc.bg + 10);
+                let s = format!("\x1b[{}m", gc.bg.raw() + 10);
                 self.puts(s.as_bytes());
             } else {
-                self.putcode_i(tty_code_code::TTYC_SETAB, gc.bg - 90 + 8);
+                self.putcode_i(tty_code_code::TTYC_SETAB, gc.bg.raw() - 90 + 8);
             }
         } else {
             // Otherwise set the background colour.
-            self.putcode_i(tty_code_code::TTYC_SETAB, gc.bg);
+            self.putcode_i(tty_code_code::TTYC_SETAB, gc.bg.raw());
         }
 
         // Save the new values in the terminal current cell.
@@ -1634,23 +1625,20 @@ impl<S: TtySink> TtyOut<'_, S> {
 
     /// Writes the underline colour of `gc` (`tty_colours_us`).
     fn colours_us(&mut self, gc: &GridCell) {
-        if COLOUR_DEFAULT(gc.us) {
+        if gc.us.is_default() {
             // Clear underline colour.
             self.putcode(tty_code_code::TTYC_OL);
-        } else if gc.us & COLOUR_FLAG_RGB == 0 {
+        } else if !gc.us.is_rgb() {
             // If this is not an RGB colour, use Setulc1 if it exists, otherwise
             // convert.
-            let mut c = gc.us as u32;
-            if c & COLOUR_FLAG_256 as u32 == 0 && (90..=97).contains(&c) {
-                c -= 82;
-            }
-            self.putcode_i(tty_code_code::TTYC_SETULC1, c as i32 & !COLOUR_FLAG_256);
+            let c = if gc.us.is_bright() { gc.us.raw() - 82 } else { gc.us.raw() };
+            self.putcode_i(tty_code_code::TTYC_SETULC1, c & !COLOUR_FLAG_256);
             // The colour is not saved here, as in tmux.
             return;
         } else {
             // Setulc and setal follows the ncurses(3) one argument "direct colour"
             // capability format. Calculate the colour value.
-            let (r, g, b) = colour_split_rgb(gc.us);
+            let (r, g, b) = gc.us.split_rgb();
             let c = (65536 * u32::from(r)) + (256 * u32::from(g)) + u32::from(b);
 
             // Write the colour. Only use setal if the RGB flag is set because the
@@ -1670,18 +1658,19 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// Writes a 256 colour or RGB colour as foreground or background
     /// (`tty_try_colour`), and says whether `colour` was one of the
     /// two kinds.
-    fn try_colour(&mut self, colour: i32, foreground: bool) -> bool {
-        if colour & COLOUR_FLAG_256 != 0 {
+    fn try_colour(&mut self, colour: Colour, foreground: bool) -> bool {
+        if colour.is_256() {
+            let n = i32::from(colour.index());
             if foreground && self.term.has(tty_code_code::TTYC_SETAF) {
-                self.putcode_i(tty_code_code::TTYC_SETAF, colour & 0xff);
+                self.putcode_i(tty_code_code::TTYC_SETAF, n);
             } else if self.term.has(tty_code_code::TTYC_SETAB) {
-                self.putcode_i(tty_code_code::TTYC_SETAB, colour & 0xff);
+                self.putcode_i(tty_code_code::TTYC_SETAB, n);
             }
             return true;
         }
 
-        if colour & COLOUR_FLAG_RGB != 0 {
-            let (r, g, b) = colour_split_rgb(colour & 0xffffff);
+        if colour.is_rgb() {
+            let (r, g, b) = colour.split_rgb();
             let (r, g, b) = (i32::from(r), i32::from(g), i32::from(b));
             if foreground && self.term.has(tty_code_code::TTYC_SETRGBF) {
                 self.putcode_iii(tty_code_code::TTYC_SETRGBF, r, g, b);
@@ -2406,8 +2395,8 @@ pub(crate) mod tests {
     pub(crate) fn styled(attr: GridAttr, fg: i32, bg: i32) -> GridCell {
         let mut gc = GRID_DEFAULT_CELL;
         gc.attr = attr;
-        gc.fg = fg;
-        gc.bg = bg;
+        gc.fg = Colour::from_raw(fg);
+        gc.bg = Colour::from_raw(bg);
         gc
     }
 
@@ -2493,7 +2482,7 @@ pub(crate) mod tests {
         let mut gc = styled(attr, fg, bg);
         out.check_fg(None, &mut gc);
         out.check_bg(None, &mut gc);
-        (gc.fg, gc.bg, gc.attr)
+        (gc.fg.raw(), gc.bg.raw(), gc.attr)
     }
 
     #[test]
@@ -2722,12 +2711,12 @@ pub(crate) mod tests {
         let term = term(&[], "Setulc=\\E[58::2::%p1%{65536}%/%d::%p1%{256}%/%{255}%&%d::%p1%{255}%&%dm");
         let mut st = state();
         let mut gc = styled(GridAttr::GRID_ATTR_UNDERSCORE, 8, 8);
-        gc.us = colour_join_rgb(1, 2, 3);
+        gc.us = Colour::rgb(1, 2, 3);
         assert_eq!(style_of(&mut st, &term, &gc), "^[[58:2:1:2:3m^[[4m");
         assert_eq!(st.cell.us, gc.us);
         // Back to none: a reset, because the default colour is asked for
         // with 0 there.
-        gc.us = 8;
+        gc.us = Colour::DEFAULT;
         assert_eq!(style_of(&mut st, &term, &gc), "^[[59m");
     }
 

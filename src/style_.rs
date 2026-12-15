@@ -37,14 +37,11 @@ pub fn style_parse(sy: &mut Style, base: &GridCell, text: &[u8]) -> Result<(), S
 pub fn style_parse_colour(sy: &mut Style, base: &GridCell, text: &[u8]) -> Result<(), StyleError> {
     *sy = Style::new(base);
     if text.is_empty() {
-        sy.cell.fg = -1;
+        sy.cell.fg = Colour::NONE;
         return Ok(());
     }
-    let c = crate::colour::colour_fromstring(&String::from_utf8_lossy(text));
-    if c == -1 {
-        return Err(StyleError);
-    }
-    sy.cell.fg = if c == 8 { base.fg } else { c };
+    let c = Colour::parse(&String::from_utf8_lossy(text)).ok_or(StyleError)?;
+    sy.cell.fg = if c == Colour::DEFAULT { base.fg } else { c };
     Ok(())
 }
 

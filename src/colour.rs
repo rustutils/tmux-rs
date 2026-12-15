@@ -65,8 +65,8 @@ pub fn colour_totheme(c: i32) -> ClientTheme {
 // Replacement palette.
 #[derive(Clone)]
 pub(crate) struct colour_palette {
-    pub(crate) fg: i32,
-    pub(crate) bg: i32,
+    pub(crate) fg: Colour,
+    pub(crate) bg: Colour,
 
     pub(crate) palette: Option<Box<[i32]>>,
     pub(crate) default_palette: Option<Box<[i32]>>,
@@ -74,8 +74,8 @@ pub(crate) struct colour_palette {
 
 pub fn colour_palette_init() -> colour_palette {
     colour_palette {
-        fg: 8,
-        bg: 8,
+        fg: Colour::DEFAULT,
+        bg: Colour::DEFAULT,
         palette: None,
         default_palette: None,
     }
@@ -84,8 +84,8 @@ pub fn colour_palette_init() -> colour_palette {
 /// Clear palette.
 pub fn colour_palette_clear(p: Option<&mut colour_palette>) {
     if let Some(p) = p {
-        p.fg = 8;
-        p.bg = 8;
+        p.fg = Colour::DEFAULT;
+        p.bg = Colour::DEFAULT;
         p.palette.take();
     }
 }
@@ -316,8 +316,8 @@ mod tests {
     #[test]
     fn test_colour_palette_init() {
         let p = colour_palette_init();
-        assert_eq!(p.fg, 8);
-        assert_eq!(p.bg, 8);
+        assert_eq!(p.fg, Colour::DEFAULT);
+        assert_eq!(p.bg, Colour::DEFAULT);
         assert!(p.palette.is_none());
         assert!(p.default_palette.is_none());
     }
@@ -370,8 +370,8 @@ mod tests {
         assert!(p.palette.is_some());
 
         colour_palette_clear(Some(&mut p));
-        assert_eq!(p.fg, 8);
-        assert_eq!(p.bg, 8);
+        assert_eq!(p.fg, Colour::DEFAULT);
+        assert_eq!(p.bg, Colour::DEFAULT);
         assert!(p.palette.is_none());
     }
 
@@ -436,7 +436,7 @@ mod tests {
 /// format is for or a plain terminal's without one.
 pub fn colour_toescape(mut colour: i32, bg: bool, flags: term_flags, theme: &ThemeColours) -> Option<String> {
     let o = if bg { 40 } else { 30 };
-    colour = theme.map(colour);
+    colour = theme.map(Colour::from_raw(colour)).raw();
     if colour == 8 || colour == 9 {
         return Some(format!("\x1b[{}m", o + 9));
     }

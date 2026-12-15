@@ -1,3 +1,4 @@
+use crate::Colour;
 use std::borrow::Cow;
 use std::rc::Rc;
 
@@ -812,10 +813,10 @@ fn pane_variables_of_a_finished_pane() {
 fn pane_colours_and_mode() {
     let wp = pane();
     let mut active = crate::GRID_DEFAULT_CELL;
-    active.fg = 1;
+    active.fg = Colour::from_raw(1);
     let mut normal = crate::GRID_DEFAULT_CELL;
-    normal.fg = 2;
-    normal.bg = 4;
+    normal.fg = Colour::from_raw(2);
+    normal.bg = Colour::from_raw(4);
     let mut host = TestHost {
         pane_window: Some(pane_window()),
         pane_styles: Some((active, normal)),

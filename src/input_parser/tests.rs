@@ -1,12 +1,13 @@
 //! Tests of the parser with a recording sink and host: bytes in, the
 //! screen and the effects out. They need no server and no globals.
 
+use crate::Colour;
 use super::csi::{CsiSlice, csi};
 use super::*;
 use crate::screen_writer::testing::{Rec, Recorder, cell, screen};
 use crate::screen_writer::{ScreenWriter, WriterState};
 use crate::{
-    COLOUR_FLAG_256, COLOUR_FLAG_RGB, GRID_ATTR_ALL_UNDERSCORE, GridLineFlag, colour_join_rgb,
+    COLOUR_FLAG_256, GRID_ATTR_ALL_UNDERSCORE, GridLineFlag, colour_join_rgb,
     screen as Screen,
 };
 
@@ -420,7 +421,7 @@ fn a_tab_takes_the_style_of_the_cells_it_covers() {
     p.feed(b"\x1b[41m\x1b[K\x1b[0;1m\t");
     let tab = p.cell(0, 0);
     assert!(tab.is_tab());
-    assert_eq!(tab.bg, 1);
+    assert_eq!(tab.bg, Colour::from_raw(1));
     assert!(tab.attr.is_empty());
     assert_eq!(p.cursor(), (8, 0));
 }
@@ -573,7 +574,7 @@ fn sgr_basic_color_sets_fg() {
     p.feed(b"\x1b[31mR");
     let c = p.cell(0, 0);
     // Basic 8 colors land as 0..=7 (with the BASIC flag bit when stored).
-    assert_eq!(c.fg & 0xff, 1, "expected red index 1, got fg=0x{:x}", c.fg);
+    assert_eq!(i32::from(c.fg.index()), 1, "expected red index 1, got fg=0x{:x}", c.fg.raw());
 }
 
 #[test]
@@ -592,8 +593,8 @@ fn sgr_256_color() {
     p.feed(b"\x1b[38;5;208mX");
     let c = p.cell(0, 0);
     // 256-color uses the 0x100000000 flag.
-    assert!(c.fg & COLOUR_FLAG_256 != 0);
-    assert_eq!(c.fg & 0xff, 208);
+    assert!(c.fg.is_256());
+    assert_eq!(i32::from(c.fg.index()), 208);
 }
 
 #[test]
@@ -601,7 +602,7 @@ fn sgr_rgb_color() {
     let mut p = Term::new(20, 5);
     p.feed(b"\x1b[38;2;100;150;200mX");
     let c = p.cell(0, 0);
-    assert!(c.fg & COLOUR_FLAG_RGB != 0);
+    assert!(c.fg.is_rgb());
 }
 
 // ---- OSC ----
@@ -937,7 +938,7 @@ fn a_string_starts_the_timer_and_the_ground_state_stops_it() {
     assert_eq!(p.parser.state_name(), "ground");
     assert_eq!(p.parser.take_timer(), Some(false));
     p.feed(b"x");
-    assert_eq!(p.cell(0, 0).fg, 8);
+    assert_eq!(p.cell(0, 0).fg, Colour::DEFAULT);
 }
 
 #[test]
@@ -1214,7 +1215,7 @@ fn a_full_reset_forgets_the_palette_and_the_cell() {
     assert!(p.host.palette.is_empty());
     assert!(p.sink.recs.contains(&Rec::FullRedraw));
     assert_eq!(p.line(0), "x");
-    assert_eq!(p.cell(0, 0).fg, 8);
+    assert_eq!(p.cell(0, 0).fg, Colour::DEFAULT);
     assert!(!p.cell(0, 0).attr.intersects(GridAttr::GRID_ATTR_CHARSET));
     assert_eq!((p.screen.rupper, p.screen.rlower), (0, 4));
     assert!(!p.mode().intersects(mode_flag::MODE_INSERT));
@@ -1870,21 +1871,21 @@ fn sgr_forms_with_colons_and_their_broken_ones() {
     p.feed(b"\x1b[4:3mA\x1b[4:0mB\x1b[38:2::10:20:30mC\x1b[48:2:1:2:3mD\x1b[38:5:99mE\x1b[58:5:3mF");
     assert!(p.cell(0, 0).attr.intersects(GridAttr::GRID_ATTR_UNDERSCORE_3));
     assert!(!p.cell(1, 0).attr.intersects(GRID_ATTR_ALL_UNDERSCORE));
-    assert_eq!(p.cell(2, 0).fg, colour_join_rgb(10, 20, 30));
-    assert_eq!(p.cell(3, 0).bg, colour_join_rgb(1, 2, 3));
-    assert_eq!(p.cell(4, 0).fg, 99 | COLOUR_FLAG_256);
-    assert_eq!(p.cell(5, 0).us, 3 | COLOUR_FLAG_256);
+    assert_eq!(p.cell(2, 0).fg, Colour::rgb(10, 20, 30));
+    assert_eq!(p.cell(3, 0).bg, Colour::rgb(1, 2, 3));
+    assert_eq!(p.cell(4, 0).fg, Colour::palette(99));
+    assert_eq!(p.cell(5, 0).us, Colour::palette(3));
 
     p.feed(b"\x1b[m\x1b[4:mG\x1b[38:2mH\x1b[38:2:1:2mI\x1b[38:5mJ\x1b[4:1:1mK\x1b[38:2:1:2:3:4:5:6:7mL");
     for x in 6..12 {
         let c = p.cell(x, 0);
-        assert_eq!((c.fg, c.attr), (8, GridAttr::empty()), "column {x}");
+        assert_eq!((c.fg, c.attr), (Colour::DEFAULT, GridAttr::empty()), "column {x}");
     }
     // A colour that is out of range gives the default for 256 colours
     // and changes nothing for RGB.
     p.feed(b"\x1b[31m\x1b[38;5;999mM\x1b[31m\x1b[38;2;300;1;1mN");
-    assert_eq!(p.cell(12, 0).fg, 8);
-    assert_eq!(p.cell(13, 0).fg, 1);
+    assert_eq!(p.cell(12, 0).fg, Colour::DEFAULT);
+    assert_eq!(p.cell(13, 0).fg, Colour::from_raw(1));
 }
 
 #[test]

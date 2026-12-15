@@ -35,9 +35,9 @@
 
 #![forbid(unsafe_code)]
 
+use crate::Colour;
 use tmux_format::draw::Drawn;
 use tmux_format::format_width;
-use tmux_types::colour_theme;
 
 use super::tree::{ModeTree, Preview};
 use super::TreeItemId;
@@ -79,7 +79,7 @@ pub const PREFIX_FORMAT: &str = concat!(
 );
 
 /// The colour of a tagged line: themecyan, the theme's slot 8.
-const TAGGED: i32 = colour_theme(8);
+const TAGGED: Colour = Colour::theme(8);
 
 /// What the tree is drawn with, read by the adapter for each draw.
 pub struct TreeLook {
@@ -243,7 +243,7 @@ impl<T> ModeTree<T> {
 
             let selected = i == self.current;
             let (prefix_base, base) = if selected { (gc, gc) } else { (GRID_DEFAULT_CELL, gc0) };
-            w.clear_end_of_line(if selected { gc.bg as u32 } else { 8 });
+            w.clear_end_of_line(if selected { gc.bg.raw() as u32 } else { 8 });
             draw_format(w, host, &prefix_base, prefix_width, &prefix, selected);
             if left != 0 {
                 w.cursor_move(Some(prefix_width), Some(y), false);
@@ -485,7 +485,7 @@ pub fn draw_help<S: WriterSink>(
         y += 1;
         let expanded = host.expand(&line.replace("%1", item), &[]);
         w.cursor_move(Some(x), Some(y), false);
-        w.clear_character(width, gc.bg as u32);
+        w.clear_character(width, gc.bg.raw() as u32);
         w.cursor_move(Some(x), Some(y), false);
         draw_format(w, host, &gc, width, &expanded, false);
     }

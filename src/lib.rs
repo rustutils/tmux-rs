@@ -773,7 +773,7 @@ const MOUSE_PARAM_POS_OFF: u32 = 0x21;
 // tmux-rs dependency.
 pub use tmux_types::{
     COLOUR_DEFAULT, COLOUR_FLAG_256, COLOUR_FLAG_RGB, COLOUR_FLAG_THEME, COLOUR_THEME_COUNT,
-    COLOUR_THEME_TABLE, ThemeColours, colour_join_rgb, colour_split_rgb, colour_theme,
+    COLOUR_THEME_TABLE, Colour, ThemeColours, colour_join_rgb, colour_split_rgb, colour_theme,
 };
 
 /// Cell positions.

@@ -510,7 +510,7 @@ unsafe fn window_customize_write(ctx: *mut screen_write_ctx, sx: u32, sy: u32, p
             return;
         }
         let mut grey = GRID_DEFAULT_CELL;
-        grey.fg = tmux_types::colour_theme(2);
+        grey.fg = Colour::theme(2);
         // The rows left below the cursor.
         let left = || sy.saturating_sub((*s).cy - cy);
 
@@ -633,7 +633,7 @@ unsafe fn window_customize_draw_option(
             }
             if oe.type_ == OptionType::Colour {
                 let mut gc = GRID_DEFAULT_CELL;
-                gc.fg = options_get_number___::<i32>(&*oo, name);
+                gc.fg = Colour::from_raw(options_get_number___::<i32>(&*oo, name));
                 facts.colour = Some(gc);
             }
             if oe.flags & OPTIONS_TABLE_IS_COLOUR != 0 {

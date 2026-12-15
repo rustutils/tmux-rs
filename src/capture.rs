@@ -249,7 +249,7 @@ pub fn dump_grid(grid: &Grid, links: Option<&dyn HyperlinkLookup>) -> Vec<u8> {
 /// One cell of [`dump_grid`] (`cmd_capture_pane_cell`).
 fn dump_cell(buf: &mut Vec<u8>, gc: &GridCell, xx: u32, yy: u32, links: Option<&dyn HyperlinkLookup>) {
     use crate::vis_flags;
-    use tmux_types::{COLOUR_FLAG_256, colour_tostring};
+    use tmux_types::colour_tostring;
 
     // C copies the bytes into a string, which ends at a NUL.
     let bytes = &gc.data.data[..usize::from(gc.data.size)];
@@ -268,10 +268,10 @@ fn dump_cell(buf: &mut Vec<u8>, gc: &GridCell, xx: u32, yy: u32, links: Option<&
     };
 
     let mut flags = gc.flags;
-    if gc.fg & COLOUR_FLAG_256 != 0 {
+    if gc.fg.is_256() {
         flags |= GridFlag::FG256;
     }
-    if gc.bg & COLOUR_FLAG_256 != 0 {
+    if gc.bg.is_256() {
         flags |= GridFlag::BG256;
     }
     let colour = |c: i32| format!("{}[{:x}]", colour_tostring(c), c);
@@ -289,9 +289,9 @@ fn dump_cell(buf: &mut Vec<u8>, gc: &GridCell, xx: u32, yy: u32, links: Option<&
         flags.bits(),
         cell_attr_string(gc.attr),
         gc.attr.bits(),
-        colour(gc.fg),
-        colour(gc.bg),
-        colour(gc.us)
+        colour(gc.fg.raw()),
+        colour(gc.bg.raw()),
+        colour(gc.us.raw())
     );
     buf.extend_from_slice(&link);
     buf.extend_from_slice(b" linkid=");

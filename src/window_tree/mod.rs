@@ -429,7 +429,7 @@ unsafe fn window_tree_draw_label(
         screen_write_cursormove(ctx, (px + ox - 2) as i32, (py + oy - 1) as i32, 0);
         screen_write_box(ctx, width + 4, 3, box_lines::BOX_LINES_DEFAULT, border_gc, None);
         screen_write_cursormove(ctx, (px + ox - 1) as i32, (py + oy) as i32, 0);
-        screen_write_clearcharacter(ctx, width + 2, border_gc.bg as u32);
+        screen_write_clearcharacter(ctx, width + 2, border_gc.bg.raw() as u32);
         screen_write_cursormove(ctx, (px + ox) as i32, (py + oy) as i32, 0);
         format_draw(ctx, label_gc, width, &label, null_mut(), 0);
     }

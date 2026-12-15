@@ -2,7 +2,7 @@
 //! use, with style.c's rules (styles add up, `default` goes back to the
 //! base, an invalid word leaves the style as it was).
 
-use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag};
+use tmux_grid::{Colour, GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag};
 
 use super::*;
 
@@ -123,10 +123,10 @@ impl DrawHost for Host {
                 }
                 ("fill", v) => colour(v).map(|c| sy.fill = c).is_some(),
                 ("fg", v) => colour(v)
-                    .map(|c| sy.cell.fg = if c == 8 { base.fg } else { c })
+                    .map(|c| sy.cell.fg = if c == 8 { base.fg } else { Colour::from_raw(c) })
                     .is_some(),
                 ("bg", v) => colour(v)
-                    .map(|c| sy.cell.bg = if c == 8 { base.bg } else { c })
+                    .map(|c| sy.cell.bg = if c == 8 { base.bg } else { Colour::from_raw(c) })
                     .is_some(),
                 ("bold", "") => {
                     sy.cell.attr |= GridAttr::GRID_ATTR_BRIGHT;
@@ -217,7 +217,7 @@ fn fgs(d: &Drawn, width: u32) -> String {
         .iter()
         .map(|gc| match gc {
             None => '.',
-            Some(gc) => char::from_digit(gc.fg as u32, 10).unwrap(),
+            Some(gc) => char::from_digit(gc.fg.raw() as u32, 10).unwrap(),
         })
         .collect()
 }
@@ -353,7 +353,7 @@ fn styles() {
 #[test]
 fn default_colours() {
     let mut base = GRID_DEFAULT_CELL;
-    base.fg = 3;
+    base.fg = Colour::from_raw(3);
     let d = draw(&mut Host::default(), &base, 4, b"a#[fg=red]b", false, true);
     assert_eq!(fgs(&d, 4), "33..");
     let d = draw(&mut Host::default(), &base, 4, b"a#[fg=red]b", false, false);

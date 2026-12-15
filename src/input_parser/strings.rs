@@ -80,7 +80,7 @@ impl InputParser {
             self.effects.push(InputEffect::Sixel {
                 data: self.input.clone(),
                 p2,
-                bg: self.cell.cell.bg as u32,
+                bg: self.cell.cell.bg.raw() as u32,
             });
         }
 

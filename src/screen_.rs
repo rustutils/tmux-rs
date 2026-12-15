@@ -631,10 +631,10 @@ pub fn screen_selected_cell(s: &screen, dst: &mut GridCell, src: &GridCell) {
     };
 
     *dst = sel.cell;
-    if COLOUR_DEFAULT(dst.fg) {
+    if dst.fg.is_default() {
         dst.fg = src.fg;
     }
-    if COLOUR_DEFAULT(dst.bg) {
+    if dst.bg.is_default() {
         dst.bg = src.bg;
     }
     dst.data = src.data;

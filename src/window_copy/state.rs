@@ -751,6 +751,7 @@ pub(crate) mod testing {
     use std::cell::{Cell, RefCell};
 
     use super::*;
+    use crate::Colour;
     use crate::screen_writer::testing::{Recorder, cell};
     use crate::screen_writer::{ScreenWriter, WriterState, make_collect_list};
     use crate::GRID_DEFAULT_CELL;
@@ -881,8 +882,8 @@ pub(crate) mod testing {
     pub(crate) fn look(keys: modekey) -> CopyLook {
         let with = |fg| {
             let mut gc = GRID_DEFAULT_CELL;
-            gc.fg = fg;
-            gc.bg = 9;
+            gc.fg = Colour::from_raw(fg);
+            gc.bg = Colour::TERMINAL;
             gc.flags |= GridFlag::NOPALETTE;
             gc
         };

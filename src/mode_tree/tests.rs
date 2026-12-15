@@ -1,5 +1,6 @@
 //! Tests of the safe tree on string items, without a server.
 
+use crate::Colour;
 use super::tree::{ModeTree, Preview, SearchDir, TreeItemId, TreeKey, swap_partner};
 use crate::sort::SortCriteria;
 use crate::{KEYC_CTRL, KEYC_META, KEYC_NONE, key_code, keyc};
@@ -752,7 +753,6 @@ mod drawing {
     use tmux_format::{Engine, ExpandFlags, FormatEnv, LoopChild, LoopKind, LoopSort, Value};
 
     use super::super::draw::{ModeHelp, PreviewArea, TreeHost, TreeLook, draw_help, help};
-    use tmux_types::colour_theme;
     use super::*;
     use crate::format_env::ServerHost;
     use crate::screen_writer::testing::Recorder;
@@ -907,17 +907,17 @@ mod drawing {
         let id = tree.lines[1].item;
         tree.item_mut(id).tagged = true;
         let mut look = TreeLook::default();
-        look.selection.bg = 3;
+        look.selection.bg = Colour::from_raw(3);
         let (s, _) = draw(&tree, &look, 40, 24);
         assert_eq!(row(&s, 1), "(1) ├─→   a0*");
         for x in [0, 10, 39] {
-            assert_eq!(cell(&s, x, 1).bg, 3, "column {x}");
+            assert_eq!(cell(&s, x, 1).bg, Colour::from_raw(3), "column {x}");
         }
-        assert_eq!(cell(&s, 10, 1).fg, tmux_types::colour_theme(8));
+        assert_eq!(cell(&s, 10, 1).fg, Colour::theme(8));
         assert_eq!(cell(&s, 10, 2).bg, GRID_DEFAULT_CELL.bg);
         // The prefix is light grey, the name in the cell's colour.
-        assert_eq!(cell(&s, 0, 0).fg, tmux_types::colour_theme(2));
-        assert_eq!(cell(&s, 4, 0).fg, tmux_types::colour_theme(6), "the - mark is red");
+        assert_eq!(cell(&s, 0, 0).fg, Colour::theme(2));
+        assert_eq!(cell(&s, 4, 0).fg, Colour::theme(6), "the - mark is red");
         assert_eq!(cell(&s, 6, 0).fg, GRID_DEFAULT_CELL.fg);
     }
 
@@ -929,12 +929,12 @@ mod drawing {
         tree.set_current(2);
         let (s, _) = draw(&tree, &TreeLook::default(), 40, 24);
         assert_eq!(row(&s, 0), "(0) - a: two windows");
-        assert_eq!(cell(&s, 7, 0).fg, tmux_types::colour_theme(2));
-        assert_eq!(cell(&s, 9, 0).fg, 1);
+        assert_eq!(cell(&s, 7, 0).fg, Colour::theme(2));
+        assert_eq!(cell(&s, 9, 0).fg, Colour::from_raw(1));
         // The selected line keeps the selection's colours.
         tree.set_current(1);
         let (s, _) = draw(&tree, &TreeLook::default(), 40, 24);
-        assert_eq!((cell(&s, 7, 0).fg, cell(&s, 9, 0).fg), (8, 8));
+        assert_eq!((cell(&s, 7, 0).fg, cell(&s, 9, 0).fg), (Colour::DEFAULT, Colour::DEFAULT));
     }
 
     #[test]
@@ -1007,7 +1007,7 @@ mod drawing {
         let mut sink = Recorder::default();
         let mut host = host();
         host.values.0.insert("tree-mode-border-style".into(), "fg=blue".into());
-        let border = GridCell { fg: 4, ..GRID_DEFAULT_CELL };
+        let border = GridCell { fg: Colour::from_raw(4), ..GRID_DEFAULT_CELL };
         let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
         tree.draw(&mut w, &TreeLook::default(), &mut host);
         draw_help(&mut w, own, &border, &mut host);
@@ -1029,9 +1029,9 @@ mod drawing {
         assert_eq!(line(30), format!("└{}┘", "─".repeat(39)));
         // The box and the line after a key are in the border style, the
         // keys in themelightgrey.
-        assert_eq!(cell(&s, 2, 1).fg, 4);
-        assert_eq!(cell(&s, 15, 2).fg, 4);
-        assert_eq!(cell(&s, 9, 2).fg, colour_theme(2));
+        assert_eq!(cell(&s, 2, 1).fg, Colour::from_raw(4));
+        assert_eq!(cell(&s, 15, 2).fg, Colour::from_raw(4));
+        assert_eq!(cell(&s, 9, 2).fg, Colour::theme(2));
     }
 
     #[test]

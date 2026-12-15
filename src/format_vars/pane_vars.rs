@@ -3,13 +3,14 @@
 //! screen a pane shows (cursor, history, modes) are in
 //! [`super::screen_vars`].
 
+use crate::Colour;
 use std::os::unix::ffi::OsStrExt as _;
 
 use super::{VarValue, Vars};
 use crate::layout::LayoutCellId;
 use crate::timestamp::Timestamp;
 use crate::{floating_pane_status, pane_lines, window_pane_is_floating, 
-    EXTENDED_KEY_MODES, PaneId, colour_tostring, format_type, mode_flag, pane_status, progress_bar_state, window,
+    EXTENDED_KEY_MODES, PaneId, format_type, mode_flag, pane_status, progress_bar_state, window,
     window_mode_flags, window_pane, window_pane_flags,
 };
 
@@ -302,21 +303,21 @@ pub fn key_mode(v: &Vars<'_>) -> VarValue {
 /// The colours of the pane's default cell: window-active-style's for
 /// the active pane where it sets them, window-style's otherwise
 /// (`tty_default_colours`).
-fn default_colours(v: &Vars<'_>, wp: &window_pane) -> (i32, i32) {
+fn default_colours(v: &Vars<'_>, wp: &window_pane) -> (Colour, Colour) {
     let (active_style, style) = v.host.pane_styles(wp);
     let active = v.host.pane_window(wp).is_some_and(|w| is_active(wp, w));
-    let pick = |a: i32, n: i32| if active && a != 8 { a } else { n };
+    let pick = |a: Colour, n: Colour| if active && a != Colour::DEFAULT { a } else { n };
     (pick(active_style.fg, style.fg), pick(active_style.bg, style.bg))
 }
 
 /// `pane_fg`: the pane's default foreground colour.
 pub fn fg(v: &Vars<'_>) -> VarValue {
-    of_pane(v, |wp| colour_tostring(default_colours(v, wp).0).into_owned().into())
+    of_pane(v, |wp| default_colours(v, wp).0.name().into_owned().into())
 }
 
 /// `pane_bg`: the pane's default background colour.
 pub fn bg(v: &Vars<'_>) -> VarValue {
-    of_pane(v, |wp| colour_tostring(default_colours(v, wp).1).into_owned().into())
+    of_pane(v, |wp| default_colours(v, wp).1.name().into_owned().into())
 }
 
 /// `pane_title`: the title the pane's program set, or the host name.

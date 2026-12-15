@@ -15,7 +15,7 @@
 #![forbid(unsafe_code)]
 
 use crate::compat::b64::b64_encode;
-use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag};
+use tmux_grid::{Colour, GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag};
 use tmux_utf8::{UTF8_SIZE, Utf8Data};
 
 use crate::screen_writer::TtyCmd;
@@ -101,10 +101,10 @@ impl<S: TtySink> LineSink for OutLine<'_, '_, '_, S> {
         st.cx >= st.sx && st.cy != u32::MAX && st.cy + 1 == self.aty && nx == st.sx
     }
 
-    fn clear(&mut self, style: &GridCell, x: u32, n: u32, bg: i32, wrapped: bool) {
+    fn clear(&mut self, style: &GridCell, x: u32, n: u32, bg: Colour, wrapped: bool) {
         self.o.attributes(style, &self.style);
         self.o
-            .line_clear(x, self.aty, n, self.style.defaults, bg as u32, wrapped, self.overlay);
+            .line_clear(x, self.aty, n, self.style.defaults, bg.raw() as u32, wrapped, self.overlay);
     }
 
     fn text(&mut self, style: &GridCell, x: u32, cursor: bool, text: &[u8], width: u32) {

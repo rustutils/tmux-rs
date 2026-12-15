@@ -2,6 +2,7 @@
 //! strings, wrapped text, lines, boxes, menus, an expanded format, and
 //! copies and previews of another screen.
 
+use crate::Colour;
 use tmux_format::draw::Drawn;
 
 use super::{ScreenWriter, TtyCmd, TtyPos, WriterSink};
@@ -573,7 +574,7 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
         // Clear the available area.
         if let Some(fill) = drawn.fill {
             let mut gc = GRID_DEFAULT_CELL;
-            gc.bg = fill;
+            gc.bg = Colour::from_raw(fill);
             for _ in 0..available {
                 self.putc(&gc, b' ');
             }

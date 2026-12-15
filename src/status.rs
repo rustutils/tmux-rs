@@ -228,12 +228,12 @@ pub unsafe fn status_redraw(c: *mut client) -> i32 {
 
         // Set up default colour.
         style_apply(&mut gc, (*s).options, "status-style", ft);
-        let fg = options_get_number_((*s).options, "status-fg") as i32;
-        if !COLOUR_DEFAULT(fg) {
+        let fg = Colour::from_raw(options_get_number_((*s).options, "status-fg") as i32);
+        if !fg.is_default() {
             gc.fg = fg;
         }
-        let bg = options_get_number_((*s).options, "status-bg") as i32;
-        if !COLOUR_DEFAULT(bg) {
+        let bg = Colour::from_raw(options_get_number_((*s).options, "status-bg") as i32);
+        if !bg.is_default() {
             gc.bg = bg;
         }
         if (*c).status.set_style(gc) {

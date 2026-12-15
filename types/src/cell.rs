@@ -4,7 +4,7 @@
 
 use tmux_utf8::Utf8Data;
 
-use crate::{GridAttr, GridFlag};
+use crate::{Colour, GridAttr, GridFlag};
 
 /// Primary in-memory representation of a styled terminal cell.
 ///
@@ -17,9 +17,9 @@ pub struct GridCell {
     pub data: Utf8Data,
     pub attr: GridAttr,
     pub flags: GridFlag,
-    pub fg: i32,
-    pub bg: i32,
-    pub us: i32,
+    pub fg: Colour,
+    pub bg: Colour,
+    pub us: Colour,
     pub link: u32,
 }
 
@@ -29,9 +29,9 @@ impl GridCell {
         Utf8Data::new([], 0, 0, 0),
         GridAttr::empty(),
         GridFlag::empty(),
-        0,
-        0,
-        0,
+        Colour::from_raw(0),
+        Colour::from_raw(0),
+        Colour::from_raw(0),
         0,
     );
 
@@ -42,9 +42,9 @@ impl GridCell {
         data: Utf8Data,
         attr: GridAttr,
         flags: GridFlag,
-        fg: i32,
-        bg: i32,
-        us: i32,
+        fg: Colour,
+        bg: Colour,
+        us: Colour,
         link: u32,
     ) -> Self {
         Self {

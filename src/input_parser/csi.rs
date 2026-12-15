@@ -2,11 +2,12 @@
 //! inserts and deletes, modes, colours and attributes (SGR), window
 //! operations and the queries a program may send.
 
+use crate::Colour;
 use super::{InputConfig, InputEffect, InputHost, InputOption, InputParser, Param, ThemeRequest};
 use crate::screen_writer::{ScreenWriter, WriterSink};
 use crate::{
-    ALL_MOUSE_MODES, COLOUR_FLAG_256, EXTENDED_KEY_MODES, GRID_ATTR_ALL_UNDERSCORE,
-    GRID_DEFAULT_CELL, GridAttr, colour_join_rgb, mode_flag,
+    ALL_MOUSE_MODES, EXTENDED_KEY_MODES, GRID_ATTR_ALL_UNDERSCORE,
+    GRID_DEFAULT_CELL, GridAttr, mode_flag,
 };
 
 /// The cursor moves and erases, which need only their parameters.
@@ -188,7 +189,7 @@ impl InputParser {
             log_debug!("input_esc_dispatch: unknown '{}'", self.ch as char);
             return;
         };
-        let bg = self.cell.cell.bg as u32;
+        let bg = self.cell.cell.bg.raw() as u32;
 
         match kind {
             Esc::Ris => {
@@ -251,7 +252,7 @@ impl InputParser {
             log_debug!("input_csi_dispatch: unknown '{}'", self.ch as char);
             return;
         };
-        let bg = self.cell.cell.bg as u32;
+        let bg = self.cell.cell.bg.raw() as u32;
         // The first parameter as a count: at least 1, 1 when missing.
         let count = self.get(0, 1, 1);
 
@@ -535,7 +536,7 @@ impl InputParser {
                 3 => {
                     // DECCOLM
                     w.cursor_move(Some(0), Some(0), true);
-                    w.clear_screen(self.cell.cell.bg as u32);
+                    w.clear_screen(self.cell.cell.bg.raw() as u32);
                 }
                 6 => {
                     // DECOM
@@ -588,7 +589,7 @@ impl InputParser {
                 3 => {
                     // DECCOLM
                     w.cursor_move(Some(0), Some(0), true);
-                    w.clear_screen(self.cell.cell.bg as u32);
+                    w.clear_screen(self.cell.cell.bg.raw() as u32);
                 }
                 6 => {
                     // DECOM
@@ -755,15 +756,15 @@ impl InputParser {
         let gc = &mut self.cell.cell;
         if c == -1 || c > 255 {
             match fgbg {
-                38 => gc.fg = 8,
-                48 => gc.bg = 8,
+                38 => gc.fg = Colour::DEFAULT,
+                48 => gc.bg = Colour::DEFAULT,
                 _ => (),
             }
         } else {
             match fgbg {
-                38 => gc.fg = c | COLOUR_FLAG_256,
-                48 => gc.bg = c | COLOUR_FLAG_256,
-                58 => gc.us = c | COLOUR_FLAG_256,
+                38 => gc.fg = Colour::palette(c as u8),
+                48 => gc.bg = Colour::palette(c as u8),
+                58 => gc.us = Colour::palette(c as u8),
                 _ => (),
             }
         }
@@ -777,7 +778,7 @@ impl InputParser {
             return false;
         }
         let gc = &mut self.cell.cell;
-        let c = colour_join_rgb(r as u8, g as u8, b as u8);
+        let c = Colour::rgb(r as u8, g as u8, b as u8);
         match fgbg {
             38 => gc.fg = c,
             48 => gc.bg = c,
@@ -931,15 +932,15 @@ impl InputParser {
                 27 => gc.attr &= !GridAttr::GRID_ATTR_REVERSE,
                 28 => gc.attr &= !GridAttr::GRID_ATTR_HIDDEN,
                 29 => gc.attr &= !GridAttr::GRID_ATTR_STRIKETHROUGH,
-                30..=37 => gc.fg = n - 30,
-                39 => gc.fg = 8,
-                40..=47 => gc.bg = n - 40,
-                49 => gc.bg = 8,
+                30..=37 => gc.fg = Colour::from_raw(n - 30),
+                39 => gc.fg = Colour::DEFAULT,
+                40..=47 => gc.bg = Colour::from_raw(n - 40),
+                49 => gc.bg = Colour::DEFAULT,
                 53 => gc.attr |= GridAttr::GRID_ATTR_OVERLINE,
                 55 => gc.attr &= !GridAttr::GRID_ATTR_OVERLINE,
-                59 => gc.us = 8,
-                90..=97 => gc.fg = n,
-                100..=107 => gc.bg = n - 10,
+                59 => gc.us = Colour::DEFAULT,
+                90..=97 => gc.fg = Colour::from_raw(n),
+                100..=107 => gc.bg = Colour::from_raw(n - 10),
                 _ => (),
             }
             i += 1;

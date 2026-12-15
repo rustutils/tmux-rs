@@ -78,7 +78,7 @@ pub mod reader;
 pub use entry::*;
 pub use flags::*;
 pub use line::*;
-pub use tmux_types::{GRID_ATTR_ALL_UNDERSCORE, GridAttr, GridCell, GridFlag};
+pub use tmux_types::{Colour, GRID_ATTR_ALL_UNDERSCORE, GridAttr, GridCell, GridFlag};
 
 /// Whitespace character set for the reader's word-boundary logic.
 /// `cursor_next_word` and friends call `reader.in_set(WHITESPACE)` to
@@ -91,10 +91,7 @@ use std::mem::zeroed;
 use std::ptr::null_mut;
 use std::rc::Rc;
 
-use tmux_types::{
-    COLOUR_DEFAULT, COLOUR_FLAG_256, COLOUR_FLAG_RGB, COLOUR_FLAG_THEME, colour_split_rgb,
-    colour_theme_terminal_colour,
-};
+use tmux_types::{COLOUR_DEFAULT, colour_theme_terminal_colour};
 use tmux_utf8::Utf8Data;
 
 /// Entire Grid of cells.
@@ -170,9 +167,9 @@ pub static GRID_DEFAULT_CELL: GridCell = GridCell::new(
     Utf8Data::new(*b" ", 0, 1, 1),
     GridAttr::empty(),
     GridFlag::empty(),
-    8,
-    8,
-    8,
+    Colour::DEFAULT,
+    Colour::DEFAULT,
+    Colour::DEFAULT,
     0,
 );
 
@@ -182,9 +179,9 @@ pub static GRID_PADDING_CELL: GridCell = GridCell::new(
     Utf8Data::new(*b"!", 0, 0, 0),
     GridAttr::empty(),
     GridFlag::PADDING,
-    8,
-    8,
-    8,
+    Colour::DEFAULT,
+    Colour::DEFAULT,
+    Colour::DEFAULT,
     0,
 );
 
@@ -193,9 +190,9 @@ pub static GRID_CLEARED_CELL: GridCell = GridCell::new(
     Utf8Data::new(*b" ", 0, 1, 1),
     GridAttr::empty(),
     GridFlag::CLEARED,
-    8,
-    8,
-    8,
+    Colour::DEFAULT,
+    Colour::DEFAULT,
+    Colour::DEFAULT,
     0,
 );
 
@@ -221,13 +218,13 @@ unsafe fn grid_store_cell(gce: *mut GridCellEntry, gc: *const GridCell, c: u8) {
     unsafe {
         (*gce).flags = (*gc).flags & !GridFlag::CLEARED;
 
-        (*gce).union_.data.fg = ((*gc).fg & 0xff) as u8;
-        if (*gc).fg & COLOUR_FLAG_256 != 0 {
+        (*gce).union_.data.fg = (*gc).fg.index();
+        if (*gc).fg.is_256() {
             (*gce).flags |= GridFlag::FG256;
         }
 
-        (*gce).union_.data.bg = ((*gc).bg & 0xff) as u8;
-        if (*gc).bg & COLOUR_FLAG_256 != 0 {
+        (*gce).union_.data.bg = (*gc).bg.index();
+        if (*gc).bg.is_256() {
             (*gce).flags |= GridFlag::BG256;
         }
 
@@ -252,12 +249,10 @@ unsafe fn grid_need_extended_cell(gce: *const GridCellEntry, gc: *const GridCell
             return true;
         }
         // A cell's own entry has a byte for each colour.
-        if ((*gc).fg & (COLOUR_FLAG_RGB | COLOUR_FLAG_THEME) != 0)
-            || ((*gc).bg & (COLOUR_FLAG_RGB | COLOUR_FLAG_THEME) != 0)
-        {
+        if (*gc).fg.is_rgb() || (*gc).fg.is_theme() || (*gc).bg.is_rgb() || (*gc).bg.is_theme() {
             return true;
         }
-        if (*gc).us != 8 {
+        if (*gc).us != Colour::DEFAULT {
             // only supports 256 or RGB
             return true;
         }
@@ -376,15 +371,16 @@ fn grid_clear_cell(gd: &mut Grid, px: u32, py: u32, bg: u32) {
         unsafe {
             let gl_ptr: *mut GridLine = gl;
             let gce = gl.celldata.as_mut_ptr().add(px as usize);
-            if (bg & (COLOUR_FLAG_RGB | COLOUR_FLAG_THEME) as u32) != 0 {
+            let bg = Colour::from_raw(bg as i32);
+            if bg.is_rgb() || bg.is_theme() {
                 grid_get_extended_cell(gl_ptr, gce, (*gce).flags);
                 let gee = grid_extended_cell(gl_ptr, gce, &raw const GRID_CLEARED_CELL);
-                (*gee).bg = bg as i32;
+                (*gee).bg = bg;
             } else {
-                if (bg & COLOUR_FLAG_256 as u32) != 0 {
+                if bg.is_256() {
                     (*gce).flags |= GridFlag::BG256;
                 }
-                (*gce).union_.data.bg = bg as u8;
+                (*gce).union_.data.bg = bg.index();
             }
         }
     }
@@ -560,15 +556,16 @@ unsafe fn grid_get_cell1(gl: &GridLine, px: u32, gc: *mut GridCell) {
 
         (*gc).flags = gce.flags & !(GridFlag::FG256 | GridFlag::BG256);
         (*gc).attr = GridAttr::from_bits(gce.union_.data.attr as u16).unwrap();
-        (*gc).fg = gce.union_.data.fg as i32;
-        if gce.flags.contains(GridFlag::FG256) {
-            (*gc).fg |= COLOUR_FLAG_256;
-        }
-        (*gc).bg = gce.union_.data.bg as i32;
-        if gce.flags.contains(GridFlag::BG256) {
-            (*gc).bg |= COLOUR_FLAG_256;
-        }
-        (*gc).us = 8;
+        let colour = |n: u8, is_256: bool| {
+            if is_256 {
+                Colour::palette(n)
+            } else {
+                Colour::from_raw(i32::from(n))
+            }
+        };
+        (*gc).fg = colour(gce.union_.data.fg, gce.flags.contains(GridFlag::FG256));
+        (*gc).bg = colour(gce.union_.data.bg, gce.flags.contains(GridFlag::BG256));
+        (*gc).us = Colour::DEFAULT;
         utf8_set(&mut (*gc).data, gce.union_.data.data);
         (*gc).link = 0;
     }
@@ -741,7 +738,7 @@ impl Grid {
     /// Mark the cell at `(px, py)` as padding, the continuation half of a
     /// wide (double-width) character. Padding cells are skipped by cursor
     /// movement, selection, and string extraction.
-    pub fn set_padding(&mut self, px: u32, py: u32, bg: i32) {
+    pub fn set_padding(&mut self, px: u32, py: u32, bg: Colour) {
         let mut gc = GRID_PADDING_CELL;
         gc.bg = bg;
         self.set_cell(px, py, &gc);
@@ -1493,7 +1490,7 @@ impl Grid {
     }
 
     /// Mark a cell in the visible area as padding (following a wide char).
-    pub fn view_set_padding(&mut self, px: u32, py: u32, bg: i32) {
+    pub fn view_set_padding(&mut self, px: u32, py: u32, bg: Colour) {
         self.set_padding(px, self.hsize + py, bg);
     }
 
@@ -1652,22 +1649,22 @@ impl Grid {
 /// needed relative to default").
 fn grid_string_cells_fg(gc: &GridCell) -> Vec<i32> {
     let mut v = Vec::with_capacity(5);
-    if gc.fg & COLOUR_FLAG_THEME != 0 {
+    if gc.fg.is_theme() {
         // A theme colour is written as the colour of a plain terminal.
-        match colour_theme_terminal_colour((gc.fg & 0xff) as usize) {
+        match colour_theme_terminal_colour(usize::from(gc.fg.index())) {
             8 => v.push(39),
             c => v.push(c + 30),
         }
-    } else if gc.fg & COLOUR_FLAG_256 != 0 {
-        v.extend_from_slice(&[38, 5, (gc.fg & 0xff)]);
-    } else if gc.fg & COLOUR_FLAG_RGB != 0 {
-        let (r, g, b) = colour_split_rgb(gc.fg);
+    } else if gc.fg.is_256() {
+        v.extend_from_slice(&[38, 5, i32::from(gc.fg.index())]);
+    } else if gc.fg.is_rgb() {
+        let (r, g, b) = gc.fg.split_rgb();
         v.extend_from_slice(&[38, 2, r as i32, g as i32, b as i32]);
     } else {
-        match gc.fg {
-            0..=7 => v.push(gc.fg + 30),
+        match gc.fg.raw() {
+            0..=7 => v.push(gc.fg.raw() + 30),
             8 => v.push(39),
-            90..=97 => v.push(gc.fg),
+            90..=97 => v.push(gc.fg.raw()),
             _ => {}
         }
     }
@@ -1678,21 +1675,21 @@ fn grid_string_cells_fg(gc: &GridCell) -> Vec<i32> {
 /// [`grid_string_cells_fg`] but offset by 10 (SGR bg codes).
 fn grid_string_cells_bg(gc: &GridCell) -> Vec<i32> {
     let mut v = Vec::with_capacity(5);
-    if gc.bg & COLOUR_FLAG_THEME != 0 {
-        match colour_theme_terminal_colour((gc.bg & 0xff) as usize) {
+    if gc.bg.is_theme() {
+        match colour_theme_terminal_colour(usize::from(gc.bg.index())) {
             8 => v.push(49),
             c => v.push(c + 40),
         }
-    } else if gc.bg & COLOUR_FLAG_256 != 0 {
-        v.extend_from_slice(&[48, 5, (gc.bg & 0xff)]);
-    } else if gc.bg & COLOUR_FLAG_RGB != 0 {
-        let (r, g, b) = colour_split_rgb(gc.bg);
+    } else if gc.bg.is_256() {
+        v.extend_from_slice(&[48, 5, i32::from(gc.bg.index())]);
+    } else if gc.bg.is_rgb() {
+        let (r, g, b) = gc.bg.split_rgb();
         v.extend_from_slice(&[48, 2, r as i32, g as i32, b as i32]);
     } else {
-        match gc.bg {
-            0..=7 => v.push(gc.bg + 40),
+        match gc.bg.raw() {
+            0..=7 => v.push(gc.bg.raw() + 40),
             8 => v.push(49),
-            90..=97 => v.push(gc.bg + 10),
+            90..=97 => v.push(gc.bg.raw() + 10),
             _ => {}
         }
     }
@@ -1704,15 +1701,15 @@ fn grid_string_cells_bg(gc: &GridCell) -> Vec<i32> {
 /// anything, as there are no basic-palette SGR codes for underscore).
 fn grid_string_cells_us(gc: &GridCell) -> Vec<i32> {
     let mut v = Vec::with_capacity(5);
-    if gc.us & COLOUR_FLAG_THEME != 0 {
-        match colour_theme_terminal_colour((gc.us & 0xff) as usize) {
+    if gc.us.is_theme() {
+        match colour_theme_terminal_colour(usize::from(gc.us.index())) {
             8 => v.push(59),
             c => v.extend_from_slice(&[58, 5, c]),
         }
-    } else if gc.us & COLOUR_FLAG_256 != 0 {
-        v.extend_from_slice(&[58, 5, (gc.us & 0xff)]);
-    } else if gc.us & COLOUR_FLAG_RGB != 0 {
-        let (r, g, b) = colour_split_rgb(gc.us);
+    } else if gc.us.is_256() {
+        v.extend_from_slice(&[58, 5, i32::from(gc.us.index())]);
+    } else if gc.us.is_rgb() {
+        let (r, g, b) = gc.us.split_rgb();
         v.extend_from_slice(&[58, 2, r as i32, g as i32, b as i32]);
     }
     v
@@ -1851,7 +1848,9 @@ fn grid_string_cells_code(
 
     // If any attribute is removed, begin with 0
     for &(mask, _) in &ATTRS {
-        if !attr.intersects(mask) && lastattr.intersects(mask) || (lastgc.us != 8 && gc.us == 8) {
+        if !attr.intersects(mask) && lastattr.intersects(mask)
+            || (lastgc.us != Colour::DEFAULT && gc.us == Colour::DEFAULT)
+        {
             s.push(0);
             lastattr &= GridAttr::GRID_ATTR_CHARSET;
             break;
@@ -2163,8 +2162,6 @@ unsafe fn grid_reflow_split(target: *mut Grid, gd: *mut Grid, sx: u32, yy: u32, 
 
 #[cfg(test)]
 mod tests {
-    use tmux_types::colour_join_rgb;
-
     use super::*;
 
     /// Helper: create a `GridCell` with a single ASCII character.
@@ -2175,9 +2172,9 @@ mod tests {
             Utf8Data::new([ch], 0, 1, 1),
             GridAttr::empty(),
             GridFlag::empty(),
-            fg,
-            bg,
-            8,
+            Colour::from_raw(fg),
+            Colour::from_raw(bg),
+            Colour::DEFAULT,
             0,
         )
     }
@@ -2647,8 +2644,8 @@ mod tests {
         assert_eq!(GRID_DEFAULT_CELL.data.data[0], b' ');
         assert_eq!(GRID_DEFAULT_CELL.data.size, 1);
         assert_eq!(GRID_DEFAULT_CELL.data.width, 1);
-        assert_eq!(GRID_DEFAULT_CELL.fg, 8);
-        assert_eq!(GRID_DEFAULT_CELL.bg, 8);
+        assert_eq!(GRID_DEFAULT_CELL.fg, Colour::DEFAULT);
+        assert_eq!(GRID_DEFAULT_CELL.bg, Colour::DEFAULT);
     }
 
     #[test]
@@ -2674,9 +2671,9 @@ mod tests {
             Utf8Data::new([ch], 0, 1, 1),
             GridAttr::empty(),
             GridFlag::empty(),
-            colour_join_rgb(r, g, b),
-            8,
-            8,
+            Colour::rgb(r, g, b),
+            Colour::DEFAULT,
+            Colour::DEFAULT,
             0,
         )
     }
@@ -2687,9 +2684,9 @@ mod tests {
             Utf8Data::new([ch], 0, 1, 1),
             GridAttr::empty(),
             GridFlag::empty(),
-            8,
-            colour_join_rgb(r, g, b),
-            8,
+            Colour::DEFAULT,
+            Colour::rgb(r, g, b),
+            Colour::DEFAULT,
             0,
         )
     }
@@ -2701,21 +2698,21 @@ mod tests {
             Utf8Data::new([0xE4, 0xB8, 0x96], 0, 3, 2),
             GridAttr::empty(),
             GridFlag::empty(),
-            8,
-            8,
-            8,
+            Colour::DEFAULT,
+            Colour::DEFAULT,
+            Colour::DEFAULT,
             0,
         )
     }
 
     /// Helper: create a cell with underscore color (forces EXTENDED).
-    fn make_us_cell(ch: u8, us: i32) -> GridCell {
+    fn make_us_cell(ch: u8, us: Colour) -> GridCell {
         GridCell::new(
             Utf8Data::new([ch], 0, 1, 1),
             GridAttr::empty(),
             GridFlag::empty(),
-            8,
-            8,
+            Colour::DEFAULT,
+            Colour::DEFAULT,
             us,
             0,
         )
@@ -2731,7 +2728,7 @@ mod tests {
 
         assert!(grid_cells_equal(&cell_in, &cell_out));
         // Verify the RGB value survived the extended storage round-trip.
-        assert_eq!(cell_out.fg, colour_join_rgb(255, 0, 128));
+        assert_eq!(cell_out.fg, Colour::rgb(255, 0, 128));
         drop(gd);
     }
 
@@ -2744,7 +2741,7 @@ mod tests {
         let cell_out: GridCell = gd.get_cell(3, 1);
 
         assert!(grid_cells_equal(&cell_in, &cell_out));
-        assert_eq!(cell_out.bg, colour_join_rgb(0, 128, 255));
+        assert_eq!(cell_out.bg, Colour::rgb(0, 128, 255));
         drop(gd);
     }
 
@@ -2766,13 +2763,13 @@ mod tests {
     fn grid_extended_cell_underscore_color_roundtrip() {
         let mut gd = Grid::new(80, 24, 0);
         // us != 8 forces EXTENDED.
-        let cell_in = make_us_cell(b'U', COLOUR_FLAG_256 | 42);
+        let cell_in = make_us_cell(b'U', Colour::palette(42));
         gd.set_cell(2, 0, &cell_in);
 
         let cell_out: GridCell = gd.get_cell(2, 0);
 
         assert!(grid_cells_equal(&cell_in, &cell_out));
-        assert_eq!(cell_out.us, COLOUR_FLAG_256 | 42);
+        assert_eq!(cell_out.us, Colour::palette(42));
         drop(gd);
     }
 
@@ -2784,9 +2781,9 @@ mod tests {
             Utf8Data::new(*b"A", 0, 1, 1),
             GridAttr::GRID_ATTR_BRIGHT | GridAttr::GRID_ATTR_UNDERSCORE_2,
             GridFlag::empty(),
-            8,
-            8,
-            8,
+            Colour::DEFAULT,
+            Colour::DEFAULT,
+            Colour::DEFAULT,
             0,
         );
         gd.set_cell(0, 0, &cell_in);
@@ -2861,7 +2858,7 @@ mod tests {
         let mut gd = Grid::new(80, 24, 0);
         let wide = make_wide_cell();
         gd.set_cell(0, 0, &wide);
-        gd.set_padding(1, 0, 8);
+        gd.set_padding(1, 0, Colour::DEFAULT);
 
         let gc: GridCell = gd.get_cell(1, 0);
         assert!(gc.flags.intersects(GridFlag::PADDING));
@@ -3349,7 +3346,7 @@ mod tests {
         tab.set_tab(width);
         gd.set_cell(px, 0, &tab);
         for xx in px + 1..px + width {
-            gd.set_padding(xx, 0, 8);
+            gd.set_padding(xx, 0, Colour::DEFAULT);
         }
     }
 
@@ -3361,7 +3358,7 @@ mod tests {
         tab.set_tab(7);
         gd.set_cell(1, 0, &tab);
         for xx in 2..8 {
-            gd.set_padding(xx, 0, 1);
+            gd.set_padding(xx, 0, Colour::from_raw(1));
         }
         // One column wide, which would fit a packed cell.
         put_tab(&mut gd, 8, 1);
@@ -3370,7 +3367,7 @@ mod tests {
         assert!(got.is_tab());
         assert_eq!((got.data.width, got.data.size, got.data.have), (7, 7, 7));
         assert_eq!(&got.data.data[..8], b"       \0");
-        assert_eq!(got.bg, 1);
+        assert_eq!(got.bg, Colour::from_raw(1));
         assert!(gd.get_cell(2, 0).flags.intersects(GridFlag::PADDING));
         assert!(!gd.get_cell(2, 0).is_tab());
         let one = gd.get_cell(8, 0);
@@ -3422,7 +3419,7 @@ mod tests {
         gd.set_cell(0, 0, &make_cell(b'a', 8, 8));
         gd.set_cell(1, 0, &make_cell(b'b', 8, 8));
         gd.set_cell(0, 1, &make_wide_cell());
-        gd.set_padding(1, 1, 8);
+        gd.set_padding(1, 1, Colour::DEFAULT);
 
         assert_eq!(gd.line_limit(0), 1);
         assert_eq!(gd.line_limit(1), 0);
@@ -3437,12 +3434,12 @@ mod tests {
         gd.set_cell(8, 0, &make_cell(b' ', 8, 8));
         gd.set_cell(9, 0, &make_cell(b'.', 8, 8));
         gd.set_cell(10, 0, &make_wide_cell());
-        gd.set_padding(11, 0, 8);
+        gd.set_padding(11, 0, Colour::DEFAULT);
         // An ideographic space, two columns wide.
         let mut wide_space = GRID_DEFAULT_CELL;
         wide_space.data = Utf8Data::new([0xe3, 0x80, 0x80], 3, 3, 2);
         gd.set_cell(12, 0, &wide_space);
-        gd.set_padding(13, 0, 8);
+        gd.set_padding(13, 0, Colour::DEFAULT);
 
         assert_eq!(gd.in_set(0, 0, WHITESPACE), 0);
         // The tab from its start and from inside it.
@@ -3483,7 +3480,7 @@ mod tests {
             tmux_types::colour_theme(8),
             tmux_types::colour_theme(3),
         );
-        gc.us = tmux_types::colour_theme(4);
+        gc.us = Colour::theme(4);
         gd.set_cell(0, 0, &gc);
         let back = gd.get_cell(0, 0);
         assert_eq!((back.fg, back.bg, back.us), (gc.fg, gc.bg, gc.us));
@@ -3506,7 +3503,7 @@ mod tests {
         let mut gd = Grid::new(80, 24, 0);
         let wide = make_wide_cell();
         gd.set_cell(0, 0, &wide);
-        gd.set_padding(1, 0, 8);
+        gd.set_padding(1, 0, Colour::DEFAULT);
         let ascii = make_cell(b'!', 8, 8);
         gd.set_cell(2, 0, &ascii);
 
@@ -3553,7 +3550,7 @@ mod tests {
 
         let gc: GridCell = gd.get_cell(0, 0);
         assert!(grid_cells_equal(&gc, &extended));
-        assert_eq!(gc.fg, colour_join_rgb(0, 255, 0));
+        assert_eq!(gc.fg, Colour::rgb(0, 255, 0));
         drop(gd);
     }
 
@@ -3598,7 +3595,7 @@ mod tests {
         }
 
         // Clear with a non-default background (256 color).
-        let bg = (COLOUR_FLAG_256 | 42) as u32;
+        let bg = Colour::palette(42).raw() as u32;
         gd.clear(2, 0, 3, 1, bg);
 
         // Cleared cells should have a non-default bg.

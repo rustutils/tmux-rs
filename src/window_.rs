@@ -941,13 +941,13 @@ pub unsafe fn window_redraw_active_switch(w: *mut window, mut wp: *mut window_pa
             if !grid_cells_look_equal(&*gc1, &*gc2) || (*wp).cached_dim != (*wp).cached_active_dim {
                 (*wp).flags |= window_pane_flags::PANE_REDRAW;
             } else {
-                let mut c1 = window_pane_get_palette(ptr_to_ref(wp), (*gc1).fg);
-                let mut c2 = window_pane_get_palette(ptr_to_ref(wp), (*gc2).fg);
+                let mut c1 = window_pane_get_palette(ptr_to_ref(wp), (*gc1).fg.raw());
+                let mut c2 = window_pane_get_palette(ptr_to_ref(wp), (*gc2).fg.raw());
                 if c1 != c2 {
                     (*wp).flags |= window_pane_flags::PANE_REDRAW;
                 } else {
-                    c1 = window_pane_get_palette(ptr_to_ref(wp), (*gc1).bg);
-                    c2 = window_pane_get_palette(ptr_to_ref(wp), (*gc2).bg);
+                    c1 = window_pane_get_palette(ptr_to_ref(wp), (*gc1).bg.raw());
+                    c2 = window_pane_get_palette(ptr_to_ref(wp), (*gc2).bg.raw());
                     if c1 != c2 {
                         (*wp).flags |= window_pane_flags::PANE_REDRAW;
                     }
@@ -1888,10 +1888,10 @@ pub unsafe fn window_pane_get_bg(wp: *mut window_pane) -> i32 {
         if c == -1 {
             let mut defaults: GridCell = zeroed();
             tty_default_colours(&raw mut defaults, wp);
-            if COLOUR_DEFAULT(defaults.bg) {
+            if defaults.bg.is_default() {
                 c = window_get_bg_client(wp);
             } else {
-                c = defaults.bg;
+                c = defaults.bg.raw();
             }
         }
         c
@@ -2323,7 +2323,7 @@ pub unsafe fn screen_set_default_cursor(s: *mut screen, oo: *mut options) {
     unsafe {
         let mut gc = GRID_DEFAULT_CELL;
         style_apply(&mut gc, oo, "cursor-colour", null_mut());
-        (*s).default_ccolour = gc.fg;
+        (*s).default_ccolour = gc.fg.raw();
 
         let c: i32 = options_get_number___::<i32>(&*oo, "cursor-style");
         (*s).default_mode = mode_flag::empty();

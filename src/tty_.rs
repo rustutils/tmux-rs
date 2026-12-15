@@ -861,10 +861,10 @@ unsafe fn tty_target_style(target: WriteTarget) -> Option<(GridCell, *const colo
                 let pd = crate::overlay::client_popup(cid)?;
                 let mut defaults = (*pd).defaults;
                 let palette = &raw const (*pd).palette;
-                if defaults.fg == 8 {
+                if defaults.fg == Colour::DEFAULT {
                     defaults.fg = (*palette).fg;
                 }
-                if defaults.bg == 8 {
+                if defaults.bg == Colour::DEFAULT {
                     defaults.bg = (*palette).bg;
                 }
                 Some((defaults, palette, 0))
@@ -1605,16 +1605,16 @@ pub unsafe fn tty_default_colours(gc: *mut GridCell, wp: *mut window_pane) -> u3
             (*wp).cached_dim = dim;
         }
 
-        if (*gc).fg == 8 {
-            if wp == window_active_pane(window_pane_window(wp)) && (*wp).cached_active_gc.fg != 8 {
+        if (*gc).fg == Colour::DEFAULT {
+            if wp == window_active_pane(window_pane_window(wp)) && (*wp).cached_active_gc.fg != Colour::DEFAULT {
                 (*gc).fg = (*wp).cached_active_gc.fg;
             } else {
                 (*gc).fg = (*wp).cached_gc.fg;
             }
         }
 
-        if (*gc).bg == 8 {
-            if wp == window_active_pane(window_pane_window(wp)) && (*wp).cached_active_gc.bg != 8 {
+        if (*gc).bg == Colour::DEFAULT {
+            if wp == window_active_pane(window_pane_window(wp)) && (*wp).cached_active_gc.bg != Colour::DEFAULT {
                 (*gc).bg = (*wp).cached_active_gc.bg;
             } else {
                 (*gc).bg = (*wp).cached_gc.bg;

@@ -2,7 +2,7 @@
 //! outcomes are style.c's, the comparisons with a 3.8 server are in
 //! tests/style_net.rs.
 
-use tmux_types::{GridAttr, GridCell, GridFlag};
+use tmux_types::{Colour, GridAttr, GridCell, GridFlag};
 use tmux_utf8::Utf8Data;
 
 use crate::{Align, DefaultType, List, RangeType, Style, StyleError, StyleLinks};
@@ -12,9 +12,9 @@ const BASE: GridCell = GridCell::new(
     Utf8Data::new(*b" ", 0, 1, 1),
     GridAttr::empty(),
     GridFlag::empty(),
-    8,
-    8,
-    8,
+    Colour::DEFAULT,
+    Colour::DEFAULT,
+    Colour::DEFAULT,
     0,
 );
 
@@ -37,15 +37,15 @@ fn parse_empty_string() {
     // Empty string is valid, with no changes to style.
     let sy = parse("").unwrap();
     // Style::DEFAULT has us=0 (black), so it's not fully "default".
-    assert_eq!(sy.cell.fg, 8);
-    assert_eq!(sy.cell.bg, 8);
+    assert_eq!(sy.cell.fg, Colour::DEFAULT);
+    assert_eq!(sy.cell.bg, Colour::DEFAULT);
 }
 
 #[test]
 fn parse_default_keyword() {
     let sy = parse("default").unwrap();
-    assert_eq!(sy.cell.fg, 8);
-    assert_eq!(sy.cell.bg, 8);
+    assert_eq!(sy.cell.fg, Colour::DEFAULT);
+    assert_eq!(sy.cell.bg, Colour::DEFAULT);
 }
 
 #[test]
@@ -56,7 +56,7 @@ fn parse_invalid_returns_none() {
 #[test]
 fn parse_fg_color() {
     let sy = parse("fg=red").unwrap();
-    assert_eq!(sy.cell.fg, 1); // red = colour index 1
+    assert_eq!(sy.cell.fg, Colour::from_raw(1)); // red = colour index 1
     // Style::DEFAULT has us=0, so us=black follows, as in C.
     assert_eq!(tostring(&sy), "fg=red,us=black");
 }
@@ -64,21 +64,21 @@ fn parse_fg_color() {
 #[test]
 fn parse_bg_color() {
     let sy = parse("bg=blue").unwrap();
-    assert_eq!(sy.cell.bg, 4); // blue = colour index 4
+    assert_eq!(sy.cell.bg, Colour::from_raw(4)); // blue = colour index 4
     assert!(tostring(&sy).contains("bg=blue"));
 }
 
 #[test]
 fn parse_fg_and_bg() {
     let sy = parse("fg=red,bg=blue").unwrap();
-    assert_eq!(sy.cell.fg, 1);
-    assert_eq!(sy.cell.bg, 4);
+    assert_eq!(sy.cell.fg, Colour::from_raw(1));
+    assert_eq!(sy.cell.bg, Colour::from_raw(4));
 }
 
 #[test]
 fn parse_us_color() {
     let sy = parse("us=green").unwrap();
-    assert_eq!(sy.cell.us, 2); // green = 2
+    assert_eq!(sy.cell.us, Colour::from_raw(2)); // green = 2
     assert!(tostring(&sy).contains("us=green"));
 }
 
@@ -254,8 +254,8 @@ fn parse_noignore() {
 #[test]
 fn parse_complex_style() {
     let sy = parse("fg=red,bg=blue,bold,align=centre").unwrap();
-    assert_eq!(sy.cell.fg, 1);
-    assert_eq!(sy.cell.bg, 4);
+    assert_eq!(sy.cell.fg, Colour::from_raw(1));
+    assert_eq!(sy.cell.bg, Colour::from_raw(4));
     assert!(sy.cell.attr.intersects(GridAttr::GRID_ATTR_BRIGHT));
     assert_eq!(sy.align, Align::Centre);
 }
@@ -263,8 +263,8 @@ fn parse_complex_style() {
 #[test]
 fn parse_space_delimited() {
     let sy = parse("fg=red bg=blue").unwrap();
-    assert_eq!(sy.cell.fg, 1);
-    assert_eq!(sy.cell.bg, 4);
+    assert_eq!(sy.cell.fg, Colour::from_raw(1));
+    assert_eq!(sy.cell.bg, Colour::from_raw(4));
 }
 
 #[test]
@@ -363,21 +363,27 @@ fn links() {
 #[test]
 fn default_takes_the_base_and_its_flags() {
     let mut base = BASE;
-    base.fg = 3;
-    base.bg = 4;
-    base.us = 5;
+    base.fg = Colour::from_raw(3);
+    base.bg = Colour::from_raw(4);
+    base.us = Colour::from_raw(5);
     base.attr = GridAttr::GRID_ATTR_ITALICS;
     base.flags = GridFlag::NOPALETTE;
     let mut sy = Style::DEFAULT;
     let mut links = StyleLinks::new();
     sy.parse(&base, b"fg=red,bold default", &mut links).unwrap();
-    assert_eq!((sy.cell.fg, sy.cell.bg, sy.cell.us), (3, 4, 5));
+    assert_eq!(
+        (sy.cell.fg.raw(), sy.cell.bg.raw(), sy.cell.us.raw()),
+        (3, 4, 5)
+    );
     assert_eq!(sy.cell.attr, GridAttr::GRID_ATTR_ITALICS);
     assert!(sy.cell.flags == GridFlag::NOPALETTE);
     // A colour of default is the base's colour too.
     sy.parse(&base, b"fg=red bg=default us=default", &mut links)
         .unwrap();
-    assert_eq!((sy.cell.fg, sy.cell.bg, sy.cell.us), (1, 4, 5));
+    assert_eq!(
+        (sy.cell.fg.raw(), sy.cell.bg.raw(), sy.cell.us.raw()),
+        (1, 4, 5)
+    );
 }
 
 #[test]
@@ -436,18 +442,18 @@ fn words_and_their_limits() {
     assert!(sy.cell.attr.intersects(GridAttr::GRID_ATTR_BRIGHT));
     // The first letter decides fg or bg, any other is an error.
     assert!(parse("xg=red").is_none());
-    assert_eq!(parse("Fg=red").unwrap().cell.fg, 1);
+    assert_eq!(parse("Fg=red").unwrap().cell.fg, Colour::from_raw(1));
 }
 
 #[test]
 fn add_to_keeps_what_the_style_leaves_alone() {
     let mut gc = BASE;
-    gc.fg = 2;
+    gc.fg = Colour::from_raw(2);
     gc.attr = GridAttr::GRID_ATTR_ITALICS;
     let mut sy = parse("bg=blue,bold").unwrap();
-    sy.cell.us = 8;
+    sy.cell.us = Colour::DEFAULT;
     sy.add_to(&mut gc);
-    assert_eq!((gc.fg, gc.bg, gc.us), (2, 4, 8));
+    assert_eq!((gc.fg.raw(), gc.bg.raw(), gc.us.raw()), (2, 4, 8));
     assert_eq!(
         gc.attr,
         GridAttr::GRID_ATTR_ITALICS | GridAttr::GRID_ATTR_BRIGHT

@@ -22,7 +22,7 @@
 //! case, apart from `nolink`, which 3.8 compares with strcmp.
 
 use tmux_compat::strtonum_;
-use tmux_types::{GridAttr, GridCell, GridFlag, colour_fromstring, colour_tostring};
+use tmux_types::{Colour, GridAttr, GridCell, GridFlag, colour_tostring};
 use tmux_utf8::Utf8Data;
 
 use crate::{Align, DefaultType, List, RangeType, Style, StyleLinks};
@@ -53,12 +53,8 @@ fn starts_with_nocase(word: &[u8], prefix: &[u8]) -> bool {
 
 /// A colour named by `text` (colour_fromstring), None for text that is
 /// no colour (C's -1).
-fn colour(text: &[u8]) -> Option<i32> {
-    let text = std::str::from_utf8(text).ok()?;
-    match colour_fromstring(text) {
-        -1 => None,
-        c => Some(c),
-    }
+fn colour(text: &[u8]) -> Option<Colour> {
+    Colour::parse(std::str::from_utf8(text).ok()?)
 }
 
 /// The attributes named by `text` (attributes_fromstring).
@@ -82,9 +78,9 @@ impl Style {
             Utf8Data::new(*b" ", 0, 1, 1),
             GridAttr::empty(),
             GridFlag::empty(),
-            8,
-            8,
-            0,
+            Colour::DEFAULT,
+            Colour::DEFAULT,
+            Colour::from_raw(0),
             0,
         ),
         ignore: false,
@@ -212,20 +208,36 @@ impl Style {
                 _ => return Err(StyleError),
             };
         } else if end > 5 && starts_with_nocase(word, b"fill=") {
-            self.fill = colour(&word[5..]).ok_or(StyleError)?;
+            self.fill = colour(&word[5..]).ok_or(StyleError)?.raw();
         } else if end > 4 && starts_with_nocase(word, b"dim=") {
             let value = word[4..].strip_suffix(b"%").unwrap_or(&word[4..]);
             self.dim = number(value, 0, 100).ok_or(StyleError)? as i32;
         } else if end > 3 && word[1..3].eq_ignore_ascii_case(b"g=") {
             let value = colour(&word[3..]).ok_or(StyleError)?;
             match word[0] {
-                b'f' | b'F' => self.cell.fg = if value != 8 { value } else { base.fg },
-                b'b' | b'B' => self.cell.bg = if value != 8 { value } else { base.bg },
+                b'f' | b'F' => {
+                    self.cell.fg = if value != Colour::DEFAULT {
+                        value
+                    } else {
+                        base.fg
+                    }
+                }
+                b'b' | b'B' => {
+                    self.cell.bg = if value != Colour::DEFAULT {
+                        value
+                    } else {
+                        base.bg
+                    }
+                }
                 _ => return Err(StyleError),
             }
         } else if end > 3 && starts_with_nocase(word, b"us=") {
             let value = colour(&word[3..]).ok_or(StyleError)?;
-            self.cell.us = if value != 8 { value } else { base.us };
+            self.cell.us = if value != Colour::DEFAULT {
+                value
+            } else {
+                base.us
+            };
         } else if is(b"none") {
             self.cell.attr = GridAttr::empty();
         } else if end > 2 && starts_with_nocase(word, b"no") {
@@ -362,14 +374,14 @@ impl Style {
         if self.dim != 0 {
             parts.push(format!("dim={}%", self.dim));
         }
-        if gc.fg != 8 {
-            parts.push(format!("fg={}", colour_tostring(gc.fg)));
+        if gc.fg != Colour::DEFAULT {
+            parts.push(format!("fg={}", gc.fg.name()));
         }
-        if gc.bg != 8 {
-            parts.push(format!("bg={}", colour_tostring(gc.bg)));
+        if gc.bg != Colour::DEFAULT {
+            parts.push(format!("bg={}", gc.bg.name()));
         }
-        if gc.us != 8 {
-            parts.push(format!("us={}", colour_tostring(gc.us)));
+        if gc.us != Colour::DEFAULT {
+            parts.push(format!("us={}", gc.us.name()));
         }
         if !gc.attr.is_empty() {
             parts.push(gc.attr.to_string());
@@ -394,13 +406,13 @@ impl Style {
     /// style_add: puts the style's colours and attributes on `gc`. A
     /// colour of 8 (none) leaves the cell's colour, attributes are added.
     pub fn add_to(&self, gc: &mut GridCell) {
-        if self.cell.fg != 8 {
+        if self.cell.fg != Colour::DEFAULT {
             gc.fg = self.cell.fg;
         }
-        if self.cell.bg != 8 {
+        if self.cell.bg != Colour::DEFAULT {
             gc.bg = self.cell.bg;
         }
-        if self.cell.us != 8 {
+        if self.cell.us != Colour::DEFAULT {
             gc.us = self.cell.us;
         }
         gc.attr |= self.cell.attr;

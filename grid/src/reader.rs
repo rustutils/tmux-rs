@@ -513,7 +513,7 @@ impl<'a> GridReader<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{GridAttr, GridCell};
+    use crate::{Colour, GridAttr, GridCell};
 
     /// Helper: create a Grid and fill lines with ASCII text. Registers
     /// the test codec so `in_set`, `cursor_next_word` and others can run
@@ -526,9 +526,9 @@ mod tests {
                     Utf8Data::new([ch], 0, 1, 1),
                     GridAttr::empty(),
                     GridFlag::empty(),
-                    8,
-                    8,
-                    8,
+                    Colour::DEFAULT,
+                    Colour::DEFAULT,
+                    Colour::DEFAULT,
                     0,
                 );
                 gd.set_cell(x as u32, y as u32, &cell);
@@ -859,7 +859,7 @@ mod tests {
                 tab.set_tab(w);
                 gd.set_cell(x, 0, &tab);
                 for xx in x + 1..x + w {
-                    gd.set_padding(xx, 0, 8);
+                    gd.set_padding(xx, 0, Colour::DEFAULT);
                 }
                 x += w;
             } else {

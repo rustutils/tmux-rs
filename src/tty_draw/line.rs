@@ -7,7 +7,7 @@
 //! [`LineSink`]'s business, so nothing here knows a terminal.
 #![forbid(unsafe_code)]
 
-use crate::{GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag, GridLineFlag, screen, screen_selected_cell};
+use crate::{Colour, GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag, GridLineFlag, screen, screen_selected_cell};
 
 /// The most bytes of text collected before a run is written. tmux uses a
 /// buffer of this size.
@@ -27,7 +27,7 @@ pub trait LineSink {
     /// Clears `n` columns from terminal column `x` with background `bg`,
     /// with the attributes of `style` set. `wrapped` says the cursor may
     /// be left where it is when the clear starts at column 0.
-    fn clear(&mut self, style: &GridCell, x: u32, n: u32, bg: i32, wrapped: bool);
+    fn clear(&mut self, style: &GridCell, x: u32, n: u32, bg: Colour, wrapped: bool);
 
     /// Writes `text`, `width` columns wide, in the style of `style` at
     /// terminal column `x`. Without `cursor` the terminal's cursor is
@@ -48,7 +48,7 @@ pub struct Span {
     /// Terminal column the first one is drawn at.
     pub atx: u32,
     /// The default background of what is drawn (a pane's, or 8).
-    pub default_bg: i32,
+    pub default_bg: Colour,
     /// Whether the terminal shows UTF-8.
     pub utf8: bool,
 }
@@ -305,8 +305,8 @@ mod tests {
             self.wrap
         }
 
-        fn clear(&mut self, style: &GridCell, x: u32, n: u32, bg: i32, wrapped: bool) {
-            self.runs.push(Run::Clear(x, n, bg, wrapped));
+        fn clear(&mut self, style: &GridCell, x: u32, n: u32, bg: Colour, wrapped: bool) {
+            self.runs.push(Run::Clear(x, n, bg.raw(), wrapped));
             self.styles.push(*style);
         }
 
@@ -322,7 +322,7 @@ mod tests {
             py: 0,
             nx,
             atx,
-            default_bg: 8,
+            default_bg: Colour::DEFAULT,
             utf8: true,
         }
     }
@@ -337,7 +337,7 @@ mod tests {
     }
 
     /// Sets a wide character at `x` with its padding cell.
-    fn put_wide(s: &mut screen, x: u32, y: u32, bg: i32) {
+    fn put_wide(s: &mut screen, x: u32, y: u32, bg: Colour) {
         let mut gc = cell("\u{4e2d}".as_bytes(), 2);
         gc.bg = bg;
         s.grid.view_set_cell(x, y, &gc);
@@ -377,7 +377,7 @@ mod tests {
     fn a_change_of_style_starts_a_new_run() {
         let mut s = screen(20, 2);
         let mut red = GRID_DEFAULT_CELL;
-        red.fg = 1;
+        red.fg = Colour::from_raw(1);
         put(&mut s, 0, 0, b"ab", &GRID_DEFAULT_CELL);
         put(&mut s, 2, 0, b"c", &red);
         put(&mut s, 3, 0, b"d", &GRID_DEFAULT_CELL);
@@ -394,8 +394,8 @@ mod tests {
                 Run::Text(4, true, b"efg".to_vec(), 3),
             ]
         );
-        assert_eq!(sink.styles[1].fg, 1);
-        assert_eq!(sink.styles[2].fg, 8);
+        assert_eq!(sink.styles[1].fg, Colour::from_raw(1));
+        assert_eq!(sink.styles[2].fg, Colour::DEFAULT);
     }
 
     /// Sets a tab `width` columns wide at `x` with its padding.
@@ -440,7 +440,7 @@ mod tests {
         // On another background than the cell before, and underlined.
         let mut s = screen(20, 2);
         let mut blue = GRID_DEFAULT_CELL;
-        blue.bg = 4;
+        blue.bg = Colour::from_raw(4);
         put(&mut s, 0, 0, b"a", &GRID_DEFAULT_CELL);
         put_tab(&mut s, 1, 3, &blue);
         put(&mut s, 4, 0, b"b", &GRID_DEFAULT_CELL);
@@ -464,7 +464,7 @@ mod tests {
     fn spaces_and_cleared_cells_are_empty_only_on_the_same_background() {
         let mut s = screen(20, 2);
         let mut blue = GRID_DEFAULT_CELL;
-        blue.bg = 4;
+        blue.bg = Colour::from_raw(4);
         put(&mut s, 0, 0, b"a  ", &GRID_DEFAULT_CELL);
         // Spaces on another background are text first, and empty once
         // the cell before has that background.
@@ -493,7 +493,7 @@ mod tests {
     fn padding_at_the_start_is_cleared_with_the_background_of_its_character() {
         // The span starts on the second half of a wide character.
         let mut s = screen(20, 2);
-        put_wide(&mut s, 2, 0, 5);
+        put_wide(&mut s, 2, 0, Colour::from_raw(5));
         put(&mut s, 4, 0, b"x", &GRID_DEFAULT_CELL);
         assert_eq!(
             draw(&s, span(3, 2, 10)),
@@ -507,14 +507,14 @@ mod tests {
         // owns. Upstream fixed an endless loop on these.
         let mut s = screen(8, 2);
         for x in 0..8 {
-            s.grid.view_set_padding(x, 0, 8);
+            s.grid.view_set_padding(x, 0, Colour::DEFAULT);
         }
         assert_eq!(draw(&s, span(0, 8, 0)), [Run::Clear(0, 8, 8, false)]);
 
         // Padding in the middle of text counts as one empty column.
         let mut s = screen(8, 2);
         put(&mut s, 0, 0, b"ab", &GRID_DEFAULT_CELL);
-        s.grid.view_set_padding(2, 0, 8);
+        s.grid.view_set_padding(2, 0, Colour::DEFAULT);
         put(&mut s, 3, 0, b"c", &GRID_DEFAULT_CELL);
         assert_eq!(
             draw(&s, span(0, 4, 0)),
@@ -546,7 +546,7 @@ mod tests {
     fn a_wide_character_that_does_not_fit_is_cleared() {
         let mut s = screen(20, 2);
         put(&mut s, 0, 0, b"ab", &GRID_DEFAULT_CELL);
-        put_wide(&mut s, 2, 0, 8);
+        put_wide(&mut s, 2, 0, Colour::DEFAULT);
         // Three columns: the wide character has only one left.
         assert_eq!(
             draw(&s, span(0, 3, 0)),

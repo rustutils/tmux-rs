@@ -230,10 +230,10 @@ pub unsafe fn popup_draw_cb(c: *mut client, pd: *mut popup_data) {
         screen_write_stop(&raw mut ctx);
 
         memcpy__(defaults, &raw const (*pd).defaults);
-        if (*defaults).fg == 8 {
+        if (*defaults).fg == Colour::DEFAULT {
             (*defaults).fg = (*palette).fg;
         }
-        if (*defaults).bg == 8 {
+        if (*defaults).bg == Colour::DEFAULT {
             (*defaults).bg = (*palette).bg;
         }
 

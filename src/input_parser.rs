@@ -1176,7 +1176,7 @@ pub fn c0<S: WriterSink>(
         0o11 => w.tab(),                            // HT
         0o12..=0o14 => {
             // LF, VT, FF
-            w.linefeed(false, cell.cell.bg as u32);
+            w.linefeed(false, cell.cell.bg.raw() as u32);
             if w.mode(mode_flag::MODE_CRLF) {
                 w.carriage_return();
             }

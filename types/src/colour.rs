@@ -153,13 +153,13 @@ impl ThemeColours {
     /// `colour` as it is drawn (`tty_map_theme_colour`): a theme colour
     /// becomes its slot's colour, or the default when the slot does not
     /// exist or has none. Other colours stay as they are.
-    pub fn map(&self, colour: i32) -> i32 {
-        if colour & COLOUR_FLAG_THEME == 0 {
+    pub fn map(&self, colour: Colour) -> Colour {
+        if !colour.is_theme() {
             return colour;
         }
-        match self.0.get((colour & 0xff) as usize) {
-            Some(&m) if m != -1 && m & COLOUR_FLAG_THEME == 0 => m,
-            _ => 8,
+        match self.0.get(usize::from(colour.index())) {
+            Some(&m) if m != -1 && m & COLOUR_FLAG_THEME == 0 => Colour(m),
+            _ => Colour::DEFAULT,
         }
     }
 }
@@ -230,6 +230,11 @@ impl Colour {
     /// Whether this is a theme colour.
     pub const fn is_theme(self) -> bool {
         self.0 & COLOUR_FLAG_THEME != 0
+    }
+
+    /// Whether this is one of the bright ANSI colours, 90 to 97.
+    pub const fn is_bright(self) -> bool {
+        self.0 >= 90 && self.0 <= 97
     }
 
     /// The low byte: the palette entry or theme slot.
@@ -1302,23 +1307,24 @@ mod tests {
     #[test]
     fn theme_colours_map_to_their_slot() {
         let mut t = ThemeColours::default();
-        assert_eq!(t.map(colour_theme(4)), 8, "not worked out yet");
-        assert_eq!(t.map(3), 3);
+        let m = |t: &ThemeColours, c: i32| t.map(Colour(c)).raw();
+        assert_eq!(m(&t, colour_theme(4)), 8, "not worked out yet");
+        assert_eq!(m(&t, 3), 3);
         assert_eq!(
-            t.map(0x123456 | COLOUR_FLAG_RGB),
+            m(&t, 0x123456 | COLOUR_FLAG_RGB),
             0x123456 | COLOUR_FLAG_RGB
         );
         t.0[4] = 42 | COLOUR_FLAG_256;
-        assert_eq!(t.map(colour_theme(4)), 42 | COLOUR_FLAG_256);
+        assert_eq!(m(&t, colour_theme(4)), 42 | COLOUR_FLAG_256);
         t.0[4] = -1;
-        assert_eq!(t.map(colour_theme(4)), 8);
+        assert_eq!(m(&t, colour_theme(4)), 8);
         t.0[4] = colour_theme(1);
         assert_eq!(
-            t.map(colour_theme(4)),
+            m(&t, colour_theme(4)),
             8,
             "a theme colour never maps to another"
         );
-        assert_eq!(t.map(12 | COLOUR_FLAG_THEME), 8, "no such slot");
+        assert_eq!(m(&t, 12 | COLOUR_FLAG_THEME), 8, "no such slot");
         let t = ThemeColours::terminal();
         assert_eq!(t.0, [0, 7, 7, 0, 2, 3, 1, 4, 6, 5]);
         assert_eq!(colour_theme_terminal_colour(10), 8);

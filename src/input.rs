@@ -157,9 +157,9 @@ impl InputHost for PaletteHost {
                 return false;
             };
             if fg {
-                palette.fg = c;
+                palette.fg = Colour::from_raw(c);
             } else {
-                palette.bg = c;
+                palette.bg = Colour::from_raw(c);
             }
             if !self.target.wp.is_null() {
                 (*self.target.wp).flags |= window_pane_flags::PANE_STYLECHANGED;
@@ -708,10 +708,10 @@ unsafe fn input_default_fg(wp: *mut window_pane) -> i32 {
         if c == -1 {
             let mut defaults: GridCell = zeroed();
             tty_default_colours(&raw mut defaults, wp);
-            if COLOUR_DEFAULT(defaults.fg) {
+            if defaults.fg.is_default() {
                 c = window_pane_get_fg(wp);
             } else {
-                c = defaults.fg;
+                c = defaults.fg.raw();
             }
         }
         c
@@ -1137,8 +1137,8 @@ mod tests {
         p.feed(b"\x1b]10;rgb:ff/00/00\x07\x1b]11;rgb:00/00/ff\x07\x1b]4;1;#102030\x07");
         p.feed(b"\x1b]4;1;?\x07");
         unsafe {
-            assert_eq!((*p.palette).fg, colour_join_rgb(0xff, 0, 0));
-            assert_eq!((*p.palette).bg, colour_join_rgb(0, 0, 0xff));
+            assert_eq!((*p.palette).fg, Colour::rgb(0xff, 0, 0));
+            assert_eq!((*p.palette).bg, Colour::rgb(0, 0, 0xff));
         }
         assert_eq!(p.answers(), b"\x1b]4;1;rgb:1010/2020/3030\x07");
         // A full reset forgets them.

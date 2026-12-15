@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::Colour;
 use super::state::{
     CopyHost, CopyLook, CopyMode, LineNumbers, line_sel, selflag, window_copy_mark,
 };
@@ -167,10 +168,10 @@ impl CopyMode {
         let cy = self.backing.grid.hsize - self.oy + self.cy;
         if fy == cy {
             let cl = &look.current_line;
-            if cl.fg != 8 {
+            if cl.fg != Colour::DEFAULT {
                 gc.fg = cl.fg;
             }
-            if cl.bg != 8 {
+            if cl.bg != Colour::DEFAULT {
                 gc.bg = cl.bg;
             }
             gc.attr |= cl.attr;
@@ -746,7 +747,7 @@ mod tests {
     /// The foreground of each cell of row `y`.
     fn fgs(m: &CopyMode, y: u32) -> Vec<i32> {
         (0..m.screen.grid.sx)
-            .map(|x| m.screen.grid.view_get_cell(x, y).fg)
+            .map(|x| m.screen.grid.view_get_cell(x, y).fg.raw())
             .collect()
     }
 
@@ -803,13 +804,13 @@ mod tests {
     fn the_cursors_line_has_its_style_and_both_lines_are_drawn_on_a_move() {
         let mut m = mode(12, 4, &LINES);
         let mut look = look(modekey::MODEKEY_VI);
-        look.current_line.bg = 4;
+        look.current_line.bg = Colour::from_raw(4);
         look.current_line_active = true;
         m.cy = 2;
         m.redraw_screen(&mut Recorder::default(), &look, &TestHost::default());
         let bgs = |m: &CopyMode, y: u32| {
             (0..3)
-                .map(|x| m.screen.grid.view_get_cell(x, y).bg)
+                .map(|x| m.screen.grid.view_get_cell(x, y).bg.raw())
                 .collect::<Vec<_>>()
         };
         assert_eq!((bgs(&m, 1), bgs(&m, 2)), (vec![8; 3], vec![4; 3]));
@@ -981,7 +982,7 @@ mod tests {
         let fg = fgs(&m, 1);
         assert_eq!(fg[0], 4);
         assert_eq!(fg[2], 9);
-        assert_eq!(m.screen.grid.view_get_cell(2, 1).bg, 4);
+        assert_eq!(m.screen.grid.view_get_cell(2, 1).bg, Colour::from_raw(4));
         assert_eq!(fg[3], 4);
         // Other rows keep their colours.
         assert_eq!(fgs(&m, 2)[0], 8);

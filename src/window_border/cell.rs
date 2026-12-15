@@ -2,6 +2,7 @@
 //! parts of tmux 3.8's window-border.c that need no server).
 #![forbid(unsafe_code)]
 
+use crate::Colour;
 use crate::tty_acs::{tty_acs_double_borders, tty_acs_heavy_borders};
 use crate::{CELL_BORDERS, GRID_DEFAULT_CELL, GridAttr, GridCell, SIMPLE_BORDERS, Utf8Data, cell_type, pane_lines};
 
@@ -62,13 +63,13 @@ pub fn merge_fill(gc: &mut GridCell, fill: &GridCell) {
     gc.data = fill.data;
     gc.attr |= fill.attr;
     gc.flags |= fill.flags;
-    if fill.fg != 8 {
+    if fill.fg != Colour::DEFAULT {
         gc.fg = fill.fg;
     }
-    if fill.bg != 8 {
+    if fill.bg != Colour::DEFAULT {
         gc.bg = fill.bg;
     }
-    if fill.us != 8 {
+    if fill.us != Colour::DEFAULT {
         gc.us = fill.us;
     }
 }
@@ -120,35 +121,35 @@ mod tests {
     #[test]
     fn the_style_of_the_border_is_kept() {
         let mut gc = GRID_DEFAULT_CELL;
-        gc.fg = 2;
+        gc.fg = Colour::from_raw(2);
         gc.attr = GridAttr::GRID_ATTR_BRIGHT;
         border_cell(pane_lines::PANE_LINES_SINGLE, cell_type::CELL_JOIN, None, &mut gc);
-        assert_eq!(gc.fg, 2);
+        assert_eq!(gc.fg, Colour::from_raw(2));
         assert_eq!(gc.attr, GridAttr::GRID_ATTR_BRIGHT | GridAttr::GRID_ATTR_CHARSET);
     }
 
     #[test]
     fn a_fill_cell_goes_over_a_style() {
         let mut style = GRID_DEFAULT_CELL;
-        style.fg = 2;
-        style.bg = 3;
+        style.fg = Colour::from_raw(2);
+        style.bg = Colour::from_raw(3);
         style.attr = GridAttr::GRID_ATTR_BRIGHT;
 
         // The default fill has no colours: the style keeps its own.
         let mut gc = style;
         merge_fill(&mut gc, &default_fill());
         assert_eq!(text(&gc), b"~");
-        assert_eq!((gc.fg, gc.bg), (2, 3));
+        assert_eq!((gc.fg.raw(), gc.bg.raw()), (2, 3));
         assert_eq!(gc.attr, GridAttr::GRID_ATTR_BRIGHT | GridAttr::GRID_ATTR_CHARSET);
 
         // A fill with colours brings them.
         let mut fill = GRID_DEFAULT_CELL;
         fill.data = Utf8Data::single(b'x');
-        fill.fg = 1;
-        fill.us = 5;
+        fill.fg = Colour::from_raw(1);
+        fill.us = Colour::from_raw(5);
         let mut gc = style;
         merge_fill(&mut gc, &fill);
         assert_eq!(text(&gc), b"x");
-        assert_eq!((gc.fg, gc.bg, gc.us), (1, 3, 5));
+        assert_eq!((gc.fg.raw(), gc.bg.raw(), gc.us.raw()), (1, 3, 5));
     }
 }

@@ -216,7 +216,7 @@ unsafe fn switch_draw(data: &mut SwitchData) {
             if idx != data.list.current {
                 format_draw(&raw mut ctx, &GRID_DEFAULT_CELL, sx, &item.text, null_mut(), 0);
             } else {
-                screen_write_clearendofline(&raw mut ctx, sgc.bg as u32);
+                screen_write_clearendofline(&raw mut ctx, sgc.bg.raw() as u32);
                 format_draw(&raw mut ctx, &sgc, sx, &item.text, null_mut(), 0);
             }
 

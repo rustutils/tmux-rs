@@ -112,7 +112,7 @@ pub unsafe fn prompt_look(s: *mut session) -> PromptLook {
         let colour = |name: &str| {
             let mut gc = GRID_DEFAULT_CELL;
             style_apply(&mut gc, oo, name, null_mut());
-            gc.fg
+            gc.fg.raw()
         };
         let cursor_colour = colour("prompt-cursor-colour");
         let command_cursor_colour = colour("prompt-command-cursor-colour");
