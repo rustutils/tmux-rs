@@ -977,7 +977,7 @@ impl CopyHost for CopyServerHost {
 unsafe fn window_copy_look(wme: *mut window_mode_entry) -> CopyLook {
     unsafe {
         let wp: *mut window_pane = pane_ptr_from_id((*wme).wp);
-        let oo: *mut options = (*window_pane_window(wp)).options;
+        let oo: *mut Options = (*window_pane_window(wp)).options;
         let ft = window_copy_format_tree(wp);
         let cell = |name: &str| {
             let mut gc = GRID_DEFAULT_CELL;

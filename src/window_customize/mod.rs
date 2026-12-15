@@ -88,7 +88,7 @@ fn window_customize_item_key(item: &Item) -> Option<ArrayKey> {
 ///
 /// # Safety
 /// As `option_tree_ptr`.
-unsafe fn window_customize_item_options(item: &Item) -> *mut options {
+unsafe fn window_customize_item_options(item: &Item) -> *mut Options {
     unsafe { item.tree.map_or(null_mut(), |tree| option_tree_ptr(tree)) }
 }
 

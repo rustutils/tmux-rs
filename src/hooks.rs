@@ -43,7 +43,7 @@ struct HookData<'a> {
     /// The hook_* variables for the commands.
     formats: *mut format_tree,
     /// The tree the hook is in, or null to look for it from the target.
-    oo: *mut options,
+    oo: *mut Options,
     /// The client the event came from, by ID.
     client: Option<ClientId>,
     /// Whether a user hook's command is expanded as a format before it is
@@ -193,7 +193,7 @@ pub(crate) unsafe fn hooks_insert_event(
     item: *mut cmdq_item,
     name: &str,
     payload: &Payload,
-    oo: *mut options,
+    oo: *mut Options,
     expand: bool,
 ) {
     unsafe {

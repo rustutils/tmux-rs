@@ -33,7 +33,7 @@ pub mod store;
 pub use self::changes::options_push_changes;
 pub use self::store::{
     ArrayKey, MatchError, OptionEntry, OptionId, OptionKey, OptionTable, OptionTableEntry,
-    Options, OptionsError, OptionsExt, Value,
+    OptionStore, OptionsError, OptionsExt, Value,
 };
 
 /// The option table with its map from names to IDs, shared by every tree.
@@ -68,7 +68,7 @@ pub struct COptions;
 impl OptionsExt for COptions {
     type Command = CmdList;
     type Style = Style;
-    type Owner = *mut options;
+    type Owner = *mut Options;
     type Monitor = crate::hook_monitor::HookMonitor;
 
     fn parse_command(s: &str) -> Result<CmdList, String> {
@@ -131,10 +131,10 @@ impl OptionsExt for COptions {
 /// An entry in an option tree.
 pub type options_entry = OptionEntry<COptions>;
 
-/// An option tree and its parent, as C's struct options.
-pub struct options {
-    store: Options<COptions>,
-    parent: *mut options,
+/// An option tree and its parent, as C's struct Options.
+pub struct Options {
+    store: OptionStore<COptions>,
+    parent: *mut Options,
 }
 
 /// The tree and the trees it inherits from, nearest first.
@@ -142,7 +142,7 @@ pub struct options {
 /// # Safety
 /// `oo` and its parents must be valid, and nothing may change them while
 /// the references are used.
-unsafe fn options_chain<'a>(mut oo: *const options) -> Vec<&'a Options<COptions>> {
+unsafe fn options_chain<'a>(mut oo: *const Options) -> Vec<&'a OptionStore<COptions>> {
     unsafe {
         let mut chain = Vec::new();
         while !oo.is_null() {
@@ -154,9 +154,9 @@ unsafe fn options_chain<'a>(mut oo: *const options) -> Vec<&'a Options<COptions>
 }
 
 /// A new empty tree with a parent, or null for a global tree.
-pub unsafe fn options_create(parent: *mut options) -> *mut options {
-    let oo = Box::into_raw(Box::new(options {
-        store: Options::new(&OPTION_TABLE, null_mut()),
+pub unsafe fn options_create(parent: *mut Options) -> *mut Options {
+    let oo = Box::into_raw(Box::new(Options {
+        store: OptionStore::new(&OPTION_TABLE, null_mut()),
         parent,
     }));
     // SAFETY: oo was just allocated.
@@ -165,20 +165,20 @@ pub unsafe fn options_create(parent: *mut options) -> *mut options {
 }
 
 /// Frees a tree and its entries.
-pub unsafe fn options_free(oo: *mut options) {
+pub unsafe fn options_free(oo: *mut Options) {
     unsafe { drop(Box::from_raw(oo)) }
 }
 
-pub unsafe fn options_get_parent(oo: *mut options) -> *mut options {
+pub unsafe fn options_get_parent(oo: *mut Options) -> *mut Options {
     unsafe { (*oo).parent }
 }
 
-pub fn options_set_parent(oo: &mut options, parent: *mut options) {
+pub fn options_set_parent(oo: &mut Options, parent: *mut Options) {
     oo.parent = parent;
 }
 
 /// Every entry of a tree, in name order.
-pub unsafe fn options_entries(oo: *mut options) -> Vec<*mut options_entry> {
+pub unsafe fn options_entries(oo: *mut Options) -> Vec<*mut options_entry> {
     unsafe {
         (*oo)
             .store
@@ -189,7 +189,7 @@ pub unsafe fn options_entries(oo: *mut options) -> Vec<*mut options_entry> {
 }
 
 /// The entry in this tree, not looking at the parents. Null if missing.
-pub unsafe fn options_get_only(oo: *mut options, name: &str) -> *mut options_entry {
+pub unsafe fn options_get_only(oo: *mut Options, name: &str) -> *mut options_entry {
     unsafe {
         (*oo)
             .store
@@ -199,8 +199,8 @@ pub unsafe fn options_get_only(oo: *mut options, name: &str) -> *mut options_ent
 }
 
 /// The entry in this tree or the nearest parent. Null if missing.
-pub unsafe fn options_get(oo: &mut options, name: &str) -> *mut options_entry {
-    let mut tree: *mut options = oo;
+pub unsafe fn options_get(oo: &mut Options, name: &str) -> *mut options_entry {
+    let mut tree: *mut Options = oo;
     let key = OPTION_TABLE.key(name);
     unsafe {
         while !tree.is_null() {
@@ -218,7 +218,7 @@ pub unsafe fn options_get(oo: &mut options, name: &str) -> *mut options_entry {
 /// # Safety
 /// `oo` and its parents must be valid, and the entry must not be used
 /// after its tree changes.
-unsafe fn options_get_key<'a>(mut oo: *const options, key: OptionKey<'_>) -> Option<&'a options_entry> {
+unsafe fn options_get_key<'a>(mut oo: *const Options, key: OptionKey<'_>) -> Option<&'a options_entry> {
     unsafe {
         while !oo.is_null() {
             if let Some(o) = (*oo).store.get(key) {
@@ -232,13 +232,13 @@ unsafe fn options_get_key<'a>(mut oo: *const options, key: OptionKey<'_>) -> Opt
 
 
 /// Adds an option with no value, replacing one with the same name.
-pub unsafe fn options_empty(oo: *mut options, oe: *const options_table_entry) -> *mut options_entry {
+pub unsafe fn options_empty(oo: *mut Options, oe: *const options_table_entry) -> *mut options_entry {
     unsafe { (*oo).store.add_empty(&*oe) }
 }
 
 /// Adds an option with its default value, replacing one with the same
 /// name.
-pub unsafe fn options_default(oo: *mut options, oe: *const options_table_entry) -> *mut options_entry {
+pub unsafe fn options_default(oo: *mut Options, oe: *const options_table_entry) -> *mut options_entry {
     unsafe { (*oo).store.set_default(&*oe) }
 }
 
@@ -252,7 +252,7 @@ pub unsafe fn options_name<'a>(o: *mut options_entry) -> &'a str {
 }
 
 /// The tree an entry is in.
-pub unsafe fn options_owner(o: *mut options_entry) -> *mut options {
+pub unsafe fn options_owner(o: *mut options_entry) -> *mut Options {
     unsafe { (*o).owner() }
 }
 
@@ -351,7 +351,7 @@ pub fn options_parse(name: &str) -> Option<(String, Option<ArrayKey>)> {
 /// Finds an option by `name[key]` in a tree, or in it and its parents
 /// without `only`. Sets `key` to the array key.
 pub unsafe fn options_parse_get(
-    oo: *mut options,
+    oo: *mut Options,
     s: &str,
     key: &mut Option<ArrayKey>,
     only: bool,
@@ -385,7 +385,7 @@ pub fn options_match(s: &str) -> Result<(String, Option<ArrayKey>), MatchError> 
 }
 
 
-pub unsafe fn options_get_string_(oo: *const options, name: &str) -> *const u8 {
+pub unsafe fn options_get_string_(oo: *const Options, name: &str) -> *const u8 {
     unsafe {
         let Some(o) = options_get_key(oo, OPTION_TABLE.key(name)) else {
             fatalx_!("missing option {name}");
@@ -399,7 +399,7 @@ pub unsafe fn options_get_string_(oo: *const options, name: &str) -> *const u8 {
 
 /// Runs `f` on the server's global options. None before they exist (a
 /// client, or a unit test without them).
-fn with_global_options<R>(f: impl FnOnce(&options) -> R) -> Option<R> {
+fn with_global_options<R>(f: impl FnOnce(&Options) -> R) -> Option<R> {
     // SAFETY: GLOBAL_OPTIONS is null until the options are created at
     // startup and valid from then on, and only one thread uses it. `f`
     // only reads them, and nothing changes them while it runs.
@@ -443,7 +443,7 @@ pub fn global_option_array_strings(name: &str) -> Vec<(ArrayKey, CString)> {
 ///
 /// # Safety
 /// `oo` and its parents must be valid.
-pub unsafe fn options_get_number_id(oo: *const options, id: OptionId) -> i64 {
+pub unsafe fn options_get_number_id(oo: *const Options, id: OptionId) -> i64 {
     unsafe {
         let o = options_get_key(oo, OptionKey::Table(id));
         match o.and_then(|o| o.number().filter(|_| o.is_number())) {
@@ -460,7 +460,7 @@ pub unsafe fn options_get_number_id(oo: *const options, id: OptionId) -> i64 {
 /// # Safety
 /// `oo` and its parents must be valid, and the bytes must not be used
 /// after the option changes.
-pub unsafe fn options_get_string_id<'a>(oo: *const options, id: OptionId) -> &'a [u8] {
+pub unsafe fn options_get_string_id<'a>(oo: *const Options, id: OptionId) -> &'a [u8] {
     unsafe {
         let o = options_get_key(oo, OptionKey::Table(id));
         match o.filter(|o| o.is_string()) {
@@ -470,7 +470,7 @@ pub unsafe fn options_get_string_id<'a>(oo: *const options, id: OptionId) -> &'a
     }
 }
 
-pub unsafe fn options_get_number_(oo: *const options, name: &str) -> i64 {
+pub unsafe fn options_get_number_(oo: *const Options, name: &str) -> i64 {
     unsafe {
         let Some(o) = options_get_key(oo, OPTION_TABLE.key(name)) else {
             fatalx_!("missing option {name}");
@@ -487,7 +487,7 @@ pub unsafe fn options_get_number_(oo: *const options, name: &str) -> i64 {
 ///
 /// # Safety
 /// `oo` must be a valid options tree.
-pub unsafe fn options_get_command(oo: *const options, name: &str) -> CmdList {
+pub unsafe fn options_get_command(oo: *const Options, name: &str) -> CmdList {
     unsafe {
         let Some(o) = options_get_key(oo, OPTION_TABLE.key(name)) else {
             fatalx_!("missing option {name}");
@@ -502,7 +502,7 @@ pub unsafe fn options_get_command(oo: *const options, name: &str) -> CmdList {
 /// A number option converted to `T`. Panics if missing, not a number or
 /// out of range for `T`.
 #[track_caller]
-pub unsafe fn options_get_number___<T: TryFrom<i64>>(oo: &options, name: &str) -> T {
+pub unsafe fn options_get_number___<T: TryFrom<i64>>(oo: &Options, name: &str) -> T {
     unsafe {
         let Some(o) = options_get_key(oo, OPTION_TABLE.key(name)) else {
             panic!("missing option {name}");
@@ -527,7 +527,7 @@ pub(crate) use options_set_string;
 /// Sets a string option from format arguments. See
 /// [`options_set_string_bytes`].
 pub unsafe fn options_set_string_(
-    oo: *mut options,
+    oo: *mut Options,
     name: &str,
     append: bool,
     args: std::fmt::Arguments,
@@ -539,7 +539,7 @@ pub unsafe fn options_set_string_(
 /// to the end of the value in this tree after the option's separator.
 /// Panics if the option is not a string.
 pub unsafe fn options_set_string_bytes(
-    oo: *mut options,
+    oo: *mut Options,
     name: &str,
     value: &[u8],
     append: bool,
@@ -549,7 +549,7 @@ pub unsafe fn options_set_string_bytes(
 
 /// Sets a number option in this tree. Panics for a user option or an
 /// option that is not a number.
-pub unsafe fn options_set_number(oo: *mut options, name: &str, value: i64) -> *mut options_entry {
+pub unsafe fn options_set_number(oo: *mut Options, name: &str, value: i64) -> *mut options_entry {
     unsafe { (*oo).store.set_number(name, value) }
 }
 
@@ -560,7 +560,7 @@ pub unsafe fn options_set_number(oo: *mut options, name: &str, value: i64) -> *m
 /// # Safety
 ///
 /// `oo` must be a valid option tree and `ft` null or a valid format tree.
-pub unsafe fn options_string_to_style(oo: *mut options, name: &str, ft: *mut format_tree) -> Option<Style> {
+pub unsafe fn options_string_to_style(oo: *mut Options, name: &str, ft: *mut format_tree) -> Option<Style> {
     unsafe {
         let o = options_get(&mut *oo, name);
         if o.is_null() || !(*o).is_string() {
@@ -598,7 +598,7 @@ pub unsafe fn options_string_to_style(oo: *mut options, name: &str, ft: *mut for
 /// Sets an option that is not an array from a string, checking the value
 /// for the option's type. `oe` is null for a user option.
 pub unsafe fn options_from_string(
-    oo: *mut options,
+    oo: *mut Options,
     oe: *const options_table_entry,
     name: &str,
     value: Option<&[u8]>,

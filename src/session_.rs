@@ -115,7 +115,7 @@ impl session {
         name: Option<&str>,
         cwd: *const u8,
         env: Environ,
-        oo: *mut options,
+        oo: *mut Options,
         tio: Option<rustix::termios::Termios>,
     ) -> Box<Self> {
         unsafe {
@@ -179,7 +179,7 @@ pub unsafe fn session_create(
     name: Option<&str>,
     cwd: *const u8,
     env: Environ,
-    oo: *mut options,
+    oo: *mut Options,
     tio: Option<rustix::termios::Termios>,
 ) -> *mut session {
     unsafe {

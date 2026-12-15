@@ -58,7 +58,7 @@ pub fn global_environ_change(f: impl FnOnce(&mut Environ)) {
 ///
 /// # Safety
 /// `oo` must be a valid options tree.
-pub unsafe fn environ_update(oo: *mut options, src: &Environ, dst: &mut Environ) {
+pub unsafe fn environ_update(oo: *mut Options, src: &Environ, dst: &mut Environ) {
     unsafe {
         let o = options_get(&mut *oo, "update-environment");
         if o.is_null() {

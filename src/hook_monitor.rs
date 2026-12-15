@@ -50,7 +50,7 @@ pub type HookTree = crate::cmd_::options_access::OptionTree;
 ///
 /// # Safety
 /// The registries must hold valid entities.
-pub unsafe fn option_tree_ptr(tree: HookTree) -> *mut options {
+pub unsafe fn option_tree_ptr(tree: HookTree) -> *mut Options {
     unsafe {
         match tree {
             HookTree::Server => GLOBAL_OPTIONS,
@@ -226,7 +226,7 @@ pub unsafe fn hooks_monitor_event(id: u32, name: &str, payload: &Payload) {
 /// # Safety
 /// `oo` must be a valid tree, and `tree` must name it.
 pub unsafe fn hooks_monitor_add(
-    oo: *mut options,
+    oo: *mut Options,
     tree: HookTree,
     name: &str,
     target: MonitorTarget,
@@ -262,7 +262,7 @@ pub unsafe fn hooks_monitor_add(
 ///
 /// # Safety
 /// `oo` must be a valid tree.
-pub unsafe fn hooks_monitor_remove(oo: *mut options, name: &str) {
+pub unsafe fn hooks_monitor_remove(oo: *mut Options, name: &str) {
     unsafe {
         let o = options_get_only(oo, name);
         if !o.is_null() {

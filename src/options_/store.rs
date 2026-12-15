@@ -14,7 +14,7 @@
 
 //! Option trees, options.c from tmux 3.8 in safe Rust.
 //!
-//! An [`Options`] tree holds entries by name. An entry either has a table
+//! An [`OptionStore`] tree holds entries by name. An entry either has a table
 //! entry ([`OptionTableEntry`], from `options_table.rs`), which gives its
 //! type, limits and default, or is a user option (`@name`), which is
 //! always a string. Values are typed ([`Value`]): strings, numbers (also
@@ -24,10 +24,10 @@
 //!
 //! Trees are linked to a parent (a session's tree to the global session
 //! options and so on). The store does not follow the link: a lookup
-//! that inherits asks each tree in turn ([`Options::get`] with an
+//! that inherits asks each tree in turn ([`OptionStore::get`] with an
 //! [`OptionKey`], found once from the name by the [`OptionTable`]), and
 //! setting a value from a string takes the parents
-//! ([`Options::set_from_string`]).
+//! ([`OptionStore::set_from_string`]).
 //!
 //! Some of what an option needs is not converted yet: parsing command
 //! lists, keys, colours and styles, and checking shells and patterns.
@@ -781,7 +781,7 @@ impl<X: OptionsExt> OptionEntry<X> {
 /// names, and other options (user options) by name. Entries are boxed,
 /// so the address of an entry stays the same while other entries are
 /// added or removed. The adapter relies on that.
-pub struct Options<X: OptionsExt> {
+pub struct OptionStore<X: OptionsExt> {
     table: &'static OptionTable,
     owner: X::Owner,
     /// Table options by ID, empty until the first is set.
@@ -790,7 +790,7 @@ pub struct Options<X: OptionsExt> {
     user: BTreeMap<String, Box<OptionEntry<X>>>,
 }
 
-impl<X: OptionsExt> Options<X> {
+impl<X: OptionsExt> OptionStore<X> {
     /// An empty tree whose options are described by `table`. Its entries
     /// are tagged with `owner`.
     pub fn new(table: &'static OptionTable, owner: X::Owner) -> Self {
@@ -1344,8 +1344,8 @@ mod tests {
         &INDEX
     }
 
-    fn tree() -> Options<T> {
-        let mut oo = Options::new(table(), 1);
+    fn tree() -> OptionStore<T> {
+        let mut oo = OptionStore::new(table(), 1);
         for oe in &TABLE {
             oo.set_default(oe);
         }
@@ -1451,11 +1451,11 @@ mod tests {
 
     #[test]
     fn get_falls_through_the_chain() {
-        fn chain_get<'a>(chain: &[&'a Options<T>], key: OptionKey<'_>) -> Option<&'a OptionEntry<T>> {
+        fn chain_get<'a>(chain: &[&'a OptionStore<T>], key: OptionKey<'_>) -> Option<&'a OptionEntry<T>> {
             chain.iter().find_map(|oo| oo.get(key))
         }
         let global = tree();
-        let mut local = Options::<T>::new(table(), 2);
+        let mut local = OptionStore::<T>::new(table(), 2);
         let key = table().key("base-index");
         assert!(matches!(key, OptionKey::Table(_)));
         assert!(local.get(key).is_none());
@@ -1512,7 +1512,7 @@ mod tests {
 
     #[test]
     fn set_string_adds_missing_option_with_default_first() {
-        let mut local = Options::<T>::new(table(), 2);
+        let mut local = OptionStore::<T>::new(table(), 2);
         // Appending to an option missing from this tree does not append.
         local.set_string("status", b"x", true);
         assert_eq!(local.get_only("status").unwrap().string().unwrap(), c"x");
@@ -1579,7 +1579,7 @@ mod tests {
     #[test]
     fn toggling_uses_the_inherited_value() {
         let global = tree();
-        let mut local = Options::<T>::new(table(), 2);
+        let mut local = OptionStore::<T>::new(table(), 2);
         local
             .set_from_string(&[&global], Some(&TABLE[4]), "flag", None, false)
             .unwrap();
@@ -1626,7 +1626,7 @@ mod tests {
     #[test]
     fn failed_string_check_restores_the_inherited_value() {
         let global = tree();
-        let mut local = Options::<T>::new(table(), 2);
+        let mut local = OptionStore::<T>::new(table(), 2);
         let err = local
             .set_from_string(&[&global], Some(&TABLE[11]), "status-style", Some(b"bad"), false)
             .unwrap_err();

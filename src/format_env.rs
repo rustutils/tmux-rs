@@ -553,7 +553,7 @@ impl TreeEnv {
             let ft = self.ft;
             let flags: &[u8] = if flags.is_empty() { b"s" } else { flags };
             let has = |c: u8| flags.contains(&c);
-            let oo: *mut options = if has(b'v') {
+            let oo: *mut Options = if has(b'v') {
                 GLOBAL_OPTIONS
             } else {
                 let global = has(b'g');

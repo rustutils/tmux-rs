@@ -174,7 +174,7 @@ pub unsafe fn client_menu(c: *mut client) -> Option<*mut menu_data> {
 /// `gc` must be valid, `o` and `ft` valid options and format tree.
 unsafe fn menu_apply_style(
     gc: &mut GridCell,
-    o: *mut options,
+    o: *mut Options,
     option: &str,
     ft: *mut format_tree,
     style: Option<&CStr>,

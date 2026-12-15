@@ -228,7 +228,7 @@ use crate::{
     mode_tree::*,
     names::*,
     options_::{
-        options, options_entry,
+        Options, options_entry,
         store::{
             OPTIONS_TABLE_IS_ARRAY, OPTIONS_TABLE_IS_COLOUR, OPTIONS_TABLE_IS_HOOK,
             OPTIONS_TABLE_IS_STYLE, OPTIONS_TABLE_PANE, OPTIONS_TABLE_SERVER,
@@ -1190,7 +1190,7 @@ struct window_pane {
     active_point: u32,
 
     window: Option<WindowId>,
-    options: *mut options,
+    options: *mut Options,
 
     sx: u32,
     sy: u32,
@@ -1363,7 +1363,7 @@ struct window {
 
     alerts_queued: i32,
 
-    options: *mut options,
+    options: *mut Options,
 
     references: u32,
 }
@@ -1457,7 +1457,7 @@ struct session {
     statusat: i32,
     statuslines: u32,
 
-    options: *mut options,
+    options: *mut Options,
 
     flags: i32,
 

@@ -79,7 +79,7 @@ unsafe fn option_view(o: *mut options_entry) -> OptionView {
 ///
 /// # Safety
 /// The registries must hold valid entities.
-unsafe fn option_tree(tree: OptionTree) -> Result<*mut options, String> {
+unsafe fn option_tree(tree: OptionTree) -> Result<*mut Options, String> {
     // SAFETY: the caller's promise.
     let oo = unsafe { option_tree_ptr(tree) };
     debug_assert!(!oo.is_null(), "option tree {tree:?} has gone");
@@ -91,7 +91,7 @@ unsafe fn option_tree(tree: OptionTree) -> Result<*mut options, String> {
 ///
 /// # Safety
 /// `oo` must be a valid tree.
-unsafe fn option_or_empty(oo: *mut options, name: &str) -> Result<*mut options_entry, String> {
+unsafe fn option_or_empty(oo: *mut Options, name: &str) -> Result<*mut options_entry, String> {
     unsafe {
         let o = options_get_only(oo, name);
         if !o.is_null() {

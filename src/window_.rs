@@ -2319,7 +2319,7 @@ pub unsafe fn window_pane_default_cursor(wp: *mut window_pane) {
 ///
 /// # Safety
 /// `s` must be a valid screen and `oo` valid options.
-pub unsafe fn screen_set_default_cursor(s: *mut screen, oo: *mut options) {
+pub unsafe fn screen_set_default_cursor(s: *mut screen, oo: *mut Options) {
     unsafe {
         let mut gc = GRID_DEFAULT_CELL;
         style_apply(&mut gc, oo, "cursor-colour", null_mut());

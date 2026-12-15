@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 use std::os::unix::ffi::OsStrExt;
 
 use crate::*;
-use crate::options_::{options, options_get_string_};
+use crate::options_::{Options, options_get_string_};
 
 mod info;
 pub use self::info::{JobId, JobInfo, JobStep};
@@ -109,7 +109,7 @@ pub unsafe fn job_run(
         // let mut tty = MaybeUninit::<[c_char; TTY_NAME_MAX]>::uninit();
         let mut tty = [0i8; 64];
         let argv0: CString;
-        let oo: *mut options;
+        let oo: *mut Options;
 
         'fail: {
             env = environ_for_session(s, !CFG_FINISHED.load(atomic::Ordering::Acquire));

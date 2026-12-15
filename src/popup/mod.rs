@@ -141,7 +141,7 @@ pub unsafe fn popup_check_cb(pd: *mut popup_data, px: u32, py: u32, nx: u32, r: 
 /// `gc` must be valid, `o` and `ft` valid options and format tree.
 unsafe fn popup_apply_style(
     gc: &mut GridCell,
-    o: *mut options,
+    o: *mut Options,
     option: &str,
     ft: *mut format_tree,
     style: Option<&CStr>,

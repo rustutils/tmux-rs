@@ -431,7 +431,7 @@ unsafe fn window_tree_draw_label(
 /// # Safety
 /// `oo` must be a valid option tree and `ft` null or a valid format
 /// tree.
-unsafe fn window_tree_border_cell(oo: *mut options, ft: *mut format_tree) -> GridCell {
+unsafe fn window_tree_border_cell(oo: *mut Options, ft: *mut format_tree) -> GridCell {
     unsafe {
         let mut gc = GRID_DEFAULT_CELL;
         style_apply(&mut gc, oo, "tree-mode-border-style", ft);
@@ -489,7 +489,7 @@ unsafe fn window_tree_draw_picture(
     at: u32,
     (cx, cy): (u32, u32),
     sy: u32,
-    oo: *mut options,
+    oo: *mut Options,
     ft: *mut format_tree,
     src: *mut screen,
 ) {

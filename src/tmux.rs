@@ -24,11 +24,11 @@ use crate::libc::{
     mkdir, nl_langinfo, setlocale, stat, strerror, strrchr, timespec,
 };
 use crate::*;
-use crate::options_::{options, options_create, options_default, options_set_number, options_set_string};
+use crate::options_::{Options, options_create, options_default, options_set_number, options_set_string};
 
-pub static mut GLOBAL_OPTIONS: *mut options = null_mut();
-pub static mut GLOBAL_S_OPTIONS: *mut options = null_mut();
-pub static mut GLOBAL_W_OPTIONS: *mut options = null_mut();
+pub static mut GLOBAL_OPTIONS: *mut Options = null_mut();
+pub static mut GLOBAL_S_OPTIONS: *mut Options = null_mut();
+pub static mut GLOBAL_W_OPTIONS: *mut Options = null_mut();
 
 /// When the server started, set once by [`server_start`].
 pub static START_TIME: std::sync::OnceLock<Timestamp> = std::sync::OnceLock::new();
