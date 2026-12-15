@@ -69,6 +69,44 @@ fn the_map_of_three_panes_like_3_8() {
     assert!(o.answer.starts_with("0 panes-mode 1 3"), "{}", o.answer);
 }
 
+/// 3.8's clock styles with seconds, in a pane too narrow for the big
+/// clock, so the time is text with seconds (and AM or PM). The seconds
+/// change while the screens are taken, so each digit is masked.
+#[test]
+fn clock_styles_with_seconds_like_3_8() {
+    use crate::harness;
+    use crate::overlays::outcome;
+    for style in ["12-with-seconds", "24-with-seconds"] {
+        let setup: [&[&str]; 3] = [
+            &["set", "-g", "clock-mode-style", style],
+            &["set", "-g", "clock-mode-colour", "yellow"],
+            &[
+                "split-window",
+                "-h",
+                "-l",
+                "20",
+                "-t",
+                "main",
+                "exec sleep 1000",
+            ],
+        ];
+        let steps = [Run(&["clock-mode", "-t", "main.1"]), Pause(300)];
+        let case = case(&setup, &steps);
+        let masked = |bin: &std::path::Path| {
+            outcome(bin, &case)
+                .screen
+                .join("\n")
+                .chars()
+                .map(|c| if c.is_ascii_digit() { '9' } else { c })
+                .collect::<String>()
+        };
+        let want = masked(&harness::reference_bin());
+        let got = masked(&harness::server_bin());
+        assert_eq!(got, want, "{style}");
+        assert!(want.contains(":99:99"), "{want:?}");
+    }
+}
+
 #[test]
 fn two_panes_side_by_side_like_3_8() {
     let o = like_3_8(case(

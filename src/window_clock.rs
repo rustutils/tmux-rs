@@ -140,22 +140,27 @@ pub static WINDOW_CLOCK_TABLE: [[[u8; 5]; 5]; 14] = [
     ],
 ];
 
-/// Arm the clock-mode 1-second refresh timer. The closure keeps the mode
-/// entry's address to find the entry among the pane's modes: the timer
-/// goes with the mode's data, so it never fires for a mode that is gone.
+/// Arm the clock-mode refresh timer for the start of the next second
+/// (`window_clock_start_timer`). The closure keeps the mode entry's
+/// address to find the entry among the pane's modes: the timer goes with
+/// the mode's data, so it never fires for a mode that is gone.
 unsafe fn window_clock_arm_timer(data: *mut window_clock_mode_data, pane_id: PaneId, entry: usize) {
+    let into = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_micros());
+    let delay = match 1_000_000 - into {
+        0 => Duration::from_secs(1),
+        us => Duration::from_micros(u64::from(us)),
+    };
     unsafe {
-        (*data).timer = timer_add(
-            Duration::from_secs(1),
-            Box::new(move || window_clock_timer_fire(pane_id, entry)),
-        );
+        (*data).timer = timer_add(delay, Box::new(move || window_clock_timer_fire(pane_id, entry)));
     }
 }
 
 /// Clock-mode timer callback (`window_clock_timer_callback`): re-arm, and
-/// redraw if the minute changed. Another mode may be over the clock (copy
-/// mode entered from it): then only the timer is armed again, as in 3.8,
-/// and that mode's data is not touched.
+/// redraw if the second changed (the clock may show seconds). Another
+/// mode may be over the clock (copy mode entered from it): then only the
+/// timer is armed again, as in 3.8, and that mode's data is not touched.
 unsafe fn window_clock_timer_fire(pane_id: PaneId, entry: usize) {
     unsafe {
         let wp = pane_ptr_from_id(Some(pane_id));
@@ -180,7 +185,7 @@ unsafe fn window_clock_timer_fire(pane_id: PaneId, entry: usize) {
         let mut t: time_t = libc::time(null_mut());
         libc::gmtime_r(&raw mut t, &raw mut now);
         libc::gmtime_r(&raw mut (*data).tim, &raw mut then);
-        if now.tm_min == then.tm_min {
+        if now.tm_sec == then.tm_sec {
             return;
         }
         (*data).tim = t;
@@ -278,20 +283,19 @@ pub unsafe fn window_clock_draw_screen(wme: NonNull<window_mode_entry>) {
 
         let mut t = libc::time(null_mut());
         let tm = libc::localtime(&raw mut t);
-        if style == 0 {
-            libc::strftime(
-                &raw mut tim as _,
-                SIZEOF_TIM,
-                c!("%l:%M "),
-                libc::localtime(&raw mut t),
-            );
+        // 12 or 24 hours, with seconds as 12-with-seconds (2) and
+        // 24-with-seconds (3).
+        if style == 0 || style == 2 {
+            let format = if style == 2 { c!("%l:%M:%S ") } else { c!("%l:%M ") };
+            libc::strftime(&raw mut tim as _, SIZEOF_TIM, format, libc::localtime(&raw mut t));
             if (*tm).tm_hour >= 12 {
                 strlcat(&raw mut tim as _, c!("PM"), SIZEOF_TIM);
             } else {
                 strlcat(&raw mut tim as _, c!("AM"), SIZEOF_TIM);
             }
         } else {
-            libc::strftime(&raw mut tim as _, SIZEOF_TIM, c!("%H:%M"), tm);
+            let format = if style == 3 { c!("%H:%M:%S") } else { c!("%H:%M") };
+            libc::strftime(&raw mut tim as _, SIZEOF_TIM, format, tm);
         }
 
         screen_write_clearscreen(&raw mut ctx, 8);
@@ -325,6 +329,7 @@ pub unsafe fn window_clock_draw_screen(wme: NonNull<window_mode_entry>) {
         gc.write(GRID_DEFAULT_CELL);
         (*gc.as_mut_ptr()).flags |= GridFlag::NOPALETTE;
         (*gc.as_mut_ptr()).bg = colour;
+        (*gc.as_mut_ptr()).fg = colour;
         let mut ptr = &raw mut tim as *mut u8;
         while *ptr != b'\0' {
             if *ptr >= b'0' && *ptr <= b'9' {
@@ -347,7 +352,7 @@ pub unsafe fn window_clock_draw_screen(wme: NonNull<window_mode_entry>) {
                 for i in 0..5 {
                     screen_write_cursormove(&raw mut ctx, (x + i) as i32, (y + j) as i32, 0);
                     if WINDOW_CLOCK_TABLE[idx as usize][j as usize][i as usize] != 0 {
-                        screen_write_putc(&raw mut ctx, gc.as_ptr(), b' ');
+                        screen_write_putc(&raw mut ctx, gc.as_ptr(), b'#');
                     }
                 }
             }
