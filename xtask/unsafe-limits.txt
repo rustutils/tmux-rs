@@ -55,14 +55,14 @@
 23 src/key_string.rs
 40 src/layout.rs
 33 src/lib.rs
-64 src/libc.rs
+60 src/libc.rs
 12 src/main.rs
 25 src/menu_/mod.rs
 2 src/message_log/mod.rs
 4 src/mode_ops.rs
 69 src/mode_tree/mod.rs
 6 src/monitor/mod.rs
-9 src/names.rs
+6 src/names.rs
 15 src/options_/access.rs
 4 src/options_/changes.rs
 85 src/options_/mod.rs
@@ -110,5 +110,5 @@
 28 src/window_panes/mod.rs
 24 src/window_switch/mod.rs
 68 src/window_tree/mod.rs
-13 src/xmalloc.rs
+11 src/xmalloc.rs
 51 utf8/src/lib.rs

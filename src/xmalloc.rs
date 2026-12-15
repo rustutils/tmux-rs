@@ -69,10 +69,6 @@ pub fn xstrdup_bytes(bytes: &[u8]) -> *mut u8 {
     out.leak().as_mut_ptr()
 }
 
-pub unsafe fn xstrndup(str: *const u8, maxlen: usize) -> NonNull<u8> {
-    NonNull::new(unsafe { crate::libc::strndup(str, maxlen) }).unwrap()
-}
-
 macro_rules! format_nul {
    ($fmt:literal $(, $args:expr)* $(,)?) => {
         crate::xmalloc::format_nul_(format_args!($fmt $(, $args)*))

@@ -28,7 +28,7 @@
 
 use std::time::Duration;
 
-use crate::libc::{strchr, strcspn, strlen, strncmp};
+use std::os::unix::ffi::OsStrExt as _;
 use crate::*;
 use crate::options_::*;
 
@@ -116,15 +116,12 @@ pub unsafe fn default_window_name(w: *mut window) -> String {
             return String::new();
         }
 
-        let cmd =
-            CString::new(cmd_stringify_argv((*active).argc, (*active).argv)).unwrap();
+        let cmd = cmd_stringify_argv((*active).argc, (*active).argv);
         if !cmd.is_empty() {
-            parse_window_name(cmd.as_ptr().cast())
+            parse_window_name(cmd.as_bytes())
         } else {
-            let shell_c = (*active).shell.as_deref()
-                .and_then(|p| std::ffi::CString::new(p.to_string_lossy().as_bytes()).ok());
-            match shell_c {
-                Some(c) => parse_window_name(c.as_ptr().cast()),
+            match (*active).shell.as_deref() {
+                Some(shell) => parse_window_name(shell.as_os_str().as_bytes()),
                 None => String::new(),
             }
         }
@@ -159,48 +156,38 @@ unsafe fn format_window_name(w: *mut window) -> CString {
 /// 4. Take only the first word (up to first space)
 /// 5. Strip trailing non-alphanumeric, non-punctuation bytes
 /// 6. If the result starts with `/`, take the basename
-pub unsafe fn parse_window_name(in_: *const u8) -> String {
-    unsafe {
-        let sizeof_exec: usize = 6; // sizeof "exec "
-        let copy: *mut u8 = xstrdup(in_).cast().as_ptr();
-        let mut name = copy;
-        if *name == b'"' {
-            name = name.wrapping_add(1);
-        }
-        *name.add(strcspn(name, c!("\""))) = b'\0';
+pub fn parse_window_name(input: &[u8]) -> String {
+    let end = input.iter().position(|&b| b == 0).unwrap_or(input.len());
+    let mut name = &input[..end];
 
-        if strncmp(name, c!("exec "), sizeof_exec - 1) == 0 {
-            name = name.wrapping_add(sizeof_exec - 1);
-        }
-
-        while *name == b' ' || *name == b'-' {
-            name = name.wrapping_add(1);
-        }
-
-        let mut ptr = strchr(name, b' ' as _);
-        if !ptr.is_null() {
-            *ptr = b'\0' as _;
-        }
-
-        if *name != b'\0' {
-            ptr = name.add(strlen(name) - 1);
-            while ptr > name
-                && !(*ptr).is_ascii_alphanumeric()
-                && !(*ptr).is_ascii_punctuation()
-            {
-                *ptr = b'\0';
-                ptr = ptr.wrapping_sub(1);
-            }
-        }
-
-        let tmp = if *name == b'/' {
-            basename(cstr_to_str(name)).to_string()
-        } else {
-            cstr_to_str(name).to_string()
-        };
-        free(copy as _);
-        tmp
+    if let Some(rest) = name.strip_prefix(b"\"") {
+        name = rest;
     }
+    if let Some(quote) = name.iter().position(|&b| b == b'"') {
+        name = &name[..quote];
+    }
+    if let Some(rest) = name.strip_prefix(b"exec ") {
+        name = rest;
+    }
+    while let [b' ' | b'-', rest @ ..] = name {
+        name = rest;
+    }
+    if let Some(space) = name.iter().position(|&b| b == b' ') {
+        name = &name[..space];
+    }
+    // The first byte stays even if it would be stripped.
+    while let [rest @ .., last] = name
+        && !rest.is_empty()
+        && !last.is_ascii_alphanumeric()
+        && !last.is_ascii_punctuation()
+    {
+        name = rest;
+    }
+
+    if name.starts_with(b"/") {
+        name = basename_bytes(name);
+    }
+    String::from_utf8_lossy(name).into_owned()
 }
 
 #[cfg(test)]
@@ -209,8 +196,7 @@ mod tests {
 
     /// Helper: call `parse_window_name` with a Rust string.
     fn parse(input: &str) -> String {
-        let c = CString::new(input).unwrap();
-        unsafe { parse_window_name(c.as_ptr().cast()) }
+        parse_window_name(input.as_bytes())
     }
 
     // ---------------------------------------------------------------
@@ -302,6 +288,14 @@ mod tests {
     fn relative_path_not_basenamed() {
         // Relative paths are not stripped, only absolute paths starting with /
         assert_eq!(parse("./foo"), "./foo");
+    }
+
+    #[test]
+    fn bytes_that_are_not_utf8() {
+        // The trailing bytes of a character are not alphanumeric, so they
+        // go as C strips them, and other bytes show as U+FFFD.
+        assert_eq!(parse_window_name(b"/usr/bin/caf\xc3\xa9"), "caf");
+        assert_eq!(parse_window_name(b"x\xffy"), "x\u{fffd}y");
     }
 
     // ---------------------------------------------------------------

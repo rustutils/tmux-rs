@@ -177,9 +177,7 @@ pub unsafe fn colour_parse_x11(mut p: *const u8) -> Colour {
         let mut b: u32 = 0;
 
         let mut len = strlen(p);
-        let colour: Colour;
-        let copy: *mut u8;
-        if len == 12
+        let colour: Colour = if len == 12
             && sscanf(
                 p.cast(),
                 c"rgb:%02x/%02x/%02x".as_ptr(),
@@ -203,7 +201,7 @@ pub unsafe fn colour_parse_x11(mut p: *const u8) -> Colour {
                 &raw mut b,
             ) == 3
         {
-            colour = Colour::rgb(r as u8, g as u8, b as u8);
+            Colour::rgb(r as u8, g as u8, b as u8)
         } else if len == 18
             && sscanf(
                 p.cast(),
@@ -221,7 +219,7 @@ pub unsafe fn colour_parse_x11(mut p: *const u8) -> Colour {
                     &raw mut b,
                 ) == 3
         {
-            colour = Colour::rgb((r >> 8) as u8, (g >> 8) as u8, (b >> 8) as u8);
+            Colour::rgb((r >> 8) as u8, (g >> 8) as u8, (b >> 8) as u8)
         } else if (sscanf(
             p.cast(),
             c"cmyk:%lf/%lf/%lf/%lf".as_ptr(),
@@ -242,11 +240,11 @@ pub unsafe fn colour_parse_x11(mut p: *const u8) -> Colour {
             && (0.0..=1.0).contains(&y)
             && (0.0..=1.0).contains(&k)
         {
-            colour = Colour::rgb(
+            Colour::rgb(
                 ((1f64 - c) * (1f64 - k) * 255f64) as u8,
                 ((1f64 - m) * (1f64 - k) * 255f64) as u8,
                 ((1f64 - y) * (1f64 - k) * 255f64) as u8,
-            );
+            )
         } else {
             while len != 0 && *p == b' ' {
                 p = p.add(1);
@@ -255,10 +253,14 @@ pub unsafe fn colour_parse_x11(mut p: *const u8) -> Colour {
             while len != 0 && *p.add(len - 1) == b' ' {
                 len = len.wrapping_sub(1);
             }
-            copy = xstrndup(p, len).cast().as_ptr();
-            colour = Colour::by_name(cstr_to_str(copy)).unwrap_or(Colour::NONE);
-            free(copy as _);
-        }
+            let bytes = std::slice::from_raw_parts(p, len);
+            let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+            // A name that is not UTF-8 is no colour.
+            std::str::from_utf8(&bytes[..end])
+                .ok()
+                .and_then(Colour::by_name)
+                .unwrap_or(Colour::NONE)
+        };
         log_debug!(
             "{}: {} = {}",
             "colour_parseX11",

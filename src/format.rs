@@ -486,8 +486,7 @@ impl format_vars::VarsHost for ServerVars {
             if cmd.is_empty() {
                 cmd = shell.as_os_str().as_bytes().to_vec();
             }
-            let cmd = CString::new(cmd).unwrap();
-            Some(parse_window_name(cmd.as_ptr().cast()).into_bytes())
+            Some(parse_window_name(&cmd).into_bytes())
         }
     }
 
