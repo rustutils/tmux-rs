@@ -1,8 +1,7 @@
 //! Colour constants and tiny pure helpers shared across subsystems.
 //!
 //! A colour is a [`Colour`], which keeps tmux's encoding in an `i32`
-//! and has the flag logic as methods. The `colour_*` functions on a
-//! bare `i32` wrap it until the callers move over (ENG-143).
+//! and has the flag logic as methods (C's `colour_*` functions).
 //!
 //! Colours in tmux are encoded in a single `i32`: the low 24 bits hold the
 //! value, and one of three high flag bits distinguishes a 256-colour palette
@@ -11,8 +10,8 @@
 //! The unflagged 0..=7 range holds basic ANSI colours, and 90..=97 the
 //! bright-ANSI variants.
 //!
-//! Here are the encoding, colours by name and number (colour_fromstring,
-//! colour_tostring, the X11 names of colour_byname), the theme colours
+//! Here are the encoding, colours by name and number ([`Colour::parse`],
+//! [`Colour::name`], the X11 names of [`Colour::by_name`]), the theme colours
 //! with the options that set them and the colours they stand for on a
 //! plain terminal, the colours a client maps them to ([`ThemeColours`])
 //! and the conversions between RGB, 256 and 16 colours. Palettes and the
@@ -117,11 +116,6 @@ pub const COLOUR_THEME_TABLE: [ThemeSlot; COLOUR_THEME_COUNT] = [
         terminal_colour: 5,
     },
 ];
-
-/// The theme colour of slot `n` (`n | COLOUR_FLAG_THEME`).
-pub const fn colour_theme(n: usize) -> i32 {
-    Colour::theme(n).raw()
-}
 
 /// The ANSI colour slot `n` stands for on a plain terminal, 8 (the
 /// default) for a slot that does not exist
@@ -427,31 +421,6 @@ impl fmt::Display for Colour {
     }
 }
 
-/// Return `true` if `c` represents the terminal's *default* foreground or
-/// background colour (ANSI "default-fg" 9 / "default-bg" 9, or the tmux
-/// internal sentinel 8 for "no colour change"). Used by renderers to
-/// decide whether an SGR reset is needed.
-#[expect(non_snake_case)]
-#[inline]
-pub fn COLOUR_DEFAULT(c: i32) -> bool {
-    Colour(c).is_default()
-}
-
-/// Extract the (r, g, b) bytes from a packed RGB colour. Does **not**
-/// check the `COLOUR_FLAG_RGB` tag. Callers that don't know the colour
-/// form must check first.
-#[inline]
-pub fn colour_split_rgb(c: i32) -> (u8, u8, u8) {
-    Colour(c).split_rgb()
-}
-
-/// Pack an RGB triplet into the `i32` colour encoding and set the
-/// `COLOUR_FLAG_RGB` tag. Inverse of [`colour_split_rgb`].
-#[inline]
-pub fn colour_join_rgb(r: u8, g: u8, b: u8) -> i32 {
-    Colour::rgb(r, g, b).raw()
-}
-
 fn colour_dist_sq(r1: i32, g1: i32, b1: i32, r2: i32, g2: i32, b2: i32) -> i32 {
     (r1 - r2) * (r1 - r2) + (g1 - g2) * (g1 - g2) + (b1 - b2) * (b1 - b2)
 }
@@ -464,20 +433,6 @@ fn colour_to_6cube(v: i32) -> i32 {
     } else {
         (v - 35) / 40
     }
-}
-
-/// Convert an RGB triplet to the xterm(1) 256 colour palette.
-///
-/// xterm provides a 6x6x6 colour cube (16 - 231) and 24 greys (232 - 255). We
-/// map our RGB colour to the closest in the cube, also work out the closest
-/// grey, and use the nearest of the two.
-///
-/// Note that the xterm has much lower resolution for darker colours (they are
-/// not evenly spread out), so our 6 levels are not evenly spread: 0x0, 0x5f
-/// (95), 0x87 (135), 0xaf (175), 0xd7 (215) and 0xff (255). Greys are more
-/// evenly spread (8, 18, 28 ... 238).
-pub fn colour_find_rgb(r: u8, g: u8, b: u8) -> i32 {
-    Colour::nearest_256(r, g, b).raw()
 }
 
 fn find_rgb(r: u8, g: u8, b: u8) -> i32 {
@@ -521,33 +476,6 @@ fn find_rgb(r: u8, g: u8, b: u8) -> i32 {
     idx | COLOUR_FLAG_256
 }
 
-/// Colour `c` darkened by `dim` percent (`colour_dim`): a default or
-/// theme colour stays as it is, and 100 or more is black. -1 for a
-/// colour that has no RGB.
-pub fn colour_dim(c: i32, dim: u32) -> i32 {
-    Colour(c).dim(dim).raw()
-}
-
-/// Force colour to RGB if not already.
-pub fn colour_force_rgb(c: i32) -> i32 {
-    Colour(c).force_rgb().raw()
-}
-
-/// Convert colour to a string.
-pub fn colour_tostring(c: i32) -> Cow<'static, str> {
-    Colour(c).name()
-}
-
-/// Convert colour from string.
-pub fn colour_fromstring(s: &str) -> i32 {
-    Colour::parse(s).map_or(-1, Colour::raw)
-}
-
-/// Convert 256 colour to RGB colour.
-pub fn colour_256_to_rgb(c: i32) -> i32 {
-    Colour(c).palette_rgb().raw()
-}
-
 /// The RGB of entry `n` of the 256 colour palette, without a flag.
 fn palette_rgb(n: u8) -> i32 {
     const TABLE: [i32; 256] = [
@@ -585,10 +513,6 @@ fn palette_rgb(n: u8) -> i32 {
     TABLE[usize::from(n)]
 }
 
-pub fn colour_256to16(c: i32) -> i32 {
-    i32::from(Colour(c).to_16())
-}
-
 /// The 16 colour (0 to 15) nearest entry `n` of the 256 colour palette.
 fn palette_to_16(n: u8) -> u8 {
     const TABLE: [u8; 256] = [
@@ -604,10 +528,6 @@ fn palette_to_16(n: u8) -> u8 {
         0, 0, 8, 8, 8, 8, 8, 8, 7, 7, 7, 7, 7, 7, 15, 15, 15, 15, 15, 15,
     ];
     TABLE[usize::from(n)]
-}
-
-pub fn colour_byname(name: &str) -> i32 {
-    Colour::by_name(name).map_or(-1, Colour::raw)
 }
 
 /// An X11 colour name, or greyN or grayN with N a percentage, as RGB.
@@ -1227,6 +1147,48 @@ fn by_name(name: &str) -> Option<Colour> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The colour functions of C on the bare encoding, so the tests can
+    // compare with C's numbers.
+    const fn colour_theme(n: usize) -> i32 {
+        Colour::theme(n).raw()
+    }
+
+    fn colour_split_rgb(c: i32) -> (u8, u8, u8) {
+        Colour(c).split_rgb()
+    }
+
+    fn colour_join_rgb(r: u8, g: u8, b: u8) -> i32 {
+        Colour::rgb(r, g, b).raw()
+    }
+
+    fn colour_find_rgb(r: u8, g: u8, b: u8) -> i32 {
+        Colour::nearest_256(r, g, b).raw()
+    }
+
+    fn colour_dim(c: i32, dim: u32) -> i32 {
+        Colour(c).dim(dim).raw()
+    }
+
+    fn colour_force_rgb(c: i32) -> i32 {
+        Colour(c).force_rgb().raw()
+    }
+
+    fn colour_tostring(c: i32) -> Cow<'static, str> {
+        Colour(c).name()
+    }
+
+    fn colour_fromstring(s: &str) -> i32 {
+        Colour::parse(s).map_or(-1, Colour::raw)
+    }
+
+    fn colour_256to16(c: i32) -> i32 {
+        i32::from(Colour(c).to_16())
+    }
+
+    fn colour_byname(name: &str) -> i32 {
+        Colour::by_name(name).map_or(-1, Colour::raw)
+    }
 
     #[test]
     fn colours_know_their_kind() {

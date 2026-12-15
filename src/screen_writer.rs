@@ -44,7 +44,7 @@ use tmux_utf8::combined::{Combine, utf8_combine};
 
 use crate::window_visible::{PaneFrame, VisibleRanges};
 use crate::{
-    COLOUR_DEFAULT, GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag, GridLineFlag, GridFlags,
+    GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag, GridLineFlag, GridFlags,
     grid_cells_equal, mode_flag, screen, screen_selected, screen_selected_cell,
 };
 
@@ -784,7 +784,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         let sx = self.sx();
         let cy = self.s.cy;
         let gl = self.s.grid.line(self.s.grid.hsize + cy);
-        if gl.celldata.is_empty() && COLOUR_DEFAULT(bg as i32) {
+        if gl.celldata.is_empty() && Colour::from_raw(bg as i32).is_default() {
             return;
         }
         #[cfg(feature = "sixel")]
@@ -815,7 +815,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
             return;
         }
         let gl = self.s.grid.line(self.s.grid.hsize + cy);
-        if cx > sx - 1 || (cx as usize >= gl.celldata.len() && COLOUR_DEFAULT(bg as i32)) {
+        if cx > sx - 1 || (cx as usize >= gl.celldata.len() && Colour::from_raw(bg as i32).is_default()) {
             return;
         }
         #[cfg(feature = "sixel")]

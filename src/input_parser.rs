@@ -33,6 +33,7 @@ mod strings;
 #[cfg(test)]
 mod tests;
 
+use crate::Colour;
 use tmux_utf8::{Utf8Data, Utf8State};
 
 use crate::screen_writer::{ScreenWriter, WriterSink};
@@ -1047,14 +1048,11 @@ fn number(digits: &[u8]) -> Option<i32> {
 /// query was. For a palette entry (OSC 4) `idx` is its number. None when
 /// `c` is no colour.
 pub fn osc_colour_reply(n: u32, idx: i32, c: i32, end: InputEnd) -> Option<Vec<u8>> {
-    if c == -1 {
+    let c = Colour::from_raw(c).force_rgb();
+    if c.is_none() {
         return None;
     }
-    let c = crate::colour::colour_force_rgb(c);
-    if c == -1 {
-        return None;
-    }
-    let (r, g, b) = crate::colour_split_rgb(c);
+    let (r, g, b) = c.split_rgb();
     let colour = format!("rgb:{r:02x}{r:02x}/{g:02x}{g:02x}/{b:02x}{b:02x}");
     let mut reply = if n == 4 {
         format!("\x1b]{n};{idx};{colour}").into_bytes()

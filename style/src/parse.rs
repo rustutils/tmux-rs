@@ -22,7 +22,7 @@
 //! case, apart from `nolink`, which 3.8 compares with strcmp.
 
 use tmux_compat::strtonum_;
-use tmux_types::{Colour, GridAttr, GridCell, GridFlag, colour_tostring};
+use tmux_types::{Colour, GridAttr, GridCell, GridFlag};
 use tmux_utf8::Utf8Data;
 
 use crate::{Align, DefaultType, List, RangeType, Style, StyleLinks};
@@ -51,7 +51,7 @@ fn starts_with_nocase(word: &[u8], prefix: &[u8]) -> bool {
     word.len() >= prefix.len() && word[..prefix.len()].eq_ignore_ascii_case(prefix)
 }
 
-/// A colour named by `text` (colour_fromstring), None for text that is
+/// A colour named by `text` ([`Colour::parse`]), None for text that is
 /// no colour (C's -1).
 fn colour(text: &[u8]) -> Option<Colour> {
     Colour::parse(std::str::from_utf8(text).ok()?)
@@ -84,7 +84,7 @@ impl Style {
             0,
         ),
         ignore: false,
-        fill: 8,
+        fill: Colour::DEFAULT,
         align: Align::Default,
         list: List::Off,
         range_type: RangeType::None,
@@ -208,7 +208,7 @@ impl Style {
                 _ => return Err(StyleError),
             };
         } else if end > 5 && starts_with_nocase(word, b"fill=") {
-            self.fill = colour(&word[5..]).ok_or(StyleError)?.raw();
+            self.fill = colour(&word[5..]).ok_or(StyleError)?;
         } else if end > 4 && starts_with_nocase(word, b"dim=") {
             let value = word[4..].strip_suffix(b"%").unwrap_or(&word[4..]);
             self.dim = number(value, 0, 100).ok_or(StyleError)? as i32;
@@ -368,8 +368,8 @@ impl Style {
             DefaultType::Pop => parts.push("pop-default".to_string()),
             DefaultType::Set => parts.push("set-default".to_string()),
         }
-        if self.fill != 8 {
-            parts.push(format!("fill={}", colour_tostring(self.fill)));
+        if self.fill != Colour::DEFAULT {
+            parts.push(format!("fill={}", self.fill));
         }
         if self.dim != 0 {
             parts.push(format!("dim={}%", self.dim));

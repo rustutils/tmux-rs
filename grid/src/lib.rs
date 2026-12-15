@@ -91,7 +91,7 @@ use std::mem::zeroed;
 use std::ptr::null_mut;
 use std::rc::Rc;
 
-use tmux_types::{COLOUR_DEFAULT, colour_theme_terminal_colour};
+use tmux_types::colour_theme_terminal_colour;
 use tmux_utf8::Utf8Data;
 
 /// Entire Grid of cells.
@@ -891,7 +891,7 @@ impl Grid {
 
         // The region shifted up by one. Insert a new empty line at the lower position.
         self.linedata.insert(lower_abs + 1, GridLine::new());
-        if !COLOUR_DEFAULT(bg as i32) {
+        if !Colour::from_raw(bg as i32).is_default() {
             let sx = self.sx;
             grid_expand_line(self, (lower_abs + 1) as u32, sx, bg);
         }
@@ -932,7 +932,7 @@ impl Grid {
                 sx = celldata_len;
             }
             let mut ox = nx;
-            if COLOUR_DEFAULT(bg as i32) {
+            if Colour::from_raw(bg as i32).is_default() {
                 if px > sx {
                     continue;
                 }
@@ -1022,7 +1022,7 @@ impl Grid {
         // Init src lines that are outside the destination range (they are
         // currently placeholders from the stash step above).
         for yy in py..py + ny {
-            if (yy < dy || yy >= dy + ny) && !COLOUR_DEFAULT(bg as i32) {
+            if (yy < dy || yy >= dy + ny) && !Colour::from_raw(bg as i32).is_default() {
                 let sx = self.sx;
                 grid_expand_line(self, yy, sx, bg);
             }
@@ -1071,7 +1071,7 @@ impl Grid {
     /// `py` is in range (bounds-checked via the `Vec` index panic).
     pub fn empty_line(&mut self, py: u32, bg: u32) {
         self.linedata[py as usize] = GridLine::new();
-        if !COLOUR_DEFAULT(bg as i32) {
+        if !Colour::from_raw(bg as i32).is_default() {
             let sx = self.sx;
             grid_expand_line(self, py, sx, bg);
         }
@@ -3475,11 +3475,7 @@ mod tests {
     #[test]
     fn theme_colours_are_kept_and_written_as_a_plain_terminals() {
         let mut gd = Grid::new(10, 1, 0);
-        let mut gc = make_cell(
-            b'x',
-            tmux_types::colour_theme(8),
-            tmux_types::colour_theme(3),
-        );
+        let mut gc = make_cell(b'x', Colour::theme(8).raw(), Colour::theme(3).raw());
         gc.us = Colour::theme(4);
         gd.set_cell(0, 0, &gc);
         let back = gd.get_cell(0, 0);

@@ -7,7 +7,7 @@ use super::*;
 use crate::screen_writer::testing::{Rec, Recorder, cell, screen};
 use crate::screen_writer::{ScreenWriter, WriterState};
 use crate::{
-    COLOUR_FLAG_256, GRID_ATTR_ALL_UNDERSCORE, GridLineFlag, colour_join_rgb,
+    COLOUR_FLAG_256, GRID_ATTR_ALL_UNDERSCORE, GridLineFlag,
     screen as Screen,
 };
 
@@ -126,7 +126,7 @@ impl InputHost for Host {
             None
         };
         match parts.as_deref() {
-            Some(&[r, g, b]) => colour_join_rgb(r, g, b),
+            Some(&[r, g, b]) => Colour::rgb(r, g, b).raw(),
             _ => -1,
         }
     }
@@ -641,8 +641,8 @@ fn osc_10_and_11_set_palette_without_pane() {
     let mut p = Term::new(20, 5);
     p.feed(b"]10;rgb:ff/00/00");
     p.feed(b"]11;rgb:00/00/ff");
-    assert_eq!(p.host.fg, Some(colour_join_rgb(0xff, 0, 0)));
-    assert_eq!(p.host.bg, Some(colour_join_rgb(0, 0, 0xff)));
+    assert_eq!(p.host.fg, Some(Colour::rgb(0xff, 0, 0).raw()));
+    assert_eq!(p.host.bg, Some(Colour::rgb(0, 0, 0xff).raw()));
     assert!(p.sink.recs.contains(&Rec::FullRedraw));
 }
 
@@ -1177,8 +1177,8 @@ fn a_path_is_stored_for_a_pane() {
 fn the_palette_is_set_asked_for_and_reset() {
     let mut p = Term::pane(20, 5);
     assert_eq!(p.feed(b"\x1b]4;1;#102030;2;rgb:ff/00/00\x07"), []);
-    assert_eq!(p.host.palette[&1], colour_join_rgb(0x10, 0x20, 0x30));
-    assert_eq!(p.host.palette[&2], colour_join_rgb(0xff, 0, 0));
+    assert_eq!(p.host.palette[&1], Colour::rgb(0x10, 0x20, 0x30).raw());
+    assert_eq!(p.host.palette[&2], Colour::rgb(0xff, 0, 0).raw());
     assert_eq!(p.drawn(), [&Rec::FullRedraw]);
 
     assert_eq!(
@@ -1225,8 +1225,8 @@ fn a_full_reset_forgets_the_palette_and_the_cell() {
 fn default_colours_are_set_asked_for_and_reset() {
     let mut p = Term::pane(20, 5);
     p.feed(b"\x1b]10;#112233\x07\x1b]11;#445566\x07");
-    assert_eq!(p.host.fg, Some(colour_join_rgb(0x11, 0x22, 0x33)));
-    assert_eq!(p.host.bg, Some(colour_join_rgb(0x44, 0x55, 0x66)));
+    assert_eq!(p.host.fg, Some(Colour::rgb(0x11, 0x22, 0x33).raw()));
+    assert_eq!(p.host.bg, Some(Colour::rgb(0x44, 0x55, 0x66).raw()));
     assert_eq!(
         p.feed(b"\x1b]10;?\x07\x1b]11;?\x1b\\"),
         [
@@ -1244,7 +1244,7 @@ fn default_colours_are_set_asked_for_and_reset() {
     assert_eq!((p.host.fg, p.host.bg), (Some(8), Some(8)));
     // With an argument the reset is ignored, and so is a bad colour.
     p.feed(b"\x1b]10;#112233\x07\x1b]110;x\x07\x1b]10;nonsense\x07");
-    assert_eq!(p.host.fg, Some(colour_join_rgb(0x11, 0x22, 0x33)));
+    assert_eq!(p.host.fg, Some(Colour::rgb(0x11, 0x22, 0x33).raw()));
 
     // Without a palette nothing is drawn again.
     let mut p = Term::new(20, 5);
@@ -1262,7 +1262,7 @@ fn the_cursor_colour_is_set_asked_for_and_reset() {
     p.screen.default_ccolour = -1;
     assert_eq!(p.replies(b"\x1b]12;?\x07"), "");
     p.feed(b"\x1b]12;#102030\x07");
-    assert_eq!(p.screen.ccolour, colour_join_rgb(0x10, 0x20, 0x30));
+    assert_eq!(p.screen.ccolour, Colour::rgb(0x10, 0x20, 0x30).raw());
     assert_eq!(
         p.replies(b"\x1b]12;?\x1b\\"),
         "\x1b]12;rgb:1010/2020/3030\x1b\\"
@@ -1277,7 +1277,7 @@ fn the_cursor_colour_is_set_asked_for_and_reset() {
 fn a_colour_answer_scales_to_sixteen_bits_and_ends_as_asked() {
     assert_eq!(osc_colour_reply(10, 0, -1, InputEnd::Bel), None);
     assert_eq!(
-        osc_colour_reply(11, 0, colour_join_rgb(1, 0x80, 0xff), InputEnd::St).unwrap(),
+        osc_colour_reply(11, 0, Colour::rgb(1, 0x80, 0xff).raw(), InputEnd::St).unwrap(),
         b"\x1b]11;rgb:0101/8080/ffff\x1b\\"
     );
     // A colour of the 256 colour palette is answered as RGB.
@@ -1640,7 +1640,7 @@ fn an_answer_to_a_later_request_gives_up_the_earlier_ones() {
 fn a_request_nobody_can_answer_is_taken_back() {
     let mut p = Term::pane(20, 5);
     // The answers of the same sequence that waited for it are sent.
-    p.host.palette.insert(2, colour_join_rgb(1, 2, 3));
+    p.host.palette.insert(2, Colour::rgb(1, 2, 3).raw());
     let effects = p.feed(b"\x1b]4;1;?;2;?\x07");
     let id = request_of(&effects).0;
     assert_eq!(

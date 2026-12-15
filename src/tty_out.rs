@@ -1459,9 +1459,8 @@ impl<S: TtySink> TtyOut<'_, S> {
             {
                 c += 90;
             }
-            c = colour_palette_get(palette, c);
-            if c != -1 {
-                gc.fg = Colour::from_raw(c);
+            if let Some(c) = colour_palette_get(palette, Colour::from_raw(c)) {
+                gc.fg = c;
             }
         }
         gc.fg = self.env.theme_colours.map(gc.fg);
@@ -1504,11 +1503,10 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// (`tty_check_bg`).
     pub fn check_bg(&self, palette: Option<&colour_palette>, gc: &mut GridCell) {
         // Perform substitution if this pane has a palette.
-        if !gc.flags.intersects(GridFlag::NOPALETTE) {
-            let c = colour_palette_get(palette, gc.bg.raw());
-            if c != -1 {
-                gc.bg = Colour::from_raw(c);
-            }
+        if !gc.flags.intersects(GridFlag::NOPALETTE)
+            && let Some(c) = colour_palette_get(palette, gc.bg)
+        {
+            gc.bg = c;
         }
         gc.bg = self.env.theme_colours.map(gc.bg);
 
@@ -1551,11 +1549,10 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// (`tty_check_us`).
     pub fn check_us(&self, palette: Option<&colour_palette>, gc: &mut GridCell) {
         // Perform substitution if this pane has a palette.
-        if !gc.flags.intersects(GridFlag::NOPALETTE) {
-            let c = colour_palette_get(palette, gc.us.raw());
-            if c != -1 {
-                gc.us = Colour::from_raw(c);
-            }
+        if !gc.flags.intersects(GridFlag::NOPALETTE)
+            && let Some(c) = colour_palette_get(palette, gc.us)
+        {
+            gc.us = c;
         }
         gc.us = self.env.theme_colours.map(gc.us);
 
@@ -1704,7 +1701,6 @@ impl TtyState {
 pub(crate) mod tests {
     use super::*;
     use crate::tty_code_code::*;
-    use tmux_types::colour_join_rgb;
 
     /// A sink that keeps what was written.
     #[derive(Default)]
@@ -2487,7 +2483,7 @@ pub(crate) mod tests {
 
     #[test]
     fn colours_become_what_the_terminal_has() {
-        let rgb = colour_join_rgb(255, 0, 0);
+        let rgb = Colour::rgb(255, 0, 0).raw();
         let c256 = 196 | COLOUR_FLAG_256;
         let none = GridAttr::empty();
 
@@ -2519,7 +2515,7 @@ pub(crate) mod tests {
 
     #[test]
     fn colours_are_written_in_the_terminals_form() {
-        let rgb = colour_join_rgb(1, 2, 3);
+        let rgb = Colour::rgb(1, 2, 3).raw();
         let c256 = 196 | COLOUR_FLAG_256;
         let none = GridAttr::empty();
 
@@ -2556,8 +2552,8 @@ pub(crate) mod tests {
     fn theme_colours_are_drawn_in_the_clients_colours() {
         let none = GridAttr::empty();
         let many = term(&[], "colors=256:setaf=\\E[38;5;%p1%dm:setab=\\E[48;5;%p1%dm");
-        let cyan = tmux_types::colour_theme(8);
-        let grey = tmux_types::colour_theme(2);
+        let cyan = Colour::theme(8).raw();
+        let grey = Colour::theme(2).raw();
         let mut env = TtyEnv::default();
         // Not worked out: the default colours.
         let mut st = state();
@@ -2569,7 +2565,7 @@ pub(crate) mod tests {
             "^[[38;5;6m^[[48;5;7m"
         );
         // A colour of a slot goes through the terminal's checks.
-        env.theme_colours.0[8] = tmux_types::colour_join_rgb(0x5f, 0x9e, 0xa0);
+        env.theme_colours.0[8] = Colour::rgb(0x5f, 0x9e, 0xa0).raw();
         let mut st = state();
         assert_eq!(
             written_env(&mut st, &many, env, |o| o.attributes(&styled(none, cyan, 8), &plain())),
@@ -2789,7 +2785,7 @@ pub(crate) mod tests {
             "^[[?25h^[[2 q"
         );
         // A colour, once, and back to the terminal's own.
-        look.ccolour = colour_join_rgb(255, 0, 128);
+        look.ccolour = Colour::rgb(255, 0, 128).raw();
         assert_eq!(
             written(&mut st, &term, |o| o.update_mode(cursor, Some(&look))),
             "^[]12;rgb:ff/00/80\\a"

@@ -136,12 +136,12 @@ impl InputHost for PaletteHost {
 
     fn palette_get(&mut self, n: i32) -> i32 {
         // SAFETY: the palette is valid or null, as `new` asks.
-        colour_palette_get(unsafe { self.target.palette.as_ref() }, n)
+        colour_palette_get(unsafe { self.target.palette.as_ref() }, Colour::from_raw(n)).map_or(-1, Colour::raw)
     }
 
     fn palette_set(&mut self, n: i32, c: i32) -> bool {
         // SAFETY: the palette is valid or null, as `new` asks.
-        colour_palette_set(unsafe { self.target.palette.as_mut() }, n, c) != 0
+        colour_palette_set(unsafe { self.target.palette.as_mut() }, n, Colour::from_raw(c)) != 0
     }
 
     fn palette_clear(&mut self) {
@@ -177,7 +177,7 @@ impl InputHost for PaletteHost {
             return -1;
         };
         // SAFETY: a NUL terminated string that lives through the call.
-        unsafe { colour_parse_x11(s.as_ptr().cast()) }
+        unsafe { colour_parse_x11(s.as_ptr().cast()) }.raw()
     }
 }
 

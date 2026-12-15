@@ -42,7 +42,7 @@
 //! when the list is trimmed away entirely, and offsets that go below
 //! zero wrap (the adapter's cursor move clamps them, as in C).
 
-use tmux_grid::{GRID_PADDING_CELL, GridCell, GridFlag};
+use tmux_grid::{Colour, GRID_PADDING_CELL, GridCell, GridFlag};
 pub use tmux_style::{Align, DefaultType, List, RangeType, Style, StyleRange};
 use tmux_utf8::Utf8Data;
 use tmux_utf8::combined::{Combine, utf8_combine};
@@ -100,7 +100,7 @@ pub struct Drawn {
     /// The fill colour (`fill=`): when set, the available width is first
     /// filled with spaces of the default cell with this background,
     /// written from the cursor.
-    pub fill: Option<i32>,
+    pub fill: Option<Colour>,
     /// The runs of cells to write, in order.
     pub puts: Vec<Put>,
     /// The ranges, when asked for.
@@ -731,7 +731,7 @@ pub fn draw<H: DrawHost + ?Sized>(
     let mut focus_start: i32 = -1;
     let mut focus_end: i32 = -1;
     let mut list_state = -1;
-    let mut fill: i32 = -1;
+    let mut fill: Option<Colour> = None;
     let mut list_align = Align::Default;
     let mut open: Option<SectionRange> = None;
     let mut frs: Vec<SectionRange> = Vec::new();
@@ -822,8 +822,8 @@ pub fn draw<H: DrawHost + ?Sized>(
         sy.cell.link = if sy.link != 0 { host.link(sy.link) } else { 0 };
 
         // A fill colour is kept for later.
-        if sy.fill != 8 {
-            fill = sy.fill;
+        if sy.fill != Colour::DEFAULT {
+            fill = Some(sy.fill);
         }
 
         // Push, pop or set the default.
@@ -997,7 +997,7 @@ pub fn draw<H: DrawHost + ?Sized>(
     }
 
     Drawn {
-        fill: (fill != -1).then_some(fill),
+        fill,
         puts: out.puts,
         ranges,
     }

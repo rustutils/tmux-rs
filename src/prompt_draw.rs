@@ -322,8 +322,8 @@ pub unsafe fn prompt_draw(
         let mut gc = e.style.cell;
 
         screen_write_cursormove(ctx, ax as i32, py as i32, 0);
-        if e.style.fill != 8 {
-            screen_write_clearcharacter(ctx, aw, e.style.fill as u32);
+        if e.style.fill != Colour::DEFAULT {
+            screen_write_clearcharacter(ctx, aw, e.style.fill.raw() as u32);
         }
 
         if pl.content_width != 0 {

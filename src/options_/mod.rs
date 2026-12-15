@@ -108,12 +108,11 @@ impl OptionsExt for COptions {
     }
 
     fn parse_colour(s: &str) -> Option<i64> {
-        let colour = colour_fromstring(s);
-        (colour != -1).then_some(i64::from(colour))
+        Colour::parse(s).map(|c| i64::from(c.raw()))
     }
 
     fn print_colour(colour: i64) -> String {
-        colour_tostring(colour as i32).into_owned()
+        Colour::from_raw(colour as i32).to_string()
     }
 
     fn is_suitable_shell(value: &CStr) -> bool {

@@ -278,14 +278,12 @@ impl Host for ServerHost {
     }
 
     fn colour(&self, name: &[u8]) -> Option<i32> {
-        let name = std::str::from_utf8(name).ok()?;
-        let c = colour_fromstring(name);
-        (c != -1).then_some(c)
+        Colour::parse(std::str::from_utf8(name).ok()?).map(Colour::raw)
     }
 
     fn colour_rgb(&self, colour: i32) -> Option<u32> {
-        let c = colour_force_rgb(colour);
-        (c != -1).then_some(c as u32)
+        let c = Colour::from_raw(colour).force_rgb();
+        (!c.is_none()).then_some(c.raw() as u32)
     }
 
     fn fuzzy_match(&self, pattern: &[u8], text: &[u8], width: u32) -> Option<Vec<bool>> {
@@ -763,7 +761,7 @@ impl FormatEnv for TreeEnv {
                 }
             }
         }
-        colour_toescape(colour, background, flags, &theme).map(String::into_bytes)
+        colour_toescape(Colour::from_raw(colour), background, flags, &theme).map(String::into_bytes)
     }
 
     fn logging(&self) -> bool {

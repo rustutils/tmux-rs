@@ -85,7 +85,7 @@ fn parse_us_color() {
 #[test]
 fn parse_fill_color() {
     let sy = parse("fill=yellow").unwrap();
-    assert_eq!(sy.fill, 3); // yellow = 3
+    assert_eq!(sy.fill, Colour::from_raw(3)); // yellow = 3
     assert!(tostring(&sy).contains("fill=yellow"));
 }
 

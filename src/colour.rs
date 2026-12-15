@@ -14,10 +14,6 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use crate::*;
 use crate::options_::{ArrayKey, options, options_array_numbers, options_get};
-pub use tmux_types::{
-    colour_256_to_rgb, colour_256to16, colour_byname, colour_find_rgb, colour_force_rgb,
-    colour_fromstring, colour_tostring,
-};
 
 /// Whether colours are dark or light: what a terminal reports about
 /// itself, and what tmux tells a pane's program (`client_theme`).
@@ -34,13 +30,13 @@ pub enum ClientTheme {
 
 /// The theme a background colour stands for: light when it is bright,
 /// dark otherwise, unknown for no colour or the terminal's default.
-pub fn colour_totheme(c: i32) -> ClientTheme {
-    if c == -1 {
+pub fn colour_totheme(c: Colour) -> ClientTheme {
+    if c.is_none() {
         return ClientTheme::Unknown;
     }
 
-    if c & COLOUR_FLAG_RGB != 0 {
-        let (r, g, b) = colour_split_rgb(c);
+    if c.is_rgb() {
+        let (r, g, b) = c.split_rgb();
         let brightness = i32::from(r) + i32::from(g) + i32::from(b);
         return if brightness > 382 {
             ClientTheme::Light
@@ -49,15 +45,14 @@ pub fn colour_totheme(c: i32) -> ClientTheme {
         };
     }
 
-    if c & COLOUR_FLAG_256 != 0 {
-        return colour_totheme(colour_256_to_rgb(c));
+    if c.is_256() {
+        return colour_totheme(c.palette_rgb());
     }
 
-    match c {
+    match c.raw() {
         0 | 90 => ClientTheme::Dark,
         7 | 97 => ClientTheme::Light,
-        1..=6 => colour_totheme(colour_256_to_rgb(c)),
-        91..=96 => colour_totheme(colour_256_to_rgb(8 + c - 90)),
+        1..=6 | 91..=96 => colour_totheme(c.force_rgb()),
         _ => ClientTheme::Unknown,
     }
 }
@@ -68,8 +63,8 @@ pub(crate) struct colour_palette {
     pub(crate) fg: Colour,
     pub(crate) bg: Colour,
 
-    pub(crate) palette: Option<Box<[i32]>>,
-    pub(crate) default_palette: Option<Box<[i32]>>,
+    pub(crate) palette: Option<Box<[Colour]>>,
+    pub(crate) default_palette: Option<Box<[Colour]>>,
 }
 
 pub fn colour_palette_init() -> colour_palette {
@@ -98,36 +93,29 @@ pub fn colour_palette_free(p: Option<&mut colour_palette>) {
     }
 }
 
-/// Get a colour from a palette.
-pub fn colour_palette_get(p: Option<&colour_palette>, mut c: i32) -> i32 {
-    let Some(p) = p else {
-        return -1;
+/// The colour the palette `p` has for `c` (`colour_palette_get`): for
+/// an ANSI, bright or 256 colour, the pane's entry or else the
+/// pane-colours option's. None when neither has one.
+pub fn colour_palette_get(p: Option<&colour_palette>, c: Colour) -> Option<Colour> {
+    let p = p?;
+    let n = if c.is_bright() {
+        usize::try_from(8 + c.raw() - 90).ok()?
+    } else if c.is_256() {
+        usize::from(c.index())
+    } else if (0..8).contains(&c.raw()) {
+        c.raw() as usize
+    } else {
+        return None;
     };
 
-    if (90..=97).contains(&c) {
-        c = 8 + c - 90;
-    } else if c & COLOUR_FLAG_256 != 0 {
-        c &= !COLOUR_FLAG_256;
-    } else if c >= 8 {
-        return -1;
-    }
-
-    let c = c as usize;
-
-    if let Some(palette) = p.palette.as_ref()
-        && palette[c] != -1
-    {
-        palette[c]
-    } else if let Some(default_palette) = p.default_palette.as_ref()
-        && default_palette[c] != -1
-    {
-        default_palette[c]
-    } else {
-        -1
-    }
+    [p.palette.as_ref(), p.default_palette.as_ref()]
+        .into_iter()
+        .flatten()
+        .map(|palette| palette[n])
+        .find(|c| !c.is_none())
 }
 
-pub fn colour_palette_set(p: Option<&mut colour_palette>, n: i32, c: i32) -> i32 {
+pub fn colour_palette_set(p: Option<&mut colour_palette>, n: i32, c: Colour) -> i32 {
     let Some(p) = p else {
         return 0;
     };
@@ -135,12 +123,12 @@ pub fn colour_palette_set(p: Option<&mut colour_palette>, n: i32, c: i32) -> i32
         return 0;
     }
 
-    if c == -1 && p.palette.is_none() {
+    if c.is_none() && p.palette.is_none() {
         return 0;
     }
 
     if p.palette.is_none() {
-        p.palette = Some(vec![-1; 256].into_boxed_slice());
+        p.palette = Some(vec![Colour::NONE; 256].into_boxed_slice());
     }
     (p.palette.as_mut().unwrap())[n as usize] = c;
 
@@ -162,22 +150,22 @@ pub unsafe fn colour_palette_from_option(p: Option<&mut colour_palette>, oo: *mu
         }
 
         match &mut p.default_palette {
-            None => p.default_palette = Some(vec![-1; 256].into_boxed_slice()),
-            Some(palette) => palette.fill(-1),
+            None => p.default_palette = Some(vec![Colour::NONE; 256].into_boxed_slice()),
+            Some(palette) => palette.fill(Colour::NONE),
         }
 
         for (key, c) in items {
             if let ArrayKey::Number(n) = key
                 && n < 256
             {
-                (p.default_palette.as_mut().unwrap())[n as usize] = c as i32;
+                (p.default_palette.as_mut().unwrap())[n as usize] = Colour::from_raw(c as i32);
             }
         }
     }
 }
 
 // below has the auto generated code I haven't bothered to translate yet
-pub unsafe fn colour_parse_x11(mut p: *const u8) -> i32 {
+pub unsafe fn colour_parse_x11(mut p: *const u8) -> Colour {
     unsafe {
         let mut c: f64 = 0.0;
         let mut m: f64 = 0.0;
@@ -189,7 +177,7 @@ pub unsafe fn colour_parse_x11(mut p: *const u8) -> i32 {
         let mut b: u32 = 0;
 
         let mut len = strlen(p);
-        let colour: i32;
+        let colour: Colour;
         let copy: *mut u8;
         if len == 12
             && sscanf(
@@ -215,7 +203,7 @@ pub unsafe fn colour_parse_x11(mut p: *const u8) -> i32 {
                 &raw mut b,
             ) == 3
         {
-            colour = colour_join_rgb(r as u8, g as u8, b as u8);
+            colour = Colour::rgb(r as u8, g as u8, b as u8);
         } else if len == 18
             && sscanf(
                 p.cast(),
@@ -233,7 +221,7 @@ pub unsafe fn colour_parse_x11(mut p: *const u8) -> i32 {
                     &raw mut b,
                 ) == 3
         {
-            colour = colour_join_rgb((r >> 8) as u8, (g >> 8) as u8, (b >> 8) as u8);
+            colour = Colour::rgb((r >> 8) as u8, (g >> 8) as u8, (b >> 8) as u8);
         } else if (sscanf(
             p.cast(),
             c"cmyk:%lf/%lf/%lf/%lf".as_ptr(),
@@ -254,7 +242,7 @@ pub unsafe fn colour_parse_x11(mut p: *const u8) -> i32 {
             && (0.0..=1.0).contains(&y)
             && (0.0..=1.0).contains(&k)
         {
-            colour = colour_join_rgb(
+            colour = Colour::rgb(
                 ((1f64 - c) * (1f64 - k) * 255f64) as u8,
                 ((1f64 - m) * (1f64 - k) * 255f64) as u8,
                 ((1f64 - y) * (1f64 - k) * 255f64) as u8,
@@ -268,14 +256,14 @@ pub unsafe fn colour_parse_x11(mut p: *const u8) -> i32 {
                 len = len.wrapping_sub(1);
             }
             copy = xstrndup(p, len).cast().as_ptr();
-            colour = colour_byname(cstr_to_str(copy));
+            colour = Colour::by_name(cstr_to_str(copy)).unwrap_or(Colour::NONE);
             free(copy as _);
         }
         log_debug!(
             "{}: {} = {}",
             "colour_parseX11",
             _s(p),
-            colour_tostring(colour)
+            colour
         );
         colour
     }
@@ -288,29 +276,29 @@ mod tests {
     #[test]
     fn test_colour_tostring_256_palette() {
         let c = 100 | COLOUR_FLAG_256;
-        assert_eq!(colour_tostring(c), "colour100");
+        assert_eq!(Colour::from_raw(c).to_string(), "colour100");
 
         let c = COLOUR_FLAG_256;
-        assert_eq!(colour_tostring(c), "colour0");
+        assert_eq!(Colour::from_raw(c).to_string(), "colour0");
 
         let c = 255 | COLOUR_FLAG_256;
-        assert_eq!(colour_tostring(c), "colour255");
+        assert_eq!(Colour::from_raw(c).to_string(), "colour255");
     }
 
     #[test]
     fn test_colour_byname_grey_without_number() {
         // "grey" alone is X11's grey, as in 3.8.
-        assert_eq!(colour_byname("grey"), 0xbebebe | COLOUR_FLAG_RGB);
-        assert_eq!(colour_byname("Gray"), 0xbebebe | COLOUR_FLAG_RGB);
+        assert_eq!(Colour::by_name("grey"), Some(Colour::from_raw(0xbebebe | COLOUR_FLAG_RGB)));
+        assert_eq!(Colour::by_name("Gray"), Some(Colour::from_raw(0xbebebe | COLOUR_FLAG_RGB)));
     }
 
     #[test]
     fn grey_percentages_round_as_in_c() {
         // 2.55 * 90 is a little under 229.5 in double.
-        assert_eq!(colour_byname("gray90"), colour_join_rgb(229, 229, 229));
-        assert_eq!(colour_byname("GREY50"), colour_join_rgb(127, 127, 127));
-        assert_eq!(colour_byname("grey100"), colour_join_rgb(255, 255, 255));
-        assert_eq!(colour_byname("grey101"), -1);
+        assert_eq!(Colour::by_name("gray90"), Some(Colour::rgb(229, 229, 229)));
+        assert_eq!(Colour::by_name("GREY50"), Some(Colour::rgb(127, 127, 127)));
+        assert_eq!(Colour::by_name("grey100"), Some(Colour::rgb(255, 255, 255)));
+        assert_eq!(Colour::by_name("grey101"), None);
     }
 
     #[test]
@@ -327,46 +315,46 @@ mod tests {
         let mut p = colour_palette_init();
 
         // Set colour index 5 to some value
-        let ret = colour_palette_set(Some(&mut p), 5, 0x123456);
+        let ret = colour_palette_set(Some(&mut p), 5, Colour::from_raw(0x123456));
         assert_eq!(ret, 1);
 
         // Get it back
-        let c = colour_palette_get(Some(&p), 5);
-        assert_eq!(c, 0x123456);
+        let c = colour_palette_get(Some(&p), Colour::from_raw(5));
+        assert_eq!(c, Some(Colour::from_raw(0x123456)));
     }
 
     #[test]
     fn test_colour_palette_get_unset_returns_minus_one() {
         let mut p = colour_palette_init();
         // Set one entry to force palette allocation
-        colour_palette_set(Some(&mut p), 0, 42);
+        colour_palette_set(Some(&mut p), 0, Colour::from_raw(42));
 
         // Index 100 was never set, should return -1
-        let c = colour_palette_get(Some(&p), 100 | COLOUR_FLAG_256);
-        assert_eq!(c, -1);
+        let c = colour_palette_get(Some(&p), Colour::from_raw(100 | COLOUR_FLAG_256));
+        assert_eq!(c, None);
     }
 
     #[test]
     fn test_colour_palette_get_none_returns_minus_one() {
-        assert_eq!(colour_palette_get(None, 5), -1);
+        assert_eq!(colour_palette_get(None, Colour::from_raw(5)), None);
     }
 
     #[test]
     fn test_colour_palette_set_none_returns_zero() {
-        assert_eq!(colour_palette_set(None, 5, 42), 0);
+        assert_eq!(colour_palette_set(None, 5, Colour::from_raw(42)), 0);
     }
 
     #[test]
     fn test_colour_palette_set_out_of_range() {
         let mut p = colour_palette_init();
         // n > 255 should return 0 and do nothing
-        assert_eq!(colour_palette_set(Some(&mut p), 256, 42), 0);
+        assert_eq!(colour_palette_set(Some(&mut p), 256, Colour::from_raw(42)), 0);
     }
 
     #[test]
     fn test_colour_palette_clear() {
         let mut p = colour_palette_init();
-        colour_palette_set(Some(&mut p), 5, 42);
+        colour_palette_set(Some(&mut p), 5, Colour::from_raw(42));
         assert!(p.palette.is_some());
 
         colour_palette_clear(Some(&mut p));
@@ -378,8 +366,8 @@ mod tests {
     #[test]
     fn test_colour_palette_free() {
         let mut p = colour_palette_init();
-        colour_palette_set(Some(&mut p), 5, 42);
-        p.default_palette = Some(vec![-1; 256].into_boxed_slice());
+        colour_palette_set(Some(&mut p), 5, Colour::from_raw(42));
+        p.default_palette = Some(vec![Colour::NONE; 256].into_boxed_slice());
 
         colour_palette_free(Some(&mut p));
         assert!(p.palette.is_none());
@@ -389,11 +377,11 @@ mod tests {
     #[test]
     fn test_colour_palette_get_with_256_flag() {
         let mut p = colour_palette_init();
-        colour_palette_set(Some(&mut p), 100, 0xabcdef);
+        colour_palette_set(Some(&mut p), 100, Colour::from_raw(0xabcdef));
 
         // Access via the COLOUR_FLAG_256 stripped index
-        let c = colour_palette_get(Some(&p), 100 | COLOUR_FLAG_256);
-        assert_eq!(c, 0xabcdef);
+        let c = colour_palette_get(Some(&p), Colour::from_raw(100 | COLOUR_FLAG_256));
+        assert_eq!(c, Some(Colour::from_raw(0xabcdef)));
     }
 
     #[test]
@@ -401,28 +389,28 @@ mod tests {
         let mut p = colour_palette_init();
         // Bright colours 90..=97 get remapped: c = 8 + c - 90
         // So 90 => 8, 91 => 9, etc.
-        colour_palette_set(Some(&mut p), 8, 0x111111);
+        colour_palette_set(Some(&mut p), 8, Colour::from_raw(0x111111));
 
-        let c = colour_palette_get(Some(&p), 90);
-        assert_eq!(c, 0x111111);
+        let c = colour_palette_get(Some(&p), Colour::from_raw(90));
+        assert_eq!(c, Some(Colour::from_raw(0x111111)));
     }
 
     #[test]
     fn test_colour_palette_get_out_of_range() {
         let p = colour_palette_init();
         // c >= 8 and not in 90..97 and no 256 flag => -1
-        assert_eq!(colour_palette_get(Some(&p), 50), -1);
+        assert_eq!(colour_palette_get(Some(&p), Colour::from_raw(50)), None);
     }
 
     #[test]
     fn test_colour_palette_default_palette_fallback() {
         let mut p = colour_palette_init();
-        p.default_palette = Some(vec![-1; 256].into_boxed_slice());
-        (p.default_palette.as_mut().unwrap())[3] = 0xfedcba;
+        p.default_palette = Some(vec![Colour::NONE; 256].into_boxed_slice());
+        (p.default_palette.as_mut().unwrap())[3] = Colour::from_raw(0xfedcba);
 
         // No primary palette set, should fall back to default_palette
-        let c = colour_palette_get(Some(&p), 3);
-        assert_eq!(c, 0xfedcba);
+        let c = colour_palette_get(Some(&p), Colour::from_raw(3));
+        assert_eq!(c, Some(Colour::from_raw(0xfedcba)));
     }
 
 }
@@ -434,33 +422,31 @@ mod tests {
 /// them. None for a colour without an escape (none, terminal). A theme
 /// colour is first mapped with `theme`, the colours of the client the
 /// format is for or a plain terminal's without one.
-pub fn colour_toescape(mut colour: i32, bg: bool, flags: term_flags, theme: &ThemeColours) -> Option<String> {
+pub fn colour_toescape(colour: Colour, bg: bool, flags: term_flags, theme: &ThemeColours) -> Option<String> {
     let o = if bg { 40 } else { 30 };
-    colour = theme.map(Colour::from_raw(colour)).raw();
-    if colour == 8 || colour == 9 {
+    let mut colour = theme.map(colour);
+    if colour.is_default() {
         return Some(format!("\x1b[{}m", o + 9));
     }
-    if !flags.intersects(term_flags::TERM_RGBCOLOURS) && colour & COLOUR_FLAG_RGB != 0 {
-        let (r, g, b) = colour_split_rgb(colour);
-        colour = colour_find_rgb(r, g, b);
+    if !flags.intersects(term_flags::TERM_RGBCOLOURS) && colour.is_rgb() {
+        let (r, g, b) = colour.split_rgb();
+        colour = Colour::nearest_256(r, g, b);
     }
-    if !flags.intersects(term_flags::TERM_256COLOURS) && colour & COLOUR_FLAG_256 != 0 {
-        colour = colour_256to16(colour);
+    if !flags.intersects(term_flags::TERM_256COLOURS) && colour.is_256() {
+        colour = Colour::from_raw(i32::from(colour.to_16()));
     }
-    if colour & COLOUR_FLAG_RGB != 0 {
-        let (r, g, b) = colour_split_rgb(colour);
+    if colour.is_rgb() {
+        let (r, g, b) = colour.split_rgb();
         return Some(format!("\x1b[{};2;{r};{g};{b}m", o + 8));
     }
-    if colour & COLOUR_FLAG_256 != 0 {
-        return Some(format!("\x1b[{};5;{}m", o + 8, colour & 0xff));
+    if colour.is_256() {
+        return Some(format!("\x1b[{};5;{}m", o + 8, colour.index()));
     }
-    if (0..=7).contains(&colour) {
-        return Some(format!("\x1b[{}m", colour + o));
+    match colour.raw() {
+        c @ 0..=7 => Some(format!("\x1b[{}m", c + o)),
+        c @ 90..=97 => Some(format!("\x1b[{}m", c + o - 30)),
+        _ => None,
     }
-    if (90..=97).contains(&colour) {
-        return Some(format!("\x1b[{}m", colour + o - 30));
-    }
-    None
 }
 
 #[cfg(test)]
@@ -470,34 +456,34 @@ mod toescape_tests {
     #[test]
     fn a_background_colour_is_a_theme() {
         use ClientTheme::{Dark, Light, Unknown};
-        assert_eq!(colour_totheme(-1), Unknown);
-        assert_eq!(colour_totheme(8), Unknown, "the terminal's default");
-        assert_eq!(colour_totheme(colour_join_rgb(0, 0, 0)), Dark);
-        assert_eq!(colour_totheme(colour_join_rgb(127, 127, 128)), Dark);
-        assert_eq!(colour_totheme(colour_join_rgb(127, 128, 128)), Light);
-        assert_eq!(colour_totheme(17 | COLOUR_FLAG_256), Dark);
-        assert_eq!(colour_totheme(231 | COLOUR_FLAG_256), Light);
-        assert_eq!((colour_totheme(0), colour_totheme(90)), (Dark, Dark));
-        assert_eq!((colour_totheme(7), colour_totheme(97)), (Light, Light));
-        assert_eq!(colour_totheme(4), Dark, "blue");
-        assert_eq!(colour_totheme(93), Light, "bright yellow");
+        assert_eq!(colour_totheme(Colour::from_raw(-1)), Unknown);
+        assert_eq!(colour_totheme(Colour::from_raw(8)), Unknown, "the terminal's default");
+        assert_eq!(colour_totheme(Colour::rgb(0, 0, 0)), Dark);
+        assert_eq!(colour_totheme(Colour::rgb(127, 127, 128)), Dark);
+        assert_eq!(colour_totheme(Colour::rgb(127, 128, 128)), Light);
+        assert_eq!(colour_totheme(Colour::from_raw(17 | COLOUR_FLAG_256)), Dark);
+        assert_eq!(colour_totheme(Colour::from_raw(231 | COLOUR_FLAG_256)), Light);
+        assert_eq!((colour_totheme(Colour::from_raw(0)), colour_totheme(Colour::from_raw(90))), (Dark, Dark));
+        assert_eq!((colour_totheme(Colour::from_raw(7)), colour_totheme(Colour::from_raw(97))), (Light, Light));
+        assert_eq!(colour_totheme(Colour::from_raw(4)), Dark, "blue");
+        assert_eq!(colour_totheme(Colour::from_raw(93)), Light, "bright yellow");
     }
 
     #[test]
     fn escapes() {
         let all = term_flags::TERM_256COLOURS | term_flags::TERM_RGBCOLOURS;
         let t = ThemeColours::terminal();
-        assert_eq!(colour_toescape(1, false, all, &t).as_deref(), Some("\x1b[31m"));
-        assert_eq!(colour_toescape(8, true, all, &t).as_deref(), Some("\x1b[49m"));
-        assert_eq!(colour_toescape(91, false, all, &t).as_deref(), Some("\x1b[91m"));
-        assert_eq!(colour_toescape(200 | COLOUR_FLAG_256, false, all, &t).as_deref(), Some("\x1b[38;5;200m"));
-        let rgb = colour_join_rgb(0x12, 0x34, 0x56);
+        assert_eq!(colour_toescape(Colour::from_raw(1), false, all, &t).as_deref(), Some("\x1b[31m"));
+        assert_eq!(colour_toescape(Colour::from_raw(8), true, all, &t).as_deref(), Some("\x1b[49m"));
+        assert_eq!(colour_toescape(Colour::from_raw(91), false, all, &t).as_deref(), Some("\x1b[91m"));
+        assert_eq!(colour_toescape(Colour::from_raw(200 | COLOUR_FLAG_256), false, all, &t).as_deref(), Some("\x1b[38;5;200m"));
+        let rgb = Colour::rgb(0x12, 0x34, 0x56);
         assert_eq!(colour_toescape(rgb, true, all, &t).as_deref(), Some("\x1b[48;2;18;52;86m"));
         assert!(colour_toescape(rgb, true, term_flags::empty(), &t).is_some_and(|s| !s.contains(";2;")));
         // A theme colour is the client's colour for its slot.
-        assert_eq!(colour_toescape(colour_theme(8), false, all, &t).as_deref(), Some("\x1b[36m"));
+        assert_eq!(colour_toescape(Colour::theme(8), false, all, &t).as_deref(), Some("\x1b[36m"));
         let mut mine = ThemeColours::default();
         mine.0[8] = 100 | COLOUR_FLAG_256;
-        assert_eq!(colour_toescape(colour_theme(8), true, all, &mine).as_deref(), Some("\x1b[48;5;100m"));
+        assert_eq!(colour_toescape(Colour::theme(8), true, all, &mine).as_deref(), Some("\x1b[48;5;100m"));
     }
 }

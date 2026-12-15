@@ -121,7 +121,7 @@ impl DrawHost for Host {
                     };
                     true
                 }
-                ("fill", v) => colour(v).map(|c| sy.fill = c).is_some(),
+                ("fill", v) => colour(v).map(|c| sy.fill = Colour::from_raw(c)).is_some(),
                 ("fg", v) => colour(v)
                     .map(|c| sy.cell.fg = if c == 8 { base.fg } else { Colour::from_raw(c) })
                     .is_some(),
@@ -390,10 +390,13 @@ fn push_pop_and_set_default() {
 #[test]
 fn fill() {
     let d = drawn(4, "a#[fill=green]b");
-    assert_eq!(d.fill, Some(2));
+    assert_eq!(d.fill, Some(Colour::from_raw(2)));
     assert_eq!(drawn(4, "ab").fill, None);
     // The last fill wins.
-    assert_eq!(drawn(4, "#[fill=green]a#[fill=red]b").fill, Some(1));
+    assert_eq!(
+        drawn(4, "#[fill=green]a#[fill=red]b").fill,
+        Some(Colour::from_raw(1))
+    );
 }
 
 #[test]

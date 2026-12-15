@@ -260,7 +260,7 @@ fn tty_keys_colour(text: &[u8]) -> Option<i32> {
     // SAFETY: the pointer is to a NUL terminated string that lives for
     // the call.
     let colour = unsafe { colour_parse_x11(text.as_ptr().cast()) };
-    (colour != -1).then_some(colour)
+    (!colour.is_none()).then_some(colour.raw())
 }
 
 /// The colour in a complete foreground or background colour answer at

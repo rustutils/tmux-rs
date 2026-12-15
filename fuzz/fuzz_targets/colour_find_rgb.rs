@@ -10,7 +10,7 @@ struct RgbInput {
 libfuzzer_sys::fuzz_target!(|input: RgbInput| {
     let RgbInput { r, g, b } = input;
 
-    let current_result = tmux_rs_new::colour::colour_find_rgb(r, g, b);
+    let current_result = tmux_rs_new::Colour::nearest_256(r, g, b).raw();
     let old_result = tmux_rs_old::colour::colour_find_rgb(r, g, b);
 
     assert_eq!(

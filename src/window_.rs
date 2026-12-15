@@ -918,7 +918,7 @@ pub unsafe fn window_apply(w: *mut window, events: Vec<WindowEvent>) {
 
 fn window_pane_get_palette(wp: Option<&window_pane>, c: i32) -> i32 {
     if let Some(wp) = wp {
-        colour_palette_get(Some(&wp.term.palette), c)
+        colour_palette_get(Some(&wp.term.palette), Colour::from_raw(c)).map_or(-1, Colour::raw)
     } else {
         -1
     }
@@ -2009,7 +2009,7 @@ pub unsafe fn window_pane_get_theme(wp: *mut window_pane) -> colour::ClientTheme
 
         // Otherwise a guess from the pane's background, for terminals
         // that report no theme.
-        colour::colour_totheme(window_pane_get_bg(wp))
+        colour::colour_totheme(Colour::from_raw(window_pane_get_bg(wp)))
     }
 }
 

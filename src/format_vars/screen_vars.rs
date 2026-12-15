@@ -6,7 +6,7 @@
 
 use super::pane_vars::of_pane;
 use super::{VarValue, Vars};
-use crate::{ALL_MOUSE_MODES, GridFlag, colour_tostring, mode_flag, screen, screen_cursor_style, window_pane};
+use crate::{ALL_MOUSE_MODES, Colour, GridFlag, mode_flag, screen, screen_cursor_style, window_pane};
 
 /// A value of the screen the lookup's pane shows now.
 fn of_shown(v: &Vars<'_>, f: impl FnOnce(&screen) -> VarValue) -> VarValue {
@@ -76,7 +76,7 @@ pub fn cursor_very_visible(v: &Vars<'_>) -> VarValue {
 pub fn cursor_colour(v: &Vars<'_>) -> VarValue {
     of_shown(v, |s| {
         let colour = if s.ccolour != -1 { s.ccolour } else { s.default_ccolour };
-        colour_tostring(colour).into_owned().into()
+        Colour::from_raw(colour).to_string().into()
     })
 }
 

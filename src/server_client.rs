@@ -499,7 +499,7 @@ pub unsafe fn server_client_update_theme_colours(c: *mut client) {
             2 => true,
             3 => false,
             _ => match (*c).theme {
-                colour::ClientTheme::Unknown => colour::colour_totheme((*c).tty_bg()) == colour::ClientTheme::Light,
+                colour::ClientTheme::Unknown => colour::colour_totheme(Colour::from_raw((*c).tty_bg())) == colour::ClientTheme::Light,
                 theme => theme == colour::ClientTheme::Light,
             },
         };
@@ -508,10 +508,12 @@ pub unsafe fn server_client_update_theme_colours(c: *mut client) {
             let name = if light { slot.light_option } else { slot.dark_option };
             let value = options_get_string_(GLOBAL_OPTIONS, name);
             let expanded = format_expand(ft, value);
-            let parsed = colour_fromstring(&cstr_to_string_lossy(expanded));
+            let parsed = Colour::parse(&cstr_to_string_lossy(expanded));
             free_(expanded);
-            if parsed != -1 && parsed & COLOUR_FLAG_THEME == 0 {
-                *colour = parsed;
+            if let Some(parsed) = parsed
+                && !parsed.is_theme()
+            {
+                *colour = parsed.raw();
             }
         }
         (*c).set_theme_colours(colours);

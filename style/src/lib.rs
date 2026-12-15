@@ -34,7 +34,7 @@ mod parse;
 
 pub use links::StyleLinks;
 pub use parse::StyleError;
-pub use tmux_types::GridCell;
+pub use tmux_types::{Colour, GridCell};
 
 /// Where a style aligns what follows (`align=`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -127,7 +127,7 @@ pub struct Style {
     /// Whether `#[]` is drawn as text (`ignore`).
     pub ignore: bool,
     /// The fill colour (`fill=`), 8 for none.
-    pub fill: i32,
+    pub fill: Colour,
     /// The alignment.
     pub align: Align,
     /// The list state.
@@ -163,7 +163,7 @@ impl Style {
         Self {
             cell: *base,
             ignore: false,
-            fill: 8,
+            fill: Colour::DEFAULT,
             align: Align::Default,
             list: List::Off,
             range_type: RangeType::None,

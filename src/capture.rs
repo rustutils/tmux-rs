@@ -18,6 +18,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::Colour;
 use std::fmt::Write as _;
 use std::io::Write as _;
 
@@ -249,7 +250,6 @@ pub fn dump_grid(grid: &Grid, links: Option<&dyn HyperlinkLookup>) -> Vec<u8> {
 /// One cell of [`dump_grid`] (`cmd_capture_pane_cell`).
 fn dump_cell(buf: &mut Vec<u8>, gc: &GridCell, xx: u32, yy: u32, links: Option<&dyn HyperlinkLookup>) {
     use crate::vis_flags;
-    use tmux_types::colour_tostring;
 
     // C copies the bytes into a string, which ends at a NUL.
     let bytes = &gc.data.data[..usize::from(gc.data.size)];
@@ -274,7 +274,7 @@ fn dump_cell(buf: &mut Vec<u8>, gc: &GridCell, xx: u32, yy: u32, links: Option<&
     if gc.bg.is_256() {
         flags |= GridFlag::BG256;
     }
-    let colour = |c: i32| format!("{}[{:x}]", colour_tostring(c), c);
+    let colour = |c: i32| format!("{}[{:x}]", Colour::from_raw(c), c);
 
     _ = write!(
         buf,
