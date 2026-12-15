@@ -519,6 +519,33 @@ fn server_survives_bad_command_argument_counts() {
     }
 }
 
+/// A server that cannot create its socket tells the client why, and the
+/// client exits 1, as 3.8 does. The directory of the socket is missing.
+#[test]
+fn server_that_cannot_create_its_socket_fails_like_3_8() {
+    let dir = std::env::temp_dir().join(format!("tmux-rs-no-such-dir-{}", std::process::id()));
+    let socket = dir.join("sock");
+    let run = |bin: &std::path::Path| {
+        let out = std::process::Command::new(bin)
+            .arg("-S")
+            .arg(&socket)
+            .args(["-f", "/dev/null", "new-session", "-d"])
+            .env_remove("TMUX")
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+
+    let want = run(&harness::reference_bin());
+    let got = run(&harness::client_bin());
+    assert_eq!(want.0, Some(1), "3.8: {want:?}");
+    assert_eq!(got, want);
+    assert!(got.1.starts_with("error creating "), "{got:?}");
+}
+
 /// `detach-client -E` sends the client the command and the shell to run
 /// it with, and the client runs it in place of itself.
 #[test]

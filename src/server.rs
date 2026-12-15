@@ -320,6 +320,7 @@ pub unsafe fn server_start(
                         .into_owned(),
                 );
                 free_(cause);
+                (*c).retval = 1;
                 (*c).flags |= client_flag::EXIT;
             } else {
                 eprintln!("{}", _s(cause));
@@ -491,6 +492,7 @@ unsafe fn server_accept_fire(readable: bool) {
         let c = server_client_create(newfd);
         if !server_acl_join(c) {
             (*c).exit_message = Some("access not allowed".to_string());
+            (*c).retval = 1;
             (*c).flags |= client_flag::EXIT;
         }
     }
