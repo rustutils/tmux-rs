@@ -554,9 +554,10 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<window_pane>,
             } else {
                 now.c_cc[VERASE] = key as u8;
             }
-            #[cfg(feature = "iutf8")]
+            // Set IUTF8 where the system has it, as tmux's #ifdef IUTF8 does.
+            #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
             {
-                now.c_iflag |= IUTF8;
+                now.c_iflag |= crate::libc::IUTF8;
             }
             if tcsetattr(STDIN_FILENO, TCSANOW, &now) != 0 {
                 _exit(1);

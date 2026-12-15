@@ -35,7 +35,6 @@ members = ["compat", "event", "format", "grid", "log", "protocol", "regsub", "st
 [features]
 default     = ["sixel"]
 cgroups     = []
-iutf8       = []
 ncurses     = []
 nokerninfo  = []
 sixel       = []

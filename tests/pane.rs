@@ -534,3 +534,41 @@ fn kill_pane_all_but_target() {
         .stdout_trimmed();
     assert_eq!(left, keep);
 }
+
+/// A new pane's terminal settings (`stty -g`) match 3.8's, which turns on
+/// IUTF8 so line editing erases whole UTF-8 characters.
+#[test]
+fn new_pane_terminal_settings_like_3_8() {
+    let settings = |bin: std::path::PathBuf| {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let out = dir.path().join("out");
+        let command = format!(
+            "stty -g > {0}.tmp; stty -a >> {0}.tmp; mv {0}.tmp {0}; exec sleep 1000",
+            out.display()
+        );
+        let mut h = TmuxTestHarness::with_bin(bin);
+        h.new_session()
+            .args(["-x", "80", "-y", "24", &command])
+            .run()
+            .assert_success();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !out.exists() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "pane never wrote its settings"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        h.kill_server();
+        std::fs::read_to_string(&out).expect("read settings")
+    };
+    let ours = settings(harness::server_bin());
+    let theirs = settings(harness::reference_bin());
+    assert_eq!(ours, theirs);
+    if cfg!(any(target_os = "linux", target_vendor = "apple")) {
+        assert!(
+            ours.split_whitespace().any(|word| word == "iutf8"),
+            "IUTF8 is off:\n{ours}"
+        );
+    }
+}
