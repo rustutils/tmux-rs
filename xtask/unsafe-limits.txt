@@ -23,7 +23,7 @@
 6 event/src/buf.rs
 7 event/src/lib.rs
 1 grid/src/entry.rs
-44 grid/src/lib.rs
+28 grid/src/lib.rs
 4 log/src/lib.rs
 5 protocol/src/compat.rs
 43 protocol/src/imsg.rs
@@ -79,7 +79,7 @@
 20 src/prompt_draw.rs
 12 src/prompt_history/mod.rs
 16 src/resize.rs
-7 src/screen_.rs
+6 src/screen_.rs
 44 src/screen_redraw.rs
 78 src/screen_write.rs
 38 src/server.rs

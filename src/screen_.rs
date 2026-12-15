@@ -667,12 +667,7 @@ impl screen {
             );
         }
 
-        // SAFETY: reflow asks nothing of its caller beyond the exclusive
-        // borrow it gets here. It is unsafe for the pointers it makes
-        // into its own lines.
-        unsafe {
-            self.grid.reflow(new_x);
-        }
+        self.grid.reflow(new_x);
 
         if cursor {
             (*cx, *cy) = self.grid.unwrap_position(wx, wy);

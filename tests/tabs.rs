@@ -180,6 +180,39 @@ fn a_reflow_of_lines_with_tabs_like_3_8() {
     );
 }
 
+/// Reflow of the grid without tabs: a line wrapped at the pane's width,
+/// a line of wide characters in an RGB colour (an extended line, so its
+/// width is counted cell by cell), empty lines and enough lines for
+/// history, through widths that cut wide characters and back.
+#[test]
+fn a_reflow_of_wrapped_and_wide_lines_like_3_8() {
+    let mut input = Vec::new();
+    for i in 0..60u8 {
+        input.push(b'a' + i % 26);
+    }
+    input.extend_from_slice(b"\r\n\x1b[38;2;10;20;30m");
+    input.extend_from_slice("漢字".repeat(15).as_bytes());
+    input.extend_from_slice(b"\x1b[m\r\n\r\n\r\n");
+    for i in 0..15 {
+        input.extend_from_slice(format!("line {i}\r\n").as_bytes());
+    }
+    input.extend_from_slice(b"partial");
+    let state: &[&str] = &[
+        "display-message",
+        "-p",
+        "#{cursor_x},#{cursor_y} #{history_size}",
+    ];
+    let mut list: Vec<&[&str]> = Vec::new();
+    for width in ["23", "7", "1", "50", "40"] {
+        list.push(Box::leak(Box::new(["resize-window", "-x", width])));
+        list.push(&["capture-pane", "-p", "-N", "-S", "-"]);
+        list.push(&["capture-pane", "-p", "-J", "-S", "-"]);
+        list.push(state);
+    }
+    list.push(&["capture-pane", "-p", "-e", "-S", "-"]);
+    steps_like_3_8((40, 10), &input, &list);
+}
+
 #[test]
 fn copy_mode_copies_tabs_like_3_8() {
     steps_like_3_8(
