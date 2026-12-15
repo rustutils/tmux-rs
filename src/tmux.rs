@@ -272,21 +272,19 @@ unsafe fn make_label(mut label: *const u8) -> Result<*const u8, String> {
     }
 }
 
-pub unsafe fn shell_argv0(shell: *const u8, is_login: c_int) -> *mut u8 {
-    unsafe {
-        let slash = strrchr(shell, b'/' as _);
-        let name = if !slash.is_null() && *slash.add(1) != b'\0' {
-            slash.add(1)
-        } else {
-            shell
-        };
-
-        if is_login != 0 {
-            format_nul!("-{}", _s(name))
-        } else {
-            format_nul!("{}", _s(name))
-        }
+/// The argv[0] to run `shell` with: its last path component, after a
+/// `-` for a login shell.
+pub fn shell_argv0(shell: &[u8], is_login: bool) -> CString {
+    let name = match shell.iter().rposition(|&b| b == b'/') {
+        Some(slash) if slash + 1 < shell.len() => &shell[slash + 1..],
+        _ => shell,
+    };
+    let mut argv0 = Vec::with_capacity(name.len() + 1);
+    if is_login {
+        argv0.push(b'-');
     }
+    argv0.extend_from_slice(name);
+    CString::new(argv0).unwrap_or_default()
 }
 
 pub unsafe fn setblocking(fd: c_int, state: c_int) {
@@ -598,6 +596,15 @@ pub unsafe fn tmux_main(mut argc: i32, mut argv: *mut *mut u8, _env: *mut *mut u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shell_argv0_is_the_last_component() {
+        assert_eq!(shell_argv0(b"/bin/sh", false).as_bytes(), b"sh");
+        assert_eq!(shell_argv0(b"/usr/bin/zsh", true).as_bytes(), b"-zsh");
+        assert_eq!(shell_argv0(b"bash", true).as_bytes(), b"-bash");
+        // A trailing slash keeps the whole path, as 3.8 does.
+        assert_eq!(shell_argv0(b"/odd/", false).as_bytes(), b"/odd/");
+    }
 
     /// A directory `real` and a symbolic link `link` to it.
     fn real_and_link() -> (tempfile::TempDir, PathBuf, PathBuf) {

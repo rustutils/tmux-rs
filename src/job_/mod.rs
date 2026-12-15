@@ -107,7 +107,7 @@ pub unsafe fn job_run(
         let argvp: *mut *mut u8;
         // let mut tty = MaybeUninit::<[c_char; TTY_NAME_MAX]>::uninit();
         let mut tty = [0i8; 64];
-        let argv0: *mut u8;
+        let argv0: CString;
         let oo: *mut options;
 
         'fail: {
@@ -129,7 +129,7 @@ pub unsafe fn job_run(
                     shell = _PATH_BSHELL;
                 }
             }
-            argv0 = shell_argv0(shell, 0);
+            argv0 = shell_argv0(CStr::from_ptr(shell.cast()).to_bytes(), false);
 
             sigfillset(set.as_mut_ptr());
             sigprocmask(SIG_BLOCK, set.as_mut_ptr(), oldset.as_mut_ptr());
@@ -247,7 +247,7 @@ pub unsafe fn job_run(
                         }
                         execl(
                             shell.cast(),
-                            argv0.cast(),
+                            argv0.as_ptr(),
                             c!("-c"),
                             cmd,
                             null_mut::<c_void>(),
@@ -263,7 +263,6 @@ pub unsafe fn job_run(
             }
 
             sigprocmask(SIG_SETMASK, oldset.as_ptr(), null_mut());
-            free_(argv0);
 
             let cmd_bytes = if cmd.is_null() {
                 cmd_stringify_argv(argc, argv).into_bytes()
@@ -311,7 +310,6 @@ pub unsafe fn job_run(
         }
 
         sigprocmask(SIG_SETMASK, oldset.as_ptr(), null_mut());
-        free_(argv0);
         None
     }
 }

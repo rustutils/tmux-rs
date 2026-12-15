@@ -51,18 +51,18 @@ pub static mut CLIENT_EXITREASON: client_exitreason = client_exitreason::CLIENT_
 pub static mut CLIENT_EXITFLAG: i32 = 0;
 pub static mut CLIENT_EXITVAL: i32 = 0;
 static mut CLIENT_EXITTYPE: msgtype = msgtype::MSG_ZERO; // TODO
-static mut CLIENT_EXITSESSION: *mut u8 = null_mut();
+static mut CLIENT_EXITSESSION: Option<String> = None;
 static mut CLIENT_EXITMESSAGE: Option<String> = None;
-static mut CLIENT_EXECSHELL: *mut u8 = null_mut();
-static mut CLIENT_EXECCMD: *mut u8 = null_mut();
+static mut CLIENT_EXECSHELL: Option<CString> = None;
+static mut CLIENT_EXECCMD: Option<CString> = None;
 static mut CLIENT_ATTACHED: i32 = 0;
 static mut CLIENT_FILES: client_files = BTreeMap::new();
 
-pub unsafe fn client_get_lock(lockfile: *mut u8) -> i32 {
+pub unsafe fn client_get_lock(lockfile: &CStr) -> i32 {
     unsafe {
-        log_debug!("lock file is {}", _s(lockfile));
+        log_debug!("lock file is {}", lockfile.to_string_lossy());
 
-        let lockfd = open(lockfile, O_WRONLY | O_CREAT, 0o600);
+        let lockfd = open(lockfile.as_ptr().cast(), O_WRONLY | O_CREAT, 0o600);
         if lockfd == -1 {
             log_debug!("open failed: {}", strerror(errno!()));
             return -1;
@@ -89,7 +89,7 @@ pub unsafe fn client_connect(base: *mut event_base, path: *const u8, flags: clie
         let mut fd;
         let mut lockfd = -1;
         let mut locked: i32 = 0;
-        let mut lockfile: *mut u8 = null_mut();
+        let mut lockfile: Option<CString> = None;
 
         sa.sun_family = AF_UNIX as libc::sa_family_t;
         let size = strlcpy(&raw mut sa.sun_path as _, path, size_of_val(&sa.sun_path));
@@ -126,13 +126,15 @@ pub unsafe fn client_connect(base: *mut event_base, path: *const u8, flags: clie
                     close(fd);
 
                     if locked == 0 {
-                        lockfile = format_nul!("{}.lock", _s(path));
-                        lockfd = client_get_lock(lockfile);
+                        let mut name = CStr::from_ptr(path.cast()).to_bytes().to_vec();
+                        name.extend_from_slice(b".lock");
+                        let name = CString::new(name).unwrap();
+                        lockfd = client_get_lock(&name);
+                        lockfile = Some(name);
                         if lockfd < 0 {
                             log_debug!("didn't get lock ({})", lockfd);
 
-                            free_(lockfile);
-                            lockfile = null_mut();
+                            lockfile = None;
 
                             if lockfd == -2 {
                                 continue 'retry;
@@ -145,18 +147,16 @@ pub unsafe fn client_connect(base: *mut event_base, path: *const u8, flags: clie
                     }
 
                     if lockfd >= 0 && unlink(path) != 0 && errno!() != ENOENT {
-                        free_(lockfile);
                         close(lockfd);
                         return -1;
                     }
-                    fd = server_start(CLIENT_PROC, flags, base, lockfd, lockfile);
+                    fd = server_start(CLIENT_PROC, flags, base, lockfd, lockfile.as_deref());
                 }
 
                 break 'retry;
             }
 
             if locked != 0 && lockfd >= 0 {
-                free_(lockfile);
                 close(lockfd);
             }
             setblocking(fd, 0);
@@ -165,7 +165,6 @@ pub unsafe fn client_connect(base: *mut event_base, path: *const u8, flags: clie
 
         // failed:
         if locked != 0 {
-            free_(lockfile as _);
             close(lockfd);
         }
         close(fd);
@@ -177,17 +176,16 @@ pub unsafe fn client_exit_message() -> Cow<'static, str> {
     match unsafe { CLIENT_EXITREASON } {
         client_exitreason::CLIENT_EXIT_DETACHED => {
             unsafe {
-                if !CLIENT_EXITSESSION.is_null() {
-                    return format!("detached (from session {})", _s(CLIENT_EXITSESSION),).into();
+                if let Some(session) = &*&raw const CLIENT_EXITSESSION {
+                    return format!("detached (from session {session})").into();
                 }
             }
             "detached".into()
         }
         client_exitreason::CLIENT_EXIT_DETACHED_HUP => {
             unsafe {
-                if !CLIENT_EXITSESSION.is_null() {
-                    let tmp = CLIENT_EXITSESSION;
-                    return format!("detached and SIGHUP (from session {})", _s(tmp),).into();
+                if let Some(session) = &*&raw const CLIENT_EXITSESSION {
+                    return format!("detached and SIGHUP (from session {session})").into();
                 }
             }
             "detached and SIGHUP".into()
@@ -269,7 +267,7 @@ pub unsafe extern "C-unwind" fn client_main(
                 fn systemd_activated() -> i32;
             }
             if systemd_activated() != 0 {
-                fd = server_start(CLIENT_PROC, flags, base, 0, null_mut());
+                fd = server_start(CLIENT_PROC, flags, base, 0, None);
             } else {
                 fd = client_connect(base, socket_path().as_ptr().cast(), CLIENT_FLAGS);
             }
@@ -386,7 +384,9 @@ pub unsafe extern "C-unwind" fn client_main(
             if (*&raw const CLIENT_FLAGS).intersects(client_flag::CONTROLCONTROL) {
                 tcsetattr(STDOUT_FILENO, TCSAFLUSH, &saved_tio);
             }
-            client_exec(CLIENT_EXECSHELL, CLIENT_EXECCMD);
+            if let (Some(shell), Some(cmd)) = (&*&raw const CLIENT_EXECSHELL, &*&raw const CLIENT_EXECCMD) {
+                client_exec(shell, Some(cmd));
+            }
         }
 
         // Print the exit message, if any. The streams may still be
@@ -605,16 +605,15 @@ unsafe fn client_send_identify(
 }
 
 #[expect(clippy::deref_addrof)]
-unsafe fn client_exec(shell: *mut u8, shellcmd: *mut u8) {
+unsafe fn client_exec(shell: &CStr, shellcmd: Option<&CStr>) {
     unsafe {
-        log_debug!("shell {}, command {}", _s(shell), _s(shellcmd));
+        log_debug!("shell {}, command {:?}", shell.to_string_lossy(), shellcmd);
         let argv0 = shell_argv0(
-            shell,
-            (*&raw const CLIENT_FLAGS).intersects(client_flag::LOGIN) as c_int,
+            shell.to_bytes(),
+            (*&raw const CLIENT_FLAGS).intersects(client_flag::LOGIN),
         );
 
-        let shell_str = cstr_to_str(shell);
-        std::env::set_var("SHELL", shell_str);
+        std::env::set_var("SHELL", <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(shell.to_bytes()));
 
         proc_clear_signals(CLIENT_PROC, 1);
         proc_unblock_signals();
@@ -625,10 +624,10 @@ unsafe fn client_exec(shell: *mut u8, shellcmd: *mut u8) {
         closefrom(STDERR_FILENO + 1);
 
         execl(
-            shell.cast(),
-            argv0.cast(),
+            shell.as_ptr(),
+            argv0.as_ptr(),
             c"-c".as_ptr(),
-            shellcmd,
+            shellcmd.map_or(null(), CStr::as_ptr),
             null_mut::<c_void>(),
         );
         fatal("execl failed");
@@ -830,7 +829,7 @@ unsafe fn client_dispatch_wait(imsg: *mut imsg) {
                     fatalx("bad MSG_SHELL string");
                 }
 
-                client_exec(data, shell_command().map_or(null_mut(), |c| c.as_ptr().cast_mut().cast()));
+                client_exec(CStr::from_ptr(data.cast()), shell_command());
             }
             msgtype::MSG_DETACH | msgtype::MSG_DETACHKILL => {
                 proc_send(CLIENT_PEER, msgtype::MSG_EXITING, -1, null_mut(), 0);
@@ -904,7 +903,7 @@ unsafe fn client_dispatch_attached(imsg: *mut imsg) {
                     fatalx("bad MSG_DETACH string");
                 }
 
-                CLIENT_EXITSESSION = xstrdup(data).as_ptr();
+                CLIENT_EXITSESSION = Some(CStr::from_ptr(data.cast()).to_string_lossy().into_owned());
                 CLIENT_EXITTYPE = mht;
                 if (*imsg).hdr.type_ == msgtype::MSG_DETACHKILL as u32 {
                     CLIENT_EXITREASON = client_exitreason::CLIENT_EXIT_DETACHED_HUP;
@@ -917,8 +916,8 @@ unsafe fn client_dispatch_attached(imsg: *mut imsg) {
                 if datalen == 0 || *data.add(datalen - 1) != b'\0' || strlen(data) + 1 == datalen {
                     fatalx("bad MSG_EXEC string");
                 }
-                CLIENT_EXECCMD = xstrdup(data).as_ptr();
-                CLIENT_EXECSHELL = xstrdup(data.add(strlen(data) + 1)).as_ptr();
+                CLIENT_EXECCMD = Some(CStr::from_ptr(data.cast()).to_owned());
+                CLIENT_EXECSHELL = Some(CStr::from_ptr(data.add(strlen(data) + 1).cast()).to_owned());
 
                 CLIENT_EXITTYPE = mht;
                 proc_send(CLIENT_PEER, msgtype::MSG_EXITING, -1, null_mut(), 0);

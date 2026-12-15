@@ -91,7 +91,7 @@
 12 src/spawn.rs
 48 src/status.rs
 4 src/style_.rs
-23 src/tmux.rs
+21 src/tmux.rs
 44 src/tty_.rs
 4 src/tty_draw.rs
 6 src/tty_keys.rs

@@ -202,7 +202,7 @@ pub unsafe fn server_start(
     flags: client_flag,
     base: *mut event_base,
     lockfd: c_int,
-    lockfile: *mut u8,
+    lockfile: Option<&CStr>,
 ) -> c_int {
     unsafe {
         let mut fd = 0;
@@ -210,7 +210,7 @@ pub unsafe fn server_start(
         let mut oldset: sigset_t = zeroed();
 
         let mut c: *mut client = null_mut();
-        let mut cause: *mut u8 = null_mut();
+        let mut cause: Option<String> = None;
 
         sigfillset(&raw mut set);
         sigprocmask(SIG_BLOCK, &raw const set, &raw mut oldset);
@@ -286,14 +286,22 @@ pub unsafe fn server_start(
 
         if cfg!(feature = "systemd") {
             // TODO we could be truncating important bits
-            SERVER_FD =
-                crate::compat::systemd::systemd_create_socket(flags.bits() as i32, &raw mut cause);
+            let mut systemd_cause: *mut u8 = null_mut();
+            SERVER_FD = crate::compat::systemd::systemd_create_socket(
+                flags.bits() as i32,
+                &raw mut systemd_cause,
+            );
+            if !systemd_cause.is_null() {
+                cause = Some(cstr_to_string_lossy(systemd_cause));
+                // The C code allocated it with malloc.
+                libc::free(systemd_cause.cast());
+            }
         } else {
             match server_create_socket(flags) {
                 Ok(fd) => SERVER_FD = fd,
                 Err(msg) => {
                     SERVER_FD = -1;
-                    cause = format_nul!("{}", msg);
+                    cause = Some(msg.to_string());
                 }
             }
         }
@@ -307,23 +315,19 @@ pub unsafe fn server_start(
         }
 
         if lockfd >= 0 {
-            unlink(lockfile);
-            free_(lockfile);
+            if let Some(lockfile) = lockfile {
+                unlink(lockfile.as_ptr().cast());
+            }
             close(lockfd);
         }
 
-        if !cause.is_null() {
+        if let Some(cause) = cause {
             if !c.is_null() {
-                (*c).exit_message = Some(
-                    std::ffi::CStr::from_ptr(cause.cast())
-                        .to_string_lossy()
-                        .into_owned(),
-                );
-                free_(cause);
+                (*c).exit_message = Some(cause);
                 (*c).retval = 1;
                 (*c).flags |= client_flag::EXIT;
             } else {
-                eprintln!("{}", _s(cause));
+                eprintln!("{cause}");
                 libc::exit(1);
             }
         }
