@@ -98,7 +98,7 @@ pub struct ChooseMode<D, I> {
     zoomed: Cell<i32>,
 
     wp: Option<PaneId>,
-    menu: &'static [menu_item],
+    menu: &'static [ModeMenuItem],
     cbs: ModeTreeCallbacks<D, I>,
 
     /// The items with the mode's values, the lines and the place in them.
@@ -223,11 +223,11 @@ impl TreeMenu {
     }
 }
 
-static MODE_TREE_MENU_ITEMS: [menu_item; 4] = [
-    menu_item::new("Scroll Left", '<' as u64, null_mut()),
-    menu_item::new("Scroll Right", '>' as u64, null_mut()),
-    menu_item::new("", KEYC_NONE, null_mut()),
-    menu_item::new("Cancel", 'q' as u64, null_mut()),
+static MODE_TREE_MENU_ITEMS: [ModeMenuItem; 4] = [
+    ModeMenuItem::new("Scroll Left", '<' as u64),
+    ModeMenuItem::new("Scroll Right", '>' as u64),
+    ModeMenuItem::new("", KEYC_NONE),
+    ModeMenuItem::new("Cancel", 'q' as u64),
 ];
 
 /// Swaps the current line's item with the next one at the same depth
@@ -394,7 +394,7 @@ pub unsafe fn mode_tree_start<D, I: Clone>(
     args: *mut args,
     cbs: ModeTreeCallbacks<D, I>,
     data: D,
-    menu: &'static [menu_item],
+    menu: &'static [ModeMenuItem],
     order_seq: &'static [SortOrder],
 ) -> Rc<ChooseMode<D, I>> {
     unsafe {

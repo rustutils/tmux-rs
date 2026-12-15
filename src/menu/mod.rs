@@ -83,7 +83,7 @@ pub enum MenuOwner {
 /// As `menu_add_item`.
 pub unsafe fn menu_add_items(
     menu: &mut Menu,
-    items: &[menu_item],
+    items: &[ModeMenuItem],
     qitem: *mut cmdq_item,
     c: *mut client,
     fs: *mut cmd_find_state,
@@ -96,7 +96,7 @@ pub unsafe fn menu_add_items(
 }
 
 /// Adds `item` to `menu`, or a separator for None or an item without a
-/// name. The name and the command are formats, expanded with `qitem`,
+/// name. The name is a format, expanded with `qitem`,
 /// `c` and `fs` (if not null). An item whose name expands to nothing is
 /// left out. The name is cut to fit the client, with the item's key on
 /// the right if there is room.
@@ -105,7 +105,7 @@ pub unsafe fn menu_add_items(
 /// `c` must be a valid client, `qitem` and `fs` valid or null.
 pub unsafe fn menu_add_item(
     menu: &mut Menu,
-    item: Option<&menu_item>,
+    item: Option<&ModeMenuItem>,
     qitem: *mut cmdq_item,
     c: *mut client,
     fs: *mut cmd_find_state,
@@ -119,26 +119,14 @@ pub unsafe fn menu_add_item(
         let s0 = if !fs.is_null() {
             format_single_from_state(qitem, item.name.as_bytes(), c, fs)
         } else {
-            format_single(qitem, &item.name, c, null_mut(), None, null_mut())
+            format_single(qitem, item.name, c, null_mut(), None, null_mut())
         };
         let name = s0.into_bytes();
-        // The command is expanded only for a name that is not empty.
         if name.is_empty() {
             return;
         }
 
-        let cmd: *const u8 = item.command.as_ptr();
-        let command = if cmd.is_null() {
-            None
-        } else {
-            let s1 = if !fs.is_null() {
-                format_single_from_state(qitem, CStr::from_ptr(cmd.cast()).to_bytes(), c, fs)
-            } else {
-                format_single_bytes(qitem, cmd, c, null_mut(), None, null_mut())
-            };
-            Some(s1.into_bytes())
-        };
-        menu.add_expanded(&name, item.key, command.as_deref(), (*c).tty_size().sx);
+        menu.add_expanded(&name, item.key, None, (*c).tty_size().sx);
     }
 }
 

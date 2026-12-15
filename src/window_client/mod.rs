@@ -24,15 +24,15 @@ static WINDOW_CLIENT_DEFAULT_FORMAT: &str =
 static WINDOW_CLIENT_DEFAULT_KEY_FORMAT: &str =
     "#{?#{e|<:#{line},10},#{line},#{e|<:#{line},36},M-#{a:#{e|+:97,#{e|-:#{line},10}}}}";
 
-static WINDOW_CLIENT_MENU_ITEMS: [menu_item; 8] = [
-    menu_item::new("Detach", b'd' as _, null()),
-    menu_item::new("Detach Tagged", b'D' as _, null()),
-    menu_item::new("", KEYC_NONE, null()),
-    menu_item::new("Tag", b't' as _, null()),
-    menu_item::new("Tag All", b'\x14' as _, null()),
-    menu_item::new("Tag None", b'T' as _, null()),
-    menu_item::new("", KEYC_NONE, null()),
-    menu_item::new("Cancel", b'q' as _, null()),
+static WINDOW_CLIENT_MENU_ITEMS: [ModeMenuItem; 8] = [
+    ModeMenuItem::new("Detach", b'd' as _),
+    ModeMenuItem::new("Detach Tagged", b'D' as _),
+    ModeMenuItem::new("", KEYC_NONE),
+    ModeMenuItem::new("Tag", b't' as _),
+    ModeMenuItem::new("Tag All", b'\x14' as _),
+    ModeMenuItem::new("Tag None", b'T' as _),
+    ModeMenuItem::new("", KEYC_NONE),
+    ModeMenuItem::new("Cancel", b'q' as _),
 ];
 
 pub static WINDOW_CLIENT_MODE: window_mode = window_mode {

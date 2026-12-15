@@ -1035,21 +1035,15 @@ unsafe fn screen_size_y(s: *const screen) -> u32 {
     unsafe { (*s).grid.sy }
 }
 
-/// Menu.
-
-#[derive(Default)]
-struct menu_item {
-    name: Cow<'static, str>,
+/// An item of a choose mode's menu: a name, or empty for a separator,
+/// and the key it sends to the mode.
+struct ModeMenuItem {
+    name: &'static str,
     key: KeyCode,
-    command: SyncCharPtr,
 }
-impl menu_item {
-    const fn new(name: &'static str, key: KeyCode, command: *const u8) -> Self {
-        Self {
-            name: Cow::Borrowed(name),
-            key,
-            command: SyncCharPtr(command),
-        }
+impl ModeMenuItem {
+    const fn new(name: &'static str, key: KeyCode) -> Self {
+        Self { name, key }
     }
 }
 

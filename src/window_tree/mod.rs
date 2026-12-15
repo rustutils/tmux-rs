@@ -50,19 +50,19 @@ const WINDOW_TREE_DEFAULT_KEY_FORMAT: &CStr = cstring_concat!(
     "}"
 );
 
-static WINDOW_TREE_MENU_ITEMS: [menu_item; 12] = [
-    menu_item::new("Select", b'\r' as KeyCode, null()),
-    menu_item::new("Expand", keyc::KEYC_RIGHT as KeyCode, null()),
-    menu_item::new("Mark", 'm' as KeyCode, null()),
-    menu_item::new("", KEYC_NONE, null()),
-    menu_item::new("Tag", b't' as KeyCode, null()),
-    menu_item::new("Tag All", b'\x14' as KeyCode, null()),
-    menu_item::new("Tag None", b'T' as KeyCode, null()),
-    menu_item::new("", KEYC_NONE, null()),
-    menu_item::new("Kill", b'x' as KeyCode, null()),
-    menu_item::new("Kill Tagged", b'X' as KeyCode, null()),
-    menu_item::new("", KEYC_NONE, null()),
-    menu_item::new("Cancel", b'q' as KeyCode, null()),
+static WINDOW_TREE_MENU_ITEMS: [ModeMenuItem; 12] = [
+    ModeMenuItem::new("Select", b'\r' as KeyCode),
+    ModeMenuItem::new("Expand", keyc::KEYC_RIGHT as KeyCode),
+    ModeMenuItem::new("Mark", 'm' as KeyCode),
+    ModeMenuItem::new("", KEYC_NONE),
+    ModeMenuItem::new("Tag", b't' as KeyCode),
+    ModeMenuItem::new("Tag All", b'\x14' as KeyCode),
+    ModeMenuItem::new("Tag None", b'T' as KeyCode),
+    ModeMenuItem::new("", KEYC_NONE),
+    ModeMenuItem::new("Kill", b'x' as KeyCode),
+    ModeMenuItem::new("Kill Tagged", b'X' as KeyCode),
+    ModeMenuItem::new("", KEYC_NONE),
+    ModeMenuItem::new("Cancel", b'q' as KeyCode),
 ];
 
 pub static WINDOW_TREE_MODE: window_mode = window_mode {
