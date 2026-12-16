@@ -28,7 +28,7 @@ use crate::cmd::cmd_queue::CmdqItem;
 use crate::cmd::pane_op::{FloatingArgs, TiledSize, percentage_and_expand};
 use crate::events::events_fire_window;
 use crate::format::format_single_from_target;
-use crate::options::{options_get_number___, options_get_string_};
+use crate::options::{options_get_number_as, options_get_string};
 use crate::resize::recalculate_sizes;
 use crate::screen_redraw::redraw_invalidate_scene;
 use crate::server_fn::server_redraw_window;
@@ -525,7 +525,7 @@ unsafe fn layout_set_arrange(w: *mut Window, layout: usize) {
         let name = set::LAYOUT_SETS[layout];
         layout_print_cell(&*w, (*w).state.layout.root(), name);
         let options = (*w).options;
-        let bytes = |name: &str| CStr::from_ptr(options_get_string_(options, name).cast()).to_bytes().to_vec();
+        let bytes = |name: &str| CStr::from_ptr(options_get_string(options, name).cast()).to_bytes().to_vec();
         let main_pane_height = bytes("main-pane-height");
         let main_pane_width = bytes("main-pane-width");
         let other_pane_height = bytes("other-pane-height");
@@ -539,7 +539,7 @@ unsafe fn layout_set_arrange(w: *mut Window, layout: usize) {
             main_pane_width: &main_pane_width,
             other_pane_height: &other_pane_height,
             other_pane_width: &other_pane_width,
-            max_columns: options_get_number___::<i64>(&*options, "tiled-layout-max-columns") as u32,
+            max_columns: options_get_number_as::<i64>(&*options, "tiled-layout-max-columns") as u32,
         };
         let events = (*w).state.layout.set_select(layout, &input);
         if !events.is_empty() {

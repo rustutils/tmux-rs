@@ -24,7 +24,7 @@ use crate::cmd_parse::cmd_parse_and_append;
 use crate::format::{FormatTree, format_add_bytes, format_create_defaults, format_free};
 use crate::hyperlinks::HyperlinksRef;
 use crate::menu::{MenuFlags, MenuOutcome, MenuOwner, menu_add_items, menu_create, menu_display};
-use crate::options::options_get_number_;
+use crate::options::options_get_number;
 use crate::prompt::{CallbackResult, Fire, KeyResult};
 use crate::prompt_draw::{
     OwnedPrompt, answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup,
@@ -772,7 +772,7 @@ pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
         let oo = if s.is_null() { GLOBAL_S_OPTIONS } else { (*s).options };
 
         mode_tree_clear_prompt(mode);
-        mode.prompt_top.set(options_get_number_(oo, "status-position") == 0);
+        mode.prompt_top.set(options_get_number(oo, "status-position") == 0);
 
         let setup = prompt_setup(s, null_mut(), prompt, input, ty, flags | PromptFlags::PROMPT_ISMODE);
         let client = if c.is_null() { None } else { Some((*c).id) };

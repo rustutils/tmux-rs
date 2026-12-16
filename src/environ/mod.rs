@@ -22,7 +22,7 @@ use std::os::unix::ffi::OsStrExt;
 
 pub use self::store::{Environ, EnvironEntry, EnvironFlags, ProcessVars};
 use crate::global::with_global_environ;
-use crate::options::{Options, options_array_strings, options_get, options_get_string_};
+use crate::options::{Options, options_array_strings, options_get, options_get_string};
 use crate::tmux::{GLOBAL_OPTIONS, getversion, socket_path};
 use crate::{Session, libc};
 
@@ -145,7 +145,7 @@ pub fn environ_log_fmt(env: &Environ, args: std::fmt::Arguments) {
 /// exist.
 pub unsafe fn environ_for_session(s: *mut Session, no_term: bool) -> Environ {
     unsafe {
-        let term = (!no_term).then(|| options_get_string_(GLOBAL_OPTIONS, "default-terminal"));
+        let term = (!no_term).then(|| options_get_string(GLOBAL_OPTIONS, "default-terminal"));
         let idx = if s.is_null() { -1 } else { (*s).id as i32 };
         let mut tmux = socket_path().to_bytes().to_vec();
         tmux.extend_from_slice(format!(",{},{}", std::process::id(), idx).as_bytes());

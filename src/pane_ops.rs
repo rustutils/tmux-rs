@@ -49,7 +49,7 @@ use crate::layout::{
 use crate::links::WinlinkId;
 use crate::names::default_window_name;
 use crate::options::{
-    options_get_number___, options_get_string_, options_search, options_set_number,
+    options_get_number_as, options_get_string, options_search, options_set_number,
     options_set_parent, options_set_string, options_set_string_bytes,
 };
 use crate::resize::recalculate_sizes;
@@ -466,7 +466,7 @@ unsafe fn select_pane(item: *mut CmdqItem, select: SelectPane) -> Result<(), Str
                 | WindowPaneFlags::PANE_THEMECHANGED;
         }
         if select.print_style {
-            cmdq_print!(item, "{}", _s(options_get_string_(oo, "window-style")));
+            cmdq_print!(item, "{}", _s(options_get_string(oo, "window-style")));
             return Ok(());
         }
 
@@ -1292,7 +1292,7 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
         colour_palette_from_option(Some(&mut (*wp).term.palette), (*wp).options);
 
         if idx == -1 {
-            idx = -1 - options_get_number___::<i32>(&*(*dst_s).options, "base-index");
+            idx = -1 - options_get_number_as::<i32>(&*(*dst_s).options, "base-index");
         }
         let wl = winlink_of(Some(session_attach(dst_s, w, idx)?));
         events_fire_window("window-created", w);

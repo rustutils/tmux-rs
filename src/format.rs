@@ -33,7 +33,7 @@ use crate::global::with_links;
 use crate::libc::{getpwuid, getuid, time_t, uid_t};
 use crate::links::{Winlink, WinlinkId};
 use crate::names::parse_window_name;
-use crate::options::{options_get_number___, options_get_string_};
+use crate::options::{options_get_number_as, options_get_string};
 use crate::osdep::{osdep_get_cwd, osdep_get_name};
 use crate::paste::{PasteBuffer, paste_get_top};
 use crate::proc::proc_get_peer_uid;
@@ -423,7 +423,7 @@ impl format_vars::VarsHost for ServerVars {
 
     fn window_option(&self, w: &Window, name: &str) -> i64 {
         // SAFETY: a window's options live as long as the window.
-        unsafe { options_get_number___(&*w.options, name) }
+        unsafe { options_get_number_as(&*w.options, name) }
     }
 
     fn marked_session(&self) -> Option<SessionId> {
@@ -475,7 +475,7 @@ impl format_vars::VarsHost for ServerVars {
 
     fn pane_option(&self, wp: &WindowPane, name: &str) -> i64 {
         // SAFETY: a pane's options live as long as the pane.
-        unsafe { options_get_number___(&*wp.options, name) }
+        unsafe { options_get_number_as(&*wp.options, name) }
     }
 
     fn pane_styles(&self, wp: &WindowPane) -> (GridCell, GridCell) {
@@ -968,7 +968,7 @@ pub unsafe fn format_defaults_paste_buffer(ft: *mut FormatTree, pb: PasteBuffer)
 /// # Safety
 /// The global options must exist.
 pub unsafe fn format_word_separators() -> &'static std::ffi::CStr {
-    unsafe { std::ffi::CStr::from_ptr(options_get_string_(GLOBAL_S_OPTIONS, "word-separators").cast()) }
+    unsafe { std::ffi::CStr::from_ptr(options_get_string(GLOBAL_S_OPTIONS, "word-separators").cast()) }
 }
 
 /// Fuzz-friendly wrapper: expands a format string with FORMAT_NOJOBS and null

@@ -26,7 +26,7 @@ use std::os::unix::ffi::OsStrExt;
 pub use store::{HistoryPositions, PromptHistory, PromptType};
 
 use crate::global::with_prompt_history;
-use crate::options::{options_get_number_, options_get_string_};
+use crate::options::{options_get_number, options_get_string};
 use crate::tmux::{GLOBAL_OPTIONS, find_home};
 
 /// The prompt-history-limit option.
@@ -35,7 +35,7 @@ use crate::tmux::{GLOBAL_OPTIONS, find_home};
 /// The global options must exist.
 unsafe fn history_limit() -> usize {
     // SAFETY: the caller guarantees GLOBAL_OPTIONS is valid.
-    let limit = unsafe { options_get_number_(GLOBAL_OPTIONS, "prompt-history-limit") };
+    let limit = unsafe { options_get_number(GLOBAL_OPTIONS, "prompt-history-limit") };
     usize::try_from(limit).unwrap_or(0)
 }
 
@@ -46,8 +46,8 @@ unsafe fn history_limit() -> usize {
 /// The global options must exist.
 unsafe fn history_file() -> Option<std::path::PathBuf> {
     // SAFETY: the caller guarantees GLOBAL_OPTIONS is valid.
-    let option = unsafe { options_get_string_(GLOBAL_OPTIONS, "history-file") };
-    // SAFETY: options_get_string_ returns a valid string.
+    let option = unsafe { options_get_string(GLOBAL_OPTIONS, "history-file") };
+    // SAFETY: options_get_string returns a valid string.
     let option = unsafe { std::ffi::CStr::from_ptr(option.cast()) }.to_bytes();
     let option = std::str::from_utf8(option).ok()?;
     if option.starts_with('/') {

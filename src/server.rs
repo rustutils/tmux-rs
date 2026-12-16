@@ -38,7 +38,7 @@ use crate::libc::{
 };
 use crate::links::WinlinkId;
 use crate::message_log::message_log_reset;
-use crate::options::{options_get_number_, options_set_number};
+use crate::options::{options_get_number, options_set_number};
 use crate::proc::{
     proc_clear_signals, proc_fork_and_daemon, proc_loop, proc_set_signals, proc_start,
     proc_toggle_log,
@@ -403,11 +403,11 @@ pub unsafe fn server_loop() -> i32 {
 
         server_client_loop();
 
-        if options_get_number_(GLOBAL_OPTIONS, "exit-empty") == 0 && SERVER_EXIT == 0 {
+        if options_get_number(GLOBAL_OPTIONS, "exit-empty") == 0 && SERVER_EXIT == 0 {
             return 0;
         }
 
-        if options_get_number_(GLOBAL_OPTIONS, "exit-unattached") == 0
+        if options_get_number(GLOBAL_OPTIONS, "exit-unattached") == 0
             && !(*(&raw mut SESSIONS)).is_empty()
         {
             return 0;

@@ -33,7 +33,7 @@ use tmux_utf8::Utf8Data;
 use crate::format::{format_create_defaults, format_free};
 use crate::layout::pane_layout_cell;
 use crate::menu::{client_menu, window_menu};
-use crate::options::options_get_number_;
+use crate::options::options_get_number;
 use crate::redraw_scene::{Border, Scene, SceneInput, ScenePane, Span, SpanData, SpanType};
 use crate::screen_write::screen_write_stop_sync;
 use crate::server::{MARKED_PANE, server_is_marked};
@@ -177,7 +177,7 @@ unsafe fn redraw_scene_input(c: *mut Client, w: *mut Window) -> SceneInput {
     unsafe {
         let wo = (*w).options;
         let (ox, oy, sx, sy) = redraw_get_window_offset(c);
-        let indicators = PaneBorderIndicator::try_from(options_get_number_(wo, "pane-border-indicators") as i32)
+        let indicators = PaneBorderIndicator::try_from(options_get_number(wo, "pane-border-indicators") as i32)
             .unwrap_or(PaneBorderIndicator::Off);
         let geometry = window_geometry(w);
         SceneInput {
@@ -301,7 +301,7 @@ unsafe fn redraw_set_draw_context(c: *mut Client, cs: Rc<ClientScene>, flags: Re
                 null_mut()
             },
             status_lines: status_line_size(c),
-            status_top: options_get_number_((*s).options, "status-position") == 0,
+            status_top: options_get_number((*s).options, "status-position") == 0,
             isolates: (*c).flags.intersects(ClientFlag::UTF8) && (*c).with_tty_term(|t| tty_term_has(t, TtyCodeCode::Bidi)),
             default_border: None,
             flags,
@@ -343,7 +343,7 @@ unsafe fn redraw_get_default_border_style(d: &mut DrawCtx, c: *mut Client) -> (G
         let mut gc = GRID_DEFAULT_CELL;
         style_add(&mut gc, oo, "pane-border-style", ft);
         format_free(ft);
-        let lines = PaneLines::try_from(options_get_number_(oo, "pane-border-lines") as i32).unwrap_or_default();
+        let lines = PaneLines::try_from(options_get_number(oo, "pane-border-lines") as i32).unwrap_or_default();
         d.default_border = Some((gc, lines));
         (gc, lines)
     }

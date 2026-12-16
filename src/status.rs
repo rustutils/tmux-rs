@@ -29,7 +29,7 @@ use crate::format::{
 use crate::format_draw::format_draw;
 use crate::message_log::server_add_message;
 use crate::options::{
-    ArrayKey, options_array_string, options_get, options_get_number_, options_get_string_,
+    ArrayKey, options_array_string, options_get, options_get_number, options_get_string,
     options_string_to_style,
 };
 use crate::prompt::{CallbackResult, Fire, KeyResult, Prompt};
@@ -68,7 +68,7 @@ unsafe fn status_timer_fire(cid: ClientId) {
             (*c).flags |= ClientFlag::REDRAWSTATUS;
         }
 
-        let interval = options_get_number_((*s).options, "status-interval");
+        let interval = options_get_number((*s).options, "status-interval");
         if interval != 0 {
             (*c).status_timer = timer_add(
                 Duration::from_secs(interval as u64),
@@ -88,7 +88,7 @@ pub unsafe fn status_timer_start(c: NonNull<Client>) {
         // Cancel any existing timer.
         (*c).status_timer = None;
 
-        if !s.is_null() && options_get_number_((*s).options, "status") != 0 {
+        if !s.is_null() && options_get_number((*s).options, "status") != 0 {
             status_timer_fire((*c).id);
         }
     }
@@ -106,10 +106,10 @@ pub unsafe fn status_timer_start_all() {
 /// Update status cache.
 pub unsafe fn status_update_cache(s: *mut Session) {
     unsafe {
-        (*s).statuslines = options_get_number_((*s).options, "status") as u32;
+        (*s).statuslines = options_get_number((*s).options, "status") as u32;
         if (*s).statuslines == 0 {
             (*s).statusat = -1;
-        } else if options_get_number_((*s).options, "status-position") == 0 {
+        } else if options_get_number((*s).options, "status-position") == 0 {
             (*s).statusat = 0;
         } else {
             (*s).statusat = 1;
@@ -142,7 +142,7 @@ pub unsafe fn status_line_size(c: *mut Client) -> u32 {
             return 0;
         }
         if s.is_null() {
-            return options_get_number_(GLOBAL_S_OPTIONS, "status") as u32;
+            return options_get_number(GLOBAL_S_OPTIONS, "status") as u32;
         }
         (*s).statuslines
     }
@@ -156,7 +156,7 @@ unsafe fn status_prompt_line_at(c: *mut Client) -> u32 {
         if lines == 0 {
             return 0;
         }
-        let line = options_get_number_((*s).options, "message-line") as u32;
+        let line = options_get_number((*s).options, "message-line") as u32;
         status_line::prompt_line(lines, line)
     }
 }
@@ -168,7 +168,7 @@ unsafe fn status_prompt_line_at(c: *mut Client) -> u32 {
 /// `c` must be a valid client with a session.
 pub unsafe fn status_prompt_screen_line(c: *mut Client) -> u32 {
     unsafe {
-        let top = options_get_number_((*client_get_session(c)).options, "status-position") == 0;
+        let top = options_get_number((*client_get_session(c)).options, "status-position") == 0;
         status_line::prompt_screen_line(top, (*c).tty_size().sy, status_line_size(c), status_prompt_line_at(c))
     }
 }
@@ -257,11 +257,11 @@ pub unsafe fn status_redraw(c: *mut Client) -> i32 {
 
         // Set up default colour.
         style_apply(&mut gc, (*s).options, "status-style", ft);
-        let fg = Colour::from_raw(options_get_number_((*s).options, "status-fg") as i32);
+        let fg = Colour::from_raw(options_get_number((*s).options, "status-fg") as i32);
         if !fg.is_default() {
             gc.fg = fg;
         }
-        let bg = Colour::from_raw(options_get_number_((*s).options, "status-bg") as i32);
+        let bg = Colour::from_raw(options_get_number((*s).options, "status-bg") as i32);
         if !bg.is_default() {
             gc.bg = bg;
         }
@@ -364,7 +364,7 @@ pub unsafe fn status_message_set_fmt(
         // With delay -1, the display-time option is used; zero means wait for
         // key press; more than zero is the actual delay time in milliseconds.
         if delay == -1 {
-            delay = options_get_number_((*client_get_session(c)).options, "display-time") as i32;
+            delay = options_get_number((*client_get_session(c)).options, "display-time") as i32;
         }
         if delay > 0 {
             (*c).message_timer = None;
@@ -445,7 +445,7 @@ pub unsafe fn status_message_redraw(c: *mut Client) -> i32 {
         let msg = (*c).status.message().map(status_line::StatusMessage::format_text).unwrap_or_default();
         format_add!(ft, "message", "{msg}");
         format_add!(ft, "command_prompt", "0");
-        let expanded = format_expand_time(ft, options_get_string_((*s).options, "message-format"));
+        let expanded = format_expand_time(ft, options_get_string((*s).options, "message-format"));
         let expanded_str = expanded.to_string_lossy().into_owned();
         format_free(ft);
 

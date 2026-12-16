@@ -34,7 +34,7 @@ use crate::format::{
 };
 use crate::format_draw::{format_draw, format_width};
 use crate::options::{
-    options_array_strings, options_get_number_, options_get_only, options_get_string_,
+    options_array_strings, options_get_number, options_get_only, options_get_string,
 };
 use crate::paste::paste_get_top;
 use crate::prompt::{Align, Fire, Layout, Prompt, PromptEnv, PromptLook, PromptSetup};
@@ -126,7 +126,7 @@ pub unsafe fn prompt_env(key: KeyCode) -> PromptEnvAdapter {
 pub unsafe fn prompt_look(s: *mut Session) -> PromptLook {
     unsafe {
         let oo = if s.is_null() { GLOBAL_S_OPTIONS } else { (*s).options };
-        let bytes = |name: &str| CStr::from_ptr(options_get_string_(oo, name).cast()).to_bytes().to_vec();
+        let bytes = |name: &str| CStr::from_ptr(options_get_string(oo, name).cast()).to_bytes().to_vec();
         let mut style: GridCell = GRID_DEFAULT_CELL;
         style_apply(&mut style, oo, "message-style", null_mut());
         let mut command_style: GridCell = GRID_DEFAULT_CELL;
@@ -145,8 +145,8 @@ pub unsafe fn prompt_look(s: *mut Session) -> PromptLook {
             style_str: bytes("message-style"),
             command_style,
             command_style_str: bytes("message-command-style"),
-            cursor_style: options_get_number_(oo, "prompt-cursor-style") as u32,
-            command_cursor_style: options_get_number_(oo, "prompt-command-cursor-style") as u32,
+            cursor_style: options_get_number(oo, "prompt-cursor-style") as u32,
+            command_cursor_style: options_get_number(oo, "prompt-command-cursor-style") as u32,
             cursor_colour,
             command_cursor_colour,
         }
@@ -186,12 +186,12 @@ pub unsafe fn prompt_setup(
             format_free(ft);
             out
         };
-        let keys = if options_get_number_(oo, "status-keys") == ModeKey::Vi as i64 {
+        let keys = if options_get_number(oo, "status-keys") == ModeKey::Vi as i64 {
             ModeKey::Vi
         } else {
             ModeKey::Emacs
         };
-        let separators = CStr::from_ptr(options_get_string_(oo, "word-separators").cast());
+        let separators = CStr::from_ptr(options_get_string(oo, "word-separators").cast());
         PromptSetup {
             message,
             input,

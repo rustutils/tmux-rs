@@ -39,7 +39,7 @@ use crate::format::{
     format_expand, format_free,
 };
 use crate::libc::basename_bytes;
-use crate::options::{options_get_number_, options_get_string_};
+use crate::options::{options_get_number, options_get_string};
 use crate::server_fn::{server_redraw_window_borders, server_status_window};
 use crate::timestamp::Timestamp;
 use crate::window::{window_active_pane, window_from_id, window_set_name};
@@ -70,7 +70,7 @@ pub unsafe fn check_window_name(w: *mut Window) {
             return;
         }
 
-        if options_get_number_((*w).options, "automatic-rename") == 0 {
+        if options_get_number((*w).options, "automatic-rename") == 0 {
             return;
         }
 
@@ -152,7 +152,7 @@ unsafe fn format_window_name(w: *mut Window) -> CString {
         format_defaults_window(ft, w);
         format_defaults_pane(ft, window_active_pane(w));
 
-        let fmt = options_get_string_((*w).options, "automatic-rename-format");
+        let fmt = options_get_string((*w).options, "automatic-rename-format");
         let name = format_expand(ft, fmt);
 
         format_free(ft);

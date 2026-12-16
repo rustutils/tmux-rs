@@ -44,7 +44,7 @@ use crate::format::{format_create_defaults, format_free, format_single};
 use crate::format_draw::format_draw;
 use crate::layout::{Layout, LayoutCellId, pane_layout_cell, pane_saved_layout_cell};
 use crate::links::WinlinkId;
-use crate::options::options_get_string_;
+use crate::options::options_get_string;
 use crate::screen::screen_resize;
 use crate::screen_write::{
     screen_write_cell, screen_write_clearscreen, screen_write_cursormove, screen_write_fast_copy,
@@ -190,7 +190,7 @@ unsafe fn panes_draw_format(data: &PanesData, ctx: *mut ScreenWriteCtx, wp: *mut
             return;
         }
         let mode_wp = pane_ptr_from_id(Some(data.wp));
-        let format = options_get_string_((*window_pane_window(mode_wp)).options, "display-panes-format");
+        let format = options_get_string((*window_pane_window(mode_wp)).options, "display-panes-format");
         if *format == b'\0' {
             return;
         }
@@ -213,7 +213,7 @@ unsafe fn panes_draw_number(data: &PanesData, ctx: *mut ScreenWriteCtx, wp: *mut
     unsafe {
         let mode_wp = pane_ptr_from_id(Some(data.wp));
         let oo = (*window_pane_window(mode_wp)).options;
-        let has_format = *options_get_string_(oo, "display-panes-format") != b'\0';
+        let has_format = *options_get_string(oo, "display-panes-format") != b'\0';
         let look = map::number_look(pane, area, has_format);
         if look == NumberLook::None {
             return;

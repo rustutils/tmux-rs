@@ -56,7 +56,7 @@ use crate::format::{
 use crate::options::store::OPTIONS_TABLE_IS_HOOK;
 use crate::options::{
     OptionTableEntry, Options, options_array_commands, options_get, options_get_only,
-    options_get_string_, options_hook_fired, options_search,
+    options_get_string, options_hook_fired, options_search,
 };
 use crate::options_table::OPTIONS_TABLE;
 use crate::server_client::{client_from_id, client_to_id};
@@ -187,7 +187,7 @@ unsafe fn hooks_insert(mut item: *mut CmdqItem, hd: &mut HookData) {
         cmdq_add_formats(&state, hd.formats);
 
         if hd.name.starts_with('@') {
-            let value = cstr_to_string_lossy(options_get_string_(oo, hd.name));
+            let value = cstr_to_string_lossy(options_get_string(oo, hd.name));
             match hooks_parse(hd, &fs, &value) {
                 Err(error) => {
                     log_debug!(

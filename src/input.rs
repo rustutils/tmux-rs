@@ -63,7 +63,7 @@ use crate::input_parser::{
     ShellMark, ThemeRequest, osc_colour_reply,
 };
 use crate::options::{
-    options_get_number_, options_get_only, options_remove_or_default, options_set_number,
+    options_get_number, options_get_only, options_remove_or_default, options_set_number,
 };
 use crate::pane_terminal::PaneView;
 use crate::paste::{paste_add, paste_get_top};
@@ -145,16 +145,16 @@ impl InputHost for PaletteHost {
                 (*wp).options
             };
             match option {
-                InputOption::ExtendedKeys => options_get_number_(GLOBAL_OPTIONS, "extended-keys"),
-                InputOption::SetClipboard => options_get_number_(GLOBAL_OPTIONS, "set-clipboard"),
-                InputOption::GetClipboard => options_get_number_(GLOBAL_OPTIONS, "get-clipboard"),
+                InputOption::ExtendedKeys => options_get_number(GLOBAL_OPTIONS, "extended-keys"),
+                InputOption::SetClipboard => options_get_number(GLOBAL_OPTIONS, "set-clipboard"),
+                InputOption::GetClipboard => options_get_number(GLOBAL_OPTIONS, "get-clipboard"),
                 InputOption::BufferSize => {
-                    options_get_number_(GLOBAL_OPTIONS, "input-buffer-size")
+                    options_get_number(GLOBAL_OPTIONS, "input-buffer-size")
                 }
-                InputOption::AllowPassthrough => options_get_number_(pane, "allow-passthrough"),
-                InputOption::CursorStyle => options_get_number_(pane, "cursor-style"),
-                InputOption::AllowSetTitle => options_get_number_(pane, "allow-set-title"),
-                InputOption::AllowRename => options_get_number_(pane, "allow-rename"),
+                InputOption::AllowPassthrough => options_get_number(pane, "allow-passthrough"),
+                InputOption::CursorStyle => options_get_number(pane, "cursor-style"),
+                InputOption::AllowSetTitle => options_get_number(pane, "allow-set-title"),
+                InputOption::AllowRename => options_get_number(pane, "allow-rename"),
             }
         }
     }
@@ -614,7 +614,7 @@ unsafe fn input_rename(wp: *mut WindowPane, name: &[u8]) {
             if let Some(o) = NonNull::new(options_get_only((*w).options, "automatic-rename")) {
                 _ = options_remove_or_default(o.as_ptr(), None);
             }
-            if options_get_number_((*w).options, "automatic-rename") == 0 {
+            if options_get_number((*w).options, "automatic-rename") == 0 {
                 window_set_name(w, c!(""), true);
             }
         } else {
@@ -866,7 +866,7 @@ unsafe fn input_release(
                         }
                     }
                     Some(InputRequestData::Clipboard { buf, clip }) => {
-                        let state = options_get_number_(GLOBAL_OPTIONS, "get-clipboard");
+                        let state = options_get_number(GLOBAL_OPTIONS, "get-clipboard");
                         if state == 0 || state == 1 {
                             continue;
                         }

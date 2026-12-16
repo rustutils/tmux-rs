@@ -26,7 +26,7 @@ use crate::global::{with_links, with_ttys};
 use crate::hyperlinks::HyperlinksRef;
 use crate::layout::pane_layout_cell;
 use crate::libc::{time_t};
-use crate::options::{global_option_number, options_get_string_};
+use crate::options::{global_option_number, options_get_string};
 use crate::overlay::overlay_cut;
 use crate::pane_terminal::PaneGeometry;
 use crate::popup::{popup_place, popup_redraw};
@@ -814,7 +814,7 @@ impl TtySink for TtyBuffer<'_> {
     fn italics_as_standout(&self) -> bool {
         // SAFETY: the global options live as long as the server.
         unsafe {
-            let s = options_get_string_(GLOBAL_OPTIONS, "default-terminal");
+            let s = options_get_string(GLOBAL_OPTIONS, "default-terminal");
             CStr::from_ptr(s.cast()).to_bytes() == "screen".as_bytes() || libc::strncmp(s, c!("screen-"), 7) == 0
         }
     }

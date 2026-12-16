@@ -76,7 +76,7 @@ mod state;
 use self::state::{
     Click, Found, KeyAction, Kind, Line, Target, Tree, pane_tag, session_tag, winlink_tag,
 };
-use crate::options::options_get_string_;
+use crate::options::options_get_string;
 
 const WINDOW_TREE_DEFAULT_COMMAND: &str = "switch-client -Zt '%%'";
 const WINDOW_TREE_DEFAULT_FORMAT: &str = concat!(
@@ -553,7 +553,7 @@ unsafe fn window_tree_draw_picture(
         screen_write_cursormove(ctx, (cx + offset) as i32, cy as i32, 0);
         screen_write_preview(ctx, src, width, sy);
 
-        let format = options_get_string_(oo, "tree-mode-preview-format");
+        let format = options_get_string(oo, "tree-mode-preview-format");
         if *format != b'\0' {
             let label = format_expand(ft, format);
             if !label.is_empty() {

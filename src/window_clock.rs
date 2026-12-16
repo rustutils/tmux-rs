@@ -23,7 +23,7 @@ use crate::compat::strlcat;
 use crate::format::{format_create_defaults, format_free};
 use crate::libc::{strlen, time_t};
 use crate::links::WinlinkId;
-use crate::options::options_get_number_;
+use crate::options::options_get_number;
 use crate::screen::{screen_placeholder, screen_resize};
 use crate::screen_write::{
     screen_write_clearscreen, screen_write_cursormove, screen_write_putc, screen_write_puts,
@@ -302,7 +302,7 @@ pub unsafe fn window_clock_draw_screen(wme: NonNull<WindowModeEntry>) {
         format_free(ft);
         let colour = gc.fg;
         let style: i32 =
-            options_get_number_((*window_pane_window(wp)).options, "clock-mode-style") as i32;
+            options_get_number((*window_pane_window(wp)).options, "clock-mode-style") as i32;
 
         screen_write_start(&raw mut ctx, s);
 

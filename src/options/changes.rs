@@ -25,7 +25,7 @@ use std::ptr::null_mut;
 use crate::alerts::alerts_reset_all;
 use crate::colour::colour_palette_from_option;
 use crate::layout::layout_fix_panes;
-use crate::options::options_get_number_;
+use crate::options::options_get_number;
 use crate::resize::recalculate_sizes;
 use crate::screen_redraw::redraw_invalidate_all_scenes;
 use crate::server::clients_iter;
@@ -66,7 +66,7 @@ pub unsafe fn options_push_changes(name: &str) {
                 if active.is_null() {
                     continue;
                 }
-                if options_get_number_((*w).options, name) != 0 {
+                if options_get_number((*w).options, name) != 0 {
                     (*active).flags |= WindowPaneFlags::PANE_CHANGED;
                 }
             }

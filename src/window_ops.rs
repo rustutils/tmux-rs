@@ -32,7 +32,7 @@ use crate::layout::{
     layout_spread_out,
 };
 use crate::links::WinlinkId;
-use crate::options::{options_get_number___, options_set_number};
+use crate::options::{options_get_number_as, options_set_number};
 use crate::pane_ops::{filter_true, print_created, spawn_context_for};
 use crate::resize::{default_window_size, recalculate_size, recalculate_sizes};
 use crate::server::MARKED_PANE;
@@ -323,7 +323,7 @@ unsafe fn link_window(link: LinkWindow) -> Result<(), Box<dyn std::error::Error>
         // Renumber the winlinks in the src session only, the destination
         // session already has the correct winlink id to us, either
         // automatically or specified by -s.
-        if link.renumber_source && options_get_number___::<i64>(&*(*src).options, "renumber-windows") != 0 {
+        if link.renumber_source && options_get_number_as::<i64>(&*(*src).options, "renumber-windows") != 0 {
             session_renumber_windows(src);
         }
 
@@ -373,7 +373,7 @@ unsafe fn select_layout(
         // layout in the old format.
         let c = client.and_then(|c| client_from_id(c));
         let old = layout_old_format(c.map(|c| &*c));
-        let base = options_get_number___::<u32>(&*(*w).options, "pane-base-index");
+        let base = options_get_number_as::<u32>(&*(*w).options, "pane-base-index");
         let oldlayout = (*w).state.keep_old_layout(base, old);
 
         match choice {

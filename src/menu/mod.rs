@@ -30,7 +30,7 @@ use crate::format::{
     FormatTree, format_create_defaults, format_free, format_single, format_single_from_state,
 };
 use crate::format_draw::format_width;
-use crate::options::{Options, options_get_number_};
+use crate::options::{Options, options_get_number};
 use crate::screen_redraw::redraw_invalidate_scene;
 use crate::screen_write::{
     screen_write_box, screen_write_clearscreen, screen_write_menu, screen_write_start,
@@ -444,7 +444,7 @@ pub unsafe fn menu_display(
         (*w).menu_last_py = state.py;
 
         if lines == BoxLines::Default {
-            lines = BoxLines::try_from(options_get_number_(o, "menu-border-lines") as i32).unwrap();
+            lines = BoxLines::try_from(options_get_number(o, "menu-border-lines") as i32).unwrap();
         }
 
         let (key, m) = if item.is_null() {

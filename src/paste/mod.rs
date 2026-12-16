@@ -34,7 +34,7 @@ pub use store::{PasteBuffer, PasteError, PasteEvent, PasteStore};
 
 use crate::events::{Payload, events_fire};
 use crate::global::with_paste;
-use crate::options::options_get_number_;
+use crate::options::options_get_number;
 use crate::tmux::GLOBAL_OPTIONS;
 
 /// Whether there are no paste buffers.
@@ -133,7 +133,7 @@ pub(crate) unsafe fn paste_notify(events: impl IntoIterator<Item = PasteEvent>) 
 /// The global options must exist.
 pub(crate) unsafe fn buffer_limit() -> u32 {
     // SAFETY: the caller guarantees GLOBAL_OPTIONS is valid.
-    let limit = unsafe { options_get_number_(GLOBAL_OPTIONS, "buffer-limit") };
+    let limit = unsafe { options_get_number(GLOBAL_OPTIONS, "buffer-limit") };
     u32::try_from(limit.max(0)).unwrap_or(u32::MAX)
 }
 

@@ -20,7 +20,7 @@ use std::ptr::null_mut;
 use crate::function_name;
 use crate::events::events_fire_window;
 use crate::layout::layout_resize;
-use crate::options::{options_get_number_, options_get_string_};
+use crate::options::{options_get_number, options_get_string};
 use crate::server::clients_iter;
 use crate::server_client::{client_get_session, server_client_get_client_window};
 use crate::server_fn::server_redraw_window;
@@ -156,7 +156,7 @@ pub unsafe fn default_window_size(
 ) -> Size {
     unsafe {
         let type_ = type_.unwrap_or_else(|| {
-            WindowSizeOption::try_from(options_get_number_(GLOBAL_W_OPTIONS, "window-size") as i32)
+            WindowSizeOption::try_from(options_get_number(GLOBAL_W_OPTIONS, "window-size") as i32)
                 .unwrap()
         });
         // Only clients whose session has the window count, or that are
@@ -171,7 +171,7 @@ pub unsafe fn default_window_size(
             }
         });
         let manual = (!w.is_null()).then(|| ((*w).state.manual_sx, (*w).state.manual_sy));
-        let default = CStr::from_ptr(options_get_string_((*s).options, "default-size").cast()).to_bytes();
+        let default = CStr::from_ptr(options_get_string((*s).options, "default-size").cast()).to_bytes();
         let size = default_size(type_, manual, &clients, default);
         log_debug!("{}: resulting size is {}x{}", "default_window_size", size.sx, size.sy);
         size
@@ -208,9 +208,9 @@ pub unsafe fn recalculate_size(w: *mut Window, now: i32) {
         // Current is aggressive-resize: only clients whose current window
         // this is count.
         let type_ =
-            WindowSizeOption::try_from(options_get_number_((*w).options, "window-size") as i32)
+            WindowSizeOption::try_from(options_get_number((*w).options, "window-size") as i32)
                 .unwrap();
-        let current = options_get_number_((*w).options, "aggressive-resize") != 0;
+        let current = options_get_number((*w).options, "aggressive-resize") != 0;
 
         let clients = size_clients(null_mut(), w, |c| recalculate_size_skip_client(c, current, w));
         let found = calculate_size(type_, Some(((*w).state.manual_sx, (*w).state.manual_sy)), &clients);

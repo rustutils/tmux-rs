@@ -396,7 +396,12 @@ pub fn options_match(s: &str) -> Result<(String, Option<ArrayKey>), MatchError> 
 }
 
 
-pub unsafe fn options_get_string_(oo: *const Options, name: &str) -> *const u8 {
+/// A string option as a C string, valid until the option changes. Fatal
+/// if the option is missing or not a string.
+///
+/// # Safety
+/// `oo` must be a valid options tree.
+pub unsafe fn options_get_string(oo: *const Options, name: &str) -> *const u8 {
     unsafe {
         let Some(o) = options_get_key(oo, OPTION_TABLE.key(name)) else {
             fatalx_!("missing option {name}");
@@ -420,7 +425,7 @@ fn with_global_options<R>(f: impl FnOnce(&Options) -> R) -> Option<R> {
 /// A number option of the server's global options, for safe code that
 /// has no option tree at hand. 0 before the global options exist (a
 /// client, or a unit test without them). Panics if it is missing or not
-/// a number, as `options_get_number_`.
+/// a number, as `options_get_number`.
 pub fn global_option_number(name: &str) -> i64 {
     with_global_options(|oo| {
         let Some(o) = oo.store.get(OPTION_TABLE.key(name)) else {
@@ -450,7 +455,7 @@ pub fn global_option_array_strings(name: &str) -> Vec<(ArrayKey, CString)> {
 }
 
 /// A number option by ID, from the tree or the nearest parent. Panics
-/// if it is missing or not a number, as `options_get_number_`.
+/// if it is missing or not a number, as `options_get_number`.
 ///
 /// # Safety
 /// `oo` and its parents must be valid.
@@ -466,7 +471,7 @@ pub unsafe fn options_get_number_id(oo: *const Options, id: OptionId) -> i64 {
 
 /// A string option by ID, from the tree or the nearest parent, as
 /// bytes without the NUL. Panics if it is missing or not a string, as
-/// `options_get_string_`.
+/// `options_get_string`.
 ///
 /// # Safety
 /// `oo` and its parents must be valid, and the bytes must not be used
@@ -481,7 +486,11 @@ pub unsafe fn options_get_string_id<'a>(oo: *const Options, id: OptionId) -> &'a
     }
 }
 
-pub unsafe fn options_get_number_(oo: *const Options, name: &str) -> i64 {
+/// A number option. Fatal if the option is missing or not a number.
+///
+/// # Safety
+/// `oo` must be a valid options tree.
+pub unsafe fn options_get_number(oo: *const Options, name: &str) -> i64 {
     unsafe {
         let Some(o) = options_get_key(oo, OPTION_TABLE.key(name)) else {
             fatalx_!("missing option {name}");
@@ -510,21 +519,16 @@ pub unsafe fn options_get_command(oo: *const Options, name: &str) -> CmdList {
     }
 }
 
-/// A number option converted to `T`. Panics if missing, not a number or
-/// out of range for `T`.
+/// A number option converted to `T`. Fatal if missing or not a number,
+/// and panics if out of range for `T`.
+///
+/// # Safety
+/// `oo` must be a valid options tree.
 #[track_caller]
-pub unsafe fn options_get_number___<T: TryFrom<i64>>(oo: &Options, name: &str) -> T {
-    unsafe {
-        let Some(o) = options_get_key(oo, OPTION_TABLE.key(name)) else {
-            panic!("missing option {name}");
-        };
-        let Some(n) = o.number().filter(|_| o.is_number()) else {
-            panic!("option {name} is not a number");
-        };
-        match T::try_from(n) {
-            Ok(value) => value,
-            Err(_) => panic!("options_get_number out of range"),
-        }
+pub unsafe fn options_get_number_as<T: TryFrom<i64>>(oo: *const Options, name: &str) -> T {
+    match T::try_from(unsafe { options_get_number(oo, name) }) {
+        Ok(value) => value,
+        Err(_) => panic!("option {name} out of range"),
     }
 }
 

@@ -20,7 +20,7 @@ use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 use crate::format_draw::format_drawer;
 use crate::image_sixel::SixelImage;
 use crate::menu::Menu;
-use crate::options::options_get_number_;
+use crate::options::options_get_number;
 use crate::pane_terminal::PaneGeometry;
 use crate::screen_writer::{ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, make_collect_list};
 use crate::server::CURRENT_TIME;
@@ -112,7 +112,7 @@ impl CtxSink {
     fn pane_option(&self, name: &str) -> Option<i64> {
         let wp = self.pane();
         // SAFETY: the pane is registered, so its options are valid.
-        (!wp.is_null()).then(|| unsafe { options_get_number_((*wp).options, name) })
+        (!wp.is_null()).then(|| unsafe { options_get_number((*wp).options, name) })
     }
 
     /// Starts a synchronized update on the clients that show the
@@ -494,7 +494,7 @@ pub unsafe fn screen_write_scrollregion(ctx: *mut ScreenWriteCtx, rupper: u32, r
 /// Reset screen state.
 pub unsafe fn screen_write_reset(ctx: *mut ScreenWriteCtx) {
     unsafe {
-        let extended_keys = options_get_number_(GLOBAL_OPTIONS, "extended-keys") == 2;
+        let extended_keys = options_get_number(GLOBAL_OPTIONS, "extended-keys") == 2;
         with_writer(ctx, |w| w.reset(extended_keys));
     }
 }

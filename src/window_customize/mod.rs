@@ -53,7 +53,7 @@ use crate::options::store::{
 use crate::options::{
     ArrayKey, CmdList, Options, OptionsEntry, options_array_has, options_array_keys,
     options_create, options_default, options_default_to_string, options_entries, options_free,
-    options_get, options_get_number___, options_get_only, options_get_parent, options_name,
+    options_get, options_get_number_as, options_get_only, options_get_parent, options_name,
     options_owner, options_push_changes, options_table_entry, options_to_string,
 };
 use crate::options_table::OPTIONS_TABLE;
@@ -674,7 +674,7 @@ unsafe fn window_customize_draw_option(
             }
             if oe.type_ == OptionType::Colour {
                 let mut gc = GRID_DEFAULT_CELL;
-                gc.fg = Colour::from_raw(options_get_number___::<i32>(&*oo, name));
+                gc.fg = Colour::from_raw(options_get_number_as::<i32>(&*oo, name));
                 facts.colour = Some(gc);
             }
             if oe.flags & OPTIONS_TABLE_IS_COLOUR != 0 {

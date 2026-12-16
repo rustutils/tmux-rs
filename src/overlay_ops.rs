@@ -26,7 +26,7 @@ use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_event, cmdq_get_target};
 use crate::cmd::overlay_op::{MenuOpen, OverlayOp, PopupModify, PopupProgram, PopupSpec};
 use crate::environ::{Environ, EnvironFlags};
 use crate::menu::menu_display;
-use crate::options::{options_get_number___, options_get_string_};
+use crate::options::{options_get_number_as, options_get_string};
 use crate::overlay::ClientOverlay;
 use crate::placement::{MousePlace, PlaceView, StatusPlace};
 use crate::popup::{PopupDone, popup_display, popup_modify};
@@ -132,13 +132,13 @@ pub unsafe fn popup_open(spec: PopupSpec, done: PopupDone) -> bool {
         // C's choice: a command of its own, or the default command, or
         // when either is empty the default shell.
         let shell_command = match &spec.program {
-            PopupProgram::Default => Some(CStr::from_ptr(options_get_string_((*s).options, "default-command").cast()).to_bytes().to_vec()),
+            PopupProgram::Default => Some(CStr::from_ptr(options_get_string((*s).options, "default-command").cast()).to_bytes().to_vec()),
             PopupProgram::Shell(command) => Some(command.clone()),
             PopupProgram::Argv(_) => None,
         };
         let (shellcmd, argv): (Option<CString>, Vec<CString>) = match (shell_command, spec.program) {
             (Some(command), _) if command.is_empty() => {
-                let mut shell = options_get_string_((*s).options, "default-shell");
+                let mut shell = options_get_string((*s).options, "default-shell");
                 if !checkshell(ptr_to_cstr(shell)) {
                     shell = _PATH_BSHELL;
                 }
@@ -211,7 +211,7 @@ pub unsafe fn place_view(tc: *mut Client, item: *mut CmdqItem) -> PlaceView {
             StatusPlace {
                 at_line,
                 lines,
-                top: options_get_number___::<i64>(&*(*s).options, "status-position") == 0,
+                top: options_get_number_as::<i64>(&*(*s).options, "status-position") == 0,
                 window_range,
             }
         });

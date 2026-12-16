@@ -33,7 +33,7 @@ use crate::job::{
     job_resize, job_run, job_write,
 };
 use crate::libc::{SIGHUP, WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG};
-use crate::options::{Options, options_get_number_};
+use crate::options::{Options, options_get_number};
 use crate::overlay::ClientOverlay;
 use crate::screen::screen_resize;
 use crate::screen_write::{
@@ -599,7 +599,7 @@ pub unsafe fn popup_display(
         };
 
         lines = if lines == BoxLines::Default {
-            (options_get_number_(o, "popup-border-lines") as i32)
+            (options_get_number(o, "popup-border-lines") as i32)
                 .try_into()
                 .unwrap_or(BoxLines::Rounded) // TODO
         } else {

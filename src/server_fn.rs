@@ -23,7 +23,7 @@ use crate::format::format_single_bytes;
 use crate::format_draw::format_draw;
 use crate::libc::{WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG, close, strlen};
 use crate::links::{Winlink, WinlinkId};
-use crate::options::{options_get_number_, options_get_string_};
+use crate::options::{options_get_number, options_get_string};
 use crate::proc::proc_send;
 use crate::resize::recalculate_sizes;
 use crate::screen_write::{
@@ -203,7 +203,7 @@ pub unsafe fn server_lock_client(c: *mut Client) {
             return;
         }
 
-        let cmd = options_get_string_((*client_get_session(c)).options, "lock-command");
+        let cmd = options_get_string((*client_get_session(c)).options, "lock-command");
         if *cmd == b'\0' || strlen(cmd) + 1 > MAX_IMSGSIZE - IMSG_HEADER_SIZE {
             return;
         }
@@ -279,7 +279,7 @@ pub unsafe fn server_kill_window(w: *mut Window, renumber: i32) {
 
 pub unsafe fn server_renumber_session(s: *mut Session) {
     unsafe {
-        if options_get_number_((*s).options, "renumber-windows") != 0 {
+        if options_get_number((*s).options, "renumber-windows") != 0 {
             match session_group_contains(s) {
                 Some(name) => {
                     for s in session_group_sessions(&name) {
@@ -340,7 +340,7 @@ pub unsafe fn server_link_window(
         }
 
         if dstidx == -1 {
-            dstidx = -1 - options_get_number_((*dst).options, "base-index") as i32;
+            dstidx = -1 - options_get_number((*dst).options, "base-index") as i32;
         }
         let dstwl = session_attach(dst, winlink_window(srcwl), dstidx)?;
 
@@ -406,7 +406,7 @@ pub unsafe fn server_destroy_pane(wp: *mut WindowPane, notify: i32) {
             (*wp).fd = -1;
         }
 
-        let remain_on_exit = options_get_number_((*wp).options, "remain-on-exit");
+        let remain_on_exit = options_get_number((*wp).options, "remain-on-exit");
         if remain_on_exit != 0 && !(*wp).flags.intersects(WindowPaneFlags::PANE_STATUSREADY) {
             return;
         }
@@ -433,7 +433,7 @@ pub unsafe fn server_destroy_pane(wp: *mut WindowPane, notify: i32) {
                         server_fire_pane_exit("pane-died", wp);
                     }
 
-                    let s = options_get_string_((*wp).options, "remain-on-exit-format");
+                    let s = options_get_string((*wp).options, "remain-on-exit-format");
                     if *s != b'\0' {
                         screen_write_start_pane(ctx, wp, &raw mut (*wp).term.base);
                         screen_write_scrollregion(ctx, 0, sy - 1);
@@ -529,7 +529,7 @@ pub unsafe fn server_newer_detached_session(s_loop: *mut Session, s_out: *mut Se
 
 pub unsafe fn server_destroy_session(s: *mut Session) {
     unsafe {
-        let detach_on_destroy = options_get_number_((*s).options, "detach-on-destroy");
+        let detach_on_destroy = options_get_number((*s).options, "detach-on-destroy");
         let by_name = SortCriteria::new(Some(SortOrder::Name), false);
 
         let mut s_new: *mut Session = if detach_on_destroy == 0 {
@@ -571,7 +571,7 @@ pub unsafe fn server_check_unattached() {
             if (*s).attached != 0 {
                 continue;
             }
-            match options_get_number_((*s).options, "destroy-unattached") {
+            match options_get_number((*s).options, "destroy-unattached") {
                 0 => continue, // off
                 1 => (),       // on
                 2 => {

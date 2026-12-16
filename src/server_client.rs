@@ -75,8 +75,8 @@ use crate::links::WinlinkId;
 use crate::menu::{MenuKey, menu_choose, menu_close, menu_closed, window_menu};
 use crate::names::check_window_name;
 use crate::options::{
-    option_id, options_get_command, options_get_number_, options_get_number_id,
-    options_get_string_, options_get_string_id, options_set_number,
+    option_id, options_get_command, options_get_number, options_get_number_id,
+    options_get_string, options_get_string_id, options_set_number,
 };
 use crate::overlay::ClientOverlay;
 use crate::proc::{
@@ -592,7 +592,7 @@ pub unsafe fn server_client_update_theme_colours(c: *mut Client) {
             return;
         }
 
-        let option = options_get_number_(GLOBAL_OPTIONS, "theme");
+        let option = options_get_number(GLOBAL_OPTIONS, "theme");
         if option == 1 {
             (*c).set_theme_colours(ThemeColours::terminal());
             return;
@@ -614,7 +614,7 @@ pub unsafe fn server_client_update_theme_colours(c: *mut Client) {
         let mut colours = ThemeColours::default();
         for (slot, colour) in COLOUR_THEME_TABLE.iter().zip(colours.0.iter_mut()) {
             let name = if light { slot.light_option } else { slot.dark_option };
-            let value = options_get_string_(GLOBAL_OPTIONS, name);
+            let value = options_get_string(GLOBAL_OPTIONS, name);
             let expanded = format_expand(ft, value);
             let parsed = Colour::parse(&expanded.to_string_lossy());
             if let Some(parsed) = parsed
@@ -1017,9 +1017,9 @@ pub unsafe fn server_client_exec(c: *mut Client, cmd: *const u8) {
         let cmdsize = strlen(cmd) + 1;
 
         let mut shell = if !s.is_null() {
-            options_get_string_((*s).options, "default-shell")
+            options_get_string((*s).options, "default-shell")
         } else {
-            options_get_string_(GLOBAL_S_OPTIONS, "default-shell")
+            options_get_string(GLOBAL_S_OPTIONS, "default-shell")
         };
         if !checkshell(ptr_to_cstr(shell)) {
             shell = _PATH_BSHELL;
@@ -1067,7 +1067,7 @@ pub unsafe fn server_client_check_mouse(c: *mut Client, event: &mut KeyEvent) ->
 
         // focus-follows-mouse: moving into a pane selects it.
         if let Some(pane) = outcome.moved_into
-            && options_get_number_((*s).options, "focus-follows-mouse") != 0
+            && options_get_number((*s).options, "focus-follows-mouse") != 0
         {
             let w = winlink_window((*s).curw_id());
             let wp = window_pane_find_by_id(pane as u32);
@@ -1243,7 +1243,7 @@ pub unsafe fn server_client_update_latest(c: *mut Client) {
         }
         (*w).latest = Some((*c).id);
 
-        if WindowSizeOption::try_from(options_get_number_((*w).options, "window-size") as i32)
+        if WindowSizeOption::try_from(options_get_number((*w).options, "window-size") as i32)
             == Ok(WindowSizeOption::Latest)
         {
             recalculate_size(w, 0);
@@ -2043,7 +2043,7 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
 
         // Set mouse mode if requested. To support dragging, always use button
         // mode. focus-follows-mouse needs all motion, to see the mouse move.
-        if options_get_number_(oo, "mouse") != 0 {
+        if options_get_number(oo, "mouse") != 0 {
             if (*c).overlay.is_none() && menu.is_none() {
                 mode &= !ALL_MOUSE_MODES;
                 for loop_ in window_panes(w) {
@@ -2055,7 +2055,7 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
                     }
                 }
             }
-            if options_get_number_(oo, "focus-follows-mouse") != 0 {
+            if options_get_number(oo, "focus-follows-mouse") != 0 {
                 mode |= ModeFlag::MODE_MOUSE_ALL;
             } else if !mode.intersects(ModeFlag::MODE_MOUSE_ALL) {
                 mode |= ModeFlag::MODE_MOUSE_BUTTON;
@@ -2360,7 +2360,7 @@ pub unsafe fn server_client_check_redraw(c: *mut Client) {
         // Set titles and do the redraw if there are redraw flags (and we are
         // not here just to redraw panes).
         if (*c).flags.intersects(CLIENT_ALLREDRAWFLAGS) {
-            if options_get_number_((*s).options, "set-titles") != 0 {
+            if options_get_number((*s).options, "set-titles") != 0 {
                 server_client_set_title(c);
                 server_client_set_path(c);
             }
@@ -2388,7 +2388,7 @@ pub unsafe fn server_client_set_title(c: *mut Client) {
     unsafe {
         let s = client_get_session(c);
 
-        let template = options_get_string_((*s).options, "set-titles-string");
+        let template = options_get_string((*s).options, "set-titles-string");
 
         let ft = format_create(c, null_mut(), FORMAT_NONE, FormatFlags::empty());
         format_defaults(ft, c, None, None, None);
@@ -2878,7 +2878,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, imsg: *mut Imsg) -
 /// Handle shell message.
 pub unsafe fn server_client_dispatch_shell(c: *mut Client) {
     unsafe {
-        let mut shell = options_get_string_(GLOBAL_S_OPTIONS, "default-shell");
+        let mut shell = options_get_string(GLOBAL_S_OPTIONS, "default-shell");
         if !checkshell(ptr_to_cstr(shell)) {
             shell = _PATH_BSHELL;
         }

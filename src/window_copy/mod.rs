@@ -64,7 +64,7 @@ use self::state::{CopyEffect, CopyHost, CopyLook, LineNumbers, WindowCopy, clone
 use crate::events::events_fire_pane;
 use crate::format_env::format_engine_expand;
 use crate::links::WinlinkId;
-use crate::options::{Options, options_get_number_, options_get_string_};
+use crate::options::{Options, options_get_number, options_get_string};
 use crate::screen_write::CtxSink;
 use crate::{
     Client, CmdFindState, MOUSE_WHEEL, ModeKey, MouseDrag, MouseEvent, PaneId, Screen, Session,
@@ -279,7 +279,7 @@ pub unsafe fn window_copy_common_init(
         };
 
         let modekeys = ModeKey::try_from(
-            options_get_number_((*window_pane_window(wp)).options, "mode-keys") as i32,
+            options_get_number((*window_pane_window(wp)).options, "mode-keys") as i32,
         )
         .expect("invalid modekey");
         let mut mode = CopyMode::new(
@@ -519,7 +519,7 @@ pub unsafe fn window_copy_formats(wme: *mut WindowModeEntry, ft: *mut FormatTree
     unsafe {
         let data: *mut WindowCopyModeData = (*wme).data.cast();
         let oo = (*window_pane_window(pane_ptr_from_id((*wme).wp))).options;
-        let numbers = LineNumbers::from_option(options_get_number_(oo, "copy-mode-line-numbers"));
+        let numbers = LineNumbers::from_option(options_get_number(oo, "copy-mode-line-numbers"));
 
         for (name, value) in (*data).mode.format_values(numbers) {
             format_add!(ft, name, "{}", value);
@@ -582,7 +582,7 @@ pub unsafe fn window_copy_key_table(wme: *mut WindowModeEntry) -> *const u8 {
     unsafe {
         if matches!(
             ModeKey::try_from(
-                options_get_number_((*window_pane_window(pane_ptr_from_id((*wme).wp))).options, "mode-keys") as i32
+                options_get_number((*window_pane_window(pane_ptr_from_id((*wme).wp))).options, "mode-keys") as i32
             ),
             Ok(ModeKey::Vi)
         ) {
@@ -689,7 +689,7 @@ unsafe fn window_copy_run_core(
 ) -> Action {
     unsafe {
         let oo = if s.is_null() { GLOBAL_S_OPTIONS } else { (*s).options };
-        let separators = CStr::from_ptr(options_get_string_(oo, "word-separators").cast());
+        let separators = CStr::from_ptr(options_get_string(oo, "word-separators").cast());
         let arg = args_string(wargs, 0);
         let arg = (!arg.is_null()).then(|| CStr::from_ptr(arg.cast()).to_bytes());
         use command::CoreCommand as C;
@@ -855,7 +855,7 @@ impl CopyServerHost {
                         let command = match command.filter(|c| !c.is_empty()) {
                             Some(c) => c,
                             None => {
-                                CStr::from_ptr(options_get_string_(GLOBAL_OPTIONS, "copy-command").cast())
+                                CStr::from_ptr(options_get_string(GLOBAL_OPTIONS, "copy-command").cast())
                                     .to_bytes()
                                     .to_vec()
                             }
@@ -1011,12 +1011,12 @@ unsafe fn window_copy_look(wme: *mut WindowModeEntry) -> CopyLook {
             selection: cell("copy-mode-selection-style"),
             current_line: cell("copy-mode-current-line-style"),
             current_line_active: CStr::from_ptr(
-                options_get_string_(oo, "copy-mode-current-line-style").cast(),
+                options_get_string(oo, "copy-mode-current-line-style").cast(),
             )
             .to_bytes()
                 != b"default",
             position_format: CStr::from_ptr(
-                options_get_string_(oo, "copy-mode-position-format").cast(),
+                options_get_string(oo, "copy-mode-position-format").cast(),
             )
             .to_bytes()
             .to_vec(),
@@ -1025,14 +1025,14 @@ unsafe fn window_copy_look(wme: *mut WindowModeEntry) -> CopyLook {
             mark: cell("copy-mode-mark-style"),
             line_number: cell("copy-mode-line-number-style"),
             current_line_number: cell("copy-mode-current-line-number-style"),
-            keys: ModeKey::try_from(options_get_number_(oo, "mode-keys") as i32)
+            keys: ModeKey::try_from(options_get_number(oo, "mode-keys") as i32)
                 .expect("invalid modekey"),
-            line_numbers: LineNumbers::from_option(options_get_number_(
+            line_numbers: LineNumbers::from_option(options_get_number(
                 oo,
                 "copy-mode-line-numbers",
             )),
-            wrap_search: options_get_number_(oo, "wrap-search") != 0,
-            set_clipboard: options_get_number_(GLOBAL_OPTIONS, "set-clipboard") != 0,
+            wrap_search: options_get_number(oo, "wrap-search") != 0,
+            set_clipboard: options_get_number(GLOBAL_OPTIONS, "set-clipboard") != 0,
         };
         format_free(ft);
         look
@@ -1046,7 +1046,7 @@ unsafe fn window_copy_look(wme: *mut WindowModeEntry) -> CopyLook {
 unsafe fn window_copy_keys(wme: *mut WindowModeEntry) -> ModeKey {
     unsafe {
         let oo = (*window_pane_window(pane_ptr_from_id((*wme).wp))).options;
-        ModeKey::try_from(options_get_number_(oo, "mode-keys") as i32).expect("invalid modekey")
+        ModeKey::try_from(options_get_number(oo, "mode-keys") as i32).expect("invalid modekey")
     }
 }
 
@@ -1058,7 +1058,7 @@ unsafe fn window_copy_keys(wme: *mut WindowModeEntry) -> ModeKey {
 unsafe fn window_copy_line_numbers_option(wme: *mut WindowModeEntry) -> LineNumbers {
     unsafe {
         let oo = (*window_pane_window(pane_ptr_from_id((*wme).wp))).options;
-        LineNumbers::from_option(options_get_number_(oo, "copy-mode-line-numbers"))
+        LineNumbers::from_option(options_get_number(oo, "copy-mode-line-numbers"))
     }
 }
 

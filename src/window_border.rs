@@ -14,7 +14,7 @@ use crate::format::{
     format_defaults, format_expand, format_expand_time, format_free,
 };
 use crate::format_draw::format_draw;
-use crate::options::options_get_string_;
+use crate::options::options_get_string;
 use crate::screen_write::{
     screen_write_cell, screen_write_cursormove, screen_write_start, screen_write_stop,
 };
@@ -47,7 +47,7 @@ unsafe fn window_set_fill_cell(w: *mut Window, inside: bool) -> GridCell {
         format_add!(ft, "is_inside", "{}", i32::from(inside));
         format_add!(ft, "is_outside", "{}", i32::from(!inside));
 
-        let value = options_get_string_((*w).options, "fill-character");
+        let value = options_get_string((*w).options, "fill-character");
         let expanded = format_expand(ft, value);
         format_free(ft);
 
@@ -181,7 +181,7 @@ pub unsafe fn window_make_pane_status(
         );
         format_defaults(ft, c, NonNull::new(s), (*s).curw_id(), NonNull::new(wp));
 
-        let fmt = options_get_string_((*wp).options, "pane-border-format");
+        let fmt = options_get_string((*wp).options, "pane-border-format");
         let expanded = format_expand_time(ft, fmt);
 
         (*wp).status_size = width as usize;

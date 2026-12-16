@@ -29,7 +29,7 @@ use crate::events::{events_fire_session, events_fire_winlink};
 use crate::global::with_links;
 use crate::links::{LinkEvent, Winlink, WinlinkId};
 use crate::options::{
-    Options, option_id, options_free, options_get_number_, options_get_number___,
+    Options, option_id, options_free, options_get_number, options_get_number_as,
     options_get_number_id,
 };
 use crate::resize::recalculate_sizes;
@@ -554,7 +554,7 @@ unsafe fn session_current_changed(change: crate::links::CurrentChange) {
         if w_cur.is_null() {
             return;
         }
-        if options_get_number_(GLOBAL_OPTIONS, "focus-events") != 0 {
+        if options_get_number(GLOBAL_OPTIONS, "focus-events") != 0 {
             if let Some(old) = change.old {
                 let w_old = winlink_window(old);
                 if !w_old.is_null() {
@@ -683,7 +683,7 @@ pub unsafe fn session_group_synchronize_from(target: *mut Session) {
 /// The winlinks keep their IDs, so the marked pane needs no fixing.
 pub unsafe fn session_renumber_windows(s: *mut Session) {
     unsafe {
-        let base = options_get_number_((*s).options, "base-index") as i32;
+        let base = options_get_number((*s).options, "base-index") as i32;
         let sid = (*s).sid();
         with_links(|l| l.renumber(sid, base));
     }
@@ -696,7 +696,7 @@ pub unsafe fn session_renumber_windows(s: *mut Session) {
 /// `s` must be a valid live session.
 pub unsafe fn session_update_history(s: *mut Session) {
     unsafe {
-        let limit: u32 = options_get_number___(&*(*s).options, "history-limit");
+        let limit: u32 = options_get_number_as(&*(*s).options, "history-limit");
         for wl in (*s).windows() {
             let w = winlink_window(wl);
             for wp in window_panes(w) {

@@ -48,7 +48,7 @@ use crate::libc::{
 use crate::links::{Winlink, WinlinkId};
 use crate::menu::{menu_destroy, menu_resize};
 use crate::options::{
-    Options, option_id, options_create, options_free, options_get_number___, options_get_number_id,
+    Options, option_id, options_create, options_free, options_get_number_as, options_get_number_id,
 };
 use crate::overlay::ClientOverlay;
 use crate::screen::screen_resize;
@@ -334,7 +334,7 @@ pub unsafe fn window_pane_get_pane_status(wp: *mut WindowPane) -> PaneStatus {
         if !window_pane_is_floating(w, PaneId((*wp).id)) {
             return window_get_pane_status(w);
         }
-        let status = options_get_number___::<i64>(&*(*wp).options, "pane-border-status");
+        let status = options_get_number_as::<i64>(&*(*wp).options, "pane-border-status");
         floating_pane_status(window_pane_get_pane_lines(w, &*wp), status)
     }
 }
@@ -371,7 +371,7 @@ pub fn window_pane_is_floating(w: &Window, pane: PaneId) -> bool {
 pub fn window_pane_get_pane_lines(w: &Window, wp: &WindowPane) -> PaneLines {
     let oo = if window_pane_is_floating(w, PaneId(wp.id)) { wp.options } else { w.options };
     // SAFETY: a window's and a pane's options are allocated with them.
-    let lines: i32 = unsafe { options_get_number___(&*oo, "pane-border-lines") };
+    let lines: i32 = unsafe { options_get_number_as(&*oo, "pane-border-lines") };
     PaneLines::try_from(lines).unwrap_or_default()
 }
 
@@ -380,7 +380,7 @@ pub fn window_pane_get_pane_lines(w: &Window, wp: &WindowPane) -> PaneLines {
 /// a border unless they are none.
 pub fn window_get_pane_lines(w: &Window) -> PaneLines {
     // SAFETY: a window's options are allocated with it.
-    let lines: i32 = unsafe { options_get_number___(&*w.options, "pane-border-lines") };
+    let lines: i32 = unsafe { options_get_number_as(&*w.options, "pane-border-lines") };
     PaneLines::try_from(lines).unwrap_or_default()
 }
 
@@ -396,7 +396,7 @@ pub fn window_pane_has_border(w: &Window, wp: &WindowPane) -> bool {
 /// (they are for floating panes only).
 pub fn window_get_pane_status(w: &Window) -> PaneStatus {
     // SAFETY: a window's options are allocated with it.
-    let status: i32 = unsafe { options_get_number___(&*w.options, "pane-border-status") };
+    let status: i32 = unsafe { options_get_number_as(&*w.options, "pane-border-status") };
     PaneStatus::try_from(status).unwrap_or(PaneStatus::Off)
 }
 
@@ -917,7 +917,7 @@ pub unsafe fn window_apply(w: *mut Window, events: Vec<WindowEvent>) {
                     (*wp).active_point = NEXT_ACTIVE_POINT.fetch_add(1, atomic::Ordering::Relaxed);
                     (*wp).flags |= WindowPaneFlags::PANE_CHANGED;
 
-                    if options_get_number___::<i64>(&*GLOBAL_OPTIONS, "focus-events") != 0 {
+                    if options_get_number_as::<i64>(&*GLOBAL_OPTIONS, "focus-events") != 0 {
                         window_pane_update_focus(lastwp);
                         window_pane_update_focus(wp);
                     }
@@ -1051,7 +1051,7 @@ pub unsafe fn window_find_string(w: &Window, s: &str) -> *mut WindowPane {
         let mut y = w.state.sy / 2;
 
         let status: Result<PaneStatus, _> =
-            options_get_number___::<i32>(&*w.options, "pane-border-status").try_into();
+            options_get_number_as::<i32>(&*w.options, "pane-border-status").try_into();
         match status {
             Ok(PaneStatus::Top) => top += 1,
             Ok(PaneStatus::Bottom) => bottom -= 1,
@@ -1239,7 +1239,7 @@ pub unsafe fn window_remove_pane(w: *mut Window, wp: *mut WindowPane) {
 
 pub unsafe fn window_pane_at_index(w: &Window, idx: u32) -> *mut WindowPane {
     unsafe {
-        let base: u32 = options_get_number___::<u32>(&*w.options, "pane-base-index");
+        let base: u32 = options_get_number_as::<u32>(&*w.options, "pane-base-index");
         window_pane_ptr(w.state.panes.at_index(idx, base))
     }
 }
@@ -1264,7 +1264,7 @@ pub unsafe fn window_pane_index(wp: *mut WindowPane, i: *mut u32) -> i32 {
     unsafe {
         let w = window_pane_window(wp);
 
-        let base = options_get_number___::<u32>(&*(*w).options, "pane-base-index");
+        let base = options_get_number_as::<u32>(&*(*w).options, "pane-base-index");
         match (*w).state.panes.index(PaneId((*wp).id), base) {
             Some(n) => {
                 *i = n;
@@ -2396,7 +2396,7 @@ pub unsafe fn screen_set_default_cursor(s: *mut Screen, oo: *mut Options) {
         style_apply(&mut gc, oo, "cursor-colour", null_mut());
         (*s).default_ccolour = gc.fg.raw();
 
-        let c: i32 = options_get_number___::<i32>(&*oo, "cursor-style");
+        let c: i32 = options_get_number_as::<i32>(&*oo, "cursor-style");
         (*s).default_mode = ModeFlag::empty();
         crate::screen::cursor_style(c as u32, &mut (*s).default_cstyle, &mut (*s).default_mode);
     }

@@ -26,7 +26,7 @@ use std::time::SystemTime;
 pub use store::{Message, MessageLog};
 
 use crate::global::with_message_log;
-use crate::options::options_get_number_;
+use crate::options::options_get_number;
 use crate::tmux::GLOBAL_OPTIONS;
 
 /// Adds a formatted message to the server message log, see
@@ -48,7 +48,7 @@ pub unsafe fn server_add_message_fmt(args: std::fmt::Arguments) {
     let text = crate::text_bytes::text_bytes(args);
     log_debug!("message: {}", String::from_utf8_lossy(&text));
     // SAFETY: the caller guarantees the global options exist.
-    let limit = unsafe { options_get_number_(GLOBAL_OPTIONS, "message-limit") };
+    let limit = unsafe { options_get_number(GLOBAL_OPTIONS, "message-limit") };
     let limit = u32::try_from(limit).unwrap_or(u32::MAX);
     with_message_log(|log| log.add(text, SystemTime::now(), limit));
 }

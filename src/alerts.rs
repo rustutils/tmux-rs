@@ -21,7 +21,7 @@ use tmux_event::{defer, timer_add};
 
 use crate::events::events_fire_winlink;
 use crate::links::Winlink;
-use crate::options::options_get_number___;
+use crate::options::options_get_number_as;
 use crate::server::clients_iter;
 use crate::server_client::client_get_session;
 use crate::server_fn::server_status_session;
@@ -87,7 +87,7 @@ unsafe fn alerts_action_applies(wl: Winlink, name: &str) -> bool {
         if s.is_null() {
             return false;
         }
-        match AlertOption::try_from(options_get_number___::<i32>(&*(*s).options, name)) {
+        match AlertOption::try_from(options_get_number_as::<i32>(&*(*s).options, name)) {
             Ok(AlertOption::Any) => true,
             Ok(AlertOption::Current) => Some(wl.id) == (*s).curw_id(),
             Ok(AlertOption::Other) => Some(wl.id) != (*s).curw_id(),
@@ -112,17 +112,17 @@ pub(crate) unsafe fn alerts_check_session(s: &Session) {
 unsafe fn alerts_enabled(w: &Window, flags: WindowFlag) -> bool {
     unsafe {
         if flags.intersects(WindowFlag::BELL)
-            && options_get_number___::<i64>(&*w.options, "monitor-bell") != 0
+            && options_get_number_as::<i64>(&*w.options, "monitor-bell") != 0
         {
             return true;
         }
         if flags.intersects(WindowFlag::ACTIVITY)
-            && options_get_number___::<i64>(&*w.options, "monitor-activity") != 0
+            && options_get_number_as::<i64>(&*w.options, "monitor-activity") != 0
         {
             return true;
         }
         if flags.intersects(WindowFlag::SILENCE)
-            && options_get_number___::<i64>(&*w.options, "monitor-silence") != 0
+            && options_get_number_as::<i64>(&*w.options, "monitor-silence") != 0
         {
             return true;
         }
@@ -147,7 +147,7 @@ unsafe fn alerts_reset(w: NonNull<Window>) {
         // Cancel any existing timer.
         (*w).alerts_timer = None;
 
-        let silence: i64 = options_get_number___(&*(*w).options, "monitor-silence");
+        let silence: i64 = options_get_number_as(&*(*w).options, "monitor-silence");
         log_debug!("@{} alerts timer reset {}", (*w).id, silence);
         if silence != 0 {
             let wid = WindowId((*w).id);
@@ -192,7 +192,7 @@ unsafe fn alerts_check_bell(w: &Window) -> WindowFlag {
         if !w.flags.intersects(WindowFlag::BELL) {
             return WindowFlag::empty();
         }
-        if options_get_number___::<i64>(&*w.options, "monitor-bell") == 0 {
+        if options_get_number_as::<i64>(&*w.options, "monitor-bell") == 0 {
             return WindowFlag::empty();
         }
 
@@ -231,7 +231,7 @@ unsafe fn alerts_check_activity(w: &Window) -> WindowFlag {
         if !w.flags.intersects(WindowFlag::ACTIVITY) {
             return WindowFlag::empty();
         }
-        if options_get_number___::<i64>(&*w.options, "monitor-activity") == 0 {
+        if options_get_number_as::<i64>(&*w.options, "monitor-activity") == 0 {
             return WindowFlag::empty();
         }
 
@@ -268,7 +268,7 @@ unsafe fn alerts_check_silence(w: &Window) -> WindowFlag {
         if !w.flags.intersects(WindowFlag::SILENCE) {
             return WindowFlag::empty();
         }
-        if options_get_number___::<i64>(&*w.options, "monitor-silence") == 0 {
+        if options_get_number_as::<i64>(&*w.options, "monitor-silence") == 0 {
             return WindowFlag::empty();
         }
 
@@ -309,7 +309,7 @@ unsafe fn alerts_set_message(wl: Winlink, type_: &str, option: &str) {
         let s = session_from_id(wl.session).unwrap_or(null_mut());
         if s.is_null() { return; }
         let visual =
-            VisualOption::try_from(options_get_number___::<i32>(&*(*s).options, option));
+            VisualOption::try_from(options_get_number_as::<i32>(&*(*s).options, option));
 
         for c in clients_iter() {
             if client_get_session(c) != s || (*c).flags.intersects(ClientFlag::CONTROL) {

@@ -40,7 +40,7 @@ use crate::libc::{
 };
 use crate::links::WinlinkId;
 use crate::names::default_window_name;
-use crate::options::{options_get_number_, options_get_string_, options_set_number};
+use crate::options::{options_get_number, options_get_string, options_set_number};
 use crate::proc::{proc_clear_signals, proc_unblock_signals};
 use crate::resize::default_window_size;
 use crate::screen_write::{
@@ -153,7 +153,7 @@ pub unsafe fn spawn_window(sc: &mut SpawnContext) -> Result<WinlinkId, String> {
         // Then create a window if needed.
         if !sc.flags.intersects(SPAWN_RESPAWN) {
             if idx == -1 {
-                idx = -1 - options_get_number_((*s).options, "base-index") as i32;
+                idx = -1 - options_get_number((*s).options, "base-index") as i32;
             }
             // The index is taken when the window exists (C adds the
             // winlink first and sets its window after).
@@ -319,7 +319,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
 
             // If we are respawning then get rid of the old process. Otherwise
             // either create a new cell or assign to the one we are given.
-            hlimit = options_get_number_((*s).options, "history-limit") as u32;
+            hlimit = options_get_number((*s).options, "history-limit") as u32;
             if sc.flags.intersects(SPAWN_RESPAWN) {
                 if (*wp0).fd != -1 && !sc.flags.intersects(SPAWN_KILL) {
                     window_pane_index(wp0, &raw mut idx);
@@ -362,7 +362,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
             // process. Work out the command and arguments and store the working
             // directory.
             let argv: Vec<CString> = if sc.argv.is_empty() && !sc.flags.intersects(SPAWN_RESPAWN) {
-                let cmd = options_get_string_((*s).options, "default-command");
+                let cmd = options_get_string((*s).options, "default-command");
                 if !cmd.is_null() && *cmd != b'\0' {
                     vec![CStr::from_ptr(cmd.cast()).to_owned()]
                 } else {
@@ -411,7 +411,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
 
             // Then the shell. If respawning, use the old one.
             if !sc.flags.intersects(SPAWN_RESPAWN) {
-                let mut tmp = options_get_string_((*s).options, "default-shell");
+                let mut tmp = options_get_string((*s).options, "default-shell");
                 if !checkshell(ptr_to_cstr(tmp)) {
                     tmp = _PATH_BSHELL;
                 }
@@ -540,7 +540,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
             if let Some(ref tio) = (*s).tio {
                 copy_control_chars(&mut now, tio);
             }
-            key = options_get_number_(GLOBAL_OPTIONS, "backspace") as u64;
+            key = options_get_number(GLOBAL_OPTIONS, "backspace") as u64;
             if key >= 0x7f {
                 now.c_cc[VERASE] = b'\x7f';
             } else {
@@ -800,7 +800,7 @@ pub unsafe fn spawn_editor(c: *mut Client, buf: &[u8], done: EditorDone) -> Opti
             return None;
         }
 
-        let editor = options_get_string_(GLOBAL_OPTIONS, "editor");
+        let editor = options_get_string(GLOBAL_OPTIONS, "editor");
         let mut template = *b"/tmp/tmux.XXXXXXXX\0";
         let fd = crate::libc::mkstemp(template.as_mut_ptr().cast());
         if fd == -1 {
