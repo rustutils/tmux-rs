@@ -1082,7 +1082,7 @@ unsafe fn window_tree_kill_each(
             Kind::Session => {
                 if let Some(s) = s {
                     server_destroy_session(s.as_ptr());
-                    session_destroy(s.as_ptr(), 1, c!("window_tree_kill_each"));
+                    session_destroy(s.as_ptr(), 1, "window_tree_kill_each");
                 }
             }
             Kind::Window => {

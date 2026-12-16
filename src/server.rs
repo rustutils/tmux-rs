@@ -58,7 +58,7 @@ use crate::window::{
 };
 use crate::{
     _s, Client, ClientFlag, ClientId, CmdFindFlags, CmdFindState, ExitType, PaneId, Session,
-    SessionId, WindowPane, WindowPaneFlags, c, cstr_to_string_lossy, libc, spawn,
+    SessionId, WindowPane, WindowPaneFlags, cstr_to_string_lossy, libc, spawn,
 };
 
 /// The registry owns every client, by ID. `Box<Client>` gives a stable
@@ -456,7 +456,7 @@ unsafe fn server_send_exit() {
         let sessions: Vec<*mut Session> =
             sessions_iter().collect();
         for s in sessions {
-            session_destroy(s, 1, c!("server_send_exit"));
+            session_destroy(s, 1, "server_send_exit");
         }
     }
 }

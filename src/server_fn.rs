@@ -464,13 +464,13 @@ pub unsafe fn server_destroy_session_group(sess: *mut Session) {
         match session_group_contains(sess) {
             None => {
                 server_destroy_session(sess);
-                session_destroy(sess, 1, c!("server_destroy_session_group"));
+                session_destroy(sess, 1, "server_destroy_session_group");
             }
             // Collect first: session_destroy removes the session from the
             // group, and frees the group with its last session.
             Some(name) => for s in session_group_sessions(&name) {
                 server_destroy_session(s);
-                session_destroy(s, 1, c!("server_destroy_session_group"));
+                session_destroy(s, 1, "server_destroy_session_group");
             }
         }
     }
@@ -575,7 +575,7 @@ pub unsafe fn server_check_unattached() {
                 }
                 _ => (),
             }
-            session_destroy(s, 1, c!("server_check_unattached"));
+            session_destroy(s, 1, "server_check_unattached");
         }
     }
 }

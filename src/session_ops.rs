@@ -65,7 +65,7 @@ use crate::window::{
 };
 use crate::{
     ClientFlag, CmdFindFlags, CmdFindState, CmdqStateFlags, PaneId, SessionId, SpawnFlags,
-    WINDOW_ALERTFLAGS, WINLINK_ALERTFLAGS, c, libc, path_from_bytes,
+    WINDOW_ALERTFLAGS, WINLINK_ALERTFLAGS, libc, path_from_bytes,
 };
 
 /// Carries out `op` for the queue item `item`. An error is the
@@ -87,7 +87,7 @@ pub unsafe fn session_op_apply(item: *mut CmdqItem, op: SessionOp) -> Result<(),
             SessionOp::Kill(session) => {
                 if let Some(s) = session_from_id(session).filter(|&s| session_alive(s)) {
                     server_destroy_session(s);
-                    session_destroy(s, 1, c!("cmd_kill_session_exec"));
+                    session_destroy(s, 1, "cmd_kill_session_exec");
                 }
             }
             SessionOp::KillOthers { keep, filter } => {
@@ -101,7 +101,7 @@ pub unsafe fn session_op_apply(item: *mut CmdqItem, op: SessionOp) -> Result<(),
                         && filter_true(item, filter.as_ref(), s, None, null_mut())
                     {
                         server_destroy_session(s);
-                        session_destroy(s, 1, c!("cmd_kill_session_exec"));
+                        session_destroy(s, 1, "cmd_kill_session_exec");
                     }
                 }
             }
@@ -116,7 +116,7 @@ pub unsafe fn session_op_apply(item: *mut CmdqItem, op: SessionOp) -> Result<(),
                     };
                     for s in sessions {
                         server_destroy_session(s);
-                        session_destroy(s, 1, c!("cmd_kill_session_exec"));
+                        session_destroy(s, 1, "cmd_kill_session_exec");
                     }
                 }
             }
@@ -149,7 +149,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         // Is this going to be part of a session group?
         let mut groupwith = null_mut();
         let mut join = None;
-        let mut prefix: Option<CString> = None;
+        let mut prefix: Option<String> = None;
         if let Some(group) = &op.group {
             if let Some(id) = op.group_with {
                 groupwith = session_from_id(id).filter(|&s| session_alive(s)).unwrap_or(null_mut());
@@ -157,7 +157,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
             let with = (!groupwith.is_null()).then(|| ((*groupwith).sid(), (*groupwith).name.to_string()));
             let (decided, name) = with_links(|l| JoinGroup::decide(group, with.as_ref().map(|(id, n)| (*id, n.as_str())), l))?;
             join = Some(decided);
-            prefix = Some(CString::new(name).unwrap_or_default());
+            prefix = Some(name);
         }
 
         // Set -d if no client.
@@ -176,12 +176,9 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         let cwd = match &op.spawn.cwd {
             Some(template) => {
                 let expanded = format_single(item, template, c, null_mut(), None, null_mut());
-                expanded.as_c_str().to_owned()
+                path_from_bytes(expanded.to_bytes())
             }
-            None => {
-                let p = server_client_get_cwd(c, null_mut());
-                CString::new(p.to_string_lossy().as_bytes()).unwrap_or_default()
-            }
+            None => server_client_get_cwd(c, null_mut()),
         };
 
         // If this is a new client, check for nesting and save the
@@ -230,9 +227,9 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
             env.put(var, EnvironFlags::empty());
         }
         let s = session_create(
-            prefix.as_ref().map_or(null(), |p| p.as_ptr().cast()),
+            prefix.as_deref(),
             op.session_name.as_deref(),
-            cwd.as_ptr().cast(),
+            cwd,
             env,
             oo,
             tio,
@@ -249,7 +246,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         sc.name = op.window_name;
         let spawned = spawn_window(&mut sc);
         if let Err(cause) = spawned {
-            session_destroy(s, 0, c!("cmd_new_session_exec"));
+            session_destroy(s, 0, "cmd_new_session_exec");
             return Err(format!("create window failed: {cause}").into());
         }
 

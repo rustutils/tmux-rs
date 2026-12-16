@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::ffi::CStr;
+use std::path::PathBuf;
 use std::ptr::{NonNull, null_mut};
 use std::rc::Rc;
 use std::sync::atomic;
@@ -44,8 +44,8 @@ use crate::window::{
     winlink_add, winlink_find_by_index, winlink_get, winlink_remove, winlink_window,
 };
 use crate::{
-    _s, CmdFindFlags, CmdFindState, Session, SessionId, Sessions, WINDOW_ALERTFLAGS, Window,
-    WindowId, WindowPaneFlags, c, path_from_bytes, opt_as_ptr,
+    CmdFindFlags, CmdFindState, Session, SessionId, Sessions, WINDOW_ALERTFLAGS, Window,
+    WindowId, WindowPaneFlags, c, opt_as_ptr,
 };
 
 pub static mut SESSIONS: Sessions = BTreeMap::new();
@@ -140,9 +140,9 @@ impl Session {
     }
 
     unsafe fn create(
-        prefix: *const u8,
+        prefix: Option<&str>,
         name: Option<&str>,
-        cwd: *const u8,
+        cwd: PathBuf,
         env: Environ,
         oo: *mut Options,
         tio: Option<rustix::termios::Termios>,
@@ -151,7 +151,7 @@ impl Session {
             let mut s = Box::new(Session {
                 id: 0,
                 name: Cow::Borrowed(""),
-                cwd: Some(path_from_bytes(CStr::from_ptr(cwd.cast()).to_bytes())),
+                cwd: Some(cwd),
                 creation_time: Timestamp::default(),
                 last_attached_time: Timestamp::default(),
                 activity_time: Timestamp::default(),
@@ -173,10 +173,9 @@ impl Session {
             } else {
                 loop {
                     s.id = NEXT_SESSION_ID.fetch_add(1, atomic::Ordering::Relaxed);
-                    s.name = if !prefix.is_null() {
-                        format!("{}-{}", _s(prefix), s.id).into()
-                    } else {
-                        format!("{}", s.id).into()
+                    s.name = match prefix {
+                        Some(prefix) => format!("{prefix}-{}", s.id).into(),
+                        None => format!("{}", s.id).into(),
                     };
 
                     if !(*(&raw mut SESSIONS)).contains_key(&*s.name) {
@@ -203,9 +202,9 @@ impl Session {
 /// provides a stable heap address, so the returned `*mut Session` is valid
 /// for the lifetime of the registry entry.
 pub unsafe fn session_create(
-    prefix: *const u8,
+    prefix: Option<&str>,
     name: Option<&str>,
-    cwd: *const u8,
+    cwd: PathBuf,
     env: Environ,
     oo: *mut Options,
     tio: Option<rustix::termios::Termios>,
@@ -240,9 +239,9 @@ unsafe fn session_free_deferred(sid: SessionId) {
 }
 
 /// Destroy a session.
-pub unsafe fn session_destroy(s: *mut Session, notify: i32, from: *const u8) {
+pub unsafe fn session_destroy(s: *mut Session, notify: i32, from: &str) {
     unsafe {
-        log_debug!("session {} destroyed ({})", (*s).name, _s(from));
+        log_debug!("session {} destroyed ({from})", (*s).name);
 
         // Destroyed already. C checks for a current window, which a
         // session whose first window failed has as a dangling pointer, and
