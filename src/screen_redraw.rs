@@ -58,7 +58,7 @@ use crate::window_visible::VisibleRanges;
 use crate::{
     CURSOR_MODES, CellType, Client, ClientFlag, ClientView, LayoutType, PaneBorderIndicator,
     PaneId, PaneLines, PaneStatus, Screen, TtyCodeCode, Window, WindowPane, WindowPaneFlags,
-    pane_prompt, screen_size_x, tty_out,
+    pane_prompt, tty_out,
 };
 
 /// Set before a border character that could be taken for part of
@@ -461,7 +461,7 @@ unsafe fn redraw_draw_status_span(d: &DrawCtx, c: *mut Client, span: &Span, x: u
             return;
         };
         let s = &raw mut (*wp).status_screen;
-        let sx = screen_size_x(s);
+        let sx = (*s).size_x();
         let px = offset + (x - span.x);
         if px < sx {
             n = n.min(sx - px);

@@ -80,7 +80,7 @@ use crate::{
     PANE_MAXIMUM, PANE_MINIMUM, PaneId, PaneLines, PaneStatus, SPAWN_BEFORE, SPAWN_DETACHED,
     SPAWN_EMPTY, SPAWN_FLOATING, SPAWN_FLOATOVERZOOM, SPAWN_FULLSIZE, SPAWN_HORIZONTAL, SPAWN_KILL,
     SPAWN_RESPAWN, SPAWN_SPLIT, SPAWN_ZOOM, Session, SpawnContext, SpawnFlags, Window, WindowId,
-    WindowPane, WindowPaneFlags, layout, screen_size_y,
+    WindowPane, WindowPaneFlags, layout,
 };
 
 /// The spawn context for `req` from the command of `item`, with
@@ -379,7 +379,7 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                     return Ok(Applied::Done);
                 }
                 let gd: *mut Grid = &raw mut *(*wp).term.base.grid;
-                let mut adjust = screen_size_y(&raw mut (*wp).term.base) - 1 - (*wp).term.base.cy;
+                let mut adjust = (*wp).term.base.size_y() - 1 - (*wp).term.base.cy;
                 if adjust > (*gd).hsize {
                     adjust = (*gd).hsize;
                 }

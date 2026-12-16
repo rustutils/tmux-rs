@@ -59,7 +59,6 @@ use crate::{
     Client, CmdFindFlags, CmdFindState, KEYC_IS_MOUSE, KeyCode, MOUSE_BUTTON_1, MOUSE_BUTTONS,
     MOUSE_DRAG, MOUSE_RELEASE, ModeFlag, MouseEvent, PaneId, PromptFlags, Screen,
     Session, SessionId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPaneFlags, WriteTarget,
-    screen_size_x, screen_size_y,
 };
 
 const WINDOW_SWITCH_DEFAULT_COMMAND: &str = "switch-client -Zt '%%'";
@@ -169,7 +168,7 @@ unsafe fn switch_build(data: &mut SwitchData) {
                 })
                 .collect(),
         };
-        let sx = screen_size_x(&data.screen);
+        let sx = data.screen.size_x();
         data.list.build(items, |filter, text| switch_match(filter, text, sx));
     }
 }
@@ -301,7 +300,7 @@ unsafe fn window_switch_init(wme: NonNull<WindowModeEntry>, fs: *mut CmdFindStat
         let base = &raw const (*wp).term.base;
         let data = Box::new(SwitchData {
             wp: PaneId((*wp).id),
-            screen: Screen::new(screen_size_x(base), screen_size_y(base), 0),
+            screen: Screen::new((*base).size_x(), (*base).size_y(), 0),
             zoomed: -1,
             format: mode_tree_arg(args, 'F', WINDOW_SWITCH_DEFAULT_FORMAT),
             command: mode_tree_template(args, WINDOW_SWITCH_DEFAULT_COMMAND),
@@ -397,7 +396,7 @@ unsafe fn window_switch_key(
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
         let data = switch_data(wme);
-        let (sx, sy) = (screen_size_x(&data.screen), screen_size_y(&data.screen));
+        let (sx, sy) = (data.screen.size_x(), data.screen.size_y());
 
         if KEYC_IS_MOUSE(key) {
             let Some(m) = m else { return };

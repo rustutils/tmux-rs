@@ -32,7 +32,7 @@
 33 src/client.rs
 56 src/cmd/cmd_find.rs
 66 src/cmd/cmd_queue.rs
-17 src/cmd/mod.rs
+16 src/cmd/mod.rs
 88 src/cmd/run.rs
 119 src/cmd_parse.rs
 4 src/colour.rs
@@ -52,7 +52,7 @@
 8 src/key_bindings/mod.rs
 23 src/key_string.rs
 40 src/layout.rs
-25 src/lib.rs
+21 src/lib.rs
 44 src/libc.rs
 2 src/main.rs
 24 src/menu/mod.rs

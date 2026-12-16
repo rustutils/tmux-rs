@@ -44,8 +44,7 @@ use crate::window::{
 };
 use crate::{
     CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ModeFlag, Session, TtyCodeCode,
-    WINLINK_ALERTFLAGS, Window, WindowId, WindowPane, WindowPaneFlags, screen_size_x,
-    screen_size_y,
+    WINLINK_ALERTFLAGS, Window, WindowId, WindowPane, WindowPaneFlags,
 };
 
 pub unsafe fn server_redraw_client(c: *mut Client) {
@@ -383,8 +382,8 @@ unsafe fn server_fire_pane_exit(name: &str, wp: *mut WindowPane) {
 pub unsafe fn server_destroy_pane(wp: *mut WindowPane, notify: i32) {
     unsafe {
         let w = window_pane_window(wp);
-        let sx = screen_size_x(&raw mut (*wp).term.base);
-        let sy = screen_size_y(&raw mut (*wp).term.base);
+        let sx = (*wp).term.base.size_x();
+        let sy = (*wp).term.base.size_y();
 
         if (*wp).fd != -1 {
             #[cfg(feature = "utempter")]

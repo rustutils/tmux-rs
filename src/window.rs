@@ -76,8 +76,7 @@ use crate::{
     SPAWN_BEFORE, SPAWN_FLOATING, SPAWN_FULLSIZE, Screen, Session, SessionId, SpawnFlags, Window,
     WindowFlag, WindowId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane,
     WindowPaneFlags, WindowPaneOffset, WindowPaneResize, WindowPaneTree, Windows, WinlinkFlags,
-    clean_name, colour, libc, pane_prompt, ptr_to_ref, screen_size_x, screen_size_y,
-    window_visible,
+    clean_name, colour, libc, pane_prompt, ptr_to_ref, window_visible,
 };
 
 /// Default pixel cell sizes.
@@ -2181,13 +2180,13 @@ pub unsafe fn window_pane_search(
 
         // C's loop leaves i at screen_size_y when nothing matched.
         let mut i = 0;
-        while i < screen_size_y(s) {
+        while i < (*s).size_y() {
 
             // Strip trailing whitespace from the row's text, then NUL-terminate
             // via CString for the C match functions. view_string_cells returns
             // an owned Vec<u8>. The CString takes ownership and drops at end
             // of scope (no manual free).
-            let mut line = (*s).grid.view_string_cells(0, i, screen_size_x(s));
+            let mut line = (*s).grid.view_string_cells(0, i, (*s).size_x());
             while let Some(&b) = line.last() {
                 if isspace(b as c_int) == 0 {
                     break;
@@ -2213,7 +2212,7 @@ pub unsafe fn window_pane_search(
             regfree(&raw mut r);
         }
 
-        if i == screen_size_y(s) {
+        if i == (*s).size_y() {
             return 0;
         }
 

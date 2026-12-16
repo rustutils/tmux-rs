@@ -131,7 +131,7 @@ use crate::window_copy::{window_copy_add, window_copy_view_mode};
 use crate::{
     ArgsValue, Client, ClientFlag, ClientId, CmdFindFlags, CmdFindState, CmdFindType,
     CmdParseInputFlags, CmdRetval, JobFlag, KEYC_NONE, KEYC_SENT, KeyCode, KeyEvent, ModeFlag,
-    PaneId, SessionId, WindowId, WindowPaneFlags, libc, pane_prompt, screen_size_x,
+    PaneId, SessionId, WindowId, WindowPaneFlags, libc, pane_prompt,
 };
 
 /// Where a command or its continuation runs: for a queue item, or
@@ -582,7 +582,7 @@ impl CmdHost for ItemHost {
         unsafe {
             let wp = pane_from_id(pane)?;
             let base = &raw mut (*wp).term.base;
-            let sx = screen_size_x(base);
+            let sx = (*base).size_x();
             let s = match request.screen {
                 CaptureScreen::Mode => (*wp)
                     .modes

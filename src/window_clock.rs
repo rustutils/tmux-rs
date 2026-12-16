@@ -32,7 +32,6 @@ use crate::{
     Client, CmdFindState, KeyCode, ModeFlag, MouseEvent, PaneId, Screen,
     Session, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, WriteTarget,
     c, libc,
-    screen_size_x, screen_size_y,
 };
 
 pub static WINDOW_CLOCK_MODE: WindowMode = WindowMode {
@@ -235,8 +234,8 @@ pub unsafe fn window_clock_init(
         let s = &raw mut (*data).screen;
         // The placeholder the data was made with is dropped here.
         *s = Screen::new(
-            screen_size_x(&raw mut (*wp).term.base),
-            screen_size_y(&raw mut (*wp).term.base),
+            (*wp).term.base.size_x(),
+            (*wp).term.base.size_y(),
             0,
         );
         (*s).mode &= !ModeFlag::MODE_CURSOR;

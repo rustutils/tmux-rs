@@ -43,7 +43,7 @@ use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::{
     CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, CmdFindState, KEYC_IS_MOUSE, KeyCode,
     MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent, PromptFlags, Screen,
-    Session, TtyFlags, WriteTarget, screen_size_x, screen_size_y, status_line,
+    Session, TtyFlags, WriteTarget, status_line,
 };
 
 
@@ -266,7 +266,7 @@ pub unsafe fn status_redraw(c: *mut Client) -> i32 {
 
         // Resize the target screen.
         let base: *mut Screen = (*c).status.base_mut();
-        if screen_size_x(base) != width || screen_size_y(base) != lines {
+        if (*base).size_x() != width || (*base).size_y() != lines {
             screen_resize(base, width, lines, 0);
             changed = true;
             force = true;

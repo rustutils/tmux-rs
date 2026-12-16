@@ -173,6 +173,16 @@ impl Drop for Screen {
 
 
 impl Screen {
+    /// The screen's width.
+    pub fn size_x(&self) -> u32 {
+        self.grid.sx
+    }
+
+    /// The screen's height.
+    pub fn size_y(&self) -> u32 {
+        self.grid.sy
+    }
+
     /// The screen's set of hyperlinks, None for a screen that holds
     /// nothing (`screen_placeholder`).
     pub fn hyperlinks(&self) -> Option<&HyperlinksRef> {

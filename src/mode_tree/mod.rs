@@ -46,7 +46,7 @@ use crate::{
     BoxLines, Client, ClientId, CmdFindState, CmdRetval, CmdqStateFlags, KEYC_IS_MOUSE, KEYC_NONE,
     KeyCode, MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, ModeFlag, ModeMenuItem,
     MouseEvent, PaneId, PromptFlags, Screen, WindowModeEntry, WindowPane,
-    WindowPaneFlags, WriteTarget, screen_size_x, screen_size_y,
+    WindowPaneFlags, WriteTarget,
 };
 
 mod draw;
@@ -437,8 +437,8 @@ pub unsafe fn mode_tree_start<D, I: Clone>(
             None
         };
         let mut screen = Screen::new(
-            screen_size_x(&raw mut (*wp).term.base),
-            screen_size_y(&raw mut (*wp).term.base),
+            (*wp).term.base.size_x(),
+            (*wp).term.base.size_y(),
             0,
         );
         screen.mode &= !ModeFlag::MODE_CURSOR;
@@ -526,13 +526,13 @@ pub unsafe fn mode_tree_build<D, I: Clone>(mode: &ChooseMode<D, I>) {
             tag = current;
         }
 
-        tree.width = screen_size_x(s);
+        tree.width = (*s).size_x();
         if tree.preview != Preview::Off {
-            let sy = screen_size_y(s);
+            let sy = (*s).size_y();
             let asked = mode.cbs.height.map(|height| height(mode, sy));
             tree.set_height(sy, asked);
         } else {
-            tree.height = screen_size_y(s);
+            tree.height = (*s).size_y();
         }
         tree.set_current(tag);
         tree.check_selected();
@@ -832,8 +832,8 @@ unsafe fn mode_tree_prompt_key<D: 'static, I: Clone + 'static>(
         let out = if KEYC_IS_MOUSE(key) {
             let wp = pane_ptr_from_id(mode.wp);
             let s = mode.screen();
-            let sx = screen_size_x(s);
-            let py = if mode.prompt_top.get() { 0 } else { screen_size_y(s).saturating_sub(1) };
+            let sx = (*s).size_x();
+            let py = if mode.prompt_top.get() { 0 } else { (*s).size_y().saturating_sub(1) };
             let at = m
                 .filter(|m| {
                     MOUSE_BUTTONS(m.report.b) == MOUSE_BUTTON_1

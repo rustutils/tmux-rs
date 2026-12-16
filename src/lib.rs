@@ -904,13 +904,6 @@ enum PaneBorderIndicator {
 
 // Screen redraw context.
 
-unsafe fn screen_size_x(s: *const Screen) -> u32 {
-    unsafe { (*s).grid.sx }
-}
-unsafe fn screen_size_y(s: *const Screen) -> u32 {
-    unsafe { (*s).grid.sy }
-}
-
 /// An item of a choose mode's menu: a name, or empty for a separator,
 /// and the key it sends to the mode.
 struct ModeMenuItem {

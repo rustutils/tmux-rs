@@ -59,7 +59,7 @@ use crate::window::{
 use crate::{
     CELL_BORDERS, Client, CmdFindState, KEYC_IS_MOUSE, KeyCode, LayoutType, ModeFlag, MouseEvent,
     PaneId, PaneStatus, Screen, Session, SessionId, Window, WindowId, WindowMode,
-    WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, WriteTarget, screen_size_x, screen_size_y,
+    WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, WriteTarget,
 };
 
 pub static WINDOW_PANES_MODE: WindowMode = WindowMode {
@@ -315,8 +315,8 @@ unsafe fn panes_draw_screen(data: &mut PanesData) {
         let scale = Scale {
             osx: root_cell.sx,
             osy: root_cell.sy,
-            dsx: screen_size_x(&data.screen),
-            dsy: screen_size_y(&data.screen),
+            dsx: data.screen.size_x(),
+            dsy: data.screen.size_y(),
         };
         let pane_status = window_get_pane_status(&*w);
         let status = match pane_status {
@@ -383,7 +383,7 @@ unsafe fn window_panes_init(wme: NonNull<WindowModeEntry>, _fs: *mut CmdFindStat
         };
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
         let w = window_pane_window(wp);
-        let (sx, sy) = (screen_size_x(&(*wp).term.base), screen_size_y(&(*wp).term.base));
+        let (sx, sy) = ((*wp).term.base.size_x(), (*wp).term.base.size_y());
 
         let mut data = Box::new(PanesData {
             wp: PaneId((*wp).id),

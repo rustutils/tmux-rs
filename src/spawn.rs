@@ -75,7 +75,7 @@ use crate::{
     ModeFlag, PaneId, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_FLOATING, SPAWN_FLOATOVERZOOM, SPAWN_KILL,
     SPAWN_NONOTIFY, SPAWN_RESPAWN, SPAWN_ZOOM, Screen, SpawnContext, SpawnFlags,
     WINLINK_ALERTFLAGS, Window, WindowPane, WindowPaneFlags, WriteTarget, c, layout, libc,
-    path_from_bytes, screen_size_x, screen_size_y,
+    path_from_bytes,
 };
 
 pub unsafe fn spawn_log(from: &str, sc: &SpawnContext) {
@@ -435,8 +435,8 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
 
         // Initialize the window size.
         memset0(&raw mut ws);
-        ws.ws_col = screen_size_x(&raw mut (*new_wp).term.base) as u16;
-        ws.ws_row = screen_size_y(&raw mut (*new_wp).term.base) as u16;
+        ws.ws_col = (*new_wp).term.base.size_x() as u16;
+        ws.ws_row = (*new_wp).term.base.size_y() as u16;
         ws.ws_xpixel = ((*w).state.xpixel * ws.ws_col as u32) as u16;
         ws.ws_ypixel = ((*w).state.ypixel * ws.ws_row as u32) as u16;
 

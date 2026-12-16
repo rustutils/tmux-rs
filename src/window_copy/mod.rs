@@ -68,7 +68,7 @@ use crate::options::{Options, options_get_number, options_get_string};
 use crate::screen_write::TargetSink;
 use crate::{
     Client, CmdFindState, MOUSE_WHEEL, ModeKey, MouseDrag, MouseEvent, PaneId, Screen, Session,
-    WindowMode, WindowModeEntry, WindowPane, WriteTarget, c, screen_size_x, screen_size_y,
+    WindowMode, WindowModeEntry, WindowPane, WriteTarget, c,
 };
 
 pub static WINDOW_COPY_MODE: WindowMode = WindowMode {
@@ -283,7 +283,7 @@ pub unsafe fn window_copy_common_init(
         )
         .expect("invalid modekey");
         let mut mode = CopyMode::new(
-            Screen::new(screen_size_x(base), screen_size_y(base), 0),
+            Screen::new((*base).size_x(), (*base).size_y(), 0),
             backing,
             modekeys,
         );
@@ -367,9 +367,9 @@ pub unsafe fn window_copy_view_init(
         let wp = pane_ptr_from_id((*wme).wp);
         // struct window_copy_mode_data *data;
         let base: *mut Screen = &raw mut (*wp).term.base;
-        let sx = screen_size_x(base);
+        let sx = (*base).size_x();
 
-        let backing = Box::new(Screen::new(sx, screen_size_y(base), u32::MAX));
+        let backing = Box::new(Screen::new(sx, (*base).size_y(), u32::MAX));
         let data = window_copy_common_init(wme, backing);
         (*data).mode.viewmode = true;
         (*data).mode.line_numbers = 0;
