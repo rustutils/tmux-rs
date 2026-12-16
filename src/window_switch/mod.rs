@@ -30,7 +30,6 @@ use tmux_style::Style;
 
 use self::state::{Action, Kind, Switch, action, filter_from_answer};
 use crate::arguments::{Args, args_has};
-use crate::cmd::cmd_find::{cmd_find_clear_state, cmd_find_from_session, cmd_find_from_winlink};
 use crate::cmd::cmd_mouse_at;
 use crate::format::{
     FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand, format_free,
@@ -377,19 +376,13 @@ unsafe fn switch_run_command(data: &SwitchData, c: *mut Client) -> bool {
         let Some(s) = session_from_id(item.session) else {
             return false;
         };
-        let mut fs = CmdFindState::default();
-        cmd_find_clear_state(&raw mut fs, CmdFindFlags::empty());
-        let target = match item.winlink {
-            None => {
-                cmd_find_from_session(&raw mut fs, s, CmdFindFlags::empty());
-                format!("={}:", (*s).name)
-            }
+        let (mut fs, target) = match item.winlink {
+            None => (CmdFindState::from_session(s, CmdFindFlags::empty()), format!("={}:", (*s).name)),
             Some(idx) => {
                 let Some(wl) = winlink_find_by_index(item.session, idx) else {
                     return false;
                 };
-                cmd_find_from_winlink(&raw mut fs, wl, CmdFindFlags::empty());
-                format!("={}:{}.", (*s).name, wl.idx)
+                (CmdFindState::from_winlink(wl, CmdFindFlags::empty()), format!("={}:{}.", (*s).name, wl.idx))
             }
         };
         mode_tree_run_command(c, &raw mut fs, data.command.as_ptr().cast(), Some(&target));

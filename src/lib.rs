@@ -1697,7 +1697,6 @@ enum CmdFindType {
 #[derive(Copy, Clone, Default)]
 struct CmdFindState {
     flags: CmdFindFlags,
-    current: *mut CmdFindState,
 
     s: Option<SessionId>,
     wl: Option<WinlinkId>,
@@ -1711,7 +1710,6 @@ impl CmdFindState {
     /// a constant.
     const EMPTY: Self = Self {
         flags: CmdFindFlags::empty(),
-        current: std::ptr::null_mut(),
         s: None,
         wl: None,
         w: None,

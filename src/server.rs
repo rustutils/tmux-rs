@@ -20,7 +20,7 @@ use std::time::Duration;
 use tmux_event::{EV_READ, IoHandle, TimerHandle, event_reinit, io_register, timer_add};
 use tmux_log::{fatal, fatalx, log_close, log_get_level};
 
-use crate::cmd::cmd_find::{cmd_find_clear_state, cmd_find_valid_state};
+use crate::cmd::cmd_find::cmd_find_valid_state;
 use crate::cmd::cmd_queue::cmdq_next;
 use crate::compat::{ACCESSPERMS, strlcpy};
 use crate::control_notify::control_build_events;
@@ -117,7 +117,7 @@ pub static mut CURRENT_TIME: time_t = 0;
 
 pub unsafe fn server_set_marked(s: *mut Session, wl: Option<WinlinkId>, wp: *mut WindowPane) {
     unsafe {
-        cmd_find_clear_state(&raw mut MARKED_PANE, CmdFindFlags::empty());
+        MARKED_PANE = CmdFindState::cleared(CmdFindFlags::empty());
         MARKED_PANE.s = if s.is_null() { None } else { Some(SessionId((*s).id)) };
         MARKED_PANE.wl = wl;
         MARKED_PANE.w = wl.and_then(winlink_get).map(|wl| wl.window);
@@ -127,7 +127,7 @@ pub unsafe fn server_set_marked(s: *mut Session, wl: Option<WinlinkId>, wp: *mut
 
 pub unsafe fn server_clear_marked() {
     unsafe {
-        cmd_find_clear_state(&raw mut MARKED_PANE, CmdFindFlags::empty());
+        MARKED_PANE = CmdFindState::cleared(CmdFindFlags::empty());
     }
 }
 
@@ -149,7 +149,7 @@ pub unsafe fn server_is_marked(s: *mut Session, wl: Option<WinlinkId>, wp: *mut 
 }
 
 pub unsafe fn server_check_marked() -> bool {
-    unsafe { cmd_find_valid_state(&raw mut MARKED_PANE) }
+    unsafe { cmd_find_valid_state(&*(&raw const MARKED_PANE)) }
 }
 
 pub unsafe fn server_create_socket(flags: ClientFlag) -> Result<i32, String> {

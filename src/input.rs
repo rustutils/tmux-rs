@@ -52,7 +52,6 @@ use tmux_grid::GridCell;
 use tmux_types::Colour;
 
 use crate::alerts::alerts_queue;
-use crate::cmd::cmd_find::cmd_find_from_pane;
 use crate::colour::{
     ColourPalette, colour_palette_clear, colour_palette_get, colour_palette_set, colour_parse_x11,
 };
@@ -572,8 +571,8 @@ unsafe fn input_fire_command_event(wp: *mut WindowPane, name: &str) {
     unsafe {
         let (tstart, tend) = ((*wp).cmd_start_time, (*wp).cmd_end_time);
 
-        let mut fs = CmdFindState::default();
-        cmd_find_from_pane(&raw mut fs, wp, CmdFindFlags::empty());
+        let fs = CmdFindState::from_pane(wp, CmdFindFlags::empty())
+            .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()));
         let mut payload = crate::events::payload_for_pane(wp);
         if let Some(s) = fs.s.and_then(|id| session_from_id(id)) {
             payload.set("session", crate::events::payload_session(s));

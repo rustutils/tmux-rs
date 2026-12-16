@@ -20,9 +20,6 @@ use std::ptr::{NonNull, null_mut};
 use tmux_grid::Grid;
 
 use crate::arguments::string_percentage;
-use crate::cmd::cmd_find::{
-    cmd_find_from_session, cmd_find_from_winlink, cmd_find_from_winlink_pane,
-};
 use crate::cmd::cmd_queue::{
     CmdqItem, cmdq_get_client, cmdq_get_current, cmdq_get_event, cmdq_get_target, cmdq_insert_hook,
     cmdq_print, cmdq_print_bytes,
@@ -167,7 +164,7 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                 let wp = window_pane_ptr(Some(next));
 
                 window_set_active_pane(w, wp, 1);
-                cmd_find_from_winlink_pane(current, wl, wp, CmdFindFlags::empty());
+                *current = CmdFindState::from_winlink_pane(wl, wp, CmdFindFlags::empty());
                 window_pop_zoom(w);
                 redraw_invalidate_scene(&*w);
                 server_redraw_window(w);
@@ -308,7 +305,7 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                         }
                         window_redraw_active_switch(w, lastwp);
                         if window_set_active_pane(w, lastwp, 1) != 0 {
-                            cmd_find_from_winlink(current, wl, CmdFindFlags::empty());
+                            *current = CmdFindState::from_winlink(wl, CmdFindFlags::empty());
                             select_pane_redraw(w);
                         }
                         if !visible && window_pop_zoom(w) {
@@ -512,7 +509,7 @@ unsafe fn select_pane(item: *mut CmdqItem, select: SelectPane) -> Result<(), Str
         }
         window_redraw_active_switch(w, wp);
         if window_set_active_pane(w, wp, 1) != 0 {
-            cmd_find_from_winlink_pane(current, wl, wp, CmdFindFlags::empty());
+            *current = CmdFindState::from_winlink_pane(wl, wp, CmdFindFlags::empty());
         }
         cmdq_insert_hook!(s, item, current, "after-select-pane");
         select_pane_redraw(w);
@@ -1015,7 +1012,7 @@ unsafe fn join_pane(item: *mut CmdqItem, join: JoinPane) -> Result<(), String> {
         if !join.detached {
             window_set_active_pane(dst_w, src_wp, 1);
             session_select(dst_s, dst_idx);
-            cmd_find_from_session(current, dst_s, CmdFindFlags::empty());
+            *current = CmdFindState::from_session(dst_s, CmdFindFlags::empty());
             server_redraw_session(dst_s);
         } else {
             server_status_session(dst_s);
@@ -1299,7 +1296,7 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
         window_fire_pane_moved(wp, old_w, old_idx, w, wl.idx);
         if !op.detached {
             session_select(dst_s, wl.idx);
-            cmd_find_from_session(current, dst_s, CmdFindFlags::empty());
+            *current = CmdFindState::from_session(dst_s, CmdFindFlags::empty());
         }
 
         server_redraw_session(src_s);
@@ -1590,7 +1587,7 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
             }
         }
         if !split.detached {
-            cmd_find_from_winlink_pane(current, wl, new_wp, CmdFindFlags::empty());
+            *current = CmdFindState::from_winlink_pane(wl, new_wp, CmdFindFlags::empty());
         }
         if restore_zoom || !floating {
             window_pop_zoom(window_pane_window(wp));
@@ -1609,8 +1606,7 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
             print_created(item, template.as_deref(), tc, s, wl, new_wp);
         }
 
-        let mut fs = CmdFindState::default();
-        cmd_find_from_winlink_pane(&raw mut fs, wl, new_wp, CmdFindFlags::empty());
+        let mut fs = CmdFindState::from_winlink_pane(wl, new_wp, CmdFindFlags::empty());
         cmdq_insert_hook!(s, item, &raw mut fs, "after-split-window");
 
         if input {

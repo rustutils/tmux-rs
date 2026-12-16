@@ -22,7 +22,6 @@ use std::time::Duration;
 
 use tmux_event::{defer, timer_add};
 
-use crate::cmd::cmd_find::cmd_find_from_winlink;
 use crate::compat::strtonum_;
 use crate::environ::Environ;
 use crate::events::{events_fire_session, events_fire_winlink};
@@ -583,8 +582,7 @@ unsafe fn session_current_changed(change: crate::links::CurrentChange) {
 /// `s` must be valid.
 unsafe fn session_fire_window_changed(s: *mut Session, wl: Winlink, old: Option<Winlink>) {
     unsafe {
-        let mut fs = CmdFindState::default();
-        cmd_find_from_winlink(&raw mut fs, wl, CmdFindFlags::empty());
+        let fs = CmdFindState::from_winlink(wl, CmdFindFlags::empty());
         let mut payload = crate::events::Payload::new();
         payload.set_target(crate::events::payload_target(&raw const fs));
         payload.set("session", crate::events::payload_session(s));

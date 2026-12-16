@@ -607,7 +607,7 @@ pub unsafe fn args_make_commands_prepare<'a>(
         // parse input borrows it for as long as the state lives.
         (*state).pi.file = file.map(|f| &*Box::leak(Box::<str>::from(f)));
         (*state).pi.c = client_to_id(tc);
-        cmd_find_copy_state(&raw mut (*state).pi.fs, target);
+        cmd_find_copy_state(&mut (*state).pi.fs, &*target);
 
         state
     }

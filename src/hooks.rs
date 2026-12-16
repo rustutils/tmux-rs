@@ -37,10 +37,7 @@ use std::ptr::null_mut;
 use tmux_log::log_get_level;
 
 use crate::function_name;
-use crate::cmd::cmd_find::{
-    cmd_find_clear_state, cmd_find_copy_state, cmd_find_empty_state, cmd_find_from_nothing,
-    cmd_find_valid_state,
-};
+use crate::cmd::cmd_find::{cmd_find_copy_state, cmd_find_empty_state, cmd_find_valid_state};
 use crate::cmd::{CmdList, cmd_list_print};
 use crate::cmd::cmd_queue::{
     CmdqItem, SharedCmdqState, cmdq_add_formats, cmdq_append, cmdq_get_client, cmdq_get_command,
@@ -143,13 +140,13 @@ unsafe fn hooks_insert(mut item: *mut CmdqItem, hd: &mut HookData) {
     unsafe {
         log_debug!("{}: inserting hook {}", function_name!(), hd.name);
 
-        let mut fs = CmdFindState::default();
-        cmd_find_clear_state(&raw mut fs, CmdFindFlags::empty());
-        if cmd_find_empty_state(&raw const hd.fs) != 0 || !cmd_find_valid_state(&raw const hd.fs) {
-            cmd_find_from_nothing(&raw mut fs, CmdFindFlags::empty());
+        let mut fs = if cmd_find_empty_state(&hd.fs) || !cmd_find_valid_state(&hd.fs) {
+            CmdFindState::from_nothing(CmdFindFlags::empty())
+                .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()))
         } else {
-            cmd_find_copy_state(&raw mut fs, &raw const hd.fs);
-        }
+            // As cmd_find_copy_state into a cleared state.
+            CmdFindState { flags: CmdFindFlags::empty(), ..hd.fs }
+        };
 
         let mut oo;
         let mut o;
@@ -240,14 +237,13 @@ pub(crate) unsafe fn hooks_insert_event(
 
         let mut hd = HookData {
             name,
-            fs: CmdFindState::default(),
+            fs: CmdFindState::cleared(CmdFindFlags::empty()),
             formats: ft,
             oo,
             client: client_to_id(c),
             expand,
         };
-        cmd_find_clear_state(&raw mut hd.fs, CmdFindFlags::empty());
-        payload_get_target(payload, &raw mut hd.fs);
+        payload_get_target(payload, &mut hd.fs);
 
         hooks_insert(item, &mut hd);
         format_free(ft);
@@ -325,7 +321,7 @@ pub unsafe fn hooks_run(item: *mut CmdqItem, name: &str) {
             client: client_to_id(cmdq_get_client(item)),
             expand: false,
         };
-        cmd_find_copy_state(&raw mut hd.fs, cmdq_get_target(item));
+        cmd_find_copy_state(&mut hd.fs, &*cmdq_get_target(item));
         format_add!(hd.formats, "hook", "{}", name);
         format_log_debug(hd.formats, c!("hooks_run"));
 

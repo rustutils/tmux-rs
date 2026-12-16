@@ -18,7 +18,6 @@
 use std::ffi::CString;
 use std::ptr::null_mut;
 
-use crate::cmd::cmd_find::{cmd_find_from_session, cmd_find_from_winlink};
 use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_client, cmdq_get_current, cmdq_insert_hook};
 use crate::cmd::context::QuietError;
 use crate::cmd::window_op::{
@@ -231,7 +230,7 @@ unsafe fn select_window(
             if !session_step(s, step) {
                 return Err(step.error().into());
             }
-            cmd_find_from_session(current, s, CmdFindFlags::empty());
+            *current = CmdFindState::from_session(s, CmdFindFlags::empty());
             server_redraw_session(s);
             cmdq_insert_hook!(s, item, current, "after-select-window");
         } else if let Some((wl, toggle)) = target {
@@ -241,11 +240,11 @@ unsafe fn select_window(
                     return Err(Step::Last.error().into());
                 }
                 if (*current).s == Some(session) {
-                    cmd_find_from_session(current, s, CmdFindFlags::empty());
+                    *current = CmdFindState::from_session(s, CmdFindFlags::empty());
                 }
                 server_redraw_session(s);
             } else if session_select(s, winlink_of(Some(wl)).idx) == 0 {
-                cmd_find_from_session(current, s, CmdFindFlags::empty());
+                *current = CmdFindState::from_session(s, CmdFindFlags::empty());
                 server_redraw_session(s);
             }
             cmdq_insert_hook!(s, item, current, "after-select-window");
@@ -491,7 +490,7 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
         };
 
         if !new.detached || Some(new_wl.id) == (*s).curw_id() {
-            cmd_find_from_winlink(current, new_wl, CmdFindFlags::empty());
+            *current = CmdFindState::from_winlink(new_wl, CmdFindFlags::empty());
             server_redraw_session_group(s);
         } else {
             server_status_session_group(s);
@@ -508,8 +507,7 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
             );
         }
 
-        let mut fs = CmdFindState::default();
-        cmd_find_from_winlink(&raw mut fs, new_wl, CmdFindFlags::empty());
+        let mut fs = CmdFindState::from_winlink(new_wl, CmdFindFlags::empty());
         cmdq_insert_hook!(s, item, &raw mut fs, "after-new-window");
         Ok(())
     }

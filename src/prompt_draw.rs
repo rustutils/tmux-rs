@@ -211,7 +211,7 @@ pub unsafe fn prompt_setup(
 /// `fs` must be null or point to a find state.
 unsafe fn prompt_state_format_tree(fs: *mut CmdFindState) -> *mut FormatTree {
     unsafe {
-        if !fs.is_null() && cmd_find_valid_state(fs) {
+        if !fs.is_null() && cmd_find_valid_state(&*fs) {
             format_create_from_state(null_mut(), null_mut(), fs)
         } else {
             format_create_defaults(null_mut(), null_mut(), null_mut(), None, null_mut())

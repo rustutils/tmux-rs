@@ -38,7 +38,6 @@ use crate::client_keys::{Bound, ClientKeys, KeyAction, KeyEnv, KeyOptions};
 use crate::client_mouse::{
     ClickTimer, ClientMouse, MouseView, PaneBox, PaneRange, StatusHit, StatusRange,
 };
-use crate::cmd::cmd_find::{cmd_find_from_client, cmd_find_from_mouse};
 use crate::cmd::cmd_queue::{
     CmdqItem, CmdqList, cmdq_append, cmdq_error, cmdq_get_callback, cmdq_get_client,
     cmdq_get_command, cmdq_get_error, cmdq_get_key, cmdq_insert_after, cmdq_next,
@@ -1279,7 +1278,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
         let s = client_get_session(c);
 
         let wme: *mut WindowModeEntry;
-        let mut fs = CmdFindState::default();
+        let mut fs: CmdFindState;
         let wl: Option<WinlinkId>;
         let wp: *mut WindowPane;
         let mut paste = false;
@@ -1332,11 +1331,14 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
                 }
 
                 // Find affected pane.
-                if !KEYC_IS_MOUSE(key)
-                    || cmd_find_from_mouse(&raw mut fs, Some(&*m), CmdFindFlags::empty()) != 0
+                fs = if KEYC_IS_MOUSE(key)
+                    && let Some(found) = CmdFindState::from_mouse(Some(&*m), CmdFindFlags::empty())
                 {
-                    cmd_find_from_client(&raw mut fs, c, CmdFindFlags::empty());
-                }
+                    found
+                } else {
+                    CmdFindState::from_client(c, CmdFindFlags::empty())
+                        .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()))
+                };
                 wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
 
                 // Forward mouse keys if disabled.

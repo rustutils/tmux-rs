@@ -117,8 +117,8 @@ unsafe fn window_buffer_build(
     unsafe {
         let data = mode.data();
         let (mut s, mut wl, mut wp) = (None, None, None);
-        let mut fs = data.target;
-        if cmd_find_valid_state(&raw mut fs) {
+        let fs = data.target;
+        if cmd_find_valid_state(&fs) {
             s = NonNull::new(fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()));
             wl = fs.wl;
             wp = NonNull::new(fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()));
@@ -229,8 +229,8 @@ unsafe fn window_buffer_get_key(
     unsafe {
         let data = mode.data();
         let (mut s, mut wl, mut wp) = (None, None, None);
-        let mut fs = data.target;
-        if cmd_find_valid_state(&raw mut fs) {
+        let fs = data.target;
+        if cmd_find_valid_state(&fs) {
             s = NonNull::new(fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()));
             wl = fs.wl;
             wp = NonNull::new(fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()));
@@ -260,7 +260,7 @@ pub unsafe fn window_buffer_init(
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
         let mut target = CmdFindState::default();
-        cmd_find_copy_state(&raw mut target, fs);
+        cmd_find_copy_state(&mut target, &*fs);
         let data = Buffers {
             target,
             format: mode_tree_arg(args, 'F', WINDOW_BUFFER_DEFAULT_FORMAT),

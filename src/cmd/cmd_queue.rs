@@ -27,8 +27,7 @@ use crate::arguments::{
 };
 use crate::cfg::{CFG_FINISHED, cfg_add_cause};
 use crate::cmd::cmd_find::{
-    cmd_find_clear_state, cmd_find_client, cmd_find_copy_state, cmd_find_from_client,
-    cmd_find_target, cmd_find_valid_state,
+    cmd_find_client, cmd_find_copy_state, cmd_find_target, cmd_find_valid_state,
 };
 use crate::cmd::{Cmd, CmdList, cmd_get_args, cmd_get_entry, cmd_get_source, cmd_print};
 use crate::control::{control_write, control_write_guard};
@@ -387,17 +386,19 @@ pub unsafe fn cmdq_new_state(
     flags: CmdqStateFlags,
 ) -> SharedCmdqState {
     unsafe {
-        let mut state = CmdqState {
+        let current = if !current.is_null() && cmd_find_valid_state(&*current) {
+            let mut copy = CmdFindState::default();
+            cmd_find_copy_state(&mut copy, &*current);
+            copy
+        } else {
+            CmdFindState::cleared(CmdFindFlags::empty())
+        };
+        let state = CmdqState {
             flags,
             formats: null_mut(),
             event: event.copied().unwrap_or(KeyEvent::new(KEYC_NONE)),
-            current: CmdFindState::default(),
+            current,
         };
-        if !current.is_null() && cmd_find_valid_state(current) {
-            cmd_find_copy_state(&raw mut state.current, current);
-        } else {
-            cmd_find_clear_state(&raw mut state.current, CmdFindFlags::empty());
-        }
         Rc::new(RefCell::new(state))
     }
 }
@@ -716,15 +717,17 @@ pub unsafe fn cmdq_find_flag(
 ) -> CmdRetval {
     unsafe {
         if (*flag).flag == 0 {
-            cmd_find_from_client(fs, cmdq_get_target_client(item), CmdFindFlags::empty());
+            *fs = CmdFindState::from_client(cmdq_get_target_client(item), CmdFindFlags::empty())
+                .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()));
             return CmdRetval::Normal;
         }
 
         let value = args_get(cmd_get_args((*item).cmd), (*flag).flag).map(CStr::to_bytes);
-        if cmd_find_target(fs, item, value, (*flag).type_, (*flag).flags) != 0 {
-            cmd_find_clear_state(fs, CmdFindFlags::empty());
+        let Some(found) = cmd_find_target(item, value, (*flag).type_, (*flag).flags) else {
+            *fs = CmdFindState::cleared(CmdFindFlags::empty());
             return CmdRetval::Error;
-        }
+        };
+        *fs = found;
 
         CmdRetval::Normal
     }
@@ -776,7 +779,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
         let tc;
         let saved = (*item).client;
         let mut retval;
-        let mut fs = CmdFindState::default();
+        let mut fs: CmdFindState;
         let mut fsp: *mut CmdFindState;
         let mut quiet = 0;
         let flags;
@@ -862,16 +865,12 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
             }
 
             if entry.flags.intersects(CmdFlag::CMD_AFTERHOOK) {
-                fsp = if cmd_find_valid_state(&raw mut (*item).target) {
+                fsp = if cmd_find_valid_state(&(*item).target) {
                     &raw mut (*item).target
-                } else if cmd_find_valid_state(&raw mut (*(*item).state.as_ptr()).current) {
+                } else if cmd_find_valid_state(&(*(*item).state.as_ptr()).current) {
                     &raw mut (*(*item).state.as_ptr()).current
-                } else if cmd_find_from_client(
-                    &raw mut fs,
-                    cmdq_get_client(item),
-                    CmdFindFlags::empty(),
-                ) == 0
-                {
+                } else if let Some(found) = CmdFindState::from_client(cmdq_get_client(item), CmdFindFlags::empty()) {
+                    fs = found;
                     &raw mut fs
                 } else {
                     break 'out;
@@ -883,16 +882,12 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
         (*item).client = saved;
         if retval == CmdRetval::Error {
             fsp = null_mut();
-            if cmd_find_valid_state(&raw mut (*item).target) {
+            if cmd_find_valid_state(&(*item).target) {
                 fsp = &raw mut (*item).target;
-            } else if cmd_find_valid_state(&raw mut (*(*item).state.as_ptr()).current) {
+            } else if cmd_find_valid_state(&(*(*item).state.as_ptr()).current) {
                 fsp = &raw mut (*(*item).state.as_ptr()).current;
-            } else if cmd_find_from_client(
-                &raw mut fs,
-                cmdq_get_client(item),
-                CmdFindFlags::empty(),
-            ) == 0
-            {
+            } else if let Some(found) = CmdFindState::from_client(cmdq_get_client(item), CmdFindFlags::empty()) {
+                fs = found;
                 fsp = &raw mut fs;
             }
             cmdq_insert_hook!(
@@ -930,11 +925,7 @@ pub fn cmdq_get_closure(name: &'static str, f: impl FnOnce(*mut CmdqItem) -> Cmd
         flags: CmdqStateFlags::empty(),
         formats: null_mut(),
         event: KeyEvent::new(KEYC_NONE),
-        // A cleared target, as cmd_find_clear_state leaves it.
-        current: CmdFindState {
-            idx: -1,
-            ..CmdFindState::default()
-        },
+        current: CmdFindState::cleared(CmdFindFlags::empty()),
     }));
     let mut item = item_new(name, CmdqType::Callback, state);
     item.cb = ItemCallback::Closure(Box::new(f));
@@ -958,11 +949,7 @@ pub fn cmdq_get_key(event: KeyEvent, bytes: KeyBytes) -> NewItems {
         flags: CmdqStateFlags::empty(),
         formats: null_mut(),
         event: KeyEvent::new(KEYC_NONE),
-        // A cleared target, as cmd_find_clear_state leaves it.
-        current: CmdFindState {
-            idx: -1,
-            ..CmdFindState::default()
-        },
+        current: CmdFindState::cleared(CmdFindFlags::empty()),
     }));
     let mut item = item_new("server_client_key_callback", CmdqType::Callback, state);
     item.cb = ItemCallback::Key(event, bytes);

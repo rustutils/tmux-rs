@@ -20,7 +20,7 @@ use tmux_types::Colour;
 
 use crate::arguments::args_get;
 use crate::arguments::{Args, args_has};
-use crate::cmd::cmd_find::{cmd_find_copy_state, cmd_find_from_pane, cmd_find_valid_state};
+use crate::cmd::cmd_find::cmd_find_valid_state;
 use crate::cmd::cmd_list_print;
 use crate::cmd::options_access::OptionTree;
 use crate::cmd_parse::cmd_parse_from_string;
@@ -171,13 +171,13 @@ unsafe fn window_customize_find_state(state: &Customize) -> CmdFindState {
             idx: -1,
             ..Default::default()
         };
-        let mut fs = CmdFindState::default();
-        if cmd_find_valid_state(&raw const saved) {
-            cmd_find_copy_state(&raw mut fs, &raw const saved);
+        if cmd_find_valid_state(&saved) {
+            // cmd_find_copy_state into a fresh state: the same fields.
+            saved
         } else {
-            cmd_find_from_pane(&raw mut fs, pane_ptr_from_id(state.pane), CmdFindFlags::empty());
+            CmdFindState::from_pane(pane_ptr_from_id(state.pane), CmdFindFlags::empty())
+                .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()))
         }
-        fs
     }
 }
 

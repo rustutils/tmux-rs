@@ -22,7 +22,6 @@ use tmux_grid::GRID_DEFAULT_CELL;
 use tmux_log::log_close;
 
 use crate::ptr_to_cstr;
-use crate::cmd::cmd_find::cmd_find_from_winlink_pane;
 use crate::cmd::cmd_queue::{cmdq_get_client, cmdq_get_name, cmdq_get_target};
 use crate::cmd::{cmd_log_argv, cmd_stringify_argv};
 use crate::compat::closefrom;
@@ -228,8 +227,7 @@ pub unsafe fn spawn_window(sc: &mut SpawnContext) -> Result<WinlinkId, String> {
 unsafe fn spawn_fire_pane_created(sc: &SpawnContext, wp: *mut WindowPane) {
     unsafe {
         let wl = winlink_of(sc.wl);
-        let mut fs = CmdFindState::default();
-        cmd_find_from_winlink_pane(&raw mut fs, wl, wp, CmdFindFlags::empty());
+        let fs = CmdFindState::from_winlink_pane(wl, wp, CmdFindFlags::empty());
         let mut payload = crate::events::Payload::new();
         payload.set_target(crate::events::payload_target(&raw const fs));
         if let Some(s) = sc.s.and_then(|id| session_from_id(id)) {

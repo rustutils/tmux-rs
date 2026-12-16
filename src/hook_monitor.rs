@@ -34,10 +34,6 @@ use std::time::Duration;
 
 use tmux_event::{TimerHandle, timer_add};
 
-use crate::cmd::cmd_find::{
-    cmd_find_clear_state, cmd_find_from_pane, cmd_find_from_session, cmd_find_from_winlink,
-    cmd_find_from_winlink_pane,
-};
 use crate::cmd::cmd_queue::cmdq_running;
 use crate::events::{
     Payload, PayloadValue, Sink, SinkId, events_add_sink, events_fire, events_remove_sink,
@@ -179,20 +175,19 @@ unsafe fn hooks_monitor_report(id: u32, s: *mut Session, change: &MonitorChange)
             }
         }
 
-        let mut fs = CmdFindState::default();
-        cmd_find_clear_state(&raw mut fs, CmdFindFlags::empty());
-        if let Some(wl) = wl
+        let fs = if let Some(wl) = wl
             && !wp.is_null()
             && winlink_window(wl) == window_pane_window(wp)
         {
-            cmd_find_from_winlink_pane(&raw mut fs, wl, wp, CmdFindFlags::empty());
+            CmdFindState::from_winlink_pane(wl, wp, CmdFindFlags::empty())
         } else if let Some(wl) = wl {
-            cmd_find_from_winlink(&raw mut fs, wl, CmdFindFlags::empty());
+            CmdFindState::from_winlink(wl, CmdFindFlags::empty())
         } else if !wp.is_null() {
-            cmd_find_from_pane(&raw mut fs, wp, CmdFindFlags::empty());
+            CmdFindState::from_pane(wp, CmdFindFlags::empty())
+                .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()))
         } else {
-            cmd_find_from_session(&raw mut fs, s, CmdFindFlags::empty());
-        }
+            CmdFindState::from_session(s, CmdFindFlags::empty())
+        };
 
         let mut payload = Payload::new();
         payload.set_uint("_hooks_monitor", id);

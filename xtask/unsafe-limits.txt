@@ -31,7 +31,7 @@
 30 src/arguments.rs
 21 src/cfg.rs
 34 src/client.rs
-60 src/cmd/cmd_find.rs
+56 src/cmd/cmd_find.rs
 76 src/cmd/cmd_queue.rs
 19 src/cmd/mod.rs
 91 src/cmd/run.rs

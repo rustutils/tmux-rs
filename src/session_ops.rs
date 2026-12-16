@@ -24,9 +24,6 @@ use tmux_log::fatal;
 use tmux_protocol::MsgType;
 
 use crate::cfg::{CFG_FINISHED, cfg_show_causes};
-use crate::cmd::cmd_find::{
-    cmd_find_from_session, cmd_find_from_winlink, cmd_find_from_winlink_pane,
-};
 use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_current, cmdq_get_flags, cmdq_insert_hook};
 use crate::cmd::session_op::{
     Attach, JoinGroup, NewSession, Others, SessionOp, SwitchClient, SwitchTo, may_change_read_only,
@@ -302,11 +299,10 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
             (*c).flags |= ClientFlag::ATTACHED;
         }
         if !op.detached {
-            cmd_find_from_session(current, s, CmdFindFlags::empty());
+            *current = CmdFindState::from_session(s, CmdFindFlags::empty());
         }
 
-        let mut fs = CmdFindState::default();
-        cmd_find_from_session(&raw mut fs, s, CmdFindFlags::empty());
+        let mut fs = CmdFindState::from_session(s, CmdFindFlags::empty());
         cmdq_insert_hook!(s, item, &raw mut fs, "after-new-session");
 
         if CFG_FINISHED.load(atomic::Ordering::Acquire) {
@@ -343,9 +339,9 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
             }
             session_set_current(s, Some(wl.id));
             if wp.is_null() {
-                cmd_find_from_winlink(current, wl, CmdFindFlags::empty());
+                *current = CmdFindState::from_winlink(wl, CmdFindFlags::empty());
             } else {
-                cmd_find_from_winlink_pane(current, wl, wp, CmdFindFlags::empty());
+                *current = CmdFindState::from_winlink_pane(wl, wp, CmdFindFlags::empty());
             }
         }
 
@@ -499,7 +495,7 @@ unsafe fn switch_client(item: *mut CmdqItem, op: SwitchClient) -> Result<(), Str
                 }
                 if wl.is_some() {
                     session_set_current(s, wl);
-                    cmd_find_from_session(cmdq_get_current(item), s, CmdFindFlags::empty());
+                    *cmdq_get_current(item) = CmdFindState::from_session(s, CmdFindFlags::empty());
                 }
             }
         }

@@ -18,7 +18,6 @@ use std::rc::Rc;
 use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 
 use crate::arguments::{Args, args_has};
-use crate::cmd::cmd_find::cmd_find_from_winlink_pane;
 use crate::cmd::cmd_queue::{CmdqItem, NewItems, cmdq_append, cmdq_get_client, cmdq_get_closure};
 use crate::format::{
     FORMAT_NONE, FORMAT_PANE, FORMAT_WINDOW, FormatFlags, FormatTree, format_add, format_create,
@@ -1027,14 +1026,12 @@ unsafe fn window_tree_command_each(
     _key: KeyCode,
 ) {
     unsafe {
-        let mut fs = CmdFindState::default();
-
         let Some(entered) = mode.data().entered.clone() else {
             return;
         };
         let (found, wl, wp) = window_tree_found(item);
         if let (Some(name), Some(wl)) = (item.target(found.as_ref()), wl) {
-            cmd_find_from_winlink_pane(&raw mut fs, wl, opt_as_ptr(wp), CmdFindFlags::empty());
+            let mut fs = CmdFindState::from_winlink_pane(wl, opt_as_ptr(wp), CmdFindFlags::empty());
             mode_tree_run_command(c, &raw mut fs, entered.as_ptr().cast(), Some(&name));
         }
     }

@@ -41,11 +41,7 @@ use std::ptr::null_mut;
 pub use bus::{EventBus, Sink, SinkId};
 pub use payload::{Payload, PayloadValue, Target};
 
-use crate::cmd::cmd_find::{
-    cmd_find_clear_state, cmd_find_from_client, cmd_find_from_nothing, cmd_find_from_pane,
-    cmd_find_from_session, cmd_find_from_session_window, cmd_find_from_window,
-    cmd_find_from_winlink, cmd_find_from_winlink_pane, cmd_find_valid_state,
-};
+use crate::cmd::cmd_find::cmd_find_valid_state;
 use crate::cmd::cmd_queue::CmdqItem;
 use crate::control_notify::control_notify_event;
 use crate::global::with_events;
@@ -153,15 +149,15 @@ pub unsafe fn payload_target(fs: *const CmdFindState) -> Target {
 /// `event_payload_get_target`. Parts that are gone are dropped and the
 /// target is rebuilt from what is left: the winlink and pane, the pane,
 /// the winlink, the session and window, the session, and finally the best
-/// session. Returns false if there is nothing to target.
+/// session. Returns false if there is nothing to target. The flags of
+/// `fs` are kept.
 ///
 /// # Safety
-/// `fs` must point to a find state that can be overwritten. Its flags are
-/// kept.
-pub unsafe fn payload_get_target(payload: &Payload, fs: *mut CmdFindState) -> bool {
+/// As `cmd_find_valid_state`.
+pub unsafe fn payload_get_target(payload: &Payload, fs: &mut CmdFindState) -> bool {
     unsafe {
         let t = payload.target();
-        let flags = (*fs).flags;
+        let flags = fs.flags;
         let s = t
             .session
             .and_then(|id| session_from_id(id))
@@ -178,12 +174,14 @@ pub unsafe fn payload_get_target(payload: &Payload, fs: *mut CmdFindState) -> bo
             wl = winlink_find_by_index((*s).sid(), idx).filter(|wl| Some(wl.window) == t.window);
         }
 
-        cmd_find_clear_state(fs, flags);
-        (*fs).s = if s.is_null() { None } else { t.session };
-        (*fs).w = if w.is_null() { None } else { t.window };
-        (*fs).wp = if wp.is_null() { None } else { t.pane };
-        (*fs).wl = wl.map(|wl| wl.id);
-        (*fs).idx = wl.map_or(-1, |wl| wl.idx);
+        *fs = CmdFindState {
+            s: if s.is_null() { None } else { t.session },
+            w: if w.is_null() { None } else { t.window },
+            wp: if wp.is_null() { None } else { t.pane },
+            wl: wl.map(|wl| wl.id),
+            idx: wl.map_or(-1, |wl| wl.idx),
+            ..CmdFindState::cleared(flags)
+        };
         if cmd_find_valid_state(fs) {
             return true;
         }
@@ -192,38 +190,48 @@ pub unsafe fn payload_get_target(payload: &Payload, fs: *mut CmdFindState) -> bo
             && !wp.is_null()
             && window_has_pane(&*winlink_window(wl), Some(PaneId((*wp).id)))
         {
-            cmd_find_from_winlink_pane(fs, wl, wp, flags);
+            *fs = CmdFindState::from_winlink_pane(wl, wp, flags);
             if cmd_find_valid_state(fs) {
                 return true;
             }
         }
-        if !wp.is_null() && cmd_find_from_pane(fs, wp, flags) == 0 && cmd_find_valid_state(fs) {
+        if !wp.is_null()
+            && let Some(found) = CmdFindState::from_pane(wp, flags)
+            && cmd_find_valid_state(&found)
+        {
+            *fs = found;
             return true;
         }
         if let Some(wl) = wl {
-            cmd_find_from_winlink(fs, wl, flags);
+            *fs = CmdFindState::from_winlink(wl, flags);
             if cmd_find_valid_state(fs) {
                 return true;
             }
         }
         if s_alive
             && !w.is_null()
-            && cmd_find_from_session_window(fs, s, w, flags) == 0
-            && cmd_find_valid_state(fs)
+            && let Some(found) = CmdFindState::from_session_window(s, w, flags)
+            && cmd_find_valid_state(&found)
         {
+            *fs = found;
             return true;
         }
         if s_alive {
-            cmd_find_from_session(fs, s, flags);
+            *fs = CmdFindState::from_session(s, flags);
             if cmd_find_valid_state(fs) {
                 return true;
             }
         }
-        if cmd_find_from_nothing(fs, flags) == 0 {
-            return true;
+        match CmdFindState::from_nothing(flags) {
+            Some(found) => {
+                *fs = found;
+                true
+            }
+            None => {
+                *fs = CmdFindState::cleared(flags);
+                false
+            }
         }
-        cmd_find_clear_state(fs, flags);
-        false
     }
 }
 
@@ -298,8 +306,8 @@ pub unsafe fn payload_add_find_state(
 /// `c` must be a valid client.
 pub unsafe fn payload_for_client(c: *mut Client) -> Payload {
     unsafe {
-        let mut fs = CmdFindState::default();
-        cmd_find_from_client(&raw mut fs, c, CmdFindFlags::empty());
+        let fs = CmdFindState::from_client(c, CmdFindFlags::empty())
+            .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()));
         let mut payload = Payload::new();
         payload.set_target(payload_target(&raw const fs));
         payload_add_find_state(&mut payload, c, &raw const fs);
@@ -324,8 +332,7 @@ pub unsafe fn payload_for_session(s: *mut Session) -> Payload {
     unsafe {
         let mut payload = Payload::new();
         if session_alive(s) {
-            let mut fs = CmdFindState::default();
-            cmd_find_from_session(&raw mut fs, s, CmdFindFlags::empty());
+            let fs = CmdFindState::from_session(s, CmdFindFlags::empty());
             payload.set_target(payload_target(&raw const fs));
         }
         payload.set("session", payload_session(s));
@@ -347,8 +354,8 @@ pub unsafe fn events_fire_session(name: &str, s: *mut Session) {
 /// `w` must be a valid window.
 pub unsafe fn payload_for_window(w: *mut Window) -> Payload {
     unsafe {
-        let mut fs = CmdFindState::default();
-        cmd_find_from_window(&raw mut fs, w, CmdFindFlags::empty());
+        let fs = CmdFindState::from_window(w, CmdFindFlags::empty())
+            .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()));
         let mut payload = Payload::new();
         payload.set_target(payload_target(&raw const fs));
         payload.set("window", payload_window(w));
@@ -370,8 +377,8 @@ pub unsafe fn events_fire_window(name: &str, w: *mut Window) {
 /// `wp` must be a valid pane in a valid window.
 pub unsafe fn payload_for_pane(wp: *mut WindowPane) -> Payload {
     unsafe {
-        let mut fs = CmdFindState::default();
-        cmd_find_from_pane(&raw mut fs, wp, CmdFindFlags::empty());
+        let fs = CmdFindState::from_pane(wp, CmdFindFlags::empty())
+            .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()));
         let mut payload = Payload::new();
         payload.set_target(payload_target(&raw const fs));
         payload.set("pane", payload_pane(wp));
@@ -398,8 +405,7 @@ pub unsafe fn events_fire_pane(name: &str, wp: *mut WindowPane) {
 /// registries.
 pub unsafe fn payload_for_winlink(wl: Winlink) -> Payload {
     unsafe {
-        let mut fs = CmdFindState::default();
-        cmd_find_from_winlink(&raw mut fs, wl, CmdFindFlags::empty());
+        let fs = CmdFindState::from_winlink(wl, CmdFindFlags::empty());
         let mut payload = Payload::new();
         let mut target = payload_target(&raw const fs);
         target.index = Some(wl.idx);

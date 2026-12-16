@@ -21,7 +21,7 @@ use std::ptr::null_mut;
 
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 
-use crate::cmd::cmd_find::{cmd_find_clear_state, cmd_find_copy_state, cmd_find_from_window};
+use crate::cmd::cmd_find::cmd_find_copy_state;
 use crate::cmd::cmd_queue::{
     CmdqItem, cmdq_append, cmdq_get_error, cmdq_get_event, cmdq_new_state,
 };
@@ -475,9 +475,10 @@ pub unsafe fn menu_display(
         let md = Box::into_raw(md);
 
         if !fs.is_null() {
-            cmd_find_copy_state(&raw mut (*md).fs, fs);
-        } else if cmd_find_from_window(&raw mut (*md).fs, w, CmdFindFlags::empty()) != 0 {
-            cmd_find_clear_state(&raw mut (*md).fs, CmdFindFlags::empty());
+            cmd_find_copy_state(&mut (*md).fs, &*fs);
+        } else {
+            (*md).fs = CmdFindState::from_window(w, CmdFindFlags::empty())
+                .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()));
         }
         if !flags.intersects(MenuFlags::MENU_NOMOUSE) {
             (*md).s.mode |= ModeFlag::MODE_MOUSE_ALL | ModeFlag::MODE_MOUSE_BUTTON;
