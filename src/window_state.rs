@@ -13,13 +13,14 @@
 
 use std::ffi::CString;
 
+use crate::PaneId;
+use crate::layout::custom::{PaneFacts, PaneOrder};
 use crate::layout::set::LAYOUT_SETS;
 use crate::layout::tree::Geometry;
-use crate::layout::custom::{PaneFacts, PaneOrder};
 use crate::layout::{Layout, LayoutCellId, LayoutEvent};
 use crate::pane_list::PaneList;
+use crate::window_border::PaneStatus;
 use crate::window_size::Size;
-use crate::{PaneId, PaneStatus};
 
 /// A direction to look for a pane in (select-pane -L, -R, -U, -D and
 /// the targets {left-of} and the rest).

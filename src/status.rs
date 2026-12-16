@@ -36,14 +36,16 @@ use crate::options::{
 use crate::prompt::{CallbackResult, Fire, KeyResult, Prompt};
 use crate::prompt_draw::{prompt_draw, prompt_env, prompt_layout, prompt_setup};
 use crate::prompt_history::{PromptType, prompt_history_add};
-use crate::screen_write::ScreenPen;
+use crate::screen::Screen;
+use crate::screen_write::{ScreenPen, WriteTarget};
 use crate::server::clients_iter;
 use crate::server_client::{client_from_id, client_get_session, server_client_clear_overlay};
 use crate::style::style_apply;
 use crate::tmux::GLOBAL_S_OPTIONS;
+use crate::tty::TtyFlags;
 use crate::{
-    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, CmdFindState, PromptFlags, Screen,
-    Session, TtyFlags, WriteTarget, status_line,
+    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, CmdFindState, PromptFlags, Session,
+    status_line,
 };
 
 

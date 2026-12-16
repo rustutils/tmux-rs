@@ -18,12 +18,13 @@ use tmux_grid::{Colour, GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag};
 use tmux_utf8::{UTF8_SIZE, Utf8Data};
 
 use crate::compat::b64::b64_encode;
+use crate::screen::Screen;
 use crate::screen_writer::TtyCmd;
 use crate::tty_acs::acs_reverse_get;
 use crate::tty_draw::line::{self, LineSink, Span};
 use crate::tty_out::{CursorLook, OutStyle, TtyCtx, TtyOut, TtySink};
+use crate::tty_term::{TermFlags, TtyCodeCode};
 use crate::window_visible::VisibleRanges;
-use crate::{Screen, TermFlags, TtyCodeCode};
 
 /// What lies over a client's terminal (a popup, a menu).
 pub trait Overlay {
@@ -737,7 +738,7 @@ impl<S: TtySink> TtyOut<'_, S> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ClientView;
+    use crate::tty::ClientView;
     use crate::screen_writer::TtyPos;
     use crate::screen_writer::testing::screen;
     use crate::tty_out::tests::{Bytes, plain, state, term};

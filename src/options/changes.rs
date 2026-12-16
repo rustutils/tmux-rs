@@ -35,13 +35,13 @@ use crate::server_client::{
 use crate::server_fn::server_redraw_client;
 use crate::session::{session_update_history, sessions_iter};
 use crate::status::{status_timer_start_all, status_update_cache};
-use crate::tty::tty_invalidate;
+use crate::tty::{TtyFlags, tty_invalidate};
 use crate::tty_keys::tty_keys_build;
 use crate::window::{
     ALL_WINDOW_PANES, window_active_pane, window_pane_default_cursor, windows_iter,
 };
 use crate::window_border::window_set_fill_cells;
-use crate::{TtyFlags, WindowPane, WindowPaneFlags};
+use crate::{WindowPane, WindowPaneFlags};
 
 /// Applies a change to option `name`: rebuilds what depends on it, then
 /// updates the status line caches, recalculates sizes and redraws every

@@ -19,7 +19,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::TermFlags;
+use crate::tty_term::TermFlags;
 use crate::tty_term::desc::Term;
 
 /// One feature: its name, the capabilities it adds (in the form of
@@ -582,7 +582,7 @@ pub fn present(term: &Term, name: &[u8], utf8: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::TtyCodeCode;
+    use crate::tty_term::TtyCodeCode;
 
     fn features(s: &str) -> Features {
         let mut feat = Features::empty();

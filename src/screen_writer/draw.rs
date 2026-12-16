@@ -8,10 +8,12 @@ use tmux_utf8::{Utf8Data, Utf8State};
 
 use super::{ScreenWriter, TtyCmd, TtyPos, WriterSink};
 use crate::menu::Menu;
+use crate::screen::{ModeFlag, Screen};
+use crate::screen_write::BoxLines;
 use crate::tty_acs::{tty_acs_double_borders, tty_acs_heavy_borders, tty_acs_rounded_borders};
 use crate::utf8::utf8_decode;
+use crate::window_border::{CELL_BORDERS, CellType, PADDED_BORDERS, SIMPLE_BORDERS};
 use crate::window_visible::VisibleRanges;
-use crate::{BoxLines, CELL_BORDERS, CellType, ModeFlag, PADDED_BORDERS, SIMPLE_BORDERS, Screen};
 
 /// A coordinate C passes as an int: -1, which an unsigned sum reaches
 /// when it wraps, keeps the cursor's.

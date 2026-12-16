@@ -28,12 +28,10 @@ use crate::key_codes::{
 };
 use crate::key_string::key_string_lookup_key;
 use crate::options::{option_id, options_get_number_id};
+use crate::screen::{ALL_MOUSE_MODES, EXTENDED_KEY_MODES, MOTION_MOUSE_MODES, ModeFlag, Screen};
 use crate::tmux::GLOBAL_OPTIONS;
 use crate::window::{window_pane_arm_write, window_pane_visible};
-use crate::{
-    ALL_MOUSE_MODES, EXTENDED_KEY_MODES, MOTION_MOUSE_MODES, ModeFlag, PaneId, Screen, WindowPane,
-    libc,
-};
+use crate::{PaneId, WindowPane, libc};
 
 // Mouse protocol constants.
 pub const MOUSE_PARAM_MAX: u32 = 0xff;

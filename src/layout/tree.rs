@@ -42,7 +42,8 @@
 
 use std::collections::BTreeMap;
 
-use crate::{PANE_MAXIMUM, PANE_MINIMUM, PaneId, LayoutType, PaneStatus};
+use crate::window_border::PaneStatus;
+use crate::{LayoutType, PANE_MAXIMUM, PANE_MINIMUM, PaneId};
 
 /// A cell of a [`Layout`]. IDs are given out by one layout and are
 /// never reused, a cell that is gone is not found.

@@ -28,6 +28,8 @@ use crate::input::InputCtx;
 use crate::job::{job_run, job_write};
 use crate::key_bindings::ModeKey;
 use crate::paste::{paste_add, paste_get_top, paste_set};
+use crate::screen::Screen;
+use crate::screen_write::{TargetSink, WriteTarget};
 use crate::status::status_message_set;
 use crate::style::style_apply;
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
@@ -36,8 +38,8 @@ use crate::window::{
     window_pane_reset_mode, window_pane_set_mode, window_pane_window,
 };
 use crate::{
-    Client, ClientFlag, CmdFindState, JobFlag, PaneId, Screen, Session, WindowMode,
-    WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, WriteTarget,
+    Client, ClientFlag, CmdFindState, JobFlag, PaneId, Session, WindowMode, WindowModeEntry,
+    WindowModeFlags, WindowPane, WindowPaneFlags,
 };
 
 mod command;
@@ -68,7 +70,6 @@ use crate::ffi::c;
 use crate::format_env::format_engine_expand;
 use crate::links::WinlinkId;
 use crate::options::{Options, options_get_number, options_get_string};
-use crate::screen_write::TargetSink;
 
 pub static WINDOW_COPY_MODE: WindowMode = WindowMode {
     name: "copy-mode",

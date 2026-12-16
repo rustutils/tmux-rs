@@ -6,8 +6,8 @@ use tmux_grid::{GRID_ATTR_ALL_UNDERSCORE, GRID_DEFAULT_CELL, GridAttr};
 use tmux_types::Colour;
 
 use super::{InputConfig, InputEffect, InputHost, InputOption, InputParser, Param, ThemeRequest};
+use crate::screen::{ALL_MOUSE_MODES, EXTENDED_KEY_MODES, ModeFlag};
 use crate::screen_writer::{ScreenWriter, WriterSink};
-use crate::{ALL_MOUSE_MODES, EXTENDED_KEY_MODES, ModeFlag};
 
 /// The cursor moves and erases, which need only their parameters.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -489,7 +489,7 @@ impl InputParser {
             12 => {
                 // Cursor blink: what the program set, or else what the
                 // cursor-style option says.
-                if s.cstyle != crate::ScreenCursorStyle::Default
+                if s.cstyle != crate::screen::ScreenCursorStyle::Default
                     || s.mode.intersects(ModeFlag::MODE_CURSOR_BLINKING_SET)
                 {
                     mode(ModeFlag::MODE_CURSOR_BLINKING)

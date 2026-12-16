@@ -19,7 +19,8 @@
 
 use crate::menu::{Menu, MenuFlags};
 use crate::popup::PopupFlag;
-use crate::{ClientId, SessionId, BoxLines};
+use crate::screen_write::BoxLines;
+use crate::{ClientId, SessionId};
 
 /// A menu to open in the target's window, for `client`.
 #[derive(Clone, Debug, PartialEq, Eq)]

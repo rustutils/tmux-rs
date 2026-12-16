@@ -290,7 +290,7 @@ impl WindowGeometry {
     /// come first. With the status lines at the top, a pane's status
     /// line counts before the bottom border of the pane above it. With a
     /// modal pane, see [`Self::modal_at`] instead.
-    pub fn active_at(&self, x: u32, y: u32, status: crate::PaneStatus) -> Option<u32> {
+    pub fn active_at(&self, x: u32, y: u32, status: crate::window_border::PaneStatus) -> Option<u32> {
         let left = self.scrollbars_left;
         if let Some(wp) = self.panes.iter().find(|wp| wp.floating && wp.contains(x, y, left)) {
             return Some(wp.id);
@@ -298,7 +298,7 @@ impl WindowGeometry {
 
         let past = |v: u32, off: i32, size: u32| v > (off as u32).wrapping_add(size);
         let (xi, yi) = (x as i32, y as i32);
-        let top = status == crate::PaneStatus::Top;
+        let top = status == crate::window_border::PaneStatus::Top;
         if top {
             // A pane's own status line first.
             for wp in &self.panes {
@@ -584,8 +584,8 @@ mod tests {
 
     #[test]
     fn the_pane_at_a_place_is_the_top_one() {
-        let top = crate::PaneStatus::Top;
-        let off = crate::PaneStatus::Off;
+        let top = crate::window_border::PaneStatus::Top;
+        let off = crate::window_border::PaneStatus::Off;
         // Two tiled panes above each other, the border at row 12.
         let mut w = WindowGeometry {
             sx: 80,

@@ -28,13 +28,14 @@ use crate::server_fn::server_status_session;
 use crate::session::session_from_id;
 use crate::status::status_message_set;
 use crate::tty::tty_putcode;
+use crate::tty_term::TtyCodeCode;
 use crate::window::{
     window_add_ref, window_from_id, window_remove_ref, windows_iter, winlink_add_flags,
     winlink_window,
 };
 use crate::{
-    ClientFlag, SESSION_ALERTED, Session, TtyCodeCode, VisualOption, WINDOW_ALERTFLAGS, Window,
-    WindowFlag, WindowId, WinlinkFlags,
+    ClientFlag, SESSION_ALERTED, Session, VisualOption, WINDOW_ALERTFLAGS, Window, WindowFlag,
+    WindowId, WinlinkFlags,
 };
 
 /// Alert option values

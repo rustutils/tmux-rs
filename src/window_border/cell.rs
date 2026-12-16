@@ -7,7 +7,7 @@ use tmux_types::Colour;
 use tmux_utf8::Utf8Data;
 
 use crate::tty_acs::{tty_acs_double_borders, tty_acs_heavy_borders};
-use crate::{CELL_BORDERS, CellType, PaneLines, SIMPLE_BORDERS};
+use crate::window_border::{CELL_BORDERS, CellType, PaneLines, SIMPLE_BORDERS};
 
 /// Sets in `gc` the character for a border cell of type `cell_type`
 /// drawn with `lines`, keeping the style `gc` has

@@ -6,9 +6,9 @@ use tmux_types::{COLOUR_FLAG_256, Colour};
 
 use super::csi::{CsiSlice, csi};
 use super::*;
+use crate::screen::{ModeFlag, Screen};
 use crate::screen_writer::testing::{Rec, Recorder, cell, screen};
 use crate::screen_writer::{ScreenWriter, WriterState};
-use crate::{ModeFlag, Screen};
 
 /// A host with a palette of its own and a parser for `#rrggbb` and
 /// `rgb:rr/gg/bb` colours.
@@ -1521,7 +1521,7 @@ fn theme_requests_are_effects_for_a_pane() {
 
 #[test]
 fn the_progress_bar_is_set_with_its_state_and_percentage() {
-    use crate::ProgressBarState::{Error, Hidden, Indeterminate, Normal};
+    use crate::screen::ProgressBarState::{Error, Hidden, Indeterminate, Normal};
     let mut p = Term::pane(20, 5);
     let bar = |p: &Term| (p.screen.progress_bar.state, p.screen.progress_bar.progress);
     assert_eq!(p.feed(b"\x1b]9;4;1;50\x07"), [InputEffect::Redraw]);
@@ -1759,7 +1759,7 @@ fn mouse_modes_replace_each_other() {
     assert!(p.mode().intersects(ModeFlag::MODE_MOUSE_BUTTON));
     assert!(!p.mode().intersects(ModeFlag::MODE_MOUSE_STANDARD));
     p.feed(b"\x1b[?1003h\x1b[?1001l");
-    assert!(!p.mode().intersects(crate::ALL_MOUSE_MODES));
+    assert!(!p.mode().intersects(crate::screen::ALL_MOUSE_MODES));
 }
 
 #[test]
@@ -1784,7 +1784,7 @@ fn extended_keys_follow_the_option() {
 
 #[test]
 fn the_cursor_style_sets_shape_and_blinking() {
-    use crate::ScreenCursorStyle;
+    use crate::screen::ScreenCursorStyle;
     let mut p = Term::new(20, 5);
     p.feed(b"\x1b[3 q");
     assert!(p.screen.cstyle == ScreenCursorStyle::Underline);

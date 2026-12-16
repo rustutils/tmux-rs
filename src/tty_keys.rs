@@ -30,10 +30,10 @@ use crate::server_client::{
     server_client_update_theme_colours,
 };
 use crate::session::session_theme_changed;
-use crate::tty::{tty_invalidate, tty_set_size, tty_update_features};
+use crate::tty::{Tty, TtyFlags, tty_invalidate, tty_set_size, tty_update_features};
 use crate::tty_term::{tty_default_features, tty_parse_client_features};
 use crate::window::{window_update_focus, winlink_window};
-use crate::{Client, ClientFlag, ClientId, Tty, TtyFlags, libc};
+use crate::{Client, ClientFlag, ClientId, libc};
 
 pub mod parser;
 pub mod table;

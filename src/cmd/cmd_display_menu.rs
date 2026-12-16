@@ -33,9 +33,8 @@ use crate::menu::{Menu, MenuFlags};
 use crate::options::{OPTION_TABLE, OptionId, option_id};
 use crate::placement::{self, Placed};
 use crate::popup::PopupFlag;
-use crate::{
-    ArgsParse, ArgsParseType, BoxLines, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag,
-};
+use crate::screen_write::BoxLines;
+use crate::{ArgsParse, ArgsParseType, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_DISPLAY_MENU_ENTRY: CmdEntry = CmdEntry {
     name: "display-menu",

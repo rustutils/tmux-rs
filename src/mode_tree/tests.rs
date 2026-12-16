@@ -756,7 +756,7 @@ mod drawing {
 
     use super::super::draw::{ModeHelp, PreviewArea, TreeHost, TreeLook, draw_help, help};
     use super::*;
-    use crate::Screen;
+    use crate::screen::Screen;
     use crate::format_env::ServerHost;
     use crate::screen_writer::testing::Recorder;
     use crate::screen_writer::{ScreenWriter, WriterState};

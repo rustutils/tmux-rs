@@ -9,7 +9,8 @@ use tmux_types::Colour;
 
 use super::pane_vars::of_pane;
 use super::{VarValue, Vars};
-use crate::{ALL_MOUSE_MODES, ModeFlag, Screen, ScreenCursorStyle, WindowPane};
+use crate::WindowPane;
+use crate::screen::{ALL_MOUSE_MODES, ModeFlag, Screen, ScreenCursorStyle};
 
 /// A value of the screen the lookup's pane shows now.
 fn of_shown(v: &Vars<'_>, f: impl FnOnce(&Screen) -> VarValue) -> VarValue {

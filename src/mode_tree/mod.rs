@@ -31,7 +31,8 @@ use crate::prompt_draw::{
     OwnedPrompt, answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup,
 };
 use crate::prompt_history::{PromptType, prompt_history_add};
-use crate::screen_write::{PenWriter, ScreenPen};
+use crate::screen::{ModeFlag, Screen};
+use crate::screen_write::{BoxLines, PenWriter, ScreenPen, WriteTarget};
 use crate::server_client::{client_from_id, client_get_session, client_to_id};
 use crate::server_fn::{server_redraw_window, server_unzoom_window};
 use crate::sort::{SortCriteria, SortOrder};
@@ -43,8 +44,8 @@ use crate::window::{
     pane_from_id, pane_id_from_ptr, pane_ptr_from_id, window_pane_window, window_zoom,
 };
 use crate::{
-    BoxLines, Client, ClientId, CmdFindState, CmdRetval, CmdqStateFlags, ModeFlag, ModeMenuItem,
-    PaneId, PromptFlags, Screen, WindowModeEntry, WindowPane, WindowPaneFlags, WriteTarget,
+    Client, ClientId, CmdFindState, CmdRetval, CmdqStateFlags, ModeMenuItem, PaneId, PromptFlags,
+    WindowModeEntry, WindowPane, WindowPaneFlags,
 };
 
 mod draw;

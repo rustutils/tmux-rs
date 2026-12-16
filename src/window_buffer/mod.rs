@@ -35,6 +35,7 @@ use crate::mode_tree::{
     mode_tree_up, mode_tree_zoom, search_contains,
 };
 use crate::paste::{paste_free, paste_get_name, paste_is_empty, paste_list, paste_replace};
+use crate::screen::Screen;
 use crate::screen_write::PenWriter;
 use crate::session::session_from_id;
 use crate::sort::{SortCriteria, SortOrder};
@@ -44,8 +45,8 @@ use crate::window::{
     pane_from_id, pane_ptr_from_id, window_pane_find_by_id, window_pane_reset_mode,
 };
 use crate::{
-    Client, CmdFindState, ModeMenuItem, Screen, Session, WindowMode, WindowModeEntry,
-    WindowModeFlags, WindowPane, WindowPaneFlags, spawn,
+    Client, CmdFindState, ModeMenuItem, Session, WindowMode, WindowModeEntry, WindowModeFlags,
+    WindowPane, WindowPaneFlags, spawn,
 };
 
 mod state;

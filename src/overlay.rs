@@ -25,10 +25,11 @@
 use crate::key_codes::KeyEvent;
 use crate::popup::geometry::PopupGeometry;
 use crate::popup::{PopupData, popup_free_cb};
+use crate::screen::Screen;
 use crate::server_client::client_from_id;
 use crate::tty_cmd::Overlay;
 use crate::window_visible::VisibleRanges;
-use crate::{Client, ClientId, Screen};
+use crate::{Client, ClientId};
 
 /// What lies over a client's windows, held by the client until
 /// [`overlay_free`] closes it.

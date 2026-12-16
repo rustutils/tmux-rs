@@ -22,11 +22,154 @@ use tmux_log::fatalx;
 use crate::bitstr::BitStr;
 use crate::ffi::function_name;
 use crate::hyperlinks::HyperlinksRef;
+#[cfg(feature = "sixel")]
+use crate::image::Images;
 use crate::key_bindings::ModeKey;
 use crate::options::global_option_number;
-use crate::{
-    EXTENDED_KEY_MODES, ModeFlag, ProgressBar, ProgressBarState, Screen, ScreenCursorStyle,
-};
+
+bitflags::bitflags! {
+    /// Grid flags.
+    #[repr(transparent)]
+    #[derive(Copy, Clone, Eq, PartialEq)]
+    pub struct ModeFlag : i32 {
+        const MODE_CURSOR = 0x1;
+        const MODE_INSERT = 0x2;
+        const MODE_KCURSOR = 0x4;
+        const MODE_KKEYPAD = 0x8;
+        const MODE_WRAP = 0x10;
+        const MODE_MOUSE_STANDARD = 0x20;
+        const MODE_MOUSE_BUTTON = 0x40;
+        const MODE_CURSOR_BLINKING = 0x80;
+        const MODE_MOUSE_UTF8 = 0x100;
+        const MODE_MOUSE_SGR = 0x200;
+        const MODE_BRACKETPASTE = 0x400;
+        const MODE_FOCUSON = 0x800;
+        const MODE_MOUSE_ALL = 0x1000;
+        const MODE_ORIGIN = 0x2000;
+        const MODE_CRLF = 0x4000;
+        const MODE_KEYS_EXTENDED = 0x8000;
+        const MODE_CURSOR_VERY_VISIBLE = 0x10000;
+        const MODE_CURSOR_BLINKING_SET = 0x20000;
+        const MODE_KEYS_EXTENDED_2 = 0x40000;
+        /// The program asked to be told when the theme changes between
+        /// dark and light (DECSET 2031).
+        const MODE_THEME_UPDATES = 0x80000;
+        /// Synchronized output (DECSET 2026): the pane's changes are
+        /// held back until the mode ends.
+        const MODE_SYNC = 0x100000;
+    }
+}
+
+#[expect(dead_code)]
+pub const ALL_MODES: i32 = 0xffffff;
+pub const ALL_MOUSE_MODES: ModeFlag = ModeFlag::MODE_MOUSE_STANDARD
+    .union(ModeFlag::MODE_MOUSE_BUTTON)
+    .union(ModeFlag::MODE_MOUSE_ALL);
+pub const MOTION_MOUSE_MODES: ModeFlag = ModeFlag::MODE_MOUSE_BUTTON.union(ModeFlag::MODE_MOUSE_ALL);
+pub const CURSOR_MODES: ModeFlag = ModeFlag::MODE_CURSOR
+    .union(ModeFlag::MODE_CURSOR_BLINKING)
+    .union(ModeFlag::MODE_CURSOR_VERY_VISIBLE);
+pub const EXTENDED_KEY_MODES: ModeFlag =
+    ModeFlag::MODE_KEYS_EXTENDED.union(ModeFlag::MODE_KEYS_EXTENDED_2);
+
+/// Cursor style.
+#[repr(i32)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum ScreenCursorStyle {
+    Default,
+    Block,
+    Underline,
+    Bar,
+}
+
+/// Virtual screen.
+pub struct Screen {
+    pub title: CString,
+    pub path: Option<CString>,
+    pub titles: Vec<CString>,
+
+    /// Grid data
+    pub grid: Box<Grid>,
+
+    /// cursor x
+    pub cx: u32,
+    /// cursor y
+    pub cy: u32,
+
+    /// cursor style
+    pub cstyle: ScreenCursorStyle,
+    pub default_cstyle: ScreenCursorStyle,
+    /// cursor colour
+    pub ccolour: i32,
+    /// default cursor colour
+    pub default_ccolour: i32,
+
+    /// scroll region top
+    pub rupper: u32,
+    /// scroll region bottom
+    pub rlower: u32,
+
+    pub mode: ModeFlag,
+    pub default_mode: ModeFlag,
+
+    pub saved_cx: u32,
+    pub saved_cy: u32,
+    pub saved_grid: Option<Box<Grid>>,
+    pub saved_cell: GridCell,
+    pub saved_flags: GridFlags,
+
+    pub tabs: Option<Rc<RefCell<BitStr>>>,
+    pub sel: Option<Box<ScreenSel>>,
+
+    #[cfg(feature = "sixel")]
+    pub images: Images,
+
+    /// What the writer collected and has not written yet, one line per
+    /// row (`screen_writer.rs`).
+    pub write_list: Option<Vec<crate::screen_writer::CollectLine>>,
+
+    pub hyperlinks: Option<HyperlinksRef>,
+
+    /// The progress a program reports with OSC 9;4.
+    pub progress_bar: ProgressBar,
+}
+
+/// What a progress bar shows (OSC 9;4).
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub enum ProgressBarState {
+    /// No progress bar.
+    #[default]
+    Hidden,
+    /// Progress.
+    Normal,
+    /// An error.
+    Error,
+    /// Busy, without a known amount.
+    Indeterminate,
+    /// Paused.
+    Paused,
+}
+
+impl ProgressBarState {
+    /// The state of an OSC 9;4 state number, from 0 to 4.
+    pub fn from_number(n: u8) -> Option<Self> {
+        Some(match n {
+            0 => Self::Hidden,
+            1 => Self::Normal,
+            2 => Self::Error,
+            3 => Self::Indeterminate,
+            4 => Self::Paused,
+            _ => return None,
+        })
+    }
+}
+
+/// A progress bar: its state and the progress in percent.
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct ProgressBar {
+    pub state: ProgressBarState,
+    pub progress: i32,
+}
 
 /// Selected area in screen.
 #[derive(Clone)]

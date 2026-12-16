@@ -39,8 +39,8 @@ use crate::colour::colour_toescape;
 use crate::environ::{Environ, EnvironEntry, global_environ_change, global_environ_value};
 use crate::format::{
     FORMAT_NONE, FORMAT_PANE, FORMAT_WINDOW, FormatEntry, FormatFlags, FormatTree, format_add,
-    format_add_bytes, format_create, format_defaults, format_logging,
-    format_table_type, format_var_value,
+    format_add_bytes, format_create, format_defaults, format_logging, format_table_type,
+    format_var_value,
 };
 use crate::format_jobs::FormatJobs;
 use crate::global::{with_format_engine, with_format_jobs, with_loop_lists};
@@ -58,14 +58,14 @@ use crate::sort_get::{
 };
 use crate::style::style_parse;
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
-use crate::tty_term::{tty_feature_present, tty_term_has_name};
+use crate::tty::TtyFlags;
+use crate::tty_term::{TermFlags, tty_feature_present, tty_term_has_name};
 use crate::window::{
     pane_from_id, window_active_pane, window_from_id, window_pane_search, winlink_get,
     winlink_window,
 };
 use crate::{
     CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, JobFlag, PaneId, Session, SessionId,
-    TermFlags, TtyFlags,
 };
 
 /// The client with ID `id`, null for none or a client that is gone.

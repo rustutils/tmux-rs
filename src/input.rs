@@ -63,23 +63,25 @@ use crate::input_parser::{
 use crate::options::{options_get_number, options_remove_or_default};
 use crate::pane_terminal::PaneView;
 use crate::paste::{paste_add, paste_get_top};
-use crate::screen_write::{ScreenPen, screen_write_start_sync, screen_write_stop_sync};
+use crate::screen::Screen;
+use crate::screen_write::{
+    ScreenPen, WriteTarget, screen_write_start_sync, screen_write_stop_sync,
+};
 use crate::server::clients_iter;
 use crate::server_client::{client_from_id, client_get_session};
 use crate::server_fn::{server_redraw_window_borders, server_status_window};
 use crate::session::{session_from_id, session_has};
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
-use crate::tty::{tty_default_colours, tty_putcode_ss, tty_puts, tty_set_selection};
+use crate::tty::{TtyFlags, tty_default_colours, tty_putcode_ss, tty_puts, tty_set_selection};
+use crate::tty_term::TtyCodeCode;
 use crate::window::{
     pane_id_from_ptr, pane_ptr_from_id, window_pane_arm_write, window_pane_get_bg,
-    window_pane_get_fg, window_pane_get_fg_control_client,
-    window_pane_get_theme, window_pane_window, window_set_name,
-    window_update_activity, winlink_get,
+    window_pane_get_fg, window_pane_get_fg_control_client, window_pane_get_theme,
+    window_pane_window, window_set_name, window_update_activity, winlink_get,
 };
 use crate::{
     CLIENT_UNATTACHEDFLAGS, Client, ClientId, ClientInputRequest, CmdFindFlags, CmdFindState,
-    PaneId, Screen, TtyCodeCode, TtyFlags, WindowFlag, WindowPane, WindowPaneFlags,
-    WriteTarget, colour, libc,
+    PaneId, WindowFlag, WindowPane, WindowPaneFlags, colour, libc,
 };
 
 /// The parser of a screen that is not a pane's: a popup's, or the one

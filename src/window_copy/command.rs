@@ -15,9 +15,10 @@ use std::ffi::CStr;
 use tmux_utf8::{Utf8Data, Utf8State};
 
 use super::state::{CopyHost, CopyLook, CopyMode, CursorDrag, LineSel, SelFlag, WindowCopy};
+use crate::ArgsParse;
 use crate::key_bindings::ModeKey;
+use crate::screen::Screen;
 use crate::screen_writer::WriterSink;
-use crate::{ArgsParse, Screen};
 
 /// What the adapter does once a command ran (C's
 /// `window_copy_cmd_action`).

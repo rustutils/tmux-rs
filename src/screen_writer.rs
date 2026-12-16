@@ -45,9 +45,8 @@ use tmux_types::Colour;
 use tmux_utf8::Utf8Data;
 use tmux_utf8::combined::{Combine, utf8_combine};
 
-use crate::screen::{screen_selected, screen_selected_cell};
+use crate::screen::{ModeFlag, Screen, screen_selected, screen_selected_cell};
 use crate::window_visible::{PaneFrame, VisibleRanges};
-use crate::{ModeFlag, Screen};
 
 
 /// Whether a cell is one plain ASCII character

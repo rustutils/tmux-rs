@@ -96,6 +96,7 @@ use crate::overlay::ClientOverlay;
 use crate::paste::{buffer_limit, now, paste_notify};
 use crate::prompt::{CallbackResult, KeyResult};
 use crate::resize::{recalculate_sizes, recalculate_sizes_now};
+use crate::screen::ModeFlag;
 use crate::server::clients_iter;
 use crate::server_acl::{
     server_acl_allow, server_acl_allow_write, server_acl_deny, server_acl_deny_write,
@@ -131,8 +132,8 @@ use crate::window::{
 use crate::window_copy::{window_copy_add, window_copy_view_mode};
 use crate::{
     ArgsValue, Client, ClientFlag, ClientId, CmdFindFlags, CmdFindState, CmdFindType,
-    CmdParseInputFlags, CmdRetval, JobFlag, ModeFlag, PaneId, SessionId, WindowId, WindowPaneFlags,
-    libc, pane_prompt,
+    CmdParseInputFlags, CmdRetval, JobFlag, PaneId, SessionId, WindowId, WindowPaneFlags, libc,
+    pane_prompt,
 };
 
 /// Where a command or its continuation runs: for a queue item, or

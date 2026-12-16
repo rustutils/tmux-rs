@@ -17,15 +17,15 @@ use tmux_log::log_get_level;
 use tmux_types::{COLOUR_FLAG_256, Colour, ThemeColours};
 
 use crate::colour::{ClientTheme, ColourPalette, colour_palette_get};
-use crate::screen::screen_mode_to_string;
+use crate::screen::{
+    ALL_MOUSE_MODES, CURSOR_MODES, ModeFlag, Screen, ScreenCursorStyle, screen_mode_to_string,
+};
 use crate::screen_writer::TtyPos;
+use crate::tty::ClientView;
 use crate::tty_acs::{acs_get, acs_needed};
 use crate::tty_term::desc::Term;
+use crate::tty_term::{TermFlags, TtyCodeCode};
 use crate::window_visible::VisibleRanges;
-use crate::{
-    ALL_MOUSE_MODES, CURSOR_MODES, ClientView, ModeFlag, Screen, ScreenCursorStyle, TermFlags,
-    TtyCodeCode,
-};
 
 /// What tmux believes about a terminal. A value of `u32::MAX` for a
 /// position means that tmux does not know it and will set it outright.

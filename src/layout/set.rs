@@ -20,7 +20,8 @@
 
 use super::tree::{Geometry, Layout, LayoutCellId, LayoutEvent};
 use crate::arguments::string_percentage;
-use crate::{PANE_MINIMUM, PaneId, LayoutType, PaneStatus};
+use crate::window_border::PaneStatus;
+use crate::{LayoutType, PANE_MINIMUM, PaneId};
 
 /// The presets in 3.8's order, which next-layout and previous-layout
 /// follow and the window's last layout counts in.

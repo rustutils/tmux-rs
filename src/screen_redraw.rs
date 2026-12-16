@@ -30,35 +30,37 @@ use std::rc::Rc;
 use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 use tmux_utf8::Utf8Data;
 
-use crate::format::{format_create_defaults};
+use crate::format::format_create_defaults;
 use crate::layout::pane_layout_cell;
 use crate::menu::{client_menu, window_menu};
 use crate::options::options_get_number;
 use crate::redraw_scene::{Border, Scene, SceneInput, ScenePane, Span, SpanData, SpanType};
+use crate::screen::{CURSOR_MODES, Screen};
 use crate::screen_write::screen_write_stop_sync;
 use crate::server::{MARKED_PANE, server_is_marked};
 use crate::server_client::client_get_session;
 use crate::status::{status_line_size, status_message_redraw, status_prompt_redraw, status_redraw};
 use crate::style::style_add;
 use crate::tty::{
-    tty_check_overlay_range, tty_default_colours, tty_reset, tty_sync_start, tty_update_mode,
+    ClientView, tty_check_overlay_range, tty_default_colours, tty_reset, tty_sync_start,
+    tty_update_mode,
 };
 use crate::tty_draw::{tty_draw_line, tty_draw_line_visible, tty_style_of, tty_style_plain};
-use crate::tty_term::tty_term_has;
+use crate::tty_term::{TtyCodeCode, tty_term_has};
 use crate::window::{
     pane_from_id, window_active_pane, window_geometry, window_pane_get_pane_lines,
     window_pane_get_pane_status, window_pane_is_floating, window_pane_ptr, window_pane_visible,
     window_panes, windows_iter, winlink_window,
 };
 use crate::window_border::{
-    window_get_border_cell, window_get_fill_cell, window_make_pane_status,
-    window_pane_get_border_cell, window_pane_get_border_style,
+    CellType, PaneBorderIndicator, PaneLines, PaneStatus, window_get_border_cell,
+    window_get_fill_cell, window_make_pane_status, window_pane_get_border_cell,
+    window_pane_get_border_style,
 };
 use crate::window_visible::VisibleRanges;
 use crate::{
-    CURSOR_MODES, CellType, Client, ClientFlag, ClientView, LayoutType, PaneBorderIndicator,
-    PaneId, PaneLines, PaneStatus, Screen, TtyCodeCode, Window, WindowPane, WindowPaneFlags,
-    pane_prompt, tty_out,
+    Client, ClientFlag, LayoutType, PaneId, Window, WindowPane, WindowPaneFlags, pane_prompt,
+    tty_out,
 };
 
 /// Set before a border character that could be taken for part of

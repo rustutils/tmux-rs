@@ -7,7 +7,8 @@ use tmux_style::RangeType;
 
 use super::{VarValue, Vars};
 use crate::client_mouse::MouseEvent;
-use crate::{Client, TtyFlags, WindowPane};
+use crate::tty::TtyFlags;
+use crate::{Client, WindowPane};
 
 /// The pane the event is in and the position in it, as C's
 /// `cmd_mouse_at` (without `last`).

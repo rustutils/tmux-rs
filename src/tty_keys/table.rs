@@ -7,11 +7,11 @@
 
 #![forbid(unsafe_code)]
 
-use crate::TtyCodeCode;
 use crate::key_codes::{
     KEYC_CTRL, KEYC_CURSOR, KEYC_IMPLIED_META, KEYC_KEYPAD, KEYC_META, KEYC_NUSER, KEYC_SHIFT,
     KEYC_USER, KeyCode, Keyc,
 };
+use crate::tty_term::TtyCodeCode;
 use crate::tty_term::desc::Term;
 
 /// Default raw keys.

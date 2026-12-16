@@ -83,6 +83,7 @@ use crate::proc::{
 };
 use crate::prompt::KeyResult;
 use crate::resize::{recalculate_size, recalculate_sizes, resize_window};
+use crate::screen::{ALL_MOUSE_MODES, CURSOR_MODES, ModeFlag, ProgressBar, Screen};
 use crate::screen_redraw::{redraw_pane, redraw_screen};
 use crate::server::{
     CLIENT_REGISTRY, NEXT_CLIENT_ID, clients_iter, server_add_accept, server_update_socket,
@@ -102,12 +103,12 @@ use crate::status::{
 use crate::timestamp::Timestamp;
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, find_home, setblocking, shell_or_default};
 use crate::tty::{
-    tty_close, tty_cursor, tty_free, tty_init, tty_invalidate, tty_margin_off, tty_open,
-    tty_region_off, tty_repeat_requests, tty_reset, tty_resize, tty_send_requests, tty_set_path,
-    tty_set_progress_bar, tty_set_title, tty_start_tty, tty_stop_tty, tty_sync_end,
-    tty_update_client_offset, tty_update_mode,
+    ClientView, Tty, TtyFlags, TtySize, tty_close, tty_cursor, tty_free, tty_init, tty_invalidate,
+    tty_margin_off, tty_open, tty_region_off, tty_repeat_requests, tty_reset, tty_resize,
+    tty_send_requests, tty_set_path, tty_set_progress_bar, tty_set_title, tty_start_tty,
+    tty_stop_tty, tty_sync_end, tty_update_client_offset, tty_update_mode,
 };
-use crate::tty_term::{tty_term_create, tty_term_has};
+use crate::tty_term::{TtyCodeCode, tty_term_create, tty_term_has};
 use crate::utf8::{utf8_sanitize, utf8_stravis};
 use crate::window::{
     ALL_WINDOW_PANES, pane_from_id, pane_ptr_from_id, window_active_pane, window_get_pane_status,
@@ -117,16 +118,16 @@ use crate::window::{
     window_pane_window, window_panes, window_redraw_active_switch, window_set_active_pane,
     window_update_focus, windows_iter, winlink_find_by_index, winlink_remove_flags, winlink_window,
 };
+use crate::window_border::PaneLines;
 use crate::window_copy::{
     window_copy_add, window_copy_drag_release, window_copy_drag_update, window_copy_view_mode,
 };
 use crate::{
-    ALL_MOUSE_MODES, CLIENT_ALLREDRAWFLAGS, CLIENT_NODETACHFLAGS, CLIENT_UNATTACHEDFLAGS,
-    CURSOR_MODES, Client, ClientFlag, ClientId, ClientView, ClientWindow, CmdFindFlags,
-    CmdFindState, CmdFlag, CmdRetval, ExitType, ModeFlag, PaneId, PaneLines, ProgressBar, Screen,
-    Session, SessionId, Tty, TtyCodeCode, TtyFlags, TtySize, WINLINK_ALERTFLAGS, Window, WindowId,
-    WindowModeEntry, WindowPane, WindowPaneFlags, WindowSizeOption, colour, libc, pane_prompt,
-    status_line, tty, tty_features, tty_out, tty_term,
+    CLIENT_ALLREDRAWFLAGS, CLIENT_NODETACHFLAGS, CLIENT_UNATTACHEDFLAGS, Client, ClientFlag,
+    ClientId, ClientWindow, CmdFindFlags, CmdFindState, CmdFlag, CmdRetval, ExitType, PaneId,
+    Session, SessionId, WINLINK_ALERTFLAGS, Window, WindowId, WindowModeEntry, WindowPane,
+    WindowPaneFlags, WindowSizeOption, colour, libc, pane_prompt, status_line, tty, tty_features,
+    tty_out, tty_term,
 };
 
 /// Number of attached clients.

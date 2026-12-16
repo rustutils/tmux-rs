@@ -13,10 +13,11 @@
 
 #![forbid(unsafe_code)]
 
-use super::state::{CopyHost, CopyLook, CopyMode, clone_screen, CursorDrag};
-use crate::Screen;
-use crate::screen_writer::WriterSink;
 use tmux_grid::Grid;
+
+use super::state::{CopyHost, CopyLook, CopyMode, CursorDrag, clone_screen};
+use crate::screen::Screen;
+use crate::screen_writer::WriterSink;
 
 impl CopyMode {
     /// Whether the mode may be refreshed from its pane: not view mode,
@@ -168,7 +169,7 @@ mod tests {
     fn copy_mode_of(pane: &Screen) -> CopyMode {
         let (sx, sy) = (pane.grid.sx, pane.grid.sy);
         let (backing, _) = clone_screen(pane, sx, sy, false, false);
-        let mut m = CopyMode::new(crate::Screen::new(sx, sy, 0), backing, ModeKey::Vi);
+        let mut m = CopyMode::new(crate::screen::Screen::new(sx, sy, 0), backing, ModeKey::Vi);
         m.sync_snapshot(&pane.grid);
         // No position line, so the top row shows the text.
         m.hide_position = true;

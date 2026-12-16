@@ -54,6 +54,7 @@ use crate::options::{
 };
 use crate::overlay::ClientOverlay;
 use crate::pane_terminal::{PaneTerminal, SyncDirty};
+use crate::screen::{ModeFlag, Screen};
 use crate::screen_redraw::redraw_invalidate_scene;
 use crate::screen_write::screen_write_stop_sync;
 use crate::server::{MARKED_PANE, clients_iter, server_clear_marked};
@@ -69,15 +70,17 @@ use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_W_OPTIONS, setblocking};
 use crate::tty::{tty_default_colours, tty_update_window_offset};
 #[cfg(feature = "utempter")]
 use crate::utempter::utempter_remove_record;
-use crate::window_border::window_set_fill_cells;
+use crate::window_border::{
+    PANE_STATUS_BOTTOM_FLOATING, PANE_STATUS_TOP_FLOATING, PaneLines, PaneStatus,
+    window_set_fill_cells,
+};
 use crate::window_state::{Direction, PaneSpot, WindowEvent, WindowState};
 use crate::{
-    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, CmdFindState, ModeFlag,
-    PANE_STATUS_BOTTOM_FLOATING, PANE_STATUS_TOP_FLOATING, PaneId, PaneLines, PaneStatus,
-    SPAWN_BEFORE, SPAWN_FLOATING, SPAWN_FULLSIZE, Screen, Session, SessionId, SpawnFlags, Window,
-    WindowFlag, WindowId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane,
-    WindowPaneFlags, WindowPaneOffset, WindowPaneResize, WindowPaneTree, Windows, WinlinkFlags,
-    clean_name, colour, libc, pane_prompt, window_visible,
+    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, CmdFindState, PaneId, SPAWN_BEFORE, SPAWN_FLOATING,
+    SPAWN_FULLSIZE, Session, SessionId, SpawnFlags, Window, WindowFlag, WindowId, WindowMode,
+    WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, WindowPaneOffset,
+    WindowPaneResize, WindowPaneTree, Windows, WinlinkFlags, clean_name, colour, libc, pane_prompt,
+    window_visible,
 };
 
 /// Default pixel cell sizes.

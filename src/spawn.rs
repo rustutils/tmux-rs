@@ -56,7 +56,8 @@ use crate::names::default_window_name;
 use crate::options::{options_get_number, options_get_string};
 use crate::proc::{proc_clear_signals, proc_unblock_signals};
 use crate::resize::default_window_size;
-use crate::screen_write::ScreenPen;
+use crate::screen::{ModeFlag, Screen};
+use crate::screen_write::{BoxLines, ScreenPen, WriteTarget};
 use crate::server_client::{client_from_id, client_get_session, server_client_get_cwd};
 use crate::session::{
     session_from_id, session_group_synchronize_from, session_select, session_set_curw_only,
@@ -74,10 +75,9 @@ use crate::window::{
 };
 use crate::window_border::window_set_fill_cells;
 use crate::{
-    BoxLines, Client, CmdFindFlags, CmdFindState, ModeFlag, PaneId, SPAWN_DETACHED, SPAWN_EMPTY,
-    SPAWN_FLOATING, SPAWN_FLOATOVERZOOM, SPAWN_KILL, SPAWN_NONOTIFY, SPAWN_RESPAWN, SPAWN_ZOOM,
-    Screen, SpawnContext, SpawnFlags, WINLINK_ALERTFLAGS, Window, WindowPane, WindowPaneFlags,
-    WriteTarget, layout, libc,
+    Client, CmdFindFlags, CmdFindState, PaneId, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_FLOATING,
+    SPAWN_FLOATOVERZOOM, SPAWN_KILL, SPAWN_NONOTIFY, SPAWN_RESPAWN, SPAWN_ZOOM, SpawnContext,
+    SpawnFlags, WINLINK_ALERTFLAGS, Window, WindowPane, WindowPaneFlags, layout, libc,
 };
 
 pub unsafe fn spawn_log(from: &str, sc: &SpawnContext) {

@@ -24,7 +24,8 @@
 
 use super::tree::{Cell, Geometry, Layout, LayoutCellId, LayoutEvent};
 use crate::json::{self, Json};
-use crate::{PANE_MAXIMUM, PANE_MINIMUM, PaneId, WINDOW_MAXIMUM, LayoutType, PaneStatus};
+use crate::window_border::PaneStatus;
+use crate::{LayoutType, PANE_MAXIMUM, PANE_MINIMUM, PaneId, WINDOW_MAXIMUM};
 
 /// The most cells deep an old style layout string may go (3.8's
 /// `LAYOUT_V1_MAX_DEPTH`).

@@ -42,7 +42,8 @@ use crate::osdep::osdep_get_name;
 use crate::prompt::{CallbackResult, answered_yes};
 use crate::prompt_history::PromptType;
 use crate::resize::recalculate_sizes;
-use crate::screen_write::PenWriter;
+use crate::screen::Screen;
+use crate::screen_write::{BoxLines, PenWriter};
 use crate::server::{server_clear_marked, server_set_marked};
 use crate::server_fn::{
     server_destroy_session, server_kill_pane, server_kill_window, server_redraw_session_group,
@@ -65,9 +66,9 @@ use crate::window::{
     winlink_window,
 };
 use crate::{
-    BoxLines, Client, CmdFindFlags, CmdFindState, CmdRetval, ModeMenuItem, PaneId, PromptFlags,
-    Screen, Session, SessionId, Window, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane,
-    WindowPaneFlags, tree_preview,
+    Client, CmdFindFlags, CmdFindState, CmdRetval, ModeMenuItem, PaneId, PromptFlags, Session,
+    SessionId, Window, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
+    tree_preview,
 };
 
 mod state;

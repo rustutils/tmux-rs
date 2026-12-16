@@ -154,8 +154,8 @@ mod tests {
     use tmux_grid::GRID_DEFAULT_CELL;
 
     use super::*;
-    use crate::Screen;
-    use crate::WriteTarget;
+    use crate::screen::Screen;
+    use crate::screen_write::WriteTarget;
     use crate::screen_write::ScreenPen;
 
     /// 3.8's default status-format[0] expanded for a session "main" with

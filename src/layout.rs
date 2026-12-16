@@ -37,10 +37,10 @@ use crate::window::{
     window_pane_is_floating, window_pane_ptr, window_pane_resize, window_pane_window, window_panes,
     window_push_zoom, window_resize,
 };
+use crate::window_border::PaneLines;
 use crate::{
-    Client, ClientFlag, LayoutType, PaneId, PaneLines, SPAWN_BEFORE, SPAWN_FLOATOVERZOOM,
-    SPAWN_FULLSIZE, SPAWN_HORIZONTAL, SPAWN_SPLIT, SPAWN_ZOOM, SpawnFlags, Window, WindowId,
-    WindowPane, layout,
+    Client, ClientFlag, LayoutType, PaneId, SPAWN_BEFORE, SPAWN_FLOATOVERZOOM, SPAWN_FULLSIZE,
+    SPAWN_HORIZONTAL, SPAWN_SPLIT, SPAWN_ZOOM, SpawnFlags, Window, WindowId, WindowPane, layout,
 };
 
 pub mod custom;

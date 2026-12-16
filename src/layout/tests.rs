@@ -1,9 +1,10 @@
 //! Tests of the safe layout, with no window or server.
 #![forbid(unsafe_code)]
 
-use super::set::{SetInput, LAYOUT_SETS};
+use super::set::{LAYOUT_SETS, SetInput};
 use super::tree::{Geometry, Layout, LayoutCellId, LayoutEvent};
-use crate::{PaneId, LayoutType, PaneStatus};
+use crate::window_border::PaneStatus;
+use crate::{LayoutType, PaneId};
 
 const OFF: PaneStatus = PaneStatus::Off;
 const LR: LayoutType = LayoutType::LeftRight;

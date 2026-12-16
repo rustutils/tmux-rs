@@ -8,7 +8,7 @@ use tmux_utf8::Utf8Data;
 #[cfg(feature = "sixel")]
 use super::ImageOp;
 use super::{ScreenWriter, TtyCmd, WriterSink};
-use crate::ModeFlag;
+use crate::screen::ModeFlag;
 
 impl<S: WriterSink> ScreenWriter<'_, S> {
     /// Limits a count of cells from the cursor to the rest of the line.

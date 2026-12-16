@@ -38,7 +38,7 @@ use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 use tmux_types::Colour;
 use tmux_utf8::{Utf8Data, Utf8State};
 
-use crate::ModeFlag;
+use crate::screen::ModeFlag;
 use crate::screen_writer::{ScreenWriter, WriterSink};
 
 

@@ -33,7 +33,8 @@ use crate::mode_tree::{
     mode_tree_resize, mode_tree_run_command, mode_tree_start, mode_tree_template,
     mode_tree_view_name, mode_tree_zoom,
 };
-use crate::screen_write::PenWriter;
+use crate::screen::Screen;
+use crate::screen_write::{BoxLines, PenWriter};
 use crate::server_client::{
     client_from_id, client_get_session, server_client_detach, server_client_how_many,
     server_client_suspend,
@@ -42,14 +43,14 @@ use crate::sort::{SortCriteria, SortOrder};
 use crate::sort_get::sort_get_clients;
 use crate::status::{status_at_line, status_line_size};
 use crate::style::style_apply;
+use crate::tty_term::TermFlags;
 use crate::window::{
     pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_pane_ptr,
     window_pane_reset_mode, winlink_window,
 };
 use crate::{
-    BoxLines, CLIENT_UNATTACHEDFLAGS, Client, CmdFindState, ModeMenuItem, PaneId, Screen, Session,
-    TermFlags, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
-    tree_preview,
+    CLIENT_UNATTACHEDFLAGS, Client, CmdFindState, ModeMenuItem, PaneId, Session, WindowMode,
+    WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, tree_preview,
 };
 
 mod state;

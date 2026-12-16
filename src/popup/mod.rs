@@ -39,7 +39,8 @@ use crate::key_codes::{KEYC_CTRL, KEYC_IS_MOUSE, KEYC_IS_PASTE, KeyEvent};
 use crate::libc::{SIGHUP, WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG};
 use crate::options::{Options, options_get_number};
 use crate::overlay::ClientOverlay;
-use crate::screen_write::ScreenPen;
+use crate::screen::Screen;
+use crate::screen_write::{BoxLines, ScreenPen, WriteTarget};
 use crate::server_client::{
     client_from_id, client_get_session, server_client_clear_overlay, server_client_set_overlay,
 };
@@ -49,7 +50,7 @@ use crate::tmux::GLOBAL_W_OPTIONS;
 use crate::tty::tty_resize;
 use crate::tty_draw::{tty_draw_line_cut, tty_style_of};
 use crate::window::{screen_set_default_cursor, winlink_window};
-use crate::{BoxLines, Client, ClientFlag, ClientId, JobFlag, Screen, Session, WriteTarget};
+use crate::{Client, ClientFlag, ClientId, JobFlag, Session};
 
 pub mod geometry;
 use geometry::{Border, DragOutcome, Dragging, PopupGeometry};

@@ -20,11 +20,10 @@ use crate::options::store::{
     OPTIONS_TABLE_PANE, OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
     OptionType,
 };
+use crate::screen_write::BoxLines;
 use crate::tmux::{TMUX_LOCK_CMD, TMUX_TERM};
-use crate::{
-    BoxLines, OptionsTableEntry, PaneBorderIndicator, PaneLines, PaneStatus, VisualOption,
-    WindowSizeOption,
-};
+use crate::window_border::{PaneBorderIndicator, PaneLines, PaneStatus};
+use crate::{OptionsTableEntry, VisualOption, WindowSizeOption};
 
 // This file has a tables with all the server, session and window
 // options. These tables are the master copy of the options with their real

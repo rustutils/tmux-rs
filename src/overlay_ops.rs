@@ -17,10 +17,11 @@
 
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
-use std::ptr::{null_mut};
+use std::ptr::null_mut;
 
 use tmux_style::RangeType;
 
+use crate::Client;
 use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_event, cmdq_get_target};
 use crate::cmd::overlay_op::{MenuOpen, OverlayOp, PopupModify, PopupProgram, PopupSpec};
 use crate::environ::{Environ, EnvironFlags};
@@ -35,8 +36,8 @@ use crate::server_client::{
 use crate::session::session_from_id;
 use crate::status::{status_at_line, status_line_size};
 use crate::tmux::shell_or_default;
+use crate::tty::ClientView;
 use crate::window::{pane_from_id, window_from_id, winlink_of};
-use crate::{Client, ClientView};
 
 /// Carries out `op` for the command of `item`, whose target and event
 /// a menu keeps.

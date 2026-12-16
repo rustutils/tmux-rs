@@ -15,7 +15,23 @@ use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
 
 use crate::image_sixel::SixelImage;
-use crate::{Image, Screen};
+use crate::screen::Screen;
+
+#[cfg(feature = "sixel")]
+pub struct Image {
+    /// Which image it is, in the list of all images.
+    pub id: u64,
+    pub data: Box<SixelImage>,
+    /// The text drawn where a terminal cannot show the image.
+    pub fallback: Vec<u8>,
+    pub px: u32,
+    pub py: u32,
+    pub sx: u32,
+    pub sy: u32,
+}
+
+#[cfg(feature = "sixel")]
+pub type Images = Vec<Image>;
 
 /// The images kept, on all screens: past it the oldest goes.
 const MAX_IMAGE_COUNT: usize = 20;

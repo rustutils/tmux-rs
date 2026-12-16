@@ -23,8 +23,9 @@
 
 #![forbid(unsafe_code)]
 
+use crate::PaneId;
 use crate::key_codes::KeyCode;
-use crate::{CellType, PaneId};
+use crate::window_border::CellType;
 
 /// A cell of the window's layout, as the map reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -528,7 +529,7 @@ mod tests {
     fn picture(map: &BorderMap) -> Vec<String> {
         let mut rows = vec![vec![b'.'; map.sx as usize]; map.sy as usize];
         for (x, y, kind) in map.cells() {
-            rows[y as usize][x as usize] = crate::CELL_BORDERS[kind as usize];
+            rows[y as usize][x as usize] = crate::window_border::CELL_BORDERS[kind as usize];
         }
         rows.into_iter().map(|r| String::from_utf8(r).unwrap()).collect()
     }

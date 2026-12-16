@@ -46,7 +46,8 @@ use crate::key_codes::{KEYC_IS_MOUSE, KeyCode};
 use crate::layout::{Layout, LayoutCellId, pane_layout_cell, pane_saved_layout_cell};
 use crate::links::WinlinkId;
 use crate::options::options_get_string;
-use crate::screen_write::{PenWriter, ScreenPen};
+use crate::screen::{ModeFlag, Screen};
+use crate::screen_write::{PenWriter, ScreenPen, WriteTarget};
 use crate::server_fn::{
     server_redraw_window, server_redraw_window_borders, server_status_window, server_unzoom_window,
 };
@@ -57,10 +58,10 @@ use crate::window::{
     window_pane_index, window_pane_reset_mode, window_pane_visible, window_pane_window,
     window_panes, window_unzoom, window_zoom, winlink_find_by_window,
 };
+use crate::window_border::{CELL_BORDERS, PaneStatus};
 use crate::{
-    CELL_BORDERS, Client, CmdFindState, LayoutType, ModeFlag, PaneId, PaneStatus, Screen, Session,
-    SessionId, Window, WindowId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane,
-    WindowPaneFlags, WriteTarget,
+    Client, CmdFindState, LayoutType, PaneId, Session, SessionId, Window, WindowId, WindowMode,
+    WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
 };
 
 pub static WINDOW_PANES_MODE: WindowMode = WindowMode {

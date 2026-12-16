@@ -39,6 +39,7 @@ use crate::options::{options_get_number_as, options_get_string};
 use crate::osdep::{osdep_get_cwd, osdep_get_name};
 use crate::paste::{PasteBuffer, paste_get_top};
 use crate::proc::proc_get_peer_uid;
+use crate::screen::Screen;
 use crate::server::{MARKED_PANE, clients_iter, server_check_marked};
 use crate::server_client::{
     client_from_id, client_get_last_session, client_get_session, client_to_id,
@@ -54,8 +55,8 @@ use crate::window::{
     window_linked_sessions, window_pane_window, winlink_get, winlink_window,
 };
 use crate::{
-    Client, ClientFlag, ClientId, CmdFindState, PaneId, Screen, Session, SessionId, Window,
-    WindowId, WindowMode, WindowPane, WindowPaneFlags, format_vars, libc, window_copy,
+    Client, ClientFlag, ClientId, CmdFindState, PaneId, Session, SessionId, Window, WindowId,
+    WindowMode, WindowPane, WindowPaneFlags, format_vars, libc, window_copy,
 };
 
 bitflags::bitflags! {

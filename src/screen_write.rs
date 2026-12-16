@@ -22,6 +22,7 @@ use crate::image_sixel::SixelImage;
 use crate::menu::Menu;
 use crate::options::options_get_number;
 use crate::pane_terminal::PaneGeometry;
+use crate::screen::Screen;
 use crate::screen_writer::{
     ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, WriterState, make_collect_list,
 };
@@ -32,9 +33,48 @@ use crate::window::{
     window_pane_window,
 };
 use crate::window_visible::{PaneFrame, VisibleRanges, WindowGeometry};
-use crate::{
-    BoxLines, PaneId, Screen, WindowId, WindowPane, WindowPaneFlags, WriteTarget,
-};
+use crate::{ClientId, PaneId, WindowId, WindowPane, WindowPaneFlags};
+
+/// What a screen writer draws on: whose terminals show the screen as
+/// it is written, and where. This is what tmux's `tty_ctx` had as two
+/// callbacks and a pointer.
+#[derive(Clone, Copy)]
+pub enum WriteTarget {
+    /// No terminal shows the screen as it is written: a status line, a
+    /// mode's screen, copy mode's backing screen. Whoever owns it
+    /// draws it afterwards.
+    None,
+    /// A pane, shown by every client whose current window has it.
+    Pane(PaneId),
+    /// The popup of a client, which is its overlay. When the client has
+    /// gone or holds no popup any more, no terminal shows the target.
+    Popup(ClientId),
+}
+
+impl WriteTarget {
+    /// The pane, if the target is one.
+    pub fn pane(self) -> Option<PaneId> {
+        match self {
+            WriteTarget::Pane(id) => Some(id),
+            _ => None,
+        }
+    }
+}
+
+/// Box border lines option.
+#[repr(i32)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, num_enum::TryFromPrimitive)]
+pub enum BoxLines {
+    #[default]
+    Default = -1,
+    Single,
+    Double,
+    Heavy,
+    Simple,
+    Rounded,
+    Padded,
+    None,
+}
 
 /// Offset timer callback: updates window scroll offset for all TTYs.
 unsafe fn screen_write_offset_timer_fire(wid: WindowId) {

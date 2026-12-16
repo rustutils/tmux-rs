@@ -96,7 +96,7 @@ mod tests {
     use super::super::state::testing::{TestHost, look, rows};
     use super::*;
     use crate::screen_writer::testing::Recorder;
-    use crate::Screen;
+    use crate::screen::Screen;
     use crate::key_bindings::ModeKey;
 
     /// An empty view mode of `sx` by `sy`.

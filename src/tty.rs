@@ -16,7 +16,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use rustix::termios::{InputModes, LocalModes, OutputModes, SpecialCodeIndex};
-use tmux_event::{EV_READ, EV_WRITE, Evbuffer, IoHandle, io_register, timer_add};
+use tmux_event::{EV_READ, EV_WRITE, Evbuffer, IoHandle, TimerHandle, io_register, timer_add};
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 use tmux_types::{Colour, ThemeColours};
 
@@ -24,11 +24,15 @@ use crate::colour::ColourPalette;
 use crate::ffi::ptr_to_ref;
 use crate::global::{with_links, with_ttys};
 use crate::hyperlinks::HyperlinksRef;
+#[cfg(feature = "sixel")]
+use crate::image::Image;
 use crate::layout::pane_layout_cell;
 use crate::libc::time_t;
 use crate::options::{global_option_number, options_get_string};
 use crate::overlay::overlay_cut;
 use crate::pane_terminal::PaneGeometry;
+use crate::screen::{ModeFlag, ProgressBar, Screen, ScreenCursorStyle};
+use crate::screen_write::WriteTarget;
 use crate::screen_writer::{TtyCmd, TtyPos};
 use crate::server::clients_iter;
 use crate::server_client::{
@@ -47,16 +51,121 @@ use crate::tty_out::{
 };
 use crate::tty_shown::{ShownClients, ShownKey};
 use crate::tty_term::{
-    tty_term_apply_client_features, tty_term_has, tty_term_string, tty_term_string_i,
-    tty_term_string_ii,
+    TermFlags, TtyCodeCode, tty_term_apply_client_features, tty_term_has, tty_term_string,
+    tty_term_string_i, tty_term_string_ii,
 };
 use crate::window::{pane_ptr_from_id, window_active_pane, window_pane_window, winlink_window};
 use crate::window_visible::VisibleRanges;
 use crate::{
-    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, ClientView, Image, ModeFlag, ProgressBar,
-    Screen, ScreenCursorStyle, TermFlags, Tty, TtyCodeCode, TtyFlags, Window, WindowId, WindowPane,
-    WindowPaneFlags, WriteTarget, libc, tty_keys, tty_term,
+    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, Window, WindowId, WindowPane,
+    WindowPaneFlags, libc, tty_keys, tty_term,
 };
+
+bitflags::bitflags! {
+    #[repr(transparent)]
+    #[derive(Copy, Clone)]
+    pub struct TtyFlags: i32 {
+        const TTY_NOCURSOR = 0x1;
+        const TTY_FREEZE = 0x2;
+        const TTY_TIMER = 0x4;
+        const TTY_NOBLOCK = 0x8;
+        const TTY_STARTED = 0x10;
+        const TTY_OPENED = 0x20;
+        const TTY_BLOCK = 0x80;
+        const TTY_SYNCING = 0x400;
+    }
+}
+/// The part of its current window a client shows: the offset and size,
+/// and whether the window is bigger than the client (`tty_window_offset`
+/// in C, which kept these in the tty).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClientView {
+    /// Whether the window is bigger than the client, so the view is a
+    /// part of it.
+    pub bigger: bool,
+    pub ox: u32,
+    pub oy: u32,
+    pub sx: u32,
+    pub sy: u32,
+}
+
+/// The size of a client's terminal, in cells and in pixels per cell,
+/// copied out of its tty.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TtySize {
+    pub sx: u32,
+    pub sy: u32,
+    pub xpixel: u32,
+    pub ypixel: u32,
+}
+
+/// Client terminal.
+pub struct Tty {
+    /// The client this tty is a field of.
+    pub client: ClientId,
+    /// The terminal, which the tty owns from `tty_init` until the
+    /// client is lost. None before and after.
+    pub fd: Option<crate::tty_fd::TtyFd>,
+    /// Whether the client has UTF-8 (`ClientFlag::UTF8`), copied when
+    /// the tty opens and set with the flag when the utf8 feature comes
+    /// on later (`tty_term_apply_client_features`).
+    pub utf8: bool,
+    /// How many bytes have been written to the terminal.
+    pub written: usize,
+    pub start_timer: Option<TimerHandle>,
+    /// Runs while the terminal is asked for its size, and gives the
+    /// question up.
+    pub size_timer: Option<TimerHandle>,
+    pub clipboard_timer: Option<TimerHandle>,
+    pub last_requests: time_t,
+
+    /// What tmux believes about the terminal: its size, where the
+    /// cursor is, the style and modes that are on, the scroll region.
+    pub state: crate::tty_out::TtyState,
+    /// The colours theme colours are drawn in on this terminal
+    /// (`client.theme_colours` in 3.8), worked out by
+    /// `server_client_update_theme_colours`. The tty keeps them because
+    /// it never looks up its client.
+    pub theme_colours: ThemeColours,
+    /// The theme the terminal reported (`client.theme` in 3.8), kept
+    /// here for the same reason.
+    pub theme: crate::colour::ClientTheme,
+
+    pub xpixel: u32,
+    pub ypixel: u32,
+
+    /// Bytes of a redraw still to be written before the terminal may be
+    /// blocked again.
+    pub redraw: usize,
+
+    pub event_in: Option<IoHandle>,
+    pub in_: Evbuffer,
+    pub event_out: Option<IoHandle>,
+    pub out: Evbuffer,
+    pub timer: Option<TimerHandle>,
+    /// Bytes thrown away since the terminal was blocked.
+    pub discarded: usize,
+    /// Bytes thrown away because the terminal could not keep up, for
+    /// `#{client_discarded}`.
+    pub discarded_total: usize,
+
+    /// The terminal's modes as tmux found them, put back when it stops.
+    /// None until `tty_init` reads them.
+    pub tio: Option<rustix::termios::Termios>,
+
+    pub flags: TtyFlags,
+
+    /// The terminal's description, while the tty is open.
+    pub term: Option<Box<crate::tty_term::Term>>,
+
+    pub key_timer: Option<TimerHandle>,
+    /// The parser of what the terminal sends. It has the keys the
+    /// terminal can send while the tty is open.
+    pub key_parser: crate::tty_keys::parser::KeyParser,
+    /// Which answers of the terminal have arrived and which are waited
+    /// for. These were bits of the flags.
+    pub queries: crate::tty_keys::parser::Queries,
+}
 
 thread_local! {
     /// The file all terminal output is copied to, with -vv.

@@ -59,6 +59,7 @@ use crate::options::{
 use crate::options_table::OPTIONS_TABLE;
 use crate::prompt::{CallbackResult, answered_yes};
 use crate::prompt_history::PromptType;
+use crate::screen::Screen;
 use crate::screen_write::PenWriter;
 use crate::session::session_from_id;
 use crate::sort::SortCriteria;
@@ -69,8 +70,8 @@ use crate::window::{
     window_pane_reset_mode, winlink_of,
 };
 use crate::{
-    Client, CmdFindFlags, CmdFindState, ModeMenuItem, PaneId, PromptFlags, Screen, Session,
-    WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, spawn,
+    Client, CmdFindFlags, CmdFindState, ModeMenuItem, PaneId, PromptFlags, Session, WindowMode,
+    WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, spawn,
 };
 
 mod answer;

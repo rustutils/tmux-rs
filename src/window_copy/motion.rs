@@ -1550,7 +1550,7 @@ mod tests {
 
     use super::super::state::testing::{TestHost, look, marks_made, rows, unmade_marks};
     use super::*;
-    use crate::Screen;
+    use crate::screen::Screen;
     use crate::screen_writer::testing::{Recorder, cell};
     use crate::screen_writer::{ScreenWriter, WriterState, make_collect_list};
 

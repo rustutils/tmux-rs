@@ -25,6 +25,7 @@ use crate::links::{Winlink, WinlinkId};
 use crate::options::{options_get_number, options_get_string};
 use crate::proc::proc_send;
 use crate::resize::recalculate_sizes;
+use crate::screen::ModeFlag;
 use crate::screen_write::ScreenPen;
 use crate::server::clients_iter;
 use crate::server_client::{client_get_session, clients_moved, server_client_set_session};
@@ -36,15 +37,15 @@ use crate::session::{
 use crate::sort::{SortCriteria, SortOrder};
 use crate::timestamp::Timestamp;
 use crate::tty::{tty_raw, tty_stop_tty};
-use crate::tty_term::tty_term_string;
+use crate::tty_term::{TtyCodeCode, tty_term_string};
 use crate::window::{
     window_add_ref, window_count_panes, window_pane_window, window_pop_zoom, window_push_zoom,
     window_remove_pane, window_remove_ref, window_unzoom, winlink_find_by_index,
     winlink_find_by_window, winlink_of, winlink_remove, winlink_remove_flags, winlink_window,
 };
 use crate::{
-    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ModeFlag, Session, TtyCodeCode,
-    WINLINK_ALERTFLAGS, Window, WindowId, WindowPane, WindowPaneFlags,
+    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, Session, WINLINK_ALERTFLAGS, Window, WindowId,
+    WindowPane, WindowPaneFlags,
 };
 
 pub unsafe fn server_redraw_client(c: *mut Client) {

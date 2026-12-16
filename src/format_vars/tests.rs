@@ -9,7 +9,8 @@ use crate::environ::Environ;
 use crate::format::FormatType;
 use crate::links::WinlinkId;
 use crate::paste::store::PasteStore;
-use crate::{ClientFlag, ClientId, TtyFlags, WindowId, WinlinkFlags};
+use crate::tty::TtyFlags;
+use crate::{ClientFlag, ClientId, WindowId, WinlinkFlags};
 
 /// A host that answers from its fields.
 #[derive(Default)]
@@ -845,7 +846,7 @@ fn screen_variables() {
     let mut wp = pane();
     wp.term.base.cx = 3;
     wp.term.base.cy = 2;
-    wp.term.base.mode |= crate::ModeFlag::MODE_INSERT | crate::ModeFlag::MODE_MOUSE_SGR;
+    wp.term.base.mode |= crate::screen::ModeFlag::MODE_INSERT | crate::screen::ModeFlag::MODE_MOUSE_SGR;
     let host = TestHost {
         pane_window: Some(pane_window()),
         ..TestHost::default()

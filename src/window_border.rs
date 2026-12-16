@@ -15,14 +15,81 @@ use crate::format::{
 };
 use crate::format_draw::format_draw;
 use crate::options::options_get_string;
-use crate::screen_write::ScreenPen;
+use crate::screen::{ModeFlag, Screen};
+use crate::screen_write::{ScreenPen, WriteTarget};
 use crate::server_client::client_get_session;
 use crate::style::style_apply;
 use crate::window::{
     window_active_pane, window_pane_get_pane_lines, window_pane_index, window_pane_window,
     winlink_window,
 };
-use crate::{CellType, Client, ModeFlag, PaneLines, Screen, Window, WindowPane, WriteTarget};
+use crate::{Client, Window, WindowPane};
+
+/// Cell positions.
+#[repr(i32)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum CellType {
+    /// Inside a pane. Nothing asks for this one since the redraw scene
+    /// knows what is a pane, it keeps the numbers of the others.
+    #[expect(dead_code, reason = "keeps the numbers of the other variants")]
+    Inside = 0,
+    TopBottom = 1,
+    LeftRight = 2,
+    TopLeft = 3,
+    TopRight = 4,
+    BottomLeft = 5,
+    BottomRight = 6,
+    TopJoin = 7,
+    BottomJoin = 8,
+    LeftJoin = 9,
+    RightJoin = 10,
+    Join = 11,
+    Outside = 12,
+}
+
+/// Cell borders.
+pub const CELL_BORDERS: [u8; 13] = *b" xqlkmjwvtun~";
+pub const SIMPLE_BORDERS: [u8; 13] = *b" |-+++++++++.";
+pub const PADDED_BORDERS: [u8; 13] = [b' '; 13];
+
+/// Pane border lines option.
+#[repr(i32)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, num_enum::TryFromPrimitive)]
+pub enum PaneLines {
+    #[default]
+    Single,
+    Double,
+    Heavy,
+    Simple,
+    Number,
+    Spaces,
+    /// Spaces for a tiled pane, no border for a floating one.
+    None,
+}
+
+#[repr(i32)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, num_enum::TryFromPrimitive)]
+pub enum PaneBorderIndicator {
+    Off,
+    Colour,
+    Arrows,
+    Both,
+}
+
+/// Pane border status option.
+#[repr(i32)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, num_enum::TryFromPrimitive)]
+pub enum PaneStatus {
+    Off,
+    Top,
+    Bottom,
+}
+
+/// pane-border-status values past [`PaneStatus`]: a status line at the
+/// top or bottom of floating panes only, off for tiled ones (3.8 has
+/// them as plain numbers too).
+pub const PANE_STATUS_TOP_FLOATING: i64 = 3;
+pub const PANE_STATUS_BOTTOM_FLOATING: i64 = 4;
 
 /// Works out one of a window's fill cells from its fill-character
 /// option, which is a format that sees `is_inside` and `is_outside`. The

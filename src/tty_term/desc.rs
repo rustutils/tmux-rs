@@ -16,7 +16,7 @@ use terminfo_lean::expand::{ExpandContext, Parameter};
 
 use crate::compat::{VisFlags, strnvis_bytes, strtonum_, strunvis_bytes};
 use crate::tty_features::{self, Features};
-use crate::{TermFlags, TtyCodeCode};
+use crate::tty_term::{TermFlags, TtyCodeCode};
 
 /// What kind of value a capability has.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]

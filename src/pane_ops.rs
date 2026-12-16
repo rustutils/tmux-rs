@@ -75,13 +75,12 @@ use crate::window::{
     window_set_active_pane, window_set_name, window_take_pane, window_unzoom, window_zoom,
     winlink_find_by_index, winlink_find_by_window, winlink_of, winlink_shuffle_up, winlink_window,
 };
-use crate::window_border::window_set_fill_cells;
+use crate::window_border::{PaneLines, PaneStatus, window_set_fill_cells};
 use crate::{
     Client, ClientFlag, CmdFindFlags, CmdFindState, LayoutType, PANE_MAXIMUM, PANE_MINIMUM, PaneId,
-    PaneLines, PaneStatus, SPAWN_BEFORE, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_FLOATING,
-    SPAWN_FLOATOVERZOOM, SPAWN_FULLSIZE, SPAWN_HORIZONTAL, SPAWN_KILL, SPAWN_RESPAWN, SPAWN_SPLIT,
-    SPAWN_ZOOM, Session, SpawnContext, SpawnFlags, Window, WindowId, WindowPane, WindowPaneFlags,
-    layout,
+    SPAWN_BEFORE, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_FLOATING, SPAWN_FLOATOVERZOOM, SPAWN_FULLSIZE,
+    SPAWN_HORIZONTAL, SPAWN_KILL, SPAWN_RESPAWN, SPAWN_SPLIT, SPAWN_ZOOM, Session, SpawnContext,
+    SpawnFlags, Window, WindowId, WindowPane, WindowPaneFlags, layout,
 };
 
 /// The spawn context for `req` from the command of `item`, with
