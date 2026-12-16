@@ -488,9 +488,9 @@ pub fn args_escape(s: &[u8]) -> String {
     }
 
     let mut flags =
-        vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE | vis_flags::VIS_TAB | vis_flags::VIS_NL;
+        VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE | VisFlags::VIS_TAB | VisFlags::VIS_NL;
     if quotes == Some('"') {
-        flags |= vis_flags::VIS_DQ;
+        flags |= VisFlags::VIS_DQ;
     }
     let escaped = String::from_utf8_lossy(&utf8_stravis_(s, flags)).into_owned();
     let tilde = escaped.starts_with('~');

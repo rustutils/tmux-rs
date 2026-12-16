@@ -83,7 +83,7 @@ pub unsafe fn client_get_lock(lockfile: &CStr) -> i32 {
     }
 }
 
-pub unsafe fn client_connect(base: *mut event_base, path: *const u8, flags: ClientFlag) -> i32 {
+pub unsafe fn client_connect(base: *mut EventBase, path: *const u8, flags: ClientFlag) -> i32 {
     unsafe {
         let mut sa: sockaddr_un = zeroed();
         let mut fd;
@@ -212,7 +212,7 @@ unsafe fn client_exit() {
 
 #[expect(clippy::deref_addrof)]
 pub unsafe fn client_main(
-    base: *mut event_base,
+    base: *mut EventBase,
     argv: &[CString],
     mut flags: ClientFlag,
     feat: i32,

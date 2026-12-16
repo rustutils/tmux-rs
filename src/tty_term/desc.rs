@@ -14,7 +14,7 @@ use std::cell::RefCell;
 
 use terminfo_lean::expand::{ExpandContext, Parameter};
 
-use crate::compat::{strnvis_bytes, strtonum_, strunvis_bytes, vis_flags};
+use crate::compat::{strnvis_bytes, strtonum_, strunvis_bytes, VisFlags};
 use crate::tty_features::{self, Features};
 use crate::{TermFlags, TtyCodeCode};
 
@@ -819,7 +819,7 @@ impl Term {
                 let out = strnvis_bytes(
                     s,
                     128,
-                    vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE | vis_flags::VIS_TAB | vis_flags::VIS_NL,
+                    VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE | VisFlags::VIS_TAB | VisFlags::VIS_NL,
                 );
                 format!("{i:4}: {name}: (string) {}", String::from_utf8_lossy(&out))
             }

@@ -200,7 +200,7 @@ unsafe fn server_tidy_fire() {
 pub unsafe fn server_start(
     client: *mut TmuxProc,
     flags: ClientFlag,
-    base: *mut event_base,
+    base: *mut EventBase,
     lockfd: c_int,
     lockfile: Option<&CStr>,
 ) -> c_int {

@@ -2970,7 +2970,7 @@ pub unsafe fn server_client_print(c: *mut Client, parse: i32, evb: *mut Evbuffer
                 let v = utf8_stravisx(
                     data.cast(),
                     size,
-                    vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE | vis_flags::VIS_NOSLASH,
+                    VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE | VisFlags::VIS_NOSLASH,
                 );
                 escaped = CString::new(v).unwrap_or_default();
                 msg = escaped.as_ptr().cast_mut().cast();

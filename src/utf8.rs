@@ -59,7 +59,7 @@ use tmux_utf8::{utf8_append, utf8_open};
 /// vis-escaped. The `VIS_DQ` flag additionally backslash-escapes `$`
 /// before an identifier-start character so the output is safe inside
 /// double-quoted shell strings.
-pub fn utf8_strvis_(dst: &mut Vec<u8>, src: &[u8], flag: vis_flags) {
+pub fn utf8_strvis_(dst: &mut Vec<u8>, src: &[u8], flag: VisFlags) {
     let mut ud: Utf8Data = Utf8Data::empty();
     let mut i = 0;
     while i < src.len() {
@@ -79,7 +79,7 @@ pub fn utf8_strvis_(dst: &mut Vec<u8>, src: &[u8], flag: vis_flags) {
             // Decode failed, so fall through and vis-escape the lead byte.
         }
         let next = if i + 1 < src.len() { src[i + 1] as i32 } else { b'\0' as i32 };
-        if flag.intersects(vis_flags::VIS_DQ) && byte == b'$' && i + 1 < src.len() {
+        if flag.intersects(VisFlags::VIS_DQ) && byte == b'$' && i + 1 < src.len() {
             let nb = src[i + 1];
             if nb.is_ascii_alphabetic() || nb == b'_' || nb == b'{' {
                 dst.push(b'\\');
@@ -94,7 +94,7 @@ pub fn utf8_strvis_(dst: &mut Vec<u8>, src: &[u8], flag: vis_flags) {
 
 /// Owning counterpart of [`utf8_strvis_`]: allocate a `Vec<u8>`, run
 /// the vis-escape pass on `src`, and return the result.
-pub fn utf8_stravis_(src: &[u8], flag: vis_flags) -> Vec<u8> {
+pub fn utf8_stravis_(src: &[u8], flag: VisFlags) -> Vec<u8> {
     let mut buf: Vec<u8> = Vec::with_capacity(4 * (src.len() + 1));
     utf8_strvis_(&mut buf, src, flag);
     buf.shrink_to_fit();
@@ -107,7 +107,7 @@ pub fn utf8_stravis_(src: &[u8], flag: vis_flags) -> Vec<u8> {
 ///
 /// # Safety
 /// `src` must be valid for `srclen` bytes.
-pub unsafe fn utf8_stravisx(src: *const u8, srclen: usize, flag: vis_flags) -> Vec<u8> {
+pub unsafe fn utf8_stravisx(src: *const u8, srclen: usize, flag: VisFlags) -> Vec<u8> {
     let bytes = unsafe { std::slice::from_raw_parts(src, srclen) };
     utf8_stravis_(bytes, flag)
 }

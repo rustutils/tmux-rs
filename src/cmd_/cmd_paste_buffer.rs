@@ -17,7 +17,7 @@
 
 use crate::ByteText;
 use crate::cmd_::context::{CmdCtx, CmdFlow, CmdResult};
-use crate::compat::vis_flags;
+use crate::compat::VisFlags;
 use crate::utf8::utf8_strvis_;
 use crate::{
     ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag,
@@ -58,7 +58,7 @@ fn paste_bytes(data: &[u8], separator: &[u8], raw: bool, bracket: bool) -> Vec<u
         if raw {
             out.extend_from_slice(line);
         } else {
-            utf8_strvis_(out, line, vis_flags::VIS_SAFE | vis_flags::VIS_NOSLASH);
+            utf8_strvis_(out, line, VisFlags::VIS_SAFE | VisFlags::VIS_NOSLASH);
         }
     };
 

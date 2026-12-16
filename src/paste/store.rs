@@ -37,7 +37,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use crate::clean_name::clean_name;
-use tmux_compat::vis::vis_flags;
+use tmux_compat::vis::VisFlags;
 use crate::utf8::utf8_strvis_;
 
 /// Width of [`PasteBuffer::sample`] before it is cut off with "...".
@@ -86,7 +86,7 @@ impl PasteBuffer {
         utf8_strvis_(
             &mut buf,
             &self.data[..len],
-            vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE | vis_flags::VIS_TAB | vis_flags::VIS_NL,
+            VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE | VisFlags::VIS_TAB | VisFlags::VIS_NL,
         );
         if self.data.len() > SAMPLE_WIDTH || buf.len() > SAMPLE_WIDTH {
             buf.truncate(SAMPLE_WIDTH);

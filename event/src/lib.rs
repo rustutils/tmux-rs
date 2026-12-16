@@ -49,7 +49,7 @@ pub const EV_WRITE: i16 = 0x04;
 // Shared types
 // ---------------------------------------------------------------------------
 
-pub type event_log_cb = Option<unsafe extern "C-unwind" fn(severity: c_int, msg: *const u8)>;
+pub type EventLogCb = Option<unsafe extern "C-unwind" fn(severity: c_int, msg: *const u8)>;
 
 // ---------------------------------------------------------------------------
 // Evbuffer: pure-Rust buffered I/O replacement for libevent's evbuffer.

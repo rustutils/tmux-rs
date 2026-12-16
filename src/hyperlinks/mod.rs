@@ -33,7 +33,7 @@ use std::rc::Rc;
 use self::store::{Link, SetId};
 use crate::global::{try_with_hyperlinks, with_hyperlinks};
 use crate::tty_out::{TtyLink, TtyLinks};
-use crate::{Hyperlink, HyperlinkLookup, utf8_stravis_, vis_flags};
+use crate::{Hyperlink, HyperlinkLookup, utf8_stravis_, VisFlags};
 
 /// The set of a screen, removed from the store when the last handle on
 /// it goes.
@@ -75,7 +75,7 @@ impl HyperlinksRef {
     /// for it, 0 when it makes no link (`hyperlinks_put`). Both are
     /// escaped first.
     pub fn put(&self, uri: &[u8], internal_id: Option<&[u8]>) -> u32 {
-        let flags = vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE;
+        let flags = VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE;
         let uri = utf8_stravis_(uri, flags);
         let internal_id = utf8_stravis_(internal_id.unwrap_or_default(), flags);
         with_hyperlinks(|h| h.put(self.set(), &uri, &internal_id))

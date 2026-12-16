@@ -55,7 +55,7 @@ pub fn osdep_get_cwd(fd: i32) -> Option<std::path::PathBuf> {
 }
 
 #[cfg(target_os = "linux")]
-pub unsafe fn osdep_event_init() -> *mut event_base {
+pub unsafe fn osdep_event_init() -> *mut EventBase {
     unsafe {
         // On Linux, epoll doesn't work on /dev/null (yes, really).
         std::env::set_var("EVENT_NOEPOLL", "1");
@@ -143,14 +143,14 @@ pub fn osdep_get_cwd(fd: i32) -> Option<std::path::PathBuf> {
 }
 
 #[cfg(target_os = "macos")]
-pub unsafe fn osdep_event_init() -> *mut event_base {
+pub unsafe fn osdep_event_init() -> *mut EventBase {
     unsafe {
         // On OS X, kqueue and poll are both completely broken and don't
         // work on anything except socket file descriptors (yes, really).
         std::env::set_var("EVENT_NOKQUEUE", "1");
         std::env::set_var("EVENT_NOPOLL", "1");
 
-        let base: *mut event_base = event_init();
+        let base: *mut EventBase = event_init();
 
         std::env::remove_var("EVENT_NOKQUEUE");
         std::env::remove_var("EVENT_NOPOLL");
@@ -274,7 +274,7 @@ pub fn osdep_get_cwd(fd: i32) -> Option<std::path::PathBuf> {
 }
 
 #[cfg(target_os = "freebsd")]
-pub unsafe fn osdep_event_init() -> *mut event_base {
+pub unsafe fn osdep_event_init() -> *mut EventBase {
     unsafe {
         // On some versions of FreeBSD, kqueue doesn't work properly on
         // tty file descriptors.

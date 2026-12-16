@@ -2,7 +2,7 @@
 //! padding (format-draw.c and utf8.c), quoting, basename and dirname,
 //! and C's number parsing and printing.
 
-use tmux_compat::vis::{vis__, vis_flags};
+use tmux_compat::vis::{VisFlags, vis__};
 
 use crate::Tm;
 use crate::parse::skip;
@@ -301,7 +301,7 @@ pub(crate) fn quote_style(s: &[u8]) -> Vec<u8> {
 }
 
 /// utf8_stravis: vis() on everything but complete UTF-8 characters.
-fn stravis(s: &[u8], flag: vis_flags) -> Vec<u8> {
+fn stravis(s: &[u8], flag: VisFlags) -> Vec<u8> {
     let mut out = Vec::with_capacity(s.len() * 2);
     let mut i = 0;
     while i < s.len() {
@@ -311,7 +311,7 @@ fn stravis(s: &[u8], flag: vis_flags) -> Vec<u8> {
             continue;
         }
         let next = s.get(i + 1).copied();
-        if flag.contains(vis_flags::VIS_DQ) && s[i] == b'$' && next.is_some() {
+        if flag.contains(VisFlags::VIS_DQ) && s[i] == b'$' && next.is_some() {
             let n = next.unwrap_or(0);
             if n.is_ascii_alphabetic() || n == b'_' || n == b'{' {
                 out.push(b'\\');
@@ -342,9 +342,9 @@ pub(crate) fn args_escape(s: &[u8]) -> Vec<u8> {
         return vec![b'\\', s[0]];
     }
     let mut flag =
-        vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE | vis_flags::VIS_TAB | vis_flags::VIS_NL;
+        VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE | VisFlags::VIS_TAB | VisFlags::VIS_NL;
     if quotes == b'"' {
-        flag |= vis_flags::VIS_DQ;
+        flag |= VisFlags::VIS_DQ;
     }
     let escaped = stravis(s, flag);
     let tilde = escaped.first() == Some(&b'~');

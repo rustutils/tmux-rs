@@ -249,14 +249,14 @@ pub fn dump_grid(grid: &Grid, links: Option<&dyn HyperlinkLookup>) -> Vec<u8> {
 
 /// One cell of [`dump_grid`] (`cmd_capture_pane_cell`).
 fn dump_cell(buf: &mut Vec<u8>, gc: &GridCell, xx: u32, yy: u32, links: Option<&dyn HyperlinkLookup>) {
-    use crate::vis_flags;
+    use crate::VisFlags;
 
     // C copies the bytes into a string, which ends at a NUL.
     let bytes = &gc.data.data[..usize::from(gc.data.size)];
     let bytes = bytes.split(|&b| b == 0).next().unwrap_or_default();
     let data = crate::utf8::utf8_stravis_(
         bytes,
-        vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE | vis_flags::VIS_TAB | vis_flags::VIS_NL,
+        VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE | VisFlags::VIS_TAB | VisFlags::VIS_NL,
     );
 
     let (link, linkid) = match links.filter(|_| gc.link != 0).and_then(|l| l.hyperlink(gc.link)) {

@@ -141,7 +141,7 @@ unsafe fn window_buffer_draw(
             let end = memchr::memchr(b'\n', rest).unwrap_or(rest.len());
             let vis = utf8_stravis_(
                 &rest[..end],
-                vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE | vis_flags::VIS_TAB,
+                VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE | VisFlags::VIS_TAB,
             );
             if !vis.is_empty() {
                 screen_write_cursormove(ctx, cx as i32, (cy + i) as i32, 0);

@@ -315,8 +315,8 @@ use calloop::timer::{TimeoutAction, Timer};
 use calloop::{EventLoop, Interest, LoopHandle, Mode, PostAction, RegistrationToken};
 use tmux_log::log_debug;
 
-use super::super::{EV_READ, EV_SIGNAL, EV_TIMEOUT, EV_WRITE, EVLOOP_NONBLOCK, event_log_cb};
-use super::event_base;
+use super::super::{EV_READ, EV_SIGNAL, EV_TIMEOUT, EV_WRITE, EVLOOP_NONBLOCK, EventLogCb};
+use super::EventBase;
 
 /// A ready event notification, queued when a calloop source fires.
 struct ReadyEvent {
@@ -459,10 +459,10 @@ fn install_loop() -> io::Result<()> {
     Ok(())
 }
 
-/// The value handed out as `*mut event_base`. Callers only pass it on and
+/// The value handed out as `*mut EventBase`. Callers only pass it on and
 /// compare it with null, it is never dereferenced.
-fn base_marker() -> *mut event_base {
-    std::ptr::NonNull::<event_base>::dangling().as_ptr()
+fn base_marker() -> *mut EventBase {
+    std::ptr::NonNull::<EventBase>::dangling().as_ptr()
 }
 
 #[cfg(target_os = "linux")]
@@ -508,7 +508,7 @@ fn pipe_nonblock() -> io::Result<(OwnedFd, OwnedFd)> {
 // ---------------------------------------------------------------------------
 
 /// Creates the event loop for this thread.
-pub unsafe fn event_init() -> *mut event_base {
+pub unsafe fn event_init() -> *mut EventBase {
     match install_loop() {
         Ok(()) => {
             log_debug!("event_init: calloop pid={}", std::process::id());
@@ -523,7 +523,7 @@ pub unsafe fn event_init() -> *mut event_base {
 
 /// Replaces the event loop after fork. The old loop's epoll fd is an
 /// inherited copy and does not work correctly in the child.
-pub unsafe fn event_reinit(_base: *mut event_base) -> c_int {
+pub unsafe fn event_reinit(_base: *mut EventBase) -> c_int {
     match install_loop() {
         Ok(()) => 0,
         Err(_) => -1,
@@ -651,7 +651,7 @@ pub fn event_get_method() -> *const u8 {
     METHOD_STR.as_ptr()
 }
 
-pub fn event_set_log_callback(_cb: event_log_cb) {
+pub fn event_set_log_callback(_cb: EventLogCb) {
     // TODO: wire up to calloop's logging or a global callback.
 }
 

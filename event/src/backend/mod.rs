@@ -11,7 +11,7 @@ use crate::Evbuffer;
 
 /// Opaque `event_base` handle.
 #[derive(Debug, Copy, Clone)]
-pub struct event_base {
+pub struct EventBase {
     _unused: [u8; 0],
 }
 

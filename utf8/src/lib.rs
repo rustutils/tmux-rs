@@ -132,17 +132,17 @@ fn utf8_set_width(width: u8) -> Utf8Char {
 // ---------------------------------------------------------------------
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct utf8_item_index {
+pub struct Utf8ItemIndex {
     pub index: u32,
 }
 
 #[derive(Clone, Copy)]
-pub struct utf8_item_data {
+pub struct Utf8ItemData {
     data: [MaybeUninit<u8>; UTF8_SIZE],
     size: u8,
 }
 
-impl utf8_item_data {
+impl Utf8ItemData {
     fn new(bytes: &[u8]) -> Self {
         assert!(bytes.len() <= UTF8_SIZE);
         let mut data = [MaybeUninit::new(0); UTF8_SIZE];
@@ -161,7 +161,7 @@ impl utf8_item_data {
     }
 }
 
-impl Display for utf8_item_data {
+impl Display for Utf8ItemData {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(
             std::str::from_utf8(self.initialized_slice())
@@ -170,36 +170,36 @@ impl Display for utf8_item_data {
     }
 }
 
-impl Ord for utf8_item_data {
+impl Ord for Utf8ItemData {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         self.initialized_slice().cmp(other.initialized_slice())
     }
 }
-impl PartialEq for utf8_item_data {
+impl PartialEq for Utf8ItemData {
     fn eq(&self, other: &Self) -> bool {
         self.cmp(other).is_eq()
     }
 }
-impl Eq for utf8_item_data {}
-impl PartialOrd for utf8_item_data {
+impl Eq for Utf8ItemData {}
+impl PartialOrd for Utf8ItemData {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         Some(self.cmp(other))
     }
 }
 
 thread_local! {
-    static UTF8_DATA_TREE: RefCell<BTreeMap<utf8_item_data, utf8_item_index>> = const { RefCell::new(BTreeMap::new()) };
-    static UTF8_INDEX_TREE: RefCell<BTreeMap<utf8_item_index, utf8_item_data>> = const { RefCell::new(BTreeMap::new()) };
+    static UTF8_DATA_TREE: RefCell<BTreeMap<Utf8ItemData, Utf8ItemIndex>> = const { RefCell::new(BTreeMap::new()) };
+    static UTF8_INDEX_TREE: RefCell<BTreeMap<Utf8ItemIndex, Utf8ItemData>> = const { RefCell::new(BTreeMap::new()) };
 }
 
 static mut UTF8_NEXT_INDEX: u32 = 0;
 
-pub fn utf8_item_by_data(item: &utf8_item_data) -> Option<utf8_item_index> {
+pub fn utf8_item_by_data(item: &Utf8ItemData) -> Option<Utf8ItemIndex> {
     UTF8_DATA_TREE.with(|tree| tree.borrow().get(item).copied())
 }
 
-pub fn utf8_item_by_index(index: u32) -> Option<utf8_item_data> {
-    let ui = utf8_item_index { index };
+pub fn utf8_item_by_index(index: u32) -> Option<Utf8ItemData> {
+    let ui = Utf8ItemIndex { index };
     UTF8_INDEX_TREE.with(|tree| tree.borrow().get(&ui).copied())
 }
 
@@ -211,7 +211,7 @@ pub fn utf8_item_by_index(index: u32) -> Option<utf8_item_data> {
 /// `data` must be valid for `size` bytes; `index` must be writable.
 pub unsafe fn utf8_put_item(data: *const [u8; UTF8_SIZE], size: usize, index: *mut u32) -> i32 {
     unsafe {
-        let ud = &utf8_item_data::new(slice::from_raw_parts(data.cast(), size));
+        let ud = &Utf8ItemData::new(slice::from_raw_parts(data.cast(), size));
         if let Some(ui) = utf8_item_by_data(ud) {
             *index = ui.index;
             log::debug!("utf8_put_item: found {} = {}", ud, ui.index);
@@ -222,7 +222,7 @@ pub unsafe fn utf8_put_item(data: *const [u8; UTF8_SIZE], size: usize, index: *m
             return -1;
         }
 
-        let ui_index = utf8_item_index {
+        let ui_index = Utf8ItemIndex {
             index: UTF8_NEXT_INDEX,
         };
         UTF8_NEXT_INDEX += 1;
@@ -1235,13 +1235,13 @@ mod tests {
 
     #[test]
     fn utf8_item_data_display() {
-        let item = utf8_item_data::new(b"hello");
+        let item = Utf8ItemData::new(b"hello");
         assert_eq!(format!("{item}"), "hello");
     }
 
     #[test]
     fn utf8_item_data_initialized_slice() {
-        let item = utf8_item_data::new(&[0xC3, 0xA9]);
+        let item = Utf8ItemData::new(&[0xC3, 0xA9]);
         assert_eq!(item.initialized_slice(), &[0xC3, 0xA9]);
     }
 

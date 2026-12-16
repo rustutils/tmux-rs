@@ -30,7 +30,7 @@ use core::ffi::c_int;
 bitflags::bitflags! {
     #[repr(transparent)]
     #[derive(Copy, Clone, Eq, PartialEq)]
-    pub struct vis_flags: i32 {
+    pub struct VisFlags: i32 {
         /// Use a three digit octal sequence. The form is '\ddd' where each 'd' represents an octal
         /// digit.
         ///
@@ -79,14 +79,14 @@ bitflags::bitflags! {
 
 /// copies into dst a string which represents the character c. If c needs no encoding, it is copied in unaltered.
 /// The string is null terminated, and a pointer to the end of the string is returned.
-pub unsafe fn vis_(dst: *mut u8, c: c_int, flag: vis_flags, nextc: c_int) -> *mut u8 {
+pub unsafe fn vis_(dst: *mut u8, c: c_int, flag: VisFlags, nextc: c_int) -> *mut u8 {
     unsafe {
         match c as u8 {
             b'\0' if !matches!(nextc as u8, b'0'..=b'7') => encode_cstyle(dst, b'0'),
-            b'\t' if flag.intersects(vis_flags::VIS_TAB) => encode_cstyle(dst, b't'),
-            b'\n' if flag.intersects(vis_flags::VIS_NL) => encode_cstyle(dst, b'n'),
-            b'\\' if !flag.intersects(vis_flags::VIS_NOSLASH) => encode_cstyle(dst, b'\\'),
-            b'"' if flag.intersects(vis_flags::VIS_DQ) => encode_cstyle(dst, b'"'),
+            b'\t' if flag.intersects(VisFlags::VIS_TAB) => encode_cstyle(dst, b't'),
+            b'\n' if flag.intersects(VisFlags::VIS_NL) => encode_cstyle(dst, b'n'),
+            b'\\' if !flag.intersects(VisFlags::VIS_NOSLASH) => encode_cstyle(dst, b'\\'),
+            b'"' if flag.intersects(VisFlags::VIS_DQ) => encode_cstyle(dst, b'"'),
             7..9 | 11..14 => {
                 const CSTYLE: [u8; 7] = [b'a', b'b', 0, 0, b'v', b'f', b'r'];
                 encode_cstyle(dst, CSTYLE[c as usize - 7])
@@ -97,17 +97,17 @@ pub unsafe fn vis_(dst: *mut u8, c: c_int, flag: vis_flags, nextc: c_int) -> *mu
     }
 }
 
-pub fn vis__(dst: &mut Vec<u8>, c: c_int, flag: vis_flags, nextc: c_int) {
-    if !flag.intersects(vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE) {
+pub fn vis__(dst: &mut Vec<u8>, c: c_int, flag: VisFlags, nextc: c_int) {
+    if !flag.intersects(VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE) {
         vis_caret(dst, c as u8, flag);
         return;
     }
     match c as u8 {
         b'\0' if !matches!(nextc as u8, b'0'..=b'7') => encode_cstyle_(dst, b'0'),
-        b'\t' if flag.intersects(vis_flags::VIS_TAB) => encode_cstyle_(dst, b't'),
-        b'\n' if flag.intersects(vis_flags::VIS_NL) => encode_cstyle_(dst, b'n'),
-        b'\\' if !flag.intersects(vis_flags::VIS_NOSLASH) => encode_cstyle_(dst, b'\\'),
-        b'"' if flag.intersects(vis_flags::VIS_DQ) => encode_cstyle_(dst, b'"'),
+        b'\t' if flag.intersects(VisFlags::VIS_TAB) => encode_cstyle_(dst, b't'),
+        b'\n' if flag.intersects(VisFlags::VIS_NL) => encode_cstyle_(dst, b'n'),
+        b'\\' if !flag.intersects(VisFlags::VIS_NOSLASH) => encode_cstyle_(dst, b'\\'),
+        b'"' if flag.intersects(VisFlags::VIS_DQ) => encode_cstyle_(dst, b'"'),
         7..9 | 11..14 => {
             const CSTYLE: [u8; 7] = [b'a', b'b', 0, 0, b'v', b'f', b'r'];
             encode_cstyle_(dst, CSTYLE[c as usize - 7]);
@@ -122,16 +122,16 @@ pub fn vis__(dst: &mut Vec<u8>, c: c_int, flag: vis_flags, nextc: c_int) {
 /// backslash in front unless VIS_NOSLASH. Space-like bytes (0x20 and
 /// 0xa0) that need encoding are octal. Only ASCII counts as printable,
 /// since callers pass valid UTF-8 through before calling this.
-fn vis_caret(dst: &mut Vec<u8>, c: u8, flag: vis_flags) {
+fn vis_caret(dst: &mut Vec<u8>, c: u8, flag: VisFlags) {
     let graph = c.is_ascii_graphic();
     let visible = graph
-        || (!flag.intersects(vis_flags::VIS_SP) && c == b' ')
-        || (!flag.intersects(vis_flags::VIS_TAB) && c == b'\t')
-        || (!flag.intersects(vis_flags::VIS_NL) && c == b'\n')
-        || (flag.intersects(vis_flags::VIS_SAFE) && matches!(c, 0x08 | 0x07 | b'\r'));
+        || (!flag.intersects(VisFlags::VIS_SP) && c == b' ')
+        || (!flag.intersects(VisFlags::VIS_TAB) && c == b'\t')
+        || (!flag.intersects(VisFlags::VIS_NL) && c == b'\n')
+        || (flag.intersects(VisFlags::VIS_SAFE) && matches!(c, 0x08 | 0x07 | b'\r'));
     if visible {
-        if (c == b'"' && flag.intersects(vis_flags::VIS_DQ))
-            || (c == b'\\' && !flag.intersects(vis_flags::VIS_NOSLASH))
+        if (c == b'"' && flag.intersects(VisFlags::VIS_DQ))
+            || (c == b'\\' && !flag.intersects(VisFlags::VIS_NOSLASH))
         {
             dst.push(b'\\');
         }
@@ -142,7 +142,7 @@ fn vis_caret(dst: &mut Vec<u8>, c: u8, flag: vis_flags) {
         encode_octal_(dst, i32::from(c));
         return;
     }
-    if !flag.intersects(vis_flags::VIS_NOSLASH) {
+    if !flag.intersects(VisFlags::VIS_NOSLASH) {
         dst.push(b'\\');
     }
     let mut c = c;
@@ -216,7 +216,7 @@ fn encode_octal_(dst: &mut Vec<u8>, c: i32) {
     dst.push(ones_place + b'0');
 }
 
-pub unsafe fn strvis(mut dst: *mut u8, mut src: *const u8, flag: vis_flags) -> i32 {
+pub unsafe fn strvis(mut dst: *mut u8, mut src: *const u8, flag: VisFlags) -> i32 {
     unsafe {
         let start = dst;
 
@@ -232,7 +232,7 @@ pub unsafe fn strvis(mut dst: *mut u8, mut src: *const u8, flag: vis_flags) -> i
 
 /// `src` with its characters encoded as [`vis__`] does (BSD's `stravis`,
 /// without the allocation). `src` ends at a NUL if it has one.
-pub fn stravis_bytes(src: &[u8], flag: vis_flags) -> Vec<u8> {
+pub fn stravis_bytes(src: &[u8], flag: VisFlags) -> Vec<u8> {
     let end = src.iter().position(|&b| b == 0).unwrap_or(src.len());
     let src = &src[..end];
     let mut out = Vec::with_capacity(src.len());
@@ -248,7 +248,7 @@ pub fn stravis_bytes(src: &[u8], flag: vis_flags) -> Vec<u8> {
 /// `strnvis`). A character whose encoding does not fit any more ends
 /// the result, so an encoding is never cut in two. `src` ends at a NUL
 /// if it has one.
-pub fn strnvis_bytes(src: &[u8], dlen: usize, flag: vis_flags) -> Vec<u8> {
+pub fn strnvis_bytes(src: &[u8], dlen: usize, flag: VisFlags) -> Vec<u8> {
     let end = src.iter().position(|&b| b == 0).unwrap_or(src.len());
     let src = &src[..end];
     let room = dlen.saturating_sub(1);
@@ -266,7 +266,7 @@ pub fn strnvis_bytes(src: &[u8], dlen: usize, flag: vis_flags) -> Vec<u8> {
     out
 }
 
-pub unsafe fn vis(dst: *mut u8, c: c_int, flag: vis_flags, nextc: c_int) -> *mut u8 {
+pub unsafe fn vis(dst: *mut u8, c: c_int, flag: VisFlags, nextc: c_int) -> *mut u8 {
     unsafe { vis_(dst, c, flag, nextc) }
 }
 
@@ -284,16 +284,16 @@ mod test {
 
         unsafe {
             for f1 in [
-                vis_flags::VIS_OCTAL,
-                vis_flags::VIS_CSTYLE,
-                vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE,
+                VisFlags::VIS_OCTAL,
+                VisFlags::VIS_CSTYLE,
+                VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE,
             ] {
                 for f2 in [
-                    vis_flags::VIS_TAB | vis_flags::VIS_NL,
-                    vis_flags::VIS_TAB,
-                    vis_flags::VIS_NL,
-                    vis_flags::VIS_DQ,
-                    vis_flags::VIS_NOSLASH,
+                    VisFlags::VIS_TAB | VisFlags::VIS_NL,
+                    VisFlags::VIS_TAB,
+                    VisFlags::VIS_NL,
+                    VisFlags::VIS_DQ,
+                    VisFlags::VIS_NOSLASH,
                 ] {
                     for ch in 0..=u8::MAX {
                         for nextc in [b'\0' as i32, b'0' as i32] {
@@ -324,12 +324,12 @@ mod test {
     /// against OpenBSD's vis.c by hand.
     #[test]
     fn caret_form() {
-        let vis = |c: u8, flag: vis_flags| {
+        let vis = |c: u8, flag: VisFlags| {
             let mut out = Vec::new();
             vis__(&mut out, i32::from(c), flag, 0);
             out
         };
-        let paste = vis_flags::VIS_SAFE | vis_flags::VIS_NOSLASH;
+        let paste = VisFlags::VIS_SAFE | VisFlags::VIS_NOSLASH;
         let cases: [(u8, &[u8]); 13] = [
             (b'a', b"a"),
             (b'\\', b"\\"),
@@ -349,17 +349,14 @@ mod test {
             assert_eq!(vis(c, paste), expected, "{c:#x}");
         }
         assert_eq!(vis(0xff, paste), b"M^?");
-        assert_eq!(vis(0x01, vis_flags::empty()), b"\\^A");
-        assert_eq!(vis(b'\\', vis_flags::empty()), b"\\\\");
+        assert_eq!(vis(0x01, VisFlags::empty()), b"\\^A");
+        assert_eq!(vis(b'\\', VisFlags::empty()), b"\\\\");
         assert_eq!(
-            vis(0x0d, vis_flags::empty()),
+            vis(0x0d, VisFlags::empty()),
             b"\\^M",
             "\\r without VIS_SAFE"
         );
-        assert_eq!(
-            vis(b'\t', vis_flags::VIS_TAB | vis_flags::VIS_NOSLASH),
-            b"^I"
-        );
+        assert_eq!(vis(b'\t', VisFlags::VIS_TAB | VisFlags::VIS_NOSLASH), b"^I");
     }
 }
 
@@ -376,9 +373,9 @@ mod strnvis_tests {
             .chain(*b"0a\\")
             .collect();
         for flag in [
-            vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE | vis_flags::VIS_TAB | vis_flags::VIS_NL,
-            vis_flags::VIS_OCTAL | vis_flags::VIS_DQ,
-            vis_flags::VIS_CSTYLE | vis_flags::VIS_NOSLASH,
+            VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE | VisFlags::VIS_TAB | VisFlags::VIS_NL,
+            VisFlags::VIS_OCTAL | VisFlags::VIS_DQ,
+            VisFlags::VIS_CSTYLE | VisFlags::VIS_NOSLASH,
         ] {
             let mut c_src = src.clone();
             c_src.push(0);
@@ -394,14 +391,14 @@ mod strnvis_tests {
             );
         }
         assert_eq!(
-            stravis_bytes(b"a\tb\0c", vis_flags::VIS_CSTYLE | vis_flags::VIS_TAB),
+            stravis_bytes(b"a\tb\0c", VisFlags::VIS_CSTYLE | VisFlags::VIS_TAB),
             b"a\\tb"
         );
     }
 
     #[test]
     fn strnvis_bytes_cuts_at_a_whole_character() {
-        let flag = vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE;
+        let flag = VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE;
         // An escape is four bytes encoded.
         assert_eq!(strnvis_bytes(b"\x1b[m", 128, flag), b"\\033[m");
         assert_eq!(strnvis_bytes(b"ab\x1b[m", 7, flag), b"ab\\033");

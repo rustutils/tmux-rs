@@ -33,7 +33,7 @@ use std::io::{LineWriter, Write};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicI32, Ordering};
 
-use tmux_compat::vis::{stravis_bytes, vis_flags};
+use tmux_compat::vis::{VisFlags, stravis_bytes};
 
 /// Log a debug message with the calling `file:line`. Formatted via
 /// `format_args!`, sanitized via `stravis_bytes(VIS_OCTAL|VIS_CSTYLE|VIS_TAB|VIS_NL)`.
@@ -153,7 +153,7 @@ fn log_write_at(args: std::fmt::Arguments, prefix: &str, file: &str, line: u32) 
 
     let out = stravis_bytes(
         format!("{args}").as_bytes(),
-        vis_flags::VIS_OCTAL | vis_flags::VIS_CSTYLE | vis_flags::VIS_TAB | vis_flags::VIS_NL,
+        VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE | VisFlags::VIS_TAB | VisFlags::VIS_NL,
     );
     let duration = std::time::SystemTime::now()
         .duration_since(std::time::SystemTime::UNIX_EPOCH)
