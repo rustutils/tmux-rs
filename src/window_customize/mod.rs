@@ -11,7 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use std::ptr::{NonNull, null_mut};
 use std::rc::Rc;
 
@@ -479,12 +479,11 @@ unsafe fn window_customize_build(
     tree: &mut ModeTree<Option<Item>>,
     _: &SortCriteria,
     _: &mut u64,
-    filter: *const u8,
+    filter: Option<&[u8]>,
 ) {
     unsafe {
         let state = mode.data();
         let fs = window_customize_find_state(&state);
-        let filter = (!filter.is_null()).then(|| CStr::from_ptr(filter.cast()).to_bytes());
         let mut host = BuildServer { fs, ft: None };
         build::build(
             tree,

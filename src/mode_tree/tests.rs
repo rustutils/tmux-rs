@@ -467,7 +467,7 @@ fn a_search_in_lower_case_ignores_case() {
 fn c_clears_the_filter() {
     let specs = sessions();
     let mut tree = built(&specs);
-    tree.filter = Some(c"#{m:a*,#{session_name}}".to_owned());
+    tree.filter = Some(b"#{m:a*,#{session_name}}".to_vec());
     assert_eq!(tree.key(ch('c'), false), TreeKey::ClearFilter);
     assert_eq!(tree.filter, None);
     assert_eq!(tree.key(ch('c'), false), TreeKey::ClearFilter);
@@ -948,7 +948,7 @@ mod drawing {
         tree.sort_crit.order_seq = &[crate::sort::SortOrder::Index, crate::sort::SortOrder::Name];
         tree.sort_crit.order = Some(crate::sort::SortOrder::Name);
         tree.sort_crit.reversed = true;
-        tree.filter = Some(c"x".to_owned());
+        tree.filter = Some(b"x".to_vec());
         tree.set_current(110);
         let look = TreeLook {
             view_name: Some("preview"),

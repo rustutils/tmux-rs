@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::ffi::{CStr, CString, c_void};
-use std::ptr::{NonNull, null, null_mut};
+use std::ptr::{NonNull, null_mut};
 
 use tmux_grid::GridCell;
 
@@ -71,8 +71,8 @@ pub struct ModeTreeCallbacks<D, I> {
     /// Builds the mode's items into the tree given (the mode's own,
     /// borrowed for the call), sorted by the criteria given (a copy of
     /// the tree's), with the tag of the item to make current and the
-    /// filter (null for none).
-    pub build: unsafe fn(&ChooseMode<D, I>, &mut ModeTree<I>, &SortCriteria, &mut u64, *const u8),
+    /// filter, if any.
+    pub build: BuildFn<D, I>,
     /// Draws the preview of an item in the space given.
     pub draw: unsafe fn(&ChooseMode<D, I>, &I, &mut PenWriter<'_>, u32, u32),
     /// Whether an item matches a search. Without it the name is searched.
@@ -91,6 +91,8 @@ pub struct ModeTreeCallbacks<D, I> {
     pub help: Option<&'static ModeHelp>,
 }
 
+/// Builds a mode's items: see [`ModeTreeCallbacks::build`].
+pub type BuildFn<D, I> = unsafe fn(&ChooseMode<D, I>, &mut ModeTree<I>, &SortCriteria, &mut u64, Option<&[u8]>);
 /// Runs a key chosen from the mode's menu, for the client that chose.
 pub type MenuFn<D, I> = unsafe fn(&ChooseMode<D, I>, *mut Client, KeyCode);
 /// How many lines the preview wants on a screen of the height given.
@@ -431,7 +433,7 @@ pub unsafe fn mode_tree_start<D, I: Clone>(
             order_seq,
         };
         let filter = if args_has(args, 'f') {
-            args_get(args, b'f').map(CStr::to_owned)
+            args_get(args, b'f').map(|f| f.to_bytes().to_vec())
         } else {
             None
         };
@@ -502,16 +504,10 @@ pub unsafe fn mode_tree_build<D, I: Clone>(mode: &ChooseMode<D, I>) {
         }
         let crit = crit.clone();
         let filter = tree.filter.clone();
-        (mode.cbs.build)(
-            mode,
-            &mut tree,
-            &crit,
-            &mut tag,
-            filter.as_ref().map_or(null(), |f| f.as_ptr().cast()),
-        );
+        (mode.cbs.build)(mode, &mut tree, &crit, &mut tag, filter.as_deref());
         tree.no_matches = tree.is_empty();
         if tree.no_matches {
-            (mode.cbs.build)(mode, &mut tree, &crit, &mut tag, null());
+            (mode.cbs.build)(mode, &mut tree, &crit, &mut tag, None);
         }
         tree.end_build();
 
@@ -969,7 +965,7 @@ unsafe fn mode_tree_filter_answer<D, I: Clone>(mode: &ChooseMode<D, I>, text: Op
 
         mode.tree.borrow_mut().filter = match text {
             None | Some([]) => None,
-            Some(t) => Some(CString::new(t).unwrap_or_default()),
+            Some(t) => Some(t.to_vec()),
         };
 
         mode_tree_build(mode);
@@ -1194,7 +1190,7 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
                     mode,
                     c,
                     b"(filter) ",
-                    filter.as_ref().map_or(&[][..], |f| f.to_bytes()),
+                    filter.as_deref().unwrap_or_default(),
                     PromptType::Search,
                     PromptFlags::PROMPT_NOFORMAT,
                     Box::new(|mode, _, text| mode_tree_filter_answer(mode, text)),

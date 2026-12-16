@@ -112,7 +112,7 @@ unsafe fn window_buffer_build(
     tree: &mut ModeTree<Line>,
     sort_crit: &SortCriteria,
     _tag: &mut u64,
-    filter: *const u8,
+    filter: Option<&[u8]>,
 ) {
     unsafe {
         let data = mode.data();
@@ -133,8 +133,8 @@ unsafe fn window_buffer_build(
             format_defaults(&mut ft, null_mut(), s, wl, wp);
             format_defaults_paste_buffer(&mut ft, pb);
 
-            if !filter.is_null() {
-                let cp = format_expand(&ft, CStr::from_ptr(filter.cast()).to_bytes());
+            if let Some(filter) = filter {
+                let cp = format_expand(&ft, filter);
                 if !format_true(cp.to_bytes()) {
                     continue;
                 }

@@ -64,7 +64,7 @@ use crate::window::{
 use crate::{
     BoxLines, Client, CmdFindFlags, CmdFindState, CmdRetval, KEYC_IS_MOUSE, KEYC_NONE, KeyCode,
     Keyc, ModeMenuItem, MouseEvent, PaneId, PromptFlags, Screen, Session,
-    SessionId, Window, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, const_unwrap_result, ptr_to_str, cstring_concat, opt_as_ptr, tree_preview,
+    SessionId, Window, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, const_unwrap_result, cstring_concat, opt_as_ptr, tree_preview,
 };
 
 mod state;
@@ -242,14 +242,14 @@ unsafe fn window_tree_filter_pane(
     s: *mut Session,
     wl: Winlink,
     wp: *mut WindowPane,
-    filter: Option<&str>,
+    filter: Option<&[u8]>,
 ) -> bool {
     unsafe {
         let Some(filter) = filter else {
             return true;
         };
 
-        let cp = format_single(null_mut(), filter.as_bytes(), null_mut(), s, Some(wl.id), wp);
+        let cp = format_single(null_mut(), filter, null_mut(), s, Some(wl.id), wp);
         format_true(cp.to_bytes())
     }
 }
@@ -261,7 +261,7 @@ unsafe fn window_tree_filter_pane(
 ///
 /// # Safety
 /// `s` must be a live session, `wl` one of its winlinks, `parent` its
-/// item for the session in `tree` and `filter` null or NUL terminated.
+/// item for the session in `tree`.
 unsafe fn window_tree_build_window(
     s: *mut Session,
     wl: Winlink,
@@ -269,7 +269,7 @@ unsafe fn window_tree_build_window(
     tree: &mut ModeTree<Line>,
     sort_crit: &SortCriteria,
     parent: TreeItemId,
-    filter: *const u8,
+    filter: Option<&[u8]>,
 ) -> i32 {
     unsafe {
         let item = Line {
@@ -303,7 +303,7 @@ unsafe fn window_tree_build_window(
 
         let mut found = false;
         for wp in sort_get_panes_window(winlink_window(wl), sort_crit) {
-            if !window_tree_filter_pane(s, wl, wp, ptr_to_str(filter)) {
+            if !window_tree_filter_pane(s, wl, wp, filter) {
                 continue;
             }
             found = true;
@@ -325,13 +325,13 @@ unsafe fn window_tree_build_window(
 /// leaves out is taken out again.
 ///
 /// # Safety
-/// `s` must be a live session and `filter` null or NUL terminated.
+/// `s` must be a live session.
 unsafe fn window_tree_build_session(
     s: *mut Session,
     data: &Tree,
     tree: &mut ModeTree<Line>,
     sort_crit: &SortCriteria,
-    filter: *const u8,
+    filter: Option<&[u8]>,
 ) {
     unsafe {
         let item = Line {
@@ -375,13 +375,13 @@ unsafe fn window_tree_build_session(
 /// left out unless -G, and the item to select in `tag`.
 ///
 /// # Safety
-/// `filter` must be null or NUL terminated.
+/// The mode's sessions must be live.
 unsafe fn window_tree_build(
     mode: &TreeMode,
     tree: &mut ModeTree<Line>,
     sort_crit: &SortCriteria,
     tag: &mut u64,
-    filter: *const u8,
+    filter: Option<&[u8]>,
 ) {
     unsafe {
         let data = &*mode.data();

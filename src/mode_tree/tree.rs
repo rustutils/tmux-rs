@@ -169,7 +169,7 @@ pub struct ModeTree<T> {
     pub search: Option<CString>,
     /// The search is all lower case, so it ignores case (3.8).
     pub search_icase: bool,
-    pub filter: Option<CString>,
+    pub filter: Option<Vec<u8>>,
     /// The filter matched nothing, so the tree was built without it.
     pub no_matches: bool,
     pub search_dir: SearchDir,
@@ -181,7 +181,7 @@ pub struct ModeTree<T> {
 }
 
 impl<T> ModeTree<T> {
-    pub fn new(preview: Preview, filter: Option<CString>, sort_crit: SortCriteria) -> Self {
+    pub fn new(preview: Preview, filter: Option<Vec<u8>>, sort_crit: SortCriteria) -> Self {
         Self {
             items: Vec::new(),
             roots: Vec::new(),

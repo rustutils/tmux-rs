@@ -11,7 +11,6 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::ffi::CStr;
 use std::ptr::{NonNull, null_mut};
 
 use tmux_grid::GRID_DEFAULT_CELL;
@@ -117,7 +116,7 @@ pub unsafe fn window_client_build(
     tree: &mut ModeTree<Line>,
     sort_crit: &SortCriteria,
     _tag: &mut u64,
-    filter: *const u8,
+    filter: Option<&[u8]>,
 ) {
     unsafe {
         let data = mode.data();
@@ -131,8 +130,8 @@ pub unsafe fn window_client_build(
                 ttyname: (*c).ttyname.clone(),
             };
 
-            if !filter.is_null() {
-                let cp = format_single(null_mut(), CStr::from_ptr(filter.cast()).to_bytes(), c, null_mut(), None, null_mut());
+            if let Some(filter) = filter {
+                let cp = format_single(null_mut(), filter, c, null_mut(), None, null_mut());
                 if !format_true(cp.to_bytes()) {
                     continue;
                 }
