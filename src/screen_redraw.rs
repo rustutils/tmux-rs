@@ -271,7 +271,7 @@ unsafe fn redraw_set_draw_context(c: *mut Client, cs: Rc<ClientScene>, flags: Re
             },
             status_lines: status_line_size(c),
             status_top: options_get_number_((*s).options, "status-position") == 0,
-            isolates: (*c).flags.intersects(ClientFlag::UTF8) && (*c).with_tty_term(|t| tty_term_has(t, TtyCodeCode::TTYC_BIDI)),
+            isolates: (*c).flags.intersects(ClientFlag::UTF8) && (*c).with_tty_term(|t| tty_term_has(t, TtyCodeCode::Bidi)),
             default_border: None,
             flags,
         }

@@ -46,7 +46,7 @@ pub fn client_colours(v: &Vars<'_>) -> VarValue {
             } else if term.flags.intersects(TermFlags::TERM_256COLOURS) {
                 256
             } else {
-                match tty_term_number(term, TtyCodeCode::TTYC_COLORS) {
+                match tty_term_number(term, TtyCodeCode::Colors) {
                     ..8 => 2,
                     8..16 => 8,
                     _ => 16,

@@ -52,7 +52,7 @@ const WINDOW_TREE_DEFAULT_KEY_FORMAT: &CStr = cstring_concat!(
 
 static WINDOW_TREE_MENU_ITEMS: [ModeMenuItem; 12] = [
     ModeMenuItem::new("Select", b'\r' as KeyCode),
-    ModeMenuItem::new("Expand", Keyc::KEYC_RIGHT as KeyCode),
+    ModeMenuItem::new("Expand", Keyc::Right as KeyCode),
     ModeMenuItem::new("Mark", 'm' as KeyCode),
     ModeMenuItem::new("", KEYC_NONE),
     ModeMenuItem::new("Tag", b't' as KeyCode),

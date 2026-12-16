@@ -933,7 +933,7 @@ pub unsafe fn server_client_check_mouse(c: *mut Client, event: *mut KeyEvent) ->
         let m = &raw mut (*event).m;
         let s = client_get_session(c);
         let view = server_client_mouse_view(c, s);
-        let double_click = (*event).key == Keyc::KEYC_DOUBLECLICK as u64;
+        let double_click = (*event).key == Keyc::DoubleClick as u64;
         let outcome = (*c).mouse.classify(&mut *m, double_click, &view);
 
         match outcome.timer {
@@ -1071,13 +1071,13 @@ unsafe fn server_client_mouse_view(c: *mut Client, s: *mut Session) -> MouseView
 /// are handled as ordinary keys. Returns whether `key` is inside a paste.
 pub unsafe fn server_client_is_bracket_paste(c: *mut Client, key: KeyCode) -> bool {
     unsafe {
-        if key & KEYC_MASK_KEY == Keyc::KEYC_PASTE_START as u64 {
+        if key & KEYC_MASK_KEY == Keyc::PasteStart as u64 {
             (*c).flags |= ClientFlag::BRACKETPASTING;
             log_debug!("{}: bracket paste on", (*c).name);
             return false;
         }
 
-        if key & KEYC_MASK_KEY == Keyc::KEYC_PASTE_END as u64 {
+        if key & KEYC_MASK_KEY == Keyc::PasteEnd as u64 {
             (*c).flags &= !ClientFlag::BRACKETPASTING;
             log_debug!("{}: bracket paste off", (*c).name);
             return false;
@@ -1101,7 +1101,7 @@ pub unsafe fn server_client_is_assume_paste(c: *mut Client) -> bool {
         if t == 0 {
             return false;
         }
-        if (*c).with_tty_term(|t| tty_term_has(t, TtyCodeCode::TTYC_ENBP)) {
+        if (*c).with_tty_term(|t| tty_term_has(t, TtyCodeCode::Enbp)) {
             return false;
         }
 
@@ -1191,7 +1191,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
 
                 // Check for mouse keys.
                 (*m).valid = false;
-                if key == Keyc::KEYC_MOUSE as u64 || key == Keyc::KEYC_DOUBLECLICK as u64 {
+                if key == Keyc::Mouse as u64 || key == Keyc::DoubleClick as u64 {
                     if (*c).flags.intersects(ClientFlag::READONLY) {
                         break 'out;
                     }
@@ -1205,7 +1205,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
 
                     // Mouse drag is in progress, so fire the callback (now that
                     // the mouse event is valid).
-                    if (key & KEYC_MASK_KEY) == Keyc::KEYC_DRAGGING as u64 {
+                    if (key & KEYC_MASK_KEY) == Keyc::Dragging as u64 {
                         match (*c).mouse.drag_update {
                             Some(MouseDrag::ResizePane) => {
                                 crate::pane_ops::resize_pane_mouse_update(c, m);
@@ -1243,8 +1243,8 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
                     break 'forward_key;
                 }
                 if !KEYC_IS_MOUSE(key)
-                    && key != Keyc::KEYC_FOCUS_IN as u64
-                    && key != Keyc::KEYC_FOCUS_OUT as u64
+                    && key != Keyc::FocusIn as u64
+                    && key != Keyc::FocusOut as u64
                     && (!key & KEYC_SENT) != 0
                     && server_client_is_assume_paste(c)
                 {
@@ -1264,7 +1264,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
 
                 // Focus events are not keys and cannot be bound, so they
                 // go to the pane without ending a prefix or a repeat.
-                if key == Keyc::KEYC_FOCUS_IN as u64 || key == Keyc::KEYC_FOCUS_OUT as u64 {
+                if key == Keyc::FocusIn as u64 || key == Keyc::FocusOut as u64 {
                     break 'forward_key;
                 }
 
@@ -1337,7 +1337,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
                 window_pane_key(wp, c, s, wl, key, m);
             }
         } // 'out:
-        if !s.is_null() && key != Keyc::KEYC_FOCUS_OUT as u64 {
+        if !s.is_null() && key != Keyc::FocusOut as u64 {
             server_client_update_latest(c);
         }
         CmdRetval::CMD_RETURN_NORMAL
@@ -1453,11 +1453,11 @@ unsafe fn server_client_handle_key0(
 
         // Theme reports are handled before overlays, so they work also
         // when a popup is open.
-        if event.key == Keyc::KEYC_REPORT_LIGHT_THEME as KeyCode {
+        if event.key == Keyc::ReportLightTheme as KeyCode {
             server_client_report_theme(c, colour::ClientTheme::Light);
             return None;
         }
-        if event.key == Keyc::KEYC_REPORT_DARK_THEME as KeyCode {
+        if event.key == Keyc::ReportDarkTheme as KeyCode {
             server_client_report_theme(c, colour::ClientTheme::Dark);
             return None;
         }
@@ -2020,7 +2020,7 @@ unsafe fn server_client_click_timer_fire(cid: ClientId) {
         if let Some(m) = (*c).mouse.click_timer_expired() {
             let event = KeyEvent {
                 client: None,
-                key: Keyc::KEYC_DOUBLECLICK as u64,
+                key: Keyc::DoubleClick as u64,
                 m,
             };
             server_client_handle_key(c, event, KeyBytes::default());

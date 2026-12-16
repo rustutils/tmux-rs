@@ -363,7 +363,6 @@ impl<S: TtySink> TtyOut<'_, S> {
 
     /// Runs command `cmd` for the client that `d` describes.
     pub fn command(&mut self, cmd: &TtyCmd<'_>, d: &Draw<'_>) -> Outcome {
-        use TtyCodeCode::*;
         match *cmd {
             TtyCmd::Cell { cell, invalidate } => self.cmd_cell(d, cell, invalidate),
             TtyCmd::Cells {
@@ -379,10 +378,10 @@ impl<S: TtySink> TtyOut<'_, S> {
             TtyCmd::ClearEndOfScreen { bg } => self.cmd_clearendofscreen(d, bg),
             TtyCmd::ClearStartOfScreen { bg } => self.cmd_clearstartofscreen(d, bg),
             TtyCmd::ClearScreen { bg } => self.cmd_clearscreen(d, bg),
-            TtyCmd::InsertCharacter { bg, n } => self.cmd_shift_cells(d, bg, n, TTYC_ICH, TTYC_ICH1),
-            TtyCmd::DeleteCharacter { bg, n } => self.cmd_shift_cells(d, bg, n, TTYC_DCH, TTYC_DCH1),
-            TtyCmd::InsertLine { bg, n } => return self.cmd_shift_lines(d, bg, n, TTYC_IL, TTYC_IL1),
-            TtyCmd::DeleteLine { bg, n } => return self.cmd_shift_lines(d, bg, n, TTYC_DL, TTYC_DL1),
+            TtyCmd::InsertCharacter { bg, n } => self.cmd_shift_cells(d, bg, n, TtyCodeCode::Ich, TtyCodeCode::Ich1),
+            TtyCmd::DeleteCharacter { bg, n } => self.cmd_shift_cells(d, bg, n, TtyCodeCode::Dch, TtyCodeCode::Dch1),
+            TtyCmd::InsertLine { bg, n } => return self.cmd_shift_lines(d, bg, n, TtyCodeCode::Il, TtyCodeCode::Il1),
+            TtyCmd::DeleteLine { bg, n } => return self.cmd_shift_lines(d, bg, n, TtyCodeCode::Dl, TtyCodeCode::Dl1),
             TtyCmd::ReverseIndex { bg } => return self.cmd_reverseindex(d, bg),
             TtyCmd::ScrollDown { bg, n } => return self.cmd_scrolldown(d, bg, n),
             TtyCmd::AlignmentTest => return self.cmd_alignmenttest(d),
@@ -452,7 +451,7 @@ impl<S: TtySink> TtyOut<'_, S> {
         if ctx.view.bigger
             || !self.full_width(ctx)
             || self.fake_bce(d.style.defaults, bg)
-            || !self.term.has(TtyCodeCode::TTYC_CSR)
+            || !self.term.has(TtyCodeCode::Csr)
             || !self.term.has(code1)
             || ctx.pos.sx == 1
             || ctx.pos.sy == 1
@@ -478,13 +477,12 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// something lies over them. `reverse` asks for the capabilities
     /// that scroll down.
     fn cannot_scroll(&self, d: &Draw<'_>, reverse: bool) -> bool {
-        use TtyCodeCode::*;
         let ctx = &d.ctx;
         ctx.view.bigger
             || (!self.full_width(ctx) && !self.use_margin())
             || self.fake_bce(d.style.defaults, 8)
-            || !self.term.has(TTYC_CSR)
-            || (reverse && !self.term.has(TTYC_RI) && !self.term.has(TTYC_RIN))
+            || !self.term.has(TtyCodeCode::Csr)
+            || (reverse && !self.term.has(TtyCodeCode::Ri) && !self.term.has(TtyCodeCode::Rin))
             || ctx.pos.sx == 1
             || ctx.pos.sy == 1
             || d.overlay.is_some()
@@ -493,7 +491,6 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// Scrolls the region down one line when the cursor is at its top
     /// (`tty_cmd_reverseindex`).
     fn cmd_reverseindex(&mut self, d: &Draw<'_>, bg: u32) -> Outcome {
-        use TtyCodeCode::*;
         let ctx = &d.ctx;
         if ctx.pos.ocy != ctx.pos.orupper {
             return Outcome::Done;
@@ -509,17 +506,16 @@ impl<S: TtySink> TtyOut<'_, S> {
         self.margin_pane(ctx);
         self.cursor_pane(ctx, ctx.pos.ocx, ctx.pos.orupper);
 
-        if self.term.has(TTYC_RI) {
-            self.putcode(TTYC_RI);
+        if self.term.has(TtyCodeCode::Ri) {
+            self.putcode(TtyCodeCode::Ri);
         } else {
-            self.putcode_i(TTYC_RIN, 1);
+            self.putcode_i(TtyCodeCode::Rin, 1);
         }
         Outcome::Done
     }
 
     /// Scrolls the region up `n` lines (`tty_cmd_scrollup`).
     fn cmd_scrollup(&mut self, d: &Draw<'_>, bg: u32, n: u32) -> Outcome {
-        use TtyCodeCode::*;
         let ctx = &d.ctx;
         if self.cannot_scroll(d, false) {
             return self.redraw_region(d);
@@ -530,7 +526,7 @@ impl<S: TtySink> TtyOut<'_, S> {
         self.region_pane(ctx, ctx.pos.orupper, ctx.pos.orlower);
         self.margin_pane(ctx);
 
-        if n == 1 || !self.term.has(TTYC_INDN) {
+        if n == 1 || !self.term.has(TtyCodeCode::Indn) {
             if !self.use_margin() {
                 self.cursor(0, self.st.rlower);
             } else {
@@ -545,14 +541,13 @@ impl<S: TtySink> TtyOut<'_, S> {
             } else {
                 self.cursor(0, self.st.cy);
             }
-            self.putcode_i(TTYC_INDN, n as i32);
+            self.putcode_i(TtyCodeCode::Indn, n as i32);
         }
         Outcome::Done
     }
 
     /// Scrolls the region down `n` lines (`tty_cmd_scrolldown`).
     fn cmd_scrolldown(&mut self, d: &Draw<'_>, bg: u32, n: u32) -> Outcome {
-        use TtyCodeCode::*;
         let ctx = &d.ctx;
         if self.cannot_scroll(d, true) {
             return self.redraw_region(d);
@@ -564,11 +559,11 @@ impl<S: TtySink> TtyOut<'_, S> {
         self.margin_pane(ctx);
         self.cursor_pane(ctx, ctx.pos.ocx, ctx.pos.orupper);
 
-        if self.term.has(TTYC_RIN) {
-            self.putcode_i(TTYC_RIN, n as i32);
+        if self.term.has(TtyCodeCode::Rin) {
+            self.putcode_i(TtyCodeCode::Rin, n as i32);
         } else {
             for _ in 0..n {
-                self.putcode(TTYC_RI);
+                self.putcode(TtyCodeCode::Ri);
             }
         }
         Outcome::Done
@@ -729,13 +724,13 @@ impl<S: TtySink> TtyOut<'_, S> {
         if !self.env.started {
             return;
         }
-        if !self.term.has(TtyCodeCode::TTYC_MS) {
+        if !self.term.has(TtyCodeCode::Ms) {
             return;
         }
 
         let encoded = b64_encode(data);
         self.sink.must_arrive();
-        self.putcode_ss(TtyCodeCode::TTYC_MS, flags, &encoded);
+        self.putcode_ss(TtyCodeCode::Ms, flags, &encoded);
     }
 }
 

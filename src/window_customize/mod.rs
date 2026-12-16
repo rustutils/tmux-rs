@@ -49,7 +49,7 @@ static WINDOW_CUSTOMIZE_DEFAULT_FORMAT: &str = concat!(
 
 static WINDOW_CUSTOMIZE_MENU_ITEMS: [ModeMenuItem; 8] = [
     ModeMenuItem::new("Select", '\r' as KeyCode),
-    ModeMenuItem::new("Expand", Keyc::KEYC_RIGHT as KeyCode),
+    ModeMenuItem::new("Expand", Keyc::Right as KeyCode),
     ModeMenuItem::new("", KEYC_NONE),
     ModeMenuItem::new("Tag", 't' as KeyCode),
     ModeMenuItem::new("Tag All", '\x14' as KeyCode),

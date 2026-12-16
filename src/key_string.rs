@@ -31,99 +31,99 @@ impl KeyStringTableEntry {
 /// key-string.c table has them. Mouse key names are made from their
 /// parts (`key_codes::mouse_key_name` and `mouse_key_lookup`).
 static KEY_STRING_TABLE: [KeyStringTableEntry; 79] = [
-        KeyStringTableEntry::new("F1", Keyc::KEYC_F1 as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("F2", Keyc::KEYC_F2 as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("F3", Keyc::KEYC_F3 as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("F4", Keyc::KEYC_F4 as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("F5", Keyc::KEYC_F5 as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("F6", Keyc::KEYC_F6 as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("F7", Keyc::KEYC_F7 as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("F8", Keyc::KEYC_F8 as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("F9", Keyc::KEYC_F9 as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("F10", Keyc::KEYC_F10 as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("F11", Keyc::KEYC_F11 as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("F12", Keyc::KEYC_F12 as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("IC", Keyc::KEYC_IC as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("Insert", Keyc::KEYC_IC as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("DC", Keyc::KEYC_DC as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("Delete", Keyc::KEYC_DC as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("Home", Keyc::KEYC_HOME as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("End", Keyc::KEYC_END as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("NPage", Keyc::KEYC_NPAGE as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("PageDown", Keyc::KEYC_NPAGE as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("PgDn", Keyc::KEYC_NPAGE as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("PPage", Keyc::KEYC_PPAGE as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("PageUp", Keyc::KEYC_PPAGE as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("PgUp", Keyc::KEYC_PPAGE as u64 | KEYC_IMPLIED_META),
-        KeyStringTableEntry::new("BTab", Keyc::KEYC_BTAB as u64),
+        KeyStringTableEntry::new("F1", Keyc::F1 as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("F2", Keyc::F2 as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("F3", Keyc::F3 as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("F4", Keyc::F4 as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("F5", Keyc::F5 as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("F6", Keyc::F6 as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("F7", Keyc::F7 as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("F8", Keyc::F8 as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("F9", Keyc::F9 as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("F10", Keyc::F10 as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("F11", Keyc::F11 as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("F12", Keyc::F12 as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("IC", Keyc::Ic as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("Insert", Keyc::Ic as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("DC", Keyc::Dc as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("Delete", Keyc::Dc as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("Home", Keyc::Home as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("End", Keyc::End as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("NPage", Keyc::NPage as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("PageDown", Keyc::NPage as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("PgDn", Keyc::NPage as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("PPage", Keyc::PPage as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("PageUp", Keyc::PPage as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("PgUp", Keyc::PPage as u64 | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("BTab", Keyc::BTab as u64),
         KeyStringTableEntry::new("Space", ' ' as KeyCode),
-        KeyStringTableEntry::new("BSpace", Keyc::KEYC_BSPACE as u64),
+        KeyStringTableEntry::new("BSpace", Keyc::BSpace as u64),
         // C0 control characters, with the exception of Tab, Enter,
         // and Esc, should never appear as keys. We still render them,
         // so to be able to spot them in logs in case of an abnormality.
-        KeyStringTableEntry::new("[NUL]", C0::C0_NUL as u64),
-        KeyStringTableEntry::new("[SOH]", C0::C0_SOH as u64),
-        KeyStringTableEntry::new("[STX]", C0::C0_STX as u64),
-        KeyStringTableEntry::new("[ETX]", C0::C0_ETX as u64),
-        KeyStringTableEntry::new("[EOT]", C0::C0_EOT as u64),
-        KeyStringTableEntry::new("[ENQ]", C0::C0_ENQ as u64),
-        KeyStringTableEntry::new("[ASC]", C0::C0_ASC as u64),
-        KeyStringTableEntry::new("[BEL]", C0::C0_BEL as u64),
-        KeyStringTableEntry::new("[BS]", C0::C0_BS as u64),
-        KeyStringTableEntry::new("Tab", C0::C0_HT as u64),
-        KeyStringTableEntry::new("[LF]", C0::C0_LF as u64),
-        KeyStringTableEntry::new("[VT]", C0::C0_VT as u64),
-        KeyStringTableEntry::new("[FF]", C0::C0_FF as u64),
-        KeyStringTableEntry::new("Enter", C0::C0_CR as u64),
-        KeyStringTableEntry::new("[SO]", C0::C0_SO as u64),
-        KeyStringTableEntry::new("[SI]", C0::C0_SI as u64),
-        KeyStringTableEntry::new("[DLE]", C0::C0_DLE as u64),
-        KeyStringTableEntry::new("[DC1]", C0::C0_DC1 as u64),
-        KeyStringTableEntry::new("[DC2]", C0::C0_DC2 as u64),
-        KeyStringTableEntry::new("[DC3]", C0::C0_DC3 as u64),
-        KeyStringTableEntry::new("[DC4]", C0::C0_DC4 as u64),
-        KeyStringTableEntry::new("[NAK]", C0::C0_NAK as u64),
-        KeyStringTableEntry::new("[SYN]", C0::C0_SYN as u64),
-        KeyStringTableEntry::new("[ETB]", C0::C0_ETB as u64),
-        KeyStringTableEntry::new("[CAN]", C0::C0_CAN as u64),
-        KeyStringTableEntry::new("[EM]", C0::C0_EM as u64),
-        KeyStringTableEntry::new("[SUB]", C0::C0_SUB as u64),
-        KeyStringTableEntry::new("Escape", C0::C0_ESC as u64),
-        KeyStringTableEntry::new("[FS]", C0::C0_FS as u64),
-        KeyStringTableEntry::new("[GS]", C0::C0_GS as u64),
-        KeyStringTableEntry::new("[RS]", C0::C0_RS as u64),
-        KeyStringTableEntry::new("[US]", C0::C0_US as u64),
+        KeyStringTableEntry::new("[NUL]", C0::Nul as u64),
+        KeyStringTableEntry::new("[SOH]", C0::Soh as u64),
+        KeyStringTableEntry::new("[STX]", C0::Stx as u64),
+        KeyStringTableEntry::new("[ETX]", C0::Etx as u64),
+        KeyStringTableEntry::new("[EOT]", C0::Eot as u64),
+        KeyStringTableEntry::new("[ENQ]", C0::Enq as u64),
+        KeyStringTableEntry::new("[ASC]", C0::Asc as u64),
+        KeyStringTableEntry::new("[BEL]", C0::Bel as u64),
+        KeyStringTableEntry::new("[BS]", C0::Bs as u64),
+        KeyStringTableEntry::new("Tab", C0::Ht as u64),
+        KeyStringTableEntry::new("[LF]", C0::Lf as u64),
+        KeyStringTableEntry::new("[VT]", C0::Vt as u64),
+        KeyStringTableEntry::new("[FF]", C0::Ff as u64),
+        KeyStringTableEntry::new("Enter", C0::Cr as u64),
+        KeyStringTableEntry::new("[SO]", C0::So as u64),
+        KeyStringTableEntry::new("[SI]", C0::Si as u64),
+        KeyStringTableEntry::new("[DLE]", C0::Dle as u64),
+        KeyStringTableEntry::new("[DC1]", C0::Dc1 as u64),
+        KeyStringTableEntry::new("[DC2]", C0::Dc2 as u64),
+        KeyStringTableEntry::new("[DC3]", C0::Dc3 as u64),
+        KeyStringTableEntry::new("[DC4]", C0::Dc4 as u64),
+        KeyStringTableEntry::new("[NAK]", C0::Nak as u64),
+        KeyStringTableEntry::new("[SYN]", C0::Syn as u64),
+        KeyStringTableEntry::new("[ETB]", C0::Etb as u64),
+        KeyStringTableEntry::new("[CAN]", C0::Can as u64),
+        KeyStringTableEntry::new("[EM]", C0::Em as u64),
+        KeyStringTableEntry::new("[SUB]", C0::Sub as u64),
+        KeyStringTableEntry::new("Escape", C0::Esc as u64),
+        KeyStringTableEntry::new("[FS]", C0::Fs as u64),
+        KeyStringTableEntry::new("[GS]", C0::Gs as u64),
+        KeyStringTableEntry::new("[RS]", C0::Rs as u64),
+        KeyStringTableEntry::new("[US]", C0::Us as u64),
         // Arrow keys.
-        KeyStringTableEntry::new("Up", Keyc::KEYC_UP as u64 | KEYC_CURSOR | KEYC_IMPLIED_META),
+        KeyStringTableEntry::new("Up", Keyc::Up as u64 | KEYC_CURSOR | KEYC_IMPLIED_META),
         KeyStringTableEntry::new(
             "Down",
-            Keyc::KEYC_DOWN as u64 | KEYC_CURSOR | KEYC_IMPLIED_META,
+            Keyc::Down as u64 | KEYC_CURSOR | KEYC_IMPLIED_META,
         ),
         KeyStringTableEntry::new(
             "Left",
-            Keyc::KEYC_LEFT as u64 | KEYC_CURSOR | KEYC_IMPLIED_META,
+            Keyc::Left as u64 | KEYC_CURSOR | KEYC_IMPLIED_META,
         ),
         KeyStringTableEntry::new(
             "Right",
-            Keyc::KEYC_RIGHT as u64 | KEYC_CURSOR | KEYC_IMPLIED_META,
+            Keyc::Right as u64 | KEYC_CURSOR | KEYC_IMPLIED_META,
         ),
         // Numeric keypad.
-        KeyStringTableEntry::new("KP/", Keyc::KEYC_KP_SLASH as u64 | KEYC_KEYPAD),
-        KeyStringTableEntry::new("KP*", Keyc::KEYC_KP_STAR as u64 | KEYC_KEYPAD),
-        KeyStringTableEntry::new("KP-", Keyc::KEYC_KP_MINUS as u64 | KEYC_KEYPAD),
-        KeyStringTableEntry::new("KP7", Keyc::KEYC_KP_SEVEN as u64 | KEYC_KEYPAD),
-        KeyStringTableEntry::new("KP8", Keyc::KEYC_KP_EIGHT as u64 | KEYC_KEYPAD),
-        KeyStringTableEntry::new("KP9", Keyc::KEYC_KP_NINE as u64 | KEYC_KEYPAD),
-        KeyStringTableEntry::new("KP+", Keyc::KEYC_KP_PLUS as u64 | KEYC_KEYPAD),
-        KeyStringTableEntry::new("KP4", Keyc::KEYC_KP_FOUR as u64 | KEYC_KEYPAD),
-        KeyStringTableEntry::new("KP5", Keyc::KEYC_KP_FIVE as u64 | KEYC_KEYPAD),
-        KeyStringTableEntry::new("KP6", Keyc::KEYC_KP_SIX as u64 | KEYC_KEYPAD),
-        KeyStringTableEntry::new("KP1", Keyc::KEYC_KP_ONE as u64 | KEYC_KEYPAD),
-        KeyStringTableEntry::new("KP2", Keyc::KEYC_KP_TWO as u64 | KEYC_KEYPAD),
-        KeyStringTableEntry::new("KP3", Keyc::KEYC_KP_THREE as u64 | KEYC_KEYPAD),
-        KeyStringTableEntry::new("KPEnter", Keyc::KEYC_KP_ENTER as u64 | KEYC_KEYPAD),
-        KeyStringTableEntry::new("KP0", Keyc::KEYC_KP_ZERO as u64 | KEYC_KEYPAD),
-        KeyStringTableEntry::new("KP.", Keyc::KEYC_KP_PERIOD as u64 | KEYC_KEYPAD),
+        KeyStringTableEntry::new("KP/", Keyc::KpSlash as u64 | KEYC_KEYPAD),
+        KeyStringTableEntry::new("KP*", Keyc::KpStar as u64 | KEYC_KEYPAD),
+        KeyStringTableEntry::new("KP-", Keyc::KpMinus as u64 | KEYC_KEYPAD),
+        KeyStringTableEntry::new("KP7", Keyc::KpSeven as u64 | KEYC_KEYPAD),
+        KeyStringTableEntry::new("KP8", Keyc::KpEight as u64 | KEYC_KEYPAD),
+        KeyStringTableEntry::new("KP9", Keyc::KpNine as u64 | KEYC_KEYPAD),
+        KeyStringTableEntry::new("KP+", Keyc::KpPlus as u64 | KEYC_KEYPAD),
+        KeyStringTableEntry::new("KP4", Keyc::KpFour as u64 | KEYC_KEYPAD),
+        KeyStringTableEntry::new("KP5", Keyc::KpFive as u64 | KEYC_KEYPAD),
+        KeyStringTableEntry::new("KP6", Keyc::KpSix as u64 | KEYC_KEYPAD),
+        KeyStringTableEntry::new("KP1", Keyc::KpOne as u64 | KEYC_KEYPAD),
+        KeyStringTableEntry::new("KP2", Keyc::KpTwo as u64 | KEYC_KEYPAD),
+        KeyStringTableEntry::new("KP3", Keyc::KpThree as u64 | KEYC_KEYPAD),
+        KeyStringTableEntry::new("KPEnter", Keyc::KpEnter as u64 | KEYC_KEYPAD),
+        KeyStringTableEntry::new("KP0", Keyc::KpZero as u64 | KEYC_KEYPAD),
+        KeyStringTableEntry::new("KP.", Keyc::KpPeriod as u64 | KEYC_KEYPAD),
 ];
 
 /// Find key string in table.
@@ -212,7 +212,7 @@ pub unsafe fn key_string_lookup_string(mut string: *const u8) -> KeyCode {
             return KEYC_NONE;
         }
         if strcaseeq_(string, "Any") {
-            return Keyc::KEYC_ANY as KeyCode;
+            return Keyc::Any as KeyCode;
         }
 
         // Is this a hexadecimal value?
@@ -325,15 +325,15 @@ pub fn key_string_lookup_key(mut key: KeyCode, with_flags: i32) -> String {
         let special = match key {
             KEYC_NONE => Some("None"),
             KEYC_UNKNOWN => Some("Unknown"),
-            _ if key == Keyc::KEYC_ANY as u64 => Some("Any"),
-            _ if key == Keyc::KEYC_FOCUS_IN as u64 => Some("FocusIn"),
-            _ if key == Keyc::KEYC_FOCUS_OUT as u64 => Some("FocusOut"),
-            _ if key == Keyc::KEYC_PASTE_START as u64 => Some("PasteStart"),
-            _ if key == Keyc::KEYC_PASTE_END as u64 => Some("PasteEnd"),
-            _ if key == Keyc::KEYC_REPORT_DARK_THEME as u64 => Some("ReportDarkTheme"),
-            _ if key == Keyc::KEYC_REPORT_LIGHT_THEME as u64 => Some("ReportLightTheme"),
-            _ if key == Keyc::KEYC_MOUSE as u64 => Some("Mouse"),
-            _ if key == Keyc::KEYC_DRAGGING as u64 => Some("Dragging"),
+            _ if key == Keyc::Any as u64 => Some("Any"),
+            _ if key == Keyc::FocusIn as u64 => Some("FocusIn"),
+            _ if key == Keyc::FocusOut as u64 => Some("FocusOut"),
+            _ if key == Keyc::PasteStart as u64 => Some("PasteStart"),
+            _ if key == Keyc::PasteEnd as u64 => Some("PasteEnd"),
+            _ if key == Keyc::ReportDarkTheme as u64 => Some("ReportDarkTheme"),
+            _ if key == Keyc::ReportLightTheme as u64 => Some("ReportLightTheme"),
+            _ if key == Keyc::Mouse as u64 => Some("Mouse"),
+            _ if key == Keyc::Dragging as u64 => Some("Dragging"),
             _ => None,
         };
         if let Some(special) = special {
@@ -455,19 +455,19 @@ mod tests {
     fn lookup_special_keys() {
         unsafe {
             let key = key_string_lookup_string(c"Enter".as_ptr().cast());
-            assert_eq!(key, C0::C0_CR as KeyCode);
+            assert_eq!(key, C0::Cr as KeyCode);
 
             let key = key_string_lookup_string(c"Tab".as_ptr().cast());
-            assert_eq!(key, C0::C0_HT as KeyCode);
+            assert_eq!(key, C0::Ht as KeyCode);
 
             let key = key_string_lookup_string(c"Escape".as_ptr().cast());
-            assert_eq!(key, C0::C0_ESC as KeyCode);
+            assert_eq!(key, C0::Esc as KeyCode);
 
             let key = key_string_lookup_string(c"Space".as_ptr().cast());
             assert_eq!(key, b' ' as KeyCode);
 
             let key = key_string_lookup_string(c"BSpace".as_ptr().cast());
-            assert_eq!(key, Keyc::KEYC_BSPACE as KeyCode);
+            assert_eq!(key, Keyc::BSpace as KeyCode);
         }
     }
 
@@ -536,13 +536,13 @@ mod tests {
 
     #[test]
     fn lookup_key_special() {
-        let s = key_string_lookup_key(C0::C0_CR as KeyCode, 0);
+        let s = key_string_lookup_key(C0::Cr as KeyCode, 0);
         assert_eq!(s, "Enter");
 
-        let s = key_string_lookup_key(C0::C0_HT as KeyCode, 0);
+        let s = key_string_lookup_key(C0::Ht as KeyCode, 0);
         assert_eq!(s, "Tab");
 
-        let s = key_string_lookup_key(C0::C0_ESC as KeyCode, 0);
+        let s = key_string_lookup_key(C0::Esc as KeyCode, 0);
         assert_eq!(s, "Escape");
     }
 

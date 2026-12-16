@@ -18,73 +18,72 @@
 /// (constants in lib.rs). Mouse keys are made from a type, a button and
 /// a location (`key_codes::mouse_key`).
 #[repr(u64)]
-#[expect(non_camel_case_types, reason = "the variants keep their C names until ENG-837")]
 pub(crate) enum Keyc {
     // Focus events.
-    KEYC_FOCUS_IN = KEYC_UNKNOWN + 1,
-    KEYC_FOCUS_OUT,
+    FocusIn = KEYC_UNKNOWN + 1,
+    FocusOut,
 
     // "Any" key, used if not found in key table.
-    KEYC_ANY,
+    Any,
 
     // Paste brackets.
-    KEYC_PASTE_START,
-    KEYC_PASTE_END,
+    PasteStart,
+    PasteEnd,
 
     // Backspace key.
-    KEYC_BSPACE,
+    BSpace,
 
     // Function keys.
-    KEYC_F1,
-    KEYC_F2,
-    KEYC_F3,
-    KEYC_F4,
-    KEYC_F5,
-    KEYC_F6,
-    KEYC_F7,
-    KEYC_F8,
-    KEYC_F9,
-    KEYC_F10,
-    KEYC_F11,
-    KEYC_F12,
-    KEYC_IC,
-    KEYC_DC,
-    KEYC_HOME,
-    KEYC_END,
-    KEYC_NPAGE,
-    KEYC_PPAGE,
-    KEYC_BTAB,
+    F1,
+    F2,
+    F3,
+    F4,
+    F5,
+    F6,
+    F7,
+    F8,
+    F9,
+    F10,
+    F11,
+    F12,
+    Ic,
+    Dc,
+    Home,
+    End,
+    NPage,
+    PPage,
+    BTab,
 
     // Arrow keys.
-    KEYC_UP,
-    KEYC_DOWN,
-    KEYC_LEFT,
-    KEYC_RIGHT,
+    Up,
+    Down,
+    Left,
+    Right,
 
     // Numeric keypad.
-    KEYC_KP_SLASH,
-    KEYC_KP_STAR,
-    KEYC_KP_MINUS,
-    KEYC_KP_SEVEN,
-    KEYC_KP_EIGHT,
-    KEYC_KP_NINE,
-    KEYC_KP_PLUS,
-    KEYC_KP_FOUR,
-    KEYC_KP_FIVE,
-    KEYC_KP_SIX,
-    KEYC_KP_ONE,
-    KEYC_KP_TWO,
-    KEYC_KP_THREE,
-    KEYC_KP_ENTER,
-    KEYC_KP_ZERO,
-    KEYC_KP_PERIOD,
+    KpSlash,
+    KpStar,
+    KpMinus,
+    KpSeven,
+    KpEight,
+    KpNine,
+    KpPlus,
+    KpFour,
+    KpFive,
+    KpSix,
+    KpOne,
+    KpTwo,
+    KpThree,
+    KpEnter,
+    KpZero,
+    KpPeriod,
 
     // Theme reporting.
-    KEYC_REPORT_DARK_THEME,
-    KEYC_REPORT_LIGHT_THEME,
+    ReportDarkTheme,
+    ReportLightTheme,
 
     // Mouse keys that are not made from a location.
-    KEYC_MOUSE,       // unclassified mouse event
-    KEYC_DRAGGING,    // dragging in progress
-    KEYC_DOUBLECLICK, // double click complete
+    Mouse,       // unclassified mouse event
+    Dragging,    // dragging in progress
+    DoubleClick, // double click complete
 }

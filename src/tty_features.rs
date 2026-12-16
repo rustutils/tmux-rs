@@ -582,7 +582,7 @@ pub fn present(term: &Term, name: &[u8], utf8: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::TtyCodeCode::*;
+    use crate::TtyCodeCode;
 
     fn features(s: &str) -> Features {
         let mut feat = Features::empty();
@@ -692,16 +692,16 @@ mod tests {
         assert!(apply(&mut term, feat));
         assert_eq!(term.features(), feat);
         assert!(term.flags.contains(TermFlags::TERM_256COLOURS | TermFlags::TERM_SIXEL));
-        assert_eq!(term.string(TTYC_SS), b"\x1b[%p1%d q");
-        assert!(term.has(TTYC_SXL));
+        assert_eq!(term.string(TtyCodeCode::Ss), b"\x1b[%p1%d q");
+        assert!(term.has(TtyCodeCode::Sxl));
         // Nothing new the second time, and a capability changed since
         // is not set again.
         term.apply(b"Ss@", true, false);
         assert!(!apply(&mut term, feat));
-        assert!(!term.has(TTYC_SS));
+        assert!(!term.has(TtyCodeCode::Ss));
         assert!(apply(&mut term, features("256,title")));
-        assert!(!term.has(TTYC_SS));
-        assert!(term.has(TTYC_TSL));
+        assert!(!term.has(TtyCodeCode::Ss));
+        assert!(term.has(TtyCodeCode::Tsl));
     }
 
     #[test]
@@ -710,8 +710,8 @@ mod tests {
         term.apply(b"Ss=mine", true, false);
         assert!(apply(&mut term, features("cstyle")));
         // Ss was there and stays, Se was not and is added.
-        assert_eq!(term.string(TTYC_SS), b"mine");
-        assert_eq!(term.string(TTYC_SE), b"\x1b[2 q");
+        assert_eq!(term.string(TtyCodeCode::Ss), b"mine");
+        assert_eq!(term.string(TtyCodeCode::Se), b"\x1b[2 q");
         // The flag that says so is the feature's, not the terminal's.
         assert_eq!(term.flags, TermFlags::empty());
         // 3.8 asks for a feature's flags on the terminal when the

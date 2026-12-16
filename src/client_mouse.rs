@@ -691,7 +691,7 @@ impl ClientMouse {
         }
         if kind == KeyType::MouseDrag {
             if self.drag_update.is_some() {
-                key = Keyc::KEYC_DRAGGING as KeyCode;
+                key = Keyc::Dragging as KeyCode;
             }
             // Begin a drag by setting the flag to a value that stands
             // for the button. A drag from the status line keeps where it
@@ -908,7 +908,7 @@ mod tests {
         f.sgr(32, 6, 3, b'M');
         f.mouse.take_drag(MouseDrag::CopySelection, Some(MouseDrag::CopySelection));
         let update = f.sgr(32, 7, 3, b'M');
-        assert_eq!(update.key, Keyc::KEYC_DRAGGING as KeyCode);
+        assert_eq!(update.key, Keyc::Dragging as KeyCode);
         let end = f.sgr(0, 7, 3, b'm');
         assert_eq!(name(end.key), "MouseDragEnd1Pane");
         assert_eq!(end.released, Some(MouseDrag::CopySelection));

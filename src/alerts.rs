@@ -300,7 +300,7 @@ unsafe fn alerts_set_message(wl: Winlink, type_: &str, option: &str) {
                 visual,
                 Ok(VisualOption::VISUAL_OFF) | Ok(VisualOption::VISUAL_BOTH)
             ) {
-                (*c).with_tty(|tty| tty_putcode(tty, TtyCodeCode::TTYC_BEL));
+                (*c).with_tty(|tty| tty_putcode(tty, TtyCodeCode::Bel));
             }
             if matches!(visual, Ok(VisualOption::VISUAL_OFF)) {
                 continue;

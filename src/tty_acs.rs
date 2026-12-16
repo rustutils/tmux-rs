@@ -220,7 +220,7 @@ fn entry_text(string: &'static [u8; 4]) -> &'static [u8] {
 /// character set and not through UTF-8 (`tty_acs_needed`): when the
 /// terminal says so with U8=0, or when the client has no UTF-8.
 pub fn acs_needed(term: &Term, utf8: bool) -> bool {
-    if term.has(TtyCodeCode::TTYC_U8) && term.number(TtyCodeCode::TTYC_U8) == 0 {
+    if term.has(TtyCodeCode::U8) && term.number(TtyCodeCode::U8) == 0 {
         return true;
     }
     !utf8

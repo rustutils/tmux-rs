@@ -800,7 +800,7 @@ unsafe fn input_add_request(
                 (*c).with_tty(|tty| tty_puts(tty, query.as_bytes()));
             }
             RequestKind::Clipboard => {
-                (*c).with_tty(|tty| tty_putcode_ss(tty, TtyCodeCode::TTYC_MS, b"", b"?"));
+                (*c).with_tty(|tty| tty_putcode_ss(tty, TtyCodeCode::Ms, b"", b"?"));
             }
         }
     }

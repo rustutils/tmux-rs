@@ -54,242 +54,242 @@ pub const NCODES: usize = 236;
 pub static CODES: [CodeEntry; NCODES] = const {
     let mut tmp = [CodeEntry::new(CodeKind::None, ""); NCODES];
 
-    tmp[TtyCodeCode::TTYC_ACSC as usize] = CodeEntry::new(CodeKind::String, "acsc");
-    tmp[TtyCodeCode::TTYC_AM as usize] = CodeEntry::new(CodeKind::Flag, "am");
-    tmp[TtyCodeCode::TTYC_AX as usize] = CodeEntry::new(CodeKind::Flag, "AX");
-    tmp[TtyCodeCode::TTYC_BCE as usize] = CodeEntry::new(CodeKind::Flag, "bce");
-    tmp[TtyCodeCode::TTYC_BEL as usize] = CodeEntry::new(CodeKind::String, "bel");
-    tmp[TtyCodeCode::TTYC_BIDI as usize] = CodeEntry::new(CodeKind::String, "Bidi");
-    tmp[TtyCodeCode::TTYC_BLINK as usize] = CodeEntry::new(CodeKind::String, "blink");
-    tmp[TtyCodeCode::TTYC_BOLD as usize] = CodeEntry::new(CodeKind::String, "bold");
-    tmp[TtyCodeCode::TTYC_CIVIS as usize] = CodeEntry::new(CodeKind::String, "civis");
-    tmp[TtyCodeCode::TTYC_CLEAR as usize] = CodeEntry::new(CodeKind::String, "clear");
-    tmp[TtyCodeCode::TTYC_CLMG as usize] = CodeEntry::new(CodeKind::String, "Clmg");
-    tmp[TtyCodeCode::TTYC_CMG as usize] = CodeEntry::new(CodeKind::String, "Cmg");
-    tmp[TtyCodeCode::TTYC_CNORM as usize] = CodeEntry::new(CodeKind::String, "cnorm");
-    tmp[TtyCodeCode::TTYC_COLORS as usize] = CodeEntry::new(CodeKind::Number, "colors");
-    tmp[TtyCodeCode::TTYC_CR as usize] = CodeEntry::new(CodeKind::String, "Cr");
-    tmp[TtyCodeCode::TTYC_CSR as usize] = CodeEntry::new(CodeKind::String, "csr");
-    tmp[TtyCodeCode::TTYC_CS as usize] = CodeEntry::new(CodeKind::String, "Cs");
-    tmp[TtyCodeCode::TTYC_CUB1 as usize] = CodeEntry::new(CodeKind::String, "cub1");
-    tmp[TtyCodeCode::TTYC_CUB as usize] = CodeEntry::new(CodeKind::String, "cub");
-    tmp[TtyCodeCode::TTYC_CUD1 as usize] = CodeEntry::new(CodeKind::String, "cud1");
-    tmp[TtyCodeCode::TTYC_CUD as usize] = CodeEntry::new(CodeKind::String, "cud");
-    tmp[TtyCodeCode::TTYC_CUF1 as usize] = CodeEntry::new(CodeKind::String, "cuf1");
-    tmp[TtyCodeCode::TTYC_CUF as usize] = CodeEntry::new(CodeKind::String, "cuf");
-    tmp[TtyCodeCode::TTYC_CUP as usize] = CodeEntry::new(CodeKind::String, "cup");
-    tmp[TtyCodeCode::TTYC_CUU1 as usize] = CodeEntry::new(CodeKind::String, "cuu1");
-    tmp[TtyCodeCode::TTYC_CUU as usize] = CodeEntry::new(CodeKind::String, "cuu");
-    tmp[TtyCodeCode::TTYC_CVVIS as usize] = CodeEntry::new(CodeKind::String, "cvvis");
-    tmp[TtyCodeCode::TTYC_DCH1 as usize] = CodeEntry::new(CodeKind::String, "dch1");
-    tmp[TtyCodeCode::TTYC_DCH as usize] = CodeEntry::new(CodeKind::String, "dch");
-    tmp[TtyCodeCode::TTYC_DIM as usize] = CodeEntry::new(CodeKind::String, "dim");
-    tmp[TtyCodeCode::TTYC_DL1 as usize] = CodeEntry::new(CodeKind::String, "dl1");
-    tmp[TtyCodeCode::TTYC_DL as usize] = CodeEntry::new(CodeKind::String, "dl");
-    tmp[TtyCodeCode::TTYC_DSEKS as usize] = CodeEntry::new(CodeKind::String, "Dseks");
-    tmp[TtyCodeCode::TTYC_DSESC as usize] = CodeEntry::new(CodeKind::String, "Dsesc");
-    tmp[TtyCodeCode::TTYC_DSFCS as usize] = CodeEntry::new(CodeKind::String, "Dsfcs");
-    tmp[TtyCodeCode::TTYC_DSBP as usize] = CodeEntry::new(CodeKind::String, "Dsbp");
-    tmp[TtyCodeCode::TTYC_DSMG as usize] = CodeEntry::new(CodeKind::String, "Dsmg");
-    tmp[TtyCodeCode::TTYC_E3 as usize] = CodeEntry::new(CodeKind::String, "E3");
-    tmp[TtyCodeCode::TTYC_ECH as usize] = CodeEntry::new(CodeKind::String, "ech");
-    tmp[TtyCodeCode::TTYC_ED as usize] = CodeEntry::new(CodeKind::String, "ed");
-    tmp[TtyCodeCode::TTYC_EL1 as usize] = CodeEntry::new(CodeKind::String, "el1");
-    tmp[TtyCodeCode::TTYC_EL as usize] = CodeEntry::new(CodeKind::String, "el");
-    tmp[TtyCodeCode::TTYC_ENACS as usize] = CodeEntry::new(CodeKind::String, "enacs");
-    tmp[TtyCodeCode::TTYC_ENBP as usize] = CodeEntry::new(CodeKind::String, "Enbp");
-    tmp[TtyCodeCode::TTYC_ENEKS as usize] = CodeEntry::new(CodeKind::String, "Eneks");
-    tmp[TtyCodeCode::TTYC_ENESC as usize] = CodeEntry::new(CodeKind::String, "Enesc");
-    tmp[TtyCodeCode::TTYC_ENFCS as usize] = CodeEntry::new(CodeKind::String, "Enfcs");
-    tmp[TtyCodeCode::TTYC_ENMG as usize] = CodeEntry::new(CodeKind::String, "Enmg");
-    tmp[TtyCodeCode::TTYC_FSL as usize] = CodeEntry::new(CodeKind::String, "fsl");
-    tmp[TtyCodeCode::TTYC_HLS as usize] = CodeEntry::new(CodeKind::String, "Hls");
-    tmp[TtyCodeCode::TTYC_HOME as usize] = CodeEntry::new(CodeKind::String, "home");
-    tmp[TtyCodeCode::TTYC_HPA as usize] = CodeEntry::new(CodeKind::String, "hpa");
-    tmp[TtyCodeCode::TTYC_ICH1 as usize] = CodeEntry::new(CodeKind::String, "ich1");
-    tmp[TtyCodeCode::TTYC_ICH as usize] = CodeEntry::new(CodeKind::String, "ich");
-    tmp[TtyCodeCode::TTYC_IL1 as usize] = CodeEntry::new(CodeKind::String, "il1");
-    tmp[TtyCodeCode::TTYC_IL as usize] = CodeEntry::new(CodeKind::String, "il");
-    tmp[TtyCodeCode::TTYC_IND as usize] = CodeEntry::new(CodeKind::String, "ind");
-    tmp[TtyCodeCode::TTYC_INDN as usize] = CodeEntry::new(CodeKind::String, "indn");
-    tmp[TtyCodeCode::TTYC_INVIS as usize] = CodeEntry::new(CodeKind::String, "invis");
-    tmp[TtyCodeCode::TTYC_KCBT as usize] = CodeEntry::new(CodeKind::String, "kcbt");
-    tmp[TtyCodeCode::TTYC_KCUB1 as usize] = CodeEntry::new(CodeKind::String, "kcub1");
-    tmp[TtyCodeCode::TTYC_KCUD1 as usize] = CodeEntry::new(CodeKind::String, "kcud1");
-    tmp[TtyCodeCode::TTYC_KCUF1 as usize] = CodeEntry::new(CodeKind::String, "kcuf1");
-    tmp[TtyCodeCode::TTYC_KCUU1 as usize] = CodeEntry::new(CodeKind::String, "kcuu1");
-    tmp[TtyCodeCode::TTYC_KDC2 as usize] = CodeEntry::new(CodeKind::String, "kDC");
-    tmp[TtyCodeCode::TTYC_KDC3 as usize] = CodeEntry::new(CodeKind::String, "kDC3");
-    tmp[TtyCodeCode::TTYC_KDC4 as usize] = CodeEntry::new(CodeKind::String, "kDC4");
-    tmp[TtyCodeCode::TTYC_KDC5 as usize] = CodeEntry::new(CodeKind::String, "kDC5");
-    tmp[TtyCodeCode::TTYC_KDC6 as usize] = CodeEntry::new(CodeKind::String, "kDC6");
-    tmp[TtyCodeCode::TTYC_KDC7 as usize] = CodeEntry::new(CodeKind::String, "kDC7");
-    tmp[TtyCodeCode::TTYC_KDCH1 as usize] = CodeEntry::new(CodeKind::String, "kdch1");
-    tmp[TtyCodeCode::TTYC_KDN2 as usize] = CodeEntry::new(CodeKind::String, "kDN");
-    tmp[TtyCodeCode::TTYC_KDN3 as usize] = CodeEntry::new(CodeKind::String, "kDN3");
-    tmp[TtyCodeCode::TTYC_KDN4 as usize] = CodeEntry::new(CodeKind::String, "kDN4");
-    tmp[TtyCodeCode::TTYC_KDN5 as usize] = CodeEntry::new(CodeKind::String, "kDN5");
-    tmp[TtyCodeCode::TTYC_KDN6 as usize] = CodeEntry::new(CodeKind::String, "kDN6");
-    tmp[TtyCodeCode::TTYC_KDN7 as usize] = CodeEntry::new(CodeKind::String, "kDN7");
-    tmp[TtyCodeCode::TTYC_KEND2 as usize] = CodeEntry::new(CodeKind::String, "kEND");
-    tmp[TtyCodeCode::TTYC_KEND3 as usize] = CodeEntry::new(CodeKind::String, "kEND3");
-    tmp[TtyCodeCode::TTYC_KEND4 as usize] = CodeEntry::new(CodeKind::String, "kEND4");
-    tmp[TtyCodeCode::TTYC_KEND5 as usize] = CodeEntry::new(CodeKind::String, "kEND5");
-    tmp[TtyCodeCode::TTYC_KEND6 as usize] = CodeEntry::new(CodeKind::String, "kEND6");
-    tmp[TtyCodeCode::TTYC_KEND7 as usize] = CodeEntry::new(CodeKind::String, "kEND7");
-    tmp[TtyCodeCode::TTYC_KEND as usize] = CodeEntry::new(CodeKind::String, "kend");
-    tmp[TtyCodeCode::TTYC_KF10 as usize] = CodeEntry::new(CodeKind::String, "kf10");
-    tmp[TtyCodeCode::TTYC_KF11 as usize] = CodeEntry::new(CodeKind::String, "kf11");
-    tmp[TtyCodeCode::TTYC_KF12 as usize] = CodeEntry::new(CodeKind::String, "kf12");
-    tmp[TtyCodeCode::TTYC_KF13 as usize] = CodeEntry::new(CodeKind::String, "kf13");
-    tmp[TtyCodeCode::TTYC_KF14 as usize] = CodeEntry::new(CodeKind::String, "kf14");
-    tmp[TtyCodeCode::TTYC_KF15 as usize] = CodeEntry::new(CodeKind::String, "kf15");
-    tmp[TtyCodeCode::TTYC_KF16 as usize] = CodeEntry::new(CodeKind::String, "kf16");
-    tmp[TtyCodeCode::TTYC_KF17 as usize] = CodeEntry::new(CodeKind::String, "kf17");
-    tmp[TtyCodeCode::TTYC_KF18 as usize] = CodeEntry::new(CodeKind::String, "kf18");
-    tmp[TtyCodeCode::TTYC_KF19 as usize] = CodeEntry::new(CodeKind::String, "kf19");
-    tmp[TtyCodeCode::TTYC_KF1 as usize] = CodeEntry::new(CodeKind::String, "kf1");
-    tmp[TtyCodeCode::TTYC_KF20 as usize] = CodeEntry::new(CodeKind::String, "kf20");
-    tmp[TtyCodeCode::TTYC_KF21 as usize] = CodeEntry::new(CodeKind::String, "kf21");
-    tmp[TtyCodeCode::TTYC_KF22 as usize] = CodeEntry::new(CodeKind::String, "kf22");
-    tmp[TtyCodeCode::TTYC_KF23 as usize] = CodeEntry::new(CodeKind::String, "kf23");
-    tmp[TtyCodeCode::TTYC_KF24 as usize] = CodeEntry::new(CodeKind::String, "kf24");
-    tmp[TtyCodeCode::TTYC_KF25 as usize] = CodeEntry::new(CodeKind::String, "kf25");
-    tmp[TtyCodeCode::TTYC_KF26 as usize] = CodeEntry::new(CodeKind::String, "kf26");
-    tmp[TtyCodeCode::TTYC_KF27 as usize] = CodeEntry::new(CodeKind::String, "kf27");
-    tmp[TtyCodeCode::TTYC_KF28 as usize] = CodeEntry::new(CodeKind::String, "kf28");
-    tmp[TtyCodeCode::TTYC_KF29 as usize] = CodeEntry::new(CodeKind::String, "kf29");
-    tmp[TtyCodeCode::TTYC_KF2 as usize] = CodeEntry::new(CodeKind::String, "kf2");
-    tmp[TtyCodeCode::TTYC_KF30 as usize] = CodeEntry::new(CodeKind::String, "kf30");
-    tmp[TtyCodeCode::TTYC_KF31 as usize] = CodeEntry::new(CodeKind::String, "kf31");
-    tmp[TtyCodeCode::TTYC_KF32 as usize] = CodeEntry::new(CodeKind::String, "kf32");
-    tmp[TtyCodeCode::TTYC_KF33 as usize] = CodeEntry::new(CodeKind::String, "kf33");
-    tmp[TtyCodeCode::TTYC_KF34 as usize] = CodeEntry::new(CodeKind::String, "kf34");
-    tmp[TtyCodeCode::TTYC_KF35 as usize] = CodeEntry::new(CodeKind::String, "kf35");
-    tmp[TtyCodeCode::TTYC_KF36 as usize] = CodeEntry::new(CodeKind::String, "kf36");
-    tmp[TtyCodeCode::TTYC_KF37 as usize] = CodeEntry::new(CodeKind::String, "kf37");
-    tmp[TtyCodeCode::TTYC_KF38 as usize] = CodeEntry::new(CodeKind::String, "kf38");
-    tmp[TtyCodeCode::TTYC_KF39 as usize] = CodeEntry::new(CodeKind::String, "kf39");
-    tmp[TtyCodeCode::TTYC_KF3 as usize] = CodeEntry::new(CodeKind::String, "kf3");
-    tmp[TtyCodeCode::TTYC_KF40 as usize] = CodeEntry::new(CodeKind::String, "kf40");
-    tmp[TtyCodeCode::TTYC_KF41 as usize] = CodeEntry::new(CodeKind::String, "kf41");
-    tmp[TtyCodeCode::TTYC_KF42 as usize] = CodeEntry::new(CodeKind::String, "kf42");
-    tmp[TtyCodeCode::TTYC_KF43 as usize] = CodeEntry::new(CodeKind::String, "kf43");
-    tmp[TtyCodeCode::TTYC_KF44 as usize] = CodeEntry::new(CodeKind::String, "kf44");
-    tmp[TtyCodeCode::TTYC_KF45 as usize] = CodeEntry::new(CodeKind::String, "kf45");
-    tmp[TtyCodeCode::TTYC_KF46 as usize] = CodeEntry::new(CodeKind::String, "kf46");
-    tmp[TtyCodeCode::TTYC_KF47 as usize] = CodeEntry::new(CodeKind::String, "kf47");
-    tmp[TtyCodeCode::TTYC_KF48 as usize] = CodeEntry::new(CodeKind::String, "kf48");
-    tmp[TtyCodeCode::TTYC_KF49 as usize] = CodeEntry::new(CodeKind::String, "kf49");
-    tmp[TtyCodeCode::TTYC_KF4 as usize] = CodeEntry::new(CodeKind::String, "kf4");
-    tmp[TtyCodeCode::TTYC_KF50 as usize] = CodeEntry::new(CodeKind::String, "kf50");
-    tmp[TtyCodeCode::TTYC_KF51 as usize] = CodeEntry::new(CodeKind::String, "kf51");
-    tmp[TtyCodeCode::TTYC_KF52 as usize] = CodeEntry::new(CodeKind::String, "kf52");
-    tmp[TtyCodeCode::TTYC_KF53 as usize] = CodeEntry::new(CodeKind::String, "kf53");
-    tmp[TtyCodeCode::TTYC_KF54 as usize] = CodeEntry::new(CodeKind::String, "kf54");
-    tmp[TtyCodeCode::TTYC_KF55 as usize] = CodeEntry::new(CodeKind::String, "kf55");
-    tmp[TtyCodeCode::TTYC_KF56 as usize] = CodeEntry::new(CodeKind::String, "kf56");
-    tmp[TtyCodeCode::TTYC_KF57 as usize] = CodeEntry::new(CodeKind::String, "kf57");
-    tmp[TtyCodeCode::TTYC_KF58 as usize] = CodeEntry::new(CodeKind::String, "kf58");
-    tmp[TtyCodeCode::TTYC_KF59 as usize] = CodeEntry::new(CodeKind::String, "kf59");
-    tmp[TtyCodeCode::TTYC_KF5 as usize] = CodeEntry::new(CodeKind::String, "kf5");
-    tmp[TtyCodeCode::TTYC_KF60 as usize] = CodeEntry::new(CodeKind::String, "kf60");
-    tmp[TtyCodeCode::TTYC_KF61 as usize] = CodeEntry::new(CodeKind::String, "kf61");
-    tmp[TtyCodeCode::TTYC_KF62 as usize] = CodeEntry::new(CodeKind::String, "kf62");
-    tmp[TtyCodeCode::TTYC_KF63 as usize] = CodeEntry::new(CodeKind::String, "kf63");
-    tmp[TtyCodeCode::TTYC_KF6 as usize] = CodeEntry::new(CodeKind::String, "kf6");
-    tmp[TtyCodeCode::TTYC_KF7 as usize] = CodeEntry::new(CodeKind::String, "kf7");
-    tmp[TtyCodeCode::TTYC_KF8 as usize] = CodeEntry::new(CodeKind::String, "kf8");
-    tmp[TtyCodeCode::TTYC_KF9 as usize] = CodeEntry::new(CodeKind::String, "kf9");
-    tmp[TtyCodeCode::TTYC_KHOM2 as usize] = CodeEntry::new(CodeKind::String, "kHOM");
-    tmp[TtyCodeCode::TTYC_KHOM3 as usize] = CodeEntry::new(CodeKind::String, "kHOM3");
-    tmp[TtyCodeCode::TTYC_KHOM4 as usize] = CodeEntry::new(CodeKind::String, "kHOM4");
-    tmp[TtyCodeCode::TTYC_KHOM5 as usize] = CodeEntry::new(CodeKind::String, "kHOM5");
-    tmp[TtyCodeCode::TTYC_KHOM6 as usize] = CodeEntry::new(CodeKind::String, "kHOM6");
-    tmp[TtyCodeCode::TTYC_KHOM7 as usize] = CodeEntry::new(CodeKind::String, "kHOM7");
-    tmp[TtyCodeCode::TTYC_KHOME as usize] = CodeEntry::new(CodeKind::String, "khome");
-    tmp[TtyCodeCode::TTYC_KIC2 as usize] = CodeEntry::new(CodeKind::String, "kIC");
-    tmp[TtyCodeCode::TTYC_KIC3 as usize] = CodeEntry::new(CodeKind::String, "kIC3");
-    tmp[TtyCodeCode::TTYC_KIC4 as usize] = CodeEntry::new(CodeKind::String, "kIC4");
-    tmp[TtyCodeCode::TTYC_KIC5 as usize] = CodeEntry::new(CodeKind::String, "kIC5");
-    tmp[TtyCodeCode::TTYC_KIC6 as usize] = CodeEntry::new(CodeKind::String, "kIC6");
-    tmp[TtyCodeCode::TTYC_KIC7 as usize] = CodeEntry::new(CodeKind::String, "kIC7");
-    tmp[TtyCodeCode::TTYC_KICH1 as usize] = CodeEntry::new(CodeKind::String, "kich1");
-    tmp[TtyCodeCode::TTYC_KIND as usize] = CodeEntry::new(CodeKind::String, "kind");
-    tmp[TtyCodeCode::TTYC_KLFT2 as usize] = CodeEntry::new(CodeKind::String, "kLFT");
-    tmp[TtyCodeCode::TTYC_KLFT3 as usize] = CodeEntry::new(CodeKind::String, "kLFT3");
-    tmp[TtyCodeCode::TTYC_KLFT4 as usize] = CodeEntry::new(CodeKind::String, "kLFT4");
-    tmp[TtyCodeCode::TTYC_KLFT5 as usize] = CodeEntry::new(CodeKind::String, "kLFT5");
-    tmp[TtyCodeCode::TTYC_KLFT6 as usize] = CodeEntry::new(CodeKind::String, "kLFT6");
-    tmp[TtyCodeCode::TTYC_KLFT7 as usize] = CodeEntry::new(CodeKind::String, "kLFT7");
-    tmp[TtyCodeCode::TTYC_KMOUS as usize] = CodeEntry::new(CodeKind::String, "kmous");
-    tmp[TtyCodeCode::TTYC_KNP as usize] = CodeEntry::new(CodeKind::String, "knp");
-    tmp[TtyCodeCode::TTYC_KNXT2 as usize] = CodeEntry::new(CodeKind::String, "kNXT");
-    tmp[TtyCodeCode::TTYC_KNXT3 as usize] = CodeEntry::new(CodeKind::String, "kNXT3");
-    tmp[TtyCodeCode::TTYC_KNXT4 as usize] = CodeEntry::new(CodeKind::String, "kNXT4");
-    tmp[TtyCodeCode::TTYC_KNXT5 as usize] = CodeEntry::new(CodeKind::String, "kNXT5");
-    tmp[TtyCodeCode::TTYC_KNXT6 as usize] = CodeEntry::new(CodeKind::String, "kNXT6");
-    tmp[TtyCodeCode::TTYC_KNXT7 as usize] = CodeEntry::new(CodeKind::String, "kNXT7");
-    tmp[TtyCodeCode::TTYC_KPP as usize] = CodeEntry::new(CodeKind::String, "kpp");
-    tmp[TtyCodeCode::TTYC_KPRV2 as usize] = CodeEntry::new(CodeKind::String, "kPRV");
-    tmp[TtyCodeCode::TTYC_KPRV3 as usize] = CodeEntry::new(CodeKind::String, "kPRV3");
-    tmp[TtyCodeCode::TTYC_KPRV4 as usize] = CodeEntry::new(CodeKind::String, "kPRV4");
-    tmp[TtyCodeCode::TTYC_KPRV5 as usize] = CodeEntry::new(CodeKind::String, "kPRV5");
-    tmp[TtyCodeCode::TTYC_KPRV6 as usize] = CodeEntry::new(CodeKind::String, "kPRV6");
-    tmp[TtyCodeCode::TTYC_KPRV7 as usize] = CodeEntry::new(CodeKind::String, "kPRV7");
-    tmp[TtyCodeCode::TTYC_KRIT2 as usize] = CodeEntry::new(CodeKind::String, "kRIT");
-    tmp[TtyCodeCode::TTYC_KRIT3 as usize] = CodeEntry::new(CodeKind::String, "kRIT3");
-    tmp[TtyCodeCode::TTYC_KRIT4 as usize] = CodeEntry::new(CodeKind::String, "kRIT4");
-    tmp[TtyCodeCode::TTYC_KRIT5 as usize] = CodeEntry::new(CodeKind::String, "kRIT5");
-    tmp[TtyCodeCode::TTYC_KRIT6 as usize] = CodeEntry::new(CodeKind::String, "kRIT6");
-    tmp[TtyCodeCode::TTYC_KRIT7 as usize] = CodeEntry::new(CodeKind::String, "kRIT7");
-    tmp[TtyCodeCode::TTYC_KRI as usize] = CodeEntry::new(CodeKind::String, "kri");
-    tmp[TtyCodeCode::TTYC_KUP2 as usize] = CodeEntry::new(CodeKind::String, "kUP");
-    tmp[TtyCodeCode::TTYC_KUP3 as usize] = CodeEntry::new(CodeKind::String, "kUP3");
-    tmp[TtyCodeCode::TTYC_KUP4 as usize] = CodeEntry::new(CodeKind::String, "kUP4");
-    tmp[TtyCodeCode::TTYC_KUP5 as usize] = CodeEntry::new(CodeKind::String, "kUP5");
-    tmp[TtyCodeCode::TTYC_KUP6 as usize] = CodeEntry::new(CodeKind::String, "kUP6");
-    tmp[TtyCodeCode::TTYC_KUP7 as usize] = CodeEntry::new(CodeKind::String, "kUP7");
-    tmp[TtyCodeCode::TTYC_MS as usize] = CodeEntry::new(CodeKind::String, "Ms");
-    tmp[TtyCodeCode::TTYC_NOBR as usize] = CodeEntry::new(CodeKind::String, "Nobr");
-    tmp[TtyCodeCode::TTYC_OL as usize] = CodeEntry::new(CodeKind::String, "ol");
-    tmp[TtyCodeCode::TTYC_OP as usize] = CodeEntry::new(CodeKind::String, "op");
-    tmp[TtyCodeCode::TTYC_RECT as usize] = CodeEntry::new(CodeKind::String, "Rect");
-    tmp[TtyCodeCode::TTYC_REV as usize] = CodeEntry::new(CodeKind::String, "rev");
-    tmp[TtyCodeCode::TTYC_RGB as usize] = CodeEntry::new(CodeKind::Flag, "RGB");
-    tmp[TtyCodeCode::TTYC_RIN as usize] = CodeEntry::new(CodeKind::String, "rin");
-    tmp[TtyCodeCode::TTYC_RI as usize] = CodeEntry::new(CodeKind::String, "ri");
-    tmp[TtyCodeCode::TTYC_RMACS as usize] = CodeEntry::new(CodeKind::String, "rmacs");
-    tmp[TtyCodeCode::TTYC_RMCUP as usize] = CodeEntry::new(CodeKind::String, "rmcup");
-    tmp[TtyCodeCode::TTYC_RMKX as usize] = CodeEntry::new(CodeKind::String, "rmkx");
-    tmp[TtyCodeCode::TTYC_SETAB as usize] = CodeEntry::new(CodeKind::String, "setab");
-    tmp[TtyCodeCode::TTYC_SETAF as usize] = CodeEntry::new(CodeKind::String, "setaf");
-    tmp[TtyCodeCode::TTYC_SETAL as usize] = CodeEntry::new(CodeKind::String, "setal");
-    tmp[TtyCodeCode::TTYC_SETRGBB as usize] = CodeEntry::new(CodeKind::String, "setrgbb");
-    tmp[TtyCodeCode::TTYC_SETRGBF as usize] = CodeEntry::new(CodeKind::String, "setrgbf");
-    tmp[TtyCodeCode::TTYC_SETULC as usize] = CodeEntry::new(CodeKind::String, "Setulc");
-    tmp[TtyCodeCode::TTYC_SETULC1 as usize] = CodeEntry::new(CodeKind::String, "Setulc1");
-    tmp[TtyCodeCode::TTYC_SE as usize] = CodeEntry::new(CodeKind::String, "Se");
-    tmp[TtyCodeCode::TTYC_SXL as usize] = CodeEntry::new(CodeKind::Flag, "Sxl");
-    tmp[TtyCodeCode::TTYC_SGR0 as usize] = CodeEntry::new(CodeKind::String, "sgr0");
-    tmp[TtyCodeCode::TTYC_SITM as usize] = CodeEntry::new(CodeKind::String, "sitm");
-    tmp[TtyCodeCode::TTYC_SMACS as usize] = CodeEntry::new(CodeKind::String, "smacs");
-    tmp[TtyCodeCode::TTYC_SMCUP as usize] = CodeEntry::new(CodeKind::String, "smcup");
-    tmp[TtyCodeCode::TTYC_SMKX as usize] = CodeEntry::new(CodeKind::String, "smkx");
-    tmp[TtyCodeCode::TTYC_SMOL as usize] = CodeEntry::new(CodeKind::String, "Smol");
-    tmp[TtyCodeCode::TTYC_SMSO as usize] = CodeEntry::new(CodeKind::String, "smso");
-    tmp[TtyCodeCode::TTYC_SMULX as usize] = CodeEntry::new(CodeKind::String, "Smulx");
-    tmp[TtyCodeCode::TTYC_SMUL as usize] = CodeEntry::new(CodeKind::String, "smul");
-    tmp[TtyCodeCode::TTYC_SMXX as usize] = CodeEntry::new(CodeKind::String, "smxx");
-    tmp[TtyCodeCode::TTYC_SPB as usize] = CodeEntry::new(CodeKind::String, "Spb");
-    tmp[TtyCodeCode::TTYC_SS as usize] = CodeEntry::new(CodeKind::String, "Ss");
-    tmp[TtyCodeCode::TTYC_SWD as usize] = CodeEntry::new(CodeKind::String, "Swd");
-    tmp[TtyCodeCode::TTYC_SYNC as usize] = CodeEntry::new(CodeKind::String, "Sync");
-    tmp[TtyCodeCode::TTYC_TC as usize] = CodeEntry::new(CodeKind::Flag, "Tc");
-    tmp[TtyCodeCode::TTYC_TSL as usize] = CodeEntry::new(CodeKind::String, "tsl");
-    tmp[TtyCodeCode::TTYC_U8 as usize] = CodeEntry::new(CodeKind::Number, "U8");
-    tmp[TtyCodeCode::TTYC_VPA as usize] = CodeEntry::new(CodeKind::String, "vpa");
-    tmp[TtyCodeCode::TTYC_XT as usize] = CodeEntry::new(CodeKind::Flag, "XT");
+    tmp[TtyCodeCode::Acsc as usize] = CodeEntry::new(CodeKind::String, "acsc");
+    tmp[TtyCodeCode::Am as usize] = CodeEntry::new(CodeKind::Flag, "am");
+    tmp[TtyCodeCode::Ax as usize] = CodeEntry::new(CodeKind::Flag, "AX");
+    tmp[TtyCodeCode::Bce as usize] = CodeEntry::new(CodeKind::Flag, "bce");
+    tmp[TtyCodeCode::Bel as usize] = CodeEntry::new(CodeKind::String, "bel");
+    tmp[TtyCodeCode::Bidi as usize] = CodeEntry::new(CodeKind::String, "Bidi");
+    tmp[TtyCodeCode::Blink as usize] = CodeEntry::new(CodeKind::String, "blink");
+    tmp[TtyCodeCode::Bold as usize] = CodeEntry::new(CodeKind::String, "bold");
+    tmp[TtyCodeCode::Civis as usize] = CodeEntry::new(CodeKind::String, "civis");
+    tmp[TtyCodeCode::Clear as usize] = CodeEntry::new(CodeKind::String, "clear");
+    tmp[TtyCodeCode::Clmg as usize] = CodeEntry::new(CodeKind::String, "Clmg");
+    tmp[TtyCodeCode::Cmg as usize] = CodeEntry::new(CodeKind::String, "Cmg");
+    tmp[TtyCodeCode::Cnorm as usize] = CodeEntry::new(CodeKind::String, "cnorm");
+    tmp[TtyCodeCode::Colors as usize] = CodeEntry::new(CodeKind::Number, "colors");
+    tmp[TtyCodeCode::Cr as usize] = CodeEntry::new(CodeKind::String, "Cr");
+    tmp[TtyCodeCode::Csr as usize] = CodeEntry::new(CodeKind::String, "csr");
+    tmp[TtyCodeCode::Cs as usize] = CodeEntry::new(CodeKind::String, "Cs");
+    tmp[TtyCodeCode::Cub1 as usize] = CodeEntry::new(CodeKind::String, "cub1");
+    tmp[TtyCodeCode::Cub as usize] = CodeEntry::new(CodeKind::String, "cub");
+    tmp[TtyCodeCode::Cud1 as usize] = CodeEntry::new(CodeKind::String, "cud1");
+    tmp[TtyCodeCode::Cud as usize] = CodeEntry::new(CodeKind::String, "cud");
+    tmp[TtyCodeCode::Cuf1 as usize] = CodeEntry::new(CodeKind::String, "cuf1");
+    tmp[TtyCodeCode::Cuf as usize] = CodeEntry::new(CodeKind::String, "cuf");
+    tmp[TtyCodeCode::Cup as usize] = CodeEntry::new(CodeKind::String, "cup");
+    tmp[TtyCodeCode::Cuu1 as usize] = CodeEntry::new(CodeKind::String, "cuu1");
+    tmp[TtyCodeCode::Cuu as usize] = CodeEntry::new(CodeKind::String, "cuu");
+    tmp[TtyCodeCode::Cvvis as usize] = CodeEntry::new(CodeKind::String, "cvvis");
+    tmp[TtyCodeCode::Dch1 as usize] = CodeEntry::new(CodeKind::String, "dch1");
+    tmp[TtyCodeCode::Dch as usize] = CodeEntry::new(CodeKind::String, "dch");
+    tmp[TtyCodeCode::Dim as usize] = CodeEntry::new(CodeKind::String, "dim");
+    tmp[TtyCodeCode::Dl1 as usize] = CodeEntry::new(CodeKind::String, "dl1");
+    tmp[TtyCodeCode::Dl as usize] = CodeEntry::new(CodeKind::String, "dl");
+    tmp[TtyCodeCode::Dseks as usize] = CodeEntry::new(CodeKind::String, "Dseks");
+    tmp[TtyCodeCode::Dsesc as usize] = CodeEntry::new(CodeKind::String, "Dsesc");
+    tmp[TtyCodeCode::Dsfcs as usize] = CodeEntry::new(CodeKind::String, "Dsfcs");
+    tmp[TtyCodeCode::Dsbp as usize] = CodeEntry::new(CodeKind::String, "Dsbp");
+    tmp[TtyCodeCode::Dsmg as usize] = CodeEntry::new(CodeKind::String, "Dsmg");
+    tmp[TtyCodeCode::E3 as usize] = CodeEntry::new(CodeKind::String, "E3");
+    tmp[TtyCodeCode::Ech as usize] = CodeEntry::new(CodeKind::String, "ech");
+    tmp[TtyCodeCode::Ed as usize] = CodeEntry::new(CodeKind::String, "ed");
+    tmp[TtyCodeCode::El1 as usize] = CodeEntry::new(CodeKind::String, "el1");
+    tmp[TtyCodeCode::El as usize] = CodeEntry::new(CodeKind::String, "el");
+    tmp[TtyCodeCode::Enacs as usize] = CodeEntry::new(CodeKind::String, "enacs");
+    tmp[TtyCodeCode::Enbp as usize] = CodeEntry::new(CodeKind::String, "Enbp");
+    tmp[TtyCodeCode::Eneks as usize] = CodeEntry::new(CodeKind::String, "Eneks");
+    tmp[TtyCodeCode::Enesc as usize] = CodeEntry::new(CodeKind::String, "Enesc");
+    tmp[TtyCodeCode::Enfcs as usize] = CodeEntry::new(CodeKind::String, "Enfcs");
+    tmp[TtyCodeCode::Enmg as usize] = CodeEntry::new(CodeKind::String, "Enmg");
+    tmp[TtyCodeCode::Fsl as usize] = CodeEntry::new(CodeKind::String, "fsl");
+    tmp[TtyCodeCode::Hls as usize] = CodeEntry::new(CodeKind::String, "Hls");
+    tmp[TtyCodeCode::Home as usize] = CodeEntry::new(CodeKind::String, "home");
+    tmp[TtyCodeCode::Hpa as usize] = CodeEntry::new(CodeKind::String, "hpa");
+    tmp[TtyCodeCode::Ich1 as usize] = CodeEntry::new(CodeKind::String, "ich1");
+    tmp[TtyCodeCode::Ich as usize] = CodeEntry::new(CodeKind::String, "ich");
+    tmp[TtyCodeCode::Il1 as usize] = CodeEntry::new(CodeKind::String, "il1");
+    tmp[TtyCodeCode::Il as usize] = CodeEntry::new(CodeKind::String, "il");
+    tmp[TtyCodeCode::Ind as usize] = CodeEntry::new(CodeKind::String, "ind");
+    tmp[TtyCodeCode::Indn as usize] = CodeEntry::new(CodeKind::String, "indn");
+    tmp[TtyCodeCode::Invis as usize] = CodeEntry::new(CodeKind::String, "invis");
+    tmp[TtyCodeCode::Kcbt as usize] = CodeEntry::new(CodeKind::String, "kcbt");
+    tmp[TtyCodeCode::Kcub1 as usize] = CodeEntry::new(CodeKind::String, "kcub1");
+    tmp[TtyCodeCode::Kcud1 as usize] = CodeEntry::new(CodeKind::String, "kcud1");
+    tmp[TtyCodeCode::Kcuf1 as usize] = CodeEntry::new(CodeKind::String, "kcuf1");
+    tmp[TtyCodeCode::Kcuu1 as usize] = CodeEntry::new(CodeKind::String, "kcuu1");
+    tmp[TtyCodeCode::Kdc2 as usize] = CodeEntry::new(CodeKind::String, "kDC");
+    tmp[TtyCodeCode::Kdc3 as usize] = CodeEntry::new(CodeKind::String, "kDC3");
+    tmp[TtyCodeCode::Kdc4 as usize] = CodeEntry::new(CodeKind::String, "kDC4");
+    tmp[TtyCodeCode::Kdc5 as usize] = CodeEntry::new(CodeKind::String, "kDC5");
+    tmp[TtyCodeCode::Kdc6 as usize] = CodeEntry::new(CodeKind::String, "kDC6");
+    tmp[TtyCodeCode::Kdc7 as usize] = CodeEntry::new(CodeKind::String, "kDC7");
+    tmp[TtyCodeCode::Kdch1 as usize] = CodeEntry::new(CodeKind::String, "kdch1");
+    tmp[TtyCodeCode::Kdn2 as usize] = CodeEntry::new(CodeKind::String, "kDN");
+    tmp[TtyCodeCode::Kdn3 as usize] = CodeEntry::new(CodeKind::String, "kDN3");
+    tmp[TtyCodeCode::Kdn4 as usize] = CodeEntry::new(CodeKind::String, "kDN4");
+    tmp[TtyCodeCode::Kdn5 as usize] = CodeEntry::new(CodeKind::String, "kDN5");
+    tmp[TtyCodeCode::Kdn6 as usize] = CodeEntry::new(CodeKind::String, "kDN6");
+    tmp[TtyCodeCode::Kdn7 as usize] = CodeEntry::new(CodeKind::String, "kDN7");
+    tmp[TtyCodeCode::Kend2 as usize] = CodeEntry::new(CodeKind::String, "kEND");
+    tmp[TtyCodeCode::Kend3 as usize] = CodeEntry::new(CodeKind::String, "kEND3");
+    tmp[TtyCodeCode::Kend4 as usize] = CodeEntry::new(CodeKind::String, "kEND4");
+    tmp[TtyCodeCode::Kend5 as usize] = CodeEntry::new(CodeKind::String, "kEND5");
+    tmp[TtyCodeCode::Kend6 as usize] = CodeEntry::new(CodeKind::String, "kEND6");
+    tmp[TtyCodeCode::Kend7 as usize] = CodeEntry::new(CodeKind::String, "kEND7");
+    tmp[TtyCodeCode::Kend as usize] = CodeEntry::new(CodeKind::String, "kend");
+    tmp[TtyCodeCode::Kf10 as usize] = CodeEntry::new(CodeKind::String, "kf10");
+    tmp[TtyCodeCode::Kf11 as usize] = CodeEntry::new(CodeKind::String, "kf11");
+    tmp[TtyCodeCode::Kf12 as usize] = CodeEntry::new(CodeKind::String, "kf12");
+    tmp[TtyCodeCode::Kf13 as usize] = CodeEntry::new(CodeKind::String, "kf13");
+    tmp[TtyCodeCode::Kf14 as usize] = CodeEntry::new(CodeKind::String, "kf14");
+    tmp[TtyCodeCode::Kf15 as usize] = CodeEntry::new(CodeKind::String, "kf15");
+    tmp[TtyCodeCode::Kf16 as usize] = CodeEntry::new(CodeKind::String, "kf16");
+    tmp[TtyCodeCode::Kf17 as usize] = CodeEntry::new(CodeKind::String, "kf17");
+    tmp[TtyCodeCode::Kf18 as usize] = CodeEntry::new(CodeKind::String, "kf18");
+    tmp[TtyCodeCode::Kf19 as usize] = CodeEntry::new(CodeKind::String, "kf19");
+    tmp[TtyCodeCode::Kf1 as usize] = CodeEntry::new(CodeKind::String, "kf1");
+    tmp[TtyCodeCode::Kf20 as usize] = CodeEntry::new(CodeKind::String, "kf20");
+    tmp[TtyCodeCode::Kf21 as usize] = CodeEntry::new(CodeKind::String, "kf21");
+    tmp[TtyCodeCode::Kf22 as usize] = CodeEntry::new(CodeKind::String, "kf22");
+    tmp[TtyCodeCode::Kf23 as usize] = CodeEntry::new(CodeKind::String, "kf23");
+    tmp[TtyCodeCode::Kf24 as usize] = CodeEntry::new(CodeKind::String, "kf24");
+    tmp[TtyCodeCode::Kf25 as usize] = CodeEntry::new(CodeKind::String, "kf25");
+    tmp[TtyCodeCode::Kf26 as usize] = CodeEntry::new(CodeKind::String, "kf26");
+    tmp[TtyCodeCode::Kf27 as usize] = CodeEntry::new(CodeKind::String, "kf27");
+    tmp[TtyCodeCode::Kf28 as usize] = CodeEntry::new(CodeKind::String, "kf28");
+    tmp[TtyCodeCode::Kf29 as usize] = CodeEntry::new(CodeKind::String, "kf29");
+    tmp[TtyCodeCode::Kf2 as usize] = CodeEntry::new(CodeKind::String, "kf2");
+    tmp[TtyCodeCode::Kf30 as usize] = CodeEntry::new(CodeKind::String, "kf30");
+    tmp[TtyCodeCode::Kf31 as usize] = CodeEntry::new(CodeKind::String, "kf31");
+    tmp[TtyCodeCode::Kf32 as usize] = CodeEntry::new(CodeKind::String, "kf32");
+    tmp[TtyCodeCode::Kf33 as usize] = CodeEntry::new(CodeKind::String, "kf33");
+    tmp[TtyCodeCode::Kf34 as usize] = CodeEntry::new(CodeKind::String, "kf34");
+    tmp[TtyCodeCode::Kf35 as usize] = CodeEntry::new(CodeKind::String, "kf35");
+    tmp[TtyCodeCode::Kf36 as usize] = CodeEntry::new(CodeKind::String, "kf36");
+    tmp[TtyCodeCode::Kf37 as usize] = CodeEntry::new(CodeKind::String, "kf37");
+    tmp[TtyCodeCode::Kf38 as usize] = CodeEntry::new(CodeKind::String, "kf38");
+    tmp[TtyCodeCode::Kf39 as usize] = CodeEntry::new(CodeKind::String, "kf39");
+    tmp[TtyCodeCode::Kf3 as usize] = CodeEntry::new(CodeKind::String, "kf3");
+    tmp[TtyCodeCode::Kf40 as usize] = CodeEntry::new(CodeKind::String, "kf40");
+    tmp[TtyCodeCode::Kf41 as usize] = CodeEntry::new(CodeKind::String, "kf41");
+    tmp[TtyCodeCode::Kf42 as usize] = CodeEntry::new(CodeKind::String, "kf42");
+    tmp[TtyCodeCode::Kf43 as usize] = CodeEntry::new(CodeKind::String, "kf43");
+    tmp[TtyCodeCode::Kf44 as usize] = CodeEntry::new(CodeKind::String, "kf44");
+    tmp[TtyCodeCode::Kf45 as usize] = CodeEntry::new(CodeKind::String, "kf45");
+    tmp[TtyCodeCode::Kf46 as usize] = CodeEntry::new(CodeKind::String, "kf46");
+    tmp[TtyCodeCode::Kf47 as usize] = CodeEntry::new(CodeKind::String, "kf47");
+    tmp[TtyCodeCode::Kf48 as usize] = CodeEntry::new(CodeKind::String, "kf48");
+    tmp[TtyCodeCode::Kf49 as usize] = CodeEntry::new(CodeKind::String, "kf49");
+    tmp[TtyCodeCode::Kf4 as usize] = CodeEntry::new(CodeKind::String, "kf4");
+    tmp[TtyCodeCode::Kf50 as usize] = CodeEntry::new(CodeKind::String, "kf50");
+    tmp[TtyCodeCode::Kf51 as usize] = CodeEntry::new(CodeKind::String, "kf51");
+    tmp[TtyCodeCode::Kf52 as usize] = CodeEntry::new(CodeKind::String, "kf52");
+    tmp[TtyCodeCode::Kf53 as usize] = CodeEntry::new(CodeKind::String, "kf53");
+    tmp[TtyCodeCode::Kf54 as usize] = CodeEntry::new(CodeKind::String, "kf54");
+    tmp[TtyCodeCode::Kf55 as usize] = CodeEntry::new(CodeKind::String, "kf55");
+    tmp[TtyCodeCode::Kf56 as usize] = CodeEntry::new(CodeKind::String, "kf56");
+    tmp[TtyCodeCode::Kf57 as usize] = CodeEntry::new(CodeKind::String, "kf57");
+    tmp[TtyCodeCode::Kf58 as usize] = CodeEntry::new(CodeKind::String, "kf58");
+    tmp[TtyCodeCode::Kf59 as usize] = CodeEntry::new(CodeKind::String, "kf59");
+    tmp[TtyCodeCode::Kf5 as usize] = CodeEntry::new(CodeKind::String, "kf5");
+    tmp[TtyCodeCode::Kf60 as usize] = CodeEntry::new(CodeKind::String, "kf60");
+    tmp[TtyCodeCode::Kf61 as usize] = CodeEntry::new(CodeKind::String, "kf61");
+    tmp[TtyCodeCode::Kf62 as usize] = CodeEntry::new(CodeKind::String, "kf62");
+    tmp[TtyCodeCode::Kf63 as usize] = CodeEntry::new(CodeKind::String, "kf63");
+    tmp[TtyCodeCode::Kf6 as usize] = CodeEntry::new(CodeKind::String, "kf6");
+    tmp[TtyCodeCode::Kf7 as usize] = CodeEntry::new(CodeKind::String, "kf7");
+    tmp[TtyCodeCode::Kf8 as usize] = CodeEntry::new(CodeKind::String, "kf8");
+    tmp[TtyCodeCode::Kf9 as usize] = CodeEntry::new(CodeKind::String, "kf9");
+    tmp[TtyCodeCode::Khom2 as usize] = CodeEntry::new(CodeKind::String, "kHOM");
+    tmp[TtyCodeCode::Khom3 as usize] = CodeEntry::new(CodeKind::String, "kHOM3");
+    tmp[TtyCodeCode::Khom4 as usize] = CodeEntry::new(CodeKind::String, "kHOM4");
+    tmp[TtyCodeCode::Khom5 as usize] = CodeEntry::new(CodeKind::String, "kHOM5");
+    tmp[TtyCodeCode::Khom6 as usize] = CodeEntry::new(CodeKind::String, "kHOM6");
+    tmp[TtyCodeCode::Khom7 as usize] = CodeEntry::new(CodeKind::String, "kHOM7");
+    tmp[TtyCodeCode::Khome as usize] = CodeEntry::new(CodeKind::String, "khome");
+    tmp[TtyCodeCode::Kic2 as usize] = CodeEntry::new(CodeKind::String, "kIC");
+    tmp[TtyCodeCode::Kic3 as usize] = CodeEntry::new(CodeKind::String, "kIC3");
+    tmp[TtyCodeCode::Kic4 as usize] = CodeEntry::new(CodeKind::String, "kIC4");
+    tmp[TtyCodeCode::Kic5 as usize] = CodeEntry::new(CodeKind::String, "kIC5");
+    tmp[TtyCodeCode::Kic6 as usize] = CodeEntry::new(CodeKind::String, "kIC6");
+    tmp[TtyCodeCode::Kic7 as usize] = CodeEntry::new(CodeKind::String, "kIC7");
+    tmp[TtyCodeCode::Kich1 as usize] = CodeEntry::new(CodeKind::String, "kich1");
+    tmp[TtyCodeCode::Kind as usize] = CodeEntry::new(CodeKind::String, "kind");
+    tmp[TtyCodeCode::Klft2 as usize] = CodeEntry::new(CodeKind::String, "kLFT");
+    tmp[TtyCodeCode::Klft3 as usize] = CodeEntry::new(CodeKind::String, "kLFT3");
+    tmp[TtyCodeCode::Klft4 as usize] = CodeEntry::new(CodeKind::String, "kLFT4");
+    tmp[TtyCodeCode::Klft5 as usize] = CodeEntry::new(CodeKind::String, "kLFT5");
+    tmp[TtyCodeCode::Klft6 as usize] = CodeEntry::new(CodeKind::String, "kLFT6");
+    tmp[TtyCodeCode::Klft7 as usize] = CodeEntry::new(CodeKind::String, "kLFT7");
+    tmp[TtyCodeCode::Kmous as usize] = CodeEntry::new(CodeKind::String, "kmous");
+    tmp[TtyCodeCode::Knp as usize] = CodeEntry::new(CodeKind::String, "knp");
+    tmp[TtyCodeCode::Knxt2 as usize] = CodeEntry::new(CodeKind::String, "kNXT");
+    tmp[TtyCodeCode::Knxt3 as usize] = CodeEntry::new(CodeKind::String, "kNXT3");
+    tmp[TtyCodeCode::Knxt4 as usize] = CodeEntry::new(CodeKind::String, "kNXT4");
+    tmp[TtyCodeCode::Knxt5 as usize] = CodeEntry::new(CodeKind::String, "kNXT5");
+    tmp[TtyCodeCode::Knxt6 as usize] = CodeEntry::new(CodeKind::String, "kNXT6");
+    tmp[TtyCodeCode::Knxt7 as usize] = CodeEntry::new(CodeKind::String, "kNXT7");
+    tmp[TtyCodeCode::Kpp as usize] = CodeEntry::new(CodeKind::String, "kpp");
+    tmp[TtyCodeCode::Kprv2 as usize] = CodeEntry::new(CodeKind::String, "kPRV");
+    tmp[TtyCodeCode::Kprv3 as usize] = CodeEntry::new(CodeKind::String, "kPRV3");
+    tmp[TtyCodeCode::Kprv4 as usize] = CodeEntry::new(CodeKind::String, "kPRV4");
+    tmp[TtyCodeCode::Kprv5 as usize] = CodeEntry::new(CodeKind::String, "kPRV5");
+    tmp[TtyCodeCode::Kprv6 as usize] = CodeEntry::new(CodeKind::String, "kPRV6");
+    tmp[TtyCodeCode::Kprv7 as usize] = CodeEntry::new(CodeKind::String, "kPRV7");
+    tmp[TtyCodeCode::Krit2 as usize] = CodeEntry::new(CodeKind::String, "kRIT");
+    tmp[TtyCodeCode::Krit3 as usize] = CodeEntry::new(CodeKind::String, "kRIT3");
+    tmp[TtyCodeCode::Krit4 as usize] = CodeEntry::new(CodeKind::String, "kRIT4");
+    tmp[TtyCodeCode::Krit5 as usize] = CodeEntry::new(CodeKind::String, "kRIT5");
+    tmp[TtyCodeCode::Krit6 as usize] = CodeEntry::new(CodeKind::String, "kRIT6");
+    tmp[TtyCodeCode::Krit7 as usize] = CodeEntry::new(CodeKind::String, "kRIT7");
+    tmp[TtyCodeCode::Kri as usize] = CodeEntry::new(CodeKind::String, "kri");
+    tmp[TtyCodeCode::Kup2 as usize] = CodeEntry::new(CodeKind::String, "kUP");
+    tmp[TtyCodeCode::Kup3 as usize] = CodeEntry::new(CodeKind::String, "kUP3");
+    tmp[TtyCodeCode::Kup4 as usize] = CodeEntry::new(CodeKind::String, "kUP4");
+    tmp[TtyCodeCode::Kup5 as usize] = CodeEntry::new(CodeKind::String, "kUP5");
+    tmp[TtyCodeCode::Kup6 as usize] = CodeEntry::new(CodeKind::String, "kUP6");
+    tmp[TtyCodeCode::Kup7 as usize] = CodeEntry::new(CodeKind::String, "kUP7");
+    tmp[TtyCodeCode::Ms as usize] = CodeEntry::new(CodeKind::String, "Ms");
+    tmp[TtyCodeCode::Nobr as usize] = CodeEntry::new(CodeKind::String, "Nobr");
+    tmp[TtyCodeCode::Ol as usize] = CodeEntry::new(CodeKind::String, "ol");
+    tmp[TtyCodeCode::Op as usize] = CodeEntry::new(CodeKind::String, "op");
+    tmp[TtyCodeCode::Rect as usize] = CodeEntry::new(CodeKind::String, "Rect");
+    tmp[TtyCodeCode::Rev as usize] = CodeEntry::new(CodeKind::String, "rev");
+    tmp[TtyCodeCode::Rgb as usize] = CodeEntry::new(CodeKind::Flag, "RGB");
+    tmp[TtyCodeCode::Rin as usize] = CodeEntry::new(CodeKind::String, "rin");
+    tmp[TtyCodeCode::Ri as usize] = CodeEntry::new(CodeKind::String, "ri");
+    tmp[TtyCodeCode::Rmacs as usize] = CodeEntry::new(CodeKind::String, "rmacs");
+    tmp[TtyCodeCode::Rmcup as usize] = CodeEntry::new(CodeKind::String, "rmcup");
+    tmp[TtyCodeCode::Rmkx as usize] = CodeEntry::new(CodeKind::String, "rmkx");
+    tmp[TtyCodeCode::Setab as usize] = CodeEntry::new(CodeKind::String, "setab");
+    tmp[TtyCodeCode::Setaf as usize] = CodeEntry::new(CodeKind::String, "setaf");
+    tmp[TtyCodeCode::Setal as usize] = CodeEntry::new(CodeKind::String, "setal");
+    tmp[TtyCodeCode::Setrgbb as usize] = CodeEntry::new(CodeKind::String, "setrgbb");
+    tmp[TtyCodeCode::Setrgbf as usize] = CodeEntry::new(CodeKind::String, "setrgbf");
+    tmp[TtyCodeCode::Setulc as usize] = CodeEntry::new(CodeKind::String, "Setulc");
+    tmp[TtyCodeCode::Setulc1 as usize] = CodeEntry::new(CodeKind::String, "Setulc1");
+    tmp[TtyCodeCode::Se as usize] = CodeEntry::new(CodeKind::String, "Se");
+    tmp[TtyCodeCode::Sxl as usize] = CodeEntry::new(CodeKind::Flag, "Sxl");
+    tmp[TtyCodeCode::Sgr0 as usize] = CodeEntry::new(CodeKind::String, "sgr0");
+    tmp[TtyCodeCode::Sitm as usize] = CodeEntry::new(CodeKind::String, "sitm");
+    tmp[TtyCodeCode::Smacs as usize] = CodeEntry::new(CodeKind::String, "smacs");
+    tmp[TtyCodeCode::Smcup as usize] = CodeEntry::new(CodeKind::String, "smcup");
+    tmp[TtyCodeCode::Smkx as usize] = CodeEntry::new(CodeKind::String, "smkx");
+    tmp[TtyCodeCode::Smol as usize] = CodeEntry::new(CodeKind::String, "Smol");
+    tmp[TtyCodeCode::Smso as usize] = CodeEntry::new(CodeKind::String, "smso");
+    tmp[TtyCodeCode::Smulx as usize] = CodeEntry::new(CodeKind::String, "Smulx");
+    tmp[TtyCodeCode::Smul as usize] = CodeEntry::new(CodeKind::String, "smul");
+    tmp[TtyCodeCode::Smxx as usize] = CodeEntry::new(CodeKind::String, "smxx");
+    tmp[TtyCodeCode::Spb as usize] = CodeEntry::new(CodeKind::String, "Spb");
+    tmp[TtyCodeCode::Ss as usize] = CodeEntry::new(CodeKind::String, "Ss");
+    tmp[TtyCodeCode::Swd as usize] = CodeEntry::new(CodeKind::String, "Swd");
+    tmp[TtyCodeCode::Sync as usize] = CodeEntry::new(CodeKind::String, "Sync");
+    tmp[TtyCodeCode::Tc as usize] = CodeEntry::new(CodeKind::Flag, "Tc");
+    tmp[TtyCodeCode::Tsl as usize] = CodeEntry::new(CodeKind::String, "tsl");
+    tmp[TtyCodeCode::U8 as usize] = CodeEntry::new(CodeKind::Number, "U8");
+    tmp[TtyCodeCode::Vpa as usize] = CodeEntry::new(CodeKind::String, "vpa");
+    tmp[TtyCodeCode::Xt as usize] = CodeEntry::new(CodeKind::Flag, "XT");
 
     tmp
 };
@@ -498,10 +498,10 @@ impl Term {
         term.apply_overrides(input.overrides);
 
         // These are always required.
-        if !term.has(TtyCodeCode::TTYC_CLEAR) {
+        if !term.has(TtyCodeCode::Clear) {
             return Err("terminal does not support clear".to_string());
         }
-        if !term.has(TtyCodeCode::TTYC_CUP) {
+        if !term.has(TtyCodeCode::Cup) {
             return Err("terminal does not support cup".to_string());
         }
 
@@ -517,16 +517,16 @@ impl Term {
         //
         // Also add few features that VT100-like terminals should either
         // support or safely ignore.
-        if term.flag(TtyCodeCode::TTYC_XT)
-            || term.string(TtyCodeCode::TTYC_CLEAR).starts_with(b"\x1b[")
+        if term.flag(TtyCodeCode::Xt)
+            || term.string(TtyCodeCode::Clear).starts_with(b"\x1b[")
         {
             term.flags |= TermFlags::TERM_VT100LIKE;
             add("bpaste,focus,title", b",");
         }
 
         // Add RGB feature if terminal has RGB colours.
-        if (term.flag(TtyCodeCode::TTYC_TC) || term.has(TtyCodeCode::TTYC_RGB))
-            && (!term.has(TtyCodeCode::TTYC_SETRGBF) || !term.has(TtyCodeCode::TTYC_SETRGBB))
+        if (term.flag(TtyCodeCode::Tc) || term.has(TtyCodeCode::Rgb))
+            && (!term.has(TtyCodeCode::Setrgbf) || !term.has(TtyCodeCode::Setrgbb))
         {
             add("RGB", b",");
         }
@@ -655,7 +655,7 @@ impl Term {
         // Update the RGB flag if the terminal has RGB colours.
         self.flags.set(
             TermFlags::TERM_RGBCOLOURS,
-            self.has(TtyCodeCode::TTYC_SETRGBF) && self.has(TtyCodeCode::TTYC_SETRGBB),
+            self.has(TtyCodeCode::Setrgbf) && self.has(TtyCodeCode::Setrgbb),
         );
         log_debug!("RGBCOLOURS flag is {}", (self.flags & TermFlags::TERM_RGBCOLOURS).bits());
 
@@ -663,14 +663,14 @@ impl Term {
         // capabilities.
         self.flags.set(
             TermFlags::TERM_DECSLRM,
-            self.has(TtyCodeCode::TTYC_CMG) && self.has(TtyCodeCode::TTYC_CLMG),
+            self.has(TtyCodeCode::Cmg) && self.has(TtyCodeCode::Clmg),
         );
         log_debug!("DECSLRM flag is {}", (self.flags & TermFlags::TERM_DECSLRM).bits());
 
         // Set or clear the DECFRA flag if the terminal has the rectangle
         // capability.
         self.flags
-            .set(TermFlags::TERM_DECFRA, self.has(TtyCodeCode::TTYC_RECT));
+            .set(TermFlags::TERM_DECFRA, self.has(TtyCodeCode::Rect));
         log_debug!("DECFRA flag is {}", (self.flags & TermFlags::TERM_DECFRA).bits());
 
         // Terminals without am (auto right margin) wrap at at $COLUMNS - 1
@@ -687,13 +687,13 @@ impl Term {
         // Flag the terminal here and apply some workarounds in other places to
         // do the best possible.
         self.flags
-            .set(TermFlags::TERM_NOAM, !self.flag(TtyCodeCode::TTYC_AM));
+            .set(TermFlags::TERM_NOAM, !self.flag(TtyCodeCode::Am));
         log_debug!("NOAM flag is {}", (self.flags & TermFlags::TERM_NOAM).bits());
 
         // Generate ACS table. If none is present, use nearest ASCII.
         let mut acs = [0u8; 256];
-        let set: &[u8] = if self.has(TtyCodeCode::TTYC_ACSC) {
-            self.string(TtyCodeCode::TTYC_ACSC)
+        let set: &[u8] = if self.has(TtyCodeCode::Acsc) {
+            self.string(TtyCodeCode::Acsc)
         } else {
             b"a#j+k+l+m+n+o-p-q-r-s-t+u+v+w+x|y<z>~."
         };
@@ -710,17 +710,17 @@ impl Term {
     /// terminal for it (`tty_term_validate`, 3.8). Such an Ms would
     /// write nothing where tmux asks the terminal for its clipboard.
     fn validate(&mut self) {
-        if !matches!(self.codes[TtyCodeCode::TTYC_MS as usize], Code::String(_)) {
+        if !matches!(self.codes[TtyCodeCode::Ms as usize], Code::String(_)) {
             return;
         }
-        if !self.string_ss(TtyCodeCode::TTYC_MS, b"c", b"?").is_empty() {
+        if !self.string_ss(TtyCodeCode::Ms, b"c", b"?").is_empty() {
             self.flags.remove(TermFlags::TERM_INVALIDMS);
             return;
         }
 
         log_debug!("removing invalid Ms capability");
         self.flags.insert(TermFlags::TERM_INVALIDMS);
-        self.codes[TtyCodeCode::TTYC_MS as usize] = Code::None;
+        self.codes[TtyCodeCode::Ms as usize] = Code::None;
     }
 
     /// Whether the terminal has the capability (`tty_term_has`). A flag
@@ -841,7 +841,6 @@ impl Term {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::TtyCodeCode::*;
 
     /// A small terminal: clear, cup, colours, auto margins.
     const CAPS: &[&[u8]] = &[
@@ -910,22 +909,22 @@ mod tests {
             ],
         );
         assert_eq!(term.name(), b"test");
-        assert_eq!(term.string(TTYC_CLEAR), b"\x1b[H");
-        assert_eq!(term.number(TTYC_COLORS), 256);
+        assert_eq!(term.string(TtyCodeCode::Clear), b"\x1b[H");
+        assert_eq!(term.number(TtyCodeCode::Colors), 256);
         // A number that is none is no capability.
-        assert!(!term.has(TTYC_U8));
-        assert_eq!(term.number(TTYC_U8), 0);
-        assert!(term.flag(TTYC_AM));
+        assert!(!term.has(TtyCodeCode::U8));
+        assert_eq!(term.number(TtyCodeCode::U8), 0);
+        assert!(term.flag(TtyCodeCode::Am));
         // A flag that is off is there.
-        assert!(term.has(TTYC_BCE));
-        assert!(!term.flag(TTYC_BCE));
+        assert!(term.has(TtyCodeCode::Bce));
+        assert!(!term.flag(TtyCodeCode::Bce));
         // Without a value a string is empty and there.
-        assert!(term.has(TTYC_BEL));
-        assert_eq!(term.string(TTYC_BEL), b"");
+        assert!(term.has(TtyCodeCode::Bel));
+        assert_eq!(term.string(TtyCodeCode::Bel), b"");
         // What is missing reads as empty, 0 and off.
-        assert!(!term.has(TTYC_CUP));
-        assert_eq!(term.string(TTYC_CUP), b"");
-        assert!(!term.flag(TTYC_XT));
+        assert!(!term.has(TtyCodeCode::Cup));
+        assert_eq!(term.string(TtyCodeCode::Cup), b"");
+        assert!(!term.flag(TtyCodeCode::Xt));
         assert!(term.has_name(b"clear"));
         assert!(!term.has_name(b"cup"));
         assert!(!term.has_name(b"nothing"));
@@ -936,22 +935,22 @@ mod tests {
     fn apply_sets_and_removes() {
         let mut term = Term::from_caps(b"test", CAPS);
         term.apply(b"Ss=\\E[%p1%d q:colors=88:XT:bel@:nothing=1:Se", false, false);
-        assert_eq!(term.string(TTYC_SS), b"\x1b[%p1%d q");
-        assert_eq!(term.number(TTYC_COLORS), 88);
-        assert!(term.flag(TTYC_XT));
-        assert!(!term.has(TTYC_BEL));
+        assert_eq!(term.string(TtyCodeCode::Ss), b"\x1b[%p1%d q");
+        assert_eq!(term.number(TtyCodeCode::Colors), 88);
+        assert!(term.flag(TtyCodeCode::Xt));
+        assert!(!term.has(TtyCodeCode::Bel));
         // A string named without a value is empty.
-        assert!(term.has(TTYC_SE));
-        assert_eq!(term.string(TTYC_SE), b"");
+        assert!(term.has(TtyCodeCode::Se));
+        assert_eq!(term.string(TtyCodeCode::Se), b"");
         // A number that is none leaves the old one, a flag with any
         // value is on, and removing what is not there does nothing.
         term.apply(b"colors=many:am=0:kmous@", true, false);
-        assert_eq!(term.number(TTYC_COLORS), 88);
-        assert!(term.flag(TTYC_AM));
-        assert!(!term.has(TTYC_KMOUS));
+        assert_eq!(term.number(TtyCodeCode::Colors), 88);
+        assert!(term.flag(TtyCodeCode::Am));
+        assert!(!term.has(TtyCodeCode::Kmous));
         // A doubled colon is a colon in the value.
         term.apply(b"bel=a::b", true, false);
-        assert_eq!(term.string(TTYC_BEL), b"a:b");
+        assert_eq!(term.string(TtyCodeCode::Bel), b"a:b");
     }
 
     #[test]
@@ -990,17 +989,17 @@ mod tests {
     fn an_ms_that_writes_nothing_is_removed() {
         let mut term = Term::from_caps(b"test", CAPS);
         term.apply_overrides(&["Ms=\\E]52;%p1%s;%p2%s\\a"]);
-        assert!(term.has(TTYC_MS));
+        assert!(term.has(TtyCodeCode::Ms));
         assert!(!term.flags.contains(TermFlags::TERM_INVALIDMS));
         // Named without a value it is empty.
         term.apply_overrides(&["Ms"]);
-        assert!(!term.has(TTYC_MS));
+        assert!(!term.has(TtyCodeCode::Ms));
         assert!(term.flags.contains(TermFlags::TERM_INVALIDMS));
         // The flag stays while there is no Ms, and goes with a good one.
         term.apply_overrides(&[]);
         assert!(term.flags.contains(TermFlags::TERM_INVALIDMS));
         term.apply_overrides(&["Ms=x%p1%s"]);
-        assert!(term.has(TTYC_MS));
+        assert!(term.has(TtyCodeCode::Ms));
         assert!(!term.flags.contains(TermFlags::TERM_INVALIDMS));
     }
 
@@ -1030,13 +1029,13 @@ mod tests {
         assert!(term.flags.contains(TermFlags::TERM_VT100LIKE));
         assert_eq!(feat.names(), "bpaste,focus,title");
         assert_eq!(term.features(), feat);
-        assert_eq!(term.string(TTYC_ENBP), b"\x1b[?2004h");
+        assert_eq!(term.string(TtyCodeCode::Enbp), b"\x1b[?2004h");
 
         // Neither that nor XT.
         let (term, feat) = created(&input(&[b"clear=\x0c", b"cup=x"]));
         assert!(!term.flags.contains(TermFlags::TERM_VT100LIKE));
         assert!(feat.is_empty());
-        assert!(!term.has(TTYC_ENBP));
+        assert!(!term.has(TtyCodeCode::Enbp));
 
         let (term, _) = created(&input(&[b"clear=\x0c", b"cup=x", b"XT=1"]));
         assert!(term.flags.contains(TermFlags::TERM_VT100LIKE));
@@ -1055,12 +1054,12 @@ mod tests {
         let (term, feat) = created(&with);
         // A name that is no feature ends its list, not the others.
         assert_eq!(feat.names(), "bpaste,focus,overline,RGB,sync,title,usstyle");
-        assert!(term.has(TTYC_SYNC));
-        assert!(term.has(TTYC_SMOL));
-        assert!(term.has(TTYC_SETRGBF));
+        assert!(term.has(TtyCodeCode::Sync));
+        assert!(term.has(TtyCodeCode::Smol));
+        assert!(term.has(TtyCodeCode::Setrgbf));
         assert!(term.flags.contains(TermFlags::TERM_RGBCOLOURS));
         assert!(term.flags.contains(TermFlags::TERM_256COLOURS));
-        assert!(!term.has(TTYC_CMG));
+        assert!(!term.has(TtyCodeCode::Cmg));
 
         let mut with = input(CAPS);
         with.colorterm = Some(b"xterm-256color");
@@ -1082,7 +1081,7 @@ mod tests {
         with.overrides = &["Tc:setrgbf=F:setrgbb=B"];
         let (term, feat) = created(&with);
         assert_eq!(feat.names(), "bpaste,focus,title");
-        assert_eq!(term.string(TTYC_SETRGBF), b"F");
+        assert_eq!(term.string(TtyCodeCode::Setrgbf), b"F");
     }
 
     #[test]
@@ -1092,8 +1091,8 @@ mod tests {
         with.feature_lists = &["cstyle"];
         with.overrides = &["Ss@:Se=mine"];
         let (term, _) = created(&with);
-        assert!(!term.has(TTYC_SS));
-        assert_eq!(term.string(TTYC_SE), b"mine");
+        assert!(!term.has(TtyCodeCode::Ss));
+        assert_eq!(term.string(TtyCodeCode::Se), b"mine");
     }
 
     #[test]
@@ -1101,14 +1100,14 @@ mod tests {
         let mut with = input(CAPS);
         with.overrides = &["csr=\\E[%i%p1%d;%p2%dr:Cs=\\E]12;%p1%s\\a:Ms=\\E]52;%p1%s;%p2%s\\a:cuf=\\E[%p1%dC:setrgbf=%p1%d/%p2%d/%p3%d"];
         let (term, _) = created(&with);
-        assert_eq!(term.string_ii(TTYC_CUP, 2, 9), b"\x1b[3;10H");
-        assert_eq!(term.string_ii(TTYC_CSR, 0, 23), b"\x1b[1;24r");
-        assert_eq!(term.string_i(TTYC_CUF, 7), b"\x1b[7C");
-        assert_eq!(term.string_iii(TTYC_SETRGBF, 1, 2, 3), b"1/2/3");
-        assert_eq!(term.string_s(TTYC_CS, b"red"), b"\x1b]12;red\x07");
-        assert_eq!(term.string_ss(TTYC_MS, b"c", b"dGV4dA=="), b"\x1b]52;c;dGV4dA==\x07");
+        assert_eq!(term.string_ii(TtyCodeCode::Cup, 2, 9), b"\x1b[3;10H");
+        assert_eq!(term.string_ii(TtyCodeCode::Csr, 0, 23), b"\x1b[1;24r");
+        assert_eq!(term.string_i(TtyCodeCode::Cuf, 7), b"\x1b[7C");
+        assert_eq!(term.string_iii(TtyCodeCode::Setrgbf, 1, 2, 3), b"1/2/3");
+        assert_eq!(term.string_s(TtyCodeCode::Cs, b"red"), b"\x1b]12;red\x07");
+        assert_eq!(term.string_ss(TtyCodeCode::Ms, b"c", b"dGV4dA=="), b"\x1b]52;c;dGV4dA==\x07");
         // A capability the terminal lacks expands to nothing.
-        assert_eq!(term.string_i(TTYC_CUB, 3), b"");
+        assert_eq!(term.string_i(TtyCodeCode::Cub, 3), b"");
     }
 
     #[test]
@@ -1116,23 +1115,23 @@ mod tests {
         let (term, _) = created(&input(CAPS));
         let line = |code: TtyCodeCode| term.describe_index(code as usize);
         assert_eq!(
-            line(TTYC_CLEAR),
-            format!("{:4}: clear: (string) \\033[H\\033[J", TTYC_CLEAR as usize)
+            line(TtyCodeCode::Clear),
+            format!("{:4}: clear: (string) \\033[H\\033[J", TtyCodeCode::Clear as usize)
         );
         assert_eq!(
-            line(TTYC_COLORS),
-            format!("{:4}: colors: (number) 8", TTYC_COLORS as usize)
+            line(TtyCodeCode::Colors),
+            format!("{:4}: colors: (number) 8", TtyCodeCode::Colors as usize)
         );
-        assert_eq!(line(TTYC_AM), format!("{:4}: am: (flag) true", TTYC_AM as usize));
-        assert_eq!(line(TTYC_BCE), format!("{:4}: bce: (flag) false", TTYC_BCE as usize));
-        assert_eq!(line(TTYC_XT), format!("{:4}: XT: [missing]", TTYC_XT as usize));
+        assert_eq!(line(TtyCodeCode::Am), format!("{:4}: am: (flag) true", TtyCodeCode::Am as usize));
+        assert_eq!(line(TtyCodeCode::Bce), format!("{:4}: bce: (flag) false", TtyCodeCode::Bce as usize));
+        assert_eq!(line(TtyCodeCode::Xt), format!("{:4}: XT: [missing]", TtyCodeCode::Xt as usize));
         // A string shows at most 127 bytes of its printed form.
         let mut with = input(CAPS);
         let long = format!("bel={}", "\\E[1m".repeat(40));
         let lists = [long.as_str()];
         with.overrides = &lists;
         let (term, _) = created(&with);
-        let line = term.describe_index(TTYC_BEL as usize);
+        let line = term.describe_index(TtyCodeCode::Bel as usize);
         let shown = line.split("(string) ").nth(1).unwrap_or("");
         assert_eq!(shown, "\\033[1m".repeat(18));
     }

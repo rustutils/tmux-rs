@@ -51,12 +51,12 @@ pub enum Action {
     Key(KeyCode),
 }
 
-const UP: KeyCode = Keyc::KEYC_UP as KeyCode;
-const DOWN: KeyCode = Keyc::KEYC_DOWN as KeyCode;
-const PPAGE: KeyCode = Keyc::KEYC_PPAGE as KeyCode;
-const NPAGE: KeyCode = Keyc::KEYC_NPAGE as KeyCode;
-const HOME: KeyCode = Keyc::KEYC_HOME as KeyCode;
-const END: KeyCode = Keyc::KEYC_END as KeyCode;
+const UP: KeyCode = Keyc::Up as KeyCode;
+const DOWN: KeyCode = Keyc::Down as KeyCode;
+const PPAGE: KeyCode = Keyc::PPage as KeyCode;
+const NPAGE: KeyCode = Keyc::NPage as KeyCode;
+const HOME: KeyCode = Keyc::Home as KeyCode;
+const END: KeyCode = Keyc::End as KeyCode;
 
 const fn ctrl(c: u8) -> KeyCode {
     c as KeyCode | KEYC_CTRL

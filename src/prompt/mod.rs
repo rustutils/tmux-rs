@@ -320,22 +320,22 @@ fn keypad_key(key: KeyCode) -> KeyCode {
         return key;
     }
     let text = match key {
-        k if k == Keyc::KEYC_KP_SLASH as KeyCode => b'/',
-        k if k == Keyc::KEYC_KP_STAR as KeyCode => b'*',
-        k if k == Keyc::KEYC_KP_MINUS as KeyCode => b'-',
-        k if k == Keyc::KEYC_KP_SEVEN as KeyCode => b'7',
-        k if k == Keyc::KEYC_KP_EIGHT as KeyCode => b'8',
-        k if k == Keyc::KEYC_KP_NINE as KeyCode => b'9',
-        k if k == Keyc::KEYC_KP_PLUS as KeyCode => b'+',
-        k if k == Keyc::KEYC_KP_FOUR as KeyCode => b'4',
-        k if k == Keyc::KEYC_KP_FIVE as KeyCode => b'5',
-        k if k == Keyc::KEYC_KP_SIX as KeyCode => b'6',
-        k if k == Keyc::KEYC_KP_ONE as KeyCode => b'1',
-        k if k == Keyc::KEYC_KP_TWO as KeyCode => b'2',
-        k if k == Keyc::KEYC_KP_THREE as KeyCode => b'3',
-        k if k == Keyc::KEYC_KP_ENTER as KeyCode => b'\r',
-        k if k == Keyc::KEYC_KP_ZERO as KeyCode => b'0',
-        k if k == Keyc::KEYC_KP_PERIOD as KeyCode => b'.',
+        k if k == Keyc::KpSlash as KeyCode => b'/',
+        k if k == Keyc::KpStar as KeyCode => b'*',
+        k if k == Keyc::KpMinus as KeyCode => b'-',
+        k if k == Keyc::KpSeven as KeyCode => b'7',
+        k if k == Keyc::KpEight as KeyCode => b'8',
+        k if k == Keyc::KpNine as KeyCode => b'9',
+        k if k == Keyc::KpPlus as KeyCode => b'+',
+        k if k == Keyc::KpFour as KeyCode => b'4',
+        k if k == Keyc::KpFive as KeyCode => b'5',
+        k if k == Keyc::KpSix as KeyCode => b'6',
+        k if k == Keyc::KpOne as KeyCode => b'1',
+        k if k == Keyc::KpTwo as KeyCode => b'2',
+        k if k == Keyc::KpThree as KeyCode => b'3',
+        k if k == Keyc::KpEnter as KeyCode => b'\r',
+        k if k == Keyc::KpZero as KeyCode => b'0',
+        k if k == Keyc::KpPeriod as KeyCode => b'.',
         _ => return key,
     };
     KeyCode::from(text)
@@ -361,16 +361,16 @@ enum Translated {
     Append(KeyCode),
 }
 
-const UP: KeyCode = Keyc::KEYC_UP as KeyCode;
-const DOWN: KeyCode = Keyc::KEYC_DOWN as KeyCode;
-const LEFT: KeyCode = Keyc::KEYC_LEFT as KeyCode;
-const RIGHT: KeyCode = Keyc::KEYC_RIGHT as KeyCode;
-const HOME: KeyCode = Keyc::KEYC_HOME as KeyCode;
-const END: KeyCode = Keyc::KEYC_END as KeyCode;
-const BSPACE: KeyCode = Keyc::KEYC_BSPACE as KeyCode;
-const DC: KeyCode = Keyc::KEYC_DC as KeyCode;
-const PPAGE: KeyCode = Keyc::KEYC_PPAGE as KeyCode;
-const NPAGE: KeyCode = Keyc::KEYC_NPAGE as KeyCode;
+const UP: KeyCode = Keyc::Up as KeyCode;
+const DOWN: KeyCode = Keyc::Down as KeyCode;
+const LEFT: KeyCode = Keyc::Left as KeyCode;
+const RIGHT: KeyCode = Keyc::Right as KeyCode;
+const HOME: KeyCode = Keyc::Home as KeyCode;
+const END: KeyCode = Keyc::End as KeyCode;
+const BSPACE: KeyCode = Keyc::BSpace as KeyCode;
+const DC: KeyCode = Keyc::Dc as KeyCode;
+const PPAGE: KeyCode = Keyc::PPage as KeyCode;
+const NPAGE: KeyCode = Keyc::NPage as KeyCode;
 const ESCAPE: KeyCode = 0x1b;
 
 impl Prompt {

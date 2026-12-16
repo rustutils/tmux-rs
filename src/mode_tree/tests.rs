@@ -257,7 +257,7 @@ fn left_collapses_then_goes_to_the_parent() {
     let specs = sessions();
     let mut tree = built(&specs);
     tree.key(ch('3'), false);
-    assert_eq!(press(&mut tree, &specs, Keyc::KEYC_LEFT as KeyCode), TreeKey::Rebuild);
+    assert_eq!(press(&mut tree, &specs, Keyc::Left as KeyCode), TreeKey::Rebuild);
     assert_eq!(current_name(&tree), "a1");
     assert_eq!(picture(&tree)[2], "  a1+");
     press(&mut tree, &specs, ch('-'));
@@ -305,7 +305,7 @@ fn pages_home_and_end() {
     let specs: Vec<Spec> = (0..50).map(|i| spec(&format!("i{i}"), i, vec![])).collect();
     let mut tree = built(&specs);
     tree.height = 10;
-    tree.key(Keyc::KEYC_NPAGE as KeyCode, false);
+    tree.key(Keyc::NPage as KeyCode, false);
     assert_eq!((tree.current, tree.offset), (10, 1));
     tree.key(ch('G'), false);
     assert_eq!((tree.current, tree.offset), (49, 40));
@@ -510,14 +510,14 @@ fn keys_that_need_the_mode_come_back() {
 fn the_help_opens_with_f1_and_c_h_and_any_other_key_closes_it() {
     let specs = sessions();
     let mut tree = built(&specs);
-    for open in [Keyc::KEYC_F1 as KeyCode, b'h' as KeyCode | KEYC_CTRL] {
+    for open in [Keyc::F1 as KeyCode, b'h' as KeyCode | KEYC_CTRL] {
         assert_eq!(tree.key(open, false), TreeKey::Pass);
         assert!(tree.help);
         // Mouse and focus keys leave it open.
         for ignored in [
             crate::key_codes::KEYC_MOUSEDOWN1_PANE,
-            Keyc::KEYC_FOCUS_IN as KeyCode,
-            Keyc::KEYC_FOCUS_OUT as KeyCode,
+            Keyc::FocusIn as KeyCode,
+            Keyc::FocusOut as KeyCode,
         ] {
             assert!(!tree.help_key(ignored));
             assert!(tree.help);
@@ -678,10 +678,10 @@ const KEYS: &[KeyCode] = &[
     'v' as KeyCode,
     '1' as KeyCode,
     '5' as KeyCode,
-    Keyc::KEYC_PPAGE as KeyCode,
-    Keyc::KEYC_NPAGE as KeyCode,
-    Keyc::KEYC_HOME as KeyCode,
-    Keyc::KEYC_END as KeyCode,
+    Keyc::PPage as KeyCode,
+    Keyc::NPage as KeyCode,
+    Keyc::Home as KeyCode,
+    Keyc::End as KeyCode,
     't' as KeyCode | KEYC_CTRL,
     '-' as KeyCode | KEYC_META,
     '+' as KeyCode | KEYC_META,

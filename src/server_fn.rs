@@ -175,7 +175,7 @@ pub unsafe fn server_lock_client(c: *mut Client) {
 
         (*c).with_tty(|tty| {
             tty_stop_tty(tty);
-            for code in [TtyCodeCode::TTYC_SMCUP, TtyCodeCode::TTYC_CLEAR, TtyCodeCode::TTYC_E3] {
+            for code in [TtyCodeCode::Smcup, TtyCodeCode::Clear, TtyCodeCode::E3] {
                 tty_raw(tty, tty_term_string(tty.term(), code));
             }
         });
