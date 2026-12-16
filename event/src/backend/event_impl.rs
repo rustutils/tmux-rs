@@ -316,7 +316,6 @@ use calloop::{EventLoop, Interest, LoopHandle, Mode, PostAction, RegistrationTok
 use tmux_log::log_debug;
 
 use super::super::{EV_READ, EV_SIGNAL, EV_TIMEOUT, EV_WRITE, EVLOOP_NONBLOCK, EventLogCb};
-use super::EventBase;
 
 /// A ready event notification, queued when a calloop source fires.
 struct ReadyEvent {
@@ -459,12 +458,6 @@ fn install_loop() -> io::Result<()> {
     Ok(())
 }
 
-/// The value handed out as `*mut EventBase`. Callers only pass it on and
-/// compare it with null, it is never dereferenced.
-fn base_marker() -> *mut EventBase {
-    std::ptr::NonNull::<EventBase>::dangling().as_ptr()
-}
-
 #[cfg(target_os = "linux")]
 fn signal_from_number(signum: c_int) -> Option<Signal> {
     match signum {
@@ -508,26 +501,16 @@ fn pipe_nonblock() -> io::Result<(OwnedFd, OwnedFd)> {
 // ---------------------------------------------------------------------------
 
 /// Creates the event loop for this thread.
-pub unsafe fn event_init() -> *mut EventBase {
-    match install_loop() {
-        Ok(()) => {
-            log_debug!("event_init: calloop pid={}", std::process::id());
-            base_marker()
-        }
-        Err(e) => {
-            log_debug!("event_init: calloop failed: {e}");
-            std::ptr::null_mut()
-        }
-    }
+pub fn event_init() -> io::Result<()> {
+    install_loop()
+        .inspect(|()| log_debug!("event_init: calloop pid={}", std::process::id()))
+        .inspect_err(|e| log_debug!("event_init: calloop failed: {e}"))
 }
 
 /// Replaces the event loop after fork. The old loop's epoll fd is an
 /// inherited copy and does not work correctly in the child.
-pub unsafe fn event_reinit(_base: *mut EventBase) -> c_int {
-    match install_loop() {
-        Ok(()) => 0,
-        Err(_) => -1,
-    }
+pub fn event_reinit() -> io::Result<()> {
+    install_loop()
 }
 
 /// Waits for events once and runs their callbacks.
@@ -667,7 +650,7 @@ mod tests {
     /// because dispatch called it through a reference into the map.
     #[test]
     fn timer_callback_can_drop_its_own_handle() {
-        unsafe { event_init() };
+        event_init().unwrap();
         let slot: Rc<RefCell<Option<TimerHandle>>> = Rc::new(RefCell::new(None));
         let fired = Rc::new(Cell::new(0));
         let extra: Rc<RefCell<Vec<TimerHandle>>> = Rc::new(RefCell::new(Vec::new()));
@@ -699,7 +682,7 @@ mod tests {
     /// in a later iteration.
     #[test]
     fn timer_callback_can_register_an_fd() {
-        unsafe { event_init() };
+        event_init().unwrap();
         let (read_fd, write_fd) = pipe_pair();
         let io_fired = Rc::new(Cell::new(0));
         let io_handle: Rc<RefCell<Option<IoHandle>>> = Rc::new(RefCell::new(None));
@@ -729,7 +712,7 @@ mod tests {
     /// though the fd stays readable.
     #[test]
     fn io_callback_can_drop_its_own_handle() {
-        unsafe { event_init() };
+        event_init().unwrap();
         let (read_fd, write_fd) = pipe_pair();
         let slot: Rc<RefCell<Option<IoHandle>>> = Rc::new(RefCell::new(None));
         let fired = Rc::new(Cell::new(0));
@@ -756,7 +739,7 @@ mod tests {
     /// not find it borrowed.
     #[test]
     fn dropping_a_callback_that_owns_handles() {
-        unsafe { event_init() };
+        event_init().unwrap();
         let inner_fired = Rc::new(Cell::new(0));
         let f = inner_fired.clone();
         let inner = timer_add(
@@ -781,7 +764,7 @@ mod tests {
     /// A deferred callback may register a timer and defer more work.
     #[test]
     fn deferred_callback_can_register_events() {
-        unsafe { event_init() };
+        event_init().unwrap();
         let order: Rc<RefCell<Vec<&str>>> = Rc::new(RefCell::new(Vec::new()));
         let timer: Rc<RefCell<Option<TimerHandle>>> = Rc::new(RefCell::new(None));
 
@@ -812,7 +795,7 @@ mod tests {
     /// that were ready, and a pass with deferred work does not wait.
     #[test]
     fn deferred_work_runs_in_the_same_pass() {
-        unsafe { event_init() };
+        event_init().unwrap();
         let order: Rc<RefCell<Vec<&str>>> = Rc::new(RefCell::new(Vec::new()));
 
         let o = order.clone();
@@ -887,7 +870,7 @@ mod tests {
         let f = fired.clone();
         // SAFETY: the loop is set up and run on this thread only.
         let _handle = unsafe {
-            event_init();
+            event_init().unwrap();
             let handle = io_register(
                 file.1.as_raw_fd(),
                 crate::EV_READ,

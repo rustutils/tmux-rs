@@ -17,7 +17,7 @@ use std::mem::{size_of, zeroed};
 use std::ptr::null_mut;
 use std::time::Duration;
 
-use tmux_event::{EV_READ, EventBase, IoHandle, TimerHandle, event_reinit, io_register, timer_add};
+use tmux_event::{EV_READ, IoHandle, TimerHandle, event_reinit, io_register, timer_add};
 use tmux_log::{fatal, fatalx, log_close, log_get_level};
 
 use crate::cmd::cmd_find::{cmd_find_clear_state, cmd_find_valid_state};
@@ -238,7 +238,6 @@ unsafe fn server_tidy_fire() {
 pub unsafe fn server_start(
     client: *mut TmuxProc,
     flags: ClientFlag,
-    base: *mut EventBase,
     lockfd: c_int,
     lockfile: Option<&CStr>,
 ) -> c_int {
@@ -297,8 +296,8 @@ pub unsafe fn server_start(
         proc_clear_signals(client, 0);
         SERVER_CLIENT_FLAGS = flags;
 
-        if event_reinit(base) != 0 {
-            fatalx("event_reinit failed");
+        if let Err(e) = event_reinit() {
+            fatalx(&format!("event_reinit failed: {e}"));
         }
         SERVER_PROC = proc_start(c"server");
 

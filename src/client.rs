@@ -18,7 +18,7 @@ use std::ffi::{CStr, CString, c_ulonglong, c_void};
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 
-use tmux_event::{Evbuffer, EventBase};
+use tmux_event::Evbuffer;
 use tmux_log::{fatal, fatalx};
 use tmux_protocol::{MsgCommand, MsgType, PROTOCOL_VERSION};
 
@@ -108,7 +108,7 @@ pub unsafe fn client_get_lock(lockfile: &CStr) -> i32 {
     }
 }
 
-pub unsafe fn client_connect(base: *mut EventBase, path: *const u8, flags: ClientFlag) -> i32 {
+pub unsafe fn client_connect(path: *const u8, flags: ClientFlag) -> i32 {
     unsafe {
         let mut sa: sockaddr_un = zeroed();
         let mut fd;
@@ -175,7 +175,7 @@ pub unsafe fn client_connect(base: *mut EventBase, path: *const u8, flags: Clien
                         close(lockfd);
                         return -1;
                     }
-                    fd = server_start(CLIENT_PROC, flags, base, lockfd, lockfile.as_deref());
+                    fd = server_start(CLIENT_PROC, flags, lockfd, lockfile.as_deref());
                 }
 
                 break 'retry;
@@ -237,7 +237,6 @@ unsafe fn client_exit() {
 
 #[expect(clippy::deref_addrof)]
 pub unsafe fn client_main(
-    base: *mut EventBase,
     argv: &[CString],
     mut flags: ClientFlag,
     feat: i32,
@@ -291,14 +290,14 @@ pub unsafe fn client_main(
                 fn systemd_activated() -> i32;
             }
             if systemd_activated() != 0 {
-                fd = server_start(CLIENT_PROC, flags, base, 0, None);
+                fd = server_start(CLIENT_PROC, flags, 0, None);
             } else {
-                fd = client_connect(base, socket_path().as_ptr().cast(), CLIENT_FLAGS);
+                fd = client_connect(socket_path().as_ptr().cast(), CLIENT_FLAGS);
             }
         }
         #[cfg(not(feature = "systemd"))]
         {
-            fd = client_connect(base, socket_path().as_ptr().cast(), CLIENT_FLAGS);
+            fd = client_connect(socket_path().as_ptr().cast(), CLIENT_FLAGS);
         }
         if fd == -1 {
             if errno!() == ECONNREFUSED {

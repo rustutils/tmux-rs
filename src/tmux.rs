@@ -38,7 +38,6 @@ use crate::options::{
     Options, options_create, options_default, options_set_number, options_set_string,
 };
 use crate::options_table::OPTIONS_TABLE;
-use crate::osdep::osdep_event_init;
 use crate::timestamp::Timestamp;
 use crate::{
     _PATH_BSHELL, _s, ClientFlag, ModeKey, TMUX_CONF, TMUX_SOCK, c, cstr_to_str, libc, tty_features,
@@ -562,8 +561,13 @@ pub unsafe fn tmux_main(args: Vec<std::ffi::OsString>) {
         };
         _ = SOCKET_PATH.set(path);
 
+        if let Err(e) = tmux_event::event_init() {
+            eprintln!("can't create event loop: {e}");
+            std::process::exit(1);
+        }
+
         // Pass control to the client.
-        std::process::exit(client_main(osdep_event_init(), &command, flags, feat.bits()))
+        std::process::exit(client_main(&command, flags, feat.bits()))
     }
 }
 

@@ -7,16 +7,10 @@ mod event_impl;
 
 use std::ffi::{c_int, c_void};
 
-use crate::Evbuffer;
-
-/// Opaque `event_base` handle.
-#[derive(Debug, Copy, Clone)]
-pub struct EventBase {
-    _unused: [u8; 0],
-}
-
 // Re-export all public API functions.
 pub use event_impl::*;
+
+use crate::Evbuffer;
 
 // ---------------------------------------------------------------------------
 // Evbuffer shim functions that bridge the C-shaped API to Evbuffer methods.

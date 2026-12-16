@@ -12,7 +12,6 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use tmux_event::{EventBase, event_init};
 
 use crate::libc;
 use crate::libc::pid_t;
@@ -56,19 +55,6 @@ pub fn osdep_get_cwd(fd: i32) -> Option<std::path::PathBuf> {
     None
 }
 
-#[cfg(target_os = "linux")]
-pub unsafe fn osdep_event_init() -> *mut EventBase {
-    unsafe {
-        // On Linux, epoll doesn't work on /dev/null (yes, really).
-        std::env::set_var("EVENT_NOEPOLL", "1");
-
-        let base = event_init();
-
-        std::env::remove_var("EVENT_NOEPOLL");
-
-        base
-    }
-}
 
 // osdep darwin
 
@@ -145,22 +131,6 @@ pub fn osdep_get_cwd(fd: i32) -> Option<std::path::PathBuf> {
     Some(std::ffi::OsStr::from_bytes(&bytes[..len]).into())
 }
 
-#[cfg(target_os = "macos")]
-pub unsafe fn osdep_event_init() -> *mut EventBase {
-    unsafe {
-        // On OS X, kqueue and poll are both completely broken and don't
-        // work on anything except socket file descriptors (yes, really).
-        std::env::set_var("EVENT_NOKQUEUE", "1");
-        std::env::set_var("EVENT_NOPOLL", "1");
-
-        let base: *mut EventBase = event_init();
-
-        std::env::remove_var("EVENT_NOKQUEUE");
-        std::env::remove_var("EVENT_NOPOLL");
-
-        base
-    }
-}
 
 // osdep freebsd
 
@@ -276,17 +246,3 @@ pub fn osdep_get_cwd(fd: i32) -> Option<std::path::PathBuf> {
     Some(std::ffi::OsStr::from_bytes(&path).into())
 }
 
-#[cfg(target_os = "freebsd")]
-pub unsafe fn osdep_event_init() -> *mut EventBase {
-    unsafe {
-        // On some versions of FreeBSD, kqueue doesn't work properly on
-        // tty file descriptors.
-        std::env::set_var("EVENT_NOKQUEUE", "1");
-
-        let base = event_init();
-
-        std::env::remove_var("EVENT_NOKQUEUE");
-
-        base
-    }
-}
