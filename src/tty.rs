@@ -11,7 +11,6 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::ffi::c_int;
 use std::os::fd::AsRawFd;
 use std::rc::Rc;
 use std::time::Duration;
@@ -103,7 +102,7 @@ pub fn tty_create_log() {
 impl Tty {
     /// The terminal's fd for the event loop and the buffers, -1 when it
     /// has none.
-    pub(crate) fn raw_fd(&self) -> c_int {
+    pub(crate) fn raw_fd(&self) -> i32 {
         self.fd.as_ref().map_or(-1, AsRawFd::as_raw_fd)
     }
 
@@ -345,7 +344,7 @@ fn tty_write_callback_fire(cid: ClientId) {
 
 /// Arms the one-shot write event of the tty of client `cid`, on `fd`,
 /// unless `event_out` holds it already.
-fn tty_arm_write(event_out: &mut Option<IoHandle>, fd: c_int, cid: ClientId) {
+fn tty_arm_write(event_out: &mut Option<IoHandle>, fd: i32, cid: ClientId) {
     if event_out.is_none() {
         *event_out = io_register(
             fd,
@@ -749,7 +748,7 @@ pub fn tty_raw(tty: &Tty, mut s: &[u8]) {
 /// borrowed apart from the state the writer holds.
 pub(crate) struct TtyBuffer<'a> {
     client: ClientId,
-    fd: c_int,
+    fd: i32,
     utf8: bool,
     flags: &'a mut TtyFlags,
     out: &'a mut Evbuffer,

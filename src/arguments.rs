@@ -29,7 +29,7 @@
 //! display and serialization.
 
 use std::collections::BTreeMap;
-use std::ffi::{CStr, CString, c_int, c_uchar, c_uint};
+use std::ffi::{CStr, CString};
 use std::ptr::{NonNull, null, null_mut};
 use std::sync::atomic;
 
@@ -51,13 +51,13 @@ use crate::{
     _s, ArgsParse, ArgsParseType, ArgsValue, CmdListInner, CmdParseInput, CmdParseResult, c,
 };
 
-const ARGS_ENTRY_OPTIONAL_VALUE: c_int = 1;
+const ARGS_ENTRY_OPTIONAL_VALUE: i32 = 1;
 pub struct ArgsEntry {
-    pub flag: c_uchar,
+    pub flag: u8,
     pub values: Vec<ArgsValue>,
-    pub count: c_uint,
+    pub count: u32,
 
-    pub flags: c_int,
+    pub flags: i32,
 }
 
 pub struct Args {
@@ -75,7 +75,7 @@ pub struct ArgsCommandState<'a> {
     pub wait: bool,
 }
 
-pub unsafe fn args_find(args: *mut Args, flag: c_uchar) -> *mut ArgsEntry {
+pub unsafe fn args_find(args: *mut Args, flag: u8) -> *mut ArgsEntry {
     unsafe {
         (*args)
             .tree
@@ -84,7 +84,7 @@ pub unsafe fn args_find(args: *mut Args, flag: c_uchar) -> *mut ArgsEntry {
     }
 }
 
-pub fn args_find_ref(args: &Args, flag: c_uchar) -> Option<&ArgsEntry> {
+pub fn args_find_ref(args: &Args, flag: u8) -> Option<&ArgsEntry> {
     args.tree.get(&flag).map(|e| &**e)
 }
 
@@ -151,7 +151,7 @@ pub unsafe fn args_parse_flag_argument(
             let Some(argument) = argument else {
                 if optional_argument {
                     log_debug!("{}: -{} (optional)", "args_parse_flag_argument", flag);
-                    args_set(args, flag as c_uchar, None, ARGS_ENTRY_OPTIONAL_VALUE);
+                    args_set(args, flag as u8, None, ARGS_ENTRY_OPTIONAL_VALUE);
                     return Ok(());
                 }
                 return Err(format!("-{} expects an argument", flag as u8 as char));
@@ -165,7 +165,7 @@ pub unsafe fn args_parse_flag_argument(
                 && (*next == b'-' || next.is_ascii_alphabetic())
             {
                 log_debug!("{}: -{} (optional)", "args_parse_flag_argument", flag);
-                args_set(args, flag as c_uchar, None, ARGS_ENTRY_OPTIONAL_VALUE);
+                args_set(args, flag as u8, None, ARGS_ENTRY_OPTIONAL_VALUE);
                 return Ok(());
             }
 
@@ -175,7 +175,7 @@ pub unsafe fn args_parse_flag_argument(
 
         let s = args_value_as_string(&value);
         log_debug!("{}: -{} = {}", "args_parse_flag_argument", flag, _s(s));
-        args_set(args, flag as c_uchar, Some(value), 0);
+        args_set(args, flag as u8, Some(value), 0);
     }
 
     Ok(())
@@ -211,7 +211,7 @@ pub unsafe fn args_parse_flags(
         }
 
         loop {
-            let flag = *string as c_uchar;
+            let flag = *string;
             string = string.add(1);
             if flag == b'\0' {
                 return Ok(0);
@@ -534,7 +534,7 @@ pub unsafe fn args_has(args: *mut Args, flag: char) -> bool {
     }
 }
 
-pub unsafe fn args_set(args: *mut Args, flag: c_uchar, value: Option<ArgsValue>, flags: i32) {
+pub unsafe fn args_set(args: *mut Args, flag: u8, value: Option<ArgsValue>, flags: i32) {
     unsafe {
         let entry = (*args).tree.entry(flag).or_insert_with(|| {
             Box::new(ArgsEntry {

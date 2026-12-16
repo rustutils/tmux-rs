@@ -14,7 +14,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::ffi::{CStr, CString, c_int, c_long, c_uint, c_void};
+use std::ffi::{CStr, CString, c_int, c_void};
 use std::mem::{MaybeUninit, size_of, zeroed};
 use std::os::unix::ffi::OsStrExt;
 use std::ptr::{null, null_mut};
@@ -103,8 +103,8 @@ pub unsafe fn job_run(
     freecb: JobFreeCb,
     data: *mut c_void,
     flags: JobFlag,
-    sx: c_int,
-    sy: c_int,
+    sx: i32,
+    sy: i32,
 ) -> Option<JobId> {
     let __func__ = "job_run";
     unsafe {
@@ -354,7 +354,7 @@ pub unsafe fn job_free(id: JobId) {
 }
 
 /// Tells a job on a pty its new size.
-pub unsafe fn job_resize(id: JobId, sx: c_uint, sy: c_uint) {
+pub unsafe fn job_resize(id: JobId, sx: u32, sy: u32) {
     unsafe {
         let Some(job) = job_ptr(id) else {
             return;
@@ -482,7 +482,7 @@ pub unsafe fn job_check_died(pid: pid_t, status: i32) {
             "job died {}: {} pid {}",
             id.0,
             String::from_utf8_lossy(&(*job).info.cmd),
-            pid as c_long
+            pid
         );
         if (*job).info.exited(status) == JobStep::Complete {
             if let Some(completecb) = (*job).completecb {

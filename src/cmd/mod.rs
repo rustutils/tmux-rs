@@ -11,7 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::ffi::{CString, c_int, c_uint};
+use std::ffi::{CString};
 use std::ptr::NonNull;
 
 use crate::arguments::{Args, args_copy, args_escape, args_free, args_parse, args_print};
@@ -308,7 +308,7 @@ pub fn cmd_pack_argv(argv: &[CString]) -> Vec<u8> {
 
 /// Unpacks `argc` arguments from a command message's `buf`, or None if
 /// they do not fit or there are too many.
-pub fn cmd_unpack_argv(buf: &[u8], argc: c_int) -> Option<Vec<CString>> {
+pub fn cmd_unpack_argv(buf: &[u8], argc: i32) -> Option<Vec<CString>> {
     if argc == 0 {
         return Some(Vec::new());
     }
@@ -357,7 +357,7 @@ pub unsafe fn cmd_get_args(cmd: *mut Cmd) -> *mut Args {
     unsafe { (*cmd).args }
 }
 
-pub unsafe fn cmd_get_group(cmd: *const Cmd) -> c_uint {
+pub unsafe fn cmd_get_group(cmd: *const Cmd) -> u32 {
     unsafe { (*cmd).group }
 }
 
@@ -431,7 +431,7 @@ pub fn cmd_find(name: &[u8]) -> Result<&'static CmdEntry, ByteText> {
 pub unsafe fn cmd_parse(
     values: &[ArgsValue],
     file: Option<&str>,
-    line: c_uint,
+    line: u32,
     parse_flags: CmdParseInputFlags,
 ) -> Result<*mut Cmd, ByteText> {
     unsafe {
@@ -623,14 +623,14 @@ pub unsafe fn cmd_list_copy(
 }
 
 /// Flag for [`cmd_list_print`]: escape the separators for use in a shell.
-pub const CMD_LIST_PRINT_ESCAPED: c_int = 0x1;
+pub const CMD_LIST_PRINT_ESCAPED: i32 = 0x1;
 /// Flag for [`cmd_list_print`]: separate every command with a single semicolon,
 /// also between groups.
-pub const CMD_LIST_PRINT_NO_GROUPS: c_int = 0x2;
+pub const CMD_LIST_PRINT_NO_GROUPS: i32 = 0x2;
 
 /// Prints a command list as text. Groups are separated by a double
 /// semicolon unless `flags` has [`CMD_LIST_PRINT_NO_GROUPS`].
-pub unsafe fn cmd_list_print(cmdlist: &CmdListInner, flags: c_int) -> String {
+pub unsafe fn cmd_list_print(cmdlist: &CmdListInner, flags: i32) -> String {
     let escaped = flags & CMD_LIST_PRINT_ESCAPED != 0;
     let no_groups = flags & CMD_LIST_PRINT_NO_GROUPS != 0;
     let single_separator = if escaped { " \\; " } else { " ; " };
@@ -674,10 +674,10 @@ pub unsafe fn cmd_list_any_have(cmdlist: *mut CmdListInner, flag: CmdFlag) -> bo
 pub unsafe fn cmd_mouse_at(
     wp: *mut WindowPane,
     m: &MouseEvent,
-    xp: *mut c_uint,
-    yp: *mut c_uint,
-    last: c_int,
-) -> c_int {
+    xp: *mut u32,
+    yp: *mut u32,
+    last: i32,
+) -> i32 {
     unsafe {
         let x: u32;
         let mut y: u32;
@@ -784,7 +784,7 @@ pub unsafe fn cmd_mouse_pane(
 
 /// Replace the first `%%` and every `%idx` in `template` by `s`, returning
 /// a new string allocated with xmalloc. See `template_replace`.
-pub unsafe fn cmd_template_replace(template: *const u8, s: Option<&str>, idx: c_int) -> CString {
+pub unsafe fn cmd_template_replace(template: *const u8, s: Option<&str>, idx: i32) -> CString {
     unsafe {
         let template = std::ffi::CStr::from_ptr(template.cast()).to_bytes();
         template_replace_cstring(template, s.unwrap_or("").as_bytes(), idx)
@@ -792,7 +792,7 @@ pub unsafe fn cmd_template_replace(template: *const u8, s: Option<&str>, idx: c_
 }
 
 /// [`template_replace`] as a C string, without any NUL `s` brought in.
-pub fn template_replace_cstring(template: &[u8], s: &[u8], idx: c_int) -> CString {
+pub fn template_replace_cstring(template: &[u8], s: &[u8], idx: i32) -> CString {
     let mut out = template_replace(template, s, idx);
     out.retain(|&b| b != 0);
     CString::new(out).unwrap()
@@ -805,7 +805,7 @@ pub fn template_replace_cstring(template: &[u8], s: &[u8], idx: c_int) -> CStrin
 /// `"\$;~` get a backslash. Plain `%idx` is not escaped. Escaping `'` stops
 /// a session or window name from ending a quoted section and injecting
 /// commands (upstream a177d0f5).
-pub fn template_replace(template: &[u8], s: &[u8], idx: c_int) -> Vec<u8> {
+pub fn template_replace(template: &[u8], s: &[u8], idx: i32) -> Vec<u8> {
     #[derive(PartialEq)]
     enum Quote {
         None,
@@ -824,7 +824,7 @@ pub fn template_replace(template: &[u8], s: &[u8], idx: c_int) -> Vec<u8> {
             continue;
         }
         let mut quote = match template.get(i).copied() {
-            Some(d @ b'1'..=b'9') if c_int::from(d - b'0') == idx => {
+            Some(d @ b'1'..=b'9') if i32::from(d - b'0') == idx => {
                 i += 1;
                 Quote::None
             }

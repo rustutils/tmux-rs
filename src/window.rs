@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::collections::BTreeMap;
-use std::ffi::{CStr, CString, c_int, c_uchar, c_void};
+use std::ffi::{CStr, CString, c_int, c_void};
 use std::mem::{size_of, zeroed};
 use std::ptr::{NonNull, null_mut};
 use std::sync::atomic;
@@ -2304,7 +2304,7 @@ unsafe fn window_pane_input_callback(
 ) {
     unsafe {
         let cdata: *mut WindowPaneInputData = data as *mut WindowPaneInputData;
-        let buf: *mut c_uchar = EVBUFFER_DATA(buffer);
+        let buf: *mut u8 = EVBUFFER_DATA(buffer);
         let len: usize = EVBUFFER_LENGTH(buffer);
 
         let wp = window_pane_find_by_id((*cdata).wp);

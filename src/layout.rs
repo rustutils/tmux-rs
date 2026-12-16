@@ -22,7 +22,7 @@
 //! the main pane options), call the layout and carry out the
 //! [`LayoutEvent`]s it returns in order with [`layout_apply`]. Cells are
 //! named by [`LayoutCellId`], which find nothing once the cell is gone.
-use std::ffi::{CStr, CString, c_int, c_uint};
+use std::ffi::{CStr, CString};
 
 use crate::cmd::cmd_queue::CmdqItem;
 use crate::cmd::pane_op::{FloatingArgs, TiledSize, percentage_and_expand};
@@ -182,7 +182,7 @@ pub fn layout_free(w: &mut Window) {
 ///
 /// # Safety
 /// `w` must be a valid window.
-pub unsafe fn layout_resize(w: *mut Window, sx: c_uint, sy: c_uint) {
+pub unsafe fn layout_resize(w: *mut Window, sx: u32, sy: u32) {
     unsafe {
         let status = window_get_pane_status(&*w);
         // The panes from the top, each with the width of its border (one,
@@ -218,7 +218,7 @@ pub unsafe fn layout_resize_pane_to(wp: *mut WindowPane, type_: LayoutType, new_
 ///
 /// # Safety
 /// `w` must be a valid window.
-pub unsafe fn layout_resize_layout(w: *mut Window, lc: LayoutCellId, type_: LayoutType, change: c_int, opposite: bool) {
+pub unsafe fn layout_resize_layout(w: *mut Window, lc: LayoutCellId, type_: LayoutType, change: i32, opposite: bool) {
     unsafe {
         let status = window_get_pane_status(&*w);
         let events = (*w).state.layout.resize_layout(lc, type_, change, opposite, status);
@@ -231,7 +231,7 @@ pub unsafe fn layout_resize_layout(w: *mut Window, lc: LayoutCellId, type_: Layo
 ///
 /// # Safety
 /// `wp` must be a valid pane of a valid window.
-pub unsafe fn layout_resize_pane(wp: *mut WindowPane, type_: LayoutType, change: c_int, opposite: bool) {
+pub unsafe fn layout_resize_pane(wp: *mut WindowPane, type_: LayoutType, change: i32, opposite: bool) {
     unsafe {
         let w = window_pane_window(wp);
         let status = window_get_pane_status(&*w);

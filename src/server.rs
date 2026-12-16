@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::collections::BTreeMap;
-use std::ffi::{CStr, c_int};
+use std::ffi::{CStr};
 use std::mem::{size_of, zeroed};
 use std::ptr::null_mut;
 use std::time::Duration;
@@ -104,9 +104,9 @@ pub unsafe fn clients_count() -> usize {
             .count()
     }
 }
-pub static mut SERVER_FD: c_int = -1;
+pub static mut SERVER_FD: i32 = -1;
 pub static mut SERVER_CLIENT_FLAGS: ClientFlag = ClientFlag::empty();
-pub static mut SERVER_EXIT: c_int = 0;
+pub static mut SERVER_EXIT: i32 = 0;
 /// Accept event: either an `IoHandle` (listening for connections) or `TimerHandle` (retry timeout).
 pub static mut SERVER_EV_ACCEPT_IO: Option<IoHandle> = None;
 pub static mut SERVER_EV_ACCEPT_TIMER: Option<TimerHandle> = None;
@@ -152,7 +152,7 @@ pub unsafe fn server_check_marked() -> bool {
     unsafe { cmd_find_valid_state(&raw mut MARKED_PANE) }
 }
 
-pub unsafe fn server_create_socket(flags: ClientFlag) -> Result<c_int, String> {
+pub unsafe fn server_create_socket(flags: ClientFlag) -> Result<i32, String> {
     unsafe {
         'fail: {
             let mut sa: sockaddr_un = zeroed();
@@ -179,7 +179,7 @@ pub unsafe fn server_create_socket(flags: ClientFlag) -> Result<c_int, String> {
                 umask(S_IXUSR | S_IRWXG | S_IRWXO)
             };
 
-            let saved_errno: c_int;
+            let saved_errno: i32;
             if bind(fd, &raw const sa as _, size_of::<sockaddr_un>() as _) == -1 {
                 saved_errno = errno!();
                 close(fd);
@@ -236,9 +236,9 @@ unsafe fn server_tidy_fire() {
 
 pub unsafe fn server_start(
     flags: ClientFlag,
-    lockfd: c_int,
+    lockfd: i32,
     lockfile: Option<&CStr>,
-) -> c_int {
+) -> i32 {
     unsafe {
         let mut fd = 0;
         let mut set: sigset_t = zeroed();
@@ -460,7 +460,7 @@ unsafe fn server_send_exit() {
 pub unsafe fn server_update_socket() {
     thread_local! {
         /// Whether a session was attached at the last update, -1 at first.
-        static LAST: std::cell::Cell<c_int> = const { std::cell::Cell::new(-1) };
+        static LAST: std::cell::Cell<i32> = const { std::cell::Cell::new(-1) };
     }
     unsafe {
         let mut sb: stat = zeroed(); // TODO remove unecessary init
@@ -537,7 +537,7 @@ unsafe fn server_accept_fire(readable: bool) {
     }
 }
 
-pub unsafe fn server_add_accept(timeout: c_int) {
+pub unsafe fn server_add_accept(timeout: i32) {
     unsafe {
         if SERVER_FD == -1 {
             return;

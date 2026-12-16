@@ -13,7 +13,6 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::collections::BTreeMap;
-use std::ffi::c_ulonglong;
 use std::ptr::{NonNull, null_mut};
 use std::time::Duration;
 
@@ -462,7 +461,7 @@ pub unsafe fn control_check_age(
             __func__,
             (*c).name,
             (*wp).id,
-            age as c_ulonglong,
+            age as u64,
         );
 
         if (*c).flags.intersects(ClientFlag::CONTROL_PAUSEAFTER) {

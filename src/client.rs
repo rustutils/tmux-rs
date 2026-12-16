@@ -14,7 +14,7 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::ffi::{CStr, CString, c_ulonglong, c_void};
+use std::ffi::{CStr, CString, c_void};
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 
@@ -279,7 +279,7 @@ pub unsafe fn client_main(
         CLIENT_FLAGS = flags | ClientFlag::WRITE_ACK;
         log_debug!(
             "flags are {:#x}",
-            (*&raw mut CLIENT_FLAGS).bits() as c_ulonglong
+            (*&raw mut CLIENT_FLAGS).bits()
         );
 
         // #ifdef HAVE_SYSTEMD
@@ -836,7 +836,7 @@ unsafe fn client_dispatch_wait(imsg: *mut Imsg) {
                 );
                 log_debug!(
                     "new flags are {:#x}",
-                    (*&raw const CLIENT_FLAGS).bits() as c_ulonglong
+                    (*&raw const CLIENT_FLAGS).bits()
                 );
             }
             MsgType::Shell => {
@@ -910,7 +910,7 @@ unsafe fn client_dispatch_attached(imsg: *mut Imsg) {
                 );
                 log_debug!(
                     "new flags are {:#x}",
-                    (*&raw const CLIENT_FLAGS).bits() as c_ulonglong
+                    (*&raw const CLIENT_FLAGS).bits()
                 );
             }
             MsgType::Detach | MsgType::DetachKill => {

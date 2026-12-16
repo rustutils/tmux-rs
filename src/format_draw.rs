@@ -19,7 +19,6 @@
 //! screen, and writes what it returns with `screen_write`: the fill, the
 //! runs of cells at their columns, and the ranges.
 
-use std::ffi::{c_int, c_uint};
 
 use tmux_format::draw::{self, DrawHost, Drawn};
 use tmux_grid::GridCell;
@@ -96,10 +95,10 @@ impl DrawHost for ScreenHost {
 pub unsafe fn format_draw(
     octx: *mut ScreenWriteCtx,
     base: *const GridCell,
-    available: c_uint,
+    available: u32,
     expanded: &[u8],
     srs: *mut Vec<StyleRange>,
-    default_colours: c_int,
+    default_colours: i32,
 ) {
     // SAFETY: the caller passes a started context with a valid screen,
     // a valid base cell and null or valid ranges.

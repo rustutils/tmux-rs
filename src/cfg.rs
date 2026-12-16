@@ -11,7 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::ffi::{CString, c_int, c_void};
+use std::ffi::{CString, c_void};
 use std::ptr::{NonNull, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Mutex, atomic};
@@ -129,7 +129,7 @@ pub unsafe fn load_cfg(
     current: *mut CmdFindState,
     flags: CmdParseInputFlags,
     new_item: *mut *mut CmdqItem,
-) -> c_int {
+) -> i32 {
     unsafe {
         if !new_item.is_null() {
             *new_item = null_mut();

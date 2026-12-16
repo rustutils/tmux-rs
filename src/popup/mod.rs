@@ -15,7 +15,7 @@
 //! size and what the mouse does to them. This file runs the program,
 //! keeps its screen, draws it and passes keys on.
 
-use std::ffi::{CStr, CString, c_int, c_uint};
+use std::ffi::{CStr, CString};
 use std::mem::MaybeUninit;
 use std::ptr::null_mut;
 
@@ -577,10 +577,10 @@ pub unsafe fn popup_display(
     flags: PopupFlag,
     mut lines: BoxLines,
     done: Option<PopupDone>,
-    px: c_uint,
-    py: c_uint,
-    sx: c_uint,
-    sy: c_uint,
+    px: u32,
+    py: u32,
+    sx: u32,
+    sy: u32,
     env: Option<&Environ>,
     shellcmd: *const u8,
     argv: &[CString],
@@ -590,7 +590,7 @@ pub unsafe fn popup_display(
     s: *mut Session,
     style: *const u8,
     border_style: *const u8,
-) -> c_int {
+) -> i32 {
     unsafe {
         let o = if !s.is_null() {
             (*winlink_window((*s).curw_id())).options

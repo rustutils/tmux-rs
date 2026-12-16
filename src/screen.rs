@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::cell::RefCell;
 use std::cmp;
-use std::ffi::{CString, c_int};
+use std::ffi::{CString};
 use std::rc::Rc;
 
 use tmux_grid::{Grid, GridAttr, GridCell, GridFlags};
@@ -496,7 +496,7 @@ pub fn screen_selected(s: &Screen, px: u32, py: u32) -> bool {
 }
 
 /// `screen_check_selection`: 1 when the cell is selected.
-fn screen_check_selection(s: &Screen, px: u32, py: u32) -> c_int {
+fn screen_check_selection(s: &Screen, px: u32, py: u32) -> i32 {
     {
         let sel = match s.sel.as_ref() {
             Some(sel) if sel.hidden == 0 => sel,

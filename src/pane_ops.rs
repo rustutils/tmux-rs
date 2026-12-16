@@ -14,7 +14,7 @@
 //! Carries out the pane commands' [`PaneOp`] values: the adapter between
 //! the commands and the C-shaped window, layout and spawn code.
 
-use std::ffi::{CString, c_int};
+use std::ffi::{CString};
 use std::ptr::{NonNull, null_mut};
 
 use tmux_grid::Grid;
@@ -674,7 +674,7 @@ pub(crate) unsafe fn resize_pane_mouse_update(c: *mut Client, m: *mut MouseEvent
         let mut y: u32;
         let mut ly: u32;
 
-        const OFFSETS: [[c_int; 2]; 5] = [[0, 0], [0, 1], [1, 0], [0, -1], [-1, 0]];
+        const OFFSETS: [[i32; 2]; 5] = [[0, 0], [0, 1], [1, 0], [0, -1], [-1, 0]];
         let mut cells: Vec<LayoutCellId> = Vec::with_capacity(OFFSETS.len());
         let mut resizes: u32 = 0;
 

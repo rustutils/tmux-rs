@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::ffi::{CStr, CString, c_uint, c_void};
+use std::ffi::{CStr, CString, c_void};
 use std::mem::{size_of, zeroed};
 use std::path::PathBuf;
 use std::ptr::{NonNull, null, null_mut};
@@ -3009,7 +3009,7 @@ pub unsafe fn server_client_set_flags(c: *mut Client, flags: *const u8) {
 
 /// Client flags as a comma separated list, for the `client_flags` format.
 /// Only the flags useful to show to users are listed.
-pub fn server_client_get_flags(flags: ClientFlag, pause_age: c_uint) -> String {
+pub fn server_client_get_flags(flags: ClientFlag, pause_age: u32) -> String {
     let mut names: Vec<String> = Vec::new();
     for (flag, name) in [
         (ClientFlag::ATTACHED, "attached"),

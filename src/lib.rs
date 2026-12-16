@@ -178,7 +178,7 @@ mod key_codes;
 extern crate tmux_log;
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::ffi::{CStr, CString, c_int, c_uint, c_ulonglong, c_void};
+use std::ffi::{CStr, CString, c_void};
 use std::path::PathBuf;
 use std::ptr::{NonNull, null_mut};
 use std::rc::Rc;
@@ -261,36 +261,36 @@ enum VisualOption {
 }
 
 // No key or unknown key: the first two keys of the function type.
-const KEYC_NONE: c_ulonglong = key_codes::KeyType::Function.base();
-const KEYC_UNKNOWN: c_ulonglong = KEYC_NONE + 1;
+const KEYC_NONE: u64 = key_codes::KeyType::Function.base();
+const KEYC_UNKNOWN: u64 = KEYC_NONE + 1;
 
 /// The first user key (User0). Its number is the rest of the key.
-const KEYC_USER: c_ulonglong = key_codes::KeyType::User.base();
+const KEYC_USER: u64 = key_codes::KeyType::User.base();
 /// One past the last user key. 3.8 takes User0 to User1000 (one more
 /// than `KEYC_NUSER`, its check is `<=`), so this does too.
-const KEYC_USER_END: c_ulonglong = KEYC_USER + KEYC_NUSER + 1;
+const KEYC_USER_END: u64 = KEYC_USER + KEYC_NUSER + 1;
 
 // Key modifier bits
-const KEYC_META: c_ulonglong = 0x00100000000000;
-const KEYC_CTRL: c_ulonglong = 0x00200000000000;
-const KEYC_SHIFT: c_ulonglong = 0x00400000000000;
+const KEYC_META: u64 = 0x00100000000000;
+const KEYC_CTRL: u64 = 0x00200000000000;
+const KEYC_SHIFT: u64 = 0x00400000000000;
 
 // Key flag bits.
-const KEYC_LITERAL: c_ulonglong = 0x01000000000000;
-const KEYC_KEYPAD: c_ulonglong = 0x02000000000000;
-const KEYC_CURSOR: c_ulonglong = 0x04000000000000;
-const KEYC_IMPLIED_META: c_ulonglong = 0x08000000000000;
-const KEYC_BUILD_MODIFIERS: c_ulonglong = 0x10000000000000;
-const KEYC_VI: c_ulonglong = 0x20000000000000;
-const KEYC_SENT: c_ulonglong = 0x40000000000000;
+const KEYC_LITERAL: u64 = 0x01000000000000;
+const KEYC_KEYPAD: u64 = 0x02000000000000;
+const KEYC_CURSOR: u64 = 0x04000000000000;
+const KEYC_IMPLIED_META: u64 = 0x08000000000000;
+const KEYC_BUILD_MODIFIERS: u64 = 0x10000000000000;
+const KEYC_VI: u64 = 0x20000000000000;
+const KEYC_SENT: u64 = 0x40000000000000;
 
 // Masks for key bits (3.8's layout, see key_codes.rs).
-const KEYC_MASK_TYPE: c_ulonglong = 0x0000ff00000000;
-const KEYC_MASK_MODIFIERS: c_ulonglong = 0x00ff0000000000;
-const KEYC_MASK_FLAGS: c_ulonglong = 0xff000000000000;
-const KEYC_MASK_KEY: c_ulonglong = 0x0000ffffffffff;
+const KEYC_MASK_TYPE: u64 = 0x0000ff00000000;
+const KEYC_MASK_MODIFIERS: u64 = 0x00ff0000000000;
+const KEYC_MASK_FLAGS: u64 = 0xff000000000000;
+const KEYC_MASK_KEY: u64 = 0x0000ffffffffff;
 
-const KEYC_NUSER: c_ulonglong = 1000;
+const KEYC_NUSER: u64 = 1000;
 
 /// Whether `key` is the start or the end of a bracketed paste.
 #[expect(non_snake_case)]
@@ -2083,12 +2083,12 @@ struct Client {
     windows: ClientWindows,
 
     control_state: Option<Box<ControlState>>,
-    pause_age: c_uint,
+    pause_age: u32,
 
     pid: pid_t,
-    fd: c_int,
-    out_fd: c_int,
-    retval: c_int,
+    fd: i32,
+    out_fd: i32,
+    retval: i32,
     /// The theme the client's terminal reported (DSR 997), Unknown
     /// until it reports one.
     theme: colour::ClientTheme,
@@ -2174,8 +2174,8 @@ struct Client {
     /// offset into it. Panning ends when another window is shown or the
     /// window fits the client again.
     pan_window: Option<WindowId>,
-    pan_ox: c_uint,
-    pan_oy: c_uint,
+    pan_ox: u32,
+    pan_oy: u32,
 
     /// What lies over the client's windows (a popup, a menu, the pane
     /// numbers), set with `server_client_set_overlay`.

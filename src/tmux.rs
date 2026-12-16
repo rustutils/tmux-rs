@@ -54,7 +54,7 @@ pub static START_TIME: std::sync::OnceLock<Timestamp> = std::sync::OnceLock::new
 static SOCKET_PATH: std::sync::OnceLock<CString> = std::sync::OnceLock::new();
 
 /// The pty master device opened at startup, set once by [`tmux_main`].
-static PTM_FD: std::sync::OnceLock<c_int> = std::sync::OnceLock::new();
+static PTM_FD: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
 
 /// The command given with -c, set once by [`tmux_main`].
 static SHELL_COMMAND: std::sync::OnceLock<CString> = std::sync::OnceLock::new();
@@ -65,7 +65,7 @@ pub fn socket_path() -> &'static CStr {
 }
 
 /// The pty master device for forkpty, or -1 before [`tmux_main`] opened it.
-pub fn ptm_fd() -> c_int {
+pub fn ptm_fd() -> i32 {
     PTM_FD.get().copied().unwrap_or(-1)
 }
 
@@ -268,7 +268,7 @@ pub fn shell_argv0(shell: &[u8], is_login: bool) -> CString {
     CString::new(argv0).unwrap_or_default()
 }
 
-pub unsafe fn setblocking(fd: c_int, state: c_int) {
+pub unsafe fn setblocking(fd: i32, state: i32) {
     unsafe {
         let mut mode = fcntl(fd, F_GETFL);
 

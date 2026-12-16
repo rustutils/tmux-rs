@@ -11,7 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::ffi::{CStr, CString, c_int, c_void};
+use std::ffi::{CStr, CString, c_void};
 use std::mem::{MaybeUninit, size_of, zeroed};
 use std::ptr::null_mut;
 use std::sync::atomic;
@@ -59,7 +59,7 @@ pub unsafe fn file_get_path(c: *mut Client, file: *const u8) -> CString {
 pub unsafe fn file_create_with_peer(
     peer: PeerId,
     files: *mut ClientFiles,
-    stream: c_int,
+    stream: i32,
     cb: ClientFileCb,
     cbdata: *mut c_void,
 ) -> *mut ClientFile {
@@ -93,7 +93,7 @@ pub unsafe fn file_create_with_peer(
 
 pub unsafe fn file_create_with_client(
     mut c: *mut Client,
-    stream: c_int,
+    stream: i32,
     cb: ClientFileCb,
     cbdata: *mut c_void,
 ) -> *mut ClientFile {
@@ -338,7 +338,7 @@ pub unsafe fn file_error_(c: *mut Client, args: std::fmt::Arguments) {
 pub unsafe fn file_write(
     c: *mut Client,
     path: *const u8,
-    flags: c_int,
+    flags: i32,
     bdata: *const c_void,
     bsize: usize,
     cb: ClientFileCb,
@@ -602,7 +602,7 @@ pub unsafe fn file_push(cf: *mut ClientFile) {
     }
 }
 
-pub unsafe fn file_write_left(files: *mut ClientFiles) -> c_int {
+pub unsafe fn file_write_left(files: *mut ClientFiles) -> i32 {
     let mut left;
     let mut waiting: i32 = 0;
 
@@ -921,8 +921,8 @@ pub unsafe fn file_read_open(
     files: *mut ClientFiles,
     peer: PeerId,
     imsg: *mut Imsg,
-    allow_streams: c_int,
-    close_received: c_int,
+    allow_streams: i32,
+    close_received: i32,
     cb: ClientFileCb,
     cbdata: *mut c_void,
 ) {

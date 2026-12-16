@@ -15,7 +15,7 @@ use crate::{BoxLines, CELL_BORDERS, CellType, ModeFlag, PADDED_BORDERS, SIMPLE_B
 
 /// A coordinate C passes as an int: -1, which an unsigned sum reaches
 /// when it wraps, keeps the cursor's.
-fn c_int(v: u32) -> Option<u32> {
+fn unless_wrapped(v: u32) -> Option<u32> {
     (v != u32::MAX).then_some(v)
 }
 
@@ -222,7 +222,7 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
                 break;
             }
 
-            self.cursor_move(c_int(cx), Some(self.s.cy + 1), false);
+            self.cursor_move(unless_wrapped(cx), Some(self.s.cy + 1), false);
             left = width;
         }
 
@@ -235,7 +235,7 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
         // If no more to come, move to the next line. Otherwise, leave on
         // the same line (except if at the end).
         if !more || self.s.cx == cx + width {
-            self.cursor_move(c_int(cx), Some(self.s.cy + 1), false);
+            self.cursor_move(unless_wrapped(cx), Some(self.s.cy + 1), false);
         }
         true
     }
@@ -338,8 +338,8 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
             let mut gc = src.grid.view_get_cell(src.cx, src.cy);
             gc.attr |= GridAttr::GRID_ATTR_REVERSE;
             self.set_cursor(
-                c_int(cx.wrapping_add(src.cx.wrapping_sub(px))),
-                c_int(cy.wrapping_add(src.cy.wrapping_sub(py))),
+                unless_wrapped(cx.wrapping_add(src.cx.wrapping_sub(px))),
+                unless_wrapped(cy.wrapping_add(src.cy.wrapping_sub(py))),
             );
             self.cell(&gc);
         }
@@ -377,7 +377,7 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
         box_border_set(lines, end(right, CellType::RightJoin), &mut gc);
         self.cell(&gc);
 
-        self.set_cursor(c_int(cx), c_int(cy));
+        self.set_cursor(unless_wrapped(cx), unless_wrapped(cy));
     }
 
     /// Draws a vertical line of `ny` cells from the cursor in
@@ -390,13 +390,13 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
 
         self.putc(&gc, if top { b'w' } else { b'x' });
         for i in 1..ny.saturating_sub(1) {
-            self.set_cursor(c_int(cx), c_int(cy + i));
+            self.set_cursor(unless_wrapped(cx), unless_wrapped(cy + i));
             self.putc(&gc, b'x');
         }
-        self.set_cursor(c_int(cx), c_int((cy + ny).wrapping_sub(1)));
+        self.set_cursor(unless_wrapped(cx), unless_wrapped((cy + ny).wrapping_sub(1)));
         self.putc(&gc, if bottom { b'v' } else { b'x' });
 
-        self.set_cursor(c_int(cx), c_int(cy));
+        self.set_cursor(unless_wrapped(cx), unless_wrapped(cy));
     }
 
     /// Draws a box of `nx` by `ny` cells from the cursor, with a title
@@ -426,7 +426,7 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
         self.cell(&gc);
 
         // Draw bottom border.
-        self.set_cursor(c_int(cx), c_int((cy + ny).wrapping_sub(1)));
+        self.set_cursor(unless_wrapped(cx), unless_wrapped((cy + ny).wrapping_sub(1)));
         box_border_set(lines, CellType::BottomLeft, &mut gc);
         self.cell(&gc);
         box_border_set(lines, CellType::LeftRight, &mut gc);
@@ -439,21 +439,21 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
         // Draw sides.
         box_border_set(lines, CellType::TopBottom, &mut gc);
         for i in 1..ny.saturating_sub(1) {
-            self.set_cursor(c_int(cx), c_int(cy + i));
+            self.set_cursor(unless_wrapped(cx), unless_wrapped(cy + i));
             self.cell(&gc);
-            self.set_cursor(c_int((cx + nx).wrapping_sub(1)), c_int(cy + i));
+            self.set_cursor(unless_wrapped((cx + nx).wrapping_sub(1)), unless_wrapped(cy + i));
             self.cell(&gc);
         }
 
         if let Some(title) = title {
             gc.attr &= !GridAttr::GRID_ATTR_CHARSET;
-            self.cursor_move(c_int(cx + 2), c_int(cy), false);
+            self.cursor_move(unless_wrapped(cx + 2), unless_wrapped(cy), false);
             let width = nx.wrapping_sub(4);
             let drawn = draw(&gc, width, title);
             self.drawn(&drawn, width);
         }
 
-        self.set_cursor(c_int(cx), c_int(cy));
+        self.set_cursor(unless_wrapped(cx), unless_wrapped(cy));
     }
 
     /// Draws `menu` in a box at the cursor, with item `choice` (if not
@@ -488,7 +488,7 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
             let name: &str = &item.name;
             let y = cy + 1 + i;
             if name.is_empty() {
-                self.cursor_move(c_int(cx), c_int(y), false);
+                self.cursor_move(unless_wrapped(cx), unless_wrapped(y), false);
                 self.hline(width + 4, true, true, lines, border_gc);
                 continue;
             }
@@ -497,12 +497,12 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
                 chosen = true;
             }
 
-            self.cursor_move(c_int(cx + 1), c_int(y), false);
+            self.cursor_move(unless_wrapped(cx + 1), unless_wrapped(y), false);
             for _ in 0..width + 2 {
                 self.putc(if chosen { choice_gc } else { &default_gc }, b' ');
             }
 
-            self.cursor_move(c_int(cx + 2), c_int(y), false);
+            self.cursor_move(unless_wrapped(cx + 2), unless_wrapped(y), false);
             if let Some(stripped) = name.strip_prefix('-') {
                 default_gc.attr |= GridAttr::GRID_ATTR_DIM;
                 let drawn = draw(if chosen { choice_gc } else { &default_gc }, width, stripped);
@@ -516,7 +516,7 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
             chosen = false;
         }
 
-        self.set_cursor(c_int(cx), c_int(cy));
+        self.set_cursor(unless_wrapped(cx), unless_wrapped(cy));
     }
 
     /// Sets `cells` from the cursor and draws each one, as far as the
@@ -581,12 +581,12 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
         // The column wraps as C's unsigned sum does and the move clamps
         // it.
         for put in &drawn.puts {
-            self.cursor_move(c_int(ocx.wrapping_add(put.x)), c_int(ocy), false);
+            self.cursor_move(unless_wrapped(ocx.wrapping_add(put.x)), unless_wrapped(ocy), false);
             self.copy_cells(&put.cells);
         }
 
         // Restore the original cursor position.
-        self.cursor_move(c_int(ocx), c_int(ocy), false);
+        self.cursor_move(unless_wrapped(ocx), unless_wrapped(ocy), false);
     }
 }
 
