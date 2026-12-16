@@ -32,7 +32,7 @@
 #![forbid(unsafe_code)]
 
 use crate::key_bindings::KeyTableRef;
-use crate::keyc;
+use crate::Keyc;
 use crate::{KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KeyCode};
 
 /// What a client remembers between keys.
@@ -245,8 +245,8 @@ impl ClientKeys {
                 }
 
                 // No match: try the Any key.
-                if key0 != keyc::KEYC_ANY as KeyCode {
-                    key0 = keyc::KEYC_ANY as KeyCode;
+                if key0 != Keyc::KEYC_ANY as KeyCode {
+                    key0 = Keyc::KEYC_ANY as KeyCode;
                     continue;
                 }
 
@@ -511,7 +511,7 @@ mod tests {
     #[test]
     fn the_any_key_catches_what_is_not_bound() {
         let (mut env, mut keys) = setup();
-        env.bindings.insert((b"root".to_vec(), keyc::KEYC_ANY as KeyCode), ("any", false));
+        env.bindings.insert((b"root".to_vec(), Keyc::KEYC_ANY as KeyCode), ("any", false));
         assert_eq!(key(&mut env, &mut keys, KeyCode::from(b'a')), KeyAction::Run { binding: "any", repeat_ms: None });
     }
 

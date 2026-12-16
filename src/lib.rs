@@ -228,7 +228,7 @@ use crate::{
     mode_tree::*,
     names::*,
     options_::{
-        Options, options_entry,
+        Options, OptionsEntry,
         store::{
             OPTIONS_TABLE_IS_ARRAY, OPTIONS_TABLE_IS_COLOUR, OPTIONS_TABLE_IS_HOOK,
             OPTIONS_TABLE_IS_STYLE, OPTIONS_TABLE_PANE, OPTIONS_TABLE_SERVER,
@@ -378,7 +378,7 @@ const KEYC_NUSER: c_ulonglong = 1000;
 #[inline]
 fn KEYC_IS_PASTE(key: KeyCode) -> bool {
     let key = key & KEYC_MASK_KEY;
-    key == keyc::KEYC_PASTE_START as KeyCode || key == keyc::KEYC_PASTE_END as KeyCode
+    key == Keyc::KEYC_PASTE_START as KeyCode || key == Keyc::KEYC_PASTE_END as KeyCode
 }
 
 /// Whether `key` is a mouse key: the unclassified mouse event, or a key
@@ -386,7 +386,7 @@ fn KEYC_IS_PASTE(key: KeyCode) -> bool {
 #[expect(non_snake_case)]
 #[inline]
 fn KEYC_IS_MOUSE(key: KeyCode) -> bool {
-    (key & KEYC_MASK_KEY) == keyc::KEYC_MOUSE as KeyCode
+    (key & KEYC_MASK_KEY) == Keyc::KEYC_MOUSE as KeyCode
         || key_codes::KeyType::of(key).is_some_and(key_codes::KeyType::is_mouse)
 }
 
@@ -1101,7 +1101,7 @@ struct WindowMode {
             *mut MouseEvent,
         ),
     >,
-    formats: Option<unsafe fn(*mut WindowModeEntry, *mut format_tree)>,
+    formats: Option<unsafe fn(*mut WindowModeEntry, *mut FormatTree)>,
 }
 
 // Active window mode.
@@ -2266,7 +2266,7 @@ struct Client {
 }
 
 // Option table entries, defined in options/store.rs.
-type options_table_entry = options_::OptionTableEntry;
+type OptionsTableEntry = options_::OptionTableEntry;
 
 bitflags::bitflags! {
     #[repr(transparent)]
@@ -2361,7 +2361,7 @@ enum exit_type {
 bitflags::bitflags! {
     #[repr(transparent)]
     #[derive(Copy, Clone, Default, Eq, PartialEq)]
-    struct job_flag: i32 {
+    struct JobFlag: i32 {
         const JOB_NOWAIT = 1;
         const JOB_KEEPWRITE = 2;
         const JOB_PTY = 4;

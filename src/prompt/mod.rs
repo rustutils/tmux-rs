@@ -35,7 +35,7 @@ use crate::prompt_history::{HistoryPositions, PromptType};
 use crate::utf8::{Utf8Data, utf8_decode};
 use crate::{
     GRID_DEFAULT_CELL, GridCell, KEYC_CTRL, KEYC_IS_UNICODE, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_META,
-    KEYC_VI, KeyCode, keyc, modekey, prompt_flags,
+    KEYC_VI, KeyCode, Keyc, modekey, prompt_flags,
 };
 
 /// What a key did, as the owner sees it.
@@ -320,22 +320,22 @@ fn keypad_key(key: KeyCode) -> KeyCode {
         return key;
     }
     let text = match key {
-        k if k == keyc::KEYC_KP_SLASH as KeyCode => b'/',
-        k if k == keyc::KEYC_KP_STAR as KeyCode => b'*',
-        k if k == keyc::KEYC_KP_MINUS as KeyCode => b'-',
-        k if k == keyc::KEYC_KP_SEVEN as KeyCode => b'7',
-        k if k == keyc::KEYC_KP_EIGHT as KeyCode => b'8',
-        k if k == keyc::KEYC_KP_NINE as KeyCode => b'9',
-        k if k == keyc::KEYC_KP_PLUS as KeyCode => b'+',
-        k if k == keyc::KEYC_KP_FOUR as KeyCode => b'4',
-        k if k == keyc::KEYC_KP_FIVE as KeyCode => b'5',
-        k if k == keyc::KEYC_KP_SIX as KeyCode => b'6',
-        k if k == keyc::KEYC_KP_ONE as KeyCode => b'1',
-        k if k == keyc::KEYC_KP_TWO as KeyCode => b'2',
-        k if k == keyc::KEYC_KP_THREE as KeyCode => b'3',
-        k if k == keyc::KEYC_KP_ENTER as KeyCode => b'\r',
-        k if k == keyc::KEYC_KP_ZERO as KeyCode => b'0',
-        k if k == keyc::KEYC_KP_PERIOD as KeyCode => b'.',
+        k if k == Keyc::KEYC_KP_SLASH as KeyCode => b'/',
+        k if k == Keyc::KEYC_KP_STAR as KeyCode => b'*',
+        k if k == Keyc::KEYC_KP_MINUS as KeyCode => b'-',
+        k if k == Keyc::KEYC_KP_SEVEN as KeyCode => b'7',
+        k if k == Keyc::KEYC_KP_EIGHT as KeyCode => b'8',
+        k if k == Keyc::KEYC_KP_NINE as KeyCode => b'9',
+        k if k == Keyc::KEYC_KP_PLUS as KeyCode => b'+',
+        k if k == Keyc::KEYC_KP_FOUR as KeyCode => b'4',
+        k if k == Keyc::KEYC_KP_FIVE as KeyCode => b'5',
+        k if k == Keyc::KEYC_KP_SIX as KeyCode => b'6',
+        k if k == Keyc::KEYC_KP_ONE as KeyCode => b'1',
+        k if k == Keyc::KEYC_KP_TWO as KeyCode => b'2',
+        k if k == Keyc::KEYC_KP_THREE as KeyCode => b'3',
+        k if k == Keyc::KEYC_KP_ENTER as KeyCode => b'\r',
+        k if k == Keyc::KEYC_KP_ZERO as KeyCode => b'0',
+        k if k == Keyc::KEYC_KP_PERIOD as KeyCode => b'.',
         _ => return key,
     };
     KeyCode::from(text)
@@ -361,16 +361,16 @@ enum Translated {
     Append(KeyCode),
 }
 
-const UP: KeyCode = keyc::KEYC_UP as KeyCode;
-const DOWN: KeyCode = keyc::KEYC_DOWN as KeyCode;
-const LEFT: KeyCode = keyc::KEYC_LEFT as KeyCode;
-const RIGHT: KeyCode = keyc::KEYC_RIGHT as KeyCode;
-const HOME: KeyCode = keyc::KEYC_HOME as KeyCode;
-const END: KeyCode = keyc::KEYC_END as KeyCode;
-const BSPACE: KeyCode = keyc::KEYC_BSPACE as KeyCode;
-const DC: KeyCode = keyc::KEYC_DC as KeyCode;
-const PPAGE: KeyCode = keyc::KEYC_PPAGE as KeyCode;
-const NPAGE: KeyCode = keyc::KEYC_NPAGE as KeyCode;
+const UP: KeyCode = Keyc::KEYC_UP as KeyCode;
+const DOWN: KeyCode = Keyc::KEYC_DOWN as KeyCode;
+const LEFT: KeyCode = Keyc::KEYC_LEFT as KeyCode;
+const RIGHT: KeyCode = Keyc::KEYC_RIGHT as KeyCode;
+const HOME: KeyCode = Keyc::KEYC_HOME as KeyCode;
+const END: KeyCode = Keyc::KEYC_END as KeyCode;
+const BSPACE: KeyCode = Keyc::KEYC_BSPACE as KeyCode;
+const DC: KeyCode = Keyc::KEYC_DC as KeyCode;
+const PPAGE: KeyCode = Keyc::KEYC_PPAGE as KeyCode;
+const NPAGE: KeyCode = Keyc::KEYC_NPAGE as KeyCode;
 const ESCAPE: KeyCode = 0x1b;
 
 impl Prompt {

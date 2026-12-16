@@ -134,7 +134,7 @@ unsafe fn format_window_name(w: *mut Window) -> CString {
             null_mut(),
             null_mut(),
             (FORMAT_WINDOW | (*w).id) as i32,
-            format_flags::empty(),
+            FormatFlags::empty(),
         );
         format_defaults_window(ft, w);
         format_defaults_pane(ft, window_active_pane(w));

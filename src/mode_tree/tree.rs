@@ -708,8 +708,8 @@ impl<T> ModeTree<T> {
     pub fn help_key(&mut self, key: KeyCode) -> bool {
         debug_assert!(self.help);
         if crate::KEYC_IS_MOUSE(key)
-            || key == crate::keyc::KEYC_FOCUS_IN as KeyCode
-            || key == crate::keyc::KEYC_FOCUS_OUT as KeyCode
+            || key == crate::Keyc::KEYC_FOCUS_IN as KeyCode
+            || key == crate::Keyc::KEYC_FOCUS_OUT as KeyCode
         {
             return false;
         }
@@ -859,7 +859,7 @@ impl<T> ModeTree<T> {
 
 /// The keys of the tree, as patterns.
 mod keys {
-    use crate::{KEYC_CTRL, KEYC_META, KEYC_SHIFT, KeyCode, keyc};
+    use crate::{KEYC_CTRL, KEYC_META, KEYC_SHIFT, KeyCode, Keyc};
 
     const fn k(c: u8) -> KeyCode {
         c as KeyCode
@@ -867,7 +867,7 @@ mod keys {
     pub const Q: KeyCode = k(b'q');
     pub const ESC: KeyCode = k(b'\x1b');
     pub const CTRL_G: KeyCode = k(b'g') | KEYC_CTRL;
-    pub const F1: KeyCode = keyc::KEYC_F1 as KeyCode;
+    pub const F1: KeyCode = Keyc::KEYC_F1 as KeyCode;
     pub const CTRL_H: KeyCode = k(b'h') | KEYC_CTRL;
     /// C-[, which a terminal with extended keys sends apart from Escape.
     pub const CTRL_LBRACKET: KeyCode = k(b'[') | KEYC_CTRL;
@@ -900,16 +900,16 @@ mod keys {
     pub const F: KeyCode = k(b'f');
     pub const C: KeyCode = k(b'c');
     pub const V: KeyCode = k(b'v');
-    pub const UP: KeyCode = keyc::KEYC_UP as KeyCode;
-    pub const DOWN: KeyCode = keyc::KEYC_DOWN as KeyCode;
-    pub const UP_SHIFT: KeyCode = keyc::KEYC_UP as KeyCode | KEYC_SHIFT;
-    pub const DOWN_SHIFT: KeyCode = keyc::KEYC_DOWN as KeyCode | KEYC_SHIFT;
-    pub const PPAGE: KeyCode = keyc::KEYC_PPAGE as KeyCode;
-    pub const NPAGE: KeyCode = keyc::KEYC_NPAGE as KeyCode;
-    pub const HOME: KeyCode = keyc::KEYC_HOME as KeyCode;
-    pub const END: KeyCode = keyc::KEYC_END as KeyCode;
-    pub const LEFT: KeyCode = keyc::KEYC_LEFT as KeyCode;
-    pub const RIGHT: KeyCode = keyc::KEYC_RIGHT as KeyCode;
+    pub const UP: KeyCode = Keyc::KEYC_UP as KeyCode;
+    pub const DOWN: KeyCode = Keyc::KEYC_DOWN as KeyCode;
+    pub const UP_SHIFT: KeyCode = Keyc::KEYC_UP as KeyCode | KEYC_SHIFT;
+    pub const DOWN_SHIFT: KeyCode = Keyc::KEYC_DOWN as KeyCode | KEYC_SHIFT;
+    pub const PPAGE: KeyCode = Keyc::KEYC_PPAGE as KeyCode;
+    pub const NPAGE: KeyCode = Keyc::KEYC_NPAGE as KeyCode;
+    pub const HOME: KeyCode = Keyc::KEYC_HOME as KeyCode;
+    pub const END: KeyCode = Keyc::KEYC_END as KeyCode;
+    pub const LEFT: KeyCode = Keyc::KEYC_LEFT as KeyCode;
+    pub const RIGHT: KeyCode = Keyc::KEYC_RIGHT as KeyCode;
 }
 
 /// The line `current` swaps with, given every line's depth: the next

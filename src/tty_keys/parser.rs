@@ -15,7 +15,7 @@ use super::table::{KeyTable, Lookup};
 use crate::tty_features::Features;
 use crate::{
     KEYC_CTRL, KEYC_IMPLIED_META, KEYC_IS_UNICODE, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_META, KEYC_SHIFT,
-    MOUSE_PARAM_BTN_OFF, MOUSE_PARAM_POS_OFF, MOUSE_WHEEL, c0, KeyCode, keyc, wchar_t,
+    MOUSE_PARAM_BTN_OFF, MOUSE_PARAM_POS_OFF, MOUSE_WHEEL, c0, KeyCode, Keyc, wchar_t,
 };
 
 /// What the parser may know about the terminal besides its bytes.
@@ -385,10 +385,10 @@ impl KeyParser {
         // character of ^H is found.
         if let Some(erase) = cfg.erase {
             if key == u64::from(erase) {
-                key = keyc::KEYC_BSPACE as u64;
+                key = Keyc::KEYC_BSPACE as u64;
             }
             if key == u64::from(erase) | KEYC_META {
-                key = keyc::KEYC_BSPACE as u64 | KEYC_META;
+                key = Keyc::KEYC_BSPACE as u64 | KEYC_META;
             }
         }
 
@@ -418,9 +418,9 @@ impl KeyParser {
             if longer && !expired {
                 return Seen::Partial;
             }
-            if (key & KEYC_MASK_KEY) == keyc::KEYC_PASTE_START as KeyCode {
+            if (key & KEYC_MASK_KEY) == Keyc::KEYC_PASTE_START as KeyCode {
                 self.pasting = true;
-            } else if (key & KEYC_MASK_KEY) == keyc::KEYC_PASTE_END as KeyCode {
+            } else if (key & KEYC_MASK_KEY) == Keyc::KEYC_PASTE_END as KeyCode {
                 self.pasting = false;
             }
             return Seen::Yes(key, size);
@@ -508,13 +508,13 @@ impl KeyParser {
         // Store the key.
         let is_erase = cfg.erase.is_some_and(|erase| number == u32::from(erase));
         let mut nkey: KeyCode = if is_erase {
-            keyc::KEYC_BSPACE as KeyCode
+            Keyc::KEYC_BSPACE as KeyCode
         } else {
             KeyCode::from(number)
         };
 
         // Convert UTF-32 codepoint into internal representation.
-        if nkey != keyc::KEYC_BSPACE as KeyCode && (nkey & !0x7f) != 0 {
+        if nkey != Keyc::KEYC_BSPACE as KeyCode && (nkey & !0x7f) != 0 {
             match Utf8Data::from_wchar(nkey as wchar_t).and_then(|d| d.encode().ok()) {
                 Some(enc) => nkey = KeyCode::from(enc),
                 None => return Seen::No,
@@ -540,7 +540,7 @@ impl KeyParser {
 
         // Convert S-Tab into Backtab.
         if (nkey & KEYC_MASK_KEY) == u64::from(b'\x09') && (nkey & KEYC_SHIFT) != 0 {
-            nkey = (keyc::KEYC_BTAB as u64) | (nkey & !KEYC_MASK_KEY & !KEYC_SHIFT);
+            nkey = (Keyc::KEYC_BTAB as u64) | (nkey & !KEYC_MASK_KEY & !KEYC_SHIFT);
         }
 
         // Deal with the Shift modifier when present alone. The problem
@@ -1130,18 +1130,18 @@ mod tests {
 
     #[test]
     fn the_erase_character_is_backspace() {
-        assert_eq!(next(b"\x7f"), key(keyc::KEYC_BSPACE as u64, 1));
-        assert_eq!(next(b"\x1b\x7f"), key(keyc::KEYC_BSPACE as u64 | KEYC_META, 2));
+        assert_eq!(next(b"\x7f"), key(Keyc::KEYC_BSPACE as u64, 1));
+        assert_eq!(next(b"\x1b\x7f"), key(Keyc::KEYC_BSPACE as u64 | KEYC_META, 2));
         // The check comes before a control byte becomes a Ctrl key, so
         // an erase character of ^H is found.
         let other = KeyConfig { erase: Some(0x08) };
         assert_eq!(
             parser().next(b"\x08", false, other, ASKED),
-            key(keyc::KEYC_BSPACE as u64, 1)
+            key(Keyc::KEYC_BSPACE as u64, 1)
         );
         assert_eq!(
             parser().next(b"\x1b\x08", false, other, ASKED),
-            key(keyc::KEYC_BSPACE as u64 | KEYC_META, 2)
+            key(Keyc::KEYC_BSPACE as u64 | KEYC_META, 2)
         );
         assert_eq!(parser().next(b"\x7f", false, other, ASKED), key(0x7f, 1));
         let off = KeyConfig { erase: None };
@@ -1162,8 +1162,8 @@ mod tests {
 
     #[test]
     fn keys_of_the_table() {
-        assert_eq!(next(b"\x1bOA"), key(keyc::KEYC_UP as u64 | KEYC_CURSOR, 3));
-        assert_eq!(next(b"\x1b[3~z"), key(keyc::KEYC_DC as u64, 4));
+        assert_eq!(next(b"\x1bOA"), key(Keyc::KEYC_UP as u64 | KEYC_CURSOR, 3));
+        assert_eq!(next(b"\x1b[3~z"), key(Keyc::KEYC_DC as u64, 4));
         // The start of a key is not waited for by the table: what waits
         // on an escape and a bracket are the answers, the mouse and the
         // extended keys, which all start so.
@@ -1179,7 +1179,7 @@ mod tests {
     fn an_escape_before_a_key_of_the_table_is_meta() {
         assert_eq!(
             next(b"\x1b\x1b[3~"),
-            key(keyc::KEYC_DC as u64 | KEYC_META, 5)
+            key(Keyc::KEYC_DC as u64 | KEYC_META, 5)
         );
         // A key that has meta by itself keeps the escape as a key.
         assert_eq!(next(b"\x1b\x1b[1;3D"), key(0x1b, 1));
@@ -1222,11 +1222,11 @@ mod tests {
             key(u64::from(b'A') | KEYC_SHIFT | KEYC_CTRL, 7)
         );
         // Shift and Tab is the back tab.
-        assert_eq!(next(b"\x1b[9;2u"), key(keyc::KEYC_BTAB as u64, 6));
+        assert_eq!(next(b"\x1b[9;2u"), key(Keyc::KEYC_BTAB as u64, 6));
         // The erase character.
         assert_eq!(
             next(b"\x1b[127;5u"),
-            key(keyc::KEYC_BSPACE as u64 | KEYC_CTRL, 8)
+            key(Keyc::KEYC_BSPACE as u64 | KEYC_CTRL, 8)
         );
         // A character beyond ASCII.
         let Found::Key { key: k, size } = next(b"\x1b[233;5u") else {
@@ -1322,7 +1322,7 @@ mod tests {
         assert!(!p.waits_for_paste_end(b"\x1b[20"));
         assert_eq!(
             p.next(b"\x1b[200~text", false, ERASE, ASKED),
-            key(keyc::KEYC_PASTE_START as u64 | KEYC_IMPLIED_META, 6)
+            key(Keyc::KEYC_PASTE_START as u64 | KEYC_IMPLIED_META, 6)
         );
         assert!(p.waits_for_paste_end(b"\x1b"));
         assert!(p.waits_for_paste_end(b"\x1b[20"));
@@ -1333,7 +1333,7 @@ mod tests {
         assert!(!p.waits_for_paste_end(b""));
         assert_eq!(
             p.next(b"\x1b[201~", false, ERASE, ASKED),
-            key(keyc::KEYC_PASTE_END as u64 | KEYC_IMPLIED_META, 6)
+            key(Keyc::KEYC_PASTE_END as u64 | KEYC_IMPLIED_META, 6)
         );
         assert!(!p.waits_for_paste_end(b"\x1b[20"));
     }

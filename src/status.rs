@@ -219,9 +219,9 @@ pub unsafe fn status_redraw(c: *mut Client) -> i32 {
         }
 
         // Create format tree.
-        let mut flags = format_flags::FORMAT_STATUS;
+        let mut flags = FormatFlags::FORMAT_STATUS;
         if (*c).flags.intersects(ClientFlag::STATUSFORCE) {
-            flags |= format_flags::FORMAT_FORCE;
+            flags |= FormatFlags::FORMAT_FORCE;
         }
         let ft = format_create(c, null_mut(), FORMAT_NONE, flags);
         format_defaults(ft, c, None, None, None);

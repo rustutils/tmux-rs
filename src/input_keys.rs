@@ -36,95 +36,95 @@ static INPUT_KEY_TREE: std::sync::LazyLock<BTreeMap<KeyCode, CString>> =
 /// for each modifier combination, with the `_` replaced by its number.
 static INPUT_KEY_DEFAULTS: [input_key_entry; 85] = [
     // Paste keys.
-    input_key_entry::new(keyc::KEYC_PASTE_START as u64, c"\x1b[200~"),
-    input_key_entry::new(keyc::KEYC_PASTE_START as u64 | KEYC_IMPLIED_META, c"\x1b[200~"),
-    input_key_entry::new(keyc::KEYC_PASTE_END as u64, c"\x1b[201~"),
-    input_key_entry::new(keyc::KEYC_PASTE_END as u64 | KEYC_IMPLIED_META, c"\x1b[201~"),
+    input_key_entry::new(Keyc::KEYC_PASTE_START as u64, c"\x1b[200~"),
+    input_key_entry::new(Keyc::KEYC_PASTE_START as u64 | KEYC_IMPLIED_META, c"\x1b[200~"),
+    input_key_entry::new(Keyc::KEYC_PASTE_END as u64, c"\x1b[201~"),
+    input_key_entry::new(Keyc::KEYC_PASTE_END as u64 | KEYC_IMPLIED_META, c"\x1b[201~"),
     // Function keys.
-    input_key_entry::new(keyc::KEYC_F1 as u64, c"\x1bOP"),
-    input_key_entry::new(keyc::KEYC_F2 as u64, c"\x1bOQ"),
-    input_key_entry::new(keyc::KEYC_F3 as u64, c"\x1bOR"),
-    input_key_entry::new(keyc::KEYC_F4 as u64, c"\x1bOS"),
-    input_key_entry::new(keyc::KEYC_F5 as u64, c"\x1b[15~"),
-    input_key_entry::new(keyc::KEYC_F6 as u64, c"\x1b[17~"),
-    input_key_entry::new(keyc::KEYC_F7 as u64, c"\x1b[18~"),
-    input_key_entry::new(keyc::KEYC_F8 as u64, c"\x1b[19~"),
-    input_key_entry::new(keyc::KEYC_F9 as u64, c"\x1b[20~"),
-    input_key_entry::new(keyc::KEYC_F10 as u64, c"\x1b[21~"),
-    input_key_entry::new(keyc::KEYC_F11 as u64, c"\x1b[23~"),
-    input_key_entry::new(keyc::KEYC_F12 as u64, c"\x1b[24~"),
-    input_key_entry::new(keyc::KEYC_IC as u64, c"\x1b[2~"),
-    input_key_entry::new(keyc::KEYC_DC as u64, c"\x1b[3~"),
-    input_key_entry::new(keyc::KEYC_HOME as u64, c"\x1b[1~"),
-    input_key_entry::new(keyc::KEYC_END as u64, c"\x1b[4~"),
-    input_key_entry::new(keyc::KEYC_NPAGE as u64, c"\x1b[6~"),
-    input_key_entry::new(keyc::KEYC_PPAGE as u64, c"\x1b[5~"),
-    input_key_entry::new(keyc::KEYC_BTAB as u64, c"\x1b[Z"),
+    input_key_entry::new(Keyc::KEYC_F1 as u64, c"\x1bOP"),
+    input_key_entry::new(Keyc::KEYC_F2 as u64, c"\x1bOQ"),
+    input_key_entry::new(Keyc::KEYC_F3 as u64, c"\x1bOR"),
+    input_key_entry::new(Keyc::KEYC_F4 as u64, c"\x1bOS"),
+    input_key_entry::new(Keyc::KEYC_F5 as u64, c"\x1b[15~"),
+    input_key_entry::new(Keyc::KEYC_F6 as u64, c"\x1b[17~"),
+    input_key_entry::new(Keyc::KEYC_F7 as u64, c"\x1b[18~"),
+    input_key_entry::new(Keyc::KEYC_F8 as u64, c"\x1b[19~"),
+    input_key_entry::new(Keyc::KEYC_F9 as u64, c"\x1b[20~"),
+    input_key_entry::new(Keyc::KEYC_F10 as u64, c"\x1b[21~"),
+    input_key_entry::new(Keyc::KEYC_F11 as u64, c"\x1b[23~"),
+    input_key_entry::new(Keyc::KEYC_F12 as u64, c"\x1b[24~"),
+    input_key_entry::new(Keyc::KEYC_IC as u64, c"\x1b[2~"),
+    input_key_entry::new(Keyc::KEYC_DC as u64, c"\x1b[3~"),
+    input_key_entry::new(Keyc::KEYC_HOME as u64, c"\x1b[1~"),
+    input_key_entry::new(Keyc::KEYC_END as u64, c"\x1b[4~"),
+    input_key_entry::new(Keyc::KEYC_NPAGE as u64, c"\x1b[6~"),
+    input_key_entry::new(Keyc::KEYC_PPAGE as u64, c"\x1b[5~"),
+    input_key_entry::new(Keyc::KEYC_BTAB as u64, c"\x1b[Z"),
     // Arrow keys.
-    input_key_entry::new(keyc::KEYC_UP as u64 | KEYC_CURSOR, c"\x1bOA"),
-    input_key_entry::new(keyc::KEYC_DOWN as u64 | KEYC_CURSOR, c"\x1bOB"),
-    input_key_entry::new(keyc::KEYC_RIGHT as u64 | KEYC_CURSOR, c"\x1bOC"),
-    input_key_entry::new(keyc::KEYC_LEFT as u64 | KEYC_CURSOR, c"\x1bOD"),
-    input_key_entry::new(keyc::KEYC_UP as u64, c"\x1b[A"),
-    input_key_entry::new(keyc::KEYC_DOWN as u64, c"\x1b[B"),
-    input_key_entry::new(keyc::KEYC_RIGHT as u64, c"\x1b[C"),
-    input_key_entry::new(keyc::KEYC_LEFT as u64, c"\x1b[D"),
+    input_key_entry::new(Keyc::KEYC_UP as u64 | KEYC_CURSOR, c"\x1bOA"),
+    input_key_entry::new(Keyc::KEYC_DOWN as u64 | KEYC_CURSOR, c"\x1bOB"),
+    input_key_entry::new(Keyc::KEYC_RIGHT as u64 | KEYC_CURSOR, c"\x1bOC"),
+    input_key_entry::new(Keyc::KEYC_LEFT as u64 | KEYC_CURSOR, c"\x1bOD"),
+    input_key_entry::new(Keyc::KEYC_UP as u64, c"\x1b[A"),
+    input_key_entry::new(Keyc::KEYC_DOWN as u64, c"\x1b[B"),
+    input_key_entry::new(Keyc::KEYC_RIGHT as u64, c"\x1b[C"),
+    input_key_entry::new(Keyc::KEYC_LEFT as u64, c"\x1b[D"),
     // Keypad keys.
-    input_key_entry::new(keyc::KEYC_KP_SLASH as u64 | KEYC_KEYPAD, c"\x1bOo"),
-    input_key_entry::new(keyc::KEYC_KP_STAR as u64 | KEYC_KEYPAD, c"\x1bOj"),
-    input_key_entry::new(keyc::KEYC_KP_MINUS as u64 | KEYC_KEYPAD, c"\x1bOm"),
-    input_key_entry::new(keyc::KEYC_KP_SEVEN as u64 | KEYC_KEYPAD, c"\x1bOw"),
-    input_key_entry::new(keyc::KEYC_KP_EIGHT as u64 | KEYC_KEYPAD, c"\x1bOx"),
-    input_key_entry::new(keyc::KEYC_KP_NINE as u64 | KEYC_KEYPAD, c"\x1bOy"),
-    input_key_entry::new(keyc::KEYC_KP_PLUS as u64 | KEYC_KEYPAD, c"\x1bOk"),
-    input_key_entry::new(keyc::KEYC_KP_FOUR as u64 | KEYC_KEYPAD, c"\x1bOt"),
-    input_key_entry::new(keyc::KEYC_KP_FIVE as u64 | KEYC_KEYPAD, c"\x1bOu"),
-    input_key_entry::new(keyc::KEYC_KP_SIX as u64 | KEYC_KEYPAD, c"\x1bOv"),
-    input_key_entry::new(keyc::KEYC_KP_ONE as u64 | KEYC_KEYPAD, c"\x1bOq"),
-    input_key_entry::new(keyc::KEYC_KP_TWO as u64 | KEYC_KEYPAD, c"\x1bOr"),
-    input_key_entry::new(keyc::KEYC_KP_THREE as u64 | KEYC_KEYPAD, c"\x1bOs"),
-    input_key_entry::new(keyc::KEYC_KP_ENTER as u64 | KEYC_KEYPAD, c"\x1bOM"),
-    input_key_entry::new(keyc::KEYC_KP_ZERO as u64 | KEYC_KEYPAD, c"\x1bOp"),
-    input_key_entry::new(keyc::KEYC_KP_PERIOD as u64 | KEYC_KEYPAD, c"\x1bOn"),
-    input_key_entry::new(keyc::KEYC_KP_SLASH as u64, c"/"),
-    input_key_entry::new(keyc::KEYC_KP_STAR as u64, c"*"),
-    input_key_entry::new(keyc::KEYC_KP_MINUS as u64, c"-"),
-    input_key_entry::new(keyc::KEYC_KP_SEVEN as u64, c"7"),
-    input_key_entry::new(keyc::KEYC_KP_EIGHT as u64, c"8"),
-    input_key_entry::new(keyc::KEYC_KP_NINE as u64, c"9"),
-    input_key_entry::new(keyc::KEYC_KP_PLUS as u64, c"+"),
-    input_key_entry::new(keyc::KEYC_KP_FOUR as u64, c"4"),
-    input_key_entry::new(keyc::KEYC_KP_FIVE as u64, c"5"),
-    input_key_entry::new(keyc::KEYC_KP_SIX as u64, c"6"),
-    input_key_entry::new(keyc::KEYC_KP_ONE as u64, c"1"),
-    input_key_entry::new(keyc::KEYC_KP_TWO as u64, c"2"),
-    input_key_entry::new(keyc::KEYC_KP_THREE as u64, c"3"),
-    input_key_entry::new(keyc::KEYC_KP_ENTER as u64, c"\n"),
-    input_key_entry::new(keyc::KEYC_KP_ZERO as u64, c"0"),
-    input_key_entry::new(keyc::KEYC_KP_PERIOD as u64, c"."),
+    input_key_entry::new(Keyc::KEYC_KP_SLASH as u64 | KEYC_KEYPAD, c"\x1bOo"),
+    input_key_entry::new(Keyc::KEYC_KP_STAR as u64 | KEYC_KEYPAD, c"\x1bOj"),
+    input_key_entry::new(Keyc::KEYC_KP_MINUS as u64 | KEYC_KEYPAD, c"\x1bOm"),
+    input_key_entry::new(Keyc::KEYC_KP_SEVEN as u64 | KEYC_KEYPAD, c"\x1bOw"),
+    input_key_entry::new(Keyc::KEYC_KP_EIGHT as u64 | KEYC_KEYPAD, c"\x1bOx"),
+    input_key_entry::new(Keyc::KEYC_KP_NINE as u64 | KEYC_KEYPAD, c"\x1bOy"),
+    input_key_entry::new(Keyc::KEYC_KP_PLUS as u64 | KEYC_KEYPAD, c"\x1bOk"),
+    input_key_entry::new(Keyc::KEYC_KP_FOUR as u64 | KEYC_KEYPAD, c"\x1bOt"),
+    input_key_entry::new(Keyc::KEYC_KP_FIVE as u64 | KEYC_KEYPAD, c"\x1bOu"),
+    input_key_entry::new(Keyc::KEYC_KP_SIX as u64 | KEYC_KEYPAD, c"\x1bOv"),
+    input_key_entry::new(Keyc::KEYC_KP_ONE as u64 | KEYC_KEYPAD, c"\x1bOq"),
+    input_key_entry::new(Keyc::KEYC_KP_TWO as u64 | KEYC_KEYPAD, c"\x1bOr"),
+    input_key_entry::new(Keyc::KEYC_KP_THREE as u64 | KEYC_KEYPAD, c"\x1bOs"),
+    input_key_entry::new(Keyc::KEYC_KP_ENTER as u64 | KEYC_KEYPAD, c"\x1bOM"),
+    input_key_entry::new(Keyc::KEYC_KP_ZERO as u64 | KEYC_KEYPAD, c"\x1bOp"),
+    input_key_entry::new(Keyc::KEYC_KP_PERIOD as u64 | KEYC_KEYPAD, c"\x1bOn"),
+    input_key_entry::new(Keyc::KEYC_KP_SLASH as u64, c"/"),
+    input_key_entry::new(Keyc::KEYC_KP_STAR as u64, c"*"),
+    input_key_entry::new(Keyc::KEYC_KP_MINUS as u64, c"-"),
+    input_key_entry::new(Keyc::KEYC_KP_SEVEN as u64, c"7"),
+    input_key_entry::new(Keyc::KEYC_KP_EIGHT as u64, c"8"),
+    input_key_entry::new(Keyc::KEYC_KP_NINE as u64, c"9"),
+    input_key_entry::new(Keyc::KEYC_KP_PLUS as u64, c"+"),
+    input_key_entry::new(Keyc::KEYC_KP_FOUR as u64, c"4"),
+    input_key_entry::new(Keyc::KEYC_KP_FIVE as u64, c"5"),
+    input_key_entry::new(Keyc::KEYC_KP_SIX as u64, c"6"),
+    input_key_entry::new(Keyc::KEYC_KP_ONE as u64, c"1"),
+    input_key_entry::new(Keyc::KEYC_KP_TWO as u64, c"2"),
+    input_key_entry::new(Keyc::KEYC_KP_THREE as u64, c"3"),
+    input_key_entry::new(Keyc::KEYC_KP_ENTER as u64, c"\n"),
+    input_key_entry::new(Keyc::KEYC_KP_ZERO as u64, c"0"),
+    input_key_entry::new(Keyc::KEYC_KP_PERIOD as u64, c"."),
     // Keys with an embedded modifier.
-    input_key_entry::new(keyc::KEYC_F1 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[1;_P"),
-    input_key_entry::new(keyc::KEYC_F2 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[1;_Q"),
-    input_key_entry::new(keyc::KEYC_F3 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[1;_R"),
-    input_key_entry::new(keyc::KEYC_F4 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[1;_S"),
-    input_key_entry::new(keyc::KEYC_F5 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[15;_~"),
-    input_key_entry::new(keyc::KEYC_F6 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[17;_~"),
-    input_key_entry::new(keyc::KEYC_F7 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[18;_~"),
-    input_key_entry::new(keyc::KEYC_F8 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[19;_~"),
-    input_key_entry::new(keyc::KEYC_F9 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[20;_~"),
-    input_key_entry::new(keyc::KEYC_F10 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[21;_~"),
-    input_key_entry::new(keyc::KEYC_F11 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[23;_~"),
-    input_key_entry::new(keyc::KEYC_F12 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[24;_~"),
-    input_key_entry::new(keyc::KEYC_UP as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[1;_A"),
-    input_key_entry::new(keyc::KEYC_DOWN as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[1;_B"),
-    input_key_entry::new(keyc::KEYC_RIGHT as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[1;_C"),
-    input_key_entry::new(keyc::KEYC_LEFT as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[1;_D"),
-    input_key_entry::new(keyc::KEYC_HOME as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[1;_H"),
-    input_key_entry::new(keyc::KEYC_END as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[1;_F"),
-    input_key_entry::new(keyc::KEYC_PPAGE as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[5;_~"),
-    input_key_entry::new(keyc::KEYC_NPAGE as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[6;_~"),
-    input_key_entry::new(keyc::KEYC_IC as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[2;_~"),
-    input_key_entry::new(keyc::KEYC_DC as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[3;_~"),
+    input_key_entry::new(Keyc::KEYC_F1 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[1;_P"),
+    input_key_entry::new(Keyc::KEYC_F2 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[1;_Q"),
+    input_key_entry::new(Keyc::KEYC_F3 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[1;_R"),
+    input_key_entry::new(Keyc::KEYC_F4 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[1;_S"),
+    input_key_entry::new(Keyc::KEYC_F5 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[15;_~"),
+    input_key_entry::new(Keyc::KEYC_F6 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[17;_~"),
+    input_key_entry::new(Keyc::KEYC_F7 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[18;_~"),
+    input_key_entry::new(Keyc::KEYC_F8 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[19;_~"),
+    input_key_entry::new(Keyc::KEYC_F9 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[20;_~"),
+    input_key_entry::new(Keyc::KEYC_F10 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[21;_~"),
+    input_key_entry::new(Keyc::KEYC_F11 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[23;_~"),
+    input_key_entry::new(Keyc::KEYC_F12 as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[24;_~"),
+    input_key_entry::new(Keyc::KEYC_UP as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[1;_A"),
+    input_key_entry::new(Keyc::KEYC_DOWN as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[1;_B"),
+    input_key_entry::new(Keyc::KEYC_RIGHT as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[1;_C"),
+    input_key_entry::new(Keyc::KEYC_LEFT as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[1;_D"),
+    input_key_entry::new(Keyc::KEYC_HOME as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[1;_H"),
+    input_key_entry::new(Keyc::KEYC_END as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[1;_F"),
+    input_key_entry::new(Keyc::KEYC_PPAGE as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[5;_~"),
+    input_key_entry::new(Keyc::KEYC_NPAGE as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[6;_~"),
+    input_key_entry::new(Keyc::KEYC_IC as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[2;_~"),
+    input_key_entry::new(Keyc::KEYC_DC as u64 | KEYC_BUILD_MODIFIERS, c"\x1b[3;_~"),
 ];
 
 static INPUT_KEY_MODIFIERS: [KeyCode; 9] = [
@@ -440,7 +440,7 @@ pub unsafe fn input_key(s: *mut Screen, bev: *mut Evbuffer, mut key: KeyCode) ->
         // key code for those, or nothing (ENG-353), a deliberate
         // difference. With modifiers, the option's key takes them and
         // goes on as a key, as in 3.8.
-        if (key & KEYC_MASK_KEY) == keyc::KEYC_BSPACE as u64 {
+        if (key & KEYC_MASK_KEY) == Keyc::KEYC_BSPACE as u64 {
             let newkey = options_get_number_id(GLOBAL_OPTIONS, option_id!("backspace")) as KeyCode;
             if key & KEYC_MASK_MODIFIERS == 0
                 && let Some(byte) = backspace_byte(newkey)
@@ -452,7 +452,7 @@ pub unsafe fn input_key(s: *mut Screen, bev: *mut Evbuffer, mut key: KeyCode) ->
         }
 
         // Is this backtab?
-        if (key & KEYC_MASK_KEY) == keyc::KEYC_BTAB as u64 {
+        if (key & KEYC_MASK_KEY) == Keyc::KEYC_BTAB as u64 {
             if (*s).mode.intersects(EXTENDED_KEY_MODES) {
                 // When in xterm extended mode, remap into S-Tab.
                 key = '\x09' as u64 | (key & !KEYC_MASK_KEY) | KEYC_SHIFT;
@@ -510,7 +510,7 @@ pub unsafe fn input_key(s: *mut Screen, bev: *mut Evbuffer, mut key: KeyCode) ->
                 data.to_string_lossy()
             );
             let k = key & KEYC_MASK_KEY;
-            if (k == keyc::KEYC_PASTE_START as u64 || k == keyc::KEYC_PASTE_END as u64)
+            if (k == Keyc::KEYC_PASTE_START as u64 || k == Keyc::KEYC_PASTE_END as u64)
                 && !(*s).mode.intersects(mode_flag::MODE_BRACKETPASTE)
             {
                 return 0;
@@ -709,7 +709,7 @@ mod tests {
         assert_eq!(backspace_byte(u64::from(b'h') | KEYC_CTRL), Some(0x08));
         assert_eq!(backspace_byte(u64::from(b'H') | KEYC_CTRL), Some(0x08));
         // Special keys, Unicode and other modified keys go on as keys.
-        assert_eq!(backspace_byte(keyc::KEYC_DC as u64), None);
+        assert_eq!(backspace_byte(Keyc::KEYC_DC as u64), None);
         assert_eq!(backspace_byte(0xe9), None);
         assert_eq!(backspace_byte(u64::from(b'1') | KEYC_CTRL), None);
         assert_eq!(backspace_byte(u64::from(b'a') | KEYC_META), None);
@@ -744,13 +744,13 @@ mod tests {
 
     #[test]
     fn key_tree_has_defaults_and_modifier_forms() {
-        assert_eq!(input_key_get(keyc::KEYC_F1 as u64), Some(c"\x1bOP"));
-        assert_eq!(input_key_get(keyc::KEYC_IC as u64 | KEYC_SHIFT), Some(c"\x1b[2;2~"));
+        assert_eq!(input_key_get(Keyc::KEYC_F1 as u64), Some(c"\x1bOP"));
+        assert_eq!(input_key_get(Keyc::KEYC_IC as u64 | KEYC_SHIFT), Some(c"\x1b[2;2~"));
         assert_eq!(
-            input_key_get(keyc::KEYC_DC as u64 | KEYC_SHIFT | KEYC_META | KEYC_IMPLIED_META | KEYC_CTRL),
+            input_key_get(Keyc::KEYC_DC as u64 | KEYC_SHIFT | KEYC_META | KEYC_IMPLIED_META | KEYC_CTRL),
             Some(c"\x1b[3;8~")
         );
         // The template itself is not a key.
-        assert_eq!(input_key_get(keyc::KEYC_IC as u64 | KEYC_BUILD_MODIFIERS), None);
+        assert_eq!(input_key_get(Keyc::KEYC_IC as u64 | KEYC_BUILD_MODIFIERS), None);
     }
 }

@@ -223,7 +223,7 @@ fn quoted_and_keypad_keys() {
     press(
         &mut p,
         &mut env,
-        &[keyc::KEYC_KP_ONE as KeyCode, keyc::KEYC_KP_PLUS as KeyCode, keyc::KEYC_KP_PERIOD as KeyCode],
+        &[Keyc::KEYC_KP_ONE as KeyCode, Keyc::KEYC_KP_PLUS as KeyCode, Keyc::KEYC_KP_PERIOD as KeyCode],
     );
     assert_eq!(input(&p), "1+.");
 }

@@ -494,7 +494,7 @@ pub unsafe fn window_copy_mode_of(wp: &WindowPane) -> Option<&CopyMode> {
 /// Adds the mode's formats to `ft` (`window_copy_formats`): the values
 /// the core works out, and callbacks for the word, line, hyperlink and
 /// match under the cursor.
-pub unsafe fn window_copy_formats(wme: *mut WindowModeEntry, ft: *mut format_tree) {
+pub unsafe fn window_copy_formats(wme: *mut WindowModeEntry, ft: *mut FormatTree) {
     unsafe {
         let data: *mut window_copy_mode_data = (*wme).data.cast();
         let oo = (*window_pane_window(pane_ptr_from_id((*wme).wp))).options;
@@ -853,7 +853,7 @@ impl CopyServerHost {
                             None,
                             None,
                             null_mut(),
-                            job_flag::JOB_NOWAIT,
+                            JobFlag::JOB_NOWAIT,
                             -1,
                             -1,
                         );
@@ -875,9 +875,9 @@ impl CopyServerHost {
 ///
 /// # Safety
 /// `wp` must be a registered pane. Free the tree with `format_free`.
-unsafe fn window_copy_format_tree(wp: *mut WindowPane) -> *mut format_tree {
+unsafe fn window_copy_format_tree(wp: *mut WindowPane) -> *mut FormatTree {
     unsafe {
-        let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, format_flags::FORMAT_NOMODE);
+        let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::FORMAT_NOMODE);
         format_defaults(ft, null_mut(), None, None, NonNull::new(wp));
         ft
     }

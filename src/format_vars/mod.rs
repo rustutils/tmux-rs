@@ -35,7 +35,7 @@ use std::ffi::CString;
 use crate::timestamp::Timestamp;
 use crate::window_copy::CopyMode;
 use crate::{
-    GridCell, PaneId, PasteBuffer, SessionId, StyleRange, WindowId, Winlink, WinlinkId, Client, format_type, MouseEvent,
+    GridCell, PaneId, PasteBuffer, SessionId, StyleRange, WindowId, Winlink, WinlinkId, Client, FormatType, MouseEvent,
     Screen, Session, Window, WindowMode, WindowPane,
 };
 
@@ -101,7 +101,7 @@ impl From<&'static str> for VarValue {
 pub struct Vars<'a> {
     /// What the tree was made for (the `session_format`,
     /// `window_format` and `pane_format` variables).
-    pub kind: format_type,
+    pub kind: FormatType,
     pub session: Option<&'a Session>,
     pub winlink: Option<Winlink>,
     pub window: Option<&'a Window>,

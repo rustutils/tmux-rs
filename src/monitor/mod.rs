@@ -60,9 +60,9 @@ unsafe fn monitor_create_formats(
     s: *mut Session,
     wl: Option<WinlinkId>,
     wp: *mut WindowPane,
-) -> *mut format_tree {
+) -> *mut FormatTree {
     unsafe {
-        let ft = format_create(null_mut(), null_mut(), 0, format_flags::FORMAT_NOJOBS);
+        let ft = format_create(null_mut(), null_mut(), 0, FormatFlags::FORMAT_NOJOBS);
         format_defaults(ft, c, NonNull::new(s), wl, NonNull::new(wp));
         ft
     }
@@ -72,7 +72,7 @@ unsafe fn monitor_create_formats(
 ///
 /// # Safety
 /// `ft` must be valid.
-unsafe fn monitor_expand(ft: *mut format_tree, format: &str) -> String {
+unsafe fn monitor_expand(ft: *mut FormatTree, format: &str) -> String {
     unsafe {
         let format = CString::new(format).unwrap_or_default();
         let value = format_expand(ft, format.as_ptr().cast());

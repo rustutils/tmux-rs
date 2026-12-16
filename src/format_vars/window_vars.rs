@@ -68,7 +68,7 @@ pub fn zoomed_flag(v: &Vars<'_>) -> VarValue {
 
 /// `window_format`: whether the tree was made for a window.
 pub fn format(v: &Vars<'_>) -> VarValue {
-    VarValue::flag(v.kind == crate::format_type::FORMAT_TYPE_WINDOW)
+    VarValue::flag(v.kind == crate::FormatType::FORMAT_TYPE_WINDOW)
 }
 
 /// The layout under `root` of `w`: JSON, or the old format when the

@@ -98,7 +98,7 @@ unsafe fn window_buffer_build(
                 name: pb.name().to_string(),
                 order: pb.order(),
             };
-            let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, format_flags::empty());
+            let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
             format_defaults(ft, null_mut(), s, wl, wp);
             format_defaults_paste_buffer(ft, pb);
 
@@ -208,7 +208,7 @@ unsafe fn window_buffer_get_key(
             return KEYC_NONE;
         };
 
-        let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, format_flags::empty());
+        let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
         format_defaults(ft, null_mut(), None, None, None);
         format_defaults(ft, null_mut(), s, wl, wp);
         format_defaults_paste_buffer(ft, pb);

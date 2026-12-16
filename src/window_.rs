@@ -1817,7 +1817,7 @@ pub unsafe fn window_pane_paste(wp: *mut WindowPane, key: KeyCode, buf: &[u8]) {
             return;
         }
         let k = key & KEYC_MASK_KEY;
-        if (k == keyc::KEYC_PASTE_START as u64 || k == keyc::KEYC_PASTE_END as u64)
+        if (k == Keyc::KEYC_PASTE_START as u64 || k == Keyc::KEYC_PASTE_END as u64)
             && !(*(*wp).screen).mode.intersects(mode_flag::MODE_BRACKETPASTE)
         {
             return;

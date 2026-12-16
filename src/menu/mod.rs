@@ -164,7 +164,7 @@ unsafe fn menu_apply_style(
     gc: &mut GridCell,
     o: *mut Options,
     option: &str,
-    ft: *mut format_tree,
+    ft: *mut FormatTree,
     style: Option<&CStr>,
 ) {
     unsafe {

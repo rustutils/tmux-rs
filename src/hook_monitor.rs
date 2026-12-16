@@ -91,7 +91,7 @@ impl Drop for HookMonitor {
 ///
 /// # Safety
 /// The registries must hold valid entities.
-unsafe fn hooks_monitor_entry(id: u32) -> Option<*mut options_entry> {
+unsafe fn hooks_monitor_entry(id: u32) -> Option<*mut OptionsEntry> {
     unsafe {
         let (tree, name) = MONITORS.with_borrow(|m| m.get(&id).cloned())?;
         let oo = option_tree_ptr(tree);
@@ -275,7 +275,7 @@ pub unsafe fn hooks_monitor_remove(oo: *mut Options, name: &str) {
 ///
 /// # Safety
 /// `o` must be a valid entry.
-pub unsafe fn hooks_monitor_get(o: *mut options_entry) -> Option<(MonitorTarget, String)> {
+pub unsafe fn hooks_monitor_get(o: *mut OptionsEntry) -> Option<(MonitorTarget, String)> {
     unsafe {
         let monitor = (*o).monitor()?;
         let (_, target, format) = monitor.set.items().next()?;
@@ -287,7 +287,7 @@ pub unsafe fn hooks_monitor_get(o: *mut options_entry) -> Option<(MonitorTarget,
 ///
 /// # Safety
 /// `o` must be a valid entry.
-pub unsafe fn hooks_monitor_to_string(o: *mut options_entry) -> Option<String> {
+pub unsafe fn hooks_monitor_to_string(o: *mut OptionsEntry) -> Option<String> {
     unsafe {
         let (target, format) = hooks_monitor_get(o)?;
         Some(format!("{}:{}:{}", (*o).name(), monitor_target_string(target), format))
@@ -310,7 +310,7 @@ pub fn monitor_target_string(target: MonitorTarget) -> String {
 ///
 /// # Safety
 /// `o` must be a valid entry.
-pub unsafe fn hooks_monitor_fired(o: *mut options_entry) -> (u32, i64) {
+pub unsafe fn hooks_monitor_fired(o: *mut OptionsEntry) -> (u32, i64) {
     unsafe {
         let Some(monitor) = (*o).monitor() else {
             return (0, 0);

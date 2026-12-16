@@ -186,7 +186,7 @@ pub unsafe fn prompt_setup(
 ///
 /// # Safety
 /// `fs` must be null or point to a find state.
-unsafe fn prompt_state_format_tree(fs: *mut CmdFindState) -> *mut format_tree {
+unsafe fn prompt_state_format_tree(fs: *mut CmdFindState) -> *mut FormatTree {
     unsafe {
         if !fs.is_null() && cmd_find_valid_state(fs) {
             format_create_from_state(null_mut(), null_mut(), fs)
@@ -200,7 +200,7 @@ unsafe fn prompt_state_format_tree(fs: *mut CmdFindState) -> *mut format_tree {
 ///
 /// # Safety
 /// `ft` must be a valid format tree.
-unsafe fn prompt_expand_bytes(ft: *mut format_tree, s: &[u8]) -> Vec<u8> {
+unsafe fn prompt_expand_bytes(ft: *mut FormatTree, s: &[u8]) -> Vec<u8> {
     unsafe {
         let Ok(s) = CString::new(s) else {
             return Vec::new();

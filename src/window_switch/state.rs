@@ -18,7 +18,7 @@
 
 use crate::bitstr::BitStr;
 use crate::fuzzy::FuzzyMatch;
-use crate::{KEYC_CTRL, SessionId, KeyCode, keyc};
+use crate::{KEYC_CTRL, SessionId, KeyCode, Keyc};
 
 /// What the mode lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,12 +51,12 @@ pub enum Action {
     Key(KeyCode),
 }
 
-const UP: KeyCode = keyc::KEYC_UP as KeyCode;
-const DOWN: KeyCode = keyc::KEYC_DOWN as KeyCode;
-const PPAGE: KeyCode = keyc::KEYC_PPAGE as KeyCode;
-const NPAGE: KeyCode = keyc::KEYC_NPAGE as KeyCode;
-const HOME: KeyCode = keyc::KEYC_HOME as KeyCode;
-const END: KeyCode = keyc::KEYC_END as KeyCode;
+const UP: KeyCode = Keyc::KEYC_UP as KeyCode;
+const DOWN: KeyCode = Keyc::KEYC_DOWN as KeyCode;
+const PPAGE: KeyCode = Keyc::KEYC_PPAGE as KeyCode;
+const NPAGE: KeyCode = Keyc::KEYC_NPAGE as KeyCode;
+const HOME: KeyCode = Keyc::KEYC_HOME as KeyCode;
+const END: KeyCode = Keyc::KEYC_END as KeyCode;
 
 const fn ctrl(c: u8) -> KeyCode {
     c as KeyCode | KEYC_CTRL

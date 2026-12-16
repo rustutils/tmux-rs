@@ -307,7 +307,7 @@ impl ItemHost {
     ///
     /// # Safety
     /// `self.item` must be valid or null, the entities valid or gone.
-    unsafe fn entities_tree(&self, e: &FormatEntities, flags: format_flags) -> *mut format_tree {
+    unsafe fn entities_tree(&self, e: &FormatEntities, flags: FormatFlags) -> *mut FormatTree {
         unsafe {
             let ft = format_create(self.client, self.item, FORMAT_NONE, flags);
             let c = e.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
@@ -323,21 +323,21 @@ impl ItemHost {
     /// # Safety
     /// `self.item` must be valid, and the entities in `scope` valid or
     /// gone.
-    unsafe fn tree(&self, scope: &FormatScope, values: &[(&str, FormatValue)]) -> *mut format_tree {
+    unsafe fn tree(&self, scope: &FormatScope, values: &[(&str, FormatValue)]) -> *mut FormatTree {
         unsafe {
             let item = self.item;
             let client = self.client;
             let ft = match scope {
-                FormatScope::Entities(e) => self.entities_tree(e, format_flags::empty()),
+                FormatScope::Entities(e) => self.entities_tree(e, FormatFlags::empty()),
                 FormatScope::Target if !item.is_null() => format_create_from_target(item),
                 FormatScope::Target => {
-                    let ft = format_create(client, item, FORMAT_NONE, format_flags::empty());
+                    let ft = format_create(client, item, FORMAT_NONE, FormatFlags::empty());
                     format_defaults(ft, client, None, None, None);
                     ft
                 }
-                FormatScope::Plain => format_create(client, item, FORMAT_NONE, format_flags::FORMAT_NOJOBS),
+                FormatScope::Plain => format_create(client, item, FORMAT_NONE, FormatFlags::FORMAT_NOJOBS),
                 FormatScope::PasteBuffer(pb) => {
-                    let ft = format_create(client, item, FORMAT_NONE, format_flags::empty());
+                    let ft = format_create(client, item, FORMAT_NONE, FormatFlags::empty());
                     format_defaults_paste_buffer(ft, pb.clone());
                     ft
                 }
@@ -587,7 +587,7 @@ impl CmdHost for ItemHost {
     }
 
     fn expand_with_time(&mut self, entities: &FormatEntities, verbose: bool, template: &[u8]) -> Vec<u8> {
-        let flags = if verbose { format_flags::FORMAT_VERBOSE } else { format_flags::empty() };
+        let flags = if verbose { FormatFlags::FORMAT_VERBOSE } else { FormatFlags::empty() };
         // SAFETY: the item is valid while the command runs (see
         // ItemHost), the tree is freed here.
         unsafe {
@@ -602,7 +602,7 @@ impl CmdHost for ItemHost {
         let mut out = Vec::new();
         // SAFETY: as expand_with_time.
         unsafe {
-            let ft = self.entities_tree(entities, format_flags::empty());
+            let ft = self.entities_tree(entities, FormatFlags::empty());
             format_each(ft, |key, value| out.push((key.to_vec(), value.to_vec())));
             format_free(ft);
         }
@@ -1559,12 +1559,12 @@ unsafe fn cmd_start_job(place: Place, job: JobSpec, then: JobThen) -> Result<(),
         let command = CString::new(job.command.clone()).unwrap_or_default();
         let cwd = CString::new(job.cwd).unwrap_or_default();
         let s = job.session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let mut flags = job_flag::empty();
+        let mut flags = JobFlag::empty();
         if job.show_stderr {
-            flags |= job_flag::JOB_SHOWSTDERR;
+            flags |= JobFlag::JOB_SHOWSTDERR;
         }
         if job.no_wait {
-            flags |= job_flag::JOB_NOWAIT;
+            flags |= JobFlag::JOB_NOWAIT;
         }
         let wait = Box::into_raw(Box::new(JobWait {
             place,

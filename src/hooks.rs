@@ -41,7 +41,7 @@ struct HookData<'a> {
     name: &'a str,
     fs: CmdFindState,
     /// The hook_* variables for the commands.
-    formats: *mut format_tree,
+    formats: *mut FormatTree,
     /// The tree the hook is in, or null to look for it from the target.
     oo: *mut Options,
     /// The client the event came from, by ID.
@@ -207,7 +207,7 @@ pub(crate) unsafe fn hooks_insert_event(
             .get_client("client")
             .and_then(|id| client_from_id(id))
             .unwrap_or(null_mut());
-        let ft = format_create(c, item, FORMAT_NONE, format_flags::FORMAT_NOJOBS);
+        let ft = format_create(c, item, FORMAT_NONE, FormatFlags::FORMAT_NOJOBS);
         for (key, value) in payload.formats("hook_") {
             format_add!(ft, &key, "{}", value);
         }
@@ -296,7 +296,7 @@ pub unsafe fn hooks_run(item: *mut CmdqItem, name: &str) {
         let mut hd = HookData {
             name,
             fs: zeroed(),
-            formats: format_create(null_mut(), null_mut(), 0, format_flags::FORMAT_NOJOBS),
+            formats: format_create(null_mut(), null_mut(), 0, FormatFlags::FORMAT_NOJOBS),
             oo: null_mut(),
             client: client_to_id(cmdq_get_client(item)),
             expand: false,

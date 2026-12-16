@@ -49,7 +49,7 @@ static WINDOW_CUSTOMIZE_DEFAULT_FORMAT: &str = concat!(
 
 static WINDOW_CUSTOMIZE_MENU_ITEMS: [ModeMenuItem; 8] = [
     ModeMenuItem::new("Select", '\r' as KeyCode),
-    ModeMenuItem::new("Expand", keyc::KEYC_RIGHT as KeyCode),
+    ModeMenuItem::new("Expand", Keyc::KEYC_RIGHT as KeyCode),
     ModeMenuItem::new("", KEYC_NONE),
     ModeMenuItem::new("Tag", 't' as KeyCode),
     ModeMenuItem::new("Tag All", '\x14' as KeyCode),
@@ -165,7 +165,7 @@ fn window_customize_is_current(mode: &CustomizeMode, item: &Item) -> bool {
 ///
 /// # Safety
 /// `o` must be a valid entry.
-unsafe fn window_customize_option_is_changed(o: *mut options_entry, key: Option<&ArrayKey>) -> bool {
+unsafe fn window_customize_option_is_changed(o: *mut OptionsEntry, key: Option<&ArrayKey>) -> bool {
     unsafe {
         let oe = options_table_entry(o);
         if oe.is_null() || (*o).monitor().is_some() {
@@ -284,7 +284,7 @@ unsafe fn window_customize_scope_text(
 ///
 /// # Safety
 /// `o` must be a valid entry.
-unsafe fn window_customize_option_kind(o: *mut options_entry) -> OptionKind {
+unsafe fn window_customize_option_kind(o: *mut OptionsEntry) -> OptionKind {
     unsafe {
         let oe = options_table_entry(o);
         let name = options_name(o);
@@ -305,7 +305,7 @@ struct BuildServer {
     fs: CmdFindState,
     /// The format tree the lines are expanded in, null before the first
     /// `start_formats`.
-    ft: *mut format_tree,
+    ft: *mut FormatTree,
 }
 
 impl Drop for BuildServer {
@@ -323,7 +323,7 @@ impl Drop for BuildServer {
 ///
 /// # Safety
 /// `o` must be a valid entry.
-unsafe fn window_customize_option_line(o: *mut options_entry, depth: usize) -> OptionLine {
+unsafe fn window_customize_option_line(o: *mut OptionsEntry, depth: usize) -> OptionLine {
     unsafe {
         let oe = options_table_entry(o);
         let kind = window_customize_option_kind(o);
@@ -341,7 +341,7 @@ unsafe fn window_customize_option_line(o: *mut options_entry, depth: usize) -> O
             Vec::new()
         };
         let table_index = NonNull::new(oe.cast_mut()).map(|oe| {
-            oe.offset_from_unsigned(NonNull::new((&raw const OPTIONS_TABLE) as *mut options_table_entry).unwrap())
+            oe.offset_from_unsigned(NonNull::new((&raw const OPTIONS_TABLE) as *mut OptionsTableEntry).unwrap())
         });
         OptionLine {
             name: options_name(o).to_string(),
@@ -643,7 +643,7 @@ unsafe fn window_customize_draw_option(
             };
             facts.fire_count = count;
             if time != 0 {
-                let tft = format_create(null_mut(), null_mut(), FORMAT_NONE, format_flags::empty());
+                let tft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
                 format_add_time(tft, b"hook_fire_time", time);
                 let text = format_expand(tft, c!("#{t/p:hook_fire_time}"));
                 facts.fire_time = Some(text.to_string_lossy().into_owned());

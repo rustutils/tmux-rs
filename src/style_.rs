@@ -79,11 +79,11 @@ pub fn fuzz_style_parse(input: &[u8]) -> i32 {
 /// # Safety
 ///
 /// `oo` must be a valid option tree and `ft` null or a valid format tree.
-pub unsafe fn style_add(gc: &mut GridCell, oo: *mut Options, name: &str, ft: *mut format_tree) -> Style {
+pub unsafe fn style_add(gc: &mut GridCell, oo: *mut Options, name: &str, ft: *mut FormatTree) -> Style {
     unsafe {
-        let mut ft0: *mut format_tree = null_mut();
+        let mut ft0: *mut FormatTree = null_mut();
         let ft = if ft.is_null() {
-            ft0 = format_create(null_mut(), null_mut(), 0, format_flags::FORMAT_NOJOBS);
+            ft0 = format_create(null_mut(), null_mut(), 0, FormatFlags::FORMAT_NOJOBS);
             ft0
         } else {
             ft
@@ -103,7 +103,7 @@ pub unsafe fn style_add(gc: &mut GridCell, oo: *mut Options, name: &str, ft: *mu
 /// # Safety
 ///
 /// As [`style_add`].
-pub unsafe fn style_apply(gc: &mut GridCell, oo: *mut Options, name: &str, ft: *mut format_tree) {
+pub unsafe fn style_apply(gc: &mut GridCell, oo: *mut Options, name: &str, ft: *mut FormatTree) {
     *gc = GRID_DEFAULT_CELL;
     unsafe { style_add(gc, oo, name, ft) };
 }

@@ -143,7 +143,7 @@ unsafe fn popup_apply_style(
     gc: &mut GridCell,
     o: *mut Options,
     option: &str,
-    ft: *mut format_tree,
+    ft: *mut FormatTree,
     style: Option<&CStr>,
 ) {
     unsafe {
@@ -642,10 +642,10 @@ pub unsafe fn popup_display(
             Some(popup_job_complete_cb),
             None,
             pd_ptr.cast(),
-            job_flag::JOB_NOWAIT
-                | job_flag::JOB_PTY
-                | job_flag::JOB_KEEPWRITE
-                | job_flag::JOB_DEFAULTSHELL,
+            JobFlag::JOB_NOWAIT
+                | JobFlag::JOB_PTY
+                | JobFlag::JOB_KEEPWRITE
+                | JobFlag::JOB_DEFAULTSHELL,
             jx as i32,
             jy as i32,
         );

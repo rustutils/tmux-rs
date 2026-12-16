@@ -221,7 +221,7 @@ pub unsafe fn window_client_get_key(
     line: u32,
 ) -> KeyCode {
     unsafe {
-        let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, format_flags::empty());
+        let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
         format_defaults(ft, window_client_item_client(item), None, None, None);
         format_add!(ft, "line", "{line}");
 

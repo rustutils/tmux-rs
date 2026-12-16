@@ -25,7 +25,7 @@ use crate::menu::menu_flags;
 use crate::key_string::key_string_lookup_key;
 use crate::{
     KEYC_CTRL, KEYC_IS_MOUSE, KEYC_MASK_FLAGS, KEYC_NONE, KEYC_UNKNOWN, MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG,
-    MOUSE_RELEASE, MOUSE_WHEEL, KeyCode, keyc,
+    MOUSE_RELEASE, MOUSE_WHEEL, KeyCode, Keyc,
 };
 
 /// One line of a menu.
@@ -311,14 +311,14 @@ impl MenuState {
             }
         }
 
-        const UP: KeyCode = keyc::KEYC_UP as KeyCode;
-        const DOWN: KeyCode = keyc::KEYC_DOWN as KeyCode;
-        const BTAB: KeyCode = keyc::KEYC_BTAB as KeyCode;
-        const BSPACE: KeyCode = keyc::KEYC_BSPACE as KeyCode;
-        const HOME: KeyCode = keyc::KEYC_HOME as KeyCode;
-        const END: KeyCode = keyc::KEYC_END as KeyCode;
-        const NPAGE: KeyCode = keyc::KEYC_NPAGE as KeyCode;
-        const PPAGE: KeyCode = keyc::KEYC_PPAGE as KeyCode;
+        const UP: KeyCode = Keyc::KEYC_UP as KeyCode;
+        const DOWN: KeyCode = Keyc::KEYC_DOWN as KeyCode;
+        const BTAB: KeyCode = Keyc::KEYC_BTAB as KeyCode;
+        const BSPACE: KeyCode = Keyc::KEYC_BSPACE as KeyCode;
+        const HOME: KeyCode = Keyc::KEYC_HOME as KeyCode;
+        const END: KeyCode = Keyc::KEYC_END as KeyCode;
+        const NPAGE: KeyCode = Keyc::KEYC_NPAGE as KeyCode;
+        const PPAGE: KeyCode = Keyc::KEYC_PPAGE as KeyCode;
         const TAB: KeyCode = b'\t' as KeyCode;
         const ESCAPE: KeyCode = b'\x1b' as KeyCode;
         const RETURN: KeyCode = b'\r' as KeyCode;
@@ -538,13 +538,13 @@ mod tests {
     use super::*;
     use crate::{KEYC_IMPLIED_META, KEYC_KEYPAD, KEYC_META};
 
-    const MOUSE: KeyCode = keyc::KEYC_MOUSE as KeyCode;
-    const UP: KeyCode = keyc::KEYC_UP as KeyCode;
-    const DOWN: KeyCode = keyc::KEYC_DOWN as KeyCode;
-    const HOME: KeyCode = keyc::KEYC_HOME as KeyCode;
-    const END: KeyCode = keyc::KEYC_END as KeyCode;
-    const NPAGE: KeyCode = keyc::KEYC_NPAGE as KeyCode;
-    const PPAGE: KeyCode = keyc::KEYC_PPAGE as KeyCode;
+    const MOUSE: KeyCode = Keyc::KEYC_MOUSE as KeyCode;
+    const UP: KeyCode = Keyc::KEYC_UP as KeyCode;
+    const DOWN: KeyCode = Keyc::KEYC_DOWN as KeyCode;
+    const HOME: KeyCode = Keyc::KEYC_HOME as KeyCode;
+    const END: KeyCode = Keyc::KEYC_END as KeyCode;
+    const NPAGE: KeyCode = Keyc::KEYC_NPAGE as KeyCode;
+    const PPAGE: KeyCode = Keyc::KEYC_PPAGE as KeyCode;
     const NO_MOUSE: MenuMouse = MenuMouse { x: 0, y: 0, b: 0 };
     const PRESS: u32 = 0;
     const RELEASE: u32 = 3;
@@ -764,12 +764,12 @@ mod tests {
     fn tab_and_backspace_only_with_menu_tab() {
         let mut st = open(&["one", "two"], menu_flags::empty());
         assert_eq!(key(&mut st, b'\t' as KeyCode), MenuAction::Stay);
-        assert_eq!(key(&mut st, keyc::KEYC_BSPACE as KeyCode), MenuAction::Stay);
+        assert_eq!(key(&mut st, Keyc::KEYC_BSPACE as KeyCode), MenuAction::Stay);
         let mut st = open(&["one", "two"], menu_flags::MENU_TAB);
         assert_eq!(key(&mut st, b'\t' as KeyCode), MenuAction::Redraw);
         key(&mut st, b'\t' as KeyCode);
         assert_eq!(key(&mut st, b'\t' as KeyCode), MenuAction::Close);
-        assert_eq!(key(&mut st, keyc::KEYC_BSPACE as KeyCode), MenuAction::Close);
+        assert_eq!(key(&mut st, Keyc::KEYC_BSPACE as KeyCode), MenuAction::Close);
     }
 
     #[test]

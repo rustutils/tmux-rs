@@ -62,7 +62,7 @@ fn item_of(id: Option<ItemId>) -> *mut CmdqItem {
 /// # Safety
 /// `ft` must be a valid format tree whose client, item and entities are
 /// valid for the expansion.
-pub unsafe fn format_engine_expand(ft: *mut format_tree, fmt: &[u8], time: bool) -> Vec<u8> {
+pub unsafe fn format_engine_expand(ft: *mut FormatTree, fmt: &[u8], time: bool) -> Vec<u8> {
     // SAFETY: the caller passes a valid tree, the env does not outlive it.
     let env = unsafe { TreeEnv::borrowed(ft) };
     with_format_engine(|engine| engine.expand(&ServerHost, &env, fmt, ExpandFlags { time }))
@@ -306,7 +306,7 @@ impl Host for ServerHost {
 /// A format tree seen by the engine. It either borrows a tree the caller
 /// owns or owns one built for a loop item and frees it when dropped.
 pub struct TreeEnv {
-    ft: *mut format_tree,
+    ft: *mut FormatTree,
     owned: bool,
     /// For a loop item, the line C logs before expanding it.
     loop_message: Option<Vec<u8>>,
@@ -329,7 +329,7 @@ impl TreeEnv {
     /// `ft` must be a valid format tree, with a valid client, item and
     /// entities, for as long as the env lives. Every method below relies
     /// on this.
-    pub unsafe fn borrowed(ft: *mut format_tree) -> Self {
+    pub unsafe fn borrowed(ft: *mut FormatTree) -> Self {
         Self { ft, owned: false, loop_message: None }
     }
 
@@ -337,12 +337,12 @@ impl TreeEnv {
     ///
     /// # Safety
     /// As for [`TreeEnv::borrowed`], and the tree is freed on drop.
-    unsafe fn owned(ft: *mut format_tree) -> Self {
+    unsafe fn owned(ft: *mut FormatTree) -> Self {
         Self { ft, owned: true, loop_message: None }
     }
 
     /// A loop item.
-    fn child<'a>(ft: *mut format_tree, active: bool, message: String) -> LoopChild<'a> {
+    fn child<'a>(ft: *mut FormatTree, active: bool, message: String) -> LoopChild<'a> {
         // SAFETY: `ft` was just made by format_create from the parent's
         // valid client and item, and format_defaults filled it.
         let mut env = unsafe { Self::owned(ft) };
@@ -368,7 +368,7 @@ fn criteria(sort: LoopSort) -> SortCriteria {
 ///
 /// # Safety
 /// `ft` must be a valid tree with valid entities.
-unsafe fn format_lookup(ft: &format_tree, key: &[u8], for_time: bool) -> Option<Value> {
+unsafe fn format_lookup(ft: &FormatTree, key: &[u8], for_time: bool) -> Option<Value> {
     unsafe {
         if let Ok(name) = std::str::from_utf8(key) {
             let mut idx: Option<ArrayKey> = None;
@@ -412,9 +412,9 @@ unsafe fn format_lookup(ft: &format_tree, key: &[u8], for_time: bool) -> Option<
 
         if let Some(fe) = ft.tree.get(key) {
             return Some(match fe {
-                format_entry::Time(t) => Value::Time(*t),
-                format_entry::Value(v) => Value::Bytes(v.clone()),
-                format_entry::Callback(cb, cached) => Value::Bytes(
+                FormatEntry::Time(t) => Value::Time(*t),
+                FormatEntry::Value(v) => Value::Bytes(v.clone()),
+                FormatEntry::Callback(cb, cached) => Value::Bytes(
                     cached.get_or_init(|| format_var_value(ft, *cb).into_bytes()).clone(),
                 ),
             });
@@ -440,7 +440,7 @@ unsafe fn format_lookup(ft: &format_tree, key: &[u8], for_time: bool) -> Option<
 ///
 /// # Safety
 /// `nft` must be a valid tree, `s` a valid session.
-unsafe fn add_window_neighbour(nft: *mut format_tree, wl: Winlink, s: *mut Session, prefix: &str) {
+unsafe fn add_window_neighbour(nft: *mut FormatTree, wl: Winlink, s: *mut Session, prefix: &str) {
     unsafe {
         format_add!(nft, &format!("{prefix}_window_index"), "{}", wl.idx);
         format_add!(
@@ -465,7 +465,7 @@ unsafe fn add_window_neighbour(nft: *mut format_tree, wl: Winlink, s: *mut Sessi
 
 impl TreeEnv {
     /// The tree.
-    fn ft(&self) -> &format_tree {
+    fn ft(&self) -> &FormatTree {
         // SAFETY: valid for the env's life, see TreeEnv::borrowed.
         unsafe { &*self.ft }
     }
@@ -523,7 +523,7 @@ impl TreeEnv {
 
     /// A new child tree for the `O:` and `V:` loops, with the parent's
     /// client, session, winlink and pane.
-    fn scoped_child(&self) -> *mut format_tree {
+    fn scoped_child(&self) -> *mut FormatTree {
         // SAFETY: the tree is valid (TreeEnv's invariant), and the
         // registries and sort_get only hand out live entities.
         unsafe {
@@ -533,7 +533,7 @@ impl TreeEnv {
     }
 
     /// Fills in a child of the `O:` and `V:` loops after its own entries.
-    fn scoped_defaults(&self, nft: *mut format_tree) {
+    fn scoped_defaults(&self, nft: *mut FormatTree) {
         // SAFETY: the tree is valid (TreeEnv's invariant), and the
         // registries and sort_get only hand out live entities.
         unsafe {
@@ -596,7 +596,7 @@ impl TreeEnv {
                 let is_array = options_is_array(o);
                 let keys = if is_array { options_array_keys(o) } else { Vec::new() };
                 let n = keys.len();
-                let common = |nft: *mut format_tree| {
+                let common = |nft: *mut FormatTree| {
                     format_add!(nft, "option_name", "{name}");
                     format_add!(nft, "option_array_count", "{n}");
                     format_add!(nft, "option_is_hook", "{}", i32::from(is_hook));
@@ -696,7 +696,7 @@ impl FormatEnv for TreeEnv {
     }
 
     fn jobs_disabled(&self) -> bool {
-        self.ft().flags.intersects(format_flags::FORMAT_NOJOBS)
+        self.ft().flags.intersects(FormatFlags::FORMAT_NOJOBS)
     }
 
     fn job(&self, cmd: &[u8], expanded: &[u8]) -> Option<Vec<u8>> {
@@ -772,7 +772,7 @@ impl FormatEnv for TreeEnv {
         let ft = self.ft();
         let message = String::from_utf8_lossy(message);
         log_debug!("format: {}", message);
-        if ft.flags.intersects(format_flags::FORMAT_VERBOSE)
+        if ft.flags.intersects(FormatFlags::FORMAT_VERBOSE)
             && let Some(item) = ft.item.and_then(item_from_id)
         {
             let spaces = &"          "[..(depth as usize).min(10)];
@@ -790,7 +790,7 @@ impl FormatEnv for TreeEnv {
     }
 
     fn is_status(&self) -> bool {
-        self.ft().flags.intersects(format_flags::FORMAT_STATUS)
+        self.ft().flags.intersects(FormatFlags::FORMAT_STATUS)
     }
 
     fn start_cycle_timer(&self) {
@@ -821,7 +821,7 @@ enum SortedLoop {
 /// in the bridge (`LoopLists`) then.
 struct LoopItem {
     /// The tree of the loop, which outlives its items.
-    parent: *mut format_tree,
+    parent: *mut FormatTree,
     kind: SortedLoop,
     index: usize,
     /// How many items the loop has (C's n, which does not change).
@@ -1067,7 +1067,7 @@ impl JobOwner {
 ///
 /// # Safety
 /// `ft` must be a valid tree with a valid client.
-unsafe fn format_job_get(ft: *mut format_tree, cmd: &[u8], expanded: &[u8]) -> Option<Vec<u8>> {
+unsafe fn format_job_get(ft: *mut FormatTree, cmd: &[u8], expanded: &[u8]) -> Option<Vec<u8>> {
     unsafe {
         let owner = match (*ft).client {
             Some(id) if client_from_id(id).is_some() => JobOwner::Client(id),
@@ -1075,7 +1075,7 @@ unsafe fn format_job_get(ft: *mut format_tree, cmd: &[u8], expanded: &[u8]) -> O
         };
         let tag = (*ft).tag;
         let now = ::libc::time(null_mut());
-        let force = (*ft).flags.intersects(format_flags::FORMAT_FORCE);
+        let force = (*ft).flags.intersects(FormatFlags::FORMAT_FORCE);
         let decision = owner.with(|jobs| jobs.get(tag, cmd, expanded, now, force));
         if let Some(job) = decision.stop {
             job_free(job);
@@ -1094,13 +1094,13 @@ unsafe fn format_job_get(ft: *mut format_tree, cmd: &[u8], expanded: &[u8]) -> O
                 Some(format_job_complete),
                 None,
                 null_mut(),
-                job_flag::JOB_NOWAIT,
+                JobFlag::JOB_NOWAIT,
                 -1,
                 -1,
             );
             owner.with(|jobs| jobs.started(tag, cmd, job, now));
         }
-        let status = (*ft).flags.intersects(format_flags::FORMAT_STATUS);
+        let status = (*ft).flags.intersects(FormatFlags::FORMAT_STATUS);
         owner.with(|jobs| jobs.output(tag, cmd, status))
     }
 }

@@ -121,7 +121,7 @@ pub enum ItemCallback {
 pub struct CmdqState {
     pub flags: CmdqStateFlags,
 
-    pub formats: *mut format_tree,
+    pub formats: *mut FormatTree,
 
     pub event: KeyEvent,
     pub current: CmdFindState,
@@ -392,11 +392,11 @@ pub(crate) use cmdq_add_format;
 ///
 /// # Safety
 /// The pointer is valid while the state is.
-unsafe fn cmdq_state_formats(state: &SharedCmdqState) -> *mut format_tree {
+unsafe fn cmdq_state_formats(state: &SharedCmdqState) -> *mut FormatTree {
     unsafe {
         let p = state.as_ptr();
         if (*p).formats.is_null() {
-            (*p).formats = format_create(null_mut(), null_mut(), FORMAT_NONE, format_flags::empty());
+            (*p).formats = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
         }
         (*p).formats
     }
@@ -411,14 +411,14 @@ pub unsafe fn cmdq_add_format_(state: &SharedCmdqState, key: *const u8, args: st
 }
 
 /// Merges a format tree into a state's formats.
-pub unsafe fn cmdq_add_formats(state: &SharedCmdqState, ft: *mut format_tree) {
+pub unsafe fn cmdq_add_formats(state: &SharedCmdqState, ft: *mut FormatTree) {
     unsafe {
         format_merge(cmdq_state_formats(state), ft);
     }
 }
 
 /// Merges the item's command name and its state's formats into `ft`.
-pub unsafe fn cmdq_merge_formats(item: *mut CmdqItem, ft: *mut format_tree) {
+pub unsafe fn cmdq_merge_formats(item: *mut CmdqItem, ft: *mut FormatTree) {
     unsafe {
         if !(*item).cmd.is_null() {
             let entry = cmd_get_entry((*item).cmd);

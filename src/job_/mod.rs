@@ -29,16 +29,16 @@ use crate::options_::{Options, options_get_string_};
 mod info;
 pub use self::info::{JobId, JobInfo, JobStep};
 
-pub type job_update_cb = Option<unsafe fn(JobId)>;
-pub type job_complete_cb = Option<unsafe fn(JobId)>;
-pub type job_free_cb = Option<unsafe fn(*mut c_void)>;
+pub type JobUpdateCb = Option<unsafe fn(JobId)>;
+pub type JobCompleteCb = Option<unsafe fn(JobId)>;
+pub type JobFreeCb = Option<unsafe fn(*mut c_void)>;
 
 /// A running job: its bookkeeping, and the descriptor, buffers, event
 /// registrations and callbacks the adapter runs it with.
-pub struct job {
+pub struct Job {
     pub info: JobInfo,
 
-    pub flags: job_flag,
+    pub flags: JobFlag,
     pub tty: [u8; TTY_NAME_MAX],
 
     /// Buffered data read from the subprocess fd.
@@ -50,9 +50,9 @@ pub struct job {
     /// Calloop write registration for the subprocess fd.
     pub event_write: Option<IoHandle>,
 
-    pub updatecb: job_update_cb,
-    pub completecb: job_complete_cb,
-    pub freecb: job_free_cb,
+    pub updatecb: JobUpdateCb,
+    pub completecb: JobCompleteCb,
+    pub freecb: JobFreeCb,
     pub data: *mut c_void,
 }
 
@@ -60,11 +60,11 @@ thread_local! {
     /// Every job by ID, and the last ID used. Borrowed only to look up,
     /// add or take out a job, never across a call out. The jobs are boxed,
     /// so a pointer to one stays valid while it is in the map.
-    static JOBS: RefCell<(BTreeMap<JobId, Box<job>>, u32)> = const { RefCell::new((BTreeMap::new(), 0)) };
+    static JOBS: RefCell<(BTreeMap<JobId, Box<Job>>, u32)> = const { RefCell::new((BTreeMap::new(), 0)) };
 }
 
 /// The job with ID `id`, valid until it is freed.
-fn job_ptr(id: JobId) -> Option<*mut job> {
+fn job_ptr(id: JobId) -> Option<*mut Job> {
     JOBS.with_borrow_mut(|(jobs, _)| jobs.get_mut(&id).map(|j| &raw mut **j))
 }
 
@@ -74,7 +74,7 @@ fn job_ids() -> Vec<JobId> {
 }
 
 /// Takes job `id` out of the list, for freeing.
-fn job_take(id: JobId) -> Option<Box<job>> {
+fn job_take(id: JobId) -> Option<Box<Job>> {
     JOBS.with_borrow_mut(|(jobs, _)| jobs.remove(&id))
 }
 
@@ -84,11 +84,11 @@ pub unsafe fn job_run(
     e: Option<&Environ>,
     s: *mut Session,
     cwd: *const u8,
-    updatecb: job_update_cb,
-    completecb: job_complete_cb,
-    freecb: job_free_cb,
+    updatecb: JobUpdateCb,
+    completecb: JobCompleteCb,
+    freecb: JobFreeCb,
     data: *mut c_void,
-    flags: job_flag,
+    flags: JobFlag,
     sx: c_int,
     sy: c_int,
 ) -> Option<JobId> {
@@ -117,7 +117,7 @@ pub unsafe fn job_run(
                 env.copy_from(e);
             }
 
-            if !flags.intersects(job_flag::JOB_DEFAULTSHELL) {
+            if !flags.intersects(JobFlag::JOB_DEFAULTSHELL) {
                 shell = _PATH_BSHELL;
             } else {
                 if !s.is_null() {
@@ -135,7 +135,7 @@ pub unsafe fn job_run(
             sigfillset(set.as_mut_ptr());
             sigprocmask(SIG_BLOCK, set.as_mut_ptr(), oldset.as_mut_ptr());
 
-            if flags.intersects(job_flag::JOB_PTY) {
+            if flags.intersects(JobFlag::JOB_PTY) {
                 memset(ws.as_mut_ptr().cast(), 0, size_of::<winsize>());
                 (*ws.as_mut_ptr()).ws_col = sx as u16;
                 (*ws.as_mut_ptr()).ws_row = sy as u16;
@@ -173,7 +173,7 @@ pub unsafe fn job_run(
 
             match pid {
                 -1 => {
-                    if !flags.intersects(job_flag::JOB_PTY) {
+                    if !flags.intersects(JobFlag::JOB_PTY) {
                         close(out[0]);
                         close(out[1]);
                     }
@@ -202,7 +202,7 @@ pub unsafe fn job_run(
 
                     environ_push(&env);
 
-                    if !flags.intersects(job_flag::JOB_PTY) {
+                    if !flags.intersects(JobFlag::JOB_PTY) {
                         if dup2(out[1], STDIN_FILENO) == -1 {
                             libc::_exit(1);
                         }
@@ -210,7 +210,7 @@ pub unsafe fn job_run(
                             libc::_exit(1);
                         }
 
-                        if flags.intersects(job_flag::JOB_SHOWSTDERR) {
+                        if flags.intersects(JobFlag::JOB_SHOWSTDERR) {
                             if dup2(out[1], STDERR_FILENO) == -1 {
                                 libc::_exit(1);
                             }
@@ -226,7 +226,7 @@ pub unsafe fn job_run(
                                 close(nullfd);
                             }
                         }
-                        let show_stderr = flags.intersects(job_flag::JOB_SHOWSTDERR);
+                        let show_stderr = flags.intersects(JobFlag::JOB_SHOWSTDERR);
                         if out[1] != STDIN_FILENO
                             && out[1] != STDOUT_FILENO
                             && !(show_stderr && out[1] == STDERR_FILENO)
@@ -240,7 +240,7 @@ pub unsafe fn job_run(
                     if !cmd.is_null() {
                         // Only popups use default-shell, and only they say so
                         // in SHELL.
-                        if flags.intersects(job_flag::JOB_DEFAULTSHELL) {
+                        if flags.intersects(JobFlag::JOB_DEFAULTSHELL) {
                             std::env::set_var(
                                 "SHELL",
                                 std::ffi::OsStr::from_bytes(CStr::from_ptr(shell.cast()).to_bytes()),
@@ -269,7 +269,7 @@ pub unsafe fn job_run(
             } else {
                 CStr::from_ptr(cmd.cast()).to_bytes().to_vec()
             };
-            let fd = if flags.intersects(job_flag::JOB_PTY) {
+            let fd = if flags.intersects(JobFlag::JOB_PTY) {
                 master
             } else {
                 close(out[1]);
@@ -281,9 +281,9 @@ pub unsafe fn job_run(
                 *last += 1;
                 JobId(*last)
             });
-            let mut info = JobInfo::new(id, cmd_bytes, pid, flags.intersects(job_flag::JOB_NOWAIT));
+            let mut info = JobInfo::new(id, cmd_bytes, pid, flags.intersects(JobFlag::JOB_NOWAIT));
             info.fd = fd;
-            let mut new = Box::new(job {
+            let mut new = Box::new(Job {
                 info,
                 flags,
                 tty: [0; TTY_NAME_MAX],
@@ -345,7 +345,7 @@ pub unsafe fn job_resize(id: JobId, sx: c_uint, sy: c_uint) {
         let Some(job) = job_ptr(id) else {
             return;
         };
-        if (*job).info.fd == -1 || !(*job).flags.intersects(job_flag::JOB_PTY) {
+        if (*job).info.fd == -1 || !(*job).flags.intersects(JobFlag::JOB_PTY) {
             return;
         }
         log_debug!("resize job {}: {}x{}", id.0, sx, sy);
@@ -411,7 +411,7 @@ fn job_write_fire(id: JobId) {
         // a popup was open). job_write watches it again. Only a job
         // without JOB_KEEPWRITE has its writing side shut.
         if len == 0 {
-            if !(*job).flags.intersects(job_flag::JOB_KEEPWRITE) {
+            if !(*job).flags.intersects(JobFlag::JOB_KEEPWRITE) {
                 shutdown((*job).info.fd, SHUT_WR);
             }
             (*job).event_write = None;

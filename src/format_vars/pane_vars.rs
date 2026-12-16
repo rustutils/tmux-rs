@@ -10,7 +10,7 @@ use super::{VarValue, Vars};
 use crate::layout::LayoutCellId;
 use crate::timestamp::Timestamp;
 use crate::{floating_pane_status, pane_lines, window_pane_is_floating, 
-    EXTENDED_KEY_MODES, PaneId, format_type, mode_flag, pane_status, progress_bar_state, Window,
+    EXTENDED_KEY_MODES, PaneId, FormatType, mode_flag, pane_status, progress_bar_state, Window,
     WindowModeFlags, WindowPane, WindowPaneFlags,
 };
 
@@ -85,7 +85,7 @@ pub fn index(v: &Vars<'_>) -> VarValue {
 
 /// `pane_format`: whether the tree was made for a pane.
 pub fn format(v: &Vars<'_>) -> VarValue {
-    VarValue::flag(v.kind == format_type::FORMAT_TYPE_PANE)
+    VarValue::flag(v.kind == FormatType::FORMAT_TYPE_PANE)
 }
 
 /// `pane_width`.

@@ -1285,7 +1285,7 @@ pub(crate) unsafe fn filter_true(
         return true;
     };
     unsafe {
-        let ft = format_create(cmdq_get_client(item), item, FORMAT_NONE, format_flags::empty());
+        let ft = format_create(cmdq_get_client(item), item, FORMAT_NONE, FormatFlags::empty());
         format_defaults(ft, null_mut(), NonNull::new(s), wl, NonNull::new(wp));
         let expanded = format_expand(ft, filter.as_ptr().cast());
         let flag = format_true(expanded.as_ptr().cast());

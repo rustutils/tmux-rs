@@ -40,7 +40,7 @@ use crate::{
     KEYC_CTRL, KEYC_META, KEYC_SHIFT, KEYC_UNKNOWN, MOUSE_BUTTON_1, MOUSE_BUTTON_2,
     MOUSE_BUTTON_3, MOUSE_BUTTON_6, MOUSE_BUTTON_7, MOUSE_BUTTON_8, MOUSE_BUTTON_9,
     MOUSE_BUTTON_10, MOUSE_BUTTON_11, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_MASK_CTRL, MOUSE_MASK_META,
-    MOUSE_MASK_SHIFT, MOUSE_RELEASE, MOUSE_WHEEL, MOUSE_WHEEL_UP, MouseDrag, KeyCode, keyc,
+    MOUSE_MASK_SHIFT, MOUSE_RELEASE, MOUSE_WHEEL, MOUSE_WHEEL_UP, MouseDrag, KeyCode, Keyc,
     MouseEvent, pane_status,
 };
 
@@ -691,7 +691,7 @@ impl ClientMouse {
         }
         if kind == KeyType::MouseDrag {
             if self.drag_update.is_some() {
-                key = keyc::KEYC_DRAGGING as KeyCode;
+                key = Keyc::KEYC_DRAGGING as KeyCode;
             }
             // Begin a drag by setting the flag to a value that stands
             // for the button. A drag from the status line keeps where it
@@ -908,7 +908,7 @@ mod tests {
         f.sgr(32, 6, 3, b'M');
         f.mouse.take_drag(MouseDrag::CopySelection, Some(MouseDrag::CopySelection));
         let update = f.sgr(32, 7, 3, b'M');
-        assert_eq!(update.key, keyc::KEYC_DRAGGING as KeyCode);
+        assert_eq!(update.key, Keyc::KEYC_DRAGGING as KeyCode);
         let end = f.sgr(0, 7, 3, b'm');
         assert_eq!(name(end.key), "MouseDragEnd1Pane");
         assert_eq!(end.released, Some(MouseDrag::CopySelection));

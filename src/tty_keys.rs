@@ -165,7 +165,7 @@ fn tty_keys_parse(tty: &mut Tty, env: ParseEnv) -> Parsed {
         Found::Key { key, size } => (key, size, None),
         Found::Mouse { report, size } => {
             m.report = report;
-            (keyc::KEYC_MOUSE as KeyCode, size, None)
+            (Keyc::KEYC_MOUSE as KeyCode, size, None)
         }
         Found::Answer { answer, size } => (KEYC_UNKNOWN, size, Some(answer)),
     };
@@ -215,11 +215,11 @@ pub unsafe fn tty_keys_next(c: *mut Client) -> i32 {
                 }
 
                 // Check for focus events.
-                if key == keyc::KEYC_FOCUS_OUT as u64 {
+                if key == Keyc::KEYC_FOCUS_OUT as u64 {
                     (*c).flags &= !ClientFlag::FOCUSED;
                     window_update_focus(winlink_window((*client_get_session(c)).curw_id()));
                     events_fire_client("client-focus-out", c);
-                } else if key == keyc::KEYC_FOCUS_IN as u64 {
+                } else if key == Keyc::KEYC_FOCUS_IN as u64 {
                     (*c).flags |= ClientFlag::FOCUSED;
                     events_fire_client("client-focus-in", c);
                     window_update_focus(winlink_window((*client_get_session(c)).curw_id()));

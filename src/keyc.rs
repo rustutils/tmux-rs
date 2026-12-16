@@ -18,7 +18,7 @@
 /// (constants in lib.rs). Mouse keys are made from a type, a button and
 /// a location (`key_codes::mouse_key`).
 #[repr(u64)]
-pub(crate) enum keyc {
+pub(crate) enum Keyc {
     // Focus events.
     KEYC_FOCUS_IN = KEYC_UNKNOWN + 1,
     KEYC_FOCUS_OUT,

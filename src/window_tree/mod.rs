@@ -52,7 +52,7 @@ const WINDOW_TREE_DEFAULT_KEY_FORMAT: &CStr = cstring_concat!(
 
 static WINDOW_TREE_MENU_ITEMS: [ModeMenuItem; 12] = [
     ModeMenuItem::new("Select", b'\r' as KeyCode),
-    ModeMenuItem::new("Expand", keyc::KEYC_RIGHT as KeyCode),
+    ModeMenuItem::new("Expand", Keyc::KEYC_RIGHT as KeyCode),
     ModeMenuItem::new("Mark", 'm' as KeyCode),
     ModeMenuItem::new("", KEYC_NONE),
     ModeMenuItem::new("Tag", b't' as KeyCode),
@@ -158,7 +158,7 @@ unsafe fn window_tree_expand(
     wp: *mut WindowPane,
 ) -> CString {
     unsafe {
-        let ft = format_create(null_mut(), null_mut(), tag, format_flags::empty());
+        let ft = format_create(null_mut(), null_mut(), tag, FormatFlags::empty());
         format_defaults(ft, null_mut(), NonNull::new(s), wl, NonNull::new(wp));
         let text = format_expand(ft, format);
         format_free(ft);
@@ -431,7 +431,7 @@ unsafe fn window_tree_draw_label(
 /// # Safety
 /// `oo` must be a valid option tree and `ft` null or a valid format
 /// tree.
-unsafe fn window_tree_border_cell(oo: *mut Options, ft: *mut format_tree) -> GridCell {
+unsafe fn window_tree_border_cell(oo: *mut Options, ft: *mut FormatTree) -> GridCell {
     unsafe {
         let mut gc = GRID_DEFAULT_CELL;
         style_apply(&mut gc, oo, "tree-mode-border-style", ft);
@@ -490,7 +490,7 @@ unsafe fn window_tree_draw_picture(
     (cx, cy): (u32, u32),
     sy: u32,
     oo: *mut Options,
-    ft: *mut format_tree,
+    ft: *mut FormatTree,
     src: *mut Screen,
 ) {
     unsafe {
@@ -552,7 +552,7 @@ unsafe fn window_tree_draw_session(
                 continue;
             }
             let w = winlink_window(wl);
-            let ft = format_create(null_mut(), null_mut(), (FORMAT_WINDOW | (*w).id) as i32, format_flags::empty());
+            let ft = format_create(null_mut(), null_mut(), (FORMAT_WINDOW | (*w).id) as i32, FormatFlags::empty());
             format_defaults(ft, null_mut(), NonNull::new(s), Some(wl.id), None);
             let src = &raw mut (*window_active_pane(w)).term.base;
             window_tree_draw_picture(ctx, &strip, at, (cx, cy), sy, (*w).options, ft, src);
@@ -597,7 +597,7 @@ unsafe fn window_tree_draw_window(
             if at < strip.start {
                 continue;
             }
-            let ft = format_create(null_mut(), null_mut(), (FORMAT_PANE | (*wp).id) as i32, format_flags::empty());
+            let ft = format_create(null_mut(), null_mut(), (FORMAT_PANE | (*wp).id) as i32, FormatFlags::empty());
             format_defaults(ft, null_mut(), NonNull::new(s), Some(wl.id), NonNull::new(wp));
             window_tree_draw_picture(ctx, &strip, at, (cx, cy), sy, (*wp).options, ft, &raw mut (*wp).term.base);
             format_free(ft);
@@ -635,7 +635,7 @@ unsafe fn window_tree_draw_info(
         let (cx, cy) = ((*(*ctx).s).cx, (*(*ctx).s).cy);
         let mode_options = (*window_pane_window(window_pane_ptr(data.pane))).options;
 
-        let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, format_flags::empty());
+        let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
         format_defaults(ft, null_mut(), sp, wl.map(|wl| wl.id), wp);
         let rows = tree_preview::info_rows(kind, sy);
         for (i, row) in rows.iter().enumerate() {
@@ -841,7 +841,7 @@ unsafe fn window_tree_get_key(
         let mut wl = None;
         let mut wp = None;
 
-        let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, format_flags::empty());
+        let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
         window_tree_pull_item(item, &raw mut s, &raw mut wl, &raw mut wp);
         if item.kind == Kind::Session {
             format_defaults(ft, null_mut(), s, None, None);

@@ -32,7 +32,7 @@ pub struct ServerOptions;
 ///
 /// # Safety
 /// `o` must be a valid option entry.
-unsafe fn option_view(o: *mut options_entry) -> OptionView {
+unsafe fn option_view(o: *mut OptionsEntry) -> OptionView {
     unsafe {
         let name = options_name(o).to_string();
         let oe = options_table_entry(o);
@@ -91,7 +91,7 @@ unsafe fn option_tree(tree: OptionTree) -> Result<*mut Options, String> {
 ///
 /// # Safety
 /// `oo` must be a valid tree.
-unsafe fn option_or_empty(oo: *mut Options, name: &str) -> Result<*mut options_entry, String> {
+unsafe fn option_or_empty(oo: *mut Options, name: &str) -> Result<*mut OptionsEntry, String> {
     unsafe {
         let o = options_get_only(oo, name);
         if !o.is_null() {
@@ -167,7 +167,7 @@ impl OptionAccess for ServerOptions {
         // SAFETY: see above.
         unsafe {
             let oo = option_tree(tree)?;
-            let oe = options_search(name).map_or(null(), |oe| oe as *const options_table_entry);
+            let oe = options_search(name).map_or(null(), |oe| oe as *const OptionsTableEntry);
             options_from_string(oo, oe, name, value, append).map_err(|e| e.to_string())
         }
     }

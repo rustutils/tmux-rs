@@ -23,7 +23,7 @@ unsafe fn window_set_fill_cell(w: *mut Window, inside: bool) -> GridCell {
             null_mut(),
             null_mut(),
             (FORMAT_WINDOW | (*w).id) as i32,
-            format_flags::FORMAT_NOJOBS,
+            FormatFlags::FORMAT_NOJOBS,
         );
         format_defaults(ft, null_mut(), None, None, NonNull::new(window_active_pane(w)));
         format_add!(ft, "is_inside", "{}", i32::from(inside));
@@ -159,7 +159,7 @@ pub unsafe fn window_make_pane_status(
             c,
             null_mut(),
             (FORMAT_PANE | (*wp).id) as i32,
-            format_flags::FORMAT_STATUS,
+            FormatFlags::FORMAT_STATUS,
         );
         format_defaults(ft, c, NonNull::new(s), (*s).curw_id(), NonNull::new(wp));
 

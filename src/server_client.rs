@@ -490,7 +490,7 @@ pub unsafe fn server_client_update_theme_colours(c: *mut Client) {
             return;
         }
 
-        let ft = format_create(c, null_mut(), FORMAT_NONE, format_flags::FORMAT_NOJOBS);
+        let ft = format_create(c, null_mut(), FORMAT_NONE, FormatFlags::FORMAT_NOJOBS);
         format_defaults(ft, c, None, None, None);
 
         // The theme the terminal reported, else the one its background
@@ -933,7 +933,7 @@ pub unsafe fn server_client_check_mouse(c: *mut Client, event: *mut KeyEvent) ->
         let m = &raw mut (*event).m;
         let s = client_get_session(c);
         let view = server_client_mouse_view(c, s);
-        let double_click = (*event).key == keyc::KEYC_DOUBLECLICK as u64;
+        let double_click = (*event).key == Keyc::KEYC_DOUBLECLICK as u64;
         let outcome = (*c).mouse.classify(&mut *m, double_click, &view);
 
         match outcome.timer {
@@ -1071,13 +1071,13 @@ unsafe fn server_client_mouse_view(c: *mut Client, s: *mut Session) -> MouseView
 /// are handled as ordinary keys. Returns whether `key` is inside a paste.
 pub unsafe fn server_client_is_bracket_paste(c: *mut Client, key: KeyCode) -> bool {
     unsafe {
-        if key & KEYC_MASK_KEY == keyc::KEYC_PASTE_START as u64 {
+        if key & KEYC_MASK_KEY == Keyc::KEYC_PASTE_START as u64 {
             (*c).flags |= ClientFlag::BRACKETPASTING;
             log_debug!("{}: bracket paste on", (*c).name);
             return false;
         }
 
-        if key & KEYC_MASK_KEY == keyc::KEYC_PASTE_END as u64 {
+        if key & KEYC_MASK_KEY == Keyc::KEYC_PASTE_END as u64 {
             (*c).flags &= !ClientFlag::BRACKETPASTING;
             log_debug!("{}: bracket paste off", (*c).name);
             return false;
@@ -1191,7 +1191,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
 
                 // Check for mouse keys.
                 (*m).valid = false;
-                if key == keyc::KEYC_MOUSE as u64 || key == keyc::KEYC_DOUBLECLICK as u64 {
+                if key == Keyc::KEYC_MOUSE as u64 || key == Keyc::KEYC_DOUBLECLICK as u64 {
                     if (*c).flags.intersects(ClientFlag::READONLY) {
                         break 'out;
                     }
@@ -1205,7 +1205,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
 
                     // Mouse drag is in progress, so fire the callback (now that
                     // the mouse event is valid).
-                    if (key & KEYC_MASK_KEY) == keyc::KEYC_DRAGGING as u64 {
+                    if (key & KEYC_MASK_KEY) == Keyc::KEYC_DRAGGING as u64 {
                         match (*c).mouse.drag_update {
                             Some(MouseDrag::ResizePane) => {
                                 crate::pane_ops::resize_pane_mouse_update(c, m);
@@ -1243,8 +1243,8 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
                     break 'forward_key;
                 }
                 if !KEYC_IS_MOUSE(key)
-                    && key != keyc::KEYC_FOCUS_IN as u64
-                    && key != keyc::KEYC_FOCUS_OUT as u64
+                    && key != Keyc::KEYC_FOCUS_IN as u64
+                    && key != Keyc::KEYC_FOCUS_OUT as u64
                     && (!key & KEYC_SENT) != 0
                     && server_client_is_assume_paste(c)
                 {
@@ -1264,7 +1264,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
 
                 // Focus events are not keys and cannot be bound, so they
                 // go to the pane without ending a prefix or a repeat.
-                if key == keyc::KEYC_FOCUS_IN as u64 || key == keyc::KEYC_FOCUS_OUT as u64 {
+                if key == Keyc::KEYC_FOCUS_IN as u64 || key == Keyc::KEYC_FOCUS_OUT as u64 {
                     break 'forward_key;
                 }
 
@@ -1337,7 +1337,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
                 window_pane_key(wp, c, s, wl, key, m);
             }
         } // 'out:
-        if !s.is_null() && key != keyc::KEYC_FOCUS_OUT as u64 {
+        if !s.is_null() && key != Keyc::KEYC_FOCUS_OUT as u64 {
             server_client_update_latest(c);
         }
         CmdRetval::CMD_RETURN_NORMAL
@@ -1453,11 +1453,11 @@ unsafe fn server_client_handle_key0(
 
         // Theme reports are handled before overlays, so they work also
         // when a popup is open.
-        if event.key == keyc::KEYC_REPORT_LIGHT_THEME as KeyCode {
+        if event.key == Keyc::KEYC_REPORT_LIGHT_THEME as KeyCode {
             server_client_report_theme(c, colour::ClientTheme::Light);
             return None;
         }
-        if event.key == keyc::KEYC_REPORT_DARK_THEME as KeyCode {
+        if event.key == Keyc::KEYC_REPORT_DARK_THEME as KeyCode {
             server_client_report_theme(c, colour::ClientTheme::Dark);
             return None;
         }
@@ -2020,7 +2020,7 @@ unsafe fn server_client_click_timer_fire(cid: ClientId) {
         if let Some(m) = (*c).mouse.click_timer_expired() {
             let event = KeyEvent {
                 client: None,
-                key: keyc::KEYC_DOUBLECLICK as u64,
+                key: Keyc::KEYC_DOUBLECLICK as u64,
                 m,
             };
             server_client_handle_key(c, event, KeyBytes::default());
@@ -2275,7 +2275,7 @@ pub unsafe fn server_client_set_title(c: *mut Client) {
 
         let template = options_get_string_((*s).options, "set-titles-string");
 
-        let ft = format_create(c, null_mut(), FORMAT_NONE, format_flags::empty());
+        let ft = format_create(c, null_mut(), FORMAT_NONE, FormatFlags::empty());
         format_defaults(ft, c, None, None, None);
 
         let title_ptr = format_expand_time(ft, template);

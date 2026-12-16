@@ -584,7 +584,7 @@ pub fn mode_tree_view_name<D, I>(mode: &ChooseMode<D, I>, name: &'static str) {
 /// The server side of the drawing: the pane's format tree for the
 /// prefixes and the layout of formats on the mode's screen.
 struct DrawFormats {
-    ft: *mut format_tree,
+    ft: *mut FormatTree,
     hyperlinks: Option<HyperlinksRef>,
 }
 
