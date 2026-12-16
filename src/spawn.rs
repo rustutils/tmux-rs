@@ -31,9 +31,21 @@ use crate::events::{events_fire_window, events_fire_winlink};
 use crate::format::format_single_bytes;
 use crate::input::input_free_pane;
 use crate::layout::{layout_assign_pane, layout_free, layout_init};
+#[cfg(target_os = "linux")]
+use crate::libc::VSWTC;
+#[cfg(any(target_os = "freebsd", target_os = "dragonfly"))]
+use crate::libc::VERASE2;
+#[cfg(any(
+    target_os = "macos",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+use crate::libc::{VDSUSP, VSTATUS};
 use crate::libc::{
     _exit, SIG_BLOCK, SIG_SETMASK, SIGHUP, STDERR_FILENO, STDIN_FILENO, TCSANOW, VDISCARD, VEOF,
-    VEOL, VEOL2, VERASE, VINTR, VKILL, VLNEXT, VMIN, VQUIT, VREPRINT, VSTART, VSTOP, VSUSP, VSWTC,
+    VEOL, VEOL2, VERASE, VINTR, VKILL, VLNEXT, VMIN, VQUIT, VREPRINT, VSTART, VSTOP, VSUSP,
     VTIME, VWERASE, WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG, close, errno, execl, execvp,
     memset0, pid_t, sigfillset, sigprocmask, strerror, tcgetattr, tcsetattr, termios,
 };
