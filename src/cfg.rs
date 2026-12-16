@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use crate::cmd::cmd_queue::cmdq_get_callback;
-use crate::*;
+use crate::{log_debug, control_notify_write, cmdq_print, cmdq_add_format, c, ClientId, AtomicBool, Mutex, CString, ItemId, CmdqItem, c_void, CmdRetval, atomic, null_mut, cmdq_continue, clients_iter, client_to_id, cmdq_append, CmdParseInputFlags, Client, CmdFindState, c_int, CmdParseInput, zeroed, AtomicU32, cmd_parse_from_file, cmd_list_free, cmdq_copy_state, cmdq_get_state, cmdq_new_state, CmdqStateFlags, cmdq_get_command, cmdq_insert_after, CmdList, cmd_parse_from_buffer, NonNull, client_from_id, NewItems, cmdq_get_client, ClientFlag, Session, client_get_session, sessions_iter, winlink_window, window_active_pane, window_copy_view_mode, window_copy_add};
 
 /// The client that started the server, whose commands wait until the
 /// configuration is loaded. New sessions take its directory meanwhile.

@@ -24,7 +24,7 @@ pub use self::store::{EventWaiter, EventWaiters, NotLocked, WaitChannels, WaitOu
 use crate::events::{Payload, Sink, events_add_sink, events_remove_sink};
 use crate::cmd::run::cmd_event_fired;
 use crate::global::{with_event_waiters, with_wait_channels};
-use crate::*;
+use crate::{ItemId, ClientId, cmdq_continue};
 
 /// Waits on channel `name` (or queues for its lock with `lock`).
 pub fn wait_channel_start(waiter: Waiter, name: &[u8], lock: bool) -> WaitOutcome {

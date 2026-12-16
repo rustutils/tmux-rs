@@ -15,7 +15,7 @@ use std::io::Read as _;
 use std::ops::BitAndAssign as _;
 use std::ops::BitOrAssign as _;
 
-use crate::*;
+use crate::{log_debug, c, cmdq_print, NonNull, CmdListInner, cmd_list_free, CmdParseInput, CString, atomic, CmdParseInputFlags, cmd_list_print, _s, CmdParseResult, cmd_list_new, cmd_get_alias, ByteText, ArgsValue, CStr, cmd_list_append, null_mut, cmd_list_move, cmd_list_append_all, zeroed, Client, SharedCmdqState, cmdq_get_command, cmdq_append, fatalx, libc, global_environ_value, null, strlen, wctomb, wchar_t};
 
 #[expect(unused_imports)]
 #[allow(clippy::all)]
@@ -26,6 +26,7 @@ mod lalrpop {
     lalrpop_mod!(pub(crate) cmd_parse);
 }
 use lalrpop::cmd_parse;
+use crate::cmd::cmd_parse;
 
 fn yyparse(ps: &mut CmdParseState) -> Result<Option<Vec<ParsedCommand>>, ()> {
     let parser = cmd_parse::LinesParser::new();
@@ -610,8 +611,9 @@ pub fn fuzz_cmd_parse(input: &[u8]) {
     use std::sync::Once;
     static INIT: Once = Once::new();
     INIT.call_once(|| unsafe {
-        use crate::options::*;
+        use crate::options::{options_create, options_default};
         use crate::options_table::OPTIONS_TABLE;
+        use crate::{OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW};
         use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
         GLOBAL_OPTIONS = options_create(null_mut());
         GLOBAL_S_OPTIONS = options_create(null_mut());
@@ -1361,6 +1363,10 @@ unsafe fn yylex_token_escape(ps: &mut CmdParseState, buf: &mut Vec<u8>) -> bool 
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use crate::GLOBAL_OPTIONS;
+    use crate::OPTIONS_TABLE_WINDOW;
+    use crate::OPTIONS_TABLE_SESSION;
+    use crate::OPTIONS_TABLE_SERVER;
     use super::*;
 
     /// Initialize global state needed by the parser (options, etc.).
@@ -1369,7 +1375,7 @@ pub(crate) mod tests {
         use std::sync::Once;
         static INIT: Once = Once::new();
         INIT.call_once(|| unsafe {
-            use crate::options::*;
+            use crate::options::{options_create, options_default};
             use crate::options_table::OPTIONS_TABLE;
             use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
 
@@ -1976,7 +1982,7 @@ pub(crate) mod tests {
         unsafe {
             init_globals();
             // Set up a command alias: "myalias" = "set -g status off"
-            use crate::options::*;
+            use crate::options::{options_array_set, options_get_only, ArrayKey};
             let o = options_get_only(GLOBAL_OPTIONS, "command-alias");
             if !o.is_null() {
                 let _ = options_array_set(o, &ArrayKey::Number(0), Some(b"myalias=set -g status off"), false);

@@ -14,9 +14,9 @@
 use std::time::Duration;
 
 use crate::options::option_id;
-use crate::*;
+use crate::{log_debug, c, Sessions, BTreeMap, SessionId, Session, AtomicU32, null_mut, strtonum_, transmute_ptr, NonNull, Winlink, WinlinkId, Environ, Options, MaybeUninit, path_from_bytes, CStr, Rc, status_update_cache, atomic, _s, Timestamp, Cow, events_fire_session, events_fire_winlink, winlink_remove, defer, timer_add, server_lock_session, recalculate_sizes, sort_get_sessions, Window, winlink_add, winlink_get, WindowId, window_panes, winlink_window, WindowPaneFlags, LinkEvent, window_add_ref, window_remove_ref, winlink_find_by_index, GLOBAL_OPTIONS, window_update_focus, WINDOW_ALERTFLAGS, server_status_session, window_update_activity, tty_update_window_offset, CmdFindState, zeroed, cmd_find_from_winlink, CmdFindFlags};
 use crate::sort::SortCriteria;
-use crate::options::*;
+use crate::options::{options_free, options_get_number_id, options_get_number_, options_get_number___};
 use crate::global::with_links;
 
 pub static mut SESSIONS: Sessions = BTreeMap::new();

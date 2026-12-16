@@ -29,8 +29,8 @@
 use std::time::Duration;
 
 use std::os::unix::ffi::OsStrExt as _;
-use crate::*;
-use crate::options::*;
+use crate::{log_debug, Timestamp, NAME_INTERVAL, Window, window_active_pane, WindowPaneFlags, WindowId, timer_add, window_from_id, window_set_name, server_redraw_window_borders, server_status_window, cmd_stringify_argv, CString, format_create, null_mut, FORMAT_WINDOW, FormatFlags, format_defaults_window, format_defaults_pane, format_expand, format_free, basename_bytes};
+use crate::options::{options_get_number_, options_get_string_};
 
 /// How long until a window may be renamed again: zero once
 /// `NAME_INTERVAL` has passed since `name_time`, its last rename, else

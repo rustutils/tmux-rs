@@ -22,7 +22,7 @@
 //! 3.8's control-notify.c.
 
 use crate::events::{Payload, Sink, events_add_sink};
-use crate::*;
+use crate::{control_notify_write, Client, ClientFlag, clients_iter, client_get_session, window_from_id, window_active_pane, client_from_id, session_from_id, winlink_window, Window, winlink_find_by_window, WindowId, format_create, null_mut, FORMAT_NONE, FormatFlags, format_defaults, NonNull, format_expand, format_free, winlink_find_by_window_id};
 
 /// The events control clients are told about.
 const CONTROL_EVENTS: [&str; 14] = [

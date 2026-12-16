@@ -20,9 +20,9 @@ use crate::cmd::session_op::{
     Attach, JoinGroup, NewSession, Others, SessionOp, SwitchClient, SwitchTo, may_change_read_only, read_only_may_go,
 };
 use crate::global::with_links;
-use crate::options::*;
+use crate::options::{options_set_string, options_get_number___, options_get_string_, options_create};
 use crate::pane_ops::{filter_true, print_created, spawn_context_for, spawn_cwd};
-use crate::*;
+use crate::{cmdq_insert_hook, c, CmdqItem, session_from_id, session_alive, server_destroy_session, session_destroy, CString, sessions_iter, null_mut, session_group_contains, session_group_sessions, winlink_window, WINDOW_ALERTFLAGS, winlink_remove_flags, WINLINK_ALERTFLAGS, server_redraw_session, ByteText, cmdq_get_current, client_from_id, ClientFlag, client_get_session, format_single_bytes, server_client_get_cwd, server_client_check_nested, fatal, server_client_open, GLOBAL_S_OPTIONS, CStr, Environ, environ_update, EnvironFlags, session_create, null, SpawnFlags, client_to_id, spawn_window, session_group_add, session_group_synchronize_to, session_select, events_fire_session, server_client_set_flags, proc_send, MsgType, server_client_set_session, cmdq_get_flags, CmdqStateFlags, server_client_set_key_table, cmd_find_from_session, CmdFindFlags, CmdFindState, zeroed, CFG_FINISHED, atomic, cfg_show_causes, pane_from_id, window_active_pane, window_pane_window, winlink_get, window_set_active_pane, session_set_current, cmd_find_from_winlink, cmd_find_from_winlink_pane, path_from_bytes, proc_get_peer_uid, libc, clients_iter, server_client_detach, Rc, events_fire_client, key_bindings_has_table, KeyTableRef, session_next_session, session_previous_session, client_get_last_session, PaneId, window_push_zoom, server_redraw_window, window_redraw_active_switch, window_pop_zoom, SessionId, session_find, SESSIONS, server_status_session};
 
 /// Carries out `op` for the queue item `item`. An error is the
 /// command's error, printed by the caller, or a

@@ -16,8 +16,8 @@
 //! keeps what is drawn with (the styles, a screen) and runs the chosen
 //! item.
 
-use crate::*;
-use crate::options::*;
+use crate::{WindowId, CString, GridCell, BoxLines, CmdFindState, KeyCode, MouseEvent, Screen, ModeMenuItem, CmdqItem, Client, format_single_from_state, format_single, null_mut, format_width, Window, client_get_session, winlink_window, Options, FormatTree, CStr, style_apply, style_take_colours, GRID_DEFAULT_CELL, window_from_id, session_from_id, pane_from_id, format_create_defaults, format_free, ScreenWriteCtx, screen_write_start, screen_write_clearscreen, screen_write_box, screen_write_menu, screen_write_stop, redraw_invalidate_scene, window_update_focus, server_redraw_window, KeyEvent, server_redraw_window_menu, KEYC_NONE, null, cmdq_new_state, CmdqStateFlags, cmd_parse_and_append, cmdq_append, cmdq_get_error, cmdq_get_event, cmd_find_copy_state, cmd_find_from_window, CmdFindFlags, cmd_find_clear_state, ModeFlag};
+use crate::options::options_get_number_;
 
 pub mod state;
 pub use state::{Menu, MenuAction, MenuMouse, MenuOutcome, MenuState};

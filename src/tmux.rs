@@ -23,7 +23,7 @@ use crate::libc::{
     O_NONBLOCK, S_IRWXO, S_IRWXU, X_OK, access, clock_gettime, fcntl, getpwuid, getuid, lstat,
     mkdir, nl_langinfo, setlocale, stat, strerror, strrchr, timespec,
 };
-use crate::*;
+use crate::{log_debug, c, errno, null_mut, Timestamp, CString, c_int, CStr, NonNull, cstr_to_str, _PATH_BSHELL, libc, global_environ_value, TMUX_SOCK, zeroed, tmux_log, tty_features, ClientFlag, strcaseeq_, _s, tzset, environ, global_environ_put, EnvironFlags, global_environ_set, TMUX_CONF, CFG_FILES, CFG_QUIET, atomic, log_add_level, OPTIONS_TABLE, OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW, ModeKey, client_main, osdep_event_init};
 use crate::options::{Options, options_create, options_default, options_set_number, options_set_string};
 
 pub static mut GLOBAL_OPTIONS: *mut Options = null_mut();

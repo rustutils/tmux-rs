@@ -23,7 +23,7 @@ use crate::libc::{
     STDOUT_FILENO, close, dup2, execl, open, sigfillset, sigprocmask, sigset_t, socketpair,
 };
 use crate::cmd::context::PipeStart;
-use crate::*;
+use crate::{log_debug, errno, WindowPane, zeroed, window_pane_destroy_ready, server_destroy_pane, libc, strerror, CString, null_mut, proc_clear_signals, SERVER_PROC, proc_unblock_signals, _PATH_DEVNULL, _PATH_BSHELL, c_void, memcpy__, setblocking, PaneId, io_register, EV_WRITE, EV_READ, pane_from_id, window_pane_write_to_pty};
 
 /// Closes the pane's pipe and, as `start` says, opens a new one: forks
 /// `sh -c` with the command, its standard input the pane's output with

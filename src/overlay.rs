@@ -23,7 +23,7 @@
 //! takes keys and follows a resize.
 
 use crate::tty_cmd::Overlay;
-use crate::*;
+use crate::{PopupData, Client, NonNull, ClientId, client_from_id, VisibleRanges, popup_check_cb, Screen, popup_mode_cb, popup_draw_cb, KeyEvent, popup_key_cb, popup_free_cb, popup_resize_cb};
 
 /// What lies over a client's windows, held by the client until
 /// [`overlay_free`] closes it.

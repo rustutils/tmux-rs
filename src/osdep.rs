@@ -13,7 +13,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use crate::libc;
-use crate::*;
+use crate::{pid_t, EventBase, event_init};
 
 /// The name of the foreground process of the terminal `fd`: the first
 /// word of its command line. None when there is none.

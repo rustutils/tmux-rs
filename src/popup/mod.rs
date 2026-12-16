@@ -15,8 +15,8 @@
 //! size and what the mouse does to them. This file runs the program,
 //! keeps its screen, draws it and passes keys on.
 
-use crate::*;
-use crate::options::*;
+use crate::{ClientId, CString, GridCell, BoxLines, Screen, ColourPalette, JobId, InputCtx, ClientFlag, Client, client_from_id, VisibleRanges, Options, FormatTree, CStr, style_apply, style_take_colours, GRID_DEFAULT_CELL, GridAttr, client_get_session, winlink_window, format_create_defaults, null_mut, format_free, ScreenWriteCtx, MaybeUninit, screen_write_start, screen_write_clearscreen, screen_write_cursormove, screen_write_fast_copy, screen_write_box, screen_write_stop, memcpy__, Colour, tty_draw_line_cut, tty_style_of, job_free, screen_resize, job_resize, MouseEvent, MOUSE_DRAG, server_redraw_client, KeyEvent, KEYC_IS_MOUSE, MOUSE_MASK_MODIFIERS, MOUSE_BUTTONS, MOUSE_BUTTON_3, MOUSE_MASK_META, MOUSE_BUTTON_1, KEYC_CTRL, KEYC_IS_PASTE, input_key_get_mouse, job_write, input_key, job_get_output, job_arm_write, job_get_data, job_get_input, EVBUFFER_DATA, EVBUFFER_LENGTH, input_parse_screen, WriteTarget, evbuffer_drain, job_get_status, WIFEXITED, WEXITSTATUS, WIFSIGNALED, WTERMSIG, server_client_clear_overlay, ClientOverlay, tty_resize, c_uint, Environ, Session, c_int, colour_palette_init, colour_palette_from_option, GLOBAL_W_OPTIONS, SIGHUP, screen_set_default_cursor, job_run, JobFlag, input_init, server_client_set_overlay};
+use crate::options::options_get_number_;
 
 pub mod geometry;
 use geometry::{Border, DragOutcome, Dragging, PopupGeometry};

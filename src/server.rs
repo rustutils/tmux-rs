@@ -20,8 +20,8 @@ use crate::libc::{
     kill, killpg, listen, sigfillset, sigprocmask, sigset_t, sockaddr_storage,
     sockaddr_un, socket, socklen_t, stat, strerror, strsignal, umask, unlink, waitpid,
 };
-use crate::*;
-use crate::options::*;
+use crate::{log_debug, errno, c, BTreeMap, ClientId, Client, ClientFlag, TmuxProc, null_mut, c_int, IoHandle, TimerHandle, CmdFindState, zeroed, time_t, Session, WinlinkId, WindowPane, cmd_find_clear_state, CmdFindFlags, SessionId, winlink_get, PaneId, session_from_id, pane_from_id, cmd_find_valid_state, strlcpy, socket_path, size_of, setblocking, get_timer, format_tidy_jobs, libc, timer_add, EventBase, CStr, proc_fork_and_daemon, log_close, proc_clear_signals, event_reinit, fatalx, proc_start, proc_set_signals, log_get_level, tty_create_log, input_key_build, WINDOWS, ALL_WINDOW_PANES, SESSIONS, key_bindings_init, control_build_events, hooks_build_events, message_log_reset, START_TIME, Timestamp, cstr_to_string_lossy, server_client_create, GLOBAL_OPTIONS, server_acl_init, proc_loop, job_kill_all, cmdq_next, server_client_loop, client_get_session, job_still_running, server_client_lost, ExitType, clients_moved, sessions_iter, session_destroy, fatal, server_acl_join, io_register, EV_READ, _s, proc_toggle_log, pid_t, windows_iter, window_panes, WindowPaneFlags, window_pane_wait_finish, spawn, window_pane_destroy_ready, server_destroy_pane, job_check_died};
+use crate::options::{options_set_number, options_get_number_};
 
 /// The registry owns every client, by ID. `Box<Client>` gives a stable
 /// heap address, so a `*mut Client` from it is valid while the entry is

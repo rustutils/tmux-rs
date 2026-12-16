@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::time::Duration;
 
-use crate::*;
+use crate::{log_debug, status_message_set, c, atomic, RefCell, LinkedList, NonNull, Window, WindowId, window_from_id, WindowFlag, WINDOW_ALERTFLAGS, window_remove_ref, Winlink, session_from_id, null_mut, Session, winlink_window, windows_iter, timer_add, window_add_ref, defer, SESSION_ALERTED, winlink_add_flags, WinlinkFlags, server_status_session, events_fire_winlink, VisualOption, clients_iter, client_get_session, ClientFlag, tty_putcode, TtyCodeCode};
 use crate::options::{options_get_number___};
 
 /// Alert option values

@@ -17,7 +17,7 @@
 //! moved here from the command files as they were, in C's order.
 
 use crate::cmd::mode_op::{CopyMode, Mode, ModeOp};
-use crate::*;
+use crate::{CmdqItem, pane_from_id, window_pane_reset_mode_all, cmdq_get_target, cmd_get_args, WINDOW_CLOCK_MODE, null_mut, WINDOW_TREE_MODE, server_client_how_many, WINDOW_CLIENT_MODE, WINDOW_BUFFER_MODE, WINDOW_CUSTOMIZE_MODE, WINDOW_SWITCH_MODE, window_pane_set_mode, server_redraw_window, window_pane_window, CString, Args, args_create, args_set, ArgsValue, args_free, window_pane_set_mode_with, WINDOW_COPY_MODE, window_copy_set_line_numbers, client_from_id, window_copy_start_drag, cmdq_get_event, window_copy_pageup, window_copy_pagedown};
 
 /// Carries out `op` for the command of `item`, whose arguments the
 /// mode reads when it starts.

@@ -6,7 +6,7 @@
 pub mod cell;
 
 use crate::options::options_get_string_;
-use crate::*;
+use crate::{format_add, Window, GridCell, format_create, null_mut, FORMAT_WINDOW, FormatFlags, format_defaults, NonNull, window_active_pane, format_expand, format_free, Screen, ScreenWriteCtx, screen_write_start, format_draw, GRID_DEFAULT_CELL, screen_write_stop, WindowPane, PaneLines, CellType, window_pane_index, window_pane_get_pane_lines, window_pane_window, Client, client_get_session, winlink_window, format_create_defaults, style_apply, FORMAT_PANE, format_expand_time, Grid, ModeFlag, screen_write_cell, GridAttr, screen_write_cursormove};
 
 /// Works out one of a window's fill cells from its fill-character
 /// option, which is a format that sees `is_inside` and `is_outside`. The

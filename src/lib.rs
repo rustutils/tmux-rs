@@ -22,16 +22,14 @@
 use std::collections::BTreeMap;
 
 mod libc;
+use tmux_event::*;
+
 pub(crate) use crate::libc::errno;
 pub(crate) use crate::libc::*;
 pub(crate) use crate::libc::{memcpy_, memcpy__, streq_};
 pub(crate) use crate::prompt_history::PromptType;
 pub(crate) use crate::text_bytes::ByteText;
 pub(crate) use crate::window_visible::VisibleRanges;
-
-#[macro_use] // evbuffer_add_printf!
-extern crate tmux_event;
-use tmux_event::*;
 
 macro_rules! cfg_pub_mods {
     ($( mod $mod_name:ident; )*) => {

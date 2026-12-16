@@ -11,8 +11,8 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::*;
-use crate::options::*;
+use crate::{log_debug, ModeKey, GridCell, Screen, Grid, CString, ScreenCursorStyle, ModeFlag, zeroed, GridFlags, ProgressBar, EXTENDED_KEY_MODES, ProgressBarState, HyperlinksRef, BitStr, Rc, RefCell, fatalx, c_int, cmp, GridAttr};
+use crate::options::{global_option_number};
 
 /// Selected area in screen.
 #[derive(Clone)]
@@ -807,6 +807,13 @@ pub fn screen_mode_to_string(mode: ModeFlag) -> String {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use crate::Utf8Data;
+    use crate::GRID_DEFAULT_CELL;
+    use crate::OPTIONS_TABLE_WINDOW;
+    use crate::OPTIONS_TABLE_SESSION;
+    use crate::OPTIONS_TABLE_SERVER;
+    use crate::OPTIONS_TABLE;
+    use crate::null_mut;
     use super::*;
 
     /// Creates the global options with their defaults, for tests that
@@ -816,7 +823,7 @@ pub(crate) mod tests {
         static INIT: Once = Once::new();
         INIT.call_once(|| unsafe {
             use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
-            use crate::options::*;
+            use crate::options::{options_create, options_default};
             GLOBAL_OPTIONS = options_create(null_mut());
             GLOBAL_S_OPTIONS = options_create(null_mut());
             GLOBAL_W_OPTIONS = options_create(null_mut());

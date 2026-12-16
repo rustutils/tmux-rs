@@ -20,7 +20,7 @@ use crate::format_draw::format_drawer;
 use crate::screen_writer::{
     ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, make_collect_list,
 };
-use crate::*;
+use crate::{log_debug, WindowId, window_from_id, tty_update_window_offset, WriteTarget, PaneId, SixelImage, ScreenWriteCtx, WindowPane, pane_ptr_from_id, window_geometry, window_pane_window, window_active_pane, tty_write_sync, Screen, tty_write, timer_add, WindowPaneFlags, VisibleRanges, tty_target_redraw, GridCell, GRID_DEFAULT_CELL, CURRENT_TIME, screen_size_y, pane_id_from_ptr, GLOBAL_OPTIONS, CStr, BoxLines, Menu};
 
 /// Offset timer callback: updates window scroll offset for all TTYs.
 unsafe fn screen_write_offset_timer_fire(wid: WindowId) {
@@ -316,6 +316,7 @@ impl WriterSink for CtxSink {
 /// (mbtowc) needs. The server does this when it starts.
 #[cfg(test)]
 pub(crate) fn test_utf8_locale() {
+    use crate::c;
     use crate::libc::{LC_CTYPE, setlocale};
     // SAFETY: setlocale is called with valid C strings. Each test runs
     // in its own process under nextest, and setting the same locale

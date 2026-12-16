@@ -18,13 +18,13 @@
 //! `screen_write`, and what it reads while it handles a key. This is the part of 3.8's prompt.c that uses formats,
 //! styles and screens.
 
-use crate::options::*;
+use crate::options::{options_get_only, options_array_strings, options_get_string_, options_get_number_};
 use std::rc::Rc;
 
 use crate::paste::paste_get_top;
 use crate::prompt::{Align, Fire, Layout, Prompt, PromptEnv, PromptLook, PromptSetup};
 use crate::prompt_history::{HistoryPositions, PromptType, prompt_history_down, prompt_history_up};
-use crate::*;
+use crate::{format_add, CMD_TABLE, GLOBAL_OPTIONS, KeyCode, KEYC_MASK_KEY, Session, GLOBAL_S_OPTIONS, CStr, GridCell, GRID_DEFAULT_CELL, style_apply, null_mut, CmdFindState, PromptFlags, format_expand_time, format_free, ModeKey, FormatTree, cmd_find_valid_state, format_create_from_state, format_create_defaults, CString, Style, format_add_bytes, style_parse, format_width, ScreenWriteCtx, ScreenCursorStyle, ModeFlag, screen_write_cursormove, Colour, screen_write_clearcharacter, format_draw, screen_write_cell, GridAttr, ClientId};
 
 /// What a prompt reads from the rest of tmux while it handles a key, see
 /// [`PromptEnv`]: the history and paste buffer through their bridges,

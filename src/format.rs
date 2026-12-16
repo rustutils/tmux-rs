@@ -20,8 +20,8 @@ use crate::format_env::{format_bytes, format_engine_expand, format_to_cstring};
 
 use crate::compat::HOST_NAME_MAX;
 use crate::libc::{getpwuid, getuid};
-use crate::*;
-use crate::options::*;
+use crate::{log_debug, function_name, format_vars, time_t, ClientId, SessionId, Winlink, WindowId, PaneId, PasteBuffer, ItemId, MouseEvent, log_get_level, CmdqItem, cmdq_get_event, cmdq_get_client, ClientFlag, cmdq_merge_formats, memcpy__, Client, item_from_id, _s, session_from_id, window_from_id, pane_from_id, client_from_id, WindowPane, GridCell, null_mut, NonNull, GRID_DEFAULT_CELL, style_add, libc, socket_path, getversion, Timestamp, START_TIME, CFG_FILES, NEXT_SESSION_ID, atomic, SESSIONS, WinlinkId, server_check_marked, MARKED_PANE, window_linked_anywhere, window_linked_sessions, Window, clients_iter, Screen, WindowMode, WindowPaneFlags, cmd_stringify_argv, osdep_get_name, parse_window_name, osdep_get_cwd, cmd_mouse_pane, window_copy, CString, StyleRange, status_get_range, server_client_is_default_key_table, client_get_last_session, session_alive, proc_get_peer_uid, uid_t, Session, CmdFindState, cmdq_get_target_client, cmdq_get_target, transmute_ptr, winlink_get, client_get_session, winlink_window, window_active_pane, paste_get_top, client_to_id, window_pane_window, GLOBAL_S_OPTIONS};
+use crate::options::{options_get_number___, options_get_string_};
 
 bitflags::bitflags! {
     #[repr(transparent)]
@@ -945,8 +945,9 @@ pub fn fuzz_format_expand(input: &[u8]) {
     use std::sync::Once;
     static INIT: Once = Once::new();
     INIT.call_once(|| unsafe {
-        use crate::options::*;
+        use crate::options::{options_create, options_default};
         use crate::options_table::OPTIONS_TABLE;
+        use crate::{OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW};
         use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
         GLOBAL_OPTIONS = options_create(null_mut());
         GLOBAL_S_OPTIONS = options_create(null_mut());

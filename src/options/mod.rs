@@ -58,7 +58,7 @@ pub(crate) use option_id;
 
 
 use crate::libc::fnmatch;
-use crate::*;
+use crate::{fatalx_, log_debug, c, OPTIONS_TABLE, Style, cmd_parse_from_string, NonNull, cmd_list_print, CString, key_string_lookup_string, KEYC_UNKNOWN, key_string_lookup_key, Colour, CStr, checkshell_, style_parse, GRID_DEFAULT_CELL, null_mut, OptionsTableEntry, null, CURRENT_TIME, CmdListInner, GLOBAL_OPTIONS, FormatTree, style_parse_colour, format_expand, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
 
 pub use crate::cmd::CmdList;
 

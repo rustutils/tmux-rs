@@ -32,8 +32,8 @@ use map::{Area, Areas, BorderMap, MapCell, MapCellKind, MapPane, NumberLook, Sca
 
 use crate::cmd::mode_op::PanesStart;
 use crate::cmd::wait::PreparedCommands;
-use crate::options::*;
-use crate::*;
+use crate::options::options_get_string_;
+use crate::{screen_write_puts, WindowMode, WindowModeFlags, PaneId, SessionId, WindowId, Screen, TimerHandle, Session, WinlinkId, Window, window_from_id, winlink_find_by_window, session_from_id, null_mut, Layout, LayoutCellId, LayoutType, PaneStatus, window_panes, pane_saved_layout_cell, pane_layout_cell, window_pane_index, window_pane_visible, WindowPane, screen_size_x, screen_size_y, ScreenWriteCtx, screen_write_start, screen_write_fast_copy, screen_write_stop, GridCell, pane_ptr_from_id, window_pane_window, CStr, format_single, screen_write_cursormove, format_draw, format_create_defaults, GRID_DEFAULT_CELL, style_apply, format_free, screen_write_putc, pane_from_id, screen_write_preview, window_get_pane_status, screen_write_clearscreen, GridAttr, utf8_set, CELL_BORDERS, screen_write_cell, WindowPaneFlags, NonNull, WindowModeEntry, CmdFindState, Args, ModeFlag, window_zoom, server_redraw_window, timer_add, window_pane_reset_mode, server_unzoom_window, server_redraw_window_borders, server_status_window, screen_resize, Client, cmdq_append, cmdq_get_command, cmdq_get_error, KeyCode, MouseEvent, KEYC_IS_MOUSE, cmd_mouse_at, window_pane_at_index, window_unzoom};
 
 pub static WINDOW_PANES_MODE: WindowMode = WindowMode {
     name: "panes-mode",

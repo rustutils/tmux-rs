@@ -20,10 +20,10 @@ use std::ffi::CString;
 use crate::cmd::context::QuietError;
 use crate::global::with_links;
 use crate::cmd::window_op::{Fit, LayoutChoice, LinkWindow, NewWindow, ResizeWindow, Step, WindowOp};
-use crate::options::*;
+use crate::options::{options_set_number, options_get_number___};
 use crate::window_state::LayoutPick;
 use crate::pane_ops::{filter_true, print_created, spawn_context_for, spawn_cwd};
-use crate::*;
+use crate::{cmdq_insert_hook, CmdqItem, window_from_id, window_set_name, server_redraw_window_borders, server_status_window, SPAWN_RESPAWN, SPAWN_EMPTY, SPAWN_KILL, spawn_window, server_redraw_window, winlink_window, server_kill_window, session_from_id, session_is_linked, server_unlink_window, recalculate_sizes, session_renumber_windows, server_status_session, SessionId, WinlinkId, winlink_of, winlink_swap_windows, MARKED_PANE, session_select, session_group_synchronize_from, server_redraw_session_group, cmdq_get_client, cmdq_get_current, session_step, cmd_find_from_session, CmdFindFlags, server_redraw_session, client_get_session, client_to_id, Session, Window, winlink_count, null_mut, server_renumber_all, winlink_shuffle_up, server_link_window, WindowSizeOption, default_window_size, recalculate_size, WindowId, PaneId, ClientId, server_unzoom_window, client_from_id, layout_old_format, layout_set_next, layout_set_previous, pane_from_id, layout_spread_out, layout_set_select, layout_parse, events_fire_window, winlink_find_by_index, format_single_bytes, session_set_current, SpawnFlags, SPAWN_DETACHED, null, cmd_find_from_winlink, server_status_session_group, window_active_pane, CmdFindState, zeroed};
 
 /// Carries out `op` for the queue item `item`. An error is the
 /// command's error, printed by the caller, or a

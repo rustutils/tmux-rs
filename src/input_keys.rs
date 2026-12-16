@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 
 use crate::options::{option_id, options_get_number_id};
-use crate::*;
+use crate::{log_debug, c, xsnprintf_, KeyCode, CStr, CString, Keyc, KEYC_IMPLIED_META, KEYC_CURSOR, KEYC_KEYPAD, KEYC_BUILD_MODIFIERS, KEYC_SHIFT, KEYC_META, KEYC_CTRL, key_string_lookup_key, WindowPane, MouseEvent, log_get_level, KEYC_IS_MOUSE, window_pane_arm_write, Evbuffer, _s, MaybeUninit, KEYC_MASK_MODIFIERS, KEYC_IS_UNICODE, Utf8Data, KEYC_MASK_KEY, GLOBAL_OPTIONS, strlen, SyncCharPtr, zeroed, libc, Screen, KEYC_LITERAL, KEYC_MASK_FLAGS, EXTENDED_KEY_MODES, C0, ModeFlag, KEYC_IS_USER, KEYC_IS_SPECIAL, MOUSE_DRAG, MOTION_MOUSE_MODES, ALL_MOUSE_MODES, MOUSE_RELEASE, MOUSE_PARAM_UTF8_MAX, MOUSE_PARAM_BTN_OFF, MOUSE_PARAM_POS_OFF, MOUSE_PARAM_MAX, cmd_mouse_at, window_pane_visible};
 
 // Entry in the key tree.
 pub struct InputKeyEntry {
@@ -681,6 +681,7 @@ pub unsafe fn input_key_mouse(wp: *mut WindowPane, m: *mut MouseEvent) {
 
 #[cfg(test)]
 mod tests {
+    use crate::screen_placeholder;
     use super::*;
 
     fn mouse(mode: ModeFlag, b: u32, sgr_type: u8, x: u32, y: u32) -> Option<Vec<u8>> {

@@ -21,7 +21,7 @@
 //! input-buffer-size). They are added with those features.
 
 use crate::options::options_get_number_;
-use crate::*;
+use crate::{log_debug, clients_iter, server_client_update_theme_colours, TtyFlags, tty_invalidate, server_redraw_client, windows_iter, window_active_pane, WindowPaneFlags, window_pane_default_cursor, window_set_fill_cells, server_client_set_key_table, tty_keys_build, status_timer_start_all, redraw_invalidate_all_scenes, alerts_reset_all, colour_palette_from_option, layout_fix_panes, null_mut, sessions_iter, session_update_history, status_update_cache, recalculate_sizes, client_get_session, WindowPane, ALL_WINDOW_PANES};
 
 /// Applies a change to option `name`: rebuilds what depends on it, then
 /// updates the status line caches, recalculates sizes and redraws every

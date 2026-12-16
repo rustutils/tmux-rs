@@ -14,9 +14,9 @@
 use std::time::Duration;
 
 use crate::compat::b64::b64_pton;
-use crate::*;
+use crate::{log_debug, Tty, KeyCode, MouseEvent, TtyFlags, libc, timer_add, Keyc, KEYC_UNKNOWN, Client, client_get_session, ClientFlag, window_update_focus, winlink_window, events_fire_client, server_client_handle_key, KeyEvent, ClientId, client_from_id, CString, colour_parse_x11, input_request_reply, InputRequestData, paste_add, tty_parse_client_features, tty_update_features, tty_default_features, tty_set_size, tty_invalidate, server_client_update_theme_colours, session_theme_changed};
 use crate::key_bytes::KeyBytes;
-use crate::options::*;
+use crate::options::{global_option_array_strings, ArrayKey, global_option_number};
 
 pub mod parser;
 pub mod table;

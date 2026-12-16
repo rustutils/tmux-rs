@@ -22,8 +22,8 @@ use terminfo_lean::locate::locate;
 use terminfo_lean::parse::parse;
 
 use crate::environ::fnmatch_bytes;
-use crate::options::*;
-use crate::*;
+use crate::options::global_option_array_strings;
+use crate::{log_debug, cmdq_print, Tty, Client, tty_features, ClientFlag, CStr, CString, TtyCodeCode, CmdqItem, ClientId, clients_iter};
 
 pub mod desc;
 

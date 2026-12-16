@@ -30,7 +30,7 @@ use crate::prompt::{CallbackResult, Fire, KeyOutcome, KeyResult, Prompt};
 use crate::prompt_draw::{answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup};
 use crate::prompt_history::{PromptType, prompt_history_add};
 use crate::sort::{SortCriteria, SortOrder};
-use crate::*;
+use crate::{c, WindowMode, WindowModeFlags, PaneId, Screen, CString, CmdFindState, NonNull, WindowModeEntry, Style, GRID_DEFAULT_CELL, style_parse, CStr, Session, WinlinkId, format_create, null_mut, FORMAT_NONE, FormatFlags, format_defaults, format_expand, format_free, sort_get_sessions, SessionId, sort_get_winlinks, session_from_id, screen_size_x, pane_ptr_from_id, screen_size_y, ScreenWriteCtx, screen_write_start, screen_write_clearscreen, screen_write_stop, style_apply, screen_write_cursormove, format_draw, screen_write_clearendofline, screen_write_cell, ModeFlag, WindowPaneFlags, Args, args_has, PromptFlags, mode_tree_arg, mode_tree_template, window_pane_window, window_zoom, server_redraw_window, server_unzoom_window, screen_resize, Client, cmd_find_clear_state, CmdFindFlags, cmd_find_from_session, winlink_find_by_index, cmd_find_from_winlink, mode_tree_run_command, KeyCode, MouseEvent, KEYC_IS_MOUSE, cmd_mouse_at, MOUSE_BUTTONS, MOUSE_BUTTON_1, MOUSE_DRAG, MOUSE_RELEASE, window_pane_reset_mode};
 
 const WINDOW_SWITCH_DEFAULT_COMMAND: &str = "switch-client -Zt '%%'";
 

@@ -721,7 +721,7 @@ impl<T> ModeTree<T> {
     /// `mode_tree_key`), with `mouse` when it came with a mouse event.
     /// The lines are not empty.
     pub fn key(&mut self, key: KeyCode, mouse: bool) -> TreeKey {
-        use keys::*;
+        use keys::{Q, ESC, CTRL_LBRACKET, CTRL_G, F1, CTRL_H, UP, K, CTRL_P, DOWN, J, CTRL_N, UP_SHIFT, UPPER_K, DOWN_SHIFT, UPPER_J, PPAGE, CTRL_B, NPAGE, CTRL_F, HOME, G, END, UPPER_G, T, UPPER_T, CTRL_T, UPPER_O, R, LEFT, H, MINUS, RIGHT, L, PLUS, META_MINUS, META_PLUS, QUESTION, SLASH, CTRL_S, N, UPPER_N, F, C, V};
         debug_assert!(!self.lines.is_empty());
         let last = self.lines.len() as u32 - 1;
 

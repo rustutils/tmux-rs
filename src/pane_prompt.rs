@@ -26,7 +26,7 @@ use crate::events::{events_fire, payload_for_pane};
 use crate::prompt::{CallbackResult, KeyResult};
 use crate::prompt_draw::{OwnedPrompt, answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup};
 use crate::prompt_history::{PromptType, prompt_history_add};
-use crate::*;
+use crate::{ClientId, WindowPane, null_mut, Client, CmdFindState, PromptFlags, client_get_session, WindowPaneFlags, PaneId, pane_from_id, prompt, status_at_line, KeyCode, MouseEvent, KEYC_IS_MOUSE, MOUSE_BUTTONS, MOUSE_BUTTON_1, MOUSE_DRAG, MOUSE_RELEASE, cmd_mouse_at, null, screen_redraw, Screen, ScreenWriteCtx, screen_write_start, screen_write_stop, tty_draw_line_visible, tty_style_plain, ClientView, status_line_size};
 
 /// The callback of a pane's prompt: gets the ID of the client that
 /// answered (none after the key), the answer (`None` when the prompt was

@@ -23,7 +23,7 @@ use crate::sort::{
     WinlinkKey,
     sort_by, would_window_tree_swap,
 };
-use crate::*;
+use crate::{PasteBuffer, Client, clients_iter, CLIENT_UNATTACHEDFLAGS, ClientFlag, Session, sessions_iter, Window, WindowPane, window_panes, Winlink, winlink_window, KeyBinding, key_bindings_list, KEYC_MASK_MODIFIERS, key_bindings_table_names};
 
 /// Paste buffers, given newest first, sorted by `criteria`.
 pub fn sort_buffers(buffers: Vec<PasteBuffer>, criteria: &SortCriteria) -> Vec<PasteBuffer> {

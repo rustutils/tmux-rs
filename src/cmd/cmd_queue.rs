@@ -15,7 +15,7 @@ use crate::cfg::cfg_add_cause;
 use crate::text_bytes::ByteText;
 use crate::utf8::utf8_sanitize_;
 use crate::key_bytes::KeyBytes;
-use crate::*;
+use crate::{log_debug, status_message_set, file_error, control_write, server_add_message, c, format_add, ClientId, time_t, CmdFindState, CmdListInner, Cmd, CmdqCb, c_void, CmdRetval, KeyEvent, CmdqStateFlags, FormatTree, format_free, Rc, null_mut, client_from_id, fatalx, Client, client_to_id, KEYC_NONE, cmd_find_valid_state, cmd_find_copy_state, cmd_find_clear_state, CmdFindFlags, format_create, FORMAT_NONE, FormatFlags, cstr_to_str, format_merge, cmd_get_entry, Session, cmd_get_args, args_print, args_count, cstr_to_string_lossy, args_string, args_entry_list, args_get, args_flag_values, ArgsValue, cmd_list_free, cmd_list_commands, cmd_get_group, CmdEntryFlag, cmd_find_from_client, CStr, cmd_find_target, cmd_print, proc_get_peer_uid, uid_t, client_get_session, key_string_lookup_key, zeroed, ClientFlag, CFG_FINISHED, atomic, log_get_level, CmdFlag, cmd_find_client, args_get_, session_from_id, server_client_key_callback, libc, control_write_guard, Evbuffer, server_client_print, evbuffer_new, evbuffer_add, evbuffer_free, evbuffer_add_vprintf, cmd_get_source};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
@@ -1174,6 +1174,7 @@ pub unsafe fn cmdq_error_(item: *mut CmdqItem, args: std::fmt::Arguments) {
 
 #[cfg(test)]
 mod tests {
+    use crate::cmd_parse_from_string;
     use super::*;
 
     fn nothing(_item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {

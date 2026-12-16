@@ -18,8 +18,8 @@ use crate::prompt::{CallbackResult, Fire, KeyResult, Prompt};
 use crate::cmd::run::{PromptWait, cmd_prompt_answer};
 use crate::prompt_draw::{prompt_draw, prompt_env, prompt_layout, prompt_setup};
 use crate::prompt_history::prompt_history_add;
-use crate::*;
-use crate::options::*;
+use crate::{log_debug, format_add, server_add_message, ClientId, client_from_id, Session, client_get_session, ClientFlag, timer_add, NonNull, Client, clients_iter, status_line, GLOBAL_S_OPTIONS, StyleRange, Screen, ScreenWriteCtx, GridCell, zeroed, fatalx, FormatFlags, format_create, null_mut, FORMAT_NONE, format_defaults, style_apply, Colour, screen_size_x, screen_size_y, screen_resize, screen_write_start, screen_write_putc, screen_write_cursormove, format_expand_time, format_draw, screen_write_stop, format_free, TtyFlags, CLIENT_ALLREDRAWFLAGS, Grid, format_create_defaults, screen_write_fast_copy, CmdFindState, PromptFlags, PromptType, server_client_clear_overlay, CString, KeyCode, MouseEvent, KEYC_IS_MOUSE, MOUSE_BUTTONS, MOUSE_BUTTON_1, MOUSE_DRAG, MOUSE_RELEASE};
+use crate::options::{options_get_number_, options_get, options_array_string, ArrayKey, options_get_string_, options_string_to_style};
 
 
 /// Fire the status timer for a client: redraw the status line and re-arm.

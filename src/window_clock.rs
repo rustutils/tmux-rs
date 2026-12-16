@@ -13,8 +13,8 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::time::Duration;
 
-use crate::options::*;
-use crate::*;
+use crate::options::options_get_number_;
+use crate::{screen_write_puts, c, WindowMode, WindowModeFlags, Screen, time_t, TimerHandle, PaneId, timer_add, pane_ptr_from_id, libc, zeroed, null_mut, NonNull, WindowPaneFlags, WindowModeEntry, CmdFindState, Args, WindowPane, screen_placeholder, screen_size_x, screen_size_y, ModeFlag, screen_resize, Client, Session, WinlinkId, KeyCode, MouseEvent, window_pane_reset_mode, ScreenWriteCtx, format_create_defaults, GRID_DEFAULT_CELL, style_apply, window_pane_window, format_free, screen_write_start, strlcat, screen_write_clearscreen, MaybeUninit, GridCell, strlen, screen_write_cursormove, GridFlag, _s, screen_write_stop, screen_write_putc};
 
 pub static WINDOW_CLOCK_MODE: WindowMode = WindowMode {
     name: "clock-mode",

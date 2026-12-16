@@ -40,7 +40,7 @@ pub use bus::{EventBus, Sink, SinkId};
 pub use payload::{Payload, PayloadValue, Target};
 
 use crate::global::with_events;
-use crate::*;
+use crate::{log_debug, Client, Session, SessionId, Window, WindowId, WindowPane, PaneId, CmdFindState, winlink_get, session_from_id, null_mut, window_from_id, pane_from_id, session_alive, Winlink, winlink_find_by_index, cmd_find_clear_state, cmd_find_valid_state, window_has_pane, winlink_window, cmd_find_from_winlink_pane, cmd_find_from_pane, cmd_find_from_winlink, cmd_find_from_session_window, cmd_find_from_session, cmd_find_from_nothing, CmdqItem, control_notify_event, hooks_event, zeroed, cmd_find_from_client, CmdFindFlags, cmd_find_from_window};
 
 /// Registers a sink for events called `name`.
 pub fn events_add_sink(name: &str, sink: Sink) -> SinkId {

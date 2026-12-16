@@ -22,9 +22,9 @@
 //! the main pane options), call the layout and carry out the
 //! [`LayoutEvent`]s it returns in order with [`layout_apply`]. Cells are
 //! named by [`LayoutCellId`], which find nothing once the cell is gone.
-use crate::*;
+use crate::{log_debug, Window, pane_ptr_from_id, window_resize, recalculate_sizes, events_fire_window, server_redraw_window, WindowPane, window_pane_window, PaneId, window_pane_ptr, ALL_WINDOW_PANES, WindowId, window_panes, window_pane_get_pane_status, window_pane_resize, redraw_invalidate_scene, c_uint, window_get_pane_status, window_pane_has_border, LayoutType, c_int, CmdqItem, SpawnFlags, window_pane_is_floating, SPAWN_FULLSIZE, format_single_from_target, window_active_pane_is_over_zoom, window_push_zoom, SPAWN_ZOOM, PaneLines, layout, SPAWN_SPLIT, SPAWN_HORIZONTAL, SPAWN_BEFORE, SPAWN_FLOATOVERZOOM, Client, ClientFlag, window_apply, CStr};
 use crate::cmd::pane_op::{FloatingArgs, TiledSize, percentage_and_expand};
-use crate::options::*;
+use crate::options::{options_get_string_, options_get_number___};
 use std::ffi::CString;
 
 pub mod custom;

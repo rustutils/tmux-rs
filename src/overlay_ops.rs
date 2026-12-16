@@ -21,7 +21,7 @@ use crate::cmd::overlay_op::{MenuOpen, OverlayOp, PopupModify, PopupProgram, Pop
 use crate::popup::PopupDone;
 use crate::options::{options_get_number___, options_get_string_};
 use crate::placement::{MousePlace, PlaceView, StatusPlace};
-use crate::*;
+use crate::{CmdqItem, client_from_id, server_client_clear_overlay, menu_display, cmdq_get_target, CString, null, ClientOverlay, popup_modify, session_from_id, null_mut, server_client_get_cwd, CStr, checkshell_, _PATH_BSHELL, Environ, EnvironFlags, popup_display, Client, cmdq_get_event, client_get_session, window_from_id, pane_from_id, status_at_line, status_line_size, winlink_of, RangeType, ClientView};
 
 /// Carries out `op` for the command of `item`, whose target and event
 /// a menu keeps.

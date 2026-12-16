@@ -26,9 +26,9 @@
 //! are drawn after the scene.
 use std::rc::Rc;
 
-use crate::options::*;
+use crate::options::options_get_number_;
 use crate::redraw_scene::{Border, Scene, SceneInput, ScenePane, Span, SpanData, SpanType};
-use crate::*;
+use crate::{log_debug, Window, windows_iter, Client, ClientView, status_line_size, LayoutType, window_panes, pane_layout_cell, window_pane_is_floating, PaneId, PaneBorderIndicator, window_geometry, window_pane_ptr, window_pane_get_pane_lines, window_pane_get_pane_status, window_menu, winlink_window, client_get_session, WindowPane, GridCell, PaneLines, MARKED_PANE, pane_from_id, null_mut, window_active_pane, server_is_marked, ClientFlag, tty_term_has, TtyCodeCode, zeroed, tty_default_colours, tty_out, tty_style_of, tty_draw_line, format_create_defaults, GRID_DEFAULT_CELL, style_add, format_free, Utf8Data, GridAttr, CellType, window_get_fill_cell, window_get_border_cell, window_pane_get_border_style, window_pane_get_border_cell, screen_size_x, tty_style_plain, WindowPaneFlags, VisibleRanges, tty_check_overlay_range, PaneStatus, status_message_redraw, status_prompt_redraw, status_redraw, menu_update, window_make_pane_status, window_pane_visible, screen_write_stop_sync, tty_sync_start, CURSOR_MODES, tty_update_mode, pane_prompt, Screen, tty_draw_line_visible, tty_reset, client_menu};
 
 /// Set before a border character that could be taken for part of
 /// right to left text.

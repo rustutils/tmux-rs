@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use crate::libc::sscanf;
-use crate::*;
+use crate::{KeyCode, Keyc, KEYC_IMPLIED_META, C0, KEYC_CURSOR, KEYC_KEYPAD, strcaseeq_, CStr, KEYC_NUSER, KEYC_USER, KEYC_UNKNOWN, KEYC_CTRL, KEYC_META, KEYC_SHIFT, null_mut, KEYC_NONE, CString, Utf8Data, MaybeUninit, wctomb, wchar_t, utf8_decode, Utf8State, strlen, KEYC_LITERAL, KEYC_MASK_KEY, KEYC_USER_END, KEYC_IS_UNICODE, KEYC_MASK_FLAGS, KEYC_BUILD_MODIFIERS, KEYC_SENT};
 
 unsafe impl Sync for KeyStringTableEntry {}
 #[derive(Copy, Clone)]

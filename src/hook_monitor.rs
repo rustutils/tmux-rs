@@ -40,8 +40,8 @@ use crate::monitor::{
     MonitorChange, MonitorFlags, MonitorKey, MonitorSet, MonitorTarget, monitor_items,
     monitor_now, monitor_observe,
 };
-use crate::options::*;
-use crate::*;
+use crate::options::{options_get_only, options_set_string_bytes};
+use crate::{Options, GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, session_from_id, null_mut, window_from_id, pane_from_id, SessionId, TimerHandle, OptionsEntry, Session, sessions_iter, timer_add, Winlink, WindowPane, window_pane_find_by_id, winlink_find_by_index, CmdFindState, zeroed, cmd_find_clear_state, CmdFindFlags, winlink_window, window_pane_window, cmd_find_from_winlink_pane, cmd_find_from_winlink, cmd_find_from_pane, cmd_find_from_session, cmdq_running};
 
 /// The tree a hook option is in, by IDs.
 pub type HookTree = crate::cmd::options_access::OptionTree;

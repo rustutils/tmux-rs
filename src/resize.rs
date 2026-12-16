@@ -16,8 +16,8 @@
 
 use crate::window_size::{Size, SizeClient, calculate_size, default_size, ignores_size};
 use crate::window_state::SizeChange;
-use crate::*;
-use crate::options::*;
+use crate::{log_debug, Window, WINDOW_MINIMUM, WINDOW_MAXIMUM, window_unzoom, layout_resize, window_resize, window_zoom, window_pane_ptr, tty_update_window_offset, server_redraw_window, events_fire_window, null_mut, Client, clients_iter, client_get_session, server_client_get_client_window, session_has, status_line_size, Session, WindowSizeOption, GLOBAL_W_OPTIONS, CStr, winlink_window, sessions_iter, status_update_cache, CLIENT_UNATTACHEDFLAGS, ClientFlag, windows_iter};
+use crate::options::{options_get_number_, options_get_string_};
 
 pub unsafe fn resize_window(w: *mut Window, mut sx: u32, mut sy: u32, xpixel: i32, ypixel: i32) {
     unsafe {

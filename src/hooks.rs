@@ -32,9 +32,9 @@
 //! conversion.
 
 use crate::events::{Payload, Sink, events_add_sink, events_has_sink, payload_get_target};
-use crate::options::*;
+use crate::options::{options_get_only, options_get, options_hook_fired, options_get_string_, options_array_commands, options_search, OptionTableEntry};
 use crate::options_table::OPTIONS_TABLE;
-use crate::*;
+use crate::{log_debug, c, format_add, CmdFindState, FormatTree, Options, ClientId, CmdParseResult, cmd_parse_from_string, session_from_id, null_mut, pane_from_id, client_from_id, format_create_defaults, format_merge, CString, format_expand, format_free, CmdqItem, CmdListInner, SharedCmdqState, log_get_level, cmd_list_print, cmdq_get_command, cmdq_insert_after, cmdq_append, zeroed, cmd_find_clear_state, CmdFindFlags, cmd_find_empty_state, cmd_find_valid_state, cmd_find_from_nothing, cmd_find_copy_state, GLOBAL_S_OPTIONS, winlink_window, cmdq_get_event, cmdq_new_state, CmdqStateFlags, cmdq_add_formats, cstr_to_string_lossy, cmdq_get_flags, format_create, FORMAT_NONE, FormatFlags, format_log_debug, client_to_id, cmdq_running, OPTIONS_TABLE_IS_HOOK, cmdq_get_client, cmdq_get_target};
 
 /// What `hooks_insert` needs to queue a hook's commands.
 struct HookData<'a> {

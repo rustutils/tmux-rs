@@ -20,8 +20,8 @@ use crate::libc::{
 };
 #[cfg(feature = "utempter")]
 use crate::utempter::utempter_add_record;
-use crate::*;
-use crate::options::*;
+use crate::{log_debug, c, screen_write_nputs, errno, environ_log, cmd_log_argv, xsnprintf_, SpawnContext, session_from_id, null_mut, winlink_get, pane_ptr_from_id, cmdq_get_name, MaybeUninit, size_of, _s, WinlinkId, Window, SpawnFlags, winlink_window, winlink_of, SPAWN_KILL, window_panes, window_pane_ptr, pane_id_from_ptr, PaneId, layout_free, window_destroy_panes, window_pane_resize, layout_init, window_set_active_pane, SPAWN_RESPAWN, winlink_find_by_index, winlink_remove_flags, WINLINK_ALERTFLAGS, events_fire_winlink, winlink_remove, SPAWN_DETACHED, winlink_free_index, default_window_size, client_from_id, window_create, winlink_add, session_set_curw_only, SPAWN_NONOTIFY, cstr_to_string_lossy, default_window_name, window_set_fill_cells, session_select, events_fire_window, session_group_synchronize_from, WindowPane, CmdFindState, zeroed, cmd_find_from_winlink_pane, CmdFindFlags, window_from_id, cmd_stringify_argv, SPAWN_EMPTY, NonNull, cmdq_get_target, cmdq_get_client, Environ, libc, KeyCode, SPAWN_FLOATING, CStr, format_single_bytes, server_client_get_cwd, window_pane_index, window_pane_clear_modes, input_free_pane, WindowPaneFlags, window_add_pane, layout_assign_pane, SPAWN_ZOOM, SPAWN_FLOATOVERZOOM, CString, path_from_bytes, environ_for_session, EnvironFlags, client_get_session, _PATH_DEFPATH, checkshell_, _PATH_BSHELL, PathBuf, memset0, screen_size_x, screen_size_y, ModeFlag, find_home, null, ptm_fd, strerror, window_remove_pane, GLOBAL_OPTIONS, proc_clear_signals, SERVER_PROC, proc_unblock_signals, log_close, environ_push, shell_argv0, window_pane_set_event, window_redraw_active_switch, termios, VINTR, VQUIT, VKILL, VEOF, VTIME, VMIN, VSTART, VSTOP, VSUSP, VEOL, VREPRINT, VDISCARD, VWERASE, VLNEXT, VEOL2, VSWTC, pid_t, Screen, GRID_DEFAULT_CELL, ScreenWriteCtx, screen_write_start, screen_write_cursormove, screen_write_box, BoxLines, screen_write_clearcharacter, screen_write_stop, SIGHUP, WIFEXITED, WEXITSTATUS, WIFSIGNALED, WTERMSIG, Client, layout, window_push_zoom, window_pop_zoom};
+use crate::options::{options_get_number_, options_set_number, options_get_string_};
 
 pub unsafe fn spawn_log(from: &str, sc: *mut SpawnContext) {
     unsafe {
@@ -846,6 +846,7 @@ pub unsafe fn spawn_editor(c: *mut Client, buf: &[u8], done: EditorDone) -> Opti
 
 #[cfg(test)]
 mod tests {
+    use crate::KEYC_META;
     use super::*;
 
     #[test]

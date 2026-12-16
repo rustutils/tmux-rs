@@ -22,8 +22,9 @@ use crate::tty_fd::TtyFd;
 use rustix::termios::{InputModes, LocalModes, OutputModes, SpecialCodeIndex};
 use std::os::fd::AsRawFd;
 use crate::tty_shown::{ShownClients, ShownKey};
-use crate::*;
-use crate::options::*;
+use crate::{log_debug, c, Tty, TermFlags, c_int, ClientId, ThemeColours, Evbuffer, TtyFlags, tty_keys, ScreenCursorStyle, timer_add, client_from_id, server_client_lost, tty_keys_next, CLIENT_ALLREDRAWFLAGS, IoHandle, io_register, EV_WRITE, tty_term, EV_READ, tty_keys_build, TtyCodeCode, tty_term_has, time_t, tty_term_string, tty_term_string_ii, tty_term_string_i, tty_keys_free, Client, tty_term_apply_client_features, server_redraw_client, libc, GLOBAL_OPTIONS, streq_, WriteTarget, GridCell, ColourPalette, pane_ptr_from_id, GRID_DEFAULT_CELL, Colour, WindowPaneFlags, popup_redraw, session_has, client_get_session, window_pane_window, winlink_window, pane_layout_cell, ClientFlag, status_at_line, status_line_size, popup_place, ClientView, WindowId, Rc, clients_generation, clients_iter, Screen, overlay_cut, Image, WindowPane, ProgressBar, ModeFlag, server_client_get_pane, Window, VisibleRanges, HyperlinksRef, ptr_to_ref, memcpy__, window_active_pane};
+use crate::tty_out::{self};
+use crate::options::{global_option_number, options_get_string_};
 
 thread_local! {
     /// The file all terminal output is copied to, with -vv.

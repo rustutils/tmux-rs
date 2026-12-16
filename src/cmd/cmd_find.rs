@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use crate::compat::strlcat;
-use crate::*;
+use crate::{log_debug, cmdq_error, c, Client, WindowPane, null_mut, ALL_WINDOW_PANES, window_pane_find_by_id_str, _s, Session, null, clients_iter, client_get_session, CmdFindFlags, sessions_iter, CmdFindState, window_from_id, session_has, SessionId, session_curw_id, winlink_get, session_windows, winlink_of, ByteText, session_find_by_id_str, session_find, CString, libc, window_find_by_id_str, WindowId, session_from_id, strtonum_, winlink_next_by_number, winlink_previous_by_number, session_lastw, winlink_find_by_index, winlink_window, PaneId, pane_from_id, window_active_pane, window_pane_find, Direction, window_pane_next_by_number, window_pane_previous_by_number, window_pane_at_index, window_find_string, memset0, session_alive, window_has_pane, WinlinkRef, Window, window_pane_window, MouseEvent, transmute_ptr, cmd_mouse_pane, server_client_get_pane, CmdqItem, CmdFindType, zeroed, strlen, server_check_marked, MARKED_PANE, cmdq_get_current, cmdq_get_client, fatalx, cmdq_get_event, cmd_mouse_window};
 
 static CMD_FIND_SESSION_TABLE: [[&str; 2]; 0] = [];
 

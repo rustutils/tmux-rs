@@ -13,9 +13,9 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use crate::compat::imsg::{IMSG_HEADER_SIZE, MAX_IMSGSIZE};
 use crate::libc::{WEXITSTATUS, WIFEXITED, close};
-use crate::*;
+use crate::{c, Client, CLIENT_ALLREDRAWFLAGS, ClientFlag, Session, clients_iter, client_get_session, session_group_contains, session_group_sessions, Window, winlink_window, sessions_iter, session_has, strlen, tty_stop_tty, TtyCodeCode, tty_raw, tty_term_string, proc_send, MsgType, WindowPane, window_pane_window, window_count_panes, recalculate_sizes, WindowPaneFlags, window_push_zoom, window_remove_pane, window_pop_zoom, window_add_ref, winlink_find_by_window, WindowId, session_detach, window_remove_ref, session_renumber_windows, Winlink, winlink_find_by_index, events_fire_winlink, winlink_remove_flags, WINLINK_ALERTFLAGS, winlink_remove, session_attach, session_select, winlink_of, WinlinkId, WIFSIGNALED, WTERMSIG, null_mut, ScreenWriteCtx, MaybeUninit, GridCell, screen_size_x, screen_size_y, Timestamp, screen_write_start_pane, screen_write_scrollregion, screen_write_cursormove, screen_write_linefeed, memcpy_, GRID_DEFAULT_CELL, size_of, format_single_bytes, format_draw, screen_write_stop, ModeFlag, session_destroy, session_previous_session, session_next_session, clients_moved, server_client_set_session, session_group_count, window_unzoom};
 use crate::sort::{SortCriteria, SortOrder};
-use crate::options::*;
+use crate::options::{options_get_string_, options_get_number_};
 
 pub unsafe fn server_redraw_client(c: *mut Client) {
     unsafe {

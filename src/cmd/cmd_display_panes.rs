@@ -22,7 +22,7 @@ use crate::cmd::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd::mode_op::{ModeOp, PanesStart};
 use crate::cmd::options_access::OptionTree;
 use crate::compat::strtonum_;
-use crate::*;
+use crate::{CmdEntry, ArgsParse, CmdEntryFlag, CmdFindType, CmdFindFlags, CmdFlag, ArgsParseType};
 
 pub static CMD_DISPLAY_PANES_ENTRY: CmdEntry = CmdEntry {
     name: "display-panes",

@@ -54,7 +54,7 @@ use crate::options::{
     options_get_number_, options_get_only, options_remove_or_default, options_set_number,
 };
 use crate::pane_terminal::PaneView;
-use crate::*;
+use crate::{log_debug, c, ClientId, WindowPane, Evbuffer, ColourPalette, GLOBAL_W_OPTIONS, GLOBAL_OPTIONS, get_timer, colour_palette_get, Colour, colour_palette_set, colour_palette_clear, WindowPaneFlags, CString, colour_parse_x11, PaneId, pane_ptr_from_id, pane_id_from_ptr, timer_add, Client, screen_write_stop_sync, clients_iter, ScreenWriteCtx, screen_write_start_pane, screen_write_start, screen_write_reset, screen_write_stop, window_pane_window, with_writer, events_fire_pane, alerts_queue, NonNull, WindowFlag, server_redraw_window_borders, server_status_window, client_from_id, tty_set_selection, paste_add, null_mut, screen_write_setselection, paste_get_top, window_pane_get_bg, screen_write_start_sync, libc, window_pane_get_theme, colour, CmdFindState, zeroed, cmd_find_from_pane, CmdFindFlags, session_from_id, winlink_get, window_set_name, window_pane_get_new_data, window_pane_update_used_data, window_update_activity, Screen, WriteTarget, screen_write_start_target, window_pane_get_fg_control_client, GridCell, tty_default_colours, window_pane_get_fg, CLIENT_UNATTACHEDFLAGS, client_get_session, session_has, TtyFlags, ClientInputRequest, tty_puts, tty_putcode_ss, TtyCodeCode, window_pane_arm_write};
 
 /// The parser of a screen that is not a pane's: a popup's, or the one
 /// copy mode keeps a pane's output in. Made by [`input_init`].
@@ -962,8 +962,9 @@ pub fn fuzz_input_parse(data: &[u8]) {
 
     INIT.call_once(|| unsafe {
         // Input parser needs global options for some escape sequence handling.
-        use crate::options::*;
+        use crate::options::{options_create, options_default};
         use crate::options_table::OPTIONS_TABLE;
+        use crate::{OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW};
         use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
 
         GLOBAL_OPTIONS = options_create(null_mut());
@@ -1013,6 +1014,11 @@ mod tests {
     //! buffer, colours the palette, links the screen's hyperlinks. The
     //! parser itself is tested in `input_parser`.
 
+    use crate::colour_palette_init;
+    use crate::OPTIONS_TABLE_WINDOW;
+    use crate::OPTIONS_TABLE_SESSION;
+    use crate::OPTIONS_TABLE_SERVER;
+    use crate::OPTIONS_TABLE;
     use super::*;
 
     /// The option globals and the writer's free list are not thread
@@ -1023,7 +1029,7 @@ mod tests {
         use std::sync::Once;
         static INIT: Once = Once::new();
         INIT.call_once(|| unsafe {
-            use crate::options::*;
+            use crate::options::{options_create, options_default};
             use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
 
             crate::screen_write::test_utf8_locale();

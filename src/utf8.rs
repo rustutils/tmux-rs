@@ -28,7 +28,7 @@
 //! - **byte string helpers**: `utf8_decode` (C's `utf8_fromcstr`, as a
 //!   `Vec`) and `utf8_cstrwidth_`.
 
-use crate::*;
+use crate::{VisFlags, vis__, CStr};
 
 // Re-export the core utf8 surface from `tmux-utf8`. External call sites
 // now use the safe method API (`Utf8Data::single`, `.encode()`, etc.).
