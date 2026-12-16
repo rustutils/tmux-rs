@@ -46,7 +46,7 @@ unsafe fn window_set_fill_cell(w: *mut Window, inside: bool) -> GridCell {
         format_add!(&mut ft, "is_outside", "{}", i32::from(!inside));
 
         let value = options_get_string((*w).options, "fill-character");
-        let expanded = format_expand(&ft, value.as_ptr().cast());
+        let expanded = format_expand(&ft, value.to_bytes());
 
         let mut s = Screen::new(1, 1, 0);
         let mut pen = ScreenPen::new(WriteTarget::None);
@@ -177,7 +177,7 @@ pub unsafe fn window_make_pane_status(
         format_defaults(&mut ft, c, NonNull::new(s), (*s).curw_id(), NonNull::new(wp));
 
         let fmt = options_get_string((*wp).options, "pane-border-format");
-        let expanded = format_expand_time(&ft, fmt.as_ptr().cast());
+        let expanded = format_expand_time(&ft, fmt.to_bytes());
 
         (*wp).status_size = width as usize;
         let old_grid: Box<Grid> = std::mem::replace(&mut (*wp).status_screen.grid, Box::new(Grid::new(0, 0, 0)));

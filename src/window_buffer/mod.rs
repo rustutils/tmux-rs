@@ -134,13 +134,13 @@ unsafe fn window_buffer_build(
             format_defaults_paste_buffer(&mut ft, pb);
 
             if !filter.is_null() {
-                let cp = format_expand(&ft, filter);
-                if !format_true(cp.as_ptr().cast()) {
+                let cp = format_expand(&ft, CStr::from_ptr(filter.cast()).to_bytes());
+                if !format_true(cp.to_bytes()) {
                     continue;
                 }
             }
 
-            let text = format_expand(&ft, data.format.as_ptr().cast());
+            let text = format_expand(&ft, data.format.to_bytes());
             let tag = u64::from(item.order);
             let name = item.name.clone();
             mode_tree_add(tree, None, item, tag, &name, text.as_ptr().cast(), None);
@@ -226,7 +226,7 @@ unsafe fn window_buffer_get_key(
         format_defaults_paste_buffer(&mut ft, pb);
         format_add!(&mut ft, "line", "{line}");
 
-        let expanded = format_expand(&ft, data.key_format.as_ptr().cast());
+        let expanded = format_expand(&ft, data.key_format.to_bytes());
         key_string_lookup_string(expanded.as_ptr().cast())
     }
 }

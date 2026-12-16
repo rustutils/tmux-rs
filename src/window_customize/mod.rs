@@ -464,12 +464,11 @@ impl BuildHost for BuildServer {
     }
 
     fn expand(&mut self, template: &[u8]) -> Vec<u8> {
-        let template = CString::new(template).unwrap_or_default();
         let ft = self.ft.as_ref().expect("start_formats made the tree");
         // SAFETY: the tree was made for the target, format_expand returns
         // a new string, freed here.
         unsafe {
-            let text = format_expand(ft, template.as_ptr().cast());
+            let text = format_expand(ft, template);
             text.to_bytes().to_vec()
         }
     }
@@ -631,8 +630,9 @@ unsafe fn window_customize_draw_option(
             facts.default_value = Some(options_default_to_string(oe).to_string());
         }
         if oe.is_none_or(|oe| oe.type_ == OptionType::String) {
-            let value = crate::format_env::format_to_cstring(value_bytes.clone());
-            let expanded = format_expand(&ft, value.as_ptr().cast());
+            // The value ends at its first NUL, as the C string it was.
+            let value = value_bytes.split(|&b| b == 0).next().unwrap_or_default();
+            let expanded = format_expand(&ft, value);
             facts.expanded = Some(expanded.to_string_lossy().into_owned());
         }
         if let Some(oe) = oe {
@@ -661,7 +661,7 @@ unsafe fn window_customize_draw_option(
             if time != 0 {
                 let mut tft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
                 format_add_time(&mut tft, b"hook_fire_time", time);
-                let text = format_expand(&tft, c!("#{t/p:hook_fire_time}"));
+                let text = format_expand(&tft, b"#{t/p:hook_fire_time}");
                 facts.fire_time = Some(text.to_string_lossy().into_owned());
             }
         }

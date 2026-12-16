@@ -63,7 +63,9 @@ pub Expanded: Vec<u8> = {
       let mut ft = format_create(c, (*pi).item, FORMAT_NONE, flags);
       format_defaults(&mut ft, c, NonNull::new(fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())), fs.wl, NonNull::new(fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())));
 
-      let value = format_expand(&ft, arg1.as_ptr());
+      // The word was a C string, so it ends at its first NUL.
+      let format = arg1.split(|&b| b == 0).next().unwrap_or_default();
+      let value = format_expand(&ft, format);
       drop(arg1);
       // The value keeps its NUL, as the parser's other words do.
       value.into_bytes_with_nul()
@@ -92,7 +94,7 @@ pub HiddenAssignment: () = {
 
 pub IfOpen: bool = {
     "%if" <arg2:Expanded> => unsafe {
-      let value = format_true(arg2.as_ptr());
+      let value = format_true(token_bytes(&arg2));
       ps_push_scope(ps, value);
       value
     }
@@ -106,7 +108,7 @@ pub IfElse: () = {
 
 pub IfElif: bool = {
     "%elif" <arg2:Expanded> => unsafe {
-      let value = format_true(arg2.as_ptr());
+      let value = format_true(token_bytes(&arg2));
       ps_set_scope(ps, value);
       value
     }

@@ -21,7 +21,7 @@ use crate::arguments::{
 use crate::cmd::{MousePane, cmd_mouse_at, cmd_mouse_pane};
 use crate::format::{
     FORMAT_NONE, FormatFlags, FormatTree, format_add, format_add_cb, format_create,
-    format_defaults, format_single_bytes, format_word_separators,
+    format_defaults, format_single, format_word_separators,
 };
 use crate::format_draw::format_drawer;
 use crate::hyperlinks::HyperlinksRef;
@@ -712,7 +712,7 @@ unsafe fn window_copy_run_core(
             if a.is_null() {
                 return None;
             }
-            let expanded = format_single_bytes(null_mut(), a, c, s, wl, wp);
+            let expanded = format_single(null_mut(), CStr::from_ptr(a.cast()).to_bytes(), c, s, wl, wp);
             let text = expanded.to_bytes().to_vec();
             Some(text)
         };
@@ -799,10 +799,9 @@ unsafe fn window_copy_expand_search_string(
         if !args_has(args, 'F') {
             return Some(arg.to_vec());
         }
-        let template = std::ffi::CString::new(arg).expect("an argument has no NUL");
-        let expanded = format_single_bytes(
+        let expanded = format_single(
             null_mut(),
-            template.as_ptr().cast(),
+            arg,
             null_mut(),
             null_mut(),
             None,

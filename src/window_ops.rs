@@ -24,7 +24,7 @@ use crate::cmd::window_op::{
     Fit, LayoutChoice, LinkWindow, NewWindow, ResizeWindow, Step, WindowOp,
 };
 use crate::events::events_fire_window;
-use crate::format::format_single_bytes;
+use crate::format::format_single;
 use crate::global::with_links;
 use crate::layout::{
     layout_old_format, layout_parse, layout_set_next, layout_set_previous, layout_set_select,
@@ -431,7 +431,7 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
         } else if new.select_existing
             && let Some(wname) = wname.as_ref()
         {
-            let expanded = format_single_bytes(item, wname.as_ptr().cast(), c, s, None, null_mut());
+            let expanded = format_single(item, wname.as_bytes(), c, s, None, null_mut());
             let expanded_bytes = expanded.to_bytes().to_vec();
             for wl in (*s).windows() {
                 if (*winlink_window(wl)).name.as_deref().map(str::as_bytes) != Some(expanded_bytes.as_slice()) {

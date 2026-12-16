@@ -28,7 +28,7 @@ use crate::cmd::cmd_queue::{
 };
 use crate::cmd::{cmd_mouse_pane, cmd_stringify_argv};
 use crate::compat::HOST_NAME_MAX;
-use crate::format_env::{format_bytes, format_engine_expand, format_to_cstring};
+use crate::format_env::{format_engine_expand, format_to_cstring};
 use crate::global::with_links;
 use crate::libc::{getpwuid, getuid, time_t, uid_t};
 use crate::links::{Winlink, WinlinkId};
@@ -650,45 +650,31 @@ pub fn format_add_cb(ft: &mut FormatTree, key: &[u8], cb: FormatCb) {
 
 
 
-/// Is this true?
-pub unsafe fn format_true(s: *const u8) -> bool {
-    unsafe { !s.is_null() && *s != b'\0' && (*s != b'0' || *s.add(1) != b'\0') }
+/// Whether an expanded format is true: not empty and not "0".
+pub fn format_true(s: &[u8]) -> bool {
+    !s.is_empty() && s != b"0"
 }
 
-/// Expand keys in a template, passing through strftime first.
-pub unsafe fn format_expand_time(ft: &FormatTree, fmt: *const u8) -> CString {
-    unsafe { format_to_cstring(format_engine_expand(ft, format_bytes(fmt), true)) }
+/// Expand keys in a template, passing through strftime first. The
+/// template is bytes, which need not be UTF-8.
+pub unsafe fn format_expand_time(ft: &FormatTree, fmt: &[u8]) -> CString {
+    unsafe { format_to_cstring(format_engine_expand(ft, fmt, true)) }
 }
 
-/// Expand keys in a template.
-pub unsafe fn format_expand(ft: &FormatTree, fmt: *const u8) -> CString {
-    unsafe { format_to_cstring(format_engine_expand(ft, format_bytes(fmt), false)) }
+/// Expand keys in a template. The template is bytes, which need not be
+/// UTF-8.
+pub unsafe fn format_expand(ft: &FormatTree, fmt: &[u8]) -> CString {
+    unsafe { format_to_cstring(format_engine_expand(ft, fmt, false)) }
 }
 
-/// Expand a single string.
-pub unsafe fn format_single(
-    item: *mut CmdqItem,
-    fmt: &str,
-    c: *mut Client,
-    s: *mut Session,
-    wl: Option<WinlinkId>,
-    wp: *mut WindowPane,
-) -> CString {
-    unsafe {
-        let fmt = CString::new(fmt).unwrap(); // TODO shim to not have to rewrite
-                                                       // format_expand now, remove later
-        format_single_bytes(item, fmt.as_ptr().cast(), c, s, wl, wp)
-    }
-}
-
-/// Expand a single string given as a C string, which may hold bytes that
-/// are not UTF-8 (names from clients). They are expanded as they are.
+/// Expand a single string, which may hold bytes that are not UTF-8
+/// (names from clients). They are expanded as they are.
 ///
 /// # Safety
-/// `fmt` must be a valid C string, the others null or valid.
-pub unsafe fn format_single_bytes(
+/// The pointers must be null or valid.
+pub unsafe fn format_single(
     item: *mut CmdqItem,
-    fmt: *const u8,
+    fmt: &[u8],
     c: *mut Client,
     s: *mut Session,
     wl: Option<WinlinkId>,
@@ -710,12 +696,10 @@ pub unsafe fn format_single_from_state(
     fs: *mut CmdFindState,
 ) -> CString {
     let end = fmt.iter().position(|&b| b == 0).unwrap_or(fmt.len());
-    // No NUL inside after the cut.
-    let fmt = CString::new(&fmt[..end]).unwrap_or_default();
     unsafe {
-        format_single_bytes(
+        format_single(
             item,
-            fmt.as_ptr().cast(),
+            &fmt[..end],
             c,
             (*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()),
             (*fs).wl,
@@ -725,11 +709,11 @@ pub unsafe fn format_single_from_state(
 }
 
 /// Expand a single string using target.
-pub unsafe fn format_single_from_target(item: *mut CmdqItem, fmt: *const u8) -> CString {
+pub unsafe fn format_single_from_target(item: *mut CmdqItem, fmt: &[u8]) -> CString {
     unsafe {
         let tc = cmdq_get_target_client(item);
         let fs = cmdq_get_target(item);
-        format_single_bytes(
+        format_single(
             item,
             fmt,
             tc,
@@ -963,13 +947,10 @@ pub fn fuzz_format_expand(input: &[u8]) {
         }
     });
 
-    // Must be NUL-terminated for C interop.
+    // Formats come from C strings, so none holds a NUL.
     if input.contains(&0) {
         return;
     }
-    let mut cstr = Vec::with_capacity(input.len() + 1);
-    cstr.extend_from_slice(input);
-    cstr.push(0);
 
     unsafe {
         let mut ft = format_create(
@@ -979,7 +960,7 @@ pub fn fuzz_format_expand(input: &[u8]) {
             FormatFlags::FORMAT_NOJOBS,
         );
         format_defaults(&mut ft, null_mut(), None, None, None);
-        drop(format_expand(&ft, cstr.as_ptr()));
+        drop(format_expand(&ft, input));
     }
 }
 

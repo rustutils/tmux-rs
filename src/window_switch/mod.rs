@@ -139,7 +139,7 @@ unsafe fn switch_expand(format: &CStr, s: *mut Session, wl: Option<WinlinkId>) -
     unsafe {
         let mut ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
         format_defaults(&mut ft, null_mut(), NonNull::new(s), wl, None);
-        let expanded = format_expand(&ft, format.as_ptr().cast());
+        let expanded = format_expand(&ft, format.to_bytes());
         expanded.to_bytes().to_vec()
     }
 }

@@ -577,26 +577,26 @@ pub unsafe fn args_make_commands_prepare<'a>(
                     (*state).cmdlist = Some(cmdlist.clone());
                     return state;
                 }
-                ArgsValue::String { string } => string.as_ptr().cast::<u8>(),
+                ArgsValue::String { string } => string.to_bytes(),
                 ArgsValue::None => {
                     if default_command.is_null() {
                         fatalx("argument out of range");
                     }
-                    default_command
+                    CStr::from_ptr(default_command.cast()).to_bytes()
                 }
             }
         } else {
             if default_command.is_null() {
                 fatalx("argument out of range");
             }
-            default_command
+            CStr::from_ptr(default_command.cast()).to_bytes()
         };
 
         if expand {
             let expanded = format_single_from_target(item, cmd);
             (*state).cmd = expanded.to_bytes().to_vec();
         } else {
-            (*state).cmd = CStr::from_ptr(cmd.cast()).to_bytes().to_vec();
+            (*state).cmd = cmd.to_vec();
         }
         log_debug!("{}: {}", function_name!(), String::from_utf8_lossy(&(*state).cmd));
 

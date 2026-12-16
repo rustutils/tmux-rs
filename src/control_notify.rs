@@ -201,7 +201,7 @@ pub unsafe fn control_notify_event(name: &str, payload: &Payload) {
 /// `w` must be a valid window and the client registry hold valid clients.
 unsafe fn control_notify_layout_changed(w: *mut Window) {
     const TEMPLATE: &[u8] =
-        b"%layout-change #{window_id} #{window_layout} #{window_visible_layout} #{window_raw_flags}\0";
+        b"%layout-change #{window_id} #{window_layout} #{window_visible_layout} #{window_raw_flags}";
     unsafe {
         // When the last pane in a window is closed it has no layout root,
         // and the window goes away soon, so there is nothing to tell.
@@ -216,7 +216,7 @@ unsafe fn control_notify_layout_changed(w: *mut Window) {
             // The control client made the tree, so it picks the layout format.
             let mut ft = format_create(c, null_mut(), FORMAT_NONE, FormatFlags::empty());
             format_defaults(&mut ft, c, NonNull::new(s), Some(wl.id), None);
-            let cp = format_expand(&ft, TEMPLATE.as_ptr());
+            let cp = format_expand(&ft, TEMPLATE);
             control_notify_write!(c, "{}", cp.to_string_lossy());
         }
     }

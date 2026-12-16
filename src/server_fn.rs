@@ -18,7 +18,7 @@ use tmux_protocol::MsgType;
 
 use crate::compat::imsg::{IMSG_HEADER_SIZE, MAX_IMSGSIZE};
 use crate::events::events_fire_winlink;
-use crate::format::format_single_bytes;
+use crate::format::format_single;
 use crate::format_draw::format_draw;
 use crate::libc::{WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG, close};
 use crate::links::{Winlink, WinlinkId};
@@ -430,7 +430,7 @@ pub unsafe fn server_destroy_pane(wp: *mut WindowPane, notify: i32) {
                 // The option may hold bytes that are not UTF-8, which
                 // are expanded and drawn as they are. The expansion
                 // reads the pane, so no writer is held over it.
-                let expanded = format_single_bytes(null_mut(), s.as_ptr().cast(), null_mut(), null_mut(), None, wp);
+                let expanded = format_single(null_mut(), s.to_bytes(), null_mut(), null_mut(), None, wp);
                 let mut w = pen.writer(&mut (*wp).term.base);
                 format_draw(&mut w, &GRID_DEFAULT_CELL, sx, expanded.to_bytes(), None, false);
 

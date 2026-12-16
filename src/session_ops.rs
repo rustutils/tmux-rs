@@ -31,7 +31,7 @@ use crate::cmd::session_op::{
 };
 use crate::environ::{Environ, EnvironFlags, environ_update};
 use crate::events::{events_fire_client, events_fire_session};
-use crate::format::format_single_bytes;
+use crate::format::format_single;
 use crate::global::with_links;
 use crate::key_bindings::{KeyTableRef, key_bindings_has_table};
 use crate::options::{
@@ -175,8 +175,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         // Get the new session working directory.
         let cwd = match &op.spawn.cwd {
             Some(template) => {
-                let template = CString::new(template.as_slice()).unwrap_or_default();
-                let expanded = format_single_bytes(item, template.as_ptr().cast(), c, null_mut(), None, null_mut());
+                let expanded = format_single(item, template, c, null_mut(), None, null_mut());
                 expanded.as_c_str().to_owned()
             }
             None => {
@@ -344,8 +343,7 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
         }
 
         if let Some(template) = op.cwd {
-            let template = CString::new(template).unwrap_or_default();
-            let cwd = format_single_bytes(item, template.as_ptr().cast(), c, s, wl, wp);
+            let cwd = format_single(item, &template, c, s, wl, wp);
             (*s).cwd = Some(path_from_bytes(cwd.to_bytes()));
         }
         if let Some(flags) = op.flags {

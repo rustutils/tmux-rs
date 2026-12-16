@@ -450,8 +450,7 @@ impl CmdHost for ItemHost {
         unsafe {
             let ft = self.tree(scope, values);
             let expand = |text: &[u8]| {
-                let text = CString::new(text).unwrap_or_default();
-                let expanded = format_expand(&ft, text.as_ptr().cast());
+                let expanded = format_expand(&ft, text);
                 expanded.to_bytes().to_vec()
             };
             let show = filter.is_none_or(|filter| {

@@ -31,7 +31,6 @@
 //! too and are stored on the option entries, so they wait for the options
 //! conversion.
 
-use std::ffi::CString;
 use std::ptr::null_mut;
 
 use tmux_log::log_get_level;
@@ -94,8 +93,7 @@ unsafe fn hooks_parse(hd: &HookData, fs: &CmdFindState, value: &str) -> CmdParse
         let c = hd.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
         let mut ft = format_create_defaults(null_mut(), c, s, fs.wl, wp);
         format_merge(&mut ft, &hd.formats);
-        let value = CString::new(value).unwrap_or_default();
-        let expanded = format_expand(&ft, value.as_ptr().cast());
+        let expanded = format_expand(&ft, value.as_bytes());
         cmd_parse_from_string(&expanded.to_string_lossy().into_owned(), None)
     }
 }

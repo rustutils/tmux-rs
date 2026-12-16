@@ -200,7 +200,7 @@ unsafe fn panes_draw_format(d: PanesDraw, w: &mut PenWriter<'_>, wp: *mut Window
             return;
         }
         let format = format.to_string_lossy();
-        let expanded = format_single(null_mut(), &format, null_mut(), s, wl, wp);
+        let expanded = format_single(null_mut(), format.as_bytes(), null_mut(), s, wl, wp);
         let bytes = expanded.to_bytes();
         if !bytes.is_empty() {
             w.cursor_to(area.x, area.y);

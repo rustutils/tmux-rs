@@ -22,7 +22,6 @@
 //! as format.c's loop functions build them, `#()` jobs kept in
 //! [`FormatJobs`] stores, and the attached client's terminal.
 
-use core::ffi::CStr;
 use std::cell::OnceCell;
 use std::ffi::CString;
 use std::ptr::{NonNull, null_mut};
@@ -1227,18 +1226,6 @@ pub unsafe fn format_lost_client(c: *mut Client) {
             }
         }
     }
-}
-
-/// `CStr` of a format, for the C-shaped callers.
-///
-/// # Safety
-/// `fmt` must be null or a C string.
-pub unsafe fn format_bytes<'a>(fmt: *const u8) -> &'a [u8] {
-    if fmt.is_null() {
-        return b"";
-    }
-    // SAFETY: the caller passes a C string.
-    unsafe { CStr::from_ptr(fmt.cast()).to_bytes() }
 }
 
 /// `v` as a C string, cut at its first NUL if it has one, as the C

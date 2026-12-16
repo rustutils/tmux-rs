@@ -18,7 +18,7 @@
 //! `screen_write`, and what it reads while it handles a key. This is the part of 3.8's prompt.c that uses formats,
 //! styles and screens.
 
-use std::ffi::{CStr, CString};
+use std::ffi::CStr;
 use std::ptr::null_mut;
 use std::rc::Rc;
 
@@ -175,7 +175,7 @@ pub unsafe fn prompt_setup(
             CStr::from_ptr(input.cast()).to_bytes().to_vec()
         } else {
             let ft = prompt_state_format_tree(fs);
-            let expanded = format_expand_time(&ft, input);
+            let expanded = format_expand_time(&ft, CStr::from_ptr(input.cast()).to_bytes());
             expanded.to_bytes().to_vec()
         };
         let keys = if options_get_number(oo, "status-keys") == ModeKey::Vi as i64 {
@@ -217,10 +217,11 @@ unsafe fn prompt_state_format_tree(fs: *mut CmdFindState) -> FormatTree {
 /// The tree's entities must be valid.
 unsafe fn prompt_expand_bytes(ft: &FormatTree, s: &[u8]) -> Vec<u8> {
     unsafe {
-        let Ok(s) = CString::new(s) else {
+        // As the C string it was, one with a NUL expands to nothing.
+        if s.contains(&0) {
             return Vec::new();
-        };
-        let expanded = format_expand_time(ft, s.as_ptr().cast());
+        }
+        let expanded = format_expand_time(ft, s);
         expanded.to_bytes().to_vec()
     }
 }

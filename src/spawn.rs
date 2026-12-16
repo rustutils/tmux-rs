@@ -27,7 +27,7 @@ use crate::compat::closefrom;
 use crate::compat::fdforkpty::fdforkpty;
 use crate::environ::{Environ, EnvironFlags, environ_for_session, environ_log, environ_push};
 use crate::events::{events_fire_window, events_fire_winlink};
-use crate::format::format_single_bytes;
+use crate::format::format_single;
 use crate::input::input_free_pane;
 use crate::layout::{layout_assign_pane, layout_free, layout_init};
 #[cfg(target_os = "linux")]
@@ -299,7 +299,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
             let dir = if item.is_null() {
                 sc_cwd.to_bytes().to_vec()
             } else {
-                format_single_bytes(item, sc_cwd.as_ptr().cast(), c, target_s, None, null_mut()).into_bytes()
+                format_single(item, sc_cwd.to_bytes(), c, target_s, None, null_mut()).into_bytes()
             };
             cwd = Some(if dir.starts_with(b"/") {
                 dir

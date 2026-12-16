@@ -182,10 +182,10 @@ unsafe fn window_tree_pull_item(item: Line) -> (Option<NonNull<Session>>, Option
 /// result is freed by the caller.
 ///
 /// # Safety
-/// `format` must be a valid string, `s` a live session, `wl` one of its
-/// winlinks or None and `wp` a live pane of it or null.
+/// `s` must be a live session, `wl` one of its winlinks or None and `wp`
+/// a live pane of it or null.
 unsafe fn window_tree_expand(
-    format: *const u8,
+    format: &[u8],
     tag: i32,
     s: *mut Session,
     wl: Option<WinlinkId>,
@@ -223,7 +223,7 @@ unsafe fn window_tree_build_pane(
         };
 
         let tag = (FORMAT_PANE | (*wp).id) as i32;
-        let text = window_tree_expand(data.format.as_ptr().cast(), tag, s, Some(wl.id), wp);
+        let text = window_tree_expand(data.format.to_bytes(), tag, s, Some(wl.id), wp);
         let name = idx.to_string();
 
         let mti = mode_tree_add(
@@ -250,8 +250,8 @@ unsafe fn window_tree_filter_pane(
             return true;
         };
 
-        let cp = format_single(null_mut(), filter, null_mut(), s, Some(wl.id), wp);
-        format_true(cp.as_ptr().cast())
+        let cp = format_single(null_mut(), filter.as_bytes(), null_mut(), s, Some(wl.id), wp);
+        format_true(cp.to_bytes())
     }
 }
 
@@ -281,7 +281,7 @@ unsafe fn window_tree_build_window(
         };
 
         let text = window_tree_expand(
-            data.format.as_ptr().cast(),
+            data.format.to_bytes(),
             window_tree_active_tag(&*winlink_window(wl)),
             s,
             Some(wl.id),
@@ -343,7 +343,7 @@ unsafe fn window_tree_build_session(
         };
 
         let tag = (*s).curw_id().map_or(FORMAT_NONE, |wl| window_tree_active_tag(&*winlink_window(winlink_of(Some(wl)))));
-        let text = window_tree_expand(data.format.as_ptr().cast(), tag, s, None, null_mut());
+        let text = window_tree_expand(data.format.to_bytes(), tag, s, None, null_mut());
 
         let expanded = data.expanded(Kind::Session);
         let mti = mode_tree_add(
@@ -524,7 +524,7 @@ unsafe fn window_tree_draw_picture(
 
         let format = options_get_string(oo, "tree-mode-preview-format");
         if !format.is_empty() {
-            let label = format_expand(ft, format.as_ptr().cast());
+            let label = format_expand(ft, format.to_bytes());
             if !label.is_empty() {
                 let bytes = label.to_bytes();
                 window_tree_draw_label(w, cx + offset, cy, width, sy, &gc, &label_gc, bytes);
@@ -843,7 +843,7 @@ unsafe fn window_tree_get_key(
         }
         format_add!(&mut ft, "line", "{line}");
 
-        let expanded = format_expand(&ft, mode.data().key_format.as_ptr().cast());
+        let expanded = format_expand(&ft, mode.data().key_format.to_bytes());
         key_string_lookup_string(expanded.as_ptr().cast())
     }
 }

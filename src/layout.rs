@@ -22,7 +22,6 @@
 //! the main pane options), call the layout and carry out the
 //! [`LayoutEvent`]s it returns in order with [`layout_apply`]. Cells are
 //! named by [`LayoutCellId`], which find nothing once the cell is gone.
-use std::ffi::CString;
 
 use crate::cmd::cmd_queue::CmdqItem;
 use crate::cmd::pane_op::{FloatingArgs, TiledSize, percentage_and_expand};
@@ -286,9 +285,7 @@ pub unsafe fn layout_get_tiled_cell(
         let parsed = match size {
             None => Ok(-1),
             Some(size) => {
-                // Arguments come from C strings and hold no NUL.
-                let template = CString::new(size.template()).expect("size with a NUL");
-                let f = format_single_from_target(item, template.as_ptr().cast());
+                let f = format_single_from_target(item, size.template());
                 let expanded = f.to_bytes().to_vec();
                 size.resolve(&expanded, curval)
             }
@@ -337,9 +334,7 @@ pub unsafe fn layout_floating_args_parse(
                 return Ok(None);
             };
             let expand = |template: &[u8]| {
-                // Arguments come from C strings and hold no NUL.
-                let template = CString::new(template).expect("argument with a NUL");
-                let f = format_single_from_target(item, template.as_ptr().cast());
+                let f = format_single_from_target(item, template);
                 f.to_bytes().to_vec()
             };
             percentage_and_expand(value, expand, min, max, curval).map(Some)

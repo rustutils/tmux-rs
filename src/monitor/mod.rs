@@ -25,7 +25,6 @@
 
 pub mod store;
 
-use std::ffi::CString;
 use std::ptr::{NonNull, null_mut};
 
 pub use self::store::{
@@ -83,8 +82,7 @@ unsafe fn monitor_create_formats(
 /// The tree's entities must be valid.
 unsafe fn monitor_expand(ft: &FormatTree, format: &str) -> String {
     unsafe {
-        let format = CString::new(format).unwrap_or_default();
-        let value = format_expand(ft, format.as_ptr().cast());
+        let value = format_expand(ft, format.as_bytes());
         value.to_string_lossy().into_owned()
     }
 }

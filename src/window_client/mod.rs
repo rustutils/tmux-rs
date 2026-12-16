@@ -11,6 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use std::ffi::CStr;
 use std::ptr::{NonNull, null_mut};
 
 use tmux_grid::GRID_DEFAULT_CELL;
@@ -19,7 +20,7 @@ use tmux_protocol::MsgType;
 use crate::arguments::{Args, args_has};
 use crate::format::{
     FORMAT_NONE, FormatFlags, format_add, format_create, format_create_defaults, format_defaults,
-    format_expand, format_single_bytes, format_true,
+    format_expand, format_single, format_true,
 };
 use crate::format_draw::format_draw;
 use crate::key_string::key_string_lookup_string;
@@ -131,15 +132,15 @@ pub unsafe fn window_client_build(
             };
 
             if !filter.is_null() {
-                let cp = format_single_bytes(null_mut(), filter, c, null_mut(), None, null_mut());
-                if !format_true(cp.as_ptr().cast()) {
+                let cp = format_single(null_mut(), CStr::from_ptr(filter.cast()).to_bytes(), c, null_mut(), None, null_mut());
+                if !format_true(cp.to_bytes()) {
                     continue;
                 }
             }
 
-            let text = format_single_bytes(
+            let text = format_single(
                 null_mut(),
-                data.format.as_ptr().cast(),
+                data.format.to_bytes(),
                 c,
                 null_mut(),
                 None,
@@ -250,7 +251,7 @@ pub unsafe fn window_client_get_key(
         format_defaults(&mut ft, window_client_item_client(item), None, None, None);
         format_add!(&mut ft, "line", "{line}");
 
-        let expanded = format_expand(&ft, mode.data().key_format.as_ptr().cast());
+        let expanded = format_expand(&ft, mode.data().key_format.to_bytes());
         key_string_lookup_string(expanded.as_ptr().cast())
     }
 }

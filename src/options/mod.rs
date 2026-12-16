@@ -487,7 +487,7 @@ pub unsafe fn options_string_to_style(oo: *mut Options, name: &str, ft: Option<&
         let parsed = if let Some(ft) = ft
             && !cache
         {
-            let expanded = format_expand(ft, s.as_ptr().cast());
+            let expanded = format_expand(ft, s.to_bytes());
             parse(&mut sy, &GRID_DEFAULT_CELL, expanded.to_bytes())
         } else {
             parse(&mut sy, &GRID_DEFAULT_CELL, s.to_bytes())

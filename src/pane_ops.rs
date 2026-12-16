@@ -34,7 +34,7 @@ use crate::colour::colour_palette_from_option;
 use crate::environ::{Environ, EnvironFlags};
 use crate::events::events_fire_window;
 use crate::format::{
-    FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand, format_single_bytes, format_single_from_target, format_true,
+    FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand, format_single, format_single_from_target, format_true,
 };
 use crate::input::input_fire_pane_title_changed;
 use crate::layout::{
@@ -482,9 +482,7 @@ unsafe fn select_pane(item: *mut CmdqItem, select: SelectPane) -> Result<(), Str
         }
 
         if let Some(template) = &select.title {
-            // Arguments come from C strings and hold no NUL.
-            let template = CString::new(template.as_slice()).expect("title with a NUL");
-            let title = format_single_from_target(item, template.as_ptr().cast());
+            let title = format_single_from_target(item, template);
             if (*wp).term.base.set_title(title.to_bytes(), false) {
                 input_fire_pane_title_changed(wp, &title.to_string_lossy());
                 server_redraw_window_borders(window_pane_window(wp));
@@ -1130,9 +1128,7 @@ unsafe fn move_floating(item: *mut CmdqItem, op: MoveFloating) -> Result<(), Str
             }
             FloatingMove::Move { x, y, edges } => {
                 let expand = |template: &[u8]| {
-                    // Arguments come from C strings and hold no NUL.
-                    let template = CString::new(template).expect("argument with a NUL");
-                    let f = format_single_from_target(item, template.as_ptr().cast());
+                    let f = format_single_from_target(item, template);
                     f.to_bytes().to_vec()
                 };
                 if let Some(x) = x {
@@ -1324,8 +1320,8 @@ pub(crate) unsafe fn filter_true(
     unsafe {
         let mut ft = format_create(cmdq_get_client(item), item, FORMAT_NONE, FormatFlags::empty());
         format_defaults(&mut ft, null_mut(), NonNull::new(s), wl, NonNull::new(wp));
-        let expanded = format_expand(&ft, filter.as_ptr().cast());
-        format_true(expanded.as_ptr().cast())
+        let expanded = format_expand(&ft, filter.to_bytes());
+        format_true(expanded.to_bytes())
     }
 }
 
@@ -1349,9 +1345,7 @@ pub(crate) unsafe fn print_created(
     wp: *mut WindowPane,
 ) {
     unsafe {
-        // Arguments come from C strings and hold no NUL.
-        let template = CString::new(template.unwrap_or(CREATED_TEMPLATE)).expect("format with a NUL");
-        let cp = format_single_bytes(item, template.as_ptr().cast(), tc, s, wl, wp);
+        let cp = format_single(item, template.unwrap_or(CREATED_TEMPLATE), tc, s, wl, wp);
         cmdq_print_bytes(item, cp.to_bytes());
     }
 }
@@ -1540,10 +1534,9 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
             }
         }
         if let Some(template) = &split.title {
-            // Arguments come from C strings and hold no NUL. 3.8 fires
-            // pane-title-changed whether or not the title changed.
-            let template = CString::new(template.as_slice()).expect("title with a NUL");
-            let title = format_single_from_target(item, template.as_ptr().cast());
+            // 3.8 fires pane-title-changed whether or not the title
+            // changed.
+            let title = format_single_from_target(item, template);
             (*new_wp).term.base.set_title(title.to_bytes(), false);
             input_fire_pane_title_changed(new_wp, &title.to_string_lossy());
         }
