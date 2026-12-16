@@ -235,3 +235,76 @@ pub struct MsgWriteDone {
     pub stream: i32,
     pub error: i32,
 }
+
+/// A fixed-size message payload: native-endian fields, read from the
+/// front of a message's bytes without casts.
+pub trait Payload: Sized {
+    /// Its size on the wire.
+    const SIZE: usize;
+    /// Reads it from `bytes`, which must be at least [`Self::SIZE`] long.
+    fn read(bytes: &[u8]) -> Self;
+}
+
+impl Payload for i32 {
+    const SIZE: usize = 4;
+    fn read(bytes: &[u8]) -> Self {
+        i32::from_ne_bytes(bytes[..4].try_into().expect("four bytes"))
+    }
+}
+
+impl Payload for u64 {
+    const SIZE: usize = 8;
+    fn read(bytes: &[u8]) -> Self {
+        u64::from_ne_bytes(bytes[..8].try_into().expect("eight bytes"))
+    }
+}
+
+/// Implements [`Payload`] for a `#[repr(C)]` struct of `i32` fields.
+macro_rules! payload {
+    ($($name:ident { $($field:ident),+ })+) => {$(
+        impl Payload for $name {
+            const SIZE: usize = size_of::<$name>();
+            fn read(bytes: &[u8]) -> Self {
+                let mut fields = bytes[..Self::SIZE].chunks_exact(4).map(i32::read);
+                $name { $($field: fields.next().expect("a field")),+ }
+            }
+        }
+    )+};
+}
+
+payload! {
+    MsgCommand { argc }
+    MsgReadOpen { stream, fd }
+    MsgReadData { stream }
+    MsgReadDone { stream, error }
+    MsgReadCancel { stream }
+    MsgWriteOpen { stream, fd, flags }
+    MsgWriteData { stream }
+    MsgWriteReady { stream, error }
+    MsgWriteClose { stream }
+    MsgWriteDone { stream, error }
+}
+
+#[cfg(test)]
+mod payload_tests {
+    use super::*;
+
+    #[test]
+    fn reads_fields_in_order() {
+        let bytes: Vec<u8> = [7i32, -1, 0o644]
+            .iter()
+            .flat_map(|f| f.to_ne_bytes())
+            .collect();
+        let msg = MsgWriteOpen::read(&bytes);
+        assert_eq!((msg.stream, msg.fd, msg.flags), (7, -1, 0o644));
+        assert_eq!(MsgWriteOpen::SIZE, 12);
+    }
+
+    #[test]
+    fn reads_only_the_front() {
+        let mut bytes = 3i32.to_ne_bytes().to_vec();
+        bytes.extend_from_slice(b"data");
+        assert_eq!(MsgReadData::read(&bytes).stream, 3);
+        assert_eq!(u64::read(&u64::MAX.to_ne_bytes()), u64::MAX);
+    }
+}

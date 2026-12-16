@@ -23,7 +23,7 @@ use tmux_protocol::{MsgCommand, MsgType, PROTOCOL_VERSION};
 use crate::arguments::args_from_vector;
 use crate::cmd::cmd_pack_argv;
 use crate::cmd_parse::cmd_parse_from_arguments;
-use crate::compat::imsg::{IMSG_HEADER_SIZE, Imsg, MAX_IMSGSIZE};
+use crate::compat::imsg::{IMSG_HEADER_SIZE, MAX_IMSGSIZE, Message};
 use crate::compat::{WAIT_ANY, closefrom, strlcpy};
 use crate::file::{
     file_read_cancel, file_read_open, file_write_close, file_write_data, file_write_left,
@@ -35,7 +35,7 @@ use crate::libc::{
     SIGCHLD, SIGCONT, SIGHUP, SIGTERM, SIGTSTP, SIGWINCH, SOCK_STREAM, STDERR_FILENO, STDIN_FILENO,
     STDOUT_FILENO, TCSAFLUSH, TCSANOW, VMIN, VTIME, WNOHANG, cfgetispeed, cfgetospeed, cfmakeraw,
     cfsetispeed, cfsetospeed, close, connect, dup, environ, errno, execl, flock, getppid, isatty,
-    kill, memcpy, memset, open, pid_t, sigaction, sigemptyset, sockaddr, sockaddr_un, socket,
+    kill, memset, open, pid_t, sigaction, sigemptyset, sockaddr, sockaddr_un, socket,
     strerror, strlen, strsignal, system, tcgetattr, tcsetattr, termios, ttyname, unlink, waitpid,
 };
 use crate::options::options_free;
@@ -701,50 +701,40 @@ fn client_file_check_cb() {
     }
 }
 
-/// Handles a message from the server, or its loss when `imsg` is null.
-///
-/// # Safety
-/// `imsg` must be null or a valid message.
-pub(crate) unsafe fn client_dispatch(imsg: *mut Imsg) {
+/// Handles a message from the server, or its loss when `msg` is None.
+pub(crate) unsafe fn client_dispatch(msg: Option<&Message<'_>>) {
     unsafe {
-        if imsg.is_null() {
+        let Some(msg) = msg else {
             if CLIENT_EXITFLAG == 0 {
                 CLIENT_EXITREASON = ClientExitReason::LostServer;
                 CLIENT_EXITVAL = 1;
             }
             proc_exit();
             return;
-        }
+        };
 
         if CLIENT_ATTACHED != 0 {
-            client_dispatch_attached(imsg);
+            client_dispatch_attached(msg);
         } else {
-            client_dispatch_wait(imsg);
+            client_dispatch_wait(msg);
         }
     }
 }
 
-unsafe fn client_dispatch_exit_message(mut data: *const u8, mut datalen: usize) {
+/// Takes the exit value and message from `MSG_EXIT` or `MSG_SHUTDOWN`.
+unsafe fn client_dispatch_exit_message(msg: &Message<'_>) {
     unsafe {
-        let mut retval = 0;
-        const SIZE_OF_RETVAL: usize = size_of::<i32>();
-
-        if datalen < SIZE_OF_RETVAL && datalen != 0 {
+        if msg.payload().is_empty() {
+            return;
+        }
+        let Some((retval, rest)) = msg.read_prefix::<i32>() else {
             fatalx("bad MSG_EXIT size");
-        }
+        };
+        CLIENT_EXITVAL = retval;
 
-        if datalen >= SIZE_OF_RETVAL {
-            memcpy(&raw mut retval as _, data as _, SIZE_OF_RETVAL);
-            CLIENT_EXITVAL = retval;
-        }
-
-        if datalen > SIZE_OF_RETVAL {
-            datalen -= SIZE_OF_RETVAL;
-            data = data.add(SIZE_OF_RETVAL);
-
+        if let Some((_, bytes)) = rest.split_last() {
             // The message ends at its first NUL; the last byte is always
             // taken as one.
-            let bytes = std::slice::from_raw_parts(data, datalen - 1);
             let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
             CLIENT_EXITMESSAGE = Some(String::from_utf8_lossy(&bytes[..end]).into_owned());
 
@@ -754,7 +744,7 @@ unsafe fn client_dispatch_exit_message(mut data: *const u8, mut datalen: usize) 
 }
 
 #[expect(clippy::deref_addrof)]
-unsafe fn client_dispatch_wait(imsg: *mut Imsg) {
+unsafe fn client_dispatch_wait(msg: &Message<'_>) {
     // static mut PLEDGE_APPLIED: i32 = 0;
 
     unsafe {
@@ -768,17 +758,19 @@ unsafe fn client_dispatch_wait(imsg: *mut Imsg) {
         }
         */
 
-        let data: *mut u8 = (*imsg).data as _;
-        let datalen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
+        let datalen = msg.payload().len();
 
-        let Ok(msg_hdr_type) = MsgType::try_from((*imsg).hdr.type_) else {
-            // Like C tmux, ignore message types we do not know.
-            log_debug!("unknown message type {}", (*imsg).hdr.type_);
-            return;
+        let msg_hdr_type = match msg.msg_type() {
+            Ok(msg_type) => msg_type,
+            Err(unknown) => {
+                // Like C tmux, ignore message types we do not know.
+                log_debug!("unknown message type {}", unknown);
+                return;
+            }
         };
         match msg_hdr_type {
             MsgType::Exit | MsgType::Shutdown => {
-                client_dispatch_exit_message(data, datalen);
+                client_dispatch_exit_message(msg);
                 CLIENT_EXITFLAG = 1;
                 client_exit();
             }
@@ -798,32 +790,24 @@ unsafe fn client_dispatch_wait(imsg: *mut Imsg) {
                 eprintln!(
                     "protocol version mismatch (client {}, server {})",
                     PROTOCOL_VERSION,
-                    (*imsg).hdr.peerid & 0xff,
+                    msg.hdr().peerid & 0xff,
                 );
                 CLIENT_EXITVAL = 1;
                 proc_exit();
             }
             MsgType::Flags => {
-                if datalen != size_of::<u64>() {
+                let Some(flags) = msg.read::<u64>() else {
                     fatalx("bad MSG_FLAGS string");
-                }
-
-                memcpy(
-                    &raw mut CLIENT_FLAGS as *mut c_void,
-                    data as *const c_void,
-                    size_of::<u64>(),
-                );
-                log_debug!(
-                    "new flags are {:#x}",
-                    (*&raw const CLIENT_FLAGS).bits()
-                );
+                };
+                CLIENT_FLAGS = ClientFlag::from_bits_retain(flags);
+                log_debug!("new flags are {:#x}", (*&raw const CLIENT_FLAGS).bits());
             }
             MsgType::Shell => {
-                if datalen == 0 || *data.add(datalen - 1) != b'\0' {
+                let Some(shell) = msg.string() else {
                     fatalx("bad MSG_SHELL string");
-                }
+                };
 
-                client_exec(CStr::from_ptr(data.cast()), shell_command());
+                client_exec(shell, shell_command());
             }
             MsgType::Detach | MsgType::DetachKill => {
                 proc_send(CLIENT_PEER, MsgType::Exiting, -1, null_mut(), 0);
@@ -832,24 +816,24 @@ unsafe fn client_dispatch_wait(imsg: *mut Imsg) {
             MsgType::ReadOpen => {
                 file_read_open(
                     CLIENT_PEER,
-                    imsg,
+                    msg,
                     1,
                     !(*&raw const CLIENT_FLAGS).intersects(ClientFlag::CONTROL) as i32,
                     client_file_check_cb,
                 );
             }
-            MsgType::ReadCancel => file_read_cancel(imsg),
+            MsgType::ReadCancel => file_read_cancel(msg),
             MsgType::WriteOpen => {
                 file_write_open(
                     CLIENT_PEER,
-                    imsg,
+                    msg,
                     1,
                     !(*&raw const CLIENT_FLAGS).intersects(ClientFlag::CONTROL) as i32,
                     client_file_check_cb,
                 );
             }
-            MsgType::Write => file_write_data(imsg),
-            MsgType::WriteClose => file_write_close(imsg),
+            MsgType::Write => file_write_data(msg),
+            MsgType::WriteClose => file_write_close(msg),
             MsgType::OldStderr | MsgType::OldStdin | MsgType::OldStdout => {
                 eprintln!("server version is too old for client");
                 proc_exit();
@@ -860,42 +844,35 @@ unsafe fn client_dispatch_wait(imsg: *mut Imsg) {
 }
 
 #[expect(clippy::deref_addrof)]
-unsafe fn client_dispatch_attached(imsg: *mut Imsg) {
+unsafe fn client_dispatch_attached(msg: &Message<'_>) {
     unsafe {
         let mut sigact: sigaction = zeroed();
-        let data: *mut u8 = (*imsg).data as _;
-        let datalen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
+        let datalen = msg.payload().len();
 
-        let Ok(mht) = MsgType::try_from((*imsg).hdr.type_) else {
-            // Like C tmux, ignore message types we do not know.
-            log_debug!("unknown message type {}", (*imsg).hdr.type_);
-            return;
+        let mht = match msg.msg_type() {
+            Ok(msg_type) => msg_type,
+            Err(unknown) => {
+                // Like C tmux, ignore message types we do not know.
+                log_debug!("unknown message type {}", unknown);
+                return;
+            }
         };
         match mht {
             MsgType::Flags => {
-                if datalen != size_of::<u64>() {
-                    // TODO use size_of_val_raw
+                let Some(flags) = msg.read::<u64>() else {
                     fatalx("bad MSG_FLAGS string");
-                }
-
-                memcpy(
-                    &raw mut CLIENT_FLAGS as *mut c_void,
-                    data as *const c_void,
-                    size_of::<u64>(),
-                );
-                log_debug!(
-                    "new flags are {:#x}",
-                    (*&raw const CLIENT_FLAGS).bits()
-                );
+                };
+                CLIENT_FLAGS = ClientFlag::from_bits_retain(flags);
+                log_debug!("new flags are {:#x}", (*&raw const CLIENT_FLAGS).bits());
             }
             MsgType::Detach | MsgType::DetachKill => {
-                if datalen == 0 || *data.add(datalen - 1) != b'\0' {
+                let Some(session) = msg.string() else {
                     fatalx("bad MSG_DETACH string");
-                }
+                };
 
-                CLIENT_EXITSESSION = Some(CStr::from_ptr(data.cast()).to_string_lossy().into_owned());
+                CLIENT_EXITSESSION = Some(session.to_string_lossy().into_owned());
                 CLIENT_EXITTYPE = mht;
-                if (*imsg).hdr.type_ == MsgType::DetachKill as u32 {
+                if mht == MsgType::DetachKill {
                     CLIENT_EXITREASON = ClientExitReason::DetachedHup;
                 } else {
                     CLIENT_EXITREASON = ClientExitReason::Detached;
@@ -903,17 +880,22 @@ unsafe fn client_dispatch_attached(imsg: *mut Imsg) {
                 proc_send(CLIENT_PEER, MsgType::Exiting, -1, null_mut(), 0);
             }
             MsgType::Exec => {
-                if datalen == 0 || *data.add(datalen - 1) != b'\0' || strlen(data) + 1 == datalen {
+                // The command and the shell, each with its NUL.
+                let Some(command) = msg.string() else {
                     fatalx("bad MSG_EXEC string");
-                }
-                CLIENT_EXECCMD = Some(CStr::from_ptr(data.cast()).to_owned());
-                CLIENT_EXECSHELL = Some(CStr::from_ptr(data.add(strlen(data) + 1).cast()).to_owned());
+                };
+                let rest = &msg.payload()[command.to_bytes_with_nul().len()..];
+                let Ok(shell) = CStr::from_bytes_until_nul(rest) else {
+                    fatalx("bad MSG_EXEC string");
+                };
+                CLIENT_EXECCMD = Some(command.to_owned());
+                CLIENT_EXECSHELL = Some(shell.to_owned());
 
                 CLIENT_EXITTYPE = mht;
                 proc_send(CLIENT_PEER, MsgType::Exiting, -1, null_mut(), 0);
             }
             MsgType::Exit => {
-                client_dispatch_exit_message(data, datalen);
+                client_dispatch_exit_message(msg);
                 if CLIENT_EXITREASON == ClientExitReason::None {
                     CLIENT_EXITREASON = ClientExitReason::Exited;
                 }
@@ -951,11 +933,11 @@ unsafe fn client_dispatch_attached(imsg: *mut Imsg) {
                 kill(std::process::id() as i32, SIGTSTP);
             }
             MsgType::Lock => {
-                if datalen == 0 || *data.add(datalen - 1) != b'\0' {
+                let Some(command) = msg.string() else {
                     fatalx("bad MSG_LOCK string");
-                }
+                };
 
-                system(data.cast());
+                system(command.as_ptr().cast());
                 proc_send(CLIENT_PEER, MsgType::Unlock, -1, null_mut(), 0);
             }
             _ => (),

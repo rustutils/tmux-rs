@@ -41,7 +41,7 @@ use crate::cmd::cmd_queue::{
 use crate::cmd::cmd_unpack_argv;
 use crate::cmd_parse::cmd_parse_from_arguments;
 use crate::compat::VisFlags;
-use crate::compat::imsg::{IMSG_HEADER_SIZE, Imsg, imsg_get_fd};
+use crate::compat::imsg::Message;
 use crate::control::{
     ControlPaneOffset, control_all_done, control_discard, control_discard_all, control_pane_offset,
     control_ready, control_rebase_pane_offset, control_reset_offsets, control_start, control_stop,
@@ -2426,23 +2426,23 @@ pub unsafe fn server_client_set_progress_bar(c: *mut Client) {
 
 /// Dispatch message from client. A malformed message drops that client
 /// (like C tmux 3.8) instead of taking the whole server down.
-/// Handles a message from client `c`, or its loss when `imsg` is null.
+/// Handles a message from client `c`, or its loss when `msg` is None.
 ///
 /// # Safety
-/// `c` must be a valid client and `imsg` null or a valid message.
-pub unsafe fn server_client_dispatch(imsg: *mut Imsg, c: *mut Client) {
+/// `c` must be a valid client.
+pub unsafe fn server_client_dispatch(msg: Option<&mut Message<'_>>, c: *mut Client) {
     unsafe {
         if (*c).flags.intersects(ClientFlag::DEAD) {
             return;
         }
 
-        if imsg.is_null() {
+        let Some(msg) = msg else {
             server_client_lost(c);
             return;
-        }
+        };
 
-        if server_client_dispatch_message(c, imsg) != 0 {
-            log_debug!("client {:p} invalid message type {}", c, (*imsg).hdr.type_);
+        if server_client_dispatch_message(c, msg) != 0 {
+            log_debug!("client {:p} invalid message type {}", c, msg.hdr().type_);
             proc_kill_peer((*c).peer);
         }
     }
@@ -2450,15 +2450,18 @@ pub unsafe fn server_client_dispatch(imsg: *mut Imsg, c: *mut Client) {
 
 /// Handle one message from a client. Returns -1 if the message is
 /// malformed, so the caller drops the client.
-unsafe fn server_client_dispatch_message(c: *mut Client, imsg: *mut Imsg) -> i32 {
+unsafe fn server_client_dispatch_message(c: *mut Client, msg: &mut Message<'_>) -> i32 {
     unsafe {
-        let datalen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
+        let datalen = msg.payload().len();
 
-        let Ok(msg_type) = MsgType::try_from((*imsg).hdr.type_) else {
-            // Newer peers may send messages we do not know. C tmux ignores
-            // them too.
-            log_debug!("unknown message type {}", (*imsg).hdr.type_);
-            return 0;
+        let msg_type = match msg.msg_type() {
+            Ok(msg_type) => msg_type,
+            Err(unknown) => {
+                // Newer peers may send messages we do not know. C tmux
+                // ignores them too.
+                log_debug!("unknown message type {}", unknown);
+                return 0;
+            }
         };
         match msg_type {
             MsgType::IdentifyClientPid
@@ -2472,8 +2475,8 @@ unsafe fn server_client_dispatch_message(c: *mut Client, imsg: *mut Imsg) -> i32
             | MsgType::IdentifyTerm
             | MsgType::IdentifyTerminfo
             | MsgType::IdentifyTtyName
-            | MsgType::IdentifyDone => return server_client_dispatch_identify(c, imsg),
-            MsgType::Command => return server_client_dispatch_command(c, imsg),
+            | MsgType::IdentifyDone => return server_client_dispatch_identify(c, msg_type, msg),
+            MsgType::Command => return server_client_dispatch_command(c, msg),
             MsgType::Resize => {
                 if datalen != 0 {
                     return -1;
@@ -2536,10 +2539,10 @@ unsafe fn server_client_dispatch_message(c: *mut Client, imsg: *mut Imsg) -> i32
 
                 server_client_dispatch_shell(c);
             }
-            MsgType::WriteReady => return file_write_ready((*c).id, imsg),
-            MsgType::WriteDone => return file_write_done((*c).id, imsg),
-            MsgType::Read => return file_read_data((*c).id, imsg),
-            MsgType::ReadDone => return file_read_done((*c).id, imsg),
+            MsgType::WriteReady => return file_write_ready((*c).id, msg),
+            MsgType::WriteDone => return file_write_done((*c).id, msg),
+            MsgType::Read => return file_read_data((*c).id, msg),
+            MsgType::ReadDone => return file_read_done((*c).id, msg),
             _ => (),
         }
         0
@@ -2591,7 +2594,7 @@ pub unsafe fn server_client_command_done(item: *mut CmdqItem) -> CmdRetval {
 }
 
 /// Handle command message. Returns -1 if the message is malformed.
-pub unsafe fn server_client_dispatch_command(c: *mut Client, imsg: *mut Imsg) -> i32 {
+pub unsafe fn server_client_dispatch_command(c: *mut Client, msg: &Message<'_>) -> i32 {
     unsafe {
         // Queue the error for the client, which then exits.
         let error = |cause: &[u8]| {
@@ -2604,18 +2607,14 @@ pub unsafe fn server_client_dispatch_command(c: *mut Client, imsg: *mut Imsg) ->
             return 0;
         }
 
-        if (*imsg).hdr.len as usize - IMSG_HEADER_SIZE < size_of::<MsgCommand>() {
+        let Some((data, buf)) = msg.read_prefix::<MsgCommand>() else {
             return -1;
-        }
-        let data: MsgCommand = std::ptr::read_unaligned((*imsg).data.cast());
-
-        let buf = (*imsg).data.cast::<u8>().add(size_of::<MsgCommand>());
-        let len = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE - size_of::<MsgCommand>();
-        if len > 0 && *buf.add(len - 1) != b'\0' {
+        };
+        if buf.last().is_some_and(|&b| b != b'\0') {
             return -1;
         }
 
-        let Some(argv) = cmd_unpack_argv(std::slice::from_raw_parts(buf, len), data.argc) else {
+        let Some(argv) = cmd_unpack_argv(buf, data.argc) else {
             error(b"command too long");
             return 0;
         };
@@ -2663,49 +2662,39 @@ pub unsafe fn server_client_dispatch_command(c: *mut Client, imsg: *mut Imsg) ->
 
 /// Handle identify message. Returns -1 if the message is malformed or
 /// arrives after identification finished.
-pub unsafe fn server_client_dispatch_identify(c: *mut Client, imsg: *mut Imsg) -> i32 {
+pub unsafe fn server_client_dispatch_identify(c: *mut Client, msg_type: MsgType, msg: &mut Message<'_>) -> i32 {
     unsafe {
         if (*c).flags.intersects(ClientFlag::IDENTIFIED) {
             return -1;
         }
 
-        let data = (*imsg).data;
-        let datalen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
-
-        let Ok(msg_type) = MsgType::try_from((*imsg).hdr.type_) else {
-            log_debug!("unknown message type {}", (*imsg).hdr.type_);
-            return 0;
-        };
+        let datalen = msg.payload().len();
         match msg_type {
             MsgType::IdentifyFeatures => {
-                if datalen != size_of::<i32>() {
+                let Some(feat) = msg.read::<i32>() else {
                     return -1;
-                }
-                let feat: i32 = std::ptr::read_unaligned(data.cast());
+                };
                 (*c).term_features |= tty_features::Features::from_bits(feat);
                 // log_debug("client %p IDENTIFY_FEATURES %s", c, tty_get_features(feat));
             }
             MsgType::IdentifyFlags => {
-                if datalen != size_of::<i32>() {
+                let Some(flags) = msg.read::<i32>() else {
                     return -1;
-                }
-                let flags: i32 = std::ptr::read_unaligned(data.cast());
+                };
                 (*c).flags |= ClientFlag::from_bits_retain(flags as u64);
                 // log_debug("client %p IDENTIFY_FLAGS %#x", c, flags);
             }
             MsgType::IdentifyLongFlags => {
-                if datalen != size_of::<u64>() {
+                let Some(longflags) = msg.read::<u64>() else {
                     return -1;
-                }
-                let longflags: u64 = std::ptr::read_unaligned(data.cast());
+                };
                 (*c).flags |= ClientFlag::from_bits_retain(longflags);
                 // log_debug("client %p IDENTIFY_LONGFLAGS %#llx", c, (unsigned long long)longflags);
             }
             MsgType::IdentifyTerm => {
-                if datalen == 0 || *data.cast::<u8>().add(datalen - 1) != b'\0' {
+                let Some((_, bytes)) = msg.payload().split_last().filter(|(nul, _)| **nul == 0) else {
                     return -1;
-                }
-                let bytes = std::slice::from_raw_parts(data.cast::<u8>(), datalen - 1);
+                };
                 let name = if bytes.is_empty() {
                     "unknown".to_string()
                 } else {
@@ -2715,21 +2704,18 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, imsg: *mut Imsg) -
                 // log_debug("client %p IDENTIFY_TERM %s", c, data);
             }
             MsgType::IdentifyTerminfo => {
-                if datalen == 0 || *data.cast::<u8>().add(datalen - 1) != b'\0' {
-                    return -1;
-                }
                 // Up to the first NUL, as C's xstrdup copies it.
-                let cap = std::slice::from_raw_parts(data.cast::<u8>(), datalen - 1);
-                let end = cap.iter().position(|&b| b == 0).unwrap_or(cap.len());
-                (*c).term_caps.push(cap[..end].to_vec());
+                let Some(cap) = msg.string() else {
+                    return -1;
+                };
+                (*c).term_caps.push(cap.to_bytes().to_vec());
                 // log_debug("client %p IDENTIFY_TERMINFO %s", c, data);
             }
             MsgType::IdentifyTtyName => {
-                if datalen == 0 || *data.cast::<u8>().add(datalen - 1) != b'\0' {
+                // Everything before the trailing NUL.
+                let Some((_, bytes)) = msg.payload().split_last().filter(|(nul, _)| **nul == 0) else {
                     return -1;
-                }
-                // datalen includes trailing NUL
-                let bytes = std::slice::from_raw_parts(data.cast::<u8>(), datalen - 1);
+                };
                 std::ptr::write(
                     &raw mut (*c).ttyname,
                     Some(String::from_utf8_lossy(bytes).into_owned()),
@@ -2737,13 +2723,11 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, imsg: *mut Imsg) -
                 // log_debug("client %p IDENTIFY_TTYNAME %s", c, data);
             }
             MsgType::IdentifyCwd => {
-                if datalen == 0 || *data.cast::<u8>().add(datalen - 1) != b'\0' {
+                let Some(cwd) = msg.string() else {
                     return -1;
-                }
-                if libc::access(data.cast(), libc::X_OK) == 0 {
-                    let bytes = std::ffi::CStr::from_ptr(data.cast())
-                        .to_string_lossy()
-                        .into_owned();
+                };
+                if libc::access(cwd.as_ptr().cast(), libc::X_OK) == 0 {
+                    let bytes = cwd.to_string_lossy().into_owned();
                     (*c).cwd = Some(PathBuf::from(bytes));
                 } else if let Some(home) = find_home() {
                     (*c).cwd = Some(PathBuf::from(home.to_string_lossy().into_owned()));
@@ -2756,39 +2740,36 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, imsg: *mut Imsg) -
                 if datalen != 0 {
                     return -1;
                 }
-                (*c).fd = imsg_get_fd(imsg);
+                (*c).fd = msg.take_fd().unwrap_or(-1);
                 // log_debug("client %p IDENTIFY_STDIN %d", c, (*c).fd);
             }
             MsgType::IdentifyStdout => {
                 if datalen != 0 {
                     return -1;
                 }
-                (*c).out_fd = imsg_get_fd(imsg);
+                (*c).out_fd = msg.take_fd().unwrap_or(-1);
                 // log_debug("client %p IDENTIFY_STDOUT %d", c, (*c).out_fd);
             }
             MsgType::IdentifyEnviron => {
-                if datalen == 0 || *data.cast::<u8>().add(datalen - 1) != b'\0' {
+                let Some(var) = msg.string() else {
                     return -1;
-                }
-                if !libc::strchr(data.cast(), b'=' as i32).is_null() {
-                    (*c).environ.put(
-                        std::ffi::CStr::from_ptr(data.cast()).to_bytes(),
-                        EnvironFlags::empty(),
-                    );
+                };
+                if var.to_bytes().contains(&b'=') {
+                    (*c).environ.put(var.to_bytes(), EnvironFlags::empty());
                 }
                 // log_debug("client %p IDENTIFY_ENVIRON %s", c, data);
             }
             MsgType::IdentifyClientPid => {
-                if datalen != size_of::<i32>() {
+                let Some(pid) = msg.read::<i32>() else {
                     return -1;
-                }
-                (*c).pid = std::ptr::read_unaligned(data.cast());
+                };
+                (*c).pid = pid;
                 // log_debug("client %p IDENTIFY_CLIENTPID %ld", c, (long)(*c).pid);
             }
             _ => (),
         }
 
-        if (*imsg).hdr.type_ != MsgType::IdentifyDone as u32 {
+        if msg_type != MsgType::IdentifyDone {
             return 0;
         }
         (*c).flags |= ClientFlag::IDENTIFIED;

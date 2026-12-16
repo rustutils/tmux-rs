@@ -103,6 +103,78 @@ pub struct Imsg {
     pub buf: *mut Ibuf,
 }
 // end imsg.h
+
+/// A received message while its handler runs: its header, its payload
+/// as bytes, and the descriptor it carried.
+pub struct Message<'a> {
+    hdr: ImsgHdr,
+    payload: &'a [u8],
+    fd: c_int,
+}
+
+impl<'a> Message<'a> {
+    /// The message `imsg`, taking its descriptor.
+    ///
+    /// # Safety
+    /// `imsg` must have come from [`imsg_get`] and not been freed.
+    pub unsafe fn new(imsg: &'a mut Imsg) -> Self {
+        let len = (imsg.hdr.len as usize).saturating_sub(IMSG_HEADER_SIZE);
+        let payload = if imsg.data.is_null() || len == 0 {
+            &[][..]
+        } else {
+            // SAFETY: imsg_get points data at the message's payload,
+            // which lives until the message is freed.
+            unsafe { std::slice::from_raw_parts(imsg.data.cast::<u8>(), len) }
+        };
+        let fd = std::mem::replace(&mut imsg.fd, -1);
+        Message {
+            hdr: imsg.hdr,
+            payload,
+            fd,
+        }
+    }
+
+    /// The header as received.
+    pub fn hdr(&self) -> &ImsgHdr {
+        &self.hdr
+    }
+
+    /// The message type, or the number when it is not one we know.
+    pub fn msg_type(&self) -> Result<crate::MsgType, u32> {
+        crate::MsgType::try_from(self.hdr.type_).map_err(|_| self.hdr.type_)
+    }
+
+    /// The payload.
+    pub fn payload(&self) -> &'a [u8] {
+        self.payload
+    }
+
+    /// The payload as a `T`: None unless it is exactly `T`'s size.
+    pub fn read<T: crate::Payload>(&self) -> Option<T> {
+        (self.payload.len() == T::SIZE).then(|| T::read(self.payload))
+    }
+
+    /// A `T` at the front of the payload and the bytes after it: None
+    /// when the payload is shorter than `T`.
+    pub fn read_prefix<T: crate::Payload>(&self) -> Option<(T, &'a [u8])> {
+        (self.payload.len() >= T::SIZE).then(|| (T::read(self.payload), &self.payload[T::SIZE..]))
+    }
+
+    /// The payload as a C string, up to its first NUL: None unless the
+    /// payload ends with a NUL.
+    pub fn string(&self) -> Option<&'a core::ffi::CStr> {
+        if self.payload.last() != Some(&0) {
+            return None;
+        }
+        core::ffi::CStr::from_bytes_until_nul(self.payload).ok()
+    }
+
+    /// Takes the descriptor the message carried, if any.
+    pub fn take_fd(&mut self) -> Option<c_int> {
+        let fd = std::mem::replace(&mut self.fd, -1);
+        (fd != -1).then_some(fd)
+    }
+}
 // begin imsg.c
 
 /// A received file descriptor, queued for consumption by the next message
@@ -298,10 +370,6 @@ pub unsafe fn imsg_get_data(imsg: *mut Imsg, data: *mut c_void, len: usize) -> i
         }
         ibuf_get((*imsg).buf, data, len)
     }
-}
-
-pub unsafe fn imsg_get_fd(imsg: *mut Imsg) -> i32 {
-    unsafe { std::ptr::replace(&raw mut (*imsg).fd, -1) }
 }
 
 pub unsafe fn imsg_get_id(imsg: *const Imsg) -> u32 {

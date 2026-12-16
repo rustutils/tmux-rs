@@ -26,7 +26,7 @@ use tmux_protocol::{MsgType, PROTOCOL_VERSION};
 
 use crate::client::client_dispatch;
 use crate::compat::imsg::{
-    Imsg, ImsgBuf, imsg_clear, imsg_compose, imsg_flush, imsg_free, imsg_get, imsg_get_fd,
+    Imsg, ImsgBuf, Message, imsg_clear, imsg_compose, imsg_flush, imsg_free, imsg_get,
     imsg_init, imsg_read,
 };
 use crate::compat::imsg_buffer::msgbuf_write;
@@ -122,18 +122,18 @@ pub struct TmuxPeer {
 /// Hands a message (or None for a lost peer) to the peer's handler.
 ///
 /// # Safety
-/// `peer` must be a valid peer and `imsg` null or a valid message.
-unsafe fn proc_dispatch(peer: *mut TmuxPeer, imsg: *mut Imsg) {
+/// `peer` must be a valid peer.
+unsafe fn proc_dispatch(peer: *mut TmuxPeer, msg: Option<&mut Message<'_>>) {
     unsafe {
         match (*peer).handler {
             PeerHandler::Server(id) => {
                 // The peer is removed when its client is lost, so the
                 // client is there.
                 if let Some(c) = client_from_id(id) {
-                    server_client_dispatch(imsg, c);
+                    server_client_dispatch(msg, c);
                 }
             }
-            PeerHandler::Client => client_dispatch(imsg),
+            PeerHandler::Client => client_dispatch(msg.as_deref()),
         }
     }
 }
@@ -153,31 +153,30 @@ pub unsafe fn proc_event_cb_fire(id: PeerId, events: i16) {
         if (*peer).flags & PEER_BAD == 0 && events & EV_READ != 0 {
             let mut n = imsg_read(&raw mut (*peer).ibuf);
             if (n == -1 && errno!() != EAGAIN) || n == 0 {
-                proc_dispatch(peer, null_mut());
+                proc_dispatch(peer, None);
                 return;
             }
             loop {
                 n = imsg_get(&raw mut (*peer).ibuf, imsg);
                 if n == -1 {
-                    proc_dispatch(peer, null_mut());
+                    proc_dispatch(peer, None);
                     return;
                 }
                 if n == 0 {
                     break;
                 }
-                let msgtype = MsgType::try_from((*imsg).hdr.type_);
-                log_debug!("peer {:p} message {:?}", peer, msgtype);
+                let mut msg = Message::new(&mut *imsg);
+                log_debug!("peer {:p} message {:?}", peer, msg.msg_type());
 
-                if peer_check_version(peer, imsg) != 0 {
-                    let fd = imsg_get_fd(imsg);
-                    if fd != -1 {
+                if peer_check_version(peer, &msg) != 0 {
+                    if let Some(fd) = msg.take_fd() {
                         close(fd);
                     }
                     imsg_free(imsg);
                     break;
                 }
 
-                proc_dispatch(peer, imsg);
+                proc_dispatch(peer, Some(&mut msg));
                 imsg_free(imsg);
                 if peer_get(id).is_none() {
                     return;
@@ -189,12 +188,12 @@ pub unsafe fn proc_event_cb_fire(id: PeerId, events: i16) {
             && msgbuf_write((&raw mut (*peer).ibuf.w).cast()) <= 0
             && errno!() != EAGAIN
         {
-            proc_dispatch(peer, null_mut());
+            proc_dispatch(peer, None);
             return;
         }
 
         if ((*peer).flags & PEER_BAD != 0) && (*peer).ibuf.w.queued == 0 {
-            proc_dispatch(peer, null_mut());
+            proc_dispatch(peer, None);
             return;
         }
 
@@ -203,10 +202,10 @@ pub unsafe fn proc_event_cb_fire(id: PeerId, events: i16) {
 }
 
 
-unsafe fn peer_check_version(peer: *mut TmuxPeer, imsg: *mut Imsg) -> i32 {
+unsafe fn peer_check_version(peer: *mut TmuxPeer, msg: &Message<'_>) -> i32 {
     unsafe {
-        let version = (*imsg).hdr.peerid & 0xff;
-        if (*imsg).hdr.type_ != MsgType::Version as u32 && version != PROTOCOL_VERSION as u32 {
+        let version = msg.hdr().peerid & 0xff;
+        if msg.hdr().type_ != MsgType::Version as u32 && version != PROTOCOL_VERSION as u32 {
             log_debug!("peer {:p} bad version {}", peer, version);
 
             proc_send((*peer).id, MsgType::Version, -1, null_mut(), 0);
