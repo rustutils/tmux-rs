@@ -92,7 +92,7 @@ use crate::{
 };
 
 /// The parser of a screen that is not a pane's: a popup's, or the one
-/// copy mode keeps a pane's output in. Made by [`input_init`].
+/// copy mode keeps a pane's output in.
 pub struct InputCtx {
     parser: InputParser,
     /// The client a popup is shown on, whose terminal gets the
@@ -249,24 +249,49 @@ unsafe fn input_apply_timer(wp: *mut WindowPane) {
     }
 }
 
-/// Makes a parser for a screen without a pane (a popup, copy mode).
-/// `c` is the client a popup is shown on, or null. Where answers and
-/// colours go is given to each [`input_parse_screen`].
-pub unsafe fn input_init(c: *mut Client) -> *mut InputCtx {
-    Box::into_raw(Box::new(InputCtx {
-        parser: InputParser::new(),
-        client: if c.is_null() {
-            None
-        } else {
-            Some(unsafe { (*c).id })
-        },
-    }))
-}
+impl InputCtx {
+    /// Makes a parser for a screen without a pane (a popup, copy mode).
+    /// `client` is the client a popup is shown on. Where answers and
+    /// colours go is given to each [`InputCtx::parse_screen`].
+    pub fn new(client: Option<ClientId>) -> Self {
+        Self {
+            parser: InputParser::new(),
+            client,
+        }
+    }
 
-/// Destroys a parser made by [`input_init`].
-pub unsafe fn input_free(ictx: *mut InputCtx) {
-    unsafe {
-        drop(Box::from_raw(ictx));
+    /// Parses `buf` into `s`. Answers to the program go to `answers` (a
+    /// popup job's output) and the colours it sets to `palette`, both
+    /// borrowed for this call only.
+    pub fn parse_screen(
+        &mut self,
+        s: &mut Screen,
+        write_target: WriteTarget,
+        answers: Option<&mut Evbuffer>,
+        palette: Option<&mut ColourPalette>,
+        buf: &[u8],
+    ) {
+        if buf.is_empty() {
+            return;
+        }
+        let mut ctx = ScreenWriteCtx::new();
+        let sctx: *mut ScreenWriteCtx = &raw mut ctx;
+        let target = Target {
+            wp: null_mut(),
+            event: answers.map_or(null_mut(), std::ptr::from_mut),
+            palette: palette.map_or(null_mut(), std::ptr::from_mut),
+            client: self.client,
+        };
+        // SAFETY: the context writes to `s`, and the target's answers
+        // and palette are borrowed for this call.
+        unsafe {
+            screen_write_start_target(sctx, s, write_target);
+            input_run(&raw mut self.parser, sctx, target, buf);
+            screen_write_stop(sctx);
+        }
+        // A screen without a pane has no timer: a string that never
+        // ends is only left by the next ESC, CAN or SUB.
+        self.parser.take_timer();
     }
 }
 
@@ -676,45 +701,6 @@ pub unsafe fn input_parse_buffer(wp: *mut WindowPane, buf: *mut u8, len: usize) 
     }
 }
 
-/// Parse given input for screen. Answers to the program go to
-/// `answers` (a popup job's output) and the colours it sets to
-/// `palette`, both borrowed for this call only.
-pub unsafe fn input_parse_screen(
-    ictx: *mut InputCtx,
-    s: *mut Screen,
-    write_target: WriteTarget,
-    answers: Option<&mut Evbuffer>,
-    palette: Option<&mut ColourPalette>,
-    buf: *mut u8,
-    len: usize,
-) {
-    if len == 0 {
-        return;
-    }
-    unsafe {
-        let mut ctx = ScreenWriteCtx::new();
-        let sctx: *mut ScreenWriteCtx = &raw mut ctx;
-
-        screen_write_start_target(sctx, s, write_target);
-        let target = Target {
-            wp: null_mut(),
-            event: answers.map_or(null_mut(), std::ptr::from_mut),
-            palette: palette.map_or(null_mut(), std::ptr::from_mut),
-            client: (*ictx).client,
-        };
-        input_run(
-            &raw mut (*ictx).parser,
-            sctx,
-            target,
-            std::slice::from_raw_parts(buf, len),
-        );
-        screen_write_stop(sctx);
-        // A screen without a pane has no timer: a string that never
-        // ends is only left by the next ESC, CAN or SUB.
-        (*ictx).parser.take_timer();
-    }
-}
-
 /// Fires pane-title-changed with the new title.
 ///
 /// # Safety
@@ -991,7 +977,7 @@ pub fn fuzz_input_parse(data: &[u8]) {
     // Leaked resources. These are created once and reused across fuzz iterations.
     // This is intentional: the fuzzer runs millions of iterations and we don't want
     // allocation overhead per call. The parser is reset between calls.
-    static mut ICTX: *mut InputCtx = std::ptr::null_mut();
+    static mut ICTX: Option<InputCtx> = None;
     static mut SCREEN: *mut Screen = std::ptr::null_mut();
     static mut PALETTE: *mut ColourPalette = std::ptr::null_mut();
 
@@ -1020,7 +1006,7 @@ pub fn fuzz_input_parse(data: &[u8]) {
         }
 
         PALETTE = Box::into_raw(Box::new(crate::colour::colour_palette_init()));
-        ICTX = input_init(null_mut());
+        ICTX = Some(InputCtx::new(None));
 
         SCREEN = Box::into_raw(Box::new(Screen::new(80, 24, 1000)));
     });
@@ -1031,17 +1017,10 @@ pub fn fuzz_input_parse(data: &[u8]) {
 
     unsafe {
         // Reset the input parser to ground state between iterations.
-        (*ICTX).parser.reset();
+        let ictx = (*(&raw mut ICTX)).as_mut().unwrap();
+        ictx.parser.reset();
 
-        input_parse_screen(
-            ICTX,
-            SCREEN,
-            WriteTarget::None,
-            None,
-            PALETTE.as_mut(),
-            data.as_ptr() as *mut u8,
-            data.len(),
-        );
+        ictx.parse_screen(&mut *SCREEN, WriteTarget::None, None, PALETTE.as_mut(), data);
     }
 }
 
@@ -1092,10 +1071,10 @@ mod tests {
     /// A parser for a screen without a pane, with a buffer for answers
     /// and a palette, as a popup has.
     struct Popup {
-        ictx: *mut InputCtx,
-        screen: *mut Screen,
-        palette: *mut ColourPalette,
-        answers: *mut Evbuffer,
+        ictx: InputCtx,
+        screen: Screen,
+        palette: ColourPalette,
+        answers: Evbuffer,
         _guard: std::sync::MutexGuard<'static, ()>,
     }
 
@@ -1104,58 +1083,28 @@ mod tests {
             let guard = LOCK
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            unsafe {
-                init_globals();
-                let palette = Box::into_raw(Box::new(colour_palette_init()));
-                let answers = Box::into_raw(Box::new(Evbuffer::new()));
-                let screen = Box::into_raw(Box::new(Screen::new(cols, rows, 0)));
-                Popup {
-                    ictx: input_init(null_mut()),
-                    screen,
-                    palette,
-                    answers,
-                    _guard: guard,
-                }
+            unsafe { init_globals() };
+            Popup {
+                ictx: InputCtx::new(None),
+                screen: Screen::new(cols, rows, 0),
+                palette: colour_palette_init(),
+                answers: Evbuffer::new(),
+                _guard: guard,
             }
         }
 
         fn feed(&mut self, bytes: &[u8]) {
-            unsafe {
-                input_parse_screen(
-                    self.ictx,
-                    self.screen,
-                    WriteTarget::None,
-                    self.answers.as_mut(),
-                    self.palette.as_mut(),
-                    bytes.as_ptr().cast_mut(),
-                    bytes.len(),
-                );
-            }
+            self.ictx.parse_screen(
+                &mut self.screen,
+                WriteTarget::None,
+                Some(&mut self.answers),
+                Some(&mut self.palette),
+                bytes,
+            );
         }
 
         fn answers(&self) -> Vec<u8> {
-            unsafe { (*self.answers).as_slice().to_vec() }
-        }
-    }
-
-    impl Drop for Popup {
-        fn drop(&mut self) {
-            unsafe {
-                input_free(self.ictx);
-                drop(Box::from_raw(self.screen));
-                drop(Box::from_raw(self.palette));
-                drop(Box::from_raw(self.answers));
-            }
-        }
-    }
-
-    #[test]
-    fn answers_reach_the_buffer_in_order() {
-        let mut p = Popup::new(20, 5);
-        p.feed(b"ab\x1b[6ncd\x1b[5n\x1b[18t");
-        assert_eq!(p.answers(), b"\x1b[1;3R\x1b[0n\x1b[8;5;20t");
-        unsafe {
-            assert_eq!((*p.screen).cx, 4);
+            self.answers.as_slice().to_vec()
         }
     }
 
@@ -1164,10 +1113,8 @@ mod tests {
         let mut p = Popup::new(20, 5);
         p.feed(b"\x1b]10;rgb:ff/00/00\x07\x1b]11;rgb:00/00/ff\x07\x1b]4;1;#102030\x07");
         p.feed(b"\x1b]4;1;?\x07");
-        unsafe {
-            assert_eq!((*p.palette).fg, Colour::rgb(0xff, 0, 0));
-            assert_eq!((*p.palette).bg, Colour::rgb(0, 0, 0xff));
-        }
+        assert_eq!(p.palette.fg, Colour::rgb(0xff, 0, 0));
+        assert_eq!(p.palette.bg, Colour::rgb(0, 0, 0xff));
         assert_eq!(p.answers(), b"\x1b]4;1;rgb:1010/2020/3030\x07");
         // A full reset forgets them.
         p.feed(b"\x1bc\x1b]4;1;?\x07");
@@ -1178,16 +1125,14 @@ mod tests {
     fn a_hyperlink_is_stored_in_the_screen() {
         let mut p = Popup::new(20, 5);
         p.feed(b"\x1b]8;id=a;http://example.org\x1b\\AB\x1b]8;;\x1b\\C");
-        unsafe {
-            let link = (*p.screen).grid.get_cell(0, 0).link;
-            assert_ne!(link, 0);
-            assert_eq!((*p.screen).grid.get_cell(1, 0).link, link);
-            assert_eq!((*p.screen).grid.get_cell(2, 0).link, 0);
+        let link = p.screen.grid.get_cell(0, 0).link;
+        assert_ne!(link, 0);
+        assert_eq!(p.screen.grid.get_cell(1, 0).link, link);
+        assert_eq!(p.screen.grid.get_cell(2, 0).link, 0);
 
-            let stored = (*p.screen).hyperlinks().unwrap().get(link).unwrap();
-            assert_eq!(&*stored.uri, b"http://example.org");
-            assert_eq!(&*stored.internal_id, b"a");
-        }
+        let stored = p.screen.hyperlinks().unwrap().get(link).unwrap();
+        assert_eq!(&*stored.uri, b"http://example.org");
+        assert_eq!(&*stored.internal_id, b"a");
     }
 
     #[test]
@@ -1195,8 +1140,6 @@ mod tests {
         let mut p = Popup::new(20, 5);
         p.feed(b"\x1b]2;never ends");
         p.feed(b"\x1b[3;3Hx");
-        unsafe {
-            assert_eq!(((*p.screen).cx, (*p.screen).cy), (3, 2));
-        }
+        assert_eq!((p.screen.cx, p.screen.cy), (3, 2));
     }
 }

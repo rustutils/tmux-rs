@@ -26,7 +26,7 @@ use tmux_types::Colour;
 use crate::colour::{ColourPalette, colour_palette_from_option, colour_palette_init};
 use crate::environ::Environ;
 use crate::format::{FormatTree, format_create_defaults, format_free};
-use crate::input::{InputCtx, input_init, input_parse_screen};
+use crate::input::InputCtx;
 use crate::input_keys::{input_key, input_key_get_mouse};
 use crate::job::{
     JobId, job_arm_write, job_free, job_get_data, job_get_input, job_get_output, job_get_status,
@@ -96,7 +96,7 @@ pub struct PopupData {
 
     pub job: Option<JobId>,
     /// The parser of the program's output, once the program runs.
-    pub ictx: Option<Box<InputCtx>>,
+    pub ictx: Option<InputCtx>,
     pub status: i32,
 
     /// The place and size, wanted and now, and the drag.
@@ -463,18 +463,16 @@ pub unsafe fn popup_job_update_cb(job: JobId) {
             return;
         }
 
-        let Some(ictx) = (*pd).ictx.as_deref_mut() else {
+        let Some(ictx) = (*pd).ictx.as_mut() else {
             return;
         };
         // The program's answers go to the job's output.
-        input_parse_screen(
-            ictx,
-            s,
+        ictx.parse_screen(
+            &mut *s,
             WriteTarget::Popup((*pd).c),
             job_get_output(job).as_mut(),
             Some(&mut (*pd).palette),
-            data,
-            size,
+            std::slice::from_raw_parts(data, size),
         );
 
         evbuffer_drain(evb, size);
@@ -693,7 +691,7 @@ pub unsafe fn popup_display(
             popup_free(pd);
             return -1;
         }
-        pd.ictx = Some(Box::from_raw(input_init(c)));
+        pd.ictx = Some(InputCtx::new(Some((*c).id)));
 
         server_client_set_overlay(c, 0, ClientOverlay::Popup(pd));
         0

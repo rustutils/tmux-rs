@@ -25,7 +25,7 @@ use crate::format::{
 };
 use crate::format_draw::format_drawer;
 use crate::hyperlinks::HyperlinksRef;
-use crate::input::{InputCtx, input_free, input_init, input_parse_screen};
+use crate::input::InputCtx;
 use crate::job::{job_run, job_write};
 use crate::paste::{paste_add, paste_get_top, paste_set};
 use crate::screen::screen_resize;
@@ -151,7 +151,7 @@ pub struct WindowCopyModeData {
     mode: CopyMode,
 
     /// The parser of lines written to view mode, null in copy mode.
-    ictx: *mut InputCtx,
+    ictx: Option<InputCtx>,
 
     /// The timer that scrolls while a drag is held at the pane's edge.
     dragtimer: Option<TimerHandle>,
@@ -293,7 +293,7 @@ pub unsafe fn window_copy_common_init(
 
         let data: *mut WindowCopyModeData = Box::into_raw(Box::new(WindowCopyModeData {
             mode,
-            ictx: null_mut(),
+            ictx: None,
             dragtimer: None,
             refreshtimer: None,
         }));
@@ -374,7 +374,7 @@ pub unsafe fn window_copy_view_init(
         (*data).mode.viewmode = true;
         (*data).mode.line_numbers = 0;
 
-        (*data).ictx = input_init(null_mut());
+        (*data).ictx = Some(InputCtx::new(None));
         (*data).mode.mx = (*data).mode.cx;
         (*data).mode.my = (*data).mode.backing.grid.hsize + (*data).mode.cy - (*data).mode.oy;
         (*data).mode.showmark = false;
@@ -388,12 +388,7 @@ pub unsafe fn window_copy_free(wme: NonNull<WindowModeEntry>) {
         let wme = wme.as_ptr();
         let data: *mut WindowCopyModeData = (*wme).data.cast();
 
-        // The parser is the one part the data does not own as a value.
-        if !(*data).ictx.is_null() {
-            input_free((*data).ictx);
-        }
-
-        // Drops the timer handle, the screens and the rest.
+        // Drops the parser, the timer handle, the screens and the rest.
         drop(Box::from_raw(data));
     }
 }
@@ -432,17 +427,10 @@ pub unsafe fn window_copy_add(wp: *mut WindowPane, parse: bool, text: &[u8]) {
 
         let line = window_copy_draw(wme, |mode, sink, _, _| mode.view_start_line(sink));
         if parse {
-            let backing: *mut Screen = &raw mut *(*data).mode.backing;
-            let mut text = text.to_vec();
-            input_parse_screen(
-                (*data).ictx,
-                backing,
-                WriteTarget::None,
-                None,
-                None,
-                text.as_mut_ptr(),
-                text.len(),
-            );
+            let copy = &mut *data;
+            if let Some(ictx) = copy.ictx.as_mut() {
+                ictx.parse_screen(&mut copy.mode.backing, WriteTarget::None, None, None, text);
+            }
         } else {
             window_copy_draw(wme, |mode, sink, _, _| mode.view_put(sink, text));
         }
