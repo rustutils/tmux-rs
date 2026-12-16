@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString, c_int, c_uchar, c_void};
-use std::mem::{MaybeUninit, size_of, zeroed};
+use std::mem::{size_of, zeroed};
 use std::ptr::{NonNull, null_mut};
 use std::sync::atomic;
 use std::sync::atomic::AtomicU32;
@@ -28,6 +28,8 @@ use tmux_types::Colour;
 use crate::alerts::alerts_queue;
 use crate::arguments::{Args, args_has};
 use crate::cmd::cmd_queue::{CmdqItem, ItemId, cmdq_continue, cmdq_get_client};
+use crate::input_parser::InputParser;
+use crate::pane_terminal::{PaneTerminal, SyncDirty};
 use crate::colour::{
     colour_palette_free, colour_palette_from_option, colour_palette_get, colour_palette_init,
 };
@@ -68,7 +70,7 @@ use crate::utempter::utempter_remove_record;
 use crate::window_border::window_set_fill_cells;
 use crate::window_state::{Direction, PaneSpot, WindowEvent, WindowState};
 use crate::{
-    _s, CLIENT_UNATTACHEDFLAGS, Client, ClientFile, ClientFlag, CmdFindState, KEYC_IS_MOUSE,
+    _s, TTY_NAME_MAX, CLIENT_UNATTACHEDFLAGS, Client, ClientFile, ClientFlag, CmdFindState, KEYC_IS_MOUSE,
     KEYC_MASK_FLAGS, KEYC_MASK_KEY, KeyCode, Keyc, ModeFlag, MouseEvent,
     PANE_STATUS_BOTTOM_FLOATING, PANE_STATUS_TOP_FLOATING, PaneId, PaneLines, PaneStatus,
     SPAWN_BEFORE, SPAWN_FLOATING, SPAWN_FULLSIZE, Screen, Session, SessionId, SpawnFlags, Window,
@@ -517,25 +519,29 @@ pub unsafe fn window_create(sx: u32, sy: u32, mut xpixel: u32, mut ypixel: u32) 
         ypixel = DEFAULT_YPIXEL;
     }
     unsafe {
-        let mut boxed: Box<Window> = Box::new(MaybeUninit::<Window>::zeroed().assume_init_read());
+        let mut boxed = Box::new(Window {
+            id: 0,
+            latest: None,
+            name: Some(String::new()),
+            name_event: None,
+            name_time: Timestamp::default(),
+            alerts_timer: None,
+            offset_timer: None,
+            activity_time: Timestamp::default(),
+            creation_time: Timestamp::default(),
+            state: WindowState::new(sx, sy, xpixel, ypixel),
+            redraw_scene_generation: std::cell::Cell::new(0),
+            menu: None,
+            menu_last_px: 0,
+            menu_last_py: 0,
+            inside_cell: GridCell::ZERO,
+            outside_cell: GridCell::ZERO,
+            flags: WindowFlag::empty(),
+            alerts_queued: 0,
+            options: options_create(GLOBAL_W_OPTIONS),
+            references: 0,
+        });
         let w: *mut Window = &mut *boxed;
-
-        // xcalloc'd zero bytes are NOT a guaranteed-valid `Option<String>::None`.
-        // Write None explicitly so reads of `name` don't observe a "zeroed Some".
-        std::ptr::write(&raw mut (*w).name, Some(String::new()));
-        std::ptr::write(&raw mut (*w).name_event, None);
-        std::ptr::write(&raw mut (*w).alerts_timer, None);
-        std::ptr::write(&raw mut (*w).offset_timer, None);
-        std::ptr::write(&raw mut (*w).menu, None);
-        (*w).flags = WindowFlag::empty();
-
-        // Zeroed bytes are not a valid state (its maps and lists), so
-        // write one.
-        std::ptr::write(&raw mut (*w).state, WindowState::new(sx, sy, xpixel, ypixel));
-
-        (*w).options = options_create(GLOBAL_W_OPTIONS);
-
-        (*w).references = 0;
 
         (*w).id = NEXT_WINDOW_ID.fetch_add(1, atomic::Ordering::Relaxed);
         let id = WindowId((*w).id);
@@ -1318,64 +1324,89 @@ pub unsafe fn window_pane_create(
 ) -> *mut WindowPane {
     unsafe {
         let mut host: [u8; HOST_NAME_MAX + 1] = zeroed();
-        let mut boxed: Box<WindowPane> =
-            Box::new(MaybeUninit::<WindowPane>::zeroed().assume_init_read());
-        let wp: *mut WindowPane = &mut *boxed;
-
-        window_pane_set_window(wp, w);
-        (*wp).options = options_create((*w).options);
-        (*wp).flags = WindowPaneFlags::PANE_STYLECHANGED;
-
-        (*wp).id = NEXT_WINDOW_PANE_ID.fetch_add(1, atomic::Ordering::Relaxed);
-        let pid = PaneId((*wp).id);
+        let options = options_create((*w).options);
+        let mut palette = colour_palette_init();
+        colour_palette_from_option(Some(&mut palette), options);
+        let boxed = Box::new(WindowPane {
+            id: NEXT_WINDOW_PANE_ID.fetch_add(1, atomic::Ordering::Relaxed),
+            active_point: 0,
+            window: (!w.is_null()).then(|| WindowId((*w).id)),
+            options,
+            sx,
+            sy,
+            xoff: 0,
+            yoff: 0,
+            flags: WindowPaneFlags::PANE_STYLECHANGED,
+            argv: Vec::new(),
+            shell: None,
+            cwd: None,
+            pid: 0,
+            tty: [0; TTY_NAME_MAX],
+            status: 0,
+            dead_time: Timestamp::default(),
+            fd: -1,
+            event_input: Evbuffer::new(),
+            event_output: Evbuffer::new(),
+            event_read: None,
+            event_write: None,
+            offset: WindowPaneOffset { used: 0 },
+            base_offset: 0,
+            resize_queue: Vec::new(),
+            resize_timer: None,
+            sync_timer: None,
+            last_theme: colour::ClientTheme::default(),
+            last_prompt_time: 0,
+            cmd_start_time: 0,
+            cmd_end_time: 0,
+            cmd_status: -1,
+            input_timer: None,
+            request_timer: None,
+            output_generation: 0,
+            last_output_time: 0,
+            cached_gc: GridCell::ZERO,
+            cached_active_gc: GridCell::ZERO,
+            cached_dim: 0,
+            cached_active_dim: 0,
+            pipe_fd: -1,
+            pipe_pid: 0,
+            pipe_output: Evbuffer::new(),
+            pipe_input: Evbuffer::new(),
+            pipe_read: None,
+            pipe_write: None,
+            pipe_offset: WindowPaneOffset { used: 0 },
+            screen: null_mut(),
+            term: PaneTerminal {
+                base: Screen::new(sx, sy, hlimit),
+                palette,
+                parser: InputParser::new(),
+                sync_dirty: SyncDirty::default(),
+            },
+            status_screen: Screen::new(1, 1, 0),
+            status_size: 0,
+            status_ranges: Vec::new(),
+            modes: Vec::new(),
+            searchstr: None,
+            searchregex: 0,
+            border_gc_set: 0,
+            active_border_gc: GridCell::ZERO,
+            active_border_gc_set: 0,
+            border_gc: GridCell::ZERO,
+            control_bg: -1,
+            control_fg: -1,
+            prompt: None,
+            prompt_cx: 0,
+            editor: None,
+            wait_item: None,
+        });
+        let pid = PaneId(boxed.id);
 
         // Insert into the registry (owns the Box) and the alive set.
         let entry = (*(&raw mut PANE_REGISTRY)).entry(pid).or_insert(boxed);
         let wp: *mut WindowPane = &mut **entry;
         (*(&raw mut ALL_WINDOW_PANES)).insert((*wp).id, wp);
 
-        (*wp).fd = -1;
-
-        // xcalloc'd zero bytes are NOT a guaranteed-valid `Option<PathBuf>::None`.
-        // Write None explicitly so reads of cwd and shell don't observe a "zeroed Some".
-        std::ptr::write(&raw mut (*wp).cwd, None);
-        std::ptr::write(&raw mut (*wp).shell, None);
-        std::ptr::write(&raw mut (*wp).searchstr, None);
-        std::ptr::write(&raw mut (*wp).wait_item, None);
-
-        std::ptr::write(&raw mut (*wp).argv, Vec::new());
-        std::ptr::write(&raw mut (*wp).modes, Vec::new());
-        std::ptr::write(&raw mut (*wp).status_ranges, Vec::new());
-
-        (*wp).resize_queue = Vec::new();
-        std::ptr::write(&raw mut (*wp).resize_timer, None);
-        std::ptr::write(&raw mut (*wp).sync_timer, None);
-        std::ptr::write(&raw mut (*wp).input_timer, None);
-        std::ptr::write(&raw mut (*wp).request_timer, None);
-        (*wp).cmd_status = -1;
-        std::ptr::write(
-            &raw mut (*wp).term.parser,
-            crate::input_parser::InputParser::new(),
-        );
-        std::ptr::write(
-            &raw mut (*wp).term.sync_dirty,
-            crate::pane_terminal::SyncDirty::default(),
-        );
-
-        (*wp).sx = sx;
-        (*wp).sy = sy;
-
-        (*wp).pipe_fd = -1;
-
-        (*wp).control_bg = -1;
-        (*wp).control_fg = -1;
-
-        (*wp).term.palette = colour_palette_init();
-        colour_palette_from_option(Some(&mut (*wp).term.palette), (*wp).options);
-
-        // The pane is zeroed memory, so the screens are written, not
-        // assigned.
-        std::ptr::write(&raw mut (*wp).term.base, Screen::new(sx, sy, hlimit));
+        // The pane's screen points into the pane, so it is set once the
+        // pane has its place in the registry.
         (*wp).screen = &raw mut (*wp).term.base;
         window_pane_default_cursor(wp);
 

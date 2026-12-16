@@ -14,7 +14,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ffi::CStr;
-use std::mem::{MaybeUninit, zeroed};
+use std::mem::zeroed;
 use std::ptr::{NonNull, null_mut};
 use std::rc::Rc;
 use std::sync::atomic;
@@ -150,25 +150,24 @@ impl Session {
         tio: Option<rustix::termios::Termios>,
     ) -> Box<Self> {
         unsafe {
-            let mut s: Box<Session> = Box::new(MaybeUninit::<Session>::zeroed().assume_init_read());
-            s.flags = 0;
-
-            // xcalloc'd zero bytes are NOT a guaranteed-valid Option<PathBuf>::None,
-            // so initialize via ptr::write before any read.
-            std::ptr::write(
-                &raw mut s.cwd,
-                Some(path_from_bytes(CStr::from_ptr(cwd.cast()).to_bytes())),
-            );
-
-            std::ptr::write(&raw mut s.lock_timer, None);
-
-            std::ptr::write(&raw mut s.environ, Rc::new(env));
-            s.options = oo;
+            let mut s = Box::new(Session {
+                id: 0,
+                name: Cow::Borrowed(""),
+                cwd: Some(path_from_bytes(CStr::from_ptr(cwd.cast()).to_bytes())),
+                creation_time: Timestamp::default(),
+                last_attached_time: Timestamp::default(),
+                activity_time: Timestamp::default(),
+                lock_timer: None,
+                statusat: 0,
+                statuslines: 0,
+                options: oo,
+                flags: 0,
+                attached: 0,
+                tio: tio.map(Box::new),
+                environ: Rc::new(env),
+            });
 
             status_update_cache(s.as_mut());
-
-            std::ptr::write(&raw mut s.tio, tio.map(Box::new));
-
 
             if let Some(name) = name {
                 s.name = name.to_string().into();
