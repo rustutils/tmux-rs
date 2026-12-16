@@ -687,7 +687,7 @@ pub unsafe fn key_bindings_dispatch(
     bd: &KeyBinding,
     item: *mut CmdqItem,
     c: *mut Client,
-    event: *mut KeyEvent,
+    event: Option<&KeyEvent>,
     fs: *mut CmdFindState,
 ) -> *mut CmdqItem {
     unsafe {

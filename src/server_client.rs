@@ -1034,12 +1034,12 @@ pub unsafe fn server_client_exec(c: *mut Client, cmd: *const u8) {
 }
 
 /// Check for mouse keys.
-pub unsafe fn server_client_check_mouse(c: *mut Client, event: *mut KeyEvent) -> KeyCode {
+pub unsafe fn server_client_check_mouse(c: *mut Client, event: &mut KeyEvent) -> KeyCode {
     unsafe {
-        let m = &raw mut (*event).m;
+        let m = &raw mut event.m;
         let s = client_get_session(c);
         let view = server_client_mouse_view(c, s);
-        let double_click = (*event).key == Keyc::DoubleClick as u64;
+        let double_click = event.key == Keyc::DoubleClick as u64;
         let outcome = (*c).mouse.classify(&mut *m, double_click, &view);
 
         match outcome.timer {
@@ -1301,7 +1301,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
                     if (*c).flags.intersects(ClientFlag::READONLY) {
                         break 'out;
                     }
-                    key = server_client_check_mouse(c, event);
+                    key = server_client_check_mouse(c, &mut *event);
                     if key == KEYC_UNKNOWN {
                         break 'out;
                     }
@@ -1419,7 +1419,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
                                 Box::new(move || server_client_repeat_timer_fire(cid)),
                             );
                         }
-                        key_bindings_dispatch(&binding, item, c, event, &raw mut fs);
+                        key_bindings_dispatch(&binding, item, c, Some(&*event), &raw mut fs);
                         break 'out;
                     }
                 }

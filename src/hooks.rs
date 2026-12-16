@@ -183,12 +183,8 @@ unsafe fn hooks_insert(mut item: *mut CmdqItem, hd: &mut HookData) {
         }
         options_hook_fired(o);
 
-        let event = if item.is_null() {
-            null_mut()
-        } else {
-            cmdq_get_event(item)
-        };
-        let state = cmdq_new_state(&raw mut fs, event, CmdqStateFlags::CMDQ_STATE_NOHOOKS);
+        let event = (!item.is_null()).then(|| cmdq_get_event(item));
+        let state = cmdq_new_state(&raw mut fs, event.as_ref(), CmdqStateFlags::CMDQ_STATE_NOHOOKS);
         cmdq_add_formats(&state, hd.formats);
 
         if hd.name.starts_with('@') {

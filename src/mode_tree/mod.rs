@@ -1252,7 +1252,7 @@ pub unsafe fn mode_tree_run_command(
     unsafe {
         let command = cmd_template_replace(template, name, 1);
         if !command.is_empty() {
-            let state = cmdq_new_state(fs, null_mut(), CmdqStateFlags::empty());
+            let state = cmdq_new_state(fs, None, CmdqStateFlags::empty());
             if let Err(error) = cmd_parse_and_append(command.to_bytes(), None, c, Some(&state))
                 && !c.is_null()
             {

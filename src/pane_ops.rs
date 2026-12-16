@@ -750,17 +750,17 @@ pub(crate) unsafe fn resize_pane_mouse_update(c: *mut Client, m: *mut MouseEvent
 /// (3.8's `cmd_resize_pane_mouse_update` and `cmd_join_pane_mouse_update`).
 unsafe fn start_mouse_drag(item: *mut CmdqItem, resize: bool) {
     unsafe {
-        let event = cmdq_get_event(item);
+        let mut event = cmdq_get_event(item);
         let c = cmdq_get_client(item);
         let mut s = (*cmdq_get_target(item))
             .s
             .and_then(|id| session_from_id(id))
             .unwrap_or(null_mut());
-        if !(*event).m.valid {
+        if !event.m.valid {
             return;
         }
         let mut wl = None;
-        let Some(wp) = cmd_mouse_pane(&(*event).m, &raw mut s, &raw mut wl) else {
+        let Some(wp) = cmd_mouse_pane(&event.m, &raw mut s, &raw mut wl) else {
             return;
         };
         if c.is_null() || client_get_session(c) != s {
@@ -771,7 +771,7 @@ unsafe fn start_mouse_drag(item: *mut CmdqItem, resize: bool) {
         let floating = window_pane_is_floating(&*w, PaneId((*wp).id));
         if resize && !floating {
             (*c).mouse.take_drag(MouseDrag::ResizePane, None);
-            resize_pane_mouse_update(c, &raw mut (*event).m);
+            resize_pane_mouse_update(c, &raw mut event.m);
             return;
         }
         // Only a floating pane moves.
@@ -782,10 +782,10 @@ unsafe fn start_mouse_drag(item: *mut CmdqItem, resize: bool) {
         window_set_active_pane(w, wp, 1);
         if resize {
             (*c).mouse.take_drag(MouseDrag::ResizeFloating, None);
-            resize_floating_mouse_update(c, &raw mut (*event).m);
+            resize_floating_mouse_update(c, &raw mut event.m);
         } else {
             (*c).mouse.take_drag(MouseDrag::MoveFloating, None);
-            move_floating_mouse_update(c, &raw mut (*event).m);
+            move_floating_mouse_update(c, &raw mut event.m);
         }
     }
 }
@@ -1470,8 +1470,8 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
 
         // new-pane -M runs from a mouse drag, and does nothing otherwise.
         let mouse = floating && matches!(split.kind, SplitKind::NewPane { mouse: true, .. });
-        let event = cmdq_get_event(item);
-        if mouse && (event.is_null() || !(*event).m.valid || tc.is_null()) {
+        let mut event = cmdq_get_event(item);
+        if mouse && (!event.m.valid || tc.is_null()) {
             return Ok(Applied::Done);
         }
 
@@ -1615,7 +1615,7 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
         if mouse {
             (*tc).mouse.last_pane = Some((*new_wp).id as i32);
             (*tc).mouse.take_drag(MouseDrag::NewPane, None);
-            new_pane_mouse_update(tc, &raw mut (*event).m);
+            new_pane_mouse_update(tc, &raw mut event.m);
         }
 
         if let Some(template) = &split.print {

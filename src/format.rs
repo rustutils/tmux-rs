@@ -152,7 +152,7 @@ pub unsafe fn format_merge(ft: *mut FormatTree, from: *mut FormatTree) {
 pub unsafe fn format_create_add_item(ft: *mut FormatTree, item: *mut CmdqItem) {
     unsafe {
         let event = cmdq_get_event(item);
-        let m = &(*event).m;
+        let m = &event.m;
         let c = cmdq_get_client(item);
 
         if !c.is_null() && (*c).flags.intersects(ClientFlag::READONLY) {

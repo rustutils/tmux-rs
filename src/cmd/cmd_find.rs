@@ -1051,7 +1051,6 @@ pub unsafe fn cmd_find_target(
     }
 
     unsafe {
-        let m: *mut MouseEvent;
         let mut current: CmdFindState = zeroed();
 
         let sizeof_tmp = 256;
@@ -1159,18 +1158,19 @@ pub unsafe fn cmd_find_target(
 
         // Mouse target is a plain = or {mouse}.
         if target == "=" || target == "{mouse}" {
-            m = &raw mut (*cmdq_get_event(item)).m;
+            let event = cmdq_get_event(item);
+            let m = &event.m;
             match type_ {
                 CmdFindType::Pane => {
                     let mut s_tmp: *mut Session = (*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-                    { let __p: *mut WindowPane = transmute_ptr(cmd_mouse_pane(&*m, &raw mut s_tmp, &raw mut (*fs).wl)); (*fs).wp = if __p.is_null() { None } else { Some(PaneId((*__p).id)) }; }
+                    { let __p: *mut WindowPane = transmute_ptr(cmd_mouse_pane(m, &raw mut s_tmp, &raw mut (*fs).wl)); (*fs).wp = if __p.is_null() { None } else { Some(PaneId((*__p).id)) }; }
                     (*fs).s = if s_tmp.is_null() { None } else { Some(SessionId((*s_tmp).id)) };
                     if (*fs).wp.is_some() {
                         (*fs).w = Some(winlink_of((*fs).wl).window);
                     } else {
                         // FALLTHROUGH; copied from below
                         let mut s_tmp2: *mut Session = (*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-                        (*fs).wl = cmd_mouse_window(&*m, &raw mut s_tmp2).map(|wl| wl.id);
+                        (*fs).wl = cmd_mouse_window(m, &raw mut s_tmp2).map(|wl| wl.id);
                         (*fs).s = if s_tmp2.is_null() { None } else { Some(SessionId((*s_tmp2).id)) };
                         if (*fs).wl.is_none() && (*fs).s.is_some() {
                             (*fs).wl = session_curw_id((*fs).s);
@@ -1184,7 +1184,7 @@ pub unsafe fn cmd_find_target(
                 }
                 CmdFindType::Window | CmdFindType::Session => {
                     let mut s_tmp: *mut Session = (*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-                    (*fs).wl = cmd_mouse_window(&*m, &raw mut s_tmp).map(|wl| wl.id);
+                    (*fs).wl = cmd_mouse_window(m, &raw mut s_tmp).map(|wl| wl.id);
                     (*fs).s = if s_tmp.is_null() { None } else { Some(SessionId((*s_tmp).id)) };
                     if (*fs).wl.is_none() && (*fs).s.is_some() {
                         (*fs).wl = session_curw_id((*fs).s);

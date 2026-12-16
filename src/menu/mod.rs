@@ -17,7 +17,7 @@
 //! item.
 
 use std::ffi::{CStr, CString};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 
@@ -338,11 +338,11 @@ pub fn menu_resize(w: &mut Window) {
 /// # Safety
 /// `c` must be a valid client, `md` a valid menu and `event` a valid
 /// event.
-pub unsafe fn menu_key(c: *mut Client, md: *mut MenuData, event: *const KeyEvent) -> i32 {
+pub unsafe fn menu_key(c: *mut Client, md: *mut MenuData, event: &KeyEvent) -> i32 {
     unsafe {
-        let m = &(*event).m;
+        let m = &event.m;
         let mouse = MenuMouse { x: m.report.x, y: m.report.y, b: m.report.b };
-        let n = match (*md).state.key((*event).key, mouse) {
+        let n = match (*md).state.key(event.key, mouse) {
             MenuAction::Stay => return 0,
             MenuAction::Redraw => {
                 if let Some(w) = window_from_id((*md).w) {
@@ -367,7 +367,7 @@ pub unsafe fn menu_key(c: *mut Client, md: *mut MenuData, event: *const KeyEvent
             key: (*md).key,
             m: (*md).m,
         };
-        let event: *const KeyEvent = if (*md).key != KEYC_NONE { &saved } else { null() };
+        let event = ((*md).key != KEYC_NONE).then_some(&saved);
         let state = cmdq_new_state(&raw mut (*md).fs, event, CmdqStateFlags::empty());
 
         let command = item.command.as_deref().unwrap_or_default();
@@ -435,7 +435,7 @@ pub unsafe fn menu_display(
             (KEYC_NONE, MouseEvent::default())
         } else {
             let event = cmdq_get_event(item);
-            ((*event).key, (*event).m)
+            (event.key, event.m)
         };
         let copy = |s: *const u8| (!s.is_null()).then(|| CStr::from_ptr(s.cast()).to_owned());
 
@@ -480,6 +480,8 @@ pub unsafe fn menu_display(
 
 #[cfg(test)]
 mod tests {
+    use std::ptr::null;
+
     use super::*;
 
     /// A menu for a window that is gone does not open, and gives its

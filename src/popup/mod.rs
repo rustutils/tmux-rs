@@ -372,12 +372,12 @@ pub unsafe fn popup_handle_drag(c: *mut Client, pd: *mut PopupData, m: *mut Mous
 /// # Safety
 /// `c` must be a valid client, `pd` a valid popup on it and `event` a
 /// valid event.
-pub unsafe fn popup_key_cb(c: *mut Client, pd: *mut PopupData, event: *mut KeyEvent) -> i32 {
+pub unsafe fn popup_key_cb(c: *mut Client, pd: *mut PopupData, event: &mut KeyEvent) -> i32 {
     unsafe {
-        let m = &raw mut (*event).m;
+        let m = &raw mut event.m;
 
         'out: {
-            if KEYC_IS_MOUSE((*event).key) {
+            if KEYC_IS_MOUSE(event.key) {
                 if (*pd).geo.dragging != Dragging::Off {
                     popup_handle_drag(c, pd, m);
                     break 'out;
@@ -413,19 +413,19 @@ pub unsafe fn popup_key_cb(c: *mut Client, pd: *mut PopupData, event: *mut KeyEv
                 .flags
                 .intersects(PopupFlag::POPUP_CLOSEEXIT | PopupFlag::POPUP_CLOSEEXITZERO))
                 || (*pd).job.is_none())
-                && ((*event).key == b'\x1b' as u64 || (*event).key == (b'c' as u64 | KEYC_CTRL))
+                && (event.key == b'\x1b' as u64 || event.key == (b'c' as u64 | KEYC_CTRL))
             {
                 return 1;
             }
             if (*pd).job.is_none()
                 && (*pd).flags.intersects(PopupFlag::POPUP_CLOSEANYKEY)
-                && !KEYC_IS_MOUSE((*event).key)
-                && !KEYC_IS_PASTE((*event).key)
+                && !KEYC_IS_MOUSE(event.key)
+                && !KEYC_IS_PASTE(event.key)
             {
                 return 1;
             }
             if let Some(job) = (*pd).job {
-                if KEYC_IS_MOUSE((*event).key) {
+                if KEYC_IS_MOUSE(event.key) {
                     // On the popup, checked already, but it may be on the
                     // border: C subtracts unsigned and the place wraps,
                     // which input_key_get_mouse then reports or drops as
@@ -438,7 +438,7 @@ pub unsafe fn popup_key_cb(c: *mut Client, pd: *mut PopupData, event: *mut KeyEv
                     job_write(job, buf.as_ptr().cast(), buf.len());
                     return 0;
                 }
-                input_key(&raw mut (*pd).s, job_get_output(job), (*event).key);
+                input_key(&raw mut (*pd).s, job_get_output(job), event.key);
                 job_arm_write(job);
             }
             return 0;

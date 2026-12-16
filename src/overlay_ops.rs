@@ -216,7 +216,7 @@ pub unsafe fn place_view(tc: *mut Client, item: *mut CmdqItem) -> PlaceView {
         });
 
         let ClientView { ox, oy, sx, sy, .. } = (*tc).view;
-        let m = &(*event).m;
+        let m = &event.m;
         PlaceView {
             term: ((*tc).tty_size().sx, (*tc).tty_size().sy),
             status,

@@ -362,10 +362,9 @@ pub unsafe fn cmdq_get_source(item: *mut CmdqItem) -> *mut CmdFindState {
     unsafe { &raw mut (*item).source }
 }
 
-/// The key event that queued the item. The pointer is into the shared
-/// state and valid while the item is.
-pub unsafe fn cmdq_get_event(item: *mut CmdqItem) -> *mut KeyEvent {
-    unsafe { &raw mut (*(*item).state.as_ptr()).event }
+/// The key event that queued the item.
+pub unsafe fn cmdq_get_event(item: *mut CmdqItem) -> KeyEvent {
+    unsafe { (*item).state.borrow().event }
 }
 
 /// The current target of the item's command list. Commands change it
@@ -383,17 +382,17 @@ pub unsafe fn cmdq_get_flags(item: *const CmdqItem) -> CmdqStateFlags {
 /// it is a valid target.
 ///
 /// # Safety
-/// `current` and `event` must be null or valid.
+/// `current` must be null or valid.
 pub unsafe fn cmdq_new_state(
     current: *const CmdFindState,
-    event: *const KeyEvent,
+    event: Option<&KeyEvent>,
     flags: CmdqStateFlags,
 ) -> SharedCmdqState {
     unsafe {
         let mut state = CmdqState {
             flags,
             formats: null_mut(),
-            event: event.as_ref().copied().unwrap_or(KeyEvent::new(KEYC_NONE)),
+            event: event.copied().unwrap_or(KeyEvent::new(KEYC_NONE)),
             current: CmdFindState::default(),
         };
         if !current.is_null() && cmd_find_valid_state(current) {
@@ -413,10 +412,11 @@ pub unsafe fn cmdq_new_state(
 pub unsafe fn cmdq_copy_state(state: &SharedCmdqState, current: *mut CmdFindState) -> SharedCmdqState {
     unsafe {
         let p = state.as_ptr();
+        let event = (*p).event;
         if !current.is_null() {
-            return cmdq_new_state(current, &raw mut (*p).event, (*p).flags);
+            return cmdq_new_state(current, Some(&event), (*p).flags);
         }
-        cmdq_new_state(&raw mut (*p).current, &raw mut (*p).event, (*p).flags)
+        cmdq_new_state(&raw mut (*p).current, Some(&event), (*p).flags)
     }
 }
 
@@ -701,7 +701,7 @@ pub unsafe fn cmdq_get_command(cmdlist: *mut CmdListInner, state: Option<&Shared
 
         let state = match state {
             Some(state) => state.clone(),
-            None => cmdq_new_state(null_mut(), null_mut(), CmdqStateFlags::empty()),
+            None => cmdq_new_state(null_mut(), None, CmdqStateFlags::empty()),
         };
 
         for &cmd in cmds {
@@ -930,7 +930,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
 /// `data` must be what `cb` expects when the item runs.
 pub unsafe fn cmdq_get_callback1(name: &'static str, cb: CmdqCb, data: *mut u8) -> NewItems {
     unsafe {
-        let state = cmdq_new_state(null_mut(), null_mut(), CmdqStateFlags::empty());
+        let state = cmdq_new_state(null_mut(), None, CmdqStateFlags::empty());
         let mut item = item_new(name, CmdqType::Callback, state);
         debug_assert!(cb.is_some(), "a callback item has a callback");
         item.cb = ItemCallback::Fn(cb, data.cast());
@@ -1274,7 +1274,7 @@ mod tests {
         unsafe {
             crate::cmd_parse::tests::init_globals();
             let cmdlist = cmd_parse_from_string("list-keys; list-buffers", None).unwrap();
-            let state = cmdq_new_state(null_mut(), null_mut(), CmdqStateFlags::CMDQ_STATE_NOHOOKS);
+            let state = cmdq_new_state(null_mut(), None, CmdqStateFlags::CMDQ_STATE_NOHOOKS);
             let items = cmdq_get_command(cmdlist, Some(&state));
             cmd_list_free(cmdlist);
             assert_eq!(items.0.len(), 2);

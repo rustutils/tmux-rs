@@ -145,7 +145,7 @@ pub unsafe fn overlay_draw(c: *mut Client) {
 ///
 /// # Safety
 /// `c` must be a valid client with a session and `event` a valid event.
-pub unsafe fn overlay_key(c: *mut Client, event: *mut KeyEvent) -> Option<i32> {
+pub unsafe fn overlay_key(c: *mut Client, event: &mut KeyEvent) -> Option<i32> {
     unsafe {
         Some(popup_key_cb(c, overlay_of(c)?.as_ptr(), event))
     }

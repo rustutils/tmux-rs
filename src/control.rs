@@ -613,7 +613,7 @@ unsafe fn control_read_fire(cid: ClientId) {
             }
 
             let state =
-                cmdq_new_state(null_mut(), null_mut(), CmdqStateFlags::CMDQ_STATE_CONTROL);
+                cmdq_new_state(null_mut(), None, CmdqStateFlags::CMDQ_STATE_CONTROL);
             // A control client may send bytes that are not UTF-8.
             if let Err(error) = cmd_parse_and_append(&line, None, c, Some(&state)) {
                 let error = ByteText::from(error.into_bytes());

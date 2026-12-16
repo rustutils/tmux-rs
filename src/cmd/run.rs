@@ -328,7 +328,7 @@ unsafe fn cmd_ctx_parts(item: *mut CmdqItem) -> CmdCtxParts {
             now: now(),
             buffer_limit: buffer_limit(),
             parse_flags: (*(*item).cmd).parse_flags,
-            event_key: (*cmdq_get_event(item)).key,
+            event_key: cmdq_get_event(item).key,
             in_global_queue: cmdq_running(null_mut()) == item,
         }
     }
@@ -537,7 +537,7 @@ impl CmdHost for ItemHost {
         // SAFETY: the item is valid while the command runs (see ItemHost),
         // and cmd_mouse_pane returns a pane of the registry or null.
         unsafe {
-            let m = &(*cmdq_get_event(self.item)).m;
+            let m = &cmdq_get_event(self.item).m;
             let wp = cmd_mouse_pane(m, null_mut(), null_mut())?;
             Some(PaneId((*wp.as_ptr()).id))
         }
@@ -551,7 +551,7 @@ impl CmdHost for ItemHost {
         // SAFETY: as in mouse_pane. cmd_mouse_pane sets s to a session of
         // the registry when it finds a pane.
         unsafe {
-            let m = &(*cmdq_get_event(self.item)).m;
+            let m = &cmdq_get_event(self.item).m;
             cmd_mouse_pane(m, &raw mut s, null_mut())?;
             (!s.is_null()).then(|| (*s).sid())
         }
@@ -1179,14 +1179,15 @@ unsafe fn cmd_apply_effects(
                     {
                         let target = cmdq_get_target(item);
                         let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-                        let event = cmdq_get_event(item);
-                        let m = if (*event).m.valid { &raw mut (*event).m } else { null_mut() };
+                        let mut event = cmdq_get_event(item);
+                        let m = if event.m.valid { &raw mut event.m } else { null_mut() };
                         command(NonNull::new_unchecked(wme), tc, s, (*target).wl, cmd_get_args((*item).cmd), m);
                     }
                 }
                 CmdEffect::MouseKey { client } => {
                     let tc = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-                    let m = &raw mut (*cmdq_get_event(item)).m;
+                    let mut event = cmdq_get_event(item);
+                    let m = &raw mut event.m;
                     let mut s = null_mut();
                     if let Some(wp) = cmd_mouse_pane(&*m, &raw mut s, null_mut()) {
                         window_pane_key(wp.as_ptr(), tc, s, (*cmdq_get_target(item)).wl, (*m).key, m);
@@ -1911,7 +1912,7 @@ unsafe fn cmd_send_keys_inject_key(
         let name = ((*(*wme).mode).key_table.unwrap())(wme);
         let table = KeyTableRef::get_or_create(CStr::from_ptr(name.cast()).to_bytes());
         if let Some(bd) = key_bindings_get(&table, key) {
-            after = key_bindings_dispatch(&bd, after, tc, null_mut(), target);
+            after = key_bindings_dispatch(&bd, after, tc, None, target);
         }
         after
     }

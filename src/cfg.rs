@@ -174,7 +174,7 @@ pub unsafe fn load_cfg(
         let state = if !item.is_null() {
             cmdq_copy_state(&cmdq_get_state(item), current)
         } else {
-            cmdq_new_state(null_mut(), null_mut(), CmdqStateFlags::empty())
+            cmdq_new_state(null_mut(), None, CmdqStateFlags::empty())
         };
         cmdq_add_format!(&state, c!("current_file"), "{}", pi.file.as_ref().unwrap());
 
@@ -242,7 +242,7 @@ pub unsafe fn cfg_queue(
         let state = if !item.is_null() {
             cmdq_copy_state(&cmdq_get_state(item), current)
         } else {
-            cmdq_new_state(null_mut(), null_mut(), CmdqStateFlags::empty())
+            cmdq_new_state(null_mut(), None, CmdqStateFlags::empty())
         };
         cmdq_add_format!(&state, c!("current_file"), "{}", path);
 
