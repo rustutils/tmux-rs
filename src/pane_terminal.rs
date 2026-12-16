@@ -13,8 +13,9 @@
 
 #![forbid(unsafe_code)]
 
+use crate::colour::ColourPalette;
 use crate::input_parser::InputParser;
-use crate::{ColourPalette, ModeFlag, Screen, WindowPane, WindowPaneFlags};
+use crate::{ModeFlag, Screen, WindowPane, WindowPaneFlags};
 
 /// What the pane's program changes.
 pub struct PaneTerminal {

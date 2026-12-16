@@ -22,8 +22,14 @@
 //! ([`Style`], [`Style::parse`], [`Style::text`]). The link store is a
 //! bridge store (global.rs), so the functions here lend it to them.
 
-use crate::options::options_string_to_style;
-use crate::{Style, GridCell, StyleError, Colour, Options, FormatTree, null_mut, format_create, FormatFlags, format_free, GRID_DEFAULT_CELL};
+use std::ptr::null_mut;
+
+use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
+use tmux_style::{Style, StyleError};
+use tmux_types::Colour;
+
+use crate::format::{FormatFlags, FormatTree, format_create, format_free};
+use crate::options::{Options, options_string_to_style};
 
 /// `style_parse`: applies `text` to `sy` with `base` as the default,
 /// adding a new link to the bridge's store. On error `sy` is unchanged.

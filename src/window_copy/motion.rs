@@ -22,11 +22,13 @@
 
 use std::ffi::CStr;
 
+use tmux_grid::{GridFlag, GridLineFlag, GridReader, WHITESPACE};
+
 use super::state::{
-    CopyHost, CopyLook, CopyMode, Recentre, CursorDrag, LineSel, SelFlag, WindowCopy,
+    CopyHost, CopyLook, CopyMode, CursorDrag, LineSel, Recentre, SelFlag, WindowCopy,
 };
+use crate::ModeKey;
 use crate::screen_writer::WriterSink;
-use crate::{GridFlag, GridLineFlag, GridReader, WHITESPACE, ModeKey};
 
 /// The opening brackets the bracket motions know, with C's terminator: a
 /// cell that holds a NUL byte counts as found, as with `strchr`.

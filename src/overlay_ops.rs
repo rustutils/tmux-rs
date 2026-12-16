@@ -15,13 +15,28 @@
 //! part 9), and collects what placing a menu or popup reads
 //! ([`place_view`]) for the command host.
 
+use std::ffi::{CStr, CString};
 use std::os::unix::ffi::OsStrExt;
+use std::ptr::{null, null_mut};
 
+use tmux_style::RangeType;
+
+use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_event, cmdq_get_target};
 use crate::cmd::overlay_op::{MenuOpen, OverlayOp, PopupModify, PopupProgram, PopupSpec};
-use crate::popup::PopupDone;
+use crate::environ::{Environ, EnvironFlags};
+use crate::menu::menu_display;
 use crate::options::{options_get_number___, options_get_string_};
+use crate::overlay::ClientOverlay;
 use crate::placement::{MousePlace, PlaceView, StatusPlace};
-use crate::{CmdqItem, client_from_id, server_client_clear_overlay, menu_display, cmdq_get_target, CString, null, ClientOverlay, popup_modify, session_from_id, null_mut, server_client_get_cwd, CStr, checkshell_, _PATH_BSHELL, Environ, EnvironFlags, popup_display, Client, cmdq_get_event, client_get_session, window_from_id, pane_from_id, status_at_line, status_line_size, winlink_of, RangeType, ClientView};
+use crate::popup::{PopupDone, popup_display, popup_modify};
+use crate::server_client::{
+    client_from_id, client_get_session, server_client_clear_overlay, server_client_get_cwd,
+};
+use crate::session::session_from_id;
+use crate::status::{status_at_line, status_line_size};
+use crate::tmux::checkshell_;
+use crate::window::{pane_from_id, window_from_id, winlink_of};
+use crate::{_PATH_BSHELL, Client, ClientView};
 
 /// Carries out `op` for the command of `item`, whose target and event
 /// a menu keeps.

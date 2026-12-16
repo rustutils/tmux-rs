@@ -42,29 +42,31 @@
 
 #![forbid(unsafe_code)]
 
-use crate::ByteText;
 use std::rc::Rc;
 
+use crate::arguments::Args;
+use crate::cmd::cmd_queue::ItemId;
+use crate::cmd::options_access::{OptionAccess, OptionTree};
+use crate::cmd::wait::{ParsedCommands, PreparedCommands, WaitOn};
 use crate::environ::Environ;
 use crate::events::SinkId;
 use crate::global::{
-    with_acl, with_event_waiters, with_global_environ, with_key_tables, with_message_log, with_paste,
-    with_prompt_history, with_wait_channels,
+    with_acl, with_event_waiters, with_global_environ, with_key_tables, with_message_log,
+    with_paste, with_prompt_history, with_wait_channels,
 };
-use crate::wait_channel::{NotLocked, Waiter};
-use crate::links::Winlink;
+use crate::links::{Winlink, WinlinkId};
 use crate::message_log::Message;
+use crate::monitor::store::{MonitorFlags, MonitorTarget};
 use crate::paste::{PasteBuffer, PasteError, PasteEvent};
 use crate::prompt_history::PromptType;
 use crate::server_acl::AclId;
 use crate::sort::{SortCriteria, SortError};
 use crate::sort_get::sort_buffers;
-use crate::cmd::wait::{ParsedCommands, PreparedCommands, WaitOn};
-use crate::cmd::options_access::{OptionAccess, OptionTree};
-use crate::monitor::store::{MonitorFlags, MonitorTarget};
+use crate::text_bytes::ByteText;
+use crate::wait_channel::{NotLocked, Waiter};
 use crate::{
-    ClientId, ItemId, PaneId, SessionId, WindowId, WinlinkId, Args, ArgsValue, CmdFindFlags, CmdFindType,
-    CmdParseInputFlags, KeyCode,
+    ArgsValue, ClientId, CmdFindFlags, CmdFindType, CmdParseInputFlags, KeyCode, PaneId, SessionId,
+    WindowId,
 };
 
 /// What a command returns.
@@ -1506,18 +1508,18 @@ pub(crate) mod testing {
     use std::ffi::CString;
 
     use super::{
-        CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdHost, FormatEntities, FormatScope, FormatValue, FoundTarget,
-        GlobFailed, ListedBinding,
+        CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdHost, FormatEntities, FormatScope, FormatValue,
+        FoundTarget, GlobFailed, ListedBinding,
     };
-    use crate::{CmdFindFlags, CmdFindType};
+    use crate::arguments::{Args, ArgsEntry};
     use crate::cmd::options_access::{OptionAccess, TestOptions};
     use crate::cmd::wait::{ParsedCommands, PreparedCommands};
-    use crate::links::Winlink;
+    use crate::links::{Winlink, WinlinkId};
     use crate::paste::PasteEvent;
     use crate::sort::SortCriteria;
     use crate::{
-        ClientId, PaneId, SessionId, WindowId, WinlinkId, Args, ArgsEntry, ArgsValue, CmdParseInputFlags,
-        KeyCode,
+        ArgsValue, ClientId, CmdFindFlags, CmdFindType, CmdParseInputFlags, KeyCode, PaneId,
+        SessionId, WindowId,
     };
 
     /// A host that answers from tables. An expansion is the template
@@ -1946,7 +1948,6 @@ pub(crate) mod testing {
 mod tests {
     use super::testing::{args, ctx, parts, paste_events};
     use super::*;
-
     #[test]
     fn args_accessors() {
         let a = args(&[('a', None), ('b', Some("x")), ('b', Some("y"))], &["one", ""]);

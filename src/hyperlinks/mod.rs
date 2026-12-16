@@ -30,10 +30,13 @@ pub mod store;
 
 use std::rc::Rc;
 
+use tmux_grid::{Hyperlink, HyperlinkLookup};
+
 use self::store::{Link, SetId};
+use crate::compat::VisFlags;
 use crate::global::{try_with_hyperlinks, with_hyperlinks};
 use crate::tty_out::{TtyLink, TtyLinks};
-use crate::{Hyperlink, HyperlinkLookup, utf8_stravis_, VisFlags};
+use crate::utf8::utf8_stravis_;
 
 /// The set of a screen, removed from the store when the last handle on
 /// it goes.

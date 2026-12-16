@@ -11,8 +11,21 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::{log_debug, ModeKey, GridCell, Screen, Grid, CString, ScreenCursorStyle, ModeFlag, zeroed, GridFlags, ProgressBar, EXTENDED_KEY_MODES, ProgressBarState, HyperlinksRef, BitStr, Rc, RefCell, fatalx, c_int, cmp, GridAttr};
-use crate::options::{global_option_number};
+use std::cell::RefCell;
+use std::cmp;
+use std::ffi::{CString, c_int};
+use std::mem::zeroed;
+use std::rc::Rc;
+
+use tmux_grid::{Grid, GridAttr, GridCell, GridFlags};
+use tmux_log::fatalx;
+
+use crate::bitstr::BitStr;
+use crate::hyperlinks::HyperlinksRef;
+use crate::options::global_option_number;
+use crate::{
+    EXTENDED_KEY_MODES, ModeFlag, ModeKey, ProgressBar, ProgressBarState, Screen, ScreenCursorStyle,
+};
 
 /// Selected area in screen.
 #[derive(Clone)]
@@ -807,14 +820,16 @@ pub fn screen_mode_to_string(mode: ModeFlag) -> String {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use crate::Utf8Data;
-    use crate::GRID_DEFAULT_CELL;
-    use crate::OPTIONS_TABLE_WINDOW;
-    use crate::OPTIONS_TABLE_SESSION;
-    use crate::OPTIONS_TABLE_SERVER;
-    use crate::OPTIONS_TABLE;
-    use crate::null_mut;
+    use std::ptr::null_mut;
+
+    use tmux_grid::GRID_DEFAULT_CELL;
+    use tmux_utf8::Utf8Data;
+
     use super::*;
+    use crate::options::store::{
+        OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
+    };
+    use crate::options_table::OPTIONS_TABLE;
 
     /// Creates the global options with their defaults, for tests that
     /// read options.
@@ -822,8 +837,8 @@ pub(crate) mod tests {
         use std::sync::Once;
         static INIT: Once = Once::new();
         INIT.call_once(|| unsafe {
-            use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
             use crate::options::{options_create, options_default};
+            use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
             GLOBAL_OPTIONS = options_create(null_mut());
             GLOBAL_S_OPTIONS = options_create(null_mut());
             GLOBAL_W_OPTIONS = options_create(null_mut());

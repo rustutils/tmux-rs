@@ -15,8 +15,46 @@
 //! size and what the mouse does to them. This file runs the program,
 //! keeps its screen, draws it and passes keys on.
 
-use crate::{ClientId, CString, GridCell, BoxLines, Screen, ColourPalette, JobId, InputCtx, ClientFlag, Client, client_from_id, VisibleRanges, Options, FormatTree, CStr, style_apply, style_take_colours, GRID_DEFAULT_CELL, GridAttr, client_get_session, winlink_window, format_create_defaults, null_mut, format_free, ScreenWriteCtx, MaybeUninit, screen_write_start, screen_write_clearscreen, screen_write_cursormove, screen_write_fast_copy, screen_write_box, screen_write_stop, memcpy__, Colour, tty_draw_line_cut, tty_style_of, job_free, screen_resize, job_resize, MouseEvent, MOUSE_DRAG, server_redraw_client, KeyEvent, KEYC_IS_MOUSE, MOUSE_MASK_MODIFIERS, MOUSE_BUTTONS, MOUSE_BUTTON_3, MOUSE_MASK_META, MOUSE_BUTTON_1, KEYC_CTRL, KEYC_IS_PASTE, input_key_get_mouse, job_write, input_key, job_get_output, job_arm_write, job_get_data, job_get_input, EVBUFFER_DATA, EVBUFFER_LENGTH, input_parse_screen, WriteTarget, evbuffer_drain, job_get_status, WIFEXITED, WEXITSTATUS, WIFSIGNALED, WTERMSIG, server_client_clear_overlay, ClientOverlay, tty_resize, c_uint, Environ, Session, c_int, colour_palette_init, colour_palette_from_option, GLOBAL_W_OPTIONS, SIGHUP, screen_set_default_cursor, job_run, JobFlag, input_init, server_client_set_overlay};
-use crate::options::options_get_number_;
+use std::ffi::{CStr, CString, c_int, c_uint};
+use std::mem::MaybeUninit;
+use std::ptr::null_mut;
+
+use tmux_event::{EVBUFFER_DATA, EVBUFFER_LENGTH, evbuffer_drain};
+use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
+use tmux_types::Colour;
+
+use crate::colour::{ColourPalette, colour_palette_from_option, colour_palette_init};
+use crate::environ::Environ;
+use crate::format::{FormatTree, format_create_defaults, format_free};
+use crate::input::{InputCtx, input_init, input_parse_screen};
+use crate::input_keys::{input_key, input_key_get_mouse};
+use crate::job::{
+    JobId, job_arm_write, job_free, job_get_data, job_get_input, job_get_output, job_get_status,
+    job_resize, job_run, job_write,
+};
+use crate::libc::{SIGHUP, WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG, memcpy__};
+use crate::options::{Options, options_get_number_};
+use crate::overlay::ClientOverlay;
+use crate::screen::screen_resize;
+use crate::screen_write::{
+    screen_write_box, screen_write_clearscreen, screen_write_cursormove, screen_write_fast_copy,
+    screen_write_start, screen_write_stop,
+};
+use crate::server_client::{
+    client_from_id, client_get_session, server_client_clear_overlay, server_client_set_overlay,
+};
+use crate::server_fn::server_redraw_client;
+use crate::style::{style_apply, style_take_colours};
+use crate::tmux::GLOBAL_W_OPTIONS;
+use crate::tty::tty_resize;
+use crate::tty_draw::{tty_draw_line_cut, tty_style_of};
+use crate::window::{screen_set_default_cursor, winlink_window};
+use crate::window_visible::VisibleRanges;
+use crate::{
+    BoxLines, Client, ClientFlag, ClientId, JobFlag, KEYC_CTRL, KEYC_IS_MOUSE, KEYC_IS_PASTE,
+    KeyEvent, MOUSE_BUTTON_1, MOUSE_BUTTON_3, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_MASK_META,
+    MOUSE_MASK_MODIFIERS, MouseEvent, Screen, ScreenWriteCtx, Session, WriteTarget,
+};
 
 pub mod geometry;
 use geometry::{Border, DragOutcome, Dragging, PopupGeometry};

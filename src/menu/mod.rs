@@ -16,13 +16,40 @@
 //! keeps what is drawn with (the styles, a screen) and runs the chosen
 //! item.
 
-use crate::{WindowId, CString, GridCell, BoxLines, CmdFindState, KeyCode, MouseEvent, Screen, ModeMenuItem, CmdqItem, Client, format_single_from_state, format_single, null_mut, format_width, Window, client_get_session, winlink_window, Options, FormatTree, CStr, style_apply, style_take_colours, GRID_DEFAULT_CELL, window_from_id, session_from_id, pane_from_id, format_create_defaults, format_free, ScreenWriteCtx, screen_write_start, screen_write_clearscreen, screen_write_box, screen_write_menu, screen_write_stop, redraw_invalidate_scene, window_update_focus, server_redraw_window, KeyEvent, server_redraw_window_menu, KEYC_NONE, null, cmdq_new_state, CmdqStateFlags, cmd_parse_and_append, cmdq_append, cmdq_get_error, cmdq_get_event, cmd_find_copy_state, cmd_find_from_window, CmdFindFlags, cmd_find_clear_state, ModeFlag};
-use crate::options::options_get_number_;
+use std::ffi::{CStr, CString};
+use std::ptr::{null, null_mut};
+
+use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
+
+use crate::cmd::cmd_find::{cmd_find_clear_state, cmd_find_copy_state, cmd_find_from_window};
+use crate::cmd::cmd_queue::{
+    CmdqItem, cmdq_append, cmdq_get_error, cmdq_get_event, cmdq_new_state,
+};
+use crate::cmd_parse::cmd_parse_and_append;
+use crate::format::{
+    FormatTree, format_create_defaults, format_free, format_single, format_single_from_state,
+};
+use crate::format_draw::format_width;
+use crate::options::{Options, options_get_number_};
+use crate::screen_redraw::redraw_invalidate_scene;
+use crate::screen_write::{
+    screen_write_box, screen_write_clearscreen, screen_write_menu, screen_write_start,
+    screen_write_stop,
+};
+use crate::server_client::client_get_session;
+use crate::server_fn::{server_redraw_window, server_redraw_window_menu};
+use crate::session::session_from_id;
+use crate::style::{style_apply, style_take_colours};
+use crate::window::{pane_from_id, window_from_id, window_update_focus, winlink_window};
+use crate::{
+    BoxLines, Client, CmdFindFlags, CmdFindState, CmdqStateFlags, KEYC_NONE, KeyCode, KeyEvent,
+    ModeFlag, ModeMenuItem, MouseEvent, Screen, ScreenWriteCtx, Window, WindowId,
+};
 
 pub mod state;
-pub use state::{Menu, MenuAction, MenuMouse, MenuOutcome, MenuState};
 #[cfg(test)]
 pub use state::MenuItem;
+pub use state::{Menu, MenuAction, MenuMouse, MenuOutcome, MenuState};
 
 bitflags::bitflags! {
     #[repr(transparent)]

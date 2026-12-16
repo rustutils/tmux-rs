@@ -32,10 +32,10 @@ use std::rc::Rc;
 
 pub use store::{PasteBuffer, PasteError, PasteEvent, PasteStore};
 
+use crate::events::{Payload, events_fire};
 use crate::global::with_paste;
 use crate::options::options_get_number_;
-use crate::GLOBAL_OPTIONS;
-use crate::events::{Payload, events_fire};
+use crate::tmux::GLOBAL_OPTIONS;
 
 /// Whether there are no paste buffers.
 pub fn paste_is_empty() -> bool {

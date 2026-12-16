@@ -12,16 +12,50 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::collections::BTreeMap;
-use std::ffi::CStr;
+use std::ffi::{CStr, CString};
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
+use std::ptr::{NonNull, null_mut};
+use std::sync::atomic;
 
-use crate::global::with_links;
-use crate::format_env::{format_bytes, format_engine_expand, format_to_cstring};
+use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
+use tmux_log::log_get_level;
+use tmux_style::StyleRange;
 
+use crate::cfg::CFG_FILES;
+use crate::cmd::cmd_queue::{
+    CmdqItem, ItemId, cmdq_get_client, cmdq_get_event, cmdq_get_target, cmdq_get_target_client,
+    cmdq_merge_formats, item_from_id,
+};
+use crate::cmd::{cmd_mouse_pane, cmd_stringify_argv};
 use crate::compat::HOST_NAME_MAX;
-use crate::libc::{getpwuid, getuid};
-use crate::{log_debug, function_name, format_vars, time_t, ClientId, SessionId, Winlink, WindowId, PaneId, PasteBuffer, ItemId, MouseEvent, log_get_level, CmdqItem, cmdq_get_event, cmdq_get_client, ClientFlag, cmdq_merge_formats, memcpy__, Client, item_from_id, _s, session_from_id, window_from_id, pane_from_id, client_from_id, WindowPane, GridCell, null_mut, NonNull, GRID_DEFAULT_CELL, style_add, libc, socket_path, getversion, Timestamp, START_TIME, CFG_FILES, NEXT_SESSION_ID, atomic, SESSIONS, WinlinkId, server_check_marked, MARKED_PANE, window_linked_anywhere, window_linked_sessions, Window, clients_iter, Screen, WindowMode, WindowPaneFlags, cmd_stringify_argv, osdep_get_name, parse_window_name, osdep_get_cwd, cmd_mouse_pane, window_copy, CString, StyleRange, status_get_range, server_client_is_default_key_table, client_get_last_session, session_alive, proc_get_peer_uid, uid_t, Session, CmdFindState, cmdq_get_target_client, cmdq_get_target, transmute_ptr, winlink_get, client_get_session, winlink_window, window_active_pane, paste_get_top, client_to_id, window_pane_window, GLOBAL_S_OPTIONS};
+use crate::format_env::{format_bytes, format_engine_expand, format_to_cstring};
+use crate::global::with_links;
+use crate::libc::{getpwuid, getuid, memcpy__, time_t, uid_t};
+use crate::links::{Winlink, WinlinkId};
+use crate::names::parse_window_name;
 use crate::options::{options_get_number___, options_get_string_};
+use crate::osdep::{osdep_get_cwd, osdep_get_name};
+use crate::paste::{PasteBuffer, paste_get_top};
+use crate::proc::proc_get_peer_uid;
+use crate::server::{MARKED_PANE, clients_iter, server_check_marked};
+use crate::server_client::{
+    client_from_id, client_get_last_session, client_get_session, client_to_id,
+    server_client_is_default_key_table,
+};
+use crate::session::{NEXT_SESSION_ID, SESSIONS, session_alive, session_from_id};
+use crate::status::status_get_range;
+use crate::style::style_add;
+use crate::timestamp::Timestamp;
+use crate::tmux::{GLOBAL_S_OPTIONS, START_TIME, getversion, socket_path};
+use crate::window::{
+    pane_from_id, window_active_pane, window_from_id, window_linked_anywhere,
+    window_linked_sessions, window_pane_window, winlink_get, winlink_window,
+};
+use crate::{
+    _s, Client, ClientFlag, ClientId, CmdFindState, MouseEvent, PaneId, Screen, Session, SessionId,
+    Window, WindowId, WindowMode, WindowPane, WindowPaneFlags, format_vars, function_name, libc,
+    transmute_ptr, window_copy,
+};
 
 bitflags::bitflags! {
     #[repr(transparent)]
@@ -945,9 +979,11 @@ pub fn fuzz_format_expand(input: &[u8]) {
     use std::sync::Once;
     static INIT: Once = Once::new();
     INIT.call_once(|| unsafe {
+        use crate::options::store::{
+            OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
+        };
         use crate::options::{options_create, options_default};
         use crate::options_table::OPTIONS_TABLE;
-        use crate::{OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW};
         use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
         GLOBAL_OPTIONS = options_create(null_mut());
         GLOBAL_S_OPTIONS = options_create(null_mut());

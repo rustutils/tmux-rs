@@ -19,16 +19,13 @@
 
 #![forbid(unsafe_code)]
 
-use crate::ByteText;
 use crate::cmd::context::{CmdArgs, CmdCtx, CmdEffect, CmdFlow, CmdResult};
 use crate::cmd::options_access::{OptionTree, scope_from_name};
 use crate::monitor::{MonitorFlags, monitor_parse};
 use crate::options::options_match;
 use crate::options::store::{MatchError, OPTIONS_TABLE_WINDOW};
-use crate::{
-    ArgsParse, ArgsParseType, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType,
-    CmdFlag,
-};
+use crate::text_bytes::ByteText;
+use crate::{ArgsParse, ArgsParseType, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_SET_OPTION_ENTRY: CmdEntry = CmdEntry {
     name: "set-option",
@@ -339,13 +336,14 @@ fn change(ctx: &mut CmdCtx<'_>, which: Set, argument: &str, raw: &[u8]) -> Resul
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
     use super::*;
+    use crate::cmd::context::SessionInfo;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
     use crate::cmd::options_access::{OptionView, TestOptions};
-    use crate::cmd::context::SessionInfo;
     use crate::options::store::ArrayKey;
     use crate::{PaneId, SessionId, WindowId};
-    use std::rc::Rc;
 
     const S: OptionTree = OptionTree::Session(SessionId(1));
     const G: OptionTree = OptionTree::GlobalSession;

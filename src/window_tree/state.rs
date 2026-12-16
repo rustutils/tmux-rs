@@ -11,8 +11,9 @@
 
 use std::ffi::CString;
 
+use crate::links::WinlinkId;
 use crate::tree_preview::Strip;
-use crate::{PaneId, SessionId, WinlinkId, KeyCode, PromptFlags};
+use crate::{KeyCode, PaneId, PromptFlags, SessionId};
 
 /// What a line of the tree is.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

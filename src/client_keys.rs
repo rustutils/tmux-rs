@@ -32,8 +32,7 @@
 #![forbid(unsafe_code)]
 
 use crate::key_bindings::KeyTableRef;
-use crate::Keyc;
-use crate::{KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KeyCode};
+use crate::{KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KeyCode, Keyc};
 
 /// What a client remembers between keys.
 #[derive(Debug)]
@@ -301,9 +300,10 @@ impl ClientKeys {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
     use crate::key_bindings::KeyTableId;
-    use std::collections::BTreeMap;
 
     /// Tables by name with bindings that are their own names, and a clock
     /// for the time in a table.

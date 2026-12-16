@@ -18,12 +18,16 @@
 //! client side, and prints the list of show-messages -T. A tty owns
 //! its description (`tty.term`).
 
+use std::ffi::{CStr, CString};
+
 use terminfo_lean::locate::locate;
 use terminfo_lean::parse::parse;
 
+use crate::cmd::cmd_queue::{CmdqItem, cmdq_print};
 use crate::environ::fnmatch_bytes;
 use crate::options::global_option_array_strings;
-use crate::{log_debug, cmdq_print, Tty, Client, tty_features, ClientFlag, CStr, CString, TtyCodeCode, CmdqItem, ClientId, clients_iter};
+use crate::server::clients_iter;
+use crate::{Client, ClientFlag, ClientId, Tty, TtyCodeCode, tty_features};
 
 pub mod desc;
 

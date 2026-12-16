@@ -12,10 +12,11 @@
 
 use std::ffi::CStr;
 
+use tmux_utf8::{Utf8Data, Utf8State};
+
 use super::state::{CopyHost, CopyLook, CopyMode, CursorDrag, LineSel, SelFlag, WindowCopy};
 use crate::screen_writer::WriterSink;
-use crate::{Utf8Data, ArgsParse, ModeKey, Screen};
-use tmux_utf8::Utf8State;
+use crate::{ArgsParse, ModeKey, Screen};
 
 /// What the adapter does once a command ran (C's
 /// `window_copy_cmd_action`).

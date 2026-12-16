@@ -16,12 +16,26 @@
 //! running a binding.
 mod store;
 
+use std::ffi::c_void;
+use std::ptr::null_mut;
 use std::time::{Duration, UNIX_EPOCH};
 
 pub use self::store::{KeyBinding as StoreKeyBinding, KeyTableId, KeyTables};
-
+use crate::cmd::cmd_queue::{
+    CmdqItem, cmdq_append, cmdq_error, cmdq_get_callback, cmdq_get_command, cmdq_insert_after,
+    cmdq_new_state,
+};
+use crate::cmd::{cmd_list_all_have, cmd_list_free, cmd_list_print};
+use crate::cmd_parse::cmd_parse_from_string;
 use crate::global::with_key_tables;
-use crate::{log_debug, fatalx_, cmdq_get_callback, cmdq_error, CmdList, KeyCode, KEYC_MASK_FLAGS, cmd_list_print, key_string_lookup_key, clients_iter, server_client_set_key_table, CmdqItem, c_void, CmdRetval, cmd_parse_from_string, cmdq_append, null_mut, cmdq_get_command, cmd_list_free, Client, KeyEvent, CmdFindState, CmdqStateFlags, ClientFlag, cmd_list_all_have, CmdFlag, cmdq_new_state, cmdq_insert_after};
+use crate::key_string::key_string_lookup_key;
+use crate::options::CmdList;
+use crate::server::clients_iter;
+use crate::server_client::server_client_set_key_table;
+use crate::{
+    Client, ClientFlag, CmdFindState, CmdFlag, CmdRetval, CmdqStateFlags, KEYC_MASK_FLAGS, KeyCode,
+    KeyEvent,
+};
 
 /// A binding, as the rest of tmux gets it: a copy holding its own
 /// reference to the command list.

@@ -60,8 +60,8 @@ fn cmd_list_sessions_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cmd::context::testing::{TestHost, args, ctx_with, parts, printed};
     use crate::cmd::context::ClientInfo;
+    use crate::cmd::context::testing::{TestHost, args, ctx_with, parts, printed};
     use crate::{ClientId, SessionId};
 
     fn host() -> TestHost {

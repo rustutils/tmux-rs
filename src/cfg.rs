@@ -11,8 +11,30 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::cmd::cmd_queue::cmdq_get_callback;
-use crate::{log_debug, control_notify_write, cmdq_print, cmdq_add_format, c, ClientId, AtomicBool, Mutex, CString, ItemId, CmdqItem, c_void, CmdRetval, atomic, null_mut, cmdq_continue, clients_iter, client_to_id, cmdq_append, CmdParseInputFlags, Client, CmdFindState, c_int, CmdParseInput, zeroed, AtomicU32, cmd_parse_from_file, cmd_list_free, cmdq_copy_state, cmdq_get_state, cmdq_new_state, CmdqStateFlags, cmdq_get_command, cmdq_insert_after, CmdList, cmd_parse_from_buffer, NonNull, client_from_id, NewItems, cmdq_get_client, ClientFlag, Session, client_get_session, sessions_iter, winlink_window, window_active_pane, window_copy_view_mode, window_copy_add};
+use std::ffi::{CString, c_int, c_void};
+use std::mem::zeroed;
+use std::ptr::{NonNull, null_mut};
+use std::sync::atomic::{AtomicBool, AtomicU32};
+use std::sync::{Mutex, atomic};
+
+use crate::cmd::cmd_list_free;
+use crate::cmd::cmd_queue::{
+    CmdqItem, ItemId, NewItems, cmdq_add_format, cmdq_append, cmdq_continue, cmdq_copy_state,
+    cmdq_get_callback, cmdq_get_client, cmdq_get_command, cmdq_get_state, cmdq_insert_after,
+    cmdq_new_state, cmdq_print,
+};
+use crate::cmd_parse::{cmd_parse_from_buffer, cmd_parse_from_file};
+use crate::control::control_notify_write;
+use crate::options::CmdList;
+use crate::server::clients_iter;
+use crate::server_client::{client_from_id, client_get_session, client_to_id};
+use crate::session::sessions_iter;
+use crate::window::{window_active_pane, winlink_window};
+use crate::window_copy::{window_copy_add, window_copy_view_mode};
+use crate::{
+    Client, ClientFlag, ClientId, CmdFindState, CmdParseInput, CmdParseInputFlags, CmdRetval,
+    CmdqStateFlags, Session, c,
+};
 
 /// The client that started the server, whose commands wait until the
 /// configuration is loaded. New sessions take its directory meanwhile.

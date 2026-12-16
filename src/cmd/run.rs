@@ -24,38 +24,119 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ffi::{CStr, CString, c_void};
+use std::mem::zeroed;
 use std::os::unix::ffi::OsStrExt;
+use std::ptr::{NonNull, null, null_mut};
+use std::rc::Rc;
 
-use crate::arguments::CommandsState;
-use crate::format_env::format_engine_expand;
-use crate::key_bytes::KeyBytes;
-use crate::cmd::context::{ClientRefresh, FormatEntities, LockTarget, PaneOutputState, PaneMode, SentKey, 
-    AclChange, ClientInfo, CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdFlow, CmdHost,
-    CmdResult, EnvironChange, FileError, FileThen, FormatScope, FormatValue,
-    FoundTarget, GlobFailed, ListedBinding, PaneInfo, QuietError, SessionInfo,
+use tmux_event::{
+    EVBUFFER_DATA, EVBUFFER_LENGTH, Evbuffer, TimerHandle, evbuffer_add, evbuffer_free,
+    evbuffer_new, timer_add,
+};
+use tmux_grid::{Grid, HyperlinkLookup};
+use tmux_protocol::MsgType;
+
+use crate::arguments::{
+    Args, CommandsState, args_count, args_make_commands_prepare, args_string, args_value,
+    args_value_as_string, args_values,
+};
+use crate::cfg::{
+    CFG_FINISHED, cfg_add_cause, cfg_parse_buffer, cfg_queue, source_file_depth,
+    source_file_done_item, source_file_enter,
+};
+use crate::cmd::cmd_find::{cmd_find_best_client, cmd_find_from_nothing, cmd_find_target};
+use crate::cmd::cmd_queue::{
+    CmdqItem, ItemId, cmdq_append, cmdq_continue, cmdq_error, cmdq_get_client, cmdq_get_command,
+    cmdq_get_error, cmdq_get_event, cmdq_get_source, cmdq_get_state, cmdq_get_target,
+    cmdq_get_target_client, cmdq_insert_after, cmdq_print_bytes, cmdq_running, waiter_item,
+};
+use crate::cmd::context::{
+    AclChange, ClientInfo, ClientRefresh, CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdFlow,
+    CmdHost, CmdResult, EnvironChange, FileError, FileThen, FormatEntities, FormatScope,
+    FormatValue, FoundTarget, GlobFailed, ListedBinding, LockTarget, PaneInfo, PaneMode,
+    PaneOutputState, QuietError, SentKey, SessionInfo,
 };
 use crate::cmd::options_access::OptionAccess;
 use crate::cmd::wait::{
-    DelayThen, JobDone, JobSpec, JobThen, ParsedCommands, PreparedCommands, PromptAnswer, PromptReply,
-    PromptSpec, PromptThen, WaitOn,
+    DelayThen, JobDone, JobSpec, JobThen, ParsedCommands, PreparedCommands, PromptAnswer,
+    PromptReply, PromptSpec, PromptThen, WaitOn,
 };
-use crate::libc::{
-    EINVAL, ENOENT, ENOMEM, GLOB_NOMATCH, GLOB_NOSPACE, O_APPEND, O_TRUNC, glob_paths, getgrgid, getgrnam, getpwnam, getpwuid, getuid, strerror};
-use crate::links::Winlink;
+use crate::cmd::{
+    CMD_LIST_PRINT_ESCAPED, CMD_LIST_PRINT_NO_GROUPS, cmd_get_args, cmd_list_print, cmd_mouse_pane,
+};
+use crate::cmd_parse::{cmd_parse_from_arguments, cmd_parse_from_string};
+use crate::colour::colour_palette_clear;
+use crate::control::{
+    control_add_sub, control_continue_pane, control_pause_pane, control_remove_sub,
+    control_set_pane_off, control_set_pane_on, control_write,
+};
+use crate::environ::{Environ, EnvironFlags, global_environ_change};
+use crate::events::{Payload, events_remove_sink};
+use crate::file::{file_can_print, file_print, file_print_buffer, file_read, file_write};
+use crate::format::{
+    FORMAT_NONE, FormatFlags, FormatTree, format_add_bytes, format_add_time, format_create,
+    format_create_from_target, format_defaults, format_defaults_paste_buffer, format_each,
+    format_expand, format_free,
+};
+use crate::format_env::format_engine_expand;
 use crate::hook_monitor::{hooks_monitor_add, hooks_monitor_remove, option_tree_ptr};
 use crate::hooks::{hooks_add_event, hooks_run};
-use crate::options::{option_id, options_get_number_id, options_push_changes};
+use crate::input::{input_pending, input_reset_pane};
+use crate::job::{JobId, job_get_data, job_get_input, job_get_status, job_print_summary, job_run};
+use crate::key_bindings::{
+    KeyTableRef, key_bindings_add, key_bindings_dispatch, key_bindings_get,
+    key_bindings_remove_table,
+};
+use crate::key_bytes::KeyBytes;
+use crate::libc::{
+    EINVAL, ENOENT, ENOMEM, GLOB_NOMATCH, GLOB_NOSPACE, O_APPEND, O_TRUNC, getgrgid, getgrnam,
+    getpwnam, getpwuid, getuid, glob_paths, strerror,
+};
+use crate::links::{Winlink, WinlinkId};
+use crate::options::{CmdList, option_id, options_get_number_id, options_push_changes};
+use crate::overlay::ClientOverlay;
+use crate::paste::{buffer_limit, now, paste_notify};
+use crate::prompt::{CallbackResult, KeyResult};
+use crate::resize::{recalculate_sizes, recalculate_sizes_now};
+use crate::server::clients_iter;
 use crate::server_acl::{
     server_acl_allow, server_acl_allow_write, server_acl_deny, server_acl_deny_write,
 };
+use crate::server_client::{
+    client_from_id, client_get_session, server_client_add_client_window,
+    server_client_check_nested, server_client_detach, server_client_exec,
+    server_client_get_client_window, server_client_get_cwd, server_client_handle_key,
+    server_client_handle_key_after, server_client_print, server_client_set_flags,
+    server_client_suspend,
+};
+use crate::server_fn::{
+    server_lock, server_lock_client, server_lock_session, server_redraw_client,
+    server_status_client,
+};
+use crate::session::{session_alive, session_find, session_from_id};
 use crate::sort::SortCriteria;
-use crate::paste::{buffer_limit, now, paste_notify};
-use crate::prompt::{CallbackResult, KeyResult};
-use crate::events::events_remove_sink;
-use crate::events::Payload;
+use crate::sort_get::{
+    sort_get_clients, sort_get_key_bindings, sort_get_key_bindings_table, sort_get_panes_window,
+    sort_get_sessions, sort_get_winlinks, sort_get_winlinks_session,
+};
+use crate::status::{status_message_set, status_prompt_set, status_prompt_update};
+use crate::text_bytes::ByteText;
+use crate::tmux::GLOBAL_S_OPTIONS;
+use crate::tty::{tty_clipboard_query, tty_set_selection, tty_set_size, tty_update_client_offset};
+use crate::tty_term::tty_term_print_summary;
 use crate::wait_channel::{EventWaiter, WaitOutcome, Waiter, wait_channel_start, wait_event_start};
+use crate::window::{
+    pane_from_id, window_active_pane, window_from_id, window_pane_exited, window_pane_find_by_id,
+    window_pane_key, window_pane_start_input, window_pane_write_to_pty, window_panes, winlink_get,
+    winlink_window,
+};
 use crate::window_copy::{window_copy_add, window_copy_view_mode};
-use crate::{log_debug, cmdq_error, status_message_set, file_print, control_write, cfg_add_cause, ItemId, ClientId, CmdqItem, CmdRetval, waiter_item, null_mut, Args, cmd_get_args, ArgsValue, args_value_as_string, client_from_id, cmdq_get_client, Client, client_get_session, ClientFlag, PaneId, pane_from_id, window_pane_exited, WindowPaneFlags, ModeFlag, cmdq_get_target, cmdq_get_source, cmdq_get_target_client, winlink_get, session_from_id, Rc, window_from_id, cmdq_get_event, cmdq_running, CmdParseInputFlags, KEYC_NONE, FormatFlags, FormatTree, format_create, FORMAT_NONE, NonNull, format_defaults, format_create_from_target, format_defaults_paste_buffer, format_add_bytes, format_add_time, CStr, CString, format_expand, format_free, SessionId, sort_get_sessions, sort_get_winlinks, sort_get_winlinks_session, WinlinkId, winlink_window, sort_get_panes_window, sort_get_clients, clients_iter, cmd_mouse_pane, ClientOverlay, screen_size_x, HyperlinkLookup, Grid, input_pending, file_can_print, CmdFindType, CmdFindFlags, CmdFindState, zeroed, cmd_find_target, cmd_find_best_client, format_each, sort_get_key_bindings_table, sort_get_key_bindings, cmd_list_print, CMD_LIST_PRINT_ESCAPED, CMD_LIST_PRINT_NO_GROUPS, KeyCode, GLOBAL_S_OPTIONS, args_make_commands_prepare, null, pane_prompt, session_find, session_alive, server_client_check_nested, source_file_depth, CFG_FINISHED, args_count, args_value, CmdList, cmd_parse_from_string, args_string, cmd_parse_from_arguments, args_values, WindowId, window_panes, cfg_parse_buffer, server_client_get_cwd, cmdq_print_bytes, evbuffer_new, evbuffer_add, server_client_print, evbuffer_free, tty_set_selection, window_pane_write_to_pty, key_bindings_remove_table, key_bindings_add, tty_term_print_summary, job_print_summary, cmdq_append, cmdq_get_command, cmdq_get_state, cmdq_insert_after, cmdq_get_error, cmdq_continue, cfg_queue, source_file_enter, source_file_done_item, MsgType, server_client_detach, server_client_exec, server_lock, server_lock_session, server_lock_client, recalculate_sizes, window_pane_key, colour_palette_clear, input_reset_pane, file_print_buffer, libc, server_client_suspend, window_active_pane, cmd_find_from_nothing, Environ, EnvironFlags, global_environ_change, ByteText, window_pane_start_input, file_read, file_write, Evbuffer, c_void, EVBUFFER_LENGTH, EVBUFFER_DATA, TimerHandle, timer_add, JobFlag, job_run, JobId, job_get_data, job_get_input, job_get_status, status_prompt_set, status_prompt_update, KeyEvent, KEYC_SENT, server_client_handle_key, server_client_handle_key_after, KeyTableRef, key_bindings_get, key_bindings_dispatch, window_pane_find_by_id, tty_update_client_offset, server_redraw_client, tty_clipboard_query, server_client_set_flags, control_set_pane_on, control_set_pane_off, control_continue_pane, control_pause_pane, control_add_sub, control_remove_sub, server_client_add_client_window, recalculate_sizes_now, server_client_get_client_window, tty_set_size, server_status_client};
+use crate::{
+    ArgsValue, Client, ClientFlag, ClientId, CmdFindFlags, CmdFindState, CmdFindType,
+    CmdParseInputFlags, CmdRetval, JobFlag, KEYC_NONE, KEYC_SENT, KeyCode, KeyEvent, ModeFlag,
+    PaneId, SessionId, WindowId, WindowPaneFlags, libc, pane_prompt, screen_size_x,
+};
 
 /// Where a command or its continuation runs: for a queue item, or
 /// detached for a client (a command run in the background).

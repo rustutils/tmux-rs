@@ -107,8 +107,9 @@ mod tests {
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
     use crate::cmd::context::{ClientInfo, FoundTarget};
     use crate::cmd::session_op::testing::session_ops;
+    use crate::links::WinlinkId;
     use crate::sort::SortError;
-    use crate::{ClientId, PaneId, SessionId, WinlinkId};
+    use crate::{ClientId, PaneId, SessionId};
 
     fn client(id: u64, read_only: bool) -> ClientInfo {
         ClientInfo {

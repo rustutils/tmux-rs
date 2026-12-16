@@ -13,6 +13,31 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::time::Duration;
 
+use tmux_event::{TimerHandle, timer_add};
+
+use crate::arguments::{
+    Args, args_count, args_free, args_has, args_parse, args_string, args_values,
+};
+use crate::cmd::{cmd_mouse_at, cmd_mouse_pane};
+use crate::format::{
+    FORMAT_NONE, FormatFlags, FormatTree, format_add, format_add_cb, format_create,
+    format_defaults, format_free, format_single_bytes, format_word_separators,
+};
+use crate::format_draw::format_drawer;
+use crate::hyperlinks::HyperlinksRef;
+use crate::input::{InputCtx, input_free, input_init, input_parse_screen};
+use crate::job::{job_run, job_write};
+use crate::paste::{paste_add, paste_get_top, paste_set};
+use crate::screen::screen_resize;
+use crate::status::status_message_set;
+use crate::style::style_apply;
+use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
+use crate::window::{
+    pane_from_id, pane_id_from_ptr, pane_ptr_from_id, screen_set_default_cursor,
+    window_pane_reset_mode, window_pane_set_mode, window_pane_window,
+};
+use crate::{ClientFlag, JobFlag, WindowModeFlags, WindowPaneFlags};
+
 mod command;
 mod copy;
 mod draw;
@@ -25,18 +50,26 @@ mod select;
 mod state;
 mod view;
 
-pub(crate) use self::state::CopyMode;
+use std::cell::RefCell;
+use std::ffi::{CStr, CString};
+use std::ptr::{NonNull, null_mut};
+
+use tmux_format::draw::Drawn;
+use tmux_grid::{GRID_DEFAULT_CELL, Grid, GridCell, GridFlag};
 
 use self::command::{Action, CommandInput};
 use self::search::SavedSearch;
-use self::state::{
-    CopyEffect, CopyHost, CopyLook, LineNumbers, clone_screen, WindowCopy,
-};
-use crate::options::{options_get_number_, options_get_string_};
+pub(crate) use self::state::CopyMode;
+use self::state::{CopyEffect, CopyHost, CopyLook, LineNumbers, WindowCopy, clone_screen};
+use crate::events::events_fire_pane;
 use crate::format_env::format_engine_expand;
+use crate::links::WinlinkId;
+use crate::options::{Options, options_get_number_, options_get_string_};
 use crate::screen_write::CtxSink;
-use tmux_format::draw::Drawn;
-use crate::{format_add, status_message_set, c, WindowMode, WindowModeFlags, WindowModeEntry, Screen, InputCtx, TimerHandle, timer_add, PaneId, pane_ptr_from_id, null_mut, WindowPaneFlags, ModeKey, window_pane_window, screen_size_x, screen_size_y, screen_set_default_cursor, GLOBAL_W_OPTIONS, NonNull, CmdFindState, Args, args_has, input_init, input_free, WindowPane, pane_id_from_ptr, window_pane_set_mode, pane_from_id, input_parse_screen, WriteTarget, window_pane_reset_mode, FormatTree, format_add_cb, Grid, screen_resize, Client, Session, WinlinkId, MouseEvent, args_count, CStr, args_string, MOUSE_WHEEL, ClientFlag, args_parse, args_values, args_free, GLOBAL_S_OPTIONS, format_single_bytes, HyperlinksRef, RefCell, events_fire_pane, paste_add, paste_get_top, paste_set, GLOBAL_OPTIONS, CString, job_run, JobFlag, job_write, format_create, FORMAT_NONE, FormatFlags, format_defaults, GridCell, format_free, format_drawer, get_timer, format_word_separators, Options, GRID_DEFAULT_CELL, style_apply, GridFlag, cmd_mouse_pane, cmd_mouse_at, MouseDrag};
+use crate::{
+    Client, CmdFindState, MOUSE_WHEEL, ModeKey, MouseDrag, MouseEvent, PaneId, Screen, Session,
+    WindowMode, WindowModeEntry, WindowPane, WriteTarget, c, screen_size_x, screen_size_y,
+};
 
 pub static WINDOW_COPY_MODE: WindowMode = WindowMode {
     name: "copy-mode",

@@ -4,10 +4,10 @@
 //! under the cursor. They are worked out only when a format asks for
 //! them, as 3.8's callbacks are.
 
-use crate::GridFlag;
-use crate::format_vars::{VarValue, Vars};
+use tmux_grid::GridFlag;
 
 use super::CopyMode;
+use crate::format_vars::{VarValue, Vars};
 
 /// A value of the copy mode the lookup's pane is in.
 fn of_mode(v: &Vars<'_>, f: impl FnOnce(&CopyMode) -> VarValue) -> VarValue {

@@ -11,21 +11,34 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::compat::{
-    getpeereid,
-    imsg::{
-        imsg_clear, imsg_compose, imsg_flush, imsg_free, imsg_get, imsg_get_fd, imsg_init,
-        imsg_read, ImsgBuf,
-    },
-    imsg_buffer::msgbuf_write,
-    setproctitle_,
+use std::collections::BTreeMap;
+use std::ffi::{CStr, c_int, c_void};
+use std::mem::{MaybeUninit, zeroed};
+use std::ptr::null_mut;
+
+use tmux_event::{
+    EV_READ, EV_WRITE, EVLOOP_ONCE, IoHandle, SignalHandle, event_get_method, event_get_version,
+    event_loop, io_register, signal_register,
 };
+use tmux_log::{fatal, log_open, log_toggle};
+use tmux_protocol::{MsgType, PROTOCOL_VERSION};
+
+use crate::client::client_dispatch;
+use crate::compat::imsg::{
+    Imsg, ImsgBuf, imsg_clear, imsg_compose, imsg_flush, imsg_free, imsg_get, imsg_get_fd,
+    imsg_init, imsg_read,
+};
+use crate::compat::imsg_buffer::msgbuf_write;
+use crate::compat::{getpeereid, setproctitle_};
 use crate::libc::{
-    AF_UNIX, EAGAIN, PF_UNSPEC, SA_RESTART, SIG_DFL, SIG_IGN, SIGCHLD, SIGCONT, SIGHUP, SIGINT,
-    SIGPIPE, SIGQUIT, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2, SIGWINCH, close, gid_t,
-    sigaction, sigemptyset, socketpair, uname, utsname,
+    AF_UNIX, EAGAIN, PF_UNSPEC, SA_RESTART, SIG_DFL, SIG_IGN, SIG_UNBLOCK, SIGCHLD, SIGCONT,
+    SIGHUP, SIGINT, SIGPIPE, SIGQUIT, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2,
+    SIGWINCH, close, errno, gid_t, memset0, pid_t, sigaction, sigaddset, sigemptyset, sigprocmask,
+    sigset_t, socketpair, uid_t, uname, utsname,
 };
-use crate::{log_debug, errno, CStr, SignalHandle, BTreeMap, ClientId, IoHandle, uid_t, Imsg, client_from_id, server_client_dispatch, client_dispatch, MaybeUninit, EV_READ, null_mut, MsgType, EV_WRITE, PROTOCOL_VERSION, io_register, c_void, log_open, socket_path, memset0, getversion, _s, event_get_version, event_get_method, event_loop, EVLOOP_ONCE, zeroed, signal_register, sigset_t, sigaddset, sigprocmask, SIG_UNBLOCK, log_toggle, pid_t, c_int, libc, fatal};
+use crate::server_client::{client_from_id, server_client_dispatch};
+use crate::tmux::{getversion, socket_path};
+use crate::{_s, ClientId, libc};
 
 pub struct TmuxProc {
     /// "client" or "server", for the log.

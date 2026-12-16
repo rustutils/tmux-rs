@@ -17,7 +17,7 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult};
-use crate::{ClientId, ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::{ArgsParse, ClientId, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_DETACH_CLIENT_ENTRY: CmdEntry = CmdEntry {
     name: "detach-client",
@@ -126,7 +126,7 @@ mod tests {
     use super::*;
     use crate::SessionId;
     use crate::cmd::context::testing::{TestHost, args, ctx, ctx_with, parts};
-    use crate::cmd::context::{ClientInfo, CmdEffect, CmdCtxParts};
+    use crate::cmd::context::{ClientInfo, CmdCtxParts, CmdEffect};
 
     fn client(id: u64, read_only: bool) -> ClientInfo {
         ClientInfo {

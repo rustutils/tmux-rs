@@ -9,15 +9,15 @@
 
 #![forbid(unsafe_code)]
 
-use crate::Colour;
-use super::state::{
-    CopyHost, CopyLook, CopyMode, LineNumbers, LineSel, SelFlag, window_copy_mark,
-};
+use tmux_grid::{GRID_DEFAULT_CELL, GridCell, GridFlag};
+use tmux_types::Colour;
+
+use super::state::{CopyHost, CopyLook, CopyMode, LineNumbers, LineSel, SelFlag, window_copy_mark};
 use crate::screen_writer::{
     ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, WriterState, make_collect_list,
 };
 use crate::window_visible::{PaneFrame, VisibleRanges, WindowGeometry};
-use crate::{GRID_DEFAULT_CELL, GridCell, GridFlag, ModeKey, Screen};
+use crate::{ModeKey, Screen};
 
 /// A sink for drawing on the mode's screen without a terminal, over the
 /// pane's sink (where 3.8 calls `screen_write_start` without a pane and
@@ -739,6 +739,7 @@ impl CopyMode {
 mod tests {
     use super::super::state::testing::{TestHost, look, marks_made, mode, row, rows, unmade_marks};
     use super::*;
+    use crate::screen::screen_selected;
     use crate::screen_writer::testing::{Rec, Recorder};
 
     /// Eight lines, of which a screen of four rows shows the last four.
@@ -1119,8 +1120,8 @@ mod tests {
         let sel = m.screen.sel.as_ref().expect("selection");
         assert_eq!((sel.sx, sel.ex, sel.clipx), (4, 6, 4));
         // The gutter of the middle rows is never selected.
-        assert!(!crate::screen_selected(&m.screen, 3, 1));
-        assert!(crate::screen_selected(&m.screen, 4, 1));
+        assert!(!screen_selected(&m.screen, 3, 1));
+        assert!(screen_selected(&m.screen, 4, 1));
     }
 
     #[test]

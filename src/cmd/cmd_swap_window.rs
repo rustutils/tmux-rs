@@ -62,11 +62,12 @@ fn cmd_swap_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SessionId;
     use crate::cmd::context::SessionInfo;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
     use crate::cmd::window_op::testing::window_ops;
-    use crate::{Environ, SessionId, WinlinkId};
-
+    use crate::environ::Environ;
+    use crate::links::WinlinkId;
     #[test]
     fn swaps_source_and_target() {
         for (flags, detached) in [(vec![], false), (vec![('d', None)], true)] {

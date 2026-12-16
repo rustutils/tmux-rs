@@ -3,8 +3,8 @@
 //! Most BSD and libc compatibility helpers (b64, vis, unvis, strlcat, strlcpy,
 //! strtonum, closefrom, getpeereid,
 //! setproctitle, getprogname, fdforkpty, ntohll, systemd) live in the
-//! `tmux-compat` workspace crate. Re-exported here so existing
-//! `use crate::compat::*` call sites resolve unchanged.
+//! `tmux-compat` workspace crate. Re-exported here so callers can
+//! import them from `crate::compat`.
 //!
 //! Two submodules remain in-tree: `imsg` and `imsg_buffer` are thin
 //! re-exports of the `tmux-protocol` crate (see `protocol/`).

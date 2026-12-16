@@ -9,9 +9,9 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd::options_access::OptionTree;
+use crate::links::WinlinkId;
 use crate::options::store::ArrayKey;
-
-use crate::{PaneId, SessionId, WindowId, WinlinkId, KeyCode, PromptFlags};
+use crate::{KeyCode, PaneId, PromptFlags, SessionId, WindowId};
 
 /// Where a line's option, binding or variable is.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]

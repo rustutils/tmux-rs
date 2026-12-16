@@ -3,16 +3,15 @@
 //! copies and previews of another screen.
 
 use tmux_format::draw::Drawn;
+use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag};
+use tmux_utf8::{Utf8Data, Utf8State};
 
 use super::{ScreenWriter, TtyCmd, TtyPos, WriterSink};
-use crate::VisibleRanges;
-use crate::utf8::utf8_decode;
-use crate::tty_acs::{tty_acs_double_borders, tty_acs_heavy_borders, tty_acs_rounded_borders};
 use crate::menu::Menu;
-use crate::{
-    CELL_BORDERS, GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag, PADDED_BORDERS, SIMPLE_BORDERS,
-    Utf8Data, Utf8State, BoxLines, CellType, ModeFlag, Screen,
-};
+use crate::tty_acs::{tty_acs_double_borders, tty_acs_heavy_borders, tty_acs_rounded_borders};
+use crate::utf8::utf8_decode;
+use crate::window_visible::VisibleRanges;
+use crate::{BoxLines, CELL_BORDERS, CellType, ModeFlag, PADDED_BORDERS, SIMPLE_BORDERS, Screen};
 
 /// A coordinate C passes as an int: -1, which an unsigned sum reaches
 /// when it wraps, keeps the cursor's.

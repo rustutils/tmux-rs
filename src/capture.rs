@@ -18,11 +18,15 @@
 
 #![forbid(unsafe_code)]
 
-use crate::Colour;
 use std::fmt::Write as _;
 use std::io::Write as _;
 
-use tmux_grid::{Grid, GridAttr, GridCell, GridFlag, GridLineFlag, GridStringFlags, HyperlinkLookup};
+use tmux_grid::{
+    Grid, GridAttr, GridCell, GridFlag, GridLineFlag, GridStringFlags, HyperlinkLookup,
+};
+use tmux_types::Colour;
+
+use crate::compat::VisFlags;
 
 /// One end of the lines to capture, as -S or -E gives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -249,7 +253,6 @@ pub fn dump_grid(grid: &Grid, links: Option<&dyn HyperlinkLookup>) -> Vec<u8> {
 
 /// One cell of [`dump_grid`] (`cmd_capture_pane_cell`).
 fn dump_cell(buf: &mut Vec<u8>, gc: &GridCell, xx: u32, yy: u32, links: Option<&dyn HyperlinkLookup>) {
-    use crate::VisFlags;
 
     // C copies the bytes into a string, which ends at a NUL.
     let bytes = &gc.data.data[..usize::from(gc.data.size)];
@@ -371,9 +374,9 @@ pub fn escape_pending(pending: &[u8], escape: bool) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use tmux_grid::GRID_DEFAULT_CELL;
 
+    use super::*;
     #[test]
     fn flags_and_attributes_by_name() {
         assert_eq!(line_flags_string(GridLineFlag::empty()), "NONE");

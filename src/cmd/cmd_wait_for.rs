@@ -33,7 +33,7 @@ use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
 use crate::events::Payload;
 use crate::hooks::hooks_valid_event_name;
 use crate::wait_channel::NotLocked;
-use crate::{ClientId, ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
+use crate::{ArgsParse, ClientId, CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_WAIT_FOR_ENTRY: CmdEntry = CmdEntry {
     name: "wait-for",
@@ -176,7 +176,7 @@ pub fn event_fired(ctx: &mut CmdCtx<'_>, filter: Option<&[u8]>, verbose: bool, p
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ItemId;
+    use crate::cmd::cmd_queue::ItemId;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts, printed};
     use crate::cmd::context::{ClientInfo, CmdCtxParts, CmdEffect};
     use crate::global::with_wait_channels;

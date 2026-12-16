@@ -14,7 +14,7 @@ use std::cell::RefCell;
 
 use terminfo_lean::expand::{ExpandContext, Parameter};
 
-use crate::compat::{strnvis_bytes, strtonum_, strunvis_bytes, VisFlags};
+use crate::compat::{VisFlags, strnvis_bytes, strtonum_, strunvis_bytes};
 use crate::tty_features::{self, Features};
 use crate::{TermFlags, TtyCodeCode};
 

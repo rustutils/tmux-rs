@@ -30,11 +30,13 @@
 
 use std::rc::Rc;
 
+use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
+
 use crate::key_string::key_string_lookup_key;
 use crate::prompt_history::{HistoryPositions, PromptType};
 use crate::utf8::{Utf8Data, utf8_decode};
 use crate::{
-    GRID_DEFAULT_CELL, GridCell, KEYC_CTRL, KEYC_IS_UNICODE, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_META,
+    KEYC_CTRL, KEYC_IS_UNICODE, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_META,
     KEYC_VI, KeyCode, Keyc, ModeKey, PromptFlags,
 };
 

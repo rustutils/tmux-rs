@@ -11,9 +11,10 @@
 
 #![forbid(unsafe_code)]
 
+use tmux_grid::GRID_DEFAULT_CELL;
+
 use super::draw::Offline;
 use super::state::{CopyHost, CopyLook, CopyMode};
-use crate::GRID_DEFAULT_CELL;
 use crate::screen_writer::{ScreenWriter, WriterSink, WriterState, make_collect_list};
 
 /// Where the backing screen stood when a line of view mode output
@@ -90,11 +91,12 @@ impl CopyMode {
 
 #[cfg(test)]
 mod tests {
+    use tmux_grid::GridLineFlag;
+
     use super::super::state::testing::{TestHost, look, rows};
     use super::*;
-    use crate::Screen;
     use crate::screen_writer::testing::Recorder;
-    use crate::{GridLineFlag, ModeKey};
+    use crate::{ModeKey, Screen};
 
     /// An empty view mode of `sx` by `sy`.
     fn view(sx: u32, sy: u32) -> CopyMode {

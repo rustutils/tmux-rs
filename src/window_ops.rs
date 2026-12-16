@@ -16,14 +16,47 @@
 //! window, layout and spawn code.
 
 use std::ffi::CString;
+use std::mem::zeroed;
+use std::ptr::{null, null_mut};
 
+use crate::cmd::cmd_find::{cmd_find_from_session, cmd_find_from_winlink};
+use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_client, cmdq_get_current, cmdq_insert_hook};
 use crate::cmd::context::QuietError;
+use crate::cmd::window_op::{
+    Fit, LayoutChoice, LinkWindow, NewWindow, ResizeWindow, Step, WindowOp,
+};
+use crate::events::events_fire_window;
+use crate::format::format_single_bytes;
 use crate::global::with_links;
-use crate::cmd::window_op::{Fit, LayoutChoice, LinkWindow, NewWindow, ResizeWindow, Step, WindowOp};
-use crate::options::{options_set_number, options_get_number___};
-use crate::window_state::LayoutPick;
+use crate::layout::{
+    layout_old_format, layout_parse, layout_set_next, layout_set_previous, layout_set_select,
+    layout_spread_out,
+};
+use crate::links::WinlinkId;
+use crate::options::{options_get_number___, options_set_number};
 use crate::pane_ops::{filter_true, print_created, spawn_context_for, spawn_cwd};
-use crate::{cmdq_insert_hook, CmdqItem, window_from_id, window_set_name, server_redraw_window_borders, server_status_window, SPAWN_RESPAWN, SPAWN_EMPTY, SPAWN_KILL, spawn_window, server_redraw_window, winlink_window, server_kill_window, session_from_id, session_is_linked, server_unlink_window, recalculate_sizes, session_renumber_windows, server_status_session, SessionId, WinlinkId, winlink_of, winlink_swap_windows, MARKED_PANE, session_select, session_group_synchronize_from, server_redraw_session_group, cmdq_get_client, cmdq_get_current, session_step, cmd_find_from_session, CmdFindFlags, server_redraw_session, client_get_session, client_to_id, Session, Window, winlink_count, null_mut, server_renumber_all, winlink_shuffle_up, server_link_window, WindowSizeOption, default_window_size, recalculate_size, WindowId, PaneId, ClientId, server_unzoom_window, client_from_id, layout_old_format, layout_set_next, layout_set_previous, pane_from_id, layout_spread_out, layout_set_select, layout_parse, events_fire_window, winlink_find_by_index, format_single_bytes, session_set_current, SpawnFlags, SPAWN_DETACHED, null, cmd_find_from_winlink, server_status_session_group, window_active_pane, CmdFindState, zeroed};
+use crate::resize::{default_window_size, recalculate_size, recalculate_sizes};
+use crate::server::MARKED_PANE;
+use crate::server_client::{client_from_id, client_get_session, client_to_id};
+use crate::server_fn::{
+    server_kill_window, server_link_window, server_redraw_session, server_redraw_session_group,
+    server_redraw_window, server_redraw_window_borders, server_renumber_all, server_status_session,
+    server_status_session_group, server_status_window, server_unlink_window, server_unzoom_window,
+};
+use crate::session::{
+    session_from_id, session_group_synchronize_from, session_is_linked, session_renumber_windows,
+    session_select, session_set_current, session_step,
+};
+use crate::spawn::spawn_window;
+use crate::window::{
+    pane_from_id, window_active_pane, window_from_id, window_set_name, winlink_count,
+    winlink_find_by_index, winlink_of, winlink_shuffle_up, winlink_swap_windows, winlink_window,
+};
+use crate::window_state::LayoutPick;
+use crate::{
+    ClientId, CmdFindFlags, CmdFindState, PaneId, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_KILL,
+    SPAWN_RESPAWN, Session, SessionId, SpawnFlags, Window, WindowId, WindowSizeOption,
+};
 
 /// Carries out `op` for the queue item `item`. An error is the
 /// command's error, printed by the caller, or a

@@ -2,8 +2,7 @@
 //!
 //! The previous in-tree implementation moved verbatim to
 //! `protocol/src/imsg.rs` during the P2 extraction step. This shim
-//! keeps `use crate::compat::imsg::*` call sites throughout tmux-rs
-//! resolving unchanged.
+//! keeps the `crate::compat::imsg` paths of its callers working.
 
 // `pub use` here is a transitional re-export surface. Not every symbol
 // is consumed inside tmux-rs today, but all are part of the imsg API

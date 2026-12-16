@@ -28,13 +28,15 @@
 //! - **byte string helpers**: `utf8_decode` (C's `utf8_fromcstr`, as a
 //!   `Vec`) and `utf8_cstrwidth_`.
 
-use crate::{VisFlags, vis__, CStr};
+use std::ffi::CStr;
+
+use crate::compat::{VisFlags, vis__};
 
 // Re-export the core utf8 surface from `tmux-utf8`. External call sites
 // now use the safe method API (`Utf8Data::single`, `.encode()`, etc.).
 // The freestanding underscore-prefix fns are kept only for use inside
 // this file's own vis and cstring helpers.
-pub(crate) use tmux_utf8::{Utf8Data, Utf8State, utf8_set};
+pub(crate) use tmux_utf8::{Utf8Data, Utf8State};
 #[cfg(fuzzing)]
 use tmux_utf8::{utf8_append, utf8_open};
 

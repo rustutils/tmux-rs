@@ -11,10 +11,31 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use std::mem::{MaybeUninit, zeroed};
+use std::ptr::{NonNull, null_mut};
 use std::time::Duration;
 
+use tmux_event::{TimerHandle, timer_add};
+use tmux_grid::{GRID_DEFAULT_CELL, GridCell, GridFlag};
+
+use crate::arguments::Args;
+use crate::compat::strlcat;
+use crate::format::{format_create_defaults, format_free};
+use crate::libc::{strlen, time_t};
+use crate::links::WinlinkId;
 use crate::options::options_get_number_;
-use crate::{screen_write_puts, c, WindowMode, WindowModeFlags, Screen, time_t, TimerHandle, PaneId, timer_add, pane_ptr_from_id, libc, zeroed, null_mut, NonNull, WindowPaneFlags, WindowModeEntry, CmdFindState, Args, WindowPane, screen_placeholder, screen_size_x, screen_size_y, ModeFlag, screen_resize, Client, Session, WinlinkId, KeyCode, MouseEvent, window_pane_reset_mode, ScreenWriteCtx, format_create_defaults, GRID_DEFAULT_CELL, style_apply, window_pane_window, format_free, screen_write_start, strlcat, screen_write_clearscreen, MaybeUninit, GridCell, strlen, screen_write_cursormove, GridFlag, _s, screen_write_stop, screen_write_putc};
+use crate::screen::{screen_placeholder, screen_resize};
+use crate::screen_write::{
+    screen_write_clearscreen, screen_write_cursormove, screen_write_putc, screen_write_puts,
+    screen_write_start, screen_write_stop,
+};
+use crate::style::style_apply;
+use crate::window::{pane_ptr_from_id, window_pane_reset_mode, window_pane_window};
+use crate::{
+    _s, Client, CmdFindState, KeyCode, ModeFlag, MouseEvent, PaneId, Screen, ScreenWriteCtx,
+    Session, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, c, libc,
+    screen_size_x, screen_size_y,
+};
 
 pub static WINDOW_CLOCK_MODE: WindowMode = WindowMode {
     name: "clock-mode",

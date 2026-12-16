@@ -20,7 +20,8 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd::context::CmdArgs;
-use crate::{ClientId, PaneId, SessionId, WinlinkId};
+use crate::links::WinlinkId;
+use crate::{ClientId, PaneId, SessionId};
 
 /// What a pane command starts in a pane: the command (none for the
 /// default command), the -e variables and the -c directory.

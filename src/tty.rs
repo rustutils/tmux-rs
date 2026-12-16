@@ -11,20 +11,53 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use std::ffi::c_int;
+use std::os::fd::AsRawFd;
+use std::rc::Rc;
 use std::time::Duration;
 
-use crate::pane_terminal::PaneGeometry;
-use crate::screen_writer::{TtyCmd, TtyPos};
-use crate::tty_cmd::{Draw, Outcome, Overlay};
-use crate::tty_out::{CursorLook, DrawPlace, OutStyle, TtyCtx, TtyEnv, TtyOut, TtySink};
-use crate::global::{with_links, with_ttys};
-use crate::tty_fd::TtyFd;
 use rustix::termios::{InputModes, LocalModes, OutputModes, SpecialCodeIndex};
-use std::os::fd::AsRawFd;
-use crate::tty_shown::{ShownClients, ShownKey};
-use crate::{log_debug, c, Tty, TermFlags, c_int, ClientId, ThemeColours, Evbuffer, TtyFlags, tty_keys, ScreenCursorStyle, timer_add, client_from_id, server_client_lost, tty_keys_next, CLIENT_ALLREDRAWFLAGS, IoHandle, io_register, EV_WRITE, tty_term, EV_READ, tty_keys_build, TtyCodeCode, tty_term_has, time_t, tty_term_string, tty_term_string_ii, tty_term_string_i, tty_keys_free, Client, tty_term_apply_client_features, server_redraw_client, libc, GLOBAL_OPTIONS, streq_, WriteTarget, GridCell, ColourPalette, pane_ptr_from_id, GRID_DEFAULT_CELL, Colour, WindowPaneFlags, popup_redraw, session_has, client_get_session, window_pane_window, winlink_window, pane_layout_cell, ClientFlag, status_at_line, status_line_size, popup_place, ClientView, WindowId, Rc, clients_generation, clients_iter, Screen, overlay_cut, Image, WindowPane, ProgressBar, ModeFlag, server_client_get_pane, Window, VisibleRanges, HyperlinksRef, ptr_to_ref, memcpy__, window_active_pane};
-use crate::tty_out::{self};
+use tmux_event::{EV_READ, EV_WRITE, Evbuffer, IoHandle, io_register, timer_add};
+use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
+use tmux_types::{Colour, ThemeColours};
+
+use crate::colour::ColourPalette;
+use crate::global::{with_links, with_ttys};
+use crate::hyperlinks::HyperlinksRef;
+use crate::layout::pane_layout_cell;
+use crate::libc::{memcpy__, streq_, time_t};
 use crate::options::{global_option_number, options_get_string_};
+use crate::overlay::overlay_cut;
+use crate::pane_terminal::PaneGeometry;
+use crate::popup::{popup_place, popup_redraw};
+use crate::screen_writer::{TtyCmd, TtyPos};
+use crate::server::clients_iter;
+use crate::server_client::{
+    client_from_id, client_get_session, clients_generation, server_client_get_pane,
+    server_client_lost,
+};
+use crate::server_fn::server_redraw_client;
+use crate::session::session_has;
+use crate::status::{status_at_line, status_line_size};
+use crate::tmux::GLOBAL_OPTIONS;
+use crate::tty_cmd::{Draw, Outcome, Overlay};
+use crate::tty_fd::TtyFd;
+use crate::tty_keys::{tty_keys_build, tty_keys_free, tty_keys_next};
+use crate::tty_out::{
+    CursorLook, DrawPlace, OutStyle, TtyCtx, TtyEnv, TtyOut, TtySink, {self},
+};
+use crate::tty_shown::{ShownClients, ShownKey};
+use crate::tty_term::{
+    tty_term_apply_client_features, tty_term_has, tty_term_string, tty_term_string_i,
+    tty_term_string_ii,
+};
+use crate::window::{pane_ptr_from_id, window_active_pane, window_pane_window, winlink_window};
+use crate::window_visible::VisibleRanges;
+use crate::{
+    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, ClientView, Image, ModeFlag, ProgressBar,
+    Screen, ScreenCursorStyle, TermFlags, Tty, TtyCodeCode, TtyFlags, Window, WindowId, WindowPane,
+    WindowPaneFlags, WriteTarget, c, libc, ptr_to_ref, tty_keys, tty_term,
+};
 
 thread_local! {
     /// The file all terminal output is copied to, with -vv.

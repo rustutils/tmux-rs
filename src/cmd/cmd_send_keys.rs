@@ -27,7 +27,9 @@ use crate::cmd::options_access::OptionTree;
 use crate::compat::strtonum_;
 use crate::key_string::{key_string_lookup_bytes, key_string_lookup_name};
 use crate::utf8::utf8_decode;
-use crate::{KEYC_LITERAL, ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag, KeyCode};
+use crate::{
+    ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag, KEYC_LITERAL, KeyCode,
+};
 
 pub static CMD_SEND_KEYS_ENTRY: CmdEntry = CmdEntry {
     name: "send-keys",
@@ -276,7 +278,9 @@ mod tests {
 
     use super::*;
     use crate::cmd::context::testing::{TestHost, args, ctx, ctx_with, parts};
-    use crate::cmd::context::{ClientInfo, CmdCtxParts, CmdEffect, PaneInfo, PaneMode, SessionInfo};
+    use crate::cmd::context::{
+        ClientInfo, CmdCtxParts, CmdEffect, PaneInfo, PaneMode, SessionInfo,
+    };
     use crate::cmd::options_access::{OptionView, TestOptions};
     use crate::environ::Environ;
     use crate::{ClientId, KEYC_CTRL, PaneId, SessionId};

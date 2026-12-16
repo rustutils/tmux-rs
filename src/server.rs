@@ -11,17 +11,55 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use std::collections::BTreeMap;
+use std::ffi::{CStr, c_int};
+use std::mem::{size_of, zeroed};
+use std::ptr::null_mut;
 use std::time::Duration;
-use crate::compat::ACCESSPERMS;
+
+use tmux_event::{EV_READ, EventBase, IoHandle, TimerHandle, event_reinit, io_register, timer_add};
+use tmux_log::{fatal, fatalx, log_close, log_get_level};
+
+use crate::cmd::cmd_find::{cmd_find_clear_state, cmd_find_valid_state};
+use crate::cmd::cmd_queue::cmdq_next;
+use crate::compat::{ACCESSPERMS, strlcpy};
+use crate::control_notify::control_build_events;
+use crate::format_env::format_tidy_jobs;
+use crate::hooks::hooks_build_events;
+use crate::input_keys::input_key_build;
+use crate::job::{job_check_died, job_kill_all, job_still_running};
+use crate::key_bindings::key_bindings_init;
 use crate::libc::{
     AF_UNIX, ECHILD, ENAMETOOLONG, S_IRGRP, S_IROTH, S_IRUSR, S_IRWXG, S_IRWXO, S_IXGRP, S_IXOTH,
     S_IXUSR, SIG_BLOCK, SIG_SETMASK, SIGCONT, SIGTTIN, SIGTTOU, SOCK_STREAM, WIFEXITED,
-    WIFSIGNALED, WIFSTOPPED, WNOHANG, WSTOPSIG, WUNTRACED, accept, bind, chmod, close,
-    kill, killpg, listen, sigfillset, sigprocmask, sigset_t, sockaddr_storage,
-    sockaddr_un, socket, socklen_t, stat, strerror, strsignal, umask, unlink, waitpid,
+    WIFSIGNALED, WIFSTOPPED, WNOHANG, WSTOPSIG, WUNTRACED, accept, bind, chmod, close, errno, kill,
+    killpg, listen, pid_t, sigfillset, sigprocmask, sigset_t, sockaddr_storage, sockaddr_un,
+    socket, socklen_t, stat, strerror, strsignal, time_t, umask, unlink, waitpid,
 };
-use crate::{log_debug, errno, c, BTreeMap, ClientId, Client, ClientFlag, TmuxProc, null_mut, c_int, IoHandle, TimerHandle, CmdFindState, zeroed, time_t, Session, WinlinkId, WindowPane, cmd_find_clear_state, CmdFindFlags, SessionId, winlink_get, PaneId, session_from_id, pane_from_id, cmd_find_valid_state, strlcpy, socket_path, size_of, setblocking, get_timer, format_tidy_jobs, libc, timer_add, EventBase, CStr, proc_fork_and_daemon, log_close, proc_clear_signals, event_reinit, fatalx, proc_start, proc_set_signals, log_get_level, tty_create_log, input_key_build, WINDOWS, ALL_WINDOW_PANES, SESSIONS, key_bindings_init, control_build_events, hooks_build_events, message_log_reset, START_TIME, Timestamp, cstr_to_string_lossy, server_client_create, GLOBAL_OPTIONS, server_acl_init, proc_loop, job_kill_all, cmdq_next, server_client_loop, client_get_session, job_still_running, server_client_lost, ExitType, clients_moved, sessions_iter, session_destroy, fatal, server_acl_join, io_register, EV_READ, _s, proc_toggle_log, pid_t, windows_iter, window_panes, WindowPaneFlags, window_pane_wait_finish, spawn, window_pane_destroy_ready, server_destroy_pane, job_check_died};
-use crate::options::{options_set_number, options_get_number_};
+use crate::links::WinlinkId;
+use crate::message_log::message_log_reset;
+use crate::options::{options_get_number_, options_set_number};
+use crate::proc::{
+    TmuxProc, proc_clear_signals, proc_fork_and_daemon, proc_loop, proc_set_signals, proc_start,
+    proc_toggle_log,
+};
+use crate::server_acl::{server_acl_init, server_acl_join};
+use crate::server_client::{
+    client_get_session, clients_moved, server_client_create, server_client_loop, server_client_lost,
+};
+use crate::server_fn::server_destroy_pane;
+use crate::session::{SESSIONS, session_destroy, session_from_id, sessions_iter};
+use crate::timestamp::Timestamp;
+use crate::tmux::{GLOBAL_OPTIONS, START_TIME, get_timer, setblocking, socket_path};
+use crate::tty::tty_create_log;
+use crate::window::{
+    ALL_WINDOW_PANES, WINDOWS, pane_from_id, window_pane_destroy_ready, window_pane_wait_finish,
+    window_panes, windows_iter, winlink_get,
+};
+use crate::{
+    _s, Client, ClientFlag, ClientId, CmdFindFlags, CmdFindState, ExitType, PaneId, Session,
+    SessionId, WindowPane, WindowPaneFlags, c, cstr_to_string_lossy, libc, spawn,
+};
 
 /// The registry owns every client, by ID. `Box<Client>` gives a stable
 /// heap address, so a `*mut Client` from it is valid while the entry is

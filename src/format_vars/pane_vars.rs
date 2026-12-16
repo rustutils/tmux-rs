@@ -3,14 +3,17 @@
 //! screen a pane shows (cursor, history, modes) are in
 //! [`super::screen_vars`].
 
-use crate::Colour;
 use std::os::unix::ffi::OsStrExt as _;
 
+use tmux_types::Colour;
+
 use super::{VarValue, Vars};
+use crate::format::FormatType;
 use crate::layout::LayoutCellId;
 use crate::timestamp::Timestamp;
-use crate::{floating_pane_status, PaneLines, window_pane_is_floating, 
-    EXTENDED_KEY_MODES, PaneId, FormatType, ModeFlag, PaneStatus, ProgressBarState, Window,
+use crate::window::{floating_pane_status, window_pane_is_floating};
+use crate::{
+    EXTENDED_KEY_MODES, ModeFlag, PaneId, PaneLines, PaneStatus, ProgressBarState, Window,
     WindowModeFlags, WindowPane, WindowPaneFlags,
 };
 

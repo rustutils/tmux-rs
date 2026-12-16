@@ -20,11 +20,11 @@
 mod store;
 
 pub use self::store::{EventWaiter, EventWaiters, NotLocked, WaitChannels, WaitOutcome, Waiter};
-
-use crate::events::{Payload, Sink, events_add_sink, events_remove_sink};
+use crate::ClientId;
+use crate::cmd::cmd_queue::{ItemId, cmdq_continue};
 use crate::cmd::run::cmd_event_fired;
+use crate::events::{Payload, Sink, events_add_sink, events_remove_sink};
 use crate::global::{with_event_waiters, with_wait_channels};
-use crate::{ItemId, ClientId, cmdq_continue};
 
 /// Waits on channel `name` (or queues for its lock with `lock`).
 pub fn wait_channel_start(waiter: Waiter, name: &[u8], lock: bool) -> WaitOutcome {

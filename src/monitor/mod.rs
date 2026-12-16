@@ -25,11 +25,20 @@
 
 pub mod store;
 
+use std::ffi::CString;
+use std::ptr::{NonNull, null_mut};
+
 pub use self::store::{
     MonitorChange, MonitorFlags, MonitorKey, MonitorSet, MonitorTarget, Observation, monitor_parse,
 };
-
-use crate::{Client, Session, WinlinkId, WindowPane, FormatTree, format_create, null_mut, FormatFlags, format_defaults, NonNull, CString, format_expand, SessionId, format_free, window_pane_find_by_id, window_pane_window, window_find_by_id, winlink_window, window_panes};
+use crate::format::{
+    FormatFlags, FormatTree, format_create, format_defaults, format_expand, format_free,
+};
+use crate::links::WinlinkId;
+use crate::window::{
+    window_find_by_id, window_pane_find_by_id, window_pane_window, window_panes, winlink_window,
+};
+use crate::{Client, Session, SessionId, WindowPane};
 
 /// An item of a set, copied out so the set is not borrowed while formats
 /// are expanded.

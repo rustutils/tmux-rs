@@ -14,10 +14,28 @@
 //! Window sizes: `resize_window`, and the adapter that describes the
 //! clients for `src/window_size.rs`, which decides the sizes.
 
+use std::ffi::CStr;
+use std::ptr::null_mut;
+
+use crate::events::events_fire_window;
+use crate::layout::layout_resize;
+use crate::options::{options_get_number_, options_get_string_};
+use crate::server::clients_iter;
+use crate::server_client::{client_get_session, server_client_get_client_window};
+use crate::server_fn::server_redraw_window;
+use crate::session::{session_has, sessions_iter};
+use crate::status::{status_line_size, status_update_cache};
+use crate::tmux::GLOBAL_W_OPTIONS;
+use crate::tty::tty_update_window_offset;
+use crate::window::{
+    window_pane_ptr, window_resize, window_unzoom, window_zoom, windows_iter, winlink_window,
+};
 use crate::window_size::{Size, SizeClient, calculate_size, default_size, ignores_size};
 use crate::window_state::SizeChange;
-use crate::{log_debug, Window, WINDOW_MINIMUM, WINDOW_MAXIMUM, window_unzoom, layout_resize, window_resize, window_zoom, window_pane_ptr, tty_update_window_offset, server_redraw_window, events_fire_window, null_mut, Client, clients_iter, client_get_session, server_client_get_client_window, session_has, status_line_size, Session, WindowSizeOption, GLOBAL_W_OPTIONS, CStr, winlink_window, sessions_iter, status_update_cache, CLIENT_UNATTACHEDFLAGS, ClientFlag, windows_iter};
-use crate::options::{options_get_number_, options_get_string_};
+use crate::{
+    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, Session, WINDOW_MAXIMUM, WINDOW_MINIMUM, Window,
+    WindowSizeOption,
+};
 
 pub unsafe fn resize_window(w: *mut Window, mut sx: u32, mut sy: u32, xpixel: i32, ypixel: i32) {
     unsafe {

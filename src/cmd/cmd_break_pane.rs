@@ -72,9 +72,10 @@ fn cmd_break_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::PaneId;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
     use crate::cmd::context::{CmdEffect, PaneInfo};
-    use crate::{PaneId, WinlinkId};
+    use crate::links::WinlinkId;
 
     /// Runs break-pane from %1 in winlink 3 to index 5.
     fn run(flags: &[(char, Option<&str>)]) -> BreakPane {

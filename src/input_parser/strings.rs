@@ -3,13 +3,14 @@
 //! hyperlinks and the clipboard), application program commands (APC,
 //! which some programs use for the title) and screen's rename sequence.
 
+use tmux_grid::GridLineFlag;
+use tmux_types::COLOUR_FLAG_256;
 use tmux_utf8::utf8_is_valid;
 
 use super::{
     InputConfig, InputEffect, InputHost, InputOption, InputParser, RequestKind, ShellMark,
     osc_colour_reply,
 };
-use crate::GridLineFlag;
 use crate::compat::b64::b64_decode;
 use crate::screen_writer::{ScreenWriter, WriterSink};
 
@@ -293,7 +294,7 @@ impl InputParser {
 
             let (colour, next) = strsep(&cur[used + 1..]);
             if colour == b"?" {
-                let c = host.palette_get(idx | crate::COLOUR_FLAG_256);
+                let c = host.palette_get(idx | COLOUR_FLAG_256);
                 match osc_colour_reply(4, idx, c, self.input_end) {
                     Some(reply) => self.reply_bytes(host, reply),
                     // Not set by the program: the terminal knows.

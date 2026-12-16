@@ -25,14 +25,13 @@
 
 #![forbid(unsafe_code)]
 
-use crate::ByteText;
 use std::time::Duration;
 
 use crate::cmd::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
 use crate::cmd::wait::{JobDone, JobSpec, PreparedCommands, WaitOn};
+use crate::text_bytes::ByteText;
 use crate::{
-    PaneId, ArgsParse, ArgsParseType, CmdEntry, CmdEntryFlag, CmdFindFlags,
-    CmdFindType, CmdFlag,
+    ArgsParse, ArgsParseType, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag, PaneId,
 };
 
 pub static CMD_RUN_SHELL_ENTRY: CmdEntry = CmdEntry {
@@ -268,7 +267,6 @@ mod tests {
     use super::*;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts, printed, queued};
     use crate::cmd::context::{CmdEffect, PaneInfo};
-
     #[test]
     fn a_command_block_only_with_c() {
         let t = args(&[('C', None)], &[]);

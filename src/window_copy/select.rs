@@ -10,11 +10,11 @@
 
 use std::ffi::CStr;
 
-use super::state::{
-    CopyHost, CopyLook, CopyMode, CursorDrag, LineSel, SelFlag, WindowCopyRelPos,
-};
+use tmux_grid::{GridReader, WHITESPACE};
+
+use super::state::{CopyHost, CopyLook, CopyMode, CursorDrag, LineSel, SelFlag, WindowCopyRelPos};
+use crate::ModeKey;
 use crate::screen_writer::WriterSink;
-use crate::{GridReader, WHITESPACE, ModeKey};
 
 impl CopyMode {
     /// The place where the word before the cursor begins
@@ -468,9 +468,10 @@ impl CopyMode {
 
 #[cfg(test)]
 mod tests {
+    use tmux_types::Colour;
+
     use super::super::state::testing::{TestHost, look, mode, rows};
     use super::*;
-    use crate::Colour;
     use crate::screen::screen_selected;
     use crate::screen_writer::testing::Recorder;
 

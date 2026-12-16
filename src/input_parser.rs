@@ -33,13 +33,13 @@ mod strings;
 #[cfg(test)]
 mod tests;
 
-use crate::Colour;
+pub use requests::{Released, RequestKind};
+use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
+use tmux_types::Colour;
 use tmux_utf8::{Utf8Data, Utf8State};
 
+use crate::ModeFlag;
 use crate::screen_writer::{ScreenWriter, WriterSink};
-use crate::{GRID_DEFAULT_CELL, GridAttr, GridCell, ModeFlag};
-
-pub use requests::{Released, RequestKind};
 
 
 /// The cell the parser writes with and the character sets

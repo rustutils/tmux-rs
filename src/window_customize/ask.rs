@@ -6,13 +6,13 @@
 
 #![forbid(unsafe_code)]
 
-use crate::cmd::options_access::OptionTree;
-use crate::{KEYC_NONE, key_string_lookup_key};
-use crate::options::options_search;
-use crate::options::store::{OPTIONS_TABLE_IS_ARRAY, OPTIONS_TABLE_PANE, OptionType};
-
 use super::answer::{self, CustomizeHost};
 use super::state::{Item, Listed, Scope, Target, set_scope};
+use crate::KEYC_NONE;
+use crate::cmd::options_access::OptionTree;
+use crate::key_string::key_string_lookup_key;
+use crate::options::options_search;
+use crate::options::store::{OPTIONS_TABLE_IS_ARRAY, OPTIONS_TABLE_PANE, OptionType};
 
 /// How a prompt answers for its line: one of the functions in
 /// [`answer`], which says whether the answer changed something.
@@ -228,9 +228,10 @@ mod tests {
     use super::*;
     use crate::cmd::options_access::TestOptions;
     use crate::environ::EnvironFlags;
+    use crate::links::WinlinkId;
     use crate::options::store::ArrayKey;
     use crate::window_customize::answer::tests::{Host, array, option, plain};
-    use crate::{PaneId, SessionId, WindowId, WinlinkId, KeyCode};
+    use crate::{KeyCode, PaneId, SessionId, WindowId};
 
     const TARGET: Target = Target {
         session: Some(SessionId(1)),

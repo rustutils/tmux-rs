@@ -77,9 +77,10 @@ fn cmd_swap_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::PaneId;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
     use crate::cmd::context::{CmdEffect, PaneInfo};
-    use crate::{PaneId, WinlinkId};
+    use crate::links::WinlinkId;
 
     fn pane(id: u32) -> PaneInfo {
         PaneInfo {

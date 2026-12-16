@@ -16,9 +16,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::ByteText;
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, MessageLook};
 use crate::compat::strtonum_;
+use crate::text_bytes::ByteText;
 use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 /// The message without -F or an argument.
@@ -179,7 +179,8 @@ mod tests {
     use crate::cmd::context::testing::{TestHost, args, ctx, ctx_with, parts, printed};
     use crate::cmd::context::{ClientInfo, CmdCtxParts, CmdEffect, PaneInfo, SessionInfo};
     use crate::environ::Environ;
-    use crate::{ClientId, PaneId, SessionId, WinlinkId};
+    use crate::links::WinlinkId;
+    use crate::{ClientId, PaneId, SessionId};
 
     fn client(id: u64, control: bool) -> ClientInfo {
         ClientInfo {

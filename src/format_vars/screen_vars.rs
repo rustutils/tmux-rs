@@ -4,9 +4,12 @@
 //! look, bracketed paste and the extended keys read the screen the
 //! pane shows now, a mode's while it is in one (C's `wp->screen`).
 
+use tmux_grid::GridFlag;
+use tmux_types::Colour;
+
 use super::pane_vars::of_pane;
 use super::{VarValue, Vars};
-use crate::{ALL_MOUSE_MODES, Colour, GridFlag, ModeFlag, Screen, ScreenCursorStyle, WindowPane};
+use crate::{ALL_MOUSE_MODES, ModeFlag, Screen, ScreenCursorStyle, WindowPane};
 
 /// A value of the screen the lookup's pane shows now.
 fn of_shown(v: &Vars<'_>, f: impl FnOnce(&Screen) -> VarValue) -> VarValue {

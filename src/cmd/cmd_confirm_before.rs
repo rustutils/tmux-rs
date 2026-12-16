@@ -130,9 +130,8 @@ fn cmd_confirm_before_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 mod tests {
     use super::*;
     use crate::ClientId;
-    use crate::cmd::context::CmdEffect;
-    use crate::cmd::context::testing::{args, ctx_with, parts, queued, TestHost};
-    use crate::cmd::context::ClientInfo;
+    use crate::cmd::context::testing::{TestHost, args, ctx_with, parts, queued};
+    use crate::cmd::context::{ClientInfo, CmdEffect};
     use crate::prompt::KeyResult;
 
     fn host(command: &str) -> TestHost {

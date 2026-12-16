@@ -18,12 +18,12 @@
 
 #![forbid(unsafe_code)]
 
-use crate::ByteText;
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
 use crate::cmd::options_access::{OptionTree, OptionView, scope_from_flags, scope_from_name};
-use crate::options::store::{ArrayKey, MatchError};
 use crate::options::options_match;
+use crate::options::store::{ArrayKey, MatchError};
 use crate::options_table::OPTIONS_TABLE;
+use crate::text_bytes::ByteText;
 use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_SHOW_OPTIONS_ENTRY: CmdEntry = CmdEntry {
@@ -317,12 +317,13 @@ fn show_all(ctx: &mut CmdCtx<'_>, which: Show, scope: i32, tree: OptionTree) {
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
     use super::*;
+    use crate::SessionId;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts, printed};
     use crate::cmd::context::{CmdResult, SessionInfo};
     use crate::cmd::options_access::{MonitorView, TestOptions};
-    use crate::SessionId;
-    use std::rc::Rc;
 
     const S: OptionTree = OptionTree::Session(SessionId(1));
     const G: OptionTree = OptionTree::GlobalSession;

@@ -11,20 +11,126 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::ffi::{CStr, CString, c_uint, c_void};
+use std::mem::{size_of, zeroed};
+use std::path::PathBuf;
+use std::ptr::{NonNull, null, null_mut};
+use std::sync::atomic;
 use std::time::Duration;
 
-use crate::global::with_ttys;
-use crate::{log_debug, control_write, file_print, c, cmdq_get_callback, cmdq_error, clients_iter, CLIENT_UNATTACHEDFLAGS, ClientId, Client, ClientOverlay, timer_add, window_update_focus, winlink_window, server_redraw_client, TtyFlags, ALL_WINDOW_PANES, NonNull, KeyTableRef, key_table_touch, key_table_activity, KeyBinding, KeyCode, key_bindings_get, Tty, TtySize, ThemeColours, tty_term, tty_out, tty, Timestamp, PeerId, CmdqList, BTreeMap, colour, Environ, ProgressBar, tty_features, ClientView, status_line, Screen, GridCell, ClientFlag, ExitType, MsgType, CmdFindState, setblocking, NEXT_CLIENT_ID, CLIENT_REGISTRY, proc_add_peer, SERVER_PROC, PeerHandler, _PATH_TTY, libc, tty_term_create, tty_open, tty_close, GLOBAL_OPTIONS, format_create, null_mut, FORMAT_NONE, FormatFlags, format_defaults, Colour, COLOUR_THEME_TABLE, format_expand, format_free, events_fire_client, tty_invalidate, tty_repeat_requests, windows_iter, Session, session_from_id, SessionId, recalculate_sizes, session_update_activity, session_theme_changed, winlink_remove_flags, WINLINK_ALERTFLAGS, alerts_check_session, tty_update_client_offset, status_timer_start, server_check_unattached, server_update_socket, CFG_CLIENT, status_prompt_clear, status_message_clear, file_fire_done, ClientFile, cmdq_next, control_stop, tty_free, status_free, input_cancel_requests, format_lost_client, proc_remove_peer, server_add_accept, defer, tty_stop_tty, proc_send, CLIENT_NODETACHFLAGS, strlen, GLOBAL_S_OPTIONS, checkshell_, _PATH_BSHELL, KeyEvent, Keyc, KEYC_CLICK_TIMEOUT, MouseDrag, window_copy_drag_release, window_pane_find_by_id, server_kill_pane, PaneId, window_redraw_active_switch, window_set_active_pane, server_redraw_window_borders, server_status_window, KEYC_UNKNOWN, log_get_level, key_string_lookup_key, StyleRange, RangeType, winlink_find_by_index, session_find_by_id, WindowPane, window_pane_window, window_pane_visible, window_pane_is_floating, window_pane_get_pane_lines, PaneLines, window_pane_get_pane_status, window_pane_ptr, status_at_line, status_line_size, window_get_pane_status, WindowPaneFlags, KEYC_MASK_KEY, tty_term_has, TtyCodeCode, WindowSizeOption, recalculate_size, CmdqItem, CmdRetval, cmdq_get_client, WindowModeEntry, zeroed, WinlinkId, window_copy_drag_update, KEYC_IS_MOUSE, cmd_find_from_mouse, CmdFindFlags, cmd_find_from_client, pane_from_id, KEYC_SENT, CStr, server_status_client, key_bindings_dispatch, window_pane_paste, KEYC_NONE, window_pane_key, KEYC_IS_PASTE, server_destroy_pane, window_menu, menu_key, menu_close, window_active_pane, KEYC_CTRL, status_prompt_key, pane_prompt, window_panes, cmdq_insert_after, cmdq_get_key, cmdq_append, check_window_name, window_pane_send_theme_update, Window, resize_window, pane_ptr_from_id, window_pane_send_resize, WindowPaneOffset, control_pane_offset, window_pane_get_new_data, EVBUFFER_LENGTH, evbuffer_drain, window_pane_arm_read, ModeFlag, status_prompt_screen_line, ALL_MOUSE_MODES, tty_region_off, tty_margin_off, CURSOR_MODES, tty_cursor, tty_update_mode, tty_reset, tty_sync_end, control_discard_all, control_discard, control_all_done, null, RefCell, TimerHandle, CLIENT_ALLREDRAWFLAGS, redraw_pane, redraw_screen, format_expand_time, tty_set_title, tty_set_path, tty_set_progress_bar, Imsg, proc_kill_peer, tty_resize, tty_start_tty, file_write_ready, file_write_done, file_read_data, file_read_done, c_void, cmd_list_all_have, CmdFlag, cmdq_get_command, control_ready, tty_send_requests, MsgCommand, CString, size_of, memcpy__, cmd_unpack_argv, args_from_vector, cmd_parse_from_arguments, cmd_list_free, cmdq_get_error, PathBuf, find_home, EnvironFlags, control_start, tty_init, CFG_FINISHED, atomic, start_cfg, streq_, control_reset_offsets, c_uint, ClientWindow, Evbuffer, EVBUFFER_DATA, utf8_stravisx, VisFlags, evbuffer_add, utf8_sanitize, _s, file_print_buffer, window_copy_view_mode, evbuffer_readline, window_copy_add};
-use crate::client_keys::{Bound, ClientKeys, KeyAction, KeyEnv, KeyOptions};
-use crate::key_bytes::KeyBytes;
-use crate::client_mouse::{ClickTimer, ClientMouse, MouseView, PaneBox, PaneRange, StatusHit, StatusRange};
-use crate::options::option_id;
-use crate::prompt::KeyResult;
-use crate::{
-    compat::imsg::{IMSG_HEADER_SIZE, imsg_get_fd},
-    options::options_get_number_,
+use tmux_event::{
+    EVBUFFER_DATA, EVBUFFER_LENGTH, Evbuffer, TimerHandle, defer, evbuffer_add, evbuffer_drain,
+    evbuffer_readline, timer_add,
 };
-use crate::options::{options_get_string_id, options_get_string_, options_get_number_id, options_set_number, options_get_command};
+use tmux_grid::GridCell;
+use tmux_log::log_get_level;
+use tmux_protocol::{MsgCommand, MsgType};
+use tmux_style::{RangeType, StyleRange};
+use tmux_types::{COLOUR_THEME_TABLE, Colour, ThemeColours};
+
+use crate::alerts::alerts_check_session;
+use crate::arguments::args_from_vector;
+use crate::cfg::{CFG_CLIENT, CFG_FINISHED, start_cfg};
+use crate::client_keys::{Bound, ClientKeys, KeyAction, KeyEnv, KeyOptions};
+use crate::client_mouse::{
+    ClickTimer, ClientMouse, MouseView, PaneBox, PaneRange, StatusHit, StatusRange,
+};
+use crate::cmd::cmd_find::{cmd_find_from_client, cmd_find_from_mouse};
+use crate::cmd::cmd_queue::{
+    CmdqItem, CmdqList, cmdq_append, cmdq_error, cmdq_get_callback, cmdq_get_client,
+    cmdq_get_command, cmdq_get_error, cmdq_get_key, cmdq_insert_after, cmdq_next,
+};
+use crate::cmd::{cmd_list_all_have, cmd_list_free, cmd_unpack_argv};
+use crate::cmd_parse::cmd_parse_from_arguments;
+use crate::compat::VisFlags;
+use crate::compat::imsg::{IMSG_HEADER_SIZE, Imsg, imsg_get_fd};
+use crate::control::{
+    control_all_done, control_discard, control_discard_all, control_pane_offset, control_ready,
+    control_reset_offsets, control_start, control_stop, control_write,
+};
+use crate::environ::{Environ, EnvironFlags};
+use crate::events::events_fire_client;
+use crate::file::{
+    file_fire_done, file_print, file_print_buffer, file_read_data, file_read_done, file_write_done,
+    file_write_ready,
+};
+use crate::format::{
+    FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand, format_expand_time,
+    format_free,
+};
+use crate::format_env::format_lost_client;
+use crate::global::with_ttys;
+use crate::input::input_cancel_requests;
+use crate::key_bindings::{
+    KeyBinding, KeyTableRef, key_bindings_dispatch, key_bindings_get, key_table_activity,
+    key_table_touch,
+};
+use crate::key_bytes::KeyBytes;
+use crate::key_string::key_string_lookup_key;
+use crate::libc::{memcpy__, streq_, strlen};
+use crate::links::WinlinkId;
+use crate::menu::{menu_close, menu_key, window_menu};
+use crate::names::check_window_name;
+use crate::options::{
+    option_id, options_get_command, options_get_number_, options_get_number_id,
+    options_get_string_, options_get_string_id, options_set_number,
+};
+use crate::overlay::ClientOverlay;
+use crate::proc::{
+    PeerHandler, PeerId, proc_add_peer, proc_kill_peer, proc_remove_peer, proc_send,
+};
+use crate::prompt::KeyResult;
+use crate::resize::{recalculate_size, recalculate_sizes, resize_window};
+use crate::screen_redraw::{redraw_pane, redraw_screen};
+use crate::server::{
+    CLIENT_REGISTRY, NEXT_CLIENT_ID, SERVER_PROC, clients_iter, server_add_accept,
+    server_update_socket,
+};
+use crate::server_fn::{
+    server_check_unattached, server_destroy_pane, server_kill_pane, server_redraw_client,
+    server_redraw_window_borders, server_status_client, server_status_window,
+};
+use crate::session::{
+    session_find_by_id, session_from_id, session_theme_changed, session_update_activity,
+};
+use crate::status::{
+    status_at_line, status_free, status_line_size, status_message_clear, status_prompt_clear,
+    status_prompt_key, status_prompt_screen_line, status_timer_start,
+};
+use crate::timestamp::Timestamp;
+use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, checkshell_, find_home, setblocking};
+use crate::tty::{
+    tty_close, tty_cursor, tty_free, tty_init, tty_invalidate, tty_margin_off, tty_open,
+    tty_region_off, tty_repeat_requests, tty_reset, tty_resize, tty_send_requests, tty_set_path,
+    tty_set_progress_bar, tty_set_title, tty_start_tty, tty_stop_tty, tty_sync_end,
+    tty_update_client_offset, tty_update_mode,
+};
+use crate::tty_term::{tty_term_create, tty_term_has};
+use crate::utf8::{utf8_sanitize, utf8_stravisx};
+use crate::window::{
+    ALL_WINDOW_PANES, pane_from_id, pane_ptr_from_id, window_active_pane, window_get_pane_status,
+    window_pane_arm_read, window_pane_find_by_id, window_pane_get_new_data,
+    window_pane_get_pane_lines, window_pane_get_pane_status, window_pane_is_floating,
+    window_pane_key, window_pane_paste, window_pane_ptr, window_pane_send_resize,
+    window_pane_send_theme_update, window_pane_visible, window_pane_window, window_panes,
+    window_redraw_active_switch, window_set_active_pane, window_update_focus, windows_iter,
+    winlink_find_by_index, winlink_remove_flags, winlink_window,
+};
+use crate::window_copy::{
+    window_copy_add, window_copy_drag_release, window_copy_drag_update, window_copy_view_mode,
+};
+use crate::{
+    _PATH_BSHELL, _PATH_TTY, _s, ALL_MOUSE_MODES, CLIENT_ALLREDRAWFLAGS, CLIENT_NODETACHFLAGS,
+    CLIENT_UNATTACHEDFLAGS, CURSOR_MODES, Client, ClientFile, ClientFlag, ClientId, ClientView,
+    ClientWindow, CmdFindFlags, CmdFindState, CmdFlag, CmdRetval, ExitType, KEYC_CLICK_TIMEOUT,
+    KEYC_CTRL, KEYC_IS_MOUSE, KEYC_IS_PASTE, KEYC_MASK_KEY, KEYC_NONE, KEYC_SENT, KEYC_UNKNOWN,
+    KeyCode, KeyEvent, Keyc, ModeFlag, MouseDrag, PaneId, PaneLines, ProgressBar, Screen, Session,
+    SessionId, Tty, TtyCodeCode, TtyFlags, TtySize, WINLINK_ALERTFLAGS, Window, WindowModeEntry,
+    WindowPane, WindowPaneFlags, WindowPaneOffset, WindowSizeOption, c, colour, libc, pane_prompt,
+    status_line, tty, tty_features, tty_out, tty_term,
+};
 
 /// Number of attached clients.
 pub unsafe fn server_client_how_many() -> u32 {

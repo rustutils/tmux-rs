@@ -21,8 +21,21 @@
 //! should see it. The text and the rules for who gets what follow tmux
 //! 3.8's control-notify.c.
 
+use std::ptr::{NonNull, null_mut};
+
+use crate::control::control_notify_write;
 use crate::events::{Payload, Sink, events_add_sink};
-use crate::{control_notify_write, Client, ClientFlag, clients_iter, client_get_session, window_from_id, window_active_pane, client_from_id, session_from_id, winlink_window, Window, winlink_find_by_window, WindowId, format_create, null_mut, FORMAT_NONE, FormatFlags, format_defaults, NonNull, format_expand, format_free, winlink_find_by_window_id};
+use crate::format::{
+    FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand, format_free,
+};
+use crate::server::clients_iter;
+use crate::server_client::{client_from_id, client_get_session};
+use crate::session::session_from_id;
+use crate::window::{
+    window_active_pane, window_from_id, winlink_find_by_window, winlink_find_by_window_id,
+    winlink_window,
+};
+use crate::{Client, ClientFlag, Window, WindowId};
 
 /// The events control clients are told about.
 const CONTROL_EVENTS: [&str; 14] = [

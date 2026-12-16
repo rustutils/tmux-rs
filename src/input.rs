@@ -43,9 +43,22 @@
 //! they happen where C does them and never while the writer holds the
 //! screen. A pane's parser lives in its `PaneTerminal`. A popup or copy
 //! mode has an `InputCtx` of its own.
+use std::ffi::CString;
+use std::mem::zeroed;
+use std::ptr::{NonNull, null_mut};
 use std::time::Duration;
 
+use tmux_event::{Evbuffer, timer_add};
+use tmux_grid::GridCell;
+use tmux_types::Colour;
+
+use crate::alerts::alerts_queue;
+use crate::cmd::cmd_find::cmd_find_from_pane;
+use crate::colour::{
+    ColourPalette, colour_palette_clear, colour_palette_get, colour_palette_set, colour_parse_x11,
+};
 use crate::compat::b64::b64_encode;
+use crate::events::events_fire_pane;
 use crate::input_parser::{
     InputConfig, InputEffect, InputEnd, InputHost, InputOption, InputParser, Released, RequestKind,
     ShellMark, ThemeRequest, osc_colour_reply,
@@ -54,7 +67,29 @@ use crate::options::{
     options_get_number_, options_get_only, options_remove_or_default, options_set_number,
 };
 use crate::pane_terminal::PaneView;
-use crate::{log_debug, c, ClientId, WindowPane, Evbuffer, ColourPalette, GLOBAL_W_OPTIONS, GLOBAL_OPTIONS, get_timer, colour_palette_get, Colour, colour_palette_set, colour_palette_clear, WindowPaneFlags, CString, colour_parse_x11, PaneId, pane_ptr_from_id, pane_id_from_ptr, timer_add, Client, screen_write_stop_sync, clients_iter, ScreenWriteCtx, screen_write_start_pane, screen_write_start, screen_write_reset, screen_write_stop, window_pane_window, with_writer, events_fire_pane, alerts_queue, NonNull, WindowFlag, server_redraw_window_borders, server_status_window, client_from_id, tty_set_selection, paste_add, null_mut, screen_write_setselection, paste_get_top, window_pane_get_bg, screen_write_start_sync, libc, window_pane_get_theme, colour, CmdFindState, zeroed, cmd_find_from_pane, CmdFindFlags, session_from_id, winlink_get, window_set_name, window_pane_get_new_data, window_pane_update_used_data, window_update_activity, Screen, WriteTarget, screen_write_start_target, window_pane_get_fg_control_client, GridCell, tty_default_colours, window_pane_get_fg, CLIENT_UNATTACHEDFLAGS, client_get_session, session_has, TtyFlags, ClientInputRequest, tty_puts, tty_putcode_ss, TtyCodeCode, window_pane_arm_write};
+use crate::paste::{paste_add, paste_get_top};
+use crate::screen_write::{
+    screen_write_reset, screen_write_setselection, screen_write_start, screen_write_start_pane,
+    screen_write_start_sync, screen_write_start_target, screen_write_stop, screen_write_stop_sync,
+    with_writer,
+};
+use crate::server::clients_iter;
+use crate::server_client::{client_from_id, client_get_session};
+use crate::server_fn::{server_redraw_window_borders, server_status_window};
+use crate::session::{session_from_id, session_has};
+use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
+use crate::tty::{tty_default_colours, tty_putcode_ss, tty_puts, tty_set_selection};
+use crate::window::{
+    pane_id_from_ptr, pane_ptr_from_id, window_pane_arm_write, window_pane_get_bg,
+    window_pane_get_fg, window_pane_get_fg_control_client, window_pane_get_new_data,
+    window_pane_get_theme, window_pane_update_used_data, window_pane_window, window_set_name,
+    window_update_activity, winlink_get,
+};
+use crate::{
+    CLIENT_UNATTACHEDFLAGS, Client, ClientId, ClientInputRequest, CmdFindFlags, CmdFindState,
+    PaneId, Screen, ScreenWriteCtx, TtyCodeCode, TtyFlags, WindowFlag, WindowPane, WindowPaneFlags,
+    WriteTarget, c, colour, libc,
+};
 
 /// The parser of a screen that is not a pane's: a popup's, or the one
 /// copy mode keeps a pane's output in. Made by [`input_init`].
@@ -962,9 +997,11 @@ pub fn fuzz_input_parse(data: &[u8]) {
 
     INIT.call_once(|| unsafe {
         // Input parser needs global options for some escape sequence handling.
+        use crate::options::store::{
+            OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
+        };
         use crate::options::{options_create, options_default};
         use crate::options_table::OPTIONS_TABLE;
-        use crate::{OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW};
         use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
 
         GLOBAL_OPTIONS = options_create(null_mut());
@@ -1014,12 +1051,14 @@ mod tests {
     //! buffer, colours the palette, links the screen's hyperlinks. The
     //! parser itself is tested in `input_parser`.
 
-    use crate::colour_palette_init;
-    use crate::OPTIONS_TABLE_WINDOW;
-    use crate::OPTIONS_TABLE_SESSION;
-    use crate::OPTIONS_TABLE_SERVER;
-    use crate::OPTIONS_TABLE;
+    use tmux_event::Evbuffer;
+
     use super::*;
+    use crate::colour::colour_palette_init;
+    use crate::options::store::{
+        OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
+    };
+    use crate::options_table::OPTIONS_TABLE;
 
     /// The option globals and the writer's free list are not thread
     /// safe, so these tests run one at a time.

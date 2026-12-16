@@ -11,17 +11,72 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::options::option_id;
-use crate::compat::HOST_NAME_MAX;
-use crate::libc::{
-    FIONREAD, FNM_CASEFOLD, TIOCSWINSZ, close, fnmatch, gethostname, ioctl,
-    isspace, memset, regcomp, regex_t, regexec, regfree, winsize,
+use std::collections::BTreeMap;
+use std::ffi::{CStr, CString, c_int, c_uchar, c_void};
+use std::mem::{MaybeUninit, size_of, zeroed};
+use std::ptr::{NonNull, null_mut};
+use std::sync::atomic;
+use std::sync::atomic::AtomicU32;
+
+use tmux_event::{
+    EV_READ, EV_WRITE, EVBUFFER_DATA, EVBUFFER_LENGTH, Evbuffer, evbuffer_drain, io_register,
 };
+use tmux_grid::{GRID_DEFAULT_CELL, GridCell, grid_cells_look_equal};
+use tmux_log::{fatal, fatalx};
+use tmux_types::Colour;
+
+use crate::alerts::alerts_queue;
+use crate::arguments::{Args, args_has};
+use crate::cmd::cmd_queue::{CmdqItem, ItemId, cmdq_continue, cmdq_get_client};
+use crate::colour::{
+    colour_palette_free, colour_palette_from_option, colour_palette_get, colour_palette_init,
+};
+use crate::compat::{HOST_NAME_MAX, strtonum_};
+use crate::control::control_write_output;
+use crate::events::{events_fire_pane, events_fire_window};
+use crate::file::{file_cancel, file_read};
+use crate::global::with_links;
+use crate::input::{input_free_pane, input_init_pane, input_parse_buffer, input_parse_pane};
+use crate::input_keys::input_key_pane;
+use crate::layout::{Layout, layout_apply};
+use crate::libc::{
+    FIONREAD, FNM_CASEFOLD, REG_EXTENDED, REG_ICASE, TIOCSWINSZ, close, fnmatch, gethostname,
+    ioctl, isspace, memset, regcomp, regex_t, regexec, regfree, winsize,
+};
+use crate::links::{Winlink, WinlinkId};
+use crate::menu::{menu_destroy, menu_resize};
+use crate::options::{
+    Options, option_id, options_create, options_free, options_get_number___, options_get_number_id,
+};
+use crate::overlay::ClientOverlay;
+use crate::screen::screen_resize;
+use crate::screen_redraw::redraw_invalidate_scene;
+use crate::screen_write::screen_write_stop_sync;
+use crate::server::{MARKED_PANE, clients_iter, server_clear_marked};
+use crate::server_client::client_get_session;
+use crate::server_fn::{
+    server_destroy_pane, server_kill_pane, server_redraw_window, server_redraw_window_borders,
+    server_status_window,
+};
+use crate::session::session_has;
+use crate::style::style_apply;
+use crate::timestamp::Timestamp;
+use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_W_OPTIONS, setblocking};
+use crate::tty::{tty_default_colours, tty_update_window_offset};
 #[cfg(feature = "utempter")]
 use crate::utempter::utempter_remove_record;
-use crate::{log_debug, c, Windows, BTreeMap, WindowId, Window, AtomicU32, WindowPaneTree, PaneId, WindowPane, ItemId, ClientFile, Winlink, WinlinkId, SessionId, fatalx, null_mut, PaneStatus, WindowModeFlags, WindowPaneFlags, PaneLines, PANE_STATUS_TOP_FLOATING, PANE_STATUS_BOTTOM_FLOATING, WinlinkFlags, strtonum_, NonNull, Timestamp, alerts_queue, WindowFlag, MaybeUninit, WindowState, GLOBAL_W_OPTIONS, atomic, window_set_fill_cells, Layout, menu_destroy, libc, _s, events_fire_window, clean_name, CStr, menu_resize, server_redraw_window, redraw_invalidate_scene, size_of, fatal, clients_iter, client_get_session, ClientFlag, ClientOverlay, ModeFlag, events_fire_pane, WindowEvent, GLOBAL_OPTIONS, tty_update_window_offset, layout_apply, colour_palette_get, Colour, grid_cells_look_equal, ptr_to_ref, SpawnFlags, SPAWN_BEFORE, SPAWN_FULLSIZE, SPAWN_FLOATING, MARKED_PANE, server_clear_marked, zeroed, colour_palette_init, colour_palette_from_option, Screen, cmdq_continue, pane_prompt, input_free_pane, colour_palette_free, server_destroy_pane, WindowPaneOffset, io_register, EV_WRITE, control_write_output, input_parse_pane, EV_READ, c_void, setblocking, input_init_pane, screen_write_stop_sync, WindowPaneResize, screen_resize, WindowMode, CmdFindState, Args, WindowModeEntry, args_has, server_redraw_window_borders, server_status_window, server_kill_pane, KeyCode, input_key_pane, KEYC_MASK_KEY, Keyc, Client, Session, MouseEvent, KEYC_IS_MOUSE, KEYC_MASK_FLAGS, GridCell, tty_default_colours, CLIENT_UNATTACHEDFLAGS, session_has, colour, window_visible, CString, REG_ICASE, REG_EXTENDED, screen_size_y, screen_size_x, c_int, Direction, PaneSpot, Evbuffer, c_uchar, EVBUFFER_DATA, EVBUFFER_LENGTH, file_cancel, input_parse_buffer, evbuffer_drain, CmdqItem, cmdq_get_client, file_read, Options, GRID_DEFAULT_CELL, style_apply};
-use crate::global::with_links;
-use crate::options::{options_create, options_free, options_get_number___, options_get_number_id};
+use crate::window_border::window_set_fill_cells;
+use crate::window_state::{Direction, PaneSpot, WindowEvent, WindowState};
+use crate::{
+    _s, CLIENT_UNATTACHEDFLAGS, Client, ClientFile, ClientFlag, CmdFindState, KEYC_IS_MOUSE,
+    KEYC_MASK_FLAGS, KEYC_MASK_KEY, KeyCode, Keyc, ModeFlag, MouseEvent,
+    PANE_STATUS_BOTTOM_FLOATING, PANE_STATUS_TOP_FLOATING, PaneId, PaneLines, PaneStatus,
+    SPAWN_BEFORE, SPAWN_FLOATING, SPAWN_FULLSIZE, Screen, Session, SessionId, SpawnFlags, Window,
+    WindowFlag, WindowId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane,
+    WindowPaneFlags, WindowPaneOffset, WindowPaneResize, WindowPaneTree, Windows, WinlinkFlags, c,
+    clean_name, colour, libc, pane_prompt, ptr_to_ref, screen_size_x, screen_size_y,
+    window_visible,
+};
 
 /// Default pixel cell sizes.
 pub const DEFAULT_XPIXEL: u32 = 16;

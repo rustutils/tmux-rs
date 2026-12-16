@@ -37,11 +37,11 @@
 
 use crate::key_codes::{KeyType, MouseLocation, mouse_key_at};
 use crate::{
-    KEYC_CTRL, KEYC_META, KEYC_SHIFT, KEYC_UNKNOWN, MOUSE_BUTTON_1, MOUSE_BUTTON_2,
+    KEYC_CTRL, KEYC_META, KEYC_SHIFT, KEYC_UNKNOWN, KeyCode, Keyc, MOUSE_BUTTON_1, MOUSE_BUTTON_2,
     MOUSE_BUTTON_3, MOUSE_BUTTON_6, MOUSE_BUTTON_7, MOUSE_BUTTON_8, MOUSE_BUTTON_9,
     MOUSE_BUTTON_10, MOUSE_BUTTON_11, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_MASK_CTRL, MOUSE_MASK_META,
-    MOUSE_MASK_SHIFT, MOUSE_RELEASE, MOUSE_WHEEL, MOUSE_WHEEL_UP, MouseDrag, KeyCode, Keyc,
-    MouseEvent, PaneStatus,
+    MOUSE_MASK_SHIFT, MOUSE_RELEASE, MOUSE_WHEEL, MOUSE_WHEEL_UP, MouseDrag, MouseEvent,
+    PaneStatus,
 };
 
 /// Where the click sequence is: the timer of a click runs until it

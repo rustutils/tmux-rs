@@ -14,8 +14,6 @@
 //! Sixel images (`image-sixel.c`): read from what a pane writes, cut
 //! and scaled to what a terminal shows, and written out again.
 
-use crate::log_debug;
-
 /// The colour registers a pane may use, as tmux answers when asked.
 pub const SIXEL_COLOUR_REGISTERS: u32 = 1024;
 const SIXEL_WIDTH_LIMIT: u32 = 10000;

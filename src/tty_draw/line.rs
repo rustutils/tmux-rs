@@ -7,7 +7,11 @@
 //! [`LineSink`]'s business, so nothing here knows a terminal.
 #![forbid(unsafe_code)]
 
-use crate::{Colour, GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag, GridLineFlag, Screen, screen_selected_cell};
+use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag, GridLineFlag};
+use tmux_types::Colour;
+
+use crate::Screen;
+use crate::screen::screen_selected_cell;
 
 /// The most bytes of text collected before a run is written. tmux uses a
 /// buffer of this size.

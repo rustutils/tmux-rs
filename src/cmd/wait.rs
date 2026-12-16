@@ -34,10 +34,10 @@ use std::time::Duration;
 use super::context::{CmdCtx, CmdResult};
 use super::overlay_op::PopupSpec;
 use crate::arguments::CommandsState;
+use crate::cmd::CmdList;
 use crate::prompt::KeyResult;
 use crate::prompt_history::PromptType;
-use crate::cmd::CmdList;
-use crate::{ClientId, PaneId, SessionId, PromptFlags};
+use crate::{ClientId, PaneId, PromptFlags, SessionId};
 
 /// What runs when a delay is over.
 pub type DelayThen = Box<dyn FnOnce(&mut CmdCtx<'_>) -> CmdResult>;

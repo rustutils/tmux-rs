@@ -11,8 +11,19 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::libc::sscanf;
-use crate::{KeyCode, Keyc, KEYC_IMPLIED_META, C0, KEYC_CURSOR, KEYC_KEYPAD, strcaseeq_, CStr, KEYC_NUSER, KEYC_USER, KEYC_UNKNOWN, KEYC_CTRL, KEYC_META, KEYC_SHIFT, null_mut, KEYC_NONE, CString, Utf8Data, MaybeUninit, wctomb, wchar_t, utf8_decode, Utf8State, strlen, KEYC_LITERAL, KEYC_MASK_KEY, KEYC_USER_END, KEYC_IS_UNICODE, KEYC_MASK_FLAGS, KEYC_BUILD_MODIFIERS, KEYC_SENT};
+use std::ffi::{CStr, CString};
+use std::mem::MaybeUninit;
+use std::ptr::null_mut;
+
+use tmux_utf8::{Utf8Data, Utf8State};
+
+use crate::libc::{sscanf, strcaseeq_, strlen, wchar_t, wctomb};
+use crate::utf8::utf8_decode;
+use crate::{
+    C0, KEYC_BUILD_MODIFIERS, KEYC_CTRL, KEYC_CURSOR, KEYC_IMPLIED_META, KEYC_IS_UNICODE,
+    KEYC_KEYPAD, KEYC_LITERAL, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KEYC_META, KEYC_NONE, KEYC_NUSER,
+    KEYC_SENT, KEYC_SHIFT, KEYC_UNKNOWN, KEYC_USER, KEYC_USER_END, KeyCode, Keyc,
+};
 
 unsafe impl Sync for KeyStringTableEntry {}
 #[derive(Copy, Clone)]
@@ -406,6 +417,8 @@ pub fn key_string_lookup_key(mut key: KeyCode, with_flags: i32) -> String {
 
 #[cfg(test)]
 mod tests {
+    use tmux_utf8::Utf8Data;
+
     use super::*;
 
     // ---------------------------------------------------------------

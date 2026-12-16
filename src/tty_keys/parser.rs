@@ -12,10 +12,11 @@
 use tmux_utf8::{Utf8Data, Utf8State};
 
 use super::table::{KeyTable, Lookup};
+use crate::libc::wchar_t;
 use crate::tty_features::Features;
 use crate::{
-    KEYC_CTRL, KEYC_IMPLIED_META, KEYC_IS_UNICODE, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_META, KEYC_SHIFT,
-    MOUSE_PARAM_BTN_OFF, MOUSE_PARAM_POS_OFF, MOUSE_WHEEL, C0, KeyCode, Keyc, wchar_t,
+    C0, KEYC_CTRL, KEYC_IMPLIED_META, KEYC_IS_UNICODE, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS,
+    KEYC_META, KEYC_SHIFT, KeyCode, Keyc, MOUSE_PARAM_BTN_OFF, MOUSE_PARAM_POS_OFF, MOUSE_WHEEL,
 };
 
 /// What the parser may know about the terminal besides its bytes.

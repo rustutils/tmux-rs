@@ -37,16 +37,16 @@ mod draw;
 mod edit;
 
 pub use draw::text_width;
-
-use crate::Colour;
+use tmux_grid::{
+    GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag, GridFlags, GridLineFlag, grid_cells_equal,
+};
+use tmux_types::Colour;
 use tmux_utf8::Utf8Data;
 use tmux_utf8::combined::{Combine, utf8_combine};
 
+use crate::screen::{screen_selected, screen_selected_cell};
 use crate::window_visible::{PaneFrame, VisibleRanges};
-use crate::{
-    GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag, GridLineFlag, GridFlags,
-    grid_cells_equal, ModeFlag, Screen, screen_selected, screen_selected_cell,
-};
+use crate::{ModeFlag, Screen};
 
 
 /// Whether a cell is one plain ASCII character
@@ -1842,9 +1842,11 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
 /// A recording sink and screens for tests of the writer and its callers.
 #[cfg(test)]
 pub(crate) mod testing {
+    use tmux_grid::Grid;
+
     use super::*;
+    use crate::screen::screen_placeholder;
     use crate::window_visible::WindowGeometry;
-    use crate::{Grid, screen_placeholder};
 
     /// A command as the recording sink keeps it.
     #[derive(Debug, PartialEq, Eq)]

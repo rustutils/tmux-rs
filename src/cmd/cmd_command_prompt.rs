@@ -26,11 +26,11 @@
 
 #![forbid(unsafe_code)]
 
-use crate::ByteText;
 use crate::cmd::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd::wait::{PreparedCommands, PromptAnswer, PromptReply, PromptSpec, WaitOn};
 use crate::prompt::KeyResult;
 use crate::prompt_history::PromptType;
+use crate::text_bytes::ByteText;
 use crate::{ArgsParse, ArgsParseType, CmdEntry, CmdEntryFlag, CmdFlag, PromptFlags};
 
 pub static CMD_COMMAND_PROMPT_ENTRY: CmdEntry = CmdEntry {
@@ -220,9 +220,9 @@ fn cmd_command_prompt_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ClientId;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts, queued};
     use crate::cmd::context::{ClientInfo, CmdCtxParts, CmdEffect};
-    use crate::ClientId;
 
     fn one(message: &str, input: &str) -> OnePrompt {
         OnePrompt {

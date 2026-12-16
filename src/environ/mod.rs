@@ -17,14 +17,14 @@
 //! the process environment of a child.
 mod store;
 
-use std::ffi::CStr;
+use std::ffi::{CStr, CString};
 use std::os::unix::ffi::OsStrExt;
 
 pub use self::store::{Environ, EnvironEntry, EnvironFlags, ProcessVars};
-
 use crate::global::with_global_environ;
-use crate::options::{options_get, options_array_strings, options_get_string_};
-use crate::{log_debug, Options, CString, libc, Session, GLOBAL_OPTIONS, socket_path, getversion};
+use crate::options::{Options, options_array_strings, options_get, options_get_string_};
+use crate::tmux::{GLOBAL_OPTIONS, getversion, socket_path};
+use crate::{Session, libc};
 
 /// The value of `name` in the global environment, None when it is missing
 /// or removed.

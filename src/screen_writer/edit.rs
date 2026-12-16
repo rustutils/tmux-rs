@@ -2,10 +2,13 @@
 //! deleting characters and lines, scrolling down, the scroll region,
 //! modes, the alternate screen, the alignment test and a reset.
 
-use super::{ScreenWriter, TtyCmd, WriterSink};
+use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
+use tmux_utf8::Utf8Data;
+
 #[cfg(feature = "sixel")]
 use super::ImageOp;
-use crate::{GRID_DEFAULT_CELL, GridCell, Utf8Data, ModeFlag};
+use super::{ScreenWriter, TtyCmd, WriterSink};
+use crate::ModeFlag;
 
 impl<S: WriterSink> ScreenWriter<'_, S> {
     /// Limits a count of cells from the cursor to the rest of the line.

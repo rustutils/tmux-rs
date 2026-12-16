@@ -32,14 +32,19 @@ mod tests;
 use std::borrow::Cow;
 use std::ffi::CString;
 
+pub use table::TABLE;
+use tmux_grid::GridCell;
+use tmux_style::StyleRange;
+
+use crate::format::FormatType;
+use crate::links::{Winlink, WinlinkId};
+use crate::paste::PasteBuffer;
 use crate::timestamp::Timestamp;
 use crate::window_copy::CopyMode;
 use crate::{
-    GridCell, PaneId, PasteBuffer, SessionId, StyleRange, WindowId, Winlink, WinlinkId, Client, FormatType, MouseEvent,
-    Screen, Session, Window, WindowMode, WindowPane,
+    Client, MouseEvent, PaneId, Screen, Session, SessionId, Window, WindowId, WindowMode,
+    WindowPane,
 };
-
-pub use table::TABLE;
 
 /// What a variable gives: nothing (the variable is not set), bytes
 /// (which need not be UTF-8, as option values and pane titles may not

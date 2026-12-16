@@ -15,14 +15,62 @@
 //! between the commands and the C-shaped session, client and
 //! spawn code.
 
-use crate::tty_fd::TtyFd;
-use crate::cmd::session_op::{
-    Attach, JoinGroup, NewSession, Others, SessionOp, SwitchClient, SwitchTo, may_change_read_only, read_only_may_go,
+use std::ffi::{CStr, CString};
+use std::mem::zeroed;
+use std::ptr::{null, null_mut};
+use std::rc::Rc;
+use std::sync::atomic;
+
+use tmux_log::fatal;
+use tmux_protocol::MsgType;
+
+use crate::cfg::{CFG_FINISHED, cfg_show_causes};
+use crate::cmd::cmd_find::{
+    cmd_find_from_session, cmd_find_from_winlink, cmd_find_from_winlink_pane,
 };
+use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_current, cmdq_get_flags, cmdq_insert_hook};
+use crate::cmd::session_op::{
+    Attach, JoinGroup, NewSession, Others, SessionOp, SwitchClient, SwitchTo, may_change_read_only,
+    read_only_may_go,
+};
+use crate::environ::{Environ, EnvironFlags, environ_update};
+use crate::events::{events_fire_client, events_fire_session};
+use crate::format::format_single_bytes;
 use crate::global::with_links;
-use crate::options::{options_set_string, options_get_number___, options_get_string_, options_create};
+use crate::key_bindings::{KeyTableRef, key_bindings_has_table};
+use crate::options::{
+    options_create, options_get_number___, options_get_string_, options_set_string,
+};
 use crate::pane_ops::{filter_true, print_created, spawn_context_for, spawn_cwd};
-use crate::{cmdq_insert_hook, c, CmdqItem, session_from_id, session_alive, server_destroy_session, session_destroy, CString, sessions_iter, null_mut, session_group_contains, session_group_sessions, winlink_window, WINDOW_ALERTFLAGS, winlink_remove_flags, WINLINK_ALERTFLAGS, server_redraw_session, ByteText, cmdq_get_current, client_from_id, ClientFlag, client_get_session, format_single_bytes, server_client_get_cwd, server_client_check_nested, fatal, server_client_open, GLOBAL_S_OPTIONS, CStr, Environ, environ_update, EnvironFlags, session_create, null, SpawnFlags, client_to_id, spawn_window, session_group_add, session_group_synchronize_to, session_select, events_fire_session, server_client_set_flags, proc_send, MsgType, server_client_set_session, cmdq_get_flags, CmdqStateFlags, server_client_set_key_table, cmd_find_from_session, CmdFindFlags, CmdFindState, zeroed, CFG_FINISHED, atomic, cfg_show_causes, pane_from_id, window_active_pane, window_pane_window, winlink_get, window_set_active_pane, session_set_current, cmd_find_from_winlink, cmd_find_from_winlink_pane, path_from_bytes, proc_get_peer_uid, libc, clients_iter, server_client_detach, Rc, events_fire_client, key_bindings_has_table, KeyTableRef, session_next_session, session_previous_session, client_get_last_session, PaneId, window_push_zoom, server_redraw_window, window_redraw_active_switch, window_pop_zoom, SessionId, session_find, SESSIONS, server_status_session};
+use crate::proc::{proc_get_peer_uid, proc_send};
+use crate::server::clients_iter;
+use crate::server_client::{
+    client_from_id, client_get_last_session, client_get_session, client_to_id,
+    server_client_check_nested, server_client_detach, server_client_get_cwd, server_client_open,
+    server_client_set_flags, server_client_set_key_table, server_client_set_session,
+};
+use crate::server_fn::{
+    server_destroy_session, server_redraw_session, server_redraw_window, server_status_session,
+};
+use crate::session::{
+    SESSIONS, session_alive, session_create, session_destroy, session_find, session_from_id,
+    session_group_add, session_group_contains, session_group_sessions,
+    session_group_synchronize_to, session_next_session, session_previous_session, session_select,
+    session_set_current, sessions_iter,
+};
+use crate::spawn::spawn_window;
+use crate::text_bytes::ByteText;
+use crate::tmux::GLOBAL_S_OPTIONS;
+use crate::tty_fd::TtyFd;
+use crate::window::{
+    pane_from_id, window_active_pane, window_pane_window, window_pop_zoom, window_push_zoom,
+    window_redraw_active_switch, window_set_active_pane, winlink_get, winlink_remove_flags,
+    winlink_window,
+};
+use crate::{
+    ClientFlag, CmdFindFlags, CmdFindState, CmdqStateFlags, PaneId, SessionId, SpawnFlags,
+    WINDOW_ALERTFLAGS, WINLINK_ALERTFLAGS, c, libc, path_from_bytes,
+};
 
 /// Carries out `op` for the queue item `item`. An error is the
 /// command's error, printed by the caller, or a

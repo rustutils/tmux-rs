@@ -11,8 +11,23 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::{log_debug, CmdEntry, Args, CmdParseInputFlags, CString, ByteText, c_int, args_escape, c_uint, GLOBAL_OPTIONS, ArgsValue, args_parse, args_free, args_copy, args_print, CmdListInner, NonNull, CmdFlag, WindowPane, MouseEvent, Session, Winlink, transmute_ptr, session_find_by_id, window_find_by_id, winlink_find_by_window, WindowId, WinlinkId, window_active_pane, winlink_window, window_pane_find_by_id, window_has_pane, PaneId};
-use crate::options::{options_get_only, options_array_strings};
+use std::ffi::{CString, c_int, c_uint};
+use std::ptr::NonNull;
+
+use crate::arguments::{Args, args_copy, args_escape, args_free, args_parse, args_print};
+use crate::links::{Winlink, WinlinkId};
+use crate::options::{options_array_strings, options_get_only};
+use crate::session::session_find_by_id;
+use crate::text_bytes::ByteText;
+use crate::tmux::GLOBAL_OPTIONS;
+use crate::window::{
+    window_active_pane, window_find_by_id, window_has_pane, window_pane_find_by_id,
+    winlink_find_by_window, winlink_window,
+};
+use crate::{
+    ArgsValue, CmdEntry, CmdFlag, CmdListInner, CmdParseInputFlags, MouseEvent, PaneId, Session,
+    WindowId, WindowPane, transmute_ptr,
+};
 
 pub mod cmd_attach_session;
 pub mod cmd_bind_key;
@@ -98,8 +113,7 @@ use cmd_choose_tree::{
 use cmd_command_prompt::CMD_COMMAND_PROMPT_ENTRY;
 use cmd_confirm_before::CMD_CONFIRM_BEFORE_ENTRY;
 use cmd_copy_mode::{CMD_CLOCK_MODE_ENTRY, CMD_COPY_MODE_ENTRY};
-use cmd_detach_client::CMD_DETACH_CLIENT_ENTRY;
-use cmd_detach_client::CMD_SUSPEND_CLIENT_ENTRY;
+use cmd_detach_client::{CMD_DETACH_CLIENT_ENTRY, CMD_SUSPEND_CLIENT_ENTRY};
 use cmd_display_menu::{CMD_DISPLAY_MENU_ENTRY, CMD_DISPLAY_POPUP_ENTRY};
 use cmd_display_message::CMD_DISPLAY_MESSAGE_ENTRY;
 use cmd_display_panes::CMD_DISPLAY_PANES_ENTRY;
@@ -107,11 +121,9 @@ use cmd_find_window::CMD_FIND_WINDOW_ENTRY;
 use cmd_if_shell::CMD_IF_SHELL_ENTRY;
 use cmd_join_pane::{CMD_JOIN_PANE_ENTRY, CMD_MOVE_PANE_ENTRY};
 use cmd_kill_pane::CMD_KILL_PANE_ENTRY;
-use cmd_kill_server::CMD_KILL_SERVER_ENTRY;
-use cmd_kill_server::CMD_START_SERVER_ENTRY;
+use cmd_kill_server::{CMD_KILL_SERVER_ENTRY, CMD_START_SERVER_ENTRY};
 use cmd_kill_session::CMD_KILL_SESSION_ENTRY;
-use cmd_kill_window::CMD_KILL_WINDOW_ENTRY;
-use cmd_kill_window::CMD_UNLINK_WINDOW_ENTRY;
+use cmd_kill_window::{CMD_KILL_WINDOW_ENTRY, CMD_UNLINK_WINDOW_ENTRY};
 use cmd_list_buffers::CMD_LIST_BUFFERS_ENTRY;
 use cmd_list_clients::CMD_LIST_CLIENTS_ENTRY;
 use cmd_list_keys::{CMD_LIST_COMMANDS_ENTRY, CMD_LIST_KEYS_ENTRY};
@@ -120,10 +132,8 @@ use cmd_list_sessions::CMD_LIST_SESSIONS_ENTRY;
 use cmd_list_windows::CMD_LIST_WINDOWS_ENTRY;
 use cmd_load_buffer::CMD_LOAD_BUFFER_ENTRY;
 use cmd_lock_server::{CMD_LOCK_CLIENT_ENTRY, CMD_LOCK_SERVER_ENTRY, CMD_LOCK_SESSION_ENTRY};
-use cmd_move_window::CMD_LINK_WINDOW_ENTRY;
-use cmd_move_window::CMD_MOVE_WINDOW_ENTRY;
-use cmd_new_session::CMD_HAS_SESSION_ENTRY;
-use cmd_new_session::CMD_NEW_SESSION_ENTRY;
+use cmd_move_window::{CMD_LINK_WINDOW_ENTRY, CMD_MOVE_WINDOW_ENTRY};
+use cmd_new_session::{CMD_HAS_SESSION_ENTRY, CMD_NEW_SESSION_ENTRY};
 use cmd_new_window::CMD_NEW_WINDOW_ENTRY;
 use cmd_paste_buffer::CMD_PASTE_BUFFER_ENTRY;
 use cmd_pipe_pane::CMD_PIPE_PANE_ENTRY;
@@ -136,31 +146,25 @@ use cmd_respawn_pane::CMD_RESPAWN_PANE_ENTRY;
 use cmd_respawn_window::CMD_RESPAWN_WINDOW_ENTRY;
 use cmd_rotate_window::CMD_ROTATE_WINDOW_ENTRY;
 use cmd_run_shell::CMD_RUN_SHELL_ENTRY;
-use cmd_save_buffer::CMD_SAVE_BUFFER_ENTRY;
-use cmd_save_buffer::CMD_SHOW_BUFFER_ENTRY;
-use cmd_select_layout::CMD_NEXT_LAYOUT_ENTRY;
-use cmd_select_layout::CMD_PREVIOUS_LAYOUT_ENTRY;
-use cmd_select_layout::CMD_SELECT_LAYOUT_ENTRY;
-use cmd_select_pane::CMD_LAST_PANE_ENTRY;
-use cmd_select_pane::CMD_SELECT_PANE_ENTRY;
-use cmd_select_window::CMD_LAST_WINDOW_ENTRY;
-use cmd_select_window::CMD_NEXT_WINDOW_ENTRY;
-use cmd_select_window::CMD_PREVIOUS_WINDOW_ENTRY;
-use cmd_select_window::CMD_SELECT_WINDOW_ENTRY;
-use cmd_send_keys::CMD_SEND_KEYS_ENTRY;
-use cmd_send_keys::CMD_SEND_PREFIX_ENTRY;
+use cmd_save_buffer::{CMD_SAVE_BUFFER_ENTRY, CMD_SHOW_BUFFER_ENTRY};
+use cmd_select_layout::{
+    CMD_NEXT_LAYOUT_ENTRY, CMD_PREVIOUS_LAYOUT_ENTRY, CMD_SELECT_LAYOUT_ENTRY,
+};
+use cmd_select_pane::{CMD_LAST_PANE_ENTRY, CMD_SELECT_PANE_ENTRY};
+use cmd_select_window::{
+    CMD_LAST_WINDOW_ENTRY, CMD_NEXT_WINDOW_ENTRY, CMD_PREVIOUS_WINDOW_ENTRY,
+    CMD_SELECT_WINDOW_ENTRY,
+};
+use cmd_send_keys::{CMD_SEND_KEYS_ENTRY, CMD_SEND_PREFIX_ENTRY};
 use cmd_server_access::CMD_SERVER_ACCESS_ENTRY;
-use cmd_set_buffer::CMD_DELETE_BUFFER_ENTRY;
-use cmd_set_buffer::CMD_SET_BUFFER_ENTRY;
+use cmd_set_buffer::{CMD_DELETE_BUFFER_ENTRY, CMD_SET_BUFFER_ENTRY};
 use cmd_set_environment::CMD_SET_ENVIRONMENT_ENTRY;
-use cmd_set_option::CMD_SET_HOOK_ENTRY;
-use cmd_set_option::CMD_SET_OPTION_ENTRY;
-use cmd_set_option::CMD_SET_WINDOW_OPTION_ENTRY;
+use cmd_set_option::{CMD_SET_HOOK_ENTRY, CMD_SET_OPTION_ENTRY, CMD_SET_WINDOW_OPTION_ENTRY};
 use cmd_show_environment::CMD_SHOW_ENVIRONMENT_ENTRY;
 use cmd_show_messages::CMD_SHOW_MESSAGES_ENTRY;
-use cmd_show_options::CMD_SHOW_HOOKS_ENTRY;
-use cmd_show_options::CMD_SHOW_OPTIONS_ENTRY;
-use cmd_show_options::CMD_SHOW_WINDOW_OPTIONS_ENTRY;
+use cmd_show_options::{
+    CMD_SHOW_HOOKS_ENTRY, CMD_SHOW_OPTIONS_ENTRY, CMD_SHOW_WINDOW_OPTIONS_ENTRY,
+};
 use cmd_show_prompt_history::{CMD_CLEAR_PROMPT_HISTORY_ENTRY, CMD_SHOW_PROMPT_HISTORY_ENTRY};
 use cmd_source_file::CMD_SOURCE_FILE_ENTRY;
 use cmd_split_window::{CMD_NEW_PANE_ENTRY, CMD_SPLIT_WINDOW_ENTRY};

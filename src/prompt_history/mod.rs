@@ -21,14 +21,13 @@
 
 pub mod store;
 
-pub use store::{HistoryPositions, PromptHistory, PromptType};
-
 use std::os::unix::ffi::OsStrExt;
 
-use crate::GLOBAL_OPTIONS;
+pub use store::{HistoryPositions, PromptHistory, PromptType};
+
 use crate::global::with_prompt_history;
 use crate::options::{options_get_number_, options_get_string_};
-use crate::{find_home, log_debug};
+use crate::tmux::{GLOBAL_OPTIONS, find_home};
 
 /// The prompt-history-limit option.
 ///

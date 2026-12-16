@@ -12,8 +12,11 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::{log_debug, Colour, strlen, sscanf, _s, TermFlags, ThemeColours};
+use tmux_types::{Colour, ThemeColours};
+
+use crate::libc::{sscanf, strlen};
 use crate::options::{ArrayKey, Options, options_array_numbers, options_get};
+use crate::{_s, TermFlags};
 
 /// Whether colours are dark or light: what a terminal reports about
 /// itself, and what tmux tells a pane's program (`client_theme`).
@@ -273,10 +276,9 @@ pub unsafe fn colour_parse_x11(mut p: *const u8) -> Colour {
 
 #[cfg(test)]
 mod tests {
-    use crate::COLOUR_FLAG_RGB;
-    use crate::COLOUR_FLAG_256;
-    use super::*;
+    use tmux_types::{COLOUR_FLAG_256, COLOUR_FLAG_RGB};
 
+    use super::*;
     #[test]
     fn test_colour_tostring_256_palette() {
         let c = 100 | COLOUR_FLAG_256;
@@ -455,9 +457,9 @@ pub fn colour_toescape(colour: Colour, bg: bool, flags: TermFlags, theme: &Theme
 
 #[cfg(test)]
 mod toescape_tests {
-    use crate::COLOUR_FLAG_256;
-    use super::*;
+    use tmux_types::COLOUR_FLAG_256;
 
+    use super::*;
     #[test]
     fn a_background_colour_is_a_theme() {
         use ClientTheme::{Dark, Light, Unknown};

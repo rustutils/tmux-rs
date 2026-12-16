@@ -109,10 +109,11 @@ fn cmd_link_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SessionId;
     use crate::cmd::context::FoundTarget;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
     use crate::cmd::window_op::testing::window_ops;
-    use crate::{SessionId, WinlinkId};
+    use crate::links::WinlinkId;
 
     /// Runs `exec` with `flags` from winlink 3 of session $1, with -t
     /// finding index 7 of session $2 (`target` is the winlink there).

@@ -16,12 +16,12 @@
 
 #![forbid(unsafe_code)]
 
-use crate::ByteText;
 use crate::clean_name::clean_name;
 use crate::cmd::cmd_attach_session::{AttachRequest, attach};
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope};
 use crate::cmd::pane_op::SpawnRequest;
 use crate::cmd::session_op::{NewSession, Others, SessionOp};
+use crate::text_bytes::ByteText;
 use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_NEW_SESSION_ENTRY: CmdEntry = CmdEntry {
@@ -175,7 +175,6 @@ mod tests {
     use crate::cmd::session_op::Attach;
     use crate::cmd::session_op::testing::session_ops;
     use crate::{ClientId, SessionId};
-
     #[test]
     fn has_session_succeeds_and_changes_nothing() {
         let a = args(&[], &[]);

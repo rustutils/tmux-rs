@@ -11,10 +11,13 @@
 
 #![forbid(unsafe_code)]
 
+use tmux_grid::{GridAttr, GridFlag, GridLineFlag};
+use tmux_utf8::Utf8Data;
+
 use super::command::{Action, CommandInput};
 use super::state::{CopyEffect, CopyHost, CopyLook, CopyMode, CursorDrag, LineSel, SelFlag};
 use crate::screen_writer::WriterSink;
-use crate::{GridAttr, GridFlag, GridLineFlag, Utf8Data, ModeKey, tty_acs};
+use crate::{ModeKey, tty_acs};
 
 /// Which copy command runs, for `CopyMode::copy_command`.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]

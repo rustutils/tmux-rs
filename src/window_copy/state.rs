@@ -18,9 +18,12 @@
 
 use std::ffi::{CStr, CString};
 
-use super::search::SavedSearch;
-use crate::{GridCell, GridFlag, GridFlags, Utf8Data, ModeKey, Screen};
 use tmux_format::draw::Drawn;
+use tmux_grid::{GridCell, GridFlag, GridFlags};
+use tmux_utf8::Utf8Data;
+
+use super::search::SavedSearch;
+use crate::{ModeKey, Screen};
 
 /// The kind of the last search or jump.
 #[repr(i32)]
@@ -750,12 +753,14 @@ impl CopyMode {
 pub(crate) mod testing {
     use std::cell::{Cell, RefCell};
 
+    use tmux_format::draw::Put;
+    use tmux_grid::GRID_DEFAULT_CELL;
+    use tmux_types::Colour;
+    use tmux_utf8::Utf8Data;
+
     use super::*;
-    use crate::Colour;
     use crate::screen_writer::testing::{Recorder, cell};
     use crate::screen_writer::{ScreenWriter, WriterState, make_collect_list};
-    use crate::GRID_DEFAULT_CELL;
-    use tmux_format::draw::Put;
 
     /// A host whose pretty time is the number in angle brackets, whose
     /// clock moves on by `tick` milliseconds each time it is read, and

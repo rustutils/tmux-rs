@@ -22,15 +22,49 @@
 
 pub mod state;
 
-use self::state::{Action, Kind, Switch, action, filter_from_answer};
+use std::ffi::{CStr, CString};
+use std::ptr::{NonNull, null_mut};
 
+use tmux_grid::GRID_DEFAULT_CELL;
+use tmux_style::Style;
+
+use self::state::{Action, Kind, Switch, action, filter_from_answer};
+use crate::arguments::{Args, args_has};
+use crate::cmd::cmd_find::{cmd_find_clear_state, cmd_find_from_session, cmd_find_from_winlink};
+use crate::cmd::cmd_mouse_at;
+use crate::format::{
+    FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand, format_free,
+};
+use crate::format_draw::format_draw;
 use crate::fuzzy::FuzzyMatch;
-use crate::key_codes::{KEYC_DOUBLECLICK1_PANE, KEYC_MOUSEDOWN1_PANE, KEYC_WHEELDOWN_PANE, KEYC_WHEELUP_PANE};
+use crate::key_codes::{
+    KEYC_DOUBLECLICK1_PANE, KEYC_MOUSEDOWN1_PANE, KEYC_WHEELDOWN_PANE, KEYC_WHEELUP_PANE,
+};
+use crate::links::WinlinkId;
+use crate::mode_tree::{mode_tree_arg, mode_tree_run_command, mode_tree_template};
 use crate::prompt::{CallbackResult, Fire, KeyOutcome, KeyResult, Prompt};
 use crate::prompt_draw::{answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup};
 use crate::prompt_history::{PromptType, prompt_history_add};
+use crate::screen::screen_resize;
+use crate::screen_write::{
+    screen_write_cell, screen_write_clearendofline, screen_write_clearscreen,
+    screen_write_cursormove, screen_write_start, screen_write_stop,
+};
+use crate::server_fn::{server_redraw_window, server_unzoom_window};
+use crate::session::session_from_id;
 use crate::sort::{SortCriteria, SortOrder};
-use crate::{c, WindowMode, WindowModeFlags, PaneId, Screen, CString, CmdFindState, NonNull, WindowModeEntry, Style, GRID_DEFAULT_CELL, style_parse, CStr, Session, WinlinkId, format_create, null_mut, FORMAT_NONE, FormatFlags, format_defaults, format_expand, format_free, sort_get_sessions, SessionId, sort_get_winlinks, session_from_id, screen_size_x, pane_ptr_from_id, screen_size_y, ScreenWriteCtx, screen_write_start, screen_write_clearscreen, screen_write_stop, style_apply, screen_write_cursormove, format_draw, screen_write_clearendofline, screen_write_cell, ModeFlag, WindowPaneFlags, Args, args_has, PromptFlags, mode_tree_arg, mode_tree_template, window_pane_window, window_zoom, server_redraw_window, server_unzoom_window, screen_resize, Client, cmd_find_clear_state, CmdFindFlags, cmd_find_from_session, winlink_find_by_index, cmd_find_from_winlink, mode_tree_run_command, KeyCode, MouseEvent, KEYC_IS_MOUSE, cmd_mouse_at, MOUSE_BUTTONS, MOUSE_BUTTON_1, MOUSE_DRAG, MOUSE_RELEASE, window_pane_reset_mode};
+use crate::sort_get::{sort_get_sessions, sort_get_winlinks};
+use crate::style::{style_apply, style_parse};
+use crate::window::{
+    pane_ptr_from_id, window_pane_reset_mode, window_pane_window, window_zoom,
+    winlink_find_by_index,
+};
+use crate::{
+    Client, CmdFindFlags, CmdFindState, KEYC_IS_MOUSE, KeyCode, MOUSE_BUTTON_1, MOUSE_BUTTONS,
+    MOUSE_DRAG, MOUSE_RELEASE, ModeFlag, MouseEvent, PaneId, PromptFlags, Screen, ScreenWriteCtx,
+    Session, SessionId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPaneFlags, c,
+    screen_size_x, screen_size_y,
+};
 
 const WINDOW_SWITCH_DEFAULT_COMMAND: &str = "switch-client -Zt '%%'";
 

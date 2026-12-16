@@ -22,7 +22,7 @@ use crate::cmd::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd::mode_op::{ModeOp, PanesStart};
 use crate::cmd::options_access::OptionTree;
 use crate::compat::strtonum_;
-use crate::{CmdEntry, ArgsParse, CmdEntryFlag, CmdFindType, CmdFindFlags, CmdFlag, ArgsParseType};
+use crate::{ArgsParse, ArgsParseType, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_DISPLAY_PANES_ENTRY: CmdEntry = CmdEntry {
     name: "display-panes",
@@ -107,6 +107,8 @@ fn cmd_display_panes_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
     use super::*;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
     use crate::cmd::context::{CmdEffect, PaneInfo, PaneMode, SessionInfo};
@@ -114,7 +116,6 @@ mod tests {
     use crate::cmd::wait::PreparedCommands;
     use crate::environ::Environ;
     use crate::{PaneId, SessionId, WindowId};
-    use std::rc::Rc;
 
     /// Runs display-panes with `flags` and `values` on target pane %1
     /// of window @4 in session $2 (source $3 and @5), whose window's

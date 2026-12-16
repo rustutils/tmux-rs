@@ -23,14 +23,16 @@
 use tmux_compat::strtonum_;
 
 use crate::cmd::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
-use crate::cmd::overlay_op::{MenuOpen, OverlayOp, OverlayState, PopupModify, PopupProgram, PopupSpec};
+use crate::cmd::overlay_op::{
+    MenuOpen, OverlayOp, OverlayState, PopupModify, PopupProgram, PopupSpec,
+};
 use crate::cmd::wait::WaitOn;
-use crate::popup::PopupFlag;
 use crate::format_draw::format_width;
 use crate::key_string::key_string_lookup_name;
 use crate::menu::{Menu, MenuFlags};
 use crate::options::{OPTION_TABLE, OptionId, option_id};
 use crate::placement::{self, Placed};
+use crate::popup::PopupFlag;
 use crate::{
     ArgsParse, ArgsParseType, BoxLines, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag,
 };
@@ -385,11 +387,11 @@ mod tests {
 #[cfg(test)]
 mod menu_tests {
     use super::*;
-    use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
+    use crate::ClientId;
     use crate::cmd::context::ClientInfo;
+    use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
     use crate::cmd::overlay_op::testing::overlay_ops;
     use crate::placement::{MousePlace, PlaceView};
-    use crate::ClientId;
 
     fn view() -> PlaceView {
         PlaceView {

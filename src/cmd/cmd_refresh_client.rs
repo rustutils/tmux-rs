@@ -15,11 +15,13 @@
 
 #![forbid(unsafe_code)]
 
-use crate::cmd::context::{ClientRefresh, CmdCtx, CmdFlow, CmdResult, PanDirection, PaneOutputState};
+use crate::cmd::context::{
+    ClientRefresh, CmdCtx, CmdFlow, CmdResult, PanDirection, PaneOutputState,
+};
 use crate::compat::strtonum_;
 use crate::monitor::monitor_parse;
 use crate::tty_keys::tty_keys_colours;
-use crate::{PaneId, WINDOW_MAXIMUM, WINDOW_MINIMUM, ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag, PaneId, WINDOW_MAXIMUM, WINDOW_MINIMUM};
 
 pub static CMD_REFRESH_CLIENT_ENTRY: CmdEntry = CmdEntry {
     name: "refresh-client",

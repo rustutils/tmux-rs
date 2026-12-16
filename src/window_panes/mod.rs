@@ -26,14 +26,46 @@
 pub mod map;
 
 use std::any::Any;
+use std::ffi::CStr;
+use std::ptr::{NonNull, null_mut};
 use std::time::Duration;
 
 use map::{Area, Areas, BorderMap, MapCell, MapCellKind, MapPane, NumberLook, Scale, StatusAt};
+use tmux_event::{TimerHandle, timer_add};
+use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
+use tmux_utf8::utf8_set;
 
+use crate::arguments::Args;
+use crate::cmd::cmd_mouse_at;
+use crate::cmd::cmd_queue::{cmdq_append, cmdq_get_command, cmdq_get_error};
 use crate::cmd::mode_op::PanesStart;
 use crate::cmd::wait::PreparedCommands;
+use crate::format::{format_create_defaults, format_free, format_single};
+use crate::format_draw::format_draw;
+use crate::layout::{Layout, LayoutCellId, pane_layout_cell, pane_saved_layout_cell};
+use crate::links::WinlinkId;
 use crate::options::options_get_string_;
-use crate::{screen_write_puts, WindowMode, WindowModeFlags, PaneId, SessionId, WindowId, Screen, TimerHandle, Session, WinlinkId, Window, window_from_id, winlink_find_by_window, session_from_id, null_mut, Layout, LayoutCellId, LayoutType, PaneStatus, window_panes, pane_saved_layout_cell, pane_layout_cell, window_pane_index, window_pane_visible, WindowPane, screen_size_x, screen_size_y, ScreenWriteCtx, screen_write_start, screen_write_fast_copy, screen_write_stop, GridCell, pane_ptr_from_id, window_pane_window, CStr, format_single, screen_write_cursormove, format_draw, format_create_defaults, GRID_DEFAULT_CELL, style_apply, format_free, screen_write_putc, pane_from_id, screen_write_preview, window_get_pane_status, screen_write_clearscreen, GridAttr, utf8_set, CELL_BORDERS, screen_write_cell, WindowPaneFlags, NonNull, WindowModeEntry, CmdFindState, Args, ModeFlag, window_zoom, server_redraw_window, timer_add, window_pane_reset_mode, server_unzoom_window, server_redraw_window_borders, server_status_window, screen_resize, Client, cmdq_append, cmdq_get_command, cmdq_get_error, KeyCode, MouseEvent, KEYC_IS_MOUSE, cmd_mouse_at, window_pane_at_index, window_unzoom};
+use crate::screen::screen_resize;
+use crate::screen_write::{
+    screen_write_cell, screen_write_clearscreen, screen_write_cursormove, screen_write_fast_copy,
+    screen_write_preview, screen_write_putc, screen_write_puts, screen_write_start,
+    screen_write_stop,
+};
+use crate::server_fn::{
+    server_redraw_window, server_redraw_window_borders, server_status_window, server_unzoom_window,
+};
+use crate::session::session_from_id;
+use crate::style::style_apply;
+use crate::window::{
+    pane_from_id, pane_ptr_from_id, window_from_id, window_get_pane_status, window_pane_at_index,
+    window_pane_index, window_pane_reset_mode, window_pane_visible, window_pane_window,
+    window_panes, window_unzoom, window_zoom, winlink_find_by_window,
+};
+use crate::{
+    CELL_BORDERS, Client, CmdFindState, KEYC_IS_MOUSE, KeyCode, LayoutType, ModeFlag, MouseEvent,
+    PaneId, PaneStatus, Screen, ScreenWriteCtx, Session, SessionId, Window, WindowId, WindowMode,
+    WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, screen_size_x, screen_size_y,
+};
 
 pub static WINDOW_PANES_MODE: WindowMode = WindowMode {
     name: "panes-mode",

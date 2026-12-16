@@ -11,13 +11,44 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::ffi::CStr;
+use std::mem::{MaybeUninit, zeroed};
+use std::ptr::{NonNull, null_mut};
+use std::rc::Rc;
+use std::sync::atomic;
+use std::sync::atomic::AtomicU32;
 use std::time::Duration;
 
-use crate::options::option_id;
-use crate::{log_debug, c, Sessions, BTreeMap, SessionId, Session, AtomicU32, null_mut, strtonum_, transmute_ptr, NonNull, Winlink, WinlinkId, Environ, Options, MaybeUninit, path_from_bytes, CStr, Rc, status_update_cache, atomic, _s, Timestamp, Cow, events_fire_session, events_fire_winlink, winlink_remove, defer, timer_add, server_lock_session, recalculate_sizes, sort_get_sessions, Window, winlink_add, winlink_get, WindowId, window_panes, winlink_window, WindowPaneFlags, LinkEvent, window_add_ref, window_remove_ref, winlink_find_by_index, GLOBAL_OPTIONS, window_update_focus, WINDOW_ALERTFLAGS, server_status_session, window_update_activity, tty_update_window_offset, CmdFindState, zeroed, cmd_find_from_winlink, CmdFindFlags};
-use crate::sort::SortCriteria;
-use crate::options::{options_free, options_get_number_id, options_get_number_, options_get_number___};
+use tmux_event::{defer, timer_add};
+
+use crate::cmd::cmd_find::cmd_find_from_winlink;
+use crate::compat::strtonum_;
+use crate::environ::Environ;
+use crate::events::{events_fire_session, events_fire_winlink};
 use crate::global::with_links;
+use crate::links::{LinkEvent, Winlink, WinlinkId};
+use crate::options::{
+    Options, option_id, options_free, options_get_number_, options_get_number___,
+    options_get_number_id,
+};
+use crate::resize::recalculate_sizes;
+use crate::server_fn::{server_lock_session, server_status_session};
+use crate::sort::SortCriteria;
+use crate::sort_get::sort_get_sessions;
+use crate::status::status_update_cache;
+use crate::timestamp::Timestamp;
+use crate::tmux::GLOBAL_OPTIONS;
+use crate::tty::tty_update_window_offset;
+use crate::window::{
+    window_add_ref, window_panes, window_remove_ref, window_update_activity, window_update_focus,
+    winlink_add, winlink_find_by_index, winlink_get, winlink_remove, winlink_window,
+};
+use crate::{
+    _s, CmdFindFlags, CmdFindState, Session, SessionId, Sessions, WINDOW_ALERTFLAGS, Window,
+    WindowId, WindowPaneFlags, c, path_from_bytes, transmute_ptr,
+};
 
 pub static mut SESSIONS: Sessions = BTreeMap::new();
 

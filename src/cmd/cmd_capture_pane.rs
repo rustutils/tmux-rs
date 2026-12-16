@@ -161,11 +161,11 @@ fn cmd_clear_history_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::PaneId;
-    use crate::cmd::context::testing::{TestHost, args, ctx_with, paste_events, parts};
+    use crate::cmd::context::testing::{TestHost, args, ctx_with, parts, paste_events};
     use crate::cmd::context::{ClientInfo, CmdEffect, PaneInfo};
     use crate::cmd::mode_op::testing::mode_ops;
-    use crate::{ClientId, PasteEvent};
+    use crate::paste::PasteEvent;
+    use crate::{ClientId, PaneId};
 
     fn pane() -> PaneInfo {
         PaneInfo {

@@ -18,13 +18,36 @@
 //! `screen_write`, and what it reads while it handles a key. This is the part of 3.8's prompt.c that uses formats,
 //! styles and screens.
 
-use crate::options::{options_get_only, options_array_strings, options_get_string_, options_get_number_};
+use std::ffi::{CStr, CString};
+use std::ptr::null_mut;
 use std::rc::Rc;
 
+use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
+use tmux_style::Style;
+use tmux_types::Colour;
+
+use crate::cmd::CMD_TABLE;
+use crate::cmd::cmd_find::cmd_find_valid_state;
+use crate::format::{
+    FormatTree, format_add, format_add_bytes, format_create_defaults, format_create_from_state,
+    format_expand_time, format_free,
+};
+use crate::format_draw::{format_draw, format_width};
+use crate::options::{
+    options_array_strings, options_get_number_, options_get_only, options_get_string_,
+};
 use crate::paste::paste_get_top;
 use crate::prompt::{Align, Fire, Layout, Prompt, PromptEnv, PromptLook, PromptSetup};
 use crate::prompt_history::{HistoryPositions, PromptType, prompt_history_down, prompt_history_up};
-use crate::{format_add, CMD_TABLE, GLOBAL_OPTIONS, KeyCode, KEYC_MASK_KEY, Session, GLOBAL_S_OPTIONS, CStr, GridCell, GRID_DEFAULT_CELL, style_apply, null_mut, CmdFindState, PromptFlags, format_expand_time, format_free, ModeKey, FormatTree, cmd_find_valid_state, format_create_from_state, format_create_defaults, CString, Style, format_add_bytes, style_parse, format_width, ScreenWriteCtx, ScreenCursorStyle, ModeFlag, screen_write_cursormove, Colour, screen_write_clearcharacter, format_draw, screen_write_cell, GridAttr, ClientId};
+use crate::screen_write::{
+    screen_write_cell, screen_write_clearcharacter, screen_write_cursormove,
+};
+use crate::style::{style_apply, style_parse};
+use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS};
+use crate::{
+    ClientId, CmdFindState, KEYC_MASK_KEY, KeyCode, ModeFlag, ModeKey, PromptFlags,
+    ScreenCursorStyle, ScreenWriteCtx, Session,
+};
 
 /// What a prompt reads from the rest of tmux while it handles a key, see
 /// [`PromptEnv`]: the history and paste buffer through their bridges,

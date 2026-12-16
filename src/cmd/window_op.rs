@@ -20,8 +20,8 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd::pane_op::SpawnRequest;
-use crate::links::{LastTarget, Links};
-use crate::{ClientId, SessionId, WindowId, WinlinkId};
+use crate::links::{LastTarget, Links, WinlinkId};
+use crate::{ClientId, SessionId, WindowId};
 
 /// Where next-window, previous-window and last-window (and select-window
 /// -n, -p and -l) move a session.
@@ -291,7 +291,6 @@ pub mod testing {
 mod tests {
     use super::*;
     use crate::{SessionId, WindowId};
-
     #[test]
     fn resize_window_sizes_then_moves_an_edge() {
         let op = |width, height, edge| ResizeWindow {

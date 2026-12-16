@@ -12,19 +12,34 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-use crate::compat::{closefrom, fdforkpty::fdforkpty};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::ffi::{CStr, CString, c_int, c_long, c_uint, c_void};
+use std::mem::{MaybeUninit, size_of, zeroed};
+use std::os::unix::ffi::OsStrExt;
+use std::ptr::{null, null_mut};
+use std::sync::atomic;
+
+use tmux_event::{EV_READ, EV_WRITE, IoHandle, io_register};
+use tmux_log::fatal;
+
+use crate::cfg::CFG_FINISHED;
+use crate::cmd::cmd_queue::{CmdqItem, cmdq_print};
+use crate::cmd::{cmd_log_argv, cmd_stringify_argv};
+use crate::compat::fdforkpty::fdforkpty;
+use crate::compat::{closefrom, strlcpy};
+use crate::environ::{Environ, EnvironFlags, environ_for_session, environ_push};
 use crate::libc::{
     AF_UNIX, O_RDWR, PF_UNSPEC, SHUT_WR, SIG_BLOCK, SIG_SETMASK, SIGCONT, SIGTERM, SIGTTIN,
     SIGTTOU, SOCK_STREAM, STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO, TIOCSWINSZ, WIFSTOPPED,
-    WSTOPSIG, close, dup2, execl, execvp, fork, ioctl, kill, killpg, memset, open, shutdown,
+    WSTOPSIG, close, dup2, execl, execvp, fork, ioctl, kill, killpg, memset, open, pid_t, shutdown,
     sigfillset, sigprocmask, sigset_t, socketpair, winsize,
 };
-use std::cell::RefCell;
-use std::collections::BTreeMap;
-use std::os::unix::ffi::OsStrExt;
-
-use crate::{log_debug, cmdq_print, c, cmd_log_argv, c_void, JobFlag, TTY_NAME_MAX, IoHandle, CString, Environ, Session, c_int, pid_t, MaybeUninit, null, environ_for_session, CFG_FINISHED, atomic, _PATH_BSHELL, GLOBAL_S_OPTIONS, checkshell_, shell_argv0, CStr, size_of, ptm_fd, null_mut, _s, proc_clear_signals, SERVER_PROC, proc_unblock_signals, find_home, EnvironFlags, libc, environ_push, _PATH_DEVNULL, cmd_stringify_argv, setblocking, strlcpy, io_register, EV_READ, EV_WRITE, c_uint, zeroed, fatal, c_long, CmdqItem};
 use crate::options::{Options, options_get_string_};
+use crate::proc::{proc_clear_signals, proc_unblock_signals};
+use crate::server::SERVER_PROC;
+use crate::tmux::{GLOBAL_S_OPTIONS, checkshell_, find_home, ptm_fd, setblocking, shell_argv0};
+use crate::{_PATH_BSHELL, _PATH_DEVNULL, _s, JobFlag, Session, TTY_NAME_MAX, c, libc};
 
 mod info;
 pub use self::info::{JobId, JobInfo, JobStep};

@@ -11,16 +11,30 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use std::ffi::CStr;
 use std::time::Duration;
 
+use tmux_event::timer_add;
+use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
+
+use crate::format_draw::format_drawer;
+use crate::image_sixel::SixelImage;
+use crate::menu::Menu;
 use crate::options::options_get_number_;
 use crate::pane_terminal::PaneGeometry;
-use crate::window_visible::{PaneFrame, WindowGeometry};
-use crate::format_draw::format_drawer;
-use crate::screen_writer::{
-    ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, make_collect_list,
+use crate::screen_writer::{ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, make_collect_list};
+use crate::server::CURRENT_TIME;
+use crate::tmux::GLOBAL_OPTIONS;
+use crate::tty::{tty_target_redraw, tty_update_window_offset, tty_write, tty_write_sync};
+use crate::window::{
+    pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_from_id, window_geometry,
+    window_pane_window,
 };
-use crate::{log_debug, WindowId, window_from_id, tty_update_window_offset, WriteTarget, PaneId, SixelImage, ScreenWriteCtx, WindowPane, pane_ptr_from_id, window_geometry, window_pane_window, window_active_pane, tty_write_sync, Screen, tty_write, timer_add, WindowPaneFlags, VisibleRanges, tty_target_redraw, GridCell, GRID_DEFAULT_CELL, CURRENT_TIME, screen_size_y, pane_id_from_ptr, GLOBAL_OPTIONS, CStr, BoxLines, Menu};
+use crate::window_visible::{PaneFrame, VisibleRanges, WindowGeometry};
+use crate::{
+    BoxLines, PaneId, Screen, ScreenWriteCtx, WindowId, WindowPane, WindowPaneFlags, WriteTarget,
+    screen_size_y,
+};
 
 /// Offset timer callback: updates window scroll offset for all TTYs.
 unsafe fn screen_write_offset_timer_fire(wid: WindowId) {

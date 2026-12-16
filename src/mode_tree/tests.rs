@@ -1,6 +1,7 @@
 //! Tests of the safe tree on string items, without a server.
 
-use crate::Colour;
+use tmux_types::Colour;
+
 use super::tree::{ModeTree, Preview, SearchDir, TreeItemId, TreeKey, swap_partner};
 use crate::sort::SortCriteria;
 use crate::{KEYC_CTRL, KEYC_META, KEYC_NONE, KeyCode, Keyc};
@@ -751,14 +752,15 @@ mod drawing {
 
     use tmux_format::draw::Drawn;
     use tmux_format::{Engine, ExpandFlags, FormatEnv, LoopChild, LoopKind, LoopSort, Value};
+    use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 
     use super::super::draw::{ModeHelp, PreviewArea, TreeHost, TreeLook, draw_help, help};
     use super::*;
+    use crate::Screen;
     use crate::format_env::ServerHost;
     use crate::screen_writer::testing::Recorder;
     use crate::screen_writer::{ScreenWriter, WriterState};
     use crate::style::style_parse;
-    use crate::{GRID_DEFAULT_CELL, GridAttr, GridCell, Screen};
 
 
     /// A format tree holding only the values the drawing adds.

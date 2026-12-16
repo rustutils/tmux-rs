@@ -16,11 +16,11 @@
 
 #![forbid(unsafe_code)]
 
-use crate::ByteText;
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope};
 use crate::cmd::pane_op::SpawnRequest;
 use crate::cmd::window_op::{NewWindow, WindowOp};
-use crate::{ArgsParse, clean_name, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::text_bytes::ByteText;
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag, clean_name};
 
 pub static CMD_NEW_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "new-window",
@@ -111,10 +111,12 @@ fn cmd_new_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SessionId;
     use crate::cmd::context::SessionInfo;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
     use crate::cmd::window_op::testing::window_ops;
-    use crate::{Environ, SessionId, WinlinkId};
+    use crate::environ::Environ;
+    use crate::links::WinlinkId;
 
     /// Runs new-window in session $1 with -t at winlink 4, index 2.
     fn run(flags: &[(char, Option<&str>)], values: &[&str]) -> Result<NewWindow, String> {

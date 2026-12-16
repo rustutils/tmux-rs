@@ -16,16 +16,16 @@
 
 #![forbid(unsafe_code)]
 
-use crate::ByteText;
 use crate::cmd::context::{
     CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope, FormatValue, ListedBinding,
 };
 use crate::cmd::{CMD_TABLE, cmd_find};
 use crate::key_string::{key_string_lookup_key, key_string_lookup_name};
+use crate::text_bytes::ByteText;
 use crate::utf8::utf8_cstrwidth_;
 use crate::{
-    KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_NONE, KEYC_UNKNOWN, ArgsParse, CmdEntry,
-    CmdEntryFlag, CmdFlag,
+    ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_NONE,
+    KEYC_UNKNOWN,
 };
 
 /// The default list-keys format: a bind-key command per binding, or with
@@ -239,8 +239,8 @@ mod tests {
     use crate::ClientId;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts, printed};
     use crate::cmd::context::{ClientInfo, CmdEffect};
-    use crate::key_string::key_string_lookup_bytes;
     use crate::global::with_key_tables;
+    use crate::key_string::key_string_lookup_bytes;
 
     fn binding(table: &str, key: &str, note: Option<&str>, repeat: bool) -> ListedBinding {
         ListedBinding {

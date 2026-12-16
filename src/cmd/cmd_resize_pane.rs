@@ -85,9 +85,10 @@ fn cmd_resize_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::PaneId;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
     use crate::cmd::context::{CmdEffect, PaneInfo};
-    use crate::{PaneId, WinlinkId};
+    use crate::links::WinlinkId;
 
     /// Runs resize-pane on pane %4 of winlink 7 and returns its change.
     fn run(flags: &[(char, Option<&str>)], values: &[&str]) -> PaneOp {

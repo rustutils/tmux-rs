@@ -1,11 +1,15 @@
-use crate::Colour;
 use std::borrow::Cow;
 use std::rc::Rc;
 
+use tmux_grid::GRID_DEFAULT_CELL;
+use tmux_types::Colour;
+
 use super::*;
 use crate::environ::Environ;
+use crate::format::FormatType;
+use crate::links::WinlinkId;
 use crate::paste::store::PasteStore;
-use crate::{ClientId, WindowId, WinlinkId, ClientFlag, TtyFlags, WinlinkFlags};
+use crate::{ClientFlag, ClientId, TtyFlags, WindowId, WinlinkFlags};
 
 /// A host that answers from its fields.
 #[derive(Default)]
@@ -121,7 +125,7 @@ impl VarsHost for TestHost {
         self.pane_option
     }
     fn pane_styles(&self, _wp: &WindowPane) -> (GridCell, GridCell) {
-        self.pane_styles.unwrap_or((crate::GRID_DEFAULT_CELL, crate::GRID_DEFAULT_CELL))
+        self.pane_styles.unwrap_or((GRID_DEFAULT_CELL, GRID_DEFAULT_CELL))
     }
     fn pane_start_command(&self, _wp: &WindowPane) -> String {
         self.argv.iter().map(|a| String::from_utf8_lossy(a)).collect::<Vec<_>>().join(" ")
@@ -458,8 +462,8 @@ fn window(name: &str, zoomed: bool) -> Window {
         menu: None,
         menu_last_px: 0,
         menu_last_py: 0,
-        inside_cell: crate::GRID_DEFAULT_CELL,
-        outside_cell: crate::GRID_DEFAULT_CELL,
+        inside_cell: GRID_DEFAULT_CELL,
+        outside_cell: GRID_DEFAULT_CELL,
         flags: crate::WindowFlag::empty(),
         alerts_queued: 0,
         options: std::ptr::null_mut(),
@@ -612,8 +616,8 @@ fn pane() -> WindowPane {
         request_timer: None,
         output_generation: 6,
         last_output_time: 0,
-        cached_gc: crate::GRID_DEFAULT_CELL,
-        cached_active_gc: crate::GRID_DEFAULT_CELL,
+        cached_gc: GRID_DEFAULT_CELL,
+        cached_active_gc: GRID_DEFAULT_CELL,
         cached_dim: 0,
         cached_active_dim: 0,
         pipe_fd: -1,
@@ -637,9 +641,9 @@ fn pane() -> WindowPane {
         searchstr: None,
         searchregex: 0,
         border_gc_set: 0,
-        active_border_gc: crate::GRID_DEFAULT_CELL,
+        active_border_gc: GRID_DEFAULT_CELL,
         active_border_gc_set: 0,
-        border_gc: crate::GRID_DEFAULT_CELL,
+        border_gc: GRID_DEFAULT_CELL,
         control_bg: -1,
         control_fg: -1,
         prompt: None,
@@ -811,9 +815,9 @@ fn pane_variables_of_a_finished_pane() {
 #[test]
 fn pane_colours_and_mode() {
     let wp = pane();
-    let mut active = crate::GRID_DEFAULT_CELL;
+    let mut active = GRID_DEFAULT_CELL;
     active.fg = Colour::from_raw(1);
-    let mut normal = crate::GRID_DEFAULT_CELL;
+    let mut normal = GRID_DEFAULT_CELL;
     normal.fg = Colour::from_raw(2);
     normal.bg = Colour::from_raw(4);
     let mut host = TestHost {

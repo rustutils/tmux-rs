@@ -31,10 +31,42 @@
 //! too and are stored on the option entries, so they wait for the options
 //! conversion.
 
+use std::ffi::CString;
+use std::mem::zeroed;
+use std::ptr::null_mut;
+
+use tmux_log::log_get_level;
+
+use crate::cmd::cmd_find::{
+    cmd_find_clear_state, cmd_find_copy_state, cmd_find_empty_state, cmd_find_from_nothing,
+    cmd_find_valid_state,
+};
+use crate::cmd::cmd_list_print;
+use crate::cmd::cmd_queue::{
+    CmdqItem, SharedCmdqState, cmdq_add_formats, cmdq_append, cmdq_get_client, cmdq_get_command,
+    cmdq_get_event, cmdq_get_flags, cmdq_get_target, cmdq_insert_after, cmdq_new_state,
+    cmdq_running,
+};
+use crate::cmd_parse::cmd_parse_from_string;
 use crate::events::{Payload, Sink, events_add_sink, events_has_sink, payload_get_target};
-use crate::options::{options_get_only, options_get, options_hook_fired, options_get_string_, options_array_commands, options_search, OptionTableEntry};
+use crate::format::{
+    FORMAT_NONE, FormatFlags, FormatTree, format_add, format_create, format_create_defaults,
+    format_expand, format_free, format_log_debug, format_merge,
+};
+use crate::options::store::OPTIONS_TABLE_IS_HOOK;
+use crate::options::{
+    OptionTableEntry, Options, options_array_commands, options_get, options_get_only,
+    options_get_string_, options_hook_fired, options_search,
+};
 use crate::options_table::OPTIONS_TABLE;
-use crate::{log_debug, c, format_add, CmdFindState, FormatTree, Options, ClientId, CmdParseResult, cmd_parse_from_string, session_from_id, null_mut, pane_from_id, client_from_id, format_create_defaults, format_merge, CString, format_expand, format_free, CmdqItem, CmdListInner, SharedCmdqState, log_get_level, cmd_list_print, cmdq_get_command, cmdq_insert_after, cmdq_append, zeroed, cmd_find_clear_state, CmdFindFlags, cmd_find_empty_state, cmd_find_valid_state, cmd_find_from_nothing, cmd_find_copy_state, GLOBAL_S_OPTIONS, winlink_window, cmdq_get_event, cmdq_new_state, CmdqStateFlags, cmdq_add_formats, cstr_to_string_lossy, cmdq_get_flags, format_create, FORMAT_NONE, FormatFlags, format_log_debug, client_to_id, cmdq_running, OPTIONS_TABLE_IS_HOOK, cmdq_get_client, cmdq_get_target};
+use crate::server_client::{client_from_id, client_to_id};
+use crate::session::session_from_id;
+use crate::tmux::GLOBAL_S_OPTIONS;
+use crate::window::{pane_from_id, winlink_window};
+use crate::{
+    ClientId, CmdFindFlags, CmdFindState, CmdListInner, CmdParseResult, CmdqStateFlags, c,
+    cstr_to_string_lossy,
+};
 
 /// What `hooks_insert` needs to queue a hook's commands.
 struct HookData<'a> {

@@ -23,25 +23,54 @@
 //! [`FormatJobs`] stores, and the attached client's terminal.
 
 use core::ffi::CStr;
+use std::cell::OnceCell;
 use std::ffi::CString;
 use std::ptr::{NonNull, null_mut};
 
+use tmux_event::{EVBUFFER_DATA, EVBUFFER_LENGTH, evbuffer_readline, timer_add};
 use tmux_format::{
     ClientQuery, ExpandFlags, FormatEnv, Host, LoopChild, LoopKind, LoopSort, NameKind, Tm, Value,
 };
+use tmux_grid::GRID_DEFAULT_CELL;
+use tmux_style::Style;
+use tmux_types::{Colour, ThemeColours};
 
+use crate::cmd::cmd_queue::{CmdqItem, ItemId, cmdq_print, item_from_id};
 use crate::colour::colour_toescape;
-use crate::format_jobs::FormatJobs;
-use crate::global::{with_format_engine, with_format_jobs};
-use crate::options::{
-    ArrayKey, options_array_keys, options_entries, options_is_array, options_name, options_parse_get,
-    options_table_entry, options_to_string,
+use crate::environ::{Environ, EnvironEntry, global_environ_change, global_environ_value};
+use crate::format::{
+    FORMAT_NONE, FORMAT_PANE, FORMAT_WINDOW, FormatEntry, FormatFlags, FormatTree, format_add,
+    format_add_bytes, format_create, format_defaults, format_free, format_logging,
+    format_table_type, format_var_value,
 };
-use std::cell::OnceCell;
-
-use crate::global::with_loop_lists;
+use crate::format_jobs::FormatJobs;
+use crate::global::{with_format_engine, with_format_jobs, with_loop_lists};
+use crate::job::{JobId, job_free, job_get_input, job_run};
+use crate::links::{Winlink, WinlinkId};
+use crate::options::store::OPTIONS_TABLE_IS_HOOK;
+use crate::options::{
+    ArrayKey, Options, options_array_keys, options_entries, options_is_array, options_name,
+    options_parse_get, options_table_entry, options_to_string,
+};
+use crate::server::clients_iter;
+use crate::server_client::{client_from_id, client_get_session, server_client_get_cwd};
+use crate::server_fn::server_status_client;
+use crate::session::{session_from_id, sessions_iter};
 use crate::sort::{SortCriteria, SortOrder, loop_list_store};
-use crate::{log_debug, format_add, cmdq_print, ClientId, Client, client_from_id, ItemId, CmdqItem, item_from_id, FormatTree, get_timer, Colour, Style, GRID_DEFAULT_CELL, style_parse, format_free, pane_from_id, window_from_id, session_from_id, GLOBAL_OPTIONS, GLOBAL_W_OPTIONS, GLOBAL_S_OPTIONS, format_var_value, format_table_type, FormatEntry, global_environ_value, Winlink, Session, winlink_window, format_add_bytes, SessionId, sort_get_sessions, WinlinkId, sort_get_winlinks_session, PaneId, sort_get_panes_window, sort_get_clients, format_create, FORMAT_NONE, format_defaults, Options, OPTIONS_TABLE_IS_HOOK, Environ, global_environ_change, EnvironEntry, FormatFlags, sessions_iter, window_pane_search, CLIENT_UNATTACHEDFLAGS, tty_term_has_name, tty_feature_present, TermFlags, ThemeColours, TtyFlags, format_logging, client_get_session, winlink_get, FORMAT_WINDOW, FORMAT_PANE, window_active_pane, timer_add, ClientFlag, JobId, job_free, server_client_get_cwd, job_run, JobFlag, clients_iter, server_status_client, job_get_input, evbuffer_readline, EVBUFFER_LENGTH, EVBUFFER_DATA};
+use crate::sort_get::{
+    sort_get_clients, sort_get_panes_window, sort_get_sessions, sort_get_winlinks_session,
+};
+use crate::style::style_parse;
+use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
+use crate::tty_term::{tty_feature_present, tty_term_has_name};
+use crate::window::{
+    pane_from_id, window_active_pane, window_from_id, window_pane_search, winlink_get,
+    winlink_window,
+};
+use crate::{
+    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, JobFlag, PaneId, Session, SessionId,
+    TermFlags, TtyFlags,
+};
 
 /// The client with ID `id`, null for none or a client that is gone.
 /// For one call only.

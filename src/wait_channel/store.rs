@@ -34,8 +34,9 @@
 
 use std::collections::BTreeMap;
 
+use crate::ClientId;
+use crate::cmd::cmd_queue::ItemId;
 use crate::events::SinkId;
-use crate::{ClientId, ItemId};
 
 /// A command waiting on a channel: its queue item and the client it came
 /// from, which a waiting command always has.

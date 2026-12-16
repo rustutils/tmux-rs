@@ -2,13 +2,12 @@
 //! inserts and deletes, modes, colours and attributes (SGR), window
 //! operations and the queries a program may send.
 
-use crate::Colour;
+use tmux_grid::{GRID_ATTR_ALL_UNDERSCORE, GRID_DEFAULT_CELL, GridAttr};
+use tmux_types::Colour;
+
 use super::{InputConfig, InputEffect, InputHost, InputOption, InputParser, Param, ThemeRequest};
 use crate::screen_writer::{ScreenWriter, WriterSink};
-use crate::{
-    ALL_MOUSE_MODES, EXTENDED_KEY_MODES, GRID_ATTR_ALL_UNDERSCORE,
-    GRID_DEFAULT_CELL, GridAttr, ModeFlag,
-};
+use crate::{ALL_MOUSE_MODES, EXTENDED_KEY_MODES, ModeFlag};
 
 /// The cursor moves and erases, which need only their parameters.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -464,7 +463,7 @@ impl InputParser {
             }
             Csi::Xda => {
                 if self.get(0, 0, 0) == 0 {
-                    self.reply(host, format!("\x1bP>|tmux {}\x1b\\", crate::getversion()));
+                    self.reply(host, format!("\x1bP>|tmux {}\x1b\\", crate::tmux::getversion()));
                 }
             }
         }

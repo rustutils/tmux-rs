@@ -18,7 +18,7 @@
 
 use crate::bitstr::BitStr;
 use crate::fuzzy::FuzzyMatch;
-use crate::{KEYC_CTRL, SessionId, KeyCode, Keyc};
+use crate::{KEYC_CTRL, KeyCode, Keyc, SessionId};
 
 /// What the mode lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

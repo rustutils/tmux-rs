@@ -19,14 +19,15 @@
 
 #![forbid(unsafe_code)]
 
-use crate::ByteText;
+use tmux_compat::strtonum_;
+
 use crate::clean_name::clean_name;
 use crate::cmd::pane_op::SpawnRequest;
-use crate::links::Links;
+use crate::links::{Links, WinlinkId};
 use crate::sort::{SortCriteria, SortError};
+use crate::text_bytes::ByteText;
 use crate::window_size::parse_size;
-use crate::{ClientId, PaneId, SessionId, WinlinkId};
-use tmux_compat::strtonum_;
+use crate::{ClientId, PaneId, SessionId};
 
 /// Which session switch-client moves its client to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

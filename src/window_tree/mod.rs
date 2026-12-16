@@ -11,15 +11,72 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use std::ffi::{CStr, CString};
+use std::mem::zeroed;
+use std::ptr::{NonNull, null_mut};
+use std::rc::Rc;
+
+use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
+
+use crate::arguments::{Args, args_has};
+use crate::cmd::cmd_find::cmd_find_from_winlink_pane;
+use crate::cmd::cmd_queue::{CmdqItem, NewItems, cmdq_append, cmdq_get_client, cmdq_get_closure};
+use crate::format::{
+    FORMAT_NONE, FORMAT_PANE, FORMAT_WINDOW, FormatFlags, FormatTree, format_add, format_create,
+    format_defaults, format_expand, format_free, format_single, format_true,
+};
+use crate::format_draw::format_draw;
+use crate::key_string::key_string_lookup_string;
+use crate::links::{Winlink, WinlinkId};
+use crate::mode_tree::{
+    ChooseMode, ModePromptCallback, ModeTree, ModeTreeCallbacks, TreeItemId, mode_tree_add,
+    mode_tree_arg, mode_tree_build, mode_tree_count_tagged, mode_tree_draw, mode_tree_each_tagged,
+    mode_tree_enter, mode_tree_expand, mode_tree_expand_current, mode_tree_free,
+    mode_tree_get_current, mode_tree_key, mode_tree_leave, mode_tree_of, mode_tree_resize,
+    mode_tree_run_command, mode_tree_set_current, mode_tree_set_prompt, mode_tree_start,
+    mode_tree_template, mode_tree_view_name, mode_tree_zoom, search_contains,
+};
+use crate::options::Options;
+use crate::osdep::osdep_get_name;
 use crate::prompt::{CallbackResult, answered_yes};
+use crate::prompt_history::PromptType;
+use crate::resize::recalculate_sizes;
+use crate::screen_write::{
+    screen_write_box, screen_write_clearcharacter, screen_write_cursormove, screen_write_hline,
+    screen_write_preview, screen_write_putc, screen_write_puts, screen_write_vline,
+};
+use crate::server::{server_clear_marked, server_set_marked};
+use crate::server_fn::{
+    server_destroy_session, server_kill_pane, server_kill_window, server_redraw_session_group,
+    server_renumber_all,
+};
+use crate::session::{
+    session_destroy, session_find_by_id, session_from_id, session_group_contains,
+    session_group_sessions, session_group_synchronize_from, session_set_current,
+};
 use crate::sort::{SortCriteria, SortOrder};
 use crate::sort_get::{
-    sort_get_panes_window, sort_get_sessions, sort_get_winlinks_session, sort_would_window_tree_swap,
+    sort_get_panes_window, sort_get_sessions, sort_get_winlinks_session,
+    sort_would_window_tree_swap,
 };
-use crate::{c, format_add, screen_write_puts, cstring_concat, const_unwrap_result, CStr, ModeMenuItem, KeyCode, Keyc, KEYC_NONE, WindowMode, WindowModeFlags, ChooseMode, NonNull, Session, Winlink, WindowPane, session_find_by_id, window_active_pane, winlink_window, winlink_find_by_index, window_pane_find_by_id, window_has_pane, PaneId, WinlinkId, CString, format_create, null_mut, FormatFlags, format_defaults, format_expand, format_free, Window, FORMAT_NONE, FORMAT_PANE, ModeTree, TreeItemId, window_pane_index, mode_tree_add, format_single, format_true, cstr_to_str_, winlink_of, SessionId, session_group_contains, session_from_id, session_group_sessions, window_count_panes, ScreenWriteCtx, GridCell, tree_preview, screen_write_cursormove, screen_write_box, BoxLines, screen_write_clearcharacter, format_draw, Options, FormatTree, GRID_DEFAULT_CELL, style_apply, window_pane_window, window_pane_ptr, screen_write_vline, Screen, screen_write_preview, FORMAT_WINDOW, window_panes, screen_write_hline, GridAttr, screen_write_putc, transmute_ptr, search_contains, osdep_get_name, Client, pane_ptr_from_id, winlink_swap_windows, session_set_current, session_group_synchronize_from, server_redraw_session_group, recalculate_sizes, key_string_lookup_string, WindowModeEntry, CmdFindState, Args, args_has, mode_tree_arg, mode_tree_template, pane_id_from_ptr, mode_tree_start, ModeTreeCallbacks, mode_tree_enter, mode_tree_zoom, mode_tree_view_name, mode_tree_build, mode_tree_draw, mode_tree_leave, mode_tree_free, mode_tree_of, mode_tree_resize, WindowPaneFlags, zeroed, cmd_find_from_winlink_pane, CmdFindFlags, mode_tree_run_command, CmdRetval, CmdqItem, mode_tree_get_current, cmdq_get_client, server_renumber_all, mode_tree_each_tagged, Rc, NewItems, cmdq_get_closure, cmdq_append, server_destroy_session, session_destroy, server_kill_window, server_kill_pane, MouseEvent, mode_tree_key, KEYC_IS_MOUSE, mode_tree_expand_current, mode_tree_set_current, mode_tree_count_tagged, mode_tree_expand, server_set_marked, server_clear_marked, ModePromptCallback, mode_tree_set_prompt, PromptType, PromptFlags, window_pane_reset_mode};
+use crate::style::style_apply;
+use crate::window::{
+    pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_count_panes, window_has_pane,
+    window_pane_find_by_id, window_pane_index, window_pane_ptr, window_pane_reset_mode,
+    window_pane_window, window_panes, winlink_find_by_index, winlink_of, winlink_swap_windows,
+    winlink_window,
+};
+use crate::{
+    BoxLines, Client, CmdFindFlags, CmdFindState, CmdRetval, KEYC_IS_MOUSE, KEYC_NONE, KeyCode,
+    Keyc, ModeMenuItem, MouseEvent, PaneId, PromptFlags, Screen, ScreenWriteCtx, Session,
+    SessionId, Window, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
+    c, const_unwrap_result, cstr_to_str_, cstring_concat, transmute_ptr, tree_preview,
+};
 
 mod state;
-use self::state::{Click, Found, Kind, KeyAction, Line, Target, Tree, pane_tag, session_tag, winlink_tag};
+use self::state::{
+    Click, Found, KeyAction, Kind, Line, Target, Tree, pane_tag, session_tag, winlink_tag,
+};
 use crate::options::options_get_string_;
 
 const WINDOW_TREE_DEFAULT_COMMAND: &str = "switch-client -Zt '%%'";

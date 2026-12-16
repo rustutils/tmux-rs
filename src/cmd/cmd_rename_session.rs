@@ -16,10 +16,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::ByteText;
 use crate::clean_name::clean_name;
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd::session_op::SessionOp;
+use crate::text_bytes::ByteText;
 use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_RENAME_SESSION_ENTRY: CmdEntry = CmdEntry {

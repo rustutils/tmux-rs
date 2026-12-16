@@ -24,11 +24,43 @@
 //! pane they belong to, pane status lines come from the pane's status
 //! screen. The client's own status line, pane prompts and the overlay
 //! are drawn after the scene.
+use std::mem::zeroed;
+use std::ptr::null_mut;
 use std::rc::Rc;
 
+use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
+use tmux_utf8::Utf8Data;
+
+use crate::format::{format_create_defaults, format_free};
+use crate::layout::pane_layout_cell;
+use crate::menu::{client_menu, menu_update, window_menu};
 use crate::options::options_get_number_;
 use crate::redraw_scene::{Border, Scene, SceneInput, ScenePane, Span, SpanData, SpanType};
-use crate::{log_debug, Window, windows_iter, Client, ClientView, status_line_size, LayoutType, window_panes, pane_layout_cell, window_pane_is_floating, PaneId, PaneBorderIndicator, window_geometry, window_pane_ptr, window_pane_get_pane_lines, window_pane_get_pane_status, window_menu, winlink_window, client_get_session, WindowPane, GridCell, PaneLines, MARKED_PANE, pane_from_id, null_mut, window_active_pane, server_is_marked, ClientFlag, tty_term_has, TtyCodeCode, zeroed, tty_default_colours, tty_out, tty_style_of, tty_draw_line, format_create_defaults, GRID_DEFAULT_CELL, style_add, format_free, Utf8Data, GridAttr, CellType, window_get_fill_cell, window_get_border_cell, window_pane_get_border_style, window_pane_get_border_cell, screen_size_x, tty_style_plain, WindowPaneFlags, VisibleRanges, tty_check_overlay_range, PaneStatus, status_message_redraw, status_prompt_redraw, status_redraw, menu_update, window_make_pane_status, window_pane_visible, screen_write_stop_sync, tty_sync_start, CURSOR_MODES, tty_update_mode, pane_prompt, Screen, tty_draw_line_visible, tty_reset, client_menu};
+use crate::screen_write::screen_write_stop_sync;
+use crate::server::{MARKED_PANE, server_is_marked};
+use crate::server_client::client_get_session;
+use crate::status::{status_line_size, status_message_redraw, status_prompt_redraw, status_redraw};
+use crate::style::style_add;
+use crate::tty::{
+    tty_check_overlay_range, tty_default_colours, tty_reset, tty_sync_start, tty_update_mode,
+};
+use crate::tty_draw::{tty_draw_line, tty_draw_line_visible, tty_style_of, tty_style_plain};
+use crate::tty_term::tty_term_has;
+use crate::window::{
+    pane_from_id, window_active_pane, window_geometry, window_pane_get_pane_lines,
+    window_pane_get_pane_status, window_pane_is_floating, window_pane_ptr, window_pane_visible,
+    window_panes, windows_iter, winlink_window,
+};
+use crate::window_border::{
+    window_get_border_cell, window_get_fill_cell, window_make_pane_status,
+    window_pane_get_border_cell, window_pane_get_border_style,
+};
+use crate::window_visible::VisibleRanges;
+use crate::{
+    CURSOR_MODES, CellType, Client, ClientFlag, ClientView, LayoutType, PaneBorderIndicator,
+    PaneId, PaneLines, PaneStatus, Screen, TtyCodeCode, Window, WindowPane, WindowPaneFlags,
+    pane_prompt, screen_size_x, tty_out,
+};
 
 /// Set before a border character that could be taken for part of
 /// right to left text.

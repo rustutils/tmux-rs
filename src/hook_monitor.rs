@@ -29,19 +29,35 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::mem::zeroed;
+use std::ptr::null_mut;
 use std::time::Duration;
 
+use tmux_event::{TimerHandle, timer_add};
+
+use crate::cmd::cmd_find::{
+    cmd_find_clear_state, cmd_find_from_pane, cmd_find_from_session, cmd_find_from_winlink,
+    cmd_find_from_winlink_pane,
+};
+use crate::cmd::cmd_queue::cmdq_running;
 use crate::events::{
-    Payload, PayloadValue, Sink, SinkId, events_add_sink, events_fire, events_remove_sink, payload_pane,
-    payload_session, payload_target, payload_window,
+    Payload, PayloadValue, Sink, SinkId, events_add_sink, events_fire, events_remove_sink,
+    payload_pane, payload_session, payload_target, payload_window,
 };
 use crate::hooks::hooks_insert_event;
+use crate::links::Winlink;
 use crate::monitor::{
-    MonitorChange, MonitorFlags, MonitorKey, MonitorSet, MonitorTarget, monitor_items,
-    monitor_now, monitor_observe,
+    MonitorChange, MonitorFlags, MonitorKey, MonitorSet, MonitorTarget, monitor_items, monitor_now,
+    monitor_observe,
 };
-use crate::options::{options_get_only, options_set_string_bytes};
-use crate::{Options, GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, session_from_id, null_mut, window_from_id, pane_from_id, SessionId, TimerHandle, OptionsEntry, Session, sessions_iter, timer_add, Winlink, WindowPane, window_pane_find_by_id, winlink_find_by_index, CmdFindState, zeroed, cmd_find_clear_state, CmdFindFlags, winlink_window, window_pane_window, cmd_find_from_winlink_pane, cmd_find_from_winlink, cmd_find_from_pane, cmd_find_from_session, cmdq_running};
+use crate::options::{Options, OptionsEntry, options_get_only, options_set_string_bytes};
+use crate::session::{session_from_id, sessions_iter};
+use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
+use crate::window::{
+    pane_from_id, window_from_id, window_pane_find_by_id, window_pane_window,
+    winlink_find_by_index, winlink_window,
+};
+use crate::{CmdFindFlags, CmdFindState, Session, SessionId, WindowPane};
 
 /// The tree a hook option is in, by IDs.
 pub type HookTree = crate::cmd::options_access::OptionTree;

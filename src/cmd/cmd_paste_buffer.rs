@@ -15,13 +15,11 @@
 
 #![forbid(unsafe_code)]
 
-use crate::ByteText;
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::compat::VisFlags;
+use crate::text_bytes::ByteText;
 use crate::utf8::utf8_strvis_;
-use crate::{
-    ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag,
-};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_PASTE_BUFFER_ENTRY: CmdEntry = CmdEntry {
     name: "paste-buffer",
@@ -133,7 +131,7 @@ mod tests {
     use super::*;
     use crate::PaneId;
     use crate::cmd::context::testing::{args, ctx, parts, paste_events};
-    use crate::cmd::context::{CmdEffect, CmdCtxParts, PaneInfo};
+    use crate::cmd::context::{CmdCtxParts, CmdEffect, PaneInfo};
     use crate::paste::PasteEvent;
 
     // Valid UTF-8 passes through only under a UTF-8 locale (mbtowc), so

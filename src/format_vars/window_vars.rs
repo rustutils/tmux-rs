@@ -4,7 +4,9 @@
 
 use super::{VarValue, Vars};
 use crate::layout::{layout_dump, layout_old_format};
-use crate::{Winlink, WindowId, Window, window_count_panes, WindowSizeOption, WinlinkFlags};
+use crate::links::Winlink;
+use crate::window::window_count_panes;
+use crate::{Window, WindowId, WindowSizeOption, WinlinkFlags};
 
 /// A value of the lookup's window.
 fn of_window(v: &Vars<'_>, f: impl FnOnce(&Window) -> VarValue) -> VarValue {
@@ -68,7 +70,7 @@ pub fn zoomed_flag(v: &Vars<'_>) -> VarValue {
 
 /// `window_format`: whether the tree was made for a window.
 pub fn format(v: &Vars<'_>) -> VarValue {
-    VarValue::flag(v.kind == crate::FormatType::Window)
+    VarValue::flag(v.kind == crate::format::FormatType::Window)
 }
 
 /// The layout under `root` of `w`: JSON, or the old format when the

@@ -29,9 +29,27 @@
 //! display and serialization.
 
 use std::collections::BTreeMap;
-use std::ffi::CStr;
+use std::ffi::{CStr, CString, c_int, c_uchar, c_uint};
+use std::ptr::{NonNull, null, null_mut};
+use std::sync::atomic;
 
-use crate::{log_debug, cmd_log_argv, c, c_int, c_uchar, ArgsValue, c_uint, CmdListInner, CmdParseInput, null_mut, CString, cmd_list_print, _s, ArgsParse, ArgsParseType, fatalx, template_replace_cstring, cmd_list_copy, VisFlags, utf8_stravis_, null, Cmd, CmdqItem, cmd_get_args, cmdq_get_target, cmdq_get_target_client, format_single_from_target, cmd_get_source, atomic, client_to_id, cmd_find_copy_state, CmdParseResult, template_replace, cmd_parse_from_string, cmd_list_free, cmd_list_commands, cmd_get_entry, NonNull, CmdList};
+use tmux_log::fatalx;
+
+use crate::cmd::cmd_find::cmd_find_copy_state;
+use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_target, cmdq_get_target_client};
+use crate::cmd::{
+    Cmd, cmd_get_args, cmd_get_entry, cmd_get_source, cmd_list_commands, cmd_list_copy,
+    cmd_list_free, cmd_list_print, cmd_log_argv, template_replace, template_replace_cstring,
+};
+use crate::cmd_parse::cmd_parse_from_string;
+use crate::compat::VisFlags;
+use crate::format::format_single_from_target;
+use crate::options::CmdList;
+use crate::server_client::client_to_id;
+use crate::utf8::utf8_stravis_;
+use crate::{
+    _s, ArgsParse, ArgsParseType, ArgsValue, CmdListInner, CmdParseInput, CmdParseResult, c,
+};
 
 const ARGS_ENTRY_OPTIONAL_VALUE: c_int = 1;
 pub struct ArgsEntry {

@@ -12,9 +12,28 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::collections::BTreeMap;
+use std::ffi::{CStr, CString};
+use std::mem::{MaybeUninit, zeroed};
 
+use tmux_event::Evbuffer;
+use tmux_log::log_get_level;
+use tmux_utf8::Utf8Data;
+
+use crate::cmd::cmd_mouse_at;
+use crate::key_string::key_string_lookup_key;
+use crate::libc::strlen;
 use crate::options::{option_id, options_get_number_id};
-use crate::{log_debug, c, xsnprintf_, KeyCode, CStr, CString, Keyc, KEYC_IMPLIED_META, KEYC_CURSOR, KEYC_KEYPAD, KEYC_BUILD_MODIFIERS, KEYC_SHIFT, KEYC_META, KEYC_CTRL, key_string_lookup_key, WindowPane, MouseEvent, log_get_level, KEYC_IS_MOUSE, window_pane_arm_write, Evbuffer, _s, MaybeUninit, KEYC_MASK_MODIFIERS, KEYC_IS_UNICODE, Utf8Data, KEYC_MASK_KEY, GLOBAL_OPTIONS, strlen, SyncCharPtr, zeroed, libc, Screen, KEYC_LITERAL, KEYC_MASK_FLAGS, EXTENDED_KEY_MODES, C0, ModeFlag, KEYC_IS_USER, KEYC_IS_SPECIAL, MOUSE_DRAG, MOTION_MOUSE_MODES, ALL_MOUSE_MODES, MOUSE_RELEASE, MOUSE_PARAM_UTF8_MAX, MOUSE_PARAM_BTN_OFF, MOUSE_PARAM_POS_OFF, MOUSE_PARAM_MAX, cmd_mouse_at, window_pane_visible};
+use crate::tmux::GLOBAL_OPTIONS;
+use crate::window::{window_pane_arm_write, window_pane_visible};
+use crate::xmalloc::xsnprintf_;
+use crate::{
+    _s, ALL_MOUSE_MODES, C0, EXTENDED_KEY_MODES, KEYC_BUILD_MODIFIERS, KEYC_CTRL, KEYC_CURSOR,
+    KEYC_IMPLIED_META, KEYC_IS_MOUSE, KEYC_IS_SPECIAL, KEYC_IS_UNICODE, KEYC_IS_USER, KEYC_KEYPAD,
+    KEYC_LITERAL, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_META, KEYC_SHIFT,
+    KeyCode, Keyc, MOTION_MOUSE_MODES, MOUSE_DRAG, MOUSE_PARAM_BTN_OFF, MOUSE_PARAM_MAX,
+    MOUSE_PARAM_POS_OFF, MOUSE_PARAM_UTF8_MAX, MOUSE_RELEASE, ModeFlag, MouseEvent, Screen,
+    SyncCharPtr, WindowPane, c, libc,
+};
 
 // Entry in the key tree.
 pub struct InputKeyEntry {
@@ -681,8 +700,8 @@ pub unsafe fn input_key_mouse(wp: *mut WindowPane, m: *mut MouseEvent) {
 
 #[cfg(test)]
 mod tests {
-    use crate::screen_placeholder;
     use super::*;
+    use crate::screen::screen_placeholder;
 
     fn mouse(mode: ModeFlag, b: u32, sgr_type: u8, x: u32, y: u32) -> Option<Vec<u8>> {
         let mut s = screen_placeholder();

@@ -14,10 +14,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::compat::b64::b64_encode;
 use tmux_grid::{Colour, GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag};
 use tmux_utf8::{UTF8_SIZE, Utf8Data};
 
+use crate::compat::b64::b64_encode;
 use crate::screen_writer::TtyCmd;
 use crate::tty_acs::acs_reverse_get;
 use crate::tty_draw::line::{self, LineSink, Span};
@@ -737,10 +737,10 @@ impl<S: TtySink> TtyOut<'_, S> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::screen_writer::testing::screen;
-    use crate::tty_out::tests::{Bytes, plain, state, term};
     use crate::ClientView;
     use crate::screen_writer::TtyPos;
+    use crate::screen_writer::testing::screen;
+    use crate::tty_out::tests::{Bytes, plain, state, term};
     use crate::tty_out::{DrawPlace, TtyEnv, TtyState};
     use crate::tty_term::desc::Term;
 

@@ -19,11 +19,17 @@
 //! screen, and writes what it returns with `screen_write`: the fill, the
 //! runs of cells at their columns, and the ranges.
 
+use std::ffi::{c_int, c_uint};
+
 use tmux_format::draw::{self, DrawHost, Drawn};
+use tmux_grid::GridCell;
+use tmux_log::log_get_level;
+use tmux_style::{Style, StyleRange};
 
+use crate::ScreenWriteCtx;
+use crate::hyperlinks::HyperlinksRef;
 use crate::screen_write::with_writer;
-
-use crate::{log_debug, HyperlinksRef, Style, GridCell, style_parse, style_tostring, ScreenWriteCtx, c_uint, StyleRange, c_int, log_get_level};
+use crate::style::{style_parse, style_tostring};
 
 /// The variation-selector-always-wide server option.
 pub(crate) fn variation_selector_always_wide() -> bool {
@@ -163,12 +169,11 @@ pub fn format_width(expanded: &str) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use crate::GRID_DEFAULT_CELL;
-    use crate::screen_write_stop;
-    use crate::screen_write_cursormove;
-    use crate::screen_write_start;
-    use crate::Screen;
+    use tmux_grid::GRID_DEFAULT_CELL;
+
     use super::*;
+    use crate::Screen;
+    use crate::screen_write::{screen_write_cursormove, screen_write_start, screen_write_stop};
 
     /// 3.8's default status-format[0] expanded for a session "main" with
     /// three windows, the second current (display -p '#{T:status-format[0]}'

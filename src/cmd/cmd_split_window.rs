@@ -17,7 +17,9 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult};
-use crate::cmd::pane_op::{FloatingArgs, ModalPane, PaneOp, SpawnRequest, SplitKind, SplitWindow, TiledSize};
+use crate::cmd::pane_op::{
+    FloatingArgs, ModalPane, PaneOp, SpawnRequest, SplitKind, SplitWindow, TiledSize,
+};
 use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_SPLIT_WINDOW_ENTRY: CmdEntry = CmdEntry {
@@ -139,9 +141,10 @@ fn split(ctx: &mut CmdCtx<'_>, kind: SplitKind) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::PaneId;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
     use crate::cmd::context::{CmdEffect, PaneInfo};
-    use crate::{PaneId, WinlinkId};
+    use crate::links::WinlinkId;
 
     /// Runs split-window on pane %4 of winlink 7.
     fn run(flags: &[(char, Option<&str>)], values: &[&str]) -> SplitWindow {

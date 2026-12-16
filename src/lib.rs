@@ -21,15 +21,28 @@
 )]
 use std::collections::BTreeMap;
 
-mod libc;
-use tmux_event::*;
+use tmux_event::{Evbuffer, IoHandle, TimerHandle};
+use tmux_grid::{Grid, GridCell, GridFlags};
+use tmux_protocol::MsgType;
+use tmux_style::StyleRange;
+use tmux_types::ThemeColours;
 
-pub(crate) use crate::libc::errno;
-pub(crate) use crate::libc::*;
-pub(crate) use crate::libc::{memcpy_, memcpy__, streq_};
-pub(crate) use crate::prompt_history::PromptType;
-pub(crate) use crate::text_bytes::ByteText;
-pub(crate) use crate::window_visible::VisibleRanges;
+use crate::arguments::{Args, args_get};
+use crate::bitstr::BitStr;
+use crate::cmd::cmd_queue::{CmdqItem, CmdqList, ItemId};
+use crate::cmd::{Cmd, cmd_list_free};
+use crate::control::ControlState;
+use crate::environ::Environ;
+use crate::format::FormatTree;
+use crate::hyperlinks::HyperlinksRef;
+use crate::job::JobId;
+use crate::layout::LayoutCellId;
+use crate::libc::{pid_t, time_t};
+use crate::menu::MenuData;
+use crate::proc::PeerId;
+use crate::screen::ScreenSel;
+
+mod libc;
 
 macro_rules! cfg_pub_mods {
     ($( mod $mod_name:ident; )*) => {
@@ -127,7 +140,6 @@ cfg_pub_mods! {
     mod status;
     mod style;
     mod tmux;
-    mod tmux_protocol;
     mod text_bytes;
     mod tty;
     mod tty_acs;
@@ -164,108 +176,22 @@ mod key_codes;
 
 #[macro_use] // log_debug!, fatalx_!
 extern crate tmux_log;
-use std::{
-    borrow::Cow,
-    cell::RefCell,
-    cmp,
-    collections::LinkedList,
-    ffi::{CStr, CString, c_int, c_long, c_uchar, c_uint, c_ulonglong, c_void},
-    mem::{MaybeUninit, size_of, zeroed},
-    path::PathBuf,
-    ptr::{NonNull, null, null_mut},
-    rc::Rc,
-    sync::{
-        Mutex,
-        atomic::{self, AtomicBool, AtomicU32},
-    },
-};
+use std::borrow::Cow;
+use std::cell::RefCell;
+use std::ffi::{CStr, CString, c_int, c_uint, c_ulonglong, c_void};
+use std::path::PathBuf;
+use std::ptr::{NonNull, null, null_mut};
+use std::rc::Rc;
+use std::sync::atomic::AtomicU32;
 
-use tmux_log::*;
-
+use crate::links::WinlinkId;
+use crate::options::Options;
+use crate::overlay::ClientOverlay;
 pub use crate::pane_list::PaneList;
 pub use crate::timestamp::Timestamp;
 pub use crate::tmux::tmux_main;
-use crate::window_state::{Direction, PaneSpot, WindowEvent, WindowState};
-use crate::{
-    alerts::*,
-    arguments::*,
-    bitstr::*,
-    cfg::*,
-    client::*,
-    cmd::{cmd_find::*, cmd_log_argv, cmd_queue::*, *},
-    cmd_parse::*,
-    colour::*,
-    compat::{imsg::Imsg, *},
-    control::{control_write, *},
-    control_notify::*,
-    environ::*,
-    events::{
-        events_fire_client, events_fire_pane, events_fire_session, events_fire_window,
-        events_fire_winlink,
-    },
-    file::*,
-    format::*,
-    format_draw::*,
-    format_env::{format_lost_client, format_tidy_jobs},
-    hooks::*,
-    hyperlinks::*,
-    input::*,
-    input_keys::*,
-    job::*,
-    key_bindings::*,
-    key_string::*,
-    layout::*,
-    links::{LinkEvent, Winlink, WinlinkId},
-    menu::*,
-    message_log::*,
-    mode_tree::*,
-    names::*,
-    options::{
-        Options, OptionsEntry,
-        store::{
-            OPTIONS_TABLE_IS_ARRAY, OPTIONS_TABLE_IS_COLOUR, OPTIONS_TABLE_IS_HOOK,
-            OPTIONS_TABLE_IS_STYLE, OPTIONS_TABLE_PANE, OPTIONS_TABLE_SERVER,
-            OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW, OptionType,
-        },
-    },
-    options_table::*,
-    osdep::*,
-    overlay::{ClientOverlay, overlay_cut},
-    paste::*,
-    popup::*,
-    proc::*,
-    resize::*,
-    screen::*,
-    screen_redraw::*,
-    screen_write::*,
-    server::*,
-    server_acl::*,
-    server_client::*,
-    server_fn::*,
-    session::*,
-    sort_get::*,
-    spawn::*,
-    status::*,
-    style::*,
-    tmux::*,
-    tmux_protocol::*,
-    tty::*,
-    tty_draw::*,
-    tty_keys::*,
-    tty_term::*,
-    utf8::*,
-    window::*,
-    window_border::*,
-    window_buffer::WINDOW_BUFFER_MODE,
-    window_client::WINDOW_CLIENT_MODE,
-    window_clock::{WINDOW_CLOCK_MODE, WINDOW_CLOCK_TABLE},
-    window_copy::{window_copy_add, *},
-    window_customize::WINDOW_CUSTOMIZE_MODE,
-    window_switch::WINDOW_SWITCH_MODE,
-    window_tree::WINDOW_TREE_MODE,
-    xmalloc::*,
-};
-
+use crate::window_clock::WINDOW_CLOCK_TABLE;
+use crate::window_state::WindowState;
 #[cfg(feature = "sixel")]
 mod image;
 #[cfg(feature = "sixel")]
@@ -764,10 +690,6 @@ const MOUSE_PARAM_POS_OFF: u32 = 0x21;
 // working unchanged (`use crate::{GridAttr, ...}`), while future
 // extracted crates can import them directly from tmux-types without a
 // tmux-rs dependency.
-pub use tmux_types::{
-    COLOUR_FLAG_256, COLOUR_FLAG_RGB, COLOUR_FLAG_THEME, COLOUR_THEME_COUNT, COLOUR_THEME_TABLE,
-    Colour, ThemeColours,
-};
 
 /// Cell positions.
 #[repr(i32)]
@@ -800,14 +722,6 @@ const PADDED_BORDERS: [u8; 13] = [b' '; 13];
 // per-line data types, and the bitflag families) live in the
 // `tmux-grid` crate. Re-exported here so existing `use crate::{Grid,
 // GridCell, ...}` call sites throughout tmux-rs keep resolving.
-pub use tmux_grid::{
-    GRID_ATTR_ALL_UNDERSCORE, GRID_CLEARED_CELL, GRID_CLEARED_ENTRY, GRID_DEFAULT_CELL,
-    GRID_PADDING_CELL, Grid, GridAttr, GridCell, GridCellEntry, GridCellEntryData,
-    GridCellEntryUnion, GridExtdEntry, GridFlag, GridFlags, GridLine, GridLineFlag, GridReader,
-    GridStringFlags, Hyperlink, HyperlinkLookup, WHITESPACE, grid_cells_equal,
-    grid_cells_look_equal,
-};
-pub use tmux_style::{Align, DefaultType, List, RangeType, Style, StyleError, StyleRange};
 
 #[cfg(feature = "sixel")]
 struct Image {

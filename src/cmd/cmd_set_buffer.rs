@@ -15,11 +15,11 @@
 
 #![forbid(unsafe_code)]
 
-use crate::ByteText;
 use std::rc::Rc;
 
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::paste::PasteBuffer;
+use crate::text_bytes::ByteText;
 use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_SET_BUFFER_ENTRY: CmdEntry = CmdEntry {
@@ -128,10 +128,10 @@ fn cmd_set_buffer_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ClientId;
     use crate::cmd::context::testing::{args, ctx, parts, paste_events};
     use crate::cmd::context::{ClientInfo, CmdEffect};
     use crate::paste::PasteEvent;
-    use crate::ClientId;
 
     fn error(result: CmdResult) -> String {
         match result {

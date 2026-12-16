@@ -31,8 +31,8 @@ use crate::cfg::SOURCE_FILE_DEPTH_LIMIT;
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, FileDone, QuietError};
 use crate::text_bytes::ByteText;
 use crate::{
-    ClientId, ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType,
-    CmdFlag, CmdParseInputFlags,
+    ArgsParse, ClientId, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag,
+    CmdParseInputFlags,
 };
 
 pub static CMD_SOURCE_FILE_ENTRY: CmdEntry = CmdEntry {

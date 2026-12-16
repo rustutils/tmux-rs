@@ -20,8 +20,8 @@ use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd::window_op::{Edge, Fit, ResizeWindow, WindowOp};
 use crate::compat::strtonum_;
 use crate::{
-    WINDOW_MAXIMUM, WINDOW_MINIMUM, ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType,
-    CmdFlag,
+    ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag, WINDOW_MAXIMUM,
+    WINDOW_MINIMUM,
 };
 
 pub static CMD_RESIZE_WINDOW_ENTRY: CmdEntry = CmdEntry {
@@ -117,7 +117,8 @@ mod tests {
     use crate::cmd::context::SessionInfo;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
     use crate::cmd::window_op::testing::window_ops;
-    use crate::{Environ, SessionId, WindowId};
+    use crate::environ::Environ;
+    use crate::{SessionId, WindowId};
 
     /// Runs resize-window on window @2 of session $1.
     fn run(flags: &[(char, Option<&str>)], values: &[&str]) -> Result<Vec<WindowOp>, String> {

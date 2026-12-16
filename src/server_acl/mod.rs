@@ -26,9 +26,9 @@ pub mod store;
 pub use store::{Access, AclEvent, AclId, ServerAcl};
 
 use crate::global::with_acl;
-use crate::{
-    Client, ClientFlag, clients_iter, proc_get_peer_gid, proc_get_peer_uid,
-};
+use crate::proc::{proc_get_peer_gid, proc_get_peer_uid};
+use crate::server::clients_iter;
+use crate::{Client, ClientFlag};
 
 /// The user and group ID of a client's peer, None where they could not
 /// be read.

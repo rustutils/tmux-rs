@@ -11,15 +11,68 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use std::ffi::{CStr, CString};
+use std::mem::zeroed;
+use std::ptr::{NonNull, null_mut};
+use std::rc::Rc;
+
+use tmux_grid::GRID_DEFAULT_CELL;
+use tmux_types::Colour;
+
+use crate::arguments::{Args, args_has};
+use crate::cmd::cmd_find::{cmd_find_copy_state, cmd_find_from_pane, cmd_find_valid_state};
+use crate::cmd::cmd_list_print;
 use crate::cmd::options_access::OptionTree;
-use crate::hook_monitor::option_tree_ptr;
+use crate::cmd_parse::cmd_parse_from_string;
 use crate::customize_input::{BindingLook, binding_is_changed};
-use crate::prompt::{CallbackResult, answered_yes};
 use crate::customize_preview::{self, EnvironFacts, KeyFacts, OptionFacts, OptionKind, Para};
 use crate::environ::Environ;
+use crate::format::{
+    FORMAT_NONE, FormatFlags, FormatTree, format_add_bytes, format_add_time, format_create,
+    format_create_from_state, format_expand, format_free,
+};
+use crate::hook_monitor::option_tree_ptr;
+use crate::hooks::hooks_add_event;
+use crate::key_bindings::{
+    KeyBinding, key_bindings_add, key_bindings_get_by_name, key_bindings_get_default,
+    key_bindings_list, key_bindings_remove, key_bindings_reset, key_bindings_set_commands,
+    key_bindings_set_note, key_bindings_set_repeat, key_bindings_table_names,
+};
+use crate::key_string::{key_string_lookup_key, key_string_lookup_string};
+use crate::links::WinlinkId;
+use crate::mode_tree::{
+    ChooseMode, ModeTree, ModeTreeCallbacks, mode_tree_build, mode_tree_count_tagged,
+    mode_tree_current_line, mode_tree_draw, mode_tree_each_tagged, mode_tree_enter, mode_tree_free,
+    mode_tree_key, mode_tree_leave, mode_tree_of, mode_tree_resize, mode_tree_set_prompt,
+    mode_tree_start, mode_tree_up, mode_tree_zoom,
+};
+use crate::options::store::{
+    OPTIONS_TABLE_IS_ARRAY, OPTIONS_TABLE_IS_COLOUR, OPTIONS_TABLE_IS_HOOK, OPTIONS_TABLE_IS_STYLE,
+    OPTIONS_TABLE_PANE, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW, OptionType,
+};
+use crate::options::{
+    ArrayKey, CmdList, Options, OptionsEntry, options_array_has, options_array_keys,
+    options_create, options_default, options_default_to_string, options_entries, options_free,
+    options_get, options_get_number___, options_get_only, options_get_parent, options_name,
+    options_owner, options_push_changes, options_table_entry, options_to_string,
+};
+use crate::options_table::OPTIONS_TABLE;
+use crate::prompt::{CallbackResult, answered_yes};
+use crate::prompt_history::PromptType;
+use crate::screen_write::{screen_write_cursormove, screen_write_text};
+use crate::session::session_from_id;
 use crate::sort::SortCriteria;
-use crate::{c, status_message_set, screen_write_text, ModeMenuItem, KeyCode, Keyc, KEYC_NONE, WindowMode, WindowModeFlags, ChooseMode, Options, null_mut, CmdFindState, cmd_find_valid_state, cmd_find_copy_state, cmd_find_from_pane, pane_ptr_from_id, CmdFindFlags, KeyBinding, key_bindings_get_by_name, mode_tree_current_line, OptionsEntry, OPTIONS_TABLE_IS_ARRAY, CmdList, cmd_list_print, key_bindings_get_default, session_from_id, window_pane_index, pane_from_id, winlink_of, OPTIONS_TABLE_IS_HOOK, FormatTree, format_free, NonNull, OPTIONS_TABLE, OptionsTableEntry, key_bindings_table_names, key_bindings_list, key_string_lookup_key, format_create_from_state, format_add_bytes, CString, format_expand, ModeTree, CStr, ScreenWriteCtx, GRID_DEFAULT_CELL, Colour, screen_write_cursormove, zeroed, OPTIONS_TABLE_WINDOW, OPTIONS_TABLE_PANE, OPTIONS_TABLE_SESSION, OptionType, OPTIONS_TABLE_IS_COLOUR, style_apply, OPTIONS_TABLE_IS_STYLE, format_create, FORMAT_NONE, FormatFlags, format_add_time, Client, WindowPane, WindowModeEntry, Args, Screen, args_has, args_get_, pane_id_from_ptr, mode_tree_start, ModeTreeCallbacks, mode_tree_enter, mode_tree_zoom, mode_tree_build, mode_tree_draw, mode_tree_leave, spawn, window_pane_find_by_id, mode_tree_free, mode_tree_of, mode_tree_resize, PaneId, WindowPaneFlags, Rc, mode_tree_set_prompt, PromptType, PromptFlags, key_bindings_set_repeat, key_string_lookup_string, KEYC_UNKNOWN, key_bindings_set_commands, key_bindings_set_note, key_bindings_add, hooks_add_event, key_bindings_remove, key_bindings_reset, cmd_parse_from_string, mode_tree_up, mode_tree_each_tagged, Session, WinlinkId, MouseEvent, window_pane_reset_mode, mode_tree_key, mode_tree_count_tagged};
-use crate::options::{ArrayKey, options_table_entry, options_to_string, options_default_to_string, options_create, options_default, options_array_has, options_free, options_name, options_array_keys, options_entries, options_get, options_owner, options_get_parent, options_get_number___, options_get_only, options_push_changes};
+use crate::status::status_message_set;
+use crate::style::style_apply;
+use crate::window::{
+    pane_from_id, pane_id_from_ptr, pane_ptr_from_id, window_pane_find_by_id, window_pane_index,
+    window_pane_reset_mode, winlink_of,
+};
+use crate::{
+    Client, CmdFindFlags, CmdFindState, KEYC_NONE, KEYC_UNKNOWN, KeyCode, Keyc, ModeMenuItem,
+    MouseEvent, OptionsTableEntry, PaneId, PromptFlags, Screen, ScreenWriteCtx, Session,
+    WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, args_get_, c, spawn,
+};
 
 mod answer;
 mod ask;
@@ -29,9 +82,9 @@ mod state;
 use self::answer::{BindingView, CustomizeHost};
 use self::ask::Asked;
 use self::build::{BindingLine, BuildHost, OptionLine};
+use self::state::{Customize, Item, KeyAction, Scope, Target};
 use crate::cmd::options_access::OptionAccess;
 use crate::options::access::ServerOptions;
-use self::state::{Customize, Item, KeyAction, Scope, Target};
 
 static WINDOW_CUSTOMIZE_DEFAULT_FORMAT: &str = concat!(
     "#{?is_option,",

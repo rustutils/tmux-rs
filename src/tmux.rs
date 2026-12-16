@@ -12,19 +12,37 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::borrow::Cow;
-use std::path::PathBuf;
+use std::ffi::{CStr, CString, c_int};
+use std::mem::zeroed;
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
-use std::sync::OnceLock;
+use std::path::PathBuf;
+use std::ptr::{NonNull, null_mut};
+use std::sync::{OnceLock, atomic};
 
+use tmux_log::log_add_level;
 
-use crate::compat::{S_ISDIR, fdforkpty::getptmfd, getprogname::getprogname};
+use crate::cfg::{CFG_FILES, CFG_QUIET};
+use crate::client::client_main;
+use crate::compat::S_ISDIR;
+use crate::compat::fdforkpty::getptmfd;
+use crate::compat::getprogname::getprogname;
+use crate::environ::{EnvironFlags, global_environ_put, global_environ_set, global_environ_value};
 use crate::libc::{
     CLOCK_MONOTONIC, CLOCK_REALTIME, CODESET, EEXIST, F_GETFL, F_SETFL, LC_CTYPE, LC_TIME,
-    O_NONBLOCK, S_IRWXO, S_IRWXU, X_OK, access, clock_gettime, fcntl, getpwuid, getuid, lstat,
-    mkdir, nl_langinfo, setlocale, stat, strerror, strrchr, timespec,
+    O_NONBLOCK, S_IRWXO, S_IRWXU, X_OK, access, clock_gettime, environ, errno, fcntl, getpwuid,
+    getuid, lstat, mkdir, nl_langinfo, setlocale, stat, strcaseeq_, strerror, strrchr, timespec,
+    tzset,
 };
-use crate::{log_debug, c, errno, null_mut, Timestamp, CString, c_int, CStr, NonNull, cstr_to_str, _PATH_BSHELL, libc, global_environ_value, TMUX_SOCK, zeroed, tmux_log, tty_features, ClientFlag, strcaseeq_, _s, tzset, environ, global_environ_put, EnvironFlags, global_environ_set, TMUX_CONF, CFG_FILES, CFG_QUIET, atomic, log_add_level, OPTIONS_TABLE, OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW, ModeKey, client_main, osdep_event_init};
-use crate::options::{Options, options_create, options_default, options_set_number, options_set_string};
+use crate::options::store::{OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW};
+use crate::options::{
+    Options, options_create, options_default, options_set_number, options_set_string,
+};
+use crate::options_table::OPTIONS_TABLE;
+use crate::osdep::osdep_event_init;
+use crate::timestamp::Timestamp;
+use crate::{
+    _PATH_BSHELL, _s, ClientFlag, ModeKey, TMUX_CONF, TMUX_SOCK, c, cstr_to_str, libc, tty_features,
+};
 
 pub static mut GLOBAL_OPTIONS: *mut Options = null_mut();
 pub static mut GLOBAL_S_OPTIONS: *mut Options = null_mut();

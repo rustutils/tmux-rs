@@ -20,8 +20,28 @@
 //! (pane scrollbars, codepoint-widths and
 //! input-buffer-size). They are added with those features.
 
+use std::ptr::null_mut;
+
+use crate::alerts::alerts_reset_all;
+use crate::colour::colour_palette_from_option;
+use crate::layout::layout_fix_panes;
 use crate::options::options_get_number_;
-use crate::{log_debug, clients_iter, server_client_update_theme_colours, TtyFlags, tty_invalidate, server_redraw_client, windows_iter, window_active_pane, WindowPaneFlags, window_pane_default_cursor, window_set_fill_cells, server_client_set_key_table, tty_keys_build, status_timer_start_all, redraw_invalidate_all_scenes, alerts_reset_all, colour_palette_from_option, layout_fix_panes, null_mut, sessions_iter, session_update_history, status_update_cache, recalculate_sizes, client_get_session, WindowPane, ALL_WINDOW_PANES};
+use crate::resize::recalculate_sizes;
+use crate::screen_redraw::redraw_invalidate_all_scenes;
+use crate::server::clients_iter;
+use crate::server_client::{
+    client_get_session, server_client_set_key_table, server_client_update_theme_colours,
+};
+use crate::server_fn::server_redraw_client;
+use crate::session::{session_update_history, sessions_iter};
+use crate::status::{status_timer_start_all, status_update_cache};
+use crate::tty::tty_invalidate;
+use crate::tty_keys::tty_keys_build;
+use crate::window::{
+    ALL_WINDOW_PANES, window_active_pane, window_pane_default_cursor, windows_iter,
+};
+use crate::window_border::window_set_fill_cells;
+use crate::{TtyFlags, WindowPane, WindowPaneFlags};
 
 /// Applies a change to option `name`: rebuilds what depends on it, then
 /// updates the status line caches, recalculates sizes and redraws every

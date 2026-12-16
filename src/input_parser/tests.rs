@@ -1,15 +1,14 @@
 //! Tests of the parser with a recording sink and host: bytes in, the
 //! screen and the effects out. They need no server and no globals.
 
-use crate::Colour;
+use tmux_grid::{GRID_ATTR_ALL_UNDERSCORE, GridLineFlag};
+use tmux_types::{COLOUR_FLAG_256, Colour};
+
 use super::csi::{CsiSlice, csi};
 use super::*;
 use crate::screen_writer::testing::{Rec, Recorder, cell, screen};
 use crate::screen_writer::{ScreenWriter, WriterState};
-use crate::{
-    COLOUR_FLAG_256, GRID_ATTR_ALL_UNDERSCORE, GridLineFlag,
-    Screen,
-};
+use crate::{ModeFlag, Screen};
 
 /// A host with a palette of its own and a parser for `#rrggbb` and
 /// `rgb:rr/gg/bb` colours.

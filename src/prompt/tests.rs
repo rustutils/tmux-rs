@@ -1,5 +1,6 @@
 use super::*;
 use crate::prompt_history::PromptHistory;
+use crate::{Keyc, PromptFlags};
 
 /// History and paste buffers without a server.
 #[derive(Default)]

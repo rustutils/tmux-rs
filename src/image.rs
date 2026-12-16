@@ -14,7 +14,8 @@
 use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
 
-use crate::{Image, Screen, SixelImage};
+use crate::image_sixel::SixelImage;
+use crate::{Image, Screen};
 
 /// The images kept, on all screens: past it the oldest goes.
 const MAX_IMAGE_COUNT: usize = 20;

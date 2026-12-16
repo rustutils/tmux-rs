@@ -22,7 +22,7 @@
 //! the first `screen_write_text` that fails.
 #![forbid(unsafe_code)]
 
-use crate::GridCell;
+use tmux_grid::GridCell;
 
 /// One paragraph of the preview.
 #[derive(Clone)]
@@ -305,6 +305,8 @@ pub fn environ_paras(e: &EnvironFacts) -> Vec<Para> {
 
 #[cfg(test)]
 mod tests {
+    use tmux_grid::GRID_DEFAULT_CELL;
+
     use super::*;
 
     fn texts(paras: &[Para]) -> Vec<String> {
@@ -491,7 +493,7 @@ mod tests {
             value: "#{pane_index}".into(),
             expanded: Some("0".into()),
             choices: Some(&["on", "off"]),
-            style: Some(crate::GRID_DEFAULT_CELL),
+            style: Some(GRID_DEFAULT_CELL),
             window_value: Some((3, "x".into())),
             ..Default::default()
         };

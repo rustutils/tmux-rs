@@ -16,12 +16,23 @@
 //! named by [`OptionTree`], reads are [`OptionView`] snapshots, and a
 //! change is made at once with the store's error.
 
+use std::ptr::null;
+
+use crate::OptionsTableEntry;
 use crate::cmd::options_access::{MonitorView, OptionAccess, OptionTree, OptionView};
-use crate::hook_monitor::{hooks_monitor_fired, hooks_monitor_get, hooks_monitor_to_string, monitor_target_string, option_tree_ptr};
+use crate::hook_monitor::{
+    hooks_monitor_fired, hooks_monitor_get, hooks_monitor_to_string, monitor_target_string,
+    option_tree_ptr,
+};
 use crate::hooks::hooks_is_event;
-use crate::options::store::ArrayKey;
-use crate::options::{options_name, options_table_entry, options_is_array, options_is_string, options_to_string, options_array_keys, options_get_only, options_get, options_empty, options_entries, options_set_string_bytes, options_search, options_from_string, options_remove_or_default, options_array_clear, options_array_assign, options_array_set};
-use crate::{OptionsEntry, OPTIONS_TABLE_IS_HOOK, Options, null, pane_from_id, OptionsTableEntry};
+use crate::options::store::{ArrayKey, OPTIONS_TABLE_IS_HOOK};
+use crate::options::{
+    Options, OptionsEntry, options_array_assign, options_array_clear, options_array_keys,
+    options_array_set, options_empty, options_entries, options_from_string, options_get,
+    options_get_only, options_is_array, options_is_string, options_name, options_remove_or_default,
+    options_search, options_set_string_bytes, options_table_entry, options_to_string,
+};
+use crate::window::pane_from_id;
 
 /// The option trees of the server, reached through their holders'
 /// registries.

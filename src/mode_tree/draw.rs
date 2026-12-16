@@ -35,14 +35,15 @@
 
 #![forbid(unsafe_code)]
 
-use crate::Colour;
 use tmux_format::draw::Drawn;
 use tmux_format::format_width;
+use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
+use tmux_types::Colour;
 
-use super::tree::{ModeTree, Preview};
 use super::TreeItemId;
+use super::tree::{ModeTree, Preview};
 use crate::screen_writer::{ScreenWriter, WriterSink};
-use crate::{GRID_DEFAULT_CELL, GridCell, KEYC_NONE, BoxLines};
+use crate::{BoxLines, KEYC_NONE};
 
 /// The style the prefix is drawn in (`MODE_TREE_PREFIX_STYLE`).
 macro_rules! prefix_style {

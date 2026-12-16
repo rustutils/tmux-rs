@@ -13,9 +13,33 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::collections::BTreeMap;
+use std::ffi::{c_uchar, c_ulonglong};
+use std::ptr::{NonNull, null_mut};
 use std::time::Duration;
 
-use crate::{log_debug, evbuffer_add_printf, fatalx_, c, WindowPaneOffset, IoHandle, TimerHandle, Client, ClientFlag, io_register, EV_WRITE, CLIENT_UNATTACHEDFLAGS, WindowPane, null_mut, NonNull, client_get_session, window_pane_find_by_id, winlink_find_by_window, WindowId, window_pane_window, memcpy__, get_timer, c_ulonglong, window_pane_get_new_data, window_pane_update_used_data, CmdqItem, ByteText, CmdRetval, cmdq_get_client, cmdq_guard, ClientId, client_from_id, evbuffer_readline, cmdq_new_state, CmdqStateFlags, cmd_parse_and_append, cmdq_append, cmdq_get_closure, Evbuffer, evbuffer_new, fatalx, c_uchar, evbuffer_free, EVBUFFER_DATA, EVBUFFER_LENGTH, evbuffer_add, transmute_ptr, libc, setblocking, EV_READ, Session, timer_add};
+use tmux_event::{
+    EV_READ, EV_WRITE, EVBUFFER_DATA, EVBUFFER_LENGTH, Evbuffer, IoHandle, TimerHandle,
+    evbuffer_add, evbuffer_add_printf, evbuffer_free, evbuffer_new, evbuffer_readline, io_register,
+    timer_add,
+};
+use tmux_log::fatalx;
+
+use crate::cmd::cmd_queue::{
+    CmdqItem, cmdq_append, cmdq_get_client, cmdq_get_closure, cmdq_guard, cmdq_new_state,
+};
+use crate::cmd_parse::cmd_parse_and_append;
+use crate::libc::memcpy__;
+use crate::server_client::{client_from_id, client_get_session};
+use crate::text_bytes::ByteText;
+use crate::tmux::{get_timer, setblocking};
+use crate::window::{
+    window_pane_find_by_id, window_pane_get_new_data, window_pane_update_used_data,
+    window_pane_window, winlink_find_by_window,
+};
+use crate::{
+    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, CmdRetval, CmdqStateFlags, Session,
+    WindowId, WindowPane, WindowPaneOffset, c, libc, transmute_ptr,
+};
 
 pub struct ControlBlock {
     pub size: usize,

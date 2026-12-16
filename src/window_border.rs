@@ -5,8 +5,26 @@
 
 pub mod cell;
 
+use std::ptr::{NonNull, null_mut};
+
+use tmux_grid::{GRID_DEFAULT_CELL, Grid, GridAttr, GridCell};
+
+use crate::format::{
+    FORMAT_PANE, FORMAT_WINDOW, FormatFlags, format_add, format_create, format_create_defaults,
+    format_defaults, format_expand, format_expand_time, format_free,
+};
+use crate::format_draw::format_draw;
 use crate::options::options_get_string_;
-use crate::{format_add, Window, GridCell, format_create, null_mut, FORMAT_WINDOW, FormatFlags, format_defaults, NonNull, window_active_pane, format_expand, format_free, Screen, ScreenWriteCtx, screen_write_start, format_draw, GRID_DEFAULT_CELL, screen_write_stop, WindowPane, PaneLines, CellType, window_pane_index, window_pane_get_pane_lines, window_pane_window, Client, client_get_session, winlink_window, format_create_defaults, style_apply, FORMAT_PANE, format_expand_time, Grid, ModeFlag, screen_write_cell, GridAttr, screen_write_cursormove};
+use crate::screen_write::{
+    screen_write_cell, screen_write_cursormove, screen_write_start, screen_write_stop,
+};
+use crate::server_client::client_get_session;
+use crate::style::style_apply;
+use crate::window::{
+    window_active_pane, window_pane_get_pane_lines, window_pane_index, window_pane_window,
+    winlink_window,
+};
+use crate::{CellType, Client, ModeFlag, PaneLines, Screen, ScreenWriteCtx, Window, WindowPane};
 
 /// Works out one of a window's fill cells from its fill-character
 /// option, which is a format that sees `is_inside` and `is_outside`. The

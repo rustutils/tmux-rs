@@ -11,14 +11,32 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::compat::imsg::{IMSG_HEADER_SIZE, MAX_IMSGSIZE};
-use crate::errno;
-use crate::libc::{
-    BUFSIZ, E2BIG, EBADF, EINVAL, EIO, ENOMEM, O_APPEND, O_CREAT, O_NONBLOCK, O_RDONLY, O_WRONLY,
-    STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO, close, dup, fclose, ferror, fopen, fread, fwrite,
-    open,
+use std::ffi::{CStr, CString, c_int, c_void};
+use std::mem::{MaybeUninit, size_of, zeroed};
+use std::ptr::null_mut;
+use std::sync::atomic;
+
+use tmux_event::{
+    EV_READ, EV_WRITE, EVBUFFER_DATA, EVBUFFER_LENGTH, defer, evbuffer_add, evbuffer_add_vprintf,
+    evbuffer_drain, evbuffer_free, evbuffer_new, io_register,
 };
-use crate::{log_debug, c, atomic, Client, CString, CStr, server_client_get_cwd, null_mut, PeerId, ClientFiles, c_int, ClientFileCb, c_void, ClientFile, evbuffer_new, fatalx, ClientFlag, client_to_id, client_from_id, evbuffer_free, server_client_free_when_done, defer, evbuffer_add_vprintf, MsgWriteOpen, zeroed, proc_send, MsgType, size_of, evbuffer_add, FILE, streq_, MaybeUninit, MsgReadOpen, MsgReadCancel, MsgWriteData, EVBUFFER_LENGTH, EVBUFFER_DATA, evbuffer_drain, MsgWriteClose, MsgWriteDone, Imsg, _s, io_register, EV_WRITE, MsgWriteReady, MsgReadDone, MsgReadData, EV_READ};
+use tmux_log::fatalx;
+use tmux_protocol::{
+    MsgReadCancel, MsgReadData, MsgReadDone, MsgReadOpen, MsgType, MsgWriteClose, MsgWriteData,
+    MsgWriteDone, MsgWriteOpen, MsgWriteReady,
+};
+
+use crate::compat::imsg::{IMSG_HEADER_SIZE, Imsg, MAX_IMSGSIZE};
+use crate::libc::{
+    BUFSIZ, E2BIG, EBADF, EINVAL, EIO, ENOMEM, FILE, O_APPEND, O_CREAT, O_NONBLOCK, O_RDONLY,
+    O_WRONLY, STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO, close, dup, errno, fclose, ferror, fopen,
+    fread, fwrite, open, streq_,
+};
+use crate::proc::{PeerId, proc_send};
+use crate::server_client::{
+    client_from_id, client_to_id, server_client_free_when_done, server_client_get_cwd,
+};
+use crate::{_s, Client, ClientFile, ClientFileCb, ClientFiles, ClientFlag, c};
 
 pub static FILE_NEXT_STREAM: atomic::AtomicI32 = atomic::AtomicI32::new(3);
 

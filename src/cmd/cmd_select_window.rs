@@ -147,10 +147,12 @@ fn cmd_last_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SessionId;
     use crate::cmd::context::SessionInfo;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
     use crate::cmd::window_op::testing::window_ops;
-    use crate::{Environ, SessionId, WinlinkId};
+    use crate::environ::Environ;
+    use crate::links::WinlinkId;
 
     /// Runs `exec` with `flags` on winlink 4 of session $1.
     fn run(exec: fn(&mut CmdCtx<'_>) -> CmdResult, flags: &[(char, Option<&str>)]) -> Vec<WindowOp> {

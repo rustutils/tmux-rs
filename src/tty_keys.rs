@@ -11,12 +11,30 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use std::ffi::CString;
 use std::time::Duration;
 
+use tmux_event::timer_add;
+
+use crate::colour::colour_parse_x11;
 use crate::compat::b64::b64_pton;
-use crate::{log_debug, Tty, KeyCode, MouseEvent, TtyFlags, libc, timer_add, Keyc, KEYC_UNKNOWN, Client, client_get_session, ClientFlag, window_update_focus, winlink_window, events_fire_client, server_client_handle_key, KeyEvent, ClientId, client_from_id, CString, colour_parse_x11, input_request_reply, InputRequestData, paste_add, tty_parse_client_features, tty_update_features, tty_default_features, tty_set_size, tty_invalidate, server_client_update_theme_colours, session_theme_changed};
+use crate::events::events_fire_client;
+use crate::input::{InputRequestData, input_request_reply};
 use crate::key_bytes::KeyBytes;
-use crate::options::{global_option_array_strings, ArrayKey, global_option_number};
+use crate::options::{ArrayKey, global_option_array_strings, global_option_number};
+use crate::paste::paste_add;
+use crate::server_client::{
+    client_from_id, client_get_session, server_client_handle_key,
+    server_client_update_theme_colours,
+};
+use crate::session::session_theme_changed;
+use crate::tty::{tty_invalidate, tty_set_size, tty_update_features};
+use crate::tty_term::{tty_default_features, tty_parse_client_features};
+use crate::window::{window_update_focus, winlink_window};
+use crate::{
+    Client, ClientFlag, ClientId, KEYC_UNKNOWN, KeyCode, KeyEvent, Keyc, MouseEvent, Tty, TtyFlags,
+    libc,
+};
 
 pub mod parser;
 pub mod table;

@@ -12,8 +12,10 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use tmux_event::{EventBase, event_init};
+
 use crate::libc;
-use crate::{pid_t, EventBase, event_init};
+use crate::libc::pid_t;
 
 /// The name of the foreground process of the terminal `fd`: the first
 /// word of its command line. None when there is none.
@@ -76,7 +78,7 @@ pub unsafe fn osdep_get_name(fd: i32, _tty: *const u8) -> Option<Vec<u8>> {
     unsafe {
         use libc::proc_pidinfo;
 
-        let mut bsdinfo: proc_bsdshortinfo = zeroed();
+        let mut bsdinfo: proc_bsdshortinfo = std::mem::zeroed();
         let pgrp: pid_t = libc::tcgetpgrp(fd);
         if pgrp == -1 {
             return None;
@@ -123,7 +125,7 @@ pub fn osdep_get_cwd(fd: i32) -> Option<std::path::PathBuf> {
     // SAFETY: an all zero proc_vnodepathinfo is valid, and proc_pidinfo
     // writes at most the size it is given.
     let (ret, pathinfo) = unsafe {
-        let mut pathinfo: libc::proc_vnodepathinfo = zeroed();
+        let mut pathinfo: libc::proc_vnodepathinfo = std::mem::zeroed();
         let ret = libc::proc_pidinfo(
             pgrp,
             libc::PROC_PIDVNODEPATHINFO as _,
@@ -200,7 +202,7 @@ fn osdep_cmp_procs<'a>(p1: &'a libc::kinfo_proc, p2: &'a libc::kinfo_proc) -> &'
 #[cfg(target_os = "freebsd")]
 pub unsafe fn osdep_get_name(fd: i32, tty: *const u8) -> Option<Vec<u8>> {
     unsafe {
-        let mut sb: libc::stat = zeroed();
+        let mut sb: libc::stat = std::mem::zeroed();
         if libc::stat(tty.cast(), &raw mut sb) == -1 {
             return None;
         }
@@ -212,7 +214,7 @@ pub unsafe fn osdep_get_name(fd: i32, tty: *const u8) -> Option<Vec<u8>> {
 
         let procs: Vec<libc::kinfo_proc> = loop {
             let mut len: usize = 0;
-            if libc::sysctl(mib.as_ptr(), 4, null_mut(), &raw mut len, std::ptr::null(), 0) == -1 {
+            if libc::sysctl(mib.as_ptr(), 4, std::ptr::null_mut(), &raw mut len, std::ptr::null(), 0) == -1 {
                 return None;
             }
             // Room for processes that start between the two calls.
@@ -263,7 +265,7 @@ pub fn osdep_get_cwd(fd: i32) -> Option<std::path::PathBuf> {
     // SAFETY: an all zero kinfo_file is valid, and sysctl writes at most
     // len bytes into it.
     let info = unsafe {
-        let mut info: libc::kinfo_file = zeroed();
+        let mut info: libc::kinfo_file = std::mem::zeroed();
         let mut len = size_of::<libc::kinfo_file>();
         if libc::sysctl(mib.as_ptr(), 4, (&raw mut info).cast(), &raw mut len, std::ptr::null(), 0) == -1 {
             return None;

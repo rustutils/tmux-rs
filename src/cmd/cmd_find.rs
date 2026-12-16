@@ -11,8 +11,37 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::compat::strlcat;
-use crate::{log_debug, cmdq_error, c, Client, WindowPane, null_mut, ALL_WINDOW_PANES, window_pane_find_by_id_str, _s, Session, null, clients_iter, client_get_session, CmdFindFlags, sessions_iter, CmdFindState, window_from_id, session_has, SessionId, session_curw_id, winlink_get, session_windows, winlink_of, ByteText, session_find_by_id_str, session_find, CString, libc, window_find_by_id_str, WindowId, session_from_id, strtonum_, winlink_next_by_number, winlink_previous_by_number, session_lastw, winlink_find_by_index, winlink_window, PaneId, pane_from_id, window_active_pane, window_pane_find, Direction, window_pane_next_by_number, window_pane_previous_by_number, window_pane_at_index, window_find_string, memset0, session_alive, window_has_pane, WinlinkRef, Window, window_pane_window, MouseEvent, transmute_ptr, cmd_mouse_pane, server_client_get_pane, CmdqItem, CmdFindType, zeroed, strlen, server_check_marked, MARKED_PANE, cmdq_get_current, cmdq_get_client, fatalx, cmdq_get_event, cmd_mouse_window};
+use std::ffi::CString;
+use std::mem::zeroed;
+use std::ptr::{null, null_mut};
+
+use tmux_log::fatalx;
+
+use crate::cmd::cmd_queue::{
+    CmdqItem, cmdq_error, cmdq_get_client, cmdq_get_current, cmdq_get_event,
+};
+use crate::cmd::{cmd_mouse_pane, cmd_mouse_window};
+use crate::compat::{strlcat, strtonum_};
+use crate::libc::{memset0, strlen};
+use crate::server::{MARKED_PANE, clients_iter, server_check_marked};
+use crate::server_client::{client_get_session, server_client_get_pane};
+use crate::session::{
+    session_alive, session_curw_id, session_find, session_find_by_id_str, session_from_id,
+    session_has, session_lastw, session_windows, sessions_iter,
+};
+use crate::text_bytes::ByteText;
+use crate::window::{
+    ALL_WINDOW_PANES, WinlinkRef, pane_from_id, window_active_pane, window_find_by_id_str,
+    window_find_string, window_from_id, window_has_pane, window_pane_at_index, window_pane_find,
+    window_pane_find_by_id_str, window_pane_next_by_number, window_pane_previous_by_number,
+    window_pane_window, winlink_find_by_index, winlink_get, winlink_next_by_number, winlink_of,
+    winlink_previous_by_number, winlink_window,
+};
+use crate::window_state::Direction;
+use crate::{
+    _s, Client, CmdFindFlags, CmdFindState, CmdFindType, MouseEvent, PaneId, Session, SessionId,
+    Window, WindowId, WindowPane, c, libc, transmute_ptr,
+};
 
 static CMD_FIND_SESSION_TABLE: [[&str; 2]; 0] = [];
 

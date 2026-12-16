@@ -22,11 +22,25 @@
 //! status line prompt. Opening and closing fire pane-prompt-opened and
 //! pane-prompt-closed, except when the pane is destroyed.
 
+use std::ptr::{null, null_mut};
+
+use crate::cmd::cmd_mouse_at;
 use crate::events::{events_fire, payload_for_pane};
 use crate::prompt::{CallbackResult, KeyResult};
-use crate::prompt_draw::{OwnedPrompt, answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup};
+use crate::prompt_draw::{
+    OwnedPrompt, answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup,
+};
 use crate::prompt_history::{PromptType, prompt_history_add};
-use crate::{ClientId, WindowPane, null_mut, Client, CmdFindState, PromptFlags, client_get_session, WindowPaneFlags, PaneId, pane_from_id, prompt, status_at_line, KeyCode, MouseEvent, KEYC_IS_MOUSE, MOUSE_BUTTONS, MOUSE_BUTTON_1, MOUSE_DRAG, MOUSE_RELEASE, cmd_mouse_at, null, screen_redraw, Screen, ScreenWriteCtx, screen_write_start, screen_write_stop, tty_draw_line_visible, tty_style_plain, ClientView, status_line_size};
+use crate::screen_write::{screen_write_start, screen_write_stop};
+use crate::server_client::client_get_session;
+use crate::status::{status_at_line, status_line_size};
+use crate::tty_draw::{tty_draw_line_visible, tty_style_plain};
+use crate::window::pane_from_id;
+use crate::{
+    Client, ClientId, ClientView, CmdFindState, KEYC_IS_MOUSE, KeyCode, MOUSE_BUTTON_1,
+    MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent, PaneId, PromptFlags, Screen,
+    ScreenWriteCtx, WindowPane, WindowPaneFlags, prompt, screen_redraw,
+};
 
 /// The callback of a pane's prompt: gets the ID of the client that
 /// answered (none after the key), the answer (`None` when the prompt was

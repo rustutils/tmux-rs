@@ -20,9 +20,7 @@
 use crate::cmd::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd::mode_op::{Mode, ModeOp};
 use crate::sort::{SortError, SortOrder};
-use crate::{
-    ArgsParse, ArgsParseType, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag,
-};
+use crate::{ArgsParse, ArgsParseType, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_CHOOSE_TREE_ENTRY: CmdEntry = CmdEntry {
     name: "choose-tree",
@@ -148,12 +146,13 @@ fn cmd_switch_mode_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
     use super::*;
     use crate::PaneId;
     use crate::cmd::context::PaneInfo;
     use crate::cmd::context::testing::{args, ctx, parts};
     use crate::cmd::mode_op::testing::mode_ops;
-    use std::rc::Rc;
 
     /// Runs `exec` with `flags` on target pane %1, with a buffer when
     /// `buffer`.

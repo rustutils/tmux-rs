@@ -11,7 +11,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::{CLIENT_NOSIZEFLAGS, WINDOW_MAXIMUM, WINDOW_MINIMUM, ClientFlag, WindowSizeOption};
+use crate::{CLIENT_NOSIZEFLAGS, ClientFlag, WINDOW_MAXIMUM, WINDOW_MINIMUM, WindowSizeOption};
 
 /// What sizing needs to know of one client.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

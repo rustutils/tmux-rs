@@ -38,7 +38,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::{Align, GridCell, Style, StyleRange, grid_cells_equal};
+use tmux_grid::{GridCell, grid_cells_equal};
+use tmux_style::{Align, Style, StyleRange};
 
 /// The most status lines (status 2 to 5).
 pub const STATUS_LINES_LIMIT: usize = 5;
@@ -325,9 +326,11 @@ pub fn message_area(sx: u32, style: Option<&Style>) -> (u32, u32) {
 
 #[cfg(test)]
 mod tests {
+    use tmux_grid::GRID_DEFAULT_CELL;
+    use tmux_style::RangeType;
+    use tmux_types::Colour;
+
     use super::*;
-    use crate::Colour;
-    use crate::{GRID_DEFAULT_CELL, RangeType};
 
     fn range(kind: RangeType, start: u32, end: u32) -> StyleRange {
         StyleRange {
@@ -472,7 +475,7 @@ mod tests {
             width,
             width_percentage,
             align,
-            ..Style::new(&crate::GRID_DEFAULT_CELL)
+            ..Style::new(&GRID_DEFAULT_CELL)
         }
     }
 

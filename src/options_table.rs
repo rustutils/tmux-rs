@@ -11,7 +11,17 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::{OptionsTableEntry, OptionType, OPTIONS_TABLE_SERVER, OPTIONS_TABLE_IS_ARRAY, OPTIONS_TABLE_WINDOW, OPTIONS_TABLE_PANE, OPTIONS_TABLE_IS_COLOUR, TMUX_TERM, _PATH_VI, OPTIONS_TABLE_IS_STYLE, BoxLines, OPTIONS_TABLE_SESSION, AlertOption, _PATH_BSHELL_STR, TMUX_LOCK_CMD, KEYC_CTRL, KEYC_NONE, ModeKey, VisualOption, PaneBorderIndicator, PaneLines, PaneStatus, WindowSizeOption, OPTIONS_TABLE_IS_HOOK};
+use crate::alerts::AlertOption;
+use crate::options::store::{
+    OPTIONS_TABLE_IS_ARRAY, OPTIONS_TABLE_IS_COLOUR, OPTIONS_TABLE_IS_HOOK, OPTIONS_TABLE_IS_STYLE,
+    OPTIONS_TABLE_PANE, OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
+    OptionType,
+};
+use crate::{
+    _PATH_BSHELL_STR, _PATH_VI, BoxLines, KEYC_CTRL, KEYC_NONE, ModeKey, OptionsTableEntry,
+    PaneBorderIndicator, PaneLines, PaneStatus, TMUX_LOCK_CMD, TMUX_TERM, VisualOption,
+    WindowSizeOption,
+};
 
 // This file has a tables with all the server, session and window
 // options. These tables are the master copy of the options with their real

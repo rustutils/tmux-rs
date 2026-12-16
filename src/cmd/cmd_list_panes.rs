@@ -18,11 +18,9 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope, FormatValue};
+use crate::links::WinlinkId;
 use crate::sort::SortCriteria;
-use crate::{
-    SessionId, WinlinkId, ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags,
-    CmdFindType, CmdFlag,
-};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag, SessionId};
 
 pub static CMD_LIST_PANES_ENTRY: CmdEntry = CmdEntry {
     name: "list-panes",

@@ -34,8 +34,9 @@
 
 #![forbid(unsafe_code)]
 
+use tmux_style::Align;
+
 use crate::bitstr::BitStr;
-use crate::Align;
 use crate::utf8::{Utf8Data, Utf8State};
 
 const BONUS_EXACT: i32 = 1000;

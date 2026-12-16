@@ -17,13 +17,25 @@
 //! start and the effect calls [`pane_pipe_open`]. The callbacks move
 //! bytes between the pipe and the pane.
 
+use std::ffi::{CString, c_void};
+use std::mem::zeroed;
+use std::ptr::null_mut;
+
+use tmux_event::{EV_READ, EV_WRITE, io_register};
+
+use crate::cmd::context::PipeStart;
 use crate::compat::closefrom;
 use crate::libc::{
     _exit, AF_UNIX, O_WRONLY, PF_UNSPEC, SIG_BLOCK, SIG_SETMASK, STDERR_FILENO, STDIN_FILENO,
-    STDOUT_FILENO, close, dup2, execl, open, sigfillset, sigprocmask, sigset_t, socketpair,
+    STDOUT_FILENO, close, dup2, errno, execl, memcpy__, open, sigfillset, sigprocmask, sigset_t,
+    socketpair, strerror,
 };
-use crate::cmd::context::PipeStart;
-use crate::{log_debug, errno, WindowPane, zeroed, window_pane_destroy_ready, server_destroy_pane, libc, strerror, CString, null_mut, proc_clear_signals, SERVER_PROC, proc_unblock_signals, _PATH_DEVNULL, _PATH_BSHELL, c_void, memcpy__, setblocking, PaneId, io_register, EV_WRITE, EV_READ, pane_from_id, window_pane_write_to_pty};
+use crate::proc::{proc_clear_signals, proc_unblock_signals};
+use crate::server::SERVER_PROC;
+use crate::server_fn::server_destroy_pane;
+use crate::tmux::setblocking;
+use crate::window::{pane_from_id, window_pane_destroy_ready, window_pane_write_to_pty};
+use crate::{_PATH_BSHELL, _PATH_DEVNULL, PaneId, WindowPane, libc};
 
 /// Closes the pane's pipe and, as `start` says, opens a new one: forks
 /// `sh -c` with the command, its standard input the pane's output with

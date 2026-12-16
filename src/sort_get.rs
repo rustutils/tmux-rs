@@ -18,12 +18,19 @@
 //! the only place entity fields are read for sorting, so the comparators
 //! in sort.rs stay safe and testable.
 
+use crate::key_bindings::{KeyBinding, key_bindings_list, key_bindings_table_names};
+use crate::links::Winlink;
+use crate::paste::PasteBuffer;
+use crate::server::clients_iter;
+use crate::session::sessions_iter;
 use crate::sort::{
-    BufferKey, ClientKey, KeyBindingKey, PaneKey, SessionKey, SortCriteria,
-    WinlinkKey,
-    sort_by, would_window_tree_swap,
+    BufferKey, ClientKey, KeyBindingKey, PaneKey, SessionKey, SortCriteria, WinlinkKey, sort_by,
+    would_window_tree_swap,
 };
-use crate::{PasteBuffer, Client, clients_iter, CLIENT_UNATTACHEDFLAGS, ClientFlag, Session, sessions_iter, Window, WindowPane, window_panes, Winlink, winlink_window, KeyBinding, key_bindings_list, KEYC_MASK_MODIFIERS, key_bindings_table_names};
+use crate::window::{window_panes, winlink_window};
+use crate::{
+    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, KEYC_MASK_MODIFIERS, Session, Window, WindowPane,
+};
 
 /// Paste buffers, given newest first, sorted by `criteria`.
 pub fn sort_buffers(buffers: Vec<PasteBuffer>, criteria: &SortCriteria) -> Vec<PasteBuffer> {

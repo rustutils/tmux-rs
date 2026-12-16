@@ -12,21 +12,46 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-use crate::compat::{
-    WAIT_ANY, closefrom,
-    imsg::{IMSG_HEADER_SIZE, MAX_IMSGSIZE, Imsg},
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::ffi::{CStr, CString, c_ulonglong, c_void};
+use std::mem::{size_of, zeroed};
+use std::ptr::{null, null_mut};
+
+use tmux_event::{Evbuffer, EventBase};
+use tmux_log::{fatal, fatalx};
+use tmux_protocol::{MsgCommand, MsgType, PROTOCOL_VERSION};
+
+use crate::arguments::args_from_vector;
+use crate::cmd::{cmd_list_any_have, cmd_list_free, cmd_pack_argv};
+use crate::cmd_parse::cmd_parse_from_arguments;
+use crate::compat::imsg::{IMSG_HEADER_SIZE, Imsg, MAX_IMSGSIZE};
+use crate::compat::{WAIT_ANY, closefrom, strlcpy};
+use crate::file::{
+    file_read_cancel, file_read_open, file_write_close, file_write_data, file_write_left,
+    file_write_open,
 };
 use crate::libc::{
     AF_UNIX, CREAD, CS8, EAGAIN, ECHILD, ECONNREFUSED, EINTR, ENAMETOOLONG, ENOENT, HUPCL, ICRNL,
     IXANY, LOCK_EX, LOCK_NB, O_CREAT, O_WRONLY, ONLCR, OPOST, SA_RESTART, SIG_DFL, SIG_IGN,
     SIGCHLD, SIGCONT, SIGHUP, SIGTERM, SIGTSTP, SIGWINCH, SOCK_STREAM, STDERR_FILENO, STDIN_FILENO,
     STDOUT_FILENO, TCSAFLUSH, TCSANOW, VMIN, VTIME, WNOHANG, cfgetispeed, cfgetospeed, cfmakeraw,
-    cfsetispeed, cfsetospeed, close, connect, dup, execl, flock, getppid, isatty, kill, memcpy,
-    memset, open, sigaction, sigemptyset, sockaddr, sockaddr_un, socket, strerror, strlen,
-    strsignal, system, tcgetattr, tcsetattr, unlink, waitpid,
+    cfsetispeed, cfsetospeed, close, connect, dup, environ, errno, execl, flock, getppid, isatty,
+    kill, memcpy, memset, open, pid_t, sigaction, sigemptyset, sockaddr, sockaddr_un, socket,
+    strerror, strlen, strsignal, system, tcgetattr, tcsetattr, termios, ttyname, unlink, waitpid,
 };
-use crate::{log_debug, errno, c, TmuxProc, null_mut, PeerId, ClientFlag, MsgType, CString, ClientFiles, BTreeMap, CStr, EventBase, zeroed, libc, strlcpy, _s, size_of, server_start, setblocking, Cow, file_write_left, proc_exit, termios, ArgsValue, shell_command, args_from_vector, cmd_parse_from_arguments, cmd_list_any_have, CmdFlag, cmd_list_free, proc_start, proc_set_signals, c_ulonglong, socket_path, proc_add_peer, PeerHandler, find_cwd, find_home, ttyname, tty_term_read_list, ptm_fd, GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, proc_flush_peer, cmd_pack_argv, MsgCommand, proc_send, proc_loop, fatal, environ, shell_argv0, proc_clear_signals, proc_unblock_signals, null, c_void, pid_t, Client, Evbuffer, fatalx, PROTOCOL_VERSION, file_read_open, file_read_cancel, file_write_open, file_write_data, file_write_close};
 use crate::options::options_free;
+use crate::proc::{
+    PeerHandler, PeerId, TmuxProc, proc_add_peer, proc_clear_signals, proc_exit, proc_flush_peer,
+    proc_loop, proc_send, proc_set_signals, proc_start, proc_unblock_signals,
+};
+use crate::server::server_start;
+use crate::tmux::{
+    GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, find_cwd, find_home, ptm_fd, setblocking,
+    shell_argv0, shell_command, socket_path,
+};
+use crate::tty_term::tty_term_read_list;
+use crate::{_s, ArgsValue, Client, ClientFiles, ClientFlag, CmdFlag, c, libc};
 
 pub static mut CLIENT_PROC: *mut TmuxProc = null_mut();
 pub static mut CLIENT_PEER: PeerId = PeerId(0);

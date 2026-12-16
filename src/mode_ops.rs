@@ -16,8 +16,30 @@
 //! commands and clear-history,
 //! moved here from the command files as they were, in C's order.
 
+use std::ffi::CString;
+use std::ptr::null_mut;
+
+use crate::ArgsValue;
+use crate::arguments::{Args, args_create, args_free, args_set};
+use crate::cmd::cmd_get_args;
+use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_event, cmdq_get_target};
 use crate::cmd::mode_op::{CopyMode, Mode, ModeOp};
-use crate::{CmdqItem, pane_from_id, window_pane_reset_mode_all, cmdq_get_target, cmd_get_args, WINDOW_CLOCK_MODE, null_mut, WINDOW_TREE_MODE, server_client_how_many, WINDOW_CLIENT_MODE, WINDOW_BUFFER_MODE, WINDOW_CUSTOMIZE_MODE, WINDOW_SWITCH_MODE, window_pane_set_mode, server_redraw_window, window_pane_window, CString, Args, args_create, args_set, ArgsValue, args_free, window_pane_set_mode_with, WINDOW_COPY_MODE, window_copy_set_line_numbers, client_from_id, window_copy_start_drag, cmdq_get_event, window_copy_pageup, window_copy_pagedown};
+use crate::server_client::{client_from_id, server_client_how_many};
+use crate::server_fn::server_redraw_window;
+use crate::window::{
+    pane_from_id, window_pane_reset_mode_all, window_pane_set_mode, window_pane_set_mode_with,
+    window_pane_window,
+};
+use crate::window_buffer::WINDOW_BUFFER_MODE;
+use crate::window_client::WINDOW_CLIENT_MODE;
+use crate::window_clock::WINDOW_CLOCK_MODE;
+use crate::window_copy::{
+    WINDOW_COPY_MODE, window_copy_pagedown, window_copy_pageup, window_copy_set_line_numbers,
+    window_copy_start_drag,
+};
+use crate::window_customize::WINDOW_CUSTOMIZE_MODE;
+use crate::window_switch::WINDOW_SWITCH_MODE;
+use crate::window_tree::WINDOW_TREE_MODE;
 
 /// Carries out `op` for the command of `item`, whose arguments the
 /// mode reads when it starts.

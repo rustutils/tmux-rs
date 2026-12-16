@@ -22,8 +22,16 @@
 //! each callback did. A popup cuts what is under it, has its own cursor,
 //! takes keys and follows a resize.
 
+use std::ptr::NonNull;
+
+use crate::popup::{
+    PopupData, popup_check_cb, popup_draw_cb, popup_free_cb, popup_key_cb, popup_mode_cb,
+    popup_resize_cb,
+};
+use crate::server_client::client_from_id;
 use crate::tty_cmd::Overlay;
-use crate::{PopupData, Client, NonNull, ClientId, client_from_id, VisibleRanges, popup_check_cb, Screen, popup_mode_cb, popup_draw_cb, KeyEvent, popup_key_cb, popup_free_cb, popup_resize_cb};
+use crate::window_visible::VisibleRanges;
+use crate::{Client, ClientId, KeyEvent, Screen};
 
 /// What lies over a client's windows, held by the client until
 /// [`overlay_free`] closes it.

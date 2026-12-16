@@ -79,10 +79,9 @@ fn cmd_show_messages_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 mod tests {
     use super::*;
     use crate::ClientId;
-    use crate::cmd::context::{ClientInfo, CmdEffect};
     use crate::cmd::context::testing::{TestHost, args, ctx, ctx_with, parts, printed};
+    use crate::cmd::context::{ClientInfo, CmdEffect};
     use crate::global::with_message_log;
-
     #[test]
     fn summaries() {
         let mut p = parts();

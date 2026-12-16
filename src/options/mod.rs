@@ -32,9 +32,17 @@ pub mod store;
 
 pub use self::changes::options_push_changes;
 pub use self::store::{
-    ArrayKey, MatchError, OptionEntry, OptionId, OptionKey, OptionTable, OptionTableEntry,
-    OptionStore, OptionsError, OptionsExt, Value,
+    ArrayKey, MatchError, OptionEntry, OptionId, OptionKey, OptionStore, OptionTable,
+    OptionTableEntry, OptionsError, OptionsExt, Value,
 };
+use crate::cmd::cmd_list_print;
+use crate::cmd_parse::cmd_parse_from_string;
+use crate::format::{FormatTree, format_expand};
+use crate::key_string::{key_string_lookup_key, key_string_lookup_string};
+use crate::options_table::OPTIONS_TABLE;
+use crate::server::CURRENT_TIME;
+use crate::style::{style_parse, style_parse_colour};
+use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, checkshell_};
 
 /// The option table with its map from names to IDs, shared by every tree.
 pub static OPTION_TABLE: std::sync::LazyLock<OptionTable> =
@@ -54,13 +62,17 @@ macro_rules! option_id {
         *ID
     }};
 }
+use std::ffi::{CStr, CString};
+use std::ptr::{NonNull, null, null_mut};
+
 pub(crate) use option_id;
-
-
-use crate::libc::fnmatch;
-use crate::{fatalx_, log_debug, c, OPTIONS_TABLE, Style, cmd_parse_from_string, NonNull, cmd_list_print, CString, key_string_lookup_string, KEYC_UNKNOWN, key_string_lookup_key, Colour, CStr, checkshell_, style_parse, GRID_DEFAULT_CELL, null_mut, OptionsTableEntry, null, CURRENT_TIME, CmdListInner, GLOBAL_OPTIONS, FormatTree, style_parse_colour, format_expand, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
+use tmux_grid::GRID_DEFAULT_CELL;
+use tmux_style::Style;
+use tmux_types::Colour;
 
 pub use crate::cmd::CmdList;
+use crate::libc::fnmatch;
+use crate::{CmdListInner, KEYC_UNKNOWN, OptionsTableEntry, c};
 
 /// The parts of options that are still C-shaped code.
 pub struct COptions;

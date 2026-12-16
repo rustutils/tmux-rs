@@ -11,15 +11,45 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use std::ffi::CString;
+use std::mem::zeroed;
+use std::ptr::{NonNull, null_mut};
 use std::time::Duration;
 
+use tmux_event::timer_add;
+use tmux_grid::{Grid, GridCell};
+use tmux_log::fatalx;
+use tmux_style::StyleRange;
+use tmux_types::Colour;
 
-use crate::prompt::{CallbackResult, Fire, KeyResult, Prompt};
 use crate::cmd::run::{PromptWait, cmd_prompt_answer};
+use crate::format::{
+    FORMAT_NONE, FormatFlags, format_add, format_create, format_create_defaults, format_defaults,
+    format_expand_time, format_free,
+};
+use crate::format_draw::format_draw;
+use crate::message_log::server_add_message;
+use crate::options::{
+    ArrayKey, options_array_string, options_get, options_get_number_, options_get_string_,
+    options_string_to_style,
+};
+use crate::prompt::{CallbackResult, Fire, KeyResult, Prompt};
 use crate::prompt_draw::{prompt_draw, prompt_env, prompt_layout, prompt_setup};
-use crate::prompt_history::prompt_history_add;
-use crate::{log_debug, format_add, server_add_message, ClientId, client_from_id, Session, client_get_session, ClientFlag, timer_add, NonNull, Client, clients_iter, status_line, GLOBAL_S_OPTIONS, StyleRange, Screen, ScreenWriteCtx, GridCell, zeroed, fatalx, FormatFlags, format_create, null_mut, FORMAT_NONE, format_defaults, style_apply, Colour, screen_size_x, screen_size_y, screen_resize, screen_write_start, screen_write_putc, screen_write_cursormove, format_expand_time, format_draw, screen_write_stop, format_free, TtyFlags, CLIENT_ALLREDRAWFLAGS, Grid, format_create_defaults, screen_write_fast_copy, CmdFindState, PromptFlags, PromptType, server_client_clear_overlay, CString, KeyCode, MouseEvent, KEYC_IS_MOUSE, MOUSE_BUTTONS, MOUSE_BUTTON_1, MOUSE_DRAG, MOUSE_RELEASE};
-use crate::options::{options_get_number_, options_get, options_array_string, ArrayKey, options_get_string_, options_string_to_style};
+use crate::prompt_history::{PromptType, prompt_history_add};
+use crate::screen::screen_resize;
+use crate::screen_write::{
+    screen_write_cursormove, screen_write_fast_copy, screen_write_putc, screen_write_start,
+    screen_write_stop,
+};
+use crate::server::clients_iter;
+use crate::server_client::{client_from_id, client_get_session, server_client_clear_overlay};
+use crate::style::style_apply;
+use crate::tmux::GLOBAL_S_OPTIONS;
+use crate::{
+    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, CmdFindState, KEYC_IS_MOUSE, KeyCode,
+    MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent, PromptFlags, Screen,
+    ScreenWriteCtx, Session, TtyFlags, screen_size_x, screen_size_y, status_line,
+};
 
 
 /// Fire the status timer for a client: redraw the status line and re-arm.
