@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::ffi::{CStr, CString, c_void};
+use std::ffi::{CStr, CString};
 use std::mem::size_of;
 use std::path::PathBuf;
 use std::ptr::{NonNull, null, null_mut};
@@ -35,7 +35,7 @@ use crate::client_mouse::{
     ClickTimer, ClientMouse, MouseView, PaneBox, PaneRange, StatusHit, StatusRange,
 };
 use crate::cmd::cmd_queue::{
-    CmdqItem, CmdqList, cmdq_append, cmdq_error, cmdq_get_callback, cmdq_get_client,
+    CmdqItem, CmdqList, cmdq_append, cmdq_error, cmdq_get_client, cmdq_get_closure,
     cmdq_get_command, cmdq_get_error, cmdq_get_key, cmdq_insert_after, cmdq_next,
 };
 use crate::cmd::cmd_unpack_argv;
@@ -2555,7 +2555,7 @@ unsafe fn server_client_dispatch_message(c: *mut Client, imsg: *mut Imsg) -> i32
 }
 
 /// Callback when command is not allowed.
-pub unsafe fn server_client_read_only(item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
+pub unsafe fn server_client_read_only(item: *mut CmdqItem) -> CmdRetval {
     unsafe {
         cmdq_error!(item, "client is read-only");
         CmdRetval::Error
@@ -2565,14 +2565,14 @@ pub unsafe fn server_client_read_only(item: *mut CmdqItem, _data: *mut c_void) -
 /// Runs default-client-command for a client that was started without a
 /// command: its list goes into the queue after this item, unless the
 /// client is read-only and a command in it is not allowed for that.
-unsafe fn server_client_default_command(item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
+unsafe fn server_client_default_command(item: *mut CmdqItem) -> CmdRetval {
     unsafe {
         let c = cmdq_get_client(item);
         let cmdlist = options_get_command(GLOBAL_OPTIONS, "default-client-command");
         let new_item = if (*c).flags.intersects(ClientFlag::READONLY)
             && !cmdlist.all_have(CmdFlag::CMD_READONLY)
         {
-            cmdq_get_callback!(server_client_read_only, null_mut())
+            cmdq_get_closure("server_client_read_only", |item| server_client_read_only(item))
         } else {
             cmdq_get_command(&cmdlist, None)
         };
@@ -2582,7 +2582,7 @@ unsafe fn server_client_default_command(item: *mut CmdqItem, _data: *mut c_void)
 }
 
 /// Callback when command is done.
-pub unsafe fn server_client_command_done(item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
+pub unsafe fn server_client_command_done(item: *mut CmdqItem) -> CmdRetval {
     unsafe {
         let c = cmdq_get_client(item);
 
@@ -2630,10 +2630,13 @@ pub unsafe fn server_client_dispatch_command(c: *mut Client, imsg: *mut Imsg) ->
 
         if argv.is_empty() {
             // default-client-command, read when the item runs.
-            cmdq_append(c, cmdq_get_callback!(server_client_default_command, null_mut()));
             cmdq_append(
                 c,
-                cmdq_get_callback!(server_client_command_done, null_mut()),
+                cmdq_get_closure("server_client_default_command", |item| server_client_default_command(item)),
+            );
+            cmdq_append(
+                c,
+                cmdq_get_closure("server_client_command_done", |item| server_client_command_done(item)),
             );
             return 0;
         }
@@ -2652,14 +2655,14 @@ pub unsafe fn server_client_dispatch_command(c: *mut Client, imsg: *mut Imsg) ->
         let new_item = if (*c).flags.intersects(ClientFlag::READONLY)
             && !cmdlist.all_have(CmdFlag::CMD_READONLY)
         {
-            cmdq_get_callback!(server_client_read_only, null_mut())
+            cmdq_get_closure("server_client_read_only", |item| server_client_read_only(item))
         } else {
             cmdq_get_command(&cmdlist, None)
         };
         cmdq_append(c, new_item);
         cmdq_append(
             c,
-            cmdq_get_callback!(server_client_command_done, null_mut()),
+            cmdq_get_closure("server_client_command_done", |item| server_client_command_done(item)),
         );
 
         0

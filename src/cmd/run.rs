@@ -79,7 +79,7 @@ use crate::format_env::format_engine_expand;
 use crate::hook_monitor::{hooks_monitor_add, hooks_monitor_remove, option_tree_ptr};
 use crate::hooks::{hooks_add_event, hooks_run};
 use crate::input::{input_pending, input_reset_pane};
-use crate::job::{JobId, job_get_data, job_get_status, job_print_summary, job_run, job_with_input};
+use crate::job::{JobId, job_get_status, job_print_summary, job_run, job_with_input};
 use crate::key_bindings::{
     KeyTableRef, key_bindings_add, key_bindings_dispatch, key_bindings_get,
     key_bindings_remove_table,
@@ -1591,12 +1591,6 @@ fn cmd_start_delay(place: Place, delay: std::time::Duration, then: DelayThen) {
     }
 }
 
-/// A command waiting for a job: given to `job_run` as its data.
-struct JobWait {
-    place: Place,
-    then: Option<JobThen>,
-}
-
 /// Starts `job`, whose continuation runs at `place` when it is done.
 ///
 /// # Safety
@@ -1613,10 +1607,6 @@ unsafe fn cmd_start_job(place: Place, job: JobSpec, then: JobThen) -> Result<(),
         if job.no_wait {
             flags |= JobFlag::JOB_NOWAIT;
         }
-        let wait = Box::into_raw(Box::new(JobWait {
-            place,
-            then: Some(then),
-        }));
         let started = job_run(
             command.as_ptr().cast(),
             &[],
@@ -1624,15 +1614,12 @@ unsafe fn cmd_start_job(place: Place, job: JobSpec, then: JobThen) -> Result<(),
             s,
             cwd.as_ptr().cast(),
             None,
-            Some(cmd_job_done),
-            Some(cmd_job_free),
-            wait.cast(),
+            Some(Box::new(move |job| cmd_job_done(job, place, then))),
             flags,
             -1,
             -1,
         );
         if started.is_none() {
-            drop(Box::from_raw(wait));
             return Err(ByteText::format(format_args!(
                 "failed to run command: {}",
                 ByteText(job.command)
@@ -1642,17 +1629,13 @@ unsafe fn cmd_start_job(place: Place, job: JobSpec, then: JobThen) -> Result<(),
     }
 }
 
-/// The job callback: runs the continuation with how the job ended.
+/// The job callback: runs the continuation at `place` with how the job
+/// ended.
 ///
 /// # Safety
-/// The job's data must be a [`JobWait`].
-unsafe fn cmd_job_done(job: JobId) {
+/// The item of `place` must be valid or gone.
+unsafe fn cmd_job_done(job: JobId, place: Place, then: JobThen) {
     unsafe {
-        let wait = job_get_data(job).cast::<JobWait>();
-        let Some(then) = (*wait).then.take() else {
-            return;
-        };
-        let place = (*wait).place;
         let output = job_with_input(job, |evb| evb.as_slice().to_vec()).unwrap_or_default();
         let done = JobDone {
             status: job_get_status(job),
@@ -1660,14 +1643,6 @@ unsafe fn cmd_job_done(job: JobId) {
         };
         cmd_resume(place, |ctx| then(ctx, done));
     }
-}
-
-/// Frees a job's [`JobWait`].
-///
-/// # Safety
-/// `data` must be the `JobWait` given to `job_run`.
-unsafe fn cmd_job_free(data: *mut c_void) {
-    unsafe { drop(Box::from_raw(data.cast::<JobWait>())) }
 }
 
 /// A command waiting for a prompt: what a pane prompt holds as its

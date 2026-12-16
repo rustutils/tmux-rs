@@ -31,9 +31,9 @@
 21 src/cfg.rs
 34 src/client.rs
 56 src/cmd/cmd_find.rs
-72 src/cmd/cmd_queue.rs
+68 src/cmd/cmd_queue.rs
 19 src/cmd/mod.rs
-91 src/cmd/run.rs
+89 src/cmd/run.rs
 119 src/cmd_parse.rs
 4 src/colour.rs
 68 src/control.rs
@@ -48,11 +48,11 @@
 12 src/hooks.rs
 59 src/input.rs
 15 src/input_keys.rs
-24 src/job/mod.rs
-9 src/key_bindings/mod.rs
+20 src/job/mod.rs
+8 src/key_bindings/mod.rs
 23 src/key_string.rs
 40 src/layout.rs
-27 src/lib.rs
+26 src/lib.rs
 44 src/libc.rs
 2 src/main.rs
 24 src/menu/mod.rs
@@ -71,7 +71,7 @@
 8 src/pane_pipe.rs
 24 src/pane_prompt.rs
 14 src/paste/mod.rs
-35 src/popup/mod.rs
+33 src/popup/mod.rs
 35 src/proc.rs
 20 src/prompt_draw.rs
 11 src/prompt_history/mod.rs

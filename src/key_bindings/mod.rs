@@ -16,13 +16,12 @@
 //! running a binding.
 mod store;
 
-use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::time::{Duration, UNIX_EPOCH};
 
 pub use self::store::{KeyBinding as StoreKeyBinding, KeyTableId, KeyTables};
 use crate::cmd::cmd_queue::{
-    CmdqItem, cmdq_append, cmdq_error, cmdq_get_callback, cmdq_get_command, cmdq_insert_after,
+    CmdqItem, cmdq_append, cmdq_error, cmdq_get_closure, cmdq_get_command, cmdq_insert_after,
     cmdq_new_state,
 };
 use crate::cmd::cmd_list_print;
@@ -199,7 +198,7 @@ pub unsafe fn key_bindings_remove_table(name: &[u8]) {
     }
 }
 
-unsafe fn key_bindings_init_done(_item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
+fn key_bindings_init_done(_item: *mut CmdqItem) -> CmdRetval {
     with_key_tables(KeyTables::snapshot_defaults);
     CmdRetval::Normal
 }
@@ -667,12 +666,12 @@ pub unsafe fn key_bindings_init() {
         }
         cmdq_append(
             null_mut(),
-            cmdq_get_callback!(key_bindings_init_done, null_mut()),
+            cmdq_get_closure("key_bindings_init_done", key_bindings_init_done),
         );
     }
 }
 
-pub unsafe fn key_bindings_read_only(item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
+pub unsafe fn key_bindings_read_only(item: *mut CmdqItem) -> CmdRetval {
     unsafe {
         cmdq_error!(item, "client is read-only");
     }
@@ -697,7 +696,7 @@ pub unsafe fn key_bindings_dispatch(
 
         let new_items;
         if !readonly {
-            new_items = cmdq_get_callback!(key_bindings_read_only, null_mut());
+            new_items = cmdq_get_closure("key_bindings_read_only", |item| key_bindings_read_only(item));
         } else {
             if bd.repeat {
                 flags |= CmdqStateFlags::CMDQ_STATE_REPEAT;

@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
-use std::ffi::{CStr, c_void};
+use std::ffi::CStr;
 use std::ptr::{null, null_mut};
 use std::rc::Rc;
 use std::sync::atomic;
@@ -50,17 +50,10 @@ use crate::text_bytes::ByteText;
 use crate::utf8::utf8_sanitize;
 use crate::{
     ArgsValue, Client, ClientFlag, ClientId, CmdEntryFlag, CmdFindFlags, CmdFindState, CmdFlag,
-    CmdRetval, CmdqCb, CmdqStateFlags, KEYC_NONE, KeyEvent, Session, c,
+    CmdRetval, CmdqStateFlags, KEYC_NONE, KeyEvent, Session, c,
     cstr_to_str, cstr_to_string_lossy, libc,
 };
 
-// #define cmdq_get_callback(cb, data) cmdq_get_callback1(#cb, cb, data)
-macro_rules! cmdq_get_callback {
-    ($cb:ident, $data:expr) => {
-        $crate::cmd::cmd_queue::cmdq_get_callback1(stringify!($cb), Some($cb), $data)
-    };
-}
-pub(crate) use cmdq_get_callback;
 
 use crate::libc::{getpwuid, getuid};
 
@@ -141,8 +134,6 @@ pub struct CmdqItem {
 pub enum ItemCallback {
     /// Nothing: a command item, or a callback that has fired.
     None,
-    /// A C-shaped callback with its data. Never None.
-    Fn(CmdqCb, *mut c_void),
     /// A closure, with what it holds. One that never runs is dropped
     /// with its item, and what it holds with it.
     Closure(Box<dyn FnOnce(*mut CmdqItem) -> CmdRetval>),
@@ -185,7 +176,7 @@ pub struct CmdqList {
 
 thread_local! {
     /// Every queue item, by ID. An item is made here (cmdq_get_command,
-    /// cmdq_get_callback1), appended to a queue or inserted after
+    /// cmdq_get_closure), appended to a queue or inserted after
     /// another item, runs, may wait (CMDQ_WAITING, continued with
     /// cmdq_continue), and leaves here in cmdq_remove when it is done or
     /// its group is dropped after an error. An item waiting in the queue
@@ -655,7 +646,7 @@ pub unsafe fn cmdq_remove_group(item: *mut CmdqItem) {
 }
 
 /// The callback that stands for an empty command list.
-pub unsafe fn cmdq_empty_command(_item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
+pub fn cmdq_empty_command(_item: *mut CmdqItem) -> CmdRetval {
     CmdRetval::Normal
 }
 
@@ -669,7 +660,7 @@ pub unsafe fn cmdq_get_command(cmdlist: &CmdList, state: Option<&SharedCmdqState
         let mut items = Vec::new();
 
         if cmdlist.commands().next().is_none() {
-            return cmdq_get_callback!(cmdq_empty_command, null_mut());
+            return cmdq_get_closure("cmdq_empty_command", cmdq_empty_command);
         }
 
         let state = match state {
@@ -884,20 +875,6 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
     }
 }
 
-/// Makes an item that calls `cb` with `data` when it runs.
-///
-/// # Safety
-/// `data` must be what `cb` expects when the item runs.
-pub unsafe fn cmdq_get_callback1(name: &'static str, cb: CmdqCb, data: *mut u8) -> NewItems {
-    unsafe {
-        let state = cmdq_new_state(null_mut(), None, CmdqStateFlags::empty());
-        let mut item = item_new(name, CmdqType::Callback, state);
-        debug_assert!(cb.is_some(), "a callback item has a callback");
-        item.cb = ItemCallback::Fn(cb, data.cast());
-        NewItems(vec![item_register(item)])
-    }
-}
-
 /// Makes an item that calls `f` when it runs. What `f` holds is dropped
 /// when it has run, or with the item if it never runs.
 pub fn cmdq_get_closure(name: &'static str, f: impl FnOnce(*mut CmdqItem) -> CmdRetval + 'static) -> NewItems {
@@ -941,7 +918,6 @@ pub fn cmdq_get_key(event: KeyEvent, bytes: KeyBytes) -> NewItems {
 pub unsafe fn cmdq_fire_callback(item: *mut CmdqItem) -> CmdRetval {
     unsafe {
         match std::mem::replace(&mut (*item).cb, ItemCallback::None) {
-            ItemCallback::Fn(cb, data) => cb.expect("a callback item has a callback")(item, data),
             ItemCallback::Closure(f) => f(item),
             ItemCallback::Key(event, bytes) => server_client_key_callback(item, event, &bytes),
             ItemCallback::None => unreachable!("a callback item fires once"),
@@ -1159,14 +1135,9 @@ mod tests {
     use super::*;
     use crate::cmd_parse::cmd_parse_from_string;
 
-    fn nothing(_item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
-        CmdRetval::Normal
-    }
-
     /// A callback item that is in the registry but in no queue.
     fn new_item() -> ItemId {
-        // SAFETY: the callback ignores its data.
-        let items = unsafe { cmdq_get_callback1("nothing", Some(nothing), null_mut()) };
+        let items = cmdq_get_closure("nothing", |_item| CmdRetval::Normal);
         assert_eq!(items.0.len(), 1);
         items.0[0]
     }

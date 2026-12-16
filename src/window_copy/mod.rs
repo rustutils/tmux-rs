@@ -872,8 +872,6 @@ impl CopyServerHost {
                             null_mut(),
                             None,
                             None,
-                            None,
-                            null_mut(),
                             JobFlag::JOB_NOWAIT,
                             -1,
                             -1,

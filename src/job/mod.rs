@@ -44,9 +44,12 @@ use crate::{_PATH_DEVNULL, _s, JobFlag, Session, TTY_NAME_MAX, c, libc};
 mod info;
 pub use self::info::{JobId, JobInfo, JobStep};
 
-pub type JobUpdateCb = Option<unsafe fn(JobId)>;
-pub type JobCompleteCb = Option<unsafe fn(JobId)>;
-pub type JobFreeCb = Option<unsafe fn(*mut c_void)>;
+/// Runs each time a job has new output. What it captures drops with the
+/// job.
+pub type JobUpdateCb = Box<dyn FnMut(JobId)>;
+/// Runs once when a job is done: its descriptor closed and its process
+/// exited. What it captures drops with the job.
+pub type JobCompleteCb = Box<dyn FnOnce(JobId)>;
 
 /// A running job: its bookkeeping, and the descriptor, buffers, event
 /// registrations and callbacks the adapter runs it with.
@@ -65,10 +68,9 @@ pub struct Job {
     /// Calloop write registration for the subprocess fd.
     pub event_write: Option<IoHandle>,
 
-    pub updatecb: JobUpdateCb,
-    pub completecb: JobCompleteCb,
-    pub freecb: JobFreeCb,
-    pub data: *mut c_void,
+    /// Taken out while it runs, so it runs with the job list unborrowed.
+    pub updatecb: Option<JobUpdateCb>,
+    pub completecb: Option<JobCompleteCb>,
 }
 
 thread_local! {
@@ -99,10 +101,8 @@ pub unsafe fn job_run(
     e: Option<&Environ>,
     s: *mut Session,
     cwd: *const u8,
-    updatecb: JobUpdateCb,
-    completecb: JobCompleteCb,
-    freecb: JobFreeCb,
-    data: *mut c_void,
+    updatecb: Option<JobUpdateCb>,
+    completecb: Option<JobCompleteCb>,
     flags: JobFlag,
     sx: i32,
     sy: i32,
@@ -302,8 +302,6 @@ pub unsafe fn job_run(
             event_write: None,
             updatecb,
             completecb,
-            freecb,
-            data,
         });
         strlcpy(new.tty.as_mut_ptr(), tty.as_ptr().cast(), TTY_NAME_MAX);
         new.event_read = io_register(fd, EV_READ, Box::new(move |_fd, _events| job_read_fire(id)));
@@ -319,19 +317,18 @@ pub unsafe fn job_run(
     }
 }
 
-/// Frees job `id`: its owner's data, the process (SIGTERM) and the
-/// descriptor. A job already gone is ignored.
+/// Frees job `id`: its callbacks with what they captured, the process
+/// (SIGTERM) and the descriptor. A job already gone is ignored.
 pub unsafe fn job_free(id: JobId) {
     unsafe {
-        let Some(job) = job_take(id) else {
+        let Some(mut job) = job_take(id) else {
             return;
         };
         log_debug!("free job {}: {}", id.0, String::from_utf8_lossy(&job.info.cmd));
-        if let Some(freecb) = job.freecb
-            && !job.data.is_null()
-        {
-            freecb(job.data);
-        }
+        // What the callbacks captured goes first, as the free callback
+        // ran first in C.
+        drop(job.updatecb.take());
+        drop(job.completecb.take());
         if job.info.pid != -1 {
             kill(job.info.pid, SIGTERM);
         }
@@ -372,8 +369,15 @@ unsafe fn job_read_fire(id: JobId) {
         };
         let n = (*job).event_input.read_from_fd((*job).info.fd, 4096);
         if n > 0 {
-            if let Some(updatecb) = (*job).updatecb {
+            // Taken out while it runs, and put back unless the job went
+            // (it is dropped then) or was given another.
+            if let Some(mut updatecb) = (*job).updatecb.take() {
                 updatecb(id);
+                if let Some(job) = job_ptr(id)
+                    && (*job).updatecb.is_none()
+                {
+                    (*job).updatecb = Some(updatecb);
+                }
             }
         } else if n == 0
             || (n < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::WouldBlock)
@@ -439,7 +443,8 @@ unsafe fn job_error_fire(id: JobId) {
         );
         match (*job).info.closed() {
             JobStep::Complete => {
-                if let Some(completecb) = (*job).completecb {
+                // Taken out of the job, so it runs once.
+                if let Some(completecb) = (*job).completecb.take() {
                     completecb(id);
                 }
                 job_free(id);
@@ -476,7 +481,7 @@ pub unsafe fn job_check_died(pid: pid_t, status: i32) {
             pid
         );
         if (*job).info.exited(status) == JobStep::Complete {
-            if let Some(completecb) = (*job).completecb {
+            if let Some(completecb) = (*job).completecb.take() {
                 completecb(id);
             }
             job_free(id);
@@ -489,12 +494,6 @@ pub fn job_get_status(id: JobId) -> i32 {
     // SAFETY: a pointer from job_ptr is valid while the job is listed,
     // and nothing runs between the lookup and the read.
     job_ptr(id).map_or(0, |j| unsafe { (*j).info.status })
-}
-
-/// The owner's data of job `id`.
-pub fn job_get_data(id: JobId) -> *mut c_void {
-    // SAFETY: as for job_get_status.
-    job_ptr(id).map_or(null_mut(), |j| unsafe { (*j).data })
 }
 
 /// Runs `f` on what job `id` has written and nobody read yet. None for

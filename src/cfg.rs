@@ -11,14 +11,14 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::ffi::{CString, c_void};
+use std::ffi::CString;
 use std::ptr::{NonNull, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Mutex, atomic};
 
 use crate::cmd::cmd_queue::{
     CmdqItem, ItemId, NewItems, cmdq_add_format, cmdq_append, cmdq_continue, cmdq_copy_state,
-    cmdq_get_callback, cmdq_get_client, cmdq_get_command, cmdq_get_state, cmdq_insert_after,
+    cmdq_get_client, cmdq_get_closure, cmdq_get_command, cmdq_get_state, cmdq_insert_after,
     cmdq_new_state, cmdq_print,
 };
 use crate::cmd_parse::{cmd_parse_from_buffer, cmd_parse_from_file};
@@ -52,7 +52,7 @@ pub static CFG_QUIET: AtomicBool = AtomicBool::new(true);
 
 pub static CFG_FILES: Mutex<Vec<CString>> = Mutex::new(Vec::new());
 
-fn cfg_client_done(_item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
+fn cfg_client_done(_item: *mut CmdqItem) -> CmdRetval {
     if !CFG_FINISHED.load(atomic::Ordering::Acquire) {
         CmdRetval::Wait
     } else {
@@ -60,7 +60,7 @@ fn cfg_client_done(_item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
     }
 }
 
-unsafe fn cfg_done(_item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
+unsafe fn cfg_done(_item: *mut CmdqItem) -> CmdRetval {
     unsafe {
         if CFG_FINISHED.load(atomic::Ordering::Acquire) {
             return CmdRetval::Normal;
@@ -93,7 +93,7 @@ pub unsafe fn start_cfg() {
         let c = clients_iter().next().unwrap_or(null_mut());
         CFG_CLIENT = client_to_id(c);
         if !c.is_null() {
-            let item = cmdq_append(c, cmdq_get_callback!(cfg_client_done, null_mut()));
+            let item = cmdq_append(c, cmdq_get_closure("cfg_client_done", cfg_client_done));
             CFG_ITEM.set(Some((*item).id));
         }
 
@@ -115,7 +115,7 @@ pub unsafe fn start_cfg() {
 
         cmdq_append(
             null_mut(),
-            cmdq_get_callback!(cfg_done, null_mut()),
+            cmdq_get_closure("cfg_done", |item| cfg_done(item)),
         );
     }
 }
@@ -299,17 +299,14 @@ pub unsafe fn source_file_enter(client: Option<ClientId>) {
 /// commands: it lowers the depth the command raised and prints the
 /// configuration's errors.
 pub fn source_file_done_item(client: Option<ClientId>) -> NewItems {
-    let data = Box::into_raw(Box::new(client));
-    // SAFETY: the callback gets the boxed client ID it frees.
-    unsafe { cmdq_get_callback!(source_file_done_cb, data.cast()) }
+    // SAFETY: the queue passes the running item.
+    cmdq_get_closure("source_file_done_cb", move |item| unsafe { source_file_done_cb(item, client) })
 }
 
 /// Runs after the commands of every file: lowers the depth the command
-/// raised and prints the configuration's errors. `data` is the boxed
-/// client ID from `source_file_done_item`.
-unsafe fn source_file_done_cb(item: *mut CmdqItem, data: *mut c_void) -> CmdRetval {
+/// raised for `client` and prints the configuration's errors.
+unsafe fn source_file_done_cb(item: *mut CmdqItem, client: Option<ClientId>) -> CmdRetval {
     unsafe {
-        let client = *Box::from_raw(data.cast::<Option<ClientId>>());
         match client {
             None => {
                 SOURCE_FILE_DEPTH.set(SOURCE_FILE_DEPTH.get().saturating_sub(1));

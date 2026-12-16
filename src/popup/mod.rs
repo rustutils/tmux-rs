@@ -15,7 +15,7 @@
 //! size and what the mouse does to them. This file runs the program,
 //! keeps its screen, draws it and passes keys on.
 
-use std::ffi::{CStr, CString, c_void};
+use std::ffi::{CStr, CString};
 use std::ptr::null_mut;
 
 use tmux_event::Evbuffer;
@@ -28,7 +28,7 @@ use crate::format::{FormatTree, format_create_defaults};
 use crate::input::InputCtx;
 use crate::input_keys::{input_key, input_key_get_mouse};
 use crate::job::{
-    JobId, job_arm_write, job_free, job_get_data, job_get_status, job_resize, job_run,
+    JobId, job_arm_write, job_free, job_get_status, job_resize, job_run,
     job_with_input, job_with_output, job_write,
 };
 use crate::libc::{SIGHUP, WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG};
@@ -413,35 +413,24 @@ unsafe fn popup_free(pd: Box<PopupData>) {
     }
 }
 
-/// The popup that runs `job`, found again from its client's overlay: the
-/// job's data is the popup's client. None once the client or its popup
-/// has gone, or when the client's popup runs another job.
+/// The popup that runs `job`, found again from the overlay of its client
+/// `cid`. None once the client or its popup has gone, or when the
+/// client's popup runs another job.
 ///
 /// # Safety
-/// `job` must be a popup's and the clients in the registry valid. The
-/// popup is not to be kept across a call that may close it.
-unsafe fn popup_of_job<'a>(job: JobId) -> Option<&'a mut PopupData> {
+/// The clients in the registry must be valid. The popup is not to be
+/// kept across a call that may close it.
+unsafe fn popup_of_job<'a>(cid: ClientId, job: JobId) -> Option<&'a mut PopupData> {
     unsafe {
-        let cid = *job_get_data(job).cast::<ClientId>().as_ref()?;
         match (*client_from_id(cid)?).overlay.as_mut()? {
             ClientOverlay::Popup(pd) => (pd.job == Some(job)).then_some(&mut **pd),
         }
     }
 }
 
-/// Frees the client ID that a popup's job keeps as its data.
-///
-/// # Safety
-/// `data` must be the job's data from [`popup_display`].
-unsafe fn popup_job_free_cb(data: *mut c_void) {
+pub unsafe fn popup_job_update_cb(cid: ClientId, job: JobId) {
     unsafe {
-        drop(Box::from_raw(data.cast::<ClientId>()));
-    }
-}
-
-pub unsafe fn popup_job_update_cb(job: JobId) {
-    unsafe {
-        let Some(pd) = popup_of_job(job) else {
+        let Some(pd) = popup_of_job(cid, job) else {
             return;
         };
         if job_with_input(job, |evb| evb.is_empty()).unwrap_or(true) {
@@ -468,9 +457,9 @@ pub unsafe fn popup_job_update_cb(job: JobId) {
     }
 }
 
-pub unsafe fn popup_job_complete_cb(job: JobId) {
+pub unsafe fn popup_job_complete_cb(cid: ClientId, job: JobId) {
     unsafe {
-        let Some(pd) = popup_of_job(job) else {
+        let Some(pd) = popup_of_job(cid, job) else {
             return;
         };
         let status = job_get_status(job);
@@ -657,8 +646,8 @@ pub unsafe fn popup_display(
         });
         screen_set_default_cursor(&raw mut pd.s, GLOBAL_W_OPTIONS);
         // The job's callbacks find the popup again from its client's
-        // overlay: the job keeps the client's ID, freed with the job.
-        let cid: *mut ClientId = Box::into_raw(Box::new((*c).id));
+        // overlay, by the client's ID.
+        let cid = (*c).id;
 
         pd.job = job_run(
             shellcmd,
@@ -666,10 +655,8 @@ pub unsafe fn popup_display(
             env,
             s,
             cwd,
-            Some(popup_job_update_cb),
-            Some(popup_job_complete_cb),
-            Some(popup_job_free_cb),
-            cid.cast(),
+            Some(Box::new(move |job| popup_job_update_cb(cid, job))),
+            Some(Box::new(move |job| popup_job_complete_cb(cid, job))),
             JobFlag::JOB_NOWAIT
                 | JobFlag::JOB_PTY
                 | JobFlag::JOB_KEEPWRITE
@@ -680,7 +667,6 @@ pub unsafe fn popup_display(
         // job_run fails if fork, forkpty or socketpair do (upstream
         // 67e6f824 and 65e81157).
         if pd.job.is_none() {
-            drop(Box::from_raw(cid));
             popup_free(pd);
             return -1;
         }
