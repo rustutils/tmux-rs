@@ -27,9 +27,6 @@
 // Several of the freestanding fns are translated-from-C with nested
 // pointer arithmetic. Inline SAFETY comments explain each site.
 #![allow(unsafe_op_in_unsafe_fn)]
-// `utf8_item_index` and `utf8_item_data` are the snake_case names the
-// tmux-rs tree references via re-export. Rename is tracked separately.
-#![allow(non_camel_case_types)]
 
 use std::cell::RefCell;
 

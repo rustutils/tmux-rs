@@ -25,6 +25,7 @@ use tmux_format::draw::Drawn;
 /// The kind of the last search or jump.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[expect(non_camel_case_types, reason = "the variants keep their C names until ENG-837")]
 pub(crate) enum WindowCopy {
     WINDOW_COPY_OFF,
     WINDOW_COPY_SEARCHUP,
@@ -38,6 +39,7 @@ pub(crate) enum WindowCopy {
 /// Where an end of the selection is, seen from the shown screen.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[expect(non_camel_case_types, reason = "the variants keep their C names until ENG-837")]
 pub(crate) enum WindowCopyRelPos {
     WINDOW_COPY_REL_POS_ABOVE,
     WINDOW_COPY_REL_POS_ON_SCREEN,
@@ -47,6 +49,7 @@ pub(crate) enum WindowCopyRelPos {
 /// What a selection is made of.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[expect(non_camel_case_types, reason = "the variants keep their C names until ENG-837")]
 pub(crate) enum SelFlag {
     /// select one char at a time
     SEL_CHAR,
@@ -59,6 +62,7 @@ pub(crate) enum SelFlag {
 /// Which end of the selection follows the cursor.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[expect(non_camel_case_types, reason = "the variants keep their C names until ENG-837")]
 pub(crate) enum CursorDrag {
     /// selection is independent of cursor
     CURSORDRAG_NONE,
@@ -71,6 +75,7 @@ pub(crate) enum CursorDrag {
 /// The direction of a line selection.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[expect(non_camel_case_types, reason = "the variants keep their C names until ENG-837")]
 pub(crate) enum LineSel {
     LINE_SEL_NONE,
     LINE_SEL_LEFT_RIGHT,

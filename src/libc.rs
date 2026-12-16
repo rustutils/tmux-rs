@@ -7,6 +7,7 @@ pub use ::libc::*;
 /// which is deprecated on musl because its width will change there. It is
 /// 64 bits on every target tmux-rs builds for (glibc and musl on 64-bit
 /// machines, macOS), so it is passed to libc's time functions as it is.
+#[expect(non_camel_case_types, reason = "mirrors the C type")]
 pub type time_t = i64;
 
 unsafe extern "C" {

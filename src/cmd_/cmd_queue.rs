@@ -36,6 +36,7 @@ pub const CMDQ_WAITING: i32 = 0x2;
 // Command queue item type.
 #[repr(i32)]
 #[derive(Copy, Clone)]
+#[expect(non_camel_case_types, reason = "the variants keep their C names until ENG-837")]
 pub enum CmdqType {
     CMDQ_COMMAND,
     CMDQ_CALLBACK,

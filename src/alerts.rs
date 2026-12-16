@@ -19,6 +19,7 @@ use crate::options_::{options_get_number___};
 /// Alert option values
 #[repr(i32)]
 #[derive(Copy, Clone, num_enum::TryFromPrimitive)]
+#[expect(non_camel_case_types, reason = "the variants keep their C names until ENG-837")]
 pub(crate) enum AlertOption {
     ALERT_NONE,
     ALERT_ANY,

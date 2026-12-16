@@ -1,7 +1,3 @@
-// C-ported code keeps its original snake_case type names (vis_flags,
-// uint32_t, …). A crate-wide allow is cleaner than sprinkling attributes
-// across every module.
-#![allow(non_camel_case_types)]
 // Several of the C ports use nested unsafe pointer ops inside
 // `unsafe fn`. Keep the 2024-edition "explicit unsafe block" lint off
 // at the crate level so the minimal-churn ports don't need to be

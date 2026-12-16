@@ -35,6 +35,7 @@ pub static mut CLIENT_SUSPENDED: i32 = 0;
 
 #[repr(i32)]
 #[derive(Copy, Clone, Eq, PartialEq)]
+#[expect(non_camel_case_types, reason = "the variants keep their C names until ENG-837")]
 pub enum ClientExitReason {
     CLIENT_EXIT_NONE,
     CLIENT_EXIT_DETACHED,

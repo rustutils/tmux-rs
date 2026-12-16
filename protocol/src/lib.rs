@@ -22,9 +22,6 @@
 //! `src/compat/imsg*.rs` working unchanged. A safer Rust-idiomatic API
 //! can layer on top later.
 
-// Names mirror the upstream tmux C header wire definitions.
-#![allow(non_camel_case_types)]
-
 mod compat;
 pub mod imsg;
 pub mod imsg_buffer;
@@ -48,6 +45,10 @@ pub const PROTOCOL_VERSION: i32 = 8;
 /// behavior (Rust forbids out-of-range enum values).
 #[repr(i32)]
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
+#[expect(
+    non_camel_case_types,
+    reason = "the variants keep their C names until ENG-837"
+)]
 pub enum MsgType {
     MSG_ZERO = 0, // TODO rust added so not ub on static init
     MSG_VERSION = 12,

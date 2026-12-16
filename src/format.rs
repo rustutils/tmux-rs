@@ -50,6 +50,7 @@ pub use crate::format_vars::VarValue as format_table_type;
 
 #[repr(i32)]
 #[derive(Copy, Clone, Eq, PartialEq)]
+#[expect(non_camel_case_types, reason = "the variants keep their C names until ENG-837")]
 pub enum FormatType {
     FORMAT_TYPE_UNKNOWN,
     FORMAT_TYPE_SESSION,
