@@ -862,6 +862,17 @@ impl Prompt {
 
     /// Handles a key.
     pub fn key(&mut self, key: KeyCode, env: &mut dyn PromptEnv) -> KeyOutcome {
+        // A vi mode switch asks for a redraw whatever the key goes on to
+        // do, as 3.8's translation sets it through its pointer.
+        let mut redraw = false;
+        let mut out = self.key_inner(key, env, &mut redraw);
+        out.redraw |= redraw;
+        out
+    }
+
+    /// Handles a key, setting `redraw` when the vi translation switched
+    /// modes.
+    fn key_inner(&mut self, key: KeyCode, env: &mut dyn PromptEnv, redraw: &mut bool) -> KeyOutcome {
         self.closed = false;
         // Tab builds the completions again if it still applies.
         self.complete.clear();
@@ -908,16 +919,11 @@ impl Prompt {
             return self.append(key, b'=');
         }
 
-        let mut redraw = false;
         if self.keys == ModeKey::Vi {
-            match self.translate_vi(key, &mut redraw) {
+            match self.translate_vi(key, redraw) {
                 Translated::Process(k) => key = k,
                 Translated::Append(k) => return self.append(k, b'='),
-                Translated::Drop => {
-                    let mut out = KeyOutcome::new(KeyResult::Handled);
-                    out.redraw = redraw;
-                    return out;
-                }
+                Translated::Drop => return KeyOutcome::new(KeyResult::Handled),
             }
         }
 

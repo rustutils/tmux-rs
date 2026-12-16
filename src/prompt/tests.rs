@@ -544,3 +544,18 @@ fn only_y_alone_is_yes() {
     assert!(!answered_yes(Some(b"")));
     assert!(!answered_yes(None));
 }
+
+#[test]
+fn leaving_vi_command_mode_redraws_when_the_key_moves() {
+    // In an incremental prompt the key a vi command turns into can be a
+    // move (a is Right), which fires without changing the input. The
+    // switch back to insert mode still needs a redraw, as in 3.8 where
+    // the translation sets it before the move is checked.
+    let mut env = Env::default();
+    let mut p = prompt(PromptFlags::PROMPT_INCREMENTAL, ModeKey::Vi, "abc");
+    press(&mut p, &mut env, &[ESCAPE]);
+    assert_eq!(p.flags_string(), "INCREMENTAL,COMMANDMODE");
+    let out = press(&mut p, &mut env, &[b'a' as KeyCode]);
+    assert_eq!((out.result, out.redraw), (KeyResult::Move, true));
+    assert_eq!(p.flags_string(), "INCREMENTAL");
+}
