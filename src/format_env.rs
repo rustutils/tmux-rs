@@ -33,7 +33,7 @@ use tmux_format::{
 use crate::colour::colour_toescape;
 use crate::format_jobs::FormatJobs;
 use crate::global::{with_format_engine, with_format_jobs};
-use crate::options_::{
+use crate::options::{
     ArrayKey, options_array_keys, options_entries, options_is_array, options_name, options_parse_get,
     options_table_entry, options_to_string,
 };

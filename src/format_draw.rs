@@ -27,7 +27,7 @@ use crate::*;
 
 /// The variation-selector-always-wide server option.
 pub(crate) fn variation_selector_always_wide() -> bool {
-    crate::options_::global_option_number("variation-selector-always-wide") != 0
+    crate::options::global_option_number("variation-selector-always-wide") != 0
 }
 
 /// What the layout asks of tmux-rs: style.c's parser, the hyperlinks of
@@ -180,7 +180,7 @@ mod tests {
         // SAFETY: the screen outlives the writer, nothing else runs in
         // this test.
         unsafe {
-            crate::screen_::tests::init_globals();
+            crate::screen::tests::init_globals();
             let mut drawn = Screen::new(120, 1, 0);
             let s = &raw mut drawn;
             let mut ctx = ScreenWriteCtx::new();

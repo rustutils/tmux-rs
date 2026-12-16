@@ -6,10 +6,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::cmd_::options_access::OptionTree;
+use crate::cmd::options_access::OptionTree;
 use crate::{KEYC_NONE, key_string_lookup_key};
-use crate::options_::options_search;
-use crate::options_::store::{OPTIONS_TABLE_IS_ARRAY, OPTIONS_TABLE_PANE, OptionType};
+use crate::options::options_search;
+use crate::options::store::{OPTIONS_TABLE_IS_ARRAY, OPTIONS_TABLE_PANE, OptionType};
 
 use super::answer::{self, CustomizeHost};
 use super::state::{Item, Listed, Scope, Target, set_scope};
@@ -226,9 +226,9 @@ pub fn add_current(target: Target, name: &str) -> Option<Ask> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cmd_::options_access::TestOptions;
+    use crate::cmd::options_access::TestOptions;
     use crate::environ::EnvironFlags;
-    use crate::options_::store::ArrayKey;
+    use crate::options::store::ArrayKey;
     use crate::window_customize::answer::tests::{Host, array, option, plain};
     use crate::{PaneId, SessionId, WindowId, WinlinkId, KeyCode};
 

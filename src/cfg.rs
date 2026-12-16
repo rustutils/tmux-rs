@@ -11,7 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::cmd_::cmd_queue::cmdq_get_callback;
+use crate::cmd::cmd_queue::cmdq_get_callback;
 use crate::*;
 
 /// The client that started the server, whose commands wait until the

@@ -269,7 +269,7 @@ pub unsafe fn args_parse(
                 );
 
                 if let Some(cb) = (*parse).cb {
-                    type_ = cb(crate::cmd_::context::CmdArgs::new(args), args.values.len() as u32);
+                    type_ = cb(crate::cmd::context::CmdArgs::new(args), args.values.len() as u32);
                     if type_ == ArgsParseType::ARGS_PARSE_INVALID {
                         args_free(args);
                         return Err(None);
@@ -893,7 +893,7 @@ mod tests {
             args_set(args, b'v', None, 0);
             args_set(args, b'v', None, 0);
             args_set(args, b'v', None, 0);
-            assert_eq!(crate::cmd_::context::CmdArgs::new(&*args).times('v'), 3);
+            assert_eq!(crate::cmd::context::CmdArgs::new(&*args).times('v'), 3);
             args_free(args);
         }
     }

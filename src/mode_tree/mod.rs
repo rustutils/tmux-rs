@@ -11,7 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::options_::options_get_number_;
+use crate::options::options_get_number_;
 use crate::prompt::{CallbackResult, Fire, KeyResult};
 use crate::prompt_draw::{OwnedPrompt, answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup};
 use crate::prompt_history::prompt_history_add;

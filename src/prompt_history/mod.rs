@@ -27,7 +27,7 @@ use std::os::unix::ffi::OsStrExt;
 
 use crate::GLOBAL_OPTIONS;
 use crate::global::with_prompt_history;
-use crate::options_::{options_get_number_, options_get_string_};
+use crate::options::{options_get_number_, options_get_string_};
 use crate::{find_home, log_debug};
 
 /// The prompt-history-limit option.

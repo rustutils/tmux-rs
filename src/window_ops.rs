@@ -17,17 +17,17 @@
 
 use std::ffi::CString;
 
-use crate::cmd_::context::QuietError;
+use crate::cmd::context::QuietError;
 use crate::global::with_links;
-use crate::cmd_::window_op::{Fit, LayoutChoice, LinkWindow, NewWindow, ResizeWindow, Step, WindowOp};
-use crate::options_::*;
+use crate::cmd::window_op::{Fit, LayoutChoice, LinkWindow, NewWindow, ResizeWindow, Step, WindowOp};
+use crate::options::*;
 use crate::window_state::LayoutPick;
 use crate::pane_ops::{filter_true, print_created, spawn_context_for, spawn_cwd};
 use crate::*;
 
 /// Carries out `op` for the queue item `item`. An error is the
 /// command's error, printed by the caller, or a
-/// [`QuietError`](crate::cmd_::context::QuietError) where C fails
+/// [`QuietError`](crate::cmd::context::QuietError) where C fails
 /// without a message.
 ///
 /// # Safety

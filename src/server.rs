@@ -21,7 +21,7 @@ use crate::libc::{
     sockaddr_un, socket, socklen_t, stat, strerror, strsignal, umask, unlink, waitpid,
 };
 use crate::*;
-use crate::options_::*;
+use crate::options::*;
 
 /// The registry owns every client, by ID. `Box<Client>` gives a stable
 /// heap address, so a `*mut Client` from it is valid while the entry is

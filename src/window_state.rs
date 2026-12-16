@@ -7,7 +7,7 @@
 //! window (`window.state`), so that the decisions of window.c can be
 //! methods over plain values with unit tests that need no server. What
 //! a decision sets off (focus, hooks, redraws, the layout applied to
-//! the panes) is for the adapter in `src/window_.rs`.
+//! the panes) is for the adapter in `src/window.rs`.
 
 #![forbid(unsafe_code)]
 
@@ -45,7 +45,7 @@ pub struct PaneSpot {
 }
 
 /// What a change of [`WindowState`] sets off, for `window_apply` in
-/// `src/window_.rs` to carry out in order.
+/// `src/window.rs` to carry out in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WindowEvent {
     /// `pane` was not in this window's stack of panes active before, so

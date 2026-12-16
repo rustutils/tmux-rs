@@ -21,7 +21,7 @@ use crate::libc::{
 #[cfg(feature = "utempter")]
 use crate::utempter::utempter_add_record;
 use crate::*;
-use crate::options_::*;
+use crate::options::*;
 
 pub unsafe fn spawn_log(from: &str, sc: *mut SpawnContext) {
     unsafe {

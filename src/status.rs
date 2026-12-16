@@ -15,11 +15,11 @@ use std::time::Duration;
 
 
 use crate::prompt::{CallbackResult, Fire, KeyResult, Prompt};
-use crate::cmd_::run::{PromptWait, cmd_prompt_answer};
+use crate::cmd::run::{PromptWait, cmd_prompt_answer};
 use crate::prompt_draw::{prompt_draw, prompt_env, prompt_layout, prompt_setup};
 use crate::prompt_history::prompt_history_add;
 use crate::*;
-use crate::options_::*;
+use crate::options::*;
 
 
 /// Fire the status timer for a client: redraw the status line and re-arm.

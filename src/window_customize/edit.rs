@@ -9,8 +9,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::options_::options_search;
-use crate::options_::store::OptionType;
+use crate::options::options_search;
+use crate::options::store::OptionType;
 
 use super::answer::{self, CustomizeHost};
 use super::state::Item;
@@ -101,7 +101,7 @@ pub fn finish(host: &mut dyn CustomizeHost, edit: &Edit, text: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cmd_::options_access::{OptionTree, TestOptions};
+    use crate::cmd::options_access::{OptionTree, TestOptions};
     use crate::environ::{EnvironEntry, EnvironFlags};
     use crate::KeyCode;
     use crate::window_customize::answer::tests::{Host, array, option, plain};

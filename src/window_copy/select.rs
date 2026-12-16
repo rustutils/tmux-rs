@@ -471,7 +471,7 @@ mod tests {
     use super::super::state::testing::{TestHost, look, mode, rows};
     use super::*;
     use crate::Colour;
-    use crate::screen_::screen_selected;
+    use crate::screen::screen_selected;
     use crate::screen_writer::testing::Recorder;
 
     /// Five lines, of which a screen of three rows shows the last three.

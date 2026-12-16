@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::time::Duration;
 
-use crate::options_::options_get_number_;
+use crate::options::options_get_number_;
 use crate::pane_terminal::PaneGeometry;
 use crate::window_visible::{PaneFrame, WindowGeometry};
 use crate::format_draw::format_drawer;
@@ -264,7 +264,7 @@ impl WriterSink for CtxSink {
     fn image(&mut self, s: &mut Screen, op: ImageOp) -> bool {
         #[cfg(feature = "sixel")]
         {
-            use crate::image_::{image_check_area, image_check_line, image_free_all, image_scroll_up};
+            use crate::image::{image_check_area, image_check_line, image_free_all, image_scroll_up};
             match op {
                 ImageOp::CheckLine { py, ny } => image_check_line(s, py, ny),
                 ImageOp::CheckArea { px, py, nx, ny } => image_check_area(s, px, py, nx, ny),
@@ -292,9 +292,9 @@ impl WriterSink for CtxSink {
         let Some(si) = self.image.take() else {
             return;
         };
-        let im = crate::image_::image_store(s, si);
+        let im = crate::image::image_store(s, si);
         // SAFETY: as in write.
-        unsafe { crate::tty_::tty_write_image(self.target, self.geo, pos, im) };
+        unsafe { crate::tty::tty_write_image(self.target, self.geo, pos, im) };
     }
 
     fn vs_always_wide(&mut self) -> bool {

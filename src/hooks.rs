@@ -32,7 +32,7 @@
 //! conversion.
 
 use crate::events::{Payload, Sink, events_add_sink, events_has_sink, payload_get_target};
-use crate::options_::*;
+use crate::options::*;
 use crate::options_table::OPTIONS_TABLE;
 use crate::*;
 

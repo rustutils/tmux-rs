@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::collections::BTreeMap;
 
-use crate::options_::{option_id, options_get_number_id};
+use crate::options::{option_id, options_get_number_id};
 use crate::*;
 
 // Entry in the key tree.

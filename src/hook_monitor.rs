@@ -40,11 +40,11 @@ use crate::monitor::{
     MonitorChange, MonitorFlags, MonitorKey, MonitorSet, MonitorTarget, monitor_items,
     monitor_now, monitor_observe,
 };
-use crate::options_::*;
+use crate::options::*;
 use crate::*;
 
 /// The tree a hook option is in, by IDs.
-pub type HookTree = crate::cmd_::options_access::OptionTree;
+pub type HookTree = crate::cmd::options_access::OptionTree;
 
 /// The tree, or null if its entity is gone.
 ///

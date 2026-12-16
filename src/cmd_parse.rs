@@ -610,7 +610,7 @@ pub fn fuzz_cmd_parse(input: &[u8]) {
     use std::sync::Once;
     static INIT: Once = Once::new();
     INIT.call_once(|| unsafe {
-        use crate::options_::*;
+        use crate::options::*;
         use crate::options_table::OPTIONS_TABLE;
         use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
         GLOBAL_OPTIONS = options_create(null_mut());
@@ -1369,7 +1369,7 @@ pub(crate) mod tests {
         use std::sync::Once;
         static INIT: Once = Once::new();
         INIT.call_once(|| unsafe {
-            use crate::options_::*;
+            use crate::options::*;
             use crate::options_table::OPTIONS_TABLE;
             use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
 
@@ -1976,7 +1976,7 @@ pub(crate) mod tests {
         unsafe {
             init_globals();
             // Set up a command alias: "myalias" = "set -g status off"
-            use crate::options_::*;
+            use crate::options::*;
             let o = options_get_only(GLOBAL_OPTIONS, "command-alias");
             if !o.is_null() {
                 let _ = options_array_set(o, &ArrayKey::Number(0), Some(b"myalias=set -g status off"), false);

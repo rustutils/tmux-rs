@@ -17,7 +17,7 @@
 //! item.
 
 use crate::*;
-use crate::options_::*;
+use crate::options::*;
 
 pub mod state;
 pub use state::{Menu, MenuAction, MenuMouse, MenuOutcome, MenuState};

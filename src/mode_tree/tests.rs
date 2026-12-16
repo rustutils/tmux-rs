@@ -757,7 +757,7 @@ mod drawing {
     use crate::format_env::ServerHost;
     use crate::screen_writer::testing::Recorder;
     use crate::screen_writer::{ScreenWriter, WriterState};
-    use crate::style_::style_parse;
+    use crate::style::style_parse;
     use crate::{GRID_DEFAULT_CELL, GridAttr, GridCell, Screen};
 
 

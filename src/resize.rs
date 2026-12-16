@@ -17,7 +17,7 @@
 use crate::window_size::{Size, SizeClient, calculate_size, default_size, ignores_size};
 use crate::window_state::SizeChange;
 use crate::*;
-use crate::options_::*;
+use crate::options::*;
 
 pub unsafe fn resize_window(w: *mut Window, mut sx: u32, mut sy: u32, xpixel: i32, ypixel: i32) {
     unsafe {

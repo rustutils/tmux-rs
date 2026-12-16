@@ -14,12 +14,12 @@
 
 use std::hash::{Hash, Hasher};
 
-use crate::cmd_::options_access::OptionTree;
+use crate::cmd::options_access::OptionTree;
 use crate::customize_preview::OptionKind;
 use crate::environ::Environ;
 use crate::KeyCode;
 use crate::mode_tree::{ModeTree, TreeItemId};
-use crate::options_::store::{ArrayKey, OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW};
+use crate::options::store::{ArrayKey, OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW};
 
 use super::state::{Customize, Item, Listed, Scope, Target};
 

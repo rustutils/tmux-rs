@@ -16,12 +16,12 @@
 
 use std::ffi::CString;
 
-use crate::cmd_::pane_op::{
+use crate::cmd::pane_op::{
     BreakPane, Direction, FloatingArgs, FloatingMove, JoinPane, MoveFloating, PaneOp, ResizePane, SelectPane,
     SpawnRequest, SplitKind, SplitWindow, SwapWith, percentage_and_expand,
 };
-use crate::options_::*;
-use crate::cmd_::context::QuietError;
+use crate::options::*;
+use crate::cmd::context::QuietError;
 use crate::*;
 
 /// The spawn context for `req` from the command of `item`, with

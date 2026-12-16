@@ -22,7 +22,7 @@ use terminfo_lean::locate::locate;
 use terminfo_lean::parse::parse;
 
 use crate::environ::fnmatch_bytes;
-use crate::options_::*;
+use crate::options::*;
 use crate::*;
 
 pub mod desc;

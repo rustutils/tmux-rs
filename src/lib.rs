@@ -54,8 +54,8 @@ cfg_pub_mods! {
     mod placement;
     mod clean_name;
     mod cli;
-    mod client_;
-    mod cmd_;
+    mod client;
+    mod cmd;
     mod cmd_parse;
     mod colour;
     mod compat;
@@ -77,7 +77,7 @@ cfg_pub_mods! {
     mod input;
     mod input_parser;
     mod input_keys;
-    mod job_;
+    mod job;
     mod json;
     mod key_bindings;
     mod key_string;
@@ -87,7 +87,7 @@ cfg_pub_mods! {
     mod menu;
     mod mode_tree;
     mod names;
-    mod options_;
+    mod options;
     mod options_table;
     mod osdep;
     mod pane_ops;
@@ -102,7 +102,7 @@ cfg_pub_mods! {
     mod popup;
     mod proc;
     mod resize;
-    mod screen_;
+    mod screen;
     mod screen_redraw;
     mod screen_write;
     mod screen_writer;
@@ -110,7 +110,7 @@ cfg_pub_mods! {
     mod server_acl;
     mod server_client;
     mod server_fn;
-    mod session_;
+    mod session;
     mod mode_ops;
     mod overlay_ops;
     mod session_ops;
@@ -127,11 +127,11 @@ cfg_pub_mods! {
     mod sort_get;
     mod spawn;
     mod status;
-    mod style_;
+    mod style;
     mod tmux;
     mod tmux_protocol;
     mod text_bytes;
-    mod tty_;
+    mod tty;
     mod tty_acs;
     mod tty_cmd;
     mod tty_out;
@@ -150,7 +150,7 @@ mod key_codes;
     mod tty_keys;
     mod tty_term;
     mod utf8;
-    mod window_;
+    mod window;
     mod window_buffer;
     mod window_client;
     mod window_clock;
@@ -193,8 +193,8 @@ use crate::{
     arguments::*,
     bitstr::*,
     cfg::*,
-    client_::*,
-    cmd_::{cmd_find::*, cmd_log_argv, cmd_queue::*, *},
+    client::*,
+    cmd::{cmd_find::*, cmd_log_argv, cmd_queue::*, *},
     cmd_parse::*,
     colour::*,
     compat::{imsg::Imsg, *},
@@ -213,7 +213,7 @@ use crate::{
     hyperlinks::*,
     input::*,
     input_keys::*,
-    job_::*,
+    job::*,
     key_bindings::*,
     key_string::*,
     layout::*,
@@ -222,7 +222,7 @@ use crate::{
     message_log::*,
     mode_tree::*,
     names::*,
-    options_::{
+    options::{
         Options, OptionsEntry,
         store::{
             OPTIONS_TABLE_IS_ARRAY, OPTIONS_TABLE_IS_COLOUR, OPTIONS_TABLE_IS_HOOK,
@@ -237,26 +237,26 @@ use crate::{
     popup::*,
     proc::*,
     resize::*,
-    screen_::*,
+    screen::*,
     screen_redraw::*,
     screen_write::*,
     server::*,
     server_acl::*,
     server_client::*,
     server_fn::*,
-    session_::*,
+    session::*,
     sort_get::*,
     spawn::*,
     status::*,
-    style_::*,
+    style::*,
     tmux::*,
     tmux_protocol::*,
-    tty_::*,
+    tty::*,
     tty_draw::*,
     tty_keys::*,
     tty_term::*,
     utf8::*,
-    window_::*,
+    window::*,
     window_border::*,
     window_buffer::WINDOW_BUFFER_MODE,
     window_client::WINDOW_CLIENT_MODE,
@@ -269,7 +269,7 @@ use crate::{
 };
 
 #[cfg(feature = "sixel")]
-mod image_;
+mod image;
 #[cfg(feature = "sixel")]
 mod image_sixel;
 #[cfg(feature = "sixel")]
@@ -1841,7 +1841,7 @@ enum ArgsParseType {
 /// A command's argument parse callback: given the arguments parsed so far
 /// (the flags and the values before this one) and the index of the value,
 /// says what kind of value it may be.
-type ArgsParseCb = Option<fn(crate::cmd_::context::CmdArgs<'_>, u32) -> ArgsParseType>;
+type ArgsParseCb = Option<fn(crate::cmd::context::CmdArgs<'_>, u32) -> ArgsParseType>;
 
 struct ArgsParse {
     template: &'static str,
@@ -1903,7 +1903,7 @@ bitflags::bitflags! {
 }
 
 /// A list of commands, shared through counted references. Callers hold
-/// it as a [`CmdList`](crate::cmd_::CmdList).
+/// it as a [`CmdList`](crate::cmd::CmdList).
 struct CmdListInner {
     references: i32,
     group: u32,
@@ -2052,8 +2052,8 @@ struct CmdEntry {
 
     flags: CmdFlag,
 
-    /// What the command does, run in a [`cmd_::context::CmdCtx`].
-    exec: cmd_::context::CmdExecFn,
+    /// What the command does, run in a [`cmd::context::CmdCtx`].
+    exec: cmd::context::CmdExecFn,
 }
 
 // File in client.
@@ -2304,7 +2304,7 @@ struct Client {
     /// The target the prompt was opened with, for expanding its message.
     prompt_state: CmdFindState,
     /// The command waiting for the answers of the status line prompt.
-    prompt_wait: Option<Box<cmd_::run::PromptWait>>,
+    prompt_wait: Option<Box<cmd::run::PromptWait>>,
 
     session: Option<SessionId>,
     last_session: Option<SessionId>,
@@ -2325,7 +2325,7 @@ struct Client {
 }
 
 // Option table entries, defined in options/store.rs.
-type OptionsTableEntry = options_::OptionTableEntry;
+type OptionsTableEntry = options::OptionTableEntry;
 
 bitflags::bitflags! {
     #[repr(transparent)]

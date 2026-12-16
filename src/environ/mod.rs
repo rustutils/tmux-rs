@@ -23,7 +23,7 @@ use std::os::unix::ffi::OsStrExt;
 pub use self::store::{Environ, EnvironEntry, EnvironFlags, ProcessVars};
 
 use crate::global::with_global_environ;
-use crate::options_::*;
+use crate::options::*;
 use crate::*;
 
 /// The value of `name` in the global environment, None when it is missing

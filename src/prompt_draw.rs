@@ -18,7 +18,7 @@
 //! `screen_write`, and what it reads while it handles a key. This is the part of 3.8's prompt.c that uses formats,
 //! styles and screens.
 
-use crate::options_::*;
+use crate::options::*;
 use std::rc::Rc;
 
 use crate::paste::paste_get_top;
@@ -308,7 +308,7 @@ pub unsafe fn prompt_draw(
         let (cursor_style, cursor_colour) = (*pr).cursor();
         (*s).default_cstyle = ScreenCursorStyle::SCREEN_CURSOR_DEFAULT;
         (*s).default_mode = ModeFlag::empty();
-        crate::screen_::cursor_style(cursor_style, &mut (*s).default_cstyle, &mut (*s).default_mode);
+        crate::screen::cursor_style(cursor_style, &mut (*s).default_cstyle, &mut (*s).default_mode);
         (*s).default_ccolour = cursor_colour;
 
         let e = prompt_expand(pr, fs);

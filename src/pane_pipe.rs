@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! A pane's pipe (pipe-pane): a shell command whose standard input gets
 //! the pane's output, whose standard output goes to the pane as input,
-//! or both. The command (`src/cmd_/cmd_pipe_pane.rs`) decides what to
+//! or both. The command (`src/cmd/cmd_pipe_pane.rs`) decides what to
 //! start and the effect calls [`pane_pipe_open`]. The callbacks move
 //! bytes between the pipe and the pane.
 
@@ -22,7 +22,7 @@ use crate::libc::{
     _exit, AF_UNIX, O_WRONLY, PF_UNSPEC, SIG_BLOCK, SIG_SETMASK, STDERR_FILENO, STDIN_FILENO,
     STDOUT_FILENO, close, dup2, execl, open, sigfillset, sigprocmask, sigset_t, socketpair,
 };
-use crate::cmd_::context::PipeStart;
+use crate::cmd::context::PipeStart;
 use crate::*;
 
 /// Closes the pane's pipe and, as `start` says, opens a new one: forks

@@ -14,7 +14,7 @@
 use std::time::Duration;
 
 use crate::*;
-use crate::options_::{options_get_number___};
+use crate::options::{options_get_number___};
 
 /// Alert option values
 #[repr(i32)]

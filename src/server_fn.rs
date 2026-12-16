@@ -15,7 +15,7 @@ use crate::compat::imsg::{IMSG_HEADER_SIZE, MAX_IMSGSIZE};
 use crate::libc::{WEXITSTATUS, WIFEXITED, close};
 use crate::*;
 use crate::sort::{SortCriteria, SortOrder};
-use crate::options_::*;
+use crate::options::*;
 
 pub unsafe fn server_redraw_client(c: *mut Client) {
     unsafe {

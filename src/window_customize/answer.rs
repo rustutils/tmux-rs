@@ -10,12 +10,12 @@
 
 #![forbid(unsafe_code)]
 
-use crate::cmd_::options_access::OptionAccess;
+use crate::cmd::options_access::OptionAccess;
 use crate::customize_input::{self, EnvironInput};
 use crate::environ::{Environ, EnvironEntry, EnvironFlags};
 use crate::KeyCode;
-use crate::options_::options_match;
-use crate::options_::store::ArrayKey;
+use crate::options::options_match;
+use crate::options::store::ArrayKey;
 
 use super::state::{Change, Item, Listed, Scope};
 
@@ -387,7 +387,7 @@ fn unset_environment(host: &mut dyn CustomizeHost, item: &Item, current: bool) -
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::cmd_::options_access::{OptionTree, OptionView, TestOptions};
+    use crate::cmd::options_access::{OptionTree, OptionView, TestOptions};
 
     /// A binding: table, key, command and note.
     pub(in crate::window_customize) type Binding = (Vec<u8>, KeyCode, Vec<u8>, Vec<u8>);

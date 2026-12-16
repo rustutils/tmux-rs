@@ -23,8 +23,8 @@
 //! [`LayoutEvent`]s it returns in order with [`layout_apply`]. Cells are
 //! named by [`LayoutCellId`], which find nothing once the cell is gone.
 use crate::*;
-use crate::cmd_::pane_op::{FloatingArgs, TiledSize, percentage_and_expand};
-use crate::options_::*;
+use crate::cmd::pane_op::{FloatingArgs, TiledSize, percentage_and_expand};
+use crate::options::*;
 use std::ffi::CString;
 
 pub mod custom;

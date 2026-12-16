@@ -21,7 +21,7 @@ use crate::format_env::{format_bytes, format_engine_expand, format_to_cstring};
 use crate::compat::HOST_NAME_MAX;
 use crate::libc::{getpwuid, getuid};
 use crate::*;
-use crate::options_::*;
+use crate::options::*;
 
 bitflags::bitflags! {
     #[repr(transparent)]
@@ -240,10 +240,10 @@ pub unsafe fn format_pane_styles(wp: *mut WindowPane) -> ((GridCell, u32), (Grid
         );
         format_defaults(ft, null_mut(), None, None, NonNull::new(wp));
         let mut active = GRID_DEFAULT_CELL;
-        crate::tty_::tty_window_default_style(&raw mut active, wp);
+        crate::tty::tty_window_default_style(&raw mut active, wp);
         let active_dim = style_add(&mut active, oo, "window-active-style", ft).dim;
         let mut normal = GRID_DEFAULT_CELL;
-        crate::tty_::tty_window_default_style(&raw mut normal, wp);
+        crate::tty::tty_window_default_style(&raw mut normal, wp);
         let dim = style_add(&mut normal, oo, "window-style", ft).dim;
         format_free(ft);
         ((active, active_dim.unsigned_abs()), (normal, dim.unsigned_abs()))
@@ -946,7 +946,7 @@ pub fn fuzz_format_expand(input: &[u8]) {
     use std::sync::Once;
     static INIT: Once = Once::new();
     INIT.call_once(|| unsafe {
-        use crate::options_::*;
+        use crate::options::*;
         use crate::options_table::OPTIONS_TABLE;
         use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
         GLOBAL_OPTIONS = options_create(null_mut());

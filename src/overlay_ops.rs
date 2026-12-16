@@ -17,9 +17,9 @@
 
 use std::os::unix::ffi::OsStrExt;
 
-use crate::cmd_::overlay_op::{MenuOpen, OverlayOp, PopupModify, PopupProgram, PopupSpec};
+use crate::cmd::overlay_op::{MenuOpen, OverlayOp, PopupModify, PopupProgram, PopupSpec};
 use crate::popup::PopupDone;
-use crate::options_::{options_get_number___, options_get_string_};
+use crate::options::{options_get_number___, options_get_string_};
 use crate::placement::{MousePlace, PlaceView, StatusPlace};
 use crate::*;
 

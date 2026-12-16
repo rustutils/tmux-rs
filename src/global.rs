@@ -37,13 +37,13 @@
 use std::cell::RefCell;
 
 use crate::environ::Environ;
-use crate::cmd_::CmdList;
+use crate::cmd::CmdList;
 use crate::events::EventBus;
 use crate::format_jobs::FormatJobs;
 use crate::hyperlinks::store::Hyperlinks;
 use crate::sort::LoopLists;
 use crate::{ClientId, PaneId, SessionId, WinlinkId};
-use crate::job_::JobId;
+use crate::job::JobId;
 use crate::key_bindings::KeyTables;
 use crate::links::Links;
 use crate::wait_channel::{EventWaiters, WaitChannels, Waiter};

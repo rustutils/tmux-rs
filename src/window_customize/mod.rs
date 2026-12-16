@@ -11,7 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::cmd_::options_access::OptionTree;
+use crate::cmd::options_access::OptionTree;
 use crate::hook_monitor::option_tree_ptr;
 use crate::customize_input::{BindingLook, binding_is_changed};
 use crate::prompt::{CallbackResult, answered_yes};
@@ -19,7 +19,7 @@ use crate::customize_preview::{self, EnvironFacts, KeyFacts, OptionFacts, Option
 use crate::environ::Environ;
 use crate::sort::SortCriteria;
 use crate::*;
-use crate::options_::*;
+use crate::options::*;
 
 mod answer;
 mod ask;
@@ -29,8 +29,8 @@ mod state;
 use self::answer::{BindingView, CustomizeHost};
 use self::ask::Asked;
 use self::build::{BindingLine, BuildHost, OptionLine};
-use crate::cmd_::options_access::OptionAccess;
-use crate::options_::access::ServerOptions;
+use crate::cmd::options_access::OptionAccess;
+use crate::options::access::ServerOptions;
 use self::state::{Customize, Item, KeyAction, Scope, Target};
 
 static WINDOW_CUSTOMIZE_DEFAULT_FORMAT: &str = concat!(

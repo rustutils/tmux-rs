@@ -16,17 +16,17 @@
 //! spawn code.
 
 use crate::tty_fd::TtyFd;
-use crate::cmd_::session_op::{
+use crate::cmd::session_op::{
     Attach, JoinGroup, NewSession, Others, SessionOp, SwitchClient, SwitchTo, may_change_read_only, read_only_may_go,
 };
 use crate::global::with_links;
-use crate::options_::*;
+use crate::options::*;
 use crate::pane_ops::{filter_true, print_created, spawn_context_for, spawn_cwd};
 use crate::*;
 
 /// Carries out `op` for the queue item `item`. An error is the
 /// command's error, printed by the caller, or a
-/// [`QuietError`](crate::cmd_::context::QuietError) where C fails
+/// [`QuietError`](crate::cmd::context::QuietError) where C fails
 /// without a message.
 ///
 /// # Safety

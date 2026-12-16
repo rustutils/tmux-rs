@@ -5,7 +5,7 @@
 
 pub mod cell;
 
-use crate::options_::options_get_string_;
+use crate::options::options_get_string_;
 use crate::*;
 
 /// Works out one of a window's fill cells from its fill-character

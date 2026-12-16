@@ -10,7 +10,7 @@
 #![forbid(unsafe_code)]
 
 use super::state::{CopyHost, CopyLook, CopyMode, CursorDrag, LineSel, SelFlag};
-use crate::screen_::screen_selected;
+use crate::screen::screen_selected;
 use crate::screen_writer::WriterSink;
 
 /// Where a place of the shown screen is in the selection, for a drag

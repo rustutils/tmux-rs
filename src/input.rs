@@ -50,7 +50,7 @@ use crate::input_parser::{
     InputConfig, InputEffect, InputEnd, InputHost, InputOption, InputParser, Released, RequestKind,
     ShellMark, ThemeRequest, osc_colour_reply,
 };
-use crate::options_::{
+use crate::options::{
     options_get_number_, options_get_only, options_remove_or_default, options_set_number,
 };
 use crate::pane_terminal::PaneView;
@@ -962,7 +962,7 @@ pub fn fuzz_input_parse(data: &[u8]) {
 
     INIT.call_once(|| unsafe {
         // Input parser needs global options for some escape sequence handling.
-        use crate::options_::*;
+        use crate::options::*;
         use crate::options_table::OPTIONS_TABLE;
         use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
 
@@ -1023,7 +1023,7 @@ mod tests {
         use std::sync::Once;
         static INIT: Once = Once::new();
         INIT.call_once(|| unsafe {
-            use crate::options_::*;
+            use crate::options::*;
             use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
 
             crate::screen_write::test_utf8_locale();

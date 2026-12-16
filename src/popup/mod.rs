@@ -16,7 +16,7 @@
 //! keeps its screen, draws it and passes keys on.
 
 use crate::*;
-use crate::options_::*;
+use crate::options::*;
 
 pub mod geometry;
 use geometry::{Border, DragOutcome, Dragging, PopupGeometry};

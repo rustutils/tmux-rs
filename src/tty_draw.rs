@@ -6,7 +6,7 @@
 
 pub mod line;
 
-use crate::tty_::{try_with_tty, tty_out};
+use crate::tty::{try_with_tty, tty_out};
 use crate::tty_cmd::Overlay;
 use crate::tty_out::OutStyle;
 use crate::*;

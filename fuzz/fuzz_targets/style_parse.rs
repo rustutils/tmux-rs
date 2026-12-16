@@ -16,5 +16,5 @@ fuzz_target!(|data: &[u8]| {
     cstr.extend_from_slice(data);
     cstr.push(0);
 
-    let _ = tmux_rs_new::style_::fuzz_style_parse(&cstr);
+    let _ = tmux_rs_new::style::fuzz_style_parse(&cstr);
 });

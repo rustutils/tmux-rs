@@ -33,7 +33,7 @@ use std::rc::Rc;
 pub use store::{PasteBuffer, PasteError, PasteEvent, PasteStore};
 
 use crate::global::with_paste;
-use crate::options_::options_get_number_;
+use crate::options::options_get_number_;
 use crate::GLOBAL_OPTIONS;
 use crate::events::{Payload, events_fire};
 

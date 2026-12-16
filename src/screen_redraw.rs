@@ -26,7 +26,7 @@
 //! are drawn after the scene.
 use std::rc::Rc;
 
-use crate::options_::*;
+use crate::options::*;
 use crate::redraw_scene::{Border, Scene, SceneInput, ScenePane, Span, SpanData, SpanType};
 use crate::*;
 
@@ -699,7 +699,7 @@ unsafe fn redraw_draw(c: *mut Client, wp: *mut WindowPane, mut flags: RedrawFlag
         #[cfg(feature = "sixel")]
         for &loop_ in &panes {
             if wp.is_null() || loop_ == wp {
-                crate::tty_::tty_draw_images(c, loop_, (*loop_).screen);
+                crate::tty::tty_draw_images(c, loop_, (*loop_).screen);
             }
         }
     }

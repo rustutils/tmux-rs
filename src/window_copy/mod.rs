@@ -32,7 +32,7 @@ use self::search::SavedSearch;
 use self::state::{
     CopyEffect, CopyHost, CopyLook, LineNumbers, clone_screen, WindowCopy,
 };
-use crate::options_::*;
+use crate::options::*;
 use crate::format_env::format_engine_expand;
 use crate::screen_write::CtxSink;
 use tmux_format::draw::Drawn;

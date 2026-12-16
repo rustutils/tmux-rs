@@ -30,9 +30,9 @@ use std::time::Duration;
 
 use map::{Area, Areas, BorderMap, MapCell, MapCellKind, MapPane, NumberLook, Scale, StatusAt};
 
-use crate::cmd_::mode_op::PanesStart;
-use crate::cmd_::wait::PreparedCommands;
-use crate::options_::*;
+use crate::cmd::mode_op::PanesStart;
+use crate::cmd::wait::PreparedCommands;
+use crate::options::*;
 use crate::*;
 
 pub static WINDOW_PANES_MODE: WindowMode = WindowMode {

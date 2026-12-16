@@ -16,7 +16,7 @@
 //! commands and clear-history,
 //! moved here from the command files as they were, in C's order.
 
-use crate::cmd_::mode_op::{CopyMode, Mode, ModeOp};
+use crate::cmd::mode_op::{CopyMode, Mode, ModeOp};
 use crate::*;
 
 /// Carries out `op` for the command of `item`, whose arguments the

@@ -26,7 +26,7 @@ use std::time::SystemTime;
 pub use store::{Message, MessageLog};
 
 use crate::global::with_message_log;
-use crate::options_::options_get_number_;
+use crate::options::options_get_number_;
 use crate::GLOBAL_OPTIONS;
 
 /// Adds a formatted message to the server message log, see

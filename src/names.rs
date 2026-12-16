@@ -30,7 +30,7 @@ use std::time::Duration;
 
 use std::os::unix::ffi::OsStrExt as _;
 use crate::*;
-use crate::options_::*;
+use crate::options::*;
 
 /// How long until a window may be renamed again: zero once
 /// `NAME_INTERVAL` has passed since `name_time`, its last rename, else

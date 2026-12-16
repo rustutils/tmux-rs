@@ -13,7 +13,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use crate::*;
-use crate::options_::{ArrayKey, Options, options_array_numbers, options_get};
+use crate::options::{ArrayKey, Options, options_array_numbers, options_get};
 
 /// Whether colours are dark or light: what a terminal reports about
 /// itself, and what tmux tells a pane's program (`client_theme`).

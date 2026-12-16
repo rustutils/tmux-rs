@@ -6,7 +6,7 @@
 //! every window and works it out again only when something may have
 //! changed it: a change to the links between sessions and windows
 //! (`Links::generation`) or a client that moved to another session
-//! (`clients_generation`). The adapter in `src/tty_.rs` collects the
+//! (`clients_generation`). The adapter in `src/tty.rs` collects the
 //! clients and checks the answer against the walk in debug builds.
 
 #![forbid(unsafe_code)]

@@ -7,7 +7,7 @@
 src/cmd_parse.rs:fuzz_cmd_parse
 src/format.rs:fuzz_format_expand
 src/input.rs:fuzz_input_parse
-src/style_.rs:fuzz_style_parse
+src/style.rs:fuzz_style_parse
 src/utf8.rs:fuzz_utf8_decode
 
 # Clone and Drop cannot be unsafe. They rely on the Commands variant

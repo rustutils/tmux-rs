@@ -22,7 +22,7 @@ mod store;
 pub use self::store::{EventWaiter, EventWaiters, NotLocked, WaitChannels, WaitOutcome, Waiter};
 
 use crate::events::{Payload, Sink, events_add_sink, events_remove_sink};
-use crate::cmd_::run::cmd_event_fired;
+use crate::cmd::run::cmd_event_fired;
 use crate::global::{with_event_waiters, with_wait_channels};
 use crate::*;
 

@@ -18,13 +18,13 @@ use crate::*;
 use crate::client_keys::{Bound, ClientKeys, KeyAction, KeyEnv, KeyOptions};
 use crate::key_bytes::KeyBytes;
 use crate::client_mouse::{ClickTimer, ClientMouse, MouseView, PaneBox, PaneRange, StatusHit, StatusRange};
-use crate::options_::option_id;
+use crate::options::option_id;
 use crate::prompt::KeyResult;
 use crate::{
     compat::imsg::{IMSG_HEADER_SIZE, imsg_get_fd},
-    options_::options_get_number_,
+    options::options_get_number_,
 };
-use crate::options_::*;
+use crate::options::*;
 
 /// Number of attached clients.
 pub unsafe fn server_client_how_many() -> u32 {
@@ -311,9 +311,9 @@ impl Client {
     /// When the terminal is not open, or `f` reaches a terminal again.
     pub(crate) fn with_tty_out<R>(
         &self,
-        f: impl FnOnce(&mut tty_out::TtyOut<'_, tty_::TtyBuffer<'_>>) -> R,
+        f: impl FnOnce(&mut tty_out::TtyOut<'_, tty::TtyBuffer<'_>>) -> R,
     ) -> R {
-        self.with_tty(|tty| tty_::tty_out(tty, f))
+        self.with_tty(|tty| tty::tty_out(tty, f))
     }
 
     /// A client with `id`, not connected to anything: no peer, no file

@@ -20,7 +20,7 @@ use crate::*;
 
 mod state;
 use self::state::{Click, Found, Kind, KeyAction, Line, Target, Tree, pane_tag, session_tag, winlink_tag};
-use crate::options_::options_get_string_;
+use crate::options::options_get_string_;
 
 const WINDOW_TREE_DEFAULT_COMMAND: &str = "switch-client -Zt '%%'";
 const WINDOW_TREE_DEFAULT_FORMAT: &str = concat!(

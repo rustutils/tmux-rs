@@ -8,8 +8,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::cmd_::options_access::OptionTree;
-use crate::options_::store::ArrayKey;
+use crate::cmd::options_access::OptionTree;
+use crate::options::store::ArrayKey;
 
 use crate::{PaneId, SessionId, WindowId, WinlinkId, KeyCode, PromptFlags};
 

@@ -16,7 +16,7 @@ use std::time::Duration;
 use crate::compat::b64::b64_pton;
 use crate::*;
 use crate::key_bytes::KeyBytes;
-use crate::options_::*;
+use crate::options::*;
 
 pub mod parser;
 pub mod table;
@@ -238,7 +238,7 @@ pub unsafe fn tty_keys_next(c: *mut Client) -> i32 {
 /// Key timer callback: the escape-time has elapsed, process the partial key.
 fn tty_keys_timer_fire(cid: ClientId) {
     // Clear the handle so the "expired" check (`key_timer.is_none()`) works.
-    let waiting = crate::tty_::try_with_tty(cid, |tty| {
+    let waiting = crate::tty::try_with_tty(cid, |tty| {
         tty.key_timer = None;
         tty.flags.intersects(TtyFlags::TTY_TIMER)
     });

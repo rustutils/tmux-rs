@@ -17,7 +17,7 @@
 //! it from whichever stack holds it, also another window's (swap-pane
 //! moves panes between windows). Membership here says the same for
 //! this window, and the adapter (`window_pane_stack_remove` in
-//! `src/window_.rs`) looks in the other windows when it is not here.
+//! `src/window.rs`) looks in the other windows when it is not here.
 //!
 //! The third list is the stacking order (3.8's `z_index`), the top
 //! pane first: floating panes above tiled ones. Its operations are

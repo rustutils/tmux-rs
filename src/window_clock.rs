@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::time::Duration;
 
-use crate::options_::*;
+use crate::options::*;
 use crate::*;
 
 pub static WINDOW_CLOCK_MODE: WindowMode = WindowMode {
