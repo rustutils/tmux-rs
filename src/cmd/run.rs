@@ -93,7 +93,7 @@ use crate::libc::{
     getpwnam, getpwuid, getuid, glob_paths, strerror,
 };
 use crate::links::{Winlink, WinlinkId};
-use crate::options::{CmdList, option_id, options_get_number_id, options_push_changes};
+use crate::options::{option_id, options_get_number_id, options_push_changes};
 use crate::overlay::ClientOverlay;
 use crate::paste::{buffer_limit, now, paste_notify};
 use crate::prompt::{CallbackResult, KeyResult};
@@ -694,15 +694,8 @@ impl CmdHost for ItemHost {
         bindings
             .into_iter()
             .map(|tb| {
-                // SAFETY: the binding's command list is held by its
-                // CmdList.
-                let command = unsafe {
-                    cmd_list_print(
-                        &*tb.bd.cmds.as_ptr(),
-                        CMD_LIST_PRINT_ESCAPED | CMD_LIST_PRINT_NO_GROUPS,
-                    )
-                }
-                .into_bytes();
+                let command =
+                    cmd_list_print(&tb.bd.cmds, CMD_LIST_PRINT_ESCAPED | CMD_LIST_PRINT_NO_GROUPS).into_bytes();
                 ListedBinding {
                     table: tb.table,
                     key: tb.bd.key,
@@ -879,9 +872,7 @@ impl CmdHost for ItemHost {
             if count == from + 1
                 && let Some(ArgsValue::Commands { cmdlist, .. }) = args_value(args, from as u32)
             {
-                (**cmdlist).references += 1;
-                let list = CmdList::from_raw(NonNull::new(*cmdlist).expect("parsed commands"));
-                return Ok(ParsedCommands::from_list(list));
+                return Ok(ParsedCommands::from_list(cmdlist.clone()));
             }
             let pr = if count == from + 1 {
                 cmd_parse_from_string(CStr::from_ptr(args_string(args, from as u32).cast()).to_bytes(), None)
@@ -889,9 +880,7 @@ impl CmdHost for ItemHost {
                 cmd_parse_from_arguments(args_values(args).get(from..).unwrap_or_default(), None)
             };
             match pr {
-                Ok(list) => Ok(ParsedCommands::from_list(CmdList::from_raw(
-                    NonNull::new(list).expect("parsed commands"),
-                ))),
+                Ok(list) => Ok(ParsedCommands::from_list(list)),
                 Err(error) => Err(error.to_string_lossy().into_owned()),
             }
         }
@@ -1072,9 +1061,9 @@ unsafe fn cmd_apply_effects(
                     let after = waiter_item(place.after);
                     if item.is_null() || after.is_null() {
                         let c = place.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-                        cmdq_append(c, cmdq_get_command(list.as_ptr(), None));
+                        cmdq_append(c, cmdq_get_command(list, None));
                     } else {
-                        let new = cmdq_get_command(list.as_ptr(), Some(&cmdq_get_state(item)));
+                        let new = cmdq_get_command(list, Some(&cmdq_get_state(item)));
                         let last = cmdq_insert_after(after, new);
                         place.after = Some((*last).id);
                     }

@@ -14,22 +14,19 @@
 use std::ffi::{CStr, CString};
 use std::io::Read as _;
 use std::ops::{BitAndAssign as _, BitOrAssign as _};
-use std::ptr::{NonNull, null, null_mut};
+use std::ptr::{NonNull, null};
 use std::sync::atomic;
 
 use tmux_log::fatalx;
 
 use crate::function_name;
 use crate::cmd::cmd_queue::{SharedCmdqState, cmdq_append, cmdq_get_command, cmdq_print};
-use crate::cmd::{
-    cmd_get_alias, cmd_list_append, cmd_list_append_all, cmd_list_free, cmd_list_move,
-    cmd_list_new, cmd_list_print,
-};
+use crate::cmd::{CmdList, CmdListInner, cmd_get_alias, cmd_list_print};
 use crate::environ::global_environ_value;
 use crate::libc::{strlen, wchar_t, wctomb};
 use crate::text_bytes::ByteText;
 use crate::{
-    _s, ArgsValue, Client, CmdListInner, CmdParseInput, CmdParseInputFlags, CmdParseResult, c, libc,
+    _s, ArgsValue, Client, CmdParseInput, CmdParseInputFlags, CmdParseResult, c, libc,
 };
 #[expect(unused_imports)]
 #[allow(clippy::all)]
@@ -70,22 +67,8 @@ pub enum ParsedArgument {
     String(Vec<u8>),
     /// Command block from { ... } braces.
     CommandBlock(Vec<ParsedCommand>),
-    /// Pre-parsed command list (reference-counted, from `cmd_parse_from_arguments`).
-    ParsedCommands(*mut CmdListInner),
-}
-
-impl Drop for ParsedArgument {
-    fn drop(&mut self) {
-        match self {
-            ParsedArgument::String(_) => {} // Vec<u8> drops automatically
-            ParsedArgument::CommandBlock(_) => {} // Vec drops recursively
-            ParsedArgument::ParsedCommands(cmdlist) => unsafe {
-                if !(*cmdlist).is_null() {
-                    cmd_list_free(*cmdlist);
-                }
-            },
-        }
-    }
+    /// Pre-parsed command list (shared, from `cmd_parse_from_arguments`).
+    ParsedCommands(CmdList),
 }
 
 pub struct ElifResult {
@@ -279,7 +262,7 @@ pub unsafe fn cmd_parse_log_commands(cmds: &[ParsedCommand], prefix: &str) {
                         cmd_parse_log_commands(commands, &sub);
                     }
                     ParsedArgument::ParsedCommands(cmdlist) => {
-                        let s = cmd_list_print(&**cmdlist, 0);
+                        let s = cmd_list_print(cmdlist, 0);
                         log_debug!("{} {}:{}: {}", prefix, i, j, s);
                     }
                 }
@@ -288,34 +271,30 @@ pub unsafe fn cmd_parse_log_commands(cmds: &[ParsedCommand], prefix: &str) {
     }
 }
 
+/// Expands `cmd` when its name is an alias: None when it is not, else
+/// the commands of the alias or the error parsing them.
 pub unsafe fn cmd_parse_expand_alias<'a>(
     cmd: &mut ParsedCommand,
     pi: &'a CmdParseInput<'a>,
-    pr: &mut CmdParseResult,
-) -> bool {
+) -> Option<Result<CmdListInner, CString>> {
     unsafe {
         if pi
             .flags
             .intersects(CmdParseInputFlags::CMD_PARSE_NOALIAS)
         {
-            return false;
+            return None;
         }
-        *pr = Err(CString::default());
 
         if cmd.arguments.is_empty() {
-            *pr = Ok(cmd_list_new());
-            return true;
+            return Some(Ok(CmdListInner::new()));
         }
         let ParsedArgument::String(name) = &cmd.arguments[0] else {
-            *pr = Ok(cmd_list_new());
-            return true;
+            return Some(Ok(CmdListInner::new()));
         };
 
         // The argument ends in a NUL, the name is what comes before it.
         let name_bytes = name.split(|&b| b == 0).next().unwrap_or_default();
-        let Some(alias) = cmd_get_alias(name_bytes) else {
-            return false;
-        };
+        let alias = cmd_get_alias(name_bytes)?;
         log_debug!(
             "{}: {} alias {} = {}",
             function_name!(),
@@ -324,18 +303,13 @@ pub unsafe fn cmd_parse_expand_alias<'a>(
             ByteText::from(alias.as_slice())
         );
 
-        let result = cmd_parse_do_buffer(&alias, pi);
-        let mut cmds = match result {
+        let mut cmds = match cmd_parse_do_buffer(&alias, pi) {
             Ok(cmds) => cmds,
-            Err(cause) => {
-                *pr = Err(cause);
-                return true;
-            }
+            Err(cause) => return Some(Err(cause)),
         };
 
         if cmds.is_empty() {
-            *pr = Ok(cmd_list_new());
-            return true;
+            return Some(Ok(CmdListInner::new()));
         }
 
         // Remove the alias name (first argument) and append remaining
@@ -347,156 +321,106 @@ pub unsafe fn cmd_parse_expand_alias<'a>(
         cmd_parse_log_commands(&cmds, function_name!());
 
         (&pi.flags).bitor_assign(CmdParseInputFlags::CMD_PARSE_NOALIAS);
-        cmd_parse_build_commands(&cmds, pi, pr);
+        let result = cmd_parse_build_commands(&cmds, pi);
         (&pi.flags).bitand_assign(!CmdParseInputFlags::CMD_PARSE_NOALIAS);
-        true
+        Some(result)
     }
 }
-
+/// Builds one parsed command, or the commands of the alias it names.
 pub unsafe fn cmd_parse_build_command(
     cmd: &ParsedCommand,
     pi: &CmdParseInput,
-    pr: &mut CmdParseResult,
-) {
+) -> Result<CmdListInner, CString> {
     unsafe {
-        let mut values: Vec<ArgsValue> = Vec::new();
-        *pr = CmdParseResult::Err(CString::default());
-
         // Check alias first. This needs a mutable copy of arguments
-        {
-            let mut alias_cmd = ParsedCommand {
-                line: cmd.line,
-                arguments: cmd.arguments.iter().map(|arg| match arg {
-                    ParsedArgument::String(s) => ParsedArgument::String(s.clone()),
-                    ParsedArgument::CommandBlock(_) => {
-                        // Can't cheaply clone command blocks for alias check.
-                        // Aliases only match on first string arg, so this path
-                        // won't be reached during alias lookup.
-                        ParsedArgument::CommandBlock(Vec::new())
-                    }
-                    ParsedArgument::ParsedCommands(cmdlist) => {
-                        (**cmdlist).references += 1;
-                        ParsedArgument::ParsedCommands(*cmdlist)
-                    }
-                }).collect(),
-            };
-            if cmd_parse_expand_alias(&mut alias_cmd, pi, pr) {
-                return;
-            }
-            // Alias expansion didn't happen, so drop the copy
+        let mut alias_cmd = ParsedCommand {
+            line: cmd.line,
+            arguments: cmd.arguments.iter().map(|arg| match arg {
+                ParsedArgument::String(s) => ParsedArgument::String(s.clone()),
+                ParsedArgument::CommandBlock(_) => {
+                    // Can't cheaply clone command blocks for alias check.
+                    // Aliases only match on first string arg, so this path
+                    // won't be reached during alias lookup.
+                    ParsedArgument::CommandBlock(Vec::new())
+                }
+                ParsedArgument::ParsedCommands(cmdlist) => ParsedArgument::ParsedCommands(cmdlist.clone()),
+            }).collect(),
+        };
+        if let Some(result) = cmd_parse_expand_alias(&mut alias_cmd, pi) {
+            return result;
         }
 
-        'out: {
-            for arg in &cmd.arguments {
-                match arg {
-                    ParsedArgument::String(string) => {
-                        values.push(ArgsValue::new_string(CStr::from_ptr(string.as_ptr().cast()).to_owned()));
-                    }
-                    ParsedArgument::CommandBlock(commands) => {
-                        cmd_parse_build_commands(commands, pi, pr);
-                        match *pr {
-                            Err(_) => break 'out,
-                            Ok(cmdlist) => {
-                                values.push(ArgsValue::new_commands(cmdlist));
-                            }
-                        }
-                    }
-                    ParsedArgument::ParsedCommands(cmdlist) => {
-                        (**cmdlist).references += 1;
-                        values.push(ArgsValue::new_commands(*cmdlist));
-                    }
+        let mut values: Vec<ArgsValue> = Vec::new();
+        for arg in &cmd.arguments {
+            match arg {
+                ParsedArgument::String(string) => {
+                    values.push(ArgsValue::new_string(CStr::from_ptr(string.as_ptr().cast()).to_owned()));
                 }
-            }
-
-            match cmd_parse(
-                &values,
-                pi.file,
-                pi.line.load(atomic::Ordering::SeqCst),
-                pi.flags.get(),
-            ) {
-                Ok(add) => {
-                    let cmdlist = cmd_list_new();
-                    *pr = Ok(cmdlist);
-                    cmd_list_append(cmdlist, add);
+                ParsedArgument::CommandBlock(commands) => {
+                    let cmdlist = cmd_parse_build_commands(commands, pi)?;
+                    values.push(ArgsValue::new_commands(CmdList::new(cmdlist)));
                 }
-                Err(cause) => {
-                    *pr = Err(cmd_parse_get_error(
-                        pi.file,
-                        pi.line.load(atomic::Ordering::SeqCst),
-                        &cause,
-                    ));
-                    break 'out;
+                ParsedArgument::ParsedCommands(cmdlist) => {
+                    values.push(ArgsValue::new_commands(cmdlist.clone()));
                 }
             }
         }
-        // values Vec drops, freeing CStrings and decrementing cmdlist refs.
+
+        let line = pi.line.load(atomic::Ordering::SeqCst);
+        match cmd_parse(&values, pi.file, line, pi.flags.get()) {
+            Ok(add) => {
+                let mut cmdlist = CmdListInner::new();
+                cmdlist.append(add);
+                Ok(cmdlist)
+            }
+            Err(cause) => Err(cmd_parse_get_error(pi.file, line, &cause)),
+        }
     }
 }
-
+/// Builds parsed commands into a list, a group for each line unless
+/// the input asks for one group.
 pub unsafe fn cmd_parse_build_commands(
     cmds: &[ParsedCommand],
     pi: &CmdParseInput,
-    pr: &mut CmdParseResult,
-) {
+) -> Result<CmdListInner, CString> {
     unsafe {
         let mut line = u32::MAX;
-        let mut current: *mut CmdListInner = null_mut();
-
-        *pr = Err(CString::default());
+        let mut current: Option<CmdListInner> = None;
 
         if cmds.is_empty() {
-            *pr = Ok(cmd_list_new());
-            return;
+            return Ok(CmdListInner::new());
         }
         cmd_parse_log_commands(cmds, "cmd_parse_build_commands");
 
-        let result = cmd_list_new();
+        let mut result = CmdListInner::new();
         for cmd in cmds {
             if !pi
                 .flags
                 .intersects(CmdParseInputFlags::CMD_PARSE_ONEGROUP)
                 && cmd.line != line
             {
-                if !current.is_null() {
-                    cmd_parse_print_commands(pi, &*current);
-                    cmd_list_move(result, current);
-                    cmd_list_free(current);
+                if let Some(done) = current.take() {
+                    cmd_parse_print_commands(pi, &done);
+                    result.move_from(done);
                 }
-                current = cmd_list_new();
+                current = Some(CmdListInner::new());
             }
-            if current.is_null() {
-                current = cmd_list_new();
-            }
+            let group = current.get_or_insert_with(CmdListInner::new);
             line = cmd.line;
             pi.line.store(cmd.line, atomic::Ordering::SeqCst);
 
-            cmd_parse_build_command(cmd, pi, pr);
-            match pr {
-                Err(_err) => {
-                    cmd_list_free(result);
-                    cmd_list_free(current);
-                    return;
-                }
-                Ok(cmdlist) => {
-                    cmd_list_append_all(current, *cmdlist);
-                    cmd_list_free(*cmdlist);
-                }
-            }
+            group.append_all(cmd_parse_build_command(cmd, pi)?);
         }
 
-        if !current.is_null() {
-            cmd_parse_print_commands(pi, &*current);
-            cmd_list_move(result, current);
-            cmd_list_free(current);
+        if let Some(done) = current {
+            cmd_parse_print_commands(pi, &done);
+            result.move_from(done);
         }
 
-        let s = cmd_list_print(result, 0);
-        log_debug!("cmd_parse_build_commands: {}", s);
-
-        *pr = Ok(result);
+        log_debug!("cmd_parse_build_commands: {}", cmd_list_print(&result, 0));
+        Ok(result)
     }
 }
-
 pub unsafe fn cmd_parse_from_file<'a>(
     f: &'a mut std::io::BufReader<std::fs::File>,
     pi: Option<&'a CmdParseInput<'a>>,
@@ -506,9 +430,7 @@ pub unsafe fn cmd_parse_from_file<'a>(
         let pi = pi.unwrap_or(&input);
 
         let cmds = cmd_parse_do_file(f, pi)?;
-        let mut pr = Err(CString::default());
-        cmd_parse_build_commands(&cmds, pi, &mut pr);
-        pr
+        cmd_parse_build_commands(&cmds, pi).map(CmdList::new)
     }
 }
 
@@ -534,9 +456,7 @@ pub unsafe fn cmd_parse_and_append(
 ) -> Result<(), CString> {
     unsafe {
         let cmdlist = cmd_parse_from_string(s, pi)?;
-        let item = cmdq_get_command(cmdlist, state);
-        cmdq_append(c, item);
-        cmd_list_free(cmdlist);
+        cmdq_append(c, cmdq_get_command(&cmdlist, state));
         Ok(())
     }
 }
@@ -547,13 +467,11 @@ pub unsafe fn cmd_parse_from_buffer(buf: &[u8], pi: Option<&CmdParseInput>) -> C
         let pi = pi.unwrap_or(&input);
 
         if buf.is_empty() {
-            return Ok(cmd_list_new());
+            return Ok(CmdList::new(CmdListInner::new()));
         }
 
         let cmds = cmd_parse_do_buffer(buf, pi)?;
-        let mut pr = Err(CString::default());
-        cmd_parse_build_commands(&cmds, pi, &mut pr);
-        pr
+        cmd_parse_build_commands(&cmds, pi).map(CmdList::new)
     }
 }
 
@@ -591,10 +509,9 @@ pub unsafe fn cmd_parse_from_arguments(
                     }
                 }
                 ArgsValue::Commands { cmdlist, .. } => {
-                    (**cmdlist).references += 1;
                     current
                         .arguments
-                        .push(ParsedArgument::ParsedCommands(*cmdlist));
+                        .push(ParsedArgument::ParsedCommands(cmdlist.clone()));
                 }
                 ArgsValue::None => fatalx("unknown argument type"),
             }
@@ -610,9 +527,7 @@ pub unsafe fn cmd_parse_from_arguments(
             cmds.push(current);
         }
 
-        let mut pr = Err(CString::default());
-        cmd_parse_build_commands(&cmds, pi, &mut pr);
-        pr
+        cmd_parse_build_commands(&cmds, pi).map(CmdList::new)
     }
 }
 
@@ -625,6 +540,7 @@ pub fn fuzz_cmd_parse(input: &[u8]) {
     use std::sync::Once;
     static INIT: Once = Once::new();
     INIT.call_once(|| unsafe {
+        use std::ptr::null_mut;
         use crate::options::store::{
             OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
         };
@@ -648,10 +564,7 @@ pub fn fuzz_cmd_parse(input: &[u8]) {
     });
 
     unsafe {
-        let result = cmd_parse_from_buffer(input, None);
-        if let Ok(cmdlist) = result {
-            cmd_list_free(cmdlist);
-        }
+        drop(cmd_parse_from_buffer(input, None));
     }
 }
 
@@ -1380,6 +1293,7 @@ unsafe fn yylex_token_escape(ps: &mut CmdParseState, buf: &mut Vec<u8>) -> bool 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use std::ptr::null_mut;
     use crate::options::store::{
         OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
     };
@@ -1419,8 +1333,7 @@ pub(crate) mod tests {
         unsafe {
             match cmd_parse_from_string(input, None) {
                 Ok(cmdlist) => {
-                    let s = cmd_list_print(&*cmdlist, 0);
-                    cmd_list_free(cmdlist);
+                    let s = cmd_list_print(&cmdlist, 0);
                     Ok(s)
                 }
                 Err(err) => {
@@ -1578,7 +1491,6 @@ pub(crate) mod tests {
             let input = b"set -g status off\nnew-session\n";
             let result = cmd_parse_from_buffer(input, None);
             assert!(result.is_ok(), "expected Ok, got: {:?}", result.err());
-            cmd_list_free(result.unwrap());
         }
     }
 
@@ -1590,10 +1502,9 @@ pub(crate) mod tests {
             let result = cmd_parse_from_buffer(input, None);
             assert!(result.is_ok(), "expected Ok, got: {:?}", result.err());
             let cmdlist = result.unwrap();
-            let s = cmd_list_print(&*cmdlist, 0);
+            let s = cmd_list_print(&cmdlist, 0);
             assert!(s.contains("set-option"), "expected set-option in: {s}");
             assert!(s.contains("status"), "expected status in: {s}");
-            cmd_list_free(cmdlist);
         }
     }
 
@@ -1627,8 +1538,7 @@ pub(crate) mod tests {
             init_globals();
             match cmd_parse_from_buffer(input, None) {
                 Ok(cmdlist) => {
-                    let s = cmd_list_print(&*cmdlist, 0);
-                    cmd_list_free(cmdlist);
+                    let s = cmd_list_print(&cmdlist, 0);
                     Ok(s)
                 }
                 Err(err) => {
@@ -1957,7 +1867,6 @@ pub(crate) mod tests {
             let values = make_string_values(&[b"set\0", b"-g\0", b"status\0", b"off\0"]);
             let result = cmd_parse_from_arguments(&values, None);
             assert!(result.is_ok(), "expected Ok, got err");
-            cmd_list_free(result.unwrap());
         }
     }
 
@@ -1974,7 +1883,6 @@ pub(crate) mod tests {
             ]);
             let result = cmd_parse_from_arguments(&values, None);
             assert!(result.is_ok(), "expected Ok, got err");
-            cmd_list_free(result.unwrap());
         }
     }
 
@@ -1985,7 +1893,6 @@ pub(crate) mod tests {
             let values = make_string_values(&[b"display-message\0", b"hello\\;\0"]);
             let result = cmd_parse_from_arguments(&values, None);
             assert!(result.is_ok(), "expected Ok, got err");
-            cmd_list_free(result.unwrap());
         }
     }
 

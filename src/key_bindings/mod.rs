@@ -25,7 +25,7 @@ use crate::cmd::cmd_queue::{
     CmdqItem, cmdq_append, cmdq_error, cmdq_get_callback, cmdq_get_command, cmdq_insert_after,
     cmdq_new_state,
 };
-use crate::cmd::{cmd_list_all_have, cmd_list_free, cmd_list_print};
+use crate::cmd::cmd_list_print;
 use crate::cmd_parse::cmd_parse_from_string;
 use crate::global::with_key_tables;
 use crate::key_string::key_string_lookup_key;
@@ -119,16 +119,13 @@ pub fn key_bindings_add(
 ) {
     let key = key & !KEYC_MASK_FLAGS;
     if let Some(cmds) = &cmds {
-        // SAFETY: the list is live while `cmds` holds it.
-        unsafe {
-            let s = cmd_list_print(&*cmds.as_ptr(), 0);
-            log_debug!(
-                "key_bindings_add: {:#x} {} = {}",
-                key,
-                key_string_lookup_key(key, 1),
-                s,
-            );
-        }
+        let s = cmd_list_print(cmds, 0);
+        log_debug!(
+            "key_bindings_add: {:#x} {} = {}",
+            key,
+            key_string_lookup_key(key, 1),
+            s,
+        );
     }
     // The replaced binding is dropped outside the store, its command list
     // may be freed.
@@ -664,8 +661,7 @@ pub unsafe fn key_bindings_init() {
                     fatalx_!("bad default key: {}", default);
                 }
                 Ok(cmdlist) => {
-                    cmdq_append(null_mut(), cmdq_get_command(cmdlist, None));
-                    cmd_list_free(cmdlist);
+                    cmdq_append(null_mut(), cmdq_get_command(&cmdlist, None));
                 }
             }
         }
@@ -696,7 +692,7 @@ pub unsafe fn key_bindings_dispatch(
         let readonly = if c.is_null() || !(*c).flags.intersects(ClientFlag::READONLY) {
             true
         } else {
-            cmd_list_all_have(bd.cmds.as_ptr(), CmdFlag::CMD_READONLY)
+            bd.cmds.all_have(CmdFlag::CMD_READONLY)
         };
 
         let new_items;
@@ -707,7 +703,7 @@ pub unsafe fn key_bindings_dispatch(
                 flags |= CmdqStateFlags::CMDQ_STATE_REPEAT;
             }
             let new_state = cmdq_new_state(fs, event, flags);
-            new_items = cmdq_get_command(bd.cmds.as_ptr(), Some(&new_state));
+            new_items = cmdq_get_command(&bd.cmds, Some(&new_state));
             drop(new_state);
         }
         if !item.is_null() {

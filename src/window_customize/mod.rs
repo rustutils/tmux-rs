@@ -244,9 +244,7 @@ unsafe fn window_customize_option_is_changed(o: *mut OptionsEntry, key: Option<&
 /// A binding's commands as list-keys prints them. The printer escapes
 /// bytes that are not printable, so the text is ASCII.
 fn window_customize_print_commands(cmds: &CmdList) -> Vec<u8> {
-    // SAFETY: a binding's list is live while a copy of the binding holds
-    // it.
-    unsafe { cmd_list_print(&*cmds.as_ptr(), 0) }.into_bytes()
+    cmd_list_print(cmds, 0).into_bytes()
 }
 
 /// Whether a key binding differs from the table's default binding for
@@ -1093,7 +1091,7 @@ impl CustomizeHost for AnswerHost {
 
     fn key_is_default(&self, table: &[u8], key: KeyCode) -> Option<bool> {
         let bd = key_bindings_get_by_name(table, key)?;
-        key_bindings_get_default(table, key).map(|dd| dd.cmds.as_ptr() == bd.cmds.as_ptr())
+        key_bindings_get_default(table, key).map(|dd| dd.cmds.ptr_eq(&bd.cmds))
     }
 
     fn reset_key(&mut self, table: &[u8], key: KeyCode) {
@@ -1114,7 +1112,7 @@ fn window_customize_parse_commands(command: &[u8]) -> Result<CmdList, String> {
     // binding.
     unsafe {
         match cmd_parse_from_string(command, None) {
-            Ok(cmdlist) => Ok(CmdList::from_raw(NonNull::new(cmdlist).expect("parsed commands"))),
+            Ok(cmdlist) => Ok(cmdlist),
             Err(error) => Err(error.to_string_lossy().into_owned()),
         }
     }

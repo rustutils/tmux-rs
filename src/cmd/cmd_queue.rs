@@ -14,7 +14,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::ffi::{CStr, c_void};
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
 use std::rc::Rc;
 use std::sync::atomic;
 
@@ -30,10 +30,7 @@ use crate::cmd::cmd_find::{
     cmd_find_clear_state, cmd_find_client, cmd_find_copy_state, cmd_find_from_client,
     cmd_find_target, cmd_find_valid_state,
 };
-use crate::cmd::{
-    Cmd, cmd_get_args, cmd_get_entry, cmd_get_group, cmd_get_source, cmd_list_commands,
-    cmd_list_free, cmd_print,
-};
+use crate::cmd::{Cmd, CmdList, cmd_get_args, cmd_get_entry, cmd_get_source, cmd_print};
 use crate::control::{control_write, control_write_guard};
 use crate::file::file_error;
 use crate::format::{
@@ -54,7 +51,7 @@ use crate::text_bytes::ByteText;
 use crate::utf8::utf8_sanitize;
 use crate::{
     ArgsValue, Client, ClientFlag, ClientId, CmdEntryFlag, CmdFindFlags, CmdFindState, CmdFlag,
-    CmdListInner, CmdRetval, CmdqCb, CmdqStateFlags, KEYC_NONE, KeyEvent, Session, c,
+    CmdRetval, CmdqCb, CmdqStateFlags, KEYC_NONE, KeyEvent, Session, c,
     cstr_to_str, cstr_to_string_lossy, libc,
 };
 
@@ -133,8 +130,9 @@ pub struct CmdqItem {
     pub source: CmdFindState,
     pub target: CmdFindState,
 
-    pub cmdlist: *mut CmdListInner,
-    pub cmd: *mut Cmd,
+    /// The list a command item's command is in, which keeps it alive.
+    pub cmdlist: Option<CmdList>,
+    pub cmd: *const Cmd,
 
     /// What a callback item runs, taken out when it fires.
     pub cb: ItemCallback,
@@ -262,8 +260,8 @@ fn item_new(kind: &'static str, type_: CmdqType, state: SharedCmdqState) -> Cmdq
         state,
         source: CmdFindState::default(),
         target: CmdFindState::default(),
-        cmdlist: null_mut(),
-        cmd: null_mut(),
+        cmdlist: None,
+        cmd: null(),
         cb: ItemCallback::None,
     }
 }
@@ -630,10 +628,6 @@ pub fn waiter_item(id: Option<ItemId>) -> *mut CmdqItem {
 /// be used after.
 pub unsafe fn cmdq_remove(item: *mut CmdqItem) {
     unsafe {
-        if !(*item).cmdlist.is_null() {
-            cmd_list_free((*item).cmdlist);
-        }
-
         let id = (*item).id;
         if let Some(queue) = (*item).queue {
             // The item is nearly always the first one.
@@ -687,13 +681,12 @@ pub unsafe fn cmdq_empty_command(_item: *mut CmdqItem, _data: *mut c_void) -> Cm
 /// state when null).
 ///
 /// # Safety
-/// `cmdlist` must be a valid command list and `state` null or valid.
-pub unsafe fn cmdq_get_command(cmdlist: *mut CmdListInner, state: Option<&SharedCmdqState>) -> NewItems {
+/// `state` must be null or valid.
+pub unsafe fn cmdq_get_command(cmdlist: &CmdList, state: Option<&SharedCmdqState>) -> NewItems {
     unsafe {
         let mut items = Vec::new();
 
-        let cmds = cmd_list_commands(cmdlist);
-        if cmds.is_empty() {
+        if cmdlist.commands().next().is_none() {
             return cmdq_get_callback!(cmdq_empty_command, null_mut());
         }
 
@@ -702,14 +695,12 @@ pub unsafe fn cmdq_get_command(cmdlist: *mut CmdListInner, state: Option<&Shared
             None => cmdq_new_state(null_mut(), None, CmdqStateFlags::empty()),
         };
 
-        for &cmd in cmds {
-            let entry = cmd_get_entry(cmd);
-
-            let mut item = item_new(entry.name, CmdqType::Command, state.clone());
-            item.group = cmd_get_group(cmd);
-            item.cmdlist = cmdlist;
+        for cmd in cmdlist.commands() {
+            let mut item = item_new(cmd.entry.name, CmdqType::Command, state.clone());
+            item.group = cmd.group;
+            // The item holds the list, so the command stays put.
+            item.cmdlist = Some(cmdlist.clone());
             item.cmd = cmd;
-            (*cmdlist).references += 1;
 
             items.push(item_register(item));
         }
@@ -746,7 +737,7 @@ pub unsafe fn cmdq_add_message(item: *mut CmdqItem) {
         let state = (*item).state.clone();
         let user;
 
-        let tmp = cmd_print((*item).cmd);
+        let tmp = cmd_print(&*(*item).cmd);
         if !c.is_null() {
             let uid = proc_get_peer_uid((*c).peer);
             if uid != -1i32 as uid_t && uid != getuid() {
@@ -802,7 +793,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
                 cmdq_add_message(item);
             }
             if log_get_level() > 1 {
-                let tmp = cmd_print(cmd);
+                let tmp = cmd_print(&*cmd);
                 log_debug!("{} {}: ({}) {}", function_name!(), name, (*item).group, tmp);
             }
 
@@ -1268,8 +1259,8 @@ mod tests {
             crate::cmd_parse::tests::init_globals();
             let cmdlist = cmd_parse_from_string("list-keys; list-buffers", None).unwrap();
             let state = cmdq_new_state(null_mut(), None, CmdqStateFlags::CMDQ_STATE_NOHOOKS);
-            let items = cmdq_get_command(cmdlist, Some(&state));
-            cmd_list_free(cmdlist);
+            let items = cmdq_get_command(&cmdlist, Some(&state));
+            drop(cmdlist);
             assert_eq!(items.0.len(), 2);
             assert_eq!(Rc::strong_count(&state), 3);
             drop(state);

@@ -63,7 +63,7 @@ macro_rules! option_id {
     }};
 }
 use std::ffi::{CStr, CString};
-use std::ptr::{NonNull, null, null_mut};
+use std::ptr::{null, null_mut};
 
 pub(crate) use option_id;
 use tmux_grid::GRID_DEFAULT_CELL;
@@ -72,7 +72,7 @@ use tmux_types::Colour;
 
 pub use crate::cmd::CmdList;
 use crate::libc::fnmatch;
-use crate::{CmdListInner, KEYC_UNKNOWN, OptionsTableEntry, c};
+use crate::{KEYC_UNKNOWN, OptionsTableEntry, c};
 
 /// The parts of options that are still C-shaped code.
 pub struct COptions;
@@ -86,20 +86,13 @@ impl OptionsExt for COptions {
     fn parse_command(s: &str) -> Result<CmdList, String> {
         // SAFETY: parsing a string does not touch option trees.
         match unsafe { cmd_parse_from_string(s, None) } {
-            Ok(cmdlist) => NonNull::new(cmdlist)
-                .map(|list| {
-                    // SAFETY: the parser returns a new list with one
-                    // reference, which the CmdList takes.
-                    unsafe { CmdList::from_raw(list) }
-                })
-                .ok_or_else(String::new),
+            Ok(cmdlist) => Ok(cmdlist),
             Err(error) => Err(error.to_string_lossy().into_owned()),
         }
     }
 
     fn print_command(cmd: &CmdList) -> String {
-        // SAFETY: the command list is valid while the option holds it.
-        unsafe { cmd_list_print(&*cmd.as_ptr(), 0) }
+        cmd_list_print(cmd, 0)
     }
 
     fn parse_key(s: &str) -> Option<i64> {
@@ -331,10 +324,10 @@ pub unsafe fn options_array_numbers(o: *const OptionsEntry) -> Vec<(ArrayKey, i6
 
 /// The command lists of a command array option (hooks), in key order.
 /// They stay valid while the option is not changed.
-pub unsafe fn options_array_commands(o: *const OptionsEntry) -> Vec<(ArrayKey, *mut CmdListInner)> {
+pub unsafe fn options_array_commands(o: *const OptionsEntry) -> Vec<(ArrayKey, CmdList)> {
     unsafe {
         (*o).array_items()
-            .filter_map(|(k, v)| Some((k.clone(), v.as_command()?.as_ptr())))
+            .filter_map(|(k, v)| Some((k.clone(), v.as_command()?.clone())))
             .collect()
     }
 }

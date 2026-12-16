@@ -12,11 +12,10 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::ffi::{CString, c_void};
-use std::ptr::{NonNull, null_mut};
+use std::ptr::{null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Mutex, atomic};
 
-use crate::cmd::cmd_list_free;
 use crate::cmd::cmd_queue::{
     CmdqItem, ItemId, NewItems, cmdq_add_format, cmdq_append, cmdq_continue, cmdq_copy_state,
     cmdq_get_callback, cmdq_get_client, cmdq_get_command, cmdq_get_state, cmdq_insert_after,
@@ -168,7 +167,6 @@ pub unsafe fn load_cfg(
             Ok(cmdlist) => cmdlist,
         };
         if flags.intersects(CmdParseInputFlags::CMD_PARSE_PARSEONLY) {
-            cmd_list_free(cmdlist);
             return 0;
         }
 
@@ -179,13 +177,12 @@ pub unsafe fn load_cfg(
         };
         cmdq_add_format!(&state, c!("current_file"), "{}", pi.file.as_ref().unwrap());
 
-        let items = cmdq_get_command(cmdlist, Some(&state));
+        let items = cmdq_get_command(&cmdlist, Some(&state));
         let new_item0 = if !item.is_null() {
             cmdq_insert_after(item, items)
         } else {
             cmdq_append(null_mut(), items)
         };
-        cmd_list_free(cmdlist);
         drop(state);
 
         if !new_item.is_null() {
@@ -221,7 +218,7 @@ pub unsafe fn cfg_parse_buffer(
         };
 
         let cmdlist = cmd_parse_from_buffer(buf, Some(&pi)).map_err(|e| e.to_string_lossy().into_owned())?;
-        let list = CmdList::from_raw(NonNull::new(cmdlist).expect("a parsed list"));
+        let list = cmdlist;
         if flags.intersects(CmdParseInputFlags::CMD_PARSE_PARSEONLY) {
             return Ok(None);
         }
@@ -249,7 +246,7 @@ pub unsafe fn cfg_queue(
         };
         cmdq_add_format!(&state, c!("current_file"), "{}", path);
 
-        let items = cmdq_get_command(list.as_ptr(), Some(&state));
+        let items = cmdq_get_command(list, Some(&state));
         if !item.is_null() {
             cmdq_insert_after(item, items)
         } else {

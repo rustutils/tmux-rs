@@ -39,8 +39,8 @@ use crate::function_name;
 use crate::cmd::cmd_find::cmd_find_copy_state;
 use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_target, cmdq_get_target_client};
 use crate::cmd::{
-    Cmd, cmd_get_args, cmd_get_entry, cmd_get_source, cmd_list_commands, cmd_list_copy,
-    cmd_list_free, cmd_list_print, cmd_log_argv, template_replace, template_replace_cstring,
+    Cmd, cmd_get_args, cmd_get_source, cmd_list_copy, cmd_list_print,
+    cmd_log_argv, template_replace, template_replace_cstring,
 };
 use crate::cmd_parse::cmd_parse_from_string;
 use crate::compat::VisFlags;
@@ -49,7 +49,7 @@ use crate::options::CmdList;
 use crate::server_client::client_to_id;
 use crate::utf8::utf8_stravis;
 use crate::{
-    _s, ArgsParse, ArgsParseType, ArgsValue, CmdListInner, CmdParseInput, CmdParseResult, c,
+    _s, ArgsParse, ArgsParseType, ArgsValue, CmdParseInput, CmdParseResult, c,
 };
 
 const ARGS_ENTRY_OPTIONAL_VALUE: i32 = 1;
@@ -70,7 +70,7 @@ pub struct Args {
 }
 
 pub struct ArgsCommandState<'a> {
-    pub cmdlist: *mut CmdListInner,
+    pub cmdlist: Option<CmdList>,
     /// The command as a string, when it is not a command block.
     pub cmd: Vec<u8>,
     pub pi: CmdParseInput<'a>,
@@ -93,14 +93,14 @@ pub fn args_type_to_string(value: &ArgsValue) -> &'static str {
 
 /// Return a value as a NUL-terminated C string pointer. For Commands variants
 /// the printable form is computed lazily (on first access) and cached.
-pub unsafe fn args_value_as_string(value: &ArgsValue) -> *const u8 {
-    unsafe {
+pub fn args_value_as_string(value: &ArgsValue) -> *const u8 {
+    {
         match value {
             ArgsValue::None => c!(""),
             ArgsValue::String { string } => string.as_ptr().cast(),
             ArgsValue::Commands { cmdlist, cached } => cached
                 .get_or_init(|| {
-                    CString::new(cmd_list_print(&**cmdlist, 0)).unwrap_or_default()
+                    CString::new(cmd_list_print(cmdlist, 0)).unwrap_or_default()
                 })
                 .as_ptr()
                 .cast(),
@@ -323,8 +323,8 @@ pub unsafe fn args_parse(
 }
 
 /// Copy an `args_value` while expanding `%N` template references.
-unsafe fn args_copy_value_expanded(from: &ArgsValue, argv: &[CString]) -> ArgsValue {
-    unsafe {
+fn args_copy_value_expanded(from: &ArgsValue, argv: &[CString]) -> ArgsValue {
+    {
         match from {
             ArgsValue::None => ArgsValue::None,
             ArgsValue::String { string } => {
@@ -336,15 +336,15 @@ unsafe fn args_copy_value_expanded(from: &ArgsValue, argv: &[CString]) -> ArgsVa
                 ArgsValue::new_string(expanded)
             }
             ArgsValue::Commands { cmdlist, .. } => {
-                ArgsValue::new_commands(cmd_list_copy(&**cmdlist, argv))
+                ArgsValue::new_commands(cmd_list_copy(cmdlist, argv))
             }
         }
     }
 }
 
 /// Copy an arguments set.
-pub unsafe fn args_copy(args: &Args, argv: &[CString]) -> Args {
-    unsafe {
+pub fn args_copy(args: &Args, argv: &[CString]) -> Args {
+    {
         cmd_log_argv!(argv, "{}", function_name!());
 
         let mut new_args = Args::new();
@@ -383,8 +383,7 @@ fn args_print_add_value(buf: &mut String, value: &ArgsValue) {
     match value {
         ArgsValue::None => (),
         ArgsValue::Commands { cmdlist, .. } => {
-            // SAFETY: a value's command list is live while the value is.
-            let printed = unsafe { cmd_list_print(&**cmdlist, 0) };
+            let printed = cmd_list_print(cmdlist, 0);
             buf.push_str("{ ");
             buf.push_str(&printed);
             buf.push_str(" }");
@@ -546,17 +545,13 @@ pub fn args_value(args: &Args, idx: u32) -> Option<&ArgsValue> {
 }
 
 /// Return argument as string. Returns null if `idx` is out of range.
-pub unsafe fn args_string(args: &Args, idx: u32) -> *const u8 {
-    match args.values.get(idx as usize) {
-        // SAFETY: the value lives as long as `args`.
-        Some(v) => unsafe { args_value_as_string(v) },
-        None => null(),
-    }
+pub fn args_string(args: &Args, idx: u32) -> *const u8 {
+    args.values.get(idx as usize).map_or(null(), args_value_as_string)
 }
 
 /// Save bits to make a command later.
 pub unsafe fn args_make_commands_prepare<'a>(
-    self_: *mut Cmd,
+    self_: *const Cmd,
     item: *mut CmdqItem,
     idx: u32,
     default_command: *const u8,
@@ -569,7 +564,7 @@ pub unsafe fn args_make_commands_prepare<'a>(
         let tc = cmdq_get_target_client(item);
 
         let state = Box::into_raw(Box::new(ArgsCommandState {
-            cmdlist: null_mut(),
+            cmdlist: None,
             cmd: Vec::new(),
             pi: CmdParseInput::default(),
             wait: false,
@@ -579,8 +574,7 @@ pub unsafe fn args_make_commands_prepare<'a>(
             let value = &args.values[idx as usize];
             match value {
                 ArgsValue::Commands { cmdlist, .. } => {
-                    (*state).cmdlist = *cmdlist;
-                    (*(*state).cmdlist).references += 1;
+                    (*state).cmdlist = Some(cmdlist.clone());
                     return state;
                 }
                 ArgsValue::String { string } => string.as_ptr().cast::<u8>(),
@@ -627,12 +621,11 @@ pub unsafe fn args_make_commands(
 ) -> CmdParseResult {
     unsafe {
         // The caller always gets its own reference to the list.
-        if !(*state).cmdlist.is_null() {
+        if let Some(cmdlist) = &(*state).cmdlist {
             if argv.is_empty() {
-                (*(*state).cmdlist).references += 1;
-                return Ok((*state).cmdlist);
+                return Ok(cmdlist.clone());
             }
-            return Ok(cmd_list_copy(&*(*state).cmdlist, argv));
+            return Ok(cmd_list_copy(cmdlist, argv));
         }
 
         let mut cmd = (*state).cmd.clone();
@@ -664,9 +657,6 @@ pub unsafe fn args_make_commands(
 /// Free commands state.
 pub unsafe fn args_make_commands_free(state: *mut ArgsCommandState) {
     unsafe {
-        if !(*state).cmdlist.is_null() {
-            cmd_list_free((*state).cmdlist);
-        }
         if let Some(file) = (*state).pi.file.take() {
             drop(Box::from_raw(std::ptr::from_ref(file).cast_mut()));
         }
@@ -677,12 +667,8 @@ pub unsafe fn args_make_commands_free(state: *mut ArgsCommandState) {
 /// Get prepared command.
 pub unsafe fn args_make_commands_get_command(state: *mut ArgsCommandState) -> Vec<u8> {
     unsafe {
-        if !(*state).cmdlist.is_null() {
-            let first = cmd_list_commands((*state).cmdlist).first().copied().unwrap_or(null_mut());
-            if first.is_null() {
-                return Vec::new();
-            }
-            return cmd_get_entry(first).name.as_bytes().to_vec();
+        if let Some(cmdlist) = &(*state).cmdlist {
+            return cmdlist.first_name().unwrap_or_default().as_bytes().to_vec();
         }
         // Up to the first space or comma.
         let cmd = &(*state).cmd;
@@ -758,7 +744,7 @@ impl CommandsState {
                 .map(|a| CString::new(a.as_slice()).unwrap_or_default())
                 .collect();
             match args_make_commands(self.0.as_ptr(), item, &strings) {
-                Ok(list) => Ok(CmdList::from_raw(NonNull::new(list).expect("a parsed list"))),
+                Ok(list) => Ok(list),
                 Err(error) => Err(String::from_utf8_lossy(error.as_bytes()).into_owned()),
             }
         }
@@ -802,8 +788,7 @@ mod tests {
     fn copy_expanded_puts_in_the_argument_bytes() {
         let from = ArgsValue::new_string(c"echo %1 %2".to_owned());
         let argv = [c"one".to_owned(), c"\xfftwo".to_owned()];
-        // SAFETY: a string value holds no command list.
-        let copy = unsafe { args_copy_value_expanded(&from, &argv) };
+        let copy = args_copy_value_expanded(&from, &argv);
         let ArgsValue::String { string } = &copy else { panic!("not a string") };
         assert_eq!(string.as_bytes(), b"echo one \xfftwo");
     }

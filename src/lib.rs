@@ -30,7 +30,6 @@ use tmux_types::ThemeColours;
 use crate::arguments::Args;
 use crate::bitstr::BitStr;
 use crate::cmd::cmd_queue::{CmdqItem, CmdqList, ItemId};
-use crate::cmd::{Cmd, cmd_list_free};
 use crate::control::ControlState;
 use crate::environ::Environ;
 use crate::format::FormatTree;
@@ -1622,7 +1621,8 @@ struct Tty {
 ///
 /// Replaces the C-style `args_type` and `args_value_union` pair. The string variant
 /// owns its allocation via `CString`. The commands variant carries a refcounted
-/// `*mut CmdListInner` and a lazily-populated cached printable form.
+/// shared [`CmdList`](crate::cmd::CmdList) and a lazily-populated cached printable form.
+#[derive(Clone)]
 enum ArgsValue {
     #[cfg_attr(not(test), expect(dead_code, reason = "only the tests construct it"))]
     None,
@@ -1630,7 +1630,7 @@ enum ArgsValue {
         string: std::ffi::CString,
     },
     Commands {
-        cmdlist: *mut CmdListInner,
+        cmdlist: crate::cmd::CmdList,
         cached: std::cell::OnceCell<std::ffi::CString>,
     },
 }
@@ -1641,44 +1641,11 @@ impl ArgsValue {
         ArgsValue::String { string }
     }
 
-    /// Create a `Commands` variant. Does NOT bump the refcount. The caller is
-    /// responsible for ensuring the cmdlist refcount accounts for this owner.
-    fn new_commands(cmdlist: *mut CmdListInner) -> Self {
+    /// Create a `Commands` variant holding `cmdlist`.
+    fn new_commands(cmdlist: crate::cmd::CmdList) -> Self {
         ArgsValue::Commands {
             cmdlist,
             cached: std::cell::OnceCell::new(),
-        }
-    }
-}
-
-impl Clone for ArgsValue {
-    fn clone(&self) -> Self {
-        unsafe {
-            match self {
-                ArgsValue::None => ArgsValue::None,
-                ArgsValue::String { string } => ArgsValue::String {
-                    string: string.clone(),
-                },
-                ArgsValue::Commands { cmdlist, .. } => {
-                    (**cmdlist).references += 1;
-                    ArgsValue::Commands {
-                        cmdlist: *cmdlist,
-                        cached: std::cell::OnceCell::new(),
-                    }
-                }
-            }
-        }
-    }
-}
-
-impl Drop for ArgsValue {
-    fn drop(&mut self) {
-        // CString and OnceCell<CString> handle their own deallocation.
-        // Only the cmdlist needs manual cleanup.
-        if let ArgsValue::Commands { cmdlist, .. } = self {
-            unsafe {
-                cmd_list_free(*cmdlist);
-            }
         }
     }
 }
@@ -1768,14 +1735,6 @@ bitflags::bitflags! {
     }
 }
 
-/// A list of commands, shared through counted references. Callers hold
-/// it as a [`CmdList`](crate::cmd::CmdList).
-struct CmdListInner {
-    references: i32,
-    group: u32,
-    list: Vec<*mut Cmd>,
-}
-
 // Command return values.
 #[repr(i32)]
 #[derive(Copy, Clone, Eq, PartialEq)]
@@ -1786,7 +1745,7 @@ enum CmdRetval {
     Stop,
 }
 
-type CmdParseResult = Result<*mut CmdListInner, CString>;
+type CmdParseResult = Result<crate::cmd::CmdList, CString>;
 
 bitflags::bitflags! {
     #[repr(transparent)]

@@ -23,7 +23,7 @@ use tmux_log::{fatal, fatalx};
 use tmux_protocol::{MsgCommand, MsgType, PROTOCOL_VERSION};
 
 use crate::arguments::args_from_vector;
-use crate::cmd::{cmd_list_any_have, cmd_list_free, cmd_pack_argv};
+use crate::cmd::cmd_pack_argv;
 use crate::cmd_parse::cmd_parse_from_arguments;
 use crate::compat::imsg::{IMSG_HEADER_SIZE, Imsg, MAX_IMSGSIZE};
 use crate::compat::{WAIT_ANY, closefrom, strlcpy};
@@ -261,10 +261,9 @@ pub unsafe fn client_main(
             values = args_from_vector(argv);
             match cmd_parse_from_arguments(&values, None) {
                 Ok(cmdlist) => {
-                    if cmd_list_any_have(cmdlist, CmdFlag::CMD_STARTSERVER) {
+                    if cmdlist.any_have(CmdFlag::CMD_STARTSERVER) {
                         flags |= ClientFlag::STARTSERVER;
                     }
-                    cmd_list_free(cmdlist);
                 }
                 Err(_error) => {}
             }

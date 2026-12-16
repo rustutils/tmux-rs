@@ -466,7 +466,7 @@ unsafe fn panes_run_command(data: &PanesData, c: *mut Client, target: *mut Windo
         match data.template.make(&[pane]) {
             Ok(parsed) => {
                 if let Some(list) = parsed.list() {
-                    cmdq_append(c, cmdq_get_command(list.as_ptr(), None));
+                    cmdq_append(c, cmdq_get_command(list, None));
                 }
             }
             Err(error) => {

@@ -41,7 +41,7 @@ use crate::cmd::cmd_find::{
     cmd_find_clear_state, cmd_find_copy_state, cmd_find_empty_state, cmd_find_from_nothing,
     cmd_find_valid_state,
 };
-use crate::cmd::cmd_list_print;
+use crate::cmd::{CmdList, cmd_list_print};
 use crate::cmd::cmd_queue::{
     CmdqItem, SharedCmdqState, cmdq_add_formats, cmdq_append, cmdq_get_client, cmdq_get_command,
     cmdq_get_event, cmdq_get_flags, cmdq_get_target, cmdq_insert_after, cmdq_new_state,
@@ -64,7 +64,7 @@ use crate::session::session_from_id;
 use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::window::{pane_from_id, winlink_window};
 use crate::{
-    ClientId, CmdFindFlags, CmdFindState, CmdListInner, CmdParseResult, CmdqStateFlags, c,
+    ClientId, CmdFindFlags, CmdFindState, CmdParseResult, CmdqStateFlags, c,
     cstr_to_string_lossy,
 };
 
@@ -117,15 +117,12 @@ unsafe fn hooks_parse(hd: &HookData, fs: &CmdFindState, value: &str) -> CmdParse
 unsafe fn hooks_insert_one(
     item: *mut CmdqItem,
     hd: &HookData,
-    cmdlist: *mut CmdListInner,
+    cmdlist: &CmdList,
     state: &SharedCmdqState,
 ) -> *mut CmdqItem {
     unsafe {
-        if cmdlist.is_null() {
-            return item;
-        }
         if log_get_level() != 0 {
-            let s = cmd_list_print(&*cmdlist, 0);
+            let s = cmd_list_print(cmdlist, 0);
             log_debug!("hooks_insert_one: hook {} is: {}", hd.name, s);
         }
         let new_item = cmdq_get_command(cmdlist, Some(state));
@@ -198,12 +195,12 @@ unsafe fn hooks_insert(mut item: *mut CmdqItem, hd: &mut HookData) {
                     );
                 }
                 Ok(cmdlist) => {
-                    hooks_insert_one(item, hd, cmdlist, &state);
+                    hooks_insert_one(item, hd, &cmdlist, &state);
                 }
             }
         } else {
             for (_, cmdlist) in options_array_commands(o) {
-                item = hooks_insert_one(item, hd, cmdlist, &state);
+                item = hooks_insert_one(item, hd, &cmdlist, &state);
             }
         }
 

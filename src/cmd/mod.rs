@@ -13,6 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::ffi::{CString};
 use std::ptr::NonNull;
+use std::rc::Rc;
 
 use crate::arguments::{Args, args_copy, args_escape, args_parse, args_print};
 use crate::links::{Winlink, WinlinkId};
@@ -25,7 +26,7 @@ use crate::window::{
     winlink_find_by_window, winlink_window,
 };
 use crate::{
-    ArgsValue, CmdEntry, CmdFlag, CmdListInner, CmdParseInputFlags, MouseEvent, PaneId, Session,
+    ArgsValue, CmdEntry, CmdFlag, CmdParseInputFlags, MouseEvent, PaneId, Session,
     WindowId, WindowPane, opt_as_ptr,
 };
 
@@ -357,16 +358,12 @@ pub unsafe fn cmd_get_entry(cmd: *const Cmd) -> &'static CmdEntry {
 ///
 /// # Safety
 /// `cmd` must be valid for `'a`.
-pub unsafe fn cmd_get_args<'a>(cmd: *mut Cmd) -> &'a Args {
+pub unsafe fn cmd_get_args<'a>(cmd: *const Cmd) -> &'a Args {
     unsafe { &(*cmd).args }
 }
 
-pub unsafe fn cmd_get_group(cmd: *const Cmd) -> u32 {
-    unsafe { (*cmd).group }
-}
-
 /// The file and line the command was read from.
-pub unsafe fn cmd_get_source<'a>(cmd: *mut Cmd) -> (Option<&'a str>, u32) {
+pub unsafe fn cmd_get_source<'a>(cmd: *const Cmd) -> (Option<&'a str>, u32) {
     unsafe { ((*cmd).file.as_deref(), (*cmd).line) }
 }
 
@@ -437,7 +434,7 @@ pub unsafe fn cmd_parse(
     file: Option<&str>,
     line: u32,
     parse_flags: CmdParseInputFlags,
-) -> Result<*mut Cmd, ByteText> {
+) -> Result<Cmd, ByteText> {
     unsafe {
         if values.is_empty() || !matches!(&values[0], ArgsValue::String { .. }) {
             return Err("no command".into());
@@ -457,172 +454,151 @@ pub unsafe fn cmd_parse(
             }
         };
 
-        let cmd: *mut Cmd = Box::leak(Box::new(Cmd {
+        Ok(Cmd {
             entry,
             args,
             group: 0,
             file: file.map(str::to_string),
             line,
             parse_flags,
-        }));
-
-        Ok(cmd)
+        })
     }
 }
 
-pub unsafe fn cmd_free(cmd: *mut Cmd) {
-    unsafe {
-        drop(Box::from_raw(cmd));
+/// Copies `cmd`, with `argv` put in place of the %N in its arguments.
+fn cmd_copy(cmd: &Cmd, argv: &[CString]) -> Cmd {
+    Cmd {
+        entry: cmd.entry,
+        args: args_copy(&cmd.args, argv),
+        group: 0,
+        file: cmd.file.clone(),
+        line: cmd.line,
+        parse_flags: CmdParseInputFlags::empty(),
     }
 }
-
-pub unsafe fn cmd_copy(cmd: *mut Cmd, argv: &[CString]) -> *mut Cmd {
-    unsafe {
-        let new_cmd: *mut Cmd = Box::leak(Box::new(Cmd {
-            entry: (*cmd).entry,
-            args: args_copy(&(*cmd).args, argv),
-            group: 0,
-            file: (*cmd).file.clone(),
-            line: (*cmd).line,
-            parse_flags: CmdParseInputFlags::empty(),
-        }));
-
-        new_cmd
-    }
-}
-
 /// Prints a command as text: its name, then its arguments.
-pub unsafe fn cmd_print(cmd: *mut Cmd) -> String {
-    unsafe {
-        let args = args_print(&(*cmd).args);
-        if args.is_empty() {
-            (*cmd).entry.name.to_string()
-        } else {
-            format!("{} {args}", (*cmd).entry.name)
+pub fn cmd_print(cmd: &Cmd) -> String {
+    let args = args_print(&cmd.args);
+    if args.is_empty() {
+        cmd.entry.name.to_string()
+    } else {
+        format!("{} {args}", cmd.entry.name)
+    }
+}
+/// A list of commands, owned while it is built. Once parsed it is shared
+/// as a [`CmdList`].
+pub struct CmdListInner {
+    group: u32,
+    list: Vec<Cmd>,
+}
+
+/// A new command group number.
+fn cmd_list_next_group() -> u32 {
+    CMD_LIST_NEXT_GROUP.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+}
+
+impl CmdListInner {
+    /// An empty list with a group of its own.
+    pub fn new() -> Self {
+        Self { group: cmd_list_next_group(), list: Vec::new() }
+    }
+
+    /// Adds `cmd` at the end, in the list's group.
+    pub fn append(&mut self, mut cmd: Cmd) {
+        cmd.group = self.group;
+        self.list.push(cmd);
+    }
+
+    /// Adds the commands of `from` at the end, in the list's group.
+    pub fn append_all(&mut self, from: CmdListInner) {
+        for cmd in from.list {
+            self.append(cmd);
         }
     }
-}
 
-pub fn cmd_list_new<'a>() -> &'a mut CmdListInner {
-    let group = CMD_LIST_NEXT_GROUP.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    /// Adds the commands of `from` at the end in their own group, and
+    /// starts a new group for what is appended next.
+    pub fn move_from(&mut self, from: CmdListInner) {
+        self.list.extend(from.list);
+        self.group = cmd_list_next_group();
+    }
 
-    Box::leak(Box::new(CmdListInner {
-        references: 1,
-        group,
-        list: Vec::new(),
-    }))
-}
+    /// The commands in order.
+    pub fn commands(&self) -> impl Iterator<Item = &Cmd> {
+        self.list.iter()
+    }
 
-pub unsafe fn cmd_list_append(cmdlist: *mut CmdListInner, cmd: *mut Cmd) {
-    unsafe {
-        (*cmd).group = (*cmdlist).group;
-        (*cmdlist).list.push(cmd);
+    /// Whether every command's entry has `flag`.
+    pub fn all_have(&self, flag: CmdFlag) -> bool {
+        self.commands().all(|cmd| cmd.entry.flags.intersects(flag))
+    }
+
+    /// Whether any command's entry has `flag`.
+    pub fn any_have(&self, flag: CmdFlag) -> bool {
+        self.commands().any(|cmd| cmd.entry.flags.intersects(flag))
     }
 }
 
-pub unsafe fn cmd_list_append_all(cmdlist: *mut CmdListInner, from: *mut CmdListInner) {
-    unsafe {
-        for &cmd in &(*from).list {
-            (*cmd).group = (*cmdlist).group;
-        }
-        (*cmdlist).list.append(&mut (*from).list);
+impl Default for CmdListInner {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
-pub unsafe fn cmd_list_move(cmdlist: *mut CmdListInner, from: *mut CmdListInner) {
-    unsafe {
-        (*cmdlist).list.append(&mut (*from).list);
-        (*cmdlist).group = CMD_LIST_NEXT_GROUP.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    }
-}
-
-/// A reference to a command list. Cloning takes another reference,
-/// dropping gives it back, so the list lives while any clone does.
-pub struct CmdList(NonNull<CmdListInner>);
+/// A parsed command list, shared: cloning takes another reference and
+/// the list lives while any clone does. It does not change once made,
+/// so the commands in it stay where they are.
+#[derive(Clone)]
+pub struct CmdList(Rc<CmdListInner>);
 
 impl CmdList {
-    /// Takes over one reference to `list`.
-    ///
-    /// # Safety
-    /// `list` must be a live command list, and the caller gives up one
-    /// reference it holds.
-    pub unsafe fn from_raw(list: NonNull<CmdListInner>) -> Self {
-        Self(list)
+    /// Shares a finished list.
+    pub fn new(list: CmdListInner) -> Self {
+        Self(Rc::new(list))
     }
 
-    /// The command list, valid while this value lives.
-    pub fn as_ptr(&self) -> *mut CmdListInner {
-        self.0.as_ptr()
+    /// Whether `self` and `other` are the same list.
+    pub fn ptr_eq(&self, other: &CmdList) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
     }
 
     /// The name of the first command, None for an empty list.
     pub fn first_name(&self) -> Option<&'static str> {
-        // SAFETY: the list and its commands are live while this value
-        // holds its reference.
-        unsafe {
-            let first = cmd_list_commands(self.0.as_ptr()).first().copied()?;
-            Some(cmd_get_entry(first).name)
-        }
+        self.commands().next().map(|cmd| cmd.entry.name)
     }
 }
 
-impl Clone for CmdList {
-    fn clone(&self) -> Self {
-        // SAFETY: the list is live while this value holds its reference,
-        // and the new value holds the one taken here.
-        unsafe { (*self.0.as_ptr()).references += 1 };
-        Self(self.0)
+impl From<CmdListInner> for CmdList {
+    fn from(list: CmdListInner) -> Self {
+        Self::new(list)
     }
 }
 
-impl Drop for CmdList {
-    fn drop(&mut self) {
-        // SAFETY: this value holds one reference to a live list, which it
-        // gives back.
-        unsafe { cmd_list_free(self.0.as_ptr()) }
+impl std::ops::Deref for CmdList {
+    type Target = CmdListInner;
+
+    fn deref(&self) -> &CmdListInner {
+        &self.0
     }
 }
 
-pub unsafe fn cmd_list_free(cmdlist: *mut CmdListInner) {
-    unsafe {
-        (*cmdlist).references -= 1;
-        if (*cmdlist).references != 0 {
-            return;
-        }
+/// Copies `cmdlist`, with `argv` put in place of the %N in the
+/// arguments of its commands. Commands keep apart the groups they were in.
+pub fn cmd_list_copy(cmdlist: &CmdListInner, argv: &[CString]) -> CmdList {
+    let mut group = cmdlist.group;
+    log_debug!("{}: {}", "cmd_list_copy", cmd_list_print(cmdlist, 0));
 
-        // The list was made with Box::leak in cmd_list_new.
-        let cmdlist = Box::from_raw(cmdlist);
-        for &cmd in &cmdlist.list {
-            cmd_free(cmd);
+    let mut new_cmdlist = CmdListInner::new();
+    for cmd in cmdlist.commands() {
+        if cmd.group != group {
+            new_cmdlist.group = cmd_list_next_group();
+            group = cmd.group;
         }
+        new_cmdlist.append(cmd_copy(cmd, argv));
     }
-}
 
-pub unsafe fn cmd_list_copy(
-    cmdlist: &CmdListInner,
-    argv: &[CString],
-) -> *mut CmdListInner {
-    unsafe {
-        let mut group: u32 = cmdlist.group;
-        let s = cmd_list_print(cmdlist, 0);
-        log_debug!("{}: {}", "cmd_list_copy", s);
-
-        let new_cmdlist = cmd_list_new();
-        for &cmd in &cmdlist.list {
-            if (*cmd).group != group {
-                new_cmdlist.group =
-                    CMD_LIST_NEXT_GROUP.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                group = (*cmd).group;
-            }
-            let new_cmd = cmd_copy(cmd, argv);
-            cmd_list_append(new_cmdlist, new_cmd);
-        }
-
-        let s = cmd_list_print(new_cmdlist, 0);
-        log_debug!("{}: {}", "cmd_list_copy", s);
-
-        new_cmdlist
-    }
+    log_debug!("{}: {}", "cmd_list_copy", cmd_list_print(&new_cmdlist, 0));
+    CmdList::new(new_cmdlist)
 }
 
 /// Flag for [`cmd_list_print`]: escape the separators for use in a shell.
@@ -633,45 +609,25 @@ pub const CMD_LIST_PRINT_NO_GROUPS: i32 = 0x2;
 
 /// Prints a command list as text. Groups are separated by a double
 /// semicolon unless `flags` has [`CMD_LIST_PRINT_NO_GROUPS`].
-pub unsafe fn cmd_list_print(cmdlist: &CmdListInner, flags: i32) -> String {
+pub fn cmd_list_print(cmdlist: &CmdListInner, flags: i32) -> String {
     let escaped = flags & CMD_LIST_PRINT_ESCAPED != 0;
     let no_groups = flags & CMD_LIST_PRINT_NO_GROUPS != 0;
     let single_separator = if escaped { " \\; " } else { " ; " };
     let double_separator = if escaped { " \\;\\; " } else { " ;; " };
 
     let mut buf = String::new();
-    // SAFETY: the commands of a live list are live.
-    unsafe {
-        for (idx, &cmd) in cmdlist.list.iter().enumerate() {
-            buf.push_str(&cmd_print(cmd));
+    for (idx, cmd) in cmdlist.list.iter().enumerate() {
+        buf.push_str(&cmd_print(cmd));
 
-            if let Some(&next) = cmdlist.list.get(idx + 1) {
-                buf.push_str(if !no_groups && (*cmd).group != (*next).group {
-                    double_separator
-                } else {
-                    single_separator
-                });
-            }
+        if let Some(next) = cmdlist.list.get(idx + 1) {
+            buf.push_str(if !no_groups && cmd.group != next.group {
+                double_separator
+            } else {
+                single_separator
+            });
         }
     }
     buf
-}
-
-/// Get the commands in the list as a slice.
-pub unsafe fn cmd_list_commands(cmdlist: *mut CmdListInner) -> &'static [*mut Cmd] {
-    unsafe { &(*cmdlist).list }
-}
-
-pub unsafe fn cmd_list_all_have(cmdlist: *mut CmdListInner, flag: CmdFlag) -> bool {
-    unsafe {
-        (*cmdlist).list.iter().all(|&cmd| (*cmd).entry.flags.intersects(flag))
-    }
-}
-
-pub unsafe fn cmd_list_any_have(cmdlist: *mut CmdListInner, flag: CmdFlag) -> bool {
-    unsafe {
-        (*cmdlist).list.iter().any(|&cmd| (*cmd).entry.flags.intersects(flag))
-    }
 }
 
 pub unsafe fn cmd_mouse_at(

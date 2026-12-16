@@ -43,7 +43,7 @@ use crate::cmd::cmd_queue::{
     CmdqItem, CmdqList, cmdq_append, cmdq_error, cmdq_get_callback, cmdq_get_client,
     cmdq_get_command, cmdq_get_error, cmdq_get_key, cmdq_insert_after, cmdq_next,
 };
-use crate::cmd::{cmd_list_all_have, cmd_list_free, cmd_unpack_argv};
+use crate::cmd::cmd_unpack_argv;
 use crate::cmd_parse::cmd_parse_from_arguments;
 use crate::compat::VisFlags;
 use crate::compat::imsg::{IMSG_HEADER_SIZE, Imsg, imsg_get_fd};
@@ -2596,11 +2596,11 @@ unsafe fn server_client_default_command(item: *mut CmdqItem, _data: *mut c_void)
         let c = cmdq_get_client(item);
         let cmdlist = options_get_command(GLOBAL_OPTIONS, "default-client-command");
         let new_item = if (*c).flags.intersects(ClientFlag::READONLY)
-            && !cmd_list_all_have(cmdlist.as_ptr(), CmdFlag::CMD_READONLY)
+            && !cmdlist.all_have(CmdFlag::CMD_READONLY)
         {
             cmdq_get_callback!(server_client_read_only, null_mut())
         } else {
-            cmdq_get_command(cmdlist.as_ptr(), None)
+            cmdq_get_command(&cmdlist, None)
         };
         cmdq_insert_after(item, new_item);
         CmdRetval::Normal
@@ -2677,11 +2677,11 @@ pub unsafe fn server_client_dispatch_command(c: *mut Client, imsg: *mut Imsg) ->
             drop(argv);
 
             if (*c).flags.intersects(ClientFlag::READONLY)
-                && !cmd_list_all_have(cmdlist, CmdFlag::CMD_READONLY)
+                && !cmdlist.all_have(CmdFlag::CMD_READONLY)
             {
                 new_item = cmdq_get_callback!(server_client_read_only, null_mut());
             } else {
-                new_item = cmdq_get_command(cmdlist, None);
+                new_item = cmdq_get_command(&cmdlist, None);
             }
             cmdq_append(c, new_item);
             cmdq_append(
@@ -2689,7 +2689,6 @@ pub unsafe fn server_client_dispatch_command(c: *mut Client, imsg: *mut Imsg) ->
                 cmdq_get_callback!(server_client_command_done, null_mut()),
             );
 
-            cmd_list_free(cmdlist);
             return 0;
         }
         // error:
