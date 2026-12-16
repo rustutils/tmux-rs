@@ -487,13 +487,12 @@ pub unsafe fn popup_job_complete_cb(cid: ClientId, job: JobId) {
 /// changes the size of the screen and the program inside.
 ///
 /// # Safety
-/// `c` must be a valid client with a popup open, the strings valid or
-/// null.
+/// `c` must be a valid client with a popup open.
 pub unsafe fn popup_modify(
     c: *mut Client,
-    title: *const u8,
-    style: *const u8,
-    border_style: *const u8,
+    title: Option<&CStr>,
+    style: Option<&CStr>,
+    border_style: Option<&CStr>,
     lines: BoxLines,
     flags: Option<PopupFlag>,
 ) {
@@ -503,21 +502,19 @@ pub unsafe fn popup_modify(
             return;
         };
 
-        if !title.is_null() {
-            pd.title = Some(CStr::from_ptr(title.cast()).to_owned());
+        if let Some(title) = title {
+            pd.title = Some(title.to_owned());
         }
         // Applied now as C does, and again at the next draw.
         let apply = |gc: &mut GridCell, style: &CStr| {
             let start = *gc;
             style_take_colours(gc, &start, style.to_bytes());
         };
-        if !border_style.is_null() {
-            let border_style = CStr::from_ptr(border_style.cast());
+        if let Some(border_style) = border_style {
             pd.border_style = Some(border_style.to_owned());
             apply(&mut pd.border_cell, border_style);
         }
-        if !style.is_null() {
-            let style = CStr::from_ptr(style.cast());
+        if let Some(style) = style {
             pd.style = Some(style.to_owned());
             apply(&mut pd.defaults, style);
         }
@@ -563,14 +560,14 @@ pub unsafe fn popup_display(
     sx: u32,
     sy: u32,
     env: Option<&Environ>,
-    shellcmd: *const u8,
+    shellcmd: Option<&CStr>,
     argv: &[CString],
-    cwd: *const u8,
-    title: *const u8,
+    cwd: Option<&CStr>,
+    title: Option<&CStr>,
     c: *mut Client,
     s: *mut Session,
-    style: *const u8,
-    border_style: *const u8,
+    style: Option<&CStr>,
+    border_style: Option<&CStr>,
 ) -> i32 {
     unsafe {
         let o = if !s.is_null() {
@@ -603,21 +600,17 @@ pub unsafe fn popup_display(
             return -1;
         }
 
-        let copy = |s: *const u8| (!s.is_null()).then(|| CStr::from_ptr(s.cast()).to_owned());
-
         let mut border_cell = GRID_DEFAULT_CELL;
         style_apply(&mut border_cell, o, "popup-border-style", None);
-        if !border_style.is_null() {
-            let text = CStr::from_ptr(border_style.cast()).to_bytes();
-            style_take_colours(&mut border_cell, &GRID_DEFAULT_CELL, text);
+        if let Some(text) = border_style {
+            style_take_colours(&mut border_cell, &GRID_DEFAULT_CELL, text.to_bytes());
         }
         border_cell.attr = GridAttr::empty();
 
         let mut defaults = GRID_DEFAULT_CELL;
         style_apply(&mut defaults, o, "popup-style", None);
-        if !style.is_null() {
-            let text = CStr::from_ptr(style.cast()).to_bytes();
-            style_take_colours(&mut defaults, &GRID_DEFAULT_CELL, text);
+        if let Some(text) = style {
+            style_take_colours(&mut defaults, &GRID_DEFAULT_CELL, text.to_bytes());
         }
         defaults.attr = GridAttr::empty();
 
@@ -628,9 +621,9 @@ pub unsafe fn popup_display(
             c: (*c).id,
             done,
             flags,
-            title: copy(title),
-            style: copy(style),
-            border_style: copy(border_style),
+            title: title.map(CStr::to_owned),
+            style: style.map(CStr::to_owned),
+            border_style: border_style.map(CStr::to_owned),
             border_cell,
             border_lines: lines,
             s: Screen::new(jx, jy, 0),

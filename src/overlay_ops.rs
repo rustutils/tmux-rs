@@ -17,7 +17,7 @@
 
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
-use std::ptr::{null, null_mut};
+use std::ptr::{null_mut};
 
 use tmux_style::RangeType;
 
@@ -65,7 +65,6 @@ unsafe fn menu_open(item: *mut CmdqItem, open: MenuOpen) {
     unsafe {
         let Some(tc) = client_from_id(open.client) else { return };
         let (style, selected, border) = (c_string(&open.style), c_string(&open.selected_style), c_string(&open.border_style));
-        let ptr = c_ptr;
         // A menu without an owner: if it does not open there is nothing
         // to give back.
         let _ = menu_display(
@@ -77,9 +76,9 @@ unsafe fn menu_open(item: *mut CmdqItem, open: MenuOpen) {
             open.at.1,
             tc,
             open.lines,
-            ptr(&style),
-            ptr(&selected),
-            ptr(&border),
+            style.as_deref(),
+            selected.as_deref(),
+            border.as_deref(),
             cmdq_get_target(item),
             None,
         );
@@ -91,11 +90,6 @@ fn c_string(text: &Option<Vec<u8>>) -> Option<CString> {
     text.as_ref().map(|t| CString::new(t.clone()).unwrap_or_default())
 }
 
-/// The pointer of an optional C string, null for none.
-fn c_ptr(text: &Option<CString>) -> *const u8 {
-    text.as_ref().map_or(null(), |t| t.as_ptr().cast())
-}
-
 /// Changes the client's open popup (display-popup while one is open).
 unsafe fn popup_change(modify: PopupModify) {
     unsafe {
@@ -105,7 +99,7 @@ unsafe fn popup_change(modify: PopupModify) {
         }
         let title = CString::new(modify.title).unwrap_or_default();
         let (style, border) = (c_string(&modify.style), c_string(&modify.border_style));
-        popup_modify(tc, title.as_ptr().cast(), c_ptr(&style), c_ptr(&border), modify.lines, modify.flags);
+        popup_modify(tc, Some(&title), style.as_deref(), border.as_deref(), modify.lines, modify.flags);
     }
 }
 
@@ -167,14 +161,14 @@ pub unsafe fn popup_open(spec: PopupSpec, done: PopupDone) -> bool {
             spec.size.0,
             spec.size.1,
             env.as_ref(),
-            shellcmd.as_ref().map_or(null(), |c| c.as_ptr().cast()),
+            shellcmd.as_deref(),
             &argv,
-            cwd.as_ptr().cast(),
-            title.as_ptr().cast(),
+            Some(&cwd),
+            Some(&title),
             tc,
             s,
-            c_ptr(&style),
-            c_ptr(&border),
+            style.as_deref(),
+            border.as_deref(),
         ) == 0
     }
 }

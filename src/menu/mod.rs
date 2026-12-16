@@ -396,8 +396,8 @@ pub unsafe fn menu_choose(c: *mut Client, mut md: Box<MenuData>, n: usize) {
 /// (ENG-224, upstream bec6ce54).
 ///
 /// # Safety
-/// `c` must be a valid client with a session unless `fs` is given, the
-/// styles valid or null, `item` and `fs` valid or null.
+/// `c` must be a valid client with a session unless `fs` is given,
+/// `item` and `fs` valid or null.
 #[expect(clippy::too_many_arguments, reason = "the arguments of the C function")]
 pub unsafe fn menu_display(
     menu: Menu,
@@ -408,9 +408,9 @@ pub unsafe fn menu_display(
     py: u32,
     c: *mut Client,
     mut lines: BoxLines,
-    style: *const u8,
-    selected_style: *const u8,
-    border_style: *const u8,
+    style: Option<&CStr>,
+    selected_style: Option<&CStr>,
+    border_style: Option<&CStr>,
     fs: *mut CmdFindState,
     owner: Option<MenuOwner>,
 ) -> Result<(), Option<MenuOwner>> {
@@ -440,15 +440,14 @@ pub unsafe fn menu_display(
             let event = cmdq_get_event(item);
             (event.key, event.m)
         };
-        let copy = |s: *const u8| (!s.is_null()).then(|| CStr::from_ptr(s.cast()).to_owned());
 
         let (sx, sy) = state.size();
         let md = Box::new(MenuData {
             w: WindowId((*w).id),
             state,
-            style: copy(style),
-            border_style: copy(border_style),
-            selected_style: copy(selected_style),
+            style: style.map(CStr::to_owned),
+            border_style: border_style.map(CStr::to_owned),
+            selected_style: selected_style.map(CStr::to_owned),
             style_gc: GRID_DEFAULT_CELL,
             border_style_gc: GRID_DEFAULT_CELL,
             selected_style_gc: GRID_DEFAULT_CELL,
@@ -484,7 +483,6 @@ pub unsafe fn menu_display(
 
 #[cfg(test)]
 mod tests {
-    use std::ptr::null;
 
     use super::*;
 
@@ -509,9 +507,9 @@ mod tests {
                 0,
                 null_mut(),
                 BoxLines::Default,
-                null(),
-                null(),
-                null(),
+                None,
+                None,
+                None,
                 &raw mut fs,
                 Some(MenuOwner::Tree(crate::mode_tree::TreeMenu::detached())),
             )

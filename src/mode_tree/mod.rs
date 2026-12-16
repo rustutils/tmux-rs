@@ -1076,9 +1076,9 @@ pub unsafe fn mode_tree_display_menu<D: 'static, I: Clone + 'static>(
             y.wrapping_add_signed(yoff),
             c,
             BoxLines::Default,
-            null_mut(),
-            null_mut(),
-            null_mut(),
+            None,
+            None,
+            None,
             null_mut(),
             Some(MenuOwner::Tree(owner)),
         );

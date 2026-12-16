@@ -96,11 +96,11 @@ fn job_take(id: JobId) -> Option<Box<Job>> {
 }
 
 pub unsafe fn job_run(
-    cmd: *const u8,
+    cmd: Option<&CStr>,
     argv: &[CString],
     e: Option<&Environ>,
     s: *mut Session,
-    cwd: *const u8,
+    cwd: Option<&CStr>,
     updatecb: Option<JobUpdateCb>,
     completecb: Option<JobCompleteCb>,
     flags: JobFlag,
@@ -161,22 +161,18 @@ pub unsafe fn job_run(
             fork()
         };
 
-        if cmd.is_null() {
-            cmd_log_argv!(argv, "{}", function_name!());
-            log_debug!(
-                "{} cwd={} shell={}",
-                function_name!(),
-                _s(if cwd.is_null() { c!("") } else { cwd }),
-                _s(shell.as_ptr()),
-            );
-        } else {
+        let cwd_text = cwd.unwrap_or(c"").to_string_lossy();
+        if let Some(cmd) = cmd {
             log_debug!(
                 "{} cmd={} cwd={} shell={}",
                 function_name!(),
-                _s(cmd),
-                _s(if cwd.is_null() { c!("") } else { cwd }),
+                cmd.to_string_lossy(),
+                cwd_text,
                 _s(shell.as_ptr()),
             );
+        } else {
+            cmd_log_argv!(argv, "{}", function_name!());
+            log_debug!("{} cwd={} shell={}", function_name!(), cwd_text, _s(shell.as_ptr()));
         }
 
         match pid {
@@ -196,8 +192,8 @@ pub unsafe fn job_run(
                 // Without a cwd the job stays in the server's directory.
                 // Otherwise try cwd, then home, then the root, and tell
                 // the job where it ended up in PWD.
-                if !cwd.is_null() {
-                    let cwd = std::ffi::OsStr::from_bytes(CStr::from_ptr(cwd.cast()).to_bytes());
+                if let Some(cwd) = cwd {
+                    let cwd = std::ffi::OsStr::from_bytes(cwd.to_bytes());
                     let home = find_home().map(|h| std::path::Path::new(std::ffi::OsStr::from_bytes(h.to_bytes())));
                     let dir = [Some(std::path::Path::new(cwd)), home, Some(std::path::Path::new("/"))]
                         .into_iter()
@@ -246,7 +242,7 @@ pub unsafe fn job_run(
                 }
                 closefrom(STDERR_FILENO + 1);
 
-                if !cmd.is_null() {
+                if let Some(cmd) = cmd {
                     // Only popups use default-shell, and only they say so
                     // in SHELL.
                     if flags.intersects(JobFlag::JOB_DEFAULTSHELL) {
@@ -259,7 +255,7 @@ pub unsafe fn job_run(
                         shell.as_ptr().cast(),
                         argv0.as_ptr(),
                         c!("-c"),
-                        cmd,
+                        cmd.as_ptr(),
                         null_mut::<c_void>(),
                     );
                     libc::_exit(1);
@@ -273,10 +269,10 @@ pub unsafe fn job_run(
 
         sigprocmask(SIG_SETMASK, oldset.as_ptr(), null_mut());
 
-        let cmd_bytes = if cmd.is_null() {
-            cmd_stringify_argv(argv).into_bytes()
+        let cmd_bytes = if let Some(cmd) = cmd {
+            cmd.to_bytes().to_vec()
         } else {
-            CStr::from_ptr(cmd.cast()).to_bytes().to_vec()
+            cmd_stringify_argv(argv).into_bytes()
         };
         let fd = if flags.intersects(JobFlag::JOB_PTY) {
             master

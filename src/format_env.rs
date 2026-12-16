@@ -1097,11 +1097,11 @@ unsafe fn format_job_get(ft: &FormatTree, cmd: &[u8], expanded: &[u8]) -> Option
             let cwd = CString::new(cwd.as_os_str().as_encoded_bytes()).unwrap_or_default();
             let command = CString::new(expanded).unwrap_or_default();
             let job = job_run(
-                command.as_ptr().cast(),
+                Some(&command),
                 &[],
                 None,
                 null_mut(),
-                cwd.as_ptr().cast(),
+                Some(&cwd),
                 Some(Box::new(|job| format_job_update(job))),
                 Some(Box::new(|job| format_job_complete(job))),
                 JobFlag::JOB_NOWAIT,

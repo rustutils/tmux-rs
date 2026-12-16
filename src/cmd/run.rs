@@ -1574,11 +1574,11 @@ unsafe fn cmd_start_job(place: Place, job: JobSpec, then: JobThen) -> Result<(),
             flags |= JobFlag::JOB_NOWAIT;
         }
         let started = job_run(
-            command.as_ptr().cast(),
+            Some(&command),
             &[],
             None,
             s,
-            cwd.as_ptr().cast(),
+            Some(&cwd),
             None,
             Some(Box::new(move |job| cmd_job_done(job, place, then))),
             flags,

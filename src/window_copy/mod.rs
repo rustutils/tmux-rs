@@ -865,11 +865,11 @@ impl CopyServerHost {
                         }
                         let command = CString::new(command).expect("an option has no NUL");
                         let job = job_run(
-                            command.as_ptr().cast(),
+                            Some(&command),
                             &[],
                             None,
                             self.session,
-                            null_mut(),
+                            None,
                             None,
                             None,
                             JobFlag::JOB_NOWAIT,
