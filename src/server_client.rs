@@ -65,7 +65,6 @@ use crate::key_bindings::{
 };
 use crate::key_bytes::KeyBytes;
 use crate::key_string::key_string_lookup_key;
-use crate::libc::{strlen};
 use crate::menu::{MenuKey, menu_choose, menu_close, menu_closed, window_menu};
 use crate::names::check_window_name;
 use crate::options::{
@@ -997,13 +996,14 @@ pub unsafe fn server_client_detach(c: *mut Client, msgtype: MsgType) {
 }
 
 /// Execute command to replace a client.
-pub unsafe fn server_client_exec(c: *mut Client, cmd: *const u8) {
+pub unsafe fn server_client_exec(c: *mut Client, cmd: &[u8]) {
     unsafe {
         let s = client_get_session(c);
-        if *cmd == b'\0' {
+        // The command goes to the client as a C string, so it ends at a NUL.
+        let cmd = cmd.split(|&b| b == 0).next().unwrap_or_default();
+        if cmd.is_empty() {
             return;
         }
-        let cmdsize = strlen(cmd) + 1;
 
         let shell = shell_or_default(if !s.is_null() {
             options_get_string((*s).options, "default-shell")
@@ -1013,8 +1013,9 @@ pub unsafe fn server_client_exec(c: *mut Client, cmd: *const u8) {
         .to_bytes_with_nul();
 
         // The command and the shell, each with its NUL.
-        let mut msg = Vec::with_capacity(cmdsize + shell.len());
-        msg.extend_from_slice(std::slice::from_raw_parts(cmd, cmdsize));
+        let mut msg = Vec::with_capacity(cmd.len() + 1 + shell.len());
+        msg.extend_from_slice(cmd);
+        msg.push(0);
         msg.extend_from_slice(shell);
 
         proc_send((*c).peer, MsgType::Exec, -1, msg.as_ptr().cast(), msg.len());
@@ -2860,25 +2861,40 @@ pub unsafe fn server_client_get_cwd(c: *const Client, s: *const Session) -> Path
     }
 }
 
+/// Parses `%u` as sscanf does after a prefix: leading white space, an
+/// optional sign and at least one digit, ignoring what follows. A minus
+/// wraps, as it does in C.
+fn scan_unsigned(s: &[u8]) -> Option<u32> {
+    let s = s.trim_ascii_start();
+    let (negative, s) = match s.first() {
+        Some(b'-') => (true, &s[1..]),
+        Some(b'+') => (false, &s[1..]),
+        _ => (false, s),
+    };
+    let digits = s.iter().take_while(|b| b.is_ascii_digit()).count();
+    if digits == 0 {
+        return None;
+    }
+    let value = s[..digits]
+        .iter()
+        .fold(0u32, |n, &d| n.saturating_mul(10).saturating_add(u32::from(d - b'0')));
+    Some(if negative { value.wrapping_neg() } else { value })
+}
+
 /// Get control client flags.
-pub unsafe fn server_client_control_flags(c: *mut Client, next: *const u8) -> ClientFlag {
+pub unsafe fn server_client_control_flags(c: *mut Client, next: &[u8]) -> ClientFlag {
     unsafe {
-        if CStr::from_ptr(next.cast()).to_bytes() == "pause-after".as_bytes() {
+        if next == b"pause-after" {
             (*c).pause_age = 0;
             ClientFlag::CONTROL_PAUSEAFTER
-        } else if libc::sscanf(
-            next.cast(),
-            c"pause-after=%u".as_ptr(),
-            &raw mut (*c).pause_age,
-        ) == 1
-        {
-            (*c).pause_age *= 1000;
+        } else if let Some(age) = next.strip_prefix(b"pause-after=").and_then(scan_unsigned) {
+            (*c).pause_age = age.wrapping_mul(1000);
             ClientFlag::CONTROL_PAUSEAFTER
-        } else if CStr::from_ptr(next.cast()).to_bytes() == "no-output".as_bytes() {
+        } else if next == b"no-output" {
             ClientFlag::CONTROL_NOOUTPUT
-        } else if CStr::from_ptr(next.cast()).to_bytes() == "wait-exit".as_bytes() {
+        } else if next == b"wait-exit" {
             ClientFlag::CONTROL_WAITEXIT
-        } else if CStr::from_ptr(next.cast()).to_bytes() == "new-layouts".as_bytes() {
+        } else if next == b"new-layouts" {
             ClientFlag::CONTROL_NEWLAYOUTS
         } else {
             ClientFlag::empty()
@@ -2887,27 +2903,24 @@ pub unsafe fn server_client_control_flags(c: *mut Client, next: *const u8) -> Cl
 }
 
 /// Set client flags.
-pub unsafe fn server_client_set_flags(c: *mut Client, flags: *const u8) {
+pub unsafe fn server_client_set_flags(c: *mut Client, flags: &[u8]) {
     unsafe {
         let mut flag: ClientFlag;
 
-        for token in CStr::from_ptr(flags.cast()).to_bytes().split(|&b| b == b',') {
-            let (not, name) = match token.strip_prefix(b"!") {
+        for token in flags.split(|&b| b == b',') {
+            let (not, next) = match token.strip_prefix(b"!") {
                 Some(name) => (true, name),
                 None => (false, token),
             };
-            // A piece of a C string holds no NUL.
-            let name = CString::new(name).unwrap();
-            let next: *const u8 = name.as_ptr().cast();
 
             if (*c).flags.intersects(ClientFlag::CONTROL) {
                 flag = server_client_control_flags(c, next);
             } else {
                 flag = ClientFlag::empty();
             }
-            if CStr::from_ptr(next.cast()).to_bytes() == "read-only".as_bytes() {
+            if next == b"read-only" {
                 flag = ClientFlag::READONLY;
-            } else if CStr::from_ptr(next.cast()).to_bytes() == "ignore-size".as_bytes() {
+            } else if next == b"ignore-size" {
                 flag = ClientFlag::IGNORESIZE;
             }
             if flag == ClientFlag::empty() {
@@ -3062,5 +3075,21 @@ pub unsafe fn server_client_print(c: *mut Client, parse: i32, evb: &mut Evbuffer
         } else {
             window_copy_add(wp, false, CStr::from_ptr(msg.cast()).to_bytes());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scan_unsigned;
+
+    #[test]
+    fn scan_unsigned_reads_like_sscanf() {
+        assert_eq!(scan_unsigned(b"5"), Some(5));
+        assert_eq!(scan_unsigned(b"  12x"), Some(12));
+        assert_eq!(scan_unsigned(b"+3"), Some(3));
+        assert_eq!(scan_unsigned(b"-1"), Some(u32::MAX));
+        assert_eq!(scan_unsigned(b""), None);
+        assert_eq!(scan_unsigned(b"x1"), None);
+        assert_eq!(scan_unsigned(b"-"), None);
     }
 }

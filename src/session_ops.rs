@@ -267,8 +267,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         // around.
         if !detached {
             if let Some(flags) = &op.flags {
-                let flags = CString::new(flags.as_slice()).unwrap_or_default();
-                server_client_set_flags(c, flags.as_ptr().cast());
+                server_client_set_flags(c, flags);
             }
             if !already_attached {
                 if !(*c).flags.intersects(ClientFlag::CONTROL) {
@@ -344,8 +343,7 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
             (*s).cwd = Some(path_from_bytes(cwd.to_bytes()));
         }
         if let Some(flags) = op.flags {
-            let flags = CString::new(flags).unwrap_or_default();
-            server_client_set_flags(c, flags.as_ptr().cast());
+            server_client_set_flags(c, &flags);
         }
         if op.make_read_only {
             // A read-only client may ask for -r again only when it runs

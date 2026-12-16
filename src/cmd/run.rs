@@ -1101,9 +1101,7 @@ unsafe fn cmd_apply_effects(
                 }
                 CmdEffect::ExecClient { client, command } => {
                     if let Some(c) = client_from_id(client) {
-                        // The command is bytes from the client, cut at a NUL.
-                        let command = CString::new(command).unwrap_or_default();
-                        server_client_exec(c, command.as_ptr().cast());
+                        server_client_exec(c, &command);
                     }
                 }
                 CmdEffect::Lock(target) => {
@@ -1857,9 +1855,7 @@ unsafe fn cmd_refresh_client_apply(tc: *mut Client, change: ClientRefresh) {
             }
             ClientRefresh::QueryClipboard => (*tc).with_tty(tty_clipboard_query),
             ClientRefresh::SetFlags(flags) => {
-                if let Ok(flags) = CString::new(flags) {
-                    server_client_set_flags(tc, flags.as_ptr().cast());
-                }
+                server_client_set_flags(tc, &flags);
             }
             ClientRefresh::PaneColour { pane: id, fg, colour } => {
                 let wp = pane(id);
