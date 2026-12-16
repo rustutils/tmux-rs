@@ -224,17 +224,14 @@ unsafe fn cmd_with_ctx<R>(
 ) -> (R, Result<(), Box<dyn std::error::Error>>) {
     unsafe {
         let item = if place.item.is_some() { waiter_item(place.item) } else { null_mut() };
-        let empty = Args {
-            tree: std::collections::BTreeMap::default(),
-            values: Vec::new(),
-        };
-        let args: *const Args = if item.is_null() {
-            &raw const empty
+        let empty = Args::new();
+        let args: &Args = if item.is_null() {
+            &empty
         } else {
             let args = cmd_get_args((*item).cmd);
             // Command blocks among the arguments are printed into their
             // cache, so CmdArgs::string can return them.
-            for value in &(*args).values {
+            for value in &args.values {
                 if matches!(value, ArgsValue::Commands { .. }) {
                     args_value_as_string(value);
                 }
@@ -256,7 +253,7 @@ unsafe fn cmd_with_ctx<R>(
         // host runs (format expansion, sorting) does not touch the
         // command being fired, so nothing changes them meanwhile.
         let (result, effects) = {
-            let mut ctx = CmdCtx::new(CmdArgs::new(&*args), parts, Box::new(ItemHost {
+            let mut ctx = CmdCtx::new(CmdArgs::new(args), parts, Box::new(ItemHost {
                 item,
                 client,
                 after: place.after,
@@ -1180,7 +1177,7 @@ unsafe fn cmd_apply_effects(
                         let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
                         let mut event = cmdq_get_event(item);
                         let m = if event.m.valid { &raw mut event.m } else { null_mut() };
-                        command(NonNull::new_unchecked(wme), tc, s, (*target).wl, cmd_get_args((*item).cmd), m);
+                        command(NonNull::new_unchecked(wme), tc, s, (*target).wl, Some(cmd_get_args((*item).cmd)), m);
                     }
                 }
                 CmdEffect::MouseKey { client } => {

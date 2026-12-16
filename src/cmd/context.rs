@@ -1870,13 +1870,11 @@ pub(crate) mod testing {
     pub fn args(flags: &[(char, Option<&str>)], values: &[&str]) -> Args {
         let mut tree = BTreeMap::new();
         for &(flag, value) in flags {
-            let entry = tree.entry(flag as u8).or_insert_with(|| {
-                Box::new(ArgsEntry {
-                    flag: flag as u8,
-                    values: Vec::new(),
-                    count: 0,
-                    flags: 0,
-                })
+            let entry = tree.entry(flag as u8).or_insert_with(|| ArgsEntry {
+                flag: flag as u8,
+                values: Vec::new(),
+                count: 0,
+                flags: 0,
             });
             entry.count += 1;
             if let Some(value) = value {

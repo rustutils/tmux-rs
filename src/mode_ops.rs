@@ -20,7 +20,7 @@ use std::ffi::CString;
 use std::ptr::null_mut;
 
 use crate::ArgsValue;
-use crate::arguments::{Args, args_create, args_free, args_set};
+use crate::arguments::{Args, args_set};
 use crate::cmd::cmd_get_args;
 use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_event, cmdq_get_target};
 use crate::cmd::mode_op::{CopyMode, Mode, ModeOp};
@@ -56,8 +56,9 @@ pub unsafe fn mode_op_apply(item: *mut CmdqItem, op: ModeOp) {
                 let Some(wp) = pane_from_id(pane) else { return };
                 let target = cmdq_get_target(item);
                 let args = cmd_get_args((*item).cmd);
+                let args = Some(args);
                 let (mode, target, args) = match mode {
-                    Mode::Clock => (&raw const WINDOW_CLOCK_MODE, null_mut(), null_mut()),
+                    Mode::Clock => (&raw const WINDOW_CLOCK_MODE, null_mut(), None),
                     Mode::Tree => (&raw const WINDOW_TREE_MODE, target, args),
                     Mode::Client => {
                         if server_client_how_many() == 0 {
@@ -91,13 +92,12 @@ pub unsafe fn mode_op_apply(item: *mut CmdqItem, op: ModeOp) {
                 // The filter is made of the command's arguments, which
                 // hold no NUL.
                 let filter = CString::new(filter).expect("filter with a NUL");
-                let new_args: *mut Args = args_create();
+                let mut new_args = Args::new();
                 if zoom {
-                    args_set(new_args, b'Z', None, 0);
+                    args_set(&mut new_args, b'Z', None, 0);
                 }
-                args_set(new_args, b'f', Some(ArgsValue::String { string: filter }), 0);
-                window_pane_set_mode(wp, null_mut(), &raw const WINDOW_TREE_MODE, cmdq_get_target(item), new_args);
-                args_free(new_args);
+                args_set(&mut new_args, b'f', Some(ArgsValue::String { string: filter }), 0);
+                window_pane_set_mode(wp, null_mut(), &raw const WINDOW_TREE_MODE, cmdq_get_target(item), Some(&new_args));
             }
             ModeOp::Panes(start) => {
                 let Some(wp) = pane_from_id(start.pane) else { return };
@@ -107,7 +107,7 @@ pub unsafe fn mode_op_apply(item: *mut CmdqItem, op: ModeOp) {
                     null_mut(),
                     &raw const crate::window_panes::WINDOW_PANES_MODE,
                     cmdq_get_target(item),
-                    args,
+                    Some(args),
                     Some(Box::new(start)),
                 );
             }
@@ -121,7 +121,7 @@ unsafe fn copy_mode(item: *mut CmdqItem, copy: CopyMode) {
         let Some(wp) = pane_from_id(copy.pane) else { return };
         let swp = pane_from_id(copy.source).unwrap_or(wp);
         let args = cmd_get_args((*item).cmd);
-        let started = window_pane_set_mode(wp, swp, &raw const WINDOW_COPY_MODE, null_mut(), args) == 0;
+        let started = window_pane_set_mode(wp, swp, &raw const WINDOW_COPY_MODE, null_mut(), Some(args)) == 0;
         // Leaving a mode started with -k may have killed the pane (3.8
         // goes on with the freed pane).
         let Some(wp) = pane_from_id(copy.pane) else { return };

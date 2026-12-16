@@ -61,8 +61,11 @@ pub struct ArgsEntry {
     pub flags: i32,
 }
 
+/// A command's parsed arguments: its flags by letter and its other
+/// values in order.
+#[derive(Default)]
 pub struct Args {
-    pub tree: BTreeMap<u8, Box<ArgsEntry>>,
+    pub tree: BTreeMap<u8, ArgsEntry>,
     pub values: Vec<ArgsValue>,
 }
 
@@ -76,17 +79,8 @@ pub struct ArgsCommandState<'a> {
     pub wait: bool,
 }
 
-pub unsafe fn args_find(args: *mut Args, flag: u8) -> *mut ArgsEntry {
-    unsafe {
-        (*args)
-            .tree
-            .get_mut(&flag)
-            .map_or(null_mut(), |e| &mut **e as *mut ArgsEntry)
-    }
-}
-
 pub fn args_find_ref(args: &Args, flag: u8) -> Option<&ArgsEntry> {
-    args.tree.get(&flag).map(|e| &**e)
+    args.tree.get(&flag)
 }
 
 pub fn args_type_to_string(value: &ArgsValue) -> &'static str {
@@ -115,21 +109,15 @@ pub unsafe fn args_value_as_string(value: &ArgsValue) -> *const u8 {
 }
 
 impl Args {
-    fn create() -> Box<Self> {
-        Box::new(Self {
-            tree: BTreeMap::new(),
-            values: Vec::new(),
-        })
+    /// An empty argument set.
+    pub fn new() -> Self {
+        Self::default()
     }
-}
-
-pub fn args_create<'a>() -> &'a mut Args {
-    Box::leak(Args::create())
 }
 
 pub unsafe fn args_parse_flag_argument(
     values: &[ArgsValue],
-    args: *mut Args,
+    args: &mut Args,
     i: &mut usize,
     string: *const u8,
     flag: i32,
@@ -186,7 +174,7 @@ pub unsafe fn args_parse_flag_argument(
 pub unsafe fn args_parse_flags(
     parse: *const ArgsParse,
     values: &[ArgsValue],
-    args: *mut Args,
+    args: &mut Args,
     i: &mut usize,
 ) -> Result<i32, Option<String>> {
     unsafe {
@@ -250,23 +238,21 @@ pub unsafe fn args_parse_flags(
 pub unsafe fn args_parse(
     parse: *const ArgsParse,
     values: &[ArgsValue],
-) -> Result<*mut Args, Option<String>> {
+) -> Result<Args, Option<String>> {
     unsafe {
         let mut type_: ArgsParseType;
 
+        let mut args = Args::new();
         if values.is_empty() {
-            return Ok(args_create());
+            return Ok(args);
         }
-
-        let args = args_create();
 
         let mut i: usize = 1;
         while i < values.len() {
-            match args_parse_flags(parse, values, args, &mut i) {
+            match args_parse_flags(parse, values, &mut args, &mut i) {
                 Ok(1) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    args_free(args);
                     return Err(e);
                 }
             }
@@ -286,9 +272,8 @@ pub unsafe fn args_parse(
                 );
 
                 if let Some(cb) = (*parse).cb {
-                    type_ = cb(crate::cmd::context::CmdArgs::new(args), args.values.len() as u32);
+                    type_ = cb(crate::cmd::context::CmdArgs::new(&args), args.values.len() as u32);
                     if type_ == ArgsParseType::Invalid {
-                        args_free(args);
                         return Err(None);
                     }
                 } else {
@@ -303,7 +288,6 @@ pub unsafe fn args_parse(
                                 "argument {} must be \"string\"",
                                 args.values.len() + 1
                             );
-                            args_free(args);
                             return Err(Some(msg));
                         }
                         args.values.push(value.clone());
@@ -317,7 +301,6 @@ pub unsafe fn args_parse(
                                 "argument {} must be {{ commands }}",
                                 args.values.len() + 1
                             );
-                            args_free(args);
                             return Err(Some(msg));
                         }
                         args.values.push(value.clone());
@@ -329,12 +312,10 @@ pub unsafe fn args_parse(
 
         if (*parse).lower != -1 && (args.values.len() as i32) < (*parse).lower {
             let msg = format!("too few arguments (need at least {})", (*parse).lower);
-            args_free(args);
             return Err(Some(msg));
         }
         if (*parse).upper != -1 && (args.values.len() as i32) > (*parse).upper {
             let msg = format!("too many arguments (need at most {})", (*parse).upper);
-            args_free(args);
             return Err(Some(msg));
         }
         Ok(args)
@@ -362,37 +343,30 @@ unsafe fn args_copy_value_expanded(from: &ArgsValue, argv: &[CString]) -> ArgsVa
 }
 
 /// Copy an arguments set.
-pub unsafe fn args_copy(args: *mut Args, argv: &[CString]) -> *mut Args {
+pub unsafe fn args_copy(args: &Args, argv: &[CString]) -> Args {
     unsafe {
         cmd_log_argv!(argv, "{}", function_name!());
 
-        let new_args = args_create();
-        for entry in (*args).tree.values() {
+        let mut new_args = Args::new();
+        for entry in args.tree.values() {
             if entry.values.is_empty() {
                 for _ in 0..entry.count {
-                    args_set(new_args, entry.flag, None, 0);
+                    args_set(&mut new_args, entry.flag, None, 0);
                 }
                 continue;
             }
             for value in &entry.values {
                 let new_value = args_copy_value_expanded(value, argv);
-                args_set(new_args, entry.flag, Some(new_value), 0);
+                args_set(&mut new_args, entry.flag, Some(new_value), 0);
             }
         }
-        for value in &(*args).values {
+        for value in &args.values {
             new_args
                 .values
                 .push(args_copy_value_expanded(value, argv));
         }
 
         new_args
-    }
-}
-
-pub unsafe fn args_free(args: *mut Args) {
-    unsafe {
-        // Drop the Box. The args_value Drop impls will free CStrings and cmd_lists.
-        drop(Box::from_raw(args));
     }
 }
 
@@ -422,13 +396,13 @@ fn args_print_add_value(buf: &mut String, value: &ArgsValue) {
 /// Prints the flags and arguments of `args` as a command line would have
 /// them: flags without values first, then flags with values, then the
 /// arguments.
-pub unsafe fn args_print(args: *mut Args) -> String {
-    unsafe {
+pub fn args_print(args: &Args) -> String {
+    {
         let mut last: Option<&ArgsEntry> = None;
         let mut buf = String::new();
 
         // Process the flags first.
-        for entry in (*args).tree.values() {
+        for entry in args.tree.values() {
             if entry.flags & ARGS_ENTRY_OPTIONAL_VALUE != 0 {
                 continue;
             }
@@ -445,7 +419,7 @@ pub unsafe fn args_print(args: *mut Args) -> String {
         }
 
         // Then the flags with arguments.
-        for entry in (*args).tree.values() {
+        for entry in args.tree.values() {
             if entry.flags & ARGS_ENTRY_OPTIONAL_VALUE != 0 {
                 if !buf.is_empty() {
                     buf.push(' ');
@@ -473,7 +447,7 @@ pub unsafe fn args_print(args: *mut Args) -> String {
         }
 
         // And finally the argument vector.
-        for value in &(*args).values {
+        for value in &args.values {
             args_print_add_value(&mut buf, value);
         }
 
@@ -522,92 +496,61 @@ pub fn args_escape(s: &[u8]) -> String {
 
 // a better name for this might be args_count, but that name already exists
 // so it would be confusing to use
-pub unsafe fn args_has(args: *mut Args, flag: char) -> bool {
+pub fn args_has(args: &Args, flag: char) -> bool {
     debug_assert!(flag.is_ascii());
-    unsafe {
-        match args_find_ref(&*args, flag as u8) {
-            Some(entry) => entry.count != 0,
-            None => false,
-        }
+    args_find_ref(args, flag as u8).is_some_and(|entry| entry.count != 0)
+}
+
+pub fn args_set(args: &mut Args, flag: u8, value: Option<ArgsValue>, flags: i32) {
+    let entry = args.tree.entry(flag).or_insert_with(|| ArgsEntry {
+        flag,
+        values: Vec::new(),
+        count: 0,
+        flags,
+    });
+    entry.count += 1;
+    if let Some(value) = value
+        && !matches!(value, ArgsValue::None)
+    {
+        entry.values.push(value);
     }
 }
 
-pub unsafe fn args_set(args: *mut Args, flag: u8, value: Option<ArgsValue>, flags: i32) {
-    unsafe {
-        let entry = (*args).tree.entry(flag).or_insert_with(|| {
-            Box::new(ArgsEntry {
-                flag,
-                values: Vec::new(),
-                count: 0,
-                flags,
-            })
-        });
-        entry.count += 1;
-        if let Some(value) = value
-            && !matches!(value, ArgsValue::None)
-        {
-            entry.values.push(value);
-        }
+/// The last value of flag `flag`, if it is a string.
+pub fn args_get(args: &Args, flag: u8) -> Option<&CStr> {
+    match args_find_ref(args, flag)?.values.last() {
+        Some(ArgsValue::String { string }) => Some(string),
+        _ => None,
     }
 }
 
-pub unsafe fn args_get(args: *mut Args, flag: u8) -> *const u8 {
-    unsafe {
-        let entry = args_find(args, flag);
-
-        if entry.is_null() {
-            return null_mut();
-        }
-        match (*entry).values.last() {
-            Some(ArgsValue::String { string }) => string.as_ptr().cast(),
-            _ => null_mut(),
-        }
-    }
-}
-
-/// Collect all entry pointers sorted by flag.
-pub unsafe fn args_entry_list(args: *mut Args) -> Vec<*mut ArgsEntry> {
-    unsafe {
-        let mut entries: Vec<_> = (*args)
-            .tree
-            .values_mut()
-            .map(|e| &mut **e as *mut ArgsEntry)
-            .collect();
-        entries.sort_by_key(|e| (**e).flag);
-        entries
-    }
+/// The entries, by flag.
+pub fn args_entry_list(args: &Args) -> Vec<&ArgsEntry> {
+    args.tree.values().collect()
 }
 
 /// Get argument count.
-pub unsafe fn args_count(args: *const Args) -> u32 {
-    unsafe { (*args).values.len() as u32 }
+pub fn args_count(args: &Args) -> u32 {
+    args.values.len() as u32
 }
 
 /// Get argument values as a slice.
-pub unsafe fn args_values<'a>(args: *mut Args) -> &'a [ArgsValue] {
-    unsafe { &(*args).values }
+pub fn args_values(args: &Args) -> &[ArgsValue] {
+    &args.values
 }
 
 /// Get a single argument value by index, or `None` if out of range.
-#[expect(
-    clippy::needless_borrow,
-    reason = "the explicit borrow avoids the dangerous_implicit_autorefs lint"
-)]
-pub unsafe fn args_value<'a>(args: *mut Args, idx: u32) -> Option<&'a ArgsValue> {
-    unsafe { (&(*args).values).get(idx as usize) }
+/// Get a single argument value by index, or `None` if out of range.
+pub fn args_value(args: &Args, idx: u32) -> Option<&ArgsValue> {
+    args.values.get(idx as usize)
 }
 
 /// Return argument as string. Returns null if `idx` is out of range.
-#[expect(
-    clippy::needless_borrow,
-    reason = "the explicit borrow avoids the dangerous_implicit_autorefs lint"
-)]
-pub unsafe fn args_string(args: *mut Args, idx: u32) -> *const u8 {
-    unsafe {
-        match (&(*args).values).get(idx as usize) {
-            Some(v) => args_value_as_string(v),
-            None => null(),
-        }
+pub unsafe fn args_string(args: &Args, idx: u32) -> *const u8 {
+    match args.values.get(idx as usize) {
+        // SAFETY: the value lives as long as `args`.
+        Some(v) => unsafe { args_value_as_string(v) },
+        None => null(),
     }
 }
 
@@ -632,8 +575,8 @@ pub unsafe fn args_make_commands_prepare<'a>(
             wait: false,
         }));
 
-        let cmd = if (idx as usize) < (*args).values.len() {
-            let value = &(&(*args).values)[idx as usize];
+        let cmd = if (idx as usize) < args.values.len() {
+            let value = &args.values[idx as usize];
             match value {
                 ArgsValue::Commands { cmdlist, .. } => {
                     (*state).cmdlist = *cmdlist;
@@ -749,14 +692,8 @@ pub unsafe fn args_make_commands_get_command(state: *mut ArgsCommandState) -> Ve
 }
 
 /// Get the values for a flag as a slice.
-pub unsafe fn args_flag_values<'a>(args: *mut Args, flag: u8) -> &'a [ArgsValue] {
-    unsafe {
-        let entry = args_find(args, flag);
-        if entry.is_null() {
-            return &[];
-        }
-        &(*entry).values
-    }
+pub fn args_flag_values(args: &Args, flag: u8) -> &[ArgsValue] {
+    args_find_ref(args, flag).map_or(&[], |entry| &entry.values)
 }
 
 /// Convert a string to a number which may be a percentage. A
@@ -854,12 +791,9 @@ mod tests {
 
     #[test]
     fn create_is_empty() {
-        unsafe {
-            let args = args_create();
-            assert_eq!(args_count(args), 0);
-            assert!(!args_has(args, 'v'));
-            args_free(args);
-        }
+        let args = Args::new();
+        assert_eq!(args_count(&args), 0);
+        assert!(!args_has(&args, 'v'));
     }
 
     /// A value copied with arguments gets each argument's bytes in place
@@ -878,93 +812,72 @@ mod tests {
     /// whatever order they were set in.
     #[test]
     fn print_orders_flags_like_c() {
-        unsafe {
-            let args = args_create();
-            args_set(args, b'p', Some(ArgsValue::new_string(c"x".to_owned())), 0);
-            args_set(args, b'P', None, 0);
-            args_set(args, b'I', Some(ArgsValue::new_string(c"1".to_owned())), 0);
-            args_set(args, b'N', None, 0);
-            assert_eq!(args_print(args), "-NP -I 1 -p x");
-            args_free(args);
-        }
+        let mut args = Args::new();
+        args_set(&mut args, b'p', Some(ArgsValue::new_string(c"x".to_owned())), 0);
+        args_set(&mut args, b'P', None, 0);
+        args_set(&mut args, b'I', Some(ArgsValue::new_string(c"1".to_owned())), 0);
+        args_set(&mut args, b'N', None, 0);
+        assert_eq!(args_print(&args), "-NP -I 1 -p x");
     }
 
     #[test]
     fn set_and_has_flag() {
-        unsafe {
-            let args = args_create();
-            args_set(args, b'v', None, 0);
-            assert!(args_has(args, 'v'));
-            assert!(!args_has(args, 'x'));
-            args_free(args);
-        }
+        let mut args = Args::new();
+        args_set(&mut args, b'v', None, 0);
+        assert!(args_has(&args, 'v'));
+        assert!(!args_has(&args, 'x'));
     }
 
     #[test]
     fn set_flag_increments_count() {
-        unsafe {
-            let args = args_create();
-            args_set(args, b'v', None, 0);
-            args_set(args, b'v', None, 0);
-            args_set(args, b'v', None, 0);
-            assert_eq!(crate::cmd::context::CmdArgs::new(&*args).times('v'), 3);
-            args_free(args);
-        }
+        let mut args = Args::new();
+        args_set(&mut args, b'v', None, 0);
+        args_set(&mut args, b'v', None, 0);
+        args_set(&mut args, b'v', None, 0);
+        assert_eq!(crate::cmd::context::CmdArgs::new(&args).times('v'), 3);
     }
 
     #[test]
     fn set_and_get_flag_value() {
-        unsafe {
-            let args = args_create();
-            let value = ArgsValue::new_string(c"hello".to_owned());
-            args_set(args, b't', Some(value), 0);
+        let mut args = Args::new();
+        let value = ArgsValue::new_string(c"hello".to_owned());
+        args_set(&mut args, b't', Some(value), 0);
 
-            let got = args_get(args, b't');
-            assert!(!got.is_null());
-            assert_eq!(CStr::from_ptr(got.cast()).to_str().unwrap(), "hello");
-            args_free(args);
-        }
+        assert_eq!(args_get(&args, b't'), Some(c"hello"));
     }
 
     #[test]
     fn get_missing_flag_returns_null() {
-        unsafe {
-            let args = args_create();
-            assert!(args_get(args, b'z').is_null());
-            args_free(args);
-        }
+        let args = Args::new();
+        assert!(args_get(&args, b'z').is_none());
     }
 
     #[test]
     fn positional_args() {
         unsafe {
-            let args = args_create();
+            let mut args = Args::new();
             args.values.push(ArgsValue::new_string(c"target".to_owned()));
 
-            assert_eq!(args_count(args), 1);
-            assert!(args_value(args, 0).is_some());
-            assert_eq!(CStr::from_ptr(args_string(args, 0).cast()).to_str().unwrap(), "target");
-            assert!(args_value(args, 1).is_none());
-            assert!(args_string(args, 1).is_null());
-            args_free(args);
+            assert_eq!(args_count(&args), 1);
+            assert!(args_value(&args, 0).is_some());
+            assert_eq!(CStr::from_ptr(args_string(&args, 0).cast()).to_str().unwrap(), "target");
+            assert!(args_value(&args, 1).is_none());
+            assert!(args_string(&args, 1).is_null());
         }
     }
 
     #[test]
     fn entry_list_sorted() {
-        unsafe {
-            let args = args_create();
-            args_set(args, b'z', None, 0);
-            args_set(args, b'a', None, 0);
-            args_set(args, b'm', None, 0);
+        let mut args = Args::new();
+        args_set(&mut args, b'z', None, 0);
+        args_set(&mut args, b'a', None, 0);
+        args_set(&mut args, b'm', None, 0);
 
-            let entries = args_entry_list(args);
-            assert_eq!(entries.len(), 3);
-            assert_eq!((*entries[0]).flag, b'a');
-            assert_eq!((*entries[1]).flag, b'm');
-            assert_eq!((*entries[2]).flag, b'z');
-            args_free(args);
-        }
+        let entries = args_entry_list(&args);
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].flag, b'a');
+        assert_eq!(entries[1].flag, b'm');
+        assert_eq!(entries[2].flag, b'z');
     }
 
     #[test]
@@ -1041,11 +954,8 @@ mod tests {
             let values = make_values(&[c"cmd", c"arg1"]);
 
             let args = args_parse(&raw const parse, &values).unwrap();
-            assert!(!args.is_null());
-            assert_eq!(args_count(args), 1);
-            assert_eq!(CStr::from_ptr(args_string(args, 0).cast()).to_str().unwrap(), "arg1");
-
-            args_free(args);
+            assert_eq!(args_count(&args), 1);
+            assert_eq!(CStr::from_ptr(args_string(&args, 0).cast()).to_str().unwrap(), "arg1");
         }
     }
 
@@ -1056,36 +966,29 @@ mod tests {
     fn parse_optional_values() {
         unsafe {
             let parse = ArgsParse::new("D::L::R::U::", 0, 1, None);
-            let get = |args, flag| {
-                let p = args_get(args, flag);
-                (!p.is_null()).then(|| CStr::from_ptr(p.cast()).to_str().unwrap().to_string())
-            };
+            let get = |args: &Args, flag| args_get(args, flag).map(|v| v.to_str().unwrap().to_string());
 
             let values = make_values(&[c"cmd", c"-U", c"-L", c"4"]);
             let args = args_parse(&raw const parse, &values).unwrap();
-            assert!(args_has(args, 'U') && args_has(args, 'L'));
-            assert_eq!(get(args, b'U'), None);
-            assert_eq!(get(args, b'L').as_deref(), Some("4"));
-            assert_eq!(args_count(args), 0);
-            args_free(args);
+            assert!(args_has(&args, 'U') && args_has(&args, 'L'));
+            assert_eq!(get(&args, b'U'), None);
+            assert_eq!(get(&args, b'L').as_deref(), Some("4"));
+            assert_eq!(args_count(&args), 0);
 
             let values = make_values(&[c"cmd", c"-R", c"--", c"-1"]);
             let args = args_parse(&raw const parse, &values).unwrap();
-            assert_eq!(get(args, b'R'), None);
-            assert_eq!(args_count(args), 1);
-            assert_eq!(CStr::from_ptr(args_string(args, 0).cast()).to_str().unwrap(), "-1");
-            args_free(args);
+            assert_eq!(get(&args, b'R'), None);
+            assert_eq!(args_count(&args), 1);
+            assert_eq!(CStr::from_ptr(args_string(&args, 0).cast()).to_str().unwrap(), "-1");
 
             let values = make_values(&[c"cmd", c"-D", c"-3"]);
             let args = args_parse(&raw const parse, &values).unwrap();
-            assert_eq!(get(args, b'D').as_deref(), Some("-3"));
-            args_free(args);
+            assert_eq!(get(&args, b'D').as_deref(), Some("-3"));
 
             let values = make_values(&[c"cmd", c"-D"]);
             let args = args_parse(&raw const parse, &values).unwrap();
-            assert!(args_has(args, 'D'));
-            assert_eq!(get(args, b'D'), None);
-            args_free(args);
+            assert!(args_has(&args, 'D'));
+            assert_eq!(get(&args, b'D'), None);
         }
     }
 
@@ -1096,12 +999,9 @@ mod tests {
             let values = make_values(&[c"cmd", c"-ab"]);
 
             let args = args_parse(&raw const parse, &values).unwrap();
-            assert!(!args.is_null());
-            assert!(args_has(args, 'a'));
-            assert!(args_has(args, 'b'));
-            assert!(!args_has(args, 'c'));
-
-            args_free(args);
+            assert!(args_has(&args, 'a'));
+            assert!(args_has(&args, 'b'));
+            assert!(!args_has(&args, 'c'));
         }
     }
 
@@ -1112,13 +1012,8 @@ mod tests {
             let values = make_values(&[c"cmd", c"-t", c"mysession"]);
 
             let args = args_parse(&raw const parse, &values).unwrap();
-            assert!(!args.is_null());
-            assert!(args_has(args, 't'));
-            let t_val = args_get(args, b't');
-            assert!(!t_val.is_null());
-            assert_eq!(CStr::from_ptr(t_val.cast()).to_str().unwrap(), "mysession");
-
-            args_free(args);
+            assert!(args_has(&args, 't'));
+            assert_eq!(args_get(&args, b't'), Some(c"mysession"));
         }
     }
 
@@ -1151,11 +1046,8 @@ mod tests {
             let values = make_values(&[c"cmd", c"--", c"-v"]);
 
             let args = args_parse(&raw const parse, &values).unwrap();
-            assert!(!args.is_null());
-            assert!(!args_has(args, 'v'));
-            assert_eq!(args_count(args), 1);
-
-            args_free(args);
+            assert!(!args_has(&args, 'v'));
+            assert_eq!(args_count(&args), 1);
         }
     }
 
@@ -1165,10 +1057,8 @@ mod tests {
             let parse = ArgsParse::new("v", -1, -1, None);
 
             let args = args_parse(&raw const parse, &[]).unwrap();
-            assert!(!args.is_null());
-            assert_eq!(args_count(args), 0);
-            assert!(!args_has(args, 'v'));
-            args_free(args);
+            assert_eq!(args_count(&args), 0);
+            assert!(!args_has(&args, 'v'));
         }
     }
 }

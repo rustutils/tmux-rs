@@ -273,18 +273,18 @@ pub unsafe fn window_client_get_key(
 pub unsafe fn window_client_init(
     wme: NonNull<WindowModeEntry>,
     _fs: *mut CmdFindState,
-    args: *mut Args,
+    args: Option<&Args>,
 ) -> *mut Screen {
     unsafe {
         let wp: *mut WindowPane = pane_ptr_from_id((*wme.as_ptr()).wp);
 
-        let preview_is_info = !args.is_null() && args_has(args, 'i');
+        let preview_is_info = args.is_some_and(|a| args_has(a, 'i'));
         let data = Clients {
             pane: pane_id_from_ptr(wp),
             format: mode_tree_arg(args, 'F', WINDOW_CLIENT_DEFAULT_FORMAT),
             key_format: mode_tree_arg(args, 'K', WINDOW_CLIENT_DEFAULT_KEY_FORMAT),
             command: mode_tree_template(args, WINDOW_CLIENT_DEFAULT_COMMAND),
-            hide_this_pane: !args.is_null() && args_has(args, 'h'),
+            hide_this_pane: args.is_some_and(|a| args_has(a, 'h')),
             preview_is_info,
         };
 

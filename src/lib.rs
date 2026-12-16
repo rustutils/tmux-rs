@@ -979,7 +979,7 @@ struct WindowMode {
     flags: WindowModeFlags,
     default_format: Option<&'static str>,
 
-    init: unsafe fn(NonNull<WindowModeEntry>, *mut CmdFindState, *mut Args) -> *mut Screen,
+    init: unsafe fn(NonNull<WindowModeEntry>, *mut CmdFindState, Option<&Args>) -> *mut Screen,
     free: unsafe fn(NonNull<WindowModeEntry>),
     resize: unsafe fn(NonNull<WindowModeEntry>, u32, u32),
     update: Option<unsafe fn(NonNull<WindowModeEntry>)>,
@@ -1004,7 +1004,7 @@ struct WindowMode {
             *mut Client,
             *mut Session,
             Option<WinlinkId>,
-            *mut Args,
+            Option<&Args>,
             *mut MouseEvent,
         ),
     >,

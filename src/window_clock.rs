@@ -219,7 +219,7 @@ unsafe fn window_clock_timer_fire(pane_id: PaneId, entry: usize) {
 pub unsafe fn window_clock_init(
     wme: NonNull<WindowModeEntry>,
     _fs: *mut CmdFindState,
-    _args: *mut Args,
+    _args: Option<&Args>,
 ) -> *mut Screen {
     unsafe {
         let wp: *mut WindowPane = pane_ptr_from_id((*wme.as_ptr()).wp);

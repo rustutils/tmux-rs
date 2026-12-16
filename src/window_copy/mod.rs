@@ -16,7 +16,7 @@ use std::time::Duration;
 use tmux_event::{TimerHandle, timer_add};
 
 use crate::arguments::{
-    Args, args_count, args_free, args_has, args_parse, args_string, args_values,
+    Args, args_count, args_has, args_parse, args_string, args_values,
 };
 use crate::cmd::{cmd_mouse_at, cmd_mouse_pane};
 use crate::format::{
@@ -309,7 +309,7 @@ pub unsafe fn window_copy_common_init(
 pub unsafe fn window_copy_init(
     wme: NonNull<WindowModeEntry>,
     _fs: *mut CmdFindState,
-    args: *mut Args,
+    args: Option<&Args>,
 ) -> *mut Screen {
     let wme = wme.as_ptr();
     unsafe {
@@ -335,8 +335,8 @@ pub unsafe fn window_copy_init(
             (*data).mode.oy = 0;
         }
 
-        (*data).mode.scroll_exit = args_has(args, 'e');
-        (*data).mode.hide_position = args_has(args, 'H');
+        (*data).mode.scroll_exit = args.is_some_and(|a| args_has(a, 'e'));
+        (*data).mode.hide_position = args.is_some_and(|a| args_has(a, 'H'));
 
         if let Some(hl) = &(*base).hyperlinks {
             // The set screen::new made is dropped here (upstream 314f0ae9).
@@ -360,7 +360,7 @@ pub unsafe fn window_copy_init(
 pub unsafe fn window_copy_view_init(
     wme: NonNull<WindowModeEntry>,
     _fs: *mut CmdFindState,
-    _args: *mut Args,
+    _args: Option<&Args>,
 ) -> *mut Screen {
     let wme = wme.as_ptr();
     unsafe {
@@ -405,7 +405,7 @@ pub unsafe fn window_copy_view_mode(wp: *mut WindowPane) -> Option<*mut WindowPa
         let id = pane_id_from_ptr(wp);
         let wme = (*wp).modes.first().copied().unwrap_or(null_mut());
         if wme.is_null() || !std::ptr::eq((*wme).mode, &raw const WINDOW_VIEW_MODE) {
-            window_pane_set_mode(wp, null_mut(), &raw const WINDOW_VIEW_MODE, null_mut(), null_mut());
+            window_pane_set_mode(wp, null_mut(), &raw const WINDOW_VIEW_MODE, null_mut(), None);
         }
         id.and_then(|id| pane_from_id(id))
     }
@@ -602,12 +602,13 @@ pub unsafe fn window_copy_command(
     c: *mut Client,
     s: *mut Session,
     wl: Option<WinlinkId>,
-    args: *mut Args,
+    args: Option<&Args>,
     m: *mut MouseEvent,
 ) {
     unsafe {
         let wme = wme.as_ptr();
         let data: *mut WindowCopyModeData = (*wme).data.cast();
+        let Some(args) = args else { return };
         let count = args_count(args);
 
         if count == 0 {
@@ -639,9 +640,8 @@ pub unsafe fn window_copy_command(
                         window_copy_start_drag(c, m);
                         Action::Move
                     }
-                    cmd => window_copy_run_core(wme, c, s, wl, args, wargs, cmd),
+                    cmd => window_copy_run_core(wme, c, s, wl, args, &wargs, cmd),
                 };
-                args_free(wargs);
             }
         }
 
@@ -683,8 +683,8 @@ unsafe fn window_copy_run_core(
     c: *mut Client,
     s: *mut Session,
     wl: Option<WinlinkId>,
-    args: *mut Args,
-    wargs: *mut Args,
+    args: &Args,
+    wargs: &Args,
     cmd: command::CoreCommand,
 ) -> Action {
     unsafe {
@@ -788,7 +788,7 @@ unsafe fn window_copy_run_core(
 /// send-keys.
 unsafe fn window_copy_expand_search_string(
     wme: *mut WindowModeEntry,
-    args: *mut Args,
+    args: &Args,
     arg: Option<&[u8]>,
 ) -> Option<Vec<u8>> {
     unsafe {

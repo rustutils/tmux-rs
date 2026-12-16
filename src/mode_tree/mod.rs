@@ -46,7 +46,7 @@ use crate::{
     BoxLines, Client, ClientId, CmdFindState, CmdRetval, CmdqStateFlags, KEYC_IS_MOUSE, KEYC_NONE,
     KeyCode, MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, ModeFlag, ModeMenuItem,
     MouseEvent, PaneId, PromptFlags, Screen, ScreenWriteCtx, WindowModeEntry, WindowPane,
-    WindowPaneFlags, c, ptr_to_str, screen_size_x, screen_size_y,
+    WindowPaneFlags, c, screen_size_x, screen_size_y,
 };
 
 mod draw;
@@ -390,29 +390,20 @@ pub unsafe fn mode_tree_each_tagged<D, I: Clone>(
 
 /// A copy of a mode's `-flag` when given, else of `default` (-F and -K).
 ///
-/// # Safety
-/// `args` must be null or valid arguments.
-pub unsafe fn mode_tree_arg(args: *mut Args, flag: char, default: &str) -> CString {
-    unsafe {
-        if args.is_null() || !args_has(args, flag) {
-            CString::new(default).unwrap_or_default()
-        } else {
-            CStr::from_ptr(args_get(args, flag as u8).cast()).to_owned()
-        }
+pub fn mode_tree_arg(args: Option<&Args>, flag: char, default: &str) -> CString {
+    match args.and_then(|args| args_get(args, flag as u8)) {
+        Some(value) => value.to_owned(),
+        None => CString::new(default).unwrap_or_default(),
     }
 }
 
 /// A copy of a mode's template, its first argument, else of `default`.
 ///
-/// # Safety
-/// `args` must be null or valid arguments.
-pub unsafe fn mode_tree_template(args: *mut Args, default: &str) -> CString {
-    unsafe {
-        if args.is_null() || args_count(args) == 0 {
-            CString::new(default).unwrap_or_default()
-        } else {
-            CStr::from_ptr(args_string(args, 0).cast()).to_owned()
-        }
+pub fn mode_tree_template(args: Option<&Args>, default: &str) -> CString {
+    match args.filter(|args| args_count(args) != 0) {
+        // SAFETY: the first value lives as long as `args`.
+        Some(args) => unsafe { CStr::from_ptr(args_string(args, 0).cast()) }.to_owned(),
+        None => CString::new(default).unwrap_or_default(),
     }
 }
 
@@ -424,22 +415,24 @@ pub unsafe fn mode_tree_template(args: *mut Args, default: &str) -> CString {
 /// `wp` must be a valid pane and `args` valid arguments.
 pub unsafe fn mode_tree_start<D, I: Clone>(
     wp: *mut WindowPane,
-    args: *mut Args,
+    args: Option<&Args>,
     cbs: ModeTreeCallbacks<D, I>,
     data: D,
     menu: &'static [ModeMenuItem],
     order_seq: &'static [SortOrder],
 ) -> Rc<ChooseMode<D, I>> {
     unsafe {
+        let empty = Args::new();
+        let args = args.unwrap_or(&empty);
         // An unknown -O was refused by the command, as 3.8's
         // sort_order_from_string gives SORT_END for it.
         let sort_crit = SortCriteria {
-            order: ptr_to_str(args_get(args, b'O')).and_then(SortOrder::from_name),
+            order: args_get(args, b'O').and_then(|o| o.to_str().ok()).and_then(SortOrder::from_name),
             reversed: args_has(args, 'r'),
             order_seq,
         };
         let filter = if args_has(args, 'f') {
-            Some(CStr::from_ptr(args_get(args, b'f').cast()).to_owned())
+            args_get(args, b'f').map(CStr::to_owned)
         } else {
             None
         };
@@ -456,7 +449,7 @@ pub unsafe fn mode_tree_start<D, I: Clone>(
             menu,
             cbs,
             tree: RefCell::new(ModeTree::new(
-                Preview::from_flag_count((*args).tree.get(&b'N').map_or(0, |e| e.count)),
+                Preview::from_flag_count(args.tree.get(&b'N').map_or(0, |e| e.count)),
                 filter,
                 sort_crit,
             )),
@@ -474,11 +467,11 @@ pub unsafe fn mode_tree_start<D, I: Clone>(
 ///
 /// # Safety
 /// The mode's pane must be live, `args` valid.
-pub unsafe fn mode_tree_zoom<D, I>(mode: &ChooseMode<D, I>, args: *mut Args) {
+pub unsafe fn mode_tree_zoom<D, I>(mode: &ChooseMode<D, I>, args: Option<&Args>) {
     unsafe {
         let wp: *mut WindowPane = pane_ptr_from_id(mode.wp);
 
-        if args_has(args, 'Z') {
+        if args.is_some_and(|a| args_has(a, 'Z')) {
             let zoomed = i32::from((*window_pane_window(wp)).state.zoomed);
             mode.zoomed.set(zoomed);
             if zoomed == 0 && window_zoom(wp) == 0 {

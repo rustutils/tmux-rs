@@ -1710,7 +1710,7 @@ pub unsafe fn window_pane_set_mode(
     swp: *mut WindowPane,
     mode: *const WindowMode,
     fs: *mut CmdFindState,
-    args: *mut Args,
+    args: Option<&Args>,
 ) -> i32 {
     unsafe { window_pane_set_mode_with(wp, swp, mode, fs, args, None) }
 }
@@ -1726,7 +1726,7 @@ pub unsafe fn window_pane_set_mode_with(
     swp: *mut WindowPane,
     mode: *const WindowMode,
     fs: *mut CmdFindState,
-    args: *mut Args,
+    args: Option<&Args>,
     start: Option<Box<dyn std::any::Any>>,
 ) -> i32 {
     unsafe {
@@ -1777,7 +1777,7 @@ pub unsafe fn window_pane_set_mode_with(
             }
         }
 
-        (*wme).kill = !args.is_null() && args_has(args, 'k');
+        (*wme).kill = args.is_some_and(|a| args_has(a, 'k'));
         (*wp).screen = (*wme).screen;
         (*wp).flags |= WindowPaneFlags::PANE_REDRAW | WindowPaneFlags::PANE_CHANGED;
 

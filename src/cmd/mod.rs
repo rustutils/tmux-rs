@@ -14,7 +14,7 @@
 use std::ffi::{CString};
 use std::ptr::NonNull;
 
-use crate::arguments::{Args, args_copy, args_escape, args_free, args_parse, args_print};
+use crate::arguments::{Args, args_copy, args_escape, args_parse, args_print};
 use crate::links::{Winlink, WinlinkId};
 use crate::options::{options_array_strings, options_get_only};
 use crate::session::session_find_by_id;
@@ -272,7 +272,7 @@ pub static CMD_TABLE: [&CmdEntry; 92] = [
 // Instance of a command.
 pub struct Cmd {
     pub entry: &'static CmdEntry,
-    pub args: *mut Args,
+    pub args: Args,
     pub group: u32,
     /// The file the command was read from, if any.
     pub file: Option<String>,
@@ -353,8 +353,12 @@ pub unsafe fn cmd_get_entry(cmd: *const Cmd) -> &'static CmdEntry {
     unsafe { (*cmd).entry }
 }
 
-pub unsafe fn cmd_get_args(cmd: *mut Cmd) -> *mut Args {
-    unsafe { (*cmd).args }
+/// The arguments of `cmd`.
+///
+/// # Safety
+/// `cmd` must be valid for `'a`.
+pub unsafe fn cmd_get_args<'a>(cmd: *mut Cmd) -> &'a Args {
+    unsafe { &(*cmd).args }
 }
 
 pub unsafe fn cmd_get_group(cmd: *const Cmd) -> u32 {
@@ -468,7 +472,6 @@ pub unsafe fn cmd_parse(
 
 pub unsafe fn cmd_free(cmd: *mut Cmd) {
     unsafe {
-        args_free((*cmd).args);
         drop(Box::from_raw(cmd));
     }
 }
@@ -477,7 +480,7 @@ pub unsafe fn cmd_copy(cmd: *mut Cmd, argv: &[CString]) -> *mut Cmd {
     unsafe {
         let new_cmd: *mut Cmd = Box::leak(Box::new(Cmd {
             entry: (*cmd).entry,
-            args: args_copy((*cmd).args, argv),
+            args: args_copy(&(*cmd).args, argv),
             group: 0,
             file: (*cmd).file.clone(),
             line: (*cmd).line,
@@ -491,7 +494,7 @@ pub unsafe fn cmd_copy(cmd: *mut Cmd, argv: &[CString]) -> *mut Cmd {
 /// Prints a command as text: its name, then its arguments.
 pub unsafe fn cmd_print(cmd: *mut Cmd) -> String {
     unsafe {
-        let args = args_print((*cmd).args);
+        let args = args_print(&(*cmd).args);
         if args.is_empty() {
             (*cmd).entry.name.to_string()
         } else {

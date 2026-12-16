@@ -574,13 +574,12 @@ pub unsafe fn cmdq_insert_hook_fmt(
             payload.set_string(&format!("argument_{i}"), cstr_to_string_lossy(args_string(args, i)));
         }
         for ae in args_entry_list(args) {
-            let flag = (*ae).flag;
+            let flag = ae.flag;
             let value = args_get(args, flag);
             let key = format!("flag_{}", flag as char);
-            if value.is_null() {
-                payload.set_string(&key, "1");
-            } else {
-                payload.set_string(&key, cstr_to_string_lossy(value));
+            match value {
+                None => payload.set_string(&key, "1"),
+                Some(value) => payload.set_string(&key, value.to_string_lossy()),
             }
             for (i, av) in args_flag_values(args, flag).iter().enumerate() {
                 if let ArgsValue::String { string } = av {
@@ -730,8 +729,7 @@ pub unsafe fn cmdq_find_flag(
             return CmdRetval::Normal;
         }
 
-        let value = args_get(cmd_get_args((*item).cmd), (*flag).flag);
-        let value = (!value.is_null()).then(|| CStr::from_ptr(value.cast()).to_bytes());
+        let value = args_get(cmd_get_args((*item).cmd), (*flag).flag).map(CStr::to_bytes);
         if cmd_find_target(fs, item, value, (*flag).type_, (*flag).flags) != 0 {
             cmd_find_clear_state(fs, CmdFindFlags::empty());
             return CmdRetval::Error;
@@ -835,8 +833,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
             }
             if entry.flags.intersects(CmdFlag::CMD_CLIENT_CFLAG) {
                 tc = {
-                    let value = args_get(args, b'c');
-                    let value = (!value.is_null()).then(|| CStr::from_ptr(value.cast()).to_bytes());
+                    let value = args_get(args, b'c').map(CStr::to_bytes);
                     cmd_find_client(item, value, quiet)
                 };
                 if tc.is_null() && quiet == 0 {
@@ -845,8 +842,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
                 }
             } else if entry.flags.intersects(CmdFlag::CMD_CLIENT_TFLAG) {
                 tc = {
-                    let value = args_get(args, b't');
-                    let value = (!value.is_null()).then(|| CStr::from_ptr(value.cast()).to_bytes());
+                    let value = args_get(args, b't').map(CStr::to_bytes);
                     cmd_find_client(item, value, quiet)
                 };
                 if tc.is_null() && quiet == 0 {

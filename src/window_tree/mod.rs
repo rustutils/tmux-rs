@@ -912,14 +912,15 @@ unsafe fn window_tree_get_key(
 unsafe fn window_tree_init(
     wme: NonNull<WindowModeEntry>,
     fs: *mut CmdFindState,
-    args: *mut Args,
+    args: Option<&Args>,
 ) -> *mut Screen {
     unsafe {
         let wp: *mut WindowPane = pane_ptr_from_id((*wme.as_ptr()).wp);
+        let has = |flag| args.is_some_and(|a| args_has(a, flag));
 
-        let start = if args_has(args, 's') {
+        let start = if has('s') {
             Kind::Session
-        } else if args_has(args, 'w') {
+        } else if has('w') {
             Kind::Window
         } else {
             Kind::Pane
@@ -933,9 +934,9 @@ unsafe fn window_tree_init(
             format: mode_tree_arg(args, 'F', WINDOW_TREE_DEFAULT_FORMAT),
             key_format: mode_tree_arg(args, 'K', WINDOW_TREE_DEFAULT_KEY_FORMAT.to_str().unwrap_or_default()),
             command: mode_tree_template(args, WINDOW_TREE_DEFAULT_COMMAND),
-            squash_groups: !args_has(args, 'G'),
-            hide_this_pane: args_has(args, 'h'),
-            accept: args_has(args, 'y'),
+            squash_groups: !has('G'),
+            hide_this_pane: has('h'),
+            accept: has('y'),
             ..Tree::new(pane_id_from_ptr(wp), target, start)
         };
 

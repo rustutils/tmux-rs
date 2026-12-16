@@ -826,17 +826,16 @@ fn window_customize_height(_mode: &CustomizeMode, _height: u32) -> u32 {
 pub unsafe fn window_customize_init(
     wme: NonNull<WindowModeEntry>,
     fs: *mut CmdFindState,
-    args: *mut Args,
+    args: Option<&Args>,
 ) -> *mut Screen {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
 
-        let format = if args.is_null() || !args_has(args, 'F') {
-            WINDOW_CUSTOMIZE_DEFAULT_FORMAT.as_bytes().to_vec()
-        } else {
-            CStr::from_ptr(args_get(args, b'F').cast()).to_bytes().to_vec()
+        let format = match args.and_then(|a| args_get(a, b'F')) {
+            Some(format) => format.to_bytes().to_vec(),
+            None => WINDOW_CUSTOMIZE_DEFAULT_FORMAT.as_bytes().to_vec(),
         };
-        let accept = !args.is_null() && args_has(args, 'y');
+        let accept = args.is_some_and(|a| args_has(a, 'y'));
         let state = Customize::new(pane_id_from_ptr(wp), window_customize_target_of(&*fs), format, accept);
 
         let mode = mode_tree_start(
