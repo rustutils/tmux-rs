@@ -236,9 +236,8 @@ pub fn file_fire_done(key: FileKey) {
 
 /// `file` as an absolute path: as it is if it starts with `/`, otherwise
 /// under the client's working directory.
-pub unsafe fn file_get_path(c: *mut Client, file: *const u8) -> CString {
+pub unsafe fn file_get_path(c: *mut Client, file: &CStr) -> CString {
     unsafe {
-        let file = CStr::from_ptr(file.cast());
         if file.to_bytes().starts_with(b"/") {
             file.to_owned()
         } else {
@@ -336,7 +335,7 @@ fn file_open_message(path: &CStr, header: &[i32]) -> Result<Vec<u8>, i32> {
 
 pub unsafe fn file_write(
     c: *mut Client,
-    path: *const u8,
+    path: &CStr,
     flags: i32,
     data: &[u8],
     cb: Option<FileCb>,
@@ -347,7 +346,7 @@ pub unsafe fn file_write(
         let key = (*cf).key;
 
         let fd;
-        if CStr::from_ptr(path.cast()).to_bytes() == b"-" {
+        if path.to_bytes() == b"-" {
             c"-".clone_into(&mut (*cf).path);
 
             fd = STDOUT_FILENO;
@@ -398,14 +397,14 @@ pub unsafe fn file_write(
 /// Starts reading `path` for client `c`. Returns the file's key while
 /// it is being read, None when it is already done (its callback runs
 /// from the event loop either way).
-pub unsafe fn file_read(c: *mut Client, path: *const u8, cb: Option<FileCb>) -> Option<FileKey> {
+pub unsafe fn file_read(c: *mut Client, path: &CStr, cb: Option<FileCb>) -> Option<FileKey> {
     unsafe {
         let stream = FILE_NEXT_STREAM.fetch_add(1, atomic::Ordering::Relaxed);
         let cf = file_create_with_client(c, stream, cb.map_or(FileNotify::None, FileNotify::Server));
         let key = (*cf).key;
 
         let fd;
-        if CStr::from_ptr(path.cast()).to_bytes() == b"-" {
+        if path.to_bytes() == b"-" {
             c"-".clone_into(&mut (*cf).path);
 
             fd = STDIN_FILENO;

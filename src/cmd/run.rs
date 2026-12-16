@@ -1350,7 +1350,7 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> CmdRetval {
             Ok(CmdFlow::ReadFile { path, then }) => {
                 debug_assert!(!item.is_null(), "a detached context reads no file");
                 let path = file_path(path);
-                file_read(cmdq_get_client(item), path.as_ptr().cast(), Some(cmd_file_wait(place, then)));
+                file_read(cmdq_get_client(item), &path, Some(cmd_file_wait(place, then)));
                 CmdRetval::Wait
             }
             Ok(CmdFlow::WriteFile {
@@ -1362,13 +1362,7 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> CmdRetval {
                 debug_assert!(!item.is_null(), "a detached context writes no file");
                 let path = file_path(path);
                 let flags = if append { O_APPEND } else { O_TRUNC };
-                file_write(
-                    cmdq_get_client(item),
-                    path.as_ptr().cast(),
-                    flags,
-                    &data,
-                    Some(cmd_file_wait(place, then)),
-                );
+                file_write(cmdq_get_client(item), &path, flags, &data, Some(cmd_file_wait(place, then)));
                 CmdRetval::Wait
             }
             Ok(CmdFlow::Wait { on, background }) => {
