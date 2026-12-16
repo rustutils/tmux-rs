@@ -232,16 +232,16 @@ pub unsafe fn file_vprint(c: *mut Client, args: std::fmt::Arguments) {
             // TODO
             evbuffer_add_vprintf((*cf).buffer, args);
 
-            let mut msg: msg_write_open = zeroed();
+            let mut msg: MsgWriteOpen = zeroed();
             msg.stream = 1;
             msg.fd = STDOUT_FILENO;
             msg.flags = 0;
             proc_send(
                 (*c).peer,
-                msgtype::MSG_WRITE_OPEN,
+                MsgType::MSG_WRITE_OPEN,
                 -1,
                 &raw mut msg as _,
-                size_of::<msg_write_open>(),
+                size_of::<MsgWriteOpen>(),
             );
         }
     }
@@ -263,16 +263,16 @@ pub unsafe fn file_print_buffer(c: *mut Client, data: *mut c_void, size: usize) 
 
             evbuffer_add((*cf).buffer, data, size);
 
-            let mut msg: msg_write_open = zeroed();
+            let mut msg: MsgWriteOpen = zeroed();
             msg.stream = 1;
             msg.fd = STDOUT_FILENO;
             msg.flags = 0;
             proc_send(
                 (*c).peer,
-                msgtype::MSG_WRITE_OPEN,
+                MsgType::MSG_WRITE_OPEN,
                 -1,
                 &raw mut msg as _,
-                size_of::<msg_write_open>(),
+                size_of::<MsgWriteOpen>(),
             );
         }
     }
@@ -302,16 +302,16 @@ pub unsafe fn file_error_(c: *mut Client, args: std::fmt::Arguments) {
 
             evbuffer_add((*cf).buffer, text.as_ptr().cast(), text.len());
 
-            let mut msg: msg_write_open = zeroed();
+            let mut msg: MsgWriteOpen = zeroed();
             msg.stream = 2;
             msg.fd = STDERR_FILENO;
             msg.flags = 0;
             proc_send(
                 (*c).peer,
-                msgtype::MSG_WRITE_OPEN,
+                MsgType::MSG_WRITE_OPEN,
                 -1,
                 &raw mut msg as _,
-                size_of::<msg_write_open>(),
+                size_of::<MsgWriteOpen>(),
             );
         }
     }
@@ -378,7 +378,7 @@ pub unsafe fn file_write(
             // skip:
             evbuffer_add((*cf).buffer, bdata, bsize);
 
-            msglen = (*cf).path.as_bytes_with_nul().len() + size_of::<msg_write_open>();
+            msglen = (*cf).path.as_bytes_with_nul().len() + size_of::<MsgWriteOpen>();
             if msglen > MAX_IMSGSIZE - IMSG_HEADER_SIZE {
                 (*cf).error = E2BIG;
                 break 'done;
@@ -389,7 +389,7 @@ pub unsafe fn file_write(
                 msg.extend_from_slice(&field.to_ne_bytes());
             }
             msg.extend_from_slice((*cf).path.as_bytes_with_nul());
-            if proc_send((*cf).peer, msgtype::MSG_WRITE_OPEN, -1, msg.as_ptr().cast(), msglen) != 0 {
+            if proc_send((*cf).peer, MsgType::MSG_WRITE_OPEN, -1, msg.as_ptr().cast(), msglen) != 0 {
                 (*cf).error = EINVAL;
                 break 'done;
             }
@@ -461,7 +461,7 @@ pub unsafe fn file_read(
             }
 
             // skip:
-            msglen = (*cf).path.as_bytes_with_nul().len() + size_of::<msg_read_open>();
+            msglen = (*cf).path.as_bytes_with_nul().len() + size_of::<MsgReadOpen>();
             if msglen > MAX_IMSGSIZE - IMSG_HEADER_SIZE {
                 (*cf).error = E2BIG;
                 break 'done;
@@ -472,7 +472,7 @@ pub unsafe fn file_read(
                 msg.extend_from_slice(&field.to_ne_bytes());
             }
             msg.extend_from_slice((*cf).path.as_bytes_with_nul());
-            if proc_send((*cf).peer, msgtype::MSG_READ_OPEN, -1, msg.as_ptr().cast(), msglen) != 0 {
+            if proc_send((*cf).peer, MsgType::MSG_READ_OPEN, -1, msg.as_ptr().cast(), msglen) != 0 {
                 (*cf).error = EINVAL;
                 break 'done;
             }
@@ -497,15 +497,15 @@ pub unsafe fn file_cancel(cf: *mut ClientFile) {
         }
         (*cf).closed = 1;
 
-        let msg: msg_read_cancel = msg_read_cancel {
+        let msg: MsgReadCancel = MsgReadCancel {
             stream: (*cf).stream,
         };
         proc_send(
             (*cf).peer,
-            msgtype::MSG_READ_CANCEL,
+            MsgType::MSG_READ_CANCEL,
             -1,
             &raw const msg as *const c_void,
-            size_of::<msg_read_cancel>(),
+            size_of::<MsgReadCancel>(),
         );
     }
 }
@@ -525,21 +525,21 @@ pub unsafe fn file_push(cf: *mut ClientFile) {
         let mut msglen: usize;
         let mut sent: usize;
 
-        let mut msg: Vec<u8> = Vec::with_capacity(size_of::<msg_write_data>());
+        let mut msg: Vec<u8> = Vec::with_capacity(size_of::<MsgWriteData>());
         let mut left = EVBUFFER_LENGTH((*cf).buffer);
         while left != 0 {
             sent = left;
-            if sent > MAX_IMSGSIZE - IMSG_HEADER_SIZE - size_of::<msg_write_data>() {
-                sent = MAX_IMSGSIZE - IMSG_HEADER_SIZE - size_of::<msg_write_data>();
+            if sent > MAX_IMSGSIZE - IMSG_HEADER_SIZE - size_of::<MsgWriteData>() {
+                sent = MAX_IMSGSIZE - IMSG_HEADER_SIZE - size_of::<MsgWriteData>();
             }
 
-            msglen = size_of::<msg_write_data>() + sent;
+            msglen = size_of::<MsgWriteData>() + sent;
             msg.clear();
             msg.reserve(msglen);
-            let msg_header = msg_write_data { stream: (*cf).stream };
+            let msg_header = MsgWriteData { stream: (*cf).stream };
             msg.extend_from_slice(std::slice::from_raw_parts(
                 &raw const msg_header as *const u8,
-                size_of::<msg_write_data>(),
+                size_of::<MsgWriteData>(),
             ));
             msg.extend_from_slice(std::slice::from_raw_parts(
                 EVBUFFER_DATA((*cf).buffer).cast(),
@@ -547,7 +547,7 @@ pub unsafe fn file_push(cf: *mut ClientFile) {
             ));
             if proc_send(
                 (*cf).peer,
-                msgtype::MSG_WRITE,
+                MsgType::MSG_WRITE,
                 -1,
                 msg.as_ptr().cast(),
                 msglen,
@@ -564,15 +564,15 @@ pub unsafe fn file_push(cf: *mut ClientFile) {
             (*cf).references += 1;
             defer(Box::new(move || file_push_cb(cf)));
         } else if (*cf).stream > 2 {
-            let close: msg_write_close = msg_write_close {
+            let close: MsgWriteClose = MsgWriteClose {
                 stream: (*cf).stream,
             };
             proc_send(
                 (*cf).peer,
-                msgtype::MSG_WRITE_CLOSE,
+                MsgType::MSG_WRITE_CLOSE,
                 -1,
                 &raw const close as *const c_void,
-                size_of::<msg_write_close>(),
+                size_of::<MsgWriteClose>(),
             );
             // A client with WRITE_ACK reports completion (and any write
             // error) with MSG_WRITE_DONE, see file_write_done.
@@ -617,16 +617,16 @@ unsafe fn file_write_finished(cf: *mut ClientFile) {
             (*cf).fd = -1;
         }
 
-        let msg = msg_write_done {
+        let msg = MsgWriteDone {
             stream: (*cf).stream,
             error: (*cf).error,
         };
         proc_send(
             (*cf).peer,
-            msgtype::MSG_WRITE_DONE,
+            MsgType::MSG_WRITE_DONE,
             -1,
             &raw const msg as *const c_void,
-            size_of::<msg_write_done>(),
+            size_of::<MsgWriteDone>(),
         );
 
         if let Some(cb) = (*cf).cb {
@@ -682,23 +682,23 @@ unsafe fn file_write_fire(cf: *mut ClientFile) {
 pub unsafe fn file_write_open(
     files: *mut ClientFiles,
     peer: PeerId,
-    imsg: *mut imsg,
+    imsg: *mut Imsg,
     allow_streams: i32,
     close_received: i32,
     cb: ClientFileCb,
     cbdata: *mut c_void,
 ) {
     unsafe {
-        let msg = (*imsg).data as *mut msg_write_open;
+        let msg = (*imsg).data as *mut MsgWriteOpen;
         let msglen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
         let path: *const u8;
         let flags = O_NONBLOCK | O_WRONLY | O_CREAT;
         let mut error: i32 = 0;
         'reply: {
-            if msglen < size_of::<msg_write_open>() {
+            if msglen < size_of::<MsgWriteOpen>() {
                 fatalx("bad MSG_WRITE_OPEN size");
             }
-            if msglen == size_of::<msg_write_open>() {
+            if msglen == size_of::<MsgWriteOpen>() {
                 path = c!("-");
             } else {
                 path = msg.add(1).cast();
@@ -744,28 +744,28 @@ pub unsafe fn file_write_open(
             break 'reply;
         }
         // reply:
-        let reply: msg_write_ready = msg_write_ready {
+        let reply: MsgWriteReady = MsgWriteReady {
             stream: (*msg).stream,
             error,
         };
 
         proc_send(
             peer,
-            msgtype::MSG_WRITE_READY,
+            MsgType::MSG_WRITE_READY,
             -1,
             &raw const reply as _,
-            size_of::<msg_write_ready>(),
+            size_of::<MsgWriteReady>(),
         );
     }
 }
 
-pub unsafe fn file_write_data(files: *mut ClientFiles, imsg: *mut imsg) {
+pub unsafe fn file_write_data(files: *mut ClientFiles, imsg: *mut Imsg) {
     unsafe {
-        let msg = (*imsg).data as *mut msg_write_data;
+        let msg = (*imsg).data as *mut MsgWriteData;
         let msglen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
-        let size = msglen - size_of::<msg_write_data>();
+        let size = msglen - size_of::<MsgWriteData>();
 
-        if msglen < size_of::<msg_write_data>() {
+        if msglen < size_of::<MsgWriteData>() {
             fatalx("bad MSG_WRITE size");
         }
         let cf = (*files)
@@ -792,12 +792,12 @@ pub unsafe fn file_write_data(files: *mut ClientFiles, imsg: *mut imsg) {
     }
 }
 
-pub unsafe fn file_write_close(files: *mut ClientFiles, imsg: *mut imsg) {
+pub unsafe fn file_write_close(files: *mut ClientFiles, imsg: *mut Imsg) {
     unsafe {
-        let msg = (*imsg).data as *mut msg_write_close;
+        let msg = (*imsg).data as *mut MsgWriteClose;
         let msglen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
 
-        if msglen != size_of::<msg_write_close>() {
+        if msglen != size_of::<MsgWriteClose>() {
             fatalx("bad MSG_WRITE_CLOSE size");
         }
         let cf = (*files)
@@ -823,16 +823,16 @@ unsafe fn file_read_error_fire(cf: *mut ClientFile, failed: bool) {
     unsafe {
         log_debug!("read error file {}", (*cf).stream);
 
-        let msg: msg_read_done = msg_read_done {
+        let msg: MsgReadDone = MsgReadDone {
             stream: (*cf).stream,
             error: if failed { EIO } else { 0 },
         };
         proc_send(
             (*cf).peer,
-            msgtype::MSG_READ_DONE,
+            MsgType::MSG_READ_DONE,
             -1,
             &raw const msg as *const c_void,
-            size_of::<msg_read_done>(),
+            size_of::<MsgReadDone>(),
         );
 
         (*cf).event_io = None;
@@ -857,7 +857,7 @@ unsafe fn file_read_fire(cf: *mut ClientFile) {
             return;
         }
 
-        let mut msg: Vec<u8> = Vec::with_capacity(size_of::<msg_read_data>());
+        let mut msg: Vec<u8> = Vec::with_capacity(size_of::<MsgReadData>());
 
         loop {
             let bdata = (*cf).event_buf.as_mut_ptr();
@@ -866,18 +866,18 @@ unsafe fn file_read_fire(cf: *mut ClientFile) {
             if bsize == 0 {
                 break;
             }
-            if bsize > MAX_IMSGSIZE - IMSG_HEADER_SIZE - size_of::<msg_read_data>() {
-                bsize = MAX_IMSGSIZE - IMSG_HEADER_SIZE - size_of::<msg_read_data>();
+            if bsize > MAX_IMSGSIZE - IMSG_HEADER_SIZE - size_of::<MsgReadData>() {
+                bsize = MAX_IMSGSIZE - IMSG_HEADER_SIZE - size_of::<MsgReadData>();
             }
             log_debug!("read {} from file {}", bsize, (*cf).stream);
 
-            let msglen = size_of::<msg_read_data>() + bsize;
+            let msglen = size_of::<MsgReadData>() + bsize;
             msg.clear();
             msg.reserve(msglen);
             msg.extend_from_slice(
                 std::slice::from_raw_parts(
                 &raw const (*cf).stream as *const u8,
-                size_of::<msg_read_data>()
+                size_of::<MsgReadData>()
                 )
             );
             msg.extend_from_slice(
@@ -888,7 +888,7 @@ unsafe fn file_read_fire(cf: *mut ClientFile) {
             );
             proc_send(
                 (*cf).peer,
-                msgtype::MSG_READ,
+                MsgType::MSG_READ,
                 -1,
                 msg.as_ptr().cast(),
                 msglen,
@@ -902,14 +902,14 @@ unsafe fn file_read_fire(cf: *mut ClientFile) {
 pub unsafe fn file_read_open(
     files: *mut ClientFiles,
     peer: PeerId,
-    imsg: *mut imsg,
+    imsg: *mut Imsg,
     allow_streams: c_int,
     close_received: c_int,
     cb: ClientFileCb,
     cbdata: *mut c_void,
 ) {
     unsafe {
-        let msg = (*imsg).data as *mut msg_read_open;
+        let msg = (*imsg).data as *mut MsgReadOpen;
         let msglen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
         let path: *const u8;
         let cf: *mut ClientFile;
@@ -917,10 +917,10 @@ pub unsafe fn file_read_open(
         let error;
 
         'reply: {
-            if msglen < size_of::<msg_read_done>() {
+            if msglen < size_of::<MsgReadDone>() {
                 fatalx("bad MSG_READ_OPEN size");
             }
-            if msglen == size_of::<msg_read_done>() {
+            if msglen == size_of::<MsgReadDone>() {
                 path = c!("-");
             } else {
                 path = msg.add(1).cast();
@@ -966,26 +966,26 @@ pub unsafe fn file_read_open(
             return;
         }
         // reply:
-        let reply = msg_read_done {
+        let reply = MsgReadDone {
             stream: (*msg).stream,
             error,
         };
         proc_send(
             peer,
-            msgtype::MSG_READ_DONE,
+            MsgType::MSG_READ_DONE,
             -1,
             &raw const reply as _,
-            size_of::<msg_read_done>(),
+            size_of::<MsgReadDone>(),
         );
     }
 }
 
-pub unsafe fn file_read_cancel(files: *mut ClientFiles, imsg: *mut imsg) {
+pub unsafe fn file_read_cancel(files: *mut ClientFiles, imsg: *mut Imsg) {
     unsafe {
-        let msg = (*imsg).data as *mut msg_read_cancel;
+        let msg = (*imsg).data as *mut MsgReadCancel;
         let msglen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
 
-        if msglen != size_of::<msg_read_cancel>() {
+        if msglen != size_of::<MsgReadCancel>() {
             fatalx("bad MSG_READ_CANCEL size");
         }
         let cf = (*files)
@@ -1004,13 +1004,13 @@ pub unsafe fn file_read_cancel(files: *mut ClientFiles, imsg: *mut imsg) {
 /// once a stream is fully written and closed. If the client set `WRITE_ACK`,
 /// `file_push` left the stream open waiting for this, so finish it now with
 /// the error the client reported. Returns -1 for a malformed message.
-pub unsafe fn file_write_done(files: *mut ClientFiles, imsg: *mut imsg) -> i32 {
+pub unsafe fn file_write_done(files: *mut ClientFiles, imsg: *mut Imsg) -> i32 {
     unsafe {
         let msglen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
-        if msglen != size_of::<msg_write_done>() {
+        if msglen != size_of::<MsgWriteDone>() {
             return -1;
         }
-        let msg = (*imsg).data as *const msg_write_done;
+        let msg = (*imsg).data as *const MsgWriteDone;
         let Some(cf_box) = (*files).get_mut(&(*msg).stream) else {
             return 0;
         };
@@ -1029,12 +1029,12 @@ pub unsafe fn file_write_done(files: *mut ClientFiles, imsg: *mut imsg) -> i32 {
 
 /// Handle `MSG_WRITE_READY` from a client (server side). Returns -1 for a
 /// malformed message.
-pub unsafe fn file_write_ready(files: *mut ClientFiles, imsg: *mut imsg) -> i32 {
+pub unsafe fn file_write_ready(files: *mut ClientFiles, imsg: *mut Imsg) -> i32 {
     unsafe {
-        let msg = (*imsg).data as *mut msg_write_ready;
+        let msg = (*imsg).data as *mut MsgWriteReady;
         let msglen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
 
-        if msglen != size_of::<msg_write_ready>() {
+        if msglen != size_of::<MsgWriteReady>() {
             return -1;
         }
         let cf = (*files)
@@ -1055,16 +1055,16 @@ pub unsafe fn file_write_ready(files: *mut ClientFiles, imsg: *mut imsg) -> i32 
 
 /// Handle `MSG_READ` data from a client (server side). Returns -1 for a
 /// malformed message.
-pub unsafe fn file_read_data(files: *mut ClientFiles, imsg: *mut imsg) -> i32 {
+pub unsafe fn file_read_data(files: *mut ClientFiles, imsg: *mut Imsg) -> i32 {
     unsafe {
-        let msg = (*imsg).data as *mut msg_read_data;
+        let msg = (*imsg).data as *mut MsgReadData;
         let msglen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
 
-        if msglen < size_of::<msg_read_data>() {
+        if msglen < size_of::<MsgReadData>() {
             return -1;
         }
         let bdata: *mut c_void = msg.add(1).cast();
-        let bsize = msglen - size_of::<msg_read_data>();
+        let bsize = msglen - size_of::<MsgReadData>();
         let cf = (*files)
             .get_mut(&(*msg).stream)
             .map_or(null_mut(), |cf| &mut **cf as *mut ClientFile);
@@ -1087,12 +1087,12 @@ pub unsafe fn file_read_data(files: *mut ClientFiles, imsg: *mut imsg) -> i32 {
 
 /// Handle `MSG_READ_DONE` from a client (server side). Returns -1 for a
 /// malformed message.
-pub unsafe fn file_read_done(files: *mut ClientFiles, imsg: *mut imsg) -> i32 {
+pub unsafe fn file_read_done(files: *mut ClientFiles, imsg: *mut Imsg) -> i32 {
     unsafe {
-        let msg = (*imsg).data as *mut msg_read_done;
+        let msg = (*imsg).data as *mut MsgReadDone;
         let msglen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
 
-        if msglen != size_of::<msg_read_done>() {
+        if msglen != size_of::<MsgReadDone>() {
             return -1;
         }
         let cf = (*files)

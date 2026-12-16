@@ -22,17 +22,17 @@ use ::libc::{
 };
 
 use crate::compat::{errno, freezero, recallocarray};
-use crate::imsg::{ibuf, msgbuf};
+use crate::imsg::{Ibuf, MsgBuf};
 
 const IOV_MAX: usize = 1024; // TODO find where IOV_MAX is defined
 
-pub unsafe fn ibuf_open(len: usize) -> *mut ibuf {
+pub unsafe fn ibuf_open(len: usize) -> *mut Ibuf {
     unsafe {
         if len == 0 {
             errno!() = EINVAL;
             return null_mut();
         }
-        let buf: *mut ibuf = calloc(1, size_of::<ibuf>()) as *mut ibuf;
+        let buf: *mut Ibuf = calloc(1, size_of::<Ibuf>()) as *mut Ibuf;
         if buf.is_null() {
             return null_mut();
         }
@@ -50,13 +50,13 @@ pub unsafe fn ibuf_open(len: usize) -> *mut ibuf {
     }
 }
 
-pub unsafe fn ibuf_dynamic(len: usize, max: usize) -> *mut ibuf {
+pub unsafe fn ibuf_dynamic(len: usize, max: usize) -> *mut Ibuf {
     unsafe {
         if len == 0 || max < len {
             errno!() = EINVAL;
             return null_mut();
         }
-        let buf: *mut ibuf = calloc(1, size_of::<ibuf>()) as *mut ibuf;
+        let buf: *mut Ibuf = calloc(1, size_of::<Ibuf>()) as *mut Ibuf;
         if buf.is_null() {
             return null_mut();
         }
@@ -75,7 +75,7 @@ pub unsafe fn ibuf_dynamic(len: usize, max: usize) -> *mut ibuf {
     }
 }
 
-pub unsafe fn ibuf_realloc(buf: *mut ibuf, len: usize) -> i32 {
+pub unsafe fn ibuf_realloc(buf: *mut Ibuf, len: usize) -> i32 {
     unsafe {
         // on static buffers max is eq size and so the following fails
         if len > usize::MAX - (*buf).wpos || (*buf).wpos + len > (*buf).max {
@@ -94,7 +94,7 @@ pub unsafe fn ibuf_realloc(buf: *mut ibuf, len: usize) -> i32 {
     }
 }
 
-pub unsafe fn ibuf_reserve(buf: *mut ibuf, len: usize) -> *mut c_void {
+pub unsafe fn ibuf_reserve(buf: *mut Ibuf, len: usize) -> *mut c_void {
     unsafe {
         if len > usize::MAX - (*buf).wpos || (*buf).max == 0 {
             errno!() = ERANGE;
@@ -111,7 +111,7 @@ pub unsafe fn ibuf_reserve(buf: *mut ibuf, len: usize) -> *mut c_void {
     }
 }
 
-pub unsafe fn ibuf_add(buf: *mut ibuf, data: *const c_void, len: usize) -> i32 {
+pub unsafe fn ibuf_add(buf: *mut Ibuf, data: *const c_void, len: usize) -> i32 {
     unsafe {
         let b = ibuf_reserve(buf, len);
         if b.is_null() {
@@ -123,15 +123,15 @@ pub unsafe fn ibuf_add(buf: *mut ibuf, data: *const c_void, len: usize) -> i32 {
     }
 }
 
-pub unsafe fn ibuf_add_ibuf(buf: *mut ibuf, from: *const ibuf) -> c_int {
+pub unsafe fn ibuf_add_ibuf(buf: *mut Ibuf, from: *const Ibuf) -> c_int {
     unsafe { ibuf_add(buf, ibuf_data(from), ibuf_size(from)) }
 }
 
-pub unsafe fn ibuf_add_buf(buf: *mut ibuf, from: *const ibuf) -> c_int {
+pub unsafe fn ibuf_add_buf(buf: *mut Ibuf, from: *const Ibuf) -> c_int {
     unsafe { ibuf_add_ibuf(buf, from) }
 }
 
-pub unsafe fn ibuf_add_n8(buf: *mut ibuf, value: u64) -> c_int {
+pub unsafe fn ibuf_add_n8(buf: *mut Ibuf, value: u64) -> c_int {
     unsafe {
         if value > u8::MAX as u64 {
             errno!() = EINVAL;
@@ -142,7 +142,7 @@ pub unsafe fn ibuf_add_n8(buf: *mut ibuf, value: u64) -> c_int {
     }
 }
 
-pub unsafe fn ibuf_add_n16(buf: *mut ibuf, value: u64) -> c_int {
+pub unsafe fn ibuf_add_n16(buf: *mut Ibuf, value: u64) -> c_int {
     unsafe {
         if value > u16::MAX as u64 {
             errno!() = EINVAL;
@@ -153,7 +153,7 @@ pub unsafe fn ibuf_add_n16(buf: *mut ibuf, value: u64) -> c_int {
     }
 }
 
-pub unsafe fn ibuf_add_n32(buf: *mut ibuf, value: u64) -> c_int {
+pub unsafe fn ibuf_add_n32(buf: *mut Ibuf, value: u64) -> c_int {
     unsafe {
         if value > u32::MAX as u64 {
             errno!() = EINVAL;
@@ -164,14 +164,14 @@ pub unsafe fn ibuf_add_n32(buf: *mut ibuf, value: u64) -> c_int {
     }
 }
 
-pub unsafe fn ibuf_add_n64(buf: *mut ibuf, value: u64) -> c_int {
+pub unsafe fn ibuf_add_n64(buf: *mut Ibuf, value: u64) -> c_int {
     unsafe {
         let v = value.to_be();
         ibuf_add(buf, &raw const v as _, size_of::<u64>())
     }
 }
 
-pub unsafe fn ibuf_add_h16(buf: *mut ibuf, value: u64) -> c_int {
+pub unsafe fn ibuf_add_h16(buf: *mut Ibuf, value: u64) -> c_int {
     unsafe {
         if value > u16::MAX as u64 {
             errno!() = EINVAL;
@@ -182,7 +182,7 @@ pub unsafe fn ibuf_add_h16(buf: *mut ibuf, value: u64) -> c_int {
     }
 }
 
-pub unsafe fn ibuf_add_h32(buf: *mut ibuf, value: u64) -> c_int {
+pub unsafe fn ibuf_add_h32(buf: *mut Ibuf, value: u64) -> c_int {
     unsafe {
         if value > u32::MAX as u64 {
             errno!() = EINVAL;
@@ -193,11 +193,11 @@ pub unsafe fn ibuf_add_h32(buf: *mut ibuf, value: u64) -> c_int {
     }
 }
 
-pub unsafe fn ibuf_add_h64(buf: *mut ibuf, value: u64) -> c_int {
+pub unsafe fn ibuf_add_h64(buf: *mut Ibuf, value: u64) -> c_int {
     unsafe { ibuf_add(buf, &raw const value as *const c_void, size_of::<u64>()) }
 }
 
-pub unsafe fn ibuf_add_zero(buf: *mut ibuf, len: usize) -> c_int {
+pub unsafe fn ibuf_add_zero(buf: *mut Ibuf, len: usize) -> c_int {
     unsafe {
         let b: *mut c_void = ibuf_reserve(buf, len);
         if b.is_null() {
@@ -208,7 +208,7 @@ pub unsafe fn ibuf_add_zero(buf: *mut ibuf, len: usize) -> c_int {
     }
 }
 
-pub unsafe fn ibuf_seek(buf: *mut ibuf, pos: usize, len: usize) -> *mut c_void {
+pub unsafe fn ibuf_seek(buf: *mut Ibuf, pos: usize, len: usize) -> *mut c_void {
     unsafe {
         // only allow seeking between rpos and wpos
         if ibuf_size(buf) < pos || usize::MAX - pos < len || ibuf_size(buf) < pos + len {
@@ -220,7 +220,7 @@ pub unsafe fn ibuf_seek(buf: *mut ibuf, pos: usize, len: usize) -> *mut c_void {
     }
 }
 
-pub unsafe fn ibuf_set(buf: *mut ibuf, pos: usize, data: *const c_void, len: usize) -> c_int {
+pub unsafe fn ibuf_set(buf: *mut Ibuf, pos: usize, data: *const c_void, len: usize) -> c_int {
     unsafe {
         let b = ibuf_seek(buf, pos, len);
         if b.is_null() {
@@ -232,7 +232,7 @@ pub unsafe fn ibuf_set(buf: *mut ibuf, pos: usize, data: *const c_void, len: usi
     }
 }
 
-pub unsafe fn ibuf_set_n8(buf: *mut ibuf, pos: usize, value: u64) -> c_int {
+pub unsafe fn ibuf_set_n8(buf: *mut Ibuf, pos: usize, value: u64) -> c_int {
     unsafe {
         if value > u8::MAX as u64 {
             errno!() = EINVAL;
@@ -243,7 +243,7 @@ pub unsafe fn ibuf_set_n8(buf: *mut ibuf, pos: usize, value: u64) -> c_int {
     }
 }
 
-pub unsafe fn ibuf_set_n16(buf: *mut ibuf, pos: usize, value: u64) -> c_int {
+pub unsafe fn ibuf_set_n16(buf: *mut Ibuf, pos: usize, value: u64) -> c_int {
     unsafe {
         if value > u16::MAX as u64 {
             errno!() = EINVAL;
@@ -254,7 +254,7 @@ pub unsafe fn ibuf_set_n16(buf: *mut ibuf, pos: usize, value: u64) -> c_int {
     }
 }
 
-pub unsafe fn ibuf_set_n32(buf: *mut ibuf, pos: usize, value: u64) -> c_int {
+pub unsafe fn ibuf_set_n32(buf: *mut Ibuf, pos: usize, value: u64) -> c_int {
     unsafe {
         if value > u32::MAX as u64 {
             errno!() = EINVAL;
@@ -265,14 +265,14 @@ pub unsafe fn ibuf_set_n32(buf: *mut ibuf, pos: usize, value: u64) -> c_int {
     }
 }
 
-pub unsafe fn ibuf_set_n64(buf: *mut ibuf, pos: usize, value: u64) -> c_int {
+pub unsafe fn ibuf_set_n64(buf: *mut Ibuf, pos: usize, value: u64) -> c_int {
     unsafe {
         let v = u64::to_be(value);
         ibuf_set(buf, pos, &raw const v as *const c_void, size_of::<u64>())
     }
 }
 
-pub unsafe fn ibuf_set_h16(buf: *mut ibuf, pos: usize, value: u64) -> c_int {
+pub unsafe fn ibuf_set_h16(buf: *mut Ibuf, pos: usize, value: u64) -> c_int {
     unsafe {
         if value > u16::MAX as u64 {
             errno!() = EINVAL;
@@ -283,7 +283,7 @@ pub unsafe fn ibuf_set_h16(buf: *mut ibuf, pos: usize, value: u64) -> c_int {
     }
 }
 
-pub unsafe fn ibuf_set_h32(buf: *mut ibuf, pos: usize, value: u64) -> c_int {
+pub unsafe fn ibuf_set_h32(buf: *mut Ibuf, pos: usize, value: u64) -> c_int {
     unsafe {
         if value > u32::MAX as u64 {
             errno!() = EINVAL;
@@ -294,7 +294,7 @@ pub unsafe fn ibuf_set_h32(buf: *mut ibuf, pos: usize, value: u64) -> c_int {
     }
 }
 
-pub unsafe fn ibuf_set_h64(buf: *mut ibuf, pos: usize, value: u64) -> c_int {
+pub unsafe fn ibuf_set_h64(buf: *mut Ibuf, pos: usize, value: u64) -> c_int {
     unsafe {
         ibuf_set(
             buf,
@@ -305,15 +305,15 @@ pub unsafe fn ibuf_set_h64(buf: *mut ibuf, pos: usize, value: u64) -> c_int {
     }
 }
 
-pub unsafe fn ibuf_data(buf: *const ibuf) -> *mut c_void {
+pub unsafe fn ibuf_data(buf: *const Ibuf) -> *mut c_void {
     unsafe { (*buf).buf.add((*buf).rpos) as *mut c_void }
 }
 
-pub unsafe fn ibuf_size(buf: *const ibuf) -> usize {
+pub unsafe fn ibuf_size(buf: *const Ibuf) -> usize {
     unsafe { (*buf).wpos - (*buf).rpos }
 }
 
-pub unsafe fn ibuf_left(buf: *const ibuf) -> usize {
+pub unsafe fn ibuf_left(buf: *const Ibuf) -> usize {
     unsafe {
         if (*buf).max == 0 {
             return 0;
@@ -322,7 +322,7 @@ pub unsafe fn ibuf_left(buf: *const ibuf) -> usize {
     }
 }
 
-pub unsafe fn ibuf_truncate(buf: *mut ibuf, len: usize) -> c_int {
+pub unsafe fn ibuf_truncate(buf: *mut Ibuf, len: usize) -> c_int {
     unsafe {
         if ibuf_size(buf) >= len {
             (*buf).wpos = (*buf).rpos + len;
@@ -337,21 +337,21 @@ pub unsafe fn ibuf_truncate(buf: *mut ibuf, len: usize) -> c_int {
     }
 }
 
-pub unsafe fn ibuf_rewind(buf: *mut ibuf) {
+pub unsafe fn ibuf_rewind(buf: *mut Ibuf) {
     unsafe {
         (*buf).rpos = 0;
     }
 }
 
-pub unsafe fn ibuf_close(msgbuf: *mut msgbuf, buf: *mut ibuf) {
+pub unsafe fn ibuf_close(msgbuf: *mut MsgBuf, buf: *mut Ibuf) {
     unsafe {
         ibuf_enqueue(msgbuf, buf);
     }
 }
 
-pub unsafe fn ibuf_from_buffer(buf: *mut ibuf, data: *mut c_void, len: usize) {
+pub unsafe fn ibuf_from_buffer(buf: *mut Ibuf, data: *mut c_void, len: usize) {
     unsafe {
-        memset(buf as _, 0, size_of::<ibuf>());
+        memset(buf as _, 0, size_of::<Ibuf>());
         (*buf).buf = data as _;
         (*buf).wpos = len;
         (*buf).size = len;
@@ -359,13 +359,13 @@ pub unsafe fn ibuf_from_buffer(buf: *mut ibuf, data: *mut c_void, len: usize) {
     }
 }
 
-pub unsafe fn ibuf_from_ibuf(buf: *mut ibuf, from: *const ibuf) {
+pub unsafe fn ibuf_from_ibuf(buf: *mut Ibuf, from: *const Ibuf) {
     unsafe {
         ibuf_from_buffer(buf, ibuf_data(from), ibuf_size(from));
     }
 }
 
-pub unsafe fn ibuf_get(buf: *mut ibuf, data: *mut c_void, len: usize) -> c_int {
+pub unsafe fn ibuf_get(buf: *mut Ibuf, data: *mut c_void, len: usize) -> c_int {
     unsafe {
         if ibuf_size(buf) < len {
             errno!() = EBADMSG;
@@ -378,7 +378,7 @@ pub unsafe fn ibuf_get(buf: *mut ibuf, data: *mut c_void, len: usize) -> c_int {
     }
 }
 
-pub unsafe fn ibuf_get_ibuf(buf: *mut ibuf, len: usize, new: *mut ibuf) -> c_int {
+pub unsafe fn ibuf_get_ibuf(buf: *mut Ibuf, len: usize, new: *mut Ibuf) -> c_int {
     unsafe {
         if ibuf_size(buf) < len {
             errno!() = EBADMSG;
@@ -391,11 +391,11 @@ pub unsafe fn ibuf_get_ibuf(buf: *mut ibuf, len: usize, new: *mut ibuf) -> c_int
     }
 }
 
-pub unsafe fn ibuf_get_n8(buf: *mut ibuf, value: *mut u8) -> c_int {
+pub unsafe fn ibuf_get_n8(buf: *mut Ibuf, value: *mut u8) -> c_int {
     unsafe { ibuf_get(buf, value as _, size_of::<u8>()) }
 }
 
-pub unsafe fn ibuf_get_n16(buf: *mut ibuf, value: *mut u16) -> c_int {
+pub unsafe fn ibuf_get_n16(buf: *mut Ibuf, value: *mut u16) -> c_int {
     unsafe {
         let rv = ibuf_get(buf, value as _, size_of::<u16>());
         *value = u16::from_be(*value);
@@ -403,7 +403,7 @@ pub unsafe fn ibuf_get_n16(buf: *mut ibuf, value: *mut u16) -> c_int {
     }
 }
 
-pub unsafe fn ibuf_get_n32(buf: *mut ibuf, value: *mut u32) -> c_int {
+pub unsafe fn ibuf_get_n32(buf: *mut Ibuf, value: *mut u32) -> c_int {
     unsafe {
         let rv = ibuf_get(buf, value as _, size_of::<u32>());
         *value = u32::from_be(*value);
@@ -411,7 +411,7 @@ pub unsafe fn ibuf_get_n32(buf: *mut ibuf, value: *mut u32) -> c_int {
     }
 }
 
-pub unsafe fn ibuf_get_n64(buf: *mut ibuf, value: *mut u64) -> c_int {
+pub unsafe fn ibuf_get_n64(buf: *mut Ibuf, value: *mut u64) -> c_int {
     unsafe {
         let rv = ibuf_get(buf, value as _, size_of::<u64>());
         *value = u64::from_be(*value);
@@ -419,19 +419,19 @@ pub unsafe fn ibuf_get_n64(buf: *mut ibuf, value: *mut u64) -> c_int {
     }
 }
 
-pub unsafe fn ibuf_get_h16(buf: *mut ibuf, value: *mut u16) -> c_int {
+pub unsafe fn ibuf_get_h16(buf: *mut Ibuf, value: *mut u16) -> c_int {
     unsafe { ibuf_get(buf, value as _, size_of::<u16>()) }
 }
 
-pub unsafe fn ibuf_get_h32(buf: *mut ibuf, value: *mut u32) -> c_int {
+pub unsafe fn ibuf_get_h32(buf: *mut Ibuf, value: *mut u32) -> c_int {
     unsafe { ibuf_get(buf, value as _, size_of::<u32>()) }
 }
 
-pub unsafe fn ibuf_get_h64(buf: *mut ibuf, value: *mut u64) -> c_int {
+pub unsafe fn ibuf_get_h64(buf: *mut Ibuf, value: *mut u64) -> c_int {
     unsafe { ibuf_get(buf, value as _, size_of::<u64>()) }
 }
 
-pub unsafe fn ibuf_skip(buf: *mut ibuf, len: usize) -> c_int {
+pub unsafe fn ibuf_skip(buf: *mut Ibuf, len: usize) -> c_int {
     unsafe {
         if ibuf_size(buf) < len {
             errno!() = EBADMSG;
@@ -443,7 +443,7 @@ pub unsafe fn ibuf_skip(buf: *mut ibuf, len: usize) -> c_int {
     }
 }
 
-pub unsafe fn ibuf_free(buf: *mut ibuf) {
+pub unsafe fn ibuf_free(buf: *mut Ibuf) {
     unsafe {
         if buf.is_null() {
             return;
@@ -460,11 +460,11 @@ pub unsafe fn ibuf_free(buf: *mut ibuf) {
     }
 }
 
-pub unsafe fn ibuf_fd_avail(buf: *mut ibuf) -> c_int {
+pub unsafe fn ibuf_fd_avail(buf: *mut Ibuf) -> c_int {
     unsafe { ((*buf).fd != -1) as c_int }
 }
 
-pub unsafe fn ibuf_fd_get(buf: *mut ibuf) -> c_int {
+pub unsafe fn ibuf_fd_get(buf: *mut Ibuf) -> c_int {
     unsafe {
         let fd = (*buf).fd;
         (*buf).fd = -1;
@@ -472,7 +472,7 @@ pub unsafe fn ibuf_fd_get(buf: *mut ibuf) -> c_int {
     }
 }
 
-pub unsafe fn ibuf_fd_set(buf: *mut ibuf, fd: c_int) {
+pub unsafe fn ibuf_fd_set(buf: *mut Ibuf, fd: c_int) {
     unsafe {
         if (*buf).max == 0 {
             // if buf lives on the stack
@@ -485,7 +485,7 @@ pub unsafe fn ibuf_fd_set(buf: *mut ibuf, fd: c_int) {
     }
 }
 
-pub unsafe fn ibuf_write(msgbuf: *mut msgbuf) -> c_int {
+pub unsafe fn ibuf_write(msgbuf: *mut MsgBuf) -> c_int {
     unsafe {
         let mut i: u32 = 0;
 
@@ -536,7 +536,7 @@ pub unsafe fn ibuf_write(msgbuf: *mut msgbuf) -> c_int {
 }
 
 /// Initialize a message buffer queue. Must be called before use.
-pub unsafe fn msgbuf_init(msgbuf: *mut msgbuf) {
+pub unsafe fn msgbuf_init(msgbuf: *mut MsgBuf) {
     unsafe {
         (*msgbuf).queued = 0;
         (*msgbuf).fd = -1;
@@ -546,7 +546,7 @@ pub unsafe fn msgbuf_init(msgbuf: *mut msgbuf) {
 
 /// Drain `n` bytes from the front of the message buffer queue, freeing
 /// fully-consumed ibufs.
-unsafe fn msgbuf_drain(msgbuf: *mut msgbuf, mut n: usize) {
+unsafe fn msgbuf_drain(msgbuf: *mut MsgBuf, mut n: usize) {
     unsafe {
         let mut i = 0;
         while i < (*msgbuf).bufs.len() && n > 0 {
@@ -565,7 +565,7 @@ unsafe fn msgbuf_drain(msgbuf: *mut msgbuf, mut n: usize) {
 }
 
 /// Remove and free all queued ibufs.
-pub unsafe fn msgbuf_clear(msgbuf: *mut msgbuf) {
+pub unsafe fn msgbuf_clear(msgbuf: *mut MsgBuf) {
     unsafe {
         while let Some(&buf) = (*msgbuf).bufs.first() {
             ibuf_dequeue(msgbuf, buf);
@@ -573,14 +573,14 @@ pub unsafe fn msgbuf_clear(msgbuf: *mut msgbuf) {
     }
 }
 
-pub unsafe fn msgbuf_write(msgbuf: *mut msgbuf) -> c_int {
+pub unsafe fn msgbuf_write(msgbuf: *mut MsgBuf) -> c_int {
     unsafe {
         let mut iov: [iovec; IOV_MAX] = std::mem::zeroed();
-        let mut buf0: *mut ibuf = null_mut();
+        let mut buf0: *mut Ibuf = null_mut();
         let mut i: u32 = 0;
         let mut msg: msghdr = std::mem::zeroed();
-        let mut cmsgbuf: cmsgbuf = std::mem::zeroed();
-        union cmsgbuf {
+        let mut cmsgbuf: CmsgBuf = std::mem::zeroed();
+        union CmsgBuf {
             _hdr: cmsghdr,
             buf: [u8; unsafe { CMSG_SPACE(size_of::<c_int>() as _) as usize }],
         }
@@ -644,12 +644,12 @@ pub unsafe fn msgbuf_write(msgbuf: *mut msgbuf) -> c_int {
     }
 }
 
-pub unsafe fn msgbuf_queuelen(msgbuf: *mut msgbuf) -> u32 {
+pub unsafe fn msgbuf_queuelen(msgbuf: *mut MsgBuf) -> u32 {
     unsafe { (*msgbuf).queued }
 }
 
 /// Add a buffer to the end of the output queue.
-unsafe fn ibuf_enqueue(msgbuf: *mut msgbuf, buf: *mut ibuf) {
+unsafe fn ibuf_enqueue(msgbuf: *mut MsgBuf, buf: *mut Ibuf) {
     unsafe {
         if (*buf).max == 0 {
             // if buf lives on the stack
@@ -661,7 +661,7 @@ unsafe fn ibuf_enqueue(msgbuf: *mut msgbuf, buf: *mut ibuf) {
 }
 
 /// Remove a buffer from the output queue and free it.
-unsafe fn ibuf_dequeue(msgbuf: *mut msgbuf, buf: *mut ibuf) {
+unsafe fn ibuf_dequeue(msgbuf: *mut MsgBuf, buf: *mut Ibuf) {
     unsafe {
         (*msgbuf).bufs.retain(|&p| p != buf);
         (*msgbuf).queued -= 1;

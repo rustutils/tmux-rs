@@ -34,7 +34,7 @@ use crate::imsg_buffer::{
 // begin imsg.h
 
 pub const IBUF_READ_SIZE: usize = 65535;
-pub const IMSG_HEADER_SIZE: usize = size_of::<imsg_hdr>();
+pub const IMSG_HEADER_SIZE: usize = size_of::<ImsgHdr>();
 pub const MAX_IMSGSIZE: usize = 16384;
 
 /// Bit set in `imsg_hdr.len` on the wire when a file descriptor is passed
@@ -46,7 +46,7 @@ const IMSG_FD_MARK: u32 = 0x8000_0000;
 /// Allocated with C calloc, freed with `ibuf_free`.
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct ibuf {
+pub struct Ibuf {
     pub buf: *mut c_uchar,
     pub size: usize,
     pub max: usize,
@@ -58,15 +58,15 @@ pub struct ibuf {
 /// Output message queue. Holds ibuf messages waiting to be written to the socket.
 #[repr(C)]
 #[derive(Debug)]
-pub struct msgbuf {
-    pub bufs: Vec<*mut ibuf>,
+pub struct MsgBuf {
+    pub bufs: Vec<*mut Ibuf>,
     pub queued: u32,
     pub fd: c_int,
 }
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct ibuf_read {
+pub struct IbufRead {
     pub buf: [u8; IBUF_READ_SIZE],
     pub rptr: *mut u8,
     pub wpos: usize,
@@ -75,10 +75,10 @@ pub struct ibuf_read {
 /// received file descriptors for one end of a unix socket connection.
 #[repr(C)]
 #[derive(Debug)]
-pub struct imsgbuf {
-    pub fds: Vec<*mut imsg_fd>,
-    pub r: ibuf_read,
-    pub w: msgbuf,
+pub struct ImsgBuf {
+    pub fds: Vec<*mut ImsgFd>,
+    pub r: IbufRead,
+    pub w: MsgBuf,
     pub fd: c_int,
     pub pid: pid_t,
 }
@@ -87,7 +87,7 @@ pub struct imsgbuf {
 #[derive(Debug, Copy, Clone)]
 /// Message header, 16 bytes on the wire. `len` includes the header. When
 /// a message has been read, `len` no longer carries `IMSG_FD_MARK`.
-pub struct imsg_hdr {
+pub struct ImsgHdr {
     pub type_: u32,
     pub len: u32,
     pub peerid: u32,
@@ -96,11 +96,11 @@ pub struct imsg_hdr {
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct imsg {
-    pub hdr: imsg_hdr,
+pub struct Imsg {
+    pub hdr: ImsgHdr,
     pub fd: c_int,
     pub data: *mut c_void,
-    pub buf: *mut ibuf,
+    pub buf: *mut Ibuf,
 }
 // end imsg.h
 // begin imsg.c
@@ -109,14 +109,14 @@ pub struct imsg {
 /// that expects one.
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct imsg_fd {
+pub struct ImsgFd {
     fd: i32,
 }
 
-pub unsafe fn imsg_init(imsgbuf: *mut imsgbuf, fd: c_int) {
+pub unsafe fn imsg_init(imsgbuf: *mut ImsgBuf, fd: c_int) {
     unsafe {
         msgbuf_init(&raw mut (*imsgbuf).w);
-        memset((&raw mut (*imsgbuf).r).cast(), 0, size_of::<ibuf_read>());
+        memset((&raw mut (*imsgbuf).r).cast(), 0, size_of::<IbufRead>());
         (*imsgbuf).fd = fd;
         (*imsgbuf).w.fd = fd;
         (*imsgbuf).pid = std::process::id() as i32;
@@ -124,16 +124,16 @@ pub unsafe fn imsg_init(imsgbuf: *mut imsgbuf, fd: c_int) {
     }
 }
 
-pub unsafe fn imsg_read(imsgbuf: *mut imsgbuf) -> isize {
+pub unsafe fn imsg_read(imsgbuf: *mut ImsgBuf) -> isize {
     const BUFSIZE: usize = unsafe { CMSG_SPACE(size_of::<c_int>() as u32) } as usize;
-    union cmsgbuf {
+    union CmsgBuf {
         _hdr: cmsghdr,
         buf: [u8; BUFSIZE],
     }
 
     unsafe {
         let mut msg: msghdr = core::mem::zeroed();
-        let mut cmsgbuf: cmsgbuf = core::mem::zeroed();
+        let mut cmsgbuf: CmsgBuf = core::mem::zeroed();
 
         let mut iov: iovec = iovec {
             iov_base: (*imsgbuf).r.buf.as_mut_ptr().add((*imsgbuf).r.wpos) as *mut c_void,
@@ -144,7 +144,7 @@ pub unsafe fn imsg_read(imsgbuf: *mut imsgbuf) -> isize {
         msg.msg_control = &raw mut cmsgbuf.buf as *mut c_void;
         msg.msg_controllen = BUFSIZE as _;
 
-        let mut ifd: *mut imsg_fd = calloc(1, size_of::<imsg_fd>()) as *mut imsg_fd;
+        let mut ifd: *mut ImsgFd = calloc(1, size_of::<ImsgFd>()) as *mut ImsgFd;
         if ifd.is_null() {
             return -1;
         }
@@ -209,9 +209,9 @@ pub unsafe fn imsg_read(imsgbuf: *mut imsgbuf) -> isize {
     }
 }
 
-pub unsafe fn imsg_get(imsgbuf: *mut imsgbuf, imsg: *mut imsg) -> isize {
+pub unsafe fn imsg_get(imsgbuf: *mut ImsgBuf, imsg: *mut Imsg) -> isize {
     unsafe {
-        let mut m = MaybeUninit::<imsg>::uninit();
+        let mut m = MaybeUninit::<Imsg>::uninit();
         #[expect(clippy::shadow_reuse)]
         let m = m.as_mut_ptr();
         let av: usize = (*imsgbuf).r.wpos;
@@ -223,7 +223,7 @@ pub unsafe fn imsg_get(imsgbuf: *mut imsgbuf, imsg: *mut imsg) -> isize {
         memcpy(
             &raw mut (*m).hdr as *mut c_void,
             (*imsgbuf).r.buf.as_ptr() as *const c_void,
-            size_of::<imsg_hdr>(),
+            size_of::<ImsgHdr>(),
         );
         let has_fd = (*m).hdr.len & IMSG_FD_MARK != 0;
         (*m).hdr.len &= !IMSG_FD_MARK;
@@ -276,7 +276,7 @@ pub unsafe fn imsg_get(imsgbuf: *mut imsgbuf, imsg: *mut imsg) -> isize {
     }
 }
 
-pub unsafe fn imsg_get_ibuf(imsg: *mut imsg, ibuf: *mut ibuf) -> c_int {
+pub unsafe fn imsg_get_ibuf(imsg: *mut Imsg, ibuf: *mut Ibuf) -> c_int {
     unsafe {
         if (*imsg).buf.is_null() {
             errno!() = EBADMSG;
@@ -286,7 +286,7 @@ pub unsafe fn imsg_get_ibuf(imsg: *mut imsg, ibuf: *mut ibuf) -> c_int {
     }
 }
 
-pub unsafe fn imsg_get_data(imsg: *mut imsg, data: *mut c_void, len: usize) -> i32 {
+pub unsafe fn imsg_get_data(imsg: *mut Imsg, data: *mut c_void, len: usize) -> i32 {
     unsafe {
         if len == 0 {
             errno!() = EINVAL;
@@ -300,15 +300,15 @@ pub unsafe fn imsg_get_data(imsg: *mut imsg, data: *mut c_void, len: usize) -> i
     }
 }
 
-pub unsafe fn imsg_get_fd(imsg: *mut imsg) -> i32 {
+pub unsafe fn imsg_get_fd(imsg: *mut Imsg) -> i32 {
     unsafe { std::ptr::replace(&raw mut (*imsg).fd, -1) }
 }
 
-pub unsafe fn imsg_get_id(imsg: *const imsg) -> u32 {
+pub unsafe fn imsg_get_id(imsg: *const Imsg) -> u32 {
     unsafe { (*imsg).hdr.peerid }
 }
 
-pub unsafe fn imsg_get_len(imsg: *const imsg) -> usize {
+pub unsafe fn imsg_get_len(imsg: *const Imsg) -> usize {
     unsafe {
         if (*imsg).buf.is_null() {
             return 0;
@@ -317,16 +317,16 @@ pub unsafe fn imsg_get_len(imsg: *const imsg) -> usize {
     }
 }
 
-pub unsafe fn imsg_get_pid(imsg: *const imsg) -> pid_t {
+pub unsafe fn imsg_get_pid(imsg: *const Imsg) -> pid_t {
     unsafe { (*imsg).hdr.pid as pid_t }
 }
 
-pub unsafe fn imsg_get_type(imsg: *const imsg) -> u32 {
+pub unsafe fn imsg_get_type(imsg: *const Imsg) -> u32 {
     unsafe { (*imsg).hdr.type_ }
 }
 
 pub unsafe fn imsg_compose(
-    imsgbuf: *mut imsgbuf,
+    imsgbuf: *mut ImsgBuf,
     type_: u32,
     id: u32,
     pid: pid_t,
@@ -352,7 +352,7 @@ pub unsafe fn imsg_compose(
 }
 
 pub unsafe fn imsg_composev(
-    imsgbuf: *mut imsgbuf,
+    imsgbuf: *mut ImsgBuf,
     type_: u32,
     id: u32,
     pid: pid_t,
@@ -391,14 +391,14 @@ pub unsafe fn imsg_composev(
 }
 
 pub unsafe fn imsg_compose_ibuf(
-    imsgbuf: *mut imsgbuf,
+    imsgbuf: *mut ImsgBuf,
     type_: u32,
     id: u32,
     pid: pid_t,
-    buf: *mut ibuf,
+    buf: *mut Ibuf,
 ) -> i32 {
     unsafe {
-        let mut hdrbuf: *mut ibuf = null_mut();
+        let mut hdrbuf: *mut Ibuf = null_mut();
 
         'fail: {
             if ibuf_size(buf) + IMSG_HEADER_SIZE > MAX_IMSGSIZE {
@@ -406,7 +406,7 @@ pub unsafe fn imsg_compose_ibuf(
                 break 'fail;
             }
 
-            let mut hdr: imsg_hdr = imsg_hdr {
+            let mut hdr: ImsgHdr = ImsgHdr {
                 type_,
                 len: (ibuf_size(buf) + IMSG_HEADER_SIZE) as u32,
                 peerid: id,
@@ -421,7 +421,7 @@ pub unsafe fn imsg_compose_ibuf(
             if hdrbuf.is_null() {
                 break 'fail;
             }
-            if imsg_add(hdrbuf, &raw mut hdr as *mut c_void, size_of::<imsg_hdr>()) == -1 {
+            if imsg_add(hdrbuf, &raw mut hdr as *mut c_void, size_of::<ImsgHdr>()) == -1 {
                 break 'fail;
             }
 
@@ -438,7 +438,7 @@ pub unsafe fn imsg_compose_ibuf(
     }
 }
 
-pub unsafe fn imsg_forward(imsgbuf: *mut imsgbuf, msg: *mut imsg) -> c_int {
+pub unsafe fn imsg_forward(imsgbuf: *mut ImsgBuf, msg: *mut Imsg) -> c_int {
     unsafe {
         let mut len = 0;
 
@@ -474,12 +474,12 @@ pub unsafe fn imsg_forward(imsgbuf: *mut imsgbuf, msg: *mut imsg) -> c_int {
 }
 
 pub unsafe fn imsg_create(
-    imsgbuf: *mut imsgbuf,
+    imsgbuf: *mut ImsgBuf,
     type_: u32,
     id: u32,
     pid: pid_t,
     mut datalen: usize,
-) -> *mut ibuf {
+) -> *mut Ibuf {
     unsafe {
         datalen += IMSG_HEADER_SIZE;
         if datalen > MAX_IMSGSIZE {
@@ -487,7 +487,7 @@ pub unsafe fn imsg_create(
             return null_mut();
         }
 
-        let hdr: imsg_hdr = imsg_hdr {
+        let hdr: ImsgHdr = ImsgHdr {
             type_,
             peerid: id,
             pid: if pid != 0 {
@@ -502,7 +502,7 @@ pub unsafe fn imsg_create(
         if wbuf.is_null() {
             return null_mut();
         }
-        if imsg_add(wbuf, &raw const hdr as *const c_void, size_of::<imsg_hdr>()) == -1 {
+        if imsg_add(wbuf, &raw const hdr as *const c_void, size_of::<ImsgHdr>()) == -1 {
             return null_mut();
         }
 
@@ -510,7 +510,7 @@ pub unsafe fn imsg_create(
     }
 }
 
-pub unsafe fn imsg_add(msg: *mut ibuf, data: *const c_void, datalen: usize) -> i32 {
+pub unsafe fn imsg_add(msg: *mut Ibuf, data: *const c_void, datalen: usize) -> i32 {
     unsafe {
         if datalen != 0 && ibuf_add(msg, data, datalen) == -1 {
             ibuf_free(msg);
@@ -520,9 +520,9 @@ pub unsafe fn imsg_add(msg: *mut ibuf, data: *const c_void, datalen: usize) -> i
     }
 }
 
-pub unsafe fn imsg_close(imsgbuf: *mut imsgbuf, msg: *mut ibuf) {
+pub unsafe fn imsg_close(imsgbuf: *mut ImsgBuf, msg: *mut Ibuf) {
     unsafe {
-        let hdr: *mut imsg_hdr = (*msg).buf as *mut imsg_hdr;
+        let hdr: *mut ImsgHdr = (*msg).buf as *mut ImsgHdr;
 
         let mut len = ibuf_size(msg) as u32;
         if ibuf_fd_avail(msg) != 0 {
@@ -534,12 +534,12 @@ pub unsafe fn imsg_close(imsgbuf: *mut imsgbuf, msg: *mut ibuf) {
     }
 }
 
-pub unsafe fn imsg_free(imsg: *mut imsg) {
+pub unsafe fn imsg_free(imsg: *mut Imsg) {
     unsafe { ibuf_free((*imsg).buf) }
 }
 
 /// Pop the next received file descriptor from the queue, or return -1 if empty.
-unsafe fn imsg_dequeue_fd(imsgbuf: *mut imsgbuf) -> i32 {
+unsafe fn imsg_dequeue_fd(imsgbuf: *mut ImsgBuf) -> i32 {
     unsafe {
         let Some(ifd) = (*imsgbuf).fds.first().copied() else {
             return -1;
@@ -553,7 +553,7 @@ unsafe fn imsg_dequeue_fd(imsgbuf: *mut imsgbuf) -> i32 {
     }
 }
 
-pub unsafe fn imsg_flush(imsgbuf: *mut imsgbuf) -> c_int {
+pub unsafe fn imsg_flush(imsgbuf: *mut ImsgBuf) -> c_int {
     unsafe {
         while (*imsgbuf).w.queued != 0 {
             if msgbuf_write(&raw mut (*imsgbuf).w) <= 0 {
@@ -564,7 +564,7 @@ pub unsafe fn imsg_flush(imsgbuf: *mut imsgbuf) -> c_int {
     }
 }
 
-pub unsafe fn imsg_clear(imsgbuf: *mut imsgbuf) {
+pub unsafe fn imsg_clear(imsgbuf: *mut ImsgBuf) {
     unsafe {
         msgbuf_clear(&raw mut (*imsgbuf).w);
 

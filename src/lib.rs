@@ -202,7 +202,7 @@ use crate::{
     cmd_::{cmd_find::*, cmd_log_argv, cmd_queue::*, *},
     cmd_parse::*,
     colour::*,
-    compat::{imsg::imsg, *},
+    compat::{imsg::Imsg, *},
     control::{control_write, *},
     control_notify::*,
     environ::*,
@@ -2233,7 +2233,7 @@ struct Client {
     flags: ClientFlag,
 
     exit_type: ExitType,
-    exit_msgtype: msgtype,
+    exit_msgtype: MsgType,
     exit_session: Option<String>,
     exit_message: Option<String>,
 

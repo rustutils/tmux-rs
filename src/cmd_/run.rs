@@ -1045,7 +1045,7 @@ unsafe fn cmd_apply_effects(
                 CmdEffect::RemoveSink(sink) => events_remove_sink(sink),
                 CmdEffect::DetachClient { client, kill } => {
                     if let Some(c) = client_from_id(client) {
-                        let msgtype = if kill { msgtype::MSG_DETACHKILL } else { msgtype::MSG_DETACH };
+                        let msgtype = if kill { MsgType::MSG_DETACHKILL } else { MsgType::MSG_DETACH };
                         server_client_detach(c, msgtype);
                     }
                 }

@@ -15,7 +15,7 @@ use crate::compat::{
     getpeereid,
     imsg::{
         imsg_clear, imsg_compose, imsg_flush, imsg_free, imsg_get, imsg_get_fd, imsg_init,
-        imsg_read, imsgbuf,
+        imsg_read, ImsgBuf,
     },
     imsg_buffer::msgbuf_write,
     setproctitle_,
@@ -84,7 +84,7 @@ pub struct TmuxPeer {
     pub id: PeerId,
     pub parent: *mut TmuxProc,
 
-    pub ibuf: imsgbuf,
+    pub ibuf: ImsgBuf,
     pub event: Option<IoHandle>,
     pub uid: uid_t,
     pub gid: gid_t,
@@ -98,7 +98,7 @@ pub struct TmuxPeer {
 ///
 /// # Safety
 /// `peer` must be a valid peer and `imsg` null or a valid message.
-unsafe fn proc_dispatch(peer: *mut TmuxPeer, imsg: *mut imsg) {
+unsafe fn proc_dispatch(peer: *mut TmuxPeer, imsg: *mut Imsg) {
     unsafe {
         match (*peer).handler {
             PeerHandler::Server(id) => {
@@ -122,7 +122,7 @@ unsafe fn proc_dispatch(peer: *mut TmuxPeer, imsg: *mut imsg) {
 pub unsafe fn proc_event_cb_fire(id: PeerId, events: i16) {
     unsafe {
         let Some(peer) = peer_get(id) else { return };
-        let mut imsg: MaybeUninit<imsg> = MaybeUninit::<imsg>::uninit();
+        let mut imsg: MaybeUninit<Imsg> = MaybeUninit::<Imsg>::uninit();
         let imsg = imsg.as_mut_ptr();
 
         if (*peer).flags & PEER_BAD == 0 && events & EV_READ != 0 {
@@ -140,7 +140,7 @@ pub unsafe fn proc_event_cb_fire(id: PeerId, events: i16) {
                 if n == 0 {
                     break;
                 }
-                let msgtype = msgtype::try_from((*imsg).hdr.type_);
+                let msgtype = MsgType::try_from((*imsg).hdr.type_);
                 log_debug!("peer {:p} message {:?}", peer, msgtype);
 
                 if peer_check_version(peer, imsg) != 0 {
@@ -178,13 +178,13 @@ pub unsafe fn proc_event_cb_fire(id: PeerId, events: i16) {
 }
 
 
-unsafe fn peer_check_version(peer: *mut TmuxPeer, imsg: *mut imsg) -> i32 {
+unsafe fn peer_check_version(peer: *mut TmuxPeer, imsg: *mut Imsg) -> i32 {
     unsafe {
         let version = (*imsg).hdr.peerid & 0xff;
-        if (*imsg).hdr.type_ != msgtype::MSG_VERSION as u32 && version != PROTOCOL_VERSION as u32 {
+        if (*imsg).hdr.type_ != MsgType::MSG_VERSION as u32 && version != PROTOCOL_VERSION as u32 {
             log_debug!("peer {:p} bad version {}", peer, version);
 
-            proc_send((*peer).id, msgtype::MSG_VERSION, -1, null_mut(), 0);
+            proc_send((*peer).id, MsgType::MSG_VERSION, -1, null_mut(), 0);
             (*peer).flags |= PEER_BAD;
 
             return -1;
@@ -218,7 +218,7 @@ unsafe fn proc_update_event(peer: *mut TmuxPeer) {
 /// `buf` must be valid for `len` bytes.
 pub unsafe fn proc_send(
     id: PeerId,
-    type_: msgtype,
+    type_: MsgType,
     fd: i32,
     buf: *const c_void,
     len: usize,
