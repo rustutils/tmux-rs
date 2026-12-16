@@ -402,8 +402,7 @@ pub fn mode_tree_arg(args: Option<&Args>, flag: char, default: &str) -> CString 
 ///
 pub fn mode_tree_template(args: Option<&Args>, default: &str) -> CString {
     match args.filter(|args| args_count(args) != 0) {
-        // SAFETY: the first value lives as long as `args`.
-        Some(args) => unsafe { CStr::from_ptr(args_string(args, 0).cast()) }.to_owned(),
+        Some(args) => args_string(args, 0).unwrap_or_default().to_owned(),
         None => CString::new(default).unwrap_or_default(),
     }
 }

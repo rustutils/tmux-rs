@@ -30,7 +30,7 @@
 
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
-use std::ptr::{NonNull, null, null_mut};
+use std::ptr::{NonNull, null_mut};
 use std::sync::atomic;
 
 use tmux_log::fatalx;
@@ -49,7 +49,7 @@ use crate::options::CmdList;
 use crate::server_client::client_to_id;
 use crate::utf8::utf8_stravis;
 use crate::{
-    _s, ArgsParse, ArgsParseType, ArgsValue, CmdParseInput, CmdParseResult, c,
+    _s, ArgsParse, ArgsParseType, ArgsValue, CmdParseInput, CmdParseResult,
 };
 
 const ARGS_ENTRY_OPTIONAL_VALUE: i32 = 1;
@@ -91,19 +91,14 @@ pub fn args_type_to_string(value: &ArgsValue) -> &'static str {
     }
 }
 
-/// Return a value as a NUL-terminated C string pointer. For Commands variants
-/// the printable form is computed lazily (on first access) and cached.
-pub fn args_value_as_string(value: &ArgsValue) -> *const u8 {
-    {
-        match value {
-            ArgsValue::None => c!(""),
-            ArgsValue::String { string } => string.as_ptr().cast(),
-            ArgsValue::Commands { cmdlist, cached } => cached
-                .get_or_init(|| {
-                    CString::new(cmd_list_print(cmdlist, 0)).unwrap_or_default()
-                })
-                .as_ptr()
-                .cast(),
+/// Return a value as a C string. For Commands variants the printable
+/// form is computed lazily (on first access) and cached.
+pub fn args_value_as_string(value: &ArgsValue) -> &CStr {
+    match value {
+        ArgsValue::None => c"",
+        ArgsValue::String { string } => string,
+        ArgsValue::Commands { cmdlist, cached } => {
+            cached.get_or_init(|| CString::new(cmd_list_print(cmdlist, 0)).unwrap_or_default())
         }
     }
 }
@@ -163,7 +158,7 @@ pub unsafe fn args_parse_flag_argument(
         };
 
         let s = args_value_as_string(&value);
-        log_debug!("{}: -{} = {}", "args_parse_flag_argument", flag, _s(s));
+        log_debug!("{}: -{} = {}", "args_parse_flag_argument", flag, s.to_string_lossy());
         args_set(args, flag as u8, Some(value), 0);
     }
 
@@ -267,7 +262,7 @@ pub unsafe fn args_parse(
                     "{}: {} = {} (type {})",
                     function_name!(),
                     i,
-                    _s(s),
+                    s.to_string_lossy(),
                     args_type_to_string(value),
                 );
 
@@ -544,9 +539,9 @@ pub fn args_value(args: &Args, idx: u32) -> Option<&ArgsValue> {
     args.values.get(idx as usize)
 }
 
-/// Return argument as string. Returns null if `idx` is out of range.
-pub fn args_string(args: &Args, idx: u32) -> *const u8 {
-    args.values.get(idx as usize).map_or(null(), args_value_as_string)
+/// Return argument as string, or `None` if `idx` is out of range.
+pub fn args_string(args: &Args, idx: u32) -> Option<&CStr> {
+    args.values.get(idx as usize).map(args_value_as_string)
 }
 
 /// Save bits to make a command later.
@@ -554,7 +549,7 @@ pub unsafe fn args_make_commands_prepare<'a>(
     self_: *const Cmd,
     item: *mut CmdqItem,
     idx: u32,
-    default_command: *const u8,
+    default_command: Option<&[u8]>,
     wait: bool,
     expand: bool,
 ) -> *mut ArgsCommandState<'a> {
@@ -578,18 +573,10 @@ pub unsafe fn args_make_commands_prepare<'a>(
                     return state;
                 }
                 ArgsValue::String { string } => string.to_bytes(),
-                ArgsValue::None => {
-                    if default_command.is_null() {
-                        fatalx("argument out of range");
-                    }
-                    CStr::from_ptr(default_command.cast()).to_bytes()
-                }
+                ArgsValue::None => default_command.unwrap_or_else(|| fatalx("argument out of range")),
             }
         } else {
-            if default_command.is_null() {
-                fatalx("argument out of range");
-            }
-            CStr::from_ptr(default_command.cast()).to_bytes()
+            default_command.unwrap_or_else(|| fatalx("argument out of range"))
         };
 
         if expand {
@@ -839,16 +826,14 @@ mod tests {
 
     #[test]
     fn positional_args() {
-        unsafe {
-            let mut args = Args::new();
-            args.values.push(ArgsValue::new_string(c"target".to_owned()));
+        let mut args = Args::new();
+        args.values.push(ArgsValue::new_string(c"target".to_owned()));
 
-            assert_eq!(args_count(&args), 1);
-            assert!(args_value(&args, 0).is_some());
-            assert_eq!(CStr::from_ptr(args_string(&args, 0).cast()).to_str().unwrap(), "target");
-            assert!(args_value(&args, 1).is_none());
-            assert!(args_string(&args, 1).is_null());
-        }
+        assert_eq!(args_count(&args), 1);
+        assert!(args_value(&args, 0).is_some());
+        assert_eq!(args_string(&args, 0), Some(c"target"));
+        assert!(args_value(&args, 1).is_none());
+        assert!(args_string(&args, 1).is_none());
     }
 
     #[test]
@@ -940,7 +925,7 @@ mod tests {
 
             let args = args_parse(&raw const parse, &values).unwrap();
             assert_eq!(args_count(&args), 1);
-            assert_eq!(CStr::from_ptr(args_string(&args, 0).cast()).to_str().unwrap(), "arg1");
+            assert_eq!(args_string(&args, 0), Some(c"arg1"));
         }
     }
 
@@ -964,7 +949,7 @@ mod tests {
             let args = args_parse(&raw const parse, &values).unwrap();
             assert_eq!(get(&args, b'R'), None);
             assert_eq!(args_count(&args), 1);
-            assert_eq!(CStr::from_ptr(args_string(&args, 0).cast()).to_str().unwrap(), "-1");
+            assert_eq!(args_string(&args, 0), Some(c"-1"));
 
             let values = make_values(&[c"cmd", c"-D", c"-3"]);
             let args = args_parse(&raw const parse, &values).unwrap();

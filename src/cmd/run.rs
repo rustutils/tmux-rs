@@ -26,7 +26,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::os::unix::ffi::OsStrExt;
-use std::ptr::{NonNull, null, null_mut};
+use std::ptr::{NonNull, null_mut};
 use std::rc::Rc;
 
 use tmux_event::{Evbuffer, TimerHandle, timer_add};
@@ -748,7 +748,6 @@ impl CmdHost for ItemHost {
 
     fn prepare_commands(&mut self, idx: usize, default: Option<&[u8]>, wait: bool, expand: bool) -> PreparedCommands {
         assert!(!self.item.is_null(), "commands are prepared while the command runs");
-        let default = default.map(|d| CString::new(d).unwrap_or_default());
         // SAFETY: the item is valid while the command runs (see
         // ItemHost), and the state it returns is owned by the
         // CommandsState.
@@ -757,7 +756,7 @@ impl CmdHost for ItemHost {
                 (*self.item).cmd,
                 self.item,
                 idx as u32,
-                default.as_ref().map_or(null(), |d| d.as_ptr().cast()),
+                default,
                 wait,
                 expand,
             );
@@ -860,7 +859,7 @@ impl CmdHost for ItemHost {
                 return Ok(ParsedCommands::from_list(cmdlist.clone()));
             }
             let pr = if count == from + 1 {
-                cmd_parse_from_string(CStr::from_ptr(args_string(args, from as u32).cast()).to_bytes(), None)
+                cmd_parse_from_string(args_string(args, from as u32).unwrap_or_default().to_bytes(), None)
             } else {
                 cmd_parse_from_arguments(args_values(args).get(from..).unwrap_or_default(), None)
             };

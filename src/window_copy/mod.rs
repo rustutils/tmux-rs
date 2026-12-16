@@ -614,7 +614,7 @@ pub unsafe fn window_copy_command(
         if count == 0 {
             return;
         }
-        let command = CStr::from_ptr(args_string(args, 0).cast()).to_bytes();
+        let command = args_string(args, 0).unwrap_or_default().to_bytes();
 
         if let Some(m) = m
             && m.valid
@@ -693,8 +693,7 @@ unsafe fn window_copy_run_core(
     unsafe {
         let oo = if s.is_null() { GLOBAL_S_OPTIONS } else { (*s).options };
         let separators = options_get_string(oo, "word-separators");
-        let arg = args_string(wargs, 0);
-        let arg = (!arg.is_null()).then(|| CStr::from_ptr(arg.cast()).to_bytes());
+        let arg = args_string(wargs, 0).map(CStr::to_bytes);
         use command::CoreCommand as C;
         let search = match cmd {
             C::SearchBackward | C::SearchBackwardText | C::SearchForward | C::SearchForwardText => {
@@ -708,11 +707,8 @@ unsafe fn window_copy_run_core(
         // and expands the command only with a session.
         let wp = pane_ptr_from_id((*wme).wp);
         let expand = |i: u32| {
-            let a = args_string(wargs, i);
-            if a.is_null() {
-                return None;
-            }
-            let expanded = format_single(null_mut(), CStr::from_ptr(a.cast()).to_bytes(), c, s, wl, wp);
+            let a = args_string(wargs, i)?;
+            let expanded = format_single(null_mut(), a.to_bytes(), c, s, wl, wp);
             let text = expanded.to_bytes().to_vec();
             Some(text)
         };

@@ -51,7 +51,7 @@ use crate::utf8::utf8_sanitize;
 use crate::{
     ArgsValue, Client, ClientFlag, ClientId, CmdEntryFlag, CmdFindFlags, CmdFindState, CmdFlag,
     CmdRetval, CmdqStateFlags, KEYC_NONE, KeyEvent, Session, c,
-    cstr_to_str, cstr_to_string_lossy, libc,
+    cstr_to_str, libc,
 };
 
 
@@ -542,7 +542,7 @@ pub unsafe fn cmdq_insert_hook_fmt(
         payload.set_string("arguments", args_print(args));
 
         for i in 0..args_count(args) {
-            payload.set_string(&format!("argument_{i}"), cstr_to_string_lossy(args_string(args, i)));
+            payload.set_string(&format!("argument_{i}"), args_string(args, i).unwrap_or_default().to_string_lossy());
         }
         for ae in args_entry_list(args) {
             let flag = ae.flag;
